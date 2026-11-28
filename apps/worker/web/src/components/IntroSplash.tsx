@@ -13,7 +13,9 @@ const SESSION_STORAGE_KEY = "workshop:intro-splash-seen:v2";
 const REPLAY_QUERY_KEY = "intro";
 const DISPLAY_FONT = '900 64px "WorkshopDisplay"';
 
-const TITLE_CHARS = ["创", "意", "工", "坊"] as const;
+// 「创意工坊 2.0」是一个整体：同字体、同颜色、同一行逐字砸入
+const TITLE_PARTS = ["创", "意", "工", "坊", "2.0"] as const;
+const TITLE_TEXT = "创意工坊 2.0";
 const TOP_TICKER = "CREATIVE WORKSHOP + REV 2.0 + OPEN FOR CREATORS + BUILD / SHARE / REMIX + ";
 const BOTTOM_TICKER = "WS-2.0 + CHARACTER / CORE SYSTEM / CONTENT / RULESET / EXPERIENCE + ";
 const INDEX_LABELS = ["CHARACTER", "CORE SYSTEM", "CONTENT", "RULESET", "EXPERIENCE"] as const;
@@ -21,7 +23,6 @@ const INDEX_LABELS = ["CHARACTER", "CORE SYSTEM", "CONTENT", "RULESET", "EXPERIE
 const BARCODE = [3, 1, 1, 2, 1, 3, 2, 1, 1, 1, 3, 1, 2, 2, 1, 1, 3, 1, 1, 2, 1, 1, 2, 3, 1, 2, 1, 1, 3, 1];
 
 const LATIN_NOISE = "ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#%&/<>+";
-const DIGIT_NOISE = "0123456789";
 const BLOCK_NOISE = "▓▒░█▚▞";
 
 function replayRequested(): boolean {
@@ -52,9 +53,9 @@ function markIntroSplashSeen(): void {
   }
 }
 
-function noiseFor(char: string, digitsOnly: boolean): string {
+function noiseFor(char: string): string {
   if (char === " " || char === "." || char === "/" || char === "·") return char;
-  const pool = digitsOnly ? DIGIT_NOISE : char.charCodeAt(0) > 0x2e80 ? BLOCK_NOISE : LATIN_NOISE;
+  const pool = char.charCodeAt(0) > 0x2e80 ? BLOCK_NOISE : LATIN_NOISE;
   return pool[Math.floor(Math.random() * pool.length)] ?? char;
 }
 
@@ -63,13 +64,11 @@ function Scramble({
   text,
   delay,
   duration,
-  digits = false,
   className,
 }: {
   text: string;
   delay: number;
   duration: number;
-  digits?: boolean;
   className?: string;
 }) {
   const ref = useRef<HTMLSpanElement | null>(null);
@@ -91,14 +90,14 @@ function Scramble({
         lastFrame = frame;
         const settled = Math.floor((elapsed / duration) * (text.length + 1));
         let out = text.slice(0, settled);
-        for (let i = settled; i < text.length; i += 1) out += noiseFor(text[i] ?? "", digits);
+        for (let i = settled; i < text.length; i += 1) out += noiseFor(text[i] ?? "");
         el.textContent = out;
       }
       raf = window.requestAnimationFrame(tick);
     };
     raf = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(raf);
-  }, [text, delay, duration, digits]);
+  }, [text, delay, duration]);
 
   return <span ref={ref} className={className} />;
 }
@@ -182,20 +181,18 @@ function IntroStage() {
           <span className="intro-kicker-dot" />
           <span>命定之诗与黄昏之歌</span>
         </p>
-        <div className="intro-headline">
-          <div className="intro-title">
-            {TITLE_CHARS.map((char, i) => (
-              <span key={char} className="intro-title-char" style={{ "--i": i } as CSSProperties}>
-                {char}
-              </span>
-            ))}
-            <span className="intro-title-ghost intro-title-ghost--a">{TITLE_CHARS.join("")}</span>
-            <span className="intro-title-ghost intro-title-ghost--b">{TITLE_CHARS.join("")}</span>
-          </div>
-          <div className="intro-rev">
-            <span className="intro-rev-block" />
-            <Scramble text="2.0" delay={1020} duration={360} digits className="intro-rev-number" />
-          </div>
+        <div className="intro-title">
+          {TITLE_PARTS.map((part, i) => (
+            <span
+              key={part}
+              className={part === "2.0" ? "intro-title-char intro-title-rev" : "intro-title-char"}
+              style={{ "--i": i } as CSSProperties}
+            >
+              {part}
+            </span>
+          ))}
+          <span className="intro-title-ghost">{TITLE_TEXT}</span>
+          <span className="intro-title-ghost intro-title-ghost--b">{TITLE_TEXT}</span>
         </div>
         <p className="intro-index">
           {INDEX_LABELS.map((label, i) => (
@@ -246,7 +243,7 @@ export function IntroSplash({ blocked }: { blocked: boolean }) {
       if (!cancelled) setReady(true);
     };
     const timer = window.setTimeout(go, FONT_WAIT_MS);
-    document.fonts?.load(DISPLAY_FONT, "命定之诗与黄昏之歌创意工坊2.0").then(go, go);
+    document.fonts?.load(DISPLAY_FONT, "命定之诗与黄昏之歌创意工坊 2.0").then(go, go);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);

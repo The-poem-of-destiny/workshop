@@ -1,10 +1,10 @@
 // 开场背景的符号场：用 + · × # 等等宽符号拼出的字符画纹理（canvas 2D，按 24fps 步进刷新）。
-// 时间轴与 IntroSplash.tsx / intro.css 对齐：0–0.7s 扫描启动，0.9s 起同心波纹扩散，两段故障窗口错行撕裂。
+// 时间轴与 IntroSplash.tsx / intro.css 对齐：0–0.7s 扫描启动，之后底纹缓慢漂移，两段故障窗口错行撕裂。
 
 const STEP_MS = 1000 / 24;
 const MAX_DPR = 2;
-const RING_START_MS = 900;
 const SETTLE_MS = 1100;
+const BLOCK_START_MS = 650;
 const GLYPHS = [" ", "·", ":", "+", "×", "#", "%", "/", "0", "1", "<", ">", "=", "@"] as const;
 const NOISE_GLYPHS = [5, 6, 7, 8, 9, 10, 11, 12, 13] as const;
 const INK = "236, 233, 226";
@@ -39,8 +39,6 @@ interface Layout {
   cols: number;
   rows: number;
   quiet: readonly Box[];
-  ringX: number;
-  ringY: number;
 }
 
 function hash(a: number, b: number, c = 0): number {
@@ -61,11 +59,6 @@ function valueNoise(x: number, y: number): number {
   const c = hash(xi, yi + 1);
   const d = hash(xi + 1, yi + 1);
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-}
-
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = Math.min(Math.max((x - edge0) / (edge1 - edge0), 0), 1);
-  return t * t * (3 - 2 * t);
 }
 
 const encode = (glyph: number, color: number) => glyph * 8 + color;
@@ -89,19 +82,14 @@ function baseCell(c: number, r: number, x: number, y: number, t: number): number
   return EMPTY;
 }
 
-/** 同心波纹：从「2.0」色块向外扩散的符号环；没有波纹时返回 EMPTY。 */
-function ringCell(layout: Layout, x: number, y: number, t: number): number {
-  if (t <= RING_START_MS) return EMPTY;
-  const dx = x - layout.ringX;
-  const dy = (y - layout.ringY) * 1.15;
-  const dist = Math.sqrt(dx * dx + dy * dy);
-  const front = (t - RING_START_MS) * 0.9;
-  const phase = Math.cos((dist - (t - RING_START_MS) * 0.32) / 24);
-  const ring = smoothstep(0.55, 1, phase) * smoothstep(front, front - 160, dist) * Math.exp(-dist / 760);
-  if (ring > 0.62) return encode(5, dist > front - 320 && phase > 0.985 ? RED : BRIGHT);
-  if (ring > 0.4) return encode(4, MID);
-  if (ring > 0.22) return encode(3, MID);
-  return EMPTY;
+/** 数据块：随机几块矩形区域短暂提亮或染红，像界面里被选中的数据；不在块内时返回 null。 */
+function dataBlock(c: number, r: number, t: number, frame: number): number | null {
+  if (t < BLOCK_START_MS) return null;
+  const epoch = Math.floor(frame / 4);
+  const roll = hash(Math.floor(c / 9), Math.floor(r / 4), epoch);
+  if (roll < 0.982) return null;
+  const color = roll > 0.996 ? RED : BRIGHT;
+  return hash(c, r, epoch) > 0.45 ? encode(hash(r, c, epoch) > 0.5 ? 3 : 2, color) : encode(1, MID);
 }
 
 function cellAt(layout: Layout, c: number, r: number, t: number, frame: number): number {
@@ -117,8 +105,7 @@ function cellAt(layout: Layout, c: number, r: number, t: number, frame: number):
   }
   if (isQuiet(layout, c, r, x, y)) return EMPTY;
 
-  const ring = ringCell(layout, x, y, t);
-  const code = ring === EMPTY ? baseCell(c, r, x, y, t) : ring;
+  const code = dataBlock(c, r, t, frame) ?? baseCell(c, r, x, y, t);
   // 零星闪烁的薄荷青光标
   if (code !== EMPTY && hash(c, r, frame >> 1) > 0.996) return encode(code >> 3, MINT);
   return code;
@@ -135,7 +122,6 @@ function measureLayout(canvas: HTMLCanvasElement, stage: HTMLElement): Layout {
     const box = el.getBoundingClientRect();
     return { left: box.left - 24, top: box.top - 16, right: box.right + 24, bottom: box.bottom + 16 };
   });
-  const rev = stage.querySelector(".intro-rev")?.getBoundingClientRect();
   return {
     cell,
     dpr,
@@ -143,8 +129,6 @@ function measureLayout(canvas: HTMLCanvasElement, stage: HTMLElement): Layout {
     cols: Math.ceil(width / cell) + 1,
     rows: Math.ceil(height / cell) + 1,
     quiet,
-    ringX: rev ? rev.left + rev.width / 2 : width * 0.7,
-    ringY: rev ? rev.top + rev.height / 2 : height * 0.5,
   };
 }
 
