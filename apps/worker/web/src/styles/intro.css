@@ -1,0 +1,550 @@
+/* Opening title sequence (components/IntroSplash.tsx). Delays are ms after fonts are ready. */
+.intro {
+  --intro-bg: #0c0d10;
+  --intro-ink: #ece9e2;
+  --intro-dim: rgba(236, 233, 226, 0.46);
+  --intro-line: rgba(236, 233, 226, 0.075);
+  --intro-mint: #6fcec8;
+  --intro-red: #ff3b1d;
+  --intro-pad: clamp(16px, 3.2vw, 44px);
+  --intro-edge: calc(var(--intro-pad) + 14px);
+  --intro-title: clamp(64px, 13.2vw, 216px);
+  --intro-mono: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  --intro-display: "WorkshopDisplay", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+
+  position: fixed;
+  inset: 0;
+  z-index: 250;
+  overflow: hidden;
+  color: var(--intro-ink);
+  cursor: pointer;
+  user-select: none;
+}
+
+.intro[data-exiting] {
+  pointer-events: none;
+}
+
+.intro-panel,
+.intro-flash,
+.intro-seam,
+.intro-content,
+.intro-grid,
+.intro-grid > span,
+.intro-reg,
+.intro-meta,
+.intro-hero,
+.intro-skip {
+  position: absolute;
+}
+
+.intro-panel {
+  --intro-split: -100%;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  height: calc(50% + 1px);
+  background: var(--intro-bg);
+}
+
+.intro-panel--bottom {
+  --intro-split: 100%;
+  top: auto;
+  bottom: 0;
+}
+
+.intro-flash {
+  inset: 0;
+  z-index: 2;
+  background: var(--intro-red);
+  opacity: 0;
+}
+
+.intro-content {
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.intro-seam {
+  top: calc(50% - 1px);
+  left: 0;
+  right: 0;
+  z-index: 4;
+  height: 2px;
+  background: var(--intro-red);
+  transform: scaleX(0);
+}
+
+/* Grid, registration crosses */
+
+.intro-grid {
+  inset: var(--intro-pad);
+}
+
+.intro-grid > span {
+  background: var(--intro-line);
+  animation: intro-draw 560ms cubic-bezier(0.7, 0, 0.2, 1) forwards;
+}
+
+.intro-grid > .intro-grid-v {
+  top: 0;
+  bottom: 0;
+  left: calc(var(--i) / 12 * 100%);
+  width: 1px;
+  transform: scaleY(0);
+  transform-origin: top;
+  animation-delay: calc(var(--i) * 28ms);
+}
+
+.intro-grid > .intro-grid-h {
+  left: 0;
+  right: 0;
+  height: 1px;
+  transform: scaleX(0);
+  transform-origin: left;
+  animation-delay: 200ms;
+}
+
+.intro-grid-h--top {
+  top: 15%;
+}
+
+.intro-grid-h--bottom {
+  bottom: 15%;
+}
+
+.intro-reg {
+  --c: linear-gradient(var(--intro-mint) 0 0);
+  inset: calc(var(--intro-pad) - 7px);
+  background:
+    var(--c) 0 6px / 14px 2px,
+    var(--c) 6px 0 / 2px 14px,
+    var(--c) 100% 6px / 14px 2px,
+    var(--c) calc(100% - 6px) 0 / 2px 14px,
+    var(--c) 0 calc(100% - 6px) / 14px 2px,
+    var(--c) 6px 100% / 2px 14px,
+    var(--c) 100% calc(100% - 6px) / 14px 2px,
+    var(--c) calc(100% - 6px) 100% / 2px 14px;
+  background-repeat: no-repeat;
+}
+
+/* Corner metadata */
+
+.intro-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font: 11px / 1.3 var(--intro-mono);
+  letter-spacing: 0.14em;
+  white-space: pre;
+  color: var(--intro-dim);
+}
+
+.intro-meta-strong,
+.intro-meta-dim {
+  min-height: 1.3em;
+}
+
+.intro-meta-strong {
+  color: var(--intro-ink);
+  font-weight: 700;
+}
+
+.intro-meta--tl,
+.intro-meta--tr {
+  top: var(--intro-edge);
+}
+
+.intro-meta--bl,
+.intro-meta--br {
+  bottom: var(--intro-edge);
+  gap: 9px;
+}
+
+.intro-meta--tl,
+.intro-meta--bl {
+  left: var(--intro-edge);
+}
+
+.intro-meta--tr,
+.intro-meta--br {
+  right: var(--intro-edge);
+  align-items: flex-end;
+}
+
+.intro-meter,
+.intro-hazard {
+  width: clamp(140px, 16vw, 220px);
+}
+
+.intro-meter-label {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.intro-meter-label b {
+  color: var(--intro-ink);
+  font-weight: 400;
+}
+
+.intro-meter-track {
+  display: block;
+  height: 3px;
+  background: var(--intro-line);
+}
+
+.intro-meter-fill {
+  display: block;
+  height: 100%;
+  background: var(--intro-mint);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.intro-hazard {
+  height: 8px;
+  background: repeating-linear-gradient(-45deg, #ffd43b 0 6px, transparent 6px 12px) 0 0 / 17px 17px;
+  clip-path: inset(0 100% 0 0);
+  animation:
+    intro-wipe 420ms cubic-bezier(0.8, 0, 0.2, 1) 1200ms forwards,
+    intro-hazard 600ms linear 1200ms infinite;
+}
+
+.intro-barcode {
+  display: flex;
+  gap: 2px;
+  height: 26px;
+  clip-path: inset(0 100% 0 0);
+  animation: intro-wipe 500ms cubic-bezier(0.8, 0, 0.2, 1) 420ms forwards;
+}
+
+.intro-barcode > span {
+  background: var(--intro-ink);
+}
+
+/* Hero */
+
+.intro-hero {
+  top: 50%;
+  left: calc(var(--intro-pad) + (100vw - 2 * var(--intro-pad)) / 12);
+  transform: translateY(-50%);
+}
+
+.intro-kicker {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 0 clamp(10px, 1.4vw, 22px);
+  font: 900 clamp(14px, 1.45vw, 22px) / 1 var(--intro-display);
+  letter-spacing: 0.42em;
+}
+
+.intro-kicker-dot {
+  width: 9px;
+  height: 9px;
+  background: var(--intro-mint);
+  animation: intro-blink 480ms steps(1) 680ms infinite;
+}
+
+.intro-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.1em 0.14em;
+  font-size: var(--intro-title);
+}
+
+.intro-title {
+  position: relative;
+  display: flex;
+  font-family: var(--intro-display);
+  font-weight: 900;
+  line-height: 0.92;
+  letter-spacing: -0.035em;
+  white-space: nowrap;
+}
+
+.intro-kicker,
+.intro-title-char,
+.intro-index > span,
+.intro-title-ghost {
+  opacity: 0;
+}
+
+.intro-kicker,
+.intro-title-char,
+.intro-index > span {
+  animation: intro-flicker 300ms steps(1) 380ms forwards;
+}
+
+.intro-title-char {
+  animation-name: intro-slam;
+  animation-delay: calc(560ms + var(--i) * 85ms);
+}
+
+.intro-title-ghost {
+  position: absolute;
+  inset: 0;
+  mix-blend-mode: screen;
+  color: var(--intro-mint);
+  animation:
+    intro-burst 300ms steps(1) 720ms,
+    intro-burst 260ms steps(1) 1500ms reverse;
+}
+
+.intro-title-ghost--b {
+  color: var(--intro-red);
+  animation-direction: reverse, normal;
+}
+
+.intro-rev {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 0.8em;
+  padding: 0 0.16em;
+  margin-bottom: 0.06em;
+}
+
+.intro-rev-block {
+  position: absolute;
+  inset: 0;
+  background: var(--intro-red);
+  transform: scaleX(0);
+  transform-origin: left;
+  animation: intro-draw 360ms cubic-bezier(0.8, 0, 0.2, 1) 880ms forwards;
+}
+
+.intro-rev-number {
+  position: relative;
+  min-width: 1.6ch;
+  color: var(--intro-bg);
+  font: 900 0.66em / 1 var(--intro-display);
+  letter-spacing: -0.04em;
+}
+
+.intro-index {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px clamp(14px, 2vw, 30px);
+  margin: clamp(16px, 2vw, 30px) 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--intro-line);
+  font: 11px var(--intro-mono);
+  letter-spacing: 0.16em;
+  color: var(--intro-dim);
+}
+
+.intro-index > span {
+  display: flex;
+  gap: 8px;
+  animation-delay: calc(1180ms + var(--i) * 60ms);
+}
+
+.intro-index b {
+  color: var(--intro-mint);
+}
+
+/* Skip */
+
+.intro-skip {
+  z-index: 5;
+  top: 50%;
+  right: var(--intro-edge);
+  padding: 6px 10px;
+  border: 1px solid var(--intro-line);
+  background: none;
+  color: var(--intro-dim);
+  font: 11px var(--intro-mono);
+  letter-spacing: 0.2em;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.intro-skip:hover,
+.intro-skip:focus-visible {
+  color: var(--intro-ink);
+  border-color: currentColor;
+}
+
+/* Climax flash, then exit: the stage glitches out, a seam is cut, the panels split */
+
+.intro[data-ready] .intro-flash {
+  animation: intro-fade-out 130ms steps(1) 1500ms;
+}
+
+.intro[data-exiting] .intro-content {
+  animation: intro-out 200ms steps(1) forwards;
+}
+
+.intro[data-exiting] .intro-skip {
+  visibility: hidden;
+}
+
+.intro[data-exiting] .intro-seam {
+  animation: intro-seam 380ms cubic-bezier(0.8, 0, 0.2, 1) forwards;
+}
+
+.intro[data-exiting] .intro-panel {
+  animation: intro-split 600ms cubic-bezier(0.8, 0, 0.15, 1) 170ms forwards;
+}
+
+@keyframes intro-draw {
+  to {
+    transform: none;
+  }
+}
+
+@keyframes intro-wipe {
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@keyframes intro-split {
+  to {
+    transform: translateY(var(--intro-split));
+  }
+}
+
+@keyframes intro-fade-out {
+  from {
+    opacity: 1;
+  }
+}
+
+@keyframes intro-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes intro-hazard {
+  to {
+    background-position: 17px 0;
+  }
+}
+
+@keyframes intro-flicker {
+  0%,
+  45%,
+  75%,
+  100% {
+    opacity: 1;
+  }
+  25% {
+    opacity: 0;
+  }
+  60% {
+    opacity: 0.25;
+  }
+}
+
+@keyframes intro-slam {
+  0% {
+    opacity: 1;
+    transform: translateX(-0.08em);
+    clip-path: inset(0 0 52% 0);
+  }
+  25% {
+    opacity: 1;
+    transform: translateX(0.05em);
+    clip-path: inset(38% 0 0 0);
+  }
+  50% {
+    opacity: 0;
+  }
+  65%,
+  100% {
+    opacity: 1;
+    transform: none;
+    clip-path: none;
+  }
+}
+
+@keyframes intro-burst {
+  0% {
+    opacity: 1;
+    clip-path: inset(8% 0 70% 0);
+    transform: translateX(-0.06em);
+  }
+  20% {
+    clip-path: inset(56% 0 22% 0);
+    transform: translateX(0.05em);
+  }
+  40% {
+    clip-path: inset(30% 0 52% 0);
+    transform: translateX(-0.035em);
+  }
+  60% {
+    clip-path: inset(76% 0 6% 0);
+    transform: translateX(0.08em);
+  }
+  80% {
+    clip-path: inset(0 0 86% 0);
+    transform: translateX(-0.04em);
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes intro-out {
+  0% {
+    clip-path: inset(0 0 55% 0);
+    transform: translateX(-14px);
+  }
+  35% {
+    clip-path: inset(45% 0 0 0);
+    transform: translateX(10px);
+  }
+  70%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes intro-seam {
+  45% {
+    transform: none;
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+    opacity: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .intro {
+    --intro-title: 21vw;
+  }
+
+  .intro-meta,
+  .intro-index {
+    font-size: 9px;
+    letter-spacing: 0.1em;
+  }
+
+  .intro-meta--tr .intro-meta-dim {
+    display: none;
+  }
+
+  .intro-hero {
+    left: var(--intro-edge);
+  }
+
+  .intro-kicker {
+    letter-spacing: 0.28em;
+  }
+
+  .intro-skip {
+    top: auto;
+    bottom: calc(var(--intro-pad) + 96px);
+    right: 50%;
+    transform: translateX(50%);
+  }
+}

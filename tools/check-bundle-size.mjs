@@ -10,7 +10,9 @@ import { gzipSync } from "node:zlib";
 // The existing local feature build measured 254,878 B JS / 21,393 B CSS gzip;
 // 320 / 32 KiB leave ~29% / ~53% feature headroom, without lifting Vite warnings.
 // These are explicit ceilings, not an automatically rebased size snapshot.
-const budgets = { JavaScript: 320 * 1024, CSS: 32 * 1024 };
+// The editorial intro moved ~4.5 KiB gzip from a WebGL shader (JS) to ~2.3 KiB of CSS
+// animation, so 1 KiB of ceiling moved from JS to CSS; the total ceiling is unchanged.
+const budgets = { JavaScript: 319 * 1024, CSS: 33 * 1024 };
 const totalBudget = 352 * 1024;
 const defaultDirectory = fileURLToPath(new URL("../apps/worker/web/dist/", import.meta.url));
 
