@@ -1,5 +1,7 @@
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 
+import { mountGlyphField } from "./intro-glyph-field";
+
 // 时间轴（毫秒）与 intro.css 中的 animation-delay 对应；改动时两边一起调整。
 const PLAY_MS = 2550;
 const EXIT_MS = 780;
@@ -12,7 +14,8 @@ const REPLAY_QUERY_KEY = "intro";
 const DISPLAY_FONT = '900 64px "WorkshopDisplay"';
 
 const TITLE_CHARS = ["创", "意", "工", "坊"] as const;
-const GRID_LINES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
+const TOP_TICKER = "CREATIVE WORKSHOP + REV 2.0 + OPEN FOR CREATORS + BUILD / SHARE / REMIX + ";
+const BOTTOM_TICKER = "WS-2.0 + CHARACTER / CORE SYSTEM / CONTENT / RULESET / EXPERIENCE + ";
 const INDEX_LABELS = ["CHARACTER", "CORE SYSTEM", "CONTENT", "RULESET", "EXPERIENCE"] as const;
 // 条码线宽固定写死，避免每次渲染随机抖动
 const BARCODE = [3, 1, 1, 2, 1, 3, 2, 1, 1, 1, 3, 1, 2, 2, 1, 1, 3, 1, 1, 2, 1, 1, 2, 3, 1, 2, 1, 1, 3, 1];
@@ -134,18 +137,36 @@ function LoadingMeter() {
   );
 }
 
+function GlyphField() {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    const stage = canvas?.closest<HTMLElement>(".intro");
+    if (!canvas || !stage) return;
+    return mountGlyphField(canvas, stage);
+  }, []);
+  return <canvas ref={ref} className="intro-field" />;
+}
+
+function Marquee({ text, className }: { text: string; className: string }) {
+  const run = text.repeat(4);
+  return (
+    <div className={className}>
+      <span>
+        {run}
+        {run}
+      </span>
+    </div>
+  );
+}
+
 function IntroStage() {
   return (
     <div className="intro-content" aria-hidden="true">
-      <div className="intro-grid">
-        {GRID_LINES.map((line) => (
-          <span key={line} className="intro-grid-v" style={{ "--i": line } as CSSProperties} />
-        ))}
-        <span className="intro-grid-h intro-grid-h--top" />
-        <span className="intro-grid-h intro-grid-h--bottom" />
-      </div>
-
-      <i className="intro-reg" />
+      <GlyphField />
+      <Marquee text={TOP_TICKER} className="intro-ticker" />
+      <Marquee text={BOTTOM_TICKER} className="intro-ticker intro-ticker--bottom" />
+      <span className="intro-side">WS—2.0 / CREATIVE WORKSHOP / 2026</span>
 
       <div className="intro-meta intro-meta--tl">
         <Scramble text="CREATIVE WORKSHOP" delay={150} duration={520} className="intro-meta-strong" />
@@ -270,6 +291,7 @@ export function IntroSplash({ blocked }: { blocked: boolean }) {
       <span className="intro-panel intro-panel--top" />
       <span className="intro-panel intro-panel--bottom" />
       <span className="intro-flash" />
+      <span className="intro-invert" />
       <span className="intro-seam" />
       {ready ? <IntroStage /> : null}
       <button
