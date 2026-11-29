@@ -7,19 +7,21 @@ import {
   type LocalCheck,
   SEVERITY_LABELS,
 } from "./checker";
-import type { RegexAsset, WorldbookAsset } from "./preview";
+import type { RegexAsset, StartAsset, WorldbookAsset } from "./preview";
 
 /** Client-side checker results: severity summary, per-entry groups and AI/report hand-off actions. */
 export function CheckPanel({
   check,
   worldbook,
   regexAssets,
+  startAsset = null,
   onNotice,
   onError,
 }: {
   check: LocalCheck;
   worldbook: WorldbookAsset | null;
   regexAssets: readonly RegexAsset[];
+  startAsset?: StartAsset | null;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
@@ -38,7 +40,7 @@ export function CheckPanel({
 
   function download(): void {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    downloadTextFile(`workshop-check-${stamp}.md`, buildReportMarkdown(check, worldbook, regexAssets));
+    downloadTextFile(`workshop-check-${stamp}.md`, buildReportMarkdown(check, worldbook, regexAssets, startAsset));
     onNotice("检查报告已下载为 Markdown。");
   }
 
@@ -55,7 +57,9 @@ export function CheckPanel({
         <div className="check-actions">
           <button
             type="button"
-            onClick={() => void copy(buildFixPrompt(check.warnings, worldbook, regexAssets), "全部修复提示")}
+            onClick={() =>
+              void copy(buildFixPrompt(check.warnings, worldbook, regexAssets, startAsset), "全部修复提示")
+            }
             disabled={check.warnings.length === 0}
           >
             复制给 AI 修复
@@ -116,7 +120,10 @@ export function CheckPanel({
                     type="button"
                     className="check-copy-entry"
                     onClick={() =>
-                      void copy(buildFixPrompt(group.findings, worldbook, regexAssets), `「${group.label}」的修复提示`)
+                      void copy(
+                        buildFixPrompt(group.findings, worldbook, regexAssets, startAsset),
+                        `「${group.label}」的修复提示`,
+                      )
                     }
                   >
                     复制此条目给 AI 修复

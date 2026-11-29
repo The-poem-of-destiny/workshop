@@ -20,7 +20,7 @@ import { findingSourceKind, type SourceTarget } from "./source-files";
 
 interface OpenSource {
   groupKey: string;
-  kind: "worldbook" | "regex";
+  kind: "worldbook" | "regex" | "start";
   target: SourceTarget;
 }
 

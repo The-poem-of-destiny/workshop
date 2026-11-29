@@ -57,6 +57,14 @@ const DIFF_FIELD_LABELS: Record<string, string> = {
   runOnEdit: "编辑时执行",
   substituteRegex: "宏替换模式",
   trimStrings: "裁剪字符串",
+  rawName: "原始名称",
+  packName: "所属设定包",
+  itemKind: "条目类型",
+  category: "归属分类",
+  rarity: "品质 / 等级",
+  bindingSummary: "开局绑定",
+  opening: "开局定义",
+  libraryItem: "设定条目详情",
 };
 
 export function formatDiffFieldLabel(field: string): string {
@@ -126,11 +134,11 @@ export function ContentComparison({ diff }: { diff: SubmissionDiff }) {
         <summary>完整资料与资料变化</summary>
         <ValueComparison before={diff.metadata.before} after={diff.metadata.after} />
       </details>
-      {(["worldbook", "regex"] as const).map((kind) => {
+      {(["worldbook", "regex", "start"] as const).map((kind) => {
         const changes = [...diff[kind].added, ...diff[kind].modified, ...diff[kind].deleted];
         return (
           <div key={kind}>
-            <h4>{kind === "worldbook" ? "世界书" : "正则"}</h4>
+            <h4>{kind === "worldbook" ? "世界书" : kind === "regex" ? "正则" : "开局设定"}</h4>
             <details>
               <summary>阅读本次完整内容（{diff[kind].entries.length} 条）</summary>
               {diff[kind].entries.map((entry) => (

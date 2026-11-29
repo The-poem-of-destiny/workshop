@@ -248,14 +248,16 @@ function InstallSession({
                   {scan?.scope.character ? `「${scan.scope.character}」` : "（未选择角色，不可绑定）"}
                 </label>
                 <p className="hint">
-                  世界书目标按名称区分；角色正则只写入当前角色。迁移将从原位置移除该实例内容，并写入新位置。
+                  世界书目标按名称区分；角色正则与开局设定只写入当前角色。迁移将从原位置移除世界书条目并写入新世界书。
                 </p>
               </fieldset>
             ) : (
               <p>
                 位置：世界书「{instance?.location.worldbook ?? "无"}」 / 角色「
-                {instance?.location.character ?? (intent.files?.regex ? scan?.scope.character : null) ?? "无"}
-                」。角色正则仅作用于当前角色，不能跨角色迁移。
+                {instance?.location.character ??
+                  (intent.files?.regex || intent.files?.start ? scan?.scope.character : null) ??
+                  "无"}
+                」。角色正则与开局设定仅作用于当前角色，不能跨角色迁移。
               </p>
             )}
             <p className="install-warning">
@@ -275,7 +277,7 @@ function InstallSession({
               </p>
             ) : null}
             <p>
-              目标世界书：{preview.target.worldbook ?? "无"} · 角色正则：{preview.target.character ?? "无"}
+              目标世界书：{preview.target.worldbook ?? "无"} · 目标角色：{preview.target.character ?? "无"}
             </p>
             {worldbookTarget ? (
               <p>
@@ -361,8 +363,8 @@ function DiffList({ changes, empty }: { changes: InstallDiff[]; empty: string })
       {keyedChanges.map(({ change, key }) => (
         <li key={key}>
           <h5>
-            {change.kind === "worldbook" ? "世界书条目" : "角色正则"} · {change.key} ·{" "}
-            {change.before === null ? "新增" : change.after === null ? "删除" : "替换"}
+            {change.kind === "worldbook" ? "世界书条目" : change.kind === "regex" ? "角色正则" : "开局设定"} ·{" "}
+            {change.key} · {change.before === null ? "新增" : change.after === null ? "删除" : "替换"}
           </h5>
           <div className="install-diff-columns">
             <div>

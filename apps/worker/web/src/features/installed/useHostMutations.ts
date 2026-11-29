@@ -68,7 +68,7 @@ export function useHostMutations({
         return;
       }
       const payload = await api.acquisitions(project.id, clientAuth);
-      const files: { worldbook?: string; regex?: string } = {};
+      const files: { worldbook?: string; regex?: string; start?: string } = {};
       for (const file of payload.downloads) files[file.kind] = await api.downloadText(file.url);
       if (currentUser.current?.id !== user.id) return;
       const blocked = getInstallBlock();

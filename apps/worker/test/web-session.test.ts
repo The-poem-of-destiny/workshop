@@ -29,7 +29,7 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
       characterName: "主角",
       worldbooks: { primary: "主世界书", additional: [], available: ["主世界书"] },
       installationScan: EMPTY_SCAN,
-      clientVersion: "0.2.0",
+      clientVersion: "0.3.0",
       clientChannel: "stable",
       clientBuildToken: "valid_build_token_123456",
       installCompatibility: { state: "compatible" },
@@ -45,12 +45,43 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
       characterName: "主角",
       worldbooks: { primary: "主世界书", additional: [], available: ["主世界书"] },
       installationScan: EMPTY_SCAN,
-      clientVersion: "0.2.0",
+      clientVersion: "0.3.0",
       clientChannel: "stable",
       installCompatibility: { state: "compatible" },
     });
     expect(missingToken?.connected).toBe(true);
     expect(installBlockReason(missingToken, true)).toBeTruthy();
+
+    // Legacy 0.2.0 client sends InstallInstance without startCount: handshake must still succeed and surface version_mismatch.
+    const probeLegacy = tracker.issueProbe("probe-legacy");
+    const legacyReply = tracker.receiveContext({
+      type: "cw:context",
+      requestId: probeLegacy,
+      connected: true,
+      characterName: "主角",
+      worldbooks: { primary: "主世界书", additional: [], available: ["主世界书"] },
+      installationScan: {
+        ...EMPTY_SCAN,
+        instances: [
+          {
+            instanceId: "inst-1",
+            projectId: "proj-1",
+            version: "1",
+            location: { worldbook: "主世界书", character: null },
+            source: "native",
+            state: "clean",
+            entryCount: 2,
+            regexCount: 0,
+          },
+        ],
+      },
+      clientVersion: "0.2.0",
+      clientChannel: "stable",
+      clientBuildToken: "legacy_token",
+      installCompatibility: { state: "version_mismatch", required: "0.3.0" },
+    });
+    expect(legacyReply?.connected).toBe(true);
+    expect(installBlockReason(legacyReply, true)).toContain("0.3.0");
   });
 
   it("permanently locks the session when multiple scripts reply to the same probe or an unverified reply arrives", () => {

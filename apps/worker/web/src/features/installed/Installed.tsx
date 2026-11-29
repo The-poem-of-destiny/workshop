@@ -44,9 +44,10 @@ function InstalledRow({ item, mutating, onRetry, onOpen, onUpdate, onUninstall, 
         <h2 className="installed-title">{item.project?.title ?? (removed ? "项目已下架" : "未知工坊项目")}</h2>
         <p className="installed-meta">
           <span>世界书：{instance.location.worldbook ?? "无"}</span>
-          <span>角色正则：{instance.location.character ?? "无"}</span>
+          <span>当前角色：{instance.location.character ?? "无"}</span>
           <span>
             规模：{instance.entryCount} 条世界书 / {instance.regexCount} 条正则
+            {(instance.startCount ?? 0) > 0 ? ` / ${instance.startCount} 项开局设定` : ""}
           </span>
         </p>
         <p className="installed-meta">

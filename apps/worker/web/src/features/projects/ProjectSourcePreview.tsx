@@ -9,6 +9,19 @@ type PreviewKind = ProjectPreviewKind;
 type PreviewData = ProjectPreview;
 type PreviewEntrySort = "default" | "name" | "length" | "order";
 
+const PREVIEW_KIND_LABELS: Record<PreviewKind, string> = {
+  worldbook: "世界书",
+  regex: "正则",
+  start: "开局设定",
+};
+
+function defaultPreviewKind(entries: ProjectSummary["entries"]): PreviewKind {
+  if (entries.worldbook > 0) return "worldbook";
+  if (entries.regex > 0) return "regex";
+  if (entries.start > 0) return "start";
+  return "worldbook";
+}
+
 export function ProjectSourcePreview({
   project,
   versionLabel,
@@ -18,9 +31,7 @@ export function ProjectSourcePreview({
   versionLabel: string | null;
   loggedIn: boolean;
 }) {
-  const [previewKind, setPreviewKind] = useState<PreviewKind>(
-    project.entries.worldbook > 0 || project.entries.regex === 0 ? "worldbook" : "regex",
-  );
+  const [previewKind, setPreviewKind] = useState<PreviewKind>(() => defaultPreviewKind(project.entries));
   const [previewData, setPreviewData] = useState<PreviewData | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -113,7 +124,7 @@ export function ProjectSourcePreview({
         {versionLabel ? <span className="preview-revision">v{versionLabel.replace(/^v/i, "")}</span> : null}
       </div>
       <div className="preview-tabs" role="tablist" aria-label="内容类型">
-        {(["worldbook", "regex"] as const).map((kind) => (
+        {(["worldbook", "regex", "start"] as const).map((kind) => (
           <button
             key={kind}
             type="button"
@@ -122,12 +133,12 @@ export function ProjectSourcePreview({
             className={previewKind === kind ? "is-active" : ""}
             onClick={() => {
               setPreviewKind(kind);
-              if (kind === "regex" && previewSort === "order") setPreviewSort("default");
+              if (kind !== "worldbook" && previewSort === "order") setPreviewSort("default");
               const cacheKey = JSON.stringify([project.id, project.publishedVersionId, kind]);
               setPreviewRequested(Boolean(previews.current[cacheKey]) || previewRequested);
             }}
           >
-            {kind === "worldbook" ? `世界书（${project.entries.worldbook}）` : `正则（${project.entries.regex}）`}
+            {`${PREVIEW_KIND_LABELS[kind]}（${project.entries[kind]}）`}
           </button>
         ))}
       </div>
@@ -141,10 +152,10 @@ export function ProjectSourcePreview({
           </button>
         </div>
       ) : null}
-      {!loggedIn ? <p className="detail-state">登录后可在线翻阅世界书与正则条目。</p> : null}
+      {!loggedIn ? <p className="detail-state">登录后可在线翻阅世界书、正则与开局设定条目。</p> : null}
       {loggedIn && !previewRequested ? (
         <button type="button" className="preview-open-btn" onClick={() => setPreviewRequested(true)}>
-          展开{previewKind === "worldbook" ? "世界书" : "正则"}条目预览
+          展开{PREVIEW_KIND_LABELS[previewKind]}条目预览
         </button>
       ) : null}
       {loggedIn && previewRequested && !previewLoading && !previewError && previewData ? (

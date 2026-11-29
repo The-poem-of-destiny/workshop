@@ -1,12 +1,129 @@
-import { useCallback, useRef, useState } from "react";
-import { fileKey, loadRegexAsset, loadWorldbookAsset, type RegexAsset, type WorldbookAsset } from "./preview";
+import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback, useRef, useState } from "react";
+import {
+  fileKey,
+  loadRegexAsset,
+  loadStartAsset,
+  loadWorldbookAsset,
+  type RegexAsset,
+  type StartAsset,
+  type WorldbookAsset,
+} from "./preview";
 
-export function useDraftAssetSelection(workingVersionFrozen: boolean, onNotice: (message: string) => void) {
-  const [worldbook, setWorldbook] = useState<WorldbookAsset | null>(null);
+function runSingleAssetPick<T>(options: {
+  files: FileList;
+  frozen: boolean;
+  load: (file: File) => Promise<{ ok: true; value: T } | { ok: false; error: string }>;
+  assetGeneration: MutableRefObject<number>;
+  pickCounter: MutableRefObject<number>;
+  selectionVersion: MutableRefObject<number>;
+  setParsingAssets: Dispatch<SetStateAction<number>>;
+  setError: Dispatch<SetStateAction<string | null>>;
+  setSubmitNotice: Dispatch<SetStateAction<string | null>>;
+  setAsset: Dispatch<SetStateAction<T | null>>;
+  setUploaded: Dispatch<SetStateAction<boolean>>;
+}): void {
+  const file = options.files[0];
+  if (!file || options.frozen) return;
+  const generation = options.assetGeneration.current;
+  const pick = options.pickCounter.current + 1;
+  options.pickCounter.current = pick;
+  options.setParsingAssets((value) => value + 1);
+  options.setError(null);
+  options.setSubmitNotice(null);
+  void options
+    .load(file)
+    .then((result) => {
+      if (generation !== options.assetGeneration.current || pick !== options.pickCounter.current) return;
+      if (!result.ok) {
+        options.setError(result.error);
+        return;
+      }
+      options.setAsset(result.value);
+      options.setUploaded(false);
+      options.selectionVersion.current += 1;
+    })
+    .finally(() => {
+      if (generation === options.assetGeneration.current) options.setParsingAssets((value) => value - 1);
+    });
+}
+
+function runRegexBatchPick(options: {
+  files: FileList;
+  frozen: boolean;
+  assetGeneration: MutableRefObject<number>;
+  selectionVersion: MutableRefObject<number>;
+  regexAssetsRef: MutableRefObject<RegexAsset[]>;
+  regexParseChain: MutableRefObject<Promise<void>>;
+  setParsingAssets: Dispatch<SetStateAction<number>>;
+  setRegexError: Dispatch<SetStateAction<string | null>>;
+  setSubmitNotice: Dispatch<SetStateAction<string | null>>;
+  setRegexAssets: Dispatch<SetStateAction<RegexAsset[]>>;
+  setRegexUploaded: Dispatch<SetStateAction<boolean>>;
+  onNotice: (message: string) => void;
+}): void {
+  const incoming = Array.from(options.files);
+  if (incoming.length === 0 || options.frozen) return;
+  const generation = options.assetGeneration.current;
+  options.setParsingAssets((value) => value + 1);
+  options.setRegexError(null);
+  options.setSubmitNotice(null);
+  options.regexParseChain.current = options.regexParseChain.current
+    .then(async () => {
+      const results = await Promise.all(incoming.map((file) => loadRegexAsset(file)));
+      if (generation !== options.assetGeneration.current) return;
+      const errors = results.flatMap((result) => (result.ok ? [] : [result.error]));
+      const loaded = results.flatMap((result) => (result.ok ? [result.value] : []));
+      if (errors.length > 0) options.setRegexError(errors.join(" "));
+      if (loaded.length === 0) return;
+      const keys = new Set(options.regexAssetsRef.current.map((asset) => fileKey(asset.file)));
+      const additions: RegexAsset[] = [];
+      let duplicates = 0;
+      for (const asset of loaded) {
+        const key = fileKey(asset.file);
+        if (keys.has(key)) {
+          duplicates += 1;
+          continue;
+        }
+        keys.add(key);
+        additions.push(asset);
+      }
+      if (duplicates > 0) options.onNotice(`${duplicates} 个文件与已选文件重复，已忽略。`);
+      if (additions.length > 0) {
+        const next = [...options.regexAssetsRef.current, ...additions];
+        options.regexAssetsRef.current = next;
+        options.setRegexAssets(next);
+        options.setRegexUploaded(false);
+        options.selectionVersion.current += 1;
+      }
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      if (generation === options.assetGeneration.current) options.setParsingAssets((value) => value - 1);
+    });
+}
+
+function useSingleAssetField<T>() {
+  const [asset, setAsset] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [uploaded, setUploaded] = useState(false);
+  const pickCounter = useRef(0);
+  const clear = useCallback(() => {
+    setAsset(null);
+    setError(null);
+    setUploaded(false);
+  }, []);
+  return { asset, setAsset, error, setError, uploaded, setUploaded, pickCounter, clear };
+}
+
+export function useDraftAssetSelection(
+  workingVersionFrozen: boolean,
+  onNotice: (message: string) => void,
+  projectId?: string | null,
+) {
+  const wb = useSingleAssetField<WorldbookAsset>();
+  const start = useSingleAssetField<StartAsset>();
   const [regexAssets, setRegexAssets] = useState<RegexAsset[]>([]);
-  const [worldbookError, setWorldbookError] = useState<string | null>(null);
   const [regexError, setRegexError] = useState<string | null>(null);
-  const [worldbookUploaded, setWorldbookUploaded] = useState(false);
   const [regexUploaded, setRegexUploaded] = useState(false);
   const [submitNotice, setSubmitNotice] = useState<string | null>(null);
   const [parsingAssets, setParsingAssets] = useState(0);
@@ -14,120 +131,107 @@ export function useDraftAssetSelection(workingVersionFrozen: boolean, onNotice: 
   const selectionVersion = useRef(0);
   const regexAssetsRef = useRef<RegexAsset[]>([]);
   const regexParseChain = useRef<Promise<void>>(Promise.resolve());
-  const worldbookPick = useRef(0);
+  const clearWb = wb.clear;
+  const clearStart = start.clear;
 
-  function pickWorldbook(files: FileList): void {
-    const file = files[0];
-    if (!file || workingVersionFrozen) return;
-    const generation = assetGeneration.current;
-    const pick = worldbookPick.current + 1;
-    worldbookPick.current = pick;
-    setParsingAssets((value) => value + 1);
-    setWorldbookError(null);
-    setSubmitNotice(null);
-    void loadWorldbookAsset(file)
-      .then((result) => {
-        if (generation !== assetGeneration.current || pick !== worldbookPick.current) return;
-        if (!result.ok) {
-          setWorldbookError(result.error);
-          return;
-        }
-        setWorldbook(result.value);
-        setWorldbookUploaded(false);
-        selectionVersion.current += 1;
-      })
-      .finally(() => {
-        if (generation === assetGeneration.current) setParsingAssets((value) => value - 1);
-      });
-  }
+  const pickWorldbook = (files: FileList): void =>
+    runSingleAssetPick({
+      files,
+      frozen: workingVersionFrozen,
+      load: loadWorldbookAsset,
+      assetGeneration,
+      pickCounter: wb.pickCounter,
+      selectionVersion,
+      setParsingAssets,
+      setError: wb.setError,
+      setSubmitNotice,
+      setAsset: wb.setAsset,
+      setUploaded: wb.setUploaded,
+    });
 
-  function pickRegex(files: FileList): void {
-    const incoming = Array.from(files);
-    if (incoming.length === 0 || workingVersionFrozen) return;
-    const generation = assetGeneration.current;
-    setParsingAssets((value) => value + 1);
-    setRegexError(null);
-    setSubmitNotice(null);
-    regexParseChain.current = regexParseChain.current
-      .then(async () => {
-        const results = await Promise.all(incoming.map((file) => loadRegexAsset(file)));
-        if (generation !== assetGeneration.current) return;
-        const errors = results.flatMap((result) => (result.ok ? [] : [result.error]));
-        const loaded = results.flatMap((result) => (result.ok ? [result.value] : []));
-        if (errors.length > 0) setRegexError(errors.join(" "));
-        if (loaded.length === 0) return;
-        const keys = new Set(regexAssetsRef.current.map((asset) => fileKey(asset.file)));
-        const additions: RegexAsset[] = [];
-        let duplicates = 0;
-        for (const asset of loaded) {
-          const key = fileKey(asset.file);
-          if (keys.has(key)) {
-            duplicates += 1;
-            continue;
-          }
-          keys.add(key);
-          additions.push(asset);
-        }
-        if (duplicates > 0) onNotice(`${duplicates} 个文件与已选文件重复，已忽略。`);
-        if (additions.length > 0) {
-          const next = [...regexAssetsRef.current, ...additions];
-          regexAssetsRef.current = next;
-          setRegexAssets(next);
-          setRegexUploaded(false);
-          selectionVersion.current += 1;
-        }
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (generation === assetGeneration.current) setParsingAssets((value) => value - 1);
-      });
-  }
+  const pickRegex = (files: FileList): void =>
+    runRegexBatchPick({
+      files,
+      frozen: workingVersionFrozen,
+      assetGeneration,
+      selectionVersion,
+      regexAssetsRef,
+      regexParseChain,
+      setParsingAssets,
+      setRegexError,
+      setSubmitNotice,
+      setRegexAssets,
+      setRegexUploaded,
+      onNotice,
+    });
 
-  function removeWorldbook(): void {
-    setWorldbook(null);
-    setWorldbookError(null);
-    setWorldbookUploaded(false);
+  const pickStart = (files: FileList): void =>
+    runSingleAssetPick({
+      files,
+      frozen: workingVersionFrozen,
+      load: (file) => loadStartAsset(file, projectId),
+      assetGeneration,
+      pickCounter: start.pickCounter,
+      selectionVersion,
+      setParsingAssets,
+      setError: start.setError,
+      setSubmitNotice,
+      setAsset: start.setAsset,
+      setUploaded: start.setUploaded,
+    });
+
+  const removeWorldbook = (): void => {
+    clearWb();
     setSubmitNotice(null);
     selectionVersion.current += 1;
-  }
-
-  function removeRegex(index: number): void {
+  };
+  const removeRegex = (index: number): void => {
     const next = regexAssetsRef.current.filter((_, position) => position !== index);
     regexAssetsRef.current = next;
     setRegexAssets(next);
     setRegexUploaded(false);
     setSubmitNotice(null);
     selectionVersion.current += 1;
-  }
+  };
+  const removeStart = (): void => {
+    clearStart();
+    setSubmitNotice(null);
+    selectionVersion.current += 1;
+  };
 
   const reset = useCallback(() => {
     assetGeneration.current += 1;
     selectionVersion.current += 1;
     setParsingAssets(0);
-    setWorldbook(null);
+    clearWb();
+    clearStart();
     regexAssetsRef.current = [];
     setRegexAssets([]);
-    setWorldbookError(null);
     setRegexError(null);
-    setWorldbookUploaded(false);
     setRegexUploaded(false);
     setSubmitNotice(null);
-  }, []);
+  }, [clearStart, clearWb]);
 
   return {
     reset,
-    worldbook,
-    setWorldbook,
+    worldbook: wb.asset,
+    setWorldbook: wb.setAsset,
     regexAssets,
     setRegexAssets,
-    worldbookError,
-    setWorldbookError,
+    startAsset: start.asset,
+    setStartAsset: start.setAsset,
+    worldbookError: wb.error,
+    setWorldbookError: wb.setError,
     regexError,
     setRegexError,
-    worldbookUploaded,
-    setWorldbookUploaded,
+    startError: start.error,
+    setStartError: start.setError,
+    worldbookUploaded: wb.uploaded,
+    setWorldbookUploaded: wb.setUploaded,
     regexUploaded,
     setRegexUploaded,
+    startUploaded: start.uploaded,
+    setStartUploaded: start.setUploaded,
     submitNotice,
     setSubmitNotice,
     parsingAssets,
@@ -137,7 +241,9 @@ export function useDraftAssetSelection(workingVersionFrozen: boolean, onNotice: 
     regexAssetsRef,
     pickWorldbook,
     pickRegex,
+    pickStart,
     removeWorldbook,
     removeRegex,
+    removeStart,
   };
 }

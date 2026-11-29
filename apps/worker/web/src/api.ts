@@ -266,13 +266,13 @@ export const api = {
       { visibility },
       { "if-match": String(rowVersion) },
     ),
-  authorAsset: (id: string, versionId: string, kind: "worldbook" | "regex") =>
+  authorAsset: (id: string, versionId: string, kind: "worldbook" | "regex" | "start") =>
     requestJson<unknown>(`/api/v1/projects/${encode(id)}/versions/${encode(versionId)}/files/${kind}`),
   deleteProjectEntry: (
     id: string,
     versionId: string,
     rowVersion: number,
-    kind: "worldbook" | "regex",
+    kind: "worldbook" | "regex" | "start",
     entryKey: string,
   ) =>
     requestJson<{ rowVersion: number; versionId: string; entryCount: number }>(
@@ -281,7 +281,13 @@ export const api = {
     ),
   authorCover: (id: string, versionId: string) =>
     requestBlob(`/api/v1/projects/${encode(id)}/versions/${encode(versionId)}/files/cover`),
-  uploadFile: (id: string, versionId: string, rowVersion: number, kind: "worldbook" | "regex" | "cover", file: File) =>
+  uploadFile: (
+    id: string,
+    versionId: string,
+    rowVersion: number,
+    kind: "worldbook" | "regex" | "start" | "cover",
+    file: File,
+  ) =>
     requestJson<UploadResponse>(`/api/v1/projects/${encode(id)}/versions/${encode(versionId)}/files/${kind}`, {
       method: "PUT",
       headers: { "content-type": file.type || "application/octet-stream", "if-match": String(rowVersion) },
@@ -331,7 +337,7 @@ export const api = {
     ),
   adminSubmission: (id: string) => requestJson<AdminSubmissionDetail>(`/api/v1/admin/submissions/${encode(id)}`),
   adminDiff: (id: string) => requestJson<SubmissionDiff>(`/api/v1/admin/submissions/${encode(id)}/diff`),
-  adminFile: (id: string, kind: "worldbook" | "regex" | "cover") =>
+  adminFile: (id: string, kind: "worldbook" | "regex" | "start" | "cover") =>
     requestBlob(`/api/v1/admin/submissions/${encode(id)}/files/${kind}`),
   adminRecheck: (id: string) =>
     requestJson<{ ok: boolean; status: string }>(`/api/v1/admin/submissions/${encode(id)}/recheck`, { method: "POST" }),

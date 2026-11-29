@@ -28,6 +28,9 @@
 .card[data-type="体验优化"] {
   --type-accent: #2dc9a9;
 }
+.card[data-type="开局设定"] {
+  --type-accent: #f2985c;
+}
 .card:has(.card-more[open]) {
   z-index: 2;
 }
@@ -567,6 +570,10 @@
 .project-type-tag[data-type="体验优化"] {
   background: #072d25;
   color: #77d6bd;
+}
+.project-type-tag[data-type="开局设定"] {
+  background: #381e0f;
+  color: #f4b284;
 }
 
 @container (max-width: 245px) {

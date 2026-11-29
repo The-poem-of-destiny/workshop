@@ -320,6 +320,10 @@
   background: #072d25;
   color: #77d6bd;
 }
+.discovery-type[data-type="开局设定"] {
+  background: #381e0f;
+  color: #f4b284;
+}
 .discovery-dates {
   display: inline-flex;
   align-items: center;

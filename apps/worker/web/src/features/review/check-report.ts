@@ -77,6 +77,7 @@ export const gateLabels: Record<string, string> = {
 export function bookLabel(book: string): string {
   if (book === "worldbook.json") return "世界书";
   if (book === "regex.json") return "正则";
+  if (book === "start.json") return "开局设定";
   return book;
 }
 
