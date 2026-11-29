@@ -322,13 +322,20 @@ describe("OAuth flows", () => {
       headers: {
         origin: ORIGIN,
         "access-control-request-method": "POST",
-        "access-control-request-headers": "authorization,idempotency-key,x-client-version,x-client-channel",
+        "access-control-request-headers":
+          "authorization,idempotency-key,x-client-version,x-client-channel,x-client-build-token",
       },
     });
     expect(preflight.status).toBe(204);
     expect(preflight.headers.get("access-control-allow-origin")).toBe(ORIGIN);
     const allowedHeaders = preflight.headers.get("access-control-allow-headers")?.split(",") ?? [];
-    for (const name of ["authorization", "idempotency-key", "x-client-version", "x-client-channel"]) {
+    for (const name of [
+      "authorization",
+      "idempotency-key",
+      "x-client-version",
+      "x-client-channel",
+      "x-client-build-token",
+    ]) {
       expect(allowedHeaders).toContain(name);
     }
 

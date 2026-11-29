@@ -1,7 +1,7 @@
 import type { ProjectPreviewKind } from "@workshop/contracts";
 import { acquisitionResponseSchema, downloadResponseSchema } from "@workshop/contracts";
 import { deleteAdminRecommendation, updateAdminRecommendation } from "../storage/admin-recommendations.js";
-import { getClientChannel } from "../storage/client.js";
+import { getClientChannel, verifyClientBuildToken } from "../storage/client.js";
 import { getProjectEntryIndex, resolveProjectPreviewTarget } from "../storage/content-index.js";
 import { recordAcquisition, releaseDownloads } from "../storage/downloads.js";
 import { recordProjectChange } from "../storage/project-change-signals.js";
@@ -86,6 +86,7 @@ export async function projectAcquisition(
   projectId: string,
   clientVersion: string | undefined,
   clientChannel: string | undefined,
+  clientBuildToken: string | undefined,
   acquisitionId: string,
 ) {
   const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET);
@@ -106,6 +107,14 @@ export async function projectAcquisition(
       error: "upgrade_required" as const,
       message: "Client version does not match the current channel",
       details: { required: current?.version ?? null, received: clientVersion },
+    };
+  }
+  if (!(await verifyClientBuildToken(current.buildTokenHash, clientBuildToken))) {
+    return {
+      ok: false as const,
+      error: "upgrade_required" as const,
+      message: "Client build cannot be verified for the current channel",
+      details: { required: current.version, received: clientVersion },
     };
   }
   const release = await getReleaseAssets(env.DB, projectId, null, session);

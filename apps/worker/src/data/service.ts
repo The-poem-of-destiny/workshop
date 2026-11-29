@@ -89,6 +89,11 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
   distributionClientChannel(...args: OperationArgs<Parameters<typeof distribution.distributionClientChannel>>) {
     return distribution.distributionClientChannel(this.guardedEnv, ...args);
   }
+  distributionClientCompatibility(
+    ...args: OperationArgs<Parameters<typeof distribution.distributionClientCompatibility>>
+  ) {
+    return distribution.distributionClientCompatibility(this.guardedEnv, ...args);
+  }
 
   distributionCommunityInviteUrl() {
     return distribution.distributionCommunityInviteUrl(this.guardedEnv);

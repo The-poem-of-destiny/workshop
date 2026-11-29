@@ -39,6 +39,9 @@ const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
 if (typeof manifest.version !== "string" || !/^[0-9A-Za-z._+-]+$/.test(manifest.version)) {
   throw new Error("manifest.version is invalid");
 }
+if (typeof manifest.buildTokenHash !== "string" || !/^[0-9a-f]{64}$/.test(manifest.buildTokenHash)) {
+  throw new Error("manifest.buildTokenHash is invalid");
+}
 const sha = createHash("sha256").update(body).digest("hex");
 if (sha !== manifest.revision) throw new Error("built manifest hash does not match dist/index.js");
 const bucket = env === "staging" ? "workshop-client-staging" : "workshop-client-prod";
@@ -139,7 +142,12 @@ await upload(publicBucket, versionedKey, VERSIONED_CACHE_CONTROL);
 await upload(bucket, channelKey);
 await upload(publicBucket, channelKey, CHANNEL_CACHE_CONTROL);
 
-const entry = { revision: sha, version: manifest.version, publishedAt: new Date().toISOString() };
+const entry = {
+  revision: sha,
+  version: manifest.version,
+  buildTokenHash: manifest.buildTokenHash,
+  publishedAt: new Date().toISOString(),
+};
 const escapedEntry = JSON.stringify(entry).replaceAll("'", "''");
 const sql = `INSERT INTO site_settings (key, value, updated_at) VALUES ('client_channels', json_object('${channel}', json('${escapedEntry}')), CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = json_set(CASE WHEN json_valid(site_settings.value) AND json_type(site_settings.value) = 'object' THEN site_settings.value ELSE '{}' END, '$.${channel}', json('${escapedEntry}')), updated_at = CURRENT_TIMESTAMP`;
 wrangler(["d1", "execute", database, "--remote", "--config", "wrangler.jsonc", "--env", env, "--command", sql]);

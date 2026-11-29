@@ -365,13 +365,17 @@ export const api = {
     jsonRequest<{ token: string; expiresAt: string }>(`/api/v1/auth/flows/${encode(id)}/redeem`, "POST", {
       deviceCode,
     }),
-  acquisitions: (projectId: string) => {
+  acquisitions: (
+    projectId: string,
+    client?: { version?: string; channel?: "stable" | "staging"; buildToken?: string },
+  ) => {
     const params = new URLSearchParams(location.search);
-    const version = params.get("clientVersion");
-    const channel = params.get("clientChannel");
+    const version = client?.version ?? params.get("clientVersion");
+    const channel = client?.channel ?? params.get("clientChannel");
     const headers: Record<string, string> = { "Idempotency-Key": newId() };
     if (version) headers["x-client-version"] = version;
     if (channel === "stable" || channel === "staging") headers["x-client-channel"] = channel;
+    if (client?.buildToken) headers["x-client-build-token"] = client.buildToken;
     return withTurnstileHeader((turnstileHeaders) =>
       requestJson<AcquisitionPayload>(`/api/v1/projects/${encode(projectId)}/acquisitions`, {
         method: "POST",

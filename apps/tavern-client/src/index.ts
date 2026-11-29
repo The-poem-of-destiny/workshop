@@ -7,7 +7,12 @@ import { SCRIPT_RUNTIME, saveScriptVariables, scriptVariables, workshopOrigin } 
 import { characterRegexHost } from "./regex-host.js";
 
 const CLIENT_VERSION = __CW_CLIENT_VERSION__;
+const CLIENT_BUILD_TOKEN = __CW_CLIENT_BUILD_TOKEN__;
 const DEFAULT_ORIGIN = SCRIPT_RUNTIME.defaultOrigin;
+const INSTANCE_ID = crypto.randomUUID();
+const HOST_INSTANCES_KEY = Symbol.for("creative_workshop.official_host_instances");
+const DUPLICATE_CLIENT_ERROR =
+  "检测到酒馆中同时运行了多个创意工坊客户端脚本，已禁用安装功能。请移除全局或第三方工坊脚本，仅保留角色卡内置版本。";
 
 const BUTTON_ID = "cw-open-button";
 const OVERLAY_ID = "cw-overlay";
@@ -15,8 +20,41 @@ const AGREEMENT_KEY = "cw_agreement_accepted";
 
 let activeFrame: HTMLIFrameElement | null = null;
 let cleanupResize: (() => void) | null = null;
+let buttonObserver: MutationObserver | null = null;
 
 const SCRIPT_CHANNEL = SCRIPT_RUNTIME.channel;
+
+function isScriptAlive(): boolean {
+  try {
+    const host = hostWindow();
+    if (window === host) return true;
+    return Boolean(window.frameElement?.isConnected);
+  } catch {
+    return false;
+  }
+}
+
+function hostInstanceMap(): Map<string, () => boolean> {
+  const host = hostWindow() as Window & { [HOST_INSTANCES_KEY]?: Map<string, () => boolean> };
+  if (!(host[HOST_INSTANCES_KEY] instanceof Map)) {
+    host[HOST_INSTANCES_KEY] = new Map<string, () => boolean>();
+  }
+  return host[HOST_INSTANCES_KEY]!;
+}
+
+function liveOfficialInstanceCount(): number {
+  const instances = hostInstanceMap();
+  for (const [id, checkAlive] of instances) {
+    let alive = false;
+    try {
+      alive = checkAlive();
+    } catch {
+      alive = false;
+    }
+    if (!alive) instances.delete(id);
+  }
+  return instances.size;
+}
 
 const installations = createInstallManager({
   character() {
@@ -50,12 +88,13 @@ const installations = createInstallManager({
 });
 
 async function checkInstallCompatibility(): Promise<{
-  state: "compatible" | "version_mismatch" | "channel_unavailable" | "unverified";
+  state: "compatible" | "version_mismatch" | "client_unverified" | "channel_unavailable" | "unverified";
   required?: string;
 }> {
   const url = new URL("/api/v1/client/compatibility", workshopOrigin());
   url.searchParams.set("version", CLIENT_VERSION);
   url.searchParams.set("channel", SCRIPT_CHANNEL);
+  url.searchParams.set("token", CLIENT_BUILD_TOKEN);
   try {
     const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(5000) });
     if (response.ok) {
@@ -64,6 +103,9 @@ async function checkInstallCompatibility(): Promise<{
         if (result.compatible === true && result.required === CLIENT_VERSION) return { state: "compatible" };
         if (result.compatible === false && result.reason === "channel_unavailable") {
           return { state: "channel_unavailable" };
+        }
+        if (result.compatible === false && result.reason === "client_unverified") {
+          return { state: "client_unverified" };
         }
         if (
           result.compatible === false &&
@@ -99,17 +141,36 @@ async function contextPayload() {
     worldbooks: { primary: bindings.primary, additional: bindings.additional || [], available: getWorldbookNames() },
     installationScan: await installations.scan(),
     clientVersion: CLIENT_VERSION,
+    clientChannel: SCRIPT_CHANNEL,
+    clientBuildToken: CLIENT_BUILD_TOKEN,
   };
 }
 
 function closeOverlay() {
   installations.cancelAll();
+  const closingFrame = activeFrame;
   activeFrame = null;
   cleanupResize?.();
   cleanupResize = null;
-  const host = hostWindow();
-  host.removeEventListener("message", onMessage);
-  hostJQuery()(`#${OVERLAY_ID}`).remove();
+  if (closingFrame) {
+    try {
+      hostJQuery()(`#${OVERLAY_ID}`).remove();
+    } catch {
+      // Host DOM may already be tearing down.
+    }
+  }
+}
+
+function teardownHost() {
+  closeOverlay();
+  buttonObserver?.disconnect();
+  buttonObserver = null;
+  try {
+    hostInstanceMap().delete(INSTANCE_ID);
+    hostWindow().removeEventListener("message", onMessage);
+  } catch {
+    // Ignore teardown failures if parent window is unreachable.
+  }
 }
 
 function send(frame: HTMLIFrameElement, payload: Record<string, unknown>) {
@@ -192,8 +253,6 @@ function showOverlay() {
   }
   $frame.attr("referrerpolicy", "origin");
   $frame.attr("src", target.toString());
-
-  host.addEventListener("message", onMessage);
 }
 
 function onMessage(
@@ -205,17 +264,63 @@ function onMessage(
     requestId?: string;
   } | null>,
 ) {
-  if (!activeFrame || event.source !== activeFrame.contentWindow) return;
+  if (!isScriptAlive()) {
+    teardownHost();
+    return;
+  }
   if (event.origin !== workshopOrigin()) return;
   const data = event.data;
   if (!data || typeof data !== "object" || typeof data.type !== "string") return;
+  const requestId = typeof data.requestId === "string" ? data.requestId : undefined;
+  const isContextProbe = data.type === "cw:ready" || data.type === "cw:request-context";
+
+  if (!activeFrame || event.source !== activeFrame.contentWindow) {
+    if (isContextProbe && event.source && typeof (event.source as Window).postMessage === "function") {
+      (event.source as Window).postMessage(
+        {
+          type: "cw:context",
+          ...(requestId !== undefined ? { requestId } : {}),
+          connected: false,
+          duplicateHost: true,
+          error: DUPLICATE_CLIENT_ERROR,
+        },
+        event.origin,
+      );
+    }
+    return;
+  }
+
   const frame = activeFrame;
   const origin = event.origin;
 
-  if (data.type === "cw:ready" || data.type === "cw:request-context") {
+  if (isContextProbe) {
+    if (liveOfficialInstanceCount() > 1) {
+      send(frame, {
+        type: "cw:context",
+        ...(requestId !== undefined ? { requestId } : {}),
+        connected: false,
+        duplicateHost: true,
+        error: DUPLICATE_CLIENT_ERROR,
+      });
+      return;
+    }
     void Promise.all([contextPayload(), checkInstallCompatibility()])
-      .then(([payload, installCompatibility]) => send(frame, { type: "cw:context", ...payload, installCompatibility }))
-      .catch((error) => send(frame, { type: "cw:context", connected: false, error: String(error?.message ?? error) }));
+      .then(([payload, installCompatibility]) =>
+        send(frame, {
+          type: "cw:context",
+          ...(requestId !== undefined ? { requestId } : {}),
+          ...payload,
+          installCompatibility,
+        }),
+      )
+      .catch((error) =>
+        send(frame, {
+          type: "cw:context",
+          ...(requestId !== undefined ? { requestId } : {}),
+          connected: false,
+          error: String(error?.message ?? error),
+        }),
+      );
     return;
   }
   if (data.type === "cw:close") {
@@ -238,6 +343,7 @@ function onMessage(
           data.type === "cw:confirm-install" ||
           data.type === "cw:convert-legacy"
         ) {
+          if (liveOfficialInstanceCount() > 1) throw new Error(DUPLICATE_CLIENT_ERROR);
           const compatibility = await checkInstallCompatibility();
           if (compatibility.state !== "compatible")
             throw new Error("无法确认当前客户端可安装。请检查网络或更新工坊脚本后重开工坊。");
@@ -317,8 +423,19 @@ function installButton() {
         host$("body").append($button, $settings);
       };
       bind();
-      const observer = new MutationObserver(bind);
-      observer.observe(host.document.body, { childList: true });
+      buttonObserver = new MutationObserver(() => {
+        if (!isScriptAlive()) {
+          teardownHost();
+          return;
+        }
+        bind();
+      });
+      buttonObserver.observe(host.document.body, { childList: true });
+      hostInstanceMap().set(INSTANCE_ID, isScriptAlive);
+      liveOfficialInstanceCount();
+      host.addEventListener("message", onMessage);
+      window.addEventListener("pagehide", teardownHost);
+      window.addEventListener("unload", teardownHost);
       try {
         if (typeof replaceScriptButtons === "function") {
           const existing = typeof getScriptButtons === "function" ? getScriptButtons() : [];
