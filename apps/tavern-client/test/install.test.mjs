@@ -106,7 +106,7 @@ function harness() {
   return { state, manager };
 }
 const files = (text) => ({
-  worldbook: JSON.stringify({ entries: [{ uid: 1, name: "[工坊] Entry", content: text }] }),
+  worldbook: JSON.stringify({ entries: [{ uid: 1, name: "[工坊][DLC][其他][未命名项目]Entry", content: text }] }),
   regex: JSON.stringify([{ id: "r", scriptName: "R", findRegex: "a", replaceString: text }]),
 });
 async function install(h, target, version = "1") {
@@ -345,7 +345,10 @@ test("failed regex write reports partial installation without rolling back world
     h.state.regex[0].replace_string = "external edit before regex write";
   };
   await assert.rejects(h.manager.confirm(preview.previewId), /局部写入.*重新扫描/);
-  assert.equal(contentBody(entries(h.state.books.A).find((row) => row.name === "[工坊] Entry")), "2");
+  assert.equal(
+    contentBody(entries(h.state.books.A).find((row) => row.name === "[工坊][DLC][其他][未命名项目]Entry")),
+    "2",
+  );
   assert.ok(h.state.books.A.some((row) => row.content === foreign.content));
   assert.equal(h.state.regex[0].replace_string, "external edit before regex write");
   assert.equal(h.state.records[id].pending, true);
@@ -418,13 +421,13 @@ test("official entries remain untouched; workshop markers require identity and i
   const preview = await h.manager.preview({
     action: "install",
     project: { id: "p", version: "1" },
-    files: { worldbook: JSON.stringify({ entries: [{ name: "[工坊] Entry", content: "new" }] }) },
+    files: { worldbook: JSON.stringify({ entries: [{ name: "[工坊][DLC][其他][未命名项目]Entry", content: "new" }] }) },
     targetWorldbook: "A",
   });
   await h.manager.confirm(preview.previewId);
   assert.deepEqual(
     entries(h.state.books.A).map((row) => row.name),
-    ["[DLC] official", "自定义设定", "[工坊] Entry"],
+    ["[DLC] official", "自定义设定", "[工坊][DLC][其他][未命名项目]Entry"],
   );
   const remove = await h.manager.preview({ action: "uninstall", instanceId: preview.instanceId });
   await h.manager.confirm(remove.previewId);
@@ -519,21 +522,23 @@ test("updating a regex-only instance can add a worldbook", async () => {
     targetWorldbook: "B",
   });
   await h.manager.confirm(update.previewId);
-  assert.equal(entries(h.state.books.B)[0].name, "[工坊] Entry");
+  assert.equal(entries(h.state.books.B)[0].name, "[工坊][DLC][其他][未命名项目]Entry");
   assert.equal((await h.manager.scan()).instances[0].location.worldbook, "B");
 });
 
-test("historical unmarked names and dynamic name references survive installation", async () => {
+test("historical and formatted worldbook names normalize idempotently on install without breaking dynamic references or clean baselines", async () => {
   const h = harness();
   const source = {
     entries: [
-      { name: "Library", content: "text" },
-      { name: "Caller", content: "<%- await getwi(/^Library$/) %>" },
+      { uid: 1, comment: "Library", content: "text" },
+      { uid: 2, comment: "[WS][DLC][扩展][分支]Caller", content: "<%- await getwi(/^Library$/) %>" },
+      { uid: 3, comment: "[工坊][DLC][角色][薇薇拉]已规范", content: "ok" },
+      { uid: 4, comment: "[WS][命定系统] 核心", content: "core" },
     ],
   };
   const p = await h.manager.preview({
     action: "install",
-    project: { id: "old", version: "1" },
+    project: { id: "old", version: "1", title: "旧[作品]", projectType: "内容扩展" },
     files: { worldbook: JSON.stringify(source) },
     targetWorldbook: "A",
   });
@@ -541,10 +546,15 @@ test("historical unmarked names and dynamic name references survive installation
   assert.deepEqual(
     entries(h.state.books.A).map((row) => [row.name, contentBody(row)]),
     [
-      ["Library", "text"],
-      ["Caller", "<%- await getwi(/^Library$/) %>"],
+      ["[工坊][DLC][内容扩展][旧【作品】]Library", "text"],
+      ["[工坊][DLC][内容扩展][分支]Caller", "<%- await getwi(/^Library$/) %>"],
+      ["[工坊][DLC][角色][薇薇拉]已规范", "ok"],
+      ["[工坊][命定系统] 核心", "core"],
     ],
   );
+  const scan = await h.manager.scan();
+  assert.equal(scan.instances.length, 1);
+  assert.equal(scan.instances[0].state, "clean");
 });
 
 test("new installations write one YAML registry per book and isolate updates and removal", async () => {
