@@ -1,5 +1,6 @@
 import type { InstallIntent, InstallPreview } from "@workshop/contracts/install";
 import { normalizeStartContentPack, type StartContentPack } from "@workshop/domain/start-pack";
+import { formatWorldbookEntryName } from "@workshop/domain/worldbook-format";
 import { projectRegex, projectWorldbook } from "./host-projection.js";
 import { capture, discover } from "./install-discovery.js";
 import {
@@ -25,6 +26,12 @@ function incomingWorldbook(intent: InstallIntent, stamp: (key: string) => Row) {
       if (!isRow(row)) throw new Error("世界书条目字段格式错误");
       const item = copy(row);
       delete item.uid;
+      const formattedName = formatWorldbookEntryName(item, {
+        projectType: intent.project?.projectType,
+        projectTitle: intent.project?.title,
+      });
+      item.name = formattedName;
+      if ("comment" in item) item.comment = formattedName;
       if (typeof item.content === "string" && item.content.includes("poem-workshop-meta:")) {
         identity(item);
         item.content = item.content.replace(

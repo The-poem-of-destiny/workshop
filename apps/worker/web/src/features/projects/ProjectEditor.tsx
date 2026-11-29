@@ -224,6 +224,9 @@ export function ProjectEditor({
             projectId={entry.project.id}
             versionId={workingVersionId}
             rowVersion={rowVersion}
+            projectTitle={form.title}
+            projectType={form.projectType}
+            metadataUnsaved={form.title !== entry.project.title || form.projectType !== entry.project.projectType}
             busy={busy}
             frozen={workingVersionFrozen}
             dirty={dirty}

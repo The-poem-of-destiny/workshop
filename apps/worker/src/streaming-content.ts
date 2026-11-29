@@ -3,6 +3,7 @@ import {
   normalizeUploadedProjectContent,
   type ProjectContentValidation,
   type ProjectEntryKind,
+  type ProjectUploadContext,
   validateProjectContent,
   WORKSHOP_LIMITS,
 } from "@workshop/domain";
@@ -16,7 +17,7 @@ export async function validateContentStream(
   body: ReadableStream<Uint8Array>,
   kind: ProjectEntryKind,
   normalize = false,
-  projectId?: string | null,
+  contextOrProjectId?: string | null | ProjectUploadContext,
 ): Promise<ProjectContentValidation | Response> {
   const parser = new JSONParser();
   let raw: unknown;
@@ -93,9 +94,13 @@ export async function validateContentStream(
     }
     return { valid: false, entryCount: 0, error: "项目 JSON 无法解析" };
   }
-  const validation = validateProjectContent(raw, kind);
+  const context: ProjectUploadContext =
+    typeof contextOrProjectId === "string" || contextOrProjectId === null || contextOrProjectId === undefined
+      ? { projectId: contextOrProjectId }
+      : contextOrProjectId;
+  const validation = validateProjectContent(raw, kind, context);
   if (!normalize || !validation.valid) return validation;
-  const normalized = normalizeUploadedProjectContent(raw, kind, projectId);
+  const normalized = normalizeUploadedProjectContent(raw, kind, context);
   const bytes = new TextEncoder().encode(JSON.stringify(normalized));
   if (bytes.byteLength > WORKSHOP_LIMITS.projectUploadBytes) {
     return { valid: false, entryCount: 0, error: "添加条目名称标记后文件超过 10 MiB 限制" };

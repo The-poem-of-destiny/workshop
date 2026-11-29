@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { formatWorldbookEntryName, type ProjectType } from "@workshop/domain";
+import { useMemo, useState } from "react";
 import { keyedItems } from "../../../lib/keyedItems";
 import { fileKey, formatBytes, type RegexAsset, type StartAsset, type WorldbookAsset } from "./preview";
 
@@ -59,6 +60,9 @@ function WorldbookPickerCard({
   worldbook,
   worldbookError,
   worldbookUploaded,
+  projectTitle,
+  projectType,
+  metadataUnsaved,
   busy,
   onPickWorldbook,
   onRemoveWorldbook,
@@ -67,11 +71,28 @@ function WorldbookPickerCard({
   worldbook: WorldbookAsset | null;
   worldbookError: string | null;
   worldbookUploaded: boolean;
+  projectTitle: string;
+  projectType: ProjectType | "";
+  metadataUnsaved: boolean;
   busy: boolean;
   onPickWorldbook: (files: FileList) => void;
   onRemoveWorldbook: () => void;
   onUploadWorldbook: () => void;
 }) {
+  const formattedEntries = useMemo(
+    () =>
+      (worldbook?.entries ?? []).map((entry) => {
+        const formattedName = formatWorldbookEntryName({ comment: entry.rawName }, { projectType, projectTitle });
+        return {
+          entry,
+          formattedName,
+          changed: entry.rawName !== formattedName,
+        };
+      }),
+    [worldbook, projectType, projectTitle],
+  );
+  const changedCount = formattedEntries.filter((item) => item.changed).length;
+
   return (
     <div className="asset-card">
       <div className="asset-card-heading">
@@ -81,7 +102,7 @@ function WorldbookPickerCard({
       <Dropzone
         id="worldbook-file"
         label="选择世界书 JSON"
-        hint="也可以把文件拖到这里"
+        hint="自动规范为 [工坊][DLC][分类][组名]，也可把文件拖到这里"
         accept=".json,application/json,text/plain"
         disabled={busy}
         onFiles={onPickWorldbook}
@@ -113,24 +134,56 @@ function WorldbookPickerCard({
               没有识别到条目，请检查 JSON 结构。
             </p>
           ) : (
-            <ul className="asset-entry-list">
-              {keyedItems(worldbook.entries).map(({ item: entry, key }) => (
-                <li className="asset-entry" key={key}>
-                  <div className="asset-entry-title">
-                    <strong>{entry.name}</strong>
-                    <span className={`asset-badge${entry.enabled ? "" : " is-off"}`}>
-                      {entry.enabled ? "启用" : "停用"}
-                    </span>
-                    {entry.hasEjs ? <span className="asset-badge">含 EJS</span> : null}
-                  </div>
-                  <small>
-                    关键词：{entry.keys.length > 0 ? entry.keys.join("、") : "无"} · 位置：{entry.position} · 顺序{" "}
-                    {entry.order} · 深度 {entry.depth} · {entry.contentChars} 字
-                  </small>
-                  {entry.secondaryKeys.length > 0 ? <small>次关键词：{entry.secondaryKeys.join("、")}</small> : null}
-                </li>
-              ))}
-            </ul>
+            <>
+              <div className="worldbook-format-summary">
+                <p className="field-hint">
+                  <strong>条目名称格式化预览</strong>（随标题与主要分类实时联动）：共 {formattedEntries.length} 条 ·{" "}
+                  {changedCount} 条将自动格式化 · {formattedEntries.length - changedCount} 条已符合规范
+                </p>
+                <p className="field-hint">
+                  安装到角色卡后将在「DLC 管理」对应分类下按 [组名]
+                  分组开关；若想拆分为多个独立开关或指定子分类，可在原文件中按 <code>[DLC][类别][子组名]描述</code>{" "}
+                  命名（<code>[命定系统]</code> 核心条目不会套用 <code>[DLC]</code>）。
+                </p>
+                {metadataUnsaved ? (
+                  <p className="worldbook-format-unsaved">
+                    当前表单中的标题或主要分类尚未保存；上传或点击「保存草稿资料」后，服务端将按已保存的标题与主要分类同步写入最终条目名。
+                  </p>
+                ) : null}
+              </div>
+              <ul className="asset-entry-list">
+                {keyedItems(formattedEntries).map(({ item, key }) => {
+                  const { entry, formattedName, changed } = item;
+                  return (
+                    <li className="asset-entry" key={key}>
+                      <div className="asset-entry-title">
+                        <strong title={formattedName}>{formattedName}</strong>
+                        <span className={`asset-badge${changed ? "" : " is-ok"}`}>
+                          {changed ? "将格式化" : "已符合规范"}
+                        </span>
+                        <span className={`asset-badge${entry.enabled ? "" : " is-off"}`}>
+                          {entry.enabled ? "启用" : "停用"}
+                        </span>
+                        {entry.hasEjs ? <span className="asset-badge">含 EJS</span> : null}
+                      </div>
+                      {changed ? (
+                        <small className="asset-entry-diff">
+                          <span>原名称：{entry.rawName || "（空名称）"}</span>
+                          <span>→ 格式化后：{formattedName}</span>
+                        </small>
+                      ) : null}
+                      <small>
+                        关键词：{entry.keys.length > 0 ? entry.keys.join("、") : "无"} · 位置：{entry.position} · 顺序{" "}
+                        {entry.order} · 深度 {entry.depth} · {entry.contentChars} 字
+                      </small>
+                      {entry.secondaryKeys.length > 0 ? (
+                        <small>次关键词：{entry.secondaryKeys.join("、")}</small>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
           )}
         </div>
       ) : (
@@ -335,6 +388,9 @@ export function AssetPicker({
   worldbookUploaded,
   regexUploaded,
   startUploaded,
+  projectTitle,
+  projectType,
+  metadataUnsaved,
   busy,
   onPickWorldbook,
   onPickRegex,
@@ -355,6 +411,9 @@ export function AssetPicker({
   worldbookUploaded: boolean;
   regexUploaded: boolean;
   startUploaded: boolean;
+  projectTitle: string;
+  projectType: ProjectType | "";
+  metadataUnsaved: boolean;
   busy: boolean;
   onPickWorldbook: (files: FileList) => void;
   onPickRegex: (files: FileList) => void;
@@ -369,14 +428,17 @@ export function AssetPicker({
   return (
     <section className="asset-picker">
       <p className="field-hint">
-        至少上传一份有效的世界书、正则或开局设定 JSON（世界书条目与开局设定包名会自动添加 [工坊]
-        前缀，选择文件后可先预览格式化结果并执行本地预检）。
+        至少上传一份有效的世界书、正则或开局设定 JSON（世界书条目会自动规范为 <code>[工坊][DLC][分类][组名]</code>{" "}
+        格式，开局设定包名会自动添加 <code>[工坊]</code> 前缀，选择文件后可先预览格式化结果并执行本地预检）。
       </p>
       <div className="asset-grid">
         <WorldbookPickerCard
           worldbook={worldbook}
           worldbookError={worldbookError}
           worldbookUploaded={worldbookUploaded}
+          projectTitle={projectTitle}
+          projectType={projectType}
+          metadataUnsaved={metadataUnsaved}
           busy={busy}
           onPickWorldbook={onPickWorldbook}
           onRemoveWorldbook={onRemoveWorldbook}

@@ -10,6 +10,7 @@ export function CurrentVersionEntries({
   projectId,
   versionId,
   rowVersion,
+  metadataUnsaved = false,
   busy,
   frozen,
   dirty,
@@ -18,6 +19,7 @@ export function CurrentVersionEntries({
   projectId: string;
   versionId: string | null;
   rowVersion: number;
+  metadataUnsaved?: boolean;
   busy: boolean;
   frozen: boolean;
   dirty: boolean;
@@ -114,6 +116,11 @@ export function CurrentVersionEntries({
         </button>
       </div>
       {dirty ? <p className="field-hint">请先保存资料或完成文件上传后再移除单个条目。</p> : null}
+      {metadataUnsaved && entries.some((entry) => entry.kind === "worldbook") ? (
+        <p className="worldbook-format-unsaved">
+          标题或主要分类有未保存修改；点击「保存草稿资料」后，采用默认分组的世界书条目名将同步更新为最新格式（已指定独立子组或自定义类别的条目保持不变）。
+        </p>
+      ) : null}
       {loading ? <p role="status">正在读取已保存条目…</p> : null}
       {!loading && entries.length === 0 && !error ? (
         <p className="asset-empty">暂无已保存条目，请在上方选择并上传世界书、正则或开局设定文件。</p>

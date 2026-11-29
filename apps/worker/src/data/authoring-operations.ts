@@ -1,5 +1,6 @@
 import { projectEntryIndexDocumentSchema, projectTaxonomySchema } from "@workshop/contracts";
 import { inspectProjectMetadata } from "@workshop/domain";
+import { WorldbookMetadataSyncError } from "../storage/asset-helpers.js";
 import {
   createProject,
   getLatestProjectSubmission,
@@ -229,11 +230,30 @@ async function authorEditMetadata(
     coverZoom: input.coverZoom ?? project.cover_zoom,
   });
   if (metadata.gate === "block") return { kind: "invalid_metadata" as const, findings: metadata.findings };
-  const result = revision
-    ? await createVersion(env.DB, session, project.id, expectedVersion, input)
-    : await patchProject(env.DB, session, project.id, expectedVersion, input);
-  if (!result) return { kind: "cas_conflict" as const, actual: project.row_version };
-  return { kind: "ok" as const, data: result };
+  try {
+    const result = revision
+      ? await createVersion(env.DB, session, project.id, expectedVersion, input, env.R2)
+      : await patchProject(env.DB, session, project.id, expectedVersion, input, env.R2);
+    if (!result) return { kind: "cas_conflict" as const, actual: project.row_version };
+    return { kind: "ok" as const, data: result };
+  } catch (error) {
+    if (error instanceof WorldbookMetadataSyncError) {
+      const titleChanged = input.title !== undefined && input.title !== project.title;
+      const typeChanged = input.projectType !== undefined && input.projectType !== project.project_type;
+      const field = titleChanged
+        ? "title"
+        : typeChanged
+          ? "projectType"
+          : input.title !== undefined
+            ? "title"
+            : "projectType";
+      return {
+        kind: "invalid_metadata" as const,
+        findings: [{ field, severity: "block" as const, message: error.message }],
+      };
+    }
+    throw error;
+  }
 }
 
 export function authorPatchProject(

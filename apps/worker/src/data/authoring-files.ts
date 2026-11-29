@@ -130,6 +130,8 @@ async function stageValidatedContentUpload(
   maxBytes: number,
   sizeError: string,
   mime: string,
+  projectType?: string,
+  projectTitle?: string,
 ): Promise<UploadResult | Response | null> {
   if (!request.body) return errorResponse("bad_request", "项目 JSON 无法解析");
   const hashed = hashContentStream(request.body);
@@ -146,7 +148,12 @@ async function stageValidatedContentUpload(
     const id = env.CONTENT_SERVICE.idFromName(`content-validator:${projectId}`);
     const shouldNormalize = kind === "worldbook" || kind === "start";
     const endpoint = shouldNormalize ? "normalize-content" : "validate-stream";
-    const query = new URLSearchParams({ kind, ...(shouldNormalize ? { projectId } : {}) });
+    const query = new URLSearchParams({
+      kind,
+      ...(shouldNormalize ? { projectId } : {}),
+      ...(kind === "worldbook" && projectType ? { projectType } : {}),
+      ...(kind === "worldbook" && projectTitle ? { projectTitle } : {}),
+    });
     const response = await env.CONTENT_SERVICE.get(id).fetch(
       `https://content-service/${endpoint}?${query.toString()}`,
       {
@@ -279,6 +286,8 @@ async function handlePutVersionFile(
           maxBytes,
           sizeError,
           mime,
+          project.project_type,
+          project.title,
         );
   if (result instanceof Response) return result;
   if (!result) {

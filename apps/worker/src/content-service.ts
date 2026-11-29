@@ -77,7 +77,11 @@ export class ContentService implements DurableObject {
       ) {
         return Response.json({ error: "bad_request" }, { status: 400 });
       }
-      const result = await validateContentStream(request.body, kind, normalize, url.searchParams.get("projectId"));
+      const result = await validateContentStream(request.body, kind, normalize, {
+        projectId: url.searchParams.get("projectId"),
+        projectType: url.searchParams.get("projectType"),
+        projectTitle: url.searchParams.get("projectTitle"),
+      });
       return result instanceof Response ? result : Response.json(result);
     }
     let submissionId = "";
