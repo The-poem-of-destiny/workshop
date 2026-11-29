@@ -1,4 +1,4 @@
-export type InstallFileSet = { worldbook?: string; regex?: string };
+export type InstallFileSet = { worldbook?: string; regex?: string; start?: string };
 export type InstallProject = {
   id: string;
   title?: string;
@@ -17,6 +17,7 @@ export type InstallInstance = {
   state: "clean" | "localChanged" | "baselineUnknown";
   entryCount: number;
   regexCount: number;
+  startCount: number;
 };
 export type InstallScan = {
   instances: InstallInstance[];
@@ -38,7 +39,12 @@ export type InstallIntent = {
   createWorldbook?: boolean;
   bindWorldbook?: boolean;
 };
-export type InstallDiff = { kind: "worldbook" | "regex"; key: string; before: string | null; after: string | null };
+export type InstallDiff = {
+  kind: "worldbook" | "regex" | "start";
+  key: string;
+  before: string | null;
+  after: string | null;
+};
 export type InstallPreview = {
   previewId: string;
   instanceId: string;
