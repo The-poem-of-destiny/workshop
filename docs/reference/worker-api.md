@@ -47,7 +47,7 @@
 - `includedTypes` 是独立的“还包含”分类数组，不是普通标签。创建时省略默认为 `[]`；完整项目响应始终包含该数组，按上述分类顺序排列。不得包含主分类自身、系统核心或重复值。
 - PATCH 省略 `includedTypes` 时保留已有值。仅修改主分类后若与已有“还包含”冲突，整次更新返回 400，不改变资料或 `rowVersion`；应在同一 PATCH 中明确传入合法的新数组。
 - `tags: string[]` 只保存普通标签，预设词与自定义词使用同一字段，不附加子分类。最多 20 个且不得重复；每词为 1–100 个 Unicode code points，而非 UTF-16 code units。API 输入先按 JavaScript `trim()` 规范化，再检查长度和重复；tab、BOM 等边界空白会被移除，U+0085 与 U+0000 不因此被删除或禁止。持久化值必须已经 canonical，数据库不会静默修剪后再存储。
-- 创建草稿可以尚无内容；提交时必须至少有一种有效非空内容。全部六类均允许仅世界书、仅正则、仅开局设定（`destiny-start-content` JSON）或任意组合，不因分类增加内容种类限制，也不放宽原有解析、安全、权限和送审检查。开局设定包在上传保存时统一将外层 `id` 规范化为 `cw:<projectId>`、外层 `name` 规范化为 `[工坊] <包名>`（保留内部开局与行装条目原名，不污染游戏内变量键与正文）。
+- 创建草稿可以尚无内容；提交时必须至少有一种有效非空内容。全部六类均允许仅世界书、仅正则、仅开局设定（`destiny-start-content` JSON）或任意组合，不因分类增加内容种类限制，也不放宽原有解析、安全、权限和送审检查。世界书在上传保存与草稿变更标题／主分类时会按 `[工坊][DLC][类别][组名]` 规范化条目名（含 `[命定系统]` 条目仅保留 `[工坊]` 前缀）；开局设定包在上传保存时统一将外层 `id` 规范化为 `cw:<projectId>`、外层 `name` 规范化为 `[工坊] <包名>`（保留内部开局与行装条目原名，不污染游戏内变量键与正文）。
 
 运行时请求和响应不使用 `extensionType` 等旧子分类字段；这些字段不能替代 `projectType`、`includedTypes` 或 `tags`。字段 schema 见 [projects.ts](../../packages/contracts/src/projects.ts) 与 [authoring.ts](../../packages/contracts/src/authoring.ts)，预设词表及分组以 [taxonomy.ts](../../packages/domain/src/taxonomy.ts) 为准。
 
@@ -178,7 +178,7 @@ URL=$(jq -r '.files[0].url // empty' /tmp/workshop-downloads.json)
 | PATCH `/:id` | `patchCollectionSchema`；合集作者或 owner 可更新标题、简介或有序 `projectIds`（仅限该合集作者拥有的未软删项目，否则 403）；返回更新后的 `AuthorCollection` 并写审计 `collection.update`，不存在或无权 404。 |
 | DELETE `/:id` | 合集作者或 owner 软删除合集（设置 `deleted_at` 并清空 `collection_projects` 关联，不删除其中的项目）；204 并写审计 `collection.delete`，不存在或无权 404。 |
 
-文件上传需正数 `Content-Length`。worldbook、regex 和 start 接受 `application/json` 或 `text/plain`，上限 10 MiB，服务端验证内容（其中 `start` 严格校验 `destiny-start-content` schemaVersion 1 结构并规范化外层 `id` 与 `[工坊]` 包名）；cover 和 gallery 均接受 PNG、JPEG、WebP，上限 1 MiB，且实际图片格式必须匹配声明 MIME、尺寸上限 4096×4096（gallery 的 slot 为 0 或 1；公开画廊副本撤回未完成时上传或删除返回 409 `conflict`）。字节超限（及 cover 尺寸超限）返回 413，gallery 格式／尺寸／slot 校验失败返回 400，MIME 不支持返回 415。请求体直接为文件，不是 multipart。
+文件上传需正数 `Content-Length`。worldbook、regex 和 start 接受 `application/json` 或 `text/plain`，上限 10 MiB，服务端验证内容（其中 `worldbook` 按项目主分类与标题将条目名规范化为 `[工坊][DLC][类别][组名]` 格式，`start` 严格校验 `destiny-start-content` schemaVersion 1 结构并规范化外层 `id` 与 `[工坊]` 包名）；cover 和 gallery 均接受 PNG、JPEG、WebP，上限 1 MiB，且实际图片格式必须匹配声明 MIME、尺寸上限 4096×4096（gallery 的 slot 为 0 或 1；公开画廊副本撤回未完成时上传或删除返回 409 `conflict`）。字节超限（及 cover 尺寸超限）返回 413，gallery 格式／尺寸／slot 校验失败返回 400，MIME 不支持返回 415。请求体直接为文件，不是 multipart。
 
 示例：已登录且有写入权限，使用一个合法 worldbook JSON 文件，依次读取版本、上传并提交；每次变更后使用返回的新版本：
 
