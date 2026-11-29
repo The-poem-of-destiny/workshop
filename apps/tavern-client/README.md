@@ -12,7 +12,7 @@ A browser script running inside SillyTavern. It opens the Workshop site in an if
 | Worldbook registry and entry EJS-comment YAML identity encoding/decoding | [`src/workshop-yaml.ts`](src/workshop-yaml.ts) |
 | Permission/location checks and preview diff | [`src/install-preview.ts`](src/install-preview.ts); shared identities and diff types in [`src/install-model.ts`](src/install-model.ts) |
 | Confirmed host writes and read-back verification | [`src/installation.ts`](src/installation.ts); script variables and trusted origins in [`src/install-registry.ts`](src/install-registry.ts) |
-| Translate content into host worldbook/regex representations | [`src/host-projection.ts`](src/host-projection.ts), [`src/regex-host.ts`](src/regex-host.ts) |
+| Translate content into host worldbook/regex/pack-slot representations | [`src/host-projection.ts`](src/host-projection.ts), [`src/regex-host.ts`](src/regex-host.ts), [`src/pack-host.ts`](src/pack-host.ts) |
 | Bundle generation and channel publication | [`scripts/build.mjs`](scripts/build.mjs), [`scripts/publish.mjs`](scripts/publish.mjs) |
 
 Shared installation types are defined in [`packages/contracts/src/install.ts`](../../packages/contracts/src/install.ts). Client artifact serving and backend client endpoints are in the Worker's [`client.ts`](../worker/src/http/routes/client.ts) and [`client-api.ts`](../worker/src/http/routes/client-api.ts), separate from host-side mutations here.
