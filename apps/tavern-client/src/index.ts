@@ -4,6 +4,7 @@ import { hostJQuery, hostWindow, showAgreement, showOriginSettings } from "./dia
 import { createInstallManager } from "./install.js";
 import type { RecordSet } from "./install-model.js";
 import { SCRIPT_RUNTIME, saveScriptVariables, scriptVariables, workshopOrigin } from "./install-registry.js";
+import { characterPackHost } from "./pack-host.js";
 import { characterRegexHost } from "./regex-host.js";
 
 const CLIENT_VERSION = __CW_CLIENT_VERSION__;
@@ -67,6 +68,7 @@ const installations = createInstallManager({
   bindings: () => getCharWorldbookNames("current"),
   book: (name) => getWorldbook(name),
   ...characterRegexHost(getTavernRegexes, updateTavernRegexesWith),
+  ...characterPackHost(getVariables, updateVariablesWith),
   updateBook: (name, update) => updateWorldbookWith(name, update),
   createBook: (name) => createWorldbook(name, []),
   async bind(name) {

@@ -5,6 +5,7 @@ import type {
   InstallPreview,
   InstallScan,
 } from "@workshop/contracts/install";
+import { extractStartPackEntries, type PackKind, type StartContentPack } from "@workshop/domain/start-pack";
 import { entryIdentity } from "./workshop-yaml.js";
 export type Row = {
   [key: string]: unknown;
@@ -29,17 +30,28 @@ export type Row = {
   entries?: { regexId: string; entryKey: string; installedVersion?: string }[];
 };
 export type Identity = { projectId: string; version: string; key: string; instanceId?: string };
-export type RecordSet = { instance: InstallInstance; baseline: { book: Row[]; regex: Row[] }; pending?: boolean };
+export type RecordSet = {
+  instance: InstallInstance;
+  baseline: { book: Row[]; regex: Row[]; start?: StartContentPack | null };
+  pending?: boolean;
+};
 export type Snapshot = {
   names: string[];
   character: string | null;
   books: Map<string, Row[]>;
   regex: Row[];
+  packs?: Partial<Record<PackKind, unknown>>;
   failures: InstallScan["failures"];
   bindings: { primary: string | null; additional: string[] };
   records: Record<string, RecordSet>;
 };
-export type Group = { instance: InstallInstance; book: Row[]; regex: Row[]; invalid?: boolean };
+export type Group = {
+  instance: InstallInstance;
+  book: Row[];
+  regex: Row[];
+  start: StartContentPack | null;
+  invalid?: boolean;
+};
 export type Discovery = {
   clearedPending: string[];
   groups: Map<string, Group>;
@@ -52,6 +64,7 @@ export type Plan = {
   old: Group | null | undefined;
   book: Row[];
   regex: Row[];
+  start: StartContentPack | null;
   intent: InstallIntent;
   result: InstallPreview;
 };
@@ -75,8 +88,10 @@ export interface InstallHost {
   bindings(): { primary: string | null; additional: string[] };
   book(name: string): Promise<Row[]>;
   regex(): Row[];
+  packs?(): Partial<Record<PackKind, unknown>>;
   updateBook(name: string, update: (rows: Row[]) => Row[]): Promise<unknown>;
   updateRegex(update: (rows: Row[]) => Row[]): Promise<unknown>;
+  updatePack?(kind: PackKind, update: (current: unknown) => unknown): Promise<unknown>;
   createBook(name: string): Promise<unknown>;
   bind(name: string): Promise<unknown>;
   records(): Record<string, RecordSet>;
@@ -187,6 +202,42 @@ export function regexIdentity(row: Row): Identity | null {
   )
     throw new Error("正则缺少可靠版本或实例归属");
   return null;
+}
+export function countStartEntries(pack: StartContentPack | null | undefined): number {
+  return pack ? pack.openings.length + pack.contents.length : 0;
+}
+function flattenStartPack(pack: StartContentPack | null): Map<string, string> {
+  const map = new Map<string, string>();
+  if (!pack) return map;
+  map.set(
+    "设定包元数据",
+    stable({
+      id: pack.id,
+      name: pack.name,
+      schemaVersion: pack.schemaVersion,
+      officialContentVersion: pack.officialContentVersion,
+      openingOrder: pack.openings.map((item) => item.id),
+      contentOrder: pack.contents.map((item) => item.id),
+    }),
+  );
+  for (const entry of extractStartPackEntries(pack)) {
+    const detail = entry.entryRecord.opening ?? entry.entryRecord.libraryItem ?? {};
+    map.set(entry.entryKey, stable({ name: entry.name, ...(detail as Record<string, unknown>) }));
+  }
+  return map;
+}
+export function startDifferences(
+  before: StartContentPack | null | undefined,
+  after: StartContentPack | null | undefined,
+): InstallDiff[] {
+  const aPack = before ?? null;
+  const bPack = after ?? null;
+  if (stable(aPack) === stable(bPack)) return [];
+  const a = flattenStartPack(aPack);
+  const b = flattenStartPack(bPack);
+  return [...new Set([...a.keys(), ...b.keys()])]
+    .filter((k) => a.get(k) !== b.get(k))
+    .map((k) => ({ kind: "start" as const, key: k, before: a.get(k) ?? null, after: b.get(k) ?? null }));
 }
 export function differences(kind: InstallDiff["kind"], before: Row[], after: Row[]): InstallDiff[] {
   const yamlKey = (row: Row) => {

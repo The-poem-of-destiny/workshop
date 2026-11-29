@@ -1,13 +1,22 @@
 import type { InstallInstance } from "@workshop/contracts/install";
 import { capture, discover } from "./install-discovery.js";
-import { copy, type InstallHost, type Plan, type Row, type Snapshot, stable } from "./install-model.js";
+import {
+  copy,
+  countStartEntries,
+  type InstallHost,
+  type Plan,
+  type Row,
+  type Snapshot,
+  stable,
+} from "./install-model.js";
 import { plannedBookRows } from "./install-preview.js";
+import { writeExternalPackSlot } from "./pack-host.js";
 
 async function persistPending(host: InstallHost, plan: Plan, fresh: Snapshot) {
-  const { old, intent, result, book, regex } = plan;
-  // UUID regex identity must be durable before the host drops unsupported custom fields.
+  const { old, intent, result, book, regex, start } = plan;
+  // UUID regex identity and character slot ownership must be durable before host writes.
   // A failed operation remains explicitly pending/ambiguous rather than becoming orphan content.
-  if (regex.length) {
+  if (regex.length || start) {
     const records = copy(fresh.records);
     records[result.instanceId] = {
       pending: true,
@@ -23,10 +32,12 @@ async function persistPending(host: InstallHost, plan: Plan, fresh: Snapshot) {
         state: "baselineUnknown",
         entryCount: book.length,
         regexCount: regex.length,
+        startCount: countStartEntries(start),
       },
       baseline: {
         book,
         regex: [...(old?.regex ?? []).filter((row) => !regex.some((next) => next.id === row.id)), ...regex],
+        start,
       },
     };
     await host.saveRecords(records);
@@ -34,7 +45,7 @@ async function persistPending(host: InstallHost, plan: Plan, fresh: Snapshot) {
 }
 
 async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot) {
-  const { old, intent, result, book, regex } = plan;
+  const { old, intent, result, book, regex, start } = plan;
   const records = copy(fresh.records);
   delete records[result.instanceId];
   if (intent.action === "install") {
@@ -52,10 +63,31 @@ async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot) {
       state: "clean",
       entryCount: book.length,
       regexCount: regex.length,
+      startCount: countStartEntries(start),
     };
-    records[result.instanceId] = { instance, baseline: { book, regex } };
+    records[result.instanceId] = { instance, baseline: { book, regex, start } };
   }
   await host.saveRecords(records);
+}
+
+async function applyStartSlot(host: InstallHost, plan: Plan, fresh: Snapshot, checkContext: () => void): Promise<void> {
+  const { old, intent, start } = plan;
+  if (stable(old?.start ?? null) === stable(start)) return;
+  if (!host.updatePack || !host.packs) throw new Error("当前客户端宿主不支持开局设定槽位写入");
+  const projectId = intent.project?.id ?? old!.instance.projectId;
+  const expectedBefore = fresh.packs?.start ?? null;
+  let desiredAfter: unknown = null;
+  checkContext();
+  await host.updatePack("start", (current) => {
+    checkContext();
+    if (stable(current ?? null) !== stable(expectedBefore)) throw new Error("角色开局设定已改变，请重新预览");
+    desiredAfter = writeExternalPackSlot("start", current, projectId, start);
+    return desiredAfter;
+  });
+  const actualAfter = host.packs().start ?? null;
+  if (stable(actualAfter) !== stable(desiredAfter)) {
+    throw new Error("状态未知：角色开局设定写入后重读不一致，请重新扫描");
+  }
 }
 
 export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: () => void) {
@@ -107,6 +139,7 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       if (stable(host.regex()) !== stable([...fresh.regex.filter((row) => !oldRegex.has(stable(row))), ...regex]))
         throw new Error("状态未知：正则写入后重读不一致，请重新扫描");
     }
+    await applyStartSlot(host, plan, fresh, checkContext);
     if (intent.bindWorldbook && target) {
       checkContext();
       await host.bind(target);
