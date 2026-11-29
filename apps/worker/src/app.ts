@@ -73,7 +73,7 @@ app.use("/api/*", async (c, next) => {
       "access-control-allow-origin": allowedOrigin,
       "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
       "access-control-allow-headers":
-        "authorization,content-type,if-match,idempotency-key,x-client-version,x-client-channel,x-turnstile-token",
+        "authorization,content-type,if-match,idempotency-key,x-client-version,x-client-channel,x-client-build-token,x-turnstile-token",
       "access-control-max-age": "600",
       vary: "Origin",
     });

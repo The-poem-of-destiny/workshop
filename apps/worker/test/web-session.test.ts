@@ -1,8 +1,144 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, setSessionToken } from "../web/src/api";
+import { createHostContextTracker, installBlockReason } from "../web/src/features/installed/hostConnectionStatus";
+
+const EMPTY_SCAN = {
+  instances: [],
+  scope: {
+    worldbooks: [],
+    character: null,
+    regex: "current-character-only" as const,
+    otherCharacters: "not-scanned" as const,
+  },
+  failures: [],
+  ambiguous: [],
+};
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("host context attestation and duplicate-script circuit breaker", () => {
+  it("accepts a single verified probe response and blocks install when build token or compatibility is missing", () => {
+    const tracker = createHostContextTracker();
+    const requestId = tracker.issueProbe("probe-1");
+    const valid = tracker.receiveContext({
+      type: "cw:context",
+      requestId,
+      connected: true,
+      characterName: "主角",
+      worldbooks: { primary: "主世界书", additional: [], available: ["主世界书"] },
+      installationScan: EMPTY_SCAN,
+      clientVersion: "0.2.0",
+      clientChannel: "stable",
+      clientBuildToken: "valid_build_token_123456",
+      installCompatibility: { state: "compatible" },
+    });
+    expect(valid?.connected).toBe(true);
+    expect(installBlockReason(valid, true)).toBeNull();
+
+    const probe2 = tracker.issueProbe("probe-2");
+    const missingToken = tracker.receiveContext({
+      type: "cw:context",
+      requestId: probe2,
+      connected: true,
+      characterName: "主角",
+      worldbooks: { primary: "主世界书", additional: [], available: ["主世界书"] },
+      installationScan: EMPTY_SCAN,
+      clientVersion: "0.2.0",
+      clientChannel: "stable",
+      installCompatibility: { state: "compatible" },
+    });
+    expect(missingToken?.connected).toBe(true);
+    expect(installBlockReason(missingToken, true)).toBeTruthy();
+  });
+
+  it("permanently locks the session when multiple scripts reply to the same probe or an unverified reply arrives", () => {
+    const duplicateTracker = createHostContextTracker();
+    const requestId = duplicateTracker.issueProbe("probe-dup");
+    const first = duplicateTracker.receiveContext({
+      type: "cw:context",
+      requestId,
+      connected: true,
+      characterName: "主角",
+      worldbooks: { primary: null, additional: [], available: [] },
+      installationScan: EMPTY_SCAN,
+      clientVersion: "0.2.0",
+      clientChannel: "stable",
+      clientBuildToken: "valid_build_token_123456",
+      installCompatibility: { state: "compatible" },
+    });
+    expect(first?.connected).toBe(true);
+
+    const second = duplicateTracker.receiveContext({
+      type: "cw:context",
+      requestId,
+      connected: true,
+      characterName: "主角",
+      worldbooks: { primary: null, additional: [], available: [] },
+      installationScan: EMPTY_SCAN,
+      clientVersion: "0.2.0",
+      clientChannel: "stable",
+      clientBuildToken: "forged_token_123456",
+      installCompatibility: { state: "compatible" },
+    });
+    expect(second).toMatchObject({ connected: false, duplicateHost: true });
+    expect(installBlockReason(second, true)).toBeTruthy();
+
+    // Subsequent probes in the same iframe session must not clear a latched conflict.
+    const nextProbe = duplicateTracker.issueProbe("probe-after-lock");
+    const recoveryAttempt = duplicateTracker.receiveContext({
+      type: "cw:context",
+      requestId: nextProbe,
+      connected: true,
+      characterName: "主角",
+      worldbooks: { primary: null, additional: [], available: [] },
+      installationScan: EMPTY_SCAN,
+      clientVersion: "0.2.0",
+      clientChannel: "stable",
+      clientBuildToken: "valid_build_token_123456",
+      installCompatibility: { state: "compatible" },
+    });
+    expect(recoveryAttempt).toMatchObject({ connected: false, duplicateHost: true });
+
+    // Sentinel duplicateHost alert arriving before a wrapper script's reply also latches permanently.
+    const sentinelTracker = createHostContextTracker();
+    const sentinelProbe = sentinelTracker.issueProbe("probe-sentinel");
+    expect(
+      sentinelTracker.receiveContext({
+        type: "cw:context",
+        requestId: sentinelProbe,
+        connected: false,
+        duplicateHost: true,
+        error: "检测到多个客户端脚本",
+      }),
+    ).toMatchObject({ connected: false, duplicateHost: true });
+    expect(
+      sentinelTracker.receiveContext({
+        type: "cw:context",
+        requestId: sentinelProbe,
+        connected: true,
+        worldbooks: { primary: null, additional: [], available: [] },
+        installationScan: EMPTY_SCAN,
+        clientVersion: "0.2.0",
+        clientChannel: "stable",
+        clientBuildToken: "valid_build_token_123456",
+        installCompatibility: { state: "compatible" },
+      }),
+    ).toMatchObject({ connected: false, duplicateHost: true });
+
+    // Missing or unissued requestId is rejected and latched.
+    const unrequestedTracker = createHostContextTracker();
+    unrequestedTracker.issueProbe("expected-id");
+    expect(
+      unrequestedTracker.receiveContext({
+        type: "cw:context",
+        connected: true,
+        worldbooks: { primary: null, additional: [], available: [] },
+        installationScan: EMPTY_SCAN,
+      }),
+    ).toMatchObject({ connected: false, duplicateHost: true });
+  });
 });
 
 describe("web session logout", () => {

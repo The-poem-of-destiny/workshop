@@ -932,13 +932,26 @@ describe("public read path", () => {
         })
       ).status,
     ).toBe(401);
+    const clientBuildToken = "valid_build_token_123456";
+    const clientBuildHash = [
+      ...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(clientBuildToken))),
+    ]
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
     await bindings.DB.prepare("INSERT INTO site_settings (key, value, updated_at) VALUES ('client_channels', ?, ?)")
-      .bind(JSON.stringify({ stable: { revision: "r1", version: "1.0.0" } }), now)
+      .bind(JSON.stringify({ stable: { revision: "r1", version: "1.0.0", buildTokenHash: clientBuildHash } }), now)
       .run();
     const rejectedHeaders = { authorization: "Bearer test-token", "Idempotency-Key": crypto.randomUUID() };
     const missingChannel = await SELF.fetch(
       new URL("/api/v1/projects/p1/acquisitions", "https://workshop.test").toString(),
-      { method: "POST", headers: { ...rejectedHeaders, "x-client-version": "1.0.0" } },
+      {
+        method: "POST",
+        headers: {
+          ...rejectedHeaders,
+          "x-client-version": "1.0.0",
+          "x-client-build-token": clientBuildToken,
+        },
+      },
     );
     expect(missingChannel.status).toBe(426);
     const unavailableChannel = await SELF.fetch(
@@ -949,6 +962,7 @@ describe("public read path", () => {
           ...rejectedHeaders,
           "x-client-version": "1.0.0",
           "x-client-channel": "staging",
+          "x-client-build-token": clientBuildToken,
         },
       },
     );
@@ -961,10 +975,27 @@ describe("public read path", () => {
           ...rejectedHeaders,
           "x-client-version": "0.9.0",
           "x-client-channel": "stable",
+          "x-client-build-token": clientBuildToken,
         },
       },
     );
     expect(wrongVersion.status).toBe(426);
+    for (const badToken of [undefined, "forged_build_token_999999"]) {
+      const unverifiedBuild = await SELF.fetch(
+        new URL("/api/v1/projects/p1/acquisitions", "https://workshop.test").toString(),
+        {
+          method: "POST",
+          headers: {
+            ...rejectedHeaders,
+            "Idempotency-Key": crypto.randomUUID(),
+            "x-client-version": "1.0.0",
+            "x-client-channel": "stable",
+            ...(badToken ? { "x-client-build-token": badToken } : {}),
+          },
+        },
+      );
+      expect(unverifiedBuild.status).toBe(426);
+    }
     expect(
       await bindings.DB.prepare("SELECT count FROM download_daily_stats WHERE project_id = 'p1'").first(),
     ).toBeNull();
@@ -975,6 +1006,7 @@ describe("public read path", () => {
         authorization: "Bearer test-token",
         "x-client-version": "1.0.0",
         "x-client-channel": "stable",
+        "x-client-build-token": clientBuildToken,
         "Idempotency-Key": acquisitionId,
       },
     });
@@ -999,6 +1031,7 @@ describe("public read path", () => {
           authorization: "Bearer test-token",
           "x-client-version": "1.0.0",
           "x-client-channel": "stable",
+          "x-client-build-token": clientBuildToken,
           "Idempotency-Key": acquisitionId,
         },
       });

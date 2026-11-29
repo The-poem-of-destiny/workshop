@@ -1,38 +1,57 @@
-import type { InstallScan } from "@workshop/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import { createInstallBridge, type InstallBridge, type InstallCompletion } from "../../lib/install-bridge";
 import type { InstallState } from "../projects/ProjectDetail";
-import { hostConnectionStatus, installBlockReason } from "./hostConnectionStatus";
+import {
+  createHostContextTracker,
+  type HostContext,
+  hostConnectionStatus,
+  installBlockReason,
+} from "./hostConnectionStatus";
 import { useHostMessages } from "./useHostMessages";
 import { useHostMutations } from "./useHostMutations";
+
+export type { HostContext } from "./hostConnectionStatus";
 
 const MISSING_HOST_ORIGIN_ERROR = "未能识别 SillyTavern 宿主来源，请更新工坊脚本或检查反向代理 Referrer-Policy 设置。";
 const HANDSHAKE_TIMEOUT_ERROR = "连接 SillyTavern 超时，请确认酒馆内的工坊脚本正在运行，并从酒馆重新打开工坊。";
 
 type Feedback = { setError: (message: string | null) => void; setNotice: (message: string | null) => void };
-export interface HostContext {
-  connected: boolean;
-  characterName?: string | null;
-  worldbooks?: { primary: string | null; additional: string[]; available: string[] } | null;
-  installationScan?: InstallScan | null;
-  clientVersion?: string;
-  installCompatibility?: {
-    state: "compatible" | "version_mismatch" | "channel_unavailable" | "unverified";
-    required?: string;
-  };
-  error?: string;
+function resolveHostOrigin(): string | null {
+  try {
+    const url = new URL(document.referrer || new URLSearchParams(location.search).get("hostOrigin") || "");
+    return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
+  } catch {
+    return null;
+  }
 }
+
+function projectInstallationState(context: HostContext | null, project: ProjectSummary): InstallState {
+  const instances = context?.installationScan?.instances.filter((instance) => instance.projectId === project.id) ?? [];
+  if (!instances.length) return "notInstalled";
+  if (instances.some((instance) => project.publishedVersionId && instance.version !== project.publishedVersionId))
+    return "updateAvailable";
+  if (instances.some((instance) => instance.state === "localChanged")) return "localChanged";
+  if (instances.some((instance) => instance.state === "baselineUnknown") || context?.installationScan?.failures.length)
+    return "scanIncomplete";
+  return "upToDate";
+}
+
+function extractClientAuth(current: HostContext | null) {
+  if (!current?.connected || !current.clientVersion || !current.clientChannel || !current.clientBuildToken) {
+    return null;
+  }
+  return {
+    version: current.clientVersion,
+    channel: current.clientChannel,
+    buildToken: current.clientBuildToken,
+  };
+}
+
 type HostConnectionOptions = Feedback & { embedded: boolean; me: MeResponse["user"] | null; login: () => void };
 export function useHostConnection({ embedded, me, login, setError, setNotice }: HostConnectionOptions) {
-  const [hostOrigin] = useState(() => {
-    try {
-      const url = new URL(document.referrer || new URLSearchParams(location.search).get("hostOrigin") || "");
-      return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
-    } catch {
-      return null;
-    }
-  });
+  const [hostOrigin] = useState(resolveHostOrigin);
+  const [tracker] = useState(createHostContextTracker);
   const [context, setContext] = useState<HostContext | null>(() =>
     embedded && (window.parent === window || !hostOrigin)
       ? { connected: false, error: MISSING_HOST_ORIGIN_ERROR }
@@ -41,23 +60,30 @@ export function useHostConnection({ embedded, me, login, setError, setNotice }: 
   const latestHostContext = useRef<HostContext | null>(context);
   latestHostContext.current = context;
   const getInstallBlock = useCallback(() => installBlockReason(latestHostContext.current, embedded), [embedded]);
+  const getClientAuth = useCallback(() => extractClientAuth(latestHostContext.current), []);
   const [scanning, setScanning] = useState(false);
   const [converting, setConverting] = useState(false);
   const [bridge, setBridge] = useState<InstallBridge | null>(null);
   function postToHost(payload: Record<string, unknown>): void {
     if (window.parent !== window && hostOrigin) window.parent.postMessage(payload, hostOrigin);
   }
+  function requestHostContext(type: "cw:ready" | "cw:request-context" = "cw:request-context"): void {
+    if (window.parent === window || !hostOrigin) return;
+    const requestId = tracker.issueProbe();
+    postToHost({ type, requestId });
+  }
   function updateInstallationScan(result: InstallCompletion): void {
     setContext((previous) => (previous ? { ...previous, installationScan: result.scan } : previous));
   }
   const mutations = useHostMutations({
     getInstallBlock,
+    getClientAuth,
     bridge,
     me,
     login,
     setError,
     setNotice,
-    postToHost,
+    requestHostContext,
     onCompleted: updateInstallationScan,
   });
   async function rescanInstalls(): Promise<void> {
@@ -131,28 +157,21 @@ export function useHostConnection({ embedded, me, login, setError, setNotice }: 
     };
   }, [getInstallBlock, hostOrigin]);
   useHostMessages({
-    postToHost,
+    requestHostContext,
+    receiveHostContext: (data) => tracker.receiveContext(data),
     embedded,
     hostOrigin,
     onContext: (next) => {
       latestHostContext.current = next;
       setContext(next);
+      if (!next.connected) {
+        mutations.setInstallTarget(null);
+        mutations.setInstanceChoice(null);
+        if (next.duplicateHost && next.error) setError(next.error);
+      }
     },
   });
-  function installationState(project: ProjectSummary): InstallState {
-    const instances =
-      context?.installationScan?.instances.filter((instance) => instance.projectId === project.id) ?? [];
-    if (!instances.length) return "notInstalled";
-    if (instances.some((instance) => project.publishedVersionId && instance.version !== project.publishedVersionId))
-      return "updateAvailable";
-    if (instances.some((instance) => instance.state === "localChanged")) return "localChanged";
-    if (
-      instances.some((instance) => instance.state === "baselineUnknown") ||
-      context?.installationScan?.failures.length
-    )
-      return "scanIncomplete";
-    return "upToDate";
-  }
+  const installationState = (project: ProjectSummary): InstallState => projectInstallationState(context, project);
   const { connectionStatus, connectionLabel, connectionTitle, installBlock } = hostConnectionStatus(context, embedded);
   return {
     installationState,

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +8,12 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const packageJson = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
 const out = path.join(root, "dist");
 await mkdir(out, { recursive: true });
+
+const buildToken = process.env.CW_CLIENT_BUILD_TOKEN?.trim() || randomBytes(24).toString("base64url");
+if (buildToken.length < 16 || buildToken.length > 128 || !/^[0-9A-Za-z_-]+$/.test(buildToken)) {
+  throw new Error("CW_CLIENT_BUILD_TOKEN must be 16-128 base64url characters");
+}
+const buildTokenHash = createHash("sha256").update(buildToken).digest("hex");
 
 await build({
   entryPoints: [path.join(root, "src/index.ts")],
@@ -20,6 +26,7 @@ await build({
   sourcemap: false,
   define: {
     __CW_CLIENT_VERSION__: JSON.stringify(packageJson.version),
+    __CW_CLIENT_BUILD_TOKEN__: JSON.stringify(buildToken),
     __CW_DEFAULT_ORIGIN__: JSON.stringify(
       process.env.CW_DEFAULT_ORIGIN ?? "https://workshop.poem-of-destiny.3378469.xyz",
     ),
@@ -35,6 +42,7 @@ await writeFile(
       revision: sha256,
       version: packageJson.version,
       size: bytes.byteLength,
+      buildTokenHash,
     },
     null,
     2,

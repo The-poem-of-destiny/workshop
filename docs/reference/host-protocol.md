@@ -6,11 +6,11 @@
 
 客户端 `showOverlay` 在 SillyTavern 中直接打开工坊 iframe，URL 带 `embed=1`、`clientVersion`、`clientChannel`（宿主协议为 HTTP(S) 时同时附带 `hostOrigin`），并为 iframe 设置 `referrerpolicy="origin"`，不等待版本探测。服务地址可在宿主设置中修改，仅应使用可信工坊；地址归一化为 HTTP(S) origin，无效值回退到构建时默认值。
 
-页面从 `document.referrer`，或其为空时从 `hostOrigin` 查询参数取得 HTTP(S) 宿主 origin；无有效 origin 或没有父窗口时不创建安装桥。桥要求精确 origin，不接受 `*`、`null` 或非 origin URL。页面向 `window.parent`（目标 origin 为 `hostOrigin`）发送 `cw:ready`，宿主也响应 `cw:request-context`，返回 `cw:context`；`cw:close` 请求关闭 iframe。宿主只接受当前活动 iframe 的 `source` 和配置工坊 origin 均匹配的消息，回复也发送到该 origin。页面仅当 `event.origin === hostOrigin` 且 `event.source` 为 `window.parent` 或 `window.parent` 的同源子 frame（如 TavernHelper 脚本运行所在的 iframe，即 `event.source.parent === window.parent`）时接受宿主上下文与桥接回复；安装响应还必须匹配请求 ID、响应类型和布尔 `ok`。这些校验限制通信对象，并不替代对工坊地址的信任或服务端权限检查。
+页面从 `document.referrer`，或其为空时从 `hostOrigin` 查询参数取得 HTTP(S) 宿主 origin；无有效 origin 或没有父窗口时不创建安装桥。桥要求精确 origin，不接受 `*`、`null` 或非 origin URL。页面每次向 `window.parent`（目标 origin 为 `hostOrigin`）发送 `cw:ready` 或 `cw:request-context` 均附带一次性 `requestId`，宿主回显同一 `requestId` 返回 `cw:context`；`cw:close` 请求关闭 iframe。宿主对非自身活动 iframe 发来的工坊上下文探测会返回 `duplicateHost: true` 冲突告警，自身实例检查到同一宿主窗口存在多个存活客户端实例时也会拒绝并返回冲突告警；页面一旦收到 `duplicateHost: true`、缺失或未知 `requestId` 的 `cw:context`，或同一 `requestId` 收到超过一份应答，即在当前会话内永久锁死连接并禁用安装，后续消息不能解除锁定。宿主安装请求只接受当前活动 iframe 的 `source` 和配置工坊 origin 均匹配的消息，回复也发送到该 origin。页面仅当 `event.origin === hostOrigin` 且 `event.source` 为 `window.parent` 或 `window.parent` 的同源子 frame（如 TavernHelper 脚本运行所在的 iframe，即 `event.source.parent === window.parent`）时接受宿主上下文与桥接回复；安装响应还必须匹配请求 ID、响应类型和布尔 `ok`。这些校验用于拦截重复或野生套壳脚本并限制通信对象，并不替代对工坊地址的信任或服务端权限检查（因客户端脚本运行在本地浏览器环境，无法从密码学上阻止蓄意逆向提取构建令牌）。
 
-成功的 `cw:context` 包含 `connected: true`、`characterName`、`worldbooks: { primary, additional, available }`、`installationScan`、`clientVersion` 与 `installCompatibility: { state, required? }`；获取失败时返回 `connected: false` 和 `error`。上下文与扫描会暴露当前角色名称、世界书名称和安装实例摘要给可信工坊页面；不是完整宿主数据的传输。
+成功的 `cw:context` 包含 `requestId`、`connected: true`、`characterName`、`worldbooks: { primary, additional, available }`、`installationScan`、`clientVersion`、`clientChannel`、`clientBuildToken` 与 `installCompatibility: { state, required? }`；获取失败或检测到多脚本冲突时返回 `connected: false`、`error`（冲突时带 `duplicateHost: true`）。上下文与扫描会暴露当前角色名称、世界书名称和安装实例摘要给可信工坊页面；不是完整宿主数据的传输。
 
-`installCompatibility.state` 取值为 `compatible`、`version_mismatch`、`channel_unavailable` 或 `unverified`；版本不符时附上 `required`。工坊页面仅在 `state === "compatible"` 时允许发起宿主写入；缺少兼容状态时仍可浏览和扫描。
+`installCompatibility.state` 取值为 `compatible`、`version_mismatch`、`client_unverified`、`channel_unavailable` 或 `unverified`；版本不符时附上 `required`。工坊页面仅在 `state === "compatible"` 且同时具备非空 `clientVersion`、`clientChannel` 与 `clientBuildToken` 时允许发起宿主写入和获取请求；缺少兼容状态时仍可浏览和扫描。
 
 ## 安装消息
 

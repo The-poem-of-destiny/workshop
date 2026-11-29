@@ -8,7 +8,7 @@ import {
 } from "@workshop/contracts";
 import { parseDiscordInviteUrl } from "@workshop/domain";
 import { updateAdminSite } from "../storage/admin-site.js";
-import { getClientChannel } from "../storage/client.js";
+import { getClientChannel, verifyClientBuildToken } from "../storage/client.js";
 import { getCompanionVersion, publishCompanionVersion } from "../storage/companion.js";
 import {
   type BannerState,
@@ -46,7 +46,58 @@ export async function distributionRecommendations(env: DataEnv) {
   return { items: await listRecommendations(env.DB, env.PUBLIC_ASSETS_BASE_URL) };
 }
 export async function distributionClientChannel(env: DataEnv, channel: "stable" | "staging") {
-  return getClientChannel(env.DB, channel);
+  const current = await getClientChannel(env.DB, channel);
+  if (!current) return null;
+  const { buildTokenHash: _buildTokenHash, ...publicRecord } = current;
+  return publicRecord;
+}
+
+export async function distributionClientCompatibility(
+  env: DataEnv,
+  channel: "stable" | "staging",
+  version: string | undefined,
+  token: string | undefined,
+) {
+  const current = await getClientChannel(env.DB, channel);
+  if (!current) {
+    return {
+      compatible: false,
+      bootstrap: true,
+      channel,
+      required: null,
+      revision: null,
+      reason: "channel_unavailable" as const,
+    };
+  }
+  if (!version) {
+    return {
+      compatible: false,
+      bootstrap: false,
+      channel,
+      required: current.version,
+      revision: current.revision,
+      reason: "version_required" as const,
+    };
+  }
+  if (version !== current.version) {
+    return {
+      compatible: false,
+      bootstrap: false,
+      channel,
+      required: current.version,
+      revision: current.revision,
+      reason: "version_mismatch" as const,
+    };
+  }
+  const verified = await verifyClientBuildToken(current.buildTokenHash, token);
+  return {
+    compatible: verified,
+    bootstrap: false,
+    channel,
+    required: current.version,
+    revision: current.revision,
+    reason: verified ? null : ("client_unverified" as const),
+  };
 }
 export async function distributionCompanion(env: DataEnv, id: string, version?: string) {
   return getCompanionVersion(env.DB, id, version);

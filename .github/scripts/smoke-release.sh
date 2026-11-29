@@ -40,7 +40,7 @@ check_client_bundle() {
 check_client_version() {
   curl -fsS --max-time 20 "$base/api/v1/client/version?channel=$channel" -o "$probe/client-version.json" &&
     jq -e --arg channel "$channel" --slurpfile build "$client_dist/manifest.json" \
-      '.channel == $channel and .revision == $build[0].revision and .version == $build[0].version' \
+      '.channel == $channel and .revision == $build[0].revision and .version == $build[0].version and .buildToken == null and .buildTokenHash == null' \
       "$probe/client-version.json" >/dev/null
 }
 

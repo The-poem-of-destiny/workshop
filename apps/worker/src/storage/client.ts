@@ -1,9 +1,29 @@
 export interface ClientChannel {
   revision: string;
   version: string;
+  buildTokenHash?: string;
   size?: number;
   sha256?: string;
   publishedAt?: string;
+}
+
+const BUILD_TOKEN_HASH_PATTERN = /^[0-9a-f]{64}$/;
+const BUILD_TOKEN_PATTERN = /^[0-9A-Za-z_-]{16,128}$/;
+
+export async function verifyClientBuildToken(
+  expectedHash: string | undefined,
+  token: string | undefined,
+): Promise<boolean> {
+  if (!expectedHash || !BUILD_TOKEN_HASH_PATTERN.test(expectedHash)) return false;
+  if (!token || !BUILD_TOKEN_PATTERN.test(token)) return false;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const actualHash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  if (actualHash.length !== expectedHash.length) return false;
+  let mismatch = 0;
+  for (let index = 0; index < actualHash.length; index += 1) {
+    mismatch |= actualHash.charCodeAt(index) ^ expectedHash.charCodeAt(index);
+  }
+  return mismatch === 0;
 }
 
 type ClientChannels = Record<string, ClientChannel>;

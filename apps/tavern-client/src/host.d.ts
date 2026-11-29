@@ -63,4 +63,5 @@ declare const getScriptButtons: (() => { name: string; visible: boolean }[]) | u
 declare const replaceScriptButtons: ((buttons: { name: string; visible: boolean }[]) => void) | undefined;
 
 declare const __CW_CLIENT_VERSION__: string;
+declare const __CW_CLIENT_BUILD_TOKEN__: string;
 declare const __CW_DEFAULT_ORIGIN__: string;

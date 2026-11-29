@@ -7,6 +7,13 @@ import { applySchema } from "./support/schema";
 const bindings = env as unknown as DataEnv;
 const sha = "abcdef0123456789";
 const now = "2026-10-21T00:00:00.000Z";
+const stableBuildToken = "stable_build_token_123456";
+const stagingBuildToken = "staging_build_token_123456";
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 
 beforeAll(async () => {
   await applySchema(bindings.DB);
@@ -14,11 +21,12 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await bindings.DB.exec("DELETE FROM site_settings;");
+  const [stableHash, stagingHash] = await Promise.all([sha256Hex(stableBuildToken), sha256Hex(stagingBuildToken)]);
   await bindings.DB.prepare("INSERT INTO site_settings (key, value, updated_at) VALUES ('client_channels', ?, ?)")
     .bind(
       JSON.stringify({
-        stable: { revision: sha, version: "1.0.0", publishedAt: now },
-        staging: { revision: sha, version: "1.1.0-rc.1", publishedAt: now },
+        stable: { revision: sha, version: "1.0.0", buildTokenHash: stableHash, publishedAt: now },
+        staging: { revision: sha, version: "1.1.0-rc.1", buildTokenHash: stagingHash, publishedAt: now },
       }),
       now,
     )
@@ -103,28 +111,51 @@ describe("client distribution", () => {
     ).toBe(404);
   });
 
-  it("returns channel records and enforces exact version compatibility", async () => {
+  it("returns channel records without leaking buildTokenHash and enforces version plus build token compatibility", async () => {
     const version = await SELF.fetch(
       new URL("/api/v1/client/version?channel=staging", "https://workshop.test").toString(),
       undefined,
     );
     expect(version.status).toBe(200);
     expect(version.headers.get("cache-control")).toBe("public, max-age=5, stale-if-error=0");
-    await expect(version.json()).resolves.toMatchObject({
+    const versionBody = (await version.json()) as Record<string, unknown>;
+    expect(versionBody).toMatchObject({
       channel: "staging",
       revision: sha,
       version: "1.1.0-rc.1",
     });
+    expect(versionBody).not.toHaveProperty("buildToken");
+    expect(versionBody).not.toHaveProperty("buildTokenHash");
 
     const exact = await SELF.fetch(
-      new URL(`/api/v1/client/compatibility?version=1.0.0`, "https://workshop.test").toString(),
+      new URL(
+        `/api/v1/client/compatibility?version=1.0.0&token=${stableBuildToken}`,
+        "https://workshop.test",
+      ).toString(),
       {
         headers: { origin: "https://tavern.example" },
       },
     );
     expect(exact.headers.get("access-control-allow-origin")).toBe("*");
     expect(exact.headers.get("cache-control")).toBe("public, max-age=5, stale-if-error=0");
-    await expect(exact.json()).resolves.toMatchObject({ compatible: true, required: "1.0.0" });
+    const exactBody = (await exact.json()) as Record<string, unknown>;
+    expect(exactBody).toMatchObject({ compatible: true, required: "1.0.0", reason: null });
+    expect(exactBody).not.toHaveProperty("buildToken");
+    expect(exactBody).not.toHaveProperty("buildTokenHash");
+
+    for (const badTokenQuery of ["version=1.0.0", "version=1.0.0&token=wrong_build_token_123456"]) {
+      const unverified = await SELF.fetch(
+        new URL(`/api/v1/client/compatibility?${badTokenQuery}`, "https://workshop.test").toString(),
+        undefined,
+      );
+      expect(unverified.headers.get("cache-control")).toBe("public, max-age=5, stale-if-error=0");
+      await expect(unverified.json()).resolves.toMatchObject({
+        compatible: false,
+        required: "1.0.0",
+        reason: "client_unverified",
+      });
+    }
+
     const invalid = await SELF.fetch(
       new URL("/api/v1/client/compatibility?channel=constructor", "https://workshop.test").toString(),
       undefined,
@@ -132,7 +163,7 @@ describe("client distribution", () => {
     expect(invalid.status).toBe(404);
     expect(invalid.headers.get("cache-control")).toContain("no-store");
 
-    for (const query of ["version=1.0.1", "version=0.9.0", ""]) {
+    for (const query of [`version=1.0.1&token=${stableBuildToken}`, `version=0.9.0&token=${stableBuildToken}`, ""]) {
       const response = await SELF.fetch(
         new URL(`/api/v1/client/compatibility?${query}`, "https://workshop.test").toString(),
         undefined,
@@ -142,9 +173,12 @@ describe("client distribution", () => {
     }
   });
 
-  it("returns distinct cacheable representations for channel and version parameters", async () => {
+  it("returns distinct cacheable representations for channel, version and token parameters", async () => {
     const staging = await SELF.fetch(
-      new URL("/api/v1/client/compatibility?channel=staging&version=1.1.0-rc.1", "https://workshop.test").toString(),
+      new URL(
+        `/api/v1/client/compatibility?channel=staging&version=1.1.0-rc.1&token=${stagingBuildToken}`,
+        "https://workshop.test",
+      ).toString(),
       undefined,
     );
     expect(staging.headers.get("cache-control")).toBe("public, max-age=5, stale-if-error=0");
@@ -154,8 +188,25 @@ describe("client distribution", () => {
       required: "1.1.0-rc.1",
     });
 
+    const crossChannelToken = await SELF.fetch(
+      new URL(
+        `/api/v1/client/compatibility?channel=staging&version=1.1.0-rc.1&token=${stableBuildToken}`,
+        "https://workshop.test",
+      ).toString(),
+      undefined,
+    );
+    await expect(crossChannelToken.json()).resolves.toMatchObject({
+      channel: "staging",
+      compatible: false,
+      required: "1.1.0-rc.1",
+      reason: "client_unverified",
+    });
+
     const differentVersion = await SELF.fetch(
-      new URL("/api/v1/client/compatibility?channel=staging&version=1.0.0", "https://workshop.test").toString(),
+      new URL(
+        `/api/v1/client/compatibility?channel=staging&version=1.0.0&token=${stagingBuildToken}`,
+        "https://workshop.test",
+      ).toString(),
       undefined,
     );
     expect(differentVersion.headers.get("cache-control")).toBe("public, max-age=5, stale-if-error=0");

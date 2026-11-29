@@ -7,7 +7,7 @@
 - 登录和维护接口以外，受保护请求使用 `Authorization: Bearer <session token>`。角色为 `member`、`reviewer`、`owner`；reviewer 接口也允许 owner。作者操作要求项目作者或 owner，权限不足的项目通常表现为 404，而非披露其存在。
 - 用户会话除有效令牌外，还必须已同意当前版本的工坊使用政策并通过准入问答（`policy_accepted_version = CURRENT_POLICY_VERSION`）。未完成当前政策确认的登录会话仅允许调用 `GET /api/v1/me`、`POST /api/v1/me/policy-acceptance` 与 `DELETE /api/v1/sessions/current`；访问其余所有需登录接口（互动、预览、下载、作者创作、合集写入、管理与审核、私有资源读取）均返回 403 `forbidden`，匿名公开接口仍可正常作为游客浏览。
 - API JSON 错误格式为 `{ "error": { "code": "...", "message": "...", "details": ... } }`，`details` 可省略。状态映射见 [errors.ts](../../packages/contracts/src/errors.ts)：400 `bad_request`、401 `unauthorized`、403 `forbidden`、404 `not_found`、409 `conflict`、412 `precondition_failed`、413 `payload_too_large`、415 `unsupported_media_type`、426 `upgrade_required`、429 `rate_limited`、500 `internal`、503 `quota_exceeded`。校验错误可能带 Zod details；存储配额超限返回 503 `quota_exceeded`；未捕获异常返回 500。callback 与 launch 返回 HTML 而不是此 JSON 格式。
-- 非公开缓存路径默认 `Cache-Control: private, no-store`；入口白名单中的匿名公开响应和静态资源具有不同缓存语义，详见[运行时配置](runtime-configuration.md#公开缓存和私有绕过)。API 的 OPTIONS 仅对 `ALLOWED_ORIGINS` 中精确匹配的 Origin 返回 204，否则 403；允许的方法为 GET、POST、PUT、PATCH、DELETE、OPTIONS，允许的请求头为 `authorization,content-type,if-match,idempotency-key,x-client-version,x-client-channel`。普通 API 响应对允许的 Origin 设置 CORS；不应假设预检支持其他头。
+- 非公开缓存路径默认 `Cache-Control: private, no-store`；入口白名单中的匿名公开响应和静态资源具有不同缓存语义，详见[运行时配置](runtime-configuration.md#公开缓存和私有绕过)。API 的 OPTIONS 仅对 `ALLOWED_ORIGINS` 中精确匹配的 Origin 返回 204，否则 403；允许的方法为 GET、POST、PUT、PATCH、DELETE、OPTIONS，允许的请求头为 `authorization,content-type,if-match,idempotency-key,x-client-version,x-client-channel,x-client-build-token,x-turnstile-token`。普通 API 响应对允许的 Origin 设置 CORS；不应假设预检支持其他头。
 - 项目列表使用不透明 `cursor` 和 `nextCursor`；下一页保留原有排序与筛选条件，传入返回的 cursor。`total` 为完整筛选集数量，不是本页数量。管理列表也返回 `nextCursor`；其参数和响应分别见 [admin.ts](../../packages/contracts/src/admin.ts) 与 [admin-dto.ts](../../packages/contracts/src/admin-dto.ts)。无更多结果时 cursor 为 null。
 - 公开项目的 `updatedAt` 只随成功发布更新，保存草稿不会改变公开更新时间或更新时间排序；历史数据优先回填当前已发布版本的审批时间。审核重查采用原子状态转换，同一提交的并发重查只有一个成功排队。
 
@@ -81,7 +81,7 @@
 | GET `/projects/:id/entries` | 已发布项目条目索引；不存在 404。 |
 | GET `/projects/:id/preview/:kind` | Bearer；kind 为 `worldbook` 或 `regex`，返回预览；无会话 401，启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`，kind 无效 400，不存在 404。 |
 | POST `/projects/:id/downloads` | Bearer、`Idempotency-Key` UUID v4；返回当前可访问发布版的 201 `{versionId, files:[{kind,url}]}`。启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`；缺少或非法幂等键 400；日获取上限 429；不可访问 404。 |
-| POST `/projects/:id/acquisitions` | Bearer、`Idempotency-Key` UUID v4，头 `X-Client-Version` 和 `X-Client-Channel: stable\|staging` 必须匹配当前频道；201 返回 project、release、downloads。启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`；版本缺失或不匹配 426，发布版不可访问 404。 |
+| POST `/projects/:id/acquisitions` | Bearer、`Idempotency-Key` UUID v4，头 `X-Client-Version`、`X-Client-Channel: stable\|staging` 与非公开构建令牌头 `X-Client-Build-Token` 必须同时匹配当前频道；201 返回 project、release、downloads。启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`；版本或构建令牌缺失、不匹配均返回 426 且不计获取次数，发布版不可访问 404。 |
 | GET `/turnstile/config` | 公开；返回 `{enabled, siteKey}`，仅在服务端同时配置 `TURNSTILE_SITE_KEY` 与 `TURNSTILE_SECRET_KEY` 时 `enabled` 为 `true`。 |
 | GET `/downloads/:projectId/:versionId/:kind` | Bearer；直接实时验证登录、可见性、当前发布版和文件关联，返回文件流；无登录 401，启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`，不可访问／文件缺失 404。读取可重复，不签发或消费授权票据。 |
 | GET `/recommendations` | `{items}` 推荐列表；按更新时间倒序取最多 20 项，不适用下述 discovery 专有的 90 天、非作者、非空评语条件。 |
@@ -263,8 +263,8 @@ D1 与 R2 不跨服务原子：单次 SELECT 无引用不防止删除瞬间重�
 
 | 方法和路径 | 权限、结果及缓存 |
 | --- | --- |
-| GET `/api/v1/client/version` | 公开，`channel=stable\|staging` 默认 stable；返回 D1 当前频道的 `channel`、`revision`、`version` 等元数据，供发版核对，不判断宿主兼容性。不存在或无效频道 404。成功缓存 5 秒，错误 `no-store`；CORS `*`。 |
-| GET `/api/v1/client/compatibility` | 公开，同上 channel 和可选 `version`；返回 compatible、bootstrap、required、revision、reason；频道不存在时返回 200 且 `channel_unavailable`，无效频道 404。已配置频道的成功响应缓存 5 秒，不可用和错误响应 `no-store`。 |
+| GET `/api/v1/client/version` | 公开，`channel=stable\|staging` 默认 stable；返回 D1 当前频道的 `channel`、`revision`、`version` 等公开元数据（剥离 `buildTokenHash`），供发版核对，不判断宿主兼容性。不存在或无效频道 404。成功缓存 5 秒，错误 `no-store`；CORS `*`。 |
+| GET `/api/v1/client/compatibility` | 公开，同上 channel、可选 `version` 与构建令牌 `token`；仅当版本与当前频道 `buildTokenHash` 同时匹配时返回 `compatible: true`，否则返回相应 `reason`（`version_required`、`version_mismatch`、`client_unverified`），响应不回显令牌或其哈希；频道不存在时返回 200 且 `channel_unavailable`，无效频道 404。已配置频道的成功响应缓存 5 秒，不可用和错误响应 `no-store`。 |
 | GET `/client/stable/index.js`、`/client/staging/index.js` | 公开频道入口；`no-store`，CORS `*`；对象不存在 404。 |
 | GET `/client/v/:revision/index.js` | 公开版本文件，revision 为 8–64 位小写十六进制；默认一年 immutable，支持 ETag 和 `If-None-Match` 304，CORS `*`。TTL 可配置，设为 0 或非法值时 no-store。 |
 | GET `/client/checker/v/:revision/:file` | 同上版本格式和默认 immutable 缓存；file 仅允许 `browser-checker.js`、`upload-checker.mjs`、`review-checker.mjs`、`manifest.json`、`NOTICES.txt`。响应带 ETag；网关对匹配的 `If-None-Match` 返回 304。 |
@@ -274,6 +274,6 @@ D1 与 R2 不跨服务原子：单次 SELECT 无引用不防止删除瞬间重�
 | GET `/api/v1/assets/*` | 公开图片也可读取；私有 cover 对作者、owner 及符合待审条件的 reviewer/owner 可见，私有 gallery 对作者或 owner 可见；当前 banner 可见。成功 `private, no-store`、`Vary: Authorization`，无权或不存在 404。 |
 | GET `/`、`/index.html` | `wrangler.jsonc` `run_worker_first` 显式包含 `"/"` 与 `"/index.html"`；Worker 从 `ASSETS` 获取 HTML 并在配置有效 HTTPS `PUBLIC_ASSETS_BASE_URL` 时将该源追加进 CSP `img-src`。维护屏障关闭时网关仍作为纯读返回首页 HTML，前端根据首页 API 的 `503 maintenance` 显示维护提示。 |
 
-打开嵌入页面与本地安装门禁分离，见 [SillyTavern 宿主协议](host-protocol.md)。服务端 `/projects/:id/acquisitions` 独立校验当前频道和版本，不兼容时拒绝且不记获取次数。
+打开嵌入页面与本地安装门禁分离，见 [SillyTavern 宿主协议](host-protocol.md)。服务端 `/projects/:id/acquisitions` 独立校验当前频道、版本及构建令牌，不兼容或未通过客户端构建校验时拒绝且不记获取次数。
 
 未匹配的 `/api/*` 返回 JSON 404；其他未知路径返回纯文本 404。版本文件设置 immutable 缓存头。响应头不保证平台缓存一定命中。

@@ -68,6 +68,7 @@ projectsRoutes.post("/:id/acquisitions", async (c) => {
     c.req.param("id"),
     c.req.header("x-client-version")?.trim(),
     c.req.header("x-client-channel")?.trim(),
+    c.req.header("x-client-build-token")?.trim(),
     c.req.header("Idempotency-Key") ?? "",
   );
   if (!result.ok) {
