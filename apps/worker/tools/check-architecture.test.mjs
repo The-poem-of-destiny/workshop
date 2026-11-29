@@ -51,7 +51,10 @@ test("allows shared contracts and type-only storage/web contracts but blocks rev
   const { root, put } = fixture(t);
   put(
     "apps/tavern-client/package.json",
-    JSON.stringify({ name: "@workshop/tavern-client", devDependencies: { "@workshop/contracts": "workspace:*" } }),
+    JSON.stringify({
+      name: "@workshop/tavern-client",
+      devDependencies: { "@workshop/contracts": "workspace:*", "@workshop/domain": "workspace:*" },
+    }),
   );
   put(
     "apps/tavern-client/tsconfig.json",

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ApiError, api, formatUserError } from "../../../api";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 
-type Entry = { kind: "worldbook" | "regex"; key: string; name: string };
+type Entry = { kind: "worldbook" | "regex" | "start"; key: string; name: string };
 
 /** Saved assets are independent of the local upload selection. Never execute their source. */
 export function CurrentVersionEntries({
@@ -47,7 +47,7 @@ export function CurrentVersionEntries({
     }
     setLoading(true);
     void Promise.all(
-      (["worldbook", "regex"] as const).map(async (kind) => {
+      (["worldbook", "regex", "start"] as const).map(async (kind) => {
         let raw: unknown;
         try {
           raw = await api.authorAsset(requestedProjectId, requestedVersionId, kind);
@@ -116,7 +116,7 @@ export function CurrentVersionEntries({
       {dirty ? <p className="field-hint">请先保存资料或完成文件上传后再移除单个条目。</p> : null}
       {loading ? <p role="status">正在读取已保存条目…</p> : null}
       {!loading && entries.length === 0 && !error ? (
-        <p className="asset-empty">暂无已保存条目，请在上方选择并上传世界书或正则文件。</p>
+        <p className="asset-empty">暂无已保存条目，请在上方选择并上传世界书、正则或开局设定文件。</p>
       ) : null}
       {error ? (
         <p className="asset-error" role="alert">
@@ -128,7 +128,9 @@ export function CurrentVersionEntries({
           <li className="asset-entry" key={`${entry.kind}:${entry.key}`}>
             <div className="asset-entry-title">
               <strong>{entry.name}</strong>
-              <span className="asset-badge">{entry.kind === "worldbook" ? "世界书" : "正则"}</span>
+              <span className="asset-badge">
+                {entry.kind === "worldbook" ? "世界书" : entry.kind === "start" ? "开局设定" : "正则"}
+              </span>
               <button
                 type="button"
                 disabled={busy || pending || loading || dirty || frozen || Boolean(error)}

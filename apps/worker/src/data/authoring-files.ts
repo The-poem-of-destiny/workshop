@@ -14,6 +14,7 @@ import { type StagedStream, stageStream, UploadStreamReadError } from "./streami
 const ALLOWED_MIME: Record<string, readonly string[]> = {
   worldbook: ["application/json", "text/plain"],
   regex: ["application/json", "text/plain"],
+  start: ["application/json", "text/plain"],
   cover: ["image/png", "image/jpeg", "image/webp"],
 };
 
@@ -46,15 +47,16 @@ function emptyBodyStream(): ReadableStream<Uint8Array> {
   });
 }
 
-async function persistNormalizedWorldbook(
+async function persistNormalizedContent(
   env: DataEnv,
   response: Response,
   projectId: string,
   revisionId: string,
   version: number,
+  kind: "worldbook" | "start",
   mime: string,
 ) {
-  if (!response.body) throw new Error("Normalized worldbook body missing");
+  if (!response.body) throw new Error("Normalized content body missing");
   const normalized = hashContentStream(response.body);
   const output = await stageStream(
     env.R2,
@@ -68,7 +70,7 @@ async function persistNormalizedWorldbook(
       projectId,
       revisionId,
       version,
-      "worldbook",
+      kind,
       await normalized.digest,
       output.bytes,
       mime,
@@ -123,7 +125,7 @@ async function stageValidatedContentUpload(
   projectId: string,
   revisionId: string,
   expectedVersion: number,
-  kind: "worldbook" | "regex",
+  kind: "worldbook" | "regex" | "start",
   declaredLength: number,
   maxBytes: number,
   sizeError: string,
@@ -142,15 +144,20 @@ async function stageValidatedContentUpload(
   }
   try {
     const id = env.CONTENT_SERVICE.idFromName(`content-validator:${projectId}`);
-    const endpoint = kind === "worldbook" ? "normalize-worldbook" : "validate-stream";
-    const response = await env.CONTENT_SERVICE.get(id).fetch(`https://content-service/${endpoint}?kind=${kind}`, {
-      method: "POST",
-      body: await staged.open(),
-    });
+    const shouldNormalize = kind === "worldbook" || kind === "start";
+    const endpoint = shouldNormalize ? "normalize-content" : "validate-stream";
+    const query = new URLSearchParams({ kind, ...(shouldNormalize ? { projectId } : {}) });
+    const response = await env.CONTENT_SERVICE.get(id).fetch(
+      `https://content-service/${endpoint}?${query.toString()}`,
+      {
+        method: "POST",
+        body: await staged.open(),
+      },
+    );
     if (!response.ok) throw new Error("Content validation service unavailable");
     const count = response.headers.get("x-entry-count");
-    if (kind === "worldbook" && count !== null) {
-      return await persistNormalizedWorldbook(env, response, projectId, revisionId, expectedVersion, mime);
+    if ((kind === "worldbook" || kind === "start") && count !== null) {
+      return await persistNormalizedContent(env, response, projectId, revisionId, expectedVersion, kind, mime);
     }
     const validation = (await response.json()) as ProjectContentValidation;
     if (!validation.valid) return errorResponse("bad_request", validation.error);

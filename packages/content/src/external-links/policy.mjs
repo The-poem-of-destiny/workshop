@@ -45,6 +45,7 @@ export const LINK_SOURCE = Object.freeze({
   DISCORD_THREAD: "discordThreadUrl",
   WORLDBOOK: "worldbook",
   REGEX: "regex",
+  START: "start",
   CHARINFO_MEDIA: "charInfoMedia",
   EJS: "ejs",
 });

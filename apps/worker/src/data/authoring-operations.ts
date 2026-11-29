@@ -71,7 +71,7 @@ export async function authorDeleteEntry(
   authorization: string | undefined,
   projectId: string,
   versionId: string,
-  kind: "worldbook" | "regex",
+  kind: "worldbook" | "regex" | "start",
   entryKey: string,
   expectedVersion: number,
 ) {

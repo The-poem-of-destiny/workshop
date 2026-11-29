@@ -79,20 +79,20 @@ type LegacyRevision = {
 };
 type LegacyAsset = { project_id: string; kind: string };
 type IndexEntry = {
-  kind: "worldbook" | "regex";
+  kind: "worldbook" | "regex" | "start";
   entryKey: string;
   name: string;
   contentHash: string;
   contentLength: number;
 };
 
-function projectContentFile(projectId: string, kind: "worldbook" | "regex"): string {
-  const prefix = kind === "worldbook" ? "project" : "regex";
+function projectContentFile(projectId: string, kind: "worldbook" | "regex" | "start"): string {
+  const prefix = kind === "worldbook" ? "project" : kind;
   return join(r2Source, projectId, `${prefix}-${projectId}.json`);
 }
 
 /** Rebuild the entry index from the payloads exactly the way the Worker does. */
-function buildEntryIndex(projectId: string, kinds: readonly ("worldbook" | "regex")[]): IndexEntry[] {
+function buildEntryIndex(projectId: string, kinds: readonly ("worldbook" | "regex" | "start")[]): IndexEntry[] {
   const entries: IndexEntry[] = [];
   for (const kind of kinds) {
     const file = projectContentFile(projectId, kind);
@@ -278,9 +278,9 @@ const insertUser = db.prepare(
 const insertVersion = db.prepare(
   `INSERT INTO project_versions
    (id, project_id, version_no, title, description, project_type, included_types, tags, manifest_hash,
-    worldbook_count, regex_count, schema_version, created_by, created_at, version_label,
+    worldbook_count, regex_count, start_count, schema_version, created_by, created_at, version_label,
     cover_position_x, cover_position_y, cover_zoom, entry_index, requirements)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL)`,
 );
 const insertAsset = db.prepare(
   `INSERT INTO assets (id, project_id, version_id, kind, r2_key, sha256, bytes, mime, created_at)
@@ -318,12 +318,14 @@ for (const project of projects) {
   }
 
   const presentKinds = (assetsByProject.get(project.id) ?? []).filter(
-    (kind): kind is "worldbook" | "regex" =>
-      (kind === "worldbook" || kind === "regex") && fs.existsSync(projectContentFile(project.id, kind)),
+    (kind): kind is "worldbook" | "regex" | "start" =>
+      (kind === "worldbook" || kind === "regex" || kind === "start") &&
+      fs.existsSync(projectContentFile(project.id, kind)),
   );
   const entries = buildEntryIndex(project.id, presentKinds);
   const worldbookCount = entries.filter((entry) => entry.kind === "worldbook").length;
   const regexCount = entries.filter((entry) => entry.kind === "regex").length;
+  const startCount = entries.filter((entry) => entry.kind === "start").length;
 
   const classification = classifications.get(revision.id);
   if (!classification) throw new Error("Published revision has no reviewed taxonomy classification");
@@ -347,6 +349,7 @@ for (const project of projects) {
     revision.manifest_hash,
     worldbookCount,
     regexCount,
+    startCount,
     revision.created_by,
     revision.created_at,
     revision.version_label,

@@ -1335,8 +1335,13 @@ async function main() {
               await primary
                 .locator("option")
                 .evaluateAll((options) => options.map((option) => option.value).filter(Boolean)),
-            ) === JSON.stringify(["系统核心", "角色", "内容扩展", "规则扩展", "体验优化"]),
-            "creation offers exactly the five approved primary types",
+            ) === JSON.stringify(["系统核心", "角色", "内容扩展", "规则扩展", "体验优化", "开局设定"]),
+            "creation offers exactly the six approved primary types",
+          );
+          await primary.selectOption("开局设定");
+          assert(
+            (await create.locator(".tag-group summary").first().textContent()).startsWith("开局要素"),
+            "开局设定 primary surfaces 开局要素 tag group first",
           );
           await primary.selectOption("角色");
           const included = create.getByRole("group", { name: "包含的其他类型（可选）", exact: true });
@@ -1877,6 +1882,154 @@ async function main() {
             assert(
               (await page.locator(".workspace-project-row").filter({ hasText: "E2E Taxonomy Draft" }).count()) === 0,
               "deleted project removed from author workspace",
+            );
+            await context.close();
+          },
+        );
+
+        await check(
+          "browser authors, previews, auto-publishes, and acquires a start-pack 开局设定 project",
+          async () => {
+            const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+            await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), authorToken);
+            const page = await context.newPage();
+            await observePage(page);
+            await page.goto(`${base}/`, { waitUntil: "networkidle" });
+            await page.getByRole("button", { name: "我的项目", exact: true }).click();
+            await page.locator(".workspace-projects").getByRole("button", { name: "新建项目", exact: true }).click();
+            const create = page.locator(".workspace-create");
+            await create.waitFor({ state: "visible" });
+            await create.getByRole("textbox", { name: "标题", exact: true }).fill("E2E 开局骑士团");
+            await create.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("开局设定");
+            const startTagGroup = create
+              .locator(".tag-group")
+              .filter({ has: page.locator("summary", { hasText: /^开局要素/ }) });
+            await startTagGroup.locator("summary").click();
+            await startTagGroup.getByRole("button", { name: "开局剧本", exact: true }).click();
+            await startTagGroup.getByRole("button", { name: "初始装备与道具", exact: true }).click();
+            const [createRes] = await Promise.all([
+              page.waitForResponse(
+                (res) => new URL(res.url()).pathname === "/api/v1/projects" && res.request().method() === "POST",
+              ),
+              create.getByRole("button", { name: "创建草稿", exact: true }).click(),
+            ]);
+            assert(createRes.status() === 201, `start project create ${createRes.status()}`);
+            const createdStart = await createRes.json();
+            const startProjId = createdStart.project.id;
+
+            const editor = page.getByRole("dialog", { name: "E2E 开局骑士团 · 编辑项目", exact: true });
+            await editor.waitFor({ state: "visible" });
+
+            const rawStartJson = JSON.stringify({
+              format: "destiny-start-content",
+              schemaVersion: 1,
+              id: "raw-author-pack",
+              name: "边境骑士团",
+              officialContentVersion: "1.0.0",
+              contents: [
+                {
+                  id: "eq-1",
+                  category: "武装",
+                  content: {
+                    source: "inline",
+                    kind: "equipment",
+                    data: {
+                      name: "制式长剑",
+                      type: "单手剑",
+                      tag: ["金属"],
+                      rarity: "uncommon",
+                      effect: { 锋利: "造成稳定挥砍伤害" },
+                      description: "边境巡逻队标配长剑。",
+                      position: "主手",
+                    },
+                  },
+                },
+              ],
+              openings: [
+                {
+                  id: "op-1",
+                  name: "雪夜哨站",
+                  text: { value: "寒风掠过北境哨站。", mode: "required" },
+                  character: { race: { value: "人类", mode: "recommended" } },
+                  selections: [],
+                },
+              ],
+            });
+
+            await editor.locator("#start-file").setInputFiles({
+              name: "start-pack.json",
+              mimeType: "application/json",
+              buffer: Buffer.from(rawStartJson, "utf8"),
+            });
+
+            await editor.getByText("[工坊] 边境骑士团 · 开局：雪夜哨站").waitFor({ state: "visible" });
+            await editor.getByText("[工坊] 边境骑士团 · 装备：制式长剑").waitFor({ state: "visible" });
+
+            const [uploadStartRes] = await Promise.all([
+              page.waitForResponse((res) => res.url().endsWith("/files/start") && res.request().method() === "PUT"),
+              editor.getByRole("button", { name: "上传开局设定", exact: true }).click(),
+            ]);
+            assert(uploadStartRes.status() === 200, `start upload ${uploadStartRes.status()}`);
+            await editor.getByText("已上传到当前版本。").waitFor({ state: "visible" });
+
+            const [submitStartRes] = await Promise.all([
+              page.waitForResponse((res) => res.url().endsWith("/submit") && res.request().method() === "POST"),
+              editor.getByRole("button", { name: "提交审核", exact: true }).click(),
+            ]);
+            assert(submitStartRes.status() === 201, `start submit ${submitStartRes.status()}`);
+
+            let myStartEntry;
+            for (let attempt = 0; attempt < 60; attempt += 1) {
+              const mineRes = await api("/api/v1/me/projects", {}, authorToken);
+              myStartEntry = JSON.parse(mineRes.body).items.find((i) => i.project.id === startProjId);
+              if (myStartEntry?.project?.publishedVersionId) break;
+              await sleep(250);
+            }
+            assert(Boolean(myStartEntry?.project?.publishedVersionId), "start-pack project auto-published");
+
+            const visRes = await api(
+              `/api/v1/projects/${startProjId}/visibility`,
+              {
+                method: "PATCH",
+                headers: { "content-type": "application/json", "if-match": String(myStartEntry.rowVersion) },
+                body: JSON.stringify({ visibility: "public" }),
+              },
+              authorToken,
+            );
+            assert(visRes.response.status === 200, `start visibility ${visRes.response.status}`);
+
+            await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
+            await editor.waitFor({ state: "hidden" });
+            const nav = page.getByRole("navigation", { name: "个人导航" });
+            await nav.getByRole("button", { name: "浏览工坊", exact: true }).click();
+            const sidebar = page.getByRole("complementary", { name: "工坊导航与筛选" });
+            await sidebar.getByRole("button", { name: "开局设定", exact: true }).click();
+            const startCard = page.locator(".card").filter({ hasText: "E2E 开局骑士团" });
+            await startCard.waitFor({ state: "visible" });
+            assert((await startCard.textContent()).includes("开局 2"), "card displays 开局 2 count");
+            await startCard.getByRole("button", { name: "E2E 开局骑士团", exact: true }).click();
+            const detailDialog = page.locator(".detail");
+            await detailDialog.waitFor({ state: "visible" });
+            await detailDialog.getByRole("button", { name: "展开开局设定条目预览", exact: true }).click();
+            await detailDialog.getByText("[工坊] 边境骑士团 · 开局：雪夜哨站").first().waitFor({ state: "visible" });
+            await detailDialog.getByRole("button", { name: /行为配置/ }).click();
+            assert(
+              (await detailDialog.locator(".reader-behavior").textContent()).includes("[工坊] 边境骑士团"),
+              "player preview behavior displays [工坊] pack name",
+            );
+
+            const dlRes = await api(
+              `/api/v1/projects/${startProjId}/downloads`,
+              { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() } },
+              memberToken,
+            );
+            assert(dlRes.response.status === 201, `start download issue ${dlRes.response.status}`);
+            const startUrl = JSON.parse(dlRes.body).files.find((f) => f.kind === "start")?.url;
+            assert(Boolean(startUrl), "downloads includes start file");
+            const downloadedPack = JSON.parse((await api(startUrl, {}, memberToken)).body);
+            assert(
+              downloadedPack.id === `cw:${startProjId}` && downloadedPack.name === "[工坊] 边境骑士团",
+              "downloaded start pack has normalized cw:<projectId> and [工坊] name",
             );
             await context.close();
           },

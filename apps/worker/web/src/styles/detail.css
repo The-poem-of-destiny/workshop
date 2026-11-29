@@ -1027,6 +1027,12 @@ button.detail-badge:hover {
   color: #d0dda9;
 }
 
+.detail .project-type-tag[data-type="开局设定"] {
+  background: #42291a;
+  border-color: transparent;
+  color: #f4c39e;
+}
+
 .detail-included-types > span:first-child {
   color: var(--muted);
   font-size: 12px;

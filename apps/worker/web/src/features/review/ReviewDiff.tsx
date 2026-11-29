@@ -6,11 +6,12 @@ import { severityLabels } from "./check-report";
 
 import type { useReviewQueue } from "./useReviewQueue";
 
-type EvidenceKind = "worldbook" | "regex" | "cover";
+type EvidenceKind = "worldbook" | "regex" | "start" | "cover";
 
 const kindLabels: Record<EvidenceKind, string> = {
   worldbook: "世界书",
   regex: "正则",
+  start: "开局设定",
   cover: "封面",
 };
 
@@ -92,7 +93,7 @@ export function ReviewDiff({ diff }: { diff: ReturnType<typeof useReviewQueue>["
             <p className="review-muted">当前完整报告不可用，无法比较检查项。</p>
           )}
           <div className="review-diff-grid">
-            {(["worldbook", "regex"] as const).map((kind) => {
+            {(["worldbook", "regex", "start"] as const).map((kind) => {
               const entries = diffEntries(diff[kind]);
               return (
                 <div className="review-diff-group" key={kind}>

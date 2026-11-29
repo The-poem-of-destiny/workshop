@@ -6,7 +6,7 @@ import ts from "typescript-api";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const policy = {
   "apps/worker": ["packages/contracts", "packages/domain", "packages/content"],
-  "apps/tavern-client": ["packages/contracts"],
+  "apps/tavern-client": ["packages/contracts", "packages/domain"],
   "packages/contracts": ["packages/domain"],
   "packages/domain": [],
   "packages/content": [],

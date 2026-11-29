@@ -60,6 +60,7 @@ export const submissionDiffSchema = z.object({
   }),
   worldbook: diffKindSchema,
   regex: diffKindSchema,
+  start: diffKindSchema,
   cover: z.object({
     changed: z.boolean(),
     beforeSha256: z.string().nullable(),

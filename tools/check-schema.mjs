@@ -125,7 +125,7 @@ db.prepare("INSERT INTO projects(id,author_id) VALUES('p2','u1')").run();
 db.prepare(
   "INSERT INTO project_versions(id,project_id,version_no,title,project_type,created_by) VALUES('r2','p2',1,'Other','角色','u1')",
 ).run();
-for (const projectType of ["系统核心", "角色", "内容扩展", "规则扩展", "体验优化"]) {
+for (const projectType of ["系统核心", "角色", "内容扩展", "规则扩展", "体验优化", "开局设定"]) {
   db.prepare("UPDATE project_versions SET project_type = ? WHERE id = 'r2'").run(projectType);
 }
 for (const value of ["NULL", "''", "'扩展'", "'未知'"]) {
@@ -139,7 +139,7 @@ for (const value of [
   "'[1]'",
   "'[\"未知\"]'",
   "'[\"系统核心\"]'",
-  "'[\"体验优化\"]'",
+  "'[\"开局设定\"]'",
   '\'["角色","角色"]\'',
 ]) {
   rejects(
@@ -147,7 +147,9 @@ for (const value of [
     `invalid included types ${value} accepted`,
   );
 }
-db.prepare("UPDATE project_versions SET included_types = ? WHERE id = 'r2'").run('["角色","内容扩展","规则扩展"]');
+db.prepare("UPDATE project_versions SET project_type = '系统核心', included_types = ? WHERE id = 'r2'").run(
+  '["角色","内容扩展","规则扩展","体验优化","开局设定"]',
+);
 rejects(
   "UPDATE project_versions SET project_type='角色' WHERE id='r2'",
   "primary change accepted an existing self inclusion",
@@ -313,5 +315,5 @@ for (const table of ["project_versions", "submissions", "project_search_tags"]) 
 }
 
 console.log(
-  `schema ok: ${expectedTables.length} tables, five-category taxonomy + ordinary tag integrity, FTS + short search, protected asset references`,
+  `schema ok: ${expectedTables.length} tables, six-category taxonomy + ordinary tag integrity, FTS + short search, protected asset references`,
 );

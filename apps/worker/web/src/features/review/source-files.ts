@@ -1,7 +1,8 @@
+import { formatWorkshopPackName, START_ITEM_KIND_LABELS, type StartContentItemKind } from "@workshop/domain";
 import { api, formatUserError, getSessionGeneration, subscribeSessionChange } from "../../api";
 import type { CheckFinding } from "./check-report";
 
-/** A single worldbook entry or regex script read from a frozen submission asset. */
+/** A single worldbook entry, regex script, or start-pack item read from a frozen submission asset. */
 export interface SourceEntry {
   key: string;
   uid: string | number | null;
@@ -10,7 +11,7 @@ export interface SourceEntry {
 }
 
 export interface SourceFile {
-  kind: "worldbook" | "regex";
+  kind: "worldbook" | "regex" | "start";
   entries: SourceEntry[];
   error: string | null;
 }
@@ -104,9 +105,80 @@ function regexEntries(json: unknown): SourceEntry[] {
   return entries;
 }
 
+function asSourceRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+function collectStartLines(value: unknown, prefix: string, out: string[]): void {
+  if (typeof value === "string") {
+    if (value.trim()) out.push(prefix ? `${prefix}: ${value}` : value);
+    return;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    out.push(`${prefix}: ${String(value)}`);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const [index, item] of value.entries()) collectStartLines(item, `${prefix}[${index}]`, out);
+    return;
+  }
+  const obj = asSourceRecord(value);
+  if (obj) {
+    for (const [key, child] of Object.entries(obj)) {
+      const next = prefix ? `${prefix}.${key}` : key;
+      if (key.includes("//") || key.includes("<")) out.push(`${next} (key): ${key}`);
+      collectStartLines(child, next, out);
+    }
+  }
+}
+
+function startEntries(json: unknown): SourceEntry[] {
+  const root = asSourceRecord(json);
+  if (!root) return [];
+  const rawName = typeof root.name === "string" && root.name.trim() ? formatWorkshopPackName(root.name) : "";
+  const packPrefix = rawName ? `${rawName} · ` : "";
+  const packHeader: string[] = [];
+  collectStartLines(
+    { id: root.id, name: root.name, officialContentVersion: root.officialContentVersion },
+    "pack",
+    packHeader,
+  );
+  const out: SourceEntry[] = [];
+  let order = 0;
+  for (const [index, raw] of (Array.isArray(root.openings) ? root.openings : []).entries()) {
+    const item = asSourceRecord(raw);
+    const lines = order === 0 ? [...packHeader] : [];
+    collectStartLines(raw, "opening", lines);
+    const uid = `opening:${String(item?.id ?? index)}`;
+    const title = typeof item?.name === "string" && item.name.trim() ? item.name.trim() : String(item?.id ?? index + 1);
+    order += 1;
+    out.push({ key: uid, uid, name: `${packPrefix}开局：${title}`, content: lines.join("\n") });
+  }
+  for (const [index, raw] of (Array.isArray(root.contents) ? root.contents : []).entries()) {
+    const item = asSourceRecord(raw);
+    const inner = asSourceRecord(item?.content);
+    const data = asSourceRecord(inner?.data);
+    const lines = order === 0 ? [...packHeader] : [];
+    collectStartLines(raw, "content", lines);
+    const uid = `content:${String(item?.id ?? index)}`;
+    const kind = typeof inner?.kind === "string" ? (inner.kind as StartContentItemKind) : null;
+    const kindLabel = kind ? (START_ITEM_KIND_LABELS[kind] ?? kind) : "";
+    const title = typeof data?.name === "string" && data.name.trim() ? data.name.trim() : String(item?.id ?? index + 1);
+    order += 1;
+    out.push({
+      key: uid,
+      uid,
+      name: `${packPrefix}${kindLabel ? `${kindLabel}：` : ""}${title}`,
+      content: lines.join("\n"),
+    });
+  }
+  return out;
+}
+
 /** Mirrors the checker's extraction so entry keys line up with report entryIds. */
-function parseSourceFile(kind: "worldbook" | "regex", json: unknown): SourceFile {
-  const entries = kind === "worldbook" ? worldbookEntries(json) : regexEntries(json);
+function parseSourceFile(kind: "worldbook" | "regex" | "start", json: unknown): SourceFile {
+  const entries =
+    kind === "worldbook" ? worldbookEntries(json) : kind === "regex" ? regexEntries(json) : startEntries(json);
   if (!entries.length) return { kind, entries, error: "文件中没有可读取的条目。" };
   return { kind, entries, error: null };
 }
@@ -115,7 +187,7 @@ const sourceCache = new Map<string, Promise<SourceFile>>();
 subscribeSessionChange(() => sourceCache.clear());
 
 /** Frozen submission source shared within the current session; failures remain retryable. */
-export function loadSubmissionSource(submissionId: string, kind: "worldbook" | "regex"): Promise<SourceFile> {
+export function loadSubmissionSource(submissionId: string, kind: "worldbook" | "regex" | "start"): Promise<SourceFile> {
   const sessionGeneration = getSessionGeneration();
   const key = `${sessionGeneration}:${submissionId}:${kind}`;
   const cached = sourceCache.get(key);
@@ -146,14 +218,25 @@ export function clearSubmissionSource(submissionId: string): void {
 }
 
 /** Files are named `<kind>.json` by the server-side checker; fall back to the entry id. */
-export function findingSourceKind(finding: CheckFinding): "worldbook" | "regex" {
+export function findingSourceKind(finding: CheckFinding): "worldbook" | "regex" | "start" {
   if (finding.book === "regex.json") return "regex";
+  if (finding.book === "start.json") return "start";
   if (finding.book === "worldbook.json") return "worldbook";
-  return finding.entryId.split(":")[1] === "regex.json" ? "regex" : "worldbook";
+  const bookPart = finding.entryId.split(":")[1];
+  if (bookPart === "regex.json") return "regex";
+  if (bookPart === "start.json") return "start";
+  return "worldbook";
 }
 
 export function locateEntry(file: SourceFile, target: SourceTarget): SourceEntry | null {
-  const key = target.entryId.split(":").pop();
+  const startMarker = ":start:";
+  const startIdx = target.entryId.indexOf(startMarker);
+  const key =
+    file.kind === "start" && startIdx >= 0
+      ? target.entryId.slice(startIdx + startMarker.length)
+      : file.kind === "start" && target.entryId.startsWith("entry:start.json:")
+        ? target.entryId.slice("entry:start.json:".length)
+        : target.entryId.split(":").pop();
   if (key) {
     const byKey = file.entries.find((entry) => entry.key === key);
     if (byKey) return byKey;

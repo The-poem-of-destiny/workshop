@@ -157,7 +157,8 @@ authoringRoutes.delete("/:id/versions/:versionId/entries/:kind/:entryKey", async
   const auth = await sessionOrError(c);
   if (!auth.session) return auth.response;
   const kind = c.req.param("kind");
-  if (kind !== "worldbook" && kind !== "regex") return jsonError(c, "bad_request", "Unknown file kind");
+  if (kind !== "worldbook" && kind !== "regex" && kind !== "start")
+    return jsonError(c, "bad_request", "Unknown file kind");
   const expectedVersion = ifMatchVersion(c.req.header("if-match"));
   if (expectedVersion === null) return jsonError(c, "precondition_failed", "If-Match is required");
   let entryKey: string;

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { includedTypesSchema, projectTagsSchema, projectTypeSchema } from "./projects.js";
 
 export const releaseFileSchema = z.object({
-  kind: z.enum(["worldbook", "regex"]),
+  kind: z.enum(["worldbook", "regex", "start"]),
   sha256: z.string(),
   bytes: z.number().int().nonnegative(),
   mime: z.string(),
@@ -15,7 +15,7 @@ export const releaseManifestSchema = z.object({
 });
 
 export const downloadFileSchema = z.object({
-  kind: z.enum(["worldbook", "regex"]),
+  kind: z.enum(["worldbook", "regex", "start"]),
   url: z.string(),
 });
 

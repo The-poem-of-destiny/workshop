@@ -80,8 +80,9 @@ MISSING_DRAFTS = frozenset({
 SOURCE_COLUMNS = {
     "project_versions": (
         "id", "project_id", "version_no", "title", "description", "project_type", "included_types", "tags",
-        "manifest_hash", "worldbook_count", "regex_count", "schema_version", "discord_thread_url", "created_by",
-        "created_at", "version_label", "cover_position_x", "cover_position_y", "cover_zoom", "entry_index", "requirements",
+        "manifest_hash", "worldbook_count", "regex_count", "start_count", "schema_version", "discord_thread_url",
+        "created_by", "created_at", "version_label", "cover_position_x", "cover_position_y", "cover_zoom",
+        "entry_index", "requirements",
     ),
     "assets": ("id", "project_id", "version_id", "kind", "r2_key", "sha256", "bytes", "mime", "created_at"),
 }
@@ -528,7 +529,7 @@ def source_reconcile(data, dump, manifest_path, *, migrations=None):
         if len(results) != len(validations) or set(validations) != {asset["id"] for asset in source_assets}:
             raise ValueError("source content extractor did not account for every asset")
     valid_content = {asset["source_id"] for asset in source_assets
-                     if asset["kind"] in ("worldbook", "regex")
+                     if asset["kind"] in ("worldbook", "regex", "start")
                      and not validations[asset["id"]].get("error")}
     valid_regex = {(asset["source_id"], asset["sha256"], asset["bytes"]) for asset in source_assets
                    if asset["kind"] == "regex" and not validations[asset["id"]].get("error")}
@@ -563,10 +564,10 @@ def source_reconcile(data, dump, manifest_path, *, migrations=None):
                 allowed_object_sources.add((asset["bucket"], asset["key"], asset["target"], asset["sha256"], asset["bytes"]))
                 duplicate_exclusions.append(stable({"id": projects[pid]["id"], "sha256": asset["sha256"]}))
                 continue
-            if kind in ("worldbook", "regex") and error == "duplicate entry keys":
+            if kind in ("worldbook", "regex", "start") and error == "duplicate entry keys":
                 index_exclusions.append(stable(content_identity))
                 incomplete.add(rid)
-            elif kind in ("worldbook", "regex") and (pid in valid_content or roots[pid] in private_roots):
+            elif kind in ("worldbook", "regex", "start") and (pid in valid_content or roots[pid] in private_roots):
                 invalid_exclusions.append((stable(content_identity), "invalid content asset omitted: " + error))
                 if pid not in valid_content:
                     incomplete.add(rid)
@@ -598,7 +599,7 @@ def source_reconcile(data, dump, manifest_path, *, migrations=None):
              and item["reason"].startswith("invalid content asset omitted: ")))
     compare("duplicate_index_omissions", index_exclusions,
             omitted("projects", "content index unavailable: duplicate entry keys"))
-    content_ids = {asset["source_id"] for asset in retained_assets if asset["kind"] in ("worldbook", "regex")}
+    content_ids = {asset["source_id"] for asset in retained_assets if asset["kind"] in ("worldbook", "regex", "start")}
     compare("no_content_omissions",
             (stable({"id": projects[pid]["id"]}) for pid in current_ids
              if pid not in empty_worldbook_ids and pid not in content_ids and version_id(pid) not in incomplete),
@@ -623,10 +624,12 @@ def source_reconcile(data, dump, manifest_path, *, migrations=None):
                            sorted(assets_by_revision.get(rid, []), key=lambda asset: (asset["kind"], asset["target"])))
         expected_readiness.append((rid, int(rid not in incomplete),
                                    index_counts[(rid, "worldbook")], index_counts[(rid, "regex")],
+                                   index_counts[(rid, "start")],
                                    hashlib.sha256(hashes.encode()).hexdigest() if rid not in incomplete else None))
     compare("revision_content_readiness", expected_readiness,
             ((row.get("id"), int(row.get("entry_index") is not None), row.get("worldbook_count"),
-              row.get("regex_count"), row.get("manifest_hash")) for row in tables["project_versions"]))
+              row.get("regex_count"), row.get("start_count", 0), row.get("manifest_hash"))
+             for row in tables["project_versions"]))
     report["incomplete_content_revisions"] = len(incomplete)
     entries_by_revision = {}
     for rid, kind, key, name, content_hash, content_length in expected_entries:
@@ -635,8 +638,9 @@ def source_reconcile(data, dump, manifest_path, *, migrations=None):
         })
     readiness = {row[0]: row[1:] for row in expected_readiness}
     for revision in expected_revisions:
-        ready, worldbook_count, regex_count, manifest_hash = readiness[revision["id"]]
-        revision.update(worldbook_count=worldbook_count, regex_count=regex_count, manifest_hash=manifest_hash,
+        ready, worldbook_count, regex_count, start_count, manifest_hash = readiness[revision["id"]]
+        revision.update(worldbook_count=worldbook_count, regex_count=regex_count, start_count=start_count,
+                        manifest_hash=manifest_hash,
                         entry_index=stable({"schemaVersion": 1, "entries": sorted(entries_by_revision.get(revision["id"], []),
                                            key=lambda entry: (entry["kind"], entry["entryKey"]))}) if ready else None)
     schema, _ = canonical(migrations or Path(__file__).resolve().parents[2] / "apps/worker/migrations")

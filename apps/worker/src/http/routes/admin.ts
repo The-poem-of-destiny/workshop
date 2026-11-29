@@ -74,7 +74,7 @@ adminRoutes.get("/submissions/:id/files/:kind", async (c) => {
   const auth = await requireReviewer(c);
   if (!auth) return jsonError(c, auth === null ? "unauthorized" : "forbidden", "Reviewer access required");
   const kind = c.req.param("kind");
-  if (kind !== "worldbook" && kind !== "regex" && kind !== "cover") {
+  if (kind !== "worldbook" && kind !== "regex" && kind !== "start" && kind !== "cover") {
     return jsonError(c, "bad_request", "Unsupported file kind");
   }
   return dataClient(c.executionCtx).fetch(c.req.raw);

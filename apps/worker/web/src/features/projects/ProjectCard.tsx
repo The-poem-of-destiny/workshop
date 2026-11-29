@@ -1,5 +1,5 @@
 import { MAX_DISPLAY_TAGS } from "@workshop/domain";
-import { Bookmark, BookOpen, Check, Code2, Download, History, MoreHorizontal, ThumbsUp } from "lucide-react";
+import { Bookmark, BookOpen, Check, Code2, Compass, Download, History, MoreHorizontal, ThumbsUp } from "lucide-react";
 import { type MouseEvent, memo, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectSummary } from "../../api";
 import { plainMarkdownExcerpt } from "../../lib/markdown";
@@ -280,6 +280,12 @@ export const ProjectCard = memo(function ProjectCard({
                 正则 {project.entries.regex}
               </span>
             ) : null}
+            {project.entries.start > 0 ? (
+              <span className="card-count-item">
+                <Compass className="card-count-icon" aria-hidden="true" />
+                开局 {project.entries.start}
+              </span>
+            ) : null}
             <span className="card-version">
               {project.schemaVersion ? `适配 ${project.schemaVersion}` : ""}
               {project.schemaVersion && project.versionLabel ? " · " : ""}
@@ -350,6 +356,7 @@ export const ProjectCard = memo(function ProjectCard({
           {layout === "list" ? (
             <span className="list-entry-counts">
               世界书 {project.entries.worldbook} · 正则 {project.entries.regex}
+              {project.entries.start > 0 ? ` · 开局 ${project.entries.start}` : ""}
             </span>
           ) : null}
           <div className="card-stat-group">

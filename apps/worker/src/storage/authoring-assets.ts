@@ -3,6 +3,7 @@ import {
   extractProjectEntries,
   getProjectEntryKey,
   type ProjectEntryKind,
+  removeStartPackEntry,
   validateProjectContentPresence,
 } from "@workshop/domain";
 import { z } from "zod";
@@ -10,7 +11,7 @@ import { getWorkingVersion, versionValues } from "./authoring-model.js";
 import { addVersion, type VersionAssetInput } from "./authoring-versions.js";
 
 export interface UploadResult {
-  kind: "worldbook" | "regex" | "cover";
+  kind: "worldbook" | "regex" | "start" | "cover";
   sha256: string;
   bytes: number;
   mime: string;
@@ -23,6 +24,16 @@ function removeSerializedEntry(
   kind: ProjectEntryKind,
   entryKey: string,
 ): { text: string; entryCount: number } | null {
+  if (kind === "start") {
+    try {
+      const removed = removeStartPackEntry(raw, entryKey);
+      if (!removed.found) return null;
+      return { text: removed.serialized, entryCount: removed.remaining };
+    } catch {
+      return null;
+    }
+  }
+
   const array = z.array(z.record(z.string(), z.unknown())).safeParse(raw);
   if (array.success) {
     const next = array.data.filter((value, index) => getProjectEntryKey(kind, value, index) !== entryKey);
@@ -99,25 +110,11 @@ export async function deleteProjectEntry(
   }
   const removed = removeSerializedEntry(raw, kind, entryKey);
   if (!removed) return null;
-  if (removed.entryCount === 0) {
-    const otherKind = kind === "worldbook" ? "regex" : "worldbook";
-    const other = await db
-      .prepare(`SELECT CASE WHEN ? = 'worldbook' THEN worldbook_count ELSE regex_count END AS count
-        FROM project_versions WHERE id = ?
-          AND EXISTS (SELECT 1 FROM assets WHERE version_id = ? AND kind = ?)`)
-      .bind(otherKind, versionId, versionId, otherKind)
-      .first<{ count: number }>();
-    const content = validateProjectContentPresence({
-      worldbook: kind === "worldbook" ? false : (other?.count ?? 0) > 0,
-      regex: kind === "regex" ? false : (other?.count ?? 0) > 0,
-    });
-    if (!content.valid) return null;
-  }
 
   const sourceCounts = await db
-    .prepare("SELECT worldbook_count, regex_count FROM project_versions WHERE id = ?")
+    .prepare("SELECT worldbook_count, regex_count, start_count FROM project_versions WHERE id = ?")
     .bind(versionId)
-    .first<{ worldbook_count: number; regex_count: number }>();
+    .first<{ worldbook_count: number; regex_count: number; start_count: number }>();
   if (!sourceCounts) return null;
   const retained = await db
     .prepare(`
@@ -126,6 +123,21 @@ export async function deleteProjectEntry(
   `)
     .bind(versionId, kind)
     .all<RetainedAssetRow>();
+  const retainedKinds = new Set(retained.results.map((item) => item.kind));
+  const nextCounts = {
+    worldbook:
+      kind === "worldbook" ? removed.entryCount : retainedKinds.has("worldbook") ? sourceCounts.worldbook_count : 0,
+    regex: kind === "regex" ? removed.entryCount : retainedKinds.has("regex") ? sourceCounts.regex_count : 0,
+    start: kind === "start" ? removed.entryCount : retainedKinds.has("start") ? sourceCounts.start_count : 0,
+  };
+  if (removed.entryCount === 0) {
+    const content = validateProjectContentPresence({
+      worldbook: nextCounts.worldbook > 0,
+      regex: nextCounts.regex > 0,
+      start: nextCounts.start > 0,
+    });
+    if (!content.valid) return null;
+  }
 
   const nextVersionId = crypto.randomUUID();
   const assets: VersionAssetInput[] = [];
@@ -151,10 +163,7 @@ export async function deleteProjectEntry(
 
   const revision = await addVersion(db, session, current, expectedVersion, versionValues(current, {}), {
     versionId: nextVersionId,
-    counts: {
-      worldbook: kind === "worldbook" ? removed.entryCount : sourceCounts.worldbook_count,
-      regex: kind === "regex" ? removed.entryCount : sourceCounts.regex_count,
-    },
+    counts: nextCounts,
     assets,
   });
   // Failed CAS leaves an immutable orphan; never delete a key another version may share.
@@ -246,7 +255,7 @@ async function registerAsset(
   ];
 
   if (kind !== "cover") {
-    const column = kind === "worldbook" ? "worldbook_count" : "regex_count";
+    const column = kind === "worldbook" ? "worldbook_count" : kind === "regex" ? "regex_count" : "start_count";
     statements.push(
       db
         .prepare(`UPDATE project_versions SET ${column} = ?
@@ -274,7 +283,7 @@ export async function getVersionAsset(
   db: D1Database,
   projectId: string,
   versionId: string,
-  kind: "worldbook" | "regex" | "cover",
+  kind: "worldbook" | "regex" | "start" | "cover",
 ): Promise<{ kind: "missing_revision" } | { kind: "missing_asset" } | { kind: "ok"; r2_key: string; mime: string }> {
   const revision = await db
     .prepare("SELECT id FROM project_versions WHERE id = ? AND project_id = ?")

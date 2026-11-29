@@ -59,7 +59,7 @@ function validateRead(url: URL, props: ReadProps): Response | null {
       !/^[a-f0-9]{64}$/.test(target.sha256) ||
       !Number.isSafeInteger(target.entryCount) ||
       target.entryCount < 0 ||
-      (target.kind !== "worldbook" && target.kind !== "regex") ||
+      (target.kind !== "worldbook" && target.kind !== "regex" && target.kind !== "start") ||
       path !==
         `/preview/v1/${encodeURIComponent(target.projectId)}/${encodeURIComponent(target.versionId)}/${target.kind}/${target.sha256}`
     ) {

@@ -47,6 +47,7 @@ function harness() {
   const state = {
     books: { A: [], B: [] },
     regex: [],
+    packs: { start: null },
     records: {},
     character: "avatar.png",
     bindings: { primary: "A", additional: [] },
@@ -67,6 +68,7 @@ function harness() {
       return clone(state.books[name].map(persistBook));
     },
     regex: () => clone(state.regex.map(persistRegex)),
+    packs: () => clone(state.packs),
     records: () => clone(state.records),
     uuid: () => `id-${++n}`,
     async updateBook(name, update) {
@@ -79,6 +81,12 @@ function harness() {
       const next = update(clone(state.regex.map(persistRegex)));
       state.writes++;
       state.regex = clone(next.map(persistRegex));
+    },
+    async updatePack(kind, update) {
+      state.beforeUpdate?.();
+      const next = update(clone(state.packs[kind] ?? null));
+      state.writes++;
+      state.packs[kind] = clone(next);
     },
     async createBook(name) {
       state.writes++;
@@ -983,4 +991,198 @@ test("YAML worldbook entry diffs pair as replacement across UID shifts, and [WS]
   );
   const wsScan = await h2.manager.scan();
   assert.ok(wsScan.ambiguous.some((item) => item.location.includes("plain-uuid")));
+});
+
+function startPackJson(label = "v1", packName = "边境骑士团") {
+  return JSON.stringify({
+    format: "destiny-start-content",
+    schemaVersion: 1,
+    id: "pack-author-raw",
+    name: packName,
+    officialContentVersion: "1.0.0",
+    contents: [
+      {
+        id: "eq-1",
+        category: "武装",
+        content: {
+          source: "inline",
+          kind: "equipment",
+          data: {
+            name: "制式长剑",
+            type: "单手剑",
+            tag: ["金属"],
+            rarity: "uncommon",
+            effect: { 锋利: label },
+            description: `长剑说明 ${label}`,
+            position: "主手",
+          },
+        },
+      },
+    ],
+    openings: [
+      {
+        id: "op-1",
+        name: "雪夜哨站",
+        text: { value: `哨站剧情 ${label}`, mode: "required" },
+        character: {
+          race: { value: "人类", mode: "recommended" },
+        },
+        selections: [],
+      },
+    ],
+  });
+}
+
+test("start-pack slot normalizes cw:<projectId> + [工坊] name, isolates user/third-party packs, adopts manual imports, and guards character integrity", async () => {
+  const h = harness();
+  const userPersonal = { presets: [{ id: "u1", name: "我的自定义预设" }] };
+  const thirdPartyPack = {
+    format: "destiny-start-content",
+    schemaVersion: 1,
+    id: "third-party-1",
+    name: "好友分享包",
+    officialContentVersion: "1.0.0",
+    contents: [],
+    openings: [],
+  };
+  h.state.packs.start = {
+    user: clone(userPersonal),
+    external: { "third-party-1": clone(thirdPartyPack) },
+  };
+
+  // 1. Start-only install normalizes outer id/name, leaves inner gameplay names intact, and preserves user + third-party packs.
+  const p1 = await h.manager.preview({
+    action: "install",
+    project: { id: "start-mod", version: "1" },
+    files: { start: startPackJson("v1") },
+  });
+  assert.deepEqual(p1.target, { worldbook: null, character: "avatar.png" });
+  assert.ok(p1.changes.some((d) => d.kind === "start" && d.after?.includes("[工坊] 边境骑士团")));
+  await h.manager.confirm(p1.previewId);
+
+  const installedPack = h.state.packs.start.external["cw:start-mod"];
+  assert.equal(installedPack.id, "cw:start-mod");
+  assert.equal(installedPack.name, "[工坊] 边境骑士团");
+  assert.equal(installedPack.openings[0].name, "雪夜哨站");
+  assert.equal(installedPack.contents[0].content.data.name, "制式长剑");
+  assert.deepEqual(h.state.packs.start.user, userPersonal);
+  assert.deepEqual(h.state.packs.start.external["third-party-1"], thirdPartyPack);
+
+  const scan1 = await h.manager.scan();
+  assert.equal(scan1.instances.length, 1);
+  assert.equal(scan1.instances[0].startCount, 2);
+  assert.equal(scan1.instances[0].state, "clean");
+
+  // Duplicate install of the same project's start pack on the same character is rejected.
+  await assert.rejects(
+    h.manager.preview({
+      action: "install",
+      project: { id: "start-mod", version: "2" },
+      files: { start: startPackJson("v2") },
+    }),
+    /已安装此项目的开局设定/,
+  );
+
+  // 2. Local edit inside dp_content.external["cw:start-mod"] is detected as localChanged and surfaced in playerChanges on update.
+  h.state.packs.start.external["cw:start-mod"].openings[0].text.value = "玩家手改剧情";
+  const scanEdited = await h.manager.scan();
+  assert.equal(scanEdited.instances[0].state, "localChanged");
+
+  const pUpdate = await h.manager.preview({
+    action: "update",
+    instanceId: p1.instanceId,
+    project: { id: "start-mod", version: "2" },
+    files: { worldbook: files("wb-v2").worldbook, start: startPackJson("v2", "[工坊] 边境骑士团") },
+    targetWorldbook: "A",
+  });
+  assert.ok(pUpdate.playerChanges.some((d) => d.kind === "start" && d.after?.includes("玩家手改剧情")));
+  await h.manager.confirm(pUpdate.previewId);
+  assert.equal(h.state.packs.start.external["cw:start-mod"].name, "[工坊] 边境骑士团");
+  assert.equal(h.state.packs.start.external["cw:start-mod"].openings[0].text.value, "哨站剧情 v2");
+
+  // Migrating hybrid instance's worldbook A -> B keeps start pack intact on current character.
+  const pMigrate = await h.manager.preview({
+    action: "migrate",
+    instanceId: p1.instanceId,
+    targetWorldbook: "B",
+  });
+  await h.manager.confirm(pMigrate.previewId);
+  assert.equal(entries(h.state.books.A).length, 0);
+  assert.equal(entries(h.state.books.B).length, 1);
+  assert.equal(h.state.packs.start.external["cw:start-mod"].openings[0].text.value, "哨站剧情 v2");
+
+  // Uninstalling removes worldbook + cw:start-mod while keeping user & third-party packs untouched.
+  const pUninstall = await h.manager.preview({ action: "uninstall", instanceId: p1.instanceId });
+  await h.manager.confirm(pUninstall.previewId);
+  assert.equal(h.state.packs.start.external["cw:start-mod"], undefined);
+  assert.deepEqual(h.state.packs.start.user, userPersonal);
+  assert.deepEqual(h.state.packs.start.external["third-party-1"], thirdPartyPack);
+
+  // 3. Manually imported cw:<projectId> pack (no script record) is discovered as baselineUnknown and can be adopted via update.
+  const manualPack = JSON.parse(startPackJson("manual"));
+  manualPack.id = "cw:manual-proj";
+  manualPack.name = "[工坊] 手动导入包";
+  h.state.packs.start.external["cw:manual-proj"] = manualPack;
+
+  const scanManual = await h.manager.scan();
+  const manualInst = scanManual.instances.find((i) => i.projectId === "manual-proj");
+  assert.ok(manualInst);
+  assert.equal(manualInst.state, "baselineUnknown");
+  assert.equal(manualInst.startCount, 2);
+
+  const adoptPreview = await h.manager.preview({
+    action: "update",
+    instanceId: manualInst.instanceId,
+    project: { id: "manual-proj", version: "5" },
+    files: { start: startPackJson("adopted-v5", "手动导入包") },
+  });
+  await h.manager.confirm(adoptPreview.previewId);
+  const scanAdopted = await h.manager.scan();
+  const adoptedInst = scanAdopted.instances.find((i) => i.projectId === "manual-proj");
+  assert.equal(adoptedInst.version, "5");
+  assert.equal(adoptedInst.state, "clean");
+
+  // 4. Hybrid worldbook + start instance scanned from a different character reports baselineUnknown (not false localChanged).
+  const hybridPreview = await h.manager.preview({
+    action: "install",
+    project: { id: "hybrid-start", version: "1" },
+    files: { worldbook: files("hybrid-start").worldbook, start: startPackJson("h1", "混合包") },
+    targetWorldbook: "A",
+  });
+  await h.manager.confirm(hybridPreview.previewId);
+  assert.equal((await h.manager.scan()).instances.find((i) => i.projectId === "hybrid-start").state, "clean");
+  const savedChar = h.state.character;
+  const savedPacks = h.state.packs;
+  h.state.character = "OtherHero";
+  h.state.packs = { start: null };
+  const otherCharScan = await h.manager.scan();
+  assert.equal(otherCharScan.instances.find((i) => i.projectId === "hybrid-start").state, "baselineUnknown");
+  h.state.character = savedChar;
+  h.state.packs = savedPacks;
+  const hybridInst = (await h.manager.scan()).instances.find((i) => i.projectId === "hybrid-start");
+  const rmHybrid = await h.manager.preview({ action: "uninstall", instanceId: hybridInst.instanceId });
+  await h.manager.confirm(rmHybrid.previewId);
+  assert.equal("cw:hybrid-start" in h.state.packs.start.external, false);
+
+  // 5. Malformed dp_content or mismatched cw: id flags character ambiguous and blocks character writes without touching healthy worldbooks.
+  h.state.packs.start.external["cw:broken"] = { id: "wrong-id", format: "destiny-start-content" };
+  const brokenScan = await h.manager.scan();
+  assert.ok(brokenScan.ambiguous.some((a) => a.location.includes("cw:broken")));
+  await assert.rejects(
+    h.manager.preview({
+      action: "install",
+      project: { id: "another-start", version: "1" },
+      files: { start: startPackJson("v1") },
+    }),
+    /身份存疑/,
+  );
+  // Pure worldbook-only install to book A remains unaffected by character ambiguity.
+  const wbOnly = await h.manager.preview({
+    action: "install",
+    project: { id: "wb-only", version: "1" },
+    files: { worldbook: files("wb-only").worldbook },
+    targetWorldbook: "A",
+  });
+  await h.manager.confirm(wbOnly.previewId);
+  assert.equal(entries(h.state.books.A).length, 1);
 });

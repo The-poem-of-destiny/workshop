@@ -57,7 +57,7 @@ async function readContentFiles(r2: R2Bucket, assets: ContentAsset[]) {
 export async function loadSubmissionContent(db: D1Database, r2: R2Bucket, versionId: string) {
   const assets = await db
     .prepare(`SELECT kind, r2_key FROM assets WHERE version_id = ?
-    AND kind IN ('worldbook', 'regex') ORDER BY kind`)
+    AND kind IN ('worldbook', 'regex', 'start') ORDER BY kind`)
     .bind(versionId)
     .all<ContentAsset>();
   const files = await readContentFiles(r2, assets.results);
@@ -72,7 +72,7 @@ export async function loadSubmissionContent(db: D1Database, r2: R2Bucket, versio
 export async function loadVersionContent(db: D1Database, r2: R2Bucket, versionId: string, projectId: string) {
   const assets = await db
     .prepare(`SELECT kind, r2_key FROM assets WHERE version_id = ? AND project_id = ?
-    AND kind IN ('worldbook', 'regex')`)
+    AND kind IN ('worldbook', 'regex', 'start')`)
     .bind(versionId, projectId)
     .all<ContentAsset>();
   return readContentFiles(r2, assets.results);

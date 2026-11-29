@@ -22,7 +22,8 @@ export const CHECKER_VERSION = Object.freeze({
   parserCompatibility: "EJS 3.1.9 / ST nested tags; Acorn 8.18.0; HTML parse5 8.0.1",
 });
 
-function analyze(inputs, server) {
+function analyze(inputs, serverRunner) {
+  const server = Boolean(serverRunner);
   const books = [],
     findings = [];
   const add = (entry, record) =>
@@ -50,7 +51,7 @@ function analyze(inputs, server) {
           null,
           0,
           String(error.message),
-          "确认这是有效的世界书或正则文件，然后重新选择。",
+          "确认这是有效的世界书、正则或开局设定文件，然后重新选择。",
           { book: String(input?.fileName ?? ""), bookOrder, entryOrder: -1 },
         ),
       );
@@ -75,7 +76,7 @@ function analyze(inputs, server) {
   const admitted = !findings.some((item) => item.ruleId === "CHECKER-LIMIT");
   for (const entry of admitted ? entries : []) {
     try {
-      if (analyzeEntry(entry, server, budget, findings, add)) break;
+      if (analyzeEntry(entry, serverRunner, budget, findings, add)) break;
     } catch {
       findings.push(
         finding(
@@ -115,19 +116,21 @@ function analyze(inputs, server) {
   };
 }
 
-function analyzeEntry(entry, server, budget, findings, add) {
+function analyzeEntry(entry, serverRunner, budget, findings, add) {
   inspectDecorators(entry, findings);
+  const isEjsSource = entry.sourceType === "worldbook" || entry.sourceType === "start";
   const ejs =
-    entry.sourceType === "worldbook" && entry.hasEjs
+    isEjsSource && entry.hasEjs
       ? parseEjs(entry.content, { privateScope: entry.isPrivate, budget })
       : { units: [], errors: [], internalErrors: [] };
   const html = ejs.internalErrors.length
     ? { units: [], errors: [], internalErrors: [], dynamicHtmlUnits: [] }
-    : entry.sourceType === "regex" || !entry.hasEjs
+    : !isEjsSource || !entry.hasEjs
       ? parseRegex(entry.content, budget)
       : parseWorldbookHtml(entry, ejs, budget);
-  for (const record of syntaxFindings(entry, ejs)) add(entry, record);
-  for (const record of syntaxFindings({ ...entry, sourceType: "regex" }, html)) add(entry, record);
+  for (const record of syntaxFindings({ ...entry, sourceType: "worldbook" }, ejs)) add(entry, record);
+  for (const record of syntaxFindings({ ...entry, sourceType: entry.sourceType === "start" ? "start" : "regex" }, html))
+    add(entry, record);
   const parsed = {
     units: [...ejs.units, ...html.units],
     errors: [...ejs.errors, ...html.errors],
@@ -137,17 +140,19 @@ function analyzeEntry(entry, server, budget, findings, add) {
   const policy = inspectAstPolicy(entry, parsed);
   entry.symbols = policy.symbols;
   for (const record of policy.findings) add(entry, record);
-  if (server) {
-    for (const record of inspectCapabilities(entry, parsed)) add(entry, record);
-    for (const record of inspectApiUsage(entry, parsed)) add(entry, record);
-    inspectLinks(entry, findings, parsed);
-  }
+  if (serverRunner) serverRunner(entry, parsed, findings, add);
   return parsed.internalErrors.some((error) => error.kind === "limit");
 }
 
+function runServerChecks(entry, parsed, findings, add) {
+  for (const record of inspectCapabilities(entry, parsed)) add(entry, record);
+  for (const record of inspectApiUsage(entry, parsed)) add(entry, record);
+  inspectLinks(entry, findings, parsed);
+}
+
 export function analyzeProjectCodeV2(inputs) {
-  return analyze(inputs, true);
+  return analyze(inputs, runServerChecks);
 }
 export function analyzeLocalProjectCode(inputs) {
-  return analyze(inputs, false);
+  return analyze(inputs, null);
 }

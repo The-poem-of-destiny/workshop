@@ -266,7 +266,7 @@ async function seedExamples() {
       ],
     },
     { title: "待修改的对话样式", type: "体验优化", tags: ["提示词优化"], submit: true, reject: true },
-    { title: "航海开局事件", type: "内容扩展", tags: ["开局剧本", "金狮商会"], submit: true, approve: true },
+    { title: "航海开局事件", type: "开局设定", tags: ["开局剧本", "金狮商会"], submit: true, approve: true },
     {
       title: "冒险界面优化",
       type: "体验优化",

@@ -37,12 +37,14 @@ function buildPendingUploadNotice(flags: {
   coverPending: boolean;
   worldbookPending: boolean;
   regexPending: boolean;
+  startPending: boolean;
 }): string | null {
   const pendingUploads: string[] = [];
   if (flags.metadataDirty) pendingUploads.push("未保存的资料修改（请先点左侧「保存草稿资料」）");
   if (flags.coverPending) pendingUploads.push("待上传的封面");
   if (flags.worldbookPending) pendingUploads.push("待上传的世界书");
   if (flags.regexPending) pendingUploads.push("待上传的正则");
+  if (flags.startPending) pendingUploads.push("待上传的开局设定");
   return pendingUploads.length > 0 ? `请先完成保存或上传后再提交审核：${pendingUploads.join("、")}。` : null;
 }
 
@@ -62,7 +64,7 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
     }
   }
 
-  async function deleteSavedEntry(kind: "worldbook" | "regex", key: string): Promise<void> {
+  async function deleteSavedEntry(kind: "worldbook" | "regex" | "start", key: string): Promise<void> {
     if (!workingVersionId || busy || workingVersionFrozen || dirty) return;
     setBusy(true);
     try {
@@ -107,6 +109,20 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
     });
   }
 
+  async function uploadStart(): Promise<void> {
+    if (!assets.startAsset || !workingVersionId || busy || workingVersionFrozen) return;
+    const file = assets.startAsset.file;
+    const version = assets.selectionVersion.current;
+    await runBusy(async () => {
+      const result = await api.uploadFile(entry.project.id, workingVersionId, rowVersion, "start", file);
+      setRowVersion(result.rowVersion);
+      if (version === assets.selectionVersion.current) assets.setStartUploaded(true);
+      assets.setSubmitNotice(null);
+      onNotice("开局设定包已标准化并上传到当前草稿版本。");
+      await onRefresh();
+    });
+  }
+
   async function uploadCover(): Promise<void> {
     const pending = cover.pending;
     if (!pending || !workingVersionId || busy || workingVersionFrozen) return;
@@ -120,7 +136,7 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
     });
   }
 
-  return { deleteSavedEntry, uploadWorldbook, uploadRegex, uploadCover };
+  return { deleteSavedEntry, uploadWorldbook, uploadRegex, uploadStart, uploadCover };
 }
 
 export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
@@ -217,6 +233,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
       coverPending: Boolean(cover.pending),
       worldbookPending: Boolean(assets.worldbook && !assets.worldbookUploaded),
       regexPending: assets.regexAssets.length > 0 && !assets.regexUploaded,
+      startPending: Boolean(assets.startAsset && !assets.startUploaded),
     });
     if (notice) {
       assets.setSubmitNotice(notice);

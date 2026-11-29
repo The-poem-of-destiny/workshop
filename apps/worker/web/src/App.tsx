@@ -370,7 +370,11 @@ export function App() {
               installedWorldbook={
                 context?.installationScan?.instances
                   .filter((instance) => instance.projectId === selected.id)
-                  .map((instance) => instance.location.worldbook ?? "角色正则")
+                  .map(
+                    (instance) =>
+                      instance.location.worldbook ??
+                      (instance.location.character ? `角色「${instance.location.character}」` : "当前角色"),
+                  )
                   .join("、") || null
               }
               onError={setError}

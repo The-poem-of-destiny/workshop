@@ -289,7 +289,11 @@ export async function getAdminSubmission(db: D1Database, r2: R2Bucket, id: strin
   };
 }
 
-export async function getSubmissionAsset(db: D1Database, submissionId: string, kind: "worldbook" | "regex" | "cover") {
+export async function getSubmissionAsset(
+  db: D1Database,
+  submissionId: string,
+  kind: "worldbook" | "regex" | "start" | "cover",
+) {
   return db
     .prepare(`
     SELECT a.r2_key, a.mime, a.bytes, a.sha256

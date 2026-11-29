@@ -42,12 +42,12 @@
 
 ## 项目分类与标签
 
-项目以 `projectType` 表示恰好一个必填主分类，枚举顺序为 `系统核心`、`角色`、`内容扩展`、`规则扩展`、`体验优化`。系统核心指玩家的命定核心伙伴，不表示整套游戏替换。缺失主分类或使用旧值 `扩展`、`玩法`、`事件` 等非法值返回 400，不提供运行时默认分类或旧值转换。
+项目以 `projectType` 表示恰好一个必填主分类，枚举顺序为 `系统核心`、`角色`、`内容扩展`、`规则扩展`、`体验优化`、`开局设定`。系统核心指玩家的命定核心伙伴，不表示整套游戏替换；`开局设定`用于角色卡自定义开局剧本与初始行装设定。缺失主分类或使用旧值 `扩展`、`玩法`、`事件` 等非法值返回 400，不提供运行时默认分类或旧值转换。
 
 - `includedTypes` 是独立的“还包含”分类数组，不是普通标签。创建时省略默认为 `[]`；完整项目响应始终包含该数组，按上述分类顺序排列。不得包含主分类自身、系统核心或重复值。
 - PATCH 省略 `includedTypes` 时保留已有值。仅修改主分类后若与已有“还包含”冲突，整次更新返回 400，不改变资料或 `rowVersion`；应在同一 PATCH 中明确传入合法的新数组。
 - `tags: string[]` 只保存普通标签，预设词与自定义词使用同一字段，不附加子分类。最多 20 个且不得重复；每词为 1–100 个 Unicode code points，而非 UTF-16 code units。API 输入先按 JavaScript `trim()` 规范化，再检查长度和重复；tab、BOM 等边界空白会被移除，U+0085 与 U+0000 不因此被删除或禁止。持久化值必须已经 canonical，数据库不会静默修剪后再存储。
-- 创建草稿可以尚无内容；提交时必须至少有一种有效非空内容。全部五类均允许仅世界书、仅正则或二者混合，不因分类增加内容种类限制，也不放宽原有解析、安全、权限和送审检查。
+- 创建草稿可以尚无内容；提交时必须至少有一种有效非空内容。全部六类均允许仅世界书、仅正则、仅开局设定（`destiny-start-content` JSON）或任意组合，不因分类增加内容种类限制，也不放宽原有解析、安全、权限和送审检查。开局设定包在上传保存时统一将外层 `id` 规范化为 `cw:<projectId>`、外层 `name` 规范化为 `[工坊] <包名>`（保留内部开局与行装条目原名，不污染游戏内变量键与正文）。
 
 运行时请求和响应不使用 `extensionType` 等旧子分类字段；这些字段不能替代 `projectType`、`includedTypes` 或 `tags`。字段 schema 见 [projects.ts](../../packages/contracts/src/projects.ts) 与 [authoring.ts](../../packages/contracts/src/authoring.ts)，预设词表及分组以 [taxonomy.ts](../../packages/domain/src/taxonomy.ts) 为准。
 
@@ -79,7 +79,7 @@
 | GET `/projects/batch` | 唯一 `ids` 参数为逗号分隔的 1–50 个 ID，trim、去重并按字典序排列；响应 `{items,missingIds}`，隐藏或不存在的项目只列入 missingIds。空项、重复参数或未知非 tracking 参数为 400。 |
 | GET `/projects/:id` | 已发布项目详情（含该项目所属的公开合集徽标 `collections`）；不存在或不可公开访问 404。 |
 | GET `/projects/:id/entries` | 已发布项目条目索引；不存在 404。 |
-| GET `/projects/:id/preview/:kind` | Bearer；kind 为 `worldbook` 或 `regex`，返回预览；无会话 401，启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`，kind 无效 400，不存在 404。 |
+| GET `/projects/:id/preview/:kind` | Bearer；kind 为 `worldbook`、`regex` 或 `start`，返回预览；无会话 401，启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`，kind 无效 400，不存在 404。 |
 | POST `/projects/:id/downloads` | Bearer、`Idempotency-Key` UUID v4；返回当前可访问发布版的 201 `{versionId, files:[{kind,url}]}`。启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`；缺少或非法幂等键 400；日获取上限 429；不可访问 404。 |
 | POST `/projects/:id/acquisitions` | Bearer、`Idempotency-Key` UUID v4，头 `X-Client-Version`、`X-Client-Channel: stable\|staging` 与非公开构建令牌头 `X-Client-Build-Token` 必须同时匹配当前频道；201 返回 project、release、downloads。启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`；版本或构建令牌缺失、不匹配均返回 426 且不计获取次数，发布版不可访问 404。 |
 | GET `/turnstile/config` | 公开；返回 `{enabled, siteKey}`，仅在服务端同时配置 `TURNSTILE_SITE_KEY` 与 `TURNSTILE_SECRET_KEY` 时 `enabled` 为 `true`。 |
@@ -162,9 +162,9 @@ URL=$(jq -r '.files[0].url // empty' /tmp/workshop-downloads.json)
 | GET `/:id/gallery` | 作者图片及 rowVersion。 |
 | PUT `/:id/gallery/:slot` | If-Match、图片原始字节；slot 为 0 或 1；返回 rowVersion、sha256、bytes、mime。 |
 | DELETE `/:id/gallery/:slot` | If-Match；删除图片并返回结果。 |
-| GET `/:id/versions/:versionId/files/:kind` | 返回原始文件；kind 为 `worldbook`、`regex`、`cover`。 |
+| GET `/:id/versions/:versionId/files/:kind` | 返回原始文件；kind 为 `worldbook`、`regex`、`start`、`cover`。 |
 | PUT `/:id/versions/:versionId/files/:kind` | If-Match、原始文件字节；返回 `uploadResponseSchema`；无效内容 400，非工作版本或已冻结版本 404，前置查询后发生编辑状态竞态可返回 409。 |
-| DELETE `/:id/versions/:versionId/entries/:kind/:entryKey` | If-Match，kind 为 worldbook 或 regex，entryKey URL 编码；成功返回结果，不能从该版本删除时 409。 |
+| DELETE `/:id/versions/:versionId/entries/:kind/:entryKey` | If-Match，kind 为 `worldbook`、`regex` 或 `start`，entryKey URL 编码；成功返回结果，不能从该版本删除时 409。 |
 | POST `/:id/versions/:versionId/submit` | If-Match、`submitProjectSchema` JSON；201 返回 submissionId、status、checkStatus、rowVersion。仅工作版本可提交，冻结或状态冲突 409；验证服务不可用 500。 |
 | GET `/:id/versions/:versionId/change-evidence` | 作者会话、当前工作版本；返回当前／上一发布版不可变条目目录与 manifestHash，任一目录缺失或无上一版 404，不回退读取完整内容。 |
 | POST `/:id/submissions/:submissionId/withdraw` | If-Match；返回结果，已处理或状态变化 409。 |
@@ -178,7 +178,7 @@ URL=$(jq -r '.files[0].url // empty' /tmp/workshop-downloads.json)
 | PATCH `/:id` | `patchCollectionSchema`；合集作者或 owner 可更新标题、简介或有序 `projectIds`（仅限该合集作者拥有的未软删项目，否则 403）；返回更新后的 `AuthorCollection` 并写审计 `collection.update`，不存在或无权 404。 |
 | DELETE `/:id` | 合集作者或 owner 软删除合集（设置 `deleted_at` 并清空 `collection_projects` 关联，不删除其中的项目）；204 并写审计 `collection.delete`，不存在或无权 404。 |
 
-文件上传需正数 `Content-Length`。worldbook 和 regex 接受 `application/json` 或 `text/plain`，上限 10 MiB，服务端验证内容；cover 和 gallery 均接受 PNG、JPEG、WebP，上限 1 MiB，且实际图片格式必须匹配声明 MIME、尺寸上限 4096×4096（gallery 的 slot 为 0 或 1；公开画廊副本撤回未完成时上传或删除返回 409 `conflict`）。字节超限（及 cover 尺寸超限）返回 413，gallery 格式／尺寸／slot 校验失败返回 400，MIME 不支持返回 415。请求体直接为文件，不是 multipart。
+文件上传需正数 `Content-Length`。worldbook、regex 和 start 接受 `application/json` 或 `text/plain`，上限 10 MiB，服务端验证内容（其中 `start` 严格校验 `destiny-start-content` schemaVersion 1 结构并规范化外层 `id` 与 `[工坊]` 包名）；cover 和 gallery 均接受 PNG、JPEG、WebP，上限 1 MiB，且实际图片格式必须匹配声明 MIME、尺寸上限 4096×4096（gallery 的 slot 为 0 或 1；公开画廊副本撤回未完成时上传或删除返回 409 `conflict`）。字节超限（及 cover 尺寸超限）返回 413，gallery 格式／尺寸／slot 校验失败返回 400，MIME 不支持返回 415。请求体直接为文件，不是 multipart。
 
 示例：已登录且有写入权限，使用一个合法 worldbook JSON 文件，依次读取版本、上传并提交；每次变更后使用返回的新版本：
 
@@ -205,7 +205,7 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "If-Match: $VERSION" -H '
 | --- | --- |
 | GET `/submissions` | `status` 为逗号分隔状态，默认 pending；`limit` 默认 20、最大 100，`cursor` 可选。返回 counts、items、nextCursor。 |
 | GET `/submissions/:id` | 投稿详情，不存在 404。 |
-| GET `/submissions/:id/files/:kind` | worldbook、regex、cover 原始文件；无效 kind 400，文件不存在 404。 |
+| GET `/submissions/:id/files/:kind` | worldbook、regex、start、cover 原始文件；无效 kind 400，文件不存在 404。 |
 | GET `/submissions/:id/diff` | 投稿 diff，不存在 404。 |
 | POST `/submissions/:id/recheck` | 重新排队检查，202；已解决或检查进行中 409。 |
 | POST `/submissions/:id/review` | `adminReviewRequestSchema`，approve 或 reject；拒绝必须有非空理由，客户端 gate 为 `block`、`missing` 或服务端 gate 为 `block` 时批准也必须有非空理由，否则 400。成功 201 `{id,status}`，不存在 404，状态冲突 409。审核界面对人工批准要求至少 8 字说明。 |

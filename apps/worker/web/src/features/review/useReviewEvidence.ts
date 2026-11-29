@@ -7,7 +7,7 @@ import { loadSubmissionSource } from "./source-files";
 import type { useReviewDecision } from "./useReviewDecision";
 import type { useReviewQueue } from "./useReviewQueue";
 
-type EvidenceKind = "worldbook" | "regex" | "cover";
+type EvidenceKind = "worldbook" | "regex" | "start" | "cover";
 
 type ReviewEvidenceOptions = Pick<
   ReturnType<typeof useReviewQueue> & ReturnType<typeof useReviewDecision>,
@@ -29,10 +29,10 @@ export function useReviewEvidence({
     const sessionGeneration = getSessionGeneration();
     setExporting(true);
     try {
-      const sources = await Promise.all([
-        loadSubmissionSource(selectedId, "worldbook"),
-        loadSubmissionSource(selectedId, "regex"),
-      ]);
+      const sourceKinds = (["worldbook", "regex", "start"] as const).filter((kind) =>
+        detail.assets.some((asset) => asset.kind === kind),
+      );
+      const sources = await Promise.all(sourceKinds.map((kind) => loadSubmissionSource(selectedId, kind)));
       if (sessionGeneration !== getSessionGeneration()) return;
       const markdown = buildReviewMarkdown({ detail, report, diff, sources, reason: trimmedReason });
       const copied = await saveReviewMarkdown(markdown, reviewMarkdownFileName(detail));

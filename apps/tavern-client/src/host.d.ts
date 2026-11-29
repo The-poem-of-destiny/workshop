@@ -35,11 +35,13 @@ declare const SillyTavern: {
 };
 declare const getCurrentCharacterName: (() => string | null | undefined) | undefined;
 declare function getScriptId(): string;
-declare function getVariables(options: { type: "script"; script_id: string }): Record<string, unknown>;
+declare function getVariables(
+  options: { type: "script"; script_id: string } | { type: "character" },
+): Record<string, unknown>;
 declare function updateVariablesWith(
   updater: (variables: Record<string, unknown>) => Record<string, unknown>,
-  options: { type: "script"; script_id: string },
-): Promise<void>;
+  options: { type: "script"; script_id: string } | { type: "character" },
+): Record<string, unknown> | Promise<Record<string, unknown> | undefined>;
 declare function getCharWorldbookNames(scope: "current"): { primary: string | null; additional: string[] };
 declare function getWorldbookNames(): string[];
 declare function getWorldbook(name: string): Promise<WorkshopHostRow[]>;

@@ -129,7 +129,7 @@ def application_integrity(db, preparation):
                     and not reason.startswith("invalid content asset omitted: ")):
                 continue
             source = item["source"]
-            if source.get("id") is None or source.get("kind") not in ("worldbook", "regex"):
+            if source.get("id") is None or source.get("kind") not in ("worldbook", "regex", "start"):
                 continue
             encoded = json.dumps([str(source["id"])], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
             version = "legacy-revision-" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
@@ -141,14 +141,14 @@ def application_integrity(db, preparation):
             if db.execute("SELECT 1 FROM assets WHERE version_id = ? AND kind = ? AND sha256 = ?",
                           (version, source["kind"], source.get("sha256"))).fetchone():
                 allowed.add(version)
-        for version, index, manifest, worldbook, regex in db.execute(
-                "SELECT v.id, v.entry_index, v.manifest_hash, v.worldbook_count, v.regex_count "
+        for version, index, manifest, worldbook, regex, start in db.execute(
+                "SELECT v.id, v.entry_index, v.manifest_hash, v.worldbook_count, v.regex_count, v.start_count "
                 "FROM project_versions v WHERE EXISTS (SELECT 1 FROM projects p WHERE p.published_version_id = v.id)"):
             if index is None:
-                if version in allowed and manifest is None and worldbook == 0 and regex == 0:
+                if version in allowed and manifest is None and worldbook == 0 and regex == 0 and start == 0:
                     accepted.append({"kind": "published_duplicate_entry_keys", "count": 1,
                                      "source_verification_required": True})
-                elif version in private_omissions and manifest is None and worldbook == 0 and regex == 0:
+                elif version in private_omissions and manifest is None and worldbook == 0 and regex == 0 and start == 0:
                     accepted.append({"kind": "private_invalid_content_omitted", "count": 1,
                                      "source_verification_required": True})
                 else:
@@ -160,7 +160,7 @@ def application_integrity(db, preparation):
                 if not isinstance(document, dict) or set(document) != {"schemaVersion", "entries"} or document["schemaVersion"] != 1 or not isinstance(entries, list):
                     raise ValueError("invalid index")
                 kinds = [entry["kind"] for entry in entries]
-                if any(kind not in ("worldbook", "regex") for kind in kinds):
+                if any(kind not in ("worldbook", "regex", "start") for kind in kinds):
                     raise ValueError("invalid entry kind")
             except (ValueError, TypeError, KeyError):
                 failures.append({"kind": "invalid_published_revision_readiness", "count": 1})
@@ -171,6 +171,7 @@ def application_integrity(db, preparation):
                 failures.append({"kind": "invalid_revision_entry_asset", "count": 1})
             hashes = "\n".join(kind + ":" + digest for kind, digest in assets)
             if (worldbook != kinds.count("worldbook") or regex != kinds.count("regex")
+                    or start != kinds.count("start")
                     or manifest != hashlib.sha256(hashes.encode("utf-8")).hexdigest()):
                 failures.append({"kind": "invalid_published_revision_readiness", "count": 1})
     return {"failures": failures, "accepted_exceptions": accepted}

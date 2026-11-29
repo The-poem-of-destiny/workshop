@@ -65,7 +65,7 @@ export type PatchProject = z.infer<typeof patchProjectSchema>;
 export const visibilityUpdateSchema = z.object({ visibility: visibilitySchema });
 export type VisibilityUpdate = z.infer<typeof visibilityUpdateSchema>;
 
-export const uploadKindSchema = z.enum(["worldbook", "regex", "cover"]);
+export const uploadKindSchema = z.enum(["worldbook", "regex", "start", "cover"]);
 
 export const submitProjectSchema = z.object({
   gate: z.enum(["pass", "warn", "block", "missing"]).optional(),

@@ -7,6 +7,7 @@ import {
   ChevronRight,
   ChevronUp,
   Code2,
+  Compass,
   Download,
   FolderOpen,
   GitBranch,
@@ -292,6 +293,13 @@ export function ProjectDetail({
                       正则
                     </dt>
                     <dd>{project.entries.regex} 条</dd>
+                  </div>
+                  <div>
+                    <dt>
+                      <Compass aria-hidden="true" />
+                      开局设定
+                    </dt>
+                    <dd>{project.entries.start} 项</dd>
                   </div>
                   <div>
                     <dt>

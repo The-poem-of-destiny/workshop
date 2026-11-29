@@ -57,7 +57,8 @@ function isInstallInstance(value: unknown): value is InstallInstance {
     (value.source === "native" || value.source === "legacy") &&
     (value.state === "clean" || value.state === "localChanged" || value.state === "baselineUnknown") &&
     typeof value.entryCount === "number" &&
-    typeof value.regexCount === "number"
+    typeof value.regexCount === "number" &&
+    (value.startCount === undefined || typeof value.startCount === "number")
   );
 }
 
@@ -84,7 +85,7 @@ export function isInstallScan(value: unknown): value is InstallScan {
 function isInstallDiff(value: unknown): value is InstallDiff {
   return (
     isRecord(value) &&
-    (value.kind === "worldbook" || value.kind === "regex") &&
+    (value.kind === "worldbook" || value.kind === "regex" || value.kind === "start") &&
     typeof value.key === "string" &&
     (typeof value.before === "string" || value.before === null) &&
     (typeof value.after === "string" || value.after === null)
