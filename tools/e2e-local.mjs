@@ -1475,6 +1475,66 @@ async function main() {
             "saved included type survives a full reload",
           );
           assert((await editor.locator(".tag-chip").count()) === 19, "saved ordinary tags survive a full reload");
+
+          await editor.locator("#worldbook-file").setInputFiles({
+            name: "e2e-book.json",
+            mimeType: "application/json",
+            buffer: Buffer.from(
+              JSON.stringify({ entries: [{ uid: 1, comment: "测试世界书条目", content: "正文" }] }),
+              "utf8",
+            ),
+          });
+          await editor
+            .getByText("[工坊][DLC][规则扩展][E2E Taxonomy Draft]测试世界书条目")
+            .first()
+            .waitFor({ state: "visible" });
+          const [uploadWbRes] = await Promise.all([
+            page.waitForResponse((res) => res.url().endsWith("/files/worldbook") && res.request().method() === "PUT"),
+            editor.getByRole("button", { name: "上传世界书", exact: true }).click(),
+          ]);
+          assert(uploadWbRes.ok(), `e2e worldbook upload ${uploadWbRes.status()}`);
+          await editor
+            .locator(".saved-entries-panel")
+            .getByText("[工坊][DLC][规则扩展][E2E Taxonomy Draft]测试世界书条目")
+            .waitFor({ state: "visible" });
+
+          await editor.getByRole("textbox", { name: "标题", exact: true }).fill("E2E 联动[新]");
+          await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("内容扩展");
+          await editor
+            .getByText("[工坊][DLC][内容扩展][E2E 联动【新】]测试世界书条目")
+            .first()
+            .waitFor({ state: "visible" });
+          const [syncSaveRes] = await Promise.all([
+            page.waitForResponse(
+              (res) =>
+                new URL(res.url()).pathname === `/api/v1/projects/${created.project.id}` &&
+                res.request().method() === "PATCH",
+            ),
+            editor.getByRole("button", { name: "保存草稿资料", exact: true }).click(),
+          ]);
+          assert(syncSaveRes.ok(), `e2e worldbook sync save ${syncSaveRes.status()}`);
+          editor = page.getByRole("dialog", { name: "E2E 联动[新] · 编辑项目", exact: true });
+          await editor
+            .locator(".saved-entries-panel")
+            .getByText("[工坊][DLC][内容扩展][E2E 联动【新】]测试世界书条目")
+            .waitFor({ state: "visible" });
+
+          await editor.getByRole("textbox", { name: "标题", exact: true }).fill("E2E Taxonomy Draft");
+          const [restoreSaveRes] = await Promise.all([
+            page.waitForResponse(
+              (res) =>
+                new URL(res.url()).pathname === `/api/v1/projects/${created.project.id}` &&
+                res.request().method() === "PATCH",
+            ),
+            editor.getByRole("button", { name: "保存草稿资料", exact: true }).click(),
+          ]);
+          assert(restoreSaveRes.ok(), `e2e worldbook restore save ${restoreSaveRes.status()}`);
+          editor = page.getByRole("dialog", { name: "E2E Taxonomy Draft · 编辑项目", exact: true });
+          await editor
+            .locator(".saved-entries-panel")
+            .getByText("[工坊][DLC][内容扩展][E2E Taxonomy Draft]测试世界书条目")
+            .waitFor({ state: "visible" });
+
           await screenshot(page, "taxonomy-authoring");
           await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
           await editor.waitFor({ state: "hidden" });

@@ -1,3 +1,4 @@
+import type { ProjectType } from "@workshop/domain";
 import { AssetPicker } from "./AssetPicker";
 import { CheckPanel } from "./CheckPanel";
 import { CurrentVersionEntries } from "./CurrentVersionEntries";
@@ -8,6 +9,9 @@ export function ProjectFilesSection({
   projectId,
   versionId,
   rowVersion,
+  projectTitle,
+  projectType,
+  metadataUnsaved,
   busy,
   frozen,
   dirty,
@@ -37,6 +41,9 @@ export function ProjectFilesSection({
   projectId: string;
   versionId: string | null;
   rowVersion: number;
+  projectTitle: string;
+  projectType: ProjectType | "";
+  metadataUnsaved: boolean;
   busy: boolean;
   frozen: boolean;
   dirty: boolean;
@@ -76,6 +83,9 @@ export function ProjectFilesSection({
         worldbookUploaded={worldbookUploaded}
         regexUploaded={regexUploaded}
         startUploaded={startUploaded}
+        projectTitle={projectTitle}
+        projectType={projectType}
+        metadataUnsaved={metadataUnsaved}
         busy={busy || frozen}
         onPickWorldbook={onPickWorldbook}
         onPickRegex={onPickRegex}
@@ -101,6 +111,7 @@ export function ProjectFilesSection({
         projectId={projectId}
         versionId={versionId}
         rowVersion={rowVersion}
+        metadataUnsaved={metadataUnsaved}
         busy={busy}
         frozen={frozen}
         dirty={dirty}

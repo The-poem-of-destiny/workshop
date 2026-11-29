@@ -5,6 +5,7 @@ import {
   normalizeStartContentPack,
   START_ITEM_KIND_LABELS,
   validateProjectContent,
+  type WorldbookFormatContext,
 } from "@workshop/domain";
 import { positionLabel } from "../positionLabel";
 
@@ -12,6 +13,7 @@ export { positionLabel };
 
 type WorldbookEntryPreview = {
   name: string;
+  rawName: string;
   keys: string[];
   secondaryKeys: string[];
   position: string;
@@ -93,18 +95,20 @@ function worldbookEntryValues(root: unknown): unknown[] | null {
   return null;
 }
 
-function normalizeWorldbookEntry(value: unknown, index: number): WorldbookEntryPreview {
+function normalizeWorldbookEntry(value: unknown, index: number, rawNameOverride?: string): WorldbookEntryPreview {
   const entry = asRecord(value) ?? {};
   const position = asRecord(entry.position);
   const contentCandidate = entry.content ?? entry.text;
   const rawContent = typeof contentCandidate === "string" ? contentCandidate : "";
   const inspectable = rawContent.replace(META_BLOCK, "");
-  const comment = typeof entry.comment === "string" ? entry.comment : "";
-  const legacyName = typeof entry.name === "string" ? entry.name : "";
+  const comment = typeof entry.comment === "string" ? entry.comment.trim() : "";
+  const legacyName = typeof entry.name === "string" ? entry.name.trim() : "";
+  const originalName = comment || legacyName;
   const order = position?.order ?? entry.order;
   const depth = position?.depth ?? entry.depth;
   return {
-    name: comment || legacyName || `条目 ${index + 1}`,
+    name: originalName || `条目 ${index + 1}`,
+    rawName: rawNameOverride ?? originalName,
     keys: stringItems(Array.isArray(entry.key) ? entry.key : entry.keys),
     secondaryKeys: stringItems(Array.isArray(entry.keysecondary) ? entry.keysecondary : entry.key_secondary),
     position: positionLabel(entry),
@@ -137,7 +141,7 @@ function normalizeRegexEntry(value: unknown, index: number): RegexEntryPreview {
   };
 }
 
-function parseWorldbookText(text: string): ParseResult<WorldbookEntryPreview[]> {
+function parseWorldbookText(text: string, rawNames?: readonly string[]): ParseResult<WorldbookEntryPreview[]> {
   let root: unknown;
   try {
     root = JSON.parse(text);
@@ -147,7 +151,7 @@ function parseWorldbookText(text: string): ParseResult<WorldbookEntryPreview[]> 
   }
   const values = worldbookEntryValues(root);
   if (!values) return { ok: false, error: "缺少 entries 数组或对象，无法识别世界书条目。" };
-  return { ok: true, value: values.map((entry, index) => normalizeWorldbookEntry(entry, index)) };
+  return { ok: true, value: values.map((entry, index) => normalizeWorldbookEntry(entry, index, rawNames?.[index])) };
 }
 
 function parseRegexText(text: string): ParseResult<{ raw: unknown[]; entries: RegexEntryPreview[] }> {
@@ -163,21 +167,32 @@ function parseRegexText(text: string): ParseResult<{ raw: unknown[]; entries: Re
   return { ok: true, value: { raw, entries: raw.map((entry, index) => normalizeRegexEntry(entry, index)) } };
 }
 
-export async function loadWorldbookAsset(file: File): Promise<ParseResult<WorldbookAsset>> {
+export async function loadWorldbookAsset(
+  file: File,
+  context?: WorldbookFormatContext,
+): Promise<ParseResult<WorldbookAsset>> {
   let text: string;
   try {
     text = await file.text();
   } catch {
     return { ok: false, error: `无法读取 ${file.name}，请重新选择文件。` };
   }
+  const rawParsed = parseWorldbookText(text);
+  if (!rawParsed.ok) return { ok: false, error: `${file.name}：${rawParsed.error}` };
+  if (!context) {
+    return { ok: true, value: { kind: "worldbook", file, text, entries: rawParsed.value } };
+  }
   try {
     const root: unknown = JSON.parse(text);
-    markWorldbookNames(root);
+    markWorldbookNames(root, context);
     text = JSON.stringify(root);
   } catch {
     return { ok: false, error: `${file.name}：不是有效的 JSON。` };
   }
-  const parsed = parseWorldbookText(text);
+  const parsed = parseWorldbookText(
+    text,
+    rawParsed.value.map((entry) => entry.rawName),
+  );
   if (!parsed.ok) return { ok: false, error: `${file.name}：${parsed.error}` };
   return { ok: true, value: { kind: "worldbook", file, text, entries: parsed.value } };
 }
