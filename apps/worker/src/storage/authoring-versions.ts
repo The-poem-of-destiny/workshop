@@ -69,6 +69,7 @@ export async function patchProject(
 interface VersionCounts {
   worldbook: number;
   regex: number;
+  start: number;
 }
 
 export interface VersionAssetInput {
@@ -94,7 +95,7 @@ export async function addVersion(
   options: VersionOptions = {},
 ): Promise<VersionResult | null> {
   const versionId = options.versionId ?? crypto.randomUUID();
-  const counts = options.counts ?? { worldbook: 0, regex: 0 };
+  const counts = options.counts ?? { worldbook: 0, regex: 0, start: 0 };
   const now = new Date().toISOString();
   const tags = JSON.stringify(values.tags);
   const statements: D1PreparedStatement[] = [
@@ -107,8 +108,8 @@ export async function addVersion(
       .prepare(`INSERT INTO project_versions
       (id, project_id, version_no, title, description, project_type, included_types,
        schema_version, version_label, requirements, cover_position_x, cover_position_y, cover_zoom,
-       discord_thread_url, tags, worldbook_count, regex_count, created_by, created_at)
-      SELECT ?, ?, (SELECT COALESCE(MAX(version_no), 0) + 1 FROM project_versions WHERE project_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+       discord_thread_url, tags, worldbook_count, regex_count, start_count, created_by, created_at)
+      SELECT ?, ?, (SELECT COALESCE(MAX(version_no), 0) + 1 FROM project_versions WHERE project_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       WHERE EXISTS (
         SELECT 1 FROM projects
         WHERE id = ? AND row_version = ? AND working_version_id = ?
@@ -131,6 +132,7 @@ export async function addVersion(
         tags,
         counts.worldbook,
         counts.regex,
+        counts.start,
         session.userId,
         now,
         current.id,
@@ -184,6 +186,7 @@ export async function createVersion(
     counts: {
       worldbook: current.version_worldbook_count ?? 0,
       regex: current.version_regex_count ?? 0,
+      start: current.version_start_count ?? 0,
     },
     assets: sourceAssets.results.map((asset) => ({
       kind: asset.kind,

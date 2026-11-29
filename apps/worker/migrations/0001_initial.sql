@@ -6,7 +6,7 @@ CREATE TABLE "assets" (
   id TEXT PRIMARY KEY,
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
   version_id TEXT,
-  kind TEXT NOT NULL CHECK(kind IN ('worldbook','regex','cover','gallery_1','gallery_2')),
+  kind TEXT NOT NULL CHECK(kind IN ('worldbook','regex','start','cover','gallery_1','gallery_2')),
   r2_key TEXT NOT NULL,
   sha256 TEXT NOT NULL,
   bytes INTEGER NOT NULL CHECK(bytes >= 0),
@@ -14,7 +14,7 @@ CREATE TABLE "assets" (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   FOREIGN KEY(project_id, version_id) REFERENCES "project_versions"(project_id,id) ON DELETE RESTRICT,
   CHECK(kind NOT IN ('gallery_1','gallery_2') OR version_id IS NULL),
-  CHECK(kind NOT IN ('worldbook','regex') OR version_id IS NOT NULL),
+  CHECK(kind NOT IN ('worldbook','regex','start') OR version_id IS NOT NULL),
   UNIQUE(version_id,kind)
 ,
   UNIQUE(project_id,id)
@@ -193,12 +193,13 @@ CREATE TABLE "project_versions" (
   version_no INTEGER NOT NULL,
   title TEXT NOT NULL,
   description TEXT,
-  project_type TEXT NOT NULL CHECK(project_type IN ('系统核心','角色','内容扩展','规则扩展','体验优化')),
+  project_type TEXT NOT NULL CHECK(project_type IN ('系统核心','角色','内容扩展','规则扩展','体验优化','开局设定')),
   included_types TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(included_types) AND json_type(included_types) = 'array'),
   tags TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(tags) AND json_type(tags) = 'array' AND json_array_length(tags) <= 20),
   manifest_hash TEXT,
   worldbook_count INTEGER NOT NULL DEFAULT 0,
   regex_count INTEGER NOT NULL DEFAULT 0,
+  start_count INTEGER NOT NULL DEFAULT 0,
   schema_version TEXT,
   discord_thread_url TEXT,
   created_by TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
@@ -220,7 +221,7 @@ CREATE TABLE "project_versions" (
 -- The explicit trim set matches JavaScript trim(), including BOM but not U+0085.
 CREATE TRIGGER project_versions_taxonomy_insert BEFORE INSERT ON project_versions
 WHEN EXISTS(SELECT 1 FROM json_each(NEW.included_types)
-    WHERE type <> 'text' OR value NOT IN ('角色','内容扩展','规则扩展','体验优化') OR value = NEW.project_type)
+    WHERE type <> 'text' OR value NOT IN ('角色','内容扩展','规则扩展','体验优化','开局设定') OR value = NEW.project_type)
   OR (SELECT COUNT(*) FROM json_each(NEW.included_types)) <> (SELECT COUNT(DISTINCT value) FROM json_each(NEW.included_types))
   OR EXISTS(SELECT 1 FROM json_each(replace(NEW.tags, '\u0000', '\u0001'))
     WHERE type <> 'text' OR length(value) NOT BETWEEN 1 AND 100
@@ -230,7 +231,7 @@ BEGIN SELECT RAISE(ABORT,'invalid project taxonomy or tags'); END;
 
 CREATE TRIGGER project_versions_taxonomy_update BEFORE UPDATE OF project_type,included_types,tags ON project_versions
 WHEN EXISTS(SELECT 1 FROM json_each(NEW.included_types)
-    WHERE type <> 'text' OR value NOT IN ('角色','内容扩展','规则扩展','体验优化') OR value = NEW.project_type)
+    WHERE type <> 'text' OR value NOT IN ('角色','内容扩展','规则扩展','体验优化','开局设定') OR value = NEW.project_type)
   OR (SELECT COUNT(*) FROM json_each(NEW.included_types)) <> (SELECT COUNT(DISTINCT value) FROM json_each(NEW.included_types))
   OR EXISTS(SELECT 1 FROM json_each(replace(NEW.tags, '\u0000', '\u0001'))
     WHERE type <> 'text' OR length(value) NOT BETWEEN 1 AND 100

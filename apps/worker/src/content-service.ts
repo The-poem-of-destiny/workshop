@@ -62,16 +62,22 @@ export class ContentService implements DurableObject {
   async fetch(request: Request): Promise<Response> {
     if (request.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405 });
     const url = new URL(request.url);
-    if (url.pathname === "/validate-stream" || url.pathname === "/normalize-worldbook") {
+    if (
+      url.pathname === "/validate-stream" ||
+      url.pathname === "/normalize-worldbook" ||
+      url.pathname === "/normalize-content"
+    ) {
       const kind = url.searchParams.get("kind");
+      const normalize = url.pathname === "/normalize-worldbook" || url.pathname === "/normalize-content";
       if (
-        (kind !== "worldbook" && kind !== "regex") ||
+        (kind !== "worldbook" && kind !== "regex" && kind !== "start") ||
         !request.body ||
-        (url.pathname === "/normalize-worldbook" && kind !== "worldbook")
+        (url.pathname === "/normalize-worldbook" && kind !== "worldbook") ||
+        (url.pathname === "/normalize-content" && kind !== "worldbook" && kind !== "start")
       ) {
         return Response.json({ error: "bad_request" }, { status: 400 });
       }
-      const result = await validateContentStream(request.body, kind, url.pathname === "/normalize-worldbook");
+      const result = await validateContentStream(request.body, kind, normalize, url.searchParams.get("projectId"));
       return result instanceof Response ? result : Response.json(result);
     }
     let submissionId = "";
@@ -153,7 +159,7 @@ export class ContentService implements DurableObject {
     const data = this.state.exports.DataService;
     const startedAt = Date.now();
     const { files: inputFiles, metadata } = await data.contentLoadSubmission(target.version_id);
-    if (inputFiles.length === 0) throw new Error("冻结内容没有世界书或正则文件");
+    if (inputFiles.length === 0) throw new Error("冻结内容没有世界书、正则或开局设定文件");
     const files = inputFiles.map((file) => {
       if (file.text === null) throw new Error(`冻结文件缺失：${file.kind}`);
       const validation = validateProjectContentText(file.text, file.kind);
@@ -224,8 +230,8 @@ export class ContentService implements DurableObject {
     if (!validateProjectId) return Response.json({ error: "bad_request" }, { status: 400 });
     const data = this.state.exports.DataService;
     const files = await data.contentLoadVersion(validateVersion, validateProjectId);
-    const presence: Record<ProjectEntryKind, boolean> = { worldbook: false, regex: false };
-    const counts: Record<ProjectEntryKind, number> = { worldbook: 0, regex: 0 };
+    const presence: Record<ProjectEntryKind, boolean> = { worldbook: false, regex: false, start: false };
+    const counts: Record<ProjectEntryKind, number> = { worldbook: 0, regex: 0, start: 0 };
     const hashes: Partial<Record<ProjectEntryKind, string>> = {};
     let error: string | null = null;
     for (const file of files) {

@@ -35,9 +35,9 @@ describe("shared taxonomy contracts", () => {
       createProjectSchema.parse({
         title: "核心",
         projectType: "系统核心",
-        includedTypes: ["体验优化", "规则扩展", "内容扩展", "角色"],
+        includedTypes: ["开局设定", "体验优化", "规则扩展", "内容扩展", "角色"],
       }).includedTypes,
-    ).toEqual(["角色", "内容扩展", "规则扩展", "体验优化"]);
+    ).toEqual(["角色", "内容扩展", "规则扩展", "体验优化", "开局设定"]);
     expect(patchProjectSchema.safeParse({ projectType: "规则扩展", includedTypes: ["规则扩展"] }).success).toBe(false);
   });
 

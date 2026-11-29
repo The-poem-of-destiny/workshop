@@ -28,24 +28,45 @@ function sourceRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-function previewBehavior(
-  entry: Record<string, unknown>,
-  kind: ProjectPreviewKind,
-): NonNullable<ProjectPreview["entries"][number]["behavior"]> {
-  if (kind === "regex") {
-    return {
-      kind,
-      scriptName: typeof entry.scriptName === "string" ? entry.scriptName : null,
-      findRegex: typeof entry.findRegex === "string" ? entry.findRegex : null,
-      disabled:
-        entry.disabled === true || entry.disable === true
-          ? true
-          : entry.disabled === false || entry.disable === false
-            ? false
-            : null,
-      replacementLength: typeof entry.replaceString === "string" ? Array.from(entry.replaceString).length : null,
-    };
-  }
+type PreviewEntryBehavior = NonNullable<ProjectPreview["entries"][number]["behavior"]>;
+
+const START_PREVIEW_ITEM_KINDS = new Set(["opening", "equipment", "item", "asset", "skill", "partner"]);
+
+function startPreviewBehavior(entry: Record<string, unknown>): Extract<PreviewEntryBehavior, { kind: "start" }> {
+  const rawKind = entry.itemKind;
+  const itemKind =
+    typeof rawKind === "string" && START_PREVIEW_ITEM_KINDS.has(rawKind)
+      ? (rawKind as Extract<PreviewEntryBehavior, { kind: "start" }>["itemKind"])
+      : "opening";
+  return {
+    kind: "start",
+    packName: typeof entry.packName === "string" && entry.packName.trim() ? entry.packName : "[工坊]",
+    itemKind,
+    category: typeof entry.category === "string" ? entry.category : null,
+    rarity: typeof entry.rarity === "string" ? entry.rarity : null,
+    bindingSummary: typeof entry.bindingSummary === "string" ? entry.bindingSummary : null,
+  };
+}
+
+function regexPreviewBehavior(entry: Record<string, unknown>): Extract<PreviewEntryBehavior, { kind: "regex" }> {
+  const disabled =
+    entry.disabled === true || entry.disable === true
+      ? true
+      : entry.disabled === false || entry.disable === false
+        ? false
+        : null;
+  return {
+    kind: "regex",
+    scriptName: typeof entry.scriptName === "string" ? entry.scriptName : null,
+    findRegex: typeof entry.findRegex === "string" ? entry.findRegex : null,
+    disabled,
+    replacementLength: typeof entry.replaceString === "string" ? Array.from(entry.replaceString).length : null,
+  };
+}
+
+function previewBehavior(entry: Record<string, unknown>, kind: ProjectPreviewKind): PreviewEntryBehavior {
+  if (kind === "start") return startPreviewBehavior(entry);
+  if (kind === "regex") return regexPreviewBehavior(entry);
   const position = sourceRecord(entry.position);
   const strategy = sourceRecord(entry.strategy);
   const secondary = sourceRecord(strategy?.keys_secondary);
@@ -103,14 +124,14 @@ export async function resolveProjectPreviewTarget(
   const target = await db
     .prepare(`
       SELECT p.published_version_id AS version_id, a.r2_key, a.sha256,
-        CASE WHEN ? = 'regex' THEN r.regex_count ELSE r.worldbook_count END AS entry_count
+        CASE WHEN ? = 'regex' THEN r.regex_count WHEN ? = 'start' THEN r.start_count ELSE r.worldbook_count END AS entry_count
       FROM projects p
       JOIN project_versions r ON r.id = p.published_version_id AND r.project_id = p.id
       LEFT JOIN assets a ON a.version_id = r.id AND a.kind = ?
       WHERE p.id = ? AND p.deleted_at IS NULL AND p.visibility = 'public'
         AND p.published_version_id IS NOT NULL AND r.entry_index IS NOT NULL
     `)
-    .bind(kind, kind, projectId)
+    .bind(kind, kind, kind, projectId)
     .first<{ version_id: string; r2_key: string | null; sha256: string | null; entry_count: number }>();
   if (!target || Boolean(target.r2_key) !== Boolean(target.sha256)) return null;
   if (!target.r2_key && target.entry_count !== 0) return null;

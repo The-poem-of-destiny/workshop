@@ -62,7 +62,7 @@ class SourceIndexTest(unittest.TestCase):
                                         "created_by": "u1", "created_at": "t1", "cover_position_x": 50,
                                         "cover_position_y": 50, "cover_zoom": 1,
                                         "title": "Example", "description": "Description", "project_type": "角色", "included_types": "[]", "tags": "[]",
-                                        "entry_index_ready": 1, "worldbook_count": 2, "regex_count": 1}]
+                                        "entry_index_ready": 1, "worldbook_count": 2, "regex_count": 1, "start_count": 0}]
         tables["version_entry_index"] = [
             {"version_id": REVISION, "kind": "worldbook", "entry_key": "uid:7", "name": "Named entry",
              "content_hash": sha("A\U0001f600".encode()), "content_length": 2},
@@ -414,8 +414,8 @@ class SourceIndexTest(unittest.TestCase):
                     with sqlite3.connect(candidate / "expected.sqlite") as db:
                         self.assertEqual(db.execute("SELECT working_version_id,downloads_count,row_version,updated_at FROM projects").fetchone(),
                                          ("new-working", 17, 9, "t3"))
-                        self.assertEqual(db.execute("SELECT entry_index,manifest_hash,worldbook_count,regex_count "
-                                                   "FROM project_versions WHERE id=?", (published_id,)).fetchone(), (None, None, 0, 0))
+                        self.assertEqual(db.execute("SELECT entry_index,manifest_hash,worldbook_count,regex_count,start_count "
+                                                   "FROM project_versions WHERE id=?", (published_id,)).fetchone(), (None, None, 0, 0, 0))
                         self.assertEqual(db.execute("SELECT detail FROM audit_events WHERE id='later-audit'").fetchone(), ("{}",))
                     self.assertEqual(taxonomy.file_hash(source), original_hash)
                 self.assertEqual({str(path): taxonomy.file_hash(path) for path in (*provenance, backup)}, source_hashes)

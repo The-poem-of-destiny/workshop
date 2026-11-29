@@ -65,10 +65,11 @@ type RpcDiffKind = {
   entries: Array<{ entryKey: string; name: string; value: Record<string, RpcJson> }>;
 };
 
-type RpcSubmissionDiff = Omit<SubmissionDiff, "metadata" | "worldbook" | "regex"> & {
+type RpcSubmissionDiff = Omit<SubmissionDiff, "metadata" | "worldbook" | "regex" | "start"> & {
   metadata: { before: Record<string, RpcJson> | null; after: Record<string, RpcJson> };
   worldbook: RpcDiffKind;
   regex: RpcDiffKind;
+  start: RpcDiffKind;
 };
 
 type RpcAdminSubmissionDetail = Omit<AdminSubmissionDetail, "submission"> & {
@@ -218,7 +219,7 @@ export async function adminSubmissionFileFetch(
   context: ExecutionContext,
 ): Promise<Response> {
   const url = new URL(request.url);
-  const match = /^\/api\/v1\/admin\/submissions\/([^/]+)\/files\/(worldbook|regex|cover)$/.exec(url.pathname);
+  const match = /^\/api\/v1\/admin\/submissions\/([^/]+)\/files\/(worldbook|regex|start|cover)$/.exec(url.pathname);
   if (request.method !== "GET" || !match) return new Response(null, { status: 404 });
   const auth = await reviewer(env, request.headers.get("authorization") ?? undefined);
   if (auth.kind !== "ok") {
@@ -231,7 +232,7 @@ export async function adminSubmissionFileFetch(
   } catch {
     return Response.json({ error: { code: "not_found", message: "File not found" } }, { status: 404 });
   }
-  const kind = match[2] as "worldbook" | "regex" | "cover";
+  const kind = match[2] as "worldbook" | "regex" | "start" | "cover";
   const asset = await getSubmissionAsset(env.DB, submissionId, kind);
   if (!asset) return Response.json({ error: { code: "not_found", message: "File not found" } }, { status: 404 });
   const cacheable =

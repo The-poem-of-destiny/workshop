@@ -22,7 +22,7 @@ export async function getReleaseAssets(db: D1Database, projectId: string, versio
       AND (? IS NULL OR p.published_version_id = ?)
       AND p.deleted_at IS NULL
       AND (p.visibility = 'public' OR p.author_id = ? OR ? IN ('reviewer', 'owner'))
-      AND a.kind IN ('worldbook', 'regex')
+      AND a.kind IN ('worldbook', 'regex', 'start')
     ORDER BY a.kind
   `)
     .bind(projectId, versionId, versionId, session.userId, session.role)
@@ -34,7 +34,7 @@ export async function getReleaseAssets(db: D1Database, projectId: string, versio
     versionId: first.version_id,
     manifestHash: first.manifest_hash,
     files: rows.results.map((row) => ({
-      kind: row.kind as "worldbook" | "regex",
+      kind: row.kind as "worldbook" | "regex" | "start",
       sha256: row.sha256,
       bytes: row.bytes,
       mime: row.mime,

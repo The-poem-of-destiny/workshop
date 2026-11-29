@@ -11,7 +11,7 @@ import type { DataEnv } from "../src/data/env";
 
 import { listAuthorProjects } from "../src/storage/authoring";
 import { upsertStreamedAsset } from "../src/storage/authoring-assets";
-import { loadWorldbookAsset } from "../web/src/features/projects/authoring/preview";
+import { loadStartAsset, loadWorldbookAsset } from "../web/src/features/projects/authoring/preview";
 import { applySchema } from "./support/schema";
 
 const bindings = env as unknown as DataEnv;
@@ -1491,5 +1491,122 @@ describe("authoring write paths", () => {
       }),
     });
     expect(tooLong.status).toBe(400);
+  });
+
+  it("normalizes start-pack id and [工坊] pack name on preview and save, deletes individual items, and submits start-only 开局设定 projects", async () => {
+    const created = await request("/", {
+      method: "POST",
+      body: JSON.stringify({
+        title: "边境开局",
+        projectType: "开局设定",
+        tags: ["开局剧本", "初始装备与道具"],
+      }),
+    });
+    expect(created.status).toBe(201);
+    const draft = (await created.json()) as {
+      project: { id: string };
+      rowVersion: number;
+      workingVersionId: string;
+    };
+
+    const rawStartPack = JSON.stringify({
+      format: "destiny-start-content",
+      schemaVersion: 1,
+      id: "author-raw-id",
+      name: "边境骑士团",
+      officialContentVersion: "1.0.0",
+      contents: [
+        {
+          id: "eq-1",
+          category: "武装",
+          content: {
+            source: "inline",
+            kind: "equipment",
+            data: {
+              name: "制式长剑",
+              type: "单手剑",
+              tag: ["金属"],
+              rarity: "uncommon",
+              effect: { 锋利: "挥砍伤害" },
+              description: "边境巡逻队标配。",
+              position: "主手",
+            },
+          },
+        },
+      ],
+      openings: [
+        {
+          id: "op-1",
+          name: "雪夜哨站",
+          text: { value: "寒风掠过北境哨站。", mode: "required" },
+          character: { race: { value: "人类", mode: "recommended" } },
+          selections: [],
+        },
+      ],
+    });
+
+    const preview = await loadStartAsset(new File([rawStartPack], "start.json"), draft.project.id);
+    expect(preview.ok).toBe(true);
+    if (!preview.ok) throw new Error(preview.error);
+    expect(preview.value.entries.map((entry) => entry.name)).toEqual([
+      "[工坊] 边境骑士团 · 开局：雪夜哨站",
+      "[工坊] 边境骑士团 · 装备：制式长剑",
+    ]);
+
+    // Cross-upload to worldbook is rejected with clear guidance
+    const wrongKind = await request(`/${draft.project.id}/versions/${draft.workingVersionId}/files/worldbook`, {
+      method: "PUT",
+      body: rawStartPack,
+      headers: {
+        "content-type": "application/json",
+        "content-length": String(new TextEncoder().encode(rawStartPack).byteLength),
+        "if-match": String(draft.rowVersion),
+      },
+    });
+    expect(wrongKind.status).toBe(400);
+
+    const filePath = `/${draft.project.id}/versions/${draft.workingVersionId}/files/start`;
+    const uploaded = await request(filePath, {
+      method: "PUT",
+      body: rawStartPack,
+      headers: {
+        "content-type": "application/json",
+        "content-length": String(new TextEncoder().encode(rawStartPack).byteLength),
+        "if-match": String(draft.rowVersion),
+      },
+    });
+    expect(uploaded.status).toBe(200);
+    const upMeta = uploadResponseSchema.parse(await uploaded.json());
+    expect(upMeta.kind).toBe("start");
+
+    const saved = (await (await request(filePath)).json()) as {
+      id: string;
+      name: string;
+      openings: Array<{ name: string }>;
+      contents: Array<{ content: { data: { name: string } } }>;
+    };
+    expect(JSON.parse(preview.value.text)).toEqual(saved);
+    expect(saved.id).toBe(`cw:${draft.project.id}`);
+    expect(saved.name).toBe("[工坊] 边境骑士团");
+    expect(saved.openings[0]?.name).toBe("雪夜哨站");
+    expect(saved.contents[0]?.content.data.name).toBe("制式长剑");
+
+    const delOpening = await request(
+      `/${draft.project.id}/versions/${draft.workingVersionId}/entries/start/${encodeURIComponent("opening:op-1")}`,
+      {
+        method: "DELETE",
+        headers: { "if-match": String(upMeta.rowVersion) },
+      },
+    );
+    expect(delOpening.status).toBe(200);
+    const afterDel = (await delOpening.json()) as { versionId: string; entryCount: number; rowVersion: number };
+    expect(afterDel.entryCount).toBe(1);
+
+    const submitted = await request(`/${draft.project.id}/versions/${afterDel.versionId}/submit`, {
+      method: "POST",
+      headers: { "if-match": String(afterDel.rowVersion) },
+      body: JSON.stringify({ gate: "pass" }),
+    });
+    expect(submitted.status).toBe(201);
   });
 });

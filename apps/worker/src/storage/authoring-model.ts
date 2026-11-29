@@ -44,6 +44,7 @@ export interface WorkingVersionRow extends ProjectAccessRow {
   version_cover_zoom: number;
   version_worldbook_count: number | null;
   version_regex_count: number | null;
+  version_start_count: number | null;
 }
 
 export interface VersionResult {
@@ -119,6 +120,7 @@ export async function getWorkingVersion(
       r.cover_position_x AS version_cover_position_x, r.cover_position_y AS version_cover_position_y,
       r.cover_zoom AS version_cover_zoom,
       r.worldbook_count AS version_worldbook_count, r.regex_count AS version_regex_count,
+      r.start_count AS version_start_count,
       (COALESCE(p.published_version_id = p.working_version_id, 0)
         OR EXISTS (SELECT 1 FROM submissions s WHERE s.version_id = p.working_version_id)) AS working_version_frozen
     FROM projects p JOIN project_versions r ON r.id = p.working_version_id

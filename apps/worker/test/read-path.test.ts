@@ -1107,4 +1107,63 @@ describe("public read path", () => {
       });
     }
   });
+
+  it("serves start-pack preview with [工坊] pack label and streams start download", async () => {
+    await seed();
+    const startPack = JSON.stringify({
+      format: "destiny-start-content",
+      schemaVersion: 1,
+      id: "cw:p1",
+      name: "[工坊] 测试设定包",
+      officialContentVersion: "1.0.0",
+      contents: [],
+      openings: [
+        {
+          id: "op-1",
+          name: "晨雾旅人",
+          text: { value: "清晨离开小镇。", mode: "required" },
+          character: { race: { value: "人类", mode: "recommended" } },
+          selections: [],
+        },
+      ],
+    });
+    await bindings.DB.prepare(
+      `UPDATE project_versions SET entry_index = '{"schemaVersion":1,"entries":[]}', start_count = 1 WHERE id = 'r1'`,
+    ).run();
+    await bindings.DB.prepare(`
+      INSERT INTO assets (id, project_id, version_id, kind, r2_key, sha256, bytes, mime, created_at)
+      VALUES ('start1', 'p1', 'r1', 'start', 'projects/p1/versions/r1/start.json', ?, ?, 'application/json', ?)
+    `)
+      .bind("9".repeat(64), new TextEncoder().encode(startPack).byteLength, now)
+      .run();
+    await bindings.R2.put("projects/p1/versions/r1/start.json", startPack);
+
+    const previewRes = await SELF.fetch("https://workshop.test/api/v1/projects/p1/preview/start", {
+      headers: { authorization: "Bearer test-token" },
+    });
+    expect(previewRes.status).toBe(200);
+    const previewData = projectPreviewSchema.parse(await previewRes.json());
+    expect(previewData.kind).toBe("start");
+    expect(previewData.entries).toHaveLength(1);
+    expect(previewData.entries[0]?.name).toBe("[工坊] 测试设定包 · 开局：晨雾旅人");
+    expect(previewData.entries[0]?.behavior).toMatchObject({
+      kind: "start",
+      packName: "[工坊] 测试设定包",
+      itemKind: "opening",
+    });
+
+    const dlIssue = await SELF.fetch("https://workshop.test/api/v1/projects/p1/downloads", {
+      method: "POST",
+      headers: { authorization: "Bearer other-token", "Idempotency-Key": crypto.randomUUID() },
+    });
+    expect(dlIssue.status).toBe(201);
+    const dlBody = (await dlIssue.json()) as { files: Array<{ kind: string; url: string }> };
+    const startFileEntry = dlBody.files.find((item) => item.kind === "start");
+    expect(startFileEntry).toBeTruthy();
+    const startStream = await SELF.fetch(new URL(startFileEntry!.url, "https://workshop.test").toString(), {
+      headers: { authorization: "Bearer other-token" },
+    });
+    expect(startStream.status).toBe(200);
+    await expect(startStream.text()).resolves.toBe(startPack);
+  });
 });

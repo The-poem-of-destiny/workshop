@@ -534,7 +534,7 @@ class TaxonomyReviewTest(unittest.TestCase):
                     review_path = directory / (kind + "-review.json")
                     result = taxonomy.prepare_review(source, kind, review_path)
                     document = taxonomy.read_review(review_path)
-                    self.assertEqual(result, {"ok": True, "records": 8, "unresolved": 8})
+                    self.assertEqual(result, {"ok": True, "records": 9, "unresolved": 9})
                     self.assertEqual([row["projectType"] for row in document["records"]],
                                      ["系统核心", "内容扩展", "规则扩展", *taxonomy.PROJECT_TYPES])
                     self.assertTrue(all(row["required"] == [] and row["tags"]["issues"] == []
@@ -552,7 +552,7 @@ class TaxonomyReviewTest(unittest.TestCase):
                     for row in document["records"]:
                         row.update(reviewed=True, tagsAcknowledged=True)
                     review_path.write_text(taxonomy.stable(document), encoding="utf-8")
-                    self.assertEqual(len(taxonomy.load_review(source, review_path, kind)), 8)
+                    self.assertEqual(len(taxonomy.load_review(source, review_path, kind)), 9)
                     self.assertEqual(source.read_bytes(), original)
 
 
