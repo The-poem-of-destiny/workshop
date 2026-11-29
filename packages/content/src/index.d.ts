@@ -1,4 +1,4 @@
-export type CheckerFileType = "worldbook" | "regex";
+export type CheckerFileType = "worldbook" | "regex" | "start";
 
 export interface CheckerFile {
   fileName: string;
@@ -113,6 +113,7 @@ export interface CollectProjectExternalLinksInput {
   allowedGuildIds?: readonly string[];
   worldbookEntries?: readonly Record<string, unknown>[];
   regexEntries?: readonly Record<string, unknown>[];
+  startEntries?: readonly Record<string, unknown>[];
 }
 
 export const CHECKER_VERSION: {

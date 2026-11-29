@@ -191,7 +191,10 @@ export async function buildAuditSnapshot(inputs, report) {
           trustedAssetHosts,
         });
   const filesHash = await digest(
-    inputs.map((input) => ({ type: input.type === "regex" ? "regex" : "worldbook", text: String(input.text ?? "") })),
+    inputs.map((input) => ({
+      type: input.type === "regex" ? "regex" : input.type === "start" ? "start" : "worldbook",
+      text: String(input.text ?? ""),
+    })),
   );
   const books = inputs.map((input, index) => parseCodeCheckInput(input, index));
   const entries = books.flatMap((book) => book.entries);
