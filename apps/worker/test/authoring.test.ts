@@ -18,7 +18,12 @@ const bindings = env as unknown as DataEnv;
 const now = "2026-10-21T00:00:00.000Z";
 const validWorldbook = JSON.stringify({ entries: [{ uid: 1, name: "Entry", content: "Text" }] });
 const validWorldbookBytes = new TextEncoder().encode(validWorldbook).byteLength;
-const markedWorldbook = JSON.stringify({ entries: [{ uid: 1, name: "[工坊] Entry", content: "Text" }] });
+const secondMarkedWorldbook = JSON.stringify({
+  entries: [{ uid: 1, name: "[工坊][DLC][角色][Second]Entry", content: "Text" }],
+});
+const thirdMarkedWorldbook = JSON.stringify({
+  entries: [{ uid: 1, name: "[工坊][DLC][角色][Third]Entry", content: "Text" }],
+});
 
 async function tokenHash(token: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
@@ -112,10 +117,16 @@ describe("authoring write paths", () => {
         two: { name: "[工坊] Caller", content: "<%- await getwi(/^\\[工坊\\] Library$/) %>" },
       },
     });
-    const preview = await loadWorldbookAsset(new File([source], "book.json"));
+    const preview = await loadWorldbookAsset(new File([source], "book.json"), {
+      projectType: "角色",
+      projectTitle: "Names",
+    });
     expect(preview.ok).toBe(true);
     if (!preview.ok) throw new Error(preview.error);
-    expect(preview.value.entries.map((entry) => entry.name)).toEqual(["[工坊] Library", "[工坊] Caller"]);
+    expect(preview.value.entries.map((entry) => entry.name)).toEqual([
+      "[工坊][DLC][角色][Names]Library",
+      "[工坊][DLC][角色][Names]Caller",
+    ]);
     const path = `/${draft.project.id}/versions/${draft.workingVersionId}/files/worldbook`;
     const uploaded = await request(path, {
       method: "PUT",
@@ -131,8 +142,15 @@ describe("authoring write paths", () => {
       entries: Record<string, { name: string; comment?: string; content: string }>;
     };
     expect(JSON.parse(preview.value.text)).toEqual(saved);
-    expect(saved.entries.one).toEqual({ name: "[工坊] Library", comment: "[工坊] Library", content: "data" });
-    expect(saved.entries.two).toEqual({ name: "[工坊] Caller", content: "<%- await getwi(/^\\[工坊\\] Library$/) %>" });
+    expect(saved.entries.one).toEqual({
+      name: "[工坊][DLC][角色][Names]Library",
+      comment: "[工坊][DLC][角色][Names]Library",
+      content: "data",
+    });
+    expect(saved.entries.two).toEqual({
+      name: "[工坊][DLC][角色][Names]Caller",
+      content: "<%- await getwi(/^\\[工坊\\] Library$/) %>",
+    });
   });
   it("creates projects and enforces the row-version CAS", async () => {
     const created = await request("/", {
@@ -411,7 +429,7 @@ describe("authoring write paths", () => {
     expect(upload.status).toBe(200);
     await expect(upload.json()).resolves.toMatchObject({
       kind: "worldbook",
-      bytes: new TextEncoder().encode(markedWorldbook).byteLength,
+      bytes: new TextEncoder().encode(secondMarkedWorldbook).byteLength,
       mime: "application/json",
       rowVersion: 3,
     });
@@ -428,7 +446,7 @@ describe("authoring write paths", () => {
     });
     expect(
       await (await request(`/${first.project.id}/versions/${inheritedVersion.versionId}/files/worldbook`)).text(),
-    ).toBe(markedWorldbook);
+    ).toBe(thirdMarkedWorldbook);
     const headFile = await request(`/${first.project.id}/versions/${inheritedVersion.versionId}/files/worldbook`, {
       method: "HEAD",
     });
@@ -540,8 +558,8 @@ describe("authoring write paths", () => {
     expect(saved.headers.get("cache-control")).toBe("private, no-store");
     const normalized = JSON.stringify({
       entries: [
-        { uid: 1, name: "[工坊] One", content: "a" },
-        { uid: 2, name: "[工坊] Two", content: "b" },
+        { uid: 1, name: "[工坊][DLC][角色][Entries]One", content: "a" },
+        { uid: 2, name: "[工坊][DLC][角色][Entries]Two", content: "b" },
       ],
     });
     expect(await saved.text()).toBe(normalized);
@@ -610,7 +628,7 @@ describe("authoring write paths", () => {
       .first<{ worldbook_count: number }>();
     expect(worldbookCount?.worldbook_count).toBe(1);
     const text = await (await bindings.R2.get(asset!.r2_key))?.text();
-    expect(JSON.parse(text ?? "{}").entries).toEqual([{ uid: 2, name: "[工坊] Two", content: "b" }]);
+    expect(JSON.parse(text ?? "{}").entries).toEqual([{ uid: 2, name: "[工坊][DLC][角色][Entries]Two", content: "b" }]);
     const oldAsset = await bindings.DB.prepare("SELECT r2_key FROM assets WHERE version_id = ? AND kind = 'worldbook'")
       .bind(first.workingVersionId)
       .first<{ r2_key: string }>();
@@ -960,8 +978,8 @@ describe("authoring write paths", () => {
     expect(await original.text()).toBe(
       JSON.stringify({
         entries: [
-          { uid: 1, content: "one", name: "[工坊] " },
-          { uid: 2, content: "two", name: "[工坊] " },
+          { uid: 1, content: "one", name: "[工坊][DLC][角色][Published entries]" },
+          { uid: 2, content: "two", name: "[工坊][DLC][角色][Published entries]" },
         ],
       }),
     );
@@ -1608,5 +1626,131 @@ describe("authoring write paths", () => {
       body: JSON.stringify({ gate: "pass" }),
     });
     expect(submitted.status).toBe(201);
+  });
+
+  it("syncs draft worldbook DLC names when patchProject or createVersion changes title or primary category", async () => {
+    const created = await request("/", {
+      method: "POST",
+      body: JSON.stringify({ title: "旧标题", projectType: "角色" }),
+    });
+    expect(created.status).toBe(201);
+    const draft = (await created.json()) as {
+      project: { id: string };
+      rowVersion: number;
+      workingVersionId: string;
+    };
+
+    const rawBook = JSON.stringify({
+      entries: [
+        { uid: 1, comment: "薇薇拉设定", content: "主设定" },
+        { uid: 2, comment: "[DLC][规则扩展][自定义子组]机制", content: "独立开关" },
+        { uid: 3, comment: "[WS][命定系统] 星辰核心", content: "核心" },
+      ],
+    });
+    const uploadRes = await request(`/${draft.project.id}/versions/${draft.workingVersionId}/files/worldbook`, {
+      method: "PUT",
+      body: rawBook,
+      headers: {
+        "content-type": "application/json",
+        "content-length": String(new TextEncoder().encode(rawBook).byteLength),
+        "if-match": String(draft.rowVersion),
+      },
+    });
+    expect(uploadRes.status).toBe(200);
+    const uploaded = (await uploadRes.json()) as { rowVersion: number };
+
+    const patchRes = await request(`/${draft.project.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", "if-match": String(uploaded.rowVersion) },
+      body: JSON.stringify({ title: "新[标题]", projectType: "内容扩展" }),
+    });
+    expect(patchRes.status).toBe(200);
+    const patched = (await patchRes.json()) as { rowVersion: number; versionId: string };
+
+    const filePath = `/${draft.project.id}/versions/${patched.versionId}/files/worldbook`;
+    const afterPatch = (await (await request(filePath)).json()) as {
+      entries: Array<{ comment: string; name: string }>;
+    };
+    expect(afterPatch.entries.map((entry) => entry.comment)).toEqual([
+      "[工坊][DLC][内容扩展][新【标题】]薇薇拉设定",
+      "[工坊][DLC][规则扩展][自定义子组]机制",
+      "[工坊][命定系统] 星辰核心",
+    ]);
+
+    const nextVerRes = await request(`/${draft.project.id}/versions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "if-match": String(patched.rowVersion) },
+      body: JSON.stringify({ title: "新版合集", projectType: "开局设定" }),
+    });
+    expect(nextVerRes.status).toBe(201);
+    const nextVer = (await nextVerRes.json()) as { versionId: string };
+
+    const afterNewVersion = (await (
+      await request(`/${draft.project.id}/versions/${nextVer.versionId}/files/worldbook`)
+    ).json()) as {
+      entries: Array<{ comment: string }>;
+    };
+    expect(afterNewVersion.entries.map((entry) => entry.comment)).toEqual([
+      "[工坊][DLC][其他][新版合集]薇薇拉设定",
+      "[工坊][DLC][规则扩展][自定义子组]机制",
+      "[工坊][命定系统] 星辰核心",
+    ]);
+
+    // Previous version's saved asset remains unchanged.
+    const prevVersionFile = (await (await request(filePath)).json()) as {
+      entries: Array<{ comment: string }>;
+    };
+    expect(prevVersionFile.entries[0]?.comment).toBe("[工坊][DLC][内容扩展][新【标题】]薇薇拉设定");
+  });
+
+  it("does not mutate assets when patchProject hits a 412 CAS conflict at expectedVersion + 1", async () => {
+    const created = await request("/", {
+      method: "POST",
+      body: JSON.stringify({ title: "并发原名", projectType: "角色" }),
+    });
+    expect(created.status).toBe(201);
+    const draft = (await created.json()) as {
+      project: { id: string };
+      rowVersion: number;
+      workingVersionId: string;
+    };
+
+    const rawBook = JSON.stringify({ entries: [{ uid: 1, comment: "设定条目", content: "正文" }] });
+    const uploadRes = await request(`/${draft.project.id}/versions/${draft.workingVersionId}/files/worldbook`, {
+      method: "PUT",
+      body: rawBook,
+      headers: {
+        "content-type": "application/json",
+        "content-length": String(new TextEncoder().encode(rawBook).byteLength),
+        "if-match": String(draft.rowVersion),
+      },
+    });
+    expect(uploadRes.status).toBe(200);
+    const uploaded = (await uploadRes.json()) as { rowVersion: number; r2Key: string };
+
+    // Concurrent edit advances row_version to uploaded.rowVersion + 1 without changing worldbook asset.
+    const concurrentRes = await request(`/${draft.project.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", "if-match": String(uploaded.rowVersion) },
+      body: JSON.stringify({ description: "并发写入备注" }),
+    });
+    expect(concurrentRes.status).toBe(200);
+
+    // Stale PATCH tries to change title using uploaded.rowVersion (now row_version - 1).
+    const staleRes = await request(`/${draft.project.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", "if-match": String(uploaded.rowVersion) },
+      body: JSON.stringify({ title: "过期改名" }),
+    });
+    expect(staleRes.status).toBe(412);
+
+    const assetRow = await bindings.DB.prepare("SELECT r2_key FROM assets WHERE version_id = ? AND kind = 'worldbook'")
+      .bind(draft.workingVersionId)
+      .first<{ r2_key: string }>();
+    expect(assetRow?.r2_key).toBe(uploaded.r2Key);
+
+    const fileRes = await request(`/${draft.project.id}/versions/${draft.workingVersionId}/files/worldbook`);
+    const saved = (await fileRes.json()) as { entries: Array<{ comment: string }> };
+    expect(saved.entries[0]?.comment).toBe("[工坊][DLC][角色][并发原名]设定条目");
   });
 });

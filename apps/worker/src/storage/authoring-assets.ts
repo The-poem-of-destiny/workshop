@@ -7,6 +7,7 @@ import {
   validateProjectContentPresence,
 } from "@workshop/domain";
 import { z } from "zod";
+import { assetKey, sha256Hex } from "./asset-helpers.js";
 import { getWorkingVersion, versionValues } from "./authoring-model.js";
 import { addVersion, type VersionAssetInput } from "./authoring-versions.js";
 
@@ -179,16 +180,6 @@ interface RetainedAssetRow {
   mime: string;
 }
 
-function assetKey(projectId: string, kind: string, sha256: string, mime: string): string {
-  const ext = extensionForMime(mime);
-  return kind === "cover" ? `covers/${projectId}/${sha256}.${ext}` : `projects/${projectId}/${kind}-${sha256}.${ext}`;
-}
-
-async function sha256Hex(body: ArrayBuffer): Promise<string> {
-  const hash = await crypto.subtle.digest("SHA-256", body);
-  return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
 export async function upsertStreamedAsset(
   db: D1Database,
   projectId: string,
@@ -295,17 +286,4 @@ export async function getVersionAsset(
     .bind(projectId, revision.id, kind)
     .first<{ r2_key: string; mime: string }>();
   return asset ? { kind: "ok", ...asset } : { kind: "missing_asset" };
-}
-
-function extensionForMime(mime: string): string {
-  const known: Record<string, string> = {
-    "application/json": "json",
-    "application/zip": "zip",
-    "text/plain": "txt",
-    "image/png": "png",
-    "image/jpeg": "jpg",
-    "image/webp": "webp",
-    "image/gif": "gif",
-  };
-  return known[mime] ?? "bin";
 }
