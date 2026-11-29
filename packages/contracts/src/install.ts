@@ -2,6 +2,7 @@ export type InstallFileSet = { worldbook?: string; regex?: string; start?: strin
 export type InstallProject = {
   id: string;
   title?: string;
+  projectType?: string;
   description?: string | null;
   author?: { id: string; name: string } | null;
   version: string;

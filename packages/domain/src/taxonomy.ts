@@ -108,6 +108,7 @@ export const PRESET_TAG_GROUPS: readonly PresetTagGroup[] = [
       "国家",
       "组织与公会",
       "种族",
+      "职业与流派",
       "魔物与生物",
       "神明与宗教",
       "物品与装备",
