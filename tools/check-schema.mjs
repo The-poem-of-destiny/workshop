@@ -67,7 +67,7 @@ db.prepare(`INSERT INTO project_versions
   "命定之诗测试项目",
   "描述",
   "系统核心",
-  '["角色","规则扩展"]',
+  '["角色","玩法扩展"]',
   '["合集","cbz"]',
   "u1",
   now,
@@ -125,10 +125,10 @@ db.prepare("INSERT INTO projects(id,author_id) VALUES('p2','u1')").run();
 db.prepare(
   "INSERT INTO project_versions(id,project_id,version_no,title,project_type,created_by) VALUES('r2','p2',1,'Other','角色','u1')",
 ).run();
-for (const projectType of ["系统核心", "角色", "内容扩展", "规则扩展", "体验优化", "开局设定"]) {
+for (const projectType of ["系统核心", "角色", "内容扩展", "玩法扩展", "体验优化", "开局设定"]) {
   db.prepare("UPDATE project_versions SET project_type = ? WHERE id = 'r2'").run(projectType);
 }
-for (const value of ["NULL", "''", "'扩展'", "'未知'"]) {
+for (const value of ["NULL", "''", "'扩展'", "'规则扩展'", "'未知'"]) {
   rejects(`UPDATE project_versions SET project_type=${value} WHERE id='r2'`, `invalid primary ${value} accepted`);
 }
 for (const value of [
@@ -138,6 +138,7 @@ for (const value of [
   "'[null]'",
   "'[1]'",
   "'[\"未知\"]'",
+  "'[\"规则扩展\"]'",
   "'[\"系统核心\"]'",
   "'[\"开局设定\"]'",
   '\'["角色","角色"]\'',
@@ -148,7 +149,7 @@ for (const value of [
   );
 }
 db.prepare("UPDATE project_versions SET project_type = '系统核心', included_types = ? WHERE id = 'r2'").run(
-  '["角色","内容扩展","规则扩展","体验优化","开局设定"]',
+  '["角色","内容扩展","玩法扩展","体验优化","开局设定"]',
 );
 rejects(
   "UPDATE project_versions SET project_type='角色' WHERE id='r2'",
@@ -243,7 +244,7 @@ if (JSON.stringify(indexedTags.map((row) => row.tag)) !== JSON.stringify(["cbz",
 }
 const includedSearch = db
   .prepare("SELECT rowid FROM project_search_short WHERE project_search_short MATCH ?")
-  .all("规 则");
+  .all("玩 法");
 if (includedSearch.length !== 1) throw new Error("included categories were not indexed as searchable metadata");
 for (const pointer of ["working_version_id", "published_version_id"]) {
   rejects(`UPDATE projects SET ${pointer}='r2' WHERE id='p1'`, `cross-project ${pointer} accepted`);
