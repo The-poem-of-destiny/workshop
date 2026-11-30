@@ -1,4 +1,4 @@
-export const PROJECT_TYPES = ["系统核心", "角色", "内容扩展", "规则扩展", "体验优化", "开局设定"] as const;
+export const PROJECT_TYPES = ["系统核心", "角色", "内容扩展", "玩法扩展", "体验优化", "开局设定"] as const;
 export type ProjectType = (typeof PROJECT_TYPES)[number];
 
 export const MAX_CUSTOM_TAGS = 20;
@@ -118,7 +118,7 @@ export const PRESET_TAG_GROUPS: readonly PresetTagGroup[] = [
   },
   {
     name: "玩法方向",
-    projectTypes: ["规则扩展"],
+    projectTypes: ["玩法扩展"],
     tags: [
       "战斗",
       "生产制作",

@@ -200,7 +200,7 @@ async function seedExamples() {
   const examples = [
     {
       title: "港口贸易与航线",
-      type: "规则扩展",
+      type: "玩法扩展",
       includedTypes: ["内容扩展"],
       tags: ["经济交易", "探索冒险", "金狮商会"],
       submit: true,
@@ -210,7 +210,7 @@ async function seedExamples() {
     {
       title: "人物关系与声望",
       type: "系统核心",
-      includedTypes: ["规则扩展"],
+      includedTypes: ["玩法扩展"],
       tags: ["日常陪伴", "好感社交"],
       submit: true,
       approve: true,

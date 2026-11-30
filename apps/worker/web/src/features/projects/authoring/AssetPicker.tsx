@@ -141,7 +141,7 @@ function WorldbookPickerCard({
                   {changedCount} 条将自动格式化 · {formattedEntries.length - changedCount} 条已符合规范
                 </p>
                 <p className="field-hint">
-                  安装到角色卡后将在「DLC 管理」对应分类下按 [组名]
+                  安装到角色卡后将在「创意工坊」独立 Tab 的对应分类下按 [组名]
                   分组开关；若想拆分为多个独立开关或指定子分类，可在原文件中按 <code>[DLC][类别][子组名]描述</code>{" "}
                   命名（<code>[命定系统]</code> 核心条目不会套用 <code>[DLC]</code>）。
                 </p>

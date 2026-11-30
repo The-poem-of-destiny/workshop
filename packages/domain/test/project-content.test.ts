@@ -34,7 +34,7 @@ describe("project content presence", () => {
 
 describe("project taxonomy vocabulary", () => {
   it("maps only preset vocabulary to groups and exposes 开局设定 as 6th primary category", () => {
-    expect(PROJECT_TYPES).toEqual(["系统核心", "角色", "内容扩展", "规则扩展", "体验优化", "开局设定"]);
+    expect(PROJECT_TYPES).toEqual(["系统核心", "角色", "内容扩展", "玩法扩展", "体验优化", "开局设定"]);
     expect(presetTagGroup("人类")).toBe("种族");
     expect(presetTagGroup("精灵/半精灵")).toBe("种族");
     expect(presetTagGroup("职业与流派")).toBe("内容类型");
@@ -50,7 +50,7 @@ describe("project taxonomy vocabulary", () => {
   });
 
   it("orders selected-category groups before common groups and retains every other group", () => {
-    const groups = orderedPresetTagGroups(["角色", "规则扩展"]);
+    const groups = orderedPresetTagGroups(["角色", "玩法扩展"]);
     expect(groups.slice(0, 5).map((group) => group.name)).toEqual(["种族", "身份", "个性", "外貌特征", "玩法方向"]);
     expect(groups.slice(5, 8).map((group) => group.name)).toEqual(["组织", "势力", "组成形式"]);
     expect(groups).toHaveLength(PRESET_TAG_GROUPS.length);
@@ -75,7 +75,7 @@ describe("project taxonomy vocabulary", () => {
 
 describe("worldbook DLC name formatting", () => {
   it("formats bare names, bracketed titles, legacy categories, subgroups, and exempt entries idempotently", () => {
-    expect(WORLDBOOK_DLC_CATEGORIES).toEqual(["系统核心", "角色", "内容扩展", "规则扩展", "体验优化", "其他"]);
+    expect(WORLDBOOK_DLC_CATEGORIES).toEqual(["系统核心", "角色", "内容扩展", "玩法扩展", "体验优化", "其他"]);
 
     const cases: Array<[string, { projectType?: string | null; projectTitle?: string | null }, string]> = [
       ["薇薇拉-核心设定", { projectType: "角色", projectTitle: "薇薇拉" }, "[工坊][DLC][角色][薇薇拉]薇薇拉-核心设定"],
@@ -83,7 +83,7 @@ describe("worldbook DLC name formatting", () => {
       ["开局补充条目", { projectType: "开局设定", projectTitle: "  " }, "[工坊][DLC][其他][未命名项目]开局补充条目"],
       [
         "[DLC][事件][雪夜]奇遇[!互斥](作者)",
-        { projectType: "规则扩展", projectTitle: "合集" },
+        { projectType: "玩法扩展", projectTitle: "合集" },
         "[工坊][DLC][内容扩展][雪夜]奇遇[!互斥](作者)",
       ],
       ["[DLC][美化][UI]暗金框", { projectType: "内容扩展", projectTitle: "X" }, "[工坊][DLC][体验优化][UI]暗金框"],
@@ -92,14 +92,16 @@ describe("worldbook DLC name formatting", () => {
       ["[DLC][系统][主控]B", { projectType: "角色", projectTitle: "X" }, "[工坊][DLC][系统核心][主控]B"],
       [
         "[WS][DLC][扩展][独立开关][>替换]说明",
-        { projectType: "规则扩展", projectTitle: "总包" },
-        "[工坊][DLC][规则扩展][独立开关][>替换]说明",
+        { projectType: "玩法扩展", projectTitle: "总包" },
+        "[工坊][DLC][玩法扩展][独立开关][>替换]说明",
       ],
       [
         "[工坊][DLC][玩法][独立开关]说明",
         { projectType: "内容扩展", projectTitle: "总包" },
-        "[工坊][DLC][内容扩展][独立开关]说明",
+        "[工坊][DLC][玩法扩展][独立开关]说明",
       ],
+      ["[DLC][规则][战斗]修正", { projectType: "内容扩展", projectTitle: "总包" }, "[工坊][DLC][玩法扩展][战斗]修正"],
+      ["[DLC][机制]全局判定", { projectType: "内容扩展", projectTitle: "雪夜" }, "[工坊][DLC][玩法扩展][雪夜]全局判定"],
       ["[DLC][子组A][!互斥]描述", { projectType: "角色", projectTitle: "总包" }, "[工坊][DLC][角色][子组A][!互斥]描述"],
       [
         "[DLC][内容扩展][!互斥]描述",
@@ -108,13 +110,13 @@ describe("worldbook DLC name formatting", () => {
       ],
       [
         "[DLC][事件][>替换]奇遇",
-        { projectType: "规则扩展", projectTitle: "雪夜" },
+        { projectType: "玩法扩展", projectTitle: "雪夜" },
         "[工坊][DLC][内容扩展][雪夜][>替换]奇遇",
       ],
       [
         "[DLC][扩展][<前置]机制",
-        { projectType: "规则扩展", projectTitle: "暗黑规则" },
-        "[工坊][DLC][规则扩展][暗黑规则][<前置]机制",
+        { projectType: "玩法扩展", projectTitle: "暗黑规则" },
+        "[工坊][DLC][玩法扩展][暗黑规则][<前置]机制",
       ],
       [
         "[DLC][内容扩展]世界设定",
@@ -178,11 +180,11 @@ describe("worldbook DLC name formatting", () => {
     expect(raw.entries["3"].name).toBe("[工坊][DLC][内容扩展][新标题]无备注条目");
     expect(
       reformatWorldbookEntryName(
-        "[工坊][DLC][规则扩展][自定义组]条目",
+        "[工坊][DLC][玩法扩展][自定义组]条目",
         { projectType: "内容扩展", projectTitle: "新标题" },
         { projectType: "角色", projectTitle: "旧[标题]" },
       ),
-    ).toBe("[工坊][DLC][规则扩展][自定义组]条目");
+    ).toBe("[工坊][DLC][玩法扩展][自定义组]条目");
   });
 });
 

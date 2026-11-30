@@ -37,7 +37,7 @@ async function seed() {
     INSERT INTO project_versions
       (id, project_id, version_no, title, description, project_type, included_types,
        tags, manifest_hash, created_by, created_at)
-    VALUES ('r1', 'p1', 1, 'Submitted title', 'Submitted description', '内容扩展', '["规则扩展"]',
+    VALUES ('r1', 'p1', 1, 'Submitted title', 'Submitted description', '内容扩展', '["玩法扩展"]',
       '["submitted"]', 'manifest-1', 'member', '${now}');
     UPDATE projects SET working_version_id = 'r1' WHERE id = 'p1';
     INSERT INTO assets (id, project_id, version_id, kind, r2_key, sha256, bytes, mime, created_at)
@@ -160,7 +160,7 @@ describe("admin review and publishing", () => {
       id: "r1",
       manifestHash: "manifest-1",
       projectType: "内容扩展",
-      includedTypes: ["规则扩展"],
+      includedTypes: ["玩法扩展"],
       searchTags: ["submitted"],
     });
     expect(body.assets).toEqual(

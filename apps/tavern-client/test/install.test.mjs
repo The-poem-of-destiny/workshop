@@ -534,6 +534,7 @@ test("historical and formatted worldbook names normalize idempotently on install
       { uid: 2, comment: "[WS][DLC][扩展][分支]Caller", content: "<%- await getwi(/^Library$/) %>" },
       { uid: 3, comment: "[工坊][DLC][角色][薇薇拉]已规范", content: "ok" },
       { uid: 4, comment: "[WS][命定系统] 核心", content: "core" },
+      { uid: 5, comment: "[WS][DLC][玩法][独立]系统", content: "rule" },
     ],
   };
   const p = await h.manager.preview({
@@ -550,6 +551,7 @@ test("historical and formatted worldbook names normalize idempotently on install
       ["[工坊][DLC][内容扩展][分支]Caller", "<%- await getwi(/^Library$/) %>"],
       ["[工坊][DLC][角色][薇薇拉]已规范", "ok"],
       ["[工坊][命定系统] 核心", "core"],
+      ["[工坊][DLC][玩法扩展][独立]系统", "rule"],
     ],
   );
   const scan = await h.manager.scan();
