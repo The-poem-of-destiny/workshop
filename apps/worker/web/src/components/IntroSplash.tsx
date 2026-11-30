@@ -1,5 +1,6 @@
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 
+import { preloadAxiomPlate } from "./intro-axiom-plate";
 import { mountGlyphField } from "./intro-glyph-field";
 
 // 时间轴（毫秒）与 intro.css 中的 animation-delay 对应；改动时两边一起调整。
@@ -243,7 +244,10 @@ export function IntroSplash({ blocked }: { blocked: boolean }) {
       if (!cancelled) setReady(true);
     };
     const timer = window.setTimeout(go, FONT_WAIT_MS);
-    document.fonts?.load(DISPLAY_FONT, "命定之诗与黄昏之歌创意工坊 2.0").then(go, go);
+    Promise.all([document.fonts?.load(DISPLAY_FONT, "命定之诗与黄昏之歌创意工坊 2.0"), preloadAxiomPlate()]).then(
+      go,
+      go,
+    );
     return () => {
       cancelled = true;
       window.clearTimeout(timer);

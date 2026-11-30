@@ -1,26 +1,31 @@
-// 开场背景的符号场：用 + · × # 等等宽符号拼出的字符画纹理（canvas 2D，按 24fps 步进刷新）。
-// 时间轴与 IntroSplash.tsx / intro.css 对齐：0–0.7s 扫描启动，之后底纹缓慢漂移，两段故障窗口错行撕裂。
+// 开场背景的符号场（canvas 2D，按 24fps 步进刷新）：
+// 渲染「公理圣球」离线字符印版与 FUI 视线引导分镜，复用主开场的两个故障撕裂窗口。
+
+import {
+  AXIOM_ALT,
+  AXIOM_COLORS,
+  AXIOM_DOT_RADII,
+  AXIOM_GLYPHS,
+  AXIOM_MAX_LEVEL,
+  preloadAxiomPlate,
+  sampleAxiomPlate,
+} from "./intro-axiom-plate";
 
 const STEP_MS = 1000 / 24;
 const MAX_DPR = 2;
 const SETTLE_MS = 1100;
-const BLOCK_START_MS = 650;
-const GLYPHS = [" ", "·", ":", "+", "×", "#", "%", "/", "0", "1", "<", ">", "=", "@"] as const;
-const NOISE_GLYPHS = [5, 6, 7, 8, 9, 10, 11, 12, 13] as const;
-const INK = "236, 233, 226";
-// 颜色桶：暗墨、中墨、亮墨、朱砂、薄荷青
-const COLORS = [`rgba(${INK}, 0.16)`, `rgba(${INK}, 0.42)`, `rgba(${INK}, 0.92)`, "#ff3b1d", "#6fcec8"] as const;
+const EMPTY = -1;
+const OVERPRINT_CAP = 3;
+const BRIGHT_TINT = 3;
+
 const GLITCH_WINDOWS: readonly (readonly [number, number])[] = [
   [700, 1000],
   [1450, 1720],
 ];
 
-const DIM = 0;
-const MID = 1;
-const BRIGHT = 2;
-const RED = 3;
-const MINT = 4;
-const EMPTY = -1;
+// 小字区域整块让开；大字标题只压暗、不挖洞，让背景图形从字后自然穿过
+const KNOCKOUT_SELECTORS = ".intro-kicker, .intro-index, .intro-meta, .intro-skip, .intro-ticker, .intro-side";
+const OVERPRINT_SELECTORS = ".intro-title";
 
 interface Box {
   left: number;
@@ -29,16 +34,15 @@ interface Box {
   bottom: number;
 }
 
-// 符号场在这些元素周围留白，避免干扰文字
-const QUIET_SELECTORS = ".intro-hero, .intro-meta, .intro-skip, .intro-ticker";
-
 interface Layout {
+  isMobile: boolean;
   cell: number;
   dpr: number;
   cellPx: number;
   cols: number;
   rows: number;
   quiet: readonly Box[];
+  overprint: readonly Box[];
 }
 
 function hash(a: number, b: number, c = 0): number {
@@ -47,104 +51,88 @@ function hash(a: number, b: number, c = 0): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-function valueNoise(x: number, y: number): number {
-  const xi = Math.floor(x);
-  const yi = Math.floor(y);
-  const xf = x - xi;
-  const yf = y - yi;
-  const u = xf * xf * (3 - 2 * xf);
-  const v = yf * yf * (3 - 2 * yf);
-  const a = hash(xi, yi);
-  const b = hash(xi + 1, yi);
-  const c = hash(xi, yi + 1);
-  const d = hash(xi + 1, yi + 1);
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-}
-
 const encode = (glyph: number, color: number) => glyph * 8 + color;
 
-/** 文字留白区，边缘按距离做抖动渐隐。 */
-function isQuiet(layout: Layout, c: number, r: number, x: number, y: number): boolean {
+/** 留白判定：小字区 10px 内抖动渐隐并清空；标题区降到暗档。返回允许的最高亮度档，-1 为清空。 */
+function cellCap(layout: Layout, c: number, r: number, x: number, y: number): number {
   for (const box of layout.quiet) {
     if (x <= box.left || x >= box.right || y <= box.top || y >= box.bottom) continue;
     const edge = Math.min(x - box.left, box.right - x, y - box.top, box.bottom - y);
-    if (edge > 20 || hash(c, r) <= edge / 20) return true;
+    if (edge > 10 || hash(c, r, 5) < edge / 10) return EMPTY;
   }
-  return false;
-}
-
-/** 底纹：稀疏的加号点阵，密度随缓慢漂移的噪声起伏。 */
-function baseCell(c: number, r: number, x: number, y: number, t: number): number {
-  const n = valueNoise(x * 0.006 + t * 0.00012, y * 0.006 - t * 0.00006);
-  if (c % 4 === 0 && r % 3 === 0) return encode(n > 0.55 ? 3 : 1, n > 0.72 ? MID : DIM);
-  if (n > 0.68) return encode(n > 0.8 ? 4 : 2, DIM);
-  if (n > 0.6 && hash(c, r) > 0.7) return encode(1, DIM);
-  return EMPTY;
-}
-
-/** 数据块：随机几块矩形区域短暂提亮或染红，像界面里被选中的数据；不在块内时返回 null。 */
-function dataBlock(c: number, r: number, t: number, frame: number): number | null {
-  if (t < BLOCK_START_MS) return null;
-  const epoch = Math.floor(frame / 4);
-  const roll = hash(Math.floor(c / 9), Math.floor(r / 4), epoch);
-  if (roll < 0.982) return null;
-  const color = roll > 0.996 ? RED : BRIGHT;
-  return hash(c, r, epoch) > 0.45 ? encode(hash(r, c, epoch) > 0.5 ? 3 : 2, color) : encode(1, MID);
+  for (const box of layout.overprint) {
+    if (x > box.left && x < box.right && y > box.top && y < box.bottom) return OVERPRINT_CAP;
+  }
+  return AXIOM_MAX_LEVEL;
 }
 
 function cellAt(layout: Layout, c: number, r: number, t: number, frame: number): number {
-  const x = c * layout.cell;
-  const y = r * layout.cell;
-
-  // 启动扫描：一道乱码带自上而下扫过，扫过的地方才出现图案
-  const scanY = (t / 620) * (layout.rows * layout.cell + 160) - 80;
-  if (y > scanY) return EMPTY;
-  if (y > scanY - 70) {
-    const glyph = NOISE_GLYPHS[Math.floor(hash(c, r, frame) * NOISE_GLYPHS.length)] ?? 5;
-    return encode(glyph, hash(r, c, frame) > 0.85 ? MINT : MID);
+  const cap = cellCap(layout, c, r, c * layout.cell, r * layout.cell);
+  if (cap < 0) return EMPTY;
+  const code = sampleAxiomPlate(c, r, layout.cols, layout.rows, layout.isMobile, t, frame, cap);
+  if (code !== EMPTY && cap === AXIOM_MAX_LEVEL && hash(c, r, frame >> 1) > 0.997) {
+    return encode(code >> 3, AXIOM_ALT);
   }
-  if (isQuiet(layout, c, r, x, y)) return EMPTY;
-
-  const code = dataBlock(c, r, t, frame) ?? baseCell(c, r, x, y, t);
-  // 零星闪烁的薄荷青光标
-  if (code !== EMPTY && hash(c, r, frame >> 1) > 0.996) return encode(code >> 3, MINT);
   return code;
+}
+
+function measureBoxes(stage: HTMLElement, selectors: string, padX: number, padY: number): Box[] {
+  return Array.from(stage.querySelectorAll(selectors), (el) => {
+    const box = el.getBoundingClientRect();
+    return { left: box.left - padX, top: box.top - padY, right: box.right + padX, bottom: box.bottom + padY };
+  });
 }
 
 function measureLayout(canvas: HTMLCanvasElement, stage: HTMLElement): Layout {
   const width = window.innerWidth;
   const height = window.innerHeight;
+  const isMobile = width < 640;
   const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
-  const cell = width < 640 ? 11 : 14;
+  const cell = isMobile ? 7 : 8;
   canvas.width = Math.floor(width * dpr);
   canvas.height = Math.floor(height * dpr);
-  const quiet = Array.from(stage.querySelectorAll(QUIET_SELECTORS), (el) => {
-    const box = el.getBoundingClientRect();
-    return { left: box.left - 24, top: box.top - 16, right: box.right + 24, bottom: box.bottom + 16 };
-  });
   return {
+    isMobile,
     cell,
     dpr,
     cellPx: Math.round(cell * dpr),
     cols: Math.ceil(width / cell) + 1,
     rows: Math.ceil(height / cell) + 1,
-    quiet,
+    quiet: measureBoxes(stage, KNOCKOUT_SELECTORS, 12, 10),
+    overprint: measureBoxes(stage, OVERPRINT_SELECTORS, 0, 0),
   };
 }
 
-/** 预渲染字形图集：每行一种颜色，每列一个符号。 */
-function paintAtlas(atlas: HTMLCanvasElement, cellPx: number): void {
+/** 预渲染字形图集：每行一种颜色，每列一个符号（含实心块、细横线与调幅网点圆）。 */
+function paintAtlas(atlas: HTMLCanvasElement, layout: Layout, stage: HTMLElement): void {
+  const { cellPx } = layout;
+  const style = getComputedStyle(stage);
   const ctx = atlas.getContext("2d");
   if (!ctx) return;
-  atlas.width = cellPx * GLYPHS.length;
-  atlas.height = cellPx * COLORS.length;
+  atlas.width = cellPx * AXIOM_GLYPHS.length;
+  atlas.height = cellPx * AXIOM_COLORS.length;
   ctx.font = `600 ${Math.round(cellPx * 0.82)}px "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  COLORS.forEach((color, row) => {
-    ctx.fillStyle = color;
-    GLYPHS.forEach((glyph, col) => {
-      ctx.fillText(glyph, col * cellPx + cellPx / 2, row * cellPx + cellPx / 2);
+  AXIOM_COLORS.forEach(([variable, alpha], row) => {
+    ctx.fillStyle = style.getPropertyValue(variable).trim() || "#fff";
+    ctx.globalAlpha = alpha;
+    AXIOM_GLYPHS.forEach((glyph, col) => {
+      const cx = col * cellPx + cellPx / 2;
+      const cy = row * cellPx + cellPx / 2;
+      const radius = AXIOM_DOT_RADII[glyph];
+      if (glyph === "█") {
+        ctx.fillRect(col * cellPx, row * cellPx, cellPx, cellPx);
+      } else if (glyph === "━") {
+        const h = Math.max(2, Math.round(cellPx * 0.28));
+        ctx.fillRect(col * cellPx, Math.round(cy - h / 2), cellPx, h);
+      } else if (radius) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius * cellPx, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillText(glyph, cx, cy);
+      }
     });
   });
 }
@@ -157,17 +145,18 @@ function drawFrame(
   step: number,
 ): void {
   const { cell, cellPx, dpr, cols, rows } = layout;
+  const shiftScale = 14 / cell;
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   const glitching = GLITCH_WINDOWS.some(([from, to]) => t >= from && t <= to);
   for (let r = 0; r < rows; r += 1) {
-    // 故障窗口内整行错位，部分行染成朱砂色
+    // 故障窗口内整行错位，部分行提亮为亮墨（红色留给引导游标与锚点）
     let shift = 0;
     let tint = EMPTY;
     if (glitching) {
       const band = Math.floor(r / 3);
       const roll = hash(band, step, 7);
-      if (roll > 0.72) shift = Math.round((hash(band, step, 11) - 0.5) * 18);
-      if (roll > 0.93) tint = RED;
+      if (roll > 0.72) shift = Math.round((hash(band, step, 11) - 0.5) * 18 * shiftScale);
+      if (roll > 0.93) tint = BRIGHT_TINT;
     }
     const dy = Math.round(r * cell * dpr);
     for (let c = 0; c < cols; c += 1) {
@@ -192,13 +181,14 @@ function drawFrame(
 export function mountGlyphField(canvas: HTMLCanvasElement, stage: HTMLElement): () => void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return () => {};
+  void preloadAxiomPlate();
   const atlas = document.createElement("canvas");
   let layout = measureLayout(canvas, stage);
-  paintAtlas(atlas, layout.cellPx);
+  paintAtlas(atlas, layout, stage);
 
   const onResize = () => {
     layout = measureLayout(canvas, stage);
-    paintAtlas(atlas, layout.cellPx);
+    paintAtlas(atlas, layout, stage);
   };
   window.addEventListener("resize", onResize);
 

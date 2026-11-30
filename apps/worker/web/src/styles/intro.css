@@ -2,10 +2,12 @@
 .intro {
   --intro-bg: #0c0d10;
   --intro-ink: #ece9e2;
-  --intro-dim: rgba(236, 233, 226, 0.46);
-  --intro-line: rgba(236, 233, 226, 0.075);
-  --intro-mint: #6fcec8;
-  --intro-red: #ff3b1d;
+  --intro-accent: #ff3b1d;
+  --intro-alt: #6fcec8;
+  --intro-stripe: #ffd43b;
+  --intro-blend: screen;
+  --intro-dim: color-mix(in srgb, var(--intro-ink) 46%, transparent);
+  --intro-line: color-mix(in srgb, var(--intro-ink) 8%, transparent);
   --intro-pad: clamp(16px, 3.2vw, 44px);
   --intro-edge: calc(var(--intro-pad) + 14px);
   --intro-title: clamp(64px, 13.2vw, 216px);
@@ -58,7 +60,7 @@
 .intro-flash {
   inset: 0;
   z-index: 2;
-  background: var(--intro-red);
+  background: var(--intro-accent);
   opacity: 0;
 }
 
@@ -74,7 +76,7 @@
   right: 0;
   z-index: 5;
   height: 2px;
-  background: var(--intro-red);
+  background: var(--intro-accent);
   transform: scaleX(0);
 }
 
@@ -109,7 +111,7 @@
   top: auto;
   bottom: 0;
   border: 0;
-  background: var(--intro-red);
+  background: var(--intro-accent);
   color: var(--intro-bg);
   font-weight: 700;
   animation-delay: 1250ms;
@@ -215,14 +217,14 @@
 .intro-meter-fill {
   display: block;
   height: 100%;
-  background: var(--intro-mint);
+  background: var(--intro-alt);
   transform: scaleX(0);
   transform-origin: left;
 }
 
 .intro-hazard {
   height: 8px;
-  background: repeating-linear-gradient(-45deg, #ffd43b 0 6px, transparent 6px 12px) 0 0 / 17px 17px;
+  background: repeating-linear-gradient(-45deg, var(--intro-stripe) 0 6px, transparent 6px 12px) 0 0 / 17px 17px;
   clip-path: inset(0 100% 0 0);
   animation:
     intro-wipe 420ms cubic-bezier(0.8, 0, 0.2, 1) 1200ms forwards,
@@ -261,7 +263,7 @@
 .intro-kicker-dot {
   width: 9px;
   height: 9px;
-  background: var(--intro-red);
+  background: var(--intro-accent);
   animation: intro-blink 480ms steps(1) 680ms infinite;
 }
 
@@ -303,15 +305,15 @@
 .intro-title-ghost {
   position: absolute;
   inset: 0;
-  mix-blend-mode: screen;
-  color: var(--intro-mint);
+  mix-blend-mode: var(--intro-blend);
+  color: var(--intro-alt);
   animation:
     intro-burst 300ms steps(1) 720ms,
     intro-burst 260ms steps(1) 1500ms reverse;
 }
 
 .intro-title-ghost--b {
-  color: var(--intro-red);
+  color: var(--intro-accent);
   animation-direction: reverse, normal;
 }
 
@@ -334,7 +336,7 @@
 }
 
 .intro-index b {
-  color: var(--intro-mint);
+  color: var(--intro-alt);
 }
 
 /* Skip */
@@ -524,10 +526,14 @@
     --intro-title: 14.5vw;
   }
 
-  .intro-meta,
-  .intro-index {
+  .intro-meta {
     font-size: 9px;
     letter-spacing: 0.1em;
+  }
+
+  /* 手机端底部朱砂跑马灯已含五类索引，主标题下方直接隐藏，给球壳和字标留白 */
+  .intro-index {
+    display: none;
   }
 
   .intro-meta--tr .intro-meta-dim {
