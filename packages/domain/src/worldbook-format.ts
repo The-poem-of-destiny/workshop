@@ -1,4 +1,4 @@
-export const WORLDBOOK_DLC_CATEGORIES = ["系统核心", "角色", "内容扩展", "规则扩展", "体验优化", "其他"] as const;
+export const WORLDBOOK_DLC_CATEGORIES = ["系统核心", "角色", "内容扩展", "玩法扩展", "体验优化", "其他"] as const;
 
 export type WorldbookDlcCategory = (typeof WORLDBOOK_DLC_CATEGORIES)[number];
 
@@ -25,7 +25,7 @@ const PRIMARY_TO_DLC_CATEGORY: Readonly<Record<string, WorldbookDlcCategory>> = 
   系统核心: "系统核心",
   角色: "角色",
   内容扩展: "内容扩展",
-  规则扩展: "规则扩展",
+  玩法扩展: "玩法扩展",
   体验优化: "体验优化",
   开局设定: "其他",
 };
@@ -64,6 +64,7 @@ function normalizeDlcCategory(rawCategory: string, targetCategory: WorldbookDlcC
   if (rawCategory === "事件") return "内容扩展";
   if (rawCategory === "美化") return "体验优化";
   if (rawCategory === "命定核心" || rawCategory === "核心" || rawCategory === "系统") return "系统核心";
+  if (rawCategory === "玩法" || rawCategory === "规则" || rawCategory === "机制") return "玩法扩展";
   return targetCategory;
 }
 

@@ -186,12 +186,12 @@ describe("authoring write paths", () => {
     const tags = Array.from({ length: 20 }, (_, index) => `标签${index}`);
     const created = await request("/", {
       method: "POST",
-      body: JSON.stringify({ title: "完整分类", projectType: "角色", includedTypes: ["内容扩展", "规则扩展"], tags }),
+      body: JSON.stringify({ title: "完整分类", projectType: "角色", includedTypes: ["内容扩展", "玩法扩展"], tags }),
     });
     expect(created.status).toBe(201);
     const first = authoringProjectResponseSchema.parse(await created.json());
     for (const [method, suffix, projectType] of [
-      ["PATCH", "", "规则扩展"],
+      ["PATCH", "", "玩法扩展"],
       ["POST", "/versions", "内容扩展"],
     ] as const) {
       const invalid = await request(`/${first.project.id}${suffix}`, {
@@ -209,7 +209,7 @@ describe("authoring write paths", () => {
     expect(unchanged).toEqual({
       row_version: 1,
       project_type: "角色",
-      included_types: '["内容扩展","规则扩展"]',
+      included_types: '["内容扩展","玩法扩展"]',
       tags: JSON.stringify(tags),
       versions: 1,
     });
@@ -225,12 +225,12 @@ describe("authoring write paths", () => {
     expect(authoringProjectResponseSchema.parse(await retainedDraft.json())).toMatchObject({
       rowVersion: retained.rowVersion,
       workingVersionId: retained.versionId,
-      project: { title: "只改标题", projectType: "角色", includedTypes: ["内容扩展", "规则扩展"], tags },
+      project: { title: "只改标题", projectType: "角色", includedTypes: ["内容扩展", "玩法扩展"], tags },
     });
     const changed = await request(`/${first.project.id}`, {
       method: "PATCH",
       headers: { "if-match": String(retained.rowVersion) },
-      body: JSON.stringify({ projectType: "规则扩展", includedTypes: ["角色", "内容扩展"] }),
+      body: JSON.stringify({ projectType: "玩法扩展", includedTypes: ["角色", "内容扩展"] }),
     });
     expect(changed.status).toBe(200);
     const changedVersion = authoringVersionResponseSchema.parse(await changed.json());
@@ -239,7 +239,7 @@ describe("authoring write paths", () => {
     expect(authoringProjectResponseSchema.parse(await changedDraft.json())).toMatchObject({
       rowVersion: changedVersion.rowVersion,
       workingVersionId: changedVersion.versionId,
-      project: { projectType: "规则扩展", includedTypes: ["角色", "内容扩展"], tags },
+      project: { projectType: "玩法扩展", includedTypes: ["角色", "内容扩展"], tags },
     });
   });
 
@@ -1643,7 +1643,7 @@ describe("authoring write paths", () => {
     const rawBook = JSON.stringify({
       entries: [
         { uid: 1, comment: "薇薇拉设定", content: "主设定" },
-        { uid: 2, comment: "[DLC][规则扩展][自定义子组]机制", content: "独立开关" },
+        { uid: 2, comment: "[DLC][玩法扩展][自定义子组]机制", content: "独立开关" },
         { uid: 3, comment: "[WS][命定系统] 星辰核心", content: "核心" },
       ],
     });
@@ -1673,7 +1673,7 @@ describe("authoring write paths", () => {
     };
     expect(afterPatch.entries.map((entry) => entry.comment)).toEqual([
       "[工坊][DLC][内容扩展][新【标题】]薇薇拉设定",
-      "[工坊][DLC][规则扩展][自定义子组]机制",
+      "[工坊][DLC][玩法扩展][自定义子组]机制",
       "[工坊][命定系统] 星辰核心",
     ]);
 
@@ -1692,7 +1692,7 @@ describe("authoring write paths", () => {
     };
     expect(afterNewVersion.entries.map((entry) => entry.comment)).toEqual([
       "[工坊][DLC][其他][新版合集]薇薇拉设定",
-      "[工坊][DLC][规则扩展][自定义子组]机制",
+      "[工坊][DLC][玩法扩展][自定义子组]机制",
       "[工坊][命定系统] 星辰核心",
     ]);
 

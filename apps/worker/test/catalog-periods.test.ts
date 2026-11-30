@@ -76,7 +76,7 @@ describe("catalog net windows on real D1", () => {
   it("matches repeated primary selections with OR by default and uses AND across primary+included when includeContained is true", async () => {
     await project("role", "角色");
     await project("event", "体验优化");
-    await project("core", "系统核心", '["合集"]', ["角色", "规则扩展"]);
+    await project("core", "系统核心", '["合集"]', ["角色", "玩法扩展"]);
     await project("content", "内容扩展");
     const selected = await SELF.fetch(
       "https://workshop.test/api/v1/projects?projectType=体验优化&projectType=角色&projectType=角色",
@@ -92,7 +92,7 @@ describe("catalog net windows on real D1", () => {
     expect(singleCombined.total).toBe(2);
     expect(singleCombined.items.map((item) => item.id).sort()).toEqual(["core", "role"]);
     const containedAnd = await SELF.fetch(
-      "https://workshop.test/api/v1/projects?projectType=角色&projectType=规则扩展&includeContained=true",
+      "https://workshop.test/api/v1/projects?projectType=角色&projectType=玩法扩展&includeContained=true",
     );
     expect(containedAnd.status).toBe(200);
     const combined = projectListResponseSchema.parse(await containedAnd.json());
@@ -100,7 +100,7 @@ describe("catalog net windows on real D1", () => {
     expect(combined.items.map((item) => item.id)).toEqual(["core"]);
     expect(combined.items[0]).toMatchObject({
       projectType: "系统核心",
-      includedTypes: ["角色", "规则扩展"],
+      includedTypes: ["角色", "玩法扩展"],
       tags: ["合集"],
     });
     const noMatch = await SELF.fetch(
@@ -113,7 +113,7 @@ describe("catalog net windows on real D1", () => {
   });
 
   it("ORs presets within a group, ANDs groups and every custom tag, independent of primary category", async () => {
-    await project("human", "规则扩展", '["人类","战士","自定义甲","自定义乙"]');
+    await project("human", "玩法扩展", '["人类","战士","自定义甲","自定义乙"]');
     await project("elf", "内容扩展", '["精灵/半精灵","战士","自定义甲","自定义乙"]');
     await project("wrong-identity", "角色", '["人类","法师","自定义甲","自定义乙"]');
     await project("missing-custom", "角色", '["人类","战士","自定义甲"]');
@@ -128,7 +128,7 @@ describe("catalog net windows on real D1", () => {
     const combined = await listPublishedProjects(
       bindings.DB,
       projectListQuerySchema.parse({
-        projectType: ["规则扩展", "体验优化"],
+        projectType: ["玩法扩展", "体验优化"],
         tag: ["战士", "人类", "精灵/半精灵", "自定义甲", "自定义乙"],
       }),
     );
@@ -137,13 +137,13 @@ describe("catalog net windows on real D1", () => {
 
   it("keeps cursor scope stable for equivalent repeated selections and rejects a thirteenth unique tag", async () => {
     for (const id of ["a", "b", "c"]) await project(id, "角色", '["人类","战士"]');
-    const query = projectListQuerySchema.parse({ limit: 1, projectType: ["规则扩展", "角色"], tag: ["战士", "人类"] });
+    const query = projectListQuerySchema.parse({ limit: 1, projectType: ["玩法扩展", "角色"], tag: ["战士", "人类"] });
     const first = await listPublishedProjects(bindings.DB, query);
     expect(first.nextCursor).not.toBeNull();
     const equivalent = projectListQuerySchema.parse({
       limit: 1,
       cursor: first.nextCursor!,
-      projectType: ["角色", "规则扩展", "角色"],
+      projectType: ["角色", "玩法扩展", "角色"],
       tag: ["人类", "战士", "人类"],
     });
     expect(await isValidProjectListCursor(equivalent)).toBe(true);
