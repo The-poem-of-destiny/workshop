@@ -19,6 +19,12 @@ Shared installation types are defined in [`packages/contracts/src/install.ts`](.
 
 The [host protocol reference](../../docs/reference/host-protocol.md) covers message and failure semantics; the [user guide](../../docs/guides/using-workshop.md) covers installation and author/reviewer workflows.
 
+## Non-obvious coupling & verification boundaries
+
+- Because `apps/worker/web/` cannot runtime-import `@workshop/contracts`, changes to [`packages/contracts/src/install.ts`](../../packages/contracts/src/install.ts) or `cw:*` message payloads require lockstep updates to the manual runtime validators in [`install-bridge.ts`](../worker/web/src/lib/install-bridge.ts) and [`hostConnectionStatus.ts`](../worker/web/src/features/installed/hostConnectionStatus.ts); otherwise `tsc` passes while runtime rejects host responses.
+- [`src/host-projection.ts`](src/host-projection.ts) strips non-whitelisted regex fields dropped by TavernHelper (`extensions`/`scope`), so regex ownership relies on UUIDs persisted to `cw_install_instances` before host writes; [`src/installation.ts`](src/installation.ts) verifies via read-back rather than atomic rollback.
+- `test/*.test.mjs` runs against in-memory [`test/host-fixture.mjs`](test/host-fixture.mjs) and `pnpm e2e:local` has no SillyTavern host; `pnpm check` also does not build `dist/index.js` or exercise [`scripts/publish.mjs`](scripts/publish.mjs) channel-token registration.
+
 ## Source and output
 
 [`scripts/build.mjs`](scripts/build.mjs) bundles `src/index.ts` into generated `dist/index.js` and writes `dist/manifest.json`. The package version and build-time origin are inputs to that script, not values maintained in this README.
