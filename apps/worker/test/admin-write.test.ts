@@ -151,11 +151,17 @@ describe("admin writes", () => {
       body: JSON.stringify({ comment: "Great", projectVersionId: "r1" }),
     });
     expect(put.status).toBe(200);
-    const putBody = (await put.json()) as { id: string; comment: string; projectVersionId: string };
+    const putBody = (await put.json()) as {
+      id: string;
+      comment: string;
+      projectVersionId: string;
+      expiresAt: string;
+    };
     expect(putBody).toEqual({
       id: expect.any(String),
       comment: "Great",
       projectVersionId: "r1",
+      expiresAt: expect.any(String),
     });
     expect(
       (

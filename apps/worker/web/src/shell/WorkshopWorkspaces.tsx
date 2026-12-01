@@ -116,6 +116,15 @@ export function WorkshopWorkspaces({
   instanceOperation: (item: InstalledItem, action: "uninstall" | "migrate") => void;
   children: ReactNode;
 }) {
+  const openProjectById = (projectId: string) => {
+    void api
+      .project(projectId)
+      .then((detail) => {
+        detailOpener.current = null;
+        setSelected(detail);
+      })
+      .catch((reason) => setError(formatUserError(reason)));
+  };
   return view === "create" && me ? (
     <DeferredView key="create" title="新建项目">
       <CreateProject
@@ -167,6 +176,7 @@ export function WorkshopWorkspaces({
   ) : view === "admin" && reviewer ? (
     <DeferredView key="admin" title="审核面板">
       <ReviewWorkbench
+        onOpenProject={openProjectById}
         onError={(message) => {
           setError(message);
           setNotice(null);
@@ -180,15 +190,7 @@ export function WorkshopWorkspaces({
   ) : view === "tools" && me?.role === "owner" ? (
     <DeferredView key="tools" title="管理工具">
       <AdminTools
-        onOpenProject={(projectId) => {
-          void api
-            .project(projectId)
-            .then((detail) => {
-              detailOpener.current = null;
-              setSelected(detail);
-            })
-            .catch((reason) => setError(formatUserError(reason)));
-        }}
+        onOpenProject={openProjectById}
         onError={(message) => {
           setError(message);
           setNotice(null);

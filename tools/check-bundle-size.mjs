@@ -12,8 +12,10 @@ import { gzipSync } from "node:zlib";
 // These are explicit ceilings, not an automatically rebased size snapshot.
 // The editorial intro moved ~4.5 KiB gzip from a WebGL shader (JS) to ~2.3 KiB of CSS
 // animation, so 1 KiB of ceiling moved from JS to CSS; the total ceiling is unchanged.
-const budgets = { JavaScript: 319 * 1024, CSS: 33 * 1024 };
-const totalBudget = 352 * 1024;
+// Recommendation v2 added 5-pool Discovery badges, editorial quota/expiry UI, and the
+// reviewer workbench panel (~326.6 KiB JS / ~33.8 KiB CSS gzip); ceilings raised to keep headroom.
+const budgets = { JavaScript: 324 * 1024, CSS: 34 * 1024 };
+const totalBudget = 358 * 1024;
 const defaultDirectory = fileURLToPath(new URL("../apps/worker/web/dist/", import.meta.url));
 
 function collectSizes(directory, sizes) {

@@ -13,6 +13,7 @@ export interface Env {
   DISCORD_CLIENT_SECRET?: string;
   DISCORD_ALLOWED_GUILD_IDS?: string;
   DISCORD_GUILD_ROLE_IDS?: string;
+  DISCORD_FEATURED_CREATOR_ROLE?: string;
   SESSION_HASH_SECRET?: string;
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;

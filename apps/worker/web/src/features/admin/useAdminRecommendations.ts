@@ -61,7 +61,7 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
     setComment("");
   }
 
-  async function saveRecommendation(): Promise<void> {
+  async function saveRecommendation(durationDays: 14 | 30 = 30): Promise<void> {
     const projectId = editingId ?? selectedProject?.id;
     if (!projectId || recBusyRef.current) return;
     recBusyRef.current = true;
@@ -69,7 +69,11 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
     try {
       const project = await api.project(projectId);
       if (!project.publishedVersionId) throw new Error("项目没有公开版本");
-      await api.updateRecommendation(projectId, { comment, projectVersionId: project.publishedVersionId });
+      await api.updateRecommendation(projectId, {
+        comment,
+        projectVersionId: project.publishedVersionId,
+        ...(editingId ? {} : { durationDays }),
+      });
       const list = await api.recommendations();
       setRecommendations(list.items);
       clearRecommendationForm();

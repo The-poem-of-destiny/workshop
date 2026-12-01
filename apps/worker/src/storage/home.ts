@@ -17,6 +17,9 @@ interface RecommendationRow {
   project_version_id: string;
   curator_name: string;
   curator_avatar: string | null;
+  curator_role: "member" | "reviewer" | "owner";
+  is_featured_creator: number;
+  expires_at: string | null;
 }
 
 const DEFAULT_BANNER: Banner = {
@@ -136,7 +139,8 @@ export async function listRecommendations(db: D1Database, publicAssetsBaseUrl?: 
   const rows = await db
     .prepare(`
     SELECT r.id, r.curator_id, r.project_id, r.comment, r.project_version_id,
-           COALESCE(u.global_name, u.username) AS curator_name, u.avatar AS curator_avatar
+           COALESCE(u.global_name, u.username) AS curator_name, u.avatar AS curator_avatar,
+           u.role AS curator_role, u.is_featured_creator, r.expires_at
     FROM recommendations r
     JOIN users u ON u.id = r.curator_id
     JOIN projects p ON p.id=r.project_id AND p.published_version_id=r.project_version_id
@@ -154,6 +158,12 @@ export async function listRecommendations(db: D1Database, publicAssetsBaseUrl?: 
   return rows.results.flatMap((row) => {
     const project = projects.get(row.project_id);
     if (!project || project.publishedVersionId !== row.project_version_id) return [];
+    const tier =
+      row.curator_role === "reviewer" || row.curator_role === "owner"
+        ? ("editorial" as const)
+        : row.is_featured_creator
+          ? ("creator" as const)
+          : ("player" as const);
     return [
       {
         id: row.id,
@@ -164,6 +174,8 @@ export async function listRecommendations(db: D1Database, publicAssetsBaseUrl?: 
         },
         comment: row.comment,
         projectVersionId: row.project_version_id,
+        tier,
+        expiresAt: row.expires_at,
         project,
       },
     ];
@@ -175,7 +187,8 @@ async function getDiscovery(db: D1Database, publicAssetsBaseUrl?: string) {
   return {
     batchId: batch?.batchId ?? null,
     scheduledAt: batch?.scheduledAt ?? null,
-    items: batch?.items.map((item) => ({ ...item.project, recommendations: item.recommendations })) ?? [],
+    items:
+      batch?.items.map((item) => ({ ...item.project, pool: item.pool, recommendations: item.recommendations })) ?? [],
   };
 }
 
@@ -198,6 +211,7 @@ export async function getHome(
         projectType: [],
         tag: [],
         includeContained: false,
+        onlyRecommended: false,
       },
       origins?.PUBLIC_ASSETS_BASE_URL,
     ),

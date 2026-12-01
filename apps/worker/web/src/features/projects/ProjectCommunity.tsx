@@ -1,15 +1,26 @@
 import type { InteractionStateItem } from "@workshop/contracts";
 import { Bookmark, ExternalLink, Heart, MessageSquarePlus, RefreshCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { ApiError, api, formatUserError, type ProjectSummary } from "../../api";
+import { ApiError, api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 
 type Interaction = InteractionStateItem;
+
+function RecommendationExpiryHint({ expiresAt, isStaff }: { expiresAt?: string | null; isStaff: boolean }) {
+  if (!expiresAt) return null;
+  if (Date.parse(expiresAt) > Date.now()) {
+    return <p className="hint">有效期至 {expiresAt.slice(0, 10)}（改评语不延长期限）</p>;
+  }
+  return isStaff ? (
+    <p className="hint">此编辑推荐已过期，仅保留为历史推荐语（修改评语不会重新进入编辑推荐池）。</p>
+  ) : null;
+}
 
 export function ProjectCommunity({
   project,
   discordThreadUrl,
   loggedIn,
+  currentUser,
   onLogin,
   onError,
   onSubscriptionChange,
@@ -18,11 +29,14 @@ export function ProjectCommunity({
   project: ProjectSummary;
   discordThreadUrl: string | null | undefined;
   loggedIn: boolean;
+  currentUser?: MeResponse["user"] | null;
   onLogin: () => void;
   onError: (message: string) => void;
   onSubscriptionChange: (projectId: string, subscribed: boolean) => void;
   onDiscordPrompt?: (target: DiscordPromptTarget) => void;
 }) {
+  const isAuthor = Boolean(currentUser && currentUser.id === project.author.id);
+  const isStaff = currentUser?.role === "reviewer" || currentUser?.role === "owner";
   const [interaction, setInteraction] = useState<Interaction | null>(null);
   const [settledStatus, setInteractionStatus] = useState<"loading" | "ready" | "error" | "unavailable">("loading");
   const [interactionReload, setInteractionReload] = useState(0);
@@ -34,12 +48,14 @@ export function ProjectCommunity({
   const [subscriptionSaving, setSubscriptionSaving] = useState(false);
   const recommendationPending = useRef(false);
   const [recommendationComment, setRecommendationComment] = useState("");
+  const [durationDays, setDurationDays] = useState<14 | 30>(30);
   const [recommendationSaving, setRecommendationSaving] = useState(false);
   const [recommendationStatus, setRecommendationStatus] = useState<string | null>(null);
   const [recommendationError, setRecommendationError] = useState<string | null>(null);
   const [recommendationOpen, setRecommendationOpen] = useState(false);
   useEffect(() => {
     setRecommendationComment("");
+    setDurationDays(30);
     setRecommendationStatus(null);
     setRecommendationError(null);
     setRecommendationOpen(false);
@@ -75,29 +91,57 @@ export function ProjectCommunity({
     const projectVersionId = remove ? interaction?.recommendation?.projectVersionId : project.publishedVersionId;
     if (!loggedIn || !interaction || !projectVersionId || recommendationPending.current) return;
     if (!remove && !interaction.recommendationEligible) return;
+    const comment = recommendationComment.trim();
+    if (!remove && isStaff && !comment) {
+      setRecommendationError("编辑推荐必须填写推荐语。");
+      return;
+    }
     recommendationPending.current = true;
     setRecommendationSaving(true);
     setRecommendationStatus(null);
     setRecommendationError(null);
-    const comment = recommendationComment.trim();
+    const needsDuration = isStaff && (!interaction.recommendation || !interaction.recommendation.expiresAt);
     void api
-      .playerRecommendation(project.id, { projectVersionId, ...(remove ? {} : { comment }) }, remove)
-      .then(() => {
+      .playerRecommendation(
+        project.id,
+        {
+          projectVersionId,
+          ...(remove ? {} : { comment, ...(needsDuration ? { durationDays } : {}) }),
+        },
+        remove,
+      )
+      .then((res) => {
         setInteraction((value) =>
-          value ? { ...value, recommendation: remove ? null : { projectVersionId, comment } } : value,
+          value
+            ? {
+                ...value,
+                recommendation: remove
+                  ? null
+                  : {
+                      projectVersionId,
+                      comment,
+                      expiresAt: res.expiresAt ?? value.recommendation?.expiresAt ?? null,
+                    },
+              }
+            : value,
         );
         setRecommendationComment(remove ? "" : comment);
         setRecommendationStatus(remove ? "当前版本推荐已撤回。" : "当前版本推荐已保存。");
       })
       .catch((reason) => {
-        if (reason instanceof ApiError && reason.status === 403) {
-          setInteraction((value) => (value ? { ...value, subscribed: false, recommendationEligible: false } : value));
+        if (reason instanceof ApiError) {
+          const detailReason = (reason.details as { reason?: string } | undefined)?.reason;
+          if (reason.status === 403 && detailReason === "subscription_required") {
+            setInteraction((value) => (value ? { ...value, subscribed: false, recommendationEligible: false } : value));
+            setRecommendationError("订阅作品后即可撰写或更新本版推荐。");
+            return;
+          }
+          if (reason.status === 400 || reason.status === 403 || reason.status === 409) {
+            setRecommendationError(reason.message);
+            return;
+          }
         }
-        const message =
-          reason instanceof ApiError && reason.status === 403
-            ? "订阅作品后即可撰写或更新本版推荐。"
-            : `保存失败：${formatUserError(reason)}`;
-        setRecommendationError(message);
+        setRecommendationError(`保存失败：${formatUserError(reason)}`);
       })
       .finally(() => {
         recommendationPending.current = false;
@@ -166,7 +210,9 @@ export function ProjectCommunity({
               .setSubscription(project.id, next)
               .then(() => {
                 setInteraction((value) =>
-                  value ? { ...value, subscribed: next, recommendationEligible: next } : value,
+                  value
+                    ? { ...value, subscribed: next, recommendationEligible: !isAuthor && (isStaff || next) }
+                    : value,
                 );
                 onSubscriptionChange(project.id, next);
               })
@@ -215,77 +261,66 @@ export function ProjectCommunity({
         <p className="rail-rec-preview">{interaction.recommendation.comment || "已推荐当前版本（未填写说明）"}</p>
       ) : null}
       {loggedIn && interactionStatus === "ready" && recommendationOpen ? (
-        <VersionRecommendation
-          interaction={interaction}
-          projectVersionId={project.publishedVersionId}
-          comment={recommendationComment}
-          saving={recommendationSaving}
-          status={recommendationStatus}
-          error={recommendationError}
-          onCommentChange={(value) => {
-            setRecommendationComment(value);
-            setRecommendationStatus(null);
-            setRecommendationError(null);
-          }}
-          onSave={saveRecommendation}
-        />
+        <section className="rating-block" aria-label="版本推荐">
+          <h4>{isStaff ? "编辑推荐" : "推荐当前版本"}</h4>
+          {!interaction?.recommendationEligible ? (
+            <p className="hint">{isAuthor ? "不能推荐自己的项目。" : "订阅作品后即可推荐当前版本。"}</p>
+          ) : null}
+          {isStaff &&
+          (!interaction?.recommendation || !interaction.recommendation.expiresAt) &&
+          interaction?.recommendationEligible ? (
+            <label className="rating-comment">
+              <span>有效期</span>
+              <select
+                value={durationDays}
+                disabled={recommendationSaving}
+                onChange={(event) => setDurationDays(Number(event.target.value) === 14 ? 14 : 30)}
+              >
+                <option value={14}>14 天</option>
+                <option value={30}>30 天</option>
+              </select>
+            </label>
+          ) : null}
+          <RecommendationExpiryHint expiresAt={interaction?.recommendation?.expiresAt} isStaff={isStaff} />
+          <label className="rating-comment">
+            <span>{isStaff ? "推荐语（必填）" : "公开推荐说明（可选）"}</span>
+            <textarea
+              rows={2}
+              maxLength={2000}
+              placeholder="写一句游玩感受或推荐理由（公开展示）"
+              value={recommendationComment}
+              disabled={!interaction?.recommendationEligible || recommendationSaving}
+              onChange={(event) => {
+                setRecommendationComment(event.target.value);
+                setRecommendationStatus(null);
+                setRecommendationError(null);
+              }}
+            />
+          </label>
+          <div className="actions">
+            <button
+              type="button"
+              className="primary"
+              disabled={
+                !interaction?.recommendationEligible ||
+                recommendationSaving ||
+                !project.publishedVersionId ||
+                (isStaff && !recommendationComment.trim())
+              }
+              onClick={() => saveRecommendation(false)}
+            >
+              {recommendationSaving ? "处理中…" : interaction?.recommendation ? "更新当前版本推荐" : "推荐当前版本"}
+            </button>
+            {interaction?.recommendation ? (
+              <button type="button" disabled={recommendationSaving} onClick={() => saveRecommendation(true)}>
+                撤回当前版本推荐
+              </button>
+            ) : null}
+          </div>
+          {recommendationStatus ? <p role="status">{recommendationStatus}</p> : null}
+          {recommendationError ? <p role="alert">{recommendationError}</p> : null}
+        </section>
       ) : null}
-    </section>
-  );
-}
-
-function VersionRecommendation({
-  interaction,
-  projectVersionId,
-  comment,
-  saving,
-  status,
-  error,
-  onCommentChange,
-  onSave,
-}: {
-  interaction: Interaction | null;
-  projectVersionId: string | null | undefined;
-  comment: string;
-  saving: boolean;
-  status: string | null;
-  error: string | null;
-  onCommentChange: (value: string) => void;
-  onSave: (remove: boolean) => void;
-}) {
-  const hasRec = Boolean(interaction?.recommendation);
-  return (
-    <section className="rating-block" aria-label="版本推荐">
-      <h4>推荐当前版本</h4>
-      {!interaction?.recommendationEligible ? <p className="hint">订阅作品后即可推荐当前版本。</p> : null}
-      <label className="rating-comment">
-        <span>公开推荐说明（可选）</span>
-        <textarea
-          rows={2}
-          maxLength={2000}
-          placeholder="写一句游玩感受或推荐理由（公开展示）"
-          value={comment}
-          disabled={!interaction?.recommendationEligible || saving}
-          onChange={(event) => onCommentChange(event.target.value)}
-        />
-      </label>
-      <div className="actions">
-        <button
-          type="button"
-          className="primary"
-          disabled={!interaction?.recommendationEligible || saving || !projectVersionId}
-          onClick={() => onSave(false)}
-        >
-          {saving ? "处理中…" : hasRec ? "更新当前版本推荐" : "推荐当前版本"}
-        </button>
-        {hasRec ? (
-          <button type="button" disabled={saving} onClick={() => onSave(true)}>
-            撤回当前版本推荐
-          </button>
-        ) : null}
-      </div>
-      {status ? <p role="status">{status}</p> : null}
-      {error ? <p role="alert">{error}</p> : null}
     </section>
   );
 }

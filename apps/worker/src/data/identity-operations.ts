@@ -1,4 +1,5 @@
 import type { ExperienceNoteInput, PolicyAcceptanceInput } from "@workshop/contracts";
+import { listMyEditorialRecommendations } from "../storage/admin-recommendations.js";
 import { listAuthorProjects, listAuthorSubmissions } from "../storage/authoring.js";
 import * as experienceNotes from "../storage/experience-notes.js";
 import { acceptUserPolicy, getMe, revokeSessionByToken, sha256Hex } from "../storage/identity.js";
@@ -77,7 +78,13 @@ export async function identityFlowError(env: DataEnv, id: string, error: string)
 export async function identityAuthorizeFlow(
   env: DataEnv,
   flowId: string,
-  user: { id: string; username: string; global_name?: string | null; avatar?: string | null },
+  user: {
+    id: string;
+    username: string;
+    global_name?: string | null;
+    avatar?: string | null;
+    isFeaturedCreator?: boolean;
+  },
   guildId: string,
   redeemCode: string | null,
 ) {
@@ -130,6 +137,7 @@ export type IdentityMeOperation =
   | { kind: "projects" }
   | { kind: "submissions"; projectId: string }
   | { kind: "subscriptions" }
+  | { kind: "recommendations" }
   | { kind: "state"; ids: string[] }
   | { kind: "like"; projectId: string; enabled: boolean }
   | { kind: "subscription"; projectId: string; enabled: boolean }
@@ -181,9 +189,17 @@ export async function identityMe(env: DataEnv, token: string, operation: Identit
         ok: true as const,
         data: { items: await interactions.listSubscribedProjects(env.DB, session.userId, env.PUBLIC_ASSETS_BASE_URL) },
       };
+    case "recommendations":
+      return {
+        ok: true as const,
+        data: await listMyEditorialRecommendations(env.DB, session.userId, session.role),
+      };
     case "state":
       if (operation.ids.length > 50) return { ok: false as const, error: "too_many_ids" as const };
-      return { ok: true as const, data: await interactions.getInteractionState(env.DB, session.userId, operation.ids) };
+      return {
+        ok: true as const,
+        data: await interactions.getInteractionState(env.DB, session.userId, operation.ids, session.role),
+      };
     case "like":
     case "subscription": {
       if (!(await interactions.interactionProjectExists(env.DB, operation.projectId)))

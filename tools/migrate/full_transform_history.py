@@ -57,49 +57,9 @@ def transform_history(source, tables, issue, omit, roots, accepted_roots, exclud
                 "created_at": row["created_at"],
             })
 
-    enabled_curators = {str(row["user_id"]) for row in source.get("devteam_curators", []) if row.get("enabled") == 1}
-    authorized_curators = {str(row["user_id"]) for row in source.get("super_admins", [])}
-    authorized_curators.update(str(row["id"]) for row in source.get("users", []) if row.get("is_admin") == 1)
-    legacy_projects = {str(row["id"]): row for row in source.get("projects", [])}
-    recommendations = defaultdict(list)
     for row in source.get("devteam_recommendations", []):
-        curator = row.get("curator_id")
-        project = row.get("project_id")
-        root = roots.get(str(project)) if project is not None else None
-        if root in excluded_roots:
-            omit("devteam_recommendations", row, "recommendation belongs to excluded project")
-            continue
-        if curator is None or str(curator) not in users or root not in accepted_roots:
-            issue("devteam_recommendations", row, "missing mapped project or curator")
-            continue
-        project_row = legacy_projects.get(str(project), {})
-        if (str(curator) not in enabled_curators or str(curator) not in authorized_curators
-                or project_row.get("status") != "approved" or project_row.get("is_published") != 1
-                or project_row.get("visibility") != 1):
-            issue("devteam_recommendations", row, "legacy recommendation visibility cannot be preserved by the target feed")
-            continue
-        if any(row.get(field) is None for field in ("comment_text", "reaction_label", "created_at", "updated_at")) or not row["created_at"] or not row["updated_at"]:
-            issue("devteam_recommendations", row, "recommendation lacks required content or timestamps")
-            continue
-        recommendations[(str(curator), root)].append(row)
-    for (curator, root), rows in sorted(recommendations.items()):
-        if len(rows) != 1:
-            for row in rows:
-                issue("devteam_recommendations", row, "multiple legacy recommendations collapse to the same curator and project")
-            continue
-        row = rows[0]
-        target = next(project for project in tables["projects"] if project["id"] == root)
-        published_id = target.get("published_version_id")
-        version = next((item for item in tables["project_versions"] if item["id"] == published_id), None)
-        if (version is None or not target.get("published_at") or not version.get("created_at")
-                or target["published_at"] > row["created_at"] or version["created_at"] > row["created_at"]):
-            omit("devteam_recommendations", row, "recommendation current version attribution unavailable; source backup retained")
-            continue
-        tables["recommendations"].append({
-            "id": identifier("legacy-recommendation", curator, root),
-            "curator_id": curator, "project_id": root, "project_version_id": published_id, "comment": row["comment_text"],
-            "created_at": row["created_at"], "updated_at": row["updated_at"],
-        })
+        omit("devteam_recommendations", row,
+             "legacy recommendations excluded from migration; source backup retained")
 
     for row in source.get("discovery_feature_history", []):
         omit("discovery_feature_history", row,

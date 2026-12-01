@@ -1,3 +1,5 @@
+import { useEffect, useEffectEvent, useState } from "react";
+import { api, formatUserError, type MyRecommendationsResponse } from "../../api";
 import { ReviewDecisionDialog } from "./ReviewDecisionDialog";
 import { ReviewEvidence } from "./ReviewEvidence";
 import { ReviewQueue } from "./ReviewQueue";
@@ -7,13 +9,40 @@ import { useReviewDecision } from "./useReviewDecision";
 import { useReviewEvidence } from "./useReviewEvidence";
 import { useReviewQueue } from "./useReviewQueue";
 import "./review.css";
+
 export function ReviewWorkbench({
   onError,
   onNotice,
+  onOpenProject,
 }: {
   onError: (message: string) => void;
   onNotice: (message: string) => void;
+  onOpenProject?: (projectId: string) => void;
 }) {
+  const [myRecs, setMyRecs] = useState<MyRecommendationsResponse | null>(null);
+  const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
+  const loadMyRecs = useEffectEvent(() => {
+    void api
+      .myRecommendations()
+      .then(setMyRecs, (reason) => onError(`加载我的编辑推荐失败：${formatUserError(reason)}`));
+  });
+  useEffect(() => {
+    loadMyRecs();
+  }, []);
+  const withdrawRec = (item: MyRecommendationsResponse["items"][number]) => {
+    if (withdrawingId) return;
+    setWithdrawingId(item.id);
+    void api
+      .playerRecommendation(item.projectId, { projectVersionId: item.projectVersionId }, true)
+      .then(
+        () => {
+          setMyRecs((prev) => (prev ? { ...prev, items: prev.items.filter((x) => x.id !== item.id) } : prev));
+          onNotice("编辑推荐已撤回。");
+        },
+        (reason) => onError(`撤回失败：${formatUserError(reason)}`),
+      )
+      .finally(() => setWithdrawingId(null));
+  };
   const queue = useReviewQueue({ onError, onNotice });
   const decisionState = useReviewDecision({ ...queue, onError, onNotice });
   const evidence = useReviewEvidence({ ...queue, ...decisionState, onError, onNotice });
@@ -71,12 +100,53 @@ export function ReviewWorkbench({
         <button
           className="review-button review-button-secondary"
           type="button"
-          onClick={() => void refresh()}
+          onClick={() => {
+            void refresh();
+            void loadMyRecs();
+          }}
           disabled={loadingQueue}
         >
           {loadingQueue ? "刷新中..." : "刷新队列"}
         </button>
       </header>
+
+      {myRecs ? (
+        <details className="review-counts">
+          <summary>
+            我的编辑推荐（{myRecs.items.length}
+            {myRecs.limit !== null ? ` / ${myRecs.limit}` : ""}）
+          </summary>
+          <p className="review-muted">有效期 14 或 30 天，到期自动移出并释放名额，改评语不延长期限。</p>
+          {myRecs.items.length === 0 ? (
+            <p className="review-muted">暂无生效中的编辑推荐。</p>
+          ) : (
+            <div>
+              {myRecs.items.map((item) => (
+                <div key={item.id} className="review-header">
+                  <div>
+                    <button type="button" className="link-button" onClick={() => onOpenProject?.(item.projectId)}>
+                      {item.projectTitle}
+                    </button>{" "}
+                    <span className="review-muted">
+                      剩 {Math.max(1, Math.ceil((Date.parse(item.expiresAt) - Date.now()) / 86_400_000))} 天（至{" "}
+                      {item.expiresAt.slice(0, 10)}）
+                    </span>
+                    <p className="review-muted">{item.comment}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="review-button review-button-danger"
+                    disabled={withdrawingId === item.id}
+                    onClick={() => withdrawRec(item)}
+                  >
+                    {withdrawingId === item.id ? "撤回中…" : "撤回"}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </details>
+      ) : null}
 
       <section className="review-counts" aria-label="提交状态计数">
         {counts ? (

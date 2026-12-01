@@ -1,15 +1,54 @@
+import type { MyRecommendationsResponse, Role } from "@workshop/contracts";
+
+const DAY_MS = 86_400_000;
+export const REVIEWER_EDITORIAL_RECOMMENDATION_LIMIT = 5;
+
 export async function updateAdminRecommendation(
   db: D1Database,
   projectId: string,
   actorId: string,
-  update: { projectVersionId: string; comment?: string },
-  requireSubscription: boolean,
+  actorRole: Role,
+  update: { projectVersionId: string; comment?: string; durationDays?: 14 | 30 },
 ) {
-  const now = new Date().toISOString();
+  const isEditorial = actorRole === "reviewer" || actorRole === "owner";
+  const requireSubscription = !isEditorial;
+  if (isEditorial && (!update.comment || update.comment.trim().length === 0)) {
+    return { kind: "comment_required" as const };
+  }
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString();
+  const durationDays = update.durationDays ?? 30;
+  const expiresAt = isEditorial ? new Date(nowMs + durationDays * DAY_MS).toISOString() : null;
   const id = crypto.randomUUID();
-  const qualification = requireSubscription
-    ? " AND EXISTS (SELECT 1 FROM project_subscriptions s WHERE s.project_id=p.id AND s.user_id=u.id)"
-    : "";
+  const qualificationParts = ["p.author_id <> u.id"];
+  const qualificationBindings: unknown[] = [];
+  if (requireSubscription) {
+    qualificationParts.push(
+      "EXISTS (SELECT 1 FROM project_subscriptions s WHERE s.project_id=p.id AND s.user_id=u.id)",
+    );
+  }
+  if (actorRole === "reviewer") {
+    qualificationParts.push(`(
+      EXISTS (
+        SELECT 1 FROM recommendations cur
+        WHERE cur.curator_id = u.id
+          AND cur.project_version_id = p.published_version_id
+          AND cur.expires_at IS NOT NULL
+      )
+      OR (
+        SELECT COUNT(*) FROM recommendations r2
+        JOIN projects p2 ON p2.id = r2.project_id AND p2.published_version_id = r2.project_version_id
+        WHERE r2.curator_id = u.id
+          AND p2.visibility = 'public' AND p2.deleted_at IS NULL
+          AND p2.author_id <> u.id
+          AND trim(r2.comment) <> ''
+          AND r2.expires_at IS NOT NULL AND r2.expires_at > ?
+          AND r2.project_version_id <> p.published_version_id
+      ) < ${REVIEWER_EDITORIAL_RECOMMENDATION_LIMIT}
+    )`);
+    qualificationBindings.push(now);
+  }
+  const qualification = ` AND ${qualificationParts.join(" AND ")}`;
   const results = await db.batch([
     db
       .prepare(`INSERT INTO audit_events(id,action,target_type,target_id,actor_id,detail,created_at)
@@ -30,13 +69,28 @@ export async function updateAdminRecommendation(
         actorId,
         projectId,
         update.projectVersionId,
+        ...qualificationBindings,
       ),
     db
-      .prepare(`INSERT INTO recommendations(id,curator_id,project_id,project_version_id,comment,created_at,updated_at)
-    SELECT ?,?,?,?, COALESCE(?,(SELECT comment FROM recommendations WHERE curator_id=? AND project_version_id=?),''),?,? FROM projects p JOIN users u ON u.id=?
+      .prepare(`INSERT INTO recommendations(id,curator_id,project_id,project_version_id,comment,expires_at,created_at,updated_at)
+    SELECT ?,?,?,?, COALESCE(?,(SELECT comment FROM recommendations WHERE curator_id=? AND project_version_id=?),''),?,?,? FROM projects p JOIN users u ON u.id=?
     WHERE p.id=? AND p.published_version_id=? AND p.visibility='public' AND p.deleted_at IS NULL${qualification}
-    ON CONFLICT(curator_id,project_version_id) DO UPDATE SET comment=excluded.comment,
-      updated_at=CASE WHEN recommendations.comment=excluded.comment THEN recommendations.updated_at ELSE excluded.updated_at END`)
+    ON CONFLICT(curator_id,project_version_id) DO UPDATE SET
+      comment=excluded.comment,
+      expires_at=CASE
+        WHEN recommendations.expires_at IS NULL AND excluded.expires_at IS NOT NULL THEN excluded.expires_at
+        ELSE recommendations.expires_at
+      END,
+      created_at=CASE
+        WHEN recommendations.expires_at IS NULL AND excluded.expires_at IS NOT NULL THEN excluded.created_at
+        ELSE recommendations.created_at
+      END,
+      updated_at=CASE
+        WHEN recommendations.comment=excluded.comment
+          AND NOT (recommendations.expires_at IS NULL AND excluded.expires_at IS NOT NULL)
+        THEN recommendations.updated_at
+        ELSE excluded.updated_at
+      END`)
       .bind(
         id,
         actorId,
@@ -45,24 +99,105 @@ export async function updateAdminRecommendation(
         update.comment ?? null,
         actorId,
         update.projectVersionId,
+        expiresAt,
         now,
         now,
         actorId,
         projectId,
         update.projectVersionId,
+        ...qualificationBindings,
       ),
     db
-      .prepare(`SELECT r.id,r.comment,
-        EXISTS (SELECT 1 FROM project_subscriptions s WHERE s.project_id=p.id AND s.user_id=?) AS eligible
+      .prepare(`SELECT r.id,r.comment,r.expires_at,
+        (p.author_id = ?) AS is_author,
+        EXISTS (SELECT 1 FROM project_subscriptions s WHERE s.project_id=p.id AND s.user_id=?) AS eligible,
+        (SELECT COUNT(*) FROM recommendations r2
+          JOIN projects p2 ON p2.id = r2.project_id AND p2.published_version_id = r2.project_version_id
+          WHERE r2.curator_id = ? AND p2.visibility = 'public' AND p2.deleted_at IS NULL
+            AND p2.author_id <> ? AND trim(r2.comment) <> ''
+            AND r2.expires_at IS NOT NULL AND r2.expires_at > ?
+            AND r2.project_version_id <> p.published_version_id) AS other_active_editorial
         FROM projects p LEFT JOIN recommendations r ON r.curator_id=? AND r.project_version_id=p.published_version_id
         WHERE p.id=? AND p.published_version_id=? AND p.visibility='public' AND p.deleted_at IS NULL`)
-      .bind(actorId, actorId, projectId, update.projectVersionId),
+      .bind(actorId, actorId, actorId, actorId, now, actorId, projectId, update.projectVersionId),
   ]);
-  const row = results[2]!.results[0] as { id: string | null; comment: string | null; eligible: number } | undefined;
+  const row = results[2]!.results[0] as
+    | {
+        id: string | null;
+        comment: string | null;
+        expires_at: string | null;
+        is_author: number;
+        eligible: number;
+        other_active_editorial: number;
+      }
+    | undefined;
   if (!row) return { kind: "not_found" as const };
+  if (row.is_author) return { kind: "self_recommendation" as const };
   if (requireSubscription && !row.eligible) return { kind: "forbidden" as const };
+  if (
+    actorRole === "reviewer" &&
+    row.other_active_editorial >= REVIEWER_EDITORIAL_RECOMMENDATION_LIMIT &&
+    !results[1]!.meta.changes
+  ) {
+    return { kind: "quota_exceeded" as const };
+  }
   if (!results[1]!.meta.changes || !row.id) throw new Error("Recommendation mutation did not retain its result");
-  return { kind: "ok" as const, id: row.id, projectVersionId: update.projectVersionId, comment: row.comment };
+  return {
+    kind: "ok" as const,
+    id: row.id,
+    projectVersionId: update.projectVersionId,
+    comment: row.comment,
+    expiresAt: row.expires_at,
+  };
+}
+
+export async function listMyEditorialRecommendations(
+  db: D1Database,
+  userId: string,
+  role: Role,
+): Promise<MyRecommendationsResponse> {
+  if (role !== "reviewer" && role !== "owner") {
+    return { limit: null, items: [] };
+  }
+  const now = new Date().toISOString();
+  const rows = await db
+    .prepare(`
+      SELECT r.id, r.project_id, r.project_version_id, pv.title AS project_title,
+             r.comment, r.created_at, r.expires_at
+      FROM recommendations r
+      JOIN projects p ON p.id = r.project_id AND p.published_version_id = r.project_version_id
+      JOIN project_versions pv ON pv.id = r.project_version_id
+      WHERE r.curator_id = ?
+        AND p.visibility = 'public'
+        AND p.deleted_at IS NULL
+        AND p.author_id <> r.curator_id
+        AND trim(r.comment) <> ''
+        AND r.expires_at IS NOT NULL
+        AND r.expires_at > ?
+      ORDER BY r.expires_at ASC, r.id ASC
+    `)
+    .bind(userId, now)
+    .all<{
+      id: string;
+      project_id: string;
+      project_version_id: string;
+      project_title: string;
+      comment: string;
+      created_at: string;
+      expires_at: string;
+    }>();
+  return {
+    limit: role === "reviewer" ? REVIEWER_EDITORIAL_RECOMMENDATION_LIMIT : null,
+    items: rows.results.map((row) => ({
+      id: row.id,
+      projectId: row.project_id,
+      projectVersionId: row.project_version_id,
+      projectTitle: row.project_title,
+      comment: row.comment,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+    })),
+  };
 }
 
 export async function deleteAdminRecommendation(

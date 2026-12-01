@@ -69,7 +69,7 @@ async function buildDiscordAuthorizeUrl(
   requiredRoles: Map<string, Set<string>>,
 ): Promise<string> {
   const scopes = ["identify", "guilds"];
-  if (requiredRoles.size > 0) scopes.push("guilds.members.read");
+  if (requiredRoles.size > 0 || featuredCreatorRole(c.env) !== null) scopes.push("guilds.members.read");
   if (!c.env.DISCORD_CLIENT_ID) {
     return `${fallbackOrigin}/auth/pending?flow=${encodeURIComponent(id)}`;
   }
@@ -121,6 +121,17 @@ function roleRequirements(env: Env): Map<string, Set<string>> | null {
     requirements.set(guildId, merged);
   }
   return requirements.size > 0 ? requirements : null;
+}
+
+function featuredCreatorRole(env: Env): { guildId: string; roleId: string } | null {
+  const raw = (env.DISCORD_FEATURED_CREATOR_ROLE ?? "").trim();
+  if (!raw) return null;
+  const separator = raw.indexOf(":");
+  if (separator <= 0) return null;
+  const guildId = raw.slice(0, separator).trim();
+  const roleId = raw.slice(separator + 1).trim();
+  if (!/^\d{17,20}$/.test(guildId) || !/^\d{17,20}$/.test(roleId)) return null;
+  return { guildId, roleId };
 }
 
 function publicOrigin(c: { env: Env; req: { url: string } }): string {
@@ -302,6 +313,31 @@ try {
 ${inviteBlock}${scriptBlock}</body>`;
 }
 
+async function resolveFeaturedCreator(
+  featured: { guildId: string; roleId: string } | null,
+  guilds: Array<{ id?: string }>,
+  memberRolesCache: Map<string, string[] | null>,
+  headers: Record<string, string>,
+): Promise<boolean | undefined> {
+  if (!featured) return undefined;
+  if (!guilds.some((item) => item.id === featured.guildId)) return false;
+  if (memberRolesCache.has(featured.guildId)) {
+    const cached = memberRolesCache.get(featured.guildId);
+    return cached ? cached.includes(featured.roleId) : false;
+  }
+  try {
+    const memberResponse = await fetch(`${DISCORD_API}/users/@me/guilds/${featured.guildId}/member`, { headers });
+    if (memberResponse.status === 200) {
+      const member = (await memberResponse.json()) as { roles?: string[] };
+      return Array.isArray(member.roles) && member.roles.includes(featured.roleId);
+    }
+    if (memberResponse.status === 404) return false;
+  } catch {
+    // Fail-open on transient Discord errors; keep existing DB value.
+  }
+  return undefined;
+}
+
 async function exchangeDiscord(c: { env: Env; req: { url: string } }, flow: AuthFlowRow, code: string) {
   if (!c.env.DISCORD_CLIENT_ID || !c.env.DISCORD_CLIENT_SECRET) {
     throw new Error("服务器未配置 Discord 登录");
@@ -348,17 +384,37 @@ async function exchangeDiscord(c: { env: Env; req: { url: string } }, flow: Auth
     user: { id: user.id, username: user.username, global_name: user.global_name, avatar: user.avatar },
   };
 
+  const memberRolesCache = new Map<string, string[] | null>();
+  let admittedGuildId: string | null = null;
   for (const guild of candidates) {
     const roles = requiredRoles.get(guild.id);
-    if (!roles) return { ...identity, guildId: guild.id };
+    if (!roles) {
+      admittedGuildId = guild.id;
+      break;
+    }
     const memberResponse = await fetch(`${DISCORD_API}/users/@me/guilds/${guild.id}/member`, { headers });
-    if (memberResponse.status === 404) continue;
+    if (memberResponse.status === 404) {
+      memberRolesCache.set(guild.id, null);
+      continue;
+    }
     if (!memberResponse.ok) throw new Error("无法读取 Discord 身份组");
     const member = (await memberResponse.json()) as { roles?: string[] };
-    if (member.roles?.some((roleId) => roles.has(roleId))) return { ...identity, guildId: guild.id };
+    const memberRoles = Array.isArray(member.roles) ? member.roles : [];
+    memberRolesCache.set(guild.id, memberRoles);
+    if (memberRoles.some((roleId) => roles.has(roleId))) {
+      admittedGuildId = guild.id;
+      break;
+    }
   }
 
-  throw new Error("你的账号缺少允许的 Discord 身份组");
+  if (!admittedGuildId) throw new Error("你的账号缺少允许的 Discord 身份组");
+
+  const isFeaturedCreator = await resolveFeaturedCreator(featuredCreatorRole(c.env), guilds, memberRolesCache, headers);
+
+  return {
+    user: { ...identity.user, ...(isFeaturedCreator !== undefined ? { isFeaturedCreator } : {}) },
+    guildId: admittedGuildId,
+  };
 }
 
 export const authRoutes = new Hono<{ Bindings: Env }>();

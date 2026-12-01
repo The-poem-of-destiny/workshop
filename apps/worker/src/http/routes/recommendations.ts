@@ -42,9 +42,19 @@ for (const method of ["put", "delete"] as const) {
     );
     if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
     if (result.kind === "policy_required") return jsonError(c, "forbidden", "请先阅读并同意工坊使用政策并完成准入问答");
+    if (result.kind === "comment_required")
+      return jsonError(c, "bad_request", "编辑推荐必须填写推荐语", { reason: "comment_required" });
     if (result.kind === "not_found") return jsonError(c, "not_found", "Published version not found");
+    if (result.kind === "self_recommendation")
+      return jsonError(c, "forbidden", "不能推荐自己的项目", { reason: "self_recommendation" });
+    if (result.kind === "quota_exceeded")
+      return jsonError(c, "conflict", "已达到编辑推荐上限（5 个有效项目），请先撤回旧推荐或等待到期。", {
+        reason: "recommendation_quota_exceeded",
+      });
     if (result.kind === "forbidden")
-      return jsonError(c, "forbidden", "请先订阅此项目，再推荐当前版本；取消订阅后不可新增或编辑，仍可撤回已有推荐。");
+      return jsonError(c, "forbidden", "请先订阅此项目，再推荐当前版本；取消订阅后不可新增或编辑，仍可撤回已有推荐。", {
+        reason: "subscription_required",
+      });
     return c.json(result);
   });
 }

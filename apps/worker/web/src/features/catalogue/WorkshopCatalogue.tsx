@@ -39,6 +39,8 @@ export function WorkshopCatalogue({
     setProjectTypes,
     includeContained,
     setIncludeContained,
+    onlyRecommended,
+    setOnlyRecommended,
     author,
     setAuthor,
     collection,
@@ -86,6 +88,17 @@ export function WorkshopCatalogue({
       {hasFilters ? (
         <section className="active-filters" aria-label="当前筛选条件">
           <span className="active-filters-label">当前筛选</span>
+          {onlyRecommended ? (
+            <button
+              type="button"
+              className="filter-chip active"
+              onClick={() => setOnlyRecommended(false)}
+              title="取消仅看编辑推荐"
+            >
+              仅看编辑推荐
+              <X aria-hidden="true" />
+            </button>
+          ) : null}
           {search.trim() ? (
             <button type="button" className="filter-chip active" onClick={() => setSearch("")} title="移除搜索条件">
               搜索：{search.trim()}
@@ -175,6 +188,14 @@ export function WorkshopCatalogue({
           </p>
         </div>
         <div className="catalogue-sort-group">
+          <button
+            type="button"
+            className={`filter-chip${onlyRecommended ? " active" : ""}`}
+            aria-pressed={onlyRecommended}
+            onClick={() => setOnlyRecommended((prev) => !prev)}
+          >
+            仅看编辑推荐
+          </button>
           <nav className="sorts" aria-label="排序">
             {SORTS.map(([value, label]) => (
               <button

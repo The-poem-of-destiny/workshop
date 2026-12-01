@@ -1,5 +1,14 @@
-export const recommendationPools = ["verified", "hot", "new", "underexposed"] as const;
+export const recommendationPools = ["recommended", "verified", "hot", "new", "underexposed"] as const;
 export type RecommendationPool = (typeof recommendationPools)[number];
+
+export interface RecommendationCandidateEndorsement {
+  userId: string;
+  projectVersionId: string;
+  updatedAt: string;
+  curatorRole?: "member" | "reviewer" | "owner";
+  isFeaturedCreator?: boolean;
+  expiresAt?: string | null;
+}
 
 export interface RecommendationCandidate {
   projectId: string;
@@ -13,7 +22,7 @@ export interface RecommendationCandidate {
   previousDownloads: number | null;
   estimatedOpportunity: number | null;
   contentChange?: { changedEntries: number; totalEntries: number; reportedAt: string } | null;
-  endorsements: ReadonlyArray<{ userId: string; projectVersionId: string; updatedAt: string }>;
+  endorsements: ReadonlyArray<RecommendationCandidateEndorsement>;
 }
 
 export interface RecommendationSelectionOptions {
@@ -142,7 +151,13 @@ function drawRecommendations(
   const selected: RecommendationSelection[] = [];
   const authors = new Map<string, number>();
   const used = new Set<string>();
-  const served: Record<RecommendationPool, number> = { verified: 0, hot: 0, new: 0, underexposed: 0 };
+  const served: Record<RecommendationPool, number> = {
+    recommended: 0,
+    verified: 0,
+    hot: 0,
+    new: 0,
+    underexposed: 0,
+  };
   while (selected.length < options.limit) {
     const eligible = scored.filter(
       ({ candidate }) => !used.has(candidate.projectId) && (authors.get(candidate.authorId) ?? 0) < options.authorCap,
@@ -198,7 +213,106 @@ function drawRecommendations(
       contributions: item.contributions,
     });
   }
+  const recommendedIndex = selected.findIndex((item) => item.pool === "recommended");
+  if (recommendedIndex > 0) {
+    const [pinned] = selected.splice(recommendedIndex, 1);
+    selected.unshift(pinned!);
+    for (let index = 0; index < selected.length; index++) {
+      selected[index]!.rank = index + 1;
+    }
+  }
   return selected;
+}
+
+function isEditorialRole(role: RecommendationCandidateEndorsement["curatorRole"]): boolean {
+  return role === "reviewer" || role === "owner";
+}
+
+function isActiveEditorialEndorsement(endorsement: RecommendationCandidateEndorsement, now: number): boolean {
+  if (!isEditorialRole(endorsement.curatorRole) || !endorsement.expiresAt) return false;
+  const expiresAtMs = Date.parse(endorsement.expiresAt);
+  return Number.isFinite(expiresAtMs) && expiresAtMs > now;
+}
+
+function endorsementRoleWeight(endorsement: RecommendationCandidateEndorsement): number {
+  if (isEditorialRole(endorsement.curatorRole)) return 3;
+  if (endorsement.isFeaturedCreator) return 2;
+  return 1;
+}
+
+function deduplicateValidEndorsements(
+  candidate: RecommendationCandidate,
+  now: number,
+): RecommendationCandidateEndorsement[] {
+  const byUser = new Map<string, RecommendationCandidateEndorsement>();
+  for (const endorsement of candidate.endorsements) {
+    if (
+      endorsement.userId === candidate.authorId ||
+      endorsement.projectVersionId !== candidate.projectVersionId ||
+      age(endorsement.updatedAt, now) > 90
+    ) {
+      continue;
+    }
+    if (!byUser.has(endorsement.userId)) {
+      byUser.set(endorsement.userId, endorsement);
+    }
+  }
+  return [...byUser.values()];
+}
+
+type EndorsementStats = {
+  strength: number;
+  editorialStrength: number;
+  otherStrength: number;
+  hasActiveEditorial: boolean;
+};
+
+function assignPool(
+  candidate: RecommendationCandidate,
+  now: number,
+  stats: EndorsementStats,
+  trend: number,
+  verified: number,
+): RecommendationPool {
+  if (stats.hasActiveEditorial) return "recommended";
+  if (age(candidate.publishedAt, now) < 14) return "new";
+  if (trend > 0.25 && candidate.downloads >= 10) return "hot";
+  if (verified >= 0.3) return "verified";
+  return "underexposed";
+}
+
+function computeEndorsementContribution(pool: RecommendationPool, stats: EndorsementStats, rank: number): number {
+  if (pool === "recommended") {
+    return clamp(
+      0.18 + 0.22 * (1 - Math.exp(-stats.editorialStrength)) + Math.min(0.12, Math.log1p(stats.otherStrength) * 0.06),
+      0,
+      0.52,
+    );
+  }
+  if (stats.strength <= 0) return 0;
+  return (
+    0.18 *
+    (0.55 * rank + 0.45 * Math.min(1, Math.log1p(stats.strength) / Math.log1p(10))) *
+    (stats.strength / (stats.strength + 1.2))
+  );
+}
+
+function computePoolBaseAndPressure(
+  pool: RecommendationPool,
+  freshness: number,
+  downloads: number,
+  trend: number,
+  verified: number,
+  exposurePressure: number | null,
+): { base: number; pressureStrength: number } {
+  if (pool === "recommended") return { base: freshness * 0.2 + verified * 0.15, pressureStrength: 0.15 };
+  if (pool === "new") return { base: freshness * 0.7 + downloads * 0.1, pressureStrength: 0.1 };
+  if (pool === "hot") return { base: trend * 0.6 + downloads * 0.2, pressureStrength: 0.05 };
+  if (pool === "verified") return { base: verified, pressureStrength: 0.2 };
+  return {
+    base: (1 - downloads) * 0.45 + (1 - (exposurePressure ?? 0.5)) * 0.3,
+    pressureStrength: 0.2,
+  };
 }
 
 /** Pure selection: callers supply authorized, current-version candidates and estimated opportunities. */
@@ -211,7 +325,40 @@ export function selectRecommendations(
   const budgetTotal = recommendationPools.reduce((total, pool) => total + options.budget[pool], 0);
   const values = uniqueCandidates(candidates);
   const { categories, categoryOpportunity, totalOpportunity, percentiles } = categoryStatistics(values);
-  const scored = values.map((candidate) => {
+  const endorsementStats = values.map((candidate) => {
+    const valid = deduplicateValidEndorsements(candidate, options.now);
+    let strength = 0;
+    let editorialStrength = 0;
+    let otherStrength = 0;
+    let hasActiveEditorial = false;
+    for (const endorsement of valid) {
+      const decay = Math.exp(-age(endorsement.updatedAt, options.now) / 45);
+      const weighted = endorsementRoleWeight(endorsement) * decay;
+      strength += weighted;
+      if (isActiveEditorialEndorsement(endorsement, options.now)) {
+        hasActiveEditorial = true;
+        editorialStrength += decay;
+      } else {
+        otherStrength += weighted;
+      }
+    }
+    return { strength, editorialStrength, otherStrength, hasActiveEditorial };
+  });
+  const positiveStrengths = endorsementStats
+    .map((stat) => stat.strength)
+    .filter((value) => value > 0)
+    .sort((left, right) => left - right);
+  const endorsementRank = (strength: number): number => {
+    if (strength <= 0 || positiveStrengths.length === 0) return 0;
+    let countLessOrEqual = 0;
+    for (const value of positiveStrengths) {
+      if (value <= strength) countLessOrEqual++;
+      else break;
+    }
+    return countLessOrEqual / positiveStrengths.length;
+  };
+  const scored = values.map((candidate, index) => {
+    const stats = endorsementStats[index]!;
     const peers = categories.get(candidate.projectType) ?? [];
     const percentile = percentiles.get(candidate.projectId) ?? 0;
     const categoryConfidence = peers.length / (peers.length + 10);
@@ -222,17 +369,6 @@ export function selectRecommendations(
         ? 0
         : clamp(Math.log1p(nonnegative(candidate.downloads) / (nonnegative(candidate.previousDownloads) + 10)) / 3);
     const freshness = Math.exp(-age(candidate.publishedAt, options.now) / 14);
-    const validEndorsers = new Set(
-      candidate.endorsements
-        .filter(
-          (endorsement) =>
-            endorsement.userId !== candidate.authorId &&
-            endorsement.projectVersionId === candidate.projectVersionId &&
-            age(endorsement.updatedAt, options.now) <= 90,
-        )
-        .map((endorsement) => endorsement.userId),
-    );
-    const endorsements = Math.min(0.08, Math.log1p(validEndorsers.size) * 0.02);
     const exposurePressure =
       candidate.estimatedOpportunity === null ||
       !Number.isFinite(candidate.estimatedOpportunity) ||
@@ -253,6 +389,9 @@ export function selectRecommendations(
         ? Math.min(0.03, (change.changedEntries / Math.max(1, change.totalEntries)) * 0.03) *
           Math.exp(-age(change.reportedAt, options.now) / 30)
         : 0;
+    const verified = downloads * 0.55 + likes * 0.25 + percentile * categoryConfidence * 0.12;
+    const pool = assignPool(candidate, options.now, stats, trend, verified);
+    const endorsements = computeEndorsementContribution(pool, stats, endorsementRank(stats.strength));
     const contributions = {
       downloads,
       likes,
@@ -264,24 +403,14 @@ export function selectRecommendations(
       categoryConfidence,
       categoryScarcity,
     };
-    const verified = downloads * 0.55 + likes * 0.25 + percentile * categoryConfidence * 0.12;
-    const pool: RecommendationPool =
-      age(candidate.publishedAt, options.now) < 14
-        ? "new"
-        : trend > 0.25 && candidate.downloads >= 10
-          ? "hot"
-          : verified >= 0.3
-            ? "verified"
-            : "underexposed";
-    const base =
-      pool === "new"
-        ? freshness * 0.7 + downloads * 0.1
-        : pool === "hot"
-          ? trend * 0.6 + downloads * 0.2
-          : pool === "verified"
-            ? verified
-            : (1 - downloads) * 0.45 + (1 - (exposurePressure ?? 0.5)) * 0.3;
-    const pressureStrength = pool === "hot" ? 0.05 : pool === "new" ? 0.1 : 0.2;
+    const { base, pressureStrength } = computePoolBaseAndPressure(
+      pool,
+      freshness,
+      downloads,
+      trend,
+      verified,
+      exposurePressure,
+    );
     const score = clamp(
       base + endorsements + contentChange + categoryScarcity - (exposurePressure ?? 0) * pressureStrength,
     );

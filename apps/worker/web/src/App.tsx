@@ -381,6 +381,7 @@ export function App() {
               onSubscriptionChange={onSubscriptionChange}
               installState={selectedInstallState}
               loggedIn={Boolean(me)}
+              currentUser={me}
               installing={installing || installTarget !== null}
               installBlock={installBlock}
               opener={detailOpener}

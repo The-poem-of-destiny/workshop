@@ -36,17 +36,53 @@ interface EndorsementRow {
   updated_at: string;
   curator_name: string;
   curator_avatar: string | null;
+  curator_role: "member" | "reviewer" | "owner";
+  is_featured_creator: number;
+  expires_at: string | null;
 }
+
+function endorsementTier(
+  row: Pick<EndorsementRow, "curator_role" | "is_featured_creator">,
+): RecommendationMetadata["tier"] {
+  if (row.curator_role === "reviewer" || row.curator_role === "owner") return "editorial";
+  if (row.is_featured_creator) return "creator";
+  return "player";
+}
+
+function isActiveEditorial(row: Pick<EndorsementRow, "curator_role" | "expires_at">, now: number): boolean {
+  if ((row.curator_role !== "reviewer" && row.curator_role !== "owner") || !row.expires_at) return false;
+  const expiresAtMs = Date.parse(row.expires_at);
+  return Number.isFinite(expiresAtMs) && expiresAtMs > now;
+}
+
+function endorsementSortRank(row: EndorsementRow, now: number): number {
+  if (row.curator_role === "reviewer" || row.curator_role === "owner") {
+    return isActiveEditorial(row, now) ? 0 : 1;
+  }
+  if (row.is_featured_creator) return 2;
+  return 3;
+}
+
+function endorsementAttributionWeight(row: EndorsementRow, now: number): number {
+  const roleWeight =
+    row.curator_role === "reviewer" || row.curator_role === "owner" ? 3 : row.is_featured_creator ? 2 : 1;
+  const createdMs = Date.parse(row.updated_at);
+  const ageDays = Number.isFinite(createdMs) ? Math.max(0, (now - createdMs) / DAY_MS) : Number.POSITIVE_INFINITY;
+  if (!Number.isFinite(ageDays)) return 0;
+  return roleWeight * Math.exp(-ageDays / 45);
+}
+
 async function endorsementSnapshot(db: D1Database, now: number, projectIds?: string[]) {
   if (projectIds?.length === 0) return new Map<string, EndorsementRow[]>();
   const scope = projectIds ? ` AND rec.project_id IN (${projectIds.map(() => "?").join(",")})` : "";
   const rows = await db
     .prepare(`SELECT rec.id,rec.project_id,rec.project_version_id,rec.curator_id,rec.comment,rec.created_at AS updated_at,
-    COALESCE(u.global_name,u.username) AS curator_name,u.avatar AS curator_avatar
+    COALESCE(u.global_name,u.username) AS curator_name,u.avatar AS curator_avatar,
+    u.role AS curator_role,u.is_featured_creator,rec.expires_at
     FROM recommendations rec JOIN users u ON u.id=rec.curator_id
     JOIN projects p ON p.id=rec.project_id AND p.published_version_id=rec.project_version_id
     WHERE p.visibility='public' AND p.deleted_at IS NULL AND rec.curator_id<>p.author_id AND rec.created_at>=?
-    ${scope} ORDER BY rec.id LIMIT 50001`)
+    ${scope} ORDER BY rec.created_at DESC, rec.id ASC LIMIT 50001`)
     .bind(new Date(now - 90 * DAY_MS).toISOString(), ...(projectIds ?? []))
     .all<EndorsementRow>();
   if (rows.results.length > 50000) throw new Error("Recommendation endorsement snapshot exceeds 50000 rows");
@@ -56,6 +92,14 @@ async function endorsementSnapshot(db: D1Database, now: number, projectIds?: str
     const group = byProject.get(row.project_id) ?? [];
     group.push(row);
     byProject.set(row.project_id, group);
+  }
+  for (const group of byProject.values()) {
+    group.sort((left, right) => {
+      const rankDiff = endorsementSortRank(left, now) - endorsementSortRank(right, now);
+      if (rankDiff !== 0) return rankDiff;
+      if (left.updated_at !== right.updated_at) return left.updated_at > right.updated_at ? -1 : 1;
+      return left.id.localeCompare(right.id);
+    });
   }
   return byProject;
 }
@@ -152,6 +196,9 @@ export async function buildRecommendationBatch(
         userId: row.curator_id,
         projectVersionId: row.project_version_id,
         updatedAt: row.updated_at,
+        curatorRole: row.curator_role,
+        isFeaturedCreator: Boolean(row.is_featured_creator),
+        expiresAt: row.expires_at,
       }));
     const selected = selectRecommendations(candidates, {
       now: reference.getTime(),
@@ -163,21 +210,26 @@ export async function buildRecommendationBatch(
     });
     const result = recommendationBatchResultSchema.parse({
       schemaVersion: 1,
-      scoringVersion: "four-pool-v1",
-      items: selected.map((item) => ({
-        project_id: item.projectId,
-        project_version_id: item.projectVersionId,
-        pool: item.pool,
-        rank: item.rank,
-        score: item.score,
-        contributions: item.contributions,
-        recommendations: (endorsements.get(item.projectId) ?? []).map((row) => ({
-          id: row.id,
-          user_id: row.curator_id,
-          comment: row.comment,
-          contribution: item.contributions.endorsements / (endorsements.get(item.projectId)?.length ?? 1),
-        })),
-      })),
+      scoringVersion: "five-pool-v2",
+      items: selected.map((item) => {
+        const rows = endorsements.get(item.projectId) ?? [];
+        const weights = rows.map((row) => endorsementAttributionWeight(row, reference.getTime()));
+        const totalWeight = weights.reduce((sum, w) => sum + w, 0);
+        return {
+          project_id: item.projectId,
+          project_version_id: item.projectVersionId,
+          pool: item.pool,
+          rank: item.rank,
+          score: item.score,
+          contributions: item.contributions,
+          recommendations: rows.map((row, idx) => ({
+            id: row.id,
+            user_id: row.curator_id,
+            comment: row.comment,
+            contribution: totalWeight > 0 ? (item.contributions.endorsements * weights[idx]!) / totalWeight : 0,
+          })),
+        };
+      }),
     });
     const completedAt = new Date().toISOString();
     if (Date.parse(completedAt) >= slot.end) throw new Error("Recommendation slot expired before activation");
@@ -265,6 +317,8 @@ export async function readRecommendationBatch(db: D1Database, now = Date.now(), 
                   },
                   comment: rec.comment,
                   projectVersionId: rec.project_version_id,
+                  tier: endorsementTier(rec),
+                  expiresAt: rec.expires_at,
                 },
               ]
             : [],

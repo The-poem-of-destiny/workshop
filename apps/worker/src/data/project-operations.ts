@@ -25,7 +25,7 @@ export async function projectRecommendation(
   env: DataEnv,
   token: string,
   projectId: string,
-  input: { projectVersionId: string; comment?: string },
+  input: { projectVersionId: string; comment?: string; durationDays?: 14 | 30 },
   remove: boolean,
 ) {
   const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET);
@@ -33,7 +33,7 @@ export async function projectRecommendation(
   if (!session.policyAccepted) return { kind: "policy_required" as const };
   return remove
     ? deleteAdminRecommendation(env.DB, projectId, session.userId, input.projectVersionId)
-    : updateAdminRecommendation(env.DB, projectId, session.userId, input, true);
+    : updateAdminRecommendation(env.DB, projectId, session.userId, session.role, input);
 }
 
 export async function projectChangeSignal(

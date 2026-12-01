@@ -240,9 +240,22 @@ adminRoutes.put("/recommendations/:projectId", async (c) => {
   if (response.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
   if (response.kind === "forbidden") return jsonError(c, "forbidden", "Owner role required");
   const result = response.data;
+  if (result.kind === "comment_required")
+    return jsonError(c, "bad_request", "编辑推荐必须填写推荐语", { reason: "comment_required" });
   if (result.kind === "not_found") return jsonError(c, "not_found", "Project not found");
+  if (result.kind === "self_recommendation")
+    return jsonError(c, "forbidden", "不能推荐自己的项目", { reason: "self_recommendation" });
+  if (result.kind === "quota_exceeded")
+    return jsonError(c, "conflict", "已达到编辑推荐上限（5 个有效项目）", {
+      reason: "recommendation_quota_exceeded",
+    });
   if (result.kind === "forbidden") return jsonError(c, "forbidden", "Recommendation not allowed");
-  return c.json({ id: result.id, comment: result.comment, projectVersionId: result.projectVersionId });
+  return c.json({
+    id: result.id,
+    comment: result.comment,
+    projectVersionId: result.projectVersionId,
+    expiresAt: result.expiresAt,
+  });
 });
 
 adminRoutes.delete("/recommendations/:projectId", async (c) => {

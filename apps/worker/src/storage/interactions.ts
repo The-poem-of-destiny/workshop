@@ -1,27 +1,31 @@
-import type { InteractionStateItem, MeStateResponse, ProjectSummary } from "@workshop/contracts";
+import type { InteractionStateItem, MeStateResponse, ProjectSummary, Role } from "@workshop/contracts";
 import { getPublishedProjectsByIds } from "./projects.js";
 
 interface StateRow {
   project_id: string;
+  author_id: string;
   liked: number;
   subscribed: number;
   recommendation_version_id: string | null;
   recommendation_comment: string | null;
+  recommendation_expires_at: string | null;
 }
 
 export async function getInteractionState(
   db: D1Database,
   userId: string,
   projectIds: string[],
+  userRole: Role = "member",
 ): Promise<MeStateResponse> {
   if (projectIds.length === 0) return { items: [] };
   const placeholders = projectIds.map(() => "?").join(", ");
   const rows = await db
     .prepare(`
-    SELECT p.id AS project_id,
+    SELECT p.id AS project_id, p.author_id,
       EXISTS (SELECT 1 FROM project_likes l WHERE l.project_id = p.id AND l.user_id = ?) AS liked,
       EXISTS (SELECT 1 FROM project_subscriptions s WHERE s.project_id = p.id AND s.user_id = ?) AS subscribed,
-      rec.project_version_id AS recommendation_version_id, rec.comment AS recommendation_comment
+      rec.project_version_id AS recommendation_version_id, rec.comment AS recommendation_comment,
+      rec.expires_at AS recommendation_expires_at
     FROM projects p
     LEFT JOIN recommendations rec ON rec.project_version_id = p.published_version_id AND rec.curator_id = ?
     WHERE p.id IN (${placeholders})
@@ -32,19 +36,26 @@ export async function getInteractionState(
     .bind(userId, userId, userId, ...projectIds)
     .all<StateRow>();
   const byId = new Map(rows.results.map((row) => [row.project_id, row]));
+  const isStaff = userRole === "reviewer" || userRole === "owner";
   const items: InteractionStateItem[] = [];
   for (const projectId of projectIds) {
     const row = byId.get(projectId);
-    if (row)
+    if (row) {
+      const isAuthor = row.author_id === userId;
       items.push({
         projectId,
         liked: Boolean(row.liked),
         subscribed: Boolean(row.subscribed),
-        recommendationEligible: Boolean(row.subscribed),
+        recommendationEligible: !isAuthor && (isStaff || Boolean(row.subscribed)),
         recommendation: row.recommendation_version_id
-          ? { projectVersionId: row.recommendation_version_id, comment: row.recommendation_comment ?? "" }
+          ? {
+              projectVersionId: row.recommendation_version_id,
+              comment: row.recommendation_comment ?? "",
+              expiresAt: row.recommendation_expires_at,
+            }
           : null,
       });
+    }
   }
   return { items };
 }
