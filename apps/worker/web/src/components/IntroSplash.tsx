@@ -17,7 +17,7 @@ const DISPLAY_FONT = '900 64px "WorkshopDisplay"';
 // 「创意工坊 2.0」是一个整体：同字体、同颜色、同一行逐字砸入
 const TITLE_PARTS = ["创", "意", "工", "坊", "2.0"] as const;
 const TITLE_TEXT = "创意工坊 2.0";
-const TOP_TICKER = "CREATIVE WORKSHOP + REV 2.0 + OPEN FOR CREATORS + BUILD / SHARE / REMIX + ";
+const TOP_TICKER = "CREATIVE WORKSHOP + REV 2.0 + WORLDBOOK / REGEX / STARTPACK + VOL.02 / INDEX + ";
 const BOTTOM_TICKER = "WS-2.0 + CHARACTER / CORE SYSTEM / CONTENT / RULESET / EXPERIENCE + ";
 const INDEX_LABELS = ["CHARACTER", "CORE SYSTEM", "CONTENT", "RULESET", "EXPERIENCE"] as const;
 // 条码线宽固定写死，避免每次渲染随机抖动
@@ -174,7 +174,7 @@ function IntroStage() {
       </div>
       <div className="intro-meta intro-meta--tr">
         <Scramble text="REV 2.0" delay={240} duration={420} className="intro-meta-strong" />
-        <Scramble text="OPEN FOR CREATORS" delay={380} duration={520} className="intro-meta-dim" />
+        <Scramble text="WORLDBOOK / REGEX" delay={380} duration={520} className="intro-meta-dim" />
       </div>
 
       <div className="intro-hero">
