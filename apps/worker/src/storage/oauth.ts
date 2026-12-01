@@ -132,20 +132,28 @@ export async function markFlowRedeemed(db: D1Database, flowId: string): Promise<
 
 export async function upsertDiscordUser(
   db: D1Database,
-  user: { id: string; username: string; global_name?: string | null; avatar?: string | null },
+  user: {
+    id: string;
+    username: string;
+    global_name?: string | null;
+    avatar?: string | null;
+    isFeaturedCreator?: boolean;
+  },
 ): Promise<void> {
   const now = new Date().toISOString();
+  const featured = user.isFeaturedCreator === undefined ? null : user.isFeaturedCreator ? 1 : 0;
   await db
     .prepare(`
-    INSERT INTO users (id, username, global_name, avatar, role, created_at, updated_at)
-    VALUES (?, ?, ?, ?, 'member', ?, ?)
+    INSERT INTO users (id, username, global_name, avatar, role, is_featured_creator, created_at, updated_at)
+    VALUES (?, ?, ?, ?, 'member', COALESCE(?, 0), ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       username = excluded.username,
       global_name = excluded.global_name,
       avatar = excluded.avatar,
+      is_featured_creator = CASE WHEN ? IS NULL THEN users.is_featured_creator ELSE ? END,
       updated_at = excluded.updated_at
   `)
-    .bind(user.id, user.username, user.global_name ?? null, user.avatar ?? null, now, now)
+    .bind(user.id, user.username, user.global_name ?? null, user.avatar ?? null, featured, now, now, featured, featured)
     .run();
 }
 

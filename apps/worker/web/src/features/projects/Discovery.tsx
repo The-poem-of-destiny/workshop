@@ -6,6 +6,20 @@ import "../../styles/discovery.css";
 
 type DiscoveryProject = DiscoveryResponse["items"][number];
 
+const POOL_LABELS: Record<DiscoveryProject["pool"], string> = {
+  recommended: "编辑推荐",
+  verified: "口碑佳作",
+  hot: "近期热门",
+  new: "新鲜上架",
+  underexposed: "小众发掘",
+};
+
+const TIER_LABELS: Record<DiscoveryProject["recommendations"][number]["tier"], string> = {
+  editorial: "编辑推荐",
+  creator: "创作者推荐",
+  player: "玩家推荐",
+};
+
 function DiscoveryBackdrop({ coverUrl }: { coverUrl: string | null }) {
   const [currentUrl, setCurrentUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -71,11 +85,12 @@ function DiscoveryRecommendations({ recommendations }: { recommendations: Discov
   const currentIndex = Math.min(index, Math.max(0, recommendations.length - 1));
   const recommendation = recommendations[currentIndex];
   if (!recommendation) return null;
-  const { curator, comment } = recommendation;
+  const { curator, comment, tier } = recommendation;
+  const headingLabel = TIER_LABELS[tier] ?? "玩家推荐";
   return (
-    <section className="discovery-recommendation" aria-label="玩家推荐">
+    <section className="discovery-recommendation" aria-label={headingLabel}>
       <header className="discovery-recommendation-heading">
-        <span>玩家推荐</span>
+        <span>{headingLabel}</span>
         {recommendations.length > 1 ? (
           <div className="discovery-recommendation-navigation">
             <span aria-live="polite">
@@ -83,14 +98,14 @@ function DiscoveryRecommendations({ recommendations }: { recommendations: Discov
             </span>
             <button
               type="button"
-              aria-label="上一条玩家推荐"
+              aria-label="上一条推荐"
               onClick={() => setIndex((currentIndex - 1 + recommendations.length) % recommendations.length)}
             >
               <ChevronLeft aria-hidden="true" />
             </button>
             <button
               type="button"
-              aria-label="下一条玩家推荐"
+              aria-label="下一条推荐"
               onClick={() => setIndex((currentIndex + 1) % recommendations.length)}
             >
               <ChevronRight aria-hidden="true" />
@@ -215,6 +230,7 @@ function DiscoveryBrowser({
                   else buttons.current.delete(item.id);
                 }}
                 className="discovery-directory-item"
+                data-editorial={item.pool === "recommended" || undefined}
                 onClick={() => select(index)}
                 onKeyDown={(event) => {
                   const offset =
@@ -259,6 +275,9 @@ function DiscoveryBrowser({
           <div className="discovery-copy" key={project.id}>
             <div className="discovery-copy-content">
               <div className="discovery-meta-head">
+                <span className="discovery-type discovery-pool" data-pool={project.pool}>
+                  {POOL_LABELS[project.pool]}
+                </span>
                 <span className="discovery-type" data-type={project.projectType}>
                   {project.projectType}
                 </span>

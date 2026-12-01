@@ -112,6 +112,7 @@ describe("identity and interactions", () => {
         globalName: "测试用户",
         avatarUrl: "https://cdn.discordapp.com/avatars/100000000000000001/avatar-hash.png",
         role: "member",
+        isFeaturedCreator: false,
       },
       policy: {
         currentVersion: CURRENT_POLICY_VERSION,
@@ -201,7 +202,7 @@ describe("identity and interactions", () => {
     await expect(subscribed.json()).resolves.toMatchObject({ items: [{ id: "p1" }] });
     expect((await saveNote({ rating: 5, comment: "私密" })).status).toBe(204);
     await expect((await request("/api/v1/me/state?ids=p1")).json()).resolves.toEqual({
-      items: [{ projectId: "p1", liked: true, subscribed: true, recommendationEligible: true, recommendation: null }],
+      items: [{ projectId: "p1", liked: true, subscribed: true, recommendationEligible: false, recommendation: null }],
     });
     const publicProject = await SELF.fetch("https://workshop.test/api/v1/projects/p1");
     expect(publicProject.status).toBe(200);

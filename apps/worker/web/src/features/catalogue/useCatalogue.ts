@@ -1,8 +1,7 @@
-import type { ProjectType } from "@workshop/domain";
 import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from "react";
 import { ApiError, api, type ProjectPeriod, type ProjectSummary } from "../../api";
 import type { HomeLoadState } from "../../shell/useWorkshopHome";
-import { type CatalogueFilters, type CatalogueSort, useCatalogueFilters } from "./useCatalogueFilters";
+import { type CatalogueFilters, useCatalogueFilters } from "./useCatalogueFilters";
 
 export interface CatalogueState extends CatalogueFilters {
   total: number;
@@ -33,7 +32,7 @@ export function useCatalogue({
   const [listRetry, setListRetry] = useState(0);
   const [period, setPeriod] = useState<ProjectPeriod>("7d");
   const filters = useCatalogueFilters();
-  const { search, sort, projectTypes, includeContained, author, collection, tags } = filters;
+  const { search, sort, onlyRecommended, projectTypes, includeContained, author, collection, tags } = filters;
   const effectivePeriod = sort === "downloads" || sort === "likes" ? period : "all";
   const [pageSize, setPageSize] = useState(25);
   const [paging, setPaging] = useState<CataloguePaging>({
@@ -45,6 +44,7 @@ export function useCatalogue({
     search.trim(),
     sort,
     effectivePeriod,
+    onlyRecommended,
     projectTypes,
     includeContained,
     author?.id,
@@ -59,6 +59,7 @@ export function useCatalogue({
     !search.trim() &&
     sort === "published" &&
     effectivePeriod === "all" &&
+    !onlyRecommended &&
     projectTypes.length === 0 &&
     !includeContained &&
     !author &&
@@ -77,14 +78,8 @@ export function useCatalogue({
     listRetry,
     queryKey,
     setPaging,
-    search,
-    sort,
+    filters,
     effectivePeriod,
-    projectTypes,
-    includeContained,
-    author,
-    collection,
-    tags,
     pageCursor,
     pageSize,
   });
@@ -129,14 +124,8 @@ function useCatalogueProjects({
   listRetry,
   queryKey,
   setPaging,
-  search,
-  sort,
+  filters,
   effectivePeriod,
-  projectTypes,
-  includeContained,
-  author,
-  collection,
-  tags,
   pageCursor,
   pageSize,
 }: {
@@ -147,17 +136,12 @@ function useCatalogueProjects({
   listRetry: number;
   queryKey: string;
   setPaging: Dispatch<SetStateAction<CataloguePaging>>;
-  search: string;
-  sort: CatalogueSort;
+  filters: CatalogueFilters;
   effectivePeriod: ProjectPeriod;
-  projectTypes: readonly ProjectType[];
-  includeContained: boolean;
-  author: { id: string; name: string } | null;
-  collection: { id: string; title: string } | null;
-  tags: readonly string[];
   pageCursor: string | undefined;
   pageSize: number;
 }) {
+  const { search, sort, onlyRecommended, projectTypes, includeContained, author, collection, tags } = filters;
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [total, setTotal] = useState(0);
@@ -219,6 +203,7 @@ function useCatalogueProjects({
           period: effectivePeriod,
           projectTypes,
           includeContained,
+          onlyRecommended,
           authorId: author?.id,
           collectionId: collection?.id,
           tags,
@@ -252,6 +237,7 @@ function useCatalogueProjects({
     search,
     sort,
     effectivePeriod,
+    onlyRecommended,
     projectTypes,
     includeContained,
     author,

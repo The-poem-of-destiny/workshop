@@ -16,7 +16,7 @@ const contributionSchema = z
 export const recommendationBatchResultSchema = z
   .object({
     schemaVersion: z.literal(1),
-    scoringVersion: z.literal("four-pool-v1"),
+    scoringVersion: z.enum(["four-pool-v1", "five-pool-v2"]),
     items: z
       .array(
         z
@@ -25,7 +25,7 @@ export const recommendationBatchResultSchema = z
             project_version_id: z.string().min(1),
             rank: z.number().int().positive(),
             score: z.number().finite(),
-            pool: z.enum(["verified", "hot", "new", "underexposed"]),
+            pool: z.enum(["recommended", "verified", "hot", "new", "underexposed"]),
             contributions: contributionSchema,
             recommendations: z.array(
               z

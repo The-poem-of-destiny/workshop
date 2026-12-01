@@ -42,6 +42,8 @@ interface ProjectRow {
   public_cover_key: string | null;
   published_version_id: string | null;
   gallery: string;
+  editorial_recommended: number;
+  recommendations_count: number;
   catalog_score?: number;
 }
 
@@ -90,7 +92,26 @@ const SELECT_PROJECT = `
         WHERE g.project_id = p.id AND g.version_id IS NULL AND g.kind IN ('gallery_1','gallery_2')
       ),
       '[]'
-    ) AS gallery`;
+    ) AS gallery,
+    EXISTS (
+      SELECT 1 FROM recommendations er
+      JOIN users eu ON eu.id = er.curator_id
+      WHERE er.project_id = p.id
+        AND er.project_version_id = p.published_version_id
+        AND er.expires_at IS NOT NULL
+        AND er.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        AND eu.role IN ('reviewer', 'owner')
+        AND er.curator_id <> p.author_id
+        AND trim(er.comment) <> ''
+    ) AS editorial_recommended,
+    (
+      SELECT COUNT(*) FROM recommendations rc
+      WHERE rc.project_id = p.id
+        AND rc.project_version_id = p.published_version_id
+        AND rc.curator_id <> p.author_id
+        AND trim(rc.comment) <> ''
+        AND rc.created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
+    ) AS recommendations_count`;
 
 const PROJECT_SOURCE = "projects p";
 const PROJECT_JOINS = `
@@ -157,7 +178,9 @@ function toSummary(row: ProjectRow, publicAssetsBaseUrl?: string): ProjectSummar
       downloads: row.downloads_count,
       likes: row.likes_count,
       subscriptions: row.subscriptions_count,
+      recommendations: row.recommendations_count,
     },
+    editorialRecommended: Boolean(row.editorial_recommended),
     coverUrl: row.cover_key ? publicImageUrl(row.cover_key, row.public_cover_key, publicAssetsBaseUrl) : null,
     gallery: parseGallery(row.gallery, publicAssetsBaseUrl),
     visibility: row.visibility,
@@ -196,6 +219,7 @@ function cursorScope(query: ProjectListQuery): Promise<string> {
       query.sort === "likes" || query.sort === "downloads" ? (query.period ?? DEFAULT_PROJECT_PERIOD) : "all",
       query.projectType,
       query.includeContained,
+      query.onlyRecommended,
       query.authorId ?? null,
       query.collectionId ?? null,
       query.tag,
@@ -346,6 +370,22 @@ export async function listPublishedProjects(
       where.push(`r.project_type IN (${placeholders})`);
       bindings.push(...query.projectType);
     }
+  }
+  if (query.onlyRecommended) {
+    where.push(
+      `EXISTS (
+        SELECT 1 FROM recommendations er
+        JOIN users eu ON eu.id = er.curator_id
+        WHERE er.project_id = p.id
+          AND er.project_version_id = p.published_version_id
+          AND er.expires_at IS NOT NULL
+          AND er.expires_at > ?
+          AND eu.role IN ('reviewer', 'owner')
+          AND er.curator_id <> p.author_id
+          AND trim(er.comment) <> ''
+      )`,
+    );
+    bindings.push(asOf);
   }
   if (query.authorId) {
     where.push("p.author_id = ?");

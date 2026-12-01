@@ -346,43 +346,7 @@ def source_reconcile(data, dump, manifest_path, *, migrations=None):
             }))
     compare("audit_events", audit_events, (stable(row) for row in tables["audit_events"]))
 
-    enabled = {str(row["user_id"]) for row in source["devteam_curators"] if row.get("enabled") == 1}
-    authorized = {str(row["user_id"]) for row in source["super_admins"]}
-    authorized.update(str(row["id"]) for row in source["users"] if row.get("is_admin") == 1)
-    recommendations = []
-    recommendation_keys = Counter()
-    unattributed_recommendations = []
-    for row in source["devteam_recommendations"]:
-        project = row.get("project_id")
-        root = roots.get(str(project)) if project is not None else None
-        if root in excluded_roots:
-            continue
-        curator = str(row["curator_id"]) if row.get("curator_id") is not None else None
-        project_row = projects.get(str(project), {})
-        if (curator not in users or root not in accepted_roots or curator not in enabled
-                or curator not in authorized or project_row.get("status") != "approved"
-                or project_row.get("is_published") != 1 or project_row.get("visibility") != 1
-                or any(row.get(field) is None for field in ("comment_text", "reaction_label", "created_at", "updated_at"))
-                or not row.get("created_at") or not row.get("updated_at")):
-            failures.append({"kind": "invalid_source_recommendation"})
-            continue
-        base = bases[root]
-        published_source = str(base.get("published_project_id") or root)
-        published = projects.get(published_source)
-        published_at = (published.get("latest_approved_at") or published.get("reviewed_at")) if published else None
-        if (published is None or not published_at or not published.get("created_at")
-                or published_at > row["created_at"] or published["created_at"] > row["created_at"]):
-            unattributed_recommendations.append(stable(row))
-            continue
-        recommendation_keys[(curator, root)] += 1
-        recommendations.append(stable({
-            "id": "legacy-recommendation-" + hashlib.sha256(stable([curator, root]).encode()).hexdigest(),
-            "curator_id": curator, "project_id": root, "project_version_id": version_id(published_source), "comment": row["comment_text"],
-            "created_at": row["created_at"], "updated_at": row["updated_at"],
-        }))
-    if any(count != 1 for count in recommendation_keys.values()):
-        failures.append({"kind": "duplicate_source_recommendation"})
-    compare("recommendations", recommendations, (stable(row) for row in tables["recommendations"]))
+    compare("recommendations", [], (stable(row) for row in tables["recommendations"]))
 
     omissions = data.get("omissions")
     if not isinstance(omissions, list):
@@ -393,8 +357,7 @@ def source_reconcile(data, dump, manifest_path, *, migrations=None):
         ("projects", "historical revision outside current snapshot"),
         ("daily_random_draw_state", "daily draw excluded from migration"),
         ("r2", "zero-byte worldbook omitted"),
-        ("devteam_recommendations", "recommendation belongs to excluded project"),
-        ("devteam_recommendations", "recommendation current version attribution unavailable; source backup retained"),
+        ("devteam_recommendations", "legacy recommendations excluded from migration; source backup retained"),
         ("users", "legacy privileges not migrated"),
         ("admins", "legacy privileges not migrated"),
         ("super_admins", "legacy privileges not migrated"),
@@ -458,11 +421,8 @@ def source_reconcile(data, dump, manifest_path, *, migrations=None):
                                                   and str(row["project_id"]) not in excluded
                                                   and str(row["project_id"]) not in relation_ids),
                 omitted(name, "relation belongs to omitted historical revision"))
-    compare("recommendation_exclusions", (stable(row) for row in source["devteam_recommendations"]
-                                           if roots.get(str(row["project_id"])) in excluded_roots),
-            omitted("devteam_recommendations", "recommendation belongs to excluded project"))
-    compare("unattributed_recommendation_exclusions", unattributed_recommendations,
-            omitted("devteam_recommendations", "recommendation current version attribution unavailable; source backup retained"))
+    compare("recommendation_exclusions", (stable(row) for row in source["devteam_recommendations"]),
+            omitted("devteam_recommendations", "legacy recommendations excluded from migration; source backup retained"))
 
     manifest_objects = {}
     for bucket, info in manifest.get("buckets", {}).items():

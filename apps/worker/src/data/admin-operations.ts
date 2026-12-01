@@ -186,11 +186,14 @@ export async function adminUpdateRecommendation(
   env: DataEnv,
   authorization: string | undefined,
   id: string,
-  update: Parameters<typeof updateAdminRecommendation>[3],
+  update: Parameters<typeof updateAdminRecommendation>[4],
 ) {
   const auth = await reviewer(env, authorization, true);
   if (auth.kind !== "ok") return auth;
-  return { kind: "ok" as const, data: await updateAdminRecommendation(env.DB, id, auth.session.userId, update, false) };
+  return {
+    kind: "ok" as const,
+    data: await updateAdminRecommendation(env.DB, id, auth.session.userId, auth.session.role, update),
+  };
 }
 
 export async function adminDeleteRecommendation(

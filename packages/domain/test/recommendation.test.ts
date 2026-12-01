@@ -8,7 +8,7 @@ const options = {
   limit: 8,
   authorCap: 2,
   temperature: 0.5,
-  budget: { verified: 30, hot: 25, new: 20, underexposed: 25 },
+  budget: { recommended: 4, verified: 3, hot: 3, new: 2, underexposed: 3 },
 };
 function candidate(id: number): RecommendationCandidate {
   return {
@@ -58,7 +58,81 @@ describe("bounded recommendation selection", () => {
       updatedAt: "2026-11-01T00:00:00Z",
     };
     item.endorsements = [endorsement, endorsement, endorsement];
-    expect(selectRecommendations([item], options)[0]!.contributions.endorsements).toBeCloseTo(Math.log(2) * 0.02);
+    const singleScore = selectRecommendations([item], options)[0]!.contributions.endorsements;
+    const expectedStrength = Math.exp(-1 / 45);
+    const expectedScore =
+      0.18 *
+      (0.55 * 1 + 0.45 * Math.min(1, Math.log1p(expectedStrength) / Math.log1p(10))) *
+      (expectedStrength / (expectedStrength + 1.2));
+    expect(singleScore).toBeCloseTo(expectedScore);
+  });
+
+  it("assigns active editorial endorsements to recommended pool, weights roles, and pins #1", () => {
+    const editorial = {
+      ...candidate(0),
+      publishedAt: "2026-11-01T00:00:00Z",
+      endorsements: [
+        {
+          userId: "rev-1",
+          projectVersionId: "v0",
+          updatedAt: "2026-11-01T00:00:00Z",
+          curatorRole: "reviewer" as const,
+          expiresAt: "2026-11-16T00:00:00Z",
+        },
+      ],
+    };
+    const expiredEditorial = {
+      ...candidate(3),
+      publishedAt: "2026-08-01T00:00:00Z",
+      endorsements: [
+        {
+          userId: "rev-2",
+          projectVersionId: "v3",
+          updatedAt: "2026-10-20T00:00:00Z",
+          curatorRole: "reviewer" as const,
+          expiresAt: "2026-11-01T00:00:00Z",
+        },
+      ],
+    };
+    const creatorRec = {
+      ...candidate(6),
+      publishedAt: "2026-08-01T00:00:00Z",
+      endorsements: [
+        {
+          userId: "fc-1",
+          projectVersionId: "v6",
+          updatedAt: "2026-10-20T00:00:00Z",
+          curatorRole: "member" as const,
+          isFeaturedCreator: true,
+        },
+      ],
+    };
+    const playerRec = {
+      ...candidate(9),
+      publishedAt: "2026-08-01T00:00:00Z",
+      endorsements: [
+        {
+          userId: "m-1",
+          projectVersionId: "v9",
+          updatedAt: "2026-10-20T00:00:00Z",
+          curatorRole: "member" as const,
+        },
+      ],
+    };
+    const results = selectRecommendations([playerRec, creatorRec, expiredEditorial, editorial], {
+      ...options,
+      limit: 4,
+      budget: { recommended: 1, verified: 10, hot: 10, new: 10, underexposed: 10 },
+    });
+    expect(results[0]!.projectId).toBe("p0");
+    expect(results[0]!.pool).toBe("recommended");
+    expect(results.map((item) => item.rank)).toEqual([1, 2, 3, 4]);
+    const expiredResult = results.find((item) => item.projectId === "p3")!;
+    const creatorResult = results.find((item) => item.projectId === "p6")!;
+    const playerResult = results.find((item) => item.projectId === "p9")!;
+    expect(expiredResult.pool).toBe("underexposed");
+    expect(expiredResult.contributions.endorsements).toBeGreaterThan(creatorResult.contributions.endorsements);
+    expect(creatorResult.contributions.endorsements).toBeGreaterThan(playerResult.contributions.endorsements);
   });
 
   it("uses known opportunity to bound category scarcity and reduce repeat allocation", () => {

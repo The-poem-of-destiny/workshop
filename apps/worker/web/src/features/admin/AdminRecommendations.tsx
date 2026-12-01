@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { useAdminRecommendations } from "./useAdminRecommendations";
 
 export function AdminRecommendations({
@@ -39,6 +40,7 @@ export function AdminRecommendations({
   recBusy: ReturnType<typeof useAdminRecommendations>["recBusy"];
   saveRecommendation: ReturnType<typeof useAdminRecommendations>["saveRecommendation"];
 }) {
+  const [durationDays, setDurationDays] = useState<14 | 30>(30);
   return (
     <section className="panel">
       <div className="panel-heading">
@@ -129,15 +131,33 @@ export function AdminRecommendations({
       )}
       {editingId || selectedProject ? (
         <div className="form-grid">
+          {!editingId ? (
+            <label>
+              有效期
+              <select
+                value={durationDays}
+                disabled={recBusy}
+                onChange={(event) => setDurationDays(Number(event.target.value) === 14 ? 14 : 30)}
+              >
+                <option value={14}>14 天</option>
+                <option value={30}>30 天</option>
+              </select>
+            </label>
+          ) : null}
           <label>
-            评语
+            评语（必填）
             <input value={comment} onChange={(event) => setComment(event.target.value)} />
           </label>
         </div>
       ) : null}
       {editingId || selectedProject ? (
         <div className="button-row">
-          <button type="button" className="primary" disabled={recBusy} onClick={() => void saveRecommendation()}>
+          <button
+            type="button"
+            className="primary"
+            disabled={recBusy}
+            onClick={() => void saveRecommendation(durationDays)}
+          >
             {recBusy ? "保存中…" : "保存精选"}
           </button>
           <button type="button" disabled={recBusy} onClick={clearRecommendationForm}>

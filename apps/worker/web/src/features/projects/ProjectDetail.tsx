@@ -17,7 +17,13 @@ import {
   RefreshCcw,
 } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
-import { api, formatUserError, type ProjectDetail as ProjectDetailResponse, type ProjectSummary } from "../../api";
+import {
+  api,
+  formatUserError,
+  type MeResponse,
+  type ProjectDetail as ProjectDetailResponse,
+  type ProjectSummary,
+} from "../../api";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Markdown } from "../../lib/markdown";
 import { prefetchTurnstileToken } from "../../lib/turnstile";
@@ -54,6 +60,7 @@ export function ProjectDetail({
   onSubscriptionChange,
   installState,
   loggedIn,
+  currentUser,
   installing,
   installBlock,
   installedWorldbook,
@@ -74,6 +81,7 @@ export function ProjectDetail({
   onSubscriptionChange: (projectId: string, subscribed: boolean) => void;
   installState: InstallState;
   loggedIn: boolean;
+  currentUser?: MeResponse["user"] | null;
   installing: boolean;
   installBlock: string | null;
   installedWorldbook: string | null;
@@ -376,6 +384,7 @@ export function ProjectDetail({
                 project={project}
                 discordThreadUrl={detail?.discordThreadUrl}
                 loggedIn={loggedIn}
+                currentUser={currentUser}
                 onLogin={onLogin}
                 onError={onError}
                 onSubscriptionChange={onSubscriptionChange}

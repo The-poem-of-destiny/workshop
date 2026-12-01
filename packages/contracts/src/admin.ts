@@ -107,4 +107,5 @@ export const adminSiteUpdateSchema = z.object({
 export const adminRecommendationUpdateSchema = z.object({
   comment: z.string().max(2000).optional(),
   projectVersionId: z.string().min(1),
+  durationDays: z.union([z.literal(14), z.literal(30)]).optional(),
 });

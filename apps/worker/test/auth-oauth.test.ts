@@ -15,6 +15,7 @@ const originalSettings = {
   DISCORD_CLIENT_SECRET: bindings.DISCORD_CLIENT_SECRET,
   DISCORD_ALLOWED_GUILD_IDS: bindings.DISCORD_ALLOWED_GUILD_IDS,
   DISCORD_GUILD_ROLE_IDS: bindings.DISCORD_GUILD_ROLE_IDS,
+  DISCORD_FEATURED_CREATOR_ROLE: bindings.DISCORD_FEATURED_CREATOR_ROLE,
 };
 
 function request(path: string, init?: RequestInit): Promise<Response> {
@@ -80,6 +81,7 @@ beforeAll(async () => {
     DISCORD_CLIENT_SECRET: "client-secret",
     DISCORD_ALLOWED_GUILD_IDS: GUILD,
     DISCORD_GUILD_ROLE_IDS: "",
+    DISCORD_FEATURED_CREATOR_ROLE: "",
   });
 });
 
@@ -92,6 +94,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   bindings.DISCORD_ALLOWED_GUILD_IDS = GUILD;
   bindings.DISCORD_GUILD_ROLE_IDS = "";
+  bindings.DISCORD_FEATURED_CREATOR_ROLE = "";
 });
 
 afterAll(() => {
@@ -437,5 +440,52 @@ describe("OAuth flows", () => {
     const browserHtml = await browserDone.text();
     expect(browserHtml).toContain("const requiresOpener = true;");
     expect(browserHtml).toContain("未检测到原创意工坊页面，请返回创意工坊重新发起登录。");
+  });
+
+  it("syncs DISCORD_FEATURED_CREATOR_ROLE on login and fails open on transient Discord errors", async () => {
+    const FEATURED_ROLE = "999999999999999999";
+    bindings.DISCORD_FEATURED_CREATOR_ROLE = `${GUILD}:${FEATURED_ROLE}`;
+    mockDiscord([GUILD], { [GUILD]: [FEATURED_ROLE] });
+
+    const created = await createFlow({ mode: "browser" });
+    expect(created.status).toBe(201);
+    const flow = (await created.json()) as { state: string; url: string };
+    expect(new URL(flow.url).searchParams.get("scope")).toContain("guilds.members.read");
+    expect((await callback(flow.state)).status).toBe(200);
+    const synced = await bindings.DB.prepare("SELECT is_featured_creator FROM users WHERE id = 'discord-user'").first<{
+      is_featured_creator: number;
+    }>();
+    expect(synced?.is_featured_creator).toBe(1);
+
+    // Transient 500 on member endpoint does NOT block login and preserves existing DB value (1)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/oauth2/token")) return Response.json({ access_token: "access-token" });
+        if (url.endsWith("/users/@me"))
+          return Response.json({ id: "discord-user", username: "tester", global_name: "Tester", avatar: null });
+        if (url.endsWith("/users/@me/guilds")) return Response.json([{ id: GUILD }]);
+        if (url.endsWith(`/users/@me/guilds/${GUILD}/member`)) return new Response("rate limited", { status: 429 });
+        throw new Error(`unexpected fetch ${url}`);
+      }),
+    );
+    const created2 = await createFlow({ mode: "browser" });
+    const flow2 = (await created2.json()) as { state: string };
+    expect((await callback(flow2.state)).status).toBe(200);
+    const preserved = await bindings.DB.prepare(
+      "SELECT is_featured_creator FROM users WHERE id = 'discord-user'",
+    ).first<{ is_featured_creator: number }>();
+    expect(preserved?.is_featured_creator).toBe(1);
+
+    // Missing role sets is_featured_creator back to 0
+    mockDiscord([GUILD], { [GUILD]: [] });
+    const created3 = await createFlow({ mode: "browser" });
+    const flow3 = (await created3.json()) as { state: string };
+    expect((await callback(flow3.state)).status).toBe(200);
+    const cleared = await bindings.DB.prepare("SELECT is_featured_creator FROM users WHERE id = 'discord-user'").first<{
+      is_featured_creator: number;
+    }>();
+    expect(cleared?.is_featured_creator).toBe(0);
   });
 });

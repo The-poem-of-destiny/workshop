@@ -6,6 +6,7 @@ import {
   experienceNotesResponseSchema,
   meResponseSchema,
   meStateResponseSchema,
+  myRecommendationsResponseSchema,
   policyAcceptanceInputSchema,
   policyAcceptanceResponseSchema,
 } from "@workshop/contracts";
@@ -88,6 +89,15 @@ meRoutes.get("/subscriptions", async (c) => {
       ? jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE)
       : jsonError(c, "unauthorized", "Login required");
   return c.json(result.data);
+});
+
+meRoutes.get("/recommendations", async (c) => {
+  const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), { kind: "recommendations" });
+  if (!result.ok)
+    return result.error === "policy_required"
+      ? jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE)
+      : jsonError(c, "unauthorized", "Login required");
+  return c.json(myRecommendationsResponseSchema.parse(result.data));
 });
 
 meRoutes.get("/state", async (c) => {

@@ -25,6 +25,7 @@ import type {
   JsonValue,
   MeResponse,
   MeStateResponse,
+  MyRecommendationsResponse,
   PolicyAcceptanceInput,
   PolicyAcceptanceResponse,
   ProjectBatchResponse,
@@ -82,6 +83,7 @@ export type {
   HomeResponse,
   JsonValue,
   MeResponse,
+  MyRecommendationsResponse,
   PolicyAcceptanceInput,
   PolicyAcceptanceResponse,
   ProjectBatchResponse,
@@ -200,6 +202,7 @@ export const api = {
     limit?: number;
     projectTypes?: readonly ProjectType[];
     includeContained?: boolean;
+    onlyRecommended?: boolean;
     authorId?: string;
     collectionId?: string;
     tags?: readonly string[];
@@ -220,6 +223,7 @@ export const api = {
       if (params.projectTypes?.includes(type)) query.append("projectType", type);
     }
     if (params.includeContained) query.set("includeContained", "true");
+    if (params.onlyRecommended) query.set("onlyRecommended", "true");
     if (params.authorId?.trim()) query.set("authorId", params.authorId.trim());
     if (params.collectionId?.trim()) query.set("collectionId", params.collectionId.trim());
     for (const tag of tags) query.append("tag", tag);
@@ -228,6 +232,7 @@ export const api = {
     return requestJson<ProjectListResponse>(`/api/v1/projects${search ? `?${search}` : ""}`, {}, true);
   },
   myProjects: () => requestJson<AuthorProjectListResponse>("/api/v1/me/projects"),
+  myRecommendations: () => requestJson<MyRecommendationsResponse>("/api/v1/me/recommendations"),
   subscriptions: () => requestJson<{ items: ProjectSummary[] }>("/api/v1/me/subscriptions"),
   authorSubmissions: (id: string) =>
     requestJson<AuthorSubmissionListResponse>(`/api/v1/me/projects/${encode(id)}/submissions`),
@@ -413,10 +418,21 @@ export const api = {
     if (params.cursor) query.set("cursor", params.cursor);
     return requestJson<AdminAuditList>(`/api/v1/admin/audit-events?${query}`);
   },
-  playerRecommendation: (projectId: string, body: { projectVersionId: string; comment?: string }, remove: boolean) =>
-    jsonRequest<{ kind: "ok" }>(`/api/v1/recommendations/${encode(projectId)}`, remove ? "DELETE" : "PUT", body),
-  updateRecommendation: (projectId: string, body: { comment?: string; projectVersionId: string }) =>
-    jsonRequest<{ id: string; comment: string; projectVersionId: string }>(
+  playerRecommendation: (
+    projectId: string,
+    body: { projectVersionId: string; comment?: string; durationDays?: 14 | 30 },
+    remove: boolean,
+  ) =>
+    jsonRequest<{ kind: "ok"; id?: string; expiresAt?: string | null }>(
+      `/api/v1/recommendations/${encode(projectId)}`,
+      remove ? "DELETE" : "PUT",
+      body,
+    ),
+  updateRecommendation: (
+    projectId: string,
+    body: { comment?: string; projectVersionId: string; durationDays?: 14 | 30 },
+  ) =>
+    jsonRequest<{ id: string; comment: string; projectVersionId: string; expiresAt?: string | null }>(
       `/api/v1/admin/recommendations/${encode(projectId)}`,
       "PUT",
       body,

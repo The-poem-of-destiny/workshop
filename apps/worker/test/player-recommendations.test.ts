@@ -183,24 +183,33 @@ it("revokes create/edit on unsubscribe, preserves existing recommendations and r
   expect((await bindings.DB.prepare("SELECT id,result FROM recommendation_batches").all()).results).toEqual(frozen);
 });
 
-it("keeps the explicit owner editorial route privileged without granting player eligibility", async () => {
+it("keeps the explicit owner editorial route privileged while forbidding self-recommendation", async () => {
+  await bindings.DB.prepare("UPDATE users SET role='owner' WHERE id='player-two'").run();
   await bindings.DB.prepare("UPDATE users SET role='owner' WHERE id='author'").run();
-  const input = {
+  const ownerInput = {
     method: "PUT",
-    headers: { authorization: "Bearer author", "content-type": "application/json" },
+    headers: { authorization: "Bearer player-two", "content-type": "application/json" },
     body: JSON.stringify({ projectVersionId: "v1", comment: "explicit editorial recommendation" }),
   };
-  expect((await SELF.fetch("https://workshop.test/api/v1/admin/recommendations/p", input)).status).toBe(200);
+  expect((await SELF.fetch("https://workshop.test/api/v1/admin/recommendations/p", ownerInput)).status).toBe(200);
   expect((await bindings.DB.prepare("SELECT * FROM project_subscriptions").all()).results).toEqual([]);
-  expect((await request("author", "v1", "player route still requires membership")).status).toBe(403);
+  // Even an owner cannot recommend their own project
   expect(
-    await bindings.DB.prepare("SELECT comment FROM recommendations WHERE curator_id='author'").first("comment"),
+    (
+      await SELF.fetch("https://workshop.test/api/v1/admin/recommendations/p", {
+        ...ownerInput,
+        headers: { ...ownerInput.headers, authorization: "Bearer author" },
+      })
+    ).status,
+  ).toBe(403);
+  expect(
+    await bindings.DB.prepare("SELECT comment FROM recommendations WHERE curator_id='player-two'").first("comment"),
   ).toBe("explicit editorial recommendation");
   expect(
     (
       await SELF.fetch("https://workshop.test/api/v1/admin/recommendations/p", {
-        ...input,
-        headers: { ...input.headers, authorization: "Bearer player" },
+        ...ownerInput,
+        headers: { ...ownerInput.headers, authorization: "Bearer player" },
       })
     ).status,
   ).toBe(403);
@@ -293,12 +302,16 @@ it("projects all live curators and edits without changing frozen ranking through
     },
     comment: "updated comment",
     projectVersionId: "v1",
+    tier: "player" as const,
+    expiresAt: null,
   };
   const other = {
     id: "player-two-rec",
     curator: { id: "player-two", name: "player-two", avatarUrl: null },
     comment: "another perspective",
     projectVersionId: "v1",
+    tier: "player" as const,
+    expiresAt: null,
   };
   const current = await discovery();
   expect(current.batchId).toBe(frozen?.batchId);
@@ -379,4 +392,148 @@ it("does not carry old endorsements into a new publication or display a deleted 
   ]);
   await bindings.DB.prepare("UPDATE projects SET deleted_at=? WHERE id='p'").bind(new Date().toISOString()).run();
   expect((await discovery()).items).toEqual([]);
+});
+
+it("enforces editorial recommendation rules, reviewer 5-project quota, self-rec guard, onlyRecommended filter, and five-pool-v2 tiers", async () => {
+  // Align JS clock with real wall clock so SQLite strftime('now') in SELECT_PROJECT matches expires_at.
+  vi.useRealTimers();
+  const baseMs = Date.now();
+  vi.useFakeTimers();
+  vi.setSystemTime(baseMs);
+  const currentIso = new Date(baseMs).toISOString();
+  const createUser = async (id: string, role: "member" | "reviewer" | "owner", featured = 0) => {
+    await bindings.DB.prepare(
+      "INSERT INTO users(id,username,role,is_featured_creator,policy_accepted_version,policy_accepted_at) VALUES(?,?,?,?,?,?)",
+    )
+      .bind(id, id, role, featured, CURRENT_POLICY_VERSION, currentIso)
+      .run();
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(id))), (b) =>
+      b.toString(16).padStart(2, "0"),
+    ).join("");
+    await bindings.DB.prepare(
+      "INSERT INTO sessions(token_hash,user_id,expires_at,last_seen_at) VALUES(?,?,'2099-01-01T00:00:00.000Z',?)",
+    )
+      .bind(hash, id, currentIso)
+      .run();
+  };
+  const createProject = async (id: string, versionId: string, authorId = "author") => {
+    await bindings.DB.prepare("INSERT INTO projects(id,author_id,visibility,published_at) VALUES(?,?,'public',?)")
+      .bind(id, authorId, currentIso)
+      .run();
+    await bindings.DB.prepare(
+      "INSERT INTO project_versions(id,project_id,version_no,title,project_type,included_types,created_by,created_at) VALUES(?,?,1,?,'角色','[]',?,?)",
+    )
+      .bind(versionId, id, `Project ${id}`, authorId, currentIso)
+      .run();
+    await bindings.DB.prepare("UPDATE projects SET published_version_id=? WHERE id=?").bind(versionId, id).run();
+  };
+  await createUser("reviewer", "reviewer");
+  await createUser("owner", "owner");
+  await createUser("creator", "member", 1);
+
+  // Author self-recommendation is rejected with 403 self_recommendation
+  expect((await subscription("author", true)).status).toBe(204);
+  const selfRec = await request("author", "v1", "self");
+  expect(selfRec.status).toBe(403);
+  expect(await selfRec.json()).toMatchObject({
+    error: { code: "forbidden", details: { reason: "self_recommendation" } },
+  });
+
+  // Reviewer is exempt from subscription, requires non-empty comment, and cannot extend expiry by editing
+  expect(await state("reviewer")).toMatchObject({
+    items: [{ subscribed: false, recommendationEligible: true, recommendation: null }],
+  });
+  const emptyEditorial = await request("reviewer", "v1", "   ");
+  expect(emptyEditorial.status).toBe(400);
+  const editorialCreate = await SELF.fetch("https://workshop.test/api/v1/recommendations/p", {
+    method: "PUT",
+    headers: { authorization: "Bearer reviewer", "content-type": "application/json" },
+    body: JSON.stringify({ projectVersionId: "v1", comment: "editorial pick", durationDays: 14 }),
+  });
+  expect(editorialCreate.status).toBe(200);
+  const createdBody = (await editorialCreate.json()) as { expiresAt: string };
+  expect(Date.parse(createdBody.expiresAt)).toBe(baseMs + 14 * 86_400_000);
+
+  vi.setSystemTime(baseMs + 5 * 86_400_000);
+  const editorialEdit = await SELF.fetch("https://workshop.test/api/v1/recommendations/p", {
+    method: "PUT",
+    headers: { authorization: "Bearer reviewer", "content-type": "application/json" },
+    body: JSON.stringify({ projectVersionId: "v1", comment: "updated editorial pick", durationDays: 30 }),
+  });
+  expect(editorialEdit.status).toBe(200);
+  const editedBody = (await editorialEdit.json()) as { expiresAt: string };
+  expect(editedBody.expiresAt).toBe(createdBody.expiresAt);
+
+  // Reviewer quota: 5 active editorial projects max; 6th returns 409; editing existing while at 5/5 succeeds
+  for (let i = 2; i <= 6; i++) {
+    await createUser(`author-${i}`, "member");
+    await createProject(`p${i}`, `v${i}`, `author-${i}`);
+  }
+  for (let i = 2; i <= 5; i++) {
+    const res = await SELF.fetch(`https://workshop.test/api/v1/recommendations/p${i}`, {
+      method: "PUT",
+      headers: { authorization: "Bearer reviewer", "content-type": "application/json" },
+      body: JSON.stringify({ projectVersionId: `v${i}`, comment: `pick ${i}`, durationDays: 30 }),
+    });
+    expect(res.status).toBe(200);
+  }
+  const sixth = await SELF.fetch("https://workshop.test/api/v1/recommendations/p6", {
+    method: "PUT",
+    headers: { authorization: "Bearer reviewer", "content-type": "application/json" },
+    body: JSON.stringify({ projectVersionId: "v6", comment: "over quota", durationDays: 30 }),
+  });
+  expect(sixth.status).toBe(409);
+  expect(await sixth.json()).toMatchObject({
+    error: { code: "conflict", details: { reason: "recommendation_quota_exceeded" } },
+  });
+
+  // Editing an existing active editorial rec while at 5/5 still succeeds
+  const editAtQuota = await SELF.fetch("https://workshop.test/api/v1/recommendations/p2", {
+    method: "PUT",
+    headers: { authorization: "Bearer reviewer", "content-type": "application/json" },
+    body: JSON.stringify({ projectVersionId: "v2", comment: "pick 2 edited" }),
+  });
+  expect(editAtQuota.status).toBe(200);
+
+  // GET /api/v1/me/recommendations returns limit=5 for reviewer and limit=null for owner
+  const myRecsRes = await SELF.fetch("https://workshop.test/api/v1/me/recommendations", {
+    headers: { authorization: "Bearer reviewer" },
+  });
+  expect(myRecsRes.status).toBe(200);
+  const myRecs = (await myRecsRes.json()) as { limit: number | null; items: Array<{ projectId: string }> };
+  expect(myRecs.limit).toBe(5);
+  expect(myRecs.items).toHaveLength(5);
+  expect(myRecs.items[0]!.projectId).toBe("p");
+
+  const ownerRecsRes = await SELF.fetch("https://workshop.test/api/v1/me/recommendations", {
+    headers: { authorization: "Bearer owner" },
+  });
+  expect(ownerRecsRes.status).toBe(200);
+  expect(await ownerRecsRes.json()).toEqual({ limit: null, items: [] });
+
+  // Catalogue onlyRecommended=true returns only the 5 active editorial projects and excludes p6
+  const onlyRecRes = await SELF.fetch("https://workshop.test/api/v1/projects?onlyRecommended=true");
+  expect(onlyRecRes.status).toBe(200);
+  const onlyRecData = (await onlyRecRes.json()) as {
+    total: number;
+    items: Array<{ id: string; editorialRecommended: boolean; counts: { recommendations: number } }>;
+  };
+  expect(onlyRecData.total).toBe(5);
+  expect(onlyRecData.items.every((item) => item.editorialRecommended && item.counts.recommendations >= 1)).toBe(true);
+  expect(onlyRecData.items.some((item) => item.id === "p6")).toBe(false);
+
+  // Discovery batch uses five-pool-v2, exposes pool='recommended', and orders tiers editorial > creator > player
+  expect((await subscription("creator", true)).status).toBe(204);
+  expect((await subscription("player", true)).status).toBe(204);
+  expect((await request("player", "v1", "player note")).status).toBe(200);
+  expect((await request("creator", "v1", "creator note")).status).toBe(200);
+  await buildBatch();
+  const batchRow = await bindings.DB.prepare(
+    "SELECT json_extract(result,'$.scoringVersion') AS scoringVersion FROM recommendation_batches ORDER BY started_at DESC LIMIT 1",
+  ).first<{ scoringVersion: string }>();
+  expect(batchRow?.scoringVersion).toBe("five-pool-v2");
+  const disc = await discovery();
+  const itemP = disc.items.find((item) => item.id === "p");
+  expect(itemP?.pool).toBe("recommended");
+  expect(itemP?.recommendations.map((rec) => rec.tier)).toEqual(["editorial", "creator", "player"]);
 });

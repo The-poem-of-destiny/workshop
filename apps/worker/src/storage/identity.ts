@@ -19,6 +19,7 @@ interface UserRow {
   global_name: string | null;
   avatar: string | null;
   role: Role;
+  is_featured_creator: number;
   policy_accepted_version: string | null;
   policy_accepted_at: string | null;
 }
@@ -28,7 +29,7 @@ const avatarUrl = discordAvatarUrl;
 export async function getMe(db: D1Database, userId: string): Promise<MeResponse | null> {
   const row = await db
     .prepare(
-      "SELECT id, username, global_name, avatar, role, policy_accepted_version, policy_accepted_at FROM users WHERE id = ?",
+      "SELECT id, username, global_name, avatar, role, is_featured_creator, policy_accepted_version, policy_accepted_at FROM users WHERE id = ?",
     )
     .bind(userId)
     .first<UserRow>();
@@ -40,6 +41,7 @@ export async function getMe(db: D1Database, userId: string): Promise<MeResponse 
       globalName: row.global_name,
       avatarUrl: avatarUrl(row.id, row.avatar),
       role: row.role,
+      isFeaturedCreator: Boolean(row.is_featured_creator),
     },
     policy: {
       currentVersion: CURRENT_POLICY_VERSION,

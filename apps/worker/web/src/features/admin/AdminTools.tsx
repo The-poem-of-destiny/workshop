@@ -72,56 +72,10 @@ export function AdminTools({
   const recommendationsState = useAdminRecommendations({ onError, onNotice });
   const data = useAdminData({ ...members, ...recommendationsState, onError, onNotice });
   const auditState = useAdminAudit({ onError });
-  const {
-    visibleMembers,
-    memberRoleFilter,
-    setMemberRoleFilter,
-    memberError,
-    requestRoleChange,
-    memberCursor,
-    memberLoadingMore,
-    loadMoreMembers,
-    pendingRole,
-    roleBusy,
-    confirmRoleChange,
-    setPendingRole,
-  } = members;
-  const {
-    recommendations,
-    comment,
-    editRecommendation,
-    setRemoveTarget,
-    editingId,
-    selectedProject,
-    clearRecommendationForm,
-    recSearch,
-    setRecSearch,
-    searchRecommendationProjects,
-    recSearching,
-    recResults,
-    pickProject,
-    recSearched,
-    setComment,
-    recBusy,
-    saveRecommendation,
-    removeTarget,
-    confirmRemoveRecommendation,
-  } = recommendationsState;
-  const {
-    busy,
-    refresh,
-    site,
-    uploadBanner,
-    banner,
-    setBanner,
-    siteText,
-    setSiteText,
-    saveSite,
-    projects,
-    projectSearch,
-    setProjectSearch,
-  } = data;
-  const { auditBusy, loadAudit, auditAction, changeAuditAction, audit, auditCursor, auditLoadingMore } = auditState;
+  const { pendingRole, roleBusy, confirmRoleChange, setPendingRole } = members;
+  const { recBusy, saveRecommendation, removeTarget, confirmRemoveRecommendation } = recommendationsState;
+  const { busy, refresh, site, uploadBanner, banner, setBanner, siteText, setSiteText, saveSite } = data;
+  const { loadAudit } = auditState;
   const loadInitial = useEffectEvent(() => {
     void refresh();
     void loadAudit("");
@@ -204,12 +158,7 @@ export function AdminTools({
       ) : null}
       {section === "projects" && !busy && !data.loadError ? (
         <AdminProjects
-          projects={projects}
-          projectSearch={projectSearch}
-          setProjectSearch={setProjectSearch}
-          searchProjects={data.searchProjects}
-          projectBusy={data.projectBusy}
-          projectError={data.projectError}
+          {...data}
           onOpenProject={onOpenProject}
           onToggleVisibility={(project) => {
             const nextLabel = project.visibility === "public" ? "设为私有（从公开列表下架）" : "恢复公开展示";
@@ -228,58 +177,20 @@ export function AdminTools({
           }}
         />
       ) : null}
-      {section === "members" && !busy && !data.loadError ? (
-        <AdminMembers
-          visibleMembers={visibleMembers}
-          memberRoleFilter={memberRoleFilter}
-          setMemberRoleFilter={setMemberRoleFilter}
-          memberError={memberError}
-          requestRoleChange={requestRoleChange}
-          memberCursor={memberCursor}
-          memberLoadingMore={memberLoadingMore}
-          loadMoreMembers={loadMoreMembers}
-        />
-      ) : null}
+      {section === "members" && !busy && !data.loadError ? <AdminMembers {...members} /> : null}
       {section === "recommendations" && !busy && !data.loadError ? (
         <AdminRecommendations
-          recommendations={recommendations}
-          comment={comment}
-          editRecommendation={editRecommendation}
-          setRemoveTarget={setRemoveTarget}
-          editingId={editingId}
-          selectedProject={selectedProject}
-          clearRecommendationForm={clearRecommendationForm}
-          recSearch={recSearch}
-          setRecSearch={setRecSearch}
-          searchRecommendationProjects={searchRecommendationProjects}
-          recSearching={recSearching}
-          recSearchError={recommendationsState.recSearchError}
-          recResults={recResults}
-          pickProject={pickProject}
-          recSearched={recSearched}
-          setComment={setComment}
-          recBusy={recBusy}
-          saveRecommendation={async () => {
+          {...recommendationsState}
+          saveRecommendation={async (days) => {
             setPendingWrite({
               title: "保存编辑精选",
               description: "保存对当前公开版本的推荐及评语。",
-              run: saveRecommendation,
+              run: () => saveRecommendation(days),
             });
           }}
         />
       ) : null}
-      {section === "audit" ? (
-        <AdminAudit
-          auditBusy={auditBusy}
-          loadAudit={loadAudit}
-          auditAction={auditAction}
-          changeAuditAction={changeAuditAction}
-          audit={audit}
-          auditCursor={auditCursor}
-          auditLoadingMore={auditLoadingMore}
-          auditError={auditState.auditError}
-        />
-      ) : null}
+      {section === "audit" ? <AdminAudit {...auditState} /> : null}
       <ConfirmDialog
         open={pendingWrite !== null}
         title={pendingWrite?.title ?? "确认管理操作"}
@@ -297,7 +208,7 @@ export function AdminTools({
         removeTarget={removeTarget}
         recBusy={recBusy}
         confirmRemoveRecommendation={confirmRemoveRecommendation}
-        setRemoveTarget={setRemoveTarget}
+        setRemoveTarget={recommendationsState.setRemoveTarget}
       />
     </div>
   );

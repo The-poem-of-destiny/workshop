@@ -70,7 +70,9 @@ export const projectSummarySchema = z.object({
     downloads: z.number().int().nonnegative(),
     likes: z.number().int().nonnegative(),
     subscriptions: z.number().int().nonnegative(),
+    recommendations: z.number().int().nonnegative().default(0),
   }),
+  editorialRecommended: z.boolean().default(false),
   coverUrl: z.string().nullable(),
   gallery: z
     .array(z.object({ slot: z.number().int().min(0).max(1), url: z.string() }))
@@ -169,6 +171,9 @@ export const projectListQuerySchema = z.object({
   includeContained: z
     .union([z.boolean(), z.enum(["true", "false"]).transform((value) => value === "true")])
     .default(false),
+  onlyRecommended: z
+    .union([z.boolean(), z.enum(["true", "false"]).transform((value) => value === "true")])
+    .default(false),
   authorId: z.string().trim().min(1).max(64).optional(),
   collectionId: z.string().trim().min(1).max(80).optional(),
   tag: z
@@ -259,7 +264,12 @@ export type ProjectEntryIndex = z.infer<typeof projectEntryIndexSchema>;
 export const discoveryResponseSchema = z.object({
   batchId: z.string().nullable(),
   scheduledAt: z.string().nullable(),
-  items: z.array(projectSummarySchema.extend({ recommendations: z.array(recommendationMetadataSchema) })),
+  items: z.array(
+    projectSummarySchema.extend({
+      pool: z.enum(["recommended", "verified", "hot", "new", "underexposed"]),
+      recommendations: z.array(recommendationMetadataSchema),
+    }),
+  ),
 });
 
 export type DiscoveryResponse = z.infer<typeof discoveryResponseSchema>;

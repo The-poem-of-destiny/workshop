@@ -5,7 +5,13 @@ export const interactionStateItemSchema = z.object({
   liked: z.boolean(),
   subscribed: z.boolean(),
   recommendationEligible: z.boolean(),
-  recommendation: z.object({ projectVersionId: z.string().min(1), comment: z.string() }).nullable(),
+  recommendation: z
+    .object({
+      projectVersionId: z.string().min(1),
+      comment: z.string(),
+      expiresAt: z.string().nullable().optional(),
+    })
+    .nullable(),
 });
 
 export const meStateResponseSchema = z.object({

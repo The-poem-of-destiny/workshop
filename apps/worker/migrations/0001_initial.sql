@@ -274,7 +274,7 @@ CREATE TABLE recommendation_batches (
   source_start_at TEXT NOT NULL,
   source_end_at TEXT NOT NULL,
   result TEXT CHECK(result IS NULL OR (json_valid(result) AND json_extract(result,'$.schemaVersion')=1
-    AND json_extract(result,'$.scoringVersion')='four-pool-v1' AND json_type(result,'$.items')='array')),
+    AND json_extract(result,'$.scoringVersion') IN ('four-pool-v1','five-pool-v2') AND json_type(result,'$.items')='array')),
   error TEXT,
   CHECK(display_start_at < display_end_at),
   CHECK(source_start_at < source_end_at),
@@ -311,6 +311,7 @@ CREATE TABLE "recommendations" (
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
   project_version_id TEXT NOT NULL,
   comment TEXT NOT NULL DEFAULT '' CHECK(length(comment)<=2000),
+  expires_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   UNIQUE(curator_id,project_version_id),
@@ -356,6 +357,7 @@ CREATE TABLE users (
   global_name TEXT,
   avatar TEXT,
   role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('member', 'reviewer', 'owner')),
+  is_featured_creator INTEGER NOT NULL DEFAULT 0,
   policy_accepted_version TEXT,
   policy_accepted_at TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
@@ -413,6 +415,10 @@ CREATE INDEX idx_projects_public ON projects(visibility, published_version_id, u
 CREATE INDEX idx_recommendation_batches_display ON recommendation_batches(kind,status,display_start_at,display_end_at,scheduled_at);
 
 CREATE INDEX idx_recommendations_project_version ON recommendations(project_id,project_version_id,updated_at DESC);
+
+CREATE INDEX idx_recommendations_editorial_active ON recommendations(project_id, project_version_id, expires_at) WHERE expires_at IS NOT NULL;
+
+CREATE INDEX idx_recommendations_project_version_created ON recommendations(project_id, project_version_id, created_at DESC);
 
 CREATE INDEX idx_sessions_user ON sessions(user_id, session_version);
 

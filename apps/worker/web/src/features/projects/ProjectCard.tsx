@@ -1,6 +1,6 @@
 import { MAX_DISPLAY_TAGS } from "@workshop/domain";
 import { Bookmark, BookOpen, Check, Code2, Compass, Download, History, MoreHorizontal, ThumbsUp } from "lucide-react";
-import { type MouseEvent, memo, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type MouseEvent, memo, type PointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectSummary } from "../../api";
 import { plainMarkdownExcerpt } from "../../lib/markdown";
 
@@ -32,6 +32,33 @@ function UploadDateIcon() {
 }
 
 const cleanExcerpt = (text: string | null | undefined) => plainMarkdownExcerpt(text, "暂无简介");
+
+function CardStatGroup({ counts }: { counts: ProjectSummary["counts"] }) {
+  const items: Array<[string, number, ReactNode]> = [
+    ["下载", counts.downloads, <Download key="d" className="card-stat-icon" aria-hidden="true" />],
+    ["点赞", counts.likes, <ThumbsUp key="l" className="card-stat-icon" aria-hidden="true" />],
+    ["订阅", counts.subscriptions, <Bookmark key="s" className="card-stat-icon" aria-hidden="true" />],
+  ];
+  if (counts.recommendations > 0)
+    items.push([
+      "推荐",
+      counts.recommendations,
+      <span key="r" aria-hidden="true">
+        ★
+      </span>,
+    ]);
+  return (
+    <div className="card-stat-group">
+      {items.map(([label, n, icon]) => (
+        <span key={label} title={`${label} ${FULL_NUM_FMT.format(n)}`}>
+          {icon}
+          <span className="sr-only">{label}</span>
+          <strong>{COMPACT_NUM_FMT.format(n)}</strong>
+        </span>
+      ))}
+    </div>
+  );
+}
 
 export const ProjectCard = memo(function ProjectCard({
   project,
@@ -312,6 +339,7 @@ export const ProjectCard = memo(function ProjectCard({
               {project.title}
             </button>
           </h3>
+          {project.editorialRecommended ? <span className="discovery-type">编辑推荐</span> : null}
           {layout === "list" && project.versionLabel ? (
             <span className="list-version-pill">v{project.versionLabel.replace(/^v/i, "")}</span>
           ) : null}
@@ -359,23 +387,7 @@ export const ProjectCard = memo(function ProjectCard({
               {project.entries.start > 0 ? ` · 开局 ${project.entries.start}` : ""}
             </span>
           ) : null}
-          <div className="card-stat-group">
-            <span title={`下载 ${FULL_NUM_FMT.format(project.counts.downloads)}`}>
-              <Download className="card-stat-icon" aria-hidden="true" />
-              <span className="sr-only">下载</span>
-              <strong>{COMPACT_NUM_FMT.format(project.counts.downloads)}</strong>
-            </span>
-            <span title={`点赞 ${FULL_NUM_FMT.format(project.counts.likes)}`}>
-              <ThumbsUp className="card-stat-icon" aria-hidden="true" />
-              <span className="sr-only">点赞</span>
-              <strong>{COMPACT_NUM_FMT.format(project.counts.likes)}</strong>
-            </span>
-            <span title={`订阅 ${FULL_NUM_FMT.format(project.counts.subscriptions)}`}>
-              <Bookmark className="card-stat-icon" aria-hidden="true" />
-              <span className="sr-only">订阅</span>
-              <strong>{COMPACT_NUM_FMT.format(project.counts.subscriptions)}</strong>
-            </span>
-          </div>
+          <CardStatGroup counts={project.counts} />
           {layout === "cards" ? (
             <time
               className="card-date-chip card-date-published"

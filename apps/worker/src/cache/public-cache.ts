@@ -60,6 +60,7 @@ const PROJECT_LIST_PARAMETERS: Record<string, true> = {
   period: true,
   projectType: true,
   includeContained: true,
+  onlyRecommended: true,
   authorId: true,
   collectionId: true,
   tag: true,
@@ -126,6 +127,7 @@ function canonicalProjectList(source: URLSearchParams): { search: URLSearchParam
   if (cursor) query.set("cursor", cursor);
   for (const type of parsed.data.projectType) query.append("projectType", type);
   if (parsed.data.includeContained) query.set("includeContained", "true");
+  if (parsed.data.onlyRecommended) query.set("onlyRecommended", "true");
   if (parsed.data.authorId) query.set("authorId", parsed.data.authorId);
   if (parsed.data.collectionId) query.set("collectionId", parsed.data.collectionId);
   for (const tag of parsed.data.tag) query.append("tag", tag);

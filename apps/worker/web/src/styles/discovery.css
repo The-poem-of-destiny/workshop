@@ -168,6 +168,9 @@
   background: rgba(255, 255, 255, 0.05);
   color: var(--text);
 }
+.discovery-directory-item[data-editorial="true"] {
+  border-left-color: var(--accent);
+}
 .discovery-directory-item[aria-selected="true"] {
   border-color: rgba(207, 169, 110, 0.45);
   background: rgba(207, 169, 110, 0.12);
@@ -289,8 +292,9 @@
 }
 .discovery-meta-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 6px 8px;
 }
 .discovery-type {
   padding: 1px 7px;
@@ -299,6 +303,10 @@
   color: var(--accent-strong);
   font-size: 11px;
   font-weight: 560;
+}
+.discovery-pool:not([data-pool="recommended"]) {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--muted);
 }
 .discovery-type[data-type="角色"] {
   background: #312409;

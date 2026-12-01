@@ -50,6 +50,7 @@ export const meResponseSchema = z.object({
     globalName: z.string().nullable(),
     avatarUrl: z.string().nullable(),
     role: roleSchema,
+    isFeaturedCreator: z.boolean().optional(),
   }),
   policy: userPolicyStateSchema,
 });

@@ -124,8 +124,8 @@ def create_current_snapshot(path, migrations=MIGRATIONS):
             INSERT INTO recommendation_batch_activations VALUES ('batch',
                 '[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]','2026-01-02',NULL);
             INSERT INTO recommendation_batch_eligibility VALUES ('batch','p','vp',NULL);
-            INSERT INTO recommendations VALUES ('curated','reviewer','p','vp','Keep curated history',
-                '2026-01-02','2026-01-03');
+            INSERT INTO recommendations (id,curator_id,project_id,project_version_id,comment,created_at,updated_at)
+                VALUES ('curated','reviewer','p','vp','Keep curated history','2026-01-02','2026-01-03');
             INSERT INTO audit_events VALUES ('audit','submission.approved','submission','approved','reviewer',
                 '{"kept":"verbatim old taxonomy words: 扩展 and 系统"}','2026-01-02');
             INSERT INTO sessions VALUES ('synthetic-session','author',4,'2026-01-01','2026-01-02','2027-01-01',NULL);
@@ -206,10 +206,16 @@ class SourceReconciliationTest(unittest.TestCase):
             "comment_text": "Original private note", "created_at": "t1", "updated_at": "t2"}]
         self.tables["project_versions"] = [{"id": REVISION, "project_id": "p1", "version_no": 1, "created_by": "u1", "created_at": "t1", "title": "Example", "description": "Description", "project_type": "角色", "included_types": "[]", "tags": "[]", "entry_index": taxonomy.stable({"schemaVersion": 1, "entries": []}), "worldbook_count": 0, "regex_count": 0, "manifest_hash": hashlib.sha256(b"").hexdigest(), "cover_position_x": 50, "cover_position_y": 50, "cover_zoom": 1}]
         self.tables["audit_events"] = [{"id": AUDIT_ID, "action": "legacy.admin_added", "target_type": "project", "target_id": "p1", "actor_id": "u1", "detail": '{"legacyActorId":"u1","legacyActorName":"synthetic","legacyDetail":"details","legacyTargetId":"p1","sourceTable":"admin_action_logs"}', "created_at": "t1"}]
-        self.tables["recommendations"] = [{"id": RECOMMENDATION_ID, "curator_id": "u1", "project_id": "p1", "project_version_id": REVISION, "comment": "recommended", "created_at": "t1", "updated_at": "t2"}]
+        self.tables["recommendations"] = []
         self.data = {"format": "workshop-full-migration-preparation-v1", "tables": self.tables,
-                     "diagnostics": [], "omissions": [{"table": "projects", "source": {"id": "p1"},
-                     "reason": "source revision has no content asset"}], "objects": []}
+                     "diagnostics": [], "omissions": [
+                         {"table": "projects", "source": {"id": "p1"},
+                          "reason": "source revision has no content asset"},
+                         {"table": "devteam_recommendations",
+                          "source": {"project_id": "p1", "curator_id": "u1", "comment_text": "recommended",
+                                     "reaction_label": "good", "created_at": "t1", "updated_at": "t2"},
+                          "reason": "legacy recommendations excluded from migration; source backup retained"},
+                     ], "objects": []}
         self.data["omissions"].extend({"table": table, "source": row,
             "reason": "reference baseline feature removed (R-18); source backup retained"}
             for table, row in (
@@ -472,7 +478,7 @@ class SourceReconciliationTest(unittest.TestCase):
         result, report = self.run_source()
         self.assertEqual(result.returncode, 0, (result.stderr, report))
         self.assertTrue(report["ok"])
-        for table, field in (("audit_events", "action"), ("recommendations", "comment"),
+        for table, field in (("audit_events", "action"),
                              ("project_unversioned_notes", "comment_text")):
             for mutation in ("missing", "altered"):
                 with self.subTest(table=table, mutation=mutation):
