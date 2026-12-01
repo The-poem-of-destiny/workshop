@@ -6,6 +6,16 @@ import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 
 type Interaction = InteractionStateItem;
 
+function RecommendationExpiryHint({ expiresAt, isStaff }: { expiresAt?: string | null; isStaff: boolean }) {
+  if (!expiresAt) return null;
+  if (Date.parse(expiresAt) > Date.now()) {
+    return <p className="hint">有效期至 {expiresAt.slice(0, 10)}（改评语不延长期限）</p>;
+  }
+  return isStaff ? (
+    <p className="hint">此编辑推荐已过期，仅保留为历史推荐语（修改评语不会重新进入编辑推荐池）。</p>
+  ) : null;
+}
+
 export function ProjectCommunity({
   project,
   discordThreadUrl,
@@ -90,13 +100,13 @@ export function ProjectCommunity({
     setRecommendationSaving(true);
     setRecommendationStatus(null);
     setRecommendationError(null);
-    const hasRec = Boolean(interaction.recommendation);
+    const needsDuration = isStaff && (!interaction.recommendation || !interaction.recommendation.expiresAt);
     void api
       .playerRecommendation(
         project.id,
         {
           projectVersionId,
-          ...(remove ? {} : { comment, ...(isStaff && !hasRec ? { durationDays } : {}) }),
+          ...(remove ? {} : { comment, ...(needsDuration ? { durationDays } : {}) }),
         },
         remove,
       )
@@ -121,13 +131,13 @@ export function ProjectCommunity({
       .catch((reason) => {
         if (reason instanceof ApiError) {
           const detailReason = (reason.details as { reason?: string } | undefined)?.reason;
-          if (reason.status === 400 || reason.status === 409 || detailReason === "self_recommendation") {
-            setRecommendationError(reason.message);
-            return;
-          }
-          if (reason.status === 403) {
+          if (reason.status === 403 && detailReason === "subscription_required") {
             setInteraction((value) => (value ? { ...value, subscribed: false, recommendationEligible: false } : value));
             setRecommendationError("订阅作品后即可撰写或更新本版推荐。");
+            return;
+          }
+          if (reason.status === 400 || reason.status === 403 || reason.status === 409) {
+            setRecommendationError(reason.message);
             return;
           }
         }
@@ -256,7 +266,9 @@ export function ProjectCommunity({
           {!interaction?.recommendationEligible ? (
             <p className="hint">{isAuthor ? "不能推荐自己的项目。" : "订阅作品后即可推荐当前版本。"}</p>
           ) : null}
-          {isStaff && !interaction?.recommendation && interaction?.recommendationEligible ? (
+          {isStaff &&
+          (!interaction?.recommendation || !interaction.recommendation.expiresAt) &&
+          interaction?.recommendationEligible ? (
             <label className="rating-comment">
               <span>有效期</span>
               <select
@@ -269,9 +281,7 @@ export function ProjectCommunity({
               </select>
             </label>
           ) : null}
-          {interaction?.recommendation?.expiresAt && Date.parse(interaction.recommendation.expiresAt) > Date.now() ? (
-            <p className="hint">有效期至 {interaction.recommendation.expiresAt.slice(0, 10)}（改评语不延长期限）</p>
-          ) : null}
+          <RecommendationExpiryHint expiresAt={interaction?.recommendation?.expiresAt} isStaff={isStaff} />
           <label className="rating-comment">
             <span>{isStaff ? "推荐语（必填）" : "公开推荐说明（可选）"}</span>
             <textarea

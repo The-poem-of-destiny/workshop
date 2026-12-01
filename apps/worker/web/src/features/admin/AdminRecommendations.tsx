@@ -155,7 +155,7 @@ export function AdminRecommendations({
           <button
             type="button"
             className="primary"
-            disabled={recBusy}
+            disabled={recBusy || !comment.trim()}
             onClick={() => void saveRecommendation(durationDays)}
           >
             {recBusy ? "保存中…" : "保存精选"}

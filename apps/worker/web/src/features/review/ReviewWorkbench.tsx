@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { api, formatUserError, type MyRecommendationsResponse } from "../../api";
 import { ReviewDecisionDialog } from "./ReviewDecisionDialog";
 import { ReviewEvidence } from "./ReviewEvidence";
@@ -21,10 +21,14 @@ export function ReviewWorkbench({
 }) {
   const [myRecs, setMyRecs] = useState<MyRecommendationsResponse | null>(null);
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
-  const loadMyRecs = () => {
-    void api.myRecommendations().then(setMyRecs, () => {});
-  };
-  useEffect(loadMyRecs, []);
+  const loadMyRecs = useEffectEvent(() => {
+    void api
+      .myRecommendations()
+      .then(setMyRecs, (reason) => onError(`加载我的编辑推荐失败：${formatUserError(reason)}`));
+  });
+  useEffect(() => {
+    loadMyRecs();
+  }, []);
   const withdrawRec = (item: MyRecommendationsResponse["items"][number]) => {
     if (withdrawingId) return;
     setWithdrawingId(item.id);

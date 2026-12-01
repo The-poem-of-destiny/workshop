@@ -536,4 +536,54 @@ it("enforces editorial recommendation rules, reviewer 5-project quota, self-rec 
   const itemP = disc.items.find((item) => item.id === "p");
   expect(itemP?.pool).toBe("recommended");
   expect(itemP?.recommendations.map((rec) => rec.tier)).toEqual(["editorial", "creator", "player"]);
+
+  // Expired editorial rec: editing at 5/5 active slots succeeds without renewing expires_at
+  await createUser("author-7", "member");
+  await createProject("p7", "v7", "author-7");
+  const expiredIso = new Date(baseMs - 86_400_000).toISOString();
+  await bindings.DB.prepare(
+    "INSERT INTO recommendations(id,curator_id,project_id,project_version_id,comment,expires_at,created_at,updated_at) VALUES('exp-ed','reviewer','p7','v7','old editorial',?,?,?)",
+  )
+    .bind(expiredIso, expiredIso, expiredIso)
+    .run();
+  const editExpired = await SELF.fetch("https://workshop.test/api/v1/recommendations/p7", {
+    method: "PUT",
+    headers: { authorization: "Bearer reviewer", "content-type": "application/json" },
+    body: JSON.stringify({ projectVersionId: "v7", comment: "revised expired editorial", durationDays: 30 }),
+  });
+  expect(editExpired.status).toBe(200);
+  const editExpiredBody = (await editExpired.json()) as { expiresAt: string };
+  expect(editExpiredBody.expiresAt).toBe(expiredIso);
+
+  // Pre-promotion member rec (expires_at IS NULL): blocked at 5/5 active slots, upgrades once slot is freed
+  await bindings.DB.prepare(
+    "INSERT INTO recommendations(id,curator_id,project_id,project_version_id,comment,expires_at,created_at,updated_at) VALUES('pre-promo','reviewer','p6','v6','member rec before promotion',NULL,?,?)",
+  )
+    .bind(expiredIso, expiredIso)
+    .run();
+  const upgradeBlocked = await SELF.fetch("https://workshop.test/api/v1/recommendations/p6", {
+    method: "PUT",
+    headers: { authorization: "Bearer reviewer", "content-type": "application/json" },
+    body: JSON.stringify({ projectVersionId: "v6", comment: "upgrade to editorial", durationDays: 14 }),
+  });
+  expect(upgradeBlocked.status).toBe(409);
+
+  // Free one active slot by withdrawing p5, then upgrade p6 succeeds and sets expires_at + refreshes created_at
+  const withdrawP5 = await SELF.fetch("https://workshop.test/api/v1/recommendations/p5", {
+    method: "DELETE",
+    headers: { authorization: "Bearer reviewer", "content-type": "application/json" },
+    body: JSON.stringify({ projectVersionId: "v5" }),
+  });
+  expect(withdrawP5.status).toBe(200);
+  const upgraded = await SELF.fetch("https://workshop.test/api/v1/recommendations/p6", {
+    method: "PUT",
+    headers: { authorization: "Bearer reviewer", "content-type": "application/json" },
+    body: JSON.stringify({ projectVersionId: "v6", comment: "upgrade to editorial", durationDays: 14 }),
+  });
+  expect(upgraded.status).toBe(200);
+  const upgradedRow = await bindings.DB.prepare(
+    "SELECT created_at, expires_at FROM recommendations WHERE id = 'pre-promo'",
+  ).first<{ created_at: string; expires_at: string }>();
+  expect(Date.parse(upgradedRow!.created_at)).toBe(baseMs + 5 * 86_400_000);
+  expect(Date.parse(upgradedRow!.expires_at)).toBe(baseMs + (5 + 14) * 86_400_000);
 });

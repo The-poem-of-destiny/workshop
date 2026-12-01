@@ -29,15 +29,23 @@ export async function updateAdminRecommendation(
   }
   if (actorRole === "reviewer") {
     qualificationParts.push(`(
-      SELECT COUNT(*) FROM recommendations r2
-      JOIN projects p2 ON p2.id = r2.project_id AND p2.published_version_id = r2.project_version_id
-      WHERE r2.curator_id = u.id
-        AND p2.visibility = 'public' AND p2.deleted_at IS NULL
-        AND p2.author_id <> u.id
-        AND trim(r2.comment) <> ''
-        AND r2.expires_at IS NOT NULL AND r2.expires_at > ?
-        AND r2.project_version_id <> p.published_version_id
-    ) < ${REVIEWER_EDITORIAL_RECOMMENDATION_LIMIT}`);
+      EXISTS (
+        SELECT 1 FROM recommendations cur
+        WHERE cur.curator_id = u.id
+          AND cur.project_version_id = p.published_version_id
+          AND cur.expires_at IS NOT NULL
+      )
+      OR (
+        SELECT COUNT(*) FROM recommendations r2
+        JOIN projects p2 ON p2.id = r2.project_id AND p2.published_version_id = r2.project_version_id
+        WHERE r2.curator_id = u.id
+          AND p2.visibility = 'public' AND p2.deleted_at IS NULL
+          AND p2.author_id <> u.id
+          AND trim(r2.comment) <> ''
+          AND r2.expires_at IS NOT NULL AND r2.expires_at > ?
+          AND r2.project_version_id <> p.published_version_id
+      ) < ${REVIEWER_EDITORIAL_RECOMMENDATION_LIMIT}
+    )`);
     qualificationBindings.push(now);
   }
   const qualification = ` AND ${qualificationParts.join(" AND ")}`;
@@ -67,8 +75,22 @@ export async function updateAdminRecommendation(
       .prepare(`INSERT INTO recommendations(id,curator_id,project_id,project_version_id,comment,expires_at,created_at,updated_at)
     SELECT ?,?,?,?, COALESCE(?,(SELECT comment FROM recommendations WHERE curator_id=? AND project_version_id=?),''),?,?,? FROM projects p JOIN users u ON u.id=?
     WHERE p.id=? AND p.published_version_id=? AND p.visibility='public' AND p.deleted_at IS NULL${qualification}
-    ON CONFLICT(curator_id,project_version_id) DO UPDATE SET comment=excluded.comment,
-      updated_at=CASE WHEN recommendations.comment=excluded.comment THEN recommendations.updated_at ELSE excluded.updated_at END`)
+    ON CONFLICT(curator_id,project_version_id) DO UPDATE SET
+      comment=excluded.comment,
+      expires_at=CASE
+        WHEN recommendations.expires_at IS NULL AND excluded.expires_at IS NOT NULL THEN excluded.expires_at
+        ELSE recommendations.expires_at
+      END,
+      created_at=CASE
+        WHEN recommendations.expires_at IS NULL AND excluded.expires_at IS NOT NULL THEN excluded.created_at
+        ELSE recommendations.created_at
+      END,
+      updated_at=CASE
+        WHEN recommendations.comment=excluded.comment
+          AND NOT (recommendations.expires_at IS NULL AND excluded.expires_at IS NOT NULL)
+        THEN recommendations.updated_at
+        ELSE excluded.updated_at
+      END`)
       .bind(
         id,
         actorId,
