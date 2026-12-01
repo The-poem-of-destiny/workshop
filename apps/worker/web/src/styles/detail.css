@@ -1125,12 +1125,12 @@ button.detail-badge:hover {
   color: #e4cc91;
 }
 
-.rating-star:hover:not(:disabled) {
-  background: rgba(190, 164, 125, 0.12);
-}
-
 .rating-star:disabled {
   opacity: 0.55;
+}
+
+.rating-star:hover:not(:disabled) {
+  background: rgba(190, 164, 125, 0.12);
 }
 
 .rating-summary {
@@ -1146,6 +1146,7 @@ button.detail-badge:hover {
   margin: 0;
 }
 
+/* biome-ignore lint/style/noDescendingSpecificity: Rating labels live in the summary rail, outside the taxonomy strip; the included-types first-child label cannot be a rating-comment child. */
 .rating-comment > span {
   color: var(--muted);
   font-size: 12.5px;

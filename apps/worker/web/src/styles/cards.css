@@ -488,6 +488,7 @@
   align-items: center;
   gap: 10px;
 }
+/* biome-ignore lint/style/noDescendingSpecificity: Count-overlay and byline spans are outside the footer signals; their flex-shrink/truncation rules do not override signal alignment. */
 .card-signals span {
   display: inline-flex;
   align-items: center;
@@ -516,6 +517,7 @@
   margin-top: auto;
   padding-top: 2px;
 }
+/* biome-ignore lint/style/noDescendingSpecificity: Tags are separate from the count overlay and byline; these badge decorations do not override their flex-shrink/truncation rules. */
 .tags span,
 .project-type-tag {
   padding: 2px 7px;

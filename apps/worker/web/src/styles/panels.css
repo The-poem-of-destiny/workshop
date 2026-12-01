@@ -4,9 +4,6 @@
   align-items: start;
   gap: 12px;
 }
-.workspace > .panel:first-child {
-  grid-row: span 2;
-}
 .panel {
   min-width: 0;
   padding: 15px;
@@ -14,6 +11,9 @@
   border-radius: 8px;
   background: var(--surface);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+.workspace > .panel:first-child {
+  grid-row: span 2;
 }
 .panel-heading {
   display: flex;
@@ -76,7 +76,8 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
-:where(.panel) label:not(.included-type-option):not(.collection-check-row):not(.file-button):not(.cover-zoom-slider) {
+:where(.panel)
+  label:where(:not(.included-type-option):not(.collection-check-row):not(.file-button):not(.cover-zoom-slider)) {
   display: grid;
   gap: 5px;
   margin: 10px 0;
@@ -98,12 +99,6 @@
   min-height: 34px;
   padding: 6px 8px;
 }
-.panel textarea {
-  min-height: 88px;
-  padding: 8px;
-  line-height: 1.5;
-  resize: vertical;
-}
 .file-button {
   position: relative;
   display: inline-flex;
@@ -116,6 +111,12 @@
   height: 1px;
   opacity: 0;
   pointer-events: none;
+}
+.panel textarea {
+  min-height: 88px;
+  padding: 8px;
+  line-height: 1.5;
+  resize: vertical;
 }
 .review-detail dl {
   display: grid;

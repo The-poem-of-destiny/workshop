@@ -1,9 +1,6 @@
 .admin-tools {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.admin-tools > .panel:first-child {
-  grid-row: span 2;
-}
 .member-row {
   display: flex;
   min-width: 0;
@@ -179,6 +176,7 @@
   border-top: 1px solid var(--border);
 }
 
+/* biome-ignore lint/style/noDescendingSpecificity: Index navigation and recommendation actions render in separate admin views. */
 .management-index-links > button {
   display: grid;
   gap: 8px;
@@ -224,6 +222,9 @@
 
 .management-sections > .panel {
   box-shadow: none;
+}
+.admin-tools > .panel:first-child {
+  grid-row: span 2;
 }
 
 .management-sections .audit-event pre {

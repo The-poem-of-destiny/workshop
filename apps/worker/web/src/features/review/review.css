@@ -56,21 +56,18 @@
     color var(--motion-duration, 120ms) ease;
 }
 
-.review-button:hover:not(:disabled),
-.review-button:focus-visible {
-  border-color: var(--accent);
+.review-button:disabled {
+  opacity: 0.55;
 }
 
-.review-button:focus-visible,
-.review-queue-item:focus-visible,
-.review-load-more:focus-visible,
-.review-findings summary:focus-visible {
+.review-button:focus-visible {
+  border-color: var(--accent);
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-.review-button:disabled {
-  opacity: 0.55;
+.review-button:hover:not(:disabled) {
+  border-color: var(--accent);
 }
 
 .review-button-primary {
@@ -147,6 +144,14 @@
   width: min(420px, 100%);
   height: 36px;
   padding: 7px 10px;
+}
+
+.review-reason textarea {
+  width: 100%;
+  min-height: 90px;
+  padding: 9px 10px;
+  resize: vertical;
+  line-height: 1.5;
 }
 
 .review-search input::placeholder,
@@ -241,6 +246,11 @@
   text-align: left;
 }
 
+.review-queue-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .review-queue-item:hover {
   background: rgba(255, 255, 255, 0.035);
 }
@@ -322,6 +332,11 @@
   background: transparent;
   color: var(--muted);
   font-size: 13px;
+}
+
+.review-load-more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .review-load-more:hover:not(:disabled) {
@@ -598,14 +613,6 @@
   color: var(--muted);
   font-size: 13px;
   font-weight: 600;
-}
-
-.review-reason textarea {
-  width: 100%;
-  min-height: 90px;
-  padding: 9px 10px;
-  resize: vertical;
-  line-height: 1.5;
 }
 
 .review-reason small {
@@ -1446,8 +1453,13 @@
   padding: 10px 0;
   overflow-wrap: anywhere;
 }
-.review-task-dialog summary:focus-visible {
+.review-task-dialog summary:focus-visible,
+.review-findings summary:focus-visible {
   outline: 2px solid var(--accent);
+}
+
+.review-findings summary:focus-visible {
+  outline-offset: 2px;
 }
 .review-comparison-head,
 .review-comparison-values {
