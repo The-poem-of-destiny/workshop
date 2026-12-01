@@ -123,7 +123,11 @@ export function ProjectDangerZone({
       <ConfirmDialog
         open={deleteOpen}
         title="永久删除项目"
-        description={`此操作不可在界面撤销。如果只是想暂时隐藏作品，请取消并使用上方的「设为仅自己可见」。若确定永久删除，请在下方输入完整项目标题：`}
+        description={
+          canAuthor
+            ? "此操作不可在界面撤销。如果只是想暂时隐藏作品，请取消并使用上方的「设为仅自己可见」。若确定永久删除，请在下方输入完整项目标题："
+            : "此操作不可在界面撤销。若确定永久删除此项目，请在下方输入完整项目标题："
+        }
         confirmLabel="确认永久删除"
         danger
         busy={busy}

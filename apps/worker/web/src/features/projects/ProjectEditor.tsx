@@ -209,6 +209,7 @@ export function ProjectEditor({
           />
 
           <ProjectVisualsSection
+            canAuthor={canAuthor}
             projectId={entry.project.id}
             rowVersion={rowVersion}
             busy={busy}
