@@ -31,6 +31,7 @@ import type {
   ProjectDetail,
   ProjectGalleryResponse,
   ProjectListResponse,
+  ProjectPeriod,
   ProjectPreview,
   ProjectPreviewKind,
   ProjectSummary,
@@ -87,6 +88,7 @@ export type {
   ProjectDetail,
   ProjectGalleryResponse,
   ProjectListResponse,
+  ProjectPeriod,
   ProjectPreview,
   ProjectPreviewKind,
   ProjectSummary,
@@ -193,7 +195,7 @@ export const api = {
   projects: (params: {
     search?: string;
     sort?: string;
-    period?: "all" | "7d" | "30d" | "90d";
+    period?: ProjectPeriod;
     cursor?: string;
     limit?: number;
     projectTypes?: readonly ProjectType[];
@@ -210,7 +212,7 @@ export const api = {
     if (params.limit !== undefined && params.limit !== 25) query.set("limit", String(params.limit));
     if (params.search?.trim()) query.set("search", params.search.trim());
     if (params.sort && params.sort !== "published") query.set("sort", params.sort);
-    if (params.period && params.period !== "30d" && (params.sort === "likes" || params.sort === "downloads")) {
+    if (params.period && params.period !== "7d" && (params.sort === "likes" || params.sort === "downloads")) {
       query.set("period", params.period);
     }
     if (params.cursor) query.set("cursor", params.cursor);

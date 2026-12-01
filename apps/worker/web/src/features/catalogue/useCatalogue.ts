@@ -1,12 +1,12 @@
 import type { ProjectType } from "@workshop/domain";
 import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from "react";
-import { ApiError, api, type ProjectSummary } from "../../api";
+import { ApiError, api, type ProjectPeriod, type ProjectSummary } from "../../api";
 import type { HomeLoadState } from "../../shell/useWorkshopHome";
 import { type CatalogueFilters, type CatalogueSort, useCatalogueFilters } from "./useCatalogueFilters";
 
 export interface CatalogueState extends CatalogueFilters {
   total: number;
-  period: "all" | "7d" | "30d" | "90d";
+  period: ProjectPeriod;
   setPeriod: Dispatch<SetStateAction<CatalogueState["period"]>>;
   pageTags: string[];
   listLoading: boolean;
@@ -31,7 +31,7 @@ export function useCatalogue({
   home: HomeLoadState;
 }): CatalogueState {
   const [listRetry, setListRetry] = useState(0);
-  const [period, setPeriod] = useState<"all" | "7d" | "30d" | "90d">("30d");
+  const [period, setPeriod] = useState<ProjectPeriod>("7d");
   const filters = useCatalogueFilters();
   const { search, sort, projectTypes, includeContained, author, collection, tags } = filters;
   const effectivePeriod = sort === "downloads" || sort === "likes" ? period : "all";
@@ -149,7 +149,7 @@ function useCatalogueProjects({
   setPaging: Dispatch<SetStateAction<CataloguePaging>>;
   search: string;
   sort: CatalogueSort;
-  effectivePeriod: "all" | "7d" | "30d" | "90d";
+  effectivePeriod: ProjectPeriod;
   projectTypes: readonly ProjectType[];
   includeContained: boolean;
   author: { id: string; name: string } | null;

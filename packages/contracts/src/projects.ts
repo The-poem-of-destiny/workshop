@@ -38,7 +38,9 @@ export const projectTagsSchema = z
 
 export const projectSortSchema = z.enum(["updated", "published", "downloads", "likes"]);
 
-export const projectPeriodSchema = z.enum(["all", "7d", "30d", "90d"]);
+export const projectPeriodSchema = z.enum(["all", "7d", "15d", "30d", "90d"]);
+export type ProjectPeriod = z.infer<typeof projectPeriodSchema>;
+export const DEFAULT_PROJECT_PERIOD: ProjectPeriod = "7d";
 
 export const projectSummarySchema = z.object({
   id: z.string(),
@@ -152,7 +154,7 @@ export const projectListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(25),
   cursor: z.string().max(2048).optional(),
   sort: projectSortSchema.default("published"),
-  // UTC rolling window for likes/downloads; omitted means 30 days.
+  // UTC rolling window for likes/downloads; omitted means 7 days.
   // Like windows sum transitions (including unlikes of older likes), not active likes.
   period: projectPeriodSchema.optional(),
   projectType: z

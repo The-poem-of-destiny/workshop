@@ -1,4 +1,5 @@
 import {
+  DEFAULT_PROJECT_PERIOD,
   type ProjectDetail,
   type ProjectListQuery,
   type ProjectSummary,
@@ -190,7 +191,7 @@ function cursorScope(query: ProjectListQuery): Promise<string> {
   return sha256Hex(
     JSON.stringify([
       query.sort,
-      query.sort === "likes" || query.sort === "downloads" ? (query.period ?? "30d") : "all",
+      query.sort === "likes" || query.sort === "downloads" ? (query.period ?? DEFAULT_PROJECT_PERIOD) : "all",
       query.projectType,
       query.includeContained,
       query.authorId ?? null,
@@ -321,7 +322,7 @@ export async function listPublishedProjects(
   const cursor = decodeCursor(query.cursor, query, scope);
   if (query.cursor && !cursor) throw new Error("Invalid catalog cursor");
   const asOf = cursor?.asOf ?? new Date().toISOString();
-  const period = query.period ?? "30d";
+  const period = query.period ?? DEFAULT_PROJECT_PERIOD;
   const periodic = period !== "all" && (query.sort === "likes" || query.sort === "downloads");
   const where = [PUBLIC_PROJECT];
   const search = query.search ? searchSource(query.search) : null;
