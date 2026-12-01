@@ -35,11 +35,13 @@ declare const SillyTavern: {
 };
 declare const getCurrentCharacterName: (() => string | null | undefined) | undefined;
 declare function getScriptId(): string;
-declare function getVariables(options: { type: "script"; script_id: string }): Record<string, unknown>;
+declare function getVariables(
+  options: { type: "script"; script_id: string } | { type: "character" },
+): Record<string, unknown>;
 declare function updateVariablesWith(
   updater: (variables: Record<string, unknown>) => Record<string, unknown>,
-  options: { type: "script"; script_id: string },
-): Promise<void>;
+  options: { type: "script"; script_id: string } | { type: "character" },
+): Record<string, unknown> | Promise<Record<string, unknown> | undefined>;
 declare function getCharWorldbookNames(scope: "current"): { primary: string | null; additional: string[] };
 declare function getWorldbookNames(): string[];
 declare function getWorldbook(name: string): Promise<WorkshopHostRow[]>;
@@ -63,4 +65,5 @@ declare const getScriptButtons: (() => { name: string; visible: boolean }[]) | u
 declare const replaceScriptButtons: ((buttons: { name: string; visible: boolean }[]) => void) | undefined;
 
 declare const __CW_CLIENT_VERSION__: string;
+declare const __CW_CLIENT_BUILD_TOKEN__: string;
 declare const __CW_DEFAULT_ORIGIN__: string;

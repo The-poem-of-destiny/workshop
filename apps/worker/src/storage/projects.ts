@@ -28,6 +28,7 @@ interface ProjectRow {
   tags: string;
   worldbook_count: number;
   regex_count: number;
+  start_count: number;
   schema_version: string | null;
   version_label: string | null;
   requirements: string | null;
@@ -52,7 +53,7 @@ const SELECT_PROJECT = `
     u.id AS author_id,
     COALESCE(u.global_name, u.username) AS author_name,
     u.avatar AS author_avatar,
-    r.tags, r.worldbook_count, r.regex_count,
+    r.tags, r.worldbook_count, r.regex_count, r.start_count,
     r.schema_version,
     r.version_label, r.requirements,
     r.cover_position_x, r.cover_position_y, r.cover_zoom,
@@ -142,6 +143,7 @@ function toSummary(row: ProjectRow, publicAssetsBaseUrl?: string): ProjectSummar
     entries: {
       worldbook: row.worldbook_count,
       regex: row.regex_count,
+      start: row.start_count,
     },
     schemaVersion: row.schema_version,
     discordThreadUrl: row.discord_thread_url,

@@ -1,4 +1,6 @@
 import type { InstallIntent, InstallPreview } from "@workshop/contracts/install";
+import { normalizeStartContentPack, type StartContentPack } from "@workshop/domain/start-pack";
+import { formatWorldbookEntryName } from "@workshop/domain/worldbook-format";
 import { projectRegex, projectWorldbook } from "./host-projection.js";
 import { capture, discover } from "./install-discovery.js";
 import {
@@ -13,6 +15,7 @@ import {
   type Row,
   type Snapshot,
   stable,
+  startDifferences,
 } from "./install-model.js";
 import { entryKey, regexEntries, worldbookEntries } from "./lib.js";
 import { indexProject, isIndex, readIndex, updateIndex, writeEntry } from "./workshop-yaml.js";
@@ -23,6 +26,12 @@ function incomingWorldbook(intent: InstallIntent, stamp: (key: string) => Row) {
       if (!isRow(row)) throw new Error("世界书条目字段格式错误");
       const item = copy(row);
       delete item.uid;
+      const formattedName = formatWorldbookEntryName(item, {
+        projectType: intent.project?.projectType,
+        projectTitle: intent.project?.title,
+      });
+      item.name = formattedName;
+      if ("comment" in item) item.comment = formattedName;
       if (typeof item.content === "string" && item.content.includes("poem-workshop-meta:")) {
         identity(item);
         item.content = item.content.replace(
@@ -65,10 +74,21 @@ function incomingRegex(host: InstallHost, intent: InstallIntent) {
   return regex;
 }
 
+function incomingStart(intent: InstallIntent): StartContentPack | null {
+  if (!intent.files?.start) return null;
+  const raw: unknown = JSON.parse(intent.files.start);
+  const normalized = normalizeStartContentPack(raw, intent.project!.id);
+  if (normalized.openings.length + normalized.contents.length === 0) {
+    throw new Error("开局设定包没有有效条目");
+  }
+  return normalized;
+}
+
 function incoming(host: InstallHost, intent: InstallIntent, old: Group | null | undefined, instanceId: string) {
   const project = intent.project;
   let book: Row[] = [];
   let regex: Row[] = [];
+  let start: StartContentPack | null = null;
   const stamp = (key: string) => ({
     cw_instance_id: instanceId,
     cw_project_id: project!.id,
@@ -78,14 +98,16 @@ function incoming(host: InstallHost, intent: InstallIntent, old: Group | null | 
   if (intent.action === "migrate") {
     book = copy(old!.book).map((row) => writeEntry(row, identity(row)!));
     regex = copy(old!.regex);
+    start = copy(old!.start ?? null);
   }
   if (["install", "update"].includes(intent.action)) {
     book = incomingWorldbook(intent, stamp);
     regex = incomingRegex(host, intent);
+    start = incomingStart(intent);
   }
   book = book.map((row) => projectWorldbook(row));
   regex = regex.map((row) => projectRegex(row));
-  return { book, regex };
+  return { book, regex, start };
 }
 
 function validateIntent(intent: InstallIntent, snapshot: Snapshot, old: Group | null | undefined) {
@@ -99,7 +121,10 @@ function validateIntent(intent: InstallIntent, snapshot: Snapshot, old: Group | 
   const project = intent.project;
   if (
     ["install", "update"].includes(intent.action) &&
-    (!project?.id || !project.version || !intent.files || (!intent.files.worldbook && !intent.files.regex))
+    (!project?.id ||
+      !project.version ||
+      !intent.files ||
+      (!intent.files.worldbook && !intent.files.regex && !intent.files.start))
   )
     throw new Error("安装数据不完整");
   if (old && project && old.instance.projectId !== project.id) throw new Error("项目与实例不匹配");
@@ -127,7 +152,8 @@ function resolveTarget(
   }
   return {
     worldbook: intent.files?.worldbook ? (intent.targetWorldbook ?? old?.instance.location.worldbook ?? null) : null,
-    character: intent.files?.regex ? (old?.instance.location.character ?? snapshot.character) : null,
+    character:
+      intent.files?.regex || intent.files?.start ? (old?.instance.location.character ?? snapshot.character) : null,
   };
 }
 
@@ -138,8 +164,9 @@ function validateTarget(
   old: Group | null | undefined,
   target: InstallPreview["target"],
 ) {
+  const usesCharacter = Boolean(intent.files?.regex || intent.files?.start);
   if (intent.files?.worldbook && !target.worldbook) throw new Error("请选择或新建世界书");
-  if (intent.files?.regex && !snapshot.character) throw new Error("无法确认当前角色身份");
+  if (usesCharacter && !snapshot.character) throw new Error("无法确认当前角色身份");
   if (target.worldbook && !snapshot.names.includes(target.worldbook) && !intent.createWorldbook)
     throw new Error("目标世界书不存在");
   if (target.worldbook && snapshot.failures.some((f) => f.location === target.worldbook))
@@ -151,7 +178,7 @@ function validateTarget(
   if (
     (target.worldbook && found.ambiguousBooks.has(target.worldbook)) ||
     (sourceBook && found.ambiguousBooks.has(sourceBook)) ||
-    ((old?.instance.location.character || intent.files?.regex) && found.ambiguousCharacter)
+    ((old?.instance.location.character || usesCharacter) && found.ambiguousCharacter)
   )
     throw new Error("操作位置含身份存疑内容，请先手动卸载并重新下载");
 }
@@ -197,7 +224,7 @@ export async function preparePlan(host: InstallHost, intent: InstallIntent): Pro
   const instanceId = old?.instance.instanceId ?? host.uuid();
   const target = resolveTarget(intent, snapshot, old);
   validateTarget(intent, snapshot, found, old, target);
-  let { book, regex } = incoming(host, intent, old, instanceId);
+  let { book, regex, start } = incoming(host, intent, old, instanceId);
   const bookKeys = book.map((row) => identity(row)?.key);
   if (bookKeys.some((key) => !key)) throw new Error("世界书条目缺少有效身份");
   if (new Set(bookKeys).size !== book.length) throw new Error("世界书条目身份重复");
@@ -216,6 +243,14 @@ export async function preparePlan(host: InstallHost, intent: InstallIntent): Pro
     )
   )
     throw new Error("目标世界书已包含此项目实例");
+  if (
+    start &&
+    found.scan.instances.some(
+      (i) =>
+        i.instanceId !== instanceId && i.projectId === (project?.id ?? old?.instance.projectId) && i.startCount > 0,
+    )
+  )
+    throw new Error("当前角色已安装此项目的开局设定，请直接更新现有实例");
   if (book.length && target.worldbook) {
     const targetRows = snapshot.books.get(target.worldbook) ?? [];
     const maxUid = Math.max(
@@ -228,9 +263,17 @@ export async function preparePlan(host: InstallHost, intent: InstallIntent): Pro
   const baseline = snapshot.records[instanceId]?.baseline;
   const playerChanges =
     baseline && old
-      ? [...differences("worldbook", baseline.book, old.book), ...differences("regex", baseline.regex, old.regex)]
+      ? [
+          ...differences("worldbook", baseline.book, old.book),
+          ...differences("regex", baseline.regex, old.regex),
+          ...startDifferences(baseline.start ?? null, old.start),
+        ]
       : old
-        ? [...differences("worldbook", [], old.book), ...differences("regex", [], old.regex)]
+        ? [
+            ...differences("worldbook", [], old.book),
+            ...differences("regex", [], old.regex),
+            ...startDifferences(null, old.start),
+          ]
         : [];
   const source = old?.instance.location.worldbook;
   const touched = [...new Set([book.length ? target.worldbook : null, source].filter(Boolean))] as string[];
@@ -253,7 +296,8 @@ export async function preparePlan(host: InstallHost, intent: InstallIntent): Pro
       ...differences("worldbook", old?.book ?? [], book),
       ...registryChanges,
       ...differences("regex", old?.regex ?? [], regex),
+      ...startDifferences(old?.start ?? null, start),
     ],
   };
-  return { snapshot, old, book, regex, intent: copy(intent), result };
+  return { snapshot, old, book, regex, start, intent: copy(intent), result };
 }

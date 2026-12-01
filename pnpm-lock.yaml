@@ -27,6 +27,9 @@ importers:
       '@workshop/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@workshop/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       esbuild:
         specifier: 0.28.2
         version: 0.28.2

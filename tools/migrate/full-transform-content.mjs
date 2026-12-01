@@ -32,7 +32,11 @@ for (const asset of input) {
     if (!Buffer.from(text, "utf8").equals(bytes)) throw new Error("content is not UTF-8");
     const validation = validateProjectContentText(text, asset.kind);
     if (!validation.valid) {
-      if (validation.error === "世界书存在重复的条目标识" || validation.error === "正则存在重复的条目标识") {
+      if (
+        validation.error === "世界书存在重复的条目标识" ||
+        validation.error === "正则存在重复的条目标识" ||
+        validation.error === "开局设定存在重复的条目标识"
+      ) {
         throw new Error("duplicate entry keys");
       }
       throw new Error(validation.error);

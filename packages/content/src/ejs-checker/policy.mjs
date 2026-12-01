@@ -64,8 +64,32 @@ export function inspectAstPolicy(entry, parsed) {
     symbols = [],
     topVars = new Map(),
     reported = new Set();
-  if (entry.sourceType === "regex") return { findings, symbols };
   const content = String(entry.rawContent ?? entry.content ?? "");
+  if (entry.sourceType === "start") {
+    if (entry.hasEjs) {
+      findings.push({
+        ruleId: "L7",
+        severity: "high",
+        title: "开局设定包不允许嵌入 EJS 模板脚本（公约阻断）",
+        index: Math.max(0, content.indexOf("<%")),
+        detail: "开局设定属于结构化数据，不能包含 <% ... %> 模板代码；否则发送开局提示词时会被当作可执行脚本运行。",
+        suggestion: "请移除开局设定中的 <% ... %> 标记，仅保留纯文本；脚本逻辑请放入世界书条目。",
+      });
+    }
+    const htmlUnit = (parsed.units ?? []).find((unit) => unit.kind !== "ejs");
+    if (htmlUnit) {
+      findings.push({
+        ruleId: "L7",
+        severity: "high",
+        title: "开局设定包不允许嵌入可执行 HTML 脚本（公约阻断）",
+        index: htmlUnit.codeRanges?.[0]?.originalStart ?? 0,
+        detail: "开局设定字段中检测到 <script>、事件属性或 javascript: 链接。",
+        suggestion: "请移除开局设定中的内嵌脚本或事件属性，仅保留纯文本设定。",
+      });
+    }
+    return { findings, symbols };
+  }
+  if (entry.sourceType !== "worldbook") return { findings, symbols };
   const add = (ruleId, severity, title, index, detail, suggestion, extra) => {
     findings.push({ ruleId, severity, title, index, detail, suggestion, ...(extra ? { extra } : {}) });
   };
@@ -248,7 +272,7 @@ export function inspectSymbolCollisions(entries) {
   const map = new Map(),
     findings = [];
   for (const entry of entries) {
-    if (entry.sourceType === "regex") continue;
+    if (entry.sourceType !== "worldbook") continue;
     const seen = new Set();
     for (const symbol of entry.symbols ?? []) {
       const key = symbol.name + ":" + symbol.type;

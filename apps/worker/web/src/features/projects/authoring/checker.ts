@@ -1,5 +1,5 @@
 import { analyzeLocalProjectCode, type CheckerFile, type CheckerFinding, type CheckerReport } from "@workshop/content";
-import type { RegexAsset, WorldbookAsset } from "./preview";
+import type { RegexAsset, StartAsset, WorldbookAsset } from "./preview";
 
 type LocalGate = "pass" | "warn" | "block";
 export type FindingSeverity = CheckerFinding["severity"];
@@ -36,10 +36,15 @@ const GATE_LABELS: Record<LocalGate | "missing", string> = {
   missing: "未在本地检查",
 };
 
-function collectCheckerFiles(worldbook: WorldbookAsset | null, regexAssets: readonly RegexAsset[]): CheckerFile[] {
+function collectCheckerFiles(
+  worldbook: WorldbookAsset | null,
+  regexAssets: readonly RegexAsset[],
+  startAsset: StartAsset | null = null,
+): CheckerFile[] {
   const files: CheckerFile[] = [];
   if (worldbook) files.push({ fileName: worldbook.file.name, type: "worldbook", text: worldbook.text });
   for (const asset of regexAssets) files.push({ fileName: asset.file.name, type: "regex", text: asset.text });
+  if (startAsset) files.push({ fileName: startAsset.file.name, type: "start", text: startAsset.text });
   return files;
 }
 
@@ -63,8 +68,12 @@ function groupFindings(findings: readonly CheckerFinding[]): FindingGroup[] {
   return groups;
 }
 
-export function runLocalCheck(worldbook: WorldbookAsset | null, regexAssets: readonly RegexAsset[]): LocalCheck | null {
-  const files = collectCheckerFiles(worldbook, regexAssets);
+export function runLocalCheck(
+  worldbook: WorldbookAsset | null,
+  regexAssets: readonly RegexAsset[],
+  startAsset: StartAsset | null = null,
+): LocalCheck | null {
+  const files = collectCheckerFiles(worldbook, regexAssets, startAsset);
   if (files.length === 0) return null;
   const report = analyzeLocalProjectCode(files);
   const counts: Record<FindingSeverity, number> = { high: 0, warn: 0, hint: 0, info: 0 };
@@ -123,10 +132,29 @@ function appendRegexSources(
   }
 }
 
+function appendStartSource(
+  sources: PromptSource[],
+  seen: Set<string>,
+  startAsset: StartAsset | null,
+  book: string,
+  name: string,
+): boolean {
+  if (!startAsset || (book && book !== startAsset.file.name)) return false;
+  const entry = startAsset.entries.find((item) => item.name === name || item.name.includes(name));
+  if (!entry) return false;
+  const key = `${startAsset.file.name}\u0000${entry.name}`;
+  if (!seen.has(key)) {
+    seen.add(key);
+    sources.push({ label: entry.name, book: startAsset.file.name, language: "text", content: entry.content });
+  }
+  return true;
+}
+
 function promptSources(
   findings: readonly CheckerFinding[],
   worldbook: WorldbookAsset | null,
   regexAssets: readonly RegexAsset[],
+  startAsset: StartAsset | null = null,
 ): PromptSource[] {
   const sources: PromptSource[] = [];
   const seen = new Set<string>();
@@ -138,6 +166,7 @@ function promptSources(
     for (const name of names) {
       const book = finding.book.trim();
       if (appendWorldbookSource(sources, seen, worldbook, book, name)) continue;
+      if (appendStartSource(sources, seen, startAsset, book, name)) continue;
       appendRegexSources(sources, seen, regexAssets, book, name);
     }
   }
@@ -164,6 +193,7 @@ export function buildFixPrompt(
   findings: readonly CheckerFinding[],
   worldbook: WorldbookAsset | null,
   regexAssets: readonly RegexAsset[],
+  startAsset: StartAsset | null = null,
 ): string {
   if (findings.length === 0) return "本次本地检查没有发现需要修复的问题。";
   const issues = findings
@@ -178,7 +208,7 @@ export function buildFixPrompt(
       return lines.join("\n");
     })
     .join("\n");
-  const sources = promptSources(findings, worldbook, regexAssets);
+  const sources = promptSources(findings, worldbook, regexAssets, startAsset);
   const sourceBlocks = sources
     .map((source) => `### ${source.label}（${source.book}）\n\n\`\`\`${source.language}\n${source.content}\n\`\`\``)
     .join("\n\n");
@@ -207,8 +237,12 @@ export function buildReportMarkdown(
   check: LocalCheck,
   worldbook: WorldbookAsset | null,
   regexAssets: readonly RegexAsset[],
+  startAsset: StartAsset | null = null,
 ): string {
-  const fileNames = check.files.map((file) => `${file.fileName}（${file.type === "worldbook" ? "世界书" : "正则"}）`);
+  const fileNames = check.files.map(
+    (file) =>
+      `${file.fileName}（${file.type === "worldbook" ? "世界书" : file.type === "start" ? "开局设定" : "正则"}）`,
+  );
   const header = [
     "# 命定创意工坊提交前本地检查报告",
     "",
@@ -242,7 +276,7 @@ export function buildReportMarkdown(
     ...body,
     "## 给 AI 的修复提示",
     "",
-    buildFixPrompt(check.warnings, worldbook, regexAssets),
+    buildFixPrompt(check.warnings, worldbook, regexAssets, startAsset),
     "",
   ].join("\n");
 }

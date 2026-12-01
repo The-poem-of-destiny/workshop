@@ -37,7 +37,7 @@ async function seed() {
     INSERT INTO project_versions
       (id, project_id, version_no, title, description, project_type, included_types,
        tags, manifest_hash, created_by, created_at)
-    VALUES ('r1', 'p1', 1, 'Submitted title', 'Submitted description', '内容扩展', '["规则扩展"]',
+    VALUES ('r1', 'p1', 1, 'Submitted title', 'Submitted description', '内容扩展', '["玩法扩展"]',
       '["submitted"]', 'manifest-1', 'member', '${now}');
     UPDATE projects SET working_version_id = 'r1' WHERE id = 'p1';
     INSERT INTO assets (id, project_id, version_id, kind, r2_key, sha256, bytes, mime, created_at)
@@ -160,7 +160,7 @@ describe("admin review and publishing", () => {
       id: "r1",
       manifestHash: "manifest-1",
       projectType: "内容扩展",
-      includedTypes: ["规则扩展"],
+      includedTypes: ["玩法扩展"],
       searchTags: ["submitted"],
     });
     expect(body.assets).toEqual(
@@ -536,5 +536,45 @@ describe("admin review and publishing", () => {
       headers: { "content-type": "application/json" },
     });
     expect(lastOwner.status).toBe(409);
+  });
+
+  it("exposes start-pack submission evidence files and structured start diff", async () => {
+    const startPack = JSON.stringify({
+      format: "destiny-start-content",
+      schemaVersion: 1,
+      id: "cw:p1",
+      name: "[工坊] 审核设定包",
+      officialContentVersion: "1.0.0",
+      contents: [],
+      openings: [
+        {
+          id: "op-1",
+          name: "星落之子",
+          text: { value: "陨星坠落荒原。", mode: "required" },
+          character: {},
+          selections: [],
+        },
+      ],
+    });
+    await bindings.DB.prepare(`
+      INSERT INTO assets (id, project_id, version_id, kind, r2_key, sha256, bytes, mime, created_at)
+      VALUES ('a-start', 'p1', 'r1', 'start', 'projects/p1/r1/start.json', 'hash-start', ?, 'application/json', ?)
+    `)
+      .bind(new TextEncoder().encode(startPack).byteLength, now)
+      .run();
+    await bindings.R2.put("projects/p1/r1/start.json", startPack);
+
+    const fileRes = await request("/submissions/s1/files/start");
+    expect(fileRes.status).toBe(200);
+    await expect(fileRes.text()).resolves.toBe(startPack);
+
+    const diffRes = await request("/submissions/s1/diff");
+    expect(diffRes.status).toBe(200);
+    const diffBody = (await diffRes.json()) as {
+      start: { added: Array<{ entryKey: string; name: string }> };
+    };
+    expect(diffBody.start.added).toMatchObject([
+      { entryKey: "opening:op-1", name: "[工坊] 审核设定包 · 开局：星落之子" },
+    ]);
   });
 });

@@ -43,8 +43,34 @@ export function ProjectClassification({
         </select>
       </label>
       <p id={`${idPrefix}-classification-hint`} className="field-hint">
-        「系统核心」仅限陪伴玩家的命定核心作品；可额外勾选作品兼有的其他类型。
+        请按作品核心定位选择一项主要分类，可额外勾选兼有的其他类型。
       </p>
+      <details className="classification-guide">
+        <summary>查看六大分类边界说明</summary>
+        <ul>
+          <li>
+            <strong>系统核心</strong>：陪伴并主持整局游戏的「命定核心」主控作品。
+          </li>
+          <li>
+            <strong>角色</strong>：具体个体人物（NPC、同伴、宿敌）的人设与个人剧情。
+          </li>
+          <li>
+            <strong>内容扩展</strong>
+            ：向世界加入客观存在的事物、职业与故事——地区/地下城、国家/势力/组织、种族、职业与超凡流派、魔物生态、神明宗教、物品装备、社会产业设定及各类事件（配套施法、制作或局部状态机制服务于该特定设定本身时仍归入内容扩展）。
+          </li>
+          <li>
+            <strong>玩法扩展</strong>
+            ：改变整局游戏运转与判定的通用玩法子系统或全局机制规则（如抽卡系统、底层战斗/检定协议改版、通用生产/经营规则、全局时间/月历机制）。
+          </li>
+          <li>
+            <strong>体验优化</strong>
+            ：不增加新世界观剧情、不改核心规则，仅做视听美化、辅助面板/工具脚本或提示词纠偏补丁。
+          </li>
+          <li>
+            <strong>开局设定</strong>：由角色卡「自定义开局」导出的结构化开局包。
+          </li>
+        </ul>
+      </details>
       <fieldset className="included-types" disabled={disabled || !projectType}>
         <legend>包含的其他类型（可选）</legend>
         <div className="included-type-options">

@@ -123,10 +123,11 @@ function appendDiffLines(lines: string[], diff: SubmissionDiff): void {
     `- finding 基线：${diff.findingBaseline.available ? `${diff.findingBaseline.versionId} / ${diff.findingBaseline.submissionId}` : "无可用基线报告；新增不代表新引入问题"}`,
     "",
   );
-  for (const kind of ["worldbook", "regex"] as const) {
+  for (const kind of ["worldbook", "regex", "start"] as const) {
     const change = diff[kind];
+    const kindTitle = kind === "worldbook" ? "世界书" : kind === "regex" ? "正则" : "开局设定";
     lines.push(
-      `- ${kind === "worldbook" ? "世界书" : "正则"}：新增 ${change.added.length} · 修改 ${change.modified.length} · 删除 ${change.deleted.length} · 未变 ${change.unchanged}`,
+      `- ${kindTitle}：新增 ${change.added.length} · 修改 ${change.modified.length} · 删除 ${change.deleted.length} · 未变 ${change.unchanged}`,
     );
     for (const entries of [change.added, change.modified, change.deleted]) {
       for (const entry of entries) {

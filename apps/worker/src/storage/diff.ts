@@ -41,6 +41,7 @@ interface SubmissionDiff {
   metadata: { before: Record<string, unknown> | null; after: Record<string, unknown> };
   worldbook: KindDiff;
   regex: KindDiff;
+  start: KindDiff;
   cover: {
     changed: boolean;
     beforeSha256: string | null;
@@ -287,7 +288,7 @@ export async function getSubmissionDiff(
   const rows = await db
     .prepare(`
     SELECT version_id, kind, r2_key, sha256 FROM assets
-    WHERE version_id IN (?, ?) AND kind IN ('worldbook', 'regex', 'cover')
+    WHERE version_id IN (?, ?) AND kind IN ('worldbook', 'regex', 'start', 'cover')
   `)
     .bind(target.version_id, previousId ?? target.version_id)
     .all<AssetRow>();
@@ -310,11 +311,13 @@ export async function getSubmissionDiff(
     return object.text();
   }
 
-  const [worldbookBefore, worldbookAfter, regexBefore, regexAfter] = await Promise.all([
+  const [worldbookBefore, worldbookAfter, regexBefore, regexAfter, startBefore, startAfter] = await Promise.all([
     text(previous.get("worldbook")),
     text(current.get("worldbook")),
     text(previous.get("regex")),
     text(current.get("regex")),
+    text(previous.get("start")),
+    text(current.get("start")),
   ]);
 
   const coverBefore = previous.get("cover")?.sha256 ?? null;
@@ -332,6 +335,7 @@ export async function getSubmissionDiff(
     metadata: { before: previousMetadata, after: currentMetadata },
     worldbook: diffKind(worldbookAfter, worldbookBefore, "worldbook"),
     regex: diffKind(regexAfter, regexBefore, "regex"),
+    start: diffKind(startAfter, startBefore, "start"),
     cover: {
       changed: coverBefore !== coverAfter,
       beforeSha256: coverBefore,

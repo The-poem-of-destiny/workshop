@@ -65,7 +65,7 @@ function consumesUnresolvedValue(node, parents) {
 
 /** Inspect only definite local API misuse; never execute or resolve templates. */
 export function inspectApiUsage(entry, parsed) {
-  if (entry.sourceType === "regex") return [];
+  if (entry.sourceType !== "worldbook" && entry.sourceType !== "start") return [];
   const records = [];
   for (const unit of parsed.units) {
     if (!unit.ast || unit.kind !== "ejs") continue;

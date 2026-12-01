@@ -15,7 +15,7 @@ export async function download(request: Request, env: DataEnv, context: Executio
       { error: { code: "forbidden", message: "请先阅读并同意工坊使用政策并完成准入问答" } },
       { status: 403, headers },
     );
-  const match = /^\/api\/v1\/downloads\/([^/]+)\/([^/]+)\/(worldbook|regex)$/.exec(new URL(request.url).pathname);
+  const match = /^\/api\/v1\/downloads\/([^/]+)\/([^/]+)\/(worldbook|regex|start)$/.exec(new URL(request.url).pathname);
   const missing = () =>
     Response.json({ error: { code: "not_found", message: "Download not found" } }, { status: 404, headers });
   if (!match || request.method !== "GET") return missing();

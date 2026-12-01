@@ -24,6 +24,10 @@ describe("streamed project content", () => {
     ["worldbook", '{"entries":[{}],}'],
     ["worldbook", '{"entries":[{"content":"' + "x".repeat(100_000) + '"}]}'],
     ["regex", '[{"scriptName":"test","findRegex":"/x/g","replaceString":"y"}]'],
+    [
+      "start",
+      '{"format":"destiny-start-content","schemaVersion":1,"id":"p","name":"测试包","officialContentVersion":"1.0","contents":[],"openings":[{"id":"o1","name":"出身","text":{"value":"剧情","mode":"required"},"character":{},"selections":[]}]}',
+    ],
   ] as Array<[ProjectEntryKind, string]>)("matches JSON validation across chunk boundaries", async (kind, input) => {
     const bytes = new TextEncoder().encode(input);
     const expected = validateProjectContentText(new TextDecoder().decode(bytes), kind);

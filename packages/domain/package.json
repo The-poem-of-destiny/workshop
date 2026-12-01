@@ -5,7 +5,9 @@
   "sideEffects": false,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./start-pack": "./src/start-pack-entries.ts",
+    "./worldbook-format": "./src/worldbook-format.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

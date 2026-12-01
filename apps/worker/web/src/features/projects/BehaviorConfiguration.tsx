@@ -1,6 +1,7 @@
+import { START_ITEM_KIND_LABELS } from "@workshop/domain";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { ProjectPreview } from "../../api";
-import { positionLabel } from "./authoring/preview";
+import { positionLabel } from "./positionLabel";
 
 type EntryBehavior = ProjectPreview["entries"][number]["behavior"];
 
@@ -85,6 +86,23 @@ function buildRegexBehavior(behavior: Extract<NonNullable<EntryBehavior>, { kind
   return { rows, summary };
 }
 
+function buildStartBehavior(behavior: Extract<NonNullable<EntryBehavior>, { kind: "start" }>): {
+  rows: [string, string | number][];
+  summary: string[];
+} {
+  const itemKindText = START_ITEM_KIND_LABELS[behavior.itemKind] ?? behavior.itemKind;
+  const rows: [string, string | number][] = [
+    ["所属设定包", behavior.packName],
+    ["条目类型", itemKindText],
+    ["归属分类", behavior.category ?? UNSPECIFIED],
+    ["品质 / 等级", behavior.rarity ?? UNSPECIFIED],
+    ["开局绑定", behavior.bindingSummary ?? "独立素材（任意开局可选）"],
+  ];
+  const summary: string[] = [behavior.packName, itemKindText];
+  if (behavior.rarity) summary.push(behavior.rarity);
+  return { rows, summary };
+}
+
 export function BehaviorConfiguration({
   entry,
   open,
@@ -100,7 +118,9 @@ export function BehaviorConfiguration({
       ? buildWorldbookBehavior(behavior)
       : behavior?.kind === "regex"
         ? buildRegexBehavior(behavior)
-        : { rows: [] as [string, string | number][], summary: [] as string[] };
+        : behavior?.kind === "start"
+          ? buildStartBehavior(behavior)
+          : { rows: [] as [string, string | number][], summary: [] as string[] };
 
   return (
     <section className={`reader-behavior${open ? " is-open" : ""}`} aria-label="行为配置">

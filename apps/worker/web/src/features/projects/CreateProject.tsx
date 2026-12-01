@@ -69,7 +69,7 @@ export function CreateProject({
     try {
       const created = await api.createProject(metadataPayload({ ...form, title: form.title.trim() }));
       onDirtyChange?.(false);
-      onNotice("草稿已创建，接下来可上传世界书、正则与封面。");
+      onNotice("草稿已创建，接下来可上传世界书、正则、开局设定与封面。");
       onCreated(created.project.id);
     } catch (reason) {
       onError(formatUserError(reason));

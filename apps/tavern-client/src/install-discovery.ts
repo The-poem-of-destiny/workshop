@@ -1,6 +1,8 @@
 import type { InstallLocation, InstallScan } from "@workshop/contracts/install";
+import { PACK_SLOTS, type PackKind, parseStartContentPack } from "@workshop/domain/start-pack";
 import {
   copy,
+  countStartEntries,
   type Discovery,
   differences,
   type Group,
@@ -11,13 +13,16 @@ import {
   isRow,
   MANIFEST,
   REGEX_RECORD,
+  type RecordSet,
   type Row,
   regexIdentity,
   type Snapshot,
+  startDifferences,
 } from "./install-model.js";
+import { inspectExternalPackContainer, isPlainRecord } from "./pack-host.js";
 import { isIndex, readIndex } from "./workshop-yaml.js";
 
-export async function capture(host: InstallHost) {
+export async function capture(host: InstallHost): Promise<Snapshot> {
   const names = [...host.names()].sort();
   const character = host.character();
   const books = new Map<string, Row[]>();
@@ -35,8 +40,23 @@ export async function capture(host: InstallHost) {
   } catch (error) {
     failures.push({ location: `角色:${character}`, reason: String(error) });
   }
+  let packs: Partial<Record<PackKind, unknown>> = { start: null };
+  try {
+    if (character && host.packs) packs = copy(host.packs());
+  } catch (error) {
+    failures.push({ location: `角色:${character}`, reason: String(error) });
+  }
   if (character !== host.character()) throw new Error("扫描期间角色已改变，请重新扫描");
-  return { names, character, books, regex, failures, bindings: copy(host.bindings()), records: copy(host.records()) };
+  return {
+    names,
+    character,
+    books,
+    regex,
+    packs,
+    failures,
+    bindings: copy(host.bindings()),
+    records: copy(host.records()),
+  };
 }
 function legacyRegexAssignments(
   snapshot: Snapshot,
@@ -134,6 +154,111 @@ function discoverRegex(
     }
   }
 }
+function discoverStart(
+  snapshot: Snapshot,
+  groups: Map<string, Group>,
+  suspect: (location: string, reason: string, scope: { book?: string; character?: boolean }) => void,
+) {
+  const { character, records } = snapshot;
+  if (!character) return;
+  const slot = PACK_SLOTS.start;
+  const inspected = inspectExternalPackContainer("start", snapshot.packs?.start ?? null);
+  if (!inspected.ok) {
+    suspect(`角色:${character} / ${slot.containerKey}`, inspected.reason, { character: true });
+    return;
+  }
+  for (const [key, rawValue] of Object.entries(inspected.external)) {
+    if (!key.startsWith(slot.idPrefix)) {
+      if (isPlainRecord(rawValue) && typeof rawValue.id === "string" && rawValue.id.startsWith(slot.idPrefix)) {
+        suspect(`角色:${character} / ${key}`, "工坊开局设定键名与内部标识不一致", { character: true });
+      }
+      continue;
+    }
+    const projectId = key.slice(slot.idPrefix.length);
+    if (!projectId || !isPlainRecord(rawValue) || rawValue.id !== key) {
+      suspect(`角色:${character} / ${key}`, "工坊开局设定缺少有效项目标识", { character: true });
+      continue;
+    }
+    const parsed = parseStartContentPack(rawValue);
+    if (!parsed.ok) {
+      suspect(`角色:${character} / ${key}`, `工坊开局设定格式损坏：${parsed.error}`, { character: true });
+      continue;
+    }
+    const recordEntries: [string, RecordSet][] = Object.entries(records);
+    const startRecords: [string, RecordSet][] = recordEntries.filter(
+      ([, record]) =>
+        record.instance.projectId === projectId &&
+        record.instance.location.character === character &&
+        record.baseline.start != null,
+    );
+    if (startRecords.length > 1) {
+      suspect(`角色:${character} / ${key}`, "同一角色存在多个开局设定归属记录", { character: true });
+      continue;
+    }
+    const charRecords: [string, RecordSet][] = recordEntries.filter(
+      ([, record]) => record.instance.projectId === projectId && record.instance.location.character === character,
+    );
+    const instanceId =
+      startRecords[0]?.[0] ??
+      (charRecords.length === 1 ? charRecords[0]![0] : undefined) ??
+      `unrecorded:start:${encodeURIComponent(projectId)}:${encodeURIComponent(character)}`;
+    let group = groups.get(instanceId);
+    if (!group) {
+      const remembered = records[instanceId]?.instance;
+      group = {
+        instance: remembered
+          ? copy(remembered)
+          : {
+              instanceId,
+              projectId,
+              version: "unknown",
+              location: { worldbook: null, character },
+              source: "native",
+              state: "baselineUnknown",
+              entryCount: 0,
+              regexCount: 0,
+              startCount: 0,
+            },
+        book: [],
+        regex: [],
+        start: null,
+      };
+      groups.set(instanceId, group);
+    }
+    if (group.instance.projectId !== projectId || group.start !== null) {
+      group.invalid = true;
+      suspect(`角色:${character} / ${key}`, "开局设定实例归属冲突", { character: true });
+    }
+    group.start = parsed.value;
+    group.instance.location.character = character;
+  }
+}
+function collectClearedPending(
+  snapshot: Snapshot,
+  groups: Map<string, Group>,
+  ambiguousBooks: Set<string>,
+  ambiguousCharacter: boolean,
+): string[] {
+  const { records, character } = snapshot;
+  const clearedPending: string[] = [];
+  const characterHealthy = !ambiguousCharacter && !snapshot.failures.some((f) => f.location.startsWith("角色:"));
+  for (const [id, record] of Object.entries(records)) {
+    if (!record.pending || (record.instance.location.character && record.instance.location.character !== character))
+      continue;
+    const wb = record.instance.location.worldbook;
+    const wbHealthy = !wb || (!ambiguousBooks.has(wb) && !snapshot.failures.some((f) => f.location === wb));
+    const needsCharacter = Boolean(
+      record.instance.location.character || record.baseline.regex.length || record.baseline.start,
+    );
+    if (!wbHealthy || (needsCharacter && !characterHealthy)) continue;
+    const group = groups.get(id);
+    if (!group?.book.length && !group?.regex.length && !group?.start) {
+      clearedPending.push(id);
+      groups.delete(id);
+    }
+  }
+  return clearedPending;
+}
 function finalizeGroups(
   snapshot: Snapshot,
   groups: Map<string, Group>,
@@ -147,43 +272,47 @@ function finalizeGroups(
   for (const [id, record] of Object.entries(records)) {
     if (record.instance.location.character && record.instance.location.character !== character) continue;
     if (!groups.has(id) && (!record.instance.location.worldbook || books.has(record.instance.location.worldbook)))
-      groups.set(id, { instance: copy(record.instance), book: [], regex: [] });
+      groups.set(id, { instance: { ...copy(record.instance), startCount: 0 }, book: [], regex: [], start: null });
   }
-  const clearedPending: string[] = [];
-  const characterHealthy = !health.ambiguousCharacter && !snapshot.failures.some((f) => f.location.startsWith("角色:"));
-  for (const [id, record] of Object.entries(records)) {
-    if (!record.pending || (record.instance.location.character && record.instance.location.character !== character))
-      continue;
-    const wb = record.instance.location.worldbook;
-    const wbHealthy = !wb || (!health.ambiguousBooks.has(wb) && !snapshot.failures.some((f) => f.location === wb));
-    const needsCharacter = Boolean(record.instance.location.character || record.baseline.regex.length);
-    if (!wbHealthy || (needsCharacter && !characterHealthy)) continue;
-    const group = groups.get(id);
-    if (!group?.book.length && !group?.regex.length) {
-      clearedPending.push(id);
-      groups.delete(id);
-    }
-  }
+  const clearedPending = collectClearedPending(snapshot, groups, health.ambiguousBooks, health.ambiguousCharacter);
   for (const [id, group] of groups) {
     if (records[id]?.pending) {
       group.invalid = true;
-      health.suspect(
-        group.instance.location.worldbook ?? `角色:${character}`,
-        "安装操作中断，持久归属记录尚未验收；请手动卸载所属内容后重新下载",
-        group.instance.location.worldbook ? { book: group.instance.location.worldbook } : { character: true },
-      );
-      if (group.instance.location.character)
-        health.suspect(`角色:${character}`, "存在未完成的正则安装记录", { character: true });
+      if (group.instance.location.worldbook) {
+        health.suspect(
+          group.instance.location.worldbook,
+          "安装操作中断，持久归属记录尚未验收；请手动卸载所属内容后重新下载",
+          { book: group.instance.location.worldbook },
+        );
+      }
+      if (group.instance.location.character) {
+        health.suspect(
+          `角色:${character}`,
+          group.instance.location.worldbook
+            ? "存在未完成的角色内容安装记录"
+            : "安装操作中断，持久归属记录尚未验收；请手动卸载所属内容后重新下载",
+          { character: true },
+        );
+      }
     }
     group.instance.entryCount = group.book.length;
     group.instance.regexCount = group.regex.length;
+    group.instance.startCount = countStartEntries(group.start);
     const baseline = records[id]?.baseline;
-    if (baseline)
-      group.instance.state =
-        differences("worldbook", baseline.book, group.book).length ||
-        differences("regex", baseline.regex, group.regex).length
+    const crossCharacter = Boolean(
+      group.instance.location.character && group.instance.location.character !== character,
+    );
+    if (baseline) {
+      group.instance.state = crossCharacter
+        ? differences("worldbook", baseline.book, group.book).length
+          ? "localChanged"
+          : "baselineUnknown"
+        : differences("worldbook", baseline.book, group.book).length ||
+            differences("regex", baseline.regex, group.regex).length ||
+            startDifferences(baseline.start ?? null, group.start).length
           ? "localChanged"
           : "clean";
+    }
   }
   return clearedPending;
 }
@@ -219,9 +348,11 @@ function instanceAssembler(
           state: "baselineUnknown",
           entryCount: 0,
           regexCount: 0,
+          startCount: 0,
         },
         book: [],
         regex: [],
+        start: null,
       };
       groups.set(instanceId, group);
     }
@@ -318,6 +449,7 @@ export function discover(snapshot: Snapshot): Discovery {
     }
   }
   discoverRegex(snapshot, add, suspect);
+  discoverStart(snapshot, groups, suspect);
   const bookProjects = new Map<string, string>();
   for (const [id, group] of groups) {
     const name = group.instance.location.worldbook;

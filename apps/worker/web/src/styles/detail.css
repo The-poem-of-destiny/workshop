@@ -1015,7 +1015,7 @@ button.detail-badge:hover {
   color: #e4cc91;
 }
 
-.detail .project-type-tag[data-type="规则扩展"] {
+.detail .project-type-tag[data-type="玩法扩展"] {
   background: #253b4b;
   border-color: transparent;
   color: #aed5ef;
@@ -1025,6 +1025,12 @@ button.detail-badge:hover {
   background: #363c2b;
   border-color: transparent;
   color: #d0dda9;
+}
+
+.detail .project-type-tag[data-type="开局设定"] {
+  background: #42291a;
+  border-color: transparent;
+  color: #f4c39e;
 }
 
 .detail-included-types > span:first-child {

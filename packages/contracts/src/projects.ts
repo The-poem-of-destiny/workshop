@@ -55,6 +55,7 @@ export const projectSummarySchema = z.object({
   entries: z.object({
     worldbook: z.number().int().nonnegative(),
     regex: z.number().int().nonnegative(),
+    start: z.number().int().nonnegative(),
   }),
   schemaVersion: z.string().nullable(),
   discordThreadUrl: z.string().nullable().optional(),
@@ -88,7 +89,7 @@ export const projectDetailSchema = projectSummarySchema.extend({
 
 export type ProjectDetail = z.infer<typeof projectDetailSchema>;
 
-export const projectPreviewKindSchema = z.enum(["worldbook", "regex"]);
+export const projectPreviewKindSchema = z.enum(["worldbook", "regex", "start"]);
 export type ProjectPreviewKind = z.infer<typeof projectPreviewKindSchema>;
 
 // Display-only source metadata. Null means the source did not specify a valid value.
@@ -114,6 +115,14 @@ export const projectPreviewBehaviorSchema = z.discriminatedUnion("kind", [
     findRegex: z.string().nullable(),
     disabled: z.boolean().nullable(),
     replacementLength: z.number().int().nonnegative().nullable(),
+  }),
+  z.object({
+    kind: z.literal("start"),
+    packName: z.string(),
+    itemKind: z.enum(["opening", "equipment", "item", "asset", "skill", "partner"]),
+    category: z.string().nullable(),
+    rarity: z.string().nullable(),
+    bindingSummary: z.string().nullable(),
   }),
 ]);
 
@@ -213,7 +222,7 @@ export const projectEntryIndexDocumentSchema = z
       .array(
         z
           .object({
-            kind: z.enum(["worldbook", "regex"]),
+            kind: z.enum(["worldbook", "regex", "start"]),
             entryKey: z.string().min(1).max(2000),
             name: z.string().max(2000),
             contentHash: z.string().regex(/^[a-f0-9]{64}$/),

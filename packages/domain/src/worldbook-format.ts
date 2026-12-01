@@ -1,0 +1,136 @@
+export const WORLDBOOK_DLC_CATEGORIES = ["系统核心", "角色", "内容扩展", "玩法扩展", "体验优化", "其他"] as const;
+
+export type WorldbookDlcCategory = (typeof WORLDBOOK_DLC_CATEGORIES)[number];
+
+export interface WorldbookFormatContext {
+  projectType?: string | null;
+  projectTitle?: string | null;
+}
+
+const STANDARD_CATEGORY_SET = new Set<string>(WORLDBOOK_DLC_CATEGORIES);
+const LEGACY_CATEGORY_SET = new Set<string>([
+  "事件",
+  "美化",
+  "命定核心",
+  "核心",
+  "系统",
+  "扩展",
+  "拓展",
+  "玩法",
+  "规则",
+  "机制",
+]);
+const REGISTRY_ENTRY_NAMES = new Set<string>(["[工坊]创意工坊项目注册表", "[WS]创意工坊项目注册表"]);
+const PRIMARY_TO_DLC_CATEGORY: Readonly<Record<string, WorldbookDlcCategory>> = {
+  系统核心: "系统核心",
+  角色: "角色",
+  内容扩展: "内容扩展",
+  玩法扩展: "玩法扩展",
+  体验优化: "体验优化",
+  开局设定: "其他",
+};
+
+const LEADING_WORKSHOP_PREFIX = /^(?:(?:\[工坊\]|\[WS\])\s*)+/;
+const DLC_INTERNAL_WORKSHOP_PREFIX = /^\[DLC\]\s*(?:(?:\[工坊\]|\[WS\])\s*)+/;
+const DLC_CATEGORY_AND_GROUP = /^\[DLC\]\[([^!><[\]]+)\]\[([^!><[\]][^\]]*)\](.*)$/;
+const DLC_GROUP_ONLY = /^\[DLC\]\[([^!><[\]]+)\](.*)$/;
+const FORMATTED_DLC_ENTRY = /^\[工坊\]\[DLC\]\[([^!><[\]]+)\]\[([^!><[\]][^\]]*)\](.*)$/;
+
+/** Map project primary classification to a worldbook DLC category. */
+export function resolveWorldbookDlcCategory(projectType?: string | null): WorldbookDlcCategory {
+  if (!projectType) return "其他";
+  return PRIMARY_TO_DLC_CATEGORY[projectType.trim()] ?? "其他";
+}
+
+/** Convert a project title into a bracket-safe fallback DLC group name. */
+export function sanitizeWorldbookGroupName(projectTitle?: string | null): string {
+  const cleaned = (projectTitle ?? "").replaceAll("[", "【").replaceAll("]", "】").trim();
+  return cleaned || "未命名项目";
+}
+
+function readRawWorldbookEntryName(entryOrRaw: string | Record<string, unknown>): string {
+  if (typeof entryOrRaw === "string") return entryOrRaw.trim();
+  const comment = typeof entryOrRaw.comment === "string" ? entryOrRaw.comment.trim() : "";
+  if (comment) return comment;
+  return typeof entryOrRaw.name === "string" ? entryOrRaw.name.trim() : "";
+}
+
+function isKnownDlcCategory(token: string): boolean {
+  return STANDARD_CATEGORY_SET.has(token) || LEGACY_CATEGORY_SET.has(token);
+}
+
+function normalizeDlcCategory(rawCategory: string, targetCategory: WorldbookDlcCategory): WorldbookDlcCategory {
+  if (STANDARD_CATEGORY_SET.has(rawCategory)) return rawCategory as WorldbookDlcCategory;
+  if (rawCategory === "事件") return "内容扩展";
+  if (rawCategory === "美化") return "体验优化";
+  if (rawCategory === "命定核心" || rawCategory === "核心" || rawCategory === "系统") return "系统核心";
+  if (rawCategory === "玩法" || rawCategory === "规则" || rawCategory === "机制") return "玩法扩展";
+  return targetCategory;
+}
+
+/** Normalize a SillyTavern worldbook entry name into canonical Workshop DLC format. */
+export function formatWorldbookEntryName(
+  entryOrRaw: string | Record<string, unknown>,
+  context?: WorldbookFormatContext,
+): string {
+  const raw = readRawWorldbookEntryName(entryOrRaw);
+  if (REGISTRY_ENTRY_NAMES.has(raw)) return raw;
+  if (raw.includes("[命定系统]")) {
+    const stripped = raw.replace(LEADING_WORKSHOP_PREFIX, "");
+    return `[工坊]${stripped}`;
+  }
+
+  const targetCategory = resolveWorldbookDlcCategory(context?.projectType);
+  const fallbackGroupName = sanitizeWorldbookGroupName(context?.projectTitle);
+
+  let rest = raw.replace(LEADING_WORKSHOP_PREFIX, "");
+  rest = rest.replace(DLC_INTERNAL_WORKSHOP_PREFIX, "[DLC]");
+
+  if (rest.startsWith("[DLC]")) {
+    const fullMatch = DLC_CATEGORY_AND_GROUP.exec(rest);
+    if (fullMatch) {
+      const normalizedCategory = normalizeDlcCategory(fullMatch[1]!.trim(), targetCategory);
+      const subGroup = fullMatch[2]!.trim() || fallbackGroupName;
+      return `[工坊][DLC][${normalizedCategory}][${subGroup}]${fullMatch[3] ?? ""}`;
+    }
+    const groupOnlyMatch = DLC_GROUP_ONLY.exec(rest);
+    if (groupOnlyMatch) {
+      const token = groupOnlyMatch[1]!.trim();
+      const tail = groupOnlyMatch[2] ?? "";
+      if (isKnownDlcCategory(token)) {
+        const normalizedCategory = normalizeDlcCategory(token, targetCategory);
+        return `[工坊][DLC][${normalizedCategory}][${fallbackGroupName}]${tail}`;
+      }
+      const subGroup = token || fallbackGroupName;
+      return `[工坊][DLC][${targetCategory}][${subGroup}]${tail}`;
+    }
+    rest = rest.replace(/^\[DLC\]\s*/, "");
+  }
+
+  return rest
+    ? `[工坊][DLC][${targetCategory}][${fallbackGroupName}]${rest}`
+    : `[工坊][DLC][${targetCategory}][${fallbackGroupName}]`;
+}
+
+/** Re-format an entry name when draft metadata changes, updating fallback-generated [category][group] prefixes. */
+export function reformatWorldbookEntryName(
+  entryOrRaw: string | Record<string, unknown>,
+  next: WorldbookFormatContext,
+  previous?: WorldbookFormatContext,
+): string {
+  const raw = readRawWorldbookEntryName(entryOrRaw);
+  if (REGISTRY_ENTRY_NAMES.has(raw) || raw.includes("[命定系统]")) {
+    return formatWorldbookEntryName(raw, next);
+  }
+  if (previous) {
+    const prevCategory = resolveWorldbookDlcCategory(previous.projectType);
+    const prevGroup = sanitizeWorldbookGroupName(previous.projectTitle);
+    const match = FORMATTED_DLC_ENTRY.exec(raw);
+    if (match && match[1] === prevCategory && match[2] === prevGroup) {
+      const nextCategory = resolveWorldbookDlcCategory(next.projectType);
+      const nextGroup = sanitizeWorldbookGroupName(next.projectTitle);
+      return `[工坊][DLC][${nextCategory}][${nextGroup}]${match[3] ?? ""}`;
+    }
+  }
+  return formatWorldbookEntryName(raw, next);
+}

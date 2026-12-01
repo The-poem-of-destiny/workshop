@@ -3,7 +3,7 @@ import type { AuthenticatedSession } from "./sessions";
 export function releaseDownloads(
   projectId: string,
   versionId: string,
-  files: ReadonlyArray<{ kind: "worldbook" | "regex" }>,
+  files: ReadonlyArray<{ kind: "worldbook" | "regex" | "start" }>,
 ) {
   return files.map(({ kind }) => ({
     kind,

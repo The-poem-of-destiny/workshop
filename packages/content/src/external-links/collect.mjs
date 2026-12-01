@@ -20,6 +20,35 @@ import {
 
 const HTTP_URL_PATTERN = /https?:\/\/[^\s<>"'`，。；：！？、（）【】《》“”‘’]+/giu;
 
+function collectAllStrings(value, out) {
+  if (typeof value === "string") {
+    if (value.trim()) out.push(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const child of value) collectAllStrings(child, out);
+    return;
+  }
+  if (value && typeof value === "object") {
+    for (const [key, child] of Object.entries(value)) {
+      if (key.includes("//") || key.includes("<")) out.push(key);
+      collectAllStrings(child, out);
+    }
+  }
+}
+
+function extractLinkEntryContent(item, sourceType) {
+  if (sourceType === "regex") return String(item?.replaceString ?? item?.replace_string ?? "");
+  if (sourceType !== "start") return String(item?.content ?? item?.text ?? "");
+  const parts = [];
+  if (typeof item?.packName === "string" && item.packName.trim()) parts.push(item.packName);
+  if (typeof item?.officialContentVersion === "string" && item.officialContentVersion.trim()) {
+    parts.push(item.officialContentVersion);
+  }
+  collectAllStrings(item?.opening ?? item?.libraryItem ?? item, parts);
+  return parts.join("\n");
+}
+
 /**
  * Collect every external link a project exposes, with the sources it came from.
  *
@@ -41,6 +70,7 @@ export function collectProjectExternalLinks({
   allowedGuildIds = [],
   worldbookEntries = [],
   regexEntries = [],
+  startEntries = [],
 } = {}) {
   const records = [];
   const recordByUrl = new Map();
@@ -152,12 +182,9 @@ export function collectProjectExternalLinks({
 
   const budget = createParseBudget();
   const addEntry = (item, sourceType) => {
-    const content = String(
-      sourceType === "regex"
-        ? (item?.replaceString ?? item?.replace_string ?? "")
-        : (item?.content ?? item?.text ?? ""),
-    );
-    const source = sourceType === "regex" ? LINK_SOURCE.REGEX : LINK_SOURCE.WORLDBOOK;
+    const content = extractLinkEntryContent(item, sourceType);
+    const source =
+      sourceType === "regex" ? LINK_SOURCE.REGEX : sourceType === "start" ? LINK_SOURCE.START : LINK_SOURCE.WORLDBOOK;
     // Browser-only analysis: large HTML/CSS should get normal media evidence.
     // Exhausting an executable parse budget still grants no media proof.
     if (budget.nodes >= CHECKER_LIMITS.astNodes || budget.units >= CHECKER_LIMITS.codeUnits) {
@@ -166,7 +193,7 @@ export function collectProjectExternalLinks({
     }
     const entry = { content, sourceType };
     const ejs =
-      sourceType === "worldbook" && content.includes("<%")
+      (sourceType === "worldbook" || sourceType === "start") && content.includes("<%")
         ? parseEjs(content, { budget })
         : { units: [], errors: [], internalErrors: [] };
     const html = ejs.units.length ? parseWorldbookHtml(entry, ejs, budget) : parseRegex(content, budget);
@@ -185,6 +212,7 @@ export function collectProjectExternalLinks({
   };
   for (const entry of Array.isArray(worldbookEntries) ? worldbookEntries : []) addEntry(entry, "worldbook");
   for (const entry of Array.isArray(regexEntries) ? regexEntries : []) addEntry(entry, "regex");
+  for (const entry of Array.isArray(startEntries) ? startEntries : []) addEntry(entry, "start");
   return records;
 }
 

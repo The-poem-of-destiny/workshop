@@ -37,6 +37,7 @@ interface SummaryRow {
   tags: string;
   worldbook_count: number;
   regex_count: number;
+  start_count: number;
   schema_version: string | null;
   discord_thread_url: string | null;
   version_label: string | null;
@@ -64,7 +65,7 @@ function toSummary(row: SummaryRow): ProjectSummary {
     projectType: row.project_type,
     includedTypes: parseIncludedTypes(row.included_types),
     tags: parseTags(row.tags),
-    entries: { worldbook: row.worldbook_count, regex: row.regex_count },
+    entries: { worldbook: row.worldbook_count, regex: row.regex_count, start: row.start_count },
     schemaVersion: row.schema_version,
     discordThreadUrl: row.discord_thread_url,
     versionLabel: row.version_label,
@@ -86,7 +87,7 @@ const summarySql = `
     p.visibility, p.published_at, p.updated_at, p.published_version_id, p.downloads_count, p.likes_count,
     p.subscriptions_count, u.id AS author_id, COALESCE(u.global_name, u.username) AS author_name,
     u.avatar AS author_avatar, r.tags,
-    r.worldbook_count, r.regex_count,
+    r.worldbook_count, r.regex_count, r.start_count,
     r.schema_version,
     r.discord_thread_url, r.version_label,
     r.cover_position_x, r.cover_position_y, r.cover_zoom,
@@ -155,7 +156,7 @@ export async function listAuthorProjects(db: D1Database, session: Session): Prom
       p.visibility, p.published_at, p.updated_at, p.published_version_id, p.downloads_count, p.likes_count,
       p.subscriptions_count, u.id AS author_id, COALESCE(u.global_name, u.username) AS author_name,
       u.avatar AS author_avatar, r.tags,
-      r.worldbook_count, r.regex_count,
+      r.worldbook_count, r.regex_count, r.start_count,
       r.schema_version, r.version_label, r.requirements,
       r.cover_position_x, r.cover_position_y, r.cover_zoom, r.discord_thread_url,
       (SELECT a.r2_key FROM assets a WHERE a.version_id = p.working_version_id AND a.kind = 'cover' LIMIT 1) AS cover_key,

@@ -13,7 +13,9 @@ describe("shared taxonomy contracts", () => {
   });
 
   it.each(
-    [undefined, null, "扩展", "系统", "玩法", "事件", ["角色", "规则扩展"]].map((projectType) => ({ projectType })),
+    [undefined, null, "扩展", "系统", "玩法", "事件", "规则扩展", ["角色", "玩法扩展"]].map((projectType) => ({
+      projectType,
+    })),
   )("rejects an absent or obsolete primary ($projectType)", ({ projectType }) => {
     expect(createProjectSchema.safeParse({ title: "项目", projectType }).success).toBe(false);
   });
@@ -21,8 +23,9 @@ describe("shared taxonomy contracts", () => {
   it.each([
     { includedTypes: ["系统核心"] },
     { includedTypes: ["角色"] },
-    { includedTypes: ["规则扩展", "规则扩展"] },
+    { includedTypes: ["玩法扩展", "玩法扩展"] },
     { includedTypes: ["玩法"] },
+    { includedTypes: ["规则扩展"] },
     { includedTypes: ["事件"] },
     { includedTypes: ["未知"] },
   ])("rejects invalid included categories ($includedTypes)", ({ includedTypes }) => {
@@ -35,10 +38,10 @@ describe("shared taxonomy contracts", () => {
       createProjectSchema.parse({
         title: "核心",
         projectType: "系统核心",
-        includedTypes: ["体验优化", "规则扩展", "内容扩展", "角色"],
+        includedTypes: ["开局设定", "体验优化", "玩法扩展", "内容扩展", "角色"],
       }).includedTypes,
-    ).toEqual(["角色", "内容扩展", "规则扩展", "体验优化"]);
-    expect(patchProjectSchema.safeParse({ projectType: "规则扩展", includedTypes: ["规则扩展"] }).success).toBe(false);
+    ).toEqual(["角色", "内容扩展", "玩法扩展", "体验优化", "开局设定"]);
+    expect(patchProjectSchema.safeParse({ projectType: "玩法扩展", includedTypes: ["玩法扩展"] }).success).toBe(false);
   });
 
   it("accepts twenty unique ordinary tags without reclassifying old shortcuts", () => {

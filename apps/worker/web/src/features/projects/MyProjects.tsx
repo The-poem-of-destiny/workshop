@@ -256,7 +256,7 @@ export function MyProjects({
         {!loading && items.length === 0 ? (
           <div className="workspace-state workspace-empty">
             <strong>还没有发布或草稿项目</strong>
-            <span>新建项目并上传世界书或正则文件，即可提交发布到创意工坊。</span>
+            <span>新建项目并上传世界书、正则或开局设定文件，即可提交发布到创意工坊。</span>
             <button type="button" className="workspace-primary" onClick={onCreate}>
               新建第一个项目
             </button>
@@ -313,6 +313,7 @@ export function MyProjects({
                   <span className="workspace-row-metrics" aria-hidden="true">
                     <span className="workspace-row-entries">
                       世界书 {p.entries.worldbook} · 正则 {p.entries.regex}
+                      {p.entries.start > 0 ? ` · 开局 ${p.entries.start}` : ""}
                     </span>
                     {p.publishedVersionId ? (
                       <span className="workspace-row-stats">

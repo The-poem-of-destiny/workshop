@@ -57,7 +57,7 @@ async function seed() {
        tags, worldbook_count, regex_count, schema_version, discord_thread_url, created_by, created_at)
     VALUES (?, ?, 1, ?, ?, ?, ?, ?, 12, 4, '4.3', 'https://discord.com/channels/1/2', ?, ?)
   `)
-    .bind("r1", "p1", "命定之诗测试项目", "公开描述", "系统核心", '["角色","规则扩展"]', '["奇幻","测试"]', "u1", now)
+    .bind("r1", "p1", "命定之诗测试项目", "公开描述", "系统核心", '["角色","玩法扩展"]', '["奇幻","测试"]', "u1", now)
     .run();
 
   await bindings.DB.prepare(`
@@ -177,7 +177,7 @@ describe("public read path", () => {
       id: "p1",
       title: "命定之诗测试项目",
       projectType: "系统核心",
-      includedTypes: ["角色", "规则扩展"],
+      includedTypes: ["角色", "玩法扩展"],
       entries: { worldbook: 12, regex: 4 },
       schemaVersion: "4.3",
       counts: { downloads: 12, likes: 3, subscriptions: 2 },
@@ -932,13 +932,26 @@ describe("public read path", () => {
         })
       ).status,
     ).toBe(401);
+    const clientBuildToken = "valid_build_token_123456";
+    const clientBuildHash = [
+      ...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(clientBuildToken))),
+    ]
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
     await bindings.DB.prepare("INSERT INTO site_settings (key, value, updated_at) VALUES ('client_channels', ?, ?)")
-      .bind(JSON.stringify({ stable: { revision: "r1", version: "1.0.0" } }), now)
+      .bind(JSON.stringify({ stable: { revision: "r1", version: "1.0.0", buildTokenHash: clientBuildHash } }), now)
       .run();
     const rejectedHeaders = { authorization: "Bearer test-token", "Idempotency-Key": crypto.randomUUID() };
     const missingChannel = await SELF.fetch(
       new URL("/api/v1/projects/p1/acquisitions", "https://workshop.test").toString(),
-      { method: "POST", headers: { ...rejectedHeaders, "x-client-version": "1.0.0" } },
+      {
+        method: "POST",
+        headers: {
+          ...rejectedHeaders,
+          "x-client-version": "1.0.0",
+          "x-client-build-token": clientBuildToken,
+        },
+      },
     );
     expect(missingChannel.status).toBe(426);
     const unavailableChannel = await SELF.fetch(
@@ -949,6 +962,7 @@ describe("public read path", () => {
           ...rejectedHeaders,
           "x-client-version": "1.0.0",
           "x-client-channel": "staging",
+          "x-client-build-token": clientBuildToken,
         },
       },
     );
@@ -961,10 +975,27 @@ describe("public read path", () => {
           ...rejectedHeaders,
           "x-client-version": "0.9.0",
           "x-client-channel": "stable",
+          "x-client-build-token": clientBuildToken,
         },
       },
     );
     expect(wrongVersion.status).toBe(426);
+    for (const badToken of [undefined, "forged_build_token_999999"]) {
+      const unverifiedBuild = await SELF.fetch(
+        new URL("/api/v1/projects/p1/acquisitions", "https://workshop.test").toString(),
+        {
+          method: "POST",
+          headers: {
+            ...rejectedHeaders,
+            "Idempotency-Key": crypto.randomUUID(),
+            "x-client-version": "1.0.0",
+            "x-client-channel": "stable",
+            ...(badToken ? { "x-client-build-token": badToken } : {}),
+          },
+        },
+      );
+      expect(unverifiedBuild.status).toBe(426);
+    }
     expect(
       await bindings.DB.prepare("SELECT count FROM download_daily_stats WHERE project_id = 'p1'").first(),
     ).toBeNull();
@@ -975,6 +1006,7 @@ describe("public read path", () => {
         authorization: "Bearer test-token",
         "x-client-version": "1.0.0",
         "x-client-channel": "stable",
+        "x-client-build-token": clientBuildToken,
         "Idempotency-Key": acquisitionId,
       },
     });
@@ -999,6 +1031,7 @@ describe("public read path", () => {
           authorization: "Bearer test-token",
           "x-client-version": "1.0.0",
           "x-client-channel": "stable",
+          "x-client-build-token": clientBuildToken,
           "Idempotency-Key": acquisitionId,
         },
       });
@@ -1073,5 +1106,64 @@ describe("public read path", () => {
         error: { code: "bad_request", message: "Invalid public query" },
       });
     }
+  });
+
+  it("serves start-pack preview with [工坊] pack label and streams start download", async () => {
+    await seed();
+    const startPack = JSON.stringify({
+      format: "destiny-start-content",
+      schemaVersion: 1,
+      id: "cw:p1",
+      name: "[工坊] 测试设定包",
+      officialContentVersion: "1.0.0",
+      contents: [],
+      openings: [
+        {
+          id: "op-1",
+          name: "晨雾旅人",
+          text: { value: "清晨离开小镇。", mode: "required" },
+          character: { race: { value: "人类", mode: "recommended" } },
+          selections: [],
+        },
+      ],
+    });
+    await bindings.DB.prepare(
+      `UPDATE project_versions SET entry_index = '{"schemaVersion":1,"entries":[]}', start_count = 1 WHERE id = 'r1'`,
+    ).run();
+    await bindings.DB.prepare(`
+      INSERT INTO assets (id, project_id, version_id, kind, r2_key, sha256, bytes, mime, created_at)
+      VALUES ('start1', 'p1', 'r1', 'start', 'projects/p1/versions/r1/start.json', ?, ?, 'application/json', ?)
+    `)
+      .bind("9".repeat(64), new TextEncoder().encode(startPack).byteLength, now)
+      .run();
+    await bindings.R2.put("projects/p1/versions/r1/start.json", startPack);
+
+    const previewRes = await SELF.fetch("https://workshop.test/api/v1/projects/p1/preview/start", {
+      headers: { authorization: "Bearer test-token" },
+    });
+    expect(previewRes.status).toBe(200);
+    const previewData = projectPreviewSchema.parse(await previewRes.json());
+    expect(previewData.kind).toBe("start");
+    expect(previewData.entries).toHaveLength(1);
+    expect(previewData.entries[0]?.name).toBe("[工坊] 测试设定包 · 开局：晨雾旅人");
+    expect(previewData.entries[0]?.behavior).toMatchObject({
+      kind: "start",
+      packName: "[工坊] 测试设定包",
+      itemKind: "opening",
+    });
+
+    const dlIssue = await SELF.fetch("https://workshop.test/api/v1/projects/p1/downloads", {
+      method: "POST",
+      headers: { authorization: "Bearer other-token", "Idempotency-Key": crypto.randomUUID() },
+    });
+    expect(dlIssue.status).toBe(201);
+    const dlBody = (await dlIssue.json()) as { files: Array<{ kind: string; url: string }> };
+    const startFileEntry = dlBody.files.find((item) => item.kind === "start");
+    expect(startFileEntry).toBeTruthy();
+    const startStream = await SELF.fetch(new URL(startFileEntry!.url, "https://workshop.test").toString(), {
+      headers: { authorization: "Bearer other-token" },
+    });
+    expect(startStream.status).toBe(200);
+    await expect(startStream.text()).resolves.toBe(startPack);
   });
 });

@@ -1,4 +1,4 @@
-export const PROJECT_TYPES = ["系统核心", "角色", "内容扩展", "规则扩展", "体验优化"] as const;
+export const PROJECT_TYPES = ["系统核心", "角色", "内容扩展", "玩法扩展", "体验优化", "开局设定"] as const;
 export type ProjectType = (typeof PROJECT_TYPES)[number];
 
 export const MAX_CUSTOM_TAGS = 20;
@@ -108,6 +108,7 @@ export const PRESET_TAG_GROUPS: readonly PresetTagGroup[] = [
       "国家",
       "组织与公会",
       "种族",
+      "职业与流派",
       "魔物与生物",
       "神明与宗教",
       "物品与装备",
@@ -117,7 +118,7 @@ export const PRESET_TAG_GROUPS: readonly PresetTagGroup[] = [
   },
   {
     name: "玩法方向",
-    projectTypes: ["规则扩展"],
+    projectTypes: ["玩法扩展"],
     tags: [
       "战斗",
       "生产制作",
@@ -134,7 +135,12 @@ export const PRESET_TAG_GROUPS: readonly PresetTagGroup[] = [
   {
     name: "事件形式",
     projectTypes: ["内容扩展"],
-    tags: ["单次事件", "事件链", "BOSS 战", "肉鸽挑战", "开局剧本"],
+    tags: ["单次事件", "事件链", "BOSS 战", "肉鸽挑战"],
+  },
+  {
+    name: "开局要素",
+    projectTypes: ["开局设定"],
+    tags: ["开局剧本", "初始伙伴", "初始装备与道具", "初始资产", "初始技能", "角色出身"],
   },
   {
     name: "优化方向",

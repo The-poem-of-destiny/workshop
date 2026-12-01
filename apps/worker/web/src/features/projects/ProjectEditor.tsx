@@ -60,34 +60,40 @@ export function ProjectEditor({
       (entry.latestSubmission && entry.latestSubmission.versionId === workingVersionId) ||
       (workingVersionId && submittedVersionId === workingVersionId),
   );
-  const assets = useDraftAssetSelection(workingVersionFrozen || busy, onNotice);
+  const assets = useDraftAssetSelection(workingVersionFrozen || busy, onNotice, entry.project.id);
   const {
     reset: resetAssets,
     worldbook,
     regexAssets,
+    startAsset,
     worldbookError,
     regexError,
+    startError,
     worldbookUploaded,
     regexUploaded,
+    startUploaded,
     submitNotice,
     parsingAssets,
     assetGeneration,
     pickWorldbook,
     pickRegex,
+    pickStart,
     removeWorldbook,
     removeRegex,
+    removeStart,
   } = assets;
   const { coverUrl, setCoverNonce, submissions, submissionError, setHistoryNonce } = useDraftCoverAndHistory(
     entry.project.id,
     workingVersionId,
   );
-  const check = useMemo(() => runLocalCheck(worldbook, regexAssets), [worldbook, regexAssets]);
+  const check = useMemo(() => runLocalCheck(worldbook, regexAssets, startAsset), [worldbook, regexAssets, startAsset]);
   const metadataDirty = JSON.stringify(form) !== savedForm;
   const hasPendingFiles =
     Boolean(cover.pending) ||
     galleryPending ||
     Boolean(worldbook && !worldbookUploaded) ||
-    (regexAssets.length > 0 && !regexUploaded);
+    (regexAssets.length > 0 && !regexUploaded) ||
+    Boolean(startAsset && !startUploaded);
   const dirty = metadataDirty || parsingAssets > 0 || hasPendingFiles;
 
   const rowVersionProjectId = useRef(entry.project.id);
@@ -143,6 +149,7 @@ export function ProjectEditor({
     deleteSavedEntry,
     uploadWorldbook,
     uploadRegex,
+    uploadStart,
     uploadCover,
     sendSubmission,
     confirmWithdrawSubmission,
@@ -217,22 +224,31 @@ export function ProjectEditor({
             projectId={entry.project.id}
             versionId={workingVersionId}
             rowVersion={rowVersion}
+            projectTitle={form.title}
+            projectType={form.projectType}
+            metadataUnsaved={form.title !== entry.project.title || form.projectType !== entry.project.projectType}
             busy={busy}
             frozen={workingVersionFrozen}
             dirty={dirty}
             worldbook={worldbook}
             regexAssets={regexAssets}
+            startAsset={startAsset}
             worldbookError={worldbookError}
             regexError={regexError}
+            startError={startError}
             worldbookUploaded={worldbookUploaded}
             regexUploaded={regexUploaded}
+            startUploaded={startUploaded}
             check={check}
             onPickWorldbook={pickWorldbook}
             onPickRegex={pickRegex}
+            onPickStart={pickStart}
             onRemoveWorldbook={removeWorldbook}
             onRemoveRegex={removeRegex}
+            onRemoveStart={removeStart}
             onUploadWorldbook={() => void uploadWorldbook()}
             onUploadRegex={() => void uploadRegex()}
+            onUploadStart={() => void uploadStart()}
             onDelete={deleteSavedEntry}
             onNotice={onNotice}
             onError={onError}

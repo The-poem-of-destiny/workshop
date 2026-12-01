@@ -58,6 +58,8 @@ const DISCORD_THREAD_REASON_MESSAGES: Record<string, string> = {
 const EXACT_ERROR_MESSAGES: Record<string, string> = {
   "Original release unavailable; refresh and start a new acquisition":
     "当前发布版本已变更或已下架，请刷新页面后重新安装。",
+  "Client build cannot be verified for the current channel":
+    "当前客户端脚本未通过官方校验，请移除全局或第三方工坊脚本，仅保留角色卡内置或官方最新版本后重开工坊。",
   "Daily acquisition limit reached": "今日获取或安装次数已达上限，请明天再试。",
   "Too many metadata updates; retry in a minute": "资料保存过于频繁，请稍等一分钟后再试。",
   "Submitted metadata is frozen; create a new revision to edit it": "当前版本已提交或已锁定，请新建版本后再修改。",

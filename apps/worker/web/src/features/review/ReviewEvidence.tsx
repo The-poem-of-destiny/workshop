@@ -6,7 +6,7 @@ import type { useReviewDecision } from "./useReviewDecision";
 import type { useReviewEvidence } from "./useReviewEvidence";
 import type { useReviewQueue } from "./useReviewQueue";
 
-type EvidenceKind = "worldbook" | "regex" | "cover";
+type EvidenceKind = "worldbook" | "regex" | "start" | "cover";
 
 const checkStatusLabels: Record<string, string> = {
   queued: "排队中",
@@ -19,6 +19,7 @@ const checkStatusLabels: Record<string, string> = {
 const kindLabels: Record<EvidenceKind, string> = {
   worldbook: "世界书",
   regex: "正则",
+  start: "开局设定",
   cover: "封面",
 };
 
@@ -215,7 +216,7 @@ export function ReviewEvidence({
               </div>
             </div>
             <div className="review-assets">
-              {(["worldbook", "regex", "cover"] as const).map((kind) => {
+              {(["worldbook", "regex", "start", "cover"] as const).map((kind) => {
                 const asset = detail.assets.find((item) => item.kind === kind);
                 return (
                   <div className="review-asset" key={kind}>

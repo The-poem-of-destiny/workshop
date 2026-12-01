@@ -19,7 +19,7 @@ from pathlib import Path
 import sqlite3
 import sys
 
-PROJECT_TYPES = ("系统核心", "角色", "内容扩展", "规则扩展", "体验优化")
+PROJECT_TYPES = ("系统核心", "角色", "内容扩展", "玩法扩展", "体验优化", "开局设定")
 REVIEW_FORMAT = "workshop-taxonomy-review-v1"
 CANDIDATE_FORMAT = "workshop-taxonomy-candidate-v2"
 DERIVED = {"project_search", "project_search_short", "project_search_tags"}
@@ -215,7 +215,7 @@ def review_records(db, kind):
         old = source.get("project_type")
         primary = ("系统核心" if old == "系统"
                    else "内容扩展" if old == "事件"
-                   else "规则扩展" if old == "玩法"
+                   else "玩法扩展" if old == "玩法"
                    else old if old in PROJECT_TYPES else None)
         reasons = []
         if primary is None:
@@ -231,7 +231,7 @@ def review_records(db, kind):
             reasons.append("invalid_existing_secondary_categories")
         included = []
         if raw_included:
-            remapped = ["内容扩展" if item == "事件" else "规则扩展" if item == "玩法" else item for item in raw_included]
+            remapped = ["内容扩展" if item == "事件" else "玩法扩展" if item == "玩法" else item for item in raw_included]
             if (primary is not None and len(raw_included) == len(set(raw_included))
                     and all(item != old for item in raw_included)
                     and all(item in PROJECT_TYPES and item != "系统核心" for item in remapped)):
@@ -358,7 +358,7 @@ def dropped_columns(table, source_columns, target_columns):
     if extra - permitted:
         raise ValueError("unaccounted source columns in " + table + ": " + ",".join(sorted(extra - permitted)))
     added = set(target_columns) - set(source_columns)
-    permitted_added = ({"project_type", "included_types"} if table == "project_versions"
+    permitted_added = ({"project_type", "included_types", "start_count"} if table == "project_versions"
                        else {"policy_accepted_version", "policy_accepted_at"} if table == "users"
                        else {"banner_revision"} if table == "site_settings"
                        else set())
@@ -380,8 +380,8 @@ def check_shapes(source, target):
     for table, source_table in sorted(source_tables.items()):
         dropped_columns(table, columns(source, source_table), columns(target, table))
     version_columns = set(columns(target, "project_versions"))
-    if not {"project_type", "included_types"} <= version_columns or version_columns & OBSOLETE:
-        raise ValueError("target migrations do not define the final five-category schema")
+    if not {"project_type", "included_types", "start_count"} <= version_columns or version_columns & OBSOLETE:
+        raise ValueError("target migrations do not define the final six-category schema")
     return source_tables, target_names
 
 
@@ -431,9 +431,10 @@ def legacy_integrity_evidence(source, migrations, provenance, planner):
                     keys = sorted(row)
                     expected.execute("INSERT INTO " + quote(table) + " (" + ",".join(map(quote, keys))
                                      + ") VALUES (" + ",".join("?" for _ in keys) + ")", [row[key] for key in keys])
-            version_keys = sorted(set(columns(expected, "project_versions")) - {"project_type", "included_types", "tags"})
+            version_keys = sorted(set(columns(expected, "project_versions")) - {"project_type", "included_types", "tags", "start_count"})
             asset_keys = sorted(columns(expected, "assets"))
             project_keys = ("id", "author_id", "created_at", "published_version_id", "published_at", "published_updated_at")
+            source_has_start_count = "start_count" in set(columns(source, "project_versions"))
             for item in data.get("omissions", []):
                 reason = item.get("reason", "")
                 if (item.get("table") != "projects" or not isinstance(item.get("source"), dict)
@@ -454,6 +455,7 @@ def legacy_integrity_evidence(source, migrations, provenance, planner):
                                                  (current["project_id"], identity)).fetchone()
                 if (current_project is None
                         or any(cell(original[key]) != cell(current[key]) for key in version_keys)
+                        or (source_has_start_count and cell(original["start_count"]) != cell(current["start_count"]))
                         or any(cell(original_project[key]) != cell(current_project[key]) for key in project_keys)):
                     raise ValueError("imported exception revision or published project identity changed")
                 original_assets = Counter(stable([cell(row[key]) for key in asset_keys]) for row in
@@ -509,6 +511,7 @@ def build(source_path, review_path, migrations, output, legacy_provenance=()):
                 for value in source.execute("SELECT * FROM " + quote(source_table)):
                     row = dict(value)
                     if table == "project_versions":
+                        row.setdefault("start_count", 0)
                         row.update(decisions[str(row["id"])])
                     elif table == "users":
                         row["policy_accepted_version"] = None
@@ -585,6 +588,9 @@ def independent_rows(source, candidate, decisions):
             if candidate.execute("SELECT 1 FROM site_settings WHERE banner_revision IS NOT NULL LIMIT 1").fetchone():
                 raise ValueError("historical settings cannot invent banner revisions")
         if table == "project_versions":
+            if "start_count" not in keys:
+                if candidate.execute("SELECT 1 FROM project_versions WHERE start_count <> 0 LIMIT 1").fetchone():
+                    raise ValueError("historical versions cannot invent start entries")
             actual_types = {str(row[0]): (row[1], row[2], row[3]) for row in candidate.execute(
                 "SELECT id,project_type,included_types,tags FROM project_versions")}
             expected_types = {key: (row["project_type"], row["included_types"], row["tags"]) for key, row in decisions.items()}

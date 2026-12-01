@@ -27,26 +27,13 @@ clientApiRoutes.get("/compatibility", async (c) => {
   if (channel !== "stable" && channel !== "staging") {
     return jsonError(c, "not_found", "Client channel not found");
   }
-  const current = await dataClient(c.executionCtx).distributionClientChannel(channel);
-  const version = c.req.query("version");
-  if (!current) {
-    return c.json({
-      compatible: false,
-      bootstrap: true,
-      channel,
-      required: null,
-      revision: null,
-      reason: "channel_unavailable",
-    });
-  }
-  c.header("cache-control", "public, max-age=5, stale-if-error=0");
-  const compatible = Boolean(version && version === current.version);
-  return c.json({
-    compatible,
-    bootstrap: false,
+  const result = await dataClient(c.executionCtx).distributionClientCompatibility(
     channel,
-    required: current.version,
-    revision: current.revision,
-    reason: compatible ? null : version ? "version_mismatch" : "version_required",
-  });
+    c.req.query("version")?.trim() || undefined,
+    c.req.query("token")?.trim() || undefined,
+  );
+  if (!result.bootstrap) {
+    c.header("cache-control", "public, max-age=5, stale-if-error=0");
+  }
+  return c.json(result);
 });

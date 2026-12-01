@@ -6,11 +6,11 @@
 
 客户端 `showOverlay` 在 SillyTavern 中直接打开工坊 iframe，URL 带 `embed=1`、`clientVersion`、`clientChannel`（宿主协议为 HTTP(S) 时同时附带 `hostOrigin`），并为 iframe 设置 `referrerpolicy="origin"`，不等待版本探测。服务地址可在宿主设置中修改，仅应使用可信工坊；地址归一化为 HTTP(S) origin，无效值回退到构建时默认值。
 
-页面从 `document.referrer`，或其为空时从 `hostOrigin` 查询参数取得 HTTP(S) 宿主 origin；无有效 origin 或没有父窗口时不创建安装桥。桥要求精确 origin，不接受 `*`、`null` 或非 origin URL。页面向 `window.parent`（目标 origin 为 `hostOrigin`）发送 `cw:ready`，宿主也响应 `cw:request-context`，返回 `cw:context`；`cw:close` 请求关闭 iframe。宿主只接受当前活动 iframe 的 `source` 和配置工坊 origin 均匹配的消息，回复也发送到该 origin。页面仅当 `event.origin === hostOrigin` 且 `event.source` 为 `window.parent` 或 `window.parent` 的同源子 frame（如 TavernHelper 脚本运行所在的 iframe，即 `event.source.parent === window.parent`）时接受宿主上下文与桥接回复；安装响应还必须匹配请求 ID、响应类型和布尔 `ok`。这些校验限制通信对象，并不替代对工坊地址的信任或服务端权限检查。
+页面从 `document.referrer`，或其为空时从 `hostOrigin` 查询参数取得 HTTP(S) 宿主 origin；无有效 origin 或没有父窗口时不创建安装桥。桥要求精确 origin，不接受 `*`、`null` 或非 origin URL。页面每次向 `window.parent`（目标 origin 为 `hostOrigin`）发送 `cw:ready` 或 `cw:request-context` 均附带一次性 `requestId`，宿主回显同一 `requestId` 返回 `cw:context`；`cw:close` 请求关闭 iframe。宿主对非自身活动 iframe 发来的工坊上下文探测会返回 `duplicateHost: true` 冲突告警，自身实例检查到同一宿主窗口存在多个存活客户端实例时也会拒绝并返回冲突告警；页面一旦收到 `duplicateHost: true`、缺失或未知 `requestId` 的 `cw:context`，或同一 `requestId` 收到超过一份应答，即在当前会话内永久锁死连接并禁用安装，后续消息不能解除锁定。宿主安装请求只接受当前活动 iframe 的 `source` 和配置工坊 origin 均匹配的消息，回复也发送到该 origin。页面仅当 `event.origin === hostOrigin` 且 `event.source` 为 `window.parent` 或 `window.parent` 的同源子 frame（如 TavernHelper 脚本运行所在的 iframe，即 `event.source.parent === window.parent`）时接受宿主上下文与桥接回复；安装响应还必须匹配请求 ID、响应类型和布尔 `ok`。这些校验用于拦截重复或野生套壳脚本并限制通信对象，并不替代对工坊地址的信任或服务端权限检查（因客户端脚本运行在本地浏览器环境，无法从密码学上阻止蓄意逆向提取构建令牌）。
 
-成功的 `cw:context` 包含 `connected: true`、`characterName`、`worldbooks: { primary, additional, available }`、`installationScan`、`clientVersion` 与 `installCompatibility: { state, required? }`；获取失败时返回 `connected: false` 和 `error`。上下文与扫描会暴露当前角色名称、世界书名称和安装实例摘要给可信工坊页面；不是完整宿主数据的传输。
+成功的 `cw:context` 包含 `requestId`、`connected: true`、`characterName`、`worldbooks: { primary, additional, available }`、`installationScan`、`clientVersion`、`clientChannel`、`clientBuildToken` 与 `installCompatibility: { state, required? }`；获取失败或检测到多脚本冲突时返回 `connected: false`、`error`（冲突时带 `duplicateHost: true`）。上下文与扫描会暴露当前角色名称、世界书名称和安装实例摘要给可信工坊页面；不是完整宿主数据的传输。
 
-`installCompatibility.state` 取值为 `compatible`、`version_mismatch`、`channel_unavailable` 或 `unverified`；版本不符时附上 `required`。工坊页面仅在 `state === "compatible"` 时允许发起宿主写入；缺少兼容状态时仍可浏览和扫描。
+`installCompatibility.state` 取值为 `compatible`、`version_mismatch`、`client_unverified`、`channel_unavailable` 或 `unverified`；版本不符时附上 `required`。工坊页面仅在 `state === "compatible"` 且同时具备非空 `clientVersion`、`clientChannel` 与 `clientBuildToken` 时允许发起宿主写入和获取请求；缺少兼容状态时仍可浏览和扫描。
 
 ## 安装消息
 
@@ -26,13 +26,13 @@
 
 宿主在预览、确认和 `cw:convert-legacy` 前重新探测兼容性。只接受当前频道明确匹配的结果；不符、无频道、请求失败或超时均拒绝，扫描、取消和关闭不受影响。服务端获取另有独立版本校验。
 
-`InstallIntent.action` 为 `install`、`update`、`uninstall` 或 `migrate`。`instanceId` 指定已有实例；安装和更新提供 `project`（`InstallProject`：`id`、`version`，可选 `title`、`description`、`author`、`versionLabel`）及 `files`（可选 `worldbook`、`regex` JSON 文本）。目标选择使用 `targetWorldbook`、`createWorldbook` 和 `bindWorldbook`。新安装不能指定已有实例；其他操作须指定有效实例；卸载不能携带项目、文件或变更目标和绑定。具体校验还包括角色匹配、来源和目标可读、目标身份无歧义及不能在同一目标重复安装同一项目。
+`InstallIntent.action` 为 `install`、`update`、`uninstall` 或 `migrate`。`instanceId` 指定已有实例；安装和更新提供 `project`（`InstallProject`：`id`、`version`，可选 `title`、`description`、`author`、`versionLabel`）及 `files`（可选 `worldbook`、`regex`、`start` JSON 文本）。目标选择使用 `targetWorldbook`、`createWorldbook` 和 `bindWorldbook`。新安装不能指定已有实例；其他操作须指定有效实例；卸载不能携带项目、文件或变更目标和绑定。具体校验还包括角色匹配、来源和目标可读、目标身份无歧义及不能在同一目标重复安装同一项目（含同一角色下不能重复安装同一项目的 `start` 开局设定槽位）。
 
-`InstallScan` 返回 `instances`、`scope`、`failures` 和 `ambiguous`。实例包含 ID、项目、版本、世界书及角色位置、`native`/`legacy` 来源、`clean`/`localChanged`/`baselineUnknown` 状态和条目数量。`scope.worldbooks` 是扫描的世界书名称，`scope.character` 是当前角色；正则范围为 `current-character-only`，其他角色标记 `not-scanned`。读取失败与身份存疑不等同于未安装。
+`InstallScan` 返回 `instances`、`scope`、`failures` 和 `ambiguous`。实例包含 ID、项目、版本、世界书及角色位置、`native`/`legacy` 来源、`clean`/`localChanged`/`baselineUnknown` 状态和条目数量（`entryCount`、`regexCount`、`startCount`；页面桥接对旧版客户端省略的 `startCount` 兼容读取以便正常完成版本不兼容提示握手）。`scope.worldbooks` 是扫描的世界书名称，`scope.character` 是当前角色；正则与受控角色变量槽位范围为 `current-character-only`，其他角色标记 `not-scanned`（当共享世界书实例登记在另一角色名下时，因未扫描该角色的正则与开局设定，世界书无改动的实例状态报告为 `baselineUnknown`）。读取失败与身份存疑不等同于未安装。
 
-预览返回 `previewId`、`instanceId`、`action`、原 `instance` 或 null、`target`、`playerChanges` 和 `changes`。差异项有 `kind`（`worldbook` 或 `regex`）、`key`、`before`、`after`，null 表示该侧不存在。`playerChanges` 是相对基线的差异；基线未知时列出当前归属内容，并不证明全是玩家修改。预览不写入宿主数据。
+预览返回 `previewId`、`instanceId`、`action`、原 `instance` 或 null、`target`、`playerChanges` 和 `changes`。差异项有 `kind`（`worldbook`、`regex` 或 `start`）、`key`、`before`、`after`，null 表示该侧不存在。`playerChanges` 是相对基线的差异；基线未知时列出当前归属内容，并不证明全是玩家修改。预览不写入宿主数据。
 
-世界书条目名称在服务端保存时加上 `[工坊]`，作者预览显示最终名称，作者负责相应修改按名称查找的引用；动态 EJS 无法完全自动检查。安装、更新和迁移保留文件或已有实例中的名称，不在宿主端重命名；历史发布内容（含旧 `[WS]` 条目）因此保留原名以免破坏引用。标记本身不证明归属，缺少可靠身份的 `[工坊]` 或 `[WS]` 条目会阻止对应位置的操作，不能自动认领或删除。`[DLC]` 或旧名称本身不是归属证据，也不会仅因名称而被认领。已有可靠身份的旧条目仍可管理。位置判断按世界书完整名称和角色范围区分。
+世界书条目名称与开局设定包外层 `name` 在服务端保存时分别按 `[工坊][DLC][类别][组名]`（对应角色卡端「创意工坊」独立 Tab 按分类与 `[组名]` 展示，其中 `类别` 取 `系统核心`、`角色`、`内容扩展`、`玩法扩展`、`体验优化`、`其他`，`开局设定` 主类默认归入 `[其他]`，历史 `[玩法]`/`[规则]`/`[机制]` 别名统一映射为 `玩法扩展`；含 `[命定系统]` 的核心条目仅保留 `[工坊]` 前缀，注册表条目原样保留）和 `[工坊]` 规范化（开局设定包外层 `id` 同时规范化为 `cw:<projectId>`，内部开局与行装条目名称保持原样），作者上传预览与玩家详情预览均显示规范化后的名称；客户端在安装或更新世界书时也会以相同幂等规则规范化待写入与基线对比条目名（兼容尚未重传的历史发布项目，且不破坏 `clean`/`localChanged` 基线比对），迁移与本地注册表转换保留已有实例中的名称；作者负责相应修改按名称查找的世界书引用，动态 EJS 无法完全自动检查。宿主客户端不提供任意变量写入接口，仅通过受白名单约束的受控槽位引擎（`pack-host.ts`，当前开放 `start` 对应角色变量 `dp_content.external["cw:<projectId>"]`）写入，严格保留 `dp_content.user` 与非 `cw:` 第三方包；若玩家曾通过角色卡界面手动导入带 `cw:<projectId>` 的工坊包，扫描会识别为 `baselineUnknown` 并允许通过更新或卸载纳管。损坏的 `dp_content` 或键值不一致的 `cw:` 条目会将当前角色标为身份存疑并阻止角色级写入。标记本身不证明归属，缺少可靠身份的 `[工坊]` 或 `[WS]` 条目会阻止对应位置的操作，不能自动认领或删除。`[DLC]` 或旧名称本身不是归属证据，也不会仅因名称而被认领。已有可靠身份的旧条目仍可管理。位置判断按世界书完整名称和角色范围区分。
 
 ## 世界书归属数据
 
@@ -53,6 +53,6 @@
 
 ## 宿主数据与权限
 
-扫描读取所有可用世界书、当前角色绑定及当前角色正则和客户端安装记录；不扫描其他角色正则。世界书内容写入所选目标，正则仅写入当前角色；可选择新建世界书并绑定到当前角色。更新整体替换实例拥有的内容，卸载删除其拥有内容，迁移移动实例的世界书内容；玩家修改不会自动合并或恢复。身份存疑、读取失败或角色变化可能阻止操作。应先备份角色卡及相关世界书，再确认完整差异。
+扫描读取所有可用世界书、当前角色绑定及当前角色正则、受控角色变量槽位（`dp_content.external`）和客户端安装记录；不扫描其他角色正则或变量。世界书内容写入所选目标，正则与开局设定仅写入当前角色；可选择新建世界书并绑定到当前角色。更新整体替换实例拥有的内容，卸载删除其拥有内容，迁移移动实例的世界书内容（当前角色正则与开局设定保持不动）；玩家修改不会自动合并或恢复。身份存疑、读取失败或角色变化可能阻止操作。应先备份角色卡及相关世界书，再确认完整差异。
 
 同意使用说明是宿主本地操作，并非服务端授权；工坊界面的安装、更新、迁移和卸载均要求登录，审核等服务端操作还受账号角色权限限制。协议不提供绕过权限的安装地址或其他角色扫描能力。

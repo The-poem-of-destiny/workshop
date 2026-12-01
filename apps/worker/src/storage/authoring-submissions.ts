@@ -45,24 +45,27 @@ function assetSnapshotCondition(versionId: string, assets: readonly VersionAsset
 }
 
 function validateSubmissionContent(assets: readonly VersionAssetRow[], prevalidated: PrevalidatedContent) {
-  const presence: Record<ProjectEntryKind, boolean> = { worldbook: false, regex: false };
-  const counts: Record<ProjectEntryKind, number> = { worldbook: 0, regex: 0 };
+  const presence: Record<ProjectEntryKind, boolean> = { worldbook: false, regex: false, start: false };
+  const counts: Record<ProjectEntryKind, number> = { worldbook: 0, regex: 0, start: 0 };
   let validationError = prevalidated.error;
-  for (const kind of ["worldbook", "regex"] as const) {
+  for (const kind of ["worldbook", "regex", "start"] as const) {
     const asset = assets.find((item) => item.kind === kind);
-    if (Boolean(asset) !== prevalidated.presence[kind] || (asset && prevalidated.hashes[kind] !== asset.sha256)) {
+    if (
+      Boolean(asset) !== Boolean(prevalidated.presence[kind]) ||
+      (asset && prevalidated.hashes[kind] !== asset.sha256)
+    ) {
       validationError = "内容在检查期间发生变化，请重新提交";
       break;
     }
-    presence[kind] = prevalidated.presence[kind] && prevalidated.counts[kind] > 0;
-    counts[kind] = prevalidated.counts[kind];
+    presence[kind] = Boolean(prevalidated.presence[kind]) && (prevalidated.counts[kind] ?? 0) > 0;
+    counts[kind] = prevalidated.counts[kind] ?? 0;
   }
   if (!validationError) {
     const policy = validateProjectContentPresence(presence);
     if (!policy.valid) validationError = policy.error;
   }
   if (!validationError) {
-    for (const kind of ["worldbook", "regex"] as const) {
+    for (const kind of ["worldbook", "regex", "start"] as const) {
       if (prevalidated.entries.filter((entry) => entry.kind === kind).length !== counts[kind]) {
         validationError = "项目文件在建立索引时发生变化，请重新提交";
         break;
@@ -152,9 +155,9 @@ export async function submitVersion(
       .bind(checkStatus, clientGate, input.checkerVersion ?? null, REVIEW_CHECKER_VERSION, submissionId),
     db
       .prepare(`UPDATE project_versions
-        SET manifest_hash = ?, worldbook_count = ?, regex_count = ?, entry_index = ?
+        SET manifest_hash = ?, worldbook_count = ?, regex_count = ?, start_count = ?, entry_index = ?
         WHERE id = ? AND EXISTS (SELECT 1 FROM submissions WHERE id = ? AND status = 'superseded')`)
-      .bind(manifestHash, counts.worldbook, counts.regex, index, versionId, submissionId),
+      .bind(manifestHash, counts.worldbook, counts.regex, counts.start, index, versionId, submissionId),
   ];
   statements.push(
     db

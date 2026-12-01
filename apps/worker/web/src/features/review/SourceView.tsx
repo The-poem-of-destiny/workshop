@@ -8,7 +8,7 @@ export function SourcePanel({
   target,
 }: {
   submissionId: string;
-  kind: "worldbook" | "regex";
+  kind: "worldbook" | "regex" | "start";
   target: SourceTarget;
 }) {
   const [file, setFile] = useState<SourceFile | null>(null);
@@ -53,8 +53,9 @@ export function SourcePanel({
         <div>
           <strong>{entry.name}</strong>
           <span>
-            {kind === "worldbook" ? "世界书" : "正则"} · 条目 {entry.key}
-            {entry.uid === null ? "" : ` · 编号 ${entry.uid}`} · 共 {excerpt.total} 行
+            {kind === "worldbook" ? "世界书" : kind === "regex" ? "正则" : "开局设定"} · 条目 {entry.key}
+            {entry.uid === null || String(entry.uid) === entry.key ? "" : ` · 编号 ${entry.uid}`} · 共 {excerpt.total}{" "}
+            行
           </span>
         </div>
         {collapsible ? (

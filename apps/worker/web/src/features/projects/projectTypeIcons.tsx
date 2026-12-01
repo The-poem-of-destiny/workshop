@@ -1,4 +1,4 @@
-import { BookOpen, Cpu, ScrollText, Sparkles, UserRound, Wand2 } from "lucide-react";
+import { BookOpen, Compass, Cpu, ScrollText, Sparkles, UserRound, Wand2 } from "lucide-react";
 
 export function ProjectTypeIcon({ type, className }: { type: string | null | undefined; className?: string }) {
   const props = { className, "aria-hidden": true as const };
@@ -9,10 +9,12 @@ export function ProjectTypeIcon({ type, className }: { type: string | null | und
       return <Sparkles {...props} />;
     case "系统核心":
       return <Cpu {...props} />;
-    case "规则扩展":
+    case "玩法扩展":
       return <ScrollText {...props} />;
     case "体验优化":
       return <Wand2 {...props} />;
+    case "开局设定":
+      return <Compass {...props} />;
     default:
       return <BookOpen {...props} />;
   }

@@ -6,22 +6,24 @@ import type { InstalledItem } from "./Installed";
 
 type HostMutationOptions = {
   getInstallBlock: () => string | null;
+  getClientAuth: () => { version: string; channel: "stable" | "staging"; buildToken: string } | null;
   bridge: InstallBridge | null;
   me: MeResponse["user"] | null;
   login: () => void;
   setError: (message: string | null) => void;
   setNotice: (message: string | null) => void;
-  postToHost: (payload: Record<string, unknown>) => void;
+  requestHostContext: (type?: "cw:ready" | "cw:request-context") => void;
   onCompleted: (result: InstallCompletion) => void;
 };
 export function useHostMutations({
   getInstallBlock,
+  getClientAuth,
   bridge,
   me,
   login,
   setError,
   setNotice,
-  postToHost,
+  requestHostContext,
   onCompleted,
 }: HostMutationOptions) {
   const [installing, setInstalling] = useState(false);
@@ -60,8 +62,13 @@ export function useHostMutations({
     setInstalling(true);
     setError(null);
     try {
-      const payload = await api.acquisitions(project.id);
-      const files: { worldbook?: string; regex?: string } = {};
+      const clientAuth = getClientAuth();
+      if (!clientAuth) {
+        setError(getInstallBlock() ?? "未能通过官方客户端脚本校验，请从酒馆内重新打开工坊。");
+        return;
+      }
+      const payload = await api.acquisitions(project.id, clientAuth);
+      const files: { worldbook?: string; regex?: string; start?: string } = {};
       for (const file of payload.downloads) files[file.kind] = await api.downloadText(file.url);
       if (currentUser.current?.id !== user.id) return;
       const blocked = getInstallBlock();
@@ -115,7 +122,7 @@ export function useHostMutations({
     onCompleted(result);
     setInstallTarget(null);
     setNotice("实例操作完成。");
-    postToHost({ type: "cw:request-context" });
+    requestHostContext("cw:request-context");
   }
   return {
     installing,

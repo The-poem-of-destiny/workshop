@@ -1,8 +1,9 @@
 import { JSONParser } from "@streamparser/json";
 import {
-  markWorldbookNames,
+  normalizeUploadedProjectContent,
   type ProjectContentValidation,
   type ProjectEntryKind,
+  type ProjectUploadContext,
   validateProjectContent,
   WORKSHOP_LIMITS,
 } from "@workshop/domain";
@@ -16,12 +17,13 @@ export async function validateContentStream(
   body: ReadableStream<Uint8Array>,
   kind: ProjectEntryKind,
   normalize = false,
+  contextOrProjectId?: string | null | ProjectUploadContext,
 ): Promise<ProjectContentValidation | Response> {
   const parser = new JSONParser();
   let raw: unknown;
   let hasRoot = false;
   let topLevelChildren = 0;
-  let entriesChildren = 0;
+  let containerChildren = 0;
   parser.onValue = ({ value, stack }) => {
     if (stack.length > MAX_NESTING_DEPTH) {
       throw new StreamLimitError("项目 JSON 嵌套层级超过上限");
@@ -29,7 +31,11 @@ export async function validateContentStream(
     if (stack.length === 1 && ++topLevelChildren > MAX_CONTAINER_ITEMS) {
       throw new StreamLimitError("项目条目数量超过上限（最多 2500 条）");
     }
-    if (stack.length === 2 && stack[1]?.key === "entries" && ++entriesChildren > MAX_CONTAINER_ITEMS) {
+    if (
+      stack.length === 2 &&
+      (stack[1]?.key === "entries" || stack[1]?.key === "openings" || stack[1]?.key === "contents") &&
+      ++containerChildren > MAX_CONTAINER_ITEMS
+    ) {
       throw new StreamLimitError("项目条目数量超过上限（最多 2500 条）");
     }
     if (stack.length === 0) {
@@ -88,10 +94,14 @@ export async function validateContentStream(
     }
     return { valid: false, entryCount: 0, error: "项目 JSON 无法解析" };
   }
-  const validation = validateProjectContent(raw, kind);
+  const context: ProjectUploadContext =
+    typeof contextOrProjectId === "string" || contextOrProjectId === null || contextOrProjectId === undefined
+      ? { projectId: contextOrProjectId }
+      : contextOrProjectId;
+  const validation = validateProjectContent(raw, kind, context);
   if (!normalize || !validation.valid) return validation;
-  markWorldbookNames(raw);
-  const bytes = new TextEncoder().encode(JSON.stringify(raw));
+  const normalized = normalizeUploadedProjectContent(raw, kind, context);
+  const bytes = new TextEncoder().encode(JSON.stringify(normalized));
   if (bytes.byteLength > WORKSHOP_LIMITS.projectUploadBytes) {
     return { valid: false, entryCount: 0, error: "添加条目名称标记后文件超过 10 MiB 限制" };
   }

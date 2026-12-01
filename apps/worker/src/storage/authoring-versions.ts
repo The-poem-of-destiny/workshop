@@ -1,4 +1,5 @@
 import type { PatchProject, Session } from "@workshop/contracts";
+import { prepareReformattedWorldbookAsset, type StoredAssetSpec } from "./asset-helpers.js";
 import {
   getWorkingVersion,
   type VersionResult,
@@ -7,28 +8,52 @@ import {
   type WorkingVersionRow,
 } from "./authoring-model.js";
 
+async function syncDraftWorldbookAsset(
+  db: D1Database,
+  r2: R2Bucket | undefined,
+  projectId: string,
+  current: WorkingVersionRow,
+  values: VersionValues,
+): Promise<{ previousR2Key: string; asset: VersionAssetInput } | null> {
+  if (!r2 || !current.working_version_id) return null;
+  const row = await db
+    .prepare("SELECT kind, r2_key, sha256, bytes, mime FROM assets WHERE version_id = ? AND kind = 'worldbook'")
+    .bind(current.working_version_id)
+    .first<{ kind: string; r2_key: string; sha256: string; bytes: number; mime: string }>();
+  if (!row) return null;
+  const asset = await prepareReformattedWorldbookAsset(
+    r2,
+    projectId,
+    { kind: row.kind, r2Key: row.r2_key, sha256: row.sha256, bytes: row.bytes, mime: row.mime },
+    { projectType: current.version_project_type, title: current.version_title },
+    { projectType: values.projectType, title: values.title },
+  );
+  return asset ? { previousR2Key: row.r2_key, asset } : null;
+}
+
 export async function patchProject(
   db: D1Database,
   session: Session,
   projectId: string,
   expectedVersion: number,
   input: PatchProject,
+  r2?: R2Bucket,
 ): Promise<VersionResult | null> {
   const current = await getWorkingVersion(db, projectId, session);
   if (!current || current.row_version !== expectedVersion || !current.working_version_id) return null;
   if (current.working_version_frozen) return null;
   const values = versionValues(current, input);
+  const updatedWorldbook = await syncDraftWorldbookAsset(db, r2, projectId, current, values);
   const now = new Date().toISOString();
   const tags = JSON.stringify(values.tags);
-  const projectUpdate = db
-    .prepare(`UPDATE projects SET row_version = row_version + 1,
-      updated_at = CASE WHEN published_version_id IS NULL OR published_version_id = working_version_id THEN ? ELSE updated_at END
-      WHERE id = ? AND row_version = ? AND working_version_id = ? AND deleted_at IS NULL
-        AND (published_version_id IS NULL OR published_version_id <> working_version_id)
-        AND NOT EXISTS (SELECT 1 FROM submissions WHERE version_id = projects.working_version_id)`)
-    .bind(now, projectId, expectedVersion, current.working_version_id);
-  const [updated] = await db.batch([
-    projectUpdate,
+  const statements: D1PreparedStatement[] = [
+    db
+      .prepare(`UPDATE projects SET row_version = row_version + 1,
+        updated_at = CASE WHEN published_version_id IS NULL OR published_version_id = working_version_id THEN ? ELSE updated_at END
+        WHERE id = ? AND row_version = ? AND working_version_id = ? AND deleted_at IS NULL
+          AND (published_version_id IS NULL OR published_version_id <> working_version_id)
+          AND NOT EXISTS (SELECT 1 FROM submissions WHERE version_id = projects.working_version_id)`)
+      .bind(now, projectId, expectedVersion, current.working_version_id),
     db
       .prepare(`UPDATE project_versions
       SET title = ?, description = ?, project_type = ?, included_types = ?,
@@ -61,7 +86,33 @@ export async function patchProject(
         JSON.stringify({ fields: Object.keys(input), rowVersion: expectedVersion + 1 }),
         now,
       ),
-  ]);
+  ];
+  if (updatedWorldbook) {
+    statements.push(
+      db
+        .prepare(`UPDATE assets SET r2_key = ?, sha256 = ?, bytes = ?, created_at = ?
+        WHERE version_id = ? AND kind = 'worldbook' AND r2_key = ?
+          AND changes() = 1
+          AND EXISTS (
+            SELECT 1 FROM projects
+            WHERE id = ? AND row_version = ? AND working_version_id = ? AND deleted_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM submissions WHERE version_id = ?)
+          )`)
+        .bind(
+          updatedWorldbook.asset.r2Key,
+          updatedWorldbook.asset.sha256,
+          updatedWorldbook.asset.bytes,
+          now,
+          current.working_version_id,
+          updatedWorldbook.previousR2Key,
+          projectId,
+          expectedVersion + 1,
+          current.working_version_id,
+          current.working_version_id,
+        ),
+    );
+  }
+  const [updated] = await db.batch(statements);
   if (!updated || updated.meta.changes === 0) return null;
   return { rowVersion: expectedVersion + 1, versionId: current.working_version_id };
 }
@@ -69,15 +120,10 @@ export async function patchProject(
 interface VersionCounts {
   worldbook: number;
   regex: number;
+  start: number;
 }
 
-export interface VersionAssetInput {
-  kind: string;
-  r2Key: string;
-  sha256: string;
-  bytes: number;
-  mime: string;
-}
+export type VersionAssetInput = StoredAssetSpec;
 
 interface VersionOptions {
   versionId?: string;
@@ -94,7 +140,7 @@ export async function addVersion(
   options: VersionOptions = {},
 ): Promise<VersionResult | null> {
   const versionId = options.versionId ?? crypto.randomUUID();
-  const counts = options.counts ?? { worldbook: 0, regex: 0 };
+  const counts = options.counts ?? { worldbook: 0, regex: 0, start: 0 };
   const now = new Date().toISOString();
   const tags = JSON.stringify(values.tags);
   const statements: D1PreparedStatement[] = [
@@ -107,8 +153,8 @@ export async function addVersion(
       .prepare(`INSERT INTO project_versions
       (id, project_id, version_no, title, description, project_type, included_types,
        schema_version, version_label, requirements, cover_position_x, cover_position_y, cover_zoom,
-       discord_thread_url, tags, worldbook_count, regex_count, created_by, created_at)
-      SELECT ?, ?, (SELECT COALESCE(MAX(version_no), 0) + 1 FROM project_versions WHERE project_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+       discord_thread_url, tags, worldbook_count, regex_count, start_count, created_by, created_at)
+      SELECT ?, ?, (SELECT COALESCE(MAX(version_no), 0) + 1 FROM project_versions WHERE project_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       WHERE EXISTS (
         SELECT 1 FROM projects
         WHERE id = ? AND row_version = ? AND working_version_id = ?
@@ -131,6 +177,7 @@ export async function addVersion(
         tags,
         counts.worldbook,
         counts.regex,
+        counts.start,
         session.userId,
         now,
         current.id,
@@ -171,27 +218,46 @@ export async function createVersion(
   projectId: string,
   expectedVersion: number,
   input: PatchProject,
+  r2?: R2Bucket,
 ): Promise<VersionResult | null> {
   const current = await getWorkingVersion(db, projectId, session);
   if (!current || current.row_version !== expectedVersion) return null;
+  const values = versionValues(current, input);
   const sourceAssets = current.working_version_id
     ? await db
         .prepare("SELECT kind, r2_key, sha256, bytes, mime FROM assets WHERE version_id = ?")
         .bind(current.working_version_id)
         .all<{ kind: string; r2_key: string; sha256: string; bytes: number; mime: string }>()
     : { results: [] };
-  return addVersion(db, session, current, expectedVersion, versionValues(current, input), {
-    counts: {
-      worldbook: current.version_worldbook_count ?? 0,
-      regex: current.version_regex_count ?? 0,
-    },
-    assets: sourceAssets.results.map((asset) => ({
+  const assets: VersionAssetInput[] = [];
+  for (const asset of sourceAssets.results) {
+    const base: VersionAssetInput = {
       kind: asset.kind,
       r2Key: asset.r2_key,
       sha256: asset.sha256,
       bytes: asset.bytes,
       mime: asset.mime,
-    })),
+    };
+    if (r2 && asset.kind === "worldbook") {
+      const updated = await prepareReformattedWorldbookAsset(
+        r2,
+        projectId,
+        base,
+        { projectType: current.version_project_type, title: current.version_title },
+        { projectType: values.projectType, title: values.title },
+      );
+      assets.push(updated ?? base);
+    } else {
+      assets.push(base);
+    }
+  }
+  return addVersion(db, session, current, expectedVersion, values, {
+    counts: {
+      worldbook: current.version_worldbook_count ?? 0,
+      regex: current.version_regex_count ?? 0,
+      start: current.version_start_count ?? 0,
+    },
+    assets,
   });
 }
 

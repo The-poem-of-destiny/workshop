@@ -1,12 +1,35 @@
-export type ProjectEntryKind = "worldbook" | "regex";
-export type ProjectContentPresence = Record<ProjectEntryKind, boolean>;
+import {
+  extractStartPackEntries,
+  isStartContentPackCandidate,
+  normalizeStartContentPack,
+  parseStartContentPack,
+} from "./start-pack-entries.ts";
+import {
+  formatWorldbookEntryName,
+  reformatWorldbookEntryName,
+  type WorldbookFormatContext,
+} from "./worldbook-format.ts";
+
+export const CONTENT_CARRIER_KINDS = ["worldbook", "regex", "start"] as const;
+export type ProjectEntryKind = (typeof CONTENT_CARRIER_KINDS)[number];
+export type ProjectContentPresence = {
+  worldbook: boolean;
+  regex: boolean;
+  start?: boolean;
+};
+
+export const CONTENT_CARRIER_LABELS: Readonly<Record<ProjectEntryKind, string>> = {
+  worldbook: "世界书",
+  regex: "正则",
+  start: "开局设定",
+};
 
 export function validateProjectContentPresence(
   presence: ProjectContentPresence,
 ): { valid: true } | { valid: false; error: string } {
-  return presence.worldbook || presence.regex
+  return presence.worldbook || presence.regex || presence.start
     ? { valid: true }
-    : { valid: false, error: "项目必须包含有效且非空的世界书或正则" };
+    : { valid: false, error: "项目必须包含有效且非空的世界书、正则或开局设定" };
 }
 
 type EntryRef = {
@@ -40,6 +63,12 @@ export function getProjectEntryKey(
 ): string {
   if (objectKey !== undefined) return `object:${objectKey}`;
 
+  if (kind === "start") {
+    const itemKind = entry.itemKind === "opening" ? "opening" : "content";
+    const id = primitiveId(entry.id);
+    return id !== null ? `${itemKind}:${id}` : `index:${index}`;
+  }
+
   if (kind === "worldbook") {
     const extensions = asRecord(entry.extensions);
     const id = primitiveId(entry.uid) ?? primitiveId(extensions?.cw_entry_id);
@@ -51,6 +80,13 @@ export function getProjectEntryKey(
 }
 
 export function extractProjectEntries(raw: unknown, kind: ProjectEntryKind): EntryRef[] {
+  if (kind === "start") {
+    return extractStartPackEntries(raw).map((item, index) => ({
+      entry: item.entryRecord,
+      entryKey: item.entryKey,
+      index,
+    }));
+  }
   if (Array.isArray(raw)) {
     return raw
       .map((value, index) => ({ value: asRecord(value), index }))
@@ -104,21 +140,27 @@ export function extractProjectEntries(raw: unknown, kind: ProjectEntryKind): Ent
   return [];
 }
 
-function formatWorldbookEntryName(entry: Record<string, unknown>): string {
-  const base =
-    [entry.name, entry.comment].find(
-      (value): value is string => typeof value === "string" && value.trim().length > 0,
-    ) ?? "";
-  return base.trimStart().startsWith("[工坊]") ? base : `[工坊] ${base}`;
-}
-
 /** Mutates parsed upload entries so all consumers see the same installed name. */
-export function markWorldbookNames(raw: unknown): void {
+export function markWorldbookNames(
+  raw: unknown,
+  context?: WorldbookFormatContext,
+  previous?: WorldbookFormatContext,
+): boolean {
+  let changed = false;
   for (const { entry } of extractProjectEntries(raw, "worldbook")) {
-    const marked = formatWorldbookEntryName(entry);
-    entry.name = marked;
-    if ("comment" in entry) entry.comment = marked;
+    const marked = previous
+      ? reformatWorldbookEntryName(entry, context ?? {}, previous)
+      : formatWorldbookEntryName(entry, context);
+    if (entry.name !== marked) {
+      entry.name = marked;
+      changed = true;
+    }
+    if ("comment" in entry && entry.comment !== marked) {
+      entry.comment = marked;
+      changed = true;
+    }
   }
+  return changed;
 }
 
 function parseProjectJson(text: string): unknown {
@@ -169,7 +211,11 @@ function isSillyTavernRegexJson(raw: unknown): boolean {
   );
 }
 
-export function validateProjectContentText(text: string, kind: ProjectEntryKind): ProjectContentValidation {
+export function validateProjectContentText(
+  text: string,
+  kind: ProjectEntryKind,
+  context?: WorldbookFormatContext,
+): ProjectContentValidation {
   let raw: unknown;
   try {
     raw = parseProjectJson(text);
@@ -180,11 +226,15 @@ export function validateProjectContentText(text: string, kind: ProjectEntryKind)
       error: error instanceof Error ? error.message : "项目 JSON 无法解析",
     };
   }
-  return validateProjectContent(raw, kind);
+  return validateProjectContent(raw, kind, context);
 }
 
-function validateExtractedEntries(refs: EntryRef[], kind: ProjectEntryKind): ProjectContentValidation | null {
-  const label = kind === "worldbook" ? "世界书" : "正则";
+function validateExtractedEntries(
+  refs: EntryRef[],
+  kind: ProjectEntryKind,
+  context?: WorldbookFormatContext,
+): ProjectContentValidation | null {
+  const label = CONTENT_CARRIER_LABELS[kind];
   const seenKeys = new Set<string>();
   for (const ref of refs) {
     if (ref.entryKey.length > MAX_PROJECT_ENTRY_KEY_LENGTH) {
@@ -197,8 +247,10 @@ function validateExtractedEntries(refs: EntryRef[], kind: ProjectEntryKind): Pro
 
     const candidateNames =
       kind === "worldbook"
-        ? [formatWorldbookEntryName(ref.entry), ref.entry.name, ref.entry.comment]
-        : [ref.entry.scriptName, ref.entry.name, ref.entry.comment];
+        ? [formatWorldbookEntryName(ref.entry, context), ref.entry.name, ref.entry.comment]
+        : kind === "start"
+          ? [ref.entry.name, ref.entry.rawName, ref.entry.packName]
+          : [ref.entry.scriptName, ref.entry.name, ref.entry.comment];
     if (candidateNames.some((value) => typeof value === "string" && value.length > MAX_PROJECT_ENTRY_NAME_LENGTH)) {
       return { valid: false, entryCount: 0, error: `${label}条目名称不能超过 2000 个字符` };
     }
@@ -206,31 +258,60 @@ function validateExtractedEntries(refs: EntryRef[], kind: ProjectEntryKind): Pro
   return null;
 }
 
-export function validateProjectContent(raw: unknown, kind: ProjectEntryKind): ProjectContentValidation {
-  if (kind === "worldbook") {
-    const values = getWorldbookImportValues(raw);
-    if (values === null) {
-      return {
-        valid: false,
-        entryCount: 0,
-        error: isSillyTavernRegexJson(raw)
-          ? "检测到正则 JSON，请上传到正则文件"
-          : "不支持的世界书 JSON 结构：需要 SillyTavern 世界书的顶层 entries",
-      };
-    }
-    if (values.length === 0) {
-      return { valid: false, entryCount: 0, error: "世界书没有可识别的条目" };
-    }
-    if (values.length > MAX_PROJECT_ENTRIES) {
-      return { valid: false, entryCount: 0, error: "世界书条目数量不能超过 2000 条" };
-    }
-    if (!values.every((value) => asRecord(value) !== null)) {
-      return { valid: false, entryCount: 0, error: "世界书 JSON 格式不正确：entries 必须只包含条目对象" };
-    }
-    const entryError = validateExtractedEntries(extractProjectEntries(raw, "worldbook"), "worldbook");
-    if (entryError) return entryError;
-    return { valid: true, entryCount: values.length };
+function validateStartProjectContent(raw: unknown): ProjectContentValidation {
+  if (isSillyTavernWorldbookJson(raw)) {
+    return { valid: false, entryCount: 0, error: "检测到世界书 JSON，请上传到世界书文件" };
   }
+  if (isSillyTavernRegexJson(raw)) {
+    return { valid: false, entryCount: 0, error: "检测到正则 JSON，请上传到正则文件" };
+  }
+  const parsed = parseStartContentPack(raw);
+  if (!parsed.ok) {
+    return { valid: false, entryCount: 0, error: parsed.error };
+  }
+  const total = parsed.value.openings.length + parsed.value.contents.length;
+  if (total === 0) {
+    return { valid: false, entryCount: 0, error: "开局设定包没有可识别的开局剧本或自建条目" };
+  }
+  if (total > MAX_PROJECT_ENTRIES) {
+    return { valid: false, entryCount: 0, error: "开局设定包条目数量不能超过 2000 条" };
+  }
+  const entryError = validateExtractedEntries(extractProjectEntries(raw, "start"), "start");
+  if (entryError) return entryError;
+  return { valid: true, entryCount: total };
+}
+
+function validateWorldbookProjectContent(raw: unknown, context?: WorldbookFormatContext): ProjectContentValidation {
+  const values = getWorldbookImportValues(raw);
+  if (values === null) {
+    const error = isSillyTavernRegexJson(raw)
+      ? "检测到正则 JSON，请上传到正则文件"
+      : isStartContentPackCandidate(raw)
+        ? "检测到开局设定包 JSON，请上传到开局设定文件"
+        : "不支持的世界书 JSON 结构：需要 SillyTavern 世界书的顶层 entries";
+    return { valid: false, entryCount: 0, error };
+  }
+  if (values.length === 0) {
+    return { valid: false, entryCount: 0, error: "世界书没有可识别的条目" };
+  }
+  if (values.length > MAX_PROJECT_ENTRIES) {
+    return { valid: false, entryCount: 0, error: "世界书条目数量不能超过 2000 条" };
+  }
+  if (!values.every((value) => asRecord(value) !== null)) {
+    return { valid: false, entryCount: 0, error: "世界书 JSON 格式不正确：entries 必须只包含条目对象" };
+  }
+  const entryError = validateExtractedEntries(extractProjectEntries(raw, "worldbook"), "worldbook", context);
+  if (entryError) return entryError;
+  return { valid: true, entryCount: values.length };
+}
+
+export function validateProjectContent(
+  raw: unknown,
+  kind: ProjectEntryKind,
+  context?: WorldbookFormatContext,
+): ProjectContentValidation {
+  if (kind === "start") return validateStartProjectContent(raw);
+  if (kind === "worldbook") return validateWorldbookProjectContent(raw, context);
 
   const values = getRegexImportValues(raw);
   if (values === null) {
@@ -253,7 +334,9 @@ export function validateProjectContent(raw: unknown, kind: ProjectEntryKind): Pr
       entryCount: 0,
       error: isSillyTavernWorldbookJson(raw)
         ? "检测到世界书 JSON，请上传到世界书文件"
-        : "正则 JSON 格式不正确：每个正则必须包含非空 scriptName",
+        : isStartContentPackCandidate(raw)
+          ? "检测到开局设定包 JSON，请上传到开局设定文件"
+          : "正则 JSON 格式不正确：每个正则必须包含非空 scriptName",
     };
   }
   if (!values.every((value) => typeof asRecord(value)?.replaceString === "string")) {
@@ -267,4 +350,25 @@ export function validateProjectContent(raw: unknown, kind: ProjectEntryKind): Pr
   const entryError = validateExtractedEntries(extractProjectEntries(raw, "regex"), "regex");
   if (entryError) return entryError;
   return { valid: true, entryCount: values.length };
+}
+
+export type ProjectUploadContext = { projectId?: string | null } & WorldbookFormatContext;
+
+export function normalizeUploadedProjectContent(
+  raw: unknown,
+  kind: ProjectEntryKind,
+  contextOrProjectId?: string | null | ProjectUploadContext,
+): unknown {
+  const context: ProjectUploadContext =
+    typeof contextOrProjectId === "string" || contextOrProjectId === null || contextOrProjectId === undefined
+      ? { projectId: contextOrProjectId }
+      : contextOrProjectId;
+  if (kind === "worldbook") {
+    markWorldbookNames(raw, { projectType: context.projectType, projectTitle: context.projectTitle });
+    return raw;
+  }
+  if (kind === "start") {
+    return normalizeStartContentPack(raw, context.projectId);
+  }
+  return raw;
 }

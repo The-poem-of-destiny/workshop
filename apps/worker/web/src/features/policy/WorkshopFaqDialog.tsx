@@ -56,7 +56,7 @@ export function WorkshopFaqDialog({
             <div className="faq-answer">
               <p>
                 安装模组时，客户端会向你选择的目标世界书或当前角色<strong>追加</strong>
-                该模组拥有的条目，不会清空原有的其他世界书条目。
+                该模组拥有的世界书、正则或开局设定内容，不会清空原有的其他条目与个人自建开局。
               </p>
               <p>
                 更新已安装实例时，会整体替换该模组拥有的条目（你对该模组条目做过的本地修改不会保留）；卸载则移除该模组拥有的条目。为避免误操作造成存档损失，
@@ -79,6 +79,35 @@ export function WorkshopFaqDialog({
             <div className="faq-answer">
               <p>
                 在「我的项目」打开编辑页，审核中的版本可在顶部状态栏一键「撤回审核并继续修改」，不会影响线上已发布的旧版本。若想暂时隐藏项目，可在编辑页底部的可见性设置中切换为「仅自己可见」，无需删除项目。
+              </p>
+            </div>
+          </details>
+
+          <details className="faq-item">
+            <summary>上传世界书时，条目名称为什么会被格式化为 [工坊][DLC][类别][组名]？</summary>
+            <div className="faq-answer">
+              <p>
+                为了在角色卡的「创意工坊」独立 Tab 中按分类与作品分组开关，工坊会在保存世界书时自动将条目名规范为{" "}
+                <code>[工坊][DLC][类别][组名]条目描述</code>（<code>开局设定</code> 主类默认归入 <code>[其他]</code>
+                ；含 <code>[命定系统]</code> 的核心条目仅保留 <code>[工坊]</code> 前缀而不套用 <code>[DLC]</code>）。
+              </p>
+              <p>
+                若你的作品是合集，想在角色卡中拆分为多个独立开关，或为条目指定独立子分类，可在原文件中按{" "}
+                <code>[DLC][类别][子组名]描述</code> 命名，工坊会保留你指定的子组名与尾缀。
+              </p>
+            </div>
+          </details>
+
+          <details className="faq-item">
+            <summary>「内容扩展」和「玩法扩展」等六大分类应该如何区分？</summary>
+            <div className="faq-answer">
+              <p>
+                <strong>系统核心</strong>指陪伴并主持整局游戏的「命定核心」主控作品；<strong>角色</strong>
+                指具体个体人物的人设与个人剧情；<strong>内容扩展</strong>
+                指向世界加入客观事物、职业与故事（地区、势力、种族、职业与超凡流派、魔物、神明、物品装备、产业设定及各类事件，配套局部机制若服务于该设定本身仍归内容扩展）；
+                <strong>玩法扩展</strong>指改变整局游戏运转与判定的通用玩法子系统或全局机制规则；
+                <strong>体验优化</strong>指视听美化、辅助面板/工具脚本或提示词纠偏补丁；<strong>开局设定</strong>
+                指从角色卡「自定义开局」导出的结构化开局包。
               </p>
             </div>
           </details>

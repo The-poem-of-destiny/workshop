@@ -1,11 +1,17 @@
 export function syntaxFindings(entry, parsed) {
-  const syntaxRule = entry.sourceType === "regex" ? "JS-PARSE" : "EJS-PARSE";
+  const isNonEjs = entry.sourceType === "regex" || entry.sourceType === "start";
+  const syntaxRule = isNonEjs ? "JS-PARSE" : "EJS-PARSE";
   return [
     ...parsed.errors.map((error) => ({
       ruleId: syntaxRule,
       severity: "high",
       index: error.index,
-      title: entry.sourceType === "regex" ? "正则中的脚本无法解析" : "EJS 无法解析",
+      title:
+        entry.sourceType === "start"
+          ? "开局设定中的内嵌脚本无法解析"
+          : entry.sourceType === "regex"
+            ? "正则中的脚本无法解析"
+            : "EJS 无法解析",
       detail: error.message,
       suggestion: "根据标出的行列检查脚本语法；修复后重新选择文件检查。",
     })),

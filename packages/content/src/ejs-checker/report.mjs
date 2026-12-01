@@ -116,6 +116,94 @@ function extractRegexScripts(json, fileName, bookOrder) {
     findRegex: String(value.findRegex || ""),
   }));
 }
+function collectStartLines(value, prefix, out) {
+  if (typeof value === "string") {
+    if (value.trim()) out.push(prefix ? prefix + ": " + value : value);
+    return;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    out.push(prefix + ": " + String(value));
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const [index, item] of value.entries()) collectStartLines(item, prefix + "[" + index + "]", out);
+    return;
+  }
+  if (value && typeof value === "object") {
+    for (const [key, child] of Object.entries(value)) {
+      const next = prefix ? prefix + "." + key : key;
+      if (key.includes("//") || key.includes("<")) out.push(next + " (key): " + key);
+      collectStartLines(child, next, out);
+    }
+  }
+}
+function extractStartEntries(json, fileName, bookOrder) {
+  if (
+    !json ||
+    typeof json !== "object" ||
+    Array.isArray(json) ||
+    json.format !== "destiny-start-content" ||
+    json.schemaVersion !== 1 ||
+    !Array.isArray(json.openings) ||
+    !Array.isArray(json.contents)
+  ) {
+    throw new Error("无效的开局设定包格式（需要 destiny-start-content v1）");
+  }
+  if (json.openings.length + json.contents.length === 0) {
+    throw new Error("开局设定包没有可识别的剧本或自建条目");
+  }
+  const packPrefix = typeof json.name === "string" && json.name.trim() ? json.name.trim() + " · " : "";
+  const packHeader = [];
+  collectStartLines(
+    { id: json.id, name: json.name, officialContentVersion: json.officialContentVersion },
+    "pack",
+    packHeader,
+  );
+  const out = [];
+  let order = 0;
+  for (const [i, opening] of json.openings.entries()) {
+    const lines = order === 0 ? [...packHeader] : [];
+    collectStartLines(opening, "opening", lines);
+    const content = lines.join("\n");
+    const uid = "opening:" + String(opening?.id ?? i);
+    out.push({
+      id: bookOrder + ":" + fileName + ":start:" + uid,
+      fileName,
+      bookOrder,
+      entryOrder: order++,
+      key: uid,
+      uid,
+      name: packPrefix + "开局：" + String(opening?.name || opening?.id || i + 1),
+      content,
+      isPrivate: false,
+      hasEjs: content.includes("<%"),
+      sourceType: "start",
+      symbols: [],
+    });
+  }
+  for (const [i, item] of json.contents.entries()) {
+    const lines = order === 0 ? [...packHeader] : [];
+    collectStartLines(item, "content", lines);
+    const content = lines.join("\n");
+    const uid = "content:" + String(item?.id ?? i);
+    const itemName = item?.content?.data?.name || item?.id || i + 1;
+    out.push({
+      id: bookOrder + ":" + fileName + ":start:" + uid,
+      fileName,
+      bookOrder,
+      entryOrder: order++,
+      key: uid,
+      uid,
+      name: packPrefix + String(itemName),
+      content,
+      isPrivate: false,
+      hasEjs: content.includes("<%"),
+      sourceType: "start",
+      symbols: [],
+    });
+  }
+  return out;
+}
 function findingVisibility(ruleId) {
   if (
     /^L[1-7]$/.test(ruleId) ||
@@ -217,10 +305,14 @@ function certificationStatus(findings) {
 function parseCodeCheckInput(input, bookOrder) {
   const fileName = String(input?.fileName || "upload-" + (bookOrder + 1) + ".json");
   const text = String(input?.text ?? "");
-  const type = input?.type === "regex" ? "regex" : "worldbook";
+  const type = input?.type === "regex" ? "regex" : input?.type === "start" ? "start" : "worldbook";
   const json = JSON.parse(text);
   const entries =
-    type === "worldbook" ? extractEntries(json, fileName, bookOrder) : extractRegexScripts(json, fileName, bookOrder);
+    type === "worldbook"
+      ? extractEntries(json, fileName, bookOrder)
+      : type === "start"
+        ? extractStartEntries(json, fileName, bookOrder)
+        : extractRegexScripts(json, fileName, bookOrder);
   return { fileName, size: new TextEncoder().encode(text).byteLength, bookOrder, type, entries };
 }
 

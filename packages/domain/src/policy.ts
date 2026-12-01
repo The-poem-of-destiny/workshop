@@ -1,6 +1,6 @@
 export const DEFAULT_COMMUNITY_INVITE_URL = "https://discord.gg/KNy8yV5w44";
 
-export const CURRENT_POLICY_VERSION = "2026-11-v1";
+export const CURRENT_POLICY_VERSION = "2026-11-v2";
 
 export interface PolicyClause {
   id: string;
@@ -23,6 +23,11 @@ export const WORKSHOP_POLICY_CLAUSES: readonly PolicyClause[] = [
     id: "install-and-backup",
     title: "酒馆安装机制与本地备份",
     body: "从工坊安装模组时，客户端会向你选择的目标世界书或当前角色追加该模组的条目；更新所选实例时会整体替换该模组拥有的条目（不会保留你对该模组条目的本地修改），卸载则移除该模组拥有的条目。在执行安装、更新、转换或卸载前，请务必先自行备份角色卡与相关世界书。",
+  },
+  {
+    id: "official-client-only",
+    title: "仅限官方客户端接入",
+    body: "接入创意工坊必须使用官方发布的未修改客户端脚本（或角色卡内置版本），禁止使用第三方、自行修改或重复安装的客户端脚本及自动化工具访问工坊接口或执行安装。检测到异常客户端或违规调用时，工坊有权拒绝服务并限制相关账号权限。",
   },
   {
     id: "terms-update",

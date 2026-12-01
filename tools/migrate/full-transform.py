@@ -335,7 +335,7 @@ def main():
                        for asset in tables["assets"] if asset["kind"] == "regex"
                        and asset["id"] in validations and not validations[asset["id"]].get("error")}
         valid_content = {asset["version_id"] for asset in tables["assets"]
-                         if asset["kind"] in ("worldbook", "regex") and asset["id"] in validations
+                         if asset["kind"] in ("worldbook", "regex", "start") and asset["id"] in validations
                          and not validations[asset["id"]].get("error")}
         private_projects = {project["id"] for project in tables["projects"] if project["visibility"] == "private"}
         kept_assets = []
@@ -349,7 +349,7 @@ def main():
                                       "sha256": asset["sha256"]},
                          "worldbook duplicates validated regex asset")
                     continue
-                if validation and validation.get("stage") == "content" and asset["kind"] in ("worldbook", "regex"):
+                if validation and validation.get("stage") == "content" and asset["kind"] in ("worldbook", "regex", "start"):
                     asset_source = {"id": revision_sources[asset["version_id"]]["id"],
                                     "kind": asset["kind"], "sha256": asset["sha256"]}
                     if validation["error"] == "duplicate entry keys":
@@ -383,11 +383,12 @@ def main():
         for revision in tables["project_versions"]:
             rid = revision["id"]
             assets = assets_by_revision[rid]
-            content = [asset for asset in assets if asset["kind"] in ("worldbook", "regex")]
+            content = [asset for asset in assets if asset["kind"] in ("worldbook", "regex", "start")]
             if not content and rid not in empty_worldbooks and rid not in revision_incomplete:
                 omit("projects", {"id": revision_sources[rid]["id"]}, "source revision has no content asset")
             revision["worldbook_count"] = index_counts[(rid, "worldbook")]
             revision["regex_count"] = index_counts[(rid, "regex")]
+            revision["start_count"] = index_counts[(rid, "start")]
             if rid not in revision_incomplete:
                 revision["entry_index_ready"] = 1
                 hashes = "\n".join(asset["kind"] + ":" + asset["sha256"] for asset in
@@ -400,6 +401,7 @@ def main():
             if revision["id"] not in revision_incomplete:
                 revision["worldbook_count"] = 0
                 revision["regex_count"] = 0
+                revision["start_count"] = 0
                 revision["entry_index_ready"] = 1
                 revision["manifest_hash"] = hashlib.sha256(b"").hexdigest()
 

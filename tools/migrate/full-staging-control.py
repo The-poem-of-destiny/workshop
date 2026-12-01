@@ -174,7 +174,11 @@ def check_summary(item, projects, versions):
     version = versions[project["published_version_id"]]
     require(item.get("visibility") == "public" and item.get("title") == version["title"]
             and item.get("publishedVersionId") == version["id"]
-            and item.get("entries") == {"worldbook": version["worldbook_count"], "regex": version["regex_count"]},
+            and item.get("entries") == {
+                "worldbook": version["worldbook_count"],
+                "regex": version["regex_count"],
+                "start": version.get("start_count", 0),
+            },
             "public_project_snapshot_mismatch")
 
 
@@ -319,7 +323,8 @@ def smoke(client, preparation, samples):
     require(status == 401, "maintenance_missing_auth_not_rejected")
     for path in ("/api/v1/me", "/api/v1/me/projects", "/api/v1/admin/submissions",
                  "/api/v1/projects/" + segment(indexed[0]["id"]) + "/preview/worldbook",
-                 "/api/v1/projects/" + segment(indexed[0]["id"]) + "/preview/regex"):
+                 "/api/v1/projects/" + segment(indexed[0]["id"]) + "/preview/regex",
+                 "/api/v1/projects/" + segment(indexed[0]["id"]) + "/preview/start"):
         client.json(path, expected=401, code="unauthorized")
     for project in private[:samples]:
         path = "/api/v1/projects/" + segment(project["id"])
@@ -329,7 +334,7 @@ def smoke(client, preparation, samples):
     private_covers = [asset for asset in tables["assets"] if asset["kind"] == "cover"
                       and asset["project_id"] not in projects and asset["r2_key"] not in public_cover_keys]
     require(private_covers, "missing_private_asset_candidate")
-    content = [asset for asset in tables["assets"] if asset["kind"] in ("worldbook", "regex")]
+    content = [asset for asset in tables["assets"] if asset["kind"] in ("worldbook", "regex", "start")]
     require(content, "missing_protected_content_candidate")
     for asset in private_covers[:samples] + content[:samples]:
         for prefix in ("/api/v1/public-assets/", "/api/v1/assets/"):
