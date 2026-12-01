@@ -99,6 +99,11 @@ function allowedGuilds(env: Env): string[] {
     .filter(Boolean);
 }
 
+function authorGuildId(env: Env): string | null {
+  const raw = (env.DISCORD_AUTHOR_GUILD_ID ?? "").trim();
+  return raw || null;
+}
+
 function roleRequirements(env: Env): Map<string, Set<string>> | null {
   const raw = (env.DISCORD_GUILD_ROLE_IDS ?? "").trim();
   if (!raw) return new Map();
@@ -410,9 +415,11 @@ async function exchangeDiscord(c: { env: Env; req: { url: string } }, flow: Auth
   if (!admittedGuildId) throw new Error("你的账号缺少允许的 Discord 身份组");
 
   const isFeaturedCreator = await resolveFeaturedCreator(featuredCreatorRole(c.env), guilds, memberRolesCache, headers);
+  const requiredAuthorGuildId = authorGuildId(c.env);
+  const inHomeGuild = !requiredAuthorGuildId || guilds.some((guild) => guild.id === requiredAuthorGuildId);
 
   return {
-    user: { ...identity.user, ...(isFeaturedCreator !== undefined ? { isFeaturedCreator } : {}) },
+    user: { ...identity.user, ...(isFeaturedCreator !== undefined ? { isFeaturedCreator } : {}), inHomeGuild },
     guildId: admittedGuildId,
   };
 }

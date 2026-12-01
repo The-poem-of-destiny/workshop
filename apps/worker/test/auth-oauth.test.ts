@@ -14,6 +14,7 @@ const originalSettings = {
   DISCORD_CLIENT_ID: bindings.DISCORD_CLIENT_ID,
   DISCORD_CLIENT_SECRET: bindings.DISCORD_CLIENT_SECRET,
   DISCORD_ALLOWED_GUILD_IDS: bindings.DISCORD_ALLOWED_GUILD_IDS,
+  DISCORD_AUTHOR_GUILD_ID: bindings.DISCORD_AUTHOR_GUILD_ID,
   DISCORD_GUILD_ROLE_IDS: bindings.DISCORD_GUILD_ROLE_IDS,
   DISCORD_FEATURED_CREATOR_ROLE: bindings.DISCORD_FEATURED_CREATOR_ROLE,
 };
@@ -80,6 +81,7 @@ beforeAll(async () => {
     DISCORD_CLIENT_ID: "client-id",
     DISCORD_CLIENT_SECRET: "client-secret",
     DISCORD_ALLOWED_GUILD_IDS: GUILD,
+    DISCORD_AUTHOR_GUILD_ID: GUILD,
     DISCORD_GUILD_ROLE_IDS: "",
     DISCORD_FEATURED_CREATOR_ROLE: "",
   });
@@ -93,6 +95,7 @@ beforeEach(async () => {
 afterEach(() => {
   vi.unstubAllGlobals();
   bindings.DISCORD_ALLOWED_GUILD_IDS = GUILD;
+  bindings.DISCORD_AUTHOR_GUILD_ID = GUILD;
   bindings.DISCORD_GUILD_ROLE_IDS = "";
   bindings.DISCORD_FEATURED_CREATOR_ROLE = "";
 });
@@ -487,5 +490,30 @@ describe("OAuth flows", () => {
       is_featured_creator: number;
     }>();
     expect(cleared?.is_featured_creator).toBe(0);
+  });
+
+  it("sets in_home_guild = 1 iff the user belongs to DISCORD_AUTHOR_GUILD_ID", async () => {
+    const homeGuild = "1417861565679669272";
+    const otherGuild = "1134557553011998840";
+    bindings.DISCORD_ALLOWED_GUILD_IDS = `${homeGuild},${otherGuild}`;
+    bindings.DISCORD_AUTHOR_GUILD_ID = homeGuild;
+
+    mockDiscord([otherGuild]);
+    const otherCreated = await createFlow({ mode: "browser" });
+    const otherFlow = (await otherCreated.json()) as { state: string };
+    expect((await callback(otherFlow.state)).status).toBe(200);
+    const outside = await bindings.DB.prepare("SELECT in_home_guild FROM users WHERE id = 'discord-user'").first<{
+      in_home_guild: number;
+    }>();
+    expect(outside?.in_home_guild).toBe(0);
+
+    mockDiscord([homeGuild, otherGuild]);
+    const homeCreated = await createFlow({ mode: "browser" });
+    const homeFlow = (await homeCreated.json()) as { state: string };
+    expect((await callback(homeFlow.state)).status).toBe(200);
+    const inside = await bindings.DB.prepare("SELECT in_home_guild FROM users WHERE id = 'discord-user'").first<{
+      in_home_guild: number;
+    }>();
+    expect(inside?.in_home_guild).toBe(1);
   });
 });

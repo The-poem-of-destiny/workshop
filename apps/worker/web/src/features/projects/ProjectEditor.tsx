@@ -1,6 +1,7 @@
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { AuthorCollection, AuthorProject, AuthorSubmission } from "../../api";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
+import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { runLocalCheck } from "./authoring/checker";
 import { ProjectDangerZone } from "./authoring/ProjectDangerZone";
 import { ProjectDraftMetadata } from "./authoring/ProjectDraftMetadata";
@@ -26,6 +27,8 @@ const EDITOR_SECTIONS = [
 ] as const;
 
 export function ProjectEditor({
+  canAuthor = true,
+  communityInviteUrl,
   entry,
   collections = [],
   statusBanner,
@@ -34,6 +37,8 @@ export function ProjectEditor({
   onNotice,
   onDirtyChange,
 }: {
+  canAuthor?: boolean;
+  communityInviteUrl?: string | null;
   entry: AuthorProject;
   collections?: AuthorCollection[];
   statusBanner?: ReactNode;
@@ -60,7 +65,8 @@ export function ProjectEditor({
       (entry.latestSubmission && entry.latestSubmission.versionId === workingVersionId) ||
       (workingVersionId && submittedVersionId === workingVersionId),
   );
-  const assets = useDraftAssetSelection(workingVersionFrozen || busy, onNotice, entry.project.id);
+  const readOnly = workingVersionFrozen || !canAuthor;
+  const assets = useDraftAssetSelection(readOnly || busy, onNotice, entry.project.id);
   const {
     reset: resetAssets,
     worldbook,
@@ -192,12 +198,13 @@ export function ProjectEditor({
       <EditorJumpNav scrollBodyRef={scrollBodyRef} />
 
       <div ref={scrollBodyRef} className="task-workspace-body">
+        {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
         {statusBanner}
         <div className="panel editor">
           <ProjectDraftMetadata
             form={form}
             setForm={setForm}
-            disabled={busy || workingVersionFrozen}
+            disabled={busy || readOnly}
             extractedVariables={check?.report.extractedVariables ?? null}
           />
 
@@ -205,7 +212,7 @@ export function ProjectEditor({
             projectId={entry.project.id}
             rowVersion={rowVersion}
             busy={busy}
-            frozen={workingVersionFrozen}
+            frozen={readOnly}
             coverUrl={coverUrl}
             cover={cover}
             posX={posX}
@@ -236,7 +243,7 @@ export function ProjectEditor({
             projectType={form.projectType}
             metadataUnsaved={form.title !== entry.project.title || form.projectType !== entry.project.projectType}
             busy={busy}
-            frozen={workingVersionFrozen}
+            frozen={readOnly}
             dirty={dirty}
             worldbook={worldbook}
             regexAssets={regexAssets}
@@ -263,6 +270,7 @@ export function ProjectEditor({
           />
 
           <ProjectManagementSections
+            canAuthor={canAuthor}
             entry={entry}
             collections={collections}
             rowVersion={rowVersion}
@@ -279,23 +287,25 @@ export function ProjectEditor({
         </div>
       </div>
 
-      <ProjectSubmissionReview
-        check={check}
-        busy={busy}
-        disabled={busy || parsingAssets > 0 || !workingVersionId || workingVersionFrozen}
-        saveDisabled={busy || !workingVersionId || workingVersionFrozen}
-        metadataDirty={metadataDirty}
-        hasPendingFiles={hasPendingFiles}
-        frozen={workingVersionFrozen}
-        hasWorkingVersion={Boolean(workingVersionId)}
-        submitNotice={submitNotice}
-        confirm={confirm}
-        onSave={() => void save()}
-        onCreateFirstVersion={() => void createFirstVersion()}
-        onSubmit={submit}
-        onConfirm={() => void sendSubmission()}
-        onCancel={() => setConfirm(null)}
-      />
+      {canAuthor ? (
+        <ProjectSubmissionReview
+          check={check}
+          busy={busy}
+          disabled={busy || parsingAssets > 0 || !workingVersionId || readOnly}
+          saveDisabled={busy || !workingVersionId || readOnly}
+          metadataDirty={metadataDirty}
+          hasPendingFiles={hasPendingFiles}
+          frozen={readOnly}
+          hasWorkingVersion={Boolean(workingVersionId)}
+          submitNotice={submitNotice}
+          confirm={confirm}
+          onSave={() => void save()}
+          onCreateFirstVersion={() => void createFirstVersion()}
+          onSubmit={submit}
+          onConfirm={() => void sendSubmission()}
+          onCancel={() => setConfirm(null)}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={pendingWithdraw !== null}
@@ -331,6 +341,7 @@ function EditorJumpNav({ scrollBodyRef }: { scrollBodyRef: RefObject<HTMLDivElem
 }
 
 function ProjectManagementSections({
+  canAuthor,
   entry,
   collections,
   rowVersion,
@@ -344,6 +355,7 @@ function ProjectManagementSections({
   onError,
   onWithdraw,
 }: {
+  canAuthor: boolean;
   entry: AuthorProject;
   collections: AuthorCollection[];
   rowVersion: number;
@@ -362,6 +374,7 @@ function ProjectManagementSections({
       <div id="editor-sec-collections" className="editor-collections-history-grid">
         <div className="authoring-card">
           <ProjectCollectionsField
+            canAuthor={canAuthor}
             projectId={entry.project.id}
             initialCollectionIds={entry.collectionIds ?? []}
             collections={collections}
@@ -379,6 +392,7 @@ function ProjectManagementSections({
 
       <div id="editor-sec-danger">
         <ProjectDangerZone
+          canAuthor={canAuthor}
           entry={entry}
           rowVersion={rowVersion}
           busy={busy}

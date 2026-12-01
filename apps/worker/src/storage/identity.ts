@@ -20,20 +20,22 @@ interface UserRow {
   avatar: string | null;
   role: Role;
   is_featured_creator: number;
+  in_home_guild: number;
   policy_accepted_version: string | null;
   policy_accepted_at: string | null;
 }
 
 const avatarUrl = discordAvatarUrl;
 
-export async function getMe(db: D1Database, userId: string): Promise<MeResponse | null> {
+export async function getMe(db: D1Database, userId: string, authorGuildId?: string): Promise<MeResponse | null> {
   const row = await db
     .prepare(
-      "SELECT id, username, global_name, avatar, role, is_featured_creator, policy_accepted_version, policy_accepted_at FROM users WHERE id = ?",
+      "SELECT id, username, global_name, avatar, role, is_featured_creator, in_home_guild, policy_accepted_version, policy_accepted_at FROM users WHERE id = ?",
     )
     .bind(userId)
     .first<UserRow>();
   if (!row) return null;
+  const requiresHomeGuild = Boolean(authorGuildId?.trim());
   return {
     user: {
       id: row.id,
@@ -49,6 +51,7 @@ export async function getMe(db: D1Database, userId: string): Promise<MeResponse 
       acceptedAt: row.policy_accepted_at,
       accepted: hasAcceptedCurrentPolicy(row.policy_accepted_version),
     },
+    canAuthor: row.role !== "member" || !requiresHomeGuild || Boolean(row.in_home_guild),
   };
 }
 

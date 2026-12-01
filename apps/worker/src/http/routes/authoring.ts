@@ -16,9 +16,7 @@ import { isMaintenanceUnavailableError } from "../../write-barrier.js";
 import { jsonError, versionConflict } from "../errors.js";
 import { ifMatchVersion } from "../if-match.js";
 import { registerAuthoringGalleryRoutes } from "./authoring-gallery.js";
-import { sessionOrError } from "./authoring-request.js";
-
-const POLICY_REQUIRED_MESSAGE = "请先阅读并同意工坊使用政策并完成准入问答";
+import { authorGuildRequired, POLICY_REQUIRED_MESSAGE, sessionOrError } from "./authoring-request.js";
 
 export const authoringRoutes = new Hono<{ Bindings: Env }>();
 
@@ -53,7 +51,9 @@ async function validateVersionViaDo(env: Env, projectId: string, versionId: stri
   return response.json() as Promise<PrevalidatedContent>;
 }
 
-function allowedGuildIds(c: Context<{ Bindings: Env }>): string[] {
+function allowedThreadGuildIds(c: Context<{ Bindings: Env }>): string[] {
+  const authorGuildId = (c.env.DISCORD_AUTHOR_GUILD_ID ?? "").trim();
+  if (authorGuildId) return [authorGuildId];
   return (c.env.DISCORD_ALLOWED_GUILD_IDS ?? "")
     .split(",")
     .map((value) => value.trim())
@@ -64,7 +64,7 @@ function normalizeThreadUrl(
   c: Context<{ Bindings: Env }>,
   value: string | null | undefined,
 ): { ok: true; value: string | null } | { ok: false; reason: string } {
-  return normalizeDiscordThreadUrl(value, allowedGuildIds(c));
+  return normalizeDiscordThreadUrl(value, allowedThreadGuildIds(c));
 }
 
 authoringRoutes.post("/", async (c) => {
@@ -86,6 +86,7 @@ authoringRoutes.post("/", async (c) => {
     );
     if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
     if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
+    if (result.kind === "author_guild_required") return authorGuildRequired(c);
     return c.json(result.data, 201);
   } catch (error) {
     if (isMaintenanceUnavailableError(error)) throw error;
@@ -115,6 +116,7 @@ authoringRoutes.put("/:id/collections", async (c) => {
   );
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
+  if (result.kind === "author_guild_required") return authorGuildRequired(c);
   if (result.kind === "not_found") return jsonError(c, "not_found", "Project not found");
   if (result.kind === "forbidden_collection") return jsonError(c, "forbidden", "只能选择自己创建的合集");
   if (result.kind === "invalid") return jsonError(c, "bad_request", result.message);
@@ -140,6 +142,7 @@ authoringRoutes.patch("/:id", async (c) => {
   );
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
+  if (result.kind === "author_guild_required") return authorGuildRequired(c);
   if (result.kind === "not_found") return jsonError(c, "not_found", "Project not found");
   if (result.kind === "version_conflict") return versionConflict(c, "project", expectedVersion, result.actual);
   if (result.kind === "cas_conflict") return versionConflict(c, "project", expectedVersion, result.actual);
@@ -177,6 +180,7 @@ authoringRoutes.delete("/:id/versions/:versionId/entries/:kind/:entryKey", async
   );
   if (response.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
   if (response.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
+  if (response.kind === "author_guild_required") return authorGuildRequired(c);
   const result = response.data;
   if (!result) return jsonError(c, "conflict", "Entry cannot be deleted from this revision");
   return c.json(result);
@@ -213,6 +217,7 @@ authoringRoutes.patch("/:id/visibility", async (c) => {
   );
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
+  if (result.kind === "author_guild_required") return authorGuildRequired(c);
   if (result.kind === "not_found") return jsonError(c, "not_found", "Project not found");
   if (result.kind === "version_conflict") return versionConflict(c, "project", expectedVersion, result.actual);
   if (result.kind === "withdrawal_pending") return jsonError(c, "conflict", "Public image withdrawal pending; retry");
@@ -238,6 +243,7 @@ authoringRoutes.post("/:id/versions", async (c) => {
   );
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
+  if (result.kind === "author_guild_required") return authorGuildRequired(c);
   if (result.kind === "not_found") return jsonError(c, "not_found", "Project not found");
   if (result.kind === "version_conflict") return jsonError(c, "precondition_failed", "Project version does not match");
   if (result.kind === "cas_conflict") return versionConflict(c, "project", expectedVersion, result.actual);
@@ -267,6 +273,7 @@ authoringRoutes.post("/:id/versions/:versionId/submit", async (c) => {
   );
   if (prepared.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
   if (prepared.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
+  if (prepared.kind === "author_guild_required") return authorGuildRequired(c);
   if (prepared.kind === "not_found") return jsonError(c, "not_found", prepared.message);
   if (prepared.kind === "version_conflict") return versionConflict(c, "project", expectedVersion, prepared.actual);
   if (prepared.kind === "conflict") return jsonError(c, "conflict", prepared.message);
@@ -288,6 +295,7 @@ authoringRoutes.post("/:id/versions/:versionId/submit", async (c) => {
   );
   if (response.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
   if (response.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
+  if (response.kind === "author_guild_required") return authorGuildRequired(c);
   if (response.kind === "not_found") return jsonError(c, "not_found", response.message);
   if (response.kind === "version_conflict") return versionConflict(c, "project", expectedVersion, response.actual);
   if (response.kind === "conflict") return jsonError(c, "conflict", response.message);

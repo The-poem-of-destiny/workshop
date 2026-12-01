@@ -328,7 +328,7 @@ class SourceReconciliationTest(unittest.TestCase):
                     cover_position_x=0.2, cover_position_y=0.3, cover_zoom=1.2,
                     tags='["released","shared"]', custom_tags='["released-custom","shared"]',
                     facets='{"theme":["released-facet"]}',
-                    discord_thread_url='https://discord.com/channels/100/200';
+                    discord_thread_url='https://discord.com/channels/1417861565679669272/200';
                 INSERT INTO projects (id, root_project_id, author_id, name, description, status,
                     is_published, visibility, created_at, updated_at, project_type, extension_type,
                     version, precautions, cover_position_x, cover_position_y, cover_zoom,
@@ -337,7 +337,7 @@ class SourceReconciliationTest(unittest.TestCase):
                     0, 0, 't3', 't4', 'extension', 'working-extension', 'working-2',
                     'Working precautions', 0.7, 0.8, 2.1,
                     '["working","shared"]', '["working-custom","shared"]',
-                    '{"theme":["working-facet"]}', 'https://discord.com/channels/100/300');
+                    '{"theme":["working-facet"]}', 'https://discord.com/channels/1134557553011998840/300');
             """)
             if not published:
                 db.execute("UPDATE projects SET published_project_id=NULL, is_published=0 WHERE id='p1'")
@@ -373,7 +373,7 @@ class SourceReconciliationTest(unittest.TestCase):
             "version_label": "working-2", "requirements": json.dumps({"schemaVersion":1,"dependencies":[],"conflicts":[],"notes":"Working precautions"},sort_keys=True,separators=(",",":")),
             "cover_position_x": 0.7, "cover_position_y": 0.8, "cover_zoom": 2.1,
             "tags": '["working","shared","working-custom","working-facet"]',
-            "discord_thread_url": "https://discord.com/channels/100/300",
+            "discord_thread_url": None,
         }
         self.assertEqual({field: working[field] for field in expected}, expected)
         return working
@@ -394,7 +394,7 @@ class SourceReconciliationTest(unittest.TestCase):
                                  if row["id"] == project["published_version_id"])
                 self.assertEqual(published["title"], "Released title")
                 self.assertEqual(published["tags"], '["released","shared","released-custom","released-facet"]')
-                self.assertEqual(published["discord_thread_url"], "https://discord.com/channels/100/200")
+                self.assertEqual(published["discord_thread_url"], "https://discord.com/channels/1417861565679669272/200")
                 self.assertEqual(json.loads(published["requirements"])["notes"], "Released precautions")
                 self.assertEqual(len(data["tables"]["project_versions"]), 2)
                 self.assertNotEqual(working["id"], published["id"])

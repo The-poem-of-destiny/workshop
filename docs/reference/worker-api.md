@@ -124,7 +124,7 @@ URL=$(jq -r '.files[0].url // empty' /tmp/workshop-downloads.json)
 
 | 方法和路径（`/api/v1/me` 下） | 输入与结果 |
 | --- | --- |
-| GET `/` | 当前用户、角色与使用政策确认状态（`policy.currentVersion`、`acceptedVersion`、`acceptedAt`、`accepted`），见 `meResponseSchema`。未完成政策确认时仍返回 200 供客户端拉起确认流程。 |
+| GET `/` | 当前用户、角色、使用政策确认状态（`policy.currentVersion`、`acceptedVersion`、`acceptedAt`、`accepted`）与创作权限标记 `canAuthor`，见 `meResponseSchema`。未完成政策确认时仍返回 200 供客户端拉起确认流程。 |
 | POST `/policy-acceptance` | JSON `policyAcceptanceInputSchema`（`agreed: true`、`version` 为当前要求版本、`answers` 为 3 道单选题选项 ID）；全部答对记录同意版本与时间并写审计事件 `member.policy_accept`，返回 `policyAcceptanceResponseSchema`（`{ policy }`）；版本不匹配或任一题答错返回 400（`details.incorrectQuestionIds`）。 |
 | GET `/collections` | 当前作者名下全部合集列表（含项目 ID 顺序与公开项目数）。 |
 | GET `/projects` | 当前用户可管理的作者项目列表（每项含 `collectionIds`）。 |
@@ -148,7 +148,7 @@ URL=$(jq -r '.files[0].url // empty' /tmp/workshop-downloads.json)
 
 ## 作者写入和并发
 
-下表均在 `/api/v1/projects` 下，需要 Bearer 和相应项目作者或 owner 权限。请求 JSON schema 见 [authoring.ts](../../packages/contracts/src/authoring.ts)。所有需要版本的操作发送 `If-Match: <rowVersion>`，接受正整数或加引号的正整数；先读取草稿或使用上次写入响应中的新 `rowVersion`。缺少、格式错误或版本过期通常返回 412；部分版本冲突的 `details` 含 `resource`、`expectedVersion`、`currentVersion`。刷新草稿并重新协调变更，不要盲目覆盖。提交冻结的版本不可编辑；元数据更新和新版本创建可能返回 429。
+下表均在 `/api/v1/projects` 下，需要 Bearer 和相应项目作者或 owner 权限。请求 JSON schema 见 [authoring.ts](../../packages/contracts/src/authoring.ts)。配置 `DISCORD_AUTHOR_GUILD_ID` 后，普通 `member` 若未加入该自有社区服务器（`users.in_home_guild = 0`），所有创建、编辑、上传、改可见性、提交与合集写入接口（`POST /projects`、`PATCH /projects/:id`、`PATCH /projects/:id/visibility`、`POST /projects/:id/versions`、`PUT /projects/:id/versions/:versionId/files/:kind`、`DELETE /projects/:id/versions/:versionId/entries/:kind/:entryKey`、`PUT/DELETE /projects/:id/gallery/:slot`、`POST /projects/:id/versions/:versionId/submit`、`PUT /projects/:id/collections`、`POST/PATCH /collections`）均返回 403 `forbidden`（`details.reason="author_guild_required"`）；但读取已有草稿／文件、撤回待审提交、删除旧项目（`DELETE /projects/:id`）与删除旧合集（`DELETE /collections/:id`）仍保持放行，`reviewer`/`owner` 不受此限制。项目 `discordThreadUrl` 仅允许 `DISCORD_AUTHOR_GUILD_ID` 对应服务器（未配置时回退至 `DISCORD_ALLOWED_GUILD_IDS`）。所有需要版本的操作发送 `If-Match: <rowVersion>`，接受正整数或加引号的正整数；先读取草稿或使用上次写入响应中的新 `rowVersion`。缺少、格式错误或版本过期通常返回 412；部分版本冲突的 `details` 含 `resource`、`expectedVersion`、`currentVersion`。刷新草稿并重新协调变更，不要盲目覆盖。提交冻结的版本不可编辑；元数据更新和新版本创建可能返回 429。
 
 项目元数据中的建议搭配 `recommended` 最多 50 项，每项可选 `note` 经 trim 后最多 300 字符，见 [requirements.ts](../../packages/contracts/src/requirements.ts)。这些是输入校验上限；“软关系”只表示建议搭配不阻断安装，客户端不会沿该关系自动解析或下载目标。
 

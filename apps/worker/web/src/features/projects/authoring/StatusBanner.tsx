@@ -5,12 +5,14 @@ import { CHECK_STATUS_LABELS, formatDateTime, SUBMISSION_STATUS_LABELS } from ".
 export function ProjectStatusBanner({
   entry,
   busy,
+  canAuthor = true,
   onNewVersion,
   onWithdrawAndEdit,
   onWithdrawOnly,
 }: {
   entry: AuthorProject;
   busy: boolean;
+  canAuthor?: boolean;
   onNewVersion: () => void;
   onWithdrawAndEdit?: () => void;
   onWithdrawOnly?: () => void;
@@ -25,11 +27,17 @@ export function ProjectStatusBanner({
       <div className="workspace-banner is-info" role="status">
         <div>
           <strong>当前版本已发布并冻结</strong>
-          <p>继续修改请新建版本，线上已发布内容保持不变。</p>
+          <p>
+            {canAuthor
+              ? "继续修改请新建版本，线上已发布内容保持不变。"
+              : "当前版本已发布，加入社区服务器后可新建版本继续修改。"}
+          </p>
         </div>
-        <button type="button" onClick={onNewVersion} disabled={busy}>
-          新建版本
-        </button>
+        {canAuthor ? (
+          <button type="button" onClick={onNewVersion} disabled={busy}>
+            新建版本
+          </button>
+        ) : null}
       </div>
     );
   }
@@ -70,7 +78,7 @@ export function ProjectStatusBanner({
             仅撤回审核
           </button>
         ) : null}
-        {frozen && !underReview ? (
+        {frozen && !underReview && canAuthor ? (
           <button type="button" onClick={onNewVersion} disabled={busy}>
             新建版本
           </button>

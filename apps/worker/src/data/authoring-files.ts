@@ -4,7 +4,13 @@ import { getVersionAsset, type UploadResult, upsertStreamedAsset } from "../stor
 import { getAuthoringProject } from "../storage/authoring-model.js";
 import { getVersionForProject } from "../storage/authoring-versions.js";
 import { uploadGalleryImage } from "../storage/project-gallery.js";
-import { type AuthenticatedSession, getSessionByToken } from "../storage/sessions.js";
+import type { AuthenticatedSession } from "../storage/sessions.js";
+import {
+  AUTHOR_GUILD_REQUIRED_MESSAGE,
+  POLICY_REQUIRED_MESSAGE,
+  requireAuthorWriteSession,
+  requirePolicySession,
+} from "./auth-guard.js";
 import type { DataEnv } from "./env.js";
 import { hashContentStream } from "./hash-stream.js";
 import { replicatePublicGallery, withdrawPublicGallery } from "./public-gallery.js";
@@ -370,13 +376,7 @@ async function handlePutGalleryImage(
 }
 
 export async function authoringFilesFetch(request: Request, env: DataEnv): Promise<Response> {
-  const authorization = request.headers.get("authorization");
-  const session = authorization?.startsWith("Bearer ")
-    ? await getSessionByToken(env.DB, authorization.slice(7), env.SESSION_HASH_SECRET)
-    : null;
-  if (!session) return errorResponse("unauthorized", "Login required");
-  if (!session.policyAccepted) return errorResponse("forbidden", "请先阅读并同意工坊使用政策并完成准入问答");
-
+  const authorization = request.headers.get("authorization") ?? undefined;
   const { pathname } = new URL(request.url);
   const versionMatch = /^\/api\/v1\/projects\/([^/]+)\/versions\/([^/]+)\/files\/([^/]+)$/.exec(pathname);
   if (versionMatch) {
@@ -384,13 +384,39 @@ export async function authoringFilesFetch(request: Request, env: DataEnv): Promi
     const versionId = decodeParam(versionMatch[2]!);
     const kind = decodeParam(versionMatch[3]!);
     if (request.method === "GET" || request.method === "HEAD") {
-      return handleGetVersionFile(env, session, projectId, versionId, kind, request.method === "HEAD");
+      const auth = await requirePolicySession(env, authorization);
+      if (auth.kind === "unauthorized") return errorResponse("unauthorized", "Login required");
+      if (auth.kind === "forbidden") return errorResponse("forbidden", POLICY_REQUIRED_MESSAGE);
+      return handleGetVersionFile(env, auth.session, projectId, versionId, kind, request.method === "HEAD");
     }
-    if (request.method === "PUT") return handlePutVersionFile(request, env, session, projectId, versionId, kind);
+    if (request.method === "PUT") {
+      const auth = await requireAuthorWriteSession(env, authorization);
+      if (auth.kind === "unauthorized") return errorResponse("unauthorized", "Login required");
+      if (auth.kind === "forbidden") return errorResponse("forbidden", POLICY_REQUIRED_MESSAGE);
+      if (auth.kind === "author_guild_required") {
+        return errorResponse("forbidden", AUTHOR_GUILD_REQUIRED_MESSAGE, { reason: "author_guild_required" });
+      }
+      return handlePutVersionFile(request, env, auth.session, projectId, versionId, kind);
+    }
   }
   const galleryMatch = /^\/api\/v1\/projects\/([^/]+)\/gallery\/([^/]+)$/.exec(pathname);
   if (galleryMatch && request.method === "PUT") {
-    return handlePutGalleryImage(request, env, session, decodeParam(galleryMatch[1]!), decodeParam(galleryMatch[2]!));
+    const auth = await requireAuthorWriteSession(env, authorization);
+    if (auth.kind === "unauthorized") return errorResponse("unauthorized", "Login required");
+    if (auth.kind === "forbidden") return errorResponse("forbidden", POLICY_REQUIRED_MESSAGE);
+    if (auth.kind === "author_guild_required") {
+      return errorResponse("forbidden", AUTHOR_GUILD_REQUIRED_MESSAGE, { reason: "author_guild_required" });
+    }
+    return handlePutGalleryImage(
+      request,
+      env,
+      auth.session,
+      decodeParam(galleryMatch[1]!),
+      decodeParam(galleryMatch[2]!),
+    );
   }
+  const auth = await requirePolicySession(env, authorization);
+  if (auth.kind === "unauthorized") return errorResponse("unauthorized", "Login required");
+  if (auth.kind === "forbidden") return errorResponse("forbidden", POLICY_REQUIRED_MESSAGE);
   return errorResponse("not_found", "Not found");
 }

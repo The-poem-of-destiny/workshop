@@ -59,6 +59,8 @@ export function WorkshopWorkspaces({
   view,
   onDirtyChange,
   me,
+  canAuthor,
+  communityInviteUrl,
   setNewlyCreatedProjectId,
   setView,
   setError,
@@ -89,6 +91,8 @@ export function WorkshopWorkspaces({
   view: ReturnType<typeof useWorkshopNavigation>["view"];
   onDirtyChange: (dirty: boolean) => void;
   me: ReturnType<typeof useWorkshopSession>["me"];
+  canAuthor: boolean;
+  communityInviteUrl?: string | null;
   setNewlyCreatedProjectId: (id: string | null) => void;
   setView: ReturnType<typeof useWorkshopNavigation>["setView"];
   setError: (message: string | null) => void;
@@ -128,6 +132,8 @@ export function WorkshopWorkspaces({
   return view === "create" && me ? (
     <DeferredView key="create" title="新建项目">
       <CreateProject
+        canAuthor={canAuthor}
+        communityInviteUrl={communityInviteUrl}
         onDirtyChange={onDirtyChange}
         onCreated={(projectId) => {
           onDirtyChange(false);
@@ -142,6 +148,8 @@ export function WorkshopWorkspaces({
   ) : view === "projects" && me ? (
     <DeferredView key="projects" title="我的项目">
       <MyProjects
+        canAuthor={canAuthor}
+        communityInviteUrl={communityInviteUrl}
         onDirtyChange={onDirtyChange}
         initialSelectedId={newlyCreatedProjectId}
         onInitialSelectionConsumed={() => setNewlyCreatedProjectId(null)}

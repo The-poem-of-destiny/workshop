@@ -26,6 +26,26 @@ from pathlib import Path
 from taxonomy import canonical, cell, columns, resolve_review, snapshot
 
 
+HOME_GUILD_ID = "1417861565679669272"
+
+
+def sanitize_discord_thread_url(value):
+    if not value:
+        return None
+    raw = str(value).strip()
+    if not raw:
+        return None
+    parsed = urlparse(raw)
+    if parsed.scheme != "https" or parsed.username or parsed.password:
+        return None
+    if parsed.hostname is None or parsed.hostname.lower() not in ("discord.com", "www.discord.com"):
+        return None
+    parts = [part for part in parsed.path.split("/") if part]
+    if len(parts) != 3 or parts[0] != "channels" or parts[1] != HOME_GUILD_ID:
+        return None
+    return raw
+
+
 def load_validator():
     path = Path(__file__).with_name("full-validate.py")
     spec = importlib.util.spec_from_file_location("full_validate", path)
@@ -262,7 +282,7 @@ def source_reconcile(data, dump, manifest_path, *, migrations=None):
                 "id": version_id(pid), "project_id": root, "version_no": number,
                 **source_metadata(projects[pid], classifications[pid]),
                 "created_by": str(projects[pid]["author_id"]), "created_at": projects[pid].get("created_at"),
-                "discord_thread_url": projects[pid].get("discord_thread_url"), "schema_version": None,
+                "discord_thread_url": sanitize_discord_thread_url(projects[pid].get("discord_thread_url")), "schema_version": None,
             })
     compare("users", ((str(row["id"]), row.get("username"), row.get("global_name"),
                        row.get("avatar"), "member", None, None, row.get("created_at"), row.get("updated_at"))

@@ -33,8 +33,8 @@ async function seedUser(options: {
   const acceptedVersion = options.acceptedVersion ?? null;
   const acceptedAt = acceptedVersion ? now : null;
   await bindings.DB.prepare(
-    `INSERT INTO users (id, username, global_name, role, policy_accepted_version, policy_accepted_at, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO users (id, username, global_name, role, in_home_guild, policy_accepted_version, policy_accepted_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)`,
   )
     .bind(options.id, options.id, `Name ${options.id}`, options.role ?? "member", acceptedVersion, acceptedAt, now, now)
     .run();

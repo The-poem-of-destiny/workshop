@@ -59,11 +59,16 @@ async function upsertAsset(
   );
 }
 
-async function seedUser(id: string, role: "member" | "owner" = "member", token = `${id}-token`) {
+async function seedUser(
+  id: string,
+  role: "member" | "reviewer" | "owner" = "member",
+  token = `${id}-token`,
+  inHomeGuild = 1,
+) {
   await bindings.DB.prepare(
-    "INSERT INTO users (id, username, role, policy_accepted_version, policy_accepted_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO users (id, username, role, in_home_guild, policy_accepted_version, policy_accepted_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
   )
-    .bind(id, id, role, CURRENT_POLICY_VERSION, now, now, now)
+    .bind(id, id, role, inHomeGuild, CURRENT_POLICY_VERSION, now, now, now)
     .run();
   await bindings.DB.prepare(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)`)
     .bind(await tokenHash(token), id, "2099-01-01T00:00:00.000Z")
@@ -78,12 +83,15 @@ async function request(path: string, init: RequestInit = {}, token = "author-tok
 
 beforeAll(async () => {
   await applySchema(bindings.DB);
-  bindings.DISCORD_ALLOWED_GUILD_IDS = "123456789012345678";
+  bindings.DISCORD_ALLOWED_GUILD_IDS = "1417861565679669272,1134557553011998840";
+  bindings.DISCORD_AUTHOR_GUILD_ID = "1417861565679669272";
 });
 
 beforeEach(async () => {
   await bindings.DB.exec(`
     DELETE FROM audit_events;
+    DELETE FROM collection_projects;
+    DELETE FROM collections;
     DELETE FROM manual_reviews;
     DELETE FROM automated_reviews;
     DELETE FROM project_change_signals;
@@ -1398,7 +1406,7 @@ describe("authoring write paths", () => {
     expect(row).toMatchObject({ status: "pending", client_gate: "missing", check_status: "needs_human" });
   });
 
-  it("rejects Discord thread URLs outside the configured guild", async () => {
+  it("rejects Discord thread URLs outside DISCORD_AUTHOR_GUILD_ID", async () => {
     const create = (discordThreadUrl: string) =>
       request("/", {
         method: "POST",
@@ -1407,21 +1415,22 @@ describe("authoring write paths", () => {
       });
 
     for (const url of [
-      "https://example.com/channels/123456789012345678/223456789012345678",
+      "https://example.com/channels/1417861565679669272/223456789012345678",
       "https://discord.gg/invite",
-      "https://discord.com/channels/123456789012345678/2",
+      "https://discord.com/channels/1417861565679669272/2",
+      "https://discord.com/channels/1134557553011998840/223456789012345678",
       "https://discord.com/channels/323456789012345678/223456789012345678",
     ]) {
       expect((await create(url)).status).toBe(400);
     }
 
-    const valid = await create("https://www.discord.com/channels/123456789012345678/223456789012345678?foo=1");
+    const valid = await create("https://www.discord.com/channels/1417861565679669272/223456789012345678?foo=1");
     expect(valid.status).toBe(201);
     const body = (await valid.json()) as { project: { id: string } };
     const revision = await bindings.DB.prepare("SELECT discord_thread_url FROM project_versions WHERE project_id = ?")
       .bind(body.project.id)
       .first<{ discord_thread_url: string }>();
-    expect(revision?.discord_thread_url).toBe("https://discord.com/channels/123456789012345678/223456789012345678");
+    expect(revision?.discord_thread_url).toBe("https://discord.com/channels/1417861565679669272/223456789012345678");
   });
 
   it("rejects malformed or empty uploads and accepts a regex-only character submission", async () => {
@@ -1752,5 +1761,160 @@ describe("authoring write paths", () => {
     const fileRes = await request(`/${draft.project.id}/versions/${draft.workingVersionId}/files/worldbook`);
     const saved = (await fileRes.json()) as { entries: Array<{ comment: string }> };
     expect(saved.entries[0]?.comment).toBe("[工坊][DLC][角色][并发原名]设定条目");
+  });
+
+  it("blocks non-home-guild members from authoring writes while allowing read, withdraw, and delete", async () => {
+    const api = (path: string, init: RequestInit = {}, token = "author-token") => {
+      const headers = new Headers(init.headers);
+      headers.set("authorization", `Bearer ${token}`);
+      return SELF.fetch(`https://workshop.test${path}`, { ...init, headers });
+    };
+
+    // Author starts in home guild, creates project + file + collection + pending submission, then leaves home guild.
+    const created = await request("/", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "旧作", projectType: "角色" }),
+    });
+    expect(created.status).toBe(201);
+    const draft = (await created.json()) as { project: { id: string }; workingVersionId: string; rowVersion: number };
+    const wb = JSON.stringify({ entries: [{ uid: 1, comment: "条目", content: "正文" }] });
+    const uploaded = await request(`/${draft.project.id}/versions/${draft.workingVersionId}/files/worldbook`, {
+      method: "PUT",
+      body: wb,
+      headers: {
+        "content-type": "application/json",
+        "content-length": String(new TextEncoder().encode(wb).byteLength),
+        "if-match": String(draft.rowVersion),
+      },
+    });
+    expect(uploaded.status).toBe(200);
+    const { rowVersion: afterUpload } = (await uploaded.json()) as { rowVersion: number };
+
+    const colRes = await api("/api/v1/collections", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "旧合集", description: "", projectIds: [draft.project.id] }),
+    });
+    expect(colRes.status).toBe(201);
+    const { id: collectionId } = (await colRes.json()) as { id: string };
+
+    const subRes = await request(`/${draft.project.id}/versions/${draft.workingVersionId}/submit`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "if-match": String(afterUpload) },
+      body: JSON.stringify({ clientGate: "block" }),
+    });
+    expect(subRes.status).toBe(201);
+    const { submissionId, rowVersion: afterSubmit } = (await subRes.json()) as {
+      submissionId: string;
+      rowVersion: number;
+    };
+
+    // Simulate user leaving home guild on next login.
+    await bindings.DB.prepare("UPDATE users SET in_home_guild = 0 WHERE id = 'author'").run();
+
+    const meRes = await api("/api/v1/me");
+    expect(meRes.status).toBe(200);
+    expect(((await meRes.json()) as { canAuthor: boolean }).canAuthor).toBe(false);
+
+    const expectBlocked = async (res: Response) => {
+      expect(res.status).toBe(403);
+      const body = (await res.json()) as { error: { code: string; details?: { reason?: string } } };
+      expect(body.error.code).toBe("forbidden");
+      expect(body.error.details?.reason).toBe("author_guild_required");
+    };
+
+    // Blocked write operations
+    await expectBlocked(
+      await request("/", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "新作", projectType: "角色" }),
+      }),
+    );
+    await expectBlocked(
+      await request(`/${draft.project.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json", "if-match": String(afterSubmit) },
+        body: JSON.stringify({ title: "改名" }),
+      }),
+    );
+    await expectBlocked(
+      await request(`/${draft.project.id}/visibility`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json", "if-match": String(afterSubmit) },
+        body: JSON.stringify({ visibility: "private" }),
+      }),
+    );
+    await expectBlocked(
+      await request(`/${draft.project.id}/versions/${draft.workingVersionId}/files/worldbook`, {
+        method: "PUT",
+        body: wb,
+        headers: {
+          "content-type": "application/json",
+          "content-length": String(new TextEncoder().encode(wb).byteLength),
+          "if-match": String(afterSubmit),
+        },
+      }),
+    );
+    await expectBlocked(
+      await request(`/${draft.project.id}/versions/${draft.workingVersionId}/submit`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "if-match": String(afterSubmit) },
+        body: JSON.stringify({ clientGate: "pass" }),
+      }),
+    );
+    await expectBlocked(
+      await api("/api/v1/collections", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "新合集", description: "", projectIds: [] }),
+      }),
+    );
+
+    // Allowed read, withdraw, delete collection, and delete project operations
+    expect((await request(`/${draft.project.id}/draft`)).status).toBe(200);
+    expect((await request(`/${draft.project.id}/versions/${draft.workingVersionId}/files/worldbook`)).status).toBe(200);
+
+    const withdrawRes = await request(`/${draft.project.id}/submissions/${submissionId}/withdraw`, {
+      method: "POST",
+      headers: { "if-match": String(afterSubmit) },
+    });
+    expect(withdrawRes.status).toBe(200);
+    const { rowVersion: afterWithdraw } = (await withdrawRes.json()) as { rowVersion: number };
+
+    expect((await api(`/api/v1/collections/${collectionId}`, { method: "DELETE" })).status).toBe(204);
+    expect(
+      (
+        await request(`/${draft.project.id}`, {
+          method: "DELETE",
+          headers: { "if-match": String(afterWithdraw) },
+        })
+      ).status,
+    ).toBe(204);
+  });
+
+  it("allows owner and reviewer with in_home_guild = 0 to bypass the authoring gate", async () => {
+    await seedUser("outside-owner", "owner", "outside-owner-token", 0);
+    await seedUser("outside-reviewer", "reviewer", "outside-reviewer-token", 0);
+
+    for (const token of ["outside-owner-token", "outside-reviewer-token"]) {
+      const me = await SELF.fetch("https://workshop.test/api/v1/me", {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(me.status).toBe(200);
+      expect(((await me.json()) as { canAuthor: boolean }).canAuthor).toBe(true);
+
+      const created = await request(
+        "/",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ title: `Staff ${token}`, projectType: "角色" }),
+        },
+        token,
+      );
+      expect(created.status).toBe(201);
+    }
   });
 });

@@ -3,7 +3,7 @@ import { dataClient } from "../../data-client.js";
 import type { Env } from "../../env.js";
 import { jsonError, versionConflict } from "../errors.js";
 import { ifMatchVersion } from "../if-match.js";
-import { sessionOrError } from "./authoring-request.js";
+import { authorGuildRequired, POLICY_REQUIRED_MESSAGE, sessionOrError } from "./authoring-request.js";
 
 export function registerAuthoringGalleryRoutes(authoringRoutes: Hono<{ Bindings: Env }>) {
   authoringRoutes.get("/:id/gallery", async (c) => {
@@ -14,7 +14,7 @@ export function registerAuthoringGalleryRoutes(authoringRoutes: Hono<{ Bindings:
       c.req.param("id"),
     );
     if (response.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
-    if (response.kind === "forbidden") return jsonError(c, "forbidden", "请先阅读并同意工坊使用政策并完成准入问答");
+    if (response.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
     const gallery = response.data;
     if (!gallery) return jsonError(c, "not_found", "Project not found");
     return c.json(gallery);
@@ -33,7 +33,8 @@ export function registerAuthoringGalleryRoutes(authoringRoutes: Hono<{ Bindings:
       expectedVersion,
     );
     if (response.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
-    if (response.kind === "forbidden") return jsonError(c, "forbidden", "请先阅读并同意工坊使用政策并完成准入问答");
+    if (response.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
+    if (response.kind === "author_guild_required") return authorGuildRequired(c);
     if (response.kind === "not_found") return jsonError(c, "not_found", "Project not found");
     if (response.kind === "version_conflict") return versionConflict(c, "project", expectedVersion, response.actual);
     const result = response.data;

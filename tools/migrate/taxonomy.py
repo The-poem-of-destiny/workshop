@@ -359,7 +359,7 @@ def dropped_columns(table, source_columns, target_columns):
         raise ValueError("unaccounted source columns in " + table + ": " + ",".join(sorted(extra - permitted)))
     added = set(target_columns) - set(source_columns)
     permitted_added = ({"project_type", "included_types", "start_count", "variable_usage"} if table == "project_versions"
-                       else {"policy_accepted_version", "policy_accepted_at", "is_featured_creator"} if table == "users"
+                       else {"policy_accepted_version", "policy_accepted_at", "is_featured_creator", "in_home_guild"} if table == "users"
                        else {"expires_at"} if table == "recommendations"
                        else {"banner_revision"} if table == "site_settings"
                        else set())
@@ -516,6 +516,7 @@ def build(source_path, review_path, migrations, output, legacy_provenance=()):
                         row.update(decisions[str(row["id"])])
                     elif table == "users":
                         row.setdefault("is_featured_creator", 0)
+                        row.setdefault("in_home_guild", 0)
                         row["policy_accepted_version"] = None
                         row["policy_accepted_at"] = None
                     values = [row.get(key) for key in target_columns]

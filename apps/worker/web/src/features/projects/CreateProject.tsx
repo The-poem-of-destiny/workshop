@@ -4,6 +4,7 @@ import { api, formatUserError } from "../../api";
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
 import "../../styles/workspaces.css";
+import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { ProjectClassification } from "./authoring/ProjectClassification";
 import { RequirementsEditor } from "./authoring/RequirementsEditor";
 import { TagPicker } from "./authoring/TagPicker";
@@ -27,12 +28,16 @@ const emptyForm: ProjectForm = {
 };
 
 export function CreateProject({
+  canAuthor = true,
+  communityInviteUrl,
   onCreated,
   onCancel,
   onError,
   onNotice,
   onDirtyChange,
 }: {
+  canAuthor?: boolean;
+  communityInviteUrl?: string | null;
   onCreated: (projectId: string) => void;
   onCancel: () => void;
   onError: (message: string) => void;
@@ -41,6 +46,7 @@ export function CreateProject({
 }) {
   const [form, setForm] = useState<ProjectForm>(emptyForm);
   const [busy, setBusy] = useState(false);
+  const readOnly = busy || !canAuthor;
   const dirty = JSON.stringify(form) !== JSON.stringify(emptyForm);
   useEffect(() => {
     onDirtyChange?.(dirty || busy);
@@ -66,7 +72,7 @@ export function CreateProject({
   ): void => setForm((previous) => ({ ...previous, [key]: value }));
 
   async function create(): Promise<void> {
-    if (!form.title.trim() || !form.projectType || busy) return;
+    if (!canAuthor || !form.title.trim() || !form.projectType || busy) return;
     setBusy(true);
     try {
       const created = await api.createProject(metadataPayload({ ...form, title: form.title.trim() }));
@@ -94,6 +100,8 @@ export function CreateProject({
         </button>
       </div>
 
+      {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
+
       <section className="authoring-section authoring-card">
         <h3>核心资料</h3>
         <div className="workspace-form-grid">
@@ -103,7 +111,7 @@ export function CreateProject({
               id="create-title"
               placeholder="输入作品名称"
               value={form.title}
-              disabled={busy}
+              disabled={readOnly}
               onChange={(event) => update("title", event.target.value)}
             />
           </label>
@@ -113,7 +121,7 @@ export function CreateProject({
               id="create-version"
               placeholder="例如 1.0.0"
               value={form.versionLabel}
-              disabled={busy}
+              disabled={readOnly}
               onChange={(event) => update("versionLabel", event.target.value)}
             />
           </label>
@@ -122,7 +130,7 @@ export function CreateProject({
           idPrefix="create"
           projectType={form.projectType}
           includedTypes={form.includedTypes}
-          disabled={busy}
+          disabled={readOnly}
           onChange={(projectType, includedTypes) =>
             setForm((previous) => ({ ...previous, projectType, includedTypes }))
           }
@@ -133,7 +141,7 @@ export function CreateProject({
             id="create-description"
             placeholder="介绍设定亮点、触发方式或游玩建议…"
             value={form.description}
-            disabled={busy}
+            disabled={readOnly}
             onChange={(event) => update("description", event.target.value)}
           />
         </label>
@@ -145,7 +153,7 @@ export function CreateProject({
           idPrefix="create"
           value={form.tags}
           projectType={form.projectType}
-          disabled={busy}
+          disabled={readOnly}
           onChange={(tags) => setForm((previous) => ({ ...previous, tags }))}
         />
       </section>
@@ -160,7 +168,7 @@ export function CreateProject({
                 id="create-schema"
                 placeholder="例如 v4.3，不确定可留空"
                 value={form.schemaVersion}
-                disabled={busy}
+                disabled={readOnly}
                 onChange={(event) => update("schemaVersion", event.target.value)}
               />
             </label>
@@ -170,19 +178,19 @@ export function CreateProject({
                 id="create-discord"
                 placeholder="https://discord.com/channels/..."
                 value={form.discordThreadUrl}
-                disabled={busy}
+                disabled={readOnly}
                 onChange={(event) => update("discordThreadUrl", event.target.value)}
               />
             </label>
           </div>
           <RequirementsEditor
             value={form.requirements}
-            disabled={busy}
+            disabled={readOnly}
             onChange={(requirements) => setForm((previous) => ({ ...previous, requirements }))}
           />
           <VariableUsageEditor
             value={form.variableUsage}
-            disabled={busy}
+            disabled={readOnly}
             onChange={(variableUsage) => setForm((previous) => ({ ...previous, variableUsage }))}
           />
         </div>
@@ -196,7 +204,7 @@ export function CreateProject({
           type="button"
           className="workspace-primary"
           onClick={() => void create()}
-          disabled={busy || !form.title.trim() || !form.projectType}
+          disabled={readOnly || !form.title.trim() || !form.projectType}
         >
           {busy ? "创建中…" : "创建草稿"}
         </button>

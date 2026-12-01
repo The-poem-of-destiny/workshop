@@ -5,11 +5,13 @@ import { hashSessionToken } from "./session-hash.js";
 export interface AuthenticatedSession extends Session {
   tokenHash: string;
   policyAccepted: boolean;
+  inHomeGuild: boolean;
 }
 
 interface SessionRow {
   user_id: string;
   role: Session["role"];
+  in_home_guild: number;
   policy_accepted_version: string | null;
   session_version: number;
   expires_at: string;
@@ -28,7 +30,7 @@ export async function getSessionByToken(
   const tokenHash = await hashSessionToken(token, secret);
   const row = await db
     .prepare(`
-    SELECT s.user_id, u.role, u.policy_accepted_version, s.session_version, s.expires_at, s.last_seen_at, s.revoked_at
+    SELECT s.user_id, u.role, u.in_home_guild, u.policy_accepted_version, s.session_version, s.expires_at, s.last_seen_at, s.revoked_at
     FROM sessions s
     JOIN users u ON u.id = s.user_id
     WHERE s.token_hash = ?
@@ -57,5 +59,6 @@ export async function getSessionByToken(
     sessionVersion: row.session_version,
     expiresAt,
     policyAccepted: hasAcceptedCurrentPolicy(row.policy_accepted_version),
+    inHomeGuild: Boolean(row.in_home_guild),
   };
 }

@@ -12,6 +12,7 @@ import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog";
 import "../../styles/workspaces.css";
 import "../../styles/task-workspaces.css";
+import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { ProjectStatusBanner } from "./authoring/StatusBanner";
 import { CollectionsManager } from "./CollectionsManager";
 import { ProjectEditor } from "./ProjectEditor";
@@ -35,6 +36,8 @@ const STATUS_LABELS: Record<ProjectStatus, string> = {
 };
 
 export function MyProjects({
+  canAuthor = true,
+  communityInviteUrl,
   onCreate,
   onPreview,
   onError,
@@ -43,6 +46,8 @@ export function MyProjects({
   onDirtyChange,
   onInitialSelectionConsumed,
 }: {
+  canAuthor?: boolean;
+  communityInviteUrl?: string | null;
   onCreate: () => void;
   onPreview?: (project: ProjectSummary, opener: HTMLElement) => void;
   onError: (message: string) => void;
@@ -205,16 +210,20 @@ export function MyProjects({
             <h2>我的项目</h2>
           </div>
           <div className="workspace-actions">
-            <button type="button" onClick={onCreate} className="workspace-primary">
-              <Plus aria-hidden="true" />
-              新建项目
-            </button>
+            {canAuthor ? (
+              <button type="button" onClick={onCreate} className="workspace-primary">
+                <Plus aria-hidden="true" />
+                新建项目
+              </button>
+            ) : null}
             <button type="button" onClick={() => void refresh()} disabled={loading}>
               <RefreshCcw aria-hidden="true" />
               {loading ? "刷新中…" : "刷新"}
             </button>
           </div>
         </div>
+
+        {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
 
         <div className="workspace-filter-bar">
           <div className="workspace-status-pills" role="tablist" aria-label="状态筛选">
@@ -256,10 +265,16 @@ export function MyProjects({
         {!loading && items.length === 0 ? (
           <div className="workspace-state workspace-empty">
             <strong>还没有发布或草稿项目</strong>
-            <span>新建项目并上传世界书、正则或开局设定文件，即可提交发布到创意工坊。</span>
-            <button type="button" className="workspace-primary" onClick={onCreate}>
-              新建第一个项目
-            </button>
+            <span>
+              {canAuthor
+                ? "新建项目并上传世界书、正则或开局设定文件，即可提交发布到创意工坊。"
+                : "加入社区 Discord 服务器并重新登录后，即可新建并发布作品。"}
+            </span>
+            {canAuthor ? (
+              <button type="button" className="workspace-primary" onClick={onCreate}>
+                新建第一个项目
+              </button>
+            ) : null}
           </div>
         ) : null}
         {!loading && items.length > 0 && visibleItems.length === 0 ? (
@@ -340,6 +355,7 @@ export function MyProjects({
       </section>
 
       <CollectionsManager
+        canAuthor={canAuthor}
         projects={items}
         collections={collections}
         loading={loading}
@@ -389,14 +405,19 @@ export function MyProjects({
               </div>
             </header>
             <ProjectEditor
+              canAuthor={canAuthor}
+              communityInviteUrl={communityInviteUrl}
               entry={selected}
               collections={collections}
               statusBanner={
                 <ProjectStatusBanner
                   entry={selected}
                   busy={busy}
+                  canAuthor={canAuthor}
                   onNewVersion={() => void createVersion(selected)}
-                  onWithdrawAndEdit={() => setWithdrawPrompt({ entry: selected, continueEdit: true })}
+                  onWithdrawAndEdit={
+                    canAuthor ? () => setWithdrawPrompt({ entry: selected, continueEdit: true }) : undefined
+                  }
                   onWithdrawOnly={() => setWithdrawPrompt({ entry: selected, continueEdit: false })}
                 />
               }

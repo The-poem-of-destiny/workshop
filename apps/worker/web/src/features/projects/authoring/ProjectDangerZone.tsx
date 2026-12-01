@@ -3,6 +3,7 @@ import { type AuthorProject, api, formatUserError } from "../../../api";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 
 export function ProjectDangerZone({
+  canAuthor = true,
   entry,
   rowVersion,
   busy,
@@ -12,6 +13,7 @@ export function ProjectDangerZone({
   onNotice,
   onError,
 }: {
+  canAuthor?: boolean;
   entry: AuthorProject;
   rowVersion: number;
   busy: boolean;
@@ -76,7 +78,7 @@ export function ProjectDangerZone({
                 : "此项目尚未发布公开版本，当前仅你自己可见。通过审核后会自动公开。"}
             </p>
           </div>
-          {hasPublished ? (
+          {hasPublished && canAuthor ? (
             <button type="button" disabled={busy} onClick={() => setVisibilityOpen(true)}>
               {isPublic ? "设为仅自己可见" : "恢复公开展示"}
             </button>
