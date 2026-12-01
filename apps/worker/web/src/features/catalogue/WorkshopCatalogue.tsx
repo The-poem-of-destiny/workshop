@@ -196,6 +196,7 @@ export function WorkshopCatalogue({
             >
               <option value="all">全部时间</option>
               <option value="7d">最近 7 天</option>
+              <option value="15d">最近 15 天</option>
               <option value="30d">最近 30 天</option>
               <option value="90d">最近 90 天</option>
             </select>

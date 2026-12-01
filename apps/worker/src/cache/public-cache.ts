@@ -1,4 +1,9 @@
-import { type ProjectListQuery, projectBatchQuerySchema, projectListQuerySchema } from "@workshop/contracts";
+import {
+  DEFAULT_PROJECT_PERIOD,
+  type ProjectListQuery,
+  projectBatchQuerySchema,
+  projectListQuerySchema,
+} from "@workshop/contracts";
 
 export type PublicCacheClass = "public" | "reference" | "immutable";
 
@@ -114,7 +119,7 @@ function canonicalProjectList(source: URLSearchParams): { search: URLSearchParam
   // Omitted defaults must have the same meaning in the cache key and the source query.
   const cursor = parsed.data.cursor || undefined;
   const period =
-    (parsed.data.sort === "likes" || parsed.data.sort === "downloads") && parsed.data.period !== "30d"
+    (parsed.data.sort === "likes" || parsed.data.sort === "downloads") && parsed.data.period !== DEFAULT_PROJECT_PERIOD
       ? parsed.data.period
       : undefined;
   if (period) query.set("period", period);

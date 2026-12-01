@@ -60,7 +60,7 @@ describe("catalog net windows on real D1", () => {
     await event("older", 1, new Date(now - 14 * 86_400_000).toISOString());
     await event("older", 1, new Date(now - 13 * 86_400_000).toISOString());
     await bindings.DB.prepare("UPDATE projects SET likes_count = CASE id WHEN 'recent' THEN 1 ELSE 2 END").run();
-    for (const period of ["all", "7d", "30d", "90d"] as const) {
+    for (const period of ["all", "7d", "15d", "30d", "90d"] as const) {
       const url = `https://workshop.example/api/v1/projects?sort=likes&period=${period}`;
       const response = await SELF.fetch(url);
       expect(response.status).toBe(200);
@@ -70,7 +70,7 @@ describe("catalog net windows on real D1", () => {
     }
     const omitted = await SELF.fetch("https://workshop.example/api/v1/projects?sort=likes");
     const body = projectListResponseSchema.parse(await omitted.json());
-    expect(body.items.map((item) => item.id)).toEqual(["older", "recent"]);
+    expect(body.items.map((item) => item.id)).toEqual(["recent", "older"]);
   });
 
   it("matches repeated primary selections with OR by default and uses AND across primary+included when includeContained is true", async () => {
@@ -234,7 +234,7 @@ describe("catalog net windows on real D1", () => {
     expect(page.items[1]?.counts.likes).toBe(0);
   });
 
-  for (const days of [7, 30, 90] as const) {
+  for (const days of [7, 15, 30, 90] as const) {
     it(`uses UTC natural ${days}-day bounds, not project age`, async () => {
       await project("inside");
       await project("outside");
