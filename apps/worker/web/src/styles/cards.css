@@ -22,7 +22,7 @@
 .card[data-type="系统核心"] {
   --type-accent: #b69cf8;
 }
-.card[data-type="规则扩展"] {
+.card[data-type="玩法扩展"] {
   --type-accent: #58b7fa;
 }
 .card[data-type="体验优化"] {
@@ -563,7 +563,7 @@
   background: #28223a;
   color: #c6b4fa;
 }
-.project-type-tag[data-type="规则扩展"] {
+.project-type-tag[data-type="玩法扩展"] {
   background: #10293a;
   color: #87c9fb;
 }

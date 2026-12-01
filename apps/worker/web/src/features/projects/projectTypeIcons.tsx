@@ -9,7 +9,7 @@ export function ProjectTypeIcon({ type, className }: { type: string | null | und
       return <Sparkles {...props} />;
     case "系统核心":
       return <Cpu {...props} />;
-    case "规则扩展":
+    case "玩法扩展":
       return <ScrollText {...props} />;
     case "体验优化":
       return <Wand2 {...props} />;

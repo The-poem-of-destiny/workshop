@@ -1015,7 +1015,7 @@ button.detail-badge:hover {
   color: #e4cc91;
 }
 
-.detail .project-type-tag[data-type="规则扩展"] {
+.detail .project-type-tag[data-type="玩法扩展"] {
   background: #253b4b;
   border-color: transparent;
   color: #aed5ef;

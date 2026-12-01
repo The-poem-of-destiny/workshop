@@ -253,7 +253,7 @@ async function main() {
             description: "e2e",
             discordThreadUrl: "https://discord.com/channels/1417861565679669272/222222222222222222",
             projectType: "角色",
-            includedTypes: ["内容扩展", "规则扩展"],
+            includedTypes: ["内容扩展", "玩法扩展"],
             tags: taxonomyTags,
           }),
         },
@@ -264,7 +264,7 @@ async function main() {
       assert(project.project.id && project.workingVersionId, "create shape");
       assert(project.project.projectType === "角色", "one required primary type is returned");
       assert(
-        project.project.includedTypes.join("、") === "内容扩展、规则扩展",
+        project.project.includedTypes.join("、") === "内容扩展、玩法扩展",
         "included types stay separate from tags",
       );
       assert(project.project.tags.length === 20, "twenty ordinary tags are stored without classification slots");
@@ -535,7 +535,7 @@ async function main() {
             title,
             description: "manual review",
             projectType: "内容扩展",
-            includedTypes: ["角色", "规则扩展"],
+            includedTypes: ["角色", "玩法扩展"],
             tags: ["单次事件", "人类", "cbz"],
           }),
         },
@@ -750,7 +750,7 @@ async function main() {
             "detail renders all twenty ordinary tags",
           );
           assert(
-            (await page.locator(".detail-included-types").textContent()).includes("规则扩展"),
+            (await page.locator(".detail-included-types").textContent()).includes("玩法扩展"),
             "detail labels contained types separately",
           );
           assert(
@@ -837,14 +837,14 @@ async function main() {
             count: 1,
             label: "multi-category mode includes projects containing the category",
           });
-          await expectFilters(() => sidebar.getByRole("button", { name: "规则扩展", exact: true }).click(), {
-            projectTypes: ["内容扩展", "规则扩展"],
+          await expectFilters(() => sidebar.getByRole("button", { name: "玩法扩展", exact: true }).click(), {
+            projectTypes: ["内容扩展", "玩法扩展"],
             includeContained: true,
             count: 1,
             label: "multi-category mode allows selecting multiple categories with AND logic",
           });
           await expectFilters(() => sidebar.getByRole("button", { name: "体验优化", exact: true }).click(), {
-            projectTypes: ["内容扩展", "规则扩展", "体验优化"],
+            projectTypes: ["内容扩展", "玩法扩展", "体验优化"],
             includeContained: true,
             count: 0,
             label: "multi-category AND excludes projects missing any selected category",
@@ -1335,7 +1335,7 @@ async function main() {
               await primary
                 .locator("option")
                 .evaluateAll((options) => options.map((option) => option.value).filter(Boolean)),
-            ) === JSON.stringify(["系统核心", "角色", "内容扩展", "规则扩展", "体验优化", "开局设定"]),
+            ) === JSON.stringify(["系统核心", "角色", "内容扩展", "玩法扩展", "体验优化", "开局设定"]),
             "creation offers exactly the six approved primary types",
           );
           await primary.selectOption("开局设定");
@@ -1353,23 +1353,23 @@ async function main() {
             (await included.getByRole("checkbox", { name: "角色", exact: true }).count()) === 0,
             "primary is not offered as an included type",
           );
-          await included.getByRole("checkbox", { name: "规则扩展", exact: true }).check();
+          await included.getByRole("checkbox", { name: "玩法扩展", exact: true }).check();
           await included.getByRole("checkbox", { name: "内容扩展", exact: true }).check();
-          await primary.selectOption("规则扩展");
+          await primary.selectOption("玩法扩展");
           assert(
-            (await included.getByRole("checkbox", { name: "规则扩展", exact: true }).count()) === 0,
+            (await included.getByRole("checkbox", { name: "玩法扩展", exact: true }).count()) === 0,
             "changing primary removes its duplicate inclusion",
           );
           await primary.selectOption("体验优化");
           assert(
-            !(await included.getByRole("checkbox", { name: "规则扩展", exact: true }).isChecked()),
+            !(await included.getByRole("checkbox", { name: "玩法扩展", exact: true }).isChecked()),
             "cleaned inclusion does not return after another primary change",
           );
           assert(
             await included.getByRole("checkbox", { name: "内容扩展", exact: true }).isChecked(),
             "unrelated included choices survive primary changes",
           );
-          await included.getByRole("checkbox", { name: "规则扩展", exact: true }).check();
+          await included.getByRole("checkbox", { name: "玩法扩展", exact: true }).check();
           assert(
             (await create.locator(".tag-group summary").first().textContent()).startsWith("优化方向"),
             "chosen primary's tag groups are first",
@@ -1413,7 +1413,7 @@ async function main() {
           const submitted = createdResponse.request().postDataJSON();
           assert(submitted.projectType === "体验优化", "creation submits one primary value");
           assert(
-            submitted.includedTypes.join("、") === "内容扩展、规则扩展",
+            submitted.includedTypes.join("、") === "内容扩展、玩法扩展",
             "creation submits separate included types after cleanup",
           );
           assert(
@@ -1426,10 +1426,10 @@ async function main() {
           );
           let editor = page.getByRole("dialog", { name: "E2E Taxonomy Draft · 编辑项目", exact: true });
           await editor.waitFor({ state: "visible", timeout: 10_000 });
-          await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("规则扩展");
+          await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("玩法扩展");
           const editIncluded = editor.getByRole("group", { name: "包含的其他类型（可选）", exact: true });
           assert(
-            (await editIncluded.getByRole("checkbox", { name: "规则扩展", exact: true }).count()) === 0,
+            (await editIncluded.getByRole("checkbox", { name: "玩法扩展", exact: true }).count()) === 0,
             "editor also excludes the selected primary",
           );
           await editIncluded.getByRole("checkbox", { name: "角色", exact: true }).check();
@@ -1445,8 +1445,8 @@ async function main() {
           assert(saved.ok(), `browser taxonomy save ${saved.status()}: ${await saved.text()}`);
           const patch = saved.request().postDataJSON();
           assert(
-            patch.projectType === "规则扩展" &&
-              !patch.includedTypes.includes("规则扩展") &&
+            patch.projectType === "玩法扩展" &&
+              !patch.includedTypes.includes("玩法扩展") &&
               patch.includedTypes.includes("角色"),
             "edit payload maintains primary/included invariants",
           );
@@ -1467,7 +1467,7 @@ async function main() {
           editor = page.getByRole("dialog", { name: "E2E Taxonomy Draft · 编辑项目", exact: true });
           await editor.waitFor({ state: "visible" });
           assert(
-            (await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).inputValue()) === "规则扩展",
+            (await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).inputValue()) === "玩法扩展",
             "saved primary survives a full reload",
           );
           assert(
@@ -1485,7 +1485,7 @@ async function main() {
             ),
           });
           await editor
-            .getByText("[工坊][DLC][规则扩展][E2E Taxonomy Draft]测试世界书条目")
+            .getByText("[工坊][DLC][玩法扩展][E2E Taxonomy Draft]测试世界书条目")
             .first()
             .waitFor({ state: "visible" });
           const [uploadWbRes] = await Promise.all([
@@ -1495,7 +1495,7 @@ async function main() {
           assert(uploadWbRes.ok(), `e2e worldbook upload ${uploadWbRes.status()}`);
           await editor
             .locator(".saved-entries-panel")
-            .getByText("[工坊][DLC][规则扩展][E2E Taxonomy Draft]测试世界书条目")
+            .getByText("[工坊][DLC][玩法扩展][E2E Taxonomy Draft]测试世界书条目")
             .waitFor({ state: "visible" });
 
           await editor.getByRole("textbox", { name: "标题", exact: true }).fill("E2E 联动[新]");
@@ -1574,7 +1574,7 @@ async function main() {
           const indexedProject = page.locator(".project-list .member-row").filter({ hasText: "E2E Project" });
           await indexedProject.waitFor({ state: "visible" });
           assert(
-            (await indexedProject.locator(".status").textContent()).includes("角色（包含：内容扩展、规则扩展）"),
+            (await indexedProject.locator(".status").textContent()).includes("角色（包含：内容扩展、玩法扩展）"),
             "admin index separates primary and included types",
           );
           await screenshot(page, "admin-project-taxonomy");
@@ -1607,7 +1607,7 @@ async function main() {
           await task.getByRole("button", { name: "返回队列", exact: true }).waitFor({ state: "visible" });
           const taxonomyFacts = (await task.locator(".review-facts").textContent()).replace(/\s+/g, "");
           assert(taxonomyFacts.includes("主要分类内容扩展"), "review displays the frozen primary classification");
-          assert(taxonomyFacts.includes("包含类型角色、规则扩展"), "review displays frozen included types");
+          assert(taxonomyFacts.includes("包含类型角色、玩法扩展"), "review displays frozen included types");
           assert(
             taxonomyFacts.includes("普通标签单次事件、人类、cbz"),
             "review retains full ordinary tags and stored abbreviations",

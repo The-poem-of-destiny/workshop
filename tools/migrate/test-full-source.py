@@ -148,7 +148,7 @@ def create_current_snapshot(path, migrations=MIGRATIONS):
 
 def review_current_fixture(document):
     """Explicit decisions for the known synthetic fixture identities only."""
-    choices = {"vp": ("系统核心", []), "vw": ("规则扩展", ["内容扩展"]), "vn": ("体验优化", []),
+    choices = {"vp": ("系统核心", []), "vw": ("玩法扩展", ["内容扩展"]), "vn": ("体验优化", []),
                "vr": ("角色", []), "vc": ("系统核心", []), "ve": ("内容扩展", []), "vu": ("内容扩展", [])}
     if {row["id"] for row in document["records"]} != set(choices):
         raise ValueError("not the synthetic current snapshot fixture")
@@ -221,7 +221,7 @@ class SourceReconciliationTest(unittest.TestCase):
         with taxonomy.snapshot(source) as (db, source_hash):
             review = taxonomy.review_document(db, source_hash, "legacy")
         for row in review["records"]:
-            row.update(projectType="规则扩展" if row["id"] == "draft" else "角色",
+            row.update(projectType="玩法扩展" if row["id"] == "draft" else "角色",
                        includedTypes=["内容扩展"] if row["id"] == "draft" else [],
                        reviewed=True, tagsAcknowledged=True)
         return review
@@ -363,7 +363,7 @@ class SourceReconciliationTest(unittest.TestCase):
                        if row["id"] == project["working_version_id"])
         expected = {
             "title": "Working title", "description": "Working description",
-            "project_type": "规则扩展", "included_types": '["内容扩展"]',
+            "project_type": "玩法扩展", "included_types": '["内容扩展"]',
             "version_label": "working-2", "requirements": json.dumps({"schemaVersion":1,"dependencies":[],"conflicts":[],"notes":"Working precautions"},sort_keys=True,separators=(",",":")),
             "cover_position_x": 0.7, "cover_position_y": 0.8, "cover_zoom": 2.1,
             "tags": '["working","shared","working-custom","working-facet"]',
@@ -536,7 +536,7 @@ class TaxonomyReviewTest(unittest.TestCase):
                     document = taxonomy.read_review(review_path)
                     self.assertEqual(result, {"ok": True, "records": 9, "unresolved": 9})
                     self.assertEqual([row["projectType"] for row in document["records"]],
-                                     ["系统核心", "内容扩展", "规则扩展", *taxonomy.PROJECT_TYPES])
+                                     ["系统核心", "内容扩展", "玩法扩展", *taxonomy.PROJECT_TYPES])
                     self.assertTrue(all(row["required"] == [] and row["tags"]["issues"] == []
                                         and row["reviewed"] is False and row["tagsAcknowledged"] is False
                                         for row in document["records"]))
@@ -600,7 +600,7 @@ class CurrentTaxonomySnapshotTest(unittest.TestCase):
             self.assertEqual(db.execute("SELECT project_type,included_types,tags FROM project_versions WHERE id='vp'").fetchone(),
                              ("系统核心", "[]", '["cbz","hnh","1011"]'))
             self.assertEqual(db.execute("SELECT project_type,included_types FROM project_versions WHERE id='vw'").fetchone(),
-                             ("规则扩展", '["内容扩展"]'))
+                             ("玩法扩展", '["内容扩展"]'))
             self.assertEqual(db.execute("SELECT p.id FROM project_search s JOIN projects p ON p.rowid=s.rowid "
                                         "WHERE project_search MATCH '1011'").fetchall(), [("p",)])
             self.assertFalse(set(taxonomy.columns(db, "project_versions")) & taxonomy.OBSOLETE)

@@ -19,7 +19,7 @@ from pathlib import Path
 import sqlite3
 import sys
 
-PROJECT_TYPES = ("系统核心", "角色", "内容扩展", "规则扩展", "体验优化", "开局设定")
+PROJECT_TYPES = ("系统核心", "角色", "内容扩展", "玩法扩展", "体验优化", "开局设定")
 REVIEW_FORMAT = "workshop-taxonomy-review-v1"
 CANDIDATE_FORMAT = "workshop-taxonomy-candidate-v2"
 DERIVED = {"project_search", "project_search_short", "project_search_tags"}
@@ -215,7 +215,7 @@ def review_records(db, kind):
         old = source.get("project_type")
         primary = ("系统核心" if old == "系统"
                    else "内容扩展" if old == "事件"
-                   else "规则扩展" if old == "玩法"
+                   else "玩法扩展" if old == "玩法"
                    else old if old in PROJECT_TYPES else None)
         reasons = []
         if primary is None:
@@ -231,7 +231,7 @@ def review_records(db, kind):
             reasons.append("invalid_existing_secondary_categories")
         included = []
         if raw_included:
-            remapped = ["内容扩展" if item == "事件" else "规则扩展" if item == "玩法" else item for item in raw_included]
+            remapped = ["内容扩展" if item == "事件" else "玩法扩展" if item == "玩法" else item for item in raw_included]
             if (primary is not None and len(raw_included) == len(set(raw_included))
                     and all(item != old for item in raw_included)
                     and all(item in PROJECT_TYPES and item != "系统核心" for item in remapped)):
