@@ -48,6 +48,23 @@ export function parseVariablePathSegments(rawPath, scope = "stat_data") {
   return segments;
 }
 
+function formatVariablePathSegments(segments) {
+  let out = "";
+  for (let i = 0; i < segments.length; i += 1) {
+    const segment = segments[i];
+    if (/^[^.[\]"'`\\\s]+$/.test(segment)) {
+      out += i === 0 ? segment : `.${segment}`;
+    } else if (!segment.includes('"')) {
+      out += `["${segment}"]`;
+    } else if (!segment.includes("'")) {
+      out += `['${segment}']`;
+    } else {
+      out += `[${segment}]`;
+    }
+  }
+  return out;
+}
+
 export function normalizeVariablePath(rawPath, scope = "stat_data") {
   const trimmed = String(rawPath ?? "").trim();
   if (!trimmed) return "";
@@ -56,7 +73,7 @@ export function normalizeVariablePath(rawPath, scope = "stat_data") {
   if (segments.length === 0) {
     return scope === "stat_data" && /^stat_data\s*$/.test(trimmed) ? "*" : "";
   }
-  return segments.join(".");
+  return formatVariablePathSegments(segments);
 }
 
 function resolveScopeAndPath(rawKey, apiDefaultScope) {
@@ -151,7 +168,7 @@ function collectStatDataMemberReads(identifierName, declScope, scopes, parents) 
       break;
     }
     if (segments.length > 0) {
-      paths.add(segments.join("."));
+      paths.add(formatVariablePathSegments(segments));
     }
   }
   return [...paths];

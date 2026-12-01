@@ -115,3 +115,31 @@ test("flags dynamic write keys (VAR2), root stat_data overwrites (VAR3), and wid
   assert.equal(declaredRoot.gate, "accept");
   assert.ok(declaredRoot.findings.some((f) => f.ruleId === "VAR4" && f.severity === "warn"));
 });
+
+test("preserves bracket-quoted path segments containing dots during normalization and VAR1 checks", () => {
+  const file = worldbookFile(`<% setMessageVar('foo["bar.baz"]', 1); %>`);
+  const extracted = analyzeProjectCodeV2([file]).extractedVariables;
+  assert.deepEqual(
+    extracted.entries.map((item) => `${item.scope}:${item.path}:${item.access}`),
+    ['message:foo["bar.baz"]:write'],
+  );
+
+  const partial = analyzeProjectCodeV2([file], {
+    variableUsage: {
+      schemaVersion: 1,
+      entries: [{ scope: "message", path: "foo.bar", access: "write", source: "manual" }],
+    },
+    enforceVariableUsage: true,
+  });
+  assert.equal(partial.gate, "reject");
+  assert.ok(partial.findings.some((f) => f.ruleId === "VAR1"));
+
+  const exact = analyzeProjectCodeV2([file], {
+    variableUsage: {
+      schemaVersion: 1,
+      entries: [{ scope: "message", path: 'foo["bar.baz"]', access: "write", source: "manual" }],
+    },
+    enforceVariableUsage: true,
+  });
+  assert.equal(exact.gate, "accept");
+});

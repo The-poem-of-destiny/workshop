@@ -93,8 +93,15 @@ export function VariableUsageEditor({
 
   function applyAutoExtract(): void {
     if (!extracted) return;
-    setFormError(null);
-    onChange(mergeExtractedVariableUsage(value, extracted.entries));
+    const { usage, overflowCount } = mergeExtractedVariableUsage(value, extracted.entries);
+    onChange(usage);
+    if (overflowCount > 0) {
+      setFormError(
+        `声明已达 ${MAX_VARIABLE_USAGE_ENTRIES} 条上限，已有声明已保留，另有 ${overflowCount} 条新提取路径未能加入`,
+      );
+    } else {
+      setFormError(null);
+    }
   }
 
   return (
