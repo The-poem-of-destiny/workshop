@@ -15,6 +15,7 @@
 | `PUBLIC_ASSETS_BASE_URL` | 未设置 | `https://assets-staging.poem-of-destiny.3378469.xyz` | `https://assets.poem-of-destiny.3378469.xyz` |
 | `DISCORD_CLIENT_ID` | `1562466173268926575` | `1562466173268926575` | `1562466173268926575` |
 | `DISCORD_ALLOWED_GUILD_IDS` | `1417861565679669272,1134557553011998840` | 同顶层 | 同顶层 |
+| `DISCORD_AUTHOR_GUILD_ID` | `1417861565679669272` | 同顶层 | 同顶层 |
 | `DISCORD_GUILD_ROLE_IDS` | `1134557553011998840:1335363403870502912` | 同顶层 | 同顶层 |
 
 `staging` 与 `production` 在 `wrangler.jsonc` 中均配置 `workers_dev: false`、`preview_urls: false`，仅通过各自应用自定义域访问；迁移控制 CLI 也使用受保护自定义域。两个应用自定义域共用同一条 Free zone 边缘速率限制规则：对 `/api/v1/home` 和 `/api/v1/projects`（含尾部 `/`，不区分方法与查询参数），按同一来源 IP、同一 Cloudflare 机房合并计数 **60 请求／10 秒**，超限返回边缘 429 并阻断 10 秒（两应用域共享计数，其他子域经 Custom Rule 跳过 `http_ratelimit`，不充当全局应用配额或鉴权；任何未关闭的绕过该 zone 的替代入口不受此规则覆盖）。上线与实测记录见[边缘上线计划](../plans/refactor-2026-10/edge-cache-rollout.md#2-waf-与速率限制)。
@@ -39,7 +40,7 @@ Tavern 客户端构建默认打开 `https://workshop.poem-of-destiny.3378469.xyz
 - `ALLOWED_ORIGINS` 是逗号分隔、去除空白后的精确 origin 列表。API CORS 的预检对不允许的 origin 返回 403；创建 OAuth flow 与 `/bind` 也要求请求有匹配的 `Origin`。它不是通配符列表。
 - `PUBLIC_ORIGIN` 用于生成 OAuth 回调地址 `<PUBLIC_ORIGIN>/api/v1/auth/callback`，末尾斜杠会移除；变量未定义时回退到请求 origin。应与 Discord 应用登记的回调地址及部署工作流校验的公开地址一致（GitHub `production` environment 的 `PRODUCTION_URL` 须等于 `<PUBLIC_ORIGIN>/`），完整 OAuth 登录还要求远端 `DISCORD_CLIENT_SECRET` 与已发布 Worker 配置匹配。
 - `DISCORD_CLIENT_ID` 是 OAuth 应用 ID；`DISCORD_CLIENT_SECRET` 是服务端 secret，不写入 `vars` 或仓库。缺少 ID 时 flow 创建会返回本地 pending 地址而不是 Discord 授权地址；兑换授权码要求 ID 和 secret，缺失会失败。
-- `DISCORD_ALLOWED_GUILD_IDS` 是逗号分隔的公会 ID；登录时必须至少属于其中一个，空列表会拒绝。`DISCORD_GUILD_ROLE_IDS` 格式为 `公会ID:角色ID,角色ID;公会ID:角色ID`，公会及角色 ID 必须为 17 至 20 位数字；同公会条目合并，满足任一指定角色即可。未列角色要求的允许公会只检查成员资格。空角色配置表示不要求角色；非空配置格式无效会在创建 flow 和兑换时失败。顶层、staging 与 production 中 `1417861565679669272` 只检查公会，`1134557553011998840` 要求角色 `1335363403870502912`。OAuth 固定请求 `identify`、`guilds`，配置角色要求时另请求 `guilds.members.read`。
+- `DISCORD_ALLOWED_GUILD_IDS` 是逗号分隔的公会 ID；登录时必须至少属于其中一个，空列表会拒绝。`DISCORD_AUTHOR_GUILD_ID` 是单个自有社区公会 ID（默认 `1417861565679669272`）：登录时依据已获取的 `guilds` 列表同步 `users.in_home_guild`（不增加额外 Discord API 调用或 scope）；配置非空时，`member` 必须属于该公会才具备创作／编辑作品与合集的权限（`reviewer`/`owner` 豁免），且项目 `discordThreadUrl` 仅允许该公会（未配置时回退到 `DISCORD_ALLOWED_GUILD_IDS`）。`DISCORD_GUILD_ROLE_IDS` 格式为 `公会ID:角色ID,角色ID;公会ID:角色ID`，公会及角色 ID 必须为 17 至 20 位数字；同公会条目合并，满足任一指定角色即可。未列角色要求的允许公会只检查成员资格。空角色配置表示不要求角色；非空配置格式无效会在创建 flow 和兑换时失败。顶层、staging 与 production 中 `1417861565679669272` 只检查公会，`1134557553011998840` 要求角色 `1335363403870502912`。OAuth 固定请求 `identify`、`guilds`，配置角色要求时另请求 `guilds.members.read`。
 - `SESSION_HASH_SECRET` 是会话令牌存储哈希的服务端 secret；存在时使用 HMAC-SHA-256，缺失时代码退回普通 SHA-256。配置或轮换 secret 会改变令牌哈希，已有会话可能失效，应事先安排重新登录。不要把缺省行为当作生产安全配置。
 - `TURNSTILE_SITE_KEY`（公开变量，见 `wrangler.jsonc`）与 `TURNSTILE_SECRET_KEY`（服务端 secret，通过 `wrangler secret put` 按环境录入）：两者同时非空时启用 Cloudflare Turnstile 人机校验，保护世界书/正则预览与下载获取接口；任一缺失时自动关闭，不影响本地开发与 E2E。
 - `MAINTENANCE_TOKEN` 是独立的运维 secret，按环境配置；不是用户会话或 Cloudflare API token。缺失时维护接口拒绝访问。维护关闭或协调器不可用时，静态资源、规范公开缓存读取以及经核实的纯读路径（`/api/v1/health`、客户端版本与兼容性查询、客户端脚本分发、伴随脚本版本读取、公开横幅图片）保持可用；所有可能写入的请求（含可能续期会话的鉴权读、可能使 OAuth flow 过期的状态查询、公开图片回填接口与未知路径）、定时任务及内容检查任务均阻断并返回 503 `maintenance`；绕过 Worker 的外部工具不受此绑定保护。排空与重新开放流程见[部署安全手册](../operations/deployment-safety.md#maintenance-barrier)。

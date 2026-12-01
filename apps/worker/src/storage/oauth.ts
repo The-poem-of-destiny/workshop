@@ -138,22 +138,38 @@ export async function upsertDiscordUser(
     global_name?: string | null;
     avatar?: string | null;
     isFeaturedCreator?: boolean;
+    inHomeGuild?: boolean;
   },
 ): Promise<void> {
   const now = new Date().toISOString();
   const featured = user.isFeaturedCreator === undefined ? null : user.isFeaturedCreator ? 1 : 0;
+  const inHomeGuild = user.inHomeGuild === undefined ? null : user.inHomeGuild ? 1 : 0;
   await db
     .prepare(`
-    INSERT INTO users (id, username, global_name, avatar, role, is_featured_creator, created_at, updated_at)
-    VALUES (?, ?, ?, ?, 'member', COALESCE(?, 0), ?, ?)
+    INSERT INTO users (id, username, global_name, avatar, role, is_featured_creator, in_home_guild, created_at, updated_at)
+    VALUES (?, ?, ?, ?, 'member', COALESCE(?, 0), COALESCE(?, 0), ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       username = excluded.username,
       global_name = excluded.global_name,
       avatar = excluded.avatar,
       is_featured_creator = CASE WHEN ? IS NULL THEN users.is_featured_creator ELSE ? END,
+      in_home_guild = CASE WHEN ? IS NULL THEN users.in_home_guild ELSE ? END,
       updated_at = excluded.updated_at
   `)
-    .bind(user.id, user.username, user.global_name ?? null, user.avatar ?? null, featured, now, now, featured, featured)
+    .bind(
+      user.id,
+      user.username,
+      user.global_name ?? null,
+      user.avatar ?? null,
+      featured,
+      inHomeGuild,
+      now,
+      now,
+      featured,
+      featured,
+      inHomeGuild,
+      inHomeGuild,
+    )
     .run();
 }
 

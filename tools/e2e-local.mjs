@@ -192,10 +192,10 @@ async function main() {
       DELETE FROM sessions WHERE user_id IN ('e2e-author','e2e-owner','e2e-member','e2e-unaccepted');
       DELETE FROM audit_events WHERE actor_id IN ('e2e-author','e2e-owner','e2e-member','e2e-unaccepted');
       DELETE FROM users WHERE id IN ('e2e-author','e2e-owner','e2e-member','e2e-unaccepted');
-      INSERT INTO users (id, username, global_name, role, policy_accepted_version, policy_accepted_at) VALUES ('e2e-author','e2e-author','E2E Author','member','${policyVersion}','2026-11-18T00:00:00.000Z');
-      INSERT INTO users (id, username, global_name, role, policy_accepted_version, policy_accepted_at) VALUES ('e2e-owner','e2e-owner','E2E Owner','owner','${policyVersion}','2026-11-18T00:00:00.000Z');
-      INSERT INTO users (id, username, global_name, role, policy_accepted_version, policy_accepted_at) VALUES ('e2e-member','e2e-member','E2E Member','member','${policyVersion}','2026-11-18T00:00:00.000Z');
-      INSERT INTO users (id, username, global_name, role, policy_accepted_version, policy_accepted_at) VALUES ('e2e-unaccepted','e2e-unaccepted','E2E Unaccepted','member',NULL,NULL);
+      INSERT INTO users (id, username, global_name, role, in_home_guild, policy_accepted_version, policy_accepted_at) VALUES ('e2e-author','e2e-author','E2E Author','member',1,'${policyVersion}','2026-11-18T00:00:00.000Z');
+      INSERT INTO users (id, username, global_name, role, in_home_guild, policy_accepted_version, policy_accepted_at) VALUES ('e2e-owner','e2e-owner','E2E Owner','owner',1,'${policyVersion}','2026-11-18T00:00:00.000Z');
+      INSERT INTO users (id, username, global_name, role, in_home_guild, policy_accepted_version, policy_accepted_at) VALUES ('e2e-member','e2e-member','E2E Member','member',1,'${policyVersion}','2026-11-18T00:00:00.000Z');
+      INSERT INTO users (id, username, global_name, role, in_home_guild, policy_accepted_version, policy_accepted_at) VALUES ('e2e-unaccepted','e2e-unaccepted','E2E Unaccepted','member',0,NULL,NULL);
       INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('${hash(authorToken)}','e2e-author','2099-01-01T00:00:00.000Z');
       INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('${hash(ownerToken)}','e2e-owner','2099-01-01T00:00:00.000Z');
       INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('${hash(memberToken)}','e2e-member','2099-01-01T00:00:00.000Z');

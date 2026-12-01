@@ -12,6 +12,7 @@ export interface Env {
   DISCORD_CLIENT_ID?: string;
   DISCORD_CLIENT_SECRET?: string;
   DISCORD_ALLOWED_GUILD_IDS?: string;
+  DISCORD_AUTHOR_GUILD_ID?: string;
   DISCORD_GUILD_ROLE_IDS?: string;
   DISCORD_FEATURED_CREATOR_ROLE?: string;
   SESSION_HASH_SECRET?: string;

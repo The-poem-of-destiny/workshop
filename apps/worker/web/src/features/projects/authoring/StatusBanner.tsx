@@ -5,12 +5,14 @@ import { CHECK_STATUS_LABELS, formatDateTime, SUBMISSION_STATUS_LABELS } from ".
 export function ProjectStatusBanner({
   entry,
   busy,
+  canAuthor = true,
   onNewVersion,
   onWithdrawAndEdit,
   onWithdrawOnly,
 }: {
   entry: AuthorProject;
   busy: boolean;
+  canAuthor?: boolean;
   onNewVersion: () => void;
   onWithdrawAndEdit?: () => void;
   onWithdrawOnly?: () => void;
@@ -25,11 +27,17 @@ export function ProjectStatusBanner({
       <div className="workspace-banner is-info" role="status">
         <div>
           <strong>当前版本已发布并冻结</strong>
-          <p>继续修改请新建版本，线上已发布内容保持不变。</p>
+          <p>
+            {canAuthor
+              ? "继续修改请新建版本，线上已发布内容保持不变。"
+              : "当前版本已发布，加入社区服务器后可新建版本继续修改。"}
+          </p>
         </div>
-        <button type="button" onClick={onNewVersion} disabled={busy}>
-          新建版本
-        </button>
+        {canAuthor ? (
+          <button type="button" onClick={onNewVersion} disabled={busy}>
+            新建版本
+          </button>
+        ) : null}
       </div>
     );
   }
@@ -39,15 +47,19 @@ export function ProjectStatusBanner({
   if (!frozen && !underReview && !rejected) return null;
   const title = rejected ? "最近一次提交已被退回" : underReview ? "当前版本正在审核" : "当前版本已冻结";
   const detail = rejected
-    ? `退回于 ${formatDateTime(submission.reviewedAt ?? submission.resolvedAt)}。新建版本后可以重新上传文件并提交。`
+    ? `退回于 ${formatDateTime(submission.reviewedAt ?? submission.resolvedAt)}。${canAuthor ? "新建版本后可以重新上传文件并提交。" : "加入社区服务器并重新登录后，可新建版本重新提交。"}`
     : underReview
       ? `提交于 ${formatDateTime(submission.submittedAt)} · ${CHECK_STATUS_LABELS[submission.checkStatus]}` +
         (submission.checkError ? ` · ${submission.checkError}` : "") +
-        "。若发现有遗漏，可直接撤回审核并继续编辑，线上公开版本不受影响。"
+        (canAuthor
+          ? "。若发现有遗漏，可直接撤回审核并继续编辑，线上公开版本不受影响。"
+          : "。如需取消本次发布，可直接撤回审核，线上公开版本不受影响。")
       : submission.status === "approved"
-        ? "这个版本已通过并冻结，继续修改请新建版本。"
+        ? canAuthor
+          ? "这个版本已通过并冻结，继续修改请新建版本。"
+          : "这个版本已通过并冻结，加入社区服务器后可新建版本继续修改。"
         : submission.withdrawnAt
-          ? `已于 ${formatDateTime(submission.withdrawnAt)} 撤回；继续修改请新建版本。`
+          ? `已于 ${formatDateTime(submission.withdrawnAt)} 撤回；${canAuthor ? "继续修改请新建版本。" : "加入社区服务器后可新建版本继续修改。"}`
           : `最近提交：${SUBMISSION_STATUS_LABELS[submission.status]}。`;
   return (
     <div
@@ -70,7 +82,7 @@ export function ProjectStatusBanner({
             仅撤回审核
           </button>
         ) : null}
-        {frozen && !underReview ? (
+        {frozen && !underReview && canAuthor ? (
           <button type="button" onClick={onNewVersion} disabled={busy}>
             新建版本
           </button>

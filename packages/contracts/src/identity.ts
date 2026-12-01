@@ -53,6 +53,7 @@ export const meResponseSchema = z.object({
     isFeaturedCreator: z.boolean().optional(),
   }),
   policy: userPolicyStateSchema,
+  canAuthor: z.boolean(),
 });
 
 export type MeResponse = z.infer<typeof meResponseSchema>;

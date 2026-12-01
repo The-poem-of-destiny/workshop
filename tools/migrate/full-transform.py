@@ -68,6 +68,26 @@ def identifier(prefix, *parts):
     return prefix + "-" + hashlib.sha256(stable(parts).encode()).hexdigest()
 
 
+HOME_GUILD_ID = "1417861565679669272"
+
+
+def sanitize_discord_thread_url(value):
+    if not value:
+        return None
+    raw = str(value).strip()
+    if not raw:
+        return None
+    parsed = urlparse(raw)
+    if parsed.scheme != "https" or parsed.username or parsed.password:
+        return None
+    if parsed.hostname is None or parsed.hostname.lower() not in ("discord.com", "www.discord.com"):
+        return None
+    parts = [part for part in parsed.path.split("/") if part]
+    if len(parts) != 3 or parts[0] != "channels" or parts[1] != HOME_GUILD_ID:
+        return None
+    return raw
+
+
 def url_key(value):
     if not value:
         return None
@@ -264,7 +284,7 @@ def main():
             vid = str(v["id"])
             rid = revision_by_source[vid]
             tables["project_versions"].append({"id": rid, "project_id": root, "version_no": number,
-                **common(v), "discord_thread_url": v.get("discord_thread_url"),
+                **common(v), "discord_thread_url": sanitize_discord_thread_url(v.get("discord_thread_url")),
                 "created_by": str(v["author_id"]), "created_at": v.get("created_at"), "entry_index_ready": 0})
             version_provenance.append({"version_id": rid, "source_project_id": vid,
                 "source_root_project_id": root, "source_created_at": v.get("created_at"),

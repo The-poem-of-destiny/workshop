@@ -96,7 +96,7 @@ function json(method: string, body: unknown, version?: number): RequestInit {
 }
 async function seedUser(id: string, role: string) {
   await bindings.DB.prepare(
-    "INSERT INTO users (id, username, role, policy_accepted_version, policy_accepted_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO users (id, username, role, in_home_guild, policy_accepted_version, policy_accepted_at, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?)",
   )
     .bind(id, id, role, CURRENT_POLICY_VERSION, now, now, now)
     .run();

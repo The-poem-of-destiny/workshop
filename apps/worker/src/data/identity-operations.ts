@@ -84,6 +84,7 @@ export async function identityAuthorizeFlow(
     global_name?: string | null;
     avatar?: string | null;
     isFeaturedCreator?: boolean;
+    inHomeGuild?: boolean;
   },
   guildId: string,
   redeemCode: string | null,
@@ -126,7 +127,7 @@ export async function identityRedeemFlow(
   if (!secretOk) return { ok: false as const, error: "secret" as const };
   if (!(await oauth.markFlowRedeemed(env.DB, flow.id))) return { ok: false as const, error: "redeemed" as const };
   const { token, expiresAt } = await oauth.createOpaqueSession(env.DB, flow.user_id, env.SESSION_HASH_SECRET);
-  const me = await getMe(env.DB, flow.user_id);
+  const me = await getMe(env.DB, flow.user_id, env.DISCORD_AUTHOR_GUILD_ID);
   if (!me) return { ok: false as const, error: "user_not_found" as const };
   return { ok: true as const, token, expiresAt, user: me.user };
 }
@@ -168,7 +169,7 @@ export async function identityMe(env: DataEnv, token: string, operation: Identit
   const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET);
   if (!session) return { ok: false as const, error: "unauthorized" as const };
   if (operation.kind === "me") {
-    const data = await getMe(env.DB, session.userId);
+    const data = await getMe(env.DB, session.userId, env.DISCORD_AUTHOR_GUILD_ID);
     return data ? { ok: true as const, data } : { ok: false as const, error: "unauthorized" as const };
   }
   if (operation.kind === "accept_policy") {

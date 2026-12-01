@@ -258,6 +258,7 @@ export function useWorkshopSession({ embedded, setError, setNotice, setView }: W
   useEffect(() => () => loginController.current?.abort(), []);
 
   const me = account?.policy.accepted ? account.user : null;
+  const canAuthor = Boolean(account?.policy.accepted && account.canAuthor);
   const pendingPolicyUser = account && !account.policy.accepted ? account.user : null;
   const policyState: UserPolicyState | null = account?.policy ?? null;
 
@@ -352,6 +353,7 @@ export function useWorkshopSession({ embedded, setError, setNotice, setView }: W
 
   return {
     me,
+    canAuthor,
     pendingPolicyUser,
     policyState,
     policyDialogOpen,

@@ -3,6 +3,7 @@ import { ImagePicker } from "./ImagePicker";
 import type { usePendingImage } from "./usePendingImage";
 
 export function ProjectVisualsSection({
+  canAuthor = true,
   projectId,
   rowVersion,
   busy,
@@ -21,6 +22,7 @@ export function ProjectVisualsSection({
   onError,
   onPendingChange,
 }: {
+  canAuthor?: boolean;
   projectId: string;
   rowVersion: number;
   busy: boolean;
@@ -68,6 +70,7 @@ export function ProjectVisualsSection({
         </div>
         <div className="editor-gallery-column">
           <GallerySection
+            canAuthor={canAuthor}
             projectId={projectId}
             rowVersion={rowVersion}
             busy={busy}

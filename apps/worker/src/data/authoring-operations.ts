@@ -26,32 +26,23 @@ import {
 } from "../storage/authoring-versions.js";
 import { listAuthorCollectionIdsByProjects } from "../storage/collections.js";
 import { deleteGalleryImage, getAuthorGallery } from "../storage/project-gallery.js";
-import { getSessionByToken } from "../storage/sessions.js";
+import { requireAuthorWriteSession, requirePolicySession } from "./auth-guard.js";
 import type { DataEnv } from "./env.js";
 import { replicatePublicCover, withdrawPublicCover } from "./public-covers";
 import { replicatePublicGallery, withdrawPublicGallery } from "./public-gallery";
-
-async function author(env: DataEnv, authorization: string | undefined) {
-  const session = authorization?.startsWith("Bearer ")
-    ? await getSessionByToken(env.DB, authorization.slice(7), env.SESSION_HASH_SECRET)
-    : null;
-  if (!session) return { kind: "unauthorized" as const };
-  if (!session.policyAccepted) return { kind: "forbidden" as const };
-  return { kind: "ok" as const, session };
-}
 
 export async function authorCreateProject(
   env: DataEnv,
   authorization: string | undefined,
   input: Parameters<typeof createProject>[2],
 ) {
-  const auth = await author(env, authorization);
+  const auth = await requireAuthorWriteSession(env, authorization);
   if (auth.kind !== "ok") return auth;
   return { kind: "ok" as const, data: await createProject(env.DB, auth.session, input) };
 }
 
 export async function authorGetDraft(env: DataEnv, authorization: string | undefined, id: string) {
-  const auth = await author(env, authorization);
+  const auth = await requirePolicySession(env, authorization);
   if (auth.kind !== "ok") return auth;
   const project = await getAuthoringProject(env.DB, id, auth.session);
   if (!project) return { kind: "not_found" as const };
@@ -84,7 +75,7 @@ export async function authorDeleteEntry(
   entryKey: string,
   expectedVersion: number,
 ) {
-  const auth = await author(env, authorization);
+  const auth = await requireAuthorWriteSession(env, authorization);
   if (auth.kind !== "ok") return auth;
   return {
     kind: "ok" as const,
@@ -93,7 +84,7 @@ export async function authorDeleteEntry(
 }
 
 export async function authorGetGallery(env: DataEnv, authorization: string | undefined, projectId: string) {
-  const auth = await author(env, authorization);
+  const auth = await requirePolicySession(env, authorization);
   if (auth.kind !== "ok") return auth;
   return { kind: "ok" as const, data: await getAuthorGallery(env.DB, projectId, auth.session) };
 }
@@ -105,7 +96,7 @@ export async function authorDeleteGallery(
   slot: number,
   expectedVersion: number | null,
 ) {
-  const auth = await author(env, authorization);
+  const auth = await requireAuthorWriteSession(env, authorization);
   if (auth.kind !== "ok") return auth;
   const project = await getAuthoringProject(env.DB, projectId, auth.session);
   if (!project) return { kind: "not_found" as const };
@@ -140,7 +131,7 @@ export async function authorDeleteProject(
   projectId: string,
   expectedVersion: number | null,
 ) {
-  const auth = await author(env, authorization);
+  const auth = await requirePolicySession(env, authorization);
   if (auth.kind !== "ok") return auth;
   const project = await getAuthoringProject(env.DB, projectId, auth.session);
   if (!project) return { kind: "not_found" as const };
@@ -168,7 +159,7 @@ export async function authorUpdateVisibility(
   expectedVersion: number | null,
   input: Parameters<typeof updateVisibility>[4],
 ) {
-  const auth = await author(env, authorization);
+  const auth = await requireAuthorWriteSession(env, authorization);
   if (auth.kind !== "ok") return auth;
   const project = await getAuthoringProject(env.DB, projectId, auth.session);
   if (!project) return { kind: "not_found" as const };
@@ -201,7 +192,7 @@ async function authorEditMetadata(
   input: Parameters<typeof patchProject>[4],
   revision: boolean,
 ) {
-  const auth = await author(env, authorization);
+  const auth = await requireAuthorWriteSession(env, authorization);
   if (auth.kind !== "ok") return auth;
   const { session } = auth;
   const project = await getAuthoringProject(env.DB, projectId, session);
@@ -294,7 +285,7 @@ export async function authorSubmit(
   input: Parameters<typeof submitVersion>[6],
   prevalidated: Parameters<typeof submitVersion>[7],
 ) {
-  const auth = await author(env, authorization);
+  const auth = await requireAuthorWriteSession(env, authorization);
   if (auth.kind !== "ok") return auth;
   const { session } = auth;
   const project = await getAuthoringProject(env.DB, projectId, session);
@@ -333,7 +324,7 @@ export async function authorWithdraw(
   submissionId: string,
   expectedVersion: number,
 ) {
-  const auth = await author(env, authorization);
+  const auth = await requirePolicySession(env, authorization);
   if (auth.kind !== "ok") return auth;
   const { session } = auth;
   const project = await getAuthoringProject(env.DB, projectId, session);
@@ -351,7 +342,7 @@ export async function authorPrepareSubmission(
   versionId: string,
   expectedVersion: number,
 ) {
-  const auth = await author(env, authorization);
+  const auth = await requireAuthorWriteSession(env, authorization);
   if (auth.kind !== "ok") return auth;
   const project = await getAuthoringProject(env.DB, projectId, auth.session);
   if (!project) return { kind: "not_found" as const, message: "Project not found" };
@@ -370,7 +361,7 @@ export async function authorChangeEvidence(
   projectId: string,
   versionId: string,
 ) {
-  const auth = await author(env, authorization);
+  const auth = await requirePolicySession(env, authorization);
   if (auth.kind !== "ok") return auth;
   const { session } = auth;
   const project = await getAuthoringProject(env.DB, projectId, session);

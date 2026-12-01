@@ -33,6 +33,7 @@ function useGallerySlotPreview(remotePath: string | null, nonce: number) {
 }
 
 export function GallerySection({
+  canAuthor = true,
   projectId,
   rowVersion,
   busy,
@@ -43,6 +44,7 @@ export function GallerySection({
   onError,
   onPendingChange,
 }: {
+  canAuthor?: boolean;
   projectId: string;
   rowVersion: number;
   busy: boolean;
@@ -88,6 +90,7 @@ export function GallerySection({
   const url1 = useGallerySlotPreview(remoteSlots[1] ?? null, nonce);
 
   async function uploadSlot(slot: 0 | 1): Promise<void> {
+    if (!canAuthor) return;
     const picker = slot === 0 ? slot0 : slot1;
     if (!picker.pending || busy) return;
     setBusy(true);
@@ -106,7 +109,7 @@ export function GallerySection({
   }
 
   async function confirmDeleteSlot(): Promise<void> {
-    if (deleteSlot === null || busy) return;
+    if (!canAuthor || deleteSlot === null || busy) return;
     const slot = deleteSlot;
     setBusy(true);
     try {
@@ -136,7 +139,7 @@ export function GallerySection({
             <div key={slot} className="gallery-slot-card">
               <div className="gallery-slot-head">
                 <strong>展示图 {slot + 1}</strong>
-                {hasRemote && !picker.pending ? (
+                {canAuthor && hasRemote && !picker.pending ? (
                   <button type="button" className="link-danger" disabled={busy} onClick={() => setDeleteSlot(slot)}>
                     移除当前图片
                   </button>
@@ -147,7 +150,7 @@ export function GallerySection({
                 label={`选择展示图 ${slot + 1}`}
                 uploadLabel={hasRemote ? `替换展示图 ${slot + 1}` : `上传展示图 ${slot + 1}`}
                 hint="选择后可先预览尺寸，点击上传后立即保存。"
-                disabled={busy}
+                disabled={busy || !canAuthor}
                 currentUrl={currentUrl}
                 currentAlt={`当前展示图 ${slot + 1}`}
                 pending={picker.pending}

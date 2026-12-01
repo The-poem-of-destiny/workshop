@@ -99,6 +99,7 @@ export function App() {
   const { addTags, setProjectTypes, setAuthor, setCollection, hasFilters } = catalogue;
   const {
     me,
+    canAuthor,
     pendingPolicyUser,
     policyState,
     policyDialogOpen,
@@ -313,6 +314,8 @@ export function App() {
             view={view}
             onDirtyChange={onDirtyChange}
             me={me}
+            canAuthor={canAuthor}
+            communityInviteUrl={communityInviteUrl}
             setNewlyCreatedProjectId={setNewlyCreatedProjectId}
             setView={setView}
             setError={setError}

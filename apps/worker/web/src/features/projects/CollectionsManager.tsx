@@ -6,6 +6,7 @@ import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 
 export function CollectionsManager({
+  canAuthor = true,
   projects,
   collections,
   loading,
@@ -13,6 +14,7 @@ export function CollectionsManager({
   onNotice,
   onError,
 }: {
+  canAuthor?: boolean;
   projects: AuthorProject[];
   collections: AuthorCollection[];
   loading: boolean;
@@ -97,16 +99,22 @@ export function CollectionsManager({
           <p className="workspace-muted">将同世界观或同系列作品归入合集，公开作品详情页会自动展示所属合集。</p>
         </div>
         <div className="workspace-actions">
-          <button type="button" className="workspace-primary" onClick={openCreate}>
-            <FolderPlus aria-hidden="true" />
-            新建合集
-          </button>
+          {canAuthor ? (
+            <button type="button" className="workspace-primary" onClick={openCreate}>
+              <FolderPlus aria-hidden="true" />
+              新建合集
+            </button>
+          ) : null}
         </div>
       </div>
 
       {loading && collections.length === 0 ? <p className="workspace-state">正在加载合集…</p> : null}
       {!loading && collections.length === 0 ? (
-        <p className="workspace-muted">还没有合集，点击右上角「新建合集」即可串联多个作品。</p>
+        <p className="workspace-muted">
+          {canAuthor
+            ? "还没有合集，点击右上角「新建合集」即可串联多个作品。"
+            : "暂无合集，加入社区 Discord 服务器并重新登录后可创建或编辑合集。"}
+        </p>
       ) : null}
 
       {collections.length > 0 ? (
@@ -121,10 +129,12 @@ export function CollectionsManager({
                 </small>
               </div>
               <div className="author-collection-actions">
-                <button type="button" onClick={() => openEdit(collection)}>
-                  <Pencil aria-hidden="true" />
-                  编辑
-                </button>
+                {canAuthor ? (
+                  <button type="button" onClick={() => openEdit(collection)}>
+                    <Pencil aria-hidden="true" />
+                    编辑
+                  </button>
+                ) : null}
                 <button type="button" className="link-danger" onClick={() => setDeleting(collection)}>
                   <Trash2 aria-hidden="true" />
                   删除
@@ -223,6 +233,7 @@ export function CollectionsManager({
 }
 
 export function ProjectCollectionsField({
+  canAuthor = true,
   projectId,
   initialCollectionIds,
   collections,
@@ -232,6 +243,7 @@ export function ProjectCollectionsField({
   onNotice,
   onError,
 }: {
+  canAuthor?: boolean;
   projectId: string;
   initialCollectionIds: string[];
   collections: AuthorCollection[];
@@ -277,7 +289,7 @@ export function ProjectCollectionsField({
                 <input
                   type="checkbox"
                   checked={selected.includes(collection.id)}
-                  disabled={busy}
+                  disabled={busy || !canAuthor}
                   onChange={() =>
                     setSelected((prev) =>
                       prev.includes(collection.id)
@@ -290,11 +302,13 @@ export function ProjectCollectionsField({
               </label>
             ))}
           </div>
-          <div className="actions">
-            <button type="button" disabled={busy || !changed} onClick={() => void saveMembership()}>
-              保存合集归属
-            </button>
-          </div>
+          {canAuthor ? (
+            <div className="actions">
+              <button type="button" disabled={busy || !changed} onClick={() => void saveMembership()}>
+                保存合集归属
+              </button>
+            </div>
+          ) : null}
         </>
       )}
     </section>

@@ -97,7 +97,7 @@ beforeEach(async () => {
     "DELETE FROM audit_events; DELETE FROM submissions; DELETE FROM assets; DELETE FROM project_versions; DELETE FROM projects; DELETE FROM sessions; DELETE FROM users;",
   );
   await bindings.DB.prepare(
-    "INSERT INTO users (id, username, role, policy_accepted_version, policy_accepted_at, created_at, updated_at) VALUES (?, 'Author', 'member', ?, ?, ?, ?)",
+    "INSERT INTO users (id, username, role, in_home_guild, policy_accepted_version, policy_accepted_at, created_at, updated_at) VALUES (?, 'Author', 'member', 1, ?, ?, ?, ?)",
   )
     .bind(session.userId, CURRENT_POLICY_VERSION, now, now, now)
     .run();
