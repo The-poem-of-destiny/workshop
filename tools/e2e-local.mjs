@@ -647,7 +647,7 @@ async function main() {
       async function observePage(page, { allowIntroSplash = false } = {}) {
         if (!allowIntroSplash) {
           await page.addInitScript(() => {
-            window.sessionStorage.setItem("workshop:intro-splash-seen:v1", "1");
+            window.sessionStorage.setItem("workshop:intro-splash-seen:v2", "1");
           });
         }
         page.on("pageerror", (error) => browserDiagnostics.push(`pageerror ${page.url()}: ${error.stack ?? error}`));
@@ -721,10 +721,10 @@ async function main() {
           const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
           await observePage(page, { allowIntroSplash: true });
           await page.goto(`${base}/`, { waitUntil: "networkidle" });
-          const enterWorkshop = page.getByRole("button", { name: "进入工坊", exact: true });
-          if (await enterWorkshop.isVisible()) {
-            await enterWorkshop.click();
-            await enterWorkshop.waitFor({ state: "hidden", timeout: 5_000 });
+          const skipIntro = page.getByRole("button", { name: "跳过开场动画", exact: true });
+          if (await skipIntro.isVisible()) {
+            await skipIntro.click();
+            await page.locator(".intro").waitFor({ state: "detached", timeout: 5_000 });
           }
           await page.locator(".card").first().waitFor({ state: "visible", timeout: 10_000 });
           await page.locator(".discovery-directory-item").filter({ hasText: "E2E Project" }).click();
