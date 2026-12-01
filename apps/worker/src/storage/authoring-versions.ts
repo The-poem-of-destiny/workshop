@@ -58,7 +58,7 @@ export async function patchProject(
       .prepare(`UPDATE project_versions
       SET title = ?, description = ?, project_type = ?, included_types = ?,
           tags = ?, schema_version = COALESCE(schema_version, ?), version_label = ?, requirements = ?,
-          cover_position_x = ?, cover_position_y = ?, cover_zoom = ?, discord_thread_url = ?
+          variable_usage = ?, cover_position_x = ?, cover_position_y = ?, cover_zoom = ?, discord_thread_url = ?
       WHERE id = ? AND changes() = 1`)
       .bind(
         values.title,
@@ -69,6 +69,7 @@ export async function patchProject(
         values.schemaVersion,
         values.versionLabel,
         values.requirements,
+        values.variableUsage,
         values.coverPositionX,
         values.coverPositionY,
         values.coverZoom,
@@ -152,9 +153,9 @@ export async function addVersion(
     db
       .prepare(`INSERT INTO project_versions
       (id, project_id, version_no, title, description, project_type, included_types,
-       schema_version, version_label, requirements, cover_position_x, cover_position_y, cover_zoom,
+       schema_version, version_label, requirements, variable_usage, cover_position_x, cover_position_y, cover_zoom,
        discord_thread_url, tags, worldbook_count, regex_count, start_count, created_by, created_at)
-      SELECT ?, ?, (SELECT COALESCE(MAX(version_no), 0) + 1 FROM project_versions WHERE project_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      SELECT ?, ?, (SELECT COALESCE(MAX(version_no), 0) + 1 FROM project_versions WHERE project_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       WHERE EXISTS (
         SELECT 1 FROM projects
         WHERE id = ? AND row_version = ? AND working_version_id = ?
@@ -170,6 +171,7 @@ export async function addVersion(
         values.schemaVersion,
         values.versionLabel,
         values.requirements,
+        values.variableUsage,
         values.coverPositionX,
         values.coverPositionY,
         values.coverZoom,

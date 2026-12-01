@@ -10,6 +10,7 @@ interface SubmissionMetadataRow {
   title: string;
   description: string | null;
   requirements: string | null;
+  variable_usage: string | null;
   version_label: string | null;
   tags: string;
   cover_position_x: number;
@@ -62,7 +63,7 @@ export async function loadSubmissionContent(db: D1Database, r2: R2Bucket, versio
     .all<ContentAsset>();
   const files = await readContentFiles(r2, assets.results);
   const metadata = await db
-    .prepare(`SELECT title, description, requirements, version_label, tags,
+    .prepare(`SELECT title, description, requirements, variable_usage, version_label, tags,
     cover_position_x, cover_position_y, cover_zoom FROM project_versions WHERE id = ?`)
     .bind(versionId)
     .first<SubmissionMetadataRow>();

@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { analyzeProjectCodeV2 } from "../src/index.mjs";
+
+function worldbookFile(content, name = "测试条目") {
+  return {
+    fileName: "book.json",
+    type: "worldbook",
+    text: JSON.stringify({
+      entries: {
+        0: { uid: 0, comment: name, content },
+      },
+    }),
+  };
+}
+
+test("extracts EJS reads/writes, stat_data member narrowing, macros, and MVU prompt paths", () => {
+  const file = worldbookFile(`
+    <%
+      const data = getMessageVar('stat_data');
+      const open = data.事件?.开启;
+      setMessageVar('stat_data.事件.某任务.阶段', '进行中');
+      setGlobalVar('custom_flag', 1);
+    %>
+    {{getvar::stat_data.主角.金钱}}
+    { "op": "insert", "path": "/事件/信号/-", "value": "开始" }
+  `);
+
+  const extracted = analyzeProjectCodeV2([file]).extractedVariables;
+  assert.equal(extracted.dynamicWriteCount, 0);
+  assert.deepEqual(
+    extracted.entries.map((item) => `${item.scope}:${item.path}:${item.access}`),
+    [
+      "global:custom_flag:write",
+      "stat_data:事件.某任务.阶段:write",
+      "stat_data:事件.信号:write",
+      "stat_data:事件.开启:read",
+      "stat_data:主角.金钱:read",
+    ],
+  );
+});
+
+test("enforces VAR1 on undeclared EJS writes, respects segment prefixes, and ignores MVU prompts for hard gate", () => {
+  const file = worldbookFile(`
+    <% setMessageVar('stat_data.事件.任务2.阶段', 'done'); %>
+    { "op": "replace", "path": "/主角/金钱", "value": 999 }
+  `);
+
+  // Undeclared write triggers VAR1
+  const undeclared = analyzeProjectCodeV2([file], { variableUsage: null, enforceVariableUsage: true });
+  assert.equal(undeclared.gate, "reject");
+  assert.ok(undeclared.findings.some((f) => f.ruleId === "VAR1" && f.detail.includes("事件.任务2.阶段")));
+
+  // Sibling prefix must NOT cover 任务2
+  const siblingPrefix = analyzeProjectCodeV2([file], {
+    variableUsage: {
+      schemaVersion: 1,
+      entries: [{ scope: "stat_data", path: "事件.任务", access: "write", source: "manual" }],
+    },
+    enforceVariableUsage: true,
+  });
+  assert.equal(siblingPrefix.gate, "reject");
+  assert.ok(siblingPrefix.findings.some((f) => f.ruleId === "VAR1"));
+
+  // Read-only declaration must NOT cover a write
+  const readOnly = analyzeProjectCodeV2([file], {
+    variableUsage: {
+      schemaVersion: 1,
+      entries: [{ scope: "stat_data", path: "事件.任务2.阶段", access: "read", source: "manual" }],
+    },
+    enforceVariableUsage: true,
+  });
+  assert.equal(readOnly.gate, "reject");
+  assert.ok(readOnly.findings.some((f) => f.ruleId === "VAR1"));
+
+  // Matching parent prefix clears VAR1; MVU prompt write to 主角.金钱 does NOT trigger VAR1
+  const covered = analyzeProjectCodeV2([file], {
+    variableUsage: {
+      schemaVersion: 1,
+      entries: [{ scope: "stat_data", path: "事件.任务2", access: "write", source: "auto" }],
+    },
+    enforceVariableUsage: true,
+  });
+  assert.equal(covered.gate, "accept");
+  assert.equal(covered.findings.filter((f) => f.ruleId.startsWith("VAR")).length, 0);
+});
+
+test("flags dynamic write keys (VAR2), root stat_data overwrites (VAR3), and wide-scope declarations (VAR4)", () => {
+  const dynamicFile = worldbookFile(`<% const k = 'x'; setvar(k, 1); %>`);
+  const dynamicReport = analyzeProjectCodeV2([dynamicFile], {
+    variableUsage: { schemaVersion: 1, entries: [] },
+    enforceVariableUsage: true,
+  });
+  assert.equal(dynamicReport.gate, "reject");
+  assert.ok(dynamicReport.findings.some((f) => f.ruleId === "VAR2"));
+
+  const rootWriteFile = worldbookFile(`<% setMessageVar('stat_data', {}); %>`);
+  const blockedRoot = analyzeProjectCodeV2([rootWriteFile], {
+    variableUsage: {
+      schemaVersion: 1,
+      entries: [{ scope: "stat_data", path: "事件.信号", access: "write", source: "manual" }],
+    },
+    enforceVariableUsage: true,
+  });
+  assert.equal(blockedRoot.gate, "reject");
+  assert.ok(blockedRoot.findings.some((f) => f.ruleId === "VAR3"));
+
+  const declaredRoot = analyzeProjectCodeV2([rootWriteFile], {
+    variableUsage: {
+      schemaVersion: 1,
+      entries: [{ scope: "stat_data", path: "*", access: "write", source: "manual" }],
+    },
+    enforceVariableUsage: true,
+  });
+  assert.equal(declaredRoot.gate, "accept");
+  assert.ok(declaredRoot.findings.some((f) => f.ruleId === "VAR4" && f.severity === "warn"));
+});

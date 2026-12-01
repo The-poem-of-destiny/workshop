@@ -86,7 +86,10 @@ export function ProjectEditor({
     entry.project.id,
     workingVersionId,
   );
-  const check = useMemo(() => runLocalCheck(worldbook, regexAssets, startAsset), [worldbook, regexAssets, startAsset]);
+  const check = useMemo(
+    () => runLocalCheck(worldbook, regexAssets, startAsset, form.variableUsage),
+    [worldbook, regexAssets, startAsset, form.variableUsage],
+  );
   const metadataDirty = JSON.stringify(form) !== savedForm;
   const hasPendingFiles =
     Boolean(cover.pending) ||
@@ -191,7 +194,12 @@ export function ProjectEditor({
       <div ref={scrollBodyRef} className="task-workspace-body">
         {statusBanner}
         <div className="panel editor">
-          <ProjectDraftMetadata form={form} setForm={setForm} disabled={busy || workingVersionFrozen} />
+          <ProjectDraftMetadata
+            form={form}
+            setForm={setForm}
+            disabled={busy || workingVersionFrozen}
+            extractedVariables={check?.report.extractedVariables ?? null}
+          />
 
           <ProjectVisualsSection
             projectId={entry.project.id}

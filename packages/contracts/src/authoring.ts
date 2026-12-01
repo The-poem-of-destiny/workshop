@@ -9,6 +9,7 @@ import {
   projectTypeSchema,
 } from "./projects.js";
 import { requirementsSchema } from "./requirements.js";
+import { variableUsageSchema } from "./variable-usage.js";
 
 const discordThreadUrlSchema = z
   .string()
@@ -35,6 +36,7 @@ const projectMetadataFields = z
     schemaVersion: z.string().trim().max(32).nullable().optional(),
     versionLabel: z.string().trim().max(80).nullable().optional(),
     requirements: requirementsSchema.nullable().optional(),
+    variableUsage: variableUsageSchema.nullable().optional(),
     coverPositionX: z.number().min(0).max(100).optional(),
     coverPositionY: z.number().min(0).max(100).optional(),
     coverZoom: z.number().min(1).max(3).optional(),
@@ -128,6 +130,7 @@ export const authorProjectSchema = z.object({
   workingVersionId: z.string().nullable(),
   latestSubmission: authorSubmissionSchema.nullable(),
   requirements: requirementsSchema.nullable().optional(),
+  variableUsage: variableUsageSchema.nullable().optional(),
   collectionIds: z.array(z.string()).default([]),
 });
 export type AuthorProject = z.infer<typeof authorProjectSchema>;

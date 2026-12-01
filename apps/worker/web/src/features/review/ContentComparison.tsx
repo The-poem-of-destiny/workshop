@@ -15,6 +15,8 @@ const DIFF_FIELD_LABELS: Record<string, string> = {
   version_label: "版本号",
   versionLabel: "版本号",
   requirements: "前置依赖与冲突",
+  variable_usage: "变量使用声明",
+  variableUsage: "变量使用声明",
   cover_position_x: "封面横向位置",
   coverPositionX: "封面横向位置",
   cover_position_y: "封面纵向位置",

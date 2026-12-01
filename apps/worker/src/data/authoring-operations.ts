@@ -9,7 +9,13 @@ import {
   updateVisibility,
 } from "../storage/authoring.js";
 import { deleteProjectEntry } from "../storage/authoring-assets.js";
-import { getAuthoringProject, parseIncludedTypes, parseRequirements, parseTags } from "../storage/authoring-model.js";
+import {
+  getAuthoringProject,
+  parseIncludedTypes,
+  parseRequirements,
+  parseTags,
+  parseVariableUsage,
+} from "../storage/authoring-model.js";
 import { submitVersion, withdrawSubmission } from "../storage/authoring-submissions.js";
 import {
   countRecentMetadataMutations,
@@ -62,6 +68,8 @@ export async function authorGetDraft(env: DataEnv, authorization: string | undef
       rowVersion: project.row_version,
       workingVersionId: project.working_version_id,
       latestSubmission: latestSubmission ?? null,
+      requirements: parseRequirements(project.requirements),
+      variableUsage: parseVariableUsage(project.variable_usage),
       collectionIds: collectionMap.get(project.id) ?? [],
     },
   };
@@ -223,6 +231,7 @@ async function authorEditMetadata(
     title: input.title ?? project.title,
     description: input.description !== undefined ? input.description : project.description,
     requirements: input.requirements !== undefined ? input.requirements : parseRequirements(project.requirements),
+    variableUsage: input.variableUsage !== undefined ? input.variableUsage : parseVariableUsage(project.variable_usage),
     versionLabel: input.versionLabel !== undefined ? input.versionLabel : project.version_label,
     tags: input.tags ?? parseTags(project.search_tags),
     coverPositionX: input.coverPositionX ?? project.cover_position_x,

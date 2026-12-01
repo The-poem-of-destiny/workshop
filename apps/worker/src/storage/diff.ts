@@ -264,6 +264,7 @@ export async function getSubmissionDiff(
     "schema_version",
     "version_label",
     "requirements",
+    "variable_usage",
     "cover_position_x",
     "cover_position_y",
     "cover_zoom",
