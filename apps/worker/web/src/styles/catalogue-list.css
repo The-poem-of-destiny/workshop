@@ -59,6 +59,11 @@
   line-height: 1;
   cursor: pointer;
 }
+.pagination select {
+  border-color: var(--border-strong);
+  background-color: var(--surface);
+  color: var(--text);
+}
 .period-select:hover,
 .pagination select:hover {
   border-color: rgba(207, 169, 110, 0.5);
@@ -112,11 +117,6 @@
   align-items: center;
   gap: 8px;
   margin-right: auto;
-}
-.pagination select {
-  border-color: var(--border-strong);
-  background-color: var(--surface);
-  color: var(--text);
 }
 .pagination button:disabled {
   opacity: 0.35;
@@ -368,12 +368,12 @@
     flex: none;
     gap: 6px;
   }
-  .project-card--list .list-dates-row .list-date-item:last-child {
-    display: none;
-  }
   .project-card--list .list-date-item {
     font-size: 10.5px;
     gap: 2.5px;
+  }
+  .project-card--list .list-dates-row .list-date-item:last-child {
+    display: none;
   }
   .project-card--list .list-date-item .date-full {
     display: none;

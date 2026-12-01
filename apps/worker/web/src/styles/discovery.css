@@ -112,16 +112,16 @@
   background: rgba(255, 255, 255, 0.03);
   color: var(--muted);
 }
-.discovery-navigation button:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--text);
-}
 .discovery-navigation svg {
   width: 14px;
   height: 14px;
 }
 .discovery-navigation button:disabled {
   opacity: 0.35;
+}
+.discovery-navigation button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text);
 }
 .discovery-split {
   display: grid;
@@ -342,6 +342,7 @@
   line-height: 1.32;
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.45);
 }
+/* biome-ignore lint/style/noDescendingSpecificity: The project-title button is in .discovery-copy, separate from the project-switching .discovery-navigation. */
 .discovery-copy h3 button {
   display: -webkit-box;
   -webkit-line-clamp: 1;
@@ -357,6 +358,7 @@
   cursor: pointer;
   overflow-wrap: anywhere;
 }
+/* biome-ignore lint/style/noDescendingSpecificity: Title hover and project-switcher hover target different buttons in sibling discovery sections. */
 .discovery-copy h3 button:hover {
   color: var(--accent-strong);
 }
@@ -424,6 +426,7 @@
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+/* biome-ignore lint/style/noDescendingSpecificity: Recommendation controls are inside .discovery-copy, never the project-switching .discovery-navigation. */
 .discovery-recommendation .discovery-recommendation-navigation button {
   display: grid;
   place-items: center;
@@ -493,6 +496,7 @@
   background: rgba(207, 169, 110, 0.45);
   border-radius: 999px;
 }
+/* biome-ignore lint/style/noDescendingSpecificity: Shared keyboard focus sets only outline properties; navigation hover sets border-color and color. */
 .discovery button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
