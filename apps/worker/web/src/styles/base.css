@@ -5,12 +5,13 @@
   font-style: normal;
   font-display: swap;
 }
+/* Noto Sans CJK SC Black (SIL OFL 1.1) subset to the intro's two Chinese titles plus printable ASCII. */
 @font-face {
-  font-family: "WorkshopLongZhu";
-  src: url("/fonts/intro-longzhuti.woff2") format("woff2");
-  font-weight: 400;
+  font-family: "WorkshopDisplay";
+  src: url("/fonts/intro-display-black.woff2") format("woff2");
+  font-weight: 900;
   font-style: normal;
-  font-display: swap;
+  font-display: block;
 }
 
 :root {
