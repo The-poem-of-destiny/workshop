@@ -1,4 +1,10 @@
-import { analyzeLocalProjectCode, type CheckerFile, type CheckerFinding, type CheckerReport } from "@workshop/content";
+import {
+  analyzeLocalProjectCode,
+  type CheckerFile,
+  type CheckerFinding,
+  type CheckerReport,
+  type CheckerVariableUsage,
+} from "@workshop/content";
 import type { RegexAsset, StartAsset, WorldbookAsset } from "./preview";
 
 type LocalGate = "pass" | "warn" | "block";
@@ -72,10 +78,14 @@ export function runLocalCheck(
   worldbook: WorldbookAsset | null,
   regexAssets: readonly RegexAsset[],
   startAsset: StartAsset | null = null,
+  variableUsage?: CheckerVariableUsage | null,
 ): LocalCheck | null {
   const files = collectCheckerFiles(worldbook, regexAssets, startAsset);
   if (files.length === 0) return null;
-  const report = analyzeLocalProjectCode(files);
+  const report = analyzeLocalProjectCode(files, {
+    variableUsage: variableUsage ?? null,
+    enforceVariableUsage: true,
+  });
   const counts: Record<FindingSeverity, number> = { high: 0, warn: 0, hint: 0, info: 0 };
   for (const finding of report.findings) counts[finding.severity] += 1;
   const gate: LocalGate =

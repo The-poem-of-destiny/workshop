@@ -15,6 +15,11 @@ import {
 } from "./report.mjs";
 import { parseEjs, parseRegex, parseWorldbookHtml } from "./syntax.mjs";
 import { syntaxFindings } from "./syntax-findings.mjs";
+import {
+  inspectEntryVariableUsage,
+  inspectVariableUsageFindings,
+  summarizeExtractedVariableUsage,
+} from "./variable-usage.mjs";
 
 export const CHECKER_VERSION = Object.freeze({
   engine: "v2",
@@ -22,22 +27,17 @@ export const CHECKER_VERSION = Object.freeze({
   parserCompatibility: "EJS 3.1.9 / ST nested tags; Acorn 8.18.0; HTML parse5 8.0.1",
 });
 
-function analyze(inputs, serverRunner) {
+function analyze(inputs, serverRunner, options = {}) {
   const server = Boolean(serverRunner);
   const books = [],
-    findings = [];
+    findings = [],
+    variableUsages = [];
   const add = (entry, record) =>
     findings.push(
-      finding(
-        record.ruleId,
-        record.severity,
-        record.title,
-        entry,
-        record.index,
-        record.detail,
-        record.suggestion,
-        record.extra,
-      ),
+      finding(record.ruleId, record.severity, record.title, entry, record.index, record.detail, record.suggestion, {
+        ...(record.visibility ? { visibility: record.visibility } : {}),
+        ...(record.extra ?? {}),
+      }),
     );
   for (const [bookOrder, input] of (Array.isArray(inputs) ? inputs : []).entries()) {
     try {
@@ -76,7 +76,7 @@ function analyze(inputs, serverRunner) {
   const admitted = !findings.some((item) => item.ruleId === "CHECKER-LIMIT");
   for (const entry of admitted ? entries : []) {
     try {
-      if (analyzeEntry(entry, serverRunner, budget, findings, add)) break;
+      if (analyzeEntry(entry, serverRunner, budget, findings, add, variableUsages)) break;
     } catch {
       findings.push(
         finding(
@@ -92,6 +92,13 @@ function analyze(inputs, serverRunner) {
     }
   }
   for (const record of inspectSymbolCollisions(entries)) add(record.entry, record);
+  const enforceVariableUsage = Boolean(options?.enforceVariableUsage || options?.variableUsage !== undefined);
+  if (admitted && enforceVariableUsage) {
+    for (const record of inspectVariableUsageFindings(variableUsages, options?.variableUsage ?? null)) {
+      add(record.entry ?? null, record);
+    }
+  }
+  const extractedVariables = summarizeExtractedVariableUsage(variableUsages);
   findings.sort(compareFindings);
   return {
     generatedAt: new Date().toISOString(),
@@ -103,8 +110,8 @@ function analyze(inputs, serverRunner) {
     audit: auditStatus(findings),
     certification: certificationStatus(findings),
     rules: server
-      ? "EJS:L1-L7; COMMON:M1-M5,U2-U5; API:API1-API2; HINTS:AH1-AH4; EJS-PARSE,JS-PARSE,CHECKER-INTERNAL,CHECKER-LIMIT"
-      : "EJS:L1-L7; EJS-PARSE,JS-PARSE,CHECKER-INTERNAL,CHECKER-LIMIT",
+      ? "EJS:L1-L7; COMMON:M1-M5,U2-U5; API:API1-API2; VAR:VAR1-VAR4; HINTS:AH1-AH4; EJS-PARSE,JS-PARSE,CHECKER-INTERNAL,CHECKER-LIMIT"
+      : "EJS:L1-L7; VAR:VAR1-VAR4; EJS-PARSE,JS-PARSE,CHECKER-INTERNAL,CHECKER-LIMIT",
     files: books.map((book) => ({
       fileName: book.fileName,
       size: book.size,
@@ -112,11 +119,12 @@ function analyze(inputs, serverRunner) {
       items: book.entries.length,
       ejsEntries: book.entries.filter((entry) => entry.hasEjs).length,
     })),
+    extractedVariables,
     findings,
   };
 }
 
-function analyzeEntry(entry, serverRunner, budget, findings, add) {
+function analyzeEntry(entry, serverRunner, budget, findings, add, variableUsages) {
   inspectDecorators(entry, findings);
   const isEjsSource = entry.sourceType === "worldbook" || entry.sourceType === "start";
   const ejs =
@@ -140,6 +148,7 @@ function analyzeEntry(entry, serverRunner, budget, findings, add) {
   const policy = inspectAstPolicy(entry, parsed);
   entry.symbols = policy.symbols;
   for (const record of policy.findings) add(entry, record);
+  variableUsages.push(...inspectEntryVariableUsage(entry, parsed));
   if (serverRunner) serverRunner(entry, parsed, findings, add);
   return parsed.internalErrors.some((error) => error.kind === "limit");
 }
@@ -150,9 +159,9 @@ function runServerChecks(entry, parsed, findings, add) {
   inspectLinks(entry, findings, parsed);
 }
 
-export function analyzeProjectCodeV2(inputs) {
-  return analyze(inputs, runServerChecks);
+export function analyzeProjectCodeV2(inputs, options) {
+  return analyze(inputs, runServerChecks, options);
 }
-export function analyzeLocalProjectCode(inputs) {
-  return analyze(inputs, null);
+export function analyzeLocalProjectCode(inputs, options) {
+  return analyze(inputs, null, options);
 }

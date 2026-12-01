@@ -1,4 +1,11 @@
 import { MAX_CUSTOM_TAGS } from "./taxonomy.js";
+import {
+  MAX_VARIABLE_NOTE_LENGTH,
+  MAX_VARIABLE_PATH_LENGTH,
+  MAX_VARIABLE_USAGE_ENTRIES,
+  type VariableUsage,
+  variableEntryKey,
+} from "./variable-usage.js";
 
 const METADATA_LIMITS = {
   title: 200,
@@ -15,6 +22,7 @@ export interface MetadataInput {
   title: string;
   description?: string | null;
   requirements?: { notes: string } | null;
+  variableUsage?: VariableUsage | null;
   versionLabel?: string | null;
   tags?: string[];
   coverPositionX?: number;
@@ -39,6 +47,34 @@ function add(findings: MetadataFinding[], field: string, severity: MetadataFindi
   findings.push({ field, severity, message });
 }
 
+function inspectVariableUsageMetadata(variableUsage: VariableUsage | null | undefined, findings: MetadataFinding[]) {
+  if (!variableUsage) return;
+  const entries = variableUsage.entries ?? [];
+  if (entries.length > MAX_VARIABLE_USAGE_ENTRIES) {
+    add(findings, "variableUsage", "block", `变量使用声明超过 ${MAX_VARIABLE_USAGE_ENTRIES} 条`);
+  }
+  const seen = new Set<string>();
+  for (const entry of entries) {
+    if (!entry.path.trim() || entry.path.length > MAX_VARIABLE_PATH_LENGTH || CONTROL_CHARACTERS.test(entry.path)) {
+      add(findings, "variableUsage", "block", "变量路径无效或包含控制字符");
+      return;
+    }
+    if (
+      typeof entry.note === "string" &&
+      (entry.note.length > MAX_VARIABLE_NOTE_LENGTH || CONTROL_CHARACTERS.test(entry.note))
+    ) {
+      add(findings, "variableUsage", "block", "变量说明过长或包含控制字符");
+      return;
+    }
+    const key = variableEntryKey(entry);
+    if (seen.has(key)) {
+      add(findings, "variableUsage", "block", "存在重复的变量路径声明");
+      return;
+    }
+    seen.add(key);
+  }
+}
+
 export function inspectProjectMetadata(input: MetadataInput): MetadataInspection {
   const findings: MetadataFinding[] = [];
   if (!input.title.trim()) add(findings, "title", "block", "标题不能为空");
@@ -49,6 +85,7 @@ export function inspectProjectMetadata(input: MetadataInput): MetadataInspection
   if (input.requirements && input.requirements.notes.length > METADATA_LIMITS.requirementsNotes) {
     add(findings, "requirements", "block", "依赖与冲突说明超过 2000 字符");
   }
+  inspectVariableUsageMetadata(input.variableUsage, findings);
   if (typeof input.versionLabel === "string" && input.versionLabel.length > METADATA_LIMITS.versionLabel) {
     add(findings, "versionLabel", "block", "版本标签超过 80 字符");
   }

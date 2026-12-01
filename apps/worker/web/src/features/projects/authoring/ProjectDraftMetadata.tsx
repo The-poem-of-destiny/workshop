@@ -1,3 +1,4 @@
+import type { ExtractedVariableUsageSummary } from "@workshop/content";
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { Input } from "../../../components/ui/input";
 import { Textarea } from "../../../components/ui/textarea";
@@ -5,17 +6,23 @@ import type { ProjectForm } from "../projectMetadata";
 import { ProjectClassification } from "./ProjectClassification";
 import { RequirementsEditor } from "./RequirementsEditor";
 import { TagPicker } from "./TagPicker";
+import { VariableUsageEditor } from "./VariableUsageEditor";
 
-type TextField = Exclude<keyof ProjectForm, "tags" | "requirements" | "projectType" | "includedTypes">;
+type TextField = Exclude<
+  keyof ProjectForm,
+  "tags" | "requirements" | "variableUsage" | "projectType" | "includedTypes"
+>;
 
 export function ProjectDraftMetadata({
   form,
   setForm,
   disabled,
+  extractedVariables,
 }: {
   form: ProjectForm;
   setForm: Dispatch<SetStateAction<ProjectForm>>;
   disabled: boolean;
+  extractedVariables?: ExtractedVariableUsageSummary | null;
 }) {
   function update(key: TextField, value: string): void {
     setForm((previous) => ({ ...previous, [key]: value }));
@@ -28,6 +35,8 @@ export function ProjectDraftMetadata({
       (form.requirements.recommended && form.requirements.recommended.length > 0),
   );
   const [reqOpen, setReqOpen] = useState(hasRequirements);
+  const hasVariables = form.variableUsage.entries.length > 0 || (extractedVariables?.entries.length ?? 0) > 0;
+  const [varOpen, setVarOpen] = useState(hasVariables);
 
   return (
     <section id="editor-sec-basics" className="workspace-section authoring-section authoring-card">
@@ -124,6 +133,25 @@ export function ProjectDraftMetadata({
             value={form.requirements}
             disabled={disabled}
             onChange={(requirements) => setForm((previous) => ({ ...previous, requirements }))}
+          />
+        </div>
+      </details>
+
+      <details className="editor-collapsible" open={varOpen} onToggle={(event) => setVarOpen(event.currentTarget.open)}>
+        <summary>
+          变量使用声明（按路径分组
+          {form.variableUsage.entries.length > 0 ? ` · 已声明 ${form.variableUsage.entries.length} 条` : ""}
+          {extractedVariables && extractedVariables.entries.length > 0
+            ? ` · 检测到 ${extractedVariables.entries.length} 项`
+            : ""}
+          ）
+        </summary>
+        <div className="editor-collapsible-body">
+          <VariableUsageEditor
+            value={form.variableUsage}
+            disabled={disabled}
+            extracted={extractedVariables}
+            onChange={(variableUsage) => setForm((previous) => ({ ...previous, variableUsage }))}
           />
         </div>
       </details>

@@ -11,6 +11,7 @@ This repository is the standalone Creative Workshop for the card project: the Si
 Read the relevant skill before starting work; do not rely on memory of it.
 
 - Before adding, changing or deleting tests, diagnosing test failures, or choosing a verification strategy, read [test-maintenance](.agents/skills/test-maintenance/SKILL.md). It owns permanent-test admission and maintenance tradeoffs, including when to reuse static checks or use temporary runtime evidence instead.
+- Before designing or changing high-expression visuals (intro, launch or event pages, promotional banners, illustrated empty states), read [editorial-glitch-style](.agents/skills/editorial-glitch-style/SKILL.md). It owns the Marathon-style editorial glitch palette, typography, motifs, motion grammar and rejected patterns.
 
 ## Canonical refs
 

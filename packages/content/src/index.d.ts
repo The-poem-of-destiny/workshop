@@ -26,6 +26,29 @@ export interface CheckerFinding {
   riskEvidence?: Record<string, unknown>;
 }
 
+export interface CheckerVariableUsageEntry {
+  scope: "stat_data" | "message" | "chat" | "global";
+  path: string;
+  access: "read" | "write";
+  source: "auto" | "manual";
+  note?: string;
+}
+
+export interface CheckerVariableUsage {
+  schemaVersion: 1;
+  entries: CheckerVariableUsageEntry[];
+}
+
+export interface ExtractedVariableUsageSummary {
+  entries: CheckerVariableUsageEntry[];
+  dynamicWriteCount: number;
+}
+
+export interface AnalyzeCodeOptions {
+  variableUsage?: CheckerVariableUsage | null;
+  enforceVariableUsage?: boolean;
+}
+
 export interface CheckerReport {
   generatedAt: string;
   tool: string;
@@ -39,6 +62,7 @@ export interface CheckerReport {
   certification: "pass" | "review" | "fail";
   rules: string;
   files: Array<Record<string, unknown>>;
+  extractedVariables?: ExtractedVariableUsageSummary;
   findings: CheckerFinding[];
 }
 
@@ -122,8 +146,8 @@ export const CHECKER_VERSION: {
   parserCompatibility: string;
 };
 
-export function analyzeProjectCodeV2(files: CheckerFile[]): CheckerReport;
-export function analyzeLocalProjectCode(files: CheckerFile[]): CheckerReport;
+export function analyzeProjectCodeV2(files: CheckerFile[], options?: AnalyzeCodeOptions): CheckerReport;
+export function analyzeLocalProjectCode(files: CheckerFile[], options?: AnalyzeCodeOptions): CheckerReport;
 export function toUploaderCodeCheck(report: CheckerReport): {
   standard: string;
   engine: string;

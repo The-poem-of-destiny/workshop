@@ -7,12 +7,14 @@ import "../../styles/workspaces.css";
 import { ProjectClassification } from "./authoring/ProjectClassification";
 import { RequirementsEditor } from "./authoring/RequirementsEditor";
 import { TagPicker } from "./authoring/TagPicker";
+import { VariableUsageEditor } from "./authoring/VariableUsageEditor";
 import { metadataPayload, type ProjectForm } from "./projectMetadata";
 
 const emptyForm: ProjectForm = {
   title: "",
   description: "",
   requirements: { schemaVersion: 1, dependencies: [], conflicts: [], notes: "" },
+  variableUsage: { schemaVersion: 1, entries: [] },
   versionLabel: "",
   projectType: "",
   includedTypes: [],
@@ -59,7 +61,7 @@ export function CreateProject({
     onCancel();
   }
   const update = (
-    key: Exclude<keyof ProjectForm, "tags" | "requirements" | "projectType" | "includedTypes">,
+    key: Exclude<keyof ProjectForm, "tags" | "requirements" | "variableUsage" | "projectType" | "includedTypes">,
     value: string,
   ): void => setForm((previous) => ({ ...previous, [key]: value }));
 
@@ -177,6 +179,11 @@ export function CreateProject({
             value={form.requirements}
             disabled={busy}
             onChange={(requirements) => setForm((previous) => ({ ...previous, requirements }))}
+          />
+          <VariableUsageEditor
+            value={form.variableUsage}
+            disabled={busy}
+            onChange={(variableUsage) => setForm((previous) => ({ ...previous, variableUsage }))}
           />
         </div>
       </details>

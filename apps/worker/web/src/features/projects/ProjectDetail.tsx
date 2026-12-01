@@ -27,6 +27,7 @@ import { ProjectExperienceNotes } from "./ProjectExperienceNotes";
 import { ProjectMedia } from "./ProjectMedia";
 import { ProjectRequirements } from "./ProjectRequirements";
 import { ProjectSourcePreview } from "./ProjectSourcePreview";
+import { ProjectVariableUsage } from "./ProjectVariableUsage";
 
 export type InstallState = "notInstalled" | "upToDate" | "updateAvailable" | "localChanged" | "scanIncomplete";
 const installLabels: Record<InstallState, string> = {
@@ -410,6 +411,7 @@ export function ProjectDetail({
                 )}
               </section>
               {detail?.requirements ? <ProjectRequirements value={detail.requirements} /> : null}
+              <ProjectVariableUsage value={detail?.variableUsage} />
               {detail ? (
                 <ProjectSourcePreview
                   key={`${detail.id}:${detail.publishedVersionId ?? ""}`}

@@ -14,6 +14,7 @@ import {
   parseIncludedTypes,
   parseRequirements,
   parseTags,
+  parseVariableUsage,
   type VersionValues,
 } from "./authoring-model.js";
 import { listAuthorCollectionIdsByProjects } from "./collections.js";
@@ -109,6 +110,7 @@ export async function getProjectSummary(db: D1Database, projectId: string): Prom
 
 interface AuthorProjectRow extends SummaryRow {
   requirements: string | null;
+  variable_usage: string | null;
   row_version: number;
   working_version_id: string | null;
   submission_id: string | null;
@@ -157,7 +159,7 @@ export async function listAuthorProjects(db: D1Database, session: Session): Prom
       p.subscriptions_count, u.id AS author_id, COALESCE(u.global_name, u.username) AS author_name,
       u.avatar AS author_avatar, r.tags,
       r.worldbook_count, r.regex_count, r.start_count,
-      r.schema_version, r.version_label, r.requirements,
+      r.schema_version, r.version_label, r.requirements, r.variable_usage,
       r.cover_position_x, r.cover_position_y, r.cover_zoom, r.discord_thread_url,
       (SELECT a.r2_key FROM assets a WHERE a.version_id = p.working_version_id AND a.kind = 'cover' LIMIT 1) AS cover_key,
       COALESCE(
@@ -195,6 +197,7 @@ export async function listAuthorProjects(db: D1Database, session: Session): Prom
     workingVersionId: row.working_version_id,
     latestSubmission: toAuthorSubmission(row),
     requirements: parseRequirements(row.requirements),
+    variableUsage: parseVariableUsage(row.variable_usage),
     collectionIds: collectionMap.get(row.id) ?? [],
   }));
 }
@@ -267,6 +270,7 @@ export async function createProject(db: D1Database, session: Session, input: Cre
     schemaVersion: input.schemaVersion ?? null,
     versionLabel: input.versionLabel ?? null,
     requirements: input.requirements == null ? null : JSON.stringify(input.requirements),
+    variableUsage: input.variableUsage == null ? null : JSON.stringify(input.variableUsage),
     coverPositionX: input.coverPositionX ?? 50,
     coverPositionY: input.coverPositionY ?? 50,
     coverZoom: input.coverZoom ?? 1,
@@ -282,9 +286,9 @@ export async function createProject(db: D1Database, session: Session, input: Cre
     db
       .prepare(`INSERT INTO project_versions
       (id, project_id, version_no, title, description, project_type, included_types,
-       schema_version, version_label, requirements, cover_position_x, cover_position_y, cover_zoom,
+       schema_version, version_label, requirements, variable_usage, cover_position_x, cover_position_y, cover_zoom,
        discord_thread_url, tags, created_by, created_at)
-      VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(
         versionId,
         projectId,
@@ -295,6 +299,7 @@ export async function createProject(db: D1Database, session: Session, input: Cre
         values.schemaVersion,
         values.versionLabel,
         values.requirements,
+        values.variableUsage,
         values.coverPositionX,
         values.coverPositionY,
         values.coverZoom,

@@ -1,4 +1,4 @@
-import { type ProjectEntryIndex, requirementsSchema } from "@workshop/contracts";
+import { type ProjectEntryIndex, requirementsSchema, variableUsageSchema } from "@workshop/contracts";
 import {
   extractProjectEntries,
   inspectProjectMetadata,
@@ -170,12 +170,18 @@ export class ContentService implements DurableObject {
       if (!validation.valid) throw new Error(`冻结文件无效：${file.kind}：${validation.error}`);
       return { fileName: `${file.kind}.json`, type: file.kind, text: file.text };
     });
-    const report = analyzeFiles(files);
     if (!metadata) throw new Error("冻结资料缺失");
+    const parsedVariableUsage =
+      metadata.variable_usage === null ? null : variableUsageSchema.parse(JSON.parse(metadata.variable_usage));
+    const report = analyzeFiles(files, {
+      variableUsage: parsedVariableUsage,
+      enforceVariableUsage: true,
+    });
     const metadataReport = inspectProjectMetadata({
       title: metadata.title,
       description: metadata.description,
       requirements: metadata.requirements === null ? null : requirementsSchema.parse(JSON.parse(metadata.requirements)),
+      variableUsage: parsedVariableUsage,
       versionLabel: metadata.version_label,
       tags: JSON.parse(metadata.tags),
       coverPositionX: metadata.cover_position_x,
