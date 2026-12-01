@@ -1,4 +1,4 @@
-import { analyzeProjectCodeV2, type CheckerFile, type CheckerReport } from "@workshop/content";
+import { type AnalyzeCodeOptions, analyzeProjectCodeV2, type CheckerFile, type CheckerReport } from "@workshop/content";
 import bundleManifest from "@workshop/content/bundle-manifest";
 
 export const REVIEW_CHECKER_VERSION = bundleManifest.revision;
@@ -28,6 +28,6 @@ export function routeGate(report: CheckerReport): RouteGate {
   return "pass";
 }
 
-export function analyzeFiles(files: CheckerFile[]): CheckerReport {
-  return analyzeProjectCodeV2(files);
+export function analyzeFiles(files: CheckerFile[], options?: AnalyzeCodeOptions): CheckerReport {
+  return analyzeProjectCodeV2(files, options);
 }

@@ -1,4 +1,4 @@
-import type { Requirements } from "@workshop/contracts";
+import type { Requirements, VariableUsageContract } from "@workshop/contracts";
 import type { ProjectType } from "@workshop/domain";
 import type { AuthorProject, ProjectSummary } from "../../api";
 
@@ -6,6 +6,7 @@ export interface ProjectForm {
   title: string;
   description: string;
   requirements: Requirements;
+  variableUsage: VariableUsageContract;
   versionLabel: string;
   projectType: ProjectType | "";
   includedTypes: ProjectType[];
@@ -22,6 +23,7 @@ export function projectForm(project: ProjectSummary, entry?: AuthorProject): Pro
     title: project.title,
     description: project.description ?? "",
     requirements: entry?.requirements ?? { schemaVersion: 1, dependencies: [], conflicts: [], notes: "" },
+    variableUsage: entry?.variableUsage ?? { schemaVersion: 1, entries: [] },
     versionLabel: project.versionLabel ?? "",
     projectType: project.projectType,
     includedTypes: [...project.includedTypes],
@@ -39,6 +41,7 @@ export function metadataPayload(form: ProjectForm): Record<string, unknown> {
     title: form.title,
     description: form.description || null,
     requirements: form.requirements,
+    variableUsage: form.variableUsage,
     versionLabel: form.versionLabel || null,
     projectType: form.projectType,
     includedTypes: form.includedTypes,

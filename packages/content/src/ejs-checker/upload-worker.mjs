@@ -28,12 +28,16 @@ self.onmessage = async ({ data }) => {
       return;
     }
 
-    const { file, kind } = data || {};
+    const { file, kind, variableUsage, enforceVariableUsage } = data || {};
     const text = await file.text();
-    const report = analyzeProjectCodeV2([{ fileName: file.name, type: kind, text }]);
+    const report = analyzeProjectCodeV2([{ fileName: file.name, type: kind, text }], {
+      variableUsage,
+      enforceVariableUsage,
+    });
     self.postMessage({
       success: report.gate === "accept",
       codeCheck: toUploaderCodeCheck(report),
+      extractedVariables: report.extractedVariables,
       error: report.gate === "reject" ? formatUploaderCodeCheckError(report) : "",
     });
   } catch {

@@ -285,7 +285,7 @@ function compareFindings(a, b) {
     a.ruleId.localeCompare(b.ruleId, "en")
   );
 }
-const GATE_REJECT_RULES = new Set(["FILE", "CHECKER-LIMIT", "CHECKER-INTERNAL"]);
+const GATE_REJECT_RULES = new Set(["FILE", "CHECKER-LIMIT", "CHECKER-INTERNAL", "VAR1", "VAR2", "VAR3"]);
 function isGateRejectFinding(f) {
   return f.severity === "high" && (/^L[1-7]$/.test(f.ruleId) || GATE_REJECT_RULES.has(f.ruleId));
 }

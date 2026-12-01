@@ -6,7 +6,7 @@ import {
   projectListResponseSchema,
 } from "@workshop/contracts";
 import { discordAvatarUrl, presetTagGroup } from "@workshop/domain";
-import { parseIncludedTypes, parseRequirements, parseTags } from "./authoring-model.js";
+import { parseIncludedTypes, parseRequirements, parseTags, parseVariableUsage } from "./authoring-model.js";
 import { listPublicCollectionsForProject } from "./collections.js";
 import { sha256Hex } from "./identity.js";
 
@@ -32,6 +32,7 @@ interface ProjectRow {
   schema_version: string | null;
   version_label: string | null;
   requirements: string | null;
+  variable_usage: string | null;
   cover_position_x: number;
   cover_position_y: number;
   cover_zoom: number;
@@ -55,7 +56,7 @@ const SELECT_PROJECT = `
     u.avatar AS author_avatar,
     r.tags, r.worldbook_count, r.regex_count, r.start_count,
     r.schema_version,
-    r.version_label, r.requirements,
+    r.version_label, r.requirements, r.variable_usage,
     r.cover_position_x, r.cover_position_y, r.cover_zoom,
     r.discord_thread_url,
     COALESCE(
@@ -173,6 +174,7 @@ function toDetail(
   return {
     ...toSummary(row, publicAssetsBaseUrl),
     requirements: parseRequirements(row.requirements),
+    variableUsage: parseVariableUsage(row.variable_usage),
     discordThreadUrl: row.discord_thread_url,
     collections,
   };

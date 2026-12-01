@@ -212,6 +212,10 @@ CREATE TABLE "project_versions" (
     AND json_type(requirements,'$.dependencies') = 'array'
     AND json_type(requirements,'$.conflicts') = 'array'
     AND json_type(requirements,'$.notes') = 'text')),
+  variable_usage TEXT CHECK(variable_usage IS NULL OR
+    (json_valid(variable_usage) AND json_extract(variable_usage,'$.schemaVersion') = 1
+      AND json_type(variable_usage,'$.entries') = 'array'
+      AND json_array_length(variable_usage,'$.entries') <= 200)),
   UNIQUE (project_id, version_no)
 );
 

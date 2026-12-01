@@ -1,9 +1,9 @@
 {
-  "revision": "e71cb92b798233fc5ed79c202bd34db59ba336f2f80245d594714144a9da9eb2",
+  "revision": "cd6823dbbb4e8e4675265b57ceb50c191552c74f7d299fc8f3efc5b99a941915",
   "files": {
-    "upload-checker.mjs": "297eddc95f0dc45ff60188eda04e7690dd1a525de6965eca071ab6f989acb1c5",
-    "review-checker.mjs": "dbb973e6cbe3232af806ff15cbefa12896cdf12d0e41910150d8d15403bb5a9e",
-    "browser-checker.js": "c98f7300dd27be34b65b1ba4daa2d2208cbe770af4ee5a3fbf67c02bba76ac5f",
+    "upload-checker.mjs": "c89430fbd08c04e01f85ce351152ed59a160bd47f138f1c4855bff734afa6efe",
+    "review-checker.mjs": "4745101870b604272f254f6f04b07ea92f5194e93aa973362794996243967223",
+    "browser-checker.js": "ca55e5ff0c179065a1e3463fac6942fb4983bd10e891f08cba157e6ec2539d2b",
     "NOTICES.txt": "159b09596f246d2251555c3730cf6e0c4232d4d616e273b641448aeee3880260"
   }
 }

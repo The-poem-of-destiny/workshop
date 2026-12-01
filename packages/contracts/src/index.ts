@@ -16,3 +16,4 @@ export * from "./recommendations.js";
 export * from "./release.js";
 export * from "./requirements.js";
 export * from "./site.js";
+export * from "./variable-usage.js";

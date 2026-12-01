@@ -10,5 +10,6 @@ export * from "./project-content.js";
 export * from "./recommendation.js";
 export * from "./start-pack-entries.js";
 export * from "./taxonomy.js";
+export * from "./variable-usage.js";
 export * from "./version.js";
 export * from "./worldbook-format.js";

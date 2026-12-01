@@ -4,6 +4,7 @@ import { projectCollectionBadgeSchema } from "./collections.js";
 import { visibilitySchema } from "./identity.js";
 import { recommendationMetadataSchema } from "./recommendation-metadata.js";
 import { requirementsSchema } from "./requirements.js";
+import { variableUsageSchema } from "./variable-usage.js";
 
 export const projectTypeSchema = z.enum(PROJECT_TYPES);
 export type ProjectType = z.infer<typeof projectTypeSchema>;
@@ -83,6 +84,7 @@ export type ProjectSummary = z.infer<typeof projectSummarySchema>;
 
 export const projectDetailSchema = projectSummarySchema.extend({
   requirements: requirementsSchema.nullable().optional(),
+  variableUsage: variableUsageSchema.nullable().optional(),
   discordThreadUrl: z.string().nullable(),
   collections: z.array(projectCollectionBadgeSchema).default([]),
 });
