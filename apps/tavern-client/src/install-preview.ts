@@ -227,6 +227,14 @@ function legacyRegexManifestBooks(snapshot: Snapshot, old: Group | null | undefi
   return books;
 }
 
+export function hasLegacyRegexManifestCleanup(
+  snapshot: Snapshot,
+  old: Group | null | undefined,
+  intent: InstallIntent,
+): boolean {
+  return legacyRegexManifestBooks(snapshot, old, intent).length > 0;
+}
+
 export function touchedBookNames(
   snapshot: Snapshot,
   old: Group | null | undefined,

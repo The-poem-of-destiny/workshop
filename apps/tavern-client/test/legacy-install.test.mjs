@@ -186,3 +186,58 @@ test("uninstalling legacy character regex cleans its project from the disabled m
   );
   assert.deepEqual(books.get("主世界书"), [unrelatedEntry, otherCharManifest]);
 });
+
+test("failed regex deletion during legacy uninstall preserves the disabled manifest entry in the worldbook", async () => {
+  const MANIFEST = "poem-workshop-character-regex-meta:v1\n";
+  const manifestRow = {
+    uid: 10,
+    name: "[工坊记录] 角色正则（禁用）",
+    enabled: false,
+    content: `${MANIFEST}${JSON.stringify({
+      schemaVersion: 1,
+      characterAvatar: "avatar.png",
+      pending: [],
+      projects: [
+        {
+          schemaVersion: 1,
+          projectId: "proj-a",
+          installedVersion: "1.0.0",
+          entries: [{ regexId: "r-a", entryKey: "k-a" }],
+        },
+      ],
+    })}`,
+  };
+  const books = new Map([["主世界书", [manifestRow]]]);
+  const regex = [{ id: "r-a", find_regex: "a", script_name: "A" }];
+  let bookWrites = 0;
+  const manager = createInstallManager({
+    character: () => "avatar.png",
+    names: () => [...books.keys()],
+    bindings: () => ({ primary: "主世界书", additional: [] }),
+    book: async (name) => structuredClone(books.get(name) ?? []),
+    regex: () => structuredClone(regex),
+    records: () => ({}),
+    uuid: () => "preview-fail",
+    updateBook: async (name, update) => {
+      bookWrites++;
+      books.set(name, update(structuredClone(books.get(name) ?? [])));
+    },
+    updateRegex: async () => {
+      throw new Error("regex write failed");
+    },
+    createBook: async () => {
+      throw new Error("unexpected create");
+    },
+    bind: async () => {
+      throw new Error("unexpected bind");
+    },
+    saveRecords: async () => {},
+  });
+
+  const scan = await manager.scan();
+  assert.equal(scan.instances.length, 1);
+  const preview = await manager.preview({ action: "uninstall", instanceId: scan.instances[0].instanceId });
+  await assert.rejects(() => manager.confirm(preview.previewId), /regex write failed/);
+  assert.equal(bookWrites, 0);
+  assert.deepEqual(books.get("主世界书"), [manifestRow]);
+});

@@ -14,7 +14,7 @@ export async function flushWorldbookSave(
   name: string,
   context: WorldbookFlushContext | null | undefined,
 ): Promise<void> {
-  if (!context?.loadWorldInfo || !context?.saveWorldInfo) return;
+  if (typeof context?.loadWorldInfo !== "function" || typeof context?.saveWorldInfo !== "function") return;
   const data = await context.loadWorldInfo(name);
   if (data) {
     await context.saveWorldInfo(name, data, true);

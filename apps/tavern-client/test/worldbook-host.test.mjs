@@ -77,3 +77,29 @@ test("skips immediate flush cleanly when host context does not expose worldInfo 
   assert.equal(called, 1);
   assert.deepEqual(result, [{ uid: 1 }, { uid: 2 }]);
 });
+
+test("skips saveWorldInfo when loadWorldInfo returns null and propagates saveWorldInfo errors", async () => {
+  let saveCalls = 0;
+  const updateWhenMissing = createWorldbookUpdater(
+    async (_name, updater) => updater([]),
+    () => ({
+      loadWorldInfo: async () => null,
+      saveWorldInfo: async () => {
+        saveCalls++;
+      },
+    }),
+  );
+  await updateWhenMissing("book-missing", (rows) => rows);
+  assert.equal(saveCalls, 0);
+
+  const updateWhenSaveFails = createWorldbookUpdater(
+    async (_name, updater) => updater([]),
+    () => ({
+      loadWorldInfo: async () => ({ entries: {} }),
+      saveWorldInfo: async () => {
+        throw new Error("network failure");
+      },
+    }),
+  );
+  await assert.rejects(() => updateWhenSaveFails("book-err", (rows) => rows), /network failure/);
+});

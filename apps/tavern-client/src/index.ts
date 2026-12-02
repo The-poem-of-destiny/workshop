@@ -58,9 +58,21 @@ function liveOfficialInstanceCount(): number {
   return instances.size;
 }
 
+function getSillyTavernContext() {
+  try {
+    if (typeof SillyTavern !== "undefined" && typeof SillyTavern?.getContext === "function") {
+      return SillyTavern.getContext();
+    }
+    const hostSt = (hostWindow() as Window & { SillyTavern?: typeof SillyTavern }).SillyTavern;
+    return typeof hostSt?.getContext === "function" ? hostSt.getContext() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const installations = createInstallManager({
   character() {
-    const context = SillyTavern.getContext?.();
+    const context = getSillyTavernContext();
     return context && context.characterId !== undefined
       ? (context.characters?.[Number(context.characterId)]?.avatar ?? null)
       : null;
@@ -72,7 +84,7 @@ const installations = createInstallManager({
   ...characterPackHost(getVariables, updateVariablesWith),
   updateBook: createWorldbookUpdater(
     (name, update) => updateWorldbookWith(name, update),
-    () => SillyTavern.getContext?.(),
+    () => getSillyTavernContext(),
   ),
   createBook: (name) => createWorldbook(name, []),
   async bind(name) {

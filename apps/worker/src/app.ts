@@ -131,7 +131,7 @@ app.route("/api/v1/companion-scripts", companionRoutes);
 export function legacyShimChannel(origin: string): "stable" | "staging" {
   try {
     const hostname = new URL(origin).hostname.toLowerCase();
-    if (hostname.startsWith("workshop-staging.") || hostname.includes("-staging.")) {
+    if (hostname.includes("-staging.")) {
       return "staging";
     }
   } catch {
@@ -144,8 +144,9 @@ app.get("/test-dist/CreativeWorkshop/index.js", (c) => {
   const origin = (c.env.PUBLIC_ORIGIN ?? new URL(c.req.url).origin).replace(/\/+$/, "");
   const channel = legacyShimChannel(origin);
   const target = `${origin}/client/${channel}/index.js`;
+  const warning = `[CreativeWorkshop] 旧导入地址已迁移到 ${target}，请更新脚本导入地址。`;
   const script = `(() => {
-  console.warn("[CreativeWorkshop] 旧导入地址已迁移到 ${target}，请更新脚本导入地址。");
+  console.warn(${JSON.stringify(warning)});
   import(${JSON.stringify(target)}).catch(error => console.error("[CreativeWorkshop] legacy shim load failed", error));
 })();`;
   return new Response(script, {
