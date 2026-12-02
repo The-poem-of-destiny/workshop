@@ -7,7 +7,7 @@
 Give every durable fact one authoritative home and link to it elsewhere.
 
 - `AGENTS.md`: standing instructions for the directory.
-- Source-directory `README.md`: concise, stable AI navigation colocated with the source; scope and maintenance rules live in [the root AGENTS.md](../AGENTS.md#directory-readmes). These are navigation references, not a second home for detailed architecture, contracts or standing instructions.
+- Source-directory `README.md`: concise, stable AI navigation colocated with the source; scope and maintenance rules live in [Directory READMEs](#directory-readmes). These are navigation references, not a second home for detailed architecture, contracts or standing instructions.
 - Overview and architecture: purpose, boundaries, composition and major flows.
 - `docs/guides/` (tutorials): ordered steps to reach an outcome, including prerequisites and verification.
 - `docs/operations/` (operational runbooks): deployment, migration, backup, recovery and release procedures with explicit authorization and safety gates.
@@ -53,3 +53,11 @@ A practice observation is not automatically a rule. Keep a one-off observation i
 - Write each document in Chinese or English, using the language chosen when the document was first written; do not maintain parallel language copies.
 - Keep one source of truth for every rule, schema and contract.
 - For a structural or process change, update the affected project artifact and governing skill in the same change. Record the change in the nearest `AGENTS.md` when it changes standing instructions.
+
+## Directory READMEs
+
+- `apps/README.md`, `packages/README.md` and `tools/README.md` are descriptive navigation for capable AI agents. Add an immediate-child README only when it resolves a distinct responsibility, entry point or boundary that the parent cannot explain concisely; no per-file documentation requirement.
+- State stable responsibilities, ownership boundaries, task-to-subtree routing and authoritative entry points. Use precise, compact statements; omit tutorials, generic advice and exhaustive file inventories.
+- Link to authoritative source/configuration or detailed docs instead of copying commands, signatures, defaults, limits or contracts. Exclude task status, temporary workarounds and change history; remove or fix inaccurate content promptly.
+- READMEs describe; `AGENTS.md` instructs. Keep standing rules in the nearest `AGENTS.md`, not in navigation text.
+- When ownership, directory layout or an advertised entry point changes, update affected parent/child navigation in the same change. Implementation-only edits need no README update unless they invalidate a statement.

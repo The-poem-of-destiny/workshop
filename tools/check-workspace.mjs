@@ -14,6 +14,7 @@ const tsconfigFiles = [
 ];
 
 const required = [
+  "AGENTS.md",
   "pnpm-workspace.yaml",
   "apps/worker/package.json",
   "apps/worker/migrations/0001_initial.sql",
@@ -26,7 +27,6 @@ const required = [
   ".agents/notes/README.md",
   ".agents/notes/AGENTS.md",
   ".agents/skills/AGENTS.md",
-  ".agents/skills/autonomous-refactor/SKILL.md",
 ];
 
 for (const path of required) {
@@ -184,7 +184,7 @@ function checkToolTestsWired(checkScript) {
 }
 
 function checkMarkdownRelativeLinks() {
-  const mdFiles = ["README.md", "docs/AGENTS.md"];
+  const mdFiles = ["AGENTS.md", "README.md", "docs/AGENTS.md"];
   for (const tree of ["apps", "packages", "tools"]) {
     walkFiles(tree, (_rel, name) => name === "README.md", mdFiles);
   }
@@ -215,18 +215,69 @@ function checkMarkdownRelativeLinks() {
   }
 }
 
+function readFrontmatterValue(frontmatter, key) {
+  const lines = frontmatter.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = lines[i].match(new RegExp(`^${key}:\\s*(.*)$`));
+    if (!match) continue;
+    const inline = match[1].trim();
+    if (inline && !/^[|>][+-]?$/.test(inline)) {
+      return inline.replace(/^["']|["']$/g, "");
+    }
+    const block = [];
+    for (let j = i + 1; j < lines.length; j += 1) {
+      if (/^[ \t]+\S/.test(lines[j])) block.push(lines[j].trim());
+      else if (lines[j].trim() === "") continue;
+      else break;
+    }
+    return block.join(" ").trim();
+  }
+  return "";
+}
+
+function checkSkills() {
+  const skillsDir = ".agents/skills";
+  if (!existsSync(skillsDir)) return;
+  for (const entry of readdirSync(skillsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const skillPath = `${skillsDir}/${entry.name}/SKILL.md`;
+    if (!existsSync(skillPath)) {
+      failures.push(`${skillsDir}/${entry.name}: missing SKILL.md`);
+      continue;
+    }
+    const content = read(skillPath);
+    const frontmatterMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+    if (!frontmatterMatch) {
+      failures.push(`${skillPath}: missing YAML frontmatter`);
+      continue;
+    }
+    const frontmatter = frontmatterMatch[1];
+    const name = readFrontmatterValue(frontmatter, "name");
+    const description = readFrontmatterValue(frontmatter, "description");
+    if (name !== entry.name) {
+      failures.push(`${skillPath}: frontmatter name (${name || "missing"}) must match directory (${entry.name})`);
+    }
+    if (!description) {
+      failures.push(`${skillPath}: frontmatter description must be non-empty`);
+    }
+  }
+}
+
 checkWorkspacePackages(discoverWorkspaces());
 checkToolTestsWired(rootPackage.scripts?.check ?? "");
 checkMarkdownRelativeLinks();
+checkSkills();
 
 const gitignore = read(".gitignore");
 if (!gitignore.includes("data_backup/")) {
   failures.push(".gitignore must exclude data_backup/");
 }
 
-const agents = read("AGENTS.md");
-if (!agents.includes("docs/AGENTS.md")) {
-  failures.push("AGENTS.md does not point to docs/AGENTS.md");
+if (existsSync("AGENTS.md")) {
+  const agents = read("AGENTS.md");
+  if (!agents.includes("docs/AGENTS.md")) {
+    failures.push("AGENTS.md does not point to docs/AGENTS.md");
+  }
 }
 
 if (failures.length > 0) {

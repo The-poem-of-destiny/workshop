@@ -31,7 +31,7 @@ workshop/
 └─ .agents/                  # 项目级 Agent 规则、notes、skills 与共享规范
 ```
 
-源码导航：[`apps/README.md`](apps/README.md)、[`packages/README.md`](packages/README.md)、[`tools/README.md`](tools/README.md)。按目录定位职责、边界与权威入口；编写及维护规则见 [`AGENTS.md`](AGENTS.md#directory-readmes)。
+源码导航：[`apps/README.md`](apps/README.md)、[`packages/README.md`](packages/README.md)、[`tools/README.md`](tools/README.md)。按目录定位职责、边界与权威入口；编写及维护规则见 [`docs/AGENTS.md`](docs/AGENTS.md#directory-readmes)。
 
 ## 后端与客户端
 
