@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test, { after } from "node:test";
+import { pathToFileURL } from "node:url";
+import { build } from "esbuild";
+
+const dir = await mkdtemp(path.join(os.tmpdir(), "cw-worldbook-host-"));
+const outfile = path.join(dir, "worldbook-host.mjs");
+await build({
+  entryPoints: [path.resolve("src/worldbook-host.ts")],
+  bundle: true,
+  format: "esm",
+  platform: "node",
+  outfile,
+  logLevel: "silent",
+});
+const { createWorldbookUpdater } = await import(pathToFileURL(outfile).href);
+after(() => rm(dir, { recursive: true, force: true }));
+
+test("flushes each worldbook immediately so consecutive cross-worldbook writes are not dropped by SillyTavern's global debounce", async () => {
+  // Model SillyTavern's worldInfoCache + single global debounced save timer.
+  const disk = new Map([
+    ["book-a", { entries: { 1: { uid: 1, content: "old-a" } } }],
+    ["book-b", { entries: { 1: { uid: 1, content: "old-b" } } }],
+  ]);
+  const cache = new Map([...disk.entries()].map(([name, data]) => [name, structuredClone(data)]));
+  let pendingDebounced = null;
+
+  const saveWorldInfo = async (name, data, immediately = false) => {
+    cache.set(name, structuredClone(data));
+    if (immediately) {
+      pendingDebounced = null;
+      disk.set(name, structuredClone(data));
+      return;
+    }
+    // Single global debounce slot: writing another book overwrites/cancels the previous pending save.
+    pendingDebounced = { name, data: structuredClone(data) };
+  };
+
+  const loadWorldInfo = async (name) => cache.get(name) ?? null;
+
+  // TavernHelper's updateWorldbookWith calls saveWorldInfo(name, data) without immediately=true.
+  const updateWorldbookWith = async (name, updater) => {
+    const current = Object.values((await loadWorldInfo(name))?.entries ?? {});
+    const next = updater(structuredClone(current));
+    const entries = Object.fromEntries(next.map((row, index) => [row.uid ?? index, row]));
+    await saveWorldInfo(name, { entries }, false);
+    return next;
+  };
+
+  const updateBook = createWorldbookUpdater(updateWorldbookWith, () => ({
+    loadWorldInfo,
+    saveWorldInfo,
+  }));
+
+  await updateBook("book-a", () => [{ uid: 1, content: "new-a" }]);
+  await updateBook("book-b", () => [{ uid: 1, content: "new-b" }]);
+
+  // Simulate immediate page reload before any debounce timer could fire.
+  assert.equal(pendingDebounced, null);
+  assert.deepEqual(disk.get("book-a"), { entries: { 1: { uid: 1, content: "new-a" } } });
+  assert.deepEqual(disk.get("book-b"), { entries: { 1: { uid: 1, content: "new-b" } } });
+});
+
+test("skips immediate flush cleanly when host context does not expose worldInfo persistence helpers", async () => {
+  let called = 0;
+  const updateBook = createWorldbookUpdater(
+    async (_name, updater) => {
+      called++;
+      return updater([{ uid: 1 }]);
+    },
+    () => undefined,
+  );
+  const result = await updateBook("book-a", (rows) => [...rows, { uid: 2 }]);
+  assert.equal(called, 1);
+  assert.deepEqual(result, [{ uid: 1 }, { uid: 2 }]);
+});

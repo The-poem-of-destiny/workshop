@@ -9,7 +9,7 @@ import {
   type Snapshot,
   stable,
 } from "./install-model.js";
-import { plannedBookRows } from "./install-preview.js";
+import { plannedBookRows, touchedBookNames } from "./install-preview.js";
 import { writeExternalPackSlot } from "./pack-host.js";
 
 async function persistPending(host: InstallHost, plan: Plan, fresh: Snapshot) {
@@ -95,7 +95,6 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
   const signature = (s: Snapshot) => stable({ ...s, books: [...s.books] });
   if (signature(fresh) !== signature(plan.snapshot)) throw new Error("预览后内容或角色状态已改变，请重新查看 diff");
   const { old, intent, result, book, regex } = plan;
-  const source = old?.instance.location.worldbook;
   const target = result.target.worldbook;
   const expected = new Map(fresh.books);
   const oldRegex = new Set((old?.regex ?? []).map((r: Row) => stable(r)));
@@ -111,7 +110,7 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       await host.createBook(target);
       expected.set(target, []);
     }
-    const touched = [...new Set([book.length ? target : null, source].filter(Boolean))] as string[];
+    const touched = touchedBookNames(fresh, old, intent, target, book);
     // Best-effort comparison of the snapshot TH supplies to the updater, not atomic CAS.
     // TH performs GET -> updater -> unconditional replace; external edits after the
     // updater and before persistence cannot be prevented by this API. Re-read detects

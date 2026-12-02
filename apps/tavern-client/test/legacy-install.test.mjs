@@ -62,3 +62,127 @@ test("reliable old encoded regex identities remain a distinct character instance
   await manager.confirm(p.previewId);
   assert.deepEqual(regex, [{ id: "user", find_regex: "user" }]);
 });
+
+test("uninstalling legacy character regex cleans its project from the disabled manifest entry and removes the entry when empty", async () => {
+  const MANIFEST = "poem-workshop-character-regex-meta:v1\n";
+  const otherCharManifest = {
+    uid: 99,
+    name: "[工坊记录] 角色正则（禁用）",
+    enabled: false,
+    content: `${MANIFEST}${JSON.stringify({
+      schemaVersion: 1,
+      characterAvatar: "other-avatar.png",
+      pending: [],
+      projects: [
+        {
+          schemaVersion: 1,
+          projectId: "proj-a",
+          installedVersion: "1.0.0",
+          entries: [{ regexId: "other-r1", entryKey: "k1" }],
+        },
+      ],
+    })}`,
+  };
+  const unrelatedEntry = { uid: 1, name: "玩家自建设定", enabled: true, content: "keep me" };
+  const books = new Map([
+    [
+      "主世界书",
+      [
+        unrelatedEntry,
+        {
+          uid: 10,
+          name: "[工坊记录] 角色正则（禁用）",
+          enabled: false,
+          content: `${MANIFEST}${JSON.stringify({
+            schemaVersion: 1,
+            characterAvatar: "avatar.png",
+            pending: [],
+            projects: [
+              {
+                schemaVersion: 1,
+                projectId: "proj-a",
+                installedVersion: "1.0.0",
+                entries: [{ regexId: "r-a", entryKey: "k-a" }],
+              },
+              {
+                schemaVersion: 1,
+                projectId: "proj-b",
+                installedVersion: "2.0.0",
+                entries: [{ regexId: "r-b", entryKey: "k-b" }],
+              },
+            ],
+          })}`,
+        },
+        otherCharManifest,
+      ],
+    ],
+  ]);
+  let regex = [
+    { id: "r-a", find_regex: "a", script_name: "A" },
+    { id: "r-b", find_regex: "b", script_name: "B" },
+    { id: "user-r", find_regex: "u", script_name: "User" },
+  ];
+  let records = {};
+  let seq = 0;
+  const manager = createInstallManager({
+    character: () => "avatar.png",
+    names: () => [...books.keys()],
+    bindings: () => ({ primary: "主世界书", additional: [] }),
+    book: async (name) => structuredClone(books.get(name) ?? []),
+    regex: () => structuredClone(regex),
+    records: () => structuredClone(records),
+    uuid: () => `preview-${++seq}`,
+    updateBook: async (name, update) => {
+      books.set(name, update(structuredClone(books.get(name) ?? [])));
+    },
+    updateRegex: async (update) => {
+      regex = update(structuredClone(regex));
+    },
+    createBook: async () => {
+      throw new Error("unexpected create");
+    },
+    bind: async () => {
+      throw new Error("unexpected bind");
+    },
+    saveRecords: async (value) => {
+      records = structuredClone(value);
+    },
+  });
+
+  const scan1 = await manager.scan();
+  assert.equal(scan1.instances.length, 2);
+  const instA = scan1.instances.find((i) => i.projectId === "proj-a");
+  const instB = scan1.instances.find((i) => i.projectId === "proj-b");
+  assert.ok(instA && instB);
+
+  // Uninstall proj-a: proj-b remains in the manifest entry.
+  const previewA = await manager.preview({ action: "uninstall", instanceId: instA.instanceId });
+  await manager.confirm(previewA.previewId);
+
+  assert.deepEqual(
+    regex.map((r) => r.id),
+    ["r-b", "user-r"],
+  );
+  const rowsAfterA = books.get("主世界书");
+  assert.equal(rowsAfterA.length, 3);
+  assert.deepEqual(rowsAfterA[0], unrelatedEntry);
+  assert.deepEqual(rowsAfterA[2], otherCharManifest);
+  const updatedManifest = JSON.parse(rowsAfterA[1].content.slice(MANIFEST.length));
+  assert.deepEqual(
+    updatedManifest.projects.map((p) => p.projectId),
+    ["proj-b"],
+  );
+
+  // Uninstall proj-b: disabled manifest entry for avatar.png is removed completely.
+  const scan2 = await manager.scan();
+  assert.equal(scan2.instances.length, 1);
+  assert.equal(scan2.instances[0].projectId, "proj-b");
+  const previewB = await manager.preview({ action: "uninstall", instanceId: scan2.instances[0].instanceId });
+  await manager.confirm(previewB.previewId);
+
+  assert.deepEqual(
+    regex.map((r) => r.id),
+    ["user-r"],
+  );
+  assert.deepEqual(books.get("主世界书"), [unrelatedEntry, otherCharManifest]);
+});

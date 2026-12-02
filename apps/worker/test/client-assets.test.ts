@@ -1,7 +1,9 @@
 import { env, SELF } from "cloudflare:test";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { app } from "../src/app";
 import type { DataEnv } from "../src/data/env";
+import type { Env } from "../src/env";
 import { applySchema } from "./support/schema";
 
 const bindings = env as unknown as DataEnv;
@@ -66,7 +68,7 @@ describe("client distribution", () => {
     }
   });
 
-  it("serves a one-time legacy shim pointing at the stable client", async () => {
+  it("serves a one-time legacy shim pointing at the matching channel client", async () => {
     const response = await SELF.fetch(
       new URL("/test-dist/CreativeWorkshop/index.js", "https://workshop.test").toString(),
       undefined,
@@ -74,6 +76,19 @@ describe("client distribution", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
     await expect(response.text()).resolves.toContain("/client/stable/index.js");
+
+    const stagingResponse = await app.fetch(
+      new Request("https://workshop-staging.poem-of-destiny.3378469.xyz/test-dist/CreativeWorkshop/index.js"),
+      {
+        ...(env as unknown as Env),
+        PUBLIC_ORIGIN: "https://workshop-staging.poem-of-destiny.3378469.xyz",
+      },
+    );
+    expect(stagingResponse.status).toBe(200);
+    expect(stagingResponse.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
+    const stagingScript = await stagingResponse.text();
+    expect(stagingScript).toContain("https://workshop-staging.poem-of-destiny.3378469.xyz/client/staging/index.js");
+    expect(stagingScript).not.toContain("/client/stable/index.js");
   });
 
   it("serves pinned checker bundles immutably and rejects unknown files", async () => {
