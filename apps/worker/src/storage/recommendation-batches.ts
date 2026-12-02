@@ -22,6 +22,8 @@ interface CandidateRow {
   project_type: string;
   published_at: string;
   updated_at: string;
+  total_downloads: number;
+  total_likes: number;
   downloads: number;
   likes_delta: number;
   previous_downloads: number;
@@ -108,6 +110,7 @@ async function candidateSnapshot(db: D1Database, start: string, end: string, pre
   const rows = await db
     .prepare(`SELECT p.id AS project_id,p.published_version_id AS project_version_id,
     p.author_id,r.project_type,p.published_at,r.created_at AS updated_at,
+    p.downloads_count AS total_downloads,p.likes_count AS total_likes,
     COALESCE(SUM(CASE WHEN m.day_key >= ? THEN m.downloads ELSE 0 END),0) AS downloads,
     COALESCE(SUM(CASE WHEN m.day_key >= ? THEN m.likes_delta ELSE 0 END),0) AS likes_delta,
     COALESCE(SUM(CASE WHEN m.day_key < ? THEN m.downloads ELSE 0 END),0) AS previous_downloads
@@ -126,6 +129,8 @@ async function candidateSnapshot(db: D1Database, start: string, end: string, pre
       projectType: row.project_type,
       publishedAt: row.published_at,
       updatedAt: row.updated_at,
+      totalDownloads: row.total_downloads,
+      totalLikes: row.total_likes,
       downloads: row.downloads,
       likesDelta: row.likes_delta,
       previousDownloads: row.previous_downloads,
