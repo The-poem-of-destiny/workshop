@@ -141,7 +141,10 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       if (stable(host.regex()) !== stable([...fresh.regex.filter((row) => !oldRegex.has(stable(row))), ...regex]))
         throw new Error("状态未知：正则写入后重读不一致，请重新扫描");
     };
-    if (intent.action === "uninstall" && hasLegacyRegexManifestCleanup(fresh, old, intent)) {
+    if (
+      (intent.action === "uninstall" || (intent.action === "update" && !regex.length)) &&
+      hasLegacyRegexManifestCleanup(fresh, old, intent)
+    ) {
       // Remove character regexes before cleaning legacy regex manifests in worldbooks
       // so a failed regex deletion never orphans unowned UUID regexes.
       await applyRegex();
