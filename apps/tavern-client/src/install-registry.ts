@@ -1,6 +1,15 @@
+import { createCharacterVariableHost, resolveCharacterPersistenceApi } from "./character-variables-host.js";
 import { detectCurrentScriptUrl, normalizeWorkshopOrigin, resolveScriptRuntime } from "./lib.js";
 
 const ORIGIN_VARIABLE = "cw_worker_origin";
+
+const characterVariableHost = createCharacterVariableHost(
+  {
+    getVariables: (options) => getVariables(options),
+    updateVariablesWith: (updater, options) => updateVariablesWith(updater, options),
+  },
+  () => resolveCharacterPersistenceApi(),
+);
 
 export const SCRIPT_RUNTIME = (() => {
   try {
@@ -20,14 +29,17 @@ export function scriptVariables(): Record<string, unknown> {
   }
 }
 
+export async function saveCharacterVariables(
+  updater: (variables: Record<string, unknown>) => Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  return characterVariableHost.updateCharacterVariables(updater);
+}
+
 export async function saveScriptVariables(updater: (variables: Record<string, unknown>) => void): Promise<void> {
-  await updateVariablesWith(
-    (variables) => {
-      updater(variables);
-      return variables;
-    },
-    { type: "script", script_id: getScriptId() },
-  );
+  await characterVariableHost.updateScriptVariables(getScriptId(), (variables) => {
+    updater(variables);
+    return variables;
+  });
 }
 
 export function workshopOrigin(): string {

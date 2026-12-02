@@ -3,7 +3,13 @@ import type { InstallIntent } from "@workshop/contracts/install";
 import { hostJQuery, hostWindow, showAgreement, showOriginSettings } from "./dialogs.js";
 import { createInstallManager } from "./install.js";
 import type { RecordSet } from "./install-model.js";
-import { SCRIPT_RUNTIME, saveScriptVariables, scriptVariables, workshopOrigin } from "./install-registry.js";
+import {
+  SCRIPT_RUNTIME,
+  saveCharacterVariables,
+  saveScriptVariables,
+  scriptVariables,
+  workshopOrigin,
+} from "./install-registry.js";
 import { characterPackHost } from "./pack-host.js";
 import { characterRegexHost } from "./regex-host.js";
 import { createWorldbookUpdater } from "./worldbook-host.js";
@@ -81,7 +87,7 @@ const installations = createInstallManager({
   bindings: () => getCharWorldbookNames("current"),
   book: (name) => getWorldbook(name),
   ...characterRegexHost(getTavernRegexes, updateTavernRegexesWith),
-  ...characterPackHost(getVariables, updateVariablesWith),
+  ...characterPackHost(getVariables, (updater) => saveCharacterVariables(updater)),
   updateBook: createWorldbookUpdater(
     (name, update) => updateWorldbookWith(name, update),
     () => getSillyTavernContext(),
