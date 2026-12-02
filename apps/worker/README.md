@@ -17,6 +17,12 @@ Shared request/response schemas belong to [`packages/contracts`](../../packages/
 
 Backend layering is strictly one-way (`gateway/http` → `data-client` → `data` → `storage`, with shared request canonicalization and TTL policy in `src/cache/`). `check:data-boundary` restricts D1/R2 binding access to `src/data/` and `src/storage/`, and `check:architecture` forbids `data` from importing `http` or `data-client` and restricts `storage` from importing outer Worker modules (except type-only `data/contracts.ts`). See the [cache design](../../docs/reference/cache-design.md) for authorization and cache isolation.
 
+## Non-obvious coupling & verification boundaries
+
+- Public `GET` query/path handling spans [`src/cache/public-cache.ts`](src/cache/public-cache.ts) (`canonicalPublicRequest`), [`src/app.ts`](src/app.ts) (400 fallback routes), and [`src/data/public-projections.ts`](src/data/public-projections.ts); non-public read-only `GET` routes bypass `WriteBarrier` only when listed in [`src/http/read-only-request.ts`](src/http/read-only-request.ts).
+- [`src/data/storage-guard.ts`](src/data/storage-guard.ts) classifies only single-statement `SELECT` queries as read-only; CTEs (`WITH ... SELECT`) acquire a write ticket and fail `503` while the maintenance barrier is closed.
+- Unit tests (`vitest.config.ts`) bind `test/fixtures/web` rather than `web/dist/`, and [`src/data/cached-reads.ts`](src/data/cached-reads.ts) skips `caches.default` when `VERSION_METADATA.id` is empty; static boundary checks do not verify runtime barrier drain, cache keys, or CSP header rewrites against built assets.
+
 ## Web navigation
 
 - Bootstrap, application shell and backend client: [`web/src/main.tsx`](web/src/main.tsx), [`web/src/App.tsx`](web/src/App.tsx), [`web/src/shell/`](web/src/shell/), [`web/src/api.ts`](web/src/api.ts), [`web/src/lib/api-client.ts`](web/src/lib/api-client.ts).
