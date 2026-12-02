@@ -9,7 +9,7 @@ import {
   type Snapshot,
   stable,
 } from "./install-model.js";
-import { plannedBookRows } from "./install-preview.js";
+import { hasLegacyRegexManifestCleanup, plannedBookRows, touchedBookNames } from "./install-preview.js";
 import { writeExternalPackSlot } from "./pack-host.js";
 
 async function persistPending(host: InstallHost, plan: Plan, fresh: Snapshot) {
@@ -95,7 +95,6 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
   const signature = (s: Snapshot) => stable({ ...s, books: [...s.books] });
   if (signature(fresh) !== signature(plan.snapshot)) throw new Error("预览后内容或角色状态已改变，请重新查看 diff");
   const { old, intent, result, book, regex } = plan;
-  const source = old?.instance.location.worldbook;
   const target = result.target.worldbook;
   const expected = new Map(fresh.books);
   const oldRegex = new Set((old?.regex ?? []).map((r: Row) => stable(r)));
@@ -111,25 +110,28 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       await host.createBook(target);
       expected.set(target, []);
     }
-    const touched = [...new Set([book.length ? target : null, source].filter(Boolean))] as string[];
+    const touched = touchedBookNames(fresh, old, intent, target, book);
     // Best-effort comparison of the snapshot TH supplies to the updater, not atomic CAS.
     // TH performs GET -> updater -> unconditional replace; external edits after the
     // updater and before persistence cannot be prevented by this API. Re-read detects
     // divergent saved results but cannot recover an already overwritten external edit.
-    for (const name of touched) {
-      checkContext();
-      await host.updateBook(name, (rows) => {
+    const applyBooks = async () => {
+      for (const name of touched) {
         checkContext();
-        if (stable(rows) !== stable(expected.get(name))) throw new Error("世界书已改变，请重新预览");
-        const next = plannedBookRows(fresh, old, intent, target, book, name, rows);
-        expected.set(name, next);
-        return next;
-      });
-      const actual = await host.book(name);
-      const desired = expected.get(name);
-      if (stable(actual) !== stable(desired)) throw new Error("状态未知：世界书写入后重读不一致，请重新扫描");
-    }
-    if ((old?.regex.length ?? 0) || regex.length) {
+        await host.updateBook(name, (rows) => {
+          checkContext();
+          if (stable(rows) !== stable(expected.get(name))) throw new Error("世界书已改变，请重新预览");
+          const next = plannedBookRows(fresh, old, intent, target, book, name, rows);
+          expected.set(name, next);
+          return next;
+        });
+        const actual = await host.book(name);
+        const desired = expected.get(name);
+        if (stable(actual) !== stable(desired)) throw new Error("状态未知：世界书写入后重读不一致，请重新扫描");
+      }
+    };
+    const applyRegex = async () => {
+      if (!((old?.regex.length ?? 0) || regex.length)) return;
       checkContext();
       await host.updateRegex((rows) => {
         checkContext();
@@ -138,6 +140,18 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       });
       if (stable(host.regex()) !== stable([...fresh.regex.filter((row) => !oldRegex.has(stable(row))), ...regex]))
         throw new Error("状态未知：正则写入后重读不一致，请重新扫描");
+    };
+    if (
+      (intent.action === "uninstall" || (intent.action === "update" && !regex.length)) &&
+      hasLegacyRegexManifestCleanup(fresh, old, intent)
+    ) {
+      // Remove character regexes before cleaning legacy regex manifests in worldbooks
+      // so a failed regex deletion never orphans unowned UUID regexes.
+      await applyRegex();
+      await applyBooks();
+    } else {
+      await applyBooks();
+      await applyRegex();
     }
     await applyStartSlot(host, plan, fresh, checkContext);
     if (intent.bindWorldbook && target) {

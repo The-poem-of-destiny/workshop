@@ -31,6 +31,8 @@ declare const SillyTavern: {
     characterId?: number | string;
     name2?: string | null;
     characters?: { name?: string; avatar?: string }[];
+    loadWorldInfo?: (name: string) => Promise<unknown>;
+    saveWorldInfo?: (name: string, data: unknown, immediately?: boolean) => Promise<unknown>;
   };
 };
 declare const getCurrentCharacterName: (() => string | null | undefined) | undefined;

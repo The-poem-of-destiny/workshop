@@ -11,6 +11,7 @@ import {
   type InstallHost,
   identity,
   isRow,
+  MANIFEST,
   type Plan,
   type Row,
   type Snapshot,
@@ -157,6 +158,100 @@ function resolveTarget(
   };
 }
 
+function isLegacyRegexManifest(row: Row): boolean {
+  return String(row.content ?? "").startsWith(MANIFEST);
+}
+
+function shouldCleanLegacyRegexManifest(old: Group | null | undefined, intent: InstallIntent): boolean {
+  return Boolean(old?.regex.length && (intent.action === "uninstall" || intent.action === "update"));
+}
+
+function cleanLegacyRegexManifestRows(
+  rows: Row[],
+  character: string | null,
+  projectId: string | undefined,
+): { rows: Row[]; changed: boolean } {
+  if (!character || !projectId) return { rows, changed: false };
+  let changed = false;
+  const next: Row[] = [];
+  for (const row of rows) {
+    const content = String(row.content ?? "");
+    if (!content.startsWith(MANIFEST) || row.enabled !== false) {
+      next.push(row);
+      continue;
+    }
+    let manifest: unknown;
+    try {
+      manifest = JSON.parse(content.slice(MANIFEST.length));
+    } catch {
+      next.push(row);
+      continue;
+    }
+    if (
+      !isRow(manifest) ||
+      manifest.schemaVersion !== 1 ||
+      manifest.characterAvatar !== character ||
+      !Array.isArray(manifest.pending) ||
+      manifest.pending.length > 0 ||
+      !Array.isArray(manifest.projects)
+    ) {
+      next.push(row);
+      continue;
+    }
+    const remaining = manifest.projects.filter((record) => !(isRow(record) && record.projectId === projectId));
+    if (remaining.length === manifest.projects.length) {
+      next.push(row);
+      continue;
+    }
+    changed = true;
+    if (remaining.length > 0) {
+      next.push({
+        ...row,
+        content: `${MANIFEST}${JSON.stringify({ ...manifest, projects: remaining })}`,
+      });
+    }
+  }
+  return { rows: changed ? next : rows, changed };
+}
+
+function legacyRegexManifestBooks(snapshot: Snapshot, old: Group | null | undefined, intent: InstallIntent): string[] {
+  if (!shouldCleanLegacyRegexManifest(old, intent) || !snapshot.character) return [];
+  const projectId = intent.project?.id ?? old?.instance.projectId;
+  if (!projectId) return [];
+  const books: string[] = [];
+  for (const [name, rows] of snapshot.books) {
+    if (cleanLegacyRegexManifestRows(rows, snapshot.character, projectId).changed) {
+      books.push(name);
+    }
+  }
+  return books;
+}
+
+export function hasLegacyRegexManifestCleanup(
+  snapshot: Snapshot,
+  old: Group | null | undefined,
+  intent: InstallIntent,
+): boolean {
+  return legacyRegexManifestBooks(snapshot, old, intent).length > 0;
+}
+
+export function touchedBookNames(
+  snapshot: Snapshot,
+  old: Group | null | undefined,
+  intent: InstallIntent,
+  target: string | null,
+  book: Row[],
+): string[] {
+  const source = old?.instance.location.worldbook ?? null;
+  return [
+    ...new Set([
+      ...(book.length && target ? [target] : []),
+      ...(source ? [source] : []),
+      ...legacyRegexManifestBooks(snapshot, old, intent),
+    ]),
+  ];
+}
+
 function validateTarget(
   intent: InstallIntent,
   snapshot: Snapshot,
@@ -175,9 +270,11 @@ function validateTarget(
   if (sourceBook && !snapshot.names.includes(sourceBook)) throw new Error("来源世界书不存在");
   if (sourceBook && (snapshot.failures.some((f) => f.location === sourceBook) || !snapshot.books.has(sourceBook)))
     throw new Error("来源世界书读取失败");
+  const manifestBooks = legacyRegexManifestBooks(snapshot, old, intent);
   if (
     (target.worldbook && found.ambiguousBooks.has(target.worldbook)) ||
     (sourceBook && found.ambiguousBooks.has(sourceBook)) ||
+    manifestBooks.some((name) => found.ambiguousBooks.has(name)) ||
     ((old?.instance.location.character || usesCharacter) && found.ambiguousCharacter)
   )
     throw new Error("操作位置含身份存疑内容，请先手动卸载并重新下载");
@@ -199,7 +296,8 @@ export function plannedBookRows(
     ...(name === target ? book : []),
   ];
   const projectId = intent.project?.id ?? old?.instance.projectId;
-  if (projectId) {
+  const adding = name === target && book.length > 0;
+  if (projectId && (name === source || adding)) {
     const sourcePrior = source
       ? readIndex(snapshot.books.get(source) ?? []).find((item) => item.project_id === projectId)
       : undefined;
@@ -207,11 +305,13 @@ export function plannedBookRows(
       sourcePrior && sourcePrior.version_id === old?.instance.version
         ? sourcePrior
         : readIndex(rows).find((item) => item.project_id === projectId && item.version_id === old?.instance.version);
-    const adding = name === target && book.length > 0;
     const details = intent.project
       ? indexProject(projectId, intent.project.version, intent.project)
       : (prior ?? indexProject(projectId, old!.instance.version));
     next = updateIndex(next, name === source ? projectId : null, adding ? details : null);
+  }
+  if (projectId && shouldCleanLegacyRegexManifest(old, intent)) {
+    next = cleanLegacyRegexManifestRows(next, snapshot.character, projectId).rows;
   }
   return next;
 }
@@ -275,12 +375,15 @@ export async function preparePlan(host: InstallHost, intent: InstallIntent): Pro
             ...startDifferences(null, old.start),
           ]
         : [];
-  const source = old?.instance.location.worldbook;
-  const touched = [...new Set([book.length ? target.worldbook : null, source].filter(Boolean))] as string[];
+  const touched = touchedBookNames(snapshot, old, intent, target.worldbook, book);
   const registryChanges = touched.flatMap((name) => {
     const rows = snapshot.books.get(name) ?? [];
     const next = plannedBookRows(snapshot, old, intent, target.worldbook, book, name, rows);
-    return differences("worldbook", rows.filter(isIndex), next.filter(isIndex)).map((change) => ({
+    return differences(
+      "worldbook",
+      rows.filter((row) => isIndex(row) || isLegacyRegexManifest(row)),
+      next.filter((row) => isIndex(row) || isLegacyRegexManifest(row)),
+    ).map((change) => ({
       ...change,
       key: `${name} / 注册表 / ${change.key}`,
     }));

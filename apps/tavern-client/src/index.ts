@@ -6,6 +6,7 @@ import type { RecordSet } from "./install-model.js";
 import { SCRIPT_RUNTIME, saveScriptVariables, scriptVariables, workshopOrigin } from "./install-registry.js";
 import { characterPackHost } from "./pack-host.js";
 import { characterRegexHost } from "./regex-host.js";
+import { createWorldbookUpdater } from "./worldbook-host.js";
 
 const CLIENT_VERSION = __CW_CLIENT_VERSION__;
 const CLIENT_BUILD_TOKEN = __CW_CLIENT_BUILD_TOKEN__;
@@ -57,9 +58,21 @@ function liveOfficialInstanceCount(): number {
   return instances.size;
 }
 
+function getSillyTavernContext() {
+  try {
+    if (typeof SillyTavern !== "undefined" && typeof SillyTavern?.getContext === "function") {
+      return SillyTavern.getContext();
+    }
+    const hostSt = (hostWindow() as Window & { SillyTavern?: typeof SillyTavern }).SillyTavern;
+    return typeof hostSt?.getContext === "function" ? hostSt.getContext() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const installations = createInstallManager({
   character() {
-    const context = SillyTavern.getContext?.();
+    const context = getSillyTavernContext();
     return context && context.characterId !== undefined
       ? (context.characters?.[Number(context.characterId)]?.avatar ?? null)
       : null;
@@ -69,7 +82,10 @@ const installations = createInstallManager({
   book: (name) => getWorldbook(name),
   ...characterRegexHost(getTavernRegexes, updateTavernRegexesWith),
   ...characterPackHost(getVariables, updateVariablesWith),
-  updateBook: (name, update) => updateWorldbookWith(name, update),
+  updateBook: createWorldbookUpdater(
+    (name, update) => updateWorldbookWith(name, update),
+    () => getSillyTavernContext(),
+  ),
   createBook: (name) => createWorldbook(name, []),
   async bind(name) {
     const bindings = getCharWorldbookNames("current");
