@@ -81,7 +81,11 @@ function createSimulatedTavernHost({
   };
 
   const getCharacter = async (nameOrId) => {
-    assert.equal(nameOrId, "current");
+    if (legacyPre412) {
+      assert.equal(nameOrId, characterName);
+    } else {
+      assert.equal(nameOrId, characterAvatar);
+    }
     return {
       avatar: legacyPre412 ? `${characterName}.png` : characterAvatar,
       extensions: { tavern_helper: structuredClone(diskTavernHelper) },
@@ -309,4 +313,96 @@ test("does not call replaceCharacter or wipe scripts when getCharacter returns n
   assert.equal(resolved?.getCurrentCharacterId, idFn);
   assert.equal(resolved?.getCurrentCharacterName, nameFn);
   assert.equal(resolveCharacterPersistenceApi({}), undefined);
+});
+
+test("binds replaceCharacter target to the character read before await and never overwrites a switched character", async () => {
+  const chars = new Map([
+    [
+      "Alice.png",
+      {
+        avatar: "Alice.png",
+        extensions: {
+          tavern_helper: {
+            scripts: [{ type: "script", id: "cw-script", name: "AliceScript", data: { owner: "A" } }],
+            variables: { from: "A" },
+          },
+        },
+      },
+    ],
+    [
+      "Bob.png",
+      {
+        avatar: "Bob.png",
+        extensions: {
+          tavern_helper: {
+            scripts: [{ type: "script", id: "bob-script", name: "BobScript", data: { owner: "B" } }],
+            variables: { from: "B" },
+          },
+        },
+      },
+    ],
+  ]);
+
+  let currentId = "Alice.png";
+  const replacedTargets = [];
+
+  const host = createCharacterVariableHost(
+    {
+      getVariables: (opt) => {
+        const th = chars.get(currentId).extensions.tavern_helper;
+        return structuredClone(opt.type === "character" ? th.variables : (th.scripts[0]?.data ?? {}));
+      },
+      updateVariablesWith: () => {
+        throw new Error("should not fall back");
+      },
+    },
+    () => ({
+      getCurrentCharacterId: () => currentId,
+      getCharacter: async (target) => {
+        const snapshot = structuredClone(chars.get(target === "current" ? currentId : target));
+        // Simulate user switching from Alice -> Bob while getCharacter is awaiting!
+        currentId = "Bob.png";
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return snapshot;
+      },
+      replaceCharacter: async (target, patch) => {
+        replacedTargets.push(target);
+        chars.get(target).extensions.tavern_helper = structuredClone(patch.extensions.tavern_helper);
+      },
+    }),
+  );
+
+  await host.updateCharacterVariables((vars) => {
+    vars.dp_content = { user: null, external: { "cw:p1": { ok: true } } };
+  });
+
+  // Must have targeted Alice.png (never Bob.png), leaving Bob's scripts and variables completely untouched.
+  assert.deepEqual(replacedTargets, ["Alice.png"]);
+  assert.deepEqual(chars.get("Alice.png").extensions.tavern_helper.variables, {
+    from: "A",
+    dp_content: { user: null, external: { "cw:p1": { ok: true } } },
+  });
+  assert.deepEqual(chars.get("Bob.png").extensions.tavern_helper, {
+    scripts: [{ type: "script", id: "bob-script", name: "BobScript", data: { owner: "B" } }],
+    variables: { from: "B" },
+  });
+
+  // If getCharacter ever returns a mismatched snapshot avatar (e.g. Bob when Alice was captured), abort without writing.
+  currentId = "Alice.png";
+  const mismatchHost = createCharacterVariableHost(
+    {
+      getVariables: () => ({ from: "A" }),
+      updateVariablesWith: () => {
+        throw new Error("must not fall back on character mismatch");
+      },
+    },
+    () => ({
+      getCurrentCharacterId: () => currentId,
+      getCharacter: async () => structuredClone(chars.get("Bob.png")),
+      replaceCharacter: async () => {
+        throw new Error("must not write on character mismatch");
+      },
+    }),
+  );
+  await assert.rejects(() => mismatchHost.updateCharacterVariables((vars) => vars), /角色卡已切换/);
 });

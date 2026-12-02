@@ -39,6 +39,22 @@ function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+function nonEmptyString(value: unknown): string | null {
+  return typeof value === "string" && value.trim().length > 0 ? value : null;
+}
+
+function readLiveCharacterVariables(variablesApi: VariableHostApi): VariableTable | null {
+  try {
+    const live = variablesApi.getVariables({ type: "character" });
+    if (live && typeof live === "object" && !Array.isArray(live)) {
+      return cloneJson(live);
+    }
+  } catch {
+    // Ignore when live character variables cannot be read.
+  }
+  return null;
+}
+
 function normalizeTavernHelper(raw: unknown): {
   scripts: unknown[];
   variables: VariableTable;
@@ -79,34 +95,56 @@ function findScriptNode(nodes: unknown[], scriptId: string): Record<string, unkn
   return null;
 }
 
+interface CapturedCharacterIdentity {
+  supportsId: boolean;
+  capturedId: string | null;
+  capturedName: string | null;
+  readTarget: string;
+}
+
+function captureCharacterIdentity(persistence: CharacterPersistenceApi): CapturedCharacterIdentity {
+  const supportsId = typeof persistence.getCurrentCharacterId === "function";
+  const capturedId = supportsId ? nonEmptyString(persistence.getCurrentCharacterId!()) : null;
+  const rawName =
+    typeof persistence.getCurrentCharacterName === "function"
+      ? nonEmptyString(persistence.getCurrentCharacterName())
+      : null;
+  const capturedName = rawName && rawName !== "current" ? rawName : null;
+  const readTarget = supportsId ? (capturedId ?? "current") : (capturedName ?? "current");
+  return { supportsId, capturedId, capturedName, readTarget };
+}
+
 /**
- * Resolve the character identifier accepted by `replaceCharacter`:
- * - JS-Slash-Runner >= 4.12.2 exposes `getCurrentCharacterId()` and accepts avatar IDs or `"current"`.
- * - JS-Slash-Runner <= 4.8.9 (pre-`bf19f07`) does NOT accept `"current"` in `replaceCharacter`
- *   (passing `"current"` writes `ch_name: "current"` / `avatar_url: "current.png"`); it requires
- *   the character name from `getCurrentCharacterName()` (or derived from `character.avatar`).
+ * Bind `replaceCharacter`'s write target strictly to the character identity captured BEFORE
+ * awaiting `getCharacter` and the returned snapshot's `avatar`, so a mid-await character switch
+ * can never write character A's `tavern_helper` snapshot onto character B.
+ *
+ * - JS-Slash-Runner >= 4.12.2 (`supportsId`): uses `snapshot.avatar` (or `capturedId`).
+ * - JS-Slash-Runner <= 4.8.9 (`!supportsId`): uses `capturedName` (or `snapshot.avatar` without `.png`),
+ *   never `"current"` (which writes `ch_name: "current"` / `avatar_url: "current.png"`).
  */
-function resolveReplaceTarget(
-  persistence: CharacterPersistenceApi,
+function resolveBoundReplaceTarget(
+  identity: CapturedCharacterIdentity,
   character: TavernHelperCharacterSnapshot,
-): string | null {
-  if (typeof persistence.getCurrentCharacterId === "function") {
-    const id = persistence.getCurrentCharacterId();
-    return typeof id === "string" && id.trim().length > 0 ? id : "current";
-  }
-  if (typeof persistence.getCurrentCharacterName === "function") {
-    const name = persistence.getCurrentCharacterName();
-    if (typeof name === "string" && name.trim().length > 0 && name !== "current") {
-      return name;
+): { kind: "target"; target: string } | { kind: "mismatch" } | { kind: "unresolved" } {
+  const snapshotAvatar = nonEmptyString(character.avatar);
+  if (identity.supportsId) {
+    if (identity.capturedId && snapshotAvatar && snapshotAvatar !== identity.capturedId) {
+      return { kind: "mismatch" };
     }
+    const target = snapshotAvatar ?? identity.capturedId;
+    return target ? { kind: "target", target } : { kind: "unresolved" };
   }
-  if (typeof character.avatar === "string" && character.avatar.endsWith(".png") && character.avatar.length > 4) {
-    const derived = character.avatar.slice(0, -4);
-    if (derived.trim().length > 0 && derived !== "current") {
-      return derived;
-    }
+  const rawDerived =
+    snapshotAvatar && snapshotAvatar.endsWith(".png") && snapshotAvatar.length > 4
+      ? nonEmptyString(snapshotAvatar.slice(0, -4))
+      : null;
+  const snapshotName = rawDerived && rawDerived !== "current" ? rawDerived : null;
+  if (identity.capturedName && snapshotName && snapshotName !== identity.capturedName) {
+    return { kind: "mismatch" };
   }
-  return null;
+  const target = identity.capturedName ?? snapshotName;
+  return target ? { kind: "target", target } : { kind: "unresolved" };
 }
 
 export function resolveCharacterPersistenceApi(root: unknown = globalThis): CharacterPersistenceApi | undefined {
@@ -139,6 +177,39 @@ export function resolveCharacterPersistenceApi(root: unknown = globalThis): Char
  * which awaits `/api/characters/edit`, refreshes the character from disk, and calls `store.forceReload()`
  * under `ignoreUpdates` (avoiding any competing background watcher save).
  */
+function readLiveScriptVariables(variablesApi: VariableHostApi, scriptId: string): VariableTable | null {
+  try {
+    return cloneJson(variablesApi.getVariables({ type: "script", script_id: scriptId }) ?? {});
+  } catch {
+    return null;
+  }
+}
+
+async function loadBoundCharacter(
+  persistence: CharacterPersistenceApi,
+  identity: CapturedCharacterIdentity,
+  mismatchMessage: string,
+): Promise<{
+  target: string;
+  scripts: unknown[];
+  diskVariables: VariableTable;
+  extra: Record<string, unknown>;
+} | null> {
+  if (typeof persistence.getCharacter !== "function") return null;
+  let character: TavernHelperCharacterSnapshot | null | undefined;
+  try {
+    character = await persistence.getCharacter(identity.readTarget);
+  } catch {
+    return null;
+  }
+  if (!character) return null;
+  const bound = resolveBoundReplaceTarget(identity, character);
+  if (bound.kind === "mismatch") throw new Error(mismatchMessage);
+  if (bound.kind !== "target") return null;
+  const { scripts, variables: diskVariables, extra } = normalizeTavernHelper(character.extensions?.tavern_helper);
+  return { target: bound.target, scripts, diskVariables, extra };
+}
+
 export function createCharacterVariableHost(
   variablesApi: VariableHostApi,
   getPersistence: () => CharacterPersistenceApi | null | undefined,
@@ -160,24 +231,24 @@ export function createCharacterVariableHost(
     return enqueue(async () => {
       const persistence = getPersistence();
       if (typeof persistence?.getCharacter === "function" && typeof persistence?.replaceCharacter === "function") {
-        let character: TavernHelperCharacterSnapshot | null | undefined;
-        try {
-          character = await persistence.getCharacter("current");
-        } catch {
-          character = null;
-        }
-        const target = character ? resolveReplaceTarget(persistence, character) : null;
-        if (character && target) {
-          const current = cloneJson(variablesApi.getVariables({ type: "character" }) ?? {});
+        // Capture identity and live variables synchronously BEFORE awaiting getCharacter.
+        const identity = captureCharacterIdentity(persistence);
+        const liveBefore = readLiveCharacterVariables(variablesApi);
+        const loaded = await loadBoundCharacter(
+          persistence,
+          identity,
+          "角色卡已切换，已取消变量写入以避免覆盖其他角色",
+        );
+        if (loaded) {
+          const current = liveBefore ?? loaded.diskVariables;
           const nextVariables = cloneJson(updater(current) ?? current);
-          const { scripts, extra } = normalizeTavernHelper(character.extensions?.tavern_helper);
           await persistence.replaceCharacter(
-            target,
+            loaded.target,
             {
               extensions: {
                 tavern_helper: {
-                  ...extra,
-                  scripts,
+                  ...loaded.extra,
+                  scripts: loaded.scripts,
                   variables: nextVariables,
                 },
               },
@@ -199,50 +270,38 @@ export function createCharacterVariableHost(
     return enqueue(async () => {
       const persistence = getPersistence();
       if (typeof persistence?.getCharacter === "function" && typeof persistence?.replaceCharacter === "function") {
-        let character: TavernHelperCharacterSnapshot | null | undefined;
-        try {
-          character = await persistence.getCharacter("current");
-        } catch {
-          character = null;
-        }
-        const target = character ? resolveReplaceTarget(persistence, character) : null;
-        if (character && target) {
-          const {
-            scripts,
-            variables: diskVariables,
-            extra,
-          } = normalizeTavernHelper(character.extensions?.tavern_helper);
-          const scriptNode = findScriptNode(scripts, scriptId);
-          if (scriptNode) {
-            const currentScriptVars = cloneJson(
-              variablesApi.getVariables({ type: "script", script_id: scriptId }) ?? {},
-            );
-            const nextScriptVars = cloneJson(updater(currentScriptVars) ?? currentScriptVars);
-            scriptNode.data = nextScriptVars;
-            let liveCharacterVariables = diskVariables;
-            try {
-              const live = variablesApi.getVariables({ type: "character" });
-              if (live && typeof live === "object" && !Array.isArray(live)) {
-                liveCharacterVariables = cloneJson(live);
-              }
-            } catch {
-              // Keep diskVariables if live character variables cannot be read.
-            }
-            await persistence.replaceCharacter(
-              target,
-              {
-                extensions: {
-                  tavern_helper: {
-                    ...extra,
-                    scripts,
-                    variables: liveCharacterVariables,
-                  },
+        // Capture identity and live variables synchronously BEFORE awaiting getCharacter.
+        const identity = captureCharacterIdentity(persistence);
+        const liveCharBefore = readLiveCharacterVariables(variablesApi);
+        const liveScriptBefore = readLiveScriptVariables(variablesApi, scriptId);
+        const loaded = await loadBoundCharacter(
+          persistence,
+          identity,
+          "角色卡已切换，已取消脚本变量写入以避免覆盖其他角色",
+        );
+        const scriptNode = loaded ? findScriptNode(loaded.scripts, scriptId) : null;
+        if (loaded && scriptNode) {
+          const fallbackScriptData =
+            scriptNode.data && typeof scriptNode.data === "object" && !Array.isArray(scriptNode.data)
+              ? cloneJson(scriptNode.data as VariableTable)
+              : {};
+          const currentScriptVars = liveScriptBefore ?? fallbackScriptData;
+          const nextScriptVars = cloneJson(updater(currentScriptVars) ?? currentScriptVars);
+          scriptNode.data = nextScriptVars;
+          await persistence.replaceCharacter(
+            loaded.target,
+            {
+              extensions: {
+                tavern_helper: {
+                  ...loaded.extra,
+                  scripts: loaded.scripts,
+                  variables: liveCharBefore ?? loaded.diskVariables,
                 },
               },
-              { render: "none" },
-            );
-            return nextScriptVars;
-          }
+            },
+            { render: "none" },
+          );
+          return nextScriptVars;
         }
       }
       const fallback = await variablesApi.updateVariablesWith((vars) => updater(vars) ?? vars, {
