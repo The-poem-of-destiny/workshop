@@ -73,6 +73,10 @@ interface Detail {
     checkStatus: string;
     checkAttempts: number;
     checkReportHash: string | null;
+    checkReport?: {
+      routeGate?: string;
+      findings?: Array<{ ruleId: string; detail?: string }>;
+    } | null;
   };
   version: { id: string; title: string; manifestHash: string };
 }
@@ -183,6 +187,10 @@ async function publicProject(id: string) {
     description: string;
     coverUrl: string;
     publishedVersionId: string;
+    variableUsage?: {
+      schemaVersion: number;
+      entries: Array<{ scope: string; path: string; access: string; source: string; note?: string }>;
+    } | null;
   }>;
 }
 async function published(): Promise<Draft> {
@@ -683,4 +691,74 @@ describe("unified frozen submissions", () => {
       expect(reviews?.count).toBe(1);
     },
   );
+
+  it("blocks auto-publish on undeclared EJS variable write (VAR1) and auto-publishes after variableUsage declaration", async () => {
+    const draft = await create();
+    const ejsWorldbook = JSON.stringify({
+      entries: [
+        {
+          uid: 1,
+          name: "EJS writer",
+          content: "<% setMessageVar('stat_data.事件.测试任务.阶段', 'done'); %>",
+        },
+      ],
+    });
+    await upload(draft, "worldbook", ejsWorldbook);
+
+    // First submission without variableUsage: automated review must flag VAR1 and block auto-publish.
+    const blocked = await submitQueued(draft);
+    await run(blocked.submissionId);
+    const blockedDetail = await detail(blocked.submissionId);
+    expect(blockedDetail.submission).toMatchObject({
+      status: "pending",
+      checkStatus: "needs_human",
+      checkAttempts: 1,
+    });
+    expect(blockedDetail.submission.checkReport?.routeGate).toBe("block");
+    expect(blockedDetail.submission.checkReport?.findings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          ruleId: "VAR1",
+          detail: expect.stringContaining("事件.测试任务.阶段"),
+        }),
+      ]),
+    );
+    expect(await getPublishedProject(bindings.DB, draft.id)).toBeNull();
+
+    // Withdraw blocked submission, create successor revision, declare variableUsage, and resubmit.
+    const withdrawResponse = await author(
+      `/${draft.id}/submissions/${blocked.submissionId}/withdraw`,
+      json("POST", {}, draft.rowVersion),
+    );
+    expect(withdrawResponse.status).toBe(200);
+    draft.rowVersion = ((await withdrawResponse.json()) as { rowVersion: number }).rowVersion;
+
+    await nextVersion(draft, "Declared variable usage");
+    const declaredUsage = {
+      schemaVersion: 1,
+      entries: [{ scope: "stat_data", path: "事件.测试任务.阶段", access: "write", source: "manual" }],
+    };
+    const patched = await author(`/${draft.id}`, json("PATCH", { variableUsage: declaredUsage }, draft.rowVersion));
+    expect(patched.status).toBe(200);
+    draft.rowVersion = ((await patched.json()) as { rowVersion: number }).rowVersion;
+
+    const cleared = await submitQueued(draft);
+    await run(cleared.submissionId);
+    const clearedDetail = await detail(cleared.submissionId);
+    expect(clearedDetail.submission).toMatchObject({
+      status: "approved",
+      checkStatus: "done",
+      checkAttempts: 1,
+    });
+    expect(clearedDetail.submission.checkReport?.routeGate).toBe("pass");
+    expect(clearedDetail.submission.checkReport?.findings?.some((f) => f.ruleId === "VAR1")).toBe(false);
+
+    // Publish visibility to public and verify GET /api/v1/projects/:id exposes variableUsage.
+    await refresh(draft);
+    const visible = await author(`/${draft.id}/visibility`, json("PATCH", { visibility: "public" }, draft.rowVersion));
+    expect(visible.status).toBe(200);
+    const publishedDetail = await publicProject(draft.id);
+    expect(publishedDetail.publishedVersionId).toBe(draft.versionId);
+    expect(publishedDetail.variableUsage).toEqual(declaredUsage);
+  });
 });

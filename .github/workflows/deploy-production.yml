@@ -109,7 +109,7 @@ jobs:
           }
           JS
           pnpm exec wrangler secret list --format json --config wrangler.jsonc --env production | jq -e '
-            map(.name) as $names | ["DISCORD_CLIENT_SECRET", "SESSION_HASH_SECRET", "MAINTENANCE_TOKEN"] - $names == []
+            map(.name) as $names | ["DISCORD_CLIENT_SECRET", "SESSION_HASH_SECRET", "MAINTENANCE_TOKEN", "TURNSTILE_SECRET_KEY"] - $names == []
           ' >/dev/null || { echo '::error::Production runtime secret names could not be verified.'; exit 1; }
       - name: Verify live production schema
         run: python3 .github/scripts/verify-release-schema.py production
