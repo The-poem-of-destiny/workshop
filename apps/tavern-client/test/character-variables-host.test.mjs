@@ -19,7 +19,14 @@ await build({
 const { createCharacterVariableHost, resolveCharacterPersistenceApi } = await import(pathToFileURL(outfile).href);
 after(() => rm(dir, { recursive: true, force: true }));
 
-function createSimulatedTavernHost({ scriptId = "cw-script", nestedInFolder = false, arrayTupleFormat = false } = {}) {
+function createSimulatedTavernHost({
+  scriptId = "cw-script",
+  nestedInFolder = false,
+  arrayTupleFormat = false,
+  legacyPre412 = false,
+  characterName = "Alice",
+  characterAvatar = "Alice (2).png",
+} = {}) {
   const scriptNode = { type: "script", id: scriptId, name: "Workshop", data: {} };
   const otherScript = { type: "script", id: "other-script", name: "Other", data: { keep: true } };
   const initialScripts = nestedInFolder
@@ -75,18 +82,35 @@ function createSimulatedTavernHost({ scriptId = "cw-script", nestedInFolder = fa
 
   const getCharacter = async (nameOrId) => {
     assert.equal(nameOrId, "current");
-    return { extensions: { tavern_helper: structuredClone(diskTavernHelper) } };
+    return {
+      avatar: legacyPre412 ? `${characterName}.png` : characterAvatar,
+      extensions: { tavern_helper: structuredClone(diskTavernHelper) },
+    };
   };
 
   const replaceCharacter = async (nameOrId, patch, options) => {
-    assert.equal(nameOrId, "current");
-    replaceCalls.push({ patch: structuredClone(patch), options });
+    if (legacyPre412) {
+      assert.notEqual(nameOrId, "current", "JS-Slash-Runner <= 4.8.9 must never receive 'current' in replaceCharacter");
+      assert.equal(nameOrId, characterName);
+    } else {
+      assert.equal(nameOrId, characterAvatar);
+    }
+    replaceCalls.push({ target: nameOrId, patch: structuredClone(patch), options });
     // Simulate async /api/characters/edit latency.
     await new Promise((resolve) => setTimeout(resolve, 5));
     diskTavernHelper = structuredClone(patch.extensions.tavern_helper);
     // Simulate getOneCharacter + store.forceReload() under ignoreUpdates.
     store = toObj(diskTavernHelper);
   };
+
+  const persistence = legacyPre412
+    ? { getCharacter, replaceCharacter, getCurrentCharacterName: () => characterName }
+    : {
+        getCharacter,
+        replaceCharacter,
+        getCurrentCharacterId: () => characterAvatar,
+        getCurrentCharacterName: () => characterName,
+      };
 
   return {
     get disk() {
@@ -102,10 +126,7 @@ function createSimulatedTavernHost({ scriptId = "cw-script", nestedInFolder = fa
     mutateLiveCharacterVar(key, value) {
       store.variables[key] = value;
     },
-    host: createCharacterVariableHost({ getVariables, updateVariablesWith }, () => ({
-      getCharacter,
-      replaceCharacter,
-    })),
+    host: createCharacterVariableHost({ getVariables, updateVariablesWith }, () => persistence),
   };
 }
 
@@ -156,6 +177,26 @@ test("persists start-pack install/uninstall and cw_install_instances durably wit
   assert.deepEqual(sim.disk.scripts[0].scripts[0].data, { cw_install_instances: {} });
 });
 
+test("resolves character name target on JS-Slash-Runner <= 4.8.9 (pre-bf19f07) and supports void in-place updaters", async () => {
+  const sim = createSimulatedTavernHost({ legacyPre412: true, characterName: "命定之诗" });
+
+  // In-place mutating updaters returning undefined must not throw SyntaxError.
+  await sim.host.updateCharacterVariables((vars) => {
+    vars.dp_content = { user: null, external: { "cw:p1": { v: 1 } } };
+  });
+  await sim.host.updateScriptVariables("cw-script", (vars) => {
+    vars.cw_install_instances = { i1: { state: "clean" } };
+  });
+
+  assert.equal(sim.unawaitedWatcherCalls, 0);
+  assert.deepEqual(
+    sim.replaceCalls.map((c) => c.target),
+    ["命定之诗", "命定之诗"],
+  );
+  assert.deepEqual(sim.disk.variables.dp_content, { user: null, external: { "cw:p1": { v: 1 } } });
+  assert.deepEqual(sim.disk.scripts[0].data, { cw_install_instances: { i1: { state: "clean" } } });
+});
+
 test("serializes concurrent character and script variable writes so neither overwrites the other", async () => {
   const sim = createSimulatedTavernHost();
 
@@ -175,27 +216,36 @@ test("serializes concurrent character and script variable writes so neither over
   assert.deepEqual(sim.disk.scripts[0].data, { cw_worker_origin: "https://workshop.example" });
 });
 
-test("falls back to updateVariablesWith when persistence API is absent, script is non-character, or getCharacter fails; propagates replaceCharacter errors", async () => {
+test("does not call replaceCharacter or wipe scripts when getCharacter returns null/undefined; falls back cleanly and propagates replaceCharacter errors", async () => {
   const fallbackStore = { character: { a: 1 }, script: { s: 1 } };
   let updaterRuns = 0;
 
-  const fallbackHost = createCharacterVariableHost(
-    {
-      getVariables: (opt) => structuredClone(opt.type === "character" ? fallbackStore.character : fallbackStore.script),
-      updateVariablesWith: (updater, opt) => {
-        const next = updater(
-          structuredClone(opt.type === "character" ? fallbackStore.character : fallbackStore.script),
-        );
-        if (opt.type === "character") fallbackStore.character = next;
-        else fallbackStore.script = next;
-        return next;
+  // getCharacter returning null/undefined must NOT call replaceCharacter (would wipe scripts) and runs updater once via fallback.
+  for (const missing of [null, undefined]) {
+    let charUpdaterRuns = 0;
+    const missingCharHost = createCharacterVariableHost(
+      {
+        getVariables: () => structuredClone(fallbackStore.character),
+        updateVariablesWith: (updater) => {
+          fallbackStore.character = updater(structuredClone(fallbackStore.character));
+          return fallbackStore.character;
+        },
       },
-    },
-    () => undefined,
-  );
-  await fallbackHost.updateCharacterVariables((vars) => ({ ...vars, b: 2 }));
-  await fallbackHost.updateScriptVariables("global-script", (vars) => ({ ...vars, t: 2 }));
-  assert.deepEqual(fallbackStore, { character: { a: 1, b: 2 }, script: { s: 1, t: 2 } });
+      () => ({
+        getCharacter: async () => missing,
+        replaceCharacter: async () => {
+          throw new Error("replaceCharacter must not be called when getCharacter returns null/undefined");
+        },
+        getCurrentCharacterId: () => "Alice.png",
+      }),
+    );
+    await missingCharHost.updateCharacterVariables((vars) => {
+      charUpdaterRuns++;
+      vars.preserved = true;
+    });
+    assert.equal(charUpdaterRuns, 1);
+    assert.equal(fallbackStore.character.preserved, true);
+  }
 
   // Non-character (global) script: scriptId not found in character scripts -> updater runs exactly once via fallback.
   const globalScriptHost = createCharacterVariableHost(
@@ -207,10 +257,14 @@ test("falls back to updateVariablesWith when persistence API is absent, script i
       },
     },
     () => ({
-      getCharacter: async () => ({ extensions: { tavern_helper: { scripts: [], variables: {} } } }),
+      getCharacter: async () => ({
+        avatar: "Alice.png",
+        extensions: { tavern_helper: { scripts: [], variables: {} } },
+      }),
       replaceCharacter: async () => {
         throw new Error("should not be called for global script");
       },
+      getCurrentCharacterId: () => "Alice.png",
     }),
   );
   await globalScriptHost.updateScriptVariables("global-script", (vars) => {
@@ -228,19 +282,31 @@ test("falls back to updateVariablesWith when persistence API is absent, script i
     },
     () => ({
       getCharacter: async () => ({
+        avatar: "Alice.png",
         extensions: { tavern_helper: { scripts: [{ type: "script", id: "cw-script", data: {} }], variables: {} } },
       }),
       replaceCharacter: async () => {
         throw new Error("edit 500");
       },
+      getCurrentCharacterId: () => "Alice.png",
     }),
   );
   await assert.rejects(() => failingHost.updateScriptVariables("cw-script", (vars) => ({ ...vars, x: 1 })), /edit 500/);
   await assert.rejects(() => failingHost.updateCharacterVariables((vars) => ({ ...vars, y: 1 })), /edit 500/);
 
-  // resolveCharacterPersistenceApi finds globals on root or root.TavernHelper.
+  // resolveCharacterPersistenceApi finds globals on root or root.TavernHelper and preserves version-detection getters.
   const fn = async () => ({});
-  assert.ok(resolveCharacterPersistenceApi({ getCharacter: fn, replaceCharacter: fn }));
-  assert.ok(resolveCharacterPersistenceApi({ TavernHelper: { getCharacter: fn, replaceCharacter: fn } }));
+  const idFn = () => "Alice.png";
+  const nameFn = () => "Alice";
+  const resolved = resolveCharacterPersistenceApi({
+    TavernHelper: {
+      getCharacter: fn,
+      replaceCharacter: fn,
+      getCurrentCharacterId: idFn,
+      getCurrentCharacterName: nameFn,
+    },
+  });
+  assert.equal(resolved?.getCurrentCharacterId, idFn);
+  assert.equal(resolved?.getCurrentCharacterName, nameFn);
   assert.equal(resolveCharacterPersistenceApi({}), undefined);
 });

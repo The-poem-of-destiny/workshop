@@ -15,7 +15,7 @@
 
 ## 背景与问题
 
-本地单测与 `workerd` E2E 使用内存桩与本地运行时，无法暴露真实 SillyTavern + JS-Slash-Runner（TavernHelper）宿主以及真实 Cloudflare 边缘环境中的四类隐蔽故障：
+本地单测与 `workerd` E2E 使用内存桩与本地运行时，无法暴露真实 SillyTavern + JS-Slash-Runner（TavernHelper）宿主以及真实 Cloudflare 边缘环境中的五类隐蔽故障：
 
 1. **跨世界书连续写入静默丢数**：TavernHelper 的 `updateWorldbookWith` 内部调用 SillyTavern `saveWorldInfo(name, data)`（默认 `immediately = false`），后者在所有世界书之间共享**单一全局防抖定时器**（约 2 秒）。在内存缓存更新后立即返回，未等待 `POST /api/worldinfo/edit` 完成。当旧版转换、跨书迁移或连续卸载在短时间内依次写入多本世界书时，后一本写入会取消前一本的防抖定时器，导致重载后前一本世界书的改动静默丢失。
 2. **边缘自动注入脚本与 CSP 冲突**：Cloudflare 边缘可能向 HTML 响应自动注入第三方脚本（如 Cloudflare Web Analytics beacon）。本地 `workerd` 不会触发边缘注入，若仅靠本地测试，生产/预发环境可能出现静默 CSP 报错或被拦截行为。
@@ -53,6 +53,6 @@
 
 ## 验收与验证要求
 
-- 单元测试：[`worldbook-host.test.mjs`](../../../apps/tavern-client/test/worldbook-host.test.mjs) 模拟 SillyTavern 单一全局防抖槽，验证连续跨书写入在无等待重载下全部落盘；[`client-assets.test.ts`](../../../apps/worker/test/client-assets.test.ts) 验证 `stable` 与 `staging` 来源的垫片均指向匹配频道。
+- 单元测试：[`worldbook-host.test.mjs`](../../../apps/tavern-client/test/worldbook-host.test.mjs) 模拟 SillyTavern 单一全局防抖槽，验证连续跨书写入在无等待重载下全部落盘；[`character-variables-host.test.mjs`](../../../apps/tavern-client/test/character-variables-host.test.mjs) 验证角色变量与脚本变量串行直写落盘、新旧版本 TavernHelper 目标兼容、无角色回退与错误传播；[`client-assets.test.ts`](../../../apps/worker/test/client-assets.test.ts) 验证 `stable` 与 `staging` 来源的垫片均指向匹配频道。
 - 真实宿主验证：在独立 `--dataRoot` 的 SillyTavern + TavernHelper 实例中，构建最新 `apps/tavern-client` bundle，对两本世界书执行连续 `cw:convert-legacy` 与跨书卸载且**不加任何人为等待**，刷新页面后确认两本世界书 100% 落盘且无复活条目。
 - 边缘验证：在真实 `staging` 域名核验 `/test-dist/CreativeWorkshop/index.js`、CSP 及控制台无未预期拦截。
