@@ -19,6 +19,8 @@ export interface RecommendationCandidate {
   updatedAt: string;
   downloads: number;
   likesDelta: number;
+  totalDownloads?: number;
+  totalLikes?: number;
   previousDownloads: number | null;
   estimatedOpportunity: number | null;
   contentChange?: { changedEntries: number; totalEntries: number; reportedAt: string } | null;
@@ -56,6 +58,10 @@ export interface RecommendationSelection {
 const DAY = 86_400_000;
 const clamp = (value: number, low = 0, high = 1): number => Math.min(high, Math.max(low, value));
 const nonnegative = (value: number): number => (Number.isFinite(value) ? Math.max(0, value) : 0);
+const cumulativeDownloads = (candidate: RecommendationCandidate): number =>
+  nonnegative(candidate.totalDownloads ?? candidate.downloads);
+const cumulativeLikes = (candidate: RecommendationCandidate): number =>
+  nonnegative(candidate.totalLikes ?? candidate.likesDelta);
 const age = (value: string, now: number): number => {
   const timestamp = Date.parse(value);
   return Number.isFinite(timestamp) ? Math.max(0, (now - timestamp) / DAY) : Number.POSITIVE_INFINITY;
@@ -125,11 +131,11 @@ function categoryStatistics(values: RecommendationCandidate[]) {
   }
   const percentiles = new Map<string, number>();
   for (const peers of categories.values()) {
-    peers.sort((left, right) => nonnegative(left.downloads) - nonnegative(right.downloads));
+    peers.sort((left, right) => cumulativeDownloads(left) - cumulativeDownloads(right));
     let firstEqual = 0;
     for (let index = 0; index < peers.length; index++) {
       const peer = peers[index]!;
-      if (index === 0 || nonnegative(peer.downloads) !== nonnegative(peers[index - 1]!.downloads)) firstEqual = index;
+      if (index === 0 || cumulativeDownloads(peer) !== cumulativeDownloads(peers[index - 1]!)) firstEqual = index;
       percentiles.set(peer.projectId, firstEqual / peers.length);
     }
   }
@@ -301,13 +307,14 @@ function computePoolBaseAndPressure(
   pool: RecommendationPool,
   freshness: number,
   downloads: number,
+  recentDownloads: number,
   trend: number,
   verified: number,
   exposurePressure: number | null,
 ): { base: number; pressureStrength: number } {
   if (pool === "recommended") return { base: freshness * 0.2 + verified * 0.15, pressureStrength: 0.15 };
   if (pool === "new") return { base: freshness * 0.7 + downloads * 0.1, pressureStrength: 0.1 };
-  if (pool === "hot") return { base: trend * 0.6 + downloads * 0.2, pressureStrength: 0.05 };
+  if (pool === "hot") return { base: trend * 0.6 + recentDownloads * 0.2, pressureStrength: 0.05 };
   if (pool === "verified") return { base: verified, pressureStrength: 0.2 };
   return {
     base: (1 - downloads) * 0.45 + (1 - (exposurePressure ?? 0.5)) * 0.3,
@@ -362,8 +369,9 @@ export function selectRecommendations(
     const peers = categories.get(candidate.projectType) ?? [];
     const percentile = percentiles.get(candidate.projectId) ?? 0;
     const categoryConfidence = peers.length / (peers.length + 10);
-    const downloads = clamp(Math.log1p(nonnegative(candidate.downloads)) / 12);
-    const likes = clamp(Math.log1p(nonnegative(candidate.likesDelta)) / 6);
+    const downloads = clamp(Math.log1p(cumulativeDownloads(candidate)) / 12);
+    const recentDownloads = clamp(Math.log1p(nonnegative(candidate.downloads)) / 12);
+    const likes = clamp(Math.log1p(cumulativeLikes(candidate)) / 6);
     const trend =
       candidate.previousDownloads === null
         ? 0
@@ -407,6 +415,7 @@ export function selectRecommendations(
       pool,
       freshness,
       downloads,
+      recentDownloads,
       trend,
       verified,
       exposurePressure,

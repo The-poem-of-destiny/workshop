@@ -230,7 +230,6 @@ function DiscoveryBrowser({
                   else buttons.current.delete(item.id);
                 }}
                 className="discovery-directory-item"
-                data-editorial={item.pool === "recommended" || undefined}
                 onClick={() => select(index)}
                 onKeyDown={(event) => {
                   const offset =

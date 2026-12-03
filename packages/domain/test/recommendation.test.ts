@@ -135,6 +135,44 @@ describe("bounded recommendation selection", () => {
     expect(creatorResult.contributions.endorsements).toBeGreaterThan(playerResult.contributions.endorsements);
   });
 
+  it("assigns verified pool from cumulative counts even when recent 7-day traffic is quiet, while keeping hot trend-based", () => {
+    const classic = {
+      ...candidate(0),
+      publishedAt: "2026-06-01T00:00:00Z",
+      totalDownloads: 1500,
+      totalLikes: 25,
+      downloads: 0,
+      likesDelta: 0,
+      previousDownloads: 0,
+    };
+    const trending = {
+      ...candidate(3),
+      publishedAt: "2026-08-01T00:00:00Z",
+      totalDownloads: 80,
+      totalLikes: 4,
+      downloads: 40,
+      likesDelta: 2,
+      previousDownloads: 5,
+    };
+    const niche = {
+      ...candidate(6),
+      publishedAt: "2026-08-01T00:00:00Z",
+      totalDownloads: 15,
+      totalLikes: 1,
+      downloads: 0,
+      likesDelta: 0,
+      previousDownloads: 0,
+    };
+    const results = selectRecommendations([classic, trending, niche], {
+      ...options,
+      limit: 3,
+      budget: { recommended: 1, verified: 1, hot: 1, new: 1, underexposed: 1 },
+    });
+    expect(results.find((item) => item.projectId === "p0")?.pool).toBe("verified");
+    expect(results.find((item) => item.projectId === "p3")?.pool).toBe("hot");
+    expect(results.find((item) => item.projectId === "p6")?.pool).toBe("underexposed");
+  });
+
   it("uses known opportunity to bound category scarcity and reduce repeat allocation", () => {
     const common = { ...candidate(0), projectType: "common", estimatedOpportunity: 1000 };
     const scarce = { ...candidate(3), projectType: "scarce", estimatedOpportunity: 0 };
