@@ -291,12 +291,7 @@ function DiscoveryBrowser({
             data-editorial={item.pool === "recommended" || undefined}
             onClick={() => select(index)}
             onKeyDown={(event) => {
-              const offset =
-                event.key === "ArrowDown" || event.key === "ArrowRight"
-                  ? 1
-                  : event.key === "ArrowUp" || event.key === "ArrowLeft"
-                    ? -1
-                    : 0;
+              const offset = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
               if (offset || event.key === "Home" || event.key === "End") {
                 event.preventDefault();
                 select(event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : index + offset, true);
