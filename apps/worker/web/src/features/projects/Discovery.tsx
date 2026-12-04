@@ -305,7 +305,7 @@ function DiscoveryBrowser({
                 </span>
                 <span>{project.author.name}</span>
               </p>
-              <p className="discovery-description">{excerpt(project.description, 170)}</p>
+              <p className="discovery-description">{excerpt(project.description, 240)}</p>
               <DiscoveryRecommendations key={project.id} recommendations={project.recommendations} />
             </div>
           </div>
