@@ -19,7 +19,7 @@
 .member-row strong {
   display: block;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--fs-compact);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -27,7 +27,7 @@
   display: block;
   margin-top: 2px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--fs-xs);
 }
 .member-row select {
   width: auto;
@@ -52,14 +52,14 @@
 .audit-list small {
   margin-top: 3px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--fs-xs);
 }
 .audit-list pre {
   max-height: 140px;
   margin: 6px 0 0;
   overflow: auto;
   color: #bbb9b4;
-  font-size: 10px;
+  font-size: var(--fs-xs);
 }
 .audit-event-heading {
   display: flex;
@@ -70,13 +70,13 @@
 .audit-event-heading time {
   flex: 0 0 auto;
   color: var(--dim);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   white-space: nowrap;
 }
 .audit-reason {
   margin: 6px 0 0;
   color: #d9c8a8;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -85,7 +85,7 @@
 }
 .audit-event summary {
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   cursor: pointer;
 }
 .audit-event summary:hover {
@@ -112,7 +112,7 @@
 .recommendation-main strong {
   display: block;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--fs-compact);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -120,12 +120,12 @@
   display: block;
   margin-top: 2px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--fs-xs);
 }
 .recommendation-main p {
   margin: 6px 0 0;
   color: #c8c7c3;
-  font-size: 12px;
+  font-size: var(--fs-compact);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -141,7 +141,7 @@
   border-radius: 5px;
   background: #212226;
   color: #dddcd8;
-  font-size: 12px;
+  font-size: var(--fs-compact);
   cursor: pointer;
 }
 .recommendation-actions button:hover {
@@ -198,7 +198,7 @@
 
 .management-index-links > button > span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-compact);
   line-height: 1.6;
 }
 
@@ -213,7 +213,7 @@
 
 .management-task-heading h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--fs-md);
 }
 
 .management-task-heading .hint {

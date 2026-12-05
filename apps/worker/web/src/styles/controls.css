@@ -13,13 +13,13 @@
 .sorts button {
   display: inline-flex;
   align-items: center;
-  height: var(--toolbar-control-height);
-  padding: 0 9px;
+  min-height: var(--toolbar-control-height);
+  padding: 4px 10px;
   border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .list-range {
   margin: 8px 0;
@@ -28,13 +28,13 @@
 .button-row button,
 .actions button,
 .file-button {
-  min-height: 33px;
-  padding: 6px 10px;
+  min-height: 2.25rem;
+  padding: 6px 12px;
   border: 1px solid var(--border-strong);
   border-radius: 5px;
   background: #212226;
   color: #dddcd8;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .sorts button:hover {
   background: rgba(255, 255, 255, 0.045);
@@ -65,8 +65,8 @@
   gap: 10px;
   padding: 14px 20px 0;
   color: var(--muted);
-  font-size: 14px;
-  line-height: 1.6;
+  font-size: var(--fs-base);
+  line-height: var(--leading-body);
 }
 .confirm-dialog-body textarea {
   width: 100%;
@@ -85,13 +85,13 @@
 }
 /* biome-ignore lint/style/noDescendingSpecificity: Confirmation actions render in dialogs, not inside the catalogue .sorts navigation. */
 .confirm-dialog-actions button {
-  min-height: 36px;
+  min-height: 2.35rem;
   padding: 6px 14px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   background: var(--surface-muted);
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-sm);
 }
 .confirm-dialog-actions .confirm-primary {
   border-color: var(--accent-strong);

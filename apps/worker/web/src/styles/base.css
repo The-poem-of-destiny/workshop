@@ -21,25 +21,40 @@
     sans-serif;
   color: #f0efe9;
   background: #111318;
-  font-size: 15px;
-  line-height: 1.55;
+  font-size: 100%;
+  line-height: 1.6;
+  --fs-xs: 0.75rem;
+  --fs-compact: 0.8125rem;
+  --fs-sm: 0.875rem;
+  --fs-base: 1rem;
+  --fs-md: 1.125rem;
+  --fs-lg: 1.375rem;
+  --fs-xl: 1.625rem;
+  --leading-body: 1.6;
+  --leading-tight: 1.32;
   --bg: #111318;
   --surface: #181b22;
   --surface-raised: #212530;
   --surface-muted: #14171e;
   --text: #f0efe9;
   --muted: #b8b5ad;
-  --dim: #8b8880;
+  --dim: #96938b;
   --accent: #cfa96e;
   --accent-strong: #e8cb99;
   --border: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.14);
   --danger: #e88982;
   --warning: #e2ba68;
-  --header-height: 68px;
-  --header-control-height: 36px;
-  --toolbar-control-height: 32px;
-  --sidebar-width: 252px;
+  --header-height: 72px;
+  --header-control-height: 2.5rem;
+  --toolbar-control-height: 2.25rem;
+  --sidebar-width: 272px;
+}
+
+@media (min-width: 1560px) {
+  :root {
+    font-size: 106.25%;
+  }
 }
 
 * {

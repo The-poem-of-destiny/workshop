@@ -23,7 +23,7 @@
   border-radius: 6px;
   background: var(--surface-raised);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   flex: none;
 }
 
@@ -40,13 +40,13 @@
   gap: 5px;
   flex: none;
   margin-left: auto;
-  height: 34px;
+  min-height: 2.25rem;
   padding: 0 10px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   background: var(--surface-raised);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-compact);
   line-height: 1;
 }
 
@@ -71,7 +71,7 @@
 .detail-header h2 {
   margin: 0;
   min-width: 0;
-  font-size: 18px;
+  font-size: var(--fs-md);
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -155,7 +155,7 @@
   padding: 20px;
   place-items: center;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--fs-sm);
   line-height: 1.7;
   text-align: center;
   white-space: pre-wrap;
@@ -181,7 +181,7 @@
   border: 1px solid var(--border);
   border-radius: 5px;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-compact);
 }
 
 .media-status svg,
@@ -260,7 +260,7 @@
 
 .thumbnail-failed {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .summary-rail {
@@ -297,7 +297,7 @@
 .rail-tavern-tip {
   margin: 0;
   color: var(--accent-strong);
-  font-size: 13px;
+  font-size: var(--fs-compact);
   line-height: 1.5;
 }
 
@@ -324,19 +324,19 @@
   border-radius: 6px;
   background: var(--surface-raised);
   color: var(--text);
-  font-size: 12.5px;
+  font-size: var(--fs-compact);
 }
 
 .detail-section h3 {
   margin: 0;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--fs-base);
 }
 
 .hint {
   margin: 0;
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--fs-sm);
   line-height: 1.55;
 }
 
@@ -352,7 +352,7 @@
   gap: 4px 12px;
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-compact);
 }
 
 .rail-version:empty {
@@ -386,19 +386,19 @@
   align-items: center;
   gap: 5px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-compact);
 }
 
 .rail-facts dd {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-compact);
 }
 
 .rail-dates {
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.5;
 }
 
@@ -411,7 +411,7 @@
   border: 0;
   background: transparent;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-sm);
 }
 
 .detail .author.link:hover {
@@ -434,7 +434,7 @@
   place-items: center;
   background: var(--border);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-compact);
 }
 
 .reading-column {
@@ -449,14 +449,14 @@
 .detail-description {
   margin: 0;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--fs-base);
   line-height: 1.75;
 }
 
 .detail-description-empty {
   margin: 0;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--fs-sm);
   line-height: 1.75;
 }
 
@@ -477,7 +477,7 @@
 .detail-section p {
   margin: 0;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--fs-sm);
   line-height: 1.8;
   white-space: pre-wrap;
 }
@@ -502,7 +502,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 13px;
+  font-size: var(--fs-compact);
   line-height: 1.7;
 }
 
@@ -513,7 +513,7 @@
 
 .detail-suggest-reason {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .installed {
@@ -522,7 +522,7 @@
   border-left: 2px solid var(--accent);
   background: rgba(190, 164, 125, 0.08);
   color: #ddcfb9;
-  font-size: 13px;
+  font-size: var(--fs-compact);
   line-height: 1.55;
 }
 
@@ -542,7 +542,7 @@
   gap: 6px;
   padding: 6px 10px;
   border-radius: 5px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .secondary-link {
@@ -554,7 +554,7 @@
 .detail-state {
   margin: 0 0 14px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-compact);
 }
 
 .detail-state-error {
@@ -588,7 +588,7 @@
 }
 .detail-section .preview-revision {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .preview-tabs {
@@ -602,7 +602,7 @@
   padding: 7px 9px;
   border-bottom: 2px solid transparent;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .preview-tabs button.is-active {
@@ -617,7 +617,7 @@
   border-radius: 6px;
   background: var(--surface);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 .preview-open-btn:hover {
   border-color: var(--accent);
@@ -626,7 +626,7 @@
 
 .preview-browser {
   display: grid;
-  grid-template-columns: minmax(210px, 260px) minmax(0, 1fr);
+  grid-template-columns: minmax(228px, 276px) minmax(0, 1fr);
   gap: 12px;
   align-items: stretch;
   height: clamp(540px, 76dvh, 880px);
@@ -661,18 +661,18 @@
   border-radius: 6px;
   background: var(--surface);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-compact);
 }
 
 .preview-sort-select {
   width: 100%;
-  height: 30px;
+  min-height: 2rem;
   padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-compact);
 }
 
 .preview-entry-list {
@@ -712,13 +712,13 @@
 
 .preview-entry-list strong {
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-sm);
 }
 
 .preview-entry-list span {
   margin-top: 3px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .preview-content {
@@ -736,7 +736,7 @@
 .preview-content h4 {
   margin: 0 0 4px;
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--fs-base);
   overflow-wrap: anywhere;
 }
 
@@ -748,7 +748,7 @@
   overflow: auto;
   color: #e4e2dc;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--fs-sm);
   line-height: 1.74;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -758,7 +758,7 @@
   padding: 0.5px 4px;
   border-radius: 4px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
+  font-size: var(--fs-compact);
   line-height: 1.45;
   vertical-align: baseline;
 }
@@ -783,7 +783,7 @@
   margin: 0;
   padding: 12px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-compact);
 }
 
 @media (max-width: 900px) {
@@ -853,7 +853,7 @@
   border: 0;
   background: transparent;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-compact);
   font-weight: 600;
   text-align: left;
 }
@@ -871,7 +871,7 @@
 
 .rail-collections-count {
   color: var(--dim);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -933,7 +933,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--text);
 }
@@ -948,7 +948,7 @@
   gap: 2px;
   flex: none;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -964,7 +964,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--dim);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.45;
 }
 
@@ -986,7 +986,7 @@
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.04);
   color: #cfccc4;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
@@ -1035,7 +1035,7 @@ button.detail-badge:hover {
 
 .detail-included-types > span:first-child {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .detail-tags {
@@ -1053,7 +1053,7 @@ button.detail-badge:hover {
   border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
@@ -1081,7 +1081,7 @@ button.detail-badge:hover {
 .rating-block h4 {
   margin: 0;
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-compact);
   font-weight: 600;
 }
 
@@ -1092,7 +1092,7 @@ button.detail-badge:hover {
   border-radius: 4px;
   background: rgba(207, 169, 110, 0.08);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-compact);
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1136,7 +1136,7 @@ button.detail-badge:hover {
 .rating-summary {
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .rating-comment {
@@ -1149,7 +1149,7 @@ button.detail-badge:hover {
 /* biome-ignore lint/style/noDescendingSpecificity: Rating labels live in the summary rail, outside the taxonomy strip; the included-types first-child label cannot be a rating-comment child. */
 .rating-comment > span {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--fs-compact);
   line-height: 1.4;
 }
 
@@ -1161,7 +1161,7 @@ button.detail-badge:hover {
   border-radius: 6px;
   background: var(--surface-raised);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-compact);
   line-height: 1.55;
   resize: vertical;
 }
@@ -1174,7 +1174,7 @@ button.detail-badge:hover {
   border-radius: 6px;
   background: var(--surface-raised);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--fs-compact);
 }
 
 /* Preview entry navigation */
@@ -1198,7 +1198,7 @@ button.detail-badge:hover {
   border: 1px solid var(--border);
   border-radius: 5px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-compact);
 }
 
 .preview-back svg {
@@ -1210,7 +1210,7 @@ button.detail-badge:hover {
 .markdown {
   min-width: 0;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--fs-sm);
   line-height: 1.8;
   overflow-wrap: anywhere;
 }
@@ -1258,15 +1258,15 @@ button.detail-badge:hover {
 }
 
 .markdown .md-heading-1 {
-  font-size: 17px;
+  font-size: var(--fs-md);
 }
 
 .markdown .md-heading-2 {
-  font-size: 15px;
+  font-size: var(--fs-base);
 }
 
 .markdown .md-heading-3 {
-  font-size: 14px;
+  font-size: var(--fs-sm);
 }
 
 .markdown .md-inline-code {
@@ -1288,7 +1288,7 @@ button.detail-badge:hover {
 
 .markdown .md-code-block code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12.5px;
+  font-size: var(--fs-compact);
   line-height: 1.7;
   white-space: pre;
 }
@@ -1310,7 +1310,7 @@ button.detail-badge:hover {
 
 .detail-section .detail-description {
   color: var(--text);
-  font-size: 16.5px;
+  font-size: var(--fs-base);
 }
 
 .detail-section .detail-description p,
@@ -1349,7 +1349,7 @@ button.detail-badge:hover {
   border-radius: 999px;
   background: rgba(200, 174, 130, 0.12);
   color: var(--accent-strong);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 .detail-collection-badge:hover {
   background: rgba(200, 174, 130, 0.22);

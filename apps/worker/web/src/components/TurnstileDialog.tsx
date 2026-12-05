@@ -117,7 +117,15 @@ export function TurnstileDialog() {
         >
           <div ref={containerRef} />
           {error ? (
-            <p style={{ margin: 0, color: "var(--danger)", fontSize: "13px", textAlign: "center", lineHeight: 1.5 }}>
+            <p
+              style={{
+                margin: 0,
+                color: "var(--danger)",
+                fontSize: "var(--fs-sm)",
+                textAlign: "center",
+                lineHeight: 1.5,
+              }}
+            >
               {error}
             </p>
           ) : null}
