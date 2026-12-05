@@ -51,16 +51,16 @@ export function ProjectExperienceNotes({
     data?.versions.find((version) => version.projectVersionId === selectedVersionId) ??
     data?.versions.find((version) => version.isCurrent);
   return (
-    <section className="rail-section rating-block" aria-label="我的版本体验备忘">
-      <h4>我的版本体验备忘</h4>
+    <section className="rail-section rating-block" aria-label="我的评分">
+      <h4>我的评分</h4>
       <p className="hint">仅自己可见的游玩笔记，按版本独立保存。</p>
       {!loggedIn ? (
         <button type="button" className="rail-subtle-btn" onClick={onLogin}>
-          登录后记录备忘
+          登录后评分
         </button>
       ) : failed ? (
         <div className="detail-state detail-state-error" role="alert">
-          <p>备忘加载失败。</p>
+          <p>评分加载失败。</p>
           <button type="button" onClick={() => setReload((value) => value + 1)}>
             <RefreshCcw aria-hidden="true" />
             重试
@@ -68,14 +68,14 @@ export function ProjectExperienceNotes({
         </div>
       ) : !data || completedReload !== reload ? (
         <p className="hint" role="status">
-          正在加载备忘…
+          正在加载评分…
         </p>
       ) : (
         <>
           <label className="rating-comment">
-            <span>查看版本备忘</span>
+            <span>查看版本评分</span>
             <select
-              aria-label="查看版本备忘"
+              aria-label="查看版本评分"
               value={selected?.projectVersionId ?? ""}
               disabled={saving}
               onChange={(event) => setSelectedVersionId(event.target.value)}
@@ -199,11 +199,11 @@ function VersionNoteEditor({
       </label>
       <div className="actions">
         <button type="button" className="primary" disabled={rating === null || saving} onClick={() => save(false)}>
-          {saving ? "保存中…" : "保存本版备忘"}
+          {saving ? "保存中…" : "保存评分"}
         </button>
         {version.note ? (
           <button type="button" disabled={saving} onClick={() => save(true)}>
-            删除本版备忘
+            删除评分
           </button>
         ) : null}
       </div>
