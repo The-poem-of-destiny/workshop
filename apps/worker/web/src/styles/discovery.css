@@ -1,3 +1,19 @@
+@keyframes discovery-stage-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes discovery-tint-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.72;
+  }
+}
 .discovery {
   container-type: inline-size;
   container-name: discovery;
@@ -36,6 +52,7 @@
   transform: scale(4.4);
   filter: blur(10px) saturate(1.28) brightness(1.06);
   opacity: 0.72;
+  animation: discovery-tint-in 180ms ease-out;
 }
 .discovery-tint::after {
   content: "";
@@ -106,6 +123,10 @@
   border-radius: 5px;
   background: rgba(255, 255, 255, 0.03);
   color: var(--muted);
+  transition:
+    border-color 150ms ease,
+    color 150ms ease,
+    background-color 150ms ease;
 }
 .discovery-navigation svg {
   width: 14px;
@@ -124,6 +145,7 @@
   gap: 22px;
   align-items: stretch;
   min-width: 0;
+  animation: discovery-stage-in 170ms ease-out;
 }
 .discovery-visual {
   display: flex;
@@ -459,10 +481,88 @@
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
 }
 .discovery-detail-button:hover {
   background: rgba(207, 169, 110, 0.22);
   border-color: var(--accent-strong);
+}
+.discovery-directory-shell {
+  position: relative;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  min-width: 0;
+}
+.discovery-directory-shell::before,
+.discovery-directory-shell::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 2px;
+  width: 44px;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+.discovery-directory-shell::before {
+  left: 0;
+  background: linear-gradient(90deg, rgba(17, 20, 28, 0.9) 0%, rgba(17, 20, 28, 0.45) 55%, transparent 100%);
+}
+.discovery-directory-shell::after {
+  right: 0;
+  background: linear-gradient(270deg, rgba(17, 20, 28, 0.9) 0%, rgba(17, 20, 28, 0.45) 55%, transparent 100%);
+}
+.discovery-directory-shell[data-can-scroll-left="true"]::before,
+.discovery-directory-shell[data-can-scroll-right="true"]::after {
+  opacity: 1;
+}
+.discovery-directory-nav {
+  position: absolute;
+  top: calc(50% + 3px);
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(18, 21, 29, 0.82);
+  backdrop-filter: blur(6px);
+  color: var(--text);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.36);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%);
+  transition:
+    opacity 160ms ease,
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+.discovery-directory-nav.is-prev {
+  left: 4px;
+}
+.discovery-directory-nav.is-next {
+  right: 4px;
+}
+.discovery-directory-nav svg {
+  width: 15px;
+  height: 15px;
+}
+.discovery-directory-shell[data-can-scroll-left="true"] .discovery-directory-nav.is-prev,
+.discovery-directory-shell[data-can-scroll-right="true"] .discovery-directory-nav.is-next {
+  opacity: 0.92;
+  pointer-events: auto;
+}
+.discovery-directory-nav:hover:not(:disabled) {
+  opacity: 1;
+  border-color: rgba(207, 169, 110, 0.55);
+  background: rgba(24, 28, 38, 0.94);
+  color: var(--accent-strong);
 }
 .discovery-directory {
   display: flex;
@@ -471,10 +571,9 @@
   overflow-x: auto;
   overflow-y: hidden;
   padding: 8px 0 2px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
 }
 .discovery-directory-item {
   display: flex;
@@ -490,6 +589,11 @@
   color: var(--muted);
   text-align: left;
   cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease;
 }
 .discovery-directory-item:hover {
   background: rgba(255, 255, 255, 0.055);
@@ -585,6 +689,13 @@
     max-height: 76px;
     font-size: 12.5px;
     line-height: 1.52;
+  }
+  .discovery-directory-shell::before,
+  .discovery-directory-shell::after {
+    width: 28px;
+  }
+  .discovery-directory-nav {
+    display: none;
   }
   .discovery-directory {
     scrollbar-width: none;
