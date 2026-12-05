@@ -88,7 +88,7 @@
   margin-left: auto;
   text-align: right;
   color: #e8cb99;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 560;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -112,7 +112,7 @@
     rgba(24, 27, 35, 0.96) 100%
   );
   color: #f2f0eb;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
   pointer-events: none;
 }
@@ -158,10 +158,10 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 22px;
-  padding: 0 7px;
+  min-height: 1.45rem;
+  padding: 2px 8px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 620;
   letter-spacing: 0.02em;
   pointer-events: none;
@@ -197,6 +197,22 @@
   background: #f5b951;
   box-shadow: 0 0 8px rgba(245, 185, 81, 0.8);
 }
+.card-editorial-badge {
+  position: absolute;
+  z-index: 2;
+  top: 6px;
+  right: 36px;
+  padding: 2px 8px;
+  border: 1px solid rgba(207, 169, 110, 0.52);
+  border-radius: 6px;
+  background: rgba(20, 17, 12, 0.88);
+  color: var(--accent-strong);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
 .card-cover-button {
   display: block;
   width: 100%;
@@ -217,7 +233,7 @@
   place-items: center;
   overflow: hidden;
   color: var(--dim);
-  font-size: 12px;
+  font-size: var(--fs-compact);
 }
 .cover img {
   width: 100%;
@@ -272,7 +288,7 @@
   min-width: 0;
   flex: 1;
   margin: 0;
-  font-size: 15.5px;
+  font-size: var(--fs-base);
   font-weight: 660;
   line-height: 1.36;
 }
@@ -307,7 +323,7 @@
   gap: 3.5px;
   flex: none;
   color: var(--dim);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -363,7 +379,7 @@
   top: 30px;
   right: 0;
   display: flex;
-  width: 132px;
+  min-width: 148px;
   flex-direction: column;
   padding: 4px;
   border: 1px solid var(--border-strong);
@@ -374,15 +390,16 @@
 .card-more-actions button,
 .card-more-actions a {
   display: block;
-  min-height: 36px;
+  min-height: 2.35rem;
   padding: 8px 10px;
   border: 0;
   border-radius: 4px;
   background: none;
   color: inherit;
-  font-size: 12.5px;
+  font-size: var(--fs-compact);
   text-align: left;
   text-decoration: none;
+  white-space: nowrap;
 }
 .card-more-actions button:hover,
 .card-more-actions a:hover {
@@ -395,7 +412,7 @@
   gap: 6px;
   margin: 0;
   color: #ccc9c1;
-  font-size: 12.5px;
+  font-size: var(--fs-compact);
 }
 .byline-button {
   max-width: 100%;
@@ -442,7 +459,7 @@
 .list-range,
 .status {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.55;
 }
 .card .meta {
@@ -450,15 +467,15 @@
 }
 .card-note {
   display: -webkit-box;
-  min-height: 38px;
+  min-height: calc(3 * 1.48em);
   margin: 0;
   overflow: hidden;
   color: #b9b6ae;
-  font-size: 13px;
-  line-height: 19px;
+  font-size: var(--fs-sm);
+  line-height: 1.48;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
 }
 .project-card--cards .card-footer {
   margin: 0;
@@ -476,7 +493,7 @@
   flex-wrap: wrap;
   gap: 6px 10px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-compact);
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
 }
@@ -493,6 +510,7 @@
   display: inline-flex;
   align-items: center;
   gap: 3.5px;
+  white-space: nowrap;
 }
 .card-signals svg {
   width: 13px;
@@ -524,7 +542,7 @@
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.06);
   color: #c2bfb7;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   line-height: 1.45;
 }
 .card .tags {
@@ -532,10 +550,7 @@
   overflow: hidden;
 }
 .card .tags span {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: none;
   white-space: nowrap;
 }
 .project-type-tag {
@@ -579,10 +594,14 @@
 }
 
 @container (max-width: 245px) {
+  .catalogue-grid:not(.catalogue-list) .project-card--cards .card-media:has(.card-install-badge) .card-editorial-badge {
+    top: 36px;
+    right: 6px;
+  }
   .catalogue-grid:not(.catalogue-list) .project-card--cards .card-content-counts {
     gap: 6px;
     padding: 18px 8px 4px;
-    font-size: 10.5px;
+    font-size: var(--fs-xs);
   }
   .catalogue-grid:not(.catalogue-list) .project-card--cards .card-body {
     gap: 4.5px;
@@ -590,16 +609,16 @@
   }
   .catalogue-grid:not(.catalogue-list) .project-card--cards h3 {
     min-height: 2.64em;
-    font-size: 13.5px;
+    font-size: var(--fs-sm);
     line-height: 1.32;
   }
   .catalogue-grid:not(.catalogue-list) .project-card--cards .byline {
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     gap: 4px;
   }
   .catalogue-grid:not(.catalogue-list) .project-card--cards .card-date-chip {
     gap: 2.5px;
-    font-size: 10.5px;
+    font-size: var(--fs-xs);
   }
   .catalogue-grid:not(.catalogue-list) .project-card--cards .card-date-chip .card-date-icon {
     width: 11px;
@@ -612,9 +631,9 @@
     display: inline;
   }
   .catalogue-grid:not(.catalogue-list) .project-card--cards .card-note {
-    min-height: 17px;
-    font-size: 11.5px;
-    line-height: 17px;
+    min-height: 1.4em;
+    font-size: var(--fs-xs);
+    line-height: 1.4;
     -webkit-line-clamp: 1;
   }
   .catalogue-grid:not(.catalogue-list) .project-card--cards .tags {
@@ -623,7 +642,7 @@
   .catalogue-grid:not(.catalogue-list) .project-card--cards .tags span {
     min-width: 34px;
     padding: 1.5px 5.5px;
-    font-size: 10.5px;
+    font-size: var(--fs-xs);
   }
   .catalogue-grid:not(.catalogue-list) .project-card--cards .tags > span:nth-child(n + 4) {
     display: none;
@@ -632,11 +651,13 @@
     padding: 3px 9px 8px;
   }
   .catalogue-grid:not(.catalogue-list) .project-card--cards .card-signals {
-    gap: 4px;
+    flex-wrap: wrap;
+    gap: 3px 6px;
   }
   .catalogue-grid:not(.catalogue-list) .project-card--cards .card-stat-group {
-    gap: 5.5px;
-    font-size: 10.5px;
+    flex-wrap: wrap;
+    gap: 2px 6px;
+    font-size: var(--fs-xs);
   }
   .catalogue-grid:not(.catalogue-list) .project-card--cards .card-stat-group svg {
     width: 11.5px;

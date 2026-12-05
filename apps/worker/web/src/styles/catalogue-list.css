@@ -22,13 +22,13 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: var(--toolbar-control-height);
-  padding: 0 10px;
+  min-height: var(--toolbar-control-height);
+  padding: 4px 10px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.03);
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--fs-compact);
   white-space: nowrap;
 }
 .sidebar-expand-btn:hover,
@@ -46,8 +46,8 @@
 .period-select,
 .pagination select {
   appearance: none;
-  height: var(--toolbar-control-height);
-  padding: 0 26px 0 10px;
+  min-height: var(--toolbar-control-height);
+  padding: 4px 26px 4px 10px;
   border: 1px solid rgba(207, 169, 110, 0.28);
   border-radius: 6px;
   background:
@@ -55,8 +55,8 @@
     no-repeat right 8px center,
     rgba(207, 169, 110, 0.08);
   color: #e2d1b3;
-  font-size: 12px;
-  line-height: 1;
+  font-size: var(--fs-compact);
+  line-height: 1.2;
   cursor: pointer;
 }
 .pagination select {
@@ -110,7 +110,7 @@
   flex-wrap: wrap;
   padding: 18px 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 .pagination label {
   display: flex;
@@ -181,7 +181,7 @@
 .project-card--list h3 {
   flex: 0 1 auto;
   min-height: 0;
-  font-size: 16.5px;
+  font-size: var(--fs-base);
 }
 .project-card--list .card-title {
   min-height: 0;
@@ -193,7 +193,7 @@
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.05);
   color: var(--dim);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 .project-card--list .card-meta-row {
@@ -211,8 +211,8 @@
 .project-card--list .list-note {
   min-height: 0;
   -webkit-line-clamp: 2;
-  font-size: 13px;
-  line-height: 1.48;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
   color: var(--muted);
 }
 .project-card--list .card-footer {
@@ -232,11 +232,11 @@
   flex-wrap: nowrap;
   justify-content: flex-end;
   gap: 14px;
-  font-size: 12px;
+  font-size: var(--fs-compact);
 }
 .project-card--list .list-entry-counts {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-compact);
   white-space: nowrap;
 }
 .project-card--list .card-stat-group {
@@ -308,8 +308,8 @@
     gap: 6px;
   }
   .period-select {
-    padding: 0 22px 0 8px;
-    font-size: 11.5px;
+    padding: 4px 22px 4px 8px;
+    font-size: var(--fs-xs);
     margin-left: auto;
   }
   .grid.catalogue-list {
@@ -332,7 +332,7 @@
     padding: 9px 11px 3px 0;
   }
   .project-card--list h3 {
-    font-size: 13.5px;
+    font-size: var(--fs-sm);
   }
   .project-card--list .list-inline-tags,
   .project-card--list .list-version-pill,
@@ -342,34 +342,35 @@
   }
   .project-card--list .list-note {
     -webkit-line-clamp: 1;
-    font-size: 11.5px;
-    line-height: 1.38;
+    font-size: var(--fs-xs);
+    line-height: 1.4;
   }
   .project-card--list .card-footer {
     grid-column: 2;
     grid-row: 2;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     justify-content: space-between;
-    gap: 8px;
+    gap: 4px 8px;
     padding: 2px 11px 9px 0;
   }
   .project-card--list .card-signals {
-    gap: 10px;
-    font-size: 11px;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    font-size: var(--fs-xs);
   }
   .project-card--list .list-entry-counts {
-    font-size: 10.5px;
+    font-size: var(--fs-xs);
   }
   .project-card--list .card-stat-group {
     flex: none;
-    gap: 7px;
+    gap: 6px;
   }
   .project-card--list .list-dates-row {
     flex: none;
     gap: 6px;
   }
   .project-card--list .list-date-item {
-    font-size: 10.5px;
+    font-size: var(--fs-xs);
     gap: 2.5px;
   }
   .project-card--list .list-dates-row .list-date-item:last-child {

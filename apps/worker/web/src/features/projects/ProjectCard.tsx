@@ -60,6 +60,36 @@ function CardStatGroup({ counts }: { counts: ProjectSummary["counts"] }) {
   );
 }
 
+function CardContentCounts({ project }: { project: ProjectSummary }) {
+  const versionText = [
+    project.schemaVersion ? `适配 ${project.schemaVersion}` : "",
+    project.versionLabel ? `v${project.versionLabel.replace(/^v/i, "")}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <div className="card-content-counts">
+      <span className="card-count-item">
+        <BookOpen className="card-count-icon" aria-hidden="true" />
+        世界书 {project.entries.worldbook}
+      </span>
+      {project.entries.regex > 0 ? (
+        <span className="card-count-item">
+          <Code2 className="card-count-icon" aria-hidden="true" />
+          正则 {project.entries.regex}
+        </span>
+      ) : null}
+      {project.entries.start > 0 ? (
+        <span className="card-count-item">
+          <Compass className="card-count-icon" aria-hidden="true" />
+          开局 {project.entries.start}
+        </span>
+      ) : null}
+      <span className="card-version">{versionText}</span>
+    </div>
+  );
+}
+
 export const ProjectCard = memo(function ProjectCard({
   project,
   onOpen,
@@ -294,32 +324,11 @@ export const ProjectCard = memo(function ProjectCard({
             <span className="sr-only">已订阅</span>
           </span>
         ) : null}
-        {layout === "cards" ? moreMenu : null}
-        {layout === "cards" ? (
-          <div className="card-content-counts">
-            <span className="card-count-item">
-              <BookOpen className="card-count-icon" aria-hidden="true" />
-              世界书 {project.entries.worldbook}
-            </span>
-            {project.entries.regex > 0 ? (
-              <span className="card-count-item">
-                <Code2 className="card-count-icon" aria-hidden="true" />
-                正则 {project.entries.regex}
-              </span>
-            ) : null}
-            {project.entries.start > 0 ? (
-              <span className="card-count-item">
-                <Compass className="card-count-icon" aria-hidden="true" />
-                开局 {project.entries.start}
-              </span>
-            ) : null}
-            <span className="card-version">
-              {project.schemaVersion ? `适配 ${project.schemaVersion}` : ""}
-              {project.schemaVersion && project.versionLabel ? " · " : ""}
-              {project.versionLabel ? `v${project.versionLabel.replace(/^v/i, "")}` : ""}
-            </span>
-          </div>
+        {layout === "cards" && project.editorialRecommended ? (
+          <span className="card-editorial-badge">编辑推荐</span>
         ) : null}
+        {layout === "cards" ? moreMenu : null}
+        {layout === "cards" ? <CardContentCounts project={project} /> : null}
       </div>
       {layout === "cards" && hasCover ? (
         <div className="card-tint" aria-hidden="true">
@@ -339,7 +348,7 @@ export const ProjectCard = memo(function ProjectCard({
               {project.title}
             </button>
           </h3>
-          {project.editorialRecommended ? <span className="discovery-type">编辑推荐</span> : null}
+          {layout === "list" && project.editorialRecommended ? <span className="discovery-type">编辑推荐</span> : null}
           {layout === "list" && project.versionLabel ? (
             <span className="list-version-pill">v{project.versionLabel.replace(/^v/i, "")}</span>
           ) : null}

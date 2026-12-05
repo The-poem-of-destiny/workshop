@@ -36,12 +36,12 @@
 .policy-clause h4 {
   margin: 0 0 3px;
   color: var(--accent-strong);
-  font-size: 13.5px;
+  font-size: var(--fs-sm);
 }
 .policy-clause p {
   margin: 0;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--fs-compact);
   line-height: 1.58;
 }
 .policy-quiz {
@@ -59,7 +59,7 @@
   border: 1px solid rgba(207, 169, 110, 0.4);
   border-radius: 8px;
   background: rgba(207, 169, 110, 0.1);
-  font-size: 13.5px;
+  font-size: var(--fs-sm);
   font-weight: 560;
   cursor: pointer;
 }
@@ -77,7 +77,7 @@
 .policy-questions-lead {
   margin: 0;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--fs-compact);
 }
 .policy-question {
   margin: 0;
@@ -94,7 +94,7 @@
   padding: 0;
   margin-bottom: 6px;
   color: var(--text);
-  font-size: 13.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 .policy-options {
@@ -110,7 +110,7 @@
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.02);
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--fs-compact);
   line-height: 1.5;
   cursor: pointer;
 }
@@ -137,7 +137,7 @@
   gap: 6px;
   margin: 8px 0 0;
   color: var(--danger);
-  font-size: 13px;
+  font-size: var(--fs-compact);
 }
 .policy-accepted-note {
   display: flex;
@@ -145,7 +145,7 @@
   gap: 8px;
   margin: 0;
   color: #a5ddc4;
-  font-size: 13px;
+  font-size: var(--fs-compact);
 }
 .policy-dialog-actions,
 .faq-dialog-footer {
@@ -168,7 +168,7 @@
   border: 0;
   background: transparent;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-compact);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -188,7 +188,7 @@
   border-radius: 8px;
   background: #4752c4;
   color: #fff;
-  font-size: 14px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   text-decoration: none;
 }
@@ -202,7 +202,7 @@
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.025);
   color: var(--dim);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   line-height: 1.6;
 }
 .discord-prompt-subtle p {
@@ -225,13 +225,13 @@
 .faq-item summary {
   cursor: pointer;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-sm);
   font-weight: 560;
 }
 .faq-answer {
   margin-top: 8px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-compact);
   line-height: 1.65;
 }
 .faq-answer p {
