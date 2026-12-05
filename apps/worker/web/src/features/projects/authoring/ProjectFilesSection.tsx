@@ -72,7 +72,10 @@ export function ProjectFilesSection({
 }) {
   return (
     <section id="editor-sec-files" className="workspace-section authoring-section authoring-card">
-      <h3>③ 内容文件与本地预检</h3>
+      <div className="authoring-card-head">
+        <h3>④ 内容文件与本地预检</h3>
+        <p className="field-hint">上传世界书、正则脚本或开局设定，系统会自动执行本地预检。</p>
+      </div>
       <AssetPicker
         worldbook={worldbook}
         regexAssets={regexAssets}

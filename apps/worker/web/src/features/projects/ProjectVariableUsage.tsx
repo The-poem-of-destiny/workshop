@@ -1,5 +1,12 @@
 import type { VariableUsageContract } from "@workshop/contracts";
-import { groupVariableUsage, isWideScopeVariableWrite, variableEntryKey } from "@workshop/domain";
+import { groupVariableUsage, isWideScopeVariableWrite, type VariableScope, variableEntryKey } from "@workshop/domain";
+
+const SCOPE_BADGE_LABELS: Record<VariableScope, string> = {
+  stat_data: "角色状态变量",
+  chat: "对话变量",
+  message: "消息变量",
+  global: "全局变量",
+};
 
 export function ProjectVariableUsage({ value }: { value: VariableUsageContract | null | undefined }) {
   if (!value || value.entries.length === 0) return null;
@@ -9,15 +16,21 @@ export function ProjectVariableUsage({ value }: { value: VariableUsageContract |
 
   return (
     <section className="detail-section detail-variables">
-      <h3>变量使用声明</h3>
-      <p className="muted">
-        共声明 {groups.length} 组路径（{writeCount} 项会修改，{readCount} 项只读）
-      </p>
+      <div className="variable-usage-detail-head">
+        <h3>变量使用声明</h3>
+        <div className="variable-usage-summary-pills">
+          <span className="variable-badge">{groups.length} 组路径</span>
+          {writeCount > 0 ? <span className="variable-badge variable-badge-write">{writeCount} 项会修改</span> : null}
+          {readCount > 0 ? <span className="variable-badge variable-badge-read">{readCount} 项只读</span> : null}
+        </div>
+      </div>
+      <p className="muted">展示本作品在运行过程中会读取或修改的变量路径，方便玩家判断是否会影响现有存档状态。</p>
       <div className="variable-usage-groups">
         {groups.map((group) => (
           <div key={group.id} className="variable-usage-group">
             <div className="variable-usage-group-header">
               <strong>{group.label}</strong>
+              <span className="variable-badge variable-badge-scope">{SCOPE_BADGE_LABELS[group.scope]}</span>
               {group.kind === "custom" ? <span className="variable-badge variable-badge-custom">扩展新增</span> : null}
               {group.hasWrite ? (
                 <span className="variable-badge variable-badge-write">含修改</span>

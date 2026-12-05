@@ -43,7 +43,10 @@ export function ProjectVisualsSection({
 }) {
   return (
     <section id="editor-sec-visuals" className="workspace-section authoring-section authoring-card">
-      <h3>② 封面构图与详情展示图</h3>
+      <div className="authoring-card-head">
+        <h3>③ 封面构图与详情展示图</h3>
+        <p className="field-hint">上传并调整 16:9 作品封面与最多两张详情展示图。</p>
+      </div>
       <div className="editor-visuals-grid">
         <div className="editor-cover-column">
           <h4>作品卡片封面（16:9 实时裁切预览）</h4>

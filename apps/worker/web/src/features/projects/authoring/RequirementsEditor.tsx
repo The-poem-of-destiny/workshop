@@ -3,8 +3,10 @@ import { useId, useRef } from "react";
 import { Input } from "../../../components/ui/input";
 import { Textarea } from "../../../components/ui/textarea";
 import { newId } from "../../../lib/newId";
+import { ProjectTargetPicker } from "./ProjectTargetPicker";
 
 type Target = Requirements["dependencies"][number];
+
 function TargetEditor({
   value,
   disabled,
@@ -28,33 +30,30 @@ function TargetEditor({
               kind === "project"
                 ? { kind, projectId: "" }
                 : kind === "original-entry"
-                  ? { kind, entryKind: "worldbook", key: "", name: "" }
+                  ? { kind, entryKind: "worldbook", key: "" }
                   : { kind: "external", text: "" },
             );
           }}
         >
-          <option value="project">站内项目</option>
-          <option value="original-entry">原版条目</option>
+          <option value="project">站内作品</option>
+          <option value="original-entry">原卡条目</option>
           <option value="external">外部内容／文字说明</option>
         </select>
       </label>
       {value.kind === "project" ? (
         <>
-          <label htmlFor={`${controlId}-project`}>
-            项目 ID
-            <Input
-              id={`${controlId}-project`}
-              disabled={disabled}
-              value={value.projectId}
-              maxLength={80}
-              onChange={(event) => onChange({ ...value, projectId: event.target.value })}
-            />
-          </label>
+          <ProjectTargetPicker
+            idPrefix={controlId}
+            projectId={value.projectId}
+            disabled={disabled}
+            onSelect={(projectId) => onChange({ ...value, projectId })}
+          />
           <label htmlFor={`${controlId}-constraint`}>
             适用版本说明（选填）
             <Input
               id={`${controlId}-constraint`}
               disabled={disabled}
+              placeholder="例如：需 v1.2 及以上版本"
               value={value.versionConstraint ?? ""}
               maxLength={200}
               onChange={(event) => onChange({ ...value, versionConstraint: event.target.value })}
@@ -62,7 +61,7 @@ function TargetEditor({
           </label>
         </>
       ) : value.kind === "original-entry" ? (
-        <>
+        <div className="workspace-form-grid req-inline-grid">
           <label>
             条目类型
             <select
@@ -72,37 +71,29 @@ function TargetEditor({
                 onChange({ ...value, entryKind: event.target.value === "regex" ? "regex" : "worldbook" })
               }
             >
-              <option value="worldbook">世界书</option>
-              <option value="regex">正则</option>
+              <option value="worldbook">世界书条目</option>
+              <option value="regex">正则脚本</option>
             </select>
           </label>
           <label htmlFor={`${controlId}-key`}>
-            条目标识
+            原卡条目名称 / 关键词
             <Input
               id={`${controlId}-key`}
               disabled={disabled}
-              value={value.key}
+              placeholder="例如：世界书里的「角色设定」或正则名称"
+              value={value.key || value.name || ""}
               maxLength={1000}
-              onChange={(event) => onChange({ ...value, key: event.target.value })}
+              onChange={(event) => onChange({ ...value, key: event.target.value, name: undefined })}
             />
           </label>
-          <label htmlFor={`${controlId}-name`}>
-            名称
-            <Input
-              id={`${controlId}-name`}
-              disabled={disabled}
-              value={value.name ?? ""}
-              maxLength={500}
-              onChange={(event) => onChange({ ...value, name: event.target.value })}
-            />
-          </label>
-        </>
+        </div>
       ) : (
         <label htmlFor={`${controlId}-text`}>
-          内容说明
+          依赖 / 冲突对象说明
           <Textarea
             id={`${controlId}-text`}
             disabled={disabled}
+            placeholder="例如：需要搭配某款美化主题或特定前置设定"
             value={value.text}
             maxLength={2000}
             onChange={(event) => onChange({ ...value, text: event.target.value })}
@@ -254,10 +245,11 @@ export function RequirementsEditor({
               }
             />
             <label htmlFor={`recommendation-note-${keys.current.recommended[index]}`}>
-              搭配说明（选填）
+              推荐理由 / 搭配效果（选填）
               <Input
                 id={`recommendation-note-${keys.current.recommended[index]}`}
                 disabled={disabled}
+                placeholder="例如：一起开启可获得更完整的界面或剧情联动"
                 value={item.note ?? ""}
                 maxLength={300}
                 onChange={(event) =>

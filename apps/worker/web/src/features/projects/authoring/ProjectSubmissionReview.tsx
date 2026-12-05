@@ -8,6 +8,7 @@ export function ProjectSubmissionReview({
   disabled,
   saveDisabled,
   metadataDirty,
+  metadataInvalid = false,
   hasPendingFiles,
   frozen,
   hasWorkingVersion,
@@ -24,6 +25,7 @@ export function ProjectSubmissionReview({
   disabled: boolean;
   saveDisabled: boolean;
   metadataDirty: boolean;
+  metadataInvalid?: boolean;
   hasPendingFiles: boolean;
   frozen: boolean;
   hasWorkingVersion: boolean;
@@ -37,30 +39,35 @@ export function ProjectSubmissionReview({
 }) {
   const statusSummary = frozen
     ? "当前版本已冻结（继续修改请点击上方「新建版本」）"
-    : hasPendingFiles
-      ? "有已选择但尚未上传的文件，请先在对应区域点击「上传」"
-      : metadataDirty
-        ? "资料有未保存的修改，请先点击「保存草稿资料」"
-        : check
-          ? check.gate === "pass"
-            ? "草稿已就绪 · 本地预检通过"
-            : check.gate === "warn"
-              ? `本地预检有 ${check.warnings.length} 条提示`
-              : `本地预检发现 ${check.counts.high} 个需处理项`
-          : "草稿已保存 · 可直接提交审核";
+    : metadataInvalid
+      ? "卡片简介或更新日志超出字数上限，请精简后再保存"
+      : hasPendingFiles
+        ? "有已选择但尚未上传的文件，请先在对应区域点击「上传」"
+        : metadataDirty
+          ? "资料有未保存的修改，请先点击「保存草稿资料」"
+          : check
+            ? check.gate === "pass"
+              ? "草稿已就绪 · 本地预检通过"
+              : check.gate === "warn"
+                ? `本地预检有 ${check.warnings.length} 条提示`
+                : `本地预检发现 ${check.counts.high} 个需处理项`
+            : "草稿已保存 · 可直接提交审核";
+
+  const dotClass = frozen
+    ? " is-frozen"
+    : metadataInvalid
+      ? " is-error"
+      : hasPendingFiles || metadataDirty
+        ? " is-dirty"
+        : " is-ready";
 
   return (
     <>
       <footer className="editor-sticky-footer">
         <div className="editor-footer-status" role="status">
-          <span
-            className={`editor-status-dot${
-              frozen ? " is-frozen" : hasPendingFiles || metadataDirty ? " is-dirty" : " is-ready"
-            }`}
-            aria-hidden="true"
-          />
+          <span className={`editor-status-dot${dotClass}`} aria-hidden="true" />
           <div className="editor-footer-copy">
-            <span>{statusSummary}</span>
+            <span className={metadataInvalid ? "editor-footer-error-text" : undefined}>{statusSummary}</span>
             {submitNotice ? (
               <p className="asset-error" role="alert">
                 {submitNotice}

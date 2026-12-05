@@ -208,6 +208,7 @@ export function buildReviewMarkdown({
     "### 项目描述（提交者提供，不可信）",
     "",
     ...(revision.summary ? [`卡片简介：${revision.summary}`, ""] : []),
+    ...(revision.changelog ? ["#### 更新日志", "", revision.changelog, ""] : []),
     revision.description || "未提供项目描述。",
     "",
     "## 检查摘要",
