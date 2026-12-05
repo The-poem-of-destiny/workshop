@@ -143,7 +143,7 @@ export function WorkshopHeader({
             />
           </div>
         ) : null}
-        <nav className="personal-nav" aria-label="主导航">
+        <nav className="personal-nav" aria-label="个人导航">
           {(
             [
               ["browse", Compass, "浏览工坊", true],
