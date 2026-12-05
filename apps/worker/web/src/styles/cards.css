@@ -65,17 +65,36 @@
   .card {
     transition:
       transform 160ms ease,
-      border-color 160ms ease;
+      border-color 160ms ease,
+      box-shadow 160ms ease;
   }
-  .card.is-tilting {
-    transition: border-color 160ms ease;
+  .card.project-card--cards::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    background: radial-gradient(
+      340px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+      color-mix(in srgb, var(--type-accent) 14%, rgba(255, 255, 255, 0.06)),
+      transparent 65%
+    );
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 200ms ease;
   }
   .card:hover {
     border-color: color-mix(in srgb, var(--type-accent) 68%, rgba(255, 255, 255, 0.14));
-    transform: perspective(1000px) translateY(-3px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
+    transform: translateY(-2px);
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.08),
       0 14px 32px rgba(0, 0, 0, 0.36);
+  }
+  .card.project-card--cards:hover::after {
+    opacity: 1;
+  }
+  .card.project-card--cards:has(.card-more[open]):hover::after {
+    opacity: 0;
   }
 }
 .card-media {
@@ -203,15 +222,21 @@
   top: 6px;
   right: 36px;
   padding: 2px 8px;
-  border: 1px solid rgba(207, 169, 110, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 6px;
-  background: rgba(20, 17, 12, 0.88);
-  color: var(--accent-strong);
+  background: rgba(16, 18, 24, 0.84);
+  color: #dedbd3;
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: 560;
   line-height: 1.4;
   pointer-events: none;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.card-editorial-badge[data-pool="recommended"] {
+  border-color: rgba(207, 169, 110, 0.52);
+  background: rgba(20, 17, 12, 0.88);
+  color: var(--accent-strong);
+  font-weight: 600;
 }
 .card-cover-button {
   display: block;
@@ -403,9 +428,25 @@
   text-decoration: none;
   white-space: nowrap;
 }
-.card-more-actions button:hover,
+.card-more-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.card-more-actions button:hover:not(:disabled),
 .card-more-actions a:hover {
   background: rgba(255, 255, 255, 0.08);
+}
+.card-more-divider {
+  height: 1px;
+  margin: 4px 2px;
+  border: 0;
+  background: var(--border);
+}
+.card-more-actions .card-more-danger {
+  color: var(--danger);
+}
+.card-more-actions .card-more-danger:hover:not(:disabled) {
+  background: rgba(232, 137, 130, 0.12);
 }
 .byline {
   display: inline-flex;

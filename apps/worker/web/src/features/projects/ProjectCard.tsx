@@ -1,16 +1,26 @@
 import { MAX_DISPLAY_TAGS } from "@workshop/domain";
 import { Bookmark, BookOpen, Check, Code2, Compass, Download, History, MoreHorizontal, ThumbsUp } from "lucide-react";
 import { type MouseEvent, memo, type PointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import type { ProjectSummary } from "../../api";
+import type { DiscoveryResponse, ProjectSummary } from "../../api";
 import { plainMarkdownExcerpt } from "../../lib/markdown";
 
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import type { InstallState } from "./ProjectDetail";
 import { ProjectTypeIcon } from "./projectTypeIcons";
 
+export type DiscoveryPool = DiscoveryResponse["items"][number]["pool"];
+
+const POOL_LABELS: Record<DiscoveryPool, string> = {
+  recommended: "编辑推荐",
+  verified: "口碑佳作",
+  hot: "近期热门",
+  new: "新鲜上架",
+  underexposed: "小众发掘",
+};
+
 const FULL_NUM_FMT = new Intl.NumberFormat("zh-CN");
 const COMPACT_NUM_FMT = new Intl.NumberFormat("zh-CN", { notation: "compact", maximumFractionDigits: 1 });
-const TILT_MEDIA_QUERY = "(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)";
+const SPOTLIGHT_MEDIA_QUERY = "(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)";
 
 function UploadDateIcon() {
   return (
@@ -39,14 +49,6 @@ function CardStatGroup({ counts }: { counts: ProjectSummary["counts"] }) {
     ["点赞", counts.likes, <ThumbsUp key="l" className="card-stat-icon" aria-hidden="true" />],
     ["订阅", counts.subscriptions, <Bookmark key="s" className="card-stat-icon" aria-hidden="true" />],
   ];
-  if (counts.recommendations > 0)
-    items.push([
-      "推荐",
-      counts.recommendations,
-      <span key="r" aria-hidden="true">
-        ★
-      </span>,
-    ]);
   return (
     <div className="card-stat-group">
       {items.map(([label, n, icon]) => (
@@ -90,38 +92,46 @@ function CardContentCounts({ project }: { project: ProjectSummary }) {
   );
 }
 
-export const ProjectCard = memo(function ProjectCard({
+function CardMoreMenu({
   project,
+  installState,
+  installing,
+  subscribed,
+  subscribing,
+  canEdit,
+  canHide,
   onOpen,
-  onAuthor,
+  onInstall,
+  onUpdate,
+  onUninstall,
+  onToggleSubscription,
+  onEdit,
+  onHide,
   onDiscordPrompt,
-  layout = "cards",
-  subscribed = false,
-  installState = "notInstalled",
+  onOpenChange,
 }: {
   project: ProjectSummary;
-  layout?: "cards" | "list";
-  subscribed?: boolean;
-  installState?: InstallState;
+  installState: InstallState;
+  installing: boolean;
+  subscribed: boolean;
+  subscribing: boolean;
+  canEdit: boolean;
+  canHide: boolean;
   onOpen: (p: ProjectSummary, opener: HTMLElement) => void;
-  onAuthor?: (author: { id: string; name: string }) => void;
+  onInstall?: (p: ProjectSummary) => void;
+  onUpdate?: (p: ProjectSummary) => void;
+  onUninstall?: (p: ProjectSummary) => void;
+  onToggleSubscription?: (p: ProjectSummary) => void;
+  onEdit?: (p: ProjectSummary) => void;
+  onHide?: (p: ProjectSummary) => void;
   onDiscordPrompt?: (target: DiscordPromptTarget) => void;
+  onOpenChange: (open: boolean) => void;
 }) {
-  const [avatarFailed, setAvatarFailed] = useState(false);
-  const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null);
-  const hasCover = Boolean(project.coverUrl && project.coverUrl !== failedCoverUrl);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDetailsElement>(null);
-  const tiltBoundsRef = useRef<DOMRect | null>(null);
-  const tiltRafRef = useRef<number>(0);
-  const tiltEnabledRef = useRef<boolean>(false);
+
   useEffect(() => {
-    return () => {
-      if (tiltRafRef.current) cancelAnimationFrame(tiltRafRef.current);
-    };
-  }, []);
-  useEffect(() => {
-    if (!menuOpen) return;
+    if (!open) return;
     function dismiss(event: globalThis.PointerEvent | KeyboardEvent): void {
       const menu = menuRef.current;
       if (!menu) return;
@@ -137,52 +147,27 @@ export const ProjectCard = memo(function ProjectCard({
       document.removeEventListener("pointerdown", dismiss);
       document.removeEventListener("keydown", dismiss);
     };
-  }, [menuOpen]);
-  function enterTilt(event: PointerEvent<HTMLElement>): void {
-    if (layout === "list" || menuOpen || event.pointerType !== "mouse") {
-      tiltEnabledRef.current = false;
-      return;
-    }
-    tiltEnabledRef.current = window.matchMedia(TILT_MEDIA_QUERY).matches;
-    if (!tiltEnabledRef.current) return;
-    tiltBoundsRef.current = event.currentTarget.getBoundingClientRect();
-  }
-  function tilt(event: PointerEvent<HTMLElement>): void {
-    if (!tiltEnabledRef.current || layout === "list" || menuOpen || event.pointerType !== "mouse") return;
-    const card = event.currentTarget;
-    const bounds = tiltBoundsRef.current ?? card.getBoundingClientRect();
-    tiltBoundsRef.current = bounds;
-    const x = Math.max(-0.5, Math.min(0.5, (event.clientX - bounds.left - bounds.width / 2) / bounds.width));
-    const y = Math.max(-0.5, Math.min(0.5, (event.clientY - bounds.top - bounds.height / 2) / bounds.height));
-    if (tiltRafRef.current) cancelAnimationFrame(tiltRafRef.current);
-    tiltRafRef.current = requestAnimationFrame(() => {
-      tiltRafRef.current = 0;
-      card.classList.add("is-tilting");
-      card.style.setProperty("--tilt-x", `${(-y * 6).toFixed(2)}deg`);
-      card.style.setProperty("--tilt-y", `${(x * 6).toFixed(2)}deg`);
-    });
-  }
-  function resetTilt(event: PointerEvent<HTMLElement>): void {
-    tiltEnabledRef.current = false;
-    tiltBoundsRef.current = null;
-    if (tiltRafRef.current) {
-      cancelAnimationFrame(tiltRafRef.current);
-      tiltRafRef.current = 0;
-    }
-    event.currentTarget.classList.remove("is-tilting");
-    event.currentTarget.removeAttribute("style");
-  }
-  const open = (event: MouseEvent<HTMLElement>): void => onOpen(project, event.currentTarget);
-  const preview = useMemo(() => cleanExcerpt(project.description), [project.description]);
-  const cardTags = project.tags.filter((tag) => tag !== project.projectType).slice(0, MAX_DISPLAY_TAGS);
-  const updatedDate = project.updatedAt.slice(0, 10);
-  const updatedShort = project.updatedAt.slice(5, 10);
-  const publishedIso = project.publishedAt || project.updatedAt;
-  const publishedDate = publishedIso.slice(0, 10);
-  const publishedShort = publishedIso.slice(5, 10);
+  }, [open]);
 
-  const moreMenu = (
-    <details className="card-more" ref={menuRef} onToggle={(event) => setMenuOpen(event.currentTarget.open)}>
+  function closeMenu(): void {
+    if (menuRef.current) menuRef.current.open = false;
+  }
+
+  const showInstall = installState === "notInstalled" && Boolean(onInstall);
+  const showUpdate = installState !== "notInstalled" && installState !== "upToDate" && Boolean(onUpdate);
+  const showUninstall = installState !== "notInstalled" && Boolean(onUninstall);
+  const showManage = (canEdit && Boolean(onEdit)) || (canHide && Boolean(onHide));
+
+  return (
+    <details
+      className="card-more"
+      ref={menuRef}
+      onToggle={(event) => {
+        const nextOpen = event.currentTarget.open;
+        setOpen(nextOpen);
+        onOpenChange(nextOpen);
+      }}
+    >
       <summary title="更多" aria-label={`${project.title}：更多`}>
         <MoreHorizontal aria-hidden="true" />
       </summary>
@@ -199,23 +184,217 @@ export const ProjectCard = memo(function ProjectCard({
         >
           查看详情
         </button>
+        {showInstall ? (
+          <button
+            type="button"
+            disabled={installing}
+            onClick={() => {
+              closeMenu();
+              onInstall?.(project);
+            }}
+          >
+            安装
+          </button>
+        ) : null}
+        {showUpdate ? (
+          <button
+            type="button"
+            disabled={installing}
+            onClick={() => {
+              closeMenu();
+              onUpdate?.(project);
+            }}
+          >
+            更新
+          </button>
+        ) : null}
+        {showUninstall ? (
+          <button
+            type="button"
+            disabled={installing}
+            onClick={() => {
+              closeMenu();
+              onUninstall?.(project);
+            }}
+          >
+            卸载
+          </button>
+        ) : null}
+        {onToggleSubscription ? (
+          <button
+            type="button"
+            disabled={subscribing}
+            onClick={() => {
+              closeMenu();
+              onToggleSubscription(project);
+            }}
+          >
+            {subscribed ? "取消订阅" : "订阅"}
+          </button>
+        ) : null}
         {project.discordThreadUrl ? (
           <a
             href={project.discordThreadUrl}
             target="_blank"
             rel="noreferrer"
             onClick={(event) => {
-              if (!onDiscordPrompt || !project.discordThreadUrl) return;
+              if (!onDiscordPrompt || !project.discordThreadUrl) {
+                closeMenu();
+                return;
+              }
               event.preventDefault();
-              if (menuRef.current) menuRef.current.open = false;
+              closeMenu();
               onDiscordPrompt({ projectTitle: project.title, threadUrl: project.discordThreadUrl });
             }}
           >
-            Discord 讨论
+            Discord 讨论帖
           </a>
+        ) : null}
+        {showManage ? <hr className="card-more-divider" /> : null}
+        {canEdit && onEdit ? (
+          <button
+            type="button"
+            onClick={() => {
+              closeMenu();
+              onEdit(project);
+            }}
+          >
+            编辑项目
+          </button>
+        ) : null}
+        {canHide && onHide ? (
+          <button
+            type="button"
+            className="card-more-danger"
+            onClick={() => {
+              closeMenu();
+              onHide(project);
+            }}
+          >
+            隐藏项目
+          </button>
         ) : null}
       </div>
     </details>
+  );
+}
+
+export const ProjectCard = memo(function ProjectCard({
+  project,
+  onOpen,
+  onAuthor,
+  onDiscordPrompt,
+  onInstall,
+  onUpdate,
+  onUninstall,
+  onToggleSubscription,
+  onEdit,
+  onHide,
+  layout = "cards",
+  subscribed = false,
+  subscribing = false,
+  installState = "notInstalled",
+  installing = false,
+  discoveryPool,
+  canEdit = false,
+  canHide = false,
+}: {
+  project: ProjectSummary;
+  layout?: "cards" | "list";
+  subscribed?: boolean;
+  subscribing?: boolean;
+  installState?: InstallState;
+  installing?: boolean;
+  discoveryPool?: DiscoveryPool;
+  canEdit?: boolean;
+  canHide?: boolean;
+  onOpen: (p: ProjectSummary, opener: HTMLElement) => void;
+  onAuthor?: (author: { id: string; name: string }) => void;
+  onDiscordPrompt?: (target: DiscordPromptTarget) => void;
+  onInstall?: (p: ProjectSummary) => void;
+  onUpdate?: (p: ProjectSummary) => void;
+  onUninstall?: (p: ProjectSummary) => void;
+  onToggleSubscription?: (p: ProjectSummary) => void;
+  onEdit?: (p: ProjectSummary) => void;
+  onHide?: (p: ProjectSummary) => void;
+}) {
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null);
+  const hasCover = Boolean(project.coverUrl && project.coverUrl !== failedCoverUrl);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const spotBoundsRef = useRef<DOMRect | null>(null);
+  const spotRafRef = useRef<number>(0);
+  const spotEnabledRef = useRef<boolean>(false);
+  useEffect(() => {
+    return () => {
+      if (spotRafRef.current) cancelAnimationFrame(spotRafRef.current);
+    };
+  }, []);
+  function updateSpotlight(card: HTMLElement, clientX: number, clientY: number): void {
+    const bounds = spotBoundsRef.current ?? card.getBoundingClientRect();
+    spotBoundsRef.current = bounds;
+    const x = Math.max(0, Math.min(bounds.width, clientX - bounds.left));
+    const y = Math.max(0, Math.min(bounds.height, clientY - bounds.top));
+    if (spotRafRef.current) cancelAnimationFrame(spotRafRef.current);
+    spotRafRef.current = requestAnimationFrame(() => {
+      spotRafRef.current = 0;
+      card.style.setProperty("--spot-x", `${x.toFixed(1)}px`);
+      card.style.setProperty("--spot-y", `${y.toFixed(1)}px`);
+    });
+  }
+  function enterSpotlight(event: PointerEvent<HTMLElement>): void {
+    if (layout === "list" || menuOpen || event.pointerType !== "mouse") {
+      spotEnabledRef.current = false;
+      return;
+    }
+    spotEnabledRef.current = window.matchMedia(SPOTLIGHT_MEDIA_QUERY).matches;
+    if (!spotEnabledRef.current) return;
+    spotBoundsRef.current = event.currentTarget.getBoundingClientRect();
+    updateSpotlight(event.currentTarget, event.clientX, event.clientY);
+  }
+  function moveSpotlight(event: PointerEvent<HTMLElement>): void {
+    if (!spotEnabledRef.current || layout === "list" || menuOpen || event.pointerType !== "mouse") return;
+    updateSpotlight(event.currentTarget, event.clientX, event.clientY);
+  }
+  function resetSpotlight(event: PointerEvent<HTMLElement>): void {
+    spotEnabledRef.current = false;
+    spotBoundsRef.current = null;
+    if (spotRafRef.current) {
+      cancelAnimationFrame(spotRafRef.current);
+      spotRafRef.current = 0;
+    }
+    event.currentTarget.style.removeProperty("--spot-x");
+    event.currentTarget.style.removeProperty("--spot-y");
+  }
+  const open = (event: MouseEvent<HTMLElement>): void => onOpen(project, event.currentTarget);
+  const preview = useMemo(() => cleanExcerpt(project.description), [project.description]);
+  const cardTags = project.tags.filter((tag) => tag !== project.projectType).slice(0, MAX_DISPLAY_TAGS);
+  const updatedDate = project.updatedAt.slice(0, 10);
+  const updatedShort = project.updatedAt.slice(5, 10);
+  const publishedIso = project.publishedAt || project.updatedAt;
+  const publishedDate = publishedIso.slice(0, 10);
+  const publishedShort = publishedIso.slice(5, 10);
+  const effectivePool: DiscoveryPool | null = discoveryPool ?? (project.editorialRecommended ? "recommended" : null);
+
+  const moreMenu = (
+    <CardMoreMenu
+      project={project}
+      installState={installState}
+      installing={installing}
+      subscribed={subscribed}
+      subscribing={subscribing}
+      canEdit={canEdit}
+      canHide={canHide}
+      onOpen={onOpen}
+      onInstall={onInstall}
+      onUpdate={onUpdate}
+      onUninstall={onUninstall}
+      onToggleSubscription={onToggleSubscription}
+      onEdit={onEdit}
+      onHide={onHide}
+      onDiscordPrompt={onDiscordPrompt}
+      onOpenChange={setMenuOpen}
+    />
   );
 
   const authorNode = onAuthor ? (
@@ -259,10 +438,10 @@ export const ProjectCard = memo(function ProjectCard({
     <article
       className={`card project-card--${layout}${subscribed ? " is-subscribed" : ""}`}
       data-type={project.projectType ?? undefined}
-      onPointerEnter={enterTilt}
-      onPointerMove={tilt}
-      onPointerLeave={resetTilt}
-      onPointerCancel={resetTilt}
+      onPointerEnter={enterSpotlight}
+      onPointerMove={moveSpotlight}
+      onPointerLeave={resetSpotlight}
+      onPointerCancel={resetSpotlight}
     >
       <div className={`card-media${hasCover ? "" : " card-media-empty"}`}>
         <button className="card-cover-button" type="button" onClick={open} aria-label={`查看 ${project.title}`}>
@@ -324,8 +503,10 @@ export const ProjectCard = memo(function ProjectCard({
             <span className="sr-only">已订阅</span>
           </span>
         ) : null}
-        {layout === "cards" && project.editorialRecommended ? (
-          <span className="card-editorial-badge">编辑推荐</span>
+        {layout === "cards" && effectivePool ? (
+          <span className="card-editorial-badge" data-pool={effectivePool}>
+            {POOL_LABELS[effectivePool]}
+          </span>
         ) : null}
         {layout === "cards" ? moreMenu : null}
         {layout === "cards" ? <CardContentCounts project={project} /> : null}
@@ -348,7 +529,11 @@ export const ProjectCard = memo(function ProjectCard({
               {project.title}
             </button>
           </h3>
-          {layout === "list" && project.editorialRecommended ? <span className="discovery-type">编辑推荐</span> : null}
+          {layout === "list" && effectivePool ? (
+            <span className="list-pool-badge" data-pool={effectivePool}>
+              {POOL_LABELS[effectivePool]}
+            </span>
+          ) : null}
           {layout === "list" && project.versionLabel ? (
             <span className="list-version-pill">v{project.versionLabel.replace(/^v/i, "")}</span>
           ) : null}
