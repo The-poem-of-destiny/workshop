@@ -1,4 +1,4 @@
-import { parseDiscordInviteUrl, WORKSHOP_LIMITS } from "@workshop/domain";
+import { parseDiscordInviteUrl } from "@workshop/domain";
 import { useRef, useState } from "react";
 import {
   type AdminProject,
@@ -6,22 +6,11 @@ import {
   formatUserError,
   getSessionGeneration,
   type JsonValue,
-  type SiteBanner,
   type SiteSettings,
 } from "../../api";
 import { parseSiteContent } from "../../lib/siteContent";
 import type { useAdminMembers } from "./useAdminMembers";
 import type { useAdminRecommendations } from "./useAdminRecommendations";
-
-const EMPTY_BANNER: SiteBanner = {
-  imageUrl: null,
-  positionX: 50,
-  positionY: 50,
-  zoom: 1,
-  mobilePositionX: 50,
-  mobilePositionY: 50,
-  mobileZoom: 1,
-};
 
 function parseExtraObject(text: string): Record<string, JsonValue> {
   const trimmed = text.trim();
@@ -60,34 +49,16 @@ function useAdminSiteState({
   onNotice: (message: string) => void;
 }) {
   const [site, setSite] = useState<SiteSettings | null>(null);
-  const [banner, setBanner] = useState<SiteBanner>(EMPTY_BANNER);
   const [communityInviteInput, setCommunityInviteInput] = useState("");
   const [announcementInput, setAnnouncementInput] = useState("");
   const [siteText, setSiteText] = useState("{}");
 
   function hydrateSite(siteValue: SiteSettings): void {
     setSite(siteValue);
-    setBanner(siteValue.banner ?? EMPTY_BANNER);
     const parsed = parseSiteContent(siteValue);
     setCommunityInviteInput(parsed.customInviteUrl);
     setAnnouncementInput(parsed.announcement);
     setSiteText(JSON.stringify(parsed.extra, null, 2));
-  }
-
-  async function uploadBanner(file: File | undefined): Promise<void> {
-    if (!file) return;
-    if (file.size > WORKSHOP_LIMITS.bannerUploadBytes) {
-      onError("Banner 不能超过 2 MiB。");
-      return;
-    }
-    try {
-      const result = await api.uploadBanner(file);
-      setBanner(result.banner);
-      setSite((previous) => (previous ? { ...previous, banner: result.banner } : previous));
-      onNotice("Banner 已上传。");
-    } catch (value) {
-      onError(`Banner 上传失败：${formatUserError(value)}`);
-    }
   }
 
   async function saveSite(): Promise<void> {
@@ -97,7 +68,7 @@ function useAdminSiteState({
         onError(built.message);
         return;
       }
-      const updated = await api.updateSite({ banner, siteContent: built.siteContent });
+      const updated = await api.updateSite({ siteContent: built.siteContent });
       hydrateSite(updated);
       onNotice("站点设置已保存。");
     } catch (value) {
@@ -107,8 +78,6 @@ function useAdminSiteState({
 
   return {
     site,
-    banner,
-    setBanner,
     communityInviteInput,
     setCommunityInviteInput,
     announcementInput,
@@ -116,7 +85,6 @@ function useAdminSiteState({
     siteText,
     setSiteText,
     hydrateSite,
-    uploadBanner,
     saveSite,
   };
 }

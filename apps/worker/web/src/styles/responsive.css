@@ -251,11 +251,6 @@
     padding: 0 9px;
     font-size: var(--fs-compact);
   }
-  .banner {
-    height: 68px;
-    background-position: var(--banner-mobile-x) var(--banner-mobile-y);
-    background-size: var(--banner-mobile-size);
-  }
   .grid.catalogue-grid:not(.catalogue-list) {
     --catalogue-gap: 9px;
     --catalogue-half-gap: 4.5px;

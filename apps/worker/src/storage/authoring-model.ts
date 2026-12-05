@@ -91,7 +91,11 @@ export async function getAuthoringProject(
   db: D1Database,
   projectId: string,
   session: Session,
+  options?: { allowReviewer?: boolean },
 ): Promise<ProjectAccessRow | null> {
+  const roleClause = options?.allowReviewer
+    ? "(p.author_id = ? OR ? IN ('owner', 'reviewer'))"
+    : "(p.author_id = ? OR ? = 'owner')";
   return db
     .prepare(`
     SELECT p.id, p.author_id, r.title, r.description, r.project_type, r.included_types,
@@ -100,7 +104,7 @@ export async function getAuthoringProject(
       (COALESCE(p.published_version_id = p.working_version_id, 0)
         OR EXISTS (SELECT 1 FROM submissions s WHERE s.version_id = p.working_version_id)) AS working_version_frozen
     FROM projects p JOIN project_versions r ON r.id = p.working_version_id
-    WHERE p.id = ? AND p.deleted_at IS NULL AND (p.author_id = ? OR ? = 'owner')
+    WHERE p.id = ? AND p.deleted_at IS NULL AND ${roleClause}
   `)
     .bind(projectId, session.userId, session.role)
     .first<ProjectAccessRow>();

@@ -26,12 +26,15 @@ import { getSessionByToken } from "../storage/sessions.js";
 import type { DataEnv } from "./env.js";
 import { withdrawPublicBanner } from "./public-banner.js";
 
-async function owner(env: DataEnv, authorization: string | null | undefined) {
+async function requireRole(env: DataEnv, authorization: string | null | undefined, ownerOnly: boolean) {
   const session = authorization?.startsWith("Bearer ")
     ? await getSessionByToken(env.DB, authorization.slice(7), env.SESSION_HASH_SECRET)
     : null;
   if (!session) return { kind: "unauthorized" as const };
-  if (!session.policyAccepted || session.role !== "owner") return { kind: "forbidden" as const };
+  if (!session.policyAccepted) return { kind: "forbidden" as const };
+  if (ownerOnly ? session.role !== "owner" : session.role !== "reviewer" && session.role !== "owner") {
+    return { kind: "forbidden" as const };
+  }
   return { kind: "ok" as const, session };
 }
 
@@ -109,7 +112,7 @@ export async function distributionPublishCompanion(
   version: string,
   body: unknown,
 ) {
-  const auth = await owner(env, authorization);
+  const auth = await requireRole(env, authorization, true);
   if (auth.kind !== "ok") return auth;
   const script = companionScriptIdSchema.safeParse(id);
   const release = companionVersionSchema.safeParse(version);
@@ -158,7 +161,7 @@ export async function distributionUpdateSite(
   | { kind: "invalid"; formErrors: string[]; fieldErrors: Array<{ field: string; messages: string[] }> }
   | { kind: "ok"; data: { banner: SiteSettings["banner"]; siteContent: string | number | boolean | object | null } }
 > {
-  const auth = await owner(env, authorization);
+  const auth = await requireRole(env, authorization, false);
   if (auth.kind !== "ok") return auth;
   const parsed = adminSiteUpdateSchema.safeParse(body);
   if (!parsed.success) {

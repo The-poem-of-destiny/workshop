@@ -4,7 +4,7 @@
 
 ## 通用约定
 
-- 登录和维护接口以外，受保护请求使用 `Authorization: Bearer <session token>`。角色为 `member`、`reviewer`、`owner`；reviewer 接口也允许 owner。作者操作要求项目作者或 owner，权限不足的项目通常表现为 404，而非披露其存在。
+- 登录和维护接口以外，受保护请求使用 `Authorization: Bearer <session token>`。角色为 `member`、`reviewer`、`owner`；reviewer 接口也允许 owner。作者操作要求项目作者或 owner（其中修改可见性与软删除也允许 reviewer），权限不足的项目通常表现为 404，而非披露其存在。
 - 用户会话除有效令牌外，还必须已同意当前版本的工坊使用政策并通过准入问答（`policy_accepted_version = CURRENT_POLICY_VERSION`）。未完成当前政策确认的登录会话仅允许调用 `GET /api/v1/me`、`POST /api/v1/me/policy-acceptance` 与 `DELETE /api/v1/sessions/current`；访问其余所有需登录接口（互动、预览、下载、作者创作、合集写入、管理与审核、私有资源读取）均返回 403 `forbidden`，匿名公开接口仍可正常作为游客浏览。
 - API JSON 错误格式为 `{ "error": { "code": "...", "message": "...", "details": ... } }`，`details` 可省略。状态映射见 [errors.ts](../../packages/contracts/src/errors.ts)：400 `bad_request`、401 `unauthorized`、403 `forbidden`、404 `not_found`、409 `conflict`、412 `precondition_failed`、413 `payload_too_large`、415 `unsupported_media_type`、426 `upgrade_required`、429 `rate_limited`、500 `internal`、503 `quota_exceeded`。校验错误可能带 Zod details；存储配额超限返回 503 `quota_exceeded`；未捕获异常返回 500。callback 与 launch 返回 HTML 而不是此 JSON 格式。
 - 非公开缓存路径默认 `Cache-Control: private, no-store`；入口白名单中的匿名公开响应和静态资源具有不同缓存语义，详见[运行时配置](runtime-configuration.md#公开缓存和私有绕过)。API 的 OPTIONS 仅对 `ALLOWED_ORIGINS` 中精确匹配的 Origin 返回 204，否则 403；允许的方法为 GET、POST、PUT、PATCH、DELETE、OPTIONS，允许的请求头为 `authorization,content-type,if-match,idempotency-key,x-client-version,x-client-channel,x-client-build-token,x-turnstile-token`。普通 API 响应对允许的 Origin 设置 CORS；不应假设预检支持其他头。
@@ -157,8 +157,8 @@ URL=$(jq -r '.files[0].url // empty' /tmp/workshop-downloads.json)
 | POST `/` | `createProjectSchema`，必填主分类，`includedTypes` 省略为 `[]`；201 返回 project、rowVersion、workingVersionId；[分类／标签](#项目分类与标签)、其他元数据或 Discord 线程 URL 不合法 400。 |
 | GET `/:id/draft` | 返回项目、rowVersion、workingVersionId、latestSubmission、`collectionIds`；不存在或无权 404。 |
 | PATCH `/:id` | If-Match、`patchProjectSchema`；省略的分类／标签字段保留原值，合并后仍须满足[分类／标签合同](#项目分类与标签)；成功返回 versionId、rowVersion，需重读 draft 获取完整项目；冻结 409。 |
-| DELETE `/:id` | If-Match；软删除，204。 |
-| PATCH `/:id/visibility` | If-Match、`{"visibility":"public"}` 或 `private`；返回 rowVersion。 |
+| DELETE `/:id` | If-Match；项目作者、reviewer 或 owner 软删除，204。 |
+| PATCH `/:id/visibility` | If-Match、项目作者、reviewer 或 owner，`{"visibility":"public"}` 或 `private`；返回 rowVersion。 |
 | POST `/:id/versions` | If-Match、`patchProjectSchema`；201 返回 versionId、rowVersion。 |
 | GET `/:id/gallery` | 作者图片及 rowVersion。 |
 | PUT `/:id/gallery/:slot` | If-Match、图片原始字节；slot 为 0 或 1；返回 rowVersion、sha256、bytes、mime。 |
@@ -214,8 +214,8 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "If-Match: $VERSION" -H '
 | GET `/members` | `limit`、`cursor`；成员列表。 |
 | PUT `/members/:id/role` | owner；JSON 例如 `{"role":"reviewer"}`，角色取值为 member、reviewer 或 owner；成功 `{ok:true}`；最后一个 owner 不能降级，返回 409。 |
 | GET `/audit-events` | `limit`、`cursor`、`action`；`action` 必须符合 `auditActionSchema`，未知值 400。事件按 action 判别 detail，读写复用 `adminAuditEventSchema`，不接受任意 JSON 冒充已知操作。 |
-| PUT `/recommendations/:projectId` | owner；`adminRecommendationUpdateSchema`，返回推荐内容；项目不存在 404。 |
-| DELETE `/recommendations/:projectId` | owner；不传 `id` 时删除本人对该项目的推荐，传入可选查询参数 `?id=<recommendationId>` 时删除该项目下的指定推荐记录（用于内容治理）并写入审计；成功 204，不存在 404，无效参数 400。 |
+| PUT `/recommendations/:projectId` | reviewer 或 owner；`adminRecommendationUpdateSchema`，返回推荐内容（`reviewer` 仍受 5 个生效中编辑推荐名额限制）；项目不存在 404。 |
+| DELETE `/recommendations/:projectId` | reviewer 或 owner；不传 `id` 时删除本人对该项目的推荐，传入可选查询参数 `?id=<recommendationId>` 时删除该项目下的指定推荐记录（用于内容治理）并写入审计；成功 204，不存在 404，无效参数 400。 |
 
 操作审计不保存项目批准、拒绝或计数重算；批准与拒绝的权威记录属于审查表。迁移明确排除对应三种旧日志，原始备份不变。历史兼容信息修改统一为 `project.patch`，detail 保留来源表、原作者／目标标识及 beforeValue／afterValue；不因此恢复兼容字段。其余保留的历史管理操作使用明确的 `legacy.*` 枚举，不开放任意前缀。
 
@@ -250,12 +250,12 @@ staging 可单独获准重建不授权清理 legacy、production、备份或用�
 
 D1 与 R2 不跨服务原子：单次 SELECT 无引用不防止删除瞬间重新引用，报告按 hash 相同重查也可能复用 key。执行前必须以覆盖所有写入和引用路径的互斥／删除墓碑等机制阻止新增引用，隔离／宽限后在保护内重新检查所有引用；无法证明保护完整则不删除。报告仅在资格成立且引用安全时删除，随后以 submission_id、原 checked_at、key、hash 条件 CAS 置空 key 并记录清理时间；删除成功而 CAS 失败时保留失败账本并停止相关对象处理，核对并发引用，按已验证备份恢复或在保护下重试；对象已不存在的删除可幂等，绝不吞掉错误或标记成功。若无有效备份，物理删除不可回滚；恢复演练成功前不可宣称可恢复。验收核对 D1 外键、存活引用与 R2 对象／hash、结构化审查、排行和幂等，记录剩余失败并人工处置。
 
-站点和伴随脚本的 owner 写入不在 admin 前缀：
+站点和伴随脚本的管理写入不在 admin 前缀：
 
 | 方法和路径 | 输入及结果 |
 | --- | --- |
 | POST `/api/v1/site/banner` | owner，流式读取 PNG/JPEG/WebP 原始字节，最多 2 MiB、尺寸最多 4096×4096；201（`private, no-store`）返回 banner。空或格式与类型不匹配的图片 400，字节或尺寸超限 413，MIME 不支持 415，横幅状态并发变更或公开横幅副本撤回未完成返回 409 `conflict`。 |
-| PUT `/api/v1/site` | owner；`adminSiteUpdateSchema`，至少提供 banner 或 siteContent，返回站点设置；无效 400。 |
+| PUT `/api/v1/site` | reviewer 或 owner；`adminSiteUpdateSchema`，至少提供 banner 或 siteContent，返回站点设置；无效 400。 |
 | GET `/api/v1/companion-scripts/:scriptId` | 公开读取当前伴随脚本版本，不存在 404。 |
 | GET `/api/v1/companion-scripts/:scriptId/versions/:version` | 公开读取指定版本，不存在 404。 |
 | PUT `/api/v1/companion-scripts/:scriptId/versions/:version` | owner；`companionVersionInputSchema`，创建 201、相同注册 200，不可变版本冲突 409；参数或输入无效 400。 |

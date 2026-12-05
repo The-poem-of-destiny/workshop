@@ -121,9 +121,9 @@ Workers Cache 在所有环境停用；使用 Cache API 的缓存按 PoP 独立�
 | GET `/admin/members` | 成员列表 |
 | PUT `/admin/members/:id/role` | owner 修改角色 |
 | GET `/admin/audit-events` | 审计事件 |
-| PUT、DELETE `/admin/recommendations/:projectId` | owner 设置或删除推荐 |
+| PUT、DELETE `/admin/recommendations/:projectId` | reviewer 或 owner 设置或删除推荐 |
 | POST `/site/banner` | owner 上传 banner |
-| PUT `/site` | owner 更新站点 |
+| PUT `/site` | reviewer 或 owner 更新站点 |
 | GET `/companion-scripts/:scriptId` | 获取伴随脚本当前版本 |
 | GET `/companion-scripts/:scriptId/versions/:version` | 获取指定伴随脚本版本 |
 | PUT `/companion-scripts/:scriptId/versions/:version` | owner 注册不可变版本 |

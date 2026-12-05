@@ -9,6 +9,7 @@ const ROLE_LABELS: Record<Role, string> = {
 };
 
 export function AdminMembers({
+  canManageRoles,
   visibleMembers,
   memberRoleFilter,
   setMemberRoleFilter,
@@ -18,6 +19,7 @@ export function AdminMembers({
   memberLoadingMore,
   loadMoreMembers,
 }: {
+  canManageRoles: boolean;
   visibleMembers: ReturnType<typeof useAdminMembers>["visibleMembers"];
   memberRoleFilter: ReturnType<typeof useAdminMembers>["memberRoleFilter"];
   setMemberRoleFilter: ReturnType<typeof useAdminMembers>["setMemberRoleFilter"];
@@ -59,11 +61,15 @@ export function AdminMembers({
                   {ROLE_LABELS[member.role as Role] ?? member.role} · {member.id}
                 </small>
               </span>
-              <select value={member.role} onChange={(event) => requestRoleChange(member, event.target.value as Role)}>
-                <option value="member">成员</option>
-                <option value="reviewer">审核员</option>
-                <option value="owner">站长</option>
-              </select>
+              {canManageRoles ? (
+                <select value={member.role} onChange={(event) => requestRoleChange(member, event.target.value as Role)}>
+                  <option value="member">成员</option>
+                  <option value="reviewer">审核员</option>
+                  <option value="owner">站长</option>
+                </select>
+              ) : (
+                <span className="status">{ROLE_LABELS[member.role as Role] ?? member.role}</span>
+              )}
             </div>
           ))
         )}

@@ -77,6 +77,37 @@
   background: var(--surface-muted);
   color: var(--text);
 }
+.confirm-expected-box {
+  display: grid;
+  gap: 8px;
+}
+.confirm-expected-label {
+  color: var(--muted);
+  font-size: var(--fs-compact);
+}
+.confirm-expected-value {
+  display: block;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-muted);
+  color: var(--text);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.confirm-expected-input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
 .confirm-dialog-actions {
   display: flex;
   justify-content: flex-end;

@@ -17,7 +17,6 @@ import type {
   AuthorProjectListResponse,
   AuthorSubmission,
   AuthorSubmissionListResponse,
-  Banner,
   CollectionSummary,
   DiscoveryResponse,
   ExperienceNotesResponse,
@@ -110,7 +109,6 @@ export {
 };
 
 export type AcquisitionPayload = AcquisitionResponse;
-export type SiteBanner = Banner;
 export type AdminSubmissionListItem = AdminSubmissionListResponse["items"][number];
 
 const encode = encodeURIComponent;
@@ -406,14 +404,7 @@ export const api = {
   adminSetRole: (id: string, role: "member" | "reviewer" | "owner") =>
     jsonRequest<{ ok: boolean }>(`/api/v1/admin/members/${encode(id)}/role`, "PUT", { role }),
   site: () => requestJson<SiteSettings>("/api/v1/site", {}, true),
-  uploadBanner: (file: File) =>
-    requestJson<{ banner: SiteBanner }>("/api/v1/site/banner", {
-      method: "POST",
-      headers: { "content-type": file.type },
-      body: file,
-    }),
-  updateSite: (body: { banner?: SiteBanner; siteContent?: JsonValue }) =>
-    jsonRequest<SiteSettings>("/api/v1/site", "PUT", body),
+  updateSite: (body: { siteContent?: JsonValue }) => jsonRequest<SiteSettings>("/api/v1/site", "PUT", body),
   auditEvents: (params: { action?: AuditAction; cursor?: string } = {}) => {
     const query = new URLSearchParams({ limit: "20" });
     if (params.action) query.set("action", params.action);

@@ -1,21 +1,9 @@
 import { Megaphone, ShieldAlert, X } from "lucide-react";
-import type { CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import type { MeResponse, SiteSettings } from "../api";
 import { parseSiteContent } from "../lib/siteContent";
 import type { useWorkshopNavigation } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
-
-function safeBannerImageUrl(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  try {
-    const parsed = new URL(raw, location.origin);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
-    return parsed.href.replace(/["\\()\r\n]/g, (ch) => `%${ch.charCodeAt(0).toString(16).padStart(2, "0")}`);
-  } catch {
-    return null;
-  }
-}
 
 export function WorkshopMessages({
   site: home,
@@ -49,31 +37,11 @@ export function WorkshopMessages({
   setNotice: (message: string | null) => void;
 }) {
   const { communityInviteUrl, announcement } = parseSiteContent(home);
-  const bannerUrl = safeBannerImageUrl(home?.banner?.imageUrl);
   const hasFloatingTop = Boolean(error || sessionError || loginFallback);
   const portalTarget = typeof document !== "undefined" ? document.body : null;
 
   return (
     <div className="workshop-messages">
-      {bannerUrl && home?.banner && view === "browse" ? (
-        <div
-          className="banner"
-          style={
-            {
-              backgroundImage: `url("${bannerUrl}")`,
-              "--banner-x": `${home.banner.positionX}%`,
-              "--banner-y": `${home.banner.positionY}%`,
-              "--banner-mobile-x": `${home.banner.mobilePositionX ?? home.banner.positionX}%`,
-              "--banner-mobile-y": `${home.banner.mobilePositionY ?? home.banner.positionY}%`,
-              "--banner-size": home.banner.zoom > 1 ? `${home.banner.zoom * 100}% auto` : "cover",
-              "--banner-mobile-size":
-                (home.banner.mobileZoom ?? home.banner.zoom) > 1
-                  ? `${(home.banner.mobileZoom ?? home.banner.zoom) * 100}% auto`
-                  : "cover",
-            } as CSSProperties
-          }
-        />
-      ) : null}
       {announcement && view === "browse" ? (
         <section className="site-announcement" aria-label="站点公告">
           <Megaphone aria-hidden="true" />

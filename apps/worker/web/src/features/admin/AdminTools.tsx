@@ -13,9 +13,9 @@ import { useAdminRecommendations } from "./useAdminRecommendations";
 import "./management-sections.css";
 
 const MANAGEMENT_SECTIONS = [
-  { id: "site", title: "站点设置", description: "管理 Banner 和站点文案，保存后立即生效。" },
+  { id: "site", title: "站点设置", description: "管理社区邀请链接、站点公告与扩展配置，保存后立即生效。" },
   { id: "projects", title: "项目索引", description: "搜索项目，查看发布状态、可见性与作者。" },
-  { id: "members", title: "成员权限", description: "按角色查看成员，确认后调整权限。" },
+  { id: "members", title: "成员权限", description: "按角色查看成员列表与权限状态。" },
   { id: "recommendations", title: "编辑精选", description: "搜索、添加、编辑和移除首页精选。" },
   { id: "audit", title: "审计日志", description: "按操作筛选日志，逐页查看详细记录。" },
 ] as const;
@@ -23,10 +23,12 @@ const MANAGEMENT_SECTIONS = [
 type ManagementSection = (typeof MANAGEMENT_SECTIONS)[number]["id"];
 
 export function AdminTools({
+  canManageRoles,
   onError,
   onNotice,
   onOpenProject,
 }: {
+  canManageRoles: boolean;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
   onOpenProject?: (projectId: string) => void;
@@ -39,6 +41,10 @@ export function AdminTools({
   const [pendingWrite, setPendingWrite] = useState<{
     title: string;
     description: string;
+    confirmLabel?: string;
+    danger?: boolean;
+    expectedInput?: string;
+    expectedLabel?: string;
     run: () => Promise<void>;
   } | null>(null);
   const [writeBusy, setWriteBusy] = useState(false);
@@ -74,7 +80,7 @@ export function AdminTools({
   const auditState = useAdminAudit({ onError });
   const { pendingRole, roleBusy, confirmRoleChange, setPendingRole } = members;
   const { recBusy, saveRecommendation, removeTarget, confirmRemoveRecommendation } = recommendationsState;
-  const { busy, refresh, site, uploadBanner, banner, setBanner, siteText, setSiteText, saveSite } = data;
+  const { busy, refresh, site, siteText, setSiteText, saveSite } = data;
   const { loadAudit } = auditState;
   const loadInitial = useEffectEvent(() => {
     void refresh();
@@ -131,16 +137,6 @@ export function AdminTools({
           busy={busy}
           refresh={refresh}
           site={site}
-          uploadBanner={async (file) => {
-            if (file)
-              setPendingWrite({
-                title: "上传站点 Banner",
-                description: "上传将替换站点 Banner，立即对访问者生效。",
-                run: () => uploadBanner(file),
-              });
-          }}
-          banner={banner}
-          setBanner={setBanner}
           communityInviteInput={data.communityInviteInput}
           setCommunityInviteInput={data.setCommunityInviteInput}
           announcementInput={data.announcementInput}
@@ -150,7 +146,7 @@ export function AdminTools({
           saveSite={async () => {
             setPendingWrite({
               title: "保存站点设置",
-              description: "Banner、社区邀请链接与顶部公告将立即生效。请确认输入内容。",
+              description: "社区邀请链接与顶部公告将立即生效。请确认输入内容。",
               run: saveSite,
             });
           }}
@@ -172,12 +168,18 @@ export function AdminTools({
             setPendingWrite({
               title: "删除项目",
               description: `确定删除项目《${project.title}》（作者：${project.author.name}）吗？删除后该项目将不再在公开目录和作者工作区显示。`,
+              confirmLabel: "确认删除",
+              danger: true,
+              expectedInput: project.title,
+              expectedLabel: "请复制并输入以下项目名称以确认删除：",
               run: () => data.removeAdminProject(project),
             });
           }}
         />
       ) : null}
-      {section === "members" && !busy && !data.loadError ? <AdminMembers {...members} /> : null}
+      {section === "members" && !busy && !data.loadError ? (
+        <AdminMembers {...members} canManageRoles={canManageRoles} />
+      ) : null}
       {section === "recommendations" && !busy && !data.loadError ? (
         <AdminRecommendations
           {...recommendationsState}
@@ -195,7 +197,10 @@ export function AdminTools({
         open={pendingWrite !== null}
         title={pendingWrite?.title ?? "确认管理操作"}
         description={pendingWrite?.description}
-        confirmLabel="确认执行"
+        confirmLabel={pendingWrite?.confirmLabel ?? "确认执行"}
+        danger={pendingWrite?.danger}
+        expectedInput={pendingWrite?.expectedInput}
+        expectedLabel={pendingWrite?.expectedLabel}
         busy={writeBusy}
         onConfirm={() => void confirmWrite()}
         onCancel={() => setPendingWrite(null)}
