@@ -831,7 +831,7 @@ async function main() {
             count: 0,
             label: "switching single-select primary category replaces previous selection",
           });
-          await expectFilters(() => sidebar.getByRole("checkbox", { name: "筛选同时满足多个主要分类的项目" }).check(), {
+          await expectFilters(() => sidebar.getByRole("checkbox", { name: "多选主要分类" }).check(), {
             projectTypes: ["内容扩展"],
             includeContained: true,
             count: 1,
