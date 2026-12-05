@@ -2,7 +2,8 @@ import type { SubmissionDiff } from "../../api";
 
 const DIFF_FIELD_LABELS: Record<string, string> = {
   title: "标题",
-  description: "作品简介",
+  summary: "卡片简介",
+  description: "详细介绍",
   project_type: "主要分类",
   projectType: "主要分类",
   included_types: "包含类型",

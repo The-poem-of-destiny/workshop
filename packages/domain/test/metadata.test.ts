@@ -71,4 +71,12 @@ describe("project metadata", () => {
       expect(inspectProjectMetadata({ title: "项目", tags: [tag] }).gate).toBe("block");
     },
   );
+
+  it("accepts 50-code-point card summary and blocks 51", () => {
+    expect(inspectProjectMetadata({ title: "项目", summary: "字".repeat(50) })).toEqual({ gate: "pass", findings: [] });
+    expect(inspectProjectMetadata({ title: "项目", summary: "🧪".repeat(50) })).toEqual({ gate: "pass", findings: [] });
+    const blocked = inspectProjectMetadata({ title: "项目", summary: "字".repeat(51) });
+    expect(blocked.gate).toBe("block");
+    expect(blocked.findings[0]).toMatchObject({ field: "summary", severity: "block" });
+  });
 });

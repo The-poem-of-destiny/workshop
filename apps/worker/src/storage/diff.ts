@@ -257,6 +257,7 @@ export async function getSubmissionDiff(
   const previousMetadata: Record<string, unknown> | null = previousVersion ? {} : null;
   for (const key of [
     "title",
+    "summary",
     "description",
     "project_type",
     "included_types",

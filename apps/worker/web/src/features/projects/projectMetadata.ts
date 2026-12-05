@@ -4,6 +4,7 @@ import type { AuthorProject, ProjectSummary } from "../../api";
 
 export interface ProjectForm {
   title: string;
+  summary: string;
   description: string;
   requirements: Requirements;
   variableUsage: VariableUsageContract;
@@ -21,6 +22,7 @@ export interface ProjectForm {
 export function projectForm(project: ProjectSummary, entry?: AuthorProject): ProjectForm {
   return {
     title: project.title,
+    summary: project.summary ?? "",
     description: project.description ?? "",
     requirements: entry?.requirements ?? { schemaVersion: 1, dependencies: [], conflicts: [], notes: "" },
     variableUsage: entry?.variableUsage ?? { schemaVersion: 1, entries: [] },
@@ -39,6 +41,7 @@ export function projectForm(project: ProjectSummary, entry?: AuthorProject): Pro
 export function metadataPayload(form: ProjectForm): Record<string, unknown> {
   return {
     title: form.title,
+    summary: form.summary.trim() || null,
     description: form.description || null,
     requirements: form.requirements,
     variableUsage: form.variableUsage,

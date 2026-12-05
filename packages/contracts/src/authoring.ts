@@ -26,10 +26,19 @@ const discordThreadUrlSchema = z
   });
 
 const optionalText = z.string().max(100_000).nullable().optional();
+const optionalSummary = z
+  .string()
+  .trim()
+  .max(200)
+  .refine((value) => Array.from(value).length <= 50, "卡片简介不能超过 50 个字符")
+  .transform((value) => (value.length === 0 ? null : value))
+  .nullable()
+  .optional();
 
 const projectMetadataFields = z
   .object({
     title: z.string().trim().min(1).max(200),
+    summary: optionalSummary,
     description: optionalText,
     projectType: projectTypeSchema,
     includedTypes: includedTypesSchema.default([]),

@@ -14,6 +14,7 @@ export interface ProjectAccessRow {
   id: string;
   author_id: string;
   title: string;
+  summary: string | null;
   description: string | null;
   project_type: ProjectType;
   included_types: string;
@@ -34,6 +35,7 @@ export interface ProjectAccessRow {
 export interface WorkingVersionRow extends ProjectAccessRow {
   version_no: number;
   version_title: string;
+  version_summary: string | null;
   version_description: string | null;
   version_project_type: ProjectType;
   version_included_types: string;
@@ -98,7 +100,7 @@ export async function getAuthoringProject(
     : "(p.author_id = ? OR ? = 'owner')";
   return db
     .prepare(`
-    SELECT p.id, p.author_id, r.title, r.description, r.project_type, r.included_types,
+    SELECT p.id, p.author_id, r.title, r.summary, r.description, r.project_type, r.included_types,
       r.tags AS search_tags, p.visibility, p.working_version_id, p.published_version_id, p.row_version,
       r.version_label, r.requirements, r.variable_usage, r.cover_position_x, r.cover_position_y, r.cover_zoom,
       (COALESCE(p.published_version_id = p.working_version_id, 0)
@@ -117,10 +119,10 @@ export async function getWorkingVersion(
 ): Promise<WorkingVersionRow | null> {
   return db
     .prepare(`
-    SELECT p.id, p.author_id, r.title, r.description, r.project_type, r.included_types,
+    SELECT p.id, p.author_id, r.title, r.summary, r.description, r.project_type, r.included_types,
       r.tags AS search_tags, p.visibility, p.working_version_id, p.published_version_id, p.row_version,
       r.version_label, r.requirements, r.variable_usage, r.cover_position_x, r.cover_position_y, r.cover_zoom,
-      r.version_no, r.title AS version_title, r.description AS version_description,
+      r.version_no, r.title AS version_title, r.summary AS version_summary, r.description AS version_description,
       r.project_type AS version_project_type,
       r.included_types AS version_included_types, r.tags AS version_tags,
       r.schema_version AS version_schema_version, r.discord_thread_url AS version_discord_thread_url,
@@ -141,6 +143,7 @@ export async function getWorkingVersion(
 
 export interface VersionValues {
   title: string;
+  summary: string | null;
   description: string | null;
   projectType: ProjectType;
   includedTypes: ProjectType[];
@@ -162,6 +165,7 @@ export function versionValues(current: WorkingVersionRow, patch: PatchProject): 
   });
   return {
     title: patch.title ?? current.version_title,
+    summary: patch.summary !== undefined ? patch.summary : current.version_summary,
     description: patch.description !== undefined ? patch.description : current.version_description,
     ...taxonomy,
     schemaVersion: patch.schemaVersion !== undefined ? patch.schemaVersion : current.version_schema_version,

@@ -263,10 +263,10 @@
 .discovery-copy h3 {
   margin: 0;
   font-family: var(--font-serif-title);
-  font-size: clamp(var(--fs-md), 1.6vw, var(--fs-xl));
-  font-weight: 600;
+  font-size: clamp(17px, 1.35vw, 20px);
+  font-weight: 400;
   letter-spacing: 0.02em;
-  line-height: 1.28;
+  line-height: 1.32;
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.45);
 }
 /* biome-ignore lint/style/noDescendingSpecificity: The project-title button is in .discovery-copy, separate from the project-switching .discovery-navigation. */
@@ -625,7 +625,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;
   font-size: var(--fs-compact);
-  font-weight: 560;
+  font-weight: 400;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }

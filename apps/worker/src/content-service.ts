@@ -179,6 +179,7 @@ export class ContentService implements DurableObject {
     });
     const metadataReport = inspectProjectMetadata({
       title: metadata.title,
+      summary: metadata.summary,
       description: metadata.description,
       requirements: metadata.requirements === null ? null : requirementsSchema.parse(JSON.parse(metadata.requirements)),
       variableUsage: parsedVariableUsage,

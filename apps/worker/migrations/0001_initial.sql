@@ -215,7 +215,7 @@ CREATE TABLE "project_versions" (
   variable_usage TEXT CHECK(variable_usage IS NULL OR
     (json_valid(variable_usage) AND json_extract(variable_usage,'$.schemaVersion') = 1
       AND json_type(variable_usage,'$.entries') = 'array'
-      AND json_array_length(variable_usage,'$.entries') <= 200)),
+      AND json_array_length(variable_usage,'$.entries') <= 200)), summary TEXT CHECK(summary IS NULL OR length(summary) <= 50),
   UNIQUE (project_id, version_no)
 );
 

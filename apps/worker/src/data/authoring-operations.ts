@@ -233,6 +233,7 @@ async function authorEditMetadata(
   }
   const metadata = inspectProjectMetadata({
     title: input.title ?? project.title,
+    summary: input.summary !== undefined ? input.summary : project.summary,
     description: input.description !== undefined ? input.description : project.description,
     requirements: input.requirements !== undefined ? input.requirements : parseRequirements(project.requirements),
     variableUsage: input.variableUsage !== undefined ? input.variableUsage : parseVariableUsage(project.variable_usage),

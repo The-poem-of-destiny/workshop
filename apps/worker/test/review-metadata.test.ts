@@ -55,6 +55,7 @@ describe("review metadata evidence", () => {
       project: {
         id: "p",
         title: "current title",
+        summary: null,
         description: null,
         author: { id: "author", name: "author" },
         visibility: "private",
@@ -63,6 +64,7 @@ describe("review metadata evidence", () => {
         id: "r",
         versionNo: 1,
         title: "frozen title",
+        summary: null,
         description: null,
         projectType: "角色",
         includedTypes: ["内容扩展", "玩法扩展"],
