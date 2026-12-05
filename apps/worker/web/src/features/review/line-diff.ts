@@ -103,6 +103,38 @@ function buildHunks(lines: DiffLine[], context: number): { hunks: DiffHunk[]; om
   return { hunks, omittedAfter: lines.length - cursor };
 }
 
+const MAX_RENDERED_DIFF_LINES = 400;
+
+function boundHunks(
+  hunks: DiffHunk[],
+  omittedAfter: number,
+  maxLines = MAX_RENDERED_DIFF_LINES,
+): { hunks: DiffHunk[]; omittedAfter: number } {
+  const bounded: DiffHunk[] = [];
+  let remaining = maxLines;
+  let extraOmitted = 0;
+
+  for (const hunk of hunks) {
+    if (remaining <= 0) {
+      extraOmitted += hunk.omittedBefore + hunk.lines.length;
+      continue;
+    }
+    if (hunk.lines.length <= remaining) {
+      bounded.push(hunk);
+      remaining -= hunk.lines.length;
+    } else {
+      bounded.push({
+        omittedBefore: hunk.omittedBefore,
+        lines: hunk.lines.slice(0, remaining),
+      });
+      extraOmitted += hunk.lines.length - remaining;
+      remaining = 0;
+    }
+  }
+
+  return { hunks: bounded, omittedAfter: omittedAfter + extraOmitted };
+}
+
 export function computeLineDiff(
   beforeText: string,
   afterText: string,
@@ -154,6 +186,7 @@ export function computeLineDiff(
     else if (line.kind === "removed") removedCount += 1;
   }
 
-  const { hunks, omittedAfter } = buildHunks(allLines, context);
+  const raw = buildHunks(allLines, context);
+  const { hunks, omittedAfter } = boundHunks(raw.hunks, raw.omittedAfter);
   return { hunks, omittedAfter, addedCount, removedCount };
 }
