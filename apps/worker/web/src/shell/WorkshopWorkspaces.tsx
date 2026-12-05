@@ -195,10 +195,12 @@ export function WorkshopWorkspaces({
         }}
       />
     </DeferredView>
-  ) : view === "tools" && reviewer ? (
+  ) : view === "tools" && reviewer && me ? (
     <DeferredView key="tools" title="管理工具">
       <AdminTools
-        canManageRoles={me?.role === "owner"}
+        canManageRoles={me.role === "owner"}
+        currentUserId={me.id}
+        currentUserRole={me.role}
         onOpenProject={openProjectById}
         onError={(message) => {
           setError(message);

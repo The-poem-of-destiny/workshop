@@ -2,7 +2,7 @@ import { companionScriptIdSchema, companionVersionSchema } from "@workshop/contr
 import { Hono } from "hono";
 import { dataClient } from "../../data-client";
 import type { Env } from "../../env.js";
-import { jsonError } from "../errors.js";
+import { ACCOUNT_BANNED_MESSAGE, jsonError } from "../errors.js";
 
 export const companionRoutes = new Hono<{ Bindings: Env }>();
 
@@ -40,6 +40,7 @@ companionRoutes.put("/:scriptId/versions/:version", async (c) => {
     body,
   );
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", "Owner role required");
   if (result.kind === "invalid") return jsonError(c, "bad_request", "Invalid companion version registration");
   if (result.data.status === "conflict") return jsonError(c, "conflict", "Companion version is immutable");

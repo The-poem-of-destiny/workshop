@@ -33,9 +33,9 @@ export async function authorPatchCollection(
 }
 
 export async function authorDeleteCollection(env: DataEnv, authorization: string | undefined, collectionId: string) {
-  const auth = await requirePolicySession(env, authorization);
+  const auth = await requirePolicySession(env, authorization, { allowBanned: true });
   if (auth.kind !== "ok") return auth;
-  return softDeleteAuthorCollection(env.DB, auth.session, collectionId);
+  return softDeleteAuthorCollection(env.DB, auth.session, collectionId, { onlyAuthor: auth.session.banned });
 }
 
 export async function authorSetProjectCollections(

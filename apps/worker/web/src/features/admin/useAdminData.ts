@@ -105,6 +105,7 @@ export function useAdminData({
 }: AdminDataOptions) {
   const [projects, setProjects] = useState<AdminProject[]>([]);
   const [projectSearch, setProjectSearch] = useState("");
+  const [includeDeleted, setIncludeDeleted] = useState(false);
   const [busy, setBusy] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [projectBusy, setProjectBusy] = useState(false);
@@ -123,7 +124,7 @@ export function useAdminData({
     setLoadError(null);
     try {
       const [projectList, memberList, siteValue, recommendationList] = await Promise.all([
-        api.adminProjects(projectSearch || undefined),
+        api.adminProjects(projectSearch || undefined, undefined, includeDeleted),
         api.adminMembers(),
         api.site(),
         api.recommendations(),
@@ -151,13 +152,13 @@ export function useAdminData({
     }
   }
 
-  async function searchProjects(): Promise<void> {
+  async function searchProjects(nextIncludeDeleted = includeDeleted): Promise<void> {
     const generation = ++projectSearchGeneration.current;
     const sessionGeneration = getSessionGeneration();
     setProjectBusy(true);
     setProjectError(null);
     try {
-      const result = await api.adminProjects(projectSearch.trim() || undefined);
+      const result = await api.adminProjects(projectSearch.trim() || undefined, undefined, nextIncludeDeleted);
       if (generation !== projectSearchGeneration.current || sessionGeneration !== getSessionGeneration()) return;
       setProjects(result.items);
     } catch (value) {
@@ -168,6 +169,11 @@ export function useAdminData({
         setProjectBusy(false);
       }
     }
+  }
+
+  function toggleIncludeDeleted(checked: boolean): void {
+    setIncludeDeleted(checked);
+    void searchProjects(checked);
   }
 
   async function toggleProjectVisibility(project: AdminProject): Promise<void> {
@@ -188,10 +194,30 @@ export function useAdminData({
   async function removeAdminProject(project: AdminProject): Promise<void> {
     try {
       await api.deleteProject(project.id, project.rowVersion);
-      setProjects((prev) => prev.filter((item) => item.id !== project.id));
+      if (includeDeleted) {
+        await searchProjects(true);
+      } else {
+        setProjects((prev) => prev.filter((item) => item.id !== project.id));
+      }
       onNotice(`已删除项目《${project.title}》。`);
     } catch (value) {
       onError(`删除项目失败：${formatUserError(value)}`);
+    }
+  }
+
+  async function restoreAdminProject(project: AdminProject): Promise<void> {
+    try {
+      const result = await api.restoreProject(project.id, project.rowVersion);
+      setProjects((prev) =>
+        prev.map((item) =>
+          item.id === project.id
+            ? { ...item, deletedAt: null, visibility: result.visibility, rowVersion: result.rowVersion }
+            : item,
+        ),
+      );
+      onNotice(`已恢复项目《${project.title}》，当前默认设为私有状态。`);
+    } catch (value) {
+      onError(`恢复项目失败：${formatUserError(value)}`);
     }
   }
 
@@ -200,9 +226,12 @@ export function useAdminData({
     loadError,
     projectBusy,
     projectError,
+    includeDeleted,
+    toggleIncludeDeleted,
     searchProjects,
     toggleProjectVisibility,
     removeAdminProject,
+    restoreAdminProject,
     refresh,
     ...siteState,
     projects,

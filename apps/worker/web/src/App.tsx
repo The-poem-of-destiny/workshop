@@ -7,6 +7,7 @@ import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
 import { useHostConnection } from "./features/installed/useHostConnection";
 import { useInstalledProjects } from "./features/installed/useInstalledProjects";
+import { BannedAccountView } from "./features/policy/BannedAccountView";
 import type { DiscordPromptTarget } from "./features/policy/DiscordLinkPrompt";
 import { Discovery } from "./features/projects/Discovery";
 import type { DiscoveryPool } from "./features/projects/ProjectCard";
@@ -147,8 +148,6 @@ export function App() {
     setSidebarCollapsed,
     drawerToggle,
   } = nav;
-  const catalogue = useCatalogue({ enabled: view === "browse", setError, home });
-  const { addTags, setProjectTypes, setAuthor, setCollection, hasFilters } = catalogue;
   const {
     me,
     canAuthor,
@@ -170,6 +169,9 @@ export function App() {
     setNotice,
     setView,
   });
+  const isBanned = Boolean(me?.banned);
+  const catalogue = useCatalogue({ enabled: view === "browse" && !isBanned, setError, home });
+  const { addTags, setProjectTypes, setAuthor, setCollection, hasFilters } = catalogue;
   const {
     installationState,
     context,
@@ -203,7 +205,10 @@ export function App() {
     const timer = window.setTimeout(() => setNotice(null), 4500);
     return () => window.clearTimeout(timer);
   }, [notice]);
-  const { subscriptionOverrides, subscribedIds, onSubscriptionChange } = useSubscribedProjects(me, view);
+  const { subscriptionOverrides, subscribedIds, onSubscriptionChange } = useSubscribedProjects(
+    isBanned ? null : me,
+    view,
+  );
   const refreshSession = useEffectEvent(() => void refreshMe());
   useEffect(() => {
     if (home.status === "error") {
@@ -249,6 +254,14 @@ export function App() {
       const quotaDetail = typeof home.error.details === "string" ? home.error.details : null;
       return <StatusNotice title="今日云端额度已用完" body={home.error.message} detail={quotaDetail} reset />;
     }
+  }
+
+  if (me?.banned) {
+    return (
+      <div className={`shell${embedded ? " embedded" : ""} authenticated`}>
+        <BannedAccountView user={me} onLogout={logout} />
+      </div>
+    );
   }
 
   return (

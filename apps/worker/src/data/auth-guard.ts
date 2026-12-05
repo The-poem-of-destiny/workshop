@@ -4,11 +4,13 @@ import type { DataEnv } from "./env.js";
 export type PolicySessionGuard =
   | { kind: "ok"; session: AuthenticatedSession }
   | { kind: "unauthorized" }
+  | { kind: "banned" }
   | { kind: "forbidden" };
 
 export type AuthorWriteSessionGuard = PolicySessionGuard | { kind: "author_guild_required" };
 
 export const POLICY_REQUIRED_MESSAGE = "请先阅读并同意工坊使用政策并完成准入问答";
+export const ACCOUNT_BANNED_MESSAGE = "您的账号已被封禁，仅可查看并删除自己已创建的项目或退出登录。";
 export const AUTHOR_GUILD_REQUIRED_MESSAGE =
   "需要加入自有 Discord 社区服务器后才能创建或编辑作品；已有旧作仍可查看、撤回审核或删除。";
 
@@ -16,11 +18,19 @@ function extractToken(tokenOrAuth: string | undefined): string {
   return tokenOrAuth?.startsWith("Bearer ") ? tokenOrAuth.slice(7) : (tokenOrAuth ?? "");
 }
 
-export async function requirePolicySession(env: DataEnv, tokenOrAuth: string | undefined): Promise<PolicySessionGuard> {
+export async function requirePolicySession(
+  env: DataEnv,
+  tokenOrAuth: string | undefined,
+  options?: { allowBanned?: boolean },
+): Promise<PolicySessionGuard> {
   const token = extractToken(tokenOrAuth);
   if (!token) return { kind: "unauthorized" };
   const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET);
   if (!session) return { kind: "unauthorized" };
+  if (session.banned) {
+    if (!options?.allowBanned) return { kind: "banned" };
+    return { kind: "ok", session };
+  }
   if (!session.policyAccepted) return { kind: "forbidden" };
   return { kind: "ok", session };
 }

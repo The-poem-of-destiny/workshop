@@ -3,6 +3,7 @@ import { type ClientAsset, clientChannelAsset, versionedClientAsset } from "../c
 import { updateAdminSite } from "../storage/admin-site.js";
 import { bannerSourceUrl, getBanner, projectBanner, readBannerState } from "../storage/home.js";
 import { getSessionByToken } from "../storage/sessions.js";
+import { ACCOUNT_BANNED_MESSAGE } from "./auth-guard.js";
 import type { DataEnv } from "./env.js";
 import { replicatePublicBanner, withdrawPublicBanner } from "./public-banner.js";
 import { streamImage, UploadLimitError } from "./streaming-image.js";
@@ -16,6 +17,7 @@ export async function distributionBannerUpload(request: Request, env: DataEnv): 
     ? await getSessionByToken(env.DB, authorization.slice(7), env.SESSION_HASH_SECRET)
     : null;
   if (!session) return error(401, "unauthorized", "Login required");
+  if (session.banned) return error(403, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (!session.policyAccepted || session.role !== "owner") return error(403, "forbidden", "Owner role required");
   const mime = (request.headers.get("content-type") ?? "").split(";", 1)[0]!.trim().toLowerCase();
   if (!["image/png", "image/jpeg", "image/webp"].includes(mime))

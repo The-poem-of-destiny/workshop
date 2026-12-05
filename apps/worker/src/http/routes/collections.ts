@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { dataClient } from "../../data-client.js";
 import type { Env } from "../../env.js";
-import { jsonError } from "../errors.js";
+import { ACCOUNT_BANNED_MESSAGE, jsonError } from "../errors.js";
 import { authorGuildRequired, POLICY_REQUIRED_MESSAGE, sessionOrError } from "./authoring-request.js";
 
 async function bodyJson(c: Context<{ Bindings: Env }>): Promise<unknown> {
@@ -23,6 +23,7 @@ collectionsRoutes.post("/", async (c) => {
   if (!parsed.success) return jsonError(c, "bad_request", "合集信息无效", parsed.error.flatten());
   const result = await dataClient(c.executionCtx).authorCreateCollection(c.req.header("authorization"), parsed.data);
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   if (result.kind === "author_guild_required") return authorGuildRequired(c);
   if (result.kind === "forbidden_project") return jsonError(c, "forbidden", "只能将自己的作品加入合集");
@@ -41,6 +42,7 @@ collectionsRoutes.patch("/:id", async (c) => {
     parsed.data,
   );
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   if (result.kind === "author_guild_required") return authorGuildRequired(c);
   if (result.kind === "not_found") return jsonError(c, "not_found", "合集不存在");
@@ -50,13 +52,14 @@ collectionsRoutes.patch("/:id", async (c) => {
 });
 
 collectionsRoutes.delete("/:id", async (c) => {
-  const auth = await sessionOrError(c);
+  const auth = await sessionOrError(c, { allowBanned: true });
   if (!auth.session) return auth.response;
   const result = await dataClient(c.executionCtx).authorDeleteCollection(
     c.req.header("authorization"),
     c.req.param("id"),
   );
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   if (result.kind === "not_found") return jsonError(c, "not_found", "合集不存在");
   return c.body(null, 204);

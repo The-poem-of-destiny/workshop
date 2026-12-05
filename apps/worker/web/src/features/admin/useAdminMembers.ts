@@ -30,9 +30,13 @@ export function useAdminMembers({ onError, onNotice }: AdminMembersOptions) {
   const [memberError, setMemberError] = useState<string | null>(null);
   const [pendingRole, setPendingRole] = useState<{ member: AdminMember; role: Role } | null>(null);
   const [roleBusy, setRoleBusy] = useState(false);
+  const [pendingBan, setPendingBan] = useState<{ member: AdminMember; banned: boolean } | null>(null);
+  const [banReason, setBanReason] = useState("");
+  const [banBusy, setBanBusy] = useState(false);
   const memberLoadingRef = useRef(false);
   const memberGeneration = useRef(0);
   const roleBusyRef = useRef(false);
+  const banBusyRef = useRef(false);
 
   const resetMemberLoads = useCallback(() => {
     memberGeneration.current += 1;
@@ -91,6 +95,39 @@ export function useAdminMembers({ onError, onNotice }: AdminMembersOptions) {
       setRoleBusy(false);
     }
   }
+  function requestBanChange(member: AdminMember, banned: boolean): void {
+    setMemberError(null);
+    setBanReason("");
+    setPendingBan({ member, banned });
+  }
+
+  async function confirmBanChange(): Promise<void> {
+    if (!pendingBan || banBusyRef.current) return;
+    const { member, banned } = pendingBan;
+    const reason = banned ? banReason.trim() || undefined : undefined;
+    banBusyRef.current = true;
+    setBanBusy(true);
+    try {
+      const result = await api.adminSetBan(member.id, { banned, ...(reason ? { reason } : {}) });
+      setMembers((previous) =>
+        previous.map((item) =>
+          item.id === member.id ? { ...item, bannedAt: result.bannedAt, banReason: result.banReason } : item,
+        ),
+      );
+      setMemberError(null);
+      setPendingBan(null);
+      setBanReason("");
+      const name = member.globalName || member.username;
+      onNotice(banned ? `已封禁成员 ${name}。` : `已解封成员 ${name}。`);
+    } catch (value) {
+      setMemberError(formatUserError(value));
+      setPendingBan(null);
+    } finally {
+      banBusyRef.current = false;
+      setBanBusy(false);
+    }
+  }
+
   const visibleMembers =
     memberRoleFilter === "all" ? members : members.filter((member) => member.role === memberRoleFilter);
   return {
@@ -99,6 +136,7 @@ export function useAdminMembers({ onError, onNotice }: AdminMembersOptions) {
     setMemberRoleFilter,
     memberError,
     requestRoleChange,
+    requestBanChange,
     memberCursor,
     memberLoadingMore,
     loadMoreMembers,
@@ -106,6 +144,12 @@ export function useAdminMembers({ onError, onNotice }: AdminMembersOptions) {
     roleBusy,
     confirmRoleChange,
     setPendingRole,
+    pendingBan,
+    banReason,
+    setBanReason,
+    banBusy,
+    confirmBanChange,
+    setPendingBan,
     setMembers,
     setMemberCursor,
     setMemberError,

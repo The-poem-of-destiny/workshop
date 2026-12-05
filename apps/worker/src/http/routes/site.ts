@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { dataClient } from "../../data-client";
 import type { Env } from "../../env";
-import { jsonError } from "../errors.js";
+import { ACCOUNT_BANNED_MESSAGE, jsonError } from "../errors.js";
 
 export const siteRoutes = new Hono<{ Bindings: Env }>();
 siteRoutes.post("/banner", (c) => dataClient(c.executionCtx).fetch(c.req.raw));
@@ -14,6 +14,7 @@ siteRoutes.put("/", async (c) => {
   }
   const result = await dataClient(c.executionCtx).distributionUpdateSite(c.req.header("authorization"), body);
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", "Reviewer role required");
   if (result.kind === "invalid") {
     const fieldErrors: Record<string, string[]> = {};

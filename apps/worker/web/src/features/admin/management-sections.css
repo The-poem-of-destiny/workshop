@@ -232,6 +232,18 @@
   overflow: auto;
 }
 
+.admin-checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.admin-checkbox-label input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
+
 @media (max-width: 1023px) {
   .admin-tools {
     grid-template-columns: 1fr;
@@ -266,7 +278,7 @@
 
   .management-sections button,
   .management-sections select,
-  .management-sections input:not([type="file"]) {
+  .management-sections input:not([type="file"]):not([type="checkbox"]) {
     min-height: 44px;
   }
 

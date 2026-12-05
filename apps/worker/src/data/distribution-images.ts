@@ -1,5 +1,6 @@
 import { bannerSourceKey } from "../storage/home.js";
 import { getSessionByToken } from "../storage/sessions.js";
+import { ACCOUNT_BANNED_MESSAGE } from "./auth-guard.js";
 import type { DataEnv } from "./env.js";
 import { fetchImmutableObject } from "./object-cache.js";
 
@@ -8,11 +9,13 @@ async function privateImageHash(
   env: DataEnv,
   key: string,
   gallery: boolean,
-): Promise<string | null> {
+): Promise<{ kind: "ok"; sha256: string } | { kind: "banned" } | { kind: "missing" }> {
   const session = authorization?.startsWith("Bearer ")
     ? await getSessionByToken(env.DB, authorization.slice(7), env.SESSION_HASH_SECRET)
     : null;
-  if (!session || !session.policyAccepted) return null;
+  if (!session) return { kind: "missing" };
+  if (session.banned) return { kind: "banned" };
+  if (!session.policyAccepted) return { kind: "missing" };
   const sql = gallery
     ? `SELECT g.sha256 FROM assets g JOIN projects p ON p.id = g.project_id WHERE g.r2_key = ? AND g.version_id IS NULL AND g.kind IN ('gallery_1','gallery_2') AND p.deleted_at IS NULL AND (p.author_id = ? OR ? = 'owner') LIMIT 1`
     : `SELECT a.sha256 FROM assets a JOIN projects p ON p.id = a.project_id WHERE a.r2_key = ? AND a.kind = 'cover' AND p.deleted_at IS NULL AND (((p.author_id = ? OR ? = 'owner') AND (a.version_id = p.working_version_id OR a.id = p.published_cover_asset_id)) OR (? IN ('reviewer', 'owner') AND a.version_id IS NOT NULL AND EXISTS (SELECT 1 FROM submissions s WHERE s.version_id = a.version_id AND s.status IN ('pending', 'checking')))) LIMIT 1`;
@@ -21,7 +24,7 @@ async function privateImageHash(
     ? statement.bind(key, session.userId, session.role)
     : statement.bind(key, session.userId, session.role, session.role)
   ).first<{ sha256: string }>();
-  return association?.sha256 ?? null;
+  return association ? { kind: "ok", sha256: association.sha256 } : { kind: "missing" };
 }
 
 async function registeredBanner(env: DataEnv): Promise<string | null> {
@@ -78,8 +81,15 @@ async function readImage(
     const publicAssociation = await env.DB.prepare(publicSql).bind(key).first<{ sha256: string }>();
     if (!publicAssociation) {
       if (publicOnly) return missing();
-      sha256 = await privateImageHash(authorization, env, key, gallery);
-      if (sha256 === null) return missing();
+      const privateResult = await privateImageHash(authorization, env, key, gallery);
+      if (privateResult.kind === "banned") {
+        return Response.json(
+          { error: { code: "account_banned", message: ACCOUNT_BANNED_MESSAGE } },
+          { status: 403, headers: { "cache-control": "private, no-store" } },
+        );
+      }
+      if (privateResult.kind === "missing") return missing();
+      sha256 = privateResult.sha256;
     } else {
       sha256 = publicAssociation.sha256;
     }

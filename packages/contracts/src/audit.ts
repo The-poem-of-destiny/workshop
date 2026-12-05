@@ -47,6 +47,16 @@ export const adminAuditEventSchema = z.discriminatedUnion("action", [
   }),
   z.object({
     ...base,
+    action: z.literal("member.ban"),
+    detail: z.object({ reason: z.string().nullable() }),
+  }),
+  z.object({
+    ...base,
+    action: z.literal("member.unban"),
+    detail: z.object({ previousReason: z.string().nullable() }),
+  }),
+  z.object({
+    ...base,
     action: z.literal("site.update"),
     detail: z.object({ before: z.record(z.string(), z.json()), after: z.record(z.string(), z.json()) }),
   }),
@@ -59,6 +69,11 @@ export const adminAuditEventSchema = z.discriminatedUnion("action", [
     ]),
   }),
   z.object({ ...base, action: z.literal("project.delete"), detail: z.object({ soft: z.literal(true) }) }),
+  z.object({
+    ...base,
+    action: z.literal("project.restore"),
+    detail: z.object({ rowVersion: z.number().int().positive() }),
+  }),
   z.object({ ...base, action: z.literal("submission.withdraw"), detail: z.object({ projectId: z.string() }) }),
   z.object({
     ...base,

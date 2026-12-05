@@ -144,6 +144,8 @@ export const adminMemberSchema = z.object({
   globalName: z.string().nullable(),
   avatar: z.string().nullable().optional(),
   role: z.string(),
+  bannedAt: z.string().nullable().default(null),
+  banReason: z.string().nullable().default(null),
   createdAt: z.string().optional(),
   updatedAt: z.string().optional(),
 });

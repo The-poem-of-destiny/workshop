@@ -1,5 +1,6 @@
 import {
   type AdminAuditEvent,
+  type AdminBanRequest,
   type AdminProjectList,
   type AdminSubmissionDetail,
   type AuditAction,
@@ -21,10 +22,13 @@ import {
   listAdminAuditEvents,
   listAdminMembers,
   listAdminProjects,
+  restoreAdminProject,
+  setAdminMemberBan,
 } from "../storage/admin-directory.js";
 import { deleteAdminRecommendation, updateAdminRecommendation } from "../storage/admin-recommendations.js";
 import { getSubmissionDiff } from "../storage/diff.js";
 import { getSessionByToken } from "../storage/sessions.js";
+import { ACCOUNT_BANNED_MESSAGE } from "./auth-guard.js";
 import { refreshPublicProjectImages } from "./authoring-operations.js";
 import type { DataEnv } from "./env.js";
 import { fetchImmutableObject } from "./object-cache.js";
@@ -35,6 +39,7 @@ async function reviewer(env: DataEnv, authorization: string | undefined, owner =
     ? await getSessionByToken(env.DB, authorization.slice(7), env.SESSION_HASH_SECRET)
     : null;
   if (!session) return { kind: "unauthorized" as const };
+  if (session.banned) return { kind: "banned" as const };
   if (!session.policyAccepted) return { kind: "forbidden" as const };
   if (owner ? session.role !== "owner" : session.role !== "reviewer" && session.role !== "owner") {
     return { kind: "forbidden" as const };
@@ -82,7 +87,9 @@ export async function adminListProjects(
   limit: number,
   cursor: string | undefined,
   filters: { search?: string; projectType?: ProjectType; includeDeleted?: boolean },
-): Promise<{ kind: "unauthorized" } | { kind: "forbidden" } | { kind: "ok"; data: AdminProjectList }> {
+): Promise<
+  { kind: "unauthorized" } | { kind: "banned" } | { kind: "forbidden" } | { kind: "ok"; data: AdminProjectList }
+> {
   const auth = await reviewer(env, authorization);
   if (auth.kind !== "ok") return auth;
   return {
@@ -110,6 +117,7 @@ export async function adminListAuditEvents(
   action: AuditAction | undefined,
 ): Promise<
   | { kind: "unauthorized" }
+  | { kind: "banned" }
   | { kind: "forbidden" }
   | { kind: "ok"; data: { items: RpcAuditEvent[]; nextCursor: string | null } }
 > {
@@ -129,6 +137,35 @@ export async function adminChangeMemberRole(
   return { kind: "ok" as const, data: await changeAdminMemberRole(env.DB, id, role, auth.session.userId) };
 }
 
+export async function adminSetMemberBan(
+  env: DataEnv,
+  authorization: string | undefined,
+  id: string,
+  input: AdminBanRequest,
+) {
+  const auth = await reviewer(env, authorization);
+  if (auth.kind !== "ok") return auth;
+  const actorRole = auth.session.role === "owner" ? "owner" : "reviewer";
+  return {
+    kind: "ok" as const,
+    data: await setAdminMemberBan(env.DB, id, { userId: auth.session.userId, role: actorRole }, input),
+  };
+}
+
+export async function adminRestoreProject(
+  env: DataEnv,
+  authorization: string | undefined,
+  id: string,
+  expectedVersion: number,
+) {
+  const auth = await reviewer(env, authorization);
+  if (auth.kind !== "ok") return auth;
+  return {
+    kind: "ok" as const,
+    data: await restoreAdminProject(env.DB, id, expectedVersion, auth.session.userId),
+  };
+}
+
 export async function adminListSubmissions(
   env: DataEnv,
   authorization: string | undefined,
@@ -143,7 +180,12 @@ export async function adminGetSubmission(
   env: DataEnv,
   authorization: string | undefined,
   id: string,
-): Promise<{ kind: "unauthorized" } | { kind: "forbidden" } | { kind: "ok"; data: RpcAdminSubmissionDetail | null }> {
+): Promise<
+  | { kind: "unauthorized" }
+  | { kind: "banned" }
+  | { kind: "forbidden" }
+  | { kind: "ok"; data: RpcAdminSubmissionDetail | null }
+> {
   const auth = await reviewer(env, authorization);
   if (auth.kind !== "ok") return auth;
   const raw = await getAdminSubmission(env.DB, env.R2, id);
@@ -154,7 +196,9 @@ export async function adminGetDiff(
   env: DataEnv,
   authorization: string | undefined,
   id: string,
-): Promise<{ kind: "unauthorized" } | { kind: "forbidden" } | { kind: "ok"; data: RpcSubmissionDiff | null }> {
+): Promise<
+  { kind: "unauthorized" } | { kind: "banned" } | { kind: "forbidden" } | { kind: "ok"; data: RpcSubmissionDiff | null }
+> {
   const auth = await reviewer(env, authorization);
   if (auth.kind !== "ok") return auth;
   const raw = await getSubmissionDiff(env.DB, env.R2, id);
@@ -226,6 +270,9 @@ export async function adminSubmissionFileFetch(
   if (request.method !== "GET" || !match) return new Response(null, { status: 404 });
   const auth = await reviewer(env, request.headers.get("authorization") ?? undefined);
   if (auth.kind !== "ok") {
+    if (auth.kind === "banned") {
+      return Response.json({ error: { code: "account_banned", message: ACCOUNT_BANNED_MESSAGE } }, { status: 403 });
+    }
     const status = auth.kind === "unauthorized" ? 401 : 403;
     return Response.json({ error: { code: auth.kind, message: "Reviewer access required" } }, { status });
   }

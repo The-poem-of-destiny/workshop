@@ -1,9 +1,12 @@
 export const AUDIT_ACTIONS = [
   "member.role_change",
   "member.policy_accept",
+  "member.ban",
+  "member.unban",
   "site.update",
   "project.patch",
   "project.delete",
+  "project.restore",
   "submission.withdraw",
   "submission.cutover_supersede",
   "companion.publish",

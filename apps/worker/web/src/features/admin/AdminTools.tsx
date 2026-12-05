@@ -24,11 +24,15 @@ type ManagementSection = (typeof MANAGEMENT_SECTIONS)[number]["id"];
 
 export function AdminTools({
   canManageRoles,
+  currentUserId,
+  currentUserRole,
   onError,
   onNotice,
   onOpenProject,
 }: {
   canManageRoles: boolean;
+  currentUserId: string;
+  currentUserRole: "member" | "reviewer" | "owner";
   onError: (message: string) => void;
   onNotice: (message: string) => void;
   onOpenProject?: (projectId: string) => void;
@@ -78,7 +82,18 @@ export function AdminTools({
   const recommendationsState = useAdminRecommendations({ onError, onNotice });
   const data = useAdminData({ ...members, ...recommendationsState, onError, onNotice });
   const auditState = useAdminAudit({ onError });
-  const { pendingRole, roleBusy, confirmRoleChange, setPendingRole } = members;
+  const {
+    pendingRole,
+    roleBusy,
+    confirmRoleChange,
+    setPendingRole,
+    pendingBan,
+    banReason,
+    setBanReason,
+    banBusy,
+    confirmBanChange,
+    setPendingBan,
+  } = members;
   const { recBusy, saveRecommendation, removeTarget, confirmRemoveRecommendation } = recommendationsState;
   const { busy, refresh, site, siteText, setSiteText, saveSite } = data;
   const { loadAudit } = auditState;
@@ -175,10 +190,23 @@ export function AdminTools({
               run: () => data.removeAdminProject(project),
             });
           }}
+          onRestoreProject={(project) => {
+            setPendingWrite({
+              title: "恢复项目",
+              description: `确定恢复已删除项目《${project.title}》（作者：${project.author.name}）吗？恢复后项目默认处于私有状态，确认内容无误后再决定是否恢复公开。`,
+              confirmLabel: "确认恢复",
+              run: () => data.restoreAdminProject(project),
+            });
+          }}
         />
       ) : null}
       {section === "members" && !busy && !data.loadError ? (
-        <AdminMembers {...members} canManageRoles={canManageRoles} />
+        <AdminMembers
+          {...members}
+          canManageRoles={canManageRoles}
+          currentUserId={currentUserId}
+          currentUserRole={currentUserRole}
+        />
       ) : null}
       {section === "recommendations" && !busy && !data.loadError ? (
         <AdminRecommendations
@@ -210,6 +238,12 @@ export function AdminTools({
         roleBusy={roleBusy}
         confirmRoleChange={confirmRoleChange}
         setPendingRole={setPendingRole}
+        pendingBan={pendingBan}
+        banReason={banReason}
+        setBanReason={setBanReason}
+        banBusy={banBusy}
+        confirmBanChange={confirmBanChange}
+        setPendingBan={setPendingBan}
         removeTarget={removeTarget}
         recBusy={recBusy}
         confirmRemoveRecommendation={confirmRemoveRecommendation}

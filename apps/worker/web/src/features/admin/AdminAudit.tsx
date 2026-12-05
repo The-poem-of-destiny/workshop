@@ -6,8 +6,11 @@ import type { useAdminAudit } from "./useAdminAudit";
 const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   "project.patch": "编辑项目",
   "project.delete": "删除项目",
+  "project.restore": "恢复项目",
   "member.role_change": "修改成员角色",
   "member.policy_accept": "同意使用政策与准入问答",
+  "member.ban": "封禁成员",
+  "member.unban": "解封成员",
   "recommendation.update": "更新玩家推荐",
   "recommendation.delete": "撤回玩家推荐",
   "site.update": "更新站点设置",

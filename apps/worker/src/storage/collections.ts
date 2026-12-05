@@ -240,12 +240,22 @@ export async function patchAuthorCollection(
   return { kind: "ok" as const, data: updated! };
 }
 
-export async function softDeleteAuthorCollection(db: D1Database, session: Session, collectionId: string) {
+export async function softDeleteAuthorCollection(
+  db: D1Database,
+  session: Session,
+  collectionId: string,
+  options?: { onlyAuthor?: boolean },
+) {
   const existing = await db
     .prepare("SELECT id, author_id FROM collections WHERE id = ? AND deleted_at IS NULL")
     .bind(collectionId)
     .first<{ id: string; author_id: string }>();
-  if (!existing || (existing.author_id !== session.userId && session.role !== "owner")) {
+  if (!existing) {
+    return { kind: "not_found" as const };
+  }
+  if (options?.onlyAuthor) {
+    if (existing.author_id !== session.userId) return { kind: "banned" as const };
+  } else if (existing.author_id !== session.userId && session.role !== "owner") {
     return { kind: "not_found" as const };
   }
   const now = new Date().toISOString();

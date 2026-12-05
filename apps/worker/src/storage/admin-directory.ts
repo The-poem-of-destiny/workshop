@@ -1,4 +1,5 @@
 import {
+  type AdminBanRequest,
   type AuditAction,
   adminAuditEventSchema,
   auditActionSchema,
@@ -36,6 +37,8 @@ interface MemberRow {
   global_name: string | null;
   avatar: string | null;
   role: "member" | "reviewer" | "owner";
+  banned_at: string | null;
+  ban_reason: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -101,7 +104,7 @@ export async function listAdminMembers(db: D1Database, limit: number, cursor?: s
   const offset = decodeCursor(cursor);
   const result = await db
     .prepare(`
-    SELECT id, username, global_name, avatar, role, created_at, updated_at
+    SELECT id, username, global_name, avatar, role, banned_at, ban_reason, created_at, updated_at
     FROM users ORDER BY created_at ASC, id ASC LIMIT ? OFFSET ?
   `)
     .bind(limit + 1, offset)
@@ -113,11 +116,129 @@ export async function listAdminMembers(db: D1Database, limit: number, cursor?: s
       globalName: row.global_name,
       avatar: row.avatar,
       role: row.role,
+      bannedAt: row.banned_at,
+      banReason: row.ban_reason,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     })),
     nextCursor: result.results.length > limit ? encodeCursor(offset + limit) : null,
   };
+}
+
+export async function restoreAdminProject(db: D1Database, projectId: string, expectedVersion: number, actorId: string) {
+  const existing = await db
+    .prepare("SELECT id, deleted_at, row_version FROM projects WHERE id = ?")
+    .bind(projectId)
+    .first<{ id: string; deleted_at: string | null; row_version: number }>();
+  if (!existing) return { kind: "not_found" as const };
+  if (existing.deleted_at === null) return { kind: "not_deleted" as const };
+  if (existing.row_version !== expectedVersion) {
+    return { kind: "version_conflict" as const, actual: existing.row_version };
+  }
+
+  const now = new Date().toISOString();
+  const nextVersion = expectedVersion + 1;
+  const results = await db.batch([
+    db
+      .prepare(`
+      UPDATE projects
+      SET deleted_at = NULL, visibility = 'private', row_version = row_version + 1, updated_at = ?
+      WHERE id = ? AND deleted_at IS NOT NULL AND row_version = ?
+    `)
+      .bind(now, projectId, expectedVersion),
+    db
+      .prepare(`
+      INSERT INTO audit_events (id, action, target_type, target_id, actor_id, detail, created_at)
+      SELECT ?, 'project.restore', 'project', ?, ?, ?, ?
+      WHERE changes() = 1
+    `)
+      .bind(
+        crypto.randomUUID(),
+        projectId,
+        actorId,
+        serializeAuditDetail("project.restore", { rowVersion: nextVersion }),
+        now,
+      ),
+  ]);
+  if ((results[0]?.meta.changes ?? 0) === 0) {
+    const latest = await db
+      .prepare("SELECT deleted_at, row_version FROM projects WHERE id = ?")
+      .bind(projectId)
+      .first<{ deleted_at: string | null; row_version: number }>();
+    if (!latest) return { kind: "not_found" as const };
+    if (latest.deleted_at === null) return { kind: "not_deleted" as const };
+    return { kind: "version_conflict" as const, actual: latest.row_version };
+  }
+  return { kind: "ok" as const, rowVersion: nextVersion, visibility: "private" as const };
+}
+
+export async function setAdminMemberBan(
+  db: D1Database,
+  targetUserId: string,
+  actor: { userId: string; role: "reviewer" | "owner" },
+  input: AdminBanRequest,
+) {
+  if (targetUserId === actor.userId) return { kind: "cannot_ban_self" as const };
+  const target = await db
+    .prepare("SELECT id, role, banned_at, ban_reason FROM users WHERE id = ?")
+    .bind(targetUserId)
+    .first<{
+      id: string;
+      role: "member" | "reviewer" | "owner";
+      banned_at: string | null;
+      ban_reason: string | null;
+    }>();
+  if (!target) return { kind: "not_found" as const };
+  if (target.role === "owner") return { kind: "forbidden_target" as const };
+  if (actor.role === "reviewer" && target.role !== "member") return { kind: "forbidden_target" as const };
+
+  const now = new Date().toISOString();
+  if (input.banned) {
+    const reason = input.reason?.trim() || null;
+    const results = await db.batch([
+      db
+        .prepare(`
+        UPDATE users
+        SET banned_at = ?, ban_reason = ?, banned_by = ?, updated_at = ?
+        WHERE id = ? AND role = ?
+      `)
+        .bind(now, reason, actor.userId, now, targetUserId, target.role),
+      db
+        .prepare(`
+        INSERT INTO audit_events (id, action, target_type, target_id, actor_id, detail, created_at)
+        SELECT ?, 'member.ban', 'user', ?, ?, ?, ?
+        WHERE changes() = 1
+      `)
+        .bind(crypto.randomUUID(), targetUserId, actor.userId, serializeAuditDetail("member.ban", { reason }), now),
+    ]);
+    if ((results[0]?.meta.changes ?? 0) === 0) return { kind: "forbidden_target" as const };
+    return { kind: "ok" as const, bannedAt: now, banReason: reason };
+  }
+
+  const results = await db.batch([
+    db
+      .prepare(`
+      UPDATE users
+      SET banned_at = NULL, ban_reason = NULL, banned_by = NULL, updated_at = ?
+      WHERE id = ? AND role = ?
+    `)
+      .bind(now, targetUserId, target.role),
+    db
+      .prepare(`
+      INSERT INTO audit_events (id, action, target_type, target_id, actor_id, detail, created_at)
+      SELECT ?, 'member.unban', 'user', ?, ?, ?, ?
+      WHERE changes() = 1
+    `)
+      .bind(
+        crypto.randomUUID(),
+        targetUserId,
+        actor.userId,
+        serializeAuditDetail("member.unban", { previousReason: target.ban_reason }),
+        now,
+      ),
+  ]);
+  if ((results[0]?.meta.changes ?? 0) === 0) return { kind: "forbidden_target" as const };
+  return { kind: "ok" as const, bannedAt: null, banReason: null };
 }
 
 export async function changeAdminMemberRole(

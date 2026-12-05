@@ -395,14 +395,28 @@ export const api = {
     );
   },
   downloadText: (url: string) => withTurnstileHeader((turnstileHeaders) => requestText(url, turnstileHeaders)),
-  adminProjects: (search?: string, cursor?: string) =>
+  adminProjects: (search?: string, cursor?: string, includeDeleted?: boolean) =>
     requestJson<AdminProjectList>(
-      `/api/v1/admin/projects?limit=50${search ? `&search=${encode(search)}` : ""}${cursor ? `&cursor=${encode(cursor)}` : ""}`,
+      `/api/v1/admin/projects?limit=50${search ? `&search=${encode(search)}` : ""}${cursor ? `&cursor=${encode(cursor)}` : ""}${includeDeleted ? "&includeDeleted=true" : ""}`,
+    ),
+  restoreProject: (id: string, rowVersion: number) =>
+    requestJson<{ ok: boolean; rowVersion: number; visibility: "private" }>(
+      `/api/v1/admin/projects/${encode(id)}/restore`,
+      {
+        method: "POST",
+        headers: { "If-Match": String(rowVersion) },
+      },
     ),
   adminMembers: (cursor?: string) =>
     requestJson<AdminMemberList>(`/api/v1/admin/members${cursor ? `?cursor=${encode(cursor)}` : ""}`),
   adminSetRole: (id: string, role: "member" | "reviewer" | "owner") =>
     jsonRequest<{ ok: boolean }>(`/api/v1/admin/members/${encode(id)}/role`, "PUT", { role }),
+  adminSetBan: (id: string, body: { banned: boolean; reason?: string }) =>
+    jsonRequest<{ ok: boolean; bannedAt: string | null; banReason: string | null }>(
+      `/api/v1/admin/members/${encode(id)}/ban`,
+      "PUT",
+      body,
+    ),
   site: () => requestJson<SiteSettings>("/api/v1/site", {}, true),
   updateSite: (body: { siteContent?: JsonValue }) => jsonRequest<SiteSettings>("/api/v1/site", "PUT", body),
   auditEvents: (params: { action?: AuditAction; cursor?: string } = {}) => {

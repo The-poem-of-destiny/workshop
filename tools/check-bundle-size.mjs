@@ -16,8 +16,10 @@ import { gzipSync } from "node:zlib";
 // reviewer workbench panel (~326.6 KiB JS / ~33.8 KiB CSS gzip); ceilings raised to keep headroom.
 // Self-hosted Noto Serif SC (weight 600, 101 unicode-range slices) added ~32.5 KiB gzip of
 // @font-face declarations (~66.3 KiB CSS / ~386.8 KiB total gzip); CSS and total ceilings raised.
-const budgets = { JavaScript: 324 * 1024, CSS: 70 * 1024 };
-const totalBudget = 394 * 1024;
+// Catalogue auto-load + back-to-top (#148) and member ban/unban + soft-delete restore UI (#149)
+// brought JS to ~324.4 KiB gzip; JS and total ceilings raised to keep modest feature headroom.
+const budgets = { JavaScript: 328 * 1024, CSS: 70 * 1024 };
+const totalBudget = 398 * 1024;
 const defaultDirectory = fileURLToPath(new URL("../apps/worker/web/dist/", import.meta.url));
 
 function collectSizes(directory, sizes) {

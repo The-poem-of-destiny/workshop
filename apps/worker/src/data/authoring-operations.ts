@@ -131,10 +131,19 @@ export async function authorDeleteProject(
   projectId: string,
   expectedVersion: number | null,
 ) {
-  const auth = await requirePolicySession(env, authorization);
+  const auth = await requirePolicySession(env, authorization, { allowBanned: true });
   if (auth.kind !== "ok") return auth;
-  const project = await getAuthoringProject(env.DB, projectId, auth.session, { allowReviewer: true });
-  if (!project) return { kind: "not_found" as const };
+  const project = await getAuthoringProject(env.DB, projectId, auth.session, { allowReviewer: !auth.session.banned });
+  if (!project) {
+    if (auth.session.banned) {
+      const exists = await env.DB.prepare("SELECT author_id FROM projects WHERE id = ? AND deleted_at IS NULL")
+        .bind(projectId)
+        .first<{ author_id: string }>();
+      if (exists && exists.author_id !== auth.session.userId) return { kind: "banned" as const };
+    }
+    return { kind: "not_found" as const };
+  }
+  if (auth.session.banned && project.author_id !== auth.session.userId) return { kind: "banned" as const };
   if (expectedVersion === null || expectedVersion !== project.row_version)
     return { kind: "version_conflict" as const, actual: project.row_version };
   if (
@@ -143,7 +152,11 @@ export async function authorDeleteProject(
   )
     return { kind: "withdrawal_pending" as const };
   try {
-    if (!(await softDeleteProject(env.DB, auth.session, project.id, expectedVersion)))
+    if (
+      !(await softDeleteProject(env.DB, auth.session, project.id, expectedVersion, {
+        onlyAuthor: auth.session.banned,
+      }))
+    )
       return { kind: "version_conflict" as const, actual: project.row_version };
   } catch (error) {
     if (isPublicImageWithdrawalPending(error)) return { kind: "withdrawal_pending" as const };
