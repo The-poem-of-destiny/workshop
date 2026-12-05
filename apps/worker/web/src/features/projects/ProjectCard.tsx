@@ -1,5 +1,16 @@
 import { MAX_DISPLAY_TAGS } from "@workshop/domain";
-import { Bookmark, BookOpen, Check, Code2, Compass, Download, History, MoreHorizontal, ThumbsUp } from "lucide-react";
+import {
+  Bookmark,
+  BookOpen,
+  Check,
+  Code2,
+  Compass,
+  Copy,
+  Download,
+  History,
+  MoreHorizontal,
+  ThumbsUp,
+} from "lucide-react";
 import { type MouseEvent, memo, type PointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { DiscoveryResponse, ProjectSummary } from "../../api";
 import { plainMarkdownExcerpt } from "../../lib/markdown";
@@ -42,6 +53,31 @@ function UploadDateIcon() {
 }
 
 const cleanExcerpt = (text: string | null | undefined) => plainMarkdownExcerpt(text, "暂无简介");
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback below when clipboard permission is unavailable.
+  }
+  try {
+    const input = document.createElement("textarea");
+    input.value = text;
+    input.setAttribute("readonly", "");
+    input.style.position = "fixed";
+    input.style.opacity = "0";
+    document.body.appendChild(input);
+    input.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(input);
+    return ok;
+  } catch {
+    return false;
+  }
+}
 
 function CardStatGroup({ counts }: { counts: ProjectSummary["counts"] }) {
   const items: Array<[string, number, ReactNode]> = [
@@ -128,7 +164,15 @@ function CardMoreMenu({
   onOpenChange: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
   const menuRef = useRef<HTMLDetailsElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -151,6 +195,18 @@ function CardMoreMenu({
 
   function closeMenu(): void {
     if (menuRef.current) menuRef.current.open = false;
+  }
+
+  function handleCopyId(): void {
+    void copyTextToClipboard(project.id).then((ok) => {
+      if (!ok) return;
+      setCopiedId(true);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedId(false);
+        copyTimerRef.current = null;
+      }, 1500);
+    });
   }
 
   const showInstall = installState === "notInstalled" && Boolean(onInstall);
@@ -250,6 +306,10 @@ function CardMoreMenu({
             Discord 讨论帖
           </a>
         ) : null}
+        <button type="button" className={copiedId ? "card-more-copied" : undefined} onClick={handleCopyId}>
+          {copiedId ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          <span>{copiedId ? "已复制 ID" : "复制项目 ID"}</span>
+        </button>
         {showManage ? <hr className="card-more-divider" /> : null}
         {canEdit && onEdit ? (
           <button
@@ -541,40 +601,48 @@ export const ProjectCard = memo(function ProjectCard({
             <span className="list-version-pill">v{project.versionLabel.replace(/^v/i, "")}</span>
           ) : null}
         </div>
-        <div className="card-meta-row">
-          {authorNode}
-          {layout === "cards" ? (
-            <time
-              className="card-date-chip card-date-updated"
-              dateTime={project.updatedAt}
-              title={`最近更新：${updatedDate}`}
-            >
-              <History className="card-date-icon" aria-hidden="true" />
-              <span className="date-full">{updatedDate}</span>
-              <span className="date-short">{updatedShort}</span>
-            </time>
-          ) : (
-            <div className="tags list-inline-tags" title={[project.projectType, ...project.tags].join("、")}>
+        {layout === "cards" ? (
+          <>
+            <div className="card-meta-row">
+              {authorNode}
+              <time
+                className="card-date-chip card-date-updated"
+                dateTime={project.updatedAt}
+                title={`最近更新：${updatedDate}`}
+              >
+                <History className="card-date-icon" aria-hidden="true" />
+                <span className="date-full">{updatedDate}</span>
+                <span className="date-short">{updatedShort}</span>
+              </time>
+            </div>
+            <p className="card-note">{preview}</p>
+            <div className="tags" title={[project.projectType, ...project.tags].join("、")}>
+              {project.projectType ? (
+                <span className="project-type-tag" data-type={project.projectType}>
+                  <ProjectTypeIcon type={project.projectType} className="project-type-icon" />
+                  {project.projectType}
+                </span>
+              ) : null}
               {cardTags.map((tag) => (
                 <span key={tag}>{tag}</span>
               ))}
             </div>
-          )}
-        </div>
-        <p className={`card-note${layout === "list" ? " list-note" : ""}`}>{preview}</p>
-        {layout === "cards" ? (
-          <div className="tags" title={[project.projectType, ...project.tags].join("、")}>
-            {project.projectType ? (
-              <span className="project-type-tag" data-type={project.projectType}>
-                <ProjectTypeIcon type={project.projectType} className="project-type-icon" />
-                {project.projectType}
-              </span>
-            ) : null}
-            {cardTags.map((tag) => (
-              <span key={tag}>{tag}</span>
-            ))}
-          </div>
-        ) : null}
+          </>
+        ) : (
+          <>
+            <p className="card-note list-note">{preview}</p>
+            <div className="card-meta-row list-meta-row">
+              {authorNode}
+              {cardTags.length > 0 ? (
+                <div className="tags list-inline-tags" title={[project.projectType, ...project.tags].join("、")}>
+                  {cardTags.map((tag) => (
+                    <span key={tag}>{tag}</span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          </>
+        )}
       </div>
       <div className="card-footer">
         <div className="card-signals">

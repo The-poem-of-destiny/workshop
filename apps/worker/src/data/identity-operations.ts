@@ -6,7 +6,7 @@ import { acceptUserPolicy, getMe, revokeSessionByToken, sha256Hex } from "../sto
 import * as interactions from "../storage/interactions.js";
 import type { NewOAuthFlow } from "../storage/oauth.js";
 import * as oauth from "../storage/oauth.js";
-import { getSessionByToken } from "../storage/sessions.js";
+import { consumeTurnstilePass, getSessionByToken, grantTurnstilePass } from "../storage/sessions.js";
 import type { DataEnv } from "./env";
 
 export async function identityCreateFlow(env: DataEnv, flow: NewOAuthFlow) {
@@ -156,6 +156,14 @@ export async function identitySession(env: DataEnv, token: string) {
   if (!session) return null;
   const { tokenHash: _tokenHash, ...publicSession } = session;
   return publicSession;
+}
+
+export async function identityConsumeTurnstilePass(env: DataEnv, token: string): Promise<boolean> {
+  return consumeTurnstilePass(env.DB, token, env.SESSION_HASH_SECRET);
+}
+
+export async function identityGrantTurnstilePass(env: DataEnv, token: string): Promise<void> {
+  await grantTurnstilePass(env.DB, token, env.SESSION_HASH_SECRET);
 }
 
 export async function identityRevoke(env: DataEnv, token: string) {

@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import { dataClient } from "../data-client.js";
 import type { Env } from "../env";
 
 const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
@@ -19,12 +20,31 @@ export function turnstilePublicConfig(env: Pick<Env, "TURNSTILE_SITE_KEY" | "TUR
   return { enabled: true, siteKey };
 }
 
+function resolveDataClient(c: Context<{ Bindings: Env }>) {
+  try {
+    return dataClient(c.executionCtx);
+  } catch {
+    return null;
+  }
+}
+
 export async function verifyTurnstileRequest(
   c: Context<{ Bindings: Env }>,
+  sessionTokenStr?: string | null,
   fetcher: typeof fetch = fetch,
 ): Promise<{ ok: true } | { ok: false; reason: "missing" | "invalid" | "unavailable" }> {
   const config = turnstilePublicConfig(c.env);
   if (!config.enabled) return { ok: true };
+
+  const client = sessionTokenStr ? resolveDataClient(c) : null;
+  if (sessionTokenStr && client) {
+    try {
+      const consumed = await client.identityConsumeTurnstilePass(sessionTokenStr);
+      if (consumed) return { ok: true };
+    } catch {
+      // Fall back to fresh Turnstile verification if pass check fails.
+    }
+  }
 
   const token = c.req.header(TURNSTILE_HEADER)?.trim() ?? "";
   if (!token || token.length > MAX_TOKEN_LENGTH) {
@@ -45,7 +65,15 @@ export async function verifyTurnstileRequest(
     });
     if (!response.ok) return { ok: false, reason: "unavailable" };
     const payload = (await response.json()) as { success?: unknown };
-    return payload.success === true ? { ok: true } : { ok: false, reason: "invalid" };
+    if (payload.success !== true) return { ok: false, reason: "invalid" };
+    if (sessionTokenStr && client) {
+      try {
+        await client.identityGrantTurnstilePass(sessionTokenStr);
+      } catch {
+        // Grant failure does not invalidate this verified request.
+      }
+    }
+    return { ok: true };
   } catch {
     return { ok: false, reason: "unavailable" };
   }

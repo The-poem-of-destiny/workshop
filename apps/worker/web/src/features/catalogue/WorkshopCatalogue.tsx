@@ -1,5 +1,5 @@
-import { ArrowUp, LayoutGrid, List, LoaderCircle, SlidersHorizontal, X } from "lucide-react";
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { ArrowUp, LayoutGrid, List, SlidersHorizontal, X } from "lucide-react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
@@ -7,6 +7,8 @@ import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import { CollectionAuthorBanner } from "../projects/CollectionAuthorBanner";
 import { type DiscoveryPool, ProjectCard } from "../projects/ProjectCard";
 import type { InstallState } from "../projects/ProjectDetail";
+import { CatalogueLoadMoreFooter } from "./CatalogueLoadMore";
+import { CatalogueSkeletonCards } from "./CatalogueSkeleton";
 import type { CatalogueState } from "./useCatalogue";
 import { SORTS } from "./useCatalogueFilters";
 
@@ -35,80 +37,6 @@ async function resolveProjectRowVersion(project: ProjectSummary, me: MeResponse[
     if (byAuthor !== null) return byAuthor;
   }
   throw new Error("未找到项目最新状态，请刷新页面后重试。");
-}
-
-function CatalogueLoadMoreFooter({
-  visible,
-  loadedCount,
-  total,
-  nextCursor,
-  loadingMore,
-  loadMoreError,
-  onLoadMore,
-}: {
-  visible: boolean;
-  loadedCount: number;
-  total: number;
-  nextCursor: string | null;
-  loadingMore: boolean;
-  loadMoreError: string | null;
-  onLoadMore: () => void;
-}) {
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
-  const canAutoLoad = visible && nextCursor !== null && !loadingMore && !loadMoreError;
-
-  useEffect(() => {
-    if (!canAutoLoad) return;
-    const node = sentinelRef.current;
-    if (!node || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          onLoadMore();
-        }
-      },
-      { rootMargin: "0px 0px 320px 0px" },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [canAutoLoad, onLoadMore]);
-
-  if (!visible) return null;
-
-  const remaining = Math.max(0, total - loadedCount);
-  return (
-    <div className="catalogue-load-more" ref={sentinelRef}>
-      {loadMoreError ? (
-        <div className="catalogue-load-more-error" role="alert">
-          <span>{loadMoreError}</span>
-          <button type="button" className="catalogue-load-more-btn" onClick={onLoadMore}>
-            重试加载更多
-          </button>
-        </div>
-      ) : nextCursor ? (
-        <button
-          type="button"
-          className="catalogue-load-more-btn"
-          disabled={loadingMore}
-          aria-busy={loadingMore}
-          onClick={onLoadMore}
-        >
-          {loadingMore ? (
-            <>
-              <LoaderCircle className="catalogue-load-more-spinner" aria-hidden="true" />
-              正在加载更多…
-            </>
-          ) : remaining > 0 ? (
-            `加载更多（还有 ${remaining} 个）`
-          ) : (
-            "加载更多"
-          )}
-        </button>
-      ) : (
-        <p className="catalogue-end-note">已显示全部 {loadedCount} 个项目</p>
-      )}
-    </div>
-  );
 }
 
 function CatalogueBackToTop({ toolbarRef }: { toolbarRef: RefObject<HTMLDivElement | null> }) {
@@ -206,8 +134,6 @@ export function WorkshopCatalogue({
     setProjectTypes,
     includeContained,
     setIncludeContained,
-    onlyRecommended,
-    setOnlyRecommended,
     author,
     setAuthor,
     collection,
@@ -234,6 +160,30 @@ export function WorkshopCatalogue({
   const [hideTarget, setHideTarget] = useState<ProjectSummary | null>(null);
   const [hideBusy, setHideBusy] = useState(false);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const pendingLayoutAnchorRef = useRef<{ layout: "cards" | "list"; top: number } | null>(null);
+
+  const handleLayoutChange = useCallback(
+    (mode: "cards" | "list") => {
+      if (mode === layout) return;
+      const toolbarTop = toolbarRef.current?.getBoundingClientRect().top ?? null;
+      if (toolbarTop !== null) pendingLayoutAnchorRef.current = { layout: mode, top: toolbarTop };
+      setLayout(mode);
+    },
+    [layout, setLayout],
+  );
+
+  useLayoutEffect(() => {
+    const anchor = pendingLayoutAnchorRef.current;
+    if (!anchor || anchor.layout !== layout) return;
+    pendingLayoutAnchorRef.current = null;
+    const toolbar = toolbarRef.current;
+    if (!toolbar) return;
+    const nextTop = toolbar.getBoundingClientRect().top;
+    const delta = nextTop - anchor.top;
+    if (Math.abs(delta) > 1) {
+      window.scrollBy({ top: delta, behavior: "instant" as ScrollBehavior });
+    }
+  }, [layout]);
 
   const handleOpenProject = useCallback(
     (item: ProjectSummary, opener: HTMLElement) => {
@@ -308,17 +258,6 @@ export function WorkshopCatalogue({
       {hasFilters ? (
         <section className="active-filters" aria-label="当前筛选条件">
           <span className="active-filters-label">当前筛选</span>
-          {onlyRecommended ? (
-            <button
-              type="button"
-              className="filter-chip active"
-              onClick={() => setOnlyRecommended(false)}
-              title="取消仅看编辑推荐"
-            >
-              仅看编辑推荐
-              <X aria-hidden="true" />
-            </button>
-          ) : null}
           {search.trim() ? (
             <button type="button" className="filter-chip active" onClick={() => setSearch("")} title="移除搜索条件">
               搜索：{search.trim()}
@@ -407,14 +346,6 @@ export function WorkshopCatalogue({
           </p>
         </div>
         <div className="catalogue-sort-group">
-          <button
-            type="button"
-            className={`filter-chip${onlyRecommended ? " active" : ""}`}
-            aria-pressed={onlyRecommended}
-            onClick={() => setOnlyRecommended((prev) => !prev)}
-          >
-            仅看编辑推荐
-          </button>
           <nav className="sorts" aria-label="排序">
             {SORTS.map(([value, label]) => (
               <button
@@ -462,7 +393,7 @@ export function WorkshopCatalogue({
                 aria-pressed={layout === mode}
                 title={mode === "cards" ? "卡片式" : "列表式"}
                 aria-label={mode === "cards" ? "卡片式" : "列表式"}
-                onClick={() => setLayout(mode)}
+                onClick={() => handleLayoutChange(mode)}
               >
                 {mode === "cards" ? <LayoutGrid aria-hidden="true" /> : <List aria-hidden="true" />}
               </button>
@@ -478,33 +409,38 @@ export function WorkshopCatalogue({
       ) : null}
 
       <div className={`grid catalogue-grid${layout === "list" ? " catalogue-list" : ""}`} aria-busy={listLoading}>
-        {(loadedQuery === queryKey ? projects : []).map((project) => {
-          const isAuthor = me?.id === project.author.id;
-          const canHide = isAuthor || me?.role === "owner" || me?.role === "reviewer";
-          return (
-            <ProjectCard
-              key={project.id}
-              project={project}
-              layout={layout}
-              subscribed={subscribedIds.has(project.id)}
-              subscribing={subscribingIds.has(project.id)}
-              installState={installationState(project)}
-              installing={installing}
-              discoveryPool={discoveryPoolById.get(project.id)}
-              canEdit={isAuthor}
-              canHide={canHide}
-              onOpen={handleOpenProject}
-              onAuthor={setAuthor}
-              onDiscordPrompt={onDiscordPrompt}
-              onInstall={onInstall}
-              onUpdate={onUpdate}
-              onUninstall={onUninstall}
-              onToggleSubscription={handleToggleSubscription}
-              onEdit={onEditProject}
-              onHide={setHideTarget}
-            />
-          );
-        })}
+        {listLoading ? (
+          <CatalogueSkeletonCards layout={layout} count={layout === "list" ? 6 : 8} />
+        ) : (
+          (loadedQuery === queryKey ? projects : []).map((project) => {
+            const isAuthor = me?.id === project.author.id;
+            const canHide = isAuthor || me?.role === "owner" || me?.role === "reviewer";
+            return (
+              <ProjectCard
+                key={project.id}
+                project={project}
+                layout={layout}
+                subscribed={subscribedIds.has(project.id)}
+                subscribing={subscribingIds.has(project.id)}
+                installState={installationState(project)}
+                installing={installing}
+                discoveryPool={discoveryPoolById.get(project.id)}
+                canEdit={isAuthor}
+                canHide={canHide}
+                onOpen={handleOpenProject}
+                onAuthor={setAuthor}
+                onDiscordPrompt={onDiscordPrompt}
+                onInstall={onInstall}
+                onUpdate={onUpdate}
+                onUninstall={onUninstall}
+                onToggleSubscription={handleToggleSubscription}
+                onEdit={onEditProject}
+                onHide={setHideTarget}
+              />
+            );
+          })
+        )}
+        {loadingMore ? <CatalogueSkeletonCards layout={layout} count={layout === "list" ? 3 : 4} /> : null}
       </div>
 
       {!listLoading && loadedQuery === queryKey && projects.length === 0 ? (

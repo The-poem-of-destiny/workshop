@@ -271,6 +271,7 @@ def main():
                     "requirements": stable({"schemaVersion": 1, "dependencies": [], "conflicts": [], "notes": v["precautions"]}) if v.get("precautions") is not None else None,
                     "variable_usage": None,
                     "summary": None,
+                    "changelog": None,
                     "cover_position_x": v.get("cover_position_x"), "cover_position_y": v.get("cover_position_y"),
                     "cover_zoom": v.get("cover_zoom")}
         tables["projects"].append({"id": root, "author_id": str(base["author_id"]),

@@ -21,11 +21,11 @@
   display: grid;
   grid-template-columns: auto minmax(240px, 1fr) auto;
   min-height: var(--header-height);
-  align-items: center;
+  align-items: flex-end;
   gap: 8px 20px;
   padding: 10px 24px;
   border-bottom: 1px solid var(--border-strong);
-  background: rgba(17, 19, 24, 0.96);
+  background: var(--bg);
 }
 .brand-lockup {
   flex: 0 1 auto;
@@ -80,13 +80,13 @@ h3 {
 .header-account {
   display: flex;
   min-width: 0;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
 }
 .header-center {
   display: flex;
   min-width: 0;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
   gap: 12px;
 }
@@ -630,8 +630,10 @@ h3 {
   font-size: var(--fs-xs);
 }
 .sidebar-tags button[aria-pressed="true"] {
-  color: var(--accent-strong);
-  border-color: var(--accent);
+  border-color: var(--accent-strong);
+  background: #3a3020;
+  color: #fff6e5;
+  font-weight: 600;
 }
 .toast {
   position: fixed;
@@ -816,10 +818,10 @@ h3 {
   color: #f6f5f0;
 }
 .sidebar-tag-group .sidebar-tags button[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--tag-hue) 78%, transparent);
-  background: color-mix(in srgb, var(--tag-hue) 26%, transparent);
+  border-color: var(--tag-hue);
+  background: color-mix(in srgb, var(--tag-hue) 42%, #181b22);
   color: #ffffff;
-  font-weight: 560;
+  font-weight: 600;
 }
 .sidebar-tag-group summary::-webkit-details-marker {
   display: none;

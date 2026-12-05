@@ -20,14 +20,12 @@ export type CatalogueSort = (typeof SORTS)[number][0];
 export interface CatalogueFilters extends TaxonomyFilters {
   search: string;
   sort: CatalogueSort;
-  onlyRecommended: boolean;
   author: { id: string; name: string } | null;
   collection: { id: string; title: string } | null;
   layout: "cards" | "list";
   hasFilters: boolean;
   setProjectTypes: (values: readonly ProjectType[]) => void;
   setIncludeContained: (value: boolean) => void;
-  setOnlyRecommended: Dispatch<SetStateAction<boolean>>;
   addTags: (values: readonly string[]) => void;
   toggleTag: (value: string) => void;
   removeTag: (value: string) => void;
@@ -100,7 +98,6 @@ export function useCatalogueFilters(): CatalogueFilters {
   const [collection, setCollectionState] = useState<{ id: string; title: string } | null>(null);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<CatalogueSort>("published");
-  const [onlyRecommended, setOnlyRecommended] = useState(false);
 
   function setAuthor(value: { id: string; name: string } | null): void {
     setAuthorState(value);
@@ -114,7 +111,6 @@ export function useCatalogueFilters(): CatalogueFilters {
 
   function clearFilters(): void {
     setSearch("");
-    setOnlyRecommended(false);
     dispatch({ type: "clear" });
     setAuthorState(null);
     setCollectionState(null);
@@ -122,7 +118,6 @@ export function useCatalogueFilters(): CatalogueFilters {
 
   const hasFilters = Boolean(
     search.trim() ||
-      onlyRecommended ||
       taxonomy.projectTypes.length ||
       taxonomy.includeContained ||
       author ||
@@ -132,11 +127,9 @@ export function useCatalogueFilters(): CatalogueFilters {
   return {
     search,
     sort,
-    onlyRecommended,
     ...taxonomy,
     setProjectTypes: (values: readonly ProjectType[]) => dispatch({ type: "primary", values }),
     setIncludeContained: (value: boolean) => dispatch({ type: "contained", value }),
-    setOnlyRecommended,
     addTags: (values: readonly string[]) => dispatch({ type: "addTags", values }),
     toggleTag: (value: string) => dispatch({ type: "toggleTag", value }),
     removeTag: (value: string) => dispatch({ type: "removeTag", value }),

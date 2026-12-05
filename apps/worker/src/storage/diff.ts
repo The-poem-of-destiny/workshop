@@ -258,6 +258,7 @@ export async function getSubmissionDiff(
   for (const key of [
     "title",
     "summary",
+    "changelog",
     "description",
     "project_type",
     "included_types",

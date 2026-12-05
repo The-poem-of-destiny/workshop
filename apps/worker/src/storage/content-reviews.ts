@@ -9,6 +9,7 @@ interface ContentAsset {
 interface SubmissionMetadataRow {
   title: string;
   summary: string | null;
+  changelog: string | null;
   description: string | null;
   requirements: string | null;
   variable_usage: string | null;
@@ -64,7 +65,7 @@ export async function loadSubmissionContent(db: D1Database, r2: R2Bucket, versio
     .all<ContentAsset>();
   const files = await readContentFiles(r2, assets.results);
   const metadata = await db
-    .prepare(`SELECT title, summary, description, requirements, variable_usage, version_label, tags,
+    .prepare(`SELECT title, summary, changelog, description, requirements, variable_usage, version_label, tags,
     cover_position_x, cover_position_y, cover_zoom FROM project_versions WHERE id = ?`)
     .bind(versionId)
     .first<SubmissionMetadataRow>();

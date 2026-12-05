@@ -47,6 +47,7 @@ export const projectSummarySchema = z.object({
   id: z.string(),
   title: z.string(),
   summary: z.string().nullable().default(null),
+  changelog: z.string().nullable().default(null),
   description: z.string().nullable(),
   author: z.object({
     id: z.string(),

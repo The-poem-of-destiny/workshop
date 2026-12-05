@@ -215,7 +215,7 @@ CREATE TABLE "project_versions" (
   variable_usage TEXT CHECK(variable_usage IS NULL OR
     (json_valid(variable_usage) AND json_extract(variable_usage,'$.schemaVersion') = 1
       AND json_type(variable_usage,'$.entries') = 'array'
-      AND json_array_length(variable_usage,'$.entries') <= 200)), summary TEXT CHECK(summary IS NULL OR length(summary) <= 50),
+      AND json_array_length(variable_usage,'$.entries') <= 200)), summary TEXT CHECK(summary IS NULL OR length(summary) <= 50), changelog TEXT CHECK(changelog IS NULL OR length(changelog) <= 5000),
   UNIQUE (project_id, version_no)
 );
 
@@ -326,7 +326,7 @@ CREATE TABLE sessions (
   last_seen_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   expires_at TEXT NOT NULL,
   revoked_at TEXT
-);
+, turnstile_pass_expires_at TEXT, turnstile_pass_remaining INTEGER NOT NULL DEFAULT 0);
 
 -- Match SQLite's stored ALTER TABLE form on the already-initialized databases.
 -- The release gate compares sqlite_schema definitions exactly.

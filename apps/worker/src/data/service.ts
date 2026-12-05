@@ -260,6 +260,14 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
     return projects.projectAcquisition(this.guardedEnv, ...args);
   }
 
+  identityConsumeTurnstilePass(...args: OperationArgs<Parameters<typeof identity.identityConsumeTurnstilePass>>) {
+    return identity.identityConsumeTurnstilePass(this.guardedEnv, ...args);
+  }
+
+  identityGrantTurnstilePass(...args: OperationArgs<Parameters<typeof identity.identityGrantTurnstilePass>>) {
+    return identity.identityGrantTurnstilePass(this.guardedEnv, ...args);
+  }
+
   async authorAdminDeleteProject(...args: OperationArgs<Parameters<typeof authoring.authorDeleteProject>>) {
     const result = await authoring.authorDeleteProject(this.guardedEnv, ...args);
     return result;

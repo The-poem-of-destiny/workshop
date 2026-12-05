@@ -69,3 +69,48 @@ export async function getSessionByToken(
     banReason: row.ban_reason ?? null,
   };
 }
+
+export const TURNSTILE_PASS_TTL_MS = 8 * 60 * 1000;
+export const TURNSTILE_PASS_MAX_USES = 10;
+
+export async function consumeTurnstilePass(db: D1Database, token: string, secret?: string): Promise<boolean> {
+  const tokenHash = await hashSessionToken(token, secret);
+  const nowIso = new Date().toISOString();
+  const result = await db
+    .prepare(`
+      UPDATE sessions
+      SET turnstile_pass_remaining = turnstile_pass_remaining - 1
+      WHERE token_hash = ?
+        AND revoked_at IS NULL
+        AND expires_at > ?
+        AND turnstile_pass_remaining > 0
+        AND turnstile_pass_expires_at IS NOT NULL
+        AND turnstile_pass_expires_at > ?
+    `)
+    .bind(tokenHash, nowIso, nowIso)
+    .run();
+  return (result.meta.changes ?? 0) > 0;
+}
+
+export async function grantTurnstilePass(
+  db: D1Database,
+  token: string,
+  secret?: string,
+  ttlMs: number = TURNSTILE_PASS_TTL_MS,
+  remainingAfterCurrent: number = TURNSTILE_PASS_MAX_USES - 1,
+): Promise<void> {
+  const tokenHash = await hashSessionToken(token, secret);
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const passExpiresAt = new Date(now + ttlMs).toISOString();
+  await db
+    .prepare(`
+      UPDATE sessions
+      SET turnstile_pass_expires_at = ?, turnstile_pass_remaining = ?
+      WHERE token_hash = ?
+        AND revoked_at IS NULL
+        AND expires_at > ?
+    `)
+    .bind(passExpiresAt, Math.max(0, remainingAfterCurrent), tokenHash, nowIso)
+    .run();
+}

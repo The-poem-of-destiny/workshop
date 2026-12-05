@@ -62,6 +62,7 @@ export function CollectionAuthorBanner({
   if (collection) {
     const activeDetail = collectionDetail?.id === collection.id ? collectionDetail : null;
     const title = activeDetail?.title ?? collection.title;
+    const description = activeDetail?.description?.trim() ?? "";
     const owner = activeDetail?.author ?? null;
     return (
       <section className="showcase-banner showcase-collection" aria-label="作品合集展示">
@@ -73,7 +74,7 @@ export function CollectionAuthorBanner({
             <div>
               <p className="showcase-kicker">作品合集</p>
               <h2>{title}</h2>
-              {activeDetail?.description ? <p className="showcase-desc">{activeDetail.description}</p> : null}
+              {description ? <p className="showcase-desc">{description}</p> : null}
               <div className="showcase-meta">
                 {owner ? (
                   <button type="button" className="showcase-author-link" onClick={() => onSelectAuthor(owner)}>
@@ -126,18 +127,24 @@ export function CollectionAuthorBanner({
           <div className="showcase-collections-strip">
             <span className="showcase-strip-label">作者的系列合集：</span>
             <div className="showcase-strip-items">
-              {collections.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="showcase-collection-pill"
-                  onClick={() => onSelectCollection({ id: item.id, title: item.title })}
-                >
-                  <FolderOpen aria-hidden="true" />
-                  <span>{item.title}</span>
-                  <small>{item.projectCount}</small>
-                </button>
-              ))}
+              {collections.map((item) => {
+                const desc = item.description.trim();
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="showcase-collection-card"
+                    onClick={() => onSelectCollection({ id: item.id, title: item.title })}
+                  >
+                    <span className="showcase-collection-card-head">
+                      <FolderOpen aria-hidden="true" />
+                      <span className="showcase-collection-card-title">{item.title}</span>
+                      <small>{item.projectCount}</small>
+                    </span>
+                    {desc ? <span className="showcase-collection-card-desc">{desc}</span> : null}
+                  </button>
+                );
+              })}
             </div>
           </div>
         ) : null}

@@ -23,6 +23,7 @@ interface SummaryRow {
   id: string;
   title: string;
   summary: string | null;
+  changelog: string | null;
   description: string | null;
   project_type: ProjectSummary["projectType"];
   included_types: string;
@@ -63,6 +64,7 @@ function toSummary(row: SummaryRow): ProjectSummary {
     id: row.id,
     title: row.title,
     summary: row.summary,
+    changelog: row.changelog,
     description: row.description,
     author: { id: row.author_id, name: row.author_name, avatarUrl: avatarUrl(row.author_id, row.author_avatar) },
     projectType: row.project_type,
@@ -162,7 +164,7 @@ function toAuthorSubmission(row: AuthorProjectRow): AuthorSubmission | null {
 export async function listAuthorProjects(db: D1Database, session: Session): Promise<AuthorProject[]> {
   const result = await db
     .prepare(`
-    SELECT p.id, r.title, r.summary, r.description, r.project_type, r.included_types,
+    SELECT p.id, r.title, r.summary, r.changelog, r.description, r.project_type, r.included_types,
       p.visibility, p.published_at, p.updated_at, p.published_version_id, p.downloads_count, p.likes_count,
       p.subscriptions_count, u.id AS author_id, COALESCE(u.global_name, u.username) AS author_name,
       u.avatar AS author_avatar, r.tags,
@@ -273,6 +275,7 @@ export async function createProject(db: D1Database, session: Session, input: Cre
   const values: VersionValues = {
     title: input.title,
     summary: input.summary ?? null,
+    changelog: input.changelog ?? null,
     description: input.description ?? null,
     projectType: input.projectType,
     includedTypes: input.includedTypes,
@@ -294,15 +297,16 @@ export async function createProject(db: D1Database, session: Session, input: Cre
       .bind(projectId, session.userId, versionId, now, now),
     db
       .prepare(`INSERT INTO project_versions
-      (id, project_id, version_no, title, summary, description, project_type, included_types,
+      (id, project_id, version_no, title, summary, changelog, description, project_type, included_types,
        schema_version, version_label, requirements, variable_usage, cover_position_x, cover_position_y, cover_zoom,
        discord_thread_url, tags, created_by, created_at)
-      VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(
         versionId,
         projectId,
         values.title,
         values.summary,
+        values.changelog,
         values.description,
         values.projectType,
         JSON.stringify(values.includedTypes),

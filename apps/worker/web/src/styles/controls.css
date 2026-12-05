@@ -15,7 +15,7 @@
   align-items: center;
   min-height: var(--toolbar-control-height);
   padding: 4px 10px;
-  border: 1px solid transparent;
+  border: 1px solid var(--border);
   border-radius: 4px;
   background: transparent;
   color: var(--muted);
@@ -37,13 +37,14 @@
   font-size: var(--fs-sm);
 }
 .sorts button:hover {
+  border-color: var(--border-strong);
   background: rgba(255, 255, 255, 0.045);
   color: var(--text);
 }
 .sorts button.active {
-  border-color: rgba(190, 164, 125, 0.25);
-  background: rgba(190, 164, 125, 0.11);
-  color: #e2d1b3;
+  border-color: rgba(190, 164, 125, 0.42);
+  background: rgba(190, 164, 125, 0.14);
+  color: #e8d5b5;
 }
 .panel > button:hover,
 .button-row button:hover,

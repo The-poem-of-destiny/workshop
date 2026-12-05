@@ -404,7 +404,7 @@ async function main() {
             description: "ordering",
             projectType: "体验优化",
             includedTypes: [],
-            tags: ["兽族", "冒险者", "e2e-a"],
+            tags: ["兽族", "冒险者公会", "e2e-a"],
           }),
         },
         authorToken,
@@ -867,16 +867,16 @@ async function main() {
             count: 2,
             label: "same-group presets use OR in the UI",
           });
-          const identity = sidebar.locator("details").filter({ has: page.locator("summary", { hasText: /^身份/ }) });
-          await identity.locator("summary").click();
-          await expectFilters(() => identity.getByRole("button", { name: "冒险者", exact: true }).click(), {
-            tags: ["人类", "兽族", "冒险者"],
+          const org = sidebar.locator("details").filter({ has: page.locator("summary", { hasText: /^组织/ }) });
+          await org.locator("summary").click();
+          await expectFilters(() => org.getByRole("button", { name: "冒险者公会", exact: true }).click(), {
+            tags: ["人类", "兽族", "冒险者公会"],
             count: 2,
             label: "another group composes with the race OR group",
           });
           await input.fill("温柔");
           await expectFilters(() => input.press("Enter"), {
-            tags: ["人类", "兽族", "冒险者", "温柔"],
+            tags: ["人类", "兽族", "冒险者公会", "温柔"],
             count: 1,
             label: "typed presets retain their preset-group AND semantics",
           });
@@ -887,7 +887,7 @@ async function main() {
           );
           await input.fill("e2e-a,e2e-b");
           await expectFilters(() => input.press("Enter"), {
-            tags: ["人类", "兽族", "冒险者", "温柔", "e2e-a", "e2e-b"],
+            tags: ["人类", "兽族", "冒险者公会", "温柔", "e2e-a", "e2e-b"],
             count: 1,
             label: "multiple custom chips each use AND",
           });

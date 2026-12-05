@@ -28,7 +28,6 @@ function buildProjectRequest(filters: CatalogueFilters, period: ProjectPeriod, c
     period,
     projectTypes: filters.projectTypes,
     includeContained: filters.includeContained,
-    onlyRecommended: filters.onlyRecommended,
     authorId: filters.author?.id,
     collectionId: filters.collection?.id,
     tags: filters.tags,
@@ -73,13 +72,12 @@ export function useCatalogue({
   const [listRetry, setListRetry] = useState(0);
   const [period, setPeriod] = useState<ProjectPeriod>("7d");
   const filters = useCatalogueFilters();
-  const { search, sort, onlyRecommended, projectTypes, includeContained, author, collection, tags } = filters;
+  const { search, sort, projectTypes, includeContained, author, collection, tags } = filters;
   const effectivePeriod = sort === "downloads" || sort === "likes" ? period : "all";
   const queryKey = JSON.stringify([
     search.trim(),
     sort,
     effectivePeriod,
-    onlyRecommended,
     projectTypes,
     includeContained,
     author?.id,
@@ -90,7 +88,6 @@ export function useCatalogue({
     !search.trim() &&
     sort === "published" &&
     effectivePeriod === "all" &&
-    !onlyRecommended &&
     projectTypes.length === 0 &&
     !includeContained &&
     !author &&

@@ -3,8 +3,11 @@ import {
   type AuthorProfileResponse,
   authorCollectionSchema,
   authorProfileResponseSchema,
+  type CollectionListQuery,
+  type CollectionListResponse,
   type CollectionSummary,
   type CreateCollection,
+  collectionListResponseSchema,
   collectionSummarySchema,
   type PatchCollection,
   type ProjectCollectionBadge,
@@ -525,4 +528,114 @@ export async function getPublicAuthorProfile(db: D1Database, authorId: string): 
         updatedAt: row.updated_at,
       })),
   });
+}
+
+function escapeLike(input: string): string {
+  return input.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
+
+function encodeCollectionCursor(updatedAt: string, id: string): string {
+  return btoa(JSON.stringify({ u: updatedAt, i: id }))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "");
+}
+
+function decodeCollectionCursor(cursor: string): { updatedAt: string; id: string } | null {
+  try {
+    const padded = cursor
+      .replaceAll("-", "+")
+      .replaceAll("_", "/")
+      .padEnd(Math.ceil(cursor.length / 4) * 4, "=");
+    const parsed = JSON.parse(atob(padded)) as { u?: unknown; i?: unknown };
+    if (typeof parsed.u !== "string" || typeof parsed.i !== "string" || !parsed.u || !parsed.i) return null;
+    return { updatedAt: parsed.u, id: parsed.i };
+  } catch {
+    return null;
+  }
+}
+
+export async function listPublicCollections(
+  db: D1Database,
+  query: CollectionListQuery,
+): Promise<{ ok: true; data: CollectionListResponse } | { ok: false; error: "invalid_cursor" }> {
+  const limit = query.limit ?? 24;
+  const where: string[] = [
+    "c.deleted_at IS NULL",
+    `EXISTS (
+      SELECT 1 FROM collection_projects cp
+      JOIN projects p ON p.id = cp.project_id
+      WHERE cp.collection_id = c.id AND ${PUBLIC_PROJECT_SQL}
+    )`,
+  ];
+  const binds: unknown[] = [];
+
+  const search = query.search?.trim();
+  if (search) {
+    const pattern = `%${escapeLike(search)}%`;
+    where.push(
+      "(c.title LIKE ? ESCAPE '\\' OR c.description LIKE ? ESCAPE '\\' OR COALESCE(u.global_name, u.username) LIKE ? ESCAPE '\\')",
+    );
+    binds.push(pattern, pattern, pattern);
+  }
+
+  if (query.cursor) {
+    const decoded = decodeCollectionCursor(query.cursor);
+    if (!decoded) return { ok: false, error: "invalid_cursor" };
+    where.push("(c.updated_at < ? OR (c.updated_at = ? AND c.id < ?))");
+    binds.push(decoded.updatedAt, decoded.updatedAt, decoded.id);
+  }
+
+  binds.push(limit + 1);
+
+  const rows = await db
+    .prepare(`
+      SELECT c.id, c.title, c.description, c.updated_at,
+             u.id AS author_id, COALESCE(u.global_name, u.username) AS author_name, u.avatar AS author_avatar,
+             (
+               SELECT COUNT(*)
+               FROM collection_projects cp
+               JOIN projects p ON p.id = cp.project_id
+               WHERE cp.collection_id = c.id AND ${PUBLIC_PROJECT_SQL}
+             ) AS project_count
+      FROM collections c
+      JOIN users u ON u.id = c.author_id
+      WHERE ${where.join(" AND ")}
+      ORDER BY c.updated_at DESC, c.id DESC
+      LIMIT ?
+    `)
+    .bind(...binds)
+    .all<{
+      id: string;
+      title: string;
+      description: string;
+      updated_at: string;
+      author_id: string;
+      author_name: string;
+      author_avatar: string | null;
+      project_count: number;
+    }>();
+
+  const hasMore = rows.results.length > limit;
+  const page = hasMore ? rows.results.slice(0, limit) : rows.results;
+  const last = page.at(-1);
+
+  return {
+    ok: true,
+    data: collectionListResponseSchema.parse({
+      items: page.map((row) => ({
+        id: row.id,
+        title: row.title,
+        description: row.description,
+        author: {
+          id: row.author_id,
+          name: row.author_name,
+          avatarUrl: avatarUrl(row.author_id, row.author_avatar),
+        },
+        projectCount: row.project_count,
+        updatedAt: row.updated_at,
+      })),
+      nextCursor: hasMore && last ? encodeCollectionCursor(last.updated_at, last.id) : null,
+    }),
+  };
 }
