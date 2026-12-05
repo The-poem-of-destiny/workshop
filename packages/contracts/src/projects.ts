@@ -46,6 +46,7 @@ export const DEFAULT_PROJECT_PERIOD: ProjectPeriod = "7d";
 export const projectSummarySchema = z.object({
   id: z.string(),
   title: z.string(),
+  summary: z.string().nullable().default(null),
   description: z.string().nullable(),
   author: z.object({
     id: z.string(),

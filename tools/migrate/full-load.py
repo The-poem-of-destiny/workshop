@@ -102,7 +102,7 @@ SOURCE_COLUMNS = {
         "id", "project_id", "version_no", "title", "description", "project_type", "included_types", "tags",
         "manifest_hash", "worldbook_count", "regex_count", "start_count", "schema_version", "discord_thread_url",
         "created_by", "created_at", "version_label", "cover_position_x", "cover_position_y", "cover_zoom",
-        "entry_index", "requirements", "variable_usage",
+        "entry_index", "requirements", "variable_usage", "summary",
     ),
     "assets": ("id", "project_id", "version_id", "kind", "r2_key", "sha256", "bytes", "mime", "created_at"),
 }
@@ -122,6 +122,7 @@ def source_metadata(row, classification):
         **classification, "version_label": row.get("version_label") or row.get("version"),
         "requirements": stable({"schemaVersion": 1, "dependencies": [], "conflicts": [], "notes": row["precautions"]}) if row.get("precautions") is not None else None,
         "variable_usage": None,
+        "summary": None,
         "cover_position_x": row.get("cover_position_x"), "cover_position_y": row.get("cover_position_y"),
         "cover_zoom": row.get("cover_zoom"),
     }

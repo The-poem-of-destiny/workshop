@@ -14,6 +14,7 @@ import { sha256Hex } from "./identity.js";
 interface ProjectRow {
   id: string;
   title: string;
+  summary: string | null;
   description: string | null;
   project_type: ProjectSummary["projectType"];
   included_types: string;
@@ -51,7 +52,7 @@ const PUBLIC_UPDATED_AT = "COALESCE(p.published_updated_at, p.published_at, r.cr
 
 const SELECT_PROJECT = `
   SELECT
-    p.id, r.title, r.description, r.project_type, r.included_types,
+    p.id, r.title, r.summary, r.description, r.project_type, r.included_types,
     p.visibility, p.published_at, ${PUBLIC_UPDATED_AT} AS updated_at, p.published_version_id,
     p.downloads_count, p.likes_count, p.subscriptions_count,
     u.id AS author_id,
@@ -154,6 +155,7 @@ function toSummary(row: ProjectRow, publicAssetsBaseUrl?: string): ProjectSummar
   return {
     id: row.id,
     title: row.title,
+    summary: row.summary,
     description: row.description,
     author: {
       id: row.author_id,

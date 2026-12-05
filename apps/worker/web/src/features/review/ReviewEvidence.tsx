@@ -97,6 +97,7 @@ export function ReviewEvidence({
             <div>
               <p className="review-eyebrow">第 {detail.version.versionNo} 版审核提交</p>
               <h2>{detail.version.title}</h2>
+              {detail.version.summary ? <p className="review-description">卡片简介：{detail.version.summary}</p> : null}
               <p className="review-description">{detail.version.description || "未提供项目描述。"}</p>
             </div>
             <div className="review-submission-id">

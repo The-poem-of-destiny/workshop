@@ -97,6 +97,7 @@ export const adminSubmissionDetailSchema = z.object({
   project: z.object({
     id: z.string(),
     title: z.string(),
+    summary: z.string().nullable().default(null),
     description: z.string().nullable(),
     visibility: z.string(),
     author: z.object({ id: z.string(), name: z.string() }),
@@ -105,6 +106,7 @@ export const adminSubmissionDetailSchema = z.object({
     id: z.string(),
     versionNo: z.number().int(),
     title: z.string(),
+    summary: z.string().nullable().default(null),
     description: z.string().nullable(),
     projectType: projectTypeSchema,
     includedTypes: includedTypesSchema,

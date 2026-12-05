@@ -56,12 +56,13 @@ export async function patchProject(
       .bind(now, projectId, expectedVersion, current.working_version_id),
     db
       .prepare(`UPDATE project_versions
-      SET title = ?, description = ?, project_type = ?, included_types = ?,
+      SET title = ?, summary = ?, description = ?, project_type = ?, included_types = ?,
           tags = ?, schema_version = COALESCE(schema_version, ?), version_label = ?, requirements = ?,
           variable_usage = ?, cover_position_x = ?, cover_position_y = ?, cover_zoom = ?, discord_thread_url = ?
       WHERE id = ? AND changes() = 1`)
       .bind(
         values.title,
+        values.summary,
         values.description,
         values.projectType,
         JSON.stringify(values.includedTypes),
@@ -152,10 +153,10 @@ export async function addVersion(
       .bind(versionId, versionId, now, current.id, expectedVersion, current.working_version_id),
     db
       .prepare(`INSERT INTO project_versions
-      (id, project_id, version_no, title, description, project_type, included_types,
+      (id, project_id, version_no, title, summary, description, project_type, included_types,
        schema_version, version_label, requirements, variable_usage, cover_position_x, cover_position_y, cover_zoom,
        discord_thread_url, tags, worldbook_count, regex_count, start_count, created_by, created_at)
-      SELECT ?, ?, (SELECT COALESCE(MAX(version_no), 0) + 1 FROM project_versions WHERE project_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      SELECT ?, ?, (SELECT COALESCE(MAX(version_no), 0) + 1 FROM project_versions WHERE project_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       WHERE EXISTS (
         SELECT 1 FROM projects
         WHERE id = ? AND row_version = ? AND working_version_id = ?
@@ -165,6 +166,7 @@ export async function addVersion(
         current.id,
         current.id,
         values.title,
+        values.summary,
         values.description,
         values.projectType,
         JSON.stringify(values.includedTypes),

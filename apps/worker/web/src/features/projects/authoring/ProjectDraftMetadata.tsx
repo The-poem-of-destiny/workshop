@@ -82,8 +82,19 @@ export function ProjectDraftMetadata({
         />
       </div>
 
+      <label htmlFor="summary-field">
+        卡片简介（选填，{Array.from(form.summary.trim()).length} / 50 字）
+        <Input
+          id="summary-field"
+          disabled={disabled}
+          value={form.summary}
+          placeholder="展示在目录卡片上的一句话亮点；不填则默认截取详细介绍开头"
+          onChange={(event) => update("summary", Array.from(event.target.value).slice(0, 50).join(""))}
+        />
+      </label>
+
       <label htmlFor="description-field">
-        简介（支持 Markdown）
+        详细介绍（支持 Markdown）
         <Textarea
           id="description-field"
           disabled={disabled}

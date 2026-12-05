@@ -367,7 +367,10 @@ export const ProjectCard = memo(function ProjectCard({
     event.currentTarget.style.removeProperty("--spot-y");
   }
   const open = (event: MouseEvent<HTMLElement>): void => onOpen(project, event.currentTarget);
-  const preview = useMemo(() => cleanExcerpt(project.description), [project.description]);
+  const preview = useMemo(
+    () => cleanExcerpt(project.summary?.trim() ? project.summary : project.description),
+    [project.summary, project.description],
+  );
   const cardTags = project.tags.filter((tag) => tag !== project.projectType).slice(0, MAX_DISPLAY_TAGS);
   const updatedDate = project.updatedAt.slice(0, 10);
   const updatedShort = project.updatedAt.slice(5, 10);

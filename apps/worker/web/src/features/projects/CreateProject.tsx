@@ -13,6 +13,7 @@ import { metadataPayload, type ProjectForm } from "./projectMetadata";
 
 const emptyForm: ProjectForm = {
   title: "",
+  summary: "",
   description: "",
   requirements: { schemaVersion: 1, dependencies: [], conflicts: [], notes: "" },
   variableUsage: { schemaVersion: 1, entries: [] },
@@ -135,8 +136,18 @@ export function CreateProject({
             setForm((previous) => ({ ...previous, projectType, includedTypes }))
           }
         />
+        <label htmlFor="create-summary">
+          卡片简介（选填，{Array.from(form.summary.trim()).length} / 50 字）
+          <Input
+            id="create-summary"
+            placeholder="展示在目录卡片上的一句话亮点；不填则默认截取详细介绍开头"
+            value={form.summary}
+            disabled={readOnly}
+            onChange={(event) => update("summary", Array.from(event.target.value).slice(0, 50).join(""))}
+          />
+        </label>
         <label htmlFor="create-description">
-          作品简介（支持 Markdown）
+          详细介绍（支持 Markdown）
           <Textarea
             id="create-description"
             placeholder="介绍设定亮点、触发方式或游玩建议…"
