@@ -163,7 +163,7 @@ export function WorkshopSidebar({
                 ["projects", FolderKanban, "我的项目", true],
                 ["create", Plus, "创建项目", true],
                 ["admin", ShieldCheck, "审核台", reviewer],
-                ["tools", SlidersHorizontal, "管理", me.role === "owner"],
+                ["tools", SlidersHorizontal, "管理", reviewer],
               ] as const
             ).map(([target, Icon, label, show]) =>
               show ? (

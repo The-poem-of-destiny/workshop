@@ -14,7 +14,7 @@ siteRoutes.put("/", async (c) => {
   }
   const result = await dataClient(c.executionCtx).distributionUpdateSite(c.req.header("authorization"), body);
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
-  if (result.kind === "forbidden") return jsonError(c, "forbidden", "Owner role required");
+  if (result.kind === "forbidden") return jsonError(c, "forbidden", "Reviewer role required");
   if (result.kind === "invalid") {
     const fieldErrors: Record<string, string[]> = {};
     for (const { field, messages } of result.fieldErrors) {

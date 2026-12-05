@@ -46,7 +46,7 @@ beforeEach(async () => {
       VALUES ('p1', 'member', 'public', '${now}');
     INSERT INTO project_versions(id,project_id,version_no,title,description,project_type,included_types,created_by)
       VALUES('r1','p1',1,'Project','','角色','["内容扩展"]','member');
-    UPDATE projects SET published_version_id = 'r1' WHERE id = 'p1';
+    UPDATE projects SET working_version_id = 'r1', published_version_id = 'r1' WHERE id = 'p1';
   `;
   for (const statement of splitSql(seedSql)) await bindings.DB.prepare(statement).run();
   await seedSession("owner-token", "owner");
@@ -55,7 +55,7 @@ beforeEach(async () => {
 });
 
 describe("admin writes", () => {
-  it("restricts owner writes and records audit events", async () => {
+  it("allows reviewer and owner site updates while blocking members and recording audit events", async () => {
     const body = {
       banner: {
         imageUrl: "https://cdn/banner.webp",
@@ -67,9 +67,17 @@ describe("admin writes", () => {
         mobileZoom: 1,
       },
     };
+    expect((await request("/api/v1/site", "member-token", { method: "PUT", body: JSON.stringify(body) })).status).toBe(
+      403,
+    );
     expect(
-      (await request("/api/v1/site", "reviewer-token", { method: "PUT", body: JSON.stringify(body) })).status,
-    ).toBe(403);
+      (
+        await request("/api/v1/site", "reviewer-token", {
+          method: "PUT",
+          body: JSON.stringify({ siteContent: { announcement: "维护通知" } }),
+        })
+      ).status,
+    ).toBe(200);
     expect((await request("/api/v1/site", "owner-token", { method: "PUT", body: JSON.stringify(body) })).status).toBe(
       200,
     );
@@ -190,5 +198,94 @@ describe("admin writes", () => {
     expect(JSON.parse(audit!.detail)).toEqual({
       before: { projectVersionId: "r1", comment: "Player rec", curatorId: "member" },
     });
+
+    // Reviewer can also upsert editorial recommendations and moderate others by ?id=, while members cannot
+    expect(
+      (
+        await request("/api/v1/admin/recommendations/p1", "member-token", {
+          method: "PUT",
+          body: JSON.stringify({ comment: "Member denied", projectVersionId: "r1" }),
+        })
+      ).status,
+    ).toBe(403);
+    const reviewerPut = await request("/api/v1/admin/recommendations/p1", "reviewer-token", {
+      method: "PUT",
+      body: JSON.stringify({ comment: "Reviewer pick", projectVersionId: "r1" }),
+    });
+    expect(reviewerPut.status).toBe(200);
+    expect((await request("/api/v1/admin/recommendations/p1", "reviewer-token", { method: "DELETE" })).status).toBe(
+      204,
+    );
+    await bindings.DB.prepare(
+      "INSERT INTO recommendations (id, curator_id, project_id, project_version_id, comment, created_at, updated_at) VALUES ('rec-member-2', 'member', 'p1', 'r1', 'Bad rec', ?, ?)",
+    )
+      .bind(now, now)
+      .run();
+    const reviewerModerated = await request("/api/v1/admin/recommendations/p1?id=rec-member-2", "reviewer-token", {
+      method: "DELETE",
+    });
+    expect(reviewerModerated.status).toBe(204);
+    const reviewerAudit = await bindings.DB.prepare(
+      "SELECT actor_id FROM audit_events WHERE action = 'recommendation.delete' ORDER BY rowid DESC LIMIT 1",
+    ).first<{ actor_id: string }>();
+    expect(reviewerAudit?.actor_id).toBe("reviewer");
+  });
+
+  it("allows reviewer to hide/restore and soft-delete others' projects while blocking cross-author draft edits and role changes", async () => {
+    // Reviewer cannot read or edit another author's draft or change member roles
+    expect((await request("/api/v1/projects/p1/draft", "reviewer-token")).status).toBe(404);
+    expect(
+      (
+        await request("/api/v1/projects/p1", "reviewer-token", {
+          method: "PATCH",
+          headers: { "if-match": "1" },
+          body: JSON.stringify({ title: "Hijacked" }),
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await request("/api/v1/admin/members/member/role", "reviewer-token", {
+          method: "PUT",
+          body: JSON.stringify({ role: "reviewer" }),
+        })
+      ).status,
+    ).toBe(403);
+
+    // Reviewer can toggle visibility (hide -> restore) on another author's project
+    const hidden = await request("/api/v1/projects/p1/visibility", "reviewer-token", {
+      method: "PATCH",
+      headers: { "if-match": "1" },
+      body: JSON.stringify({ visibility: "private" }),
+    });
+    expect(hidden.status).toBe(200);
+    await expect(hidden.json()).resolves.toEqual({ rowVersion: 2 });
+    expect(
+      (await bindings.DB.prepare("SELECT visibility FROM projects WHERE id = 'p1'").first<{ visibility: string }>())
+        ?.visibility,
+    ).toBe("private");
+
+    const restored = await request("/api/v1/projects/p1/visibility", "reviewer-token", {
+      method: "PATCH",
+      headers: { "if-match": "2" },
+      body: JSON.stringify({ visibility: "public" }),
+    });
+    expect(restored.status).toBe(200);
+    await expect(restored.json()).resolves.toEqual({ rowVersion: 3 });
+
+    // Reviewer can soft-delete another author's project
+    const deleted = await request("/api/v1/projects/p1", "reviewer-token", {
+      method: "DELETE",
+      headers: { "if-match": "3" },
+    });
+    expect(deleted.status).toBe(204);
+    const deletedRow = await bindings.DB.prepare("SELECT deleted_at FROM projects WHERE id = 'p1'").first<{
+      deleted_at: string | null;
+    }>();
+    expect(deletedRow?.deleted_at).toBeTruthy();
+    const deleteAudit = await bindings.DB.prepare(
+      "SELECT actor_id FROM audit_events WHERE action = 'project.delete' ORDER BY rowid DESC LIMIT 1",
+    ).first<{ actor_id: string }>();
+    expect(deleteAudit?.actor_id).toBe("reviewer");
   });
 });

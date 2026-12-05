@@ -133,7 +133,7 @@ export async function authorDeleteProject(
 ) {
   const auth = await requirePolicySession(env, authorization);
   if (auth.kind !== "ok") return auth;
-  const project = await getAuthoringProject(env.DB, projectId, auth.session);
+  const project = await getAuthoringProject(env.DB, projectId, auth.session, { allowReviewer: true });
   if (!project) return { kind: "not_found" as const };
   if (expectedVersion === null || expectedVersion !== project.row_version)
     return { kind: "version_conflict" as const, actual: project.row_version };
@@ -161,7 +161,7 @@ export async function authorUpdateVisibility(
 ) {
   const auth = await requireAuthorWriteSession(env, authorization);
   if (auth.kind !== "ok") return auth;
-  const project = await getAuthoringProject(env.DB, projectId, auth.session);
+  const project = await getAuthoringProject(env.DB, projectId, auth.session, { allowReviewer: true });
   if (!project) return { kind: "not_found" as const };
   if (expectedVersion === null || expectedVersion !== project.row_version)
     return { kind: "version_conflict" as const, actual: project.row_version };

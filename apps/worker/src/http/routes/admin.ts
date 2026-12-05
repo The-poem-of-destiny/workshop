@@ -229,7 +229,7 @@ adminRoutes.get("/audit-events", async (c) => {
 adminRoutes.put("/recommendations/:projectId", async (c) => {
   const session = await requireReviewer(c);
   if (session === null) return jsonError(c, "unauthorized", "Login required");
-  if (session === false || session.role !== "owner") return jsonError(c, "forbidden", "Owner role required");
+  if (session === false) return jsonError(c, "forbidden", "Reviewer role required");
   const parsed = adminRecommendationUpdateSchema.safeParse(await readJson(c));
   if (!parsed.success) return jsonError(c, "bad_request", "Invalid recommendation", parsed.error.flatten());
   const response = await dataClient(c.executionCtx).authorAdminUpdateRecommendation(
@@ -238,7 +238,7 @@ adminRoutes.put("/recommendations/:projectId", async (c) => {
     parsed.data,
   );
   if (response.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
-  if (response.kind === "forbidden") return jsonError(c, "forbidden", "Owner role required");
+  if (response.kind === "forbidden") return jsonError(c, "forbidden", "Reviewer role required");
   const result = response.data;
   if (result.kind === "comment_required")
     return jsonError(c, "bad_request", "编辑推荐必须填写推荐语", { reason: "comment_required" });
@@ -261,7 +261,7 @@ adminRoutes.put("/recommendations/:projectId", async (c) => {
 adminRoutes.delete("/recommendations/:projectId", async (c) => {
   const session = await requireReviewer(c);
   if (session === null) return jsonError(c, "unauthorized", "Login required");
-  if (session === false || session.role !== "owner") return jsonError(c, "forbidden", "Owner role required");
+  if (session === false) return jsonError(c, "forbidden", "Reviewer role required");
   const rawId = c.req.query("id");
   const recommendationId = rawId !== undefined ? rawId.trim() : undefined;
   if (recommendationId !== undefined && (!recommendationId || recommendationId.length > 200)) {
@@ -273,7 +273,7 @@ adminRoutes.delete("/recommendations/:projectId", async (c) => {
     recommendationId,
   );
   if (response.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
-  if (response.kind === "forbidden") return jsonError(c, "forbidden", "Owner role required");
+  if (response.kind === "forbidden") return jsonError(c, "forbidden", "Reviewer role required");
   const result = response.data;
   if (result.kind === "not_found") return jsonError(c, "not_found", "Recommendation not found");
   return c.body(null, 204);

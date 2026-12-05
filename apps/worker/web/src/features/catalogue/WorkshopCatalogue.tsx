@@ -28,7 +28,7 @@ async function resolveProjectRowVersion(project: ProjectSummary, me: MeResponse[
     const match = mine.items.find((item) => item.project.id === project.id);
     if (match) return match.rowVersion;
   }
-  if (me.role === "owner") {
+  if (me.role === "owner" || me.role === "reviewer") {
     const byTitle = await findAdminProjectRowVersion(project.id, project.title);
     if (byTitle !== null) return byTitle;
     const byAuthor = await findAdminProjectRowVersion(project.id, project.author.name);
@@ -364,7 +364,7 @@ export function WorkshopCatalogue({
       <div className={`grid catalogue-grid${layout === "list" ? " catalogue-list" : ""}`} aria-busy={listLoading}>
         {(loadedQuery === queryKey ? projects : []).map((project) => {
           const isAuthor = me?.id === project.author.id;
-          const canHide = isAuthor || me?.role === "owner";
+          const canHide = isAuthor || me?.role === "owner" || me?.role === "reviewer";
           return (
             <ProjectCard
               key={project.id}

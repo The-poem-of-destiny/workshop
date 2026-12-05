@@ -188,7 +188,7 @@ export async function adminUpdateRecommendation(
   id: string,
   update: Parameters<typeof updateAdminRecommendation>[4],
 ) {
-  const auth = await reviewer(env, authorization, true);
+  const auth = await reviewer(env, authorization);
   if (auth.kind !== "ok") return auth;
   return {
     kind: "ok" as const,
@@ -202,7 +202,7 @@ export async function adminDeleteRecommendation(
   id: string,
   recommendationId?: string,
 ) {
-  const auth = await reviewer(env, authorization, true);
+  const auth = await reviewer(env, authorization);
   if (auth.kind !== "ok") return auth;
   return {
     kind: "ok" as const,

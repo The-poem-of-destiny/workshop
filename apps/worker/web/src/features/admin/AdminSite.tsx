@@ -5,9 +5,6 @@ export function AdminSite({
   busy,
   refresh,
   site,
-  uploadBanner,
-  banner,
-  setBanner,
   communityInviteInput,
   setCommunityInviteInput,
   announcementInput,
@@ -19,9 +16,6 @@ export function AdminSite({
   busy: ReturnType<typeof useAdminData>["busy"];
   refresh: ReturnType<typeof useAdminData>["refresh"];
   site: ReturnType<typeof useAdminData>["site"];
-  uploadBanner: ReturnType<typeof useAdminData>["uploadBanner"];
-  banner: ReturnType<typeof useAdminData>["banner"];
-  setBanner: ReturnType<typeof useAdminData>["setBanner"];
   communityInviteInput: string;
   setCommunityInviteInput: (value: string) => void;
   announcementInput: string;
@@ -38,90 +32,7 @@ export function AdminSite({
           刷新
         </button>
       </div>
-      {site ? <p className="hint">Banner、社区邀请链接与站点公告保存后立即生效。</p> : null}
-      <h3>顶部横幅 Banner</h3>
-      <label className="file-button">
-        上传 Banner
-        <input
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          onChange={(event) => {
-            void uploadBanner(event.target.files?.[0]);
-            event.target.value = "";
-          }}
-        />
-      </label>
-      <div className="form-grid">
-        <label>
-          图片地址
-          <input
-            value={banner.imageUrl ?? ""}
-            onChange={(event) => setBanner({ ...banner, imageUrl: event.target.value || null })}
-          />
-        </label>
-        <label>
-          缩放
-          <input
-            type="number"
-            min="1"
-            max="3"
-            step="0.1"
-            value={banner.zoom}
-            onChange={(event) => setBanner({ ...banner, zoom: Number(event.target.value) })}
-          />
-        </label>
-        <label>
-          桌面 X
-          <input
-            type="number"
-            min="0"
-            max="100"
-            value={banner.positionX}
-            onChange={(event) => setBanner({ ...banner, positionX: Number(event.target.value) })}
-          />
-        </label>
-        <label>
-          桌面 Y
-          <input
-            type="number"
-            min="0"
-            max="100"
-            value={banner.positionY}
-            onChange={(event) => setBanner({ ...banner, positionY: Number(event.target.value) })}
-          />
-        </label>
-        <label>
-          手机 X
-          <input
-            type="number"
-            min="0"
-            max="100"
-            value={banner.mobilePositionX}
-            onChange={(event) => setBanner({ ...banner, mobilePositionX: Number(event.target.value) })}
-          />
-        </label>
-        <label>
-          手机 Y
-          <input
-            type="number"
-            min="0"
-            max="100"
-            value={banner.mobilePositionY}
-            onChange={(event) => setBanner({ ...banner, mobilePositionY: Number(event.target.value) })}
-          />
-        </label>
-        <label>
-          手机缩放
-          <input
-            type="number"
-            min="1"
-            max="3"
-            step="0.1"
-            value={banner.mobileZoom}
-            onChange={(event) => setBanner({ ...banner, mobileZoom: Number(event.target.value) })}
-          />
-        </label>
-      </div>
+      {site ? <p className="hint">社区邀请链接、站点公告与扩展配置保存后立即生效。</p> : null}
 
       <h3>社区指引与站点公告</h3>
       <label>

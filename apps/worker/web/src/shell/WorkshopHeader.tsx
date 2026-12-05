@@ -152,7 +152,7 @@ export function WorkshopHeader({
                 ["projects", FolderKanban, "我的项目", Boolean(me)],
                 ["create", Plus, "创建项目", Boolean(me)],
                 ["admin", ShieldCheck, "审核台", Boolean(me) && reviewer],
-                ["tools", SlidersHorizontal, "管理", me?.role === "owner"],
+                ["tools", SlidersHorizontal, "管理", Boolean(me) && reviewer],
               ] as const
             ).map(([target, Icon, label, show]) =>
               show ? (

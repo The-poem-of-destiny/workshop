@@ -334,7 +334,7 @@ export async function softDeleteProject(
       UPDATE projects
       SET deleted_at = ?, row_version = row_version + 1, updated_at = ?
       WHERE id = ? AND deleted_at IS NULL
-        AND (author_id = ? OR ? = 'owner')
+        AND (author_id = ? OR ? IN ('owner', 'reviewer'))
         AND (? IS NULL OR row_version = ?)
     `)
       .bind(now, now, projectId, session.userId, session.role, expectedVersion ?? null, expectedVersion ?? null),
@@ -382,14 +382,14 @@ export async function updateVisibility(
   expectedVersion: number,
   input: VisibilityUpdate,
 ): Promise<number | null> {
-  const current = await getAuthoringProject(db, projectId, session);
+  const current = await getAuthoringProject(db, projectId, session, { allowReviewer: true });
   if (!current || current.row_version !== expectedVersion) return null;
   const now = new Date().toISOString();
   const nextVersion = expectedVersion + 1;
   const results = await db.batch([
     db
       .prepare(`UPDATE projects SET visibility = ?, row_version = row_version + 1, updated_at = ?
-      WHERE id = ? AND deleted_at IS NULL AND (author_id = ? OR ? = 'owner') AND row_version = ?`)
+      WHERE id = ? AND deleted_at IS NULL AND (author_id = ? OR ? IN ('owner', 'reviewer')) AND row_version = ?`)
       .bind(input.visibility, now, projectId, session.userId, session.role, expectedVersion),
     db
       .prepare(`
