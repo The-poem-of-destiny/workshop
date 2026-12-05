@@ -1,5 +1,5 @@
-import { ChevronLeft, ChevronRight, LayoutGrid, List, SlidersHorizontal, X } from "lucide-react";
-import { type RefObject, useCallback, useState } from "react";
+import { ArrowUp, LayoutGrid, List, LoaderCircle, SlidersHorizontal, X } from "lucide-react";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
@@ -35,6 +35,123 @@ async function resolveProjectRowVersion(project: ProjectSummary, me: MeResponse[
     if (byAuthor !== null) return byAuthor;
   }
   throw new Error("未找到项目最新状态，请刷新页面后重试。");
+}
+
+function CatalogueLoadMoreFooter({
+  visible,
+  loadedCount,
+  total,
+  nextCursor,
+  loadingMore,
+  loadMoreError,
+  onLoadMore,
+}: {
+  visible: boolean;
+  loadedCount: number;
+  total: number;
+  nextCursor: string | null;
+  loadingMore: boolean;
+  loadMoreError: string | null;
+  onLoadMore: () => void;
+}) {
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const canAutoLoad = visible && nextCursor !== null && !loadingMore && !loadMoreError;
+
+  useEffect(() => {
+    if (!canAutoLoad) return;
+    const node = sentinelRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          onLoadMore();
+        }
+      },
+      { rootMargin: "0px 0px 320px 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [canAutoLoad, onLoadMore]);
+
+  if (!visible) return null;
+
+  const remaining = Math.max(0, total - loadedCount);
+  return (
+    <div className="catalogue-load-more" ref={sentinelRef}>
+      {loadMoreError ? (
+        <div className="catalogue-load-more-error" role="alert">
+          <span>{loadMoreError}</span>
+          <button type="button" className="catalogue-load-more-btn" onClick={onLoadMore}>
+            重试加载更多
+          </button>
+        </div>
+      ) : nextCursor ? (
+        <button
+          type="button"
+          className="catalogue-load-more-btn"
+          disabled={loadingMore}
+          aria-busy={loadingMore}
+          onClick={onLoadMore}
+        >
+          {loadingMore ? (
+            <>
+              <LoaderCircle className="catalogue-load-more-spinner" aria-hidden="true" />
+              正在加载更多…
+            </>
+          ) : remaining > 0 ? (
+            `加载更多（还有 ${remaining} 个）`
+          ) : (
+            "加载更多"
+          )}
+        </button>
+      ) : (
+        <p className="catalogue-end-note">已显示全部 {loadedCount} 个项目</p>
+      )}
+    </div>
+  );
+}
+
+function CatalogueBackToTop({ toolbarRef }: { toolbarRef: RefObject<HTMLDivElement | null> }) {
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    function updateVisibility(): void {
+      const threshold = Math.max(480, window.innerHeight * 0.8);
+      setVisible(window.scrollY > threshold);
+    }
+    updateVisibility();
+    window.addEventListener("scroll", updateVisibility, { passive: true });
+    window.addEventListener("resize", updateVisibility, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", updateVisibility);
+      window.removeEventListener("resize", updateVisibility);
+    };
+  }, []);
+
+  if (!visible) return null;
+
+  function scrollToToolbar(): void {
+    const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const behavior: ScrollBehavior = prefersReducedMotion ? "auto" : "smooth";
+    const toolbar = toolbarRef.current;
+    if (toolbar) {
+      const headerHeight =
+        Number.parseFloat(getComputedStyle(toolbar).getPropertyValue("--header-height")) ||
+        document.querySelector<HTMLElement>(".workshop-header")?.getBoundingClientRect().height ||
+        0;
+      const top = Math.max(0, window.scrollY + toolbar.getBoundingClientRect().top - headerHeight - 12);
+      window.scrollTo({ top, behavior });
+      return;
+    }
+    window.scrollTo({ top: 0, behavior });
+  }
+
+  return (
+    <button type="button" className="back-to-top-btn" aria-label="回到顶部" title="回到顶部" onClick={scrollToToolbar}>
+      <ArrowUp aria-hidden="true" />
+      <span>顶部</span>
+    </button>
+  );
 }
 
 export function WorkshopCatalogue({
@@ -104,19 +221,19 @@ export function WorkshopCatalogue({
     layout,
     setLayout,
     listLoading,
+    loadingMore,
+    loadMoreError,
     loadedQuery,
     queryKey,
     projects,
-    pageIndex,
-    pageSize,
     setListRetry,
-    setPageSize,
-    changePage,
+    loadMore,
     nextCursor,
   } = catalogue;
   const [subscribingIds, setSubscribingIds] = useState<ReadonlySet<string>>(() => new Set());
   const [hideTarget, setHideTarget] = useState<ProjectSummary | null>(null);
   const [hideBusy, setHideBusy] = useState(false);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
 
   const handleOpenProject = useCallback(
     (item: ProjectSummary, opener: HTMLElement) => {
@@ -267,7 +384,7 @@ export function WorkshopCatalogue({
         </p>
       ) : null}
 
-      <div className="catalogue-toolbar">
+      <div className="catalogue-toolbar" ref={toolbarRef}>
         <div className="catalogue-toolbar-lead">
           <h2 className="catalogue-heading">
             {collection ? "合集内作品" : author ? "该作者的作品" : hasFilters ? "筛选结果" : "全部作品"}
@@ -282,10 +399,9 @@ export function WorkshopCatalogue({
             ) : (
               <>
                 共 {total} 个项目
-                <span className="list-range-detail">
-                  {" "}
-                  · 显示 {pageIndex * pageSize + 1}–{pageIndex * pageSize + projects.length}
-                </span>
+                {nextCursor || projects.length < total ? (
+                  <span className="list-range-detail"> · 已显示 {projects.length} 个</span>
+                ) : null}
               </>
             )}
           </p>
@@ -407,41 +523,17 @@ export function WorkshopCatalogue({
         </div>
       ) : null}
 
-      <nav className="pagination" aria-label="分页">
-        <label>
-          每页
-          <select
-            aria-label="每页项目数"
-            value={pageSize}
-            onChange={(event) => setPageSize(Number(event.target.value))}
-          >
-            {[25, 50].map((size) => (
-              <option key={size} value={size}>
-                {size}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          type="button"
-          aria-label="上一页"
-          title="上一页"
-          disabled={listLoading || pageIndex === 0}
-          onClick={() => changePage(pageIndex - 1)}
-        >
-          <ChevronLeft aria-hidden="true" />
-        </button>
-        <span aria-live="polite">第 {pageIndex + 1} 页</span>
-        <button
-          type="button"
-          aria-label="下一页"
-          title="下一页"
-          disabled={listLoading || loadedQuery !== queryKey || !nextCursor}
-          onClick={() => changePage(pageIndex + 1)}
-        >
-          <ChevronRight aria-hidden="true" />
-        </button>
-      </nav>
+      <CatalogueLoadMoreFooter
+        visible={!listLoading && loadedQuery === queryKey && projects.length > 0}
+        loadedCount={projects.length}
+        total={total}
+        nextCursor={nextCursor}
+        loadingMore={loadingMore}
+        loadMoreError={loadMoreError}
+        onLoadMore={loadMore}
+      />
+
+      <CatalogueBackToTop toolbarRef={toolbarRef} />
       <ConfirmDialog
         open={hideTarget !== null}
         title="隐藏项目"

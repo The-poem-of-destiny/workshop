@@ -43,8 +43,7 @@
   width: 14px;
   height: 14px;
 }
-.period-select,
-.pagination select {
+.period-select {
   appearance: none;
   min-height: var(--toolbar-control-height);
   padding: 4px 26px 4px 10px;
@@ -59,23 +58,15 @@
   line-height: 1.2;
   cursor: pointer;
 }
-.pagination select {
-  border-color: var(--border-strong);
-  background-color: var(--surface);
-  color: var(--text);
-}
-.period-select:hover,
-.pagination select:hover {
+.period-select:hover {
   border-color: rgba(207, 169, 110, 0.5);
   background-color: rgba(207, 169, 110, 0.14);
 }
-.period-select option,
-.pagination select option {
+.period-select option {
   background: #1b1e26;
   color: var(--text);
 }
-.layout-switch,
-.pagination {
+.layout-switch {
   display: flex;
   align-items: center;
   margin: 0;
@@ -83,8 +74,7 @@
   border: 0;
   gap: 6px;
 }
-.layout-switch button,
-.pagination button {
+.layout-switch button {
   display: grid;
   width: var(--toolbar-control-height);
   height: var(--toolbar-control-height);
@@ -95,8 +85,7 @@
   background: transparent;
   color: var(--muted);
 }
-.layout-switch svg,
-.pagination svg {
+.layout-switch svg {
   width: 15px;
   height: 15px;
 }
@@ -105,21 +94,118 @@
   color: var(--accent-strong);
   border-color: rgba(207, 169, 110, 0.45);
 }
-.pagination {
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  padding: 18px 0;
+.catalogue-load-more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 22px 0 8px;
+  gap: 10px;
+}
+.catalogue-load-more-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: min(100%, 260px);
+  min-height: 42px;
+  padding: 10px 24px;
+  border: 1px solid rgba(207, 169, 110, 0.34);
+  border-radius: 8px;
+  background: rgba(207, 169, 110, 0.08);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+.catalogue-load-more-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+.catalogue-load-more-btn:hover:not(:disabled) {
+  border-color: rgba(207, 169, 110, 0.6);
+  background: rgba(207, 169, 110, 0.16);
+  color: var(--accent-strong);
+}
+.catalogue-load-more-spinner {
+  width: 15px;
+  height: 15px;
+  animation: catalogue-spin 0.9s linear infinite;
+}
+.catalogue-load-more-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: var(--danger, #e57373);
+  font-size: var(--fs-sm);
+}
+.catalogue-end-note {
+  margin: 0;
   color: var(--muted);
   font-size: var(--fs-sm);
 }
-.pagination label {
-  display: flex;
+.back-to-top-btn {
+  position: fixed;
+  right: 20px;
+  bottom: max(20px, calc(env(safe-area-inset-bottom, 0px) + 12px));
+  z-index: 30;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  margin-right: auto;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid rgba(207, 169, 110, 0.38);
+  border-radius: 999px;
+  background: rgba(20, 23, 31, 0.88);
+  backdrop-filter: blur(8px);
+  color: var(--text);
+  font-size: var(--fs-compact);
+  font-weight: 500;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    transform 140ms ease;
 }
-.pagination button:disabled {
-  opacity: 0.35;
+.back-to-top-btn:hover {
+  border-color: rgba(207, 169, 110, 0.65);
+  background: rgba(28, 32, 43, 0.96);
+  color: var(--accent-strong);
+  transform: translateY(-1px);
+}
+.back-to-top-btn svg {
+  width: 15px;
+  height: 15px;
+}
+@keyframes catalogue-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 640px) {
+  .catalogue-load-more-btn {
+    width: 100%;
+  }
+  .back-to-top-btn {
+    right: 12px;
+    bottom: max(14px, calc(env(safe-area-inset-bottom, 0px) + 10px));
+    padding: 0 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .catalogue-load-more-spinner {
+    animation: none;
+  }
+  .back-to-top-btn:hover {
+    transform: none;
+  }
 }
 
 /* Spacious, high-clarity Nexus / Steam Workshop horizontal list view */
