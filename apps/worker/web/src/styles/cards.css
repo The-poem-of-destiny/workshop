@@ -594,6 +594,10 @@
 }
 
 @container (max-width: 245px) {
+  .catalogue-grid:not(.catalogue-list) .project-card--cards .card-media:has(.card-install-badge) .card-editorial-badge {
+    top: 36px;
+    right: 6px;
+  }
   .catalogue-grid:not(.catalogue-list) .project-card--cards .card-content-counts {
     gap: 6px;
     padding: 18px 8px 4px;
