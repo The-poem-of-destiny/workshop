@@ -10,6 +10,18 @@ import type { InstallState } from "../projects/ProjectDetail";
 import type { CatalogueState } from "./useCatalogue";
 import { SORTS } from "./useCatalogueFilters";
 
+async function findAdminProjectRowVersion(projectId: string, search: string): Promise<number | null> {
+  let cursor: string | undefined;
+  for (let page = 0; page < 20; page++) {
+    const result = await api.adminProjects(search, cursor);
+    const match = result.items.find((item) => item.id === projectId);
+    if (match) return match.rowVersion;
+    if (!result.nextCursor) return null;
+    cursor = result.nextCursor;
+  }
+  return null;
+}
+
 async function resolveProjectRowVersion(project: ProjectSummary, me: MeResponse["user"]): Promise<number> {
   if (me.id === project.author.id) {
     const mine = await api.myProjects();
@@ -17,12 +29,10 @@ async function resolveProjectRowVersion(project: ProjectSummary, me: MeResponse[
     if (match) return match.rowVersion;
   }
   if (me.role === "owner") {
-    const byTitle = await api.adminProjects(project.title);
-    const matchByTitle = byTitle.items.find((item) => item.id === project.id);
-    if (matchByTitle) return matchByTitle.rowVersion;
-    const byAuthor = await api.adminProjects(project.author.name);
-    const matchByAuthor = byAuthor.items.find((item) => item.id === project.id);
-    if (matchByAuthor) return matchByAuthor.rowVersion;
+    const byTitle = await findAdminProjectRowVersion(project.id, project.title);
+    if (byTitle !== null) return byTitle;
+    const byAuthor = await findAdminProjectRowVersion(project.id, project.author.name);
+    if (byAuthor !== null) return byAuthor;
   }
   throw new Error("未找到项目最新状态，请刷新页面后重试。");
 }

@@ -397,8 +397,10 @@ export const api = {
     );
   },
   downloadText: (url: string) => withTurnstileHeader((turnstileHeaders) => requestText(url, turnstileHeaders)),
-  adminProjects: (search?: string) =>
-    requestJson<AdminProjectList>(`/api/v1/admin/projects?limit=50${search ? `&search=${encode(search)}` : ""}`),
+  adminProjects: (search?: string, cursor?: string) =>
+    requestJson<AdminProjectList>(
+      `/api/v1/admin/projects?limit=50${search ? `&search=${encode(search)}` : ""}${cursor ? `&cursor=${encode(cursor)}` : ""}`,
+    ),
   adminMembers: (cursor?: string) =>
     requestJson<AdminMemberList>(`/api/v1/admin/members${cursor ? `?cursor=${encode(cursor)}` : ""}`),
   adminSetRole: (id: string, role: "member" | "reviewer" | "owner") =>
