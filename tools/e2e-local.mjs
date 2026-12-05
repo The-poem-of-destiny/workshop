@@ -1234,11 +1234,11 @@ async function main() {
             await page.goto(`${base}/`, { waitUntil: "networkidle" });
             await page.locator(".card", { hasText: "E2E Project" }).first().locator(".card-title").click();
             await page.locator(".detail").waitFor({ state: "visible" });
-            await page.getByRole("combobox", { name: "查看版本备忘", exact: true }).waitFor();
+            await page.getByRole("combobox", { name: "查看版本评分", exact: true }).waitFor();
           };
           await open();
-          const notes = page.getByRole("region", { name: "我的版本体验备忘", exact: true });
-          const versions = notes.getByRole("combobox", { name: "查看版本备忘", exact: true });
+          const notes = page.getByRole("region", { name: "我的评分", exact: true });
+          const versions = notes.getByRole("combobox", { name: "查看版本评分", exact: true });
           const text = notes.getByRole("textbox", { name: "本版体验文字", exact: true });
           const mutate = async (button, method, suffix) => {
             const written = page.waitForResponse(
@@ -1265,12 +1265,12 @@ async function main() {
           assert((await text.inputValue()) === "Private first-version experience", "own historical version readable");
           await notes.getByRole("button", { name: "4 星", exact: true }).click();
           await text.fill("Edited historical experience");
-          await mutate("保存本版备忘", "PUT", `/versions/${project.workingVersionId}`);
+          await mutate("保存评分", "PUT", `/versions/${project.workingVersionId}`);
           await versions.selectOption(experienceVersionId);
           assert((await text.inputValue()) === "", "editing history leaves current blank");
           await notes.getByRole("button", { name: "2 星", exact: true }).click();
           await text.fill("Current-version private experience");
-          await mutate("保存本版备忘", "PUT", `/versions/${experienceVersionId}`);
+          await mutate("保存评分", "PUT", `/versions/${experienceVersionId}`);
           await open();
           assert(
             (await versions.inputValue()) === experienceVersionId &&
@@ -1284,7 +1284,7 @@ async function main() {
             "historical rating retained",
           );
           await screenshot(page, "version-note-history");
-          await mutate("删除本版备忘", "DELETE", `/versions/${project.workingVersionId}`);
+          await mutate("删除评分", "DELETE", `/versions/${project.workingVersionId}`);
           await versions.locator("option").filter({ hasText: "已记备忘" }).waitFor({ state: "detached" });
           assert(
             (await text.inputValue()) === "Current-version private experience",
@@ -1298,7 +1298,7 @@ async function main() {
           await mutate("删除这条旧备忘", "DELETE", "/unversioned");
           await retained.waitFor({ state: "detached" });
           await versions.waitFor();
-          await mutate("删除本版备忘", "DELETE", `/versions/${experienceVersionId}`);
+          await mutate("删除评分", "DELETE", `/versions/${experienceVersionId}`);
           await open();
           assert(
             (await text.inputValue()) === "" && (await versions.locator("option").count()) === 1,

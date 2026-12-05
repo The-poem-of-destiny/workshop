@@ -44,6 +44,18 @@ export function ProjectSourcePreview({
   const [previewRequested, setPreviewRequested] = useState(false);
   const previews = useRef<Record<string, Promise<PreviewData>>>({});
   const previewRequest = useRef<{ generation: number } | null>(null);
+  const sectionRef = useRef<HTMLElement | null>(null);
+
+  const scrollPreviewIntoView = () => {
+    if (typeof window === "undefined" || !window.matchMedia("(max-width: 900px)").matches) return;
+    const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    requestAnimationFrame(() => {
+      sectionRef.current?.scrollIntoView({
+        block: "start",
+        behavior: prefersReduced ? "auto" : "smooth",
+      });
+    });
+  };
 
   useEffect(() => {
     let active = true;
@@ -118,7 +130,7 @@ export function ProjectSourcePreview({
     : -1;
 
   return (
-    <section className="detail-section preview-section">
+    <section ref={sectionRef} className="detail-section preview-section">
       <div className="preview-heading">
         <h3>条目内容预览</h3>
         {versionLabel ? <span className="preview-revision">v{versionLabel.replace(/^v/i, "")}</span> : null}
@@ -195,6 +207,7 @@ export function ProjectSourcePreview({
                     onClick={() => {
                       setPreviewEntryKey(entry.key);
                       setMobileReading(true);
+                      scrollPreviewIntoView();
                     }}
                   >
                     <strong>{entry.name || entry.key}</strong>
@@ -214,7 +227,14 @@ export function ProjectSourcePreview({
           <article className="preview-content" key={selectedPreview?.key}>
             {selectedPreview ? (
               <>
-                <button type="button" className="preview-back" onClick={() => setMobileReading(false)}>
+                <button
+                  type="button"
+                  className="preview-back"
+                  onClick={() => {
+                    setMobileReading(false);
+                    scrollPreviewIntoView();
+                  }}
+                >
                   <ArrowLeft aria-hidden="true" />
                   返回条目列表
                 </button>
