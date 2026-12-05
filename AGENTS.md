@@ -24,7 +24,7 @@ Standalone Creative Workshop for the card project: the SillyTavern client bundle
 
 - Integrate through a PR from the task branch; batch related code, tests, config and docs into one PR.
 - Do not open a PR for docs, comments or small config alone; fold them into the next change.
-- Run `pnpm check` before opening a PR. Run `pnpm e2e:local` when changing core routes, state flows, or UI interactions (for small config/script/doc changes, targeted checks suffice and CI `e2e` covers the full suite).
+- Run `pnpm check` before opening a PR. Running `pnpm e2e:local` locally before opening a PR is optional (use it when reproducing or debugging E2E issues locally); CI `e2e` always runs the full suite as a required PR check.
 - Merge only when `check`, `e2e`, and `secrets` pass; delete task branches afterwards.
 
 ## Repository boundaries
