@@ -17,6 +17,7 @@ import type {
   AuthorProjectListResponse,
   AuthorSubmission,
   AuthorSubmissionListResponse,
+  CollectionListResponse,
   CollectionSummary,
   DiscoveryResponse,
   ExperienceNotesResponse,
@@ -77,6 +78,7 @@ export type {
   AuthorProject,
   AuthorProjectListResponse,
   AuthorSubmission,
+  CollectionListResponse,
   CollectionSummary,
   DiscoveryResponse,
   HomeResponse,
@@ -114,15 +116,21 @@ export type AdminSubmissionListItem = AdminSubmissionListResponse["items"][numbe
 const encode = encodeURIComponent;
 
 async function withTurnstileHeader<T>(run: (turnstileHeaders: Record<string, string>) => Promise<T>): Promise<T> {
-  const token = await acquireTurnstileToken(false);
   try {
-    return await run(token ? { "x-turnstile-token": token } : {});
+    return await run({});
   } catch (error) {
-    if (error instanceof ApiError && error.code === "turnstile_required") {
-      const retryToken = await acquireTurnstileToken(true);
-      if (retryToken) {
-        return await run({ "x-turnstile-token": retryToken });
+    if (!(error instanceof ApiError && error.code === "turnstile_required")) throw error;
+    const silentToken = await acquireTurnstileToken(false);
+    if (silentToken) {
+      try {
+        return await run({ "x-turnstile-token": silentToken });
+      } catch (retryError) {
+        if (!(retryError instanceof ApiError && retryError.code === "turnstile_required")) throw retryError;
       }
+    }
+    const interactiveToken = await acquireTurnstileToken(true);
+    if (interactiveToken) {
+      return await run({ "x-turnstile-token": interactiveToken });
     }
     throw error;
   }
@@ -141,6 +149,15 @@ export const api = {
   deleteCollection: (id: string) => requestJson<void>(`/api/v1/collections/${encode(id)}`, { method: "DELETE" }),
   setProjectCollections: (id: string, collectionIds: string[]) =>
     jsonRequest<{ collectionIds: string[] }>(`/api/v1/projects/${encode(id)}/collections`, "PUT", { collectionIds }),
+  collections: (params: { search?: string; limit?: number; cursor?: string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.search?.trim()) query.set("search", params.search.trim());
+    if (params.limit !== undefined && params.limit !== 24) query.set("limit", String(params.limit));
+    if (params.cursor) query.set("cursor", params.cursor);
+    query.sort();
+    const qs = query.toString();
+    return requestJson<CollectionListResponse>(`/api/v1/collections${qs ? `?${qs}` : ""}`, {}, true);
+  },
   collection: (id: string) => requestJson<CollectionSummary>(`/api/v1/collections/${encode(id)}`, {}, true),
   authorProfile: (id: string) => requestJson<AuthorProfileResponse>(`/api/v1/authors/${encode(id)}`, {}, true),
   home: () => requestJson<HomeResponse>("/api/v1/home", {}, true),

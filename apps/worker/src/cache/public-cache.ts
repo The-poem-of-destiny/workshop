@@ -1,4 +1,6 @@
 import {
+  type CollectionListQuery,
+  collectionListQuerySchema,
   DEFAULT_PROJECT_PERIOD,
   type ProjectListQuery,
   projectBatchQuerySchema,
@@ -12,6 +14,7 @@ export const PUBLIC_READ_PATH = "/public/v1";
 type PublicOperation =
   | { kind: "project-list"; query: ProjectListQuery }
   | { kind: "project-batch"; ids: string[] }
+  | { kind: "collection-list"; query: CollectionListQuery }
   | { kind: "project-detail" | "project-entries" | "collection" | "author"; encodedId: string }
   | { kind: "home" | "site" | "recommendations" }
   | { kind: "image"; key: string }
@@ -65,6 +68,11 @@ const PROJECT_LIST_PARAMETERS: Record<string, true> = {
   collectionId: true,
   tag: true,
   search: true,
+};
+const COLLECTION_LIST_PARAMETERS: Record<string, true> = {
+  search: true,
+  limit: true,
+  cursor: true,
 };
 const NO_PARAMETERS: Record<string, never> = {};
 
@@ -170,6 +178,21 @@ function publicRead(pathname: string, query: URLSearchParams, operation: PublicO
   return { kind: "public", read: { pathname, search: search ? `?${search}` : "", category, operation } };
 }
 
+function canonicalCollectionList(
+  source: URLSearchParams,
+): { search: URLSearchParams; query: CollectionListQuery } | null {
+  const query = canonicalSearch(source, COLLECTION_LIST_PARAMETERS, { limit: "24" });
+  if (!query) return null;
+  const parsed = collectionListQuerySchema.safeParse(Object.fromEntries(query.entries()));
+  if (!parsed.success) return null;
+  if (parsed.data.search) query.set("search", parsed.data.search);
+  else query.delete("search");
+  if (parsed.data.limit === 24) query.delete("limit");
+  else query.set("limit", String(parsed.data.limit));
+  query.sort();
+  return { search: query, query: parsed.data };
+}
+
 export function canonicalPublicRequest(method: string, incoming: URL): PublicRequest {
   if (method !== "GET" && method !== "HEAD") return { kind: "private" };
   const pathname = incoming.pathname.length > 1 ? incoming.pathname.replace(/\/+$/, "") : incoming.pathname;
@@ -180,6 +203,12 @@ export function canonicalPublicRequest(method: string, incoming: URL): PublicReq
   if (pathname === "/api/v1/projects/batch") {
     const batch = canonicalProjectBatch(incoming.searchParams);
     return batch ? publicRead(pathname, batch.search, { kind: "project-batch", ids: batch.ids }) : { kind: "invalid" };
+  }
+  if (pathname === "/api/v1/collections") {
+    const list = canonicalCollectionList(incoming.searchParams);
+    return list
+      ? publicRead(pathname, list.search, { kind: "collection-list", query: list.query })
+      : { kind: "invalid" };
   }
   const operation = publicPath(pathname);
   if (!operation) return { kind: "private" };

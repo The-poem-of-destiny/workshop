@@ -9,9 +9,11 @@ import {
   Code2,
   Compass,
   Download,
+  FileText,
   FolderOpen,
   GitBranch,
   Heart,
+  History,
   PanelRightClose,
   PanelRightOpen,
   RefreshCcw,
@@ -43,6 +45,115 @@ const installLabels: Record<InstallState, string> = {
   localChanged: "预览更新（替换）",
   scanIncomplete: "修复安装",
 };
+
+const DESCRIPTION_COLLAPSE_HEIGHT = 380;
+
+function CollapsibleDescription({ text }: { text: string }) {
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const [collapsible, setCollapsible] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    const node = contentRef.current;
+    if (!node) return;
+    const measure = () => {
+      setCollapsible(node.scrollHeight > DESCRIPTION_COLLAPSE_HEIGHT + 24);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const collapsed = collapsible && !expanded;
+
+  return (
+    <div className="detail-description-wrap">
+      <div ref={contentRef} className={`detail-description-body${collapsed ? " is-collapsed" : ""}`}>
+        <Markdown text={text} className="detail-description" />
+        {collapsed ? <div className="detail-description-fade" aria-hidden="true" /> : null}
+      </div>
+      {collapsible ? (
+        <button
+          type="button"
+          className="detail-description-toggle"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {expanded ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
+          <span>{expanded ? "收起简介" : "展开全部简介"}</span>
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function DetailChangelogSection({ changelog, versionLabel }: { changelog: string; versionLabel: string | null }) {
+  if (!changelog) return null;
+  return (
+    <section className="detail-section detail-changelog" aria-label="更新日志">
+      <div className="detail-section-head">
+        <h3>
+          <History aria-hidden="true" />
+          <span>更新日志</span>
+        </h3>
+        {versionLabel ? <span className="detail-section-badge">v{versionLabel.replace(/^v/i, "")}</span> : null}
+      </div>
+      <Markdown text={changelog} className="detail-changelog-body" />
+    </section>
+  );
+}
+
+function DetailRailCollections({
+  collections,
+  onCollection,
+}: {
+  collections: NonNullable<ProjectDetailResponse["collections"]>;
+  onCollection?: (collection: { id: string; title: string }) => void;
+}) {
+  const [collectionsOpen, setCollectionsOpen] = useState(true);
+  if (collections.length === 0) return null;
+  return (
+    <section className="rail-section rail-collections" aria-label="所属合集">
+      <button
+        type="button"
+        className="rail-collections-toggle"
+        aria-expanded={collectionsOpen}
+        onClick={() => setCollectionsOpen((prev) => !prev)}
+      >
+        <FolderOpen aria-hidden="true" />
+        <span className="rail-collections-title">所属合集</span>
+        <span className="rail-collections-count">{collections.length}</span>
+        <span className="rail-collections-chevron" aria-hidden="true">
+          {collectionsOpen ? <ChevronUp /> : <ChevronDown />}
+        </span>
+      </button>
+      {collectionsOpen ? (
+        <div className="rail-collections-list">
+          {collections.map((col) => (
+            <button
+              key={col.id}
+              type="button"
+              className="rail-collection-item"
+              title={col.description || `查看合集「${col.title}」内的全部作品`}
+              onClick={() => onCollection?.({ id: col.id, title: col.title })}
+            >
+              <div className="rail-collection-row">
+                <strong>{col.title}</strong>
+                <span className="rail-collection-meta">
+                  {col.projectCount} 个作品
+                  <ChevronRight aria-hidden="true" />
+                </span>
+              </div>
+              {col.description ? <p className="rail-collection-desc">{col.description}</p> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
 
 export function ProjectDetail({
   project,
@@ -94,7 +205,6 @@ export function ProjectDetail({
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const [selectedMedia, setSelectedMedia] = useState(0);
   const [railCollapsed, setRailCollapsed] = useState(false);
-  const [collectionsOpen, setCollectionsOpen] = useState(true);
 
   const detailRequest = useRef<{ generation: number } | null>(null);
   useEffect(() => {
@@ -132,6 +242,8 @@ export function ProjectDetail({
   const projectType = detail?.projectType ?? project.projectType;
   const includedTypes = detail?.includedTypes ?? project.includedTypes;
   const tags = detail?.tags ?? project.tags;
+  const description = (detail?.description ?? project.description)?.trim() ?? "";
+  const changelog = (detail?.changelog ?? project.changelog)?.trim() ?? "";
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -340,44 +452,8 @@ export function ProjectDetail({
                 </p>
               </section>
 
-              {detail?.collections && detail.collections.length > 0 ? (
-                <section className="rail-section rail-collections" aria-label="所属合集">
-                  <button
-                    type="button"
-                    className="rail-collections-toggle"
-                    aria-expanded={collectionsOpen}
-                    onClick={() => setCollectionsOpen((prev) => !prev)}
-                  >
-                    <FolderOpen aria-hidden="true" />
-                    <span className="rail-collections-title">所属合集</span>
-                    <span className="rail-collections-count">{detail.collections.length}</span>
-                    <span className="rail-collections-chevron" aria-hidden="true">
-                      {collectionsOpen ? <ChevronUp /> : <ChevronDown />}
-                    </span>
-                  </button>
-                  {collectionsOpen ? (
-                    <div className="rail-collections-list">
-                      {detail.collections.map((col) => (
-                        <button
-                          key={col.id}
-                          type="button"
-                          className="rail-collection-item"
-                          title={col.description || `查看合集「${col.title}」内的全部作品`}
-                          onClick={() => onCollection?.({ id: col.id, title: col.title })}
-                        >
-                          <div className="rail-collection-row">
-                            <strong>{col.title}</strong>
-                            <span className="rail-collection-meta">
-                              {col.projectCount} 个作品
-                              <ChevronRight aria-hidden="true" />
-                            </span>
-                          </div>
-                          {col.description ? <p className="rail-collection-desc">{col.description}</p> : null}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-                </section>
+              {detail?.collections ? (
+                <DetailRailCollections collections={detail.collections} onCollection={onCollection} />
               ) : null}
 
               <ProjectCommunity
@@ -411,14 +487,20 @@ export function ProjectDetail({
                   </button>
                 </div>
               ) : null}
-              <section className="detail-section">
-                <h3>作品介绍</h3>
-                {project.description?.trim() ? (
-                  <Markdown text={project.description} className="detail-description" />
+              <section className="detail-section detail-intro">
+                <div className="detail-section-head">
+                  <h3>
+                    <FileText aria-hidden="true" />
+                    <span>作品介绍</span>
+                  </h3>
+                </div>
+                {description ? (
+                  <CollapsibleDescription key={project.id} text={description} />
                 ) : (
                   <p className="detail-description-empty">暂无作品介绍。</p>
                 )}
               </section>
+              <DetailChangelogSection changelog={changelog} versionLabel={versionLabel} />
               {detail?.requirements ? <ProjectRequirements value={detail.requirements} /> : null}
               <ProjectVariableUsage value={detail?.variableUsage} />
               {detail ? (

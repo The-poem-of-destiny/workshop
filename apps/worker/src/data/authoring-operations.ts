@@ -197,6 +197,25 @@ export async function authorUpdateVisibility(
   return { kind: "ok" as const, rowVersion };
 }
 
+function mergeMetadataInput(
+  project: Awaited<ReturnType<typeof getAuthoringProject>> & {},
+  input: Parameters<typeof patchProject>[4],
+) {
+  return {
+    title: input.title ?? project.title,
+    summary: input.summary !== undefined ? input.summary : project.summary,
+    changelog: input.changelog !== undefined ? input.changelog : project.changelog,
+    description: input.description !== undefined ? input.description : project.description,
+    requirements: input.requirements !== undefined ? input.requirements : parseRequirements(project.requirements),
+    variableUsage: input.variableUsage !== undefined ? input.variableUsage : parseVariableUsage(project.variable_usage),
+    versionLabel: input.versionLabel !== undefined ? input.versionLabel : project.version_label,
+    tags: input.tags ?? parseTags(project.search_tags),
+    coverPositionX: input.coverPositionX ?? project.cover_position_x,
+    coverPositionY: input.coverPositionY ?? project.cover_position_y,
+    coverZoom: input.coverZoom ?? project.cover_zoom,
+  };
+}
+
 async function authorEditMetadata(
   env: DataEnv,
   authorization: string | undefined,
@@ -231,18 +250,7 @@ async function authorEditMetadata(
   if ((await countRecentMetadataMutations(env.DB, project.id, session.userId, cutoff)) >= 20) {
     return { kind: "rate_limited" as const };
   }
-  const metadata = inspectProjectMetadata({
-    title: input.title ?? project.title,
-    summary: input.summary !== undefined ? input.summary : project.summary,
-    description: input.description !== undefined ? input.description : project.description,
-    requirements: input.requirements !== undefined ? input.requirements : parseRequirements(project.requirements),
-    variableUsage: input.variableUsage !== undefined ? input.variableUsage : parseVariableUsage(project.variable_usage),
-    versionLabel: input.versionLabel !== undefined ? input.versionLabel : project.version_label,
-    tags: input.tags ?? parseTags(project.search_tags),
-    coverPositionX: input.coverPositionX ?? project.cover_position_x,
-    coverPositionY: input.coverPositionY ?? project.cover_position_y,
-    coverZoom: input.coverZoom ?? project.cover_zoom,
-  });
+  const metadata = inspectProjectMetadata(mergeMetadataInput(project, input));
   if (metadata.gate === "block") return { kind: "invalid_metadata" as const, findings: metadata.findings };
   try {
     const result = revision

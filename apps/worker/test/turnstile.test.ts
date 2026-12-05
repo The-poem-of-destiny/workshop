@@ -74,7 +74,7 @@ describe("Turnstile verification", () => {
     const okFetch = vi
       .fn<typeof fetch>()
       .mockResolvedValue(new Response(JSON.stringify({ success: true }), { status: 200 }));
-    expect(await verifyTurnstileRequest(makeContext("valid-tok"), okFetch)).toEqual({ ok: true });
+    expect(await verifyTurnstileRequest(makeContext("valid-tok"), null, okFetch)).toEqual({ ok: true });
     expect(okFetch).toHaveBeenCalledTimes(1);
     const init = okFetch.mock.calls[0]?.[1];
     expect(String(init?.body)).toContain("secret=secret");
@@ -84,13 +84,41 @@ describe("Turnstile verification", () => {
     const failFetch = vi
       .fn<typeof fetch>()
       .mockResolvedValue(new Response(JSON.stringify({ success: false }), { status: 200 }));
-    expect(await verifyTurnstileRequest(makeContext("bad-tok"), failFetch)).toEqual({ ok: false, reason: "invalid" });
+    expect(await verifyTurnstileRequest(makeContext("bad-tok"), null, failFetch)).toEqual({
+      ok: false,
+      reason: "invalid",
+    });
 
     const errorFetch = vi.fn<typeof fetch>().mockRejectedValue(new Error("network down"));
-    expect(await verifyTurnstileRequest(makeContext("any-tok"), errorFetch)).toEqual({
+    expect(await verifyTurnstileRequest(makeContext("any-tok"), null, errorFetch)).toEqual({
       ok: false,
       reason: "unavailable",
     });
+
+    // Short-lived session pass: consumes without calling siteverify, grants after fresh siteverify
+    const consumeMock = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const grantMock = vi.fn().mockResolvedValue(undefined);
+    const ctxWithPass = (token?: string) =>
+      ({
+        ...makeContext(token),
+        executionCtx: {
+          exports: {
+            DataService: {
+              identityConsumeTurnstilePass: consumeMock,
+              identityGrantTurnstilePass: grantMock,
+            },
+          },
+        },
+      }) as unknown as Parameters<typeof verifyTurnstileRequest>[0];
+
+    const passFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(JSON.stringify({ success: true }), { status: 200 }));
+    expect(await verifyTurnstileRequest(ctxWithPass(undefined), "sess-tok", passFetch)).toEqual({ ok: true });
+    expect(passFetch).toHaveBeenCalledTimes(0);
+    expect(await verifyTurnstileRequest(ctxWithPass("fresh-tok"), "sess-tok", passFetch)).toEqual({ ok: true });
+    expect(passFetch).toHaveBeenCalledTimes(1);
+    expect(grantMock).toHaveBeenCalledWith("sess-tok");
   });
 
   it("advertises x-turnstile-token in CORS preflight", async () => {

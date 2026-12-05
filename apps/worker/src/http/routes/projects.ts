@@ -11,7 +11,7 @@ export const projectsRoutes = new Hono<{ Bindings: Env }>();
 projectsRoutes.post("/:id/downloads", async (c) => {
   const token = sessionToken(c);
   if (!token) return jsonError(c, "unauthorized", "Login required");
-  const verified = await verifyTurnstileRequest(c);
+  const verified = await verifyTurnstileRequest(c, token);
   if (!verified.ok) return jsonError(c, "turnstile_required", TURNSTILE_REQUIRED_MESSAGE);
   const result = await dataClient(c.executionCtx).projectDownloads(
     token,
@@ -35,7 +35,7 @@ projectsRoutes.get("/:id/preview/:kind", async (c) => {
   c.header("Cache-Control", "private, no-store");
   const token = sessionToken(c);
   if (!token) return jsonError(c, "unauthorized", "Login required");
-  const verified = await verifyTurnstileRequest(c);
+  const verified = await verifyTurnstileRequest(c, token);
   if (!verified.ok) return jsonError(c, "turnstile_required", TURNSTILE_REQUIRED_MESSAGE);
   const kind = projectPreviewKindSchema.safeParse(c.req.param("kind"));
   // Authentication takes precedence over kind validation, as in the original route.
@@ -63,7 +63,7 @@ projectsRoutes.get("/:id/preview/:kind", async (c) => {
 projectsRoutes.post("/:id/acquisitions", async (c) => {
   const token = sessionToken(c);
   if (!token) return jsonError(c, "unauthorized", "Login required");
-  const verified = await verifyTurnstileRequest(c);
+  const verified = await verifyTurnstileRequest(c, token);
   if (!verified.ok) return jsonError(c, "turnstile_required", TURNSTILE_REQUIRED_MESSAGE);
   const result = await dataClient(c.executionCtx).projectAcquisition(
     token,

@@ -404,7 +404,7 @@ async function main() {
             description: "ordering",
             projectType: "体验优化",
             includedTypes: [],
-            tags: ["兽族", "冒险者", "e2e-a"],
+            tags: ["兽族", "冒险者公会", "e2e-a"],
           }),
         },
         authorToken,
@@ -867,16 +867,16 @@ async function main() {
             count: 2,
             label: "same-group presets use OR in the UI",
           });
-          const identity = sidebar.locator("details").filter({ has: page.locator("summary", { hasText: /^身份/ }) });
-          await identity.locator("summary").click();
-          await expectFilters(() => identity.getByRole("button", { name: "冒险者", exact: true }).click(), {
-            tags: ["人类", "兽族", "冒险者"],
+          const org = sidebar.locator("details").filter({ has: page.locator("summary", { hasText: /^组织/ }) });
+          await org.locator("summary").click();
+          await expectFilters(() => org.getByRole("button", { name: "冒险者公会", exact: true }).click(), {
+            tags: ["人类", "兽族", "冒险者公会"],
             count: 2,
             label: "another group composes with the race OR group",
           });
           await input.fill("温柔");
           await expectFilters(() => input.press("Enter"), {
-            tags: ["人类", "兽族", "冒险者", "温柔"],
+            tags: ["人类", "兽族", "冒险者公会", "温柔"],
             count: 1,
             label: "typed presets retain their preset-group AND semantics",
           });
@@ -887,7 +887,7 @@ async function main() {
           );
           await input.fill("e2e-a,e2e-b");
           await expectFilters(() => input.press("Enter"), {
-            tags: ["人类", "兽族", "冒险者", "温柔", "e2e-a", "e2e-b"],
+            tags: ["人类", "兽族", "冒险者公会", "温柔", "e2e-a", "e2e-b"],
             count: 1,
             label: "multiple custom chips each use AND",
           });
@@ -1060,15 +1060,19 @@ async function main() {
           await page.locator(".detail").getByRole("button", { name: "已点赞", exact: true, pressed: true }).click();
           await like.waitFor();
           const preview = page.locator(".preview-section");
-          await preview.getByRole("button", { name: "展开世界书条目预览" }).click();
-          const sort = preview.getByRole("combobox", { name: "条目排序" });
+          await preview.getByRole("button", { name: "打开内容预览窗口" }).click();
+          const previewModal = page.locator(".preview-modal");
+          await previewModal.waitFor({ state: "visible" });
+          const sort = previewModal.getByRole("combobox", { name: "条目排序" });
           await sort.selectOption("order");
-          await preview.getByRole("tab", { name: /^正则/ }).click();
-          await preview.getByRole("listbox").getByText("暂无条目。", { exact: true }).waitFor();
+          await previewModal.getByRole("tab", { name: /^正则/ }).click();
+          await previewModal.getByRole("listbox").getByText("暂无条目。", { exact: true }).waitFor();
           assert((await sort.inputValue()) === "default", "regex falls back from worldbook-only insertion order");
-          await preview.getByRole("tab", { name: /^世界书/ }).click();
-          await preview.getByRole("listbox").getByRole("option").first().waitFor();
+          await previewModal.getByRole("tab", { name: /^世界书/ }).click();
+          await previewModal.getByRole("listbox").getByRole("option").first().waitFor();
           assert((await sort.inputValue()) === "default", "worldbook displays the active sort when revisited");
+          await page.keyboard.press("Escape");
+          await previewModal.waitFor({ state: "hidden" });
           await page.keyboard.press("Escape");
           const card = page.locator(".card", { hasText: "E2E Project" }).first();
           const bookmark = card.getByTitle("已订阅", { exact: true });
@@ -2070,11 +2074,16 @@ async function main() {
             await startCard.getByRole("button", { name: "E2E 开局骑士团", exact: true }).click();
             const detailDialog = page.locator(".detail");
             await detailDialog.waitFor({ state: "visible" });
-            await detailDialog.getByRole("button", { name: "展开开局设定条目预览", exact: true }).click();
-            await detailDialog.getByText("[工坊] 边境骑士团 · 开局：雪夜哨站").first().waitFor({ state: "visible" });
-            await detailDialog.getByRole("button", { name: /行为配置/ }).click();
+            await detailDialog.getByRole("button", { name: "打开内容预览窗口", exact: true }).click();
+            const startPreviewModal = page.locator(".preview-modal");
+            await startPreviewModal.waitFor({ state: "visible" });
+            await startPreviewModal
+              .getByText("[工坊] 边境骑士团 · 开局：雪夜哨站")
+              .first()
+              .waitFor({ state: "visible" });
+            await startPreviewModal.getByRole("button", { name: /行为配置/ }).click();
             assert(
-              (await detailDialog.locator(".reader-behavior").textContent()).includes("[工坊] 边境骑士团"),
+              (await startPreviewModal.locator(".reader-behavior").textContent()).includes("[工坊] 边境骑士团"),
               "player preview behavior displays [工坊] pack name",
             );
 

@@ -1,7 +1,7 @@
 import { homeResponseSchema } from "@workshop/contracts";
 import type { PublicRead } from "../cache/public-cache";
 import { isStorageQuotaError, quotaExceededMessage } from "../quota-error";
-import { getPublicAuthorProfile, getPublicCollection } from "../storage/collections";
+import { getPublicAuthorProfile, getPublicCollection, listPublicCollections } from "../storage/collections";
 import { getHome } from "../storage/home";
 import { getPublishedProjectsByIds } from "../storage/projects";
 import { readPublicImage } from "./distribution-images";
@@ -59,6 +59,10 @@ export async function publicProjection(operation: PublicRead["operation"], env: 
         return await projectBatch(operation.ids, env);
       case "project-list": {
         const result = await projects.projectList(env, operation.query);
+        return result.ok ? Response.json(result.data) : error(400, "bad_request", "Invalid cursor");
+      }
+      case "collection-list": {
+        const result = await listPublicCollections(env.DB, operation.query);
         return result.ok ? Response.json(result.data) : error(400, "bad_request", "Invalid cursor");
       }
       case "project-detail":

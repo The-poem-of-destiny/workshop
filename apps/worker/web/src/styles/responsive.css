@@ -161,7 +161,6 @@
   }
   .header-help-button span,
   .tavern-status span,
-  .eyebrow,
   .site-header .personal-nav,
   .account > span:not(.account-avatar) {
     display: none;
@@ -169,8 +168,21 @@
   .header-center:not(:has(.header-search)) {
     display: none;
   }
+  .site-header .brand-home-button {
+    gap: 1px;
+    padding: 0;
+  }
+  .site-header .eyebrow {
+    font-size: 0.6875rem;
+    letter-spacing: 0.05em;
+    line-height: 1.15;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .site-header h1 {
-    font-size: var(--fs-lg);
+    font-size: var(--fs-md);
+    line-height: 1.15;
   }
 }
 

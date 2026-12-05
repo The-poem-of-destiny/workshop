@@ -6,6 +6,7 @@ import type { InstalledItem } from "../features/installed/Installed";
 import { Installed } from "../features/installed/Installed";
 import type { useHostConnection } from "../features/installed/useHostConnection";
 import type { useInstalledProjects } from "../features/installed/useInstalledProjects";
+import { CollectionsDirectory } from "../features/projects/CollectionsDirectory";
 import { Subscriptions } from "../features/projects/Subscriptions";
 import type { useWorkshopNavigation } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
@@ -86,6 +87,8 @@ export function WorkshopWorkspaces({
   reloadInstalledProjects,
   prepareInstall,
   instanceOperation,
+  onOpenCollection,
+  onOpenAuthor,
   children,
 }: {
   view: ReturnType<typeof useWorkshopNavigation>["view"];
@@ -118,6 +121,8 @@ export function WorkshopWorkspaces({
   reloadInstalledProjects: ReturnType<typeof useInstalledProjects>["reloadInstalledProjects"];
   prepareInstall: (project: ProjectSummary, action?: "install" | "update", instanceId?: string) => Promise<void>;
   instanceOperation: (item: InstalledItem, action: "uninstall" | "migrate") => void;
+  onOpenCollection: (collection: { id: string; title: string }) => void;
+  onOpenAuthor: (author: { id: string; name: string }) => void;
   children: ReactNode;
 }) {
   const openProjectById = (projectId: string) => {
@@ -129,7 +134,16 @@ export function WorkshopWorkspaces({
       })
       .catch((reason) => setError(formatUserError(reason)));
   };
-  return view === "create" && me ? (
+  return view === "collections" ? (
+    <CollectionsDirectory
+      onOpenCollection={onOpenCollection}
+      onOpenAuthor={onOpenAuthor}
+      onError={(message) => {
+        setError(message);
+        if (message) setNotice(null);
+      }}
+    />
+  ) : view === "create" && me ? (
     <DeferredView key="create" title="新建项目">
       <CreateProject
         canAuthor={canAuthor}

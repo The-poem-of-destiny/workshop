@@ -25,6 +25,19 @@ export const collectionSummarySchema = z.object({
 });
 export type CollectionSummary = z.infer<typeof collectionSummarySchema>;
 
+export const collectionListQuerySchema = z.object({
+  search: z.string().trim().min(1).max(80).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(24),
+  cursor: z.string().max(2048).optional(),
+});
+export type CollectionListQuery = z.infer<typeof collectionListQuerySchema>;
+
+export const collectionListResponseSchema = z.object({
+  items: z.array(collectionSummarySchema),
+  nextCursor: z.string().nullable(),
+});
+export type CollectionListResponse = z.infer<typeof collectionListResponseSchema>;
+
 export const authorProfileResponseSchema = z.object({
   author: collectionAuthorSchema,
   projectCount: z.number().int().nonnegative(),

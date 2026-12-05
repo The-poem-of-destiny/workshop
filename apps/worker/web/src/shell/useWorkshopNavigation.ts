@@ -1,6 +1,6 @@
 import { type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 
-export type WorkshopView = "browse" | "projects" | "create" | "subs" | "admin" | "tools" | "installed";
+export type WorkshopView = "browse" | "collections" | "projects" | "create" | "subs" | "admin" | "tools" | "installed";
 
 const SIDEBAR_STORAGE_KEY = "cw_sidebar_collapsed";
 const SIDEBAR_MOBILE_QUERY = "(max-width: 1023px)";
@@ -18,7 +18,8 @@ function useIsMobile(): boolean {
 export function useWorkshopNavigation() {
   const [view, updateView] = useState<WorkshopView>(() => {
     const requested = import.meta.env.DEV ? new URLSearchParams(location.search).get("debug-view") : null;
-    return requested === "projects" ||
+    return requested === "collections" ||
+      requested === "projects" ||
       requested === "create" ||
       requested === "subs" ||
       requested === "admin" ||

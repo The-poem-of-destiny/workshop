@@ -379,6 +379,8 @@ export function App() {
             reloadInstalledProjects={reloadInstalledProjects}
             prepareInstall={prepareInstall}
             instanceOperation={instanceOperation}
+            onOpenCollection={(value) => browseWith(() => setCollection(value))}
+            onOpenAuthor={(value) => browseWith(() => setAuthor(value))}
           >
             <WorkshopCatalogue
               catalogue={catalogue}

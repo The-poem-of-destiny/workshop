@@ -42,6 +42,7 @@ interface DetailSubmissionRow extends SubmissionTargetRow {
   resolved_at: string | null;
   project_title: string;
   project_summary: string | null;
+  project_changelog: string | null;
   project_description: string | null;
   project_visibility: "public" | "private";
   project_author_id: string;
@@ -49,6 +50,7 @@ interface DetailSubmissionRow extends SubmissionTargetRow {
   version_no: number;
   version_title: string;
   version_summary: string | null;
+  version_changelog: string | null;
   version_description: string | null;
   version_project_type: ProjectType;
   version_included_types: string;
@@ -210,10 +212,10 @@ export async function getAdminSubmission(db: D1Database, r2: R2Bucket, id: strin
            ar.report_r2_key, ar.report_hash AS check_report_hash, ar.report_cleaned_at, ar.route_gate,
            ar.duration_ms, ar.checked_at, ar.checker_version AS checker_version, s.auto_published_at,
            r.manifest_hash,
-           r.title AS project_title, r.summary AS project_summary, r.description AS project_description,
+           r.title AS project_title, r.summary AS project_summary, r.changelog AS project_changelog, r.description AS project_description,
            p.visibility AS project_visibility, p.author_id AS project_author_id,
            COALESCE(u.global_name, u.username) AS project_author_name,
-           r.version_no, r.title AS version_title, r.summary AS version_summary, r.description AS version_description,
+           r.version_no, r.title AS version_title, r.summary AS version_summary, r.changelog AS version_changelog, r.description AS version_description,
            r.project_type AS version_project_type,
            r.included_types AS version_included_types, r.tags AS version_tags,
            r.manifest_hash AS version_manifest_hash,
@@ -254,6 +256,7 @@ export async function getAdminSubmission(db: D1Database, r2: R2Bucket, id: strin
       id: row.project_id,
       title: row.project_title,
       summary: row.project_summary,
+      changelog: row.project_changelog,
       description: row.project_description,
       visibility: row.project_visibility,
       author: { id: row.project_author_id, name: row.project_author_name },
@@ -263,6 +266,7 @@ export async function getAdminSubmission(db: D1Database, r2: R2Bucket, id: strin
       versionNo: row.version_no,
       title: row.version_title,
       summary: row.version_summary,
+      changelog: row.version_changelog,
       description: row.version_description,
       projectType: row.version_project_type,
       includedTypes: parseIncludedTypes(row.version_included_types),

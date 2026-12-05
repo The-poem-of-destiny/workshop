@@ -10,6 +10,7 @@ import {
 const METADATA_LIMITS = {
   title: 200,
   summary: 50,
+  changelog: 5_000,
   description: 100_000,
   requirementsNotes: 2_000,
   versionLabel: 80,
@@ -22,6 +23,7 @@ const METADATA_LIMITS = {
 export interface MetadataInput {
   title: string;
   summary?: string | null;
+  changelog?: string | null;
   description?: string | null;
   requirements?: { notes: string } | null;
   variableUsage?: VariableUsage | null;
@@ -84,6 +86,9 @@ export function inspectProjectMetadata(input: MetadataInput): MetadataInspection
   if (typeof input.summary === "string" && Array.from(input.summary).length > METADATA_LIMITS.summary) {
     add(findings, "summary", "block", `卡片简介超过 ${METADATA_LIMITS.summary} 字符`);
   }
+  if (typeof input.changelog === "string" && Array.from(input.changelog).length > METADATA_LIMITS.changelog) {
+    add(findings, "changelog", "block", `更新日志超过 ${METADATA_LIMITS.changelog} 字符`);
+  }
   if (typeof input.description === "string" && input.description.length > METADATA_LIMITS.description) {
     add(findings, "description", "block", "文本超过长度上限");
   }
@@ -97,6 +102,7 @@ export function inspectProjectMetadata(input: MetadataInput): MetadataInspection
   for (const [field, value] of Object.entries({
     title: input.title,
     summary: input.summary,
+    changelog: input.changelog,
     description: input.description,
     requirements: input.requirements?.notes,
     versionLabel: input.versionLabel,

@@ -4,6 +4,7 @@ import {
   CircleUserRound,
   Compass,
   FolderKanban,
+  FolderOpen,
   Link2,
   Link2Off,
   Menu,
@@ -142,41 +143,40 @@ export function WorkshopHeader({
             />
           </div>
         ) : null}
-        {me || installedAvailable ? (
-          <nav className="personal-nav" aria-label="个人导航">
-            {(
-              [
-                ["browse", Compass, "浏览工坊", true],
-                ["subs", CircleUserRound, "我的订阅", Boolean(me)],
-                ["installed", BookOpen, "已安装", installedAvailable],
-                ["projects", FolderKanban, "我的项目", Boolean(me)],
-                ["create", Plus, "创建项目", Boolean(me)],
-                ["admin", ShieldCheck, "审核台", Boolean(me) && reviewer],
-                ["tools", SlidersHorizontal, "管理", Boolean(me) && reviewer],
-              ] as const
-            ).map(([target, Icon, label, show]) =>
-              show ? (
-                <button
-                  key={target}
-                  type="button"
-                  aria-current={view === target ? "page" : undefined}
-                  onClick={() => setView(target)}
-                >
-                  <Icon aria-hidden="true" />
-                  {label}
-                  {target === "installed" && installedUpdateCount !== null && installedUpdateCount > 0 ? (
-                    <>
-                      <span className="nav-badge" aria-hidden="true">
-                        {installedUpdateCount}
-                      </span>
-                      <span className="sr-only">{installedUpdateCount} 个可更新</span>
-                    </>
-                  ) : null}
-                </button>
-              ) : null,
-            )}
-          </nav>
-        ) : null}
+        <nav className="personal-nav" aria-label="个人导航">
+          {(
+            [
+              ["browse", Compass, "浏览工坊", true],
+              ["collections", FolderOpen, "合集", true],
+              ["subs", CircleUserRound, "我的订阅", Boolean(me)],
+              ["installed", BookOpen, "已安装", installedAvailable],
+              ["projects", FolderKanban, "我的项目", Boolean(me)],
+              ["create", Plus, "创建项目", Boolean(me)],
+              ["admin", ShieldCheck, "审核台", Boolean(me) && reviewer],
+              ["tools", SlidersHorizontal, "管理", Boolean(me) && reviewer],
+            ] as const
+          ).map(([target, Icon, label, show]) =>
+            show ? (
+              <button
+                key={target}
+                type="button"
+                aria-current={view === target ? "page" : undefined}
+                onClick={() => setView(target)}
+              >
+                <Icon aria-hidden="true" />
+                {label}
+                {target === "installed" && installedUpdateCount !== null && installedUpdateCount > 0 ? (
+                  <>
+                    <span className="nav-badge" aria-hidden="true">
+                      {installedUpdateCount}
+                    </span>
+                    <span className="sr-only">{installedUpdateCount} 个可更新</span>
+                  </>
+                ) : null}
+              </button>
+            ) : null,
+          )}
+        </nav>
       </div>
 
       <div className="header-account">

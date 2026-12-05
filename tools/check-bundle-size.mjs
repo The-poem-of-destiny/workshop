@@ -18,8 +18,11 @@ import { gzipSync } from "node:zlib";
 // @font-face declarations (~66.3 KiB CSS / ~386.8 KiB total gzip); CSS and total ceilings raised.
 // Catalogue auto-load + back-to-top (#148) and member ban/unban + soft-delete restore UI (#149)
 // brought JS to ~324.4 KiB gzip; JS and total ceilings raised to keep modest feature headroom.
-const budgets = { JavaScript: 328 * 1024, CSS: 70 * 1024 };
-const totalBudget = 398 * 1024;
+// Pre-launch UX polish added searchable collections directory, enhanced GFM Markdown renderer,
+// standalone source preview modal, damped load-more, and Nexus-style skeleton cards (~330 KiB JS / ~69 KiB CSS gzip);
+// ceilings raised modestly to leave headroom for authoring & review UX polish.
+const budgets = { JavaScript: 348 * 1024, CSS: 76 * 1024 };
+const totalBudget = 424 * 1024;
 const defaultDirectory = fileURLToPath(new URL("../apps/worker/web/dist/", import.meta.url));
 
 function collectSizes(directory, sizes) {

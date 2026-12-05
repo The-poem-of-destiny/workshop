@@ -4,6 +4,7 @@ import {
   CircleUserRound,
   Compass,
   FolderKanban,
+  FolderOpen,
   PanelLeftClose,
   Plus,
   ShieldCheck,
@@ -134,6 +135,17 @@ export function WorkshopSidebar({
         >
           <Compass aria-hidden="true" />
           全部作品
+        </button>
+        <button
+          type="button"
+          className={view === "collections" ? "active" : ""}
+          onClick={() => {
+            if (!setView("collections")) return;
+            setSidebarOpen(false);
+          }}
+        >
+          <FolderOpen aria-hidden="true" />
+          合集
         </button>
         {installedAvailable ? (
           <button

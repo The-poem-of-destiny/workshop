@@ -128,7 +128,7 @@ def create_current_snapshot(path, migrations=MIGRATIONS):
                 VALUES ('curated','reviewer','p','vp','Keep curated history','2026-01-02','2026-01-03');
             INSERT INTO audit_events VALUES ('audit','submission.approved','submission','approved','reviewer',
                 '{"kept":"verbatim old taxonomy words: 扩展 and 系统"}','2026-01-02');
-            INSERT INTO sessions VALUES ('synthetic-session','author',4,'2026-01-01','2026-01-02','2027-01-01',NULL);
+            INSERT INTO sessions (token_hash, user_id, session_version, created_at, last_seen_at, expires_at, revoked_at) VALUES ('synthetic-session','author',4,'2026-01-01','2026-01-02','2027-01-01',NULL);
             INSERT INTO oauth_flows (id,state_hash,origin,mode,status,user_id,expires_at,created_at)
                 VALUES ('oauth','synthetic-state','https://example.invalid','browser','authorized','author',
                         '2027-01-01','2026-01-01');
