@@ -1,1 +1,165 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Creative Workshop</title><rect width="64" height="64" rx="14" fill="#10131a"/><path d="M18 46V18h8l6 14 6-14h8v28h-7V29l-7 16-7-16v17z" fill="#d8b46a"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="37 26 300 300" width="512" height="512" role="img" aria-label="创意工坊">
+  <defs>
+    <!-- Upper-left crescent gradient -->
+    <linearGradient id="crescentUpper" x1="190" y1="65" x2="82" y2="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#b19afc"/>
+      <stop offset="55%" stop-color="#9d81f9"/>
+      <stop offset="100%" stop-color="#856df0"/>
+    </linearGradient>
+
+    <!-- Upper-left crescent inner shadow -->
+    <linearGradient id="crescentUpperShadow" x1="92" y1="163" x2="85" y2="232" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#876ff0"/>
+      <stop offset="100%" stop-color="#705ce2"/>
+    </linearGradient>
+
+    <!-- Lower crescent gradient -->
+    <linearGradient id="crescentLower" x1="125" y1="265" x2="270" y2="242" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6959d6"/>
+      <stop offset="45%" stop-color="#7766e7"/>
+      <stop offset="100%" stop-color="#8270f0"/>
+    </linearGradient>
+
+    <!-- Lower crescent left shadow -->
+    <linearGradient id="crescentLowerShadow" x1="121" y1="262" x2="156" y2="258" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5849be"/>
+      <stop offset="100%" stop-color="#6858d6"/>
+    </linearGradient>
+
+    <!-- Four-point star gradient -->
+    <linearGradient id="starGold" x1="291" y1="163" x2="291" y2="228" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f9d8b2"/>
+      <stop offset="50%" stop-color="#f3cda7"/>
+      <stop offset="100%" stop-color="#eec399"/>
+    </linearGradient>
+
+    <!-- Cream/gold upper-left wing gradients -->
+    <linearGradient id="wingCreamLight" x1="183" y1="117" x2="120" y2="205" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fbe4c5"/>
+      <stop offset="100%" stop-color="#f3d6c4"/>
+    </linearGradient>
+
+    <linearGradient id="wingCreamWarm" x1="183" y1="117" x2="145" y2="185" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f5ce9e"/>
+      <stop offset="100%" stop-color="#e9c09d"/>
+    </linearGradient>
+
+    <!-- White/ivory main blade gradients -->
+    <linearGradient id="whiteBladeTop" x1="321" y1="53" x2="180" y2="155" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fbf7f6"/>
+      <stop offset="60%" stop-color="#f8f2ee"/>
+      <stop offset="100%" stop-color="#f1e4dc"/>
+    </linearGradient>
+
+    <linearGradient id="whiteBladeBottom" x1="321" y1="53" x2="185" y2="167" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f5f0ef"/>
+      <stop offset="100%" stop-color="#f2ebe9"/>
+    </linearGradient>
+
+    <!-- Warm rachis streak inside white blade -->
+    <linearGradient id="rachisWarm" x1="246" y1="106" x2="163" y2="179" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#eec8a3"/>
+      <stop offset="100%" stop-color="#dfc2b8"/>
+    </linearGradient>
+
+    <!-- Purple upper vane gradient -->
+    <linearGradient id="purpleVaneTop" x1="301" y1="124" x2="135" y2="215" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a898fb"/>
+      <stop offset="45%" stop-color="#beb3fd"/>
+      <stop offset="100%" stop-color="#b4a6fc"/>
+    </linearGradient>
+
+    <!-- Purple middle vane gradient -->
+    <linearGradient id="purpleVaneMid" x1="238" y1="182" x2="115" y2="239" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#c9bffd"/>
+      <stop offset="100%" stop-color="#ad9efb"/>
+    </linearGradient>
+
+    <!-- Central shaft and nib gradient -->
+    <linearGradient id="quillShaft" x1="178" y1="171" x2="53" y2="299" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8b74f5"/>
+      <stop offset="55%" stop-color="#7f66ef"/>
+      <stop offset="100%" stop-color="#7557eb"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background rounded square -->
+  <rect id="bg" x="37" y="26" width="300" height="300" rx="64" ry="64" fill="#05091b"/>
+
+  <!-- Crescent Moon: Upper-Left Arc -->
+  <g id="crescent-upper">
+    <path d="M 230,67
+             C 175,58 118,79 88,120
+             C 62,155 64,199 90,232
+             C 87,192 92,154 114,122
+             C 138,87 180,69 230,67 Z"
+          fill="url(#crescentUpper)"/>
+    <!-- Subtle lower shadow facet on upper-left arc -->
+    <path d="M 92,163
+             C 88,187 88,210 90,232
+             C 81,220 75,207 72,193
+             C 78,182 85,172 92,163 Z"
+          fill="url(#crescentUpperShadow)"/>
+  </g>
+
+  <!-- Crescent Moon: Lower Arc -->
+  <g id="crescent-lower">
+    <path d="M 121,262
+             L 156,254
+             C 192,268 238,265 273,237
+             C 245,273 196,286 152,276
+             C 140,273 130,268 121,262 Z"
+          fill="url(#crescentLower)"/>
+    <!-- Left shadow facet under quill -->
+    <path d="M 121,262
+             L 156,254
+             L 168,258
+             L 139,271
+             C 132,268 126,265 121,262 Z"
+          fill="url(#crescentLowerShadow)"/>
+  </g>
+
+  <!-- Four-Pointed Star -->
+  <path id="star"
+        d="M 291,163
+           C 292,184 299,193 321,195
+           C 299,197 292,206 291,228
+           C 290,206 283,197 261,195
+           C 283,193 290,184 291,163 Z"
+        fill="url(#starGold)"/>
+
+  <!-- Faceted Quill / Feather -->
+  <g id="quill">
+    <!-- Left Cream/Gold Wing -->
+    <polygon points="98,242 134,169 183,117 163,179" fill="url(#wingCreamLight)"/>
+    <polygon points="183,117 163,179 144,178 161,162" fill="url(#wingCreamWarm)"/>
+    <polygon points="98,242 144,178 163,179" fill="#e6c4b8"/>
+    <polygon points="134,169 183,117 161,162 144,178" fill="#fae3c6"/>
+
+    <!-- Top-Right White/Ivory Main Blade -->
+    <polygon points="163,179 209,106 321,53 268,121 199,161" fill="url(#whiteBladeTop)"/>
+    <!-- Subtle left facet -->
+    <polygon points="163,179 209,106 205,134 185,167" fill="#f3e6de"/>
+    <!-- Right/bottom facet -->
+    <polygon points="321,53 268,121 199,161 185,167 246,106" fill="url(#whiteBladeBottom)"/>
+    <!-- Warm peach-gold rachis inner streak -->
+    <polygon points="163,179 246,106 188,165" fill="url(#rachisWarm)"/>
+
+    <!-- Solid Purple Vanes Base (connects upper & middle vanes seamlessly to spine) -->
+    <polygon points="163,179 199,161 301,124 239,169 156,207 238,182 198,215 115,239 102,240" fill="url(#purpleVaneTop)"/>
+    <!-- Middle-Right Purple Vane shading -->
+    <polygon points="115,239 156,207 238,182 198,215" fill="url(#purpleVaneMid)"/>
+    <!-- Lighter right facet on middle purple vane -->
+    <polygon points="175,201 238,182 198,215" fill="#d2c8fe"/>
+    <!-- Subtle highlight facet on upper purple vane -->
+    <polygon points="199,161 301,124 239,169 196,177" fill="#bdb1fd" opacity="0.65"/>
+
+    <!-- Small Lower-Right Barb -->
+    <polygon points="115,239 157,237 90,262 98,242" fill="#8972f3"/>
+
+    <!-- Central Purple Spine & Nib -->
+    <polygon points="178,171 163,179 98,242 82,264 73,271 53,299 81,279 90,262 115,239 124,225" fill="url(#quillShaft)"/>
+    <!-- Brighter highlight facet along the upper shaft edge -->
+    <polygon points="178,171 163,179 102,240 116,232" fill="#9a85f7"/>
+  </g>
+</svg>
