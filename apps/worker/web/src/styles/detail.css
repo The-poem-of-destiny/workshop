@@ -529,6 +529,71 @@
   line-height: 1.55;
 }
 
+.detail-discord-community {
+  display: flex;
+  min-height: 52px;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 11px;
+  border: 1px solid rgba(140, 151, 255, 0.42);
+  border-radius: 10px;
+  background: #181b2a;
+  color: #eef0ff;
+  text-decoration: none;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+.detail-discord-community:hover {
+  border-color: rgba(158, 168, 255, 0.7);
+  background: #202541;
+}
+
+.detail-discord-community-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  place-items: center;
+  border-radius: 9px;
+  background: #5865f2;
+  color: #fff;
+}
+
+.detail-discord-community-icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+.detail-discord-community-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.detail-discord-community-copy strong {
+  display: block;
+  color: #f3f4ff;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.detail-discord-community-copy small {
+  display: block;
+  margin-top: 2px;
+  color: #c3c7e7;
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+}
+
+.detail-discord-community-arrow {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: #cbd0f2;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -546,6 +611,27 @@
   padding: 6px 10px;
   border-radius: 5px;
   font-size: var(--fs-sm);
+}
+
+.community-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.community-actions button {
+  min-width: 0;
+  padding: 6px 6px;
+  gap: 5px;
+  justify-content: center;
+  text-align: center;
+  white-space: nowrap;
+  font-size: var(--fs-compact);
+}
+
+.community-actions span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .secondary-link {
@@ -683,6 +769,7 @@
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--surface-muted);
@@ -749,6 +836,7 @@
   min-height: 0;
   margin: 0;
   overflow: auto;
+  overscroll-behavior: contain;
   color: #e4e2dc;
   font: inherit;
   font-size: var(--fs-sm);
@@ -836,8 +924,13 @@
     padding: 14px 48px 10px 14px;
   }
 
-  .preview-entry-list {
-    max-height: 180px;
+  .community-actions {
+    gap: 6px;
+  }
+
+  .community-actions button {
+    padding: 6px 4px;
+    gap: 4px;
   }
 }
 
@@ -1322,16 +1415,56 @@ button.detail-badge:hover {
   font-size: inherit;
 }
 
-@media (max-width: 680px) {
+@media (max-width: 900px) {
   .preview-browser {
     grid-template-columns: minmax(0, 1fr);
+    height: auto;
   }
+
+  .preview-sidebar-pane,
+  .preview-content {
+    height: auto;
+  }
+
+  .preview-sidebar-controls {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    margin-bottom: 8px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .preview-entry-list {
+    overflow-y: visible;
+    overscroll-behavior: auto;
+  }
+
+  .preview-content pre,
+  .preview-ejs-content {
+    overflow-y: visible;
+    overscroll-behavior: auto;
+  }
+
   .preview-back {
+    position: sticky;
+    top: 0;
+    z-index: 2;
     display: inline-flex;
+    align-self: stretch;
+    margin: -14px -16px 10px;
+    padding: 10px 16px;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 6px 6px 0 0;
+    background: var(--surface);
   }
+
   .preview-browser.is-mobile-reading .preview-sidebar-pane {
     display: none;
   }
+
   .preview-browser:not(.is-mobile-reading) .preview-content {
     display: none;
   }
