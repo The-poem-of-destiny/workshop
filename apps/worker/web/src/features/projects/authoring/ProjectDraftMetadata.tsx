@@ -86,11 +86,10 @@ export function ProjectDraftMetadata({
         卡片简介（选填，{Array.from(form.summary.trim()).length} / 50 字）
         <Input
           id="summary-field"
-          maxLength={50}
           disabled={disabled}
           value={form.summary}
           placeholder="展示在目录卡片上的一句话亮点；不填则默认截取详细介绍开头"
-          onChange={(event) => update("summary", event.target.value)}
+          onChange={(event) => update("summary", Array.from(event.target.value).slice(0, 50).join(""))}
         />
       </label>
 
