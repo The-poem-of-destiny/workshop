@@ -169,8 +169,16 @@
     display: none;
   }
   .site-header .brand-home-button {
-    gap: 1px;
+    gap: 8px;
     padding: 0;
+  }
+  .site-header .brand-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+  .site-header .brand-text {
+    gap: 1px;
   }
   .site-header .eyebrow {
     font-size: 0.6875rem;
