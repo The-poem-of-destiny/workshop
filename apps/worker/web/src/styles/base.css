@@ -17,12 +17,18 @@
 :root {
   color-scheme: dark;
   font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei",
-    sans-serif;
+    -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Source Han Sans SC",
+    "Noto Sans SC", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-serif-title:
+    "WorkshopNotoSerif", "WorkshopSerif", "Source Han Serif SC", "Noto Serif SC", "Songti SC", Georgia, serif;
   color: #f0efe9;
   background: #111318;
   font-size: 100%;
   line-height: 1.6;
+  letter-spacing: 0.01em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
   --fs-xs: 0.75rem;
   --fs-compact: 0.8125rem;
   --fs-sm: 0.875rem;

@@ -81,7 +81,7 @@
   flex: none;
   margin: 0;
   font-size: var(--fs-lg);
-  font-weight: 700;
+  font-weight: 600;
   color: var(--accent-strong);
   white-space: nowrap;
 }
@@ -262,7 +262,10 @@
 }
 .discovery-copy h3 {
   margin: 0;
+  font-family: var(--font-serif-title);
   font-size: clamp(var(--fs-md), 1.6vw, var(--fs-xl));
+  font-weight: 600;
+  letter-spacing: 0.02em;
   line-height: 1.28;
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.45);
 }
@@ -277,7 +280,6 @@
   background: transparent;
   color: inherit;
   font: inherit;
-  font-weight: 700;
   text-align: left;
   cursor: pointer;
   overflow-wrap: anywhere;

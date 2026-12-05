@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 /* Feature sheets. Import order is the cascade order — keep it stable. */
+@import "./styles/noto-serif-sc.css";
 @import "./styles/base.css";
 @import "./styles/intro.css";
 @import "./styles/shell.css";

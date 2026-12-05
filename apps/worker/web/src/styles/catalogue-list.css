@@ -181,7 +181,10 @@
 .project-card--list h3 {
   flex: 0 1 auto;
   min-height: 0;
+  font-family: var(--font-serif-title);
   font-size: var(--fs-base);
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 .project-card--list .card-title {
   min-height: 0;

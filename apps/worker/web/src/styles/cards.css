@@ -288,8 +288,10 @@
   min-width: 0;
   flex: 1;
   margin: 0;
+  font-family: var(--font-serif-title);
   font-size: var(--fs-base);
-  font-weight: 660;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   line-height: 1.36;
 }
 .card-title {

@@ -246,7 +246,7 @@ export function WorkshopSidebar({
                 if (setView("browse")) setIncludeContained(event.target.checked);
               }}
             />
-            筛选同时满足多个主要分类的项目
+            多选主要分类
           </label>
         </fieldset>
         <div className="filter-group">

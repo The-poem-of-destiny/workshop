@@ -22,7 +22,7 @@
   margin: 0;
   color: var(--text);
   font-size: var(--fs-base);
-  font-weight: 650;
+  font-weight: 600;
 }
 .workspace-heading {
   display: flex;

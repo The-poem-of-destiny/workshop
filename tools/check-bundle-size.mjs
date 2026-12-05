@@ -14,8 +14,10 @@ import { gzipSync } from "node:zlib";
 // animation, so 1 KiB of ceiling moved from JS to CSS; the total ceiling is unchanged.
 // Recommendation v2 added 5-pool Discovery badges, editorial quota/expiry UI, and the
 // reviewer workbench panel (~326.6 KiB JS / ~33.8 KiB CSS gzip); ceilings raised to keep headroom.
-const budgets = { JavaScript: 324 * 1024, CSS: 34 * 1024 };
-const totalBudget = 358 * 1024;
+// Self-hosted Noto Serif SC (weight 600, 101 unicode-range slices) added ~32.5 KiB gzip of
+// @font-face declarations (~66.3 KiB CSS / ~386.8 KiB total gzip); CSS and total ceilings raised.
+const budgets = { JavaScript: 324 * 1024, CSS: 70 * 1024 };
+const totalBudget = 394 * 1024;
 const defaultDirectory = fileURLToPath(new URL("../apps/worker/web/dist/", import.meta.url));
 
 function collectSizes(directory, sizes) {
