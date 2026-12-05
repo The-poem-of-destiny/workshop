@@ -123,7 +123,7 @@ export function CreateProject({
         </div>
         <div className="workspace-form-grid">
           <label htmlFor="create-title">
-            标题（必填）
+            标题<span aria-hidden="true">（必填）</span>
             <Input
               id="create-title"
               placeholder="输入作品名称"
