@@ -10,6 +10,60 @@ import { useReviewEvidence } from "./useReviewEvidence";
 import { useReviewQueue } from "./useReviewQueue";
 import "./review.css";
 
+function MyRecommendationsSection({
+  myRecs,
+  withdrawingId,
+  onWithdraw,
+  onOpenProject,
+}: {
+  myRecs: MyRecommendationsResponse;
+  withdrawingId: string | null;
+  onWithdraw: (item: MyRecommendationsResponse["items"][number]) => void;
+  onOpenProject?: (projectId: string) => void;
+}) {
+  return (
+    <details className="review-my-recs">
+      <summary>
+        我的编辑推荐（{myRecs.items.length}
+        {myRecs.limit !== null ? ` / ${myRecs.limit}` : ""}）
+      </summary>
+      <div className="review-my-recs-body">
+        <p className="review-muted">有效期 14 或 30 天，到期自动移出并释放名额，改评语不延长期限。</p>
+        {myRecs.items.length === 0 ? (
+          <p className="review-muted">暂无生效中的编辑推荐。</p>
+        ) : (
+          <div className="review-my-recs-list">
+            {myRecs.items.map((item) => (
+              <div key={item.id} className="review-my-rec-row">
+                <div className="review-my-rec-info">
+                  <div className="review-my-rec-title">
+                    <button type="button" className="link-button" onClick={() => onOpenProject?.(item.projectId)}>
+                      {item.projectTitle}
+                    </button>
+                    <span className="review-muted">
+                      剩 {Math.max(1, Math.ceil((Date.parse(item.expiresAt) - Date.now()) / 86_400_000))} 天（至{" "}
+                      {item.expiresAt.slice(0, 10)}）
+                    </span>
+                  </div>
+                  <p className="review-muted">{item.comment}</p>
+                </div>
+                <button
+                  type="button"
+                  className="review-button review-button-danger"
+                  disabled={withdrawingId === item.id}
+                  onClick={() => onWithdraw(item)}
+                >
+                  {withdrawingId === item.id ? "撤回中…" : "撤回"}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </details>
+  );
+}
+
 export function ReviewWorkbench({
   onError,
   onNotice,
@@ -89,6 +143,7 @@ export function ReviewWorkbench({
     trimmedReason,
   } = decisionState;
   const { exporting, exportMarkdown, downloadKind, download } = evidence;
+
   return (
     <div className="review-workbench" data-testid="review-workbench">
       <header className="review-header">
@@ -111,41 +166,12 @@ export function ReviewWorkbench({
       </header>
 
       {myRecs ? (
-        <details className="review-counts">
-          <summary>
-            我的编辑推荐（{myRecs.items.length}
-            {myRecs.limit !== null ? ` / ${myRecs.limit}` : ""}）
-          </summary>
-          <p className="review-muted">有效期 14 或 30 天，到期自动移出并释放名额，改评语不延长期限。</p>
-          {myRecs.items.length === 0 ? (
-            <p className="review-muted">暂无生效中的编辑推荐。</p>
-          ) : (
-            <div>
-              {myRecs.items.map((item) => (
-                <div key={item.id} className="review-header">
-                  <div>
-                    <button type="button" className="link-button" onClick={() => onOpenProject?.(item.projectId)}>
-                      {item.projectTitle}
-                    </button>{" "}
-                    <span className="review-muted">
-                      剩 {Math.max(1, Math.ceil((Date.parse(item.expiresAt) - Date.now()) / 86_400_000))} 天（至{" "}
-                      {item.expiresAt.slice(0, 10)}）
-                    </span>
-                    <p className="review-muted">{item.comment}</p>
-                  </div>
-                  <button
-                    type="button"
-                    className="review-button review-button-danger"
-                    disabled={withdrawingId === item.id}
-                    onClick={() => withdrawRec(item)}
-                  >
-                    {withdrawingId === item.id ? "撤回中…" : "撤回"}
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </details>
+        <MyRecommendationsSection
+          myRecs={myRecs}
+          withdrawingId={withdrawingId}
+          onWithdraw={withdrawRec}
+          onOpenProject={onOpenProject}
+        />
       ) : null}
 
       <section className="review-counts" aria-label="提交状态计数">
@@ -169,26 +195,13 @@ export function ReviewWorkbench({
         )}
       </section>
 
-      <div className="review-search">
-        <label htmlFor="review-queue-search">搜索当前队列</label>
-        <input
-          id="review-queue-search"
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="搜索项目、作者或提交编号…"
-          autoComplete="off"
-        />
-        <span className="review-search-count">
-          {visibleItems.length}/{items.length}
-        </span>
-      </div>
-
       <div className="review-columns">
         <ReviewQueue
           selectedId={selectedId}
           items={items}
           counts={counts}
+          query={query}
+          setQuery={setQuery}
           loadingQueue={loadingQueue}
           queueError={queueError}
           refresh={refresh}
@@ -208,6 +221,27 @@ export function ReviewWorkbench({
           clearSelection={clearSelection}
           returnFocus={queue.returnFocus}
           taskScroll={queue.taskScroll}
+          headerActions={
+            <>
+              <button
+                className="review-button review-button-secondary"
+                type="button"
+                disabled={busy || checking}
+                title="主动重检可选；未运行也可依据冻结内容作人工决定"
+                onClick={() => void recheck()}
+              >
+                重新检查
+              </button>
+              <button
+                className="review-button review-button-secondary"
+                type="button"
+                disabled={exporting}
+                onClick={() => void exportMarkdown()}
+              >
+                {exporting ? "导出中..." : "导出复核 Markdown"}
+              </button>
+            </>
+          }
           footer={
             <ReviewTaskActions
               clearSelection={clearSelection}
@@ -216,6 +250,7 @@ export function ReviewWorkbench({
               position={position}
               total={visibleItems.length}
               moveSelection={moveSelection}
+              snooze={snooze}
               openDecision={openDecision}
               manualApproval={manualApproval}
             />
@@ -228,11 +263,6 @@ export function ReviewWorkbench({
             select={select}
             detail={detail}
             checking={checking}
-            snooze={snooze}
-            busy={busy}
-            recheck={recheck}
-            exporting={exporting}
-            exportMarkdown={exportMarkdown}
             routeGate={routeGate}
             report={report}
             diff={diff}

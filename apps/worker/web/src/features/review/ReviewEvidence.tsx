@@ -1,5 +1,4 @@
 import { CheckReportSection } from "./CheckReportView";
-import { ContentComparison } from "./ContentComparison";
 import { gateLabels } from "./check-report";
 import { ReviewDiff } from "./ReviewDiff";
 import type { useReviewDecision } from "./useReviewDecision";
@@ -37,11 +36,6 @@ export function ReviewEvidence({
   select,
   detail,
   checking,
-  snooze,
-  busy,
-  recheck,
-  exporting,
-  exportMarkdown,
   routeGate,
   report,
   diff,
@@ -54,11 +48,6 @@ export function ReviewEvidence({
   select: ReturnType<typeof useReviewQueue>["select"];
   detail: ReturnType<typeof useReviewQueue>["detail"];
   checking: ReturnType<typeof useReviewDecision>["checking"];
-  snooze: ReturnType<typeof useReviewQueue>["snooze"];
-  busy: ReturnType<typeof useReviewQueue>["busy"];
-  recheck: ReturnType<typeof useReviewDecision>["recheck"];
-  exporting: ReturnType<typeof useReviewEvidence>["exporting"];
-  exportMarkdown: ReturnType<typeof useReviewEvidence>["exportMarkdown"];
   routeGate: ReturnType<typeof useReviewDecision>["routeGate"];
   report: ReturnType<typeof useReviewDecision>["report"];
   diff: ReturnType<typeof useReviewQueue>["diff"];
@@ -94,10 +83,16 @@ export function ReviewEvidence({
           ) : null}
 
           <section className="review-evidence-intro">
-            <div>
+            <div className="review-evidence-intro-main">
               <p className="review-eyebrow">第 {detail.version.versionNo} 版审核提交</p>
               <h2>{detail.version.title}</h2>
               {detail.version.summary ? <p className="review-description">卡片简介：{detail.version.summary}</p> : null}
+              {detail.version.changelog ? (
+                <div className="review-changelog-box">
+                  <strong className="review-changelog-title">更新日志</strong>
+                  <p>{detail.version.changelog}</p>
+                </div>
+              ) : null}
               <p className="review-description">{detail.version.description || "未提供项目描述。"}</p>
             </div>
             <div className="review-submission-id">
@@ -105,34 +100,6 @@ export function ReviewEvidence({
               <code>{detail.submission.id}</code>
             </div>
           </section>
-
-          <div className="review-toolbar">
-            <button
-              className="review-button review-button-secondary"
-              type="button"
-              disabled={!selectedId}
-              onClick={snooze}
-            >
-              稍后处理
-            </button>
-            <button
-              className="review-button review-button-secondary"
-              type="button"
-              disabled={busy || checking}
-              onClick={() => void recheck()}
-            >
-              重新检查
-            </button>
-            <span className="review-muted">主动重检可选；未主动运行也可依据冻结内容作人工决定。</span>
-            <button
-              className="review-button review-button-secondary"
-              type="button"
-              disabled={exporting}
-              onClick={() => void exportMarkdown()}
-            >
-              {exporting ? "导出中..." : "导出复核 Markdown"}
-            </button>
-          </div>
 
           <dl className="review-facts">
             <div>
@@ -206,7 +173,6 @@ export function ReviewEvidence({
             checkerVersion={detail.submission.checkerVersion}
           />
 
-          {diff ? <ContentComparison diff={diff} /> : null}
           <ReviewDiff diff={diff} />
 
           <section className="review-section">

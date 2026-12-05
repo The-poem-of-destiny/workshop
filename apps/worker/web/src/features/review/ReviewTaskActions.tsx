@@ -5,6 +5,7 @@ export function ReviewTaskActions({
   position,
   total,
   moveSelection,
+  snooze,
   openDecision,
   manualApproval,
 }: {
@@ -14,6 +15,7 @@ export function ReviewTaskActions({
   position: number;
   total: number;
   moveSelection: (direction: -1 | 1) => void;
+  snooze: () => void;
   openDecision: (value: "approve" | "reject") => void;
   manualApproval: boolean;
 }) {
@@ -43,6 +45,15 @@ export function ReviewTaskActions({
           下一个
         </button>
         <span className="review-action-spacer" />
+        <button
+          className="review-button review-button-secondary"
+          type="button"
+          disabled={busy}
+          title="移至队列末尾并切换到下一条"
+          onClick={snooze}
+        >
+          稍后处理
+        </button>
         <button
           className="review-button review-button-primary"
           type="button"

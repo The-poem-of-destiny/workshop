@@ -18,11 +18,18 @@ import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 
 const SCOPE_OPTIONS: ReadonlyArray<{ value: VariableScope; label: string }> = [
-  { value: "stat_data", label: "游戏状态" },
-  { value: "chat", label: "聊天变量" },
-  { value: "message", label: "消息变量" },
-  { value: "global", label: "全局变量" },
+  { value: "stat_data", label: "角色状态变量（游戏状态）" },
+  { value: "chat", label: "对话变量（当前聊天）" },
+  { value: "message", label: "消息变量（单条消息）" },
+  { value: "global", label: "全局变量（跨对话共享）" },
 ];
+
+const SCOPE_BADGE_LABELS: Record<VariableScope, string> = {
+  stat_data: "角色状态变量",
+  chat: "对话变量",
+  message: "消息变量",
+  global: "全局变量",
+};
 
 export function VariableUsageEditor({
   value,
@@ -106,158 +113,177 @@ export function VariableUsageEditor({
 
   return (
     <div className="variable-usage-editor">
-      <div className="variable-usage-toolbar">
-        <p className="muted">
-          按路径分组声明本项目会读取或修改的变量。EJS
-          脚本写入的变量需在下方声明为“会修改”；未声明或动态写入提交后将转人工审核。
-        </p>
-        {extracted ? (
-          <div className="variable-usage-extract-bar">
-            <Button type="button" variant="secondary" size="sm" disabled={disabled} onClick={applyAutoExtract}>
-              从当前文件自动提取并合并（检测到 {extracted.entries.length} 项）
-            </Button>
-            {extracted.dynamicWriteCount > 0 ? (
-              <span className="variable-usage-warn-text">
-                检测到 {extracted.dynamicWriteCount} 处动态变量名写入，提交后需人工审核确认。
-              </span>
-            ) : null}
+      <p className="field-hint variable-usage-intro">
+        声明本作品会读取或修改的变量路径，方便玩家判断对存档状态的影响。上传世界书或开局设定后可直接自动提取；若脚本中还写入了其他变量，请在下方手动补充（未声明或动态变量名写入提交后将转人工审核）。
+      </p>
+
+      <div className="variable-usage-subblock">
+        <div className="variable-usage-subblock-head">
+          <div className="variable-usage-subblock-title">
+            <h4>已声明的变量列表</h4>
+            <span className="variable-badge">
+              {groups.length > 0 ? `${groups.length} 组 · ${value.entries.length} 项` : "暂无声明"}
+            </span>
           </div>
-        ) : null}
-      </div>
-
-      {groups.length > 0 ? (
-        <div className="variable-usage-groups">
-          {groups.map((group) => (
-            <div key={group.id} className="variable-usage-group">
-              <div className="variable-usage-group-header">
-                <strong>{group.label}</strong>
-                {group.kind === "custom" ? (
-                  <span className="variable-badge variable-badge-custom">扩展新增</span>
-                ) : null}
-                {group.hasWrite ? (
-                  <span className="variable-badge variable-badge-write">含修改</span>
-                ) : (
-                  <span className="variable-badge variable-badge-read">仅读取</span>
-                )}
-              </div>
-              <ul className="variable-usage-list">
-                {group.entries.map((entry) => {
-                  const key = variableEntryKey(entry);
-                  const risk = isWideScopeVariableWrite(entry);
-                  return (
-                    <li key={key} className="variable-usage-row">
-                      <div className="variable-usage-row-main">
-                        <code className="variable-usage-path">
-                          {entry.path === "*" ? "全部游戏状态（*）" : entry.path}
-                        </code>
-                        <select
-                          aria-label={`${entry.path} 读写权限`}
-                          disabled={disabled}
-                          value={entry.access}
-                          onChange={(event) =>
-                            updateEntry(entry, {
-                              access: event.target.value === "write" ? "write" : "read",
-                            })
-                          }
-                        >
-                          <option value="write">会修改</option>
-                          <option value="read">只读</option>
-                        </select>
-                        <span className="variable-badge variable-badge-source">
-                          {entry.source === "auto" ? "自动提取" : "手动补充"}
-                        </span>
-                        {risk === "root" ? (
-                          <span className="variable-badge variable-badge-risk">高风险：整树写入</span>
-                        ) : risk === "core_domain" ? (
-                          <span className="variable-badge variable-badge-risk">宽范围核心写入</span>
-                        ) : null}
-                      </div>
-                      <div className="variable-usage-row-actions">
-                        <Input
-                          className="variable-usage-note-input"
-                          aria-label={`${entry.path} 用途说明`}
-                          disabled={disabled}
-                          maxLength={MAX_VARIABLE_NOTE_LENGTH}
-                          placeholder="用途说明（选填，例如：记录任务进度）"
-                          value={entry.note ?? ""}
-                          onChange={(event) => updateEntry(entry, { note: event.target.value || undefined })}
-                        />
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          disabled={disabled}
-                          onClick={() => removeEntry(entry)}
-                        >
-                          移除
-                        </Button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+          {extracted ? (
+            <div className="variable-usage-extract-bar">
+              <Button type="button" variant="secondary" size="sm" disabled={disabled} onClick={applyAutoExtract}>
+                从当前文件自动提取并合并（检测到 {extracted.entries.length} 项）
+              </Button>
+              {extracted.dynamicWriteCount > 0 ? (
+                <span className="variable-usage-warn-text">
+                  检测到 {extracted.dynamicWriteCount} 处动态变量名写入，提交后需人工审核确认。
+                </span>
+              ) : null}
             </div>
-          ))}
+          ) : null}
         </div>
-      ) : (
-        <p className="muted">暂未添加变量声明。上传世界书或开局设定后可自动提取，也可手动补充。</p>
-      )}
 
-      <div className="variable-usage-add">
-        <label htmlFor={`${idPrefix}-scope`}>
-          作用域
-          <select
-            id={`${idPrefix}-scope`}
-            disabled={disabled}
-            value={scope}
-            onChange={(event) => setScope(event.target.value as VariableScope)}
-          >
-            {SCOPE_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
+        {groups.length > 0 ? (
+          <div className="variable-usage-groups">
+            {groups.map((group) => (
+              <div key={group.id} className="variable-usage-group">
+                <div className="variable-usage-group-header">
+                  <strong>{group.label}</strong>
+                  <span className="variable-badge variable-badge-scope">{SCOPE_BADGE_LABELS[group.scope]}</span>
+                  {group.kind === "custom" ? (
+                    <span className="variable-badge variable-badge-custom">扩展新增</span>
+                  ) : null}
+                  {group.hasWrite ? (
+                    <span className="variable-badge variable-badge-write">含修改</span>
+                  ) : (
+                    <span className="variable-badge variable-badge-read">仅读取</span>
+                  )}
+                </div>
+                <ul className="variable-usage-list">
+                  {group.entries.map((entry) => {
+                    const key = variableEntryKey(entry);
+                    const risk = isWideScopeVariableWrite(entry);
+                    return (
+                      <li key={key} className="variable-usage-row">
+                        <div className="variable-usage-row-main">
+                          <code className="variable-usage-path">
+                            {entry.path === "*" ? "全部游戏状态（*）" : entry.path}
+                          </code>
+                          <select
+                            aria-label={`${entry.path} 读写方式`}
+                            disabled={disabled}
+                            value={entry.access}
+                            onChange={(event) =>
+                              updateEntry(entry, {
+                                access: event.target.value === "write" ? "write" : "read",
+                              })
+                            }
+                          >
+                            <option value="write">会修改</option>
+                            <option value="read">只读</option>
+                          </select>
+                          <span className="variable-badge variable-badge-source">
+                            {entry.source === "auto" ? "自动提取" : "手动补充"}
+                          </span>
+                          {risk === "root" ? (
+                            <span className="variable-badge variable-badge-risk">高风险：整树写入</span>
+                          ) : risk === "core_domain" ? (
+                            <span className="variable-badge variable-badge-risk">宽范围核心写入</span>
+                          ) : null}
+                        </div>
+                        <div className="variable-usage-row-actions">
+                          <Input
+                            className="variable-usage-note-input"
+                            aria-label={`${entry.path} 用途说明`}
+                            disabled={disabled}
+                            maxLength={MAX_VARIABLE_NOTE_LENGTH}
+                            placeholder="用途说明（选填，例如：记录任务进度）"
+                            value={entry.note ?? ""}
+                            onChange={(event) => updateEntry(entry, { note: event.target.value || undefined })}
+                          />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={disabled}
+                            onClick={() => removeEntry(entry)}
+                          >
+                            移除
+                          </Button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
             ))}
-          </select>
-        </label>
-        <label htmlFor={`${idPrefix}-path`}>
-          变量路径
-          <Input
-            id={`${idPrefix}-path`}
-            disabled={disabled}
-            maxLength={MAX_VARIABLE_PATH_LENGTH}
-            placeholder="例如：事件.某任务.阶段 或 主角.金钱"
-            value={pathInput}
-            onChange={(event) => setPathInput(event.target.value)}
-          />
-        </label>
-        <label htmlFor={`${idPrefix}-access`}>
-          操作方式
-          <select
-            id={`${idPrefix}-access`}
-            disabled={disabled}
-            value={access}
-            onChange={(event) => setAccess(event.target.value === "write" ? "write" : "read")}
-          >
-            <option value="write">会修改</option>
-            <option value="read">只读</option>
-          </select>
-        </label>
-        <label htmlFor={`${idPrefix}-note`}>
-          用途说明（选填）
-          <Input
-            id={`${idPrefix}-note`}
-            disabled={disabled}
-            maxLength={MAX_VARIABLE_NOTE_LENGTH}
-            placeholder="简述修改目的"
-            value={noteInput}
-            onChange={(event) => setNoteInput(event.target.value)}
-          />
-        </label>
-        <Button type="button" variant="secondary" size="sm" disabled={disabled} onClick={addManualEntry}>
-          添加变量声明
-        </Button>
+          </div>
+        ) : (
+          <p className="variable-usage-empty">
+            暂未添加变量声明。上传世界书或开局设定后可一键自动提取，也可在下方手动补充。
+          </p>
+        )}
       </div>
-      {formError ? <p className="form-error">{formError}</p> : null}
+
+      <div className="variable-usage-subblock variable-usage-manual-block">
+        <div className="variable-usage-subblock-head">
+          <div className="variable-usage-subblock-title">
+            <h4>手动添加变量声明</h4>
+          </div>
+          <p className="field-hint">若自动提取未覆盖，或需提前声明新变量，可按作用域与路径手动补充。</p>
+        </div>
+        <div className="variable-usage-add">
+          <label htmlFor={`${idPrefix}-scope`}>
+            作用域
+            <select
+              id={`${idPrefix}-scope`}
+              disabled={disabled}
+              value={scope}
+              onChange={(event) => setScope(event.target.value as VariableScope)}
+            >
+              {SCOPE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label htmlFor={`${idPrefix}-path`}>
+            变量路径
+            <Input
+              id={`${idPrefix}-path`}
+              disabled={disabled}
+              maxLength={MAX_VARIABLE_PATH_LENGTH}
+              placeholder="例如：事件.某任务.阶段 或 主角.金钱"
+              value={pathInput}
+              onChange={(event) => setPathInput(event.target.value)}
+            />
+          </label>
+          <label htmlFor={`${idPrefix}-access`}>
+            读写方式
+            <select
+              id={`${idPrefix}-access`}
+              disabled={disabled}
+              value={access}
+              onChange={(event) => setAccess(event.target.value === "write" ? "write" : "read")}
+            >
+              <option value="write">会修改</option>
+              <option value="read">只读</option>
+            </select>
+          </label>
+          <label htmlFor={`${idPrefix}-note`}>
+            用途说明（选填）
+            <Input
+              id={`${idPrefix}-note`}
+              disabled={disabled}
+              maxLength={MAX_VARIABLE_NOTE_LENGTH}
+              placeholder="例如：记录任务进度"
+              value={noteInput}
+              onChange={(event) => setNoteInput(event.target.value)}
+            />
+          </label>
+          <Button type="button" variant="secondary" size="sm" disabled={disabled} onClick={addManualEntry}>
+            + 添加变量声明
+          </Button>
+        </div>
+        {formError ? <p className="field-error">{formError}</p> : null}
+      </div>
     </div>
   );
 }

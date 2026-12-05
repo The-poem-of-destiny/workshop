@@ -23,6 +23,12 @@ function mergeUniqueQueueItems(
   return [...previous, ...incoming.filter((item) => !seen.has(item.id))];
 }
 
+function nextVisibleItem(visibleItems: AdminSubmissionListItem[], currentId: string): AdminSubmissionListItem | null {
+  const index = visibleItems.findIndex((item) => item.id === currentId);
+  const remaining = visibleItems.filter((item) => item.id !== currentId);
+  return remaining.length > 0 ? (remaining[Math.min(Math.max(index, 0), remaining.length - 1)] ?? null) : null;
+}
+
 type ReviewQueueOptions = { onError: (message: string) => void; onNotice: (message: string) => void };
 export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
   const [items, setItems] = useState<AdminSubmissionListItem[]>([]);
@@ -108,10 +114,7 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
   }
 
   function advance(currentId: string): void {
-    const index = visibleItems.findIndex((item) => item.id === currentId);
-    const remainingVisible = visibleItems.filter((item) => item.id !== currentId);
-    const next =
-      remainingVisible.length > 0 ? remainingVisible[Math.min(Math.max(index, 0), remainingVisible.length - 1)] : null;
+    const next = nextVisibleItem(visibleItems, currentId);
     const remaining = items.filter((item) => item.id !== currentId);
     setItems(remaining);
     if (next) void select(next.id);
@@ -137,7 +140,9 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
     if (!selectedId) return;
     const current = items.find((item) => item.id === selectedId);
     if (!current) return;
+    const next = nextVisibleItem(visibleItems, selectedId);
     setItems((previous) => [...previous.filter((item) => item.id !== selectedId), current]);
+    if (next) void select(next.id);
     onNotice("已把当前提交移到队列末尾，稍后再处理。");
   }
 

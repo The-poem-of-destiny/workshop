@@ -9,11 +9,18 @@ import { ProjectClassification } from "./authoring/ProjectClassification";
 import { RequirementsEditor } from "./authoring/RequirementsEditor";
 import { TagPicker } from "./authoring/TagPicker";
 import { VariableUsageEditor } from "./authoring/VariableUsageEditor";
-import { metadataPayload, type ProjectForm } from "./projectMetadata";
+import {
+  countCodePoints,
+  MAX_CHANGELOG_LENGTH,
+  MAX_SUMMARY_LENGTH,
+  metadataPayload,
+  type ProjectForm,
+} from "./projectMetadata";
 
 const emptyForm: ProjectForm = {
   title: "",
   summary: "",
+  changelog: "",
   description: "",
   requirements: { schemaVersion: 1, dependencies: [], conflicts: [], notes: "" },
   variableUsage: { schemaVersion: 1, entries: [] },
@@ -72,8 +79,14 @@ export function CreateProject({
     value: string,
   ): void => setForm((previous) => ({ ...previous, [key]: value }));
 
+  const summaryCount = countCodePoints(form.summary);
+  const summaryTooLong = summaryCount > MAX_SUMMARY_LENGTH;
+  const changelogCount = countCodePoints(form.changelog);
+  const changelogTooLong = changelogCount > MAX_CHANGELOG_LENGTH;
+  const hasLengthError = summaryTooLong || changelogTooLong;
+
   async function create(): Promise<void> {
-    if (!canAuthor || !form.title.trim() || !form.projectType || busy) return;
+    if (!canAuthor || !form.title.trim() || !form.projectType || busy || hasLengthError) return;
     setBusy(true);
     try {
       const created = await api.createProject(metadataPayload({ ...form, title: form.title.trim() }));
@@ -104,10 +117,13 @@ export function CreateProject({
       {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
 
       <section className="authoring-section authoring-card">
-        <h3>核心资料</h3>
+        <div className="authoring-card-head">
+          <h3>① 核心信息</h3>
+          <p className="field-hint">标题、卡片简介、详细介绍与本版本更新日志。</p>
+        </div>
         <div className="workspace-form-grid">
           <label htmlFor="create-title">
-            标题
+            标题<span aria-hidden="true">（必填）</span>
             <Input
               id="create-title"
               placeholder="输入作品名称"
@@ -127,6 +143,67 @@ export function CreateProject({
             />
           </label>
         </div>
+        <label htmlFor="create-summary">
+          <span className="field-label-row">
+            <span>卡片简介（选填）</span>
+            <span className={`field-counter${summaryTooLong ? " is-error" : ""}`}>
+              {summaryCount} / {MAX_SUMMARY_LENGTH} 字
+            </span>
+          </span>
+          <Input
+            id="create-summary"
+            className={summaryTooLong ? "is-invalid" : undefined}
+            aria-invalid={summaryTooLong}
+            placeholder="展示在目录卡片上的一句话亮点；不填则默认截取详细介绍开头"
+            value={form.summary}
+            disabled={readOnly}
+            onChange={(event) => update("summary", event.target.value)}
+          />
+          {summaryTooLong ? (
+            <span className="field-error" role="alert">
+              卡片简介超出 50 字，请精简后再继续
+            </span>
+          ) : null}
+        </label>
+        <label htmlFor="create-description">
+          作品详细介绍（支持 Markdown）
+          <Textarea
+            id="create-description"
+            placeholder="介绍设定亮点、触发方式或游玩建议…"
+            value={form.description}
+            disabled={readOnly}
+            onChange={(event) => update("description", event.target.value)}
+          />
+        </label>
+        <label htmlFor="create-changelog">
+          <span className="field-label-row">
+            <span>更新日志（选填，支持 Markdown）</span>
+            <span className={`field-counter${changelogTooLong ? " is-error" : ""}`}>
+              {changelogCount} / {MAX_CHANGELOG_LENGTH} 字
+            </span>
+          </span>
+          <Textarea
+            id="create-changelog"
+            className={changelogTooLong ? "is-invalid" : undefined}
+            aria-invalid={changelogTooLong}
+            placeholder="说明本版本新增、调整或修复的内容…"
+            value={form.changelog}
+            disabled={readOnly}
+            onChange={(event) => update("changelog", event.target.value)}
+          />
+          {changelogTooLong ? (
+            <span className="field-error" role="alert">
+              更新日志超出 5000 字，请精简后再继续
+            </span>
+          ) : null}
+        </label>
+      </section>
+
+      <section className="authoring-section authoring-card">
+        <div className="authoring-card-head">
+          <h3>② 分类与标签</h3>
+          <p className="field-hint">准确的主分类与标签能帮助玩家更快发现你的作品。</p>
+        </div>
         <ProjectClassification
           idPrefix="create"
           projectType={form.projectType}
@@ -136,76 +213,69 @@ export function CreateProject({
             setForm((previous) => ({ ...previous, projectType, includedTypes }))
           }
         />
-        <label htmlFor="create-summary">
-          卡片简介（选填，{Array.from(form.summary.trim()).length} / 50 字）
-          <Input
-            id="create-summary"
-            placeholder="展示在目录卡片上的一句话亮点；不填则默认截取详细介绍开头"
-            value={form.summary}
+        <div className="editor-subsection">
+          <span className="editor-subsection-label">作品标签（选填，最多 20 个）</span>
+          <TagPicker
+            idPrefix="create"
+            value={form.tags}
+            projectType={form.projectType}
             disabled={readOnly}
-            onChange={(event) => update("summary", Array.from(event.target.value).slice(0, 50).join(""))}
+            onChange={(tags) => setForm((previous) => ({ ...previous, tags }))}
           />
-        </label>
-        <label htmlFor="create-description">
-          详细介绍（支持 Markdown）
-          <Textarea
-            id="create-description"
-            placeholder="介绍设定亮点、触发方式或游玩建议…"
-            value={form.description}
-            disabled={readOnly}
-            onChange={(event) => update("description", event.target.value)}
-          />
-        </label>
+        </div>
       </section>
 
       <section className="authoring-section authoring-card">
-        <h3>作品标签（选填，最多 20 个）</h3>
-        <TagPicker
-          idPrefix="create"
-          value={form.tags}
-          projectType={form.projectType}
+        <div className="authoring-card-head">
+          <h3>③ 适配与社区信息</h3>
+          <p className="field-hint">标明适用的角色卡版本与社区讨论帖，方便玩家交流与反馈。</p>
+        </div>
+        <div className="workspace-form-grid">
+          <label htmlFor="create-schema">
+            适配卡版本（建议填写）
+            <Input
+              id="create-schema"
+              placeholder="例如 v4.3，方便玩家确认兼容版本"
+              value={form.schemaVersion}
+              disabled={readOnly}
+              onChange={(event) => update("schemaVersion", event.target.value)}
+            />
+          </label>
+          <label htmlFor="create-discord">
+            Discord 讨论链接（鼓励填写）
+            <Input
+              id="create-discord"
+              placeholder="https://discord.com/channels/..."
+              value={form.discordThreadUrl}
+              disabled={readOnly}
+              onChange={(event) => update("discordThreadUrl", event.target.value)}
+            />
+            <span className="field-hint">鼓励填写本作品在社区的讨论帖链接，注意：仅限填写本社区自有服务器的链接</span>
+          </label>
+        </div>
+      </section>
+
+      <section className="authoring-section authoring-card">
+        <div className="authoring-card-head">
+          <h3>④ 前置依赖、冲突与推荐搭配</h3>
+        </div>
+        <RequirementsEditor
+          value={form.requirements}
           disabled={readOnly}
-          onChange={(tags) => setForm((previous) => ({ ...previous, tags }))}
+          onChange={(requirements) => setForm((previous) => ({ ...previous, requirements }))}
         />
       </section>
 
-      <details className="authoring-section authoring-card editor-collapsible">
-        <summary>进阶选填（适配版本、讨论串、前置依赖与冲突）</summary>
-        <div className="editor-collapsible-body">
-          <div className="workspace-form-grid">
-            <label htmlFor="create-schema">
-              适配卡版本（选填）
-              <Input
-                id="create-schema"
-                placeholder="例如 v4.3，不确定可留空"
-                value={form.schemaVersion}
-                disabled={readOnly}
-                onChange={(event) => update("schemaVersion", event.target.value)}
-              />
-            </label>
-            <label htmlFor="create-discord">
-              Discord 讨论链接（选填）
-              <Input
-                id="create-discord"
-                placeholder="https://discord.com/channels/..."
-                value={form.discordThreadUrl}
-                disabled={readOnly}
-                onChange={(event) => update("discordThreadUrl", event.target.value)}
-              />
-            </label>
-          </div>
-          <RequirementsEditor
-            value={form.requirements}
-            disabled={readOnly}
-            onChange={(requirements) => setForm((previous) => ({ ...previous, requirements }))}
-          />
-          <VariableUsageEditor
-            value={form.variableUsage}
-            disabled={readOnly}
-            onChange={(variableUsage) => setForm((previous) => ({ ...previous, variableUsage }))}
-          />
+      <section className="authoring-section authoring-card">
+        <div className="authoring-card-head">
+          <h3>⑤ 变量使用声明</h3>
         </div>
-      </details>
+        <VariableUsageEditor
+          value={form.variableUsage}
+          disabled={readOnly}
+          onChange={(variableUsage) => setForm((previous) => ({ ...previous, variableUsage }))}
+        />
+      </section>
 
       <div className="workspace-actions create-footer-actions">
         <button type="button" onClick={cancel} disabled={busy}>
@@ -215,7 +285,7 @@ export function CreateProject({
           type="button"
           className="workspace-primary"
           onClick={() => void create()}
-          disabled={readOnly || !form.title.trim() || !form.projectType}
+          disabled={readOnly || !form.title.trim() || !form.projectType || hasLengthError}
         >
           {busy ? "创建中…" : "创建草稿"}
         </button>

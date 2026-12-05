@@ -1,8 +1,11 @@
+import { useState } from "react";
 import type { SubmissionDiff } from "../../api";
+import { computeLineDiff, type DiffLine } from "./line-diff";
 
 const DIFF_FIELD_LABELS: Record<string, string> = {
   title: "标题",
   summary: "卡片简介",
+  changelog: "更新日志",
   description: "详细介绍",
   project_type: "主要分类",
   projectType: "主要分类",
@@ -70,106 +73,273 @@ const DIFF_FIELD_LABELS: Record<string, string> = {
   libraryItem: "设定条目详情",
 };
 
+const KIND_LABELS: Record<"worldbook" | "regex" | "start", string> = {
+  worldbook: "世界书",
+  regex: "正则",
+  start: "开局设定",
+};
+
 export function formatDiffFieldLabel(field: string): string {
   return DIFF_FIELD_LABELS[field] ?? field;
 }
 
-function ValueComparison({
+function formatFieldText(value: unknown): string {
+  if (value === undefined) return "";
+  if (value === null) return "";
+  if (typeof value === "string") return value;
+  return JSON.stringify(value, null, 2);
+}
+
+function formatDisplayValue(value: unknown): string {
+  if (value === undefined) return "（不存在）";
+  if (value === null) return "（空）";
+  if (typeof value === "string") return value || "（空）";
+  return JSON.stringify(value, null, 2);
+}
+
+function shouldUseLineDiff(oldValue: unknown, newValue: unknown): boolean {
+  const oldText = formatFieldText(oldValue);
+  const newText = formatFieldText(newValue);
+  return oldText.includes("\n") || newText.includes("\n") || oldText.length > 100 || newText.length > 100;
+}
+
+export function countChangedFields(
+  before: Record<string, unknown> | null,
+  after: Record<string, unknown> | null,
+): number {
+  const fields = new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]);
+  let count = 0;
+  for (const field of fields) {
+    if (JSON.stringify(before?.[field]) !== JSON.stringify(after?.[field])) count += 1;
+  }
+  return count;
+}
+
+function diffLineKey(line: DiffLine, index: number): string {
+  if (line.kind === "added") return `a-${line.newLine}-${index}`;
+  if (line.kind === "removed") return `r-${line.oldLine}-${index}`;
+  return `c-${line.oldLine}-${line.newLine}-${index}`;
+}
+
+function hunkKey(hunk: ReturnType<typeof computeLineDiff>["hunks"][number]): string {
+  const first = hunk.lines[0];
+  if (!first) return `hunk-empty-${hunk.omittedBefore}`;
+  const lineNo = first.kind === "added" ? first.newLine : first.oldLine;
+  return `hunk-${first.kind}-${lineNo}-${hunk.omittedBefore}`;
+}
+
+function LineDiffBlock({ result }: { result: ReturnType<typeof computeLineDiff> }) {
+  const { hunks, omittedAfter } = result;
+  if (hunks.length === 0) {
+    return <p className="review-muted">内容无文本行差异。</p>;
+  }
+  return (
+    <section className="review-line-diff" aria-label="逐行变更对比">
+      {hunks.map((hunk) => (
+        <div key={hunkKey(hunk)}>
+          {hunk.omittedBefore > 0 ? (
+            <div className="review-line-diff-omitted">… 省略 {hunk.omittedBefore} 行未变更内容 …</div>
+          ) : null}
+          {hunk.lines.map((line, lineIndex) => (
+            <div className={`review-line-diff-row is-${line.kind}`} key={diffLineKey(line, lineIndex)}>
+              <span className="review-line-diff-gutter" aria-hidden="true">
+                {line.kind === "added" ? "+" : line.kind === "removed" ? "-" : " "}
+              </span>
+              <code>{line.text || " "}</code>
+            </div>
+          ))}
+        </div>
+      ))}
+      {omittedAfter > 0 ? <div className="review-line-diff-omitted">… 省略 {omittedAfter} 行未变更内容 …</div> : null}
+    </section>
+  );
+}
+
+function ChangedFieldRow({ field, oldValue, newValue }: { field: string; oldValue: unknown; newValue: unknown }) {
+  const useLineDiff = shouldUseLineDiff(oldValue, newValue);
+  const lineDiff = useLineDiff ? computeLineDiff(formatFieldText(oldValue), formatFieldText(newValue)) : null;
+
+  return (
+    <div className="review-comparison-field is-changed">
+      <div className="review-comparison-field-head">
+        <h5>{formatDiffFieldLabel(field)}</h5>
+        {lineDiff ? (
+          <span className="review-line-diff-stats">
+            {lineDiff.addedCount > 0 ? <span className="review-change-added">+{lineDiff.addedCount}</span> : null}
+            {lineDiff.removedCount > 0 ? <span className="review-change-deleted">-{lineDiff.removedCount}</span> : null}
+          </span>
+        ) : (
+          <span className="review-field-changed-badge">已变更</span>
+        )}
+      </div>
+      {lineDiff ? (
+        <LineDiffBlock result={lineDiff} />
+      ) : (
+        <div className="review-comparison-values">
+          <pre className="review-before">{formatDisplayValue(oldValue)}</pre>
+          <pre className="review-after">{formatDisplayValue(newValue)}</pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ValueComparison({
   before,
   after,
 }: {
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;
 }) {
+  const [showUnchanged, setShowUnchanged] = useState(false);
   const fields = Array.from(new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]));
+  const changedFields: string[] = [];
+  const unchangedFields: string[] = [];
+  for (const field of fields) {
+    if (JSON.stringify(before?.[field]) !== JSON.stringify(after?.[field])) changedFields.push(field);
+    else unchangedFields.push(field);
+  }
+
   return (
     <div className="review-value-comparison">
-      <div className="review-comparison-head">
-        <strong>之前（公开基线）</strong>
-        <strong>之后（本次提交）</strong>
-      </div>
-      {fields.map((field) => {
-        const oldValue = before?.[field];
-        const newValue = after?.[field];
-        const changed = JSON.stringify(oldValue) !== JSON.stringify(newValue);
-        return (
-          <div className={`review-comparison-field${changed ? " is-changed" : ""}`} key={field}>
-            <h5>
-              {formatDiffFieldLabel(field)}
-              {changed ? " · 已变化" : " · 未变"}
-            </h5>
-            <div className="review-comparison-values">
-              <pre className={changed ? "review-before" : ""}>
-                {oldValue === undefined
-                  ? "（不存在）"
-                  : typeof oldValue === "string"
-                    ? oldValue
-                    : JSON.stringify(oldValue, null, 2)}
-              </pre>
-              <pre className={changed ? "review-after" : ""}>
-                {newValue === undefined
-                  ? "（不存在）"
-                  : typeof newValue === "string"
-                    ? newValue
-                    : JSON.stringify(newValue, null, 2)}
-              </pre>
+      {changedFields.length > 0 ? (
+        changedFields.map((field) => (
+          <ChangedFieldRow key={field} field={field} oldValue={before?.[field]} newValue={after?.[field]} />
+        ))
+      ) : (
+        <p className="review-muted">所有字段均与公开基线一致。</p>
+      )}
+
+      {unchangedFields.length > 0 ? (
+        <div className="review-unchanged-wrap">
+          <button
+            type="button"
+            className="review-unchanged-toggle"
+            aria-expanded={showUnchanged}
+            onClick={() => setShowUnchanged((prev) => !prev)}
+          >
+            {showUnchanged
+              ? `收起未变更字段 (${unchangedFields.length})`
+              : `显示未变更字段 (${unchangedFields.length})`}
+          </button>
+          {showUnchanged ? (
+            <div className="review-unchanged-list">
+              {unchangedFields.map((field) => (
+                <div className="review-comparison-field is-unchanged" key={field}>
+                  <div className="review-comparison-field-head">
+                    <h5>{formatDiffFieldLabel(field)}</h5>
+                    <span className="review-muted">未变</span>
+                  </div>
+                  <pre className="review-unchanged-value">{formatDisplayValue(after?.[field])}</pre>
+                </div>
+              ))}
             </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function KindDiffBlock({ kind, group }: { kind: "worldbook" | "regex" | "start"; group: SubmissionDiff["worldbook"] }) {
+  const changes = [
+    ...group.added.map((entry) => ({
+      entry,
+      change: "added" as const,
+      changedFields: undefined as string[] | undefined,
+    })),
+    ...group.modified.map((entry) => ({ entry, change: "modified" as const, changedFields: entry.changedFields })),
+    ...group.deleted.map((entry) => ({
+      entry,
+      change: "deleted" as const,
+      changedFields: undefined as string[] | undefined,
+    })),
+  ];
+
+  return (
+    <div className="review-diff-kind-block">
+      <div className="review-diff-kind-head">
+        <h4>{KIND_LABELS[kind]}</h4>
+        <div className="review-diff-kind-counts">
+          {group.added.length > 0 ? <span className="review-change-added">新增 {group.added.length}</span> : null}
+          {group.modified.length > 0 ? (
+            <span className="review-change-modified">修改 {group.modified.length}</span>
+          ) : null}
+          {group.deleted.length > 0 ? <span className="review-change-deleted">删除 {group.deleted.length}</span> : null}
+          <span className="review-muted">未变 {group.unchanged}</span>
+        </div>
+      </div>
+
+      {changes.length > 0 ? (
+        <div className="review-diff-entries">
+          {changes.map(({ entry, change, changedFields }) => (
+            <details className="review-diff-entry-card" key={`${change}-${entry.entryKey}`} open={changes.length <= 2}>
+              <summary className="review-diff-entry-summary">
+                <span className={`review-change review-change-${change}`}>
+                  {change === "added" ? "+" : change === "modified" ? "~" : "-"}
+                </span>
+                <span className="review-diff-entry-title">
+                  <strong>{entry.name}</strong>
+                  <small className="review-diff-entry-meta">
+                    （{entry.entryKey}）
+                    {changedFields?.length ? ` · 变更字段：${changedFields.map(formatDiffFieldLabel).join("、")}` : ""}
+                  </small>
+                </span>
+              </summary>
+              <div className="review-diff-entry-body">
+                <ValueComparison before={entry.before} after={entry.after} />
+              </div>
+            </details>
+          ))}
+        </div>
+      ) : (
+        <p className="review-muted review-diff-no-change">与公开基线一致，无条目变更。</p>
+      )}
+
+      {group.entries.length > 0 ? (
+        <details className="review-full-content-drawer">
+          <summary>查看本次完整内容（{group.entries.length} 条）</summary>
+          <div className="review-full-content-list">
+            {group.entries.map((entry) => (
+              <details key={entry.entryKey}>
+                <summary>
+                  {entry.name} · {entry.entryKey}
+                </summary>
+                <pre className="review-full-entry">{JSON.stringify(entry.value, null, 2)}</pre>
+              </details>
+            ))}
           </div>
-        );
-      })}
+        </details>
+      ) : null}
     </div>
   );
 }
 
 export function ContentComparison({ diff }: { diff: SubmissionDiff }) {
+  const metadataChanged = countChangedFields(diff.metadata.before, diff.metadata.after);
+
   return (
-    <section className="review-section">
-      <h3>冻结版本内容与前后差异</h3>
-      <p className="review-baseline">
-        之前：
-        {diff.previousVersionId
-          ? `第 ${diff.previousVersionNo ?? "?"} 版 · ${diff.previousVersionId}`
-          : "无公开基线（首次提交）"}
-        <br />
-        之后：第 {diff.versionNo} 版 · {diff.versionId}
-      </p>
-      <details>
-        <summary>完整资料与资料变化</summary>
-        <ValueComparison before={diff.metadata.before} after={diff.metadata.after} />
+    <div className="review-content-comparison">
+      <details className="review-diff-entry-card" open={metadataChanged > 0}>
+        <summary className="review-diff-entry-summary">
+          <span className={`review-change ${metadataChanged > 0 ? "review-change-modified" : ""}`}>
+            {metadataChanged > 0 ? "~" : "·"}
+          </span>
+          <span className="review-diff-entry-title">
+            <strong>基本资料</strong>
+            <small className="review-diff-entry-meta">
+              {metadataChanged > 0 ? ` · ${metadataChanged} 项变更` : " · 未变更"}
+            </small>
+          </span>
+        </summary>
+        <div className="review-diff-entry-body">
+          <ValueComparison before={diff.metadata.before} after={diff.metadata.after} />
+        </div>
       </details>
-      {(["worldbook", "regex", "start"] as const).map((kind) => {
-        const changes = [...diff[kind].added, ...diff[kind].modified, ...diff[kind].deleted];
-        return (
-          <div key={kind}>
-            <h4>{kind === "worldbook" ? "世界书" : kind === "regex" ? "正则" : "开局设定"}</h4>
-            <details>
-              <summary>阅读本次完整内容（{diff[kind].entries.length} 条）</summary>
-              {diff[kind].entries.map((entry) => (
-                <details key={entry.entryKey}>
-                  <summary>
-                    {entry.name} · {entry.entryKey}
-                  </summary>
-                  <pre className="review-full-entry">{JSON.stringify(entry.value, null, 2)}</pre>
-                </details>
-              ))}
-              {!diff[kind].entries.length ? <p>本次提交无此类条目。</p> : null}
-            </details>
-            <details open>
-              <summary>查看前后变化（{changes.length} 条）</summary>
-              {changes.map((entry) => (
-                <details key={entry.entryKey}>
-                  <summary>
-                    {entry.before === null ? "新增" : entry.after === null ? "删除" : "修改"} · {entry.name} ·{" "}
-                    {entry.entryKey}
-                  </summary>
-                  <ValueComparison before={entry.before} after={entry.after} />
-                </details>
-              ))}
-              {!changes.length ? <p>与公开基线一致。</p> : null}
-            </details>
-          </div>
-        );
-      })}
-    </section>
+
+      {(["worldbook", "regex", "start"] as const).map((kind) => (
+        <KindDiffBlock key={kind} kind={kind} group={diff[kind]} />
+      ))}
+    </div>
   );
 }

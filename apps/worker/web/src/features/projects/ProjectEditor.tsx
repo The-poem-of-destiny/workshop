@@ -15,15 +15,16 @@ import { useDraftMetadataActions } from "./authoring/useDraftMetadataActions";
 import { useDraftSubmissionActions } from "./authoring/useDraftSubmissionActions";
 import { usePendingImage } from "./authoring/usePendingImage";
 import { ProjectCollectionsField } from "./CollectionsManager";
-import { type ProjectForm, projectForm } from "./projectMetadata";
+import { hasMetadataLengthError, type ProjectForm, projectForm } from "./projectMetadata";
 import "../../styles/workspaces.css";
 
 const EDITOR_SECTIONS = [
-  { id: "editor-sec-basics", label: "① 基础与标签" },
-  { id: "editor-sec-visuals", label: "② 封面与展示图" },
-  { id: "editor-sec-files", label: "③ 内容文件" },
-  { id: "editor-sec-collections", label: "④ 合集与记录" },
-  { id: "editor-sec-danger", label: "⑤ 可见性与删除" },
+  { id: "editor-sec-basics", label: "① 基础与日志" },
+  { id: "editor-sec-relations", label: "② 依赖与变量" },
+  { id: "editor-sec-visuals", label: "③ 封面与展示图" },
+  { id: "editor-sec-files", label: "④ 内容文件" },
+  { id: "editor-sec-collections", label: "⑤ 合集与记录" },
+  { id: "editor-sec-danger", label: "⑥ 可见性与删除" },
 ] as const;
 
 export function ProjectEditor({
@@ -97,6 +98,7 @@ export function ProjectEditor({
     [worldbook, regexAssets, startAsset, form.variableUsage],
   );
   const metadataDirty = JSON.stringify(form) !== savedForm;
+  const metadataInvalid = hasMetadataLengthError(form);
   const hasPendingFiles =
     Boolean(cover.pending) ||
     galleryPending ||
@@ -292,9 +294,10 @@ export function ProjectEditor({
         <ProjectSubmissionReview
           check={check}
           busy={busy}
-          disabled={busy || parsingAssets > 0 || !workingVersionId || readOnly}
-          saveDisabled={busy || !workingVersionId || readOnly}
+          disabled={busy || parsingAssets > 0 || !workingVersionId || readOnly || metadataInvalid}
+          saveDisabled={busy || !workingVersionId || readOnly || metadataInvalid}
           metadataDirty={metadataDirty}
+          metadataInvalid={metadataInvalid}
           hasPendingFiles={hasPendingFiles}
           frozen={readOnly}
           hasWorkingVersion={Boolean(workingVersionId)}
