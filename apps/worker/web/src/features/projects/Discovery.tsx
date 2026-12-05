@@ -1,5 +1,5 @@
 import { BookOpen, ChevronLeft, ChevronRight, History } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { DiscoveryResponse, ProjectSummary } from "../../api";
 import { plainMarkdownExcerpt } from "../../lib/markdown";
 import type { HomeLoadState } from "../../shell/useWorkshopHome";
@@ -20,6 +20,34 @@ const TIER_LABELS: Record<DiscoveryProject["recommendations"][number]["tier"], s
   creator: "创作者推荐",
   player: "玩家推荐",
 };
+
+const SCROLL_EDGE_EPSILON = 2;
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function shuffleInPlace<T>(list: T[]): T[] {
+  for (let i = list.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const current = list[i]!;
+    list[i] = list[j]!;
+    list[j] = current;
+  }
+  return list;
+}
+
+function orderDiscoveryItems(items: DiscoveryProject[]): DiscoveryProject[] {
+  if (items.length <= 1) return [...items];
+  const recommended = items.filter((item) => item.pool === "recommended");
+  if (!recommended.length) return shuffleInPlace([...items]);
+
+  const featured = recommended[Math.floor(Math.random() * recommended.length)]!;
+  const rest = shuffleInPlace(items.filter((item) => item !== featured));
+  const featuredSlot = Math.floor(Math.random() * 2);
+  rest.splice(featuredSlot, 0, featured);
+  return rest;
+}
 
 function DiscoveryBackdrop({ coverUrl }: { coverUrl: string | null }) {
   const [currentUrl, setCurrentUrl] = useState<string | null>(null);
@@ -134,37 +162,114 @@ function DiscoveryBrowser({
   items: DiscoveryProject[];
   onOpen: (project: ProjectSummary, opener: HTMLElement) => void;
 }) {
-  const [selectedId, setSelectedId] = useState(items[0]!.id);
+  const [orderedIds] = useState(() => orderDiscoveryItems(items).map((item) => item.id));
+  const orderedItems = useMemo(() => {
+    const byId = new Map(items.map((item) => [item.id, item]));
+    const mapped: DiscoveryProject[] = [];
+    for (const id of orderedIds) {
+      const item = byId.get(id);
+      if (item) mapped.push(item);
+    }
+    return mapped.length ? mapped : items;
+  }, [items, orderedIds]);
+  const itemCount = orderedItems.length;
+  const [selectedId, setSelectedId] = useState(() => orderedItems[0]!.id);
   const [failedAuthorAvatar, setFailedAuthorAvatar] = useState<string | null>(null);
+  const [scrollEdges, setScrollEdges] = useState({ left: false, right: false });
+  const directoryRef = useRef<HTMLDivElement | null>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const panelId = useId();
   const selectedIndex = Math.max(
     0,
-    items.findIndex((item) => item.id === selectedId),
+    orderedItems.findIndex((item) => item.id === selectedId),
   );
-  const project = items[selectedIndex]!;
+  const project = orderedItems[selectedIndex]!;
   const hasRecommendations = project.recommendations.length > 0;
   const visibleTags = project.tags.slice(0, 6);
 
+  useEffect(() => {
+    const directory = directoryRef.current;
+    if (!directory || itemCount === 0) return;
+
+    const updateScrollEdges = () => {
+      const maxScrollLeft = directory.scrollWidth - directory.clientWidth;
+      const nextLeft = directory.scrollLeft > SCROLL_EDGE_EPSILON;
+      const nextRight = maxScrollLeft - directory.scrollLeft > SCROLL_EDGE_EPSILON;
+      setScrollEdges((prev) =>
+        prev.left === nextLeft && prev.right === nextRight ? prev : { left: nextLeft, right: nextRight },
+      );
+    };
+
+    const handleWheel = (event: WheelEvent) => {
+      if (event.ctrlKey) return;
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      const maxScrollLeft = directory.scrollWidth - directory.clientWidth;
+      if (maxScrollLeft <= SCROLL_EDGE_EPSILON) return;
+
+      const delta =
+        event.deltaMode === WheelEvent.DOM_DELTA_LINE
+          ? event.deltaY * 16
+          : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+            ? event.deltaY * directory.clientWidth
+            : event.deltaY;
+      if (delta === 0) return;
+
+      const canScrollInDirection =
+        delta > 0
+          ? directory.scrollLeft < maxScrollLeft - SCROLL_EDGE_EPSILON
+          : directory.scrollLeft > SCROLL_EDGE_EPSILON;
+      if (!canScrollInDirection) return;
+
+      event.preventDefault();
+      directory.scrollLeft = Math.min(maxScrollLeft, Math.max(0, directory.scrollLeft + delta));
+    };
+
+    updateScrollEdges();
+    directory.addEventListener("scroll", updateScrollEdges, { passive: true });
+    directory.addEventListener("wheel", handleWheel, { passive: false });
+
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateScrollEdges) : null;
+    observer?.observe(directory);
+
+    return () => {
+      directory.removeEventListener("scroll", updateScrollEdges);
+      directory.removeEventListener("wheel", handleWheel);
+      observer?.disconnect();
+    };
+  }, [itemCount]);
+
   function select(index: number, focus = false) {
-    const item = items[(index + items.length) % items.length]!;
+    const item = orderedItems[(index + itemCount) % itemCount]!;
     setSelectedId(item.id);
     const button = buttons.current.get(item.id);
     if (focus) button?.focus({ preventScroll: true });
-    if (button?.parentElement) {
-      const directory = button.parentElement;
+    const directory = directoryRef.current;
+    if (button && directory) {
       const bounds = button.getBoundingClientRect();
       const directoryBounds = directory.getBoundingClientRect();
       const left = bounds.left - directoryBounds.left + directory.scrollLeft;
-      let scrollLeft = directory.scrollLeft;
-      if (left < scrollLeft) scrollLeft = left;
-      else if (left + button.offsetWidth > scrollLeft + directory.clientWidth)
-        scrollLeft = left + button.offsetWidth - directory.clientWidth;
+      const maxScrollLeft = Math.max(0, directory.scrollWidth - directory.clientWidth);
+      const targetLeft = Math.min(
+        maxScrollLeft,
+        Math.max(0, left + button.offsetWidth / 2 - directory.clientWidth / 2),
+      );
       directory.scrollTo({
-        left: scrollLeft,
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+        left: targetLeft,
+        behavior: prefersReducedMotion() ? "instant" : "smooth",
       });
     }
+  }
+
+  function scrollDirectory(direction: -1 | 1) {
+    const directory = directoryRef.current;
+    if (!directory) return;
+    const step = Math.max(160, Math.round(directory.clientWidth * 0.7));
+    const maxScrollLeft = Math.max(0, directory.scrollWidth - directory.clientWidth);
+    const targetLeft = Math.min(maxScrollLeft, Math.max(0, directory.scrollLeft + direction * step));
+    directory.scrollTo({
+      left: targetLeft,
+      behavior: prefersReducedMotion() ? "instant" : "smooth",
+    });
   }
 
   return (
@@ -175,12 +280,12 @@ function DiscoveryBrowser({
         <span className="discovery-caption">精选与新鲜推荐 · 试试看~</span>
         <div className="discovery-navigation">
           <span aria-live="polite" aria-atomic="true">
-            {selectedIndex + 1} / {items.length}
+            {selectedIndex + 1} / {itemCount}
           </span>
           <button
             type="button"
             aria-label="上一个发现项目"
-            disabled={items.length < 2}
+            disabled={itemCount < 2}
             onClick={() => select(selectedIndex - 1)}
           >
             <ChevronLeft aria-hidden="true" />
@@ -188,7 +293,7 @@ function DiscoveryBrowser({
           <button
             type="button"
             aria-label="下一个发现项目"
-            disabled={items.length < 2}
+            disabled={itemCount < 2}
             onClick={() => select(selectedIndex + 1)}
           >
             <ChevronRight aria-hidden="true" />
@@ -212,7 +317,7 @@ function DiscoveryBrowser({
             <Cover project={project} />
           </button>
         </div>
-        <div className="discovery-copy" key={project.id}>
+        <div className="discovery-copy">
           <div className="discovery-copy-content">
             <div className="discovery-tags-row">
               <span className="discovery-type" data-type={project.projectType}>
@@ -273,38 +378,72 @@ function DiscoveryBrowser({
           </div>
         </div>
       </div>
-      <div className="discovery-directory" role="tablist" aria-label="发现项目" aria-orientation="horizontal">
-        {items.map((item, index) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            id={`${panelId}-tab-${index}`}
-            aria-selected={item.id === project.id}
-            aria-controls={`${panelId}-detail`}
-            tabIndex={item.id === project.id ? 0 : -1}
-            ref={(node) => {
-              if (node) buttons.current.set(item.id, node);
-              else buttons.current.delete(item.id);
-            }}
-            className="discovery-directory-item"
-            data-editorial={item.pool === "recommended" || undefined}
-            onClick={() => select(index)}
-            onKeyDown={(event) => {
-              const offset = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-              if (offset || event.key === "Home" || event.key === "End") {
-                event.preventDefault();
-                select(event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : index + offset, true);
-              }
-            }}
-          >
-            <Cover project={item} />
-            <span className="discovery-directory-text">
-              <strong>{item.title}</strong>
-              <small>{item.author.name}</small>
-            </span>
-          </button>
-        ))}
+      <div
+        className="discovery-directory-shell"
+        data-can-scroll-left={scrollEdges.left || undefined}
+        data-can-scroll-right={scrollEdges.right || undefined}
+      >
+        <button
+          type="button"
+          className="discovery-directory-nav is-prev"
+          aria-label="向左滚动目录"
+          aria-hidden={!scrollEdges.left || undefined}
+          tabIndex={scrollEdges.left ? 0 : -1}
+          disabled={!scrollEdges.left}
+          onClick={() => scrollDirectory(-1)}
+        >
+          <ChevronLeft aria-hidden="true" />
+        </button>
+        <div
+          ref={directoryRef}
+          className="discovery-directory"
+          role="tablist"
+          aria-label="发现项目"
+          aria-orientation="horizontal"
+        >
+          {orderedItems.map((item, index) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              id={`${panelId}-tab-${index}`}
+              aria-selected={item.id === project.id}
+              aria-controls={`${panelId}-detail`}
+              tabIndex={item.id === project.id ? 0 : -1}
+              ref={(node) => {
+                if (node) buttons.current.set(item.id, node);
+                else buttons.current.delete(item.id);
+              }}
+              className="discovery-directory-item"
+              data-editorial={item.pool === "recommended" || undefined}
+              onClick={() => select(index)}
+              onKeyDown={(event) => {
+                const offset = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+                if (offset || event.key === "Home" || event.key === "End") {
+                  event.preventDefault();
+                  select(event.key === "Home" ? 0 : event.key === "End" ? itemCount - 1 : index + offset, true);
+                }
+              }}
+            >
+              <Cover project={item} />
+              <span className="discovery-directory-text">
+                <strong>{item.title}</strong>
+                <small>{item.author.name}</small>
+              </span>
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="discovery-directory-nav is-next"
+          aria-label="向右滚动目录"
+          aria-hidden={!scrollEdges.right || undefined}
+          tabIndex={scrollEdges.right ? 0 : -1}
+          disabled={!scrollEdges.right}
+          onClick={() => scrollDirectory(1)}
+        >
+          <ChevronRight aria-hidden="true" />
+        </button>
       </div>
     </section>
   );
@@ -327,5 +466,6 @@ export function Discovery({
   if (home.status === "error" || !home.data.discovery.ok) return null;
   const items = home.data.discovery.data.items;
   if (!items.length) return null;
-  return <DiscoveryBrowser items={items} onOpen={onOpen} />;
+  const itemsKey = items.map((item) => item.id).join("\0");
+  return <DiscoveryBrowser key={itemsKey} items={items} onOpen={onOpen} />;
 }
