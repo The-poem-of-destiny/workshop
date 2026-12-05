@@ -12,6 +12,8 @@ export const sessionSchema = z.object({
   sessionVersion: z.number().int().nonnegative(),
   expiresAt: z.string().datetime(),
   policyAccepted: z.boolean().optional(),
+  banned: z.boolean().optional(),
+  banReason: z.string().nullable().optional(),
 });
 
 export type Session = z.infer<typeof sessionSchema>;
@@ -51,6 +53,8 @@ export const meResponseSchema = z.object({
     avatarUrl: z.string().nullable(),
     role: roleSchema,
     isFeaturedCreator: z.boolean().optional(),
+    banned: z.boolean().default(false),
+    banReason: z.string().nullable().default(null),
   }),
   policy: userPolicyStateSchema,
   canAuthor: z.boolean(),

@@ -325,19 +325,22 @@ export async function softDeleteProject(
   session: Session,
   projectId: string,
   expectedVersion?: number,
+  options?: { onlyAuthor?: boolean },
 ): Promise<boolean> {
   const now = new Date().toISOString();
   const auditId = crypto.randomUUID();
+  const ownerClause = options?.onlyAuthor ? "author_id = ?" : "(author_id = ? OR ? IN ('owner', 'reviewer'))";
+  const ownerBindings = options?.onlyAuthor ? [session.userId] : [session.userId, session.role];
   const results = await db.batch([
     db
       .prepare(`
       UPDATE projects
       SET deleted_at = ?, row_version = row_version + 1, updated_at = ?
       WHERE id = ? AND deleted_at IS NULL
-        AND (author_id = ? OR ? IN ('owner', 'reviewer'))
+        AND ${ownerClause}
         AND (? IS NULL OR row_version = ?)
     `)
-      .bind(now, now, projectId, session.userId, session.role, expectedVersion ?? null, expectedVersion ?? null),
+      .bind(now, now, projectId, ...ownerBindings, expectedVersion ?? null, expectedVersion ?? null),
     db
       .prepare(`
       INSERT INTO audit_events (id, action, target_type, target_id, actor_id, detail, created_at)

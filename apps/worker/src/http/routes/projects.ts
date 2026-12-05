@@ -2,7 +2,7 @@ import { projectPreviewKindSchema, projectPreviewSchema } from "@workshop/contra
 import { Hono } from "hono";
 import { dataClient, fetchProjectPreview } from "../../data-client.js";
 import type { Env } from "../../env";
-import { jsonError } from "../errors.js";
+import { ACCOUNT_BANNED_MESSAGE, jsonError } from "../errors.js";
 import { sessionToken } from "../session.js";
 import { TURNSTILE_REQUIRED_MESSAGE, verifyTurnstileRequest } from "../turnstile.js";
 
@@ -24,6 +24,7 @@ projectsRoutes.post("/:id/downloads", async (c) => {
     if (result.error === "conflict")
       return jsonError(c, "conflict", "Original release unavailable; refresh and start a new acquisition");
     if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+    if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     if (result.error === "forbidden") return jsonError(c, "forbidden", "请先阅读并同意工坊使用政策并完成准入问答");
     return jsonError(c, "not_found", "Release not found");
   }
@@ -44,6 +45,7 @@ projectsRoutes.get("/:id/preview/:kind", async (c) => {
     kind.success ? kind.data : null,
   );
   if (!result.ok && result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (!result.ok && result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (!result.ok && result.error === "forbidden")
     return jsonError(c, "forbidden", "请先阅读并同意工坊使用政策并完成准入问答");
   if (!kind.success) return jsonError(c, "bad_request", "Unknown preview kind");
@@ -77,6 +79,7 @@ projectsRoutes.post("/:id/acquisitions", async (c) => {
     if (result.error === "conflict")
       return jsonError(c, "conflict", "Original release unavailable; refresh and start a new acquisition");
     if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+    if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     if (result.error === "forbidden") return jsonError(c, "forbidden", "请先阅读并同意工坊使用政策并完成准入问答");
     if (result.error === "upgrade_required") return jsonError(c, "upgrade_required", result.message, result.details);
     return jsonError(c, "not_found", "Release not found");

@@ -5,22 +5,28 @@ export function AdminProjects({
   projects,
   projectSearch,
   setProjectSearch,
+  includeDeleted,
+  toggleIncludeDeleted,
   searchProjects,
   projectBusy,
   projectError,
   onOpenProject,
   onToggleVisibility,
   onDeleteProject,
+  onRestoreProject,
 }: {
   projects: ReturnType<typeof useAdminData>["projects"];
   projectSearch: ReturnType<typeof useAdminData>["projectSearch"];
   setProjectSearch: ReturnType<typeof useAdminData>["setProjectSearch"];
+  includeDeleted: boolean;
+  toggleIncludeDeleted: (checked: boolean) => void;
   searchProjects: () => Promise<void>;
   projectBusy: boolean;
   projectError: string | null;
   onOpenProject?: (projectId: string) => void;
   onToggleVisibility: (project: AdminProject) => void;
   onDeleteProject: (project: AdminProject) => void;
+  onRestoreProject: (project: AdminProject) => void;
 }) {
   return (
     <section className="panel">
@@ -37,6 +43,14 @@ export function AdminProjects({
             if (event.key === "Enter") void searchProjects();
           }}
         />
+      </label>
+      <label className="admin-checkbox-label">
+        <input
+          type="checkbox"
+          checked={includeDeleted}
+          onChange={(event) => toggleIncludeDeleted(event.target.checked)}
+        />
+        显示已删除项目
       </label>
       <button type="button" disabled={projectBusy} onClick={() => void searchProjects()}>
         {projectBusy ? "搜索中…" : "搜索项目"}
@@ -67,7 +81,13 @@ export function AdminProjects({
                   {project.projectType}
                   {project.includedTypes.length ? `（包含：${project.includedTypes.join("、")}）` : ""}
                 </span>
-                {!project.deletedAt ? (
+                {project.deletedAt ? (
+                  <div className="admin-project-buttons">
+                    <button type="button" onClick={() => onRestoreProject(project)}>
+                      恢复项目
+                    </button>
+                  </div>
+                ) : (
                   <div className="admin-project-buttons">
                     {canOpen ? (
                       <button type="button" onClick={() => onOpenProject?.(project.id)}>
@@ -83,7 +103,7 @@ export function AdminProjects({
                       删除
                     </button>
                   </div>
-                ) : null}
+                )}
               </div>
             </div>
           );

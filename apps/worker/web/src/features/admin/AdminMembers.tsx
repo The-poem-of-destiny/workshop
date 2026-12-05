@@ -10,21 +10,27 @@ const ROLE_LABELS: Record<Role, string> = {
 
 export function AdminMembers({
   canManageRoles,
+  currentUserId,
+  currentUserRole,
   visibleMembers,
   memberRoleFilter,
   setMemberRoleFilter,
   memberError,
   requestRoleChange,
+  requestBanChange,
   memberCursor,
   memberLoadingMore,
   loadMoreMembers,
 }: {
   canManageRoles: boolean;
+  currentUserId: string;
+  currentUserRole: Role;
   visibleMembers: ReturnType<typeof useAdminMembers>["visibleMembers"];
   memberRoleFilter: ReturnType<typeof useAdminMembers>["memberRoleFilter"];
   setMemberRoleFilter: ReturnType<typeof useAdminMembers>["setMemberRoleFilter"];
   memberError: ReturnType<typeof useAdminMembers>["memberError"];
   requestRoleChange: ReturnType<typeof useAdminMembers>["requestRoleChange"];
+  requestBanChange: ReturnType<typeof useAdminMembers>["requestBanChange"];
   memberCursor: ReturnType<typeof useAdminMembers>["memberCursor"];
   memberLoadingMore: ReturnType<typeof useAdminMembers>["memberLoadingMore"];
   loadMoreMembers: ReturnType<typeof useAdminMembers>["loadMoreMembers"];
@@ -53,25 +59,52 @@ export function AdminMembers({
         {visibleMembers.length === 0 ? (
           <p className="hint">没有符合筛选条件的成员。</p>
         ) : (
-          visibleMembers.map((member) => (
-            <div className="member-row" key={member.id}>
-              <span>
-                <strong>{member.globalName || member.username}</strong>
-                <small>
-                  {ROLE_LABELS[member.role as Role] ?? member.role} · {member.id}
-                </small>
-              </span>
-              {canManageRoles ? (
-                <select value={member.role} onChange={(event) => requestRoleChange(member, event.target.value as Role)}>
-                  <option value="member">成员</option>
-                  <option value="reviewer">审核员</option>
-                  <option value="owner">站长</option>
-                </select>
-              ) : (
-                <span className="status">{ROLE_LABELS[member.role as Role] ?? member.role}</span>
-              )}
-            </div>
-          ))
+          visibleMembers.map((member) => {
+            const isBanned = Boolean(member.bannedAt);
+            const canToggleBan =
+              member.id !== currentUserId &&
+              member.role !== "owner" &&
+              (currentUserRole === "owner" || member.role === "member");
+            return (
+              <div className="member-row" key={member.id}>
+                <span>
+                  <strong>
+                    {member.globalName || member.username}
+                    {isBanned ? <span className="status"> · 已封禁</span> : null}
+                  </strong>
+                  <small>
+                    {ROLE_LABELS[member.role as Role] ?? member.role} · {member.id}
+                    {isBanned && member.banReason ? ` · 封禁原因：${member.banReason}` : ""}
+                  </small>
+                </span>
+                <div className="admin-project-buttons">
+                  {canManageRoles ? (
+                    <select
+                      value={member.role}
+                      onChange={(event) => requestRoleChange(member, event.target.value as Role)}
+                    >
+                      <option value="member">成员</option>
+                      <option value="reviewer">审核员</option>
+                      <option value="owner">站长</option>
+                    </select>
+                  ) : (
+                    <span className="status">{ROLE_LABELS[member.role as Role] ?? member.role}</span>
+                  )}
+                  {canToggleBan ? (
+                    isBanned ? (
+                      <button type="button" onClick={() => requestBanChange(member, false)}>
+                        解封
+                      </button>
+                    ) : (
+                      <button type="button" className="link-danger" onClick={() => requestBanChange(member, true)}>
+                        封禁
+                      </button>
+                    )
+                  ) : null}
+                </div>
+              </div>
+            );
+          })
         )}
       </div>
       {memberCursor ? (

@@ -48,6 +48,12 @@ export type AdminReviewRequest = z.infer<typeof adminReviewRequestSchema>;
 
 export const adminRoleRequestSchema = z.object({ role: roleSchema });
 
+export const adminBanRequestSchema = z.object({
+  banned: z.boolean(),
+  reason: z.string().trim().max(240).optional(),
+});
+export type AdminBanRequest = z.infer<typeof adminBanRequestSchema>;
+
 export const adminListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   cursor: z.string().max(512).optional(),

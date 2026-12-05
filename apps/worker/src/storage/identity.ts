@@ -23,6 +23,8 @@ interface UserRow {
   in_home_guild: number;
   policy_accepted_version: string | null;
   policy_accepted_at: string | null;
+  banned_at: string | null;
+  ban_reason: string | null;
 }
 
 const avatarUrl = discordAvatarUrl;
@@ -30,7 +32,7 @@ const avatarUrl = discordAvatarUrl;
 export async function getMe(db: D1Database, userId: string, authorGuildId?: string): Promise<MeResponse | null> {
   const row = await db
     .prepare(
-      "SELECT id, username, global_name, avatar, role, is_featured_creator, in_home_guild, policy_accepted_version, policy_accepted_at FROM users WHERE id = ?",
+      "SELECT id, username, global_name, avatar, role, is_featured_creator, in_home_guild, policy_accepted_version, policy_accepted_at, banned_at, ban_reason FROM users WHERE id = ?",
     )
     .bind(userId)
     .first<UserRow>();
@@ -44,6 +46,8 @@ export async function getMe(db: D1Database, userId: string, authorGuildId?: stri
       avatarUrl: avatarUrl(row.id, row.avatar),
       role: row.role,
       isFeaturedCreator: Boolean(row.is_featured_creator),
+      banned: Boolean(row.banned_at),
+      banReason: row.ban_reason ?? null,
     },
     policy: {
       currentVersion: CURRENT_POLICY_VERSION,

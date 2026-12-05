@@ -211,8 +211,10 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "If-Match: $VERSION" -H '
 | POST `/submissions/:id/recheck` | 重新排队检查，202；已解决或检查进行中 409。 |
 | POST `/submissions/:id/review` | `adminReviewRequestSchema`，approve 或 reject；拒绝必须有非空理由，客户端 gate 为 `block`、`missing` 或服务端 gate 为 `block` 时批准也必须有非空理由，否则 400。成功 201 `{id,status}`，不存在 404，状态冲突 409。审核界面对人工批准要求至少 8 字说明。 |
 | GET `/projects` | `limit`、`cursor`、`search`、`projectType`、`includeDeleted=true`；管理项目列表。 |
-| GET `/members` | `limit`、`cursor`；成员列表。 |
+| POST `/projects/:id/restore` | reviewer 或 owner；需 `If-Match: <rowVersion>`；将软删除项目原子恢复为 `deleted_at = NULL` 且强制 `visibility = 'private'`，`row_version` 自增并写审计 `project.restore`。返回 `{ok:true,rowVersion,visibility:"private"}`；未删除 409，版本冲突 412，不存在 404。 |
+| GET `/members` | `limit`、`cursor`；成员列表（含 `bannedAt`、`banReason`）。 |
 | PUT `/members/:id/role` | owner；JSON 例如 `{"role":"reviewer"}`，角色取值为 member、reviewer 或 owner；成功 `{ok:true}`；最后一个 owner 不能降级，返回 409。 |
+| PUT `/members/:id/ban` | reviewer 或 owner；`adminBanRequestSchema`（`{banned:boolean,reason?:string}`，`reason` 最多 240 字）；禁止封禁自己或 owner，reviewer 仅可封禁/解封 member，owner 可封禁/解封 member 与 reviewer。写审计 `member.ban` / `member.unban`，返回 `{ok:true,bannedAt,banReason}`。被封禁账号保留登录态但除 `GET /api/v1/me`、`DELETE /api/v1/sessions/current`、`GET /api/v1/me/projects`、删除本人项目与删除本人合集外，其余鉴权业务接口一律返回 403 `account_banned`。 |
 | GET `/audit-events` | `limit`、`cursor`、`action`；`action` 必须符合 `auditActionSchema`，未知值 400。事件按 action 判别 detail，读写复用 `adminAuditEventSchema`，不接受任意 JSON 冒充已知操作。 |
 | PUT `/recommendations/:projectId` | reviewer 或 owner；`adminRecommendationUpdateSchema`，返回推荐内容（`reviewer` 仍受 5 个生效中编辑推荐名额限制）；项目不存在 404。 |
 | DELETE `/recommendations/:projectId` | reviewer 或 owner；不传 `id` 时删除本人对该项目的推荐，传入可选查询参数 `?id=<recommendationId>` 时删除该项目下的指定推荐记录（用于内容治理）并写入审计；成功 204，不存在 404，无效参数 400。 |

@@ -188,6 +188,14 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
     return admin.adminChangeMemberRole(this.guardedEnv, ...args);
   }
 
+  authorAdminSetMemberBan(...args: OperationArgs<Parameters<typeof admin.adminSetMemberBan>>) {
+    return admin.adminSetMemberBan(this.guardedEnv, ...args);
+  }
+
+  authorAdminRestoreProject(...args: OperationArgs<Parameters<typeof admin.adminRestoreProject>>) {
+    return admin.adminRestoreProject(this.guardedEnv, ...args);
+  }
+
   authorAdminListSubmissions(...args: OperationArgs<Parameters<typeof admin.adminListSubmissions>>) {
     return admin.adminListSubmissions(this.guardedEnv, ...args);
   }

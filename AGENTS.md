@@ -62,7 +62,7 @@ Report exact commands run, results, and untested layers. Typecheck != runtime, b
 
 - Worker endpoints and bindings: `apps/worker/wrangler.jsonc`.
 - Client version and distribution paths: `apps/tavern-client/`.
-- Empty-DB schema baseline: `apps/worker/migrations/0001_initial.sql` (never replay onto an existing DB; after launch baseline freeze, add ordered incremental migrations without rewriting applied files; see [docs/operations/deployment-safety.md](docs/operations/deployment-safety.md)).
+- Empty-DB schema baseline: `apps/worker/migrations/0001_initial.sql`. **Pre-launch status (production not yet formally released; `0001_initial.sql` baseline not yet frozen)**: apply schema changes directly to `0001_initial.sql` (do not create `0002_*.sql`), and with explicit authorization apply the matching incremental DDL to existing staging and pre-launch `workshop-prod` D1 databases (never replay `0001_initial.sql`) and verify parity with `verify-release-schema.py`. Once production launches and the baseline freezes, remove this pre-launch note and add ordered incremental migrations (`0002_*.sql` onward) without rewriting applied files; see [docs/operations/deployment-safety.md](docs/operations/deployment-safety.md).
 - Taxonomy, content policy and runtime limits: `packages/domain/src/`; recommendation selection: `packages/domain/src/recommendation.ts`; editable traffic distribution: `apps/worker/src/recommendation-traffic-config.ts`.
 - Product and creator-facing wording: plain everyday Chinese, with no internal field or implementation names in the UI.
 
@@ -71,7 +71,7 @@ Report exact commands run, results, and untested layers. Typecheck != runtime, b
 Git history and Cloudflare runtime are separate states. Full runbook: [docs/operations/deployment-safety.md](docs/operations/deployment-safety.md).
 
 - Never commit credentials, tokens or D1/R2 dumps; secrets go through `wrangler secret put`.
-- Never hand-edit production D1; schema changes require a locally verified migration.
+- Never hand-edit production D1; schema changes require a locally verified migration (during the current pre-launch phase before baseline freeze, apply the matching authorized incremental DDL to both staging and pre-launch `workshop-prod` D1 and confirm with `verify-release-schema.py` rather than replaying `0001_initial.sql`).
 - Record the exact commit SHA before deploying and verify the resulting Worker version afterwards; never treat a push or local deploy log as proof of live state.
 - Staging deploys only from `main`; production deploys only from a `v*` tag with one required reviewer, explicit authorization and a verified rollback target.
 

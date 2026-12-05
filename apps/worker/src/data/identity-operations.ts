@@ -172,6 +172,15 @@ export async function identityMe(env: DataEnv, token: string, operation: Identit
     const data = await getMe(env.DB, session.userId, env.DISCORD_AUTHOR_GUILD_ID);
     return data ? { ok: true as const, data } : { ok: false as const, error: "unauthorized" as const };
   }
+  if (operation.kind === "projects") {
+    if (!session.banned && !session.policyAccepted) {
+      return { ok: false as const, error: "policy_required" as const };
+    }
+    return { ok: true as const, data: { items: await listAuthorProjects(env.DB, session) } };
+  }
+  if (session.banned) {
+    return { ok: false as const, error: "account_banned" as const };
+  }
   if (operation.kind === "accept_policy") {
     return acceptUserPolicy(env.DB, session.userId, operation.input);
   }
@@ -179,8 +188,6 @@ export async function identityMe(env: DataEnv, token: string, operation: Identit
     return { ok: false as const, error: "policy_required" as const };
   }
   switch (operation.kind) {
-    case "projects":
-      return { ok: true as const, data: { items: await listAuthorProjects(env.DB, session) } };
     case "submissions": {
       const items = await listAuthorSubmissions(env.DB, session, operation.projectId);
       return items ? { ok: true as const, data: { items } } : { ok: false as const, error: "not_found" as const };

@@ -1,5 +1,6 @@
 import { getReleaseAssets } from "../storage/releases";
 import { getSessionByToken } from "../storage/sessions";
+import { ACCOUNT_BANNED_MESSAGE } from "./auth-guard.js";
 import type { DataEnv } from "./env";
 import { fetchImmutableObject } from "./object-cache";
 
@@ -10,6 +11,11 @@ export async function download(request: Request, env: DataEnv, context: Executio
   const session = token ? await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET) : null;
   if (!session)
     return Response.json({ error: { code: "unauthorized", message: "Login required" } }, { status: 401, headers });
+  if (session.banned)
+    return Response.json(
+      { error: { code: "account_banned", message: ACCOUNT_BANNED_MESSAGE } },
+      { status: 403, headers },
+    );
   if (!session.policyAccepted)
     return Response.json(
       { error: { code: "forbidden", message: "请先阅读并同意工坊使用政策并完成准入问答" } },
@@ -47,7 +53,7 @@ export async function download(request: Request, env: DataEnv, context: Executio
   }
   const currentSession = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET);
   const current =
-    currentSession && currentSession.policyAccepted
+    currentSession && !currentSession.banned && currentSession.policyAccepted
       ? await getReleaseAssets(env.DB, projectId, versionId, currentSession)
       : null;
   if (

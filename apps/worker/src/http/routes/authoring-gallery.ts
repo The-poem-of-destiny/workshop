@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { dataClient } from "../../data-client.js";
 import type { Env } from "../../env.js";
-import { jsonError, versionConflict } from "../errors.js";
+import { ACCOUNT_BANNED_MESSAGE, jsonError, versionConflict } from "../errors.js";
 import { ifMatchVersion } from "../if-match.js";
 import { authorGuildRequired, POLICY_REQUIRED_MESSAGE, sessionOrError } from "./authoring-request.js";
 
@@ -14,6 +14,7 @@ export function registerAuthoringGalleryRoutes(authoringRoutes: Hono<{ Bindings:
       c.req.param("id"),
     );
     if (response.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+    if (response.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     if (response.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
     const gallery = response.data;
     if (!gallery) return jsonError(c, "not_found", "Project not found");
@@ -33,6 +34,7 @@ export function registerAuthoringGalleryRoutes(authoringRoutes: Hono<{ Bindings:
       expectedVersion,
     );
     if (response.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+    if (response.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     if (response.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
     if (response.kind === "author_guild_required") return authorGuildRequired(c);
     if (response.kind === "not_found") return jsonError(c, "not_found", "Project not found");

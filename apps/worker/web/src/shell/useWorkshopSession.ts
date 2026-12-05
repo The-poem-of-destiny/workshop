@@ -257,9 +257,9 @@ export function useWorkshopSession({ embedded, setError, setNotice, setView }: W
 
   useEffect(() => () => loginController.current?.abort(), []);
 
-  const me = account?.policy.accepted ? account.user : null;
-  const canAuthor = Boolean(account?.policy.accepted && account.canAuthor);
-  const pendingPolicyUser = account && !account.policy.accepted ? account.user : null;
+  const me = account && (account.policy.accepted || account.user.banned) ? account.user : null;
+  const canAuthor = Boolean(account?.policy.accepted && account.canAuthor && !account.user.banned);
+  const pendingPolicyUser = account && !account.user.banned && !account.policy.accepted ? account.user : null;
   const policyState: UserPolicyState | null = account?.policy ?? null;
 
   async function refreshMe(forceOpenPolicy = false): Promise<void> {
@@ -273,7 +273,11 @@ export function useWorkshopSession({ embedded, setError, setNotice, setView }: W
       const value = await api.me();
       if (generation !== getSessionGeneration()) return;
       setAccount(value);
-      if (!value.policy.accepted && (forceOpenPolicy || promptedGeneration.current !== generation)) {
+      if (
+        !value.user.banned &&
+        !value.policy.accepted &&
+        (forceOpenPolicy || promptedGeneration.current !== generation)
+      ) {
         promptedGeneration.current = generation;
         setPolicyDialogOpen(true);
       }

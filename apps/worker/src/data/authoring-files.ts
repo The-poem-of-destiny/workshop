@@ -6,6 +6,7 @@ import { getVersionForProject } from "../storage/authoring-versions.js";
 import { uploadGalleryImage } from "../storage/project-gallery.js";
 import type { AuthenticatedSession } from "../storage/sessions.js";
 import {
+  ACCOUNT_BANNED_MESSAGE,
   AUTHOR_GUILD_REQUIRED_MESSAGE,
   POLICY_REQUIRED_MESSAGE,
   requireAuthorWriteSession,
@@ -375,6 +376,15 @@ async function handlePutGalleryImage(
   });
 }
 
+function authGuardError(auth: { kind: "unauthorized" | "banned" | "forbidden" | "author_guild_required" }): Response {
+  if (auth.kind === "unauthorized") return errorResponse("unauthorized", "Login required");
+  if (auth.kind === "banned") return errorResponse("account_banned", ACCOUNT_BANNED_MESSAGE);
+  if (auth.kind === "author_guild_required") {
+    return errorResponse("forbidden", AUTHOR_GUILD_REQUIRED_MESSAGE, { reason: "author_guild_required" });
+  }
+  return errorResponse("forbidden", POLICY_REQUIRED_MESSAGE);
+}
+
 export async function authoringFilesFetch(request: Request, env: DataEnv): Promise<Response> {
   const authorization = request.headers.get("authorization") ?? undefined;
   const { pathname } = new URL(request.url);
@@ -385,28 +395,19 @@ export async function authoringFilesFetch(request: Request, env: DataEnv): Promi
     const kind = decodeParam(versionMatch[3]!);
     if (request.method === "GET" || request.method === "HEAD") {
       const auth = await requirePolicySession(env, authorization);
-      if (auth.kind === "unauthorized") return errorResponse("unauthorized", "Login required");
-      if (auth.kind === "forbidden") return errorResponse("forbidden", POLICY_REQUIRED_MESSAGE);
+      if (auth.kind !== "ok") return authGuardError(auth);
       return handleGetVersionFile(env, auth.session, projectId, versionId, kind, request.method === "HEAD");
     }
     if (request.method === "PUT") {
       const auth = await requireAuthorWriteSession(env, authorization);
-      if (auth.kind === "unauthorized") return errorResponse("unauthorized", "Login required");
-      if (auth.kind === "forbidden") return errorResponse("forbidden", POLICY_REQUIRED_MESSAGE);
-      if (auth.kind === "author_guild_required") {
-        return errorResponse("forbidden", AUTHOR_GUILD_REQUIRED_MESSAGE, { reason: "author_guild_required" });
-      }
+      if (auth.kind !== "ok") return authGuardError(auth);
       return handlePutVersionFile(request, env, auth.session, projectId, versionId, kind);
     }
   }
   const galleryMatch = /^\/api\/v1\/projects\/([^/]+)\/gallery\/([^/]+)$/.exec(pathname);
   if (galleryMatch && request.method === "PUT") {
     const auth = await requireAuthorWriteSession(env, authorization);
-    if (auth.kind === "unauthorized") return errorResponse("unauthorized", "Login required");
-    if (auth.kind === "forbidden") return errorResponse("forbidden", POLICY_REQUIRED_MESSAGE);
-    if (auth.kind === "author_guild_required") {
-      return errorResponse("forbidden", AUTHOR_GUILD_REQUIRED_MESSAGE, { reason: "author_guild_required" });
-    }
+    if (auth.kind !== "ok") return authGuardError(auth);
     return handlePutGalleryImage(
       request,
       env,
@@ -416,7 +417,6 @@ export async function authoringFilesFetch(request: Request, env: DataEnv): Promi
     );
   }
   const auth = await requirePolicySession(env, authorization);
-  if (auth.kind === "unauthorized") return errorResponse("unauthorized", "Login required");
-  if (auth.kind === "forbidden") return errorResponse("forbidden", POLICY_REQUIRED_MESSAGE);
+  if (auth.kind !== "ok") return authGuardError(auth);
   return errorResponse("not_found", "Not found");
 }

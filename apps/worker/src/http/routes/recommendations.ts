@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { dataClient } from "../../data-client.js";
 import type { Env } from "../../env";
-import { jsonError } from "../errors.js";
+import { ACCOUNT_BANNED_MESSAGE, jsonError } from "../errors.js";
 import { sessionToken } from "../session.js";
 
 export const recommendationRoutes = new Hono<{ Bindings: Env }>();
@@ -25,6 +25,7 @@ recommendationRoutes.post("/changes", async (c) => {
   if (!input.success) return jsonError(c, "bad_request", "Invalid content change signal");
   const result = await dataClient(c.executionCtx).projectChangeSignal(sessionToken(c), input.data);
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "policy_required") return jsonError(c, "forbidden", "请先阅读并同意工坊使用政策并完成准入问答");
   if (result.kind === "not_found") return jsonError(c, "not_found", "Content change evidence unavailable");
   return c.json(result);
@@ -41,6 +42,7 @@ for (const method of ["put", "delete"] as const) {
       method === "delete",
     );
     if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+    if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     if (result.kind === "policy_required") return jsonError(c, "forbidden", "请先阅读并同意工坊使用政策并完成准入问答");
     if (result.kind === "comment_required")
       return jsonError(c, "bad_request", "编辑推荐必须填写推荐语", { reason: "comment_required" });

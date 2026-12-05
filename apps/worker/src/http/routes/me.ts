@@ -13,7 +13,7 @@ import {
 import { Hono } from "hono";
 import { dataClient } from "../../data-client.js";
 import type { Env } from "../../env";
-import { jsonError } from "../errors.js";
+import { ACCOUNT_BANNED_MESSAGE, jsonError } from "../errors.js";
 import { sessionToken } from "../session.js";
 
 const POLICY_REQUIRED_MESSAGE = "请先阅读并同意工坊使用政策并完成准入问答";
@@ -41,6 +41,7 @@ meRoutes.post("/policy-acceptance", async (c) => {
   });
   if (!result.ok) {
     if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+    if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     if (result.error === "version_mismatch")
       return jsonError(c, "bad_request", "使用政策版本已更新，请刷新页面后重新阅读同意");
     if (result.error === "quiz_failed") {
@@ -56,6 +57,7 @@ meRoutes.post("/policy-acceptance", async (c) => {
 meRoutes.get("/collections", async (c) => {
   const result = await dataClient(c.executionCtx).authorListCollections(sessionToken(c));
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   return c.json(authorCollectionListResponseSchema.parse(result.data));
 });
@@ -76,6 +78,7 @@ meRoutes.get("/projects/:id/submissions", async (c) => {
   });
   if (!result.ok) {
     if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+    if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     if (result.error === "policy_required") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
     return jsonError(c, "not_found", "Project not found");
   }
@@ -84,19 +87,23 @@ meRoutes.get("/projects/:id/submissions", async (c) => {
 
 meRoutes.get("/subscriptions", async (c) => {
   const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), { kind: "subscriptions" });
-  if (!result.ok)
+  if (!result.ok) {
+    if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     return result.error === "policy_required"
       ? jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE)
       : jsonError(c, "unauthorized", "Login required");
+  }
   return c.json(result.data);
 });
 
 meRoutes.get("/recommendations", async (c) => {
   const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), { kind: "recommendations" });
-  if (!result.ok)
+  if (!result.ok) {
+    if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     return result.error === "policy_required"
       ? jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE)
       : jsonError(c, "unauthorized", "Login required");
+  }
   return c.json(myRecommendationsResponseSchema.parse(result.data));
 });
 
@@ -108,6 +115,7 @@ meRoutes.get("/state", async (c) => {
   const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), { kind: "state", ids });
   if (!result.ok) {
     if (result.error === "too_many_ids") return jsonError(c, "bad_request", "At most 50 project IDs are allowed");
+    if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     if (result.error === "policy_required") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
     return jsonError(c, "unauthorized", "Login required");
   }
@@ -130,6 +138,7 @@ for (const [path, kind] of [
       });
       if (!result.ok) {
         if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+        if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
         if (result.error === "policy_required") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
         return jsonError(c, "not_found", "Project not found");
       }
@@ -145,6 +154,7 @@ meRoutes.get("/experience-notes/:id", async (c) => {
   });
   if (!result.ok) {
     if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+    if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     if (result.error === "policy_required") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
     return jsonError(c, "not_found", "Project not found");
   }
@@ -168,6 +178,7 @@ meRoutes.put("/experience-notes/:id/versions/:versionId", async (c) => {
   });
   if (!result.ok) {
     if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+    if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     if (result.error === "policy_required") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
     if (result.error === "invalid_json") return jsonError(c, "bad_request", "Invalid JSON body");
     if (result.error === "invalid_note" && !parsed.success)
@@ -186,6 +197,7 @@ meRoutes.delete("/experience-notes/:id/versions/:versionId", async (c) => {
   });
   if (!result.ok) {
     if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+    if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     if (result.error === "policy_required") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
     return jsonError(c, "not_found", "Project version not found");
   }
@@ -199,6 +211,7 @@ meRoutes.delete("/experience-notes/:id/unversioned", async (c) => {
   });
   if (!result.ok) {
     if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+    if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     if (result.error === "policy_required") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
     return jsonError(c, "not_found", "Retained note not found");
   }

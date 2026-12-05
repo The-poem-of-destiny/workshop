@@ -361,9 +361,13 @@ CREATE TABLE users (
   in_home_guild INTEGER NOT NULL DEFAULT 0,
   policy_accepted_version TEXT,
   policy_accepted_at TEXT,
+  banned_at TEXT,
+  ban_reason TEXT CHECK (ban_reason IS NULL OR length(ban_reason) <= 240),
+  banned_by TEXT REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  CHECK ((policy_accepted_version IS NULL) = (policy_accepted_at IS NULL))
+  CHECK ((policy_accepted_version IS NULL) = (policy_accepted_at IS NULL)),
+  CHECK (banned_at IS NOT NULL OR (ban_reason IS NULL AND banned_by IS NULL))
 );
 
 CREATE INDEX idx_collections_author ON collections(author_id, updated_at DESC) WHERE deleted_at IS NULL;
@@ -451,7 +455,7 @@ FROM projects p JOIN "project_versions" r ON r.id=p.published_version_id
 JOIN users u ON u.id=p.author_id;
 
 CREATE TRIGGER audit_action_insert BEFORE INSERT ON audit_events
-WHEN NEW.action NOT IN ('member.role_change','member.policy_accept','site.update','project.patch','project.delete',
+WHEN NEW.action NOT IN ('member.role_change','member.policy_accept','member.ban','member.unban','site.update','project.patch','project.delete','project.restore',
   'submission.withdraw','submission.cutover_supersede','companion.publish',
   'collection.create','collection.update','collection.delete',
   'recommendation.update','recommendation.delete','legacy.admin_added','legacy.admin_removed',
@@ -460,7 +464,7 @@ WHEN NEW.action NOT IN ('member.role_change','member.policy_accept','site.update
 BEGIN SELECT RAISE(ABORT,'unsupported audit action'); END;
 
 CREATE TRIGGER audit_action_update BEFORE UPDATE OF action ON audit_events
-WHEN NEW.action NOT IN ('member.role_change','member.policy_accept','site.update','project.patch','project.delete',
+WHEN NEW.action NOT IN ('member.role_change','member.policy_accept','member.ban','member.unban','site.update','project.patch','project.delete','project.restore',
   'submission.withdraw','submission.cutover_supersede','companion.publish',
   'collection.create','collection.update','collection.delete',
   'recommendation.update','recommendation.delete','legacy.admin_added','legacy.admin_removed',

@@ -13,7 +13,7 @@ import { dataClient } from "../../data-client.js";
 import type { Env } from "../../env";
 import { enqueueSubmission } from "../../scheduler.js";
 import { isMaintenanceUnavailableError } from "../../write-barrier.js";
-import { jsonError, versionConflict } from "../errors.js";
+import { ACCOUNT_BANNED_MESSAGE, jsonError, versionConflict } from "../errors.js";
 import { ifMatchVersion } from "../if-match.js";
 import { registerAuthoringGalleryRoutes } from "./authoring-gallery.js";
 import { authorGuildRequired, POLICY_REQUIRED_MESSAGE, sessionOrError } from "./authoring-request.js";
@@ -27,6 +27,7 @@ authoringRoutes.get("/:id/versions/:versionId/change-evidence", async (c) => {
     c.req.param("versionId"),
   );
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   if (result.kind === "not_found") return jsonError(c, "not_found", "Change evidence unavailable");
   return c.json(result.data);
@@ -85,6 +86,7 @@ authoringRoutes.post("/", async (c) => {
       parsed.data,
     );
     if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+    if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
     if (result.kind === "author_guild_required") return authorGuildRequired(c);
     return c.json(result.data, 201);
@@ -99,6 +101,7 @@ authoringRoutes.get("/:id/draft", async (c) => {
   if (!auth.session) return auth.response;
   const result = await dataClient(c.executionCtx).authorAdminGetDraft(c.req.header("authorization"), c.req.param("id"));
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   if (result.kind === "not_found") return jsonError(c, "not_found", "Project not found");
   return c.json(result.data);
@@ -115,6 +118,7 @@ authoringRoutes.put("/:id/collections", async (c) => {
     parsed.data.collectionIds,
   );
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   if (result.kind === "author_guild_required") return authorGuildRequired(c);
   if (result.kind === "not_found") return jsonError(c, "not_found", "Project not found");
@@ -141,6 +145,7 @@ authoringRoutes.patch("/:id", async (c) => {
     parsed.data,
   );
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   if (result.kind === "author_guild_required") return authorGuildRequired(c);
   if (result.kind === "not_found") return jsonError(c, "not_found", "Project not found");
@@ -179,6 +184,7 @@ authoringRoutes.delete("/:id/versions/:versionId/entries/:kind/:entryKey", async
     expectedVersion,
   );
   if (response.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (response.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (response.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   if (response.kind === "author_guild_required") return authorGuildRequired(c);
   const result = response.data;
@@ -187,7 +193,7 @@ authoringRoutes.delete("/:id/versions/:versionId/entries/:kind/:entryKey", async
 });
 
 authoringRoutes.delete("/:id", async (c) => {
-  const auth = await sessionOrError(c);
+  const auth = await sessionOrError(c, { allowBanned: true });
   if (!auth.session) return auth.response;
   const expectedVersion = ifMatchVersion(c.req.header("if-match"));
   const result = await dataClient(c.executionCtx).authorAdminDeleteProject(
@@ -196,6 +202,7 @@ authoringRoutes.delete("/:id", async (c) => {
     expectedVersion,
   );
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   if (result.kind === "not_found") return jsonError(c, "not_found", "Project not found");
   if (result.kind === "version_conflict") return versionConflict(c, "project", expectedVersion, result.actual);
@@ -216,6 +223,7 @@ authoringRoutes.patch("/:id/visibility", async (c) => {
     parsed.data,
   );
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   if (result.kind === "author_guild_required") return authorGuildRequired(c);
   if (result.kind === "not_found") return jsonError(c, "not_found", "Project not found");
@@ -242,6 +250,7 @@ authoringRoutes.post("/:id/versions", async (c) => {
     parsed.data,
   );
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   if (result.kind === "author_guild_required") return authorGuildRequired(c);
   if (result.kind === "not_found") return jsonError(c, "not_found", "Project not found");
@@ -272,6 +281,7 @@ authoringRoutes.post("/:id/versions/:versionId/submit", async (c) => {
     expectedVersion,
   );
   if (prepared.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (prepared.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (prepared.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   if (prepared.kind === "author_guild_required") return authorGuildRequired(c);
   if (prepared.kind === "not_found") return jsonError(c, "not_found", prepared.message);
@@ -294,6 +304,7 @@ authoringRoutes.post("/:id/versions/:versionId/submit", async (c) => {
     prevalidated,
   );
   if (response.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (response.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (response.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   if (response.kind === "author_guild_required") return authorGuildRequired(c);
   if (response.kind === "not_found") return jsonError(c, "not_found", response.message);
@@ -340,6 +351,7 @@ authoringRoutes.post("/:id/submissions/:submissionId/withdraw", async (c) => {
     expectedVersion,
   );
   if (response.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (response.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (response.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   if (response.kind === "not_found") return jsonError(c, "not_found", "Project not found");
   if (response.kind === "version_conflict") return versionConflict(c, "project", expectedVersion, response.actual);

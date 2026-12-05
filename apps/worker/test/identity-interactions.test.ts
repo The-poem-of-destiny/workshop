@@ -113,6 +113,8 @@ describe("identity and interactions", () => {
         avatarUrl: "https://cdn.discordapp.com/avatars/100000000000000001/avatar-hash.png",
         role: "member",
         isFeaturedCreator: false,
+        banned: false,
+        banReason: null,
       },
       policy: {
         currentVersion: CURRENT_POLICY_VERSION,

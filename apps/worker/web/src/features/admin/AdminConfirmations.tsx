@@ -16,6 +16,12 @@ export function AdminConfirmations({
   roleBusy,
   confirmRoleChange,
   setPendingRole,
+  pendingBan,
+  banReason,
+  setBanReason,
+  banBusy,
+  confirmBanChange,
+  setPendingBan,
   removeTarget,
   recBusy,
   confirmRemoveRecommendation,
@@ -25,11 +31,18 @@ export function AdminConfirmations({
   roleBusy: ReturnType<typeof useAdminMembers>["roleBusy"];
   confirmRoleChange: ReturnType<typeof useAdminMembers>["confirmRoleChange"];
   setPendingRole: ReturnType<typeof useAdminMembers>["setPendingRole"];
+  pendingBan: ReturnType<typeof useAdminMembers>["pendingBan"];
+  banReason: ReturnType<typeof useAdminMembers>["banReason"];
+  setBanReason: ReturnType<typeof useAdminMembers>["setBanReason"];
+  banBusy: ReturnType<typeof useAdminMembers>["banBusy"];
+  confirmBanChange: ReturnType<typeof useAdminMembers>["confirmBanChange"];
+  setPendingBan: ReturnType<typeof useAdminMembers>["setPendingBan"];
   removeTarget: ReturnType<typeof useAdminRecommendations>["removeTarget"];
   recBusy: ReturnType<typeof useAdminRecommendations>["recBusy"];
   confirmRemoveRecommendation: ReturnType<typeof useAdminRecommendations>["confirmRemoveRecommendation"];
   setRemoveTarget: ReturnType<typeof useAdminRecommendations>["setRemoveTarget"];
 }) {
+  const banMemberName = pendingBan ? pendingBan.member.globalName || pendingBan.member.username : "";
   return (
     <>
       <ConfirmDialog
@@ -47,6 +60,40 @@ export function AdminConfirmations({
         onConfirm={() => void confirmRoleChange()}
         onCancel={() => setPendingRole(null)}
       />
+
+      <ConfirmDialog
+        open={pendingBan !== null}
+        title={pendingBan?.banned ? "确认封禁成员" : "确认解封成员"}
+        description={
+          pendingBan
+            ? pendingBan.banned
+              ? `封禁 ${banMemberName} 后，该成员将无法浏览、下载、互动、创作或管理；仅保留查看并删除自己已有项目与退出登录的权限。`
+              : `解封 ${banMemberName} 后，该成员将立即恢复工坊的正常使用权限。`
+            : undefined
+        }
+        confirmLabel={pendingBan?.banned ? "确认封禁" : "确认解封"}
+        danger={Boolean(pendingBan?.banned)}
+        expectedInput={pendingBan?.banned ? banMemberName : undefined}
+        expectedLabel="请复制并输入以下成员名称以确认封禁："
+        busy={banBusy}
+        onConfirm={() => void confirmBanChange()}
+        onCancel={() => setPendingBan(null)}
+      >
+        {pendingBan?.banned ? (
+          <label className="confirm-expected-box">
+            <span className="confirm-expected-label">封禁原因（可选，最多 240 字）</span>
+            <input
+              type="text"
+              className="confirm-expected-input"
+              maxLength={240}
+              value={banReason}
+              disabled={banBusy}
+              placeholder="例如：违反社区规范"
+              onChange={(event) => setBanReason(event.target.value)}
+            />
+          </label>
+        ) : null}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={removeTarget !== null}

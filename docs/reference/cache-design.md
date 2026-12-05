@@ -118,8 +118,10 @@ Workers Cache 在所有环境停用；使用 Cache API 的缓存按 PoP 独立�
 | POST `/admin/submissions/:id/recheck` | 重新排队检查 |
 | POST `/admin/submissions/:id/review` | 批准或拒绝投稿 |
 | GET `/admin/projects` | 管理项目列表 |
+| POST `/admin/projects/:id/restore` | reviewer 或 owner 恢复软删除项目（恢复后强制私有） |
 | GET `/admin/members` | 成员列表 |
 | PUT `/admin/members/:id/role` | owner 修改角色 |
+| PUT `/admin/members/:id/ban` | reviewer 或 owner 封禁或解封成员 |
 | GET `/admin/audit-events` | 审计事件 |
 | PUT、DELETE `/admin/recommendations/:projectId` | reviewer 或 owner 设置或删除推荐 |
 | POST `/site/banner` | owner 上传 banner |

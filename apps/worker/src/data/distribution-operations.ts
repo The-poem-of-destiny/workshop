@@ -31,6 +31,7 @@ async function requireRole(env: DataEnv, authorization: string | null | undefine
     ? await getSessionByToken(env.DB, authorization.slice(7), env.SESSION_HASH_SECRET)
     : null;
   if (!session) return { kind: "unauthorized" as const };
+  if (session.banned) return { kind: "banned" as const };
   if (!session.policyAccepted) return { kind: "forbidden" as const };
   if (ownerOnly ? session.role !== "owner" : session.role !== "reviewer" && session.role !== "owner") {
     return { kind: "forbidden" as const };
@@ -155,6 +156,7 @@ export async function distributionUpdateSite(
   body: unknown,
 ): Promise<
   | { kind: "unauthorized" }
+  | { kind: "banned" }
   | { kind: "forbidden" }
   | { kind: "empty" }
   | { kind: "conflict"; message: string }
