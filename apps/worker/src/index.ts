@@ -105,7 +105,11 @@ function handleGatewayRead(request: Request, incoming: URL, env: Env, ctx: Execu
   const { pathname } = incoming;
   if (
     (request.method === "GET" || request.method === "HEAD") &&
-    (pathname === "/" || pathname === "/index.html" || pathname === "/favicon.svg" || pathname === "/discord.svg")
+    (pathname === "/" ||
+      pathname === "/index.html" ||
+      pathname === "/favicon.svg" ||
+      pathname === "/brand-icon.svg" ||
+      pathname === "/discord.svg")
   ) {
     if (!env.ASSETS) return new Response("Not found", { status: 404 });
     return pathname === "/" || pathname === "/index.html" ? htmlAsset(request, env) : env.ASSETS.fetch(request);
