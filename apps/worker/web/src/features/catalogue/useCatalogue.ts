@@ -172,6 +172,7 @@ function useCatalogueProjects({
   useEffect(() => {
     if (!enabled) return;
     if (loadedStateRef.current?.queryKey === queryKey && loadedStateRef.current.retry === listRetry) return;
+    loadedStateRef.current = null;
     let cancelled = false;
     const generation = ++generationRef.current;
     loadingMoreRef.current = false;
