@@ -1,20 +1,59 @@
 import { ChevronLeft, ChevronRight, LayoutGrid, List, SlidersHorizontal, X } from "lucide-react";
-import { type RefObject, useCallback } from "react";
-import type { ProjectSummary } from "../../api";
+import { type RefObject, useCallback, useState } from "react";
+import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import { Button } from "../../components/ui/button";
+import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import { CollectionAuthorBanner } from "../projects/CollectionAuthorBanner";
-import { ProjectCard } from "../projects/ProjectCard";
+import { type DiscoveryPool, ProjectCard } from "../projects/ProjectCard";
 import type { InstallState } from "../projects/ProjectDetail";
 import type { CatalogueState } from "./useCatalogue";
 import { SORTS } from "./useCatalogueFilters";
+
+async function findAdminProjectRowVersion(projectId: string, search: string): Promise<number | null> {
+  let cursor: string | undefined;
+  for (let page = 0; page < 20; page++) {
+    const result = await api.adminProjects(search, cursor);
+    const match = result.items.find((item) => item.id === projectId);
+    if (match) return match.rowVersion;
+    if (!result.nextCursor) return null;
+    cursor = result.nextCursor;
+  }
+  return null;
+}
+
+async function resolveProjectRowVersion(project: ProjectSummary, me: MeResponse["user"]): Promise<number> {
+  if (me.id === project.author.id) {
+    const mine = await api.myProjects();
+    const match = mine.items.find((item) => item.project.id === project.id);
+    if (match) return match.rowVersion;
+  }
+  if (me.role === "owner") {
+    const byTitle = await findAdminProjectRowVersion(project.id, project.title);
+    if (byTitle !== null) return byTitle;
+    const byAuthor = await findAdminProjectRowVersion(project.id, project.author.name);
+    if (byAuthor !== null) return byAuthor;
+  }
+  throw new Error("未找到项目最新状态，请刷新页面后重试。");
+}
 
 export function WorkshopCatalogue({
   catalogue,
   isMobile,
   onOpenMobileFilters,
+  me,
+  discoveryPoolById,
   subscribedIds,
+  onSubscriptionChange,
   installationState,
+  installing,
+  onInstall,
+  onUpdate,
+  onUninstall,
+  onLogin,
+  onEditProject,
+  setError,
+  setNotice,
   detailOpener,
   setSelected,
   onDiscordPrompt,
@@ -22,8 +61,19 @@ export function WorkshopCatalogue({
   catalogue: CatalogueState;
   isMobile: boolean;
   onOpenMobileFilters: () => void;
+  me: MeResponse["user"] | null;
+  discoveryPoolById: ReadonlyMap<string, DiscoveryPool>;
   subscribedIds: ReadonlySet<string>;
+  onSubscriptionChange: (projectId: string, subscribed: boolean) => void;
   installationState: (project: ProjectSummary) => InstallState;
+  installing: boolean;
+  onInstall: (project: ProjectSummary) => void;
+  onUpdate: (project: ProjectSummary) => void;
+  onUninstall: (project: ProjectSummary) => void;
+  onLogin: () => void;
+  onEditProject: (project: ProjectSummary) => void;
+  setError: (message: string | null, detail?: string | null) => void;
+  setNotice: (message: string | null) => void;
   detailOpener: RefObject<HTMLElement | null>;
   setSelected: (project: ProjectSummary | null) => void;
   onDiscordPrompt?: (target: DiscordPromptTarget) => void;
@@ -64,6 +114,10 @@ export function WorkshopCatalogue({
     changePage,
     nextCursor,
   } = catalogue;
+  const [subscribingIds, setSubscribingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [hideTarget, setHideTarget] = useState<ProjectSummary | null>(null);
+  const [hideBusy, setHideBusy] = useState(false);
+
   const handleOpenProject = useCallback(
     (item: ProjectSummary, opener: HTMLElement) => {
       detailOpener.current = opener;
@@ -71,6 +125,55 @@ export function WorkshopCatalogue({
     },
     [detailOpener, setSelected],
   );
+
+  const handleToggleSubscription = useCallback(
+    (project: ProjectSummary) => {
+      if (!me) {
+        onLogin();
+        return;
+      }
+      if (subscribingIds.has(project.id)) return;
+      const next = !subscribedIds.has(project.id);
+      setSubscribingIds((previous) => {
+        const updated = new Set(previous);
+        updated.add(project.id);
+        return updated;
+      });
+      void api
+        .setSubscription(project.id, next)
+        .then(() => {
+          onSubscriptionChange(project.id, next);
+          setNotice(next ? `已订阅「${project.title}」` : `已取消订阅「${project.title}」`);
+        })
+        .catch((reason) => setError(formatUserError(reason)))
+        .finally(() => {
+          setSubscribingIds((previous) => {
+            const updated = new Set(previous);
+            updated.delete(project.id);
+            return updated;
+          });
+        });
+    },
+    [me, onLogin, subscribingIds, subscribedIds, onSubscriptionChange, setNotice, setError],
+  );
+
+  async function confirmHideProject(): Promise<void> {
+    if (!hideTarget || !me || hideBusy) return;
+    setHideBusy(true);
+    setError(null);
+    try {
+      const rowVersion = await resolveProjectRowVersion(hideTarget, me);
+      await api.setVisibility(hideTarget.id, rowVersion, "private");
+      const hiddenTitle = hideTarget.title;
+      setHideTarget(null);
+      setListRetry((value) => value + 1);
+      setNotice(`已将「${hiddenTitle}」设为私有并从公开目录隐藏。`);
+    } catch (reason) {
+      setError(formatUserError(reason));
+    } finally {
+      setHideBusy(false);
+    }
+  }
   return (
     <section className="catalogue-section" aria-label="作品目录">
       <CollectionAuthorBanner
@@ -259,18 +362,33 @@ export function WorkshopCatalogue({
       ) : null}
 
       <div className={`grid catalogue-grid${layout === "list" ? " catalogue-list" : ""}`} aria-busy={listLoading}>
-        {(loadedQuery === queryKey ? projects : []).map((project) => (
-          <ProjectCard
-            key={project.id}
-            project={project}
-            layout={layout}
-            subscribed={subscribedIds.has(project.id)}
-            installState={installationState(project)}
-            onOpen={handleOpenProject}
-            onAuthor={setAuthor}
-            onDiscordPrompt={onDiscordPrompt}
-          />
-        ))}
+        {(loadedQuery === queryKey ? projects : []).map((project) => {
+          const isAuthor = me?.id === project.author.id;
+          const canHide = isAuthor || me?.role === "owner";
+          return (
+            <ProjectCard
+              key={project.id}
+              project={project}
+              layout={layout}
+              subscribed={subscribedIds.has(project.id)}
+              subscribing={subscribingIds.has(project.id)}
+              installState={installationState(project)}
+              installing={installing}
+              discoveryPool={discoveryPoolById.get(project.id)}
+              canEdit={isAuthor}
+              canHide={canHide}
+              onOpen={handleOpenProject}
+              onAuthor={setAuthor}
+              onDiscordPrompt={onDiscordPrompt}
+              onInstall={onInstall}
+              onUpdate={onUpdate}
+              onUninstall={onUninstall}
+              onToggleSubscription={handleToggleSubscription}
+              onEdit={onEditProject}
+              onHide={setHideTarget}
+            />
+          );
+        })}
       </div>
 
       {!listLoading && loadedQuery === queryKey && projects.length === 0 ? (
@@ -324,6 +442,20 @@ export function WorkshopCatalogue({
           <ChevronRight aria-hidden="true" />
         </button>
       </nav>
+      <ConfirmDialog
+        open={hideTarget !== null}
+        title="隐藏项目"
+        description={
+          hideTarget
+            ? `将把「${hideTarget.title}」设为私有并从公开目录中移除，可随时在「我的项目」或管理面板中恢复公开。`
+            : undefined
+        }
+        confirmLabel="确认隐藏"
+        danger
+        busy={hideBusy}
+        onConfirm={() => void confirmHideProject()}
+        onCancel={() => setHideTarget(null)}
+      />
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { ApiError, api, formatApiErrorMessage, formatUserError, type ProjectSummary } from "./api";
 import { IntroSplash } from "./components/IntroSplash";
@@ -9,9 +9,10 @@ import { useHostConnection } from "./features/installed/useHostConnection";
 import { useInstalledProjects } from "./features/installed/useInstalledProjects";
 import type { DiscordPromptTarget } from "./features/policy/DiscordLinkPrompt";
 import { Discovery } from "./features/projects/Discovery";
+import type { DiscoveryPool } from "./features/projects/ProjectCard";
 import { ProjectDetail } from "./features/projects/ProjectDetail";
 import { parseSiteContent } from "./lib/siteContent";
-import { useWorkshopHome } from "./shell/useWorkshopHome";
+import { type HomeLoadState, useWorkshopHome } from "./shell/useWorkshopHome";
 import { useWorkshopNavigation } from "./shell/useWorkshopNavigation";
 import { useWorkshopSession } from "./shell/useWorkshopSession";
 import { WorkshopGlobalDialogs } from "./shell/WorkshopGlobalDialogs";
@@ -63,6 +64,57 @@ function useAvatarFailure(avatarUrl: string | null | undefined) {
     }
   }, [avatarUrl]);
   return [avatarFailed, setAvatarFailed] as const;
+}
+
+function buildDiscoveryPoolById(home: HomeLoadState): Map<string, DiscoveryPool> {
+  const map = new Map<string, DiscoveryPool>();
+  if (home.status === "ready" && home.data.discovery.ok) {
+    for (const item of home.data.discovery.data.items) map.set(item.id, item.pool);
+  }
+  return map;
+}
+
+function useSubscribedProjects(me: unknown, view: string) {
+  const [subscriptionOverrides, setSubscriptionOverrides] = useState<Record<string, boolean>>({});
+  const [subscribedIds, setSubscribedIds] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    if (!me) {
+      setSubscribedIds(new Set());
+      return;
+    }
+    let active = true;
+    api
+      .subscriptions()
+      .then((result) => {
+        if (active) setSubscribedIds(new Set(result.items.map((item) => item.id)));
+      })
+      .catch(() => {
+        // Non-blocking: card bookmark ribbons are decorative enhancements.
+      });
+    return () => {
+      active = false;
+    };
+  }, [me]);
+  const previousView = useRef(view);
+  useEffect(() => {
+    if (previousView.current !== view) {
+      previousView.current = view;
+      setSubscriptionOverrides({});
+    }
+  }, [view]);
+  const onSubscriptionChange = useCallback(
+    (projectId: string, subscribed: boolean): void => {
+      setSubscribedIds((previous) => {
+        const next = new Set(previous);
+        if (subscribed) next.add(projectId);
+        else next.delete(projectId);
+        return next;
+      });
+      if (view === "subs") setSubscriptionOverrides((previous) => ({ ...previous, [projectId]: subscribed }));
+    },
+    [view],
+  );
+  return { subscriptionOverrides, subscribedIds, onSubscriptionChange };
 }
 
 export function App() {
@@ -151,42 +203,7 @@ export function App() {
     const timer = window.setTimeout(() => setNotice(null), 4500);
     return () => window.clearTimeout(timer);
   }, [notice]);
-  const [subscriptionOverrides, setSubscriptionOverrides] = useState<Record<string, boolean>>({});
-  const [subscribedIds, setSubscribedIds] = useState<Set<string>>(() => new Set());
-  useEffect(() => {
-    if (!me) {
-      setSubscribedIds(new Set());
-      return;
-    }
-    let active = true;
-    api
-      .subscriptions()
-      .then((result) => {
-        if (active) setSubscribedIds(new Set(result.items.map((item) => item.id)));
-      })
-      .catch(() => {
-        // Non-blocking: card bookmark ribbons are decorative enhancements.
-      });
-    return () => {
-      active = false;
-    };
-  }, [me]);
-  const previousView = useRef(view);
-  useEffect(() => {
-    if (previousView.current !== view) {
-      previousView.current = view;
-      setSubscriptionOverrides({});
-    }
-  }, [view]);
-  const onSubscriptionChange = (projectId: string, subscribed: boolean): void => {
-    setSubscribedIds((previous) => {
-      const next = new Set(previous);
-      if (subscribed) next.add(projectId);
-      else next.delete(projectId);
-      return next;
-    });
-    if (view === "subs") setSubscriptionOverrides((previous) => ({ ...previous, [projectId]: subscribed }));
-  };
+  const { subscriptionOverrides, subscribedIds, onSubscriptionChange } = useSubscribedProjects(me, view);
   const refreshSession = useEffectEvent(() => void refreshMe());
   useEffect(() => {
     if (home.status === "error") {
@@ -205,6 +222,14 @@ export function App() {
   useEffect(() => {
     refreshSession();
   }, []);
+  const discoveryPoolById = useMemo(() => buildDiscoveryPoolById(home), [home]);
+  const handleEditProject = useCallback(
+    (project: ProjectSummary) => {
+      setNewlyCreatedProjectId(project.id);
+      setView("projects");
+    },
+    [setView],
+  );
   const selectedInstallState = selected ? installationState(selected) : "notInstalled";
 
   const installedAvailable = embedded || Boolean(context?.connected);
@@ -346,8 +371,19 @@ export function App() {
               catalogue={catalogue}
               isMobile={isMobile}
               onOpenMobileFilters={() => setSidebarOpen(true)}
+              me={me}
+              discoveryPoolById={discoveryPoolById}
               subscribedIds={subscribedIds}
+              onSubscriptionChange={onSubscriptionChange}
               installationState={installationState}
+              installing={installing || installTarget !== null}
+              onInstall={install}
+              onUpdate={requestUpdate}
+              onUninstall={requestUninstall}
+              onLogin={login}
+              onEditProject={handleEditProject}
+              setError={setError}
+              setNotice={setNotice}
               detailOpener={detailOpener}
               setSelected={setSelected}
               onDiscordPrompt={setDiscordPrompt}

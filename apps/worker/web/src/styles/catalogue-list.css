@@ -190,6 +190,24 @@
   min-height: 0;
   -webkit-line-clamp: 1;
 }
+.project-card--list .list-pool-badge {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #d4d0c8;
+  font-size: var(--fs-xs);
+  font-weight: 540;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+.project-card--list .list-pool-badge[data-pool="recommended"] {
+  border-color: rgba(207, 169, 110, 0.35);
+  background: rgba(207, 169, 110, 0.18);
+  color: var(--accent-strong);
+  font-weight: 560;
+}
 .project-card--list .list-version-pill {
   flex: none;
   padding: 1px 6px;
