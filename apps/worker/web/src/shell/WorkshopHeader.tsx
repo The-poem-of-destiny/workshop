@@ -122,7 +122,7 @@ export function WorkshopHeader({
           onClick={() => setView("browse")}
           title="返回创意工坊首页"
         >
-          <img className="brand-icon" src="/favicon.svg" alt="" width="40" height="40" />
+          <img className="brand-icon" src="/brand-icon.svg" alt="" width="40" height="40" />
           <span className="brand-text">
             <span className="eyebrow">命定之诗与黄昏之歌</span>
             <h1>创意工坊</h1>
