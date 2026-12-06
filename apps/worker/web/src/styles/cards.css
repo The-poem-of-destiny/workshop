@@ -557,9 +557,16 @@
   flex-wrap: nowrap;
 }
 .card-stat-group {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 10px;
+}
+/* biome-ignore lint/style/noDescendingSpecificity: Count-overlay spans are outside footer stats; their flex-shrink rules do not override stat alignment. */
+.card-stat-group > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
 }
 /* biome-ignore lint/style/noDescendingSpecificity: Count-overlay and byline spans are outside the footer signals; their flex-shrink/truncation rules do not override signal alignment. */
 .card-signals span {

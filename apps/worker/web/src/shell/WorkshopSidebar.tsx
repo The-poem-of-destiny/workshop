@@ -374,29 +374,32 @@ export function WorkshopSidebar({
               <span className="sidebar-tag-subhead">通用标签</span>
               {generalGroups.map((group) => renderPresetGroup(group))}
             </div>
+            {pageTags.length > 0 ? (
+              <div className="sidebar-tag-section">
+                <span className="sidebar-tag-subhead">本页发现</span>
+                <details className="sidebar-tag-group">
+                  <summary>
+                    本页常见<span>{pageTags.length}</span>
+                  </summary>
+                  <fieldset className="sidebar-tags" aria-label="本页常见标签">
+                    {pageTags.map((value) => (
+                      <button
+                        type="button"
+                        key={value}
+                        aria-pressed={tags.includes(value)}
+                        disabled={atTagLimit && !tags.includes(value)}
+                        onClick={() => {
+                          if (setView("browse")) toggleTag(value);
+                        }}
+                      >
+                        {value}
+                      </button>
+                    ))}
+                  </fieldset>
+                </details>
+              </div>
+            ) : null}
           </div>
-          {pageTags.length > 0 ? (
-            <details className="sidebar-tag-group">
-              <summary>
-                本页常见<span>{pageTags.length}</span>
-              </summary>
-              <fieldset className="sidebar-tags" aria-label="本页常见标签">
-                {pageTags.map((value) => (
-                  <button
-                    type="button"
-                    key={value}
-                    aria-pressed={tags.includes(value)}
-                    disabled={atTagLimit && !tags.includes(value)}
-                    onClick={() => {
-                      if (setView("browse")) toggleTag(value);
-                    }}
-                  >
-                    {value}
-                  </button>
-                ))}
-              </fieldset>
-            </details>
-          ) : null}
         </div>
         {collection ? (
           <div className="filter-group">

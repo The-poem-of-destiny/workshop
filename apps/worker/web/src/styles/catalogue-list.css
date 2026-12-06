@@ -445,6 +445,8 @@
   gap: 6px 16px;
   color: var(--muted);
   font-size: var(--fs-compact);
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
 }
 .project-card--list .list-stats-bar svg {
   width: 14px;
@@ -460,6 +462,17 @@
   flex-wrap: nowrap;
   gap: 14px;
   justify-content: flex-start;
+}
+.project-card--list .card-stat-group > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.project-card--list.skeleton-card .list-note {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .project-card--list .list-entry-counts {
   display: inline-flex;
