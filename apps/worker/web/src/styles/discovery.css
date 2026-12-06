@@ -651,7 +651,7 @@
   padding: 10px 16px;
 }
 
-@container discovery (max-width: 660px) {
+@container discovery (max-width: 560px) {
   .discovery {
     padding: 12px 14px;
     gap: 11px;

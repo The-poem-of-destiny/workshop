@@ -244,6 +244,9 @@
   }
 }
 @media (max-width: 640px) {
+  .catalogue-load-more {
+    padding-bottom: 64px;
+  }
   .catalogue-load-more-btn {
     width: 100%;
   }

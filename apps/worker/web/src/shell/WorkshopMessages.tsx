@@ -37,7 +37,7 @@ export function WorkshopMessages({
   setNotice: (message: string | null) => void;
 }) {
   const { communityInviteUrl, announcement } = parseSiteContent(home);
-  const hasFloatingTop = Boolean(error || sessionError || loginFallback);
+  const hasFloating = Boolean(error || sessionError || loginFallback || notice);
   const portalTarget = typeof document !== "undefined" ? document.body : null;
 
   return (
@@ -64,7 +64,7 @@ export function WorkshopMessages({
           ) : null}
         </div>
       ) : null}
-      {portalTarget && hasFloatingTop
+      {portalTarget && hasFloating
         ? createPortal(
             <div className="workshop-alert-layer" aria-live="polite" data-workshop-floating-layer="">
               {error ? (
@@ -116,17 +116,14 @@ export function WorkshopMessages({
                   </a>
                 </p>
               ) : null}
-            </div>,
-            portalTarget,
-          )
-        : null}
-      {portalTarget && notice
-        ? createPortal(
-            <div className="toast" role="status" aria-live="polite" data-workshop-floating-layer="">
-              <span>{notice}</span>
-              <button type="button" aria-label="关闭通知" onClick={() => setNotice(null)}>
-                <X aria-hidden="true" />
-              </button>
+              {notice ? (
+                <div className="toast" role="status" aria-live="polite">
+                  <span>{notice}</span>
+                  <button type="button" aria-label="关闭通知" onClick={() => setNotice(null)}>
+                    <X aria-hidden="true" />
+                  </button>
+                </div>
+              ) : null}
             </div>,
             portalTarget,
           )
