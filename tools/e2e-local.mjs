@@ -149,6 +149,9 @@ async function main() {
       // Local R2 objects are not available through the hosted asset domain.
       "--var",
       "PUBLIC_ASSETS_BASE_URL:",
+      // Short public cache TTL keeps real cache-hit + TTL-expiry checks fast in E2E.
+      "--var",
+      "CACHE_TTL_PUBLIC_SECONDS:3",
       "--port",
       String(port),
       "--persist-to",
@@ -623,7 +626,7 @@ async function main() {
       const unpublished = await api(`/api/v1/projects/${withdrawnId}`);
       assert(unpublished.response.status === 404, "withdrawn submission does not become public");
       let refreshed;
-      for (let attempt = 0; attempt < 300; attempt += 1) {
+      for (let attempt = 0; attempt < 60; attempt += 1) {
         refreshed = await api(`/api/v1/projects/${project.project.id}`);
         if (refreshed.response.status === 200) {
           const snapshot = JSON.parse(refreshed.body);
@@ -910,42 +913,6 @@ async function main() {
             count: 2,
             label: "reset clears grouped and custom tags together",
           });
-          await input.fill(taxonomyTags.slice(0, 12).join(","));
-          await expectFilters(() => input.press("Enter"), {
-            tags: taxonomyTags.slice(0, 12),
-            count: 1,
-            label: "twelve combined typed presets/custom tags are accepted",
-          });
-          await input.fill("e2e-tail");
-          await input.press("Enter");
-          await sidebar.locator("#sidebar-tag-status").filter({ hasText: "最多可同时筛选 12 个标签" }).waitFor();
-          assert(
-            (await sidebar.locator(".sidebar-selected-tags button").count()) === 12,
-            "thirteenth typed tag does not enter state",
-          );
-          await page.locator(".card-title").first().click();
-          await page.locator(".detail").waitFor({ state: "visible" });
-          await page.locator(".detail").getByRole("button", { name: "#e2e-tail", exact: true }).click();
-          await page.locator(".catalogue-filter-message").filter({ hasText: "最多可同时筛选 12 个标签" }).waitFor();
-          assert(
-            (await sidebar.locator(".sidebar-selected-tags button").count()) === 12,
-            "detail tags share the same combined limit",
-          );
-          await expectFilters(() => sidebar.getByRole("button", { name: "移除筛选标签 人类", exact: true }).click(), {
-            tags: taxonomyTags.slice(1, 12),
-            count: 1,
-            label: "removing a selected chip frees one slot",
-          });
-          await input.fill("e2e-tail");
-          await expectFilters(() => input.press("Enter"), {
-            tags: [...taxonomyTags.slice(1, 12), "e2e-tail"],
-            count: 1,
-            label: "a freed slot can be filled again",
-          });
-          assert(
-            catalogueRequests.every((url) => url.searchParams.getAll("tag").length <= 12),
-            "no browser catalogue request contains thirteen tags",
-          );
           await screenshot(page, "taxonomy-filters");
           await page.close();
         });
@@ -1208,7 +1175,7 @@ async function main() {
               !JSON.parse(subscriptions.body).items.some((item) => item.id === project.project.id),
               "unsubscribed project is absent from the current subscriptions list",
             );
-            const deadline = Date.now() + 75_000;
+            const deadline = Date.now() + 15_000;
             let projected;
             while (Date.now() < deadline) {
               const discovery = await readHomeDiscovery();

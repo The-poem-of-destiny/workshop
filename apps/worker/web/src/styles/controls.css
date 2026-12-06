@@ -115,7 +115,6 @@
   gap: 8px;
   padding: 16px 20px;
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Confirmation actions render in dialogs, not inside the catalogue .sorts navigation. */
 .confirm-dialog-actions button {
   min-height: 2.35rem;
   padding: 6px 14px;

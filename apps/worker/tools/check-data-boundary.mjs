@@ -35,10 +35,13 @@ const sdkName = (name) => /^(?:D1|R2)[A-Z]/.test(name);
 const STORAGE_BINDINGS = new Set(["DB", "R2", "PUBLIC_COVERS"]);
 const EXPORTS_ALLOWED = new Set([client, index, contentService]);
 
-function report(node, message) {
+function report(node, message, remediation) {
   const source = node.getSourceFile();
   const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
-  diagnostics.push(`${path.relative(worker, source.fileName)}:${line + 1}:${character + 1}: ${message}`);
+  const suffix = remediation
+    ? `\n  REMEDIATION: ${remediation}`
+    : `\n  REMEDIATION: Keep D1/R2/PUBLIC_COVERS bindings and storage/data internals inside apps/worker/src/data/ & storage/; call DataService via dataClient() from outer Worker code.`;
+  diagnostics.push(`${path.relative(worker, source.fileName)}:${line + 1}:${character + 1}: ${message}${suffix}`);
 }
 
 function moduleTarget(specifier, source) {

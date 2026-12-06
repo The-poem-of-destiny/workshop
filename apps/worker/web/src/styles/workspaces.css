@@ -545,7 +545,6 @@ button.workspace-primary,
 .workspace-banner.is-info {
   border-left-color: var(--accent);
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Banner flex sizing does not override the workspace button hover border or background. */
 .workspace-banner button {
   flex: none;
   min-height: 36px;
@@ -637,7 +636,6 @@ button.workspace-primary,
   font-size: var(--fs-sm);
   color: var(--text);
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Requirement group add/remove controls only adjust alignment and sizing without competing with workspace button hover states. */
 .requirements-group > button {
   justify-self: start;
 }
@@ -682,7 +680,6 @@ button.workspace-primary,
   color: var(--dim);
   pointer-events: none;
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Picker search input padding reserves space for the leading search icon. */
 .req-project-search-wrap input {
   padding-left: 32px;
 }
@@ -937,7 +934,6 @@ button.workspace-primary,
   color: var(--accent);
   font-weight: 600;
 }
-/* biome-ignore lint/style/noDescendingSpecificity: File-chip button sizing and typography do not override the workspace button hover border or background. */
 .asset-file-chip button {
   min-height: 22px;
   padding: 0 6px;
@@ -1210,7 +1206,6 @@ button.workspace-primary,
   gap: 8px;
   font-size: var(--fs-compact);
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Checker severity labels are not file-chip filenames and must not inherit filename truncation. */
 .check-finding-title span {
   flex: none;
   color: var(--muted);
@@ -1301,7 +1296,6 @@ button.workspace-primary,
   color: var(--text);
   font-size: var(--fs-xs);
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Tag removal buttons keep their borderless base; the more-specific workspace hover background intentionally still applies. */
 .tag-chip button {
   min-height: 20px;
   padding: 0 5px;
@@ -1321,13 +1315,11 @@ button.workspace-primary,
   align-items: center;
   gap: 8px;
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Tag input sizing does not compete with the workspace focus border or outline. */
 .tag-input-row input {
   flex: 1 1 auto;
   min-width: 0;
   min-height: var(--workspace-control-height);
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Tag-row flex sizing and wrapping do not override the workspace button hover border or background. */
 .tag-input-row button {
   flex: none;
   white-space: nowrap;
@@ -1478,7 +1470,6 @@ button.workspace-primary,
   color: var(--muted);
   font-size: var(--fs-compact);
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Crop zoom labels are not file-chip filenames and must not inherit filename truncation. */
 .cover-zoom-slider span {
   flex: none;
   font-variant-numeric: tabular-nums;
@@ -1552,7 +1543,6 @@ button.workspace-primary,
   gap: 8px;
   font-size: var(--fs-compact);
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Submission timestamps are not file-chip filenames and must not inherit filename truncation. */
 .submission-item-heading span {
   color: var(--muted);
   font-size: var(--fs-compact);
@@ -1581,7 +1571,6 @@ button.workspace-primary,
   font-size: var(--fs-compact);
   line-height: 1.55;
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Portaled confirmation entries are outside file chips and must not inherit filename truncation. */
 .confirm-list span {
   color: var(--muted);
   font-size: var(--fs-compact);
@@ -1790,7 +1779,6 @@ button.workspace-primary,
   display: flex;
   gap: 8px;
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Collection action layout does not override the workspace button hover border or background. */
 .author-collection-actions button,
 .collections-manager .workspace-primary {
   display: inline-flex;
@@ -1864,7 +1852,6 @@ button.workspace-primary,
   margin: 0;
   accent-color: var(--accent);
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Collection checklist rows are unrelated to .asset-file-chip spans. */
 .collection-check-row > span {
   min-width: 0;
   flex: 1 1 auto;

@@ -14,14 +14,16 @@
   "workspaces": {
     ".": {
       "entry": [
+        "tools/backup/test.mjs",
+        "tools/dependency-update-policy.test.mjs",
+        "tools/push-companion-version.test.mjs",
         "tools/migrate/full-r2.mjs",
         "tools/migrate/full-transform-content.mjs",
         "tools/dev/load-legacy-fixture.mts"
       ],
       "project": ["tools/**/*.{mjs,mts}"],
-      // Recursive `pnpm -r --if-present typecheck` is a workspace script, not
-      // an npm executable; `ffmpeg` is an optional host tool for preview fixtures.
-      "ignoreBinaries": ["typecheck", "ffmpeg"]
+      // `ffmpeg` is an optional host tool for preview fixtures.
+      "ignoreBinaries": ["ffmpeg"]
     },
     "apps/worker": {
       "project": ["src/**/*.ts", "test/**/*.ts", "web/src/**/*.{ts,tsx,css}", "*.config.ts"],

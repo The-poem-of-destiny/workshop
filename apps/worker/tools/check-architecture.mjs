@@ -60,9 +60,10 @@ function scanFile(base, dir, file, names, errors) {
     config && !config.error
       ? ts.parseJsonConfigFileContent(config.config, ts.sys, path.dirname(configPath)).options
       : { moduleResolution: ts.ModuleResolutionKind.Bundler, module: ts.ModuleKind.ESNext, allowJs: true };
-  function report(node, message) {
+  function report(node, message, remediation) {
     const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
-    errors.push(`${relative}:${line + 1}:${character + 1}: ${message}`);
+    const suffix = remediation ? `\n  REMEDIATION: ${remediation}` : "";
+    errors.push(`${relative}:${line + 1}:${character + 1}: ${message}${suffix}`);
   }
   function inspect(node, specifier) {
     const resolved = ts.resolveModuleName(specifier, file, options, ts.sys).resolvedModule;
@@ -72,7 +73,13 @@ function scanFile(base, dir, file, names, errors) {
     if (!specifier.startsWith(".")) {
       const name = specifier.startsWith("@") ? specifier.split("/").slice(0, 2).join("/") : specifier.split("/")[0];
       target = target || names.get(name);
-      if (!target && name.startsWith("@workshop/")) report(node, `unknown workspace import '${specifier}'`);
+      if (!target && name.startsWith("@workshop/")) {
+        report(
+          node,
+          `unknown workspace import '${specifier}'`,
+          `Use a declared workspace package in ${dir}/package.json (allowed: ${policy[dir].join(", ") || "none"}).`,
+        );
+      }
     }
     if (!target) return;
     const owner = ownerOf(target);
@@ -80,18 +87,36 @@ function scanFile(base, dir, file, names, errors) {
       (ts.isImportDeclaration(node) && node.importClause?.isTypeOnly) ||
       (ts.isExportDeclaration(node) && node.isTypeOnly) ||
       ts.isImportTypeNode(node);
-    if (owner && owner !== dir && !policy[dir].includes(owner)) report(node, `forbidden dependency on '${specifier}'`);
-    else if (owner && owner !== dir && specifier.startsWith("."))
-      report(node, `cross-workspace relative import is forbidden: '${specifier}'`);
+    if (owner && owner !== dir && !policy[dir].includes(owner)) {
+      report(
+        node,
+        `forbidden dependency on '${specifier}'`,
+        `${dir} may only depend on [${policy[dir].join(", ") || "no other workspace packages"}]. Move shared pure rules to packages/domain or shared schemas to packages/contracts.`,
+      );
+    } else if (owner && owner !== dir && specifier.startsWith(".")) {
+      report(
+        node,
+        `cross-workspace relative import is forbidden: '${specifier}'`,
+        `Import via the workspace package name (e.g. '@workshop/domain' or '@workshop/contracts') instead of a relative path.`,
+      );
+    }
     if (
       inside(relative, "apps/worker/web/src") &&
       inside(target, "apps/worker") &&
       !inside(target, "apps/worker/web")
     ) {
-      report(node, `Web cannot import Worker implementation '${specifier}'`);
+      report(
+        node,
+        `Web cannot import Worker implementation '${specifier}'`,
+        `Call the Worker over HTTP APIs or import shared types with 'import type' from '@workshop/contracts' / pure rules from '@workshop/domain'.`,
+      );
     }
     if (inside(relative, "apps/worker/web/src") && owner === "packages/contracts" && !typeOnly) {
-      report(node, `Web may only import contracts as types: '${specifier}'`);
+      report(
+        node,
+        `Web may only import contracts as types: '${specifier}'`,
+        `Change this to 'import type { ... } from "${specifier}"' so Zod runtime schemas are not bundled into the web client.`,
+      );
     }
     if (
       inside(relative, "apps/worker/src/cache") &&
@@ -99,7 +124,11 @@ function scanFile(base, dir, file, names, errors) {
       !inside(target, "apps/worker/src/cache") &&
       !(target === "apps/worker/src/env.ts" && typeOnly)
     ) {
-      report(node, `cache layer may only import env as types within Worker: '${specifier}'`);
+      report(
+        node,
+        `cache layer may only import env as types within Worker: '${specifier}'`,
+        `Keep cache helpers self-contained; pass needed values as parameters or import only 'import type' from '../env.js'.`,
+      );
     }
     if (
       inside(relative, "apps/worker/src/data") &&
@@ -113,7 +142,11 @@ function scanFile(base, dir, file, names, errors) {
       target !== "apps/worker/src/write-barrier.ts" &&
       !(target === "apps/worker/src/env.ts" && typeOnly)
     ) {
-      report(node, `data layer cannot import HTTP or gateway module '${specifier}'`);
+      report(
+        node,
+        `data layer cannot import HTTP or gateway module '${specifier}'`,
+        `Move shared pure logic to packages/domain or pass request-derived inputs into DataService as plain parameters.`,
+      );
     }
     if (
       inside(relative, "apps/worker/src/storage") &&
@@ -122,9 +155,17 @@ function scanFile(base, dir, file, names, errors) {
     ) {
       if (inside(target, "apps/worker/src/data")) {
         if (target !== "apps/worker/src/data/contracts.ts" || !typeOnly)
-          report(node, `storage may only import data contracts as types: '${specifier}'`);
+          report(
+            node,
+            `storage may only import data contracts as types: '${specifier}'`,
+            `Use 'import type { ... } from "../data/contracts.js"' and keep runtime orchestration in apps/worker/src/data/.`,
+          );
       } else {
-        report(node, `storage cannot import outer Worker module '${specifier}'`);
+        report(
+          node,
+          `storage cannot import outer Worker module '${specifier}'`,
+          `Keep storage modules pure D1/R2 adapters; move shared rules to packages/domain or pass parameters from apps/worker/src/data/.`,
+        );
       }
     }
   }

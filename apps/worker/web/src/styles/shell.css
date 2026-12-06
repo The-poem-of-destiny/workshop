@@ -445,7 +445,6 @@ h3 {
   color: #e0cba7;
   font-size: var(--fs-sm);
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Author and collection clear buttons are in .sidebar-filters, outside .sidebar-nav. */
 .sidebar-author button {
   border: 0;
   background: transparent;
@@ -475,7 +474,6 @@ h3 {
   background: rgba(190, 164, 125, 0.09);
   color: #ddcfb9;
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Alert buttons render in the floating message layer, not inside .sidebar-nav. */
 .error button {
   border: 0;
   background: transparent;
@@ -545,7 +543,6 @@ h3 {
   color: #fff;
   font-size: var(--fs-sm);
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Account controls are in the site header, outside .sidebar-nav; this rule sets only min-height. */
 .account > button {
   min-height: var(--header-control-height);
 }
@@ -580,7 +577,6 @@ h3 {
   align-items: center;
   gap: 2px;
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Personal navigation is in the site header, separate from the drawer's .sidebar-nav. */
 .personal-nav button {
   display: inline-flex;
   min-height: var(--header-control-height);
@@ -612,7 +608,6 @@ h3 {
   flex-wrap: wrap;
   gap: 6px;
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Tag buttons are in .sidebar-filters fieldsets, outside both navigation containers. */
 .sidebar-tags button {
   padding: 3px 8px;
   border: 1px solid rgba(207, 169, 110, 0.45);
@@ -660,7 +655,6 @@ h3 {
   color: var(--text);
   font-size: var(--fs-sm);
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Toast buttons render in the floating message layer, outside sidebar and personal navigation. */
 .toast button {
   border: 0;
   background: transparent;
@@ -897,7 +891,6 @@ h3 {
 .sidebar-tag-group[open] summary::after {
   content: "−";
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Tag-count spans belong to sidebar summaries, never the header .account container. */
 .sidebar-tag-group summary span {
   margin-left: auto;
   color: var(--dim);
@@ -907,7 +900,6 @@ h3 {
   color: var(--accent-strong);
   font-weight: 560;
 }
-/* biome-ignore lint/style/noDescendingSpecificity: Active tag-count spans belong to sidebar summaries, never the header .account container. */
 .sidebar-tag-group:where(.has-active) summary span {
   padding: 1px 6px;
   border-radius: 999px;
