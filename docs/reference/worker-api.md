@@ -6,9 +6,9 @@
 
 - 登录和维护接口以外，受保护请求使用 `Authorization: Bearer <session token>`。角色为 `member`、`reviewer`、`owner`；reviewer 接口也允许 owner。作者操作要求项目作者或 owner（其中修改可见性与软删除也允许 reviewer），权限不足的项目通常表现为 404，而非披露其存在。
 - 用户会话除有效令牌外，还必须已同意当前版本的工坊使用政策并通过准入问答（`policy_accepted_version = CURRENT_POLICY_VERSION`）。未完成当前政策确认的登录会话仅允许调用 `GET /api/v1/me`、`POST /api/v1/me/policy-acceptance` 与 `DELETE /api/v1/sessions/current`；访问其余所有需登录接口（互动、预览、下载、作者创作、合集写入、管理与审核、私有资源读取）均返回 403 `forbidden`，匿名公开接口仍可正常作为游客浏览。
-- API JSON 错误格式为 `{ "error": { "code": "...", "message": "...", "details": ... } }`，`details` 可省略。状态映射见 [errors.ts](../../packages/contracts/src/errors.ts)：400 `bad_request`、401 `unauthorized`、403 `forbidden`、404 `not_found`、409 `conflict`、412 `precondition_failed`、413 `payload_too_large`、415 `unsupported_media_type`、426 `upgrade_required`、429 `rate_limited`、500 `internal`、503 `quota_exceeded`。校验错误可能带 Zod details；存储配额超限返回 503 `quota_exceeded`；未捕获异常返回 500。callback 与 launch 返回 HTML 而不是此 JSON 格式。
+- API JSON 错误格式为 `{ "error": { "code": "...", "message": "...", "details": ... } }`，`details` 可省略。状态映射见 [common.ts](../../packages/contracts/src/common.ts)：400 `bad_request`、401 `unauthorized`、403 `forbidden`、404 `not_found`、409 `conflict`、412 `precondition_failed`、413 `payload_too_large`、415 `unsupported_media_type`、426 `upgrade_required`、429 `rate_limited`、500 `internal`、503 `quota_exceeded`。校验错误可能带 Zod details；存储配额超限返回 503 `quota_exceeded`；未捕获异常返回 500。callback 与 launch 返回 HTML 而不是此 JSON 格式。
 - 非公开缓存路径默认 `Cache-Control: private, no-store`；入口白名单中的匿名公开响应和静态资源具有不同缓存语义，详见[运行时配置](runtime-configuration.md#公开缓存和私有绕过)。API 的 OPTIONS 仅对 `ALLOWED_ORIGINS` 中精确匹配的 Origin 返回 204，否则 403；允许的方法为 GET、POST、PUT、PATCH、DELETE、OPTIONS，允许的请求头为 `authorization,content-type,if-match,idempotency-key,x-client-version,x-client-channel,x-client-build-token,x-turnstile-token`。普通 API 响应对允许的 Origin 设置 CORS；不应假设预检支持其他头。
-- 项目列表使用不透明 `cursor` 和 `nextCursor`；下一页保留原有排序与筛选条件，传入返回的 cursor。`total` 为完整筛选集数量，不是本页数量。管理列表也返回 `nextCursor`；其参数和响应分别见 [admin.ts](../../packages/contracts/src/admin.ts) 与 [admin-dto.ts](../../packages/contracts/src/admin-dto.ts)。无更多结果时 cursor 为 null。
+- 项目列表使用不透明 `cursor` 和 `nextCursor`；下一页保留原有排序与筛选条件，传入返回的 cursor。`total` 为完整筛选集数量，不是本页数量。管理列表也返回 `nextCursor`；其参数和响应见 [admin.ts](../../packages/contracts/src/admin.ts)。无更多结果时 cursor 为 null。
 - 公开项目的 `updatedAt` 只随成功发布更新，保存草稿不会改变公开更新时间或更新时间排序；历史数据优先回填当前已发布版本的审批时间。审核重查采用原子状态转换，同一提交的并发重查只有一个成功排队。
 
 应用运行时的 D1/R2 I/O 经同一 Worker 的 `DataService` 和 `CachedReads` 具名入口；公开读取使用内部 fetch，实时业务使用 RPC，文件通过内部 fetch 流式传输。ContentService 保留 Durable Object 内的检查计算，并通过 `state.exports` 请求数据。入口及客户端类型与静态检查约束代码边界，不是 Cloudflare 绑定权限隔离；发布、备份和迁移工具保留受控运维通道。
@@ -49,7 +49,7 @@
 - `tags: string[]` 只保存普通标签，预设词与自定义词使用同一字段，不附加子分类。最多 20 个且不得重复；每词为 1–100 个 Unicode code points，而非 UTF-16 code units。API 输入先按 JavaScript `trim()` 规范化，再检查长度和重复；tab、BOM 等边界空白会被移除，U+0085 与 U+0000 不因此被删除或禁止。持久化值必须已经 canonical，数据库不会静默修剪后再存储。
 - 创建草稿可以尚无内容；提交时必须至少有一种有效非空内容。全部六类均允许仅世界书、仅正则、仅开局设定（`destiny-start-content` JSON）或任意组合，不因分类增加内容种类限制，也不放宽原有解析、安全、权限和送审检查。世界书在上传保存与草稿变更标题／主分类时会按 `[工坊][DLC][类别][组名]` 规范化条目名（供角色卡端「创意工坊」独立 Tab 展示与分组开关，其中历史 `[玩法]`/`[规则]`/`[机制]` 别名统一映射为 `玩法扩展`，`开局设定` 主类默认归入 `[其他]`，含 `[命定系统]` 条目仅保留 `[工坊]` 前缀）；开局设定包在上传保存时统一将外层 `id` 规范化为 `cw:<projectId>`、外层 `name` 规范化为 `[工坊] <包名>`（保留内部开局与行装条目原名，不污染游戏内变量键与正文）。
 
-运行时请求和响应不使用 `extensionType` 等旧子分类字段；这些字段不能替代 `projectType`、`includedTypes` 或 `tags`。字段 schema 见 [projects.ts](../../packages/contracts/src/projects.ts) 与 [authoring.ts](../../packages/contracts/src/authoring.ts)，预设词表及分组以 [taxonomy.ts](../../packages/domain/src/taxonomy.ts) 为准。
+运行时请求和响应不使用 `extensionType` 等旧子分类字段；这些字段不能替代 `projectType`、`includedTypes` 或 `tags`。字段 schema 见 [catalog.ts](../../packages/contracts/src/catalog.ts) 与 [authoring.ts](../../packages/contracts/src/authoring.ts)，预设词表及分组以 [taxonomy.ts](../../packages/domain/src/taxonomy.ts) 为准。
 
 ### 目录筛选与游标
 
@@ -150,7 +150,7 @@ URL=$(jq -r '.files[0].url // empty' /tmp/workshop-downloads.json)
 
 下表均在 `/api/v1/projects` 下，需要 Bearer 和相应项目作者或 owner 权限。请求 JSON schema 见 [authoring.ts](../../packages/contracts/src/authoring.ts)。配置 `DISCORD_AUTHOR_GUILD_ID` 后，普通 `member` 若未加入该自有社区服务器（`users.in_home_guild = 0`），所有创建、编辑、上传、改可见性、提交与合集写入接口（`POST /projects`、`PATCH /projects/:id`、`PATCH /projects/:id/visibility`、`POST /projects/:id/versions`、`PUT /projects/:id/versions/:versionId/files/:kind`、`DELETE /projects/:id/versions/:versionId/entries/:kind/:entryKey`、`PUT/DELETE /projects/:id/gallery/:slot`、`POST /projects/:id/versions/:versionId/submit`、`PUT /projects/:id/collections`、`POST/PATCH /collections`）均返回 403 `forbidden`（`details.reason="author_guild_required"`）；但读取已有草稿／文件、撤回待审提交、删除旧项目（`DELETE /projects/:id`）与删除旧合集（`DELETE /collections/:id`）仍保持放行，`reviewer`/`owner` 不受此限制。项目 `discordThreadUrl` 仅允许 `DISCORD_AUTHOR_GUILD_ID` 对应服务器（未配置时回退至 `DISCORD_ALLOWED_GUILD_IDS`）。所有需要版本的操作发送 `If-Match: <rowVersion>`，接受正整数或加引号的正整数；先读取草稿或使用上次写入响应中的新 `rowVersion`。缺少、格式错误或版本过期通常返回 412；部分版本冲突的 `details` 含 `resource`、`expectedVersion`、`currentVersion`。刷新草稿并重新协调变更，不要盲目覆盖。提交冻结的版本不可编辑；元数据更新和新版本创建可能返回 429。
 
-项目元数据中的建议搭配 `recommended` 最多 50 项，每项可选 `note` 经 trim 后最多 300 字符，见 [requirements.ts](../../packages/contracts/src/requirements.ts)。这些是输入校验上限；“软关系”只表示建议搭配不阻断安装，客户端不会沿该关系自动解析或下载目标。
+项目元数据中的建议搭配 `recommended` 最多 50 项，每项可选 `note` 经 trim 后最多 300 字符，见 [catalog.ts](../../packages/contracts/src/catalog.ts)。这些是输入校验上限；“软关系”只表示建议搭配不阻断安装，客户端不会沿该关系自动解析或下载目标。
 
 | 方法和路径 | 输入及结果 |
 | --- | --- |
@@ -171,7 +171,7 @@ URL=$(jq -r '.files[0].url // empty' /tmp/workshop-downloads.json)
 | POST `/:id/submissions/:submissionId/withdraw` | If-Match；返回结果，已处理或状态变化 409。 |
 | PUT `/:id/collections` | JSON `projectCollectionsUpdateSchema`（`collectionIds`）；项目作者或 owner 可整单替换项目所属合集，不消耗或递增项目 `rowVersion`。提交时核对项目、合集归属和容量；项目不可操作返回 404，合集无效或不属于项目作者返回 403，容量不足返回 400；拒绝不改变已有关系。 |
 
-此外，作者合集管理位于 `/api/v1/collections` 下（需已通过政策确认的 Bearer 会话，契约见 [collections.ts](../../packages/contracts/src/collections.ts)，上限见 [collections.ts](../../packages/domain/src/collections.ts)）：
+此外，作者合集管理位于 `/api/v1/collections` 下（需已通过政策确认的 Bearer 会话，契约见 [authoring.ts](../../packages/contracts/src/authoring.ts) 与 [catalog.ts](../../packages/contracts/src/catalog.ts)，上限见 [collections.ts](../../packages/domain/src/collections.ts)）：
 
 | 方法和路径（`/api/v1/collections` 下） | 输入及结果 |
 | --- | --- |
@@ -200,7 +200,7 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "If-Match: $VERSION" -H '
 
 ## 审核和管理
 
-路径前缀 `/api/v1/admin`。除标注 owner 的操作外，均需 reviewer 或 owner；未登录 401、角色不足 403。JSON 输入见 [admin.ts](../../packages/contracts/src/admin.ts)，响应见 [admin-dto.ts](../../packages/contracts/src/admin-dto.ts)。
+路径前缀 `/api/v1/admin`。除标注 owner 的操作外，均需 reviewer 或 owner；未登录 401、角色不足 403。JSON 输入与响应见 [admin.ts](../../packages/contracts/src/admin.ts)。
 
 | 方法和路径 | 输入及结果 |
 | --- | --- |

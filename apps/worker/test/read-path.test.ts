@@ -8,7 +8,7 @@ import {
 import { CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { download } from "../src/data/download";
-import type { DataEnv } from "../src/data/env";
+import type { DataEnv } from "../src/data/storage-guard";
 import { getProjectEntryIndex } from "../src/storage/content-index";
 import { getBanner } from "../src/storage/home";
 import { listPublishedProjects } from "../src/storage/projects";

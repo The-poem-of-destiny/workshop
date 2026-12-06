@@ -3,7 +3,7 @@ import { exports as workerExports } from "cloudflare:workers";
 import type { ProjectEntryKind, ProjectType } from "@workshop/domain";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { REVIEW_CHECKER_VERSION } from "../src/content-checker";
-import type { DataEnv } from "../src/data/env";
+import type { DataEnv } from "../src/data/storage-guard";
 import { runScheduled } from "../src/scheduler";
 import { applySchema } from "./support/schema";
 

@@ -5,7 +5,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { REVIEW_CHECKER_VERSION } from "../src/content-checker";
 import { ContentService } from "../src/content-service";
-import type { DataEnv } from "../src/data/env";
+import type { DataEnv } from "../src/data/storage-guard";
 import { runScheduled } from "../src/scheduler";
 import { reviewAdminSubmission } from "../src/storage/admin";
 import { getPublishedProject } from "../src/storage/projects";

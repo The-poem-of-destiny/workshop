@@ -30,9 +30,8 @@ import { getSubmissionDiff } from "../storage/diff.js";
 import { getSessionByToken } from "../storage/sessions.js";
 import { ACCOUNT_BANNED_MESSAGE } from "./auth-guard.js";
 import { refreshPublicProjectImages } from "./authoring-operations.js";
-import type { DataEnv } from "./env.js";
-import { fetchImmutableObject } from "./object-cache.js";
 import { withdrawPublicCover } from "./public-covers.js";
+import { type DataEnv, fetchImmutableObject } from "./storage-guard.js";
 
 async function reviewer(env: DataEnv, authorization: string | undefined, owner = false) {
   const session = authorization?.startsWith("Bearer ")

@@ -1,10 +1,197 @@
-import { MAX_CUSTOM_TAGS, MAX_SELECTED_TAGS, PROJECT_TYPES, WORKSHOP_LIMITS } from "@workshop/domain";
+import {
+  MAX_CUSTOM_TAGS,
+  MAX_SELECTED_TAGS,
+  MAX_VARIABLE_NOTE_LENGTH,
+  MAX_VARIABLE_PATH_LENGTH,
+  MAX_VARIABLE_USAGE_ENTRIES,
+  normalizeVariablePath,
+  PROJECT_TYPES,
+  VARIABLE_ACCESS_MODES,
+  VARIABLE_SCOPES,
+  VARIABLE_SOURCES,
+  variableEntryKey,
+  WORKSHOP_LIMITS,
+} from "@workshop/domain";
 import { z } from "zod";
-import { projectCollectionBadgeSchema } from "./collections.js";
-import { visibilitySchema } from "./identity.js";
-import { recommendationMetadataSchema } from "./recommendation-metadata.js";
-import { requirementsSchema } from "./requirements.js";
-import { variableUsageSchema } from "./variable-usage.js";
+import { errorResponseSchema, siteSettingsSchema, visibilitySchema } from "./common.js";
+
+const CONTROL_CHARACTERS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+
+// ---------------------------------------------------------------------------
+// Requirements & variable usage
+// ---------------------------------------------------------------------------
+
+export const requirementTargetSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("project"),
+      projectId: z.string().min(1).max(80),
+      versionConstraint: z.string().trim().max(200).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("original-entry"),
+      entryKind: z.enum(["worldbook", "regex"]),
+      key: z.string().min(1).max(1000),
+      name: z.string().max(500).optional(),
+    })
+    .strict(),
+  z.object({ kind: z.literal("external"), text: z.string().trim().min(1).max(2000) }).strict(),
+]);
+
+export const recommendedTargetSchema = z
+  .object({
+    target: requirementTargetSchema,
+    note: z.string().trim().max(300).optional(),
+  })
+  .strict();
+
+export const requirementsSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    dependencies: z.array(requirementTargetSchema).max(100),
+    conflicts: z
+      .array(z.object({ target: requirementTargetSchema, mode: z.enum(["conflict", "override"]) }).strict())
+      .max(100),
+    // Optional for existing records; recommendations never block installation.
+    recommended: z.array(recommendedTargetSchema).max(50).optional(),
+    notes: z.string().max(2000),
+  })
+  .strict();
+export type Requirements = z.infer<typeof requirementsSchema>;
+
+export const variableScopeSchema = z.enum(VARIABLE_SCOPES);
+export const variableAccessSchema = z.enum(VARIABLE_ACCESS_MODES);
+export const variableSourceSchema = z.enum(VARIABLE_SOURCES);
+
+export const variableUsageEntrySchema = z
+  .object({
+    scope: variableScopeSchema.default("stat_data"),
+    path: z
+      .string()
+      .trim()
+      .min(1, "变量路径不能为空")
+      .max(MAX_VARIABLE_PATH_LENGTH, `变量路径不能超过 ${MAX_VARIABLE_PATH_LENGTH} 个字符`)
+      .refine((value) => !CONTROL_CHARACTERS.test(value), "变量路径包含无效字符"),
+    access: variableAccessSchema,
+    source: variableSourceSchema.default("manual"),
+    note: z
+      .string()
+      .trim()
+      .max(MAX_VARIABLE_NOTE_LENGTH, `变量说明不能超过 ${MAX_VARIABLE_NOTE_LENGTH} 个字符`)
+      .refine((value) => !CONTROL_CHARACTERS.test(value), "变量说明包含无效字符")
+      .optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const normalized = normalizeVariablePath(value.path, value.scope);
+    if (!normalized) {
+      ctx.addIssue({ code: "custom", path: ["path"], message: "变量路径无效" });
+    }
+  })
+  .transform(({ note, ...rest }) => ({
+    ...rest,
+    path: normalizeVariablePath(rest.path, rest.scope),
+    ...(note && note.length > 0 ? { note } : {}),
+  }));
+
+export const variableUsageSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    entries: z.array(variableUsageEntrySchema).max(MAX_VARIABLE_USAGE_ENTRIES),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const seen = new Set<string>();
+    for (let index = 0; index < value.entries.length; index += 1) {
+      const entry = value.entries[index]!;
+      const key = variableEntryKey(entry);
+      if (seen.has(key)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["entries", index, "path"],
+          message: `存在重复的变量声明：${entry.path}`,
+        });
+      }
+      seen.add(key);
+    }
+  });
+
+export type VariableUsageContract = z.infer<typeof variableUsageSchema>;
+
+// ---------------------------------------------------------------------------
+// Recommendation metadata
+// ---------------------------------------------------------------------------
+
+const recommendationTierSchema = z.enum(["editorial", "creator", "player"]);
+
+export const recommendationMetadataSchema = z.object({
+  id: z.string(),
+  curator: z.object({
+    id: z.string(),
+    name: z.string(),
+    avatarUrl: z.string().nullable(),
+  }),
+  comment: z.string(),
+  projectVersionId: z.string(),
+  tier: recommendationTierSchema.default("player"),
+  expiresAt: z.string().nullable().optional(),
+});
+
+export type RecommendationMetadata = z.infer<typeof recommendationMetadataSchema>;
+
+// ---------------------------------------------------------------------------
+// Public collections & author profiles
+// ---------------------------------------------------------------------------
+
+export const projectCollectionBadgeSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  description: z.string(),
+  projectCount: z.number().int().nonnegative(),
+});
+export type ProjectCollectionBadge = z.infer<typeof projectCollectionBadgeSchema>;
+
+const collectionAuthorSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  avatarUrl: z.string().nullable(),
+});
+
+export const collectionSummarySchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  description: z.string(),
+  author: collectionAuthorSchema,
+  projectCount: z.number().int().nonnegative(),
+  updatedAt: z.string(),
+});
+export type CollectionSummary = z.infer<typeof collectionSummarySchema>;
+
+export const collectionListQuerySchema = z.object({
+  search: z.string().trim().min(1).max(80).optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(24),
+  cursor: z.string().max(2048).optional(),
+});
+export type CollectionListQuery = z.infer<typeof collectionListQuerySchema>;
+
+export const collectionListResponseSchema = z.object({
+  items: z.array(collectionSummarySchema),
+  nextCursor: z.string().nullable(),
+});
+export type CollectionListResponse = z.infer<typeof collectionListResponseSchema>;
+
+export const authorProfileResponseSchema = z.object({
+  author: collectionAuthorSchema,
+  projectCount: z.number().int().nonnegative(),
+  collections: z.array(collectionSummarySchema),
+});
+export type AuthorProfileResponse = z.infer<typeof authorProfileResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// Projects & discovery
+// ---------------------------------------------------------------------------
 
 export const projectTypeSchema = z.enum(PROJECT_TYPES);
 export type ProjectType = z.infer<typeof projectTypeSchema>;
@@ -22,15 +209,13 @@ export const projectTaxonomySchema = z
     }
   });
 
-const TAG_CONTROL_CHARACTERS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
-
 const projectTagItemSchema = z
   .string()
   .trim()
   .min(1)
   .max(400)
   .refine((value) => Array.from(value).length <= 100, "单个标签不能超过 100 个字符")
-  .refine((value) => !TAG_CONTROL_CHARACTERS.test(value), "标签包含无效字符");
+  .refine((value) => !CONTROL_CHARACTERS.test(value), "标签包含无效字符");
 
 export const projectTagsSchema = z
   .array(projectTagItemSchema)
@@ -275,3 +460,92 @@ export const discoveryResponseSchema = z.object({
 });
 
 export type DiscoveryResponse = z.infer<typeof discoveryResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// Recommendations
+// ---------------------------------------------------------------------------
+
+export const recommendationSchema = recommendationMetadataSchema.extend({ project: projectSummarySchema });
+
+export type Recommendation = z.infer<typeof recommendationSchema>;
+
+const myEditorialRecommendationItemSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  projectVersionId: z.string(),
+  projectTitle: z.string(),
+  comment: z.string(),
+  createdAt: z.string(),
+  expiresAt: z.string(),
+});
+
+export const myRecommendationsResponseSchema = z.object({
+  limit: z.number().int().positive().nullable(),
+  items: z.array(myEditorialRecommendationItemSchema),
+});
+
+export type MyRecommendationsResponse = z.infer<typeof myRecommendationsResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// Release & acquisition
+// ---------------------------------------------------------------------------
+
+export const releaseFileSchema = z.object({
+  kind: z.enum(["worldbook", "regex", "start"]),
+  sha256: z.string(),
+  bytes: z.number().int().nonnegative(),
+  mime: z.string(),
+});
+
+export const releaseManifestSchema = z.object({
+  versionId: z.string(),
+  manifestHash: z.string().nullable(),
+  files: z.array(releaseFileSchema),
+});
+
+export const downloadFileSchema = z.object({
+  kind: z.enum(["worldbook", "regex", "start"]),
+  url: z.string(),
+});
+
+export const downloadResponseSchema = z.object({
+  versionId: z.string(),
+  files: z.array(downloadFileSchema),
+});
+
+export const acquisitionProjectSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  projectType: projectTypeSchema,
+  includedTypes: includedTypesSchema,
+  version: z.string(),
+  manifestHash: z.string().nullable(),
+  updatedAt: z.string(),
+  tags: projectTagsSchema,
+});
+
+export const acquisitionResponseSchema = z.object({
+  project: acquisitionProjectSchema,
+  release: releaseManifestSchema,
+  downloads: z.array(downloadFileSchema),
+});
+
+export type AcquisitionResponse = z.infer<typeof acquisitionResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// Home composite response
+// ---------------------------------------------------------------------------
+
+const homeSection = <T extends z.ZodType>(data: T) =>
+  z.discriminatedUnion("ok", [
+    z.object({ ok: z.literal(true), data }),
+    z.object({ ok: z.literal(false), error: errorResponseSchema.shape.error }),
+  ]);
+
+export const homeResponseSchema = z.object({
+  site: homeSection(siteSettingsSchema),
+  discovery: homeSection(discoveryResponseSchema),
+  projects: homeSection(projectListResponseSchema),
+});
+
+export type HomeResponse = z.infer<typeof homeResponseSchema>;

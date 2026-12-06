@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DataEnv } from "../src/data/env";
+import type { DataEnv } from "../src/data/storage-guard";
 import {
   buildRecommendationBatch,
   observeCleanupCandidates,

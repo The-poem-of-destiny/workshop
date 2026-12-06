@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import type { AdminSubmissionDetail } from "@workshop/contracts";
 import { beforeAll, describe, expect, it } from "vitest";
-import type { DataEnv } from "../src/data/env";
+import type { DataEnv } from "../src/data/storage-guard";
 import { getSubmissionDiff } from "../src/storage/diff";
 import { parseCheckReport } from "../web/src/features/review/check-report";
 import { buildReviewMarkdown } from "../web/src/features/review/export-markdown";

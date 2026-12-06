@@ -1,8 +1,7 @@
 import { getReleaseAssets } from "../storage/releases";
 import { getSessionByToken } from "../storage/sessions";
 import { ACCOUNT_BANNED_MESSAGE } from "./auth-guard.js";
-import type { DataEnv } from "./env";
-import { fetchImmutableObject } from "./object-cache";
+import { type DataEnv, fetchImmutableObject } from "./storage-guard";
 
 export async function download(request: Request, env: DataEnv, context: ExecutionContext): Promise<Response> {
   const headers = { "cache-control": "private, no-store" };

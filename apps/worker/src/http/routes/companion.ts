@@ -2,7 +2,7 @@ import { companionScriptIdSchema, companionVersionSchema } from "@workshop/contr
 import { Hono } from "hono";
 import { dataClient } from "../../data-client";
 import type { Env } from "../../env.js";
-import { ACCOUNT_BANNED_MESSAGE, jsonError } from "../errors.js";
+import { ACCOUNT_BANNED_MESSAGE, jsonError } from "../helpers.js";
 
 export const companionRoutes = new Hono<{ Bindings: Env }>();
 

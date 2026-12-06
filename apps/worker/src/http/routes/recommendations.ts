@@ -3,8 +3,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { dataClient } from "../../data-client.js";
 import type { Env } from "../../env";
-import { ACCOUNT_BANNED_MESSAGE, jsonError } from "../errors.js";
-import { sessionToken } from "../session.js";
+import { ACCOUNT_BANNED_MESSAGE, jsonError, sessionToken } from "../helpers.js";
 
 export const recommendationRoutes = new Hono<{ Bindings: Env }>();
 

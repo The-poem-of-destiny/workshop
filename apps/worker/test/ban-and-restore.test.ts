@@ -2,7 +2,7 @@ import { env, SELF } from "cloudflare:test";
 import { CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import type { DataEnv } from "../src/data/env";
+import type { DataEnv } from "../src/data/storage-guard";
 import { applySchema } from "./support/schema";
 import { splitSql } from "./support/sql";
 

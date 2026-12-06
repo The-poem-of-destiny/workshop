@@ -1,8 +1,8 @@
+import { ifMatchVersion } from "@workshop/domain";
 import type { Hono } from "hono";
 import { dataClient } from "../../data-client.js";
 import type { Env } from "../../env.js";
-import { ACCOUNT_BANNED_MESSAGE, jsonError, versionConflict } from "../errors.js";
-import { ifMatchVersion } from "../if-match.js";
+import { ACCOUNT_BANNED_MESSAGE, jsonError, versionConflict } from "../helpers.js";
 import { authorGuildRequired, POLICY_REQUIRED_MESSAGE, sessionOrError } from "./authoring-request.js";
 
 export function registerAuthoringGalleryRoutes(authoringRoutes: Hono<{ Bindings: Env }>) {

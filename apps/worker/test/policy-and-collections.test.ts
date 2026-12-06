@@ -4,8 +4,8 @@ import type { AuthorCollectionListResponse } from "@workshop/contracts";
 import { COLLECTION_LIMITS, CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { app } from "../src/app";
-import { authorSetProjectCollections } from "../src/data/collection-operations";
-import type { DataEnv } from "../src/data/env";
+import { authorSetProjectCollections } from "../src/data/authoring-operations";
+import type { DataEnv } from "../src/data/storage-guard";
 import { applySchema } from "./support/schema";
 
 const bindings = env as unknown as DataEnv;

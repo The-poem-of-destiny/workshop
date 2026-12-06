@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { dataClient } from "../../data-client";
 import type { Env } from "../../env";
-import { ACCOUNT_BANNED_MESSAGE, jsonError } from "../errors.js";
+import { ACCOUNT_BANNED_MESSAGE, jsonError } from "../helpers.js";
 
 export const siteRoutes = new Hono<{ Bindings: Env }>();
 siteRoutes.post("/banner", (c) => dataClient(c.executionCtx).fetch(c.req.raw));

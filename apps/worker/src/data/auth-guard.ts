@@ -1,5 +1,5 @@
 import { type AuthenticatedSession, getSessionByToken } from "../storage/sessions.js";
-import type { DataEnv } from "./env.js";
+import type { DataEnv } from "./storage-guard.js";
 
 export type PolicySessionGuard =
   | { kind: "ok"; session: AuthenticatedSession }

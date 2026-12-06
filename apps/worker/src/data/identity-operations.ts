@@ -7,7 +7,7 @@ import * as interactions from "../storage/interactions.js";
 import type { NewOAuthFlow } from "../storage/oauth.js";
 import * as oauth from "../storage/oauth.js";
 import { consumeTurnstilePass, getSessionByToken, grantTurnstilePass } from "../storage/sessions.js";
-import type { DataEnv } from "./env";
+import type { DataEnv } from "./storage-guard";
 
 export async function identityCreateFlow(env: DataEnv, flow: NewOAuthFlow) {
   await oauth.insertOAuthFlow(env.DB, flow);

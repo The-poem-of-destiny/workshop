@@ -1,7 +1,6 @@
 import type { Context } from "hono";
 import type { Env } from "../../env.js";
-import { ACCOUNT_BANNED_MESSAGE, jsonError } from "../errors.js";
-import { requireSession } from "../session.js";
+import { ACCOUNT_BANNED_MESSAGE, jsonError, requireSession } from "../helpers.js";
 
 export const POLICY_REQUIRED_MESSAGE = "请先阅读并同意工坊使用政策并完成准入问答";
 export const AUTHOR_GUILD_REQUIRED_MESSAGE =

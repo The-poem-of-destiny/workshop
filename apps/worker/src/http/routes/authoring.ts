@@ -5,7 +5,7 @@ import {
   submitProjectSchema,
   visibilityUpdateSchema,
 } from "@workshop/contracts";
-import { inspectProjectMetadata, normalizeDiscordThreadUrl } from "@workshop/domain";
+import { ifMatchVersion, inspectProjectMetadata, normalizeDiscordThreadUrl } from "@workshop/domain";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import type { PrevalidatedContent } from "../../data/contracts.js";
@@ -13,8 +13,7 @@ import { dataClient } from "../../data-client.js";
 import type { Env } from "../../env";
 import { enqueueSubmission } from "../../scheduler.js";
 import { isMaintenanceUnavailableError } from "../../write-barrier.js";
-import { ACCOUNT_BANNED_MESSAGE, jsonError, versionConflict } from "../errors.js";
-import { ifMatchVersion } from "../if-match.js";
+import { ACCOUNT_BANNED_MESSAGE, jsonError, versionConflict } from "../helpers.js";
 import { registerAuthoringGalleryRoutes } from "./authoring-gallery.js";
 import { authorGuildRequired, POLICY_REQUIRED_MESSAGE, sessionOrError } from "./authoring-request.js";
 

@@ -23,8 +23,8 @@ import {
   readBannerState,
 } from "../storage/home.js";
 import { getSessionByToken } from "../storage/sessions.js";
-import type { DataEnv } from "./env.js";
 import { withdrawPublicBanner } from "./public-banner.js";
+import type { DataEnv } from "./storage-guard.js";
 
 async function requireRole(env: DataEnv, authorization: string | null | undefined, ownerOnly: boolean) {
   const session = authorization?.startsWith("Bearer ")

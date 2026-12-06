@@ -2,8 +2,8 @@ import { app, applicationRequestSettled } from "./app";
 import { canonicalPublicRequest } from "./cache/public-cache";
 import { fetchPublic } from "./data-client";
 import type { Env } from "./env";
+import { isReadOnlyRequest } from "./http/helpers";
 import { publicResponse } from "./http/public-response";
-import { isReadOnlyRequest } from "./http/read-only-request";
 import { isStorageQuotaError, quotaExceededMessage } from "./quota-error";
 import { runScheduled } from "./scheduler";
 import {

@@ -15,7 +15,7 @@ A browser script running inside SillyTavern. It opens the Workshop site in an if
 | Translate content into host worldbook/regex/pack-slot representations | [`src/host-projection.ts`](src/host-projection.ts), [`src/regex-host.ts`](src/regex-host.ts), [`src/pack-host.ts`](src/pack-host.ts) |
 | Bundle generation and channel publication | [`scripts/build.mjs`](scripts/build.mjs), [`scripts/publish.mjs`](scripts/publish.mjs) |
 
-Shared installation types are defined in [`packages/contracts/src/install.ts`](../../packages/contracts/src/install.ts). Client artifact serving and backend client endpoints are in the Worker's [`client.ts`](../worker/src/http/routes/client.ts) and [`client-api.ts`](../worker/src/http/routes/client-api.ts), separate from host-side mutations here.
+Shared installation types are defined in [`packages/contracts/src/install.ts`](../../packages/contracts/src/install.ts). Client artifact serving and backend client endpoints are in the Worker's [`client-api.ts`](../worker/src/http/routes/client-api.ts), separate from host-side mutations here.
 
 The [host protocol reference](../../docs/reference/host-protocol.md) covers message and failure semantics; the [user guide](../../docs/guides/using-workshop.md) covers installation and author/reviewer workflows.
 

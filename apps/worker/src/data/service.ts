@@ -1,22 +1,23 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { findDueContentSubmissions } from "../storage/content-reviews";
+import { observeCleanupCandidates } from "../storage/recommendation-batches";
+import { runRecommendationSchedule } from "../storage/recommendation-schedule";
+import { FIXED_TRAFFIC_PROFILE } from "../traffic-profile";
 import * as admin from "./admin-operations";
 import { authoringFilesFetch } from "./authoring-files";
 import * as authoring from "./authoring-operations";
-import * as collections from "./collection-operations";
 import * as content from "./content-operations";
 import type { RunTarget } from "./contracts";
 import { distributionImage } from "./distribution-images";
 import * as distribution from "./distribution-operations";
 import { distributionBannerUpload, distributionClientAsset } from "./distribution-streams";
 import { download } from "./download";
-import type { DataEnv } from "./env";
 import * as identity from "./identity-operations";
 import * as projects from "./project-operations";
 import { replicatePublicBanner } from "./public-banner";
 import { replicatePublicCover, withdrawPublicCover } from "./public-covers";
 import { replicatePublicGallery } from "./public-gallery";
-import { buildScheduledRecommendationBatch, cleanupScheduledData, findDueSubmissions } from "./scheduled";
-import { guardedStorageEnv } from "./storage-guard";
+import { type DataEnv, guardedStorageEnv } from "./storage-guard";
 
 type OperationArgs<T extends unknown[]> = T extends [unknown, ...infer Args] ? Args : never;
 
@@ -99,24 +100,24 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
     return distribution.distributionCommunityInviteUrl(this.guardedEnv);
   }
 
-  authorListCollections(...args: OperationArgs<Parameters<typeof collections.authorListCollections>>) {
-    return collections.authorListCollections(this.guardedEnv, ...args);
+  authorListCollections(...args: OperationArgs<Parameters<typeof authoring.authorListCollections>>) {
+    return authoring.authorListCollections(this.guardedEnv, ...args);
   }
 
-  authorCreateCollection(...args: OperationArgs<Parameters<typeof collections.authorCreateCollection>>) {
-    return collections.authorCreateCollection(this.guardedEnv, ...args);
+  authorCreateCollection(...args: OperationArgs<Parameters<typeof authoring.authorCreateCollection>>) {
+    return authoring.authorCreateCollection(this.guardedEnv, ...args);
   }
 
-  authorPatchCollection(...args: OperationArgs<Parameters<typeof collections.authorPatchCollection>>) {
-    return collections.authorPatchCollection(this.guardedEnv, ...args);
+  authorPatchCollection(...args: OperationArgs<Parameters<typeof authoring.authorPatchCollection>>) {
+    return authoring.authorPatchCollection(this.guardedEnv, ...args);
   }
 
-  authorDeleteCollection(...args: OperationArgs<Parameters<typeof collections.authorDeleteCollection>>) {
-    return collections.authorDeleteCollection(this.guardedEnv, ...args);
+  authorDeleteCollection(...args: OperationArgs<Parameters<typeof authoring.authorDeleteCollection>>) {
+    return authoring.authorDeleteCollection(this.guardedEnv, ...args);
   }
 
-  authorSetProjectCollections(...args: OperationArgs<Parameters<typeof collections.authorSetProjectCollections>>) {
-    return collections.authorSetProjectCollections(this.guardedEnv, ...args);
+  authorSetProjectCollections(...args: OperationArgs<Parameters<typeof authoring.authorSetProjectCollections>>) {
+    return authoring.authorSetProjectCollections(this.guardedEnv, ...args);
   }
 
   distributionCompanion(...args: OperationArgs<Parameters<typeof distribution.distributionCompanion>>) {
@@ -357,14 +358,19 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
   }
 
   async buildScheduledRecommendationBatch(scheduledTime: number): Promise<void> {
-    await buildScheduledRecommendationBatch(this.guardedEnv.DB, scheduledTime, this.env.RECOMMENDATION_POLICY);
+    await runRecommendationSchedule(
+      this.guardedEnv.DB,
+      scheduledTime,
+      FIXED_TRAFFIC_PROFILE,
+      this.env.RECOMMENDATION_POLICY,
+    );
   }
 
   async cleanupScheduledData(scheduledTime: number) {
-    return cleanupScheduledData(this.guardedEnv.DB, scheduledTime);
+    return observeCleanupCandidates(this.guardedEnv.DB, scheduledTime);
   }
 
   async findDueSubmissions(scheduledTime: number): Promise<string[]> {
-    return findDueSubmissions(this.guardedEnv.DB, scheduledTime);
+    return findDueContentSubmissions(this.guardedEnv.DB, scheduledTime);
   }
 }

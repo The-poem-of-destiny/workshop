@@ -7,7 +7,7 @@ import {
 } from "@workshop/contracts";
 import { CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { DataEnv } from "../src/data/env";
+import type { DataEnv } from "../src/data/storage-guard";
 
 import { listAuthorProjects } from "../src/storage/authoring";
 import { upsertStreamedAsset } from "../src/storage/authoring-assets";

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeAll, beforeEach, expect, it } from "vitest";
-import type { DataEnv } from "../src/data/env";
+import type { DataEnv } from "../src/data/storage-guard";
 import { loadEstimatedOpportunities } from "../src/storage/recommendation-opportunities";
 import { applySchema } from "./support/schema";
 
