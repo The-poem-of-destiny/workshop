@@ -7,9 +7,12 @@ import {
   siteSettingsSchema,
 } from "@workshop/contracts";
 import { parseDiscordInviteUrl } from "@workshop/domain";
-import { updateAdminSite } from "../storage/admin-site.js";
-import { getClientChannel, verifyClientBuildToken } from "../storage/client.js";
-import { getCompanionVersion, publishCompanionVersion } from "../storage/companion.js";
+import {
+  getClientChannel,
+  getCompanionVersion,
+  publishCompanionVersion,
+  verifyClientBuildToken,
+} from "../storage/distribution.js";
 import {
   type BannerState,
   bannerSourceKey,
@@ -21,9 +24,10 @@ import {
   publicBannerPrefix,
   publicBannerUrl,
   readBannerState,
+  updateAdminSite,
 } from "../storage/home.js";
 import { getSessionByToken } from "../storage/sessions.js";
-import { withdrawPublicBanner } from "./public-banner.js";
+import { withdrawPublicBanner } from "./public-images.js";
 import type { DataEnv } from "./storage-guard.js";
 
 async function requireRole(env: DataEnv, authorization: string | null | undefined, ownerOnly: boolean) {

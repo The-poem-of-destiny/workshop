@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { expect, it } from "vitest";
-import { replicatePublicGallery, withdrawPublicGallery } from "../src/data/public-gallery";
+import { replicatePublicGallery, withdrawPublicGallery } from "../src/data/public-images";
 import { sha256Hex } from "../src/storage/identity";
 import { getPublishedProject } from "../src/storage/projects";
 import { applySchema } from "./support/schema";

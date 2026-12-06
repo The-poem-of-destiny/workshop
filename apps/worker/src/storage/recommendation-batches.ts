@@ -4,14 +4,47 @@ import {
   recommendationBatchResultSchema,
 } from "@workshop/contracts";
 import {
+  deriveOpportunityWindows,
   discordAvatarUrl,
   type RecommendationCandidate,
   selectRecommendations,
   type TrafficProfile,
 } from "@workshop/domain";
+import { z } from "zod";
 import { getPublishedProjectsByIds } from "./projects.js";
 import { loadEstimatedOpportunities } from "./recommendation-opportunities";
-import { recommendationPolicy } from "./recommendation-policy";
+
+const budgetSchema = z
+  .object({
+    recommended: z.number().nonnegative().default(0),
+    verified: z.number().nonnegative(),
+    hot: z.number().nonnegative(),
+    new: z.number().nonnegative(),
+    underexposed: z.number().nonnegative(),
+  })
+  .strict()
+  .refine((value) => {
+    const sum = Object.values(value).reduce((a, b) => a + b, 0);
+    return Number.isFinite(sum) && sum > 0;
+  });
+const policySchema = z
+  .object({
+    temperature: z.number().min(0.1).max(4).default(0.7),
+    authorCap: z.number().int().min(1).max(24).default(2),
+    discoveryLimit: z.number().int().min(1).max(24).default(15),
+    budget: budgetSchema.default({ recommended: 4, verified: 3, hot: 3, new: 2, underexposed: 3 }),
+  })
+  .strict();
+
+/** Invalid operator configuration fails the batch instead of silently changing scoring. */
+function recommendationPolicy(raw?: string) {
+  return policySchema.parse(raw ? JSON.parse(raw) : {});
+}
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const STALE_BUILD_MS = 10 * 60_000;
+const MAX_ATTEMPTS = 3;
 
 const DAY_MS = 86_400_000;
 
@@ -359,4 +392,43 @@ export async function observeCleanupCandidates(db: D1Database, referenceTime: nu
     orphanAssetRows: row?.orphan_asset_rows ?? 0,
     oldestPendingAt: row?.oldest_pending_at ?? null,
   };
+}
+
+export async function runRecommendationSchedule(
+  db: D1Database,
+  timestamp: number,
+  trafficProfile: TrafficProfile,
+  configuration?: string,
+): Promise<void> {
+  if (!Number.isFinite(timestamp)) throw new Error("Invalid recommendation schedule time");
+  const windows = deriveOpportunityWindows(trafficProfile);
+  const dayStart = Math.floor(timestamp / DAY) * DAY;
+  const hour = (timestamp - dayStart) / HOUR;
+  const window = windows.find((item) => item.startHour <= hour && hour < item.endHour);
+  if (!window) throw new Error("Recommendation traffic profile has no current window");
+  const slots = [
+    { start: dayStart + window.startHour * HOUR, end: dayStart + window.endHour * HOUR },
+    (() => {
+      const nextStart = dayStart + window.endHour * HOUR;
+      const nextWindow = windows.find((item) => item.startHour === window.endHour % 24);
+      if (!nextWindow) throw new Error("Recommendation traffic profile has no next window");
+      return { start: nextStart, end: nextStart + (nextWindow.endHour - nextWindow.startHour) * HOUR };
+    })(),
+  ];
+  for (const slot of slots) {
+    const scheduledAt = new Date(slot.start).toISOString();
+    // A slot's scheduled time is not a safe lease: retries can begin long after it.
+    await db
+      .prepare(`UPDATE recommendation_batches SET status='failed',error='Interrupted batch build'
+      WHERE kind='discovery' AND scheduled_at=? AND status='building' AND started_at IS NOT NULL AND started_at<=?`)
+      .bind(scheduledAt, new Date(Date.now() - STALE_BUILD_MS).toISOString())
+      .run();
+    const attempts = await db
+      .prepare(`SELECT COUNT(*) AS count, MAX(CASE WHEN status='complete' THEN 1 ELSE 0 END) AS complete
+      FROM recommendation_batches WHERE kind='discovery' AND scheduled_at=?`)
+      .bind(scheduledAt)
+      .first<{ count: number; complete: number | null }>();
+    if ((attempts?.count ?? 0) >= MAX_ATTEMPTS || attempts?.complete) continue;
+    await buildRecommendationBatch(db, timestamp, configuration, slot, trafficProfile);
+  }
 }

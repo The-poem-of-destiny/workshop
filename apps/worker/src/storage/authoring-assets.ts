@@ -7,9 +7,8 @@ import {
   validateProjectContentPresence,
 } from "@workshop/domain";
 import { z } from "zod";
-import { assetKey, sha256Hex } from "./asset-helpers.js";
 import { getWorkingVersion, versionValues } from "./authoring-model.js";
-import { addVersion, type VersionAssetInput } from "./authoring-versions.js";
+import { addVersion, assetKey, sha256Hex, type VersionAssetInput } from "./authoring-versions.js";
 
 export interface UploadResult {
   kind: "worldbook" | "regex" | "start" | "cover";

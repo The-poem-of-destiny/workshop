@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { DataEnv } from "../src/data/storage-guard";
 import { setLike, unsetLike } from "../src/storage/interactions";
 import { isValidProjectListCursor, listPublishedProjects } from "../src/storage/projects";
-import { hashSessionToken } from "../src/storage/session-hash";
+import { hashSessionToken } from "../src/storage/sessions";
 import { applySchema } from "./support/schema";
 
 const bindings = env as unknown as DataEnv;
