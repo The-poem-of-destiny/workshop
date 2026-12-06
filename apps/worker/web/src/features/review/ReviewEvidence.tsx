@@ -1,3 +1,4 @@
+import { Markdown } from "../../lib/markdown";
 import { CheckReportSection } from "./CheckReportView";
 import { gateLabels } from "./check-report";
 import { ReviewDiff } from "./ReviewDiff";
@@ -90,10 +91,14 @@ export function ReviewEvidence({
               {detail.version.changelog ? (
                 <div className="review-changelog-box">
                   <strong className="review-changelog-title">更新日志</strong>
-                  <p>{detail.version.changelog}</p>
+                  <Markdown text={detail.version.changelog} className="review-description-md" />
                 </div>
               ) : null}
-              <p className="review-description">{detail.version.description || "未提供项目描述。"}</p>
+              {detail.version.description ? (
+                <Markdown text={detail.version.description} className="review-description-md" />
+              ) : (
+                <p className="review-description">未提供项目描述。</p>
+              )}
             </div>
             <div className="review-submission-id">
               <span>提交编号</span>

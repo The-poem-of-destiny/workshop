@@ -46,7 +46,9 @@ export function ProjectDraftMetadata({
         </div>
         <div className="form-grid">
           <label htmlFor="title-field">
-            标题<span aria-hidden="true">（必填）</span>
+            <span>
+              标题<span aria-hidden="true">（必填）</span>
+            </span>
             <Input
               id="title-field"
               disabled={disabled}

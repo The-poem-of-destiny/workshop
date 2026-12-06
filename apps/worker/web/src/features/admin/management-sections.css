@@ -1,5 +1,5 @@
 .admin-tools {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
 }
 .member-row {
   display: flex;
@@ -222,9 +222,6 @@
 
 .management-sections > .panel {
   box-shadow: none;
-}
-.admin-tools > .panel:first-child {
-  grid-row: span 2;
 }
 
 .management-sections .audit-event pre {
