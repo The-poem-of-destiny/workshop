@@ -55,8 +55,7 @@
         "packages/**/src/**/*.{ts,js,mjs}",
         "tools/**/*.mjs",
         "!**/*.{test,spec}.{ts,js,mjs}",
-        "!tools/**/test*.mjs",
-        "!tools/e2e-local.mjs"
+        "!tools/**/test*.mjs"
       ],
       "linter": {
         "rules": {
