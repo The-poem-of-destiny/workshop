@@ -1,0 +1,200 @@
+import { assert, sleep, tokens } from "./harness.mjs";
+
+async function checkOwnerAdminTools(ctx) {
+  const { base, browser, observePage, screenshot, check } = ctx;
+
+  await check("browser owner admin tools", async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.owner);
+    const page = await context.newPage();
+    await observePage(page);
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "管理", exact: true }).click();
+    const management = page.getByRole("navigation", { name: "管理任务" });
+    await management.getByRole("button", { name: /站点设置/ }).click();
+    await page
+      .getByRole("button", { name: "保存站点设置", exact: true })
+      .waitFor({ state: "visible", timeout: 10_000 });
+    await screenshot(page, "admin-tools");
+    await page.getByRole("button", { name: "保存站点设置", exact: true }).click();
+    const [save] = await Promise.all([
+      page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/v1/site" && response.request().method() === "PUT",
+      ),
+      page.getByRole("button", { name: "确认执行", exact: true }).click(),
+    ]);
+    assert(save.ok(), `site save ${save.status()}: ${await save.text()}`);
+    await page.getByRole("button", { name: "← 工具索引", exact: true }).click();
+    await management.getByRole("button", { name: /成员权限/ }).click();
+    await page.getByRole("heading", { name: "成员权限", exact: true }).waitFor({ state: "visible" });
+    await screenshot(page, "admin-members");
+    await page.getByRole("button", { name: "← 工具索引", exact: true }).click();
+    await management.getByRole("button", { name: /项目索引/ }).click();
+    const indexedProject = page.locator(".project-list .member-row").filter({ hasText: "E2E Project" });
+    await indexedProject.waitFor({ state: "visible" });
+    assert(
+      (await indexedProject.locator(".status").textContent()).includes("角色（包含：内容扩展、玩法扩展）"),
+      "admin index separates primary and included types",
+    );
+    await screenshot(page, "admin-project-taxonomy");
+    await page.getByRole("button", { name: "← 工具索引", exact: true }).click();
+    await management.getByRole("button", { name: /审计日志/ }).click();
+    await page.getByRole("heading", { name: "审计日志", exact: true }).first().waitFor({ state: "visible" });
+    await screenshot(page, "admin-audit");
+    await context.close();
+  });
+}
+
+async function checkAdminApproves(ctx, state) {
+  const { base, browser, observePage, api, screenshot, check } = ctx;
+  const { approveProjectId } = state;
+
+  await check("browser admin approves with reason", async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.owner);
+    const page = await context.newPage();
+    await observePage(page);
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "审核台", exact: true }).click();
+    await page.getByRole("searchbox", { name: "搜索当前队列", exact: true }).fill("E2E Approve");
+    const item = page.getByTestId("review-queue-item").filter({ hasText: "E2E Approve" }).first();
+    await item.waitFor({ state: "visible", timeout: 15_000 });
+    await item.focus();
+    const opener = await item.elementHandle();
+    await item.press("Enter");
+    const task = page.getByRole("dialog", { name: /^审核 · E2E Approve ·/ });
+    await task.getByRole("button", { name: "返回队列", exact: true }).waitFor({ state: "visible" });
+    await task.getByRole("button", { name: "返回队列", exact: true }).click();
+    await task.waitFor({ state: "hidden" });
+    await page.waitForFunction((element) => element.isConnected && document.activeElement === element, opener);
+    await item.press("Enter");
+    await task.getByRole("button", { name: "返回队列", exact: true }).waitFor({ state: "visible" });
+    const taxonomyFacts = (await task.locator(".review-facts").textContent()).replace(/\s+/g, "");
+    assert(taxonomyFacts.includes("主要分类内容扩展"), "review displays the frozen primary classification");
+    assert(taxonomyFacts.includes("包含类型角色、玩法扩展"), "review displays frozen included types");
+    assert(
+      taxonomyFacts.includes("普通标签单次事件、人类、cbz"),
+      "review retains full ordinary tags and stored abbreviations",
+    );
+    await screenshot(page, "review-detail");
+    await task.getByTestId("review-approve").click();
+    await page.locator(".review-reason textarea").fill("e2e approval reason");
+    const [review] = await Promise.all([
+      page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          /\/api\/v1\/admin\/submissions\/[^/]+\/review$/.test(url.pathname) && response.request().method() === "POST"
+        );
+      }),
+      page.getByRole("button", { name: /^确认(人工)?批准$/ }).click(),
+    ]);
+    assert(review.ok(), `approve ${review.status()}: ${await review.text()}`);
+    await page
+      .getByTestId("review-queue-item")
+      .filter({ hasText: "E2E Approve" })
+      .waitFor({ state: "hidden", timeout: 10_000 });
+    await task.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement?.id === "review-queue-search");
+    let detail;
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      detail = await api(`/api/v1/projects/${approveProjectId}`);
+      if (detail.response.status === 200) break;
+      await sleep(250);
+    }
+    assert(detail?.response.status === 200, `approved project public: ${detail?.response.status}`);
+    await context.close();
+  });
+}
+
+async function checkAdminRejects(ctx, state) {
+  const { base, browser, observePage, api, check } = ctx;
+  const { pendingId } = state;
+
+  await check("browser admin queue rejects without reason", async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.owner);
+    const page = await context.newPage();
+    await observePage(page);
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "审核台", exact: true }).click();
+    const item = page.getByTestId("review-queue-item").filter({ hasText: "E2E Pending" }).first();
+    await item.waitFor({ state: "visible", timeout: 15_000 });
+    await item.click();
+    const task = page.getByRole("dialog", { name: /^审核 · E2E Pending ·/ });
+    await task.getByTestId("review-reject").click();
+    const rejectConfirm = page.getByRole("button", { name: /^确认拒绝$/ });
+    await rejectConfirm.waitFor({ state: "visible", timeout: 10_000 });
+    assert(
+      (await rejectConfirm.isDisabled()) &&
+        (await page.getByTestId("review-queue-item").filter({ hasText: "E2E Pending" }).count()) > 0,
+      "reject without a reason keeps the submission queued",
+    );
+    await page.locator(".review-reason textarea").fill("e2e rejection reason");
+    assert(await rejectConfirm.isEnabled(), "reject reason enables confirmation");
+    const [review] = await Promise.all([
+      page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          /\/api\/v1\/admin\/submissions\/[^/]+\/review$/.test(url.pathname) && response.request().method() === "POST"
+        );
+      }),
+      rejectConfirm.click(),
+    ]);
+    assert(review.ok(), `reject ${review.status()}: ${await review.text()}`);
+    await page
+      .getByTestId("review-queue-item")
+      .filter({ hasText: "E2E Pending" })
+      .waitFor({ state: "hidden", timeout: 10_000 });
+    let entry;
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      const mine = await api("/api/v1/me/projects", {}, tokens.author);
+      assert(mine.response.status === 200, `my projects ${mine.response.status}`);
+      entry = JSON.parse(mine.body).items.find((item) => item.project.id === pendingId);
+      if (entry?.latestSubmission?.status === "rejected") break;
+      await sleep(250);
+    }
+    assert(entry?.latestSubmission?.status === "rejected", `rejected: ${JSON.stringify(entry?.latestSubmission)}`);
+    assert((entry?.latestSubmission?.reason ?? "").includes("e2e rejection reason"), "rejection reason persisted");
+    await context.close();
+  });
+}
+
+export async function runAdminReviewChecks(ctx, state) {
+  await checkOwnerAdminTools(ctx);
+  await checkAdminApproves(ctx, state);
+  await checkAdminRejects(ctx, state);
+}
+
+export async function runPolicyGateCheck(ctx) {
+  const { base, browser, observePage, check } = ctx;
+
+  await check("browser policy gate enforces guest mode until 3-question quiz passes", async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.unaccepted);
+    const page = await context.newPage();
+    await observePage(page);
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    const policyDialog = page.getByRole("dialog", { name: "创意工坊使用政策与须知", exact: true });
+    await policyDialog.waitFor({ state: "visible", timeout: 10_000 });
+    assert(
+      (await page.getByRole("button", { name: "我的项目", exact: true }).count()) === 0,
+      "unaccepted user has no authenticated workspace nav",
+    );
+    await policyDialog.getByRole("button", { name: "暂以游客身份浏览", exact: true }).click();
+    await policyDialog.waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: "立即完成确认", exact: true }).click();
+    await policyDialog.waitFor({ state: "visible" });
+    await policyDialog.locator('input[type="checkbox"]').check();
+    await policyDialog.locator('input[name="policy-q-issue-handling"][value="contact-author"]').check();
+    await policyDialog.locator('input[name="policy-q-content-liability"][value="author-responsible"]').check();
+    await policyDialog.locator('input[name="policy-q-install-behavior"][value="append-and-backup"]').check();
+    const [acceptedAttempt] = await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/me/policy-acceptance"),
+      policyDialog.getByRole("button", { name: "提交并启用账号", exact: true }).click(),
+    ]);
+    assert(acceptedAttempt.ok(), `valid quiz accepted ${acceptedAttempt.status()}`);
+    await policyDialog.waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: "我的项目", exact: true }).waitFor({ state: "visible" });
+    await context.close();
+  });
+}

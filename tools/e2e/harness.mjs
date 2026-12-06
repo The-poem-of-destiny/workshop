@@ -1,0 +1,276 @@
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const workerDir = path.join(root, "apps/worker");
+
+export const tokens = {
+  author: "e2e-author-token",
+  owner: "e2e-owner-token",
+  member: "e2e-member-token",
+  unaccepted: "e2e-unaccepted-token",
+};
+
+const policyVersion = /CURRENT_POLICY_VERSION = "([^"]+)"/.exec(
+  readFileSync(path.join(root, "packages/domain/src/policy.ts"), "utf8"),
+)?.[1];
+if (!policyVersion) throw new Error("Missing CURRENT_POLICY_VERSION in packages/domain/src/policy.ts");
+
+export const taxonomyTags = [
+  "人类",
+  "冒险者",
+  "温柔",
+  "合集",
+  "工具脚本",
+  "e2e-a",
+  "e2e-b",
+  "地区与城市",
+  "战斗",
+  "单次事件",
+  "冒险者公会",
+  "帝国",
+  "白发红瞳",
+  "cbz",
+  "hnh",
+  "1011",
+  "轻型",
+  "中型",
+  "大型",
+  "e2e-tail",
+];
+
+export const hash = (value) => createHash("sha256").update(value).digest("hex");
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+export function chromiumExecutable() {
+  const configured = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+  if (configured) return configured;
+  const cache = path.join(os.homedir(), ".cache", "ms-playwright");
+  if (!existsSync(cache)) return null;
+  for (const name of readdirSync(cache)
+    .filter((value) => value.startsWith("chromium-"))
+    .sort()
+    .reverse()) {
+    for (const candidate of ["chrome-linux64/chrome", "chrome-linux/chrome"]) {
+      const full = path.join(cache, name, candidate);
+      if (existsSync(full)) return full;
+    }
+  }
+  return null;
+}
+
+function buildSeedSql() {
+  return `
+    DELETE FROM download_daily_stats WHERE user_id IN ('e2e-author','e2e-owner','e2e-member');
+    DELETE FROM manual_reviews WHERE submission_id IN (SELECT id FROM submissions WHERE submitted_by IN ('e2e-author','e2e-owner'));
+    DELETE FROM automated_reviews WHERE submission_id IN (SELECT id FROM submissions WHERE submitted_by IN ('e2e-author','e2e-owner'));
+    DELETE FROM submissions WHERE submitted_by IN ('e2e-author','e2e-owner');
+    DELETE FROM project_experience_notes WHERE project_id IN (SELECT id FROM projects WHERE author_id = 'e2e-author');
+    DELETE FROM project_unversioned_notes WHERE project_id IN (SELECT id FROM projects WHERE author_id = 'e2e-author');
+    DELETE FROM collection_projects WHERE collection_id IN (SELECT id FROM collections WHERE author_id IN ('e2e-author','e2e-owner','e2e-member'));
+    DELETE FROM collections WHERE author_id IN ('e2e-author','e2e-owner','e2e-member');
+    DELETE FROM assets WHERE project_id IN (SELECT id FROM projects WHERE author_id = 'e2e-author');
+    DELETE FROM project_versions WHERE project_id IN (SELECT id FROM projects WHERE author_id = 'e2e-author');
+    DELETE FROM projects WHERE author_id = 'e2e-author';
+    DELETE FROM sessions WHERE user_id IN ('e2e-author','e2e-owner','e2e-member','e2e-unaccepted');
+    DELETE FROM audit_events WHERE actor_id IN ('e2e-author','e2e-owner','e2e-member','e2e-unaccepted');
+    DELETE FROM users WHERE id IN ('e2e-author','e2e-owner','e2e-member','e2e-unaccepted');
+    INSERT INTO users (id, username, global_name, role, in_home_guild, policy_accepted_version, policy_accepted_at) VALUES ('e2e-author','e2e-author','E2E Author','member',1,'${policyVersion}','2026-11-18T00:00:00.000Z');
+    INSERT INTO users (id, username, global_name, role, in_home_guild, policy_accepted_version, policy_accepted_at) VALUES ('e2e-owner','e2e-owner','E2E Owner','owner',1,'${policyVersion}','2026-11-18T00:00:00.000Z');
+    INSERT INTO users (id, username, global_name, role, in_home_guild, policy_accepted_version, policy_accepted_at) VALUES ('e2e-member','e2e-member','E2E Member','member',1,'${policyVersion}','2026-11-18T00:00:00.000Z');
+    INSERT INTO users (id, username, global_name, role, in_home_guild, policy_accepted_version, policy_accepted_at) VALUES ('e2e-unaccepted','e2e-unaccepted','E2E Unaccepted','member',0,NULL,NULL);
+    INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('${hash(tokens.author)}','e2e-author','2099-01-01T00:00:00.000Z');
+    INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('${hash(tokens.owner)}','e2e-owner','2099-01-01T00:00:00.000Z');
+    INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('${hash(tokens.member)}','e2e-member','2099-01-01T00:00:00.000Z');
+    INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('${hash(tokens.unaccepted)}','e2e-unaccepted','2099-01-01T00:00:00.000Z');
+  `;
+}
+
+export function createHarness() {
+  const port = Number(process.env.E2E_PORT ?? 8812);
+  const host = process.env.E2E_HOST ?? "127.0.0.1";
+  const base = `http://${host}:${port}`;
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "workshop-e2e-"));
+  // Keep D1/R2/DO state out of the default .wrangler directory so preview servers keep their own data.
+  const stateDir = process.env.E2E_STATE_DIR ?? mkdtempSync(path.join(os.tmpdir(), "workshop-e2e-state-"));
+  const ownsStateDir = !process.env.E2E_STATE_DIR;
+  const screenshotDir = process.env.E2E_SCREENSHOT_DIR ?? "";
+  const logFile = path.join(tmp, "wrangler.log");
+  const passed = [];
+  let server;
+
+  function wrangler(args, input) {
+    const result = spawnSync("pnpm", ["--filter", "@workshop/worker", "exec", "wrangler", ...args], {
+      cwd: root,
+      encoding: "utf8",
+      input,
+      env: { ...process.env, CI: "1" },
+    });
+    if (result.status !== 0) {
+      throw new Error(`wrangler ${args.join(" ")} failed\n${result.stdout}\n${result.stderr}`);
+    }
+    return result;
+  }
+
+  async function api(pathname, init = {}, token) {
+    const headers = new Headers(init.headers);
+    if (token) headers.set("authorization", `Bearer ${token}`);
+    const response = await fetch(`${base}${pathname}`, { ...init, headers });
+    return { response, body: await response.text() };
+  }
+
+  async function readHomeDiscovery() {
+    const { response, body } = await api("/api/v1/home");
+    assert(response.status === 200, `home ${response.status}: ${body}`);
+    const { discovery } = JSON.parse(body);
+    if (discovery?.ok !== true) throw new Error(`Home discovery section failed: ${JSON.stringify(discovery)}`);
+    return discovery.data;
+  }
+
+  async function screenshot(page, name) {
+    if (!screenshotDir) return;
+    mkdirSync(screenshotDir, { recursive: true });
+    await page.screenshot({ path: path.join(screenshotDir, `${name}.png`), fullPage: true });
+  }
+
+  async function waitForWorker() {
+    const deadline = Date.now() + 90_000;
+    while (Date.now() < deadline) {
+      try {
+        const response = await fetch(`${base}/api/v1/health`, { signal: AbortSignal.timeout(3_000) });
+        if (response.ok) return;
+      } catch {
+        // not listening yet
+      }
+      await sleep(500);
+    }
+    throw new Error("worker did not become ready");
+  }
+
+  async function start() {
+    wrangler(["d1", "migrations", "apply", "DB", "--local", "--persist-to", stateDir, "--config", "wrangler.jsonc"]);
+    const log = createWriteStream(logFile);
+    server = spawn(
+      process.execPath,
+      [
+        path.join(workerDir, "node_modules/wrangler/bin/wrangler.js"),
+        "dev",
+        "--local",
+        "--test-scheduled",
+        "--ip",
+        host,
+        "--config",
+        "wrangler.jsonc",
+        "--env",
+        "staging",
+        // Local R2 objects are not available through the hosted asset domain.
+        "--var",
+        "PUBLIC_ASSETS_BASE_URL:",
+        // Short public cache TTL keeps real cache-hit + TTL-expiry checks fast in E2E.
+        "--var",
+        "CACHE_TTL_PUBLIC_SECONDS:3",
+        "--port",
+        String(port),
+        "--persist-to",
+        stateDir,
+        "--log-level",
+        process.env.E2E_DEBUG ? "info" : "error",
+      ],
+      {
+        cwd: workerDir,
+        env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" },
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: true,
+      },
+    );
+    server.stdout.pipe(log);
+    server.stderr.pipe(log);
+    await waitForWorker();
+    wrangler(["d1", "execute", "DB", "--local", "--persist-to", stateDir, "--command", buildSeedSql()]);
+  }
+
+  function stop() {
+    if (server?.pid) {
+      try {
+        process.kill(-server.pid, "SIGTERM");
+      } catch {
+        /* already exited */
+      }
+    }
+    if (process.env.E2E_DEBUG) {
+      try {
+        console.error(readFileSync(logFile, "utf8"));
+      } catch {
+        /* no log */
+      }
+    }
+    rmSync(tmp, { recursive: true, force: true });
+    if (ownsStateDir) rmSync(stateDir, { recursive: true, force: true });
+  }
+
+  async function check(name, fn) {
+    await fn();
+    passed.push(name);
+    console.log(`ok ${passed.length} - ${name}`);
+  }
+
+  async function runWithBrowser(executablePath, fn) {
+    const browser = await chromium.launch({ headless: true, executablePath });
+    const browserDiagnostics = [];
+    async function observePage(page, { allowIntroSplash = false } = {}) {
+      if (!allowIntroSplash) {
+        await page.addInitScript(() => {
+          window.sessionStorage.setItem("workshop:intro-splash-seen:v2", "1");
+        });
+      }
+      page.on("pageerror", (error) => browserDiagnostics.push(`pageerror ${page.url()}: ${error.stack ?? error}`));
+      page.on("response", (response) => {
+        if (response.status() >= 400) browserDiagnostics.push(`HTTP ${response.status()} ${response.url()}`);
+      });
+      page.on("requestfailed", (req) =>
+        browserDiagnostics.push(`requestfailed ${req.url()}: ${req.failure()?.errorText}`),
+      );
+    }
+    try {
+      await fn({ ...harness, browser, observePage });
+    } catch (error) {
+      console.error(browserDiagnostics.join("\n"));
+      for (const context of browser.contexts()) {
+        for (const [index, page] of context.pages().entries()) {
+          console.error(
+            `Browser failure DOM ${page.url()}: ${((await page.locator("body").textContent()) ?? "").slice(0, 12_000)}`,
+          );
+          await screenshot(page, `failure-${index}`);
+        }
+      }
+      throw error;
+    } finally {
+      await browser.close();
+    }
+  }
+
+  const harness = {
+    base,
+    stateDir,
+    passed,
+    wrangler,
+    api,
+    readHomeDiscovery,
+    screenshot,
+    check,
+    start,
+    stop,
+    runWithBrowser,
+  };
+
+  return harness;
+}
