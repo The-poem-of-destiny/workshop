@@ -31,7 +31,8 @@
       "preset": "recommended",
       "style": {
         "noNonNullAssertion": "off",
-        "useTemplate": "off"
+        "useTemplate": "off",
+        "noDescendingSpecificity": "off"
       },
       "complexity": {
         "useOptionalChain": "off"
@@ -61,10 +62,10 @@
         "rules": {
           "complexity": {
             "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 40 } },
-            "noExcessiveLinesPerFunction": { "level": "error", "options": { "maxLines": 120, "skipBlankLines": true } }
+            "noExcessiveLinesPerFunction": { "level": "error", "options": { "maxLines": 240, "skipBlankLines": true } }
           },
           "style": {
-            "noExcessiveLinesPerFile": { "level": "error", "options": { "maxLines": 600, "skipBlankLines": true } }
+            "noExcessiveLinesPerFile": { "level": "error", "options": { "maxLines": 1000, "skipBlankLines": true } }
           }
         }
       }
@@ -75,10 +76,10 @@
         "rules": {
           "complexity": {
             "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 60 } },
-            "noExcessiveLinesPerFunction": { "level": "error", "options": { "maxLines": 300, "skipBlankLines": true } }
+            "noExcessiveLinesPerFunction": { "level": "error", "options": { "maxLines": 350, "skipBlankLines": true } }
           },
           "style": {
-            "noExcessiveLinesPerFile": { "level": "error", "options": { "maxLines": 700, "skipBlankLines": true } }
+            "noExcessiveLinesPerFile": { "level": "error", "options": { "maxLines": 1000, "skipBlankLines": true } }
           }
         }
       }

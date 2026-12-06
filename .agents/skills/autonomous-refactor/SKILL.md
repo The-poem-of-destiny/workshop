@@ -52,6 +52,14 @@ description: Use when an agent must independently plan, execute, verify, or resu
 - **不可逆操作要人**：生产部署、真实数据迁移、删旧 D1/R2、改 secrets、Cloudflare 资源变更。
 - **每片结束更新 `<TASK_DIR>/state.md`**；新会话只继承文件，不继承对话。
 
+### AI-Native 模块品味（防微文件与跳数膨胀）
+
+参见决策记录 [`ai-native-architecture-and-verification-convergence.md`](../../notes/implemented/ai-native-architecture-and-verification-convergence.md)：
+
+- **深模块优于微文件**：将内聚业务逻辑保留在单一 300–1,000 行文件中，不把 20–50 行私有逻辑强拆到碎文件或纯转发包装层；触及已有 1–50 行碎文件时可就地合并，不做无痛点的全仓大合并。
+- **控制跨文件跳数与显式组装**：坚持入口显式接线、纯数据 + 判别联合类型 + 边界解析（Parse, Don't Validate），不引入隐式 DI/反射魔法，不新建无意义的 `index.ts` 桶文件；同时尊重 `check-data-boundary.mjs` 的安全隔离边界。
+- **护栏注入修复指令**：新加架构检查报错须附带 `REMEDIATION:` 可执行修复动作，缩短 Agent 验证闭环。
+
 ### 长任务 harness（强制）
 
 长任务失败通常不是模型不够强，而是：想一把梭、过早宣布完成、没做端到端验证、没留下干净状态。

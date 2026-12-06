@@ -1629,7 +1629,6 @@ button.detail-badge:hover {
   margin: 0;
 }
 
-/* biome-ignore lint/style/noDescendingSpecificity: Rating labels live in the summary rail, outside the taxonomy strip; the included-types first-child label cannot be a rating-comment child. */
 .rating-comment > span {
   color: var(--muted);
   font-size: var(--fs-compact);

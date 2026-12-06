@@ -174,11 +174,15 @@ function walkFiles(dir, predicate, results = []) {
 }
 
 function checkToolTestsWired(checkScript) {
+  const runnerSource = existsSync("tools/run-check.mjs") ? read("tools/run-check.mjs") : "";
+  const combined = `${checkScript}\n${runnerSource}`;
   const testPattern = /^(?:test|test-.*)\.(?:py|mjs)$|\.(?:test|spec)\.mjs$/;
   for (const testFile of walkFiles("tools", (_rel, name) => testPattern.test(name))) {
     const escaped = testFile.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (!new RegExp(`(?:^|\\s)${escaped}(?:$|\\s)`).test(checkScript)) {
-      failures.push(`orphaned tools test not wired into package.json scripts.check: ${testFile}`);
+    if (!new RegExp(`(?:^|[\\s"'])${escaped}(?:$|[\\s"'])`).test(combined)) {
+      failures.push(
+        `orphaned tools test not wired into package.json scripts.check or tools/run-check.mjs: ${testFile}`,
+      );
     }
   }
 }
