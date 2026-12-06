@@ -579,30 +579,16 @@ export const ProjectCard = memo(function ProjectCard({
           <img src={project.coverUrl ?? undefined} alt="" loading="lazy" decoding="async" />
         </div>
       ) : null}
-      <div className="card-body">
-        <div className="card-title-row">
-          {layout === "list" && project.projectType ? (
-            <span className="project-type-tag list-inline-type" data-type={project.projectType}>
-              <ProjectTypeIcon type={project.projectType} className="project-type-icon" />
-              {project.projectType}
-            </span>
-          ) : null}
-          <h3>
-            <button className="card-title" type="button" onClick={open}>
-              {project.title}
-            </button>
-          </h3>
-          {layout === "list" && effectivePool ? (
-            <span className="list-pool-badge" data-pool={effectivePool}>
-              {POOL_LABELS[effectivePool]}
-            </span>
-          ) : null}
-          {layout === "list" && project.versionLabel ? (
-            <span className="list-version-pill">v{project.versionLabel.replace(/^v/i, "")}</span>
-          ) : null}
-        </div>
-        {layout === "cards" ? (
-          <>
+      {layout === "cards" ? (
+        <>
+          <div className="card-body">
+            <div className="card-title-row">
+              <h3>
+                <button className="card-title" type="button" onClick={open}>
+                  {project.title}
+                </button>
+              </h3>
+            </div>
             <div className="card-meta-row">
               {authorNode}
               <time
@@ -627,68 +613,88 @@ export const ProjectCard = memo(function ProjectCard({
                 <span key={tag}>{tag}</span>
               ))}
             </div>
-          </>
-        ) : (
-          <>
-            <p className="card-note list-note">{preview}</p>
-            <div className="card-meta-row list-meta-row">
-              {authorNode}
-              {cardTags.length > 0 ? (
-                <div className="tags list-inline-tags" title={[project.projectType, ...project.tags].join("、")}>
-                  {cardTags.map((tag) => (
-                    <span key={tag}>{tag}</span>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          </>
-        )}
-      </div>
-      <div className="card-footer">
-        <div className="card-signals">
-          {layout === "list" ? (
-            <span className="list-entry-counts">
-              世界书 {project.entries.worldbook} · 正则 {project.entries.regex}
-              {project.entries.start > 0 ? ` · 开局 ${project.entries.start}` : ""}
-            </span>
-          ) : null}
-          <CardStatGroup counts={project.counts} />
-          {layout === "cards" ? (
-            <time
-              className="card-date-chip card-date-published"
-              dateTime={publishedIso}
-              title={`首次上传：${publishedDate}`}
-            >
-              <UploadDateIcon />
-              <span className="date-full">{publishedDate}</span>
-              <span className="date-short">{publishedShort}</span>
-            </time>
-          ) : null}
-          {layout === "list" ? moreMenu : null}
-        </div>
-        {layout === "list" ? (
-          <div className="list-dates-row">
-            <time
-              className="card-date-chip list-date-item"
-              dateTime={project.updatedAt}
-              title={`最近更新：${updatedDate}`}
-            >
-              <History className="card-date-icon" aria-hidden="true" />
-              <span className="date-full">更新 {updatedDate}</span>
-              <span className="date-short">{updatedShort}</span>
-            </time>
-            <time
-              className="card-date-chip list-date-item"
-              dateTime={publishedIso}
-              title={`首次上传：${publishedDate}`}
-            >
-              <UploadDateIcon />
-              <span className="date-full">首传 {publishedDate}</span>
-              <span className="date-short">{publishedShort}</span>
-            </time>
           </div>
-        ) : null}
-      </div>
+          <div className="card-footer">
+            <div className="card-signals">
+              <CardStatGroup counts={project.counts} />
+              <time
+                className="card-date-chip card-date-published"
+                dateTime={publishedIso}
+                title={`首次上传：${publishedDate}`}
+              >
+                <UploadDateIcon />
+                <span className="date-full">{publishedDate}</span>
+                <span className="date-short">{publishedShort}</span>
+              </time>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="list-header">
+            <div className="card-title-row">
+              <h3>
+                <button className="card-title" type="button" onClick={open}>
+                  {project.title}
+                </button>
+              </h3>
+              {moreMenu}
+            </div>
+            <div className="list-author-row">{authorNode}</div>
+            <div className="list-badges-row" title={[project.projectType, ...project.tags].join("、")}>
+              {project.projectType ? (
+                <span className="project-type-tag list-inline-type" data-type={project.projectType}>
+                  <ProjectTypeIcon type={project.projectType} className="project-type-icon" />
+                  {project.projectType}
+                </span>
+              ) : null}
+              {effectivePool ? (
+                <span className="list-pool-badge" data-pool={effectivePool}>
+                  {POOL_LABELS[effectivePool]}
+                </span>
+              ) : null}
+              {project.versionLabel ? (
+                <span className="list-version-pill">v{project.versionLabel.replace(/^v/i, "")}</span>
+              ) : null}
+              {cardTags.map((tag) => (
+                <span className="list-tag-pill" key={tag}>
+                  {tag}
+                </span>
+              ))}
+            </div>
+          </div>
+          <p className="card-note list-note">{preview}</p>
+          <div className="card-footer list-footer">
+            <div className="list-stats-bar">
+              <time
+                className="card-date-chip list-date-item"
+                dateTime={project.updatedAt}
+                title={`最近更新：${updatedDate}`}
+              >
+                <History className="card-date-icon" aria-hidden="true" />
+                <span className="date-full">{updatedDate}</span>
+                <span className="date-short">{updatedShort}</span>
+              </time>
+              <time
+                className="card-date-chip list-date-item list-date-published"
+                dateTime={publishedIso}
+                title={`首次上传：${publishedDate}`}
+              >
+                <UploadDateIcon />
+                <span className="date-full">{publishedDate}</span>
+                <span className="date-short">{publishedShort}</span>
+              </time>
+              <CardStatGroup counts={project.counts} />
+              <span className="list-entry-counts" title="包含条目数量">
+                <BookOpen className="card-stat-icon" aria-hidden="true" />
+                世界书 {project.entries.worldbook}
+                {project.entries.regex > 0 ? ` · 正则 ${project.entries.regex}` : ""}
+                {project.entries.start > 0 ? ` · 开局 ${project.entries.start}` : ""}
+              </span>
+            </div>
+          </div>
+        </>
+      )}
     </article>
   );
 });

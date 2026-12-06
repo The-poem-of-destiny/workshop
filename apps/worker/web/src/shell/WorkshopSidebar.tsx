@@ -1,4 +1,11 @@
-import { MAX_SELECTED_TAGS, orderedPresetTagGroups, PROJECT_TYPES, presetTagGroup } from "@workshop/domain";
+import {
+  MAX_SELECTED_TAGS,
+  orderedPresetTagGroups,
+  PRESET_TAG_GROUPS,
+  PROJECT_TYPES,
+  type PresetTagGroup,
+  presetTagGroup,
+} from "@workshop/domain";
 import {
   BookOpen,
   CircleUserRound,
@@ -79,7 +86,50 @@ export function WorkshopSidebar({
 }) {
   const [tagDraft, setTagDraft] = useState("");
   const groups = orderedPresetTagGroups(projectTypes);
+  const selectedTypeSet = new Set(projectTypes);
+  const dedicatedGroups = groups.filter(
+    (group) =>
+      group.projectTypes.length > 0 &&
+      (group.projectTypes.some((type) => selectedTypeSet.has(type)) || group.tags.some((tag) => tags.includes(tag))),
+  );
+  const generalGroups = groups.filter((group) => group.projectTypes.length === 0);
   const atTagLimit = tags.length >= MAX_SELECTED_TAGS;
+
+  function renderPresetGroup(group: PresetTagGroup, defaultOpen = false) {
+    const selectedCount = group.tags.filter((value) => tags.includes(value)).length;
+    const toneIndex = Math.max(
+      0,
+      PRESET_TAG_GROUPS.findIndex((candidate) => candidate.name === group.name),
+    );
+    return (
+      <details
+        key={group.name}
+        data-tone={toneIndex % 6}
+        className={`sidebar-tag-group${selectedCount > 0 ? " has-active" : ""}`}
+        open={defaultOpen || selectedCount > 0}
+      >
+        <summary>
+          {group.name}
+          <span>{selectedCount > 0 ? `已选 ${selectedCount}` : group.tags.length}</span>
+        </summary>
+        <fieldset className="sidebar-tags" aria-label={`${group.name}标签`}>
+          {group.tags.map((value) => (
+            <button
+              type="button"
+              key={value}
+              aria-pressed={tags.includes(value)}
+              disabled={atTagLimit && !tags.includes(value)}
+              onClick={() => {
+                if (setView("browse")) toggleTag(value);
+              }}
+            >
+              {value}
+            </button>
+          ))}
+        </fieldset>
+      </details>
+    );
+  }
 
   function commitTagDraft(): void {
     if (!tagDraft.trim() || !setView("browse")) return;
@@ -310,37 +360,20 @@ export function WorkshopSidebar({
             </section>
           ) : null}
           <div className="sidebar-tag-groups">
-            {groups.map((group, groupIndex) => {
-              const selectedCount = group.tags.filter((value) => tags.includes(value)).length;
-              return (
-                <details
-                  key={group.name}
-                  data-tone={groupIndex % 6}
-                  className={`sidebar-tag-group${selectedCount > 0 ? " has-active" : ""}`}
-                  open={selectedCount > 0}
-                >
-                  <summary>
-                    {group.name}
-                    <span>{selectedCount > 0 ? `已选 ${selectedCount}` : group.tags.length}</span>
-                  </summary>
-                  <fieldset className="sidebar-tags" aria-label={`${group.name}标签`}>
-                    {group.tags.map((value) => (
-                      <button
-                        type="button"
-                        key={value}
-                        aria-pressed={tags.includes(value)}
-                        disabled={atTagLimit && !tags.includes(value)}
-                        onClick={() => {
-                          if (setView("browse")) toggleTag(value);
-                        }}
-                      >
-                        {value}
-                      </button>
-                    ))}
-                  </fieldset>
-                </details>
-              );
-            })}
+            {dedicatedGroups.length > 0 ? (
+              <div className="sidebar-tag-section">
+                <span className="sidebar-tag-subhead">
+                  {projectTypes.length === 1 ? `${projectTypes[0]} · 专用标签` : "当前分类专用"}
+                </span>
+                {dedicatedGroups.map((group, idx) => renderPresetGroup(group, projectTypes.length > 0 && idx === 0))}
+              </div>
+            ) : (
+              <p className="sidebar-tag-scope-hint">选择上方「主要分类」后，会展开对应分类的专用标签</p>
+            )}
+            <div className="sidebar-tag-section">
+              <span className="sidebar-tag-subhead">通用标签</span>
+              {generalGroups.map((group) => renderPresetGroup(group, false))}
+            </div>
           </div>
           {pageTags.length > 0 ? (
             <details className="sidebar-tag-group">
