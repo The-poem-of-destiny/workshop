@@ -95,7 +95,7 @@ export function WorkshopSidebar({
   const generalGroups = groups.filter((group) => group.projectTypes.length === 0);
   const atTagLimit = tags.length >= MAX_SELECTED_TAGS;
 
-  function renderPresetGroup(group: PresetTagGroup, defaultOpen = false) {
+  function renderPresetGroup(group: PresetTagGroup) {
     const selectedCount = group.tags.filter((value) => tags.includes(value)).length;
     const toneIndex = Math.max(
       0,
@@ -106,7 +106,7 @@ export function WorkshopSidebar({
         key={group.name}
         data-tone={toneIndex % 6}
         className={`sidebar-tag-group${selectedCount > 0 ? " has-active" : ""}`}
-        open={defaultOpen || selectedCount > 0}
+        open={selectedCount > 0}
       >
         <summary>
           {group.name}
@@ -365,14 +365,14 @@ export function WorkshopSidebar({
                 <span className="sidebar-tag-subhead">
                   {projectTypes.length === 1 ? `${projectTypes[0]} · 专用标签` : "当前分类专用"}
                 </span>
-                {dedicatedGroups.map((group, idx) => renderPresetGroup(group, projectTypes.length > 0 && idx === 0))}
+                {dedicatedGroups.map((group) => renderPresetGroup(group))}
               </div>
             ) : (
               <p className="sidebar-tag-scope-hint">选择上方「主要分类」后，会展开对应分类的专用标签</p>
             )}
             <div className="sidebar-tag-section">
               <span className="sidebar-tag-subhead">通用标签</span>
-              {generalGroups.map((group) => renderPresetGroup(group, false))}
+              {generalGroups.map((group) => renderPresetGroup(group))}
             </div>
           </div>
           {pageTags.length > 0 ? (

@@ -854,13 +854,28 @@ async function main() {
             label: "reset clears taxonomy filters",
           });
           const race = sidebar.locator("details").filter({ has: page.locator("summary", { hasText: /^种族/ }) });
+          assert(
+            (await race.count()) === 0,
+            "dedicated category preset groups stay hidden until their category is active",
+          );
+          await expectFilters(() => sidebar.getByRole("button", { name: "角色", exact: true }).click(), {
+            projectTypes: ["角色"],
+            count: 1,
+            label: "activating 角色 reveals its dedicated preset tag groups",
+          });
           await race.locator("summary").focus();
           await page.keyboard.press("Enter");
           assert((await race.getAttribute("open")) !== null, "preset group opens from the keyboard");
           await expectFilters(() => race.getByRole("button", { name: "人类", exact: true }).click(), {
+            projectTypes: ["角色"],
             tags: ["人类"],
             count: 1,
             label: "preset tag click filters real cards",
+          });
+          await expectFilters(() => sidebar.getByRole("button", { name: "全部分类", exact: true }).click(), {
+            tags: ["人类"],
+            count: 1,
+            label: "clearing primary category keeps dedicated group visible while its tag is selected",
           });
           await expectFilters(() => race.getByRole("button", { name: "兽族", exact: true }).click(), {
             tags: ["人类", "兽族"],
