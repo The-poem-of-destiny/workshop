@@ -801,9 +801,15 @@ button.workspace-primary,
   font-size: var(--fs-sm);
   color: var(--muted);
 }
-.editor-gallery-column .authoring-section {
+.editor-gallery-column .authoring-section,
+.editor-gallery-column .workspace-section {
+  margin: 0;
   padding: 0;
   border-top: 0;
+}
+.editor-gallery-column h3,
+.editor-gallery-column h4 {
+  margin-top: 0;
 }
 .editor-collections-history-grid {
   display: grid;
@@ -1156,8 +1162,9 @@ button.workspace-primary,
 }
 .check-group summary {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   padding: 8px 10px;
   cursor: pointer;
   font-size: var(--fs-compact);
@@ -1169,9 +1176,12 @@ button.workspace-primary,
 .check-group-book {
   color: var(--dim);
   font-size: var(--fs-compact);
+  overflow-wrap: anywhere;
 }
 .check-group-count {
   margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
   color: var(--muted);
   font-size: var(--fs-xs);
 }
@@ -1854,8 +1864,16 @@ button.workspace-primary,
   margin: 0;
   accent-color: var(--accent);
 }
+/* biome-ignore lint/style/noDescendingSpecificity: Collection checklist rows are unrelated to .asset-file-chip spans. */
+.collection-check-row > span {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
 .collection-check-row small {
   margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
   color: var(--dim);
 }
 .admin-project-controls {

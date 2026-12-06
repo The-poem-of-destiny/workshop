@@ -147,7 +147,7 @@ export function PolicyGateDialog({
                           </label>
                         ))}
                       </div>
-                      {hasError ? <p className="policy-question-hint">此题与左侧须知不符，请重新核对。</p> : null}
+                      {hasError ? <p className="policy-question-hint">此题与使用须知不符，请重新核对。</p> : null}
                     </fieldset>
                   );
                 })}

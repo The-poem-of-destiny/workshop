@@ -111,13 +111,17 @@
   background: rgba(151, 50, 43, 0.12);
 }
 .policy-question legend {
+  float: left;
+  width: 100%;
   padding: 0;
   margin-bottom: 6px;
   color: var(--text);
   font-size: var(--fs-sm);
   font-weight: 600;
+  line-height: 1.45;
 }
 .policy-options {
+  clear: both;
   display: grid;
   gap: 5px;
 }

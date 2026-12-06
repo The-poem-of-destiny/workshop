@@ -199,119 +199,121 @@ function InstallSession({
           if (busy) event.preventDefault();
         }}
       >
-        <DialogHeader>
+        <DialogHeader className="install-dialog-header">
           <DialogTitle>
             {label}「{projectTitle}」
           </DialogTitle>
           <DialogDescription>选择目标位置并预览变更明细，确认无误后才会执行写入。</DialogDescription>
         </DialogHeader>
-        {intent.instanceId ? (
-          <p className="installed-meta">
-            当前位置：{formatLocationLabel(instance?.location)} · 已装版本：
-            {formatInstalledVersionStatus(instance?.version, intent.project)}
-          </p>
-        ) : null}
-        {!preview ? (
-          <>
-            {worldbookTarget ? (
-              <fieldset className="install-targets" disabled={busy || Boolean(installBlock)}>
-                <legend>目标世界书</legend>
-                <label className="install-option">
-                  <input type="checkbox" checked={create} onChange={(event) => setCreate(event.target.checked)} />
-                  新建世界书（名称不能与现有世界书重复）
-                </label>
-                {create ? (
-                  <Input
-                    aria-label="新世界书名称"
-                    value={target}
-                    onChange={(event) => setTarget(event.target.value)}
-                    placeholder="输入新世界书名称"
-                  />
-                ) : (
-                  <select aria-label="目标世界书" value={target} onChange={(event) => setTarget(event.target.value)}>
-                    <option value="">请选择世界书</option>
-                    {(scan?.scope.worldbooks ?? []).map((name) => (
-                      <option key={name} value={name}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <label className="install-option">
-                  <input
-                    type="checkbox"
-                    checked={bind}
-                    disabled={!scan?.scope.character}
-                    onChange={(event) => setBind(event.target.checked)}
-                  />
-                  将目标世界书绑定到当前角色
-                  {scan?.scope.character ? `「${scan.scope.character}」` : "（未选择角色，不可绑定）"}
-                </label>
-                <p className="hint">
-                  世界书目标按名称区分；角色正则与开局设定只写入当前角色。迁移将从原位置移除世界书条目并写入新世界书。
+        <div className="install-dialog-body">
+          {intent.instanceId ? (
+            <p className="installed-meta">
+              当前位置：{formatLocationLabel(instance?.location)} · 已装版本：
+              {formatInstalledVersionStatus(instance?.version, intent.project)}
+            </p>
+          ) : null}
+          {!preview ? (
+            <>
+              {worldbookTarget ? (
+                <fieldset className="install-targets" disabled={busy || Boolean(installBlock)}>
+                  <legend>目标世界书</legend>
+                  <label className="install-option">
+                    <input type="checkbox" checked={create} onChange={(event) => setCreate(event.target.checked)} />
+                    新建世界书（名称不能与现有世界书重复）
+                  </label>
+                  {create ? (
+                    <Input
+                      aria-label="新世界书名称"
+                      value={target}
+                      onChange={(event) => setTarget(event.target.value)}
+                      placeholder="输入新世界书名称"
+                    />
+                  ) : (
+                    <select aria-label="目标世界书" value={target} onChange={(event) => setTarget(event.target.value)}>
+                      <option value="">请选择世界书</option>
+                      {(scan?.scope.worldbooks ?? []).map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <label className="install-option">
+                    <input
+                      type="checkbox"
+                      checked={bind}
+                      disabled={!scan?.scope.character}
+                      onChange={(event) => setBind(event.target.checked)}
+                    />
+                    将目标世界书绑定到当前角色
+                    {scan?.scope.character ? `「${scan.scope.character}」` : "（未选择角色，不可绑定）"}
+                  </label>
+                  <p className="hint">
+                    世界书目标按名称区分；角色正则与开局设定只写入当前角色。迁移将从原位置移除世界书条目并写入新世界书。
+                  </p>
+                </fieldset>
+              ) : (
+                <p>
+                  位置：世界书「{instance?.location.worldbook ?? "无"}」 / 角色「
+                  {instance?.location.character ??
+                    (intent.files?.regex || intent.files?.start ? scan?.scope.character : null) ??
+                    "无"}
+                  」。角色正则与开局设定仅作用于当前角色，不能跨角色迁移。
                 </p>
-              </fieldset>
-            ) : (
-              <p>
-                位置：世界书「{instance?.location.worldbook ?? "无"}」 / 角色「
-                {instance?.location.character ??
-                  (intent.files?.regex || intent.files?.start ? scan?.scope.character : null) ??
-                  "无"}
-                」。角色正则与开局设定仅作用于当前角色，不能跨角色迁移。
+              )}
+              <p className="install-warning">
+                更新将整体替换本模组所属条目（不保留本地手改）；操作前建议先备份角色卡与世界书。
               </p>
-            )}
-            <p className="install-warning">
-              更新将整体替换本模组所属条目（不保留本地手改）；操作前建议先备份角色卡与世界书。
+            </>
+          ) : (
+            <section className="install-preview" aria-label="完整修改预览">
+              <h3>
+                {label}预览{stale ? "（已失效，请重新预览）" : ""}
+              </h3>
+              {preview.instance ? (
+                <p>
+                  原位置：世界书「{preview.instance.location.worldbook ?? "无"}」 / 角色「
+                  {preview.instance.location.character ?? "无"}」 · 原版本：
+                  {formatInstalledVersionStatus(preview.instance.version, intent.project)}
+                </p>
+              ) : null}
+              <p>
+                目标世界书：{preview.target.worldbook ?? "无"} · 目标角色：{preview.target.character ?? "无"}
+              </p>
+              {worldbookTarget ? (
+                <p>
+                  {create ? "新建目标世界书" : "写入现有世界书"} · {bind ? "绑定到当前角色" : "不新增角色绑定"}
+                </p>
+              ) : null}
+              {intent.project ? <p>目标版本：{formatTargetVersionLabel(intent.project)}</p> : null}
+              <h4>本地差异项（{preview.playerChanges.length} 项）</h4>
+              <DiffList changes={preview.playerChanges} empty="未发现本地修改。" />
+              <h4>本次将写入变更（{preview.changes.length} 项）</h4>
+              <DiffList changes={preview.changes} empty="条目无变化，仅核对绑定设置。" />
+              <p className="install-warning">确认后将按下方明细整体替换或移除条目，本地手改不会自动合并。</p>
+              <label className="install-option">
+                <input
+                  type="checkbox"
+                  checked={acknowledged}
+                  disabled={busy || stale || Boolean(installBlock)}
+                  onChange={(event) => setAcknowledged(event.target.checked)}
+                />
+                我已核对完整差异、目标及版本，接受上述替换和删除。
+              </label>
+            </section>
+          )}
+          {installBlock ? (
+            <p className="install-warning" role="status">
+              {installBlock}
             </p>
-          </>
-        ) : (
-          <section className="install-preview" aria-label="完整修改预览">
-            <h3>
-              {label}预览{stale ? "（已失效，请重新预览）" : ""}
-            </h3>
-            {preview.instance ? (
-              <p>
-                原位置：世界书「{preview.instance.location.worldbook ?? "无"}」 / 角色「
-                {preview.instance.location.character ?? "无"}」 · 原版本：
-                {formatInstalledVersionStatus(preview.instance.version, intent.project)}
-              </p>
-            ) : null}
-            <p>
-              目标世界书：{preview.target.worldbook ?? "无"} · 目标角色：{preview.target.character ?? "无"}
+          ) : null}
+          {error ? (
+            <p className="install-warning" role="alert">
+              {error}
             </p>
-            {worldbookTarget ? (
-              <p>
-                {create ? "新建目标世界书" : "写入现有世界书"} · {bind ? "绑定到当前角色" : "不新增角色绑定"}
-              </p>
-            ) : null}
-            {intent.project ? <p>目标版本：{formatTargetVersionLabel(intent.project)}</p> : null}
-            <h4>本地差异项（{preview.playerChanges.length} 项）</h4>
-            <DiffList changes={preview.playerChanges} empty="未发现本地修改。" />
-            <h4>本次将写入变更（{preview.changes.length} 项）</h4>
-            <DiffList changes={preview.changes} empty="条目无变化，仅核对绑定设置。" />
-            <p className="install-warning">确认后将按下方明细整体替换或移除条目，本地手改不会自动合并。</p>
-            <label className="install-option">
-              <input
-                type="checkbox"
-                checked={acknowledged}
-                disabled={busy || stale || Boolean(installBlock)}
-                onChange={(event) => setAcknowledged(event.target.checked)}
-              />
-              我已核对完整差异、目标及版本，接受上述替换和删除。
-            </label>
-          </section>
-        )}
-        {installBlock ? (
-          <p className="install-warning" role="status">
-            {installBlock}
-          </p>
-        ) : null}
-        {error ? (
-          <p className="install-warning" role="alert">
-            {error}
-          </p>
-        ) : null}
-        {busy ? <p role="status">正在等待宿主处理，请勿关闭酒馆或切换角色…</p> : null}
+          ) : null}
+          {busy ? <p role="status">正在等待宿主处理，请勿关闭酒馆或切换角色…</p> : null}
+        </div>
         <div className="install-dialog-actions">
           <Button type="button" variant="ghost" disabled={busy} onClick={() => void close()}>
             取消

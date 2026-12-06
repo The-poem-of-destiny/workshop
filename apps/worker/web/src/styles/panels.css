@@ -52,6 +52,11 @@
 }
 .project-row > span {
   min-width: 0;
+  flex: 1 1 auto;
+}
+.project-row .status {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .project-row:hover,
 .project-row.selected {

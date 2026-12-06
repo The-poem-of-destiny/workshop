@@ -391,6 +391,17 @@
   .management-sections .admin-project-row > span,
   .management-sections .admin-member-row > span {
     flex: none;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+  }
+
+  .management-sections .admin-project-row strong,
+  .management-sections .admin-member-row strong {
+    display: block;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .management-sections .admin-project-controls {
