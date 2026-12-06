@@ -34,7 +34,7 @@ export function ProjectStatusBanner({
           </p>
         </div>
         {canAuthor ? (
-          <button type="button" onClick={onNewVersion} disabled={busy}>
+          <button type="button" className="workspace-primary" onClick={onNewVersion} disabled={busy}>
             新建版本
           </button>
         ) : null}
@@ -83,7 +83,7 @@ export function ProjectStatusBanner({
           </button>
         ) : null}
         {frozen && !underReview && canAuthor ? (
-          <button type="button" onClick={onNewVersion} disabled={busy}>
+          <button type="button" className="workspace-primary" onClick={onNewVersion} disabled={busy}>
             新建版本
           </button>
         ) : null}

@@ -543,6 +543,12 @@ button.workspace-primary,
 /* biome-ignore lint/style/noDescendingSpecificity: Banner flex sizing does not override the workspace button hover border or background. */
 .workspace-banner button {
   flex: none;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
 }
 .authoring-section {
   display: grid;
