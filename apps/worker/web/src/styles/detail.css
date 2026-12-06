@@ -30,7 +30,7 @@
 .detail-header-top {
   display: flex;
   align-items: center;
-  gap: var(--detail-space-sm);
+  gap: var(--detail-space-sm, 10px);
   min-width: 0;
 }
 
@@ -336,6 +336,9 @@
   grid-column: 2;
   grid-row: 1 / span 2;
   min-width: 0;
+  max-height: calc(100dvh - 140px);
+  overflow-y: auto;
+  scrollbar-width: thin;
   gap: 12px;
 }
 
@@ -1511,42 +1514,6 @@ button.detail-badge:hover {
   border-color: rgba(190, 164, 125, 0.38);
   background: rgba(190, 164, 125, 0.1);
   color: var(--text);
-}
-
-.detail .project-type-tag[data-type="角色"] {
-  background: #253e38;
-  border-color: transparent;
-  color: #a5ddc4;
-}
-
-.detail .project-type-tag[data-type="内容扩展"] {
-  background: #35334b;
-  border-color: transparent;
-  color: #c9c2f2;
-}
-
-.detail .project-type-tag[data-type="系统核心"] {
-  background: #3f3522;
-  border-color: transparent;
-  color: #e4cc91;
-}
-
-.detail .project-type-tag[data-type="玩法扩展"] {
-  background: #253b4b;
-  border-color: transparent;
-  color: #aed5ef;
-}
-
-.detail .project-type-tag[data-type="体验优化"] {
-  background: #363c2b;
-  border-color: transparent;
-  color: #d0dda9;
-}
-
-.detail .project-type-tag[data-type="开局设定"] {
-  background: #42291a;
-  border-color: transparent;
-  color: #f4c39e;
 }
 
 .detail-included-types > span:first-child {

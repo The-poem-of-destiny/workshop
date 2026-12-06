@@ -224,6 +224,10 @@
   .mobile-sheet:has(.task-return-btn) > button.close {
     display: none;
   }
+  .policy-dialog.mobile-sheet .policy-dialog-header {
+    gap: 8px;
+    padding: 14px 16px 12px;
+  }
   .policy-dialog.mobile-sheet .policy-dialog-body {
     flex: 1;
     max-height: none;
@@ -263,6 +267,15 @@
   }
   .account {
     gap: 5px;
+  }
+  .account-pending-policy {
+    gap: 4px;
+  }
+  .policy-pending-trigger {
+    padding: 0 9px;
+    gap: 4px;
+    font-size: var(--fs-compact);
+    white-space: nowrap;
   }
   .header-account .login {
     padding: 0 10px;
@@ -325,6 +338,8 @@
     position: static;
     grid-column: 1;
     grid-row: 2;
+    max-height: none;
+    overflow-y: visible;
   }
   .reading-column {
     grid-row: 3;
@@ -525,6 +540,38 @@
   }
   .embedded .personal-nav {
     flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 480px) {
+  .site-header:has(.account-pending-policy) {
+    gap: 6px;
+    padding-inline: 10px;
+  }
+  .site-header:has(.account-pending-policy) .header-brand {
+    gap: 6px;
+  }
+  .site-header:has(.account-pending-policy) .brand-icon {
+    width: 30px;
+    height: 30px;
+  }
+  .site-header:has(.account-pending-policy) .brand-text {
+    min-width: max-content;
+  }
+  .site-header:has(.account-pending-policy) .eyebrow {
+    display: none;
+  }
+  .site-header:has(.account-pending-policy) .header-account {
+    gap: 4px;
+  }
+  .policy-pending-trigger {
+    padding: 0 8px;
+  }
+  .policy-pending-trigger svg {
+    display: none;
+  }
+  .account-pending-policy > button:last-child {
+    padding-inline: 6px;
   }
 }
 
