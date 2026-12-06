@@ -152,6 +152,7 @@ export function RequirementsEditor({
             />
             <button
               type="button"
+              className="requirement-item-remove link-danger"
               onClick={() => {
                 keys.current.dependencies.splice(index, 1);
                 onChange({ ...value, dependencies: value.dependencies.filter((_, at) => at !== index) });
@@ -206,6 +207,7 @@ export function RequirementsEditor({
             />
             <button
               type="button"
+              className="requirement-item-remove link-danger"
               onClick={() => {
                 keys.current.conflicts.splice(index, 1);
                 onChange({ ...value, conflicts: value.conflicts.filter((_, at) => at !== index) });
@@ -264,6 +266,7 @@ export function RequirementsEditor({
             </label>
             <button
               type="button"
+              className="requirement-item-remove link-danger"
               onClick={() => {
                 keys.current.recommended.splice(index, 1);
                 onChange({ ...value, recommended: recommended.filter((_, at) => at !== index) });

@@ -57,8 +57,13 @@ export function ProjectRequirements({ value }: { value: Requirements }) {
         const name = title ? `《${title}》` : `站内项目 ${target.projectId}`;
         return target.versionConstraint ? `${name}（版本声明：${target.versionConstraint}）` : name;
       }
-      case "original-entry":
-        return `${target.entryKind === "worldbook" ? "世界书" : "正则"}原版条目 ${target.name ? `${target.name} · ` : ""}${target.key}`;
+      case "original-entry": {
+        const entryKindLabel = target.entryKind === "worldbook" ? "世界书" : "正则";
+        const name = target.name?.trim();
+        const key = target.key.trim();
+        const label = name && name !== key ? `${name} · ${key}` : name || key;
+        return `${entryKindLabel}原版条目 ${label}`;
+      }
       case "external":
         return target.text;
     }

@@ -44,17 +44,19 @@ export function AdminProjects({
           }}
         />
       </label>
-      <label className="admin-checkbox-label">
-        <input
-          type="checkbox"
-          checked={includeDeleted}
-          onChange={(event) => toggleIncludeDeleted(event.target.checked)}
-        />
-        显示已删除项目
-      </label>
-      <button type="button" disabled={projectBusy} onClick={() => void searchProjects()}>
-        {projectBusy ? "搜索中…" : "搜索项目"}
-      </button>
+      <div className="admin-project-toolbar">
+        <label className="admin-checkbox-label">
+          <input
+            type="checkbox"
+            checked={includeDeleted}
+            onChange={(event) => toggleIncludeDeleted(event.target.checked)}
+          />
+          显示已删除项目
+        </label>
+        <button type="button" disabled={projectBusy} onClick={() => void searchProjects()}>
+          {projectBusy ? "搜索中…" : "搜索项目"}
+        </button>
+      </div>
       {projectError ? (
         <p className="panel-error" role="alert">
           {projectError}

@@ -146,7 +146,7 @@ export function CollectionsManager({
       ) : null}
 
       <Dialog open={editing !== null} onOpenChange={(next) => (next || saving ? undefined : setEditing(null))}>
-        <DialogContent className="collection-editor-dialog mobile-sheet max-w-[560px]">
+        <DialogContent className="collection-editor-dialog max-w-[560px]">
           <DialogHeader>
             <DialogTitle>{editing === "create" ? "新建作品合集" : "编辑作品合集"}</DialogTitle>
             <DialogDescription>勾选要收入本合集的作品（未公开草稿不会对外显示）。</DialogDescription>

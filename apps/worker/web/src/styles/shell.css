@@ -19,7 +19,7 @@
   top: 0;
   z-index: 40;
   display: grid;
-  grid-template-columns: auto minmax(200px, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   min-height: var(--header-height);
   align-items: center;
   gap: 8px 14px;

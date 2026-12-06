@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, RefreshCcw } from "lucide-react";
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from "react";
 import type { ProjectDetail, ProjectSummary } from "../../api";
+import { ProjectTypeIcon } from "./projectTypeIcons";
 
 type MediaItem = { slot: number; url: string; cover: boolean };
 
@@ -74,7 +75,14 @@ export function ProjectMedia({
             ) : null}
           </>
         ) : (
-          <p className="media-status">{project.description?.trim() || "暂无封面或项目图片"}</p>
+          <div className="media-placeholder">
+            <span className="media-placeholder-emblem" aria-hidden="true">
+              <ProjectTypeIcon type={project.projectType} />
+            </span>
+            {project.projectType ? <span className="media-placeholder-type">{project.projectType}</span> : null}
+            <p className="media-placeholder-title">{project.title}</p>
+            <span className="media-placeholder-hint">暂无封面或预览图</span>
+          </div>
         )}
         {mediaItems.length > 1 ? (
           <>
@@ -97,7 +105,7 @@ export function ProjectMedia({
           </>
         ) : null}
       </div>
-      {mediaItems.length > 0 ? (
+      {mediaItems.length > 1 ? (
         <fieldset className="media-thumbnails" aria-label="项目图片">
           {mediaItems.map((item, index) => (
             <button

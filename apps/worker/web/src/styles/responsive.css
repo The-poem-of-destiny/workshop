@@ -148,11 +148,13 @@
   .header-center:empty {
     display: none;
   }
-  .header-search {
-    flex: none;
+  .header-search,
+  .authenticated .header-search {
+    flex: 0 0 auto;
+    width: 100%;
     max-width: none;
     min-width: 0;
-    width: 100%;
+    height: auto;
   }
   .header-help-button,
   .tavern-status {
@@ -382,6 +384,147 @@
   .install-dialog-actions > button {
     width: 100%;
     min-height: 42px;
+  }
+  .embedded .site-header {
+    --header-control-height: 2.125rem;
+    gap: 6px 6px;
+    padding: 8px 10px;
+  }
+  .embedded .header-brand {
+    gap: 6px;
+  }
+  .embedded .site-header .brand-home-button {
+    gap: 6px;
+  }
+  .embedded .site-header .brand-icon {
+    width: 30px;
+    height: 30px;
+  }
+  .embedded .site-header .eyebrow {
+    font-size: 0.625rem;
+    letter-spacing: 0.03em;
+  }
+  .embedded .site-header h1 {
+    font-size: var(--fs-base);
+    letter-spacing: 0.02em;
+  }
+  .embedded .header-account {
+    gap: 4px;
+  }
+  .embedded .account {
+    gap: 4px;
+  }
+  .embedded .account-avatar {
+    width: 26px;
+    height: 26px;
+  }
+  .embedded .account > button {
+    padding: 0 7px;
+    font-size: var(--fs-xs);
+  }
+  .embedded .close-workshop {
+    padding: 0 7px;
+    font-size: var(--fs-xs);
+  }
+}
+
+/* Two-row desktop/laptop header when nav + controls would otherwise collide */
+@media (min-width: 821px) and (max-width: 1680px) {
+  .embedded.authenticated {
+    --header-height: 114px;
+  }
+  .embedded.authenticated .site-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 14px;
+  }
+  .embedded.authenticated .header-brand {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .embedded.authenticated .header-account {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .embedded.authenticated .header-center {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+  .embedded.authenticated .header-search {
+    flex: 1 1 220px;
+    max-width: 360px;
+    min-width: 180px;
+  }
+  .embedded.authenticated .personal-nav {
+    flex-wrap: wrap;
+  }
+}
+
+@media (min-width: 821px) and (max-width: 1380px) {
+  .authenticated {
+    --header-height: 114px;
+  }
+  .authenticated .site-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 14px;
+  }
+  .authenticated .header-brand {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .authenticated .header-account {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .authenticated .header-center {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+  .authenticated .header-search {
+    flex: 1 1 220px;
+    max-width: 360px;
+    min-width: 180px;
+  }
+  .authenticated .personal-nav {
+    flex-wrap: wrap;
+  }
+}
+
+@media (min-width: 821px) and (max-width: 1180px) {
+  .embedded {
+    --header-height: 114px;
+  }
+  .embedded .site-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 14px;
+  }
+  .embedded .header-brand {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .embedded .header-account {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .embedded .header-center {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+  .embedded .header-search {
+    flex: 1 1 220px;
+    max-width: 360px;
+    min-width: 180px;
+  }
+  .embedded .personal-nav {
+    flex-wrap: wrap;
   }
 }
 
