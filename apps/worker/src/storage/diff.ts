@@ -1,5 +1,5 @@
 import { extractProjectEntries, type ProjectEntryKind } from "@workshop/domain";
-import { readFrozenReviewReport } from "./review-reports";
+import { readFrozenReviewReport } from "./content-reviews.js";
 
 interface EntryChange {
   entryKey: string;

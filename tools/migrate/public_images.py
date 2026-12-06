@@ -76,7 +76,7 @@ def banner_key(url, origin):
 
 
 def eligible_images(db, origin):
-    # Keep the cover selection aligned with data/public-covers.ts; in particular
+    # Keep the cover selection aligned with data/public-images.ts; in particular
     # a non-null explicit pointer never falls back to a published version cover.
     projects = """FROM projects p JOIN assets a ON a.project_id = p.id
         WHERE p.visibility = 'public' AND p.deleted_at IS NULL AND p.published_version_id IS NOT NULL"""

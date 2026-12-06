@@ -5,7 +5,6 @@ import {
   projectTaxonomySchema,
 } from "@workshop/contracts";
 import { inspectProjectMetadata } from "@workshop/domain";
-import { WorldbookMetadataSyncError } from "../storage/asset-helpers.js";
 import {
   createProject,
   getLatestProjectSubmission,
@@ -28,6 +27,7 @@ import {
   getSubmissionBaselineForVersion,
   listVersionsChangeEvidenceRows,
   patchProject,
+  WorldbookMetadataSyncError,
 } from "../storage/authoring-versions.js";
 import {
   createAuthorCollection,
@@ -39,8 +39,12 @@ import {
 } from "../storage/collections.js";
 import { deleteGalleryImage, getAuthorGallery } from "../storage/project-gallery.js";
 import { requireAuthorWriteSession, requirePolicySession } from "./auth-guard.js";
-import { replicatePublicCover, withdrawPublicCover } from "./public-covers";
-import { replicatePublicGallery, withdrawPublicGallery } from "./public-gallery";
+import {
+  replicatePublicCover,
+  replicatePublicGallery,
+  withdrawPublicCover,
+  withdrawPublicGallery,
+} from "./public-images.js";
 import type { DataEnv } from "./storage-guard.js";
 
 export async function authorCreateProject(

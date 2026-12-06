@@ -7,12 +7,12 @@ import {
 } from "@workshop/contracts";
 import { CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { download } from "../src/data/download";
+import { download } from "../src/data/distribution-streams";
 import type { DataEnv } from "../src/data/storage-guard";
 import { getProjectEntryIndex } from "../src/storage/content-index";
 import { getBanner } from "../src/storage/home";
 import { listPublishedProjects } from "../src/storage/projects";
-import { hashSessionToken } from "../src/storage/session-hash";
+import { hashSessionToken } from "../src/storage/sessions";
 import { applySchema } from "./support/schema";
 
 const bindings = env as unknown as DataEnv;

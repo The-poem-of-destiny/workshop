@@ -6,13 +6,11 @@ import { jsonError, shouldSampleRequest } from "./http/helpers";
 import { adminRoutes } from "./http/routes/admin";
 import { authRoutes, sessionRoutes } from "./http/routes/auth";
 import { authoringRoutes } from "./http/routes/authoring";
-import { clientApiRoutes, clientRoutes } from "./http/routes/client-api";
+import { clientApiRoutes, clientRoutes, companionRoutes, siteRoutes } from "./http/routes/client-api";
 import { collectionsRoutes } from "./http/routes/collections";
-import { companionRoutes } from "./http/routes/companion";
 import { meRoutes } from "./http/routes/me";
 import { downloadRoutes, projectsRoutes } from "./http/routes/projects";
 import { recommendationRoutes } from "./http/routes/recommendations";
-import { siteRoutes } from "./http/routes/site";
 import { turnstilePublicConfig } from "./http/turnstile";
 import { isStorageQuotaError, quotaErrorDetail, quotaExceededMessage } from "./quota-error";
 import {

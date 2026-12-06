@@ -3,9 +3,9 @@ import { CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { beforeAll, expect, it } from "vitest";
 import { distributionSite, distributionUpdateSite } from "../src/data/distribution-operations";
 import { distributionBannerUpload } from "../src/data/distribution-streams";
-import { replicatePublicBanner } from "../src/data/public-banner";
+import { replicatePublicBanner } from "../src/data/public-images";
 import type { DataEnv } from "../src/data/storage-guard";
-import { hashSessionToken } from "../src/storage/session-hash";
+import { hashSessionToken } from "../src/storage/sessions";
 import { applySchema } from "./support/schema";
 
 const bindings: DataEnv = {

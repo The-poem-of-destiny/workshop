@@ -1,12 +1,16 @@
 import type { ProjectPreviewKind } from "@workshop/contracts";
 import { acquisitionResponseSchema, downloadResponseSchema } from "@workshop/contracts";
 import { deleteAdminRecommendation, updateAdminRecommendation } from "../storage/admin-recommendations.js";
-import { getClientChannel, verifyClientBuildToken } from "../storage/client.js";
 import { getProjectEntryIndex, resolveProjectPreviewTarget } from "../storage/content-index.js";
-import { recordAcquisition, releaseDownloads } from "../storage/downloads.js";
+import {
+  getClientChannel,
+  getReleaseAssets,
+  recordAcquisition,
+  releaseDownloads,
+  verifyClientBuildToken,
+} from "../storage/distribution.js";
 import { recordProjectChange } from "../storage/project-change-signals.js";
 import { getPublishedProject, isValidProjectListCursor, listPublishedProjects } from "../storage/projects.js";
-import { getReleaseAssets } from "../storage/releases.js";
 import { getSessionByToken } from "../storage/sessions.js";
 import type { DataEnv } from "./storage-guard";
 
