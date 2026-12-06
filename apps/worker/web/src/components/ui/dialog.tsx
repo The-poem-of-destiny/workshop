@@ -41,7 +41,7 @@ const DialogContent = forwardRef<
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
-          "dialog-surface fixed left-1/2 top-1/2 z-50 grid w-[calc(100vw-32px)] max-w-[860px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[12px] border border-white/[.1] bg-[#161920] text-[#efeee9] shadow-[0_24px_72px_rgba(0,0,0,.55)]",
+          "dialog-surface fixed left-1/2 top-1/2 z-50 grid w-[calc(100vw-32px)] max-w-[860px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] shadow-[0_24px_72px_rgba(0,0,0,.55)]",
           className?.includes("mobile-sheet") &&
             "max-md:inset-0 max-md:left-0 max-md:top-0 max-md:h-dvh max-md:max-h-dvh max-md:w-screen max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:border-0",
           className,
@@ -70,7 +70,7 @@ const DialogContent = forwardRef<
         {...props}
       >
         {children}
-        <DialogPrimitive.Close className="close absolute right-2.5 top-2.5 inline-grid size-9 place-items-center rounded-md text-[#b5b2aa] transition-colors hover:bg-white/[.07] hover:text-[#efeee9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c8ae82]">
+        <DialogPrimitive.Close className="close absolute right-2.5 top-2.5 inline-grid size-9 place-items-center rounded-md text-[var(--muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]">
           <X className="size-4" />
           <span className="sr-only">关闭</span>
         </DialogPrimitive.Close>
@@ -81,15 +81,17 @@ const DialogContent = forwardRef<
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
 function DialogHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("border-b border-white/[.07] px-5 py-4", className)} {...props} />;
+  return <div className={cn("border-b border-[var(--border)] px-5 py-4", className)} {...props} />;
 }
 
 function DialogTitle({ className, ...props }: ComponentPropsWithoutRef<typeof DialogPrimitive.Title>) {
-  return <DialogPrimitive.Title className={cn("pr-10 text-base font-semibold text-[#e5e4e1]", className)} {...props} />;
+  return (
+    <DialogPrimitive.Title className={cn("pr-10 text-base font-semibold text-[var(--text)]", className)} {...props} />
+  );
 }
 
 function DialogDescription({ className, ...props }: ComponentPropsWithoutRef<typeof DialogPrimitive.Description>) {
-  return <DialogPrimitive.Description className={cn("text-sm text-[#aaa8a3]", className)} {...props} />;
+  return <DialogPrimitive.Description className={cn("text-sm text-[var(--muted)]", className)} {...props} />;
 }
 
 export { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle };
