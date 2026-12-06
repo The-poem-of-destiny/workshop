@@ -16,6 +16,7 @@ export function ProjectSubmissionReview({
   confirm,
   onSave,
   onCreateFirstVersion,
+  onNewVersion,
   onSubmit,
   onConfirm,
   onCancel,
@@ -33,12 +34,15 @@ export function ProjectSubmissionReview({
   confirm: { kind: "warn" | "block" | "missing" } | null;
   onSave: () => void;
   onCreateFirstVersion: () => void;
+  onNewVersion?: () => void;
   onSubmit: () => void;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   const statusSummary = frozen
-    ? "当前版本已冻结（继续修改请点击上方「新建版本」）"
+    ? onNewVersion
+      ? "当前版本已冻结 · 点击「新建版本」继续修改"
+      : "当前版本已冻结（继续修改请点击上方「新建版本」）"
     : metadataInvalid
       ? "卡片简介或更新日志超出字数上限，请精简后再保存"
       : hasPendingFiles
@@ -81,17 +85,25 @@ export function ProjectSubmissionReview({
               创建首个版本
             </button>
           ) : null}
-          <button
-            type="button"
-            className={metadataDirty ? "workspace-primary" : undefined}
-            onClick={onSave}
-            disabled={saveDisabled}
-          >
-            保存草稿资料
-          </button>
-          <button type="button" className="primary" onClick={onSubmit} disabled={disabled}>
-            提交审核
-          </button>
+          {frozen && onNewVersion ? (
+            <button type="button" className="workspace-primary" onClick={onNewVersion} disabled={busy}>
+              新建版本
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className={metadataDirty ? "workspace-primary" : undefined}
+                onClick={onSave}
+                disabled={saveDisabled}
+              >
+                保存草稿资料
+              </button>
+              <button type="button" className="primary" onClick={onSubmit} disabled={disabled}>
+                提交审核
+              </button>
+            </>
+          )}
         </div>
       </footer>
 

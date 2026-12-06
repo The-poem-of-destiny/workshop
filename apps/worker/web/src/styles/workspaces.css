@@ -327,6 +327,9 @@ button.workspace-primary,
   color: var(--accent-strong);
   font-weight: 560;
 }
+.workspace-row-date {
+  white-space: nowrap;
+}
 .workspace-row-metrics {
   display: flex;
   flex-direction: column;
@@ -338,6 +341,7 @@ button.workspace-primary,
 }
 .workspace-row-entries {
   color: var(--dim);
+  white-space: nowrap;
 }
 .workspace-row-stats {
   display: inline-flex;
@@ -867,9 +871,14 @@ button.workspace-primary,
 }
 .asset-card-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
+  gap: 4px 10px;
+}
+.asset-card-heading strong {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .asset-card-heading span {
   color: var(--dim);
@@ -1360,10 +1369,12 @@ button.workspace-primary,
 }
 .image-picker {
   display: grid;
+  min-width: 0;
   gap: 10px;
 }
 .image-picker-previews {
   display: grid;
+  min-width: 0;
   gap: 8px;
 }
 .image-picker-pending,
@@ -1590,9 +1601,10 @@ button.workspace-primary,
   .workspace-row-metrics {
     grid-column: 2;
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: flex-start;
-    gap: 10px;
+    gap: 4px 10px;
   }
   .subscription-row {
     grid-template-columns: 120px minmax(0, 1fr);
@@ -1616,7 +1628,7 @@ button.workspace-primary,
   }
   .workspace-subscriptions .subscription-cover {
     width: 100%;
-    max-width: 260px;
+    max-width: none;
   }
   .subscription-copy h3 {
     white-space: normal;
@@ -1655,18 +1667,29 @@ button.workspace-primary,
   align-items: center;
   gap: 8px;
 }
+.editor-visuals-grid,
+.editor-cover-column,
+.editor-gallery-column {
+  min-width: 0;
+}
 .gallery-picker-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 14px;
 }
 .gallery-slot-card {
   display: grid;
+  min-width: 0;
+  overflow: hidden;
   gap: 8px;
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface-muted);
+}
+.gallery-slot-card .image-picker-empty,
+.gallery-slot-card .image-picker-frame {
+  max-width: 100%;
 }
 .gallery-slot-head {
   display: flex;

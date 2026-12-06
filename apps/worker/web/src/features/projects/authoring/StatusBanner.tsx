@@ -13,7 +13,7 @@ export function ProjectStatusBanner({
   entry: AuthorProject;
   busy: boolean;
   canAuthor?: boolean;
-  onNewVersion: () => void;
+  onNewVersion?: () => void;
   onWithdrawAndEdit?: () => void;
   onWithdrawOnly?: () => void;
 }) {
@@ -33,7 +33,7 @@ export function ProjectStatusBanner({
               : "当前版本已发布，加入社区服务器后可新建版本继续修改。"}
           </p>
         </div>
-        {canAuthor ? (
+        {canAuthor && onNewVersion ? (
           <button type="button" className="workspace-primary" onClick={onNewVersion} disabled={busy}>
             新建版本
           </button>
@@ -82,7 +82,7 @@ export function ProjectStatusBanner({
             仅撤回审核
           </button>
         ) : null}
-        {frozen && !underReview && canAuthor ? (
+        {frozen && !underReview && canAuthor && onNewVersion ? (
           <button type="button" className="workspace-primary" onClick={onNewVersion} disabled={busy}>
             新建版本
           </button>

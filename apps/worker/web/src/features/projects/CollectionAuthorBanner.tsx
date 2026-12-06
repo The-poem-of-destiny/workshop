@@ -81,7 +81,7 @@ export function CollectionAuthorBanner({
                     作者：{owner.name}（查看作者全部作品）
                   </button>
                 ) : null}
-                <span>合集公开作品 {activeDetail?.projectCount ?? total} 个 · 可继续使用左侧分类与标签筛选</span>
+                <span>合集公开作品 {activeDetail?.projectCount ?? total} 个 · 可继续使用分类与标签筛选</span>
               </div>
             </div>
           </div>

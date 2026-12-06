@@ -223,6 +223,9 @@
 .management-sections > .panel {
   box-shadow: none;
 }
+.management-sections .panel details {
+  margin-bottom: 10px;
+}
 
 .management-sections .audit-event pre {
   max-width: 100%;
