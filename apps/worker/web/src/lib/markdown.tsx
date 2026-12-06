@@ -626,7 +626,10 @@ export function plainMarkdownExcerpt(text: string | null | undefined, fallback: 
     .replace(/^\s*:::\s*$/gm, " ")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/^\s{0,3}(?:#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?)/gm, "")
+    .replace(/^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/gm, (_, heading: string) =>
+      /[：:。！？!?]$/.test(heading) ? heading : `${heading}：`,
+    )
+    .replace(/^\s{0,3}(?:>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?)/gm, "")
     .replace(/^\s*\|?(?:\s*:?-{1,}:?\s*\|)+\s*$/gm, " ")
     .replace(/\|/g, " ")
     .replace(/[*_`~]/g, "")

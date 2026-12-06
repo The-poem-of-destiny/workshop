@@ -8,7 +8,6 @@ import {
   Link2,
   Link2Off,
   Menu,
-  PanelLeftClose,
   PanelLeftOpen,
   Plus,
   Search,
@@ -102,18 +101,18 @@ export function WorkshopHeader({
           <Menu aria-hidden="true" />
           {hasFilters ? <span className="drawer-toggle-dot" aria-hidden="true" /> : null}
         </button>
-        {showDesktopSidebar ? (
+        {showDesktopSidebar && sidebarCollapsed ? (
           <button
             type="button"
-            className={`desktop-sidebar-toggle${!sidebarCollapsed ? " is-open" : ""}`}
-            aria-expanded={!sidebarCollapsed}
+            className="desktop-sidebar-toggle"
+            aria-expanded={false}
             aria-controls="workshop-sidebar"
-            aria-label={sidebarCollapsed ? "展开筛选栏" : "收起筛选栏"}
-            title={sidebarCollapsed ? "展开筛选栏" : "收起筛选栏"}
+            aria-label="展开筛选栏"
+            title="展开筛选栏"
             onClick={onToggleDesktopSidebar}
           >
-            {sidebarCollapsed ? <PanelLeftOpen aria-hidden="true" /> : <PanelLeftClose aria-hidden="true" />}
-            {sidebarCollapsed && hasFilters ? <span className="drawer-toggle-dot" aria-hidden="true" /> : null}
+            <PanelLeftOpen aria-hidden="true" />
+            {hasFilters ? <span className="drawer-toggle-dot" aria-hidden="true" /> : null}
           </button>
         ) : null}
         <button

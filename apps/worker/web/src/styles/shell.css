@@ -484,10 +484,10 @@ h3 {
 }
 .workshop-alert-layer {
   position: fixed;
-  top: calc(var(--header-height, 64px) + 10px);
+  bottom: calc(20px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
-  z-index: 120;
+  z-index: 125;
   width: min(760px, calc(100vw - 32px));
   display: grid;
   gap: 8px;

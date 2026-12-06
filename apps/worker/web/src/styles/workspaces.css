@@ -886,9 +886,10 @@ button.workspace-primary,
 }
 .asset-dropzone {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  align-content: flex-start;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  flex: 1 0 auto;
   min-height: 76px;
   gap: 8px;
   padding: 10px;

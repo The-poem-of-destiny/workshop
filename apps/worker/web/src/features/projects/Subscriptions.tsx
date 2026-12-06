@@ -3,6 +3,16 @@ import { useEffect, useMemo, useState } from "react";
 import { api, formatUserError, type ProjectSummary } from "../../api";
 import "../../styles/workspaces.css";
 
+function formatIsoDate(value: string | null | undefined): string {
+  if (!value) return "日期未知";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "日期未知";
+  const year = parsed.getFullYear();
+  const month = String(parsed.getMonth() + 1).padStart(2, "0");
+  const day = String(parsed.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export function Subscriptions({
   onOpen,
   onError,
@@ -90,16 +100,18 @@ export function Subscriptions({
           <p className="workspace-muted">项目有新版本时，可以从这里回到详情继续阅读。</p>
         </div>
       </div>
-      <label className="workspace-search workspace-subscription-search" htmlFor="subscription-search">
-        <span>搜索订阅</span>
-        <input
-          id="subscription-search"
-          type="search"
-          value={search}
-          placeholder="标题、作者、标签或类型"
-          onChange={(event) => setSearch(event.target.value)}
-        />
-      </label>
+      {subscribedItems.length > 0 || search.trim().length > 0 ? (
+        <label className="workspace-search workspace-subscription-search" htmlFor="subscription-search">
+          <span>搜索订阅</span>
+          <input
+            id="subscription-search"
+            type="search"
+            value={search}
+            placeholder="标题、作者、标签或类型"
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </label>
+      ) : null}
       {loading ? (
         <p className="workspace-state" role="status">
           正在加载订阅…
@@ -152,8 +164,8 @@ export function Subscriptions({
                   {project.includedTypes.length ? ` · 包含：${project.includedTypes.join("、")}` : ""}
                 </p>
                 <p className="subscription-date">
-                  最近更新 {project.updatedAt ? new Date(project.updatedAt).toLocaleDateString() : "日期未知"}
-                  {project.publishedAt ? ` · 发布于 ${new Date(project.publishedAt).toLocaleDateString()}` : ""}
+                  最近更新 {formatIsoDate(project.updatedAt)}
+                  {project.publishedAt ? ` · 发布于 ${formatIsoDate(project.publishedAt)}` : ""}
                 </p>
                 <div className="subscription-tags">
                   <span className="project-type-tag" data-type={project.projectType}>

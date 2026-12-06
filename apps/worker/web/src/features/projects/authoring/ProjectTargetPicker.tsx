@@ -134,8 +134,9 @@ export function ProjectTargetPicker({
                   <span className="req-project-badge">{selected.projectType}</span>
                   <span>作者：{selected.author.name}</span>
                 </>
-              ) : null}
-              <code title={projectId}>{shortProjectId(projectId)}</code>
+              ) : (
+                <code title={projectId}>{shortProjectId(projectId)}</code>
+              )}
             </div>
           </div>
           <button
