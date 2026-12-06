@@ -28,6 +28,18 @@ const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   "legacy.editor_pick_saved": "历史：保存编辑精选",
 };
 
+const AUDIT_TARGET_TYPE_LABELS: Record<string, string> = {
+  project: "项目",
+  member: "成员",
+  site: "站点",
+  collection: "合集",
+  submission: "审核提交",
+  recommendation: "玩家推荐",
+  companion: "配套脚本",
+  character_reference: "角色参考",
+  editor_pick: "编辑精选",
+};
+
 const AUDIT_ACTION_OPTIONS = AUDIT_ACTIONS;
 
 function formatDateTime(value: string): string {
@@ -99,7 +111,8 @@ export function AdminAudit({
                   <time dateTime={event.createdAt}>{formatDateTime(event.createdAt)}</time>
                 </div>
                 <small>
-                  {event.actorName ?? event.actorId ?? "系统"} · {event.targetType}
+                  {event.actorName ?? event.actorId ?? "系统"} ·{" "}
+                  {AUDIT_TARGET_TYPE_LABELS[event.targetType] ?? event.targetType}
                   {event.targetId ? ` · ${event.targetId}` : ""}
                 </small>
                 {reason ? <p className="audit-reason">原因：{reason}</p> : null}

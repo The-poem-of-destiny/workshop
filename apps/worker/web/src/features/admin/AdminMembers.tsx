@@ -66,7 +66,7 @@ export function AdminMembers({
               member.role !== "owner" &&
               (currentUserRole === "owner" || member.role === "member");
             return (
-              <div className="member-row" key={member.id}>
+              <div className="member-row admin-member-row" key={member.id}>
                 <span>
                   <strong>
                     {member.globalName || member.username}
@@ -77,7 +77,7 @@ export function AdminMembers({
                     {isBanned && member.banReason ? ` · 封禁原因：${member.banReason}` : ""}
                   </small>
                 </span>
-                <div className="admin-project-buttons">
+                <div className="admin-member-actions">
                   {canManageRoles ? (
                     <select
                       value={member.role}
@@ -90,17 +90,19 @@ export function AdminMembers({
                   ) : (
                     <span className="status">{ROLE_LABELS[member.role as Role] ?? member.role}</span>
                   )}
-                  {canToggleBan ? (
-                    isBanned ? (
-                      <button type="button" onClick={() => requestBanChange(member, false)}>
-                        解封
-                      </button>
-                    ) : (
-                      <button type="button" className="link-danger" onClick={() => requestBanChange(member, true)}>
-                        封禁
-                      </button>
-                    )
-                  ) : null}
+                  <span className="admin-member-ban-slot">
+                    {canToggleBan ? (
+                      isBanned ? (
+                        <button type="button" onClick={() => requestBanChange(member, false)}>
+                          解封
+                        </button>
+                      ) : (
+                        <button type="button" className="link-danger" onClick={() => requestBanChange(member, true)}>
+                          封禁
+                        </button>
+                      )
+                    ) : null}
+                  </span>
                 </div>
               </div>
             );

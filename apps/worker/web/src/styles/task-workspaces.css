@@ -1,10 +1,11 @@
 /* Dedicated author and reader tasks */
+[role="dialog"].task-workspace,
 .task-workspace[data-slot="dialog-content"],
 .task-workspace {
   width: min(1160px, calc(100vw - 32px));
   max-width: 1160px;
-  height: min(92dvh, 1040px);
-  max-height: 92dvh;
+  height: min(90dvh, 1040px);
+  max-height: 90dvh;
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -101,7 +102,7 @@
 }
 
 .task-workspace-body {
-  flex: 1;
+  flex: 1 1 0%;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -264,23 +265,40 @@
 }
 
 @media (max-width: 768px) {
+  [role="dialog"].task-workspace.mobile-sheet {
+    height: 100dvh;
+    max-height: 100dvh;
+  }
+  [role="dialog"].task-workspace.mobile-sheet:has(.task-return-btn) > button.close {
+    display: inline-grid;
+    top: 8px;
+    right: 8px;
+  }
   .task-workspace-header {
     padding: 12px 14px;
-    flex-direction: row-reverse;
-    justify-content: flex-end;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
     gap: 10px;
+  }
+  .task-workspace-title-group {
+    padding-right: 40px;
+  }
+  .task-workspace-header h2 {
+    padding-right: 0;
+    line-height: 1.35;
   }
   .task-workspace-header p {
     display: none;
   }
-  .task-return-btn span {
-    display: none;
+  .task-workspace-header-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
   }
   .task-return-btn {
-    min-width: 40px;
-    min-height: 40px;
-    padding: 0;
-    justify-content: center;
+    min-height: 36px;
+    padding: 6px 12px;
   }
   .editor-jump-nav {
     padding: 8px 12px;

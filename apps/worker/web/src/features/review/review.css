@@ -1039,6 +1039,32 @@
   border-color: rgba(229, 138, 131, 0.45);
 }
 
+.review-metadata-check {
+  margin-top: 14px;
+  padding: 12px 14px;
+}
+
+.review-metadata-check h4 {
+  margin: 0 0 6px;
+  color: var(--text);
+  font-size: var(--fs-compact);
+  font-weight: 600;
+}
+
+.review-metadata-check p,
+.review-metadata-check ul {
+  margin: 0;
+}
+
+.review-metadata-check ul {
+  display: grid;
+  gap: 4px;
+  padding-left: 1.3em;
+  list-style: disc;
+  color: var(--text);
+  font-size: var(--fs-compact);
+}
+
 .review-report-group-summary {
   display: flex;
   width: 100%;
@@ -1595,9 +1621,34 @@
   background: transparent;
 }
 .review-evidence-intro-main {
+  flex: 1 1 auto;
   min-width: 0;
 }
+.review-description-md {
+  margin-top: 8px;
+  color: var(--text);
+  font-size: var(--fs-compact);
+  line-height: 1.6;
+}
+.review-description-md ul {
+  margin: 6px 0;
+  padding-left: 1.4em;
+  list-style: disc;
+}
+.review-description-md ol {
+  margin: 6px 0;
+  padding-left: 1.4em;
+  list-style: decimal;
+}
+.review-description-md ul.md-task-list {
+  padding-left: 0;
+  list-style: none;
+}
+.review-description-md li + li {
+  margin-top: 3px;
+}
 .review-changelog-box {
+  width: 100%;
   margin-top: 12px;
   padding: 10px 12px;
   border: 1px solid var(--review-line);
@@ -1930,11 +1981,31 @@
     gap: 6px;
     padding: 8px 12px max(8px, env(safe-area-inset-bottom));
   }
-  .review-task-footer .review-action-bar .review-button {
-    flex: 1 1 auto;
+  .review-task-footer > .review-button:first-child {
+    display: none;
   }
   .review-task-footer .review-action-bar {
-    gap: 5px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .review-task-footer .review-action-bar .review-button {
+    flex: 1 1 0%;
+    min-width: 60px;
+    min-height: 34px;
+    padding: 6px 8px;
+    white-space: nowrap;
+  }
+  .review-task-footer .review-action-position {
+    flex: 0 0 auto;
+    min-width: 34px;
+    font-size: var(--fs-xs);
+  }
+  .review-task-footer .review-action-bar .review-button-primary,
+  .review-task-footer .review-action-bar .review-button-danger {
+    flex: 1 1 calc(50% - 4px);
+    min-height: 38px;
   }
   .review-comparison-values {
     grid-template-columns: minmax(0, 1fr);

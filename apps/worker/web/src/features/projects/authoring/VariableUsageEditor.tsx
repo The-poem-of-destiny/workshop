@@ -229,58 +229,62 @@ export function VariableUsageEditor({
           <p className="field-hint">若自动提取未覆盖，或需提前声明新变量，可按作用域与路径手动补充。</p>
         </div>
         <div className="variable-usage-add">
-          <label htmlFor={`${idPrefix}-scope`}>
-            作用域
-            <select
-              id={`${idPrefix}-scope`}
-              disabled={disabled}
-              value={scope}
-              onChange={(event) => setScope(event.target.value as VariableScope)}
-            >
-              {SCOPE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label htmlFor={`${idPrefix}-path`}>
-            变量路径
-            <Input
-              id={`${idPrefix}-path`}
-              disabled={disabled}
-              maxLength={MAX_VARIABLE_PATH_LENGTH}
-              placeholder="例如：事件.某任务.阶段 或 主角.金钱"
-              value={pathInput}
-              onChange={(event) => setPathInput(event.target.value)}
-            />
-          </label>
-          <label htmlFor={`${idPrefix}-access`}>
-            读写方式
-            <select
-              id={`${idPrefix}-access`}
-              disabled={disabled}
-              value={access}
-              onChange={(event) => setAccess(event.target.value === "write" ? "write" : "read")}
-            >
-              <option value="write">会修改</option>
-              <option value="read">只读</option>
-            </select>
-          </label>
-          <label htmlFor={`${idPrefix}-note`}>
-            用途说明（选填）
-            <Input
-              id={`${idPrefix}-note`}
-              disabled={disabled}
-              maxLength={MAX_VARIABLE_NOTE_LENGTH}
-              placeholder="例如：记录任务进度"
-              value={noteInput}
-              onChange={(event) => setNoteInput(event.target.value)}
-            />
-          </label>
-          <Button type="button" variant="secondary" size="sm" disabled={disabled} onClick={addManualEntry}>
-            + 添加变量声明
-          </Button>
+          <div className="variable-usage-add-row variable-usage-add-row-primary">
+            <label htmlFor={`${idPrefix}-scope`}>
+              作用域
+              <select
+                id={`${idPrefix}-scope`}
+                disabled={disabled}
+                value={scope}
+                onChange={(event) => setScope(event.target.value as VariableScope)}
+              >
+                {SCOPE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label htmlFor={`${idPrefix}-path`}>
+              变量路径
+              <Input
+                id={`${idPrefix}-path`}
+                disabled={disabled}
+                maxLength={MAX_VARIABLE_PATH_LENGTH}
+                placeholder="例如：事件.某任务.阶段 或 主角.金钱"
+                value={pathInput}
+                onChange={(event) => setPathInput(event.target.value)}
+              />
+            </label>
+          </div>
+          <div className="variable-usage-add-row variable-usage-add-row-secondary">
+            <label htmlFor={`${idPrefix}-access`}>
+              读写方式
+              <select
+                id={`${idPrefix}-access`}
+                disabled={disabled}
+                value={access}
+                onChange={(event) => setAccess(event.target.value === "write" ? "write" : "read")}
+              >
+                <option value="write">会修改</option>
+                <option value="read">只读</option>
+              </select>
+            </label>
+            <label htmlFor={`${idPrefix}-note`}>
+              用途说明（选填）
+              <Input
+                id={`${idPrefix}-note`}
+                disabled={disabled}
+                maxLength={MAX_VARIABLE_NOTE_LENGTH}
+                placeholder="例如：记录任务进度"
+                value={noteInput}
+                onChange={(event) => setNoteInput(event.target.value)}
+              />
+            </label>
+            <Button type="button" variant="secondary" size="sm" disabled={disabled} onClick={addManualEntry}>
+              + 添加变量声明
+            </Button>
+          </div>
         </div>
         {formError ? <p className="field-error">{formError}</p> : null}
       </div>

@@ -24,6 +24,19 @@ interface OpenSource {
   target: SourceTarget;
 }
 
+const FILE_TYPE_LABELS: Record<string, string> = {
+  worldbook: "世界书",
+  regex: "正则",
+  start: "开局设定",
+};
+
+function formatReportDate(value: string): string {
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime())
+    ? value
+    : parsed.toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" });
+}
+
 function targetFor(finding: CheckFinding): SourceTarget {
   return {
     entryId: finding.entryId,
@@ -221,7 +234,7 @@ function ReportMetadata({ report }: { report: CheckReport }) {
         </div>
         <div>
           <dt>生成时间</dt>
-          <dd>{report.generatedAt ?? "未记录"}</dd>
+          <dd>{report.generatedAt ? formatReportDate(report.generatedAt) : "未记录"}</dd>
         </div>
       </dl>
 
@@ -231,7 +244,8 @@ function ReportMetadata({ report }: { report: CheckReport }) {
             <li key={file.fileName}>
               <code>{file.fileName}</code>
               <span>
-                {file.type ?? "文件"} · {file.items ?? 0} 条{file.ejsEntries ? ` · ${file.ejsEntries} 条含 EJS` : ""}
+                {FILE_TYPE_LABELS[file.type] ?? (file.type || "文件")} · {file.items ?? 0} 条
+                {file.ejsEntries ? ` · ${file.ejsEntries} 条含 EJS` : ""}
                 {file.size === null ? "" : ` · ${file.size.toLocaleString("zh-CN")} 字节`}
               </span>
             </li>
@@ -289,7 +303,7 @@ export function CheckReportSection({
       {!report ? (
         <p className="review-state">
           {reportCleanedAt
-            ? `完整报告已清理（${reportCleanedAt}）；检查结论仍保留。`
+            ? `完整报告已清理（${formatReportDate(reportCleanedAt)}）；检查结论仍保留。`
             : checkStatus === "queued" || checkStatus === "running"
               ? "检查尚在排队或运行，报告完成后会自动刷新。"
               : "尚未生成完整检查报告。"}
@@ -316,7 +330,7 @@ export function CheckReportSection({
           <ReportMetadata report={report} />
 
           {report.metadata ? (
-            <section className="review-report-group" aria-label="元数据检查">
+            <section className="review-report-group review-metadata-check" aria-label="元数据检查">
               <h4>元数据检查 · {gateLabels[report.metadata.gate ?? "missing"] ?? report.metadata.gate ?? "missing"}</h4>
               {report.metadata.findings.length ? (
                 <ul>

@@ -332,9 +332,18 @@ function EditorJumpNav({ scrollBodyRef }: { scrollBodyRef: RefObject<HTMLDivElem
           key={sec.id}
           type="button"
           onClick={() => {
-            scrollBodyRef.current
-              ?.querySelector<HTMLElement>(`#${sec.id}`)
-              ?.scrollIntoView({ behavior: "smooth", block: "start" });
+            const container = scrollBodyRef.current;
+            if (!container) return;
+            const target = container.querySelector<HTMLElement>(`#${sec.id}`);
+            if (!target) return;
+            if (sec.id === "editor-sec-danger") {
+              const details = target.querySelector<HTMLDetailsElement>("details");
+              if (details) details.open = true;
+            }
+            const containerRect = container.getBoundingClientRect();
+            const targetRect = target.getBoundingClientRect();
+            const top = Math.max(0, container.scrollTop + (targetRect.top - containerRect.top) - 12);
+            container.scrollTo({ top, behavior: "smooth" });
           }}
         >
           {sec.label}
