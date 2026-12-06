@@ -418,7 +418,6 @@ export function MyProjects({
                   entry={selected}
                   busy={busy}
                   canAuthor={canAuthor}
-                  onNewVersion={() => void createVersion(selected)}
                   onWithdrawAndEdit={
                     canAuthor ? () => setWithdrawPrompt({ entry: selected, continueEdit: true }) : undefined
                   }
