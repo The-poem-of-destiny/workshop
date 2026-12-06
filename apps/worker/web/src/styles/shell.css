@@ -43,9 +43,8 @@
 }
 .brand-icon {
   flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
+  width: 48px;
+  height: 48px;
 }
 .brand-text {
   display: flex;

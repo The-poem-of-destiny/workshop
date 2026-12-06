@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="37 26 300 300" width="512" height="512" role="img" aria-label="创意工坊">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="45 34 284 284" width="512" height="512" role="img" aria-label="创意工坊">
   <defs>
     <!-- Upper-left crescent gradient -->
     <linearGradient id="crescentUpper" x1="190" y1="65" x2="82" y2="230" gradientUnits="userSpaceOnUse">
@@ -83,10 +83,7 @@
     </linearGradient>
   </defs>
 
-  <!-- Background rounded square -->
-  <rect id="bg" x="37" y="26" width="300" height="300" rx="64" ry="64" fill="#05091b"/>
-
-  <!-- Crescent Moon: Upper-Left Arc -->
+<!-- Crescent Moon: Upper-Left Arc -->
   <g id="crescent-upper">
     <path d="M 230,67
              C 175,58 118,79 88,120
