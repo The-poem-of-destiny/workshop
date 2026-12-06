@@ -33,6 +33,7 @@ export function ProjectEditor({
   entry,
   collections = [],
   statusBanner,
+  onNewVersion,
   onRefresh,
   onError,
   onNotice,
@@ -43,6 +44,7 @@ export function ProjectEditor({
   entry: AuthorProject;
   collections?: AuthorCollection[];
   statusBanner?: ReactNode;
+  onNewVersion?: () => void;
   onRefresh: () => Promise<void>;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
@@ -305,6 +307,7 @@ export function ProjectEditor({
           confirm={confirm}
           onSave={() => void save()}
           onCreateFirstVersion={() => void createFirstVersion()}
+          onNewVersion={onNewVersion}
           onSubmit={submit}
           onConfirm={() => void sendSubmission()}
           onCancel={() => setConfirm(null)}

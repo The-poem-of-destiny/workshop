@@ -666,6 +666,9 @@
     padding: 18px 8px 4px;
     font-size: var(--fs-xs);
   }
+  .catalogue-grid:not(.catalogue-list) .project-card--cards .card-content-counts .card-count-item:nth-of-type(n + 2) {
+    display: none;
+  }
   .catalogue-grid:not(.catalogue-list) .project-card--cards .card-body {
     gap: 4.5px;
     padding: 8px 9px 4px;

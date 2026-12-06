@@ -322,7 +322,11 @@ export function MyProjects({
                       <span className="workspace-row-type">{p.projectType}</span>
                       {p.includedTypes.length ? ` · 兼有 ${p.includedTypes.join(" / ")}` : ""}
                       {p.versionLabel ? ` · v${p.versionLabel.replace(/^v/i, "")}` : ""}
-                      {p.updatedAt ? ` · 更新 ${p.updatedAt.slice(0, 10)}` : ""}
+                      {p.updatedAt ? (
+                        <span className="workspace-row-date"> · 更新 {p.updatedAt.slice(0, 10)}</span>
+                      ) : (
+                        ""
+                      )}
                     </small>
                   </span>
                   <span className="workspace-row-metrics" aria-hidden="true">
@@ -421,6 +425,7 @@ export function MyProjects({
                   onWithdrawOnly={() => setWithdrawPrompt({ entry: selected, continueEdit: false })}
                 />
               }
+              onNewVersion={() => void createVersion(selected)}
               onRefresh={refresh}
               onError={onError}
               onNotice={onNotice}
