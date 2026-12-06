@@ -8,7 +8,7 @@ import { recordProjectChange } from "../storage/project-change-signals.js";
 import { getPublishedProject, isValidProjectListCursor, listPublishedProjects } from "../storage/projects.js";
 import { getReleaseAssets } from "../storage/releases.js";
 import { getSessionByToken } from "../storage/sessions.js";
-import type { DataEnv } from "./env";
+import type { DataEnv } from "./storage-guard";
 
 export async function projectList(env: DataEnv, query: Parameters<typeof listPublishedProjects>[1]) {
   if (!(await isValidProjectListCursor(query))) return { ok: false as const, error: "invalid_cursor" as const };

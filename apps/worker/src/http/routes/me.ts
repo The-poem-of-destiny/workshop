@@ -13,8 +13,7 @@ import {
 import { Hono } from "hono";
 import { dataClient } from "../../data-client.js";
 import type { Env } from "../../env";
-import { ACCOUNT_BANNED_MESSAGE, jsonError } from "../errors.js";
-import { sessionToken } from "../session.js";
+import { ACCOUNT_BANNED_MESSAGE, jsonError, sessionToken } from "../helpers.js";
 
 const POLICY_REQUIRED_MESSAGE = "请先阅读并同意工坊使用政策并完成准入问答";
 

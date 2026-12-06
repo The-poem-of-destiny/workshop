@@ -10,8 +10,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { dataClient } from "../../data-client.js";
 import type { Env } from "../../env";
-import { jsonError } from "../errors.js";
-import { sessionToken } from "../session.js";
+import { jsonError, sessionToken } from "../helpers.js";
 
 interface AuthFlowRow {
   id: string;

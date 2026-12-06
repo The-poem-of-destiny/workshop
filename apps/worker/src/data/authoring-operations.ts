@@ -1,4 +1,9 @@
-import { projectEntryIndexDocumentSchema, projectTaxonomySchema } from "@workshop/contracts";
+import {
+  type CreateCollection,
+  type PatchCollection,
+  projectEntryIndexDocumentSchema,
+  projectTaxonomySchema,
+} from "@workshop/contracts";
 import { inspectProjectMetadata } from "@workshop/domain";
 import { WorldbookMetadataSyncError } from "../storage/asset-helpers.js";
 import {
@@ -24,12 +29,19 @@ import {
   listVersionsChangeEvidenceRows,
   patchProject,
 } from "../storage/authoring-versions.js";
-import { listAuthorCollectionIdsByProjects } from "../storage/collections.js";
+import {
+  createAuthorCollection,
+  listAuthorCollectionIdsByProjects,
+  listAuthorCollections,
+  patchAuthorCollection,
+  setProjectCollections,
+  softDeleteAuthorCollection,
+} from "../storage/collections.js";
 import { deleteGalleryImage, getAuthorGallery } from "../storage/project-gallery.js";
 import { requireAuthorWriteSession, requirePolicySession } from "./auth-guard.js";
-import type { DataEnv } from "./env.js";
 import { replicatePublicCover, withdrawPublicCover } from "./public-covers";
 import { replicatePublicGallery, withdrawPublicGallery } from "./public-gallery";
+import type { DataEnv } from "./storage-guard.js";
 
 export async function authorCreateProject(
   env: DataEnv,
@@ -406,4 +418,44 @@ export async function authorChangeEvidence(
   if (!current?.manifestHash || !previous?.manifestHash || !current.index || !previous.index)
     return { kind: "not_found" as const };
   return { kind: "ok" as const, data: { current, previous } };
+}
+
+export async function authorListCollections(env: DataEnv, tokenOrAuth: string | undefined) {
+  const auth = await requirePolicySession(env, tokenOrAuth);
+  if (auth.kind !== "ok") return auth;
+  return { kind: "ok" as const, data: { items: await listAuthorCollections(env.DB, auth.session.userId) } };
+}
+
+export async function authorCreateCollection(env: DataEnv, authorization: string | undefined, input: CreateCollection) {
+  const auth = await requireAuthorWriteSession(env, authorization);
+  if (auth.kind !== "ok") return auth;
+  return createAuthorCollection(env.DB, auth.session, input);
+}
+
+export async function authorPatchCollection(
+  env: DataEnv,
+  authorization: string | undefined,
+  collectionId: string,
+  input: PatchCollection,
+) {
+  const auth = await requireAuthorWriteSession(env, authorization);
+  if (auth.kind !== "ok") return auth;
+  return patchAuthorCollection(env.DB, auth.session, collectionId, input);
+}
+
+export async function authorDeleteCollection(env: DataEnv, authorization: string | undefined, collectionId: string) {
+  const auth = await requirePolicySession(env, authorization, { allowBanned: true });
+  if (auth.kind !== "ok") return auth;
+  return softDeleteAuthorCollection(env.DB, auth.session, collectionId, { onlyAuthor: auth.session.banned });
+}
+
+export async function authorSetProjectCollections(
+  env: DataEnv,
+  authorization: string | undefined,
+  projectId: string,
+  collectionIds: string[],
+) {
+  const auth = await requireAuthorWriteSession(env, authorization);
+  if (auth.kind !== "ok") return auth;
+  return setProjectCollections(env.DB, auth.session, projectId, collectionIds);
 }

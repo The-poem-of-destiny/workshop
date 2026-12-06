@@ -2,7 +2,7 @@ import { env, SELF } from "cloudflare:test";
 import type { Session } from "@workshop/contracts";
 import { CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { DataEnv } from "../src/data/env";
+import type { DataEnv } from "../src/data/storage-guard";
 import { upsertStreamedAsset } from "../src/storage/authoring-assets";
 import { patchProject } from "../src/storage/authoring-versions";
 import { applySchema } from "./support/schema";

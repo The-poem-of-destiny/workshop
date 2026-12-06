@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { dataClient } from "../../data-client.js";
 import type { Env } from "../../env.js";
-import { ACCOUNT_BANNED_MESSAGE, jsonError } from "../errors.js";
+import { ACCOUNT_BANNED_MESSAGE, jsonError } from "../helpers.js";
 import { authorGuildRequired, POLICY_REQUIRED_MESSAGE, sessionOrError } from "./authoring-request.js";
 
 async function bodyJson(c: Context<{ Bindings: Env }>): Promise<unknown> {

@@ -4,8 +4,8 @@ import { updateAdminSite } from "../storage/admin-site.js";
 import { bannerSourceUrl, getBanner, projectBanner, readBannerState } from "../storage/home.js";
 import { getSessionByToken } from "../storage/sessions.js";
 import { ACCOUNT_BANNED_MESSAGE } from "./auth-guard.js";
-import type { DataEnv } from "./env.js";
 import { replicatePublicBanner, withdrawPublicBanner } from "./public-banner.js";
+import type { DataEnv } from "./storage-guard.js";
 import { streamImage, UploadLimitError } from "./streaming-image.js";
 import { type StagedStream, stageStream, UploadStreamReadError } from "./streaming-staging.js";
 

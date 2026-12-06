@@ -1,5 +1,22 @@
+import type { Env } from "../env";
 import { MaintenanceUnavailableError, markWriteUncertain, withWriteBarrier } from "../write-barrier";
-import type { DataEnv } from "./env";
+
+export interface DataEnv extends Env {
+  DB: WorkerBindings["DB"];
+  R2: WorkerBindings["R2"];
+  PUBLIC_COVERS?: R2Bucket;
+}
+
+export function fetchImmutableObject(
+  context: { exports?: Cloudflare.Exports },
+  target: { r2Key: string; sha256: string; identity: string },
+): Promise<Response> {
+  if (!context.exports) throw new Error("Worker loopback exports are unavailable");
+  const path = `/objects/v1/${encodeURIComponent(target.identity)}/${target.sha256}`;
+  return context.exports
+    .CachedReads({ props: { kind: "object", ...target } })
+    .fetch(`https://cached.workshop.invalid${path}`);
+}
 
 const guardedBuckets = new WeakMap<R2Bucket, { env: DataEnv; raw: R2Bucket }>();
 

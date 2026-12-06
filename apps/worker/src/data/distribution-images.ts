@@ -1,8 +1,7 @@
 import { bannerSourceKey } from "../storage/home.js";
 import { getSessionByToken } from "../storage/sessions.js";
 import { ACCOUNT_BANNED_MESSAGE } from "./auth-guard.js";
-import type { DataEnv } from "./env.js";
-import { fetchImmutableObject } from "./object-cache.js";
+import { type DataEnv, fetchImmutableObject } from "./storage-guard.js";
 
 async function privateImageHash(
   authorization: string | null,

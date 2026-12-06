@@ -2,8 +2,7 @@ import { projectPreviewKindSchema, projectPreviewSchema } from "@workshop/contra
 import { Hono } from "hono";
 import { dataClient, fetchProjectPreview } from "../../data-client.js";
 import type { Env } from "../../env";
-import { ACCOUNT_BANNED_MESSAGE, jsonError } from "../errors.js";
-import { sessionToken } from "../session.js";
+import { ACCOUNT_BANNED_MESSAGE, jsonError, sessionToken } from "../helpers.js";
 import { TURNSTILE_REQUIRED_MESSAGE, verifyTurnstileRequest } from "../turnstile.js";
 
 export const projectsRoutes = new Hono<{ Bindings: Env }>();
@@ -85,4 +84,14 @@ projectsRoutes.post("/:id/acquisitions", async (c) => {
     return jsonError(c, "not_found", "Release not found");
   }
   return c.json(result.data, 201);
+});
+
+export const downloadRoutes = new Hono<{ Bindings: Env }>();
+
+downloadRoutes.get("/:projectId/:versionId/:kind", async (c) => {
+  const token = sessionToken(c);
+  if (!token) return jsonError(c, "unauthorized", "Login required");
+  const verified = await verifyTurnstileRequest(c, token);
+  if (!verified.ok) return jsonError(c, "turnstile_required", TURNSTILE_REQUIRED_MESSAGE);
+  return dataClient(c.executionCtx).fetch(c.req.raw);
 });

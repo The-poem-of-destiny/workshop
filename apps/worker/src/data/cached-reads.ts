@@ -4,9 +4,8 @@ import { cacheTtl } from "../cache/cache-policy";
 import { PUBLIC_READ_PATH, type PublicRead } from "../cache/public-cache";
 import { loadProjectPreview } from "../storage/content-index";
 import type { ProjectPreviewTarget } from "./contracts";
-import type { DataEnv } from "./env";
 import { publicProjection } from "./public-projections";
-import { guardedStorageEnv } from "./storage-guard";
+import { type DataEnv, guardedStorageEnv } from "./storage-guard";
 
 export type ReadProps =
   | { kind: "public"; read: PublicRead }

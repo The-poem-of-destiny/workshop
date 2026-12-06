@@ -12,9 +12,9 @@ import {
   requireAuthorWriteSession,
   requirePolicySession,
 } from "./auth-guard.js";
-import type { DataEnv } from "./env.js";
 import { hashContentStream } from "./hash-stream.js";
 import { replicatePublicGallery, withdrawPublicGallery } from "./public-gallery.js";
+import type { DataEnv } from "./storage-guard.js";
 import { streamImage, UploadLimitError } from "./streaming-image.js";
 import { type StagedStream, stageStream, UploadStreamReadError } from "./streaming-staging.js";
 

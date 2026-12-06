@@ -11,7 +11,7 @@ This application contains the backend and its React site. The Web build is serve
 | API composition, data orchestration and persistence | [`src/app.ts`](src/app.ts) mounts [`src/http/routes/`](src/http/routes/); handlers use [`src/data-client.ts`](src/data-client.ts) to reach [`src/data/`](src/data/) (`DataService` and `CachedReads`), which alone owns access to [`src/storage/`](src/storage/) |
 | Content validation and submission processing | [`src/content-service.ts`](src/content-service.ts), [`src/content-checker.ts`](src/content-checker.ts), [`src/storage/content-reviews.ts`](src/storage/content-reviews.ts); checker implementation belongs to [`packages/content`](../../packages/content/) |
 | Database structure and runtime bindings | Numbered SQL in [`migrations/`](migrations/); bindings and asset routing in [`wrangler.jsonc`](wrangler.jsonc), binding types in [`src/env.ts`](src/env.ts) |
-| Client bundle distribution rather than host installation logic | [`src/http/routes/client.ts`](src/http/routes/client.ts), [`src/http/routes/client-api.ts`](src/http/routes/client-api.ts) |
+| Client bundle distribution rather than host installation logic | [`src/http/routes/client-api.ts`](src/http/routes/client-api.ts) |
 
 Shared request/response schemas belong to [`packages/contracts`](../../packages/contracts/), and reusable domain rules to [`packages/domain`](../../packages/domain/). Current HTTP behavior is documented in the [Worker API reference](../../docs/reference/worker-api.md); bindings, authentication configuration and caching are covered by the [runtime reference](../../docs/reference/runtime-configuration.md).
 
@@ -19,7 +19,7 @@ Backend layering is strictly one-way (`gateway/http` → `data-client` → `data
 
 ## Non-obvious coupling & verification boundaries
 
-- Public `GET` query/path handling spans [`src/cache/public-cache.ts`](src/cache/public-cache.ts) (`canonicalPublicRequest`), [`src/app.ts`](src/app.ts) (400 fallback routes), and [`src/data/public-projections.ts`](src/data/public-projections.ts); non-public read-only `GET` routes bypass `WriteBarrier` only when listed in [`src/http/read-only-request.ts`](src/http/read-only-request.ts).
+- Public `GET` query/path handling spans [`src/cache/public-cache.ts`](src/cache/public-cache.ts) (`canonicalPublicRequest`), [`src/app.ts`](src/app.ts) (400 fallback routes), and [`src/data/public-projections.ts`](src/data/public-projections.ts); non-public read-only `GET` routes bypass `WriteBarrier` only when listed in [`src/http/helpers.ts`](src/http/helpers.ts).
 - [`src/data/storage-guard.ts`](src/data/storage-guard.ts) classifies only single-statement `SELECT` queries as read-only; CTEs (`WITH ... SELECT`) acquire a write ticket and fail `503` while the maintenance barrier is closed.
 - Unit tests (`vitest.config.ts`) bind `test/fixtures/web` rather than `web/dist/`, and [`src/data/cached-reads.ts`](src/data/cached-reads.ts) skips `caches.default` when `VERSION_METADATA.id` is empty; static boundary checks do not verify runtime barrier drain, cache keys, or CSP header rewrites against built assets.
 

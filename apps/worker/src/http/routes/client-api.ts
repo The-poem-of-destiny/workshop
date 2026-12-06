@@ -1,7 +1,10 @@
 import { Hono } from "hono";
 import { dataClient } from "../../data-client";
 import type { Env } from "../../env";
-import { jsonError } from "../errors.js";
+import { jsonError } from "../helpers.js";
+
+export const clientRoutes = new Hono<{ Bindings: Env }>();
+clientRoutes.get("/*", (c) => dataClient(c.executionCtx).fetch(c.req.raw));
 
 export const clientApiRoutes = new Hono<{ Bindings: Env }>();
 

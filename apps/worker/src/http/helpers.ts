@@ -1,0 +1,71 @@
+import { ERROR_STATUS, type ErrorCode } from "@workshop/contracts";
+import type { Context } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { dataClient } from "../data-client";
+import type { Env } from "../env";
+
+export const ACCOUNT_BANNED_MESSAGE = "您的账号已被封禁，仅可查看并删除自己已创建的项目或退出登录。";
+
+export function jsonError(c: Context, code: ErrorCode, message: string, details?: unknown) {
+  return c.json(
+    {
+      error: {
+        code,
+        message,
+        ...(details === undefined ? {} : { details }),
+      },
+    },
+    ERROR_STATUS[code] as ContentfulStatusCode,
+  );
+}
+
+export function versionConflict(c: Context, resource: string, expectedVersion: number | null, currentVersion: number) {
+  return jsonError(c, "precondition_failed", "Resource version does not match", {
+    resource,
+    expectedVersion,
+    currentVersion,
+  });
+}
+
+export function sessionToken(c: Context<{ Bindings: Env }>): string {
+  const header = c.req.header("authorization");
+  return header?.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
+}
+
+export async function requireSession(c: Context<{ Bindings: Env }>) {
+  const token = sessionToken(c);
+  if (!token) return null;
+  return dataClient(c.executionCtx).identitySession(token);
+}
+
+export function shouldSampleRequest(status: number, rate: number, random: number): boolean {
+  if (status >= 500) return true;
+  if (!Number.isFinite(rate) || rate <= 0) return false;
+  return random < Math.min(1, rate);
+}
+
+// The gateway handles canonical public requests and static assets separately.
+// Match canonical Hono read routes here, not aliases or whole route families:
+// session lookup can renew a session and polling OAuth can expire a flow.
+export function isReadOnlyRequest(method: string, pathname: string): boolean {
+  if (method === "OPTIONS" && pathname.startsWith("/api/")) return true;
+  // Hono dispatches HEAD through the corresponding GET handler.
+  if (method !== "GET" && method !== "HEAD") return false;
+
+  switch (pathname) {
+    case "/api/v1/health":
+    case "/api/v1/client/version":
+    case "/api/v1/client/compatibility":
+    case "/client/stable/index.js":
+    case "/client/staging/index.js":
+    case "/test-dist/CreativeWorkshop/index.js":
+      return true;
+  }
+
+  // Companion metadata validates its segments and only reads site settings.
+  if (/^\/api\/v1\/companion-scripts\/[^/%]+(?:\/versions\/[^/%]+)?$/.test(pathname)) return true;
+
+  // Only the legacy banner branch reads the registered public key without a
+  // session lookup. Legacy cover and gallery routes can fall back to auth.
+  return /^\/api\/v1\/assets\/banners\/[^/%]+$/.test(pathname);
+}

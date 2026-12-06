@@ -2,7 +2,7 @@ import { env, SELF } from "cloudflare:test";
 import { DEFAULT_COMMUNITY_INVITE_URL } from "@workshop/domain";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { DataEnv } from "../src/data/env";
+import type { DataEnv } from "../src/data/storage-guard";
 import { applySchema } from "./support/schema";
 
 const bindings = env as unknown as DataEnv;

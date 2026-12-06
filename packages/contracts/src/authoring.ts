@@ -1,15 +1,19 @@
-import { parseDiscordThreadUrl } from "@workshop/domain";
+import { COLLECTION_LIMITS, parseDiscordThreadUrl } from "@workshop/domain";
 import { z } from "zod";
-import { visibilitySchema } from "./identity.js";
 import {
   includedTypesSchema,
   projectSummarySchema,
   projectTagsSchema,
   projectTaxonomySchema,
   projectTypeSchema,
-} from "./projects.js";
-import { requirementsSchema } from "./requirements.js";
-import { variableUsageSchema } from "./variable-usage.js";
+  requirementsSchema,
+  variableUsageSchema,
+} from "./catalog.js";
+import { visibilitySchema } from "./common.js";
+
+// ---------------------------------------------------------------------------
+// Project authoring & submissions
+// ---------------------------------------------------------------------------
 
 const discordThreadUrlSchema = z
   .string()
@@ -162,3 +166,58 @@ export const authorSubmissionListResponseSchema = z.object({
   items: z.array(authorSubmissionSchema),
 });
 export type AuthorSubmissionListResponse = z.infer<typeof authorSubmissionListResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// Author collections
+// ---------------------------------------------------------------------------
+
+export const authorCollectionSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  description: z.string(),
+  projectIds: z.array(z.string()),
+  publicProjectCount: z.number().int().nonnegative(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type AuthorCollection = z.infer<typeof authorCollectionSchema>;
+
+export const authorCollectionListResponseSchema = z.object({
+  items: z.array(authorCollectionSchema),
+});
+export type AuthorCollectionListResponse = z.infer<typeof authorCollectionListResponseSchema>;
+
+export const createCollectionSchema = z
+  .object({
+    title: z.string().trim().min(1).max(COLLECTION_LIMITS.title),
+    description: z.string().max(COLLECTION_LIMITS.description).default(""),
+    projectIds: z
+      .array(z.string().trim().min(1).max(80))
+      .max(COLLECTION_LIMITS.maxProjectsPerCollection)
+      .default([])
+      .transform((ids) => [...new Set(ids)]),
+  })
+  .strict();
+export type CreateCollection = z.infer<typeof createCollectionSchema>;
+
+export const patchCollectionSchema = z
+  .object({
+    title: z.string().trim().min(1).max(COLLECTION_LIMITS.title).optional(),
+    description: z.string().max(COLLECTION_LIMITS.description).optional(),
+    projectIds: z
+      .array(z.string().trim().min(1).max(80))
+      .max(COLLECTION_LIMITS.maxProjectsPerCollection)
+      .transform((ids) => [...new Set(ids)])
+      .optional(),
+  })
+  .strict();
+export type PatchCollection = z.infer<typeof patchCollectionSchema>;
+
+export const projectCollectionsUpdateSchema = z
+  .object({
+    collectionIds: z
+      .array(z.string().trim().min(1).max(80))
+      .max(COLLECTION_LIMITS.maxCollectionsPerAuthor)
+      .transform((ids) => [...new Set(ids)]),
+  })
+  .strict();
