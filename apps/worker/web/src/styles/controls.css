@@ -55,9 +55,9 @@
 }
 /* Keep primary colors above contextual button and hover styles. */
 .primary.primary.primary {
-  border-color: #cdb38b;
-  background: #bea47d;
-  color: #151619;
+  border-color: var(--accent-strong);
+  background: var(--accent);
+  color: var(--accent-ink);
   font-weight: 650;
 }
 
@@ -127,7 +127,7 @@
 .confirm-dialog-actions .confirm-primary {
   border-color: var(--accent-strong);
   background: var(--accent);
-  color: #151619;
+  color: var(--accent-ink);
   font-weight: 650;
 }
 .confirm-dialog-actions .confirm-danger {

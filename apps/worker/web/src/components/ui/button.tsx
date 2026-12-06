@@ -4,14 +4,18 @@ import { type ButtonHTMLAttributes, forwardRef } from "react";
 import { cn } from "../../lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md border text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#bea47d] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0f1012] disabled:pointer-events-none disabled:opacity-50",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md border text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)] disabled:pointer-events-none disabled:opacity-50",
   {
     variants: {
       variant: {
-        default: "border-[#cdb38b] bg-[#bea47d] text-[#151619] hover:bg-[#cdb38b]",
-        secondary: "border-white/10 bg-white/[.045] text-[#d9d8d4] hover:border-[#bea47d]/30 hover:bg-[#bea47d]/10",
-        ghost: "border-transparent bg-transparent text-[#aaa8a3] hover:bg-white/[.055] hover:text-[#ececea]",
-        destructive: "border-red-300/35 bg-red-400/10 text-red-200 hover:bg-red-400/20",
+        default:
+          "border-[var(--accent-strong)] bg-[var(--accent)] text-[var(--accent-ink)] hover:bg-[var(--accent-strong)]",
+        secondary:
+          "border-[var(--border)] bg-[var(--surface-interactive)] text-[var(--text)] hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)]",
+        ghost:
+          "border-transparent bg-transparent text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]",
+        destructive:
+          "border-[var(--danger-border)] bg-[var(--danger-soft)] text-[var(--danger)] hover:bg-[var(--danger-soft-hover)]",
       },
       size: {
         default: "h-9 px-3",
