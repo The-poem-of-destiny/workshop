@@ -727,13 +727,28 @@ h3 {
   flex-wrap: wrap;
   gap: 5px;
 }
-.sidebar-selected-tags .filter-chip {
+.sidebar-selected-tags .filter-chip,
+.active-filters .filter-chip {
   display: inline-flex;
   max-width: 100%;
+  min-height: 1.85rem;
   align-items: center;
   gap: 5px;
+  padding: 2px 9px;
+  border-color: rgba(207, 169, 110, 0.45);
+  background: rgba(207, 169, 110, 0.14);
+  box-shadow: none;
+  color: #e9d7b7;
+  font-weight: 500;
+  transform: none;
   overflow-wrap: anywhere;
   text-align: left;
+}
+.sidebar-selected-tags .filter-chip:hover,
+.active-filters .filter-chip:hover {
+  border-color: rgba(207, 169, 110, 0.72);
+  background: rgba(207, 169, 110, 0.22);
+  color: #f8eed9;
 }
 .sidebar-selected-tags svg {
   width: 12px;
@@ -899,11 +914,6 @@ h3 {
 .active-filters-label {
   color: var(--dim);
   font-size: var(--fs-xs);
-}
-.active-filters .filter-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
 }
 .active-filters-clear {
   padding: 3px 7px;
