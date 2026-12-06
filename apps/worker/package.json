@@ -25,11 +25,11 @@
     "@workshop/domain": "workspace:*",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "hono": "^4.13.22",
-    "lucide-react": "^1.80.0",
+    "hono": "^4.13.23",
+    "lucide-react": "^1.87.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "tailwind-merge": "^3.7.1",
+    "tailwind-merge": "^3.7.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
