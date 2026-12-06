@@ -11,7 +11,7 @@ import {
   evaluatePolicyQuiz,
   hasAcceptedCurrentPolicy,
 } from "@workshop/domain";
-import { hashSessionToken } from "./session-hash.js";
+import { hashSessionToken } from "./sessions.js";
 
 interface UserRow {
   id: string;

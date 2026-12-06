@@ -6,7 +6,7 @@ import { identityMe } from "../src/data/identity-operations";
 import type { DataEnv } from "../src/data/storage-guard";
 import { listAdminProjects } from "../src/storage/admin-directory";
 import { getPublishedProject } from "../src/storage/projects";
-import { hashSessionToken } from "../src/storage/session-hash";
+import { hashSessionToken } from "../src/storage/sessions";
 import { applySchema } from "./support/schema";
 
 const bindings = env as unknown as DataEnv;

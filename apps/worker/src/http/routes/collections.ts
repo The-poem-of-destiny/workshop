@@ -4,7 +4,7 @@ import { Hono } from "hono";
 import { dataClient } from "../../data-client.js";
 import type { Env } from "../../env.js";
 import { ACCOUNT_BANNED_MESSAGE, jsonError } from "../helpers.js";
-import { authorGuildRequired, POLICY_REQUIRED_MESSAGE, sessionOrError } from "./authoring-request.js";
+import { authorGuildRequired, POLICY_REQUIRED_MESSAGE, sessionOrError } from "./authoring.js";
 
 async function bodyJson(c: Context<{ Bindings: Env }>): Promise<unknown> {
   try {

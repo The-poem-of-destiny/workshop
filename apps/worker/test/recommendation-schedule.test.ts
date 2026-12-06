@@ -1,7 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { readRecommendationBatch } from "../src/storage/recommendation-batches";
-import { runRecommendationSchedule } from "../src/storage/recommendation-schedule";
+import { readRecommendationBatch, runRecommendationSchedule } from "../src/storage/recommendation-batches";
 import { deriveOpportunityWindows, FIXED_TRAFFIC_PROFILE } from "../src/traffic-profile";
 import { applySchema } from "./support/schema";
 

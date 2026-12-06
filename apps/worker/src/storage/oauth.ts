@@ -2,7 +2,7 @@ import type { AuthFlowMode, Session } from "@workshop/contracts";
 import { hasAcceptedCurrentPolicy } from "@workshop/domain";
 import { z } from "zod";
 import { sha256Hex } from "./identity.js";
-import { hashSessionToken } from "./session-hash.js";
+import { hashSessionToken } from "./sessions.js";
 
 export interface AuthFlowRow {
   id: string;

@@ -1,22 +1,33 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { findDueContentSubmissions } from "../storage/content-reviews";
-import { observeCleanupCandidates } from "../storage/recommendation-batches";
-import { runRecommendationSchedule } from "../storage/recommendation-schedule";
+import { REVIEW_CHECKER_VERSION } from "../content-checker";
+import {
+  autoPublishContentReview,
+  claimContentReview,
+  findDueContentSubmissions,
+  getContentReviewTarget,
+  loadSubmissionContent,
+  loadVersionContent,
+  markContentReviewNeedsHuman,
+  recordContentReviewRun,
+  requeueContentReview,
+} from "../storage/content-reviews";
+import { observeCleanupCandidates, runRecommendationSchedule } from "../storage/recommendation-batches";
 import { FIXED_TRAFFIC_PROFILE } from "../traffic-profile";
 import * as admin from "./admin-operations";
 import { authoringFilesFetch } from "./authoring-files";
 import * as authoring from "./authoring-operations";
-import * as content from "./content-operations";
 import type { RunTarget } from "./contracts";
 import { distributionImage } from "./distribution-images";
 import * as distribution from "./distribution-operations";
-import { distributionBannerUpload, distributionClientAsset } from "./distribution-streams";
-import { download } from "./download";
+import { distributionBannerUpload, distributionClientAsset, download } from "./distribution-streams";
 import * as identity from "./identity-operations";
 import * as projects from "./project-operations";
-import { replicatePublicBanner } from "./public-banner";
-import { replicatePublicCover, withdrawPublicCover } from "./public-covers";
-import { replicatePublicGallery } from "./public-gallery";
+import {
+  replicatePublicBanner,
+  replicatePublicCover,
+  replicatePublicGallery,
+  withdrawPublicCover,
+} from "./public-images";
 import { type DataEnv, guardedStorageEnv } from "./storage-guard";
 
 type OperationArgs<T extends unknown[]> = T extends [unknown, ...infer Args] ? Args : never;
@@ -305,15 +316,16 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
   }
 
   contentGetTarget(submissionId: string) {
-    return content.contentGetTarget(this.guardedEnv, submissionId);
+    return getContentReviewTarget(this.guardedEnv.DB, submissionId);
   }
 
   contentClaim(submissionId: string) {
-    return content.contentClaim(this.guardedEnv, submissionId);
+    return claimContentReview(this.guardedEnv.DB, submissionId);
   }
 
   contentLoadSubmission(versionId: string) {
-    return content.contentLoadSubmission(this.guardedEnv, versionId);
+    const env = this.guardedEnv;
+    return loadSubmissionContent(env.DB, env.R2, versionId);
   }
 
   contentRecordRun(
@@ -325,10 +337,13 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
     durationMs: number,
     checkedAt: string,
   ) {
-    return content.contentRecordRun(
-      this.guardedEnv,
+    const env = this.guardedEnv;
+    return recordContentReviewRun(
+      env.DB,
+      env.R2,
       submissionId,
       leaseToken,
+      REVIEW_CHECKER_VERSION,
       route,
       report,
       hash,
@@ -338,23 +353,24 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
   }
 
   contentNeedsHuman(submissionId: string, message: string, leaseToken: string | null) {
-    return content.contentNeedsHuman(this.guardedEnv, submissionId, message, leaseToken);
+    return markContentReviewNeedsHuman(this.guardedEnv.DB, submissionId, message, leaseToken);
   }
 
   contentRequeue(submissionId: string, message: string, leaseToken: string) {
-    return content.contentRequeue(this.guardedEnv, submissionId, message, leaseToken);
+    return requeueContentReview(this.guardedEnv.DB, submissionId, message, leaseToken);
   }
 
   async contentAutoPublish(target: RunTarget, leaseToken: string) {
     const env = this.guardedEnv;
     if (!(await withdrawPublicCover(env, target.project_id))) throw new Error("Public cover withdrawal pending");
-    const published = await content.contentAutoPublish(env, target, leaseToken);
+    const published = await autoPublishContentReview(env.DB, target, leaseToken);
     if (published) await authoring.refreshPublicProjectImages(env, target.project_id);
     return published;
   }
 
   contentLoadVersion(versionId: string, projectId: string) {
-    return content.contentLoadVersion(this.guardedEnv, versionId, projectId);
+    const env = this.guardedEnv;
+    return loadVersionContent(env.DB, env.R2, versionId, projectId);
   }
 
   async buildScheduledRecommendationBatch(scheduledTime: number): Promise<void> {

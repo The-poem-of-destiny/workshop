@@ -1,7 +1,12 @@
 import { env } from "cloudflare:test";
 import { beforeAll, expect, it } from "vitest";
-import { copyCoverReplica, deleteCoverReplica, reserveCoverReplica } from "../src/data/cover-replica";
-import { replicatePublicCover, withdrawPublicCover } from "../src/data/public-covers";
+import {
+  copyCoverReplica,
+  deleteCoverReplica,
+  replicatePublicCover,
+  reserveCoverReplica,
+  withdrawPublicCover,
+} from "../src/data/public-images";
 import { getPublishedProject } from "../src/storage/projects";
 import { applySchema } from "./support/schema";
 

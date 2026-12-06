@@ -4,9 +4,9 @@ import type {
   AdminSubmissionStatus,
   ProjectType,
 } from "@workshop/contracts";
-import { parseJson } from "./admin-values.js";
+import { parseJson } from "./admin-directory.js";
 import { parseIncludedTypes } from "./authoring-model.js";
-import { readFrozenReviewReport } from "./review-reports";
+import { readFrozenReviewReport } from "./content-reviews.js";
 
 interface SubmissionRow {
   id: string;
