@@ -210,11 +210,12 @@ describe("Cache API read behavior", () => {
 
   it("does not cache errors and retains immutable asset semantics", async () => {
     const sha = crypto.randomUUID().replaceAll("-", "");
-    const path = `/client/v/${sha}/index.js`;
+    const path = `/client/checker/v/${sha}/browser-checker.js`;
+    const key = `checker/v/${sha}/browser-checker.js`;
     const missing = exposed(await read(path), path);
     expect(missing.status).toBe(404);
     expect(missing.headers.get("cache-control")).toContain("no-store");
-    await bindings.R2.put(`client/v/${sha}/index.js`, "first version");
+    await bindings.R2.put(key, "first version");
     const first = exposed(await read(path), path);
     expect(first.status).toBe(200);
     expect(first.headers.get("cache-control")).toContain("immutable");
@@ -223,7 +224,7 @@ describe("Cache API read behavior", () => {
     const etag = first.headers.get("etag");
     expect(etag).not.toBeNull();
     expect(await first.text()).toBe("first version");
-    await bindings.R2.put(`client/v/${sha}/index.js`, "changed version");
+    await bindings.R2.put(key, "changed version");
     expect(await (await read(path)).text()).toBe("first version");
     const conditional = exposed(await read(path), path, new Headers({ "if-none-match": etag! }));
     expect(conditional.status).toBe(304);
@@ -231,28 +232,25 @@ describe("Cache API read behavior", () => {
     expect(conditional.headers.get("access-control-allow-origin")).toBe("*");
   });
 
-  it.each(["0", "invalid"])("preserves conditional versioned client and checker responses with TTL %s", async (ttl) => {
+  it.each(["0", "invalid"])("preserves conditional versioned checker responses with TTL %s", async (ttl) => {
     const sha = crypto.randomUUID().replaceAll("-", "");
     const settings = { CACHE_TTL_IMMUTABLE_SECONDS: ttl };
-    for (const [path, key] of [
-      [`/client/v/${sha}/index.js`, `client/v/${sha}/index.js`],
-      [`/client/checker/v/${sha}/browser-checker.js`, `checker/v/${sha}/browser-checker.js`],
-    ] as const) {
-      await bindings.R2.put(key, "versioned asset");
-      const initial = exposed(await read(path, { settings }), path);
-      expect(initial.status).toBe(200);
-      expect(initial.headers.get("cache-control")).toContain("no-store");
-      const etag = initial.headers.get("etag");
-      expect(etag).not.toBeNull();
-      await initial.text();
-      for (const method of ["GET", "HEAD"] as const) {
-        const response = exposed(await read(path, { method, settings }), path, new Headers({ "if-none-match": etag! }));
-        expect(response.status, `${path} ${method}`).toBe(304);
-        expect(response.headers.get("cache-control")).toContain("no-store");
-        expect(response.headers.get("etag")).toBe(etag);
-        expect(response.headers.get("access-control-allow-origin")).toBe("*");
-        expect(await response.text()).toBe("");
-      }
+    const path = `/client/checker/v/${sha}/browser-checker.js`;
+    const key = `checker/v/${sha}/browser-checker.js`;
+    await bindings.R2.put(key, "versioned asset");
+    const initial = exposed(await read(path, { settings }), path);
+    expect(initial.status).toBe(200);
+    expect(initial.headers.get("cache-control")).toContain("no-store");
+    const etag = initial.headers.get("etag");
+    expect(etag).not.toBeNull();
+    await initial.text();
+    for (const method of ["GET", "HEAD"] as const) {
+      const response = exposed(await read(path, { method, settings }), path, new Headers({ "if-none-match": etag! }));
+      expect(response.status, `${path} ${method}`).toBe(304);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(response.headers.get("etag")).toBe(etag);
+      expect(response.headers.get("access-control-allow-origin")).toBe("*");
+      expect(await response.text()).toBe("");
     }
   });
 });
