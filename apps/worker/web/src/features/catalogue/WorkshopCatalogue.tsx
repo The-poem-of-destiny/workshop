@@ -403,9 +403,12 @@ export function WorkshopCatalogue({
       </div>
 
       {!listLoading && loadedQuery !== queryKey ? (
-        <button type="button" onClick={() => setListRetry((value) => value + 1)}>
-          重新加载
-        </button>
+        <div className="catalogue-load-error" role="alert">
+          <p>作品目录加载失败，请稍后重试。</p>
+          <button type="button" className="catalogue-retry-btn" onClick={() => setListRetry((value) => value + 1)}>
+            重新加载
+          </button>
+        </div>
       ) : null}
 
       <div className={`grid catalogue-grid${layout === "list" ? " catalogue-list" : ""}`} aria-busy={listLoading}>

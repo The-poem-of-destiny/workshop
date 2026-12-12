@@ -687,7 +687,7 @@
   font-size: var(--fs-xs);
 }
 
-.installed {
+p.installed {
   margin: 0;
   padding: 8px 10px;
   border-left: 2px solid var(--accent);
