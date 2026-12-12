@@ -100,7 +100,13 @@ export async function readClientAsset(
     "cache-control": asset.immutable ? "public, max-age=31536000, immutable" : "no-store",
     etag: object.httpEtag,
   });
-  if (ifNoneMatch === object.httpEtag) {
+  const etagMatched = Boolean(
+    ifNoneMatch?.split(",").some((value) => {
+      const candidate = value.trim();
+      return candidate === "*" || candidate.replace(/^W\//, "") === object.httpEtag.replace(/^W\//, "");
+    }),
+  );
+  if (etagMatched) {
     await object.body.cancel();
     return new Response(null, { status: 304, headers });
   }

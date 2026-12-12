@@ -1198,3 +1198,53 @@ test("start-pack slot normalizes cw:<projectId> + [工坊] name, isolates user/t
   await h.manager.confirm(wbOnly.previewId);
   assert.equal(entries(h.state.books.A).length, 1);
 });
+
+test("installing a compound project into an existing legacy SillyTavern worldbook succeeds when TH backfills implicit keys", async () => {
+  const h = harness();
+  // Mirror SillyTavern's default Eldoria.json entry after initial getWorldbook():
+  // missing newer implicit keys (triggers, characterFilter, match*, ignoreBudget, outletName)
+  // and undefined keys_secondary.logic before TavernHelper's first replaceWorldbook().
+  h.state.books.Eldoria = [
+    {
+      uid: 0,
+      name: "eldoria",
+      enabled: true,
+      strategy: {
+        type: "selective",
+        keys: ["eldoria"],
+        keys_secondary: { logic: undefined, keys: [] },
+        scan_depth: "same_as_global",
+      },
+      position: { type: "before_character_definition", role: "system", depth: 4, order: 100 },
+      content: "Original lore entry",
+      probability: 100,
+      recursion: { prevent_incoming: false, prevent_outgoing: false, delay_until: null },
+      effect: { sticky: null, cooldown: null, delay: null },
+      addMemo: true,
+      group: "",
+      groupOverride: false,
+      groupWeight: 100,
+      caseSensitive: null,
+      matchWholeWords: null,
+      useGroupScoring: null,
+      automationId: "",
+    },
+  ];
+  const preview = await h.manager.preview({
+    action: "install",
+    project: { id: "combo-legacy-wb", version: "1", title: "三合一", projectType: "内容扩展" },
+    files: {
+      worldbook: files("combo").worldbook,
+      regex: files("combo").regex,
+      start: startPackJson("combo-v1", "复合开局"),
+    },
+    targetWorldbook: "Eldoria",
+  });
+  const result = await h.manager.confirm(preview.previewId);
+  assert.equal(result.action, "install");
+  assert.equal(h.state.books.Eldoria.find((row) => row.uid === 0)?.content, "Original lore entry");
+  assert.equal(h.state.regex.length, 1);
+  assert.ok(h.state.packs.start.external["cw:combo-legacy-wb"]);
+  const installed = result.scan.instances.find((i) => i.projectId === "combo-legacy-wb");
+  assert.equal(installed?.state, "clean");
+});

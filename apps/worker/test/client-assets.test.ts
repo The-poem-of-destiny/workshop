@@ -53,6 +53,15 @@ describe("client distribution", () => {
     expect(stable.headers.get("cache-tag")).toBeNull();
     expect(stable.headers.get("access-control-allow-origin")).toBe("*");
     await expect(stable.text()).resolves.toContain("CreativeWorkshop");
+    const stableEtag = stable.headers.get("etag");
+    expect(stableEtag).toBeTruthy();
+    for (const ifNoneMatch of [stableEtag!, `W/${stableEtag!}`, `"other", W/${stableEtag!}`]) {
+      const notModified = await SELF.fetch(new URL("/client/stable/index.js", "https://workshop.test").toString(), {
+        headers: { "if-none-match": ifNoneMatch },
+      });
+      expect(notModified.status).toBe(304);
+      expect(notModified.headers.get("etag")).toBe(stableEtag);
+    }
 
     for (const channel of ["other", "__proto__", "constructor"]) {
       expect(
