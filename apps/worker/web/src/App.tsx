@@ -41,16 +41,22 @@ function StatusNotice({
   }, [reset]);
   const hms = reset ? new Date(864e5 - (Date.now() % 864e5)).toISOString().slice(11, 19).split(":") : null;
   return (
-    <main role="status">
-      <h1>{title}</h1>
-      <p>{body}</p>
-      {hms && <p>{`距离下次额度刷新还有 ${hms[0]} 小时 ${hms[1]} 分 ${hms[2]} 秒（北京时间 08:00）`}</p>}
-      {detail && (
-        <details>
-          <summary>错误详情</summary>
-          <code>{detail}</code>
-        </details>
-      )}
+    <main className="status-notice-page" role="status">
+      <section className="status-notice-card">
+        <h1>{title}</h1>
+        <p>{body}</p>
+        {hms && (
+          <p className="status-notice-countdown">
+            {`距离下次额度刷新还有 ${hms[0]} 小时 ${hms[1]} 分 ${hms[2]} 秒（北京时间 08:00）`}
+          </p>
+        )}
+        {detail && (
+          <details className="status-notice-detail">
+            <summary>错误详情</summary>
+            <code>{detail}</code>
+          </details>
+        )}
+      </section>
     </main>
   );
 }

@@ -133,6 +133,7 @@ export function ProjectEditor({
     setForm(projectForm(entry.project, entry));
     setSavedForm(JSON.stringify(projectForm(entry.project, entry)));
     setWorkingVersionId(entry.workingVersionId);
+    scrollBodyRef.current?.scrollTo({ top: 0 });
   }, [entry, clearCover, resetAssets]);
 
   useEffect(

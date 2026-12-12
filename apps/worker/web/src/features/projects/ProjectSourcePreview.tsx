@@ -11,6 +11,7 @@ type PreviewData = ProjectPreview;
 type PreviewEntrySort = "default" | "name" | "length" | "order";
 
 const PREVIEW_KINDS: readonly PreviewKind[] = ["worldbook", "regex", "start"];
+const VERSION_DRIFT_ERROR = "项目版本已更新，请重新打开项目详情。";
 
 const PREVIEW_KIND_META: Record<PreviewKind, { label: string; unit: string }> = {
   worldbook: { label: "世界书", unit: "条" },
@@ -92,7 +93,7 @@ export function ProjectSourcePreview({
     if (!pending) {
       pending = api.projectPreview(project.id, previewKind).then((value) => {
         if (project.publishedVersionId && value.versionId !== project.publishedVersionId) {
-          throw new Error("项目版本已更新，请重新打开项目详情。");
+          throw new Error(VERSION_DRIFT_ERROR);
         }
         return value;
       });
@@ -256,11 +257,17 @@ export function ProjectSourcePreview({
             ) : previewError ? (
               <div className="preview-modal-state">
                 <div className="detail-state detail-state-error" role="alert">
-                  <p>条目加载失败。</p>
-                  <button type="button" onClick={() => setPreviewReload((value) => value + 1)}>
-                    <RefreshCcw aria-hidden="true" />
-                    重试
-                  </button>
+                  <p>{previewError}</p>
+                  {previewError === VERSION_DRIFT_ERROR ? (
+                    <button type="button" onClick={() => setModalOpen(false)}>
+                      关闭预览
+                    </button>
+                  ) : (
+                    <button type="button" onClick={() => setPreviewReload((value) => value + 1)}>
+                      <RefreshCcw aria-hidden="true" />
+                      重试
+                    </button>
+                  )}
                 </div>
               </div>
             ) : previewData ? (
@@ -307,12 +314,8 @@ export function ProjectSourcePreview({
                             setMobileReading(true);
                           }}
                         >
-                          <strong>{entry.name || entry.key}</strong>
-                          <span>
-                            {[entry.name && entry.name !== entry.key ? entry.key : null, `${entry.content.length} 字`]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </span>
+                          <strong>{entry.name || "未命名条目"}</strong>
+                          <span>{entry.content.length} 字</span>
                         </button>
                       ))
                     ) : (

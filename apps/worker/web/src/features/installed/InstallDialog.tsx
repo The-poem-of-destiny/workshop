@@ -351,31 +351,67 @@ function InstallSession({
   );
 }
 
+function formatDiffContent(raw: string | null, fallback: string): string {
+  if (raw === null) return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try {
+      return JSON.stringify(JSON.parse(trimmed), null, 2);
+    } catch {
+      return raw;
+    }
+  }
+  return raw;
+}
+
+function diffEntryTitle(change: InstallDiff, fallbackIndex: number): string {
+  for (const raw of [change.after, change.before]) {
+    if (!raw) continue;
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith("{")) continue;
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      for (const field of ["comment", "name", "scriptName", "title"]) {
+        const value = parsed[field];
+        if (typeof value === "string" && value.trim()) return value.trim();
+      }
+    } catch {
+      // ignore non-JSON diff snippets
+    }
+  }
+  const indexMatch = /^index:(\d+)$/.exec(change.key);
+  if (indexMatch) return `第 ${Number(indexMatch[1]) + 1} 条`;
+  if (/^(?:object|id):/i.test(change.key)) return `第 ${fallbackIndex + 1} 条`;
+  return change.key;
+}
+
 function DiffList({ changes, empty }: { changes: InstallDiff[]; empty: string }) {
   if (!changes.length) return <p className="hint">{empty}</p>;
   const occurrences = new Map<string, number>();
-  const keyedChanges = changes.map((change) => {
+  const keyedChanges = changes.map((change, index) => {
     const identity = JSON.stringify([change.kind, change.key, change.before, change.after]);
     const occurrence = occurrences.get(identity) ?? 0;
     occurrences.set(identity, occurrence + 1);
-    return { change, key: `${identity}:${occurrence}` };
+    return { change, index, key: `${identity}:${occurrence}` };
   });
   return (
     <ul className="install-diffs">
-      {keyedChanges.map(({ change, key }) => (
+      {keyedChanges.map(({ change, index, key }) => (
         <li key={key}>
           <h5>
             {change.kind === "worldbook" ? "世界书条目" : change.kind === "regex" ? "角色正则" : "开局设定"} ·{" "}
-            {change.key} · {change.before === null ? "新增" : change.after === null ? "删除" : "替换"}
+            {diffEntryTitle(change, index)} ·{" "}
+            {change.before === null ? "新增" : change.after === null ? "删除" : "替换"}
           </h5>
           <div className="install-diff-columns">
             <div>
               <strong>修改前</strong>
-              <pre>{change.before ?? "（无）"}</pre>
+              <pre>{formatDiffContent(change.before, "（无）")}</pre>
             </div>
             <div>
               <strong>修改后</strong>
-              <pre>{change.after ?? "（移除）"}</pre>
+              <pre>{formatDiffContent(change.after, "（移除）")}</pre>
             </div>
           </div>
         </li>

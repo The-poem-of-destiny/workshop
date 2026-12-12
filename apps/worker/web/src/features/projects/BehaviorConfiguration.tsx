@@ -19,12 +19,12 @@ const LOGIC_LABELS: Record<string, string> = {
 };
 const LEGACY_LOGIC = ["and_any", "not_all", "not_any", "and_all"] as const;
 const ROLE_LABELS: Record<string, string> = {
-  "0": "系统（system）",
-  "1": "用户（user）",
-  "2": "助手（assistant）",
-  system: "系统（system）",
-  user: "用户（user）",
-  assistant: "助手（assistant）",
+  "0": "系统",
+  "1": "用户",
+  "2": "助手",
+  system: "系统",
+  user: "用户",
+  assistant: "助手",
 };
 
 function formatBool(value: boolean | null, trueText: string, falseText: string): string {
@@ -55,10 +55,10 @@ function buildWorldbookBehavior(behavior: Extract<NonNullable<EntryBehavior>, { 
     ["次关键词启用", formatBool(behavior.selective, "是", "否")],
     ["次关键词逻辑", logicText],
     ["插入位置", positionLabel({ position: behavior.position })],
-    ["插入顺序（order）", behavior.order ?? UNSPECIFIED],
-    ["插入深度（depth）", behavior.depth ?? UNSPECIFIED],
+    ["插入顺序", behavior.order ?? UNSPECIFIED],
+    ["插入深度", behavior.depth ?? UNSPECIFIED],
     ["插入角色", roleText],
-    ["出口名称", behavior.outletName ?? UNSPECIFIED],
+    ["出口名称", behavior.outletName?.trim() ? behavior.outletName : UNSPECIFIED],
     ["启用状态", enabledText],
   ];
 
@@ -75,7 +75,7 @@ function buildRegexBehavior(behavior: Extract<NonNullable<EntryBehavior>, { kind
   const disabledText = formatBool(behavior.disabled, "已停用", "未停用");
   const rows: [string, string | number][] = [
     ["脚本名称", behavior.scriptName ?? UNSPECIFIED],
-    ["匹配表达式（findRegex）", behavior.findRegex ?? UNSPECIFIED],
+    ["匹配表达式", behavior.findRegex ?? UNSPECIFIED],
     ["停用状态", disabledText],
     ["替换内容长度", behavior.replacementLength === null ? UNSPECIFIED : `${behavior.replacementLength} 字符`],
     ["替换源码", "仅下方纯文本展示，不执行"],

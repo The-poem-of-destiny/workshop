@@ -23,6 +23,7 @@ const DUPLICATE_CLIENT_ERROR =
   "检测到酒馆中同时运行了多个创意工坊客户端脚本，已禁用安装功能。请移除全局或第三方工坊脚本，仅保留角色卡内置版本。";
 
 const BUTTON_ID = "cw-open-button";
+const FAB_ROOT_ID = "cw-fab-root";
 const OVERLAY_ID = "cw-overlay";
 const AGREEMENT_KEY = "cw_agreement_accepted";
 
@@ -219,7 +220,10 @@ function showOverlay() {
 
   const $overlay = host$(`<div id="${OVERLAY_ID}">`).css({
     position: "fixed",
-    inset: "0",
+    top: "0",
+    left: "0",
+    width: "100vw",
+    height: "100dvh",
     zIndex: 2147483600,
     background: "rgba(6, 7, 10, .76)",
     display: "flex",
@@ -403,13 +407,29 @@ function installButton() {
     const host$ = hostJQuery();
     host$(() => {
       const bind = () => {
-        if (host$(`#${BUTTON_ID}`).length) return;
-        host$("#cw-settings-button").remove();
-        const $button = host$(`<button id="${BUTTON_ID}" type="button">命定创意工坊</button>`).css({
+        if (host$(`#${BUTTON_ID}`).length && host$(`#${FAB_ROOT_ID}`).length) return;
+        host$(`#${FAB_ROOT_ID}, #${BUTTON_ID}, #cw-settings-button`).remove();
+        // SillyTavern sets `-webkit-transform: translateZ(0)` on `html`, which turns `html`
+        // into the containing block for `position: fixed`. On mobile viewports `html` can
+        // collapse to height 0, pushing `bottom`-anchored fixed buttons above the top edge.
+        // Anchor a full-viewport (`100vw x 100dvh`) pointer-events-none root at (0,0) instead.
+        const $fabRoot = host$(`<div id="${FAB_ROOT_ID}">`).css({
           position: "fixed",
-          right: "18px",
-          bottom: "18px",
+          top: "0",
+          left: "0",
+          width: "100vw",
+          height: "100dvh",
+          pointerEvents: "none",
           zIndex: 2147483500,
+        });
+        const narrow = host.innerWidth <= 768;
+        const $button = host$(`<button id="${BUTTON_ID}" type="button">命定创意工坊</button>`).css({
+          position: "absolute",
+          right: "18px",
+          bottom: narrow
+            ? "calc(72px + env(safe-area-inset-bottom, 0px))"
+            : "calc(18px + env(safe-area-inset-bottom, 0px))",
+          pointerEvents: "auto",
           border: "1px solid rgba(184,157,118,.5)",
           borderRadius: "999px",
           background: "#18191c",
@@ -427,10 +447,12 @@ function installButton() {
           }
         });
         const $settings = host$(`<button id="cw-settings-button" type="button" aria-label="工坊设置">⚙</button>`).css({
-          position: "fixed",
+          position: "absolute",
           right: "18px",
-          bottom: "68px",
-          zIndex: 2147483500,
+          bottom: narrow
+            ? "calc(122px + env(safe-area-inset-bottom, 0px))"
+            : "calc(68px + env(safe-area-inset-bottom, 0px))",
+          pointerEvents: "auto",
           width: "36px",
           height: "36px",
           border: "1px solid rgba(184,157,118,.5)",
@@ -444,7 +466,8 @@ function installButton() {
             console.error("[CreativeWorkshop] settings failed", error),
           );
         });
-        host$("body").append($button, $settings);
+        $fabRoot.append($button, $settings);
+        host$("body").append($fabRoot);
       };
       bind();
       buttonObserver = new MutationObserver(() => {

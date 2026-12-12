@@ -31,13 +31,18 @@
 .workspace-banner.is-info {
   border-left-color: var(--accent);
 }
-.workspace-banner button {
+.workspace-banner button,
+.workspace-banner a.workspace-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
   min-height: 36px;
   padding: 6px 14px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   font-size: var(--fs-sm);
+  text-decoration: none;
   white-space: nowrap;
 }
 .authoring-section {
