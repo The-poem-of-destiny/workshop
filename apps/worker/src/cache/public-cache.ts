@@ -38,10 +38,7 @@ const CHECKER_CONTENT_TYPES: Record<string, string> = {
 
 export type ClientAsset = { key: string; contentType: string; immutable: boolean };
 
-export function versionedClientAsset(pathname: string): ClientAsset | undefined {
-  if (/^\/client\/v\/[a-f0-9]{8,64}\/index\.js$/.test(pathname)) {
-    return { key: pathname.slice(1), contentType: JAVASCRIPT_CONTENT_TYPE, immutable: true };
-  }
+export function versionedCheckerAsset(pathname: string): ClientAsset | undefined {
   const checker = /^\/client\/checker\/v\/([a-f0-9]{8,64})\/([^/]+)$/.exec(pathname);
   const file = checker?.[2];
   if (file && Object.hasOwn(CHECKER_CONTENT_TYPES, file)) {
@@ -166,8 +163,8 @@ function publicPath(pathname: string): PublicOperation | undefined {
     if (author) return { kind: "author", encodedId: author[1]! };
   } else if (/^\/api\/v1\/public-assets\/(?:covers|gallery|banners)\/.+/.test(pathname)) {
     return { kind: "image", key: pathname.slice("/api/v1/public-assets/".length) };
-  } else if (pathname.startsWith("/client/")) {
-    const asset = versionedClientAsset(pathname);
+  } else if (pathname.startsWith("/client/checker/")) {
+    const asset = versionedCheckerAsset(pathname);
     if (asset) return { kind: "client-asset", asset };
   }
 }

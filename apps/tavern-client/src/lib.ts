@@ -46,7 +46,7 @@ export function normalizeWorkshopOrigin(value: unknown, fallback: string): strin
 export function detectCurrentScriptUrl(currentScriptSrc?: string | null, stack?: string): string | null {
   if (typeof currentScriptSrc === "string" && currentScriptSrc.trim()) return currentScriptSrc.trim();
   if (typeof stack === "string") {
-    const match = /https?:\/\/[^\s)"']+\/client\/(?:staging|stable|v\/[a-f0-9]+)\/index\.js\b/.exec(stack);
+    const match = /https?:\/\/[^\s)"']+\/client\/(?:staging|stable)\/index\.js\b/.exec(stack);
     if (match) return match[0];
   }
   return null;
