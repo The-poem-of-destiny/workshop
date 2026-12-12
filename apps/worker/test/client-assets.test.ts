@@ -39,20 +39,20 @@ beforeEach(async () => {
 });
 
 describe("client distribution", () => {
-  it("serves versioned artifacts immutably and channel pointers without caching", async () => {
+  it("serves channel pointers without caching and rejects removed versioned client URLs", async () => {
     const versioned = await SELF.fetch(new URL(`/client/v/${sha}/index.js`, "https://workshop.test").toString(), {
       headers: { origin: "https://tavern.example" },
     });
-    expect(versioned.status).toBe(200);
-    expect(versioned.headers.get("cache-control")).toContain("immutable");
-    expect(versioned.headers.get("access-control-allow-origin")).toBe("*");
-    await expect(versioned.text()).resolves.toContain("CreativeWorkshop");
+    expect(versioned.status).toBe(404);
+    expect(versioned.headers.get("cache-control")).toContain("no-store");
 
     const stable = await SELF.fetch(new URL("/client/stable/index.js", "https://workshop.test").toString(), undefined);
     expect(stable.status).toBe(200);
     expect(stable.headers.get("cache-control")).toBe("no-store");
     expect(stable.headers.get("cloudflare-cdn-cache-control")).toBeNull();
     expect(stable.headers.get("cache-tag")).toBeNull();
+    expect(stable.headers.get("access-control-allow-origin")).toBe("*");
+    await expect(stable.text()).resolves.toContain("CreativeWorkshop");
 
     for (const channel of ["other", "__proto__", "constructor"]) {
       expect(
