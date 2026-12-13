@@ -1,3 +1,4 @@
+import { estimateWorldbookTokens } from "@workshop/domain";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { AuthorCollection, AuthorProject, AuthorSubmission } from "../../api";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
@@ -99,6 +100,16 @@ export function ProjectEditor({
     () => runLocalCheck(worldbook, regexAssets, startAsset, form.variableUsage),
     [worldbook, regexAssets, startAsset, form.variableUsage],
   );
+  const liveTokenEstimate = useMemo(() => {
+    if (worldbook?.text) {
+      try {
+        return estimateWorldbookTokens(JSON.parse(worldbook.text));
+      } catch {
+        return entry.tokenEstimate ?? null;
+      }
+    }
+    return entry.tokenEstimate ?? null;
+  }, [worldbook, entry.tokenEstimate]);
   const metadataDirty = JSON.stringify(form) !== savedForm;
   const metadataInvalid = hasMetadataLengthError(form);
   const hasPendingFiles =
@@ -211,6 +222,7 @@ export function ProjectEditor({
             setForm={setForm}
             disabled={busy || readOnly}
             extractedVariables={check?.report.extractedVariables ?? null}
+            systemTokenEstimate={liveTokenEstimate}
           />
 
           <ProjectVisualsSection

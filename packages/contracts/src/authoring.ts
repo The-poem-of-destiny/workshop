@@ -1,6 +1,7 @@
 import { COLLECTION_LIMITS, parseDiscordThreadUrl } from "@workshop/domain";
 import { z } from "zod";
 import {
+  authorTokenEstimateSchema,
   includedTypesSchema,
   projectSummarySchema,
   projectTagsSchema,
@@ -8,6 +9,7 @@ import {
   projectTypeSchema,
   requirementsSchema,
   variableUsageSchema,
+  worldbookTokenEstimateSchema,
 } from "./catalog.js";
 import { visibilitySchema } from "./common.js";
 
@@ -59,6 +61,7 @@ const projectMetadataFields = z
     versionLabel: z.string().trim().max(80).nullable().optional(),
     requirements: requirementsSchema.nullable().optional(),
     variableUsage: variableUsageSchema.nullable().optional(),
+    authorTokenEstimate: authorTokenEstimateSchema.nullable().optional(),
     coverPositionX: z.number().min(0).max(100).optional(),
     coverPositionY: z.number().min(0).max(100).optional(),
     coverZoom: z.number().min(1).max(3).optional(),
@@ -153,6 +156,8 @@ export const authorProjectSchema = z.object({
   latestSubmission: authorSubmissionSchema.nullable(),
   requirements: requirementsSchema.nullable().optional(),
   variableUsage: variableUsageSchema.nullable().optional(),
+  tokenEstimate: worldbookTokenEstimateSchema.nullable().optional(),
+  authorTokenEstimate: authorTokenEstimateSchema.nullable().optional(),
   collectionIds: z.array(z.string()).default([]),
 });
 export type AuthorProject = z.infer<typeof authorProjectSchema>;

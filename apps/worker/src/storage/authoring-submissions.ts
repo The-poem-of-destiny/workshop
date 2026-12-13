@@ -1,5 +1,10 @@
 import bundleManifest from "@workshop/content/bundle-manifest";
-import { projectEntryIndexDocumentSchema, type Session, type SubmitProject } from "@workshop/contracts";
+import {
+  projectEntryIndexDocumentSchema,
+  type Session,
+  type SubmitProject,
+  worldbookTokenEstimateSchema,
+} from "@workshop/contracts";
 import { type ProjectEntryKind, validateProjectContentPresence } from "@workshop/domain";
 import type { PrevalidatedContent } from "../data/contracts.js";
 import { getWorkingVersion } from "./authoring-model.js";
@@ -108,6 +113,12 @@ export async function submitVersion(
   if (!parsedIndex.success)
     return { ok: false, code: "invalid_content", message: "Entry index is invalid or exceeds 512000 bytes" };
   const index = JSON.stringify(parsedIndex.data);
+  const parsedTokenEstimate =
+    prevalidated.tokenEstimate != null ? worldbookTokenEstimateSchema.safeParse(prevalidated.tokenEstimate) : null;
+  if (parsedTokenEstimate && !parsedTokenEstimate.success) {
+    return { ok: false, code: "invalid_content", message: "Token estimate payload is invalid" };
+  }
+  const tokenEstimate = parsedTokenEstimate ? JSON.stringify(parsedTokenEstimate.data) : null;
 
   const manifest = assets.results.map((asset) => `${asset.kind}:${asset.sha256}`).join("\n");
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(manifest));
@@ -155,9 +166,9 @@ export async function submitVersion(
       .bind(checkStatus, clientGate, input.checkerVersion ?? null, REVIEW_CHECKER_VERSION, submissionId),
     db
       .prepare(`UPDATE project_versions
-        SET manifest_hash = ?, worldbook_count = ?, regex_count = ?, start_count = ?, entry_index = ?
+        SET manifest_hash = ?, worldbook_count = ?, regex_count = ?, start_count = ?, entry_index = ?, token_estimate = ?
         WHERE id = ? AND EXISTS (SELECT 1 FROM submissions WHERE id = ? AND status = 'superseded')`)
-      .bind(manifestHash, counts.worldbook, counts.regex, counts.start, index, versionId, submissionId),
+      .bind(manifestHash, counts.worldbook, counts.regex, counts.start, index, tokenEstimate, versionId, submissionId),
   ];
   statements.push(
     db

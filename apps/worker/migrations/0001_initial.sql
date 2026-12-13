@@ -215,7 +215,17 @@ CREATE TABLE "project_versions" (
   variable_usage TEXT CHECK(variable_usage IS NULL OR
     (json_valid(variable_usage) AND json_extract(variable_usage,'$.schemaVersion') = 1
       AND json_type(variable_usage,'$.entries') = 'array'
-      AND json_array_length(variable_usage,'$.entries') <= 200)), summary TEXT CHECK(summary IS NULL OR length(summary) <= 50), changelog TEXT CHECK(changelog IS NULL OR length(changelog) <= 5000),
+      AND json_array_length(variable_usage,'$.entries') <= 200)),
+  token_estimate TEXT CHECK(token_estimate IS NULL OR
+    (json_valid(token_estimate) AND json_extract(token_estimate,'$.schemaVersion') = 1
+      AND json_type(token_estimate,'$.constantTokens') = 'integer'
+      AND json_type(token_estimate,'$.conditionalTokens') = 'integer'
+      AND json_type(token_estimate,'$.disabledTokens') = 'integer')),
+  author_token_estimate TEXT CHECK(author_token_estimate IS NULL OR
+    (json_valid(author_token_estimate) AND json_extract(author_token_estimate,'$.schemaVersion') = 1
+      AND (json_type(author_token_estimate,'$.constant') = 'object'
+        OR json_type(author_token_estimate,'$.peak') = 'object'))),
+  summary TEXT CHECK(summary IS NULL OR length(summary) <= 50), changelog TEXT CHECK(changelog IS NULL OR length(changelog) <= 5000),
   UNIQUE (project_id, version_no)
 );
 

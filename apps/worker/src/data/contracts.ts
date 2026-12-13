@@ -1,4 +1,4 @@
-import type { ProjectEntryIndex, ProjectPreviewKind } from "@workshop/contracts";
+import type { ProjectEntryIndex, ProjectPreviewKind, WorldbookTokenEstimateContract } from "@workshop/contracts";
 import type { ProjectEntryKind } from "@workshop/domain";
 
 export interface ProjectPreviewTarget {
@@ -16,6 +16,7 @@ export interface PrevalidatedContent {
   hashes: Partial<Record<ProjectEntryKind, string>>;
   error: string | null;
   entries: ProjectEntryIndex["entries"];
+  tokenEstimate?: WorldbookTokenEstimateContract | null;
 }
 
 export interface RunTarget {

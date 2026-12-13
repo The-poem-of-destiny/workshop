@@ -1,4 +1,5 @@
 import {
+  MAX_AUTHOR_TOKEN_ESTIMATE,
   MAX_CUSTOM_TAGS,
   MAX_SELECTED_TAGS,
   MAX_VARIABLE_NOTE_LENGTH,
@@ -119,6 +120,47 @@ export const variableUsageSchema = z
   });
 
 export type VariableUsageContract = z.infer<typeof variableUsageSchema>;
+
+export const tokenRangeSchema = z
+  .object({
+    min: z.number().int().min(0).max(MAX_AUTHOR_TOKEN_ESTIMATE),
+    max: z.number().int().min(0).max(MAX_AUTHOR_TOKEN_ESTIMATE),
+  })
+  .strict()
+  .refine((value) => value.min <= value.max, "下限不能大于上限");
+export type TokenRangeContract = z.infer<typeof tokenRangeSchema>;
+
+export const authorTokenEstimateSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    constant: tokenRangeSchema.optional(),
+    peak: tokenRangeSchema.optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (!value.constant && !value.peak) {
+      ctx.addIssue({ code: "custom", path: ["constant"], message: "常驻与最高估算至少填写一项" });
+    }
+    if (value.constant && value.peak && value.peak.max < value.constant.min) {
+      ctx.addIssue({ code: "custom", path: ["peak"], message: "最高占用不能小于常驻占用下限" });
+    }
+  });
+export type AuthorTokenEstimateContract = z.infer<typeof authorTokenEstimateSchema>;
+
+export const worldbookTokenEstimateSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    constantTokens: z.number().int().nonnegative(),
+    conditionalTokens: z.number().int().nonnegative(),
+    disabledTokens: z.number().int().nonnegative(),
+    constantCount: z.number().int().nonnegative(),
+    conditionalCount: z.number().int().nonnegative(),
+    disabledCount: z.number().int().nonnegative(),
+    hasEjs: z.boolean(),
+    ejsEntryCount: z.number().int().nonnegative(),
+  })
+  .strict();
+export type WorldbookTokenEstimateContract = z.infer<typeof worldbookTokenEstimateSchema>;
 
 // ---------------------------------------------------------------------------
 // Recommendation metadata
@@ -276,6 +318,8 @@ export type ProjectSummary = z.infer<typeof projectSummarySchema>;
 export const projectDetailSchema = projectSummarySchema.extend({
   requirements: requirementsSchema.nullable().optional(),
   variableUsage: variableUsageSchema.nullable().optional(),
+  tokenEstimate: worldbookTokenEstimateSchema.nullable().optional(),
+  authorTokenEstimate: authorTokenEstimateSchema.nullable().optional(),
   discordThreadUrl: z.string().nullable(),
   collections: z.array(projectCollectionBadgeSchema).default([]),
 });

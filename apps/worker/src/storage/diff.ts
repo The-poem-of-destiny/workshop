@@ -267,6 +267,7 @@ export async function getSubmissionDiff(
     "version_label",
     "requirements",
     "variable_usage",
+    "author_token_estimate",
     "cover_position_x",
     "cover_position_y",
     "cover_zoom",

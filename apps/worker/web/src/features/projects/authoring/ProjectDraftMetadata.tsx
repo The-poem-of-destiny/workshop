@@ -1,4 +1,5 @@
 import type { ExtractedVariableUsageSummary } from "@workshop/content";
+import type { WorldbookTokenEstimate } from "@workshop/domain";
 import type { Dispatch, SetStateAction } from "react";
 import { Input } from "../../../components/ui/input";
 import { Textarea } from "../../../components/ui/textarea";
@@ -6,11 +7,12 @@ import { countCodePoints, MAX_CHANGELOG_LENGTH, MAX_SUMMARY_LENGTH, type Project
 import { ProjectClassification } from "./ProjectClassification";
 import { RequirementsEditor } from "./RequirementsEditor";
 import { TagPicker } from "./TagPicker";
+import { TokenEstimateEditor } from "./TokenEstimateEditor";
 import { VariableUsageEditor } from "./VariableUsageEditor";
 
 type TextField = Exclude<
   keyof ProjectForm,
-  "tags" | "requirements" | "variableUsage" | "projectType" | "includedTypes"
+  "tags" | "requirements" | "variableUsage" | "authorTokenEstimate" | "projectType" | "includedTypes"
 >;
 
 export function ProjectDraftMetadata({
@@ -18,11 +20,13 @@ export function ProjectDraftMetadata({
   setForm,
   disabled,
   extractedVariables,
+  systemTokenEstimate,
 }: {
   form: ProjectForm;
   setForm: Dispatch<SetStateAction<ProjectForm>>;
   disabled: boolean;
   extractedVariables?: ExtractedVariableUsageSummary | null;
+  systemTokenEstimate?: WorldbookTokenEstimate | null;
 }) {
   function update(key: TextField, value: string): void {
     setForm((previous) => ({ ...previous, [key]: value }));
@@ -210,6 +214,19 @@ export function ProjectDraftMetadata({
           disabled={disabled}
           extracted={extractedVariables}
           onChange={(variableUsage) => setForm((previous) => ({ ...previous, variableUsage }))}
+        />
+      </section>
+
+      <section className="workspace-section authoring-section authoring-card">
+        <div className="authoring-card-head">
+          <h3>Token 占用标注（选填）</h3>
+        </div>
+        <TokenEstimateEditor
+          idPrefix="editor"
+          value={form.authorTokenEstimate}
+          disabled={disabled}
+          systemEstimate={systemTokenEstimate}
+          onChange={(authorTokenEstimate) => setForm((previous) => ({ ...previous, authorTokenEstimate }))}
         />
       </section>
     </div>

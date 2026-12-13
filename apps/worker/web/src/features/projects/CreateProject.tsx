@@ -8,9 +8,12 @@ import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { ProjectClassification } from "./authoring/ProjectClassification";
 import { RequirementsEditor } from "./authoring/RequirementsEditor";
 import { TagPicker } from "./authoring/TagPicker";
+import { TokenEstimateEditor } from "./authoring/TokenEstimateEditor";
 import { VariableUsageEditor } from "./authoring/VariableUsageEditor";
 import {
   countCodePoints,
+  EMPTY_AUTHOR_TOKEN_ESTIMATE_FORM,
+  hasMetadataLengthError,
   MAX_CHANGELOG_LENGTH,
   MAX_SUMMARY_LENGTH,
   metadataPayload,
@@ -24,6 +27,7 @@ const emptyForm: ProjectForm = {
   description: "",
   requirements: { schemaVersion: 1, dependencies: [], conflicts: [], notes: "" },
   variableUsage: { schemaVersion: 1, entries: [] },
+  authorTokenEstimate: { ...EMPTY_AUTHOR_TOKEN_ESTIMATE_FORM },
   versionLabel: "",
   projectType: "",
   includedTypes: [],
@@ -75,7 +79,10 @@ export function CreateProject({
     onCancel();
   }
   const update = (
-    key: Exclude<keyof ProjectForm, "tags" | "requirements" | "variableUsage" | "projectType" | "includedTypes">,
+    key: Exclude<
+      keyof ProjectForm,
+      "tags" | "requirements" | "variableUsage" | "authorTokenEstimate" | "projectType" | "includedTypes"
+    >,
     value: string,
   ): void => setForm((previous) => ({ ...previous, [key]: value }));
 
@@ -83,7 +90,7 @@ export function CreateProject({
   const summaryTooLong = summaryCount > MAX_SUMMARY_LENGTH;
   const changelogCount = countCodePoints(form.changelog);
   const changelogTooLong = changelogCount > MAX_CHANGELOG_LENGTH;
-  const hasLengthError = summaryTooLong || changelogTooLong;
+  const hasLengthError = hasMetadataLengthError(form);
 
   async function create(): Promise<void> {
     if (!canAuthor || !form.title.trim() || !form.projectType || busy || hasLengthError) return;
@@ -276,6 +283,18 @@ export function CreateProject({
           value={form.variableUsage}
           disabled={readOnly}
           onChange={(variableUsage) => setForm((previous) => ({ ...previous, variableUsage }))}
+        />
+      </section>
+
+      <section className="authoring-section authoring-card">
+        <div className="authoring-card-head">
+          <h3>⑥ Token 占用标注（选填）</h3>
+        </div>
+        <TokenEstimateEditor
+          idPrefix="create"
+          value={form.authorTokenEstimate}
+          disabled={readOnly}
+          onChange={(authorTokenEstimate) => setForm((previous) => ({ ...previous, authorTokenEstimate }))}
         />
       </section>
 

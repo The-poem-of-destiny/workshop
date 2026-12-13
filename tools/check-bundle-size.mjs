@@ -20,9 +20,10 @@ import { gzipSync } from "node:zlib";
 // brought JS to ~324.4 KiB gzip; JS and total ceilings raised to keep modest feature headroom.
 // Pre-launch UX polish added searchable collections directory, enhanced GFM Markdown renderer,
 // standalone source preview modal, damped load-more, and Nexus-style skeleton cards (~330 KiB JS / ~69 KiB CSS gzip);
-// ceilings raised modestly to leave headroom for authoring & review UX polish.
-const budgets = { JavaScript: 348 * 1024, CSS: 76 * 1024 };
-const totalBudget = 424 * 1024;
+// batch install/update UX (#188) and worldbook token estimation + grouped entry preview (#187)
+// brought the build to ~349.3 KiB JS / ~76.6 KiB CSS gzip (~425.9 KiB total); ceilings raised modestly.
+const budgets = { JavaScript: 364 * 1024, CSS: 82 * 1024 };
+const totalBudget = 446 * 1024;
 const defaultDirectory = fileURLToPath(new URL("../apps/worker/web/dist/", import.meta.url));
 
 function collectSizes(directory, sizes) {

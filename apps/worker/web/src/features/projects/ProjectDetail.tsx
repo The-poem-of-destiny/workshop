@@ -36,6 +36,7 @@ import { ProjectMedia } from "./ProjectMedia";
 import { ProjectRequirements } from "./ProjectRequirements";
 import { ProjectSourcePreview } from "./ProjectSourcePreview";
 import { ProjectVariableUsage } from "./ProjectVariableUsage";
+import { TokenEstimateRailSection } from "./TokenEstimateRailSection";
 
 export type InstallState = "notInstalled" | "upToDate" | "updateAvailable" | "localChanged" | "scanIncomplete";
 const installLabels: Record<InstallState, string> = {
@@ -450,6 +451,11 @@ export function ProjectDetail({
                     : ""}
                 </p>
               </section>
+
+              <TokenEstimateRailSection
+                tokenEstimate={detail?.tokenEstimate}
+                authorTokenEstimate={detail?.authorTokenEstimate}
+              />
 
               {detail?.collections ? (
                 <DetailRailCollections collections={detail.collections} onCollection={onCollection} />
