@@ -1,29 +1,55 @@
 import type { InstallInstance, InstallScan } from "@workshop/contracts";
 import { BookOpen, RefreshCcw } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import type { ProjectSummary } from "../../api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { formatUserError, type ProjectSummary } from "../../api";
 import { Button } from "../../components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+
+type BatchOperationOutcome = {
+  id: string;
+  title: string;
+  status: "succeeded" | "skipped" | "failed";
+  detail?: string;
+};
+
+type BatchOperationProgress = {
+  current: number;
+  total: number;
+  currentTitle: string;
+  outcomes: BatchOperationOutcome[];
+};
+
+type BatchOperationSummary = {
+  total: number;
+  succeeded: BatchOperationOutcome[];
+  skipped: BatchOperationOutcome[];
+  failed: BatchOperationOutcome[];
+  cancelled: boolean;
+};
 
 const SCAN_SCOPE_STORAGE_KEY = "cw_scan_worldbooks_v1";
 
-type HostWorldbooks = {
+export type HostWorldbooks = {
   primary?: string | null;
   additional?: string[];
   available?: string[];
+  chat?: string | null;
 };
 
 function characterBoundWorldbooks(worldbooks: HostWorldbooks | null | undefined): string[] {
   if (!worldbooks) return [];
   const available = new Set(worldbooks.available ?? []);
   const bound: string[] = [];
-  if (worldbooks.primary && (available.size === 0 || available.has(worldbooks.primary))) {
-    bound.push(worldbooks.primary);
-  }
-  for (const name of worldbooks.additional ?? []) {
+  const addIfAvailable = (name: string | null | undefined) => {
     if (name && !bound.includes(name) && (available.size === 0 || available.has(name))) {
       bound.push(name);
     }
+  };
+  addIfAvailable(worldbooks.primary);
+  for (const name of worldbooks.additional ?? []) {
+    addIfAvailable(name);
   }
+  addIfAvailable(worldbooks.chat);
   return bound;
 }
 
@@ -192,7 +218,8 @@ function ScanScopePicker({
         </summary>
         <div className="installed-scope-body">
           <p className="hint">
-            扫描仅在你点击「{hasScan ? "重新扫描" : "开始扫描"}」时执行，默认只勾选当前角色绑定的世界书。
+            扫描仅在你点击「{hasScan ? "重新扫描" : "开始扫描"}
+            」时执行，默认勾选当前角色主世界书、附加世界书与聊天世界书。
           </p>
           <div className="installed-scope-presets">
             <Button
@@ -239,12 +266,14 @@ function ScanScopePicker({
                 const checked = selectedWorldbooks.includes(name);
                 const isPrimary = worldbooks.primary === name;
                 const isAdditional = additionalSet.has(name);
+                const isChat = Boolean(worldbooks.chat && worldbooks.chat === name);
                 return (
                   <label key={name} className={`installed-scope-option${checked ? " checked" : ""}`}>
                     <input type="checkbox" checked={checked} onChange={() => onToggle(name)} disabled={disabled} />
                     <span className="installed-scope-name">{name}</span>
                     {isPrimary ? <span className="installed-scope-tag">主世界书</span> : null}
                     {!isPrimary && isAdditional ? <span className="installed-scope-tag">附加</span> : null}
+                    {isChat ? <span className="installed-scope-tag">聊天世界书</span> : null}
                   </label>
                 );
               })}
@@ -256,6 +285,133 @@ function ScanScopePicker({
         </div>
       </details>
     </section>
+  );
+}
+
+function BatchUpdateDialog({
+  updateItems,
+  batchRunning,
+  batchProgress,
+  batchSummary,
+  batchError,
+  onStart,
+  onStop,
+  onClose,
+}: {
+  updateItems: InstalledItem[];
+  batchRunning: boolean;
+  batchProgress: BatchOperationProgress | null;
+  batchSummary: BatchOperationSummary | null;
+  batchError: string | null;
+  onStart: () => void;
+  onStop: () => void;
+  onClose: () => void;
+}) {
+  const outcomes = batchSummary
+    ? [...batchSummary.failed, ...batchSummary.skipped, ...batchSummary.succeeded]
+    : (batchProgress?.outcomes ?? []);
+  const pct =
+    batchProgress && batchProgress.total > 0 ? Math.round((batchProgress.current / batchProgress.total) * 100) : 0;
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent
+        className="install-dialog batch-dialog mobile-sheet"
+        onEscapeKeyDown={(event) => {
+          if (batchRunning) event.preventDefault();
+        }}
+        onPointerDownOutside={(event) => {
+          if (batchRunning) event.preventDefault();
+        }}
+      >
+        <DialogHeader className="install-dialog-header">
+          <DialogTitle>一键更新全部</DialogTitle>
+          <DialogDescription>
+            {batchRunning
+              ? "正在依次拉取最新版本并写入 SillyTavern，请勿关闭酒馆或切换角色。"
+              : batchSummary
+                ? "批量更新已结束，以下为执行结果汇总。"
+                : `即将顺序更新 ${updateItems.length} 个有新版本的已安装实例。`}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="install-dialog-body">
+          {!batchRunning && !batchSummary ? (
+            <ul className="batch-item-list">
+              {updateItems.map((item) => (
+                <li key={item.instance.instanceId} className="batch-item-row">
+                  <span className="batch-item-title">{item.project?.title ?? "未知工坊项目"}</span>
+                  <span className="batch-item-meta">
+                    {item.instance.location.worldbook ?? item.instance.location.character ?? "当前位置"}
+                    {item.project?.versionLabel ? ` → v${item.project.versionLabel}` : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {batchRunning && batchProgress ? (
+            <div className="batch-progress-block" role="status" aria-live="polite">
+              <p className="batch-progress-text">
+                正在更新 {batchProgress.current}/{batchProgress.total}：{batchProgress.currentTitle}
+              </p>
+              <div className="batch-progress-bar" aria-hidden="true">
+                <div className="batch-progress-fill" style={{ width: `${pct}%` }} />
+              </div>
+            </div>
+          ) : null}
+          {batchSummary ? (
+            <div className="batch-summary-banner" role="status">
+              成功 {batchSummary.succeeded.length} 项 · 跳过 {batchSummary.skipped.length} 项 · 失败{" "}
+              {batchSummary.failed.length} 项{batchSummary.cancelled ? "（已手动停止）" : ""}
+            </div>
+          ) : null}
+          {batchError ? (
+            <p className="install-warning" role="alert">
+              {batchError}
+            </p>
+          ) : null}
+          {outcomes.length > 0 ? (
+            <ul className="batch-outcome-list">
+              {outcomes.map((outcome) => (
+                <li key={outcome.id} className="batch-outcome-row" data-status={outcome.status}>
+                  <span className="batch-outcome-badge" data-status={outcome.status}>
+                    {outcome.status === "succeeded" ? "成功" : outcome.status === "skipped" ? "跳过" : "失败"}
+                  </span>
+                  <div className="batch-outcome-copy">
+                    <span className="batch-outcome-title">{outcome.title}</span>
+                    {outcome.detail ? <span className="batch-outcome-detail">{outcome.detail}</span> : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+        <div className="install-dialog-actions">
+          {batchRunning ? (
+            <Button type="button" variant="secondary" onClick={onStop}>
+              停止剩余任务
+            </Button>
+          ) : batchSummary ? (
+            <Button type="button" onClick={onClose}>
+              关闭
+            </Button>
+          ) : (
+            <>
+              <Button type="button" variant="ghost" onClick={onClose}>
+                取消
+              </Button>
+              <Button type="button" disabled={updateItems.length === 0} onClick={onStart}>
+                开始更新（{updateItems.length}）
+              </Button>
+            </>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -278,6 +434,7 @@ export function Installed({
   onUninstall,
   onMigrate,
   onReinstall,
+  onBatchUpdate,
 }: {
   scan: InstallScan | null;
   worldbooks?: HostWorldbooks | null;
@@ -297,11 +454,31 @@ export function Installed({
   onUninstall: (item: InstalledItem) => void;
   onMigrate: (item: InstalledItem) => void;
   onReinstall?: () => void;
+  onBatchUpdate?: (
+    items: InstalledItem[],
+    options: {
+      fallbackWorldbook?: string;
+      onProgress?: (progress: BatchOperationProgress) => void;
+      signal?: AbortSignal;
+    },
+  ) => Promise<BatchOperationSummary>;
 }) {
   const [onlyUpdates, setOnlyUpdates] = useState(false);
   const [customSelection, setCustomSelection] = useState<string[] | null>(() => readStoredScanScope());
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchRunning, setBatchRunning] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<BatchOperationProgress | null>(null);
+  const [batchSummary, setBatchSummary] = useState<BatchOperationSummary | null>(null);
+  const [batchError, setBatchError] = useState<string | null>(null);
+  const batchAbortRef = useRef<AbortController | null>(null);
   const availableBooks = useMemo(() => [...new Set(worldbooks?.available ?? [])].sort(), [worldbooks]);
   const characterBooks = useMemo(() => characterBoundWorldbooks(worldbooks), [worldbooks]);
+
+  useEffect(() => {
+    return () => {
+      batchAbortRef.current?.abort();
+    };
+  }, []);
 
   const selectedWorldbooks = useMemo(() => {
     const availableSet = new Set(availableBooks);
@@ -336,6 +513,47 @@ export function Installed({
   );
   const visibleItems = onlyUpdates ? updateItems : items;
   const activeCharacter = scan?.scope.character ?? characterName ?? null;
+  const fallbackWorldbook = worldbooks?.primary ?? availableBooks[0] ?? "";
+
+  function openBatchUpdateDialog(): void {
+    setBatchProgress(null);
+    setBatchSummary(null);
+    setBatchError(null);
+    setBatchOpen(true);
+  }
+
+  function closeBatchUpdateDialog(): void {
+    if (batchRunning) return;
+    setBatchOpen(false);
+  }
+
+  async function startBatchUpdate(): Promise<void> {
+    if (!onBatchUpdate || batchRunning || updateItems.length === 0) return;
+    const controller = new AbortController();
+    batchAbortRef.current = controller;
+    setBatchRunning(true);
+    setBatchError(null);
+    setBatchSummary(null);
+    setBatchProgress({
+      current: 0,
+      total: updateItems.length,
+      currentTitle: updateItems[0]?.project?.title ?? "",
+      outcomes: [],
+    });
+    try {
+      const summary = await onBatchUpdate(updateItems, {
+        fallbackWorldbook,
+        signal: controller.signal,
+        onProgress: (progress) => setBatchProgress(progress),
+      });
+      setBatchSummary(summary);
+    } catch (reason) {
+      setBatchError(formatUserError(reason));
+    } finally {
+      batchAbortRef.current = null;
+      setBatchRunning(false);
+    }
+  }
 
   return (
     <section className="installed" aria-labelledby="installed-title">
@@ -345,6 +563,16 @@ export function Installed({
           <p className="installed-sub">同一项目在每本世界书中最多安装一份；更新、迁移和卸载只针对你选择的实例。</p>
         </div>
         <div className="installed-head-actions">
+          {updateItems.length > 0 && !installBlock && onBatchUpdate ? (
+            <Button
+              type="button"
+              size="sm"
+              disabled={scanning || mutating || converting || batchRunning}
+              onClick={openBatchUpdateDialog}
+            >
+              一键更新全部（{updateItems.length}）
+            </Button>
+          ) : null}
           {items.length > 0 ? (
             <Button
               type="button"
@@ -359,7 +587,7 @@ export function Installed({
             type="button"
             size="sm"
             onClick={() => onScan(selectedWorldbooks)}
-            disabled={scanning || mutating || (loading && !scan)}
+            disabled={scanning || mutating || batchRunning || (loading && !scan)}
           >
             <RefreshCcw aria-hidden="true" className={scanning ? "spin" : undefined} />
             {scanning ? "扫描中…" : scan ? "重新扫描" : "开始扫描"}
@@ -481,6 +709,18 @@ export function Installed({
           ))}
         </ul>
       )}
+      {batchOpen ? (
+        <BatchUpdateDialog
+          updateItems={updateItems}
+          batchRunning={batchRunning}
+          batchProgress={batchProgress}
+          batchSummary={batchSummary}
+          batchError={batchError}
+          onStart={() => void startBatchUpdate()}
+          onStop={() => batchAbortRef.current?.abort()}
+          onClose={closeBatchUpdateDialog}
+        />
+      ) : null}
     </section>
   );
 }

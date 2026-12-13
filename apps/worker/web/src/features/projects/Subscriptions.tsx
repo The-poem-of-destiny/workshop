@@ -1,6 +1,15 @@
 import { Image as ImageIcon } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, formatUserError, type ProjectSummary } from "../../api";
+import { Button } from "../../components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { Input } from "../../components/ui/input";
+import type { HostWorldbooks } from "../installed/Installed";
+import type {
+  BatchInstallTargetOptions,
+  BatchOperationProgress,
+  BatchOperationSummary,
+} from "../installed/useHostMutations";
 import "../../styles/workspaces.css";
 
 function formatIsoDate(value: string | null | undefined): string {
@@ -13,16 +22,296 @@ function formatIsoDate(value: string | null | undefined): string {
   return `${year}-${month}-${day}`;
 }
 
+function categorizeWorldbooks(worldbooks: HostWorldbooks | null | undefined) {
+  const primary = worldbooks?.primary ?? null;
+  const additional = new Set(worldbooks?.additional ?? []);
+  const chat = worldbooks?.chat ?? null;
+  const available = [...new Set(worldbooks?.available ?? [])];
+  const bound: Array<{ name: string; label: string }> = [];
+  const unbound: Array<{ name: string; label: string }> = [];
+
+  for (const name of available) {
+    const tags: string[] = [];
+    if (name === primary) tags.push("主世界书");
+    if (additional.has(name)) tags.push("附加世界书");
+    if (chat && name === chat) tags.push("聊天世界书");
+    if (tags.length > 0) {
+      bound.push({ name, label: `${name}（${tags.join(" / ")}）` });
+    } else {
+      unbound.push({ name, label: `${name}（未绑定）` });
+    }
+  }
+  return { primary, additional, bound, unbound, available };
+}
+
+function BatchInstallDialog({
+  subscribedItems,
+  selectedIds,
+  selectedCount,
+  bookGroups,
+  characterName,
+  targetWorldbook,
+  createWorldbook,
+  isTargetAlreadyBound,
+  effectiveBind,
+  installBlock,
+  batchRunning,
+  batchProgress,
+  batchSummary,
+  batchError,
+  onTargetWorldbookChange,
+  onCreateWorldbookChange,
+  onBindWorldbookChange,
+  onToggleSelection,
+  onSelectAll,
+  onClearSelection,
+  onStart,
+  onStop,
+  onClose,
+}: {
+  subscribedItems: ProjectSummary[];
+  selectedIds: Set<string>;
+  selectedCount: number;
+  bookGroups: ReturnType<typeof categorizeWorldbooks>;
+  characterName: string | null;
+  targetWorldbook: string;
+  createWorldbook: boolean;
+  isTargetAlreadyBound: boolean;
+  effectiveBind: boolean;
+  installBlock: string | null;
+  batchRunning: boolean;
+  batchProgress: BatchOperationProgress | null;
+  batchSummary: BatchOperationSummary | null;
+  batchError: string | null;
+  onTargetWorldbookChange: (value: string) => void;
+  onCreateWorldbookChange: (value: boolean) => void;
+  onBindWorldbookChange: (value: boolean) => void;
+  onToggleSelection: (projectId: string) => void;
+  onSelectAll: () => void;
+  onClearSelection: () => void;
+  onStart: () => void;
+  onStop: () => void;
+  onClose: () => void;
+}) {
+  const outcomes = batchSummary
+    ? [...batchSummary.failed, ...batchSummary.skipped, ...batchSummary.succeeded]
+    : (batchProgress?.outcomes ?? []);
+  const pct =
+    batchProgress && batchProgress.total > 0 ? Math.round((batchProgress.current / batchProgress.total) * 100) : 0;
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent
+        className="install-dialog batch-dialog mobile-sheet"
+        onEscapeKeyDown={(event) => {
+          if (batchRunning) event.preventDefault();
+        }}
+        onPointerDownOutside={(event) => {
+          if (batchRunning) event.preventDefault();
+        }}
+      >
+        <DialogHeader className="install-dialog-header">
+          <DialogTitle>一键批量安装订阅项目</DialogTitle>
+          <DialogDescription>
+            {batchRunning
+              ? "正在依次拉取并安装已选项目，请勿关闭酒馆或切换角色。"
+              : batchSummary
+                ? "批量安装已结束，以下为执行结果汇总。"
+                : "选择要安装的项目与目标世界书，系统将按顺序自动写入。"}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="install-dialog-body">
+          {!batchRunning && !batchSummary ? (
+            <>
+              <fieldset className="install-targets">
+                <legend>目标世界书（用于包含世界书条目的项目）</legend>
+                <label className="install-option">
+                  <input
+                    type="checkbox"
+                    checked={createWorldbook}
+                    onChange={(event) => onCreateWorldbookChange(event.target.checked)}
+                  />
+                  新建世界书（名称不能与现有世界书重复）
+                </label>
+                {createWorldbook ? (
+                  <Input
+                    aria-label="新世界书名称"
+                    value={targetWorldbook}
+                    onChange={(event) => onTargetWorldbookChange(event.target.value)}
+                    placeholder="输入新世界书名称"
+                  />
+                ) : (
+                  <select
+                    aria-label="目标世界书"
+                    value={targetWorldbook}
+                    onChange={(event) => onTargetWorldbookChange(event.target.value)}
+                  >
+                    <option value="">请选择世界书</option>
+                    {bookGroups.bound.length > 0 ? (
+                      <optgroup label="当前角色 / 聊天世界书">
+                        {bookGroups.bound.map((option) => (
+                          <option key={option.name} value={option.name}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ) : null}
+                    {bookGroups.unbound.length > 0 ? (
+                      <optgroup label="未绑定世界书">
+                        {bookGroups.unbound.map((option) => (
+                          <option key={option.name} value={option.name}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ) : null}
+                  </select>
+                )}
+                <label className={`install-option${!characterName || isTargetAlreadyBound ? " is-disabled" : ""}`}>
+                  <input
+                    type="checkbox"
+                    checked={effectiveBind}
+                    disabled={!characterName || isTargetAlreadyBound}
+                    onChange={(event) => onBindWorldbookChange(event.target.checked)}
+                  />
+                  <span>
+                    将目标世界书绑定到当前角色
+                    {characterName ? `「${characterName}」` : "（未选择角色，不可绑定）"}
+                  </span>
+                </label>
+                {isTargetAlreadyBound ? (
+                  <p className="install-bound-note">该世界书已绑定到当前角色「{characterName}」，无需重复绑定。</p>
+                ) : null}
+              </fieldset>
+
+              <div className="batch-select-header">
+                <strong>
+                  选择项目（已选 {selectedCount} / {subscribedItems.length}）
+                </strong>
+                <div className="batch-select-actions">
+                  <Button type="button" size="sm" variant="secondary" onClick={onSelectAll}>
+                    全选全部（{subscribedItems.length}）
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" onClick={onClearSelection}>
+                    清空
+                  </Button>
+                </div>
+              </div>
+              <ul className="batch-item-list">
+                {subscribedItems.map((project) => (
+                  <li key={project.id} className="batch-item-row">
+                    <label className="batch-item-check">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(project.id)}
+                        onChange={() => onToggleSelection(project.id)}
+                      />
+                      <span className="batch-item-title">{project.title}</span>
+                    </label>
+                    <span className="batch-item-meta">
+                      {project.author.name}
+                      {project.includedTypes.length ? ` · ${project.includedTypes.join("、")}` : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+          {batchRunning && batchProgress ? (
+            <div className="batch-progress-block" role="status" aria-live="polite">
+              <p className="batch-progress-text">
+                正在安装 {batchProgress.current}/{batchProgress.total}：{batchProgress.currentTitle}
+              </p>
+              <div className="batch-progress-bar" aria-hidden="true">
+                <div className="batch-progress-fill" style={{ width: `${pct}%` }} />
+              </div>
+            </div>
+          ) : null}
+          {batchSummary ? (
+            <div className="batch-summary-banner" role="status">
+              成功 {batchSummary.succeeded.length} 项 · 跳过 {batchSummary.skipped.length} 项 · 失败{" "}
+              {batchSummary.failed.length} 项{batchSummary.cancelled ? "（已手动停止）" : ""}
+            </div>
+          ) : null}
+          {batchError ? (
+            <p className="install-warning" role="alert">
+              {batchError}
+            </p>
+          ) : null}
+          {outcomes.length > 0 ? (
+            <ul className="batch-outcome-list">
+              {outcomes.map((outcome) => (
+                <li key={outcome.id} className="batch-outcome-row" data-status={outcome.status}>
+                  <span className="batch-outcome-badge" data-status={outcome.status}>
+                    {outcome.status === "succeeded" ? "成功" : outcome.status === "skipped" ? "跳过" : "失败"}
+                  </span>
+                  <div className="batch-outcome-copy">
+                    <span className="batch-outcome-title">{outcome.title}</span>
+                    {outcome.detail ? <span className="batch-outcome-detail">{outcome.detail}</span> : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+        <div className="install-dialog-actions">
+          {batchRunning ? (
+            <Button type="button" variant="secondary" onClick={onStop}>
+              停止剩余任务
+            </Button>
+          ) : batchSummary ? (
+            <Button type="button" onClick={onClose}>
+              关闭
+            </Button>
+          ) : (
+            <>
+              <Button type="button" variant="ghost" onClick={onClose}>
+                取消
+              </Button>
+              <Button type="button" disabled={selectedCount === 0 || Boolean(installBlock)} onClick={onStart}>
+                开始安装（{selectedCount}）
+              </Button>
+            </>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function Subscriptions({
   onOpen,
   onError,
   subscriptionOverrides,
   onSubscriptionChange,
+  installedAvailable = false,
+  installBlock = null,
+  worldbooks = null,
+  characterName = null,
+  installing = false,
+  onBatchInstall,
 }: {
   onOpen: (project: ProjectSummary, opener: HTMLElement) => void;
   onError: (message: string) => void;
   subscriptionOverrides: Record<string, boolean>;
   onSubscriptionChange: (projectId: string, subscribed: boolean) => void;
+  installedAvailable?: boolean;
+  installBlock?: string | null;
+  worldbooks?: HostWorldbooks | null;
+  characterName?: string | null;
+  installing?: boolean;
+  onBatchInstall?: (
+    projects: ProjectSummary[],
+    options: BatchInstallTargetOptions & {
+      onProgress?: (progress: BatchOperationProgress) => void;
+      signal?: AbortSignal;
+    },
+  ) => Promise<BatchOperationSummary>;
 }) {
   const [items, setItems] = useState<ProjectSummary[]>([]);
   const [search, setSearch] = useState("");
@@ -31,6 +320,24 @@ export function Subscriptions({
   const [reload, setReload] = useState(0);
   const loading = completedReload !== reload;
   const [removed, setRemoved] = useState<Set<string>>(() => new Set());
+
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [targetWorldbook, setTargetWorldbook] = useState("");
+  const [createWorldbook, setCreateWorldbook] = useState(false);
+  const [bindWorldbook, setBindWorldbook] = useState(false);
+  const [batchRunning, setBatchRunning] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<BatchOperationProgress | null>(null);
+  const [batchSummary, setBatchSummary] = useState<BatchOperationSummary | null>(null);
+  const [batchError, setBatchError] = useState<string | null>(null);
+  const batchAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      batchAbortRef.current?.abort();
+    };
+  }, []);
+
   useEffect(() => {
     let active = true;
     setError(null);
@@ -74,6 +381,75 @@ export function Subscriptions({
     });
   }, [subscribedItems, search]);
 
+  const bookGroups = useMemo(() => categorizeWorldbooks(worldbooks), [worldbooks]);
+  const trimmedTarget = targetWorldbook.trim();
+  const isTargetAlreadyBound =
+    !createWorldbook &&
+    Boolean(trimmedTarget) &&
+    Boolean(characterName) &&
+    (trimmedTarget === bookGroups.primary || bookGroups.additional.has(trimmedTarget));
+  const effectiveBind = Boolean(characterName) && !isTargetAlreadyBound && bindWorldbook;
+  const selectedProjects = useMemo(
+    () => subscribedItems.filter((project) => selectedIds.has(project.id)),
+    [subscribedItems, selectedIds],
+  );
+
+  function openBatchInstallDialog(): void {
+    const initial = visibleItems.length > 0 ? visibleItems : subscribedItems;
+    setSelectedIds(new Set(initial.map((project) => project.id)));
+    setTargetWorldbook(bookGroups.primary ?? bookGroups.available[0] ?? "");
+    setCreateWorldbook(false);
+    setBindWorldbook(false);
+    setBatchProgress(null);
+    setBatchSummary(null);
+    setBatchError(null);
+    setBatchOpen(true);
+  }
+
+  function closeBatchInstallDialog(): void {
+    if (batchRunning) return;
+    setBatchOpen(false);
+  }
+
+  function toggleBatchSelection(projectId: string): void {
+    setSelectedIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(projectId)) next.delete(projectId);
+      else next.add(projectId);
+      return next;
+    });
+  }
+
+  async function startBatchInstall(): Promise<void> {
+    if (!onBatchInstall || batchRunning || selectedProjects.length === 0) return;
+    const controller = new AbortController();
+    batchAbortRef.current = controller;
+    setBatchRunning(true);
+    setBatchError(null);
+    setBatchSummary(null);
+    setBatchProgress({
+      current: 0,
+      total: selectedProjects.length,
+      currentTitle: selectedProjects[0]?.title ?? "",
+      outcomes: [],
+    });
+    try {
+      const summary = await onBatchInstall(selectedProjects, {
+        targetWorldbook: trimmedTarget,
+        createWorldbook,
+        bindWorldbook: effectiveBind,
+        signal: controller.signal,
+        onProgress: (progress) => setBatchProgress(progress),
+      });
+      setBatchSummary(summary);
+    } catch (reason) {
+      setBatchError(formatUserError(reason));
+    } finally {
+      batchAbortRef.current = null;
+      setBatchRunning(false);
+    }
+  }
+
   async function unsubscribe(project: ProjectSummary): Promise<void> {
     setRemoved((previous) => new Set(previous).add(project.id));
     try {
@@ -99,6 +475,19 @@ export function Subscriptions({
           </h2>
           <p className="workspace-muted">项目有新版本时，可以从这里回到详情继续阅读。</p>
         </div>
+        {installedAvailable && onBatchInstall && subscribedItems.length > 0 ? (
+          <div className="workspace-actions">
+            <button
+              type="button"
+              className="workspace-primary"
+              disabled={Boolean(installBlock) || installing || batchRunning}
+              title={installBlock ?? undefined}
+              onClick={openBatchInstallDialog}
+            >
+              一键批量安装
+            </button>
+          </div>
+        ) : null}
       </div>
       {subscribedItems.length > 0 || search.trim().length > 0 ? (
         <label className="workspace-search workspace-subscription-search" htmlFor="subscription-search">
@@ -161,7 +550,7 @@ export function Subscriptions({
                 </h3>
                 <p className="workspace-muted">
                   {project.author.name} · v{project.versionLabel ?? "未标注"}
-                  {project.includedTypes.length ? ` · 包含：${project.includedTypes.join("、")}` : ""}
+                  {project.includedTypes.length ? ` · ${project.includedTypes.join("、")}` : ""}
                 </p>
                 <p className="subscription-date">
                   最近更新 {formatIsoDate(project.updatedAt)}
@@ -196,6 +585,34 @@ export function Subscriptions({
             </article>
           ))}
         </div>
+      ) : null}
+
+      {batchOpen ? (
+        <BatchInstallDialog
+          subscribedItems={subscribedItems}
+          selectedIds={selectedIds}
+          selectedCount={selectedProjects.length}
+          bookGroups={bookGroups}
+          characterName={characterName}
+          targetWorldbook={targetWorldbook}
+          createWorldbook={createWorldbook}
+          isTargetAlreadyBound={isTargetAlreadyBound}
+          effectiveBind={effectiveBind}
+          installBlock={installBlock}
+          batchRunning={batchRunning}
+          batchProgress={batchProgress}
+          batchSummary={batchSummary}
+          batchError={batchError}
+          onTargetWorldbookChange={setTargetWorldbook}
+          onCreateWorldbookChange={setCreateWorldbook}
+          onBindWorldbookChange={setBindWorldbook}
+          onToggleSelection={toggleBatchSelection}
+          onSelectAll={() => setSelectedIds(new Set(subscribedItems.map((project) => project.id)))}
+          onClearSelection={() => setSelectedIds(new Set())}
+          onStart={() => void startBatchInstall()}
+          onStop={() => batchAbortRef.current?.abort()}
+          onClose={closeBatchInstallDialog}
+        />
       ) : null}
     </section>
   );
