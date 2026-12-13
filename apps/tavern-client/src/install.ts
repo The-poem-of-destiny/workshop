@@ -60,14 +60,24 @@ function normalizeScanWorldbooks(worldbooks: unknown): string[] | undefined {
 
 export function createInstallManager(host: InstallHost) {
   const pending = new Map<string, Plan>();
+  const observedInstanceBooks = new Map<string, Set<string>>();
   let busy = false;
   let generation = 0;
   async function scan(worldbooks?: unknown) {
-    return discover(await capture(host, normalizeScanWorldbooks(worldbooks))).scan;
+    const found = discover(await capture(host, normalizeScanWorldbooks(worldbooks)));
+    for (const [instanceId, group] of found.groups) {
+      if (group.seenBooks?.size) {
+        const existing = observedInstanceBooks.get(instanceId) ?? new Set<string>();
+        for (const book of group.seenBooks) existing.add(book);
+        observedInstanceBooks.set(instanceId, existing);
+      }
+    }
+    return found.scan;
   }
   async function preview(intent: InstallIntent): Promise<InstallPreview> {
     const current = generation;
-    const plan = await preparePlan(host, intent);
+    const extraWorldbooks = intent.instanceId ? [...(observedInstanceBooks.get(intent.instanceId) ?? [])] : [];
+    const plan = await preparePlan(host, intent, extraWorldbooks);
     if (current !== generation) throw new Error("预览已取消，请重新预览");
     pending.set(plan.result.previewId, plan);
     return copy(plan.result);

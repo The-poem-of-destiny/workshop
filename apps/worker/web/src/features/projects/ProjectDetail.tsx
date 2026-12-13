@@ -43,7 +43,7 @@ const installLabels: Record<InstallState, string> = {
   notInstalled: "安装",
   upToDate: "已是最新",
   updateAvailable: "更新",
-  localChanged: "预览更新（替换）",
+  localChanged: "更新（覆盖本地修改）",
   scanIncomplete: "修复安装",
 };
 
@@ -299,10 +299,9 @@ export function ProjectDetail({
                 </button>
               </section>
               {includedTypes.length > 0 ? (
-                <section className="detail-meta-line detail-included-types" aria-label="包含类型">
-                  <span>兼有</span>
+                <section className="detail-meta-line detail-included-types" aria-label="次要分类">
                   {includedTypes.map((type) => (
-                    <span key={type} className="detail-badge">
+                    <span key={type} className="detail-badge detail-badge--secondary">
                       {type}
                     </span>
                   ))}
@@ -337,7 +336,7 @@ export function ProjectDetail({
                 ) : installState === "localChanged" ? (
                   <p className="installed">本地条目有改动，预览后可选择替换更新</p>
                 ) : installState === "scanIncomplete" ? (
-                  <p className="installed">已安装（扫描未完整）</p>
+                  <p className="installed">已安装（需重新核对内容）</p>
                 ) : null}
                 {installBlock ? (
                   <p className="rail-tavern-tip" role="status">
@@ -367,7 +366,7 @@ export function ProjectDetail({
                       disabled={installing}
                       onClick={() => onInstall(project)}
                     >
-                      {installState === "notInstalled" ? "安装到角色 / 世界书" : "安装到新位置"}
+                      {installState === "notInstalled" ? "安装到角色卡 / 世界书" : "安装到新位置"}
                     </button>
                     {installState !== "notInstalled" ? (
                       <button type="button" disabled={installing} onClick={() => onUninstall(project)}>
@@ -403,21 +402,21 @@ export function ProjectDetail({
                 </div>
                 <dl className="rail-facts" aria-label="项目数据">
                   <div>
-                    <dt>
+                    <dt className="content-kind-badge" data-kind="worldbook">
                       <BookOpen aria-hidden="true" />
                       世界书
                     </dt>
                     <dd>{project.entries.worldbook} 条</dd>
                   </div>
                   <div>
-                    <dt>
+                    <dt className="content-kind-badge" data-kind="regex">
                       <Code2 aria-hidden="true" />
                       正则
                     </dt>
                     <dd>{project.entries.regex} 条</dd>
                   </div>
                   <div>
-                    <dt>
+                    <dt className="content-kind-badge" data-kind="start">
                       <Compass aria-hidden="true" />
                       开局设定
                     </dt>
@@ -513,6 +512,8 @@ export function ProjectDetail({
                 <ProjectSourcePreview
                   key={`${detail.id}:${detail.publishedVersionId ?? ""}`}
                   project={detail}
+                  projectType={projectType}
+                  projectTitle={detail.title || project.title}
                   versionLabel={versionLabel}
                   loggedIn={loggedIn}
                 />

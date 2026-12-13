@@ -5,6 +5,7 @@ import { Button } from "../components/ui/button";
 import type { InstalledItem } from "../features/installed/Installed";
 import { Installed } from "../features/installed/Installed";
 import type { useHostConnection } from "../features/installed/useHostConnection";
+import { runBatchInstall, runBatchUpdate } from "../features/installed/useHostMutations";
 import type { useInstalledProjects } from "../features/installed/useInstalledProjects";
 import { CollectionsDirectory } from "../features/projects/CollectionsDirectory";
 import { Subscriptions } from "../features/projects/Subscriptions";
@@ -186,6 +187,12 @@ export function WorkshopWorkspaces({
     <Subscriptions
       subscriptionOverrides={subscriptionOverrides}
       onSubscriptionChange={onSubscriptionChange}
+      installedAvailable={installedAvailable}
+      installBlock={installBlock}
+      worldbooks={context?.worldbooks ?? null}
+      characterName={context?.characterName ?? null}
+      installing={installing}
+      onBatchInstall={runBatchInstall}
       onOpen={(project, opener) => {
         detailOpener.current = opener;
         setSelected(project);
@@ -264,6 +271,7 @@ export function WorkshopWorkspaces({
       onUninstall={(item) => instanceOperation(item, "uninstall")}
       onMigrate={(item) => instanceOperation(item, "migrate")}
       onReinstall={() => setView("browse")}
+      onBatchUpdate={runBatchUpdate}
     />
   ) : (
     children

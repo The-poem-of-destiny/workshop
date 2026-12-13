@@ -402,14 +402,11 @@ async function checkDetailInteractions(ctx, state) {
     await preview.getByRole("button", { name: "打开内容预览窗口" }).click();
     const previewModal = page.locator(".preview-modal");
     await previewModal.waitFor({ state: "visible" });
-    const sort = previewModal.getByRole("combobox", { name: "条目排序" });
-    await sort.selectOption("order");
+    await previewModal.getByText("按插入位置与顺序排列", { exact: true }).waitFor();
     await previewModal.getByRole("tab", { name: /^正则/ }).click();
     await previewModal.getByRole("listbox").getByText("暂无条目。", { exact: true }).waitFor();
-    assert((await sort.inputValue()) === "default", "regex falls back from worldbook-only insertion order");
     await previewModal.getByRole("tab", { name: /^世界书/ }).click();
     await previewModal.getByRole("listbox").getByRole("option").first().waitFor();
-    assert((await sort.inputValue()) === "default", "worldbook displays the active sort when revisited");
     await page.keyboard.press("Escape");
     await previewModal.waitFor({ state: "hidden" });
     await page.keyboard.press("Escape");

@@ -48,3 +48,27 @@ test("conflicting legacy identity carriers make the whole book ambiguous without
   assert.equal(scan({ content: ejs(meta), extra: meta, extensions: meta }).ambiguousBooks.size, 0);
   assert.equal(scan({ content: ejs(meta), extra: { unrelated: true } }).ambiguousBooks.size, 0);
 });
+
+test("native workshop_entry YAML without records is classified as native rather than legacy", () => {
+  const nativeRow = {
+    uid: 1,
+    name: "[工坊]新条目",
+    content:
+      "正文\n<%#\nworkshop_entry:\n  version: 1\n  project_id: proj-native\n  entry_key: k1\n  version_id: v1\n%>",
+  };
+  const nativeScan = scan(nativeRow);
+  assert.equal(nativeScan.ambiguousBooks.size, 0);
+  assert.equal(nativeScan.scan.instances.length, 1);
+  assert.equal(nativeScan.scan.instances[0].source, "native");
+  assert.equal(nativeScan.scan.instances[0].projectId, "proj-native");
+
+  const legacyRow = {
+    uid: 2,
+    name: "[WS]旧条目",
+    content: "正文",
+    extra: { cw_project_id: "proj-legacy", cw_project_version: "v1", cw_entry_key: "k1" },
+  };
+  const legacyScan = scan(legacyRow);
+  assert.equal(legacyScan.scan.instances.length, 1);
+  assert.equal(legacyScan.scan.instances[0].source, "legacy");
+});

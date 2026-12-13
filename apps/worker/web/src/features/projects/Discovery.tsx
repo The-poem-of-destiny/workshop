@@ -158,9 +158,11 @@ function DiscoveryRecommendations({ recommendations }: { recommendations: Discov
 function DiscoveryBrowser({
   items,
   onOpen,
+  onAuthor,
 }: {
   items: DiscoveryProject[];
   onOpen: (project: ProjectSummary, opener: HTMLElement) => void;
+  onAuthor?: (author: { id: string; name: string }) => void;
 }) {
   const [orderedIds] = useState(() => orderDiscoveryItems(items).map((item) => item.id));
   const orderedItems = useMemo(() => {
@@ -346,21 +348,44 @@ function DiscoveryBrowser({
                     {project.title}
                   </button>
                 </h3>
-                <p className="discovery-author">
-                  <span className="discovery-author-avatar" aria-hidden="true">
-                    {project.author.avatarUrl && project.author.avatarUrl !== failedAuthorAvatar ? (
-                      <img
-                        src={project.author.avatarUrl}
-                        alt=""
-                        decoding="async"
-                        onError={() => setFailedAuthorAvatar(project.author.avatarUrl)}
-                      />
-                    ) : (
-                      project.author.name.slice(0, 1)
-                    )}
-                  </span>
-                  <span>{project.author.name}</span>
-                </p>
+                {onAuthor ? (
+                  <button
+                    type="button"
+                    className="discovery-author byline-button"
+                    title={`查看 ${project.author.name} 的全部公开作品`}
+                    onClick={() => onAuthor(project.author)}
+                  >
+                    <span className="discovery-author-avatar" aria-hidden="true">
+                      {project.author.avatarUrl && project.author.avatarUrl !== failedAuthorAvatar ? (
+                        <img
+                          src={project.author.avatarUrl}
+                          alt=""
+                          decoding="async"
+                          onError={() => setFailedAuthorAvatar(project.author.avatarUrl)}
+                        />
+                      ) : (
+                        project.author.name.slice(0, 1)
+                      )}
+                    </span>
+                    <span>{project.author.name}</span>
+                  </button>
+                ) : (
+                  <p className="discovery-author">
+                    <span className="discovery-author-avatar" aria-hidden="true">
+                      {project.author.avatarUrl && project.author.avatarUrl !== failedAuthorAvatar ? (
+                        <img
+                          src={project.author.avatarUrl}
+                          alt=""
+                          decoding="async"
+                          onError={() => setFailedAuthorAvatar(project.author.avatarUrl)}
+                        />
+                      ) : (
+                        project.author.name.slice(0, 1)
+                      )}
+                    </span>
+                    <span>{project.author.name}</span>
+                  </p>
+                )}
               </div>
               <div className="discovery-tags-row">
                 <span className="discovery-type" data-type={project.projectType}>
@@ -505,9 +530,11 @@ function DiscoveryBrowser({
 export function Discovery({
   home,
   onOpen,
+  onAuthor,
 }: {
   home: HomeLoadState;
   onOpen: (project: ProjectSummary, opener: HTMLElement) => void;
+  onAuthor?: (author: { id: string; name: string }) => void;
 }) {
   if (home.status === "loading")
     return (
@@ -520,5 +547,5 @@ export function Discovery({
   const items = home.data.discovery.data.items;
   if (!items.length) return null;
   const itemsKey = items.map((item) => item.id).join("\0");
-  return <DiscoveryBrowser key={itemsKey} items={items} onOpen={onOpen} />;
+  return <DiscoveryBrowser key={itemsKey} items={items} onOpen={onOpen} onAuthor={onAuthor} />;
 }

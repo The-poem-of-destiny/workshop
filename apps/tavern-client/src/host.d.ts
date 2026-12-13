@@ -7,9 +7,9 @@ interface WorkshopJQueryCollection<ElementType extends Element = HTMLElement> {
   css(properties: Partial<{ [Key in keyof CSSStyleDeclaration]: string | number }>): this;
   append(...children: WorkshopJQueryCollection<Element>[]): this;
   appendTo(target: Element): this;
-  on(event: "click", handler: (event: Event) => void): this;
+  on(event: "click" | "mouseenter" | "mouseleave" | "focus" | "blur", handler: (event: Event) => void): this;
   text(value: string): this;
-  attr(name: "src" | "referrerpolicy", value: string): this;
+  attr(name: "src" | "referrerpolicy" | "aria-label" | "title" | "type", value: string): this;
   val(): string | number | string[] | undefined;
   val(value: string): this;
 }
@@ -31,6 +31,7 @@ declare const SillyTavern: {
     characterId?: number | string;
     name2?: string | null;
     characters?: { name?: string; avatar?: string }[];
+    chatMetadata?: { world_info?: unknown };
     loadWorldInfo?: (name: string) => Promise<unknown>;
     saveWorldInfo?: (name: string, data: unknown, immediately?: boolean) => Promise<unknown>;
   };
@@ -45,6 +46,7 @@ declare function updateVariablesWith(
   options: { type: "script"; script_id: string } | { type: "character" },
 ): Record<string, unknown> | Promise<Record<string, unknown> | undefined>;
 declare function getCharWorldbookNames(scope: "current"): { primary: string | null; additional: string[] };
+declare const getChatWorldbookName: ((scope: "current") => string | null | undefined) | undefined;
 declare function getWorldbookNames(): string[];
 declare function getWorldbook(name: string): Promise<WorkshopHostRow[]>;
 declare function createWorldbook(name: string, entries: WorkshopHostRow[]): Promise<void>;

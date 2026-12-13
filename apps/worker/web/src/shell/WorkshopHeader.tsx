@@ -31,12 +31,11 @@ export function WorkshopHeader({
   search,
   setSearch,
   setView,
-  confirmLeave,
+  onBrandHome,
   connectionStatus,
   connectionLabel,
   connectionTitle,
   embedded,
-  postToHost,
   me,
   pendingPolicyUser,
   onOpenPolicy,
@@ -62,12 +61,11 @@ export function WorkshopHeader({
   search: ReturnType<typeof useCatalogue>["search"];
   setSearch: ReturnType<typeof useCatalogue>["setSearch"];
   setView: (view: WorkshopView) => boolean;
-  confirmLeave: () => boolean;
+  onBrandHome: () => void;
   connectionStatus: ReturnType<typeof useHostConnection>["connectionStatus"];
   connectionLabel: ReturnType<typeof useHostConnection>["connectionLabel"];
   connectionTitle: ReturnType<typeof useHostConnection>["connectionTitle"];
   embedded: boolean;
-  postToHost: ReturnType<typeof useHostConnection>["postToHost"];
   me: ReturnType<typeof useWorkshopSession>["me"];
   pendingPolicyUser: ReturnType<typeof useWorkshopSession>["pendingPolicyUser"];
   onOpenPolicy: () => void;
@@ -124,7 +122,10 @@ export function WorkshopHeader({
         <button
           type="button"
           className="brand-lockup brand-home-button"
-          onClick={() => setView("browse")}
+          onClick={() => {
+            setSearchDraft("");
+            onBrandHome();
+          }}
           title="返回创意工坊首页"
         >
           <img className="brand-icon" src="/brand-icon.svg" alt="" width="48" height="48" />
@@ -240,19 +241,6 @@ export function WorkshopHeader({
             <span>{connectionLabel}</span>
           </span>
         ) : null}
-        {embedded ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="close-workshop"
-            onClick={() => {
-              if (confirmLeave()) postToHost({ type: "cw:close" });
-            }}
-          >
-            {isMobile ? "关闭" : "关闭工坊"}
-          </Button>
-        ) : null}
         {me ? (
           <div className="account">
             {me.avatarUrl && !avatarFailed ? (
@@ -262,7 +250,7 @@ export function WorkshopHeader({
             )}
             <span>{me.globalName || me.username}</span>
             <Button type="button" size="sm" variant="ghost" onClick={logout}>
-              退出
+              退出登录
             </Button>
           </div>
         ) : pendingPolicyUser ? (
@@ -272,7 +260,7 @@ export function WorkshopHeader({
               <span>完成确认</span>
             </button>
             <Button type="button" size="sm" variant="ghost" onClick={logout}>
-              退出
+              退出登录
             </Button>
           </div>
         ) : (

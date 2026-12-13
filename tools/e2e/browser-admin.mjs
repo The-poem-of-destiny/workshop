@@ -32,8 +32,9 @@ async function checkOwnerAdminTools(ctx) {
     await management.getByRole("button", { name: /项目索引/ }).click();
     const indexedProject = page.locator(".project-list .member-row").filter({ hasText: "E2E Project" });
     await indexedProject.waitFor({ state: "visible" });
+    const statusBadges = await indexedProject.locator(".status span").allTextContents();
     assert(
-      (await indexedProject.locator(".status").textContent()).includes("角色（包含：世界与事件、玩法机制）"),
+      statusBadges[0] === "角色" && statusBadges.includes("世界与事件") && statusBadges.includes("玩法机制"),
       "admin index separates primary and included types",
     );
     await screenshot(page, "admin-project-taxonomy");

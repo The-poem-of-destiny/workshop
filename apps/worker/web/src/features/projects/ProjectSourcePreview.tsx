@@ -1,4 +1,9 @@
-import { type EntryTokenEstimate, estimateWorldbookEntryTokens } from "@workshop/domain";
+import {
+  type EntryTokenEstimate,
+  estimateWorldbookEntryTokens,
+  formatWorldbookEntryName,
+  type ProjectType,
+} from "@workshop/domain";
 import { ArrowLeft, BookOpen, Code2, Compass, Layers, Maximize2, RefreshCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, formatUserError, type ProjectPreview, type ProjectPreviewKind, type ProjectSummary } from "../../api";
@@ -39,6 +44,17 @@ function defaultPreviewKind(entries: ProjectSummary["entries"]): PreviewKind {
   if (entries.regex > 0) return "regex";
   if (entries.start > 0) return "start";
   return "worldbook";
+}
+
+function formatPreviewEntryName(
+  entry: PreviewEntry,
+  kind: PreviewKind,
+  context: { projectType: ProjectType; projectTitle: string },
+): string {
+  if (kind === "worldbook") {
+    return formatWorldbookEntryName({ name: entry.name }, context);
+  }
+  return entry.name || "未命名条目";
 }
 
 function resolveLamp(behavior: WorldbookBehavior | null): {
@@ -135,11 +151,13 @@ function WorldbookEntryList({
   groups,
   selectedKey,
   searchQuery,
+  formatContext,
   onSelect,
 }: {
   groups: readonly WorldbookGroup[];
   selectedKey: string | null;
   searchQuery: string;
+  formatContext: { projectType: ProjectType; projectTitle: string };
   onSelect: (key: string) => void;
 }) {
   if (!groups.length) {
@@ -159,6 +177,7 @@ function WorldbookEntryList({
           {group.items.map((item) => {
             const posDetail = positionDetailLabel(item);
             const isSelected = selectedKey === item.entry.key;
+            const displayName = formatPreviewEntryName(item.entry, "worldbook", formatContext);
             return (
               <button
                 key={item.entry.key}
@@ -169,7 +188,7 @@ function WorldbookEntryList({
                 onClick={() => onSelect(item.entry.key)}
               >
                 <div className="preview-wb-entry-top">
-                  <strong>{item.entry.name || "未命名条目"}</strong>
+                  <strong title={displayName}>{displayName}</strong>
                   <span
                     className="preview-wb-token"
                     title={
@@ -207,6 +226,7 @@ function PreviewReadingPane({
   index,
   total,
   tokenEstimate,
+  formatContext,
   behaviorOpen,
   onToggleBehavior,
 }: {
@@ -215,6 +235,7 @@ function PreviewReadingPane({
   index: number;
   total: number;
   tokenEstimate: EntryTokenEstimate | null;
+  formatContext: { projectType: ProjectType; projectTitle: string };
   behaviorOpen: boolean;
   onToggleBehavior: () => void;
 }) {
@@ -232,15 +253,23 @@ function PreviewReadingPane({
       ? " · 纯动态脚本（EJS）"
       : ` · 约 ${NUM_FMT.format(tokenEstimate.tokens)} tokens${tokenEstimate.hasEjs ? "（含 EJS）" : ""}`
     : "";
+  const heading =
+    previewKind === "worldbook" ? formatPreviewEntryName(entry, previewKind, formatContext) : entry.name || entry.key;
 
   return (
     <article className="preview-content" key={entry.key}>
       <div className="preview-content-head">
         <div>
-          <h4>{entry.name || entry.key}</h4>
-          <p className="reader-task-position">
-            {index + 1} / {total} · {entry.content.length} 字{tokenText}
-          </p>
+          <h4>{heading}</h4>
+          <div className="preview-content-head-meta">
+            <span className="content-kind-badge" data-kind={previewKind}>
+              <PreviewKindIcon kind={previewKind} />
+              {PREVIEW_KIND_META[previewKind].label}
+            </span>
+            <p className="reader-task-position">
+              {index + 1} / {total} · {entry.content.length} 字{tokenText}
+            </p>
+          </div>
         </div>
       </div>
       <div className="preview-content-scroll">
@@ -253,13 +282,26 @@ function PreviewReadingPane({
 
 export function ProjectSourcePreview({
   project,
+  projectType,
+  projectTitle,
   versionLabel,
   loggedIn,
 }: {
   project: ProjectSummary;
+  projectType?: ProjectType;
+  projectTitle?: string;
   versionLabel: string | null;
   loggedIn: boolean;
 }) {
+  const resolvedProjectType = projectType ?? project.projectType;
+  const resolvedProjectTitle = projectTitle ?? project.title;
+  const formatContext = useMemo(
+    () => ({
+      projectType: resolvedProjectType,
+      projectTitle: resolvedProjectTitle,
+    }),
+    [resolvedProjectType, resolvedProjectTitle],
+  );
   const [modalOpen, setModalOpen] = useState(false);
   const [previewKind, setPreviewKind] = useState<PreviewKind>(() => defaultPreviewKind(project.entries));
   const [previewData, setPreviewData] = useState<PreviewData | null>(null);
@@ -341,10 +383,12 @@ export function ProjectSourcePreview({
   const totalLoaded = previewData?.entries.length ?? 0;
   const filteredEntries = useMemo(() => {
     const query = previewSearch.trim().toLocaleLowerCase();
-    return (previewData?.entries ?? []).filter(
-      (entry) => !query || `${entry.name} ${entry.key}`.toLocaleLowerCase().includes(query),
-    );
-  }, [previewData, previewSearch]);
+    return (previewData?.entries ?? []).filter((entry) => {
+      if (!query) return true;
+      const formattedName = formatPreviewEntryName(entry, previewKind, formatContext);
+      return `${formattedName} ${entry.name} ${entry.key}`.toLocaleLowerCase().includes(query);
+    });
+  }, [previewData, previewSearch, previewKind, formatContext]);
 
   const worldbookGroups = useMemo(
     () => (previewKind === "worldbook" ? buildWorldbookGroups(filteredEntries) : []),
@@ -383,7 +427,11 @@ export function ProjectSourcePreview({
           const meta = PREVIEW_KIND_META[kind];
           if (!loggedIn) {
             return (
-              <div key={kind} className={`preview-trigger-item is-readonly${count === 0 ? " is-empty" : ""}`}>
+              <div
+                key={kind}
+                data-kind={kind}
+                className={`preview-trigger-item is-readonly${count === 0 ? " is-empty" : ""}`}
+              >
                 <span className="preview-trigger-icon">
                   <PreviewKindIcon kind={kind} />
                 </span>
@@ -398,6 +446,7 @@ export function ProjectSourcePreview({
             <button
               key={kind}
               type="button"
+              data-kind={kind}
               className={`preview-trigger-item${count === 0 ? " is-empty" : ""}`}
               disabled={count === 0}
               onClick={() => openPreview(kind)}
@@ -454,6 +503,7 @@ export function ProjectSourcePreview({
                   key={kind}
                   type="button"
                   role="tab"
+                  data-kind={kind}
                   aria-selected={previewKind === kind}
                   className={previewKind === kind ? "preview-modal-tab is-active" : "preview-modal-tab"}
                   onClick={() => handleTabChange(kind)}
@@ -514,6 +564,7 @@ export function ProjectSourcePreview({
                         groups={worldbookGroups}
                         selectedKey={selectedPreview?.key ?? null}
                         searchQuery={previewSearch}
+                        formatContext={formatContext}
                         onSelect={(key) => {
                           setPreviewEntryKey(key);
                           setMobileReading(true);
@@ -548,6 +599,7 @@ export function ProjectSourcePreview({
                   index={selectedPreviewIndex}
                   total={orderedEntries.length}
                   tokenEstimate={selectedTokenEstimate}
+                  formatContext={formatContext}
                   behaviorOpen={behaviorOpen}
                   onToggleBehavior={() => setBehaviorOpen((prev) => !prev)}
                 />
