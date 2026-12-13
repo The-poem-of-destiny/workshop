@@ -24,12 +24,35 @@ export function ProjectDangerZone({
   onError: (message: string) => void;
 }) {
   const [visibilityOpen, setVisibilityOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmTitle, setConfirmTitle] = useState("");
 
   const isPublic = entry.project.visibility === "public";
+  const isArchived = Boolean(entry.project.archivedAt);
   const hasPublished = Boolean(entry.project.publishedVersionId);
+  const hasPendingSubmission = Boolean(
+    entry.latestSubmission &&
+      (entry.latestSubmission.status === "pending" || entry.latestSubmission.status === "checking"),
+  );
   const nextVisibility = isPublic ? "private" : "public";
+  const nextArchived = !isArchived;
+
+  async function toggleArchive(): Promise<void> {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const result = await api.setArchive(entry.project.id, rowVersion, nextArchived);
+      onRowVersionChange(result.rowVersion);
+      setArchiveOpen(false);
+      onNotice(nextArchived ? "作品已归档。" : "已取消归档。");
+      await onRefresh();
+    } catch (reason) {
+      onError(formatUserError(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function toggleVisibility(): Promise<void> {
     if (busy) return;
@@ -85,6 +108,30 @@ export function ProjectDangerZone({
           ) : null}
         </div>
 
+        <div className="danger-zone-item">
+          <div>
+            <strong>{isArchived ? "取消归档" : "归档此作品"}</strong>
+            <p className="workspace-muted">
+              {!hasPublished
+                ? "仅已发布的作品支持归档。"
+                : isArchived
+                  ? "此作品目前已归档，不会出现在「发现」推荐中，且已锁定新版本提交；取消归档后即可继续提交更新。"
+                  : hasPendingSubmission
+                    ? "当前有审核中的版本，请先撤回或等待审核完成后再归档。"
+                    : "归档后作品仍可正常访问与安装，但不会出现在「发现」推荐中，并锁定新版本提交；随时可以取消归档。"}
+            </p>
+          </div>
+          {hasPublished && canAuthor ? (
+            <button
+              type="button"
+              disabled={busy || (!isArchived && hasPendingSubmission)}
+              onClick={() => setArchiveOpen(true)}
+            >
+              {isArchived ? "取消归档" : "归档作品"}
+            </button>
+          ) : null}
+        </div>
+
         <div className="danger-zone-item danger-zone-destructive">
           <div>
             <strong>永久删除此项目</strong>
@@ -118,6 +165,20 @@ export function ProjectDangerZone({
         busy={busy}
         onConfirm={() => void toggleVisibility()}
         onCancel={() => setVisibilityOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={archiveOpen}
+        title={isArchived ? "取消归档" : "归档作品"}
+        description={
+          isArchived
+            ? `确定取消《${entry.project.title}》的归档状态吗？取消后可继续创建和提交新版本。`
+            : `确定将《${entry.project.title}》归档吗？归档后作品仍可访问和安装，但不会出现在「发现」推荐中，且无法提交新版本。`
+        }
+        confirmLabel={isArchived ? "确认取消归档" : "确认归档"}
+        busy={busy}
+        onConfirm={() => void toggleArchive()}
+        onCancel={() => setArchiveOpen(false)}
       />
 
       <ConfirmDialog

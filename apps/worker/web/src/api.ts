@@ -288,6 +288,13 @@ export const api = {
       { visibility },
       { "if-match": String(rowVersion) },
     ),
+  setArchive: (id: string, rowVersion: number, archived: boolean) =>
+    jsonRequest<{ rowVersion: number; archivedAt: string | null }>(
+      `/api/v1/projects/${encode(id)}/archive`,
+      "PATCH",
+      { archived },
+      { "if-match": String(rowVersion) },
+    ),
   authorAsset: (id: string, versionId: string, kind: "worldbook" | "regex" | "start") =>
     requestJson<unknown>(`/api/v1/projects/${encode(id)}/versions/${encode(versionId)}/files/${kind}`),
   deleteProjectEntry: (

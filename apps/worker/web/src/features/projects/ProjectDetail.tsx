@@ -156,6 +156,16 @@ function DetailRailCollections({
   );
 }
 
+function ArchivedProjectBanner({ archivedAt }: { archivedAt?: string | null }) {
+  if (!archivedAt) return null;
+  return (
+    <div className="detail-archived-banner" role="status">
+      <strong>已归档</strong>
+      <span>作者已将本作品归档（{archivedAt.slice(0, 10)}）。</span>
+    </div>
+  );
+}
+
 export function ProjectDetail({
   project,
   onClose,
@@ -286,6 +296,7 @@ export function ProjectDetail({
         </DialogHeader>
         <div className="detail-body">
           <div className="detail-taxonomy-block">
+            <ArchivedProjectBanner archivedAt={project.archivedAt} />
             <div className="detail-taxonomy-strip">
               <section className="detail-meta-line" aria-label="项目分类">
                 <button

@@ -69,7 +69,8 @@ export function ProjectEditor({
       (entry.latestSubmission && entry.latestSubmission.versionId === workingVersionId) ||
       (workingVersionId && submittedVersionId === workingVersionId),
   );
-  const readOnly = workingVersionFrozen || !canAuthor;
+  const archived = Boolean(entry.project.archivedAt);
+  const readOnly = workingVersionFrozen || archived || !canAuthor;
   const assets = useDraftAssetSelection(readOnly || busy, onNotice, entry.project.id);
   const {
     reset: resetAssets,
@@ -320,7 +321,7 @@ export function ProjectEditor({
           confirm={confirm}
           onSave={() => void save()}
           onCreateFirstVersion={() => void createFirstVersion()}
-          onNewVersion={onNewVersion}
+          onNewVersion={archived ? undefined : onNewVersion}
           onSubmit={submit}
           onConfirm={() => void sendSubmission()}
           onCancel={() => setConfirm(null)}

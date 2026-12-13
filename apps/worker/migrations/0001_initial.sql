@@ -266,7 +266,8 @@ CREATE TABLE projects (
   row_version INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  deleted_at TEXT
+  deleted_at TEXT,
+  archived_at TEXT
 , published_cover_asset_id TEXT, published_updated_at TEXT, published_project_type TEXT,
   FOREIGN KEY(id,working_version_id) REFERENCES project_versions(project_id,id) DEFERRABLE INITIALLY DEFERRED,
   FOREIGN KEY(id,published_version_id) REFERENCES project_versions(project_id,id) DEFERRABLE INITIALLY DEFERRED,
@@ -308,8 +309,8 @@ CREATE TABLE recommendation_batch_eligibility (
   FOREIGN KEY(project_id,project_version_id) REFERENCES project_versions(project_id,id) ON DELETE RESTRICT
 );
 
-CREATE TRIGGER recommendation_eligibility_end AFTER UPDATE OF visibility,deleted_at,published_version_id ON projects
-WHEN NEW.visibility <> 'public' OR NEW.deleted_at IS NOT NULL OR NEW.published_version_id IS NOT OLD.published_version_id
+CREATE TRIGGER recommendation_eligibility_end AFTER UPDATE OF visibility,deleted_at,published_version_id,archived_at ON projects
+WHEN NEW.visibility <> 'public' OR NEW.deleted_at IS NOT NULL OR NEW.archived_at IS NOT NULL OR NEW.published_version_id IS NOT OLD.published_version_id
 BEGIN
   UPDATE recommendation_batch_eligibility SET ended_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
   WHERE project_id=NEW.id AND ended_at IS NULL;

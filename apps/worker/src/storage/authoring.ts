@@ -1,4 +1,5 @@
 import {
+  type ArchiveUpdate,
   type AuthorProject,
   type AuthorSubmission,
   type CreateProject,
@@ -30,6 +31,7 @@ interface SummaryRow {
   project_type: ProjectSummary["projectType"];
   included_types: string;
   visibility: "public" | "private";
+  archived_at: string | null;
   published_at: string | null;
   updated_at: string;
   published_version_id: string | null;
@@ -89,6 +91,7 @@ function toSummary(row: SummaryRow): ProjectSummary {
     },
     editorialRecommended: false,
     visibility: row.visibility,
+    archivedAt: row.archived_at,
     publishedAt: row.published_at,
     updatedAt: row.updated_at,
     publishedVersionId: row.published_version_id,
@@ -97,7 +100,7 @@ function toSummary(row: SummaryRow): ProjectSummary {
 
 const summarySql = `
   SELECT p.id, r.title, r.summary, r.description, r.project_type, r.included_types,
-    p.visibility, p.published_at, p.updated_at, p.published_version_id, p.downloads_count, p.likes_count,
+    p.visibility, p.archived_at, p.published_at, p.updated_at, p.published_version_id, p.downloads_count, p.likes_count,
     p.subscriptions_count, u.id AS author_id, COALESCE(u.global_name, u.username) AS author_name,
     u.avatar AS author_avatar, r.tags,
     r.worldbook_count, r.regex_count, r.start_count,
@@ -169,7 +172,7 @@ export async function listAuthorProjects(db: D1Database, session: Session): Prom
   const result = await db
     .prepare(`
     SELECT p.id, r.title, r.summary, r.changelog, r.description, r.project_type, r.included_types,
-      p.visibility, p.published_at, p.updated_at, p.published_version_id, p.downloads_count, p.likes_count,
+      p.visibility, p.archived_at, p.published_at, p.updated_at, p.published_version_id, p.downloads_count, p.likes_count,
       p.subscriptions_count, u.id AS author_id, COALESCE(u.global_name, u.username) AS author_name,
       u.avatar AS author_avatar, r.tags,
       r.worldbook_count, r.regex_count, r.start_count,
@@ -426,6 +429,58 @@ export async function updateVisibility(
   ]);
   if ((results[0]?.meta.changes ?? 0) === 0) return null;
   return nextVersion;
+}
+
+export type UpdateArchiveResult =
+  | { kind: "ok"; rowVersion: number; archivedAt: string | null }
+  | { kind: "not_published" }
+  | { kind: "submission_pending" }
+  | { kind: "conflict" };
+
+export async function updateArchive(
+  db: D1Database,
+  session: Session,
+  projectId: string,
+  expectedVersion: number,
+  input: ArchiveUpdate,
+): Promise<UpdateArchiveResult> {
+  const current = await getAuthoringProject(db, projectId, session, { allowReviewer: true });
+  if (!current || current.row_version !== expectedVersion) return { kind: "conflict" };
+  if (input.archived && !current.published_version_id) return { kind: "not_published" };
+  if (input.archived) {
+    const activeSubmission = await db
+      .prepare("SELECT 1 FROM submissions WHERE project_id = ? AND status IN ('pending', 'checking') LIMIT 1")
+      .bind(projectId)
+      .first();
+    if (activeSubmission) return { kind: "submission_pending" };
+  }
+  const now = new Date().toISOString();
+  const nextArchivedAt = input.archived ? now : null;
+  const nextVersion = expectedVersion + 1;
+  const guardSql = input.archived
+    ? "AND published_version_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM submissions WHERE project_id = projects.id AND status IN ('pending', 'checking'))"
+    : "";
+  const results = await db.batch([
+    db
+      .prepare(`UPDATE projects SET archived_at = ?, row_version = row_version + 1, updated_at = ?
+      WHERE id = ? AND deleted_at IS NULL AND (author_id = ? OR ? IN ('owner', 'reviewer')) AND row_version = ? ${guardSql}`)
+      .bind(nextArchivedAt, now, projectId, session.userId, session.role, expectedVersion),
+    db
+      .prepare(`
+        INSERT INTO audit_events (id, action, target_type, target_id, actor_id, detail, created_at)
+        SELECT ?, 'project.patch', 'project', ?, ?, ?, ?
+        WHERE changes() = 1
+      `)
+      .bind(
+        crypto.randomUUID(),
+        projectId,
+        session.userId,
+        serializeAuditDetail("project.patch", { fields: ["archivedAt"], rowVersion: nextVersion }),
+        now,
+      ),
+  ]);
+  if ((results[0]?.meta.changes ?? 0) === 0) return { kind: "conflict" };
+  return { kind: "ok", rowVersion: nextVersion, archivedAt: nextArchivedAt };
 }
 
 export async function getLatestProjectSubmission(db: D1Database, projectId: string) {

@@ -43,6 +43,7 @@ interface ProjectRow {
   visibility: "public" | "private";
   working_version_id: string | null;
   published_version_id: string | null;
+  archived_at: string | null;
   published_at: string | null;
   downloads_count: number;
   likes_count: number;
@@ -88,7 +89,7 @@ export async function listAdminProjects(
     .prepare(`
     SELECT p.id, p.author_id, COALESCE(u.global_name, u.username) AS author_name,
            v.title, v.description, v.project_type, v.included_types,
-           v.tags AS search_tags, p.visibility, p.working_version_id, p.published_version_id,
+           v.tags AS search_tags, p.visibility, p.archived_at, p.working_version_id, p.published_version_id,
            p.published_at, p.downloads_count, p.likes_count, p.subscriptions_count,
            p.row_version, p.created_at, p.updated_at, p.deleted_at
     FROM projects p JOIN users u ON u.id = p.author_id
@@ -111,6 +112,7 @@ export async function listAdminProjects(
       author: { id: row.author_id, name: row.author_name },
       workingVersionId: row.working_version_id,
       publishedVersionId: row.published_version_id,
+      archivedAt: row.archived_at,
       publishedAt: row.published_at,
       counts: { downloads: row.downloads_count, likes: row.likes_count, subscriptions: row.subscriptions_count },
       rowVersion: row.row_version,

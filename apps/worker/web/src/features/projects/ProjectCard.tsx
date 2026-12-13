@@ -588,6 +588,7 @@ export const ProjectCard = memo(function ProjectCard({
                   {project.title}
                 </button>
               </h3>
+              {project.archivedAt ? <span className="card-archived-badge">已归档</span> : null}
             </div>
             <div className="card-meta-row">{authorNode}</div>
             <p className="card-note">{preview}</p>
@@ -642,6 +643,7 @@ export const ProjectCard = memo(function ProjectCard({
                   {POOL_LABELS[effectivePool]}
                 </span>
               ) : null}
+              {project.archivedAt ? <span className="card-archived-badge">已归档</span> : null}
               {project.versionLabel ? (
                 <span className="list-version-pill">v{project.versionLabel.replace(/^v/i, "")}</span>
               ) : null}

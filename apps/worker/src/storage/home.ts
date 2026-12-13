@@ -147,7 +147,7 @@ export async function listRecommendations(db: D1Database, publicAssetsBaseUrl?: 
     FROM recommendations r
     CROSS JOIN users u ON u.id = r.curator_id
     CROSS JOIN projects p ON p.id=r.project_id AND p.published_version_id=r.project_version_id
-      AND p.visibility='public' AND p.deleted_at IS NULL
+      AND p.visibility='public' AND p.deleted_at IS NULL AND p.archived_at IS NULL
     ORDER BY r.updated_at DESC
     LIMIT 20
   `)

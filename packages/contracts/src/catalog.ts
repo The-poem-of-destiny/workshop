@@ -308,6 +308,7 @@ export const projectSummarySchema = z.object({
     .max(2)
     .default([]),
   visibility: visibilitySchema,
+  archivedAt: z.string().nullable().optional(),
   publishedAt: z.string().nullable(),
   updatedAt: z.string(),
   publishedVersionId: z.string().nullable().optional(),

@@ -1,4 +1,5 @@
 import {
+  archiveUpdateSchema,
   createProjectSchema,
   patchProjectSchema,
   projectCollectionsUpdateSchema,
@@ -173,6 +174,7 @@ authoringRoutes.patch("/:id", async (c) => {
   if (result.kind === "cas_conflict") return versionConflict(c, "project", expectedVersion, result.actual);
   if (result.kind === "frozen")
     return jsonError(c, "conflict", "Submitted metadata is frozen; create a new revision to edit it");
+  if (result.kind === "archived") return jsonError(c, "conflict", "作品已归档，创建新版本前请先取消归档");
   if (result.kind === "rate_limited")
     return jsonError(c, "rate_limited", "Too many metadata updates; retry in a minute");
   if (result.kind === "invalid_metadata")
@@ -289,6 +291,30 @@ authoringRoutes.patch("/:id/visibility", async (c) => {
   return c.json({ rowVersion: result.rowVersion });
 });
 
+authoringRoutes.patch("/:id/archive", async (c) => {
+  const auth = await sessionOrError(c);
+  if (!auth.session) return auth.response;
+  const expectedVersion = ifMatchVersion(c.req.header("if-match"));
+  const parsed = archiveUpdateSchema.safeParse(await bodyJson(c));
+  if (!parsed.success) return jsonError(c, "bad_request", "Invalid archive state", parsed.error.flatten());
+  const result = await dataClient(c.executionCtx).authorAdminUpdateArchive(
+    c.req.header("authorization"),
+    c.req.param("id"),
+    expectedVersion,
+    parsed.data,
+  );
+  if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
+  if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
+  if (result.kind === "author_guild_required") return authorGuildRequired(c);
+  if (result.kind === "not_found") return jsonError(c, "not_found", "Project not found");
+  if (result.kind === "version_conflict") return versionConflict(c, "project", expectedVersion, result.actual);
+  if (result.kind === "not_published") return jsonError(c, "conflict", "仅已发布的作品可以归档");
+  if (result.kind === "submission_pending")
+    return jsonError(c, "conflict", "当前有审核中的版本，请先撤回或等待审核完成后再归档");
+  return c.json({ rowVersion: result.rowVersion, archivedAt: result.archivedAt });
+});
+
 authoringRoutes.post("/:id/versions", async (c) => {
   const auth = await sessionOrError(c);
   if (!auth.session) return auth.response;
@@ -315,6 +341,7 @@ authoringRoutes.post("/:id/versions", async (c) => {
   if (result.kind === "cas_conflict") return versionConflict(c, "project", expectedVersion, result.actual);
   if (result.kind === "frozen")
     return jsonError(c, "conflict", "Submitted metadata is frozen; create a new revision to edit it");
+  if (result.kind === "archived") return jsonError(c, "conflict", "作品已归档，创建新版本前请先取消归档");
   if (result.kind === "rate_limited")
     return jsonError(c, "rate_limited", "Too many metadata updates; retry in a minute");
   if (result.kind === "invalid_metadata")

@@ -10,6 +10,7 @@ import {
   getLatestProjectSubmission,
   getProjectSummary,
   softDeleteProject,
+  updateArchive,
   updateVisibility,
 } from "../storage/authoring.js";
 import { deleteProjectEntry } from "../storage/authoring-assets.js";
@@ -213,6 +214,26 @@ export async function authorUpdateVisibility(
   return { kind: "ok" as const, rowVersion };
 }
 
+export async function authorUpdateArchive(
+  env: DataEnv,
+  authorization: string | undefined,
+  projectId: string,
+  expectedVersion: number | null,
+  input: Parameters<typeof updateArchive>[4],
+) {
+  const auth = await requireAuthorWriteSession(env, authorization);
+  if (auth.kind !== "ok") return auth;
+  const project = await getAuthoringProject(env.DB, projectId, auth.session, { allowReviewer: true });
+  if (!project) return { kind: "not_found" as const };
+  if (expectedVersion === null || expectedVersion !== project.row_version)
+    return { kind: "version_conflict" as const, actual: project.row_version };
+  const result = await updateArchive(env.DB, auth.session, project.id, expectedVersion, input);
+  if (result.kind === "not_published") return { kind: "not_published" as const };
+  if (result.kind === "submission_pending") return { kind: "submission_pending" as const };
+  if (result.kind !== "ok") return { kind: "version_conflict" as const, actual: project.row_version };
+  return { kind: "ok" as const, rowVersion: result.rowVersion, archivedAt: result.archivedAt };
+}
+
 function mergeMetadataInput(
   project: Awaited<ReturnType<typeof getAuthoringProject>> & {},
   input: Parameters<typeof patchProject>[4],
@@ -248,6 +269,7 @@ async function authorEditMetadata(
   if (expectedVersion === null || expectedVersion !== project.row_version)
     return { kind: "version_conflict" as const, actual: project.row_version };
   if (!revision && project.working_version_frozen) return { kind: "frozen" as const };
+  if (revision && project.archived_at !== null) return { kind: "archived" as const };
   const taxonomy = projectTaxonomySchema.safeParse({
     projectType: input.projectType ?? project.project_type,
     includedTypes: input.includedTypes ?? parseIncludedTypes(project.included_types),
@@ -332,6 +354,8 @@ export async function authorSubmit(
     return { kind: "version_conflict" as const, actual: project.row_version };
   if (project.working_version_id !== versionId)
     return { kind: "not_found" as const, message: "Working revision not found" };
+  if (project.archived_at !== null)
+    return { kind: "conflict" as const, message: "作品已归档，提交新版本前请先取消归档" };
   if (project.working_version_frozen)
     return { kind: "conflict" as const, message: "Revision is already submitted; create a new revision" };
   const result = await submitVersion(
@@ -388,6 +412,8 @@ export async function authorPrepareSubmission(
     return { kind: "version_conflict" as const, actual: project.row_version };
   if (project.working_version_id !== versionId)
     return { kind: "not_found" as const, message: "Working revision not found" };
+  if (project.archived_at !== null)
+    return { kind: "conflict" as const, message: "作品已归档，提交新版本前请先取消归档" };
   if (project.working_version_frozen)
     return { kind: "conflict" as const, message: "Revision is already submitted; create a new revision" };
   return { kind: "ok" as const };

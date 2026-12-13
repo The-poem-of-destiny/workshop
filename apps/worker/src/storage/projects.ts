@@ -27,6 +27,7 @@ interface ProjectRow {
   project_type: ProjectSummary["projectType"];
   included_types: string;
   visibility: "public" | "private";
+  archived_at: string | null;
   published_at: string | null;
   updated_at: string;
   downloads_count: number;
@@ -64,7 +65,7 @@ const PUBLIC_UPDATED_AT = "COALESCE(p.published_updated_at, p.published_at, r.cr
 const SELECT_PROJECT = `
   SELECT
     p.id, r.title, r.summary, r.changelog, r.description, r.project_type, r.included_types,
-    p.visibility, p.published_at, ${PUBLIC_UPDATED_AT} AS updated_at, p.published_version_id,
+    p.visibility, p.archived_at, p.published_at, ${PUBLIC_UPDATED_AT} AS updated_at, p.published_version_id,
     p.downloads_count, p.likes_count, p.subscriptions_count,
     u.id AS author_id,
     COALESCE(u.global_name, u.username) AS author_name,
@@ -198,6 +199,7 @@ function toSummary(row: ProjectRow, publicAssetsBaseUrl?: string): ProjectSummar
     coverUrl: row.cover_key ? publicImageUrl(row.cover_key, row.public_cover_key, publicAssetsBaseUrl) : null,
     gallery: parseGallery(row.gallery, publicAssetsBaseUrl),
     visibility: row.visibility,
+    archivedAt: row.archived_at,
     publishedAt: row.published_at,
     updatedAt: row.updated_at,
     publishedVersionId: row.published_version_id,

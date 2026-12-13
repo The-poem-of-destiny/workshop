@@ -290,6 +290,11 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
     return result;
   }
 
+  async authorAdminUpdateArchive(...args: OperationArgs<Parameters<typeof authoring.authorUpdateArchive>>) {
+    const result = await authoring.authorUpdateArchive(this.guardedEnv, ...args);
+    return result;
+  }
+
   async authorAdminPatchProject(...args: OperationArgs<Parameters<typeof authoring.authorPatchProject>>) {
     const result = await authoring.authorPatchProject(this.guardedEnv, ...args);
     return result;
