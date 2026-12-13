@@ -316,8 +316,64 @@ export function plannedBookRows(
   return next;
 }
 
-export async function preparePlan(host: InstallHost, intent: InstallIntent): Promise<Plan> {
-  const snapshot = await capture(host);
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function collectSyntheticInstanceScope(host: InstallHost, instanceId: string, books: Set<string>): string | undefined {
+  const synthetic = /^(?:legacy|unrecorded):([^:]+):(book|regex):(.+)$/.exec(instanceId);
+  if (!synthetic) return undefined;
+  const projectId = safeDecodeURIComponent(synthetic[1]!);
+  if (synthetic[2] === "book") {
+    const bookName = safeDecodeURIComponent(synthetic[3]!);
+    if (bookName) books.add(bookName);
+  } else {
+    const bindings = host.bindings();
+    if (bindings.primary) books.add(bindings.primary);
+    for (const additional of bindings.additional ?? []) {
+      if (additional) books.add(additional);
+    }
+  }
+  return projectId;
+}
+
+export function scopeWorldbooksForIntent(
+  host: InstallHost,
+  intent: InstallIntent,
+  extraWorldbooks: readonly string[] = [],
+): string[] {
+  const books = new Set<string>(extraWorldbooks.filter((name) => typeof name === "string" && name.length > 0));
+  if (intent.targetWorldbook) books.add(intent.targetWorldbook);
+  const records = host.records();
+  const recordedInstance = intent.instanceId ? records[intent.instanceId] : undefined;
+  if (recordedInstance?.instance.location.worldbook) {
+    books.add(recordedInstance.instance.location.worldbook);
+  }
+  const syntheticProjectId = intent.instanceId
+    ? collectSyntheticInstanceScope(host, intent.instanceId, books)
+    : undefined;
+  const projectId = intent.project?.id ?? recordedInstance?.instance.projectId ?? syntheticProjectId;
+  if (projectId) {
+    for (const record of Object.values(records)) {
+      if (record.instance.projectId === projectId && record.instance.location.worldbook) {
+        books.add(record.instance.location.worldbook);
+      }
+    }
+  }
+  return [...books].sort();
+}
+
+export async function preparePlan(
+  host: InstallHost,
+  intent: InstallIntent,
+  extraWorldbooks: readonly string[] = [],
+): Promise<Plan> {
+  const scopeWorldbooks = scopeWorldbooksForIntent(host, intent, extraWorldbooks);
+  const snapshot = await capture(host, scopeWorldbooks);
   const found = discover(snapshot);
   const old = intent.instanceId ? found.groups.get(intent.instanceId) : null;
   const project = validateIntent(intent, snapshot, old);
@@ -402,5 +458,5 @@ export async function preparePlan(host: InstallHost, intent: InstallIntent): Pro
       ...startDifferences(old?.start ?? null, start),
     ],
   };
-  return { snapshot, old, book, regex, start, intent: copy(intent), result };
+  return { snapshot, scopeWorldbooks, old, book, regex, start, intent: copy(intent), result };
 }

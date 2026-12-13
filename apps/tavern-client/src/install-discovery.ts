@@ -92,6 +92,7 @@ function legacyRegexAssignments(
         projectId: record.projectId,
         version: entry.installedVersion ?? record.installedVersion,
         key: entry.entryKey,
+        format: "legacy",
       });
     }
   };
@@ -147,6 +148,7 @@ function discoverRegex(
           projectId: record.instance.projectId,
           version: record.instance.version,
           key: String(row.extensions?.cw_entry_key ?? index),
+          format: record.instance.source,
         });
     }
   }
@@ -323,6 +325,19 @@ function finalizeGroups(
   }
   return clearedPending;
 }
+function resolveInstanceId(
+  id: Identity,
+  source: "native" | "legacy",
+  kind: "book" | "regex",
+  location: InstallLocation,
+  matchingRecords: [string, RecordSet][],
+): string {
+  if (id.instanceId) return id.instanceId;
+  if (matchingRecords.length === 1) return matchingRecords[0]![0];
+  const prefix = source === "native" ? "unrecorded" : "legacy";
+  return `${prefix}:${encodeURIComponent(id.projectId)}:${kind}:${encodeURIComponent(location.worldbook ?? location.character ?? "")}`;
+}
+
 function instanceAssembler(
   snapshot: Snapshot,
   groups: Map<string, Group>,
@@ -339,10 +354,8 @@ function instanceAssembler(
     );
     if (!id.instanceId && matchingRecords.length > 1)
       suspect(location.worldbook!, "项目存在多个归属记录", { book: location.worldbook! });
-    const instanceId =
-      id.instanceId ??
-      (matchingRecords.length === 1 ? matchingRecords[0]![0] : undefined) ??
-      `legacy:${encodeURIComponent(id.projectId)}:${kind}:${encodeURIComponent(location.worldbook ?? location.character ?? "")}`;
+    const source: "native" | "legacy" = id.format ?? (id.instanceId ? "native" : "legacy");
+    const instanceId = resolveInstanceId(id, source, kind, location, matchingRecords);
     let group = groups.get(instanceId);
     if (!group) {
       group = {
@@ -351,7 +364,7 @@ function instanceAssembler(
           projectId: id.projectId,
           version: id.version,
           location,
-          source: id.instanceId ? "native" : "legacy",
+          source,
           state: "baselineUnknown",
           entryCount: 0,
           regexCount: 0,
@@ -397,7 +410,13 @@ function instanceAssembler(
         location.worldbook ? { book: location.worldbook } : { character: true },
       );
     }
-    if (kind === "book") old.location.worldbook = location.worldbook;
+    if (kind === "book") {
+      old.location.worldbook = location.worldbook;
+      if (location.worldbook) {
+        group.seenBooks ??= new Set();
+        group.seenBooks.add(location.worldbook);
+      }
+    }
     if (kind === "regex") old.location.character = character;
     group[kind].push(row);
   }

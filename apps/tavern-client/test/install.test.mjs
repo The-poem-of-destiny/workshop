@@ -1290,3 +1290,29 @@ test("installing a compound project into an existing legacy SillyTavern worldboo
   const installed = result.scan.instances.find((i) => i.projectId === "combo-legacy-wb");
   assert.equal(installed?.state, "clean");
 });
+
+test("preview and confirm only scan involved worldbooks instead of all unrelated books", async () => {
+  const h = harness();
+  h.state.books.Unrelated1 = [{ uid: 1, name: "u1", content: "x" }];
+  h.state.books.Unrelated2 = [{ uid: 1, name: "u2", content: "y" }];
+  const readBooks = [];
+  h.state.beforeRead = (name) => {
+    readBooks.push(name);
+  };
+  const preview = await h.manager.preview({
+    action: "install",
+    project: { id: "scoped-proj", version: "1", title: "局部扫描" },
+    files: files("scoped"),
+    targetWorldbook: "A",
+  });
+  const result = await h.manager.confirm(preview.previewId);
+  assert.ok(readBooks.length > 0);
+  assert.ok(
+    readBooks.every((name) => name === "A"),
+    `expected only target worldbook A to be read, got: ${readBooks.join(", ")}`,
+  );
+  assert.deepEqual(result.scan.scope.worldbooks, ["A"]);
+  const installed = result.scan.instances.find((i) => i.projectId === "scoped-proj");
+  assert.equal(installed?.source, "native");
+  assert.equal(installed?.state, "clean");
+});

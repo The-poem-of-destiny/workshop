@@ -7,6 +7,7 @@ import {
   type HostContext,
   hostConnectionStatus,
   installBlockReason,
+  mergeInstallationScan,
 } from "./hostConnectionStatus";
 import { useHostMessages } from "./useHostMessages";
 import { useHostMutations } from "./useHostMutations";
@@ -15,15 +16,48 @@ export type { HostContext } from "./hostConnectionStatus";
 
 const MISSING_HOST_ORIGIN_ERROR = "未能识别 SillyTavern 宿主来源，请更新工坊脚本或检查反向代理 Referrer-Policy 设置。";
 const HANDSHAKE_TIMEOUT_ERROR = "连接 SillyTavern 超时，请确认酒馆内的工坊脚本正在运行，并从酒馆重新打开工坊。";
+const HOST_ORIGIN_STORAGE_KEY = "cw_embed_host_origin";
 
 type Feedback = { setError: (message: string | null) => void; setNotice: (message: string | null) => void };
-function resolveHostOrigin(): string | null {
+function parseHttpOrigin(raw: string | null | undefined): string | null {
+  if (!raw) return null;
   try {
-    const url = new URL(document.referrer || new URLSearchParams(location.search).get("hostOrigin") || "");
+    const url = new URL(raw);
     return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
   } catch {
     return null;
   }
+}
+
+function readStoredHostOrigin(): string | null {
+  try {
+    return parseHttpOrigin(sessionStorage.getItem(HOST_ORIGIN_STORAGE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredHostOrigin(origin: string): void {
+  try {
+    sessionStorage.setItem(HOST_ORIGIN_STORAGE_KEY, origin);
+  } catch {
+    // Ignore storage failures in restricted contexts.
+  }
+}
+
+function resolveHostOrigin(): string | null {
+  const fromQuery = parseHttpOrigin(new URLSearchParams(location.search).get("hostOrigin"));
+  if (fromQuery) {
+    writeStoredHostOrigin(fromQuery);
+    return fromQuery;
+  }
+  const fromReferrer = parseHttpOrigin(document.referrer);
+  const fromStorage = readStoredHostOrigin();
+  if (fromReferrer && (fromReferrer !== location.origin || !fromStorage)) {
+    writeStoredHostOrigin(fromReferrer);
+    return fromReferrer;
+  }
+  return fromStorage ?? fromReferrer;
 }
 
 function projectInstallationState(context: HostContext | null, project: ProjectSummary): InstallState {
@@ -73,7 +107,11 @@ export function useHostConnection({ embedded, me, login, setError, setNotice }: 
     postToHost({ type, requestId });
   }
   function updateInstallationScan(result: InstallCompletion): void {
-    setContext((previous) => (previous ? { ...previous, installationScan: result.scan } : previous));
+    setContext((previous) =>
+      previous
+        ? { ...previous, installationScan: mergeInstallationScan(previous.installationScan, result.scan) }
+        : previous,
+    );
   }
   const mutations = useHostMutations({
     getInstallBlock,
@@ -161,9 +199,20 @@ export function useHostConnection({ embedded, me, login, setError, setNotice }: 
     receiveHostContext: (data) => tracker.receiveContext(data),
     embedded,
     hostOrigin,
+    hasContext: context !== null,
     onContext: (next) => {
-      latestHostContext.current = next;
-      setContext(next);
+      setContext((previous) => {
+        const merged =
+          next.connected &&
+          next.installationScan === null &&
+          previous?.connected &&
+          previous.installationScan &&
+          previous.characterName === next.characterName
+            ? { ...next, installationScan: previous.installationScan }
+            : next;
+        latestHostContext.current = merged;
+        return merged;
+      });
       if (!next.connected) {
         mutations.setInstallTarget(null);
         mutations.setInstanceChoice(null);

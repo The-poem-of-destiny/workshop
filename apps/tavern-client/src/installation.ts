@@ -92,7 +92,7 @@ async function applyStartSlot(host: InstallHost, plan: Plan, fresh: Snapshot, ch
 }
 
 export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: () => void) {
-  const fresh = await capture(host);
+  const fresh = await capture(host, plan.scopeWorldbooks);
   const signature = (s: Snapshot) => stable({ ...s, books: [...s.books] });
   if (signature(fresh) !== signature(plan.snapshot)) throw new Error("预览后内容或角色状态已改变，请重新查看 diff");
   const { old, intent, result, book, regex } = plan;
@@ -166,7 +166,14 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       await host.bind(target);
     }
     await persistComplete(host, plan, fresh);
-    return { instanceId: result.instanceId, action: intent.action, scan: discover(await capture(host)).scan };
+    const finalScopeWorldbooks = [
+      ...new Set([...plan.scopeWorldbooks, ...(target ? [target] : []), ...touched]),
+    ].sort();
+    return {
+      instanceId: result.instanceId,
+      action: intent.action,
+      scan: discover(await capture(host, finalScopeWorldbooks)).scan,
+    };
   } catch (error) {
     throw new Error(`安装操作失败，宿主可能已局部写入；没有自动回滚，请重新扫描并核对目标实例。${String(error)}`);
   }

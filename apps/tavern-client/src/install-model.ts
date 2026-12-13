@@ -29,7 +29,13 @@ export type Row = {
   characterAvatar?: string;
   entries?: { regexId: string; entryKey: string; installedVersion?: string }[];
 };
-export type Identity = { projectId: string; version: string; key: string; instanceId?: string };
+export type Identity = {
+  projectId: string;
+  version: string;
+  key: string;
+  instanceId?: string;
+  format?: "native" | "legacy";
+};
 export type RecordSet = {
   instance: InstallInstance;
   baseline: { book: Row[]; regex: Row[]; start?: StartContentPack | null };
@@ -51,6 +57,7 @@ export type Group = {
   regex: Row[];
   start: StartContentPack | null;
   invalid?: boolean;
+  seenBooks?: Set<string>;
 };
 export type Discovery = {
   clearedPending: string[];
@@ -61,6 +68,7 @@ export type Discovery = {
 };
 export type Plan = {
   snapshot: Snapshot;
+  scopeWorldbooks: string[];
   old: Group | null | undefined;
   book: Row[];
   regex: Row[];
@@ -143,7 +151,7 @@ export function identity(row: Row): Identity | null {
       if (!legacy || legacy.projectId !== yaml.projectId || legacy.key !== yaml.key || legacy.version !== yaml.version)
         throw new Error("新旧正文身份冲突");
     }
-    return yaml;
+    return { ...yaml, format: "native" };
   }
   let meta: Row = row.extensions?.cw_project_id ? row.extensions : (row.extra ?? row.extensions ?? {});
   if (content.includes("poem-workshop-meta:")) {
@@ -187,14 +195,20 @@ export function identity(row: Row): Identity | null {
     (native?.cw_project_id === meta.cw_project_id && native.cw_entry_key === meta.cw_entry_key
       ? native.cw_instance_id
       : undefined);
-  return { projectId: meta.cw_project_id, key: meta.cw_entry_key, version: meta.cw_project_version, instanceId };
+  return {
+    projectId: meta.cw_project_id,
+    key: meta.cw_entry_key,
+    version: meta.cw_project_version,
+    instanceId,
+    format: "legacy",
+  };
 }
 export function regexIdentity(row: Row): Identity | null {
   if (row.extensions?.cw_instance_id) return identity({ extensions: row.extensions });
   const match = /^creative_workshop:([^:]+):v1:([^:]+):([^:]*)$/.exec(String(row.id ?? ""));
   if (match && match[3]) {
     const decode = (v: string) => v.replace(/%3A/gi, ":").replace(/%25/gi, "%");
-    return { projectId: match[1]!, key: decode(match[2]!), version: decode(match[3]) };
+    return { projectId: match[1]!, key: decode(match[2]!), version: decode(match[3]), format: "legacy" };
   }
   if (
     /^(creative_workshop:|cw-)/.test(String(row.id ?? "")) ||

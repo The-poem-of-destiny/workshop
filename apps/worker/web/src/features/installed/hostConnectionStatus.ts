@@ -5,7 +5,7 @@ import { newId } from "../../lib/newId";
 export interface HostContext {
   connected: boolean;
   characterName?: string | null;
-  worldbooks?: { primary: string | null; additional: string[]; available: string[] } | null;
+  worldbooks?: { primary: string | null; additional: string[]; chat?: string | null; available: string[] } | null;
   installationScan?: InstallScan | null;
   clientVersion?: string;
   clientChannel?: "stable" | "staging";
@@ -35,14 +35,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function parseWorldbooks(value: unknown): { primary: string | null; additional: string[]; available: string[] } | null {
+function parseWorldbooks(
+  value: unknown,
+): { primary: string | null; additional: string[]; chat?: string | null; available: string[] } | null {
   if (!isRecord(value)) return null;
   if (typeof value.primary !== "string" && value.primary !== null && value.primary !== undefined) return null;
+  if (typeof value.chat !== "string" && value.chat !== null && value.chat !== undefined) return null;
   if (!Array.isArray(value.additional) || !value.additional.every((item) => typeof item === "string")) return null;
   if (!Array.isArray(value.available) || !value.available.every((item) => typeof item === "string")) return null;
   return {
     primary: typeof value.primary === "string" ? value.primary : null,
     additional: value.additional,
+    ...(value.chat !== undefined ? { chat: typeof value.chat === "string" ? value.chat : null } : {}),
     available: value.available,
   };
 }
@@ -226,4 +230,45 @@ export function hostConnectionStatus(context: HostContext | null, embedded: bool
           ? `SillyTavern 连接出错：${context?.error ?? "未知原因"}`
           : "请从 SillyTavern 内打开工坊以导入项目";
   return { connectionStatus, connectionLabel, connectionTitle, installBlock };
+}
+
+export function mergeInstallationScan(previous: InstallScan | null | undefined, next: InstallScan): InstallScan {
+  if (!previous) return next;
+  const scannedBooks = new Set(next.scope.worldbooks);
+  const sameCharacter = previous.scope.character === next.scope.character;
+
+  const keptInstances = previous.instances.filter((instance) => {
+    const book = instance.location.worldbook;
+    if (book === null) return false;
+    if (scannedBooks.has(book)) return false;
+    if (!sameCharacter && instance.location.character !== null) return false;
+    return true;
+  });
+  const keptIds = new Set(keptInstances.map((instance) => instance.instanceId));
+  const nextInstances = next.instances.filter((instance) => {
+    const book = instance.location.worldbook;
+    if (book === null || scannedBooks.has(book)) return true;
+    return !keptIds.has(instance.instanceId);
+  });
+
+  const isInNextScope = (location: string): boolean => {
+    if (location.startsWith("角色:")) return true;
+    if (scannedBooks.has(location)) return true;
+    for (const book of scannedBooks) {
+      if (location.startsWith(`${book} / `)) return true;
+    }
+    return false;
+  };
+
+  return {
+    instances: [...keptInstances, ...nextInstances],
+    scope: {
+      worldbooks: [...new Set([...previous.scope.worldbooks, ...next.scope.worldbooks])].sort(),
+      character: next.scope.character,
+      regex: next.scope.regex,
+      otherCharacters: next.scope.otherCharacters,
+    },
+    failures: [...previous.failures.filter((item) => !isInNextScope(item.location)), ...next.failures],
+    ambiguous: [...previous.ambiguous.filter((item) => !isInNextScope(item.location)), ...next.ambiguous],
+  };
 }

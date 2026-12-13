@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, setSessionToken } from "../web/src/api";
-import { createHostContextTracker, installBlockReason } from "../web/src/features/installed/hostConnectionStatus";
+import {
+  createHostContextTracker,
+  installBlockReason,
+  mergeInstallationScan,
+} from "../web/src/features/installed/hostConnectionStatus";
 
 const EMPTY_SCAN = {
   instances: [],
@@ -100,6 +104,34 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
     });
     expect(legacyReply?.connected).toBe(true);
     expect(installBlockReason(legacyReply, true)).toContain("0.3.0");
+
+    // Chat worldbook support: accepts string, null, or omitted chat field, and rejects invalid chat types.
+    const probeChat = tracker.issueProbe("probe-chat");
+    const chatReply = tracker.receiveContext({
+      type: "cw:context",
+      requestId: probeChat,
+      connected: true,
+      characterName: "主角",
+      worldbooks: { primary: "主世界书", additional: [], chat: "聊天世界书", available: ["主世界书", "聊天世界书"] },
+      installationScan: null,
+      clientVersion: "0.3.0",
+      clientChannel: "stable",
+      clientBuildToken: "valid_build_token_123456",
+      installCompatibility: { state: "compatible" },
+    });
+    expect(chatReply?.worldbooks?.chat).toBe("聊天世界书");
+
+    const probeInvalidChat = tracker.issueProbe("probe-invalid-chat");
+    expect(
+      tracker.receiveContext({
+        type: "cw:context",
+        requestId: probeInvalidChat,
+        connected: true,
+        characterName: "主角",
+        worldbooks: { primary: "主世界书", additional: [], chat: 123, available: ["主世界书"] },
+        installationScan: null,
+      }),
+    ).toBeNull();
   });
 
   it("permanently locks the session when multiple scripts reply to the same probe or an unverified reply arrives", () => {
@@ -212,5 +244,88 @@ describe("web session logout", () => {
     expect(api.hasSession()).toBe(true);
     await api.logout();
     expect(api.hasSession()).toBe(false);
+  });
+});
+
+describe("mergeInstallationScan", () => {
+  it("merges scoped post-install scans without overwriting unscanned worldbooks and removes uninstalled items", () => {
+    const previous = {
+      ...EMPTY_SCAN,
+      scope: { ...EMPTY_SCAN.scope, worldbooks: ["BookA", "BookB"], character: "hero.png" },
+      instances: [
+        {
+          instanceId: "inst-a",
+          projectId: "proj-a",
+          version: "1",
+          location: { worldbook: "BookA", character: "hero.png" },
+          source: "native" as const,
+          state: "clean" as const,
+          entryCount: 3,
+          regexCount: 1,
+          startCount: 0,
+        },
+        {
+          instanceId: "inst-b",
+          projectId: "proj-b",
+          version: "1",
+          location: { worldbook: "BookB", character: null },
+          source: "native" as const,
+          state: "clean" as const,
+          entryCount: 2,
+          regexCount: 0,
+          startCount: 0,
+        },
+      ],
+    };
+
+    // Installing proj-c into BookC scans only BookC; even if inst-a appears partially via character regex,
+    // previous's full BookA record must be preserved.
+    const afterInstallC = mergeInstallationScan(previous, {
+      ...EMPTY_SCAN,
+      scope: { ...EMPTY_SCAN.scope, worldbooks: ["BookC"], character: "hero.png" },
+      instances: [
+        {
+          instanceId: "inst-a",
+          projectId: "proj-a",
+          version: "1",
+          location: { worldbook: "BookA", character: "hero.png" },
+          source: "native",
+          state: "localChanged",
+          entryCount: 0,
+          regexCount: 1,
+          startCount: 0,
+        },
+        {
+          instanceId: "inst-c",
+          projectId: "proj-c",
+          version: "1",
+          location: { worldbook: "BookC", character: null },
+          source: "native",
+          state: "clean",
+          entryCount: 4,
+          regexCount: 0,
+          startCount: 0,
+        },
+      ],
+    });
+    expect(afterInstallC.scope.worldbooks).toEqual(["BookA", "BookB", "BookC"]);
+    expect(afterInstallC.instances.find((i) => i.instanceId === "inst-a")).toMatchObject({
+      state: "clean",
+      entryCount: 3,
+    });
+    expect(afterInstallC.instances.find((i) => i.instanceId === "inst-b")).toBeTruthy();
+    expect(afterInstallC.instances.find((i) => i.instanceId === "inst-c")).toMatchObject({
+      state: "clean",
+      entryCount: 4,
+    });
+
+    // Uninstalling inst-b from BookB removes inst-b while preserving BookA and BookC.
+    const afterUninstallB = mergeInstallationScan(afterInstallC, {
+      ...EMPTY_SCAN,
+      scope: { ...EMPTY_SCAN.scope, worldbooks: ["BookB"], character: "hero.png" },
+      instances: [],
+    });
+    expect(afterUninstallB.scope.worldbooks).toEqual(["BookA", "BookB", "BookC"]);
+    expect(afterUninstallB.instances.map((i) => i.instanceId)).toEqual(["inst-a", "inst-c"]);
   });
 });
