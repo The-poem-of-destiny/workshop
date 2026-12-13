@@ -43,8 +43,7 @@
   transform: rotate(-10deg);
   pointer-events: none;
 }
-html[data-watermark-mode="off"] .site-header::before,
-html[data-watermark-mode="discovery"] .site-header::before {
+html[data-watermark-mode="off"] .site-header::before {
   display: none;
 }
 .brand-lockup {
@@ -843,16 +842,6 @@ h3 {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
-}
-.sidebar-tag-scope-hint {
-  margin: 0;
-  padding: 6px 8px;
-  border: 1px dashed var(--border);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.02);
-  color: var(--dim);
-  font-size: var(--fs-xs);
-  line-height: 1.45;
 }
 .sidebar-tag-group {
   --tag-hue: #cfa96e;

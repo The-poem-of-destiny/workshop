@@ -73,14 +73,12 @@
     display: flex;
   }
   .workshop-main {
-    --main-pad-x: clamp(28px, 3.6vw, 72px);
     width: 100%;
     min-width: 0;
-    padding: 24px var(--main-pad-x) 56px;
+    padding: 24px clamp(20px, 1.6vw, 32px) 56px;
   }
-  .workshop-main .discovery-stage,
-  .workshop-main .catalogue-toolbar {
-    margin-inline: calc(var(--main-pad-x) * -0.55);
+  .workshop-main .catalogue-grid {
+    padding-inline: clamp(8px, 2vw, 40px);
   }
 }
 
