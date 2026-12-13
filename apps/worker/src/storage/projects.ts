@@ -343,13 +343,92 @@ function searchSource(search: string): {
   };
 }
 
+function groupTags(tags: string[]): string[][] {
+  const tagGroups: Record<string, string[]> = Object.create(null);
+  for (const tag of tags) {
+    const group = presetTagGroup(tag);
+    const key = group === null ? `custom:${tag}` : `preset:${group}`;
+    tagGroups[key] ??= [];
+    tagGroups[key].push(tag);
+  }
+  return Object.values(tagGroups);
+}
+
+function buildCatalogSource(
+  query: ProjectListQuery,
+  search: ReturnType<typeof searchSource> | null,
+  tagGroupList: string[][],
+): {
+  from: string;
+  leadingBindings: unknown[];
+  leadingWhere: string[];
+  handledCollection: boolean;
+  handledTagGroupIndex: number;
+} {
+  if (search) {
+    return {
+      from: search.from,
+      leadingBindings: [...search.bindings],
+      leadingWhere: [],
+      handledCollection: false,
+      handledTagGroupIndex: -1,
+    };
+  }
+  if (query.collectionId) {
+    return {
+      from: "collection_projects cp CROSS JOIN collections c ON c.id = cp.collection_id CROSS JOIN projects p ON p.id = cp.project_id",
+      leadingBindings: [],
+      leadingWhere: ["cp.collection_id = ?", "c.deleted_at IS NULL"],
+      handledCollection: true,
+      handledTagGroupIndex: -1,
+    };
+  }
+  if (!query.authorId && tagGroupList.length > 0) {
+    const singleIdx = tagGroupList.findIndex((group) => group.length === 1);
+    const leadIdx = Math.max(singleIdx, 0);
+    const leadTags = tagGroupList[leadIdx]!;
+    if (leadTags.length === 1) {
+      return {
+        from: "project_search_tags tag_hits CROSS JOIN projects p ON p.id = tag_hits.project_id",
+        leadingBindings: [],
+        leadingWhere: ["tag_hits.tag = ?"],
+        handledCollection: false,
+        handledTagGroupIndex: leadIdx,
+      };
+    }
+    const placeholders = leadTags.map(() => "?").join(", ");
+    return {
+      from: `(SELECT DISTINCT project_id FROM project_search_tags WHERE tag IN (${placeholders})) tag_hits CROSS JOIN projects p ON p.id = tag_hits.project_id`,
+      leadingBindings: [...leadTags],
+      leadingWhere: [],
+      handledCollection: false,
+      handledTagGroupIndex: leadIdx,
+    };
+  }
+  return {
+    from: PROJECT_SOURCE,
+    leadingBindings: [],
+    leadingWhere: [],
+    handledCollection: false,
+    handledTagGroupIndex: -1,
+  };
+}
+
 function buildCatalogWhere(
   query: ProjectListQuery,
   asOf: string,
   search: ReturnType<typeof searchSource> | null,
+  tagGroupList: string[][],
+  source: ReturnType<typeof buildCatalogSource>,
 ): { where: string[]; bindings: unknown[] } {
-  const where = [PUBLIC_PROJECT];
-  const bindings: unknown[] = search ? [...search.bindings] : [];
+  const where = [...source.leadingWhere, PUBLIC_PROJECT];
+  const bindings: unknown[] = [...source.leadingBindings];
+  if (source.handledCollection && query.collectionId) {
+    bindings.push(query.collectionId);
+  }
+  if (source.handledTagGroupIndex >= 0 && source.leadingWhere.length > 0) {
+    bindings.push(tagGroupList[source.handledTagGroupIndex]![0]);
+  }
   if (search?.extraWhere) {
     where.push(search.extraWhere.sql);
     bindings.push(...search.extraWhere.bindings);
@@ -389,7 +468,7 @@ function buildCatalogWhere(
     where.push("p.author_id = ?");
     bindings.push(query.authorId);
   }
-  if (query.collectionId) {
+  if (query.collectionId && !source.handledCollection) {
     where.push(
       `EXISTS (
         SELECT 1
@@ -400,14 +479,9 @@ function buildCatalogWhere(
     );
     bindings.push(query.collectionId);
   }
-  const tagGroups: Record<string, string[]> = Object.create(null);
-  for (const tag of query.tag) {
-    const group = presetTagGroup(tag);
-    const key = group === null ? `custom:${tag}` : `preset:${group}`;
-    tagGroups[key] ??= [];
-    tagGroups[key].push(tag);
-  }
-  for (const tags of Object.values(tagGroups)) {
+  for (let i = 0; i < tagGroupList.length; i++) {
+    if (i === source.handledTagGroupIndex) continue;
+    const tags = tagGroupList[i]!;
     where.push(
       `EXISTS (SELECT 1 FROM project_search_tags WHERE project_id = p.id AND tag IN (${tags.map(() => "?").join(", ")}))`,
     );
@@ -446,11 +520,13 @@ export async function listPublishedProjects(
   const period = query.period ?? DEFAULT_PROJECT_PERIOD;
   const periodic = period !== "all" && (query.sort === "likes" || query.sort === "downloads");
   const search = query.search ? searchSource(query.search) : null;
+  const tagGroupList = groupTags(query.tag);
+  const source = buildCatalogSource(query, search, tagGroupList);
   const needsVersionInFilter = (query.projectType.length > 0 && query.includeContained) || Boolean(search?.extraWhere);
   const needsVersionInPage = needsVersionInFilter || (!periodic && query.sort === "updated");
   const versionJoin = " JOIN project_versions r ON r.id = p.published_version_id";
-  const pageFrom = `FROM ${search?.from ?? PROJECT_SOURCE}${needsVersionInPage ? versionJoin : ""}`;
-  const { where, bindings } = buildCatalogWhere(query, asOf, search);
+  const pageFrom = `FROM ${source.from}${needsVersionInPage ? versionJoin : ""}`;
+  const { where, bindings } = buildCatalogWhere(query, asOf, search, tagGroupList, source);
   const counterKey = catalogCounterKey(query, periodic);
   const useWindowCount = !cursor && counterKey === null;
 
@@ -466,7 +542,7 @@ export async function listPublishedProjects(
     const metric = query.sort === "likes" ? "likes_delta" : "downloads";
     metricJoin = `LEFT JOIN (SELECT project_id, SUM(${metric}) AS score FROM project_metrics_daily
       WHERE day_key >= ? AND day_key <= ? GROUP BY project_id) metric ON metric.project_id = p.id`;
-    bindings.splice(search ? search.bindings.length : 0, 0, start, end);
+    bindings.splice(source.leadingBindings.length, 0, start, end);
   }
   const column = periodic ? "COALESCE(metric.score, 0)" : SORT_COLUMN[query.sort];
   if (cursor) {

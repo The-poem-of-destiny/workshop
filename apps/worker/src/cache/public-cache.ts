@@ -136,10 +136,12 @@ function canonicalProjectList(source: URLSearchParams): { search: URLSearchParam
   if (parsed.data.authorId) query.set("authorId", parsed.data.authorId);
   if (parsed.data.collectionId) query.set("collectionId", parsed.data.collectionId);
   for (const tag of parsed.data.tag) query.append("tag", tag);
-  if (parsed.data.search) query.set("search", parsed.data.search);
+  const normalizedSearch = parsed.data.search?.trim().toLowerCase() || undefined;
+  if (normalizedSearch) query.set("search", normalizedSearch);
   query.sort();
   parsed.data.cursor = cursor;
   parsed.data.period = period;
+  parsed.data.search = normalizedSearch;
   return { search: query, query: parsed.data };
 }
 
@@ -182,7 +184,9 @@ function canonicalCollectionList(
   if (!query) return null;
   const parsed = collectionListQuerySchema.safeParse(Object.fromEntries(query.entries()));
   if (!parsed.success) return null;
-  if (parsed.data.search) query.set("search", parsed.data.search);
+  const normalizedSearch = parsed.data.search?.trim().toLowerCase() || undefined;
+  parsed.data.search = normalizedSearch;
+  if (normalizedSearch) query.set("search", normalizedSearch);
   else query.delete("search");
   if (parsed.data.limit === 24) query.delete("limit");
   else query.set("limit", String(parsed.data.limit));
