@@ -3,6 +3,12 @@
     display: grid;
     grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
     align-items: start;
+    width: 100%;
+    max-width: 2320px;
+    margin-inline: auto;
+  }
+  .site-header {
+    padding-inline: max(20px, calc((100vw - 2320px) / 2 + 20px));
   }
   .sidebar {
     position: sticky;
@@ -13,7 +19,7 @@
     width: auto;
     max-width: none;
     height: calc(100dvh - var(--header-height));
-    padding: 14px 14px 24px;
+    padding: 18px 16px 28px;
     overflow-y: auto;
     border-right: 1px solid var(--border);
     background: var(--surface-muted);
@@ -67,7 +73,21 @@
     display: flex;
   }
   .workshop-main {
-    padding: 20px 28px 44px;
+    --main-pad-x: clamp(28px, 3.6vw, 72px);
+    width: 100%;
+    min-width: 0;
+    padding: 24px var(--main-pad-x) 56px;
+  }
+  .workshop-main .discovery-stage,
+  .workshop-main .catalogue-toolbar {
+    margin-inline: calc(var(--main-pad-x) * -0.55);
+  }
+}
+
+@media (min-width: 1600px) {
+  .workshop-main {
+    padding-top: 28px;
+    padding-bottom: 64px;
   }
 }
 

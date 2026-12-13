@@ -339,11 +339,11 @@
   min-width: 0;
   min-height: 0;
   margin: 0;
-  font-family: var(--font-serif-title);
-  font-size: var(--fs-md);
-  font-weight: 620;
-  line-height: 1.3;
-  letter-spacing: 0.015em;
+  font-family: var(--font-card-title, var(--font-sans-ui));
+  font-size: var(--card-title-size, 17px);
+  font-weight: var(--card-title-weight, 400);
+  line-height: 1.4;
+  letter-spacing: 0.01em;
 }
 .project-card--list .card-title {
   min-height: 0;
@@ -403,10 +403,30 @@
   white-space: nowrap;
 }
 .project-card--list .list-pool-badge[data-pool="recommended"] {
-  border-color: rgba(207, 169, 110, 0.35);
+  border-color: rgba(207, 169, 110, 0.4);
   background: rgba(207, 169, 110, 0.18);
   color: var(--accent-strong);
   font-weight: 560;
+}
+.project-card--list .list-pool-badge[data-pool="verified"] {
+  border-color: rgba(88, 183, 250, 0.38);
+  background: rgba(88, 183, 250, 0.15);
+  color: #82cafb;
+}
+.project-card--list .list-pool-badge[data-pool="hot"] {
+  border-color: rgba(242, 132, 82, 0.42);
+  background: rgba(242, 132, 82, 0.17);
+  color: #f6a47b;
+}
+.project-card--list .list-pool-badge[data-pool="new"] {
+  border-color: rgba(62, 207, 160, 0.38);
+  background: rgba(62, 207, 160, 0.15);
+  color: #70e0ba;
+}
+.project-card--list .list-pool-badge[data-pool="underexposed"] {
+  border-color: rgba(176, 146, 248, 0.4);
+  background: rgba(176, 146, 248, 0.16);
+  color: #cab4fc;
 }
 .project-card--list .list-version-pill,
 .project-card--list .list-tag-pill {

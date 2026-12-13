@@ -589,18 +589,7 @@ export const ProjectCard = memo(function ProjectCard({
                 </button>
               </h3>
             </div>
-            <div className="card-meta-row">
-              {authorNode}
-              <time
-                className="card-date-chip card-date-updated"
-                dateTime={project.updatedAt}
-                title={`最近更新：${updatedDate}`}
-              >
-                <History className="card-date-icon" aria-hidden="true" />
-                <span className="date-full">{updatedDate}</span>
-                <span className="date-short">{updatedShort}</span>
-              </time>
-            </div>
+            <div className="card-meta-row">{authorNode}</div>
             <p className="card-note">{preview}</p>
             <div className="tags" title={[project.projectType, ...project.tags].join("、")}>
               {project.projectType ? (
@@ -618,13 +607,13 @@ export const ProjectCard = memo(function ProjectCard({
             <div className="card-signals">
               <CardStatGroup counts={project.counts} />
               <time
-                className="card-date-chip card-date-published"
-                dateTime={publishedIso}
-                title={`首次上传：${publishedDate}`}
+                className="card-date-chip card-date-updated card-date-published"
+                dateTime={project.updatedAt}
+                title={`最近更新：${updatedDate} · 首次上传：${publishedDate}`}
               >
-                <UploadDateIcon />
-                <span className="date-full">{publishedDate}</span>
-                <span className="date-short">{publishedShort}</span>
+                <History className="card-date-icon" aria-hidden="true" />
+                <span className="date-full">{updatedDate}</span>
+                <span className="date-short">{updatedShort}</span>
               </time>
             </div>
           </div>
