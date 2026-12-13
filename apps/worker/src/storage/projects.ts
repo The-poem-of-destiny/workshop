@@ -47,6 +47,7 @@ interface ProjectRow {
   editorial_recommended: number;
   recommendations_count: number;
   catalog_score?: number;
+  catalog_total?: number;
 }
 
 const PUBLIC_UPDATED_AT = "COALESCE(p.published_updated_at, p.published_at, r.created_at)";
@@ -342,36 +343,29 @@ function searchSource(search: string): {
   };
 }
 
-export async function listPublishedProjects(
-  db: D1Database,
+function buildCatalogWhere(
   query: ProjectListQuery,
-  publicAssetsBaseUrl?: string,
-  onMeta?: (meta: { rows_read: number; rows_written: number }) => void,
-) {
-  const scope = await cursorScope(query);
-  const cursor = decodeCursor(query.cursor, query, scope);
-  if (query.cursor && !cursor) throw new Error("Invalid catalog cursor");
-  const asOf = cursor?.asOf ?? new Date().toISOString();
-  const period = query.period ?? DEFAULT_PROJECT_PERIOD;
-  const periodic = period !== "all" && (query.sort === "likes" || query.sort === "downloads");
+  asOf: string,
+  search: ReturnType<typeof searchSource> | null,
+): { where: string[]; bindings: unknown[] } {
   const where = [PUBLIC_PROJECT];
-  const search = query.search ? searchSource(query.search) : null;
-  const filterFrom = `FROM ${search?.from ?? PROJECT_SOURCE} JOIN project_versions r ON r.id = p.published_version_id`;
   const bindings: unknown[] = search ? [...search.bindings] : [];
   if (search?.extraWhere) {
     where.push(search.extraWhere.sql);
     bindings.push(...search.extraWhere.bindings);
   }
-
   if (query.projectType.length > 0) {
     if (query.includeContained) {
       for (const type of query.projectType) {
         where.push("(r.project_type = ? OR EXISTS (SELECT 1 FROM json_each(r.included_types) WHERE value = ?))");
         bindings.push(type, type);
       }
+    } else if (query.projectType.length === 1) {
+      where.push("p.published_project_type = ?");
+      bindings.push(query.projectType[0]);
     } else {
       const placeholders = query.projectType.map(() => "?").join(", ");
-      where.push(`r.project_type IN (${placeholders})`);
+      where.push(`p.published_project_type IN (${placeholders})`);
       bindings.push(...query.projectType);
     }
   }
@@ -419,10 +413,51 @@ export async function listPublishedProjects(
     );
     bindings.push(...tags);
   }
+  return { where, bindings };
+}
 
-  const count = cursor
-    ? null
-    : db.prepare(`SELECT COUNT(*) AS total ${filterFrom} WHERE ${where.join(" AND ")}`).bind(...bindings);
+function catalogCounterKey(query: ProjectListQuery, periodic: boolean): string | null {
+  if (
+    query.search ||
+    query.tag.length > 0 ||
+    query.authorId ||
+    query.collectionId ||
+    query.onlyRecommended ||
+    periodic ||
+    query.sort === "updated"
+  ) {
+    return null;
+  }
+  if (query.projectType.length === 0) return "public_total";
+  if (query.projectType.length === 1 && !query.includeContained) return `public_type:${query.projectType[0]}`;
+  return null;
+}
+
+export async function listPublishedProjects(
+  db: D1Database,
+  query: ProjectListQuery,
+  publicAssetsBaseUrl?: string,
+  onMeta?: (meta: { rows_read: number; rows_written: number }) => void,
+) {
+  const scope = await cursorScope(query);
+  const cursor = decodeCursor(query.cursor, query, scope);
+  if (query.cursor && !cursor) throw new Error("Invalid catalog cursor");
+  const asOf = cursor?.asOf ?? new Date().toISOString();
+  const period = query.period ?? DEFAULT_PROJECT_PERIOD;
+  const periodic = period !== "all" && (query.sort === "likes" || query.sort === "downloads");
+  const search = query.search ? searchSource(query.search) : null;
+  const needsVersionInFilter = (query.projectType.length > 0 && query.includeContained) || Boolean(search?.extraWhere);
+  const needsVersionInPage = needsVersionInFilter || (!periodic && query.sort === "updated");
+  const versionJoin = " JOIN project_versions r ON r.id = p.published_version_id";
+  const pageFrom = `FROM ${search?.from ?? PROJECT_SOURCE}${needsVersionInPage ? versionJoin : ""}`;
+  const { where, bindings } = buildCatalogWhere(query, asOf, search);
+  const counterKey = catalogCounterKey(query, periodic);
+  const useWindowCount = !cursor && counterKey === null;
+
+  const count =
+    cursor || useWindowCount || counterKey === null
+      ? null
+      : db.prepare("SELECT COALESCE((SELECT value FROM catalog_counters WHERE key = ?), 0) AS total").bind(counterKey);
   let metricJoin = "";
   if (periodic) {
     const days = Number.parseInt(period, 10);
@@ -438,14 +473,16 @@ export async function listPublishedProjects(
     where.push(`(${column} < ? OR (${column} = ? AND p.id < ?))`);
     bindings.push(cursor.value, cursor.value, cursor.id);
   }
-  const outerSelect = periodic
-    ? SELECT_PROJECT.replace("p.id,", "paged.sort_val AS catalog_score, p.id,")
-    : SELECT_PROJECT;
+  const outerExtras: string[] = [];
+  if (periodic) outerExtras.push("paged.sort_val AS catalog_score");
+  if (useWindowCount) outerExtras.push("paged.total_count AS catalog_total");
+  const outerSelect =
+    outerExtras.length > 0 ? SELECT_PROJECT.replace("p.id,", `${outerExtras.join(", ")}, p.id,`) : SELECT_PROJECT;
   const page = db
     .prepare(`${outerSelect}
       FROM (
-        SELECT p.id, ${column} AS sort_val
-        ${filterFrom} ${metricJoin}
+        SELECT p.id, ${column} AS sort_val${useWindowCount ? ", COUNT(*) OVER() AS total_count" : ""}
+        ${pageFrom} ${metricJoin}
         WHERE ${where.join(" AND ")}
         ORDER BY ${column} DESC, p.id DESC
         LIMIT ?
@@ -463,10 +500,15 @@ export async function listPublishedProjects(
     rows_read: result.meta.rows_read + (countResult?.meta.rows_read ?? 0),
     rows_written: result.meta.rows_written + (countResult?.meta.rows_written ?? 0),
   });
-  const rows = (result.results as unknown as ProjectRow[]).slice(0, query.limit);
-  const hasMore = result.results.length > query.limit;
+  const allRows = result.results as unknown as ProjectRow[];
+  const rows = allRows.slice(0, query.limit);
+  const hasMore = allRows.length > query.limit;
   const last = rows.at(-1);
-  const total = cursor?.total ?? (countResult?.results[0] as { total?: unknown } | undefined)?.total;
+  const total =
+    cursor?.total ??
+    (useWindowCount
+      ? (allRows[0]?.catalog_total ?? 0)
+      : (countResult?.results[0] as { total?: unknown } | undefined)?.total);
   if (typeof total !== "number") throw new Error("Invalid catalog count");
   return projectListResponseSchema.parse({
     items: rows.map((row) => toSummary(row, publicAssetsBaseUrl)),

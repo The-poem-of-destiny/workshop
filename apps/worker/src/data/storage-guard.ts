@@ -68,6 +68,14 @@ export async function runGuardedStagedUpload<T>(
   return barrierResult.value.value;
 }
 
+const READ_ONLY_SQL = /^\s*(?:select|with)\b[^;]*;?\s*$/i;
+const MUTATING_SQL_KEYWORD =
+  /\b(?:insert|update|delete|replace|create|drop|alter|pragma|attach|detach|vacuum|reindex)\b/i;
+
+function isReadOnlySql(sql: unknown): boolean {
+  return typeof sql === "string" && READ_ONLY_SQL.test(sql) && !MUTATING_SQL_KEYWORD.test(sql);
+}
+
 export function guardedStorageEnv(env: DataEnv): DataEnv {
   const statements = new WeakMap<object, { target: object; readOnly: boolean }>();
 
@@ -115,7 +123,7 @@ export function guardedStorageEnv(env: DataEnv): DataEnv {
         if (property === "prepare") {
           return (...args: unknown[]) => {
             const sql = args[0];
-            const readOnly = typeof sql === "string" && /^\s*select\b[^;]*;?\s*$/i.test(sql);
+            const readOnly = isReadOnlySql(sql);
             return statement(invoke<object>(object, property, args), readOnly);
           };
         }

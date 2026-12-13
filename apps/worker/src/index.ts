@@ -112,7 +112,7 @@ function handleGatewayRead(request: Request, incoming: URL, env: Env, ctx: Execu
       pathname === "/discord.svg")
   ) {
     if (!env.ASSETS) return new Response("Not found", { status: 404 });
-    return pathname === "/" || pathname === "/index.html" ? htmlAsset(request, env) : env.ASSETS.fetch(request);
+    return env.ASSETS.fetch(request);
   }
   const publicRequest = canonicalPublicRequest(request.method, incoming);
   if (publicRequest.kind === "invalid") {
@@ -125,17 +125,6 @@ function handleGatewayRead(request: Request, incoming: URL, env: Env, ctx: Execu
     );
   }
   if (publicRequest.kind === "public") return fetchGatewayPublic(request, publicRequest.read, ctx);
-}
-
-async function htmlAsset(request: Request, env: Env): Promise<Response> {
-  const response = await env.ASSETS!.fetch(request);
-  const policy = response.headers.get("content-security-policy");
-  if (!policy || !env.PUBLIC_ASSETS_BASE_URL) return response;
-  const origin = new URL(env.PUBLIC_ASSETS_BASE_URL);
-  if (origin.protocol !== "https:" || origin.href !== `${origin.origin}/`) return response;
-  const headers = new Headers(response.headers);
-  headers.set("content-security-policy", policy.replace("img-src 'self'", `img-src 'self' ${origin.origin}`));
-  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
 async function fetchGatewayPublic(
