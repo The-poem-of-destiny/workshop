@@ -9,7 +9,7 @@ import type {
 
 export type InstallCompletion = { instanceId: string; action: InstallIntent["action"]; scan: InstallScan };
 export interface InstallBridge {
-  scan(): Promise<InstallScan>;
+  scan(worldbooks?: string[]): Promise<InstallScan>;
   convertLegacy(worldbooks: string[]): Promise<{ converted: number; skipped: number }>;
   preview(intent: InstallIntent): Promise<InstallPreview>;
   confirm(previewId: string): Promise<InstallCompletion>;
@@ -208,7 +208,7 @@ export function createInstallBridge({
     return blocked ? Promise.reject(new Error(blocked)) : request<T>(type, payload);
   }
   return {
-    scan: () => request<InstallScan>("cw:scan"),
+    scan: (worldbooks) => request<InstallScan>("cw:scan", worldbooks !== undefined ? { worldbooks } : {}),
     convertLegacy: (worldbooks) =>
       protectedRequest<{ converted: number; skipped: number }>("cw:convert-legacy", { worldbooks }),
     preview: (intent) => protectedRequest<InstallPreview>("cw:preview-install", { intent }),

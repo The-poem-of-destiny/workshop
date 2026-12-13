@@ -117,12 +117,13 @@ function parseHostContext(data: Record<string, unknown>): HostContext | null {
   }
 
   const worldbooks = parseWorldbooks(data.worldbooks);
-  if (!worldbooks || !isInstallScan(data.installationScan)) return null;
+  const hasScan = data.installationScan !== undefined && data.installationScan !== null;
+  if (!worldbooks || (hasScan && !isInstallScan(data.installationScan))) return null;
   return {
     connected: true,
     ...shared,
     worldbooks,
-    installationScan: data.installationScan,
+    installationScan: isInstallScan(data.installationScan) ? data.installationScan : null,
     clientVersion: shared.clientVersion ?? "",
     clientBuildToken: shared.clientBuildToken ?? "",
   };

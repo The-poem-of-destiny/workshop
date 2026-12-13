@@ -163,7 +163,7 @@ async function contextPayload() {
     connected: true,
     characterName: resolveCharacterName(),
     worldbooks: { primary: bindings.primary, additional: bindings.additional || [], available: getWorldbookNames() },
-    installationScan: await installations.scan(),
+    installationScan: null,
     clientVersion: CLIENT_VERSION,
     clientChannel: SCRIPT_CHANNEL,
     clientBuildToken: CLIENT_BUILD_TOKEN,
@@ -353,7 +353,7 @@ function onMessage(
     return;
   }
   const handlers: Record<string, () => unknown> = {
-    "cw:scan": () => installations.scan(),
+    "cw:scan": () => installations.scan(data.worldbooks),
     "cw:convert-legacy": () => installations.convertLegacy(data.worldbooks),
     "cw:preview-install": () => installations.preview(data.intent),
     "cw:confirm-install": () => installations.confirm(String(data.previewId ?? "")),

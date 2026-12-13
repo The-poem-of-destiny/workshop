@@ -1,8 +1,52 @@
 import type { InstallInstance, InstallScan } from "@workshop/contracts";
 import { BookOpen, RefreshCcw } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ProjectSummary } from "../../api";
 import { Button } from "../../components/ui/button";
+
+const SCAN_SCOPE_STORAGE_KEY = "cw_scan_worldbooks_v1";
+
+type HostWorldbooks = {
+  primary?: string | null;
+  additional?: string[];
+  available?: string[];
+};
+
+function characterBoundWorldbooks(worldbooks: HostWorldbooks | null | undefined): string[] {
+  if (!worldbooks) return [];
+  const available = new Set(worldbooks.available ?? []);
+  const bound: string[] = [];
+  if (worldbooks.primary && (available.size === 0 || available.has(worldbooks.primary))) {
+    bound.push(worldbooks.primary);
+  }
+  for (const name of worldbooks.additional ?? []) {
+    if (name && !bound.includes(name) && (available.size === 0 || available.has(name))) {
+      bound.push(name);
+    }
+  }
+  return bound;
+}
+
+function readStoredScanScope(): string[] | null {
+  try {
+    const raw = localStorage.getItem(SCAN_SCOPE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed) || !parsed.every((item) => typeof item === "string")) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredScanScope(worldbooks: string[] | null): void {
+  try {
+    if (worldbooks === null) localStorage.removeItem(SCAN_SCOPE_STORAGE_KEY);
+    else localStorage.setItem(SCAN_SCOPE_STORAGE_KEY, JSON.stringify(worldbooks));
+  } catch {
+    // Ignore storage errors in restricted contexts.
+  }
+}
 
 export interface InstalledItem {
   instance: InstallInstance;
@@ -104,8 +148,121 @@ function InstalledRow({ item, mutating, onRetry, onOpen, onUpdate, onUninstall, 
   );
 }
 
+function ScanScopePicker({
+  worldbooks,
+  availableBooks,
+  characterBooks,
+  selectedWorldbooks,
+  customSelection,
+  activeCharacter,
+  hasScan,
+  disabled,
+  onSelect,
+  onToggle,
+}: {
+  worldbooks: HostWorldbooks;
+  availableBooks: string[];
+  characterBooks: string[];
+  selectedWorldbooks: string[];
+  customSelection: string[] | null;
+  activeCharacter: string | null;
+  hasScan: boolean;
+  disabled: boolean;
+  onSelect: (next: string[] | null) => void;
+  onToggle: (name: string) => void;
+}) {
+  const [bookFilter, setBookFilter] = useState("");
+  const additionalSet = useMemo(() => new Set(worldbooks.additional ?? []), [worldbooks]);
+  const filteredBooks = useMemo(() => {
+    const query = bookFilter.trim().toLowerCase();
+    return query ? availableBooks.filter((name) => name.toLowerCase().includes(query)) : availableBooks;
+  }, [availableBooks, bookFilter]);
+  const isAllSelected = customSelection !== null && selectedWorldbooks.length === availableBooks.length;
+  const isNoneSelected = customSelection !== null && selectedWorldbooks.length === 0;
+
+  return (
+    <section className="installed-scope" aria-label="扫描范围设置">
+      <details className="installed-scope-picker" open={!hasScan}>
+        <summary>
+          <strong>扫描范围设置</strong>
+          <span className="installed-scope-summary">
+            已选 {selectedWorldbooks.length} / {availableBooks.length} 本世界书 · 当前角色：
+            {activeCharacter ?? "未选择角色"}
+          </span>
+        </summary>
+        <div className="installed-scope-body">
+          <p className="hint">
+            扫描仅在你点击「{hasScan ? "重新扫描" : "开始扫描"}」时执行，默认只勾选当前角色绑定的世界书。
+          </p>
+          <div className="installed-scope-presets">
+            <Button
+              type="button"
+              size="sm"
+              variant={customSelection === null ? "default" : "secondary"}
+              onClick={() => onSelect(null)}
+              disabled={disabled}
+            >
+              当前角色世界书（{characterBooks.length}）
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={isAllSelected ? "default" : "secondary"}
+              onClick={() => onSelect([...availableBooks])}
+              disabled={disabled || availableBooks.length === 0}
+            >
+              全部世界书（{availableBooks.length}）
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={isNoneSelected ? "default" : "secondary"}
+              onClick={() => onSelect([])}
+              disabled={disabled}
+            >
+              不扫世界书（仅当前角色）
+            </Button>
+          </div>
+          {availableBooks.length > 8 ? (
+            <input
+              type="search"
+              className="installed-scope-filter"
+              value={bookFilter}
+              onChange={(event) => setBookFilter(event.target.value)}
+              placeholder="筛选世界书名称…"
+              aria-label="筛选世界书名称"
+            />
+          ) : null}
+          {availableBooks.length > 0 ? (
+            <div className="installed-scope-grid">
+              {filteredBooks.map((name) => {
+                const checked = selectedWorldbooks.includes(name);
+                const isPrimary = worldbooks.primary === name;
+                const isAdditional = additionalSet.has(name);
+                return (
+                  <label key={name} className={`installed-scope-option${checked ? " checked" : ""}`}>
+                    <input type="checkbox" checked={checked} onChange={() => onToggle(name)} disabled={disabled} />
+                    <span className="installed-scope-name">{name}</span>
+                    {isPrimary ? <span className="installed-scope-tag">主世界书</span> : null}
+                    {!isPrimary && isAdditional ? <span className="installed-scope-tag">附加</span> : null}
+                  </label>
+                );
+              })}
+              {filteredBooks.length === 0 ? <p className="hint">没有匹配的世界书。</p> : null}
+            </div>
+          ) : (
+            <p className="hint">当前酒馆中暂无可扫描的世界书。</p>
+          )}
+        </div>
+      </details>
+    </section>
+  );
+}
+
 export function Installed({
   scan,
+  worldbooks,
+  characterName,
   items,
   installBlock,
   loading,
@@ -123,6 +280,8 @@ export function Installed({
   onReinstall,
 }: {
   scan: InstallScan | null;
+  worldbooks?: HostWorldbooks | null;
+  characterName?: string | null;
   items: InstalledItem[];
   installBlock: string | null;
   loading: boolean;
@@ -131,7 +290,7 @@ export function Installed({
   onConvertLegacy: (worldbooks: string[]) => Promise<void>;
   mutating: boolean;
   error?: string | null;
-  onScan: () => void;
+  onScan: (worldbooks?: string[]) => void;
   onRetry: () => void;
   onOpen: (item: InstalledItem) => void;
   onUpdate: (item: InstalledItem) => void;
@@ -140,10 +299,43 @@ export function Installed({
   onReinstall?: () => void;
 }) {
   const [onlyUpdates, setOnlyUpdates] = useState(false);
+  const [customSelection, setCustomSelection] = useState<string[] | null>(() => readStoredScanScope());
+  const availableBooks = useMemo(() => [...new Set(worldbooks?.available ?? [])].sort(), [worldbooks]);
+  const characterBooks = useMemo(() => characterBoundWorldbooks(worldbooks), [worldbooks]);
+
+  const selectedWorldbooks = useMemo(() => {
+    const availableSet = new Set(availableBooks);
+    return customSelection !== null ? customSelection.filter((name) => availableSet.has(name)) : characterBooks;
+  }, [availableBooks, characterBooks, customSelection]);
+
+  useEffect(() => {
+    if (customSelection !== null && availableBooks.length > 0) {
+      const availableSet = new Set(availableBooks);
+      const pruned = customSelection.filter((name) => availableSet.has(name));
+      if (pruned.length !== customSelection.length) {
+        setCustomSelection(pruned);
+        writeStoredScanScope(pruned);
+      }
+    }
+  }, [availableBooks, customSelection]);
+
+  function updateSelection(next: string[] | null): void {
+    setCustomSelection(next);
+    writeStoredScanScope(next);
+  }
+
+  function toggleBook(name: string): void {
+    const next = selectedWorldbooks.includes(name)
+      ? selectedWorldbooks.filter((item) => item !== name)
+      : [...selectedWorldbooks, name].sort();
+    updateSelection(next);
+  }
+
   const updateItems = items.filter((item) =>
     Boolean(item.project?.publishedVersionId && item.project.publishedVersionId !== item.instance.version),
   );
   const visibleItems = onlyUpdates ? updateItems : items;
+  const activeCharacter = scan?.scope.character ?? characterName ?? null;
 
   return (
     <section className="installed" aria-labelledby="installed-title">
@@ -163,9 +355,14 @@ export function Installed({
               仅看可更新（{updateItems.length}）
             </Button>
           ) : null}
-          <Button type="button" size="sm" onClick={onScan} disabled={scanning || mutating}>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => onScan(selectedWorldbooks)}
+            disabled={scanning || mutating || (loading && !scan)}
+          >
             <RefreshCcw aria-hidden="true" className={scanning ? "spin" : undefined} />
-            {scanning ? "扫描中…" : "重新扫描"}
+            {scanning ? "扫描中…" : scan ? "重新扫描" : "开始扫描"}
           </Button>
         </div>
       </header>
@@ -174,9 +371,23 @@ export function Installed({
           {error ?? installBlock}
         </p>
       ) : null}
+      {worldbooks ? (
+        <ScanScopePicker
+          worldbooks={worldbooks}
+          availableBooks={availableBooks}
+          characterBooks={characterBooks}
+          selectedWorldbooks={selectedWorldbooks}
+          customSelection={customSelection}
+          activeCharacter={activeCharacter}
+          hasScan={Boolean(scan)}
+          disabled={scanning || mutating}
+          onSelect={updateSelection}
+          onToggle={toggleBook}
+        />
+      ) : null}
       {scan ? (
-        <section className="installed-scope" aria-label="扫描范围">
-          <h2>当前扫描范围</h2>
+        <section className="installed-scope" aria-label="本次扫描结果范围">
+          <h2>本次已扫描范围</h2>
           <p>
             世界书：{scan.scope.worldbooks.join("、") || "无"} · 当前角色：{scan.scope.character ?? "未选择角色"}
           </p>
@@ -234,7 +445,11 @@ export function Installed({
           ) : null}
         </section>
       ) : !loading ? (
-        <p className="installed-empty">尚无扫描记录，请点击右上角「重新扫描」。</p>
+        <div className="installed-empty">
+          <BookOpen aria-hidden="true" />
+          <p>尚未扫描本地已安装记录。</p>
+          <p className="hint">在上方确认需要扫描的世界书范围后，点击「开始扫描」即可检查已安装项目与更新。</p>
+        </div>
       ) : null}
       {loading ? (
         <p role="status">正在读取实例及项目信息…</p>

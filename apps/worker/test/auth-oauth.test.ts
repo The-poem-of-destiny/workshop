@@ -379,6 +379,7 @@ describe("OAuth flows", () => {
     const launchHtml = await launch.text();
     expect(launchHtml).toContain("cw:oauth-launch-ready");
     expect(launchHtml).toContain("cw:oauth-launch-bind");
+    expect(launchHtml).toContain("confirm-btn");
     expect(launchHtml).toContain("未检测到原创意工坊页面，请返回创意工坊重新发起登录。");
 
     // Bind rejects disallowed origin and wrong binding secret
@@ -443,6 +444,40 @@ describe("OAuth flows", () => {
     const browserHtml = await browserDone.text();
     expect(browserHtml).toContain("const requiresOpener = true;");
     expect(browserHtml).toContain("未检测到原创意工坊页面，请返回创意工坊重新发起登录。");
+
+    // Device flow polling and redemption work via x-oauth-binding header even without third-party iframe cookies
+    const deviceCreated = await request("/api/v1/auth/flows", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: ORIGIN },
+      body: JSON.stringify({ mode: "device" }),
+    });
+    expect(deviceCreated.status).toBe(201);
+    const deviceBinding = deviceCreated.headers.get("x-oauth-binding") ?? "";
+    expect(deviceBinding).toBeTruthy();
+    const deviceFlow = (await deviceCreated.json()) as { id: string; state: string; deviceCode: string };
+    const deviceBind = await request(`/api/v1/auth/flows/${deviceFlow.id}/bind`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: ORIGIN },
+      body: JSON.stringify({ binding: deviceBinding }),
+    });
+    expect(deviceBind.status).toBe(200);
+    const deviceCb = await request(`/api/v1/auth/callback?state=${encodeURIComponent(deviceFlow.state)}&code=code`, {
+      headers: { cookie: `__Host-cw_oauth_binding=${deviceBinding}` },
+    });
+    expect(deviceCb.status).toBe(200);
+    const deviceStatus = await request(
+      `/api/v1/auth/flows/${deviceFlow.id}?deviceCode=${encodeURIComponent(deviceFlow.deviceCode)}`,
+      { headers: { "x-oauth-binding": deviceBinding } },
+    );
+    expect(deviceStatus.status).toBe(200);
+    expect(((await deviceStatus.json()) as { status: string }).status).toBe("authorized");
+    const deviceRedeem = await request(`/api/v1/auth/flows/${deviceFlow.id}/redeem`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-oauth-binding": deviceBinding },
+      body: JSON.stringify({ deviceCode: deviceFlow.deviceCode }),
+    });
+    expect(deviceRedeem.status).toBe(200);
+    expect(((await deviceRedeem.json()) as { token?: string }).token).toBeTruthy();
   });
 
   it("syncs DISCORD_FEATURED_CREATOR_ROLE on login and fails open on transient Discord errors", async () => {

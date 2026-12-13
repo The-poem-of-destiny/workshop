@@ -159,6 +159,13 @@ function allBindingCookieValues(c: { req: { header: (name: string) => string | u
   return BINDING_COOKIE_NAMES.flatMap((name) => cookieValues(c, name));
 }
 
+function allBindingValues(c: { req: { header: (name: string) => string | undefined } }): string[] {
+  const values = allBindingCookieValues(c);
+  const headerBinding = c.req.header("x-oauth-binding")?.trim();
+  if (headerBinding) values.push(headerBinding);
+  return values;
+}
+
 async function bindingMatches(
   c: { req: { header: (name: string) => string | undefined } },
   flow: AuthFlowRow,
@@ -224,39 +231,55 @@ function htmlResponse(body: string, status = 200, allowConnectSelf = false) {
 }
 
 function launchHtml(flowId: string): string {
-  return `<!doctype html><meta charset="utf-8"><title>创意工坊登录</title>
-<body style="font:14px system-ui;background:#111;color:#ddd;padding:24px">
-<p id="status">正在连接创意工坊准备登录…</p>
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>创意工坊登录</title>
+<body style="font:14px/1.6 system-ui;background:#111215;color:#e5e1d8;padding:24px;margin:0">
+<main style="max-width:440px;margin:0 auto">
+<p id="status" style="margin:0 0 12px">正在连接创意工坊准备登录…</p>
+<div id="confirm-box" hidden style="padding:16px;border:1px solid #3a3222;border-radius:10px;background:#18191e">
+<p style="margin:0 0 8px;color:#b8b0a0;font-size:13px">你正在为 SillyTavern 内的创意工坊页面授权登录，请先核对下方确认码是否与酒馆内提示一致：</p>
+<p id="verify-code" style="margin:0 0 12px;font:700 22px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:2px;color:#e5c882"></p>
+<p style="margin:0 0 14px;color:#9c9689;font-size:12px">切勿确认他人发来的登录链接。</p>
+<button id="confirm-btn" type="button" style="cursor:pointer;border:0;border-radius:8px;padding:10px 16px;font:600 14px system-ui;background:#d4b36a;color:#141310">确认并前往 Discord 登录</button>
+</div>
+</main>
 <script>
 (() => {
   const flowId = ${safeScriptJson(flowId)};
   const statusEl = document.getElementById("status");
-  if (!window.opener) {
-    statusEl.textContent = "未检测到原创意工坊页面，请返回创意工坊重新发起登录。";
-    return;
+  const confirmBox = document.getElementById("confirm-box");
+  const verifyCodeEl = document.getElementById("verify-code");
+  const confirmBtn = document.getElementById("confirm-btn");
+  const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+  function extractHashBinding() {
+    const rawHash = location.hash.startsWith("#") ? location.hash.slice(1) : "";
+    if (!rawHash) return "";
+    const params = new URLSearchParams(rawHash);
+    const value = (params.get("binding") || "").trim();
+    try {
+      history.replaceState(null, "", location.pathname + location.search);
+    } catch {}
+    return value;
   }
-  let done = false;
-  const timer = setTimeout(() => {
-    if (done) return;
-    done = true;
-    window.removeEventListener("message", onMessage);
-    statusEl.textContent = "登录连接超时，请关闭此窗口并返回创意工坊重新发起登录。";
-  }, 10000);
-  async function onMessage(event) {
-    if (done || event.origin !== location.origin) return;
-    const data = event.data;
-    if (!data || data.type !== "cw:oauth-launch-bind" || data.flowId !== flowId || typeof data.binding !== "string" || !data.binding) {
-      return;
-    }
-    done = true;
-    clearTimeout(timer);
-    window.removeEventListener("message", onMessage);
+
+  async function deriveVerifyCode(binding) {
+    if (!crypto || !crypto.subtle) return "";
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("cw-oauth-code-v1:" + flowId + ":" + binding));
+    const bytes = new Uint8Array(digest);
+    let out = "";
+    for (let i = 0; i < 6; i++) out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+    return out.slice(0, 3) + "-" + out.slice(3);
+  }
+
+  async function bindAndRedirect(binding) {
+    statusEl.textContent = "正在前往 Discord 登录…";
+    confirmBox.hidden = true;
     try {
       const response = await fetch("/api/v1/auth/flows/" + encodeURIComponent(flowId) + "/bind", {
         method: "POST",
         headers: { "content-type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify({ binding: data.binding }),
+        body: JSON.stringify({ binding }),
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || !result || typeof result.url !== "string") {
@@ -267,6 +290,49 @@ function launchHtml(flowId: string): string {
     } catch {
       statusEl.textContent = "登录跳转失败，请关闭此窗口并返回创意工坊重试。";
     }
+  }
+
+  async function showManualConfirm(binding) {
+    const code = await deriveVerifyCode(binding).catch(() => "");
+    statusEl.textContent = "请确认本次登录请求：";
+    verifyCodeEl.textContent = code || "（请确认由本人从酒馆发起）";
+    confirmBox.hidden = false;
+    confirmBtn.onclick = () => {
+      confirmBtn.disabled = true;
+      void bindAndRedirect(binding);
+    };
+  }
+
+  const hashBinding = extractHashBinding();
+  if (!window.opener) {
+    if (hashBinding) {
+      void showManualConfirm(hashBinding);
+      return;
+    }
+    statusEl.textContent = "未检测到原创意工坊页面，请返回创意工坊重新发起登录。";
+    return;
+  }
+  let done = false;
+  const timer = setTimeout(() => {
+    if (done) return;
+    done = true;
+    window.removeEventListener("message", onMessage);
+    if (hashBinding) {
+      void showManualConfirm(hashBinding);
+      return;
+    }
+    statusEl.textContent = "登录连接超时，请关闭此窗口并返回创意工坊重新发起登录。";
+  }, 4000);
+  async function onMessage(event) {
+    if (done || event.origin !== location.origin) return;
+    const data = event.data;
+    if (!data || data.type !== "cw:oauth-launch-bind" || data.flowId !== flowId || typeof data.binding !== "string" || !data.binding) {
+      return;
+    }
+    done = true;
+    clearTimeout(timer);
+    window.removeEventListener("message", onMessage);
+    await bindAndRedirect(data.binding);
   }
   window.addEventListener("message", onMessage);
   window.opener.postMessage({ type: "cw:oauth-launch-ready", flowId }, location.origin);
@@ -530,7 +596,7 @@ authRoutes.get("/flows/:id", async (c) => {
   const deviceSecret = c.req.query("deviceCode") ?? c.req.header("x-device-secret") ?? "";
   const flow = await dataClient(c.executionCtx).identityFlowStatus(
     c.req.param("id"),
-    allBindingCookieValues(c),
+    allBindingValues(c),
     deviceSecret,
   );
   if (!flow) return jsonError(c, "not_found", "Auth flow not found");
@@ -548,7 +614,7 @@ authRoutes.post("/flows/:id/redeem", async (c) => {
   if (!parsed.success) return jsonError(c, "bad_request", "Invalid redeem request", parsed.error.flatten());
   const result = await dataClient(c.executionCtx).identityRedeemFlow(
     c.req.param("id"),
-    allBindingCookieValues(c),
+    allBindingValues(c),
     parsed.data,
   );
   if (!result.ok) {

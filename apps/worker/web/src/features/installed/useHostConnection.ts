@@ -86,15 +86,15 @@ export function useHostConnection({ embedded, me, login, setError, setNotice }: 
     requestHostContext,
     onCompleted: updateInstallationScan,
   });
-  async function rescanInstalls(): Promise<void> {
+  async function rescanInstalls(worldbooks?: string[]): Promise<void> {
     if (!bridge || scanning) return;
     setScanning(true);
     setError(null);
     try {
-      const scan = await bridge.scan();
+      const scan = await bridge.scan(worldbooks);
       setContext((previous) => (previous ? { ...previous, installationScan: scan } : previous));
     } catch (reason) {
-      setError(`重新扫描失败：${formatUserError(reason)}`);
+      setError(`扫描失败：${formatUserError(reason)}`);
     } finally {
       setScanning(false);
     }
@@ -118,7 +118,7 @@ export function useHostConnection({ embedded, me, login, setError, setNotice }: 
       setError(conversionError);
     } finally {
       try {
-        const scan = await bridge.scan();
+        const scan = await bridge.scan(worldbooks);
         setContext((previous) => (previous ? { ...previous, installationScan: scan } : previous));
       } catch (reason) {
         setError(

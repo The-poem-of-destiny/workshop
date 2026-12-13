@@ -46,15 +46,24 @@ function confirmedScope(worldbooks: unknown): string[] {
   return confirmed;
 }
 function checkScope(host: InstallHost, confirmed: string[]) {
-  if (stable([...host.names()].sort()) !== stable(confirmed)) throw new Error("世界书扫描范围已改变，请重新扫描并确认");
+  const available = new Set(host.names());
+  if (confirmed.some((name) => !available.has(name))) throw new Error("世界书扫描范围已改变，请重新扫描并确认");
+}
+
+function normalizeScanWorldbooks(worldbooks: unknown): string[] | undefined {
+  if (worldbooks === undefined) return undefined;
+  if (!Array.isArray(worldbooks) || worldbooks.some((name) => typeof name !== "string" || !name)) {
+    throw new Error("世界书扫描范围无效，请重新选择后再扫描");
+  }
+  return [...new Set(worldbooks)].sort();
 }
 
 export function createInstallManager(host: InstallHost) {
   const pending = new Map<string, Plan>();
   let busy = false;
   let generation = 0;
-  async function scan() {
-    return discover(await capture(host)).scan;
+  async function scan(worldbooks?: unknown) {
+    return discover(await capture(host, normalizeScanWorldbooks(worldbooks))).scan;
   }
   async function preview(intent: InstallIntent): Promise<InstallPreview> {
     const current = generation;
@@ -78,7 +87,8 @@ export function createInstallManager(host: InstallHost) {
       skipped = 0;
     try {
       const confirmed = confirmedScope(worldbooks);
-      const snapshot = await capture(host);
+      checkScope(host, confirmed);
+      const snapshot = await capture(host, confirmed);
       if (stable(snapshot.names) !== stable(confirmed)) throw new Error("世界书扫描范围已改变，请重新扫描并确认");
       checkScope(host, confirmed);
       const found = discover(snapshot);
