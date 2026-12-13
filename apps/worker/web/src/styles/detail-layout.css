@@ -349,6 +349,7 @@
 .rail-section {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   gap: var(--detail-space-sm);
   min-width: 0;
   padding: var(--detail-space-md);

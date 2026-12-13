@@ -2,17 +2,6 @@ import { extractProjectEntries } from "./project-content.js";
 
 export const MAX_AUTHOR_TOKEN_ESTIMATE = 1_000_000;
 
-export interface TokenRange {
-  min: number;
-  max: number;
-}
-
-export interface AuthorTokenEstimate {
-  schemaVersion: 1;
-  constant?: TokenRange;
-  peak?: TokenRange;
-}
-
 export interface WorldbookTokenEstimate {
   schemaVersion: 1;
   constantTokens: number;
