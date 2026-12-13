@@ -217,7 +217,7 @@ export function regexIdentity(row: Row): Identity | null {
     /^(creative_workshop:|cw-)/.test(String(row.id ?? "")) ||
     /^\[(?:工坊|WS)\]/.test(String(row.script_name ?? "").trimStart())
   )
-    throw new Error("正则缺少可靠版本或实例归属");
+    throw new Error("正则缺少有效的版本或安装记录");
   return null;
 }
 export function countStartEntries(pack: StartContentPack | null | undefined): number {

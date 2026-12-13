@@ -316,7 +316,7 @@ function InstallPreviewStep({
           <DiffList changes={visiblePlayerChanges} empty="未发现本地修改。" />
         </>
       ) : null}
-      <h4>变更清单（{visibleChanges.length} 项）</h4>
+      <h4>将写入的条目（{visibleChanges.length} 项）</h4>
       <DiffList changes={visibleChanges} empty="条目无变化，仅核对绑定设置。" />
     </section>
   );

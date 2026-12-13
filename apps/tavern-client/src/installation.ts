@@ -142,7 +142,7 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       const desiredRegex = [...fresh.regex.filter((row) => !oldRegex.has(stable(row))), ...regex];
       await host.updateRegex((rows) => {
         checkContext();
-        if (stable(rows) !== stable(fresh.regex)) throw new Error("角色正则已改变，请重新预览");
+        if (stable(rows) !== stable(fresh.regex)) throw new Error("当前角色卡的正则已变化，请重新检查");
         return desiredRegex;
       });
       if (stable(host.regex().map(projectRegex)) !== stable(desiredRegex.map(projectRegex)))
@@ -175,6 +175,6 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       scan: discover(await capture(host, finalScopeWorldbooks)).scan,
     };
   } catch (error) {
-    throw new Error(`安装操作失败，宿主可能已局部写入；没有自动回滚，请重新扫描并核对目标实例。${String(error)}`);
+    throw new Error(`写入中途出错，部分条目可能已修改，请重新扫描检查。${String(error)}`);
   }
 }
