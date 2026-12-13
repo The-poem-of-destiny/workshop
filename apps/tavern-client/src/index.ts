@@ -29,27 +29,6 @@ const AGREEMENT_KEY = "cw_agreement_accepted";
 
 let activeFrame: HTMLIFrameElement | null = null;
 let cleanupResize: (() => void) | null = null;
-let pendingOAuth: {
-  state: string;
-  frame: HTMLIFrameElement;
-  timer: number;
-} | null = null;
-
-function clearPendingOAuth() {
-  if (!pendingOAuth) return;
-  hostWindow().clearTimeout(pendingOAuth.timer);
-  pendingOAuth = null;
-}
-
-function isAllowedOAuthUrl(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.origin === "https://discord.com" && parsed.pathname === "/oauth2/authorize") return true;
-    return parsed.origin === workshopOrigin() && parsed.pathname.startsWith("/auth/");
-  } catch {
-    return false;
-  }
-}
 
 const SCRIPT_CHANNEL = SCRIPT_RUNTIME.channel;
 
@@ -192,7 +171,6 @@ async function contextPayload() {
 }
 
 function closeOverlay() {
-  clearPendingOAuth();
   installations.cancelAll();
   const closingFrame = activeFrame;
   activeFrame = null;
@@ -302,67 +280,9 @@ function showOverlay() {
   $frame.attr("src", target.toString());
 }
 
-function handleOAuthCallbackMessage(data: {
-  type?: string;
-  source?: string;
-  state?: string;
-  code?: string;
-  flowId?: string;
-  error?: string;
-  inviteUrl?: string;
-}): boolean {
-  if (
-    !pendingOAuth ||
-    data.source !== "creative-workshop-auth-callback" ||
-    typeof data.state !== "string" ||
-    data.state !== pendingOAuth.state ||
-    (data.type !== "oauth-code" && data.type !== "oauth-error")
-  ) {
-    return false;
-  }
-  const targetFrame = pendingOAuth.frame;
-  clearPendingOAuth();
-  send(targetFrame, {
-    type: "cw:oauth-result",
-    resultType: data.type,
-    state: data.state,
-    ...(typeof data.code === "string" ? { code: data.code } : {}),
-    ...(typeof data.flowId === "string" ? { flowId: data.flowId } : {}),
-    ...(typeof data.error === "string" ? { error: data.error } : {}),
-    ...(typeof data.inviteUrl === "string" ? { inviteUrl: data.inviteUrl } : {}),
-  });
-  return true;
-}
-
-function handleOpenOAuthRequest(frame: HTMLIFrameElement, data: { url?: string; state?: string }, requestId?: string) {
-  const url = typeof data.url === "string" ? data.url : "";
-  const state = typeof data.state === "string" ? data.state : "";
-  if (!url || !state || !isAllowedOAuthUrl(url)) {
-    send(frame, { type: "cw:open-oauth-result", requestId, ok: false, message: "无效的登录跳转地址" });
-    return;
-  }
-  clearPendingOAuth();
-  const popup = hostWindow().open(url, "cw-discord-login", "width=520,height=720");
-  if (popup) {
-    pendingOAuth = {
-      state,
-      frame,
-      timer: hostWindow().setTimeout(() => clearPendingOAuth(), 10 * 60 * 1000),
-    };
-  }
-  send(frame, { type: "cw:open-oauth-result", requestId, ok: true, result: { opened: Boolean(popup) } });
-}
-
 function onMessage(
   event: MessageEvent<{
     type?: string;
-    source?: string;
-    state?: string;
-    url?: string;
-    code?: string;
-    flowId?: string;
-    error?: string;
-    inviteUrl?: string;
     intent: InstallIntent;
     previewId?: string;
     worldbooks?: unknown;
@@ -376,8 +296,6 @@ function onMessage(
   if (event.origin !== workshopOrigin()) return;
   const data = event.data;
   if (!data || typeof data !== "object" || typeof data.type !== "string") return;
-  if (handleOAuthCallbackMessage(data)) return;
-
   const requestId = typeof data.requestId === "string" ? data.requestId : undefined;
   const isContextProbe = data.type === "cw:ready" || data.type === "cw:request-context";
 
@@ -432,10 +350,6 @@ function onMessage(
   }
   if (data.type === "cw:close") {
     closeOverlay();
-    return;
-  }
-  if (data.type === "cw:open-oauth") {
-    handleOpenOAuthRequest(frame, data, requestId);
     return;
   }
   const handlers: Record<string, () => unknown> = {
