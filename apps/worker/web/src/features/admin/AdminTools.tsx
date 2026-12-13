@@ -179,6 +179,16 @@ export function AdminTools({
               run: () => data.toggleProjectVisibility(project),
             });
           }}
+          onToggleArchive={(project) => {
+            const nextLabel = project.archivedAt ? "取消归档" : "归档作品";
+            setPendingWrite({
+              title: nextLabel,
+              description: project.archivedAt
+                ? `确定取消《${project.title}》的归档状态吗？`
+                : `确定将《${project.title}》归档吗？归档后不会出现在「发现」推荐中，且无法提交新版本。`,
+              run: () => data.toggleProjectArchive(project),
+            });
+          }}
           onDeleteProject={(project) => {
             setPendingWrite({
               title: "删除项目",

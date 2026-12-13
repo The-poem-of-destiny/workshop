@@ -116,7 +116,7 @@ async function endorsementSnapshot(db: D1Database, now: number, projectIds?: str
     u.role AS curator_role,u.is_featured_creator,rec.expires_at
     FROM recommendations rec JOIN users u ON u.id=rec.curator_id
     JOIN projects p ON p.id=rec.project_id AND p.published_version_id=rec.project_version_id
-    WHERE p.visibility='public' AND p.deleted_at IS NULL AND rec.curator_id<>p.author_id AND rec.created_at>=?
+    WHERE p.visibility='public' AND p.deleted_at IS NULL AND p.archived_at IS NULL AND rec.curator_id<>p.author_id AND rec.created_at>=?
     ${scope} ORDER BY rec.created_at DESC, rec.id ASC LIMIT 50001`)
     .bind(new Date(now - 90 * DAY_MS).toISOString(), ...(projectIds ?? []))
     .all<EndorsementRow>();
@@ -149,7 +149,7 @@ async function candidateSnapshot(db: D1Database, start: string, end: string, pre
     COALESCE(SUM(CASE WHEN m.day_key < ? THEN m.downloads ELSE 0 END),0) AS previous_downloads
     FROM projects p JOIN project_versions r ON r.id=p.published_version_id AND r.project_id=p.id
     LEFT JOIN project_metrics_daily m ON m.project_id=p.id AND m.day_key>=? AND m.day_key<?
-    WHERE p.visibility='public' AND p.deleted_at IS NULL
+    WHERE p.visibility='public' AND p.deleted_at IS NULL AND p.archived_at IS NULL
     GROUP BY p.id ORDER BY p.id LIMIT 5001`)
     .bind(start, start, start, previous, end)
     .all<CandidateRow>();
@@ -289,7 +289,7 @@ export async function buildRecommendationBatch(
           SELECT a.batch_id, p.id, p.published_version_id FROM recommendation_batch_activations a, projects p, json_each(?) item
           WHERE a.batch_id=? AND p.id=json_extract(item.value,'$.project_id')
             AND p.published_version_id=json_extract(item.value,'$.project_version_id')
-            AND p.visibility='public' AND p.deleted_at IS NULL`)
+            AND p.visibility='public' AND p.deleted_at IS NULL AND p.archived_at IS NULL`)
         .bind(JSON.stringify(result.items), batchId),
     ]);
   } catch (error) {
@@ -338,7 +338,9 @@ export async function readRecommendationBatch(db: D1Database, now = Date.now(), 
     items: result.items.flatMap((item) => {
       const project = projects.get(item.project_id);
       if (
-        project?.publishedVersionId !== item.project_version_id ||
+        !project ||
+        project.archivedAt ||
+        project.publishedVersionId !== item.project_version_id ||
         eligibleVersions.get(item.project_id) !== item.project_version_id
       )
         return [];

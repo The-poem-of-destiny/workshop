@@ -181,6 +181,11 @@ textarea::placeholder {
   background: var(--danger-soft);
   color: var(--danger);
 }
+.secondary-type-badge.is-archived {
+  border-color: rgba(190, 164, 125, 0.36);
+  background: rgba(190, 164, 125, 0.12);
+  color: var(--accent-strong);
+}
 
 .workspace-row-meta {
   display: flex;

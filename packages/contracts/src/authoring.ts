@@ -92,6 +92,9 @@ export type PatchProject = z.infer<typeof patchProjectSchema>;
 export const visibilityUpdateSchema = z.object({ visibility: visibilitySchema });
 export type VisibilityUpdate = z.infer<typeof visibilityUpdateSchema>;
 
+export const archiveUpdateSchema = z.object({ archived: z.boolean() });
+export type ArchiveUpdate = z.infer<typeof archiveUpdateSchema>;
+
 export const uploadKindSchema = z.enum(["worldbook", "regex", "start", "cover"]);
 
 export const submitProjectSchema = z.object({

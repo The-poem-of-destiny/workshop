@@ -12,6 +12,7 @@ export function AdminProjects({
   projectError,
   onOpenProject,
   onToggleVisibility,
+  onToggleArchive,
   onDeleteProject,
   onRestoreProject,
 }: {
@@ -25,6 +26,7 @@ export function AdminProjects({
   projectError: string | null;
   onOpenProject?: (projectId: string) => void;
   onToggleVisibility: (project: AdminProject) => void;
+  onToggleArchive: (project: AdminProject) => void;
   onDeleteProject: (project: AdminProject) => void;
   onRestoreProject: (project: AdminProject) => void;
 }) {
@@ -80,6 +82,7 @@ export function AdminProjects({
               <div className="admin-project-controls">
                 <span className="status admin-project-types">
                   {project.deletedAt ? <span className="secondary-type-badge is-deleted">已删除</span> : null}
+                  {project.archivedAt ? <span className="secondary-type-badge is-archived">已归档</span> : null}
                   <span className="project-type-tag" data-type={project.projectType}>
                     {project.projectType}
                   </span>
@@ -103,9 +106,14 @@ export function AdminProjects({
                       </button>
                     ) : null}
                     {project.publishedVersionId ? (
-                      <button type="button" onClick={() => onToggleVisibility(project)}>
-                        {project.visibility === "public" ? "设为私有" : "恢复公开"}
-                      </button>
+                      <>
+                        <button type="button" onClick={() => onToggleVisibility(project)}>
+                          {project.visibility === "public" ? "设为私有" : "恢复公开"}
+                        </button>
+                        <button type="button" onClick={() => onToggleArchive(project)}>
+                          {project.archivedAt ? "取消归档" : "归档"}
+                        </button>
+                      </>
                     ) : null}
                     <button type="button" className="link-danger" onClick={() => onDeleteProject(project)}>
                       删除

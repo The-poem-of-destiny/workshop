@@ -406,6 +406,7 @@ export const adminProjectSchema = z.object({
   rowVersion: z.number().int().positive().default(1),
   author: z.object({ id: z.string(), name: z.string() }),
   publishedVersionId: z.string().nullable(),
+  archivedAt: z.string().nullable().optional(),
   deletedAt: z.string().nullable(),
   updatedAt: z.string(),
 });

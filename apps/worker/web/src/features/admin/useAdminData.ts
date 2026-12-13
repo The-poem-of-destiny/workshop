@@ -191,6 +191,21 @@ export function useAdminData({
     }
   }
 
+  async function toggleProjectArchive(project: AdminProject): Promise<void> {
+    const next = !project.archivedAt;
+    try {
+      const result = await api.setArchive(project.id, project.rowVersion, next);
+      setProjects((prev) =>
+        prev.map((item) =>
+          item.id === project.id ? { ...item, archivedAt: result.archivedAt, rowVersion: result.rowVersion } : item,
+        ),
+      );
+      onNotice(next ? `已归档《${project.title}》。` : `已取消《${project.title}》的归档状态。`);
+    } catch (value) {
+      onError(`更新项目归档状态失败：${formatUserError(value)}`);
+    }
+  }
+
   async function removeAdminProject(project: AdminProject): Promise<void> {
     try {
       await api.deleteProject(project.id, project.rowVersion);
@@ -230,6 +245,7 @@ export function useAdminData({
     toggleIncludeDeleted,
     searchProjects,
     toggleProjectVisibility,
+    toggleProjectArchive,
     removeAdminProject,
     restoreAdminProject,
     refresh,

@@ -173,6 +173,24 @@
   margin: 0;
 }
 
+.detail-archived-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border: 1px solid rgba(190, 164, 125, 0.36);
+  border-radius: 8px;
+  background: rgba(190, 164, 125, 0.1);
+  color: var(--text);
+  font-size: var(--fs-compact);
+  line-height: 1.5;
+}
+
+.detail-archived-banner strong {
+  color: var(--accent-strong);
+}
+
 .media-placeholder {
   display: flex;
   flex-direction: column;

@@ -386,6 +386,10 @@ button.workspace-primary,
   background: rgba(255, 255, 255, 0.06);
   color: var(--muted);
 }
+.workspace-status-archived {
+  background: rgba(190, 164, 125, 0.16);
+  color: var(--accent-strong);
+}
 .workspace-create {
   max-width: 920px;
   margin: 0 auto;

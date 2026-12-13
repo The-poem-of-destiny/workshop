@@ -317,6 +317,7 @@ export function MyProjects({
                     <span className="workspace-row-title-line">
                       <strong>{p.title}</strong>
                       <span className={`workspace-status workspace-status-${status}`}>{STATUS_LABELS[status]}</span>
+                      {p.archivedAt ? <span className="workspace-status workspace-status-archived">已归档</span> : null}
                     </span>
                     <small className="workspace-row-meta">
                       <span className="project-type-tag" data-type={p.projectType}>

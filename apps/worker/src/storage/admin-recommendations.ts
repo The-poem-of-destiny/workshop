@@ -39,7 +39,7 @@ export async function updateAdminRecommendation(
         SELECT COUNT(*) FROM recommendations r2
         JOIN projects p2 ON p2.id = r2.project_id AND p2.published_version_id = r2.project_version_id
         WHERE r2.curator_id = u.id
-          AND p2.visibility = 'public' AND p2.deleted_at IS NULL
+          AND p2.visibility = 'public' AND p2.deleted_at IS NULL AND p2.archived_at IS NULL
           AND p2.author_id <> u.id
           AND trim(r2.comment) <> ''
           AND r2.expires_at IS NOT NULL AND r2.expires_at > ?
@@ -58,7 +58,7 @@ export async function updateAdminRecommendation(
           'after',json_object('projectVersionId',?,'comment',COALESCE(?,
             (SELECT comment FROM recommendations WHERE curator_id=u.id AND project_version_id=?),''))), ?
       FROM projects p JOIN users u ON u.id=?
-      WHERE p.id=? AND p.published_version_id=? AND p.visibility='public' AND p.deleted_at IS NULL${qualification}`)
+      WHERE p.id=? AND p.published_version_id=? AND p.visibility='public' AND p.deleted_at IS NULL AND p.archived_at IS NULL${qualification}`)
       .bind(
         crypto.randomUUID(),
         update.projectVersionId,
@@ -74,7 +74,7 @@ export async function updateAdminRecommendation(
     db
       .prepare(`INSERT INTO recommendations(id,curator_id,project_id,project_version_id,comment,expires_at,created_at,updated_at)
     SELECT ?,?,?,?, COALESCE(?,(SELECT comment FROM recommendations WHERE curator_id=? AND project_version_id=?),''),?,?,? FROM projects p JOIN users u ON u.id=?
-    WHERE p.id=? AND p.published_version_id=? AND p.visibility='public' AND p.deleted_at IS NULL${qualification}
+    WHERE p.id=? AND p.published_version_id=? AND p.visibility='public' AND p.deleted_at IS NULL AND p.archived_at IS NULL${qualification}
     ON CONFLICT(curator_id,project_version_id) DO UPDATE SET
       comment=excluded.comment,
       expires_at=CASE
@@ -113,12 +113,12 @@ export async function updateAdminRecommendation(
         EXISTS (SELECT 1 FROM project_subscriptions s WHERE s.project_id=p.id AND s.user_id=?) AS eligible,
         (SELECT COUNT(*) FROM recommendations r2
           JOIN projects p2 ON p2.id = r2.project_id AND p2.published_version_id = r2.project_version_id
-          WHERE r2.curator_id = ? AND p2.visibility = 'public' AND p2.deleted_at IS NULL
+          WHERE r2.curator_id = ? AND p2.visibility = 'public' AND p2.deleted_at IS NULL AND p2.archived_at IS NULL
             AND p2.author_id <> ? AND trim(r2.comment) <> ''
             AND r2.expires_at IS NOT NULL AND r2.expires_at > ?
             AND r2.project_version_id <> p.published_version_id) AS other_active_editorial
         FROM projects p LEFT JOIN recommendations r ON r.curator_id=? AND r.project_version_id=p.published_version_id
-        WHERE p.id=? AND p.published_version_id=? AND p.visibility='public' AND p.deleted_at IS NULL`)
+        WHERE p.id=? AND p.published_version_id=? AND p.visibility='public' AND p.deleted_at IS NULL AND p.archived_at IS NULL`)
       .bind(actorId, actorId, actorId, actorId, now, actorId, projectId, update.projectVersionId),
   ]);
   const row = results[2]!.results[0] as
@@ -170,6 +170,7 @@ export async function listMyEditorialRecommendations(
       WHERE r.curator_id = ?
         AND p.visibility = 'public'
         AND p.deleted_at IS NULL
+        AND p.archived_at IS NULL
         AND p.author_id <> r.curator_id
         AND trim(r.comment) <> ''
         AND r.expires_at IS NOT NULL

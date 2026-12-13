@@ -21,6 +21,19 @@ export function ProjectStatusBanner({
   const publishedWorking = Boolean(
     entry.workingVersionId && entry.project.publishedVersionId === entry.workingVersionId,
   );
+  if (entry.project.archivedAt) {
+    return (
+      <div className="workspace-banner is-warning" role="status">
+        <div>
+          <strong>作品已归档</strong>
+          <p>
+            归档于 {entry.project.archivedAt.slice(0, 10)}。已归档作品不会出现在「发现」推荐中，且已锁定新版本提交；
+            {canAuthor ? "如需修改或发布新版本，请先在下方取消归档。" : "当前处于归档状态。"}
+          </p>
+        </div>
+      </div>
+    );
+  }
   if (!submission) {
     if (!publishedWorking) return null;
     return (

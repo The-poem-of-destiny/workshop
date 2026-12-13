@@ -25,6 +25,7 @@ export interface ProjectAccessRow {
   included_types: string;
   search_tags: string;
   visibility: "public" | "private";
+  archived_at: string | null;
   working_version_id: string | null;
   published_version_id: string | null;
   working_version_frozen: number;
@@ -109,7 +110,7 @@ export async function getAuthoringProject(
   return db
     .prepare(`
     SELECT p.id, p.author_id, r.title, r.summary, r.changelog, r.description, r.project_type, r.included_types,
-      r.tags AS search_tags, p.visibility, p.working_version_id, p.published_version_id, p.row_version,
+      r.tags AS search_tags, p.visibility, p.archived_at, p.working_version_id, p.published_version_id, p.row_version,
       r.version_label, r.requirements, r.variable_usage, r.author_token_estimate, r.cover_position_x, r.cover_position_y, r.cover_zoom,
       (COALESCE(p.published_version_id = p.working_version_id, 0)
         OR EXISTS (SELECT 1 FROM submissions s WHERE s.version_id = p.working_version_id)) AS working_version_frozen
@@ -128,7 +129,7 @@ export async function getWorkingVersion(
   return db
     .prepare(`
     SELECT p.id, p.author_id, r.title, r.summary, r.changelog, r.description, r.project_type, r.included_types,
-      r.tags AS search_tags, p.visibility, p.working_version_id, p.published_version_id, p.row_version,
+      r.tags AS search_tags, p.visibility, p.archived_at, p.working_version_id, p.published_version_id, p.row_version,
       r.version_label, r.requirements, r.variable_usage, r.author_token_estimate, r.cover_position_x, r.cover_position_y, r.cover_zoom,
       r.version_no, r.title AS version_title, r.summary AS version_summary, r.changelog AS version_changelog, r.description AS version_description,
       r.project_type AS version_project_type,

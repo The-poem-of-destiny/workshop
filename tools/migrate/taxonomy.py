@@ -369,6 +369,7 @@ def dropped_columns(table, source_columns, target_columns):
                        else {"turnstile_pass_expires_at", "turnstile_pass_remaining"} if table == "sessions"
                        else {"expires_at"} if table == "recommendations"
                        else {"banner_revision"} if table == "site_settings"
+                       else {"archived_at"} if table == "projects"
                        else set())
     if added - permitted_added:
         raise ValueError("unexpected target-only columns in " + table + ": " + ",".join(sorted(added)))

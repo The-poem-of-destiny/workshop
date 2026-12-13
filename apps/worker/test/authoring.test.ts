@@ -1917,4 +1917,98 @@ describe("authoring write paths", () => {
       expect(created.status).toBe(201);
     }
   });
+
+  it("supports archiving and unarchiving published projects, locking new versions and ending discovery eligibility", async () => {
+    const created = await request("/", {
+      method: "POST",
+      body: JSON.stringify({ title: "归档测试作品", projectType: "角色" }),
+    });
+    expect(created.status).toBe(201);
+    const draft = authoringProjectResponseSchema.parse(await created.json());
+
+    // Unpublished drafts cannot be archived.
+    const rejectDraft = await request(`/${draft.project.id}/archive`, {
+      method: "PATCH",
+      headers: { "if-match": String(draft.rowVersion) },
+      body: JSON.stringify({ archived: true }),
+    });
+    expect(rejectDraft.status).toBe(409);
+
+    // Publish the project directly for lifecycle testing.
+    const now = new Date().toISOString();
+    await bindings.DB.prepare(
+      "UPDATE projects SET visibility = 'public', published_version_id = ?, published_at = ?, updated_at = ? WHERE id = ?",
+    )
+      .bind(draft.workingVersionId, now, now, draft.project.id)
+      .run();
+
+    // Seed an active discovery eligibility row to verify trigger ends it on archive.
+    await bindings.DB.batch([
+      bindings.DB.prepare(
+        `INSERT INTO recommendation_batches (id, kind, status, scheduled_at, display_start_at, display_end_at, source_start_at, source_end_at, result)
+         VALUES ('batch-arch', 'discovery', 'complete', ?, ?, '2099-01-01T00:00:00Z', ?, ?, ?)`,
+      ).bind(
+        now,
+        now,
+        now,
+        "2099-01-01T00:00:00Z",
+        JSON.stringify({ schemaVersion: 1, scoringVersion: "five-pool-v2", items: [] }),
+      ),
+      bindings.DB.prepare(
+        `INSERT INTO recommendation_batch_activations (batch_id, hourly_mean, activated_at)
+         VALUES ('batch-arch', ?, ?)`,
+      ).bind(JSON.stringify(Array(24).fill(1)), now),
+      bindings.DB.prepare(
+        `INSERT INTO recommendation_batch_eligibility (batch_id, project_id, project_version_id)
+         VALUES ('batch-arch', ?, ?)`,
+      ).bind(draft.project.id, draft.workingVersionId),
+    ]);
+
+    const archivedRes = await request(`/${draft.project.id}/archive`, {
+      method: "PATCH",
+      headers: { "if-match": String(draft.rowVersion) },
+      body: JSON.stringify({ archived: true }),
+    });
+    expect(archivedRes.status).toBe(200);
+    const archivedBody = (await archivedRes.json()) as { rowVersion: number; archivedAt: string | null };
+    expect(archivedBody.archivedAt).toBeTruthy();
+
+    // Eligibility row is ended immediately by trigger.
+    const elig = await bindings.DB.prepare(
+      "SELECT ended_at FROM recommendation_batch_eligibility WHERE batch_id = 'batch-arch' AND project_id = ?",
+    )
+      .bind(draft.project.id)
+      .first<{ ended_at: string | null }>();
+    expect(elig?.ended_at).toBeTruthy();
+
+    // Public detail remains accessible and exposes archivedAt.
+    const publicDetail = await SELF.fetch(`https://workshop.test/api/v1/projects/${draft.project.id}`);
+    expect(publicDetail.status).toBe(200);
+    expect(((await publicDetail.json()) as { archivedAt: string | null }).archivedAt).toBe(archivedBody.archivedAt);
+
+    // Creating a new version is blocked while archived.
+    const blockedVersion = await request(`/${draft.project.id}/versions`, {
+      method: "POST",
+      headers: { "if-match": String(archivedBody.rowVersion) },
+      body: JSON.stringify({ title: "归档测试作品 v2" }),
+    });
+    expect(blockedVersion.status).toBe(409);
+
+    // Unarchiving clears archivedAt and restores ability to create new versions.
+    const unarchivedRes = await request(`/${draft.project.id}/archive`, {
+      method: "PATCH",
+      headers: { "if-match": String(archivedBody.rowVersion) },
+      body: JSON.stringify({ archived: false }),
+    });
+    expect(unarchivedRes.status).toBe(200);
+    const unarchivedBody = (await unarchivedRes.json()) as { rowVersion: number; archivedAt: string | null };
+    expect(unarchivedBody.archivedAt).toBeNull();
+
+    const newVersion = await request(`/${draft.project.id}/versions`, {
+      method: "POST",
+      headers: { "if-match": String(unarchivedBody.rowVersion) },
+      body: JSON.stringify({ title: "归档测试作品 v2" }),
+    });
+    expect(newVersion.status).toBe(201);
+  });
 });
