@@ -6,7 +6,7 @@ import type { InstalledItem } from "./Installed";
 function describeInstanceChoice(item: InstalledItem): string {
   const parts: string[] = [];
   if (item.instance.location.worldbook) parts.push(`世界书「${item.instance.location.worldbook}」`);
-  if (item.instance.location.character) parts.push(`角色「${item.instance.location.character}」`);
+  if (item.instance.location.character) parts.push(`角色卡「${item.instance.location.character}」`);
   const locationText = parts.length > 0 ? parts.join(" · ") : "当前位置";
   const currentLabel = item.project?.versionLabel ? `v${item.project.versionLabel.replace(/^v/i, "")}` : "当前线上版本";
   const versionText =
@@ -44,8 +44,8 @@ export function InstallInstanceChoice({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>选择安装位置或实例</DialogTitle>
-          <DialogDescription>每次操作只针对明确选择的实例，不会自动更新第一个位置。</DialogDescription>
+          <DialogTitle>选择要操作的位置</DialogTitle>
+          <DialogDescription>每次操作只针对你选择的位置，不会自动改动其他位置。</DialogDescription>
         </DialogHeader>
         {installBlock ? <p role="status">{installBlock}</p> : null}
         {installedItems

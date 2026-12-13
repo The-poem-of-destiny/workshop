@@ -4,10 +4,10 @@ import { hostJQuery, hostWindow, showAgreement, showOriginSettings } from "./dia
 import { createInstallManager } from "./install.js";
 import type { RecordSet } from "./install-model.js";
 import {
+  readInstallRecords,
   SCRIPT_RUNTIME,
   saveCharacterVariables,
-  saveScriptVariables,
-  scriptVariables,
+  saveInstallRecords,
   workshopOrigin,
 } from "./install-registry.js";
 import { characterPackHost } from "./pack-host.js";
@@ -38,7 +38,7 @@ const OVERLAY_ID = "cw-overlay";
 const AGREEMENT_KEY = "cw_agreement_accepted";
 
 let activeFrame: HTMLIFrameElement | null = null;
-let cleanupResize: (() => void) | null = null;
+let cleanupOverlayListeners: (() => void) | null = null;
 
 const SCRIPT_CHANNEL = SCRIPT_RUNTIME.channel;
 
@@ -109,15 +109,8 @@ const installations = createInstallManager({
       await rebindCharWorldbooks("current", { primary: bindings.primary, additional: [...bindings.additional, name] });
     }
   },
-  records: () => (scriptVariables().cw_install_instances as Record<string, RecordSet>) ?? {},
-  saveRecords: (records) =>
-    saveScriptVariables((variables) => {
-      variables.cw_install_instances = JSON.parse(
-        JSON.stringify(records, (_key, value) =>
-          value instanceof RegExp ? { $regexp: value.source, flags: value.flags } : value,
-        ),
-      );
-    }),
+  records: () => readInstallRecords() as Record<string, RecordSet>,
+  saveRecords: (records) => saveInstallRecords(records),
   uuid: () => randomUuid(),
 });
 
@@ -167,12 +160,36 @@ function resolveCharacterName(): string | null {
     : null;
 }
 
+function resolveChatWorldbookName(): string | null {
+  try {
+    if (typeof getChatWorldbookName === "function") {
+      const fromHelper = getChatWorldbookName("current");
+      if (typeof fromHelper === "string" && fromHelper.trim().length > 0) return fromHelper;
+    }
+  } catch {
+    // Fallback to SillyTavern context when helper API is unavailable or throws.
+  }
+  try {
+    const ctx = getSillyTavernContext();
+    const fromMeta = ctx?.chatMetadata?.world_info;
+    if (typeof fromMeta === "string" && fromMeta.trim().length > 0) return fromMeta;
+  } catch {
+    // Ignore unreadable chat metadata.
+  }
+  return null;
+}
+
 async function contextPayload() {
   const bindings = getCharWorldbookNames("current");
   return {
     connected: true,
     characterName: resolveCharacterName(),
-    worldbooks: { primary: bindings.primary, additional: bindings.additional || [], available: getWorldbookNames() },
+    worldbooks: {
+      primary: bindings.primary,
+      additional: bindings.additional || [],
+      chat: resolveChatWorldbookName(),
+      available: getWorldbookNames(),
+    },
     installationScan: null,
     clientVersion: CLIENT_VERSION,
     clientChannel: SCRIPT_CHANNEL,
@@ -184,8 +201,8 @@ function closeOverlay() {
   installations.cancelAll();
   const closingFrame = activeFrame;
   activeFrame = null;
-  cleanupResize?.();
-  cleanupResize = null;
+  cleanupOverlayListeners?.();
+  cleanupOverlayListeners = null;
   if (closingFrame) {
     try {
       hostJQuery()(`#${OVERLAY_ID}`).remove();
@@ -258,22 +275,80 @@ function showOverlay() {
     border: "0",
     background: "#111318",
   });
-  $card.append($frame);
+  const close = () => closeOverlay();
+  const $closeButton = host$("<button type='button'>")
+    .attr("aria-label", "关闭创意工坊")
+    .attr("title", "关闭创意工坊 (Esc)")
+    .text("×")
+    .css({
+      position: "absolute",
+      top: "calc(env(safe-area-inset-top, 0px) + 10px)",
+      right: "calc(env(safe-area-inset-right, 0px) + 10px)",
+      zIndex: 20,
+      width: "36px",
+      height: "36px",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: "9999px",
+      border: "1px solid rgba(255, 255, 255, 0.18)",
+      background: "rgba(17, 19, 24, 0.72)",
+      backdropFilter: "blur(8px)",
+      color: "rgba(244, 240, 232, 0.92)",
+      fontSize: "20px",
+      lineHeight: "1",
+      padding: "0",
+      cursor: "pointer",
+      transition: "background 150ms ease, border-color 150ms ease, color 150ms ease",
+    })
+    .on("mouseenter", () => {
+      $closeButton.css({
+        background: "rgba(40, 44, 56, 0.92)",
+        borderColor: "rgba(200, 174, 130, 0.55)",
+        color: "#ffffff",
+      });
+    })
+    .on("mouseleave", () => {
+      $closeButton.css({
+        background: "rgba(17, 19, 24, 0.72)",
+        borderColor: "rgba(255, 255, 255, 0.18)",
+        color: "rgba(244, 240, 232, 0.92)",
+      });
+    })
+    .on("click", (event: Event) => {
+      event.stopPropagation();
+      close();
+    });
+  $card.append($frame, $closeButton);
   $overlay.append($card).appendTo(hostDocument.body);
   applyResponsiveShell($overlay[0], $card[0]);
   activeFrame = $frame[0];
 
   const onResize = () => {
     if (!$overlay[0]?.isConnected) {
-      host.removeEventListener("resize", onResize);
+      cleanupOverlayListeners?.();
+      cleanupOverlayListeners = null;
       return;
     }
     applyResponsiveShell($overlay[0], $card[0]);
   };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (!$overlay[0]?.isConnected) {
+      cleanupOverlayListeners?.();
+      cleanupOverlayListeners = null;
+      return;
+    }
+    if (event.key === "Escape") {
+      close();
+    }
+  };
   host.addEventListener("resize", onResize);
-  cleanupResize = () => host.removeEventListener("resize", onResize);
+  host.addEventListener("keydown", onKeyDown);
+  cleanupOverlayListeners = () => {
+    host.removeEventListener("resize", onResize);
+    host.removeEventListener("keydown", onKeyDown);
+  };
 
-  const close = () => closeOverlay();
   $overlay.on("click", (event: Event) => {
     if (event.target === $overlay[0]) close();
   });

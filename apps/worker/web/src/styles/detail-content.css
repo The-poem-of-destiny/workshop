@@ -157,9 +157,37 @@ button.detail-badge:hover {
   color: var(--text);
 }
 
-.detail-included-types > span:first-child {
-  color: var(--muted);
+.detail-badge--secondary {
+  border-color: var(--border);
+  background: rgba(255, 255, 255, 0.045);
+  color: #c6c3bb;
+}
+
+.rail-facts dt.content-kind-badge {
+  padding: 2px 7px;
   font-size: var(--fs-xs);
+}
+
+.community-actions .community-action-like.is-active {
+  border-color: rgba(244, 102, 136, 0.45);
+  background: rgba(244, 102, 136, 0.13);
+  color: #f9a8be;
+}
+
+.community-actions .community-action-like.is-active svg {
+  color: #f46688;
+  fill: #f46688;
+}
+
+.community-actions .community-action-subscribe.is-active {
+  border-color: rgba(239, 182, 100, 0.48);
+  background: rgba(239, 182, 100, 0.14);
+  color: #f5d194;
+}
+
+.community-actions .community-action-subscribe.is-active svg {
+  color: #efb664;
+  fill: #efb664;
 }
 
 .detail-tags {

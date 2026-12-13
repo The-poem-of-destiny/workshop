@@ -91,6 +91,8 @@ export function WorkshopGlobalDialogs({
           bridge={bridge}
           installBlock={installBlock}
           primary={context?.worldbooks?.primary ?? null}
+          worldbooks={context?.worldbooks ?? null}
+          characterName={context?.characterName ?? null}
           onCompleted={completeInstall}
           onClose={() => setInstallTarget(null)}
         />
