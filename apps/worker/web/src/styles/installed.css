@@ -388,3 +388,375 @@
 .installed-tech-details summary {
   cursor: pointer;
 }
+
+.install-option.is-disabled {
+  color: var(--dim);
+  opacity: 0.78;
+}
+.install-bound-note {
+  margin: -4px 0 0;
+  padding: 6px 10px;
+  border: 1px solid rgba(106, 181, 126, 0.34);
+  border-radius: 6px;
+  background: rgba(106, 181, 126, 0.08);
+  color: #a8d8b5;
+  font-size: var(--fs-xs);
+}
+
+.install-overwrite-banner {
+  margin: 10px 0 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: var(--fs-compact);
+  font-weight: 500;
+  line-height: 1.5;
+}
+.install-overwrite-banner.has-overwrite {
+  border: 1px solid rgba(226, 186, 104, 0.48);
+  background: rgba(226, 186, 104, 0.12);
+  color: var(--warning);
+}
+.install-overwrite-banner.no-overwrite {
+  border: 1px solid rgba(106, 181, 126, 0.36);
+  background: rgba(106, 181, 126, 0.1);
+  color: #a8d8b5;
+}
+
+.install-diffs li.is-overwrite {
+  border-color: rgba(226, 186, 104, 0.48);
+  background: rgba(226, 186, 104, 0.06);
+}
+.install-diff-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.install-diff-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.content-kind-badge {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.45;
+  border: 1px solid var(--border);
+}
+.content-kind-badge[data-kind="worldbook"] {
+  color: #6fd3e6;
+  background: rgba(74, 188, 212, 0.13);
+  border-color: rgba(74, 188, 212, 0.36);
+}
+.content-kind-badge[data-kind="regex"] {
+  color: #c8a2f8;
+  background: rgba(176, 124, 240, 0.14);
+  border-color: rgba(176, 124, 240, 0.38);
+}
+.content-kind-badge[data-kind="start"] {
+  color: #f0be67;
+  background: rgba(235, 180, 76, 0.14);
+  border-color: rgba(235, 180, 76, 0.38);
+}
+.install-diff-op {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1.45;
+}
+.install-diff-op[data-op="add"] {
+  color: #9dd4ad;
+  background: rgba(106, 181, 126, 0.14);
+  border: 1px solid rgba(106, 181, 126, 0.35);
+}
+.install-diff-op[data-op="overwrite"] {
+  color: var(--warning);
+  background: rgba(226, 186, 104, 0.14);
+  border: 1px solid rgba(226, 186, 104, 0.42);
+}
+.install-diff-op[data-op="remove"] {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+}
+.install-diff-details {
+  margin-top: 8px;
+}
+.install-diff-details summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  user-select: none;
+}
+.install-diff-details summary:hover {
+  color: var(--text);
+}
+.install-diff-details[open] .install-diff-columns {
+  margin-top: 8px;
+}
+
+.install-success-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  padding: 36px 16px 28px;
+  animation: cw-install-fade-up 0.28s ease-out both;
+}
+.install-success-emblem {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  margin-bottom: 4px;
+}
+.install-success-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(106, 181, 126, 0.36) 0%, rgba(106, 181, 126, 0) 70%);
+  animation: cw-install-glow 0.75s ease-out both;
+}
+.install-success-svg {
+  position: relative;
+  width: 64px;
+  height: 64px;
+}
+.install-success-circle {
+  stroke: #79cc8e;
+  stroke-dasharray: 176;
+  stroke-dashoffset: 176;
+  transform-origin: center;
+  transform: rotate(-90deg);
+  animation: cw-install-circle 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.install-success-check {
+  stroke: #a8e6b8;
+  stroke-dasharray: 42;
+  stroke-dashoffset: 42;
+  animation: cw-install-check 0.3s cubic-bezier(0.22, 1, 0.36, 1) 0.26s forwards;
+}
+.install-success-title {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.install-success-subtitle {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-compact);
+}
+
+@keyframes cw-install-circle {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes cw-install-check {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes cw-install-glow {
+  0% {
+    transform: scale(0.55);
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+@keyframes cw-install-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.batch-dialog {
+  width: min(720px, calc(100vw - 24px));
+  max-width: 720px;
+}
+.batch-select-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-compact);
+}
+.batch-select-actions {
+  display: flex;
+  gap: 6px;
+}
+.batch-item-list,
+.batch-outcome-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 300px;
+  overflow-y: auto;
+}
+.batch-item-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  font-size: var(--fs-compact);
+}
+.batch-item-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  min-width: 0;
+}
+.batch-item-check input {
+  accent-color: var(--accent);
+}
+.batch-item-title {
+  color: var(--text);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.batch-item-meta {
+  color: var(--dim);
+  font-size: var(--fs-xs);
+}
+.batch-progress-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.batch-progress-text {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-compact);
+  font-weight: 500;
+}
+.batch-progress-bar {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.batch-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.22s ease;
+}
+.batch-summary-banner {
+  padding: 10px 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: var(--fs-compact);
+  font-weight: 500;
+}
+.batch-outcome-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  font-size: var(--fs-compact);
+}
+.batch-outcome-row[data-status="failed"] {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+}
+.batch-outcome-badge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.batch-outcome-badge[data-status="succeeded"] {
+  color: #9dd4ad;
+  background: rgba(106, 181, 126, 0.14);
+  border: 1px solid rgba(106, 181, 126, 0.35);
+}
+.batch-outcome-badge[data-status="skipped"] {
+  color: var(--warning);
+  background: rgba(226, 186, 104, 0.14);
+  border: 1px solid rgba(226, 186, 104, 0.42);
+}
+.batch-outcome-badge[data-status="failed"] {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+}
+.batch-outcome-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.batch-outcome-title {
+  color: var(--text);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.batch-outcome-detail {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .install-success-stage,
+  .install-success-glow,
+  .install-success-circle,
+  .install-success-check {
+    animation: none;
+  }
+  .install-success-circle,
+  .install-success-check {
+    stroke-dashoffset: 0;
+  }
+  .install-success-glow {
+    opacity: 0.45;
+  }
+  .batch-progress-fill {
+    transition: none;
+  }
+}
