@@ -38,6 +38,7 @@ async function sha256Hex(value: string): Promise<string> {
 }
 const CALLBACK_PATH = "/api/v1/auth/callback";
 const FLOW_TTL_MS = 10 * 60 * 1000;
+const DEVICE_FLOW_TTL_MS = 2 * 60 * 1000;
 const DISCORD_API = "https://discord.com/api";
 
 function randomToken(bytes = 32): string {
@@ -164,17 +165,6 @@ function allBindingValues(c: { req: { header: (name: string) => string | undefin
   const headerBinding = c.req.header("x-oauth-binding")?.trim();
   if (headerBinding) values.push(headerBinding);
   return values;
-}
-
-async function bindingMatches(
-  c: { req: { header: (name: string) => string | undefined } },
-  flow: AuthFlowRow,
-): Promise<boolean> {
-  if (!flow.browser_binding_hash) return false;
-  for (const value of allBindingCookieValues(c)) {
-    if ((await sha256Hex(value)) === flow.browser_binding_hash) return true;
-  }
-  return false;
 }
 
 function setBindingCookies(
@@ -524,15 +514,16 @@ authRoutes.post("/flows", async (c) => {
   const deviceCode = parsed.data.mode === "device" ? randomToken(32) : null;
   const binding = randomToken(32);
   const state = await deriveFlowState(id, verifier, binding);
-  const expiresAt = new Date(Date.now() + FLOW_TTL_MS).toISOString();
-  const flowOrigin = parsed.data.mode === "embed" && parsed.data.hostOrigin ? parsed.data.hostOrigin : publicOrigin(c);
+  const expiresAt = new Date(
+    Date.now() + (parsed.data.mode === "device" ? DEVICE_FLOW_TTL_MS : FLOW_TTL_MS),
+  ).toISOString();
   await dataClient(c.executionCtx).identityCreateFlow({
     id,
     state,
     verifier,
     codeChallenge: parsed.data.codeChallenge ?? null,
     redeemHash: deviceCode ? await sha256Hex(deviceCode) : null,
-    origin: flowOrigin,
+    origin: publicOrigin(c),
     mode: parsed.data.mode,
     expiresAt,
     browserBindingHash: await sha256Hex(binding),
@@ -635,9 +626,6 @@ authRoutes.get("/callback", async (c) => {
   const oauthError = c.req.query("error");
   const flow = state ? await dataClient(c.executionCtx).identityFlowByState(state) : null;
   if (!flow) return htmlResponse(errorHtml("登录状态无效或已过期。"), 400);
-  if (flow.mode === "device" && !(await bindingMatches(c, flow))) {
-    return htmlResponse(errorHtml("登录状态无效或已过期。"), 400);
-  }
   if (oauthError) {
     const message = "Discord 未完成授权。";
     await dataClient(c.executionCtx).identityFlowError(flow.id, message);

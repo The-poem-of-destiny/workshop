@@ -148,18 +148,6 @@ export type AuthFlowMode = z.infer<typeof authFlowModeSchema>;
 export const authFlowCreateSchema = z.object({
   mode: authFlowModeSchema,
   codeChallenge: z.string().min(43).max(128).optional(),
-  hostOrigin: z
-    .string()
-    .max(256)
-    .refine((value) => {
-      try {
-        const parsed = new URL(value);
-        return (parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.origin === value;
-      } catch {
-        return false;
-      }
-    })
-    .optional(),
 });
 
 export const authFlowResponseSchema = z.object({

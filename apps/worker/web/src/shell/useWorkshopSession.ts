@@ -17,176 +17,6 @@ function isGuildAdmissionError(message: string): boolean {
   return message.includes("不在允许的 Discord 服务器中") || message.includes("缺少允许的 Discord 身份组");
 }
 
-const VERIFY_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
-function resolveEmbedHostOrigin(): string | null {
-  try {
-    const url = new URL(document.referrer || new URLSearchParams(location.search).get("hostOrigin") || "");
-    return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
-  } catch {
-    return null;
-  }
-}
-
-function randomPkceVerifier(): string {
-  const bytes = new Uint8Array(48);
-  crypto.getRandomValues(bytes);
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-}
-
-async function sha256Base64Url(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  let binary = "";
-  for (const byte of new Uint8Array(digest)) binary += String.fromCharCode(byte);
-  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-}
-
-function requestHostOAuthPopup(hostOrigin: string, url: string, state: string, signal: AbortSignal): Promise<boolean> {
-  if (window.parent === window) return Promise.resolve(false);
-  const requestId = Array.from(crypto.getRandomValues(new Uint32Array(4)), (word) =>
-    word.toString(16).padStart(8, "0"),
-  ).join("");
-  return new Promise<boolean>((resolve) => {
-    let settled = false;
-    const finish = (opened: boolean): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      window.removeEventListener("message", onAck);
-      signal.removeEventListener("abort", onAbort);
-      resolve(opened);
-    };
-    const onAbort = (): void => finish(false);
-    const onAck = (event: MessageEvent): void => {
-      if (event.origin !== hostOrigin || !event.data || typeof event.data !== "object") return;
-      const data = event.data as { type?: unknown; requestId?: unknown; ok?: unknown; result?: { opened?: unknown } };
-      if (data.type !== "cw:open-oauth-result" || data.requestId !== requestId) return;
-      finish(Boolean(data.ok && data.result?.opened));
-    };
-    const timer = window.setTimeout(() => finish(false), 1500);
-    window.addEventListener("message", onAck);
-    signal.addEventListener("abort", onAbort, { once: true });
-    try {
-      window.parent.postMessage({ type: "cw:open-oauth", requestId, url, state }, hostOrigin);
-    } catch {
-      finish(false);
-    }
-  });
-}
-
-async function tryHostDirectEmbedOAuth({
-  controller,
-  loginController,
-  setLoginFallback,
-  setNotice,
-  setError,
-  onSuccess,
-  onFailure,
-}: {
-  controller: AbortController;
-  loginController: MutableRefObject<AbortController | null>;
-  setLoginFallback: (url: string | null) => void;
-  setNotice: Feedback["setNotice"];
-  setError: Feedback["setError"];
-  onSuccess: (token: string, notify: boolean) => Promise<void>;
-  onFailure: (message: string, hasExplicitInvite?: boolean) => void;
-}): Promise<boolean> {
-  const hostOrigin = resolveEmbedHostOrigin();
-  if (!hostOrigin || window.parent === window || !globalThis.crypto?.subtle) return false;
-
-  const verifier = randomPkceVerifier();
-  const codeChallenge = await sha256Base64Url(verifier);
-  const { flow, binding } = await api.createAuthFlow("embed", { codeChallenge, hostOrigin });
-  if (controller.signal.aborted) return true;
-
-  const embedListener = new AbortController();
-  const abortEmbed = (): void => embedListener.abort();
-  controller.signal.addEventListener("abort", abortEmbed, { once: true });
-  const onResult = (event: MessageEvent): void => {
-    if (event.origin !== hostOrigin || embedListener.signal.aborted || controller.signal.aborted) return;
-    const data: {
-      type?: unknown;
-      resultType?: unknown;
-      state?: unknown;
-      code?: unknown;
-      flowId?: unknown;
-      error?: unknown;
-      inviteUrl?: unknown;
-    } = event.data ?? {};
-    if (data.type !== "cw:oauth-result" || data.state !== flow.state) return;
-    if (data.resultType === "oauth-error" && typeof data.error === "string") {
-      controller.abort();
-      if (loginController.current === controller) loginController.current = null;
-      setLoginFallback(null);
-      onFailure(formatUserError(data.error), typeof data.inviteUrl === "string" && data.inviteUrl.length > 0);
-      return;
-    }
-    if (data.resultType !== "oauth-code" || typeof data.code !== "string") return;
-    embedListener.abort();
-    const code = data.code;
-    void api
-      .redeemEmbedFlow(flow.id, code, verifier, binding)
-      .then((session) => {
-        if (controller.signal.aborted) return;
-        controller.abort();
-        if (loginController.current === controller) loginController.current = null;
-        return onSuccess(session.token, true);
-      })
-      .catch((reason) => {
-        if (!controller.signal.aborted) setError(formatUserError(reason));
-      });
-  };
-  window.addEventListener("message", onResult, { signal: embedListener.signal });
-
-  const opened = await requestHostOAuthPopup(hostOrigin, flow.url, flow.state, controller.signal);
-  if (controller.signal.aborted) return true;
-  if (!opened) {
-    embedListener.abort();
-    controller.signal.removeEventListener("abort", abortEmbed);
-    return false;
-  }
-  setNotice("请在打开的 Discord 窗口中完成授权，本页会自动登录。");
-  return true;
-}
-
-function authFlowLaunchPath(flowId: string, binding?: string | null): string {
-  const base = `/api/v1/auth/flows/${encodeURIComponent(flowId)}/launch`;
-  return binding ? `${base}#binding=${encodeURIComponent(binding)}` : base;
-}
-
-async function deriveLaunchVerifyCode(flowId: string, binding: string | null): Promise<string | null> {
-  if (!binding || !globalThis.crypto?.subtle) return null;
-  try {
-    const digest = await globalThis.crypto.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode(`cw-oauth-code-v1:${flowId}:${binding}`),
-    );
-    const bytes = new Uint8Array(digest);
-    let out = "";
-    for (let i = 0; i < 6; i++) out += VERIFY_CODE_ALPHABET[bytes[i]! % VERIFY_CODE_ALPHABET.length];
-    return `${out.slice(0, 3)}-${out.slice(3)}`;
-  } catch {
-    return null;
-  }
-}
-
-function registerLaunchBindListener(flowId: string, binding: string | null, signal: AbortSignal): void {
-  if (!binding) return;
-  const onLaunchMessage = (event: MessageEvent): void => {
-    if (event.origin !== location.origin || signal.aborted) return;
-    if (!event.data || typeof event.data !== "object") return;
-    const data = event.data as { type?: unknown; flowId?: unknown };
-    if (data.type !== "cw:oauth-launch-ready" || data.flowId !== flowId) return;
-    (event.source as WindowProxy | null)?.postMessage(
-      { type: "cw:oauth-launch-bind", flowId, binding },
-      location.origin,
-    );
-  };
-  window.addEventListener("message", onLaunchMessage, { signal });
-}
-
 function waitForDevicePoll(signal: AbortSignal, delay: number): Promise<void> {
   return new Promise<void>((resolve) => {
     let timer: number | undefined;
@@ -272,7 +102,7 @@ async function runDeviceFlowPolling({
   onFailure: (message: string, hasExplicitInvite?: boolean) => void;
 }): Promise<void> {
   const startedAt = Date.now();
-  const deadline = startedAt + 10 * 60 * 1000;
+  const deadline = startedAt + 2 * 60 * 1000;
   const timeout = setTimeout(() => {
     if (!controller.signal.aborted) {
       controller.abort();
@@ -361,14 +191,8 @@ async function executeOAuthFlow({
 
     const { flow: deviceFlow, binding: deviceBinding } = await api.createAuthFlow("device");
     if (controller.signal.aborted || !deviceFlow.deviceCode) return;
-    registerLaunchBindListener(deviceFlow.id, deviceBinding, controller.signal);
-    const verifyCode = await deriveLaunchVerifyCode(deviceFlow.id, deviceBinding);
-    setLoginFallback(authFlowLaunchPath(deviceFlow.id, deviceBinding));
-    setNotice(
-      verifyCode
-        ? `请在打开的新页面核对确认码 ${verifyCode} 并完成 Discord 登录，本页会自动继续。`
-        : "请在打开的新页面完成 Discord 登录，本页会自动继续。",
-    );
+    setLoginFallback(deviceFlow.url);
+    setNotice("请在打开的新页面完成 Discord 登录，本页会自动继续。");
     await runDeviceFlowPolling({
       flowId: deviceFlow.id,
       deviceCode: deviceFlow.deviceCode,
@@ -383,17 +207,6 @@ async function executeOAuthFlow({
     });
     return;
   }
-
-  const directStarted = await tryHostDirectEmbedOAuth({
-    controller,
-    loginController,
-    setLoginFallback,
-    setNotice,
-    setError,
-    onSuccess,
-    onFailure,
-  });
-  if (directStarted) return;
 
   const popup = window.open("", "cw-discord-login", "width=520,height=720");
   let created: { flow: Awaited<ReturnType<typeof api.createAuthFlow>>["flow"]; binding: string | null };
@@ -412,31 +225,20 @@ async function executeOAuthFlow({
     } catch {}
     return;
   }
-  registerLaunchBindListener(flow.id, binding, controller.signal);
-  const launchUrl = authFlowLaunchPath(flow.id, binding);
-  const verifyCode = await deriveLaunchVerifyCode(flow.id, binding);
   let opened = false;
   if (popup && !popup.closed) {
     try {
-      popup.location.replace(launchUrl);
+      popup.location.replace(flow.url);
       opened = true;
     } catch {
       opened = false;
     }
   }
   if (opened) {
-    setNotice(
-      verifyCode
-        ? `请在打开的新页面完成 Discord 登录（如需核对确认码，请确认显示为 ${verifyCode}），本页会自动继续。`
-        : "请在打开的新页面完成 Discord 登录，本页会自动继续。",
-    );
+    setNotice("请在打开的 Discord 页面完成授权，本页会自动登录。");
   } else {
-    setLoginFallback(launchUrl);
-    setNotice(
-      verifyCode
-        ? `请点击下方链接打开登录页，核对确认码 ${verifyCode} 后完成 Discord 登录，本页会自动继续。`
-        : "请在打开的新页面完成 Discord 登录，本页会自动继续。",
-    );
+    setLoginFallback(flow.url);
+    setNotice("请点击下方链接前往 Discord 授权登录，本页会自动继续。");
   }
   await runDeviceFlowPolling({
     flowId: flow.id,
