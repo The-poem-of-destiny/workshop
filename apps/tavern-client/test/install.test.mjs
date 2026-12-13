@@ -255,7 +255,7 @@ test("conflicting legacy identity prevents conversion without modifying the book
   assert.ok(scan.ambiguous.some((item) => item.location.startsWith("A /")));
   await assert.rejects(
     h.manager.preview({ action: "migrate", instanceId: "legacy:legacy:book:A", targetWorldbook: "B" }),
-    /存疑/,
+    /冲突或损坏/,
   );
   assert.equal(h.state.writes, 0);
   assert.deepEqual(h.state.books, before);
@@ -273,7 +273,10 @@ test("duplicate legacy entry identities cannot be claimed or rewritten", async (
   const scan = await h.manager.scan();
   assert.equal(scan.instances.length, 0);
   assert.ok(scan.ambiguous.length);
-  await assert.rejects(h.manager.preview({ action: "uninstall", instanceId: "legacy:p:book:A" }), /存疑/);
+  await assert.rejects(
+    h.manager.preview({ action: "uninstall", instanceId: "legacy:p:book:A" }),
+    /找不到对应的已装记录/,
+  );
   assert.equal(h.state.writes, 0);
 });
 
@@ -344,7 +347,7 @@ test("failed regex write reports partial installation without rolling back world
   h.state.beforeUpdate = () => {
     h.state.regex[0].replace_string = "external edit before regex write";
   };
-  await assert.rejects(h.manager.confirm(preview.previewId), /局部写入.*重新扫描/);
+  await assert.rejects(h.manager.confirm(preview.previewId), /部分条目可能已修改.*重新扫描/);
   assert.equal(
     contentBody(entries(h.state.books.A).find((row) => row.name === "[工坊][DLC][其他][未命名项目]Entry")),
     "2",
@@ -368,7 +371,7 @@ test("an intent cannot replace another project's instance or turn uninstall into
       project: { id: "foreign", version: "2" },
       files: files("wrong project"),
     }),
-    /项目与实例不匹配/,
+    /所选项目与已装记录不匹配/,
   );
   await assert.rejects(h.manager.preview({ action: "uninstall", instanceId: id, bindWorldbook: true }), /卸载不能/);
   assert.deepEqual(h.state, before);
@@ -406,8 +409,8 @@ test("copied legacy instance stamps at an unregistered location do not authorize
   const before = clone(h.state.books);
   const writes = h.state.writes;
   const scan = await h.manager.scan();
-  assert.ok(scan.ambiguous.some((item) => item.reason.includes("非登记位置")));
-  await assert.rejects(h.manager.preview({ action: "uninstall", instanceId: id }), /存疑/);
+  assert.ok(scan.ambiguous.some((item) => item.reason.includes("其他位置")));
+  await assert.rejects(h.manager.preview({ action: "uninstall", instanceId: id }), /找不到对应的已装记录/);
   assert.equal(h.state.writes, writes);
   assert.deepEqual(h.state.books, before);
 });
@@ -444,7 +447,7 @@ test("official entries remain untouched; workshop markers require identity and i
         files: files("1"),
         targetWorldbook: "A",
       }),
-      /身份存疑/,
+      /冲突或损坏/,
     );
   }
 });
@@ -1134,7 +1137,7 @@ test("start-pack slot normalizes cw:<projectId> + [工坊] name, isolates user/t
       project: { id: "start-mod", version: "2" },
       files: { start: startPackJson("v2") },
     }),
-    /已安装此项目的开局设定/,
+    /已安装此作品的开局设定/,
   );
 
   // 2. Local edit inside dp_content.external["cw:start-mod"] is detected as localChanged and surfaced in playerChanges on update.
@@ -1228,7 +1231,7 @@ test("start-pack slot normalizes cw:<projectId> + [工坊] name, isolates user/t
       project: { id: "another-start", version: "1" },
       files: { start: startPackJson("v1") },
     }),
-    /身份存疑/,
+    /冲突或损坏/,
   );
   // Pure worldbook-only install to book A remains unaffected by character ambiguity.
   const wbOnly = await h.manager.preview({

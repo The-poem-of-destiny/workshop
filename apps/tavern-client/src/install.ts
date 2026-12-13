@@ -128,7 +128,7 @@ export function createInstallManager(host: InstallHost) {
       }
       return { converted, skipped };
     } catch (error) {
-      throw new Error(`转换失败，宿主可能已局部写入；请重新扫描并核对。${String(error)}`);
+      throw new Error(`转换中途出错，部分条目可能已修改，请重新扫描检查。${String(error)}`);
     } finally {
       busy = false;
     }

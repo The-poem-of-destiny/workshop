@@ -101,7 +101,7 @@ function legacyRegexAssignments(
       if (!String(row.content ?? "").startsWith(MANIFEST)) continue;
       try {
         const manifest: unknown = JSON.parse(String(row.content).slice(MANIFEST.length));
-        if (!isRow(manifest)) throw new Error("角色正则记录格式错误");
+        if (!isRow(manifest)) throw new Error("角色卡正则记录格式错误");
         if (manifest.characterAvatar !== character) continue;
         if (
           row.enabled !== false ||
@@ -110,11 +110,11 @@ function legacyRegexAssignments(
           manifest.pending.length ||
           !Array.isArray(manifest.projects)
         )
-          throw new Error("角色正则记录启用、损坏或写入未完成");
+          throw new Error("角色卡正则记录异常或写入未完成");
         for (const record of manifest.projects) parseRecord(record);
       } catch (error) {
         suspect(name, String(error), { book: name });
-        suspect(`角色:${character}`, "主世界书中的角色正则归属记录不可靠", { character: true });
+        suspect(`角色:${character}`, "主世界书中的角色卡正则记录不可靠", { character: true });
       }
     }
   const recordRows = new Set<Row>();
@@ -201,7 +201,7 @@ function discoverStart(
         record.baseline.start != null,
     );
     if (startRecords.length > 1) {
-      suspect(`角色:${character} / ${key}`, "同一角色存在多个开局设定归属记录", { character: true });
+      suspect(`角色:${character} / ${key}`, "同一角色卡存在多个开局设定安装记录", { character: true });
       continue;
     }
     const charRecords: [string, RecordSet][] = recordEntries.filter(
@@ -236,7 +236,7 @@ function discoverStart(
     }
     if (group.instance.projectId !== projectId || group.start !== null) {
       group.invalid = true;
-      suspect(`角色:${character} / ${key}`, "开局设定实例归属冲突", { character: true });
+      suspect(`角色:${character} / ${key}`, "开局设定安装记录冲突", { character: true });
     }
     group.start = parsed.value;
     group.instance.location.character = character;
@@ -288,18 +288,16 @@ function finalizeGroups(
     if (records[id]?.pending) {
       group.invalid = true;
       if (group.instance.location.worldbook) {
-        health.suspect(
-          group.instance.location.worldbook,
-          "安装操作中断，持久归属记录尚未验收；请手动卸载所属内容后重新下载",
-          { book: group.instance.location.worldbook },
-        );
+        health.suspect(group.instance.location.worldbook, "上次安装中途中断，请手动移除相关条目后重新安装", {
+          book: group.instance.location.worldbook,
+        });
       }
       if (group.instance.location.character) {
         health.suspect(
           `角色:${character}`,
           group.instance.location.worldbook
             ? "存在未完成的角色内容安装记录"
-            : "安装操作中断，持久归属记录尚未验收；请手动卸载所属内容后重新下载",
+            : "上次安装中途中断，请手动移除相关条目后重新安装",
           { character: true },
         );
       }
@@ -353,7 +351,7 @@ function instanceAssembler(
         record.instance.location.worldbook === location.worldbook,
     );
     if (!id.instanceId && matchingRecords.length > 1)
-      suspect(location.worldbook!, "项目存在多个归属记录", { book: location.worldbook! });
+      suspect(location.worldbook!, "作品存在多份安装记录", { book: location.worldbook! });
     const source: "native" | "legacy" = id.format ?? (id.instanceId ? "native" : "legacy");
     const instanceId = resolveInstanceId(id, source, kind, location, matchingRecords);
     let group = groups.get(instanceId);
@@ -386,7 +384,7 @@ function instanceAssembler(
         group.invalid = true;
         suspect(
           location.worldbook ?? `角色:${character}`,
-          "实例标记被复制到非登记位置",
+          "安装标记被复制到了其他位置",
           location.worldbook ? { book: location.worldbook } : { character: true },
         );
       }
@@ -406,7 +404,7 @@ function instanceAssembler(
       group.invalid = true;
       suspect(
         location.worldbook ?? `角色:${character}`,
-        "实例身份、版本或条目身份冲突",
+        "安装记录、版本或条目信息存在冲突",
         location.worldbook ? { book: location.worldbook } : { character: true },
       );
     }
@@ -486,7 +484,7 @@ export function discover(snapshot: Snapshot): Discovery {
       group.invalid = true;
       const other = groups.get(previous);
       if (other) other.invalid = true;
-      suspect(name, "同一世界书中存在重复项目实例", { book: name });
+      suspect(name, "同一世界书中存在重复安装的作品", { book: name });
     } else bookProjects.set(key, id);
   }
   const clearedPending = finalizeGroups(snapshot, groups, { ambiguousBooks, ambiguousCharacter, suspect });

@@ -112,13 +112,13 @@ function incoming(host: InstallHost, intent: InstallIntent, old: Group | null | 
 }
 
 function validateIntent(intent: InstallIntent, snapshot: Snapshot, old: Group | null | undefined) {
-  if (intent.action !== "install" && (!old || old.invalid)) throw new Error("目标实例不存在或身份存疑，请重新扫描");
-  if (intent.action !== "install" && !intent.instanceId) throw new Error("必须指定实例");
+  if (intent.action !== "install" && (!old || old.invalid)) throw new Error("找不到对应的已装记录，请重新扫描");
+  if (intent.action !== "install" && !intent.instanceId) throw new Error("缺少对应的已装记录");
   if (old?.instance.location.character && old.instance.location.character !== snapshot.character)
-    throw new Error("当前角色不匹配");
-  if (intent.action === "install" && intent.instanceId) throw new Error("新建安装不能指定已有实例");
+    throw new Error("当前打开的角色卡与已装记录不匹配");
+  if (intent.action === "install" && intent.instanceId) throw new Error("新安装不能指定已有安装记录");
   if (!["install", "update", "uninstall", "migrate"].includes(intent.action)) throw new Error("未知安装操作");
-  if (snapshot.failures.some((f) => f.location.startsWith("角色:"))) throw new Error("角色正则扫描失败");
+  if (snapshot.failures.some((f) => f.location.startsWith("角色:"))) throw new Error("当前角色卡正则扫描失败");
   const project = intent.project;
   if (
     ["install", "update"].includes(intent.action) &&
@@ -128,7 +128,7 @@ function validateIntent(intent: InstallIntent, snapshot: Snapshot, old: Group | 
       (!intent.files.worldbook && !intent.files.regex && !intent.files.start))
   )
     throw new Error("安装数据不完整");
-  if (old && project && old.instance.projectId !== project.id) throw new Error("项目与实例不匹配");
+  if (old && project && old.instance.projectId !== project.id) throw new Error("所选项目与已装记录不匹配");
   if (
     intent.action === "uninstall" &&
     (intent.targetWorldbook || intent.createWorldbook || intent.bindWorldbook || intent.files || intent.project)
@@ -261,7 +261,7 @@ function validateTarget(
 ) {
   const usesCharacter = Boolean(intent.files?.regex || intent.files?.start);
   if (intent.files?.worldbook && !target.worldbook) throw new Error("请选择或新建世界书");
-  if (usesCharacter && !snapshot.character) throw new Error("无法确认当前角色身份");
+  if (usesCharacter && !snapshot.character) throw new Error("未检测到当前角色卡，请先进入角色卡聊天");
   if (target.worldbook && !snapshot.names.includes(target.worldbook) && !intent.createWorldbook)
     throw new Error("目标世界书不存在");
   if (target.worldbook && snapshot.failures.some((f) => f.location === target.worldbook))
@@ -277,7 +277,7 @@ function validateTarget(
     manifestBooks.some((name) => found.ambiguousBooks.has(name)) ||
     ((old?.instance.location.character || usesCharacter) && found.ambiguousCharacter)
   )
-    throw new Error("操作位置含身份存疑内容，请先手动卸载并重新下载");
+    throw new Error("操作位置存在冲突或损坏的条目，请先手动移除后重新安装");
 }
 
 export function plannedBookRows(
@@ -398,7 +398,7 @@ export async function preparePlan(
         i.location.worldbook === target.worldbook,
     )
   )
-    throw new Error("目标世界书已包含此项目实例");
+    throw new Error("目标世界书已安装过此作品");
   if (
     start &&
     found.scan.instances.some(
@@ -406,7 +406,7 @@ export async function preparePlan(
         i.instanceId !== instanceId && i.projectId === (project?.id ?? old?.instance.projectId) && i.startCount > 0,
     )
   )
-    throw new Error("当前角色已安装此项目的开局设定，请直接更新现有实例");
+    throw new Error("当前角色卡已安装此作品的开局设定，请直接更新");
   if (book.length && target.worldbook) {
     const targetRows = snapshot.books.get(target.worldbook) ?? [];
     const maxUid = Math.max(

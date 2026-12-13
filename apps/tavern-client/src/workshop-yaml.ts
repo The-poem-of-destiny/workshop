@@ -96,13 +96,13 @@ export function isIndex(row: Row) {
 }
 export function readIndex(rows: Row[]): IndexProject[] {
   const indices = rows.filter(isIndex);
-  if (indices.length > 1) throw new Error("世界书包含多个工坊注册表");
+  if (indices.length > 1) throw new Error("世界书包含多份工坊安装记录");
   if (!indices.length) return [];
   const block = documentFor(String(indices[0]!.content ?? ""), "workshop_index");
   const index = (block?.doc.toJS() as Record<string, unknown> | undefined)?.workshop_index as
     | { version?: unknown; projects?: unknown }
     | undefined;
-  if (!index || index.version !== 1 || !Array.isArray(index.projects)) throw new Error("工坊注册表损坏");
+  if (!index || index.version !== 1 || !Array.isArray(index.projects)) throw new Error("工坊安装记录损坏");
   const ids = new Set<string>();
   for (const item of index.projects) {
     if (
@@ -114,7 +114,7 @@ export function readIndex(rows: Row[]): IndexProject[] {
       !item.version_id ||
       ids.has(item.project_id)
     )
-      throw new Error("工坊注册表项目身份冲突");
+      throw new Error("工坊安装记录存在冲突");
     ids.add(item.project_id);
   }
   return index.projects as IndexProject[];
