@@ -333,6 +333,7 @@ export async function runAuthorCollectionCheck(ctx) {
 
     await page.getByRole("button", { name: /命定之诗与黄昏之歌/ }).click();
     await page.getByRole("searchbox", { name: "搜索" }).fill("E2E Pending");
+    await page.getByRole("searchbox", { name: "搜索" }).press("Enter");
     await page.locator(".card", { hasText: "E2E Pending" }).first().locator(".card-title").click();
     const detail = page.getByRole("dialog", { name: "E2E Pending", exact: true });
     await detail.waitFor({ state: "visible" });
