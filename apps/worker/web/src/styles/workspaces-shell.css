@@ -229,7 +229,7 @@ button.workspace-primary,
 }
 .workspace-project-list {
   display: grid;
-  gap: 8px;
+  gap: 10px;
 }
 .task-workspace-header-actions {
   display: flex;
@@ -245,7 +245,7 @@ button.workspace-primary,
   min-height: 36px;
   padding: 0 13px;
   border: 1px solid var(--border-strong);
-  border-radius: 7px;
+  border-radius: 6px;
   background: rgba(255, 255, 255, 0.04);
   color: var(--text);
   font-size: var(--fs-compact);
@@ -268,15 +268,18 @@ button.workspace-primary,
   grid-template-columns: 96px minmax(0, 1fr) auto;
   width: 100%;
   align-items: center;
-  gap: 14px;
-  padding: 10px 14px;
+  gap: 14px 16px;
+  padding: 14px 16px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: 10px;
   background: var(--surface);
   text-align: left;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
 }
 .project-row.workspace-project-row:hover {
-  border-color: rgba(207, 169, 110, 0.42);
+  border-color: var(--border-strong);
   background: var(--surface-raised);
 }
 .workspace-row-thumb {
@@ -422,8 +425,8 @@ button.workspace-primary,
   grid-template-columns: 148px minmax(0, 1fr) auto;
   min-width: 0;
   align-items: start;
-  gap: 14px 18px;
-  padding: 18px 0;
+  gap: 14px 16px;
+  padding: 16px 0;
   border-bottom: 1px solid var(--border);
 }
 .workspace-subscriptions .subscription-cover {
@@ -508,6 +511,7 @@ button.workspace-primary,
   display: flex;
   flex: none;
   flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 8px;
 }

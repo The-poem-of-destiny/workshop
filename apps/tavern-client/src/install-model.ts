@@ -204,7 +204,10 @@ export function identity(row: Row): Identity | null {
   };
 }
 export function regexIdentity(row: Row): Identity | null {
-  if (row.extensions?.cw_instance_id) return identity({ extensions: row.extensions });
+  if (row.extensions?.cw_instance_id) {
+    const id = identity({ extensions: row.extensions });
+    return id ? { ...id, format: "native" } : null;
+  }
   const match = /^creative_workshop:([^:]+):v1:([^:]+):([^:]*)$/.exec(String(row.id ?? ""));
   if (match && match[3]) {
     const decode = (v: string) => v.replace(/%3A/gi, ":").replace(/%25/gi, "%");

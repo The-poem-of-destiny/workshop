@@ -33,18 +33,44 @@ const actionLabels: Record<InstallIntent["action"], string> = {
   migrate: "迁移",
 };
 
+const actionSubtitles: Record<InstallIntent["action"], string> = {
+  install: "选择要放入的位置并核对改动清单，确认后生效。",
+  update: "核对本次更新变动后即可更新。",
+  uninstall: "确认从以下位置移除本项目条目，不会影响其他项目。",
+  migrate: "选择新的目标世界书并核对变动后执行迁移。",
+};
+
+function formatSuccessSubtitle(action: InstallIntent["action"], projectTitle: string): string {
+  switch (action) {
+    case "uninstall":
+      return `「${projectTitle}」已从 SillyTavern 移除。`;
+    case "update":
+      return `「${projectTitle}」已更新到 SillyTavern。`;
+    case "migrate":
+      return `「${projectTitle}」已迁移到新世界书。`;
+    case "install":
+      return `「${projectTitle}」已安装到 SillyTavern。`;
+  }
+}
+
 const kindLabels: Record<InstallDiff["kind"], string> = {
   worldbook: "世界书",
   regex: "正则",
   start: "开局设定",
 };
 
+function isInternalRegistryDiff(change: InstallDiff): boolean {
+  if (/创意工坊项目注册表|注册表|workshop_index/i.test(change.key)) return true;
+  const title = diffEntryTitle(change, 0);
+  return /创意工坊项目注册表|workshop_index/i.test(title);
+}
+
 function formatLocationLabel(location: InstallLocation | null | undefined): string {
   if (!location) return "以预览结果为准";
   const parts: string[] = [];
   if (location.worldbook) parts.push(`世界书「${location.worldbook}」`);
-  if (location.character) parts.push(`角色「${location.character}」`);
-  return parts.length > 0 ? parts.join(" / ") : "未指定位置";
+  if (location.character) parts.push(`角色卡「${location.character}」`);
+  return parts.length > 0 ? parts.join(" · ") : "未指定位置";
 }
 
 function formatTargetVersionLabel(project: InstallIntent["project"]): string {
@@ -92,7 +118,7 @@ export function InstallDialog(props: InstallDialogProps) {
   ) : null;
 }
 
-function InstallSuccessView({ label, projectTitle }: { label: string; projectTitle: string }) {
+function InstallSuccessView({ label, subtitle }: { label: string; subtitle: string }) {
   return (
     <div className="install-success-stage" role="status" aria-live="polite">
       <div className="install-success-emblem" aria-hidden="true">
@@ -109,13 +135,12 @@ function InstallSuccessView({ label, projectTitle }: { label: string; projectTit
         </svg>
       </div>
       <h3 className="install-success-title">{label}已完成</h3>
-      <p className="install-success-subtitle">「{projectTitle}」已写入 SillyTavern。</p>
+      <p className="install-success-subtitle">{subtitle}</p>
     </div>
   );
 }
 
 function InstallTargetStep({
-  worldbookTarget,
   busy,
   installBlock,
   create,
@@ -127,10 +152,8 @@ function InstallTargetStep({
   isTargetAlreadyBound,
   effectiveBind,
   onBindChange,
-  instance,
   intent,
 }: {
-  worldbookTarget: boolean;
   busy: boolean;
   installBlock: string | null;
   create: boolean;
@@ -142,20 +165,9 @@ function InstallTargetStep({
   isTargetAlreadyBound: boolean;
   effectiveBind: boolean;
   onBindChange: (value: boolean) => void;
-  instance: InstallScan["instances"][number] | undefined;
   intent: InstallIntent;
 }) {
   const trimmedTarget = target.trim();
-  if (!worldbookTarget) {
-    const resolvedChar =
-      instance?.location.character ?? (intent.files?.regex || intent.files?.start ? activeCharacter : null) ?? "无";
-    return (
-      <p>
-        位置：世界书「{instance?.location.worldbook ?? "无"}」 / 角色「{resolvedChar}
-        」。角色正则与开局设定仅作用于当前角色，不能跨角色迁移。
-      </p>
-    );
-  }
   return (
     <fieldset className="install-targets" disabled={busy || Boolean(installBlock)}>
       <legend>目标世界书</legend>
@@ -174,7 +186,7 @@ function InstallTargetStep({
         <select aria-label="目标世界书" value={target} onChange={(event) => onTargetChange(event.target.value)}>
           <option value="">请选择世界书</option>
           {bookGroups.bound.length > 0 ? (
-            <optgroup label="当前角色 / 聊天世界书">
+            <optgroup label="当前角色卡 / 聊天世界书">
               {bookGroups.bound.map((option) => (
                 <option key={option.name} value={option.name}>
                   {option.label}
@@ -204,15 +216,17 @@ function InstallTargetStep({
           onChange={(event) => onBindChange(event.target.checked)}
         />
         <span>
-          将目标世界书绑定到当前角色
-          {activeCharacter ? `「${activeCharacter}」` : "（未选择角色，不可绑定）"}
+          将目标世界书绑定到当前角色卡
+          {activeCharacter ? `「${activeCharacter}」` : "（未选择角色卡，不可绑定）"}
         </span>
       </label>
       {isTargetAlreadyBound ? (
-        <p className="install-bound-note">该世界书已绑定到当前角色「{activeCharacter}」，无需重复绑定。</p>
+        <p className="install-bound-note">该世界书已绑定到当前角色卡「{activeCharacter}」，无需重复绑定。</p>
       ) : null}
       <p className="hint">
-        世界书目标按名称区分；角色正则与开局设定只写入当前角色。迁移将从原位置移除世界书条目并写入新世界书。
+        {intent.action === "migrate"
+          ? "迁移将从原世界书移除本项目条目并写入新世界书；角色卡正则与开局设定保留在当前角色卡，不会跨角色卡迁移。"
+          : "世界书条目将写入所选世界书；如果项目包含正则或开局设定，会自动装入当前角色卡。"}
       </p>
     </fieldset>
   );
@@ -237,15 +251,28 @@ function InstallPreviewStep({
   isTargetAlreadyBound: boolean;
   effectiveBind: boolean;
 }) {
-  const overwriteCount = preview.changes.filter((change) => change.before !== null).length;
-  const addCount = preview.changes.filter((change) => change.before === null).length;
-  const bannerText =
-    overwriteCount > 0
-      ? `本次将覆盖或移除 ${overwriteCount} 项已有内容${preview.playerChanges.length > 0 ? `（含 ${preview.playerChanges.length} 项本地修改）` : ""}，请留意下方高亮项`
+  const visibleChanges = preview.changes.filter((change) => !isInternalRegistryDiff(change));
+  const visiblePlayerChanges =
+    preview.instance?.state === "localChanged"
+      ? preview.playerChanges.filter((change) => !isInternalRegistryDiff(change))
+      : [];
+  const overwriteCount = visibleChanges.filter((change) => change.before !== null).length;
+  const addCount = visibleChanges.filter((change) => change.before === null).length;
+  const isUninstall = intent.action === "uninstall";
+  const bannerText = isUninstall
+    ? visibleChanges.length > 0
+      ? `本次将移除 ${visibleChanges.length} 项内容${visiblePlayerChanges.length > 0 ? `，其中 ${visiblePlayerChanges.length} 项有你的本地修改，卸载后将一并删除` : ""}`
+      : "没有需要移除的条目"
+    : overwriteCount > 0
+      ? `本次将覆盖或移除 ${overwriteCount} 项已有内容${visiblePlayerChanges.length > 0 ? `（含 ${visiblePlayerChanges.length} 项本地修改）` : ""}，请留意下方高亮项`
       : addCount > 0
         ? `无覆盖冲突，仅新增 ${addCount} 项内容`
         : "无条目变更，仅核对绑定设置";
-  const bindText = isTargetAlreadyBound ? "已绑定到当前角色" : effectiveBind ? "绑定到当前角色" : "不新增角色绑定";
+  const bindText = isTargetAlreadyBound
+    ? "已绑定到当前角色卡"
+    : effectiveBind
+      ? "绑定到当前角色卡"
+      : "不新增角色卡绑定";
 
   return (
     <section className="install-preview" aria-label="变更预览">
@@ -258,30 +285,39 @@ function InstallPreviewStep({
       >
         {bannerText}
       </div>
-      {preview.instance ? (
+      {isUninstall ? (
+        <p className="installed-meta">移除位置：{formatLocationLabel(preview.instance?.location ?? preview.target)}</p>
+      ) : intent.action === "migrate" ? (
         <p className="installed-meta">
-          原位置：世界书「{preview.instance.location.worldbook ?? "无"}」 / 角色「
-          {preview.instance.location.character ?? "无"}」 · 原版本：
-          {formatInstalledVersionStatus(preview.instance.version, intent.project)}
+          原位置：{formatLocationLabel(preview.instance?.location)} → 新位置：{formatLocationLabel(preview.target)}
         </p>
-      ) : null}
-      <p className="installed-meta">
-        目标世界书：{preview.target.worldbook ?? "无"} · 目标角色：{preview.target.character ?? "无"}
-        {intent.project ? ` · 目标版本：${formatTargetVersionLabel(intent.project)}` : ""}
-      </p>
+      ) : intent.action === "update" ? (
+        <p className="installed-meta">
+          更新位置：{formatLocationLabel(preview.target)}
+          {preview.instance
+            ? ` · 当前版本：${formatInstalledVersionStatus(preview.instance.version, intent.project)}`
+            : ""}
+          {intent.project ? ` → ${formatTargetVersionLabel(intent.project)}` : ""}
+        </p>
+      ) : (
+        <p className="installed-meta">
+          安装位置：{formatLocationLabel(preview.target)}
+          {intent.project ? ` · 版本：${formatTargetVersionLabel(intent.project)}` : ""}
+        </p>
+      )}
       {worldbookTarget ? (
         <p className="installed-meta">
           {create ? "新建目标世界书" : "写入现有世界书"} · {bindText}
         </p>
       ) : null}
-      {preview.playerChanges.length > 0 ? (
+      {visiblePlayerChanges.length > 0 ? (
         <>
-          <h4>本地差异项（{preview.playerChanges.length} 项）</h4>
-          <DiffList changes={preview.playerChanges} empty="未发现本地修改。" />
+          <h4>你本地修改过的内容（{visiblePlayerChanges.length} 项）</h4>
+          <DiffList changes={visiblePlayerChanges} empty="未发现本地修改。" />
         </>
       ) : null}
-      <h4>变更清单（{preview.changes.length} 项）</h4>
-      <DiffList changes={preview.changes} empty="条目无变化，仅核对绑定设置。" />
+      <h4>变更清单（{visibleChanges.length} 项）</h4>
+      <DiffList changes={visibleChanges} empty="条目无变化，仅核对绑定设置。" />
     </section>
   );
 }
@@ -409,7 +445,7 @@ function InstallSession({
       previewId.current = null;
       onClose();
     } catch (reason) {
-      if (active.current) setError(`取消预览失败，尚未确认写入：${formatUserError(reason)}`);
+      if (active.current) setError(`取消失败，本地内容尚未改动：${formatUserError(reason)}`);
     } finally {
       lock.current = false;
       if (active.current) setBusy(false);
@@ -437,7 +473,7 @@ function InstallSession({
     }
   }
   async function revise() {
-    if (stale) {
+    if (stale || !worldbookTarget) {
       await prepare();
       return;
     }
@@ -457,6 +493,15 @@ function InstallSession({
     }
   }
 
+  const prepareRef = useRef(prepare);
+  prepareRef.current = prepare;
+  useEffect(() => {
+    if (worldbookTarget || installBlock) return;
+    void prepareRef.current();
+  }, [worldbookTarget, installBlock]);
+
+  const successSubtitle = formatSuccessSubtitle(intent.action, projectTitle);
+
   return (
     <Dialog
       open
@@ -475,38 +520,36 @@ function InstallSession({
       >
         <DialogHeader className="install-dialog-header">
           <DialogTitle>{completed ? `${label}完成` : `${label}「${projectTitle}」`}</DialogTitle>
-          <DialogDescription>
-            {completed ? `「${projectTitle}」已成功${label}。` : "选择目标位置并核对变更清单，确认后执行写入。"}
-          </DialogDescription>
+          <DialogDescription>{completed ? successSubtitle : actionSubtitles[intent.action]}</DialogDescription>
         </DialogHeader>
         <div className="install-dialog-body">
           {completed ? (
-            <InstallSuccessView label={label} projectTitle={projectTitle} />
+            <InstallSuccessView label={label} subtitle={successSubtitle} />
           ) : (
             <>
-              {intent.instanceId ? (
+              {!preview && intent.instanceId && worldbookTarget ? (
                 <p className="installed-meta">
                   当前位置：{formatLocationLabel(instance?.location)} · 已装版本：
                   {formatInstalledVersionStatus(instance?.version, intent.project)}
                 </p>
               ) : null}
               {!preview ? (
-                <InstallTargetStep
-                  worldbookTarget={worldbookTarget}
-                  busy={busy}
-                  installBlock={installBlock}
-                  create={create}
-                  onCreateChange={setCreate}
-                  target={target}
-                  onTargetChange={setTarget}
-                  bookGroups={bookGroups}
-                  activeCharacter={activeCharacter}
-                  isTargetAlreadyBound={isTargetAlreadyBound}
-                  effectiveBind={effectiveBind}
-                  onBindChange={setBind}
-                  instance={instance}
-                  intent={intent}
-                />
+                worldbookTarget ? (
+                  <InstallTargetStep
+                    busy={busy}
+                    installBlock={installBlock}
+                    create={create}
+                    onCreateChange={setCreate}
+                    target={target}
+                    onTargetChange={setTarget}
+                    bookGroups={bookGroups}
+                    activeCharacter={activeCharacter}
+                    isTargetAlreadyBound={isTargetAlreadyBound}
+                    effectiveBind={effectiveBind}
+                    onBindChange={setBind}
+                    intent={intent}
+                  />
+                ) : null
               ) : (
                 <InstallPreviewStep
                   label={label}
@@ -529,7 +572,7 @@ function InstallSession({
                   {error}
                 </p>
               ) : null}
-              {busy ? <p role="status">正在等待宿主处理，请勿关闭酒馆或切换角色…</p> : null}
+              {busy ? <p role="status">正在处理中，请勿关闭酒馆或切换角色卡…</p> : null}
             </>
           )}
         </div>
@@ -552,15 +595,15 @@ function InstallSession({
                 >
                   {stale ? "重新预览当前状态" : worldbookTarget ? "返回修改目标" : "重新核对"}
                 </Button>
-              ) : (
+              ) : worldbookTarget || error ? (
                 <Button
                   type="button"
                   disabled={busy || Boolean(installBlock) || (worldbookTarget && !trimmedTarget)}
                   onClick={() => void prepare()}
                 >
-                  {label}
+                  {worldbookTarget ? label : "重试"}
                 </Button>
-              )}
+              ) : null}
               {preview ? (
                 <Button type="button" disabled={busy || stale || Boolean(installBlock)} onClick={() => void confirm()}>
                   确认{label}
@@ -639,7 +682,7 @@ function DiffList({ changes, empty }: { changes: InstallDiff[]; empty: string })
               </span>
             </div>
             <details className="install-diff-details">
-              <summary>查看内容差异</summary>
+              <summary>查看改动前后内容</summary>
               <div className="install-diff-columns">
                 <div>
                   <strong>修改前</strong>

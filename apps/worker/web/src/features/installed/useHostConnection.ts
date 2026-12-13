@@ -14,7 +14,7 @@ import { useHostMutations } from "./useHostMutations";
 
 export type { HostContext } from "./hostConnectionStatus";
 
-const MISSING_HOST_ORIGIN_ERROR = "未能识别 SillyTavern 宿主来源，请更新工坊脚本或检查反向代理 Referrer-Policy 设置。";
+const MISSING_HOST_ORIGIN_ERROR = "未能识别 SillyTavern 酒馆来源，请更新工坊脚本或检查反向代理 Referrer-Policy 设置。";
 const HANDSHAKE_TIMEOUT_ERROR = "连接 SillyTavern 超时，请确认酒馆内的工坊脚本正在运行，并从酒馆重新打开工坊。";
 const HOST_ORIGIN_STORAGE_KEY = "cw_embed_host_origin";
 

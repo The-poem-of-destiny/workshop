@@ -223,7 +223,7 @@ export function hostConnectionStatus(context: HostContext | null, embedded: bool
     connectionStatus === "connected" && installBlock ? "已连接 · 安装受限" : CONNECTION_LABELS[connectionStatus];
   const connectionTitle =
     connectionStatus === "connected"
-      ? `SillyTavern 已连接 · 当前角色：${context?.characterName ?? "未选择"}${installBlock ? ` · ${installBlock}` : ""}`
+      ? `SillyTavern 已连接 · 当前角色卡：${context?.characterName ?? "未选择"}${installBlock ? ` · ${installBlock}` : ""}`
       : connectionStatus === "connecting"
         ? "正在连接 SillyTavern…"
         : connectionStatus === "error"

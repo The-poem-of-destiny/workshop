@@ -107,18 +107,18 @@ function CardContentCounts({ project }: { project: ProjectSummary }) {
     .join(" · ");
   return (
     <div className="card-content-counts">
-      <span className="card-count-item content-kind-badge" data-kind="worldbook">
+      <span className="card-count-item card-content-kind" data-kind="worldbook">
         <BookOpen className="card-count-icon" aria-hidden="true" />
         世界书 {project.entries.worldbook}
       </span>
       {project.entries.regex > 0 ? (
-        <span className="card-count-item content-kind-badge" data-kind="regex">
+        <span className="card-count-item card-content-kind" data-kind="regex">
           <Code2 className="card-count-icon" aria-hidden="true" />
           正则 {project.entries.regex}
         </span>
       ) : null}
       {project.entries.start > 0 ? (
-        <span className="card-count-item content-kind-badge" data-kind="start">
+        <span className="card-count-item card-content-kind" data-kind="start">
           <Compass className="card-count-icon" aria-hidden="true" />
           开局 {project.entries.start}
         </span>
@@ -675,18 +675,18 @@ export const ProjectCard = memo(function ProjectCard({
               </time>
               <CardStatGroup counts={project.counts} />
               <span className="list-entry-counts" title="包含条目数量">
-                <span className="content-kind-badge" data-kind="worldbook">
+                <span className="card-content-kind" data-kind="worldbook">
                   <BookOpen aria-hidden="true" />
                   世界书 {project.entries.worldbook}
                 </span>
                 {project.entries.regex > 0 ? (
-                  <span className="content-kind-badge" data-kind="regex">
+                  <span className="card-content-kind" data-kind="regex">
                     <Code2 aria-hidden="true" />
                     正则 {project.entries.regex}
                   </span>
                 ) : null}
                 {project.entries.start > 0 ? (
-                  <span className="content-kind-badge" data-kind="start">
+                  <span className="card-content-kind" data-kind="start">
                     <Compass aria-hidden="true" />
                     开局 {project.entries.start}
                   </span>

@@ -23,7 +23,7 @@
 .installed-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -33,10 +33,14 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 16px 18px;
+  padding: 16px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
+  transition: border-color 0.16s ease;
+}
+.installed-item:hover {
+  border-color: var(--border-strong);
 }
 .installed-main {
   display: flex;
@@ -94,6 +98,7 @@
 .installed-actions {
   display: flex;
   flex-wrap: wrap;
+  flex-shrink: 0;
   justify-content: flex-end;
   align-items: center;
   gap: 8px;
@@ -106,7 +111,7 @@
   margin: 0;
   padding: 36px 16px;
   border: 1px dashed var(--border);
-  border-radius: 12px;
+  border-radius: 10px;
   color: var(--muted);
   text-align: center;
 }
@@ -122,6 +127,7 @@
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 16px;
+  background: var(--surface);
   color: var(--muted);
   font-size: var(--fs-compact);
   overflow-wrap: anywhere;

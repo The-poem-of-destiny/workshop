@@ -138,7 +138,7 @@ export function createInstallBridge({
   timeoutMs?: number;
 }): InstallBridge {
   if (origin === "*" || origin === "null" || new URL(origin).origin !== origin) {
-    throw new Error("安装桥需要明确的宿主 origin");
+    throw new Error("安装连接需要明确的酒馆 origin");
   }
   let disposed = false;
   const pending = new Map<
@@ -169,10 +169,10 @@ export function createInstallBridge({
       if (isValidBridgeResult(request.type, data.result)) {
         request.resolve(data.result);
       } else {
-        request.reject(new Error("宿主返回的数据格式无效，请更新工坊脚本后重试。"));
+        request.reject(new Error("酒馆返回的数据格式无效，请更新工坊脚本后重试。"));
       }
     } else {
-      request.reject(new Error(typeof data.message === "string" ? data.message : "宿主操作失败"));
+      request.reject(new Error(typeof data.message === "string" ? data.message : "酒馆操作失败"));
     }
   }
   window.addEventListener("message", onMessage);
@@ -188,8 +188,8 @@ export function createInstallBridge({
         reject(
           new Error(
             type === "cw:confirm-install" || type === "cw:convert-legacy"
-              ? "等待宿主写入结果超时；结果未知，请重新扫描并检查世界书，勿立即重复操作。"
-              : "等待宿主响应超时，请重试。",
+              ? "等待酒馆写入结果超时；结果未知，请重新扫描并检查世界书，勿立即重复操作。"
+              : "等待酒馆响应超时，请重试。",
           ),
         );
       }, timeoutMs);

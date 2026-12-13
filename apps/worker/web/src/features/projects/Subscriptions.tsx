@@ -119,10 +119,10 @@ function BatchInstallDialog({
           <DialogTitle>一键批量安装订阅项目</DialogTitle>
           <DialogDescription>
             {batchRunning
-              ? "正在依次拉取并安装已选项目，请勿关闭酒馆或切换角色。"
+              ? "正在依次下载并安装已选项目，请勿关闭酒馆或切换角色卡。"
               : batchSummary
                 ? "批量安装已结束，以下为执行结果汇总。"
-                : "选择要安装的项目与目标世界书，系统将按顺序自动写入。"}
+                : "选择要安装的项目与目标世界书，系统将按顺序自动装入酒馆。"}
           </DialogDescription>
         </DialogHeader>
         <div className="install-dialog-body">
@@ -153,7 +153,7 @@ function BatchInstallDialog({
                   >
                     <option value="">请选择世界书</option>
                     {bookGroups.bound.length > 0 ? (
-                      <optgroup label="当前角色 / 聊天世界书">
+                      <optgroup label="当前角色卡 / 聊天世界书">
                         {bookGroups.bound.map((option) => (
                           <option key={option.name} value={option.name}>
                             {option.label}
@@ -180,12 +180,12 @@ function BatchInstallDialog({
                     onChange={(event) => onBindWorldbookChange(event.target.checked)}
                   />
                   <span>
-                    将目标世界书绑定到当前角色
-                    {characterName ? `「${characterName}」` : "（未选择角色，不可绑定）"}
+                    将目标世界书绑定到当前角色卡
+                    {characterName ? `「${characterName}」` : "（未选择角色卡，不可绑定）"}
                   </span>
                 </label>
                 {isTargetAlreadyBound ? (
-                  <p className="install-bound-note">该世界书已绑定到当前角色「{characterName}」，无需重复绑定。</p>
+                  <p className="install-bound-note">该世界书已绑定到当前角色卡「{characterName}」，无需重复绑定。</p>
                 ) : null}
               </fieldset>
 

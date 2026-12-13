@@ -98,7 +98,7 @@ function acquireBatchRunner(actionLabel: string): {
   user: MeResponse["user"];
 } {
   const runner = activeHostRunner;
-  if (!runner) throw new Error(`未连接到 SillyTavern 宿主，无法执行${actionLabel}。`);
+  if (!runner) throw new Error(`未连接到 SillyTavern 酒馆，无法执行${actionLabel}。`);
   if (runner.isBusy()) throw new Error("当前已有安装或更新任务在进行中，请稍候。");
   const blocked = runner.getInstallBlock();
   const bridge = runner.getBridge();
@@ -442,9 +442,15 @@ export function useHostMutations({
     });
   }
   function completeInstall(result: InstallCompletion): void {
+    const completionNotices: Record<InstallIntent["action"], string> = {
+      install: "安装完成。",
+      update: "更新完成。",
+      uninstall: "卸载完成。",
+      migrate: "迁移完成。",
+    };
     onCompleted(result);
     setInstallTarget(null);
-    setNotice("实例操作完成。");
+    setNotice(completionNotices[result.action]);
     requestHostContext("cw:request-context");
   }
   return {

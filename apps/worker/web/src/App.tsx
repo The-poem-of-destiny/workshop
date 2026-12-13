@@ -513,7 +513,7 @@ export function App() {
                   .map(
                     (instance) =>
                       instance.location.worldbook ??
-                      (instance.location.character ? `角色「${instance.location.character}」` : "当前角色"),
+                      (instance.location.character ? `角色卡「${instance.location.character}」` : "当前角色卡"),
                   )
                   .join("、") || null
               }

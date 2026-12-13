@@ -293,7 +293,7 @@
   gap: 8px 20px;
   padding: 14px 16px;
   border: 1px solid var(--border);
-  border-radius: 11px;
+  border-radius: 10px;
   background: var(--surface);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
 }
@@ -501,17 +501,16 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: 10px;
   white-space: nowrap;
 }
-.project-card--list .list-entry-counts .content-kind-badge {
-  padding: 1.5px 7px;
-  font-size: var(--fs-xs);
+.project-card--list .list-entry-counts .card-content-kind {
+  font-size: var(--fs-compact);
 }
-.project-card--list .list-entry-counts .content-kind-badge svg {
-  width: 12px;
-  height: 12px;
-  opacity: 0.92;
+.project-card--list .list-entry-counts .card-content-kind svg {
+  width: 13px;
+  height: 13px;
+  opacity: 0.9;
 }
 
 @media (max-width: 960px) {

@@ -42,7 +42,7 @@ const installLabels: Record<InstallState, string> = {
   notInstalled: "安装",
   upToDate: "已是最新",
   updateAvailable: "更新",
-  localChanged: "预览更新（替换）",
+  localChanged: "更新（覆盖本地修改）",
   scanIncomplete: "修复安装",
 };
 
@@ -335,7 +335,7 @@ export function ProjectDetail({
                 ) : installState === "localChanged" ? (
                   <p className="installed">本地条目有改动，预览后可选择替换更新</p>
                 ) : installState === "scanIncomplete" ? (
-                  <p className="installed">已安装（扫描未完整）</p>
+                  <p className="installed">已安装（需重新核对内容）</p>
                 ) : null}
                 {installBlock ? (
                   <p className="rail-tavern-tip" role="status">
@@ -365,7 +365,7 @@ export function ProjectDetail({
                       disabled={installing}
                       onClick={() => onInstall(project)}
                     >
-                      {installState === "notInstalled" ? "安装到角色 / 世界书" : "安装到新位置"}
+                      {installState === "notInstalled" ? "安装到角色卡 / 世界书" : "安装到新位置"}
                     </button>
                     {installState !== "notInstalled" ? (
                       <button type="button" disabled={installing} onClick={() => onUninstall(project)}>
