@@ -172,9 +172,20 @@ export async function identityRevoke(env: DataEnv, token: string) {
   return true;
 }
 
+const READ_ONLY_ME_OPERATIONS = new Set<IdentityMeOperation["kind"]>([
+  "projects",
+  "submissions",
+  "subscriptions",
+  "recommendations",
+  "state",
+  "experience_notes",
+]);
+
 export async function identityMe(env: DataEnv, token: string, operation: IdentityMeOperation) {
   if (!token) return { ok: false as const, error: "unauthorized" as const };
-  const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET);
+  const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET, {
+    allowRenew: !READ_ONLY_ME_OPERATIONS.has(operation.kind),
+  });
   if (!session) return { ok: false as const, error: "unauthorized" as const };
   if (operation.kind === "me") {
     const data = await getMe(env.DB, session.userId, env.DISCORD_AUTHOR_GUILD_ID);

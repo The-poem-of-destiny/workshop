@@ -120,27 +120,27 @@ describe("Cache API read behavior", () => {
   });
 
   it("shares canonical repeated selections while separating contained-category cache identity", async () => {
-    await publishTitle("Taxonomy original", "角色", ["玩法扩展"], ["人类", "战士"]);
-    const first = "/api/v1/projects?projectType=内容扩展&projectType=角色&tag=战士&tag=人类";
+    await publishTitle("Taxonomy original", "角色", ["玩法机制"], ["人类", "战士"]);
+    const first = "/api/v1/projects?projectType=世界与事件&projectType=角色&tag=战士&tag=人类";
     const equivalent =
-      "/api/v1/projects?tag=人类&tag=战士&tag=人类&projectType=角色&projectType=内容扩展&projectType=角色&includeContained=false";
+      "/api/v1/projects?tag=人类&tag=战士&tag=人类&projectType=角色&projectType=世界与事件&projectType=角色&includeContained=false";
     const cached = await read(first);
     expect(await cached.json()).toMatchObject({ items: [{ title: "Taxonomy original" }], total: 1 });
-    await publishTitle("Taxonomy changed", "角色", ["玩法扩展"], ["人类", "战士"]);
+    await publishTitle("Taxonomy changed", "角色", ["玩法机制"], ["人类", "战士"]);
     const hit = await read(equivalent);
     expect(await hit.json()).toMatchObject({ items: [{ title: "Taxonomy original" }], total: 1 });
     expect(
       await (
-        await read("/api/v1/projects?projectType=角色&projectType=玩法扩展&tag=人类&tag=战士&includeContained=true")
+        await read("/api/v1/projects?projectType=角色&projectType=玩法机制&tag=人类&tag=战士&includeContained=true")
       ).json(),
     ).toMatchObject({
       items: [{ title: "Taxonomy changed" }],
       total: 1,
     });
-    const onlyContained = new URLSearchParams({ includeContained: "true", projectType: "玩法扩展" });
+    const onlyContained = new URLSearchParams({ includeContained: "true", projectType: "玩法机制" });
     expect(await (await read(`/api/v1/projects?${onlyContained}`)).json()).toMatchObject({ total: 1 });
     expect(
-      await (await read(`/api/v1/projects?${new URLSearchParams({ projectType: "玩法扩展" })}`)).json(),
+      await (await read(`/api/v1/projects?${new URLSearchParams({ projectType: "玩法机制" })}`)).json(),
     ).toMatchObject({ total: 0 });
   });
 
@@ -210,11 +210,12 @@ describe("Cache API read behavior", () => {
 
   it("does not cache errors and retains immutable asset semantics", async () => {
     const sha = crypto.randomUUID().replaceAll("-", "");
-    const path = `/client/v/${sha}/index.js`;
+    const path = `/client/checker/v/${sha}/browser-checker.js`;
+    const key = `checker/v/${sha}/browser-checker.js`;
     const missing = exposed(await read(path), path);
     expect(missing.status).toBe(404);
     expect(missing.headers.get("cache-control")).toContain("no-store");
-    await bindings.R2.put(`client/v/${sha}/index.js`, "first version");
+    await bindings.R2.put(key, "first version");
     const first = exposed(await read(path), path);
     expect(first.status).toBe(200);
     expect(first.headers.get("cache-control")).toContain("immutable");
@@ -223,7 +224,7 @@ describe("Cache API read behavior", () => {
     const etag = first.headers.get("etag");
     expect(etag).not.toBeNull();
     expect(await first.text()).toBe("first version");
-    await bindings.R2.put(`client/v/${sha}/index.js`, "changed version");
+    await bindings.R2.put(key, "changed version");
     expect(await (await read(path)).text()).toBe("first version");
     const conditional = exposed(await read(path), path, new Headers({ "if-none-match": etag! }));
     expect(conditional.status).toBe(304);
@@ -231,28 +232,25 @@ describe("Cache API read behavior", () => {
     expect(conditional.headers.get("access-control-allow-origin")).toBe("*");
   });
 
-  it.each(["0", "invalid"])("preserves conditional versioned client and checker responses with TTL %s", async (ttl) => {
+  it.each(["0", "invalid"])("preserves conditional versioned checker responses with TTL %s", async (ttl) => {
     const sha = crypto.randomUUID().replaceAll("-", "");
     const settings = { CACHE_TTL_IMMUTABLE_SECONDS: ttl };
-    for (const [path, key] of [
-      [`/client/v/${sha}/index.js`, `client/v/${sha}/index.js`],
-      [`/client/checker/v/${sha}/browser-checker.js`, `checker/v/${sha}/browser-checker.js`],
-    ] as const) {
-      await bindings.R2.put(key, "versioned asset");
-      const initial = exposed(await read(path, { settings }), path);
-      expect(initial.status).toBe(200);
-      expect(initial.headers.get("cache-control")).toContain("no-store");
-      const etag = initial.headers.get("etag");
-      expect(etag).not.toBeNull();
-      await initial.text();
-      for (const method of ["GET", "HEAD"] as const) {
-        const response = exposed(await read(path, { method, settings }), path, new Headers({ "if-none-match": etag! }));
-        expect(response.status, `${path} ${method}`).toBe(304);
-        expect(response.headers.get("cache-control")).toContain("no-store");
-        expect(response.headers.get("etag")).toBe(etag);
-        expect(response.headers.get("access-control-allow-origin")).toBe("*");
-        expect(await response.text()).toBe("");
-      }
+    const path = `/client/checker/v/${sha}/browser-checker.js`;
+    const key = `checker/v/${sha}/browser-checker.js`;
+    await bindings.R2.put(key, "versioned asset");
+    const initial = exposed(await read(path, { settings }), path);
+    expect(initial.status).toBe(200);
+    expect(initial.headers.get("cache-control")).toContain("no-store");
+    const etag = initial.headers.get("etag");
+    expect(etag).not.toBeNull();
+    await initial.text();
+    for (const method of ["GET", "HEAD"] as const) {
+      const response = exposed(await read(path, { method, settings }), path, new Headers({ "if-none-match": etag! }));
+      expect(response.status, `${path} ${method}`).toBe(304);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(response.headers.get("etag")).toBe(etag);
+      expect(response.headers.get("access-control-allow-origin")).toBe("*");
+      expect(await response.text()).toBe("");
     }
   });
 });

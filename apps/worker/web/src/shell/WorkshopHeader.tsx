@@ -4,7 +4,6 @@ import {
   CircleUserRound,
   Compass,
   FolderKanban,
-  FolderOpen,
   Link2,
   Link2Off,
   Menu,
@@ -14,7 +13,9 @@ import {
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  X,
 } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -86,6 +87,11 @@ export function WorkshopHeader({
   sidebarCollapsed: boolean;
   onToggleDesktopSidebar: () => void;
 }) {
+  const [searchDraft, setSearchDraft] = useState(search);
+  useEffect(() => {
+    setSearchDraft(search);
+  }, [search]);
+
   return (
     <header ref={headerRef} className="site-header" inert={isMobile && sidebarOpen}>
       <div className="header-brand">
@@ -131,54 +137,81 @@ export function WorkshopHeader({
 
       <div className="header-center">
         {!isMobile || view === "browse" ? (
-          <div className="header-search">
-            <Search aria-hidden="true" />
+          <form
+            className="header-search"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!setView("browse")) return;
+              setSearch(searchDraft.trim());
+            }}
+          >
+            <button type="submit" className="header-search-submit" aria-label="执行搜索" title="搜索">
+              <Search aria-hidden="true" />
+            </button>
             <Input
               type="search"
-              value={search}
+              value={searchDraft}
               onChange={(event) => {
-                if (!setView("browse")) return;
-                setSearch(event.target.value);
+                const next = event.target.value;
+                setSearchDraft(next);
+                if (!next.trim() && search) {
+                  if (!setView("browse")) return;
+                  setSearch("");
+                }
               }}
-              placeholder="搜索作品、作者、标签…"
+              placeholder="搜索作品、作者、标签或 ID…"
               aria-label="搜索"
             />
-          </div>
-        ) : null}
-        <nav className="personal-nav" aria-label="个人导航">
-          {(
-            [
-              ["browse", Compass, "浏览工坊", true],
-              ["collections", FolderOpen, "合集", true],
-              ["subs", CircleUserRound, "我的订阅", Boolean(me)],
-              ["installed", BookOpen, "已安装", installedAvailable],
-              ["projects", FolderKanban, "我的项目", Boolean(me)],
-              ["create", Plus, "创建项目", Boolean(me)],
-              ["admin", ShieldCheck, "审核台", Boolean(me) && reviewer],
-              ["tools", SlidersHorizontal, "管理", Boolean(me) && reviewer],
-            ] as const
-          ).map(([target, Icon, label, show]) =>
-            show ? (
+            {searchDraft ? (
               <button
-                key={target}
                 type="button"
-                aria-current={view === target ? "page" : undefined}
-                onClick={() => setView(target)}
+                className="header-search-clear"
+                aria-label="清空搜索"
+                onClick={() => {
+                  setSearchDraft("");
+                  if (search && setView("browse")) setSearch("");
+                }}
               >
-                <Icon aria-hidden="true" />
-                {label}
-                {target === "installed" && installedUpdateCount !== null && installedUpdateCount > 0 ? (
-                  <>
-                    <span className="nav-badge" aria-hidden="true">
-                      {installedUpdateCount}
-                    </span>
-                    <span className="sr-only">{installedUpdateCount} 个可更新</span>
-                  </>
-                ) : null}
+                <X aria-hidden="true" />
               </button>
-            ) : null,
-          )}
-        </nav>
+            ) : null}
+          </form>
+        ) : null}
+        {me || installedAvailable ? (
+          <nav className="personal-nav" aria-label="个人导航">
+            {(
+              [
+                ["browse", Compass, "浏览工坊", true],
+                ["subs", CircleUserRound, "我的订阅", Boolean(me)],
+                ["installed", BookOpen, "已安装", installedAvailable],
+                ["projects", FolderKanban, "我的项目", Boolean(me)],
+                ["create", Plus, "创建项目", Boolean(me)],
+                ["admin", ShieldCheck, "审核台", Boolean(me) && reviewer],
+                ["tools", SlidersHorizontal, "管理", Boolean(me) && reviewer],
+              ] as const
+            ).map(([target, Icon, label, show]) =>
+              show ? (
+                <button
+                  key={target}
+                  type="button"
+                  aria-current={view === target ? "page" : undefined}
+                  onClick={() => setView(target)}
+                >
+                  <Icon aria-hidden="true" />
+                  {label}
+                  {target === "installed" && installedUpdateCount !== null && installedUpdateCount > 0 ? (
+                    <>
+                      <span className="nav-badge" aria-hidden="true">
+                        {installedUpdateCount}
+                      </span>
+                      <span className="sr-only">{installedUpdateCount} 个可更新</span>
+                    </>
+                  ) : null}
+                </button>
+              ) : null,
+            )}
+          </nav>
+        ) : null}
       </div>
 
       <div className="header-account">

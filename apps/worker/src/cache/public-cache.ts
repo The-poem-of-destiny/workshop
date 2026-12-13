@@ -38,10 +38,7 @@ const CHECKER_CONTENT_TYPES: Record<string, string> = {
 
 export type ClientAsset = { key: string; contentType: string; immutable: boolean };
 
-export function versionedClientAsset(pathname: string): ClientAsset | undefined {
-  if (/^\/client\/v\/[a-f0-9]{8,64}\/index\.js$/.test(pathname)) {
-    return { key: pathname.slice(1), contentType: JAVASCRIPT_CONTENT_TYPE, immutable: true };
-  }
+export function versionedCheckerAsset(pathname: string): ClientAsset | undefined {
   const checker = /^\/client\/checker\/v\/([a-f0-9]{8,64})\/([^/]+)$/.exec(pathname);
   const file = checker?.[2];
   if (file && Object.hasOwn(CHECKER_CONTENT_TYPES, file)) {
@@ -139,10 +136,12 @@ function canonicalProjectList(source: URLSearchParams): { search: URLSearchParam
   if (parsed.data.authorId) query.set("authorId", parsed.data.authorId);
   if (parsed.data.collectionId) query.set("collectionId", parsed.data.collectionId);
   for (const tag of parsed.data.tag) query.append("tag", tag);
-  if (parsed.data.search) query.set("search", parsed.data.search);
+  const normalizedSearch = parsed.data.search?.trim().toLowerCase() || undefined;
+  if (normalizedSearch) query.set("search", normalizedSearch);
   query.sort();
   parsed.data.cursor = cursor;
   parsed.data.period = period;
+  parsed.data.search = normalizedSearch;
   return { search: query, query: parsed.data };
 }
 
@@ -166,8 +165,8 @@ function publicPath(pathname: string): PublicOperation | undefined {
     if (author) return { kind: "author", encodedId: author[1]! };
   } else if (/^\/api\/v1\/public-assets\/(?:covers|gallery|banners)\/.+/.test(pathname)) {
     return { kind: "image", key: pathname.slice("/api/v1/public-assets/".length) };
-  } else if (pathname.startsWith("/client/")) {
-    const asset = versionedClientAsset(pathname);
+  } else if (pathname.startsWith("/client/checker/")) {
+    const asset = versionedCheckerAsset(pathname);
     if (asset) return { kind: "client-asset", asset };
   }
 }
@@ -185,7 +184,9 @@ function canonicalCollectionList(
   if (!query) return null;
   const parsed = collectionListQuerySchema.safeParse(Object.fromEntries(query.entries()));
   if (!parsed.success) return null;
-  if (parsed.data.search) query.set("search", parsed.data.search);
+  const normalizedSearch = parsed.data.search?.trim().toLowerCase() || undefined;
+  parsed.data.search = normalizedSearch;
+  if (normalizedSearch) query.set("search", normalizedSearch);
   else query.delete("search");
   if (parsed.data.limit === 24) query.delete("limit");
   else query.set("limit", String(parsed.data.limit));

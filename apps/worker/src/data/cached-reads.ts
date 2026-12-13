@@ -14,6 +14,47 @@ export type ReadProps =
 
 const PUBLIC_CACHE_IDENTITY = { kind: "public" } as const;
 
+interface BufferedResponse {
+  body: ArrayBuffer;
+  status: number;
+  statusText: string;
+  headers: Array<[string, string]>;
+  cacheable: boolean;
+}
+
+const inFlightPublicReads = new Map<string, Promise<BufferedResponse>>();
+
+function materializeResponse(buffered: BufferedResponse, isHead: boolean): Response {
+  return new Response(isHead ? null : buffered.body, {
+    status: buffered.status,
+    statusText: buffered.statusText,
+    headers: new Headers(buffered.headers),
+  });
+}
+
+function buildCacheHeaders(
+  response: Response,
+  ttl: number,
+  category: string,
+): { headers: Headers; cacheable: boolean } {
+  const headers = new Headers(response.headers);
+  headers.delete("cdn-cache-control");
+  headers.delete("cloudflare-cdn-cache-control");
+  const cacheable = ttl > 0 && eligible(response);
+  if (cacheable) {
+    const expiry = Date.now() + ttl * 1000;
+    headers.set("x-workshop-generated-expires", String(expiry));
+    headers.set(
+      "cache-control",
+      `public, max-age=${ttl}${category === "immutable" || category === "internal" ? ", immutable" : ", stale-if-error=0"}`,
+    );
+  } else {
+    headers.delete("x-workshop-generated-expires");
+    headers.set("cache-control", "private, no-store");
+  }
+  return { headers, cacheable };
+}
+
 function noStore(status: number, message: string): Response {
   return Response.json(
     { error: { code: status === 400 ? "bad_request" : "not_found", message } },
@@ -97,6 +138,46 @@ async function readSource(props: ReadProps, env: DataEnv): Promise<Response> {
     : noStore(404, "Object not found");
 }
 
+async function fetchPublicSingleflight(
+  digest: string,
+  key: Request,
+  props: ReadProps,
+  env: DataEnv,
+  ttl: number,
+  category: string,
+  isHead: boolean,
+  ctx: ExecutionContext,
+): Promise<Response> {
+  const existing = inFlightPublicReads.get(digest);
+  if (existing) {
+    return materializeResponse(await existing, isHead);
+  }
+  const pending = (async (): Promise<BufferedResponse> => {
+    const source = await readSource(props, guardedStorageEnv(env));
+    const { headers, cacheable } = buildCacheHeaders(source, ttl, category);
+    const body = await source.arrayBuffer();
+    return {
+      body,
+      status: source.status,
+      statusText: source.statusText,
+      headers: Array.from(headers.entries()),
+      cacheable,
+    };
+  })().finally(() => {
+    inFlightPublicReads.delete(digest);
+  });
+  inFlightPublicReads.set(digest, pending);
+  const buffered = await pending;
+  if (buffered.cacheable) {
+    try {
+      ctx.waitUntil(caches.default.put(key, materializeResponse(buffered, false)).catch(() => {}));
+    } catch {
+      // A failed cache write must not affect the source response.
+    }
+  }
+  return materializeResponse(buffered, isHead);
+}
+
 export class CachedReads extends WorkerEntrypoint<DataEnv, ReadProps> {
   override async fetch(request: Request): Promise<Response> {
     if (request.method !== "GET" && request.method !== "HEAD") {
@@ -111,6 +192,7 @@ export class CachedReads extends WorkerEntrypoint<DataEnv, ReadProps> {
     const ttl = cacheTtl(this.env, category);
     const version = this.env.VERSION_METADATA?.id;
     let key: Request | undefined;
+    let digest: string | undefined;
     if (ttl > 0 && typeof version === "string" && version.trim().length > 0) {
       const identity =
         props.kind === "public"
@@ -118,7 +200,7 @@ export class CachedReads extends WorkerEntrypoint<DataEnv, ReadProps> {
           : [version, ttl, url.pathname, url.search, props];
       const bytes = new TextEncoder().encode(JSON.stringify(identity));
       const hash = await crypto.subtle.digest("SHA-256", bytes);
-      const digest = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      digest = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
       key = new Request(`https://cache.workshop.invalid/v1/${digest}`);
       try {
         const hit = await caches.default.match(key);
@@ -134,21 +216,12 @@ export class CachedReads extends WorkerEntrypoint<DataEnv, ReadProps> {
       }
     }
 
-    let response = await readSource(props, guardedStorageEnv(this.env));
-    const headers = new Headers(response.headers);
-    headers.delete("cdn-cache-control");
-    headers.delete("cloudflare-cdn-cache-control");
-    if (ttl > 0 && eligible(response)) {
-      const expiry = Date.now() + ttl * 1000;
-      headers.set("x-workshop-generated-expires", String(expiry));
-      headers.set(
-        "cache-control",
-        `public, max-age=${ttl}${category === "immutable" || category === "internal" ? ", immutable" : ", stale-if-error=0"}`,
-      );
-    } else {
-      headers.delete("x-workshop-generated-expires");
-      headers.set("cache-control", "private, no-store");
+    if (props.kind === "public" && digest && key) {
+      return fetchPublicSingleflight(digest, key, props, this.env, ttl, category, request.method === "HEAD", this.ctx);
     }
+
+    let response = await readSource(props, guardedStorageEnv(this.env));
+    const { headers } = buildCacheHeaders(response, ttl, category);
     response = new Response(response.body, { status: response.status, statusText: response.statusText, headers });
     if (key && ttl > 0 && eligible(response)) {
       if (request.method === "HEAD") {

@@ -99,14 +99,14 @@ export function WorkshopFaqDialog({
           </details>
 
           <details className="faq-item">
-            <summary>「内容扩展」和「玩法扩展」等六大分类应该如何区分？</summary>
+            <summary>「世界与事件」和「玩法机制」等六大分类应该如何区分？</summary>
             <div className="faq-answer">
               <p>
                 <strong>系统核心</strong>指陪伴并主持整局游戏的「命定核心」主控作品；<strong>角色</strong>
-                指具体个体人物的人设与个人剧情；<strong>内容扩展</strong>
-                指向世界加入客观事物、职业与故事（地区、势力、种族、职业与超凡流派、魔物、神明、物品装备、产业设定及各类事件，配套局部机制若服务于该设定本身仍归内容扩展）；
-                <strong>玩法扩展</strong>指改变整局游戏运转与判定的通用玩法子系统或全局机制规则；
-                <strong>体验优化</strong>指视听美化、辅助面板/工具脚本或提示词纠偏补丁；<strong>开局设定</strong>
+                指具体个体人物的人设与个人剧情；<strong>世界与事件</strong>
+                指向世界加入客观事物、职业与故事（地区、势力、种族、职业与超凡流派、魔物、神明、物品装备、产业设定及各类事件，配套局部机制若服务于该设定本身仍归世界与事件）；
+                <strong>玩法机制</strong>指改变整局游戏运转与判定的通用玩法子系统或全局机制规则；
+                <strong>美化与优化</strong>指视听美化、辅助面板/工具脚本或提示词纠偏补丁；<strong>开局设定</strong>
                 指从角色卡「自定义开局」导出的结构化开局包。
               </p>
             </div>

@@ -130,8 +130,8 @@ function seedAccounts() {
                ORDER BY p.id LIMIT 1)
              `
           : `'${id}'`;
-      return `INSERT INTO users (id,username,global_name,role,policy_accepted_version,policy_accepted_at) VALUES ('${id}','${id}','Debug ${role}','${role}','${policyVersion}','2026-11-18T00:00:00.000Z')
-        ON CONFLICT(id) DO UPDATE SET role=excluded.role, policy_accepted_version='${policyVersion}', policy_accepted_at='2026-11-18T00:00:00.000Z';
+      return `INSERT INTO users (id,username,global_name,role,in_home_guild,policy_accepted_version,policy_accepted_at) VALUES ('${id}','${id}','Debug ${role}','${role}',1,'${policyVersion}','2026-11-18T00:00:00.000Z')
+        ON CONFLICT(id) DO UPDATE SET role=excluded.role, in_home_guild=1, policy_accepted_version='${policyVersion}', policy_accepted_at='2026-11-18T00:00:00.000Z';
         INSERT INTO sessions (token_hash,user_id,expires_at) VALUES ('${createHash("sha256").update(token).digest("hex")}',COALESCE(${user},'${id}'),strftime('%Y-%m-%dT%H:%M:%fZ','now','+1 day'));`;
     })
     .join("\n");
@@ -200,17 +200,17 @@ async function seedExamples() {
   const examples = [
     {
       title: "港口贸易与航线",
-      type: "玩法扩展",
-      includedTypes: ["内容扩展"],
+      type: "玩法机制",
+      includedTypes: ["世界与事件"],
       tags: ["经济交易", "探索冒险", "金狮商会"],
       submit: true,
       approve: true,
     },
-    { title: "队伍宿营事件集", type: "内容扩展", includedTypes: ["角色"], tags: ["事件链", "合集"], submit: true },
+    { title: "队伍宿营事件集", type: "世界与事件", includedTypes: ["角色"], tags: ["事件链", "合集"], submit: true },
     {
       title: "人物关系与声望",
       type: "系统核心",
-      includedTypes: ["玩法扩展"],
+      includedTypes: ["玩法机制"],
       tags: ["日常陪伴", "好感社交"],
       submit: true,
       approve: true,
@@ -218,7 +218,7 @@ async function seedExamples() {
     {
       title: "群岛角色补充",
       type: "角色",
-      includedTypes: ["内容扩展"],
+      includedTypes: ["世界与事件"],
       tags: ["人鱼", "冒险者", "温柔"],
       submit: true,
       approve: true,
@@ -226,7 +226,7 @@ async function seedExamples() {
     {
       title: "群岛人物与事件合集",
       type: "角色",
-      includedTypes: ["内容扩展"],
+      includedTypes: ["世界与事件"],
       tags: [
         "人类",
         "精灵/半精灵",
@@ -252,11 +252,11 @@ async function seedExamples() {
       submit: true,
       approve: true,
     },
-    { title: "本地冒险札记", type: "内容扩展", tags: ["单次事件", "探索冒险"], submit: false },
-    { title: "装备属性整理", type: "内容扩展", tags: ["物品与装备"], submit: false },
+    { title: "本地冒险札记", type: "世界与事件", tags: ["单次事件", "探索冒险"], submit: false },
+    { title: "装备属性整理", type: "世界与事件", tags: ["物品与装备"], submit: false },
     {
       title: "长篇世界观资料与地域风俗补充",
-      type: "内容扩展",
+      type: "世界与事件",
       tags: ["地区与城市", "饮食与文化", "异界与位面"],
       submit: true,
       approve: true,
@@ -265,11 +265,11 @@ async function seedExamples() {
         { title: "港口贸易与航线", note: "配合航线规则，风土条目才对应得上" },
       ],
     },
-    { title: "待修改的对话样式", type: "体验优化", tags: ["提示词优化"], submit: true, reject: true },
+    { title: "待修改的对话样式", type: "美化与优化", tags: ["提示词优化"], submit: true, reject: true },
     { title: "航海开局事件", type: "开局设定", tags: ["开局剧本", "金狮商会"], submit: true, approve: true },
     {
       title: "冒险界面优化",
-      type: "体验优化",
+      type: "美化与优化",
       tags: ["界面美化", "工具脚本"],
       regexOnly: true,
       submit: true,
@@ -431,7 +431,7 @@ try {
     "CACHE_TTL_PUBLIC_SECONDS:0",
   ]);
   await waitForWorker();
-  await seedExamples();
+  if (!localSetting("PREVIEW_SKIP_SEED")) await seedExamples();
   await tickSchedule();
   timer = setInterval(() => void tickSchedule().catch((error) => console.error(error.message)), 60_000);
   start(

@@ -87,6 +87,7 @@ async function checkAnonymousSearchAndDetail(ctx, state) {
     await page.locator(".detail").waitFor({ state: "hidden" });
     await screenshot(page, "browse-desktop");
     await page.getByRole("searchbox", { name: "搜索" }).fill("E2E Project");
+    await page.getByRole("searchbox", { name: "搜索" }).press("Enter");
     await page.locator(".card", { hasText: "E2E Project" }).first().waitFor({ state: "visible", timeout: 10_000 });
     await page.locator(".card", { hasText: "E2E Project" }).first().locator(".card-title").click();
     await page.locator(".detail").waitFor({ state: "visible" });
@@ -94,7 +95,7 @@ async function checkAnonymousSearchAndDetail(ctx, state) {
     await screenshot(page, "detail-desktop");
     assert((await page.locator(".detail-tags .detail-tag").count()) === 20, "detail renders all twenty ordinary tags");
     assert(
-      (await page.locator(".detail-included-types").textContent()).includes("玩法扩展"),
+      (await page.locator(".detail-included-types").textContent()).includes("玩法机制"),
       "detail labels contained types separately",
     );
     assert(
@@ -161,35 +162,35 @@ async function checkTaxonomyFilters(ctx) {
       assert((await response.json()).items.length === count, label);
       await page.waitForFunction((expected) => document.querySelectorAll(".card").length === expected, count);
     }
-    await expectFilters(() => sidebar.getByRole("button", { name: "内容扩展", exact: true }).click(), {
-      projectTypes: ["内容扩展"],
+    await expectFilters(() => sidebar.getByRole("button", { name: "世界与事件", exact: true }).click(), {
+      projectTypes: ["世界与事件"],
       count: 0,
       label: "primary filter is not an implicit containment filter",
     });
-    await expectFilters(() => sidebar.getByRole("button", { name: "体验优化", exact: true }).click(), {
-      projectTypes: ["体验优化"],
+    await expectFilters(() => sidebar.getByRole("button", { name: "美化与优化", exact: true }).click(), {
+      projectTypes: ["美化与优化"],
       count: 1,
       label: "default primary category buttons behave as single-select",
     });
-    await expectFilters(() => sidebar.getByRole("button", { name: "内容扩展", exact: true }).click(), {
-      projectTypes: ["内容扩展"],
+    await expectFilters(() => sidebar.getByRole("button", { name: "世界与事件", exact: true }).click(), {
+      projectTypes: ["世界与事件"],
       count: 0,
       label: "switching single-select primary category replaces previous selection",
     });
     await expectFilters(() => sidebar.getByRole("checkbox", { name: "多选主要分类" }).check(), {
-      projectTypes: ["内容扩展"],
+      projectTypes: ["世界与事件"],
       includeContained: true,
       count: 1,
       label: "multi-category mode includes projects containing the category",
     });
-    await expectFilters(() => sidebar.getByRole("button", { name: "玩法扩展", exact: true }).click(), {
-      projectTypes: ["内容扩展", "玩法扩展"],
+    await expectFilters(() => sidebar.getByRole("button", { name: "玩法机制", exact: true }).click(), {
+      projectTypes: ["世界与事件", "玩法机制"],
       includeContained: true,
       count: 1,
       label: "multi-category mode allows selecting multiple categories with AND logic",
     });
-    await expectFilters(() => sidebar.getByRole("button", { name: "体验优化", exact: true }).click(), {
-      projectTypes: ["内容扩展", "玩法扩展", "体验优化"],
+    await expectFilters(() => sidebar.getByRole("button", { name: "美化与优化", exact: true }).click(), {
+      projectTypes: ["世界与事件", "玩法机制", "美化与优化"],
       includeContained: true,
       count: 0,
       label: "multi-category AND excludes projects missing any selected category",
@@ -332,8 +333,15 @@ async function checkSortTabs(ctx, state) {
       ["downloads", "下载", (item) => item.counts.downloads],
       ["likes", "点赞", (item) => item.counts.likes],
     ]) {
-      const apply = () =>
-        sort === "published" ? page.getByRole("searchbox", { name: "搜索" }).fill("E2E") : sortButton(label).click();
+      const apply = async () => {
+        if (sort === "published") {
+          const box = page.getByRole("searchbox", { name: "搜索" });
+          await box.fill("E2E");
+          await box.press("Enter");
+          return;
+        }
+        await sortButton(label).click();
+      };
       const [response] = await Promise.all([sortRequest(sort), apply()]);
       assert(response.ok(), `${sort} sort ${response.status()}`);
       const result = await response.json();

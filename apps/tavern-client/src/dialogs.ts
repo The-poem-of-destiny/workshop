@@ -5,7 +5,10 @@ const ORIGIN_VARIABLE = "cw_worker_origin";
 
 const MODAL_OVERLAY_STYLE = {
   position: "fixed",
-  inset: "0",
+  top: "0",
+  left: "0",
+  width: "100vw",
+  height: "100dvh",
   zIndex: 2147483601,
   background: "rgba(0,0,0,.72)",
   display: "flex",
@@ -47,6 +50,9 @@ export function hostJQuery(): WorkshopJQuery {
 function modalCardStyle(maxWidth: string, lineHeight: string) {
   return {
     width: `min(${maxWidth}, 100%)`,
+    maxHeight: "calc(100dvh - 40px)",
+    overflowY: "auto",
+    boxSizing: "border-box",
     background: "#17191f",
     color: "#e8dfcf",
     border: "1px solid #3a3428",

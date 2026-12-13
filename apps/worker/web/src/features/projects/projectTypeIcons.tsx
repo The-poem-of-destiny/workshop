@@ -5,13 +5,13 @@ export function ProjectTypeIcon({ type, className }: { type: string | null | und
   switch (type) {
     case "角色":
       return <UserRound {...props} />;
-    case "内容扩展":
+    case "世界与事件":
       return <Sparkles {...props} />;
     case "系统核心":
       return <Cpu {...props} />;
-    case "玩法扩展":
+    case "玩法机制":
       return <ScrollText {...props} />;
-    case "体验优化":
+    case "美化与优化":
       return <Wand2 {...props} />;
     case "开局设定":
       return <Compass {...props} />;

@@ -19,8 +19,7 @@
   },
   "assets": {
     "directory": "./web/dist",
-    "binding": "ASSETS",
-    "run_worker_first": ["/", "/index.html"]
+    "binding": "ASSETS"
   },
   "durable_objects": {
     "bindings": [
@@ -45,7 +44,7 @@
     }
   ],
   "triggers": {
-    "crons": ["*/1 * * * *"]
+    "crons": ["5,20,35,50 * * * *"]
   },
   "d1_databases": [
     {
@@ -70,6 +69,7 @@
         "ALLOWED_ORIGINS": "https://workshop-staging.poem-of-destiny.3378469.xyz",
         "PUBLIC_ORIGIN": "https://workshop-staging.poem-of-destiny.3378469.xyz",
         "PUBLIC_ASSETS_BASE_URL": "https://assets-staging.poem-of-destiny.3378469.xyz",
+        "CACHE_TTL_PUBLIC_SECONDS": "180",
         "DISCORD_CLIENT_ID": "1562466173268926575",
         "DISCORD_ALLOWED_GUILD_IDS": "1417861565679669272,1134557553011998840",
         "DISCORD_AUTHOR_GUILD_ID": "1417861565679669272",
@@ -109,7 +109,7 @@
         }
       ],
       "version_metadata": { "binding": "VERSION_METADATA" },
-      "triggers": { "crons": ["*/1 * * * *"] }
+      "triggers": { "crons": ["5,20,35,50 * * * *"] }
     },
     "production": {
       "name": "workshop",
@@ -119,6 +119,7 @@
         "ALLOWED_ORIGINS": "https://workshop.poem-of-destiny.3378469.xyz",
         "PUBLIC_ORIGIN": "https://workshop.poem-of-destiny.3378469.xyz",
         "PUBLIC_ASSETS_BASE_URL": "https://assets.poem-of-destiny.3378469.xyz",
+        "CACHE_TTL_PUBLIC_SECONDS": "180",
         "DISCORD_CLIENT_ID": "1562466173268926575",
         "DISCORD_ALLOWED_GUILD_IDS": "1417861565679669272,1134557553011998840",
         "DISCORD_AUTHOR_GUILD_ID": "1417861565679669272",
@@ -157,7 +158,7 @@
         }
       ],
       "version_metadata": { "binding": "VERSION_METADATA" },
-      "triggers": { "crons": ["*/1 * * * *"] }
+      "triggers": { "crons": ["5,20,35,50 * * * *"] }
     }
   }
 }

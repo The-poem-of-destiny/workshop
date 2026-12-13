@@ -45,7 +45,7 @@ beforeEach(async () => {
     INSERT INTO projects (id, author_id, visibility, updated_at)
       VALUES ('p1', 'member', 'public', '${now}');
     INSERT INTO project_versions(id,project_id,version_no,title,description,project_type,included_types,created_by)
-      VALUES('r1','p1',1,'Project','','角色','["内容扩展"]','member');
+      VALUES('r1','p1',1,'Project','','角色','["世界与事件"]','member');
     UPDATE projects SET working_version_id = 'r1', published_version_id = 'r1' WHERE id = 'p1';
   `;
   for (const statement of splitSql(seedSql)) await bindings.DB.prepare(statement).run();
@@ -148,7 +148,7 @@ describe("admin writes", () => {
     const response = await request("/api/v1/admin/projects?projectType=角色", "reviewer-token");
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
-      items: [{ id: "p1", projectType: "角色", includedTypes: ["内容扩展"] }],
+      items: [{ id: "p1", projectType: "角色", includedTypes: ["世界与事件"] }],
     });
     expect((await request("/api/v1/admin/projects", "member-token")).status).toBe(403);
   });
