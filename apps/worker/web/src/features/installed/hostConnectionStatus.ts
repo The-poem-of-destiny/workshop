@@ -1,5 +1,6 @@
 import type { InstallScan } from "@workshop/contracts";
 import { isInstallScan } from "../../lib/install-bridge";
+import { newId } from "../../lib/newId";
 
 export interface HostContext {
   connected: boolean;
@@ -144,7 +145,7 @@ export function createHostContextTracker(): HostContextTracker {
   }
 
   return {
-    issueProbe(requestId = crypto.randomUUID()): string {
+    issueProbe(requestId = newId()): string {
       if (probes.size >= MAX_TRACKED_PROBES) {
         const oldest = probes.keys().next().value;
         if (oldest !== undefined) probes.delete(oldest);

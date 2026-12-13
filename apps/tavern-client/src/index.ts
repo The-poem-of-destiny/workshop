@@ -17,7 +17,17 @@ import { createWorldbookUpdater } from "./worldbook-host.js";
 const CLIENT_VERSION = __CW_CLIENT_VERSION__;
 const CLIENT_BUILD_TOKEN = __CW_CLIENT_BUILD_TOKEN__;
 const DEFAULT_ORIGIN = SCRIPT_RUNTIME.defaultOrigin;
-const INSTANCE_ID = crypto.randomUUID();
+function randomUuid(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") return globalThis.crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+const INSTANCE_ID = randomUuid();
 const HOST_INSTANCES_KEY = Symbol.for("creative_workshop.official_host_instances");
 const DUPLICATE_CLIENT_ERROR =
   "检测到酒馆中同时运行了多个创意工坊客户端脚本，已禁用安装功能。请移除全局或第三方工坊脚本，仅保留角色卡内置版本。";
@@ -108,7 +118,7 @@ const installations = createInstallManager({
         ),
       );
     }),
-  uuid: () => crypto.randomUUID(),
+  uuid: () => randomUuid(),
 });
 
 async function checkInstallCompatibility(): Promise<{
