@@ -37,6 +37,24 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
     expect(valid?.connected).toBe(true);
     expect(installBlockReason(valid, true)).toBeNull();
 
+    // User-initiated scan mode: initial host context may omit or null installationScan.
+    const probeUnscanned = tracker.issueProbe("probe-unscanned");
+    const unscanned = tracker.receiveContext({
+      type: "cw:context",
+      requestId: probeUnscanned,
+      connected: true,
+      characterName: "主角",
+      worldbooks: { primary: "主世界书", additional: [], available: ["主世界书"] },
+      installationScan: null,
+      clientVersion: "0.3.0",
+      clientChannel: "stable",
+      clientBuildToken: "valid_build_token_123456",
+      installCompatibility: { state: "compatible" },
+    });
+    expect(unscanned?.connected).toBe(true);
+    expect(unscanned?.installationScan).toBeNull();
+    expect(installBlockReason(unscanned, true)).toBeNull();
+
     const probe2 = tracker.issueProbe("probe-2");
     const missingToken = tracker.receiveContext({
       type: "cw:context",

@@ -383,15 +383,22 @@ export const api = {
     });
     return { flow: data, binding: headers.get("x-oauth-binding") };
   },
-  authFlowStatus: (id: string, deviceCode?: string) =>
+  authFlowStatus: (id: string, deviceCode?: string, binding?: string | null) =>
     requestJson<{
       status: "pending" | "authorized" | "redeemed" | "expired";
       expiresAt: string;
       error?: string | null;
-    }>(`/api/v1/auth/flows/${encode(id)}${deviceCode ? `?deviceCode=${encode(deviceCode)}` : ""}`),
-  redeemFlow: (id: string, deviceCode: string) =>
-    jsonRequest<{ token: string; expiresAt: string }>(`/api/v1/auth/flows/${encode(id)}/redeem`, "POST", {
-      deviceCode,
+    }>(`/api/v1/auth/flows/${encode(id)}${deviceCode ? `?deviceCode=${encode(deviceCode)}` : ""}`, {
+      ...(binding ? { headers: { "x-oauth-binding": binding } } : {}),
+    }),
+  redeemFlow: (id: string, deviceCode: string, binding?: string | null) =>
+    requestJson<{ token: string; expiresAt: string }>(`/api/v1/auth/flows/${encode(id)}/redeem`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(binding ? { "x-oauth-binding": binding } : {}),
+      },
+      body: JSON.stringify({ deviceCode }),
     }),
   acquisitions: (
     projectId: string,

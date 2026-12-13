@@ -230,6 +230,8 @@ export function WorkshopWorkspaces({
     <Installed
       items={installedItems}
       scan={context?.installationScan ?? null}
+      worldbooks={context?.worldbooks ?? null}
+      characterName={context?.characterName ?? null}
       installBlock={installBlock}
       error={
         context?.error
@@ -246,7 +248,9 @@ export function WorkshopWorkspaces({
       onScan={rescanInstalls}
       onRetry={() => {
         reloadInstalledProjects();
-        void rescanInstalls();
+        if (context?.installationScan) {
+          void rescanInstalls(context.installationScan.scope.worldbooks);
+        }
       }}
       onOpen={(item) => {
         if (!item.project) return;

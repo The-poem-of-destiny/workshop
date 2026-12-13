@@ -17,8 +17,27 @@ function isGuildAdmissionError(message: string): boolean {
   return message.includes("不在允许的 Discord 服务器中") || message.includes("缺少允许的 Discord 身份组");
 }
 
-function authFlowLaunchPath(flowId: string): string {
-  return `/api/v1/auth/flows/${encodeURIComponent(flowId)}/launch`;
+const VERIFY_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function authFlowLaunchPath(flowId: string, binding?: string | null): string {
+  const base = `/api/v1/auth/flows/${encodeURIComponent(flowId)}/launch`;
+  return binding ? `${base}#binding=${encodeURIComponent(binding)}` : base;
+}
+
+async function deriveLaunchVerifyCode(flowId: string, binding: string | null): Promise<string | null> {
+  if (!binding || !globalThis.crypto?.subtle) return null;
+  try {
+    const digest = await globalThis.crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(`cw-oauth-code-v1:${flowId}:${binding}`),
+    );
+    const bytes = new Uint8Array(digest);
+    let out = "";
+    for (let i = 0; i < 6; i++) out += VERIFY_CODE_ALPHABET[bytes[i]! % VERIFY_CODE_ALPHABET.length];
+    return `${out.slice(0, 3)}-${out.slice(3)}`;
+  } catch {
+    return null;
+  }
 }
 
 function registerLaunchBindListener(flowId: string, binding: string | null, signal: AbortSignal): void {
@@ -59,6 +78,7 @@ function waitForDevicePoll(signal: AbortSignal, delay: number): Promise<void> {
 async function pollDeviceFlow(
   id: string,
   deviceCode: string,
+  binding: string | null,
   signal: AbortSignal,
   startedAt: number,
   deadline: number,
@@ -74,14 +94,14 @@ async function pollDeviceFlow(
       onError("等待登录超时，请重新发起。");
       return;
     }
-    const status = await api.authFlowStatus(id, deviceCode);
+    const status = await api.authFlowStatus(id, deviceCode, binding);
     if (signal.aborted) return;
     if (status.error) {
       onError(formatUserError(status.error));
       return;
     }
     if (status.status === "authorized") {
-      const session = await api.redeemFlow(id, deviceCode);
+      const session = await api.redeemFlow(id, deviceCode, binding);
       if (!signal.aborted) await onAuthorized(session.token);
       return;
     }
@@ -99,6 +119,7 @@ async function pollDeviceFlow(
 async function runDeviceFlowPolling({
   flowId,
   deviceCode,
+  binding,
   controller,
   loginController,
   devicePoll,
@@ -109,6 +130,7 @@ async function runDeviceFlowPolling({
 }: {
   flowId: string;
   deviceCode: string;
+  binding: string | null;
   controller: AbortController;
   loginController: MutableRefObject<AbortController | null>;
   devicePoll: MutableRefObject<Promise<void> | null>;
@@ -130,6 +152,7 @@ async function runDeviceFlowPolling({
   const polling = pollDeviceFlow(
     flowId,
     deviceCode,
+    binding,
     controller.signal,
     startedAt,
     deadline,
@@ -207,11 +230,17 @@ async function executeOAuthFlow({
     const { flow: deviceFlow, binding: deviceBinding } = await api.createAuthFlow("device");
     if (controller.signal.aborted || !deviceFlow.deviceCode) return;
     registerLaunchBindListener(deviceFlow.id, deviceBinding, controller.signal);
-    setLoginFallback(authFlowLaunchPath(deviceFlow.id));
-    setNotice("请在打开的新页面完成 Discord 登录，本页会自动继续。");
+    const verifyCode = await deriveLaunchVerifyCode(deviceFlow.id, deviceBinding);
+    setLoginFallback(authFlowLaunchPath(deviceFlow.id, deviceBinding));
+    setNotice(
+      verifyCode
+        ? `请在打开的新页面核对确认码 ${verifyCode} 并完成 Discord 登录，本页会自动继续。`
+        : "请在打开的新页面完成 Discord 登录，本页会自动继续。",
+    );
     await runDeviceFlowPolling({
       flowId: deviceFlow.id,
       deviceCode: deviceFlow.deviceCode,
+      binding: deviceBinding,
       controller,
       loginController,
       devicePoll,
@@ -223,18 +252,53 @@ async function executeOAuthFlow({
     return;
   }
 
-  const { flow, binding } = await api.createAuthFlow("device");
-  if (controller.signal.aborted || !flow.deviceCode) return;
+  const popup = window.open("", "cw-discord-login", "width=520,height=720");
+  let created: { flow: Awaited<ReturnType<typeof api.createAuthFlow>>["flow"]; binding: string | null };
+  try {
+    created = await api.createAuthFlow("device");
+  } catch (error) {
+    try {
+      popup?.close();
+    } catch {}
+    throw error;
+  }
+  const { flow, binding } = created;
+  if (controller.signal.aborted || !flow.deviceCode) {
+    try {
+      popup?.close();
+    } catch {}
+    return;
+  }
   registerLaunchBindListener(flow.id, binding, controller.signal);
-  const launchUrl = authFlowLaunchPath(flow.id);
-  const popup = window.open(launchUrl, "cw-discord-login", "width=520,height=720");
-  if (!popup) {
+  const launchUrl = authFlowLaunchPath(flow.id, binding);
+  const verifyCode = await deriveLaunchVerifyCode(flow.id, binding);
+  let opened = false;
+  if (popup && !popup.closed) {
+    try {
+      popup.location.replace(launchUrl);
+      opened = true;
+    } catch {
+      opened = false;
+    }
+  }
+  if (opened) {
+    setNotice(
+      verifyCode
+        ? `请在打开的新页面完成 Discord 登录（如需核对确认码，请确认显示为 ${verifyCode}），本页会自动继续。`
+        : "请在打开的新页面完成 Discord 登录，本页会自动继续。",
+    );
+  } else {
     setLoginFallback(launchUrl);
-    setNotice("请在打开的新页面完成 Discord 登录，本页会自动继续。");
+    setNotice(
+      verifyCode
+        ? `请点击下方链接打开登录页，核对确认码 ${verifyCode} 后完成 Discord 登录，本页会自动继续。`
+        : "请在打开的新页面完成 Discord 登录，本页会自动继续。",
+    );
   }
   await runDeviceFlowPolling({
     flowId: flow.id,
     deviceCode: flow.deviceCode,
+    binding,
     controller,
     loginController,
     devicePoll,

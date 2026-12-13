@@ -22,8 +22,15 @@ import {
 import { inspectExternalPackContainer, isPlainRecord } from "./pack-host.js";
 import { isIndex, readIndex } from "./workshop-yaml.js";
 
-export async function capture(host: InstallHost): Promise<Snapshot> {
-  const names = [...host.names()].sort();
+export async function capture(host: InstallHost, selectedWorldbooks?: string[]): Promise<Snapshot> {
+  const allNames = [...host.names()].sort();
+  const names =
+    selectedWorldbooks === undefined
+      ? allNames
+      : (() => {
+          const available = new Set(allNames);
+          return [...new Set(selectedWorldbooks.filter((name) => available.has(name)))].sort();
+        })();
   const character = host.character();
   const books = new Map<string, Row[]>();
   const failures: InstallScan["failures"] = [];

@@ -742,17 +742,59 @@ test("legacy conversion rejects changed or invalid confirmed scope without write
     { uid: 1, name: "old", content: "body", extra: { cw_project_id: "p", cw_project_version: "1", cw_entry_key: "k" } },
   ];
   const before = clone(h.state.books);
-  for (const scope of [["A"], ["A", "B", "C"], ["A", "A", "B"], [], undefined]) {
+  for (const scope of [["A", "B", "C"], ["A", "A", "B"], [], undefined]) {
     await assert.rejects(h.manager.convertLegacy(scope), /重新扫描并确认/);
     assert.deepEqual(h.state.books, before);
     assert.equal(h.state.writes, 0);
   }
   h.state.beforeRead = (name) => {
-    if (name === "A") h.state.books.C = [];
+    if (name === "A") delete h.state.books.B;
   };
   await assert.rejects(h.manager.convertLegacy(["A", "B"]), /重新扫描并确认/);
-  assert.deepEqual(h.state.books, { ...before, C: [] });
+  assert.deepEqual(h.state.books, { A: before.A });
   assert.equal(h.state.writes, 0);
+});
+
+test("scan supports explicit worldbook scope and convertLegacy works on a selected subset", async () => {
+  const h = harness();
+  h.state.books.A = [
+    {
+      uid: 1,
+      name: "old-a",
+      content: "body-a",
+      extra: { cw_project_id: "p1", cw_project_version: "1", cw_entry_key: "k1" },
+    },
+  ];
+  h.state.books.B = [
+    {
+      uid: 2,
+      name: "old-b",
+      content: "body-b",
+      extra: { cw_project_id: "p2", cw_project_version: "1", cw_entry_key: "k2" },
+    },
+  ];
+
+  const scoped = await h.manager.scan(["A"]);
+  assert.deepEqual(scoped.scope.worldbooks, ["A"]);
+  assert.deepEqual(
+    scoped.instances.map((item) => item.projectId),
+    ["p1"],
+  );
+
+  const emptyScope = await h.manager.scan([]);
+  assert.deepEqual(emptyScope.scope.worldbooks, []);
+  assert.equal(emptyScope.instances.length, 0);
+
+  const converted = await h.manager.convertLegacy(["A"]);
+  assert.deepEqual(converted, { converted: 1, skipped: 0 });
+  assert.equal(
+    namespace(
+      h.state.books.A.find((item) => item.uid === 1),
+      "workshop_entry",
+    ).project_id,
+    "p1",
+  );
+  assert.equal(h.state.books.B[0].content, "body-b");
 });
 
 test("unclosed EJS comments are rejected on preview and skipped per-group during legacy conversion", async () => {
