@@ -478,6 +478,40 @@ describe("OAuth flows", () => {
     });
     expect(deviceRedeem.status).toBe(200);
     expect(((await deviceRedeem.json()) as { token?: string }).token).toBeTruthy();
+
+    // Direct host-opened embed PKCE flow works with explicit hostOrigin without top-level binding cookie on callback
+    const hostVerifier = "h".repeat(64);
+    const hostOrigin = "http://127.0.0.1:8000";
+    const hostCreated = await request("/api/v1/auth/flows", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: ORIGIN },
+      body: JSON.stringify({ mode: "embed", codeChallenge: await s256(hostVerifier), hostOrigin }),
+    });
+    expect(hostCreated.status).toBe(201);
+    const hostBinding = hostCreated.headers.get("x-oauth-binding") ?? "";
+    const hostFlow = (await hostCreated.json()) as { id: string; state: string };
+    const hostCb = await request(`/api/v1/auth/callback?state=${encodeURIComponent(hostFlow.state)}&code=code`);
+    expect(hostCb.status).toBe(200);
+    const hostCbHtml = await hostCb.text();
+    expect(hostCbHtml).toContain(`"targetOrigin":"${hostOrigin}"`);
+    expect(hostCbHtml).toContain("const requiresOpener = true;");
+    const hostCode = /"code":"([^"]+)"/.exec(hostCbHtml)?.[1] ?? "";
+    expect(hostCode).toBeTruthy();
+
+    const hostRedeemNoBinding = await request(`/api/v1/auth/flows/${hostFlow.id}/redeem`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: hostCode, verifier: hostVerifier }),
+    });
+    expect(hostRedeemNoBinding.status).toBe(403);
+
+    const hostRedeem = await request(`/api/v1/auth/flows/${hostFlow.id}/redeem`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-oauth-binding": hostBinding },
+      body: JSON.stringify({ code: hostCode, verifier: hostVerifier }),
+    });
+    expect(hostRedeem.status).toBe(200);
+    expect(((await hostRedeem.json()) as { token?: string }).token).toBeTruthy();
   });
 
   it("syncs DISCORD_FEATURED_CREATOR_ROLE on login and fails open on transient Discord errors", async () => {

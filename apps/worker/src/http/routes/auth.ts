@@ -525,13 +525,14 @@ authRoutes.post("/flows", async (c) => {
   const binding = randomToken(32);
   const state = await deriveFlowState(id, verifier, binding);
   const expiresAt = new Date(Date.now() + FLOW_TTL_MS).toISOString();
+  const flowOrigin = parsed.data.mode === "embed" && parsed.data.hostOrigin ? parsed.data.hostOrigin : publicOrigin(c);
   await dataClient(c.executionCtx).identityCreateFlow({
     id,
     state,
     verifier,
     codeChallenge: parsed.data.codeChallenge ?? null,
     redeemHash: deviceCode ? await sha256Hex(deviceCode) : null,
-    origin: publicOrigin(c),
+    origin: flowOrigin,
     mode: parsed.data.mode,
     expiresAt,
     browserBindingHash: await sha256Hex(binding),
@@ -634,14 +635,14 @@ authRoutes.get("/callback", async (c) => {
   const oauthError = c.req.query("error");
   const flow = state ? await dataClient(c.executionCtx).identityFlowByState(state) : null;
   if (!flow) return htmlResponse(errorHtml("登录状态无效或已过期。"), 400);
-  if (flow.mode !== "browser" && !(await bindingMatches(c, flow))) {
+  if (flow.mode === "device" && !(await bindingMatches(c, flow))) {
     return htmlResponse(errorHtml("登录状态无效或已过期。"), 400);
   }
   if (oauthError) {
     const message = "Discord 未完成授权。";
     await dataClient(c.executionCtx).identityFlowError(flow.id, message);
     const openerPayload =
-      flow.mode === "browser"
+      flow.mode === "browser" || flow.mode === "embed"
         ? {
             type: "oauth-error",
             source: "creative-workshop-auth-callback",
@@ -668,7 +669,7 @@ authRoutes.get("/callback", async (c) => {
           .catch(() => undefined)
       : undefined;
     const openerPayload =
-      flow.mode === "browser"
+      flow.mode === "browser" || flow.mode === "embed"
         ? {
             type: "oauth-error",
             source: "creative-workshop-auth-callback",
@@ -705,14 +706,17 @@ authRoutes.get("/callback", async (c) => {
   }
   if (flow.mode === "embed") {
     return htmlResponse(
-      callbackHtml({
-        type: "oauth-code",
-        source: "creative-workshop-auth-callback",
-        state,
-        code: redeemCode,
-        flowId: flow.id,
-        targetOrigin: flow.origin,
-      }),
+      callbackHtml(
+        {
+          type: "oauth-code",
+          source: "creative-workshop-auth-callback",
+          state,
+          code: redeemCode,
+          flowId: flow.id,
+          targetOrigin: flow.origin,
+        },
+        true,
+      ),
     );
   }
   return htmlResponse(
