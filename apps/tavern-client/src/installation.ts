@@ -1,4 +1,5 @@
 import type { InstallInstance } from "@workshop/contracts/install";
+import { projectRegex, projectWorldbook } from "./host-projection.js";
 import { capture, discover } from "./install-discovery.js";
 import {
   copy,
@@ -126,19 +127,25 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
           return next;
         });
         const actual = await host.book(name);
-        const desired = expected.get(name);
-        if (stable(actual) !== stable(desired)) throw new Error("状态未知：世界书写入后重读不一致，请重新扫描");
+        const desired = expected.get(name) ?? [];
+        // TavernHelper's replaceWorldbook runs every entry (including pre-existing untouched
+        // SillyTavern entries) through fromWorldbookEntry -> toWorldbookEntry, backfilling
+        // implicit defaults such as characterFilter/triggers/selectiveLogic. Compare projected
+        // shapes so legacy worldbooks do not trigger false read-back mismatches.
+        if (stable(actual.map(projectWorldbook)) !== stable(desired.map(projectWorldbook)))
+          throw new Error("状态未知：世界书写入后重读不一致，请重新扫描");
       }
     };
     const applyRegex = async () => {
       if (!((old?.regex.length ?? 0) || regex.length)) return;
       checkContext();
+      const desiredRegex = [...fresh.regex.filter((row) => !oldRegex.has(stable(row))), ...regex];
       await host.updateRegex((rows) => {
         checkContext();
         if (stable(rows) !== stable(fresh.regex)) throw new Error("角色正则已改变，请重新预览");
-        return [...rows.filter((row) => !oldRegex.has(stable(row))), ...regex];
+        return desiredRegex;
       });
-      if (stable(host.regex()) !== stable([...fresh.regex.filter((row) => !oldRegex.has(stable(row))), ...regex]))
+      if (stable(host.regex().map(projectRegex)) !== stable(desiredRegex.map(projectRegex)))
         throw new Error("状态未知：正则写入后重读不一致，请重新扫描");
     };
     if (

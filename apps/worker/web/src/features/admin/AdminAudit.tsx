@@ -31,6 +31,7 @@ const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
 const AUDIT_TARGET_TYPE_LABELS: Record<string, string> = {
   project: "项目",
   member: "成员",
+  user: "用户",
   site: "站点",
   collection: "合集",
   submission: "审核提交",

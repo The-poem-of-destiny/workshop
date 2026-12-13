@@ -185,7 +185,7 @@ function DiscoveryBrowser({
   );
   const project = orderedItems[selectedIndex]!;
   const hasRecommendations = project.recommendations.length > 0;
-  const visibleTags = project.tags.slice(0, 6);
+  const visibleTags = project.tags.filter((tag) => tag !== project.projectType).slice(0, 6);
 
   useEffect(() => {
     const directory = directoryRef.current;
@@ -247,16 +247,30 @@ function DiscoveryBrowser({
     if (button && directory) {
       const bounds = button.getBoundingClientRect();
       const directoryBounds = directory.getBoundingClientRect();
-      const left = bounds.left - directoryBounds.left + directory.scrollLeft;
-      const maxScrollLeft = Math.max(0, directory.scrollWidth - directory.clientWidth);
-      const targetLeft = Math.min(
-        maxScrollLeft,
-        Math.max(0, left + button.offsetWidth / 2 - directory.clientWidth / 2),
-      );
-      directory.scrollTo({
-        left: targetLeft,
-        behavior: prefersReducedMotion() ? "instant" : "smooth",
-      });
+      const isVertical = directory.scrollHeight > directory.clientHeight + SCROLL_EDGE_EPSILON;
+      if (isVertical) {
+        const top = bounds.top - directoryBounds.top + directory.scrollTop;
+        const maxScrollTop = Math.max(0, directory.scrollHeight - directory.clientHeight);
+        const targetTop = Math.min(
+          maxScrollTop,
+          Math.max(0, top + button.offsetHeight / 2 - directory.clientHeight / 2),
+        );
+        directory.scrollTo({
+          top: targetTop,
+          behavior: prefersReducedMotion() ? "instant" : "smooth",
+        });
+      } else {
+        const left = bounds.left - directoryBounds.left + directory.scrollLeft;
+        const maxScrollLeft = Math.max(0, directory.scrollWidth - directory.clientWidth);
+        const targetLeft = Math.min(
+          maxScrollLeft,
+          Math.max(0, left + button.offsetWidth / 2 - directory.clientWidth / 2),
+        );
+        directory.scrollTo({
+          left: targetLeft,
+          behavior: prefersReducedMotion() ? "instant" : "smooth",
+        });
+      }
     }
   }
 
@@ -282,168 +296,207 @@ function DiscoveryBrowser({
           <span aria-live="polite" aria-atomic="true">
             {selectedIndex + 1} / {itemCount}
           </span>
+        </div>
+      </header>
+      <div className="discovery-body">
+        <div
+          key={project.id}
+          className="discovery-detail"
+          id={`${panelId}-detail`}
+          role="tabpanel"
+          aria-labelledby={`${panelId}-tab-${selectedIndex}`}
+        >
+          <div className="discovery-visual">
+            <button
+              type="button"
+              className="discovery-main-image"
+              onClick={(event) => onOpen(project, event.currentTarget)}
+              aria-label={`查看 ${project.title} 详情`}
+            >
+              <Cover project={project} />
+            </button>
+            {itemCount > 1 ? (
+              <>
+                <button
+                  type="button"
+                  className="discovery-hero-nav is-prev"
+                  aria-label="上一个发现项目"
+                  title="上一个"
+                  onClick={() => select(selectedIndex - 1)}
+                >
+                  <ChevronLeft aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="discovery-hero-nav is-next"
+                  aria-label="下一个发现项目"
+                  title="下一个"
+                  onClick={() => select(selectedIndex + 1)}
+                >
+                  <ChevronRight aria-hidden="true" />
+                </button>
+              </>
+            ) : null}
+          </div>
+          <div className="discovery-copy">
+            <div className="discovery-copy-content">
+              <div className="discovery-title-block">
+                <h3>
+                  <button type="button" onClick={(event) => onOpen(project, event.currentTarget)}>
+                    {project.title}
+                  </button>
+                </h3>
+                <p className="discovery-author">
+                  <span className="discovery-author-avatar" aria-hidden="true">
+                    {project.author.avatarUrl && project.author.avatarUrl !== failedAuthorAvatar ? (
+                      <img
+                        src={project.author.avatarUrl}
+                        alt=""
+                        decoding="async"
+                        onError={() => setFailedAuthorAvatar(project.author.avatarUrl)}
+                      />
+                    ) : (
+                      project.author.name.slice(0, 1)
+                    )}
+                  </span>
+                  <span>{project.author.name}</span>
+                </p>
+              </div>
+              <div className="discovery-tags-row">
+                <span className="discovery-type" data-type={project.projectType}>
+                  {project.projectType}
+                </span>
+                {visibleTags.slice(0, 3).map((tag) => (
+                  <span key={tag} className="discovery-tag">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+              <div className="discovery-description-box">
+                <p className={`discovery-description${hasRecommendations ? "" : " is-expanded"}`}>
+                  {excerpt(project.summary?.trim() ? project.summary : project.description, 320)}
+                </p>
+              </div>
+              <div className="discovery-bottom-anchor">
+                <DiscoveryRecommendations key={project.id} recommendations={project.recommendations} />
+                <footer className="discovery-footer">
+                  <div className="discovery-footer-meta">
+                    <span className="discovery-type discovery-pool" data-pool={project.pool}>
+                      {POOL_LABELS[project.pool]}
+                    </span>
+                    <span className="discovery-dates" title={`最近更新：${project.updatedAt.slice(0, 10)}`}>
+                      <History aria-hidden="true" />
+                      <time dateTime={project.updatedAt}>{project.updatedAt.slice(0, 10)}</time>
+                    </span>
+                  </div>
+                  <div className="discovery-footer-actions">
+                    {itemCount > 1 ? (
+                      <div className="discovery-step-group">
+                        <button
+                          type="button"
+                          className="discovery-step-button"
+                          aria-label="上一个发现项目"
+                          onClick={() => select(selectedIndex - 1)}
+                        >
+                          <ChevronLeft aria-hidden="true" />
+                          <span>上一个</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="discovery-step-button"
+                          aria-label="下一个发现项目"
+                          onClick={() => select(selectedIndex + 1)}
+                        >
+                          <span>下一个</span>
+                          <ChevronRight aria-hidden="true" />
+                        </button>
+                      </div>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="discovery-detail-button"
+                      onClick={(event) => onOpen(project, event.currentTarget)}
+                    >
+                      查看详情 ↗
+                    </button>
+                  </div>
+                </footer>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div
+          className="discovery-directory-shell"
+          data-can-scroll-left={scrollEdges.left || undefined}
+          data-can-scroll-right={scrollEdges.right || undefined}
+        >
           <button
             type="button"
-            aria-label="上一个发现项目"
-            disabled={itemCount < 2}
-            onClick={() => select(selectedIndex - 1)}
+            className="discovery-directory-nav is-prev"
+            aria-label="向左滚动目录"
+            aria-hidden={!scrollEdges.left || undefined}
+            tabIndex={scrollEdges.left ? 0 : -1}
+            disabled={!scrollEdges.left}
+            onClick={() => scrollDirectory(-1)}
           >
             <ChevronLeft aria-hidden="true" />
           </button>
+          <div
+            ref={directoryRef}
+            className="discovery-directory"
+            role="tablist"
+            aria-label="发现项目"
+            aria-orientation="horizontal"
+          >
+            {orderedItems.map((item, index) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                id={`${panelId}-tab-${index}`}
+                aria-selected={item.id === project.id}
+                aria-controls={`${panelId}-detail`}
+                tabIndex={item.id === project.id ? 0 : -1}
+                ref={(node) => {
+                  if (node) buttons.current.set(item.id, node);
+                  else buttons.current.delete(item.id);
+                }}
+                className="discovery-directory-item"
+                data-editorial={item.pool === "recommended" || undefined}
+                onClick={() => select(index)}
+                onKeyDown={(event) => {
+                  const offset =
+                    event.key === "ArrowRight" || event.key === "ArrowDown"
+                      ? 1
+                      : event.key === "ArrowLeft" || event.key === "ArrowUp"
+                        ? -1
+                        : 0;
+                  if (offset || event.key === "Home" || event.key === "End") {
+                    event.preventDefault();
+                    select(event.key === "Home" ? 0 : event.key === "End" ? itemCount - 1 : index + offset, true);
+                  }
+                }}
+              >
+                <Cover project={item} />
+                <span className="discovery-directory-text">
+                  <strong>{item.title}</strong>
+                  <small>{item.author.name}</small>
+                </span>
+              </button>
+            ))}
+          </div>
           <button
             type="button"
-            aria-label="下一个发现项目"
-            disabled={itemCount < 2}
-            onClick={() => select(selectedIndex + 1)}
+            className="discovery-directory-nav is-next"
+            aria-label="向右滚动目录"
+            aria-hidden={!scrollEdges.right || undefined}
+            tabIndex={scrollEdges.right ? 0 : -1}
+            disabled={!scrollEdges.right}
+            onClick={() => scrollDirectory(1)}
           >
             <ChevronRight aria-hidden="true" />
           </button>
         </div>
-      </header>
-      <div
-        key={project.id}
-        className="discovery-detail"
-        id={`${panelId}-detail`}
-        role="tabpanel"
-        aria-labelledby={`${panelId}-tab-${selectedIndex}`}
-      >
-        <div className="discovery-visual">
-          <button
-            type="button"
-            className="discovery-main-image"
-            onClick={(event) => onOpen(project, event.currentTarget)}
-            aria-label={`查看 ${project.title} 详情`}
-          >
-            <Cover project={project} />
-          </button>
-        </div>
-        <div className="discovery-copy">
-          <div className="discovery-copy-content">
-            <div className="discovery-tags-row">
-              <span className="discovery-type" data-type={project.projectType}>
-                {project.projectType}
-              </span>
-              {visibleTags.map((tag) => (
-                <span key={tag} className="discovery-tag">
-                  #{tag}
-                </span>
-              ))}
-            </div>
-            <div className="discovery-title-block">
-              <h3>
-                <button type="button" onClick={(event) => onOpen(project, event.currentTarget)}>
-                  {project.title}
-                </button>
-              </h3>
-              <p className="discovery-author">
-                <span className="discovery-author-avatar" aria-hidden="true">
-                  {project.author.avatarUrl && project.author.avatarUrl !== failedAuthorAvatar ? (
-                    <img
-                      src={project.author.avatarUrl}
-                      alt=""
-                      decoding="async"
-                      onError={() => setFailedAuthorAvatar(project.author.avatarUrl)}
-                    />
-                  ) : (
-                    project.author.name.slice(0, 1)
-                  )}
-                </span>
-                <span>{project.author.name}</span>
-              </p>
-            </div>
-            <p className={`discovery-description${hasRecommendations ? "" : " is-expanded"}`}>
-              {excerpt(project.description, 240)}
-            </p>
-            <div className="discovery-bottom-anchor">
-              <DiscoveryRecommendations key={project.id} recommendations={project.recommendations} />
-              <footer className="discovery-footer">
-                <div className="discovery-footer-meta">
-                  <span className="discovery-type discovery-pool" data-pool={project.pool}>
-                    {POOL_LABELS[project.pool]}
-                  </span>
-                  <span className="discovery-dates" title={`最近更新：${project.updatedAt.slice(0, 10)}`}>
-                    <History aria-hidden="true" />
-                    <time dateTime={project.updatedAt}>{project.updatedAt.slice(0, 10)}</time>
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="discovery-detail-button"
-                  onClick={(event) => onOpen(project, event.currentTarget)}
-                >
-                  查看详情 ↗
-                </button>
-              </footer>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div
-        className="discovery-directory-shell"
-        data-can-scroll-left={scrollEdges.left || undefined}
-        data-can-scroll-right={scrollEdges.right || undefined}
-      >
-        <button
-          type="button"
-          className="discovery-directory-nav is-prev"
-          aria-label="向左滚动目录"
-          aria-hidden={!scrollEdges.left || undefined}
-          tabIndex={scrollEdges.left ? 0 : -1}
-          disabled={!scrollEdges.left}
-          onClick={() => scrollDirectory(-1)}
-        >
-          <ChevronLeft aria-hidden="true" />
-        </button>
-        <div
-          ref={directoryRef}
-          className="discovery-directory"
-          role="tablist"
-          aria-label="发现项目"
-          aria-orientation="horizontal"
-        >
-          {orderedItems.map((item, index) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              id={`${panelId}-tab-${index}`}
-              aria-selected={item.id === project.id}
-              aria-controls={`${panelId}-detail`}
-              tabIndex={item.id === project.id ? 0 : -1}
-              ref={(node) => {
-                if (node) buttons.current.set(item.id, node);
-                else buttons.current.delete(item.id);
-              }}
-              className="discovery-directory-item"
-              data-editorial={item.pool === "recommended" || undefined}
-              onClick={() => select(index)}
-              onKeyDown={(event) => {
-                const offset = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-                if (offset || event.key === "Home" || event.key === "End") {
-                  event.preventDefault();
-                  select(event.key === "Home" ? 0 : event.key === "End" ? itemCount - 1 : index + offset, true);
-                }
-              }}
-            >
-              <Cover project={item} />
-              <span className="discovery-directory-text">
-                <strong>{item.title}</strong>
-                <small>{item.author.name}</small>
-              </span>
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          className="discovery-directory-nav is-next"
-          aria-label="向右滚动目录"
-          aria-hidden={!scrollEdges.right || undefined}
-          tabIndex={scrollEdges.right ? 0 : -1}
-          disabled={!scrollEdges.right}
-          onClick={() => scrollDirectory(1)}
-        >
-          <ChevronRight aria-hidden="true" />
-        </button>
       </div>
     </section>
   );

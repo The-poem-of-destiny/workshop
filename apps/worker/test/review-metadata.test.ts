@@ -69,7 +69,7 @@ describe("review metadata evidence", () => {
         changelog: null,
         description: null,
         projectType: "角色",
-        includedTypes: ["内容扩展", "玩法扩展"],
+        includedTypes: ["世界与事件", "玩法机制"],
         searchTags: ["人类", "温柔", "合集"],
         manifestHash: null,
         createdAt: "now",
@@ -83,7 +83,7 @@ describe("review metadata evidence", () => {
     expect(markdown).not.toContain("invalid finding");
     expect(markdown).toContain("# 审核复核 · frozen title");
     expect(markdown).toContain("| 主要分类 | 角色 |");
-    expect(markdown).toContain("| 包含类型 | 内容扩展、玩法扩展 |");
+    expect(markdown).toContain("| 包含类型 | 世界与事件、玩法机制 |");
     expect(markdown).toContain("| 普通标签 | 人类、温柔、合集 |");
   });
 

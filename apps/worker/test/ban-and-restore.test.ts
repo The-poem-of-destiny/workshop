@@ -60,7 +60,7 @@ beforeEach(async () => {
       ('p1_keep', 'member', 'public', '${now}'),
       ('p2', 'member2', 'public', '${now}');
     INSERT INTO project_versions (id, project_id, version_no, title, description, project_type, included_types, created_by) VALUES
-      ('r1', 'p1', 1, 'Member Project 1', '', '角色', '["内容扩展"]', 'member'),
+      ('r1', 'p1', 1, 'Member Project 1', '', '角色', '["世界与事件"]', 'member'),
       ('r1_keep', 'p1_keep', 1, 'Member Project Keep', '', '角色', '[]', 'member'),
       ('r2', 'p2', 1, 'Other Project', '', '角色', '[]', 'member2');
     UPDATE projects SET working_version_id = 'r1', published_version_id = 'r1' WHERE id = 'p1';

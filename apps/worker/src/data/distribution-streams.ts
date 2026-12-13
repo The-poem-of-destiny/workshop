@@ -1,5 +1,5 @@
 import { WORKSHOP_LIMITS } from "@workshop/domain";
-import { type ClientAsset, clientChannelAsset, versionedClientAsset } from "../cache/public-cache";
+import { type ClientAsset, clientChannelAsset, versionedCheckerAsset } from "../cache/public-cache";
 import { getReleaseAssets } from "../storage/distribution.js";
 import { bannerSourceUrl, getBanner, projectBanner, readBannerState, updateAdminSite } from "../storage/home.js";
 import { getSessionByToken } from "../storage/sessions.js";
@@ -79,7 +79,7 @@ function missingClientAsset(checker: boolean): Response {
 
 export function distributionClientAsset(request: Request, env: DataEnv): Promise<Response> | Response {
   const pathname = new URL(request.url).pathname;
-  const asset = versionedClientAsset(pathname) ?? clientChannelAsset(pathname);
+  const asset = versionedCheckerAsset(pathname) ?? clientChannelAsset(pathname);
   return asset
     ? readClientAsset(asset, env, request.headers.get("if-none-match"))
     : missingClientAsset(pathname.startsWith("/client/checker/"));
@@ -100,7 +100,13 @@ export async function readClientAsset(
     "cache-control": asset.immutable ? "public, max-age=31536000, immutable" : "no-store",
     etag: object.httpEtag,
   });
-  if (ifNoneMatch === object.httpEtag) {
+  const etagMatched = Boolean(
+    ifNoneMatch?.split(",").some((value) => {
+      const candidate = value.trim();
+      return candidate === "*" || candidate.replace(/^W\//, "") === object.httpEtag.replace(/^W\//, "");
+    }),
+  );
+  if (etagMatched) {
     await object.body.cancel();
     return new Response(null, { status: 304, headers });
   }

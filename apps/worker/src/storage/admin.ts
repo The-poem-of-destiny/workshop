@@ -128,7 +128,7 @@ export async function listAdminSubmissions(db: D1Database, query: AdminSubmissio
   const [result, countRows] = await Promise.all([
     db
       .prepare(`
-    SELECT s.id, s.project_id, s.version_id, s.status, ar.client_gate AS gate,
+    SELECT s.id, s.project_id, s.version_id, s.status, COALESCE(ar.route_gate, ar.client_gate) AS gate,
            ar.client_checker_version AS checker_version, s.submitted_at, ar.status AS check_status,
            r.title AS project_title, u.id AS author_id,
            COALESCE(u.global_name, u.username) AS author_name

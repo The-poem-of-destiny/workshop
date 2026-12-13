@@ -338,15 +338,14 @@
 
   .management-task-heading {
     position: sticky;
-    top: 0;
-    z-index: 2;
+    top: var(--header-height, 56px);
+    z-index: 10;
     padding: 10px 0;
     background: var(--surface);
   }
 
   .management-task-heading .hint {
-    flex-basis: 100%;
-    margin-left: 0;
+    display: none;
   }
 
   .admin-tools .form-grid,

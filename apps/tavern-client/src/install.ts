@@ -1,4 +1,5 @@
 import type { InstallIntent, InstallPreview } from "@workshop/contracts/install";
+import { projectWorldbook } from "./host-projection.js";
 import { capture, discover } from "./install-discovery.js";
 import { copy, type Group, type InstallHost, identity, type Plan, type Row, stable } from "./install-model.js";
 import { preparePlan } from "./install-preview.js";
@@ -101,7 +102,8 @@ export function createInstallManager(host: InstallHost) {
           if (stable(current) !== stable(rows)) throw new Error("世界书已改变，请重新扫描");
           return next;
         });
-        if (stable(await host.book(name)) !== stable(next)) throw new Error("世界书写入后重读不一致");
+        if (stable((await host.book(name)).map(projectWorldbook)) !== stable(next.map(projectWorldbook)))
+          throw new Error("世界书写入后重读不一致");
         converted += count;
       }
       return { converted, skipped };

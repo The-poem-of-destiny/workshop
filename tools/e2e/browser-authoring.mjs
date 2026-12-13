@@ -15,7 +15,7 @@ async function createClassifiedDraft(page) {
   assert(
     JSON.stringify(
       await primary.locator("option").evaluateAll((options) => options.map((option) => option.value).filter(Boolean)),
-    ) === JSON.stringify(["系统核心", "角色", "内容扩展", "玩法扩展", "体验优化", "开局设定"]),
+    ) === JSON.stringify(["系统核心", "角色", "世界与事件", "玩法机制", "美化与优化", "开局设定"]),
     "creation offers exactly the six approved primary types",
   );
   await primary.selectOption("开局设定");
@@ -33,23 +33,23 @@ async function createClassifiedDraft(page) {
     (await included.getByRole("checkbox", { name: "角色", exact: true }).count()) === 0,
     "primary is not offered as an included type",
   );
-  await included.getByRole("checkbox", { name: "玩法扩展", exact: true }).check();
-  await included.getByRole("checkbox", { name: "内容扩展", exact: true }).check();
-  await primary.selectOption("玩法扩展");
+  await included.getByRole("checkbox", { name: "玩法机制", exact: true }).check();
+  await included.getByRole("checkbox", { name: "世界与事件", exact: true }).check();
+  await primary.selectOption("玩法机制");
   assert(
-    (await included.getByRole("checkbox", { name: "玩法扩展", exact: true }).count()) === 0,
+    (await included.getByRole("checkbox", { name: "玩法机制", exact: true }).count()) === 0,
     "changing primary removes its duplicate inclusion",
   );
-  await primary.selectOption("体验优化");
+  await primary.selectOption("美化与优化");
   assert(
-    !(await included.getByRole("checkbox", { name: "玩法扩展", exact: true }).isChecked()),
+    !(await included.getByRole("checkbox", { name: "玩法机制", exact: true }).isChecked()),
     "cleaned inclusion does not return after another primary change",
   );
   assert(
-    await included.getByRole("checkbox", { name: "内容扩展", exact: true }).isChecked(),
+    await included.getByRole("checkbox", { name: "世界与事件", exact: true }).isChecked(),
     "unrelated included choices survive primary changes",
   );
-  await included.getByRole("checkbox", { name: "玩法扩展", exact: true }).check();
+  await included.getByRole("checkbox", { name: "玩法机制", exact: true }).check();
   assert(
     (await create.locator(".tag-group summary").first().textContent()).startsWith("优化方向"),
     "chosen primary's tag groups are first",
@@ -85,9 +85,9 @@ async function createClassifiedDraft(page) {
   );
   const created = await createdResponse.json();
   const submitted = createdResponse.request().postDataJSON();
-  assert(submitted.projectType === "体验优化", "creation submits one primary value");
+  assert(submitted.projectType === "美化与优化", "creation submits one primary value");
   assert(
-    submitted.includedTypes.join("、") === "内容扩展、玩法扩展",
+    submitted.includedTypes.join("、") === "世界与事件、玩法机制",
     "creation submits separate included types after cleanup",
   );
   assert(
@@ -104,10 +104,10 @@ async function createClassifiedDraft(page) {
 async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   let editor = page.getByRole("dialog", { name: "E2E Taxonomy Draft · 编辑项目", exact: true });
   await editor.waitFor({ state: "visible", timeout: 10_000 });
-  await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("玩法扩展");
+  await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("玩法机制");
   const editIncluded = editor.getByRole("group", { name: "包含的其他类型（可选）", exact: true });
   assert(
-    (await editIncluded.getByRole("checkbox", { name: "玩法扩展", exact: true }).count()) === 0,
+    (await editIncluded.getByRole("checkbox", { name: "玩法机制", exact: true }).count()) === 0,
     "editor also excludes the selected primary",
   );
   await editIncluded.getByRole("checkbox", { name: "角色", exact: true }).check();
@@ -122,8 +122,8 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   assert(saved.ok(), `browser taxonomy save ${saved.status()}: ${await saved.text()}`);
   const patch = saved.request().postDataJSON();
   assert(
-    patch.projectType === "玩法扩展" &&
-      !patch.includedTypes.includes("玩法扩展") &&
+    patch.projectType === "玩法机制" &&
+      !patch.includedTypes.includes("玩法机制") &&
       patch.includedTypes.includes("角色"),
     "edit payload maintains primary/included invariants",
   );
@@ -144,7 +144,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   editor = page.getByRole("dialog", { name: "E2E Taxonomy Draft · 编辑项目", exact: true });
   await editor.waitFor({ state: "visible" });
   assert(
-    (await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).inputValue()) === "玩法扩展",
+    (await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).inputValue()) === "玩法机制",
     "saved primary survives a full reload",
   );
   assert(
@@ -159,7 +159,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
     buffer: Buffer.from(JSON.stringify({ entries: [{ uid: 1, comment: "测试世界书条目", content: "正文" }] }), "utf8"),
   });
   await editor
-    .getByText("[工坊][DLC][玩法扩展][E2E Taxonomy Draft]测试世界书条目")
+    .getByText("[工坊][DLC][玩法机制][E2E Taxonomy Draft]测试世界书条目")
     .first()
     .waitFor({ state: "visible" });
   const [uploadWbRes] = await Promise.all([
@@ -169,12 +169,12 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   assert(uploadWbRes.ok(), `e2e worldbook upload ${uploadWbRes.status()}`);
   await editor
     .locator(".saved-entries-panel")
-    .getByText("[工坊][DLC][玩法扩展][E2E Taxonomy Draft]测试世界书条目")
+    .getByText("[工坊][DLC][玩法机制][E2E Taxonomy Draft]测试世界书条目")
     .waitFor({ state: "visible" });
 
   await editor.getByRole("textbox", { name: "标题", exact: true }).fill("E2E 联动[新]");
-  await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("内容扩展");
-  await editor.getByText("[工坊][DLC][内容扩展][E2E 联动【新】]测试世界书条目").first().waitFor({ state: "visible" });
+  await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("世界与事件");
+  await editor.getByText("[工坊][DLC][世界与事件][E2E 联动【新】]测试世界书条目").first().waitFor({ state: "visible" });
   const [syncSaveRes] = await Promise.all([
     page.waitForResponse(
       (res) => new URL(res.url()).pathname === `/api/v1/projects/${projectId}` && res.request().method() === "PATCH",
@@ -185,7 +185,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   editor = page.getByRole("dialog", { name: "E2E 联动[新] · 编辑项目", exact: true });
   await editor
     .locator(".saved-entries-panel")
-    .getByText("[工坊][DLC][内容扩展][E2E 联动【新】]测试世界书条目")
+    .getByText("[工坊][DLC][世界与事件][E2E 联动【新】]测试世界书条目")
     .waitFor({ state: "visible" });
 
   await editor.getByRole("textbox", { name: "标题", exact: true }).fill("E2E Taxonomy Draft");
@@ -199,7 +199,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   editor = page.getByRole("dialog", { name: "E2E Taxonomy Draft · 编辑项目", exact: true });
   await editor
     .locator(".saved-entries-panel")
-    .getByText("[工坊][DLC][内容扩展][E2E Taxonomy Draft]测试世界书条目")
+    .getByText("[工坊][DLC][世界与事件][E2E Taxonomy Draft]测试世界书条目")
     .waitFor({ state: "visible" });
 
   await screenshot(page, "taxonomy-authoring");
@@ -333,6 +333,7 @@ export async function runAuthorCollectionCheck(ctx) {
 
     await page.getByRole("button", { name: /命定之诗与黄昏之歌/ }).click();
     await page.getByRole("searchbox", { name: "搜索" }).fill("E2E Pending");
+    await page.getByRole("searchbox", { name: "搜索" }).press("Enter");
     await page.locator(".card", { hasText: "E2E Pending" }).first().locator(".card-title").click();
     const detail = page.getByRole("dialog", { name: "E2E Pending", exact: true });
     await detail.waitFor({ state: "visible" });

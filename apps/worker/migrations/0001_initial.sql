@@ -193,7 +193,7 @@ CREATE TABLE "project_versions" (
   version_no INTEGER NOT NULL,
   title TEXT NOT NULL,
   description TEXT,
-  project_type TEXT NOT NULL CHECK(project_type IN ('系统核心','角色','内容扩展','玩法扩展','体验优化','开局设定')),
+  project_type TEXT NOT NULL CHECK(project_type IN ('系统核心','角色','世界与事件','玩法机制','美化与优化','开局设定')),
   included_types TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(included_types) AND json_type(included_types) = 'array'),
   tags TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(tags) AND json_type(tags) = 'array' AND json_array_length(tags) <= 20),
   manifest_hash TEXT,
@@ -225,7 +225,7 @@ CREATE TABLE "project_versions" (
 -- The explicit trim set matches JavaScript trim(), including BOM but not U+0085.
 CREATE TRIGGER project_versions_taxonomy_insert BEFORE INSERT ON project_versions
 WHEN EXISTS(SELECT 1 FROM json_each(NEW.included_types)
-    WHERE type <> 'text' OR value NOT IN ('角色','内容扩展','玩法扩展','体验优化','开局设定') OR value = NEW.project_type)
+    WHERE type <> 'text' OR value NOT IN ('角色','世界与事件','玩法机制','美化与优化','开局设定') OR value = NEW.project_type)
   OR (SELECT COUNT(*) FROM json_each(NEW.included_types)) <> (SELECT COUNT(DISTINCT value) FROM json_each(NEW.included_types))
   OR EXISTS(SELECT 1 FROM json_each(replace(NEW.tags, '\u0000', '\u0001'))
     WHERE type <> 'text' OR length(value) NOT BETWEEN 1 AND 100
@@ -235,7 +235,7 @@ BEGIN SELECT RAISE(ABORT,'invalid project taxonomy or tags'); END;
 
 CREATE TRIGGER project_versions_taxonomy_update BEFORE UPDATE OF project_type,included_types,tags ON project_versions
 WHEN EXISTS(SELECT 1 FROM json_each(NEW.included_types)
-    WHERE type <> 'text' OR value NOT IN ('角色','内容扩展','玩法扩展','体验优化','开局设定') OR value = NEW.project_type)
+    WHERE type <> 'text' OR value NOT IN ('角色','世界与事件','玩法机制','美化与优化','开局设定') OR value = NEW.project_type)
   OR (SELECT COUNT(*) FROM json_each(NEW.included_types)) <> (SELECT COUNT(DISTINCT value) FROM json_each(NEW.included_types))
   OR EXISTS(SELECT 1 FROM json_each(replace(NEW.tags, '\u0000', '\u0001'))
     WHERE type <> 'text' OR length(value) NOT BETWEEN 1 AND 100
@@ -257,7 +257,7 @@ CREATE TABLE projects (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   deleted_at TEXT
-, published_cover_asset_id TEXT, published_updated_at TEXT,
+, published_cover_asset_id TEXT, published_updated_at TEXT, published_project_type TEXT,
   FOREIGN KEY(id,working_version_id) REFERENCES project_versions(project_id,id) DEFERRABLE INITIALLY DEFERRED,
   FOREIGN KEY(id,published_version_id) REFERENCES project_versions(project_id,id) DEFERRABLE INITIALLY DEFERRED,
   FOREIGN KEY(id,published_cover_asset_id) REFERENCES assets(project_id,id) DEFERRABLE INITIALLY DEFERRED
@@ -372,6 +372,8 @@ CREATE TABLE users (
 
 CREATE INDEX idx_collections_author ON collections(author_id, updated_at DESC) WHERE deleted_at IS NULL;
 
+CREATE INDEX idx_collections_public_updated ON collections(updated_at DESC, id DESC) WHERE deleted_at IS NULL;
+
 CREATE INDEX idx_collection_projects_project ON collection_projects(project_id, collection_id);
 
 CREATE INDEX idx_collection_projects_order ON collection_projects(collection_id, position, added_at);
@@ -396,6 +398,8 @@ CREATE INDEX idx_automated_review_queue ON automated_reviews(status,lease_until)
 
 CREATE INDEX idx_download_daily_project_day ON download_daily_stats(project_id,day_key,user_id);
 
+CREATE INDEX idx_download_daily_user_project ON download_daily_stats(user_id, project_id);
+
 CREATE INDEX idx_oauth_flows_state ON oauth_flows(state_hash);
 
 CREATE INDEX idx_oauth_flows_status ON oauth_flows(status, expires_at);
@@ -403,6 +407,8 @@ CREATE INDEX idx_oauth_flows_status ON oauth_flows(status, expires_at);
 CREATE INDEX idx_project_likes_user ON project_likes(user_id, created_at DESC);
 
 CREATE INDEX idx_project_metrics_project ON project_metrics_daily(project_id, day_key DESC);
+
+CREATE INDEX idx_project_change_signals_project_reported ON project_change_signals(project_id, reported_at DESC);
 
 CREATE UNIQUE INDEX idx_project_revisions_owner ON "project_versions"(project_id, id);
 
@@ -414,10 +420,31 @@ CREATE INDEX idx_project_subscriptions_user ON project_subscriptions(user_id, cr
 
 CREATE INDEX idx_projects_author ON projects(author_id, updated_at DESC);
 
-CREATE INDEX idx_projects_public ON projects(visibility, published_version_id, updated_at DESC)
-  WHERE deleted_at IS NULL;
+CREATE INDEX idx_projects_pub_published ON projects(COALESCE(published_at, '') DESC, id DESC)
+  WHERE visibility = 'public' AND published_version_id IS NOT NULL AND deleted_at IS NULL;
+
+CREATE INDEX idx_projects_pub_downloads ON projects(downloads_count DESC, id DESC)
+  WHERE visibility = 'public' AND published_version_id IS NOT NULL AND deleted_at IS NULL;
+
+CREATE INDEX idx_projects_pub_likes ON projects(likes_count DESC, id DESC)
+  WHERE visibility = 'public' AND published_version_id IS NOT NULL AND deleted_at IS NULL;
+
+CREATE INDEX idx_projects_pub_type_published ON projects(published_project_type, COALESCE(published_at, '') DESC, id DESC)
+  WHERE visibility = 'public' AND published_version_id IS NOT NULL AND deleted_at IS NULL;
+
+CREATE INDEX idx_projects_pub_type_downloads ON projects(published_project_type, downloads_count DESC, id DESC)
+  WHERE visibility = 'public' AND published_version_id IS NOT NULL AND deleted_at IS NULL;
+
+CREATE INDEX idx_projects_pub_type_likes ON projects(published_project_type, likes_count DESC, id DESC)
+  WHERE visibility = 'public' AND published_version_id IS NOT NULL AND deleted_at IS NULL;
 
 CREATE INDEX idx_recommendation_batches_display ON recommendation_batches(kind,status,display_start_at,display_end_at,scheduled_at);
+
+CREATE INDEX idx_recommendation_batches_kind_scheduled ON recommendation_batches(kind, scheduled_at);
+
+CREATE INDEX idx_recommendation_eligibility_project ON recommendation_batch_eligibility(project_id, ended_at);
+
+CREATE INDEX idx_recommendations_updated ON recommendations(updated_at DESC);
 
 CREATE INDEX idx_recommendations_project_version ON recommendations(project_id,project_version_id,updated_at DESC);
 
@@ -695,4 +722,85 @@ BEFORE DELETE ON site_settings
 WHEN OLD.key = 'discover_banner' AND EXISTS (SELECT 1 FROM public_banner_replicas WHERE id = 1)
 BEGIN
   SELECT RAISE(ABORT, 'public_banner_withdrawal_pending');
+END;
+
+CREATE TABLE catalog_counters (
+  key TEXT PRIMARY KEY,
+  value INTEGER NOT NULL DEFAULT 0
+) STRICT;
+
+CREATE TRIGGER catalog_project_insert AFTER INSERT ON projects
+BEGIN
+  UPDATE projects
+  SET published_project_type = (SELECT project_type FROM project_versions WHERE id = NEW.published_version_id)
+  WHERE id = NEW.id
+    AND published_project_type IS NOT (SELECT project_type FROM project_versions WHERE id = NEW.published_version_id);
+  INSERT INTO catalog_counters(key, value)
+    SELECT 'public_total', 1
+    WHERE NEW.visibility = 'public' AND NEW.published_version_id IS NOT NULL AND NEW.deleted_at IS NULL
+    ON CONFLICT(key) DO UPDATE SET value = value + 1;
+  INSERT INTO catalog_counters(key, value)
+    SELECT 'public_type:' || project_type, 1
+    FROM project_versions
+    WHERE id = NEW.published_version_id
+      AND NEW.visibility = 'public' AND NEW.published_version_id IS NOT NULL AND NEW.deleted_at IS NULL
+    ON CONFLICT(key) DO UPDATE SET value = value + 1;
+END;
+
+CREATE TRIGGER catalog_project_update AFTER UPDATE OF visibility, published_version_id, deleted_at ON projects
+BEGIN
+  UPDATE catalog_counters
+  SET value = MAX(value - 1, 0)
+  WHERE key = 'public_total'
+    AND OLD.visibility = 'public' AND OLD.published_version_id IS NOT NULL AND OLD.deleted_at IS NULL;
+  UPDATE catalog_counters
+  SET value = MAX(value - 1, 0)
+  WHERE key = 'public_type:' || OLD.published_project_type
+    AND OLD.visibility = 'public' AND OLD.published_version_id IS NOT NULL AND OLD.deleted_at IS NULL
+    AND OLD.published_project_type IS NOT NULL;
+  UPDATE projects
+  SET published_project_type = (SELECT project_type FROM project_versions WHERE id = NEW.published_version_id)
+  WHERE id = NEW.id
+    AND published_project_type IS NOT (SELECT project_type FROM project_versions WHERE id = NEW.published_version_id);
+  INSERT INTO catalog_counters(key, value)
+    SELECT 'public_total', 1
+    WHERE NEW.visibility = 'public' AND NEW.published_version_id IS NOT NULL AND NEW.deleted_at IS NULL
+    ON CONFLICT(key) DO UPDATE SET value = value + 1;
+  INSERT INTO catalog_counters(key, value)
+    SELECT 'public_type:' || project_type, 1
+    FROM project_versions
+    WHERE id = NEW.published_version_id
+      AND NEW.visibility = 'public' AND NEW.published_version_id IS NOT NULL AND NEW.deleted_at IS NULL
+    ON CONFLICT(key) DO UPDATE SET value = value + 1;
+  DELETE FROM catalog_counters WHERE value <= 0;
+END;
+
+CREATE TRIGGER catalog_project_delete AFTER DELETE ON projects
+WHEN OLD.visibility = 'public' AND OLD.published_version_id IS NOT NULL AND OLD.deleted_at IS NULL
+BEGIN
+  UPDATE catalog_counters SET value = MAX(value - 1, 0) WHERE key = 'public_total';
+  UPDATE catalog_counters SET value = MAX(value - 1, 0)
+    WHERE key = 'public_type:' || OLD.published_project_type AND OLD.published_project_type IS NOT NULL;
+  DELETE FROM catalog_counters WHERE value <= 0;
+END;
+
+CREATE TRIGGER catalog_version_type_update AFTER UPDATE OF project_type ON project_versions
+WHEN OLD.project_type IS NOT NEW.project_type
+  AND EXISTS (SELECT 1 FROM projects WHERE published_version_id = NEW.id)
+BEGIN
+  UPDATE catalog_counters SET value = MAX(value - 1, 0)
+    WHERE key = 'public_type:' || OLD.project_type
+      AND EXISTS (
+        SELECT 1 FROM projects
+        WHERE published_version_id = NEW.id AND visibility = 'public' AND deleted_at IS NULL
+      );
+  UPDATE projects SET published_project_type = NEW.project_type WHERE published_version_id = NEW.id;
+  INSERT INTO catalog_counters(key, value)
+    SELECT 'public_type:' || NEW.project_type, 1
+    WHERE EXISTS (
+      SELECT 1 FROM projects
+      WHERE published_version_id = NEW.id AND visibility = 'public' AND deleted_at IS NULL
+    )
+    ON CONFLICT(key) DO UPDATE SET value = value + 1;
+  DELETE FROM catalog_counters WHERE value <= 0;
 END;

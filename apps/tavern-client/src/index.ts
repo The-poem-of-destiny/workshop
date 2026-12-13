@@ -22,13 +22,13 @@ const HOST_INSTANCES_KEY = Symbol.for("creative_workshop.official_host_instances
 const DUPLICATE_CLIENT_ERROR =
   "检测到酒馆中同时运行了多个创意工坊客户端脚本，已禁用安装功能。请移除全局或第三方工坊脚本，仅保留角色卡内置版本。";
 
-const BUTTON_ID = "cw-open-button";
+const OPEN_BUTTON_NAME = "命定创意工坊";
+const SETTINGS_BUTTON_NAME = "工坊设置";
 const OVERLAY_ID = "cw-overlay";
 const AGREEMENT_KEY = "cw_agreement_accepted";
 
 let activeFrame: HTMLIFrameElement | null = null;
 let cleanupResize: (() => void) | null = null;
-let buttonObserver: MutationObserver | null = null;
 
 const SCRIPT_CHANNEL = SCRIPT_RUNTIME.channel;
 
@@ -187,8 +187,6 @@ function closeOverlay() {
 
 function teardownHost() {
   closeOverlay();
-  buttonObserver?.disconnect();
-  buttonObserver = null;
   try {
     hostInstanceMap().delete(INSTANCE_ID);
     hostWindow().removeEventListener("message", onMessage);
@@ -219,7 +217,10 @@ function showOverlay() {
 
   const $overlay = host$(`<div id="${OVERLAY_ID}">`).css({
     position: "fixed",
-    inset: "0",
+    top: "0",
+    left: "0",
+    width: "100vw",
+    height: "100dvh",
     zIndex: 2147483600,
     background: "rgba(6, 7, 10, .76)",
     display: "flex",
@@ -402,59 +403,7 @@ function installButton() {
     const host = hostWindow();
     const host$ = hostJQuery();
     host$(() => {
-      const bind = () => {
-        if (host$(`#${BUTTON_ID}`).length) return;
-        host$("#cw-settings-button").remove();
-        const $button = host$(`<button id="${BUTTON_ID}" type="button">命定创意工坊</button>`).css({
-          position: "fixed",
-          right: "18px",
-          bottom: "18px",
-          zIndex: 2147483500,
-          border: "1px solid rgba(184,157,118,.5)",
-          borderRadius: "999px",
-          background: "#18191c",
-          color: "#e8dfcf",
-          padding: "10px 16px",
-          font: "600 13px system-ui",
-          cursor: "pointer",
-          boxShadow: "0 8px 30px rgba(0,0,0,.35)",
-        });
-        $button.on("click", () => {
-          try {
-            void openWithAgreement();
-          } catch (error) {
-            console.error("[CreativeWorkshop] open failed", error);
-          }
-        });
-        const $settings = host$(`<button id="cw-settings-button" type="button" aria-label="工坊设置">⚙</button>`).css({
-          position: "fixed",
-          right: "18px",
-          bottom: "68px",
-          zIndex: 2147483500,
-          width: "36px",
-          height: "36px",
-          border: "1px solid rgba(184,157,118,.5)",
-          borderRadius: "50%",
-          background: "#18191c",
-          color: "#e8dfcf",
-          cursor: "pointer",
-        });
-        $settings.on("click", () => {
-          void showOriginSettings(DEFAULT_ORIGIN).catch((error) =>
-            console.error("[CreativeWorkshop] settings failed", error),
-          );
-        });
-        host$("body").append($button, $settings);
-      };
-      bind();
-      buttonObserver = new MutationObserver(() => {
-        if (!isScriptAlive()) {
-          teardownHost();
-          return;
-        }
-        bind();
-      });
-      buttonObserver.observe(host.document.body, { childList: true });
+      host$("#cw-fab-root, #cw-open-button, #cw-settings-button").remove();
       hostInstanceMap().set(INSTANCE_ID, isScriptAlive);
       liveOfficialInstanceCount();
       host.addEventListener("message", onMessage);
@@ -463,13 +412,26 @@ function installButton() {
       try {
         if (typeof replaceScriptButtons === "function") {
           const existing = typeof getScriptButtons === "function" ? getScriptButtons() : [];
-          if (!Array.isArray(existing) || !existing.some((item) => item?.name === "命定创意工坊")) {
-            replaceScriptButtons([{ name: "命定创意工坊", visible: true }]);
+          const buttons = Array.isArray(existing) ? [...existing] : [];
+          let changed = false;
+          if (!buttons.some((item) => item?.name === OPEN_BUTTON_NAME)) {
+            buttons.push({ name: OPEN_BUTTON_NAME, visible: true });
+            changed = true;
           }
+          if (!buttons.some((item) => item?.name === SETTINGS_BUTTON_NAME)) {
+            buttons.push({ name: SETTINGS_BUTTON_NAME, visible: false });
+            changed = true;
+          }
+          if (changed) replaceScriptButtons(buttons);
         }
         if (typeof eventOn === "function" && typeof getButtonEvent === "function") {
-          eventOn(getButtonEvent("命定创意工坊"), () => {
+          eventOn(getButtonEvent(OPEN_BUTTON_NAME), () => {
             void openWithAgreement().catch((error) => console.error("[CreativeWorkshop] open failed", error));
+          });
+          eventOn(getButtonEvent(SETTINGS_BUTTON_NAME), () => {
+            void showOriginSettings(DEFAULT_ORIGIN).catch((error) =>
+              console.error("[CreativeWorkshop] settings failed", error),
+            );
           });
         }
       } catch (error) {

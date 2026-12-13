@@ -35,17 +35,17 @@
 }
 
 .catalogue-toolbar {
-  padding-bottom: 12px;
-  margin-bottom: 18px;
+  padding-bottom: 14px;
+  margin-bottom: 22px;
 }
 
 .grid.catalogue-grid:not(.catalogue-list) {
-  --catalogue-gap: clamp(16px, 1.15vw, 24px);
+  --catalogue-gap: clamp(16px, 1.25vw, 22px);
   --catalogue-half-gap: calc(var(--catalogue-gap) / 2);
   display: grid;
   grid-template-columns: repeat(
       auto-fill,
-      minmax(min(clamp(276px, 15.5vw, 340px), calc(50% - var(--catalogue-half-gap))), 1fr)
+      minmax(min(clamp(256px, 14.5vw, 294px), calc(50% - var(--catalogue-half-gap))), 1fr)
     );
   gap: var(--catalogue-gap);
 }
@@ -298,10 +298,10 @@
 .collections-search-box {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: min(100%, 360px);
   min-height: var(--header-control-height);
-  padding: 0 10px 0 12px;
+  padding: 0 8px 0 6px;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   background: var(--surface);
@@ -313,10 +313,30 @@
   box-shadow: 0 0 0 2px rgba(200, 174, 130, 0.22);
 }
 
-.collections-search-box > svg {
+.collections-search-submit,
+.collections-search-clear {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.collections-search-submit:hover,
+.collections-search-clear:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+
+.collections-search-submit svg {
   width: 15px;
   height: 15px;
-  flex: none;
 }
 
 .collections-search-box input {
@@ -330,22 +350,8 @@
   font-size: var(--fs-sm);
 }
 
-.collections-search-clear {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  flex: none;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--muted);
-}
-
-.collections-search-clear:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--text);
+.collections-search-box input::-webkit-search-cancel-button {
+  display: none;
 }
 
 .collections-search-clear svg {

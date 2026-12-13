@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 /**
  * Publish a built Tavern client to a channel.
  *
- * Order: versioned object -> channel pointer -> channel record -> cache purge.
+ * Order: channel pointer -> channel record.
  * Never writes production unless --env production is explicit and the caller
  * has already been authorized outside this repository.
  *
@@ -47,9 +47,7 @@ if (sha !== manifest.revision) throw new Error("built manifest hash does not mat
 const bucket = env === "staging" ? "workshop-client-staging" : "workshop-client-prod";
 const publicBucket = env === "staging" ? "workshop-img-staging" : "workshop-img-prod";
 const database = "DB";
-const versionedKey = `client/v/${sha}/index.js`;
 const channelKey = `client/${channel}/index.js`;
-const VERSIONED_CACHE_CONTROL = "public, max-age=31536000, immutable";
 const CHANNEL_CACHE_CONTROL = "public, max-age=300";
 
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
@@ -135,8 +133,6 @@ async function upload(targetBucket, key, cacheControl) {
 }
 
 const credentials = await s3Credentials();
-await upload(bucket, versionedKey);
-await upload(publicBucket, versionedKey, VERSIONED_CACHE_CONTROL);
 // Upload the channel bundle before advancing D1 compatibility so clients are
 // never required to run a version that is not yet served at /client/<channel>/index.js.
 await upload(bucket, channelKey);
@@ -161,7 +157,6 @@ console.log(
     publicBucket,
     version: manifest.version,
     revision: sha,
-    versionedKey,
     channelKey,
   }),
 );

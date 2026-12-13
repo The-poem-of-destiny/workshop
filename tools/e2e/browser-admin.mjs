@@ -33,7 +33,7 @@ async function checkOwnerAdminTools(ctx) {
     const indexedProject = page.locator(".project-list .member-row").filter({ hasText: "E2E Project" });
     await indexedProject.waitFor({ state: "visible" });
     assert(
-      (await indexedProject.locator(".status").textContent()).includes("角色（包含：内容扩展、玩法扩展）"),
+      (await indexedProject.locator(".status").textContent()).includes("角色（包含：世界与事件、玩法机制）"),
       "admin index separates primary and included types",
     );
     await screenshot(page, "admin-project-taxonomy");
@@ -70,8 +70,8 @@ async function checkAdminApproves(ctx, state) {
     await item.press("Enter");
     await task.getByRole("button", { name: "返回队列", exact: true }).waitFor({ state: "visible" });
     const taxonomyFacts = (await task.locator(".review-facts").textContent()).replace(/\s+/g, "");
-    assert(taxonomyFacts.includes("主要分类内容扩展"), "review displays the frozen primary classification");
-    assert(taxonomyFacts.includes("包含类型角色、玩法扩展"), "review displays frozen included types");
+    assert(taxonomyFacts.includes("主要分类世界与事件"), "review displays the frozen primary classification");
+    assert(taxonomyFacts.includes("包含类型角色、玩法机制"), "review displays frozen included types");
     assert(
       taxonomyFacts.includes("普通标签单次事件、人类、cbz"),
       "review retains full ordinary tags and stored abbreviations",

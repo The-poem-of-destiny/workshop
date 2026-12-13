@@ -145,8 +145,8 @@ export async function listRecommendations(db: D1Database, publicAssetsBaseUrl?: 
            COALESCE(u.global_name, u.username) AS curator_name, u.avatar AS curator_avatar,
            u.role AS curator_role, u.is_featured_creator, r.expires_at
     FROM recommendations r
-    JOIN users u ON u.id = r.curator_id
-    JOIN projects p ON p.id=r.project_id AND p.published_version_id=r.project_version_id
+    CROSS JOIN users u ON u.id = r.curator_id
+    CROSS JOIN projects p ON p.id=r.project_id AND p.published_version_id=r.project_version_id
       AND p.visibility='public' AND p.deleted_at IS NULL
     ORDER BY r.updated_at DESC
     LIMIT 20

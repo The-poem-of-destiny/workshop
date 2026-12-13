@@ -11,7 +11,6 @@ import {
   CircleUserRound,
   Compass,
   FolderKanban,
-  FolderOpen,
   PanelLeftClose,
   Plus,
   ShieldCheck,
@@ -186,17 +185,6 @@ export function WorkshopSidebar({
           <Compass aria-hidden="true" />
           全部作品
         </button>
-        <button
-          type="button"
-          className={view === "collections" ? "active" : ""}
-          onClick={() => {
-            if (!setView("collections")) return;
-            setSidebarOpen(false);
-          }}
-        >
-          <FolderOpen aria-hidden="true" />
-          合集
-        </button>
         {installedAvailable ? (
           <button
             type="button"
@@ -367,9 +355,7 @@ export function WorkshopSidebar({
                 </span>
                 {dedicatedGroups.map((group) => renderPresetGroup(group))}
               </div>
-            ) : (
-              <p className="sidebar-tag-scope-hint">选择上方「主要分类」后，会展开对应分类的专用标签</p>
-            )}
+            ) : null}
             <div className="sidebar-tag-section">
               <span className="sidebar-tag-subhead">通用标签</span>
               {generalGroups.map((group) => renderPresetGroup(group))}

@@ -21,11 +21,13 @@ function extractToken(tokenOrAuth: string | undefined): string {
 export async function requirePolicySession(
   env: DataEnv,
   tokenOrAuth: string | undefined,
-  options?: { allowBanned?: boolean },
+  options?: { allowBanned?: boolean; allowRenew?: boolean },
 ): Promise<PolicySessionGuard> {
   const token = extractToken(tokenOrAuth);
   if (!token) return { kind: "unauthorized" };
-  const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET);
+  const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET, {
+    allowRenew: options?.allowRenew,
+  });
   if (!session) return { kind: "unauthorized" };
   if (session.banned) {
     if (!options?.allowBanned) return { kind: "banned" };

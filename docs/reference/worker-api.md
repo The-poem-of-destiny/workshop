@@ -42,12 +42,12 @@
 
 ## 项目分类与标签
 
-项目以 `projectType` 表示恰好一个必填主分类，枚举顺序为 `系统核心`、`角色`、`内容扩展`、`玩法扩展`、`体验优化`、`开局设定`。系统核心指玩家的命定核心伙伴，不表示整套游戏替换；`开局设定`用于角色卡自定义开局剧本与初始行装设定。缺失主分类或使用旧值 `扩展`、`玩法`、`事件` 等非法值返回 400，不提供运行时默认分类或旧值转换。
+项目以 `projectType` 表示恰好一个必填主分类，枚举顺序为 `系统核心`、`角色`、`世界与事件`、`玩法机制`、`美化与优化`、`开局设定`。系统核心指玩家的命定核心伙伴，不表示整套游戏替换；`开局设定`用于角色卡自定义开局剧本与初始行装设定。缺失主分类或使用旧值 `扩展`、`玩法`、`事件` 等非法值返回 400，不提供运行时默认分类或旧值转换。
 
 - `includedTypes` 是独立的“还包含”分类数组，不是普通标签。创建时省略默认为 `[]`；完整项目响应始终包含该数组，按上述分类顺序排列。不得包含主分类自身、系统核心或重复值。
 - PATCH 省略 `includedTypes` 时保留已有值。仅修改主分类后若与已有“还包含”冲突，整次更新返回 400，不改变资料或 `rowVersion`；应在同一 PATCH 中明确传入合法的新数组。
 - `tags: string[]` 只保存普通标签，预设词与自定义词使用同一字段，不附加子分类。最多 20 个且不得重复；每词为 1–100 个 Unicode code points，而非 UTF-16 code units。API 输入先按 JavaScript `trim()` 规范化，再检查长度和重复；tab、BOM 等边界空白会被移除，U+0085 与 U+0000 不因此被删除或禁止。持久化值必须已经 canonical，数据库不会静默修剪后再存储。
-- 创建草稿可以尚无内容；提交时必须至少有一种有效非空内容。全部六类均允许仅世界书、仅正则、仅开局设定（`destiny-start-content` JSON）或任意组合，不因分类增加内容种类限制，也不放宽原有解析、安全、权限和送审检查。世界书在上传保存与草稿变更标题／主分类时会按 `[工坊][DLC][类别][组名]` 规范化条目名（供角色卡端「创意工坊」独立 Tab 展示与分组开关，其中历史 `[玩法]`/`[规则]`/`[机制]` 别名统一映射为 `玩法扩展`，`开局设定` 主类默认归入 `[其他]`，含 `[命定系统]` 条目仅保留 `[工坊]` 前缀）；开局设定包在上传保存时统一将外层 `id` 规范化为 `cw:<projectId>`、外层 `name` 规范化为 `[工坊] <包名>`（保留内部开局与行装条目原名，不污染游戏内变量键与正文）。
+- 创建草稿可以尚无内容；提交时必须至少有一种有效非空内容。全部六类均允许仅世界书、仅正则、仅开局设定（`destiny-start-content` JSON）或任意组合，不因分类增加内容种类限制，也不放宽原有解析、安全、权限和送审检查。世界书在上传保存与草稿变更标题／主分类时会按 `[工坊][DLC][类别][组名]` 规范化条目名（供角色卡端「创意工坊」独立 Tab 展示与分组开关，其中历史 `[玩法]`/`[规则]`/`[机制]` 别名统一映射为 `玩法机制`，`开局设定` 主类默认归入 `[其他]`，含 `[命定系统]` 条目仅保留 `[工坊]` 前缀）；开局设定包在上传保存时统一将外层 `id` 规范化为 `cw:<projectId>`、外层 `name` 规范化为 `[工坊] <包名>`（保留内部开局与行装条目原名，不污染游戏内变量键与正文）。
 
 运行时请求和响应不使用 `extensionType` 等旧子分类字段；这些字段不能替代 `projectType`、`includedTypes` 或 `tags`。字段 schema 见 [catalog.ts](../../packages/contracts/src/catalog.ts) 与 [authoring.ts](../../packages/contracts/src/authoring.ts)，预设词表及分组以 [taxonomy.ts](../../packages/domain/src/taxonomy.ts) 为准。
 
@@ -269,8 +269,7 @@ D1 与 R2 不跨服务原子：单次 SELECT 无引用不防止删除瞬间重�
 | GET `/api/v1/client/version` | 公开，`channel=stable\|staging` 默认 stable；返回 D1 当前频道的 `channel`、`revision`、`version` 等公开元数据（剥离 `buildTokenHash`），供发版核对，不判断宿主兼容性。不存在或无效频道 404。成功缓存 5 秒，错误 `no-store`；CORS `*`。 |
 | GET `/api/v1/client/compatibility` | 公开，同上 channel、可选 `version` 与构建令牌 `token`；仅当版本与当前频道 `buildTokenHash` 同时匹配时返回 `compatible: true`，否则返回相应 `reason`（`version_required`、`version_mismatch`、`client_unverified`），响应不回显令牌或其哈希；频道不存在时返回 200 且 `channel_unavailable`，无效频道 404。已配置频道的成功响应缓存 5 秒，不可用和错误响应 `no-store`。 |
 | GET `/client/stable/index.js`、`/client/staging/index.js` | 公开频道入口；`no-store`，CORS `*`；对象不存在 404。 |
-| GET `/client/v/:revision/index.js` | 公开版本文件，revision 为 8–64 位小写十六进制；默认一年 immutable，支持 ETag 和 `If-None-Match` 304，CORS `*`。TTL 可配置，设为 0 或非法值时 no-store。 |
-| GET `/client/checker/v/:revision/:file` | 同上版本格式和默认 immutable 缓存；file 仅允许 `browser-checker.js`、`upload-checker.mjs`、`review-checker.mjs`、`manifest.json`、`NOTICES.txt`。响应带 ETag；网关对匹配的 `If-None-Match` 返回 304。 |
+| GET `/client/checker/v/:revision/:file` | 公开版本化 checker 文件，revision 为 8–64 位小写十六进制；file 仅允许 `browser-checker.js`、`upload-checker.mjs`、`review-checker.mjs`、`manifest.json`、`NOTICES.txt`。默认一年 immutable，支持 ETag 和 `If-None-Match` 304，CORS `*`；TTL 可配置，设为 0 或非法值时 no-store。 |
 | GET `/test-dist/CreativeWorkshop/index.js` | 旧地址兼容脚本，导入 stable 入口；`public, max-age=0, must-revalidate`，CORS `*`。 |
 | GET `/assets/*` | ASSETS 绑定提供的前端静态文件，成功为一年 immutable；未配置或不存在 404。 |
 | GET `/api/v1/public-assets/*` | 仅当前公开发布的 cover/gallery 或当前注册 banner；成功默认最多 60 秒，`stale-if-error=0`，CORS `*`；TTL 可配置，设为 0 或非法值时 no-store。权限不满足或对象缺失 404。 |
