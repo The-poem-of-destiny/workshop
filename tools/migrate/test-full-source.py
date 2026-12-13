@@ -80,7 +80,7 @@ def create_current_snapshot(path, migrations=MIGRATIONS):
         for identity, project, number, primary, subtype, old_types, tags in (
                 ("vp", "p", 1, "系统", None, None, '["cbz","hnh","1011"]'),
                 ("vw", "p", 2, "扩展", "规则", '["扩展","事件"]', '["ordinary-custom"]'),
-                ("vn", "p-new", 1, "体验优化", None, None, '[]'),
+                ("vn", "p-new", 1, "美化与优化", None, None, '[]'),
                 ("vr", "p-new", 2, "角色", None, None, '[]'),
                 ("vc", "p-new", 3, "系统核心", None, None, '[]'),
                 ("ve", "p-new", 4, "事件", None, None, '[]'),
@@ -148,8 +148,8 @@ def create_current_snapshot(path, migrations=MIGRATIONS):
 
 def review_current_fixture(document):
     """Explicit decisions for the known synthetic fixture identities only."""
-    choices = {"vp": ("系统核心", []), "vw": ("玩法扩展", ["内容扩展"]), "vn": ("体验优化", []),
-               "vr": ("角色", []), "vc": ("系统核心", []), "ve": ("内容扩展", []), "vu": ("内容扩展", [])}
+    choices = {"vp": ("系统核心", []), "vw": ("玩法机制", ["世界与事件"]), "vn": ("美化与优化", []),
+               "vr": ("角色", []), "vc": ("系统核心", []), "ve": ("世界与事件", []), "vu": ("世界与事件", [])}
     if {row["id"] for row in document["records"]} != set(choices):
         raise ValueError("not the synthetic current snapshot fixture")
     for row in document["records"]:
@@ -227,8 +227,8 @@ class SourceReconciliationTest(unittest.TestCase):
         with taxonomy.snapshot(source) as (db, source_hash):
             review = taxonomy.review_document(db, source_hash, "legacy")
         for row in review["records"]:
-            row.update(projectType="玩法扩展" if row["id"] == "draft" else "角色",
-                       includedTypes=["内容扩展"] if row["id"] == "draft" else [],
+            row.update(projectType="玩法机制" if row["id"] == "draft" else "角色",
+                       includedTypes=["世界与事件"] if row["id"] == "draft" else [],
                        reviewed=True, tagsAcknowledged=True)
         return review
 
@@ -369,7 +369,7 @@ class SourceReconciliationTest(unittest.TestCase):
                        if row["id"] == project["working_version_id"])
         expected = {
             "title": "Working title", "description": "Working description",
-            "project_type": "玩法扩展", "included_types": '["内容扩展"]',
+            "project_type": "玩法机制", "included_types": '["世界与事件"]',
             "version_label": "working-2", "requirements": json.dumps({"schemaVersion":1,"dependencies":[],"conflicts":[],"notes":"Working precautions"},sort_keys=True,separators=(",",":")),
             "cover_position_x": 0.7, "cover_position_y": 0.8, "cover_zoom": 2.1,
             "tags": '["working","shared","working-custom","working-facet"]',
@@ -542,7 +542,7 @@ class TaxonomyReviewTest(unittest.TestCase):
                     document = taxonomy.read_review(review_path)
                     self.assertEqual(result, {"ok": True, "records": 9, "unresolved": 9})
                     self.assertEqual([row["projectType"] for row in document["records"]],
-                                     ["系统核心", "内容扩展", "玩法扩展", *taxonomy.PROJECT_TYPES])
+                                     ["系统核心", "世界与事件", "玩法机制", *taxonomy.PROJECT_TYPES])
                     self.assertTrue(all(row["required"] == [] and row["tags"]["issues"] == []
                                         and row["reviewed"] is False and row["tagsAcknowledged"] is False
                                         for row in document["records"]))
@@ -606,7 +606,7 @@ class CurrentTaxonomySnapshotTest(unittest.TestCase):
             self.assertEqual(db.execute("SELECT project_type,included_types,tags FROM project_versions WHERE id='vp'").fetchone(),
                              ("系统核心", "[]", '["cbz","hnh","1011"]'))
             self.assertEqual(db.execute("SELECT project_type,included_types FROM project_versions WHERE id='vw'").fetchone(),
-                             ("玩法扩展", '["内容扩展"]'))
+                             ("玩法机制", '["世界与事件"]'))
             self.assertEqual(db.execute("SELECT p.id FROM project_search s JOIN projects p ON p.rowid=s.rowid "
                                         "WHERE project_search MATCH '1011'").fetchall(), [("p",)])
             self.assertFalse(set(taxonomy.columns(db, "project_versions")) & taxonomy.OBSOLETE)
@@ -870,7 +870,7 @@ sys.stderr.write(status + (json.dumps(meta) if '%{header_json}' in options['writ
                  "UPDATE project_versions SET description=(SELECT description FROM original.project_versions WHERE id='vn') WHERE id='vn'"),
                 ("UPDATE project_unversioned_notes SET comment_text='lost old note'",
                  "UPDATE project_unversioned_notes SET comment_text=(SELECT comment_text FROM original.project_ratings)"),
-                ("UPDATE project_versions SET project_type='内容扩展' WHERE id='vn'", "UPDATE project_versions SET project_type='体验优化' WHERE id='vn'")):
+                ("UPDATE project_versions SET project_type='世界与事件' WHERE id='vn'", "UPDATE project_versions SET project_type='美化与优化' WHERE id='vn'")):
             with self.subTest(sql=sql):
                 with sqlite3.connect(path) as db:
                     db.execute(sql)

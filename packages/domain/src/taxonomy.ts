@@ -1,4 +1,4 @@
-export const PROJECT_TYPES = ["系统核心", "角色", "内容扩展", "玩法扩展", "体验优化", "开局设定"] as const;
+export const PROJECT_TYPES = ["系统核心", "角色", "世界与事件", "玩法机制", "美化与优化", "开局设定"] as const;
 export type ProjectType = (typeof PROJECT_TYPES)[number];
 
 export const MAX_CUSTOM_TAGS = 20;
@@ -68,7 +68,7 @@ export const PRESET_TAG_GROUPS: readonly PresetTagGroup[] = [
   },
   {
     name: "内容类型",
-    projectTypes: ["内容扩展"],
+    projectTypes: ["世界与事件"],
     tags: [
       "地区与城市",
       "国家",
@@ -84,7 +84,7 @@ export const PRESET_TAG_GROUPS: readonly PresetTagGroup[] = [
   },
   {
     name: "玩法方向",
-    projectTypes: ["玩法扩展"],
+    projectTypes: ["玩法机制"],
     tags: [
       "战斗",
       "生产制作",
@@ -100,7 +100,7 @@ export const PRESET_TAG_GROUPS: readonly PresetTagGroup[] = [
   },
   {
     name: "事件形式",
-    projectTypes: ["内容扩展"],
+    projectTypes: ["世界与事件"],
     tags: ["单次事件", "事件链", "BOSS 战", "肉鸽挑战"],
   },
   {
@@ -110,7 +110,7 @@ export const PRESET_TAG_GROUPS: readonly PresetTagGroup[] = [
   },
   {
     name: "优化方向",
-    projectTypes: ["体验优化"],
+    projectTypes: ["美化与优化"],
     tags: ["提示词优化", "补丁修正", "数值平衡", "界面美化", "工具脚本"],
   },
   {

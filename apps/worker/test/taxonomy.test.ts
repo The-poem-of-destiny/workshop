@@ -13,7 +13,7 @@ describe("shared taxonomy contracts", () => {
   });
 
   it.each(
-    [undefined, null, "扩展", "系统", "玩法", "事件", "规则扩展", ["角色", "玩法扩展"]].map((projectType) => ({
+    [undefined, null, "扩展", "系统", "玩法", "事件", "规则扩展", ["角色", "玩法机制"]].map((projectType) => ({
       projectType,
     })),
   )("rejects an absent or obsolete primary ($projectType)", ({ projectType }) => {
@@ -23,7 +23,7 @@ describe("shared taxonomy contracts", () => {
   it.each([
     { includedTypes: ["系统核心"] },
     { includedTypes: ["角色"] },
-    { includedTypes: ["玩法扩展", "玩法扩展"] },
+    { includedTypes: ["玩法机制", "玩法机制"] },
     { includedTypes: ["玩法"] },
     { includedTypes: ["规则扩展"] },
     { includedTypes: ["事件"] },
@@ -38,10 +38,10 @@ describe("shared taxonomy contracts", () => {
       createProjectSchema.parse({
         title: "核心",
         projectType: "系统核心",
-        includedTypes: ["开局设定", "体验优化", "玩法扩展", "内容扩展", "角色"],
+        includedTypes: ["开局设定", "美化与优化", "玩法机制", "世界与事件", "角色"],
       }).includedTypes,
-    ).toEqual(["角色", "内容扩展", "玩法扩展", "体验优化", "开局设定"]);
-    expect(patchProjectSchema.safeParse({ projectType: "玩法扩展", includedTypes: ["玩法扩展"] }).success).toBe(false);
+    ).toEqual(["角色", "世界与事件", "玩法机制", "美化与优化", "开局设定"]);
+    expect(patchProjectSchema.safeParse({ projectType: "玩法机制", includedTypes: ["玩法机制"] }).success).toBe(false);
   });
 
   it("accepts twenty unique ordinary tags without reclassifying old shortcuts", () => {
@@ -55,11 +55,11 @@ describe("shared taxonomy contracts", () => {
   it("deduplicates and canonically orders repeated catalogue dimensions", () => {
     expect(
       projectListQuerySchema.parse({
-        projectType: ["内容扩展", "角色", "角色", "系统核心"],
+        projectType: ["世界与事件", "角色", "角色", "系统核心"],
         tag: ["自定义B", "人类", "自定义A", "人类"],
       }),
     ).toMatchObject({
-      projectType: ["系统核心", "角色", "内容扩展"],
+      projectType: ["系统核心", "角色", "世界与事件"],
       includeContained: false,
       tag: ["人类", "自定义A", "自定义B"],
     });
@@ -82,19 +82,19 @@ describe("catalogue cache identity", () => {
     const first = canonicalPublicRequest(
       "GET",
       new URL(
-        "https://one.test/api/v1/projects?projectType=内容扩展&projectType=角色&tag=人类&tag=自定义&tag=人类&includeContained=false",
+        "https://one.test/api/v1/projects?projectType=世界与事件&projectType=角色&tag=人类&tag=自定义&tag=人类&includeContained=false",
       ),
     );
     const equivalent = canonicalPublicRequest(
       "GET",
       new URL(
-        "https://two.test/api/v1/projects?tag=自定义&tag=人类&projectType=角色&projectType=内容扩展&projectType=角色",
+        "https://two.test/api/v1/projects?tag=自定义&tag=人类&projectType=角色&projectType=世界与事件&projectType=角色",
       ),
     );
     const contained = canonicalPublicRequest(
       "GET",
       new URL(
-        "https://one.test/api/v1/projects?projectType=角色&projectType=内容扩展&tag=人类&tag=自定义&includeContained=true",
+        "https://one.test/api/v1/projects?projectType=角色&projectType=世界与事件&tag=人类&tag=自定义&includeContained=true",
       ),
     );
     expect(first.kind).toBe("public");

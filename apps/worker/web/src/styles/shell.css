@@ -448,16 +448,16 @@ h3 {
 .filter-chip[data-type="角色"] {
   --chip-hue: #e0b35a;
 }
-.filter-chip[data-type="内容扩展"] {
+.filter-chip[data-type="世界与事件"] {
   --chip-hue: #eb8fb9;
 }
 .filter-chip[data-type="系统核心"] {
   --chip-hue: #b59cf7;
 }
-.filter-chip[data-type="玩法扩展"] {
+.filter-chip[data-type="玩法机制"] {
   --chip-hue: #64bbf8;
 }
-.filter-chip[data-type="体验优化"] {
+.filter-chip[data-type="美化与优化"] {
   --chip-hue: #50cfa9;
 }
 .filter-chip[data-type="开局设定"] {

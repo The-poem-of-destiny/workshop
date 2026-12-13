@@ -1,4 +1,4 @@
-export const WORLDBOOK_DLC_CATEGORIES = ["系统核心", "角色", "内容扩展", "玩法扩展", "体验优化", "其他"] as const;
+export const WORLDBOOK_DLC_CATEGORIES = ["系统核心", "角色", "世界与事件", "玩法机制", "美化与优化", "其他"] as const;
 
 export type WorldbookDlcCategory = (typeof WORLDBOOK_DLC_CATEGORIES)[number];
 
@@ -11,6 +11,9 @@ const STANDARD_CATEGORY_SET = new Set<string>(WORLDBOOK_DLC_CATEGORIES);
 const LEGACY_CATEGORY_SET = new Set<string>([
   "事件",
   "美化",
+  "内容扩展",
+  "玩法扩展",
+  "体验优化",
   "命定核心",
   "核心",
   "系统",
@@ -24,9 +27,12 @@ const REGISTRY_ENTRY_NAMES = new Set<string>(["[工坊]创意工坊项目注册�
 const PRIMARY_TO_DLC_CATEGORY: Readonly<Record<string, WorldbookDlcCategory>> = {
   系统核心: "系统核心",
   角色: "角色",
-  内容扩展: "内容扩展",
-  玩法扩展: "玩法扩展",
-  体验优化: "体验优化",
+  世界与事件: "世界与事件",
+  玩法机制: "玩法机制",
+  美化与优化: "美化与优化",
+  内容扩展: "世界与事件",
+  玩法扩展: "玩法机制",
+  体验优化: "美化与优化",
   开局设定: "其他",
 };
 
@@ -61,10 +67,12 @@ function isKnownDlcCategory(token: string): boolean {
 
 function normalizeDlcCategory(rawCategory: string, targetCategory: WorldbookDlcCategory): WorldbookDlcCategory {
   if (STANDARD_CATEGORY_SET.has(rawCategory)) return rawCategory as WorldbookDlcCategory;
-  if (rawCategory === "事件") return "内容扩展";
-  if (rawCategory === "美化") return "体验优化";
+  if (rawCategory === "事件" || rawCategory === "内容扩展") return "世界与事件";
+  if (rawCategory === "美化" || rawCategory === "体验优化") return "美化与优化";
   if (rawCategory === "命定核心" || rawCategory === "核心" || rawCategory === "系统") return "系统核心";
-  if (rawCategory === "玩法" || rawCategory === "规则" || rawCategory === "机制") return "玩法扩展";
+  if (rawCategory === "玩法" || rawCategory === "规则" || rawCategory === "机制" || rawCategory === "玩法扩展") {
+    return "玩法机制";
+  }
   return targetCategory;
 }
 

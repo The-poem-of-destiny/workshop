@@ -10,8 +10,8 @@ async function createPendingProject(api, title, key) {
       body: JSON.stringify({
         title,
         description: "manual review",
-        projectType: "内容扩展",
-        includedTypes: ["角色", "玩法扩展"],
+        projectType: "世界与事件",
+        includedTypes: ["角色", "玩法机制"],
         tags: ["单次事件", "人类", "cbz"],
       }),
     },
@@ -104,7 +104,7 @@ async function checkPrimaryProjectLifecycle(ctx, state) {
           description: "e2e",
           discordThreadUrl: "https://discord.com/channels/1417861565679669272/222222222222222222",
           projectType: "角色",
-          includedTypes: ["内容扩展", "玩法扩展"],
+          includedTypes: ["世界与事件", "玩法机制"],
           tags: taxonomyTags,
         }),
       },
@@ -115,7 +115,10 @@ async function checkPrimaryProjectLifecycle(ctx, state) {
     state.project = project;
     assert(project.project.id && project.workingVersionId, "create shape");
     assert(project.project.projectType === "角色", "one required primary type is returned");
-    assert(project.project.includedTypes.join("、") === "内容扩展、玩法扩展", "included types stay separate from tags");
+    assert(
+      project.project.includedTypes.join("、") === "世界与事件、玩法机制",
+      "included types stay separate from tags",
+    );
     assert(project.project.tags.length === 20, "twenty ordinary tags are stored without classification slots");
     const afterCreate = await api("/api/v1/projects");
     assert(afterCreate.response.status === 200, `post-create list ${afterCreate.response.status}`);
@@ -259,7 +262,7 @@ async function checkNotesAndRepublish(ctx, state) {
         body: JSON.stringify({
           title: "E2E Sort",
           description: "ordering",
-          projectType: "体验优化",
+          projectType: "美化与优化",
           includedTypes: [],
           tags: ["兽族", "冒险者公会", "e2e-a"],
         }),

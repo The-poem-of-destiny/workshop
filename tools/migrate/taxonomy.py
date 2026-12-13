@@ -19,7 +19,15 @@ from pathlib import Path
 import sqlite3
 import sys
 
-PROJECT_TYPES = ("系统核心", "角色", "内容扩展", "玩法扩展", "体验优化", "开局设定")
+PROJECT_TYPES = ("系统核心", "角色", "世界与事件", "玩法机制", "美化与优化", "开局设定")
+LEGACY_PROJECT_TYPE_ALIASES = {
+    "系统": "系统核心",
+    "事件": "世界与事件",
+    "内容扩展": "世界与事件",
+    "玩法": "玩法机制",
+    "玩法扩展": "玩法机制",
+    "体验优化": "美化与优化",
+}
 REVIEW_FORMAT = "workshop-taxonomy-review-v1"
 CANDIDATE_FORMAT = "workshop-taxonomy-candidate-v2"
 DERIVED = {"project_search", "project_search_short", "project_search_tags", "catalog_counters"}
@@ -213,10 +221,8 @@ def review_records(db, kind):
         if kind == "preview" and source.get("tags") is None:
             source["tags"] = parent.get("search_tags")
         old = source.get("project_type")
-        primary = ("系统核心" if old == "系统"
-                   else "内容扩展" if old == "事件"
-                   else "玩法扩展" if old == "玩法"
-                   else old if old in PROJECT_TYPES else None)
+        mapped_old = LEGACY_PROJECT_TYPE_ALIASES.get(old, old)
+        primary = mapped_old if mapped_old in PROJECT_TYPES else None
         reasons = []
         if primary is None:
             reasons.append("ambiguous_extension_or_unknown_primary")
@@ -231,7 +237,7 @@ def review_records(db, kind):
             reasons.append("invalid_existing_secondary_categories")
         included = []
         if raw_included:
-            remapped = ["内容扩展" if item == "事件" else "玩法扩展" if item == "玩法" else item for item in raw_included]
+            remapped = [LEGACY_PROJECT_TYPE_ALIASES.get(item, item) for item in raw_included]
             if (primary is not None and len(raw_included) == len(set(raw_included))
                     and all(item != old for item in raw_included)
                     and all(item in PROJECT_TYPES and item != "系统核心" for item in remapped)):

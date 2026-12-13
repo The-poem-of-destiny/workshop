@@ -308,7 +308,7 @@
   background: #312409;
   color: #e1bb75;
 }
-.discovery-type[data-type="内容扩展"] {
+.discovery-type[data-type="世界与事件"] {
   background: #371d29;
   color: #f2a7ca;
 }
@@ -316,11 +316,11 @@
   background: #28223a;
   color: #c6b4fa;
 }
-.discovery-type[data-type="玩法扩展"] {
+.discovery-type[data-type="玩法机制"] {
   background: #10293a;
   color: #87c9fb;
 }
-.discovery-type[data-type="体验优化"] {
+.discovery-type[data-type="美化与优化"] {
   background: #072d25;
   color: #77d6bd;
 }

@@ -158,7 +158,7 @@ describe("ContentService", () => {
 
   it("checks and publishes a valid regex-only project", async () => {
     const content = JSON.stringify({ scriptName: "Test", findRegex: "/a/g", replaceString: "b" });
-    await seedProject("regex-only", content, "regex", "体验优化");
+    await seedProject("regex-only", content, "regex", "美化与优化");
     await seedSubmission("regex-only-submission", "regex-only");
     const response = await run("regex-only-submission");
     expect(response.status).toBe(200);
@@ -175,7 +175,7 @@ describe("ContentService", () => {
     { kind: "regex" as const, content: "[]" },
     { kind: "regex" as const, content: "not json" },
   ])("does not publish invalid or empty frozen $kind content", async ({ kind, content }) => {
-    await seedProject("invalid", content, kind, "内容扩展");
+    await seedProject("invalid", content, kind, "世界与事件");
     await seedSubmission("invalid-submission", "invalid");
     const response = await run("invalid-submission");
     expect(response.status).toBe(500);
