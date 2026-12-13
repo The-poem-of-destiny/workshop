@@ -217,7 +217,7 @@ function useCatalogueProjects({
           );
           setListLoading(false);
         });
-    }, 200);
+    }, 50);
     return () => {
       cancelled = true;
       clearTimeout(timer);

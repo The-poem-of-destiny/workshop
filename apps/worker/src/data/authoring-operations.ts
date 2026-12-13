@@ -425,7 +425,7 @@ export async function authorChangeEvidence(
 }
 
 export async function authorListCollections(env: DataEnv, tokenOrAuth: string | undefined) {
-  const auth = await requirePolicySession(env, tokenOrAuth);
+  const auth = await requirePolicySession(env, tokenOrAuth, { allowRenew: false });
   if (auth.kind !== "ok") return auth;
   return { kind: "ok" as const, data: { items: await listAuthorCollections(env.DB, auth.session.userId) } };
 }

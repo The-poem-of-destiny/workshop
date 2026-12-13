@@ -56,6 +56,7 @@ export async function getSessionByToken(
   db: D1Database,
   token: string,
   secret?: string,
+  options?: { allowRenew?: boolean },
 ): Promise<AuthenticatedSession | null> {
   const tokenHash = await hashSessionToken(token, secret);
   const row = await db
@@ -74,7 +75,7 @@ export async function getSessionByToken(
   if (!Number.isFinite(Date.parse(row.expires_at)) || Date.parse(row.expires_at) <= now) return null;
 
   let expiresAt = row.expires_at;
-  if (now - Date.parse(row.last_seen_at) >= TOUCH_INTERVAL_MS) {
+  if (options?.allowRenew !== false && now - Date.parse(row.last_seen_at) >= TOUCH_INTERVAL_MS) {
     expiresAt = new Date(now + SESSION_TTL_MS).toISOString();
     const touched = await db
       .prepare(`UPDATE sessions SET last_seen_at = ?, expires_at = ?

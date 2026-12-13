@@ -445,6 +445,13 @@ def build_delta(from_path: Path, to_path: Path, out_dir: Path):
             for pid in sorted(changed_search_projects):
                 mutation_groups.append(planner.canonical_search_statements(search_trigger, pid, set(p_cols)))
                 stats["search_refreshed"] += 1
+            mutation_groups.append(
+                [
+                    "DELETE FROM catalog_counters;",
+                    "INSERT INTO catalog_counters(key, value) SELECT 'public_total', COUNT(*) FROM projects WHERE visibility = 'public' AND published_version_id IS NOT NULL AND deleted_at IS NULL HAVING COUNT(*) > 0;",
+                    "INSERT INTO catalog_counters(key, value) SELECT 'public_type:' || published_project_type, COUNT(*) FROM projects WHERE visibility = 'public' AND published_version_id IS NOT NULL AND deleted_at IS NULL AND published_project_type IS NOT NULL GROUP BY published_project_type HAVING COUNT(*) > 0;",
+                ]
+            )
 
         # 7. Insert new/updated public image replicas
         for table in REPLICA_TABLES:

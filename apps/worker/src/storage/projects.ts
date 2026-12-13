@@ -47,6 +47,7 @@ interface ProjectRow {
   editorial_recommended: number;
   recommendations_count: number;
   catalog_score?: number;
+  catalog_total?: number;
 }
 
 const PUBLIC_UPDATED_AT = "COALESCE(p.published_updated_at, p.published_at, r.created_at)";
@@ -282,6 +283,7 @@ function sortValue(row: ProjectRow, sort: ProjectListQuery["sort"], periodic: bo
 }
 
 const WORD_CHAR = /[\p{L}\p{N}_]/u;
+const UUID_SEARCH = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function searchSource(search: string): {
   from: string;
@@ -293,6 +295,12 @@ function searchSource(search: string): {
     return {
       from: "(SELECT rowid FROM project_search_short WHERE 0) hits CROSS JOIN projects p ON p.rowid = hits.rowid",
       bindings: [],
+    };
+  }
+  if (UUID_SEARCH.test(trimmed)) {
+    return {
+      from: "(SELECT rowid FROM projects WHERE id = ?) hits CROSS JOIN projects p ON p.rowid = hits.rowid",
+      bindings: [trimmed.toLowerCase()],
     };
   }
   const chars = Array.from(trimmed);
@@ -342,36 +350,108 @@ function searchSource(search: string): {
   };
 }
 
-export async function listPublishedProjects(
-  db: D1Database,
+function groupTags(tags: string[]): string[][] {
+  const tagGroups: Record<string, string[]> = Object.create(null);
+  for (const tag of tags) {
+    const group = presetTagGroup(tag);
+    const key = group === null ? `custom:${tag}` : `preset:${group}`;
+    tagGroups[key] ??= [];
+    tagGroups[key].push(tag);
+  }
+  return Object.values(tagGroups);
+}
+
+function buildCatalogSource(
   query: ProjectListQuery,
-  publicAssetsBaseUrl?: string,
-  onMeta?: (meta: { rows_read: number; rows_written: number }) => void,
-) {
-  const scope = await cursorScope(query);
-  const cursor = decodeCursor(query.cursor, query, scope);
-  if (query.cursor && !cursor) throw new Error("Invalid catalog cursor");
-  const asOf = cursor?.asOf ?? new Date().toISOString();
-  const period = query.period ?? DEFAULT_PROJECT_PERIOD;
-  const periodic = period !== "all" && (query.sort === "likes" || query.sort === "downloads");
-  const where = [PUBLIC_PROJECT];
-  const search = query.search ? searchSource(query.search) : null;
-  const filterFrom = `FROM ${search?.from ?? PROJECT_SOURCE} JOIN project_versions r ON r.id = p.published_version_id`;
-  const bindings: unknown[] = search ? [...search.bindings] : [];
+  search: ReturnType<typeof searchSource> | null,
+  tagGroupList: string[][],
+): {
+  from: string;
+  leadingBindings: unknown[];
+  leadingWhere: string[];
+  handledCollection: boolean;
+  handledTagGroupIndex: number;
+} {
+  if (search) {
+    return {
+      from: search.from,
+      leadingBindings: [...search.bindings],
+      leadingWhere: [],
+      handledCollection: false,
+      handledTagGroupIndex: -1,
+    };
+  }
+  if (query.collectionId) {
+    return {
+      from: "collection_projects cp CROSS JOIN collections c ON c.id = cp.collection_id CROSS JOIN projects p ON p.id = cp.project_id",
+      leadingBindings: [],
+      leadingWhere: ["cp.collection_id = ?", "c.deleted_at IS NULL"],
+      handledCollection: true,
+      handledTagGroupIndex: -1,
+    };
+  }
+  if (!query.authorId && tagGroupList.length > 0) {
+    const singleIdx = tagGroupList.findIndex((group) => group.length === 1);
+    const leadIdx = Math.max(singleIdx, 0);
+    const leadTags = tagGroupList[leadIdx]!;
+    if (leadTags.length === 1) {
+      return {
+        from: "project_search_tags tag_hits CROSS JOIN projects p ON p.id = tag_hits.project_id",
+        leadingBindings: [],
+        leadingWhere: ["tag_hits.tag = ?"],
+        handledCollection: false,
+        handledTagGroupIndex: leadIdx,
+      };
+    }
+    const placeholders = leadTags.map(() => "?").join(", ");
+    return {
+      from: `(SELECT DISTINCT project_id FROM project_search_tags WHERE tag IN (${placeholders})) tag_hits CROSS JOIN projects p ON p.id = tag_hits.project_id`,
+      leadingBindings: [...leadTags],
+      leadingWhere: [],
+      handledCollection: false,
+      handledTagGroupIndex: leadIdx,
+    };
+  }
+  return {
+    from: PROJECT_SOURCE,
+    leadingBindings: [],
+    leadingWhere: [],
+    handledCollection: false,
+    handledTagGroupIndex: -1,
+  };
+}
+
+function buildCatalogWhere(
+  query: ProjectListQuery,
+  asOf: string,
+  search: ReturnType<typeof searchSource> | null,
+  tagGroupList: string[][],
+  source: ReturnType<typeof buildCatalogSource>,
+): { where: string[]; bindings: unknown[] } {
+  const where = [...source.leadingWhere, PUBLIC_PROJECT];
+  const bindings: unknown[] = [...source.leadingBindings];
+  if (source.handledCollection && query.collectionId) {
+    bindings.push(query.collectionId);
+  }
+  if (source.handledTagGroupIndex >= 0 && source.leadingWhere.length > 0) {
+    bindings.push(tagGroupList[source.handledTagGroupIndex]![0]);
+  }
   if (search?.extraWhere) {
     where.push(search.extraWhere.sql);
     bindings.push(...search.extraWhere.bindings);
   }
-
   if (query.projectType.length > 0) {
     if (query.includeContained) {
       for (const type of query.projectType) {
         where.push("(r.project_type = ? OR EXISTS (SELECT 1 FROM json_each(r.included_types) WHERE value = ?))");
         bindings.push(type, type);
       }
+    } else if (query.projectType.length === 1) {
+      where.push("p.published_project_type = ?");
+      bindings.push(query.projectType[0]);
     } else {
       const placeholders = query.projectType.map(() => "?").join(", ");
-      where.push(`r.project_type IN (${placeholders})`);
+      where.push(`p.published_project_type IN (${placeholders})`);
       bindings.push(...query.projectType);
     }
   }
@@ -395,7 +475,7 @@ export async function listPublishedProjects(
     where.push("p.author_id = ?");
     bindings.push(query.authorId);
   }
-  if (query.collectionId) {
+  if (query.collectionId && !source.handledCollection) {
     where.push(
       `EXISTS (
         SELECT 1
@@ -406,23 +486,98 @@ export async function listPublishedProjects(
     );
     bindings.push(query.collectionId);
   }
-  const tagGroups: Record<string, string[]> = Object.create(null);
-  for (const tag of query.tag) {
-    const group = presetTagGroup(tag);
-    const key = group === null ? `custom:${tag}` : `preset:${group}`;
-    tagGroups[key] ??= [];
-    tagGroups[key].push(tag);
-  }
-  for (const tags of Object.values(tagGroups)) {
+  for (let i = 0; i < tagGroupList.length; i++) {
+    if (i === source.handledTagGroupIndex) continue;
+    const tags = tagGroupList[i]!;
     where.push(
       `EXISTS (SELECT 1 FROM project_search_tags WHERE project_id = p.id AND tag IN (${tags.map(() => "?").join(", ")}))`,
     );
     bindings.push(...tags);
   }
+  return { where, bindings };
+}
 
-  const count = cursor
-    ? null
-    : db.prepare(`SELECT COUNT(*) AS total ${filterFrom} WHERE ${where.join(" AND ")}`).bind(...bindings);
+function catalogCounterKeys(query: ProjectListQuery, periodic: boolean): string[] | null {
+  if (
+    query.search ||
+    query.tag.length > 0 ||
+    query.authorId ||
+    query.collectionId ||
+    query.onlyRecommended ||
+    query.includeContained ||
+    periodic ||
+    query.sort === "updated"
+  ) {
+    return null;
+  }
+  if (query.projectType.length === 0) return ["public_total"];
+  return [...new Set(query.projectType)].map((type) => `public_type:${type}`);
+}
+
+function buildMultiTypePaged(
+  types: string[],
+  column: string,
+  cursor: CatalogCursor | null,
+  limitPlusOne: number,
+): { sql: string; bindings: unknown[] } {
+  const cursorClause = cursor ? ` AND (${column} < ? OR (${column} = ? AND p.id < ?))` : "";
+  const branches: string[] = [];
+  const bindings: unknown[] = [];
+  for (const type of types) {
+    branches.push(`SELECT * FROM (
+      SELECT p.id, ${column} AS sort_val
+      FROM projects p
+      WHERE ${PUBLIC_PROJECT} AND p.published_project_type = ?${cursorClause}
+      ORDER BY ${column} DESC, p.id DESC
+      LIMIT ?
+    )`);
+    bindings.push(type);
+    if (cursor) bindings.push(cursor.value, cursor.value, cursor.id);
+    bindings.push(limitPlusOne);
+  }
+  bindings.push(limitPlusOne);
+  return {
+    sql: `SELECT id, sort_val FROM (${branches.join(" UNION ALL ")}) ORDER BY sort_val DESC, id DESC LIMIT ?`,
+    bindings,
+  };
+}
+
+function buildCatalogCountStatement(db: D1Database, counterKeys: string[] | null, cursor: CatalogCursor | null) {
+  if (cursor || counterKeys === null) return null;
+  if (counterKeys.length === 1) {
+    return db
+      .prepare("SELECT COALESCE((SELECT value FROM catalog_counters WHERE key = ?), 0) AS total")
+      .bind(counterKeys[0]);
+  }
+  const placeholders = counterKeys.map(() => "?").join(", ");
+  return db
+    .prepare(`SELECT COALESCE(SUM(value), 0) AS total FROM catalog_counters WHERE key IN (${placeholders})`)
+    .bind(...counterKeys);
+}
+
+export async function listPublishedProjects(
+  db: D1Database,
+  query: ProjectListQuery,
+  publicAssetsBaseUrl?: string,
+  onMeta?: (meta: { rows_read: number; rows_written: number }) => void,
+) {
+  const scope = await cursorScope(query);
+  const cursor = decodeCursor(query.cursor, query, scope);
+  if (query.cursor && !cursor) throw new Error("Invalid catalog cursor");
+  const asOf = cursor?.asOf ?? new Date().toISOString();
+  const period = query.period ?? DEFAULT_PROJECT_PERIOD;
+  const periodic = period !== "all" && (query.sort === "likes" || query.sort === "downloads");
+  const search = query.search ? searchSource(query.search) : null;
+  const tagGroupList = groupTags(query.tag);
+  const source = buildCatalogSource(query, search, tagGroupList);
+  const needsVersionInFilter = (query.projectType.length > 0 && query.includeContained) || Boolean(search?.extraWhere);
+  const needsVersionInPage = needsVersionInFilter || (!periodic && query.sort === "updated");
+  const versionJoin = " JOIN project_versions r ON r.id = p.published_version_id";
+  const pageFrom = `FROM ${source.from}${needsVersionInPage ? versionJoin : ""}`;
+  const { where, bindings } = buildCatalogWhere(query, asOf, search, tagGroupList, source);
+  const counterKeys = catalogCounterKeys(query, periodic);
+  const useWindowCount = !cursor && counterKeys === null;
+  const count = buildCatalogCountStatement(db, counterKeys, cursor);
   let metricJoin = "";
   if (periodic) {
     const days = Number.parseInt(period, 10);
@@ -431,30 +586,43 @@ export async function listPublishedProjects(
     const metric = query.sort === "likes" ? "likes_delta" : "downloads";
     metricJoin = `LEFT JOIN (SELECT project_id, SUM(${metric}) AS score FROM project_metrics_daily
       WHERE day_key >= ? AND day_key <= ? GROUP BY project_id) metric ON metric.project_id = p.id`;
-    bindings.splice(search ? search.bindings.length : 0, 0, start, end);
+    bindings.splice(source.leadingBindings.length, 0, start, end);
   }
   const column = periodic ? "COALESCE(metric.score, 0)" : SORT_COLUMN[query.sort];
-  if (cursor) {
-    where.push(`(${column} < ? OR (${column} = ? AND p.id < ?))`);
-    bindings.push(cursor.value, cursor.value, cursor.id);
+  const outerExtras: string[] = [];
+  if (periodic) outerExtras.push("paged.sort_val AS catalog_score");
+  if (useWindowCount) outerExtras.push("paged.total_count AS catalog_total");
+  const outerSelect =
+    outerExtras.length > 0 ? SELECT_PROJECT.replace("p.id,", `${outerExtras.join(", ")}, p.id,`) : SELECT_PROJECT;
+  const uniqueTypes = counterKeys !== null && counterKeys.length > 1 ? [...new Set(query.projectType)] : null;
+  let pagedSql: string;
+  let pageBindings: unknown[];
+  if (uniqueTypes) {
+    const multi = buildMultiTypePaged(uniqueTypes, column, cursor, query.limit + 1);
+    pagedSql = multi.sql;
+    pageBindings = multi.bindings;
+  } else {
+    if (cursor) {
+      where.push(`(${column} < ? OR (${column} = ? AND p.id < ?))`);
+      bindings.push(cursor.value, cursor.value, cursor.id);
+    }
+    pagedSql = `SELECT p.id, ${column} AS sort_val${useWindowCount ? ", COUNT(*) OVER() AS total_count" : ""}
+        ${pageFrom} ${metricJoin}
+        WHERE ${where.join(" AND ")}
+        ORDER BY ${column} DESC, p.id DESC
+        LIMIT ?`;
+    pageBindings = [...bindings, query.limit + 1];
   }
-  const outerSelect = periodic
-    ? SELECT_PROJECT.replace("p.id,", "paged.sort_val AS catalog_score, p.id,")
-    : SELECT_PROJECT;
   const page = db
     .prepare(`${outerSelect}
       FROM (
-        SELECT p.id, ${column} AS sort_val
-        ${filterFrom} ${metricJoin}
-        WHERE ${where.join(" AND ")}
-        ORDER BY ${column} DESC, p.id DESC
-        LIMIT ?
+        ${pagedSql}
       ) paged
       CROSS JOIN projects p ON p.id = paged.id
       CROSS JOIN project_versions r ON r.id = p.published_version_id
       CROSS JOIN users u ON u.id = p.author_id
       ORDER BY paged.sort_val DESC, paged.id DESC`)
-    .bind(...bindings, query.limit + 1);
+    .bind(...pageBindings);
   // Keep the first page and its exact count in the same D1 batch.
   const results = count ? await db.batch([page, count]) : [await page.all()];
   const result = results[0]!;
@@ -463,10 +631,15 @@ export async function listPublishedProjects(
     rows_read: result.meta.rows_read + (countResult?.meta.rows_read ?? 0),
     rows_written: result.meta.rows_written + (countResult?.meta.rows_written ?? 0),
   });
-  const rows = (result.results as unknown as ProjectRow[]).slice(0, query.limit);
-  const hasMore = result.results.length > query.limit;
+  const allRows = result.results as unknown as ProjectRow[];
+  const rows = allRows.slice(0, query.limit);
+  const hasMore = allRows.length > query.limit;
   const last = rows.at(-1);
-  const total = cursor?.total ?? (countResult?.results[0] as { total?: unknown } | undefined)?.total;
+  const total =
+    cursor?.total ??
+    (useWindowCount
+      ? (allRows[0]?.catalog_total ?? 0)
+      : (countResult?.results[0] as { total?: unknown } | undefined)?.total);
   if (typeof total !== "number") throw new Error("Invalid catalog count");
   return projectListResponseSchema.parse({
     items: rows.map((row) => toSummary(row, publicAssetsBaseUrl)),

@@ -22,7 +22,7 @@ import sys
 PROJECT_TYPES = ("系统核心", "角色", "内容扩展", "玩法扩展", "体验优化", "开局设定")
 REVIEW_FORMAT = "workshop-taxonomy-review-v1"
 CANDIDATE_FORMAT = "workshop-taxonomy-candidate-v2"
-DERIVED = {"project_search", "project_search_short", "project_search_tags"}
+DERIVED = {"project_search", "project_search_short", "project_search_tags", "catalog_counters"}
 PUBLIC_REPLICAS = {"public_cover_replicas", "public_gallery_replicas", "public_banner_replicas"}
 INTERNAL = {"d1_migrations", "sqlite_sequence", "_cf_KV"}
 OBSOLETE = {"extension_type", "project_types", "author_note"}

@@ -56,11 +56,20 @@ export function isReadOnlyRequest(method: string, pathname: string): boolean {
     case "/api/v1/health":
     case "/api/v1/client/version":
     case "/api/v1/client/compatibility":
+    case "/api/v1/me/state":
+    case "/api/v1/me/subscriptions":
+    case "/api/v1/me/projects":
+    case "/api/v1/me/collections":
+    case "/api/v1/me/recommendations":
     case "/client/stable/index.js":
     case "/client/staging/index.js":
     case "/test-dist/CreativeWorkshop/index.js":
       return true;
   }
+
+  // Read-only authenticated /me sub-resources (session renewal disabled on these paths).
+  if (/^\/api\/v1\/me\/projects\/[^/%]+\/submissions$/.test(pathname)) return true;
+  if (/^\/api\/v1\/me\/experience-notes\/[^/%]+$/.test(pathname)) return true;
 
   // Companion metadata validates its segments and only reads site settings.
   if (/^\/api\/v1\/companion-scripts\/[^/%]+(?:\/versions\/[^/%]+)?$/.test(pathname)) return true;
