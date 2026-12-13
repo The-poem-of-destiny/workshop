@@ -303,10 +303,10 @@ h3 {
   place-items: center;
   width: 28px;
   height: 28px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   background: transparent;
-  color: var(--muted);
+  color: #c2c8d4;
 }
 .sidebar-close:hover,
 .sidebar-collapse-btn:hover {
@@ -322,8 +322,9 @@ h3 {
 .sidebar-section-label {
   display: block;
   margin: 0 4px 6px;
-  color: var(--dim);
+  color: #b4bccb;
   font-size: var(--fs-compact);
+  font-weight: 560;
   letter-spacing: 0;
 }
 .sidebar-drawer-head .sidebar-section-label,
@@ -343,13 +344,13 @@ h3 {
   border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
-  color: #aaa8a3;
+  color: #d4d8e2;
   font-size: var(--fs-sm);
   text-align: left;
 }
 .sidebar-nav button:hover {
-  background: rgba(255, 255, 255, 0.045);
-  color: #e5e4e1;
+  background: rgba(255, 255, 255, 0.06);
+  color: #f2f4f8;
 }
 .sidebar-nav button.active {
   border-color: rgba(190, 164, 125, 0.19);
@@ -397,8 +398,9 @@ h3 {
   padding: 0;
 }
 .filter-group-label {
-  color: var(--muted);
+  color: #d4d8e2;
   font-size: var(--fs-sm);
+  font-weight: 550;
 }
 .filter-options {
   display: grid;
@@ -420,10 +422,10 @@ h3 {
   min-width: 0;
   min-height: 2.15rem;
   padding: 5px 10px;
-  border: 1px solid color-mix(in srgb, var(--chip-hue) 26%, rgba(255, 255, 255, 0.08));
+  border: 1px solid color-mix(in srgb, var(--chip-hue) 34%, rgba(255, 255, 255, 0.14));
   border-radius: 6px;
-  background: color-mix(in srgb, var(--chip-hue) 5%, rgba(255, 255, 255, 0.02));
-  color: color-mix(in srgb, var(--chip-hue) 34%, var(--text));
+  background: color-mix(in srgb, var(--chip-hue) 8%, rgba(255, 255, 255, 0.035));
+  color: color-mix(in srgb, var(--chip-hue) 22%, #e6eaf2);
   font-size: var(--fs-compact);
   white-space: nowrap;
   transition:
@@ -469,11 +471,14 @@ h3 {
   width: 100%;
   min-height: 2.5rem;
   padding: 6px 9px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 4px;
   background: var(--bg);
   color: var(--text);
   font-size: var(--fs-sm);
+}
+.sidebar-tag-input::placeholder {
+  color: #9fa7ba;
 }
 .sidebar-tag-input:focus {
   border-color: #bea47d;
@@ -662,10 +667,10 @@ h3 {
 }
 .sidebar-tags button {
   padding: 4px 9px;
-  border: 1px solid rgba(207, 169, 110, 0.24);
+  border: 1px solid rgba(207, 169, 110, 0.34);
   border-radius: 6px;
-  background: rgba(207, 169, 110, 0.05);
-  color: color-mix(in srgb, var(--accent) 34%, var(--text));
+  background: rgba(207, 169, 110, 0.08);
+  color: #e4e8f0;
   font-size: var(--fs-xs);
   transition:
     border-color 140ms ease,
@@ -760,7 +765,7 @@ h3 {
 /* Official tag groups in the sidebar. */
 .sidebar-filter-hint {
   margin: 0;
-  color: var(--dim);
+  color: #a6aec0;
   font-size: var(--fs-xs);
   line-height: 1.5;
 }
@@ -774,10 +779,10 @@ h3 {
 }
 .sidebar-tag-add {
   padding: 0 9px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 4px;
   background: var(--surface);
-  color: var(--muted);
+  color: #d4d8e2;
   white-space: nowrap;
 }
 .sidebar-selected-tags {
@@ -819,7 +824,7 @@ h3 {
   align-items: flex-start;
   gap: 7px;
   padding-top: 4px;
-  color: var(--muted);
+  color: #d4d8e2;
   font-size: var(--fs-compact);
 }
 .sidebar-contained-toggle input {
@@ -840,8 +845,8 @@ h3 {
 .sidebar-tag-subhead {
   display: block;
   margin: 2px 0 2px;
-  color: var(--dim);
-  font-size: 11px;
+  color: #adb5c7;
+  font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
 }
@@ -873,7 +878,7 @@ h3 {
   justify-content: space-between;
   gap: 8px;
   padding: 7px 2px;
-  color: var(--muted);
+  color: #d8dce6;
   font-size: var(--fs-compact);
   cursor: pointer;
   list-style: none;
@@ -885,12 +890,12 @@ h3 {
   flex: none;
   border-radius: 50%;
   background: var(--tag-hue);
-  opacity: 0.78;
+  opacity: 0.88;
 }
 .sidebar-tag-group .sidebar-tags button {
-  border-color: color-mix(in srgb, var(--tag-hue) 26%, rgba(255, 255, 255, 0.08));
-  background: color-mix(in srgb, var(--tag-hue) 6%, rgba(255, 255, 255, 0.02));
-  color: color-mix(in srgb, var(--tag-hue) 38%, var(--text));
+  border-color: color-mix(in srgb, var(--tag-hue) 34%, rgba(255, 255, 255, 0.14));
+  background: color-mix(in srgb, var(--tag-hue) 9%, rgba(255, 255, 255, 0.035));
+  color: color-mix(in srgb, var(--tag-hue) 24%, #e6eaf2);
 }
 .sidebar-tag-group .sidebar-tags button:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--tag-hue) 62%, transparent);
@@ -913,7 +918,7 @@ h3 {
 }
 .sidebar-tag-group summary::after {
   content: "+";
-  color: var(--dim);
+  color: #a6aec0;
   font-size: var(--fs-compact);
 }
 .sidebar-tag-group[open] summary::after {
@@ -921,7 +926,7 @@ h3 {
 }
 .sidebar-tag-group summary span {
   margin-left: auto;
-  color: var(--dim);
+  color: #a6aec0;
   font-size: var(--fs-xs);
 }
 .sidebar-tag-group:where(.has-active) summary {
@@ -993,7 +998,7 @@ h3 {
 .sidebar-nav button svg {
   width: 15px;
   height: 15px;
-  color: var(--dim);
+  color: #a6aec0;
 }
 .active-filters .filter-chip svg {
   width: 12px;
