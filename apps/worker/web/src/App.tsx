@@ -1,3 +1,4 @@
+import { PRESET_TAG_GROUPS, type ProjectType } from "@workshop/domain";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { ApiError, api, formatApiErrorMessage, formatUserError, type ProjectSummary } from "./api";
@@ -124,6 +125,59 @@ function useSubscribedProjects(me: unknown, view: string) {
   return { subscriptionOverrides, subscribedIds, onSubscriptionChange };
 }
 
+function useCatalogueWithTagPrune(rawCatalogue: ReturnType<typeof useCatalogue>) {
+  const {
+    setProjectTypes: rawSetProjectTypes,
+    setIncludeContained: rawSetIncludeContained,
+    removeTag,
+    tags,
+    projectTypes,
+  } = rawCatalogue;
+
+  const pruneOutOfScopePresetTags = useCallback(
+    (nextTypes: readonly ProjectType[]) => {
+      if (nextTypes.length === 0 || tags.length === 0) return;
+      const nextSet = new Set(nextTypes);
+      for (const tag of tags) {
+        const matchingGroups = PRESET_TAG_GROUPS.filter((group) => group.tags.includes(tag));
+        if (matchingGroups.length === 0) continue;
+        const allowed = matchingGroups.some(
+          (group) => group.projectTypes.length === 0 || group.projectTypes.some((type) => nextSet.has(type)),
+        );
+        if (!allowed) removeTag(tag);
+      }
+    },
+    [tags, removeTag],
+  );
+
+  const setProjectTypes = useCallback(
+    (values: readonly ProjectType[]) => {
+      rawSetProjectTypes(values);
+      pruneOutOfScopePresetTags(values);
+    },
+    [rawSetProjectTypes, pruneOutOfScopePresetTags],
+  );
+
+  const setIncludeContained = useCallback(
+    (value: boolean) => {
+      rawSetIncludeContained(value);
+      if (!value && projectTypes.length > 1) {
+        pruneOutOfScopePresetTags(projectTypes.slice(0, 1));
+      }
+    },
+    [rawSetIncludeContained, projectTypes, pruneOutOfScopePresetTags],
+  );
+
+  return useMemo(
+    () => ({
+      ...rawCatalogue,
+      setProjectTypes,
+      setIncludeContained,
+    }),
+    [rawCatalogue, setProjectTypes, setIncludeContained],
+  );
+}
+
 export function App() {
   const home = useWorkshopHome();
   const site = home.status === "ready" && home.data.site.ok ? home.data.site.data : null;
@@ -133,6 +187,7 @@ export function App() {
   const [faqOpen, setFaqOpen] = useState(false);
   const [discordPrompt, setDiscordPrompt] = useState<DiscordPromptTarget | null>(null);
   const detailOpener = useRef<HTMLElement | null>(null);
+  const savedScrollYRef = useRef<number | null>(null);
   const [errorState, setErrorState] = useState<{ message: string; detail: string | null } | null>(null);
   const setError = useCallback((message: string | null, detail: string | null = null) => {
     setErrorState(message ? { message, detail } : null);
@@ -176,8 +231,8 @@ export function App() {
     setView,
   });
   const isBanned = Boolean(me?.banned);
-  const catalogue = useCatalogue({ enabled: view === "browse" && !isBanned, setError, home });
-  const { addTags, setProjectTypes, setAuthor, setCollection, hasFilters } = catalogue;
+  const catalogue = useCatalogueWithTagPrune(useCatalogue({ enabled: view === "browse" && !isBanned, setError, home }));
+  const { addTags, setProjectTypes, setAuthor, setCollection, clearFilters, hasFilters } = catalogue;
   const {
     installationState,
     context,
@@ -185,7 +240,6 @@ export function App() {
     connectionLabel,
     connectionTitle,
     installBlock,
-    postToHost,
     bridge,
     scanning,
     converting,
@@ -246,9 +300,36 @@ export function App() {
   const installedAvailable = embedded || Boolean(context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
   const showDesktopSidebar = view === "browse";
+  const openProjectDetail = useCallback((project: ProjectSummary | null) => {
+    if (project) {
+      savedScrollYRef.current = window.scrollY;
+    }
+    setSelected(project);
+  }, []);
+  const closeProjectDetail = useCallback(() => {
+    if (discordPrompt) return;
+    setSelected(null);
+    const savedY = savedScrollYRef.current;
+    savedScrollYRef.current = null;
+    if (savedY !== null) {
+      requestAnimationFrame(() => {
+        if (Math.abs(window.scrollY - savedY) > 2) {
+          window.scrollTo({ top: savedY, behavior: "instant" as ScrollBehavior });
+        }
+      });
+    }
+  }, [discordPrompt]);
   const browseWith = (apply: () => void): void => {
     if (!setView("browse")) return;
+    savedScrollYRef.current = null;
+    clearFilters();
     apply();
+    setSelected(null);
+  };
+  const handleBrandHome = (): void => {
+    if (!setView("browse")) return;
+    savedScrollYRef.current = null;
+    clearFilters();
     setSelected(null);
   };
 
@@ -275,11 +356,11 @@ export function App() {
       <WorkshopHeader
         {...nav}
         {...catalogue}
+        onBrandHome={handleBrandHome}
         connectionStatus={connectionStatus}
         connectionLabel={connectionLabel}
         connectionTitle={connectionTitle}
         embedded={embedded}
-        postToHost={postToHost}
         me={me}
         pendingPolicyUser={pendingPolicyUser}
         onOpenPolicy={() => setPolicyDialogOpen(true)}
@@ -348,8 +429,9 @@ export function App() {
                 home={home}
                 onOpen={(project, opener) => {
                   detailOpener.current = opener;
-                  setSelected(project);
+                  openProjectDetail(project);
                 }}
+                onAuthor={(value) => browseWith(() => setAuthor(value))}
               />
             </div>
           ) : null}
@@ -368,7 +450,7 @@ export function App() {
             subscriptionOverrides={subscriptionOverrides}
             onSubscriptionChange={onSubscriptionChange}
             detailOpener={detailOpener}
-            setSelected={setSelected}
+            setSelected={openProjectDetail}
             reviewer={reviewer}
             installedAvailable={installedAvailable}
             installedItems={installedItems}
@@ -406,7 +488,7 @@ export function App() {
               setError={setError}
               setNotice={setNotice}
               detailOpener={detailOpener}
-              setSelected={setSelected}
+              setSelected={openProjectDetail}
               onDiscordPrompt={setDiscordPrompt}
             />
           </WorkshopWorkspaces>
@@ -415,9 +497,7 @@ export function App() {
             <ProjectDetail
               key={`${selected.id}:${me?.id ?? "anonymous"}:${me?.role ?? ""}`}
               project={selected}
-              onClose={() => {
-                if (!discordPrompt) setSelected(null);
-              }}
+              onClose={closeProjectDetail}
               onInstall={install}
               onUpdate={requestUpdate}
               onUninstall={requestUninstall}

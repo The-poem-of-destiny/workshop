@@ -183,6 +183,7 @@ export function ProjectCommunity({
       <div className="actions community-actions">
         <button
           type="button"
+          className={interaction?.liked ? "community-action-like is-active" : "community-action-like"}
           disabled={loggedIn && (interaction === null || likeSaving)}
           aria-pressed={loggedIn ? Boolean(interaction?.liked) : undefined}
           onClick={() => {
@@ -209,6 +210,7 @@ export function ProjectCommunity({
         </button>
         <button
           type="button"
+          className={interaction?.subscribed ? "community-action-subscribe is-active" : "community-action-subscribe"}
           disabled={loggedIn && (interaction === null || subscriptionSaving)}
           aria-pressed={loggedIn ? Boolean(interaction?.subscribed) : undefined}
           onClick={() => {

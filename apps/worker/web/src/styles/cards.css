@@ -154,11 +154,27 @@
   align-items: center;
   gap: 3.5px;
 }
+.card-content-counts .content-kind-badge {
+  padding: 1.5px 6px;
+  font-size: 11px;
+  line-height: 1.35;
+  text-shadow: none;
+  backdrop-filter: blur(4px);
+}
+.card-content-counts .content-kind-badge[data-kind="worldbook"] {
+  background: color-mix(in srgb, var(--kind-worldbook) 20%, rgba(14, 18, 26, 0.84));
+}
+.card-content-counts .content-kind-badge[data-kind="regex"] {
+  background: color-mix(in srgb, var(--kind-regex) 20%, rgba(14, 18, 26, 0.84));
+}
+.card-content-counts .content-kind-badge[data-kind="start"] {
+  background: color-mix(in srgb, var(--kind-start) 20%, rgba(14, 18, 26, 0.84));
+}
 .card-count-icon {
   width: 11.5px;
   height: 11.5px;
   flex: none;
-  opacity: 0.84;
+  opacity: 0.92;
 }
 .card-subscribed-ribbon {
   position: absolute;
@@ -500,6 +516,7 @@
   font-size: var(--fs-compact);
 }
 .byline-button {
+  width: fit-content;
   max-width: 100%;
   padding: 2px 4px;
   margin: -2px -4px;
