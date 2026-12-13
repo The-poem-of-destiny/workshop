@@ -1,0 +1,274 @@
+import { extractProjectEntries } from "./project-content.js";
+
+export const MAX_AUTHOR_TOKEN_ESTIMATE = 1_000_000;
+
+export interface TokenRange {
+  min: number;
+  max: number;
+}
+
+export interface AuthorTokenEstimate {
+  schemaVersion: 1;
+  constant?: TokenRange;
+  peak?: TokenRange;
+}
+
+export interface WorldbookTokenEstimate {
+  schemaVersion: 1;
+  constantTokens: number;
+  conditionalTokens: number;
+  disabledTokens: number;
+  constantCount: number;
+  conditionalCount: number;
+  disabledCount: number;
+  hasEjs: boolean;
+  ejsEntryCount: number;
+}
+
+export interface EntryTokenEstimate {
+  tokens: number;
+  hasEjs: boolean;
+  isPureDynamic: boolean;
+}
+
+export interface StrippedEjsResult {
+  staticText: string;
+  hasEjs: boolean;
+  hasDynamicOutput: boolean;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+/**
+ * Strips EJS comments (`<%# ... %>`) and control/expression tags (`<% ... %>`, `<%= ... %>`, `<%- ... %>`)
+ * so static token estimation only measures template text instead of JavaScript control flow.
+ */
+export function stripEjsForTokenEstimate(content: string): StrippedEjsResult {
+  let staticText = "";
+  let hasEjs = false;
+  let hasDynamicOutput = false;
+  let index = 0;
+
+  while (index < content.length) {
+    const open = content.indexOf("<%", index);
+    if (open === -1) {
+      staticText += content.slice(index);
+      break;
+    }
+
+    staticText += content.slice(index, open);
+
+    // Literal escaped `<%%` renders as `<%`
+    if (content[open + 2] === "%") {
+      staticText += "<%";
+      index = open + 3;
+      continue;
+    }
+
+    hasEjs = true;
+    const tagType = content[open + 2];
+    if (tagType === "=" || tagType === "-") {
+      hasDynamicOutput = true;
+    }
+
+    // Scan to closing `%>` while respecting quoted strings inside JS expressions.
+    let cursor = open + 2;
+    let quote: string | null = null;
+    let closed = false;
+    while (cursor < content.length) {
+      const ch = content[cursor]!;
+      if (quote) {
+        if (ch === "\\") {
+          cursor += 2;
+          continue;
+        }
+        if (ch === quote) quote = null;
+        cursor += 1;
+        continue;
+      }
+      if (tagType !== "#" && (ch === "'" || ch === '"' || ch === "`")) {
+        quote = ch;
+        cursor += 1;
+        continue;
+      }
+      if (ch === "%" && content[cursor + 1] === ">") {
+        index = cursor + 2;
+        closed = true;
+        break;
+      }
+      cursor += 1;
+    }
+
+    if (!closed) {
+      // Unclosed EJS tag: do not count trailing unparsed script as static output.
+      break;
+    }
+  }
+
+  return { staticText, hasEjs, hasDynamicOutput };
+}
+
+function isCjkIdeographOrKana(cp: number): boolean {
+  return (
+    (cp >= 0x4e00 && cp <= 0x9fff) || // CJK Unified Ideographs
+    (cp >= 0x3400 && cp <= 0x4dbf) || // CJK Extension A
+    (cp >= 0x3040 && cp <= 0x30ff) || // Hiragana & Katakana
+    (cp >= 0xac00 && cp <= 0xd7af) || // Hangul Syllables
+    (cp >= 0xf900 && cp <= 0xfaff) || // CJK Compatibility Ideographs
+    (cp >= 0x20000 && cp <= 0x2ebef) // CJK Extensions B-F
+  );
+}
+
+function isCjkPunctuation(cp: number): boolean {
+  return (cp >= 0x3000 && cp <= 0x303f) || (cp >= 0xff00 && cp <= 0xffef);
+}
+
+function isAsciiWordChar(cp: number): boolean {
+  return (
+    (cp >= 0x30 && cp <= 0x39) || // 0-9
+    (cp >= 0x41 && cp <= 0x5a) || // A-Z
+    (cp >= 0x61 && cp <= 0x7a) || // a-z
+    cp === 0x5f // _
+  );
+}
+
+function isWhitespace(cp: number): boolean {
+  return cp === 0x20 || cp === 0x09 || cp === 0x0a || cp === 0x0d || cp === 0x0c || cp === 0x0b;
+}
+
+/**
+ * Lightweight zero-dependency token estimator for mixed CJK/English/Markdown text.
+ * Calibrated as a middle-ground approximation across mainstream LLM tokenizers.
+ */
+export function estimateTextTokens(text: string): number {
+  if (!text || text.trim().length === 0) return 0;
+
+  let estimate = 0;
+  let asciiWordLen = 0;
+
+  const flushAsciiWord = () => {
+    if (asciiWordLen > 0) {
+      estimate += Math.max(0.75, asciiWordLen / 4);
+      asciiWordLen = 0;
+    }
+  };
+
+  for (let i = 0; i < text.length; ) {
+    const cp = text.codePointAt(i)!;
+    const step = cp > 0xffff ? 2 : 1;
+
+    if (isAsciiWordChar(cp)) {
+      asciiWordLen += 1;
+      i += step;
+      continue;
+    }
+
+    flushAsciiWord();
+
+    if (isCjkIdeographOrKana(cp)) {
+      estimate += 0.85;
+    } else if (isCjkPunctuation(cp)) {
+      estimate += 0.65;
+    } else if (cp === 0x0a) {
+      estimate += 0.4;
+    } else if (isWhitespace(cp)) {
+      estimate += 0.1;
+    } else if (cp > 0xffff) {
+      estimate += 1.5;
+    } else if (cp < 0x80) {
+      // ASCII punctuation / Markdown / HTML / JSON syntax characters
+      estimate += 0.6;
+    } else {
+      // Other non-ASCII letters/symbols (Latin extended, Cyrillic, etc.)
+      estimate += 0.55;
+    }
+
+    i += step;
+  }
+
+  flushAsciiWord();
+  return Math.max(1, Math.round(estimate));
+}
+
+export function estimateWorldbookEntryTokens(content: string): EntryTokenEstimate {
+  const { staticText, hasEjs } = stripEjsForTokenEstimate(content);
+  const tokens = estimateTextTokens(staticText);
+  return {
+    tokens,
+    hasEjs,
+    isPureDynamic: hasEjs && tokens === 0,
+  };
+}
+
+export function resolveWorldbookEntryEnabled(entry: Record<string, unknown>): boolean {
+  if (typeof entry.enabled === "boolean") return entry.enabled;
+  if (typeof entry.disable === "boolean") return !entry.disable;
+  return true;
+}
+
+export function resolveWorldbookEntryStrategy(entry: Record<string, unknown>): "constant" | "selective" | "vectorized" {
+  const strategyObj = asRecord(entry.strategy);
+  const rawStrategy =
+    typeof strategyObj?.type === "string"
+      ? strategyObj.type
+      : typeof entry.strategy === "string"
+        ? entry.strategy
+        : null;
+  if (rawStrategy === "constant") return "constant";
+  if (rawStrategy === "vectorized") return "vectorized";
+  if (rawStrategy === "selective") return "selective";
+  if (entry.vectorized === true) return "vectorized";
+  if (entry.constant === true) return "constant";
+  return "selective";
+}
+
+export function estimateWorldbookTokens(raw: unknown): WorldbookTokenEstimate {
+  let constantTokens = 0;
+  let conditionalTokens = 0;
+  let disabledTokens = 0;
+  let constantCount = 0;
+  let conditionalCount = 0;
+  let disabledCount = 0;
+  let ejsEntryCount = 0;
+
+  for (const { entry } of extractProjectEntries(raw, "worldbook")) {
+    const content = typeof entry.content === "string" ? entry.content : "";
+    const { tokens, hasEjs } = estimateWorldbookEntryTokens(content);
+    const enabled = resolveWorldbookEntryEnabled(entry);
+
+    if (!enabled) {
+      disabledTokens += tokens;
+      disabledCount += 1;
+      continue;
+    }
+
+    if (hasEjs) {
+      ejsEntryCount += 1;
+    }
+
+    const strategy = resolveWorldbookEntryStrategy(entry);
+    if (strategy === "constant") {
+      constantTokens += tokens;
+      constantCount += 1;
+    } else {
+      conditionalTokens += tokens;
+      conditionalCount += 1;
+    }
+  }
+
+  return {
+    schemaVersion: 1,
+    constantTokens,
+    conditionalTokens,
+    disabledTokens,
+    constantCount,
+    conditionalCount,
+    disabledCount,
+    hasEjs: ejsEntryCount > 0,
+    ejsEntryCount,
+  };
+}

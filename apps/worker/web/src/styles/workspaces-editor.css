@@ -766,3 +766,68 @@
   margin: 0;
   accent-color: var(--accent);
 }
+
+.token-estimate-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.token-estimate-system-ref {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.token-estimate-system-ref strong {
+  color: var(--text);
+}
+
+.token-estimate-ejs-note {
+  color: #f0c97a;
+}
+
+.token-estimate-rows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .token-estimate-rows {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.token-estimate-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.token-estimate-row-label {
+  color: var(--text);
+  font-size: var(--fs-compact);
+  font-weight: 500;
+}
+
+.token-estimate-range-inputs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+
+.token-estimate-sep {
+  color: var(--dim);
+  font-size: var(--fs-sm);
+}

@@ -1,10 +1,12 @@
 import { type ProjectEntryIndex, requirementsSchema, variableUsageSchema } from "@workshop/contracts";
 import {
+  estimateWorldbookTokens,
   extractProjectEntries,
   inspectProjectMetadata,
   type ProjectEntryKind,
   validateProjectContentPresence,
   validateProjectContentText,
+  type WorldbookTokenEstimate,
 } from "@workshop/domain";
 import { analyzeFiles, REVIEW_CHECKER_VERSION, routeGate } from "./content-checker";
 import type { RunTarget } from "./data/contracts";
@@ -245,6 +247,7 @@ export class ContentService implements DurableObject {
     const presence: Record<ProjectEntryKind, boolean> = { worldbook: false, regex: false, start: false };
     const counts: Record<ProjectEntryKind, number> = { worldbook: 0, regex: 0, start: 0 };
     const hashes: Partial<Record<ProjectEntryKind, string>> = {};
+    let tokenEstimate: WorldbookTokenEstimate | null = null;
     let error: string | null = null;
     for (const file of files) {
       const kind = file.kind;
@@ -261,12 +264,15 @@ export class ContentService implements DurableObject {
       presence[kind] = true;
       counts[kind] = result.entryCount;
       hashes[kind] = await sha256(text);
+      if (kind === "worldbook") {
+        tokenEstimate = estimateWorldbookTokens(JSON.parse(text));
+      }
     }
     if (!error) {
       const validation = validateProjectContentPresence(presence);
       if (!validation.valid) error = validation.error;
     }
     const entries = error ? [] : await buildEntryIndex(files);
-    return Response.json({ presence, counts, hashes, error, entries });
+    return Response.json({ presence, counts, hashes, error, entries, tokenEstimate: error ? null : tokenEstimate });
   }
 }

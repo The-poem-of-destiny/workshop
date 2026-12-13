@@ -503,6 +503,100 @@
   line-height: 1.5;
 }
 
+.rail-tokens {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rail-tokens-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rail-tokens-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.rail-tokens-head h3 svg {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+
+.rail-tokens-badge {
+  padding: 1px 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.rail-tokens-badge.is-author {
+  border-color: rgba(190, 164, 125, 0.45);
+  background: rgba(190, 164, 125, 0.12);
+  color: var(--accent-strong);
+}
+
+.rail-tokens-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+}
+
+.rail-tokens-list > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rail-tokens-list dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: var(--fs-compact);
+}
+
+.rail-tokens-list dd {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-compact);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.rail-tokens-sub {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: var(--fs-xs);
+}
+
+.rail-tokens-ref,
+.rail-tokens-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+
+.rail-tokens-ref {
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
 .detail .author.link {
   display: inline-flex;
   align-items: center;

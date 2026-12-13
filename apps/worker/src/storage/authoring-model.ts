@@ -1,4 +1,6 @@
 import {
+  type AuthorTokenEstimateContract,
+  authorTokenEstimateSchema,
   includedTypesSchema,
   type PatchProject,
   type ProjectType,
@@ -8,6 +10,8 @@ import {
   type Session,
   type VariableUsageContract,
   variableUsageSchema,
+  type WorldbookTokenEstimateContract,
+  worldbookTokenEstimateSchema,
 } from "@workshop/contracts";
 
 export interface ProjectAccessRow {
@@ -28,6 +32,7 @@ export interface ProjectAccessRow {
   version_label: string | null;
   requirements: string | null;
   variable_usage: string | null;
+  author_token_estimate: string | null;
   cover_position_x: number;
   cover_position_y: number;
   cover_zoom: number;
@@ -47,6 +52,7 @@ export interface WorkingVersionRow extends ProjectAccessRow {
   version_version_label: string | null;
   version_requirements: string | null;
   version_variable_usage: string | null;
+  version_author_token_estimate: string | null;
   version_cover_position_x: number;
   version_cover_position_y: number;
   version_cover_zoom: number;
@@ -104,7 +110,7 @@ export async function getAuthoringProject(
     .prepare(`
     SELECT p.id, p.author_id, r.title, r.summary, r.changelog, r.description, r.project_type, r.included_types,
       r.tags AS search_tags, p.visibility, p.working_version_id, p.published_version_id, p.row_version,
-      r.version_label, r.requirements, r.variable_usage, r.cover_position_x, r.cover_position_y, r.cover_zoom,
+      r.version_label, r.requirements, r.variable_usage, r.author_token_estimate, r.cover_position_x, r.cover_position_y, r.cover_zoom,
       (COALESCE(p.published_version_id = p.working_version_id, 0)
         OR EXISTS (SELECT 1 FROM submissions s WHERE s.version_id = p.working_version_id)) AS working_version_frozen
     FROM projects p JOIN project_versions r ON r.id = p.working_version_id
@@ -123,13 +129,14 @@ export async function getWorkingVersion(
     .prepare(`
     SELECT p.id, p.author_id, r.title, r.summary, r.changelog, r.description, r.project_type, r.included_types,
       r.tags AS search_tags, p.visibility, p.working_version_id, p.published_version_id, p.row_version,
-      r.version_label, r.requirements, r.variable_usage, r.cover_position_x, r.cover_position_y, r.cover_zoom,
+      r.version_label, r.requirements, r.variable_usage, r.author_token_estimate, r.cover_position_x, r.cover_position_y, r.cover_zoom,
       r.version_no, r.title AS version_title, r.summary AS version_summary, r.changelog AS version_changelog, r.description AS version_description,
       r.project_type AS version_project_type,
       r.included_types AS version_included_types, r.tags AS version_tags,
       r.schema_version AS version_schema_version, r.discord_thread_url AS version_discord_thread_url,
       r.version_label AS version_version_label, r.requirements AS version_requirements,
       r.variable_usage AS version_variable_usage,
+      r.author_token_estimate AS version_author_token_estimate,
       r.cover_position_x AS version_cover_position_x, r.cover_position_y AS version_cover_position_y,
       r.cover_zoom AS version_cover_zoom,
       r.worldbook_count AS version_worldbook_count, r.regex_count AS version_regex_count,
@@ -154,6 +161,7 @@ export interface VersionValues {
   versionLabel: string | null;
   requirements: string | null;
   variableUsage: string | null;
+  authorTokenEstimate: string | null;
   coverPositionX: number;
   coverPositionY: number;
   coverZoom: number;
@@ -186,6 +194,12 @@ export function versionValues(current: WorkingVersionRow, patch: PatchProject): 
           ? null
           : JSON.stringify(variableUsageSchema.parse(patch.variableUsage))
         : current.version_variable_usage,
+    authorTokenEstimate:
+      patch.authorTokenEstimate !== undefined
+        ? patch.authorTokenEstimate === null
+          ? null
+          : JSON.stringify(authorTokenEstimateSchema.parse(patch.authorTokenEstimate))
+        : current.version_author_token_estimate,
     coverPositionX: patch.coverPositionX ?? current.version_cover_position_x,
     coverPositionY: patch.coverPositionY ?? current.version_cover_position_y,
     coverZoom: patch.coverZoom ?? current.version_cover_zoom,
@@ -201,4 +215,12 @@ export function parseRequirements(value: string | null): Requirements | null {
 
 export function parseVariableUsage(value: string | null): VariableUsageContract | null {
   return value === null ? null : variableUsageSchema.parse(JSON.parse(value));
+}
+
+export function parseTokenEstimate(value: string | null): WorldbookTokenEstimateContract | null {
+  return value === null ? null : worldbookTokenEstimateSchema.parse(JSON.parse(value));
+}
+
+export function parseAuthorTokenEstimate(value: string | null): AuthorTokenEstimateContract | null {
+  return value === null ? null : authorTokenEstimateSchema.parse(JSON.parse(value));
 }
