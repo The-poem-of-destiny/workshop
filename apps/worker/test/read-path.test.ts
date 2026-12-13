@@ -633,6 +633,67 @@ describe("public read path", () => {
     expect(plan.results.some((row) => row.detail.includes("project_search_short"))).toBe(true);
   });
 
+  it("supports exact project UUID search and hides private UUIDs", async () => {
+    await seed();
+    const pubId = "11111111-2222-3333-4444-555555555555";
+    const privId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    await bindings.DB.batch([
+      bindings.DB.prepare(
+        "INSERT INTO projects (id, author_id, visibility, published_at, updated_at) VALUES (?, 'u1', 'public', ?, ?), (?, 'u1', 'private', ?, ?)",
+      ).bind(pubId, now, now, privId, now, now),
+      bindings.DB.prepare(
+        "INSERT INTO project_versions (id, project_id, version_no, title, project_type, created_by, created_at) VALUES ('r-uuid-pub', ?, 1, 'UUID公开项目', '角色', 'u1', ?), ('r-uuid-priv', ?, 1, 'UUID私有项目', '角色', 'u1', ?)",
+      ).bind(pubId, now, privId, now),
+      bindings.DB.prepare("UPDATE projects SET published_version_id = 'r-uuid-pub' WHERE id = ?").bind(pubId),
+      bindings.DB.prepare("UPDATE projects SET published_version_id = 'r-uuid-priv' WHERE id = ?").bind(privId),
+    ]);
+
+    const found = await SELF.fetch(
+      new URL(`/api/v1/projects?search=${encodeURIComponent(pubId.toUpperCase())}`, "https://workshop.test").toString(),
+    );
+    expect(found.status).toBe(200);
+    await expect(found.json()).resolves.toMatchObject({ total: 1, items: [{ id: pubId }] });
+
+    const hidden = await SELF.fetch(
+      new URL(`/api/v1/projects?search=${encodeURIComponent(privId)}`, "https://workshop.test").toString(),
+    );
+    expect(hidden.status).toBe(200);
+    await expect(hidden.json()).resolves.toMatchObject({ total: 0, items: [] });
+  });
+
+  it("merges multi-select projectType filters in order with exact total and cursor pagination", async () => {
+    await seed();
+    await bindings.DB.batch([
+      bindings.DB.prepare(
+        "INSERT INTO projects (id, author_id, visibility, published_at, updated_at) VALUES ('p-role-1', 'u1', 'public', '2026-10-22T01:00:00.000Z', ?), ('p-play-1', 'u1', 'public', '2026-10-22T02:00:00.000Z', ?), ('p-role-2', 'u1', 'public', '2026-10-22T03:00:00.000Z', ?), ('p-other', 'u1', 'public', '2026-10-22T04:00:00.000Z', ?)",
+      ).bind(now, now, now, now),
+      bindings.DB.prepare(
+        "INSERT INTO project_versions (id, project_id, version_no, title, project_type, created_by, created_at) VALUES ('r-role-1', 'p-role-1', 1, '角色1', '角色', 'u1', ?), ('r-play-1', 'p-play-1', 1, '玩法1', '玩法扩展', 'u1', ?), ('r-role-2', 'p-role-2', 1, '角色2', '角色', 'u1', ?), ('r-other', 'p-other', 1, '体验1', '体验优化', 'u1', ?)",
+      ).bind(now, now, now, now),
+      bindings.DB.prepare("UPDATE projects SET published_version_id = 'r-role-1' WHERE id = 'p-role-1'"),
+      bindings.DB.prepare("UPDATE projects SET published_version_id = 'r-play-1' WHERE id = 'p-play-1'"),
+      bindings.DB.prepare("UPDATE projects SET published_version_id = 'r-role-2' WHERE id = 'p-role-2'"),
+      bindings.DB.prepare("UPDATE projects SET published_version_id = 'r-other' WHERE id = 'p-other'"),
+    ]);
+
+    const params = `projectType=${encodeURIComponent("角色")}&projectType=${encodeURIComponent("玩法扩展")}&limit=2`;
+    const first = await SELF.fetch(`https://workshop.test/api/v1/projects?${params}`);
+    expect(first.status).toBe(200);
+    const page1 = (await first.json()) as { total: number; items: Array<{ id: string }>; nextCursor: string | null };
+    expect(page1.total).toBe(3);
+    expect(page1.items.map((item) => item.id)).toEqual(["p-role-2", "p-play-1"]);
+    expect(page1.nextCursor).toBeTruthy();
+
+    const second = await SELF.fetch(
+      `https://workshop.test/api/v1/projects?${params}&cursor=${encodeURIComponent(page1.nextCursor!)}`,
+    );
+    expect(second.status).toBe(200);
+    const page2 = (await second.json()) as { total: number; items: Array<{ id: string }>; nextCursor: string | null };
+    expect(page2.total).toBe(3);
+    expect(page2.items.map((item) => item.id)).toEqual(["p-role-1"]);
+    expect(page2.nextCursor).toBeNull();
+  });
+
   it("returns project detail and hides private projects", async () => {
     await seed();
     const detail = await SELF.fetch(new URL("/api/v1/projects/p1", "https://workshop.test").toString(), undefined);

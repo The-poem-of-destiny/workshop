@@ -283,6 +283,7 @@ function sortValue(row: ProjectRow, sort: ProjectListQuery["sort"], periodic: bo
 }
 
 const WORD_CHAR = /[\p{L}\p{N}_]/u;
+const UUID_SEARCH = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function searchSource(search: string): {
   from: string;
@@ -294,6 +295,12 @@ function searchSource(search: string): {
     return {
       from: "(SELECT rowid FROM project_search_short WHERE 0) hits CROSS JOIN projects p ON p.rowid = hits.rowid",
       bindings: [],
+    };
+  }
+  if (UUID_SEARCH.test(trimmed)) {
+    return {
+      from: "(SELECT rowid FROM projects WHERE id = ?) hits CROSS JOIN projects p ON p.rowid = hits.rowid",
+      bindings: [trimmed.toLowerCase()],
     };
   }
   const chars = Array.from(trimmed);
@@ -490,21 +497,62 @@ function buildCatalogWhere(
   return { where, bindings };
 }
 
-function catalogCounterKey(query: ProjectListQuery, periodic: boolean): string | null {
+function catalogCounterKeys(query: ProjectListQuery, periodic: boolean): string[] | null {
   if (
     query.search ||
     query.tag.length > 0 ||
     query.authorId ||
     query.collectionId ||
     query.onlyRecommended ||
+    query.includeContained ||
     periodic ||
     query.sort === "updated"
   ) {
     return null;
   }
-  if (query.projectType.length === 0) return "public_total";
-  if (query.projectType.length === 1 && !query.includeContained) return `public_type:${query.projectType[0]}`;
-  return null;
+  if (query.projectType.length === 0) return ["public_total"];
+  return [...new Set(query.projectType)].map((type) => `public_type:${type}`);
+}
+
+function buildMultiTypePaged(
+  types: string[],
+  column: string,
+  cursor: CatalogCursor | null,
+  limitPlusOne: number,
+): { sql: string; bindings: unknown[] } {
+  const cursorClause = cursor ? ` AND (${column} < ? OR (${column} = ? AND p.id < ?))` : "";
+  const branches: string[] = [];
+  const bindings: unknown[] = [];
+  for (const type of types) {
+    branches.push(`SELECT * FROM (
+      SELECT p.id, ${column} AS sort_val
+      FROM projects p
+      WHERE ${PUBLIC_PROJECT} AND p.published_project_type = ?${cursorClause}
+      ORDER BY ${column} DESC, p.id DESC
+      LIMIT ?
+    )`);
+    bindings.push(type);
+    if (cursor) bindings.push(cursor.value, cursor.value, cursor.id);
+    bindings.push(limitPlusOne);
+  }
+  bindings.push(limitPlusOne);
+  return {
+    sql: `SELECT id, sort_val FROM (${branches.join(" UNION ALL ")}) ORDER BY sort_val DESC, id DESC LIMIT ?`,
+    bindings,
+  };
+}
+
+function buildCatalogCountStatement(db: D1Database, counterKeys: string[] | null, cursor: CatalogCursor | null) {
+  if (cursor || counterKeys === null) return null;
+  if (counterKeys.length === 1) {
+    return db
+      .prepare("SELECT COALESCE((SELECT value FROM catalog_counters WHERE key = ?), 0) AS total")
+      .bind(counterKeys[0]);
+  }
+  const placeholders = counterKeys.map(() => "?").join(", ");
+  return db
+    .prepare(`SELECT COALESCE(SUM(value), 0) AS total FROM catalog_counters WHERE key IN (${placeholders})`)
+    .bind(...counterKeys);
 }
 
 export async function listPublishedProjects(
@@ -527,13 +575,9 @@ export async function listPublishedProjects(
   const versionJoin = " JOIN project_versions r ON r.id = p.published_version_id";
   const pageFrom = `FROM ${source.from}${needsVersionInPage ? versionJoin : ""}`;
   const { where, bindings } = buildCatalogWhere(query, asOf, search, tagGroupList, source);
-  const counterKey = catalogCounterKey(query, periodic);
-  const useWindowCount = !cursor && counterKey === null;
-
-  const count =
-    cursor || useWindowCount || counterKey === null
-      ? null
-      : db.prepare("SELECT COALESCE((SELECT value FROM catalog_counters WHERE key = ?), 0) AS total").bind(counterKey);
+  const counterKeys = catalogCounterKeys(query, periodic);
+  const useWindowCount = !cursor && counterKeys === null;
+  const count = buildCatalogCountStatement(db, counterKeys, cursor);
   let metricJoin = "";
   if (periodic) {
     const days = Number.parseInt(period, 10);
@@ -545,29 +589,40 @@ export async function listPublishedProjects(
     bindings.splice(source.leadingBindings.length, 0, start, end);
   }
   const column = periodic ? "COALESCE(metric.score, 0)" : SORT_COLUMN[query.sort];
-  if (cursor) {
-    where.push(`(${column} < ? OR (${column} = ? AND p.id < ?))`);
-    bindings.push(cursor.value, cursor.value, cursor.id);
-  }
   const outerExtras: string[] = [];
   if (periodic) outerExtras.push("paged.sort_val AS catalog_score");
   if (useWindowCount) outerExtras.push("paged.total_count AS catalog_total");
   const outerSelect =
     outerExtras.length > 0 ? SELECT_PROJECT.replace("p.id,", `${outerExtras.join(", ")}, p.id,`) : SELECT_PROJECT;
-  const page = db
-    .prepare(`${outerSelect}
-      FROM (
-        SELECT p.id, ${column} AS sort_val${useWindowCount ? ", COUNT(*) OVER() AS total_count" : ""}
+  const uniqueTypes = counterKeys !== null && counterKeys.length > 1 ? [...new Set(query.projectType)] : null;
+  let pagedSql: string;
+  let pageBindings: unknown[];
+  if (uniqueTypes) {
+    const multi = buildMultiTypePaged(uniqueTypes, column, cursor, query.limit + 1);
+    pagedSql = multi.sql;
+    pageBindings = multi.bindings;
+  } else {
+    if (cursor) {
+      where.push(`(${column} < ? OR (${column} = ? AND p.id < ?))`);
+      bindings.push(cursor.value, cursor.value, cursor.id);
+    }
+    pagedSql = `SELECT p.id, ${column} AS sort_val${useWindowCount ? ", COUNT(*) OVER() AS total_count" : ""}
         ${pageFrom} ${metricJoin}
         WHERE ${where.join(" AND ")}
         ORDER BY ${column} DESC, p.id DESC
-        LIMIT ?
+        LIMIT ?`;
+    pageBindings = [...bindings, query.limit + 1];
+  }
+  const page = db
+    .prepare(`${outerSelect}
+      FROM (
+        ${pagedSql}
       ) paged
       CROSS JOIN projects p ON p.id = paged.id
       CROSS JOIN project_versions r ON r.id = p.published_version_id
       CROSS JOIN users u ON u.id = p.author_id
       ORDER BY paged.sort_val DESC, paged.id DESC`)
-    .bind(...bindings, query.limit + 1);
+    .bind(...pageBindings);
   // Keep the first page and its exact count in the same D1 batch.
   const results = count ? await db.batch([page, count]) : [await page.all()];
   const result = results[0]!;
