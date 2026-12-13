@@ -1,4 +1,4 @@
-import { ArrowLeft, Bookmark, BookOpen, Download, Eye, Plus, RefreshCcw, ThumbsUp } from "lucide-react";
+import { ArrowLeft, Bookmark, BookOpen, Code2, Compass, Download, Eye, Plus, RefreshCcw, ThumbsUp } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   type AuthorCollection,
@@ -318,21 +318,39 @@ export function MyProjects({
                       <strong>{p.title}</strong>
                       <span className={`workspace-status workspace-status-${status}`}>{STATUS_LABELS[status]}</span>
                     </span>
-                    <small>
-                      <span className="workspace-row-type">{p.projectType}</span>
-                      {p.includedTypes.length ? ` · 兼有 ${p.includedTypes.join(" / ")}` : ""}
-                      {p.versionLabel ? ` · v${p.versionLabel.replace(/^v/i, "")}` : ""}
-                      {p.updatedAt ? (
-                        <span className="workspace-row-date"> · 更新 {p.updatedAt.slice(0, 10)}</span>
-                      ) : (
-                        ""
-                      )}
+                    <small className="workspace-row-meta">
+                      <span className="project-type-tag" data-type={p.projectType}>
+                        {p.projectType}
+                      </span>
+                      {p.includedTypes.map((type) => (
+                        <span key={type} className="secondary-type-badge">
+                          {type}
+                        </span>
+                      ))}
+                      {p.versionLabel ? (
+                        <span className="workspace-row-version">v{p.versionLabel.replace(/^v/i, "")}</span>
+                      ) : null}
+                      {p.updatedAt ? <span className="workspace-row-date">更新 {p.updatedAt.slice(0, 10)}</span> : null}
                     </small>
                   </span>
                   <span className="workspace-row-metrics" aria-hidden="true">
                     <span className="workspace-row-entries">
-                      世界书 {p.entries.worldbook} · 正则 {p.entries.regex}
-                      {p.entries.start > 0 ? ` · 开局 ${p.entries.start}` : ""}
+                      <span className="content-kind-badge" data-kind="worldbook">
+                        <BookOpen />
+                        世界书 {p.entries.worldbook}
+                      </span>
+                      {p.entries.regex > 0 ? (
+                        <span className="content-kind-badge" data-kind="regex">
+                          <Code2 />
+                          正则 {p.entries.regex}
+                        </span>
+                      ) : null}
+                      {p.entries.start > 0 ? (
+                        <span className="content-kind-badge" data-kind="start">
+                          <Compass />
+                          开局 {p.entries.start}
+                        </span>
+                      ) : null}
                     </span>
                     {p.publishedVersionId ? (
                       <span className="workspace-row-stats">

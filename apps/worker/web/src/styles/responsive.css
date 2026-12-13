@@ -10,6 +10,9 @@
   .site-header {
     padding-inline: max(20px, calc((100vw - 2320px) / 2 + 20px));
   }
+  .embedded .site-header {
+    padding-right: max(52px, calc((100vw - 2320px) / 2 + 20px));
+  }
   .sidebar {
     position: sticky;
     inset: auto;
@@ -144,6 +147,9 @@
     gap: 8px 8px;
     min-height: 0;
     padding: 8px 12px;
+  }
+  .embedded .site-header {
+    padding-right: 52px;
   }
   .header-brand {
     grid-column: 1;
@@ -299,10 +305,6 @@
     padding: 0 10px;
     font-size: var(--fs-compact);
   }
-  .close-workshop {
-    padding: 0 9px;
-    font-size: var(--fs-compact);
-  }
   .grid.catalogue-grid:not(.catalogue-list) {
     --catalogue-gap: 9px;
     --catalogue-half-gap: 4.5px;
@@ -421,7 +423,7 @@
   .embedded .site-header {
     --header-control-height: 2.125rem;
     gap: 6px 6px;
-    padding: 8px 10px;
+    padding: 8px 52px 8px 10px;
   }
   .embedded .header-brand {
     gap: 6px;
@@ -452,10 +454,6 @@
     height: 26px;
   }
   .embedded .account > button {
-    padding: 0 7px;
-    font-size: var(--fs-xs);
-  }
-  .embedded .close-workshop {
     padding: 0 7px;
     font-size: var(--fs-xs);
   }
@@ -565,6 +563,9 @@
   .site-header:has(.account-pending-policy) {
     gap: 6px;
     padding-inline: 10px;
+  }
+  .embedded .site-header:has(.account-pending-policy) {
+    padding-right: 52px;
   }
   .site-header:has(.account-pending-policy) .header-brand {
     gap: 6px;

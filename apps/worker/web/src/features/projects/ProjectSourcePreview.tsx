@@ -1,3 +1,4 @@
+import { formatWorldbookEntryName, type ProjectType } from "@workshop/domain";
 import { ArrowLeft, BookOpen, Code2, Compass, Layers, Maximize2, RefreshCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, formatUserError, type ProjectPreview, type ProjectPreviewKind, type ProjectSummary } from "../../api";
@@ -32,11 +33,29 @@ function defaultPreviewKind(entries: ProjectSummary["entries"]): PreviewKind {
   return "worldbook";
 }
 
-function sortPreviewEntries(entries: PreviewData["entries"], sort: PreviewEntrySort): PreviewData["entries"] {
+function formatPreviewEntryName(
+  entry: PreviewData["entries"][number],
+  kind: PreviewKind,
+  context: { projectType: ProjectType; projectTitle: string },
+): string {
+  if (kind === "worldbook") {
+    return formatWorldbookEntryName({ name: entry.name }, context);
+  }
+  return entry.name || "未命名条目";
+}
+
+function sortPreviewEntries(
+  entries: PreviewData["entries"],
+  sort: PreviewEntrySort,
+  kind: PreviewKind,
+  context: { projectType: ProjectType; projectTitle: string },
+): PreviewData["entries"] {
   if (sort === "default") return entries;
   return [...entries].sort((a, b) => {
     if (sort === "name") {
-      return (a.name || a.key).localeCompare(b.name || b.key, "zh-CN", { numeric: true });
+      return formatPreviewEntryName(a, kind, context).localeCompare(formatPreviewEntryName(b, kind, context), "zh-CN", {
+        numeric: true,
+      });
     }
     if (sort === "length") {
       return b.content.length - a.content.length;
@@ -51,13 +70,21 @@ function sortPreviewEntries(entries: PreviewData["entries"], sort: PreviewEntryS
 
 export function ProjectSourcePreview({
   project,
+  projectType,
+  projectTitle,
   versionLabel,
   loggedIn,
 }: {
   project: ProjectSummary;
+  projectType?: ProjectType;
+  projectTitle?: string;
   versionLabel: string | null;
   loggedIn: boolean;
 }) {
+  const formatContext = {
+    projectType: projectType ?? project.projectType,
+    projectTitle: projectTitle ?? project.title,
+  };
   const [modalOpen, setModalOpen] = useState(false);
   const [previewKind, setPreviewKind] = useState<PreviewKind>(() => defaultPreviewKind(project.entries));
   const [previewData, setPreviewData] = useState<PreviewData | null>(null);
@@ -143,9 +170,11 @@ export function ProjectSourcePreview({
   const totalLoaded = previewData?.entries.length ?? 0;
   const filteredEntries = (previewData?.entries ?? []).filter((entry) => {
     const query = previewSearch.trim().toLocaleLowerCase();
-    return !query || `${entry.name} ${entry.key}`.toLocaleLowerCase().includes(query);
+    if (!query) return true;
+    const formattedName = formatPreviewEntryName(entry, previewKind, formatContext);
+    return `${formattedName} ${entry.name} ${entry.key}`.toLocaleLowerCase().includes(query);
   });
-  const previewEntries = sortPreviewEntries(filteredEntries, previewSort);
+  const previewEntries = sortPreviewEntries(filteredEntries, previewSort, previewKind, formatContext);
   const selectedPreview = previewEntries.find((entry) => entry.key === previewEntryKey) ?? previewEntries[0] ?? null;
   const selectedPreviewIndex = selectedPreview
     ? previewEntries.findIndex((entry) => entry.key === selectedPreview.key)
@@ -167,7 +196,11 @@ export function ProjectSourcePreview({
           const meta = PREVIEW_KIND_META[kind];
           if (!loggedIn) {
             return (
-              <div key={kind} className={`preview-trigger-item is-readonly${count === 0 ? " is-empty" : ""}`}>
+              <div
+                key={kind}
+                data-kind={kind}
+                className={`preview-trigger-item is-readonly${count === 0 ? " is-empty" : ""}`}
+              >
                 <span className="preview-trigger-icon">
                   <PreviewKindIcon kind={kind} />
                 </span>
@@ -182,6 +215,7 @@ export function ProjectSourcePreview({
             <button
               key={kind}
               type="button"
+              data-kind={kind}
               className={`preview-trigger-item${count === 0 ? " is-empty" : ""}`}
               disabled={count === 0}
               onClick={() => openPreview(kind)}
@@ -238,6 +272,7 @@ export function ProjectSourcePreview({
                   key={kind}
                   type="button"
                   role="tab"
+                  data-kind={kind}
                   aria-selected={previewKind === kind}
                   className={previewKind === kind ? "preview-modal-tab is-active" : "preview-modal-tab"}
                   onClick={() => handleTabChange(kind)}
@@ -302,22 +337,25 @@ export function ProjectSourcePreview({
                   </div>
                   <div className="preview-entry-list" role="listbox" aria-label="条目列表">
                     {previewEntries.length ? (
-                      previewEntries.map((entry) => (
-                        <button
-                          key={entry.key}
-                          type="button"
-                          role="option"
-                          aria-selected={selectedPreview?.key === entry.key}
-                          className={selectedPreview?.key === entry.key ? "is-selected" : ""}
-                          onClick={() => {
-                            setPreviewEntryKey(entry.key);
-                            setMobileReading(true);
-                          }}
-                        >
-                          <strong>{entry.name || "未命名条目"}</strong>
-                          <span>{entry.content.length} 字</span>
-                        </button>
-                      ))
+                      previewEntries.map((entry) => {
+                        const displayName = formatPreviewEntryName(entry, previewKind, formatContext);
+                        return (
+                          <button
+                            key={entry.key}
+                            type="button"
+                            role="option"
+                            aria-selected={selectedPreview?.key === entry.key}
+                            className={selectedPreview?.key === entry.key ? "is-selected" : ""}
+                            onClick={() => {
+                              setPreviewEntryKey(entry.key);
+                              setMobileReading(true);
+                            }}
+                          >
+                            <strong title={displayName}>{displayName}</strong>
+                            <span>{entry.content.length} 字</span>
+                          </button>
+                        );
+                      })
                     ) : (
                       <p className="preview-empty">{previewSearch.trim() ? "没有匹配的条目。" : "暂无条目。"}</p>
                     )}
@@ -329,10 +367,20 @@ export function ProjectSourcePreview({
                     <>
                       <div className="preview-content-head">
                         <div>
-                          <h4>{selectedPreview.name || selectedPreview.key}</h4>
-                          <p className="reader-task-position">
-                            {selectedPreviewIndex + 1} / {previewEntries.length} · {selectedPreview.content.length} 字
-                          </p>
+                          <h4>
+                            {previewKind === "worldbook"
+                              ? formatPreviewEntryName(selectedPreview, previewKind, formatContext)
+                              : selectedPreview.name || selectedPreview.key}
+                          </h4>
+                          <div className="preview-content-head-meta">
+                            <span className="content-kind-badge" data-kind={previewKind}>
+                              <PreviewKindIcon kind={previewKind} />
+                              {PREVIEW_KIND_META[previewKind].label}
+                            </span>
+                            <p className="reader-task-position">
+                              {selectedPreviewIndex + 1} / {previewEntries.length} · {selectedPreview.content.length} 字
+                            </p>
+                          </div>
                         </div>
                       </div>
                       <div className="preview-content-scroll">

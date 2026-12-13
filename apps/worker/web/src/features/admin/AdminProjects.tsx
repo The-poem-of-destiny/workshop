@@ -78,10 +78,16 @@ export function AdminProjects({
                 </small>
               </span>
               <div className="admin-project-controls">
-                <span className="status">
-                  {project.deletedAt ? "已删除 · " : ""}
-                  {project.projectType}
-                  {project.includedTypes.length ? `（包含：${project.includedTypes.join("、")}）` : ""}
+                <span className="status admin-project-types">
+                  {project.deletedAt ? <span className="secondary-type-badge is-deleted">已删除</span> : null}
+                  <span className="project-type-tag" data-type={project.projectType}>
+                    {project.projectType}
+                  </span>
+                  {project.includedTypes.map((type) => (
+                    <span key={type} className="secondary-type-badge">
+                      {type}
+                    </span>
+                  ))}
                 </span>
                 {project.deletedAt ? (
                   <div className="admin-project-buttons">

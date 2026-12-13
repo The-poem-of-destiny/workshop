@@ -29,6 +29,9 @@
   border-bottom: 1px solid var(--border-strong);
   background: var(--bg);
 }
+.embedded .site-header {
+  padding-right: 52px;
+}
 .site-header::before {
   content: "";
   position: absolute;
@@ -501,7 +504,7 @@ h3 {
   color: var(--text);
 }
 
-.error,
+.error:not(.tavern-status),
 .notice {
   display: flex;
   align-items: center;
@@ -520,7 +523,7 @@ h3 {
   background: rgba(190, 164, 125, 0.09);
   color: #ddcfb9;
 }
-.error button {
+.error:not(.tavern-status) button {
   border: 0;
   background: transparent;
   color: inherit;
@@ -591,6 +594,7 @@ h3 {
 }
 .account > button {
   min-height: var(--header-control-height);
+  white-space: nowrap;
 }
 .tavern-status {
   display: inline-flex;
@@ -598,12 +602,14 @@ h3 {
   align-items: center;
   justify-content: center;
   gap: 6px;
+  margin: 0;
   padding: 4px 10px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.03);
   color: var(--muted);
   font-size: var(--fs-compact);
+  line-height: 1;
   white-space: nowrap;
 }
 .tavern-status svg {
@@ -733,10 +739,6 @@ h3 {
 }
 .tavern-status.disconnected {
   color: var(--dim);
-}
-.close-workshop {
-  min-height: var(--header-control-height);
-  white-space: nowrap;
 }
 
 /* Installed-view count on the sidebar entry. */

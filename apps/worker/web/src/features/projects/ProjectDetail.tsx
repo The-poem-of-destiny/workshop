@@ -298,10 +298,9 @@ export function ProjectDetail({
                 </button>
               </section>
               {includedTypes.length > 0 ? (
-                <section className="detail-meta-line detail-included-types" aria-label="包含类型">
-                  <span>兼有</span>
+                <section className="detail-meta-line detail-included-types" aria-label="次要分类">
                   {includedTypes.map((type) => (
-                    <span key={type} className="detail-badge">
+                    <span key={type} className="detail-badge detail-badge--secondary">
                       {type}
                     </span>
                   ))}
@@ -402,21 +401,21 @@ export function ProjectDetail({
                 </div>
                 <dl className="rail-facts" aria-label="项目数据">
                   <div>
-                    <dt>
+                    <dt className="content-kind-badge" data-kind="worldbook">
                       <BookOpen aria-hidden="true" />
                       世界书
                     </dt>
                     <dd>{project.entries.worldbook} 条</dd>
                   </div>
                   <div>
-                    <dt>
+                    <dt className="content-kind-badge" data-kind="regex">
                       <Code2 aria-hidden="true" />
                       正则
                     </dt>
                     <dd>{project.entries.regex} 条</dd>
                   </div>
                   <div>
-                    <dt>
+                    <dt className="content-kind-badge" data-kind="start">
                       <Compass aria-hidden="true" />
                       开局设定
                     </dt>
@@ -507,6 +506,8 @@ export function ProjectDetail({
                 <ProjectSourcePreview
                   key={`${detail.id}:${detail.publishedVersionId ?? ""}`}
                   project={detail}
+                  projectType={projectType}
+                  projectTitle={detail.title || project.title}
                   versionLabel={versionLabel}
                   loggedIn={loggedIn}
                 />

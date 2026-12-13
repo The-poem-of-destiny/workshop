@@ -37,6 +37,21 @@
   background: rgba(207, 169, 110, 0.08);
 }
 
+.preview-trigger-item[data-kind="worldbook"]:hover:not(:disabled):not(.is-readonly) {
+  border-color: var(--kind-worldbook-border);
+  background: var(--kind-worldbook-bg);
+}
+
+.preview-trigger-item[data-kind="regex"]:hover:not(:disabled):not(.is-readonly) {
+  border-color: var(--kind-regex-border);
+  background: var(--kind-regex-bg);
+}
+
+.preview-trigger-item[data-kind="start"]:hover:not(:disabled):not(.is-readonly) {
+  border-color: var(--kind-start-border);
+  background: var(--kind-start-bg);
+}
+
 .preview-trigger-icon {
   display: grid;
   width: 32px;
@@ -46,6 +61,36 @@
   border-radius: 7px;
   background: rgba(207, 169, 110, 0.1);
   color: var(--accent);
+}
+
+.preview-trigger-item[data-kind="worldbook"] .preview-trigger-icon {
+  border: 1px solid var(--kind-worldbook-border);
+  background: var(--kind-worldbook-bg);
+  color: var(--kind-worldbook);
+}
+
+.preview-trigger-item[data-kind="regex"] .preview-trigger-icon {
+  border: 1px solid var(--kind-regex-border);
+  background: var(--kind-regex-bg);
+  color: var(--kind-regex);
+}
+
+.preview-trigger-item[data-kind="start"] .preview-trigger-icon {
+  border: 1px solid var(--kind-start-border);
+  background: var(--kind-start-bg);
+  color: var(--kind-start);
+}
+
+.preview-trigger-item[data-kind="worldbook"] .preview-trigger-action {
+  color: var(--kind-worldbook);
+}
+
+.preview-trigger-item[data-kind="regex"] .preview-trigger-action {
+  color: var(--kind-regex);
+}
+
+.preview-trigger-item[data-kind="start"] .preview-trigger-action {
+  color: var(--kind-start);
 }
 
 .preview-trigger-icon svg {
@@ -239,6 +284,29 @@
 .preview-modal-tab.is-active {
   border-bottom-color: var(--accent);
   color: var(--accent-strong);
+}
+
+.preview-modal-tab[data-kind="worldbook"].is-active {
+  border-bottom-color: var(--kind-worldbook);
+  color: var(--kind-worldbook);
+}
+
+.preview-modal-tab[data-kind="regex"].is-active {
+  border-bottom-color: var(--kind-regex);
+  color: var(--kind-regex);
+}
+
+.preview-modal-tab[data-kind="start"].is-active {
+  border-bottom-color: var(--kind-start);
+  color: var(--kind-start);
+}
+
+.preview-content-head-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
 }
 
 .preview-modal-body {
