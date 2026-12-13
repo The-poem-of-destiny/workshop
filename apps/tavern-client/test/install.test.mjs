@@ -539,7 +539,7 @@ test("historical and formatted worldbook names normalize idempotently on install
   };
   const p = await h.manager.preview({
     action: "install",
-    project: { id: "old", version: "1", title: "旧[作品]", projectType: "内容扩展" },
+    project: { id: "old", version: "1", title: "旧[作品]", projectType: "世界与事件" },
     files: { worldbook: JSON.stringify(source) },
     targetWorldbook: "A",
   });
@@ -547,11 +547,11 @@ test("historical and formatted worldbook names normalize idempotently on install
   assert.deepEqual(
     entries(h.state.books.A).map((row) => [row.name, contentBody(row)]),
     [
-      ["[工坊][DLC][内容扩展][旧【作品】]Library", "text"],
-      ["[工坊][DLC][内容扩展][分支]Caller", "<%- await getwi(/^Library$/) %>"],
+      ["[工坊][DLC][世界与事件][旧【作品】]Library", "text"],
+      ["[工坊][DLC][世界与事件][分支]Caller", "<%- await getwi(/^Library$/) %>"],
       ["[工坊][DLC][角色][薇薇拉]已规范", "ok"],
       ["[工坊][命定系统] 核心", "core"],
-      ["[工坊][DLC][玩法扩展][独立]系统", "rule"],
+      ["[工坊][DLC][玩法机制][独立]系统", "rule"],
     ],
   );
   const scan = await h.manager.scan();
@@ -1232,7 +1232,7 @@ test("installing a compound project into an existing legacy SillyTavern worldboo
   ];
   const preview = await h.manager.preview({
     action: "install",
-    project: { id: "combo-legacy-wb", version: "1", title: "三合一", projectType: "内容扩展" },
+    project: { id: "combo-legacy-wb", version: "1", title: "三合一", projectType: "世界与事件" },
     files: {
       worldbook: files("combo").worldbook,
       regex: files("combo").regex,

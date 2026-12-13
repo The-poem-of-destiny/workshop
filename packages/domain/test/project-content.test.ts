@@ -34,7 +34,7 @@ describe("project content presence", () => {
 
 describe("project taxonomy vocabulary", () => {
   it("maps only preset vocabulary to groups and exposes 开局设定 as 6th primary category", () => {
-    expect(PROJECT_TYPES).toEqual(["系统核心", "角色", "内容扩展", "玩法扩展", "体验优化", "开局设定"]);
+    expect(PROJECT_TYPES).toEqual(["系统核心", "角色", "世界与事件", "玩法机制", "美化与优化", "开局设定"]);
     expect(presetTagGroup("人类")).toBe("种族");
     expect(presetTagGroup("精灵/半精灵")).toBe("种族");
     expect(presetTagGroup("职业与流派")).toBe("内容类型");
@@ -50,13 +50,13 @@ describe("project taxonomy vocabulary", () => {
   });
 
   it("orders selected-category groups before common groups and retains every other group", () => {
-    const groups = orderedPresetTagGroups(["角色", "玩法扩展"]);
+    const groups = orderedPresetTagGroups(["角色", "玩法机制"]);
     expect(groups.slice(0, 4).map((group) => group.name)).toEqual(["种族", "个性", "外貌特征", "玩法方向"]);
     expect(groups.slice(4, 7).map((group) => group.name)).toEqual(["组织", "势力", "组成形式"]);
     expect(groups).toHaveLength(PRESET_TAG_GROUPS.length);
     expect(new Set(groups)).toEqual(new Set(PRESET_TAG_GROUPS));
     expect(
-      orderedPresetTagGroups(["内容扩展"])
+      orderedPresetTagGroups(["世界与事件"])
         .slice(0, 2)
         .map((group) => group.name),
     ).toEqual(["内容类型", "事件形式"]);
@@ -75,55 +75,62 @@ describe("project taxonomy vocabulary", () => {
 
 describe("worldbook DLC name formatting", () => {
   it("formats bare names, bracketed titles, legacy categories, subgroups, and exempt entries idempotently", () => {
-    expect(WORLDBOOK_DLC_CATEGORIES).toEqual(["系统核心", "角色", "内容扩展", "玩法扩展", "体验优化", "其他"]);
+    expect(WORLDBOOK_DLC_CATEGORIES).toEqual(["系统核心", "角色", "世界与事件", "玩法机制", "美化与优化", "其他"]);
 
     const cases: Array<[string, { projectType?: string | null; projectTitle?: string | null }, string]> = [
       ["薇薇拉-核心设定", { projectType: "角色", projectTitle: "薇薇拉" }, "[工坊][DLC][角色][薇薇拉]薇薇拉-核心设定"],
-      ["", { projectType: "内容扩展", projectTitle: "北境[测试]篇" }, "[工坊][DLC][内容扩展][北境【测试】篇]"],
+      ["", { projectType: "世界与事件", projectTitle: "北境[测试]篇" }, "[工坊][DLC][世界与事件][北境【测试】篇]"],
       ["开局补充条目", { projectType: "开局设定", projectTitle: "  " }, "[工坊][DLC][其他][未命名项目]开局补充条目"],
       [
         "[DLC][事件][雪夜]奇遇[!互斥](作者)",
-        { projectType: "玩法扩展", projectTitle: "合集" },
-        "[工坊][DLC][内容扩展][雪夜]奇遇[!互斥](作者)",
+        { projectType: "玩法机制", projectTitle: "合集" },
+        "[工坊][DLC][世界与事件][雪夜]奇遇[!互斥](作者)",
       ],
-      ["[DLC][美化][UI]暗金框", { projectType: "内容扩展", projectTitle: "X" }, "[工坊][DLC][体验优化][UI]暗金框"],
+      ["[DLC][美化][UI]暗金框", { projectType: "世界与事件", projectTitle: "X" }, "[工坊][DLC][美化与优化][UI]暗金框"],
+      ["[DLC][内容扩展][北境]地理", { projectType: "角色", projectTitle: "X" }, "[工坊][DLC][世界与事件][北境]地理"],
+      ["[DLC][玩法扩展][战斗]协议", { projectType: "角色", projectTitle: "X" }, "[工坊][DLC][玩法机制][战斗]协议"],
+      ["[DLC][体验优化][UI]暗金框", { projectType: "角色", projectTitle: "X" }, "[工坊][DLC][美化与优化][UI]暗金框"],
       ["[DLC][命定核心][主控]初始化", { projectType: "角色", projectTitle: "X" }, "[工坊][DLC][系统核心][主控]初始化"],
       ["[DLC][核心][主控]A", { projectType: "角色", projectTitle: "X" }, "[工坊][DLC][系统核心][主控]A"],
       ["[DLC][系统][主控]B", { projectType: "角色", projectTitle: "X" }, "[工坊][DLC][系统核心][主控]B"],
       [
         "[WS][DLC][扩展][独立开关][>替换]说明",
-        { projectType: "玩法扩展", projectTitle: "总包" },
-        "[工坊][DLC][玩法扩展][独立开关][>替换]说明",
+        { projectType: "玩法机制", projectTitle: "总包" },
+        "[工坊][DLC][玩法机制][独立开关][>替换]说明",
       ],
       [
         "[工坊][DLC][玩法][独立开关]说明",
-        { projectType: "内容扩展", projectTitle: "总包" },
-        "[工坊][DLC][玩法扩展][独立开关]说明",
+        { projectType: "世界与事件", projectTitle: "总包" },
+        "[工坊][DLC][玩法机制][独立开关]说明",
       ],
-      ["[DLC][规则][战斗]修正", { projectType: "内容扩展", projectTitle: "总包" }, "[工坊][DLC][玩法扩展][战斗]修正"],
-      ["[DLC][机制]全局判定", { projectType: "内容扩展", projectTitle: "雪夜" }, "[工坊][DLC][玩法扩展][雪夜]全局判定"],
+      ["[DLC][规则][战斗]修正", { projectType: "世界与事件", projectTitle: "总包" }, "[工坊][DLC][玩法机制][战斗]修正"],
+      [
+        "[DLC][机制]全局判定",
+        { projectType: "世界与事件", projectTitle: "雪夜" },
+        "[工坊][DLC][玩法机制][雪夜]全局判定",
+      ],
       ["[DLC][子组A][!互斥]描述", { projectType: "角色", projectTitle: "总包" }, "[工坊][DLC][角色][子组A][!互斥]描述"],
       [
-        "[DLC][内容扩展][!互斥]描述",
+        "[DLC][世界与事件][!互斥]描述",
         { projectType: "角色", projectTitle: "薇薇拉" },
-        "[工坊][DLC][内容扩展][薇薇拉][!互斥]描述",
+        "[工坊][DLC][世界与事件][薇薇拉][!互斥]描述",
       ],
       [
         "[DLC][事件][>替换]奇遇",
-        { projectType: "玩法扩展", projectTitle: "雪夜" },
-        "[工坊][DLC][内容扩展][雪夜][>替换]奇遇",
+        { projectType: "玩法机制", projectTitle: "雪夜" },
+        "[工坊][DLC][世界与事件][雪夜][>替换]奇遇",
       ],
       [
         "[DLC][扩展][<前置]机制",
-        { projectType: "玩法扩展", projectTitle: "暗黑规则" },
-        "[工坊][DLC][玩法扩展][暗黑规则][<前置]机制",
+        { projectType: "玩法机制", projectTitle: "暗黑规则" },
+        "[工坊][DLC][玩法机制][暗黑规则][<前置]机制",
       ],
       [
-        "[DLC][内容扩展]世界设定",
+        "[DLC][世界与事件]世界设定",
         { projectType: "角色", projectTitle: "薇薇拉" },
-        "[工坊][DLC][内容扩展][薇薇拉]世界设定",
+        "[工坊][DLC][世界与事件][薇薇拉]世界设定",
       ],
-      ["[DLC]裸说明", { projectType: "体验优化", projectTitle: "美化包" }, "[工坊][DLC][体验优化][美化包]裸说明"],
+      ["[DLC]裸说明", { projectType: "美化与优化", projectTitle: "美化包" }, "[工坊][DLC][美化与优化][美化包]裸说明"],
       ["[WS][工坊][DLC][WS]设定", { projectType: "角色", projectTitle: "薇薇拉" }, "[工坊][DLC][角色][薇薇拉]设定"],
       [
         "[WS] [工坊] [命定系统] 星辰核心",
@@ -146,7 +153,7 @@ describe("worldbook DLC name formatting", () => {
     const raw = {
       entries: {
         "0": { uid: 0, name: "", comment: "角色设定", content: "正文" },
-        "1": { uid: 1, name: "", comment: "[DLC][内容扩展][子组A]支线", content: "正文" },
+        "1": { uid: 1, name: "", comment: "[DLC][世界与事件][子组A]支线", content: "正文" },
         "2": { uid: 2, name: "[WS][命定系统] 核心", comment: "[WS][命定系统] 核心", content: "正文" },
         "3": { uid: 3, name: "无备注条目", content: "正文" },
       },
@@ -157,8 +164,8 @@ describe("worldbook DLC name formatting", () => {
       comment: "[工坊][DLC][角色][旧【标题】]角色设定",
     });
     expect(raw.entries["1"]).toMatchObject({
-      name: "[工坊][DLC][内容扩展][子组A]支线",
-      comment: "[工坊][DLC][内容扩展][子组A]支线",
+      name: "[工坊][DLC][世界与事件][子组A]支线",
+      comment: "[工坊][DLC][世界与事件][子组A]支线",
     });
     expect(raw.entries["2"]).toMatchObject({
       name: "[工坊][命定系统] 核心",
@@ -170,21 +177,21 @@ describe("worldbook DLC name formatting", () => {
     expect(
       markWorldbookNames(
         raw,
-        { projectType: "内容扩展", projectTitle: "新标题" },
+        { projectType: "世界与事件", projectTitle: "新标题" },
         { projectType: "角色", projectTitle: "旧[标题]" },
       ),
     ).toBe(true);
-    expect(raw.entries["0"].comment).toBe("[工坊][DLC][内容扩展][新标题]角色设定");
-    expect(raw.entries["1"].comment).toBe("[工坊][DLC][内容扩展][子组A]支线");
+    expect(raw.entries["0"].comment).toBe("[工坊][DLC][世界与事件][新标题]角色设定");
+    expect(raw.entries["1"].comment).toBe("[工坊][DLC][世界与事件][子组A]支线");
     expect(raw.entries["2"].comment).toBe("[工坊][命定系统] 核心");
-    expect(raw.entries["3"].name).toBe("[工坊][DLC][内容扩展][新标题]无备注条目");
+    expect(raw.entries["3"].name).toBe("[工坊][DLC][世界与事件][新标题]无备注条目");
     expect(
       reformatWorldbookEntryName(
-        "[工坊][DLC][玩法扩展][自定义组]条目",
-        { projectType: "内容扩展", projectTitle: "新标题" },
+        "[工坊][DLC][玩法机制][自定义组]条目",
+        { projectType: "世界与事件", projectTitle: "新标题" },
         { projectType: "角色", projectTitle: "旧[标题]" },
       ),
-    ).toBe("[工坊][DLC][玩法扩展][自定义组]条目");
+    ).toBe("[工坊][DLC][玩法机制][自定义组]条目");
   });
 });
 
