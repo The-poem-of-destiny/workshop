@@ -374,12 +374,17 @@ export const api = {
     },
   ) => jsonRequest<{ id: string; status: string }>(`/api/v1/admin/submissions/${encode(id)}/review`, "POST", body),
   createAuthFlow: async (
-    mode: "browser" | "device" = "browser",
+    mode: "browser" | "device" | "embed" = "browser",
+    options?: { codeChallenge?: string; hostOrigin?: string },
   ): Promise<{ flow: AuthFlowResponse; binding: string | null }> => {
     const { data, headers } = await requestJsonWithHeaders<AuthFlowResponse>("/api/v1/auth/flows", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ mode }),
+      body: JSON.stringify({
+        mode,
+        ...(options?.codeChallenge ? { codeChallenge: options.codeChallenge } : {}),
+        ...(options?.hostOrigin ? { hostOrigin: options.hostOrigin } : {}),
+      }),
     });
     return { flow: data, binding: headers.get("x-oauth-binding") };
   },
@@ -399,6 +404,15 @@ export const api = {
         ...(binding ? { "x-oauth-binding": binding } : {}),
       },
       body: JSON.stringify({ deviceCode }),
+    }),
+  redeemEmbedFlow: (id: string, code: string, verifier: string, binding?: string | null) =>
+    requestJson<{ token: string; expiresAt: string }>(`/api/v1/auth/flows/${encode(id)}/redeem`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(binding ? { "x-oauth-binding": binding } : {}),
+      },
+      body: JSON.stringify({ code, verifier }),
     }),
   acquisitions: (
     projectId: string,
