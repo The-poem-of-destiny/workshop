@@ -102,20 +102,13 @@ export function CollectionsDirectory({
   onError: (message: string | null) => void;
 }) {
   const [searchDraft, setSearchDraft] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [submittedSearch, setSubmittedSearch] = useState("");
   const [items, setItems] = useState<CollectionSummary[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const generationRef = useRef(0);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setDebouncedSearch(searchDraft.trim());
-    }, 220);
-    return () => window.clearTimeout(timer);
-  }, [searchDraft]);
 
   const loadInitial = useCallback(
     (search: string) => {
@@ -141,8 +134,8 @@ export function CollectionsDirectory({
   );
 
   useEffect(() => {
-    loadInitial(debouncedSearch);
-  }, [debouncedSearch, loadInitial]);
+    loadInitial(submittedSearch);
+  }, [submittedSearch, loadInitial]);
 
   const handleLoadMore = useCallback(() => {
     if (!nextCursor || loading || loadingMore) return;
@@ -150,7 +143,7 @@ export function CollectionsDirectory({
     setLoadingMore(true);
     setLoadError(null);
     api
-      .collections({ search: debouncedSearch || undefined, cursor: nextCursor })
+      .collections({ search: submittedSearch || undefined, cursor: nextCursor })
       .then((result) => {
         if (generation !== generationRef.current) return;
         setItems((previous) => {
@@ -166,7 +159,7 @@ export function CollectionsDirectory({
         setLoadError(formatUserError(reason));
         setLoadingMore(false);
       });
-  }, [debouncedSearch, nextCursor, loading, loadingMore]);
+  }, [submittedSearch, nextCursor, loading, loadingMore]);
 
   return (
     <section className="collections-directory" aria-label="作品合集目录">
@@ -175,12 +168,26 @@ export function CollectionsDirectory({
           <h2 className="catalogue-heading">作品合集</h2>
           <p className="collections-directory-sub">按系列或主题整理的作品合集，点击即可进入浏览合集内的全部作品。</p>
         </div>
-        <div className="collections-search-box">
-          <Search aria-hidden="true" />
+        <form
+          className="collections-search-box"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setSubmittedSearch(searchDraft.trim());
+          }}
+        >
+          <button type="submit" className="collections-search-submit" aria-label="执行合集搜索" title="搜索合集">
+            <Search aria-hidden="true" />
+          </button>
           <Input
             type="search"
             value={searchDraft}
-            onChange={(event) => setSearchDraft(event.target.value)}
+            onChange={(event) => {
+              const next = event.target.value;
+              setSearchDraft(next);
+              if (!next.trim() && submittedSearch) {
+                setSubmittedSearch("");
+              }
+            }}
             placeholder="搜索合集名称、简介或作者…"
             aria-label="搜索合集"
           />
@@ -189,19 +196,22 @@ export function CollectionsDirectory({
               type="button"
               className="collections-search-clear"
               aria-label="清空合集搜索"
-              onClick={() => setSearchDraft("")}
+              onClick={() => {
+                setSearchDraft("");
+                if (submittedSearch) setSubmittedSearch("");
+              }}
             >
               <X aria-hidden="true" />
             </button>
           ) : null}
-        </div>
+        </form>
       </div>
 
       {loadError && items.length === 0 ? (
         <div className="catalogue-empty" role="alert">
           <p className="catalogue-empty-title">合集列表加载失败</p>
           <p className="catalogue-empty-hint">{loadError}</p>
-          <Button type="button" variant="secondary" onClick={() => loadInitial(debouncedSearch)}>
+          <Button type="button" variant="secondary" onClick={() => loadInitial(submittedSearch)}>
             重新加载
           </Button>
         </div>
@@ -219,12 +229,19 @@ export function CollectionsDirectory({
 
       {!loading && !loadError && items.length === 0 ? (
         <div className="catalogue-empty">
-          <p className="catalogue-empty-title">{debouncedSearch ? "没有找到匹配的合集" : "暂无公开合集"}</p>
+          <p className="catalogue-empty-title">{submittedSearch ? "没有找到匹配的合集" : "暂无公开合集"}</p>
           <p className="catalogue-empty-hint">
-            {debouncedSearch ? "试试更换关键词，或清空搜索查看全部合集。" : "创作者整理并公开作品合集后会显示在这里。"}
+            {submittedSearch ? "试试更换关键词，或清空搜索查看全部合集。" : "创作者整理并公开作品合集后会显示在这里。"}
           </p>
-          {debouncedSearch ? (
-            <Button type="button" variant="secondary" onClick={() => setSearchDraft("")}>
+          {submittedSearch ? (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setSearchDraft("");
+                setSubmittedSearch("");
+              }}
+            >
               清空搜索
             </Button>
           ) : null}

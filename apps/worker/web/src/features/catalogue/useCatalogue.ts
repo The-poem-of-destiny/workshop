@@ -196,7 +196,6 @@ function useCatalogueProjects({
       setListLoading(false);
       return;
     }
-    const delayMs = filtersRef.current.search.trim() ? 300 : 200;
     const timer = setTimeout(() => {
       api
         .projects(buildProjectRequest(filtersRef.current, effectivePeriod))
@@ -218,7 +217,7 @@ function useCatalogueProjects({
           );
           setListLoading(false);
         });
-    }, delayMs);
+    }, 50);
     return () => {
       cancelled = true;
       clearTimeout(timer);

@@ -87,6 +87,7 @@ async function checkAnonymousSearchAndDetail(ctx, state) {
     await page.locator(".detail").waitFor({ state: "hidden" });
     await screenshot(page, "browse-desktop");
     await page.getByRole("searchbox", { name: "搜索" }).fill("E2E Project");
+    await page.getByRole("searchbox", { name: "搜索" }).press("Enter");
     await page.locator(".card", { hasText: "E2E Project" }).first().waitFor({ state: "visible", timeout: 10_000 });
     await page.locator(".card", { hasText: "E2E Project" }).first().locator(".card-title").click();
     await page.locator(".detail").waitFor({ state: "visible" });
@@ -332,8 +333,15 @@ async function checkSortTabs(ctx, state) {
       ["downloads", "下载", (item) => item.counts.downloads],
       ["likes", "点赞", (item) => item.counts.likes],
     ]) {
-      const apply = () =>
-        sort === "published" ? page.getByRole("searchbox", { name: "搜索" }).fill("E2E") : sortButton(label).click();
+      const apply = async () => {
+        if (sort === "published") {
+          const box = page.getByRole("searchbox", { name: "搜索" });
+          await box.fill("E2E");
+          await box.press("Enter");
+          return;
+        }
+        await sortButton(label).click();
+      };
       const [response] = await Promise.all([sortRequest(sort), apply()]);
       assert(response.ok(), `${sort} sort ${response.status()}`);
       const result = await response.json();

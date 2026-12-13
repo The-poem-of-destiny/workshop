@@ -113,27 +113,53 @@ h3 {
   min-width: 160px;
   min-height: var(--header-control-height);
   align-items: center;
-  gap: 8px;
-  padding: 0 12px;
+  gap: 6px;
+  padding: 0 8px 0 6px;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   background: rgba(12, 14, 18, 0.8);
   color: var(--muted);
+}
+.header-search-submit,
+.header-search-clear {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.header-search-submit:hover,
+.header-search-clear:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
 }
 .header-search svg {
   width: 16px;
   height: 16px;
   flex: none;
 }
+.header-search-clear svg {
+  width: 14px;
+  height: 14px;
+}
 .header-search input {
   min-height: var(--header-control-height);
   min-width: 0;
-  padding: 0 6px 0 0;
+  padding: 0 4px 0 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
   font-size: var(--fs-sm);
+}
+.header-search input::-webkit-search-cancel-button {
+  display: none;
 }
 .header-search:focus-within {
   border-color: var(--accent);
