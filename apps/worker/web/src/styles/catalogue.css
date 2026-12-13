@@ -35,17 +35,17 @@
 }
 
 .catalogue-toolbar {
-  padding-bottom: 12px;
-  margin-bottom: 18px;
+  padding-bottom: 14px;
+  margin-bottom: 22px;
 }
 
 .grid.catalogue-grid:not(.catalogue-list) {
-  --catalogue-gap: clamp(16px, 1.15vw, 24px);
+  --catalogue-gap: clamp(16px, 1.25vw, 22px);
   --catalogue-half-gap: calc(var(--catalogue-gap) / 2);
   display: grid;
   grid-template-columns: repeat(
       auto-fill,
-      minmax(min(clamp(276px, 15.5vw, 340px), calc(50% - var(--catalogue-half-gap))), 1fr)
+      minmax(min(clamp(256px, 14.5vw, 294px), calc(50% - var(--catalogue-half-gap))), 1fr)
     );
   gap: var(--catalogue-gap);
 }
