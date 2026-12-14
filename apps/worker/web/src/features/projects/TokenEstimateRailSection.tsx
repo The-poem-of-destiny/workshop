@@ -22,6 +22,13 @@ export function TokenEstimateRailSection({
   if (!tokenEstimate && !authorTokenEstimate) return null;
 
   const hasAuthor = Boolean(authorTokenEstimate && (authorTokenEstimate.constant || authorTokenEstimate.peak));
+  const systemNormalTokens = tokenEstimate ? tokenEstimate.constantTokens + tokenEstimate.conditionalTokens : 0;
+  const systemPeakTokens = tokenEstimate
+    ? tokenEstimate.constantTokens + tokenEstimate.conditionalTokens + tokenEstimate.disabledTokens
+    : 0;
+  const systemEnabledCount = tokenEstimate ? tokenEstimate.constantCount + tokenEstimate.conditionalCount : 0;
+  const systemTotalCount = tokenEstimate ? systemEnabledCount + tokenEstimate.disabledCount : 0;
+  const annotatedEntriesCount = authorTokenEstimate?.entries ? Object.keys(authorTokenEstimate.entries).length : 0;
 
   return (
     <section className="rail-section rail-tokens" aria-label="Token 占用估算">
@@ -31,7 +38,7 @@ export function TokenEstimateRailSection({
           <span>Token 估算</span>
         </h3>
         <span className={`rail-tokens-badge${hasAuthor ? " is-author" : ""}`}>
-          {hasAuthor ? "作者标注" : "系统估算"}
+          {hasAuthor ? (annotatedEntriesCount > 0 ? "条目合并" : "作者标注") : "系统估算"}
         </span>
       </div>
 
@@ -40,7 +47,7 @@ export function TokenEstimateRailSection({
           <dl className="rail-tokens-list">
             {authorTokenEstimate.constant ? (
               <div>
-                <dt>常驻占用</dt>
+                <dt>常态占用</dt>
                 <dd>{formatRange(authorTokenEstimate.constant)}</dd>
               </div>
             ) : null}
@@ -53,38 +60,32 @@ export function TokenEstimateRailSection({
           </dl>
           {tokenEstimate ? (
             <p className="rail-tokens-ref">
-              系统静态参考：常驻约 {NUM_FMT.format(tokenEstimate.constantTokens)}（{tokenEstimate.constantCount} 条）·
-              按需约 {NUM_FMT.format(tokenEstimate.conditionalTokens)}（{tokenEstimate.conditionalCount} 条）
+              系统静态参考：常态约 {NUM_FMT.format(systemNormalTokens)}（开启 {systemEnabledCount} 条）· 最高约{" "}
+              {NUM_FMT.format(systemPeakTokens)}（共 {systemTotalCount} 条）
             </p>
           ) : null}
         </>
       ) : tokenEstimate ? (
         <dl className="rail-tokens-list">
           <div>
-            <dt>
-              <span className="entry-lamp-dot is-constant" aria-hidden="true" />
-              常驻（蓝灯）
-            </dt>
+            <dt>常态占用</dt>
             <dd>
-              约 {NUM_FMT.format(tokenEstimate.constantTokens)}
-              <span className="rail-tokens-sub"> · {tokenEstimate.constantCount} 条</span>
+              约 {NUM_FMT.format(systemNormalTokens)}
+              <span className="rail-tokens-sub"> · 开启 {systemEnabledCount} 条</span>
             </dd>
           </div>
           <div>
-            <dt>
-              <span className="entry-lamp-dot is-selective" aria-hidden="true" />
-              按需触发
-            </dt>
+            <dt>最高占用</dt>
             <dd>
-              约 {NUM_FMT.format(tokenEstimate.conditionalTokens)}
-              <span className="rail-tokens-sub"> · {tokenEstimate.conditionalCount} 条</span>
+              约 {NUM_FMT.format(systemPeakTokens)}
+              <span className="rail-tokens-sub"> · 共 {systemTotalCount} 条</span>
             </dd>
           </div>
           {tokenEstimate.disabledCount > 0 ? (
             <div>
               <dt>默认关闭</dt>
               <dd>
-                <span className="rail-tokens-sub">{tokenEstimate.disabledCount} 条（不计入）</span>
+                <span className="rail-tokens-sub">{tokenEstimate.disabledCount} 条（仅计入最高）</span>
               </dd>
             </div>
           ) : null}
@@ -94,7 +95,7 @@ export function TokenEstimateRailSection({
       {tokenEstimate?.hasEjs ? (
         <p className="rail-tokens-note">含 {tokenEstimate.ejsEntryCount} 条动态脚本（EJS），实际占用随存档状态变化。</p>
       ) : (
-        <p className="rail-tokens-note">按世界书静态文本估算，不同模型略有差异。</p>
+        <p className="rail-tokens-note">常态按默认开启条目累加，最高按全部条目累加；不同模型略有差异。</p>
       )}
     </section>
   );

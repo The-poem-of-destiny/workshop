@@ -1,41 +1,145 @@
-import type { WorldbookTokenEstimate } from "@workshop/domain";
+import type { EntryAuthorTokenEstimateContract } from "@workshop/contracts";
+import {
+  mergeWorldbookEntryTokenEstimates,
+  type WorldbookEntryTokenSummary,
+  type WorldbookTokenEstimate,
+} from "@workshop/domain";
+import { useMemo, useState } from "react";
 import { Input } from "../../../components/ui/input";
-import { type AuthorTokenEstimateForm, parseAuthorTokenEstimateForm } from "../projectMetadata";
+import {
+  type AuthorTokenEstimateForm,
+  EMPTY_ENTRY_TOKEN_ESTIMATE_FORM,
+  type EntryTokenEstimateForm,
+  parseAuthorTokenEstimateForm,
+  parseEntryTokenEstimateForm,
+} from "../projectMetadata";
 
 const NUM_FMT = new Intl.NumberFormat("zh-CN");
+
+function formatRange(range: { min: number; max: number }): string {
+  if (range.min === range.max) return `约 ${NUM_FMT.format(range.min)}`;
+  return `${NUM_FMT.format(range.min)} ~ ${NUM_FMT.format(range.max)}`;
+}
+
+function isEmptyEntryForm(form: EntryTokenEstimateForm): boolean {
+  return !form.constantMin.trim() && !form.constantMax.trim() && !form.peakMin.trim() && !form.peakMax.trim();
+}
 
 export function TokenEstimateEditor({
   idPrefix,
   value,
   disabled,
   systemEstimate,
+  worldbookEntries,
   onChange,
 }: {
   idPrefix: string;
   value: AuthorTokenEstimateForm;
   disabled: boolean;
   systemEstimate?: WorldbookTokenEstimate | null;
+  worldbookEntries?: readonly WorldbookEntryTokenSummary[];
   onChange: (next: AuthorTokenEstimateForm) => void;
 }) {
+  const [entrySearch, setEntrySearch] = useState("");
+  const entries = worldbookEntries ?? [];
+  const hasWorldbookEntries = entries.length > 0;
   const parsed = parseAuthorTokenEstimateForm(value);
 
-  function update(key: keyof AuthorTokenEstimateForm, next: string) {
+  const parsedEntriesMap = useMemo(() => {
+    const map: Record<string, EntryAuthorTokenEstimateContract> = {};
+    for (const [key, item] of Object.entries(value.entries ?? {})) {
+      const result = parseEntryTokenEstimateForm(item);
+      if (result.value) map[key] = result.value;
+    }
+    return map;
+  }, [value.entries]);
+
+  const merged = useMemo(
+    () => (hasWorldbookEntries ? mergeWorldbookEntryTokenEstimates(entries, parsedEntriesMap) : null),
+    [hasWorldbookEntries, entries, parsedEntriesMap],
+  );
+
+  const filteredEntries = useMemo(() => {
+    const query = entrySearch.trim().toLocaleLowerCase();
+    if (!query) return entries;
+    return entries.filter(
+      (item) => item.name.toLocaleLowerCase().includes(query) || item.entryKey.toLocaleLowerCase().includes(query),
+    );
+  }, [entries, entrySearch]);
+
+  function updateProjectField(key: "constantMin" | "constantMax" | "peakMin" | "peakMax", next: string) {
     onChange({ ...value, [key]: next });
   }
+
+  function updateEntryField(entryKey: string, field: keyof EntryTokenEstimateForm, nextText: string) {
+    const current = value.entries[entryKey] ?? EMPTY_ENTRY_TOKEN_ESTIMATE_FORM;
+    const nextEntry: EntryTokenEstimateForm = { ...current, [field]: nextText };
+    const nextEntries: Record<string, EntryTokenEstimateForm> = { ...value.entries };
+    if (isEmptyEntryForm(nextEntry)) {
+      delete nextEntries[entryKey];
+    } else {
+      nextEntries[entryKey] = nextEntry;
+    }
+
+    // Recompute merged project-level constant & peak ranges whenever entry overrides change.
+    const nextParsed: Record<string, EntryAuthorTokenEstimateContract> = {};
+    let hasAnyEntryOverride = false;
+    for (const [k, item] of Object.entries(nextEntries)) {
+      if (!isEmptyEntryForm(item)) hasAnyEntryOverride = true;
+      const parsedItem = parseEntryTokenEstimateForm(item);
+      if (parsedItem.value) nextParsed[k] = parsedItem.value;
+    }
+
+    if (!hasAnyEntryOverride) {
+      onChange({
+        constantMin: "",
+        constantMax: "",
+        peakMin: "",
+        peakMax: "",
+        entries: {},
+      });
+      return;
+    }
+
+    const nextMerged = mergeWorldbookEntryTokenEstimates(entries, nextParsed);
+    onChange({
+      constantMin: String(nextMerged.constant.min),
+      constantMax: nextMerged.constant.max !== nextMerged.constant.min ? String(nextMerged.constant.max) : "",
+      peakMin: String(nextMerged.peak.min),
+      peakMax: nextMerged.peak.max !== nextMerged.peak.min ? String(nextMerged.peak.max) : "",
+      entries: nextEntries,
+    });
+  }
+
+  const systemNormal = systemEstimate ? systemEstimate.constantTokens + systemEstimate.conditionalTokens : null;
+  const systemPeak = systemEstimate
+    ? systemEstimate.constantTokens + systemEstimate.conditionalTokens + systemEstimate.disabledTokens
+    : null;
 
   return (
     <div className="token-estimate-editor">
       <p className="field-hint">
-        均可选填：单值只需填左侧输入框，范围可填两侧（下限 ~ 上限）。适用于含 EJS
-        动态脚本、实际消耗与源码差异较大的项目；不填则默认展示系统估算。
+        {hasWorldbookEntries
+          ? "可按条目为常态或最高占用填写单值（仅填左侧）或范围（下限 ~ 上限）；未填写的条目自动使用系统静态估算。项目级常态按默认开启条目累加，最高按全部条目累加。"
+          : "均可选填：常态和最高均可填单值（仅填左侧）或范围（下限 ~ 上限）。上传世界书后也可按单个条目分别填写并自动合并。"}
       </p>
 
-      {systemEstimate ? (
+      {merged ? (
         <div className="token-estimate-system-ref">
           <span>
-            当前世界书系统估算：常驻约 <strong>{NUM_FMT.format(systemEstimate.constantTokens)}</strong>（
-            {systemEstimate.constantCount} 条）· 按需约{" "}
-            <strong>{NUM_FMT.format(systemEstimate.conditionalTokens)}</strong>（{systemEstimate.conditionalCount} 条）
+            项目级合并结果：常态 <strong>{formatRange(merged.constant)}</strong>（开启 {merged.enabledCount} 条）· 最高{" "}
+            <strong>{formatRange(merged.peak)}</strong>（全部 {merged.totalCount} 条）
+          </span>
+          {merged.annotatedCount > 0 ? (
+            <span className="token-estimate-ejs-note">已手填 {merged.annotatedCount} 条</span>
+          ) : null}
+        </div>
+      ) : systemEstimate && systemNormal !== null && systemPeak !== null ? (
+        <div className="token-estimate-system-ref">
+          <span>
+            当前世界书系统估算：常态约 <strong>{NUM_FMT.format(systemNormal)}</strong>（开启{" "}
+            {systemEstimate.constantCount + systemEstimate.conditionalCount} 条）· 最高约{" "}
+            <strong>{NUM_FMT.format(systemPeak)}</strong>
           </span>
           {systemEstimate.hasEjs ? (
             <span className="token-estimate-ejs-note">含 {systemEstimate.ejsEntryCount} 条 EJS 动态脚本</span>
@@ -43,67 +147,158 @@ export function TokenEstimateEditor({
         </div>
       ) : null}
 
-      <div className="token-estimate-rows">
-        <div className="token-estimate-row">
-          <span className="token-estimate-row-label">常驻占用（蓝灯）</span>
-          <div className="token-estimate-range-inputs">
+      {hasWorldbookEntries ? (
+        <div className="token-entry-editor-list">
+          {entries.length > 8 ? (
             <Input
-              id={`${idPrefix}-token-constant-min`}
-              type="text"
-              inputMode="numeric"
-              placeholder="如 800"
-              aria-label="常驻占用下限或单值"
-              disabled={disabled}
-              value={value.constantMin}
-              onChange={(event) => update("constantMin", event.target.value)}
+              type="search"
+              placeholder={`筛选世界书条目（共 ${entries.length} 条）…`}
+              aria-label="筛选世界书条目"
+              value={entrySearch}
+              onChange={(event) => setEntrySearch(event.target.value)}
             />
-            <span className="token-estimate-sep" aria-hidden="true">
-              ~
-            </span>
-            <Input
-              id={`${idPrefix}-token-constant-max`}
-              type="text"
-              inputMode="numeric"
-              placeholder="上限（可留空）"
-              aria-label="常驻占用上限"
-              disabled={disabled}
-              value={value.constantMax}
-              onChange={(event) => update("constantMax", event.target.value)}
-            />
+          ) : null}
+          <div className="token-entry-rows">
+            {filteredEntries.map((item) => {
+              const entryForm = value.entries[item.entryKey] ?? EMPTY_ENTRY_TOKEN_ESTIMATE_FORM;
+              const entryParsed = parseEntryTokenEstimateForm(entryForm);
+              return (
+                <div key={item.entryKey} className={`token-entry-row${entryParsed.value ? " is-annotated" : ""}`}>
+                  <div className="token-entry-row-head">
+                    <strong title={item.name}>{item.name}</strong>
+                    <span className="token-entry-row-tags">
+                      <span className={`entry-tag ${item.enabled ? "is-on" : "is-off"}`}>
+                        {item.enabled ? "默认开" : "默认关"}
+                      </span>
+                      {item.hasEjs ? <span className="entry-tag is-ejs">EJS</span> : null}
+                      <span className="token-entry-static">
+                        {item.isPureDynamic ? "纯动态" : `静态约 ${NUM_FMT.format(item.staticTokens)}`}
+                      </span>
+                    </span>
+                  </div>
+                  <div className="token-entry-row-inputs">
+                    <div className="token-entry-metric">
+                      <span>常态</span>
+                      <Input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder={String(item.staticTokens)}
+                        aria-label={`${item.name} 常态下限或单值`}
+                        disabled={disabled}
+                        value={entryForm.constantMin}
+                        onChange={(event) => updateEntryField(item.entryKey, "constantMin", event.target.value)}
+                      />
+                      <span className="token-estimate-sep" aria-hidden="true">
+                        ~
+                      </span>
+                      <Input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="上限"
+                        aria-label={`${item.name} 常态上限`}
+                        disabled={disabled}
+                        value={entryForm.constantMax}
+                        onChange={(event) => updateEntryField(item.entryKey, "constantMax", event.target.value)}
+                      />
+                    </div>
+                    <div className="token-entry-metric">
+                      <span>最高</span>
+                      <Input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder={String(item.staticTokens)}
+                        aria-label={`${item.name} 最高下限或单值`}
+                        disabled={disabled}
+                        value={entryForm.peakMin}
+                        onChange={(event) => updateEntryField(item.entryKey, "peakMin", event.target.value)}
+                      />
+                      <span className="token-estimate-sep" aria-hidden="true">
+                        ~
+                      </span>
+                      <Input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="上限"
+                        aria-label={`${item.name} 最高上限`}
+                        disabled={disabled}
+                        value={entryForm.peakMax}
+                        onChange={(event) => updateEntryField(item.entryKey, "peakMax", event.target.value)}
+                      />
+                    </div>
+                  </div>
+                  {entryParsed.error ? (
+                    <span className="field-error" role="alert">
+                      {entryParsed.error}
+                    </span>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
         </div>
+      ) : (
+        <div className="token-estimate-rows">
+          <div className="token-estimate-row">
+            <span className="token-estimate-row-label">常态占用</span>
+            <div className="token-estimate-range-inputs">
+              <Input
+                id={`${idPrefix}-token-constant-min`}
+                type="text"
+                inputMode="numeric"
+                placeholder="如 800"
+                aria-label="常态占用下限或单值"
+                disabled={disabled}
+                value={value.constantMin}
+                onChange={(event) => updateProjectField("constantMin", event.target.value)}
+              />
+              <span className="token-estimate-sep" aria-hidden="true">
+                ~
+              </span>
+              <Input
+                id={`${idPrefix}-token-constant-max`}
+                type="text"
+                inputMode="numeric"
+                placeholder="上限（可留空）"
+                aria-label="常态占用上限"
+                disabled={disabled}
+                value={value.constantMax}
+                onChange={(event) => updateProjectField("constantMax", event.target.value)}
+              />
+            </div>
+          </div>
 
-        <div className="token-estimate-row">
-          <span className="token-estimate-row-label">最高占用（峰值）</span>
-          <div className="token-estimate-range-inputs">
-            <Input
-              id={`${idPrefix}-token-peak-min`}
-              type="text"
-              inputMode="numeric"
-              placeholder="如 2500"
-              aria-label="最高占用下限或单值"
-              disabled={disabled}
-              value={value.peakMin}
-              onChange={(event) => update("peakMin", event.target.value)}
-            />
-            <span className="token-estimate-sep" aria-hidden="true">
-              ~
-            </span>
-            <Input
-              id={`${idPrefix}-token-peak-max`}
-              type="text"
-              inputMode="numeric"
-              placeholder="上限（可留空）"
-              aria-label="最高占用上限"
-              disabled={disabled}
-              value={value.peakMax}
-              onChange={(event) => update("peakMax", event.target.value)}
-            />
+          <div className="token-estimate-row">
+            <span className="token-estimate-row-label">最高占用</span>
+            <div className="token-estimate-range-inputs">
+              <Input
+                id={`${idPrefix}-token-peak-min`}
+                type="text"
+                inputMode="numeric"
+                placeholder="如 2500"
+                aria-label="最高占用下限或单值"
+                disabled={disabled}
+                value={value.peakMin}
+                onChange={(event) => updateProjectField("peakMin", event.target.value)}
+              />
+              <span className="token-estimate-sep" aria-hidden="true">
+                ~
+              </span>
+              <Input
+                id={`${idPrefix}-token-peak-max`}
+                type="text"
+                inputMode="numeric"
+                placeholder="上限（可留空）"
+                aria-label="最高占用上限"
+                disabled={disabled}
+                value={value.peakMax}
+                onChange={(event) => updateProjectField("peakMax", event.target.value)}
+              />
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
-      {parsed.error ? (
+      {parsed.error && !hasWorldbookEntries ? (
         <span className="field-error" role="alert">
           {parsed.error}
         </span>

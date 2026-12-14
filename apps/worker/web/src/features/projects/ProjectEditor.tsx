@@ -1,6 +1,10 @@
-import { estimateWorldbookTokens } from "@workshop/domain";
+import {
+  estimateWorldbookTokens,
+  extractWorldbookEntryTokenSummaries,
+  type WorldbookEntryTokenSummary,
+} from "@workshop/domain";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
-import type { AuthorCollection, AuthorProject, AuthorSubmission } from "../../api";
+import { ApiError, type AuthorCollection, type AuthorProject, type AuthorSubmission, api } from "../../api";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { runLocalCheck } from "./authoring/checker";
@@ -101,6 +105,42 @@ export function ProjectEditor({
     () => runLocalCheck(worldbook, regexAssets, startAsset, form.variableUsage),
     [worldbook, regexAssets, startAsset, form.variableUsage],
   );
+  const [savedWorldbookRaw, setSavedWorldbookRaw] = useState<unknown>(null);
+  useEffect(() => {
+    if (!workingVersionId || worldbook?.text) return;
+    let active = true;
+    void api
+      .authorAsset(entry.project.id, workingVersionId, "worldbook")
+      .then((raw) => {
+        if (active) setSavedWorldbookRaw(raw);
+      })
+      .catch((reason) => {
+        if (!active) return;
+        if (reason instanceof ApiError && reason.status === 404) setSavedWorldbookRaw(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [entry.project.id, workingVersionId, worldbook?.text]);
+
+  const liveWorldbookEntries = useMemo<WorldbookEntryTokenSummary[]>(() => {
+    if (worldbook?.text) {
+      try {
+        return extractWorldbookEntryTokenSummaries(JSON.parse(worldbook.text));
+      } catch {
+        return [];
+      }
+    }
+    if (savedWorldbookRaw) {
+      try {
+        return extractWorldbookEntryTokenSummaries(savedWorldbookRaw);
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  }, [worldbook?.text, savedWorldbookRaw]);
+
   const liveTokenEstimate = useMemo(() => {
     if (worldbook?.text) {
       try {
@@ -224,6 +264,7 @@ export function ProjectEditor({
             disabled={busy || readOnly}
             extractedVariables={check?.report.extractedVariables ?? null}
             systemTokenEstimate={liveTokenEstimate}
+            worldbookEntries={liveWorldbookEntries}
           />
 
           <ProjectVisualsSection

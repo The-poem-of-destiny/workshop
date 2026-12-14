@@ -130,19 +130,40 @@ export const tokenRangeSchema = z
   .refine((value) => value.min <= value.max, "下限不能大于上限");
 export type TokenRangeContract = z.infer<typeof tokenRangeSchema>;
 
-export const authorTokenEstimateSchema = z
+export const entryAuthorTokenEstimateSchema = z
   .object({
-    schemaVersion: z.literal(1),
     constant: tokenRangeSchema.optional(),
     peak: tokenRangeSchema.optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
     if (!value.constant && !value.peak) {
-      ctx.addIssue({ code: "custom", path: ["constant"], message: "常驻与最高估算至少填写一项" });
+      ctx.addIssue({ code: "custom", path: ["constant"], message: "常态与最高估算至少填写一项" });
     }
     if (value.constant && value.peak && value.peak.max < value.constant.min) {
-      ctx.addIssue({ code: "custom", path: ["peak"], message: "最高占用不能小于常驻占用下限" });
+      ctx.addIssue({ code: "custom", path: ["peak"], message: "最高占用不能小于常态占用下限" });
+    }
+  });
+export type EntryAuthorTokenEstimateContract = z.infer<typeof entryAuthorTokenEstimateSchema>;
+
+export const authorTokenEstimateSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    constant: tokenRangeSchema.optional(),
+    peak: tokenRangeSchema.optional(),
+    entries: z
+      .record(z.string().min(1).max(200), entryAuthorTokenEstimateSchema)
+      .refine((map) => Object.keys(map).length <= 2000, "条目级估算数量不能超过 2000 条")
+      .optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const hasEntries = Boolean(value.entries && Object.keys(value.entries).length > 0);
+    if (!value.constant && !value.peak && !hasEntries) {
+      ctx.addIssue({ code: "custom", path: ["constant"], message: "常态与最高估算至少填写一项" });
+    }
+    if (value.constant && value.peak && value.peak.max < value.constant.min) {
+      ctx.addIssue({ code: "custom", path: ["peak"], message: "最高占用不能小于常态占用下限" });
     }
   });
 export type AuthorTokenEstimateContract = z.infer<typeof authorTokenEstimateSchema>;

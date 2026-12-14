@@ -20,6 +20,33 @@ export interface EntryTokenEstimate {
   isPureDynamic: boolean;
 }
 
+export interface WorldbookEntryTokenSummary {
+  entryKey: string;
+  name: string;
+  enabled: boolean;
+  staticTokens: number;
+  hasEjs: boolean;
+  isPureDynamic: boolean;
+}
+
+export interface EntryTokenRangeInput {
+  min: number;
+  max: number;
+}
+
+export interface EntryTokenOverride {
+  constant?: EntryTokenRangeInput;
+  peak?: EntryTokenRangeInput;
+}
+
+export interface MergedProjectTokenEstimate {
+  constant: EntryTokenRangeInput;
+  peak: EntryTokenRangeInput;
+  enabledCount: number;
+  totalCount: number;
+  annotatedCount: number;
+}
+
 export interface StrippedEjsResult {
   staticText: string;
   hasEjs: boolean;
@@ -259,5 +286,69 @@ export function estimateWorldbookTokens(raw: unknown): WorldbookTokenEstimate {
     disabledCount,
     hasEjs: ejsEntryCount > 0,
     ejsEntryCount,
+  };
+}
+
+export function extractWorldbookEntryTokenSummaries(raw: unknown): WorldbookEntryTokenSummary[] {
+  return extractProjectEntries(raw, "worldbook").map(({ entry, entryKey }) => {
+    const content = typeof entry.content === "string" ? entry.content : "";
+    const { tokens, hasEjs, isPureDynamic } = estimateWorldbookEntryTokens(content);
+    const enabled = resolveWorldbookEntryEnabled(entry);
+    const name =
+      [entry.comment, entry.name].find(
+        (value): value is string => typeof value === "string" && value.trim().length > 0,
+      ) ?? entryKey;
+    return {
+      entryKey,
+      name: name.trim(),
+      enabled,
+      staticTokens: tokens,
+      hasEjs,
+      isPureDynamic,
+    };
+  });
+}
+
+/**
+ * Merges per-entry token estimates (author overrides falling back to static estimates)
+ * into project-level Normal (constant) and Peak ranges:
+ * - Normal (constant): sums enabled entries only, regardless of blue/green activation mode.
+ * - Peak: sums ALL entries regardless of enabled/disabled state or activation mode.
+ */
+export function mergeWorldbookEntryTokenEstimates(
+  entries: readonly WorldbookEntryTokenSummary[],
+  overrides?: Readonly<Record<string, EntryTokenOverride | undefined>>,
+): MergedProjectTokenEstimate {
+  let constantMin = 0;
+  let constantMax = 0;
+  let peakMin = 0;
+  let peakMax = 0;
+  let enabledCount = 0;
+  let annotatedCount = 0;
+
+  for (const entry of entries) {
+    const override = overrides?.[entry.entryKey];
+    const hasOverride = Boolean(override && (override.constant || override.peak));
+    if (hasOverride) annotatedCount += 1;
+
+    const staticRange = { min: entry.staticTokens, max: entry.staticTokens };
+    if (entry.enabled) {
+      enabledCount += 1;
+      const normalRange = override?.constant ?? staticRange;
+      constantMin += normalRange.min;
+      constantMax += normalRange.max;
+    }
+
+    const peakRange = override?.peak ?? override?.constant ?? staticRange;
+    peakMin += peakRange.min;
+    peakMax += peakRange.max;
+  }
+
+  return {
+    constant: { min: constantMin, max: constantMax },
+    peak: { min: peakMin, max: peakMax },
+    enabledCount,
+    totalCount: entries.length,
+    annotatedCount,
   };
 }
