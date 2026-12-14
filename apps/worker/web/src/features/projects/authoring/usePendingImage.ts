@@ -30,48 +30,53 @@ async function readImageInfo(
 /** Validates a locally picked image and keeps an object URL preview until uploaded or cleared. */
 export function usePendingImage(): {
   pending: PendingImage | null;
+  checking: boolean;
   error: string | null;
   pick: (file: File | undefined) => Promise<void>;
   clear: () => void;
 } {
   const [pending, setPending] = useState<PendingImage | null>(null);
+  const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const urlRef = useRef<string | null>(null);
   const pickVersion = useRef(0);
 
-  useEffect(
-    () => () => {
-      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-    },
-    [],
-  );
-
-  async function pick(file: File | undefined): Promise<void> {
-    if (!file) return;
-    const version = pickVersion.current + 1;
-    pickVersion.current = version;
-    const info = await readImageInfo(file);
-    if (version !== pickVersion.current) return;
-    if (!info.ok) {
-      setError(info.error);
-      return;
-    }
-    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-    const url = URL.createObjectURL(file);
-    urlRef.current = url;
-    setError(null);
-    setPending({ file, url, width: info.width, height: info.height });
-  }
-
-  const clear = useCallback((): void => {
+  const invalidate = useCallback((): void => {
     pickVersion.current += 1;
     if (urlRef.current) {
       URL.revokeObjectURL(urlRef.current);
       urlRef.current = null;
     }
-    setPending(null);
-    setError(null);
   }, []);
 
-  return { pending, error, pick, clear };
+  useEffect(() => invalidate, [invalidate]);
+
+  const clear = useCallback((): void => {
+    invalidate();
+    setPending(null);
+    setChecking(false);
+    setError(null);
+  }, [invalidate]);
+
+  async function pick(file: File | undefined): Promise<void> {
+    if (!file) return;
+    // A real replacement supersedes the old upload immediately, even if decoding fails.
+    invalidate();
+    const version = pickVersion.current;
+    setPending(null);
+    setError(null);
+    setChecking(true);
+    const info = await readImageInfo(file);
+    if (version !== pickVersion.current) return;
+    setChecking(false);
+    if (!info.ok) {
+      setError(info.error);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    urlRef.current = url;
+    setPending({ file, url, width: info.width, height: info.height });
+  }
+
+  return { pending, checking, error, pick, clear };
 }
