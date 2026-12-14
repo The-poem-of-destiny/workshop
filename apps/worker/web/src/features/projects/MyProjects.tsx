@@ -153,6 +153,8 @@ export function MyProjects({
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId ?? null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | Progress>("all");
+  // Closing a dialog or even the editor must not revive a known-stale visibility write.
+  const [staleVisibility, setStaleVisibility] = useState<ReadonlySet<string>>(new Set());
   const [visibilityFilter, setVisibilityFilter] = useState<"all" | Visibility>("all");
   const [returnedId, setReturnedId] = useState<string | null>(null);
   const [collectionDirty, setCollectionDirty] = useState(false);
@@ -172,7 +174,7 @@ export function MyProjects({
     reportError.current = onError;
   }, [onError]);
 
-  const refresh = useCallback(async (): Promise<void> => {
+  const refresh = useCallback(async (scope?: "visibility"): Promise<void> => {
     const generation = ++refreshGeneration.current;
     const sessionGeneration = getSessionGeneration();
     setLoading(true);
@@ -183,6 +185,7 @@ export function MyProjects({
       ]);
       if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) return;
       setItems(projectResult.items);
+      setStaleVisibility(new Set());
       // /me/collections is a complete, unpaginated snapshot. A failed request
       // must not masquerade as removal of every collection in the editor.
       if (collectionResult) setCollections(collectionResult.items);
@@ -191,6 +194,7 @@ export function MyProjects({
       );
     } catch (reason) {
       if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) return;
+      if (scope === "visibility") throw reason;
       reportError.current(formatUserError(reason));
     } finally {
       if (generation === refreshGeneration.current && sessionGeneration === getSessionGeneration()) {
@@ -618,6 +622,16 @@ export function MyProjects({
                   : undefined
               }
               onWithdrawOnly={() => setWithdrawPrompt({ entry: selected, action: "only" })}
+              visibilityRecovery={{
+                stale: staleVisibility.has(selected.project.id),
+                invalidate: () => setStaleVisibility((ids) => new Set(ids).add(selected.project.id)),
+                reload: async () => {
+                  if (dirty && !window.confirm("刷新项目可能会丢失未保存的修改和未上传的文件，确定刷新吗？"))
+                    return false;
+                  await refresh("visibility");
+                  return true;
+                },
+              }}
               versionBusy={busy}
               onNewVersion={() => void createVersion(selected)}
               onRefresh={refresh}

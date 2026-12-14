@@ -22,6 +22,7 @@ export function ProjectStatusBanner({
   entry,
   busy,
   canAuthor = true,
+  visibilityStale,
   onPublish,
   onWithdrawAndEdit,
   onWithdrawOnly,
@@ -29,6 +30,7 @@ export function ProjectStatusBanner({
   entry: AuthorProject;
   busy: boolean;
   canAuthor?: boolean;
+  visibilityStale: boolean;
   onPublish: () => void;
   onWithdrawAndEdit?: () => void;
   onWithdrawOnly?: () => void;
@@ -111,7 +113,7 @@ export function ProjectStatusBanner({
         ) : null}
         {approved && publishedWorking && canAuthor && entry.project.visibility === "private" ? (
           <button type="button" className="workspace-primary" onClick={onPublish} disabled={busy}>
-            公开展示
+            {visibilityStale ? "刷新项目" : "公开展示"}
           </button>
         ) : null}
       </div>

@@ -804,6 +804,55 @@ export async function runStartPackCheck(ctx) {
       downloadedPack.id === `cw:${startProjId}` && downloadedPack.name === "[工坊] 边境骑士团",
       "downloaded start pack has normalized cw:<projectId> and [工坊] name",
     );
+    await checkStaleVisibility({ page, editor, api, base, id: startProjId });
     await context.close();
   });
+}
+
+async function checkStaleVisibility({ page, editor, api, base, id }) {
+  const root = `/api/v1/projects/${id}`;
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const visibilityWrite = () =>
+    page.waitForResponse((res) => res.url().endsWith(`${root}/visibility`) && res.request().method() === "PATCH");
+  await page.goto(`${base}/`, { waitUntil: "networkidle" });
+  await button("我的项目").click();
+  await page.getByRole("button", { name: /E2E 开局骑士团/ }).click();
+  const danger = editor.locator("summary", { hasText: "项目可见性与危险操作" });
+  await danger.click();
+  await button("设为仅自己可见").click();
+  const [hidden] = await Promise.all([visibilityWrite(), button("确认隐藏").click()]);
+  assert(hidden.ok(), "approved version can be hidden again");
+  const publish = editor.getByRole("status").getByRole("button", { name: "公开展示", exact: true });
+  await publish.click();
+
+  // Another author window creates a draft while this confirmation is open.
+  const changed = await api(
+    `${root}/versions`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json", "if-match": String((await hidden.json()).rowVersion) },
+      body: JSON.stringify({ title: "E2E 开局骑士团" }),
+    },
+    tokens.author,
+  );
+  assert(changed.response.status === 201, "another window created the next working version");
+  let writes = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith(`${root}/visibility`) && request.method() === "PATCH") writes++;
+  });
+  const [rejected] = await Promise.all([visibilityWrite(), button("确认公开").click()]);
+  assert(rejected.status() === 412, "the stale confirmation must not publish");
+  const alert = page.getByRole("dialog").getByRole("alert");
+  await alert.waitFor();
+  assert(await alert.evaluate((el) => el === document.activeElement), "the active modal focuses the conflict");
+  assert(!(await button("确认公开").count()), "no stale retry is available");
+  await button("刷新项目").click();
+  await editor.getByText("草稿", { exact: true }).waitFor();
+  assert(!(await publish.count()) && writes === 1, "refresh reevaluates the banner without a second write");
+  const mine = await api("/api/v1/me/projects", {}, tokens.author);
+  const entry = JSON.parse(mine.body).items.find((item) => item.project.id === id);
+  assert(
+    entry.workingVersionId === JSON.parse(changed.body).versionId && entry.project.visibility === "private",
+    "the new draft is current and the project stays private",
+  );
 }

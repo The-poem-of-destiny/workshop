@@ -8,7 +8,7 @@ import { ApiError, type AuthorCollection, type AuthorProject, type AuthorSubmiss
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { useSavedEntries } from "./authoring/CurrentVersionEntries";
 import { runLocalCheck } from "./authoring/checker";
-import { ProjectDangerZone } from "./authoring/ProjectDangerZone";
+import { ProjectDangerZone, type VisibilityRecovery } from "./authoring/ProjectDangerZone";
 import { ProjectDraftMetadata } from "./authoring/ProjectDraftMetadata";
 import { ProjectFilesSection } from "./authoring/ProjectFilesSection";
 import { ProjectSubmissionReview } from "./authoring/ProjectSubmissionReview";
@@ -42,6 +42,7 @@ export function ProjectEditor({
   collections = [],
   onWithdrawAndEdit,
   onWithdrawOnly,
+  visibilityRecovery,
   versionBusy = false,
   onNewVersion,
   onRefresh,
@@ -55,6 +56,7 @@ export function ProjectEditor({
   collections?: AuthorCollection[];
   onWithdrawAndEdit?: () => void;
   onWithdrawOnly?: () => void;
+  visibilityRecovery: VisibilityRecovery;
   versionBusy?: boolean;
   onNewVersion?: () => void;
   onRefresh: () => Promise<void>;
@@ -286,6 +288,7 @@ export function ProjectEditor({
           entry={entry}
           busy={busy || versionBusy}
           canAuthor={canAuthor}
+          visibilityStale={visibilityRecovery.stale}
           onPublish={() => setVisibilityOpen(true)}
           onWithdrawAndEdit={onWithdrawAndEdit}
           onWithdrawOnly={onWithdrawOnly}
@@ -368,6 +371,7 @@ export function ProjectEditor({
             collections={collections}
             rowVersion={rowVersion}
             busy={busy}
+            visibilityRecovery={visibilityRecovery}
             visibilityOpen={visibilityOpen}
             setVisibilityOpen={setVisibilityOpen}
             submissions={
@@ -463,6 +467,7 @@ function ProjectManagementSections({
   collections,
   rowVersion,
   busy,
+  visibilityRecovery,
   visibilityOpen,
   setVisibilityOpen,
   submissions,
@@ -479,6 +484,7 @@ function ProjectManagementSections({
   collections: AuthorCollection[];
   rowVersion: number;
   busy: boolean;
+  visibilityRecovery: VisibilityRecovery;
   visibilityOpen: boolean;
   setVisibilityOpen: (open: boolean) => void;
   submissions: AuthorSubmission[];
@@ -516,6 +522,7 @@ function ProjectManagementSections({
 
       <div id="editor-sec-danger">
         <ProjectDangerZone
+          visibilityRecovery={visibilityRecovery}
           visibilityOpen={visibilityOpen}
           setVisibilityOpen={setVisibilityOpen}
           canAuthor={canAuthor}
