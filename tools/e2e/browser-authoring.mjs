@@ -254,6 +254,42 @@ export async function runAuthoringDraftCheck(ctx) {
   });
 }
 
+// Replay a delayed checker result without changing the approved project used by later checks.
+async function checkReviewRefreshRace(page, entry) {
+  const path = "**/api/v1/me/projects";
+  const pending = {
+    ...entry,
+    project: { ...entry.project, publishedVersionId: null },
+    latestSubmission: { ...entry.latestSubmission, status: "checking", checkStatus: "running" },
+  };
+  const checking = { json: { items: [pending] } };
+  await page.reload({ waitUntil: "networkidle" });
+  await page.route(path, (route) => route.fulfill(checking));
+  await page.getByRole("button", { name: "我的项目", exact: true }).click();
+  const row = page.getByRole("button", { name: /E2E Pending/ });
+  await row.getByText("审核中", { exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "E2E Pending · 编辑项目", exact: true });
+  await editor.waitFor();
+  await page.unroute(path);
+
+  // Hold the automatic read while a newer manual refresh also returns "checking".
+  // The next automatic read must still fetch the real approval.
+  const release = Promise.withResolvers();
+  let reads = 0;
+  await page.route(path, async (route) => {
+    const n = ++reads;
+    if (n > 2) return route.continue();
+    if (n === 1) await release.promise;
+    await route.fulfill(checking);
+  });
+  await Promise.all([page.waitForRequest(path), editor.getByRole("button", { name: "返回我的项目" }).click()]);
+  const refresh = page.getByRole("button", { name: "刷新", exact: true });
+  await Promise.all([page.waitForResponse(path), refresh.click()]);
+  await refresh.waitFor();
+  release.resolve();
+  await row.getByText("已通过", { exact: true }).waitFor();
+}
+
 export async function runAuthorReviseRejectedCheck(ctx, state) {
   const { base, browser, observePage, api, check } = ctx;
   const { pendingId } = state;
@@ -330,6 +366,7 @@ export async function runAuthorReviseRejectedCheck(ctx, state) {
       `resubmit auto-published: ${JSON.stringify(entry?.latestSubmission)}`,
     );
     assert(entry?.latestSubmission?.checkStatus === "done", "resubmit checker completed");
+    await checkReviewRefreshRace(page, entry);
     await context.close();
   });
 }
@@ -575,6 +612,13 @@ export async function runStartPackCheck(ctx) {
     }
     assert(Boolean(myStartEntry?.project?.publishedVersionId), "start-pack project auto-published");
 
+    await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
+    await editor.waitFor({ state: "hidden" });
+    const receipt = page.getByRole("button", { name: /E2E 开局骑士团/ }).filter({ hasText: "已通过" });
+    await receipt.getByText("未公开", { exact: true }).waitFor();
+    assert(!(await receipt.textContent())?.includes("草稿"), "approved private project is not an editable draft");
+    assert(myStartEntry.project.visibility === "private", "approval must not opt the author into public display");
+
     const visRes = await api(
       `/api/v1/projects/${startProjId}/visibility`,
       {
@@ -586,8 +630,6 @@ export async function runStartPackCheck(ctx) {
     );
     assert(visRes.response.status === 200, `start visibility ${visRes.response.status}`);
 
-    await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
-    await editor.waitFor({ state: "hidden" });
     const nav = page.getByRole("navigation", { name: "个人导航" });
     await nav.getByRole("button", { name: "浏览工坊", exact: true }).click();
     const sidebar = page.getByRole("complementary", { name: "工坊导航与筛选" });
