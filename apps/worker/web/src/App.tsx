@@ -325,10 +325,10 @@ export function App() {
       });
     }
   }, [discordPrompt]);
-  const browseWith = (apply: () => void): void => {
+  const browseWith = (apply: () => void, mode: "replace" | "refine" = "replace"): void => {
     if (!setView("browse")) return;
     savedScrollYRef.current = null;
-    clearFilters();
+    if (mode === "replace" || view !== "browse") clearFilters();
     apply();
     setSelected(null);
   };
@@ -512,7 +512,7 @@ export function App() {
               onAuthor={(value) => browseWith(() => setAuthor(value))}
               onCollection={(value) => browseWith(() => setCollection(value))}
               onDiscordPrompt={setDiscordPrompt}
-              onTag={(value) => browseWith(() => addTags([value]))}
+              onTag={(value) => browseWith(() => addTags([value]), "refine")}
               onProjectType={(value) => browseWith(() => setProjectTypes([value]))}
               onLogin={login}
               installedWorldbook={

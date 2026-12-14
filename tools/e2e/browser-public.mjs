@@ -146,6 +146,27 @@ async function checkAnonymousSearchAndDetail(ctx, state) {
         .count()) === 0,
       "anonymous detail exposes no install or download action",
     );
+    const selectedTags = [];
+    for (const tag of ["人类", "温柔"]) {
+      const results = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return url.pathname === "/api/v1/projects" && url.searchParams.getAll("tag").includes(tag);
+      });
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: `#${tag}`, exact: true })
+        .click();
+      const response = await results;
+      const params = new URL(response.url()).searchParams;
+      selectedTags.push(tag);
+      assert(
+        response.ok() &&
+          params.get("search") === "E2E Project" &&
+          selectedTags.every((selected) => params.getAll("tag").includes(selected)),
+        "detail tags refine the current search without dropping earlier tags",
+      );
+      await page.locator(".catalogue-grid").getByRole("button", { name: "E2E Project", exact: true }).click();
+    }
     const authorResults = page.waitForResponse((response) => {
       const url = new URL(response.url());
       return url.pathname === "/api/v1/projects" && url.searchParams.get("authorId") === "e2e-author";
