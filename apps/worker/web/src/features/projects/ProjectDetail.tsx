@@ -261,10 +261,6 @@ export function ProjectDetail({
       <DialogContent
         className="detail mobile-sheet"
         aria-modal="true"
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          document.querySelector<HTMLButtonElement>(".detail .mobile-sheet-back, .detail .close")?.focus();
-        }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           const target = opener.current?.isConnected

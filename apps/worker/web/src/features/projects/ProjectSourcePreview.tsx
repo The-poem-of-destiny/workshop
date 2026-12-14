@@ -303,6 +303,7 @@ export function ProjectSourcePreview({
     [resolvedProjectType, resolvedProjectTitle],
   );
   const [modalOpen, setModalOpen] = useState(false);
+  const previewOpener = useRef<HTMLButtonElement | null>(null);
   const [previewKind, setPreviewKind] = useState<PreviewKind>(() => defaultPreviewKind(project.entries));
   const [previewData, setPreviewData] = useState<PreviewData | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -364,7 +365,8 @@ export function ProjectSourcePreview({
   const totalEntries = project.entries.worldbook + project.entries.regex + project.entries.start;
   const formattedVersion = versionLabel ? `v${versionLabel.replace(/^v/i, "")}` : null;
 
-  const openPreview = (kind: PreviewKind) => {
+  const openPreview = (kind: PreviewKind, opener: HTMLButtonElement) => {
+    previewOpener.current = opener;
     setPreviewKind(kind);
     setMobileReading(false);
     setModalOpen(true);
@@ -449,7 +451,7 @@ export function ProjectSourcePreview({
               data-kind={kind}
               className={`preview-trigger-item${count === 0 ? " is-empty" : ""}`}
               disabled={count === 0}
-              onClick={() => openPreview(kind)}
+              onClick={(event) => openPreview(kind, event.currentTarget)}
             >
               <span className="preview-trigger-icon">
                 <PreviewKindIcon kind={kind} />
@@ -473,8 +475,11 @@ export function ProjectSourcePreview({
           <button
             type="button"
             className="preview-open-btn"
-            onClick={() =>
-              openPreview(project.entries[previewKind] > 0 ? previewKind : defaultPreviewKind(project.entries))
+            onClick={(event) =>
+              openPreview(
+                project.entries[previewKind] > 0 ? previewKind : defaultPreviewKind(project.entries),
+                event.currentTarget,
+              )
             }
           >
             <Maximize2 aria-hidden="true" />
@@ -484,7 +489,14 @@ export function ProjectSourcePreview({
       )}
 
       <Dialog open={modalOpen} onOpenChange={handleOpenChange}>
-        <DialogContent className="preview-modal mobile-sheet" aria-modal="true">
+        <DialogContent
+          className="preview-modal mobile-sheet"
+          aria-modal="true"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            previewOpener.current?.focus({ preventScroll: true });
+          }}
+        >
           <DialogHeader className={`preview-modal-header${mobileReading ? " is-mobile-reading" : ""}`}>
             <div className="preview-modal-topbar">
               <button type="button" className="preview-mobile-back" onClick={() => setMobileReading(false)}>
