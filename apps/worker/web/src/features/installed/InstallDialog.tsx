@@ -402,6 +402,10 @@ function InstallSession({
 
   async function prepare() {
     if (lock.current || installBlock) return;
+    if (worldbookTarget && bind && !activeCharacter) {
+      setError("未选择角色卡，无法绑定。请取消后重新选择安装目标。");
+      return;
+    }
     lock.current = true;
     setBusy(true);
     setError(null);

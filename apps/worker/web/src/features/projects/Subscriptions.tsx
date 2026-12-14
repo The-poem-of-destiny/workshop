@@ -421,6 +421,10 @@ export function Subscriptions({
 
   async function startBatchInstall(): Promise<void> {
     if (!onBatchInstall || batchRunning || selectedProjects.length === 0) return;
+    if (bindWorldbook && !characterName) {
+      setBatchError("未选择角色卡，无法绑定。请取消后重新选择安装目标。");
+      return;
+    }
     const controller = new AbortController();
     batchAbortRef.current = controller;
     setBatchRunning(true);

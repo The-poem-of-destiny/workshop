@@ -259,7 +259,7 @@ function validateTarget(
   old: Group | null | undefined,
   target: InstallPreview["target"],
 ) {
-  const usesCharacter = Boolean(intent.files?.regex || intent.files?.start);
+  const usesCharacter = Boolean(intent.files?.regex || intent.files?.start || intent.bindWorldbook);
   if (intent.files?.worldbook && !target.worldbook) throw new Error("请选择或新建世界书");
   if (usesCharacter && !snapshot.character) throw new Error("未检测到当前角色卡，请先进入角色卡聊天");
   if (target.worldbook && !snapshot.names.includes(target.worldbook) && !intent.createWorldbook)

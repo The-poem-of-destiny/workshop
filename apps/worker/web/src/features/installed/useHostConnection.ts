@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import { createInstallBridge, type InstallBridge, type InstallCompletion } from "../../lib/install-bridge";
 import type { InstallState } from "../projects/ProjectDetail";
@@ -221,10 +221,21 @@ export function useHostConnection({ embedded, me, login, setError, setNotice }: 
     },
   });
   const installationState = (project: ProjectSummary): InstallState => projectInstallationState(context, project);
-  const { connectionStatus, connectionLabel, connectionTitle, installBlock } = hostConnectionStatus(context, embedded);
+  // Older hosts may report a chat speaker even though the scan explicitly found no character.
+  const displayContext = useMemo(
+    () =>
+      context?.installationScan?.scope.character === null && context.characterName
+        ? { ...context, characterName: null }
+        : context,
+    [context],
+  );
+  const { connectionStatus, connectionLabel, connectionTitle, installBlock } = hostConnectionStatus(
+    displayContext,
+    embedded,
+  );
   return {
     installationState,
-    context,
+    context: displayContext,
     connectionStatus,
     connectionLabel,
     connectionTitle,

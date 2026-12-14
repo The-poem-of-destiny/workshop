@@ -2,6 +2,7 @@
 import type { InstallIntent } from "@workshop/contracts/install";
 import { hostJQuery, hostWindow, showAgreement, showOriginSettings } from "./dialogs.js";
 import { createInstallManager } from "./install.js";
+import { selectedCharacter } from "./install-discovery.js";
 import type { RecordSet } from "./install-model.js";
 import {
   readInstallRecords,
@@ -88,10 +89,7 @@ function getSillyTavernContext() {
 
 const installations = createInstallManager({
   character() {
-    const context = getSillyTavernContext();
-    return context && context.characterId !== undefined
-      ? (context.characters?.[Number(context.characterId)]?.avatar ?? null)
-      : null;
+    return selectedCharacter(getSillyTavernContext())?.avatar ?? null;
   },
   names: () => getWorldbookNames(),
   bindings: () => getCharWorldbookNames("current"),
@@ -149,17 +147,6 @@ async function checkInstallCompatibility(): Promise<{
   return { state: "unverified" };
 }
 
-function resolveCharacterName(): string | null {
-  const fromHelper = typeof getCurrentCharacterName === "function" ? getCurrentCharacterName() : null;
-  if (fromHelper) return fromHelper;
-  const fromHost = SillyTavern.getCurrentCharacterName?.();
-  if (fromHost) return fromHost;
-  const ctx = SillyTavern.getContext?.();
-  return ctx && ctx.characterId !== undefined
-    ? (ctx.characters?.[Number(ctx.characterId)]?.name ?? ctx.name2 ?? null)
-    : null;
-}
-
 function resolveChatWorldbookName(): string | null {
   try {
     if (typeof getChatWorldbookName === "function") {
@@ -183,7 +170,7 @@ async function contextPayload() {
   const bindings = getCharWorldbookNames("current");
   return {
     connected: true,
-    characterName: resolveCharacterName(),
+    characterName: selectedCharacter(getSillyTavernContext())?.name ?? null,
     worldbooks: {
       primary: bindings.primary,
       additional: bindings.additional || [],
