@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ApiError, api, formatUserError, getSessionGeneration } from "../../api";
 import { isBlockingFinding, parseCheckReport } from "./check-report";
 import { clearSubmissionSource } from "./source-files";
@@ -28,6 +28,13 @@ type ReviewDecisionOptions = Pick<
   | "setDetail"
   | "setPolling"
 > & { onError: (message: string) => void; onNotice: (message: string) => void };
+type DecisionConflict = {
+  submissionId: string;
+  title: string;
+  versionNo: number;
+  session: number;
+};
+
 export function useReviewDecision({
   detail,
   reason,
@@ -52,6 +59,16 @@ export function useReviewDecision({
   onError,
   onNotice,
 }: ReviewDecisionOptions) {
+  const [conflict, setConflict] = useState<DecisionConflict | null>(null);
+  const loadedId = detail?.submission.id;
+  useEffect(() => {
+    // Keep the warning in the queue after a withdrawal, but retire it once a different task loads.
+    if (loadedId) setConflict((current) => (current?.submissionId === loadedId ? current : null));
+  }, [loadedId]);
+  const decisionConflict =
+    conflict?.session === getSessionGeneration() && (selectedId === null || selectedId === conflict.submissionId)
+      ? conflict
+      : null;
   const report = useMemo(() => {
     if (!detail) return null;
     return parseCheckReport(detail.submission.checkReport);
@@ -112,6 +129,7 @@ export function useReviewDecision({
       if (sessionGeneration !== getSessionGeneration()) return;
       setDecision(null);
       setReason("");
+      setConflict(null);
       onNotice(currentDecision === "approve" ? "已通过审核。" : "已拒绝审核。");
       clearSubmissionSource(currentId);
       invalidateDetail(currentId);
@@ -129,7 +147,12 @@ export function useReviewDecision({
         if (selectedRef.current !== currentId) return;
         retryDecision.current = { kind: currentDecision, versionId: detail.version.id, reason };
         invalidateDetail(currentId);
-        onError("提交状态或版本已变化，请重新核对内容后再决定。");
+        setConflict({
+          submissionId: currentId,
+          title: detail.version.title,
+          versionNo: detail.version.versionNo,
+          session: sessionGeneration,
+        });
         await select(currentId);
       } else {
         onError(formatUserError(value));
@@ -154,6 +177,7 @@ export function useReviewDecision({
   });
   return {
     checking,
+    decisionConflict,
     recheck,
     routeGate,
     report,

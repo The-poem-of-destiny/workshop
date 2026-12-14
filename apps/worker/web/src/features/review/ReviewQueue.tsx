@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { useReviewQueue } from "./useReviewQueue";
 
 const checkStatusLabels: Record<string, string> = {
@@ -30,6 +31,7 @@ export function ReviewQueue({
   setQuery,
   loadingQueue,
   queueError,
+  decisionWarning,
   refresh,
   visibleItems,
   select,
@@ -46,6 +48,7 @@ export function ReviewQueue({
   setQuery: ReturnType<typeof useReviewQueue>["setQuery"];
   loadingQueue: ReturnType<typeof useReviewQueue>["loadingQueue"];
   queueError: ReturnType<typeof useReviewQueue>["queueError"];
+  decisionWarning: ReactNode;
   refresh: ReturnType<typeof useReviewQueue>["refresh"];
   visibleItems: ReturnType<typeof useReviewQueue>["visibleItems"];
   select: ReturnType<typeof useReviewQueue>["select"];
@@ -67,6 +70,7 @@ export function ReviewQueue({
             已加载 {items.length} / 待审 {counts?.pending ?? "…"}
           </span>
         </div>
+        {decisionWarning}
 
         <div className="review-search">
           <label htmlFor="review-queue-search">搜索当前队列</label>
