@@ -75,7 +75,8 @@ export function PolicyGateDialog({
           if (!submitting) onBack();
         }}
         onCloseAutoFocus={onCloseAutoFocus}
-        className={`policy-dialog mobile-sheet ${requiresQuiz ? "policy-dialog-wide max-w-[980px]" : "max-w-[660px]"}`}
+        className={requiresQuiz ? "policy-dialog mobile-sheet policy-dialog-wide" : "policy-dialog mobile-sheet"}
+        maxWidth={requiresQuiz ? "max-w-[980px]" : "max-w-[660px]"}
       >
         <DialogHeader className="policy-dialog-header">
           <div className="detail-header-top">

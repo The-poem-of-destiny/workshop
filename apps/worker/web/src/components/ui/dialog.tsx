@@ -1,7 +1,7 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { clsx } from "clsx";
 import { X } from "lucide-react";
 import { type ComponentPropsWithoutRef, type ElementRef, forwardRef, type HTMLAttributes, useEffect } from "react";
-import { cn } from "../../lib/utils";
 
 const Dialog = DialogPrimitive.Root;
 const DialogPortal = DialogPrimitive.Portal;
@@ -13,18 +13,28 @@ const DialogOverlay = forwardRef<
   return (
     <DialogPrimitive.Overlay
       ref={ref}
-      className={cn("dialog-overlay fixed inset-0 z-50 bg-black/75 backdrop-blur-xs", className)}
+      className={clsx("dialog-overlay fixed inset-0 z-50 bg-black/75 backdrop-blur-xs", className)}
       {...props}
     />
   );
 });
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
+// A width option replaces the default utility rather than relying on class order.
+type DialogMaxWidth =
+  | "max-w-md"
+  | "max-w-[440px]"
+  | "max-w-[480px]"
+  | "max-w-[560px]"
+  | "max-w-[600px]"
+  | "max-w-[660px]"
+  | "max-w-[980px]";
+
 const DialogContent = forwardRef<
   ElementRef<typeof DialogPrimitive.Content>,
-  ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
+  ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { maxWidth?: DialogMaxWidth }
 >(function DialogContent(
-  { className, children, onPointerDownOutside, onFocusOutside, onInteractOutside, ...props },
+  { className, maxWidth, children, onPointerDownOutside, onFocusOutside, onInteractOutside, ...props },
   ref,
 ) {
   useEffect(() => {
@@ -40,11 +50,14 @@ const DialogContent = forwardRef<
       <DialogOverlay />
       <DialogPrimitive.Content
         ref={ref}
-        className={cn(
-          "dialog-surface fixed left-1/2 top-1/2 z-50 grid w-[calc(100vw-32px)] max-w-[860px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] shadow-[0_24px_72px_rgba(0,0,0,.55)]",
+        className={clsx(
+          "dialog-surface fixed left-1/2 top-1/2 z-50 grid w-[calc(100vw-32px)]",
+          !maxWidth && "max-w-[860px]",
+          "-translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] shadow-[0_24px_72px_rgba(0,0,0,.55)]",
           className?.includes("mobile-sheet") &&
             "max-md:inset-0 max-md:left-0 max-md:top-0 max-md:h-dvh max-md:max-h-dvh max-md:w-screen max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:border-0",
           className,
+          maxWidth,
         )}
         onPointerDownOutside={(event) => {
           if (isFloatingMessageTarget(event.target)) {
@@ -81,17 +94,17 @@ const DialogContent = forwardRef<
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
 function DialogHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("border-b border-[var(--border)] px-5 py-4", className)} {...props} />;
+  return <div className={clsx("border-b border-[var(--border)] px-5 py-4", className)} {...props} />;
 }
 
 function DialogTitle({ className, ...props }: ComponentPropsWithoutRef<typeof DialogPrimitive.Title>) {
   return (
-    <DialogPrimitive.Title className={cn("pr-10 text-base font-semibold text-[var(--text)]", className)} {...props} />
+    <DialogPrimitive.Title className={clsx("pr-10 text-base font-semibold text-[var(--text)]", className)} {...props} />
   );
 }
 
 function DialogDescription({ className, ...props }: ComponentPropsWithoutRef<typeof DialogPrimitive.Description>) {
-  return <DialogPrimitive.Description className={cn("text-sm text-[var(--muted)]", className)} {...props} />;
+  return <DialogPrimitive.Description className={clsx("text-sm text-[var(--muted)]", className)} {...props} />;
 }
 
 export { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle };

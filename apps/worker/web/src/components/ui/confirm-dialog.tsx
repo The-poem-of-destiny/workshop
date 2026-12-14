@@ -44,7 +44,7 @@ export function ConfirmDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next || busy ? undefined : onCancel())}>
-      <DialogContent className="confirm-dialog max-w-[480px]">
+      <DialogContent className="confirm-dialog" maxWidth="max-w-[480px]">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description ? <DialogDescription>{description}</DialogDescription> : null}

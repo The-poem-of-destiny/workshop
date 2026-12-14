@@ -100,7 +100,7 @@ export function TurnstileDialog() {
 
   return (
     <Dialog open onOpenChange={(open) => !open && cancel()}>
-      <DialogContent className="max-w-md" aria-modal="true">
+      <DialogContent maxWidth="max-w-md" aria-modal="true">
         <DialogHeader>
           <DialogTitle>安全验证</DialogTitle>
           <DialogDescription>为防止批量爬取世界书与正则内容，请稍候或完成下方人机验证。</DialogDescription>

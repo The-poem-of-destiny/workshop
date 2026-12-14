@@ -14,7 +14,7 @@ export function WorkshopFaqDialog({
 }) {
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="faq-dialog mobile-sheet max-w-[600px]" onCloseAutoFocus={onCloseAutoFocus}>
+      <DialogContent className="faq-dialog mobile-sheet" maxWidth="max-w-[600px]" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>使用帮助与常见问题</DialogTitle>
           <DialogDescription>关于账号验证、模组安装机制、反馈渠道与工坊规范的简要说明</DialogDescription>
