@@ -667,6 +667,8 @@ button.detail-badge:hover {
     height: 100dvh;
     max-height: 100dvh;
     transform: none;
+    /* Reset the independent centering offset through the preview's wider full-screen breakpoint. */
+    translate: revert;
     border: 0;
     border-radius: 0;
   }

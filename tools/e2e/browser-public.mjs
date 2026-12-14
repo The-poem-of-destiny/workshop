@@ -525,6 +525,21 @@ async function checkDetailInteractions(ctx, state) {
     await previewModal.getByRole("listbox").getByText("暂无条目。", { exact: true }).waitFor();
     await previewModal.getByRole("tab", { name: /^世界书/ }).click();
     await previewModal.getByRole("listbox").getByRole("option").first().waitFor();
+    for (const [width, height] of [
+      [769, 640],
+      [844, 390],
+      [900, 640],
+      [901, 640],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await previewModal.getByRole("button", { name: "关闭", exact: true }).click({ trial: true });
+      const box = await previewModal.boundingBox();
+      assert(
+        box && box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height,
+        `content preview must stay on screen at ${width}×${height}`,
+      );
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
     await page.keyboard.press("Escape");
     await previewModal.waitFor({ state: "hidden" });
     await previewOpener.and(page.locator(":focus")).waitFor();
