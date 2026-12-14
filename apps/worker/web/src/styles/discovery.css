@@ -123,6 +123,7 @@
   animation: discovery-stage-in 170ms ease-out;
 }
 .discovery-visual {
+  align-self: center;
   position: relative;
   display: flex;
   align-items: center;
@@ -243,6 +244,9 @@
   font-weight: 560;
 }
 .discovery-tag {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   background: rgba(255, 255, 255, 0.055);
   border: 1px solid rgba(255, 255, 255, 0.1);
   color: #d7d4cc;
@@ -740,38 +744,22 @@
 
 @container discovery (min-width: 820px) {
   .discovery-detail {
-    grid-template-columns: auto minmax(0, 1fr);
+    /* Cap the 16:9 cover, not the row: wrapped copy and controls need their full height. */
+    grid-template-columns: min(60%, 608px) minmax(0, 1fr);
     gap: 24px;
-    height: 342px;
-    min-height: 0;
-  }
-  .discovery-visual {
-    height: 100%;
-    aspect-ratio: 16 / 9;
-    flex: none;
-  }
-  .discovery-main-image,
-  .discovery-main-image > .discovery-cover {
-    width: 100%;
-    height: 100%;
-    aspect-ratio: 16 / 9;
-  }
-  .discovery-copy {
-    height: 100%;
-    overflow: hidden;
   }
 }
 
 @container discovery (min-width: 1180px) {
   .discovery-detail {
+    grid-template-columns: min(60%, 736px) minmax(0, 1fr);
     gap: 28px;
-    height: 414px;
   }
 }
 
 @container discovery (min-width: 1460px) {
   .discovery-detail {
-    height: 486px;
+    grid-template-columns: 864px minmax(0, 1fr);
   }
 }
 
