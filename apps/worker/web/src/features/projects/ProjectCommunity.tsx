@@ -1,8 +1,9 @@
 import type { InteractionStateItem } from "@workshop/contracts";
 import { Bookmark, ExternalLink, Heart, MessageSquarePlus, RefreshCcw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { ApiError, api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
+import type { ProjectInteractions } from "./useProjectInteractions";
 
 type Interaction = InteractionStateItem;
 
@@ -46,6 +47,7 @@ export function ProjectCommunity({
   onLogin,
   onError,
   onSubscriptionChange,
+  interactions,
   onDiscordPrompt,
 }: {
   project: ProjectSummary;
@@ -55,61 +57,25 @@ export function ProjectCommunity({
   onLogin: () => void;
   onError: (message: string) => void;
   onSubscriptionChange: (projectId: string, subscribed: boolean) => void;
+  interactions: ProjectInteractions;
   onDiscordPrompt?: (target: DiscordPromptTarget) => void;
 }) {
   const isAuthor = Boolean(currentUser && currentUser.id === project.author.id);
   const isStaff = currentUser?.role === "reviewer" || currentUser?.role === "owner";
-  const [interaction, setInteraction] = useState<Interaction | null>(null);
+  const { interaction, setInteraction, status: interactionStatus, reload, refresh } = interactions;
   const { isArchived, canRecommend, label, hint } = recommendationControls(project, interaction, isAuthor);
-  const [settledStatus, setInteractionStatus] = useState<"loading" | "ready" | "error" | "unavailable">("loading");
-  const [interactionReload, setInteractionReload] = useState(0);
-  const [completedReload, setCompletedReload] = useState(-1);
-  const interactionStatus = completedReload === interactionReload ? settledStatus : "loading";
   const likePending = useRef(false);
   const subscriptionPending = useRef(false);
   const [likeSaving, setLikeSaving] = useState(false);
   const [subscriptionSaving, setSubscriptionSaving] = useState(false);
   const recommendationPending = useRef(false);
-  const [recommendationComment, setRecommendationComment] = useState("");
+  const [editedComment, setRecommendationComment] = useState<string | null>(null);
+  const recommendationComment = editedComment ?? interaction?.recommendation?.comment ?? "";
   const [durationDays, setDurationDays] = useState<14 | 30>(30);
   const [recommendationSaving, setRecommendationSaving] = useState(false);
   const [recommendationStatus, setRecommendationStatus] = useState<string | null>(null);
   const [recommendationError, setRecommendationError] = useState<string | null>(null);
   const [recommendationOpen, setRecommendationOpen] = useState(false);
-  useEffect(() => {
-    setRecommendationComment("");
-    setDurationDays(30);
-    setRecommendationStatus(null);
-    setRecommendationError(null);
-    setRecommendationOpen(false);
-    if (!loggedIn) {
-      setInteraction(null);
-      return;
-    }
-    let active = true;
-    setInteraction(null);
-    setInteractionStatus("loading");
-    api
-      .meState([project.id])
-      .then((result) => {
-        if (!active) return;
-        const item = result.items.find((value) => value.projectId === project.id);
-        const recommendation =
-          item?.recommendation?.projectVersionId === project.publishedVersionId ? (item?.recommendation ?? null) : null;
-        setInteraction(item ? { ...item, recommendation } : null);
-        setInteractionStatus(item ? "ready" : "unavailable");
-        setRecommendationComment(recommendation?.comment ?? "");
-      })
-      .catch(() => {
-        if (active) setInteractionStatus("error");
-      })
-      .finally(() => {
-        if (active) setCompletedReload(interactionReload);
-      });
-    return () => {
-      active = false;
-    };
-  }, [loggedIn, project.id, project.publishedVersionId, interactionReload]);
   const saveRecommendation = (remove: boolean): void => {
     const projectVersionId = remove ? interaction?.recommendation?.projectVersionId : project.publishedVersionId;
     if (!loggedIn || !interaction || !projectVersionId || recommendationPending.current) return;
@@ -134,20 +100,16 @@ export function ProjectCommunity({
         remove,
       )
       .then((res) => {
-        setInteraction((value) =>
-          value
-            ? {
-                ...value,
-                recommendation: remove
-                  ? null
-                  : {
-                      projectVersionId,
-                      comment,
-                      expiresAt: res.expiresAt ?? value.recommendation?.expiresAt ?? null,
-                    },
-              }
-            : value,
-        );
+        setInteraction((value) => ({
+          ...value,
+          recommendation: remove
+            ? null
+            : {
+                projectVersionId,
+                comment,
+                expiresAt: res.expiresAt ?? value.recommendation?.expiresAt ?? null,
+              },
+        }));
         setRecommendationComment(remove ? "" : comment);
         setRecommendationStatus(remove ? "当前版本推荐已撤回。" : "当前版本推荐已保存。");
       })
@@ -155,7 +117,7 @@ export function ProjectCommunity({
         if (reason instanceof ApiError) {
           const detailReason = (reason.details as { reason?: string } | undefined)?.reason;
           if (reason.status === 403 && detailReason === "subscription_required") {
-            setInteraction((value) => (value ? { ...value, subscribed: false, recommendationEligible: false } : value));
+            setInteraction((value) => ({ ...value, subscribed: false, recommendationEligible: false }));
             setRecommendationError("订阅作品后即可撰写或更新本版推荐。");
             return;
           }
@@ -217,7 +179,10 @@ export function ProjectCommunity({
             const next = !interaction?.liked;
             void api
               .setLike(project.id, next)
-              .then(() => setInteraction((value) => (value ? { ...value, liked: next } : value)))
+              .then(() => {
+                setInteraction((value) => ({ ...value, liked: next }));
+                void refresh(project.id);
+              })
               .catch((reason) => onError(formatUserError(reason)))
               .finally(() => {
                 likePending.current = false;
@@ -245,15 +210,11 @@ export function ProjectCommunity({
             void api
               .setSubscription(project.id, next)
               .then(() => {
-                setInteraction((value) =>
-                  value
-                    ? {
-                        ...value,
-                        subscribed: next,
-                        recommendationEligible: !isArchived && !isAuthor && (isStaff || next),
-                      }
-                    : value,
-                );
+                setInteraction((value) => ({
+                  ...value,
+                  subscribed: next,
+                  recommendationEligible: !isArchived && !isAuthor && (isStaff || next),
+                }));
                 onSubscriptionChange(project.id, next);
               })
               .catch((reason) => onError(formatUserError(reason)))
@@ -290,7 +251,7 @@ export function ProjectCommunity({
       {loggedIn && interactionStatus === "error" ? (
         <div className="detail-state detail-state-error" role="alert">
           <p>互动状态加载失败。</p>
-          <button type="button" onClick={() => setInteractionReload((value) => value + 1)}>
+          <button type="button" onClick={reload}>
             <RefreshCcw aria-hidden="true" />
             重试
           </button>

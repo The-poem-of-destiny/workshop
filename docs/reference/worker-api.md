@@ -131,7 +131,7 @@ URL=$(jq -r '.files[0].url // empty' /tmp/workshop-downloads.json)
 | GET `/projects/:id/submissions` | 项目投稿历史，无权或不存在 404。 |
 | GET `/subscriptions` | 当前仍订阅且可公开访问的项目 `{items}`。 |
 | GET `/recommendations` | 当前用户生效中的编辑推荐列表 `{limit,items}`（`reviewer` `limit=5`，`owner` `limit=null`，按 `expiresAt` 升序；普通成员返回空列表）。 |
-| GET `/state` | `ids` 为逗号分隔项目 ID，最多 50 个；返回本人互动状态，不返回评分或体验文字。`subscribed` 为当前订阅状态，已归档项目返回 `archivedAt`；`recommendationEligible` 为 `!archivedAt && !isAuthor && (isStaff || subscribed)`；`recommendation` 为本人对当前发布版的 `{projectVersionId,comment,expiresAt?}` 或 `null`，取消订阅后仍返回已有记录供撤回。不会返回他人的推荐草稿。 |
+| GET `/state` | `ids` 为逗号分隔项目 ID，最多 50 个；仅返回可公开访问的项目，含本人互动状态和同次读取的项目总数 `counts.likes`、`counts.subscriptions`（旧版响应可能没有 `counts`），不返回评分或体验文字。`subscribed` 为当前订阅状态，已归档项目返回 `archivedAt`；`recommendationEligible` 为 `!archivedAt && !isAuthor && (isStaff || subscribed)`；`recommendation` 为本人对当前发布版的 `{projectVersionId,comment,expiresAt?}` 或 `null`，取消订阅后仍返回已有记录供撤回。不会返回他人的推荐草稿。 |
 | PUT、DELETE `/likes/:id` | 添加或取消点赞，204。 |
 | PUT、DELETE `/subscriptions/:id` | 添加或取消当前订阅，204；重复操作幂等。普通玩家订阅未归档的他人作品后获得推荐写入资格，取消订阅立即撤销新增／编辑资格，但不删除已有推荐；本人仍可撤回。 |
 | GET `/experience-notes/:id` | 本人版本体验备忘，见 `experienceNotesResponseSchema`；返回当前发布版本（未记录时 `note: null`）、本人已记备忘的历史版本及独立的 `unversionedNote`。 |

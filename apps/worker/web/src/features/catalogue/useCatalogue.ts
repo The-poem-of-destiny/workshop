@@ -1,6 +1,7 @@
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api, type ProjectPeriod, type ProjectSummary } from "../../api";
 import type { HomeLoadState } from "../../shell/useWorkshopHome";
+import { withInteractionCounts } from "../projects/useProjectInteractions";
 import { type CatalogueFilters, useCatalogueFilters } from "./useCatalogueFilters";
 
 const CATALOGUE_PAGE_SIZE = 25;
@@ -16,6 +17,7 @@ export interface CatalogueState extends CatalogueFilters {
   loadedQuery: string;
   queryKey: string;
   projects: ProjectSummary[];
+  updateCounts: (id: string, counts: Pick<ProjectSummary["counts"], "likes" | "subscriptions">) => void;
   setListRetry: Dispatch<SetStateAction<number>>;
   loadMore: () => void;
   nextCursor: string | null;
@@ -95,7 +97,7 @@ export function useCatalogue({
     tags.length === 0 &&
     listRetry === 0;
   const initialHome = defaultQuery ? home : null;
-  const { projects, nextCursor, total, listLoading, loadingMore, loadMoreError, loadedQuery, loadMore } =
+  const { projects, setProjects, nextCursor, total, listLoading, loadingMore, loadMoreError, loadedQuery, loadMore } =
     useCatalogueProjects({
       enabled,
       setError,
@@ -106,6 +108,21 @@ export function useCatalogue({
       filters,
       effectivePeriod,
     });
+  const updateCounts = useCallback<CatalogueState["updateCounts"]>(
+    (id, counts) => {
+      setProjects((previous) => {
+        const index = previous.findIndex((project) => project.id === id);
+        const project = previous[index];
+        if (!project) return previous;
+        const updated = withInteractionCounts(project, counts);
+        if (updated === project) return previous;
+        const next = previous.slice();
+        next[index] = updated;
+        return next;
+      });
+    },
+    [setProjects],
+  );
   const pageTags = [...new Set(projects.flatMap((project) => project.tags))].slice(0, 10);
   return {
     ...filters,
@@ -119,6 +136,7 @@ export function useCatalogue({
     loadedQuery,
     queryKey,
     projects,
+    updateCounts,
     setListRetry,
     loadMore,
     nextCursor,
@@ -249,5 +267,5 @@ function useCatalogueProjects({
       });
   }, [enabled, listLoading, loadedQuery, queryKey, nextCursor, effectivePeriod]);
 
-  return { projects, nextCursor, total, listLoading, loadingMore, loadMoreError, loadedQuery, loadMore };
+  return { projects, setProjects, nextCursor, total, listLoading, loadingMore, loadMoreError, loadedQuery, loadMore };
 }

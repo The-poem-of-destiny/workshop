@@ -37,6 +37,7 @@ import { ProjectRequirements } from "./ProjectRequirements";
 import { ProjectSourcePreview } from "./ProjectSourcePreview";
 import { ProjectVariableUsage } from "./ProjectVariableUsage";
 import { TokenEstimateRailSection } from "./TokenEstimateRailSection";
+import type { ProjectInteractions } from "./useProjectInteractions";
 
 export type InstallState = "notInstalled" | "upToDate" | "updateAvailable" | "localChanged" | "scanIncomplete";
 const installLabels: Record<InstallState, string> = {
@@ -180,6 +181,7 @@ export function ProjectDetail({
   onLogin,
   onError,
   onSubscriptionChange,
+  interactions,
   installState,
   loggedIn,
   currentUser,
@@ -201,6 +203,7 @@ export function ProjectDetail({
   onLogin: () => void;
   onError: (message: string) => void;
   onSubscriptionChange: (projectId: string, subscribed: boolean) => void;
+  interactions: ProjectInteractions;
   installState: InstallState;
   loggedIn: boolean;
   currentUser?: MeResponse["user"] | null;
@@ -476,6 +479,7 @@ export function ProjectDetail({
                 onLogin={onLogin}
                 onError={onError}
                 onSubscriptionChange={onSubscriptionChange}
+                interactions={interactions}
                 onDiscordPrompt={onDiscordPrompt}
               />
               {detail?.publishedVersionId ? (

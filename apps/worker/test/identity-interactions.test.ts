@@ -229,8 +229,19 @@ describe("identity and interactions", () => {
     expect(subscribed.status).toBe(200);
     await expect(subscribed.json()).resolves.toMatchObject({ items: [{ id: "p1" }] });
     expect((await saveNote({ rating: 5, comment: "私密" })).status).toBe(204);
-    await expect((await request("/api/v1/me/state?ids=p1")).json()).resolves.toEqual({
-      items: [{ projectId: "p1", liked: true, subscribed: true, recommendationEligible: false, recommendation: null }],
+    const state = await request("/api/v1/me/state?ids=p1,missing");
+    expect(state.headers.get("cache-control")).toContain("no-store");
+    await expect(state.json()).resolves.toEqual({
+      items: [
+        {
+          projectId: "p1",
+          liked: true,
+          subscribed: true,
+          counts: { likes: 1, subscriptions: 1 },
+          recommendationEligible: false,
+          recommendation: null,
+        },
+      ],
     });
     const publicProject = await SELF.fetch("https://workshop.test/api/v1/projects/p1");
     expect(publicProject.status).toBe(200);
@@ -241,6 +252,8 @@ describe("identity and interactions", () => {
     }
     const listing = await SELF.fetch("https://workshop.test/api/v1/projects");
     expect(await listing.text()).not.toContain("私密");
+    await bindings.DB.prepare("UPDATE projects SET visibility='private' WHERE id='p1'").run();
+    await expect((await request("/api/v1/me/state?ids=p1")).json()).resolves.toEqual({ items: [] });
   });
 
   it("requires an explicit accessible version of the same project and retains existing input limits", async () => {
@@ -433,7 +446,13 @@ describe("identity and interactions", () => {
     ).toBe(rows.length);
     expect(rows.length).toBeLessThanOrEqual(1);
     await expect((await request("/api/v1/me/state?ids=p1")).json()).resolves.toMatchObject({
-      items: [{ subscribed: rows.length === 1, recommendationEligible: rows.length === 1 }],
+      items: [
+        {
+          subscribed: rows.length === 1,
+          counts: { subscriptions: rows.length },
+          recommendationEligible: rows.length === 1,
+        },
+      ],
     });
   });
 });

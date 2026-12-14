@@ -559,11 +559,16 @@ async function checkDetailInteractions(ctx, state) {
       await subscribe.click();
       await page.locator(".detail").getByRole("button", { name: "已订阅", exact: true }).waitFor();
     }
+    const likes = detail.locator("dl > div").filter({ has: page.getByText("点赞", { exact: true }) });
+    const beforeLikes = Number(await likes.locator("dd").textContent());
     const like = page.locator(".detail").getByRole("button", { name: "点赞", exact: true, pressed: false });
     await like.click();
     await page.locator(".detail").getByRole("button", { name: "已点赞", exact: true, pressed: true }).waitFor();
+    await likes.getByText(String(beforeLikes + 1), { exact: true }).waitFor();
+    await card.getByTitle(`点赞 ${beforeLikes + 1}`, { exact: true }).waitFor({ state: "attached" });
     await page.locator(".detail").getByRole("button", { name: "已点赞", exact: true, pressed: true }).click();
     await like.waitFor();
+    await likes.getByText(String(beforeLikes), { exact: true }).waitFor();
     const previewOpener = detail.getByRole("button", { name: "打开内容预览窗口" });
     await previewOpener.click();
     const previewModal = page.locator(".preview-modal");
@@ -651,8 +656,13 @@ async function checkRecommendations(ctx, state) {
         await form.getByRole("button", { name: "推荐当前版本", exact: true }).isDisabled(),
         "unsubscribed UI explains and blocks an ineligible write",
       );
+      const subscriptionsCount = page
+        .locator(".detail dl > div")
+        .filter({ has: page.getByText("订阅", { exact: true }) });
+      const beforeSubscriptions = Number(await subscriptionsCount.locator("dd").textContent());
       await page.locator(".detail").getByRole("button", { name: "订阅", exact: true }).click();
       await page.locator(".detail").getByRole("button", { name: "已订阅", exact: true }).waitFor();
+      await subscriptionsCount.getByText(String(beforeSubscriptions + 1), { exact: true }).waitFor();
       assert(
         await form.getByRole("button", { name: "推荐当前版本", exact: true }).isEnabled(),
         "successful subscribe immediately enables explicit recommendation",
@@ -672,6 +682,7 @@ async function checkRecommendations(ctx, state) {
       );
       await page.locator(".detail").getByRole("button", { name: "已订阅", exact: true }).click();
       await page.locator(".detail").getByRole("button", { name: "订阅", exact: true }).waitFor();
+      await subscriptionsCount.getByText(String(beforeSubscriptions), { exact: true }).waitFor();
       assert(
         (await form.getByRole("button", { name: "更新当前版本推荐", exact: true }).isDisabled()) &&
           (await form.getByRole("textbox", { name: "公开推荐说明（可选）" }).isDisabled()) &&

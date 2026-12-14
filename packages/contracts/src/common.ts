@@ -198,6 +198,12 @@ export const interactionStateItemSchema = z.object({
   projectId: z.string().min(1),
   liked: z.boolean(),
   subscribed: z.boolean(),
+  counts: z
+    .object({
+      likes: z.number().int().nonnegative(),
+      subscriptions: z.number().int().nonnegative(),
+    })
+    .optional(),
   archivedAt: z.string().optional(),
   recommendationEligible: z.boolean(),
   recommendation: z

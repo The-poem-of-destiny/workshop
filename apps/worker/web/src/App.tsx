@@ -1,7 +1,14 @@
 import { PRESET_TAG_GROUPS, type ProjectType } from "@workshop/domain";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
-import { ApiError, api, formatApiErrorMessage, formatUserError, type ProjectSummary } from "./api";
+import {
+  ApiError,
+  api,
+  formatApiErrorMessage,
+  formatUserError,
+  getSessionGeneration,
+  type ProjectSummary,
+} from "./api";
 import { IntroSplash } from "./components/IntroSplash";
 import { TurnstileDialog } from "./components/TurnstileDialog";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
@@ -13,6 +20,7 @@ import type { DiscordPromptTarget } from "./features/policy/DiscordLinkPrompt";
 import { Discovery } from "./features/projects/Discovery";
 import type { DiscoveryPool } from "./features/projects/ProjectCard";
 import { ProjectDetail } from "./features/projects/ProjectDetail";
+import { useProjectInteractions, withInteractionCounts } from "./features/projects/useProjectInteractions";
 import { parseSiteContent } from "./lib/siteContent";
 import { useCatalogueDetailHistory } from "./shell/useCatalogueDetailHistory";
 import { type HomeLoadState, useWorkshopHome } from "./shell/useWorkshopHome";
@@ -83,7 +91,8 @@ function buildDiscoveryPoolById(home: HomeLoadState): Map<string, DiscoveryPool>
   return map;
 }
 
-function useSubscribedProjects(me: unknown, view: string) {
+function useSubscribedProjects(me: unknown, view: string, refresh: (id: string) => Promise<void>) {
+  const session = getSessionGeneration();
   const [subscriptionOverrides, setSubscriptionOverrides] = useState<Record<string, boolean>>({});
   const [subscribedIds, setSubscribedIds] = useState<Set<string>>(() => new Set());
   useEffect(() => {
@@ -113,6 +122,8 @@ function useSubscribedProjects(me: unknown, view: string) {
   }, [view]);
   const onSubscriptionChange = useCallback(
     (projectId: string, subscribed: boolean): void => {
+      if (session !== getSessionGeneration()) return;
+      void refresh(projectId);
       setSubscribedIds((previous) => {
         const next = new Set(previous);
         if (subscribed) next.add(projectId);
@@ -121,7 +132,7 @@ function useSubscribedProjects(me: unknown, view: string) {
       });
       if (view === "subs") setSubscriptionOverrides((previous) => ({ ...previous, [projectId]: subscribed }));
     },
-    [view],
+    [refresh, session, view],
   );
   return { subscriptionOverrides, subscribedIds, onSubscriptionChange };
 }
@@ -274,9 +285,15 @@ export function App() {
     const timer = window.setTimeout(() => setNotice(null), 4500);
     return () => window.clearTimeout(timer);
   }, [notice]);
+  const interactions = useProjectInteractions(
+    me && !isBanned ? selected?.id : undefined,
+    selected?.publishedVersionId,
+    catalogue.updateCounts,
+  );
   const { subscriptionOverrides, subscribedIds, onSubscriptionChange } = useSubscribedProjects(
     isBanned ? null : me,
     view,
+    interactions.refresh,
   );
   const refreshSession = useEffectEvent(() => void refreshMe());
   useEffect(() => {
@@ -523,7 +540,8 @@ export function App() {
           {selected ? (
             <ProjectDetail
               key={`${selected.id}:${me?.id ?? "anonymous"}:${me?.role ?? ""}`}
-              project={selected}
+              project={withInteractionCounts(selected, interactions.interaction?.counts)}
+              interactions={interactions}
               onClose={() => leaveCatalogueDetail()}
               onInstall={install}
               onUpdate={requestUpdate}

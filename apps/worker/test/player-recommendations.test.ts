@@ -205,7 +205,9 @@ it("keeps archived projects interactive and recommendations retractable without 
       },
     ],
   });
-  expect(await state("player-two")).toMatchObject({ items: [{ recommendationEligible: false }] });
+  expect(await state("player-two")).toMatchObject({
+    items: [{ liked: false, subscribed: false, counts: { likes: 1, subscriptions: 1 }, recommendationEligible: false }],
+  });
   expect((await request("player", "v1", "edit")).status).toBe(404);
   expect((await request("player-two", "v1", "new")).status).toBe(404);
   expect((await request("player", "v1", "", "DELETE")).status).toBe(200);
