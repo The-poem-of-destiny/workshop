@@ -259,6 +259,7 @@ async function checkAdminRejects(ctx, state) {
       { times: 1 },
     );
     await rejectConfirm.click();
+    await page.locator(".review-detail-pane").getByRole("alert").filter({ hasText: "提交状态或版本已变化" }).waitFor();
     const retry = page.getByRole("button", { name: "重试", exact: true });
     await retry.waitFor();
     assert(!(await page.getByTestId("review-action-bar").isVisible()), "stale evidence cannot be decided");

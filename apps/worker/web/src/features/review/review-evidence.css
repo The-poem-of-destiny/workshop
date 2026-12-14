@@ -1,4 +1,5 @@
-.review-polling {
+.review-polling,
+.review-decision-conflict {
   margin: 16px 0 0;
   padding: 9px 12px;
   border-left: 2px solid var(--warning);
@@ -6,6 +7,10 @@
   color: var(--warning);
   font-size: var(--fs-compact);
   line-height: 1.55;
+}
+
+.review-decision-conflict {
+  overflow-wrap: anywhere;
 }
 
 .review-toolbar {
