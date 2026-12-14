@@ -7,6 +7,8 @@ interface StateRow {
   archived_at: string | null;
   liked: number;
   subscribed: number;
+  likes_count: number;
+  subscriptions_count: number;
   recommendation_version_id: string | null;
   recommendation_comment: string | null;
   recommendation_expires_at: string | null;
@@ -22,7 +24,7 @@ export async function getInteractionState(
   const placeholders = projectIds.map(() => "?").join(", ");
   const rows = await db
     .prepare(`
-    SELECT p.id AS project_id, p.author_id, p.archived_at,
+    SELECT p.id AS project_id, p.author_id, p.archived_at, p.likes_count, p.subscriptions_count,
       EXISTS (SELECT 1 FROM project_likes l WHERE l.project_id = p.id AND l.user_id = ?) AS liked,
       EXISTS (SELECT 1 FROM project_subscriptions s WHERE s.project_id = p.id AND s.user_id = ?) AS subscribed,
       rec.project_version_id AS recommendation_version_id, rec.comment AS recommendation_comment,
@@ -47,6 +49,7 @@ export async function getInteractionState(
         projectId,
         liked: Boolean(row.liked),
         subscribed: Boolean(row.subscribed),
+        counts: { likes: row.likes_count, subscriptions: row.subscriptions_count },
         ...(row.archived_at !== null ? { archivedAt: row.archived_at } : {}),
         recommendationEligible: row.archived_at === null && !isAuthor && (isStaff || Boolean(row.subscribed)),
         recommendation: row.recommendation_version_id
