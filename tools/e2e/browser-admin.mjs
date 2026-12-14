@@ -75,6 +75,8 @@ async function checkReviewRecheckSelection({ base, browser, observePage, check }
     const task = page.getByRole("dialog", { name: /^审核 · E2E Approve ·/ });
     const baseline = task.locator(".review-baseline");
     const original = await baseline.textContent();
+    const counts = page.getByTestId("review-queue-count");
+    const beforeRecheck = await counts.textContent();
     release.resolve();
     await first.getByText(/排队中/).waitFor();
     assert(await task.getByTestId("review-approve").isEnabled(), "a different submission remains reviewable");
@@ -83,6 +85,8 @@ async function checkReviewRecheckSelection({ base, browser, observePage, check }
     await task.getByRole("button", { name: "重新检查" }).click();
     await baseline.waitFor({ state: "hidden" });
     assert(await task.getByTestId("review-approve").isDisabled(), "the selected recheck blocks approval");
+    assert(await task.getByTestId("review-reject").isDisabled(), "the selected recheck blocks rejection");
+    assert((await counts.textContent()) === beforeRecheck, "rechecks do not remove pending submissions");
     await context.close();
   });
 }
@@ -98,7 +102,10 @@ async function checkAdminApproves(ctx, state) {
     await observePage(page);
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "审核台", exact: true }).click();
+    await page.getByTestId("review-queue-item").filter({ hasText: "E2E Pending" }).click();
+    await page.getByTestId("review-action-bar").waitFor();
     await page.getByRole("searchbox", { name: "搜索当前队列", exact: true }).fill("E2E Approve");
+    await page.getByTestId("review-action-bar").waitFor({ state: "hidden" });
     const item = page.getByTestId("review-queue-item").filter({ hasText: "E2E Approve" }).first();
     await item.waitFor({ state: "visible", timeout: 15_000 });
     await item.focus();
@@ -120,6 +127,8 @@ async function checkAdminApproves(ctx, state) {
     );
     await screenshot(page, "review-detail");
     await task.getByTestId("review-approve").click();
+    const confirmation = page.getByRole("dialog", { name: /确认.*批准/ });
+    await confirmation.getByText(/E2E Approve.*第 1 版/).waitFor();
     await page.locator(".review-reason textarea").fill("e2e approval reason");
     const [review] = await Promise.all([
       page.waitForResponse((response) => {
@@ -152,7 +161,7 @@ async function checkAdminRejects(ctx, state) {
   const { base, browser, observePage, api, check } = ctx;
   const { pendingId } = state;
 
-  await check("browser admin queue rejects without reason", async () => {
+  await check("browser rejection requires a reason and recovers after a conflict", async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.owner);
     const page = await context.newPage();
@@ -173,6 +182,29 @@ async function checkAdminRejects(ctx, state) {
     );
     await page.locator(".review-reason textarea").fill("e2e rejection reason");
     assert(await rejectConfirm.isEnabled(), "reject reason enables confirmation");
+
+    // Lose the first evidence reload after a conflict. A retry must not silently resubmit.
+    await page.route(
+      "**/api/v1/admin/submissions/*/review",
+      (route) => route.fulfill({ status: 409, json: { error: { code: "conflict" } } }),
+      { times: 1 },
+    );
+    await page.route(
+      "**/api/v1/admin/submissions/*",
+      (route) => route.fulfill({ status: 503, json: { error: { code: "unavailable" } } }),
+      { times: 1 },
+    );
+    await rejectConfirm.click();
+    const retry = page.getByRole("button", { name: "重试", exact: true });
+    await retry.waitFor();
+    assert(!(await page.getByTestId("review-action-bar").isVisible()), "stale evidence cannot be decided");
+    await retry.click();
+    await task.getByTestId("review-reject").click();
+    assert(
+      (await page.locator(".review-reason textarea").inputValue()) === "e2e rejection reason",
+      "the same submission and decision recover the draft reason",
+    );
+
     const [review] = await Promise.all([
       page.waitForResponse((response) => {
         const url = new URL(response.url());

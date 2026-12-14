@@ -49,5 +49,5 @@ export function useReviewDetailCache() {
     inflight.current.set(id, request);
     return request;
   }
-  return { cache, inflight, loadDetail, invalidateDetail, sessionGeneration };
+  return { cache, inflight, loadDetail, invalidateDetail, clearCache };
 }

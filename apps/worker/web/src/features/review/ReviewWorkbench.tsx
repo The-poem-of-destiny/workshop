@@ -159,7 +159,7 @@ export function ReviewWorkbench({
             void refresh();
             void loadMyRecs();
           }}
-          disabled={loadingQueue}
+          disabled={loadingQueue || busy}
         >
           {loadingQueue ? "刷新中..." : "刷新队列"}
         </button>
@@ -226,7 +226,7 @@ export function ReviewWorkbench({
               <button
                 className="review-button review-button-secondary"
                 type="button"
-                disabled={busy || checking}
+                disabled={busy || checking || loadingQueue}
                 title="主动重检可选；未运行也可依据冻结内容作人工决定"
                 onClick={() => void recheck()}
               >
@@ -245,7 +245,7 @@ export function ReviewWorkbench({
           footer={
             <ReviewTaskActions
               clearSelection={clearSelection}
-              busy={busy}
+              busy={busy || loadingQueue}
               checking={checking}
               position={position}
               total={visibleItems.length}
@@ -273,6 +273,7 @@ export function ReviewWorkbench({
       </div>
 
       <ReviewDecisionDialog
+        detail={detail}
         decision={decision}
         manualApproval={manualApproval}
         busy={busy}

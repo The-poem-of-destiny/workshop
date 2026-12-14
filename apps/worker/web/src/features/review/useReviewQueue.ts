@@ -1,8 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { AdminSubmissionListItem, AdminSubmissionListResponse } from "../../api";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { AdminSubmissionDetail, AdminSubmissionListItem, AdminSubmissionListResponse } from "../../api";
 import { api, formatUserError, getSessionGeneration, subscribeSessionChange } from "../../api";
 import { useReviewPolling } from "./useReviewPolling";
 import { useReviewSelection } from "./useReviewSelection";
+
+type QueueCheckStatus = AdminSubmissionListItem["checkStatus"];
+
+const knownCheckStatuses: readonly QueueCheckStatus[] = ["queued", "running", "done", "needs_human", "failed"];
+
+/** The detail DTO widens the check status to a string; map it back onto the queue contract. */
+function toQueueCheckStatus(value: string): QueueCheckStatus | null {
+  return knownCheckStatuses.find((status) => status === value) ?? null;
+}
 
 function filterQueueItems(items: AdminSubmissionListItem[], query: string): AdminSubmissionListItem[] {
   const normalized = query.trim().toLocaleLowerCase();
@@ -43,10 +52,31 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
   const loadMoreGeneration = useRef(0);
   const loadingMoreRef = useRef(false);
 
+  function syncRow({ submission }: AdminSubmissionDetail) {
+    const gate = submission.routeGate ?? submission.clientGate;
+    const status = toQueueCheckStatus(submission.checkStatus);
+    setItems((previous) =>
+      previous.map((item) =>
+        item.id === submission.id ? { ...item, gate, checkStatus: status ?? item.checkStatus } : item,
+      ),
+    );
+  }
+
   const visibleItems = useMemo(() => filterQueueItems(items, query), [items, query]);
-  const selection = useReviewSelection({ items, visibleItems, setPolling, onError });
+  const selection = useReviewSelection({
+    syncRow,
+    onResolved: () => void refresh(),
+    items,
+    visibleItems,
+    setPolling,
+    onError,
+  });
   const { selectedRef, clearSelection, select, selectedId, setDetail, setDiff, invalidateDetail } = selection;
   const position = selectedId ? visibleItems.findIndex((item) => item.id === selectedId) + 1 : 0;
+  const clearHiddenSelection = useEffectEvent(clearSelection);
+  useLayoutEffect(() => {
+    if (selectedId && position === 0) clearHiddenSelection();
+  }, [selectedId, position]);
   useEffect(
     () =>
       subscribeSessionChange(() => {
@@ -77,7 +107,11 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
       setItems(result.items);
       setCounts(result.counts);
       setNextCursor(result.nextCursor);
-      if (selectedRef.current && !result.items.some((item) => item.id === selectedRef.current)) clearSelection();
+      // A fresh queue can reflect another reviewer's recheck, even for prefetched rows.
+      selection.clearCache();
+      const current = selectedRef.current;
+      if (current && result.items.some((item) => item.id === current)) void select(current);
+      else if (current) clearSelection();
     } catch (value) {
       if (generation !== queueGeneration.current || sessionGeneration !== getSessionGeneration()) return;
       const message = formatUserError(value);
@@ -128,8 +162,8 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
     setDetail,
     setDiff,
     invalidateDetail,
-    setItems,
-    setCounts,
+    syncRow,
+    clearSelection,
     setPolling,
     refresh,
     onError,

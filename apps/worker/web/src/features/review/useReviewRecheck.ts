@@ -12,10 +12,10 @@ function toQueueCheckStatus(value: string): QueueCheckStatus | null {
 }
 type ReviewRecheckOptions = Pick<
   ReturnType<typeof useReviewQueue>,
+  | "detail"
   | "selectedId"
   | "selectedRef"
   | "setBusy"
-  | "setCounts"
   | "invalidateDetail"
   | "setDetail"
   | "setDiff"
@@ -23,10 +23,10 @@ type ReviewRecheckOptions = Pick<
   | "setPolling"
 > & { onError: (message: string) => void; onNotice: (message: string) => void };
 export function useReviewRecheck({
+  detail,
   selectedId,
   selectedRef,
   setBusy,
-  setCounts,
   invalidateDetail,
   setDetail,
   setDiff,
@@ -44,20 +44,37 @@ export function useReviewRecheck({
     try {
       const result = await api.adminRecheck(currentId);
       if (sessionGeneration !== getSessionGeneration()) return;
-      setCounts((previous) =>
-        previous
-          ? { ...previous, pending: Math.max(0, previous.pending - 1), checking: previous.checking + 1 }
-          : previous,
-      );
+      // Submission counts track review decisions, not the independent checker lifecycle.
       invalidateDetail(currentId);
       const nextStatus: QueueCheckStatus = toQueueCheckStatus(result.status) ?? "queued";
       setItems((previous) =>
-        previous.map((item) => (item.id === currentId ? { ...item, checkStatus: nextStatus } : item)),
+        previous.map((item) =>
+          item.id === currentId
+            ? { ...item, gate: detail?.submission.clientGate ?? null, checkStatus: nextStatus }
+            : item,
+        ),
       );
       if (selectedRef.current !== currentId) return;
       setDiff(null);
       setDetail((previous) =>
-        previous ? { ...previous, submission: { ...previous.submission, checkStatus: nextStatus } } : previous,
+        previous
+          ? {
+              ...previous,
+              submission: {
+                ...previous.submission,
+                checkStatus: nextStatus,
+                routeGate: null,
+                checkReport: null,
+                checkReportHash: null,
+                checkError: null,
+                checkAttempts: 0,
+                reportCleanedAt: null,
+                durationMs: null,
+                checkedAt: null,
+                checkerVersion: null,
+              },
+            }
+          : previous,
       );
       setPolling(true);
       onNotice("已重新排队检查，完成后会自动刷新当前提交。");

@@ -18,11 +18,12 @@ type ReviewDecisionOptions = Pick<
   | "setDiff"
   | "setCounts"
   | "advance"
-  | "reloadSelection"
+  | "select"
+  | "retryDecision"
+  | "position"
+  | "loadingQueue"
   | "setItems"
   | "selectedRef"
-  | "clearSelection"
-  | "refresh"
   | "setDetail"
   | "setPolling"
 > & { onError: (message: string) => void; onNotice: (message: string) => void };
@@ -38,11 +39,12 @@ export function useReviewDecision({
   setDiff,
   setCounts,
   advance,
-  reloadSelection,
+  select,
+  retryDecision,
+  position,
+  loadingQueue,
   setItems,
   selectedRef,
-  clearSelection,
-  refresh,
   setDetail,
   setPolling,
   onError,
@@ -68,18 +70,23 @@ export function useReviewDecision({
       detail?.submission.clientGate === "block");
   const blockingFindings = (report?.findings ?? []).filter(isBlockingFinding);
   const trimmedReason = reason.trim();
+  const canDecide = !loadingQueue && !checking && position > 0 && detail?.submission.status === "pending";
   const confirmDisabled =
-    decision === "reject"
+    !canDecide ||
+    (decision === "reject"
       ? trimmedReason.length === 0
       : decision === "approve" && manualApproval
         ? trimmedReason.length < 8
-        : false;
+        : false);
   function openDecision(kind: "approve" | "reject"): void {
-    setReason("");
+    if (!canDecide) return;
+    const retry = retryDecision.current;
+    setReason(retry?.kind === kind && retry.versionId === detail.version.id ? retry.reason : "");
+    retryDecision.current = null;
     setDecision(kind);
   }
   async function submitDecision(): Promise<void> {
-    if (!decision || !detail || !selectedId) return;
+    if (!canDecide || !decision || !detail || !selectedId) return;
     const currentDecision = decision;
     const currentId = selectedId;
     const sessionGeneration = getSessionGeneration();
@@ -117,15 +124,11 @@ export function useReviewDecision({
     } catch (value) {
       if (sessionGeneration !== getSessionGeneration()) return;
       if (value instanceof ApiError && value.status === 409) {
-        setDecision(null);
-        setReason("");
-        onError("提交状态或版本已变化，已重新加载这条提交，请核对后再次决定。");
-        const next = await reloadSelection(currentId);
-        if (next && next.submission.status !== "pending") {
-          setItems((previous) => previous.filter((item) => item.id !== currentId));
-          if (selectedRef.current === currentId) clearSelection();
-          void refresh();
-        }
+        if (selectedRef.current !== currentId) return;
+        retryDecision.current = { kind: currentDecision, versionId: detail.version.id, reason };
+        invalidateDetail(currentId);
+        onError("提交状态或版本已变化，请重新核对内容后再决定。");
+        await select(currentId);
       } else {
         onError(formatUserError(value));
       }
@@ -135,10 +138,10 @@ export function useReviewDecision({
   }
 
   const recheck = useReviewRecheck({
+    detail,
     selectedId,
     selectedRef,
     setBusy,
-    setCounts,
     invalidateDetail,
     setDiff,
     setDetail,
