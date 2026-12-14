@@ -7,6 +7,7 @@ import {
   serializeAuditDetail,
 } from "@workshop/contracts";
 import { parseIncludedTypes } from "./authoring-model.js";
+import { literalLikePattern } from "./literal-like-pattern.js";
 
 export function parseJson(value: string | null): unknown {
   if (value === null) return null;
@@ -81,8 +82,10 @@ export async function listAdminProjects(
     bindings.push(filters.projectType);
   }
   if (filters.search) {
-    where.push("(v.title LIKE ? OR v.description LIKE ? OR u.global_name LIKE ? OR u.username LIKE ?)");
-    const pattern = `%${filters.search}%`;
+    where.push(
+      "(v.title LIKE ? ESCAPE '\\' OR v.description LIKE ? ESCAPE '\\' OR u.global_name LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\')",
+    );
+    const pattern = literalLikePattern(filters.search);
     bindings.push(pattern, pattern, pattern, pattern);
   }
   const result = await db

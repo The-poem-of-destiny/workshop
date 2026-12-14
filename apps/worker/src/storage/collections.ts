@@ -16,6 +16,7 @@ import {
   serializeAuditDetail,
 } from "@workshop/contracts";
 import { COLLECTION_LIMITS, discordAvatarUrl, validateCollectionMetadata } from "@workshop/domain";
+import { literalLikePattern } from "./literal-like-pattern.js";
 
 const PUBLIC_PROJECT_SQL = `
   p.visibility = 'public'
@@ -530,10 +531,6 @@ export async function getPublicAuthorProfile(db: D1Database, authorId: string): 
   });
 }
 
-function escapeLike(input: string): string {
-  return input.replace(/[\\%_]/g, (ch) => `\\${ch}`);
-}
-
 function encodeCollectionCursor(updatedAt: string, id: string): string {
   return btoa(JSON.stringify({ u: updatedAt, i: id }))
     .replaceAll("+", "-")
@@ -572,7 +569,7 @@ export async function listPublicCollections(
 
   const search = query.search?.trim();
   if (search) {
-    const pattern = `%${escapeLike(search)}%`;
+    const pattern = literalLikePattern(search);
     where.push(
       "(c.title LIKE ? ESCAPE '\\' OR c.description LIKE ? ESCAPE '\\' OR COALESCE(u.global_name, u.username) LIKE ? ESCAPE '\\')",
     );
