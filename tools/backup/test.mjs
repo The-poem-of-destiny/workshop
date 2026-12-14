@@ -93,6 +93,32 @@ try {
   const cliMissingArgs = spawnSync(process.execPath, [relScript], { encoding: "utf8" });
   assert.equal(cliMissingArgs.status, 2);
 
+  // A mirrored object alone is not proof of integrity. Missing and coercible metadata must fail.
+  const [worldbook, cover] = validAssets;
+  for (const [field, value] of [
+    ["sha256", undefined],
+    ["sha256", ""],
+    ["sha256", "g".repeat(64)],
+    ["sha256", [wbSha]],
+    ["bytes", undefined],
+    ["bytes", null],
+    ["bytes", -1],
+    ["bytes", 1.5],
+    ["bytes", String(wbBody.length)],
+  ]) {
+    await writeFile(join(tables, "assets.json"), JSON.stringify([{ ...worldbook, [field]: value }, cover]));
+    const report = verifyBackup(tables, r2);
+    assert.equal(report.ok, false, `accepted ${field}: ${JSON.stringify(value)}`);
+    assert.deepEqual(report.failures, [{ kind: "invalid_asset_metadata", key: worldbook.r2_key, field }]);
+  }
+
+  // A zero-byte mirror with a valid, uppercase digest is still verifiable.
+  await writeFile(join(r2, worldbook.r2_key), "");
+  const emptySha = createHash("sha256").digest("hex").toUpperCase();
+  await writeFile(join(tables, "assets.json"), JSON.stringify([{ ...worldbook, bytes: 0, sha256: emptySha }, cover]));
+  assert.equal(verifyBackup(tables, r2).ok, true);
+  await writeFile(join(tables, "assets.json"), JSON.stringify(validAssets));
+
   // Basename root fallback must NOT mask a missing nested object key.
   await unlink(join(r2, "projects/p1/worldbook.json"));
   await writeFile(join(r2, "worldbook.json"), wbBody);
@@ -107,6 +133,7 @@ try {
   const corrupt = verifyBackup(tables, r2);
   assert.equal(corrupt.ok, false);
   assert.ok(corrupt.failures.some((item) => item.kind === "sha256"));
+  assert.ok(corrupt.failures.some((item) => item.kind === "bytes"));
   const cliFail = spawnSync(process.execPath, [verifyScript, "--tables", tables, "--r2", r2], { encoding: "utf8" });
   assert.equal(cliFail.status, 1);
   assert.equal(JSON.parse(cliFail.stdout).ok, false);
