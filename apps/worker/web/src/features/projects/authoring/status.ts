@@ -1,4 +1,4 @@
-import type { AuthorSubmission } from "../../../api";
+import type { AuthorProject, AuthorSubmission } from "../../../api";
 
 export const SUBMISSION_STATUS_LABELS: Record<AuthorSubmission["status"], string> = {
   pending: "待审核",
@@ -35,4 +35,20 @@ export function formatDateTime(value: string | null | undefined): string {
     minute: "2-digit",
     hour12: false,
   });
+}
+
+export function replacementWarning(entry: AuthorProject, versionLabel: string): string | null {
+  const { latestSubmission: previous, workingVersionId, project } = entry;
+  if (
+    !workingVersionId ||
+    !previous ||
+    previous.versionId === workingVersionId ||
+    (previous.status !== "pending" && previous.status !== "checking")
+  )
+    return null;
+
+  const draft = versionLabel.trim() ? `草稿「${versionLabel.trim()}」` : "当前草稿";
+  const publicNote =
+    project.publishedVersionId && project.visibility === "public" ? "新版本通过审核前，读者仍会看到当前公开版本。" : "";
+  return `提交后，${draft}将替换 ${formatDateTime(previous.submittedAt)} 提交的待审版本，原版本将停止审核。${publicNote}`;
 }

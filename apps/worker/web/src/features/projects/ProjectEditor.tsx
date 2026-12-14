@@ -3,17 +3,19 @@ import {
   extractWorldbookEntryTokenSummaries,
   type WorldbookEntryTokenSummary,
 } from "@workshop/domain";
-import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, type AuthorCollection, type AuthorProject, type AuthorSubmission, api } from "../../api";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { useSavedEntries } from "./authoring/CurrentVersionEntries";
 import { runLocalCheck } from "./authoring/checker";
-import { ProjectDangerZone } from "./authoring/ProjectDangerZone";
+import { ProjectDangerZone, type VisibilityRecovery } from "./authoring/ProjectDangerZone";
 import { ProjectDraftMetadata } from "./authoring/ProjectDraftMetadata";
 import { ProjectFilesSection } from "./authoring/ProjectFilesSection";
 import { ProjectSubmissionReview } from "./authoring/ProjectSubmissionReview";
 import { ProjectVisualsSection } from "./authoring/ProjectVisualsSection";
+import { ProjectStatusBanner } from "./authoring/StatusBanner";
 import { SubmissionHistory } from "./authoring/SubmissionHistory";
+import { replacementWarning } from "./authoring/status";
 import { useDraftAssetSelection } from "./authoring/useDraftAssetSelection";
 import { useDraftCoverAndHistory } from "./authoring/useDraftCoverAndHistory";
 import { useDraftMetadataActions } from "./authoring/useDraftMetadataActions";
@@ -38,7 +40,9 @@ export function ProjectEditor({
   communityInviteUrl,
   entry,
   collections = [],
-  statusBanner,
+  onWithdrawAndEdit,
+  onWithdrawOnly,
+  visibilityRecovery,
   versionBusy = false,
   onNewVersion,
   onRefresh,
@@ -50,7 +54,9 @@ export function ProjectEditor({
   communityInviteUrl?: string | null;
   entry: AuthorProject;
   collections?: AuthorCollection[];
-  statusBanner?: ReactNode;
+  onWithdrawAndEdit?: () => void;
+  onWithdrawOnly?: () => void;
+  visibilityRecovery: VisibilityRecovery;
   versionBusy?: boolean;
   onNewVersion?: () => void;
   onRefresh: () => Promise<void>;
@@ -63,6 +69,7 @@ export function ProjectEditor({
   const [workingVersionId, setWorkingVersionId] = useState(entry.workingVersionId);
   const [rowVersion, setRowVersion] = useState(entry.rowVersion);
   const [busy, setBusy] = useState(false);
+  const [visibilityOpen, setVisibilityOpen] = useState(false);
   const [confirm, setConfirm] = useState<null | { kind: "warn" | "block" | "missing" | "pass" }>(null);
   const [pendingWithdraw, setPendingWithdraw] = useState<AuthorSubmission | null>(null);
   const [membershipDirty, setMembershipDirty] = useState(false);
@@ -277,7 +284,15 @@ export function ProjectEditor({
 
       <div ref={scrollBodyRef} className="task-workspace-body">
         {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
-        {statusBanner}
+        <ProjectStatusBanner
+          entry={entry}
+          busy={busy || versionBusy}
+          canAuthor={canAuthor}
+          visibilityStale={visibilityRecovery.stale}
+          onPublish={() => setVisibilityOpen(true)}
+          onWithdrawAndEdit={onWithdrawAndEdit}
+          onWithdrawOnly={onWithdrawOnly}
+        />
         <div className="panel editor">
           <ProjectDraftMetadata
             form={form}
@@ -356,6 +371,9 @@ export function ProjectEditor({
             collections={collections}
             rowVersion={rowVersion}
             busy={busy}
+            visibilityRecovery={visibilityRecovery}
+            visibilityOpen={visibilityOpen}
+            setVisibilityOpen={setVisibilityOpen}
             submissions={
               withdrawn ? submissions.map((item) => (item.id === withdrawn.id ? withdrawn : item)) : submissions
             }
@@ -389,6 +407,7 @@ export function ProjectEditor({
           frozen={readOnly}
           hasWorkingVersion={Boolean(workingVersionId)}
           submitNotice={submitNotice}
+          replacementWarning={confirm ? replacementWarning(entry, form.versionLabel) : null}
           confirm={confirm}
           onSave={() => void save()}
           onCreateFirstVersion={() => void createFirstVersion()}
@@ -448,6 +467,9 @@ function ProjectManagementSections({
   collections,
   rowVersion,
   busy,
+  visibilityRecovery,
+  visibilityOpen,
+  setVisibilityOpen,
   submissions,
   submissionError,
   setBusy,
@@ -462,6 +484,9 @@ function ProjectManagementSections({
   collections: AuthorCollection[];
   rowVersion: number;
   busy: boolean;
+  visibilityRecovery: VisibilityRecovery;
+  visibilityOpen: boolean;
+  setVisibilityOpen: (open: boolean) => void;
   submissions: AuthorSubmission[];
   submissionError: string | null;
   setBusy: (busy: boolean) => void;
@@ -497,6 +522,9 @@ function ProjectManagementSections({
 
       <div id="editor-sec-danger">
         <ProjectDangerZone
+          visibilityRecovery={visibilityRecovery}
+          visibilityOpen={visibilityOpen}
+          setVisibilityOpen={setVisibilityOpen}
           canAuthor={canAuthor}
           entry={entry}
           rowVersion={rowVersion}

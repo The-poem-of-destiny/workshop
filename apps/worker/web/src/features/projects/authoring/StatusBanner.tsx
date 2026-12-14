@@ -4,8 +4,6 @@ import { CHECK_STATUS_LABELS, formatDateTime, SUBMISSION_STATUS_LABELS } from ".
 function approvalDetail(entry: AuthorProject, publishedWorking: boolean, canAuthor: boolean) {
   let visibility = "这个版本尚未公开。";
   if (publishedWorking && entry.project.visibility === "public") visibility = "这个版本已公开展示。";
-  else if (publishedWorking && canAuthor)
-    visibility = "作品尚未公开。如需公开，请在下方「项目可见性与危险操作」中选择「恢复公开展示」。";
   return visibility + (canAuthor ? "继续修改请新建版本。" : "加入社区服务器后可新建版本继续修改。");
 }
 
@@ -19,19 +17,21 @@ function reviewDetail(submission: AuthorSubmission, canAuthor: boolean) {
   );
 }
 
-/** Banner for the selected project's latest submission, with withdraw & new-version actions when locked. */
+/** Banner for the selected project's latest submission, with withdrawal or publication when eligible. */
 export function ProjectStatusBanner({
   entry,
   busy,
   canAuthor = true,
-  onNewVersion,
+  visibilityStale,
+  onPublish,
   onWithdrawAndEdit,
   onWithdrawOnly,
 }: {
   entry: AuthorProject;
   busy: boolean;
   canAuthor?: boolean;
-  onNewVersion?: () => void;
+  visibilityStale: boolean;
+  onPublish: () => void;
   onWithdrawAndEdit?: () => void;
   onWithdrawOnly?: () => void;
 }) {
@@ -64,11 +64,6 @@ export function ProjectStatusBanner({
               : "当前版本已发布，加入社区服务器后可新建版本继续修改。"}
           </p>
         </div>
-        {canAuthor && onNewVersion ? (
-          <button type="button" className="workspace-primary" onClick={onNewVersion} disabled={busy}>
-            新建版本
-          </button>
-        ) : null}
       </div>
     );
   }
@@ -116,9 +111,9 @@ export function ProjectStatusBanner({
             仅撤回审核
           </button>
         ) : null}
-        {frozen && !underReview && canAuthor && onNewVersion ? (
-          <button type="button" className="workspace-primary" onClick={onNewVersion} disabled={busy}>
-            新建版本
+        {approved && publishedWorking && canAuthor && entry.project.visibility === "private" ? (
+          <button type="button" className="workspace-primary" onClick={onPublish} disabled={busy}>
+            {visibilityStale ? "刷新项目" : "公开展示"}
           </button>
         ) : null}
       </div>

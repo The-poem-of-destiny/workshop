@@ -21,6 +21,7 @@ export function ProjectSubmissionReview({
   frozen,
   hasWorkingVersion,
   submitNotice,
+  replacementWarning,
   confirm,
   onSave,
   onCreateFirstVersion,
@@ -46,6 +47,7 @@ export function ProjectSubmissionReview({
   frozen: boolean;
   hasWorkingVersion: boolean;
   submitNotice: string | null;
+  replacementWarning: string | null;
   confirm: { kind: "warn" | "block" | "missing" | "pass" } | null;
   onSave: () => void;
   onCreateFirstVersion: () => void;
@@ -156,15 +158,31 @@ export function ProjectSubmissionReview({
               : "确认提交审核"
         }
         description={
-          confirm?.kind === "block"
-            ? "建议先按检查报告修改后再提交；若确有特殊原因，也可继续提交由审核员人工复核。"
-            : confirm?.kind === "warn"
-              ? "以下提示不会阻止提交，确认无误后即可送审："
-              : confirm?.kind === "pass"
-                ? "所选文件已通过本地预检。提交后当前版本将冻结，修改需新建版本。"
-                : "本次未重新选择文件执行本地预检，提交后将由服务器与审核员复核。"
+          <>
+            {replacementWarning ? (
+              <>
+                <strong className="[overflow-wrap:anywhere]">{replacementWarning}</strong>
+                <br />
+              </>
+            ) : null}
+            {confirm?.kind === "block"
+              ? "建议先按检查报告修改后再提交；若确有特殊原因，也可继续提交由审核员人工复核。"
+              : confirm?.kind === "warn"
+                ? "以下提示不会阻止提交，确认无误后即可送审："
+                : confirm?.kind === "pass"
+                  ? "所选文件已通过本地预检。提交后当前版本将冻结，修改需新建版本。"
+                  : "本次未重新选择文件执行本地预检，提交后将由服务器与审核员复核。"}
+          </>
         }
-        confirmLabel={confirm?.kind === "warn" ? "确认并提交" : confirm?.kind === "block" ? "继续提交" : "提交审核"}
+        confirmLabel={
+          replacementWarning
+            ? "替换并送审"
+            : confirm?.kind === "warn"
+              ? "确认并提交"
+              : confirm?.kind === "block"
+                ? "继续提交"
+                : "提交审核"
+        }
         confirmDisabled={!canSubmit}
         busy={busy}
         onConfirm={onConfirm}

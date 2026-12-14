@@ -187,6 +187,7 @@ body:has(.author-task) .confirm-dialog-actions {
   }
 }
 
+.confirm-dialog .visibility-error,
 .confirm-dialog .withdrawal-error {
   padding: 10px 12px;
   border-radius: 8px;
