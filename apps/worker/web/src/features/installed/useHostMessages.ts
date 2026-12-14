@@ -61,11 +61,11 @@ export function useHostMessages({
       new URLSearchParams(location.search).get("hostToolbar") !== "1"
     )
       return;
-    const narrow = window.matchMedia("(max-width: 768px)");
-    const sync = () => window.parent.postMessage({ type: "cw:toolbar-space", reserved: narrow.matches }, hostOrigin);
+    const flush = window.matchMedia("(max-width: 768px), (pointer: coarse)");
+    const sync = () => window.parent.postMessage({ type: "cw:toolbar-space", reserved: flush.matches }, hostOrigin);
     sync();
-    narrow.addEventListener("change", sync);
-    return () => narrow.removeEventListener("change", sync);
+    flush.addEventListener("change", sync);
+    return () => flush.removeEventListener("change", sync);
   }, [embedded, hostOrigin]);
   useEffect(() => {
     if (!embedded || !hostOrigin || hasContext) return;

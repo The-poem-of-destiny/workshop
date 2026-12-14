@@ -242,9 +242,10 @@ function showOverlay() {
   }
   closeOverlay();
   const previousFocus = hostDocument.activeElement;
+  const flush = host.matchMedia("(max-width: 768px), (pointer: coarse)");
   const applyResponsiveShell = (overlayEl: HTMLElement | undefined, cardEl: HTMLElement | undefined) => {
     if (!overlayEl || !cardEl) return;
-    const narrow = host.innerWidth <= 768;
+    const narrow = flush.matches;
     overlayEl.style.padding = narrow ? "0" : "12px";
     cardEl.style.width = narrow ? "100vw" : "min(1720px, calc(100vw - 24px))";
     cardEl.style.height = narrow ? "100dvh" : "100%";
@@ -344,7 +345,7 @@ function showOverlay() {
   // put the bar after the iframe so even an older page stays usable.
   let reserved: boolean | null = null;
   const placeToolbar = () => {
-    const bottom = reserved === null && host.innerWidth <= 768;
+    const bottom = reserved === null && flush.matches;
     $bar.css({
       position: reserved ? "absolute" : "static",
       order: bottom ? "1" : "0",
@@ -383,10 +384,12 @@ function showOverlay() {
     event.preventDefault();
     if (!event.repeat) close();
   };
+  flush.addEventListener("change", onResize);
   host.addEventListener("resize", onResize);
   host.addEventListener("keydown", onKeyDown, true);
   cleanupOverlayListeners = () => {
     closeGuard?.dispose();
+    flush.removeEventListener("change", onResize);
     host.removeEventListener("resize", onResize);
     host.removeEventListener("keydown", onKeyDown, true);
     if (previousFocus?.isConnected && "focus" in previousFocus) (previousFocus as HTMLElement).focus();
