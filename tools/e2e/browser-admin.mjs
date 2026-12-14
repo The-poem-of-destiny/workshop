@@ -46,6 +46,47 @@ async function checkOwnerAdminTools(ctx) {
   });
 }
 
+async function checkReviewRecheckSelection({ base, browser, observePage, check }) {
+  await check("browser recheck only updates evidence for the selected submission", async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.owner);
+    const page = await context.newPage();
+    await observePage(page);
+    // Hold the recheck response without modifying submissions used by the later decision checks.
+    const path = "**/api/v1/admin/submissions/*/recheck";
+    const release = Promise.withResolvers();
+    await page.route(path, async (route) => {
+      await release.promise;
+      await route.fulfill({ json: { ok: true, status: "queued" } });
+    });
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "审核台", exact: true }).click();
+    const queue = page.getByTestId("review-queue-item");
+    const first = queue.filter({ hasText: "E2E Pending" });
+    await first.click();
+    await Promise.all([
+      page.waitForRequest(path),
+      page
+        .getByRole("dialog", { name: /^审核 · E2E Pending ·/ })
+        .getByRole("button", { name: "重新检查" })
+        .click(),
+    ]);
+    await queue.filter({ hasText: "E2E Approve" }).click();
+    const task = page.getByRole("dialog", { name: /^审核 · E2E Approve ·/ });
+    const baseline = task.locator(".review-baseline");
+    const original = await baseline.textContent();
+    release.resolve();
+    await first.getByText(/排队中/).waitFor();
+    assert(await task.getByTestId("review-approve").isEnabled(), "a different submission remains reviewable");
+    assert((await baseline.textContent()) === original, "a different submission retains its comparison");
+
+    await task.getByRole("button", { name: "重新检查" }).click();
+    await baseline.waitFor({ state: "hidden" });
+    assert(await task.getByTestId("review-approve").isDisabled(), "the selected recheck blocks approval");
+    await context.close();
+  });
+}
+
 async function checkAdminApproves(ctx, state) {
   const { base, browser, observePage, api, screenshot, check } = ctx;
   const { approveProjectId } = state;
@@ -162,6 +203,7 @@ async function checkAdminRejects(ctx, state) {
 
 export async function runAdminReviewChecks(ctx, state) {
   await checkOwnerAdminTools(ctx);
+  await checkReviewRecheckSelection(ctx);
   await checkAdminApproves(ctx, state);
   await checkAdminRejects(ctx, state);
 }

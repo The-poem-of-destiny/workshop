@@ -12,10 +12,19 @@ function toQueueCheckStatus(value: string): QueueCheckStatus | null {
 }
 type ReviewRecheckOptions = Pick<
   ReturnType<typeof useReviewQueue>,
-  "selectedId" | "setBusy" | "setCounts" | "invalidateDetail" | "setDetail" | "setDiff" | "setItems" | "setPolling"
+  | "selectedId"
+  | "selectedRef"
+  | "setBusy"
+  | "setCounts"
+  | "invalidateDetail"
+  | "setDetail"
+  | "setDiff"
+  | "setItems"
+  | "setPolling"
 > & { onError: (message: string) => void; onNotice: (message: string) => void };
 export function useReviewRecheck({
   selectedId,
+  selectedRef,
   setBusy,
   setCounts,
   invalidateDetail,
@@ -41,18 +50,19 @@ export function useReviewRecheck({
           : previous,
       );
       invalidateDetail(currentId);
-      setDiff(null);
       const nextStatus: QueueCheckStatus = toQueueCheckStatus(result.status) ?? "queued";
-      setDetail((previous) =>
-        previous ? { ...previous, submission: { ...previous.submission, checkStatus: nextStatus } } : previous,
-      );
       setItems((previous) =>
         previous.map((item) => (item.id === currentId ? { ...item, checkStatus: nextStatus } : item)),
+      );
+      if (selectedRef.current !== currentId) return;
+      setDiff(null);
+      setDetail((previous) =>
+        previous ? { ...previous, submission: { ...previous.submission, checkStatus: nextStatus } } : previous,
       );
       setPolling(true);
       onNotice("已重新排队检查，完成后会自动刷新当前提交。");
     } catch (value) {
-      if (sessionGeneration !== getSessionGeneration()) return;
+      if (sessionGeneration !== getSessionGeneration() || selectedRef.current !== currentId) return;
       onError(formatUserError(value));
     } finally {
       setBusy(false);
