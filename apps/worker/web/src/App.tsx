@@ -338,7 +338,6 @@ export function App() {
 
   const installedAvailable = embedded || Boolean(context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
-  const showDesktopSidebar = view === "browse";
   const openProjectDetail = useCallback((project: ProjectSummary | null) => {
     if (project) {
       savedScrollYRef.current = window.scrollY;
@@ -417,7 +416,7 @@ export function App() {
         reviewer={reviewer}
         installedAvailable={installedAvailable}
         installedUpdateCount={installedUpdateCount}
-        showDesktopSidebar={showDesktopSidebar}
+        showDesktopSidebar={view === "browse"}
         sidebarCollapsed={sidebarCollapsed}
         onToggleDesktopSidebar={() => setSidebarCollapsed((prev) => !prev)}
       />
@@ -435,8 +434,8 @@ export function App() {
         />
       ) : null}
 
-      <div className={`shell-body${sidebarCollapsed || !showDesktopSidebar ? " sidebar-collapsed" : ""}`}>
-        {showDesktopSidebar || isMobile ? (
+      <div className={`shell-body${sidebarCollapsed || view !== "browse" ? " sidebar-collapsed" : ""}`}>
+        {view === "browse" || isMobile ? (
           <WorkshopSidebar
             {...nav}
             {...catalogue}
@@ -527,6 +526,7 @@ export function App() {
               installationState={installationState}
               installing={installing || installTarget !== null}
               onInstall={install}
+              installGuidance={!selected && !installedAvailable && window.top === window ? installBlock : null}
               onUpdate={requestUpdate}
               onUninstall={requestUninstall}
               onLogin={login}
