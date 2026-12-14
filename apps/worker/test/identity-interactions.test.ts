@@ -195,6 +195,31 @@ describe("identity and interactions", () => {
     );
   });
 
+  it("returns more than 100 public subscriptions in newest-first order", async () => {
+    const ids = Array.from({ length: 101 }, (_, index) => `sub-${index}`);
+    const rows = JSON.stringify(ids);
+    await bindings.DB.batch([
+      bindings.DB.prepare(
+        "INSERT INTO projects (id, author_id, visibility) SELECT value, 'u1', 'public' FROM json_each(?)",
+      ).bind(rows),
+      bindings.DB.prepare(`INSERT INTO project_versions (id, project_id, version_no, title, project_type, created_by)
+        SELECT 'v-' || value, value, 1, value, '角色', 'u1' FROM json_each(?)`).bind(rows),
+      bindings.DB.prepare(
+        "UPDATE projects SET published_version_id = 'v-' || id WHERE id IN (SELECT value FROM json_each(?))",
+      ).bind(rows),
+      bindings.DB.prepare(`INSERT INTO project_subscriptions (user_id, project_id, created_at)
+        SELECT 'u1', value, strftime('%Y-%m-%dT%H:%M:%fZ', ?, '+' || key || ' seconds') FROM json_each(?)`).bind(
+        now,
+        rows,
+      ),
+    ]);
+
+    const response = await request("/api/v1/me/subscriptions");
+    expect(response.status).toBe(200);
+    const { items } = await response.json<{ items: { id: string }[] }>();
+    expect(items.map((project) => project.id)).toEqual(ids.reverse());
+  });
+
   it("applies idempotent likes and subscriptions without carrying personal scores in interaction state", async () => {
     expect((await request("/api/v1/me/likes/p1", { method: "PUT" })).status).toBe(204);
     expect((await request("/api/v1/me/likes/p1", { method: "PUT" })).status).toBe(204);
