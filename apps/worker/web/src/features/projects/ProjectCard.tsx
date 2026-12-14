@@ -144,10 +144,11 @@ function positionCardActions(menu: HTMLDetailsElement, actions: HTMLDivElement) 
   const viewport = window.visualViewport;
   const left = viewport?.offsetLeft ?? 0;
   const top = viewport?.offsetTop ?? 0;
+  const rightEdge = left + (viewport?.width ?? window.innerWidth);
   const bottom = top + (viewport?.height ?? window.innerHeight);
   const headerBottom = document.querySelector(".site-header")?.getBoundingClientRect().bottom ?? 0;
   const upperEdge = Math.max(top, headerBottom);
-  if (trigger.top >= bottom || trigger.bottom <= upperEdge) {
+  if (trigger.left >= rightEdge || trigger.right <= left || trigger.top >= bottom || trigger.bottom <= upperEdge) {
     menu.open = false;
     return;
   }
@@ -155,10 +156,7 @@ function positionCardActions(menu: HTMLDetailsElement, actions: HTMLDivElement) 
   const margin = 8;
   const gap = 4;
   const width = actions.offsetWidth;
-  const right = Math.min(
-    left + (viewport?.width ?? window.innerWidth) - margin,
-    Math.max(trigger.right, left + width + margin),
-  );
+  const right = Math.min(rightEdge - margin, Math.max(trigger.right, left + width + margin));
   const back = document.querySelector(".back-to-top-btn")?.getBoundingClientRect();
   const overlapsBack = back && right > back.left && right - width < back.right;
   const lowerEdge = (overlapsBack ? Math.min(bottom, back.top) : bottom) - margin;
@@ -240,8 +238,21 @@ function CardMoreMenu({
     position();
     // The floating button can mount after the scroll event that crossed its threshold.
     const catalogue = menu.closest(".catalogue-section");
-    const observer = new MutationObserver(position);
-    if (catalogue) observer.observe(catalogue, { childList: true });
+    const catalogueObserver = new MutationObserver(position);
+    if (catalogue) catalogueObserver.observe(catalogue, { childList: true });
+
+    // Wait for the new panel height before revealing a clipped Tab stop. Never scroll the page.
+    const panelObserver = new ResizeObserver(() => {
+      const focused = actions.querySelector<HTMLElement>(":focus");
+      if (!focused) return;
+      const { offsetTop, offsetHeight } = focused;
+      const { scrollTop, clientHeight } = actions;
+      if (offsetTop < scrollTop || offsetTop + offsetHeight > scrollTop + clientHeight) {
+        actions.scrollTop = offsetTop + (offsetHeight - clientHeight) / 2;
+      }
+    });
+    panelObserver.observe(actions);
+
     const controller = new AbortController();
     const { signal } = controller;
     window.addEventListener("scroll", position, { signal, passive: true });
@@ -252,7 +263,8 @@ function CardMoreMenu({
     document.addEventListener("keydown", dismissOnEscape, { signal });
     return () => {
       controller.abort();
-      observer.disconnect();
+      catalogueObserver.disconnect();
+      panelObserver.disconnect();
     };
   }, [open, dismissOnEscape]);
 
