@@ -198,7 +198,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
       setRowVersion(result.rowVersion);
       setSubmittedVersionId(workingVersionId);
       void api.reportProjectChange(entry.project.id, workingVersionId).catch(() => undefined);
-      onNotice(check ? "已提交审核，服务器将执行复核。" : "已提交审核，正在等待审核处理。");
+      onNotice("已提交审核。");
       setHistoryNonce((value) => value + 1);
       await onRefresh();
     } catch (reason) {
