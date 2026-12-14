@@ -6,6 +6,7 @@ import {
   projectSummarySchema,
   projectTagsSchema,
   projectTaxonomySchema,
+  projectTitleInputSchema,
   projectTypeSchema,
   requirementsSchema,
   variableUsageSchema,
@@ -51,7 +52,7 @@ const optionalChangelog = z
 
 const projectMetadataFields = z
   .object({
-    title: z.string().trim().min(1).max(200),
+    title: projectTitleInputSchema,
     summary: optionalSummary,
     changelog: optionalChangelog,
     description: optionalText,

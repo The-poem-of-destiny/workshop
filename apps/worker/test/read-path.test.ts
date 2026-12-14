@@ -35,7 +35,7 @@ beforeEach(async () => {
   `);
 });
 
-async function seed() {
+async function seed(title = "命定之诗测试项目") {
   await bindings.DB.prepare(
     "INSERT INTO users (id, username, global_name, avatar, role, policy_accepted_version, policy_accepted_at, created_at, updated_at) VALUES (?, ?, ?, ?, 'member', ?, ?, ?, ?)",
   )
@@ -57,7 +57,7 @@ async function seed() {
        tags, worldbook_count, regex_count, schema_version, discord_thread_url, created_by, created_at)
     VALUES (?, ?, 1, ?, ?, ?, ?, ?, 12, 4, '4.3', 'https://discord.com/channels/1/2', ?, ?)
   `)
-    .bind("r1", "p1", "命定之诗测试项目", "公开描述", "系统核心", '["角色","玩法机制"]', '["奇幻","测试"]', "u1", now)
+    .bind("r1", "p1", title, "公开描述", "系统核心", '["角色","玩法机制"]', '["奇幻","测试"]', "u1", now)
     .run();
 
   await bindings.DB.prepare(`
@@ -631,6 +631,23 @@ describe("public read path", () => {
       .bind('"命"')
       .all<{ detail: string }>();
     expect(plan.results.some((row) => row.detail.includes("project_search_short"))).toBe(true);
+  });
+
+  it.each([
+    { prefix: '远行 + "沿途见闻"'.padEnd(199, "山"), last: "甲", other: "乙" },
+    { prefix: "M".repeat(198), last: "🌕", other: "🌑" },
+  ])("matches all 200 UTF-16 units of a title ending in $last", async ({ prefix, last, other }) => {
+    const title = prefix + last;
+    await seed(title);
+    const search = (term: string) =>
+      SELF.fetch(`https://workshop.test/api/v1/projects?search=${encodeURIComponent(term)}`);
+
+    const full = await search(` ${title} `);
+    expect(full.status).toBe(200);
+    await expect(full.json()).resolves.toMatchObject({ total: 1, items: [{ id: "p1", title }] });
+    const different = await search(prefix + other);
+    await expect(different.json()).resolves.toMatchObject({ total: 0, items: [] });
+    expect((await search(`${title}a`)).status).toBe(400);
   });
 
   it("supports exact project UUID search and hides private UUIDs", async () => {
