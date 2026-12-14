@@ -1,10 +1,10 @@
 import { env, SELF } from "cloudflare:test";
 import { exports as workerExports } from "cloudflare:workers";
-import type { AuthorCollectionListResponse } from "@workshop/contracts";
+import type { AuthorCollectionListResponse, PatchCollection } from "@workshop/contracts";
 import { COLLECTION_LIMITS, CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { app } from "../src/app";
-import { authorSetProjectCollections } from "../src/data/authoring-operations";
+import { authorPatchCollection, authorSetProjectCollections } from "../src/data/authoring-operations";
 import type { DataEnv } from "../src/data/storage-guard";
 import { applySchema } from "./support/schema";
 
@@ -418,10 +418,23 @@ describe("project collection replacement races", () => {
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({ collectionIds }),
     });
+    return invoke(request, beforeBatch);
+  }
+
+  async function patch(body: PatchCollection, beforeBatch?: () => Promise<void>) {
+    const request = new Request(new URL("/api/v1/collections/collection-a", ORIGIN), {
+      method: "PATCH",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return invoke(request, beforeBatch);
+  }
+
+  async function invoke(request: Request, beforeBatch?: () => Promise<void>) {
     if (!beforeBatch) return SELF.fetch(request);
 
     // Submit the competing request before the real D1 batch, not on a timer.
-    // The PUT still runs the HTTP handler, data operation, and real SQL.
+    // The request still runs the HTTP handler, data operation, and real SQL.
     let intercepted = false;
     const db = new Proxy(bindings.DB, {
       get(target, property) {
@@ -441,6 +454,8 @@ describe("project collection replacement races", () => {
       exports: {
         DataService: {
           identitySession: (token: string) => workerExports.DataService.identitySession(token),
+          authorPatchCollection: (authorization: string | undefined, id: string, input: PatchCollection) =>
+            authorPatchCollection({ ...bindings, DB: db }, authorization, id, input),
           authorSetProjectCollections: (authorization: string | undefined, id: string, ids: string[]) =>
             authorSetProjectCollections({ ...bindings, DB: db }, authorization, id, ids),
         },
@@ -459,6 +474,67 @@ describe("project collection replacement races", () => {
       items.map((item) => [item.id, { projectIds: item.projectIds, updatedAt: item.updatedAt }]),
     );
   }
+
+  async function collectionA() {
+    const response = await api("/api/v1/me/collections", token);
+    expect(response.status).toBe(200);
+    const { items } = (await response.json()) as AuthorCollectionListResponse;
+    return items.find((item) => item.id === "collection-a")!;
+  }
+
+  async function updates() {
+    return bindings.DB.prepare("SELECT COUNT(*) FROM audit_events WHERE action = 'collection.update'").first<number>(
+      "COUNT(*)",
+    );
+  }
+
+  it("rejects a racing collection edit and repeated stale saves without any extra write or audit", async () => {
+    const expected = { title: "A", description: "", projectIds: [projectId] };
+    const rename = { ...expected, title: "Renamed", expected };
+    const winner = { ...expected, description: "New description" };
+    const response = await patch(rename, async () => {
+      // An older client can still PATCH a single field without a precondition.
+      expect((await patch({ description: winner.description })).status).toBe(200);
+    });
+    expect(response.status).toBe(412);
+    const current = await collectionA();
+    expect(current).toMatchObject(winner);
+    expect((await patch(rename)).status).toBe(412);
+    expect((await patch({ ...rename, expected: { ...winner, title: "Old title" } })).status).toBe(412);
+    expect(await collectionA()).toEqual(current);
+    expect(await updates()).toBe(1);
+
+    expect((await patch({ title: rename.title, expected: winner })).status).toBe(200);
+    expect(await collectionA()).toMatchObject({ ...winner, title: rename.title });
+    expect(await updates()).toBe(2);
+  });
+
+  it("checks member order and removal even when the collection timestamp has not changed", async () => {
+    await seedPublishedProject({ id: "published", authorId, title: "Published" });
+    const expected = { title: "A", description: "", projectIds: [projectId, "published"] };
+    expect((await patch(expected)).status).toBe(200);
+    const { updatedAt } = await collectionA();
+    const rename = { ...expected, title: "Renamed", expected };
+    const response = await patch(rename, async () => {
+      // Model a reorder in the same millisecond, after the initial collection read.
+      await bindings.DB.prepare(
+        "UPDATE collection_projects SET position = 1-position WHERE collection_id='collection-a'",
+      ).run();
+    });
+    expect(response.status).toBe(412);
+    const reordered = { ...expected, projectIds: ["published", projectId] };
+    expect(await collectionA()).toMatchObject({ ...reordered, updatedAt });
+    const deletion = await api(`/api/v1/projects/${projectId}`, token, {
+      method: "DELETE",
+      headers: { "if-match": "1" },
+    });
+    expect(deletion.status).toBe(204);
+    expect((await patch({ ...rename, projectIds: reordered.projectIds, expected: reordered })).status).toBe(412);
+    expect(await collectionA()).toMatchObject({ ...expected, projectIds: ["published"], updatedAt });
+    const publicCollection = await api("/api/v1/collections/collection-a");
+    await expect(publicCollection.json()).resolves.toMatchObject({ title: "A", projectCount: 1 });
+    expect(await updates()).toBe(1);
+  });
 
   it("keeps the original memberships when a requested collection is deleted before the replacement", async () => {
     const response = await replace(projectId, ["collection-b", "collection-c"], async () => {

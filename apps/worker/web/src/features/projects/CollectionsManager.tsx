@@ -1,9 +1,13 @@
 import { COLLECTION_LIMITS } from "@workshop/domain";
 import { FolderPlus, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { type AuthorCollection, type AuthorProject, api, formatUserError } from "../../api";
+import { ApiError, type AuthorCollection, type AuthorProject, api, formatUserError } from "../../api";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+
+function focusConflict(element: HTMLDivElement | null) {
+  element?.focus();
+}
 
 function sameMembers(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((id) => b.includes(id));
@@ -23,7 +27,7 @@ export function CollectionsManager({
   projects: AuthorProject[];
   collections: AuthorCollection[];
   loading: boolean;
-  onReload: () => Promise<void>;
+  onReload: (scope?: "collection") => Promise<void>;
   onDirtyChange: (dirty: boolean) => void;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
@@ -33,9 +37,11 @@ export function CollectionsManager({
   const [description, setDescription] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [conflict, setConflict] = useState<"loading" | "failed" | "ready" | null>(null);
   const [deleting, setDeleting] = useState<AuthorCollection | null>(null);
 
   const original = editing === "create" ? null : editing;
+  const latest = conflict === "ready" ? collections.find((item) => item.id === original?.id) : undefined;
   const dirty =
     editing !== null &&
     (title !== (original?.title ?? "") ||
@@ -57,6 +63,7 @@ export function CollectionsManager({
   const canSave =
     canAuthor &&
     !saving &&
+    !conflict &&
     !!title.trim() &&
     (editing !== "create" || !createBlocked) &&
     selectedIds.length <= COLLECTION_LIMITS.maxProjectsPerCollection;
@@ -66,6 +73,7 @@ export function CollectionsManager({
     setTitle("");
     setDescription("");
     setSelectedIds([]);
+    setConflict(null);
     setEditing("create");
   }
 
@@ -73,7 +81,29 @@ export function CollectionsManager({
     setTitle(collection.title);
     setDescription(collection.description);
     setSelectedIds([...collection.projectIds]);
+    setConflict(null);
     setEditing(collection);
+  }
+
+  async function readLatest(): Promise<void> {
+    setSaving(true);
+    setConflict("loading");
+    try {
+      // Refresh the list for comparison, but never replace the open draft or
+      // advance its write precondition without an explicit discard.
+      await onReload("collection");
+      setConflict("ready");
+    } catch {
+      setConflict("failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function loadLatest(): void {
+    if (!latest || saving) return;
+    if (dirty && !window.confirm("载入最新版会放弃当前未保存的修改，确定继续吗？")) return;
+    openEdit(latest);
   }
 
   function toggleProject(projectId: string): void {
@@ -96,6 +126,7 @@ export function CollectionsManager({
         onNotice("作品合集已创建。");
       } else if (editing) {
         await api.patchCollection(editing.id, {
+          expected: { title: editing.title, description: editing.description, projectIds: editing.projectIds },
           title: title.trim(),
           description: description.trim(),
           projectIds: selectedIds,
@@ -105,7 +136,11 @@ export function CollectionsManager({
       setEditing(null);
       await onReload();
     } catch (reason) {
-      onError(formatUserError(reason));
+      if (original && reason instanceof ApiError && reason.status === 412) {
+        await readLatest();
+      } else {
+        onError(formatUserError(reason));
+      }
     } finally {
       setSaving(false);
     }
@@ -193,6 +228,21 @@ export function CollectionsManager({
             <DialogDescription>勾选要收入本合集的作品（未公开草稿不会对外显示）。</DialogDescription>
           </DialogHeader>
           <div className="collection-editor-body">
+            {conflict ? (
+              <div key={conflict} className="detail-state-error" role="alert" tabIndex={-1} ref={focusConflict}>
+                <p className="wrap-anywhere">
+                  合集已在其他地方更新。本次未保存，下方仍是你的草稿。
+                  <br />
+                  {conflict === "loading"
+                    ? "正在读取最新版…"
+                    : conflict === "failed"
+                      ? "读取失败，请重试。"
+                      : latest
+                        ? `最新版：《${latest.title}》，共 ${latest.projectIds.length} 个项目。请载入后重新核对。`
+                        : "该合集已不可用，请先复制需要保留的内容。"}
+                </p>
+              </div>
+            ) : null}
             {editing === "create" && collectionsFull ? (
               <p role="status">合集数量已达上限，请先删除一个合集再新建。</p>
             ) : null}
@@ -248,12 +298,32 @@ export function CollectionsManager({
             </fieldset>
           </div>
           <div className="confirm-dialog-actions">
-            <button type="button" disabled={saving} onClick={() => setEditing(null)}>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => (conflict ? dismissEditor(false) : setEditing(null))}
+            >
               取消
             </button>
-            <button type="button" className="confirm-primary" disabled={!canSave} onClick={() => void saveCollection()}>
-              {saving ? "保存中…" : "保存合集"}
-            </button>
+            {conflict ? (
+              <button
+                type="button"
+                className="confirm-primary"
+                disabled={saving || (conflict === "ready" && !latest)}
+                onClick={() => (conflict === "failed" ? void readLatest() : loadLatest())}
+              >
+                {conflict === "loading" ? "读取中…" : conflict === "failed" ? "重试读取" : "载入最新版"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="confirm-primary"
+                disabled={!canSave}
+                onClick={() => void saveCollection()}
+              >
+                {saving ? "保存中…" : "保存合集"}
+              </button>
+            )}
           </div>
         </DialogContent>
       </Dialog>

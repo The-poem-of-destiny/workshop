@@ -175,14 +175,14 @@ export function MyProjects({
     reportError.current = onError;
   }, [onError]);
 
-  const refresh = useCallback(async (scope?: "visibility"): Promise<void> => {
+  const refresh = useCallback(async (scope?: "visibility" | "collection"): Promise<void> => {
     const generation = ++refreshGeneration.current;
     const sessionGeneration = getSessionGeneration();
     setLoading(true);
     try {
       const [projectResult, collectionResult] = await Promise.all([
         api.myProjects(),
-        api.myCollections().catch(() => null),
+        scope === "collection" ? api.myCollections() : api.myCollections().catch(() => null),
       ]);
       if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) return;
       setItems(projectResult.items);
@@ -195,7 +195,7 @@ export function MyProjects({
       );
     } catch (reason) {
       if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) return;
-      if (scope === "visibility") throw reason;
+      if (scope) throw reason;
       reportError.current(formatUserError(reason));
     } finally {
       if (generation === refreshGeneration.current && sessionGeneration === getSessionGeneration()) {

@@ -211,6 +211,14 @@ export type CreateCollection = z.infer<typeof createCollectionSchema>;
 
 export const patchCollectionSchema = z
   .object({
+    expected: z
+      .object({
+        title: z.string().max(COLLECTION_LIMITS.title),
+        description: z.string().max(COLLECTION_LIMITS.description),
+        projectIds: z.array(z.string().min(1).max(80)).max(COLLECTION_LIMITS.maxProjectsPerCollection),
+      })
+      .strict()
+      .optional(),
     title: z.string().trim().min(1).max(COLLECTION_LIMITS.title).optional(),
     description: z.string().max(COLLECTION_LIMITS.description).optional(),
     projectIds: z

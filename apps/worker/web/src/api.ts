@@ -26,6 +26,7 @@ import type {
   MeResponse,
   MeStateResponse,
   MyRecommendationsResponse,
+  PatchCollection,
   PolicyAcceptanceInput,
   PolicyAcceptanceResponse,
   ProjectBatchResponse,
@@ -144,7 +145,7 @@ export const api = {
   myCollections: () => requestJson<AuthorCollectionListResponse>("/api/v1/me/collections"),
   createCollection: (body: { title: string; description?: string; projectIds?: string[] }) =>
     jsonRequest<AuthorCollection>("/api/v1/collections", "POST", body),
-  patchCollection: (id: string, body: { title?: string; description?: string; projectIds?: string[] }) =>
+  patchCollection: (id: string, body: PatchCollection & { expected: NonNullable<PatchCollection["expected"]> }) =>
     jsonRequest<AuthorCollection>(`/api/v1/collections/${encode(id)}`, "PATCH", body),
   deleteCollection: (id: string) => requestJson<void>(`/api/v1/collections/${encode(id)}`, { method: "DELETE" }),
   setProjectCollections: (id: string, collectionIds: string[]) =>

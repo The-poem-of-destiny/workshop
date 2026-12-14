@@ -170,14 +170,11 @@ export async function patchAuthorCollection(
     return { kind: "not_found" as const };
   }
 
-  const title = input.title !== undefined ? input.title.trim() : existing.title;
-  const description = input.description !== undefined ? input.description.trim() : existing.description;
+  const expected = input.expected;
+  const title = input.title?.trim() ?? expected?.title ?? existing.title;
+  const description = input.description?.trim() ?? expected?.description ?? existing.description;
   const validation = validateCollectionMetadata({ title, description });
   if (!validation.ok) return { kind: "invalid" as const, message: validation.message };
-
-  if (input.projectIds !== undefined && !(await verifyOwnedProjects(db, existing.author_id, input.projectIds))) {
-    return { kind: "forbidden_project" as const };
-  }
 
   const now = new Date().toISOString();
   const fields: string[] = [];
@@ -185,60 +182,86 @@ export async function patchAuthorCollection(
   if (input.description !== undefined && description !== existing.description) fields.push("description");
   if (input.projectIds !== undefined) fields.push("projectIds");
 
-  const statements: D1PreparedStatement[] = [
+  // Compare the author's editable snapshot, not just updated_at: removing a
+  // project can change membership without touching the collection timestamp.
+  // Keep the ordering identical to hydrateAuthorCollections.
+  const eligibility = `
+    WITH target AS (
+      SELECT title, description FROM collections
+      WHERE id = ?1 AND author_id = ?2 AND deleted_at IS NULL
+    ), members AS (
+      SELECT cp.project_id FROM collection_projects cp
+      JOIN projects p ON p.id = cp.project_id
+      WHERE cp.collection_id = ?1 AND p.deleted_at IS NULL
+      ORDER BY cp.position, cp.added_at, cp.project_id
+    ), eligibility AS (
+      SELECT CASE
+        WHEN NOT EXISTS (SELECT 1 FROM target) THEN 'not_found'
+        WHEN NOT EXISTS (SELECT 1 FROM target WHERE title = ?3 AND description = ?4)
+          OR (?5 IS NOT NULL AND (SELECT json_group_array(project_id) FROM members) <> ?5) THEN 'stale'
+        WHEN ?6 IS NOT NULL AND (
+          SELECT COUNT(*) FROM projects WHERE author_id = ?2 AND deleted_at IS NULL
+            AND id IN (SELECT value FROM json_each(?6))
+        ) <> json_array_length(?6) THEN 'forbidden_project'
+        ELSE 'ok'
+      END AS kind
+    )
+  `;
+  const args = [
+    collectionId,
+    existing.author_id,
+    expected?.title ?? existing.title,
+    expected?.description ?? existing.description,
+    expected ? JSON.stringify(expected.projectIds) : null,
+    input.projectIds ? JSON.stringify(input.projectIds) : null,
+  ];
+  const auditId = crypto.randomUUID();
+  // The conditional audit row is the success marker for every subsequent
+  // mutation in this single D1 transaction. Rejections leave no audit or edits.
+  const statements = [
+    db.prepare(`${eligibility} SELECT kind FROM eligibility`).bind(...args),
     db
-      .prepare("UPDATE collections SET title = ?, description = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL")
-      .bind(title, description, now, existing.id),
+      .prepare(`
+        ${eligibility}
+        INSERT INTO audit_events (id, action, target_type, target_id, actor_id, detail, created_at)
+        SELECT ?7, 'collection.update', 'collection', ?1, ?8, ?9, ?10 FROM eligibility WHERE kind = 'ok'
+      `)
+      .bind(
+        ...args,
+        auditId,
+        session.userId,
+        serializeAuditDetail("collection.update", { fields: fields.length ? fields : ["touch"] }),
+        now,
+      ),
+    db
+      .prepare(`
+        UPDATE collections SET title = ?, description = ?, updated_at = ?
+        WHERE id = ? AND EXISTS (SELECT 1 FROM audit_events WHERE id = ?)
+      `)
+      .bind(title, description, now, collectionId, auditId),
   ];
   if (input.projectIds !== undefined) {
     statements.push(
       db
-        .prepare(
-          "DELETE FROM collection_projects WHERE collection_id = ? AND EXISTS (SELECT 1 FROM collections WHERE id = ? AND deleted_at IS NULL)",
-        )
-        .bind(existing.id, existing.id),
+        .prepare(`
+          DELETE FROM collection_projects
+          WHERE collection_id = ? AND EXISTS (SELECT 1 FROM audit_events WHERE id = ?)
+        `)
+        .bind(collectionId, auditId),
+      db
+        .prepare(`
+          INSERT INTO collection_projects (collection_id, project_id, position, added_at)
+          SELECT ?, value, key, ? FROM json_each(?)
+          WHERE EXISTS (SELECT 1 FROM audit_events WHERE id = ?)
+        `)
+        .bind(collectionId, now, JSON.stringify(input.projectIds), auditId),
     );
-    for (let index = 0; index < input.projectIds.length; index++) {
-      statements.push(
-        db
-          .prepare(`
-            INSERT INTO collection_projects (collection_id, project_id, position, added_at)
-            SELECT ?, ?, ?, ?
-            WHERE EXISTS (SELECT 1 FROM collections WHERE id = ? AND deleted_at IS NULL)
-              AND EXISTS (SELECT 1 FROM projects WHERE id = ? AND author_id = ? AND deleted_at IS NULL)
-          `)
-          .bind(
-            existing.id,
-            input.projectIds[index]!,
-            index,
-            now,
-            existing.id,
-            input.projectIds[index]!,
-            existing.author_id,
-          ),
-      );
-    }
   }
-  statements.push(
-    db
-      .prepare(`
-        INSERT INTO audit_events (id, action, target_type, target_id, actor_id, detail, created_at)
-        SELECT ?, 'collection.update', 'collection', ?, ?, ?, ?
-        WHERE EXISTS (SELECT 1 FROM collections WHERE id = ? AND deleted_at IS NULL)
-      `)
-      .bind(
-        crypto.randomUUID(),
-        existing.id,
-        session.userId,
-        serializeAuditDetail("collection.update", { fields: fields.length > 0 ? fields : ["touch"] }),
-        now,
-        existing.id,
-      ),
-  );
-  const results = await db.batch(statements);
-  if ((results[0]?.meta.changes ?? 0) === 0) {
-    return { kind: "not_found" as const };
-  }
+  const [result] = await db.batch<{ kind: "not_found" | "stale" | "forbidden_project" | "ok" }>(statements);
+  const { kind } = result!.results[0]!;
+  if (kind === "not_found") return { kind };
+  if (kind === "stale") return { kind };
+  if (kind === "forbidden_project") return { kind };
 
   const [updated] = await hydrateAuthorCollections(db, [{ ...existing, title, description, updated_at: now }]);
   return { kind: "ok" as const, data: updated! };

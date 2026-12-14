@@ -46,6 +46,7 @@ collectionsRoutes.patch("/:id", async (c) => {
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   if (result.kind === "author_guild_required") return authorGuildRequired(c);
   if (result.kind === "not_found") return jsonError(c, "not_found", "合集不存在");
+  if (result.kind === "stale") return jsonError(c, "precondition_failed", "合集已更新，请重新载入后再保存。");
   if (result.kind === "forbidden_project") return jsonError(c, "forbidden", "只能将自己的作品加入合集");
   if (result.kind === "invalid") return jsonError(c, "bad_request", result.message);
   return c.json(result.data);
