@@ -510,6 +510,17 @@ async function checkWithdrawalWithExistingDraft(page, editor) {
   const { versionId } = await created.json();
   const reuse = button("撤回并继续编辑现有草稿");
   await reuse.waitFor();
+  const pending = editor.locator(".submission-item").first();
+  const submittedAt = await pending.getByText(/^提交于 /).textContent();
+  await button("核对送审").click();
+  const replace = page.getByRole("dialog").filter({ has: button("替换并送审") });
+  await replace.waitFor();
+  assert(
+    (await replace.textContent()).includes(submittedAt.replace(/^提交于 /, "")),
+    "replacement confirmation identifies the pending submission shown in history",
+  );
+  await button("取消").click();
+  await replace.waitFor({ state: "hidden" });
   const summary = editor.getByRole("textbox", { name: /卡片简介/ });
   await summary.fill("下一版未保存的简介");
   await editor.locator("#worldbook-file").setInputFiles({
@@ -740,16 +751,25 @@ export async function runStartPackCheck(ctx) {
     assert(!(await receipt.textContent())?.includes("草稿"), "approved private project is not an editable draft");
     assert(myStartEntry.project.visibility === "private", "approval must not opt the author into public display");
 
-    const visRes = await api(
-      `/api/v1/projects/${startProjId}/visibility`,
-      {
-        method: "PATCH",
-        headers: { "content-type": "application/json", "if-match": String(myStartEntry.rowVersion) },
-        body: JSON.stringify({ visibility: "public" }),
-      },
-      tokens.author,
-    );
-    assert(visRes.response.status === 200, `start visibility ${visRes.response.status}`);
+    await receipt.click();
+    const publish = editor.getByRole("status").getByRole("button", { name: "公开展示", exact: true });
+    await publish.click();
+    await page.getByRole("button", { name: "取消", exact: true }).click();
+    const mine = await api("/api/v1/me/projects", {}, tokens.author);
+    const cancelled = JSON.parse(mine.body).items.find((item) => item.project.id === startProjId);
+    assert(cancelled?.project.visibility === "private", "cancelling publication keeps the approved project private");
+    await publish.click();
+    const [visRes] = await Promise.all([
+      page.waitForResponse(
+        (res) => res.url().endsWith(`/projects/${startProjId}/visibility`) && res.request().method() === "PATCH",
+      ),
+      page.getByRole("button", { name: "确认公开", exact: true }).click(),
+    ]);
+    assert(visRes.status() === 200, `start visibility ${visRes.status()}`);
+    await editor.getByRole("button", { name: "预览公开页", exact: true }).waitFor();
+    assert(!(await publish.count()), "the public version does not offer publication again");
+    await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
+    await editor.waitFor({ state: "hidden" });
 
     const nav = page.getByRole("navigation", { name: "个人导航" });
     await nav.getByRole("button", { name: "浏览工坊", exact: true }).click();

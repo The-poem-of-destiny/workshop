@@ -6,6 +6,8 @@ export function ProjectDangerZone({
   canAuthor = true,
   entry,
   rowVersion,
+  visibilityOpen,
+  setVisibilityOpen,
   busy,
   setBusy,
   onRowVersionChange,
@@ -16,6 +18,8 @@ export function ProjectDangerZone({
   canAuthor?: boolean;
   entry: AuthorProject;
   rowVersion: number;
+  visibilityOpen: boolean;
+  setVisibilityOpen: (open: boolean) => void;
   busy: boolean;
   setBusy: (busy: boolean) => void;
   onRowVersionChange: (version: number) => void;
@@ -23,7 +27,6 @@ export function ProjectDangerZone({
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
-  const [visibilityOpen, setVisibilityOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmTitle, setConfirmTitle] = useState("");
@@ -55,13 +58,13 @@ export function ProjectDangerZone({
   }
 
   async function toggleVisibility(): Promise<void> {
-    if (busy) return;
+    if (busy || !canAuthor || !hasPublished) return;
     setBusy(true);
     try {
       const result = await api.setVisibility(entry.project.id, rowVersion, nextVisibility);
       onRowVersionChange(result.rowVersion);
       setVisibilityOpen(false);
-      onNotice(nextVisibility === "private" ? "已设为仅自己可见（已从公开列表隐藏）。" : "已恢复公开展示。");
+      onNotice(nextVisibility === "private" ? "已设为仅自己可见（已从公开列表隐藏）。" : "已公开展示。");
       await onRefresh();
     } catch (reason) {
       onError(formatUserError(reason));
@@ -97,13 +100,13 @@ export function ProjectDangerZone({
               {hasPublished
                 ? isPublic
                   ? "只想暂时隐藏作品或暂停公开下载时，设为「仅自己可见」即可，无需删除项目；随时可以恢复公开。"
-                  : "此项目已有通过审核的发布版本，当前处于隐藏状态，可随时恢复公开展示。"
+                  : "作品尚未公开。公开后，读者可以查看和下载已通过审核的版本。"
                 : "此项目尚未发布，当前仅你自己可见。审核通过后，可在这里管理公开展示。"}
             </p>
           </div>
           {hasPublished && canAuthor ? (
             <button type="button" disabled={busy} onClick={() => setVisibilityOpen(true)}>
-              {isPublic ? "设为仅自己可见" : "恢复公开展示"}
+              {isPublic ? "设为仅自己可见" : "公开展示"}
             </button>
           ) : null}
         </div>
@@ -154,12 +157,12 @@ export function ProjectDangerZone({
       </div>
 
       <ConfirmDialog
-        open={visibilityOpen}
-        title={isPublic ? "设为仅自己可见" : "恢复公开展示"}
+        open={visibilityOpen && canAuthor && hasPublished}
+        title={isPublic ? "设为仅自己可见" : "公开展示"}
         description={
           isPublic
             ? `确定将《${entry.project.title}》设为仅自己可见吗？设置后公开列表与合集将暂时隐藏此作品，草稿与历史版本均完整保留。`
-            : `确定恢复公开展示《${entry.project.title}》吗？`
+            : `确定公开展示《${entry.project.title}》吗？公开后，读者可以查看和下载已通过审核的版本。`
         }
         confirmLabel={isPublic ? "确认隐藏" : "确认公开"}
         busy={busy}

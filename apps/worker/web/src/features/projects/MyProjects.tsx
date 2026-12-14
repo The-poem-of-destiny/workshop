@@ -13,7 +13,6 @@ import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import "../../styles/workspaces.css";
 import "../../styles/task-workspaces.css";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
-import { ProjectStatusBanner } from "./authoring/StatusBanner";
 import { CollectionsManager } from "./CollectionsManager";
 import { ProjectEditor } from "./ProjectEditor";
 import { metadataPayload, projectForm } from "./projectMetadata";
@@ -609,23 +608,16 @@ export function MyProjects({
               communityInviteUrl={communityInviteUrl}
               entry={selected}
               collections={collections}
-              statusBanner={
-                <ProjectStatusBanner
-                  entry={selected}
-                  busy={busy}
-                  canAuthor={canAuthor}
-                  onWithdrawAndEdit={
-                    canAuthor
-                      ? () =>
-                          setWithdrawPrompt({
-                            entry: selected,
-                            action: projectState(selected).draft ? "reuse" : "create",
-                          })
-                      : undefined
-                  }
-                  onWithdrawOnly={() => setWithdrawPrompt({ entry: selected, action: "only" })}
-                />
+              onWithdrawAndEdit={
+                canAuthor
+                  ? () =>
+                      setWithdrawPrompt({
+                        entry: selected,
+                        action: projectState(selected).draft ? "reuse" : "create",
+                      })
+                  : undefined
               }
+              onWithdrawOnly={() => setWithdrawPrompt({ entry: selected, action: "only" })}
               versionBusy={busy}
               onNewVersion={() => void createVersion(selected)}
               onRefresh={refresh}
