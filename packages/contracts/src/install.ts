@@ -1,3 +1,4 @@
+export type InstallWriteOutcome = "partial_write" | "worldbook_written_binding_unconfirmed";
 export type InstallFileSet = { worldbook?: string; regex?: string; start?: string };
 export type InstallProject = {
   id: string;

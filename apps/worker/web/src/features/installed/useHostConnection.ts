@@ -118,6 +118,12 @@ export function useHostConnection({
     const requestId = tracker.issueProbe();
     postToHost({ type, requestId });
   }
+  function prepareInstallInspection(): void {
+    // The previous scan predates a possible write. Reopen scope selection and refresh
+    // available (possibly new) books without changing the saved selection or starting a scan.
+    setContext((previous) => (previous ? { ...previous, installationScan: null } : previous));
+    requestHostContext();
+  }
   function updateInstallationScan(result: InstallCompletion): void {
     setContext((previous) =>
       previous
@@ -254,6 +260,7 @@ export function useHostConnection({
     connectionTitle,
     installBlock,
     postToHost,
+    prepareInstallInspection,
     bridge,
     scanning,
     converting,

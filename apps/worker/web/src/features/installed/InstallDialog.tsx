@@ -4,7 +4,7 @@ import { formatUserError } from "../../api";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
-import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge";
+import { type InstallBridge, type InstallCompletion, UncertainInstallError } from "../../lib/install-bridge";
 
 type InstallDialogWorldbooks = {
   primary?: string | null;
@@ -25,6 +25,7 @@ export interface InstallDialogProps {
   characterName?: string | null;
   onCompleted: (result: InstallCompletion) => void;
   onClose: () => void;
+  onInspect: () => void;
 }
 const actionLabels: Record<InstallIntent["action"], string> = {
   install: "安装",
@@ -337,6 +338,7 @@ function InstallSession({
   characterName,
   onCompleted,
   onClose,
+  onInspect,
 }: InstallDialogProps) {
   const instance = scan?.instances.find((item) => item.instanceId === intent.instanceId);
   const worldbookTarget =
@@ -356,6 +358,7 @@ function InstallSession({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
+  const [uncertain, setUncertain] = useState<UncertainInstallError | null>(null);
   const active = useRef(true);
   const lock = useRef(false);
   const previewId = useRef<string | null>(null);
@@ -472,6 +475,10 @@ function InstallSession({
       if (active.current) setCompleted(result);
     } catch (reason) {
       if (active.current) {
+        if (reason instanceof UncertainInstallError) {
+          setUncertain(reason);
+          return;
+        }
         setStale(true);
         setError(`${formatUserError(reason)}。此预览不可再次确认；请重新预览并核对当前状态。`);
       }
@@ -504,9 +511,46 @@ function InstallSession({
   const prepareRef = useRef(prepare);
   prepareRef.current = prepare;
   useEffect(() => {
-    if (worldbookTarget || installBlock) return;
+    if (worldbookTarget || installBlock || uncertain) return;
     void prepareRef.current();
-  }, [worldbookTarget, installBlock]);
+  }, [worldbookTarget, installBlock, uncertain]);
+
+  if (uncertain && preview) {
+    const books = [...new Set([preview.instance?.location.worldbook, preview.target.worldbook].filter(Boolean))];
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+      >
+        <DialogContent className="install-dialog mobile-sheet">
+          <DialogHeader className="install-dialog-header">
+            <DialogTitle>{label}结果待核对</DialogTitle>
+            <DialogDescription>「{projectTitle}」</DialogDescription>
+          </DialogHeader>
+          <div className="install-dialog-body">
+            <p role="alert" className="install-warning">
+              {uncertain.message}
+            </p>
+            <p className="installed-meta">
+              {books.length
+                ? `在「已安装」勾选世界书「${books.join("」、「")}」后扫描。未绑定的书可能没有默认勾选。`
+                : "请在原角色卡中打开「已安装」并重新扫描。"}
+            </p>
+          </div>
+          <div className="install-dialog-actions">
+            <Button type="button" variant="ghost" onClick={onClose}>
+              关闭
+            </Button>
+            <Button type="button" onClick={onInspect}>
+              前往已安装
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   const successSubtitle = formatSuccessSubtitle(intent.action, projectTitle);
 

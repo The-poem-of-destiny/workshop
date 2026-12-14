@@ -11,6 +11,7 @@ import {
   saveInstallRecords,
   workshopOrigin,
 } from "./install-registry.js";
+import { InstallWriteError } from "./installation.js";
 import { createCloseGuard } from "./lib.js";
 import { characterPackHost } from "./pack-host.js";
 import { characterRegexHost } from "./regex-host.js";
@@ -512,7 +513,9 @@ function onMessage(
           type: `${data.type}-result`,
           requestId: data.requestId,
           ok: false,
-          message: String(error?.message ?? error),
+          ...(error instanceof InstallWriteError
+            ? { writeOutcome: error.writeOutcome, message: error.receipt }
+            : { message: String(error?.message ?? error) }),
         }),
       );
   }

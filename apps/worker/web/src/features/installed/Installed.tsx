@@ -131,7 +131,7 @@ function InstalledRow({ item, mutating, onRetry, onOpen, onUpdate, onUninstall, 
               ? "与安装内容一致"
               : instance.state === "localChanged"
                 ? "本地条目已修改"
-                : "请重新扫描核对"}
+                : "无法比对原始内容，请手动核对"}
           </span>
           {update ? <span className="installed-badge update">有新版本可更新</span> : null}
           {item.failed ? <span className="installed-badge warn">项目信息加载失败</span> : null}

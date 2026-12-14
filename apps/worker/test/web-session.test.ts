@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, setSessionToken } from "../web/src/api";
+import { api, formatUserError, setSessionToken } from "../web/src/api";
 import {
   createHostContextTracker,
   installBlockReason,
   mergeInstallationScan,
 } from "../web/src/features/installed/hostConnectionStatus";
+import { createInstallBridge, UncertainInstallError } from "../web/src/lib/install-bridge";
 
 const EMPTY_SCAN = {
   instances: [],
@@ -20,6 +21,42 @@ const EMPTY_SCAN = {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+it("preserves uncertain confirm receipts from new and legacy hosts without masking preflight failures", async () => {
+  const origin = "https://host.test";
+  let receive: (event: unknown) => void;
+  vi.stubGlobal("window", {
+    addEventListener: (_name: string, listener: typeof receive) => {
+      receive = listener;
+    },
+    removeEventListener: vi.fn(),
+    setTimeout,
+  });
+  let reply: { message: string; writeOutcome?: string };
+  const source = {
+    postMessage({ requestId, type }: { requestId: string; type: string }) {
+      receive({ origin, source, data: { requestId, type: `${type}-result`, ok: false, ...reply } });
+    },
+  };
+  const bridge = createInstallBridge({ origin, source: source as unknown as Window, getInstallBlock: () => null });
+  try {
+    for (const raw of ["TypeError: Failed to fetch", "AbortError"]) {
+      reply = { message: `写入中途出错，部分条目可能已修改，请重新扫描检查。${raw}` };
+      const legacy = await bridge.confirm("old").catch((reason) => reason);
+      expect(legacy).toBeInstanceOf(UncertainInstallError);
+      expect(legacy.writeOutcome).toBe("partial_write");
+      expect(formatUserError(legacy)).toMatch(/重新扫描/);
+      expect(formatUserError(legacy)).not.toMatch(/取消|重试/);
+      reply = { message: raw, writeOutcome: "worldbook_written_binding_unconfirmed" };
+      await expect(bridge.confirm("new")).rejects.toMatchObject({ writeOutcome: reply.writeOutcome });
+    }
+    reply = { message: "503 Service Unavailable" };
+    await expect(bridge.confirm("preflight")).rejects.toThrow(reply.message);
+    await expect(bridge.confirm("preflight")).rejects.not.toBeInstanceOf(UncertainInstallError);
+  } finally {
+    bridge.dispose();
+  }
 });
 
 describe("host context attestation and duplicate-script circuit breaker", () => {

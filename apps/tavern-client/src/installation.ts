@@ -1,4 +1,4 @@
-import type { InstallInstance } from "@workshop/contracts/install";
+import type { InstallInstance, InstallWriteOutcome } from "@workshop/contracts/install";
 import { projectRegex, projectWorldbook } from "./host-projection.js";
 import { capture, discover } from "./install-discovery.js";
 import {
@@ -109,6 +109,23 @@ async function applyStartSlot(host: InstallHost, plan: Plan, fresh: Snapshot, ch
   }
 }
 
+// Keep host diagnostics out of the player-facing receipt (including nested network/abort text).
+export class InstallWriteError extends Error {
+  readonly receipt: string;
+
+  constructor(
+    readonly writeOutcome: InstallWriteOutcome,
+    cause: unknown,
+  ) {
+    const receipt =
+      writeOutcome === "worldbook_written_binding_unconfirmed"
+        ? "世界书已写入，但无法确认是否绑定到原角色卡。请先重新扫描并核对绑定，不要重复安装。"
+        : "写入中途出错，部分条目可能已修改，请重新扫描检查。";
+    super(`${receipt}${String(cause)}`, { cause });
+    this.receipt = receipt;
+  }
+}
+
 export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: () => void) {
   const fresh = await capture(host, plan.scopeWorldbooks);
   const signature = (s: Snapshot) => stable({ ...s, books: [...s.books] });
@@ -123,6 +140,7 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
   };
   checkContext();
   checkCancelled();
+  let writeOutcome: InstallWriteOutcome = "partial_write";
   try {
     await persistPending(host, plan, fresh);
     if (target && !fresh.names.includes(target)) {
@@ -182,8 +200,18 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
     }
     if (intent.action !== "migrate") await applyStartSlot(host, plan, fresh, checkContext);
     if (intent.bindWorldbook && target) {
+      // Only claim a completed book write after applyBooks has checked its read-back.
+      if (touched.includes(target)) writeOutcome = "worldbook_written_binding_unconfirmed";
       checkContext();
       await host.bind(target);
+      const bindings = host.bindings();
+      if (
+        host.character() !== fresh.character ||
+        (bindings.primary !== target && !bindings.additional.includes(target))
+      ) {
+        throw new Error("角色或世界书绑定与预期不符");
+      }
+      writeOutcome = "partial_write";
     }
     await persistComplete(host, plan, fresh);
     const finalScopeWorldbooks = [
@@ -195,6 +223,6 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       scan: discover(await capture(host, finalScopeWorldbooks)).scan,
     };
   } catch (error) {
-    throw new Error(`写入中途出错，部分条目可能已修改，请重新扫描检查。${String(error)}`);
+    throw new InstallWriteError(writeOutcome, error);
   }
 }
