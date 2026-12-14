@@ -19,6 +19,8 @@ export function AdminRecommendations({
   recSearched,
   setComment,
   recBusy,
+  recRefreshError,
+  refreshRecommendations,
   saveRecommendation,
 }: {
   recommendations: ReturnType<typeof useAdminRecommendations>["recommendations"];
@@ -38,9 +40,23 @@ export function AdminRecommendations({
   recSearched: ReturnType<typeof useAdminRecommendations>["recSearched"];
   setComment: ReturnType<typeof useAdminRecommendations>["setComment"];
   recBusy: ReturnType<typeof useAdminRecommendations>["recBusy"];
+  recRefreshError: string | null;
+  refreshRecommendations: () => Promise<void>;
   saveRecommendation: ReturnType<typeof useAdminRecommendations>["saveRecommendation"];
 }) {
   const [durationDays, setDurationDays] = useState<14 | 30>(30);
+  if (recRefreshError) {
+    return (
+      <section className="panel">
+        <p className="panel-error" role="alert">
+          更改已生效，无需重复提交。{recRefreshError}
+        </p>
+        <button type="button" disabled={recBusy} onClick={() => void refreshRecommendations()}>
+          {recBusy ? "正在加载…" : "重新加载精选"}
+        </button>
+      </section>
+    );
+  }
   return (
     <section className="panel">
       <div className="panel-heading">
@@ -59,10 +75,10 @@ export function AdminRecommendations({
                 {item.comment ? <p>{item.comment}</p> : null}
               </div>
               <div className="recommendation-actions">
-                <button type="button" onClick={() => editRecommendation(item)}>
+                <button type="button" disabled={recBusy} onClick={() => editRecommendation(item)}>
                   编辑
                 </button>
-                <button type="button" className="danger" onClick={() => setRemoveTarget(item)}>
+                <button type="button" className="danger" disabled={recBusy} onClick={() => setRemoveTarget(item)}>
                   移除
                 </button>
               </div>
@@ -79,7 +95,7 @@ export function AdminRecommendations({
               ? recommendations.find((item) => item.project.id === editingId)?.project.title
               : selectedProject?.title}
           </strong>
-          <button type="button" className="link-button" onClick={clearRecommendationForm}>
+          <button type="button" className="link-button" disabled={recBusy} onClick={clearRecommendationForm}>
             重新选择
           </button>
         </p>
@@ -88,6 +104,7 @@ export function AdminRecommendations({
           <label>
             搜索项目
             <input
+              disabled={recBusy}
               value={recSearch}
               placeholder="输入项目标题或作者"
               onChange={(event) => setRecSearch(event.target.value)}
@@ -99,13 +116,19 @@ export function AdminRecommendations({
               }}
             />
           </label>
-          <button type="button" disabled={recSearching} onClick={() => void searchRecommendationProjects()}>
+          <button type="button" disabled={recBusy || recSearching} onClick={() => void searchRecommendationProjects()}>
             {recSearching ? "搜索中…" : "搜索项目"}
           </button>
           {recResults.length > 0 ? (
             <div className="project-list">
               {recResults.map((project) => (
-                <button type="button" className="project-row" key={project.id} onClick={() => pickProject(project)}>
+                <button
+                  type="button"
+                  className="project-row"
+                  disabled={recBusy}
+                  key={project.id}
+                  onClick={() => pickProject(project)}
+                >
                   <span>
                     <strong>{project.title}</strong>
                     <small>
@@ -146,7 +169,7 @@ export function AdminRecommendations({
           ) : null}
           <label>
             评语（必填）
-            <input value={comment} onChange={(event) => setComment(event.target.value)} />
+            <input disabled={recBusy} value={comment} onChange={(event) => setComment(event.target.value)} />
           </label>
         </div>
       ) : null}
