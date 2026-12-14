@@ -230,11 +230,14 @@ export const patchCollectionSchema = z
   .strict();
 export type PatchCollection = z.infer<typeof patchCollectionSchema>;
 
+const collectionIdsSchema = z
+  .array(z.string().trim().min(1).max(80))
+  .max(COLLECTION_LIMITS.maxCollectionsPerAuthor)
+  .transform((ids) => [...new Set(ids)]);
+
 export const projectCollectionsUpdateSchema = z
   .object({
-    collectionIds: z
-      .array(z.string().trim().min(1).max(80))
-      .max(COLLECTION_LIMITS.maxCollectionsPerAuthor)
-      .transform((ids) => [...new Set(ids)]),
+    collectionIds: collectionIdsSchema,
+    expectedCollectionIds: collectionIdsSchema.optional(),
   })
   .strict();

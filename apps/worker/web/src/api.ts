@@ -148,8 +148,11 @@ export const api = {
   patchCollection: (id: string, body: PatchCollection & { expected: NonNullable<PatchCollection["expected"]> }) =>
     jsonRequest<AuthorCollection>(`/api/v1/collections/${encode(id)}`, "PATCH", body),
   deleteCollection: (id: string) => requestJson<void>(`/api/v1/collections/${encode(id)}`, { method: "DELETE" }),
-  setProjectCollections: (id: string, collectionIds: string[]) =>
-    jsonRequest<{ collectionIds: string[] }>(`/api/v1/projects/${encode(id)}/collections`, "PUT", { collectionIds }),
+  setProjectCollections: (id: string, collectionIds: string[], expectedCollectionIds: string[]) =>
+    jsonRequest<{ collectionIds: string[] }>(`/api/v1/projects/${encode(id)}/collections`, "PUT", {
+      collectionIds,
+      expectedCollectionIds,
+    }),
   collections: (params: { search?: string; limit?: number; cursor?: string } = {}) => {
     const query = new URLSearchParams();
     if (params.search?.trim()) query.set("search", params.search.trim());

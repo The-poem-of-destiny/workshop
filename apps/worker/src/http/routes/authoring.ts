@@ -137,12 +137,14 @@ authoringRoutes.put("/:id/collections", async (c) => {
     c.req.header("authorization"),
     c.req.param("id"),
     parsed.data.collectionIds,
+    parsed.data.expectedCollectionIds,
   );
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
   if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   if (result.kind === "author_guild_required") return authorGuildRequired(c);
   if (result.kind === "not_found") return jsonError(c, "not_found", "Project not found");
+  if (result.kind === "stale") return jsonError(c, "precondition_failed", "项目的合集归属已更新，请重新读取后再保存。");
   if (result.kind === "forbidden_collection") return jsonError(c, "forbidden", "只能选择自己创建的合集");
   if (result.kind === "invalid") return jsonError(c, "bad_request", result.message);
   return c.json({ collectionIds: result.collectionIds });
