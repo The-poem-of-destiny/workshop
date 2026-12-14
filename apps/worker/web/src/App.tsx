@@ -342,14 +342,15 @@ export function App() {
   }, [discordPrompt]);
   const { openCatalogueDetail, leaveCatalogueDetail } = useCatalogueDetailHistory({
     standalone: !embedded && window.top === window,
+    guardDirectClose: view === "subs" && selected !== null,
     scope: JSON.stringify([view, catalogue.queryKey, me?.id, me?.role, isBanned]),
     opener: detailOpener,
     open: openProjectDetail,
     close: closeProjectDetail,
   });
   const browseWith = (apply?: () => void, mode: "replace" | "refine" = "replace"): void => {
-    if (!setView("browse")) return;
     leaveCatalogueDetail(() => {
+      if (!setView("browse")) return;
       savedScrollYRef.current = null;
       if (mode === "replace" || view !== "browse") clearFilters();
       apply?.();
