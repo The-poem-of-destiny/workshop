@@ -137,6 +137,16 @@ async function withTurnstileHeader<T>(run: (turnstileHeaders: Record<string, str
   }
 }
 
+// A confirmed write needs a network read, without bypassing the Worker's shared cache.
+async function readPublicSnapshot<T>(path: string, refresh?: (time: number) => void): Promise<T> {
+  const { data, headers } = await requestJsonWithHeaders<T>(path, refresh ? { cache: "no-cache" } : undefined, true);
+  if (refresh) {
+    const seconds = Number(/max-age=(\d+)/.exec(headers.get("cache-control") ?? "")?.[1]);
+    if (seconds > 0) refresh(Date.now() + (seconds + 1) * 1000);
+  }
+  return data;
+}
+
 export const api = {
   hasSession: hasSessionToken,
   me: (signal?: AbortSignal) => requestJson<MeResponse>("/api/v1/me", { signal }),
@@ -164,7 +174,8 @@ export const api = {
   },
   collection: (id: string) => requestJson<CollectionSummary>(`/api/v1/collections/${encode(id)}`, {}, true),
   authorProfile: (id: string) => requestJson<AuthorProfileResponse>(`/api/v1/authors/${encode(id)}`, {}, true),
-  home: () => requestJson<HomeResponse>("/api/v1/home", {}, true),
+  home: (reportFreshUntil?: (time: number) => void) =>
+    readPublicSnapshot<HomeResponse>("/api/v1/home", reportFreshUntil),
   projectsByIds: async (ids: string[]): Promise<ProjectBatchResponse> => {
     const normalized = normalizeProjectBatchIds(ids);
     if (normalized.length === 0) return { items: [], missingIds: [] };
@@ -213,19 +224,22 @@ export const api = {
       method: "DELETE",
       headers: { "if-match": String(rowVersion) },
     }),
-  projects: (params: {
-    search?: string;
-    sort?: string;
-    period?: ProjectPeriod;
-    cursor?: string;
-    limit?: number;
-    projectTypes?: readonly ProjectType[];
-    includeContained?: boolean;
-    onlyRecommended?: boolean;
-    authorId?: string;
-    collectionId?: string;
-    tags?: readonly string[];
-  }) => {
+  projects: (
+    params: {
+      search?: string;
+      sort?: string;
+      period?: ProjectPeriod;
+      cursor?: string;
+      limit?: number;
+      projectTypes?: readonly ProjectType[];
+      includeContained?: boolean;
+      onlyRecommended?: boolean;
+      authorId?: string;
+      collectionId?: string;
+      tags?: readonly string[];
+    },
+    reportFreshUntil?: (time: number) => void,
+  ) => {
     const tags = [...new Set((params.tags ?? []).map((tag) => tag.trim()).filter(Boolean))].sort();
     if (tags.length > MAX_SELECTED_TAGS) {
       return Promise.reject(new Error(`最多可同时筛选 ${MAX_SELECTED_TAGS} 个标签。`));
@@ -248,7 +262,7 @@ export const api = {
     for (const tag of tags) query.append("tag", tag);
     query.sort();
     const search = query.toString();
-    return requestJson<ProjectListResponse>(`/api/v1/projects${search ? `?${search}` : ""}`, {}, true);
+    return readPublicSnapshot<ProjectListResponse>(`/api/v1/projects${search ? `?${search}` : ""}`, reportFreshUntil);
   },
   myProjects: () => requestJson<AuthorProjectListResponse>("/api/v1/me/projects"),
   myRecommendations: () => requestJson<MyRecommendationsResponse>("/api/v1/me/recommendations"),

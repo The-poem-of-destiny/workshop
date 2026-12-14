@@ -60,7 +60,7 @@ export function ProjectEditor({
   visibilityRecovery: VisibilityRecovery;
   versionBusy?: boolean;
   onNewVersion?: () => void;
-  onRefresh: () => Promise<void>;
+  onRefresh: (change?: "publication") => Promise<void>;
   onReloadMemberships: () => Promise<void>;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
@@ -500,7 +500,7 @@ function ProjectManagementSections({
   submissionError: string | null;
   setBusy: (busy: boolean) => void;
   onRowVersionChange: (version: number) => void;
-  onRefresh: () => Promise<void>;
+  onRefresh: (change?: "publication") => Promise<void>;
   onReloadMemberships: () => Promise<void>;
   onNotice: (message: string) => void;
   onError: (message: string) => void;

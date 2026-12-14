@@ -22,7 +22,6 @@ import type { DiscoveryPool } from "./features/projects/ProjectCard";
 import { ProjectDetail } from "./features/projects/ProjectDetail";
 import { useProjectInteractions } from "./features/projects/useProjectInteractions";
 import { usePublishedDetail } from "./features/projects/usePublishedDetail";
-import { parseSiteContent } from "./lib/siteContent";
 import { useCatalogueDetailHistory } from "./shell/useCatalogueDetailHistory";
 import { type HomeLoadState, useWorkshopHome } from "./shell/useWorkshopHome";
 import { useWorkshopNavigation } from "./shell/useWorkshopNavigation";
@@ -192,9 +191,6 @@ function useCatalogueWithTagPrune(rawCatalogue: ReturnType<typeof useCatalogue>)
 }
 
 export function App() {
-  const home = useWorkshopHome();
-  const site = home.status === "ready" && home.data.site.ok ? home.data.site.data : null;
-  const { communityInviteUrl } = parseSiteContent(site);
   const [selected, setSelected] = useState<ProjectSummary | null>(null);
   const [newlyCreatedProjectId, setNewlyCreatedProjectId] = useState<string | null>(null);
   const [faqOpen, setFaqOpen] = useState(false);
@@ -251,7 +247,9 @@ export function App() {
     setView,
   });
   const isBanned = Boolean(me?.banned);
-  const catalogue = useCatalogueWithTagPrune(useCatalogue({ enabled: view === "browse" && !isBanned, setError, home }));
+  const enabled = view === "browse" && !isBanned;
+  const { home, site, communityInviteUrl, refresh, onPublication } = useWorkshopHome(enabled);
+  const catalogue = useCatalogueWithTagPrune(useCatalogue({ enabled, setError, home, refresh }));
   const { addTags, setProjectTypes, setAuthor, setCollection, clearFilters, hasFilters } = catalogue;
   const {
     installationState,
@@ -512,6 +510,7 @@ export function App() {
             reloadInstalledProjects={reloadInstalledProjects}
             prepareInstall={prepareInstall}
             instanceOperation={instanceOperation}
+            onPublication={onPublication}
             onOpenCollection={(value) => browseWith(() => setCollection(value))}
             onOpenAuthor={(value) => browseWith(() => setAuthor(value))}
           >
