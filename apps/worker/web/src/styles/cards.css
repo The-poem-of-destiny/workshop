@@ -180,6 +180,10 @@
 .card-content-kind[data-kind="start"] svg {
   color: var(--kind-start);
 }
+.card-media:not(.card-media-empty) .card-content-kind,
+.card-media:not(.card-media-empty) .card-content-kind svg {
+  color: inherit;
+}
 .card-count-icon {
   width: 11.5px;
   height: 11.5px;
