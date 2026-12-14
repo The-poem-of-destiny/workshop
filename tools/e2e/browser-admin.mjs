@@ -93,6 +93,17 @@ async function checkReviewRecheckSelection({ base, browser, observePage, check }
       },
       { times: 1 },
     );
+    // The selected item's latest server result passes, but its local precheck is still missing.
+    await page.route(
+      "**/api/v1/admin/submissions/*",
+      async (route) => {
+        const response = await route.fetch();
+        const detail = await response.json();
+        detail.submission.routeGate = "pass";
+        await route.fulfill({ response, json: detail });
+      },
+      { times: 1 },
+    );
     await page.clock.install();
     await recheck.click();
     await baseline.waitFor({ state: "hidden" });
@@ -113,6 +124,14 @@ async function checkReviewRecheckSelection({ base, browser, observePage, check }
     assert(await recheck.isEnabled(), "recheck available after the comparison settles");
     assert(await task.getByTestId("review-approve").isEnabled(), "review available after the comparison settles");
     assert((await counts.textContent()) === beforeRecheck, "poll completion does not add another pending submission");
+    await task.getByTestId("review-approve").click();
+    const manual = page.getByRole("dialog", { name: "确认人工批准？", exact: true });
+    await manual.getByText("本地预检：缺少检查", { exact: true }).waitFor();
+    await manual.getByText("服务端门禁：通过", { exact: true }).waitFor();
+    assert(
+      await manual.getByRole("button", { name: "确认人工批准", exact: true }).isDisabled(),
+      "a passing server result does not waive the rationale required for missing local precheck",
+    );
     await context.close();
   });
 }
