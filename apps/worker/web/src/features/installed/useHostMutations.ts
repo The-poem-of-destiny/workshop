@@ -1,5 +1,5 @@
 import type { InstallIntent } from "@workshop/contracts";
-import { useEffect, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from "react";
 import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge";
 import { updateBatchItem } from "./batchUpdate";
@@ -40,7 +40,7 @@ type HostMutationOptions = {
   me: MeResponse["user"] | null;
   login: () => void;
   setError: (message: string | null) => void;
-  setNotice: (message: string | null) => void;
+  setNotice: Dispatch<SetStateAction<string | null>>;
   requestHostContext: (type?: "cw:ready" | "cw:request-context") => void;
   onCompleted: (result: InstallCompletion) => void;
 };
@@ -57,6 +57,13 @@ type ActiveHostRunner = {
   onCompleted: (result: InstallCompletion) => void;
   isBusy: () => boolean;
   setBusy: (busy: boolean) => void;
+};
+
+const completionNotices: Record<InstallIntent["action"], string> = {
+  install: "安装完成。",
+  update: "更新完成。",
+  uninstall: "卸载完成。",
+  migrate: "迁移完成。",
 };
 
 let activeHostRunner: ActiveHostRunner | null = null;
@@ -370,7 +377,13 @@ export function useHostMutations({
       setError(blocked ?? "没有可信的 SillyTavern 连接，请从酒馆内重新打开。");
       return null;
     }
-    if (!me) login();
+    if (!me) {
+      login();
+      return null;
+    }
+    // Retire only the previous success toast before the next dialog opens.
+    // Otherwise it can intercept Cancel on a phone. Keep warnings and errors.
+    setNotice((current) => (current && Object.values(completionNotices).includes(current) ? null : current));
     return me;
   }
   async function prepareInstall(
@@ -433,12 +446,6 @@ export function useHostMutations({
     });
   }
   function completeInstall(result: InstallCompletion): void {
-    const completionNotices: Record<InstallIntent["action"], string> = {
-      install: "安装完成。",
-      update: "更新完成。",
-      uninstall: "卸载完成。",
-      migrate: "迁移完成。",
-    };
     onCompleted(result);
     setInstallTarget(null);
     setNotice(completionNotices[result.action]);

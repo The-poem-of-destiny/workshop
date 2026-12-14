@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import { createInstallBridge, type InstallBridge, type InstallCompletion } from "../../lib/install-bridge";
 import type { InstallState } from "../projects/ProjectDetail";
@@ -18,7 +18,7 @@ const MISSING_HOST_ORIGIN_ERROR = "未能识别 SillyTavern 酒馆来源，请�
 const HANDSHAKE_TIMEOUT_ERROR = "连接 SillyTavern 超时，请确认酒馆内的工坊脚本正在运行，并从酒馆重新打开工坊。";
 const HOST_ORIGIN_STORAGE_KEY = "cw_embed_host_origin";
 
-type Feedback = { setError: (message: string | null) => void; setNotice: (message: string | null) => void };
+type Feedback = { setError: (message: string | null) => void; setNotice: Dispatch<SetStateAction<string | null>> };
 function parseHttpOrigin(raw: string | null | undefined): string | null {
   if (!raw) return null;
   try {
