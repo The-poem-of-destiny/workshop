@@ -6,7 +6,7 @@ This runbook covers staging and production releases, D1 migration safety, backup
 
 | Change | Route |
 |---|---|
-| Pull request | `ci` runs `check`, `e2e`, and `secrets`; all three are required on `main`, including administrators |
+| Pull request | Review the head, pass required CI and enter the [main merge queue](#main-merge-queue). GitHub retests the combined candidate before merging. |
 | Merge to `main` | Successful CI on current `main` builds and deploys application changes to staging. `main` stays open. |
 | Production | An authorized `v*` tag on a `main` commit starts a protected release. The job promotes the exact artifact accepted in staging, without rebuilding it. |
 | Docs-only change | CI runs; staging normally skips deployment. Missing, expired or interrupted staging evidence can trigger a new release. |
@@ -14,25 +14,26 @@ This runbook covers staging and production releases, D1 migration safety, backup
 
 Staging skips a revision if `main` has moved, including immediately before the live schema check and release. Once a release starts it can finish while new commits land. Staging and production releases each serialize mutations in their own environment. Explicitly dispatch `ci` on current `main` to request a new staging release even with no application diff; normal CI checks and the live schema check still apply.
 
+## Main merge queue
+
+Use GitHub's native queue for every approved PR targeting `main`. Review the latest head and verify `check`, `e2e` and `secrets` from GitHub Actions (app `15368`) before enqueueing it. If the head changes, review and verify again. Do not use direct push, admin override, immediate merge or a deferred auto-merge grant as a fallback.
+
+[`ci`](../../.github/workflows/ci.yml) checks out the event SHA for all three jobs. PR checks do not certify the queue's temporary commit: require a separate `merge_group` (`checks_requested`) run on that candidate. On failure or timeout, inspect the candidate's checks and removal reason, fix the underlying issue and repeat review before requeueing. Never substitute a manual run for missing queue checks.
+
+Only successful same-repository `main` push CI (or an explicit current-main CI dispatch) can enter the [staging gate](../../.github/workflows/deploy-staging.yml). Neither PR nor queue CI releases anything. Confirm the **final main SHA** separately, even if the candidate passed.
+
+### Enable and verify
+
+1. Pause merges and record current protections. Before retiring the legacy dependency workflow, inspect all its unfinished runs and all open PRs' auto-merge grants. Set `DEPENDENCY_SECURITY_AUTOMERGE` off or confirm it is absent. Cancel any enabled runs and wait for terminal status; changing the variable does not revoke an injected value. Let cleanup-only runs finish. Reconcile any legacy `github-actions[bot]` grants on Dependabot PRs with the old cleanup-only path and verify removal across all pages. Do not revoke unrelated grants. Recheck PRs, main and CI for an already accepted merge or outstanding dispatch. Stop on uncertainty; do not remove the recovery path until reconciled.
+2. Land the reviewed migration PR under existing strict protections with all three checks green. Verify the new workflow on `main`, the retired workflow absent, the switch still off, and the final CI and staging outcome. Do not rerun historical merge workflows.
+3. As an authorized administrator, require a queue on **exactly** `main`. Retain required PRs, existing review requirements, all three app-bound checks, enforcement for administrators, and prohibitions on bypass, force pushes and deletion. Require every PR to pass; start with squash, one build and one PR per group, with a check timeout allowing for runner wait plus the 20-minute E2E job. Inspect the effective rules after saving. Stop if the protection baseline cannot be preserved.
+4. Enqueue one approved, low-risk PR. Record its head, queue candidate SHA, all three successful candidate jobs, merged SHA and successful push CI. Inspect the staging decision: for a release, verify the matching `deploy <SHA>` job, smoke and acceptance artifacts below; for an intentional skip, record why. A skip is not a new staging acceptance. Only resume normal queue intake after verification.
+
+**Rollback:** stop intake, remove pending entries and recheck PRs and `main` for in-flight merges. With administrator authorization restore the recorded strict, up-to-date protection baseline, removing only the queue requirement. Confirm all other protections remain enforced. Leave the old bot off; keep merges paused pending an approved recovery plan. A settings rollback cannot undo completed merges or staging mutations.
+
 ## Dependency security updates
 
-Dependabot ordinary version updates run weekly and are grouped, except `@biomejs/biome`, which gets its own PR so lint changes can be reviewed independently. `biome.json` uses the schema from the installed Biome package; there is no separate schema version to bump. Security updates are enabled separately. The `dependency-security-automerge` workflow runs trusted `main` policy only, never checks out or executes PR code, and uses no personal token or new secret.
-
-The pilot allowlist is only the Worker runtime leaf dependency `hono`: a stable, increasing patch within the same minor; exactly the Worker manifest and canonical pnpm leaf lock change; a single verified Dependabot commit based on current `main`; a GitHub open vulnerability alert linked to the exact PR/head, installed old version and exact first patched version. Grouped, ambiguous, unknown, major/minor, Actions, scripts, registry and unrelated lock changes remain manual. Required checks must be successful on the latest head and bound to GitHub Actions app `15368`; strict protection must enforce administrators and disallow bypass, force pushes and deletion.
-
-The repository variable `DEPENDENCY_SECURITY_AUTOMERGE` must equal `true` to perform a qualifying merge. Absent/other values default to **cleanup-only**: reconcile legacy bot auto-merge grants, then report `automerge=disabled` and `qualification=BLOCKED`. A successful cleanup-only run proves cleanup, not qualification. Dispatch input `probe_permissions=true` runs actual protection/alert reads while merging stays disabled; missing visibility fails closed.
-
-Runtime protection reads use public branch check metadata plus GraphQL `refUpdateRule`, the rules **enforced on the viewer**: require protected main, everyone-enforced exact checks with Actions app `15368`, matching viewer contexts, no force/delete and the reviewed zero-approval policy. Additional applicable branch rulesets are rejected pending policy review. Each candidate also requires `viewerCanMergeAsAdmin: false`, `CLEAN`, exact current head/base and successful checks. Ordinary `viewerCanPush: true` is not treated as bypass permission.
-
-Owner-managed baseline remains strict/up-to-date checks, administrator enforcement and no actor bypass. These values are not fully visible to `GITHUB_TOKEN`; runtime does **not** claim complete auditing of other actors or all configuration drift. Keep the baseline unchanged and audit it after protection changes rather than introducing an Administration-reading credential ([official GITHUB_TOKEN auto-merge example](https://docs.github.com/en/code-security/tutorials/secure-your-dependencies/automate-dependabot-with-actions#enabling-automerge-on-a-pull-request), [viewer-enforced rules](https://docs.github.com/en/graphql/reference/git)).
-
-Already-CLEAN PRs use normal `mergePullRequest` with `expectedHeadOid` and squash; this is server-protected merging, not admin bypass. No deferred auto-merge authorization is created, and repository auto-merge can stay off. Empty alert results do not prove a real alert-to-PR sample.
-
-Token-created merges do not automatically trigger push workflows. After a positively confirmed qualifying merge, the policy explicitly dispatches `ci.yml` with the exact merge `expected_sha`; malformed/stale/non-main dispatches fail. A lost merge response is rechecked, never retried blindly. A failed confirmation or dispatch remains visible for recovery. Successful CI reaches the existing staging freshness gate; this does not authorize production tags or deployment.
-
-Stop/recover: turn the variable off **and cancel active enabled policy runs**; already-running processes retain their injected environment, so changing the variable is not immediate revocation. Cancellation also cannot undo a merge request already accepted by GitHub: inspect PR/main after stopping. Startup cleanup still traverses open PR pages and revokes **legacy** `github-actions[bot]` auto-merge grants, even with the switch off; failure to confirm cleanup is fatal. New immediate merges leave no delayed grant. If cancellation or an error interrupted CI continuation after a merge, manually dispatch `recover_pr=<merged same-repository bot PR number>`; it retries CI only when that merge remains current main, works with the switch off and does not depend on qualification reads. If main advanced, inspect the newer commit's CI instead. Staging failures stop promotion; code rollback does not roll back migrations.
-
-Permission reads, a no-candidate run and synthetic policy/fetch-boundary checks do not prove candidate qualification, a real security merge, dispatch or staging acceptance; keep those verification boundaries explicit.
+Keep native Dependabot alerts and security updates enabled in repository settings. [Dependabot configuration](../../.github/dependabot.yml) schedules weekly npm and Actions updates; npm minor/patch groups exclude `@biomejs/biome` from the development group for separate review. `biome.json` uses the installed package schema. Review advisories, manifests, lockfile and scripts as appropriate; security fixes (including `hono`) and ordinary updates use the same queue as other PRs. Alerts and PR creation grant no merge authority.
 
 ## Release Decision And Artifact
 

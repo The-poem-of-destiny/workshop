@@ -6,7 +6,6 @@ Development harnesses, repository checks, and data-operation utilities. Command 
 
 - [Workspace check](check-workspace.mjs) checks repository structure, workspace script policy, tool test wiring, and relative Markdown links. [Schema check](check-schema.mjs) replays the [Worker migration chain](../apps/worker/migrations/) into in-memory SQLite and exercises schema invariants; it does not apply remote migrations.
 - [Architecture check](../apps/worker/tools/check-architecture.mjs) enforces workspace dependency direction, Web isolation from Worker implementation and storage's type-only data contracts. [Bundle size check](check-bundle-size.mjs) enforces emitted frontend gzip ceilings.
-- [Dependency security policy](dependency-update-policy.mjs) and [runner](dependency-update-policy-run.mjs) evaluate Dependabot security PR qualification, viewer-enforced branch protection, and cleanup/recovery gates; see [dependency security updates](../docs/operations/deployment-safety.md#dependency-security-updates).
 - [Local E2E](e2e-local.mjs) starts a real local Worker with D1/R2 and drives API/browser flows against isolated temporary state.
 - [Preview debug harness](preview-debug.mjs) starts the local Worker, debug frontend, and seeded role-preview state (`pnpm preview:debug`); environment variables and usage are in the [root README](../README.md#本地开发).
 

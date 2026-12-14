@@ -32,13 +32,7 @@ const ALL_TASKS = [
   { name: "backup:test", cmd: ["node", "tools/backup/test.mjs"] },
   {
     name: "tools:node-test",
-    cmd: [
-      "node",
-      "--test",
-      "tools/dependency-update-policy.test.mjs",
-      "tools/push-companion-version.test.mjs",
-      "apps/worker/tools/check-architecture.test.mjs",
-    ],
+    cmd: ["node", "--test", "tools/push-companion-version.test.mjs", "apps/worker/tools/check-architecture.test.mjs"],
   },
   {
     name: "wrangler+bundle",
