@@ -1,3 +1,4 @@
+import { WORKSHOP_LIMITS } from "@workshop/domain";
 import {
   BookOpen,
   ChevronDown,
@@ -90,7 +91,9 @@ export function WorkshopHeader({
   onToggleDesktopSidebar: () => void;
 }) {
   const accountId = useId();
+  const searchErrorId = useId();
   const [searchDraft, setSearchDraft] = useState(search);
+  const searchTooLong = searchDraft.trim().length > WORKSHOP_LIMITS.projectTitleMaxLength;
   useEffect(() => {
     setSearchDraft(search);
   }, [search]);
@@ -147,6 +150,7 @@ export function WorkshopHeader({
             className="header-search"
             onSubmit={(event) => {
               event.preventDefault();
+              if (searchTooLong) return;
               if (!setView("browse")) return;
               const next = searchDraft.trim();
               if (next && next === search) setListRetry((value) => value + 1);
@@ -169,6 +173,8 @@ export function WorkshopHeader({
               }}
               placeholder="搜索作品、作者、标签或 ID…"
               aria-label="搜索"
+              aria-invalid={searchTooLong}
+              aria-describedby={searchTooLong ? searchErrorId : undefined}
             />
             {searchDraft ? (
               <button
@@ -182,6 +188,11 @@ export function WorkshopHeader({
               >
                 <X aria-hidden="true" />
               </button>
+            ) : null}
+            {searchTooLong ? (
+              <span className="header-search-error" role="alert" id={searchErrorId}>
+                请缩短到 {WORKSHOP_LIMITS.projectTitleMaxLength} 字以内
+              </span>
             ) : null}
           </form>
         ) : null}

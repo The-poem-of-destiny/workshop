@@ -156,6 +156,7 @@ export function WorkshopCatalogue({
     loadMore,
     nextCursor,
   } = catalogue;
+  const searchTerm = search.trim();
   const [subscribingIds, setSubscribingIds] = useState<ReadonlySet<string>>(() => new Set());
   const [hideTarget, setHideTarget] = useState<ProjectSummary | null>(null);
   const [hideBusy, setHideBusy] = useState(false);
@@ -258,9 +259,15 @@ export function WorkshopCatalogue({
       {hasFilters ? (
         <section className="active-filters" aria-label="当前筛选条件">
           <span className="active-filters-label">当前筛选</span>
-          {search.trim() ? (
-            <button type="button" className="filter-chip active" onClick={() => setSearch("")} title="移除搜索条件">
-              搜索：{search.trim()}
+          {searchTerm ? (
+            <button
+              type="button"
+              className="filter-chip active search-chip"
+              onClick={() => setSearch("")}
+              aria-label={`移除搜索：${searchTerm}`}
+              title={searchTerm}
+            >
+              <span>搜索：{searchTerm}</span>
               <X aria-hidden="true" />
             </button>
           ) : null}

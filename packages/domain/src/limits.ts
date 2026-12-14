@@ -1,4 +1,5 @@
 export const WORKSHOP_LIMITS = {
+  projectTitleMaxLength: 200,
   projectUploadBytes: 10 * 1024 * 1024,
   projectUploadLabel: "10MB",
   projectImageUploadBytes: 1024 * 1024,

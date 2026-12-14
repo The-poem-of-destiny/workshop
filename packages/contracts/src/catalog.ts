@@ -438,7 +438,7 @@ export const projectListQuerySchema = z.object({
     .string()
     .trim()
     .min(1)
-    .max(80)
+    .max(WORKSHOP_LIMITS.projectTitleMaxLength)
     .refine((value) => !value.includes("\u0000"), "搜索词包含无效字符")
     .optional(),
 });

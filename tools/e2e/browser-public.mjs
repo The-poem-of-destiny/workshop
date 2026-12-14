@@ -355,6 +355,25 @@ async function checkMobileBrowseAndDetail(ctx) {
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
     await page.locator(".card").first().waitFor({ state: "visible", timeout: 10_000 });
     await screenshot(page, "browse-mobile");
+    const search = page.getByRole("searchbox", { name: "搜索" });
+    const term = "群岛纪行与灯塔日志".repeat(10);
+    await search.fill(term);
+    await search.press("Enter");
+    await page.getByRole("button", { name: "清除筛选", exact: true }).waitFor();
+    const chip = page.getByRole("button", { name: term });
+    assert(
+      await chip.evaluate((button) => {
+        const root = document.documentElement;
+        return root.scrollWidth <= root.clientWidth && button.scrollWidth <= button.clientWidth;
+      }),
+      "a full-title search fits the mobile viewport without clipping its removal control",
+    );
+    await search.fill(term.repeat(3));
+    await search.press("Enter");
+    await page.getByRole("alert").waitFor();
+    await chip.click();
+    await page.getByRole("alert").waitFor({ state: "detached" });
+    assert((await search.inputValue()) === "", "clearing the applied search also discards the overlong draft");
     const opener = page.locator(".card").first().locator(".card-title");
     await opener.click();
     await page.locator(".detail").waitFor({ state: "visible" });

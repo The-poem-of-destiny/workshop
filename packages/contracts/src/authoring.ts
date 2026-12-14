@@ -1,4 +1,4 @@
-import { COLLECTION_LIMITS, parseDiscordThreadUrl } from "@workshop/domain";
+import { COLLECTION_LIMITS, parseDiscordThreadUrl, WORKSHOP_LIMITS } from "@workshop/domain";
 import { z } from "zod";
 import {
   authorTokenEstimateSchema,
@@ -51,7 +51,7 @@ const optionalChangelog = z
 
 const projectMetadataFields = z
   .object({
-    title: z.string().trim().min(1).max(200),
+    title: z.string().trim().min(1).max(WORKSHOP_LIMITS.projectTitleMaxLength),
     summary: optionalSummary,
     changelog: optionalChangelog,
     description: optionalText,
