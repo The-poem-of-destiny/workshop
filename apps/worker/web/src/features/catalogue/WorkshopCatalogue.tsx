@@ -1,5 +1,5 @@
 import { ArrowUp, LayoutGrid, List, SlidersHorizontal, X } from "lucide-react";
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type FocusEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
@@ -37,6 +37,16 @@ async function resolveProjectRowVersion(project: ProjectSummary, me: MeResponse[
     if (byAuthor !== null) return byAuthor;
   }
   throw new Error("未找到项目最新状态，请刷新页面后重试。");
+}
+
+function revealCardFocus({ currentTarget, relatedTarget, target }: FocusEvent<HTMLDivElement>) {
+  // Only adjust keyboard moves within the grid, not focus restored from a dialog or browser Back.
+  if (!currentTarget.contains(relatedTarget) || !target.matches(":focus-visible")) return;
+  if (target.closest(".card-more[open]")) return;
+  const header = document.querySelector(".site-header");
+  if (!header) return;
+  const delta = target.getBoundingClientRect().top - header.getBoundingClientRect().bottom - 8;
+  if (delta < 0) window.scrollBy({ top: Math.floor(delta), behavior: "instant" });
 }
 
 function CatalogueBackToTop({ toolbarRef }: { toolbarRef: RefObject<HTMLDivElement | null> }) {
@@ -411,7 +421,11 @@ export function WorkshopCatalogue({
         </div>
       ) : null}
 
-      <div className={`grid catalogue-grid${layout === "list" ? " catalogue-list" : ""}`} aria-busy={listLoading}>
+      <div
+        className={`grid catalogue-grid${layout === "list" ? " catalogue-list" : ""}`}
+        aria-busy={listLoading}
+        onFocusCapture={revealCardFocus}
+      >
         {listLoading ? (
           <CatalogueSkeletonCards layout={layout} count={layout === "list" ? 6 : 8} />
         ) : (
