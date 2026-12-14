@@ -208,7 +208,17 @@ async function executeOAuthFlow({
     return;
   }
 
-  const popup = window.open("", "cw-discord-login", "width=520,height=720");
+  const popup = window.open("", "_blank", "width=520,height=720");
+  if (popup) {
+    try {
+      popup.document.title = "正在前往 Discord 登录…";
+      popup.document.body.style.cssText =
+        "margin:0;padding:24px;font:14px/1.6 system-ui,sans-serif;background:#111215;color:#e5e1d8";
+      popup.document.body.textContent = "正在前往 Discord 授权登录，请稍候…";
+    } catch {
+      // Ignore if the browser isolated the newly opened window.
+    }
+  }
   let created: { flow: Awaited<ReturnType<typeof api.createAuthFlow>>["flow"]; binding: string | null };
   try {
     created = await api.createAuthFlow("device");
@@ -228,16 +238,34 @@ async function executeOAuthFlow({
   let opened = false;
   if (popup && !popup.closed) {
     try {
-      popup.location.replace(flow.url);
+      popup.location.href = flow.url;
       opened = true;
     } catch {
-      opened = false;
+      try {
+        popup.location.replace(flow.url);
+        opened = true;
+      } catch {
+        opened = false;
+      }
+    }
+    if (opened) {
+      try {
+        popup.focus();
+      } catch {}
+    } else {
+      try {
+        popup.close();
+      } catch {}
     }
   }
+  if (!opened) {
+    const directPopup = window.open(flow.url, "_blank", "width=520,height=720");
+    if (directPopup) opened = true;
+  }
+  setLoginFallback(flow.url);
   if (opened) {
     setNotice("请在打开的 Discord 页面完成授权，本页会自动登录。");
   } else {
-    setLoginFallback(flow.url);
     setNotice("请点击下方链接前往 Discord 授权登录，本页会自动继续。");
   }
   await runDeviceFlowPolling({
