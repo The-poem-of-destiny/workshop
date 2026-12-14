@@ -247,6 +247,42 @@ export async function runAuthoringDraftCheck(ctx) {
   });
 }
 
+// Replay a delayed checker result without changing the approved project used by later checks.
+async function checkReviewRefreshRace(page, entry) {
+  const path = "**/api/v1/me/projects";
+  const pending = {
+    ...entry,
+    project: { ...entry.project, publishedVersionId: null },
+    latestSubmission: { ...entry.latestSubmission, status: "checking", checkStatus: "running" },
+  };
+  const checking = { json: { items: [pending] } };
+  await page.reload({ waitUntil: "networkidle" });
+  await page.route(path, (route) => route.fulfill(checking));
+  await page.getByRole("button", { name: "我的项目", exact: true }).click();
+  const row = page.getByRole("button", { name: /E2E Pending/ });
+  await row.getByText("审核中", { exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "E2E Pending · 编辑项目", exact: true });
+  await editor.waitFor();
+  await page.unroute(path);
+
+  // Hold the automatic read while a newer manual refresh also returns "checking".
+  // The next automatic read must still fetch the real approval.
+  const release = Promise.withResolvers();
+  let reads = 0;
+  await page.route(path, async (route) => {
+    const n = ++reads;
+    if (n > 2) return route.continue();
+    if (n === 1) await release.promise;
+    await route.fulfill(checking);
+  });
+  await Promise.all([page.waitForRequest(path), editor.getByRole("button", { name: "返回我的项目" }).click()]);
+  const refresh = page.getByRole("button", { name: "刷新", exact: true });
+  await Promise.all([page.waitForResponse(path), refresh.click()]);
+  await refresh.waitFor();
+  release.resolve();
+  await row.getByText("已通过", { exact: true }).waitFor();
+}
+
 export async function runAuthorReviseRejectedCheck(ctx, state) {
   const { base, browser, observePage, api, check } = ctx;
   const { pendingId } = state;
@@ -323,6 +359,7 @@ export async function runAuthorReviseRejectedCheck(ctx, state) {
       `resubmit auto-published: ${JSON.stringify(entry?.latestSubmission)}`,
     );
     assert(entry?.latestSubmission?.checkStatus === "done", "resubmit checker completed");
+    await checkReviewRefreshRace(page, entry);
     await context.close();
   });
 }

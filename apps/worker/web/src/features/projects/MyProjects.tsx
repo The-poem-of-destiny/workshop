@@ -317,7 +317,9 @@ export function MyProjects({
   const pendingId =
     returned && projectState(returned).progress.includes("review") ? returned.latestSubmission?.id : null;
   useEffect(() => {
-    if (!pendingId) return;
+    // A foreground refresh owns the list until it settles. Resume even if it
+    // returns the same pending submission, rejecting older responses.
+    if (!pendingId || loading) return;
     let cancelled = false;
     let timer: number;
     const session = getSessionGeneration();
@@ -326,8 +328,8 @@ export function MyProjects({
       const generation = refreshGeneration.current;
       try {
         const result = await api.myProjects();
-        if (cancelled || session !== getSessionGeneration() || generation !== refreshGeneration.current) return;
-        setItems(result.items);
+        if (cancelled || session !== getSessionGeneration()) return;
+        if (generation === refreshGeneration.current) setItems(result.items);
       } catch {
         // Background refresh is best effort; manual refresh still reports errors.
       }
@@ -338,7 +340,7 @@ export function MyProjects({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [pendingId]);
+  }, [loading, pendingId]);
 
   return (
     <div className="workspace workspace-projects">
