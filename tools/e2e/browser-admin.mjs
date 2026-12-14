@@ -82,11 +82,37 @@ async function checkReviewRecheckSelection({ base, browser, observePage, check }
     assert(await task.getByTestId("review-approve").isEnabled(), "a different submission remains reviewable");
     assert((await baseline.textContent()) === original, "a different submission retains its comparison");
 
-    await task.getByRole("button", { name: "重新检查" }).click();
+    const recheck = task.getByRole("button", { name: "重新检查" });
+    const comparison = Promise.withResolvers();
+    const diffPath = "**/api/v1/admin/submissions/*/diff";
+    await page.route(
+      diffPath,
+      async (route) => {
+        await comparison.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await page.clock.install();
+    await recheck.click();
     await baseline.waitFor({ state: "hidden" });
     assert(await task.getByTestId("review-approve").isDisabled(), "the selected recheck blocks approval");
     assert(await task.getByTestId("review-reject").isDisabled(), "the selected recheck blocks rejection");
     assert((await counts.textContent()) === beforeRecheck, "rechecks do not remove pending submissions");
+
+    // A late comparison must not settle a newer recheck on the same submission.
+    await Promise.all([page.waitForRequest(diffPath), page.clock.fastForward(10_100)]);
+    await queue
+      .filter({ hasText: "E2E Approve" })
+      .getByText(/排队中/)
+      .waitFor({ state: "hidden" });
+    assert(await recheck.isDisabled(), "a second recheck waits for the first comparison");
+    assert(await task.getByTestId("review-reject").isDisabled(), "no decision with a partial result");
+    comparison.resolve();
+    await baseline.waitFor();
+    assert(await recheck.isEnabled(), "recheck available after the comparison settles");
+    assert(await task.getByTestId("review-approve").isEnabled(), "review available after the comparison settles");
+    assert((await counts.textContent()) === beforeRecheck, "poll completion does not add another pending submission");
     await context.close();
   });
 }

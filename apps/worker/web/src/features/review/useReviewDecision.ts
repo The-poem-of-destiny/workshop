@@ -22,6 +22,7 @@ type ReviewDecisionOptions = Pick<
   | "retryDecision"
   | "position"
   | "loadingQueue"
+  | "polling"
   | "setItems"
   | "selectedRef"
   | "setDetail"
@@ -43,6 +44,7 @@ export function useReviewDecision({
   retryDecision,
   position,
   loadingQueue,
+  polling,
   setItems,
   selectedRef,
   setDetail,
@@ -57,9 +59,9 @@ export function useReviewDecision({
 
   const routeGate = detail?.submission.routeGate ?? report?.routeGate ?? null;
   const checkFailed = detail?.submission.checkStatus === "failed";
-  const checking = detail
-    ? detail.submission.checkStatus === "queued" || detail.submission.checkStatus === "running"
-    : false;
+  // A completed report still owns this poll until its comparison has settled.
+  const checking =
+    polling || detail?.submission.checkStatus === "queued" || detail?.submission.checkStatus === "running";
   /** No usable server gate: the decision has to be recorded as a manual approval. */
   const manualApproval =
     Boolean(detail) &&

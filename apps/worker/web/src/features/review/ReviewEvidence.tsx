@@ -79,7 +79,9 @@ export function ReviewEvidence({
         <>
           {checking ? (
             <p className="review-polling" role="status">
-              排队检查中，报告完成后会自动刷新当前提交（不会跳转到下一条）。
+              {detail.submission.checkStatus === "queued" || detail.submission.checkStatus === "running"
+                ? "排队检查中，报告完成后会自动刷新当前提交（不会跳转到下一条）。"
+                : "检查已结束，正在刷新内容对比…"}
             </p>
           ) : null}
 

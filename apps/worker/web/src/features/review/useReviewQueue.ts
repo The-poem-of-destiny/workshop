@@ -182,6 +182,7 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
 
   return {
     ...selection,
+    polling,
     refresh,
     loadingQueue,
     counts,
