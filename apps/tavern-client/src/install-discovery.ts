@@ -22,6 +22,17 @@ import {
 import { inspectExternalPackContainer, isPlainRecord } from "./pack-host.js";
 import { isIndex, readIndex } from "./workshop-yaml.js";
 
+// A chat display name can be the system speaker. Scans and bindings use the selected card's avatar.
+export function selectedCharacter(context: ReturnType<NonNullable<typeof SillyTavern.getContext>> | undefined) {
+  const id = context?.characterId;
+  if (typeof id !== "number" && !(typeof id === "string" && /^\d+$/.test(id))) return null;
+  const index = Number(id);
+  if (!Number.isSafeInteger(index) || index < 0) return null;
+  const card = context?.characters?.[index];
+  if (!card?.avatar?.trim()) return null;
+  return { avatar: card.avatar, name: card.name?.trim() || card.avatar };
+}
+
 export async function capture(host: InstallHost, selectedWorldbooks?: string[]): Promise<Snapshot> {
   const allNames = [...host.names()].sort();
   const names =

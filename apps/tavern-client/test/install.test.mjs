@@ -267,6 +267,26 @@ test("scan explicitly reports all books, failed reads and ambiguous names or mal
   assert.equal(result.failures[0].location, "B");
   assert.equal(h.state.writes, 0);
 });
+test("worldbook binding requires a selected character through confirmation, unlike standalone installs", async () => {
+  const h = harness();
+  const intent = {
+    action: "install",
+    project: { id: "p", version: "1" },
+    files: { worldbook: files("entry").worldbook },
+    targetWorldbook: "B",
+    bindWorldbook: true,
+  };
+  const preview = await h.manager.preview(intent);
+  h.state.character = null;
+  await assert.rejects(h.manager.confirm(preview.previewId), /角色/);
+  await assert.rejects(h.manager.preview(intent), /角色/);
+  assert.equal(h.state.writes, 0);
+  const standalone = await h.manager.preview({ ...intent, bindWorldbook: false });
+  await h.manager.confirm(standalone.previewId);
+  assert.equal(entries(h.state.books.B).length, 1);
+  assert.deepEqual(h.state.bindings.additional, []);
+});
+
 test("legacy EJS migration and new book binding preserve unrelated rows", async () => {
   const h = harness();
   const meta = {

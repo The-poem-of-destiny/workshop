@@ -17,8 +17,22 @@ await build({
   logLevel: "silent",
   banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
 });
-const { discover } = await import(pathToFileURL(outfile).href);
+const { discover, selectedCharacter } = await import(pathToFileURL(outfile).href);
 after(() => rm(dir, { recursive: true, force: true }));
+
+test("only a selected card identifies a character, including index zero and a card named like the system", () => {
+  const characters = [
+    { name: "SillyTavern System", avatar: "first.png" },
+    { name: "Alice", avatar: "second.png" },
+  ];
+  const context = { name2: "SillyTavern System", characters };
+  for (const characterId of [undefined, null, "", " ", false, -1, 3]) {
+    assert.equal(selectedCharacter({ ...context, characterId }), null);
+  }
+  for (const characterId of [0, "0", 1, "1"]) {
+    assert.deepEqual(selectedCharacter({ ...context, characterId }), characters[Number(characterId)]);
+  }
+});
 
 const meta = { cw_project_id: "p", cw_project_version: "1", cw_entry_key: "k" };
 const ejs = (identity) =>
