@@ -13,6 +13,10 @@ function sameMembers(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((id) => b.includes(id));
 }
 
+function sameMemberOrder(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
 export function CollectionsManager({
   canAuthor = true,
   projects,
@@ -46,7 +50,7 @@ export function CollectionsManager({
     editing !== null &&
     (title !== (original?.title ?? "") ||
       description !== (original?.description ?? "") ||
-      !sameMembers(selectedIds, original?.projectIds ?? []));
+      !sameMemberOrder(selectedIds, original?.projectIds ?? []));
   useEffect(() => {
     onDirtyChange(dirty || saving);
     return () => onDirtyChange(false);
