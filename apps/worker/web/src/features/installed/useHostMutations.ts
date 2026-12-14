@@ -2,6 +2,7 @@ import type { InstallIntent } from "@workshop/contracts";
 import { useEffect, useRef, useState } from "react";
 import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge";
+import { updateBatchItem } from "./batchUpdate";
 import type { InstalledItem } from "./Installed";
 
 type BatchOperationOutcome = {
@@ -136,7 +137,6 @@ function finishBatchNotice(runner: ActiveHostRunner, actionLabel: string, summar
 export async function runBatchUpdate(
   items: InstalledItem[],
   options: {
-    fallbackWorldbook?: string;
     onProgress?: (progress: BatchOperationProgress) => void;
     signal?: AbortSignal;
   } = {},
@@ -163,7 +163,8 @@ export async function runBatchUpdate(
       }
       options.onProgress?.({ current: index + 1, total: items.length, currentTitle: title, outcomes: [...outcomes] });
 
-      if (!item.project) {
+      const currentProject = item.project;
+      if (!currentProject) {
         outcomes.push({ id: item.instance.instanceId, title, status: "skipped", detail: "缺少项目信息，已跳过。" });
         continue;
       }
@@ -173,29 +174,19 @@ export async function runBatchUpdate(
         if (!clientAuth) {
           throw new Error(runner.getInstallBlock() ?? "未能通过官方客户端脚本校验，请从酒馆内重新打开工坊。");
         }
-        const { project, files } = await fetchProjectFiles(item.project, clientAuth);
-        const needsTarget = Boolean(files.worldbook) && !item.instance.location.worldbook;
-        const targetWorldbook = item.instance.location.worldbook ?? options.fallbackWorldbook?.trim() ?? "";
-        if (needsTarget && !targetWorldbook) {
-          outcomes.push({
-            id: item.instance.instanceId,
-            title,
-            status: "skipped",
-            detail: "新版本包含世界书内容，但未找到可用目标世界书，请单独更新。",
-          });
-          continue;
-        }
-        const intent: InstallIntent = {
-          action: "update",
-          instanceId: item.instance.instanceId,
-          project,
-          files,
-          ...(needsTarget ? { targetWorldbook, createWorldbook: false, bindWorldbook: false } : {}),
-        };
-        const executed = await previewAndConfirm(bridge, intent, options.signal);
-        if (executed.cancelled) {
+        const executed = await updateBatchItem(
+          item.instance,
+          () => fetchProjectFiles(currentProject, clientAuth),
+          bridge,
+          () => Boolean(options.signal?.aborted) || runner.getUser()?.id !== user.id || runner.getBridge() !== bridge,
+        );
+        if (executed.status === "cancelled") {
           cancelled = true;
           break;
+        }
+        if (executed.status === "skipped") {
+          outcomes.push({ id: item.instance.instanceId, title, status: "skipped", detail: executed.detail });
+          continue;
         }
         runner.onCompleted(executed.result);
         outcomes.push({ id: item.instance.instanceId, title, status: "succeeded" });
