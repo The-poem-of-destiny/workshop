@@ -6,6 +6,7 @@ import type { useWorkshopNavigation } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
 
 export function WorkshopMessages({
+  authorFeedbackHost,
   site: home,
   view,
   error,
@@ -21,6 +22,7 @@ export function WorkshopMessages({
   notice,
   setNotice,
 }: {
+  authorFeedbackHost: HTMLDivElement | null;
   site: SiteSettings | null;
   view: ReturnType<typeof useWorkshopNavigation>["view"];
   error: string | null;
@@ -38,7 +40,10 @@ export function WorkshopMessages({
 }) {
   const { communityInviteUrl, announcement } = parseSiteContent(home);
   const hasFloating = Boolean(error || sessionError || loginFallback || notice);
-  const portalTarget = typeof document !== "undefined" ? document.body : null;
+  // Keep author feedback in the open dialog's reading and tab order.
+  // The callback ref resets on close; session-level messages remain global.
+  const authorTarget = view === "projects" && !sessionError && !loginFallback ? authorFeedbackHost : null;
+  const portalTarget = authorTarget ?? (typeof document !== "undefined" ? document.body : null);
 
   return (
     <div className="workshop-messages">

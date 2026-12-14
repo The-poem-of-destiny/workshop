@@ -1,0 +1,188 @@
+/* Separate the author’s canvas, editable groups and recessed fields without
+   retheming project lists, collection tools or the reader workspace. */
+.workspace-create,
+.author-task {
+  --author-panel: #232e40;
+  --author-line: #44536a;
+  --author-hint: #bac6d6;
+  --author-field: #121b28;
+  --author-edge: #71849e;
+}
+
+.workspace-create .workspace-heading {
+  margin-bottom: 0;
+}
+.workspace-create .workspace-heading h2 {
+  font-size: var(--fs-xl);
+}
+.workspace-create .workspace-heading > button,
+.author-task .task-return-btn {
+  background: transparent;
+  border-color: transparent;
+  color: var(--author-hint);
+}
+.workspace-create .workspace-heading > button:hover,
+.author-task .task-return-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+:is(.workspace-create, .author-task) .authoring-card {
+  background: var(--author-panel);
+  border-color: var(--author-line);
+}
+:is(.workspace-create, .author-task) .authoring-card-head {
+  gap: 5px;
+  padding-bottom: 12px;
+  border-color: var(--author-line);
+}
+.workspace-create .authoring-card > h3,
+:is(.workspace-create, .author-task) .authoring-card-head h3 {
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: var(--leading-tight);
+  font-weight: 650;
+  color: var(--accent-strong);
+}
+:is(.workspace-create, .author-task)
+  .authoring-card
+  :is(.field-hint, .field-counter:not(.is-error), .asset-dropzone-hint) {
+  color: var(--author-hint);
+}
+:is(.workspace-create, .author-task) .authoring-card label[for]:not(.file-button) {
+  margin-block: 0;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 560;
+}
+:is(.workspace-create, .author-task) .authoring-card :is(input:not([type]), input[type="text"], textarea, select) {
+  background: var(--author-field);
+  font-weight: 400;
+}
+:is(.workspace-create, .author-task)
+  .authoring-card
+  :is(input:not([type]), input[type="text"], textarea, select):where(:not(.is-invalid, :focus, :disabled)) {
+  border-color: var(--author-edge);
+}
+:is(.workspace-create, .author-task) .authoring-card :is(input, textarea)::placeholder {
+  color: #98a9bf;
+}
+:is(.workspace-create, .author-task)
+  .authoring-card
+  :is(input:not([type="file"]), select, textarea, summary):focus-visible,
+.author-task .file-button:has(input:focus-visible) {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+.author-task .task-workspace-header,
+.author-task .editor-sticky-footer {
+  background: #1a2535;
+  border-color: var(--author-line);
+}
+.author-task .editor-jump-nav {
+  background: var(--author-field);
+  border-color: var(--author-line);
+}
+.author-task .editor-jump-nav button {
+  background: transparent;
+  color: var(--author-hint);
+  border-color: var(--author-line);
+}
+.author-task .editor-jump-nav button:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.author-task .editor-footer-status {
+  color: var(--text);
+}
+.author-task .asset-card {
+  background: var(--author-field);
+  border-color: var(--author-line);
+}
+.author-task .asset-dropzone:not(.is-active) {
+  border-color: var(--author-edge);
+}
+.author-task .asset-dropzone .file-button {
+  background: #30445f;
+  border-color: #849fbe;
+  cursor: pointer;
+}
+.author-task .asset-dropzone .file-button:hover {
+  background: #3b5476;
+}
+.author-task .asset-dropzone .file-button:has(input:disabled) {
+  cursor: not-allowed;
+}
+
+/* The nested confirmation renders in a separate body portal. */
+body:has(.author-task) .confirm-dialog {
+  background: #232e40;
+  border-color: #52647e;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+body:has(.author-task) .confirm-dialog h2 {
+  font-size: var(--fs-md);
+  margin-bottom: 6px;
+}
+body:has(.author-task) .confirm-dialog p {
+  color: #c8d2e0;
+}
+body:has(.author-task) .confirm-dialog-actions {
+  background: #1a2535;
+}
+/* Leave the actions in place even when feedback wraps. The scroll area
+   contracts to fit the notice rather than letting it cover a form field. */
+.author-task .editor-sticky-footer {
+  order: 1;
+}
+.author-feedback {
+  flex: none;
+  max-height: min(24dvh, 9rem);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.author-feedback .workshop-alert-layer {
+  position: static;
+  transform: none;
+  width: 100%;
+  pointer-events: auto;
+}
+.author-feedback .workshop-alert-layer > :is(.toast, .error) {
+  width: 100%;
+  border-radius: 0;
+  border-inline: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.author-feedback .workshop-alert-layer > .toast {
+  justify-content: space-between;
+  padding: 8px 14px;
+  background: #30445f;
+  border-color: var(--author-line);
+}
+.author-feedback .toast button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+@media (max-width: 560px) {
+  .workspace-create .workspace-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 8px;
+  }
+  .workspace-create .workspace-heading > div {
+    display: contents;
+  }
+  .workspace-create .workspace-heading > button {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    align-self: center;
+    padding-inline: 6px;
+  }
+  .workspace-create .workspace-heading .workspace-muted {
+    grid-column: 1 / -1;
+  }
+}

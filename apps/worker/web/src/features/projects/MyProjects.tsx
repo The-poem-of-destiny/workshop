@@ -95,6 +95,7 @@ function usePrivateCoverUrls(items: readonly AuthorProject[]): Record<string, st
 }
 
 export function MyProjects({
+  feedbackRef,
   canAuthor = true,
   communityInviteUrl,
   onCreate,
@@ -105,6 +106,7 @@ export function MyProjects({
   onDirtyChange,
   onInitialSelectionConsumed,
 }: {
+  feedbackRef: (host: HTMLDivElement | null) => void;
   canAuthor?: boolean;
   communityInviteUrl?: string | null;
   onCreate: () => void;
@@ -512,6 +514,7 @@ export function MyProjects({
               onNotice={onNotice}
               onDirtyChange={setDirty}
             />
+            <div className="author-feedback" ref={feedbackRef} />
           </DialogContent>
         ) : null}
       </Dialog>
