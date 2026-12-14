@@ -170,7 +170,7 @@ URL=$(jq -r '.files[0].url // empty' /tmp/workshop-downloads.json)
 | POST `/:id/versions/:versionId/submit` | If-Match、`submitProjectSchema` JSON；201 返回 submissionId、status、checkStatus、rowVersion。仅工作版本可提交，冻结或状态冲突 409；验证服务不可用 500。 |
 | GET `/:id/versions/:versionId/change-evidence` | 作者会话、当前工作版本；返回当前／上一发布版不可变条目目录与 manifestHash，任一目录缺失或无上一版 404，不回退读取完整内容。 |
 | POST `/:id/submissions/:submissionId/withdraw` | If-Match；返回结果，已处理或状态变化 409。 |
-| PUT `/:id/collections` | JSON `projectCollectionsUpdateSchema`（`collectionIds`）；项目作者或 owner 可整单替换项目所属合集，不消耗或递增项目 `rowVersion`。提交时核对项目、合集归属和容量；项目不可操作返回 404，合集无效或不属于项目作者返回 403，容量不足返回 400；拒绝不改变已有关系。 |
+| PUT `/:id/collections` | JSON `projectCollectionsUpdateSchema`（`collectionIds`，可选 `expectedCollectionIds`）；项目作者或 owner 可整单替换项目所属合集，不消耗或递增项目 `rowVersion`。当前编辑器随保存提交原始归属集合 `expectedCollectionIds`（不比较顺序），提交时若不匹配则返回 412，不改变关系、合集更新时间或审计；先重新读取并人工核对再保存。旧客户端可省略，省略时无法识别发请求前已过期的编辑。项目不可操作返回 404，合集无效或不属于项目作者返回 403，容量不足返回 400；所有拒绝均不改变已有关系。 |
 
 此外，作者合集管理位于 `/api/v1/collections` 下（需已通过政策确认的 Bearer 会话，契约见 [authoring.ts](../../packages/contracts/src/authoring.ts) 与 [catalog.ts](../../packages/contracts/src/catalog.ts)，上限见 [collections.ts](../../packages/domain/src/collections.ts)）：
 

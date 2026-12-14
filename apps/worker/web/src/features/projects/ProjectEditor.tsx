@@ -46,6 +46,7 @@ export function ProjectEditor({
   versionBusy = false,
   onNewVersion,
   onRefresh,
+  onReloadMemberships,
   onError,
   onNotice,
   onDirtyChange,
@@ -60,6 +61,7 @@ export function ProjectEditor({
   versionBusy?: boolean;
   onNewVersion?: () => void;
   onRefresh: () => Promise<void>;
+  onReloadMemberships: () => Promise<void>;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
   onDirtyChange?: (dirty: boolean) => void;
@@ -386,6 +388,7 @@ export function ProjectEditor({
             setBusy={setBusy}
             onRowVersionChange={setRowVersion}
             onRefresh={onRefresh}
+            onReloadMemberships={onReloadMemberships}
             onNotice={onNotice}
             onError={onError}
             onWithdraw={(submission) => setPendingWithdraw(submission)}
@@ -480,6 +483,7 @@ function ProjectManagementSections({
   setBusy,
   onRowVersionChange,
   onRefresh,
+  onReloadMemberships,
   onNotice,
   onError,
   onWithdraw,
@@ -497,6 +501,7 @@ function ProjectManagementSections({
   setBusy: (busy: boolean) => void;
   onRowVersionChange: (version: number) => void;
   onRefresh: () => Promise<void>;
+  onReloadMemberships: () => Promise<void>;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
   onMembershipDirtyChange: (dirty: boolean) => void;
@@ -516,6 +521,7 @@ function ProjectManagementSections({
             busy={busy}
             setBusy={setBusy}
             onSaved={onRefresh}
+            onReloadMemberships={onReloadMemberships}
             onNotice={onNotice}
             onError={onError}
           />

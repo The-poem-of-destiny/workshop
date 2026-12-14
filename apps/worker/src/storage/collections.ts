@@ -312,10 +312,11 @@ export async function setProjectCollections(
   session: Session,
   projectId: string,
   collectionIds: string[],
+  expectedCollectionIds?: string[],
 ) {
-  type Eligibility = "ok" | "not_found" | "forbidden_collection" | "invalid";
+  type Eligibility = "ok" | "not_found" | "stale" | "forbidden_collection" | "invalid";
 
-  const eligibility = `
+  const delta = `
     WITH project AS (
       SELECT author_id FROM projects
       WHERE id = ?1 AND deleted_at IS NULL AND (author_id = ?2 OR ?3)
@@ -324,9 +325,27 @@ export async function setProjectCollections(
     ), targets AS (
       SELECT c.id FROM collections c JOIN project p ON p.author_id = c.author_id
       WHERE c.deleted_at IS NULL AND c.id IN (SELECT id FROM requested)
+    ), current_memberships AS (
+      SELECT cp.collection_id AS id FROM collection_projects cp
+      JOIN collections c ON c.id = cp.collection_id
+      JOIN project p ON p.author_id = c.author_id
+      WHERE cp.project_id = ?1 AND c.deleted_at IS NULL
+    ), removed AS (
+      SELECT id FROM current_memberships EXCEPT SELECT id FROM targets
+    ), added AS (
+      SELECT id FROM targets EXCEPT SELECT id FROM current_memberships
+    )
+  `;
+  const eligibility = `
+    ${delta}, expected AS (
+      SELECT value AS id FROM json_each(?6)
     ), eligibility AS (
       SELECT CASE
         WHEN NOT EXISTS (SELECT 1 FROM project) THEN 'not_found'
+        WHEN ?6 IS NOT NULL AND (
+          EXISTS (SELECT id FROM current_memberships EXCEPT SELECT id FROM expected)
+          OR EXISTS (SELECT id FROM expected EXCEPT SELECT id FROM current_memberships)
+        ) THEN 'stale'
         WHEN (SELECT COUNT(*) FROM targets) <> (SELECT COUNT(*) FROM requested) THEN 'forbidden_collection'
         WHEN EXISTS (
           SELECT 1 FROM targets t WHERE (
@@ -339,54 +358,43 @@ export async function setProjectCollections(
       END AS kind
     )
   `;
-  const delta = `
-    ${eligibility}, current_memberships AS (
-      SELECT cp.collection_id AS id FROM collection_projects cp
-      JOIN collections c ON c.id = cp.collection_id
-      JOIN project p ON p.author_id = c.author_id
-      WHERE cp.project_id = ?1 AND c.deleted_at IS NULL
-    ), removed AS (
-      SELECT id FROM current_memberships EXCEPT SELECT id FROM targets
-    ), added AS (
-      SELECT id FROM targets EXCEPT SELECT id FROM current_memberships
-    )
-  `;
-  const allowed = "(SELECT kind FROM eligibility) = 'ok'";
   const changed = "SELECT id FROM removed UNION ALL SELECT id FROM added";
-  const args = [
-    projectId,
-    session.userId,
-    session.role === "owner" ? 1 : 0,
-    JSON.stringify(collectionIds),
+  const args = [projectId, session.userId, session.role === "owner" ? 1 : 0, JSON.stringify(collectionIds)];
+  const guardArgs = [
+    ...args,
     COLLECTION_LIMITS.maxProjectsPerCollection,
+    expectedCollectionIds ? JSON.stringify(expectedCollectionIds) : null,
   ];
   const now = new Date().toISOString();
+  const auditId = crypto.randomUUID();
+  const allowed = "EXISTS (SELECT 1 FROM audit_events WHERE id = ?5)";
 
-  // Every mutation uses the same whole-request guard. Membership writes cannot
-  // change it: the capacity query deliberately excludes this project's rows.
-  // Record the delta before changing membership, in this same transaction.
+  // The first actual delta audit row marks success for this D1 batch. A later
+  // statement cannot recheck the snapshot after deleting a membership, and a
+  // no-op or rejected request must not create an audit row or touch timestamps.
   const [result] = await db.batch<{ kind: Eligibility }>([
-    db.prepare(`${eligibility} SELECT kind FROM eligibility`).bind(...args),
+    db.prepare(`${eligibility} SELECT kind FROM eligibility`).bind(...guardArgs),
     db
       .prepare(`
-        ${delta}
+        ${eligibility}
         INSERT INTO audit_events (id, action, target_type, target_id, actor_id, detail, created_at)
-        SELECT lower(hex(randomblob(16))), 'collection.update', 'collection', id, ?2, ?7, ?6
-        FROM (${changed}) WHERE ${allowed}
+        SELECT CASE WHEN row_number() OVER (ORDER BY id) = 1 THEN ?7 ELSE lower(hex(randomblob(16))) END,
+               'collection.update', 'collection', id, ?2, ?8, ?9
+        FROM (${changed}) WHERE (SELECT kind FROM eligibility) = 'ok'
       `)
-      .bind(...args, now, serializeAuditDetail("collection.update", { fields: ["projectIds"] })),
+      .bind(...guardArgs, auditId, serializeAuditDetail("collection.update", { fields: ["projectIds"] }), now),
     db
       .prepare(`
         ${delta}
         UPDATE collections SET updated_at = ?6 WHERE ${allowed} AND id IN (${changed})
       `)
-      .bind(...args, now),
+      .bind(...args, auditId, now),
     db
       .prepare(`
         ${delta}
         DELETE FROM collection_projects WHERE project_id = ?1 AND ${allowed} AND collection_id IN (SELECT id FROM removed)
       `)
-      .bind(...args),
+      .bind(...args, auditId),
     db
       .prepare(`
         ${delta}
@@ -394,7 +402,7 @@ export async function setProjectCollections(
         SELECT a.id, ?1, COALESCE((SELECT MAX(position) + 1 FROM collection_projects WHERE collection_id = a.id), 0), ?6
         FROM added a WHERE ${allowed}
       `)
-      .bind(...args, now),
+      .bind(...args, auditId, now),
   ]);
 
   const { kind } = result!.results[0]!;
@@ -402,6 +410,7 @@ export async function setProjectCollections(
     return { kind, message: `单个合集最多包含 ${COLLECTION_LIMITS.maxProjectsPerCollection} 个项目` };
   }
   if (kind === "not_found") return { kind };
+  if (kind === "stale") return { kind };
   if (kind === "forbidden_collection") return { kind };
   return { kind, collectionIds };
 }

@@ -484,8 +484,9 @@ export async function authorSetProjectCollections(
   authorization: string | undefined,
   projectId: string,
   collectionIds: string[],
+  expectedCollectionIds?: string[],
 ) {
   const auth = await requireAuthorWriteSession(env, authorization);
   if (auth.kind !== "ok") return auth;
-  return setProjectCollections(env.DB, auth.session, projectId, collectionIds);
+  return setProjectCollections(env.DB, auth.session, projectId, collectionIds, expectedCollectionIds);
 }

@@ -412,11 +412,16 @@ describe("project collection replacement races", () => {
     ]);
   });
 
-  async function replace(id: string, collectionIds: string[], beforeBatch?: () => Promise<void>) {
+  async function replace(
+    id: string,
+    collectionIds: string[],
+    beforeBatch?: () => Promise<void>,
+    expectedCollectionIds?: string[],
+  ) {
     const request = new Request(new URL(`/api/v1/projects/${id}/collections`, ORIGIN), {
       method: "PUT",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ collectionIds }),
+      body: JSON.stringify({ collectionIds, expectedCollectionIds }),
     });
     return invoke(request, beforeBatch);
   }
@@ -456,8 +461,12 @@ describe("project collection replacement races", () => {
           identitySession: (token: string) => workerExports.DataService.identitySession(token),
           authorPatchCollection: (authorization: string | undefined, id: string, input: PatchCollection) =>
             authorPatchCollection({ ...bindings, DB: db }, authorization, id, input),
-          authorSetProjectCollections: (authorization: string | undefined, id: string, ids: string[]) =>
-            authorSetProjectCollections({ ...bindings, DB: db }, authorization, id, ids),
+          authorSetProjectCollections: (
+            authorization: string | undefined,
+            id: string,
+            ids: string[],
+            expectedIds?: string[],
+          ) => authorSetProjectCollections({ ...bindings, DB: db }, authorization, id, ids, expectedIds),
         },
       },
     } as unknown as ExecutionContext;
@@ -533,6 +542,54 @@ describe("project collection replacement races", () => {
     expect(await collectionA()).toMatchObject({ ...expected, projectIds: ["published"], updatedAt });
     const publicCollection = await api("/api/v1/collections/collection-a");
     await expect(publicCollection.json()).resolves.toMatchObject({ title: "A", projectCount: 1 });
+    expect(await updates()).toBe(1);
+  });
+
+  it("does not remove a membership added by another session before the guarded project update", async () => {
+    let winnerId = "";
+    let saved: Awaited<ReturnType<typeof readCollections>>;
+    const stale = await replace(
+      projectId,
+      ["collection-c"],
+      async () => {
+        const winner = await api("/api/v1/collections", token, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ title: "Added elsewhere", projectIds: [projectId] }),
+        });
+        expect(winner.status).toBe(201);
+        winnerId = ((await winner.json()) as { id: string }).id;
+        saved = await readCollections();
+      },
+      ["collection-a"],
+    );
+
+    expect(stale.status).toBe(412);
+    expect((await replace(projectId, ["collection-c"], undefined, ["collection-a"])).status).toBe(412);
+    expect(await readCollections()).toEqual(saved!);
+    expect(await updates()).toBe(0);
+
+    // Explicitly reviewed replacement retains the other session's addition.
+    const updated = await replace(projectId, ["collection-c", winnerId], undefined, [winnerId, "collection-a"]);
+    expect(updated.status).toBe(200);
+    const fresh = await readCollections();
+    expect(fresh["collection-a"]?.projectIds).toEqual([]);
+    expect(fresh["collection-c"]?.projectIds).toEqual([projectId]);
+    expect(fresh[winnerId]).toEqual(saved![winnerId]);
+    expect(await updates()).toBe(2);
+  });
+
+  it("distinguishes an order-insensitive no-op from a stale request with the same desired result", async () => {
+    // Existing clients can still replace using only collectionIds.
+    expect((await replace(projectId, ["collection-a", "collection-b"])).status).toBe(200);
+    const before = await readCollections();
+    expect((await replace(projectId, ["collection-a", "collection-b"], undefined, ["collection-a"])).status).toBe(412);
+    const orderOnly = await replace(projectId, ["collection-a", "collection-b"], undefined, [
+      "collection-b",
+      "collection-a",
+    ]);
+    expect(orderOnly.status).toBe(200);
+    expect(await readCollections()).toEqual(before);
     expect(await updates()).toBe(1);
   });
 

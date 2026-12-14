@@ -204,6 +204,22 @@ export function MyProjects({
     }
   }, []);
 
+  async function reloadProjectCollections(projectId: string): Promise<void> {
+    const generation = refreshGeneration.current;
+    const sessionGeneration = getSessionGeneration();
+    // The author collection list contains both the available choices and their
+    // members. Read them together without refreshing unrelated project drafts.
+    const { items: updatedCollections } = await api.myCollections();
+    if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) {
+      throw new Error("合集中途刷新，请重新读取。");
+    }
+    const collectionIds = updatedCollections
+      .filter((item) => item.projectIds.includes(projectId))
+      .map((item) => item.id);
+    setCollections(updatedCollections);
+    setItems((current) => current.map((item) => (item.project.id === projectId ? { ...item, collectionIds } : item)));
+  }
+
   const consumeInitialSelection = useEffectEvent(() => onInitialSelectionConsumed?.());
   useEffect(() => {
     void refresh();
@@ -647,6 +663,7 @@ export function MyProjects({
               versionBusy={busy}
               onNewVersion={() => void createVersion(selected)}
               onRefresh={refresh}
+              onReloadMemberships={() => reloadProjectCollections(selected.project.id)}
               onError={onError}
               onNotice={onNotice}
               onDirtyChange={setDirty}

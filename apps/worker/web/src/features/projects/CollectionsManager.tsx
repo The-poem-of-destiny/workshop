@@ -358,6 +358,7 @@ export function ProjectCollectionsField({
   busy,
   setBusy,
   onSaved,
+  onReloadMemberships,
   onDirtyChange,
   onNotice,
   onError,
@@ -369,6 +370,7 @@ export function ProjectCollectionsField({
   busy: boolean;
   setBusy: (busy: boolean) => void;
   onSaved: () => Promise<void>;
+  onReloadMemberships: () => Promise<void>;
   onDirtyChange: (dirty: boolean) => void;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
@@ -377,6 +379,8 @@ export function ProjectCollectionsField({
   // so untouched collections still follow the latest server snapshot.
   const [edits, setEdits] = useState(() => new Map<string, boolean>());
   const [selectionRemoved, setSelectionRemoved] = useState(false);
+  const [conflict, setConflict] = useState<"stale" | "read-failed" | null>(null);
+  const [reloaded, setReloaded] = useState(false);
   useEffect(() => {
     if (!edits.size) return;
     const remaining = new Map(edits);
@@ -419,18 +423,38 @@ export function ProjectCollectionsField({
       )
       .map((collection) => collection.id),
   );
-  const canSave = canAuthor && !busy && changed && ![...selected].some((id) => unavailable.has(id));
+  const canSave = canAuthor && !busy && !conflict && changed && ![...selected].some((id) => unavailable.has(id));
+
+  async function readLatestMemberships(): Promise<void> {
+    if (!conflict || busy) return;
+    setBusy(true);
+    try {
+      await onReloadMemberships();
+      setConflict(null);
+      setReloaded(true);
+    } catch {
+      setConflict("read-failed");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function saveMembership(): Promise<void> {
     if (!canSave) return;
     setBusy(true);
     try {
-      await api.setProjectCollections(projectId, [...selected]);
+      await api.setProjectCollections(projectId, [...selected], initialCollectionIds);
       setSelectionRemoved(false);
+      setReloaded(false);
       onNotice("项目所属合集已更新。");
       await onSaved();
     } catch (reason) {
-      onError(formatUserError(reason));
+      if (reason instanceof ApiError && reason.status === 412) {
+        setReloaded(false);
+        setConflict("stale");
+      } else {
+        onError(formatUserError(reason));
+      }
     } finally {
       setBusy(false);
     }
@@ -439,6 +463,19 @@ export function ProjectCollectionsField({
   return (
     <section className="workspace-section authoring-section">
       <h3>所属作品合集</h3>
+      {conflict ? (
+        <div key={conflict} className="detail-state-error" role="alert" tabIndex={-1} ref={focusConflict}>
+          <p>
+            项目的合集归属已在其他地方更新。本次未保存，仍保留你的勾选修改。
+            <br />
+            {conflict === "read-failed" ? "未能读取最新归属，请重试。" : "请先读取最新归属，再核对并保存。"}
+          </p>
+        </div>
+      ) : reloaded ? (
+        <p role="status">
+          已读取最新归属。{changed ? "已保留可用的勾选修改，请核对后再保存。" : "没有需要保存的修改。"}
+        </p>
+      ) : null}
       {selectionRemoved ? <p role="status">有勾选的合集已不可用，已从本次选择中移除。</p> : null}
       {collections.length === 0 ? (
         <p className="workspace-muted">暂无合集，可在「我的项目」页面新建系列合集。</p>
@@ -461,15 +498,21 @@ export function ProjectCollectionsField({
               </label>
             ))}
           </div>
-          {canAuthor ? (
-            <div className="actions">
-              <button type="button" disabled={!canSave} onClick={() => void saveMembership()}>
-                保存合集归属
-              </button>
-            </div>
-          ) : null}
         </>
       )}
+      {canAuthor && (collections.length > 0 || conflict) ? (
+        <div className="actions">
+          {conflict ? (
+            <button type="button" disabled={busy} onClick={() => void readLatestMemberships()}>
+              {busy ? "读取中…" : "读取最新归属"}
+            </button>
+          ) : (
+            <button type="button" disabled={!canSave} onClick={() => void saveMembership()}>
+              保存合集归属
+            </button>
+          )}
+        </div>
+      ) : null}
     </section>
   );
 }
