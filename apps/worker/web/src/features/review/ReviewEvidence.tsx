@@ -56,7 +56,7 @@ export function ReviewEvidence({
   download: ReturnType<typeof useReviewEvidence>["download"];
 }) {
   return (
-    <main className="review-evidence review-evidence-visible" aria-live="polite">
+    <section className="review-evidence review-evidence-visible" aria-live="polite" aria-label="审核证据">
       {loadingDetail ? (
         <div className="review-state review-detail-state" role="status">
           正在加载提交证据...
@@ -221,6 +221,6 @@ export function ReviewEvidence({
           <p>从左侧队列打开审核证据。审核完成后，下一条会自动接续。</p>
         </div>
       )}
-    </main>
+    </section>
   );
 }

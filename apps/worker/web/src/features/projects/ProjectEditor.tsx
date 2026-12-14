@@ -273,6 +273,7 @@ export function ProjectEditor({
             rowVersion={rowVersion}
             busy={busy}
             frozen={readOnly}
+            archived={archived}
             coverUrl={coverUrl}
             cover={cover}
             posX={posX}
