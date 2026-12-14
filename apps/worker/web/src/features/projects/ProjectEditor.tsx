@@ -39,6 +39,7 @@ export function ProjectEditor({
   entry,
   collections = [],
   statusBanner,
+  versionBusy = false,
   onNewVersion,
   onRefresh,
   onError,
@@ -50,6 +51,7 @@ export function ProjectEditor({
   entry: AuthorProject;
   collections?: AuthorCollection[];
   statusBanner?: ReactNode;
+  versionBusy?: boolean;
   onNewVersion?: () => void;
   onRefresh: () => Promise<void>;
   onError: (message: string) => void;
@@ -102,6 +104,8 @@ export function ProjectEditor({
     entry.project.id,
     workingVersionId,
   );
+  // Banner withdrawals update the project receipt, not the editor's history request.
+  const withdrawn = entry.latestSubmission?.withdrawnAt ? entry.latestSubmission : null;
   const check = useMemo(
     () => runLocalCheck(worldbook, regexAssets, startAsset, form.variableUsage),
     [worldbook, regexAssets, startAsset, form.variableUsage],
@@ -350,7 +354,9 @@ export function ProjectEditor({
             collections={collections}
             rowVersion={rowVersion}
             busy={busy}
-            submissions={submissions}
+            submissions={
+              withdrawn ? submissions.map((item) => (item.id === withdrawn.id ? withdrawn : item)) : submissions
+            }
             submissionError={submissionError}
             setBusy={setBusy}
             onRowVersionChange={setRowVersion}
@@ -365,7 +371,7 @@ export function ProjectEditor({
       {canAuthor ? (
         <ProjectSubmissionReview
           check={check}
-          busy={busy}
+          busy={busy || versionBusy}
           disabled={busy || parsingAssets > 0 || cover.checking || !workingVersionId || readOnly || metadataInvalid}
           saveDisabled={busy || !workingVersionId || readOnly || metadataInvalid}
           metadataDirty={metadataDirty}

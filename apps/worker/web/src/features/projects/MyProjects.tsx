@@ -163,7 +163,7 @@ export function MyProjects({
   const privateCoverUrls = usePrivateCoverUrls(items);
   const [withdrawPrompt, setWithdrawPrompt] = useState<{
     entry: AuthorProject;
-    continueEdit: boolean;
+    action: "only" | "reuse" | "create";
   } | null>(null);
   const returnedRow = useRef<HTMLButtonElement | null>(null);
   const refreshGeneration = useRef(0);
@@ -224,6 +224,7 @@ export function MyProjects({
   }
 
   async function createVersion(entry: AuthorProject): Promise<void> {
+    if (busy) return;
     if (dirty && !window.confirm("有尚未保存的资料或未上传的文件，确定放弃并新建版本？")) return;
     setBusy(true);
     try {
@@ -239,17 +240,41 @@ export function MyProjects({
 
   async function confirmBannerWithdraw(): Promise<void> {
     if (!withdrawPrompt || busy) return;
-    const { entry, continueEdit } = withdrawPrompt;
+    const { entry, action } = withdrawPrompt;
     const submission = entry.latestSubmission;
     if (!submission) {
       setWithdrawPrompt(null);
       return;
     }
+    if (
+      selected?.project.id !== entry.project.id ||
+      selected.rowVersion !== entry.rowVersion ||
+      selected.latestSubmission?.id !== submission.id ||
+      selected.workingVersionId !== entry.workingVersionId
+    ) {
+      throw new Error("项目状态已变化，请取消后重新核对。");
+    }
     setBusy(true);
     try {
       const withdrawn = await api.withdrawSubmission(entry.project.id, submission.id, entry.rowVersion);
       setWithdrawPrompt(null);
-      if (continueEdit) {
+      // A successful withdrawal is final even if the follow-up list refresh fails.
+      const receipt = {
+        ...submission,
+        status: withdrawn.status,
+        withdrawnAt: withdrawn.withdrawnAt,
+        resolvedAt: withdrawn.withdrawnAt,
+      };
+      setItems((current) =>
+        current.map((item) =>
+          item.project.id === entry.project.id &&
+          item.rowVersion === entry.rowVersion &&
+          item.latestSubmission?.id === submission.id
+            ? { ...item, rowVersion: withdrawn.rowVersion, latestSubmission: receipt }
+            : item,
+        ),
+      );
+      if (action === "create") {
         try {
           await api.createVersion(
             entry.project.id,
@@ -260,6 +285,8 @@ export function MyProjects({
         } catch (versionError) {
           onError(`审核已撤回，请点击「新建版本」继续修改：${formatUserError(versionError)}`);
         }
+      } else if (action === "reuse") {
+        onNotice("已撤回上次提交，可继续编辑现有草稿。");
       } else {
         onNotice("本次提交已撤回，线上公开版本不受影响。");
       }
@@ -584,11 +611,18 @@ export function MyProjects({
                   busy={busy}
                   canAuthor={canAuthor}
                   onWithdrawAndEdit={
-                    canAuthor ? () => setWithdrawPrompt({ entry: selected, continueEdit: true }) : undefined
+                    canAuthor
+                      ? () =>
+                          setWithdrawPrompt({
+                            entry: selected,
+                            action: projectState(selected).draft ? "reuse" : "create",
+                          })
+                      : undefined
                   }
-                  onWithdrawOnly={() => setWithdrawPrompt({ entry: selected, continueEdit: false })}
+                  onWithdrawOnly={() => setWithdrawPrompt({ entry: selected, action: "only" })}
                 />
               }
+              versionBusy={busy}
               onNewVersion={() => void createVersion(selected)}
               onRefresh={refresh}
               onError={onError}
@@ -602,13 +636,21 @@ export function MyProjects({
 
       <WithdrawalDialog
         open={withdrawPrompt !== null}
-        title={withdrawPrompt?.continueEdit ? "撤回审核并继续修改" : "撤回本次审核"}
-        description={
-          withdrawPrompt?.continueEdit
-            ? "撤回后系统将立即为你创建可编辑的新草稿版本，线上公开版本不受影响。"
-            : "撤回后本次提交不再发布，线上公开版本不受影响。"
+        title={
+          withdrawPrompt?.action === "reuse"
+            ? "撤回并继续编辑现有草稿"
+            : withdrawPrompt?.action === "create"
+              ? "撤回审核并继续修改"
+              : "撤回本次审核"
         }
-        confirmLabel={withdrawPrompt?.continueEdit ? "确认撤回并修改" : "确认撤回"}
+        description={
+          withdrawPrompt?.action === "reuse"
+            ? "只撤回上次提交。当前草稿、未保存的修改和已选文件都会保留，线上公开版本不受影响。"
+            : withdrawPrompt?.action === "create"
+              ? "撤回后系统将立即为你创建可编辑的新草稿版本，线上公开版本不受影响。"
+              : "撤回后本次提交不再发布，线上公开版本不受影响。"
+        }
+        confirmLabel={withdrawPrompt?.action === "only" ? "确认撤回" : "确认撤回并修改"}
         busy={busy}
         onConfirm={confirmBannerWithdraw}
         onCancel={() => setWithdrawPrompt(null)}
