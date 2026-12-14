@@ -231,6 +231,7 @@
 }
 .req-project-dropdown {
   display: grid;
+  grid-auto-rows: max-content;
   gap: 4px;
   max-height: 260px;
   overflow-y: auto;
@@ -254,6 +255,11 @@
 .req-project-option:hover {
   border-color: rgba(207, 169, 110, 0.35);
   background: rgba(207, 169, 110, 0.1);
+}
+.req-project-option[aria-selected="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: rgba(207, 169, 110, 0.14);
 }
 .req-project-option-direct {
   border-top: 1px dashed var(--border);

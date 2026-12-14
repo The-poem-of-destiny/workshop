@@ -578,6 +578,15 @@ export function MyProjects({
           <DialogContent
             className="task-workspace author-task mobile-sheet"
             aria-describedby="author-task-description"
+            onEscapeKeyDown={(event) => {
+              // Radix handles Escape before the picker can dismiss its own list.
+              if (
+                event.target instanceof Element &&
+                event.target.matches('.req-project-picker [role="combobox"][aria-expanded="true"]')
+              ) {
+                event.preventDefault();
+              }
+            }}
             onCloseAutoFocus={(event) => {
               event.preventDefault();
               returnedRow.current?.focus({ preventScroll: true });
