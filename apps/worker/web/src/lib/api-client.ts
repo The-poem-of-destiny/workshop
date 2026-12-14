@@ -25,18 +25,20 @@ export function hasSessionToken(): boolean {
   return Boolean(token());
 }
 
-export function setSessionToken(value: string | null): void {
+export function setSessionToken(value: string | null): boolean {
   const previous = token();
   try {
     if (value) sessionStorage.setItem(TOKEN_KEY, value);
     else sessionStorage.removeItem(TOKEN_KEY);
   } catch {
-    /* sandboxed iframe */
+    return false;
   }
-  if (previous !== token()) {
+  const current = token();
+  if (previous !== current) {
     sessionGeneration += 1;
     for (const listener of sessionListeners) listener();
   }
+  return current === value;
 }
 
 function authHeaders(): Record<string, string> {

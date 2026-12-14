@@ -222,7 +222,21 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
   });
 });
 
-describe("web session logout", () => {
+describe("web session persistence", () => {
+  it("only reports a saved login if the new session can be read back", () => {
+    const blocked = () => {
+      throw new Error("storage blocked");
+    };
+    vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: blocked });
+    expect(setSessionToken("new-session")).toBe(false);
+
+    vi.stubGlobal("sessionStorage", { getItem: blocked, setItem: vi.fn() });
+    expect(setSessionToken("new-session")).toBe(false);
+
+    vi.stubGlobal("sessionStorage", { getItem: () => "previous-session", setItem: vi.fn() });
+    expect(setSessionToken("new-session")).toBe(false);
+  });
+
   it("retains the session when revocation fails and clears it after a successful retry", async () => {
     const values = new Map<string, string>();
     vi.stubGlobal("sessionStorage", {
@@ -230,7 +244,7 @@ describe("web session logout", () => {
       setItem: (key: string, value: string) => values.set(key, value),
       removeItem: (key: string) => values.delete(key),
     });
-    setSessionToken("session-token");
+    expect(setSessionToken("session-token")).toBe(true);
     const fetch = vi
       .fn()
       .mockRejectedValueOnce(new TypeError("network failure"))

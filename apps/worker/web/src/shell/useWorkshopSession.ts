@@ -13,6 +13,8 @@ import type { WorkshopView } from "./useWorkshopNavigation";
 type Feedback = { setError: (message: string | null) => void; setNotice: (message: string | null) => void };
 type WorkshopSessionOptions = Feedback & { embedded: boolean; setView: (view: WorkshopView) => void };
 
+const STORAGE_ERROR = "浏览器无法保存登录状态。请允许工坊使用网站存储后重新登录。";
+
 function isGuildAdmissionError(message: string): boolean {
   return message.includes("不在允许的 Discord 服务器中") || message.includes("缺少允许的 Discord 身份组");
 }
@@ -85,8 +87,6 @@ async function runDeviceFlowPolling({
   controller,
   loginController,
   devicePoll,
-  setLoginFallback,
-  setError,
   onSuccess,
   onFailure,
 }: {
@@ -96,8 +96,6 @@ async function runDeviceFlowPolling({
   controller: AbortController;
   loginController: MutableRefObject<AbortController | null>;
   devicePoll: MutableRefObject<Promise<void> | null>;
-  setLoginFallback: (url: string | null) => void;
-  setError: Feedback["setError"];
   onSuccess: (token: string, notify: boolean) => Promise<void>;
   onFailure: (message: string, hasExplicitInvite?: boolean) => void;
 }): Promise<void> {
@@ -106,7 +104,7 @@ async function runDeviceFlowPolling({
   const timeout = setTimeout(() => {
     if (!controller.signal.aborted) {
       controller.abort();
-      setError("等待登录超时，请重新发起。");
+      onFailure("等待登录超时，请重新发起。");
     }
   }, deadline - Date.now());
   const clearDeadline = (): void => clearTimeout(timeout);
@@ -119,14 +117,16 @@ async function runDeviceFlowPolling({
     startedAt,
     deadline,
     devicePoll.current,
-    (token) => onSuccess(token, true),
+    (token) => {
+      clearDeadline();
+      return onSuccess(token, true);
+    },
     (message) => {
       controller.abort();
-      setLoginFallback(null);
       onFailure(message);
     },
   ).catch((reason) => {
-    if (!controller.signal.aborted) setError(formatUserError(reason));
+    if (!controller.signal.aborted) onFailure(formatUserError(reason));
   });
   devicePoll.current = polling;
   try {
@@ -146,7 +146,6 @@ async function executeOAuthFlow({
   devicePoll,
   setLoginFallback,
   setNotice,
-  setError,
   onSuccess,
   onFailure,
 }: {
@@ -156,7 +155,6 @@ async function executeOAuthFlow({
   devicePoll: MutableRefObject<Promise<void> | null>;
   setLoginFallback: (url: string | null) => void;
   setNotice: Feedback["setNotice"];
-  setError: Feedback["setError"];
   onSuccess: (token: string, notify: boolean) => Promise<void>;
   onFailure: (message: string, hasExplicitInvite?: boolean) => void;
 }): Promise<void> {
@@ -174,14 +172,14 @@ async function executeOAuthFlow({
       if (data.type === "oauth-error" && typeof data.error === "string") {
         controller.abort();
         if (loginController.current === controller) loginController.current = null;
-        setLoginFallback(null);
         onFailure(formatUserError(data.error), typeof data.inviteUrl === "string" && data.inviteUrl.length > 0);
         return;
       }
       if (data.type !== "oauth-success" || typeof data.token !== "string") return;
-      controller.abort();
-      if (loginController.current === controller) loginController.current = null;
-      void onSuccess(data.token, false);
+      browserListener.abort();
+      void onSuccess(data.token, false).finally(() => {
+        if (loginController.current === controller) loginController.current = null;
+      });
     };
     window.addEventListener("message", onMessage, { signal: browserListener.signal });
     const popup = window.open(flow.url, "cw-discord-login", "width=520,height=720");
@@ -192,7 +190,7 @@ async function executeOAuthFlow({
     const { flow: deviceFlow, binding: deviceBinding } = await api.createAuthFlow("device");
     if (controller.signal.aborted || !deviceFlow.deviceCode) return;
     setLoginFallback(deviceFlow.url);
-    setNotice("请在打开的新页面完成 Discord 登录，本页会自动继续。");
+    setNotice("请点击下方链接前往 Discord 授权登录，本页会自动继续。");
     await runDeviceFlowPolling({
       flowId: deviceFlow.id,
       deviceCode: deviceFlow.deviceCode,
@@ -200,8 +198,6 @@ async function executeOAuthFlow({
       controller,
       loginController,
       devicePoll,
-      setLoginFallback,
-      setError,
       onSuccess,
       onFailure,
     });
@@ -224,8 +220,6 @@ async function executeOAuthFlow({
     controller,
     loginController,
     devicePoll,
-    setLoginFallback,
-    setError,
     onSuccess,
     onFailure,
   });
@@ -248,30 +242,30 @@ export function useWorkshopSession({ embedded, setError, setNotice, setView }: W
   const pendingPolicyUser = account && !account.user.banned && !account.policy.accepted ? account.user : null;
   const policyState: UserPolicyState | null = account?.policy ?? null;
 
-  async function refreshMe(forceOpenPolicy = false): Promise<void> {
+  async function refreshMe(attempt?: { signal: AbortSignal; notify: boolean }): Promise<void> {
     if (!api.hasSession()) {
+      if (attempt) setError(STORAGE_ERROR);
       setAccount(null);
       return;
     }
     const generation = getSessionGeneration();
     setSessionError(false);
     try {
-      const value = await api.me();
-      if (generation !== getSessionGeneration()) return;
+      const value = await api.me(attempt?.signal);
+      if (attempt?.signal.aborted || generation !== getSessionGeneration()) return;
       setAccount(value);
-      if (
-        !value.user.banned &&
-        !value.policy.accepted &&
-        (forceOpenPolicy || promptedGeneration.current !== generation)
-      ) {
+      if (!value.user.banned && !value.policy.accepted && (attempt || promptedGeneration.current !== generation)) {
         promptedGeneration.current = generation;
         setPolicyDialogOpen(true);
+      } else if (attempt?.notify && !value.user.banned && value.policy.accepted) {
+        setNotice("登录成功。");
       }
     } catch (reason) {
-      if (generation !== getSessionGeneration()) return;
+      if (attempt?.signal.aborted || generation !== getSessionGeneration()) return;
       if (reason instanceof ApiError && reason.status === 401) {
         setSessionToken(null);
         setAccount(null);
+        if (attempt) setError(formatUserError(reason));
       } else {
         setSessionError(true);
       }
@@ -287,6 +281,8 @@ export function useWorkshopSession({ embedded, setError, setNotice, setView }: W
     const controller = new AbortController();
     loginController.current = controller;
     setError(null);
+    setNotice(null);
+    setSessionError(false);
     setAuthInviteHint(false);
     setLoginFallback(null);
     void executeOAuthFlow({
@@ -296,15 +292,19 @@ export function useWorkshopSession({ embedded, setError, setNotice, setView }: W
       devicePoll,
       setLoginFallback,
       setNotice,
-      setError,
       onSuccess: async (token, notify) => {
-        setSessionToken(token);
+        setNotice(null);
         setLoginFallback(null);
         setAuthInviteHint(false);
-        if (notify) setNotice("登录成功。");
-        await refreshMe(true);
+        if (!token || !setSessionToken(token)) {
+          setError(STORAGE_ERROR);
+          return;
+        }
+        await refreshMe({ signal: controller.signal, notify });
       },
       onFailure: (message, hasExplicitInvite = false) => {
+        setLoginFallback(null);
+        setNotice(null);
         setError(message);
         setAuthInviteHint(hasExplicitInvite || isGuildAdmissionError(message));
       },
@@ -321,6 +321,7 @@ export function useWorkshopSession({ embedded, setError, setNotice, setView }: W
 
   function logout(): void {
     loginController.current?.abort();
+    setNotice(null);
     setLoginFallback(null);
     setAuthInviteHint(false);
     setPolicyDialogOpen(false);
