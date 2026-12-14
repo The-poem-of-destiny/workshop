@@ -230,7 +230,8 @@
   [role="dialog"].mobile-sheet.mobile-sheet.mobile-sheet {
     inset: 0;
     transform: none;
-    translate: none;
+    /* Keep the centering reset separate from transform in the production build. */
+    translate: revert;
     scale: none;
     width: 100vw;
     max-width: 100vw;

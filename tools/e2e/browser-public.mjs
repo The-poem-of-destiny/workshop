@@ -123,7 +123,22 @@ async function checkAnonymousSearchAndDetail(ctx, state) {
     await discoveryImage.waitFor({ state: "visible" });
     await discoveryImage.click();
     await page.locator(".detail").waitFor({ state: "visible" });
-    await page.getByRole("dialog").getByRole("heading", { name: "E2E Project", exact: true }).waitFor();
+    const detail = page.getByRole("dialog", { name: "E2E Project", exact: true });
+    await detail.getByRole("heading", { name: "E2E Project", exact: true }).waitFor();
+    async function resizeDetail(width) {
+      await page.setViewportSize({ width, height: 900 });
+      // Allow the new media queries to paint before measuring the sheet.
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    }
+    for (const width of [767, 768, 769]) {
+      await resizeDetail(width);
+      const bounds = await detail.boundingBox();
+      assert(
+        bounds && bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= width && bounds.y + bounds.height <= 900,
+        `project detail must stay entirely on screen at ${width}px`,
+      );
+    }
+    await resizeDetail(1280);
     await page.keyboard.press("Escape");
     await page.locator(".detail").waitFor({ state: "hidden" });
     await screenshot(page, "browse-desktop");
