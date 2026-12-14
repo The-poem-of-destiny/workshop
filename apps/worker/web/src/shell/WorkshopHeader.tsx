@@ -32,6 +32,7 @@ export function WorkshopHeader({
   sidebarOpen,
   search,
   setSearch,
+  setListRetry,
   setView,
   onBrandHome,
   connectionStatus,
@@ -62,6 +63,7 @@ export function WorkshopHeader({
   sidebarOpen: ReturnType<typeof useWorkshopNavigation>["sidebarOpen"];
   search: ReturnType<typeof useCatalogue>["search"];
   setSearch: ReturnType<typeof useCatalogue>["setSearch"];
+  setListRetry: ReturnType<typeof useCatalogue>["setListRetry"];
   setView: (view: WorkshopView) => boolean;
   onBrandHome: () => void;
   connectionStatus: ReturnType<typeof useHostConnection>["connectionStatus"];
@@ -146,7 +148,9 @@ export function WorkshopHeader({
             onSubmit={(event) => {
               event.preventDefault();
               if (!setView("browse")) return;
-              setSearch(searchDraft.trim());
+              const next = searchDraft.trim();
+              if (next && next === search) setListRetry((value) => value + 1);
+              else setSearch(next);
             }}
           >
             <button type="submit" className="header-search-submit" aria-label="执行搜索" title="搜索">

@@ -142,8 +142,17 @@ async function checkAnonymousSearchAndDetail(ctx, state) {
     await page.keyboard.press("Escape");
     await page.locator(".detail").waitFor({ state: "hidden" });
     await screenshot(page, "browse-desktop");
-    await page.getByRole("searchbox", { name: "搜索" }).fill("E2E Project");
-    await page.getByRole("searchbox", { name: "搜索" }).press("Enter");
+    const search = page.getByRole("searchbox", { name: "搜索" });
+    // Only the first response predates publication. An unchanged search must pick up the real listing.
+    await page.route(
+      (url) => url.pathname === "/api/v1/projects" && url.searchParams.get("search") === "E2E Project",
+      (route) => route.fulfill({ json: { items: [], nextCursor: null, total: 0 } }),
+      { times: 1 },
+    );
+    await search.fill("E2E Project");
+    await search.press("Enter");
+    await page.getByRole("button", { name: "清除筛选", exact: true }).waitFor();
+    await search.press("Enter");
     await page.locator(".card", { hasText: "E2E Project" }).first().waitFor({ state: "visible", timeout: 10_000 });
     await page.locator(".card", { hasText: "E2E Project" }).first().locator(".card-title").click();
     await page.locator(".detail").waitFor({ state: "visible" });
