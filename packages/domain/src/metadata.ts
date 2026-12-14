@@ -1,3 +1,4 @@
+import { WORKSHOP_LIMITS } from "./limits.js";
 import { MAX_CUSTOM_TAGS } from "./taxonomy.js";
 import {
   MAX_VARIABLE_NOTE_LENGTH,
@@ -8,7 +9,7 @@ import {
 } from "./variable-usage.js";
 
 const METADATA_LIMITS = {
-  title: 200,
+  title: WORKSHOP_LIMITS.projectTitleMaxLength,
   summary: 50,
   changelog: 5_000,
   description: 100_000,

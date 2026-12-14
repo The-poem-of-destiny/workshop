@@ -5,6 +5,8 @@ import { type CatalogueFilters, useCatalogueFilters } from "./useCatalogueFilter
 
 const CATALOGUE_PAGE_SIZE = 25;
 
+type CatalogueRequest = { queryKey: string; retry: number };
+
 export interface CatalogueState extends CatalogueFilters {
   total: number;
   period: ProjectPeriod;
@@ -147,12 +149,14 @@ function useCatalogueProjects({
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [total, setTotal] = useState(0);
-  const [listLoading, setListLoading] = useState(true);
+  // A new filter or retry is pending even before its loading effect runs.
+  const [settled, setSettled] = useState<CatalogueRequest | null>(null);
+  const listLoading = settled?.queryKey !== queryKey || settled.retry !== listRetry;
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [loadedQuery, setLoadedQuery] = useState("");
   const generationRef = useRef(0);
-  const loadedStateRef = useRef<{ queryKey: string; retry: number } | null>(null);
+  const loadedStateRef = useRef<CatalogueRequest | null>(null);
   const loadingMoreRef = useRef(false);
   const initialHomeAvailable = useRef(true);
   const mountedRef = useRef(true);
@@ -173,7 +177,8 @@ function useCatalogueProjects({
     let cancelled = false;
     const generation = ++generationRef.current;
     loadingMoreRef.current = false;
-    setListLoading(true);
+    const request = { queryKey, retry: listRetry };
+    setSettled(null);
     setLoadingMore(false);
     setLoadMoreError(null);
     setLoadedQuery("");
@@ -188,12 +193,12 @@ function useCatalogueProjects({
         setNextCursor(result.nextCursor);
         setTotal(result.total);
         setLoadedQuery(queryKey);
-        loadedStateRef.current = { queryKey, retry: listRetry };
+        loadedStateRef.current = request;
       } else {
         const { message, detail } = extractHomeProjectsError(initialHome);
         setError(message, detail);
       }
-      setListLoading(false);
+      setSettled(request);
       return;
     }
     const timer = setTimeout(() => {
@@ -205,8 +210,8 @@ function useCatalogueProjects({
           setNextCursor(result.nextCursor);
           setTotal(result.total);
           setLoadedQuery(queryKey);
-          loadedStateRef.current = { queryKey, retry: listRetry };
-          setListLoading(false);
+          loadedStateRef.current = request;
+          setSettled(request);
         })
         .catch((err: unknown) => {
           if (cancelled || generation !== generationRef.current) return;
@@ -215,7 +220,7 @@ function useCatalogueProjects({
             isQuota ? err.message : "项目加载失败，请重新加载。",
             isQuota && typeof err.details === "string" ? err.details : null,
           );
-          setListLoading(false);
+          setSettled(request);
         });
     }, 50);
     return () => {

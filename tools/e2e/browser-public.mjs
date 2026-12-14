@@ -364,6 +364,63 @@ async function checkFaqPolicyReturn(page) {
   await help.and(page.locator(":focus")).waitFor();
 }
 
+async function checkMobileTitleSearch(page) {
+  const search = page.getByRole("searchbox", { name: "搜索" });
+  const cards = page.locator(".catalogue-grid .card-title");
+  const initialTitles = await cards.allTextContents();
+  // A transient alert can disappear before the next Playwright assertion but still be announced.
+  const alerts = await page.getByRole("region", { name: "作品目录" }).evaluateHandle((catalogue) => {
+    const messages = [];
+    const observer = new MutationObserver(() => {
+      const alert = catalogue.querySelector('[role="alert"]');
+      if (alert) messages.push(alert.textContent);
+    });
+    observer.observe(catalogue, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      return messages;
+    };
+  });
+  const term = "群岛纪行与灯塔日志".repeat(10);
+  await search.fill(term);
+  await search.press("Enter");
+  await page.getByRole("button", { name: "清除筛选", exact: true }).waitFor();
+  const chip = page.getByRole("button", { name: term });
+  assert(
+    await chip.evaluate((button) => {
+      const root = document.documentElement;
+      return root.scrollWidth <= root.clientWidth && button.scrollWidth <= button.clientWidth;
+    }),
+    "a full-title search fits the mobile viewport without clipping its removal control",
+  );
+  await search.fill(term.repeat(3));
+  await search.press("Enter");
+  const warning = page.locator("form").filter({ has: search }).getByRole("alert");
+  await warning.waitFor();
+  const description = await search.getAttribute("aria-describedby");
+  assert(description && description === (await warning.getAttribute("id")), "search describes the overlong draft");
+  const [response] = await Promise.all([
+    page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === "/api/v1/projects" && !url.searchParams.has("search");
+    }),
+    chip.click(),
+  ]);
+  assert(response.ok(), `cleared search returned ${response.status()}`);
+  const titles = (await response.json()).items.map((item) => item.title);
+  assert(JSON.stringify(titles) === JSON.stringify(initialTitles), "clearing search restores the initial catalogue");
+  await warning.waitFor({ state: "detached" });
+  assert(
+    (await search.inputValue()) === "" && !(await search.getAttribute("aria-describedby")),
+    "clearing the applied search discards the overlong draft and its warning",
+  );
+  await cards.first().waitFor();
+  assert(JSON.stringify(await cards.allTextContents()) === JSON.stringify(titles), "all cleared search results render");
+  const messages = await alerts.evaluate((stop) => stop());
+  await alerts.dispose();
+  assert(messages.length === 0, `unexpected catalogue alerts: ${messages.join("; ")}`);
+}
+
 async function checkMobileBrowseAndDetail(ctx) {
   const { base, browser, observePage, screenshot, check } = ctx;
 
@@ -376,6 +433,7 @@ async function checkMobileBrowseAndDetail(ctx) {
     await page.locator(".card").first().waitFor({ state: "visible", timeout: 10_000 });
     await screenshot(page, "browse-mobile");
     await checkFaqPolicyReturn(page);
+    await checkMobileTitleSearch(page);
     const opener = page.locator(".card").first().locator(".card-title");
     await opener.click();
     await page.locator(".detail").waitFor({ state: "visible" });
