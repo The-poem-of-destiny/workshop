@@ -180,11 +180,13 @@ export function MyProjects({
     try {
       const [projectResult, collectionResult] = await Promise.all([
         api.myProjects(),
-        api.myCollections().catch(() => ({ items: [] as AuthorCollection[] })),
+        api.myCollections().catch(() => null),
       ]);
       if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) return;
       setItems(projectResult.items);
-      setCollections(collectionResult.items);
+      // /me/collections is a complete, unpaginated snapshot. A failed request
+      // must not masquerade as removal of every collection in the editor.
+      if (collectionResult) setCollections(collectionResult.items);
       setSelectedId((current) =>
         current && !projectResult.items.some((item) => item.project.id === current) ? null : current,
       );

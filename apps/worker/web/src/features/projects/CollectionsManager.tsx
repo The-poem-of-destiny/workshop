@@ -302,21 +302,25 @@ export function ProjectCollectionsField({
   // Metadata saves also refresh the project. Keep only local membership edits
   // so untouched collections still follow the latest server snapshot.
   const [edits, setEdits] = useState(() => new Map<string, boolean>());
+  const [selectionRemoved, setSelectionRemoved] = useState(false);
   useEffect(() => {
-    // Retire edits already reflected by a refresh, including a successful save.
-    setEdits((current) => {
-      if (!current.size) return current;
-      const remaining = new Map(current);
-      for (const [id, checked] of current) {
-        if (initialCollectionIds.includes(id) === checked) remaining.delete(id);
+    if (!edits.size) return;
+    const remaining = new Map(edits);
+    for (const [id, checked] of edits) {
+      // The collection may have been deleted in another tab while selected.
+      if (!collections.some((collection) => collection.id === id)) {
+        remaining.delete(id);
+        if (checked) setSelectionRemoved(true);
+      } else if (initialCollectionIds.includes(id) === checked) {
+        remaining.delete(id);
       }
-      return remaining.size === current.size ? current : remaining;
-    });
-  }, [initialCollectionIds]);
+    }
+    if (remaining.size !== edits.size) setEdits(remaining);
+  }, [collections, edits, initialCollectionIds]);
   const selected = new Set(initialCollectionIds);
-  for (const [id, checked] of edits) {
-    if (checked) selected.add(id);
-    else selected.delete(id);
+  for (const { id } of collections) {
+    if (edits.get(id) === true) selected.add(id);
+    else if (edits.get(id) === false) selected.delete(id);
   }
   const changed = !sameMembers([...selected], initialCollectionIds);
   useEffect(() => {
@@ -325,6 +329,7 @@ export function ProjectCollectionsField({
   }, [changed, onDirtyChange]);
 
   function toggle(id: string, checked: boolean): void {
+    setSelectionRemoved(false);
     const next = new Map(edits);
     if (checked === initialCollectionIds.includes(id)) next.delete(id);
     else next.set(id, checked);
@@ -347,6 +352,7 @@ export function ProjectCollectionsField({
     setBusy(true);
     try {
       await api.setProjectCollections(projectId, [...selected]);
+      setSelectionRemoved(false);
       onNotice("项目所属合集已更新。");
       await onSaved();
     } catch (reason) {
@@ -359,6 +365,7 @@ export function ProjectCollectionsField({
   return (
     <section className="workspace-section authoring-section">
       <h3>所属作品合集</h3>
+      {selectionRemoved ? <p role="status">有勾选的合集已不可用，已从本次选择中移除。</p> : null}
       {collections.length === 0 ? (
         <p className="workspace-muted">暂无合集，可在「我的项目」页面新建系列合集。</p>
       ) : (
