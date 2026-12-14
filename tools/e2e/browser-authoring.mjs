@@ -567,6 +567,13 @@ export async function runStartPackCheck(ctx) {
     }
     assert(Boolean(myStartEntry?.project?.publishedVersionId), "start-pack project auto-published");
 
+    await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
+    await editor.waitFor({ state: "hidden" });
+    const receipt = page.getByRole("button", { name: /E2E 开局骑士团/ }).filter({ hasText: "已通过" });
+    await receipt.getByText("未公开", { exact: true }).waitFor();
+    assert(!(await receipt.textContent())?.includes("草稿"), "approved private project is not an editable draft");
+    assert(myStartEntry.project.visibility === "private", "approval must not opt the author into public display");
+
     const visRes = await api(
       `/api/v1/projects/${startProjId}/visibility`,
       {
@@ -578,8 +585,6 @@ export async function runStartPackCheck(ctx) {
     );
     assert(visRes.response.status === 200, `start visibility ${visRes.response.status}`);
 
-    await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
-    await editor.waitFor({ state: "hidden" });
     const nav = page.getByRole("navigation", { name: "个人导航" });
     await nav.getByRole("button", { name: "浏览工坊", exact: true }).click();
     const sidebar = page.getByRole("complementary", { name: "工坊导航与筛选" });

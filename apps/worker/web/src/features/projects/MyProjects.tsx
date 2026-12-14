@@ -18,25 +18,57 @@ import { CollectionsManager } from "./CollectionsManager";
 import { ProjectEditor } from "./ProjectEditor";
 import { metadataPayload, projectForm } from "./projectMetadata";
 
-type ProjectStatus = "draft" | "public" | "hidden" | "review" | "rejected";
+type Progress = "review" | "approved" | "rejected" | "draft" | "withdrawn" | "superseded";
+type Visibility = "public" | "hidden";
 
-function statusOf(item: AuthorProject): ProjectStatus {
-  const submission = item.latestSubmission;
-  if (submission && (submission.status === "pending" || submission.status === "checking")) return "review";
-  if (submission?.status === "rejected") return "rejected";
-  if (item.project.publishedVersionId) {
-    return item.project.visibility === "public" ? "public" : "hidden";
-  }
-  return "draft";
+const PROGRESS_LABELS: Record<Progress, string> = {
+  draft: "草稿",
+  review: "审核中",
+  approved: "已通过",
+  rejected: "已退回",
+  withdrawn: "已撤回",
+  superseded: "已被取代",
+};
+
+function projectState({ project, latestSubmission: submission, workingVersionId }: AuthorProject) {
+  const status = submission?.status;
+  const review: Progress | null =
+    status === "checking" || status === "pending"
+      ? "review"
+      : status === "superseded" && submission?.withdrawnAt
+        ? "withdrawn"
+        : (status ?? null);
+  const draft = Boolean(
+    workingVersionId &&
+      !project.archivedAt &&
+      workingVersionId !== project.publishedVersionId &&
+      workingVersionId !== submission?.versionId,
+  );
+  const visibility: Visibility = project.publishedVersionId && project.visibility === "public" ? "public" : "hidden";
+  const progress: Progress[] = [];
+  if (draft) progress.push("draft");
+  if (review) progress.push(review);
+  return { progress, draft, visibility };
 }
 
-const STATUS_LABELS: Record<ProjectStatus, string> = {
-  public: "公开展示",
-  hidden: "仅自己可见",
-  review: "审核中",
-  draft: "草稿",
-  rejected: "已退回",
-};
+function ProjectBadges({ entry }: { entry: AuthorProject }) {
+  const { progress, draft, visibility } = projectState(entry);
+  const previousPublic = visibility === "public" && entry.project.publishedVersionId !== entry.workingVersionId;
+  return (
+    <span className="project-progress">
+      {progress.map((key) => (
+        <span key={key} className={`workspace-status workspace-status-${key}`}>
+          {draft && key !== "draft" ? "上次" : ""}
+          {PROGRESS_LABELS[key]}
+        </span>
+      ))}
+      <span className={`workspace-status workspace-status-${visibility}`}>
+        {visibility === "hidden" ? "未公开" : previousPublic ? "旧版公开" : "公开展示"}
+      </span>
+      {entry.project.archivedAt ? <span className="workspace-status workspace-status-archived">已归档</span> : null}
+    </span>
+  );
+}
 
 function usePrivateCoverUrls(items: readonly AuthorProject[]): Record<string, string> {
   const [urls, setUrls] = useState<Record<string, string>>({});
@@ -119,7 +151,9 @@ export function MyProjects({
   const [collections, setCollections] = useState<AuthorCollection[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId ?? null);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | ProjectStatus>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | Progress>("all");
+  const [visibilityFilter, setVisibilityFilter] = useState<"all" | Visibility>("all");
+  const [returnedId, setReturnedId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -129,7 +163,7 @@ export function MyProjects({
     entry: AuthorProject;
     continueEdit: boolean;
   } | null>(null);
-  const editorOpener = useRef<HTMLButtonElement | null>(null);
+  const returnedRow = useRef<HTMLButtonElement | null>(null);
   const refreshGeneration = useRef(0);
   const reportError = useRef(onError);
   useEffect(() => {
@@ -177,6 +211,12 @@ export function MyProjects({
 
   function closeEditor(): void {
     if (dirty && !window.confirm("有尚未保存的资料或未上传的文件，确定放弃并返回项目列表？")) return;
+    if (selected && !visibleItems.includes(selected)) {
+      setStatusFilter("all");
+      setVisibilityFilter("all");
+      setSearch("");
+    }
+    setReturnedId(selectedId);
     setDirty(false);
     setSelectedId(null);
   }
@@ -230,23 +270,32 @@ export function MyProjects({
   }
 
   const statusCounts = useMemo(() => {
-    const counts: Record<"all" | ProjectStatus, number> = {
-      all: items.length,
+    const counts: Record<Progress | Visibility, number> = {
       public: 0,
       hidden: 0,
-      review: 0,
-      rejected: 0,
       draft: 0,
+      review: 0,
+      approved: 0,
+      rejected: 0,
+      withdrawn: 0,
+      superseded: 0,
     };
-    for (const item of items) counts[statusOf(item)] += 1;
+    for (const item of items) {
+      const { progress, visibility } = projectState(item);
+      counts[visibility] += 1;
+      if (visibilityFilter === "all" || visibilityFilter === visibility) {
+        for (const key of progress) counts[key] += 1;
+      }
+    }
     return counts;
-  }, [items]);
+  }, [items, visibilityFilter]);
 
   const visibleItems = useMemo(() => {
     const needle = search.trim().toLocaleLowerCase();
     return items.filter((item) => {
-      const status = statusOf(item);
-      if (statusFilter !== "all" && status !== statusFilter) return false;
+      const { progress, visibility } = projectState(item);
+      if (visibilityFilter !== "all" && visibility !== visibilityFilter) return false;
+      if (statusFilter !== "all" && !progress.includes(statusFilter)) return false;
       if (!needle) return true;
       return [
         item.project.title,
@@ -259,8 +308,37 @@ export function MyProjects({
         .toLocaleLowerCase()
         .includes(needle);
     });
-  }, [items, search, statusFilter]);
+  }, [items, search, statusFilter, visibilityFilter]);
   const selected = items.find((item) => item.project.id === selectedId) ?? null;
+
+  // The checker can finish after the submit response. Follow only the project
+  // just closed, for a bounded interval; never refresh an editor in use.
+  const returned = !selectedId && items.find((item) => item.project.id === returnedId);
+  const pendingId =
+    returned && projectState(returned).progress.includes("review") ? returned.latestSubmission?.id : null;
+  useEffect(() => {
+    if (!pendingId) return;
+    let cancelled = false;
+    let timer: number;
+    const session = getSessionGeneration();
+    async function check(attempt: number) {
+      if (cancelled || session !== getSessionGeneration()) return;
+      const generation = refreshGeneration.current;
+      try {
+        const result = await api.myProjects();
+        if (cancelled || session !== getSessionGeneration() || generation !== refreshGeneration.current) return;
+        setItems(result.items);
+      } catch {
+        // Background refresh is best effort; manual refresh still reports errors.
+      }
+      if (!cancelled && attempt < 4) timer = window.setTimeout(() => void check(attempt + 1), 1500 * 2 ** attempt);
+    }
+    timer = window.setTimeout(() => void check(0), 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [pendingId]);
 
   return (
     <div className="workspace workspace-projects">
@@ -287,30 +365,40 @@ export function MyProjects({
         {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
 
         <div className="workspace-filter-bar">
-          <div className="workspace-status-pills" role="tablist" aria-label="状态筛选">
-            {(
-              [
-                ["all", "全部"],
-                ["public", "公开展示"],
-                ["hidden", "仅自己可见"],
-                ["review", "审核中"],
-                ["rejected", "已退回"],
-                ["draft", "草稿"],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={statusFilter === key}
-                className={`status-pill-tab${statusFilter === key ? " is-active" : ""}`}
-                onClick={() => setStatusFilter(key)}
-              >
-                <span>{label}</span>
-                <small>{statusCounts[key]}</small>
-              </button>
-            ))}
-          </div>
+          <fieldset className="workspace-status-pills" aria-label="草稿与最近审核">
+            {(["all", "draft", "review", "approved", "rejected", "withdrawn", "superseded"] as const).map((key) => {
+              const count =
+                key === "all"
+                  ? visibilityFilter === "all"
+                    ? items.length
+                    : statusCounts[visibilityFilter]
+                  : statusCounts[key];
+              if ((key === "withdrawn" || key === "superseded") && !count && key !== statusFilter) return null;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={statusFilter === key}
+                  className={`status-pill-tab${statusFilter === key ? " is-active" : ""}`}
+                  onClick={() => setStatusFilter(key)}
+                >
+                  <span>{key === "all" ? "全部" : PROGRESS_LABELS[key]}</span>
+                  <small>{count}</small>
+                </button>
+              );
+            })}
+          </fieldset>
+          <label>
+            <span className="sr-only">项目可见性</span>
+            <select
+              value={visibilityFilter}
+              onChange={(event) => setVisibilityFilter(event.target.value as "all" | Visibility)}
+            >
+              <option value="all">全部可见性</option>
+              <option value="public">公开展示（{statusCounts.public}）</option>
+              <option value="hidden">未公开（{statusCounts.hidden}）</option>
+            </select>
+          </label>
           <label className="workspace-search-inline" htmlFor="project-search">
             <span className="sr-only">搜索项目</span>
             <input
@@ -345,19 +433,16 @@ export function MyProjects({
         {visibleItems.length > 0 ? (
           <div className="project-list workspace-project-list">
             {visibleItems.map((item) => {
-              const status = statusOf(item);
               const p = item.project;
               const resolvedCoverUrl = p.visibility === "public" ? p.coverUrl : (privateCoverUrls[p.id] ?? null);
               const hasCover = Boolean(resolvedCoverUrl && !failedCovers[p.id]);
               return (
                 <button
                   key={p.id}
+                  ref={p.id === returnedId ? returnedRow : undefined}
                   type="button"
                   className={`project-row workspace-project-row${p.id === selectedId ? " selected" : ""}`}
-                  onClick={(event) => {
-                    editorOpener.current = event.currentTarget;
-                    setSelectedId(p.id);
-                  }}
+                  onClick={() => setSelectedId(p.id)}
                 >
                   <span className="workspace-row-thumb" aria-hidden="true">
                     {hasCover ? (
@@ -379,8 +464,7 @@ export function MyProjects({
                   <span className="workspace-project-main">
                     <span className="workspace-row-title-line">
                       <strong>{p.title}</strong>
-                      <span className={`workspace-status workspace-status-${status}`}>{STATUS_LABELS[status]}</span>
-                      {p.archivedAt ? <span className="workspace-status workspace-status-archived">已归档</span> : null}
+                      <ProjectBadges entry={item} />
                     </span>
                     <small className="workspace-row-meta">
                       <span className="project-type-tag" data-type={p.projectType}>
@@ -457,20 +541,17 @@ export function MyProjects({
             aria-describedby="author-task-description"
             onCloseAutoFocus={(event) => {
               event.preventDefault();
-              editorOpener.current?.focus({ preventScroll: true });
+              returnedRow.current?.focus({ preventScroll: true });
+              returnedRow.current?.scrollIntoView({ block: "nearest" });
             }}
           >
             <header className="task-workspace-header">
               <div className="task-workspace-title-group">
                 <div className="task-workspace-title-row">
                   <DialogTitle>{selected.project.title} · 编辑项目</DialogTitle>
-                  <span className={`workspace-status workspace-status-${statusOf(selected)}`}>
-                    {STATUS_LABELS[statusOf(selected)]}
-                  </span>
+                  <ProjectBadges entry={selected} />
                 </div>
-                <DialogDescription id="author-task-description">
-                  草稿修改在审核通过前不会影响线上公开版本
-                </DialogDescription>
+                <DialogDescription id="author-task-description">送审前的修改不会影响已公开的版本。</DialogDescription>
               </div>
               <div className="task-workspace-header-actions">
                 {onPreview && selected.project.visibility === "public" && selected.project.publishedVersionId ? (

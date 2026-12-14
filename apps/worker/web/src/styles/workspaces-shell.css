@@ -103,10 +103,35 @@ button.workspace-primary,
   border-bottom: 1px solid var(--border);
 }
 .workspace-status-pills {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+.workspace-filter-bar .workspace-search-inline {
+  flex: 1 1 130px;
+  min-width: 0;
+  max-width: none;
+}
+.project-progress {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+@media (max-width: 560px) {
+  .workspace-status-pills {
+    flex-basis: 100%;
+  }
+  .workspace-status-pills .status-pill-tab {
+    flex: 1 0 calc(33.333% - 5px);
+    justify-content: center;
+    gap: 3px;
+    padding-inline: 5px;
+  }
 }
 .workspace-section .status-pill-tab {
   display: inline-flex;
@@ -373,6 +398,10 @@ button.workspace-primary,
 .workspace-status-public {
   background: rgba(143, 196, 134, 0.14);
   color: #b7dfa8;
+}
+.workspace-status-approved {
+  background: rgba(111, 206, 200, 0.14);
+  color: #96ddd6;
 }
 .workspace-status-review {
   background: rgba(226, 186, 104, 0.16);
