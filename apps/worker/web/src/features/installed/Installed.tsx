@@ -336,7 +336,7 @@ function BatchUpdateDialog({
               ? "正在依次下载最新版本并装入 SillyTavern，请勿关闭酒馆或切换角色卡。"
               : batchSummary
                 ? "批量更新已结束，以下为执行结果汇总。"
-                : `即将顺序更新 ${updateItems.length} 个有新版本的已安装模组。`}
+                : `将依次检查 ${updateItems.length} 个模组。已在本地修改、无法核对原始内容或需要选择世界书、角色卡的模组会跳过，请单独更新。`}
           </DialogDescription>
         </DialogHeader>
         <div className="install-dialog-body">
@@ -366,7 +366,7 @@ function BatchUpdateDialog({
           {batchSummary ? (
             <div className="batch-summary-banner" role="status">
               成功 {batchSummary.succeeded.length} 项 · 跳过 {batchSummary.skipped.length} 项 · 失败{" "}
-              {batchSummary.failed.length} 项{batchSummary.cancelled ? "（已手动停止）" : ""}
+              {batchSummary.failed.length} 项{batchSummary.cancelled ? "（已停止）" : ""}
             </div>
           ) : null}
           {batchError ? (
@@ -457,7 +457,6 @@ export function Installed({
   onBatchUpdate?: (
     items: InstalledItem[],
     options: {
-      fallbackWorldbook?: string;
       onProgress?: (progress: BatchOperationProgress) => void;
       signal?: AbortSignal;
     },
@@ -513,7 +512,6 @@ export function Installed({
   );
   const visibleItems = onlyUpdates ? updateItems : items;
   const activeCharacter = scan?.scope.character ?? characterName ?? null;
-  const fallbackWorldbook = worldbooks?.primary ?? availableBooks[0] ?? "";
 
   function openBatchUpdateDialog(): void {
     setBatchProgress(null);
@@ -542,7 +540,6 @@ export function Installed({
     });
     try {
       const summary = await onBatchUpdate(updateItems, {
-        fallbackWorldbook,
         signal: controller.signal,
         onProgress: (progress) => setBatchProgress(progress),
       });
