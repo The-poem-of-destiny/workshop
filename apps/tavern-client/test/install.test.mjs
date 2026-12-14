@@ -52,6 +52,7 @@ function harness() {
     character: "avatar.png",
     bindings: { primary: "A", additional: [] },
     writes: 0,
+    characterWrites: 0,
     fail: null,
     beforeUpdate: null,
     failFinalSave: false,
@@ -78,11 +79,13 @@ function harness() {
       state.books[name] = clone(next.map(persistBook));
     },
     async updateRegex(update) {
+      state.characterWrites++;
       const next = update(clone(state.regex.map(persistRegex)));
       state.writes++;
       state.regex = clone(next.map(persistRegex));
     },
     async updatePack(kind, update) {
+      state.characterWrites++;
       state.beforeUpdate?.();
       const next = update(clone(state.packs[kind] ?? null));
       state.writes++;
@@ -298,6 +301,8 @@ test("legacy EJS migration and new book binding preserve unrelated rows", async 
   const scan = await h.manager.scan();
   assert.equal(scan.instances.length, 1);
   assert.equal(scan.instances[0].location.worldbook, "New");
+  assert.equal(scan.instances[0].instanceId, initial.instances[0].instanceId);
+  assert.equal(scan.instances[0].state, "baselineUnknown");
 });
 test("conflicting legacy identity prevents conversion without modifying the book", async () => {
   const h = harness();
@@ -675,6 +680,45 @@ test("new installations write one YAML registry per book and isolate updates and
     [],
   );
   assert.deepEqual(h.state.books.B, untouched);
+});
+
+test("migration preserves character regex order and keeps local edits visible in the next preview", async () => {
+  const h = harness();
+  const instanceId = await install(h, "A");
+  const original = clone(h.state.records[instanceId].baseline);
+  entries(h.state.books.A)[0].content += " player edit";
+  h.state.regex[0].replace_string = "edited regex";
+  h.state.regex.push(persistRegex({ id: "unrelated", script_name: "runs last", enabled: true }));
+  const regexBefore = clone(h.state.regex);
+  const writesBefore = h.state.characterWrites;
+  const move = await h.manager.preview({ action: "migrate", instanceId, targetWorldbook: "B" });
+  assert.deepEqual(
+    move.playerChanges.map((d) => d.kind),
+    ["worldbook", "regex"],
+  );
+  const result = await h.manager.confirm(move.previewId);
+  assert.equal(h.state.characterWrites, writesBefore);
+  assert.deepEqual(h.state.regex, regexBefore);
+  assert.equal(result.scan.instances[0].location.worldbook, "B");
+  assert.equal(result.scan.instances[0].state, "localChanged");
+  assert.deepEqual(h.state.records[instanceId].baseline, original);
+  const remove = await h.manager.preview({ action: "uninstall", instanceId });
+  assert.deepEqual(remove.playerChanges, move.playerChanges);
+  await h.manager.confirm(remove.previewId);
+  assert.deepEqual(h.state.regex, [regexBefore[1]]);
+});
+
+test("interrupted migration retains ownership of locally removed regexes", async () => {
+  const h = harness();
+  const instanceId = await install(h, "A");
+  const original = clone(h.state.records[instanceId].baseline);
+  h.state.regex = [];
+  const move = await h.manager.preview({ action: "migrate", instanceId, targetWorldbook: "B" });
+  h.state.failFinalSave = true;
+  await assert.rejects(h.manager.confirm(move.previewId), /save interrupted/);
+  assert.equal(h.state.records[instanceId].pending, true);
+  assert.deepEqual(h.state.records[instanceId].baseline, original);
+  assert.equal((await h.manager.scan()).instances.length, 0);
 });
 
 test("registry previews match the writes for installation, update, migration and removal", async () => {
@@ -1223,18 +1267,22 @@ test("start-pack slot normalizes cw:<projectId> + [工坊] name, isolates user/t
   assert.equal(h.state.packs.start.external["cw:start-mod"].openings[0].text.value, "哨站剧情 v2");
 
   // Migrating hybrid instance's worldbook A -> B keeps start pack intact on current character.
+  h.state.packs.start.external["cw:start-mod"].openings[0].text.value = "迁移前的修改";
+  const writesBeforeMove = h.state.characterWrites;
   const pMigrate = await h.manager.preview({
     action: "migrate",
     instanceId: p1.instanceId,
     targetWorldbook: "B",
   });
   await h.manager.confirm(pMigrate.previewId);
+  assert.equal(h.state.characterWrites, writesBeforeMove);
   assert.equal(entries(h.state.books.A).length, 0);
   assert.equal(entries(h.state.books.B).length, 1);
-  assert.equal(h.state.packs.start.external["cw:start-mod"].openings[0].text.value, "哨站剧情 v2");
+  assert.equal(h.state.packs.start.external["cw:start-mod"].openings[0].text.value, "迁移前的修改");
 
   // Uninstalling removes worldbook + cw:start-mod while keeping user & third-party packs untouched.
   const pUninstall = await h.manager.preview({ action: "uninstall", instanceId: p1.instanceId });
+  assert.ok(pUninstall.playerChanges.some((d) => d.kind === "start" && d.after?.includes("迁移前的修改")));
   await h.manager.confirm(pUninstall.previewId);
   assert.equal(h.state.packs.start.external["cw:start-mod"], undefined);
   assert.deepEqual(h.state.packs.start.user, userPersonal);

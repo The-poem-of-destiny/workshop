@@ -309,7 +309,8 @@ function finalizeGroups(
     const crossCharacter = Boolean(
       group.instance.location.character && group.instance.location.character !== character,
     );
-    if (baseline) {
+    // A moved, previously unrecorded instance has a location but no trusted comparison.
+    if (baseline && records[id]?.instance.state !== "baselineUnknown") {
       group.instance.state = crossCharacter
         ? differences("worldbook", baseline.book, group.book).length
           ? "localChanged"
