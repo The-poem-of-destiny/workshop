@@ -8,6 +8,8 @@ import type {
   InstallWriteOutcome,
 } from "@workshop/contracts";
 
+export class InstallNotStartedError extends Error {}
+
 export class UncertainInstallError extends Error {
   constructor(readonly writeOutcome: InstallWriteOutcome) {
     super(
@@ -197,7 +199,11 @@ export function createInstallBridge({
       ) {
         request.reject(new UncertainInstallError("partial_write"));
       } else {
-        request.reject(new Error(message));
+        request.reject(
+          request.type === "cw:confirm-install" && data.writeOutcome === "not_started"
+            ? new InstallNotStartedError(message)
+            : new Error(message),
+        );
       }
     }
   }
@@ -232,7 +238,9 @@ export function createInstallBridge({
   }
   function protectedRequest<T>(type: string, payload: Record<string, unknown>): Promise<T> {
     const blocked = getInstallBlock();
-    return blocked ? Promise.reject(new Error(blocked)) : request<T>(type, payload);
+    if (blocked)
+      return Promise.reject(type === "cw:confirm-install" ? new InstallNotStartedError(blocked) : new Error(blocked));
+    return request<T>(type, payload);
   }
   return {
     scan: (worldbooks) => request<InstallScan>("cw:scan", worldbooks !== undefined ? { worldbooks } : {}),

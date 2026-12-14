@@ -4,12 +4,9 @@ import { api, formatUserError, type ProjectSummary } from "../../api";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
+import { BatchResults } from "../installed/BatchResults";
+import type { BatchInstallTargetOptions, BatchOperationProgress, BatchOperationSummary } from "../installed/batchQueue";
 import type { HostWorldbooks } from "../installed/Installed";
-import type {
-  BatchInstallTargetOptions,
-  BatchOperationProgress,
-  BatchOperationSummary,
-} from "../installed/useHostMutations";
 import "../../styles/workspaces.css";
 
 function formatIsoDate(value: string | null | undefined): string {
@@ -65,6 +62,7 @@ function BatchInstallDialog({
   onToggleSelection,
   onSelectAll,
   onClearSelection,
+  onInspect,
   onStart,
   onStop,
   onClose,
@@ -89,13 +87,11 @@ function BatchInstallDialog({
   onToggleSelection: (projectId: string) => void;
   onSelectAll: () => void;
   onClearSelection: () => void;
+  onInspect: () => void;
   onStart: () => void;
   onStop: () => void;
   onClose: () => void;
 }) {
-  const outcomes = batchSummary
-    ? [...batchSummary.failed, ...batchSummary.skipped, ...batchSummary.succeeded]
-    : (batchProgress?.outcomes ?? []);
   const pct =
     batchProgress && batchProgress.total > 0 ? Math.round((batchProgress.current / batchProgress.total) * 100) : 0;
 
@@ -120,9 +116,11 @@ function BatchInstallDialog({
           <DialogDescription>
             {batchRunning
               ? "正在依次下载并安装已选项目，请勿关闭酒馆或切换角色卡。"
-              : batchSummary
-                ? "批量安装已结束，以下为执行结果汇总。"
-                : "选择要安装的项目与目标世界书，系统将按顺序自动装入酒馆。"}
+              : batchSummary?.uncertain
+                ? "批量安装已暂停，不会自动继续。请在原角色卡中勾选涉及的世界书并重新扫描。"
+                : batchSummary
+                  ? "批量安装已结束，以下为执行结果汇总。"
+                  : "选择要安装的项目与目标世界书，系统将按顺序自动装入酒馆。"}
           </DialogDescription>
         </DialogHeader>
         <div className="install-dialog-body">
@@ -232,38 +230,22 @@ function BatchInstallDialog({
               </div>
             </div>
           ) : null}
-          {batchSummary ? (
-            <div className="batch-summary-banner" role="status">
-              成功 {batchSummary.succeeded.length} 项 · 跳过 {batchSummary.skipped.length} 项 · 失败{" "}
-              {batchSummary.failed.length} 项{batchSummary.cancelled ? "（已手动停止）" : ""}
-            </div>
-          ) : null}
-          {batchError ? (
-            <p className="install-warning" role="alert">
-              {batchError}
-            </p>
-          ) : null}
-          {outcomes.length > 0 ? (
-            <ul className="batch-outcome-list">
-              {outcomes.map((outcome) => (
-                <li key={outcome.id} className="batch-outcome-row" data-status={outcome.status}>
-                  <span className="batch-outcome-badge" data-status={outcome.status}>
-                    {outcome.status === "succeeded" ? "成功" : outcome.status === "skipped" ? "跳过" : "失败"}
-                  </span>
-                  <div className="batch-outcome-copy">
-                    <span className="batch-outcome-title">{outcome.title}</span>
-                    {outcome.detail ? <span className="batch-outcome-detail">{outcome.detail}</span> : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          <BatchResults summary={batchSummary} progress={batchProgress} error={batchError} />
         </div>
         <div className="install-dialog-actions">
           {batchRunning ? (
             <Button type="button" variant="secondary" onClick={onStop}>
               停止剩余任务
             </Button>
+          ) : batchSummary?.uncertain ? (
+            <>
+              <Button variant="ghost" type="button" onClick={onClose}>
+                关闭
+              </Button>
+              <Button type="button" onClick={onInspect}>
+                前往扫描范围
+              </Button>
+            </>
           ) : batchSummary ? (
             <Button type="button" onClick={onClose}>
               关闭
@@ -294,6 +276,7 @@ export function Subscriptions({
   worldbooks = null,
   characterName = null,
   installing = false,
+  onInspect,
   onBatchInstall,
 }: {
   onOpen: (project: ProjectSummary, opener: HTMLElement) => void;
@@ -305,6 +288,7 @@ export function Subscriptions({
   worldbooks?: HostWorldbooks | null;
   characterName?: string | null;
   installing?: boolean;
+  onInspect: () => void;
   onBatchInstall?: (
     projects: ProjectSummary[],
     options: BatchInstallTargetOptions & {
@@ -614,6 +598,10 @@ export function Subscriptions({
           onClearSelection={() => setSelectedIds(new Set())}
           onStart={() => void startBatchInstall()}
           onStop={() => batchAbortRef.current?.abort()}
+          onInspect={() => {
+            closeBatchInstallDialog();
+            onInspect();
+          }}
           onClose={closeBatchInstallDialog}
         />
       ) : null}

@@ -4,28 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { formatUserError, type ProjectSummary } from "../../api";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
-
-type BatchOperationOutcome = {
-  id: string;
-  title: string;
-  status: "succeeded" | "skipped" | "failed";
-  detail?: string;
-};
-
-type BatchOperationProgress = {
-  current: number;
-  total: number;
-  currentTitle: string;
-  outcomes: BatchOperationOutcome[];
-};
-
-type BatchOperationSummary = {
-  total: number;
-  succeeded: BatchOperationOutcome[];
-  skipped: BatchOperationOutcome[];
-  failed: BatchOperationOutcome[];
-  cancelled: boolean;
-};
+import { BatchResults } from "./BatchResults";
+import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
 
 const SCAN_SCOPE_STORAGE_KEY = "cw_scan_worldbooks_v1";
 
@@ -299,6 +279,7 @@ function BatchUpdateDialog({
   batchProgress,
   batchSummary,
   batchError,
+  onInspect,
   onStart,
   onStop,
   onClose,
@@ -308,13 +289,11 @@ function BatchUpdateDialog({
   batchProgress: BatchOperationProgress | null;
   batchSummary: BatchOperationSummary | null;
   batchError: string | null;
+  onInspect: () => void;
   onStart: () => void;
   onStop: () => void;
   onClose: () => void;
 }) {
-  const outcomes = batchSummary
-    ? [...batchSummary.failed, ...batchSummary.skipped, ...batchSummary.succeeded]
-    : (batchProgress?.outcomes ?? []);
   const pct =
     batchProgress && batchProgress.total > 0 ? Math.round((batchProgress.current / batchProgress.total) * 100) : 0;
 
@@ -339,9 +318,11 @@ function BatchUpdateDialog({
           <DialogDescription>
             {batchRunning
               ? "正在依次下载最新版本并装入 SillyTavern，请勿关闭酒馆或切换角色卡。"
-              : batchSummary
-                ? "批量更新已结束，以下为执行结果汇总。"
-                : `将依次检查 ${updateItems.length} 个模组。已在本地修改、无法核对原始内容或需要选择世界书、角色卡的模组会跳过，请单独更新。`}
+              : batchSummary?.uncertain
+                ? "批量更新已暂停，不会自动继续。请在原角色卡中勾选涉及的世界书并重新扫描。"
+                : batchSummary
+                  ? "批量更新已结束，以下为执行结果汇总。"
+                  : `将依次检查 ${updateItems.length} 个模组。已在本地修改、无法核对原始内容或需要选择世界书、角色卡的模组会跳过，请单独更新。`}
           </DialogDescription>
         </DialogHeader>
         <div className="install-dialog-body">
@@ -368,38 +349,22 @@ function BatchUpdateDialog({
               </div>
             </div>
           ) : null}
-          {batchSummary ? (
-            <div className="batch-summary-banner" role="status">
-              成功 {batchSummary.succeeded.length} 项 · 跳过 {batchSummary.skipped.length} 项 · 失败{" "}
-              {batchSummary.failed.length} 项{batchSummary.cancelled ? "（已停止）" : ""}
-            </div>
-          ) : null}
-          {batchError ? (
-            <p className="install-warning" role="alert">
-              {batchError}
-            </p>
-          ) : null}
-          {outcomes.length > 0 ? (
-            <ul className="batch-outcome-list">
-              {outcomes.map((outcome) => (
-                <li key={outcome.id} className="batch-outcome-row" data-status={outcome.status}>
-                  <span className="batch-outcome-badge" data-status={outcome.status}>
-                    {outcome.status === "succeeded" ? "成功" : outcome.status === "skipped" ? "跳过" : "失败"}
-                  </span>
-                  <div className="batch-outcome-copy">
-                    <span className="batch-outcome-title">{outcome.title}</span>
-                    {outcome.detail ? <span className="batch-outcome-detail">{outcome.detail}</span> : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          <BatchResults summary={batchSummary} progress={batchProgress} error={batchError} />
         </div>
         <div className="install-dialog-actions">
           {batchRunning ? (
             <Button type="button" variant="secondary" onClick={onStop}>
               停止剩余任务
             </Button>
+          ) : batchSummary?.uncertain ? (
+            <>
+              <Button variant="ghost" type="button" onClick={onClose}>
+                关闭
+              </Button>
+              <Button type="button" onClick={onInspect}>
+                前往扫描范围
+              </Button>
+            </>
           ) : batchSummary ? (
             <Button type="button" onClick={onClose}>
               关闭
@@ -453,6 +418,7 @@ export function Installed({
   onUninstall,
   onMigrate,
   onReinstall,
+  onInspect,
   onBatchUpdate,
 }: {
   scan: InstallScan | null;
@@ -473,6 +439,7 @@ export function Installed({
   onUninstall: (item: InstalledItem) => void;
   onMigrate: (item: InstalledItem) => void;
   onReinstall?: () => void;
+  onInspect: () => void;
   onBatchUpdate?: (
     items: InstalledItem[],
     options: {
@@ -731,6 +698,10 @@ export function Installed({
           batchError={batchError}
           onStart={() => void startBatchUpdate()}
           onStop={() => batchAbortRef.current?.abort()}
+          onInspect={() => {
+            closeBatchUpdateDialog();
+            onInspect();
+          }}
           onClose={closeBatchUpdateDialog}
         />
       ) : null}

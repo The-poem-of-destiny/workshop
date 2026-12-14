@@ -492,6 +492,7 @@ function onMessage(
   };
   const handler = handlers[data.type];
   if (handler) {
+    let notStarted = data.type === "cw:confirm-install";
     Promise.resolve()
       .then(async () => {
         if (
@@ -505,6 +506,8 @@ function onMessage(
             throw new Error("无法确认当前客户端可安装。请检查网络或更新工坊脚本后重开工坊。");
         }
         if (activeFrame !== frame || workshopOrigin() !== origin) throw new Error("会话已关闭");
+        // Only the checks above are guaranteed not to have entered the write handler.
+        notStarted = false;
         return handler();
       })
       .then((result) => send(frame, { type: `${data.type}-result`, requestId: data.requestId, ok: true, result }))
@@ -513,6 +516,7 @@ function onMessage(
           type: `${data.type}-result`,
           requestId: data.requestId,
           ok: false,
+          ...(notStarted ? { writeOutcome: "not_started" } : {}),
           ...(error instanceof InstallWriteError
             ? { writeOutcome: error.writeOutcome, message: error.receipt }
             : { message: String(error?.message ?? error) }),

@@ -2,36 +2,15 @@ import type { InstallIntent } from "@workshop/contracts";
 import { useEffect, useRef, useState } from "react";
 import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge";
+import {
+  type BatchInstallTargetOptions,
+  type BatchOperationProgress,
+  type BatchOperationSummary,
+  installJobs,
+  runBatchQueue,
+} from "./batchQueue";
 import { updateBatchItem } from "./batchUpdate";
 import type { InstalledItem } from "./Installed";
-
-type BatchOperationOutcome = {
-  id: string;
-  title: string;
-  status: "succeeded" | "skipped" | "failed";
-  detail?: string;
-};
-
-export type BatchOperationProgress = {
-  current: number;
-  total: number;
-  currentTitle: string;
-  outcomes: BatchOperationOutcome[];
-};
-
-export type BatchOperationSummary = {
-  total: number;
-  succeeded: BatchOperationOutcome[];
-  skipped: BatchOperationOutcome[];
-  failed: BatchOperationOutcome[];
-  cancelled: boolean;
-};
-
-export type BatchInstallTargetOptions = {
-  targetWorldbook: string;
-  createWorldbook?: boolean;
-  bindWorldbook?: boolean;
-};
 
 type HostMutationOptions = {
   getInstallBlock: () => string | null;
@@ -60,20 +39,6 @@ type ActiveHostRunner = {
 };
 
 let activeHostRunner: ActiveHostRunner | null = null;
-
-function summarizeBatchOutcomes(
-  total: number,
-  outcomes: BatchOperationOutcome[],
-  cancelled: boolean,
-): BatchOperationSummary {
-  return {
-    total,
-    succeeded: outcomes.filter((item) => item.status === "succeeded"),
-    skipped: outcomes.filter((item) => item.status === "skipped"),
-    failed: outcomes.filter((item) => item.status === "failed"),
-    cancelled,
-  };
-}
 
 async function fetchProjectFiles(
   project: ProjectSummary,
@@ -112,20 +77,6 @@ function acquireBatchRunner(actionLabel: string): {
   return { runner, bridge, user };
 }
 
-async function previewAndConfirm(
-  bridge: InstallBridge,
-  intent: InstallIntent,
-  signal?: AbortSignal,
-): Promise<{ cancelled: true } | { cancelled: false; result: InstallCompletion }> {
-  const preview = await bridge.preview(intent);
-  if (signal?.aborted) {
-    await bridge.cancel(preview.previewId).catch(() => undefined);
-    return { cancelled: true };
-  }
-  const result = await bridge.confirm(preview.previewId);
-  return { cancelled: false, result };
-}
-
 function finishBatchNotice(runner: ActiveHostRunner, actionLabel: string, summary: BatchOperationSummary): void {
   if (summary.succeeded.length === 0) return;
   runner.requestHostContext("cw:request-context");
@@ -134,165 +85,69 @@ function finishBatchNotice(runner: ActiveHostRunner, actionLabel: string, summar
   runner.setNotice(`${actionLabel}结束：成功 ${summary.succeeded.length} 项${skippedPart}${failedPart}。`);
 }
 
-export async function runBatchUpdate(
-  items: InstalledItem[],
-  options: {
-    onProgress?: (progress: BatchOperationProgress) => void;
-    signal?: AbortSignal;
-  } = {},
+type BatchOptions = { onProgress?: (progress: BatchOperationProgress) => void; signal?: AbortSignal };
+
+function loadBatchProject(runner: ActiveHostRunner, project: ProjectSummary) {
+  const clientAuth = runner.getClientAuth();
+  if (!clientAuth) throw new Error(runner.getInstallBlock() ?? "未能通过官方客户端脚本校验，请从酒馆内重新打开工坊。");
+  return fetchProjectFiles(project, clientAuth);
+}
+
+async function withBatchRunner(
+  actionLabel: string,
+  options: BatchOptions,
+  jobs: (
+    runner: ActiveHostRunner,
+    bridge: InstallBridge,
+    isCancelled: () => boolean,
+  ) => Parameters<typeof runBatchQueue>[0],
 ): Promise<BatchOperationSummary> {
-  const { runner, bridge, user } = acquireBatchRunner("批量更新");
+  const { runner, bridge, user } = acquireBatchRunner(actionLabel);
+  const isCancelled = () =>
+    Boolean(options.signal?.aborted) || runner.getUser()?.id !== user.id || runner.getBridge() !== bridge;
   runner.setBusy(true);
   runner.setError(null);
-  const outcomes: BatchOperationOutcome[] = [];
-  let cancelled = false;
-
   try {
-    for (let index = 0; index < items.length; index++) {
-      const item = items[index];
-      if (!item) continue;
-      if (options.signal?.aborted || runner.getUser()?.id !== user.id) {
-        cancelled = true;
-        break;
-      }
-      const title = item.project?.title ?? "未知工坊项目";
-      const currentBlock = runner.getInstallBlock();
-      if (currentBlock) {
-        outcomes.push({ id: item.instance.instanceId, title, status: "failed", detail: currentBlock });
-        break;
-      }
-      options.onProgress?.({ current: index + 1, total: items.length, currentTitle: title, outcomes: [...outcomes] });
-
-      const currentProject = item.project;
-      if (!currentProject) {
-        outcomes.push({ id: item.instance.instanceId, title, status: "skipped", detail: "缺少项目信息，已跳过。" });
-        continue;
-      }
-
-      try {
-        const clientAuth = runner.getClientAuth();
-        if (!clientAuth) {
-          throw new Error(runner.getInstallBlock() ?? "未能通过官方客户端脚本校验，请从酒馆内重新打开工坊。");
-        }
-        const executed = await updateBatchItem(
-          item.instance,
-          () => fetchProjectFiles(currentProject, clientAuth),
-          bridge,
-          () => Boolean(options.signal?.aborted) || runner.getUser()?.id !== user.id || runner.getBridge() !== bridge,
-        );
-        if (executed.status === "cancelled") {
-          cancelled = true;
-          break;
-        }
-        if (executed.status === "skipped") {
-          outcomes.push({ id: item.instance.instanceId, title, status: "skipped", detail: executed.detail });
-          continue;
-        }
-        runner.onCompleted(executed.result);
-        outcomes.push({ id: item.instance.instanceId, title, status: "succeeded" });
-      } catch (reason) {
-        outcomes.push({ id: item.instance.instanceId, title, status: "failed", detail: formatUserError(reason) });
-      }
-    }
-
-    const summary = summarizeBatchOutcomes(items.length, outcomes, cancelled);
-    options.onProgress?.({ current: items.length, total: items.length, currentTitle: "", outcomes: [...outcomes] });
-    finishBatchNotice(runner, "批量更新", summary);
+    const summary = await runBatchQueue(jobs(runner, bridge, isCancelled), {
+      isCancelled,
+      getInstallBlock: runner.getInstallBlock,
+      onCompleted: runner.onCompleted,
+      onProgress: options.onProgress,
+    });
+    // A partial result has its own receipt, not a success toast.
+    if (!summary.uncertain) finishBatchNotice(runner, actionLabel, summary);
     return summary;
   } finally {
     runner.setBusy(false);
   }
 }
 
-export async function runBatchInstall(
-  projects: ProjectSummary[],
-  options: BatchInstallTargetOptions & {
-    onProgress?: (progress: BatchOperationProgress) => void;
-    signal?: AbortSignal;
-  },
-): Promise<BatchOperationSummary> {
-  const { runner, bridge, user } = acquireBatchRunner("批量安装");
-  runner.setBusy(true);
-  runner.setError(null);
-  const outcomes: BatchOperationOutcome[] = [];
-  let cancelled = false;
-  let worldbookCreated = false;
-  let worldbookBound = false;
-  const trimmedTarget = options.targetWorldbook.trim();
+export function runBatchUpdate(items: InstalledItem[], options: BatchOptions = {}) {
+  return withBatchRunner("批量更新", options, (runner, bridge, isCancelled) =>
+    items.map(({ instance, project }) => ({
+      id: instance.instanceId,
+      title: project?.title ?? "未知工坊项目",
+      run: async () =>
+        project
+          ? updateBatchItem(instance, () => loadBatchProject(runner, project), bridge, isCancelled)
+          : { status: "skipped" as const, detail: "缺少项目信息，已跳过。" },
+    })),
+  );
+}
 
-  try {
-    for (let index = 0; index < projects.length; index++) {
-      const project = projects[index];
-      if (!project) continue;
-      if (options.signal?.aborted || runner.getUser()?.id !== user.id) {
-        cancelled = true;
-        break;
-      }
-      const title = project.title;
-      const currentBlock = runner.getInstallBlock();
-      if (currentBlock) {
-        outcomes.push({ id: project.id, title, status: "failed", detail: currentBlock });
-        break;
-      }
-      options.onProgress?.({
-        current: index + 1,
-        total: projects.length,
-        currentTitle: title,
-        outcomes: [...outcomes],
-      });
-
-      try {
-        const clientAuth = runner.getClientAuth();
-        if (!clientAuth) {
-          throw new Error(runner.getInstallBlock() ?? "未能通过官方客户端脚本校验，请从酒馆内重新打开工坊。");
-        }
-        const { project: projectMeta, files } = await fetchProjectFiles(project, clientAuth);
-        const hasWorldbook = Boolean(files.worldbook);
-        if (hasWorldbook && !trimmedTarget) {
-          outcomes.push({
-            id: project.id,
-            title,
-            status: "skipped",
-            detail: "该项目包含世界书条目，未指定目标世界书，已跳过。",
-          });
-          continue;
-        }
-        const shouldCreate = hasWorldbook && Boolean(options.createWorldbook) && !worldbookCreated;
-        const shouldBind = hasWorldbook && Boolean(options.bindWorldbook) && !worldbookBound;
-        const intent: InstallIntent = {
-          action: "install",
-          project: projectMeta,
-          files,
-          ...(hasWorldbook
-            ? { targetWorldbook: trimmedTarget, createWorldbook: shouldCreate, bindWorldbook: shouldBind }
-            : {}),
-        };
-        const executed = await previewAndConfirm(bridge, intent, options.signal);
-        if (executed.cancelled) {
-          cancelled = true;
-          break;
-        }
-        if (shouldCreate) worldbookCreated = true;
-        if (shouldBind) worldbookBound = true;
-        runner.onCompleted(executed.result);
-        outcomes.push({ id: project.id, title, status: "succeeded" });
-      } catch (reason) {
-        outcomes.push({ id: project.id, title, status: "failed", detail: formatUserError(reason) });
-      }
-    }
-
-    const summary = summarizeBatchOutcomes(projects.length, outcomes, cancelled);
-    options.onProgress?.({
-      current: projects.length,
-      total: projects.length,
-      currentTitle: "",
-      outcomes: [...outcomes],
-    });
-    finishBatchNotice(runner, "批量安装", summary);
-    return summary;
-  } finally {
-    runner.setBusy(false);
-  }
+export function runBatchInstall(projects: ProjectSummary[], options: BatchInstallTargetOptions & BatchOptions) {
+  return withBatchRunner("批量安装", options, (runner, bridge, isCancelled) =>
+    installJobs(
+      projects.map((project) => ({
+        id: project.id,
+        title: project.title,
+        load: () => loadBatchProject(runner, project),
+      })),
+      options,
+      bridge,
+      isCancelled,
+    ),
+  );
 }
 
 export function useHostMutations({
