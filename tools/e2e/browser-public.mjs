@@ -57,17 +57,58 @@ async function triggerLocalScheduled(base) {
   assert(scheduled.outcome === "ok", `local scheduled event failed: ${scheduled.outcome}`);
 }
 
+async function checkDiscoveryActions({ browser, observePage, base, check }, fixture) {
+  await check("browser discovery actions stay reachable with wrapped metadata", async () => {
+    const page = await browser.newPage({ viewport: { width: 1363, height: 936 }, reducedMotion: "reduce" });
+    await observePage(page);
+    const title = "长标题发现项目".repeat(10);
+    await page.route("**/api/v1/home", async (route) => {
+      const response = await route.fetch();
+      const home = await response.json();
+      home.discovery.data.items = [
+        {
+          ...fixture,
+          title,
+          tags: ["甲", "乙", "丙"].map((tag) => tag.repeat(100)),
+          summary: null,
+          description: "项目介绍".repeat(80),
+        },
+        { ...fixture, id: "other-discovery-project" },
+      ];
+      await route.fulfill({ response, json: home });
+    });
+    await page.goto(base);
+    await page.getByRole("tab").filter({ hasText: title }).click();
+    const panel = page.getByRole("tabpanel");
+    const footer = panel.locator("footer");
+    // Check before clicking: Playwright can scroll even an overflow-hidden ancestor.
+    const reachable = await footer.getByRole("button").evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const { left, width, top, bottom } = button.getBoundingClientRect();
+        return [top + 2, bottom - 2].every((y) => button.contains(document.elementFromPoint(left + width / 2, y)));
+      }),
+    );
+    assert(reachable.length === 3 && reachable.every(Boolean), "discovery clips previous, next or detail controls");
+    await footer.getByRole("button", { name: "下一个发现项目" }).click();
+    await panel.getByRole("heading", { name: fixture.title, exact: true }).waitFor();
+    await footer.getByRole("button", { name: "上一个发现项目" }).click();
+    await panel.getByRole("heading", { name: title }).waitFor();
+    await footer.getByRole("button", { name: /查看详情/ }).click();
+    await page.getByRole("dialog").getByRole("heading", { name: title, exact: true }).waitFor();
+    await page.close();
+  });
+}
+
 async function checkAnonymousSearchAndDetail(ctx, state) {
   const { base, browser, observePage, readHomeDiscovery, screenshot, check } = ctx;
   const { project } = state;
 
+  await triggerLocalScheduled(base);
+  const batch = await readHomeDiscovery();
+  const fixture = batch.items.find((item) => item.id === project.project.id);
+  assert(batch.batchId && fixture, "the real scheduled discovery batch includes the published fixture");
+  await checkDiscoveryActions(ctx, fixture);
   await check("browser anonymous search and detail", async () => {
-    await triggerLocalScheduled(base);
-    const batch = await readHomeDiscovery();
-    assert(
-      batch.batchId && batch.items.some((item) => item.id === project.project.id),
-      "the real scheduled discovery batch includes the published fixture",
-    );
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await observePage(page, { allowIntroSplash: true });
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
