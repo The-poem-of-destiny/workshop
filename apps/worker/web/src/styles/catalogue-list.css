@@ -365,9 +365,6 @@
 .project-card--list .card-more[open] summary {
   background: rgba(255, 255, 255, 0.13);
 }
-.project-card--list .card-more-actions {
-  top: 36px;
-}
 .project-card--list .list-author-row {
   display: flex;
   align-items: center;
