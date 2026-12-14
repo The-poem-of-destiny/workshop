@@ -102,6 +102,8 @@ export function ProjectEditor({
     entry.project.id,
     workingVersionId,
   );
+  // Banner withdrawals update the project receipt, not the editor's history request.
+  const withdrawn = entry.latestSubmission?.withdrawnAt ? entry.latestSubmission : null;
   const check = useMemo(
     () => runLocalCheck(worldbook, regexAssets, startAsset, form.variableUsage),
     [worldbook, regexAssets, startAsset, form.variableUsage],
@@ -350,7 +352,9 @@ export function ProjectEditor({
             collections={collections}
             rowVersion={rowVersion}
             busy={busy}
-            submissions={submissions}
+            submissions={
+              withdrawn ? submissions.map((item) => (item.id === withdrawn.id ? withdrawn : item)) : submissions
+            }
             submissionError={submissionError}
             setBusy={setBusy}
             onRowVersionChange={setRowVersion}

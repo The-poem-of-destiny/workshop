@@ -1,4 +1,4 @@
-import type { AuthorProject } from "../../../api";
+import type { AuthorProject, AuthorSubmission } from "../../../api";
 import { CHECK_STATUS_LABELS, formatDateTime, SUBMISSION_STATUS_LABELS } from "./status";
 
 function approvalDetail(entry: AuthorProject, publishedWorking: boolean, canAuthor: boolean) {
@@ -7,6 +7,16 @@ function approvalDetail(entry: AuthorProject, publishedWorking: boolean, canAuth
   else if (publishedWorking && canAuthor)
     visibility = "作品尚未公开。如需公开，请在下方「项目可见性与危险操作」中选择「恢复公开展示」。";
   return visibility + (canAuthor ? "继续修改请新建版本。" : "加入社区服务器后可新建版本继续修改。");
+}
+
+function reviewDetail(submission: AuthorSubmission, canAuthor: boolean) {
+  return (
+    `提交于 ${formatDateTime(submission.submittedAt)} · ${CHECK_STATUS_LABELS[submission.checkStatus]}` +
+    (submission.checkError ? ` · ${submission.checkError}` : "") +
+    (canAuthor
+      ? "。若发现有遗漏，可直接撤回审核并继续编辑，线上公开版本不受影响。"
+      : "。如需取消本次发布，可直接撤回审核，线上公开版本不受影响。")
+  );
 }
 
 /** Banner for the selected project's latest submission, with withdraw & new-version actions when locked. */
@@ -64,24 +74,22 @@ export function ProjectStatusBanner({
   }
   const frozen = publishedWorking || submission.versionId === entry.workingVersionId;
   const underReview = submission.status === "pending" || submission.status === "checking";
+  const hasDraft = Boolean(entry.workingVersionId) && !frozen;
   const rejected = submission.status === "rejected";
   if (!frozen && !underReview && !rejected) return null;
   const approved = submission.status === "approved" && submission.versionId === entry.workingVersionId;
+  const reviewTitle = hasDraft ? "上次提交正在审核" : "当前版本正在审核";
   const title = approved
     ? "审核已通过"
     : rejected
       ? "最近一次提交已被退回"
       : underReview
-        ? "当前版本正在审核"
+        ? reviewTitle
         : "当前版本已冻结";
   const detail = rejected
     ? `退回于 ${formatDateTime(submission.reviewedAt ?? submission.resolvedAt)}。${canAuthor ? "新建版本后可以重新上传文件并提交。" : "加入社区服务器并重新登录后，可新建版本重新提交。"}`
     : underReview
-      ? `提交于 ${formatDateTime(submission.submittedAt)} · ${CHECK_STATUS_LABELS[submission.checkStatus]}` +
-        (submission.checkError ? ` · ${submission.checkError}` : "") +
-        (canAuthor
-          ? "。若发现有遗漏，可直接撤回审核并继续编辑，线上公开版本不受影响。"
-          : "。如需取消本次发布，可直接撤回审核，线上公开版本不受影响。")
+      ? reviewDetail(submission, canAuthor)
       : submission.status === "approved"
         ? approvalDetail(entry, publishedWorking, canAuthor)
         : submission.withdrawnAt
@@ -100,7 +108,7 @@ export function ProjectStatusBanner({
       <div className="workspace-banner-actions">
         {underReview && onWithdrawAndEdit ? (
           <button type="button" className="workspace-primary" onClick={onWithdrawAndEdit} disabled={busy}>
-            撤回审核并继续修改
+            {hasDraft ? "撤回并继续编辑现有草稿" : "撤回审核并继续修改"}
           </button>
         ) : null}
         {underReview && onWithdrawOnly ? (

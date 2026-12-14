@@ -431,6 +431,52 @@ export async function runAuthorCollectionCheck(ctx) {
   });
 }
 
+async function checkWithdrawalWithExistingDraft(page, editor) {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  // Submit the saved successor without a new local check so it remains in manual review.
+  await button("核对送审").click();
+  await button("提交审核").click();
+  const [created] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith("/versions") && r.request().method() === "POST"),
+    button("新建版本").click(),
+  ]);
+  const { versionId } = await created.json();
+  const reuse = button("撤回并继续编辑现有草稿");
+  await reuse.waitFor();
+  const summary = editor.getByRole("textbox", { name: /卡片简介/ });
+  await summary.fill("下一版未保存的简介");
+  await editor.locator("#worldbook-file").setInputFiles({
+    name: "next-draft.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ entries: [{ uid: 2, comment: "草稿条目", content: "正文" }] })),
+  });
+  await editor
+    .getByText(/next-draft\.json/)
+    .first()
+    .waitFor();
+  await reuse.click();
+  const [withdrawal, refreshed] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith("/withdraw")),
+    page.waitForResponse((r) => r.url().endsWith("/me/projects")),
+    button("确认撤回并修改").click(),
+  ]);
+  assert(withdrawal.ok() && refreshed.ok(), "previous submission withdrawn");
+  await editor.locator(".submission-item").first().getByText("已撤回", { exact: true }).waitFor();
+  assert((await summary.inputValue()) === "下一版未保存的简介", "existing draft edits survive withdrawal");
+  await button("保存草稿资料").click();
+  const [replacement] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith("/files/worldbook") && r.request().method() === "PUT"),
+    button("上传世界书").click(),
+  ]);
+  assert(replacement.ok(), "the pending file can still be uploaded without reselecting it");
+  assert(replacement.url().endsWith(`/versions/${versionId}/files/worldbook`), "upload targets the existing draft");
+  await editor
+    .locator(".saved-entries-panel")
+    .getByText(/草稿条目/)
+    .first()
+    .waitFor();
+}
+
 export async function runWithdrawAndDeleteCheck(ctx) {
   const { base, browser, observePage, api, check } = ctx;
 
@@ -487,6 +533,7 @@ export async function runWithdrawAndDeleteCheck(ctx) {
     assert(withdrawRes.ok() && versionRes.status() === 201, "withdraw-and-revise withdraws and opens successor");
     const titleHandle = await titleBox.elementHandle();
     await page.waitForFunction((el) => el instanceof HTMLInputElement && !el.disabled, titleHandle);
+    await checkWithdrawalWithExistingDraft(page, editor);
 
     await editor.locator("summary", { hasText: "项目可见性与危险操作" }).click();
     await editor.getByRole("button", { name: "删除项目…", exact: true }).click();
