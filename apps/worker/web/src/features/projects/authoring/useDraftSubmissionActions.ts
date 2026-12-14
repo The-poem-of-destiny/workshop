@@ -219,8 +219,6 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
       setHistoryNonce((value) => value + 1);
       await onRefresh();
       onNotice("提交已撤回，线上公开版本不受影响；如需继续修改请点击「新建版本」。");
-    } catch (reason) {
-      onError(formatUserError(reason));
     } finally {
       setBusy(false);
     }
