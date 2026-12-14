@@ -156,6 +156,7 @@ export function MyProjects({
   const [statusFilter, setStatusFilter] = useState<"all" | Progress>("all");
   const [visibilityFilter, setVisibilityFilter] = useState<"all" | Visibility>("all");
   const [returnedId, setReturnedId] = useState<string | null>(null);
+  const [collectionDirty, setCollectionDirty] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -179,11 +180,13 @@ export function MyProjects({
     try {
       const [projectResult, collectionResult] = await Promise.all([
         api.myProjects(),
-        api.myCollections().catch(() => ({ items: [] as AuthorCollection[] })),
+        api.myCollections().catch(() => null),
       ]);
       if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) return;
       setItems(projectResult.items);
-      setCollections(collectionResult.items);
+      // /me/collections is a complete, unpaginated snapshot. A failed request
+      // must not masquerade as removal of every collection in the editor.
+      if (collectionResult) setCollections(collectionResult.items);
       setSelectedId((current) =>
         current && !projectResult.items.some((item) => item.project.id === current) ? null : current,
       );
@@ -207,12 +210,12 @@ export function MyProjects({
   }, [refresh]);
 
   useEffect(() => {
-    onDirtyChange?.(dirty);
+    onDirtyChange?.(dirty || collectionDirty);
     return () => onDirtyChange?.(false);
-  }, [dirty, onDirtyChange]);
+  }, [dirty, collectionDirty, onDirtyChange]);
 
   function closeEditor(): void {
-    if (dirty && !window.confirm("有尚未保存的资料或未上传的文件，确定放弃并返回项目列表？")) return;
+    if (dirty && !window.confirm("还有未保存的修改或未上传的文件，确定放弃并返回项目列表？")) return;
     if (selected && !visibleItems.includes(selected)) {
       setStatusFilter("all");
       setVisibilityFilter("all");
@@ -554,6 +557,7 @@ export function MyProjects({
       </section>
 
       <CollectionsManager
+        onDirtyChange={setCollectionDirty}
         canAuthor={canAuthor}
         projects={items}
         collections={collections}
