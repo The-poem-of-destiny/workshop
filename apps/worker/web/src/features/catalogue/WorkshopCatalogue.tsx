@@ -121,6 +121,7 @@ export function WorkshopCatalogue({
   installationState,
   installing,
   onInstall,
+  installGuidance,
   onUpdate,
   onUninstall,
   onLogin,
@@ -141,6 +142,7 @@ export function WorkshopCatalogue({
   installationState: (project: ProjectSummary) => InstallState;
   installing: boolean;
   onInstall: (project: ProjectSummary) => void;
+  installGuidance: string | null;
   onUpdate: (project: ProjectSummary) => void;
   onUninstall: (project: ProjectSummary) => void;
   onLogin: () => void;
@@ -185,6 +187,21 @@ export function WorkshopCatalogue({
     nextCursor,
   } = catalogue;
   const searchTerm = search.trim();
+  const installHintScope = JSON.stringify([queryKey, layout, installGuidance]);
+  const [installHint, setInstallHint] = useState<{ projectId: string; message: string; scope: string } | null>(null);
+  useEffect(() => {
+    setInstallHint((current) => (current?.scope === installHintScope ? current : null));
+  }, [installHintScope]);
+  const handleInstall = useCallback(
+    (project: ProjectSummary) => {
+      if (installGuidance) {
+        setInstallHint({ projectId: project.id, message: installGuidance, scope: installHintScope });
+      } else {
+        onInstall(project);
+      }
+    },
+    [installGuidance, installHintScope, onInstall],
+  );
   const [subscribingIds, setSubscribingIds] = useState<ReadonlySet<string>>(() => new Set());
   const [hideTarget, setHideTarget] = useState<ProjectSummary | null>(null);
   const [hideBusy, setHideBusy] = useState(false);
@@ -472,7 +489,10 @@ export function WorkshopCatalogue({
                 onOpen={handleOpenProject}
                 onAuthor={setAuthor}
                 onDiscordPrompt={onDiscordPrompt}
-                onInstall={onInstall}
+                onInstall={handleInstall}
+                installHint={
+                  installHint?.scope === installHintScope && installHint.projectId === project.id ? installHint : null
+                }
                 onUpdate={onUpdate}
                 onUninstall={onUninstall}
                 onToggleSubscription={handleToggleSubscription}

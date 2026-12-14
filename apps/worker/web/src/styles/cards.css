@@ -615,6 +615,15 @@
   background: transparent;
   border-radius: 0 0 11px 11px;
 }
+.notice.card-install-guidance {
+  grid-column: 1 / -1;
+  flex-shrink: 0;
+  margin: 0 10px 10px;
+  scroll-margin-block: calc(var(--header-height, 0px) + 8px) 12px;
+}
+.project-card--list .notice.card-install-guidance {
+  margin: 0;
+}
 .card-signals {
   display: flex;
   width: 100%;
