@@ -45,7 +45,13 @@ export function useReviewSelection({ items, visibleItems, setPolling, onError }:
     setReason("");
   }
   const clearSessionSelection = useEffectEvent(() => clearSelection());
-  useEffect(() => subscribeSessionChange(() => clearSessionSelection()), []);
+  useEffect(() => {
+    const unsubscribe = subscribeSessionChange(() => clearSessionSelection());
+    return () => {
+      selectedRef.current = null;
+      unsubscribe();
+    };
+  }, []);
   async function select(id: string): Promise<void> {
     const sessionGeneration = getSessionGeneration();
     if (selectedRef.current === null)

@@ -136,6 +136,7 @@ export function useReviewDecision({
 
   const recheck = useReviewRecheck({
     selectedId,
+    selectedRef,
     setBusy,
     setCounts,
     invalidateDetail,
