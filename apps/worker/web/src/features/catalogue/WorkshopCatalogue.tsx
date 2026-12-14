@@ -42,36 +42,54 @@ async function resolveProjectRowVersion(project: ProjectSummary, me: MeResponse[
 function CatalogueBackToTop({ toolbarRef }: { toolbarRef: RefObject<HTMLDivElement | null> }) {
   const [visible, setVisible] = useState(false);
 
+  const getScrollTarget = useCallback(() => {
+    const { scrollY, innerHeight } = window;
+    if (scrollY <= Math.max(480, innerHeight * 0.8)) return null;
+    const toolbar = toolbarRef.current;
+    if (!toolbar) return 0;
+    const headerHeight =
+      Number.parseFloat(getComputedStyle(toolbar).getPropertyValue("--header-height")) ||
+      document.querySelector<HTMLElement>(".workshop-header")?.getBoundingClientRect().height ||
+      0;
+    const top = Math.max(0, scrollY + toolbar.getBoundingClientRect().top - headerHeight - 12);
+    // The toolbar can sit below the fold. Allow for fractional pixels when scrolling settles.
+    return scrollY - top > 1 ? top : null;
+  }, [toolbarRef]);
+
   useEffect(() => {
     function updateVisibility(): void {
-      const threshold = Math.max(480, window.innerHeight * 0.8);
-      setVisible(window.scrollY > threshold);
+      setVisible(getScrollTarget() !== null);
     }
     updateVisibility();
+    // Discovery can move the toolbar without a scroll. Read after the header's resize observer updates its height.
+    let frame = 0;
+    function scheduleUpdate(): void {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(updateVisibility);
+    }
+    const observer = new ResizeObserver(scheduleUpdate);
+    observer.observe(document.body);
     window.addEventListener("scroll", updateVisibility, { passive: true });
-    window.addEventListener("resize", updateVisibility, { passive: true });
+    window.addEventListener("resize", scheduleUpdate, { passive: true });
     return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
       window.removeEventListener("scroll", updateVisibility);
-      window.removeEventListener("resize", updateVisibility);
+      window.removeEventListener("resize", scheduleUpdate);
     };
-  }, []);
+  }, [getScrollTarget]);
 
   if (!visible) return null;
 
   function scrollToToolbar(): void {
-    const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    const behavior: ScrollBehavior = prefersReducedMotion ? "auto" : "smooth";
-    const toolbar = toolbarRef.current;
-    if (toolbar) {
-      const headerHeight =
-        Number.parseFloat(getComputedStyle(toolbar).getPropertyValue("--header-height")) ||
-        document.querySelector<HTMLElement>(".workshop-header")?.getBoundingClientRect().height ||
-        0;
-      const top = Math.max(0, window.scrollY + toolbar.getBoundingClientRect().top - headerHeight - 12);
-      window.scrollTo({ top, behavior });
+    const top = getScrollTarget();
+    if (top === null) {
+      setVisible(false);
       return;
     }
-    window.scrollTo({ top: 0, behavior });
+    const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const behavior: ScrollBehavior = prefersReducedMotion ? "auto" : "smooth";
+    window.scrollTo({ top, behavior });
   }
 
   return (
