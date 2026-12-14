@@ -5,7 +5,7 @@ import {
   installBlockReason,
   mergeInstallationScan,
 } from "../web/src/features/installed/hostConnectionStatus";
-import { createInstallBridge, UncertainInstallError } from "../web/src/lib/install-bridge";
+import { createInstallBridge, InstallNotStartedError, UncertainInstallError } from "../web/src/lib/install-bridge";
 
 const EMPTY_SCAN = {
   instances: [],
@@ -36,10 +36,16 @@ it("preserves uncertain confirm receipts from new and legacy hosts without maski
   let reply: { message: string; writeOutcome?: string };
   const source = {
     postMessage({ requestId, type }: { requestId: string; type: string }) {
+      if (reply.message === "timeout") return;
       receive({ origin, source, data: { requestId, type: `${type}-result`, ok: false, ...reply } });
     },
   };
-  const bridge = createInstallBridge({ origin, source: source as unknown as Window, getInstallBlock: () => null });
+  const bridge = createInstallBridge({
+    origin,
+    timeoutMs: 10,
+    source: source as unknown as Window,
+    getInstallBlock: () => null,
+  });
   try {
     for (const raw of ["TypeError: Failed to fetch", "AbortError"]) {
       reply = { message: `写入中途出错，部分条目可能已修改，请重新扫描检查。${raw}` };
@@ -53,7 +59,12 @@ it("preserves uncertain confirm receipts from new and legacy hosts without maski
     }
     reply = { message: "503 Service Unavailable" };
     await expect(bridge.confirm("preflight")).rejects.toThrow(reply.message);
+    await expect(bridge.confirm("legacy")).rejects.not.toBeInstanceOf(InstallNotStartedError);
     await expect(bridge.confirm("preflight")).rejects.not.toBeInstanceOf(UncertainInstallError);
+    reply.writeOutcome = "not_started";
+    await expect(bridge.confirm("preflight")).rejects.toBeInstanceOf(InstallNotStartedError);
+    reply = { message: "timeout" };
+    await expect(bridge.confirm("timeout")).rejects.toBeInstanceOf(UncertainInstallError);
   } finally {
     bridge.dispose();
   }

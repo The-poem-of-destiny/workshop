@@ -24,7 +24,7 @@
 | `cw:confirm-install` | `previewId` | `{ instanceId, action, scan }` |
 | `cw:cancel-install` | `previewId` | `{ cancelled: boolean }` |
 
-确认写入中断的失败回复可附带 `writeOutcome`：`partial_write` 表示可能已部分写入；`worldbook_written_binding_unconfirmed` 表示已重读核对目标世界书，但无法确认原角色卡的绑定。两者都应先在「已安装」选择涉及的世界书并重新扫描，回到原角色卡核对绑定，不自动重试或回滚。旧客户端仅返回写入中断消息时按可能已部分写入处理。
+确认失败回复可附带 `writeOutcome`：`not_started` 仅用于尚未进入确认处理的拒绝；`partial_write` 表示可能已部分写入；`worldbook_written_binding_unconfirmed` 表示已重读核对目标世界书，但无法确认原角色卡的绑定。后两者都应先在「已安装」选择涉及的世界书并重新扫描，回到原角色卡核对绑定，不自动重试或回滚。旧客户端仅返回写入中断消息时按可能已部分写入处理。批量任务在发出确认后遇到无法判定是否已写入的错误（含旧客户端无明确结果、超时、断连）时暂停余项，不根据错误文案推断未写入。
 
 宿主在预览、确认和 `cw:convert-legacy` 前重新探测兼容性。只接受当前频道明确匹配的结果；不符、无频道、请求失败或超时均拒绝，扫描、取消和关闭不受影响。服务端获取另有独立版本校验。
 

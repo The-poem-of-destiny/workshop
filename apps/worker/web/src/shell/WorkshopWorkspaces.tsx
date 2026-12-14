@@ -85,6 +85,7 @@ export function WorkshopWorkspaces({
   converting,
   convertLegacy,
   installing,
+  inspectInstall,
   rescanInstalls,
   reloadInstalledProjects,
   prepareInstall,
@@ -120,6 +121,7 @@ export function WorkshopWorkspaces({
   converting: boolean;
   convertLegacy: (worldbooks: string[]) => Promise<void>;
   installing: ReturnType<typeof useHostConnection>["installing"];
+  inspectInstall: () => void;
   rescanInstalls: ReturnType<typeof useHostConnection>["rescanInstalls"];
   reloadInstalledProjects: ReturnType<typeof useInstalledProjects>["reloadInstalledProjects"];
   prepareInstall: (project: ProjectSummary, action?: "install" | "update", instanceId?: string) => Promise<void>;
@@ -195,6 +197,7 @@ export function WorkshopWorkspaces({
       worldbooks={context?.worldbooks ?? null}
       characterName={context?.characterName ?? null}
       installing={installing}
+      onInspect={inspectInstall}
       onBatchInstall={runBatchInstall}
       onOpen={(project, opener) => {
         detailOpener.current = opener;
@@ -274,6 +277,7 @@ export function WorkshopWorkspaces({
       onUninstall={(item) => instanceOperation(item, "uninstall")}
       onMigrate={(item) => instanceOperation(item, "migrate")}
       onReinstall={() => setView("browse")}
+      onInspect={inspectInstall}
       onBatchUpdate={runBatchUpdate}
     />
   ) : (

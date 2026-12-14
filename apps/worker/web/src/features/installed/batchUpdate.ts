@@ -1,5 +1,6 @@
 import type { InstallFileSet, InstallInstance, InstallProject } from "@workshop/contracts";
 import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge";
+import { confirmBatchPreview } from "./batchQueue";
 
 type BatchUpdateResult =
   | { status: "succeeded"; result: InstallCompletion }
@@ -51,5 +52,5 @@ export async function updateBatchItem(
       ? { status: "cancelled" }
       : { status: "skipped", detail: "安装状态已变化或有本地修改，请单独核对后更新。" };
   }
-  return { status: "succeeded", result: await bridge.confirm(preview.previewId) };
+  return { status: "succeeded", result: await confirmBatchPreview(bridge, preview) };
 }

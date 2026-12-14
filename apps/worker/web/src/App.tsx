@@ -297,6 +297,13 @@ export function App() {
     refreshSession();
   }, []);
   const discoveryPoolById = useMemo(() => buildDiscoveryPoolById(home), [home]);
+  const inspectInstall = () => {
+    if (!setView("installed")) return;
+    savedScrollYRef.current = null;
+    setSelected(null);
+    setInstallTarget(null);
+    prepareInstallInspection();
+  };
   const handleEditProject = useCallback(
     (project: ProjectSummary) => {
       setNewlyCreatedProjectId(project.id);
@@ -482,6 +489,7 @@ export function App() {
             converting={converting}
             convertLegacy={convertLegacy}
             installing={installing || installTarget !== null || converting}
+            inspectInstall={inspectInstall}
             rescanInstalls={rescanInstalls}
             reloadInstalledProjects={reloadInstalledProjects}
             prepareInstall={prepareInstall}
@@ -568,13 +576,7 @@ export function App() {
         context={context}
         installBlock={installBlock}
         completeInstall={completeInstall}
-        inspectInstall={() => {
-          if (!setView("installed")) return;
-          savedScrollYRef.current = null;
-          setSelected(null);
-          setInstallTarget(null);
-          prepareInstallInspection();
-        }}
+        inspectInstall={inspectInstall}
         instanceChoice={instanceChoice}
         setInstanceChoice={setInstanceChoice}
         installing={installing}
