@@ -606,6 +606,36 @@ async function checkAccountMenu({ browser, base, observePage, check }) {
   });
 }
 
+async function checkSubscriptionDiscard(page, row, detail) {
+  const open = row.getByRole("button", { name: "打开详情", exact: true });
+  const comment = detail.getByRole("textbox", { name: "本版体验文字", exact: true });
+  const star = detail.getByRole("button", { name: "4 星", exact: true });
+  await open.click();
+  const original = await comment.inputValue();
+  await star.click();
+  await comment.fill("Unsaved subscription note");
+
+  let prompts = 0;
+  const onDialog = (dialog) => (++prompts === 1 ? dialog.dismiss() : dialog.accept());
+  page.on("dialog", onDialog);
+  await page.keyboard.press("Escape");
+  assert(
+    prompts === 1 &&
+      (await comment.inputValue()) === "Unsaved subscription note" &&
+      (await star.getAttribute("aria-pressed")) === "true",
+    "cancelling a subscription detail exit keeps the rating and comment",
+  );
+  await detail.getByRole("button", { name: "关闭", exact: true }).click();
+  await detail.waitFor({ state: "hidden" });
+  assert(prompts === 2, "discarding an unsaved subscription note requires confirmation");
+  await open.click();
+  assert((await comment.inputValue()) === original, "confirmed discard never saves the draft");
+  await page.keyboard.press("Escape");
+  await detail.waitFor({ state: "hidden" });
+  page.off("dialog", onDialog);
+  assert(prompts === 2, "clean subscription detail closes without another prompt");
+}
+
 async function checkDetailInteractions(ctx, state) {
   const { base, browser, observePage, api, check } = ctx;
   const { project } = state;
@@ -675,6 +705,7 @@ async function checkDetailInteractions(ctx, state) {
     const nav = page.getByRole("navigation", { name: "个人导航" });
     await nav.getByRole("button", { name: "我的订阅", exact: true }).click();
     const row = page.locator(".subscription-row", { hasText: "E2E Project" });
+    await checkSubscriptionDiscard(page, row, detail);
     const [unsubscribe] = await Promise.all([
       page.waitForResponse(
         (response) =>

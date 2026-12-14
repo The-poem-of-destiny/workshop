@@ -37,12 +37,14 @@ function canDismiss(): boolean {
 
 export function useCatalogueDetailHistory({
   standalone,
+  guardDirectClose,
   scope,
   opener,
   open,
   close,
 }: {
   standalone: boolean;
+  guardDirectClose: boolean;
   scope: string;
   opener: { current: HTMLElement | null };
   open: (project: ProjectSummary | null) => void;
@@ -110,6 +112,8 @@ export function useCatalogueDetailHistory({
   function leaveCatalogueDetail(finish: () => void = close) {
     const current = entry.current;
     if (!current?.active) {
+      // Subscriptions open details without adding a history entry.
+      if (standalone && guardDirectClose && !canDismiss()) return;
       finish();
       return;
     }
