@@ -14,6 +14,7 @@ import { Discovery } from "./features/projects/Discovery";
 import type { DiscoveryPool } from "./features/projects/ProjectCard";
 import { ProjectDetail } from "./features/projects/ProjectDetail";
 import { parseSiteContent } from "./lib/siteContent";
+import { useCatalogueDetailHistory } from "./shell/useCatalogueDetailHistory";
 import { type HomeLoadState, useWorkshopHome } from "./shell/useWorkshopHome";
 import { useWorkshopNavigation } from "./shell/useWorkshopNavigation";
 import { useWorkshopSession } from "./shell/useWorkshopSession";
@@ -325,18 +326,21 @@ export function App() {
       });
     }
   }, [discordPrompt]);
-  const browseWith = (apply: () => void, mode: "replace" | "refine" = "replace"): void => {
+  const { openCatalogueDetail, leaveCatalogueDetail } = useCatalogueDetailHistory({
+    standalone: !embedded && window.top === window,
+    scope: JSON.stringify([view, catalogue.queryKey, me?.id, me?.role, isBanned]),
+    opener: detailOpener,
+    open: openProjectDetail,
+    close: closeProjectDetail,
+  });
+  const browseWith = (apply?: () => void, mode: "replace" | "refine" = "replace"): void => {
     if (!setView("browse")) return;
-    savedScrollYRef.current = null;
-    if (mode === "replace" || view !== "browse") clearFilters();
-    apply();
-    setSelected(null);
-  };
-  const handleBrandHome = (): void => {
-    if (!setView("browse")) return;
-    savedScrollYRef.current = null;
-    clearFilters();
-    setSelected(null);
+    leaveCatalogueDetail(() => {
+      savedScrollYRef.current = null;
+      if (mode === "replace" || view !== "browse") clearFilters();
+      apply?.();
+      setSelected(null);
+    });
   };
 
   if (home.status === "error" && home.error instanceof ApiError && home.error.status === 503) {
@@ -362,7 +366,7 @@ export function App() {
       <WorkshopHeader
         {...nav}
         {...catalogue}
-        onBrandHome={handleBrandHome}
+        onBrandHome={() => browseWith()}
         connectionStatus={connectionStatus}
         connectionLabel={connectionLabel}
         connectionTitle={connectionTitle}
@@ -436,7 +440,7 @@ export function App() {
                 home={home}
                 onOpen={(project, opener) => {
                   detailOpener.current = opener;
-                  openProjectDetail(project);
+                  openCatalogueDetail(project);
                 }}
                 onAuthor={(value) => browseWith(() => setAuthor(value))}
               />
@@ -496,7 +500,7 @@ export function App() {
               setError={setError}
               setNotice={setNotice}
               detailOpener={detailOpener}
-              setSelected={openProjectDetail}
+              setSelected={openCatalogueDetail}
               onDiscordPrompt={setDiscordPrompt}
             />
           </WorkshopWorkspaces>
@@ -505,7 +509,7 @@ export function App() {
             <ProjectDetail
               key={`${selected.id}:${me?.id ?? "anonymous"}:${me?.role ?? ""}`}
               project={selected}
-              onClose={closeProjectDetail}
+              onClose={() => leaveCatalogueDetail()}
               onInstall={install}
               onUpdate={requestUpdate}
               onUninstall={requestUninstall}
