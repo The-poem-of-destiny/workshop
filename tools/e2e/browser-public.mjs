@@ -921,13 +921,17 @@ async function checkPrivateVersionNotes(ctx, state) {
     await text.fill("Current-version private experience");
     await versions.selectOption(project.workingVersionId);
     await expectDraft(5, "Private first-version experience");
+    const save = notes.getByRole("button", { name: "保存评分", exact: true });
+    assert(await save.isDisabled(), "a draft on another version cannot enable resubmitting this saved note");
+    await text.fill("Private first-version experience ");
+    assert(await save.isDisabled(), "padding discarded on save does not count as a change");
     await notes.getByRole("button", { name: "4 星", exact: true }).click();
     await text.fill("Edited historical experience");
     const historyPath = `/versions/${project.workingVersionId}`;
     const interruptOnce = (path) =>
       page.route(`${base}/api/v1/me/${path}`, (route) => route.abort("internetdisconnected"), { times: 1 });
     await interruptOnce(`experience-notes/${project.project.id}${historyPath}`);
-    await notes.getByRole("button", { name: "保存评分", exact: true }).click();
+    await save.click();
     const writeError = notes.getByRole("alert");
     await writeError.waitFor();
     await versions.selectOption(experienceVersionId);
@@ -952,6 +956,7 @@ async function checkPrivateVersionNotes(ctx, state) {
     await versions.selectOption(experienceVersionId);
     await expectDraft(2, "Current-version private experience");
     await mutate("保存评分", "PUT", `/versions/${experienceVersionId}`);
+    assert(await save.isDisabled(), "after saving, an untouched editor cannot overwrite a newer note from elsewhere");
     await open();
     assert(
       (await versions.inputValue()) === experienceVersionId &&

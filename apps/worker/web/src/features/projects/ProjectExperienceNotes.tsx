@@ -5,6 +5,12 @@ import { api, formatUserError } from "../../api";
 
 type NoteDraft = { rating: number | null; comment: string };
 
+function hasNoteChanges(version: ExperienceNoteVersion, draft: NoteDraft) {
+  return (
+    draft.rating !== (version.note?.rating ?? null) || draft.comment.trim() !== (version.note?.comment ?? "").trim()
+  );
+}
+
 function versionName(version: ExperienceNoteVersion): string {
   return `${version.versionLabel ? `${version.versionLabel} · ` : ""}第 ${version.versionNo} 版${version.isCurrent ? "（当前发布）" : "（已记备忘）"}`;
 }
@@ -76,15 +82,16 @@ export function ProjectExperienceNotes({
     });
   }
 
+  // Preserve spaces while typing, but only prompt for changes that would be sent.
+  const dirty = [...drafts].some(([id, draft]) => {
+    const version = data?.versions.find((item) => item.projectVersionId === id);
+    return !version || hasNoteChanges(version, draft);
+  });
   const selected =
     data?.versions.find((version) => version.projectVersionId === selectedVersionId) ??
     data?.versions.find((version) => version.isCurrent);
   return (
-    <section
-      className="rail-section rating-block"
-      aria-label="我的评分"
-      data-detail-dirty={drafts.size > 0 || undefined}
-    >
+    <section className="rail-section rating-block" aria-label="我的评分" data-detail-dirty={dirty || undefined}>
       <h4>我的评分</h4>
       <p className="hint">仅自己可见的游玩笔记，按版本独立保存。</p>
       {!loggedIn ? (
@@ -192,12 +199,13 @@ function VersionNoteEditor({
 }) {
   const { rating, comment } = draft ?? { rating: version.note?.rating ?? null, comment: version.note?.comment ?? "" };
   const [saving, setSaving] = useState(false);
+  const canSave = rating !== null && hasNoteChanges(version, { rating, comment });
   const pending = useRef(false);
   const save = (remove: boolean): void => {
-    if (pending.current || (!remove && rating === null)) return;
+    if (pending.current) return;
     const request = remove
       ? api.deleteExperienceNote(projectId, version.projectVersionId)
-      : rating !== null
+      : canSave
         ? api.setExperienceNote(projectId, version.projectVersionId, rating, comment.trim())
         : null;
     if (!request) return;
@@ -251,7 +259,12 @@ function VersionNoteEditor({
         </div>
       ) : null}
       <div className="actions">
-        <button type="button" className="primary" disabled={rating === null || saving} onClick={() => save(false)}>
+        <button
+          type="button"
+          className="primary disabled:opacity-55"
+          disabled={!canSave || saving}
+          onClick={() => save(false)}
+        >
           {saving ? "保存中…" : "保存评分"}
         </button>
         {version.note ? (
