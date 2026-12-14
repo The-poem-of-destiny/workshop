@@ -76,3 +76,54 @@ export function resolveScriptRuntime(
   }
   return { channel: "stable", defaultOrigin: fallbackOrigin };
 }
+
+// One close decision per overlay. A missing reply must never silently discard work.
+export function createCloseGuard(options: {
+  nextId: () => string;
+  ask: (requestId: string) => void;
+  confirm: (unknown: boolean, choose: (discard: boolean) => void) => void;
+  resume: () => void;
+  close: () => void;
+}) {
+  let pending: string | null = null;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  let confirming = false;
+  let disposed = false;
+  function finish(dirty: boolean | null) {
+    clearTimeout(timeout);
+    pending = null;
+    if (disposed) return;
+    if (dirty === false) return options.close();
+    confirming = true;
+    options.confirm(dirty === null, (discard) => {
+      if (disposed) return;
+      confirming = false;
+      if (discard) options.close();
+      else options.resume();
+    });
+  }
+  return {
+    request() {
+      if (pending || confirming || disposed) return;
+      pending = options.nextId();
+      timeout = setTimeout(() => finish(null), 1500);
+      options.ask(pending);
+    },
+    receive(data: { requestId?: unknown; dirty?: unknown }) {
+      if (
+        !pending ||
+        Array.isArray(data) ||
+        Object.keys(data).length !== 3 ||
+        data.requestId !== pending ||
+        typeof data.dirty !== "boolean"
+      )
+        return;
+      finish(data.dirty);
+    },
+    dispose() {
+      disposed = true;
+      clearTimeout(timeout);
+      pending = null;
+    },
+  };
+}

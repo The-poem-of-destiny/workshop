@@ -149,3 +149,40 @@ export function showOriginSettings(defaultOrigin: string): Promise<void> {
     });
   });
 }
+
+export function showCloseDialog(container: HTMLElement, unknown: boolean, onChoice: (discard: boolean) => void) {
+  const host$ = hostJQuery();
+  const dialog = container.ownerDocument.createElement("dialog");
+  dialog.setAttribute("aria-labelledby", "cw-close-title");
+  dialog.setAttribute("aria-describedby", "cw-close-note");
+  Object.assign(dialog.style, modalCardStyle("380px", "1.6"), {
+    width: "min(380px, calc(100vw - 32px))",
+    margin: "auto",
+    height: "fit-content",
+  });
+  const $title = host$('<h3 id="cw-close-title">关闭创意工坊？</h3>').css({ margin: "0", fontSize: "18px" });
+  const $note = host$('<p id="cw-close-note">').text(
+    unknown
+      ? "暂时无法确认保存状态。关闭后，未保存的修改和未上传的文件选择会丢失。"
+      : "还有修改未保存或文件未上传。关闭后，这些修改和文件选择会丢失。",
+  );
+  const $actions = host$("<div>").css({ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "20px" });
+  const $stay = host$("<button type='button'>留在工坊</button>").css({ ...PRIMARY_BUTTON_STYLE, minHeight: "42px" });
+  const $leave = host$("<button type='button'>")
+    .text(unknown ? "仍要关闭" : "放弃并关闭")
+    .css({ ...CANCEL_BUTTON_STYLE, minHeight: "42px" });
+  $stay.on("click", () => dialog.close());
+  $leave.on("click", () => dialog.close("discard"));
+  $actions.append($stay, $leave);
+  dialog.append($title[0], $note[0], $actions[0]);
+  dialog.addEventListener(
+    "close",
+    () => {
+      dialog.remove();
+      onChoice(dialog.returnValue === "discard");
+    },
+    { once: true },
+  );
+  container.append(dialog);
+  dialog.showModal();
+}

@@ -4,7 +4,7 @@
 
 ## 连接与信任边界
 
-客户端 `showOverlay` 在 SillyTavern 中直接打开工坊 iframe，URL 带 `embed=1`、`clientVersion`、`clientChannel`（宿主协议为 HTTP(S) 时同时附带 `hostOrigin`），并为 iframe 设置 `referrerpolicy="origin"`，不等待版本探测。服务地址可在宿主设置中修改，仅应使用可信工坊；地址归一化为 HTTP(S) origin，无效值回退到构建时默认值。
+客户端 `showOverlay` 在 SillyTavern 中直接打开工坊 iframe，URL 带 `embed=1`、`hostToolbar=1`（关闭按钮独占一行，不遮挡页内控件）、`clientVersion`、`clientChannel`（宿主协议为 HTTP(S) 时同时附带 `hostOrigin`），并为 iframe 设置 `referrerpolicy="origin"`，不等待版本探测。服务地址可在宿主设置中修改，仅应使用可信工坊；地址归一化为 HTTP(S) origin，无效值回退到构建时默认值。
 
 页面从 `document.referrer`，或其为空时从 `hostOrigin` 查询参数取得 HTTP(S) 宿主 origin；无有效 origin 或没有父窗口时不创建安装桥。桥要求精确 origin，不接受 `*`、`null` 或非 origin URL。页面每次向 `window.parent`（目标 origin 为 `hostOrigin`）发送 `cw:ready` 或 `cw:request-context` 均附带一次性 `requestId`，宿主回显同一 `requestId` 返回 `cw:context`；`cw:close` 请求关闭 iframe。宿主对非自身活动 iframe 发来的工坊上下文探测会返回 `duplicateHost: true` 冲突告警，自身实例检查到同一宿主窗口存在多个存活客户端实例时也会拒绝并返回冲突告警；页面一旦收到 `duplicateHost: true`、缺失或未知 `requestId` 的 `cw:context`，或同一 `requestId` 收到超过一份应答，即在当前会话内永久锁死连接并禁用安装，后续消息不能解除锁定。宿主安装请求只接受当前活动 iframe 的 `source` 和配置工坊 origin 均匹配的消息，回复也发送到该 origin。页面仅当 `event.origin === hostOrigin` 且 `event.source` 为 `window.parent` 或 `window.parent` 的同源子 frame（如 TavernHelper 脚本运行所在的 iframe，即 `event.source.parent === window.parent`）时接受宿主上下文与桥接回复；安装响应还必须匹配请求 ID、响应类型和布尔 `ok`。这些校验用于拦截重复或野生套壳脚本并限制通信对象，并不替代对工坊地址的信任或服务端权限检查（因客户端脚本运行在本地浏览器环境，无法从密码学上阻止蓄意逆向提取构建令牌）。
 
@@ -46,6 +46,10 @@
 ## 生命周期与失败
 
 预览保存在宿主内存；取消只删除对应待确认预览，`cancelled: false` 表示没有删除到预览，并不撤销已开始的写入。确认会消费预览，不能重复确认；宿主同一时间只执行一个确认。确认前重新采集快照，检测到变化则要求重新预览；世界书写入前比较并在写入后重读，但宿主更新并非原子比较交换，不能防止外部并发编辑被覆盖。写入可能部分成功，失败不自动回滚，应重新扫描并核对实际内容。
+
+支持独立关闭栏的页面在加载及窄屏状态变化时发送 `{ type: "cw:toolbar-space", reserved: boolean }`。窄屏页面为宿主在顶部预留位置，保持 iframe 与屏幕左上角对齐，避免触摸偏移；未收到信号时，窄屏宿主把关闭栏放在 iframe 下方。宽屏关闭栏在 iframe 上方。
+
+用户点击宿主的“关闭工坊”、按宿主窗口的 Esc、点击遮罩或页面发送 `cw:close` 时，宿主先发送 `{ type: "cw:request-close-state", requestId }`。页面按上述来源规则校验，向父窗口返回 `{ type: "cw:close-state", requestId, dirty: boolean }`，不传草稿内容。宿主只接受当前工坊 iframe、准确来源、匹配本次请求的回复。无待保存内容则直接关闭；有未保存修改或待上传文件，或 1.5 秒内未收到有效回复（如旧版页面），由宿主询问是否关闭，选择留下会保留原页面。关闭不是退出登录。旧版宿主会直接移除 iframe，须更新酒馆脚本才有关闭保护。
 
 关闭或替换宿主覆盖层会清除该会话所有待确认预览，并取消仍在采集的预览和确认；已经开始写入的操作不会回滚。旧 iframe 的异步回复不会发给新 iframe。
 

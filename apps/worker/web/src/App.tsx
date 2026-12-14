@@ -196,7 +196,13 @@ export function App() {
   const errorDetail = errorState?.detail ?? null;
   const [notice, setNotice] = useState<string | null>(null);
   const [authorFeedbackHost, setAuthorFeedbackHost] = useState<HTMLDivElement | null>(null);
-  const embedded = new URLSearchParams(location.search).get("embed") === "1";
+  const params = new URLSearchParams(location.search);
+  const embedded = params.get("embed") === "1";
+  const shellClass = embedded
+    ? params.get("hostToolbar") === "1"
+      ? "shell embedded host-toolbar"
+      : "shell embedded"
+    : "shell";
   const nav = useWorkshopNavigation();
   const {
     view,
@@ -257,7 +263,7 @@ export function App() {
     setInstanceChoice,
     instanceOperation,
     completeInstall,
-  } = useHostConnection({ embedded, me, login, setError, setNotice });
+  } = useHostConnection({ embedded, me, login, setError, setNotice, hasUnsavedChanges: nav.hasUnsavedChanges });
   const { installedUpdateCount, installedItems, installedLoading, installedPending, reloadInstalledProjects } =
     useInstalledProjects(context, view === "installed");
   const [avatarFailed, setAvatarFailed] = useAvatarFailure(me?.avatarUrl);
@@ -351,14 +357,14 @@ export function App() {
 
   if (me?.banned) {
     return (
-      <div className={`shell${embedded ? " embedded" : ""} authenticated`}>
+      <div className={`${shellClass} authenticated`}>
         <BannedAccountView user={me} onLogout={logout} />
       </div>
     );
   }
 
   return (
-    <div className={`shell${embedded ? " embedded" : ""}${me ? " authenticated" : ""}`}>
+    <div className={`${shellClass}${me ? " authenticated" : ""}`}>
       <WorkshopHeader
         {...nav}
         {...catalogue}

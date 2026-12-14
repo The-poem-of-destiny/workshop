@@ -1,6 +1,6 @@
 /* SillyTavern script: Creative Workshop host, installer and bridge. */
 import type { InstallIntent } from "@workshop/contracts/install";
-import { hostJQuery, hostWindow, showAgreement, showOriginSettings } from "./dialogs.js";
+import { hostJQuery, hostWindow, showAgreement, showCloseDialog, showOriginSettings } from "./dialogs.js";
 import { createInstallManager } from "./install.js";
 import type { RecordSet } from "./install-model.js";
 import {
@@ -10,6 +10,7 @@ import {
   saveInstallRecords,
   workshopOrigin,
 } from "./install-registry.js";
+import { createCloseGuard } from "./lib.js";
 import { characterPackHost } from "./pack-host.js";
 import { characterRegexHost } from "./regex-host.js";
 import { createWorldbookUpdater } from "./worldbook-host.js";
@@ -37,6 +38,8 @@ const SETTINGS_BUTTON_NAME = "工坊设置";
 const OVERLAY_ID = "cw-overlay";
 const AGREEMENT_KEY = "cw_agreement_accepted";
 
+let setToolbarSpace: ((reserved: boolean) => void) | null = null;
+let closeGuard: ReturnType<typeof createCloseGuard> | null = null;
 let activeFrame: HTMLIFrameElement | null = null;
 let cleanupOverlayListeners: (() => void) | null = null;
 
@@ -202,6 +205,8 @@ function closeOverlay() {
   const closingFrame = activeFrame;
   activeFrame = null;
   cleanupOverlayListeners?.();
+  closeGuard = null;
+  setToolbarSpace = null;
   cleanupOverlayListeners = null;
   if (closingFrame) {
     try {
@@ -231,7 +236,12 @@ function showOverlay() {
   const hostDocument = host.document;
   const host$ = hostJQuery();
 
+  if (activeFrame?.isConnected) {
+    activeFrame.focus();
+    return;
+  }
   closeOverlay();
+  const previousFocus = hostDocument.activeElement;
   const applyResponsiveShell = (overlayEl: HTMLElement | undefined, cardEl: HTMLElement | undefined) => {
     if (!overlayEl || !cardEl) return;
     const narrow = host.innerWidth <= 768;
@@ -275,43 +285,50 @@ function showOverlay() {
     border: "0",
     background: "#111318",
   });
-  const close = () => closeOverlay();
+  $frame.attr("title", "创意工坊");
+  const frame = $frame[0];
+  closeGuard = createCloseGuard({
+    nextId: randomUuid,
+    ask: (requestId) => send(frame, { type: "cw:request-close-state", requestId }),
+    confirm: (unknown, choose) => showCloseDialog($overlay[0], unknown, choose),
+    resume: () => frame.focus(),
+    close: closeOverlay,
+  });
+  const close = closeGuard.request;
+  const $bar = host$("<div>").css({
+    display: "flex",
+    flexShrink: "0",
+    justifyContent: "flex-end",
+    background: "#111318",
+    top: "0",
+    left: "0",
+    right: "0",
+    zIndex: 1,
+    paddingRight: "env(safe-area-inset-right, 0px)",
+    borderBottom: "1px solid rgba(200, 174, 130, .2)",
+  });
   const $closeButton = host$("<button type='button'>")
     .attr("aria-label", "关闭创意工坊")
     .attr("title", "关闭创意工坊 (Esc)")
-    .text("×")
+    .text("关闭工坊  ×")
     .css({
-      position: "absolute",
-      top: "calc(env(safe-area-inset-top, 0px) + 10px)",
-      right: "calc(env(safe-area-inset-right, 0px) + 10px)",
-      zIndex: 20,
-      width: "36px",
-      height: "36px",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      borderRadius: "9999px",
-      border: "1px solid rgba(255, 255, 255, 0.18)",
-      background: "rgba(17, 19, 24, 0.72)",
-      backdropFilter: "blur(8px)",
+      minHeight: "40px",
+      border: "0",
+      background: "transparent",
       color: "rgba(244, 240, 232, 0.92)",
-      fontSize: "20px",
-      lineHeight: "1",
-      padding: "0",
+      font: "14px/1.2 system-ui",
+      padding: "0 16px",
       cursor: "pointer",
-      transition: "background 150ms ease, border-color 150ms ease, color 150ms ease",
     })
     .on("mouseenter", () => {
       $closeButton.css({
         background: "rgba(40, 44, 56, 0.92)",
-        borderColor: "rgba(200, 174, 130, 0.55)",
         color: "#ffffff",
       });
     })
     .on("mouseleave", () => {
       $closeButton.css({
-        background: "rgba(17, 19, 24, 0.72)",
-        borderColor: "rgba(255, 255, 255, 0.18)",
+        background: "transparent",
         color: "rgba(244, 240, 232, 0.92)",
       });
     })
@@ -319,10 +336,30 @@ function showOverlay() {
       event.stopPropagation();
       close();
     });
-  $card.append($frame, $closeButton);
+  $bar.append($closeButton);
+  $card.append($bar, $frame);
   $overlay.append($card).appendTo(hostDocument.body);
   applyResponsiveShell($overlay[0], $card[0]);
-  activeFrame = $frame[0];
+  // Keep the touch iframe at (0,0). Until the page reserves its own top band,
+  // put the bar after the iframe so even an older page stays usable.
+  let reserved: boolean | null = null;
+  const placeToolbar = () => {
+    const bottom = reserved === null && host.innerWidth <= 768;
+    $bar.css({
+      position: reserved ? "absolute" : "static",
+      order: bottom ? "1" : "0",
+      paddingTop: bottom ? "0" : "env(safe-area-inset-top, 0px)",
+      paddingBottom: bottom ? "env(safe-area-inset-bottom, 0px)" : "0",
+    });
+  };
+  setToolbarSpace = (next) => {
+    if (reserved === next) return;
+    reserved = next;
+    placeToolbar();
+  };
+  placeToolbar();
+  activeFrame = frame;
+  $closeButton[0].focus();
 
   const onResize = () => {
     if (!$overlay[0]?.isConnected) {
@@ -331,6 +368,7 @@ function showOverlay() {
       return;
     }
     applyResponsiveShell($overlay[0], $card[0]);
+    if (reserved === null) placeToolbar();
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (!$overlay[0]?.isConnected) {
@@ -338,15 +376,20 @@ function showOverlay() {
       cleanupOverlayListeners = null;
       return;
     }
-    if (event.key === "Escape") {
-      close();
-    }
+    if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+    // Let Escape dismiss the confirmation first; do not affect a chat behind the overlay.
+    event.stopPropagation();
+    if ($overlay[0].querySelector("dialog[open]")) return;
+    event.preventDefault();
+    if (!event.repeat) close();
   };
   host.addEventListener("resize", onResize);
-  host.addEventListener("keydown", onKeyDown);
+  host.addEventListener("keydown", onKeyDown, true);
   cleanupOverlayListeners = () => {
+    closeGuard?.dispose();
     host.removeEventListener("resize", onResize);
-    host.removeEventListener("keydown", onKeyDown);
+    host.removeEventListener("keydown", onKeyDown, true);
+    if (previousFocus?.isConnected && "focus" in previousFocus) (previousFocus as HTMLElement).focus();
   };
 
   $overlay.on("click", (event: Event) => {
@@ -356,6 +399,7 @@ function showOverlay() {
   const origin = workshopOrigin();
   const target = new URL("/", origin);
   target.searchParams.set("embed", "1");
+  target.searchParams.set("hostToolbar", "1");
   target.searchParams.set("clientVersion", CLIENT_VERSION);
   target.searchParams.set("clientChannel", SCRIPT_CHANNEL);
   if (host.location.protocol === "https:" || host.location.protocol === "http:") {
@@ -372,6 +416,8 @@ function onMessage(
     previewId?: string;
     worldbooks?: unknown;
     requestId?: string;
+    dirty?: unknown;
+    reserved?: unknown;
   } | null>,
 ) {
   if (!isScriptAlive()) {
@@ -433,8 +479,17 @@ function onMessage(
       );
     return;
   }
+  if (data.type === "cw:toolbar-space") {
+    if (!Array.isArray(data) && Object.keys(data).length === 2 && typeof data.reserved === "boolean")
+      setToolbarSpace?.(data.reserved);
+    return;
+  }
+  if (data.type === "cw:close-state") {
+    closeGuard?.receive(data);
+    return;
+  }
   if (data.type === "cw:close") {
-    closeOverlay();
+    if (Object.keys(data).length === 1) closeGuard?.request();
     return;
   }
   const handlers: Record<string, () => unknown> = {
