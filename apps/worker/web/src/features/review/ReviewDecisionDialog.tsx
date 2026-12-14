@@ -34,6 +34,7 @@ export function ReviewDecisionDialog({
   reason: ReturnType<typeof useReviewQueue>["reason"];
   trimmedReason: ReturnType<typeof useReviewDecision>["trimmedReason"];
 }) {
+  const clientGate = detail?.submission.clientGate ?? null;
   return (
     <ConfirmDialog
       open={decision !== null && detail !== null}
@@ -42,7 +43,7 @@ export function ReviewDecisionDialog({
         decision === "reject"
           ? "拒绝后提交退回作者，理由会展示给作者。"
           : manualApproval
-            ? "服务端门禁为阻断或缺失，或检查未通过。这次批准会记录为人工批准，说明会随审核记录保存。"
+            ? "人工批准及说明都会记入审核记录。"
             : "批准后提交进入发布流程，决定会记录在案。"
       }
       confirmLabel={decision === "reject" ? "确认拒绝" : manualApproval ? "确认人工批准" : "确认批准"}
@@ -66,11 +67,10 @@ export function ReviewDecisionDialog({
       {decision === "approve" && manualApproval ? (
         <div className="review-manual-gate">
           <strong>人工批准依据</strong>
-          <p>
-            服务端门禁：{gateLabels[routeGate ?? "missing"] ?? routeGate ?? "missing"}
-            {checkFailed ? " · 检查失败" : ""}
-          </p>
-          {blockingFindings.length ? (
+          <p>本地预检：{clientGate ? (gateLabels[clientGate] ?? clientGate) : "未记录"}</p>
+          <p>服务端门禁：{routeGate ? (gateLabels[routeGate] ?? routeGate) : "未取得结果"}</p>
+          {checkFailed ? <p>最近一次服务端检查失败。</p> : null}
+          {blockingFindings.length > 0 ? (
             <ul>
               {keyedItems(blockingFindings).map(({ item: finding, key }) => (
                 <li key={key}>
@@ -83,9 +83,7 @@ export function ReviewDecisionDialog({
                 </li>
               ))}
             </ul>
-          ) : (
-            <p className="review-muted">报告没有列出具体阻断规则，请结合检查报告确认。</p>
-          )}
+          ) : null}
         </div>
       ) : null}
       <label className="review-reason">
@@ -103,7 +101,7 @@ export function ReviewDecisionDialog({
             decision === "reject"
               ? "说明拒绝原因，方便作者修改"
               : manualApproval
-                ? "说明为什么在阻断/缺少检查情况下仍然批准"
+                ? "说明复核依据，以及为何仍批准"
                 : "补充审核依据（可选）"
           }
           maxLength={4000}
