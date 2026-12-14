@@ -234,6 +234,41 @@ h3 {
   color: var(--text);
   font-size: var(--fs-sm);
 }
+.account-trigger {
+  min-height: var(--header-control-height);
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: var(--surface);
+}
+.account-trigger:hover,
+.account-trigger:has(+ :popover-open) {
+  border-color: var(--accent);
+}
+.account-popover {
+  position: fixed;
+  inset: 62px max(12px, calc((100vw - 2320px) / 2 + 20px)) auto auto;
+  margin: 0;
+  width: min(224px, 90vw);
+  max-height: calc(100dvh - 70px);
+  padding: 6px;
+  background: var(--surface-raised);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px #0006;
+}
+.account-popover strong {
+  display: block;
+  overflow-wrap: anywhere;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.account-popover > button {
+  width: 100%;
+  min-height: 44px;
+  justify-content: flex-start;
+}
 .account > span:not(.account-avatar) {
   max-width: 140px;
   overflow: hidden;
