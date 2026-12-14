@@ -17,7 +17,7 @@ export function DiscordLinkPrompt({
 }) {
   return (
     <Dialog open={target !== null} onOpenChange={(next) => (next ? undefined : onClose())}>
-      <DialogContent className="discord-prompt-dialog max-w-[440px]">
+      <DialogContent className="discord-prompt-dialog" maxWidth="max-w-[440px]">
         <DialogHeader>
           <DialogTitle>前往作品讨论帖</DialogTitle>
           <DialogDescription>
