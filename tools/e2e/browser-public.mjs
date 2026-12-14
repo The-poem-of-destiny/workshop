@@ -58,8 +58,12 @@ async function triggerLocalScheduled(base) {
 }
 
 async function checkDiscoveryActions({ browser, observePage, base, check }, fixture) {
-  await check("browser discovery actions stay reachable with wrapped metadata", async () => {
-    const page = await browser.newPage({ viewport: { width: 1363, height: 936 }, reducedMotion: "reduce" });
+  await check("browser discovery actions and local project dates with wrapped metadata", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 1363, height: 936 },
+      reducedMotion: "reduce",
+      timezoneId: "Asia/Tokyo",
+    });
     await observePage(page);
     const title = "长标题发现项目".repeat(10);
     await page.route("**/api/v1/home", async (route) => {
@@ -69,6 +73,9 @@ async function checkDiscoveryActions({ browser, observePage, base, check }, fixt
         {
           ...fixture,
           title,
+          // Same UTC day, opposite sides of midnight for this reader.
+          publishedAt: "2026-12-14T14:30:00.000Z",
+          updatedAt: "2026-12-14T16:26:32.890Z",
           tags: ["甲", "乙", "丙"].map((tag) => tag.repeat(100)),
           summary: null,
           description: "项目介绍".repeat(80),
@@ -93,8 +100,11 @@ async function checkDiscoveryActions({ browser, observePage, base, check }, fixt
     await panel.getByRole("heading", { name: fixture.title, exact: true }).waitFor();
     await footer.getByRole("button", { name: "上一个发现项目" }).click();
     await panel.getByRole("heading", { name: title }).waitFor();
+    await footer.getByText("2026-12-15", { exact: true }).waitFor();
     await footer.getByRole("button", { name: /查看详情/ }).click();
-    await page.getByRole("dialog").getByRole("heading", { name: title, exact: true }).waitFor();
+    const detail = page.getByRole("dialog");
+    await detail.getByRole("heading", { name: title, exact: true }).waitFor();
+    await detail.getByText(/2026-12-15.*2026-12-14/).waitFor();
     await page.close();
   });
 }

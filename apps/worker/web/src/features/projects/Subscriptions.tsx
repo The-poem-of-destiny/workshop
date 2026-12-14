@@ -7,17 +7,8 @@ import { Input } from "../../components/ui/input";
 import { BatchResults } from "../installed/BatchResults";
 import type { BatchInstallTargetOptions, BatchOperationProgress, BatchOperationSummary } from "../installed/batchQueue";
 import type { HostWorldbooks } from "../installed/Installed";
+import { projectDate } from "./projectDate";
 import "../../styles/workspaces.css";
-
-function formatIsoDate(value: string | null | undefined): string {
-  if (!value) return "日期未知";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return "日期未知";
-  const year = parsed.getFullYear();
-  const month = String(parsed.getMonth() + 1).padStart(2, "0");
-  const day = String(parsed.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
 
 function categorizeWorldbooks(worldbooks: HostWorldbooks | null | undefined) {
   const primary = worldbooks?.primary ?? null;
@@ -540,8 +531,8 @@ export function Subscriptions({
                   {project.includedTypes.length ? ` · ${project.includedTypes.join("、")}` : ""}
                 </p>
                 <p className="subscription-date">
-                  最近更新 {formatIsoDate(project.updatedAt)}
-                  {project.publishedAt ? ` · 发布于 ${formatIsoDate(project.publishedAt)}` : ""}
+                  最近更新 {projectDate(project.updatedAt).full}
+                  {project.publishedAt ? ` · 发布于 ${projectDate(project.publishedAt).full}` : ""}
                 </p>
                 <div className="subscription-tags">
                   <span className="project-type-tag" data-type={project.projectType}>

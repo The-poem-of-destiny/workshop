@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { DiscoveryResponse, ProjectSummary } from "../../api";
 import { plainMarkdownExcerpt } from "../../lib/markdown";
 import type { HomeLoadState } from "../../shell/useWorkshopHome";
+import { projectDate } from "./projectDate";
 import "../../styles/discovery.css";
 
 type DiscoveryProject = DiscoveryResponse["items"][number];
@@ -186,6 +187,7 @@ function DiscoveryBrowser({
     orderedItems.findIndex((item) => item.id === selectedId),
   );
   const project = orderedItems[selectedIndex]!;
+  const updatedDate = projectDate(project.updatedAt).full;
   const hasRecommendations = project.recommendations.length > 0;
   const visibleTags = project.tags.filter((tag) => tag !== project.projectType).slice(0, 6);
 
@@ -409,9 +411,9 @@ function DiscoveryBrowser({
                     <span className="discovery-type discovery-pool" data-pool={project.pool}>
                       {POOL_LABELS[project.pool]}
                     </span>
-                    <span className="discovery-dates" title={`最近更新：${project.updatedAt.slice(0, 10)}`}>
+                    <span className="discovery-dates" title={`最近更新：${updatedDate}`}>
                       <History aria-hidden="true" />
-                      <time dateTime={project.updatedAt}>{project.updatedAt.slice(0, 10)}</time>
+                      <time dateTime={project.updatedAt}>{updatedDate}</time>
                     </span>
                   </div>
                   <div className="discovery-footer-actions">
