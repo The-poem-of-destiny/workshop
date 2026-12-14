@@ -1,3 +1,5 @@
+import { resolveWorldbookEntryStrategy } from "@workshop/domain";
+
 type Row = Record<string, unknown>;
 const object = (value: unknown): Row =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Row) : {};
@@ -36,6 +38,11 @@ function keywords(value: unknown) {
     return text;
   });
 }
+function worldbookRole(role: unknown) {
+  if (role === 1 || role === "1" || role === "user") return "user";
+  if (role === 2 || role === "2" || role === "assistant") return "assistant";
+  return "system";
+}
 // TavernHelper worldbook.ts fromWorldbookEntry/toWorldbookEntry projection.
 export function projectWorldbook(row: Row) {
   const strategy = object(row.strategy),
@@ -43,19 +50,21 @@ export function projectWorldbook(row: Row) {
     recursion = object(row.recursion),
     effect = object(row.effect);
   const secondary = object(strategy.keys_secondary);
+  const keys = keywords(strategy.keys ?? (Array.isArray(row.key) ? row.key : row.keys));
+  // Bare entries have historically been always-on. Otherwise use the same
+  // strategy precedence as the Workshop token estimate.
+  const bare = !keys.length && row.strategy == null && row.constant == null && row.vectorized !== true;
   const positive = (value: unknown) => (typeof value === "number" && value > 0 ? value : null);
   const result: Row = {
     uid: row.uid,
     name: row.name ?? row.comment ?? "",
     enabled: row.enabled ?? (row.disable === undefined ? true : !row.disable),
     strategy: {
-      type:
-        strategy.type ??
-        (row.constant === undefined || row.constant ? "constant" : row.vectorized ? "vectorized" : "selective"),
-      keys: keywords(strategy.keys ?? row.key),
+      type: bare ? "constant" : resolveWorldbookEntryStrategy(row),
+      keys,
       keys_secondary: {
         logic: secondary.logic ?? ["and_any", "not_all", "not_any", "and_all"][Number(row.selectiveLogic)] ?? "and_any",
-        keys: keywords(secondary.keys ?? row.keysecondary),
+        keys: keywords(secondary.keys ?? (Array.isArray(row.keysecondary) ? row.keysecondary : row.key_secondary)),
       },
       scan_depth: strategy.scan_depth ?? row.scanDepth ?? "same_as_global",
     },
@@ -73,7 +82,7 @@ export function projectWorldbook(row: Row) {
           "outlet",
         ][Number(row.position)] ??
         "at_depth",
-      role: position.role ?? "system",
+      role: worldbookRole(position.role ?? row.role),
       depth: position.depth ?? row.depth ?? 4,
       order: position.order ?? row.order ?? 100,
     },

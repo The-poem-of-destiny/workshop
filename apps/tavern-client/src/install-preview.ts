@@ -56,7 +56,7 @@ function incomingRegex(host: InstallHost, intent: InstallIntent) {
   const regex: Row[] = regexEntries(intent.files!.regex ? JSON.parse(intent.files!.regex) : null).map((row, index) => ({
     id: host.uuid(),
     script_name: String(row.scriptName ?? row.script_name ?? index),
-    enabled: true,
+    enabled: row.disabled !== true && row.disable !== true && row.enabled !== false,
     find_regex: String(row.findRegex ?? row.find_regex ?? ""),
     replace_string: String(row.replaceString ?? row.replace_string ?? ""),
     trim_strings: row.trimStrings ?? row.trim_strings ?? [],

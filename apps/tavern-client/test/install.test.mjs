@@ -119,6 +119,71 @@ async function install(h, target, version = "1") {
   await h.manager.confirm(p.previewId);
   return p.instanceId;
 }
+test("installation preserves legacy roles and keyword strategies alongside native TavernHelper entries", async () => {
+  const h = harness();
+  const preview = await h.manager.preview({
+    action: "install",
+    project: { id: "p", version: "1" },
+    targetWorldbook: "A",
+    files: {
+      worldbook: JSON.stringify({
+        entries: [
+          { content: "user", position: 4, role: 1, strategy: "selective", keys: ["foo"], key_secondary: ["bar"] },
+          { content: "assistant", position: 4, role: "2", vectorized: true, key: ["/baz/i"] },
+          {
+            content: "native",
+            position: { type: "at_depth", role: "user" },
+            role: 0,
+            strategy: { type: "constant", keys: ["native"] },
+            keys: ["fallback"],
+          },
+        ],
+      }),
+    },
+  });
+  const result = await h.manager.confirm(preview.previewId);
+  const [user, assistant, native] = entries(h.state.books.A);
+  assert.equal(user.position.role, "user");
+  assert.equal(user.strategy.type, "selective");
+  assert.deepEqual(user.strategy.keys, ["foo"]);
+  assert.deepEqual(user.strategy.keys_secondary.keys, ["bar"]);
+  assert.equal(assistant.position.role, "assistant");
+  assert.equal(assistant.strategy.type, "vectorized");
+  assert.deepEqual(assistant.strategy.keys, [/baz/i]);
+  assert.equal(native.position.role, "user");
+  assert.equal(native.strategy.type, "constant");
+  assert.deepEqual(native.strategy.keys, ["native"]);
+  assert.equal(result.scan.instances[0].state, "clean");
+});
+
+test("install and update keep author-disabled character regexes inactive", async () => {
+  const h = harness();
+  const regex = (flags) =>
+    JSON.stringify(flags.map((flag, i) => ({ scriptName: String(i), findRegex: "a", replaceString: "b", ...flag })));
+  const preview = await h.manager.preview({
+    action: "install",
+    project: { id: "p", version: "1" },
+    files: { regex: regex([{ disabled: true }, { disable: true }, { enabled: false }, {}]) },
+  });
+  await h.manager.confirm(preview.previewId);
+  assert.deepEqual(
+    h.state.regex.map((r) => r.enabled),
+    [false, false, false, true],
+  );
+  const update = await h.manager.preview({
+    action: "update",
+    instanceId: preview.instanceId,
+    project: { id: "p", version: "2" },
+    files: { regex: regex([{ disabled: false }, { disable: false }, {}, { disabled: true }]) },
+  });
+  const result = await h.manager.confirm(update.previewId);
+  assert.deepEqual(
+    h.state.regex.map((r) => r.enabled),
+    [true, true, true, false],
+  );
+  assert.equal(result.scan.instances[0].state, "clean");
+});
+
 test("same project in two books has independent versions and character regex ownership", async () => {
   const h = harness();
   const a = await install(h, "A");
