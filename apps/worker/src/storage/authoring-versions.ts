@@ -232,7 +232,7 @@ export async function addVersion(
     db
       .prepare(`UPDATE projects SET working_version_id = ?, row_version = row_version + 1,
         updated_at = CASE WHEN published_version_id IS NULL OR published_version_id = ? THEN ? ELSE updated_at END
-      WHERE id = ? AND row_version = ? AND working_version_id = ? AND deleted_at IS NULL`)
+      WHERE id = ? AND row_version = ? AND working_version_id = ? AND deleted_at IS NULL AND archived_at IS NULL`)
       .bind(versionId, versionId, now, current.id, expectedVersion, current.working_version_id),
     db
       .prepare(`INSERT INTO project_versions

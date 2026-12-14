@@ -228,12 +228,8 @@ authoringRoutes.delete("/:id/versions/:versionId/entries/:kind/:entryKey", async
     return jsonError(c, "bad_request", "Unknown file kind");
   const expectedVersion = ifMatchVersion(c.req.header("if-match"));
   if (expectedVersion === null) return jsonError(c, "precondition_failed", "If-Match is required");
-  let entryKey: string;
-  try {
-    entryKey = decodeURIComponent(c.req.param("entryKey"));
-  } catch {
-    return jsonError(c, "bad_request", "Invalid entry key");
-  }
+  // Hono already decoded the path parameter. A literal "%20" is part of the entry identity.
+  const entryKey = c.req.param("entryKey");
   const response = await dataClient(c.executionCtx).authorAdminDeleteEntry(
     c.req.header("authorization"),
     c.req.param("id"),
