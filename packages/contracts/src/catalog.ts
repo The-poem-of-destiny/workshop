@@ -272,6 +272,16 @@ export const projectTaxonomySchema = z
     }
   });
 
+// Zod's string .max() counts code points, but metadata checks and the search input count UTF-16 units.
+export const projectTitleInputSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine(
+    (value) => value.length <= WORKSHOP_LIMITS.projectTitleMaxLength,
+    `不能超过 ${WORKSHOP_LIMITS.projectTitleMaxLength} 个字符`,
+  );
+
 const projectTagItemSchema = z
   .string()
   .trim()
@@ -434,13 +444,7 @@ export const projectListQuerySchema = z.object({
     .optional()
     .transform((value) => [...new Set(value === undefined ? [] : Array.isArray(value) ? value : [value])].sort())
     .pipe(z.array(z.string()).max(MAX_SELECTED_TAGS)),
-  search: z
-    .string()
-    .trim()
-    .min(1)
-    .max(WORKSHOP_LIMITS.projectTitleMaxLength)
-    .refine((value) => !value.includes("\u0000"), "搜索词包含无效字符")
-    .optional(),
+  search: projectTitleInputSchema.refine((value) => !value.includes("\u0000"), "搜索词包含无效字符").optional(),
 });
 
 export type ProjectListQuery = z.infer<typeof projectListQuerySchema>;

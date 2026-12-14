@@ -633,9 +633,11 @@ describe("public read path", () => {
     expect(plan.results.some((row) => row.detail.includes("project_search_short"))).toBe(true);
   });
 
-  it("searches a full project title without truncating its final character", async () => {
-    const prefix = '远行 + "沿途见闻"'.padEnd(199, "山");
-    const title = `${prefix}甲`;
+  it.each([
+    { prefix: '远行 + "沿途见闻"'.padEnd(199, "山"), last: "甲", other: "乙" },
+    { prefix: "M".repeat(198), last: "🌕", other: "🌑" },
+  ])("matches all 200 UTF-16 units of a title ending in $last", async ({ prefix, last, other }) => {
+    const title = prefix + last;
     await seed(title);
     const search = (term: string) =>
       SELF.fetch(`https://workshop.test/api/v1/projects?search=${encodeURIComponent(term)}`);
@@ -643,9 +645,9 @@ describe("public read path", () => {
     const full = await search(` ${title} `);
     expect(full.status).toBe(200);
     await expect(full.json()).resolves.toMatchObject({ total: 1, items: [{ id: "p1", title }] });
-    const different = await search(`${prefix}乙`);
+    const different = await search(prefix + other);
     await expect(different.json()).resolves.toMatchObject({ total: 0, items: [] });
-    expect((await search(`${title}乙`)).status).toBe(400);
+    expect((await search(`${title}a`)).status).toBe(400);
   });
 
   it("supports exact project UUID search and hides private UUIDs", async () => {
