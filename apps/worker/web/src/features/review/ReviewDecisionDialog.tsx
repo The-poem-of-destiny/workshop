@@ -51,7 +51,7 @@ export function ReviewDecisionDialog({
       confirmDisabled={confirmDisabled}
       onConfirm={() => void submitDecision()}
       onCancel={() => {
-        if (busy) return;
+        if (busy || (trimmedReason && !window.confirm("审核理由尚未提交，确定放弃并关闭？"))) return;
         setDecision(null);
         setReason("");
       }}

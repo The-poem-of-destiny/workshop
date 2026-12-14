@@ -68,10 +68,12 @@ export function ReviewWorkbench({
   onError,
   onNotice,
   onOpenProject,
+  onDirtyChange,
 }: {
   onError: (message: string) => void;
   onNotice: (message: string) => void;
   onOpenProject?: (projectId: string) => void;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const [myRecs, setMyRecs] = useState<MyRecommendationsResponse | null>(null);
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
@@ -143,6 +145,11 @@ export function ReviewWorkbench({
     trimmedReason,
   } = decisionState;
   const { exporting, exportMarkdown, downloadKind, download } = evidence;
+  const hasUnsavedReason = decision !== null && detail !== null && trimmedReason.length > 0;
+  useEffect(() => {
+    onDirtyChange(hasUnsavedReason);
+    return () => onDirtyChange(false);
+  }, [hasUnsavedReason, onDirtyChange]);
 
   return (
     <div className="review-workbench" data-testid="review-workbench">

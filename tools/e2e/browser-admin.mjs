@@ -206,8 +206,27 @@ async function checkAdminRejects(ctx, state) {
         (await page.getByTestId("review-queue-item").filter({ hasText: "E2E Pending" }).count()) > 0,
       "reject without a reason keeps the submission queued",
     );
-    await page.locator(".review-reason textarea").fill("e2e rejection reason");
+    const reason = page.getByRole("textbox", { name: /拒绝理由/ });
+    await reason.fill("e2e rejection reason");
     assert(await rejectConfirm.isEnabled(), "reject reason enables confirmation");
+    const dismissal = page.waitForEvent("dialog");
+    const pressEscape = reason.press("Escape");
+    const keep = await dismissal;
+    await keep.dismiss();
+    await pressEscape;
+    assert(
+      keep.type() === "confirm" && (await reason.inputValue()) === "e2e rejection reason",
+      "declining to discard keeps the rejection reason and decision open",
+    );
+    const discardPrompt = page.waitForEvent("dialog");
+    const cancel = page.getByRole("button", { name: "取消", exact: true }).click();
+    const discard = await discardPrompt;
+    await discard.accept();
+    await cancel;
+    await rejectConfirm.waitFor({ state: "hidden" });
+    await task.getByTestId("review-reject").click();
+    assert((await reason.inputValue()) === "" && (await rejectConfirm.isDisabled()), "discard clears the reason");
+    await reason.fill("e2e rejection reason");
 
     // Lose the first evidence reload after a conflict. A retry must not silently resubmit.
     await page.route(
