@@ -13,8 +13,25 @@ import {
 import { hasLegacyRegexManifestCleanup, plannedBookRows, touchedBookNames } from "./install-preview.js";
 import { writeExternalPackSlot } from "./pack-host.js";
 
+// A move changes location, not the installed version or its comparison baseline.
+// Keep even missing regex UUIDs: they are ownership evidence for locally removed rows.
+async function persistMigration(host: InstallHost, plan: Plan, fresh: Snapshot, pending: boolean) {
+  const { old, result } = plan;
+  const records = copy(fresh.records);
+  records[result.instanceId] = {
+    ...(pending ? { pending: true } : {}),
+    instance: { ...old!.instance, location: result.target },
+    baseline: records[result.instanceId]?.baseline ?? { book: [], regex: [], start: null },
+  };
+  await host.saveRecords(records);
+}
+
 async function persistPending(host: InstallHost, plan: Plan, fresh: Snapshot) {
   const { old, intent, result, book, regex, start } = plan;
+  if (intent.action === "migrate") {
+    if (old?.instance.location.character) await persistMigration(host, plan, fresh, true);
+    return;
+  }
   // UUID regex identity and character slot ownership must be durable before host writes.
   // A failed operation remains explicitly pending/ambiguous rather than becoming orphan content.
   if (regex.length || start) {
@@ -47,6 +64,7 @@ async function persistPending(host: InstallHost, plan: Plan, fresh: Snapshot) {
 
 async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot) {
   const { old, intent, result, book, regex, start } = plan;
+  if (intent.action === "migrate") return persistMigration(host, plan, fresh, false);
   const records = copy(fresh.records);
   delete records[result.instanceId];
   if (intent.action === "install") {
@@ -148,7 +166,9 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       if (stable(host.regex().map(projectRegex)) !== stable(desiredRegex.map(projectRegex)))
         throw new Error("状态未知：正则写入后重读不一致，请重新扫描");
     };
-    if (
+    if (intent.action === "migrate") {
+      await applyBooks();
+    } else if (
       (intent.action === "uninstall" || (intent.action === "update" && !regex.length)) &&
       hasLegacyRegexManifestCleanup(fresh, old, intent)
     ) {
@@ -160,7 +180,7 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       await applyBooks();
       await applyRegex();
     }
-    await applyStartSlot(host, plan, fresh, checkContext);
+    if (intent.action !== "migrate") await applyStartSlot(host, plan, fresh, checkContext);
     if (intent.bindWorldbook && target) {
       checkContext();
       await host.bind(target);
