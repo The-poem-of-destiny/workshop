@@ -676,12 +676,13 @@ export async function getPublishedProject(db: D1Database, id: string, publicAsse
 
 export async function getPublishedProjectsByIds(db: D1Database, ids: string[], publicAssetsBaseUrl?: string) {
   if (ids.length === 0) return new Map<string, ProjectSummary>();
-  const placeholders = ids.map(() => "?").join(", ");
+  // A member's subscription list can exceed D1's 100 bound parameters per query.
   const result = await db
     .prepare(
-      `${SELECT_PROJECT} FROM ${PROJECT_SOURCE} ${PROJECT_JOINS} WHERE p.id IN (${placeholders}) AND ${PUBLIC_PROJECT}`,
+      `${SELECT_PROJECT} FROM ${PROJECT_SOURCE} ${PROJECT_JOINS}
+       WHERE p.id IN (SELECT value FROM json_each(?)) AND ${PUBLIC_PROJECT}`,
     )
-    .bind(...ids)
+    .bind(JSON.stringify(ids))
     .all<ProjectRow>();
   return new Map(result.results.map((row) => [row.id, toSummary(row, publicAssetsBaseUrl)]));
 }

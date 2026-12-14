@@ -395,8 +395,7 @@ export function Subscriptions({
   );
 
   function openBatchInstallDialog(): void {
-    const initial = visibleItems.length > 0 ? visibleItems : subscribedItems;
-    setSelectedIds(new Set(initial.map((project) => project.id)));
+    setSelectedIds(new Set(visibleItems.map((project) => project.id)));
     setTargetWorldbook(bookGroups.primary ?? bookGroups.available[0] ?? "");
     setCreateWorldbook(false);
     setBindWorldbook(false);
@@ -480,7 +479,7 @@ export function Subscriptions({
             <button
               type="button"
               className="workspace-primary"
-              disabled={Boolean(installBlock) || installing || batchRunning}
+              disabled={visibleItems.length === 0 || Boolean(installBlock) || installing || batchRunning}
               title={installBlock ?? undefined}
               onClick={openBatchInstallDialog}
             >
