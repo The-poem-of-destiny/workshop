@@ -44,7 +44,7 @@ export function ProjectVisualsSection({
   onPendingChange: (hasPending: boolean) => void;
 }) {
   return (
-    <section id="editor-sec-visuals" className="workspace-section authoring-section authoring-card">
+    <section id="editor-sec-visuals" tabIndex={-1} className="workspace-section authoring-section authoring-card">
       <div className="authoring-card-head">
         <h3>③ 封面构图与详情展示图</h3>
         <p className="field-hint">上传并调整 16:9 作品封面与最多两张详情展示图。</p>

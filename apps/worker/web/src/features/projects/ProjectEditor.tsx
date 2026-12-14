@@ -7,6 +7,7 @@ import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } 
 import { ApiError, type AuthorCollection, type AuthorProject, type AuthorSubmission, api } from "../../api";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
+import { useSavedEntries } from "./authoring/CurrentVersionEntries";
 import { runLocalCheck } from "./authoring/checker";
 import { ProjectDangerZone } from "./authoring/ProjectDangerZone";
 import { ProjectDraftMetadata } from "./authoring/ProjectDraftMetadata";
@@ -60,7 +61,7 @@ export function ProjectEditor({
   const [workingVersionId, setWorkingVersionId] = useState(entry.workingVersionId);
   const [rowVersion, setRowVersion] = useState(entry.rowVersion);
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState<null | { kind: "warn" | "block" | "missing" }>(null);
+  const [confirm, setConfirm] = useState<null | { kind: "warn" | "block" | "missing" | "pass" }>(null);
   const [pendingWithdraw, setPendingWithdraw] = useState<AuthorSubmission | null>(null);
   const [galleryPending, setGalleryPending] = useState(false);
   const [submittedVersionId, setSubmittedVersionId] = useState<string | null>(null);
@@ -153,6 +154,7 @@ export function ProjectEditor({
   }, [worldbook, entry.tokenEstimate]);
   const metadataDirty = JSON.stringify(form) !== savedForm;
   const metadataInvalid = hasMetadataLengthError(form);
+  const inventory = useSavedEntries(entry.project.id, workingVersionId, rowVersion);
   const hasPendingFiles =
     Boolean(cover.pending) ||
     galleryPending ||
@@ -246,6 +248,20 @@ export function ProjectEditor({
     onError,
   });
 
+  const goToSection = (id: "editor-sec-files" | "editor-sec-visuals") => {
+    const target = scrollBodyRef.current?.querySelector<HTMLElement>(`#${id}`);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "start" });
+  };
+  const pendingUpload =
+    worldbook && !worldbookUploaded
+      ? { label: "世界书", run: uploadWorldbook }
+      : regexAssets.length && !regexUploaded
+        ? { label: "正则", run: uploadRegex }
+        : startAsset && !startUploaded
+          ? { label: "开局设定", run: uploadStart }
+          : null;
+
   const posX = Number(form.coverPositionX) || 50;
   const posY = Number(form.coverPositionY) || 50;
   const zoom = Number(form.coverZoom) || 1;
@@ -297,13 +313,11 @@ export function ProjectEditor({
           />
 
           <ProjectFilesSection
-            projectId={entry.project.id}
-            versionId={workingVersionId}
-            rowVersion={rowVersion}
+            inventory={workingVersionId ? inventory : null}
             projectTitle={form.title}
             projectType={form.projectType}
             metadataUnsaved={form.title !== entry.project.title || form.projectType !== entry.project.projectType}
-            busy={busy}
+            busy={busy || parsingAssets > 0}
             frozen={readOnly}
             dirty={dirty}
             worldbook={worldbook}
@@ -356,7 +370,14 @@ export function ProjectEditor({
           saveDisabled={busy || !workingVersionId || readOnly || metadataInvalid}
           metadataDirty={metadataDirty}
           metadataInvalid={metadataInvalid}
-          hasPendingFiles={hasPendingFiles}
+          inventory={inventory}
+          projectTitle={form.title}
+          checking={parsingAssets > 0 || cover.checking}
+          pendingUpload={pendingUpload}
+          pendingImages={Boolean(cover.pending) || galleryPending}
+          fileError={Boolean(worldbookError || regexError || startError)}
+          onChoose={() => goToSection("editor-sec-files")}
+          onImages={() => goToSection("editor-sec-visuals")}
           frozen={readOnly}
           hasWorkingVersion={Boolean(workingVersionId)}
           submitNotice={submitNotice}

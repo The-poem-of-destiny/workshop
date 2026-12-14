@@ -1,14 +1,12 @@
 import type { ProjectType } from "@workshop/domain";
 import { AssetPicker } from "./AssetPicker";
 import { CheckPanel } from "./CheckPanel";
-import { CurrentVersionEntries } from "./CurrentVersionEntries";
+import { CurrentVersionEntries, type useSavedEntries } from "./CurrentVersionEntries";
 import type { runLocalCheck } from "./checker";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 
 export function ProjectFilesSection({
-  projectId,
-  versionId,
-  rowVersion,
+  inventory,
   projectTitle,
   projectType,
   metadataUnsaved,
@@ -38,9 +36,7 @@ export function ProjectFilesSection({
   onNotice,
   onError,
 }: {
-  projectId: string;
-  versionId: string | null;
-  rowVersion: number;
+  inventory: ReturnType<typeof useSavedEntries> | null;
   projectTitle: string;
   projectType: ProjectType | "";
   metadataUnsaved: boolean;
@@ -71,35 +67,46 @@ export function ProjectFilesSection({
   onError: (message: string) => void;
 }) {
   return (
-    <section id="editor-sec-files" className="workspace-section authoring-section authoring-card">
+    <section id="editor-sec-files" tabIndex={-1} className="workspace-section authoring-section authoring-card">
       <div className="authoring-card-head">
         <h3>④ 内容文件与本地预检</h3>
-        <p className="field-hint">上传世界书、正则脚本或开局设定，系统会自动执行本地预检。</p>
       </div>
-      <AssetPicker
-        worldbook={worldbook}
-        regexAssets={regexAssets}
-        startAsset={startAsset}
-        worldbookError={worldbookError}
-        regexError={regexError}
-        startError={startError}
-        worldbookUploaded={worldbookUploaded}
-        regexUploaded={regexUploaded}
-        startUploaded={startUploaded}
-        projectTitle={projectTitle}
-        projectType={projectType}
-        metadataUnsaved={metadataUnsaved}
-        busy={busy || frozen}
-        onPickWorldbook={onPickWorldbook}
-        onPickRegex={onPickRegex}
-        onPickStart={onPickStart}
-        onRemoveWorldbook={onRemoveWorldbook}
-        onRemoveRegex={onRemoveRegex}
-        onRemoveStart={onRemoveStart}
-        onUploadWorldbook={onUploadWorldbook}
-        onUploadRegex={onUploadRegex}
-        onUploadStart={onUploadStart}
-      />
+      {inventory ? (
+        <CurrentVersionEntries
+          inventory={inventory}
+          metadataUnsaved={metadataUnsaved}
+          busy={busy}
+          frozen={frozen}
+          dirty={dirty}
+          onDelete={onDelete}
+        />
+      ) : null}
+      {!frozen && inventory ? (
+        <AssetPicker
+          worldbook={worldbook}
+          regexAssets={regexAssets}
+          startAsset={startAsset}
+          worldbookError={worldbookError}
+          regexError={regexError}
+          startError={startError}
+          worldbookUploaded={worldbookUploaded}
+          regexUploaded={regexUploaded}
+          startUploaded={startUploaded}
+          projectTitle={projectTitle}
+          projectType={projectType}
+          metadataUnsaved={metadataUnsaved}
+          busy={busy || frozen}
+          onPickWorldbook={onPickWorldbook}
+          onPickRegex={onPickRegex}
+          onPickStart={onPickStart}
+          onRemoveWorldbook={onRemoveWorldbook}
+          onRemoveRegex={onRemoveRegex}
+          onRemoveStart={onRemoveStart}
+          onUploadWorldbook={onUploadWorldbook}
+          onUploadRegex={onUploadRegex}
+          onUploadStart={onUploadStart}
+        />
+      ) : null}
       {check ? (
         <CheckPanel
           check={check}
@@ -110,16 +117,6 @@ export function ProjectFilesSection({
           onError={onError}
         />
       ) : null}
-      <CurrentVersionEntries
-        projectId={projectId}
-        versionId={versionId}
-        rowVersion={rowVersion}
-        metadataUnsaved={metadataUnsaved}
-        busy={busy}
-        frozen={frozen}
-        dirty={dirty}
-        onDelete={onDelete}
-      />
     </section>
   );
 }

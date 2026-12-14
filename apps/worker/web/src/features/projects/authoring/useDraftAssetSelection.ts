@@ -28,6 +28,9 @@ function runSingleAssetPick<T>(options: {
   const pick = options.pickCounter.current + 1;
   options.pickCounter.current = pick;
   options.setParsingAssets((value) => value + 1);
+  options.setAsset(null);
+  options.setUploaded(false);
+  options.selectionVersion.current += 1;
   options.setError(null);
   options.setSubmitNotice(null);
   void options
@@ -39,8 +42,6 @@ function runSingleAssetPick<T>(options: {
         return;
       }
       options.setAsset(result.value);
-      options.setUploaded(false);
-      options.selectionVersion.current += 1;
     })
     .finally(() => {
       if (generation === options.assetGeneration.current) options.setParsingAssets((value) => value - 1);
@@ -181,6 +182,7 @@ export function useDraftAssetSelection(
     });
 
   const removeWorldbook = (): void => {
+    wb.pickCounter.current += 1;
     clearWb();
     setSubmitNotice(null);
     selectionVersion.current += 1;
@@ -194,6 +196,7 @@ export function useDraftAssetSelection(
     selectionVersion.current += 1;
   };
   const removeStart = (): void => {
+    start.pickCounter.current += 1;
     clearStart();
     setSubmitNotice(null);
     selectionVersion.current += 1;
