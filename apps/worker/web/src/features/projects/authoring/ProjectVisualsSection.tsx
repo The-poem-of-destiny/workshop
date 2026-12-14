@@ -8,6 +8,7 @@ export function ProjectVisualsSection({
   rowVersion,
   busy,
   frozen,
+  archived = false,
   coverUrl,
   cover,
   posX,
@@ -27,6 +28,7 @@ export function ProjectVisualsSection({
   rowVersion: number;
   busy: boolean;
   frozen: boolean;
+  archived?: boolean;
   coverUrl: string | null;
   cover: ReturnType<typeof usePendingImage>;
   posX: number;
@@ -50,11 +52,22 @@ export function ProjectVisualsSection({
       <div className="editor-visuals-grid">
         <div className="editor-cover-column">
           <h4>作品卡片封面（16:9 实时裁切预览）</h4>
+          {frozen ? (
+            <p className="field-hint">
+              {archived
+                ? "作品已归档，如需更换封面或调整构图，请先在下方取消归档。"
+                : "当前版本已冻结，如需更换封面或调整构图，请先点击「新建版本」。"}
+            </p>
+          ) : null}
           <ImagePicker
             id="cover-file"
             label="选择封面"
             uploadLabel={coverUrl ? "更新封面" : "上传封面"}
-            hint="支持 JPEG / PNG / WebP（≤1 MiB，宽高 ≤4096px）。拖拽上方画面调整构图后记得点击底部「保存草稿资料」。"
+            hint={
+              frozen
+                ? "支持 JPEG / PNG / WebP（≤1 MiB，宽高 ≤4096px）。"
+                : "支持 JPEG / PNG / WebP（≤1 MiB，宽高 ≤4096px）。拖拽上方画面调整构图后记得点击底部「保存草稿资料」。"
+            }
             disabled={busy || frozen}
             currentUrl={coverUrl}
             currentAlt="当前封面"
@@ -74,7 +87,7 @@ export function ProjectVisualsSection({
         </div>
         <div className="editor-gallery-column">
           <GallerySection
-            canAuthor={canAuthor}
+            canAuthor={canAuthor && !archived}
             projectId={projectId}
             rowVersion={rowVersion}
             busy={busy}

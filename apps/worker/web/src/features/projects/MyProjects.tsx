@@ -18,22 +18,81 @@ import { CollectionsManager } from "./CollectionsManager";
 import { ProjectEditor } from "./ProjectEditor";
 import { metadataPayload, projectForm } from "./projectMetadata";
 
-type ProjectStatus = "draft" | "public" | "review" | "rejected";
+type ProjectStatus = "draft" | "public" | "hidden" | "review" | "rejected";
 
 function statusOf(item: AuthorProject): ProjectStatus {
   const submission = item.latestSubmission;
   if (submission && (submission.status === "pending" || submission.status === "checking")) return "review";
   if (submission?.status === "rejected") return "rejected";
-  if (item.project.visibility === "public" && item.project.publishedVersionId) return "public";
+  if (item.project.publishedVersionId) {
+    return item.project.visibility === "public" ? "public" : "hidden";
+  }
   return "draft";
 }
 
 const STATUS_LABELS: Record<ProjectStatus, string> = {
   public: "公开展示",
+  hidden: "仅自己可见",
   review: "审核中",
   draft: "草稿",
   rejected: "已退回",
 };
+
+function usePrivateCoverUrls(items: readonly AuthorProject[]): Record<string, string> {
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const key = useMemo(
+    () =>
+      items
+        .filter((item): item is AuthorProject & { workingVersionId: string } =>
+          Boolean(item.project.coverUrl && item.workingVersionId && item.project.visibility !== "public"),
+        )
+        .map((item) => `${item.project.id}\t${item.workingVersionId}\t${item.project.coverUrl}`)
+        .join("\n"),
+    [items],
+  );
+
+  useEffect(() => {
+    let active = true;
+    const created: string[] = [];
+    if (!key) {
+      setUrls({});
+      return;
+    }
+    const currentTargets = key.split("\n").map((line) => {
+      const [projectId, versionId] = line.split("\t");
+      return { projectId: projectId ?? "", versionId: versionId ?? "" };
+    });
+    void Promise.all(
+      currentTargets.map(async ({ projectId, versionId }) => {
+        if (!projectId || !versionId) return null;
+        try {
+          const blob = await api.authorCover(projectId, versionId);
+          const objectUrl = URL.createObjectURL(blob);
+          created.push(objectUrl);
+          return [projectId, objectUrl] as const;
+        } catch {
+          return null;
+        }
+      }),
+    ).then((pairs) => {
+      if (!active) {
+        for (const url of created) URL.revokeObjectURL(url);
+        return;
+      }
+      const next: Record<string, string> = {};
+      for (const pair of pairs) {
+        if (pair) next[pair[0]] = pair[1];
+      }
+      setUrls(next);
+    });
+    return () => {
+      active = false;
+      for (const url of created) URL.revokeObjectURL(url);
+    };
+  }, [key]);
+
+  return urls;
+}
 
 export function MyProjects({
   canAuthor = true,
@@ -65,6 +124,7 @@ export function MyProjects({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [failedCovers, setFailedCovers] = useState<Record<string, boolean>>({});
+  const privateCoverUrls = usePrivateCoverUrls(items);
   const [withdrawPrompt, setWithdrawPrompt] = useState<{
     entry: AuthorProject;
     continueEdit: boolean;
@@ -173,6 +233,7 @@ export function MyProjects({
     const counts: Record<"all" | ProjectStatus, number> = {
       all: items.length,
       public: 0,
+      hidden: 0,
       review: 0,
       rejected: 0,
       draft: 0,
@@ -231,6 +292,7 @@ export function MyProjects({
               [
                 ["all", "全部"],
                 ["public", "公开展示"],
+                ["hidden", "仅自己可见"],
                 ["review", "审核中"],
                 ["rejected", "已退回"],
                 ["draft", "草稿"],
@@ -285,7 +347,8 @@ export function MyProjects({
             {visibleItems.map((item) => {
               const status = statusOf(item);
               const p = item.project;
-              const hasCover = Boolean(p.coverUrl && !failedCovers[p.id]);
+              const resolvedCoverUrl = p.visibility === "public" ? p.coverUrl : (privateCoverUrls[p.id] ?? null);
+              const hasCover = Boolean(resolvedCoverUrl && !failedCovers[p.id]);
               return (
                 <button
                   key={p.id}
@@ -299,7 +362,7 @@ export function MyProjects({
                   <span className="workspace-row-thumb" aria-hidden="true">
                     {hasCover ? (
                       <img
-                        src={p.coverUrl!}
+                        src={resolvedCoverUrl!}
                         alt=""
                         loading="lazy"
                         decoding="async"

@@ -174,6 +174,11 @@ function InstalledRow({ item, mutating, onRetry, onOpen, onUpdate, onUninstall, 
   );
 }
 
+function formatCharacterCardName(name: string | null | undefined): string {
+  if (!name) return "未选择角色卡";
+  return name.replace(/\.(png|json|charx)$/i, "");
+}
+
 function ScanScopePicker({
   worldbooks,
   availableBooks,
@@ -213,7 +218,7 @@ function ScanScopePicker({
           <strong>扫描范围设置</strong>
           <span className="installed-scope-summary">
             已选 {selectedWorldbooks.length} / {availableBooks.length} 本世界书 · 当前角色卡：
-            {activeCharacter ?? "未选择角色卡"}
+            {formatCharacterCardName(activeCharacter)}
           </span>
         </summary>
         <div className="installed-scope-body">
@@ -415,6 +420,20 @@ function BatchUpdateDialog({
   );
 }
 
+function InstalledEmptyPrompt({ hasWorldbooks }: { hasWorldbooks: boolean }) {
+  return (
+    <div className="installed-empty">
+      <BookOpen aria-hidden="true" />
+      <p>{hasWorldbooks ? "尚未扫描本地已安装记录。" : "尚未连接到 SillyTavern 酒馆。"}</p>
+      <p className="hint">
+        {hasWorldbooks
+          ? "在上方确认需要扫描的世界书范围后，点击「开始扫描」即可检查已安装项目与更新。"
+          : "请从 SillyTavern 角色卡内打开创意工坊后再扫描已安装模组。"}
+      </p>
+    </div>
+  );
+}
+
 export function Installed({
   scan,
   worldbooks,
@@ -584,7 +603,7 @@ export function Installed({
             type="button"
             size="sm"
             onClick={() => onScan(selectedWorldbooks)}
-            disabled={scanning || mutating || batchRunning || (loading && !scan)}
+            disabled={scanning || mutating || batchRunning || (loading && !scan) || !worldbooks}
           >
             <RefreshCcw aria-hidden="true" className={scanning ? "spin" : undefined} />
             {scanning ? "扫描中…" : scan ? "重新扫描" : "开始扫描"}
@@ -614,7 +633,8 @@ export function Installed({
         <section className="installed-scope" aria-label="本次扫描结果范围">
           <h2>本次已扫描范围</h2>
           <p>
-            世界书：{scan.scope.worldbooks.join("、") || "无"} · 当前角色卡：{scan.scope.character ?? "未选择角色卡"}
+            世界书：{scan.scope.worldbooks.join("、") || "无"} · 当前角色卡：
+            {formatCharacterCardName(scan.scope.character)}
           </p>
           <p className="hint">转换旧格式前请先备份相关世界书。</p>
           <Button
@@ -670,11 +690,7 @@ export function Installed({
           ) : null}
         </section>
       ) : !loading ? (
-        <div className="installed-empty">
-          <BookOpen aria-hidden="true" />
-          <p>尚未扫描本地已安装记录。</p>
-          <p className="hint">在上方确认需要扫描的世界书范围后，点击「开始扫描」即可检查已安装项目与更新。</p>
-        </div>
+        <InstalledEmptyPrompt hasWorldbooks={Boolean(worldbooks)} />
       ) : null}
       {loading ? (
         <p role="status">正在读取已安装模组信息…</p>

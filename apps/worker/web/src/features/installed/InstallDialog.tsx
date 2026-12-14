@@ -316,7 +316,11 @@ function InstallPreviewStep({
           <DiffList changes={visiblePlayerChanges} empty="未发现本地修改。" />
         </>
       ) : null}
-      <h4>将写入的条目（{visibleChanges.length} 项）</h4>
+      <h4>
+        {intent.action === "uninstall"
+          ? `将移除的条目（${visibleChanges.length} 项）`
+          : `将写入的条目（${visibleChanges.length} 项）`}
+      </h4>
       <DiffList changes={visibleChanges} empty="条目无变化，仅核对绑定设置。" />
     </section>
   );

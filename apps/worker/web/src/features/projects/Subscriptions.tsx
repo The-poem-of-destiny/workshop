@@ -195,7 +195,7 @@ function BatchInstallDialog({
                 </strong>
                 <div className="batch-select-actions">
                   <Button type="button" size="sm" variant="secondary" onClick={onSelectAll}>
-                    全选全部（{subscribedItems.length}）
+                    全选（{subscribedItems.length}）
                   </Button>
                   <Button type="button" size="sm" variant="ghost" onClick={onClearSelection}>
                     清空

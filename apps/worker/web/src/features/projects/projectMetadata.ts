@@ -163,13 +163,30 @@ export function authorTokenEstimateToForm(value?: AuthorTokenEstimateContract | 
   };
 }
 
+function hasIncompleteRequirementTarget(requirements?: Requirements): boolean {
+  if (!requirements) return false;
+  const targets = [
+    ...requirements.dependencies,
+    ...requirements.conflicts.map((item) => item.target),
+    ...(requirements.recommended ?? []).map((item) => item.target),
+  ];
+  return targets.some((target) => {
+    if (target.kind === "project") return !target.projectId.trim();
+    if (target.kind === "original-entry") return !target.key.trim();
+    return !target.text.trim();
+  });
+}
+
 export function hasMetadataLengthError(
-  form: Pick<ProjectForm, "summary" | "changelog"> & Partial<Pick<ProjectForm, "authorTokenEstimate">>,
+  form: Pick<ProjectForm, "summary" | "changelog"> & Partial<Pick<ProjectForm, "authorTokenEstimate" | "requirements">>,
 ): boolean {
   if (countCodePoints(form.summary) > MAX_SUMMARY_LENGTH || countCodePoints(form.changelog) > MAX_CHANGELOG_LENGTH) {
     return true;
   }
   if (form.authorTokenEstimate && parseAuthorTokenEstimateForm(form.authorTokenEstimate).error !== null) {
+    return true;
+  }
+  if (hasIncompleteRequirementTarget(form.requirements)) {
     return true;
   }
   return false;
