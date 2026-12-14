@@ -3,6 +3,8 @@ import { RefreshCcw, Star } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, formatUserError } from "../../api";
 
+type NoteDraft = { rating: number | null; comment: string };
+
 function versionName(version: ExperienceNoteVersion): string {
   return `${version.versionLabel ? `${version.versionLabel} · ` : ""}第 ${version.versionNo} 版${version.isCurrent ? "（当前发布）" : "（已记备忘）"}`;
 }
@@ -23,6 +25,8 @@ export function ProjectExperienceNotes({
   const [reload, setReload] = useState(0);
   const [completedReload, setCompletedReload] = useState(-1);
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
+  // The parent detail is keyed by account and project. Keep private drafts only for this interaction.
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, NoteDraft>>(() => new Map());
   const [saving, setSaving] = useState(false);
   const deletePending = useRef(false);
   useEffect(() => {
@@ -47,11 +51,30 @@ export function ProjectExperienceNotes({
       active = false;
     };
   }, [loggedIn, projectId, reload]);
+  function updateDraft(version: ExperienceNoteVersion, draft: NoteDraft | null) {
+    setDrafts((current) => {
+      const next = new Map(current);
+      if (
+        draft &&
+        (draft.rating !== (version.note?.rating ?? null) || draft.comment !== (version.note?.comment ?? ""))
+      ) {
+        next.set(version.projectVersionId, draft);
+      } else {
+        next.delete(version.projectVersionId);
+      }
+      return next;
+    });
+  }
+
   const selected =
     data?.versions.find((version) => version.projectVersionId === selectedVersionId) ??
     data?.versions.find((version) => version.isCurrent);
   return (
-    <section className="rail-section rating-block" aria-label="我的评分">
+    <section
+      className="rail-section rating-block"
+      aria-label="我的评分"
+      data-detail-dirty={drafts.size > 0 || undefined}
+    >
       <h4>我的评分</h4>
       <p className="hint">仅自己可见的游玩笔记，按版本独立保存。</p>
       {!loggedIn ? (
@@ -92,8 +115,13 @@ export function ProjectExperienceNotes({
               key={`${selected.projectVersionId}:${selected.note?.updatedAt ?? "new"}`}
               projectId={projectId}
               version={selected}
+              draft={drafts.get(selected.projectVersionId)}
+              onChange={(draft) => updateDraft(selected, draft)}
               onSaving={setSaving}
-              onSaved={() => setReload((value) => value + 1)}
+              onSaved={() => {
+                updateDraft(selected, null);
+                setReload((value) => value + 1);
+              }}
               onError={onError}
             />
           ) : null}
@@ -134,18 +162,21 @@ export function ProjectExperienceNotes({
 function VersionNoteEditor({
   projectId,
   version,
+  draft,
+  onChange,
   onSaving,
   onSaved,
   onError,
 }: {
   projectId: string;
   version: ExperienceNoteVersion;
+  draft: NoteDraft | undefined;
+  onChange: (draft: NoteDraft) => void;
   onSaving: (value: boolean) => void;
   onSaved: () => void;
   onError: (message: string) => void;
 }) {
-  const [rating, setRating] = useState<number | null>(version.note?.rating ?? null);
-  const [comment, setComment] = useState(version.note?.comment ?? "");
+  const { rating, comment } = draft ?? { rating: version.note?.rating ?? null, comment: version.note?.comment ?? "" };
   const [saving, setSaving] = useState(false);
   const pending = useRef(false);
   const save = (remove: boolean): void => {
@@ -170,14 +201,7 @@ function VersionNoteEditor({
   };
   return (
     <>
-      <fieldset
-        className="rating-stars"
-        disabled={saving}
-        data-detail-saving={saving || undefined}
-        data-detail-dirty={
-          rating !== (version.note?.rating ?? null) || comment !== (version.note?.comment ?? "") || undefined
-        }
-      >
+      <fieldset className="rating-stars" disabled={saving} data-detail-saving={saving || undefined}>
         <legend className="sr-only">本版体验评分</legend>
         {[1, 2, 3, 4, 5].map((value) => (
           <button
@@ -186,7 +210,7 @@ function VersionNoteEditor({
             className={rating !== null && rating >= value ? "rating-star is-active" : "rating-star"}
             aria-label={`${value} 星`}
             aria-pressed={rating === value}
-            onClick={() => setRating(value)}
+            onClick={() => onChange({ rating: value, comment })}
           >
             <Star aria-hidden="true" fill={rating !== null && rating >= value ? "currentColor" : "none"} />
           </button>
@@ -201,7 +225,7 @@ function VersionNoteEditor({
           value={comment}
           disabled={saving}
           placeholder="记录本版游玩体验（仅自己可见）"
-          onChange={(event) => setComment(event.target.value)}
+          onChange={(event) => onChange({ rating, comment: event.target.value })}
         />
       </label>
       <div className="actions">

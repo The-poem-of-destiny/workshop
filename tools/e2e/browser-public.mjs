@@ -848,15 +848,33 @@ async function checkPrivateVersionNotes(ctx, state) {
       (await notes.getByRole("button", { name: "5 星", exact: true }).getAttribute("aria-pressed")) === "false",
       "old stars not reused",
     );
-    await versions.selectOption(project.workingVersionId);
-    assert((await text.inputValue()) === "Private first-version experience", "own historical version readable");
-    await notes.getByRole("button", { name: "4 星", exact: true }).click();
-    await text.fill("Edited historical experience");
-    await mutate("保存评分", "PUT", `/versions/${project.workingVersionId}`);
-    await versions.selectOption(experienceVersionId);
-    assert((await text.inputValue()) === "", "editing history leaves current blank");
+    const expectDraft = async (stars, comment) => {
+      assert(
+        (await text.inputValue()) === comment &&
+          (await notes.getByRole("button", { name: `${stars} 星`, exact: true }).getAttribute("aria-pressed")) ===
+            "true",
+        `version ${await versions.inputValue()} keeps its own comment and ${stars}-star rating`,
+      );
+    };
     await notes.getByRole("button", { name: "2 星", exact: true }).click();
     await text.fill("Current-version private experience");
+    await versions.selectOption(project.workingVersionId);
+    await expectDraft(5, "Private first-version experience");
+    await notes.getByRole("button", { name: "4 星", exact: true }).click();
+    await text.fill("Edited historical experience");
+    await versions.selectOption(experienceVersionId);
+    await expectDraft(2, "Current-version private experience");
+    await versions.selectOption(project.workingVersionId);
+    await expectDraft(4, "Edited historical experience");
+    await mutate("保存评分", "PUT", `/versions/${project.workingVersionId}`);
+    const saved = await api(`/api/v1/me/experience-notes/${project.project.id}`, {}, tokens.member);
+    assert(
+      JSON.parse(saved.body).versions.find((version) => version.projectVersionId === experienceVersionId)?.note ===
+        null,
+      "switching versions and saving history must not submit the current draft",
+    );
+    await versions.selectOption(experienceVersionId);
+    await expectDraft(2, "Current-version private experience");
     await mutate("保存评分", "PUT", `/versions/${experienceVersionId}`);
     await open();
     assert(
