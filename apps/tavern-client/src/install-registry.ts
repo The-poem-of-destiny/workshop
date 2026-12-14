@@ -114,20 +114,18 @@ export function readInstallRecords(): Record<string, unknown> {
 export async function saveInstallRecords(records: Record<string, unknown>): Promise<void> {
   const serialized = serializeInstallRecords(records);
   const updatedAt = Date.now();
-  cachedInstallRecords = cloneJson(serialized);
   const storageSaved = writeStorageInstallRecords(serialized, updatedAt);
   try {
     await saveScriptVariables((variables) => {
-      variables[INSTALL_RECORDS_VARIABLE] = serialized;
+      variables[INSTALL_RECORDS_VARIABLE] = cloneJson(serialized);
       variables[INSTALL_RECORDS_UPDATED_AT_VARIABLE] = updatedAt;
     });
   } catch (error) {
-    if (storageSaved) {
-      console.warn("[CreativeWorkshop] script variable persistence failed; using localStorage backup", error);
-      return;
-    }
-    throw error;
+    if (!storageSaved) throw error;
+    console.warn("[CreativeWorkshop] script variable persistence failed; using localStorage backup", error);
   }
+  // A rejected final write must leave the last persisted pending record visible to scans.
+  cachedInstallRecords = serialized;
 }
 
 export async function saveCharacterVariables(
@@ -138,8 +136,10 @@ export async function saveCharacterVariables(
 
 export async function saveScriptVariables(updater: (variables: Record<string, unknown>) => void): Promise<void> {
   await characterVariableHost.updateScriptVariables(getScriptId(), (variables) => {
-    updater(variables);
-    return variables;
+    // A fallback host can pass its live table to the updater and still reject the write.
+    const next = { ...variables };
+    updater(next);
+    return next;
   });
 }
 
