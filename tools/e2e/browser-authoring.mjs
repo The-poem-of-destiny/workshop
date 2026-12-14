@@ -101,6 +101,28 @@ async function createClassifiedDraft(page) {
   return created.project.id;
 }
 
+async function checkImageReplacement(page, editor) {
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEElEQVR4nGP8ywACLGCSAQANEQED1LYyQAAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  for (const [id, upload] of [
+    ["cover-file", "上传封面"],
+    ["gallery-file-0", "上传展示图 1"],
+  ]) {
+    const input = editor.locator(`#${id}`);
+    const picker = editor.locator(".image-picker").filter({ has: page.locator(`#${id}`) });
+    const button = picker.getByRole("button", { name: upload, exact: true });
+    await input.setInputFiles({ name: "first.png", mimeType: "image/png", buffer: png });
+    await picker.getByText(/first\.png/).waitFor();
+    assert(await button.isEnabled(), `${id}: a valid image can be uploaded`);
+    await input.setInputFiles({ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("not an image") });
+    await picker.getByRole("alert").waitFor();
+    assert(await button.isDisabled(), `${id}: rejected replacement must not leave the previous image uploadable`);
+    assert((await picker.getByText(/first\.png/).count()) === 0, `${id}: stale preview was removed`);
+  }
+}
+
 async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   let editor = page.getByRole("dialog", { name: "E2E Taxonomy Draft · 编辑项目", exact: true });
   await editor.waitFor({ state: "visible", timeout: 10_000 });
@@ -153,6 +175,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   );
   assert((await editor.locator(".tag-chip").count()) === 19, "saved ordinary tags survive a full reload");
 
+  await checkImageReplacement(page, editor);
   await editor.locator("#worldbook-file").setInputFiles({
     name: "e2e-book.json",
     mimeType: "application/json",

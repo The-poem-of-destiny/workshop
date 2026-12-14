@@ -20,6 +20,7 @@ export function ImagePicker({
   currentUrl,
   currentAlt,
   pending,
+  checking,
   error,
   crop,
   onPick,
@@ -34,6 +35,7 @@ export function ImagePicker({
   currentUrl: string | null;
   currentAlt: string;
   pending: PendingImage | null;
+  checking: boolean;
   error: string | null;
   crop?: CoverCropState;
   onPick: (file: File | undefined) => void;
@@ -169,12 +171,13 @@ export function ImagePicker({
         >
           {uploadLabel}
         </button>
-        {pending ? (
+        {pending || checking ? (
           <button type="button" onClick={onClear} disabled={disabled}>
             取消选择
           </button>
         ) : null}
       </div>
+      {checking ? <p role="status">正在读取图片…</p> : null}
       {error ? (
         <p className="asset-error" role="alert">
           {error}

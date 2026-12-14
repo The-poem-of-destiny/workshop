@@ -60,7 +60,7 @@ export function GallerySection({
   const [deleteSlot, setDeleteSlot] = useState<number | null>(null);
   const slot0 = usePendingImage();
   const slot1 = usePendingImage();
-  const hasPending = Boolean(slot0.pending || slot1.pending);
+  const hasPending = Boolean(slot0.pending || slot0.checking || slot1.pending || slot1.checking);
 
   useEffect(() => {
     onPendingChange?.(hasPending);
@@ -139,7 +139,7 @@ export function GallerySection({
             <div key={slot} className="gallery-slot-card">
               <div className="gallery-slot-head">
                 <strong>展示图 {slot + 1}</strong>
-                {canAuthor && hasRemote && !picker.pending ? (
+                {canAuthor && hasRemote && !picker.pending && !picker.checking ? (
                   <button type="button" className="link-danger" disabled={busy} onClick={() => setDeleteSlot(slot)}>
                     移除当前图片
                   </button>
@@ -154,6 +154,7 @@ export function GallerySection({
                 currentUrl={currentUrl}
                 currentAlt={`当前展示图 ${slot + 1}`}
                 pending={picker.pending}
+                checking={picker.checking}
                 error={picker.error}
                 onPick={(file) => void picker.pick(file)}
                 onClear={picker.clear}

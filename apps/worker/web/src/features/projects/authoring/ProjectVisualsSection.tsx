@@ -59,6 +59,7 @@ export function ProjectVisualsSection({
             currentUrl={coverUrl}
             currentAlt="当前封面"
             pending={cover.pending}
+            checking={cover.checking}
             error={cover.error}
             crop={{
               posX,

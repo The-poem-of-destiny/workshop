@@ -119,7 +119,7 @@ export function ProjectEditor({
     Boolean(worldbook && !worldbookUploaded) ||
     (regexAssets.length > 0 && !regexUploaded) ||
     Boolean(startAsset && !startUploaded);
-  const dirty = metadataDirty || parsingAssets > 0 || hasPendingFiles;
+  const dirty = metadataDirty || parsingAssets > 0 || cover.checking || hasPendingFiles;
 
   const rowVersionProjectId = useRef(entry.project.id);
   useEffect(() => {
@@ -310,7 +310,7 @@ export function ProjectEditor({
         <ProjectSubmissionReview
           check={check}
           busy={busy}
-          disabled={busy || parsingAssets > 0 || !workingVersionId || readOnly || metadataInvalid}
+          disabled={busy || parsingAssets > 0 || cover.checking || !workingVersionId || readOnly || metadataInvalid}
           saveDisabled={busy || !workingVersionId || readOnly || metadataInvalid}
           metadataDirty={metadataDirty}
           metadataInvalid={metadataInvalid}
