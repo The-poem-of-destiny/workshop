@@ -124,6 +124,7 @@ export const uploadResponseSchema = z.object({
   mime: z.string(),
   r2Key: z.string(),
   rowVersion: z.number().int().positive(),
+  authorTokenEstimate: authorTokenEstimateSchema.nullable().optional(),
 });
 export type UploadResponse = z.infer<typeof uploadResponseSchema>;
 

@@ -36,7 +36,7 @@ async function upsertAsset(
   projectId: string,
   versionId: string,
   expectedVersion: number,
-  kind: Parameters<typeof upsertStreamedAsset>[4],
+  kind: Parameters<typeof upsertStreamedAsset>[5],
   body: ArrayBuffer,
   mime: string,
   entryCount?: number,
@@ -45,6 +45,7 @@ async function upsertAsset(
   const sha256 = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   return upsertStreamedAsset(
     db,
+    r2,
     projectId,
     versionId,
     expectedVersion,
@@ -682,6 +683,89 @@ describe("authoring write paths", () => {
     });
     expect(submittedRegex.status).toBe(201);
     await expect(submittedRegex.json()).resolves.toMatchObject({ status: "pending", checkStatus: "needs_human" });
+  });
+
+  it("reconciles saved entry estimates with replacement and deletion without carrying a reused UID", async () => {
+    const range = (value: number) => ({ min: value, max: value });
+    const estimate = (constant: number, peak: number) => ({ constant: range(constant), peak: range(peak) });
+    const initial = {
+      schemaVersion: 1,
+      ...estimate(200, 350),
+      entries: { "uid:1": estimate(177, 300), "uid:2": estimate(23, 50) },
+    };
+    const draft = authoringProjectResponseSchema.parse(
+      await (
+        await request("/", {
+          method: "POST",
+          body: JSON.stringify({ title: "Estimate continuity", projectType: "角色" }),
+        })
+      ).json(),
+    );
+    const path = `/${draft.project.id}`;
+    const upload = (versionId: string, rowVersion: number, entries: object[]) => {
+      const body = JSON.stringify({ entries });
+      return request(`${path}/versions/${versionId}/files/worldbook`, {
+        method: "PUT",
+        body,
+        headers: {
+          "content-type": "application/json",
+          "content-length": String(new TextEncoder().encode(body).byteLength),
+          "if-match": String(rowVersion),
+        },
+      });
+    };
+    const first = { uid: 1, name: "Moon", content: "明月" };
+    const second = { uid: 2, name: "Harbor", content: "潮汐" };
+    const version = draft.workingVersionId;
+    const uploaded = uploadResponseSchema.parse(
+      await (await upload(version, draft.rowVersion, [first, second])).json(),
+    );
+    const saved = authoringVersionResponseSchema.parse(
+      await (
+        await request(path, {
+          method: "PATCH",
+          body: JSON.stringify({ authorTokenEstimate: initial }),
+          headers: { "if-match": String(uploaded.rowVersion) },
+        })
+      ).json(),
+    );
+    const reordered = uploadResponseSchema.parse(
+      await (await upload(version, saved.rowVersion, [{ content: "潮汐", name: "Harbor", uid: 2 }, first])).json(),
+    );
+    expect(reordered.authorTokenEstimate).toEqual(initial);
+    const changed = { ...first, content: "白帆" };
+    expect((await upload(version, saved.rowVersion, [changed, second])).status).toBe(412);
+    const replaced = uploadResponseSchema.parse(
+      await (await upload(version, reordered.rowVersion, [changed, second])).json(),
+    );
+    expect(replaced.authorTokenEstimate).toEqual({
+      schemaVersion: 1,
+      ...estimate(25, 52),
+      entries: { "uid:2": estimate(23, 50) },
+    });
+
+    const deleted = await request(`${path}/versions/${version}/entries/worldbook/uid%3A2`, {
+      method: "DELETE",
+      headers: { "if-match": String(replaced.rowVersion) },
+    });
+    expect(deleted.status).toBe(200);
+    const successor = authoringVersionResponseSchema.parse(await deleted.json());
+    const reused = uploadResponseSchema.parse(
+      await (await upload(successor.versionId, successor.rowVersion, [changed, { ...second, content: "落日" }])).json(),
+    );
+    expect(reused.authorTokenEstimate).toBeNull();
+    const current = await SELF.fetch("https://workshop.test/api/v1/me/projects", {
+      headers: { authorization: "Bearer author-token" },
+    });
+    expect((await current.json()) as unknown).toMatchObject({
+      items: [
+        {
+          project: { id: draft.project.id },
+          workingVersionId: successor.versionId,
+          authorTokenEstimate: null,
+        },
+      ],
+    });
   });
 
   it("deletes literal percent keys without mistaking them for encoded worldbook keys", async () => {

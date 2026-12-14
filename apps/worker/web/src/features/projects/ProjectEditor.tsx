@@ -23,7 +23,7 @@ import { useDraftSubmissionActions } from "./authoring/useDraftSubmissionActions
 import { usePendingImage } from "./authoring/usePendingImage";
 import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import { ProjectCollectionsField } from "./CollectionsManager";
-import { hasMetadataLengthError, type ProjectForm, projectForm } from "./projectMetadata";
+import { authorTokenEstimateToForm, hasMetadataLengthError, type ProjectForm, projectForm } from "./projectMetadata";
 import "../../styles/workspaces.css";
 
 const EDITOR_SECTIONS = [
@@ -253,6 +253,16 @@ export function ProjectEditor({
     workingVersionFrozen,
     dirty,
     metadataDirty,
+    worldbookEstimateDirty:
+      metadataDirty &&
+      JSON.stringify(form.authorTokenEstimate) !== JSON.stringify(JSON.parse(savedForm).authorTokenEstimate),
+    onWorldbookEstimate: (estimate) => {
+      const authorTokenEstimate = authorTokenEstimateToForm(estimate);
+      setForm((current) =>
+        current.authorTokenEstimate === form.authorTokenEstimate ? { ...current, authorTokenEstimate } : current,
+      );
+      setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), authorTokenEstimate }));
+    },
     cover,
     assets,
     check,

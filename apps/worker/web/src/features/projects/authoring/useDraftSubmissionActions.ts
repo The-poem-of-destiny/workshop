@@ -18,6 +18,8 @@ interface DraftSubmissionOptions {
   workingVersionFrozen: boolean;
   dirty: boolean;
   metadataDirty: boolean;
+  worldbookEstimateDirty: boolean;
+  onWorldbookEstimate: (estimate: Exclude<AuthorProject["authorTokenEstimate"], undefined>) => void;
   cover: ReturnType<typeof usePendingImage>;
   assets: ReturnType<typeof useDraftAssetSelection>;
   check: ReturnType<typeof runLocalCheck>;
@@ -52,6 +54,7 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
   const { entry, workingVersionId, rowVersion, setRowVersion, busy, setBusy, workingVersionFrozen, dirty, cover } =
     options;
   const { assets, setWorkingVersionId, setCoverNonce, onRefresh, onNotice, onError } = options;
+  const { worldbookEstimateDirty, onWorldbookEstimate } = options;
 
   async function runBusy(work: () => Promise<void>): Promise<void> {
     setBusy(true);
@@ -81,12 +84,18 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
 
   async function uploadWorldbook(): Promise<void> {
     if (!assets.worldbook || !workingVersionId || busy || workingVersionFrozen) return;
+    if (worldbookEstimateDirty && !window.confirm("上传后将以已保存的估算和新文件为准。确定放弃未保存的估算？")) {
+      return;
+    }
     const file = assets.worldbook.file;
     const version = assets.selectionVersion.current;
     await runBusy(async () => {
       const result = await api.uploadFile(entry.project.id, workingVersionId, rowVersion, "worldbook", file);
       setRowVersion(result.rowVersion);
-      if (version === assets.selectionVersion.current) assets.setWorldbookUploaded(true);
+      if (version === assets.selectionVersion.current) {
+        assets.setWorldbookUploaded(true);
+        if (result.authorTokenEstimate !== undefined) onWorldbookEstimate(result.authorTokenEstimate);
+      }
       assets.setSubmitNotice(null);
       onNotice("世界书已上传到当前草稿版本。");
       await onRefresh();
