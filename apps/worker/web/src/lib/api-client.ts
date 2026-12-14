@@ -21,8 +21,9 @@ function token(): string | null {
   }
 }
 
-export function hasSessionToken(): boolean {
-  return Boolean(token());
+export function hasSessionToken(expected?: string): boolean {
+  const current = token();
+  return Boolean(current) && (expected === undefined || expected === current);
 }
 
 export function setSessionToken(value: string | null): boolean {

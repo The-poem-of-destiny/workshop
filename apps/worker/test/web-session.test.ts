@@ -245,6 +245,8 @@ describe("web session persistence", () => {
       removeItem: (key: string) => values.delete(key),
     });
     expect(setSessionToken("session-token")).toBe(true);
+    expect(api.hasSession("session-token")).toBe(true);
+    expect(api.hasSession("previous-session")).toBe(false);
     const fetch = vi
       .fn()
       .mockRejectedValueOnce(new TypeError("network failure"))

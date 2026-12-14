@@ -242,17 +242,27 @@ export function useWorkshopSession({ embedded, setError, setNotice, setView }: W
   const pendingPolicyUser = account && !account.user.banned && !account.policy.accepted ? account.user : null;
   const policyState: UserPolicyState | null = account?.policy ?? null;
 
-  async function refreshMe(attempt?: { signal: AbortSignal; notify: boolean }): Promise<void> {
-    if (!api.hasSession()) {
+  async function refreshMe(attempt?: { signal: AbortSignal; notify: boolean; token: string }): Promise<void> {
+    if (!api.hasSession(attempt?.token)) {
       if (attempt) setError(STORAGE_ERROR);
       setAccount(null);
       return;
     }
     const generation = getSessionGeneration();
+    function stillCurrent(): boolean {
+      if (attempt?.signal.aborted || generation !== getSessionGeneration()) return false;
+      // Clearing site data outside the app does not advance the in-memory generation.
+      if (attempt && !api.hasSession(attempt.token)) {
+        setAccount(null);
+        setError("登录状态已变化，请重新登录。");
+        return false;
+      }
+      return true;
+    }
     setSessionError(false);
     try {
       const value = await api.me(attempt?.signal);
-      if (attempt?.signal.aborted || generation !== getSessionGeneration()) return;
+      if (!stillCurrent()) return;
       setAccount(value);
       if (!value.user.banned && !value.policy.accepted && (attempt || promptedGeneration.current !== generation)) {
         promptedGeneration.current = generation;
@@ -261,7 +271,7 @@ export function useWorkshopSession({ embedded, setError, setNotice, setView }: W
         setNotice("登录成功。");
       }
     } catch (reason) {
-      if (attempt?.signal.aborted || generation !== getSessionGeneration()) return;
+      if (!stillCurrent()) return;
       if (reason instanceof ApiError && reason.status === 401) {
         setSessionToken(null);
         setAccount(null);
@@ -300,7 +310,7 @@ export function useWorkshopSession({ embedded, setError, setNotice, setView }: W
           setError(STORAGE_ERROR);
           return;
         }
-        await refreshMe({ signal: controller.signal, notify });
+        await refreshMe({ signal: controller.signal, notify, token });
       },
       onFailure: (message, hasExplicitInvite = false) => {
         setLoginFallback(null);
