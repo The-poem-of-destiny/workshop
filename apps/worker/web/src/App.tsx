@@ -20,7 +20,8 @@ import type { DiscordPromptTarget } from "./features/policy/DiscordLinkPrompt";
 import { Discovery } from "./features/projects/Discovery";
 import type { DiscoveryPool } from "./features/projects/ProjectCard";
 import { ProjectDetail } from "./features/projects/ProjectDetail";
-import { useProjectInteractions, withInteractionCounts } from "./features/projects/useProjectInteractions";
+import { useProjectInteractions } from "./features/projects/useProjectInteractions";
+import { usePublishedDetail } from "./features/projects/usePublishedDetail";
 import { parseSiteContent } from "./lib/siteContent";
 import { useCatalogueDetailHistory } from "./shell/useCatalogueDetailHistory";
 import { type HomeLoadState, useWorkshopHome } from "./shell/useWorkshopHome";
@@ -285,9 +286,10 @@ export function App() {
     const timer = window.setTimeout(() => setNotice(null), 4500);
     return () => window.clearTimeout(timer);
   }, [notice]);
+  const published = usePublishedDetail(isBanned ? undefined : selected?.id);
   const interactions = useProjectInteractions(
-    me && !isBanned ? selected?.id : undefined,
-    selected?.publishedVersionId,
+    me ? published.detail?.id : undefined,
+    published.detail?.publishedVersionId,
     catalogue.updateCounts,
   );
   const { subscriptionOverrides, subscribedIds, onSubscriptionChange } = useSubscribedProjects(
@@ -328,7 +330,6 @@ export function App() {
     },
     [setView],
   );
-  const selectedInstallState = selected ? installationState(selected) : "notInstalled";
   // Keep preview and shell dialog feedback above the editor while it remains mounted.
   const authorFeedbackTarget =
     selected || policyDialogOpen || discordPrompt || faqOpen || installTarget || instanceChoice
@@ -541,7 +542,7 @@ export function App() {
           {selected ? (
             <ProjectDetail
               key={`${selected.id}:${me?.id ?? "anonymous"}:${me?.role ?? ""}`}
-              project={withInteractionCounts(selected, interactions.interaction?.counts)}
+              published={published}
               interactions={interactions}
               onClose={() => leaveCatalogueDetail()}
               onInstall={install}
@@ -565,7 +566,7 @@ export function App() {
               }
               onError={setError}
               onSubscriptionChange={onSubscriptionChange}
-              installState={selectedInstallState}
+              installationState={installationState}
               loggedIn={Boolean(me)}
               currentUser={me}
               installing={installing || installTarget !== null}
