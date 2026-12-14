@@ -5,7 +5,6 @@ import {
 } from "@workshop/domain";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, type AuthorCollection, type AuthorProject, type AuthorSubmission, api } from "../../api";
-import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { useSavedEntries } from "./authoring/CurrentVersionEntries";
 import { runLocalCheck } from "./authoring/checker";
@@ -20,6 +19,7 @@ import { useDraftCoverAndHistory } from "./authoring/useDraftCoverAndHistory";
 import { useDraftMetadataActions } from "./authoring/useDraftMetadataActions";
 import { useDraftSubmissionActions } from "./authoring/useDraftSubmissionActions";
 import { usePendingImage } from "./authoring/usePendingImage";
+import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import { ProjectCollectionsField } from "./CollectionsManager";
 import { hasMetadataLengthError, type ProjectForm, projectForm } from "./projectMetadata";
 import "../../styles/workspaces.css";
@@ -391,13 +391,13 @@ export function ProjectEditor({
         />
       ) : null}
 
-      <ConfirmDialog
+      <WithdrawalDialog
         open={pendingWithdraw !== null}
         title="撤回审核提交"
         description="确定撤回本次提交吗？撤回后该版本不会发布，线上已发布版本保持不变。"
         confirmLabel="确认撤回"
         busy={busy}
-        onConfirm={() => void confirmWithdrawSubmission()}
+        onConfirm={confirmWithdrawSubmission}
         onCancel={() => setPendingWithdraw(null)}
       />
     </>

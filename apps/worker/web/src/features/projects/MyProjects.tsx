@@ -8,8 +8,8 @@ import {
   getSessionGeneration,
   type ProjectSummary,
 } from "../../api";
-import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog";
+import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import "../../styles/workspaces.css";
 import "../../styles/task-workspaces.css";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
@@ -127,6 +127,7 @@ function usePrivateCoverUrls(items: readonly AuthorProject[]): Record<string, st
 }
 
 export function MyProjects({
+  feedbackRef,
   canAuthor = true,
   communityInviteUrl,
   onCreate,
@@ -137,6 +138,7 @@ export function MyProjects({
   onDirtyChange,
   onInitialSelectionConsumed,
 }: {
+  feedbackRef: (host: HTMLDivElement | null) => void;
   canAuthor?: boolean;
   communityInviteUrl?: string | null;
   onCreate: () => void;
@@ -262,8 +264,6 @@ export function MyProjects({
         onNotice("本次提交已撤回，线上公开版本不受影响。");
       }
       await refresh();
-    } catch (reason) {
-      onError(formatUserError(reason));
     } finally {
       setBusy(false);
     }
@@ -595,11 +595,12 @@ export function MyProjects({
               onNotice={onNotice}
               onDirtyChange={setDirty}
             />
+            <div className="author-feedback" ref={feedbackRef} />
           </DialogContent>
         ) : null}
       </Dialog>
 
-      <ConfirmDialog
+      <WithdrawalDialog
         open={withdrawPrompt !== null}
         title={withdrawPrompt?.continueEdit ? "撤回审核并继续修改" : "撤回本次审核"}
         description={
@@ -609,7 +610,7 @@ export function MyProjects({
         }
         confirmLabel={withdrawPrompt?.continueEdit ? "确认撤回并修改" : "确认撤回"}
         busy={busy}
-        onConfirm={() => void confirmBannerWithdraw()}
+        onConfirm={confirmBannerWithdraw}
         onCancel={() => setWithdrawPrompt(null)}
       />
     </div>
