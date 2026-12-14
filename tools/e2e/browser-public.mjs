@@ -912,11 +912,26 @@ async function checkPrivateVersionNotes(ctx, state) {
     await expectDraft(5, "Private first-version experience");
     await notes.getByRole("button", { name: "4 星", exact: true }).click();
     await text.fill("Edited historical experience");
+    const historyPath = `/versions/${project.workingVersionId}`;
+    const interruptOnce = (path) =>
+      page.route(`${base}/api/v1/me/${path}`, (route) => route.abort("internetdisconnected"), { times: 1 });
+    await interruptOnce(`experience-notes/${project.project.id}${historyPath}`);
+    await notes.getByRole("button", { name: "保存评分", exact: true }).click();
+    const writeError = notes.getByRole("alert");
+    await writeError.waitFor();
     await versions.selectOption(experienceVersionId);
     await expectDraft(2, "Current-version private experience");
+    assert(!(await writeError.isVisible()), "historical save failure does not follow the current version");
     await versions.selectOption(project.workingVersionId);
     await expectDraft(4, "Edited historical experience");
-    await mutate("保存评分", "PUT", `/versions/${project.workingVersionId}`);
+    await writeError.waitFor();
+    // Same network failure, different operation. The global alert sits outside the modal.
+    await interruptOnce(`likes/${project.project.id}`);
+    await page.getByRole("region", { name: "社区互动" }).getByRole("button", { name: /点赞/ }).click();
+    const alerts = page.getByRole("alert", { includeHidden: true });
+    await alerts.nth(1).waitFor();
+    await mutate("保存评分", "PUT", historyPath);
+    assert(!(await writeError.isVisible()) && (await alerts.count()) === 1, "retry clears only the rating error");
     const saved = await api(`/api/v1/me/experience-notes/${project.project.id}`, {}, tokens.member);
     assert(
       JSON.parse(saved.body).versions.find((version) => version.projectVersionId === experienceVersionId)?.note ===

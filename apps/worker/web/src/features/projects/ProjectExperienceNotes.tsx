@@ -27,6 +27,7 @@ export function ProjectExperienceNotes({
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
   // The parent detail is keyed by account and project. Keep private drafts only for this interaction.
   const [drafts, setDrafts] = useState<ReadonlyMap<string, NoteDraft>>(() => new Map());
+  const [writeErrors, setWriteErrors] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [saving, setSaving] = useState(false);
   const deletePending = useRef(false);
   useEffect(() => {
@@ -62,6 +63,15 @@ export function ProjectExperienceNotes({
       } else {
         next.delete(version.projectVersionId);
       }
+      return next;
+    });
+  }
+
+  function updateWriteError(versionId: string, message: string | null) {
+    setWriteErrors((current) => {
+      const next = new Map(current);
+      if (message) next.set(versionId, message);
+      else next.delete(versionId);
       return next;
     });
   }
@@ -116,13 +126,15 @@ export function ProjectExperienceNotes({
               projectId={projectId}
               version={selected}
               draft={drafts.get(selected.projectVersionId)}
+              error={writeErrors.get(selected.projectVersionId)}
               onChange={(draft) => updateDraft(selected, draft)}
               onSaving={setSaving}
               onSaved={() => {
                 updateDraft(selected, null);
+                updateWriteError(selected.projectVersionId, null);
                 setReload((value) => value + 1);
               }}
-              onError={onError}
+              onError={(message) => updateWriteError(selected.projectVersionId, message)}
             />
           ) : null}
           {data.unversionedNote ? (
@@ -163,6 +175,7 @@ function VersionNoteEditor({
   projectId,
   version,
   draft,
+  error,
   onChange,
   onSaving,
   onSaved,
@@ -171,10 +184,11 @@ function VersionNoteEditor({
   projectId: string;
   version: ExperienceNoteVersion;
   draft: NoteDraft | undefined;
+  error: string | undefined;
   onChange: (draft: NoteDraft) => void;
   onSaving: (value: boolean) => void;
   onSaved: () => void;
-  onError: (message: string) => void;
+  onError: (message: string | null) => void;
 }) {
   const { rating, comment } = draft ?? { rating: version.note?.rating ?? null, comment: version.note?.comment ?? "" };
   const [saving, setSaving] = useState(false);
@@ -192,7 +206,7 @@ function VersionNoteEditor({
     onSaving(true);
     void request
       .then(onSaved)
-      .catch((reason) => onError(formatUserError(reason)))
+      .catch((reason) => onError(`${remove ? "删除" : "保存"}失败：${formatUserError(reason)}`))
       .finally(() => {
         pending.current = false;
         setSaving(false);
@@ -228,6 +242,14 @@ function VersionNoteEditor({
           onChange={(event) => onChange({ rating, comment: event.target.value })}
         />
       </label>
+      {error ? (
+        <div className="error" role="alert">
+          <span className="text-balance wrap-anywhere">{error}</span>
+          <button type="button" className="size-8 shrink-0" aria-label="关闭评分提示" onClick={() => onError(null)}>
+            ×
+          </button>
+        </div>
+      ) : null}
       <div className="actions">
         <button type="button" className="primary" disabled={rating === null || saving} onClick={() => save(false)}>
           {saving ? "保存中…" : "保存评分"}
