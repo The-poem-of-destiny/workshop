@@ -28,6 +28,7 @@ import { plainMarkdownExcerpt } from "../../lib/markdown";
 
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import type { InstallState } from "./ProjectDetail";
+import { projectDate } from "./projectDate";
 import { ProjectTypeIcon } from "./projectTypeIcons";
 
 export type DiscoveryPool = DiscoveryResponse["items"][number]["pool"];
@@ -509,11 +510,9 @@ export const ProjectCard = memo(function ProjectCard({
     [project.summary, project.description],
   );
   const cardTags = project.tags.filter((tag) => tag !== project.projectType).slice(0, MAX_DISPLAY_TAGS);
-  const updatedDate = project.updatedAt.slice(0, 10);
-  const updatedShort = project.updatedAt.slice(5, 10);
+  const { full: updatedDate, short: updatedShort } = projectDate(project.updatedAt);
   const publishedIso = project.publishedAt || project.updatedAt;
-  const publishedDate = publishedIso.slice(0, 10);
-  const publishedShort = publishedIso.slice(5, 10);
+  const { full: publishedDate, short: publishedShort } = projectDate(publishedIso);
   const effectivePool: DiscoveryPool | null = discoveryPool ?? (project.editorialRecommended ? "recommended" : null);
 
   const moreMenu = (

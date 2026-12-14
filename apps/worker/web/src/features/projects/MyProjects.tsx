@@ -15,6 +15,7 @@ import "../../styles/task-workspaces.css";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { CollectionsManager } from "./CollectionsManager";
 import { ProjectEditor } from "./ProjectEditor";
+import { projectDate } from "./projectDate";
 import { metadataPayload, projectForm } from "./projectMetadata";
 
 type Progress = "review" | "approved" | "rejected" | "draft" | "withdrawn" | "superseded";
@@ -513,7 +514,9 @@ export function MyProjects({
                       {p.versionLabel ? (
                         <span className="workspace-row-version">v{p.versionLabel.replace(/^v/i, "")}</span>
                       ) : null}
-                      {p.updatedAt ? <span className="workspace-row-date">更新 {p.updatedAt.slice(0, 10)}</span> : null}
+                      {p.updatedAt ? (
+                        <span className="workspace-row-date">更新 {projectDate(p.updatedAt).full}</span>
+                      ) : null}
                     </small>
                   </span>
                   <span className="workspace-row-metrics" aria-hidden="true">

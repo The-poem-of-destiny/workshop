@@ -36,6 +36,7 @@ import { ProjectMedia } from "./ProjectMedia";
 import { ProjectRequirements } from "./ProjectRequirements";
 import { ProjectSourcePreview } from "./ProjectSourcePreview";
 import { ProjectVariableUsage } from "./ProjectVariableUsage";
+import { projectDate } from "./projectDate";
 import { TokenEstimateRailSection } from "./TokenEstimateRailSection";
 
 export type InstallState = "notInstalled" | "upToDate" | "updateAvailable" | "localChanged" | "scanIncomplete";
@@ -249,6 +250,8 @@ export function ProjectDetail({
     }
   }, [loggedIn]);
 
+  const updatedDate = projectDate(project.updatedAt).full;
+  const publishedDate = projectDate(project.publishedAt).full;
   const versionLabel = detail?.versionLabel ?? project.versionLabel ?? null;
   const projectType = detail?.projectType ?? project.projectType;
   const includedTypes = detail?.includedTypes ?? project.includedTypes;
@@ -452,10 +455,8 @@ export function ProjectDetail({
                   </div>
                 </dl>
                 <p className="meta rail-dates">
-                  更新 {project.updatedAt.slice(0, 10)}
-                  {project.publishedAt && project.publishedAt.slice(0, 10) !== project.updatedAt.slice(0, 10)
-                    ? ` · 首发 ${project.publishedAt.slice(0, 10)}`
-                    : ""}
+                  更新 {updatedDate}
+                  {project.publishedAt && publishedDate !== updatedDate ? ` · 首发 ${publishedDate}` : ""}
                 </p>
               </section>
 
