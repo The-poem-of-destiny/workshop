@@ -224,6 +224,7 @@ export function MyProjects({
   }
 
   async function createVersion(entry: AuthorProject): Promise<void> {
+    if (busy) return;
     if (dirty && !window.confirm("有尚未保存的资料或未上传的文件，确定放弃并新建版本？")) return;
     setBusy(true);
     try {
@@ -621,6 +622,7 @@ export function MyProjects({
                   onWithdrawOnly={() => setWithdrawPrompt({ entry: selected, action: "only" })}
                 />
               }
+              versionBusy={busy}
               onNewVersion={() => void createVersion(selected)}
               onRefresh={refresh}
               onError={onError}

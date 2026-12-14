@@ -39,6 +39,7 @@ export function ProjectEditor({
   entry,
   collections = [],
   statusBanner,
+  versionBusy = false,
   onNewVersion,
   onRefresh,
   onError,
@@ -50,6 +51,7 @@ export function ProjectEditor({
   entry: AuthorProject;
   collections?: AuthorCollection[];
   statusBanner?: ReactNode;
+  versionBusy?: boolean;
   onNewVersion?: () => void;
   onRefresh: () => Promise<void>;
   onError: (message: string) => void;
@@ -369,7 +371,7 @@ export function ProjectEditor({
       {canAuthor ? (
         <ProjectSubmissionReview
           check={check}
-          busy={busy}
+          busy={busy || versionBusy}
           disabled={busy || parsingAssets > 0 || cover.checking || !workingVersionId || readOnly || metadataInvalid}
           saveDisabled={busy || !workingVersionId || readOnly || metadataInvalid}
           metadataDirty={metadataDirty}
