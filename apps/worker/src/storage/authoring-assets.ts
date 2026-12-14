@@ -92,7 +92,7 @@ export async function deleteProjectEntry(
 ): Promise<{ rowVersion: number; versionId: string; entryCount: number } | null> {
   const current = await getWorkingVersion(db, projectId, session);
   if (!current || current.row_version !== expectedVersion || current.working_version_id !== versionId) return null;
-  if (current.working_version_frozen) return null;
+  if (current.working_version_frozen || current.archived_at !== null) return null;
   const asset = await db
     .prepare(`
     SELECT r2_key, mime FROM assets WHERE version_id = ? AND kind = ?

@@ -684,6 +684,51 @@ describe("authoring write paths", () => {
     await expect(submittedRegex.json()).resolves.toMatchObject({ status: "pending", checkStatus: "needs_human" });
   });
 
+  it("deletes literal percent keys without mistaking them for encoded worldbook keys", async () => {
+    const created = await request("/", {
+      method: "POST",
+      body: JSON.stringify({ title: "Percent keys", projectType: "角色" }),
+    });
+    const draft = authoringProjectResponseSchema.parse(await created.json());
+    const versions = `/${draft.project.id}/versions`;
+    const text = JSON.stringify({
+      entries: {
+        "50%20OFF": { content: "literal escape" },
+        "50 OFF": { content: "space" },
+        "100%": { content: "literal percent" },
+      },
+    });
+    const upload = await request(`${versions}/${draft.workingVersionId}/files/worldbook`, {
+      method: "PUT",
+      body: text,
+      headers: {
+        "content-type": "application/json",
+        "content-length": String(new TextEncoder().encode(text).byteLength),
+        "if-match": String(draft.rowVersion),
+      },
+    });
+    expect(upload.status).toBe(200);
+    let { rowVersion } = (await upload.json()) as { rowVersion: number };
+    let versionId = draft.workingVersionId;
+    for (const [key, expectedKeys] of [
+      ["50%20OFF", ["100%", "50 OFF"]],
+      ["100%", ["50 OFF"]],
+    ] as const) {
+      const deleted = await request(
+        `${versions}/${versionId}/entries/worldbook/${encodeURIComponent(`object:${key}`)}`,
+        {
+          method: "DELETE",
+          headers: { "if-match": String(rowVersion) },
+        },
+      );
+      expect(deleted.status).toBe(200);
+      ({ rowVersion, versionId } = (await deleted.json()) as { rowVersion: number; versionId: string });
+      const remaining = await request(`${versions}/${versionId}/files/worldbook`);
+      const book = (await remaining.json()) as { entries: Record<string, unknown> };
+      expect(Object.keys(book.entries).sort()).toEqual(expectedKeys);
+    }
+  });
+
   it("deletes 1 of 2 entries from standard object-map worldbooks on worldbook-only and hybrid projects", async () => {
     const objectMapWorldbook = JSON.stringify({
       entries: {
@@ -922,7 +967,7 @@ describe("authoring write paths", () => {
     });
     expect(validChange.status).toBe(200);
   });
-  it("keeps published bytes unchanged and rejects deleting the required final draft entry", async () => {
+  it("keeps published bytes unchanged and blocks deletion from archived or single-entry drafts", async () => {
     const created = await request("/", {
       method: "POST",
       body: JSON.stringify({ title: "Published entries", projectType: "角色" }),
@@ -955,13 +1000,28 @@ describe("authoring write paths", () => {
       body: JSON.stringify({ title: "Draft" }),
     });
     const draft = (await revision.json()) as { versionId: string; rowVersion: number };
-    const deleted = await request(
-      `/${first.project.id}/versions/${draft.versionId}/entries/worldbook/${encodeURIComponent("uid:1")}`,
-      {
+    const archive = async (archived: boolean, rowVersion: number) => {
+      const result = await request(`/${first.project.id}/archive`, {
+        method: "PATCH",
+        headers: { "if-match": String(rowVersion) },
+        body: JSON.stringify({ archived }),
+      });
+      expect(result.status).toBe(200);
+      return ((await result.json()) as { rowVersion: number }).rowVersion;
+    };
+    const deleteFirstEntry = (rowVersion: number) =>
+      request(`/${first.project.id}/versions/${draft.versionId}/entries/worldbook/${encodeURIComponent("uid:1")}`, {
         method: "DELETE",
-        headers: { "if-match": String(draft.rowVersion) },
-      },
-    );
+        headers: { "if-match": String(rowVersion) },
+      });
+    const archived = await archive(true, draft.rowVersion);
+    expect((await deleteFirstEntry(archived)).status).toBe(409);
+    expect(
+      await bindings.DB.prepare("SELECT working_version_id, row_version FROM projects WHERE id = ?")
+        .bind(first.project.id)
+        .first(),
+    ).toEqual({ working_version_id: draft.versionId, row_version: archived });
+    const deleted = await deleteFirstEntry(await archive(false, archived));
     expect(deleted.status).toBe(200);
     const successor = (await deleted.json()) as { versionId: string; rowVersion: number };
     const finalDelete = await request(
