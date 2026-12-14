@@ -1,5 +1,5 @@
 import { ArrowUp, LayoutGrid, List, SlidersHorizontal, X } from "lucide-react";
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type FocusEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
@@ -39,39 +39,67 @@ async function resolveProjectRowVersion(project: ProjectSummary, me: MeResponse[
   throw new Error("未找到项目最新状态，请刷新页面后重试。");
 }
 
+function revealCardFocus({ currentTarget, relatedTarget, target }: FocusEvent<HTMLDivElement>) {
+  // Only adjust keyboard moves within the grid, not focus restored from a dialog or browser Back.
+  if (!currentTarget.contains(relatedTarget) || !target.matches(":focus-visible")) return;
+  if (target.closest(".card-more[open]")) return;
+  const header = document.querySelector(".site-header");
+  if (!header) return;
+  const delta = target.getBoundingClientRect().top - header.getBoundingClientRect().bottom - 8;
+  if (delta < 0) window.scrollBy({ top: Math.floor(delta), behavior: "instant" });
+}
+
 function CatalogueBackToTop({ toolbarRef }: { toolbarRef: RefObject<HTMLDivElement | null> }) {
   const [visible, setVisible] = useState(false);
 
+  const getScrollTarget = useCallback(() => {
+    const { scrollY, innerHeight } = window;
+    if (scrollY <= Math.max(480, innerHeight * 0.8)) return null;
+    const toolbar = toolbarRef.current;
+    if (!toolbar) return 0;
+    const headerHeight =
+      Number.parseFloat(getComputedStyle(toolbar).getPropertyValue("--header-height")) ||
+      document.querySelector<HTMLElement>(".workshop-header")?.getBoundingClientRect().height ||
+      0;
+    const top = Math.max(0, scrollY + toolbar.getBoundingClientRect().top - headerHeight - 12);
+    // The toolbar can sit below the fold. Allow for fractional pixels when scrolling settles.
+    return scrollY - top > 1 ? top : null;
+  }, [toolbarRef]);
+
   useEffect(() => {
     function updateVisibility(): void {
-      const threshold = Math.max(480, window.innerHeight * 0.8);
-      setVisible(window.scrollY > threshold);
+      setVisible(getScrollTarget() !== null);
     }
     updateVisibility();
+    // Discovery can move the toolbar without a scroll. Read after the header's resize observer updates its height.
+    let frame = 0;
+    function scheduleUpdate(): void {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(updateVisibility);
+    }
+    const observer = new ResizeObserver(scheduleUpdate);
+    observer.observe(document.body);
     window.addEventListener("scroll", updateVisibility, { passive: true });
-    window.addEventListener("resize", updateVisibility, { passive: true });
+    window.addEventListener("resize", scheduleUpdate, { passive: true });
     return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
       window.removeEventListener("scroll", updateVisibility);
-      window.removeEventListener("resize", updateVisibility);
+      window.removeEventListener("resize", scheduleUpdate);
     };
-  }, []);
+  }, [getScrollTarget]);
 
   if (!visible) return null;
 
   function scrollToToolbar(): void {
-    const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    const behavior: ScrollBehavior = prefersReducedMotion ? "auto" : "smooth";
-    const toolbar = toolbarRef.current;
-    if (toolbar) {
-      const headerHeight =
-        Number.parseFloat(getComputedStyle(toolbar).getPropertyValue("--header-height")) ||
-        document.querySelector<HTMLElement>(".workshop-header")?.getBoundingClientRect().height ||
-        0;
-      const top = Math.max(0, window.scrollY + toolbar.getBoundingClientRect().top - headerHeight - 12);
-      window.scrollTo({ top, behavior });
+    const top = getScrollTarget();
+    if (top === null) {
+      setVisible(false);
       return;
     }
-    window.scrollTo({ top: 0, behavior });
+    const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const behavior: ScrollBehavior = prefersReducedMotion ? "auto" : "smooth";
+    window.scrollTo({ top, behavior });
   }
 
   return (
@@ -418,7 +446,11 @@ export function WorkshopCatalogue({
         </div>
       ) : null}
 
-      <div className={`grid catalogue-grid${layout === "list" ? " catalogue-list" : ""}`} aria-busy={listLoading}>
+      <div
+        className={`grid catalogue-grid${layout === "list" ? " catalogue-list" : ""}`}
+        aria-busy={listLoading}
+        onFocusCapture={revealCardFocus}
+      >
         {listLoading ? (
           <CatalogueSkeletonCards layout={layout} count={layout === "list" ? 6 : 8} />
         ) : (

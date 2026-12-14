@@ -2,19 +2,19 @@ import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 
 export function WorkshopFaqDialog({
-  open,
+  onCloseAutoFocus,
   onOpenChange,
   communityInviteUrl,
   onOpenPolicy,
 }: {
-  open: boolean;
+  onCloseAutoFocus: (event: Event) => void;
   onOpenChange: (open: boolean) => void;
   communityInviteUrl: string;
-  onOpenPolicy: () => void;
+  onOpenPolicy: (opener: HTMLButtonElement) => void;
 }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="faq-dialog mobile-sheet max-w-[600px]">
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent className="faq-dialog mobile-sheet max-w-[600px]" onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>使用帮助与常见问题</DialogTitle>
           <DialogDescription>关于账号验证、模组安装机制、反馈渠道与工坊规范的简要说明</DialogDescription>
@@ -114,14 +114,7 @@ export function WorkshopFaqDialog({
         </div>
 
         <div className="faq-dialog-footer">
-          <button
-            type="button"
-            className="faq-policy-link"
-            onClick={() => {
-              onOpenChange(false);
-              onOpenPolicy();
-            }}
-          >
+          <button type="button" className="faq-policy-link" onClick={(event) => onOpenPolicy(event.currentTarget)}>
             查看《创意工坊使用政策》全文
           </button>
           <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>

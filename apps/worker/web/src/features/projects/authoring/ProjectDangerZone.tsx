@@ -1,11 +1,24 @@
 import { useState } from "react";
-import { type AuthorProject, api, formatUserError } from "../../../api";
+import { ApiError, type AuthorProject, api, formatUserError } from "../../../api";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
+
+export type VisibilityRecovery = {
+  stale: boolean;
+  invalidate: () => void;
+  reload: () => Promise<boolean>;
+};
+
+function focusVisibilityError(element: HTMLDivElement | null) {
+  element?.focus();
+}
 
 export function ProjectDangerZone({
   canAuthor = true,
   entry,
   rowVersion,
+  visibilityRecovery,
+  visibilityOpen,
+  setVisibilityOpen,
   busy,
   setBusy,
   onRowVersionChange,
@@ -16,6 +29,9 @@ export function ProjectDangerZone({
   canAuthor?: boolean;
   entry: AuthorProject;
   rowVersion: number;
+  visibilityRecovery: VisibilityRecovery;
+  visibilityOpen: boolean;
+  setVisibilityOpen: (open: boolean) => void;
   busy: boolean;
   setBusy: (busy: boolean) => void;
   onRowVersionChange: (version: number) => void;
@@ -23,7 +39,7 @@ export function ProjectDangerZone({
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
-  const [visibilityOpen, setVisibilityOpen] = useState(false);
+  const [visibilityError, setVisibilityError] = useState<{ message: string; retryable: boolean } | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmTitle, setConfirmTitle] = useState("");
@@ -54,17 +70,46 @@ export function ProjectDangerZone({
     }
   }
 
+  const stale = visibilityRecovery.stale;
+  const message =
+    visibilityError?.message ?? (stale ? `本次${isPublic ? "隐藏" : "公开"}未生效，请先刷新项目。` : null);
+  const blocked = Boolean(visibilityError && !visibilityError.retryable && !stale);
+
+  function closeVisibility() {
+    setVisibilityError(null);
+    setVisibilityOpen(false);
+  }
+
   async function toggleVisibility(): Promise<void> {
-    if (busy) return;
+    if (busy || !canAuthor || !hasPublished || blocked) return;
     setBusy(true);
+    setVisibilityError(null);
     try {
+      if (stale) {
+        if (await visibilityRecovery.reload()) {
+          closeVisibility();
+          onNotice("项目已刷新，请重新核对版本和公开状态。");
+        }
+        return;
+      }
       const result = await api.setVisibility(entry.project.id, rowVersion, nextVisibility);
       onRowVersionChange(result.rowVersion);
-      setVisibilityOpen(false);
-      onNotice(nextVisibility === "private" ? "已设为仅自己可见（已从公开列表隐藏）。" : "已恢复公开展示。");
+      closeVisibility();
+      onNotice(nextVisibility === "private" ? "已设为仅自己可见（已从公开列表隐藏）。" : "已公开展示。");
       await onRefresh();
     } catch (reason) {
-      onError(formatUserError(reason));
+      if (stale) {
+        setVisibilityError({ message: `刷新失败。${formatUserError(reason)}`, retryable: true });
+      } else if (reason instanceof ApiError && (reason.status === 412 || reason.code === "precondition_failed")) {
+        visibilityRecovery.invalidate();
+      } else {
+        // A 409 on this endpoint means public image cleanup is still pending.
+        const retryable =
+          reason instanceof TypeError ||
+          (reason instanceof ApiError &&
+            (reason.status >= 500 || reason.status === 408 || reason.status === 409 || reason.status === 429));
+        setVisibilityError({ message: formatUserError(reason), retryable });
+      }
     } finally {
       setBusy(false);
     }
@@ -97,13 +142,13 @@ export function ProjectDangerZone({
               {hasPublished
                 ? isPublic
                   ? "只想暂时隐藏作品或暂停公开下载时，设为「仅自己可见」即可，无需删除项目；随时可以恢复公开。"
-                  : "此项目已有通过审核的发布版本，当前处于隐藏状态，可随时恢复公开展示。"
+                  : "作品尚未公开。公开后，读者可以查看和下载已通过审核的版本。"
                 : "此项目尚未发布，当前仅你自己可见。审核通过后，可在这里管理公开展示。"}
             </p>
           </div>
           {hasPublished && canAuthor ? (
             <button type="button" disabled={busy} onClick={() => setVisibilityOpen(true)}>
-              {isPublic ? "设为仅自己可见" : "恢复公开展示"}
+              {stale ? "刷新项目" : isPublic ? "设为仅自己可见" : "公开展示"}
             </button>
           ) : null}
         </div>
@@ -154,18 +199,29 @@ export function ProjectDangerZone({
       </div>
 
       <ConfirmDialog
-        open={visibilityOpen}
-        title={isPublic ? "设为仅自己可见" : "恢复公开展示"}
+        open={visibilityOpen && canAuthor && hasPublished}
+        title={stale ? "项目已更新" : isPublic ? "设为仅自己可见" : "公开展示"}
         description={
-          isPublic
-            ? `确定将《${entry.project.title}》设为仅自己可见吗？设置后公开列表与合集将暂时隐藏此作品，草稿与历史版本均完整保留。`
-            : `确定恢复公开展示《${entry.project.title}》吗？`
+          stale
+            ? "刷新后请重新核对版本和公开状态。刷新不会更改可见性。"
+            : isPublic
+              ? `确定将《${entry.project.title}》设为仅自己可见吗？设置后公开列表与合集将暂时隐藏此作品，草稿与历史版本均完整保留。`
+              : `确定公开展示《${entry.project.title}》吗？公开后，读者可以查看和下载已通过审核的版本。`
         }
-        confirmLabel={isPublic ? "确认隐藏" : "确认公开"}
+        confirmLabel={
+          stale ? "刷新项目" : `${visibilityError?.retryable ? "重试" : "确认"}${isPublic ? "隐藏" : "公开"}`
+        }
+        confirmDisabled={blocked}
         busy={busy}
         onConfirm={() => void toggleVisibility()}
-        onCancel={() => setVisibilityOpen(false)}
-      />
+        onCancel={closeVisibility}
+      >
+        {message ? (
+          <div key={message} className="visibility-error" role="alert" tabIndex={-1} ref={focusVisibilityError}>
+            {message}
+          </div>
+        ) : null}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={archiveOpen}

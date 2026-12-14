@@ -1,3 +1,4 @@
+import { Activity, useRef } from "react";
 import { InstallDialog } from "../features/installed/InstallDialog";
 import { InstallInstanceChoice } from "../features/installed/InstallInstanceChoice";
 import type { useHostConnection } from "../features/installed/useHostConnection";
@@ -60,14 +61,35 @@ export function WorkshopGlobalDialogs({
   instanceOperation: ReturnType<typeof useHostConnection>["instanceOperation"];
   installedItems: ReturnType<typeof useInstalledProjects>["installedItems"];
 }) {
+  const faqPolicyLink = useRef<HTMLButtonElement>(null);
+
+  function focusHelpButton() {
+    document.querySelector<HTMLButtonElement>(".header-help-button")?.focus({ preventScroll: true });
+  }
+
   return (
     <>
       <PolicyGateDialog
         open={policyDialogOpen}
-        onOpenChange={setPolicyDialogOpen}
+        onOpenChange={(open) => {
+          setPolicyDialogOpen(open);
+          if (!open) setFaqOpen(false);
+        }}
+        onBack={faqOpen ? () => setPolicyDialogOpen(false) : undefined}
+        onCloseAutoFocus={(event) => {
+          const link = faqPolicyLink.current;
+          if (!link) return;
+          event.preventDefault();
+          faqPolicyLink.current = null;
+          if (link.isConnected) link.focus({ preventScroll: true });
+          else focusHelpButton();
+        }}
         pendingUser={pendingPolicyUser}
         policyState={policyState}
-        onCompleted={completePolicy}
+        onCompleted={(policy) => {
+          setFaqOpen(false);
+          completePolicy(policy);
+        }}
         onLogout={logout}
       />
 
@@ -77,12 +99,23 @@ export function WorkshopGlobalDialogs({
         onClose={() => setDiscordPrompt(null)}
       />
 
-      <WorkshopFaqDialog
-        open={faqOpen}
-        onOpenChange={setFaqOpen}
-        communityInviteUrl={communityInviteUrl}
-        onOpenPolicy={() => setPolicyDialogOpen(true)}
-      />
+      {/* Preserve expanded answers and scroll without keeping a second focus trap active. */}
+      {faqOpen ? (
+        <Activity mode={policyDialogOpen ? "hidden" : "visible"}>
+          <WorkshopFaqDialog
+            onOpenChange={setFaqOpen}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              if (!faqPolicyLink.current) focusHelpButton();
+            }}
+            communityInviteUrl={communityInviteUrl}
+            onOpenPolicy={(opener) => {
+              faqPolicyLink.current = opener;
+              setPolicyDialogOpen(true);
+            }}
+          />
+        </Activity>
+      ) : null}
 
       {me && installTarget && bridge ? (
         <InstallDialog

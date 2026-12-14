@@ -344,6 +344,26 @@ async function checkTaxonomyFilters(ctx) {
   });
 }
 
+async function checkFaqPolicyReturn(page) {
+  const help = page.getByRole("button", { name: /常见问题/ });
+  await help.click();
+  const faq = page.getByRole("dialog", { name: /常见问题/ });
+  const question = faq.locator("details").last();
+  if (!(await question.evaluate((item) => item.open))) await question.locator("summary").click();
+  const policyLink = faq.getByRole("button", { name: /政策.*全文/ });
+  const policy = page.getByRole("dialog", { name: /使用政策/ });
+  await policyLink.click();
+  await policy.getByRole("button", { name: "返回", exact: true }).click();
+  await policyLink.and(page.locator(":focus")).waitFor();
+  assert(await question.evaluate((item) => item.open), "returning from the policy preserves the expanded FAQ");
+  await policyLink.press("Enter");
+  await policy.waitFor();
+  await page.keyboard.press("Escape");
+  await policyLink.and(page.locator(":focus")).waitFor();
+  await page.keyboard.press("Escape");
+  await help.and(page.locator(":focus")).waitFor();
+}
+
 async function checkMobileBrowseAndDetail(ctx) {
   const { base, browser, observePage, screenshot, check } = ctx;
 
@@ -355,6 +375,7 @@ async function checkMobileBrowseAndDetail(ctx) {
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
     await page.locator(".card").first().waitFor({ state: "visible", timeout: 10_000 });
     await screenshot(page, "browse-mobile");
+    await checkFaqPolicyReturn(page);
     const search = page.getByRole("searchbox", { name: "搜索" });
     const term = "群岛纪行与灯塔日志".repeat(10);
     await search.fill(term);
