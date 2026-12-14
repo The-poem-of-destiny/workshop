@@ -380,9 +380,16 @@ async function checkDetailInteractions(ctx, state) {
     const page = await context.newPage();
     await observePage(page);
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
-    await page.locator(".card", { hasText: "E2E Project" }).first().locator(".card-title").click();
-    await page.locator(".detail").waitFor({ state: "visible" });
-    const subscribe = page.locator(".detail").getByRole("button", { name: /订阅/ });
+    const card = page.locator(".card", { hasText: "E2E Project" }).first();
+    const opener = card.locator(".card-title");
+    await opener.press("Enter");
+    const detail = page.getByRole("dialog", { name: "E2E Project", exact: true });
+    await detail.locator(":focus").waitFor();
+    for (const key of ["Shift+Tab", "Tab"]) {
+      await page.keyboard.press(key);
+      assert(await detail.locator(":focus").isVisible(), `project detail keeps focus on ${key}`);
+    }
+    const subscribe = detail.getByRole("button", { name: /订阅/ });
     await page.waitForFunction(() => {
       const button = [...document.querySelectorAll(".detail button")].find((element) =>
         element.textContent?.includes("订阅"),
@@ -398,8 +405,8 @@ async function checkDetailInteractions(ctx, state) {
     await page.locator(".detail").getByRole("button", { name: "已点赞", exact: true, pressed: true }).waitFor();
     await page.locator(".detail").getByRole("button", { name: "已点赞", exact: true, pressed: true }).click();
     await like.waitFor();
-    const preview = page.locator(".preview-section");
-    await preview.getByRole("button", { name: "打开内容预览窗口" }).click();
+    const previewOpener = detail.getByRole("button", { name: "打开内容预览窗口" });
+    await previewOpener.click();
     const previewModal = page.locator(".preview-modal");
     await previewModal.waitFor({ state: "visible" });
     await previewModal.getByText("按插入位置与顺序排列", { exact: true }).waitFor();
@@ -409,8 +416,9 @@ async function checkDetailInteractions(ctx, state) {
     await previewModal.getByRole("listbox").getByRole("option").first().waitFor();
     await page.keyboard.press("Escape");
     await previewModal.waitFor({ state: "hidden" });
+    await previewOpener.and(page.locator(":focus")).waitFor();
     await page.keyboard.press("Escape");
-    const card = page.locator(".card", { hasText: "E2E Project" }).first();
+    await opener.and(page.locator(":focus")).waitFor();
     const bookmark = card.getByTitle("已订阅", { exact: true });
     await bookmark.waitFor({ state: "visible" });
     const nav = page.getByRole("navigation", { name: "个人导航" });
