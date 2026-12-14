@@ -24,7 +24,7 @@ interface DraftSubmissionOptions {
   setCoverNonce: Dispatch<SetStateAction<number>>;
   setHistoryNonce: Dispatch<SetStateAction<number>>;
   setSubmittedVersionId: Dispatch<SetStateAction<string | null>>;
-  setConfirm: Dispatch<SetStateAction<null | { kind: "warn" | "block" | "missing" }>>;
+  setConfirm: Dispatch<SetStateAction<null | { kind: "warn" | "block" | "missing" | "pass" }>>;
   pendingWithdraw: AuthorSubmission | null;
   setPendingWithdraw: Dispatch<SetStateAction<AuthorSubmission | null>>;
   onRefresh: () => Promise<void>;
@@ -243,7 +243,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     if (!check) setConfirm({ kind: "missing" });
     else if (check.gate === "block") setConfirm({ kind: "block" });
     else if (check.gate === "warn" || check.warnings.length > 0) setConfirm({ kind: "warn" });
-    else void sendSubmission();
+    else setConfirm({ kind: "pass" });
   }
 
   return { ...uploads, createFirstVersion, sendSubmission, confirmWithdrawSubmission, submit };

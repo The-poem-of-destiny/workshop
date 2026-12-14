@@ -128,7 +128,11 @@ function WorldbookPickerCard({
               ×
             </button>
           </div>
-          {worldbookUploaded ? <p className="asset-uploaded">已上传到当前版本。</p> : null}
+          {worldbookUploaded ? (
+            <p className="asset-uploaded">已上传到当前版本。</p>
+          ) : (
+            <p className="field-hint">仅在本地预览，尚未上传。</p>
+          )}
           {worldbook.entries.length === 0 ? (
             <p className="asset-error" role="alert">
               没有识别到条目，请检查 JSON 结构。
@@ -137,14 +141,15 @@ function WorldbookPickerCard({
             <>
               <div className="worldbook-format-summary">
                 <p className="field-hint">
-                  <strong>条目名称格式化预览</strong>（随标题与主要分类实时联动）：共 {formattedEntries.length} 条 ·{" "}
-                  {changedCount} 条将自动格式化 · {formattedEntries.length - changedCount} 条已符合规范
+                  <strong>名称预览</strong> · {changedCount} 条将自动格式化 · {formattedEntries.length - changedCount}{" "}
+                  条已符合规范
                 </p>
-                <p className="field-hint">
+                <details className="field-hint">
+                  <summary>条目如何分组？</summary>
                   安装到角色卡后将在「创意工坊」独立 Tab 的对应分类下按 [组名]
                   分组开关；若想拆分为多个独立开关或指定子分类，可在原文件中按 <code>[DLC][类别][子组名]描述</code>{" "}
                   命名（<code>[命定系统]</code> 核心条目不会套用 <code>[DLC]</code>）。
-                </p>
+                </details>
                 {metadataUnsaved ? (
                   <p className="worldbook-format-unsaved">
                     当前表单中的标题或主要分类尚未保存；上传或点击「保存草稿资料」后，服务端将按已保存的标题与主要分类同步写入最终条目名。
@@ -186,14 +191,14 @@ function WorldbookPickerCard({
             </>
           )}
         </div>
-      ) : (
-        <p className="asset-empty">还没有选择世界书。</p>
-      )}
-      <div className="asset-actions">
-        <button type="button" onClick={onUploadWorldbook} disabled={busy || !worldbook}>
-          {worldbookUploaded ? "重新上传世界书" : "上传世界书"}
-        </button>
-      </div>
+      ) : null}
+      {worldbook && !worldbookUploaded ? (
+        <div className="asset-actions">
+          <button type="button" onClick={onUploadWorldbook} disabled={busy}>
+            上传所选世界书
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -259,7 +264,11 @@ function RegexPickerCard({
             合计 {regexCount} 条正则
             {regexAssets.length > 1 ? `；上传时会合并成一份 JSON 数组。` : "。"}
           </p>
-          {regexUploaded ? <p className="asset-uploaded">已上传到当前版本。</p> : null}
+          {regexUploaded ? (
+            <p className="asset-uploaded">已上传到当前版本。</p>
+          ) : (
+            <p className="field-hint">仅在本地预览，尚未上传。</p>
+          )}
           {regexAssets.map((asset) => (
             <details className="asset-regex-file" key={`file-${fileKey(asset.file)}`}>
               <summary>
@@ -280,14 +289,14 @@ function RegexPickerCard({
             </details>
           ))}
         </div>
-      ) : (
-        <p className="asset-empty">还没有选择正则文件。</p>
-      )}
-      <div className="asset-actions">
-        <button type="button" onClick={onUploadRegex} disabled={busy || regexAssets.length === 0}>
-          {regexUploaded ? "重新上传正则" : "上传正则"}
-        </button>
-      </div>
+      ) : null}
+      {regexAssets.length > 0 && !regexUploaded ? (
+        <div className="asset-actions">
+          <button type="button" onClick={onUploadRegex} disabled={busy}>
+            上传所选正则
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -347,7 +356,11 @@ function StartPickerCard({
           <p className="field-hint">
             保存后包名：<strong>{startAsset.packName}</strong> · 适配参考 {startAsset.officialContentVersion}
           </p>
-          {startUploaded ? <p className="asset-uploaded">已上传到当前版本。</p> : null}
+          {startUploaded ? (
+            <p className="asset-uploaded">已上传到当前版本。</p>
+          ) : (
+            <p className="field-hint">仅在本地预览，尚未上传。</p>
+          )}
           <ul className="asset-entry-list">
             {startAsset.entries.map((entry) => (
               <li className="asset-entry" key={entry.key}>
@@ -365,14 +378,14 @@ function StartPickerCard({
             ))}
           </ul>
         </div>
-      ) : (
-        <p className="asset-empty">还没有选择开局设定包。</p>
-      )}
-      <div className="asset-actions">
-        <button type="button" onClick={onUploadStart} disabled={busy || !startAsset}>
-          {startUploaded ? "重新上传开局设定" : "上传开局设定"}
-        </button>
-      </div>
+      ) : null}
+      {startAsset && !startUploaded ? (
+        <div className="asset-actions">
+          <button type="button" onClick={onUploadStart} disabled={busy}>
+            上传所选开局设定
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -427,10 +440,7 @@ export function AssetPicker({
 }) {
   return (
     <section className="asset-picker">
-      <p className="field-hint">
-        至少上传一份有效的世界书、正则或开局设定 JSON（世界书条目会自动规范为 <code>[工坊][DLC][分类][组名]</code>{" "}
-        格式，开局设定包名会自动添加 <code>[工坊]</code> 前缀，选择文件后可先预览格式化结果并执行本地预检）。
-      </p>
+      <p className="field-hint">选择新文件只会预览。上传后将替换当前版本中同类文件，不影响其他类型。</p>
       <div className="asset-grid">
         <WorldbookPickerCard
           worldbook={worldbook}

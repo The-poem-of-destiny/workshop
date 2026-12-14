@@ -175,6 +175,9 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   );
   assert((await editor.locator(".tag-chip").count()) === 19, "saved ordinary tags survive a full reload");
 
+  const review = editor.getByRole("button", { name: "核对送审", exact: true });
+  await editor.getByRole("button", { name: "选择内容文件", exact: true }).waitFor();
+  assert((await review.count()) === 0, "an empty draft cannot start submission");
   await checkImageReplacement(page, editor);
   await editor.locator("#worldbook-file").setInputFiles({
     name: "e2e-book.json",
@@ -185,6 +188,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
     .getByText("[工坊][DLC][玩法机制][E2E Taxonomy Draft]测试世界书条目")
     .first()
     .waitFor({ state: "visible" });
+  assert((await review.count()) === 0, "a selected local file is not saved content");
   const [uploadWbRes] = await Promise.all([
     page.waitForResponse((res) => res.url().endsWith("/files/worldbook") && res.request().method() === "PUT"),
     editor.getByRole("button", { name: "上传世界书", exact: true }).click(),
@@ -195,6 +199,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
     .getByText("[工坊][DLC][玩法机制][E2E Taxonomy Draft]测试世界书条目")
     .waitFor({ state: "visible" });
 
+  await review.waitFor();
   await editor.getByRole("textbox", { name: "标题", exact: true }).fill("E2E 联动[新]");
   await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("世界与事件");
   await editor.getByText("[工坊][DLC][世界与事件][E2E 联动【新】]测试世界书条目").first().waitFor({ state: "visible" });
@@ -299,13 +304,14 @@ export async function runAuthorReviseRejectedCheck(ctx, state) {
     ]);
     assert(uploadResponse.ok(), `revision upload ${uploadResponse.status()}: ${await uploadResponse.text()}`);
     await fileInputReady();
+    await page.getByRole("button", { name: "核对送审", exact: true }).click();
     const [submitResponse] = await Promise.all([
       page.waitForResponse((response) => {
         const url = new URL(response.url());
         return /\/submit$/.test(url.pathname) && response.request().method() === "POST";
       }),
       page
-        .getByRole("dialog", { name: "E2E Pending · 编辑项目", exact: true })
+        .getByRole("dialog", { name: "确认提交审核", exact: true })
         .getByRole("button", { name: "提交审核", exact: true })
         .click(),
     ]);
@@ -552,9 +558,10 @@ export async function runStartPackCheck(ctx) {
     assert(uploadStartRes.status() === 200, `start upload ${uploadStartRes.status()}`);
     await editor.getByText("已上传到当前版本。").waitFor({ state: "visible" });
 
+    await editor.getByRole("button", { name: "核对送审", exact: true }).click();
     const [submitStartRes] = await Promise.all([
       page.waitForResponse((res) => res.url().endsWith("/submit") && res.request().method() === "POST"),
-      editor.getByRole("button", { name: "提交审核", exact: true }).click(),
+      page.getByRole("button", { name: "提交审核", exact: true }).click(),
     ]);
     assert(submitStartRes.status() === 201, `start submit ${submitStartRes.status()}`);
 

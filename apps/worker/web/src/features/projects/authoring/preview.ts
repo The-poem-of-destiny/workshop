@@ -150,7 +150,7 @@ function parseWorldbookText(text: string, rawNames?: readonly string[]): ParseRe
     return { ok: false, error: `不是有效的 JSON：${message}` };
   }
   const values = worldbookEntryValues(root);
-  if (!values) return { ok: false, error: "缺少 entries 数组或对象，无法识别世界书条目。" };
+  if (!values || values.length === 0) return { ok: false, error: "没有可上传的世界书条目，请检查文件。" };
   return { ok: true, value: values.map((entry, index) => normalizeWorldbookEntry(entry, index, rawNames?.[index])) };
 }
 
@@ -163,7 +163,7 @@ function parseRegexText(text: string): ParseResult<{ raw: unknown[]; entries: Re
     return { ok: false, error: `不是有效的 JSON：${message}` };
   }
   const raw = Array.isArray(root) ? root : asRecord(root) ? [root] : null;
-  if (!raw) return { ok: false, error: "正则 JSON 必须是对象或对象数组。" };
+  if (!raw || raw.length === 0) return { ok: false, error: "正则 JSON 必须是对象或非空对象数组。" };
   return { ok: true, value: { raw, entries: raw.map((entry, index) => normalizeRegexEntry(entry, index)) } };
 }
 

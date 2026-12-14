@@ -1,5 +1,6 @@
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 import { keyedItems } from "../../../lib/keyedItems";
+import type { useSavedEntries } from "./CurrentVersionEntries";
 import type { LocalCheck } from "./checker";
 
 export function ProjectSubmissionReview({
@@ -9,7 +10,14 @@ export function ProjectSubmissionReview({
   saveDisabled,
   metadataDirty,
   metadataInvalid = false,
-  hasPendingFiles,
+  inventory,
+  projectTitle,
+  checking,
+  pendingUpload,
+  pendingImages,
+  fileError,
+  onChoose,
+  onImages,
   frozen,
   hasWorkingVersion,
   submitNotice,
@@ -27,11 +35,18 @@ export function ProjectSubmissionReview({
   saveDisabled: boolean;
   metadataDirty: boolean;
   metadataInvalid?: boolean;
-  hasPendingFiles: boolean;
+  inventory: ReturnType<typeof useSavedEntries>;
+  projectTitle: string;
+  checking: boolean;
+  pendingUpload: { label: string; run: () => Promise<void> } | null;
+  pendingImages: boolean;
+  fileError: boolean;
+  onChoose: () => void;
+  onImages: () => void;
   frozen: boolean;
   hasWorkingVersion: boolean;
   submitNotice: string | null;
-  confirm: { kind: "warn" | "block" | "missing" } | null;
+  confirm: { kind: "warn" | "block" | "missing" | "pass" } | null;
   onSave: () => void;
   onCreateFirstVersion: () => void;
   onNewVersion?: () => void;
@@ -39,39 +54,72 @@ export function ProjectSubmissionReview({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
-  const statusSummary = frozen
-    ? onNewVersion
-      ? "当前版本已冻结 · 点击「新建版本」继续修改"
-      : "当前版本已冻结（继续修改请点击上方「新建版本」）"
-    : metadataInvalid
-      ? "卡片简介或更新日志超出字数上限，请精简后再保存"
-      : hasPendingFiles
-        ? "有已选择但尚未上传的文件，请先在对应区域点击「上传」"
-        : metadataDirty
-          ? "资料有未保存的修改，请先点击「保存草稿资料」"
+  const saved = inventory.entries.length;
+  function nextAction() {
+    if (frozen) return { status: "当前版本已冻结", tone: "is-frozen", label: "新建版本", run: onNewVersion };
+    if (!hasWorkingVersion)
+      return { status: "请先创建版本，再添加内容", tone: "is-dirty", label: "创建首个版本", run: onCreateFirstVersion };
+    if (metadataInvalid)
+      return {
+        status: "卡片简介或更新日志超出字数上限，请精简后再保存",
+        tone: "is-error",
+        label: "保存草稿资料",
+        run: onSave,
+      };
+    if (checking) return { status: "正在检查文件…", tone: "is-dirty", label: "检查中", run: undefined };
+    if (metadataDirty) return { status: "资料已修改，请先保存", tone: "is-dirty", label: "保存草稿资料", run: onSave };
+    if (pendingUpload)
+      return {
+        status: `${pendingUpload.label}已选择，尚未上传`,
+        tone: "is-dirty",
+        label: `上传${pendingUpload.label}`,
+        run: pendingUpload.run,
+      };
+    if (pendingImages)
+      return { status: "图片尚未上传，请上传或取消选择", tone: "is-dirty", label: "查看待传图片", run: onImages };
+    if (inventory.loading) return { status: "正在读取已保存内容…", tone: "is-frozen", label: "读取中", run: undefined };
+    if (inventory.error)
+      return { status: "未能读取已保存内容", tone: "is-error", label: "重新读取", run: inventory.refresh };
+    if (!saved)
+      return {
+        status: fileError ? "文件未能读取，请重新选择" : "还没有内容，至少上传一种文件",
+        tone: fileError ? "is-error" : "is-dirty",
+        label: "选择内容文件",
+        run: onChoose,
+      };
+    if (fileError)
+      return {
+        status: `新文件读取失败 · 仅送审已保存的 ${saved} 条`,
+        tone: "is-error",
+        label: "核对送审",
+        run: onSubmit,
+      };
+    const summary =
+      check?.gate === "block"
+        ? `预检发现 ${check.counts.high} 个需处理项`
+        : check?.gate === "warn"
+          ? `预检有 ${check.warnings.length} 条提示`
           : check
-            ? check.gate === "pass"
-              ? "草稿已就绪 · 本地预检通过"
-              : check.gate === "warn"
-                ? `本地预检有 ${check.warnings.length} 条提示`
-                : `本地预检发现 ${check.counts.high} 个需处理项`
-            : "草稿已保存 · 可直接提交审核";
-
-  const dotClass = frozen
-    ? " is-frozen"
-    : metadataInvalid
-      ? " is-error"
-      : hasPendingFiles || metadataDirty
-        ? " is-dirty"
-        : " is-ready";
+            ? "所选文件预检通过"
+            : "无需重复上传";
+    return {
+      status: `已保存 ${saved} 条 · ${summary}`,
+      tone: check?.gate === "block" ? "is-error" : check?.gate === "warn" ? "is-dirty" : "is-ready",
+      label: "核对送审",
+      run: onSubmit,
+    };
+  }
+  const step = nextAction();
+  const canSubmit = step.run === onSubmit && !disabled;
+  const status = busy ? "正在处理…" : step.status;
 
   return (
     <>
       <footer className="editor-sticky-footer">
         <div className="editor-footer-status" role="status">
-          <span className={`editor-status-dot${dotClass}`} aria-hidden="true" />
+          <span className={`editor-status-dot ${step.tone}`} aria-hidden="true" />
           <div className="editor-footer-copy">
-            <span className={metadataInvalid ? "editor-footer-error-text" : undefined}>{statusSummary}</span>
+            <span className={metadataInvalid ? "editor-footer-error-text" : undefined}>{status}</span>
             {submitNotice ? (
               <p className="asset-error" role="alert">
                 {submitNotice}
@@ -80,30 +128,21 @@ export function ProjectSubmissionReview({
           </div>
         </div>
         <div className="editor-footer-actions">
-          {!hasWorkingVersion ? (
-            <button type="button" onClick={onCreateFirstVersion} disabled={busy}>
-              创建首个版本
+          {!frozen && hasWorkingVersion && step.run !== onSave ? (
+            <button type="button" onClick={onSave} disabled={saveDisabled}>
+              保存草稿资料
             </button>
           ) : null}
-          {frozen && onNewVersion ? (
-            <button type="button" className="workspace-primary" onClick={onNewVersion} disabled={busy}>
-              新建版本
+          {step.run ? (
+            <button
+              type="button"
+              className="primary"
+              onClick={step.run}
+              disabled={busy || (step.run === onSave && saveDisabled) || (step.run === onSubmit && !canSubmit)}
+            >
+              {step.label}
             </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className={metadataDirty ? "workspace-primary" : undefined}
-                onClick={onSave}
-                disabled={saveDisabled}
-              >
-                保存草稿资料
-              </button>
-              <button type="button" className="primary" onClick={onSubmit} disabled={disabled}>
-                提交审核
-              </button>
-            </>
-          )}
+          ) : null}
         </div>
       </footer>
 
@@ -121,13 +160,20 @@ export function ProjectSubmissionReview({
             ? "建议先按检查报告修改后再提交；若确有特殊原因，也可继续提交由审核员人工复核。"
             : confirm?.kind === "warn"
               ? "以下提示不会阻止提交，确认无误后即可送审："
-              : "本次未重新选择文件执行本地预检，提交后将由服务器与审核员复核。"
+              : confirm?.kind === "pass"
+                ? "所选文件已通过本地预检。提交后当前版本将冻结，修改需新建版本。"
+                : "本次未重新选择文件执行本地预检，提交后将由服务器与审核员复核。"
         }
-        confirmLabel={confirm?.kind === "warn" ? "确认并提交" : "继续提交"}
+        confirmLabel={confirm?.kind === "warn" ? "确认并提交" : confirm?.kind === "block" ? "继续提交" : "提交审核"}
+        confirmDisabled={!canSubmit}
         busy={busy}
         onConfirm={onConfirm}
         onCancel={onCancel}
       >
+        <p>
+          《{projectTitle}》 · 当前版本已保存 {saved} 条内容
+        </p>
+        {fileError ? <p className="asset-error">有文件读取失败，未上传的内容不会参与本次送审。</p> : null}
         {confirm?.kind === "warn" && check ? (
           check.warnings.length > 0 ? (
             <ul className="confirm-list">
