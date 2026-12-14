@@ -1,4 +1,4 @@
-import type { ExperienceNoteInput, PolicyAcceptanceInput } from "@workshop/contracts";
+import type { ExperienceNote, ExperienceNoteInput, PolicyAcceptanceInput } from "@workshop/contracts";
 import { listMyEditorialRecommendations } from "../storage/admin-recommendations.js";
 import { listAuthorProjects, listAuthorSubmissions } from "../storage/authoring.js";
 import * as experienceNotes from "../storage/experience-notes.js";
@@ -148,6 +148,7 @@ export type IdentityMeOperation =
       projectId: string;
       projectVersionId: string;
       input: ExperienceNoteInput | null | "invalid_json" | "invalid_note";
+      expectedDeleteNote?: ExperienceNote | null;
     }
   | { kind: "delete_unversioned_note"; projectId: string };
 
@@ -183,8 +184,13 @@ const READ_ONLY_ME_OPERATIONS = new Set<IdentityMeOperation["kind"]>([
 
 export async function identityMe(env: DataEnv, token: string, operation: IdentityMeOperation) {
   if (!token) return { ok: false as const, error: "unauthorized" as const };
+  const conditionalNote =
+    operation.kind === "experience_note" &&
+    (operation.expectedDeleteNote !== undefined ||
+      (typeof operation.input === "object" && operation.input?.expectedNote !== undefined));
   const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET, {
-    allowRenew: !READ_ONLY_ME_OPERATIONS.has(operation.kind),
+    // A rejected conditional write must not touch the session or the note.
+    allowRenew: !READ_ONLY_ME_OPERATIONS.has(operation.kind) && !conditionalNote,
   });
   if (!session) return { ok: false as const, error: "unauthorized" as const };
   if (operation.kind === "me") {
@@ -259,8 +265,9 @@ export async function identityMe(env: DataEnv, token: string, operation: Identit
             session.userId,
             operation.projectId,
             operation.projectVersionId,
+            operation.expectedDeleteNote,
           );
-      return saved ? { ok: true as const, data: null } : { ok: false as const, error: "not_found" as const };
+      return saved === "saved" ? { ok: true as const, data: null } : { ok: false as const, error: saved };
     }
     case "delete_unversioned_note": {
       const removed = await experienceNotes.deleteUnversionedNote(env.DB, session.userId, operation.projectId);

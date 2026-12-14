@@ -2,6 +2,7 @@ import {
   authorCollectionListResponseSchema,
   authorProjectListResponseSchema,
   authorSubmissionListResponseSchema,
+  deleteExperienceNoteInputSchema,
   experienceNoteInputSchema,
   experienceNotesResponseSchema,
   meResponseSchema,
@@ -180,24 +181,45 @@ meRoutes.put("/experience-notes/:id/versions/:versionId", async (c) => {
     if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     if (result.error === "policy_required") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
     if (result.error === "invalid_json") return jsonError(c, "bad_request", "Invalid JSON body");
-    if (result.error === "invalid_note" && !parsed.success)
-      return jsonError(c, "bad_request", "Invalid experience note", parsed.error.flatten());
+    if (result.error === "invalid_note" && !parsed.success) {
+      const validation = parsed.error.flatten();
+      return jsonError(
+        c,
+        "bad_request",
+        "Invalid experience note",
+        validation.fieldErrors.expectedNote ? undefined : validation,
+      );
+    }
+    if (result.error === "precondition_failed") return jsonError(c, "precondition_failed", "Experience note changed");
     return jsonError(c, "not_found", "Project version not found");
   }
   return c.body(null, 204);
 });
 
 meRoutes.delete("/experience-notes/:id/versions/:versionId", async (c) => {
+  let body: unknown = {};
+  let invalidJson = false;
+  try {
+    const raw = await c.req.text();
+    if (raw.length) body = JSON.parse(raw);
+  } catch {
+    invalidJson = true;
+  }
+  const parsed = deleteExperienceNoteInputSchema.safeParse(body);
   const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), {
     kind: "experience_note",
     projectId: c.req.param("id"),
     projectVersionId: c.req.param("versionId"),
-    input: null,
+    input: invalidJson ? "invalid_json" : parsed.success ? null : "invalid_note",
+    expectedDeleteNote: parsed.success ? parsed.data.expectedNote : undefined,
   });
   if (!result.ok) {
     if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
     if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     if (result.error === "policy_required") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
+    if (result.error === "invalid_json") return jsonError(c, "bad_request", "Invalid JSON body");
+    if (result.error === "invalid_note") return jsonError(c, "bad_request", "Invalid experience note");
+    if (result.error === "precondition_failed") return jsonError(c, "precondition_failed", "Experience note changed");
     return jsonError(c, "not_found", "Project version not found");
   }
   return c.body(null, 204);

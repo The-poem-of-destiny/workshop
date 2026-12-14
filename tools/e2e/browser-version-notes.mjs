@@ -1,5 +1,98 @@
 import { assert, tokens } from "./harness.mjs";
 
+async function checkConcurrentVersionNotes(ctx, desktop, projectId, versionId, previousComment) {
+  const { base, browser, observePage, screenshot } = ctx;
+  const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    await mobile.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.member);
+    const phone = await mobile.newPage();
+    await observePage(phone);
+    const phoneNotes = phone.getByRole("region", { name: "我的评分", exact: true });
+    const putPath = "/api/v1/me/experience-notes/" + projectId + "/versions/" + versionId;
+    const getPath = "/api/v1/me/experience-notes/" + projectId;
+    const match = (method, path) => (res) => res.request().method() === method && new URL(res.url()).pathname === path;
+    const waitForPhoneRead = () => phone.waitForResponse(match("GET", getPath));
+    const openPhone = async () => {
+      await phone.goto(base);
+      await phone.locator(".card", { hasText: "E2E Project" }).first().locator(".card-title").click();
+      await phoneNotes.getByRole("textbox", { name: "本版体验文字" }).waitFor();
+    };
+    const updatePhone = async (comment) => {
+      const textbox = phoneNotes.getByRole("textbox", { name: "本版体验文字" });
+      await phoneNotes.getByRole("button", { name: "3 星", exact: true }).click();
+      await textbox.fill(comment);
+      const [written, read] = await Promise.all([
+        phone.waitForResponse(match("PUT", putPath)),
+        waitForPhoneRead(),
+        phoneNotes.getByRole("button", { name: "保存评分", exact: true }).click(),
+      ]);
+      assert(written.status() === 204 && read.ok(), "other device writes a genuine change and reads from D1");
+      await phoneNotes.getByRole("combobox", { name: "查看版本评分" }).waitFor();
+    };
+
+    const notes = desktop.getByRole("region", { name: "我的评分", exact: true });
+    const text = notes.getByRole("textbox", { name: "本版体验文字" });
+    const save = notes.getByRole("button", { name: "保存评分", exact: true });
+    const remove = notes.getByRole("button", { name: "删除评分", exact: true });
+    const latest = notes.getByRole("region", { name: "最新评分", exact: true });
+    const adopt = notes.getByRole("button", { name: "采用最新评分", exact: true });
+    const readLatest = notes.getByRole("button", { name: "读取最新评分", exact: true });
+    let writes = 0;
+    const countWrites = (request) => {
+      if (new URL(request.url()).pathname === putPath && ["PUT", "DELETE"].includes(request.method())) writes++;
+    };
+    desktop.on("request", countWrites);
+    try {
+      await openPhone();
+      const firstUpdate = "New text from the phone";
+      await updatePhone(firstUpdate);
+      await notes.getByRole("button", { name: "4 星", exact: true }).click();
+      const [stalePut] = await Promise.all([desktop.waitForResponse(match("PUT", putPath)), save.click()]);
+      assert(stalePut.status() === 412, "an edit of stars only cannot replace a newer saved note");
+      await notes.getByRole("alert").waitFor();
+      assert((await text.inputValue()) === previousComment && (await save.isDisabled()), "retain and lock the draft");
+      await Promise.all([desktop.waitForResponse(match("GET", getPath)), readLatest.click()]);
+      await latest.getByText(firstUpdate, { exact: true }).waitFor();
+      assert((await text.inputValue()) === previousComment && writes === 1, "reading latest never applies the draft");
+      await screenshot(desktop, "version-note-stale-draft");
+      const declined = desktop.waitForEvent("dialog").then((dialog) => dialog.dismiss());
+      await adopt.click();
+      await declined;
+      assert(
+        (await text.inputValue()) === previousComment && (await save.isDisabled()),
+        "declining adoption keeps the draft",
+      );
+      const accepted = desktop.waitForEvent("dialog").then((dialog) => dialog.accept());
+      await adopt.click();
+      await accepted;
+      assert(
+        (await text.inputValue()) === firstUpdate && (await save.isDisabled()) && writes === 1,
+        "adopt without a PUT",
+      );
+
+      const secondUpdate = "Phone text after the desktop adopts";
+      await updatePhone(secondUpdate);
+      const [staleDelete] = await Promise.all([desktop.waitForResponse(match("DELETE", putPath)), remove.click()]);
+      assert(staleDelete.status() === 412, "a stale delete cannot remove a newer note");
+      await readLatest.waitFor();
+      await openPhone();
+      assert(
+        (await phoneNotes.getByRole("textbox", { name: "本版体验文字" }).inputValue()) === secondUpdate,
+        "authoritative readback still contains the second device's note",
+      );
+      await Promise.all([desktop.waitForResponse(match("GET", getPath)), readLatest.click()]);
+      await latest.getByText(secondUpdate, { exact: true }).waitFor();
+      await adopt.click();
+      assert((await text.inputValue()) === secondUpdate && writes === 2, "adoption never repeats the delete");
+      return secondUpdate;
+    } finally {
+      desktop.off("request", countWrites);
+    }
+  } finally {
+    await mobile.close();
+  }
+}
+
 export async function checkPrivateVersionNotes(ctx, state) {
   const { base, browser, observePage, api, screenshot, check } = ctx;
   const { project, experienceVersionId } = state;
@@ -114,6 +207,13 @@ export async function checkPrivateVersionNotes(ctx, state) {
     page.off("request", countWrites);
     assert(repeatedWrites === 0, "an unchanged save cannot send a stale write after refresh");
     await expectDraft(5, refreshedComment);
+    const latestComment = await checkConcurrentVersionNotes(
+      ctx,
+      page,
+      project.project.id,
+      experienceVersionId,
+      refreshedComment,
+    );
     await versions.selectOption(project.workingVersionId);
     assert((await text.inputValue()) === "Edited historical experience", "historical edit persists after reload");
     assert(
@@ -123,7 +223,7 @@ export async function checkPrivateVersionNotes(ctx, state) {
     await screenshot(page, "version-note-history");
     await mutate("删除评分", "DELETE", `/versions/${project.workingVersionId}`);
     await versions.locator("option").filter({ hasText: "已记备忘" }).waitFor({ state: "detached" });
-    assert((await text.inputValue()) === refreshedComment, "historical deletion leaves current note");
+    assert((await text.inputValue()) === latestComment, "historical deletion leaves current note");
     const retained = notes.getByRole("region", { name: "未标版本的旧备忘", exact: true });
     assert(
       (await retained.textContent()).includes("Retained old note without version evidence"),
