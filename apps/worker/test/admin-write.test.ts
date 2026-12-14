@@ -153,6 +153,22 @@ describe("admin writes", () => {
     expect((await request("/api/v1/admin/projects", "member-token")).status).toBe(403);
   });
 
+  it("treats project and author search text as literal substrings, not LIKE patterns", async () => {
+    await bindings.DB.exec("UPDATE users SET global_name = 'Team 100%', username = 'one_two' WHERE id = 'member'");
+    await bindings.DB.prepare("UPDATE project_versions SET description = ? WHERE id = 'r1'").bind("Art\\Drafts").run();
+    async function search(term: string) {
+      const response = await request("/api/v1/admin/projects?search=" + encodeURIComponent(term), "reviewer-token");
+      expect(response.status).toBe(200);
+      return response.json();
+    }
+
+    await expect(search("Pro_ect")).resolves.toMatchObject({ items: [] });
+    await expect(search("10%")).resolves.toMatchObject({ items: [] });
+    for (const term of ["roj", "art\\", "100%", "one_two"]) {
+      await expect(search(term)).resolves.toMatchObject({ items: [{ id: "p1" }] });
+    }
+  });
+
   it("upserts and moderates recommendations with accurate actor audit provenance", async () => {
     const put = await request("/api/v1/admin/recommendations/p1", "owner-token", {
       method: "PUT",
