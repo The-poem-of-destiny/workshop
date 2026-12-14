@@ -193,14 +193,19 @@ export function ProjectEditor({
     ) {
       return;
     }
+    // A deletion advances an existing local draft before the project list catches up.
+    const localRevision =
+      resetIdentity.current?.projectId === entry.project.id &&
+      resetIdentity.current.versionId !== null &&
+      workingVersionId === entry.workingVersionId;
     resetIdentity.current = { projectId: entry.project.id, versionId: entry.workingVersionId };
     resetAssets();
     clearCover();
     setForm(projectForm(entry.project, entry));
     setSavedForm(JSON.stringify(projectForm(entry.project, entry)));
     setWorkingVersionId(entry.workingVersionId);
-    scrollBodyRef.current?.scrollTo({ top: 0 });
-  }, [entry, clearCover, resetAssets]);
+    if (!localRevision) scrollBodyRef.current?.scrollTo({ top: 0 });
+  }, [entry, clearCover, resetAssets, workingVersionId]);
 
   useEffect(
     () => () => {

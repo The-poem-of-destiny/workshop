@@ -526,7 +526,14 @@ async function checkWithdrawalWithExistingDraft(page, editor) {
   await editor.locator("#worldbook-file").setInputFiles({
     name: "next-draft.json",
     mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify({ entries: [{ uid: 2, comment: "草稿条目", content: "正文" }] })),
+    buffer: Buffer.from(
+      JSON.stringify({
+        entries: [
+          { uid: 2, comment: "草稿条目", content: "正文" },
+          { uid: 3, comment: "保留条目", content: "正文" },
+        ],
+      }),
+    ),
   });
   await editor
     .getByText(/next-draft\.json/)
@@ -548,11 +555,18 @@ async function checkWithdrawalWithExistingDraft(page, editor) {
   ]);
   assert(replacement.ok(), "the pending file can still be uploaded without reselecting it");
   assert(replacement.url().endsWith(`/versions/${versionId}/files/worldbook`), "upload targets the existing draft");
-  await editor
-    .locator(".saved-entries-panel")
-    .getByText(/草稿条目/)
-    .first()
-    .waitFor();
+  const inventory = editor.getByRole("region", { name: "当前版本已保存条目" });
+  await inventory.getByRole("button", { name: /草稿条目/ }).click();
+  await button("确认删除条目").click();
+  const next = inventory.getByRole("button", { name: /保留条目/ });
+  await next.and(page.locator(":focus")).waitFor();
+  assert(
+    await next.evaluate((el) => {
+      const { left, top, width, height } = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    }),
+    "deleting a saved draft entry keeps the next action visible and focused",
+  );
 }
 
 export async function runWithdrawAndDeleteCheck(ctx) {

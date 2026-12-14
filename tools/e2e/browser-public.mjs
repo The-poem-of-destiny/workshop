@@ -1,4 +1,5 @@
 import { request } from "node:http";
+import { checkPrivateVersionNotes } from "./browser-version-notes.mjs";
 import { assert, sleep, tokens } from "./harness.mjs";
 
 async function triggerLocalScheduled(base) {
@@ -66,16 +67,24 @@ async function checkDiscoveryActions({ browser, observePage, base, check }, fixt
     });
     await observePage(page);
     const title = "长标题发现项目".repeat(10);
+    // Supply the same title and dates on both reads. The detail is authoritative once loaded.
+    const metadata = {
+      title,
+      // Same UTC day, opposite sides of midnight for this reader.
+      publishedAt: "2026-12-15T06:30:00.000Z",
+      updatedAt: "2026-12-15T08:26:32.890Z",
+    };
+    await page.route(`**/api/v1/projects/${fixture.id}`, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), ...metadata } });
+    });
     await page.route("**/api/v1/home", async (route) => {
       const response = await route.fetch();
       const home = await response.json();
       home.discovery.data.items = [
         {
           ...fixture,
-          title,
-          // Same UTC day, opposite sides of midnight for this reader.
-          publishedAt: "2026-12-15T06:30:00.000Z",
-          updatedAt: "2026-12-15T08:26:32.890Z",
+          ...metadata,
           tags: ["甲", "乙", "丙"].map((tag) => tag.repeat(100)),
           summary: null,
           description: "项目介绍".repeat(80),
@@ -455,7 +464,7 @@ async function checkMobileBrowseAndDetail(ctx) {
     await checkMobileTitleSearch(page);
     const opener = page.locator(".card").first().locator(".card-title");
     await opener.click();
-    await page.locator(".detail").waitFor({ state: "visible" });
+    await page.locator(".detail").getByLabel("项目数据").waitFor();
     await screenshot(page, "detail-mobile");
     assert(page.url() === `${base}/`, "detail preserves the catalogue URL");
     await page.goBack();
@@ -741,12 +750,29 @@ async function checkRecommendations(ctx, state) {
       await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.member);
       const page = await context.newPage();
       await observePage(page);
-      const openDetail = async () => {
+      const openDetail = async (title = "E2E Project") => {
         await page.goto(`${base}/`, { waitUntil: "networkidle" });
-        await page.locator(".card", { hasText: "E2E Project" }).first().locator(".card-title").click();
-        await page.locator(".detail").waitFor({ state: "visible" });
+        await page.locator(".card", { hasText: title }).first().locator(".card-title").click();
+        await page.getByRole("dialog", { name: "E2E Project", exact: true }).waitFor();
       };
-      await openDetail();
+      // Only the first catalogue predates the successor. Read detail and write the recommendation on the real Worker.
+      const oldTitle = "E2E Previous edition";
+      await page.route(
+        "**/api/v1/home",
+        async (route) => {
+          const response = await route.fetch();
+          const home = await response.json();
+          const card = home.projects.data.items.find((item) => item.id === project.project.id);
+          card.title = oldTitle;
+          card.publishedVersionId = project.workingVersionId;
+          card.entries.worldbook = 2;
+          await route.fulfill({ response, json: home });
+        },
+        { times: 1 },
+      );
+      await openDetail(oldTitle);
+      const worldbook = page.locator(".detail dl > div").filter({ has: page.getByText("世界书", { exact: true }) });
+      assert((await worldbook.locator("dd").textContent()) === "1 条", "detail shows the published entry count");
       const form = page.getByRole("region", { name: "版本推荐", exact: true });
       const ineligible = "订阅作品后即可推荐当前版本。";
       assert(
@@ -785,8 +811,9 @@ async function checkRecommendations(ctx, state) {
       assert(
         initial.subscribed &&
           initial.recommendationEligible &&
+          initial.recommendation.projectVersionId === state.experienceVersionId &&
           initial.recommendation.comment === "member explicit current version recommendation",
-        "real Worker stores the explicit recommendation",
+        "real Worker stores the recommendation for the published successor, not the stale card",
       );
       await page.locator(".detail").getByRole("button", { name: "已订阅", exact: true }).click();
       await page.locator(".detail").getByRole("button", { name: "订阅", exact: true }).waitFor();
@@ -870,155 +897,6 @@ async function checkRecommendations(ctx, state) {
       await context.close();
     },
   );
-}
-
-async function checkPrivateVersionNotes(ctx, state) {
-  const { base, browser, observePage, api, screenshot, check } = ctx;
-  const { project, experienceVersionId } = state;
-
-  await check("browser private version notes save reload edit and delete independently", async () => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.member);
-    const page = await context.newPage();
-    await observePage(page);
-    const open = async () => {
-      await page.goto(`${base}/`, { waitUntil: "networkidle" });
-      await page.locator(".card", { hasText: "E2E Project" }).first().locator(".card-title").click();
-      await page.locator(".detail").waitFor({ state: "visible" });
-      await page.getByRole("combobox", { name: "查看版本评分", exact: true }).waitFor();
-    };
-    await open();
-    const notes = page.getByRole("region", { name: "我的评分", exact: true });
-    const versions = notes.getByRole("combobox", { name: "查看版本评分", exact: true });
-    const text = notes.getByRole("textbox", { name: "本版体验文字", exact: true });
-    const mutate = async (button, method, suffix) => {
-      const written = page.waitForResponse((item) => item.request().method() === method && item.url().endsWith(suffix));
-      const refreshed = page.waitForResponse(
-        (item) => item.request().method() === "GET" && item.url().endsWith(`/experience-notes/${project.project.id}`),
-      );
-      await notes.getByRole("button", { name: button, exact: true }).click();
-      assert((await written).status() === 204, `${button} reaches exact version`);
-      assert((await refreshed).status() === 200, "own notes refreshed after mutation");
-      await versions.waitFor();
-    };
-    assert(
-      (await versions.inputValue()) === experienceVersionId && (await text.inputValue()) === "",
-      "current version starts blank in UI",
-    );
-    assert(
-      (await notes.getByRole("button", { name: "5 星", exact: true }).getAttribute("aria-pressed")) === "false",
-      "old stars not reused",
-    );
-    const expectDraft = async (stars, comment) => {
-      assert(
-        (await text.inputValue()) === comment &&
-          (await notes.getByRole("button", { name: `${stars} 星`, exact: true }).getAttribute("aria-pressed")) ===
-            "true",
-        `version ${await versions.inputValue()} keeps its own comment and ${stars}-star rating`,
-      );
-    };
-    await notes.getByRole("button", { name: "2 星", exact: true }).click();
-    await text.fill("Current-version private experience");
-    await versions.selectOption(project.workingVersionId);
-    await expectDraft(5, "Private first-version experience");
-    const save = notes.getByRole("button", { name: "保存评分", exact: true });
-    assert(await save.isDisabled(), "a draft on another version cannot enable resubmitting this saved note");
-    await notes.getByRole("button", { name: "4 星", exact: true }).click();
-    await text.fill("Edited historical experience");
-    const historyPath = `/versions/${project.workingVersionId}`;
-    const interruptOnce = (path) =>
-      page.route(`${base}/api/v1/me/${path}`, (route) => route.abort("internetdisconnected"), { times: 1 });
-    await interruptOnce(`experience-notes/${project.project.id}${historyPath}`);
-    await save.click();
-    const writeError = notes.getByRole("alert");
-    await writeError.waitFor();
-    await versions.selectOption(experienceVersionId);
-    await expectDraft(2, "Current-version private experience");
-    assert(!(await writeError.isVisible()), "historical save failure does not follow the current version");
-    await versions.selectOption(project.workingVersionId);
-    await expectDraft(4, "Edited historical experience");
-    await writeError.waitFor();
-    // Same network failure, different operation. The global alert sits outside the modal.
-    await interruptOnce(`likes/${project.project.id}`);
-    await page.getByRole("region", { name: "社区互动" }).getByRole("button", { name: /点赞/ }).click();
-    const alerts = page.getByRole("alert", { includeHidden: true });
-    await alerts.nth(1).waitFor();
-    await mutate("保存评分", "PUT", historyPath);
-    assert(!(await writeError.isVisible()) && (await alerts.count()) === 1, "retry clears only the rating error");
-    const saved = await api(`/api/v1/me/experience-notes/${project.project.id}`, {}, tokens.member);
-    assert(
-      JSON.parse(saved.body).versions.find((version) => version.projectVersionId === experienceVersionId)?.note ===
-        null,
-      "switching versions and saving history must not submit the current draft",
-    );
-    await versions.selectOption(experienceVersionId);
-    await expectDraft(2, "Current-version private experience");
-    await mutate("保存评分", "PUT", `/versions/${experienceVersionId}`);
-    assert(await save.isDisabled(), "after saving, an untouched editor cannot overwrite a newer note from elsewhere");
-    await text.fill("Current-version private experience ");
-    assert(await save.isDisabled(), "typing trailing space does not enable save");
-    const refreshedComment = "Saved from another session";
-    const currentPath = `/experience-notes/${project.project.id}/versions/${experienceVersionId}`;
-    const externalSave = await api(
-      `/api/v1/me${currentPath}`,
-      {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ rating: 5, comment: refreshedComment }),
-      },
-      tokens.member,
-    );
-    assert(externalSave.response.status === 204, "same member saves newer current note from another session");
-    await versions.selectOption(project.workingVersionId);
-    await notes.getByRole("button", { name: "3 星", exact: true }).click();
-    await mutate("保存评分", "PUT", historyPath);
-    await versions.selectOption(experienceVersionId);
-    await notes.locator('button[aria-label="5 星"][aria-pressed="true"]').waitFor();
-    await expectDraft(5, refreshedComment);
-    assert(await save.isDisabled(), "after refreshing, old padding cannot resurrect the stale note as a draft");
-    let repeatedWrites = 0;
-    const countWrites = (request) => {
-      if (request.method() === "PUT" && request.url().endsWith(currentPath)) repeatedWrites++;
-    };
-    page.on("request", countWrites);
-    await save.evaluate((button) => button.click());
-    await open();
-    page.off("request", countWrites);
-    assert(repeatedWrites === 0, "an unchanged save cannot send a stale write after refresh");
-    await expectDraft(5, refreshedComment);
-    await versions.selectOption(project.workingVersionId);
-    assert((await text.inputValue()) === "Edited historical experience", "historical edit persists after reload");
-    assert(
-      (await notes.getByRole("button", { name: "3 星", exact: true }).getAttribute("aria-pressed")) === "true",
-      "historical rating retained",
-    );
-    await screenshot(page, "version-note-history");
-    await mutate("删除评分", "DELETE", `/versions/${project.workingVersionId}`);
-    await versions.locator("option").filter({ hasText: "已记备忘" }).waitFor({ state: "detached" });
-    assert((await text.inputValue()) === refreshedComment, "historical deletion leaves current note");
-    const retained = notes.getByRole("region", { name: "未标版本的旧备忘", exact: true });
-    assert(
-      (await retained.textContent()).includes("Retained old note without version evidence"),
-      "old unversioned text remains separate",
-    );
-    await mutate("删除这条旧备忘", "DELETE", "/unversioned");
-    await retained.waitFor({ state: "detached" });
-    await versions.waitFor();
-    await mutate("删除评分", "DELETE", `/versions/${experienceVersionId}`);
-    await open();
-    assert(
-      (await text.inputValue()) === "" && (await versions.locator("option").count()) === 1,
-      "deleted notes remain absent after reload",
-    );
-    await screenshot(page, "version-note-current-blank");
-    const final = await api(`/api/v1/me/experience-notes/${project.project.id}`, {}, tokens.member);
-    const data = JSON.parse(final.body);
-    assert(
-      data.versions.length === 1 && data.versions[0].note === null && data.unversionedNote === null,
-      "UI mutations reached D1 exactly",
-    );
-    await context.close();
-  });
 }
 
 export async function runBrowserPublicChecks(ctx, state) {

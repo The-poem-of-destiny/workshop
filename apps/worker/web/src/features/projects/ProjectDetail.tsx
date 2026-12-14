@@ -18,14 +18,8 @@ import {
   PanelRightOpen,
   RefreshCcw,
 } from "lucide-react";
-import { type RefObject, useEffect, useRef, useState } from "react";
-import {
-  api,
-  formatUserError,
-  type MeResponse,
-  type ProjectDetail as ProjectDetailResponse,
-  type ProjectSummary,
-} from "../../api";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import type { MeResponse, ProjectDetail as ProjectDetailResponse, ProjectSummary } from "../../api";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Markdown } from "../../lib/markdown";
 import { prefetchTurnstileToken } from "../../lib/turnstile";
@@ -38,7 +32,8 @@ import { ProjectSourcePreview } from "./ProjectSourcePreview";
 import { ProjectVariableUsage } from "./ProjectVariableUsage";
 import { projectDate } from "./projectDate";
 import { TokenEstimateRailSection } from "./TokenEstimateRailSection";
-import type { ProjectInteractions } from "./useProjectInteractions";
+import { type ProjectInteractions, withInteractionCounts } from "./useProjectInteractions";
+import type { PublishedDetail } from "./usePublishedDetail";
 
 export type InstallState = "notInstalled" | "upToDate" | "updateAvailable" | "localChanged" | "scanIncomplete";
 const installLabels: Record<InstallState, string> = {
@@ -168,100 +163,15 @@ function ArchivedProjectBanner({ archivedAt }: { archivedAt?: string | null }) {
   );
 }
 
-export function ProjectDetail({
-  project,
-  onClose,
-  onInstall,
-  onUpdate,
-  onUninstall,
-  onAuthor,
-  onCollection,
-  onDiscordPrompt,
-  onTag,
-  onProjectType,
-  onLogin,
-  onError,
-  onSubscriptionChange,
-  interactions,
-  installState,
-  loggedIn,
-  currentUser,
-  installing,
-  installBlock,
-  installedWorldbook,
+function DetailDialog({
   opener,
+  onClose,
+  children,
 }: {
-  project: ProjectSummary;
-  onClose: () => void;
-  onInstall: (p: ProjectSummary) => void;
-  onUpdate: (p: ProjectSummary) => void;
-  onUninstall: (p: ProjectSummary) => void;
-  onAuthor: (author: { id: string; name: string }) => void;
-  onCollection?: (collection: { id: string; title: string }) => void;
-  onDiscordPrompt?: (target: DiscordPromptTarget) => void;
-  onTag: (tag: string) => void;
-  onProjectType: (type: ProjectType) => void;
-  onLogin: () => void;
-  onError: (message: string) => void;
-  onSubscriptionChange: (projectId: string, subscribed: boolean) => void;
-  interactions: ProjectInteractions;
-  installState: InstallState;
-  loggedIn: boolean;
-  currentUser?: MeResponse["user"] | null;
-  installing: boolean;
-  installBlock: string | null;
-  installedWorldbook: string | null;
   opener: RefObject<HTMLElement | null>;
+  onClose: () => void;
+  children: ReactNode;
 }) {
-  const [detail, setDetail] = useState<ProjectDetailResponse | null>(null);
-  const [detailLoading, setDetailLoading] = useState(true);
-  const [detailError, setDetailError] = useState<string | null>(null);
-  const [detailReload, setDetailReload] = useState(0);
-  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
-  const [selectedMedia, setSelectedMedia] = useState(0);
-  const [railCollapsed, setRailCollapsed] = useState(false);
-
-  const detailRequest = useRef<{ generation: number } | null>(null);
-  useEffect(() => {
-    let active = true;
-    const request = { generation: detailReload };
-    detailRequest.current = request;
-    setDetail(null);
-    setDetailError(null);
-    setDetailLoading(true);
-    setSelectedMedia(0);
-    api
-      .project(project.id)
-      .then((value) => {
-        if (!active || detailRequest.current !== request) return;
-        setDetail(value);
-        setDetailLoading(false);
-      })
-      .catch((reason) => {
-        if (!active || detailRequest.current !== request) return;
-        setDetailLoading(false);
-        setDetailError(formatUserError(reason));
-      });
-    return () => {
-      active = false;
-    };
-  }, [detailReload, project.id]);
-
-  useEffect(() => {
-    if (loggedIn) {
-      void prefetchTurnstileToken();
-    }
-  }, [loggedIn]);
-
-  const updatedDate = projectDate(project.updatedAt).full;
-  const publishedDate = projectDate(project.publishedAt).full;
-  const versionLabel = detail?.versionLabel ?? project.versionLabel ?? null;
-  const projectType = detail?.projectType ?? project.projectType;
-  const includedTypes = detail?.includedTypes ?? project.includedTypes;
-  const tags = detail?.tags ?? project.tags;
-  const description = (detail?.description ?? project.description)?.trim() ?? "";
-  const changelog = (detail?.changelog ?? project.changelog)?.trim() ?? "";
-
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
@@ -275,13 +185,148 @@ export function ProjectDetail({
           target?.focus({ preventScroll: true });
         }}
       >
-        <DialogHeader className="detail-header">
-          <div className="detail-header-top">
-            <button type="button" className="mobile-sheet-back" onClick={onClose}>
-              <ArrowLeft aria-hidden="true" />
-              <span>返回</span>
+        {children}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+type DetailInstallation = {
+  onInstall: (p: ProjectSummary) => void;
+  onUpdate: (p: ProjectSummary) => void;
+  onUninstall: (p: ProjectSummary) => void;
+  installationState: (project: ProjectSummary) => InstallState;
+  installing: boolean;
+  installBlock: string | null;
+  installedWorldbook: string | null;
+};
+
+function DetailInstallCard({
+  project,
+  loggedIn,
+  onLogin,
+  onInstall,
+  onUpdate,
+  onUninstall,
+  installationState,
+  installing,
+  installBlock,
+  installedWorldbook,
+}: DetailInstallation & { project: ProjectSummary; loggedIn: boolean; onLogin: () => void }) {
+  const installState = installationState(project);
+  return (
+    <section className="rail-section rail-install-card" aria-label="安装与状态">
+      {installedWorldbook ? <p className="installed">已安装至：{installedWorldbook}</p> : null}
+      {installState === "upToDate" ? (
+        <p className="installed">当前已是最新版本</p>
+      ) : installState === "updateAvailable" ? (
+        <p className="installed">有新版本可更新</p>
+      ) : installState === "localChanged" ? (
+        <p className="installed">本地条目有改动，预览后可选择替换更新</p>
+      ) : installState === "scanIncomplete" ? (
+        <p className="installed">已安装（需重新核对内容）</p>
+      ) : null}
+      {installBlock ? (
+        <p className="rail-tavern-tip" role="status">
+          {installBlock}
+        </p>
+      ) : !loggedIn ? (
+        <div className="actions rail-primary-actions">
+          <button type="button" className="primary" onClick={onLogin}>
+            使用 Discord 登录后安装
+          </button>
+        </div>
+      ) : (
+        <div className="actions rail-primary-actions">
+          {installState !== "notInstalled" ? (
+            <button
+              type="button"
+              className="primary"
+              disabled={installing || installState === "upToDate"}
+              onClick={() => onUpdate(project)}
+            >
+              {installing ? "处理中…" : installLabels[installState]}
             </button>
-            <DialogTitle>{project.title}</DialogTitle>
+          ) : null}
+          <button
+            type="button"
+            className={installState === "notInstalled" ? "primary" : undefined}
+            disabled={installing}
+            onClick={() => onInstall(project)}
+          >
+            {installState === "notInstalled" ? "安装到角色卡 / 世界书" : "安装到新位置"}
+          </button>
+          {installState !== "notInstalled" ? (
+            <button type="button" disabled={installing} onClick={() => onUninstall(project)}>
+              卸载
+            </button>
+          ) : null}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function ProjectDetail({
+  published,
+  onClose,
+  onAuthor,
+  onCollection,
+  onDiscordPrompt,
+  onTag,
+  onProjectType,
+  onLogin,
+  onError,
+  onSubscriptionChange,
+  interactions,
+  loggedIn,
+  currentUser,
+  opener,
+  ...installation
+}: DetailInstallation & {
+  published: PublishedDetail;
+  onClose: () => void;
+  onAuthor: (author: { id: string; name: string }) => void;
+  onCollection?: (collection: { id: string; title: string }) => void;
+  onDiscordPrompt?: (target: DiscordPromptTarget) => void;
+  onTag: (tag: string) => void;
+  onProjectType: (type: ProjectType) => void;
+  onLogin: () => void;
+  onError: (message: string) => void;
+  onSubscriptionChange: (projectId: string, subscribed: boolean) => void;
+  interactions: ProjectInteractions;
+  loggedIn: boolean;
+  currentUser?: MeResponse["user"] | null;
+  opener: RefObject<HTMLElement | null>;
+}) {
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+  const [selectedMedia, setSelectedMedia] = useState(0);
+  const [railCollapsed, setRailCollapsed] = useState(false);
+
+  useEffect(() => {
+    if (loggedIn) {
+      void prefetchTurnstileToken();
+    }
+  }, [loggedIn]);
+
+  const { detail, error, retry } = published;
+  const project = detail && withInteractionCounts(detail, interactions.interaction?.counts);
+  const updatedDate = projectDate(detail?.updatedAt).full;
+  const publishedDate = projectDate(detail?.publishedAt).full;
+  const versionLabel = detail?.versionLabel ?? null;
+  const description = detail?.description?.trim() ?? "";
+  const changelog = detail?.changelog?.trim() ?? "";
+
+  return (
+    <DetailDialog opener={opener} onClose={onClose}>
+      <DialogHeader className="detail-header">
+        <div className="detail-header-top">
+          <button type="button" className="mobile-sheet-back" onClick={onClose}>
+            <ArrowLeft aria-hidden="true" />
+            <span>返回</span>
+          </button>
+          <DialogTitle>{project?.title ?? "作品详情"}</DialogTitle>
+          {project ? (
             <button
               type="button"
               className="detail-rail-toggle"
@@ -293,9 +338,11 @@ export function ProjectDetail({
               {railCollapsed ? <PanelRightOpen aria-hidden="true" /> : <PanelRightClose aria-hidden="true" />}
               <span>{railCollapsed ? "展开信息栏" : "收起信息栏"}</span>
             </button>
-          </div>
-          <DialogDescription className="sr-only">项目详情</DialogDescription>
-        </DialogHeader>
+          ) : null}
+        </div>
+        <DialogDescription className="sr-only">项目详情</DialogDescription>
+      </DialogHeader>
+      {detail && project ? (
         <div className="detail-body">
           <div className="detail-taxonomy-block">
             <ArchivedProjectBanner archivedAt={project.archivedAt} />
@@ -304,16 +351,16 @@ export function ProjectDetail({
                 <button
                   type="button"
                   className="detail-badge project-type-tag"
-                  data-type={projectType}
-                  title={`查看主要分类「${projectType}」的全部项目`}
-                  onClick={() => onProjectType(projectType)}
+                  data-type={project.projectType}
+                  title={`查看主要分类「${project.projectType}」的全部项目`}
+                  onClick={() => onProjectType(project.projectType)}
                 >
-                  {projectType}
+                  {project.projectType}
                 </button>
               </section>
-              {includedTypes.length > 0 ? (
+              {project.includedTypes.length > 0 ? (
                 <section className="detail-meta-line detail-included-types" aria-label="次要分类">
-                  {includedTypes.map((type) => (
+                  {project.includedTypes.map((type) => (
                     <span key={type} className="detail-badge detail-badge--secondary">
                       {type}
                     </span>
@@ -321,10 +368,10 @@ export function ProjectDetail({
                 </section>
               ) : null}
             </div>
-            {tags.length ? (
+            {project.tags.length ? (
               <fieldset className="detail-tags">
                 <legend className="sr-only">项目标签</legend>
-                {tags.map((tag) => (
+                {project.tags.map((tag) => (
                   <button key={tag} type="button" className="detail-tag" onClick={() => onTag(tag)}>
                     #{tag}
                   </button>
@@ -335,60 +382,12 @@ export function ProjectDetail({
           <div className={`detail-layout${railCollapsed ? " is-rail-collapsed" : ""}`}>
             <ProjectMedia
               project={project}
-              gallery={detail?.gallery}
+              gallery={detail.gallery}
               selectedMedia={selectedMedia}
               setSelectedMedia={setSelectedMedia}
             />
             <aside id="detail-summary-rail" className="summary-rail" aria-label="项目信息与操作">
-              <section className="rail-section rail-install-card" aria-label="安装与状态">
-                {installedWorldbook ? <p className="installed">已安装至：{installedWorldbook}</p> : null}
-                {installState === "upToDate" ? (
-                  <p className="installed">当前已是最新版本</p>
-                ) : installState === "updateAvailable" ? (
-                  <p className="installed">有新版本可更新</p>
-                ) : installState === "localChanged" ? (
-                  <p className="installed">本地条目有改动，预览后可选择替换更新</p>
-                ) : installState === "scanIncomplete" ? (
-                  <p className="installed">已安装（需重新核对内容）</p>
-                ) : null}
-                {installBlock ? (
-                  <p className="rail-tavern-tip" role="status">
-                    {installBlock}
-                  </p>
-                ) : !loggedIn ? (
-                  <div className="actions rail-primary-actions">
-                    <button type="button" className="primary" onClick={onLogin}>
-                      使用 Discord 登录后安装
-                    </button>
-                  </div>
-                ) : (
-                  <div className="actions rail-primary-actions">
-                    {installState !== "notInstalled" ? (
-                      <button
-                        type="button"
-                        className="primary"
-                        disabled={installing || installState === "upToDate"}
-                        onClick={() => onUpdate(project)}
-                      >
-                        {installing ? "处理中…" : installLabels[installState]}
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      className={installState === "notInstalled" ? "primary" : undefined}
-                      disabled={installing}
-                      onClick={() => onInstall(project)}
-                    >
-                      {installState === "notInstalled" ? "安装到角色卡 / 世界书" : "安装到新位置"}
-                    </button>
-                    {installState !== "notInstalled" ? (
-                      <button type="button" disabled={installing} onClick={() => onUninstall(project)}>
-                        卸载
-                      </button>
-                    ) : null}
-                  </div>
-                )}
-              </section>
+              <DetailInstallCard {...installation} project={project} loggedIn={loggedIn} onLogin={onLogin} />
 
               <section className="rail-section rail-author" aria-label="作者与项目资料">
                 <div className="rail-author-head">
@@ -464,17 +463,17 @@ export function ProjectDetail({
               </section>
 
               <TokenEstimateRailSection
-                tokenEstimate={detail?.tokenEstimate}
-                authorTokenEstimate={detail?.authorTokenEstimate}
+                tokenEstimate={detail.tokenEstimate}
+                authorTokenEstimate={detail.authorTokenEstimate}
               />
 
-              {detail?.collections ? (
+              {detail.collections ? (
                 <DetailRailCollections collections={detail.collections} onCollection={onCollection} />
               ) : null}
 
               <ProjectCommunity
                 project={project}
-                discordThreadUrl={detail?.discordThreadUrl}
+                discordThreadUrl={detail.discordThreadUrl}
                 loggedIn={loggedIn}
                 currentUser={currentUser}
                 onLogin={onLogin}
@@ -483,27 +482,15 @@ export function ProjectDetail({
                 interactions={interactions}
                 onDiscordPrompt={onDiscordPrompt}
               />
-              {detail?.publishedVersionId ? (
-                <ProjectExperienceNotes
-                  key={`${detail.id}:${detail.publishedVersionId}:${loggedIn}`}
-                  projectId={detail.id}
-                  loggedIn={loggedIn}
-                  onLogin={onLogin}
-                  onError={onError}
-                />
-              ) : null}
+              <ProjectExperienceNotes
+                key={`${detail.id}:${detail.publishedVersionId}:${loggedIn}`}
+                projectId={detail.id}
+                loggedIn={loggedIn}
+                onLogin={onLogin}
+                onError={onError}
+              />
             </aside>
             <section className="reading-column">
-              {detailLoading ? <p className="detail-state">正在加载详情…</p> : null}
-              {detailError ? (
-                <div className="detail-state detail-state-error" role="alert">
-                  <p>详情加载失败。</p>
-                  <button type="button" onClick={() => setDetailReload((value) => value + 1)}>
-                    <RefreshCcw aria-hidden="true" />
-                    重试
-                  </button>
-                </div>
-              ) : null}
               <section className="detail-section detail-intro">
                 <div className="detail-section-head">
                   <h3>
@@ -518,23 +505,37 @@ export function ProjectDetail({
                 )}
               </section>
               <DetailChangelogSection changelog={changelog} versionLabel={versionLabel} />
-              {detail?.requirements ? <ProjectRequirements value={detail.requirements} /> : null}
-              <ProjectVariableUsage value={detail?.variableUsage} />
-              {detail ? (
-                <ProjectSourcePreview
-                  key={`${detail.id}:${detail.publishedVersionId ?? ""}`}
-                  project={detail}
-                  projectType={projectType}
-                  projectTitle={detail.title || project.title}
-                  versionLabel={versionLabel}
-                  loggedIn={loggedIn}
-                  authorTokenEstimate={detail.authorTokenEstimate}
-                />
-              ) : null}
+              {detail.requirements ? <ProjectRequirements value={detail.requirements} /> : null}
+              <ProjectVariableUsage value={detail.variableUsage} />
+              <ProjectSourcePreview
+                key={`${detail.id}:${detail.publishedVersionId ?? ""}`}
+                project={detail}
+                projectType={project.projectType}
+                projectTitle={detail.title}
+                versionLabel={versionLabel}
+                loggedIn={loggedIn}
+                authorTokenEstimate={detail.authorTokenEstimate}
+              />
             </section>
           </div>
         </div>
-      </DialogContent>
-    </Dialog>
+      ) : (
+        <div className="detail-body">
+          {error ? (
+            <div className="detail-state detail-state-error" role="alert">
+              <p>{error}</p>
+              <button type="button" onClick={retry}>
+                <RefreshCcw aria-hidden="true" />
+                重试
+              </button>
+            </div>
+          ) : (
+            <p className="detail-state" role="status">
+              正在加载详情…
+            </p>
+          )}
+        </div>
+      )}
+    </DetailDialog>
   );
 }
