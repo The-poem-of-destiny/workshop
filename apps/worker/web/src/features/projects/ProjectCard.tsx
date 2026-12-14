@@ -11,7 +11,18 @@ import {
   MoreHorizontal,
   ThumbsUp,
 } from "lucide-react";
-import { type MouseEvent, memo, type PointerEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type MouseEvent,
+  memo,
+  type PointerEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { DiscoveryResponse, ProjectSummary } from "../../api";
 import { plainMarkdownExcerpt } from "../../lib/markdown";
 
@@ -128,6 +139,41 @@ function CardContentCounts({ project }: { project: ProjectSummary }) {
   );
 }
 
+function positionCardActions(menu: HTMLDetailsElement, actions: HTMLDivElement) {
+  const trigger = menu.getBoundingClientRect();
+  const viewport = window.visualViewport;
+  const left = viewport?.offsetLeft ?? 0;
+  const top = viewport?.offsetTop ?? 0;
+  const bottom = top + (viewport?.height ?? window.innerHeight);
+  const headerBottom = document.querySelector(".site-header")?.getBoundingClientRect().bottom ?? 0;
+  const upperEdge = Math.max(top, headerBottom);
+  if (trigger.top >= bottom || trigger.bottom <= upperEdge) {
+    menu.open = false;
+    return;
+  }
+
+  const margin = 8;
+  const gap = 4;
+  const width = actions.offsetWidth;
+  const right = Math.min(
+    left + (viewport?.width ?? window.innerWidth) - margin,
+    Math.max(trigger.right, left + width + margin),
+  );
+  const back = document.querySelector(".back-to-top-btn")?.getBoundingClientRect();
+  const overlapsBack = back && right > back.left && right - width < back.right;
+  const lowerEdge = (overlapsBack ? Math.min(bottom, back.top) : bottom) - margin;
+  const aboveEnd = Math.min(trigger.top - gap, lowerEdge);
+  const above = aboveEnd - upperEdge - margin;
+  const below = lowerEdge - trigger.bottom - gap;
+  // scrollHeight includes clipped actions, but not the panel's two 1px borders.
+  const openAbove = below < actions.scrollHeight + 2 && above > below;
+
+  actions.style.right = `${trigger.right - right}px`;
+  actions.style.top = openAbove ? "auto" : `${trigger.height + gap}px`;
+  actions.style.bottom = openAbove ? `${trigger.bottom - aboveEnd}px` : "auto";
+  actions.style.maxHeight = `${Math.max(0, openAbove ? above : below)}px`;
+}
+
 function CardMoreMenu({
   project,
   installState,
@@ -167,6 +213,7 @@ function CardMoreMenu({
   const [copiedId, setCopiedId] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
   const menuRef = useRef<HTMLDetailsElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     return () => {
@@ -174,24 +221,40 @@ function CardMoreMenu({
     };
   }, []);
 
-  useEffect(() => {
-    if (!open) return;
-    function dismiss(event: globalThis.PointerEvent | KeyboardEvent): void {
-      const menu = menuRef.current;
-      if (!menu) return;
-      if (event instanceof KeyboardEvent) {
-        if (event.key !== "Escape") return;
-        menu.querySelector("summary")?.focus();
-      } else if (event.target instanceof Node && menu.contains(event.target)) return;
-      menu.open = false;
-    }
-    document.addEventListener("pointerdown", dismiss);
-    document.addEventListener("keydown", dismiss);
-    return () => {
-      document.removeEventListener("pointerdown", dismiss);
-      document.removeEventListener("keydown", dismiss);
+  const dismissOnEscape = useCallback((event: Pick<KeyboardEvent, "key">) => {
+    const menu = menuRef.current;
+    if (event.key !== "Escape" || !menu?.open) return;
+    menu.querySelector("summary")?.focus({ preventScroll: true });
+    menu.open = false;
+  }, []);
+
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    const actions = actionsRef.current;
+    if (!open || !menu || !actions) return;
+    const position = () => positionCardActions(menu, actions);
+    const dismissOutside = (event: globalThis.PointerEvent) => {
+      if (event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
     };
-  }, [open]);
+
+    position();
+    // The floating button can mount after the scroll event that crossed its threshold.
+    const catalogue = menu.closest(".catalogue-section");
+    const observer = new MutationObserver(position);
+    if (catalogue) observer.observe(catalogue, { childList: true });
+    const controller = new AbortController();
+    const { signal } = controller;
+    window.addEventListener("scroll", position, { signal, passive: true });
+    window.addEventListener("resize", position, { signal });
+    window.visualViewport?.addEventListener("scroll", position, { signal });
+    window.visualViewport?.addEventListener("resize", position, { signal });
+    document.addEventListener("pointerdown", dismissOutside, { signal });
+    document.addEventListener("keydown", dismissOnEscape, { signal });
+    return () => {
+      controller.abort();
+      observer.disconnect();
+    };
+  }, [open, dismissOnEscape]);
 
   function closeMenu(): void {
     if (menuRef.current) menuRef.current.open = false;
@@ -218,6 +281,8 @@ function CardMoreMenu({
     <details
       className="card-more"
       ref={menuRef}
+      // Native <details> exposes its actions before the queued toggle event.
+      onKeyDown={open ? undefined : dismissOnEscape}
       onToggle={(event) => {
         const nextOpen = event.currentTarget.open;
         setOpen(nextOpen);
@@ -227,7 +292,7 @@ function CardMoreMenu({
       <summary title="更多" aria-label={`${project.title}：更多`}>
         <MoreHorizontal aria-hidden="true" />
       </summary>
-      <div className="card-more-actions">
+      <div className="card-more-actions" ref={actionsRef}>
         <button
           type="button"
           onClick={() => {

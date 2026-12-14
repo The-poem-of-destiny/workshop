@@ -478,10 +478,11 @@
 .card-more-actions {
   position: absolute;
   z-index: 4;
-  top: 30px;
   right: 0;
   display: flex;
   min-width: 148px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   flex-direction: column;
   padding: 4px;
   border: 1px solid var(--border-strong);
