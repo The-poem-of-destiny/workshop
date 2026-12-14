@@ -4,6 +4,7 @@ import { getPublishedProjectsByIds } from "./projects.js";
 interface StateRow {
   project_id: string;
   author_id: string;
+  archived_at: string | null;
   liked: number;
   subscribed: number;
   recommendation_version_id: string | null;
@@ -21,7 +22,7 @@ export async function getInteractionState(
   const placeholders = projectIds.map(() => "?").join(", ");
   const rows = await db
     .prepare(`
-    SELECT p.id AS project_id, p.author_id,
+    SELECT p.id AS project_id, p.author_id, p.archived_at,
       EXISTS (SELECT 1 FROM project_likes l WHERE l.project_id = p.id AND l.user_id = ?) AS liked,
       EXISTS (SELECT 1 FROM project_subscriptions s WHERE s.project_id = p.id AND s.user_id = ?) AS subscribed,
       rec.project_version_id AS recommendation_version_id, rec.comment AS recommendation_comment,
@@ -46,7 +47,8 @@ export async function getInteractionState(
         projectId,
         liked: Boolean(row.liked),
         subscribed: Boolean(row.subscribed),
-        recommendationEligible: !isAuthor && (isStaff || Boolean(row.subscribed)),
+        ...(row.archived_at !== null ? { archivedAt: row.archived_at } : {}),
+        recommendationEligible: row.archived_at === null && !isAuthor && (isStaff || Boolean(row.subscribed)),
         recommendation: row.recommendation_version_id
           ? {
               projectVersionId: row.recommendation_version_id,
