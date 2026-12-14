@@ -13,6 +13,7 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
   const [editingId, setEditingId] = useState<string | null>(null);
   const [comment, setComment] = useState("");
   const [recBusy, setRecBusy] = useState(false);
+  const [recRefreshError, setRecRefreshError] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<Recommendation | null>(null);
   /** Same guard for recommendation project searches, which can overlap with form resets. */
   const recSearchGeneration = useRef(0);
@@ -61,6 +62,22 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
     setComment("");
   }
 
+  async function refreshRecommendations(): Promise<void> {
+    if (recBusyRef.current) return;
+    recBusyRef.current = true;
+    setRecBusy(true);
+    try {
+      const list = await api.recommendations();
+      setRecommendations(list.items);
+      setRecRefreshError(null);
+    } catch (value) {
+      setRecRefreshError(`精选列表刷新失败：${formatUserError(value)}`);
+    } finally {
+      recBusyRef.current = false;
+      setRecBusy(false);
+    }
+  }
+
   async function saveRecommendation(durationDays: 14 | 30 = 30): Promise<void> {
     const projectId = editingId ?? selectedProject?.id;
     if (!projectId || recBusyRef.current) return;
@@ -74,8 +91,6 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
         projectVersionId: project.publishedVersionId,
         ...(editingId ? {} : { durationDays }),
       });
-      const list = await api.recommendations();
-      setRecommendations(list.items);
       clearRecommendationForm();
       setRecSearch("");
       setRecResults([]);
@@ -83,10 +98,12 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
       onNotice("编辑精选已保存。");
     } catch (value) {
       onError(`精选保存失败：${formatUserError(value)}`);
+      return;
     } finally {
       recBusyRef.current = false;
       setRecBusy(false);
     }
+    await refreshRecommendations();
   }
 
   async function confirmRemoveRecommendation(): Promise<void> {
@@ -95,16 +112,17 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
     setRecBusy(true);
     try {
       await api.deleteRecommendation(removeTarget.project.id, removeTarget.id);
-      const list = await api.recommendations();
-      setRecommendations(list.items);
       setRemoveTarget(null);
+      if ((editingId ?? selectedProject?.id) === removeTarget.project.id) clearRecommendationForm();
       onNotice("编辑精选已移除。");
     } catch (value) {
       onError(`精选移除失败：${formatUserError(value)}`);
+      return;
     } finally {
       recBusyRef.current = false;
       setRecBusy(false);
     }
+    await refreshRecommendations();
   }
   return {
     recommendations,
@@ -124,6 +142,8 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
     recSearched,
     setComment,
     recBusy,
+    recRefreshError,
+    refreshRecommendations,
     saveRecommendation,
     removeTarget,
     confirmRemoveRecommendation,
