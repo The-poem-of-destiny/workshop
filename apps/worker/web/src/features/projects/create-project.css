@@ -1,0 +1,83 @@
+.workspace-create .workspace-heading,
+.create-essentials .workspace-form-grid,
+.create-essentials .project-classification,
+.workspace-create .create-footer-actions {
+  margin: 0;
+}
+
+.workspace-create .create-footer-actions {
+  justify-content: space-between;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+
+.create-essentials .project-classification,
+.create-essentials .workspace-form-grid > label,
+.create-options,
+.create-options .editor-collapsible-body {
+  min-width: 0;
+}
+
+.create-essentials .workspace-form-grid > label,
+.create-essentials .project-classification > label {
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+
+.create-essentials .classification-guide {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.create-included > summary,
+.create-essentials .classification-guide > summary {
+  cursor: pointer;
+  font-size: var(--fs-compact);
+  color: var(--muted);
+}
+
+.create-essentials .included-type-options .included-type-option {
+  display: inline-flex;
+}
+
+.create-extras {
+  min-width: 0;
+}
+
+.create-extras > p {
+  margin-bottom: 8px;
+}
+
+.create-options {
+  border-top: 1px solid var(--border);
+}
+
+.create-options > summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 550;
+}
+
+.create-options > .editor-collapsible-body {
+  margin: 0 0 16px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.create-options .editor-collapsible-body > label {
+  display: grid;
+  gap: 6px;
+}
+
+@media (max-width: 560px) {
+  .workspace-create .workspace-heading {
+    gap: 10px;
+  }
+
+  .create-essentials .workspace-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

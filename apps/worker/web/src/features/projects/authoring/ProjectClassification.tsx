@@ -2,18 +2,42 @@ import { PROJECT_TYPES, type ProjectType } from "@workshop/domain";
 
 export function ProjectClassification({
   idPrefix,
+  compact = false,
   projectType,
   includedTypes,
   disabled,
   onChange,
 }: {
   idPrefix: string;
+  compact?: boolean;
   projectType: ProjectType | "";
   includedTypes: readonly ProjectType[];
   disabled: boolean;
   onChange: (projectType: ProjectType | "", includedTypes: ProjectType[]) => void;
 }) {
   const availableTypes = PROJECT_TYPES.filter((type) => type !== "系统核心" && type !== projectType);
+  const otherTypes = (
+    <fieldset className="included-types" disabled={disabled || !projectType}>
+      <legend>包含的其他类型（可选）</legend>
+      <div className="included-type-options">
+        {availableTypes.map((type) => (
+          <label key={type} className="included-type-option">
+            <input
+              type="checkbox"
+              checked={includedTypes.includes(type)}
+              onChange={(event) =>
+                onChange(
+                  projectType,
+                  event.target.checked ? [...includedTypes, type] : includedTypes.filter((value) => value !== type),
+                )
+              }
+            />
+            {type}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
   return (
     <div className="project-classification">
       <label htmlFor={`${idPrefix}-project-type`}>
@@ -42,7 +66,7 @@ export function ProjectClassification({
           ))}
         </select>
       </label>
-      <p id={`${idPrefix}-classification-hint`} className="field-hint">
+      <p id={`${idPrefix}-classification-hint`} className={compact ? "sr-only" : "field-hint"}>
         请按作品核心定位选择一项主要分类，可额外勾选兼有的其他类型。
       </p>
       <details className="classification-guide">
@@ -71,26 +95,14 @@ export function ProjectClassification({
           </li>
         </ul>
       </details>
-      <fieldset className="included-types" disabled={disabled || !projectType}>
-        <legend>包含的其他类型（可选）</legend>
-        <div className="included-type-options">
-          {availableTypes.map((type) => (
-            <label key={type} className="included-type-option">
-              <input
-                type="checkbox"
-                checked={includedTypes.includes(type)}
-                onChange={(event) =>
-                  onChange(
-                    projectType,
-                    event.target.checked ? [...includedTypes, type] : includedTypes.filter((value) => value !== type),
-                  )
-                }
-              />
-              {type}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      {compact ? (
+        <details className="create-included">
+          <summary>包含的其他类型{includedTypes.length > 0 ? `（已选 ${includedTypes.length}）` : "（可选）"}</summary>
+          {otherTypes}
+        </details>
+      ) : (
+        otherTypes
+      )}
     </div>
   );
 }

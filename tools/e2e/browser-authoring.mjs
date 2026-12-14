@@ -19,11 +19,17 @@ async function createClassifiedDraft(page) {
     "creation offers exactly the six approved primary types",
   );
   await primary.selectOption("开局设定");
+  const tags = create.getByText("作品标签", { exact: true });
+  await tags.click();
   assert(
     (await create.locator(".tag-group summary").first().textContent()).startsWith("开局要素"),
     "开局设定 primary surfaces 开局要素 tag group first",
   );
   await primary.selectOption("角色");
+  await create
+    .locator("summary")
+    .filter({ hasText: /^包含的其他类型/ })
+    .click();
   const included = create.getByRole("group", { name: "包含的其他类型（可选）", exact: true });
   assert(
     (await included.getByRole("checkbox", { name: "系统核心", exact: true }).count()) === 0,
@@ -73,6 +79,7 @@ async function createClassifiedDraft(page) {
   await input.press("Enter");
   assert((await create.locator(".tag-chip").count()) === 20, "preset and custom tags share a twenty-tag form budget");
   await create.getByRole("alert").filter({ hasText: "标签最多 20 个" }).waitFor();
+  await tags.click();
   const [createdResponse] = await Promise.all([
     page.waitForResponse(
       (response) => new URL(response.url()).pathname === "/api/v1/projects" && response.request().method() === "POST",
@@ -481,6 +488,7 @@ export async function runStartPackCheck(ctx) {
     await create.waitFor({ state: "visible" });
     await create.getByRole("textbox", { name: "标题", exact: true }).fill("E2E 开局骑士团");
     await create.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("开局设定");
+    await create.getByText("作品标签", { exact: true }).click();
     const startTagGroup = create
       .locator(".tag-group")
       .filter({ has: page.locator("summary", { hasText: /^开局要素/ }) });
