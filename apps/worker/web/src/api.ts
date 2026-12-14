@@ -138,7 +138,7 @@ async function withTurnstileHeader<T>(run: (turnstileHeaders: Record<string, str
 
 export const api = {
   hasSession: hasSessionToken,
-  me: () => requestJson<MeResponse>("/api/v1/me"),
+  me: (signal?: AbortSignal) => requestJson<MeResponse>("/api/v1/me", { signal }),
   acceptPolicy: (body: PolicyAcceptanceInput) =>
     jsonRequest<PolicyAcceptanceResponse>("/api/v1/me/policy-acceptance", "POST", body),
   myCollections: () => requestJson<AuthorCollectionListResponse>("/api/v1/me/collections"),
