@@ -10,6 +10,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 type HostMessagesOptions = {
+  hasUnsavedChanges: () => boolean;
   requestHostContext: (type?: "cw:ready" | "cw:request-context") => void;
   receiveHostContext: (data: Record<string, unknown>) => HostContext | null;
   embedded: boolean;
@@ -18,6 +19,7 @@ type HostMessagesOptions = {
   onContext: (context: HostContext) => void;
 };
 export function useHostMessages({
+  hasUnsavedChanges,
   requestHostContext,
   receiveHostContext,
   embedded,
@@ -30,6 +32,17 @@ export function useHostMessages({
     if (!hostOrigin || window.parent === window || event.origin !== hostOrigin) return;
     if (!isTrustedHostSource(event.source, window.parent)) return;
     if (!isRecord(event.data)) return;
+    if (embedded && event.data.type === "cw:request-close-state") {
+      const { requestId } = event.data;
+      if (
+        Object.keys(event.data).length !== 2 ||
+        typeof requestId !== "string" ||
+        !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(requestId)
+      )
+        return;
+      window.parent.postMessage({ type: "cw:close-state", requestId, dirty: hasUnsavedChanges() }, hostOrigin);
+      return;
+    }
     if (event.data.type === "cw:context") {
       const parsed = receiveHostContext(event.data);
       if (parsed) onContext(parsed);
@@ -40,6 +53,20 @@ export function useHostMessages({
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, []);
+  useEffect(() => {
+    if (
+      !embedded ||
+      !hostOrigin ||
+      window.parent === window ||
+      new URLSearchParams(location.search).get("hostToolbar") !== "1"
+    )
+      return;
+    const flush = window.matchMedia("(max-width: 768px), (pointer: coarse)");
+    const sync = () => window.parent.postMessage({ type: "cw:toolbar-space", reserved: flush.matches }, hostOrigin);
+    sync();
+    flush.addEventListener("change", sync);
+    return () => flush.removeEventListener("change", sync);
+  }, [embedded, hostOrigin]);
   useEffect(() => {
     if (!embedded || !hostOrigin || hasContext) return;
     sendProbe();

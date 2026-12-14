@@ -32,6 +32,9 @@
 .embedded .site-header {
   padding-right: 52px;
 }
+.embedded.host-toolbar .site-header {
+  padding-right: max(12px, calc((100vw - 2320px) / 2 + 20px));
+}
 .site-header::before {
   content: "";
   position: absolute;

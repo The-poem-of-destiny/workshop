@@ -82,8 +82,20 @@ function extractClientAuth(current: HostContext | null) {
   };
 }
 
-type HostConnectionOptions = Feedback & { embedded: boolean; me: MeResponse["user"] | null; login: () => void };
-export function useHostConnection({ embedded, me, login, setError, setNotice }: HostConnectionOptions) {
+type HostConnectionOptions = Feedback & {
+  hasUnsavedChanges: () => boolean;
+  embedded: boolean;
+  me: MeResponse["user"] | null;
+  login: () => void;
+};
+export function useHostConnection({
+  embedded,
+  me,
+  login,
+  setError,
+  setNotice,
+  hasUnsavedChanges,
+}: HostConnectionOptions) {
   const [hostOrigin] = useState(resolveHostOrigin);
   const [tracker] = useState(createHostContextTracker);
   const [context, setContext] = useState<HostContext | null>(() =>
@@ -195,6 +207,7 @@ export function useHostConnection({ embedded, me, login, setError, setNotice }: 
     };
   }, [getInstallBlock, hostOrigin]);
   useHostMessages({
+    hasUnsavedChanges,
     requestHostContext,
     receiveHostContext: (data) => tracker.receiveContext(data),
     embedded,

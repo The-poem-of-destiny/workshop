@@ -135,6 +135,7 @@ export function useWorkshopNavigation() {
     };
   }, [isMobile, sidebarOpen]);
   return {
+    hasUnsavedChanges: () => dirty.current,
     onDirtyChange,
     confirmLeave,
     view,

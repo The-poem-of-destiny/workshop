@@ -86,3 +86,57 @@ test("script runtime derives staging origin and channel while preserving product
 after(async () => {
   await rm(dir, { recursive: true, force: true });
 });
+
+test("close decisions protect pending edits, keep a cancelled overlay and ignore late replies", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const asked = [];
+  const choices = [];
+  const close = t.mock.fn();
+  const resume = t.mock.fn();
+  const guard = lib.createCloseGuard({
+    nextId: () => String(asked.length + 1),
+    ask: (requestId) => asked.push(requestId),
+    confirm: (unknown, choose) => choices.push({ unknown, choose }),
+    close,
+    resume,
+  });
+  const reply = (requestId, dirty) => guard.receive({ type: "cw:close-state", requestId, dirty });
+  guard.request();
+  guard.request();
+  assert.equal(asked.length, 1);
+  reply(asked[0], true);
+  assert.equal(choices[0].unknown, false);
+  choices[0].choose(false);
+  assert.equal(resume.mock.callCount(), 1);
+
+  guard.request();
+  reply(asked[0], false);
+  t.mock.timers.tick(1500);
+  reply(asked[1], false);
+  assert.equal(choices[1].unknown, true);
+  assert.equal(close.mock.callCount(), 0);
+  choices[1].choose(true);
+  assert.equal(close.mock.callCount(), 1);
+  guard.dispose();
+});
+
+test("clean close needs one request and a disposed overlay cannot close its replacement", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const close = t.mock.fn();
+  const confirm = t.mock.fn();
+  const options = { nextId: () => "close", ask: () => {}, confirm, resume: () => {}, close };
+  const clean = lib.createCloseGuard(options);
+  clean.request();
+  const reply = { type: "cw:close-state", requestId: "close", dirty: false };
+  clean.receive(reply);
+  assert.equal(close.mock.callCount(), 1);
+  clean.dispose();
+
+  const old = lib.createCloseGuard(options);
+  old.request();
+  old.dispose();
+  old.receive(reply);
+  t.mock.timers.tick(2000);
+  assert.equal(close.mock.callCount(), 1);
+  assert.equal(confirm.mock.callCount(), 0);
+});
