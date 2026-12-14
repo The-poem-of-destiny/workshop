@@ -172,7 +172,12 @@ export function ProjectCommunity({
       });
   };
   return (
-    <section className="rail-section" aria-label="社区互动">
+    <section
+      className="rail-section"
+      aria-label="社区互动"
+      data-detail-saving={recommendationSaving || undefined}
+      data-detail-dirty={recommendationComment !== (interaction?.recommendation?.comment ?? "") || undefined}
+    >
       {discordThreadUrl ? (
         <a
           className="detail-discord-community"

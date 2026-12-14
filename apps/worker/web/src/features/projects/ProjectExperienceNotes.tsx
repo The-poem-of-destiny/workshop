@@ -170,7 +170,14 @@ function VersionNoteEditor({
   };
   return (
     <>
-      <fieldset className="rating-stars" disabled={saving}>
+      <fieldset
+        className="rating-stars"
+        disabled={saving}
+        data-detail-saving={saving || undefined}
+        data-detail-dirty={
+          rating !== (version.note?.rating ?? null) || comment !== (version.note?.comment ?? "") || undefined
+        }
+      >
         <legend className="sr-only">本版体验评分</legend>
         {[1, 2, 3, 4, 5].map((value) => (
           <button

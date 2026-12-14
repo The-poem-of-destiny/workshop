@@ -341,12 +341,20 @@ async function checkMobileBrowseAndDetail(ctx) {
   await check("browser mobile browse and detail", async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true });
     await observePage(page);
+    const previous = `${base}/api/v1/health`;
+    await page.goto(previous);
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
     await page.locator(".card").first().waitFor({ state: "visible", timeout: 10_000 });
     await screenshot(page, "browse-mobile");
-    await page.locator(".card").first().locator(".card-title").click();
+    const opener = page.locator(".card").first().locator(".card-title");
+    await opener.click();
     await page.locator(".detail").waitFor({ state: "visible" });
     await screenshot(page, "detail-mobile");
+    assert(page.url() === `${base}/`, "detail preserves the catalogue URL");
+    await page.goBack();
+    await opener.and(page.locator(":focus")).waitFor();
+    await page.goForward();
+    await page.locator(".detail").waitFor({ state: "visible" });
     await page.keyboard.press("Escape");
     await page.locator(".detail").waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "打开导航与筛选", exact: true }).click();
@@ -386,6 +394,16 @@ async function checkMobileBrowseAndDetail(ctx) {
         .evaluate((element) => element === document.activeElement),
       "mobile drawer restores keyboard focus",
     );
+    await page.goBack();
+    assert(page.url() === previous, "Escape consumes the detail entry without leaving an extra Back step");
+    await page.goForward();
+    await opener.click();
+    await page.locator(".detail").waitFor({ state: "visible" });
+    await page.reload({ waitUntil: "networkidle" });
+    await opener.waitFor({ state: "visible" });
+    assert(!(await page.locator(".detail").isVisible()), "reload returns to the catalogue");
+    await page.goBack();
+    assert(page.url() === previous, "reload leaves no invisible detail step before the previous page");
     await page.close();
   });
 }
