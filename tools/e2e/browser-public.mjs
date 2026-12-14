@@ -923,8 +923,6 @@ async function checkPrivateVersionNotes(ctx, state) {
     await expectDraft(5, "Private first-version experience");
     const save = notes.getByRole("button", { name: "保存评分", exact: true });
     assert(await save.isDisabled(), "a draft on another version cannot enable resubmitting this saved note");
-    await text.fill("Private first-version experience ");
-    assert(await save.isDisabled(), "padding discarded on save does not count as a change");
     await notes.getByRole("button", { name: "4 星", exact: true }).click();
     await text.fill("Edited historical experience");
     const historyPath = `/versions/${project.workingVersionId}`;
@@ -957,25 +955,47 @@ async function checkPrivateVersionNotes(ctx, state) {
     await expectDraft(2, "Current-version private experience");
     await mutate("保存评分", "PUT", `/versions/${experienceVersionId}`);
     assert(await save.isDisabled(), "after saving, an untouched editor cannot overwrite a newer note from elsewhere");
-    await open();
-    assert(
-      (await versions.inputValue()) === experienceVersionId &&
-        (await text.inputValue()) === "Current-version private experience",
-      "current note persists after reload",
+    await text.fill("Current-version private experience ");
+    assert(await save.isDisabled(), "typing trailing space does not enable save");
+    const refreshedComment = "Saved from another session";
+    const currentPath = `/experience-notes/${project.project.id}/versions/${experienceVersionId}`;
+    const externalSave = await api(
+      `/api/v1/me${currentPath}`,
+      {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ rating: 5, comment: refreshedComment }),
+      },
+      tokens.member,
     );
+    assert(externalSave.response.status === 204, "same member saves newer current note from another session");
+    await versions.selectOption(project.workingVersionId);
+    await notes.getByRole("button", { name: "3 星", exact: true }).click();
+    await mutate("保存评分", "PUT", historyPath);
+    await versions.selectOption(experienceVersionId);
+    await notes.locator('button[aria-label="5 星"][aria-pressed="true"]').waitFor();
+    await expectDraft(5, refreshedComment);
+    assert(await save.isDisabled(), "after refreshing, old padding cannot resurrect the stale note as a draft");
+    let repeatedWrites = 0;
+    const countWrites = (request) => {
+      if (request.method() === "PUT" && request.url().endsWith(currentPath)) repeatedWrites++;
+    };
+    page.on("request", countWrites);
+    await save.evaluate((button) => button.click());
+    await open();
+    page.off("request", countWrites);
+    assert(repeatedWrites === 0, "an unchanged save cannot send a stale write after refresh");
+    await expectDraft(5, refreshedComment);
     await versions.selectOption(project.workingVersionId);
     assert((await text.inputValue()) === "Edited historical experience", "historical edit persists after reload");
     assert(
-      (await notes.getByRole("button", { name: "4 星", exact: true }).getAttribute("aria-pressed")) === "true",
+      (await notes.getByRole("button", { name: "3 星", exact: true }).getAttribute("aria-pressed")) === "true",
       "historical rating retained",
     );
     await screenshot(page, "version-note-history");
     await mutate("删除评分", "DELETE", `/versions/${project.workingVersionId}`);
     await versions.locator("option").filter({ hasText: "已记备忘" }).waitFor({ state: "detached" });
-    assert(
-      (await text.inputValue()) === "Current-version private experience",
-      "historical deletion leaves current note",
-    );
+    assert((await text.inputValue()) === refreshedComment, "historical deletion leaves current note");
     const retained = notes.getByRole("region", { name: "未标版本的旧备忘", exact: true });
     assert(
       (await retained.textContent()).includes("Retained old note without version evidence"),

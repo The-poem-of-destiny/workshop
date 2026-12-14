@@ -45,7 +45,17 @@ export function ProjectExperienceNotes({
       .experienceNotes(projectId)
       .then(
         (result) => {
-          if (active) setData(result);
+          if (!active) return;
+          setData(result);
+          setDrafts((current) => {
+            if (!current.size) return current;
+            const next = new Map(current);
+            for (const version of result.versions) {
+              const draft = next.get(version.projectVersionId);
+              if (draft && !hasNoteChanges(version, draft)) next.delete(version.projectVersionId);
+            }
+            return next.size === current.size ? current : next;
+          });
         },
         () => {
           if (active) setFailed(true);
@@ -61,10 +71,7 @@ export function ProjectExperienceNotes({
   function updateDraft(version: ExperienceNoteVersion, draft: NoteDraft | null) {
     setDrafts((current) => {
       const next = new Map(current);
-      if (
-        draft &&
-        (draft.rating !== (version.note?.rating ?? null) || draft.comment !== (version.note?.comment ?? ""))
-      ) {
+      if (draft && hasNoteChanges(version, draft)) {
         next.set(version.projectVersionId, draft);
       } else {
         next.delete(version.projectVersionId);
@@ -82,16 +89,15 @@ export function ProjectExperienceNotes({
     });
   }
 
-  // Preserve spaces while typing, but only prompt for changes that would be sent.
-  const dirty = [...drafts].some(([id, draft]) => {
-    const version = data?.versions.find((item) => item.projectVersionId === id);
-    return !version || hasNoteChanges(version, draft);
-  });
   const selected =
     data?.versions.find((version) => version.projectVersionId === selectedVersionId) ??
     data?.versions.find((version) => version.isCurrent);
   return (
-    <section className="rail-section rating-block" aria-label="我的评分" data-detail-dirty={dirty || undefined}>
+    <section
+      className="rail-section rating-block"
+      aria-label="我的评分"
+      data-detail-dirty={drafts.size > 0 || undefined}
+    >
       <h4>我的评分</h4>
       <p className="hint">仅自己可见的游玩笔记，按版本独立保存。</p>
       {!loggedIn ? (
@@ -197,7 +203,14 @@ function VersionNoteEditor({
   onSaved: () => void;
   onError: (message: string | null) => void;
 }) {
-  const { rating, comment } = draft ?? { rating: version.note?.rating ?? null, comment: version.note?.comment ?? "" };
+  // Keep raw input while typing. Only meaningful drafts survive switching versions or refreshing.
+  const [{ rating, comment }, setInput] = useState(
+    () => draft ?? { rating: version.note?.rating ?? null, comment: version.note?.comment ?? "" },
+  );
+  const updateInput = (input: NoteDraft) => {
+    setInput(input);
+    onChange(input);
+  };
   const [saving, setSaving] = useState(false);
   const canSave = rating !== null && hasNoteChanges(version, { rating, comment });
   const pending = useRef(false);
@@ -232,7 +245,7 @@ function VersionNoteEditor({
             className={rating !== null && rating >= value ? "rating-star is-active" : "rating-star"}
             aria-label={`${value} 星`}
             aria-pressed={rating === value}
-            onClick={() => onChange({ rating: value, comment })}
+            onClick={() => updateInput({ rating: value, comment })}
           >
             <Star aria-hidden="true" fill={rating !== null && rating >= value ? "currentColor" : "none"} />
           </button>
@@ -247,7 +260,7 @@ function VersionNoteEditor({
           value={comment}
           disabled={saving}
           placeholder="记录本版游玩体验（仅自己可见）"
-          onChange={(event) => onChange({ rating, comment: event.target.value })}
+          onChange={(event) => updateInput({ rating, comment: event.target.value })}
         />
       </label>
       {error ? (
