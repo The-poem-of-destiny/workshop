@@ -96,6 +96,7 @@ function harness() {
       state.books[name] = [];
     },
     async bind(name) {
+      if (state.bindOverride) return state.bindOverride(name);
       state.writes++;
       state.bindings.additional.push(name);
     },
@@ -285,6 +286,45 @@ test("worldbook binding requires a selected character through confirmation, unli
   await h.manager.confirm(standalone.previewId);
   assert.equal(entries(h.state.books.B).length, 1);
   assert.deepEqual(h.state.bindings.additional, []);
+});
+
+test("verify binding on the original card before completing a written worldbook", async () => {
+  for (const scenario of ["network", "no-op", "changed character", "lost response", "mixed"]) {
+    const h = harness();
+    const intent = {
+      action: "install",
+      project: { id: "p", version: "1" },
+      files: scenario === "mixed" ? files("entry") : { worldbook: files("entry").worldbook },
+      targetWorldbook: "B",
+      bindWorldbook: true,
+    };
+    const preview = await h.manager.preview(intent);
+    h.state.bindOverride = async (name) => {
+      if (scenario === "network") throw new TypeError("Failed to fetch");
+      if (scenario === "mixed") throw new Error("503 Service Unavailable");
+      if (scenario === "no-op") return;
+      h.state.bindings.additional.push(name);
+      if (scenario === "lost response") throw new Error("AbortError");
+      h.state.character = "different.png";
+    };
+    await assert.rejects(h.manager.confirm(preview.previewId), {
+      writeOutcome: "worldbook_written_binding_unconfirmed",
+    });
+    const scan = await h.manager.scan();
+    assert.equal(h.state.bindings.additional.includes("B"), ["lost response", "changed character"].includes(scenario));
+    if (scenario === "mixed") {
+      assert.equal(h.state.records[preview.instanceId].pending, true);
+      assert.equal(scan.instances.length, 0);
+      assert.deepEqual(scan.ambiguous.map((item) => item.location).sort(), ["B", "角色:avatar.png"]);
+      await assert.rejects(h.manager.preview(intent), /冲突/);
+      assert.equal(h.state.regex.length, 1);
+    } else {
+      assert.equal(h.state.records[preview.instanceId], undefined);
+      assert.equal(scan.instances[0].state, "baselineUnknown");
+      await assert.rejects(h.manager.preview(intent), /已安装过/);
+    }
+    assert.equal(entries(h.state.books.B).length, 1);
+  }
 });
 
 test("legacy EJS migration and new book binding preserve unrelated rows", async () => {

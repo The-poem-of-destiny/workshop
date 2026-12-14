@@ -26,6 +26,7 @@ export function WorkshopGlobalDialogs({
   context,
   installBlock,
   completeInstall,
+  inspectInstall,
   instanceChoice,
   setInstanceChoice,
   installing,
@@ -51,6 +52,7 @@ export function WorkshopGlobalDialogs({
   context: ReturnType<typeof useHostConnection>["context"];
   installBlock: string | null;
   completeInstall: ReturnType<typeof useHostConnection>["completeInstall"];
+  inspectInstall: () => void;
   instanceChoice: ReturnType<typeof useHostConnection>["instanceChoice"];
   setInstanceChoice: ReturnType<typeof useHostConnection>["setInstanceChoice"];
   installing: ReturnType<typeof useHostConnection>["installing"];
@@ -94,6 +96,7 @@ export function WorkshopGlobalDialogs({
           worldbooks={context?.worldbooks ?? null}
           characterName={context?.characterName ?? null}
           onCompleted={completeInstall}
+          onInspect={inspectInstall}
           onClose={() => setInstallTarget(null)}
         />
       ) : null}

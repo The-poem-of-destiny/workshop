@@ -5,7 +5,18 @@ import type {
   InstallLocation,
   InstallPreview,
   InstallScan,
+  InstallWriteOutcome,
 } from "@workshop/contracts";
+
+export class UncertainInstallError extends Error {
+  constructor(readonly writeOutcome: InstallWriteOutcome) {
+    super(
+      writeOutcome === "worldbook_written_binding_unconfirmed"
+        ? "世界书已写入，但无法确认是否绑定到原角色卡。请先重新扫描并核对绑定，不要重复安装。"
+        : "部分内容可能已写入。请先重新扫描，核对实际内容后再操作。",
+    );
+  }
+}
 
 export type InstallCompletion = { instanceId: string; action: InstallIntent["action"]; scan: InstallScan };
 export interface InstallBridge {
@@ -169,10 +180,25 @@ export function createInstallBridge({
       if (isValidBridgeResult(request.type, data.result)) {
         request.resolve(data.result);
       } else {
-        request.reject(new Error("酒馆返回的数据格式无效，请更新工坊脚本后重试。"));
+        request.reject(
+          request.type === "cw:confirm-install"
+            ? new UncertainInstallError("partial_write")
+            : new Error("酒馆返回的数据格式无效，请更新工坊脚本后重试。"),
+        );
       }
     } else {
-      request.reject(new Error(typeof data.message === "string" ? data.message : "酒馆操作失败"));
+      const message = typeof data.message === "string" ? data.message : "酒馆操作失败";
+      // Older hosts only send a message; detect the write warning before any generic network translation.
+      if (request.type === "cw:confirm-install" && data.writeOutcome === "worldbook_written_binding_unconfirmed") {
+        request.reject(new UncertainInstallError(data.writeOutcome));
+      } else if (
+        request.type === "cw:confirm-install" &&
+        (data.writeOutcome === "partial_write" || message.startsWith("写入中途出错，部分条目可能已修改"))
+      ) {
+        request.reject(new UncertainInstallError("partial_write"));
+      } else {
+        request.reject(new Error(message));
+      }
     }
   }
   window.addEventListener("message", onMessage);
@@ -185,9 +211,10 @@ export function createInstallBridge({
     return new Promise<T>((resolve, reject) => {
       const timer = window.setTimeout(() => {
         pending.delete(requestId);
+        if (type === "cw:confirm-install") return reject(new UncertainInstallError("partial_write"));
         reject(
           new Error(
-            type === "cw:confirm-install" || type === "cw:convert-legacy"
+            type === "cw:convert-legacy"
               ? "等待酒馆写入结果超时；结果未知，请重新扫描并检查世界书，勿立即重复操作。"
               : "等待酒馆响应超时，请重试。",
           ),
@@ -219,7 +246,11 @@ export function createInstallBridge({
       window.removeEventListener("message", onMessage);
       for (const entry of pending.values()) {
         clearTimeout(entry.timer);
-        entry.reject(new Error("安装连接已关闭"));
+        entry.reject(
+          entry.type === "cw:confirm-install"
+            ? new UncertainInstallError("partial_write")
+            : new Error("安装连接已关闭"),
+        );
       }
       pending.clear();
     },

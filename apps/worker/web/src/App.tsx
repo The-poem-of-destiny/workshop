@@ -264,6 +264,7 @@ export function App() {
     setInstanceChoice,
     instanceOperation,
     completeInstall,
+    prepareInstallInspection,
   } = useHostConnection({ embedded, me, login, setError, setNotice, hasUnsavedChanges: nav.hasUnsavedChanges });
   const { installedUpdateCount, installedItems, installedLoading, installedPending, reloadInstalledProjects } =
     useInstalledProjects(context, view === "installed");
@@ -567,6 +568,13 @@ export function App() {
         context={context}
         installBlock={installBlock}
         completeInstall={completeInstall}
+        inspectInstall={() => {
+          if (!setView("installed")) return;
+          savedScrollYRef.current = null;
+          setSelected(null);
+          setInstallTarget(null);
+          prepareInstallInspection();
+        }}
         instanceChoice={instanceChoice}
         setInstanceChoice={setInstanceChoice}
         installing={installing}
