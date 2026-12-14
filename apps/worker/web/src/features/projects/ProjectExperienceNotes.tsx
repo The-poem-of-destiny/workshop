@@ -5,6 +5,12 @@ import { api, formatUserError } from "../../api";
 
 type NoteDraft = { rating: number | null; comment: string };
 
+function hasNoteChanges(version: ExperienceNoteVersion, draft: NoteDraft) {
+  return (
+    draft.rating !== (version.note?.rating ?? null) || draft.comment.trim() !== (version.note?.comment ?? "").trim()
+  );
+}
+
 function versionName(version: ExperienceNoteVersion): string {
   return `${version.versionLabel ? `${version.versionLabel} · ` : ""}第 ${version.versionNo} 版${version.isCurrent ? "（当前发布）" : "（已记备忘）"}`;
 }
@@ -39,7 +45,17 @@ export function ProjectExperienceNotes({
       .experienceNotes(projectId)
       .then(
         (result) => {
-          if (active) setData(result);
+          if (!active) return;
+          setData(result);
+          setDrafts((current) => {
+            if (!current.size) return current;
+            const next = new Map(current);
+            for (const version of result.versions) {
+              const draft = next.get(version.projectVersionId);
+              if (draft && !hasNoteChanges(version, draft)) next.delete(version.projectVersionId);
+            }
+            return next.size === current.size ? current : next;
+          });
         },
         () => {
           if (active) setFailed(true);
@@ -55,10 +71,7 @@ export function ProjectExperienceNotes({
   function updateDraft(version: ExperienceNoteVersion, draft: NoteDraft | null) {
     setDrafts((current) => {
       const next = new Map(current);
-      if (
-        draft &&
-        (draft.rating !== (version.note?.rating ?? null) || draft.comment !== (version.note?.comment ?? ""))
-      ) {
+      if (draft && hasNoteChanges(version, draft)) {
         next.set(version.projectVersionId, draft);
       } else {
         next.delete(version.projectVersionId);
@@ -190,14 +203,22 @@ function VersionNoteEditor({
   onSaved: () => void;
   onError: (message: string | null) => void;
 }) {
-  const { rating, comment } = draft ?? { rating: version.note?.rating ?? null, comment: version.note?.comment ?? "" };
+  // Keep raw input while typing. Only meaningful drafts survive switching versions or refreshing.
+  const [{ rating, comment }, setInput] = useState(
+    () => draft ?? { rating: version.note?.rating ?? null, comment: version.note?.comment ?? "" },
+  );
+  const updateInput = (input: NoteDraft) => {
+    setInput(input);
+    onChange(input);
+  };
   const [saving, setSaving] = useState(false);
+  const canSave = rating !== null && hasNoteChanges(version, { rating, comment });
   const pending = useRef(false);
   const save = (remove: boolean): void => {
-    if (pending.current || (!remove && rating === null)) return;
+    if (pending.current) return;
     const request = remove
       ? api.deleteExperienceNote(projectId, version.projectVersionId)
-      : rating !== null
+      : canSave
         ? api.setExperienceNote(projectId, version.projectVersionId, rating, comment.trim())
         : null;
     if (!request) return;
@@ -224,7 +245,7 @@ function VersionNoteEditor({
             className={rating !== null && rating >= value ? "rating-star is-active" : "rating-star"}
             aria-label={`${value} 星`}
             aria-pressed={rating === value}
-            onClick={() => onChange({ rating: value, comment })}
+            onClick={() => updateInput({ rating: value, comment })}
           >
             <Star aria-hidden="true" fill={rating !== null && rating >= value ? "currentColor" : "none"} />
           </button>
@@ -239,7 +260,7 @@ function VersionNoteEditor({
           value={comment}
           disabled={saving}
           placeholder="记录本版游玩体验（仅自己可见）"
-          onChange={(event) => onChange({ rating, comment: event.target.value })}
+          onChange={(event) => updateInput({ rating, comment: event.target.value })}
         />
       </label>
       {error ? (
@@ -251,7 +272,12 @@ function VersionNoteEditor({
         </div>
       ) : null}
       <div className="actions">
-        <button type="button" className="primary" disabled={rating === null || saving} onClick={() => save(false)}>
+        <button
+          type="button"
+          className="primary disabled:opacity-55"
+          disabled={!canSave || saving}
+          onClick={() => save(false)}
+        >
           {saving ? "保存中…" : "保存评分"}
         </button>
         {version.note ? (
