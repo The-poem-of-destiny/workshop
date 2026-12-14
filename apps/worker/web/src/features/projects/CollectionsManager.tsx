@@ -5,12 +5,17 @@ import { type AuthorCollection, type AuthorProject, api, formatUserError } from 
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 
+function sameMembers(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((id) => b.includes(id));
+}
+
 export function CollectionsManager({
   canAuthor = true,
   projects,
   collections,
   loading,
   onReload,
+  onDirtyChange,
   onNotice,
   onError,
 }: {
@@ -19,6 +24,7 @@ export function CollectionsManager({
   collections: AuthorCollection[];
   loading: boolean;
   onReload: () => Promise<void>;
+  onDirtyChange: (dirty: boolean) => void;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
@@ -28,6 +34,22 @@ export function CollectionsManager({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<AuthorCollection | null>(null);
+
+  const original = editing === "create" ? null : editing;
+  const dirty =
+    editing !== null &&
+    (title !== (original?.title ?? "") ||
+      description !== (original?.description ?? "") ||
+      !sameMembers(selectedIds, original?.projectIds ?? []));
+  useEffect(() => {
+    onDirtyChange(dirty || saving);
+    return () => onDirtyChange(false);
+  }, [dirty, saving, onDirtyChange]);
+
+  function dismissEditor(open: boolean): void {
+    if (open || saving) return;
+    if (!dirty || window.confirm("合集修改尚未保存，确定放弃并关闭？")) setEditing(null);
+  }
 
   const collectionsFull = collections.length >= COLLECTION_LIMITS.maxCollectionsPerAuthor;
   const projectsFull = selectedIds.length >= COLLECTION_LIMITS.maxProjectsPerCollection;
@@ -164,7 +186,7 @@ export function CollectionsManager({
         </div>
       ) : null}
 
-      <Dialog open={editing !== null} onOpenChange={(next) => (next || saving ? undefined : setEditing(null))}>
+      <Dialog open={editing !== null} onOpenChange={dismissEditor}>
         <DialogContent className="collection-editor-dialog max-w-[560px]">
           <DialogHeader>
             <DialogTitle>{editing === "create" ? "新建作品合集" : "编辑作品合集"}</DialogTitle>
@@ -262,6 +284,7 @@ export function ProjectCollectionsField({
   busy,
   setBusy,
   onSaved,
+  onDirtyChange,
   onNotice,
   onError,
 }: {
@@ -272,13 +295,41 @@ export function ProjectCollectionsField({
   busy: boolean;
   setBusy: (busy: boolean) => void;
   onSaved: () => Promise<void>;
+  onDirtyChange: (dirty: boolean) => void;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
-  const [selected, setSelected] = useState<string[]>(initialCollectionIds);
+  // Metadata saves also refresh the project. Keep only local membership edits
+  // so untouched collections still follow the latest server snapshot.
+  const [edits, setEdits] = useState(() => new Map<string, boolean>());
   useEffect(() => {
-    setSelected(initialCollectionIds);
+    // Retire edits already reflected by a refresh, including a successful save.
+    setEdits((current) => {
+      if (!current.size) return current;
+      const remaining = new Map(current);
+      for (const [id, checked] of current) {
+        if (initialCollectionIds.includes(id) === checked) remaining.delete(id);
+      }
+      return remaining.size === current.size ? current : remaining;
+    });
   }, [initialCollectionIds]);
+  const selected = new Set(initialCollectionIds);
+  for (const [id, checked] of edits) {
+    if (checked) selected.add(id);
+    else selected.delete(id);
+  }
+  const changed = !sameMembers([...selected], initialCollectionIds);
+  useEffect(() => {
+    onDirtyChange(changed);
+    return () => onDirtyChange(false);
+  }, [changed, onDirtyChange]);
+
+  function toggle(id: string, checked: boolean): void {
+    const next = new Map(edits);
+    if (checked === initialCollectionIds.includes(id)) next.delete(id);
+    else next.set(id, checked);
+    setEdits(next);
+  }
 
   const unavailable = new Set(
     collections
@@ -289,16 +340,13 @@ export function ProjectCollectionsField({
       )
       .map((collection) => collection.id),
   );
-  const changed =
-    selected.length !== initialCollectionIds.length || selected.some((id) => !initialCollectionIds.includes(id));
-
-  const canSave = canAuthor && !busy && changed && !selected.some((id) => unavailable.has(id));
+  const canSave = canAuthor && !busy && changed && ![...selected].some((id) => unavailable.has(id));
 
   async function saveMembership(): Promise<void> {
     if (!canSave) return;
     setBusy(true);
     try {
-      await api.setProjectCollections(projectId, selected);
+      await api.setProjectCollections(projectId, [...selected]);
       onNotice("项目所属合集已更新。");
       await onSaved();
     } catch (reason) {
@@ -321,15 +369,9 @@ export function ProjectCollectionsField({
               <label key={collection.id} className="collection-check-row">
                 <input
                   type="checkbox"
-                  checked={selected.includes(collection.id)}
-                  disabled={busy || !canAuthor || (unavailable.has(collection.id) && !selected.includes(collection.id))}
-                  onChange={() =>
-                    setSelected((prev) =>
-                      prev.includes(collection.id)
-                        ? prev.filter((id) => id !== collection.id)
-                        : [...prev, collection.id],
-                    )
-                  }
+                  checked={selected.has(collection.id)}
+                  disabled={busy || !canAuthor || (unavailable.has(collection.id) && !selected.has(collection.id))}
+                  onChange={(event) => toggle(collection.id, event.target.checked)}
                 />
                 <span>{collection.title}</span>
                 {unavailable.has(collection.id) ? (

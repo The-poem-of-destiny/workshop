@@ -377,6 +377,41 @@ export async function runAuthorReviseRejectedCheck(ctx, state) {
   });
 }
 
+async function checkPendingMembership(page, collectionId) {
+  const row = page.locator(".workspace-project-row").filter({ hasText: "E2E Taxonomy Draft" });
+  await row.click();
+  const editor = page.getByRole("dialog", { name: "E2E Taxonomy Draft · 编辑项目", exact: true });
+  const membership = editor.getByRole("checkbox", { name: /E2E 系列合集/ });
+  await membership.check();
+  await editor.getByRole("textbox", { name: /卡片简介/ }).fill("资料与合集分开保存");
+  const [refreshed] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith("/me/projects")),
+    editor.getByRole("button", { name: "保存草稿资料", exact: true }).click(),
+  ]);
+  const saved = (await refreshed.json()).items.find((item) => item.project.title === "E2E Taxonomy Draft");
+  assert(saved.project.summary === "资料与合集分开保存", "metadata persisted");
+  assert(!saved.collectionIds.includes(collectionId), "metadata save does not write membership");
+  const saveMembership = editor.getByRole("button", { name: "保存合集归属", disabled: false });
+  await saveMembership.waitFor();
+  const back = editor.getByRole("button", { name: "返回我的项目" });
+  const [dialog] = await Promise.all([
+    page.waitForEvent("dialog").then(async (prompt) => {
+      await prompt.dismiss();
+      return prompt;
+    }),
+    back.click(),
+  ]);
+  assert(dialog.type() === "confirm" && (await membership.isChecked()), "pending membership survives refresh and stay");
+  const [updated] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith("/collections") && r.request().method() === "PUT"),
+    saveMembership.click(),
+  ]);
+  assert(updated.ok(), "membership can be saved separately");
+  await editor.getByRole("button", { name: "保存草稿资料", disabled: false }).waitFor();
+  await back.click();
+  await editor.waitFor({ state: "hidden" });
+}
+
 export async function runAuthorCollectionCheck(ctx) {
   const { base, browser, observePage, check } = ctx;
 
@@ -393,6 +428,17 @@ export async function runAuthorCollectionCheck(ctx) {
     await collectionEditor.getByRole("textbox", { name: "合集名称（必填）", exact: true }).fill("E2E 系列合集");
     await collectionEditor.getByRole("checkbox", { name: /E2E Pending/ }).check();
     await collectionEditor.getByRole("checkbox", { name: /E2E Project/ }).check();
+    const [dismissal] = await Promise.all([
+      page.waitForEvent("dialog").then(async (prompt) => {
+        await prompt.dismiss();
+        return prompt;
+      }),
+      page.keyboard.press("Escape"),
+    ]);
+    assert(
+      dismissal.type() === "confirm" && (await collectionEditor.isVisible()),
+      "Escape preserves collection on stay",
+    );
     const [createdCollectionRes] = await Promise.all([
       page.waitForResponse(
         (response) =>
@@ -403,6 +449,8 @@ export async function runAuthorCollectionCheck(ctx) {
     assert(createdCollectionRes.status() === 201, `create collection ${createdCollectionRes.status()}`);
     const createdCollection = await createdCollectionRes.json();
     await collectionEditor.waitFor({ state: "hidden" });
+    await page.locator(".author-collection-card").filter({ hasText: "E2E 系列合集" }).waitFor();
+    await checkPendingMembership(page, createdCollection.id);
 
     await page.getByRole("button", { name: /命定之诗与黄昏之歌/ }).click();
     await page.getByRole("searchbox", { name: "搜索" }).fill("E2E Pending");

@@ -65,6 +65,7 @@ export function ProjectEditor({
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<null | { kind: "warn" | "block" | "missing" | "pass" }>(null);
   const [pendingWithdraw, setPendingWithdraw] = useState<AuthorSubmission | null>(null);
+  const [membershipDirty, setMembershipDirty] = useState(false);
   const [galleryPending, setGalleryPending] = useState(false);
   const [submittedVersionId, setSubmittedVersionId] = useState<string | null>(null);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
@@ -176,7 +177,7 @@ export function ProjectEditor({
     }
     setRowVersion((current) => Math.max(current, entry.rowVersion));
   }, [entry.project.id, entry.rowVersion]);
-  useUnsavedProtection(dirty || busy, onDirtyChange);
+  useUnsavedProtection(dirty || membershipDirty || busy, onDirtyChange);
 
   useEffect(() => {
     if (
@@ -349,6 +350,7 @@ export function ProjectEditor({
           />
 
           <ProjectManagementSections
+            onMembershipDirtyChange={setMembershipDirty}
             canAuthor={canAuthor}
             entry={entry}
             collections={collections}
@@ -440,6 +442,7 @@ function EditorJumpNav({ scrollBodyRef }: { scrollBodyRef: RefObject<HTMLDivElem
 }
 
 function ProjectManagementSections({
+  onMembershipDirtyChange,
   canAuthor,
   entry,
   collections,
@@ -466,6 +469,7 @@ function ProjectManagementSections({
   onRefresh: () => Promise<void>;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
+  onMembershipDirtyChange: (dirty: boolean) => void;
   onWithdraw: (submission: AuthorSubmission) => void;
 }) {
   return (
@@ -473,6 +477,8 @@ function ProjectManagementSections({
       <div id="editor-sec-collections" className="editor-collections-history-grid">
         <div className="authoring-card">
           <ProjectCollectionsField
+            key={entry.project.id}
+            onDirtyChange={onMembershipDirtyChange}
             canAuthor={canAuthor}
             projectId={entry.project.id}
             initialCollectionIds={entry.collectionIds ?? []}
