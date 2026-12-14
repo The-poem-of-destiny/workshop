@@ -29,7 +29,18 @@ export function CollectionsManager({
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<AuthorCollection | null>(null);
 
+  const collectionsFull = collections.length >= COLLECTION_LIMITS.maxCollectionsPerAuthor;
+  const projectsFull = selectedIds.length >= COLLECTION_LIMITS.maxProjectsPerCollection;
+  const createBlocked = loading || collectionsFull;
+  const canSave =
+    canAuthor &&
+    !saving &&
+    !!title.trim() &&
+    (editing !== "create" || !createBlocked) &&
+    selectedIds.length <= COLLECTION_LIMITS.maxProjectsPerCollection;
+
   function openCreate(): void {
+    if (createBlocked) return;
     setTitle("");
     setDescription("");
     setSelectedIds([]);
@@ -44,11 +55,14 @@ export function CollectionsManager({
   }
 
   function toggleProject(projectId: string): void {
-    setSelectedIds((prev) => (prev.includes(projectId) ? prev.filter((id) => id !== projectId) : [...prev, projectId]));
+    setSelectedIds((prev) => {
+      if (prev.includes(projectId)) return prev.filter((id) => id !== projectId);
+      return prev.length >= COLLECTION_LIMITS.maxProjectsPerCollection ? prev : [...prev, projectId];
+    });
   }
 
   async function saveCollection(): Promise<void> {
-    if (!title.trim() || saving) return;
+    if (!canSave) return;
     setSaving(true);
     try {
       if (editing === "create") {
@@ -100,7 +114,7 @@ export function CollectionsManager({
         </div>
         <div className="workspace-actions">
           {canAuthor ? (
-            <button type="button" className="workspace-primary" onClick={openCreate}>
+            <button type="button" className="workspace-primary" disabled={createBlocked} onClick={openCreate}>
               <FolderPlus aria-hidden="true" />
               新建合集
             </button>
@@ -108,6 +122,11 @@ export function CollectionsManager({
         </div>
       </div>
 
+      {canAuthor && collectionsFull ? (
+        <p className="workspace-muted">
+          最多可创建 {COLLECTION_LIMITS.maxCollectionsPerAuthor} 个合集。如需新建，请先删除一个合集。
+        </p>
+      ) : null}
       {loading && collections.length === 0 ? <p className="workspace-state">正在加载合集…</p> : null}
       {!loading && collections.length === 0 ? (
         <p className="workspace-muted">
@@ -152,6 +171,9 @@ export function CollectionsManager({
             <DialogDescription>勾选要收入本合集的作品（未公开草稿不会对外显示）。</DialogDescription>
           </DialogHeader>
           <div className="collection-editor-body">
+            {editing === "create" && collectionsFull ? (
+              <p role="status">合集数量已达上限，请先删除一个合集再新建。</p>
+            ) : null}
             <label>
               <span>合集名称（必填）</span>
               <input
@@ -176,6 +198,11 @@ export function CollectionsManager({
             </label>
             <fieldset className="collection-project-picker">
               <legend>选择收录的本人作品（已选 {selectedIds.length} 个）</legend>
+              {projectsFull ? (
+                <p role="status">
+                  每个合集最多收录 {COLLECTION_LIMITS.maxProjectsPerCollection} 个作品。要换作品，请先取消勾选。
+                </p>
+              ) : null}
               {projects.length === 0 ? (
                 <p className="workspace-muted">你还没有创建任何项目，可先保存空合集。</p>
               ) : (
@@ -185,7 +212,7 @@ export function CollectionsManager({
                       <input
                         type="checkbox"
                         checked={selectedIds.includes(item.project.id)}
-                        disabled={saving}
+                        disabled={saving || (projectsFull && !selectedIds.includes(item.project.id))}
                         onChange={() => toggleProject(item.project.id)}
                       />
                       <span>{item.project.title}</span>
@@ -202,12 +229,7 @@ export function CollectionsManager({
             <button type="button" disabled={saving} onClick={() => setEditing(null)}>
               取消
             </button>
-            <button
-              type="button"
-              className="confirm-primary"
-              disabled={!title.trim() || saving}
-              onClick={() => void saveCollection()}
-            >
+            <button type="button" className="confirm-primary" disabled={!canSave} onClick={() => void saveCollection()}>
               {saving ? "保存中…" : "保存合集"}
             </button>
           </div>
@@ -258,11 +280,22 @@ export function ProjectCollectionsField({
     setSelected(initialCollectionIds);
   }, [initialCollectionIds]);
 
+  const unavailable = new Set(
+    collections
+      .filter(
+        (collection) =>
+          collection.projectIds.length >= COLLECTION_LIMITS.maxProjectsPerCollection &&
+          !collection.projectIds.includes(projectId),
+      )
+      .map((collection) => collection.id),
+  );
   const changed =
     selected.length !== initialCollectionIds.length || selected.some((id) => !initialCollectionIds.includes(id));
 
+  const canSave = canAuthor && !busy && changed && !selected.some((id) => unavailable.has(id));
+
   async function saveMembership(): Promise<void> {
-    if (busy || !changed) return;
+    if (!canSave) return;
     setBusy(true);
     try {
       await api.setProjectCollections(projectId, selected);
@@ -289,7 +322,7 @@ export function ProjectCollectionsField({
                 <input
                   type="checkbox"
                   checked={selected.includes(collection.id)}
-                  disabled={busy || !canAuthor}
+                  disabled={busy || !canAuthor || (unavailable.has(collection.id) && !selected.includes(collection.id))}
                   onChange={() =>
                     setSelected((prev) =>
                       prev.includes(collection.id)
@@ -299,12 +332,15 @@ export function ProjectCollectionsField({
                   }
                 />
                 <span>{collection.title}</span>
+                {unavailable.has(collection.id) ? (
+                  <small>已满，最多收录 {COLLECTION_LIMITS.maxProjectsPerCollection} 个作品</small>
+                ) : null}
               </label>
             ))}
           </div>
           {canAuthor ? (
             <div className="actions">
-              <button type="button" disabled={busy || !changed} onClick={() => void saveMembership()}>
+              <button type="button" disabled={!canSave} onClick={() => void saveMembership()}>
                 保存合集归属
               </button>
             </div>
