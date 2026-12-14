@@ -6,6 +6,7 @@ import type { useReviewDecision } from "./useReviewDecision";
 import type { useReviewQueue } from "./useReviewQueue";
 
 export function ReviewDecisionDialog({
+  detail,
   decision,
   manualApproval,
   busy,
@@ -19,6 +20,7 @@ export function ReviewDecisionDialog({
   reason,
   trimmedReason,
 }: {
+  detail: ReturnType<typeof useReviewQueue>["detail"];
   decision: ReturnType<typeof useReviewQueue>["decision"];
   manualApproval: ReturnType<typeof useReviewDecision>["manualApproval"];
   busy: ReturnType<typeof useReviewQueue>["busy"];
@@ -34,7 +36,7 @@ export function ReviewDecisionDialog({
 }) {
   return (
     <ConfirmDialog
-      open={decision !== null}
+      open={decision !== null && detail !== null}
       title={decision === "reject" ? "确认拒绝这条提交？" : manualApproval ? "确认人工批准？" : "确认批准这条提交？"}
       description={
         decision === "reject"
@@ -54,6 +56,13 @@ export function ReviewDecisionDialog({
         setReason("");
       }}
     >
+      {detail ? (
+        <p className="review-decision-target">
+          《{detail.version.title}》 · 第 {detail.version.versionNo} 版 · {detail.project.author.name}
+          <br />
+          提交编号：{detail.submission.id}
+        </p>
+      ) : null}
       {decision === "approve" && manualApproval ? (
         <div className="review-manual-gate">
           <strong>人工批准依据</strong>

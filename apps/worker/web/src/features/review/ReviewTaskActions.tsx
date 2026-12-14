@@ -67,7 +67,8 @@ export function ReviewTaskActions({
         <button
           className="review-button review-button-danger"
           type="button"
-          disabled={busy}
+          disabled={busy || checking}
+          title={checking ? "检查完成前不能拒绝" : undefined}
           onClick={() => openDecision("reject")}
           data-testid="review-reject"
         >

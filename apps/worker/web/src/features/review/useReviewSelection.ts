@@ -4,12 +4,21 @@ import { formatUserError, getSessionGeneration, subscribeSessionChange } from ".
 import { useReviewDetailCache } from "./useReviewDetailCache";
 
 type ReviewSelectionOptions = {
+  syncRow: (detail: AdminSubmissionDetail) => void;
+  onResolved: () => void;
   items: AdminSubmissionListItem[];
   visibleItems: AdminSubmissionListItem[];
   setPolling: (value: boolean) => void;
   onError: (message: string) => void;
 };
-export function useReviewSelection({ items, visibleItems, setPolling, onError }: ReviewSelectionOptions) {
+export function useReviewSelection({
+  syncRow,
+  onResolved,
+  items,
+  visibleItems,
+  setPolling,
+  onError,
+}: ReviewSelectionOptions) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<AdminSubmissionDetail | null>(null);
   const [diff, setDiff] = useState<SubmissionDiff | null>(null);
@@ -21,7 +30,9 @@ export function useReviewSelection({ items, visibleItems, setPolling, onError }:
   const selectedRef = useRef<string | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const taskScroll = useRef<HTMLDivElement | null>(null);
-  const { cache, inflight, loadDetail, invalidateDetail } = useReviewDetailCache();
+  const requestId = useRef(0);
+  const retryDecision = useRef<{ kind: "approve" | "reject"; versionId: string; reason: string } | null>(null);
+  const { cache, inflight, loadDetail, invalidateDetail, clearCache } = useReviewDetailCache();
 
   function nextId(id: string): string | null {
     const index = items.findIndex((item) => item.id === id);
@@ -34,6 +45,7 @@ export function useReviewSelection({ items, visibleItems, setPolling, onError }:
   }
 
   function clearSelection(): void {
+    retryDecision.current = null;
     selectedRef.current = null;
     setSelectedId(null);
     setDetail(null);
@@ -56,57 +68,47 @@ export function useReviewSelection({ items, visibleItems, setPolling, onError }:
     const sessionGeneration = getSessionGeneration();
     if (selectedRef.current === null)
       returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    taskScroll.current?.scrollTo({ top: 0 });
-    if (selectedRef.current !== id) setPolling(false);
+    const request = ++requestId.current;
+    const isCurrent = () =>
+      requestId.current === request && selectedRef.current === id && sessionGeneration === getSessionGeneration();
+    if (selectedRef.current !== id) {
+      retryDecision.current = null;
+      const pane = taskScroll.current?.closest(".review-detail-pane");
+      if (pane && pane.getBoundingClientRect().top < 0) pane.scrollIntoView({ block: "start" });
+      taskScroll.current?.scrollTo({ top: 0 });
+    }
+    setPolling(false);
     selectedRef.current = id;
     setSelectedId(id);
     setDetailError(null);
     setReason("");
     setDecision(null);
     const cached = cache.current.get(id);
-    if (cached) {
-      setDetail(cached.detail);
-      setDiff(cached.diff);
-      setLoadingDetail(false);
-      setPolling(
-        cached.detail.submission.checkStatus === "queued" || cached.detail.submission.checkStatus === "running",
-      );
-      prefetch(nextId(id));
-      return;
+    if (!cached) {
+      setLoadingDetail(true);
+      setDetail(null);
+      setDiff(null);
     }
-    setLoadingDetail(true);
-    setDetail(null);
-    setDiff(null);
     try {
-      const value = await loadDetail(id);
-      if (selectedRef.current !== id || sessionGeneration !== getSessionGeneration()) return;
+      const value = cached ?? (await loadDetail(id));
+      if (!isCurrent()) return;
+      if (value.detail.submission.status !== "pending") {
+        clearSelection();
+        onResolved();
+        return;
+      }
+      syncRow(value.detail);
       setDetail(value.detail);
       setDiff(value.diff);
       setPolling(value.detail.submission.checkStatus === "queued" || value.detail.submission.checkStatus === "running");
       prefetch(nextId(id));
     } catch (value) {
-      if (selectedRef.current !== id || sessionGeneration !== getSessionGeneration()) return;
+      if (!isCurrent()) return;
       const message = formatUserError(value);
       setDetailError(message);
       onError(message);
     } finally {
-      if (selectedRef.current === id && sessionGeneration === getSessionGeneration()) setLoadingDetail(false);
-    }
-  }
-  async function reloadSelection(id: string): Promise<AdminSubmissionDetail | null> {
-    const sessionGeneration = getSessionGeneration();
-    invalidateDetail(id);
-    try {
-      const value = await loadDetail(id);
-      if (sessionGeneration !== getSessionGeneration()) return null;
-      if (selectedRef.current !== id) return value.detail;
-      setDetail(value.detail);
-      setDiff(value.diff);
-      return value.detail;
-    } catch (value) {
-      if (sessionGeneration !== getSessionGeneration()) return null;
-      onError(formatUserError(value));
-      return null;
+      if (isCurrent()) setLoadingDetail(false);
     }
   }
   function moveSelection(direction: -1 | 1): void {
@@ -123,7 +125,7 @@ export function useReviewSelection({ items, visibleItems, setPolling, onError }:
     select,
     setReason,
     setDecision,
-    cache,
+    clearCache,
     invalidateDetail,
     setDetail,
     detail,
@@ -131,8 +133,7 @@ export function useReviewSelection({ items, visibleItems, setPolling, onError }:
     diff,
     prefetch,
     selectedId,
-    reloadSelection,
-    inflight,
+    retryDecision,
     moveSelection,
     loadingDetail,
     detailError,

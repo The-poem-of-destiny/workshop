@@ -1,25 +1,15 @@
-import type { Dispatch, SetStateAction } from "react";
 import { useEffect, useEffectEvent } from "react";
-import type { AdminSubmissionDetail, AdminSubmissionListItem, AdminSubmissionListResponse } from "../../api";
+import type { AdminSubmissionDetail } from "../../api";
 import { api, formatUserError, getSessionGeneration } from "../../api";
 import type { useReviewSelection } from "./useReviewSelection";
 
-type QueueCheckStatus = AdminSubmissionListItem["checkStatus"];
-
-const knownCheckStatuses: readonly QueueCheckStatus[] = ["queued", "running", "done", "needs_human", "failed"];
-
-/** The detail DTO widens the check status to a string; map it back onto the queue contract. */
-function toQueueCheckStatus(value: string): QueueCheckStatus | null {
-  return knownCheckStatuses.find((status) => status === value) ?? null;
-}
 type ReviewPollingOptions = Pick<
   ReturnType<typeof useReviewSelection>,
-  "selectedId" | "selectedRef" | "setDetail" | "setDiff" | "invalidateDetail"
+  "clearSelection" | "selectedId" | "selectedRef" | "setDetail" | "setDiff" | "invalidateDetail"
 > & {
   polling: boolean;
   setPolling: (value: boolean) => void;
-  setItems: Dispatch<SetStateAction<AdminSubmissionListItem[]>>;
-  setCounts: Dispatch<SetStateAction<AdminSubmissionListResponse["counts"] | null>>;
+  syncRow: (detail: AdminSubmissionDetail) => void;
   refresh: () => Promise<void>;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
@@ -31,13 +21,15 @@ export function useReviewPolling({
   setDetail,
   setDiff,
   invalidateDetail,
-  setItems,
-  setCounts,
+  syncRow,
+  clearSelection,
   setPolling,
   refresh,
   onError,
   onNotice,
 }: ReviewPollingOptions) {
+  const syncFromEffect = useEffectEvent(syncRow);
+  const clearResolved = useEffectEvent(clearSelection);
   const refreshFromEffect = useEffectEvent(() => void refresh());
   const reportNotice = useEffectEvent((message: string) => onNotice(message));
   const reportError = useEffectEvent((message: string) => onError(message));
@@ -59,22 +51,13 @@ export function useReviewPolling({
     const isCurrent = () => !cancelled && !stopped && sessionGeneration === getSessionGeneration() && isSelected(id);
     let timer: number | undefined;
     const startedAt = Date.now();
-    const settle = (message: string, nextStatus?: QueueCheckStatus) => {
+    const settle = (message: string) => {
       if (cancelled) return;
       stopped = true;
       setPolling(false);
-      if (nextStatus) {
-        const status = nextStatus;
-        setItems((previous) => previous.map((item) => (item.id === id ? { ...item, checkStatus: status } : item)));
-        setCounts((previous) =>
-          previous
-            ? { ...previous, checking: Math.max(0, previous.checking - 1), pending: previous.pending + 1 }
-            : previous,
-        );
-      }
       reportNotice(message);
     };
-    const refreshCompletedCheck = async (next: AdminSubmissionDetail) => {
+    const refreshCompletedCheck = async () => {
       setDiff(null);
       try {
         const nextDiff = await api.adminDiff(id);
@@ -84,14 +67,7 @@ export function useReviewPolling({
         // The diff refresh is best-effort; the report is the primary evidence.
       }
       if (!isCurrent()) return;
-      if (next.submission.status !== "pending") {
-        stopped = true;
-        setPolling(false);
-        reportNotice("这条提交已不在待审队列，报告已刷新。");
-        refreshFromEffect();
-        return;
-      }
-      settle("检查已完成，报告已刷新。", toQueueCheckStatus(next.submission.checkStatus) ?? undefined);
+      settle("检查已完成，报告已刷新。");
     };
     const tick = async () => {
       if (!isCurrent() || document.hidden || inFlight) return;
@@ -103,17 +79,17 @@ export function useReviewPolling({
       try {
         const next = await api.adminSubmission(id);
         if (!isCurrent() || document.hidden) return;
-        setDetail(next);
         invalidateFromEffect(id);
-        setItems((previous) =>
-          previous.map((item) =>
-            item.id === id
-              ? { ...item, checkStatus: toQueueCheckStatus(next.submission.checkStatus) ?? item.checkStatus }
-              : item,
-          ),
-        );
+        if (next.submission.status !== "pending") {
+          clearResolved();
+          reportNotice("这条提交已不在待审队列。");
+          refreshFromEffect();
+          return;
+        }
+        setDetail(next);
+        syncFromEffect(next);
         if (next.submission.checkStatus !== "queued" && next.submission.checkStatus !== "running") {
-          await refreshCompletedCheck(next);
+          await refreshCompletedCheck();
           return;
         }
         if (!document.hidden) timer = window.setTimeout(() => void tick(), 10_000);
@@ -148,5 +124,5 @@ export function useReviewPolling({
       if (timer !== undefined) window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [polling, selectedId, setPolling, setItems, setCounts, setDetail, setDiff]);
+  }, [polling, selectedId, setPolling, setDetail, setDiff]);
 }

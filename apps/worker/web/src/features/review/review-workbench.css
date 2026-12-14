@@ -1,4 +1,9 @@
+.review-decision-target {
+  overflow-wrap: anywhere;
+}
+
 .review-detail-pane {
+  scroll-margin-top: var(--header-height);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   min-width: 0;
