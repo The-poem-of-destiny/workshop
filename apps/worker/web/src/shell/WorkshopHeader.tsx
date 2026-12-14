@@ -1,11 +1,13 @@
 import {
   BookOpen,
+  ChevronDown,
   CircleHelp,
   CircleUserRound,
   Compass,
   FolderKanban,
   Link2,
   Link2Off,
+  LogOut,
   Menu,
   PanelLeftOpen,
   Plus,
@@ -15,7 +17,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -85,6 +87,7 @@ export function WorkshopHeader({
   sidebarCollapsed: boolean;
   onToggleDesktopSidebar: () => void;
 }) {
+  const accountId = useId();
   const [searchDraft, setSearchDraft] = useState(search);
   useEffect(() => {
     setSearchDraft(search);
@@ -242,17 +245,42 @@ export function WorkshopHeader({
           </span>
         ) : null}
         {me ? (
-          <div className="account">
-            {me.avatarUrl && !avatarFailed ? (
-              <img className="account-avatar" src={me.avatarUrl} alt="" onError={() => setAvatarFailed(true)} />
-            ) : (
-              <span className="account-avatar account-initial">{(me.globalName || me.username).slice(0, 1)}</span>
-            )}
-            <span>{me.globalName || me.username}</span>
-            <Button type="button" size="sm" variant="ghost" onClick={logout}>
-              退出登录
-            </Button>
-          </div>
+          <fieldset
+            aria-label="账号"
+            onBlur={(event) => {
+              if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+                event.currentTarget.querySelector<HTMLElement>(":popover-open")?.hidePopover();
+              }
+            }}
+          >
+            <button
+              type="button"
+              className="account account-trigger"
+              aria-label={`账号菜单：${me.globalName || me.username}`}
+              popoverTarget={accountId}
+            >
+              {me.avatarUrl && !avatarFailed ? (
+                <img className="account-avatar" src={me.avatarUrl} alt="" onError={() => setAvatarFailed(true)} />
+              ) : (
+                <span className="account-avatar account-initial">{Array.from(me.globalName || me.username)[0]}</span>
+              )}
+              <span>{me.globalName || me.username}</span>
+              <ChevronDown aria-hidden="true" size={14} />
+            </button>
+            <div id={accountId} popover="auto" className="account-popover">
+              <strong>{me.globalName || me.username}</strong>
+              <Button
+                type="button"
+                variant="ghost"
+                popoverTarget={accountId}
+                popoverTargetAction="hide"
+                onClick={logout}
+              >
+                <LogOut aria-hidden="true" />
+                退出登录
+              </Button>
+            </div>
+          </fieldset>
         ) : pendingPolicyUser ? (
           <div className="account account-pending-policy">
             <button type="button" className="policy-pending-trigger" onClick={onOpenPolicy}>

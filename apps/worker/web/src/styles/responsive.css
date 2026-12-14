@@ -194,6 +194,12 @@
   .header-center:not(:has(.header-search)) {
     display: none;
   }
+  .account-trigger {
+    gap: 3px;
+  }
+  .account-popover {
+    top: 54px;
+  }
   .site-header .brand-home-button {
     gap: 8px;
     padding: 0;
@@ -556,6 +562,13 @@
   }
   .embedded .personal-nav {
     flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 380px) {
+  .authenticated .site-header .eyebrow,
+  .embedded.authenticated .site-header .brand-icon {
+    display: none;
   }
 }
 

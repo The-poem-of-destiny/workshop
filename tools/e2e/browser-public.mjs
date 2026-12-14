@@ -411,6 +411,40 @@ async function checkSortTabs(ctx, state) {
   });
 }
 
+async function checkAccountMenu({ browser, base, observePage, check }) {
+  await check("account menu keeps the narrow header readable and logout deliberate", async () => {
+    const page = await browser.newPage({ viewport: { width: 320, height: 568 }, reducedMotion: "reduce" });
+    await observePage(page);
+    await page.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.author);
+    await page.goto(`${base}/`, { waitUntil: "networkidle" });
+    const trigger = page.getByRole("button", { name: /^账号菜单/ });
+    const logout = page.getByRole("button", { name: "退出登录" });
+    await trigger.waitFor();
+    assert(
+      await page.locator(".site-header h1").evaluate((title) => {
+        const brand = title.closest(".header-brand");
+        return (
+          title.scrollWidth <= title.clientWidth &&
+          title.getBoundingClientRect().right <= brand.getBoundingClientRect().right
+        );
+      }),
+      "full Workshop title fits in the brand area",
+    );
+    assert(!(await logout.isVisible()), "logout is not a top-level action");
+    await trigger.press("Enter");
+    await page.keyboard.press("Tab");
+    await logout.waitFor();
+    assert(await logout.evaluate((el) => el === document.activeElement), "Tab reaches logout");
+    await page.keyboard.press("Escape");
+    assert(await trigger.evaluate((el) => el === document.activeElement), "Escape restores avatar focus");
+    await trigger.click();
+    await logout.waitFor();
+    await page.locator(".header-brand").click();
+    await logout.waitFor({ state: "hidden" });
+    await page.close();
+  });
+}
+
 async function checkDetailInteractions(ctx, state) {
   const { base, browser, observePage, api, check } = ctx;
   const { project } = state;
@@ -715,6 +749,7 @@ export async function runBrowserPublicChecks(ctx, state) {
   await checkAnonymousSearchAndDetail(ctx, state);
   await checkTaxonomyFilters(ctx);
   await checkMobileBrowseAndDetail(ctx);
+  await checkAccountMenu(ctx);
   await checkSortTabs(ctx, state);
   await checkDetailInteractions(ctx, state);
   await checkRecommendations(ctx, state);
