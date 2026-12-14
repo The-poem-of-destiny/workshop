@@ -25,7 +25,7 @@ Standalone Creative Workshop for the card project: the SillyTavern client bundle
 - Integrate through a PR from the task branch; batch related code, tests, config and docs into one PR.
 - Do not open a PR for docs, comments or small config alone; fold them into the next change.
 - Run `pnpm check` before opening a PR. Running `pnpm e2e:local` locally before opening a PR is optional (use it when reproducing or debugging E2E issues locally); CI `e2e` always runs the full suite as a required PR check.
-- Merge only when `check`, `e2e`, and `secrets` pass; delete task branches afterwards.
+- After review and successful `check`, `e2e`, and `secrets`, enqueue the approved head through the [protected main queue](docs/operations/deployment-safety.md#main-merge-queue), including for Dependabot. Do not bypass the queue or fall back to direct merge if unavailable. Delete task branches after merge.
 
 ## Repository boundaries
 
