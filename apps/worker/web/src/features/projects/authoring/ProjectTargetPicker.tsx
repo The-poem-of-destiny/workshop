@@ -1,5 +1,5 @@
 import { Search, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, type ProjectSummary } from "../../../api";
 import { Input } from "../../../components/ui/input";
 
@@ -43,11 +43,13 @@ export function ProjectTargetPicker({
   onSelect: (projectId: string) => void;
 }) {
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<ProjectSummary[]>([]);
-  const [searching, setSearching] = useState(false);
+  const [results, setResults] = useState<ProjectSummary[] | null>([]);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [selected, setSelected] = useState<ProjectSummary | null>(null);
-  const searchSeq = useRef(0);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const clearButton = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
 
   useEffect(() => {
     const trimmedId = projectId.trim();
@@ -72,53 +74,84 @@ export function ProjectTargetPicker({
 
   useEffect(() => {
     const trimmed = query.trim();
-    if (!trimmed || /^https?:\/\//i.test(trimmed)) {
-      setResults([]);
-      setSearching(false);
-      return;
-    }
-    const seq = ++searchSeq.current;
-    setSearching(true);
+    if (!trimmed || /^https?:\/\//i.test(trimmed)) return;
+    let active = true;
     const timer = window.setTimeout(() => {
       void api
         .projects({ search: trimmed, limit: 8 })
         .then((res) => {
-          if (searchSeq.current === seq) {
-            setResults(res.items);
-            setSearching(false);
-          }
+          if (active) setResults(res.items);
         })
         .catch(() => {
-          if (searchSeq.current === seq) {
-            setResults([]);
-            setSearching(false);
-          }
+          if (active) setResults([]);
         });
     }, 250);
-    return () => window.clearTimeout(timer);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, [query]);
 
-  function pickProject(project: ProjectSummary): void {
-    setSelected(project);
-    onSelect(project.id);
-    setQuery("");
-    setResults([]);
+  const directId = extractPastedProjectId(query);
+  const showDropdown = !disabled && dropdownOpen && query.trim().length > 0;
+  const listId = `${idPrefix}-project-options`;
+  const options: { id: string; project: ProjectSummary | null }[] = (results ?? []).map((project) => ({
+    id: project.id,
+    project,
+  }));
+  if (directId && !options.some((option) => option.id === directId)) options.push({ id: directId, project: null });
+  // A direct ID can move as search results arrive. Keep the same target active.
+  const activeIndex = options.findIndex((option) => option.id === activeId);
+  const activeOptionId = showDropdown && activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined;
+
+  useLayoutEffect(() => {
+    if (activeOptionId) document.getElementById(activeOptionId)?.scrollIntoView({ block: "nearest" });
+  }, [activeOptionId]);
+
+  useLayoutEffect(() => {
+    if (!restoreFocus.current) return;
+    restoreFocus.current = false;
+    (projectId.trim() ? clearButton.current : searchInput.current)?.focus();
+  }, [projectId]);
+
+  function closeDropdown(): void {
     setDropdownOpen(false);
+    setActiveId(null);
   }
 
-  function pickRawId(id: string): void {
-    setSelected(null);
+  function choose(id: string, project: ProjectSummary | null = null): void {
+    restoreFocus.current = true;
+    setSelected(project);
     onSelect(id);
     setQuery("");
     setResults([]);
-    setDropdownOpen(false);
+    closeDropdown();
   }
 
-  function clearSelection(): void {
-    setSelected(null);
-    onSelect("");
-    setQuery("");
-    setResults([]);
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    if (event.key === "Escape" && showDropdown) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeDropdown();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      if (!showDropdown) return;
+      const option = options[activeIndex];
+      if (option) choose(option.id, option.project);
+      else if (directId) choose(directId);
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      setDropdownOpen(true);
+      if (!options.length) return;
+      const next =
+        event.key === "ArrowDown"
+          ? (activeIndex + 1) % options.length
+          : activeIndex <= 0
+            ? options.length - 1
+            : activeIndex - 1;
+      setActiveId(options[next]?.id ?? null);
+    }
   }
 
   if (projectId.trim()) {
@@ -127,7 +160,7 @@ export function ProjectTargetPicker({
         <span className="req-project-label">已选站内作品</span>
         <div className="req-project-selected">
           <div className="req-project-selected-main">
-            <strong>{selected ? selected.title : "站内作品"}</strong>
+            <strong id={`${idPrefix}-selected-project`}>{selected ? selected.title : "站内作品"}</strong>
             <div className="req-project-selected-meta">
               {selected ? (
                 <>
@@ -144,7 +177,9 @@ export function ProjectTargetPicker({
             className="req-project-clear"
             disabled={disabled}
             aria-label="清除已选作品"
-            onClick={clearSelection}
+            aria-describedby={`${idPrefix}-selected-project`}
+            ref={clearButton}
+            onClick={() => choose("")}
           >
             <X aria-hidden="true" />
             更换
@@ -154,9 +189,6 @@ export function ProjectTargetPicker({
     );
   }
 
-  const directId = extractPastedProjectId(query);
-  const showDropdown = dropdownOpen && query.trim().length > 0;
-
   return (
     <div className="req-project-picker">
       <label htmlFor={`${idPrefix}-project-search`}>
@@ -165,73 +197,71 @@ export function ProjectTargetPicker({
           <Search className="req-project-search-icon" aria-hidden="true" />
           <Input
             id={`${idPrefix}-project-search`}
+            ref={searchInput}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-controls={showDropdown ? listId : undefined}
+            aria-expanded={showDropdown}
+            aria-activedescendant={activeOptionId}
             disabled={disabled}
             value={query}
             placeholder="搜索作品名称，或直接粘贴项目 ID / 链接…"
             autoComplete="off"
             onFocus={() => setDropdownOpen(true)}
-            onBlur={() => setDropdownOpen(false)}
+            onClick={() => setDropdownOpen(true)}
+            onBlur={closeDropdown}
             onChange={(event) => {
               const next = event.target.value;
-              if (/^https?:\/\//i.test(next.trim())) {
-                const extracted = extractProjectIdFromUrl(next.trim());
-                if (extracted) {
-                  pickRawId(extracted);
-                  return;
-                }
+              const isUrl = /^https?:\/\//i.test(next.trim());
+              const extracted = isUrl ? extractProjectIdFromUrl(next.trim()) : null;
+              if (extracted) {
+                choose(extracted);
+                return;
               }
               setQuery(next);
+              setResults(next.trim() && !isUrl ? null : []);
+              setActiveId(null);
               setDropdownOpen(true);
             }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && directId) {
-                event.preventDefault();
-                pickRawId(directId);
-              } else if (event.key === "Escape") {
-                setDropdownOpen(false);
-              }
-            }}
+            onKeyDown={handleKeyDown}
           />
         </div>
       </label>
 
       {showDropdown ? (
-        <div className="req-project-dropdown" role="listbox" aria-label="站内作品搜索结果">
-          {searching ? <p className="req-project-empty">正在搜索站内作品…</p> : null}
-          {!searching && results.length > 0
-            ? results.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="option"
-                  aria-selected={false}
-                  className="req-project-option"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => pickProject(item)}
-                >
-                  <span className="req-project-option-title">{item.title}</span>
-                  <span className="req-project-option-meta">
-                    <span className="req-project-badge">{item.projectType}</span>
-                    <span>{item.author.name}</span>
-                    <code>{shortProjectId(item.id)}</code>
-                  </span>
-                </button>
-              ))
-            : null}
-          {directId && !results.some((item) => item.id === directId) ? (
+        <div
+          className="req-project-dropdown"
+          id={listId}
+          role="listbox"
+          aria-label="站内作品搜索结果"
+          aria-busy={results === null}
+        >
+          {results === null ? <p className="req-project-empty">正在搜索站内作品…</p> : null}
+          {options.map(({ id, project }, index) => (
             <button
+              id={`${listId}-${index}`}
+              key={id}
               type="button"
-              className="req-project-option req-project-option-direct"
+              role="option"
+              tabIndex={-1}
+              aria-selected={id === activeId}
+              className={project ? "req-project-option" : "req-project-option req-project-option-direct"}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => pickRawId(directId)}
+              onClick={() => choose(id, project)}
             >
-              <span className="req-project-option-title">直接使用该项目 ID</span>
+              <span className="req-project-option-title">{project?.title ?? "直接使用该项目 ID"}</span>
               <span className="req-project-option-meta">
-                <code>{directId}</code>
+                {project ? (
+                  <>
+                    <span className="req-project-badge">{project.projectType}</span>
+                    <span>{project.author.name}</span>
+                  </>
+                ) : null}
+                <code>{project ? shortProjectId(id) : id}</code>
               </span>
             </button>
-          ) : null}
-          {!searching && results.length === 0 && !directId ? (
+          ))}
+          {results !== null && options.length === 0 ? (
             <p className="req-project-empty">未找到匹配作品，可更换关键词，或直接粘贴作品链接 / 项目 ID。</p>
           ) : null}
         </div>
