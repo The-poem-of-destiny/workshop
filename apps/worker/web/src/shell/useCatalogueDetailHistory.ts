@@ -9,6 +9,22 @@ type Entry = {
   pending: (() => void) | null;
 };
 
+// Reload forgets the dialog but not its history entry. Never guess from history.length:
+// a restored tab may have a different predecessor, or none at all.
+function clearReloadedDetail() {
+  const nav = window.navigation;
+  const index = nav?.currentEntry?.index;
+  if (!history.state?.cwCatalogueDetail || !index) return;
+  const [load] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+  if (load?.type !== "reload") return;
+  const previous = nav.entries()[index - 1];
+  if (!previous?.sameDocument || previous.url !== location.href || previous.key !== history.state.cwCatalogueParent)
+    return;
+  void nav.traverseTo(previous.key).finished?.catch(() => {
+    // A newer user navigation takes priority.
+  });
+}
+
 function canDismiss(): boolean {
   // Never unmount a preview, sign-in prompt or pending edit under another dialog.
   if (document.querySelector('.dialog-surface[data-state="open"]:not(.detail), .detail [data-detail-saving]')) {
@@ -43,10 +59,8 @@ export function useCatalogueDetailHistory({
       if (standalone && project?.visibility === "public") {
         try {
           const key = crypto.getRandomValues(new Uint32Array(4)).join("-");
-          // A reload may have kept this document on an orphaned detail marker.
-          if (history.state?.cwCatalogueDetail && history.length > 1)
-            history.replaceState({ cwCatalogueDetail: key }, "");
-          else history.pushState({ cwCatalogueDetail: key }, "");
+          const parent = window.navigation?.currentEntry?.key;
+          history.pushState({ cwCatalogueDetail: key, cwCatalogueParent: parent }, "");
           entry.current = { key, scope, project, active: true, pending: null };
         } catch {
           // History may be disabled; the in-page close button still works.
@@ -82,8 +96,13 @@ export function useCatalogueDetailHistory({
     finish();
   });
 
+  const checkedReload = useRef(false);
   useEffect(() => {
     if (!standalone) return;
+    if (!checkedReload.current) {
+      checkedReload.current = true;
+      clearReloadedDetail();
+    }
     window.addEventListener("popstate", onTraversal);
     return () => window.removeEventListener("popstate", onTraversal);
   }, [standalone]);

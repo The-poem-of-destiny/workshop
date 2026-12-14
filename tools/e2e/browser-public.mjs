@@ -381,6 +381,14 @@ async function checkMobileBrowseAndDetail(ctx) {
     );
     await page.goBack();
     assert(page.url() === previous, "Escape consumes the detail entry without leaving an extra Back step");
+    await page.goForward();
+    await opener.click();
+    await page.locator(".detail").waitFor({ state: "visible" });
+    await page.reload({ waitUntil: "networkidle" });
+    await opener.waitFor({ state: "visible" });
+    assert(!(await page.locator(".detail").isVisible()), "reload returns to the catalogue");
+    await page.goBack();
+    assert(page.url() === previous, "reload leaves no invisible detail step before the previous page");
     await page.close();
   });
 }
