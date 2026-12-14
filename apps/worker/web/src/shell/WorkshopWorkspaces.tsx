@@ -212,6 +212,7 @@ export function WorkshopWorkspaces({
     <DeferredView key="admin" title="审核面板">
       <ReviewWorkbench
         onOpenProject={openProjectById}
+        onDirtyChange={onDirtyChange}
         onError={(message) => {
           setError(message);
           setNotice(null);
