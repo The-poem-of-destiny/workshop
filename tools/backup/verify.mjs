@@ -85,12 +85,18 @@ function verifyAssetRow(r2, asset, failures) {
     return true;
   }
   const body = readFileSync(candidate);
-  const actualSha = createHash("sha256").update(body).digest("hex");
-  if (asset.sha256 && actualSha !== String(asset.sha256).toLowerCase()) {
-    failures.push({ kind: "sha256", key, expected: asset.sha256, actual: actualSha });
+  if (typeof asset.sha256 !== "string" || !/^[0-9a-f]{64}$/i.test(asset.sha256)) {
+    failures.push({ kind: "invalid_asset_metadata", key, field: "sha256" });
+  } else {
+    const actualSha = createHash("sha256").update(body).digest("hex");
+    if (actualSha !== asset.sha256.toLowerCase()) {
+      failures.push({ kind: "sha256", key, expected: asset.sha256, actual: actualSha });
+    }
   }
-  if (asset.bytes != null && body.length !== Number(asset.bytes)) {
-    failures.push({ kind: "bytes", key, expected: Number(asset.bytes), actual: body.length });
+  if (!Number.isSafeInteger(asset.bytes) || asset.bytes < 0) {
+    failures.push({ kind: "invalid_asset_metadata", key, field: "bytes" });
+  } else if (body.length !== asset.bytes) {
+    failures.push({ kind: "bytes", key, expected: asset.bytes, actual: body.length });
   }
   return true;
 }
