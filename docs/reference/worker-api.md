@@ -93,7 +93,7 @@
 
 用户日统计记录所有授权逻辑获取；公开下载指标只统计公开项目的非作者普通玩家获取，作者、reviewer／owner 和私有访问不贡献公开指标。
 
-推荐写入使用 `PUT /api/v1/recommendations/:projectId`，Bearer 和 JSON `{projectVersionId,comment,durationDays?}`；所有角色均禁止推荐自己的项目（403 `details.reason="self_recommendation"`）。普通玩家（`member`）仅在当前订阅该项目时可新增或编辑当前公开发布版的推荐，同一用户／版本保留一条，取消订阅立即失去写入资格，但已有推荐不自动删除，仍可以 `DELETE` 携带同一版本 JSON 撤回自己的记录。`reviewer` 与 `owner` 免订阅且必填非空 `comment`（缺评语 400 `details.reason="comment_required"`），支持 `durationDays`（`14` 或 `30`，默认 `30`），仅在首次插入时写入 `expires_at`（修改同版本评语保留原 `created_at` 与 `expires_at` 不延长期限）；`reviewer` 同时生效的公开当前版未到期编辑推荐上限为 5 个，超限返回 409（`details.reason="recommendation_quota_exceeded"`），`owner` 无上限。匿名 401，普通玩家未订阅 403，版本过期或项目不可访问 404。登录时若配置了 `DISCORD_FEATURED_CREATOR_ROLE`，会同步 `users.is_featured_creator`（失败时 fail-open 不阻断登录且不覆盖原值）。
+推荐写入使用 `PUT /api/v1/recommendations/:projectId`，Bearer 和 JSON `{projectVersionId,comment,durationDays?}`；已归档项目不接受新增或编辑推荐（404），已有推荐仍可撤回。所有角色均禁止推荐自己的项目（403 `details.reason="self_recommendation"`）。普通玩家（`member`）仅在当前订阅该项目时可新增或编辑当前公开发布版的推荐，同一用户／版本保留一条，取消订阅立即失去写入资格，但已有推荐不自动删除，仍可以 `DELETE` 携带同一版本 JSON 撤回自己的记录。`reviewer` 与 `owner` 免订阅且必填非空 `comment`（缺评语 400 `details.reason="comment_required"`），支持 `durationDays`（`14` 或 `30`，默认 `30`），仅在首次插入时写入 `expires_at`（修改同版本评语保留原 `created_at` 与 `expires_at` 不延长期限）；`reviewer` 同时生效的公开当前版未到期编辑推荐上限为 5 个，超限返回 409（`details.reason="recommendation_quota_exceeded"`），`owner` 无上限。匿名 401，普通玩家未订阅 403，版本过期或项目不可访问 404。登录时若配置了 `DISCORD_FEATURED_CREATOR_ROLE`，会同步 `users.is_featured_creator`（失败时 fail-open 不阻断登录且不覆盖原值）。
 
 发现响应包含 `batchId`、`scheduledAt` 和项目条目（`five-pool-v2`，五池：`recommended` 编辑推荐、`verified` 口碑佳作、`hot` 近期热门、`new` 新鲜上架、`underexposed` 小众发掘，默认每批 15 项；若批次中含编辑推荐则第 1 位优先展示编辑推荐）。仅 discovery 的 `items[].recommendations` 使用以下投影合同（也适用于 `/home` 中的 discovery 段），不应推广到独立 `GET /recommendations`：
 
@@ -131,9 +131,9 @@ URL=$(jq -r '.files[0].url // empty' /tmp/workshop-downloads.json)
 | GET `/projects/:id/submissions` | 项目投稿历史，无权或不存在 404。 |
 | GET `/subscriptions` | 当前仍订阅且可公开访问的项目 `{items}`。 |
 | GET `/recommendations` | 当前用户生效中的编辑推荐列表 `{limit,items}`（`reviewer` `limit=5`，`owner` `limit=null`，按 `expiresAt` 升序；普通成员返回空列表）。 |
-| GET `/state` | `ids` 为逗号分隔项目 ID，最多 50 个；返回本人互动状态，不返回评分或体验文字。`subscribed` 为当前订阅状态，`recommendationEligible` 为 `!isAuthor && (isStaff || subscribed)`；`recommendation` 为本人对当前发布版的 `{projectVersionId,comment,expiresAt?}` 或 `null`，取消订阅后仍返回已有记录供撤回。不会返回他人的推荐草稿。 |
+| GET `/state` | `ids` 为逗号分隔项目 ID，最多 50 个；返回本人互动状态，不返回评分或体验文字。`subscribed` 为当前订阅状态，已归档项目返回 `archivedAt`；`recommendationEligible` 为 `!archivedAt && !isAuthor && (isStaff || subscribed)`；`recommendation` 为本人对当前发布版的 `{projectVersionId,comment,expiresAt?}` 或 `null`，取消订阅后仍返回已有记录供撤回。不会返回他人的推荐草稿。 |
 | PUT、DELETE `/likes/:id` | 添加或取消点赞，204。 |
-| PUT、DELETE `/subscriptions/:id` | 添加或取消当前订阅，204；重复操作幂等。成功订阅获得推荐写入资格，取消订阅立即撤销新增／编辑资格，但不删除已有推荐；本人仍可撤回。 |
+| PUT、DELETE `/subscriptions/:id` | 添加或取消当前订阅，204；重复操作幂等。普通玩家订阅未归档的他人作品后获得推荐写入资格，取消订阅立即撤销新增／编辑资格，但不删除已有推荐；本人仍可撤回。 |
 | GET `/experience-notes/:id` | 本人版本体验备忘，见 `experienceNotesResponseSchema`；返回当前发布版本（未记录时 `note: null`）、本人已记备忘的历史版本及独立的 `unversionedNote`。 |
 | PUT `/experience-notes/:id/versions/:versionId` | JSON `experienceNoteInputSchema`：`rating` 为 1–5 整数，`comment` 可选、最多 2000 字符。明确保存该版本，成功 204；无效 JSON 或输入 400。省略 `comment` 保留原文字，显式空串清空。 |
 | DELETE `/experience-notes/:id/versions/:versionId` | 仅删除本人该项目、该版本的备忘，成功 204；无本人记录或不可访问时 404。 |

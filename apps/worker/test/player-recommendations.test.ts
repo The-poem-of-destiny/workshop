@@ -183,6 +183,38 @@ it("revokes create/edit on unsubscribe, preserves existing recommendations and r
   expect((await bindings.DB.prepare("SELECT id,result FROM recommendation_batches").all()).results).toEqual(frozen);
 });
 
+it("keeps archived projects interactive and recommendations retractable without allowing creates or edits", async () => {
+  await seedRecommendation("existing", "player", "before archive");
+  await bindings.DB.prepare("UPDATE users SET role='reviewer' WHERE id='player-two'").run();
+  await bindings.DB.prepare("UPDATE projects SET archived_at=? WHERE id='p'").bind(now).run();
+
+  expect((await subscription("player", true)).status).toBe(204);
+  const like = await SELF.fetch("https://workshop.test/api/v1/me/likes/p", {
+    method: "PUT",
+    headers: { authorization: "Bearer player" },
+  });
+  expect(like.status).toBe(204);
+  expect(await state("player")).toMatchObject({
+    items: [
+      {
+        liked: true,
+        subscribed: true,
+        archivedAt: now,
+        recommendationEligible: false,
+        recommendation: { projectVersionId: "v1", comment: "before archive" },
+      },
+    ],
+  });
+  expect(await state("player-two")).toMatchObject({ items: [{ recommendationEligible: false }] });
+  expect((await request("player", "v1", "edit")).status).toBe(404);
+  expect((await request("player-two", "v1", "new")).status).toBe(404);
+  expect((await request("player", "v1", "", "DELETE")).status).toBe(200);
+  expect(await state("player")).toMatchObject({ items: [{ recommendation: null, recommendationEligible: false }] });
+
+  await bindings.DB.prepare("UPDATE projects SET archived_at=NULL WHERE id='p'").run();
+  expect(await state("player")).toMatchObject({ items: [{ subscribed: true, recommendationEligible: true }] });
+});
+
 it("keeps the explicit owner editorial route privileged while forbidding self-recommendation", async () => {
   await bindings.DB.prepare("UPDATE users SET role='owner' WHERE id='player-two'").run();
   await bindings.DB.prepare("UPDATE users SET role='owner' WHERE id='author'").run();

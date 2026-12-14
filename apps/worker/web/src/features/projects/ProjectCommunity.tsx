@@ -14,6 +14,20 @@ function DiscordMark() {
   );
 }
 
+function recommendationControls(project: ProjectSummary, interaction: Interaction | null, isAuthor: boolean) {
+  // Public details can be cached, so also honor the archive reported by the private interaction state.
+  if (project.archivedAt != null || interaction?.archivedAt != null) {
+    return { isArchived: true, canRecommend: false, label: "版本推荐", hint: "作品已归档，无法新增或修改推荐。" };
+  }
+  const canRecommend = Boolean(interaction?.recommendationEligible);
+  return {
+    isArchived: false,
+    canRecommend,
+    label: interaction?.recommendation ? "编辑推荐语" : "写推荐语",
+    hint: canRecommend ? null : isAuthor ? "不能推荐自己的项目。" : "订阅作品后即可推荐当前版本。",
+  };
+}
+
 function RecommendationExpiryHint({ expiresAt, isStaff }: { expiresAt?: string | null; isStaff: boolean }) {
   if (!expiresAt) return null;
   if (Date.parse(expiresAt) > Date.now()) {
@@ -46,6 +60,7 @@ export function ProjectCommunity({
   const isAuthor = Boolean(currentUser && currentUser.id === project.author.id);
   const isStaff = currentUser?.role === "reviewer" || currentUser?.role === "owner";
   const [interaction, setInteraction] = useState<Interaction | null>(null);
+  const { isArchived, canRecommend, label, hint } = recommendationControls(project, interaction, isAuthor);
   const [settledStatus, setInteractionStatus] = useState<"loading" | "ready" | "error" | "unavailable">("loading");
   const [interactionReload, setInteractionReload] = useState(0);
   const [completedReload, setCompletedReload] = useState(-1);
@@ -98,7 +113,7 @@ export function ProjectCommunity({
   const saveRecommendation = (remove: boolean): void => {
     const projectVersionId = remove ? interaction?.recommendation?.projectVersionId : project.publishedVersionId;
     if (!loggedIn || !interaction || !projectVersionId || recommendationPending.current) return;
-    if (!remove && !interaction.recommendationEligible) return;
+    if (!remove && !canRecommend) return;
     const comment = recommendationComment.trim();
     if (!remove && isStaff && !comment) {
       setRecommendationError("编辑推荐必须填写推荐语。");
@@ -227,7 +242,11 @@ export function ProjectCommunity({
               .then(() => {
                 setInteraction((value) =>
                   value
-                    ? { ...value, subscribed: next, recommendationEligible: !isAuthor && (isStaff || next) }
+                    ? {
+                        ...value,
+                        subscribed: next,
+                        recommendationEligible: !isArchived && !isAuthor && (isStaff || next),
+                      }
                     : value,
                 );
                 onSubscriptionChange(project.id, next);
@@ -255,7 +274,7 @@ export function ProjectCommunity({
           }}
         >
           <MessageSquarePlus aria-hidden="true" />
-          <span>{recommendationOpen ? "收起推荐" : interaction?.recommendation ? "编辑推荐语" : "写推荐语"}</span>
+          <span>{recommendationOpen ? "收起推荐" : label}</span>
         </button>
       </div>
       {loggedIn && interactionStatus === "loading" ? (
@@ -279,12 +298,8 @@ export function ProjectCommunity({
       {loggedIn && interactionStatus === "ready" && recommendationOpen ? (
         <section className="rating-block" aria-label="版本推荐">
           <h4>{isStaff ? "编辑推荐" : "推荐当前版本"}</h4>
-          {!interaction?.recommendationEligible ? (
-            <p className="hint">{isAuthor ? "不能推荐自己的项目。" : "订阅作品后即可推荐当前版本。"}</p>
-          ) : null}
-          {isStaff &&
-          (!interaction?.recommendation || !interaction.recommendation.expiresAt) &&
-          interaction?.recommendationEligible ? (
+          {hint ? <p className="hint">{hint}</p> : null}
+          {isStaff && (!interaction?.recommendation || !interaction.recommendation.expiresAt) && canRecommend ? (
             <label className="rating-comment">
               <span>有效期</span>
               <select
@@ -305,7 +320,7 @@ export function ProjectCommunity({
               maxLength={2000}
               placeholder="写一句游玩感受或推荐理由（公开展示）"
               value={recommendationComment}
-              disabled={!interaction?.recommendationEligible || recommendationSaving}
+              disabled={!canRecommend || recommendationSaving}
               onChange={(event) => {
                 setRecommendationComment(event.target.value);
                 setRecommendationStatus(null);
@@ -318,7 +333,7 @@ export function ProjectCommunity({
               type="button"
               className="primary"
               disabled={
-                !interaction?.recommendationEligible ||
+                !canRecommend ||
                 recommendationSaving ||
                 !project.publishedVersionId ||
                 (isStaff && !recommendationComment.trim())
