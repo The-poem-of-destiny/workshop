@@ -1,4 +1,5 @@
 import type { ExtractedVariableUsageSummary } from "@workshop/content";
+import type { AuthorTokenEstimateContract } from "@workshop/contracts";
 import type { WorldbookEntryTokenSummary, WorldbookTokenEstimate } from "@workshop/domain";
 import type { Dispatch, SetStateAction } from "react";
 import { Input } from "../../../components/ui/input";
@@ -20,6 +21,7 @@ export function ProjectDraftMetadata({
   setForm,
   disabled,
   extractedVariables,
+  previousEstimate,
   systemTokenEstimate,
   worldbookEntries,
 }: {
@@ -27,6 +29,7 @@ export function ProjectDraftMetadata({
   setForm: Dispatch<SetStateAction<ProjectForm>>;
   disabled: boolean;
   extractedVariables?: ExtractedVariableUsageSummary | null;
+  previousEstimate?: AuthorTokenEstimateContract | null;
   systemTokenEstimate?: WorldbookTokenEstimate | null;
   worldbookEntries?: readonly WorldbookEntryTokenSummary[];
 }) {
@@ -227,6 +230,7 @@ export function ProjectDraftMetadata({
           idPrefix="editor"
           value={form.authorTokenEstimate}
           disabled={disabled}
+          previousEstimate={previousEstimate}
           systemEstimate={systemTokenEstimate}
           worldbookEntries={worldbookEntries}
           onChange={(authorTokenEstimate) => setForm((previous) => ({ ...previous, authorTokenEstimate }))}

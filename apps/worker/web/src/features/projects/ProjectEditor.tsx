@@ -23,7 +23,7 @@ import { useDraftSubmissionActions } from "./authoring/useDraftSubmissionActions
 import { usePendingImage } from "./authoring/usePendingImage";
 import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import { ProjectCollectionsField } from "./CollectionsManager";
-import { hasMetadataLengthError, type ProjectForm, projectForm } from "./projectMetadata";
+import { hasMetadataLengthError, type ProjectForm, projectForm, tokenEstimateError } from "./projectMetadata";
 import "../../styles/workspaces.css";
 
 const EDITOR_SECTIONS = [
@@ -167,7 +167,8 @@ export function ProjectEditor({
     return entry.tokenEstimate ?? null;
   }, [worldbook, entry.tokenEstimate]);
   const metadataDirty = JSON.stringify(form) !== savedForm;
-  const metadataInvalid = hasMetadataLengthError(form);
+  const tokenError = tokenEstimateError(form.authorTokenEstimate, entry.authorTokenEstimate);
+  const metadataInvalid = Boolean(tokenError) || hasMetadataLengthError(form, entry.authorTokenEstimate);
   const inventory = useSavedEntries(entry.project.id, workingVersionId, rowVersion);
   const hasPendingFiles =
     Boolean(cover.pending) ||
@@ -306,6 +307,7 @@ export function ProjectEditor({
             setForm={setForm}
             disabled={busy || readOnly}
             extractedVariables={check?.report.extractedVariables ?? null}
+            previousEstimate={entry.authorTokenEstimate}
             systemTokenEstimate={liveTokenEstimate}
             worldbookEntries={liveWorldbookEntries}
           />
@@ -404,6 +406,7 @@ export function ProjectEditor({
           saveDisabled={busy || !workingVersionId || readOnly || metadataInvalid}
           metadataDirty={metadataDirty}
           metadataInvalid={metadataInvalid}
+          metadataError={tokenError}
           inventory={inventory}
           projectTitle={form.title}
           checking={parsingAssets > 0 || cover.checking}

@@ -1,6 +1,6 @@
-import { env } from "cloudflare:test";
+import { env, SELF } from "cloudflare:test";
 import { authorTokenEstimateSchema } from "@workshop/contracts";
-import { estimateWorldbookTokens } from "@workshop/domain";
+import { CURRENT_POLICY_VERSION, estimateWorldbookTokens, TOKEN_PEAK_BOUND_ERROR } from "@workshop/domain";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { DataEnv } from "../src/data/storage-guard";
 import { reviewAdminSubmission } from "../src/storage/admin";
@@ -30,14 +30,38 @@ const reviewerSession = {
   policyAcceptedAt: null,
 };
 
+const token = "local-author-token-estimates";
+const projectMetadata = {
+  title: "估算范围样例",
+  projectType: "世界与事件" as const,
+  includedTypes: [],
+  tags: ["地区与城市", "单次事件"],
+};
+
+function writeProject(path: string, method: "POST" | "PATCH", body: unknown, rowVersion?: number) {
+  return SELF.fetch(`https://workshop.test/api/v1/projects${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      ...(rowVersion === undefined ? {} : { "if-match": String(rowVersion) }),
+    },
+    body: JSON.stringify(body),
+  });
+}
+
 describe("project token estimates", () => {
   beforeAll(async () => {
     await applySchema(bindings.DB);
+    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+    const tokenHash = [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("");
     await bindings.DB.batch([
-      bindings.DB.prepare("INSERT INTO users (id, username, role) VALUES (?, ?, 'member')").bind(
-        authorSession.userId,
-        authorSession.username,
-      ),
+      bindings.DB.prepare(
+        "INSERT INTO users (id, username, role, in_home_guild, policy_accepted_version, policy_accepted_at) VALUES (?, ?, 'member', 1, ?, ?)",
+      ).bind(authorSession.userId, authorSession.username, CURRENT_POLICY_VERSION, "2026-12-01T00:00:00.000Z"),
+      bindings.DB.prepare(
+        "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, '2099-01-01T00:00:00.000Z')",
+      ).bind(tokenHash, authorSession.userId),
       bindings.DB.prepare("INSERT INTO users (id, username, role) VALUES (?, ?, 'reviewer')").bind(
         reviewerSession.userId,
         reviewerSession.username,
@@ -57,6 +81,114 @@ describe("project token estimates", () => {
         peak: { min: 1000, max: 1500 },
       }).success,
     ).toBe(false);
+  });
+
+  it("rejects new peak bounds below the normal upper bound on create, patch, and version writes", async () => {
+    const range = { constant: { min: 230, max: 320 }, peak: { min: 240, max: 240 } };
+    const inverted = { schemaVersion: 1 as const, ...range };
+    const invalidCreate = await writeProject("", "POST", { ...projectMetadata, authorTokenEstimate: inverted });
+    expect(invalidCreate.status).toBe(400);
+    await expect(invalidCreate.json()).resolves.toMatchObject({
+      error: { details: [{ field: "authorTokenEstimate.peak", message: TOKEN_PEAK_BOUND_ERROR }] },
+    });
+    expect(
+      (await listAuthorProjects(bindings.DB, authorSession)).some((x) => x.project.title === projectMetadata.title),
+    ).toBe(false);
+
+    const created = await createProject(bindings.DB, authorSession, projectMetadata);
+    const path = `/${created.project.id}`;
+    // The entry itself must be checked even if the author-supplied overall pair is fine.
+    const invalidEntryEstimate = { schemaVersion: 1, peak: { min: 640, max: 640 }, entries: { "array:0": range } };
+    for (const [endpoint, method] of [
+      [path, "PATCH"],
+      [path + "/versions", "POST"],
+    ] as const) {
+      const rejected = await writeProject(
+        endpoint,
+        method,
+        { title: "should not be written", authorTokenEstimate: invalidEntryEstimate },
+        created.rowVersion,
+      );
+      expect(rejected.status).toBe(400);
+      await expect(rejected.json()).resolves.toMatchObject({
+        error: { details: [{ field: "authorTokenEstimate.entries.array:0.peak", message: TOKEN_PEAK_BOUND_ERROR }] },
+      });
+    }
+    const unchanged = (await listAuthorProjects(bindings.DB, authorSession)).find(
+      (row) => row.project.id === created.project.id,
+    );
+    expect(unchanged).toMatchObject({
+      project: { title: projectMetadata.title },
+      workingVersionId: created.workingVersionId,
+      rowVersion: created.rowVersion,
+      authorTokenEstimate: null,
+    });
+    const versions = await bindings.DB.prepare("SELECT COUNT(*) AS n FROM project_versions WHERE project_id = ?")
+      .bind(created.project.id)
+      .first<number>("n");
+    expect(versions).toBe(1);
+
+    let rowVersion = created.rowVersion;
+    for (const value of [
+      null,
+      { schemaVersion: 1, constant: { min: 230, max: 230 } },
+      { schemaVersion: 1, peak: { min: 240, max: 320 } },
+      {
+        schemaVersion: 1,
+        ...range,
+        peak: { min: 240, max: 320 },
+        entries: { "array:0": { ...range, peak: { min: 240, max: 320 } } },
+      },
+    ]) {
+      const updated = await writeProject(path, "PATCH", { authorTokenEstimate: value }, rowVersion);
+      expect(updated.status).toBe(200);
+      rowVersion = ((await updated.json()) as { rowVersion: number }).rowVersion;
+      const latest = (await listAuthorProjects(bindings.DB, authorSession)).find(
+        (row) => row.project.id === created.project.id,
+      );
+      expect(latest?.authorTokenEstimate).toEqual(value);
+    }
+  });
+
+  it("preserves normalized legacy estimates on reads, unrelated edits, and inherited revisions", async () => {
+    const constant = { min: 230, max: 320 };
+    const peak = { min: 240, max: 240 };
+    const legacy = { schemaVersion: 1 as const, constant, peak, entries: { "array:0": { constant, peak } } };
+    // Seed a historical record through storage, bypassing the new HTTP write boundary.
+    const created = await createProject(bindings.DB, authorSession, {
+      ...projectMetadata,
+      title: "旧版估算样例",
+      authorTokenEstimate: legacy,
+    });
+    const path = `/${created.project.id}`;
+    const latest = async () =>
+      (await listAuthorProjects(bindings.DB, authorSession)).find((row) => row.project.id === created.project.id);
+    expect((await latest())?.authorTokenEstimate).toEqual(legacy);
+
+    const reordered = { peak, entries: { "array:0": { peak, constant } }, constant, schemaVersion: 1 };
+    const unrelated = await writeProject(
+      path,
+      "PATCH",
+      { summary: "只改简介", authorTokenEstimate: reordered },
+      created.rowVersion,
+    );
+    expect(unrelated.status).toBe(200);
+    const { rowVersion } = (await unrelated.json()) as { rowVersion: number };
+    const inherited = await writeProject(path + "/versions", "POST", {}, rowVersion);
+    expect(inherited.status).toBe(201);
+    expect(await latest()).toMatchObject({ project: { summary: "只改简介" }, authorTokenEstimate: legacy });
+    const original = await bindings.DB.prepare("SELECT author_token_estimate FROM project_versions WHERE id=?")
+      .bind(created.workingVersionId)
+      .first<string>("author_token_estimate");
+    expect(JSON.parse(original!)).toEqual(legacy);
+    await bindings.DB.prepare(
+      "UPDATE projects SET visibility = 'public', published_version_id = ?, published_at = ? WHERE id = ?",
+    )
+      .bind(created.workingVersionId, "2026-12-01T00:00:00.000Z", created.project.id)
+      .run();
+    const publicDetail = await SELF.fetch(`https://workshop.test/api/v1/projects/${created.project.id}`);
+    expect(publicDetail.status).toBe(200);
+    await expect(publicDetail.json()).resolves.toMatchObject({ authorTokenEstimate: legacy });
   });
 
   it("persists system tokenEstimate on submission and authorTokenEstimate on create/patch/detail", async () => {

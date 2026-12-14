@@ -1,6 +1,8 @@
-import type { EntryAuthorTokenEstimateContract } from "@workshop/contracts";
+import type { AuthorTokenEstimateContract, EntryAuthorTokenEstimateContract } from "@workshop/contracts";
 import {
+  changedTokenPeakIsTooLow,
   mergeWorldbookEntryTokenEstimates,
+  TOKEN_PEAK_BOUND_ERROR,
   type WorldbookEntryTokenSummary,
   type WorldbookTokenEstimate,
 } from "@workshop/domain";
@@ -10,8 +12,8 @@ import {
   type AuthorTokenEstimateForm,
   EMPTY_ENTRY_TOKEN_ESTIMATE_FORM,
   type EntryTokenEstimateForm,
-  parseAuthorTokenEstimateForm,
   parseEntryTokenEstimateForm,
+  tokenEstimateError,
 } from "../projectMetadata";
 
 const NUM_FMT = new Intl.NumberFormat("zh-CN");
@@ -30,6 +32,7 @@ export function TokenEstimateEditor({
   value,
   disabled,
   systemEstimate,
+  previousEstimate,
   worldbookEntries,
   onChange,
 }: {
@@ -37,13 +40,14 @@ export function TokenEstimateEditor({
   value: AuthorTokenEstimateForm;
   disabled: boolean;
   systemEstimate?: WorldbookTokenEstimate | null;
+  previousEstimate?: AuthorTokenEstimateContract | null;
   worldbookEntries?: readonly WorldbookEntryTokenSummary[];
   onChange: (next: AuthorTokenEstimateForm) => void;
 }) {
   const [entrySearch, setEntrySearch] = useState("");
   const entries = worldbookEntries ?? [];
   const hasWorldbookEntries = entries.length > 0;
-  const parsed = parseAuthorTokenEstimateForm(value);
+  const tokenError = tokenEstimateError(value, previousEstimate);
 
   const parsedEntriesMap = useMemo(() => {
     const map: Record<string, EntryAuthorTokenEstimateContract> = {};
@@ -124,7 +128,7 @@ export function TokenEstimateEditor({
           : "均可选填：常态和最高均可填单值（仅填左侧）或范围（下限 ~ 上限）。上传世界书后也可按单个条目分别填写并自动合并。"}
       </p>
 
-      {merged ? (
+      {merged && !tokenError ? (
         <div className="token-estimate-system-ref">
           <span>
             项目级合并结果：常态 <strong>{formatRange(merged.constant)}</strong>（开启 {merged.enabledCount} 条）· 最高{" "}
@@ -162,6 +166,12 @@ export function TokenEstimateEditor({
             {filteredEntries.map((item) => {
               const entryForm = value.entries[item.entryKey] ?? EMPTY_ENTRY_TOKEN_ESTIMATE_FORM;
               const entryParsed = parseEntryTokenEstimateForm(entryForm);
+              const entryError =
+                entryParsed.error ??
+                (entryParsed.value &&
+                changedTokenPeakIsTooLow(entryParsed.value, previousEstimate?.entries?.[item.entryKey])
+                  ? TOKEN_PEAK_BOUND_ERROR
+                  : null);
               return (
                 <div key={item.entryKey} className={`token-entry-row${entryParsed.value ? " is-annotated" : ""}`}>
                   <div className="token-entry-row-head">
@@ -226,11 +236,7 @@ export function TokenEstimateEditor({
                       />
                     </div>
                   </div>
-                  {entryParsed.error ? (
-                    <span className="field-error" role="alert">
-                      {entryParsed.error}
-                    </span>
-                  ) : null}
+                  {entryError ? <span className="field-error">{entryError}</span> : null}
                 </div>
               );
             })}
@@ -298,9 +304,9 @@ export function TokenEstimateEditor({
         </div>
       )}
 
-      {parsed.error && !hasWorldbookEntries ? (
+      {tokenError ? (
         <span className="field-error" role="alert">
-          {parsed.error}
+          {tokenError}
         </span>
       ) : null}
     </div>

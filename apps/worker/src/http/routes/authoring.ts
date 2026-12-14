@@ -110,6 +110,8 @@ authoringRoutes.post("/", async (c) => {
     if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
     if (result.kind === "author_guild_required") return authorGuildRequired(c);
+    if (result.kind === "invalid_metadata")
+      return jsonError(c, "bad_request", "Project metadata failed validation", result.findings);
     return c.json(result.data, 201);
   } catch (error) {
     if (isMaintenanceUnavailableError(error)) throw error;
