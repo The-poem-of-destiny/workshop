@@ -4,7 +4,7 @@ import {
   extractProjectEntries,
   type ProjectEntryKind,
 } from "@workshop/domain";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, formatUserError } from "../../../api";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 
@@ -88,6 +88,32 @@ export function CurrentVersionEntries({
   const [selected, setSelected] = useState<Entry | null>(null);
   const [pending, setPending] = useState(false);
   const current = selected && entries.includes(selected) ? selected : null;
+  const panel = useRef<HTMLElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  const restore = useRef<{ index: number; top: number; scrollTop: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const anchor = restore.current;
+    if (!anchor || !panel.current || selected || pending || busy || loading) return;
+    restore.current = null;
+    // A slow inventory read must not pull the author away from another field.
+    const editor = panel.current.closest('[role="dialog"]');
+    if (editor && editor !== document.activeElement && editor.contains(document.activeElement)) return;
+    // The token summary above this section and the inner list can both change height.
+    const body = panel.current.closest(".task-workspace-body");
+    if (body) body.scrollTop += panel.current.getBoundingClientRect().top - anchor.top;
+    if (list.current) list.current.scrollTop = anchor.scrollTop;
+    const row = list.current?.children[Math.min(anchor.index, entries.length - 1)];
+    const target = row?.querySelector<HTMLButtonElement>("button:enabled") ?? refreshButton.current;
+    // The confirmation's focus trap is still active during its closing render.
+    const frame = requestAnimationFrame(() => {
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selected, pending, busy, loading, entries]);
+
   async function remove(): Promise<void> {
     if (!current || busy || pending || dirty || frozen || loading) return;
     setPending(true);
@@ -107,7 +133,7 @@ export function CurrentVersionEntries({
   }
 
   return (
-    <section className="asset-picker saved-entries-panel" aria-label="当前版本已保存条目">
+    <section ref={panel} className="asset-picker saved-entries-panel" aria-label="当前版本已保存条目">
       <div className="saved-entries-head">
         <div>
           <h4>
@@ -122,6 +148,7 @@ export function CurrentVersionEntries({
           {entries.length ? <p className="field-hint">无需重复上传。删除条目不会影响已公开的版本。</p> : null}
         </div>
         <button
+          ref={refreshButton}
           type="button"
           disabled={busy || pending || loading}
           onClick={() => {
@@ -144,8 +171,8 @@ export function CurrentVersionEntries({
         </p>
       ) : null}
       {entries.length > 0 ? (
-        <ul className="asset-entry-list">
-          {entries.map((entry) => (
+        <ul ref={list} className="asset-entry-list">
+          {entries.map((entry, index) => (
             <li className="asset-entry" key={`${entry.kind}:${entry.key}`}>
               <div className="asset-entry-title">
                 <strong title={entry.name}>{entry.name}</strong>
@@ -153,7 +180,14 @@ export function CurrentVersionEntries({
                 <button
                   type="button"
                   disabled={busy || pending || loading || dirty || frozen || Boolean(error)}
-                  onClick={() => setSelected(entry)}
+                  onClick={() => {
+                    restore.current = {
+                      index,
+                      top: panel.current?.getBoundingClientRect().top ?? 0,
+                      scrollTop: list.current?.scrollTop ?? 0,
+                    };
+                    setSelected(entry);
+                  }}
                   aria-label={`删除已保存条目 ${entry.name}（${CONTENT_CARRIER_LABELS[entry.kind]} · ${entry.detail}）`}
                 >
                   删除条目
