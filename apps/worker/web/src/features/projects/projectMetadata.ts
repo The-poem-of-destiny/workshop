@@ -1,15 +1,35 @@
-import type { AuthorTokenEstimateContract, Requirements, VariableUsageContract } from "@workshop/contracts";
+import type {
+  AuthorTokenEstimateContract,
+  EntryAuthorTokenEstimateContract,
+  Requirements,
+  VariableUsageContract,
+} from "@workshop/contracts";
 import { MAX_AUTHOR_TOKEN_ESTIMATE, type ProjectType } from "@workshop/domain";
 import type { AuthorProject, ProjectSummary } from "../../api";
 
 export const MAX_SUMMARY_LENGTH = 50;
 export const MAX_CHANGELOG_LENGTH = 5000;
 
+export interface EntryTokenEstimateForm {
+  constantMin: string;
+  constantMax: string;
+  peakMin: string;
+  peakMax: string;
+}
+
+export const EMPTY_ENTRY_TOKEN_ESTIMATE_FORM: EntryTokenEstimateForm = {
+  constantMin: "",
+  constantMax: "",
+  peakMin: "",
+  peakMax: "",
+};
+
 export interface AuthorTokenEstimateForm {
   constantMin: string;
   constantMax: string;
   peakMin: string;
   peakMax: string;
+  entries: Record<string, EntryTokenEstimateForm>;
 }
 
 export const EMPTY_AUTHOR_TOKEN_ESTIMATE_FORM: AuthorTokenEstimateForm = {
@@ -17,6 +37,7 @@ export const EMPTY_AUTHOR_TOKEN_ESTIMATE_FORM: AuthorTokenEstimateForm = {
   constantMax: "",
   peakMin: "",
   peakMax: "",
+  entries: {},
 };
 
 export interface ProjectForm {
@@ -69,21 +90,20 @@ function parseTokenRange(
   return { value: { min, max }, error: null };
 }
 
-export function parseAuthorTokenEstimateForm(form: AuthorTokenEstimateForm): {
-  value: AuthorTokenEstimateContract | null;
+export function parseEntryTokenEstimateForm(form: EntryTokenEstimateForm): {
+  value: EntryAuthorTokenEstimateContract | null;
   error: string | null;
 } {
-  const constant = parseTokenRange(form.constantMin, form.constantMax, "常驻占用");
+  const constant = parseTokenRange(form.constantMin, form.constantMax, "常态占用");
   if (constant.error) return { value: null, error: constant.error };
   const peak = parseTokenRange(form.peakMin, form.peakMax, "最高占用");
   if (peak.error) return { value: null, error: peak.error };
   if (!constant.value && !peak.value) return { value: null, error: null };
   if (constant.value && peak.value && peak.value.max < constant.value.min) {
-    return { value: null, error: "最高占用不能小于常驻占用下限" };
+    return { value: null, error: "最高占用不能小于常态占用下限" };
   }
   return {
     value: {
-      schemaVersion: 1,
       ...(constant.value ? { constant: constant.value } : {}),
       ...(peak.value ? { peak: peak.value } : {}),
     },
@@ -91,13 +111,55 @@ export function parseAuthorTokenEstimateForm(form: AuthorTokenEstimateForm): {
   };
 }
 
+export function parseAuthorTokenEstimateForm(form: AuthorTokenEstimateForm): {
+  value: AuthorTokenEstimateContract | null;
+  error: string | null;
+} {
+  const parsedEntries: Record<string, EntryAuthorTokenEstimateContract> = {};
+  for (const [entryKey, entryForm] of Object.entries(form.entries ?? {})) {
+    const parsedEntry = parseEntryTokenEstimateForm(entryForm);
+    if (parsedEntry.error) return { value: null, error: parsedEntry.error };
+    if (parsedEntry.value) parsedEntries[entryKey] = parsedEntry.value;
+  }
+  const hasEntries = Object.keys(parsedEntries).length > 0;
+  const constant = parseTokenRange(form.constantMin, form.constantMax, "常态占用");
+  if (constant.error) return { value: null, error: constant.error };
+  const peak = parseTokenRange(form.peakMin, form.peakMax, "最高占用");
+  if (peak.error) return { value: null, error: peak.error };
+  if (!constant.value && !peak.value && !hasEntries) return { value: null, error: null };
+  if (constant.value && peak.value && peak.value.max < constant.value.min) {
+    return { value: null, error: "最高占用不能小于常态占用下限" };
+  }
+  return {
+    value: {
+      schemaVersion: 1,
+      ...(constant.value ? { constant: constant.value } : {}),
+      ...(peak.value ? { peak: peak.value } : {}),
+      ...(hasEntries ? { entries: parsedEntries } : {}),
+    },
+    error: null,
+  };
+}
+
 export function authorTokenEstimateToForm(value?: AuthorTokenEstimateContract | null): AuthorTokenEstimateForm {
-  if (!value) return { ...EMPTY_AUTHOR_TOKEN_ESTIMATE_FORM };
+  if (!value) return { ...EMPTY_AUTHOR_TOKEN_ESTIMATE_FORM, entries: {} };
+  const entries: Record<string, EntryTokenEstimateForm> = {};
+  if (value.entries) {
+    for (const [key, item] of Object.entries(value.entries)) {
+      entries[key] = {
+        constantMin: item.constant ? String(item.constant.min) : "",
+        constantMax: item.constant && item.constant.max !== item.constant.min ? String(item.constant.max) : "",
+        peakMin: item.peak ? String(item.peak.min) : "",
+        peakMax: item.peak && item.peak.max !== item.peak.min ? String(item.peak.max) : "",
+      };
+    }
+  }
   return {
     constantMin: value.constant ? String(value.constant.min) : "",
     constantMax: value.constant && value.constant.max !== value.constant.min ? String(value.constant.max) : "",
     peakMin: value.peak ? String(value.peak.min) : "",
     peakMax: value.peak && value.peak.max !== value.peak.min ? String(value.peak.max) : "",
+    entries,
   };
 }
 

@@ -1,3 +1,4 @@
+import type { AuthorTokenEstimateContract, EntryAuthorTokenEstimateContract } from "@workshop/contracts";
 import {
   type EntryTokenEstimate,
   estimateWorldbookEntryTokens,
@@ -147,17 +148,32 @@ function buildWorldbookGroups(entries: readonly PreviewEntry[]): WorldbookGroup[
   return groups;
 }
 
+function formatAuthorRange(range: { min: number; max: number }): string {
+  return range.min === range.max
+    ? NUM_FMT.format(range.min)
+    : `${NUM_FMT.format(range.min)}~${NUM_FMT.format(range.max)}`;
+}
+
+function formatAuthorEntryTokenChip(override: EntryAuthorTokenEstimateContract): string {
+  const parts: string[] = [];
+  if (override.constant) parts.push(`常态 ${formatAuthorRange(override.constant)}`);
+  if (override.peak) parts.push(`最高 ${formatAuthorRange(override.peak)}`);
+  return parts.join(" · ");
+}
+
 function WorldbookEntryList({
   groups,
   selectedKey,
   searchQuery,
   formatContext,
+  authorEntries,
   onSelect,
 }: {
   groups: readonly WorldbookGroup[];
   selectedKey: string | null;
   searchQuery: string;
   formatContext: { projectType: ProjectType; projectTitle: string };
+  authorEntries?: Readonly<Record<string, EntryAuthorTokenEstimateContract>>;
   onSelect: (key: string) => void;
 }) {
   if (!groups.length) {
@@ -178,6 +194,7 @@ function WorldbookEntryList({
             const posDetail = positionDetailLabel(item);
             const isSelected = selectedKey === item.entry.key;
             const displayName = formatPreviewEntryName(item.entry, "worldbook", formatContext);
+            const authorOverride = authorEntries?.[item.entry.key];
             return (
               <button
                 key={item.entry.key}
@@ -190,14 +207,18 @@ function WorldbookEntryList({
                 <div className="preview-wb-entry-top">
                   <strong title={displayName}>{displayName}</strong>
                   <span
-                    className="preview-wb-token"
+                    className={`preview-wb-token${authorOverride ? " is-author" : ""}`}
                     title={
-                      item.tokenEstimate.isPureDynamic
-                        ? "纯动态脚本，实际占用随运行状态变化"
-                        : `静态估算约 ${NUM_FMT.format(item.tokenEstimate.tokens)} tokens`
+                      authorOverride
+                        ? `作者标注：${formatAuthorEntryTokenChip(authorOverride)}（静态参考约 ${NUM_FMT.format(item.tokenEstimate.tokens)} tokens）`
+                        : item.tokenEstimate.isPureDynamic
+                          ? "纯动态脚本，实际占用随运行状态变化"
+                          : `静态估算约 ${NUM_FMT.format(item.tokenEstimate.tokens)} tokens`
                     }
                   >
-                    {formatEntryTokenChip(item.tokenEstimate)}
+                    {authorOverride
+                      ? formatAuthorEntryTokenChip(authorOverride)
+                      : formatEntryTokenChip(item.tokenEstimate)}
                   </span>
                 </div>
                 <div className="preview-wb-badges">
@@ -226,6 +247,7 @@ function PreviewReadingPane({
   index,
   total,
   tokenEstimate,
+  authorOverride,
   formatContext,
   behaviorOpen,
   onToggleBehavior,
@@ -235,6 +257,7 @@ function PreviewReadingPane({
   index: number;
   total: number;
   tokenEstimate: EntryTokenEstimate | null;
+  authorOverride?: EntryAuthorTokenEstimateContract;
   formatContext: { projectType: ProjectType; projectTitle: string };
   behaviorOpen: boolean;
   onToggleBehavior: () => void;
@@ -248,11 +271,13 @@ function PreviewReadingPane({
       </article>
     );
   }
-  const tokenText = tokenEstimate
-    ? tokenEstimate.isPureDynamic
-      ? " · 纯动态脚本（EJS）"
-      : ` · 约 ${NUM_FMT.format(tokenEstimate.tokens)} tokens${tokenEstimate.hasEjs ? "（含 EJS）" : ""}`
-    : "";
+  const tokenText = authorOverride
+    ? ` · 作者标注：${formatAuthorEntryTokenChip(authorOverride)} tokens`
+    : tokenEstimate
+      ? tokenEstimate.isPureDynamic
+        ? " · 纯动态脚本（EJS）"
+        : ` · 约 ${NUM_FMT.format(tokenEstimate.tokens)} tokens${tokenEstimate.hasEjs ? "（含 EJS）" : ""}`
+      : "";
   const heading =
     previewKind === "worldbook" ? formatPreviewEntryName(entry, previewKind, formatContext) : entry.name || entry.key;
 
@@ -286,12 +311,14 @@ export function ProjectSourcePreview({
   projectTitle,
   versionLabel,
   loggedIn,
+  authorTokenEstimate,
 }: {
   project: ProjectSummary;
   projectType?: ProjectType;
   projectTitle?: string;
   versionLabel: string | null;
   loggedIn: boolean;
+  authorTokenEstimate?: AuthorTokenEstimateContract | null;
 }) {
   const resolvedProjectType = projectType ?? project.projectType;
   const resolvedProjectTitle = projectTitle ?? project.title;
@@ -577,6 +604,7 @@ export function ProjectSourcePreview({
                         selectedKey={selectedPreview?.key ?? null}
                         searchQuery={previewSearch}
                         formatContext={formatContext}
+                        authorEntries={authorTokenEstimate?.entries}
                         onSelect={(key) => {
                           setPreviewEntryKey(key);
                           setMobileReading(true);
@@ -611,6 +639,7 @@ export function ProjectSourcePreview({
                   index={selectedPreviewIndex}
                   total={orderedEntries.length}
                   tokenEstimate={selectedTokenEstimate}
+                  authorOverride={selectedPreview ? authorTokenEstimate?.entries?.[selectedPreview.key] : undefined}
                   formatContext={formatContext}
                   behaviorOpen={behaviorOpen}
                   onToggleBehavior={() => setBehaviorOpen((prev) => !prev)}

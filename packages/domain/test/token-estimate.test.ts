@@ -3,6 +3,8 @@ import {
   estimateTextTokens,
   estimateWorldbookEntryTokens,
   estimateWorldbookTokens,
+  extractWorldbookEntryTokenSummaries,
+  mergeWorldbookEntryTokenEstimates,
   stripEjsForTokenEstimate,
 } from "../src/token-estimate.js";
 
@@ -87,5 +89,39 @@ describe("token-estimate", () => {
     expect(summary.disabledTokens).toBeGreaterThan(0);
     expect(summary.hasEjs).toBe(true);
     expect(summary.ejsEntryCount).toBe(1);
+  });
+
+  it("merges per-entry estimates: normal sums enabled entries (ignoring lamp), peak sums all entries", () => {
+    const raw = {
+      entries: {
+        "0": { uid: 0, comment: "蓝灯开启", constant: true, disable: false, content: "一二三四五六七八九十" },
+        "1": { uid: 1, comment: "绿灯开启", constant: false, disable: false, content: "一二三四五六七八九十" },
+        "2": { uid: 2, comment: "默认关闭", constant: true, disable: true, content: "一二三四五六七八九十" },
+      },
+    };
+    const entries = extractWorldbookEntryTokenSummaries(raw);
+    expect(entries).toHaveLength(3);
+    const staticEach = entries[0]!.staticTokens;
+    expect(staticEach).toBeGreaterThan(0);
+
+    // Without overrides: normal = 2 enabled entries, peak = all 3 entries.
+    const base = mergeWorldbookEntryTokenEstimates(entries);
+    expect(base.constant).toEqual({ min: staticEach * 2, max: staticEach * 2 });
+    expect(base.peak).toEqual({ min: staticEach * 3, max: staticEach * 3 });
+    expect(base.enabledCount).toBe(2);
+    expect(base.totalCount).toBe(3);
+    expect(base.annotatedCount).toBe(0);
+
+    // With per-entry overrides (range for normal on entry 0, single peak on entry 1, peak range on disabled entry 2).
+    const merged = mergeWorldbookEntryTokenEstimates(entries, {
+      [entries[0]!.entryKey]: { constant: { min: 100, max: 300 }, peak: { min: 400, max: 600 } },
+      [entries[1]!.entryKey]: { constant: { min: 50, max: 50 } },
+      [entries[2]!.entryKey]: { peak: { min: 200, max: 500 } },
+    });
+    // Normal: entry 0 (100~300) + entry 1 (50~50), entry 2 disabled so excluded.
+    expect(merged.constant).toEqual({ min: 150, max: 350 });
+    // Peak: entry 0 (400~600) + entry 1 (fallback to constant 50~50) + entry 2 (200~500).
+    expect(merged.peak).toEqual({ min: 650, max: 1150 });
+    expect(merged.annotatedCount).toBe(3);
   });
 });

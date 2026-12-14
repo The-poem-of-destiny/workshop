@@ -1,5 +1,5 @@
 import type { ExtractedVariableUsageSummary } from "@workshop/content";
-import type { WorldbookTokenEstimate } from "@workshop/domain";
+import type { WorldbookEntryTokenSummary, WorldbookTokenEstimate } from "@workshop/domain";
 import type { Dispatch, SetStateAction } from "react";
 import { Input } from "../../../components/ui/input";
 import { Textarea } from "../../../components/ui/textarea";
@@ -21,12 +21,14 @@ export function ProjectDraftMetadata({
   disabled,
   extractedVariables,
   systemTokenEstimate,
+  worldbookEntries,
 }: {
   form: ProjectForm;
   setForm: Dispatch<SetStateAction<ProjectForm>>;
   disabled: boolean;
   extractedVariables?: ExtractedVariableUsageSummary | null;
   systemTokenEstimate?: WorldbookTokenEstimate | null;
+  worldbookEntries?: readonly WorldbookEntryTokenSummary[];
 }) {
   function update(key: TextField, value: string): void {
     setForm((previous) => ({ ...previous, [key]: value }));
@@ -226,6 +228,7 @@ export function ProjectDraftMetadata({
           value={form.authorTokenEstimate}
           disabled={disabled}
           systemEstimate={systemTokenEstimate}
+          worldbookEntries={worldbookEntries}
           onChange={(authorTokenEstimate) => setForm((previous) => ({ ...previous, authorTokenEstimate }))}
         />
       </section>

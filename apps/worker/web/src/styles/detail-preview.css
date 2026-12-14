@@ -731,3 +731,8 @@
     gap: 4px;
   }
 }
+
+.preview-wb-token.is-author {
+  color: var(--accent-strong);
+  font-weight: 600;
+}

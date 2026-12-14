@@ -523,6 +523,7 @@ export function ProjectDetail({
                   projectTitle={detail.title || project.title}
                   versionLabel={versionLabel}
                   loggedIn={loggedIn}
+                  authorTokenEstimate={detail.authorTokenEstimate}
                 />
               ) : null}
             </section>
