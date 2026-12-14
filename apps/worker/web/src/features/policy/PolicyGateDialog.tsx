@@ -8,6 +8,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 export function PolicyGateDialog({
   open,
   onOpenChange,
+  onBack,
+  onCloseAutoFocus,
   pendingUser,
   policyState,
   onCompleted,
@@ -15,6 +17,8 @@ export function PolicyGateDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onBack?: () => void;
+  onCloseAutoFocus: (event: Event) => void;
   pendingUser: MeResponse["user"] | null;
   policyState: UserPolicyState | null;
   onCompleted: (policy: UserPolicyState) => void;
@@ -65,6 +69,12 @@ export function PolicyGateDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => (submitting ? undefined : onOpenChange(next))}>
       <DialogContent
+        onEscapeKeyDown={(event) => {
+          if (!onBack) return;
+          event.preventDefault();
+          if (!submitting) onBack();
+        }}
+        onCloseAutoFocus={onCloseAutoFocus}
         className={`policy-dialog mobile-sheet ${requiresQuiz ? "policy-dialog-wide max-w-[980px]" : "max-w-[660px]"}`}
       >
         <DialogHeader className="policy-dialog-header">
@@ -73,7 +83,7 @@ export function PolicyGateDialog({
               type="button"
               className="mobile-sheet-back"
               disabled={submitting}
-              onClick={() => onOpenChange(false)}
+              onClick={onBack ?? (() => onOpenChange(false))}
             >
               <ArrowLeft aria-hidden="true" />
               <span>返回</span>
