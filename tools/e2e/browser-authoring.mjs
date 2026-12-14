@@ -421,6 +421,166 @@ async function checkPendingMembership(page, collectionId, deletedId, api) {
   await editor.waitFor({ state: "hidden" });
 }
 
+async function checkStaleCollectionSave(page, id, api) {
+  const path = `/api/v1/collections/${id}`;
+  const card = page.locator(".author-collection-card").filter({ hasText: "E2E 系列合集" });
+  await card.getByRole("button", { name: "编辑", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "编辑作品合集", exact: true });
+  const title = editor.getByRole("textbox", { name: /合集名称/ });
+  await title.fill("E2E 本地改名");
+  const winner = await api(
+    path,
+    {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ description: "在另一设备修改了简介" }),
+    },
+    tokens.author,
+  );
+  assert(winner.response.ok, "another device updated the collection");
+  const save = editor.getByRole("button", { name: "保存合集", exact: true });
+  const [stale] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith(path) && r.request().method() === "PATCH"),
+    save.click(),
+  ]);
+  assert(stale.status() === 412, "the stale collection edit was rejected");
+  await editor.getByRole("alert").waitFor();
+  const reload = editor.getByRole("button", { name: "载入最新版" });
+  await reload.waitFor();
+  assert(
+    !(await save.count()) && (await title.inputValue()) === "E2E 本地改名",
+    "conflict keeps the draft without offering a stale retry",
+  );
+  await Promise.all([page.waitForEvent("dialog").then((d) => d.dismiss()), reload.click()]);
+  assert((await title.inputValue()) === "E2E 本地改名", "cancelled reload keeps the draft");
+  await Promise.all([page.waitForEvent("dialog").then((d) => d.accept()), reload.click()]);
+  await save.waitFor();
+  assert(
+    (await title.inputValue()) === "E2E 系列合集" &&
+      (await editor.getByRole("textbox", { name: /合集简介/ }).inputValue()) === "在另一设备修改了简介",
+    "explicit discard loads the winning snapshot",
+  );
+  const [updated] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith(path) && r.request().method() === "PATCH"),
+    save.click(),
+  ]);
+  assert(updated.ok(), "the refreshed collection can be saved");
+  await editor.waitFor({ state: "hidden" });
+}
+
+async function checkStaleCollectionOrder(ctx) {
+  const { api, browser, observePage, base, check } = ctx;
+  await check("collection recovery confirms order-only drafts on desktop and mobile", async () => {
+    const projects = await api("/api/v1/me/projects", {}, tokens.author);
+    assert(projects.response.ok, "list of author projects available");
+    const members = JSON.parse(projects.body)
+      .items.slice(0, 4)
+      .map(({ project }) => project);
+    assert(members.length === 4, "four projects for the order-only collection draft");
+    const projectIds = [members[2].id, members[0].id, members[1].id, members[3].id];
+    const request = (method, data) => ({
+      method,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    for (const mobile of [false, true]) {
+      const context = await browser.newContext({
+        viewport: mobile ? { width: 390, height: 844 } : { width: 1366, height: 800 },
+        isMobile: mobile,
+        hasTouch: mobile,
+      });
+      try {
+        await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.author);
+        const page = await context.newPage();
+        await observePage(page);
+        // Use separate collections for each path so no previous write changes the baseline.
+        for (const changedOrder of [true, false]) {
+          const title = `E2E 合集顺序 ${mobile ? "手机" : "桌面"} ${changedOrder ? "修改" : "未改"}`;
+          const original = { title, description: "", projectIds };
+          const created = await api("/api/v1/collections", request("POST", original), tokens.author);
+          assert(created.response.status === 201, "collection for order fixture created");
+          const path = `/api/v1/collections/${JSON.parse(created.body).id}`;
+          await page.goto(`${base}/`, { waitUntil: "networkidle" });
+          if (mobile) await page.getByRole("button", { name: "打开导航与筛选", exact: true }).click();
+          await page.getByRole("button", { name: "我的项目", exact: true }).click();
+          const card = page.locator(".author-collection-card").filter({ hasText: title });
+          await card.getByRole("button", { name: "编辑", exact: true }).click();
+          const editor = page.getByRole("dialog", { name: "编辑作品合集", exact: true });
+          if (changedOrder) {
+            const firstMember = editor
+              .locator("label.collection-check-row")
+              .filter({ has: page.getByText(members[2].title, { exact: true }) })
+              .getByRole("checkbox");
+            await firstMember.uncheck();
+            await firstMember.check();
+          }
+          const latest = { ...original, description: "在另一设备更新的简介" };
+          assert(
+            (await api(path, request("PATCH", { description: latest.description }), tokens.author)).response.ok,
+            "the other device saved its description",
+          );
+          const save = editor.getByRole("button", { name: "保存合集", exact: true });
+          const submit = async () => {
+            const [response] = await Promise.all([
+              page.waitForResponse((r) => r.url().endsWith(path) && r.request().method() === "PATCH"),
+              save.click(),
+            ]);
+            return response;
+          };
+          const stale = await submit();
+          const rejected = stale.request().postDataJSON();
+          const draftOrder = changedOrder ? [...projectIds.slice(1), projectIds[0]] : projectIds;
+          assert(
+            stale.status() === 412 && JSON.stringify(rejected.projectIds) === JSON.stringify(draftOrder),
+            "the stale request has the expected member order and cannot overwrite the other device",
+          );
+          const reload = editor.getByRole("button", { name: "载入最新版" });
+          const description = editor.getByRole("textbox", { name: /合集简介/ });
+          const prompts = [];
+          let accept = false;
+          const onDialog = async (dialog) => {
+            prompts.push(dialog.message());
+            if (accept) await dialog.accept();
+            else await dialog.dismiss();
+          };
+          page.on("dialog", onDialog);
+          try {
+            await reload.click();
+            if (changedOrder) {
+              assert(
+                prompts.length === 1 &&
+                  prompts[0].includes("放弃当前未保存的修改") &&
+                  (await description.inputValue()) === "",
+                "stay keeps the order-only draft and the stale editor",
+              );
+              accept = true;
+              await reload.click();
+              assert(prompts.length === 2, "unchanged form fields do not mask a preserved order-only draft");
+            } else {
+              assert(prompts.length === 0, "untouched order recovers without a discard prompt");
+            }
+            await save.waitFor();
+            assert((await description.inputValue()) === latest.description, "latest description loaded explicitly");
+            const current = await submit();
+            const refreshed = current.request().postDataJSON();
+            assert(
+              current.ok() &&
+                JSON.stringify(refreshed.projectIds) === JSON.stringify(projectIds) &&
+                refreshed.expected.description === latest.description,
+              "reload restores authoritative order before saving",
+            );
+            await editor.waitFor({ state: "hidden" });
+          } finally {
+            page.off("dialog", onDialog);
+          }
+        }
+      } finally {
+        await context.close();
+      }
+    }
+  });
+}
+
 export async function runAuthorCollectionCheck(ctx) {
   const { base, browser, observePage, check, api } = ctx;
 
@@ -470,6 +630,7 @@ export async function runAuthorCollectionCheck(ctx) {
     await collectionEditor.waitFor({ state: "hidden" });
     await page.locator(".author-collection-card").filter({ hasText: "E2E 系列合集" }).waitFor();
     await checkPendingMembership(page, createdCollection.id, JSON.parse(temp.body).id, api);
+    await checkStaleCollectionSave(page, createdCollection.id, api);
 
     await page.getByRole("button", { name: /命定之诗与黄昏之歌/ }).click();
     await page.getByRole("searchbox", { name: "搜索" }).fill("E2E Pending");
@@ -496,6 +657,7 @@ export async function runAuthorCollectionCheck(ctx) {
     await page.getByRole("region", { name: "作品合集展示", exact: true }).waitFor({ state: "hidden" });
     await context.close();
   });
+  await checkStaleCollectionOrder(ctx);
 }
 
 async function checkWithdrawalWithExistingDraft(page, editor) {
