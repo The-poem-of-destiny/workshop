@@ -43,10 +43,12 @@ export function normalizeWorkshopOrigin(value: unknown, fallback: string): strin
   }
 }
 
+export type ClientChannel = "stable" | "staging" | "compatibility";
+
 export function detectCurrentScriptUrl(currentScriptSrc?: string | null, stack?: string): string | null {
   if (typeof currentScriptSrc === "string" && currentScriptSrc.trim()) return currentScriptSrc.trim();
   if (typeof stack === "string") {
-    const match = /https?:\/\/[^\s)"']+\/client\/(?:staging|stable)\/index\.js\b/.exec(stack);
+    const match = /https?:\/\/[^\s)"']+\/client\/(?:staging|stable|compatibility)\/index\.js\b/.exec(stack);
     if (match) return match[0];
   }
   return null;
@@ -55,7 +57,7 @@ export function detectCurrentScriptUrl(currentScriptSrc?: string | null, stack?:
 export function resolveScriptRuntime(
   scriptUrl: string | null | undefined,
   fallbackOrigin: string,
-): { channel: "stable" | "staging"; defaultOrigin: string } {
+): { channel: ClientChannel; defaultOrigin: string } {
   if (typeof scriptUrl === "string" && scriptUrl.trim()) {
     try {
       const url = new URL(scriptUrl.trim());
@@ -65,6 +67,14 @@ export function resolveScriptRuntime(
             ? `${url.protocol}//workshop-staging.${url.host.slice("assets-staging.".length)}`
             : url.origin;
           return { channel: "staging", defaultOrigin };
+        }
+        if (/\/client\/compatibility\/index\.js$/.test(url.pathname)) {
+          const defaultOrigin = url.hostname.startsWith("assets-staging.")
+            ? `${url.protocol}//workshop-staging.${url.host.slice("assets-staging.".length)}`
+            : url.hostname.startsWith("assets.")
+              ? `${url.protocol}//workshop.${url.host.slice("assets.".length)}`
+              : url.origin;
+          return { channel: "compatibility", defaultOrigin };
         }
         if (/\/staging\//.test(url.pathname)) {
           return { channel: "staging", defaultOrigin: fallbackOrigin };

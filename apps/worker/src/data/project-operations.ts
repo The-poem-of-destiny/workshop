@@ -81,7 +81,10 @@ export async function projectAcquisition(
   if (!session) return { ok: false as const, error: "unauthorized" as const };
   if (session.banned) return { ok: false as const, error: "account_banned" as const };
   if (!session.policyAccepted) return { ok: false as const, error: "forbidden" as const };
-  if (!clientVersion || (clientChannel !== "stable" && clientChannel !== "staging")) {
+  if (
+    !clientVersion ||
+    (clientChannel !== "stable" && clientChannel !== "staging" && clientChannel !== "compatibility")
+  ) {
     return {
       ok: false as const,
       error: "upgrade_required" as const,

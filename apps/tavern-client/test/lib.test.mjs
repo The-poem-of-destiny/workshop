@@ -77,6 +77,21 @@ test("script runtime derives staging origin and channel while preserving product
       defaultOrigin: prod,
     },
   );
+  const compatUrl = lib.detectCurrentScriptUrl(
+    null,
+    "Error\n    at https://assets.poem-of-destiny.3378469.xyz/client/compatibility/index.js:1:12",
+  );
+  assert.deepEqual(lib.resolveScriptRuntime(compatUrl, prod), {
+    channel: "compatibility",
+    defaultOrigin: prod,
+  });
+  assert.deepEqual(
+    lib.resolveScriptRuntime("https://workshop.poem-of-destiny.3378469.xyz/client/compatibility/index.js", prod),
+    {
+      channel: "compatibility",
+      defaultOrigin: prod,
+    },
+  );
   assert.deepEqual(lib.resolveScriptRuntime("https://cdn.example/assets/1.0.0/workshop.js", prod), {
     channel: "stable",
     defaultOrigin: prod,

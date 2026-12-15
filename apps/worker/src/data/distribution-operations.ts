@@ -39,7 +39,7 @@ export async function distributionSite(env: DataEnv) {
 export async function distributionRecommendations(env: DataEnv) {
   return { items: await listRecommendations(env.DB, env.PUBLIC_ASSETS_BASE_URL) };
 }
-export async function distributionClientChannel(env: DataEnv, channel: "stable" | "staging") {
+export async function distributionClientChannel(env: DataEnv, channel: "stable" | "staging" | "compatibility") {
   const current = await getClientChannel(env.DB, channel);
   if (!current) return null;
   const { buildTokenHash: _buildTokenHash, ...publicRecord } = current;
@@ -48,7 +48,7 @@ export async function distributionClientChannel(env: DataEnv, channel: "stable" 
 
 export async function distributionClientCompatibility(
   env: DataEnv,
-  channel: "stable" | "staging",
+  channel: "stable" | "staging" | "compatibility",
   version: string | undefined,
   token: string | undefined,
 ) {

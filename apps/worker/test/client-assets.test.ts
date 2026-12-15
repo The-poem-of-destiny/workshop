@@ -73,6 +73,14 @@ describe("client distribution", () => {
       expect(invalidVersion.status).toBe(404);
       expect(invalidVersion.headers.get("cache-control")).toContain("no-store");
     }
+
+    await bindings.R2.put("client/compatibility/index.js", "// CreativeWorkshop compatibility bundle");
+    const compatBundle = await SELF.fetch(
+      new URL("/client/compatibility/index.js", "https://workshop.test").toString(),
+      undefined,
+    );
+    expect(compatBundle.status).toBe(200);
+    await expect(compatBundle.text()).resolves.toContain("compatibility bundle");
   });
 
   it("serves pinned checker bundles immutably and rejects unknown files", async () => {

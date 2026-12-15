@@ -14,7 +14,7 @@ import type { InstalledItem } from "./Installed";
 
 type HostMutationOptions = {
   getInstallBlock: () => string | null;
-  getClientAuth: () => { version: string; channel: "stable" | "staging"; buildToken: string } | null;
+  getClientAuth: () => { version: string; channel: "stable" | "staging" | "compatibility"; buildToken: string } | null;
   bridge: InstallBridge | null;
   me: MeResponse["user"] | null;
   login: () => void;
@@ -26,7 +26,7 @@ type HostMutationOptions = {
 
 type ActiveHostRunner = {
   getInstallBlock: () => string | null;
-  getClientAuth: () => { version: string; channel: "stable" | "staging"; buildToken: string } | null;
+  getClientAuth: () => { version: string; channel: "stable" | "staging" | "compatibility"; buildToken: string } | null;
   getBridge: () => InstallBridge | null;
   getUser: () => MeResponse["user"] | null;
   login: () => void;
@@ -49,7 +49,7 @@ let activeHostRunner: ActiveHostRunner | null = null;
 
 async function fetchProjectFiles(
   project: ProjectSummary,
-  clientAuth: { version: string; channel: "stable" | "staging"; buildToken: string },
+  clientAuth: { version: string; channel: "stable" | "staging" | "compatibility"; buildToken: string },
 ) {
   const payload = await api.acquisitions(project.id, clientAuth);
   const files: { worldbook?: string; regex?: string; start?: string } = {};

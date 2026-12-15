@@ -8,7 +8,7 @@ export interface HostContext {
   worldbooks?: { primary: string | null; additional: string[]; chat?: string | null; available: string[] } | null;
   installationScan?: InstallScan | null;
   clientVersion?: string;
-  clientChannel?: "stable" | "staging";
+  clientChannel?: "stable" | "staging" | "compatibility";
   clientBuildToken?: string;
   duplicateHost?: boolean;
   installCompatibility?: {
@@ -68,9 +68,9 @@ function parseCompatibility(value: unknown): HostContext["installCompatibility"]
   return { state, ...(typeof required === "string" ? { required } : {}) };
 }
 
-function parseClientChannel(value: unknown): "stable" | "staging" | undefined | false {
+function parseClientChannel(value: unknown): "stable" | "staging" | "compatibility" | undefined | false {
   if (value === undefined || value === null) return undefined;
-  if (value === "stable" || value === "staging") return value;
+  if (value === "stable" || value === "staging" || value === "compatibility") return value;
   return false;
 }
 

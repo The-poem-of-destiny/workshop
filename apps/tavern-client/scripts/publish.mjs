@@ -30,7 +30,8 @@ const channel = value("channel") ?? "staging";
 const dryRun = args.includes("--dry-run");
 
 if (!["staging", "production"].includes(env)) throw new Error("--env must be staging or production");
-if (!["stable", "staging"].includes(channel)) throw new Error("--channel must be stable or staging");
+if (!["stable", "staging", "compatibility"].includes(channel))
+  throw new Error("--channel must be stable, staging, or compatibility");
 if (env === "production" && !args.includes("--allow-production"))
   throw new Error("production publish requires --allow-production");
 

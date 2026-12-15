@@ -91,30 +91,36 @@ function getSillyTavernContext() {
   }
 }
 
-const installations = createInstallManager({
-  character() {
-    return selectedCharacter(getSillyTavernContext())?.avatar ?? null;
+const installations = createInstallManager(
+  {
+    character() {
+      return selectedCharacter(getSillyTavernContext())?.avatar ?? null;
+    },
+    names: () => getWorldbookNames(),
+    bindings: () => getCharWorldbookNames("current"),
+    book: (name) => getWorldbook(name),
+    ...characterRegexHost(getTavernRegexes, updateTavernRegexesWith),
+    ...characterPackHost(getVariables, (updater) => saveCharacterVariables(updater)),
+    updateBook: createWorldbookUpdater(
+      (name, update) => updateWorldbookWith(name, update),
+      () => getSillyTavernContext(),
+    ),
+    createBook: (name) => createWorldbook(name, []),
+    async bind(name) {
+      const bindings = getCharWorldbookNames("current");
+      if (bindings.primary !== name && !bindings.additional.includes(name)) {
+        await rebindCharWorldbooks("current", {
+          primary: bindings.primary,
+          additional: [...bindings.additional, name],
+        });
+      }
+    },
+    records: () => readInstallRecords() as Record<string, RecordSet>,
+    saveRecords: (records) => saveInstallRecords(records),
+    uuid: () => randomUuid(),
   },
-  names: () => getWorldbookNames(),
-  bindings: () => getCharWorldbookNames("current"),
-  book: (name) => getWorldbook(name),
-  ...characterRegexHost(getTavernRegexes, updateTavernRegexesWith),
-  ...characterPackHost(getVariables, (updater) => saveCharacterVariables(updater)),
-  updateBook: createWorldbookUpdater(
-    (name, update) => updateWorldbookWith(name, update),
-    () => getSillyTavernContext(),
-  ),
-  createBook: (name) => createWorldbook(name, []),
-  async bind(name) {
-    const bindings = getCharWorldbookNames("current");
-    if (bindings.primary !== name && !bindings.additional.includes(name)) {
-      await rebindCharWorldbooks("current", { primary: bindings.primary, additional: [...bindings.additional, name] });
-    }
-  },
-  records: () => readInstallRecords() as Record<string, RecordSet>,
-  saveRecords: (records) => saveInstallRecords(records),
-  uuid: () => randomUuid(),
-});
+  { compatibilityMode: SCRIPT_CHANNEL === "compatibility" },
+);
 
 async function checkInstallCompatibility(): Promise<{
   state: "compatible" | "version_mismatch" | "client_unverified" | "channel_unavailable" | "unverified";

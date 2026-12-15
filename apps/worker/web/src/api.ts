@@ -439,14 +439,15 @@ export const api = {
     }),
   acquisitions: (
     projectId: string,
-    client?: { version?: string; channel?: "stable" | "staging"; buildToken?: string },
+    client?: { version?: string; channel?: "stable" | "staging" | "compatibility"; buildToken?: string },
   ) => {
     const params = new URLSearchParams(location.search);
     const version = client?.version ?? params.get("clientVersion");
     const channel = client?.channel ?? params.get("clientChannel");
     const headers: Record<string, string> = { "Idempotency-Key": newId() };
     if (version) headers["x-client-version"] = version;
-    if (channel === "stable" || channel === "staging") headers["x-client-channel"] = channel;
+    if (channel === "stable" || channel === "staging" || channel === "compatibility")
+      headers["x-client-channel"] = channel;
     if (client?.buildToken) headers["x-client-build-token"] = client.buildToken;
     return withTurnstileHeader((turnstileHeaders) =>
       requestJson<AcquisitionPayload>(`/api/v1/projects/${encode(projectId)}/acquisitions`, {

@@ -2,7 +2,7 @@ import type { InstallIntent, InstallPreview } from "@workshop/contracts/install"
 import { projectWorldbook } from "./host-projection.js";
 import { capture, discover } from "./install-discovery.js";
 import { copy, type Group, type InstallHost, identity, type Plan, type Row, stable } from "./install-model.js";
-import { preparePlan } from "./install-preview.js";
+import { type InstallPlanOptions, preparePlan } from "./install-preview.js";
 import { applyPlan } from "./installation.js";
 import { entryIdentity, indexProject, readIndex, updateIndex, writeEntry } from "./workshop-yaml.js";
 
@@ -58,7 +58,7 @@ function normalizeScanWorldbooks(worldbooks: unknown): string[] | undefined {
   return [...new Set(worldbooks)].sort();
 }
 
-export function createInstallManager(host: InstallHost) {
+export function createInstallManager(host: InstallHost, options: InstallPlanOptions = {}) {
   const pending = new Map<string, Plan>();
   const observedInstanceBooks = new Map<string, Set<string>>();
   let busy = false;
@@ -77,7 +77,7 @@ export function createInstallManager(host: InstallHost) {
   async function preview(intent: InstallIntent): Promise<InstallPreview> {
     const current = generation;
     const extraWorldbooks = intent.instanceId ? [...(observedInstanceBooks.get(intent.instanceId) ?? [])] : [];
-    const plan = await preparePlan(host, intent, extraWorldbooks);
+    const plan = await preparePlan(host, intent, extraWorldbooks, options);
     if (current !== generation) throw new Error("预览已取消，请重新预览");
     pending.set(plan.result.previewId, plan);
     return copy(plan.result);

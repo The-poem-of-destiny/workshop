@@ -47,7 +47,7 @@ export function versionedCheckerAsset(pathname: string): ClientAsset | undefined
 }
 
 export function clientChannelAsset(pathname: string): ClientAsset | undefined {
-  if (/^\/client\/(?:stable|staging)\/index\.js$/.test(pathname)) {
+  if (/^\/client\/(?:stable|staging|compatibility)\/index\.js$/.test(pathname)) {
     return { key: pathname.slice(1), contentType: JAVASCRIPT_CONTENT_TYPE, immutable: false };
   }
 }
