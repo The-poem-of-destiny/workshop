@@ -43,7 +43,7 @@ export function WorkshopHeader({
   me,
   pendingPolicyUser,
   onOpenPolicy,
-  onOpenFaq,
+  onOpenHelpDialog,
   avatarFailed,
   setAvatarFailed,
   logout,
@@ -74,7 +74,7 @@ export function WorkshopHeader({
   me: ReturnType<typeof useWorkshopSession>["me"];
   pendingPolicyUser: ReturnType<typeof useWorkshopSession>["pendingPolicyUser"];
   onOpenPolicy: () => void;
-  onOpenFaq: () => void;
+  onOpenHelpDialog: (dialog: "faq" | "migration") => void;
   avatarFailed: boolean;
   setAvatarFailed: (failed: boolean) => void;
   logout: ReturnType<typeof useWorkshopSession>["logout"];
@@ -236,8 +236,18 @@ export function WorkshopHeader({
       <div className="header-account">
         <button
           type="button"
+          className="header-help-button header-guide-button"
+          onClick={() => onOpenHelpDialog("migration")}
+          title="换站与 v4.3 兼容过渡指南"
+          aria-label="换站与 v4.3 兼容过渡指南"
+        >
+          <BookOpen aria-hidden="true" />
+          <span>换站指南</span>
+        </button>
+        <button
+          type="button"
           className="header-help-button"
-          onClick={onOpenFaq}
+          onClick={() => onOpenHelpDialog("faq")}
           title="使用帮助与常见问题"
           aria-label="使用帮助与常见问题"
         >

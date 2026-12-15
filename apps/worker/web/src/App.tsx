@@ -193,7 +193,7 @@ function useCatalogueWithTagPrune(rawCatalogue: ReturnType<typeof useCatalogue>)
 export function App() {
   const [selected, setSelected] = useState<ProjectSummary | null>(null);
   const [newlyCreatedProjectId, setNewlyCreatedProjectId] = useState<string | null>(null);
-  const [faqOpen, setFaqOpen] = useState(false);
+  const [helpDialog, setHelpDialog] = useState<"faq" | "migration" | null>(null);
   const [discordPrompt, setDiscordPrompt] = useState<DiscordPromptTarget | null>(null);
   const detailOpener = useRef<HTMLElement | null>(null);
   const savedScrollYRef = useRef<number | null>(null);
@@ -330,7 +330,7 @@ export function App() {
   );
   // Keep preview and shell dialog feedback above the editor while it remains mounted.
   const authorFeedbackTarget =
-    selected || policyDialogOpen || discordPrompt || faqOpen || installTarget || instanceChoice
+    selected || policyDialogOpen || discordPrompt || helpDialog || installTarget || instanceChoice
       ? null
       : authorFeedbackHost;
 
@@ -404,7 +404,7 @@ export function App() {
         me={me}
         pendingPolicyUser={pendingPolicyUser}
         onOpenPolicy={() => setPolicyDialogOpen(true)}
-        onOpenFaq={() => setFaqOpen(true)}
+        onOpenHelpDialog={setHelpDialog}
         avatarFailed={avatarFailed}
         setAvatarFailed={setAvatarFailed}
         logout={() => {
@@ -585,8 +585,8 @@ export function App() {
         logout={logout}
         discordPrompt={discordPrompt}
         setDiscordPrompt={setDiscordPrompt}
-        faqOpen={faqOpen}
-        setFaqOpen={setFaqOpen}
+        helpDialog={helpDialog}
+        setHelpDialog={setHelpDialog}
         communityInviteUrl={communityInviteUrl}
         me={me}
         installTarget={installTarget}
