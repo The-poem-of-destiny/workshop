@@ -51,7 +51,50 @@ async function checkConcurrentVersionNotes(ctx, desktop, projectId, versionId, p
       assert(stalePut.status() === 412, "an edit of stars only cannot replace a newer saved note");
       await notes.getByRole("alert").waitFor();
       assert((await text.inputValue()) === previousComment && (await save.isDisabled()), "retain and lock the draft");
-      await Promise.all([desktop.waitForResponse(match("GET", getPath)), readLatest.click()]);
+      const retry = notes.getByRole("button", { name: "重试", exact: true });
+      const expectCopyableDraft = async () => {
+        assert(
+          (await text.isVisible()) &&
+            (await text.isEnabled()) &&
+            !(await text.isEditable()) &&
+            (await text.inputValue()) === previousComment &&
+            (await notes.getByRole("button", { name: "4 星", pressed: true }).isVisible()) &&
+            (await save.isDisabled()) &&
+            (await remove.isDisabled()) &&
+            !(await adopt.isVisible()) &&
+            writes === 1,
+          "a read outage keeps the local stars and selectable text, without unlocking stale writes or adoption",
+        );
+        await text.selectText();
+        assert(
+          (await text.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd))) === previousComment,
+          "the retained note can be selected for copying",
+        );
+      };
+      for (const action of [readLatest, retry]) {
+        const release = Promise.withResolvers();
+        await desktop.route(
+          `${base}${getPath}`,
+          async (route) => {
+            await release.promise;
+            await route.fulfill({ status: 503, json: { error: "unavailable" } });
+          },
+          { times: 1 },
+        );
+        try {
+          await Promise.all([desktop.waitForRequest(`${base}${getPath}`), action.click()]);
+          await expectCopyableDraft();
+        } finally {
+          release.resolve();
+        }
+        await retry.waitFor();
+        await expectCopyableDraft();
+      }
+      const stay = desktop.waitForEvent("dialog").then((dialog) => dialog.dismiss());
+      await desktop.getByRole("dialog").getByRole("button", { name: "关闭", exact: true }).click();
+      await stay;
+      await expectCopyableDraft();
+      await Promise.all([desktop.waitForResponse(match("GET", getPath)), retry.click()]);
       await latest.getByText(firstUpdate, { exact: true }).waitFor();
       assert((await text.inputValue()) === previousComment && writes === 1, "reading latest never applies the draft");
       await screenshot(desktop, "version-note-stale-draft");

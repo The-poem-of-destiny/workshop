@@ -107,13 +107,17 @@ export function ProjectExperienceNotes({
     });
   }
 
+  // Only a successful response can say a version disappeared. A pending or failed
+  // conflict read must still show the original, copyable draft without unlocking it.
+  const reviewing = !data && review ? edits.get(review) : undefined;
   const options: NoteVersion[] = [...(data?.versions ?? [])];
   for (const { version } of edits.values()) {
     if (!options.some((item) => item.projectVersionId === version.projectVersionId)) {
-      options.push({ ...version, note: null, unavailable: true });
+      options.push(data ? { ...version, note: null, unavailable: true } : version);
     }
   }
-  const selected = options.find((version) => version.projectVersionId === selectedVersionId) ?? options[0];
+  const selected =
+    reviewing?.version ?? options.find((version) => version.projectVersionId === selectedVersionId) ?? options[0];
   const dirty = [...edits.values()].some(isDirty);
   return (
     <section className="rail-section rating-block" aria-label="我的评分" data-detail-dirty={dirty || undefined}>
@@ -123,7 +127,7 @@ export function ProjectExperienceNotes({
         <button type="button" className="rail-subtle-btn" onClick={onLogin}>
           登录后评分
         </button>
-      ) : data === null ? (
+      ) : data === null && !reviewing ? (
         <div className="detail-state detail-state-error" role="alert">
           <p>评分加载失败。</p>
           <button type="button" onClick={() => reload(review)}>
@@ -131,7 +135,7 @@ export function ProjectExperienceNotes({
             重试
           </button>
         </div>
-      ) : !data ? (
+      ) : !data && !reviewing ? (
         <p className="hint" role="status">
           正在加载评分…
         </p>
@@ -142,7 +146,7 @@ export function ProjectExperienceNotes({
             <select
               aria-label="查看版本评分"
               value={selected?.projectVersionId ?? ""}
-              disabled={saving}
+              disabled={saving || !data}
               onChange={(event) => setSelectedVersionId(event.target.value)}
             >
               {options.map((version) => (
@@ -160,6 +164,7 @@ export function ProjectExperienceNotes({
               version={selected}
               edit={edits.get(selected.projectVersionId)}
               onEdit={(edit) => updateEdit(selected.projectVersionId, edit)}
+              latestRead={data ? undefined : data === null ? "failed" : "loading"}
               saving={saving}
               write={write}
               onSaved={() => {
@@ -169,7 +174,7 @@ export function ProjectExperienceNotes({
               onReadLatest={() => reload(selected.projectVersionId)}
             />
           ) : null}
-          {data.unversionedNote ? (
+          {data?.unversionedNote ? (
             <RatingReadback title="未标版本的旧备忘" note={data.unversionedNote}>
               <button
                 type="button"
@@ -215,6 +220,7 @@ function VersionNoteEditor({
   projectId,
   version,
   edit,
+  latestRead,
   onEdit,
   saving,
   write,
@@ -224,6 +230,7 @@ function VersionNoteEditor({
   projectId: string;
   version: NoteVersion;
   edit: NoteEdit | undefined;
+  latestRead?: "loading" | "failed";
   onEdit: (edit?: NoteEdit) => void;
   saving: boolean;
   write: WriteNote;
@@ -231,7 +238,7 @@ function VersionNoteEditor({
   onReadLatest: () => void;
 }) {
   const unavailable = version.unavailable;
-  const blocked = Boolean(unavailable) || edit?.conflict !== undefined;
+  const blocked = Boolean(unavailable || latestRead) || edit?.conflict !== undefined;
   // Keep the original server snapshot even when another version's save refreshes this note.
   const [local, setInput] = useState(() => edit ?? noteEdit(version));
   const { input, expectedNote } = local;
@@ -263,7 +270,8 @@ function VersionNoteEditor({
       },
     );
   }
-  const reviewed = unavailable || edit?.conflict;
+  const reviewed = !latestRead && (unavailable || edit?.conflict);
+  const readLabel = latestRead === "loading" ? "正在读取最新评分…" : latestRead === "failed" ? "重试" : "读取最新评分";
   const dirty = isDirty(local);
   function adopt() {
     if (dirty && !window.confirm("确定放弃这一版未保存的修改？")) return;
@@ -304,7 +312,7 @@ function VersionNoteEditor({
       {blocked || edit?.error ? (
         <div className="error" role="alert">
           <span className="text-balance wrap-anywhere">
-            {blocked ? "评分已更新，本次未写入。" : edit?.error}
+            {latestRead === "failed" ? "读取最新评分失败。" : blocked ? "评分已更新，本次未写入。" : edit?.error}
             {blocked && dirty ? " 草稿仍可复制。" : null}
           </span>
           {!blocked ? (
@@ -322,8 +330,13 @@ function VersionNoteEditor({
       {blocked ? (
         <div className="space-y-2">
           {reviewed ? <RatingReadback title="最新评分" note={version.note} /> : null}
-          <button type="button" className="rail-subtle-btn" onClick={reviewed ? adopt : onReadLatest}>
-            {unavailable ? "关闭提示" : reviewed ? "采用最新评分" : "读取最新评分"}
+          <button
+            type="button"
+            className="rail-subtle-btn"
+            disabled={latestRead === "loading"}
+            onClick={reviewed ? adopt : onReadLatest}
+          >
+            {unavailable ? "关闭提示" : reviewed ? "采用最新评分" : readLabel}
           </button>
         </div>
       ) : null}
