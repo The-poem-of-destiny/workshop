@@ -1,0 +1,6 @@
+# Sensitive infrastructure, schema, and release paths require maintainer review.
+/.github/workflows/ @lxxxaoo
+/.github/scripts/ @lxxxaoo
+/apps/worker/migrations/ @lxxxaoo
+/apps/worker/wrangler.jsonc @lxxxaoo
+/apps/tavern-client/scripts/publish.mjs @lxxxaoo

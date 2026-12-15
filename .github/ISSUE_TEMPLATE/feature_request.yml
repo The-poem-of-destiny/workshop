@@ -1,0 +1,37 @@
+name: 功能建议 / 任务提案
+description: 提出新功能、体验优化或清晰可认领的开发任务
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及模块
+      options:
+        - Web 前端（apps/worker/web）
+        - 酒馆客户端（apps/tavern-client）
+        - Worker 后端（apps/worker/src）
+        - 领域规则 / 契约（packages/）
+        - 工具 / CI / 文档
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: 目标与背景
+      placeholder: 要解决什么问题，或想改善哪段体验？
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准与非目标（边界）
+      placeholder: |
+        做完后应满足哪些可观察行为？
+        明确本次不涉及哪些改动（例如不改数据库表结构）。
+    validations:
+      required: true
+  - type: textarea
+    id: pointers
+    attributes:
+      label: 相关文件或参考线索（选填）
+      placeholder: 例如 apps/worker/web/src/features/...

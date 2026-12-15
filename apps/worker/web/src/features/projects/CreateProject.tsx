@@ -6,10 +6,12 @@ import { Textarea } from "../../components/ui/textarea";
 import "../../styles/workspaces.css";
 import "./create-project.css";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
+import { ImagePicker } from "./authoring/ImagePicker";
 import { ProjectClassification } from "./authoring/ProjectClassification";
 import { RequirementsEditor } from "./authoring/RequirementsEditor";
 import { TagPicker } from "./authoring/TagPicker";
 import { TokenEstimateEditor } from "./authoring/TokenEstimateEditor";
+import { usePendingImage } from "./authoring/usePendingImage";
 import { VariableUsageEditor } from "./authoring/VariableUsageEditor";
 import {
   countCodePoints,
@@ -60,8 +62,9 @@ export function CreateProject({
 }) {
   const [form, setForm] = useState<ProjectForm>(emptyForm);
   const [busy, setBusy] = useState(false);
+  const cover = usePendingImage();
   const readOnly = busy || !canAuthor;
-  const dirty = JSON.stringify(form) !== JSON.stringify(emptyForm);
+  const dirty = JSON.stringify(form) !== JSON.stringify(emptyForm) || Boolean(cover.pending);
   useEffect(() => {
     onDirtyChange?.(dirty || busy);
     const protect = (event: BeforeUnloadEvent): void => {
@@ -97,17 +100,54 @@ export function CreateProject({
   const optionalError =
     summaryTooLong || changelogTooLong
       ? "请检查作品介绍与版本中的字数"
-      : tokenEstimateError(form.authorTokenEstimate)
-        ? "请检查 Token 占用标注"
-        : hasLengthError
-          ? "请补全前置依赖、冲突或推荐搭配"
-          : null;
+      : cover.error
+        ? "请检查封面图格式或大小"
+        : tokenEstimateError(form.authorTokenEstimate)
+          ? "请检查 Token 占用标注"
+          : hasLengthError
+            ? "请补全前置依赖、冲突或推荐搭配"
+            : null;
 
   async function create(): Promise<void> {
-    if (!canAuthor || !form.title.trim() || !form.projectType || busy || hasLengthError) return;
+    if (
+      !canAuthor ||
+      !form.title.trim() ||
+      !form.projectType ||
+      busy ||
+      cover.checking ||
+      cover.error ||
+      hasLengthError
+    )
+      return;
     setBusy(true);
     try {
       const created = await api.createProject(metadataPayload({ ...form, title: form.title.trim() }));
+      if (cover.pending && created.workingVersionId) {
+        try {
+          await api.uploadFile(
+            created.project.id,
+            created.workingVersionId,
+            created.rowVersion,
+            "cover",
+            cover.pending.file,
+            {
+              coverPositionX: Number(form.coverPositionX),
+              coverPositionY: Number(form.coverPositionY),
+              coverZoom: Number(form.coverZoom),
+            },
+          );
+          cover.clear();
+          onDirtyChange?.(false);
+          onNotice("草稿与封面已创建，接下来可上传世界书、正则与开局设定。");
+          onCreated(created.project.id);
+          return;
+        } catch (coverError) {
+          onDirtyChange?.(false);
+          onError(`草稿已创建，但封面上传失败，请在编辑页重试：${formatUserError(coverError)}`);
+          onCreated(created.project.id);
+          return;
+        }
+      }
       onDirtyChange?.(false);
       onNotice("草稿已创建，接下来可上传世界书、正则、开局设定与封面。");
       onCreated(created.project.id);
@@ -124,7 +164,9 @@ export function CreateProject({
         <div>
           <p className="workspace-kicker">创作者工作台</p>
           <h2>新建项目</h2>
-          <p className="workspace-muted">草稿不会公开。创建后就能上传文件和封面。</p>
+          <p className="workspace-muted">
+            草稿不会公开。创建时可选好封面并调整构图，创建后就能上传世界书、正则与开局设定。
+          </p>
         </div>
         <button type="button" onClick={cancel} disabled={busy}>
           <ArrowLeft aria-hidden="true" />
@@ -172,7 +214,14 @@ export function CreateProject({
             type="button"
             className="workspace-primary"
             onClick={() => void create()}
-            disabled={readOnly || !form.title.trim() || !form.projectType || hasLengthError}
+            disabled={
+              readOnly ||
+              !form.title.trim() ||
+              !form.projectType ||
+              cover.checking ||
+              Boolean(cover.error) ||
+              hasLengthError
+            }
           >
             {busy ? "创建中…" : "创建草稿"}
           </button>
@@ -181,6 +230,52 @@ export function CreateProject({
 
       <section className="create-extras">
         <p className="workspace-muted">选填资料，可在草稿中补充</p>
+        <details className="create-options">
+          <summary>封面图与 16:9 构图</summary>
+          <div className="editor-collapsible-body">
+            <ImagePicker
+              id="create-cover"
+              label="选择封面图"
+              hint="支持 JPEG、PNG、WebP，不超过 1 MiB、4096×4096；选图后可拖动调整 16:9 显示焦点与缩放，点击「创建草稿」时一并上传。"
+              disabled={readOnly}
+              currentUrl={null}
+              currentAlt={form.title || "新项目封面"}
+              pending={cover.pending}
+              checking={cover.checking}
+              error={cover.error}
+              crop={{
+                posX: Number(form.coverPositionX),
+                posY: Number(form.coverPositionY),
+                zoom: Number(form.coverZoom),
+                onChange: ({ posX, posY, zoom }) =>
+                  setForm((previous) => ({
+                    ...previous,
+                    coverPositionX: String(posX),
+                    coverPositionY: String(posY),
+                    coverZoom: String(zoom),
+                  })),
+              }}
+              onPick={(file) => {
+                setForm((previous) => ({
+                  ...previous,
+                  coverPositionX: "50",
+                  coverPositionY: "50",
+                  coverZoom: "1",
+                }));
+                void cover.pick(file);
+              }}
+              onClear={() => {
+                cover.clear();
+                setForm((previous) => ({
+                  ...previous,
+                  coverPositionX: "50",
+                  coverPositionY: "50",
+                  coverZoom: "1",
+                }));
+              }}
+            />
+          </div>
+        </details>
         <details className="create-options">
           <summary>作品介绍、版本与更新日志</summary>
           <div className="editor-collapsible-body">

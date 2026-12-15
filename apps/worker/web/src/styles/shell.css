@@ -225,6 +225,16 @@ h3 {
   width: 15px;
   height: 15px;
 }
+.header-guide-button {
+  border-color: rgba(200, 174, 130, 0.42);
+  background: rgba(200, 174, 130, 0.1);
+  color: var(--accent-strong);
+}
+.header-guide-button:hover {
+  border-color: rgba(200, 174, 130, 0.72);
+  background: rgba(200, 174, 130, 0.18);
+  color: var(--text);
+}
 .policy-pending-trigger {
   display: inline-flex;
   align-items: center;

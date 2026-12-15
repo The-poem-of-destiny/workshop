@@ -30,7 +30,7 @@ export function ImagePicker({
   id: string;
   label: string;
   hint: string;
-  uploadLabel: string;
+  uploadLabel?: string;
   disabled: boolean;
   currentUrl: string | null;
   currentAlt: string;
@@ -40,7 +40,7 @@ export function ImagePicker({
   crop?: CoverCropState;
   onPick: (file: File | undefined) => void;
   onClear: () => void;
-  onUpload: () => void;
+  onUpload?: () => void;
 }) {
   const dragRef = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null);
   const displayUrl = pending?.url ?? currentUrl;
@@ -163,14 +163,16 @@ export function ImagePicker({
             }}
           />
         </label>
-        <button
-          type="button"
-          className={pending ? "workspace-primary" : undefined}
-          onClick={onUpload}
-          disabled={disabled || !pending}
-        >
-          {uploadLabel}
-        </button>
+        {onUpload ? (
+          <button
+            type="button"
+            className={pending ? "workspace-primary" : undefined}
+            onClick={onUpload}
+            disabled={disabled || !pending}
+          >
+            {uploadLabel}
+          </button>
+        ) : null}
         {pending || checking ? (
           <button type="button" onClick={onClear} disabled={disabled}>
             取消选择

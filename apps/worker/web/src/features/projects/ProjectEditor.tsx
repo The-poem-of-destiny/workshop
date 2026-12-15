@@ -44,6 +44,46 @@ const EDITOR_SECTIONS = [
   { id: "editor-sec-danger", label: "⑥ 可见性与删除" },
 ] as const;
 
+type EditorSectionId = (typeof EDITOR_SECTIONS)[number]["id"];
+
+const BASICS_KEYS: ReadonlyArray<keyof ProjectForm> = [
+  "title",
+  "projectType",
+  "includedTypes",
+  "versionLabel",
+  "summary",
+  "description",
+  "changelog",
+  "tags",
+  "schemaVersion",
+  "discordThreadUrl",
+];
+const RELATIONS_KEYS: ReadonlyArray<keyof ProjectForm> = ["requirements", "variableUsage", "authorTokenEstimate"];
+const VISUALS_KEYS: ReadonlyArray<keyof ProjectForm> = ["coverPositionX", "coverPositionY", "coverZoom"];
+
+function fieldsChanged(form: ProjectForm, saved: ProjectForm, keys: ReadonlyArray<keyof ProjectForm>): boolean {
+  return keys.some((key) => JSON.stringify(form[key]) !== JSON.stringify(saved[key]));
+}
+
+function collectDirtySections(input: {
+  form: ProjectForm;
+  saved: ProjectForm;
+  coverPending: boolean;
+  galleryPending: boolean;
+  filesPending: boolean;
+  membershipDirty: boolean;
+}): ReadonlySet<EditorSectionId> {
+  const dirty = new Set<EditorSectionId>();
+  if (fieldsChanged(input.form, input.saved, BASICS_KEYS)) dirty.add("editor-sec-basics");
+  if (fieldsChanged(input.form, input.saved, RELATIONS_KEYS)) dirty.add("editor-sec-relations");
+  if (input.coverPending || input.galleryPending || fieldsChanged(input.form, input.saved, VISUALS_KEYS)) {
+    dirty.add("editor-sec-visuals");
+  }
+  if (input.filesPending) dirty.add("editor-sec-files");
+  if (input.membershipDirty) dirty.add("editor-sec-collections");
+  return dirty;
+}
+
 function isHiddenPublishedProject(project: AuthorProject["project"]): boolean {
   return Boolean(project.publishedVersionId && project.visibility !== "public");
 }
@@ -139,40 +179,17 @@ export function ProjectEditor({
     () => runLocalCheck(worldbook, regexAssets, startAsset, form.variableUsage),
     [worldbook, regexAssets, startAsset, form.variableUsage],
   );
-  const savedWorldbookRaw = useSavedWorldbook(entry.project.id, workingVersionId, worldbook?.text);
-
-  const liveWorldbookEntries = useMemo<WorldbookEntryTokenSummary[]>(() => {
-    if (worldbook?.text) {
-      try {
-        return extractWorldbookEntryTokenSummaries(JSON.parse(worldbook.text));
-      } catch {
-        return [];
-      }
-    }
-    if (savedWorldbookRaw) {
-      try {
-        return extractWorldbookEntryTokenSummaries(savedWorldbookRaw);
-      } catch {
-        return [];
-      }
-    }
-    return [];
-  }, [worldbook?.text, savedWorldbookRaw]);
-
-  const liveTokenEstimate = useMemo(() => {
-    if (worldbook?.text) {
-      try {
-        return estimateWorldbookTokens(JSON.parse(worldbook.text));
-      } catch {
-        return entry.tokenEstimate ?? null;
-      }
-    }
-    return entry.tokenEstimate ?? null;
-  }, [worldbook, entry.tokenEstimate]);
+  const { liveWorldbookEntries, liveTokenEstimate } = useWorldbookTokenPreview(
+    entry.project.id,
+    workingVersionId,
+    worldbook?.text,
+    entry.tokenEstimate,
+  );
   const metadataDirty = JSON.stringify(form) !== savedForm;
-  const { savedEstimateForm, previousEstimate } = useMemo(() => {
-    const savedEstimateForm = (JSON.parse(savedForm) as ProjectForm).authorTokenEstimate;
-    return { savedEstimateForm, previousEstimate: parseAuthorTokenEstimateForm(savedEstimateForm).value };
+  const { savedFormObj, savedEstimateForm, previousEstimate } = useMemo(() => {
+    const savedFormObj = JSON.parse(savedForm) as ProjectForm;
+    const savedEstimateForm = savedFormObj.authorTokenEstimate;
+    return { savedFormObj, savedEstimateForm, previousEstimate: parseAuthorTokenEstimateForm(savedEstimateForm).value };
   }, [savedForm]);
   const tokenError = tokenEstimateError(form.authorTokenEstimate, previousEstimate);
   const metadataInvalid = Boolean(tokenError) || hasMetadataLengthError(form, previousEstimate);
@@ -338,7 +355,15 @@ export function ProjectEditor({
 
   return (
     <>
-      <EditorJumpNav scrollBodyRef={scrollBodyRef} />
+      <EditorJumpNav
+        scrollBodyRef={scrollBodyRef}
+        form={form}
+        saved={savedFormObj}
+        coverPending={Boolean(cover.pending)}
+        galleryPending={galleryPending}
+        filesPending={Boolean(pendingUpload)}
+        membershipDirty={membershipDirty}
+      />
 
       <div ref={scrollBodyRef} className="task-workspace-body">
         {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
@@ -499,6 +524,33 @@ export function ProjectEditor({
   );
 }
 
+function useWorldbookTokenPreview(
+  projectId: string,
+  workingVersionId: string | null,
+  pendingText: string | undefined,
+  fallbackEstimate: AuthorProject["tokenEstimate"],
+) {
+  const savedWorldbookRaw = useSavedWorldbook(projectId, workingVersionId, pendingText);
+  const liveWorldbookEntries = useMemo<WorldbookEntryTokenSummary[]>(() => {
+    try {
+      if (pendingText) return extractWorldbookEntryTokenSummaries(JSON.parse(pendingText));
+      if (savedWorldbookRaw) return extractWorldbookEntryTokenSummaries(savedWorldbookRaw);
+    } catch {
+      return [];
+    }
+    return [];
+  }, [pendingText, savedWorldbookRaw]);
+  const liveTokenEstimate = useMemo(() => {
+    if (!pendingText) return fallbackEstimate ?? null;
+    try {
+      return estimateWorldbookTokens(JSON.parse(pendingText));
+    } catch {
+      return fallbackEstimate ?? null;
+    }
+  }, [pendingText, fallbackEstimate]);
+  return { liveWorldbookEntries, liveTokenEstimate };
+}
+
 function useSavedWorldbook(projectId: string, workingVersionId: string | null, pendingText: string | undefined) {
   const [savedWorldbook, setSavedWorldbook] = useState<{ versionId: string; raw: unknown } | null>(null);
   useEffect(() => {
@@ -545,31 +597,58 @@ function useEditorWriteVersion(entry: AuthorProject, workingVersionId: string | 
   return { rowVersion, setRowVersion, openedCoverUrl };
 }
 
-function EditorJumpNav({ scrollBodyRef }: { scrollBodyRef: RefObject<HTMLDivElement | null> }) {
+function EditorJumpNav({
+  scrollBodyRef,
+  form,
+  saved,
+  coverPending,
+  galleryPending,
+  filesPending,
+  membershipDirty,
+}: {
+  scrollBodyRef: RefObject<HTMLDivElement | null>;
+  form: ProjectForm;
+  saved: ProjectForm;
+  coverPending: boolean;
+  galleryPending: boolean;
+  filesPending: boolean;
+  membershipDirty: boolean;
+}) {
+  const dirtySections = useMemo(
+    () => collectDirtySections({ form, saved, coverPending, galleryPending, filesPending, membershipDirty }),
+    [form, saved, coverPending, galleryPending, filesPending, membershipDirty],
+  );
   return (
     <nav className="editor-jump-nav" aria-label="编辑分区快速跳转">
-      {EDITOR_SECTIONS.map((sec) => (
-        <button
-          key={sec.id}
-          type="button"
-          onClick={() => {
-            const container = scrollBodyRef.current;
-            if (!container) return;
-            const target = container.querySelector<HTMLElement>(`#${sec.id}`);
-            if (!target) return;
-            if (sec.id === "editor-sec-danger") {
-              const details = target.querySelector<HTMLDetailsElement>("details");
-              if (details) details.open = true;
-            }
-            const containerRect = container.getBoundingClientRect();
-            const targetRect = target.getBoundingClientRect();
-            const top = Math.max(0, container.scrollTop + (targetRect.top - containerRect.top) - 12);
-            container.scrollTo({ top, behavior: "smooth" });
-          }}
-        >
-          {sec.label}
-        </button>
-      ))}
+      {EDITOR_SECTIONS.map((sec) => {
+        const isDirty = dirtySections.has(sec.id);
+        return (
+          <button
+            key={sec.id}
+            type="button"
+            className={isDirty ? "is-dirty" : undefined}
+            title={isDirty ? `${sec.label}（有未保存修改）` : sec.label}
+            aria-label={isDirty ? `${sec.label}（有未保存修改）` : sec.label}
+            onClick={() => {
+              const container = scrollBodyRef.current;
+              if (!container) return;
+              const target = container.querySelector<HTMLElement>(`#${sec.id}`);
+              if (!target) return;
+              if (sec.id === "editor-sec-danger") {
+                const details = target.querySelector<HTMLDetailsElement>("details");
+                if (details) details.open = true;
+              }
+              const containerRect = container.getBoundingClientRect();
+              const targetRect = target.getBoundingClientRect();
+              const top = Math.max(0, container.scrollTop + (targetRect.top - containerRect.top) - 12);
+              container.scrollTo({ top, behavior: "smooth" });
+            }}
+          >
+            {isDirty ? <span className="editor-jump-dirty-dot" aria-hidden="true" /> : null}
+            {sec.label}
+          </button>
+        );
+      })}
     </nav>
   );
 }

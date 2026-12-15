@@ -83,13 +83,35 @@
   border-color: var(--author-line);
 }
 .author-task .editor-jump-nav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   background: transparent;
-  color: var(--author-hint);
+  color: var(--muted);
   border-color: var(--author-line);
 }
 .author-task .editor-jump-nav button:hover {
   background: var(--surface-hover);
   color: var(--text);
+}
+.author-task .editor-jump-nav button.is-dirty {
+  background: rgba(232, 184, 102, 0.16);
+  border-color: rgba(232, 184, 102, 0.72);
+  color: #f6d594;
+  font-weight: 600;
+}
+.author-task .editor-jump-nav button.is-dirty:hover {
+  background: rgba(232, 184, 102, 0.24);
+  border-color: rgba(246, 213, 148, 0.9);
+  color: #fff0cb;
+}
+.editor-jump-dirty-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #f0b857;
+  box-shadow: 0 0 0 2px rgba(240, 184, 87, 0.22);
+  flex-shrink: 0;
 }
 .author-task .editor-footer-status {
   color: var(--text);

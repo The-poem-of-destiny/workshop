@@ -1,0 +1,37 @@
+name: Bug 反馈
+description: 报告工坊网页端、酒馆内嵌安装或后端接口中的异常行为
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: surface
+    attributes:
+      label: 使用入口
+      options:
+        - SillyTavern 内嵌（v4.3 兼容版客户端）
+        - SillyTavern 内嵌（v4.4 正式版客户端）
+        - 独立浏览器网页端
+        - 本地开发环境
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 角色卡 / 酒馆 / 浏览器版本（选填）
+      placeholder: 例如 命定之诗 v4.3.4 / SillyTavern 1.19.0 / Chrome 131
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 进入……
+        2. 点击……
+        3. 出现……
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果与实际结果
+      placeholder: 说明你期望发生什么，以及实际看到了什么（如有报错或截图请打码私人信息后附上）
+    validations:
+      required: true

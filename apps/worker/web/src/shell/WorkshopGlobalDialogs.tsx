@@ -6,6 +6,7 @@ import type { useInstalledProjects } from "../features/installed/useInstalledPro
 import { DiscordLinkPrompt, type DiscordPromptTarget } from "../features/policy/DiscordLinkPrompt";
 import { PolicyGateDialog } from "../features/policy/PolicyGateDialog";
 import { WorkshopFaqDialog } from "../features/policy/WorkshopFaqDialog";
+import { WorkshopMigrationGuideDialog } from "../features/policy/WorkshopMigrationGuideDialog";
 import type { useWorkshopSession } from "./useWorkshopSession";
 
 export function WorkshopGlobalDialogs({
@@ -17,8 +18,8 @@ export function WorkshopGlobalDialogs({
   logout,
   discordPrompt,
   setDiscordPrompt,
-  faqOpen,
-  setFaqOpen,
+  helpDialog,
+  setHelpDialog,
   communityInviteUrl,
   me,
   installTarget,
@@ -43,8 +44,8 @@ export function WorkshopGlobalDialogs({
   logout: ReturnType<typeof useWorkshopSession>["logout"];
   discordPrompt: DiscordPromptTarget | null;
   setDiscordPrompt: (target: DiscordPromptTarget | null) => void;
-  faqOpen: boolean;
-  setFaqOpen: (open: boolean) => void;
+  helpDialog: "faq" | "migration" | null;
+  setHelpDialog: (dialog: "faq" | "migration" | null) => void;
   communityInviteUrl: string;
   me: ReturnType<typeof useWorkshopSession>["me"];
   installTarget: ReturnType<typeof useHostConnection>["installTarget"];
@@ -61,10 +62,20 @@ export function WorkshopGlobalDialogs({
   instanceOperation: ReturnType<typeof useHostConnection>["instanceOperation"];
   installedItems: ReturnType<typeof useInstalledProjects>["installedItems"];
 }) {
+  const faqOpen = helpDialog === "faq";
+  const migrationGuideOpen = helpDialog === "migration";
+  const setFaqOpen = (open: boolean) => setHelpDialog(open ? "faq" : null);
+  const setMigrationGuideOpen = (open: boolean) => setHelpDialog(open ? "migration" : null);
   const faqPolicyLink = useRef<HTMLButtonElement>(null);
 
   function focusHelpButton() {
-    document.querySelector<HTMLButtonElement>(".header-help-button")?.focus({ preventScroll: true });
+    document.querySelector<HTMLButtonElement>(".header-help-button:not(.header-guide-button)")?.focus({
+      preventScroll: true,
+    });
+  }
+
+  function focusGuideButton() {
+    document.querySelector<HTMLButtonElement>(".header-guide-button")?.focus({ preventScroll: true });
   }
 
   return (
@@ -98,6 +109,18 @@ export function WorkshopGlobalDialogs({
         communityInviteUrl={communityInviteUrl}
         onClose={() => setDiscordPrompt(null)}
       />
+
+      {migrationGuideOpen ? (
+        <WorkshopMigrationGuideDialog
+          onOpenChange={setMigrationGuideOpen}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            focusGuideButton();
+          }}
+          communityInviteUrl={communityInviteUrl}
+          onOpenFaq={() => setFaqOpen(true)}
+        />
+      ) : null}
 
       {/* Preserve expanded answers and scroll without keeping a second focus trap active. */}
       {faqOpen ? (
