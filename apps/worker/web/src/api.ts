@@ -332,8 +332,7 @@ export const api = {
       `/api/v1/projects/${encode(id)}/versions/${encode(versionId)}/entries/${kind}/${encode(entryKey)}`,
       { method: "DELETE", headers: { "if-match": String(rowVersion) } },
     ),
-  authorCover: (id: string, versionId: string) =>
-    requestBlob(`/api/v1/projects/${encode(id)}/versions/${encode(versionId)}/files/cover`),
+  authorCover: (snapshotUrl: string) => requestBlob(snapshotUrl),
   uploadFile: (
     id: string,
     versionId: string,

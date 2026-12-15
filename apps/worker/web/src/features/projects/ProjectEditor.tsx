@@ -19,6 +19,7 @@ import { replacementWarning } from "./authoring/status";
 import { coverAssetUrl, type useCoverWrites } from "./authoring/useCoverWrites";
 import { useDraftAssetSelection } from "./authoring/useDraftAssetSelection";
 import { useDraftCoverAndHistory } from "./authoring/useDraftCoverAndHistory";
+import { useDraftCoverRecovery } from "./authoring/useDraftCoverRecovery";
 import { useDraftMetadataActions } from "./authoring/useDraftMetadataActions";
 import { useDraftSubmissionActions } from "./authoring/useDraftSubmissionActions";
 import { usePendingCover } from "./authoring/usePendingImage";
@@ -55,6 +56,7 @@ export function ProjectEditor({
   onNewVersion,
   onRefresh,
   uploadCoverFile,
+  checkCover,
   onReloadMemberships,
   onError,
   onNotice,
@@ -71,6 +73,7 @@ export function ProjectEditor({
   onNewVersion?: () => void;
   onRefresh: (change?: "publication") => Promise<void>;
   uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
+  checkCover: boolean;
   onReloadMemberships: () => Promise<void>;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
@@ -79,6 +82,7 @@ export function ProjectEditor({
   const [form, setForm] = useState<ProjectForm>(() => projectForm(entry.project, entry));
   const [savedForm, setSavedForm] = useState(() => JSON.stringify(projectForm(entry.project, entry)));
   const [workingVersionId, setWorkingVersionId] = useState(entry.workingVersionId);
+  const [coverSource, setCoverSource] = useState<{ url: string | null; file?: File }>({ url: entry.project.coverUrl });
   const { rowVersion, setRowVersion, openedCoverUrl } = useEditorWriteVersion(entry, workingVersionId, savedForm);
   const [busy, setBusy] = useState(false);
   const [visibilityOpen, setVisibilityOpen] = useState(false);
@@ -121,9 +125,9 @@ export function ProjectEditor({
     removeRegex,
     removeStart,
   } = assets;
-  const { coverUrl, acceptCover, submissions, submissionError, setHistoryNonce } = useDraftCoverAndHistory(
+  const { coverUrl, submissions, submissionError, setHistoryNonce } = useDraftCoverAndHistory(
     entry.project.id,
-    workingVersionId,
+    coverSource,
   );
   // Banner withdrawals update the project receipt, not the editor's history request.
   const withdrawn = entry.latestSubmission?.withdrawnAt ? entry.latestSubmission : null;
@@ -131,25 +135,7 @@ export function ProjectEditor({
     () => runLocalCheck(worldbook, regexAssets, startAsset, form.variableUsage),
     [worldbook, regexAssets, startAsset, form.variableUsage],
   );
-  const [savedWorldbook, setSavedWorldbook] = useState<{ versionId: string; raw: unknown } | null>(null);
-  const savedWorldbookRaw = savedWorldbook?.versionId === workingVersionId ? savedWorldbook?.raw : null;
-  useEffect(() => {
-    if (!workingVersionId || worldbook?.text) return;
-    let active = true;
-    void api
-      .authorAsset(entry.project.id, workingVersionId, "worldbook")
-      .then((raw) => {
-        if (active) setSavedWorldbook({ versionId: workingVersionId, raw });
-      })
-      .catch((reason) => {
-        if (!active) return;
-        if (reason instanceof ApiError && reason.status === 404)
-          setSavedWorldbook({ versionId: workingVersionId, raw: null });
-      });
-    return () => {
-      active = false;
-    };
-  }, [entry.project.id, workingVersionId, worldbook?.text]);
+  const savedWorldbookRaw = useSavedWorldbook(entry.project.id, workingVersionId, worldbook?.text);
 
   const liveWorldbookEntries = useMemo<WorldbookEntryTokenSummary[]>(() => {
     if (worldbook?.text) {
@@ -213,6 +199,7 @@ export function ProjectEditor({
     resetAssets();
     clearCover();
     openedCoverUrl.current = entry.project.coverUrl;
+    setCoverSource({ url: entry.project.coverUrl });
     setForm(projectForm(entry.project, entry));
     setSavedForm(JSON.stringify(projectForm(entry.project, entry)));
     setWorkingVersionId(entry.workingVersionId);
@@ -287,7 +274,7 @@ export function ProjectEditor({
         coverZoom: String(crop.coverZoom),
       };
       openedCoverUrl.current = coverAssetUrl(key);
-      acceptCover(file);
+      setCoverSource({ url: openedCoverUrl.current, file });
       setForm((current) => ({ ...current, ...fields }));
       if (saved) setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), ...fields }));
     },
@@ -297,6 +284,28 @@ export function ProjectEditor({
     pendingWithdraw,
     setPendingWithdraw,
     onRefresh,
+    onNotice,
+    onError,
+  });
+
+  const readSavedCover = useDraftCoverRecovery({
+    projectId: entry.project.id,
+    workingVersionId,
+    rowVersion,
+    form,
+    savedForm,
+    busy,
+    setBusy,
+    pending: Boolean(cover.pending),
+    currentGeneration: () => assetGeneration.current,
+    apply: (fresh, fields) => {
+      openedCoverUrl.current = fresh.project.coverUrl;
+      setCoverSource({ url: fresh.project.coverUrl });
+      clearCover();
+      setForm((current) => ({ ...current, ...fields }));
+      setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), ...fields }));
+      setRowVersion((current) => Math.max(current, fresh.rowVersion));
+    },
     onNotice,
     onError,
   });
@@ -352,6 +361,7 @@ export function ProjectEditor({
           />
 
           <ProjectVisualsSection
+            onReadSavedCover={checkCover ? readSavedCover : undefined}
             canAuthor={canAuthor}
             projectId={entry.project.id}
             rowVersion={rowVersion}
@@ -485,6 +495,29 @@ export function ProjectEditor({
   );
 }
 
+function useSavedWorldbook(projectId: string, workingVersionId: string | null, pendingText: string | undefined) {
+  const [savedWorldbook, setSavedWorldbook] = useState<{ versionId: string; raw: unknown } | null>(null);
+  useEffect(() => {
+    if (!workingVersionId || pendingText) return;
+    let active = true;
+    void api
+      .authorAsset(projectId, workingVersionId, "worldbook")
+      .then((raw) => {
+        if (active) setSavedWorldbook({ versionId: workingVersionId, raw });
+      })
+      .catch((reason) => {
+        if (!active) return;
+        if (reason instanceof ApiError && reason.status === 404)
+          setSavedWorldbook({ versionId: workingVersionId, raw: null });
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId, workingVersionId, pendingText]);
+
+  return savedWorldbook?.versionId === workingVersionId ? savedWorldbook?.raw : null;
+}
+
 function useEditorWriteVersion(entry: AuthorProject, workingVersionId: string | null, savedForm: string) {
   const [rowVersion, setRowVersion] = useState(entry.rowVersion);
   const rowVersionProjectId = useRef(entry.project.id);
@@ -495,20 +528,16 @@ function useEditorWriteVersion(entry: AuthorProject, workingVersionId: string | 
       setRowVersion(entry.rowVersion);
       return;
     }
-    // A fresh list may discover a new crop even for identical bytes. Do not give
-    // a form still holding the old crop the write lock for the newer image.
-    const project = entry.project;
-    const saved = JSON.parse(savedForm) as ProjectForm;
+    // An unsolicited list snapshot can advance the lock only if the editor
+    // also holds its matching saved metadata, not just matching image bytes.
     if (
       entry.workingVersionId !== workingVersionId ||
-      (project.coverUrl === openedCoverUrl.current &&
-        String(project.coverPositionX ?? 50) === saved.coverPositionX &&
-        String(project.coverPositionY ?? 50) === saved.coverPositionY &&
-        String(project.coverZoom ?? 1) === saved.coverZoom)
+      (entry.project.coverUrl === openedCoverUrl.current &&
+        JSON.stringify(projectForm(entry.project, entry)) === savedForm)
     ) {
       setRowVersion((current) => Math.max(current, entry.rowVersion));
     }
-  }, [entry.project, entry.rowVersion, entry.workingVersionId, workingVersionId, savedForm]);
+  }, [entry, workingVersionId, savedForm]);
   return { rowVersion, setRowVersion, openedCoverUrl };
 }
 

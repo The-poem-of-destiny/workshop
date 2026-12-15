@@ -76,10 +76,8 @@ function usePrivateCoverUrls(items: readonly AuthorProject[]): Record<string, st
   const key = useMemo(
     () =>
       items
-        .filter((item): item is AuthorProject & { workingVersionId: string } =>
-          Boolean(item.project.coverUrl && item.workingVersionId && item.project.visibility !== "public"),
-        )
-        .map((item) => `${item.project.id}\t${item.workingVersionId}\t${item.project.coverUrl}`)
+        .map(({ project }) => project.coverUrl)
+        .filter(Boolean)
         .join("\n"),
     [items],
   );
@@ -91,18 +89,13 @@ function usePrivateCoverUrls(items: readonly AuthorProject[]): Record<string, st
       setUrls({});
       return;
     }
-    const currentTargets = key.split("\n").map((line) => {
-      const [projectId, versionId] = line.split("\t");
-      return { projectId: projectId ?? "", versionId: versionId ?? "" };
-    });
     void Promise.all(
-      currentTargets.map(async ({ projectId, versionId }) => {
-        if (!projectId || !versionId) return null;
+      key.split("\n").map(async (source) => {
         try {
-          const blob = await api.authorCover(projectId, versionId);
+          const blob = await api.authorCover(source);
           const objectUrl = URL.createObjectURL(blob);
           created.push(objectUrl);
-          return [projectId, objectUrl] as const;
+          return [source, objectUrl] as const;
         } catch {
           return null;
         }
@@ -131,9 +124,17 @@ function useProjectCoverRows(
   listed: AuthorProject[],
   coverWrites: ReturnType<typeof useCoverWrites>,
   initialSelectedId: string | null,
+  onError: (message: string) => void,
 ) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const initialSelection = useRef(initialSelectedId);
+  const openingRequest = useRef(0);
+  useEffect(
+    () => () => {
+      openingRequest.current += 1;
+    },
+    [],
+  );
   const session = getSessionGeneration();
   const writes = coverWrites.writes;
   const items = useMemo(
@@ -160,20 +161,36 @@ function useProjectCoverRows(
     const status = write && coverRowStatus(item, write);
     return {
       uploading: status === "pending",
-      status: status === "pending" ? "封面保存中…" : status === "read" ? "点此重读封面保存状态" : null,
+      status: status === "pending" ? "封面保存中…" : status === "read" ? "核对封面状态并打开" : null,
       activate: () => {
         if (status === "pending") return;
         initialSelection.current = null;
-        if (status === "read" && write) void coverWrites.reconcile(id, write);
-        else setSelectedId(id);
+        const request = ++openingRequest.current;
+        if (status === "read" && write) {
+          void coverWrites.reconcile(id, write).then((snapshot) => {
+            if (openingRequest.current !== request || session !== getSessionGeneration()) return;
+            if (snapshot) setSelectedId(id);
+            else onError("无法读取已保存的封面状态，请重试。");
+          });
+        } else setSelectedId(id);
       },
     };
   }
-  return { items, controls, selectedId, setSelectedId };
+  const selectedWrite = selectedId ? writes.get(selectedId) : undefined;
+  return {
+    items,
+    controls,
+    selectedId,
+    setSelectedId,
+    checkCover: selectedWrite?.session === session && selectedWrite.state === "unverified",
+  };
 }
 
 function coverRowStatus(item: AuthorProject, write: CoverWrite) {
   if (write.state === "uploading") return "pending";
+  // An unchanged read cannot prove a timed-out PUT is done. Require a fresh,
+  // explicit read every time this project is opened until the write lock moves.
+  if (write.state === "unverified" && item.rowVersion <= write.before) return "read";
   if (write.snapshot === undefined && (!write.receipt || item.rowVersion < write.receipt.rowVersion)) return "read";
   return null;
 }
@@ -212,7 +229,8 @@ export function MyProjects({
     controls: coverControls,
     selectedId,
     setSelectedId,
-  } = useProjectCoverRows(listedItems, coverWrites, initialSelectedId ?? null);
+    checkCover,
+  } = useProjectCoverRows(listedItems, coverWrites, initialSelectedId ?? null, onError);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | Progress>("all");
   // Closing a dialog or even the editor must not revive a known-stale visibility write.
@@ -552,8 +570,8 @@ export function MyProjects({
             {visibleItems.map((item) => {
               const p = item.project;
               const cover = coverControls(item);
-              const resolvedCoverUrl = p.visibility === "public" ? p.coverUrl : (privateCoverUrls[p.id] ?? null);
-              const hasCover = Boolean(resolvedCoverUrl && !failedCovers[p.id]);
+              const resolvedCoverUrl = p.coverUrl ? privateCoverUrls[p.coverUrl] : null;
+              const hasCover = Boolean(resolvedCoverUrl && !failedCovers[p.coverUrl ?? ""]);
               return (
                 <button
                   key={p.id}
@@ -570,7 +588,7 @@ export function MyProjects({
                         alt=""
                         loading="lazy"
                         decoding="async"
-                        onError={() => setFailedCovers((prev) => ({ ...prev, [p.id]: true }))}
+                        onError={() => setFailedCovers((prev) => ({ ...prev, [p.coverUrl ?? ""]: true }))}
                         style={{
                           objectPosition: `${p.coverPositionX ?? 50}% ${p.coverPositionY ?? 50}%`,
                           transform: `scale(${p.coverZoom ?? 1})`,
@@ -733,6 +751,7 @@ export function MyProjects({
               onNewVersion={() => void createVersion(selected)}
               onRefresh={refresh}
               uploadCoverFile={coverWrites.upload}
+              checkCover={checkCover}
               onReloadMemberships={() => reloadProjectCollections(selected.project.id)}
               onError={onError}
               onNotice={onNotice}

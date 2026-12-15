@@ -16,6 +16,7 @@ export function ProjectVisualsSection({
   zoom,
   onCropChange,
   onUploadCover,
+  onReadSavedCover,
   setBusy,
   onRowVersionChange,
   onRefresh,
@@ -36,6 +37,7 @@ export function ProjectVisualsSection({
   zoom: number;
   onCropChange: (next: { posX: number; posY: number; zoom: number }) => void;
   onUploadCover: () => void;
+  onReadSavedCover?: () => Promise<void>;
   setBusy: (busy: boolean) => void;
   onRowVersionChange: (version: number) => void;
   onRefresh: () => Promise<void>;
@@ -86,6 +88,14 @@ export function ProjectVisualsSection({
             onClear={cover.clear}
             onUpload={onUploadCover}
           />
+          {onReadSavedCover ? (
+            <div className="field-hint">
+              <p>上次上传未收到确认。如有冲突，先核对已保存的封面，不必重新上传。</p>
+              <button type="button" disabled={busy} onClick={() => void onReadSavedCover()}>
+                读取最新封面
+              </button>
+            </div>
+          ) : null}
         </div>
         <div className="editor-gallery-column">
           <GallerySection

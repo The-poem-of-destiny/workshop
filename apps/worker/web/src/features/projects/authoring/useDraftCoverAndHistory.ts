@@ -1,43 +1,33 @@
 import { useEffect, useRef, useState } from "react";
 import { type AuthorSubmission, api, formatUserError } from "../../../api";
 
-export function useDraftCoverAndHistory(projectId: string, workingVersionId: string | null) {
-  const [coverUrl, setCoverUrl] = useState<string | null>(null);
+export function useDraftCoverAndHistory(projectId: string, source: { url: string | null; file?: File }) {
+  const [loadedCover, setLoadedCover] = useState<{ source: typeof source; url: string } | null>(null);
   const [submissions, setSubmissions] = useState<AuthorSubmission[]>([]);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [historyNonce, setHistoryNonce] = useState(0);
-  const coverRequest = useRef(0);
   const historyRequest = useRef<{ generation: number } | null>(null);
 
-  useEffect(
-    () => () => {
-      if (coverUrl) URL.revokeObjectURL(coverUrl);
-    },
-    [coverUrl],
-  );
-
   useEffect(() => {
-    const request = ++coverRequest.current;
-    setCoverUrl(null);
-    if (!workingVersionId) return;
-    api
-      .authorCover(projectId, workingVersionId)
-      .then((blob) => {
-        if (coverRequest.current === request) setCoverUrl(URL.createObjectURL(blob));
-      })
-      .catch(() => {
-        if (coverRequest.current === request) setCoverUrl(null);
-      });
+    let active = true;
+    let url: string | undefined;
+    function accept(blob: Blob) {
+      if (!active) return;
+      url = URL.createObjectURL(blob);
+      setLoadedCover({ source, url });
+    }
+    // Do not display the previous file while a newer crop or image is loading.
+    if (source.file) accept(source.file);
+    else if (source.url)
+      void api
+        .authorCover(source.url)
+        .then(accept)
+        .catch(() => {});
     return () => {
-      coverRequest.current += 1;
+      active = false;
+      if (url) URL.revokeObjectURL(url);
     };
-  }, [projectId, workingVersionId]);
-
-  // The accepted file is already here. A late read of the old cover must not replace it.
-  function acceptCover(file: File) {
-    coverRequest.current += 1;
-    setCoverUrl(URL.createObjectURL(file));
-  }
+  }, [source]);
 
   useEffect(() => {
     let active = true;
@@ -60,5 +50,10 @@ export function useDraftCoverAndHistory(projectId: string, workingVersionId: str
     };
   }, [projectId, historyNonce]);
 
-  return { coverUrl, acceptCover, submissions, submissionError, setHistoryNonce };
+  return {
+    coverUrl: loadedCover?.source === source ? loadedCover.url : null,
+    submissions,
+    submissionError,
+    setHistoryNonce,
+  };
 }

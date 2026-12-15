@@ -69,5 +69,50 @@ export async function checkImageReplacement(page, editor) {
   assert((await zoom.inputValue()) !== originalZoom, "candidate has different framing");
   await cover.getByRole("button", { name: "取消选择" }).click();
   assert((await zoom.inputValue()) === originalZoom, "cancel restores the saved cover framing");
-  return Number(originalZoom);
+  return checkUncertainCover(page, editor, row, cover, zoom, pick);
+}
+
+async function checkUncertainCover(page, editor, row, cover, zoom, pick) {
+  await pick("times-out.png");
+  await zoom.press("Home");
+  const newZoom = Number(await zoom.inputValue());
+  const received = Promise.withResolvers();
+  await page.route(
+    (url) => url.pathname.endsWith("/files/cover") && url.searchParams.has("coverZoom"),
+    async (route) => {
+      const request = route.request();
+      received.resolve({
+        url: request.url(),
+        method: request.method(),
+        headers: await request.allHeaders(),
+        body: request.postDataBuffer(),
+      });
+      await route.fulfill({ status: 504, json: { error: { code: "internal", message: "Gateway timed out" } } });
+    },
+    { times: 1 },
+  );
+  const firstRead = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/v1/me/projects" && response.request().method() === "GET",
+  );
+  await cover.getByRole("button", { name: "更新封面" }).click();
+  const request = await received.promise;
+  assert((await firstRead).ok(), "the first list read can succeed before the timed-out upload commits");
+  page.once("dialog", (dialog) => dialog.accept());
+  await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
+  await row.getByText("核对封面状态并打开").waitFor();
+  const { url, method, headers, body } = request;
+  const committed = await fetch(url, {
+    method,
+    body,
+    headers: {
+      authorization: headers.authorization,
+      "content-type": headers["content-type"],
+      "if-match": headers["if-match"],
+    },
+  });
+  assert(committed.ok(), "the original upload eventually commits");
+  await row.click();
+  await editor.waitFor();
+  assert(Number(await zoom.inputValue()) === newZoom, "opening the draft re-reads the late committed crop");
+  return newZoom;
 }
