@@ -122,6 +122,10 @@ export function ReviewEvidence({
               <dd>第 {detail.version.versionNo} 版</dd>
             </div>
             <div>
+              <dt>当前可见性</dt>
+              <dd>{detail.project.visibility === "public" ? "公开" : "私有（未公开）"}</dd>
+            </div>
+            <div>
               <dt>主要分类</dt>
               <dd>{detail.version.projectType}</dd>
             </div>

@@ -18,6 +18,7 @@ interface SubmissionRow {
   submitted_at: string;
   check_status: string;
   project_title: string;
+  project_visibility: "public" | "private";
   author_id: string;
   author_name: string;
 }
@@ -130,7 +131,7 @@ export async function listAdminSubmissions(db: D1Database, query: AdminSubmissio
       .prepare(`
     SELECT s.id, s.project_id, s.version_id, s.status, COALESCE(ar.route_gate, ar.client_gate) AS gate,
            ar.client_checker_version AS checker_version, s.submitted_at, ar.status AS check_status,
-           r.title AS project_title, u.id AS author_id,
+           r.title AS project_title, p.visibility AS project_visibility, u.id AS author_id,
            COALESCE(u.global_name, u.username) AS author_name
     FROM submissions s
     JOIN automated_reviews ar ON ar.submission_id = s.id
@@ -166,6 +167,7 @@ export async function listAdminSubmissions(db: D1Database, query: AdminSubmissio
       id: row.id,
       projectId: row.project_id,
       projectTitle: row.project_title,
+      projectVisibility: row.project_visibility,
       author: { id: row.author_id, name: row.author_name },
       status: row.status,
       gate: row.gate,
@@ -330,6 +332,7 @@ function approvalStatement(db: D1Database, target: SubmissionTargetRow, submissi
             AND ar.status NOT IN ('queued','running') AND ar.report_hash IS ? AND ar.checker_version IS ?)
           AND r.manifest_hash IS ?
           AND projects.deleted_at IS NULL
+          AND (projects.published_version_id IS NULL OR projects.visibility = 'public')
           AND projects.published_version_id IS s.base_published_version_id
           AND projects.published_version_id IS NOT s.version_id
           AND NOT EXISTS (SELECT 1 FROM manual_reviews WHERE submission_id = s.id)

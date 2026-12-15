@@ -284,6 +284,7 @@ async function authorEditMetadata(
     return { kind: "version_conflict" as const, actual: project.row_version };
   if (!revision && project.working_version_frozen) return { kind: "frozen" as const };
   if (revision && project.archived_at !== null) return { kind: "archived" as const };
+  if (project.published_version_id !== null && project.visibility !== "public") return { kind: "hidden" as const };
   const taxonomy = projectTaxonomySchema.safeParse({
     projectType: input.projectType ?? project.project_type,
     includedTypes: input.includedTypes ?? parseIncludedTypes(project.included_types),
@@ -374,6 +375,8 @@ export async function authorSubmit(
     return { kind: "not_found" as const, message: "Working revision not found" };
   if (project.archived_at !== null)
     return { kind: "conflict" as const, message: "作品已归档，提交新版本前请先取消归档" };
+  if (project.published_version_id !== null && project.visibility !== "public")
+    return { kind: "conflict" as const, message: "作品已设为私有，提交新版本前请先公开展示" };
   if (project.working_version_frozen)
     return { kind: "conflict" as const, message: "Revision is already submitted; create a new revision" };
   const result = await submitVersion(
@@ -432,6 +435,8 @@ export async function authorPrepareSubmission(
     return { kind: "not_found" as const, message: "Working revision not found" };
   if (project.archived_at !== null)
     return { kind: "conflict" as const, message: "作品已归档，提交新版本前请先取消归档" };
+  if (project.published_version_id !== null && project.visibility !== "public")
+    return { kind: "conflict" as const, message: "作品已设为私有，提交新版本前请先公开展示" };
   if (project.working_version_frozen)
     return { kind: "conflict" as const, message: "Revision is already submitted; create a new revision" };
   return { kind: "ok" as const };

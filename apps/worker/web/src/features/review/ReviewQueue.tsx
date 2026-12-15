@@ -133,7 +133,8 @@ export function ReviewQueue({
                   <strong>{item.projectTitle}</strong>
                   <span>{item.author.name}</span>
                   <small>
-                    {formatDate(item.submittedAt)} · {checkStatusLabels[item.checkStatus] ?? item.checkStatus}
+                    {formatDate(item.submittedAt)} · {checkStatusLabels[item.checkStatus] ?? item.checkStatus} ·{" "}
+                    {item.projectVisibility === "public" ? "公开" : "私有"}
                   </small>
                 </span>
                 <span className={`review-gate review-gate-${item.gate ?? "missing"}`}>

@@ -87,8 +87,40 @@ describe("admin review and publishing", () => {
     const response = await request("/submissions?status=pending");
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
-      items: [{ id: "s1", projectTitle: "Submitted title", gate: "warn", checkerVersion: "client-1" }],
+      items: [
+        {
+          id: "s1",
+          projectTitle: "Submitted title",
+          projectVisibility: "private",
+          gate: "warn",
+          checkerVersion: "client-1",
+        },
+      ],
     });
+  });
+
+  it("refuses to approve an update when a published project is hidden", async () => {
+    await bindings.DB.batch([
+      bindings.DB.prepare(
+        `INSERT INTO project_versions
+          (id, project_id, version_no, title, description, project_type, included_types, tags, manifest_hash, created_by, created_at)
+         VALUES ('r0', 'p1', 0, 'Published title', 'Published description', '世界与事件', '["玩法机制"]', '["published"]', 'manifest-0', 'member', ?)`,
+      ).bind(now),
+      bindings.DB.prepare("UPDATE projects SET published_version_id = 'r0', visibility = 'private' WHERE id = 'p1'"),
+      bindings.DB.prepare("UPDATE submissions SET base_published_version_id = 'r0' WHERE id = 's1'"),
+    ]);
+
+    const response = await request("/submissions/s1/review", "reviewer-token", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ decision: "approve" }),
+    });
+    expect(response.status).toBe(409);
+
+    const project = await bindings.DB.prepare("SELECT published_version_id FROM projects WHERE id = 'p1'").first<{
+      published_version_id: string | null;
+    }>();
+    expect(project?.published_version_id).toBe("r0");
   });
 
   it("restricts rechecks to reviewers and queues an unresolved submission", async () => {

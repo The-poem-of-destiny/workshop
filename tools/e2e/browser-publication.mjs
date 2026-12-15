@@ -73,17 +73,30 @@ export async function checkStaleVisibility({ page, editor, api, base, id }) {
   await openEditor();
   await publish.click();
 
-  // Another author window creates a draft while this confirmation is open.
-  const changed = await api(
+  const hiddenRowVersion = (await hidden.json()).rowVersion;
+  // Hidden published projects must not allow creating new update revisions.
+  const blockedDraft = await api(
     `${root}/versions`,
     {
       method: "POST",
-      headers: { "content-type": "application/json", "if-match": String((await hidden.json()).rowVersion) },
+      headers: { "content-type": "application/json", "if-match": String(hiddenRowVersion) },
       body: JSON.stringify({ title: "E2E 开局骑士团" }),
     },
     tokens.author,
   );
-  assert(changed.response.status === 201, "another window created the next working version");
+  assert(blockedDraft.response.status === 409, "hidden published project blocks new working version");
+
+  // Another author window archives the project while this confirmation is open.
+  const changed = await api(
+    `${root}/archive`,
+    {
+      method: "PATCH",
+      headers: { "content-type": "application/json", "if-match": String(hiddenRowVersion) },
+      body: JSON.stringify({ archived: true }),
+    },
+    tokens.author,
+  );
+  assert(changed.response.status === 200, "another window archived the project");
   let writes = 0;
   page.on("request", (request) => {
     if (request.url().endsWith(`${root}/visibility`) && request.method() === "PATCH") writes++;
@@ -95,12 +108,12 @@ export async function checkStaleVisibility({ page, editor, api, base, id }) {
   assert(await alert.evaluate((el) => el === document.activeElement), "the active modal focuses the conflict");
   assert(!(await button("确认公开").count()), "no stale retry is available");
   await button("刷新项目").click();
-  await editor.getByText("草稿", { exact: true }).waitFor();
+  await editor.getByText("作品已归档", { exact: true }).waitFor();
   assert(!(await publish.count()) && writes === 1, "refresh reevaluates the banner without a second write");
   const mine = await api("/api/v1/me/projects", {}, tokens.author);
   const entry = JSON.parse(mine.body).items.find((item) => item.project.id === id);
   assert(
-    entry.workingVersionId === JSON.parse(changed.body).versionId && entry.project.visibility === "private",
-    "the new draft is current and the project stays private",
+    Boolean(entry.project.archivedAt) && entry.project.visibility === "private",
+    "the project stays archived and private",
   );
 }
