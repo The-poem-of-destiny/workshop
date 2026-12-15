@@ -97,6 +97,9 @@ beforeAll(async () => {
 beforeEach(async () => {
   await bindings.DB.exec(`
     DELETE FROM audit_events;
+    DELETE FROM recommendation_batch_eligibility;
+    DELETE FROM recommendation_batch_activations;
+    DELETE FROM recommendation_batches;
     DELETE FROM collection_projects;
     DELETE FROM collections;
     DELETE FROM manual_reviews;
@@ -1552,7 +1555,9 @@ describe("authoring write paths", () => {
       body: JSON.stringify({ title: "Published title", projectType: "角色", versionLabel: "v1" }),
     });
     const first = (await created.json()) as { project: { id: string }; workingVersionId: string };
-    await bindings.DB.prepare("UPDATE projects SET published_version_id = ?, published_at = ? WHERE id = ?")
+    await bindings.DB.prepare(
+      "UPDATE projects SET published_version_id = ?, published_at = ?, visibility = 'public' WHERE id = ?",
+    )
       .bind(first.workingVersionId, now, first.project.id)
       .run();
     const before = await bindings.DB.prepare("SELECT updated_at FROM projects WHERE id = ?")
@@ -2230,5 +2235,125 @@ describe("authoring write paths", () => {
       body: JSON.stringify({ title: "归档测试作品 v2" }),
     });
     expect(newVersion.status).toBe(201);
+  });
+
+  it("blocks updates on hidden published projects and supersedes pending submissions on hide", async () => {
+    const created = await request("/", {
+      method: "POST",
+      body: JSON.stringify({ title: "隐藏更新测试", projectType: "角色" }),
+    });
+    expect(created.status).toBe(201);
+    const first = (await created.json()) as {
+      project: { id: string };
+      workingVersionId: string;
+      rowVersion: number;
+    };
+    await bindings.DB.prepare(
+      "UPDATE projects SET visibility = 'public', published_version_id = ?, published_at = ?, updated_at = ? WHERE id = ?",
+    )
+      .bind(first.workingVersionId, now, now, first.project.id)
+      .run();
+
+    // Create a draft v2 while public, upload a worldbook, then submit it.
+    const v2Res = await request(`/${first.project.id}/versions`, {
+      method: "POST",
+      headers: { "if-match": String(first.rowVersion) },
+      body: JSON.stringify({ title: "隐藏更新测试 v2" }),
+    });
+    expect(v2Res.status).toBe(201);
+    const v2 = (await v2Res.json()) as { versionId: string; rowVersion: number };
+
+    const uploadRes = await request(`/${first.project.id}/versions/${v2.versionId}/files/worldbook`, {
+      method: "PUT",
+      body: validWorldbook,
+      headers: {
+        "content-type": "application/json",
+        "content-length": String(validWorldbookBytes),
+        "if-match": String(v2.rowVersion),
+      },
+    });
+    expect(uploadRes.status).toBe(200);
+    const uploaded = (await uploadRes.json()) as { rowVersion: number };
+
+    const submitRes = await request(`/${first.project.id}/versions/${v2.versionId}/submit`, {
+      method: "POST",
+      headers: { "if-match": String(uploaded.rowVersion) },
+      body: JSON.stringify({ gate: "block" }),
+    });
+    expect(submitRes.status).toBe(201);
+    const submitted = (await submitRes.json()) as { submissionId: string; rowVersion: number };
+
+    // Hiding the published project supersedes the in-flight submission.
+    const hideRes = await request(`/${first.project.id}/visibility`, {
+      method: "PATCH",
+      headers: { "if-match": String(submitted.rowVersion) },
+      body: JSON.stringify({ visibility: "private" }),
+    });
+    expect(hideRes.status).toBe(200);
+    const hidden = (await hideRes.json()) as { rowVersion: number };
+
+    const subRow = await bindings.DB.prepare("SELECT status, resolved_at FROM submissions WHERE id = ?")
+      .bind(submitted.submissionId)
+      .first<{ status: string; resolved_at: string | null }>();
+    expect(subRow?.status).toBe("superseded");
+    expect(subRow?.resolved_at).toBeTruthy();
+
+    // Creating a new version is blocked while hidden.
+    const blockedVersion = await request(`/${first.project.id}/versions`, {
+      method: "POST",
+      headers: { "if-match": String(hidden.rowVersion) },
+      body: JSON.stringify({ title: "隐藏更新测试 v3" }),
+    });
+    expect(blockedVersion.status).toBe(409);
+
+    // Making it public again allows creating a draft, then hiding again blocks editing/uploading/submitting that draft.
+    const showRes = await request(`/${first.project.id}/visibility`, {
+      method: "PATCH",
+      headers: { "if-match": String(hidden.rowVersion) },
+      body: JSON.stringify({ visibility: "public" }),
+    });
+    expect(showRes.status).toBe(200);
+    const shown = (await showRes.json()) as { rowVersion: number };
+
+    const v3Res = await request(`/${first.project.id}/versions`, {
+      method: "POST",
+      headers: { "if-match": String(shown.rowVersion) },
+      body: JSON.stringify({ title: "隐藏更新测试 v3" }),
+    });
+    expect(v3Res.status).toBe(201);
+    const v3 = (await v3Res.json()) as { versionId: string; rowVersion: number };
+
+    const hideAgainRes = await request(`/${first.project.id}/visibility`, {
+      method: "PATCH",
+      headers: { "if-match": String(v3.rowVersion) },
+      body: JSON.stringify({ visibility: "private" }),
+    });
+    expect(hideAgainRes.status).toBe(200);
+    const hiddenAgain = (await hideAgainRes.json()) as { rowVersion: number };
+
+    const blockedPatch = await request(`/${first.project.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", "if-match": String(hiddenAgain.rowVersion) },
+      body: JSON.stringify({ title: "不应成功" }),
+    });
+    expect(blockedPatch.status).toBe(409);
+
+    const blockedUpload = await request(`/${first.project.id}/versions/${v3.versionId}/files/worldbook`, {
+      method: "PUT",
+      body: validWorldbook,
+      headers: {
+        "content-type": "application/json",
+        "content-length": String(validWorldbookBytes),
+        "if-match": String(hiddenAgain.rowVersion),
+      },
+    });
+    expect(blockedUpload.status).toBe(409);
+
+    const blockedSubmit = await request(`/${first.project.id}/versions/${v3.versionId}/submit`, {
+      method: "POST",
+      headers: { "if-match": String(hiddenAgain.rowVersion) },
+      body: JSON.stringify({ gate: "pass" }),
+    });
+    expect(blockedSubmit.status).toBe(409);
   });
 });

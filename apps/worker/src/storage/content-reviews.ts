@@ -153,6 +153,7 @@ export async function autoPublishContentReview(db: D1Database, target: RunTarget
         AND EXISTS(SELECT 1 FROM automated_reviews a WHERE a.submission_id = s.id AND a.status = 'running' AND a.lease_token = ?)
         AND s.version_id = ?
         AND projects.deleted_at IS NULL
+        AND (projects.published_version_id IS NULL OR projects.visibility = 'public')
         AND projects.published_version_id IS s.base_published_version_id
         AND projects.published_version_id IS NOT s.version_id
     `)
@@ -188,6 +189,7 @@ export async function autoPublishContentReview(db: D1Database, target: RunTarget
               SELECT 1 FROM projects
               WHERE id = ? AND (
                 deleted_at IS NOT NULL OR published_version_id IS NOT ?
+                OR (published_version_id IS NOT NULL AND visibility <> 'public')
               )
             )
           )

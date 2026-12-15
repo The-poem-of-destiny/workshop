@@ -123,6 +123,7 @@ export async function patchProject(
   const current = await getWorkingVersion(db, projectId, session);
   if (!current || current.row_version !== expectedVersion || !current.working_version_id) return null;
   if (current.working_version_frozen) return null;
+  if (current.published_version_id !== null && current.visibility !== "public") return null;
   const values = versionValues(current, input);
   const updatedWorldbook = await syncDraftWorldbookAsset(db, r2, projectId, current, values);
   const now = new Date().toISOString();
@@ -132,7 +133,7 @@ export async function patchProject(
       .prepare(`UPDATE projects SET row_version = row_version + 1,
         updated_at = CASE WHEN published_version_id IS NULL OR published_version_id = working_version_id THEN ? ELSE updated_at END
         WHERE id = ? AND row_version = ? AND working_version_id = ? AND deleted_at IS NULL
-          AND (published_version_id IS NULL OR published_version_id <> working_version_id)
+          AND (published_version_id IS NULL OR (published_version_id <> working_version_id AND visibility = 'public'))
           AND NOT EXISTS (SELECT 1 FROM submissions WHERE version_id = projects.working_version_id)`)
       .bind(now, projectId, expectedVersion, current.working_version_id),
     db
@@ -232,7 +233,8 @@ export async function addVersion(
     db
       .prepare(`UPDATE projects SET working_version_id = ?, row_version = row_version + 1,
         updated_at = CASE WHEN published_version_id IS NULL OR published_version_id = ? THEN ? ELSE updated_at END
-      WHERE id = ? AND row_version = ? AND working_version_id = ? AND deleted_at IS NULL AND archived_at IS NULL`)
+      WHERE id = ? AND row_version = ? AND working_version_id = ? AND deleted_at IS NULL AND archived_at IS NULL
+        AND (published_version_id IS NULL OR visibility = 'public')`)
       .bind(versionId, versionId, now, current.id, expectedVersion, current.working_version_id),
     db
       .prepare(`INSERT INTO project_versions

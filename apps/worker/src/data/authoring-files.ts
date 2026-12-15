@@ -306,6 +306,8 @@ async function handlePutVersionFile(
   if (!project) return errorResponse("not_found", "Project not found");
   if (expectedVersion !== project.row_version)
     return versionConflictResponse("project", expectedVersion, project.row_version);
+  if (project.published_version_id !== null && project.visibility !== "public")
+    return errorResponse("conflict", "作品已设为私有，更新内容前请先公开展示");
   const revision = await getVersionForProject(env.DB, project.id, versionId, session);
   if (!revision) return errorResponse("not_found", "Revision not found");
 

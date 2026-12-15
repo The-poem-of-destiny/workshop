@@ -204,6 +204,7 @@ export const adminSubmissionListResponseSchema = z.object({
       id: z.string(),
       projectId: z.string(),
       projectTitle: z.string(),
+      projectVisibility: z.enum(["public", "private"]),
       author: z.object({ id: z.string(), name: z.string() }),
       status: adminSubmissionStatusSchema,
       gate: z.string().nullable(),

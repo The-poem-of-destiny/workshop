@@ -2,9 +2,13 @@ import type { AuthorProject, AuthorSubmission } from "../../../api";
 import { CHECK_STATUS_LABELS, formatDateTime, SUBMISSION_STATUS_LABELS } from "./status";
 
 function approvalDetail(entry: AuthorProject, publishedWorking: boolean, canAuthor: boolean) {
-  let visibility = "这个版本尚未公开。";
-  if (publishedWorking && entry.project.visibility === "public") visibility = "这个版本已公开展示。";
-  return visibility + (canAuthor ? "继续修改请新建版本。" : "加入社区服务器后可新建版本继续修改。");
+  if (publishedWorking && entry.project.visibility === "public") {
+    return "这个版本已公开展示。" + (canAuthor ? "继续修改请新建版本。" : "加入社区服务器后可新建版本继续修改。");
+  }
+  return (
+    "这个版本尚未公开。" +
+    (canAuthor ? "公开展示后可继续新建版本更新。" : "加入社区服务器并公开展示后可新建版本继续修改。")
+  );
 }
 
 function reviewDetail(submission: AuthorSubmission, canAuthor: boolean) {
@@ -14,6 +18,37 @@ function reviewDetail(submission: AuthorSubmission, canAuthor: boolean) {
     (canAuthor
       ? "。若发现有遗漏，可直接撤回审核并继续编辑，线上公开版本不受影响。"
       : "。如需取消本次发布，可直接撤回审核，线上公开版本不受影响。")
+  );
+}
+
+function HiddenPublishedBanner({
+  canAuthor,
+  visibilityStale,
+  busy,
+  onPublish,
+}: {
+  canAuthor: boolean;
+  visibilityStale: boolean;
+  busy: boolean;
+  onPublish: () => void;
+}) {
+  return (
+    <div className="workspace-banner is-warning" role="status">
+      <div>
+        <strong>作品已设为私有</strong>
+        <p>
+          当前作品未公开展示，已锁定新版本更新；
+          {canAuthor ? "如需修改或提交新版本，请先公开展示。" : "当前处于私有状态。"}
+        </p>
+      </div>
+      {canAuthor ? (
+        <div className="workspace-banner-actions">
+          <button type="button" className="workspace-primary" onClick={onPublish} disabled={busy}>
+            {visibilityStale ? "刷新项目" : "公开展示"}
+          </button>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -50,6 +85,19 @@ export function ProjectStatusBanner({
           </p>
         </div>
       </div>
+    );
+  }
+  const hiddenPublished = Boolean(entry.project.publishedVersionId && entry.project.visibility !== "public");
+  const approvedPublishedWorking =
+    publishedWorking && submission?.status === "approved" && submission.versionId === entry.workingVersionId;
+  if (hiddenPublished && !approvedPublishedWorking) {
+    return (
+      <HiddenPublishedBanner
+        canAuthor={canAuthor}
+        visibilityStale={visibilityStale}
+        busy={busy}
+        onPublish={onPublish}
+      />
     );
   }
   if (!submission) {
