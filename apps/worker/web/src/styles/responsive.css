@@ -652,6 +652,30 @@
   }
 }
 
+@media (max-width: 390px) {
+  .site-header {
+    gap: 6px 8px;
+    padding-inline: 10px;
+  }
+  .header-brand {
+    gap: 6px;
+  }
+  .brand-home-button {
+    gap: 6px;
+  }
+  .brand-icon {
+    width: 32px;
+    height: 32px;
+  }
+  .header-account {
+    gap: 4px;
+  }
+  .header-help-button {
+    width: 32px;
+    min-height: 32px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root body *,
   :root body *::before,

@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 报告安全漏洞（私密通道）
+    url: https://github.com/The-poem-of-destiny/workshop/security/advisories/new
+    about: 发现权限绕过、凭证泄露等安全问题请勿发公开 Issue，请走私密报告通道
