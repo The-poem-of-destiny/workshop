@@ -136,14 +136,15 @@ URL=$(jq -r '.files[0].url // empty' /tmp/workshop-downloads.json)
 | PUT、DELETE `/likes/:id` | 添加或取消点赞，204。 |
 | PUT、DELETE `/subscriptions/:id` | 添加或取消当前订阅，204；重复操作幂等。普通玩家订阅未归档的他人作品后获得推荐写入资格，取消订阅立即撤销新增／编辑资格，但不删除已有推荐；本人仍可撤回。 |
 | GET `/experience-notes/:id` | 本人版本体验备忘，见 `experienceNotesResponseSchema`；返回当前发布版本（未记录时 `note: null`）、本人已记备忘的历史版本及独立的 `unversionedNote`。 |
-| PUT `/experience-notes/:id/versions/:versionId` | JSON `experienceNoteInputSchema`：`rating` 为 1–5 整数，`comment` 可选、最多 2000 字符。明确保存该版本，成功 204；无效 JSON 或输入 400。省略 `comment` 保留原文字，显式空串清空。 |
-| DELETE `/experience-notes/:id/versions/:versionId` | 仅删除本人该项目、该版本的备忘，成功 204；无本人记录或不可访问时 404。 |
+| PUT `/experience-notes/:id/versions/:versionId` | JSON `experienceNoteInputSchema`：`rating` 为 1–5 整数，`comment` 可选、最多 2000 字符。明确保存该版本，成功 204；无效 JSON 或输入 400。省略 `comment` 保留原文字，显式空串清空。支持下述可选写入条件。 |
+| DELETE `/experience-notes/:id/versions/:versionId` | 仅删除本人该项目、该版本的备忘，成功 204；支持下述可选 JSON 写入条件，不可访问时 404。 |
 | DELETE `/experience-notes/:id/unversioned` | 删除本人未标版本的旧备忘，成功 204；无记录或不可访问时 404。没有新增、修改或归档到某版本的写接口。 |
 
 ### 个人版本体验备忘
 
 - 只有当前登录者能读取、修改或删除自己的记录；作者、管理员及其他用户不会因此获得读取权限。匿名访问 401，所有备忘响应和写入均 `no-store`。公开详情、列表、计数与推荐没有评分或体验文字投影。
 - 项目必须仍为公开、未删除且有已发布版本。新记录只能写当前发布版本；历史版本只能维护本人已经存在的备忘，不枚举其他历史或草稿版本。缺少版本、版本不存在、跨项目版本或未获准版本均不创建记录；不自动采用“最新版”。历史备忘删除后不能凭旧版本 ID 重新创建。
+- 版本备忘的 PUT 可附 `expectedNote`，DELETE 可发送 JSON `{ expectedNote }`。值是本人上次读到的完整 `note`（`rating`、`comment`、`createdAt`、`updatedAt`）；`null` 表示该版原无记录，省略则沿用无条件写入的旧客户端行为。条件与写入在同一次数据库操作中比较，不匹配返回 412 `precondition_failed`，不变更记录，也不在错误中附带备忘。版本不再可访问时仍为 404；删除原本就不存在的记录时也为 404。界面可读取最新值并保留本地草稿供用户处理，不自动重试写入。未标版本的旧备忘没有修改接口，不使用此条件。
 - `project_experience_notes` 以 `(user_id, project_version_id)` 唯一，以同项目的 `(project_id, project_version_id)` 外键约束版本归属。发布新版本不会复制、覆盖或迁移旧体验；界面默认显示当前版本，使用“查看版本备忘”切回自己的历史记录。
 - 旧 `project_ratings` 没有可靠版本证据，离线转换原样保留评分、文字及时间到 `project_unversioned_notes`，不推断当前或历史版本，也不转成推荐。界面单独显示“未标版本的旧备忘”，仅本人可读、可删除，不能修改或隐式回填为本版评分。
 
