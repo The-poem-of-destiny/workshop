@@ -315,7 +315,7 @@ export function CurrentVersionEntries({
                       setSelected(entry);
                     }}
                     aria-label={`删除已保存条目 ${entry.name}（${CONTENT_CARRIER_LABELS[entry.kind]} · ${entry.detail}）`}
-                    className="shrink-0 scroll-mt-36 rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2.5 py-1 text-xs text-[var(--muted)] transition-colors hover:border-[var(--danger)] hover:text-[var(--danger)] disabled:opacity-45"
+                    className="shrink-0 scroll-mt-40 rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2.5 py-1 text-xs text-[var(--muted)] transition-colors hover:border-[var(--danger)] hover:text-[var(--danger)] disabled:opacity-45"
                   >
                     删除条目
                   </button>

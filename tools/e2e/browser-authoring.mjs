@@ -6,7 +6,7 @@ import { acquisitionHeaders, assert, sleep, taxonomyTags, tokens } from "./harne
 async function createClassifiedDraft(page) {
   await page.getByRole("button", { name: "我的项目", exact: true }).click();
   await page.locator(".workspace-projects").getByRole("button", { name: "新建项目", exact: true }).click();
-  const create = page.locator(".workspace-create");
+  const create = page.getByRole("region", { name: "新建项目", exact: true });
   await create.waitFor({ state: "visible" });
   await create.getByRole("textbox", { name: "标题", exact: true }).fill("E2E Taxonomy Draft");
   assert(
@@ -862,7 +862,7 @@ export async function runStartPackCheck(ctx) {
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "我的项目", exact: true }).click();
     await page.locator(".workspace-projects").getByRole("button", { name: "新建项目", exact: true }).click();
-    const create = page.locator(".workspace-create");
+    const create = page.getByRole("region", { name: "新建项目", exact: true });
     await create.waitFor({ state: "visible" });
     await create.getByRole("textbox", { name: "标题", exact: true }).fill("E2E 开局骑士团");
     await create.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("开局设定");
