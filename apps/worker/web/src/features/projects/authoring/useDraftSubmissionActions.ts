@@ -1,10 +1,12 @@
+import type { CoverCrop } from "@workshop/contracts";
 import type { Dispatch, SetStateAction } from "react";
 import { type AuthorProject, type AuthorSubmission, api, formatUserError, getSessionGeneration } from "../../../api";
 import { metadataPayload, type ProjectForm } from "../projectMetadata";
 import type { runLocalCheck } from "./checker";
 import { mergedRegexUpload } from "./preview";
+import type { useCoverWrites } from "./useCoverWrites";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
-import type { usePendingImage } from "./usePendingImage";
+import type { usePendingCover } from "./usePendingImage";
 
 interface DraftSubmissionOptions {
   entry: AuthorProject;
@@ -21,10 +23,11 @@ interface DraftSubmissionOptions {
   worldbookEstimateDirty: boolean;
   onWorldbookEstimate: (estimate: Exclude<AuthorProject["authorTokenEstimate"], undefined>) => void;
   onEntryDeleted: (versionId: string) => void;
-  cover: ReturnType<typeof usePendingImage>;
+  cover: ReturnType<typeof usePendingCover>;
   assets: ReturnType<typeof useDraftAssetSelection>;
   check: ReturnType<typeof runLocalCheck>;
-  setCoverNonce: Dispatch<SetStateAction<number>>;
+  uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
+  onCoverUploaded: (file: File, key: string, crop: CoverCrop, saved: boolean) => void;
   setHistoryNonce: Dispatch<SetStateAction<number>>;
   setSubmittedVersionId: Dispatch<SetStateAction<string | null>>;
   setConfirm: Dispatch<SetStateAction<null | { kind: "warn" | "block" | "missing" | "pass" }>>;
@@ -54,7 +57,7 @@ function buildPendingUploadNotice(flags: {
 function useDraftUploadActions(options: DraftSubmissionOptions) {
   const { entry, workingVersionId, rowVersion, setRowVersion, busy, setBusy, workingVersionFrozen, dirty, cover } =
     options;
-  const { assets, setWorkingVersionId, setCoverNonce, onRefresh, onNotice, onError } = options;
+  const { assets, setWorkingVersionId, uploadCoverFile, onCoverUploaded, onRefresh, onNotice, onError } = options;
   const { worldbookEstimateDirty, onWorldbookEstimate, onEntryDeleted } = options;
 
   async function runBusy(work: () => Promise<void>): Promise<void> {
@@ -155,14 +158,23 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
   async function uploadCover(): Promise<void> {
     const pending = cover.pending;
     if (!pending || !workingVersionId || busy || workingVersionFrozen) return;
-    await runBusy(async () => {
-      const result = await api.uploadFile(entry.project.id, workingVersionId, rowVersion, "cover", pending.file);
-      setRowVersion(result.rowVersion);
+    const session = getSessionGeneration();
+    const generation = assets.assetGeneration.current;
+    const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
+    setBusy(true);
+    try {
+      const result = await uploadCoverFile(entry.project.id, workingVersionId, rowVersion, pending.file, cover.crop);
+      if (!isCurrent() || !cover.isCurrent()) return;
+      setRowVersion((current) => Math.max(current, result.rowVersion));
+      // Older Workers accept the file alone. Keep the crop dirty until a metadata save confirms it.
+      onCoverUploaded(pending.file, result.r2Key, result.coverCrop ?? cover.crop, !!result.coverCrop);
       cover.clear();
-      setCoverNonce((value) => value + 1);
-      onNotice("封面已上传。");
-      await onRefresh();
-    });
+      onNotice(result.coverCrop ? "封面和构图已保存。" : "封面已上传。请点「保存草稿资料」保存构图。");
+    } catch (reason) {
+      if (isCurrent()) onError(formatUserError(reason));
+    } finally {
+      if (session === getSessionGeneration()) setBusy(false);
+    }
   }
 
   return { deleteSavedEntry, uploadWorldbook, uploadRegex, uploadStart, uploadCover };

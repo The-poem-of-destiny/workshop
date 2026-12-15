@@ -16,6 +16,11 @@ import { loadStartAsset, loadWorldbookAsset } from "../web/src/features/projects
 import { applySchema } from "./support/schema";
 
 const bindings = env as unknown as DataEnv;
+const validPng = Uint8Array.from([
+  137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137,
+  0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 207, 192, 240, 31, 0, 5, 0, 1, 255, 137, 153, 61, 29, 0, 0, 0, 0, 73,
+  69, 78, 68, 174, 66, 96, 130,
+]);
 const now = "2026-10-21T00:00:00.000Z";
 const validWorldbook = JSON.stringify({ entries: [{ uid: 1, name: "Entry", content: "Text" }] });
 const validWorldbookBytes = new TextEncoder().encode(validWorldbook).byteLength;
@@ -475,17 +480,44 @@ describe("authoring write paths", () => {
     expect(rows.results.map((row) => row.version_no)).toEqual([1, 2, 3]);
   });
 
+  it("commits a complete cover crop with the winning file and preserves it for byte-only clients", async () => {
+    const created = await request("/", {
+      method: "POST",
+      body: JSON.stringify({ title: "Cover", projectType: "角色", summary: "原简介" }),
+    });
+    const { project, workingVersionId } = authoringProjectResponseSchema.parse(await created.json());
+    const path = `/${project.id}/versions/${workingVersionId}/files/cover`;
+    const put = (query: string, version: number) =>
+      request(path + query, {
+        method: "PUT",
+        body: validPng,
+        headers: {
+          "content-type": "image/png",
+          "content-length": String(validPng.byteLength),
+          "if-match": String(version),
+        },
+      });
+    expect((await put("?coverPositionY=0", 1)).status).toBe(400);
+    expect((await put("?coverPositionX=0&coverPositionY=73&coverZoom=4", 1)).status).toBe(400);
+    expect((await request(path)).status).toBe(404);
+    const crop = { coverPositionX: 0, coverPositionY: 73, coverZoom: 1.35 };
+    const saved = await put("?coverPositionX=0&coverPositionY=73&coverZoom=1.35", 1);
+    expect(uploadResponseSchema.parse(await saved.json())).toMatchObject({ coverCrop: crop, rowVersion: 2 });
+    expect((await put("?coverPositionX=30&coverPositionY=0&coverZoom=1", 1)).status).toBe(412);
+    expect((await put("", 2)).status).toBe(200);
+    await expect((await request(`/${project.id}/draft`)).json()).resolves.toMatchObject({
+      rowVersion: 3,
+      project: { ...crop, summary: "原简介" },
+    });
+  });
+
   it("supports two gallery slots with real image validation and CAS", async () => {
     const created = await request("/", {
       method: "POST",
       body: JSON.stringify({ title: "Gallery", projectType: "角色" }),
     });
     const { project } = (await created.json()) as { project: { id: string } };
-    const png = Uint8Array.from([
-      137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196,
-      137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 207, 192, 240, 31, 0, 5, 0, 1, 255, 137, 153, 61, 29, 0, 0,
-      0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
-    ]);
+    const png = validPng;
     const upload = await request(`/${project.id}/gallery/0`, {
       method: "PUT",
       body: png,

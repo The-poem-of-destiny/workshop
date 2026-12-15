@@ -183,6 +183,8 @@ URL=$(jq -r '.files[0].url // empty' /tmp/workshop-downloads.json)
 | PATCH `/:id` | `patchCollectionSchema`；合集作者或 owner 可更新标题、简介或有序 `projectIds`（仅限该合集作者拥有的未软删项目，否则 403）；编辑器提交 `expected`（打开编辑时的原始 `title`、`description` 和有序 `projectIds`），在同一事务中核对三项；任何一项不符返回 412，不写入合集、成员关系或审计。应保留草稿，重新读取并人工核对，不能直接重试覆盖。为兼容旧客户端可省略 `expected`，此时无法检测请求前的过期编辑。成功返回更新后的 `AuthorCollection` 并写审计 `collection.update`，不存在或无权 404。 |
 | DELETE `/:id` | 合集作者或 owner 软删除合集（设置 `deleted_at` 并清空 `collection_projects` 关联，不删除其中的项目）；204 并写审计 `collection.delete`，不存在或无权 404。 |
 
+上传封面（`PUT …/files/cover`）可同时传入三个查询参数：`coverPositionX`、`coverPositionY`（各 0–100）和 `coverZoom`（1–3）。三项须同时给出且各一次，否则返回 400；全部省略时保留原构图，兼容旧客户端。传入后，封面和构图在同一次版本校验及写入中生效，成功响应的 `coverCrop` 返回这三项；不保存其他草稿资料。
+
 文件上传需正数 `Content-Length`。worldbook、regex 和 start 接受 `application/json` 或 `text/plain`，上限 10 MiB，服务端验证内容（其中 `worldbook` 按项目主分类与标题将条目名规范化为 `[工坊][DLC][类别][组名]` 格式，`start` 严格校验 `destiny-start-content` schemaVersion 1 结构并规范化外层 `id` 与 `[工坊]` 包名）；cover 和 gallery 均接受 PNG、JPEG、WebP，上限 1 MiB，且实际图片格式必须匹配声明 MIME、尺寸上限 4096×4096（gallery 的 slot 为 0 或 1；公开画廊副本撤回未完成时上传或删除返回 409 `conflict`）。字节超限（及 cover 尺寸超限）返回 413，gallery 格式／尺寸／slot 校验失败返回 400，MIME 不支持返回 415。请求体直接为文件，不是 multipart。
 
 示例：已登录且有写入权限，使用一个合法 worldbook JSON 文件，依次读取版本、上传并提交；每次变更后使用返回的新版本：

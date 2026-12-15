@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { checkImageReplacement } from "./browser-author-cover.mjs";
 import { checkStaleVisibility, returnToPublicCatalogue, waitForPublicCard } from "./browser-publication.mjs";
 import { checkMixedTokenEstimate, mixedTokenWorldbook } from "./browser-token-estimates.mjs";
 import { assert, sleep, taxonomyTags, tokens } from "./harness.mjs";
@@ -110,28 +111,6 @@ async function createClassifiedDraft(page) {
   return created.project.id;
 }
 
-async function checkImageReplacement(page, editor) {
-  const png = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEElEQVR4nGP8ywACLGCSAQANEQED1LYyQAAAAABJRU5ErkJggg==",
-    "base64",
-  );
-  for (const [id, upload] of [
-    ["cover-file", "上传封面"],
-    ["gallery-file-0", "上传展示图 1"],
-  ]) {
-    const input = editor.locator(`#${id}`);
-    const picker = editor.locator(".image-picker").filter({ has: page.locator(`#${id}`) });
-    const button = picker.getByRole("button", { name: upload, exact: true });
-    await input.setInputFiles({ name: "first.png", mimeType: "image/png", buffer: png });
-    await picker.getByText(/first\.png/).waitFor();
-    assert(await button.isEnabled(), `${id}: a valid image can be uploaded`);
-    await input.setInputFiles({ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("not an image") });
-    await picker.getByRole("alert").waitFor();
-    assert(await button.isDisabled(), `${id}: rejected replacement must not leave the previous image uploadable`);
-    assert((await picker.getByText(/first\.png/).count()) === 0, `${id}: stale preview was removed`);
-  }
-}
-
 async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   let editor = page.getByRole("dialog", { name: "E2E Taxonomy Draft · 编辑项目", exact: true });
   await editor.waitFor({ state: "visible", timeout: 10_000 });
@@ -187,7 +166,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   const review = editor.getByRole("button", { name: "核对送审", exact: true });
   await editor.getByRole("button", { name: "选择内容文件", exact: true }).waitFor();
   assert((await review.count()) === 0, "an empty draft cannot start submission");
-  await checkImageReplacement(page, editor);
+  const savedZoom = await checkImageReplacement(page, editor);
   await editor.locator("#worldbook-file").setInputFiles({
     name: "e2e-book.json",
     mimeType: "application/json",
@@ -219,6 +198,10 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
     ),
     editor.getByRole("button", { name: "保存草稿资料", exact: true }).click(),
   ]);
+  assert(
+    syncSaveRes.request().postDataJSON().coverZoom === savedZoom,
+    "a later title save cannot persist a cancelled crop",
+  );
   assert(syncSaveRes.ok(), `e2e worldbook sync save ${syncSaveRes.status()}`);
   editor = page.getByRole("dialog", { name: "E2E 联动[新] · 编辑项目", exact: true });
   await editor

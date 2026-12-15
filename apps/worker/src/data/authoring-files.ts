@@ -1,4 +1,4 @@
-import { ERROR_STATUS, type ErrorCode, uploadKindSchema } from "@workshop/contracts";
+import { coverCropSchema, ERROR_STATUS, type ErrorCode, uploadKindSchema } from "@workshop/contracts";
 import { ifMatchVersion, type ProjectContentValidation, WORKSHOP_LIMITS } from "@workshop/domain";
 import { getVersionAsset, type UploadResult, upsertStreamedAsset } from "../storage/authoring-assets.js";
 import { getAuthoringProject } from "../storage/authoring-model.js";
@@ -241,6 +241,17 @@ async function stageCoverUpload(
   sizeError: string,
   mime: string,
 ): Promise<UploadResult | Response | null> {
+  // Older clients send just the bytes. A supplied crop must be complete and valid before staging.
+  const query = new URL(request.url).searchParams;
+  const fields = Object.keys(coverCropSchema.shape);
+  const values = Object.fromEntries(
+    fields.map((key) => {
+      const parts = query.getAll(key);
+      return [key, parts.length === 1 && parts[0]?.trim() ? Number(parts[0]) : undefined];
+    }),
+  );
+  const crop = fields.some((key) => query.has(key)) ? coverCropSchema.safeParse(values) : null;
+  if (crop && !crop.success) return errorResponse("bad_request", "封面构图参数无效");
   const image = streamImage(request.body ?? emptyBodyStream(), maxBytes);
   let staged: StagedStream;
   try {
@@ -272,6 +283,7 @@ async function stageCoverUpload(
       mime,
       undefined,
       staged.copyTo.bind(staged),
+      crop?.data,
     );
   } finally {
     await staged.dispose().catch(() => {});

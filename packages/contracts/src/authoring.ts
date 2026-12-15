@@ -71,6 +71,11 @@ const projectMetadataFields = z
   })
   .strict();
 
+export const coverCropSchema = projectMetadataFields
+  .pick({ coverPositionX: true, coverPositionY: true, coverZoom: true })
+  .required();
+export type CoverCrop = z.infer<typeof coverCropSchema>;
+
 export const createProjectSchema = projectMetadataFields.superRefine((value, ctx) => {
   const taxonomy = projectTaxonomySchema.safeParse(value);
   if (!taxonomy.success) for (const issue of taxonomy.error.issues) ctx.addIssue({ ...issue });
@@ -129,6 +134,7 @@ export const uploadResponseSchema = z.object({
   bytes: z.number().int().nonnegative(),
   mime: z.string(),
   r2Key: z.string(),
+  coverCrop: coverCropSchema.optional(),
   rowVersion: z.number().int().positive(),
   authorTokenEstimate: authorTokenEstimateSchema.nullable().optional(),
 });

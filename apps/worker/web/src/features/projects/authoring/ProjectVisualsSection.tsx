@@ -16,6 +16,7 @@ export function ProjectVisualsSection({
   zoom,
   onCropChange,
   onUploadCover,
+  onReadSavedCover,
   setBusy,
   onRowVersionChange,
   onRefresh,
@@ -36,6 +37,7 @@ export function ProjectVisualsSection({
   zoom: number;
   onCropChange: (next: { posX: number; posY: number; zoom: number }) => void;
   onUploadCover: () => void;
+  onReadSavedCover?: () => Promise<void>;
   setBusy: (busy: boolean) => void;
   onRowVersionChange: (version: number) => void;
   onRefresh: () => Promise<void>;
@@ -66,7 +68,9 @@ export function ProjectVisualsSection({
             hint={
               frozen
                 ? "支持 JPEG / PNG / WebP（≤1 MiB，宽高 ≤4096px）。"
-                : "支持 JPEG / PNG / WebP（≤1 MiB，宽高 ≤4096px）。拖拽上方画面调整构图后记得点击底部「保存草稿资料」。"
+                : cover.pending
+                  ? "上传时会一起保存新封面和构图。取消选择不会更改原图。"
+                  : "支持 JPEG / PNG / WebP（≤1 MiB，宽高 ≤4096px）。调整当前封面的构图后，请点「保存草稿资料」。"
             }
             disabled={busy || frozen}
             currentUrl={coverUrl}
@@ -84,6 +88,14 @@ export function ProjectVisualsSection({
             onClear={cover.clear}
             onUpload={onUploadCover}
           />
+          {onReadSavedCover ? (
+            <div className="field-hint">
+              <p>上次上传未收到确认。如有冲突，先核对已保存的封面，不必重新上传。</p>
+              <button type="button" disabled={busy} onClick={() => void onReadSavedCover()}>
+                读取最新封面
+              </button>
+            </div>
+          ) : null}
         </div>
         <div className="editor-gallery-column">
           <GallerySection

@@ -1,39 +1,33 @@
 import { useEffect, useRef, useState } from "react";
 import { type AuthorSubmission, api, formatUserError } from "../../../api";
 
-export function useDraftCoverAndHistory(projectId: string, workingVersionId: string | null) {
-  const [coverUrl, setCoverUrl] = useState<string | null>(null);
-  const [coverNonce, setCoverNonce] = useState(0);
+export function useDraftCoverAndHistory(projectId: string, source: { url: string | null; file?: File }) {
+  const [loadedCover, setLoadedCover] = useState<{ source: typeof source; url: string } | null>(null);
   const [submissions, setSubmissions] = useState<AuthorSubmission[]>([]);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [historyNonce, setHistoryNonce] = useState(0);
-  const coverRequest = useRef<{ generation: number } | null>(null);
   const historyRequest = useRef<{ generation: number } | null>(null);
 
   useEffect(() => {
     let active = true;
-    const request = { generation: coverNonce };
-    coverRequest.current = request;
-    let objectUrl: string | null = null;
-    if (!workingVersionId) {
-      setCoverUrl(null);
-      return;
+    let url: string | undefined;
+    function accept(blob: Blob) {
+      if (!active) return;
+      url = URL.createObjectURL(blob);
+      setLoadedCover({ source, url });
     }
-    api
-      .authorCover(projectId, workingVersionId)
-      .then((blob) => {
-        if (!active || coverRequest.current !== request) return;
-        objectUrl = URL.createObjectURL(blob);
-        setCoverUrl(objectUrl);
-      })
-      .catch(() => {
-        if (active && coverRequest.current === request) setCoverUrl(null);
-      });
+    // Do not display the previous file while a newer crop or image is loading.
+    if (source.file) accept(source.file);
+    else if (source.url)
+      void api
+        .authorCover(source.url)
+        .then(accept)
+        .catch(() => {});
     return () => {
       active = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      if (url) URL.revokeObjectURL(url);
     };
-  }, [projectId, workingVersionId, coverNonce]);
+  }, [source]);
 
   useEffect(() => {
     let active = true;
@@ -56,5 +50,10 @@ export function useDraftCoverAndHistory(projectId: string, workingVersionId: str
     };
   }, [projectId, historyNonce]);
 
-  return { coverUrl, setCoverNonce, submissions, submissionError, setHistoryNonce };
+  return {
+    coverUrl: loadedCover?.source === source ? loadedCover.url : null,
+    submissions,
+    submissionError,
+    setHistoryNonce,
+  };
 }

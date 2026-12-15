@@ -16,11 +16,13 @@ import { ProjectVisualsSection } from "./authoring/ProjectVisualsSection";
 import { ProjectStatusBanner } from "./authoring/StatusBanner";
 import { SubmissionHistory } from "./authoring/SubmissionHistory";
 import { replacementWarning } from "./authoring/status";
+import { coverAssetUrl, type useCoverWrites } from "./authoring/useCoverWrites";
 import { useDraftAssetSelection } from "./authoring/useDraftAssetSelection";
 import { useDraftCoverAndHistory } from "./authoring/useDraftCoverAndHistory";
+import { useDraftCoverRecovery } from "./authoring/useDraftCoverRecovery";
 import { useDraftMetadataActions } from "./authoring/useDraftMetadataActions";
 import { useDraftSubmissionActions } from "./authoring/useDraftSubmissionActions";
-import { usePendingImage } from "./authoring/usePendingImage";
+import { usePendingCover } from "./authoring/usePendingImage";
 import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import { ProjectCollectionsField } from "./CollectionsManager";
 import {
@@ -53,6 +55,8 @@ export function ProjectEditor({
   versionBusy = false,
   onNewVersion,
   onRefresh,
+  uploadCoverFile,
+  checkCover,
   onReloadMemberships,
   onError,
   onNotice,
@@ -68,6 +72,8 @@ export function ProjectEditor({
   versionBusy?: boolean;
   onNewVersion?: () => void;
   onRefresh: (change?: "publication") => Promise<void>;
+  uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
+  checkCover: boolean;
   onReloadMemberships: () => Promise<void>;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
@@ -76,7 +82,8 @@ export function ProjectEditor({
   const [form, setForm] = useState<ProjectForm>(() => projectForm(entry.project, entry));
   const [savedForm, setSavedForm] = useState(() => JSON.stringify(projectForm(entry.project, entry)));
   const [workingVersionId, setWorkingVersionId] = useState(entry.workingVersionId);
-  const [rowVersion, setRowVersion] = useState(entry.rowVersion);
+  const [coverSource, setCoverSource] = useState<{ url: string | null; file?: File }>({ url: entry.project.coverUrl });
+  const { rowVersion, setRowVersion, openedCoverUrl } = useEditorWriteVersion(entry, workingVersionId, savedForm);
   const [busy, setBusy] = useState(false);
   const [visibilityOpen, setVisibilityOpen] = useState(false);
   const [confirm, setConfirm] = useState<null | { kind: "warn" | "block" | "missing" | "pass" }>(null);
@@ -85,7 +92,7 @@ export function ProjectEditor({
   const [galleryPending, setGalleryPending] = useState(false);
   const [submittedVersionId, setSubmittedVersionId] = useState<string | null>(null);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
-  const cover = usePendingImage();
+  const cover = usePendingCover();
   const clearCover = cover.clear;
   const resetIdentity = useRef<{ projectId: string; versionId: string | null } | null>(null);
   const localDeletion = useRef<string | null>(null);
@@ -118,9 +125,9 @@ export function ProjectEditor({
     removeRegex,
     removeStart,
   } = assets;
-  const { coverUrl, setCoverNonce, submissions, submissionError, setHistoryNonce } = useDraftCoverAndHistory(
+  const { coverUrl, submissions, submissionError, setHistoryNonce } = useDraftCoverAndHistory(
     entry.project.id,
-    workingVersionId,
+    coverSource,
   );
   // Banner withdrawals update the project receipt, not the editor's history request.
   const withdrawn = entry.latestSubmission?.withdrawnAt ? entry.latestSubmission : null;
@@ -128,25 +135,7 @@ export function ProjectEditor({
     () => runLocalCheck(worldbook, regexAssets, startAsset, form.variableUsage),
     [worldbook, regexAssets, startAsset, form.variableUsage],
   );
-  const [savedWorldbook, setSavedWorldbook] = useState<{ versionId: string; raw: unknown } | null>(null);
-  const savedWorldbookRaw = savedWorldbook?.versionId === workingVersionId ? savedWorldbook?.raw : null;
-  useEffect(() => {
-    if (!workingVersionId || worldbook?.text) return;
-    let active = true;
-    void api
-      .authorAsset(entry.project.id, workingVersionId, "worldbook")
-      .then((raw) => {
-        if (active) setSavedWorldbook({ versionId: workingVersionId, raw });
-      })
-      .catch((reason) => {
-        if (!active) return;
-        if (reason instanceof ApiError && reason.status === 404)
-          setSavedWorldbook({ versionId: workingVersionId, raw: null });
-      });
-    return () => {
-      active = false;
-    };
-  }, [entry.project.id, workingVersionId, worldbook?.text]);
+  const savedWorldbookRaw = useSavedWorldbook(entry.project.id, workingVersionId, worldbook?.text);
 
   const liveWorldbookEntries = useMemo<WorldbookEntryTokenSummary[]>(() => {
     if (worldbook?.text) {
@@ -192,15 +181,6 @@ export function ProjectEditor({
     Boolean(startAsset && !startUploaded);
   const dirty = metadataDirty || parsingAssets > 0 || cover.checking || hasPendingFiles;
 
-  const rowVersionProjectId = useRef(entry.project.id);
-  useEffect(() => {
-    if (rowVersionProjectId.current !== entry.project.id) {
-      rowVersionProjectId.current = entry.project.id;
-      setRowVersion(entry.rowVersion);
-      return;
-    }
-    setRowVersion((current) => Math.max(current, entry.rowVersion));
-  }, [entry.project.id, entry.rowVersion]);
   useUnsavedProtection(dirty || membershipDirty || busy, onDirtyChange);
 
   useEffect(() => {
@@ -218,11 +198,13 @@ export function ProjectEditor({
     if (localReceipt && workingVersionId === entry.workingVersionId && entry.rowVersion <= rowVersion) return;
     resetAssets();
     clearCover();
+    openedCoverUrl.current = entry.project.coverUrl;
+    setCoverSource({ url: entry.project.coverUrl });
     setForm(projectForm(entry.project, entry));
     setSavedForm(JSON.stringify(projectForm(entry.project, entry)));
     setWorkingVersionId(entry.workingVersionId);
     scrollBodyRef.current?.scrollTo({ top: 0 });
-  }, [entry, clearCover, resetAssets, workingVersionId, rowVersion]);
+  }, [entry, clearCover, resetAssets, workingVersionId, rowVersion, openedCoverUrl]);
 
   useEffect(
     () => () => {
@@ -284,13 +266,46 @@ export function ProjectEditor({
     cover,
     assets,
     check,
-    setCoverNonce,
+    uploadCoverFile,
+    onCoverUploaded: (file, key, crop, saved) => {
+      const fields = {
+        coverPositionX: String(crop.coverPositionX),
+        coverPositionY: String(crop.coverPositionY),
+        coverZoom: String(crop.coverZoom),
+      };
+      openedCoverUrl.current = coverAssetUrl(key);
+      setCoverSource({ url: openedCoverUrl.current, file });
+      setForm((current) => ({ ...current, ...fields }));
+      if (saved) setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), ...fields }));
+    },
     setHistoryNonce,
     setSubmittedVersionId,
     setConfirm,
     pendingWithdraw,
     setPendingWithdraw,
     onRefresh,
+    onNotice,
+    onError,
+  });
+
+  const readSavedCover = useDraftCoverRecovery({
+    projectId: entry.project.id,
+    workingVersionId,
+    rowVersion,
+    form,
+    savedForm,
+    busy,
+    setBusy,
+    pending: Boolean(cover.pending),
+    currentGeneration: () => assetGeneration.current,
+    apply: (fresh, fields) => {
+      openedCoverUrl.current = fresh.project.coverUrl;
+      setCoverSource({ url: fresh.project.coverUrl });
+      clearCover();
+      setForm((current) => ({ ...current, ...fields }));
+      setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), ...fields }));
+      setRowVersion((current) => Math.max(current, fresh.rowVersion));
+    },
     onNotice,
     onError,
   });
@@ -309,9 +324,13 @@ export function ProjectEditor({
           ? { label: "开局设定", run: uploadStart }
           : null;
 
-  const posX = Number(form.coverPositionX) || 50;
-  const posY = Number(form.coverPositionY) || 50;
-  const zoom = Number(form.coverZoom) || 1;
+  const crop = cover.pending
+    ? cover.crop
+    : {
+        coverPositionX: Number(form.coverPositionX),
+        coverPositionY: Number(form.coverPositionY),
+        coverZoom: Number(form.coverZoom),
+      };
 
   return (
     <>
@@ -342,6 +361,7 @@ export function ProjectEditor({
           />
 
           <ProjectVisualsSection
+            onReadSavedCover={checkCover ? readSavedCover : undefined}
             canAuthor={canAuthor}
             projectId={entry.project.id}
             rowVersion={rowVersion}
@@ -350,17 +370,21 @@ export function ProjectEditor({
             archived={archived}
             coverUrl={coverUrl}
             cover={cover}
-            posX={posX}
-            posY={posY}
-            zoom={zoom}
-            onCropChange={(next) =>
+            posX={crop.coverPositionX}
+            posY={crop.coverPositionY}
+            zoom={crop.coverZoom}
+            onCropChange={({ posX, posY, zoom }) => {
+              if (cover.pending) {
+                cover.setCrop({ coverPositionX: posX, coverPositionY: posY, coverZoom: zoom });
+                return;
+              }
               setForm((prev) => ({
                 ...prev,
-                coverPositionX: String(next.posX),
-                coverPositionY: String(next.posY),
-                coverZoom: String(next.zoom),
-              }))
-            }
+                coverPositionX: String(posX),
+                coverPositionY: String(posY),
+                coverZoom: String(zoom),
+              }));
+            }}
             onUploadCover={() => void uploadCover()}
             setBusy={setBusy}
             onRowVersionChange={setRowVersion}
@@ -469,6 +493,52 @@ export function ProjectEditor({
       />
     </>
   );
+}
+
+function useSavedWorldbook(projectId: string, workingVersionId: string | null, pendingText: string | undefined) {
+  const [savedWorldbook, setSavedWorldbook] = useState<{ versionId: string; raw: unknown } | null>(null);
+  useEffect(() => {
+    if (!workingVersionId || pendingText) return;
+    let active = true;
+    void api
+      .authorAsset(projectId, workingVersionId, "worldbook")
+      .then((raw) => {
+        if (active) setSavedWorldbook({ versionId: workingVersionId, raw });
+      })
+      .catch((reason) => {
+        if (!active) return;
+        if (reason instanceof ApiError && reason.status === 404)
+          setSavedWorldbook({ versionId: workingVersionId, raw: null });
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId, workingVersionId, pendingText]);
+
+  return savedWorldbook?.versionId === workingVersionId ? savedWorldbook?.raw : null;
+}
+
+function useEditorWriteVersion(entry: AuthorProject, workingVersionId: string | null, savedForm: string) {
+  const [rowVersion, setRowVersion] = useState(entry.rowVersion);
+  const rowVersionProjectId = useRef(entry.project.id);
+  const openedCoverUrl = useRef(entry.project.coverUrl);
+  useEffect(() => {
+    if (rowVersionProjectId.current !== entry.project.id) {
+      rowVersionProjectId.current = entry.project.id;
+      setRowVersion(entry.rowVersion);
+      return;
+    }
+    // An unsolicited list snapshot can advance the lock only if the editor
+    // also holds its matching saved metadata, not just matching image bytes.
+    if (
+      entry.workingVersionId !== workingVersionId ||
+      (entry.project.coverUrl === openedCoverUrl.current &&
+        JSON.stringify(projectForm(entry.project, entry)) === savedForm)
+    ) {
+      setRowVersion((current) => Math.max(current, entry.rowVersion));
+    }
+  }, [entry, workingVersionId, savedForm]);
+  return { rowVersion, setRowVersion, openedCoverUrl };
 }
 
 function EditorJumpNav({ scrollBodyRef }: { scrollBodyRef: RefObject<HTMLDivElement | null> }) {
