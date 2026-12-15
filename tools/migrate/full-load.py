@@ -232,7 +232,7 @@ def source_reconcile(data, dump, manifest_path, *, migrations=None):
 
     tables = data["tables"]
     required_targets = {"users", "projects", "project_versions", "collections", "collection_projects", "project_likes",
-                        "project_subscriptions", "project_experience_notes", "project_unversioned_notes", "project_metrics_daily",
+                        "project_subscriptions", "project_experience_notes", "project_metrics_daily",
                         "site_settings",
                         "audit_events", "recommendations", "assets"}
     for name in sorted(set(tables) - required_targets):
@@ -258,6 +258,7 @@ def source_reconcile(data, dump, manifest_path, *, migrations=None):
                             if str(row["project_id"]) in relation_ids)
     expected_projects = []
     expected_revisions = []
+    published_version_by_root = {}
     current_ids = set()
     private_roots = set()
     for root, base in bases.items():
@@ -273,6 +274,7 @@ def source_reconcile(data, dump, manifest_path, *, migrations=None):
         visibility = "public" if pub and pub.get("visibility") == 1 else "private"
         if visibility == "private":
             private_roots.add(root)
+        published_version_by_root[root] = version_id(published) if published else None
         expected_projects.append((root, str(base["author_id"]), version_id(draft),
                                   version_id(published) if published else None, visibility,
                                   (pub.get("latest_approved_at") or pub.get("reviewed_at")) if pub else None,
@@ -304,15 +306,29 @@ def source_reconcile(data, dump, manifest_path, *, migrations=None):
     for source_name, target_name, fields in (
         ("project_likes", "project_likes", ("user_id", "created_at")),
         ("project_subscribes", "project_subscriptions", ("user_id", "created_at")),
-        ("project_ratings", "project_unversioned_notes", ("user_id", "rating", "comment_text", "created_at", "updated_at")),
         ("project_metric_daily", "project_metrics_daily", ("day_key", "downloads", "likes_delta")),
     ):
         expected = ((roots.get(str(row["project_id"])), *(row.get(field) for field in fields))
-                    for row in source[source_name] if source_name == "project_ratings" or str(row["project_id"]) in relation_ids)
+                    for row in source[source_name] if str(row["project_id"]) in relation_ids)
         actual = ((str(row["project_id"]), *(row.get(field) for field in fields))
                   for row in tables.get(target_name, []))
         compare(target_name, expected, actual)
-    compare("project_experience_notes", (), (stable(row) for row in tables.get("project_experience_notes", [])))
+    expected_notes = []
+    for row in source["project_ratings"]:
+        root = roots.get(str(row["project_id"]))
+        if root in excluded_roots:
+            expected_notes.append((root, None, row.get("user_id"), row.get("rating"),
+                                   row.get("comment_text"), row.get("created_at"), row.get("updated_at")))
+            continue
+        pub_ver = published_version_by_root.get(root)
+        if pub_ver is None:
+            continue
+        expected_notes.append((root, pub_ver, row.get("user_id"), row.get("rating"),
+                               row.get("comment_text"), row.get("created_at"), row.get("updated_at")))
+    actual_notes = ((str(row["project_id"]), row.get("project_version_id"), row.get("user_id"),
+                     row.get("rating"), row.get("comment_text"), row.get("created_at"), row.get("updated_at"))
+                    for row in tables.get("project_experience_notes", []))
+    compare("project_experience_notes", expected_notes, actual_notes)
     compare("collections", (), (stable(row) for row in tables.get("collections", [])))
     compare("collection_projects", (), (stable(row) for row in tables.get("collection_projects", [])))
 
@@ -397,6 +413,7 @@ def source_reconcile(data, dump, manifest_path, *, migrations=None):
         ("character_references", "reference baseline feature removed (R-18); source backup retained"),
         ("character_reference_versions", "reference baseline feature removed (R-18); source backup retained"),
         ("character_reference_items", "reference baseline feature removed (R-18); source backup retained"),
+        ("project_ratings", "rating belongs to unpublished project"),
     } | {(name, reason) for name in
          ("project_likes", "project_subscribes", "project_metric_daily")
          for reason in ("relation belongs to excluded project", "relation belongs to omitted historical revision")}
@@ -445,6 +462,12 @@ def source_reconcile(data, dump, manifest_path, *, migrations=None):
                                                   and str(row["project_id"]) not in excluded
                                                   and str(row["project_id"]) not in relation_ids),
                 omitted(name, "relation belongs to omitted historical revision"))
+    compare("project_ratings_unpublished_exclusions",
+            (stable(row) for row in source["project_ratings"]
+             if roots.get(str(row["project_id"])) not in excluded_roots
+             and roots.get(str(row["project_id"])) in published_version_by_root
+             and published_version_by_root.get(roots.get(str(row["project_id"]))) is None),
+            omitted("project_ratings", "rating belongs to unpublished project"))
     compare("recommendation_exclusions", (stable(row) for row in source["devteam_recommendations"]),
             omitted("devteam_recommendations", "legacy recommendations excluded from migration; source backup retained"))
 

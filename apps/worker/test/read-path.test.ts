@@ -10,7 +10,6 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { download } from "../src/data/distribution-streams";
 import type { DataEnv } from "../src/data/storage-guard";
 import { getProjectEntryIndex } from "../src/storage/content-index";
-import { getBanner } from "../src/storage/home";
 import { listPublishedProjects } from "../src/storage/projects";
 import { hashSessionToken } from "../src/storage/sessions";
 import { applySchema } from "./support/schema";
@@ -149,21 +148,27 @@ async function seed(title = "命定之诗测试项目") {
     .run();
 
   await bindings.DB.prepare(`
-    INSERT INTO site_settings (key, value, updated_at) VALUES ('discover_banner', ?, ?)
+    INSERT INTO site_settings (key, value, updated_at) VALUES ('site_content', ?, ?)
   `)
-    .bind(
-      JSON.stringify({
-        imageUrl: null,
-        positionX: 40,
-        positionY: 50,
-        zoom: 1,
-        mobilePositionX: 40,
-        mobilePositionY: 50,
-        mobileZoom: 1,
-      }),
-      now,
-    )
+    .bind(JSON.stringify({ announcement: "欢迎来到工坊" }), now)
     .run();
+}
+
+async function seedClientChannel() {
+  const clientBuildToken = "valid_build_token_123456";
+  const clientBuildHash = [
+    ...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(clientBuildToken))),
+  ]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  await bindings.DB.prepare("INSERT INTO site_settings (key, value, updated_at) VALUES ('client_channels', ?, ?)")
+    .bind(JSON.stringify({ stable: { revision: "r1", version: "1.0.0", buildTokenHash: clientBuildHash } }), now)
+    .run();
+  return {
+    "x-client-version": "1.0.0",
+    "x-client-channel": "stable",
+    "x-client-build-token": clientBuildToken,
+  };
 }
 
 describe("public read path", () => {
@@ -726,11 +731,12 @@ describe("public read path", () => {
 
   it("counts logical acquisitions once across retries and file reads", async () => {
     await seed();
-    const url = "https://workshop.test/api/v1/projects/p1/downloads";
+    const clientHeaders = await seedClientChannel();
+    const url = "https://workshop.test/api/v1/projects/p1/acquisitions";
     expect((await SELF.fetch(url, { method: "POST" })).status).toBe(401);
     const authorDownload = await SELF.fetch(url, {
       method: "POST",
-      headers: { authorization: "Bearer test-token", "Idempotency-Key": crypto.randomUUID() },
+      headers: { ...clientHeaders, authorization: "Bearer test-token", "Idempotency-Key": crypto.randomUUID() },
     });
     expect(authorDownload.status).toBe(201);
     expect(
@@ -740,14 +746,14 @@ describe("public read path", () => {
         }>()
       )?.downloads_count,
     ).toBe(12);
-    const headers = { authorization: "Bearer other-token", "Idempotency-Key": crypto.randomUUID() };
+    const headers = { ...clientHeaders, authorization: "Bearer other-token", "Idempotency-Key": crypto.randomUUID() };
     const responses = await Promise.all([
       SELF.fetch(url, { method: "POST", headers }),
       SELF.fetch(url, { method: "POST", headers }),
     ]);
     expect(responses.map((response) => response.status)).toEqual([201, 201]);
-    const payload = (await responses[0]!.json()) as { files: Array<{ url: string }> };
-    const fileUrl = new URL(payload.files[0]!.url, url).toString();
+    const payload = (await responses[0]!.json()) as { downloads: Array<{ url: string }> };
+    const fileUrl = new URL(payload.downloads[0]!.url, url).toString();
     expect((await SELF.fetch(fileUrl)).status).toBe(401);
     for (let index = 0; index < 2; index++) {
       const file = await SELF.fetch(fileUrl, { headers });
@@ -798,7 +804,7 @@ describe("public read path", () => {
       headers: { ...headers, "Idempotency-Key": crypto.randomUUID() },
     });
     expect(next.status).toBe(201);
-    await expect(next.json()).resolves.toMatchObject({ versionId: "r3" });
+    await expect(next.json()).resolves.toMatchObject({ release: { versionId: "r3" } });
     expect(
       (
         await bindings.DB.prepare(
@@ -899,50 +905,6 @@ describe("public read path", () => {
     expect(
       (await SELF.fetch(new URL("/api/v1/assets/covers/p1.webp", "https://workshop.test").toString(), { headers }))
         .status,
-    ).toBe(404);
-  });
-
-  it("projects legacy banner URLs publicly and restricts the private asset route", async () => {
-    await seed();
-    await bindings.R2.put("banners/old.webp", new Uint8Array([1]));
-    await bindings.R2.put("banners/new.webp", new Uint8Array([2]));
-    const banner = {
-      imageUrl: "/api/v1/assets/banners/old.webp",
-      positionX: 50,
-      positionY: 50,
-      zoom: 1,
-      mobilePositionX: 50,
-      mobilePositionY: 50,
-      mobileZoom: 1,
-    };
-    await bindings.DB.prepare("UPDATE site_settings SET value = ? WHERE key = 'discover_banner'")
-      .bind(JSON.stringify(banner))
-      .run();
-    const site = await SELF.fetch(new URL("/api/v1/site", "https://workshop.test").toString(), undefined);
-    await expect(site.json()).resolves.toMatchObject({
-      banner: { imageUrl: "/api/v1/public-assets/banners/old.webp" },
-    });
-    expect(
-      (
-        await SELF.fetch(
-          new URL("/api/v1/public-assets/banners/old.webp", "https://workshop.test").toString(),
-          undefined,
-        )
-      ).status,
-    ).toBe(200);
-    banner.imageUrl = "/api/v1/public-assets/banners/new.webp";
-    await bindings.DB.prepare("UPDATE site_settings SET value = ? WHERE key = 'discover_banner'")
-      .bind(JSON.stringify(banner))
-      .run();
-    expect((await SELF.fetch(new URL(banner.imageUrl, "https://workshop.test").toString(), undefined)).status).toBe(
-      200,
-    );
-    expect(
-      (
-        await SELF.fetch(new URL("/api/v1/assets/banners/old.webp", "https://workshop.test").toString(), {
-          headers: { authorization: "Bearer test-token" },
-        })
-      ).status,
     ).toBe(404);
   });
 
@@ -1123,7 +1085,7 @@ describe("public read path", () => {
     ).toEqual({ count: 1 });
   });
 
-  it("serves home, recommendations and banner", async () => {
+  it("serves home, recommendations and site settings", async () => {
     await seed();
     const [home, recommendations, site, projects] = await Promise.all([
       SELF.fetch(new URL("/api/v1/home", "https://workshop.test").toString(), undefined),
@@ -1134,7 +1096,7 @@ describe("public read path", () => {
     expect(home.status).toBe(200);
     const homeData = homeResponseSchema.parse(await home.json());
     expect(homeData).toMatchObject({
-      site: { ok: true, data: { banner: { positionX: 40 } } },
+      site: { ok: true, data: { siteContent: { announcement: "欢迎来到工坊" } } },
       discovery: { ok: true },
       projects: { ok: true, data: { items: [{ id: "p1" }] } },
     });
@@ -1143,8 +1105,7 @@ describe("public read path", () => {
       items: [{ id: "rec1", project: { id: "p1" } }],
     });
     expect(site.status).toBe(200);
-    siteSettingsSchema.parse(await site.json());
-    expect(await getBanner(bindings.DB)).toMatchObject({ positionX: 40 });
+    expect(siteSettingsSchema.parse(await site.json())).toEqual({ siteContent: { announcement: "欢迎来到工坊" } });
   });
 
   it("keeps bare public projections, tracking queries, and Hono-only aliases distinct", async () => {
@@ -1230,13 +1191,14 @@ describe("public read path", () => {
       itemKind: "opening",
     });
 
-    const dlIssue = await SELF.fetch("https://workshop.test/api/v1/projects/p1/downloads", {
+    const clientHeaders = await seedClientChannel();
+    const dlIssue = await SELF.fetch("https://workshop.test/api/v1/projects/p1/acquisitions", {
       method: "POST",
-      headers: { authorization: "Bearer other-token", "Idempotency-Key": crypto.randomUUID() },
+      headers: { ...clientHeaders, authorization: "Bearer other-token", "Idempotency-Key": crypto.randomUUID() },
     });
     expect(dlIssue.status).toBe(201);
-    const dlBody = (await dlIssue.json()) as { files: Array<{ kind: string; url: string }> };
-    const startFileEntry = dlBody.files.find((item) => item.kind === "start");
+    const dlBody = (await dlIssue.json()) as { downloads: Array<{ kind: string; url: string }> };
+    const startFileEntry = dlBody.downloads.find((item) => item.kind === "start");
     expect(startFileEntry).toBeTruthy();
     const startStream = await SELF.fetch(new URL(startFileEntry!.url, "https://workshop.test").toString(), {
       headers: { authorization: "Bearer other-token" },

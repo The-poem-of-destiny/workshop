@@ -1,8 +1,7 @@
-import { randomUUID } from "node:crypto";
 import { checkImageReplacement } from "./browser-author-cover.mjs";
 import { checkStaleVisibility, returnToPublicCatalogue, waitForPublicCard } from "./browser-publication.mjs";
 import { checkMixedTokenEstimate, mixedTokenWorldbook } from "./browser-token-estimates.mjs";
-import { assert, sleep, taxonomyTags, tokens } from "./harness.mjs";
+import { acquisitionHeaders, assert, sleep, taxonomyTags, tokens } from "./harness.mjs";
 
 async function createClassifiedDraft(page) {
   await page.getByRole("button", { name: "我的项目", exact: true }).click();
@@ -969,13 +968,13 @@ export async function runStartPackCheck(ctx) {
     );
 
     const dlRes = await api(
-      `/api/v1/projects/${startProjId}/downloads`,
-      { method: "POST", headers: { "Idempotency-Key": randomUUID() } },
+      `/api/v1/projects/${startProjId}/acquisitions`,
+      { method: "POST", headers: acquisitionHeaders() },
       tokens.member,
     );
-    assert(dlRes.response.status === 201, `start download issue ${dlRes.response.status}`);
-    const startUrl = JSON.parse(dlRes.body).files.find((f) => f.kind === "start")?.url;
-    assert(Boolean(startUrl), "downloads includes start file");
+    assert(dlRes.response.status === 201, `start acquisition issue ${dlRes.response.status}`);
+    const startUrl = JSON.parse(dlRes.body).downloads.find((f) => f.kind === "start")?.url;
+    assert(Boolean(startUrl), "acquisitions includes start file");
     const downloadedPack = JSON.parse((await api(startUrl, {}, tokens.member)).body);
     assert(
       downloadedPack.id === `cw:${startProjId}` && downloadedPack.name === "[工坊] 边境骑士团",

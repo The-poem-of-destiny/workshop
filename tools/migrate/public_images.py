@@ -10,7 +10,6 @@ import re
 import sqlite3
 import subprocess
 from tempfile import TemporaryDirectory
-from urllib.parse import urlsplit
 from uuid import uuid4
 
 import taxonomy
@@ -21,14 +20,12 @@ WITHDRAWAL_FORMAT = "workshop-public-image-withdrawals-v1"
 BUCKET = re.compile(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]")
 ACCOUNT = re.compile(r"[a-f0-9]{32}")
 UUID4 = r"[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}"
-PUBLIC_KEY = re.compile(r"covers/(?:(?:gallery|banner)/)?" + UUID4)
-BANNER_PATH = re.compile(r"/api/v1/(?:public-assets|assets)/banners/([A-Za-z0-9_.-]+)")
+PUBLIC_KEY = re.compile(r"covers/(?:gallery/)?" + UUID4)
 UPLOAD_MIMES = {"image/png", "image/jpeg", "image/webp"}
 COVER_MIMES = UPLOAD_MIMES | {"image/gif", "image/avif"}
 KINDS = {
     "cover": ("public_cover_replicas", "covers/", ("project_id",)),
     "gallery": ("public_gallery_replicas", "covers/gallery/", ("project_id", "kind", "asset_id")),
-    "banner": ("public_banner_replicas", "covers/banner/", ("id", "source_url")),
 }
 
 
@@ -36,46 +33,7 @@ class InputError(ValueError):
     pass
 
 
-def normalized_origin(parts):
-    port = parts.port
-    if (parts.scheme not in {"http", "https"} or not parts.hostname or parts.username is not None
-            or parts.netloc.endswith(":") or not re.fullmatch(r"[a-z0-9.-]+", parts.hostname)):
-        return None
-    default_port = 443 if parts.scheme == "https" else 80
-    authority = parts.hostname if port in (None, default_port) else f"{parts.hostname}:{port}"
-    return f"{parts.scheme}://{authority}"
-
-
-def source_origin(origin):
-    if not isinstance(origin, str) or re.search(r"[\x00-\x20\x7f\\?#]", origin):
-        raise InputError("invalid historical Worker origin")
-    parts = urlsplit(origin)
-    normalized = normalized_origin(parts)
-    if not normalized or parts.path not in ("", "/"):
-        raise InputError("invalid historical Worker origin")
-    return normalized
-
-
-def banner_key(url, origin):
-    if not isinstance(url, str) or re.search(r"[\x00-\x20\x7f\\?#]", url):
-        return None
-    if url.startswith("/"):
-        path = url
-    else:
-        if not re.match(r"https?://", url, re.IGNORECASE):
-            return None
-        try:
-            parts = urlsplit(url)
-            if normalized_origin(parts) != origin:
-                return None
-        except ValueError:
-            return None
-        path = parts.path
-    match = BANNER_PATH.fullmatch(path)
-    return f"banners/{match[1]}" if match and match[1] not in (".", "..") else None
-
-
-def eligible_images(db, origin):
+def eligible_images(db):
     # Keep the cover selection aligned with data/public-images.ts; in particular
     # a non-null explicit pointer never falls back to a published version cover.
     projects = """FROM projects p JOIN assets a ON a.project_id = p.id
@@ -87,27 +45,16 @@ def eligible_images(db, origin):
     for row in db.execute(f"""SELECT p.id, a.kind, a.id, a.r2_key, a.bytes, a.sha256, a.mime {projects}
         AND a.kind IN ('gallery_1', 'gallery_2') AND a.version_id IS NULL ORDER BY p.id, a.kind"""):
         yield "gallery", [row[0], row[1], row[2]], row[3], row[4], row[5], row[6]
-    row = db.execute("SELECT value FROM site_settings WHERE key = 'discover_banner'").fetchone()
-    if row:
-        try:
-            setting = json.loads(row[0], object_pairs_hook=taxonomy.reject_duplicate_json_keys)
-        except json.JSONDecodeError:
-            return  # The Worker has no enabled banner for malformed JSON.
-        url = setting.get("imageUrl") if isinstance(setting, dict) else None
-        key = banner_key(url, origin)
-        if key is not None:
-            yield "banner", [1, url], key, None, None, None
 
 
-def dimensions(private_bucket, public_bucket, account, origin):
+def dimensions(private_bucket, public_bucket, account):
     if not (isinstance(private_bucket, str) and BUCKET.fullmatch(private_bucket)
             and isinstance(public_bucket, str) and BUCKET.fullmatch(public_bucket)
             and isinstance(account, str) and ACCOUNT.fullmatch(account)):
         raise InputError("invalid snapshot private bucket, target public bucket or target account")
     if private_bucket == public_bucket or public_bucket.startswith("workshop-client-"):
         raise InputError("public target must be separate from private storage")
-    return {"privateBucket": private_bucket, "publicBucket": public_bucket, "account": account,
-            "sourceOrigin": source_origin(origin)}
+    return {"privateBucket": private_bucket, "publicBucket": public_bucket, "account": account}
 
 
 def verify_sealed_plan(db, sealed_plan, source_hash, manifest, manifest_sha, canonical_pins, target_private_bucket):
@@ -161,17 +108,11 @@ def load_prior_keys(prior_path, target, sources, key_map):
                     "SELECT project_id, kind, asset_id, object_key FROM public_gallery_replicas WHERE phase = 'ready'"
                 )
             }
-            banner_keys = {
-                (r[0], r[1]): r[2]
-                for r in prior_db.execute("SELECT id, source_url, object_key FROM public_banner_replicas WHERE phase = 'ready'")
-            }
-            for kind, identity, source_key, size, digest, asset_mime in eligible_images(prior_db, target["sourceOrigin"]):
+            for kind, identity, source_key, size, digest, asset_mime in eligible_images(prior_db):
                 if kind == "cover":
                     target_key = cover_keys.get(identity[0])
-                elif kind == "gallery":
-                    target_key = gallery_keys.get((identity[0], identity[1], identity[2]))
                 else:
-                    target_key = banner_keys.get((identity[0], identity[1]))
+                    target_key = gallery_keys.get((identity[0], identity[1], identity[2]))
                 if target_key is None:
                     continue
                 namespace = KINDS[kind][1]
@@ -182,9 +123,7 @@ def load_prior_keys(prior_path, target, sources, key_map):
                 source = sources.get(lookup_key)
                 if source is None:
                     continue
-                if kind != "banner" and (
-                    size != source["size"] or not isinstance(digest, str) or digest.lower() != source["sha256"].lower()
-                ):
+                if size != source["size"] or not isinstance(digest, str) or digest.lower() != source["sha256"].lower():
                     continue
                 content_type = asset_mime if kind == "gallery" else (source.get("http_metadata") or {}).get("contentType")
                 logical_key = tuple(identity[:2] if kind == "gallery" else identity[:1])
@@ -270,18 +209,17 @@ def preparation(db, source_hash, verification, backup, migrations, target, previ
     reusable = load_prior_keys(prior_plan, target, sources, key_map) if (previous is None and prior_plan is not None) else {}
     prior = iter(previous["objects"] if previous is not None else [])
     keys, identities = set(), set()
-    for kind, identity, source_key, size, digest, asset_mime in eligible_images(db, target["sourceOrigin"]):
+    for kind, identity, source_key, size, digest, asset_mime in eligible_images(db):
         namespace = KINDS[kind][1]
         lookup_key = key_map.get(source_key, source_key)
         source = sources.get(lookup_key)
         if source is None:
             raise InputError("eligible image is absent from the downloaded private bucket")
         source_bytes, source_sha = source["size"], source["sha256"]
-        if kind != "banner" and (size != source_bytes or not isinstance(digest, str)
-                                 or digest.lower() != source_sha.lower()):
+        if size != source_bytes or not isinstance(digest, str) or digest.lower() != source_sha.lower():
             raise InputError("eligible image disagrees with D1 size or hash")
         # Gallery follows the asset row's declared MIME, as in the Worker.
-        # The private R2 contentType is authoritative for cover and banner.
+        # The private R2 contentType is authoritative for cover.
         content_type = asset_mime if kind == "gallery" else (source.get("http_metadata") or {}).get("contentType")
         if content_type not in (COVER_MIMES if kind == "cover" else UPLOAD_MIMES):
             raise InputError(f"eligible {kind} does not have a supported image MIME")
@@ -382,7 +320,7 @@ def withdraw_payload(args):
         pinned = taxonomy.read_review(args.plan)
         if pinned.get("format") != FORMAT:
             raise InputError("invalid pinned public image plan")
-        target = dimensions(pinned["privateBucket"], pinned["publicBucket"], pinned["account"], pinned["sourceOrigin"])
+        target = dimensions(pinned["privateBucket"], pinned["publicBucket"], pinned["account"])
         public_bucket, private_bucket, account = target["publicBucket"], target["privateBucket"], target["account"]
         if args.target_public_bucket and args.target_public_bucket != public_bucket:
             raise InputError("--target-public-bucket disagrees with pinned plan")
@@ -418,7 +356,6 @@ def configure(parser):
         command.add_argument("--plan", type=Path, required=True, help="private output for prepare; pinned input otherwise")
         if mode == "prepare":
             command.add_argument("--source-private-bucket", required=True)
-            command.add_argument("--source-origin", required=True, help="verified Worker origin for historical absolute banner URLs")
             command.add_argument("--target-public-bucket", required=True)
             command.add_argument("--target-account-id", required=True)
             command.add_argument("--prior-plan", type=Path,
@@ -450,7 +387,7 @@ def run(args):
         if args.image_mode == "prepare":
             if args.plan.exists():
                 raise InputError("plan already exists; select a fresh file")
-            target = dimensions(args.source_private_bucket, args.target_public_bucket, args.target_account_id, args.source_origin)
+            target = dimensions(args.source_private_bucket, args.target_public_bucket, args.target_account_id)
             with taxonomy.snapshot(args.candidate) as (db, source_hash):
                 plan = preparation(db, source_hash, args.candidate_verification, args.backup, args.migrations, target,
                                    sealed_plan=args.sealed_plan, prior_plan=args.prior_plan)
@@ -460,7 +397,7 @@ def run(args):
             taxonomy.json_write(args.plan, plan)
         else:
             previous = taxonomy.read_review(args.plan)
-            target = dimensions(previous["privateBucket"], previous["publicBucket"], previous["account"], previous["sourceOrigin"])
+            target = dimensions(previous["privateBucket"], previous["publicBucket"], previous["account"])
             if args.image_mode == "upload":
                 with taxonomy.snapshot(args.candidate) as (db, source_hash):
                     plan = preparation(db, source_hash, args.candidate_verification, args.backup, args.migrations, target,

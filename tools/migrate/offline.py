@@ -54,7 +54,6 @@ def main():
     control.add_argument("--samples", type=int, default=3, help="representative detail/private/asset checks (1-10)")
     control.add_argument("--timeout", type=int, default=60, help="per-request timeout in seconds (1-300)")
     control.add_argument("--project-id", action="append", default=[], help="project to backfill (repeatable; public-images only)")
-    control.add_argument("--banner", action="store_true", help="backfill the current banner (public-images only)")
     args = parser.parse_args()
     try:
         if args.command == "prepare":

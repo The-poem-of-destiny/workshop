@@ -35,7 +35,6 @@ describe("Turnstile verification", () => {
 
     for (const req of [
       new Request("https://workshop.test/api/v1/projects/proj-1/preview/worldbook", { headers: authHeaders }),
-      new Request("https://workshop.test/api/v1/projects/proj-1/downloads", { method: "POST", headers: authHeaders }),
       new Request("https://workshop.test/api/v1/projects/proj-1/acquisitions", {
         method: "POST",
         headers: authHeaders,

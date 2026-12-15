@@ -54,11 +54,11 @@ These taxonomy commands are local only and produce no remotely executable import
 
 `apps/worker/migrations/0001_initial.sql` is the current pre-launch **empty-database baseline**, not an in-place upgrade for an existing database. The tools replay it only into a new local candidate. Never apply it directly to an existing staging/production database; a verified candidate does not authorize deployment or bypass the [deployment safety gates](deployment-safety.md).
 
-### Preserve personal note evidence without guessing versions
+### Map legacy personal notes to published versions
 
-The new empty-database schema separates `project_experience_notes` (an explicit immutable project version) from `project_unversioned_notes` (retained old project-level records). Neither the original legacy `project_ratings` table nor an older current-stage table proves which version was experienced. Both offline paths therefore copy its project/user, rating, comment and creation/update timestamps into `project_unversioned_notes`, leaving versioned notes empty unless the current source already contains explicit versioned records. Existing versioned and retained records in a newer snapshot are copied independently. No old score becomes a recommendation or a score for the latest publication.
+The canonical schema stores personal experience notes in `project_experience_notes`, keyed by `(user_id, project_version_id)`. Both offline paths map legacy `project_ratings` rows directly into `project_experience_notes` using the project's `published_version_id` (preserving rating, comment and creation/update timestamps); ratings on projects without a `published_version_id` are accounted as omitted in legacy transforms and skipped in current-snapshot transforms. Existing `project_experience_notes` rows in a newer snapshot are copied directly. No old score becomes a recommendation.
 
-Mixed `project_ratings` and `project_unversioned_notes` source tables are ambiguous and rejected, even if one is empty. Unknown source fields still fail closed. The legacy path also blocks notes whose project/user cannot be retained or whose root-project mapping would collapse multiple records to the same person/project; it does not silently discard one or invent a version to resolve the conflict. Resolve such evidence explicitly before another candidate attempt. Independent reconciliation checks the retained original payload and rejects invented version-note rows; this adapter behavior is not authorization to inspect or migrate a real database.
+Mixed `project_ratings` and `project_experience_notes` source tables are ambiguous and rejected, even if one is empty. Unknown source fields still fail closed. The legacy path also blocks notes whose project/user cannot be retained or whose root-project mapping would collapse multiple records to the same person/project; it does not silently discard one to resolve the conflict. Resolve such evidence explicitly before another candidate attempt. Independent reconciliation verifies the mapped payload and `project_version_id` against the source; this adapter behavior is not authorization to inspect or migrate a real database.
 
 ### Preserve verified legacy content exceptions
 
@@ -140,13 +140,13 @@ Initialize the disposable preview, then stop it before importing. The documented
 
 ## Offline verification scope
 
-Complete current-snapshot verification accounts for **24 business tables + 3 public replica tables + 3 derived search tables** in the canonical baseline, including versioned and retained unversioned personal notes, collections and OAuth/session tables. It independently compares typed row values and multiplicities, non-taxonomy fields, working/publication pointers, current-stage additions, accounts/history and object references, alongside canonical schema, foreign keys, integrity and search projections. SQLite and SQL-dump sources have the same explicit-both-flags review/build/separate-verify requirements. Unreviewed or stale decisions, unknown schema/fields and candidate corruption fail closed; invalid or duplicate legacy tags require the explicit repairs above. Imported content exceptions additionally require the qualified source-pinned provenance above; they do not waive general publication readiness.
+Complete current-snapshot verification accounts for **23 business tables + 2 public replica tables + 3 derived search tables** in the canonical baseline, including versioned personal notes, collections and OAuth/session tables. It independently compares typed row values and multiplicities, non-taxonomy fields, working/publication pointers, current-stage additions, accounts/history and object references, alongside canonical schema, foreign keys, integrity and search projections. SQLite and SQL-dump sources have the same explicit-both-flags review/build/separate-verify requirements. Unreviewed or stale decisions, unknown schema/fields and candidate corruption fail closed; invalid or duplicate legacy tags require the explicit repairs above. Imported content exceptions additionally require the qualified source-pinned provenance above; they do not waive general publication readiness.
 
 Synthetic local verification establishes those offline behaviors, not correctness of an unexamined real snapshot. Keep private source/review/candidate evidence outside Git. Neither this verification nor a successful selected-fixture preview import proves remote R2 object availability/bytes, a live-stage migration, deployment or authorized cutover.
 
 ## Public images from the paired snapshot
 
-Supply either `--candidate-verification <verification.json>` (produced by `taxonomy verify` against the downloaded D1 export) or `--sealed-plan <plan.json>` (from an original-backup `offline.py prepare` plan; mutually exclusive with `--candidate-verification`). The public-image planner matches the pinned source export's digest to exactly one D1 entry in the R2 mirror manifest. It selects the current public covers and gallery slots plus the active first-party banner, never private originals, client downloads, or external banners.
+Supply either `--candidate-verification <verification.json>` (produced by `taxonomy verify` against the downloaded D1 export) or `--sealed-plan <plan.json>` (from an original-backup `offline.py prepare` plan; mutually exclusive with `--candidate-verification`). The public-image planner matches the pinned source export's digest to exactly one D1 entry in the R2 mirror manifest. It selects the current public covers and gallery slots, never private originals or client downloads.
 
 ```bash
 common=(--candidate "$TASK/candidate/expected.sqlite"
@@ -154,7 +154,7 @@ common=(--candidate "$TASK/candidate/expected.sqlite"
         --backup "$BACKUP" --migrations apps/worker/migrations
         --plan "$TASK/public-image-plan.json")
 "$PYTHON" tools/migrate/offline.py public-images prepare "${common[@]}" \
-  --source-private-bucket "$PRIVATE_BUCKET" --source-origin "$OLD_WORKER_ORIGIN" \
+  --source-private-bucket "$PRIVATE_BUCKET" \
   --target-public-bucket "$PUBLIC_BUCKET" --target-account-id "$TARGET_ACCOUNT"
 "$PYTHON" tools/migrate/offline.py public-images upload "${common[@]}" --confirm-public-target
 "$PYTHON" tools/migrate/offline.py public-images finalize "${common[@]}" \

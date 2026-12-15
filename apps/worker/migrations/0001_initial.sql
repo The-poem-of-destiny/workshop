@@ -152,17 +152,6 @@ CREATE TABLE project_experience_notes (
   FOREIGN KEY (project_id, project_version_id) REFERENCES project_versions(project_id, id) ON DELETE RESTRICT
 );
 
--- Imported project-level notes have no reliable version evidence. Never infer one.
-CREATE TABLE project_unversioned_notes (
-  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
-  comment_text TEXT,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  PRIMARY KEY (project_id, user_id)
-);
-
 CREATE VIRTUAL TABLE project_search USING fts5(
   title,
   project_type,
@@ -328,14 +317,12 @@ CREATE TABLE sessions (
   revoked_at TEXT
 , turnstile_pass_expires_at TEXT, turnstile_pass_remaining INTEGER NOT NULL DEFAULT 0);
 
--- Match SQLite's stored ALTER TABLE form on the already-initialized databases.
--- The release gate compares sqlite_schema definitions exactly.
 CREATE TABLE site_settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_by TEXT REFERENCES users(id) ON DELETE SET NULL
-, banner_revision TEXT);
+);
 
 CREATE TABLE submissions (
   id TEXT PRIMARY KEY,
@@ -674,54 +661,6 @@ WHEN EXISTS (
 )
 BEGIN
   SELECT RAISE(ABORT, 'public_gallery_withdrawal_pending');
-END;
-
-CREATE TABLE public_banner_replicas (
-  id INTEGER PRIMARY KEY CHECK (id = 1),
-  source_url TEXT NOT NULL,
-  object_key TEXT NOT NULL UNIQUE,
-  phase TEXT NOT NULL CHECK (phase IN ('reserving', 'copying', 'ready', 'withdrawing')),
-  reservation_etag TEXT,
-  CHECK (phase = 'reserving' OR reservation_etag IS NOT NULL)
-) STRICT;
-
-CREATE TRIGGER public_banner_replica_source_guard
-BEFORE INSERT ON public_banner_replicas
-WHEN NEW.source_url IS NOT (
-  SELECT CASE WHEN json_valid(value) THEN json_extract(value, '$.imageUrl') END
-  FROM site_settings WHERE key = 'discover_banner'
-)
-BEGIN
-  SELECT RAISE(ABORT, 'public_banner_source_changed');
-END;
-
--- The old source cannot cease to be active while an R2 write or deletion is uncertain.
-CREATE TRIGGER public_banner_replica_replace_guard
-BEFORE INSERT ON site_settings
-WHEN NEW.key = 'discover_banner' AND EXISTS (
-  SELECT 1 FROM public_banner_replicas WHERE id = 1 AND source_url IS NOT
-    (CASE WHEN json_valid(NEW.value) THEN json_extract(NEW.value, '$.imageUrl') END)
-)
-BEGIN
-  SELECT RAISE(ABORT, 'public_banner_withdrawal_pending');
-END;
-
-CREATE TRIGGER public_banner_replica_update_guard
-BEFORE UPDATE OF key, value ON site_settings
-WHEN OLD.key = 'discover_banner' AND (
-  NEW.key IS NOT OLD.key OR
-  (CASE WHEN json_valid(NEW.value) THEN json_extract(NEW.value, '$.imageUrl') END) IS NOT
-  (CASE WHEN json_valid(OLD.value) THEN json_extract(OLD.value, '$.imageUrl') END)
-) AND EXISTS (SELECT 1 FROM public_banner_replicas WHERE id = 1)
-BEGIN
-  SELECT RAISE(ABORT, 'public_banner_withdrawal_pending');
-END;
-
-CREATE TRIGGER public_banner_replica_delete_guard
-BEFORE DELETE ON site_settings
-WHEN OLD.key = 'discover_banner' AND EXISTS (SELECT 1 FROM public_banner_replicas WHERE id = 1)
-BEGIN
-  SELECT RAISE(ABORT, 'public_banner_withdrawal_pending');
 END;
 
 CREATE TABLE catalog_counters (

@@ -31,7 +31,7 @@ LEGACY_PROJECT_TYPE_ALIASES = {
 REVIEW_FORMAT = "workshop-taxonomy-review-v1"
 CANDIDATE_FORMAT = "workshop-taxonomy-candidate-v2"
 DERIVED = {"project_search", "project_search_short", "project_search_tags", "catalog_counters"}
-PUBLIC_REPLICAS = {"public_cover_replicas", "public_gallery_replicas", "public_banner_replicas"}
+PUBLIC_REPLICAS = {"public_cover_replicas", "public_gallery_replicas"}
 INTERNAL = {"d1_migrations", "sqlite_sequence", "_cf_KV"}
 OBSOLETE = {"extension_type", "project_types", "author_note"}
 DECISIONS = {"projectType", "includedTypes", "reviewed", "tagsAcknowledged", "targetTags", "tagChangeReason"}
@@ -368,7 +368,7 @@ def dropped_columns(table, source_columns, target_columns):
                        else {"policy_accepted_version", "policy_accepted_at", "is_featured_creator", "in_home_guild", "banned_at", "ban_reason", "banned_by"} if table == "users"
                        else {"turnstile_pass_expires_at", "turnstile_pass_remaining"} if table == "sessions"
                        else {"expires_at"} if table == "recommendations"
-                       else {"banner_revision"} if table == "site_settings"
+                       else {"project_version_id"} if table == "project_experience_notes"
                        else {"archived_at"} if table == "projects"
                        else set())
     if added - permitted_added:
@@ -380,10 +380,10 @@ def check_shapes(source, target):
     source_names, target_names = logical_tables(source), logical_tables(target)
     source_tables = {name: name for name in source_names}
     if "project_ratings" in source_names:
-        if "project_unversioned_notes" in source_names:
-            raise ValueError("ambiguous legacy and retained unversioned note tables")
+        if "project_experience_notes" in source_names:
+            raise ValueError("ambiguous legacy and versioned note tables")
         del source_tables["project_ratings"]
-        source_tables["project_unversioned_notes"] = "project_ratings"
+        source_tables["project_experience_notes"] = "project_ratings"
     if source_tables.keys() - target_names:
         raise ValueError("unaccounted source tables: " + ",".join(sorted(source_tables.keys() - target_names)))
     for table, source_table in sorted(source_tables.items()):
@@ -515,11 +515,17 @@ def build(source_path, review_path, migrations, output, legacy_provenance=()):
                 target.execute("DROP TRIGGER " + quote(name))
             for table in sorted(target_names | DERIVED | (table_names(target) & PUBLIC_REPLICAS)):
                 target.execute("DELETE FROM " + quote(table))
+            published_by_project = {str(r[0]): r[1] for r in source.execute("SELECT id, published_version_id FROM projects")}
             for table, source_table in sorted(source_names.items()):
                 target_columns = columns(target, table)
                 for value in source.execute("SELECT * FROM " + quote(source_table)):
                     row = dict(value)
-                    if table == "project_versions":
+                    if table == "project_experience_notes" and source_table == "project_ratings":
+                        pub_ver = published_by_project.get(str(row["project_id"]))
+                        if pub_ver is None:
+                            continue
+                        row["project_version_id"] = pub_ver
+                    elif table == "project_versions":
                         row.setdefault("start_count", 0)
                         row.update(decisions[str(row["id"])])
                     elif table == "users":
@@ -586,8 +592,17 @@ def independent_rows(source, candidate, decisions):
         elif table == "users":
             excluded.update({"policy_accepted_version", "policy_accepted_at"})
         keys = sorted(set(columns(source, source_table)) - excluded)
-        expected = row_counts(source, source_table, keys)
-        actual = row_counts(candidate, table, keys)
+        if table == "project_experience_notes" and source_table == "project_ratings":
+            published_by_project = {str(r[0]): r[1] for r in source.execute("SELECT id, published_version_id FROM projects")}
+            expected = Counter(
+                stable([cell(row[key]) for key in keys] + [cell(published_by_project[str(row["project_id"])])])
+                for row in source.execute("SELECT * FROM " + quote(source_table))
+                if published_by_project.get(str(row["project_id"])) is not None
+            )
+            actual = row_counts(candidate, table, keys + ["project_version_id"])
+        else:
+            expected = row_counts(source, source_table, keys)
+            actual = row_counts(candidate, table, keys)
         if expected != actual:
             raise ValueError("non-taxonomy row/field difference in " + table)
         if table == "users":
@@ -595,9 +610,6 @@ def independent_rows(source, candidate, decisions):
                 "SELECT count(*) FROM users WHERE policy_accepted_version IS NOT NULL OR policy_accepted_at IS NOT NULL"
             ).fetchone()[0]:
                 raise ValueError("migrated users must start with unaccepted policy state")
-        if table == "site_settings" and "banner_revision" not in keys:
-            if candidate.execute("SELECT 1 FROM site_settings WHERE banner_revision IS NOT NULL LIMIT 1").fetchone():
-                raise ValueError("historical settings cannot invent banner revisions")
         if table == "project_versions":
             if "start_count" not in keys:
                 if candidate.execute("SELECT 1 FROM project_versions WHERE start_count <> 0 LIMIT 1").fetchone():

@@ -24,7 +24,6 @@ const expectedTables = [
   "project_likes",
   "project_subscriptions",
   "project_experience_notes",
-  "project_unversioned_notes",
   "download_daily_stats",
   "project_metrics_daily",
   "recommendation_batches",

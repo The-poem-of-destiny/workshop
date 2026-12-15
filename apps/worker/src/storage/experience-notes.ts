@@ -12,10 +12,6 @@ interface VersionNoteRow extends NoteRow {
   version_no: number;
   version_label: string | null;
   is_current: number;
-  unversioned_rating: number | null;
-  unversioned_comment: string | null;
-  unversioned_created_at: string | null;
-  unversioned_updated_at: string | null;
 }
 
 function note(row: NoteRow): ExperienceNote | null {
@@ -31,20 +27,16 @@ export async function getExperienceNotes(
 ): Promise<ExperienceNotesResponse | null> {
   const rows = await db
     .prepare(`SELECT v.id, v.version_no, v.version_label, v.id = p.published_version_id AS is_current,
-      n.rating, n.comment_text, n.created_at, n.updated_at,
-      u.rating AS unversioned_rating, u.comment_text AS unversioned_comment,
-      u.created_at AS unversioned_created_at, u.updated_at AS unversioned_updated_at
+      n.rating, n.comment_text, n.created_at, n.updated_at
     FROM projects p
     JOIN project_versions v ON v.project_id = p.id
     LEFT JOIN project_experience_notes n ON n.project_id = p.id AND n.project_version_id = v.id AND n.user_id = ?
-    LEFT JOIN project_unversioned_notes u ON u.project_id = p.id AND u.user_id = ?
     WHERE p.id = ? AND p.deleted_at IS NULL AND p.visibility = 'public' AND p.published_version_id IS NOT NULL
       AND (v.id = p.published_version_id OR n.user_id IS NOT NULL)
     ORDER BY is_current DESC, v.version_no DESC`)
-    .bind(userId, userId, projectId)
+    .bind(userId, projectId)
     .all<VersionNoteRow>();
-  const first = rows.results[0];
-  if (!first) return null;
+  if (!rows.results.length) return null;
   return {
     projectId,
     versions: rows.results.map((row) => ({
@@ -54,12 +46,6 @@ export async function getExperienceNotes(
       isCurrent: Boolean(row.is_current),
       note: note(row),
     })),
-    unversionedNote: note({
-      rating: first.unversioned_rating,
-      comment_text: first.unversioned_comment,
-      created_at: first.unversioned_created_at,
-      updated_at: first.unversioned_updated_at,
-    }),
   };
 }
 
@@ -150,14 +136,4 @@ export async function deleteExperienceNote(
       AND ${matchesExpectedNote}`)
     .bind(projectId, projectVersionId, userId, ...expectedNoteBindings(expected));
   return writeNote(db, statement, userId, projectId, projectVersionId, expected, true);
-}
-
-export async function deleteUnversionedNote(db: D1Database, userId: string, projectId: string): Promise<boolean> {
-  const result = await db
-    .prepare(`DELETE FROM project_unversioned_notes WHERE project_id = ? AND user_id = ?
-      AND EXISTS (SELECT 1 FROM projects p WHERE p.id = project_unversioned_notes.project_id
-        AND p.deleted_at IS NULL AND p.visibility = 'public' AND p.published_version_id IS NOT NULL)`)
-    .bind(projectId, userId)
-    .run();
-  return result.meta.changes > 0;
 }

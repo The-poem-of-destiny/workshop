@@ -267,7 +267,7 @@ export function ProjectEditor({
     assets,
     check,
     uploadCoverFile,
-    onCoverUploaded: (file, key, crop, saved) => {
+    onCoverUploaded: (file, key, crop) => {
       const fields = {
         coverPositionX: String(crop.coverPositionX),
         coverPositionY: String(crop.coverPositionY),
@@ -276,7 +276,7 @@ export function ProjectEditor({
       openedCoverUrl.current = coverAssetUrl(key);
       setCoverSource({ url: openedCoverUrl.current, file });
       setForm((current) => ({ ...current, ...fields }));
-      if (saved) setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), ...fields }));
+      setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), ...fields }));
     },
     setHistoryNonce,
     setSubmittedVersionId,

@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,6 +15,21 @@ export const tokens = {
   member: "e2e-member-token",
   unaccepted: "e2e-unaccepted-token",
 };
+
+export const clientAuth = {
+  version: "1.0.0",
+  channel: "stable",
+  buildToken: "e2e_client_build_token_123456",
+};
+
+export function acquisitionHeaders() {
+  return {
+    "Idempotency-Key": randomUUID(),
+    "x-client-version": clientAuth.version,
+    "x-client-channel": clientAuth.channel,
+    "x-client-build-token": clientAuth.buildToken,
+  };
+}
 
 const policyVersion = /CURRENT_POLICY_VERSION = "([^"]+)"/.exec(
   readFileSync(path.join(root, "packages/domain/src/policy.ts"), "utf8"),
@@ -75,7 +90,6 @@ function buildSeedSql() {
     DELETE FROM automated_reviews WHERE submission_id IN (SELECT id FROM submissions WHERE submitted_by IN ('e2e-author','e2e-owner'));
     DELETE FROM submissions WHERE submitted_by IN ('e2e-author','e2e-owner');
     DELETE FROM project_experience_notes WHERE project_id IN (SELECT id FROM projects WHERE author_id = 'e2e-author');
-    DELETE FROM project_unversioned_notes WHERE project_id IN (SELECT id FROM projects WHERE author_id = 'e2e-author');
     DELETE FROM collection_projects WHERE collection_id IN (SELECT id FROM collections WHERE author_id IN ('e2e-author','e2e-owner','e2e-member'));
     DELETE FROM collections WHERE author_id IN ('e2e-author','e2e-owner','e2e-member');
     DELETE FROM assets WHERE project_id IN (SELECT id FROM projects WHERE author_id = 'e2e-author');
@@ -84,6 +98,8 @@ function buildSeedSql() {
     DELETE FROM sessions WHERE user_id IN ('e2e-author','e2e-owner','e2e-member','e2e-unaccepted');
     DELETE FROM audit_events WHERE actor_id IN ('e2e-author','e2e-owner','e2e-member','e2e-unaccepted');
     DELETE FROM users WHERE id IN ('e2e-author','e2e-owner','e2e-member','e2e-unaccepted');
+    DELETE FROM site_settings WHERE key = 'client_channels';
+    INSERT INTO site_settings (key, value, updated_at) VALUES ('client_channels', '{"stable":{"revision":"e2e-r1","version":"${clientAuth.version}","buildTokenHash":"${hash(clientAuth.buildToken)}"}}', '2026-11-18T00:00:00.000Z');
     INSERT INTO users (id, username, global_name, role, in_home_guild, policy_accepted_version, policy_accepted_at) VALUES ('e2e-author','e2e-author','E2E Author','member',1,'${policyVersion}','2026-11-18T00:00:00.000Z');
     INSERT INTO users (id, username, global_name, role, in_home_guild, policy_accepted_version, policy_accepted_at) VALUES ('e2e-owner','e2e-owner','E2E Owner','owner',1,'${policyVersion}','2026-11-18T00:00:00.000Z');
     INSERT INTO users (id, username, global_name, role, in_home_guild, policy_accepted_version, policy_accepted_at) VALUES ('e2e-member','e2e-member','E2E Member','member',1,'${policyVersion}','2026-11-18T00:00:00.000Z');

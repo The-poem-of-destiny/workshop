@@ -63,7 +63,6 @@ export function isReadOnlyRequest(method: string, pathname: string): boolean {
     case "/api/v1/me/recommendations":
     case "/client/stable/index.js":
     case "/client/staging/index.js":
-    case "/test-dist/CreativeWorkshop/index.js":
       return true;
   }
 
@@ -74,7 +73,5 @@ export function isReadOnlyRequest(method: string, pathname: string): boolean {
   // Companion metadata validates its segments and only reads site settings.
   if (/^\/api\/v1\/companion-scripts\/[^/%]+(?:\/versions\/[^/%]+)?$/.test(pathname)) return true;
 
-  // Only the legacy banner branch reads the registered public key without a
-  // session lookup. Legacy cover and gallery routes can fall back to auth.
-  return /^\/api\/v1\/assets\/banners\/[^/%]+$/.test(pathname);
+  return false;
 }

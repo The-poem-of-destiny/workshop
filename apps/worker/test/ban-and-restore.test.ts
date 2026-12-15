@@ -273,7 +273,7 @@ describe("member ban permissions and runtime interception", () => {
     // Blocked (403 account_banned): preview, download, like, subscribe, create, edit, visibility, draft, gallery
     const blockedRequests = [
       request("/api/v1/projects/p2/preview/worldbook", "member-token"),
-      request("/api/v1/projects/p2/downloads", "member-token", {
+      request("/api/v1/projects/p2/acquisitions", "member-token", {
         method: "POST",
         headers: { "Idempotency-Key": "11111111-1111-4111-8111-111111111111" },
       }),

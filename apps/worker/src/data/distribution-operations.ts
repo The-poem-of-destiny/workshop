@@ -1,4 +1,3 @@
-import type { SiteSettings } from "@workshop/contracts";
 import {
   adminSiteUpdateSchema,
   companionScriptIdSchema,
@@ -13,21 +12,8 @@ import {
   publishCompanionVersion,
   verifyClientBuildToken,
 } from "../storage/distribution.js";
-import {
-  type BannerState,
-  bannerSourceKey,
-  bannerSourceUrl,
-  getBanner,
-  getCommunityInviteUrl,
-  getSiteContent,
-  listRecommendations,
-  publicBannerPrefix,
-  publicBannerUrl,
-  readBannerState,
-  updateAdminSite,
-} from "../storage/home.js";
+import { getCommunityInviteUrl, getSiteContent, listRecommendations, updateAdminSite } from "../storage/home.js";
 import { getSessionByToken } from "../storage/sessions.js";
-import { withdrawPublicBanner } from "./public-images.js";
 import type { DataEnv } from "./storage-guard.js";
 
 async function requireRole(env: DataEnv, authorization: string | null | undefined, ownerOnly: boolean) {
@@ -48,7 +34,7 @@ export function distributionCommunityInviteUrl(env: DataEnv) {
 }
 
 export async function distributionSite(env: DataEnv) {
-  return siteSettingsSchema.parse({ banner: await getBanner(env.DB, env), siteContent: await getSiteContent(env.DB) });
+  return siteSettingsSchema.parse({ siteContent: await getSiteContent(env.DB) });
 }
 export async function distributionRecommendations(env: DataEnv) {
   return { items: await listRecommendations(env.DB, env.PUBLIC_ASSETS_BASE_URL) };
@@ -140,20 +126,6 @@ function normalizeCommunityInvite(siteContent: unknown) {
   content.communityInviteUrl = checked.value;
 }
 
-function resolveBannerImage(env: DataEnv, current: BannerState | null, input: string | null, source: string | null) {
-  if (input === null || input === source) return input;
-  const inputKey = bannerSourceKey(input, env.PUBLIC_ORIGIN);
-  if (inputKey) return inputKey === bannerSourceKey(source, env.PUBLIC_ORIGIN) ? source : undefined;
-  const base = env.PUBLIC_ASSETS_BASE_URL;
-  if (!base || !URL.canParse(input)) return input;
-  const candidate = new URL(input);
-  const namespace = new URL(publicBannerUrl(base, publicBannerPrefix));
-  if (candidate.origin !== namespace.origin || !candidate.pathname.startsWith(namespace.pathname)) return input;
-  return current?.phase === "ready" && current.object_key && input === publicBannerUrl(base, current.object_key)
-    ? source
-    : undefined;
-}
-
 export async function distributionUpdateSite(
   env: DataEnv,
   authorization: string | undefined,
@@ -163,9 +135,8 @@ export async function distributionUpdateSite(
   | { kind: "banned" }
   | { kind: "forbidden" }
   | { kind: "empty" }
-  | { kind: "conflict"; message: string }
   | { kind: "invalid"; formErrors: string[]; fieldErrors: Array<{ field: string; messages: string[] }> }
-  | { kind: "ok"; data: { banner: SiteSettings["banner"]; siteContent: string | number | boolean | object | null } }
+  | { kind: "ok"; data: { siteContent: string | number | boolean | object | null } }
 > {
   const auth = await requireRole(env, authorization, false);
   if (auth.kind !== "ok") return auth;
@@ -178,7 +149,7 @@ export async function distributionUpdateSite(
     }
     return { kind: "invalid" as const, formErrors: flattened.formErrors, fieldErrors };
   }
-  if (parsed.data.banner === undefined && parsed.data.siteContent === undefined) return { kind: "empty" as const };
+  if (parsed.data.siteContent === undefined) return { kind: "empty" as const };
   const inviteError = normalizeCommunityInvite(parsed.data.siteContent);
   if (inviteError !== undefined) {
     return {
@@ -187,27 +158,10 @@ export async function distributionUpdateSite(
       fieldErrors: [{ field: "communityInviteUrl", messages: [inviteError] }],
     };
   }
-  const banner = parsed.data.banner;
-  const current = banner ? await readBannerState(env.DB) : null;
-  const conflict = { kind: "conflict" as const, message: "Banner changed or is being updated; refresh and try again" };
-  if (banner) {
-    const source = bannerSourceUrl(current);
-    const image = resolveBannerImage(env, current, banner.imageUrl, source);
-    if (image === undefined) return conflict;
-    banner.imageUrl = image;
-    if (banner.imageUrl !== source && !(await withdrawPublicBanner(env, current))) return conflict;
-  }
-  const result = await updateAdminSite(
-    env.DB,
-    auth.session.userId,
-    banner ? { banner, current } : undefined,
-    parsed.data.siteContent,
-  );
-  if (!result) return conflict;
+  const result = await updateAdminSite(env.DB, auth.session.userId, parsed.data.siteContent);
   return {
     kind: "ok" as const,
     data: siteSettingsSchema.parse({
-      banner: await getBanner(env.DB, env),
       siteContent: result.siteContent === undefined ? await getSiteContent(env.DB) : result.siteContent,
     }),
   };

@@ -205,7 +205,7 @@ def smoke(client, preparation, samples):
             and isinstance(health.get("bindings"), dict)
             and all(health["bindings"].get(key) is True for key in ("db", "r2", "assets")), "unhealthy_staging")
     site = client.json("/api/v1/site")
-    require(isinstance(site.get("banner"), dict) and "siteContent" in site, "invalid_site_response")
+    require(isinstance(site, dict) and "siteContent" in site, "invalid_site_response")
     home = client.json("/api/v1/home")
     require(all(isinstance(home.get(key), dict) and home[key].get("ok") is True
                 for key in ("site", "discovery", "projects")), "home_section_failed")
@@ -364,8 +364,6 @@ def run(args):
             result = smoke(client, preparation, args.samples)
         elif args.mode == "public-images":
             targets = [{"target": "project", "projectId": project_id} for project_id in args.project_id]
-            if args.banner:
-                targets.append({"target": "banner"})
             require(bool(targets), "public_images_requires_target")
             results = []
             for target in targets:

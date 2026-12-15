@@ -267,14 +267,6 @@ export async function checkPrivateVersionNotes(ctx, state) {
     await mutate("删除评分", "DELETE", `/versions/${project.workingVersionId}`);
     await versions.locator("option").filter({ hasText: "已记备忘" }).waitFor({ state: "detached" });
     assert((await text.inputValue()) === latestComment, "historical deletion leaves current note");
-    const retained = notes.getByRole("region", { name: "未标版本的旧备忘", exact: true });
-    assert(
-      (await retained.textContent()).includes("Retained old note without version evidence"),
-      "old unversioned text remains separate",
-    );
-    await mutate("删除这条旧备忘", "DELETE", "/unversioned");
-    await retained.waitFor({ state: "detached" });
-    await versions.waitFor();
     await mutate("删除评分", "DELETE", `/versions/${experienceVersionId}`);
     await open();
     assert(
@@ -284,10 +276,7 @@ export async function checkPrivateVersionNotes(ctx, state) {
     await screenshot(page, "version-note-current-blank");
     const final = await api(`/api/v1/me/experience-notes/${project.project.id}`, {}, tokens.member);
     const data = JSON.parse(final.body);
-    assert(
-      data.versions.length === 1 && data.versions[0].note === null && data.unversionedNote === null,
-      "UI mutations reached D1 exactly",
-    );
+    assert(data.versions.length === 1 && data.versions[0].note === null, "UI mutations reached D1 exactly");
     await context.close();
   });
 }

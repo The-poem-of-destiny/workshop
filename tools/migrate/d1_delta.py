@@ -16,7 +16,7 @@ BATCH_BYTES = 1_000_000
 CHUNK_TABLE = "_workshop_delta_text_chunks"
 WITHDRAWAL_FORMAT = "workshop-public-image-withdrawals-v1"
 PUBLIC_KEY = re.compile(
-    r"covers/(?:(?:gallery|banner)/)?[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}"
+    r"covers/(?:gallery/)?[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}"
 )
 
 ORDERED_BUSINESS_TABLES = (
@@ -34,7 +34,6 @@ ORDERED_BUSINESS_TABLES = (
     "project_likes",
     "project_subscriptions",
     "project_experience_notes",
-    "project_unversioned_notes",
     "project_metrics_daily",
     "download_daily_stats",
     "recommendation_batches",
@@ -49,7 +48,6 @@ ORDERED_BUSINESS_TABLES = (
 REPLICA_TABLES = (
     "public_cover_replicas",
     "public_gallery_replicas",
-    "public_banner_replicas",
 )
 
 

@@ -7,29 +7,6 @@ import { TURNSTILE_REQUIRED_MESSAGE, verifyTurnstileRequest } from "../turnstile
 
 export const projectsRoutes = new Hono<{ Bindings: Env }>();
 
-projectsRoutes.post("/:id/downloads", async (c) => {
-  const token = sessionToken(c);
-  if (!token) return jsonError(c, "unauthorized", "Login required");
-  const verified = await verifyTurnstileRequest(c, token);
-  if (!verified.ok) return jsonError(c, "turnstile_required", TURNSTILE_REQUIRED_MESSAGE);
-  const result = await dataClient(c.executionCtx).projectDownloads(
-    token,
-    c.req.param("id"),
-    c.req.header("Idempotency-Key") ?? "",
-  );
-  if (!result.ok) {
-    if (result.error === "bad_request") return jsonError(c, "bad_request", "Idempotency-Key must be a UUID v4");
-    else if (result.error === "rate_limited") return jsonError(c, "rate_limited", "Daily acquisition limit reached");
-    if (result.error === "conflict")
-      return jsonError(c, "conflict", "Original release unavailable; refresh and start a new acquisition");
-    if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
-    if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
-    if (result.error === "forbidden") return jsonError(c, "forbidden", "请先阅读并同意工坊使用政策并完成准入问答");
-    return jsonError(c, "not_found", "Release not found");
-  }
-  return c.json(result.data, 201);
-});
-
 projectsRoutes.get("/:id/preview/:kind", async (c) => {
   c.header("Cache-Control", "private, no-store");
   const token = sessionToken(c);

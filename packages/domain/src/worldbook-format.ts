@@ -30,9 +30,6 @@ const PRIMARY_TO_DLC_CATEGORY: Readonly<Record<string, WorldbookDlcCategory>> = 
   世界与事件: "世界与事件",
   玩法机制: "玩法机制",
   美化与优化: "美化与优化",
-  内容扩展: "世界与事件",
-  玩法扩展: "玩法机制",
-  体验优化: "美化与优化",
   开局设定: "其他",
 };
 

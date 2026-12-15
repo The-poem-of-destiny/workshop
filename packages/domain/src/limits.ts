@@ -6,8 +6,6 @@ export const WORKSHOP_LIMITS = {
   projectImageUploadLabel: "1MiB",
   coverRequestOverheadBytes: 1024 * 1024,
   coverMaxDimension: 4096,
-  bannerUploadBytes: 2 * 1024 * 1024,
-  bannerUploadLabel: "2 MiB",
   projectBatchMaxIds: 50,
   projectBatchMaxIdLength: 80,
 } as const;

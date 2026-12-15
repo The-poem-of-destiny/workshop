@@ -578,11 +578,6 @@ export const downloadFileSchema = z.object({
   url: z.string(),
 });
 
-export const downloadResponseSchema = z.object({
-  versionId: z.string(),
-  files: z.array(downloadFileSchema),
-});
-
 export const acquisitionProjectSchema = z.object({
   id: z.string(),
   title: z.string(),

@@ -90,14 +90,12 @@ app.post("/api/v1/maintenance/public-images", async (c) => {
   const input: unknown = await c.req.json().catch(() => null);
   if (typeof input !== "object" || input === null || !("target" in input)) return c.body(null, 400);
   const target = input.target;
-  if (target !== "banner" && target !== "project") return c.body(null, 400);
+  if (target !== "project") return c.body(null, 400);
   const projectId = "projectId" in input ? input.projectId : undefined;
-  if (target === "project" && (typeof projectId !== "string" || !projectId || projectId.length > 128)) {
+  if (typeof projectId !== "string" || !projectId || projectId.length > 128) {
     return c.body(null, 400);
   }
-  const result = await dataClient(c.executionCtx).backfillPublicImages(
-    target === "banner" ? null : (projectId as string),
-  );
+  const result = await dataClient(c.executionCtx).backfillPublicImages(projectId);
   return result ? c.json(result) : c.body(null, 503);
 });
 app.route("/api/v1/me", meRoutes);
@@ -122,37 +120,6 @@ for (const path of [
 app.route("/api/v1/recommendations", recommendationRoutes);
 app.route("/api/v1/site", siteRoutes);
 app.route("/api/v1/companion-scripts", companionRoutes);
-
-export function legacyShimChannel(origin: string): "stable" | "staging" {
-  try {
-    const hostname = new URL(origin).hostname.toLowerCase();
-    if (hostname.includes("-staging.")) {
-      return "staging";
-    }
-  } catch {
-    // Fall back to stable when origin is malformed.
-  }
-  return "stable";
-}
-
-app.get("/test-dist/CreativeWorkshop/index.js", (c) => {
-  const origin = (c.env.PUBLIC_ORIGIN ?? new URL(c.req.url).origin).replace(/\/+$/, "");
-  const channel = legacyShimChannel(origin);
-  const target = `${origin}/client/${channel}/index.js`;
-  const warning = `[CreativeWorkshop] 旧导入地址已迁移到 ${target}，请更新脚本导入地址。`;
-  const script = `(() => {
-  console.warn(${JSON.stringify(warning)});
-  import(${JSON.stringify(target)}).catch(error => console.error("[CreativeWorkshop] legacy shim load failed", error));
-})();`;
-  return new Response(script, {
-    headers: {
-      "content-type": "text/javascript; charset=utf-8",
-      "cache-control": "public, max-age=0, must-revalidate",
-      "access-control-allow-origin": "*",
-      "x-content-type-options": "nosniff",
-    },
-  });
-});
 
 app.get("/api/v1/public-assets/*", (c) => dataClient(c.executionCtx).fetch(c.req.raw));
 app.get("/api/v1/assets/*", (c) => dataClient(c.executionCtx).fetch(c.req.raw));

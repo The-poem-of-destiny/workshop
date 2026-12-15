@@ -43,7 +43,6 @@ clientApiRoutes.get("/compatibility", async (c) => {
 });
 
 export const siteRoutes = new Hono<{ Bindings: Env }>();
-siteRoutes.post("/banner", (c) => dataClient(c.executionCtx).fetch(c.req.raw));
 siteRoutes.put("/", async (c) => {
   let body: unknown;
   try {
@@ -66,7 +65,6 @@ siteRoutes.put("/", async (c) => {
     return jsonError(c, "bad_request", "Invalid site settings", { formErrors, fieldErrors });
   }
   if (result.kind === "empty") return jsonError(c, "bad_request", "No site settings provided");
-  if (result.kind === "conflict") return jsonError(c, "conflict", result.message);
   return new Response(JSON.stringify(result.data), { headers: { "content-type": "application/json; charset=UTF-8" } });
 });
 

@@ -1,6 +1,6 @@
 import type { ExperienceNote, ExperienceNotesResponse, ExperienceNoteVersion } from "@workshop/contracts";
 import { RefreshCcw, Star } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, api, formatUserError } from "../../api";
 
 type WriteNote = (request: () => Promise<null>, done: () => void, failed: (reason: unknown) => void) => void;
@@ -38,12 +38,10 @@ export function ProjectExperienceNotes({
   projectId,
   loggedIn,
   onLogin,
-  onError,
 }: {
   projectId: string;
   loggedIn: boolean;
   onLogin: () => void;
-  onError: (message: string) => void;
 }) {
   const [{ seq, review, data }, setRead] = useState<NoteRead & { seq: number; data?: ExperienceNotesResponse | null }>({
     seq: 0,
@@ -174,44 +172,18 @@ export function ProjectExperienceNotes({
               onReadLatest={() => reload(selected.projectVersionId)}
             />
           ) : null}
-          {data?.unversionedNote ? (
-            <RatingReadback title="未标版本的旧备忘" note={data.unversionedNote}>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() =>
-                  write(
-                    () => api.deleteUnversionedNote(projectId),
-                    () => reload(),
-                    (reason) => onError(formatUserError(reason)),
-                  )
-                }
-              >
-                删除这条旧备忘
-              </button>
-            </RatingReadback>
-          ) : null}
         </>
       )}
     </section>
   );
 }
 
-function RatingReadback({
-  title,
-  note,
-  children,
-}: {
-  title: string;
-  note: ExperienceNote | null;
-  children?: ReactNode;
-}) {
+function RatingReadback({ title, note }: { title: string; note: ExperienceNote | null }) {
   return (
     <section className="rating-block" aria-label={title}>
       <h4>{title}</h4>
       {note ? <p className="rating-summary">{note.rating} 星</p> : null}
       <p className="hint whitespace-pre-wrap wrap-anywhere">{note ? note.comment || "无文字备注" : "暂无评分。"}</p>
-      {children}
     </section>
   );
 }

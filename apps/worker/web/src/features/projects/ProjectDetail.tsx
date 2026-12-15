@@ -487,7 +487,6 @@ export function ProjectDetail({
                 projectId={detail.id}
                 loggedIn={loggedIn}
                 onLogin={onLogin}
-                onError={onError}
               />
             </aside>
             <section className="reading-column">
