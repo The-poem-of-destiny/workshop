@@ -16,6 +16,7 @@ import { ProjectVisualsSection } from "./authoring/ProjectVisualsSection";
 import { ProjectStatusBanner } from "./authoring/StatusBanner";
 import { SubmissionHistory } from "./authoring/SubmissionHistory";
 import { replacementWarning } from "./authoring/status";
+import { coverAssetUrl, type useCoverWrites } from "./authoring/useCoverWrites";
 import { useDraftAssetSelection } from "./authoring/useDraftAssetSelection";
 import { useDraftCoverAndHistory } from "./authoring/useDraftCoverAndHistory";
 import { useDraftMetadataActions } from "./authoring/useDraftMetadataActions";
@@ -53,6 +54,7 @@ export function ProjectEditor({
   versionBusy = false,
   onNewVersion,
   onRefresh,
+  uploadCoverFile,
   onReloadMemberships,
   onError,
   onNotice,
@@ -68,6 +70,7 @@ export function ProjectEditor({
   versionBusy?: boolean;
   onNewVersion?: () => void;
   onRefresh: (change?: "publication") => Promise<void>;
+  uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
   onReloadMemberships: () => Promise<void>;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
@@ -76,7 +79,7 @@ export function ProjectEditor({
   const [form, setForm] = useState<ProjectForm>(() => projectForm(entry.project, entry));
   const [savedForm, setSavedForm] = useState(() => JSON.stringify(projectForm(entry.project, entry)));
   const [workingVersionId, setWorkingVersionId] = useState(entry.workingVersionId);
-  const [rowVersion, setRowVersion] = useState(entry.rowVersion);
+  const { rowVersion, setRowVersion, openedCoverUrl } = useEditorWriteVersion(entry, workingVersionId, savedForm);
   const [busy, setBusy] = useState(false);
   const [visibilityOpen, setVisibilityOpen] = useState(false);
   const [confirm, setConfirm] = useState<null | { kind: "warn" | "block" | "missing" | "pass" }>(null);
@@ -192,15 +195,6 @@ export function ProjectEditor({
     Boolean(startAsset && !startUploaded);
   const dirty = metadataDirty || parsingAssets > 0 || cover.checking || hasPendingFiles;
 
-  const rowVersionProjectId = useRef(entry.project.id);
-  useEffect(() => {
-    if (rowVersionProjectId.current !== entry.project.id) {
-      rowVersionProjectId.current = entry.project.id;
-      setRowVersion(entry.rowVersion);
-      return;
-    }
-    setRowVersion((current) => Math.max(current, entry.rowVersion));
-  }, [entry.project.id, entry.rowVersion]);
   useUnsavedProtection(dirty || membershipDirty || busy, onDirtyChange);
 
   useEffect(() => {
@@ -218,11 +212,12 @@ export function ProjectEditor({
     if (localReceipt && workingVersionId === entry.workingVersionId && entry.rowVersion <= rowVersion) return;
     resetAssets();
     clearCover();
+    openedCoverUrl.current = entry.project.coverUrl;
     setForm(projectForm(entry.project, entry));
     setSavedForm(JSON.stringify(projectForm(entry.project, entry)));
     setWorkingVersionId(entry.workingVersionId);
     scrollBodyRef.current?.scrollTo({ top: 0 });
-  }, [entry, clearCover, resetAssets, workingVersionId, rowVersion]);
+  }, [entry, clearCover, resetAssets, workingVersionId, rowVersion, openedCoverUrl]);
 
   useEffect(
     () => () => {
@@ -284,12 +279,14 @@ export function ProjectEditor({
     cover,
     assets,
     check,
-    onCoverUploaded: (file, crop, saved) => {
+    uploadCoverFile,
+    onCoverUploaded: (file, key, crop, saved) => {
       const fields = {
         coverPositionX: String(crop.coverPositionX),
         coverPositionY: String(crop.coverPositionY),
         coverZoom: String(crop.coverZoom),
       };
+      openedCoverUrl.current = coverAssetUrl(key);
       acceptCover(file);
       setForm((current) => ({ ...current, ...fields }));
       if (saved) setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), ...fields }));
@@ -486,6 +483,33 @@ export function ProjectEditor({
       />
     </>
   );
+}
+
+function useEditorWriteVersion(entry: AuthorProject, workingVersionId: string | null, savedForm: string) {
+  const [rowVersion, setRowVersion] = useState(entry.rowVersion);
+  const rowVersionProjectId = useRef(entry.project.id);
+  const openedCoverUrl = useRef(entry.project.coverUrl);
+  useEffect(() => {
+    if (rowVersionProjectId.current !== entry.project.id) {
+      rowVersionProjectId.current = entry.project.id;
+      setRowVersion(entry.rowVersion);
+      return;
+    }
+    // A fresh list may discover a new crop even for identical bytes. Do not give
+    // a form still holding the old crop the write lock for the newer image.
+    const project = entry.project;
+    const saved = JSON.parse(savedForm) as ProjectForm;
+    if (
+      entry.workingVersionId !== workingVersionId ||
+      (project.coverUrl === openedCoverUrl.current &&
+        String(project.coverPositionX ?? 50) === saved.coverPositionX &&
+        String(project.coverPositionY ?? 50) === saved.coverPositionY &&
+        String(project.coverZoom ?? 1) === saved.coverZoom)
+    ) {
+      setRowVersion((current) => Math.max(current, entry.rowVersion));
+    }
+  }, [entry.project, entry.rowVersion, entry.workingVersionId, workingVersionId, savedForm]);
+  return { rowVersion, setRowVersion, openedCoverUrl };
 }
 
 function EditorJumpNav({ scrollBodyRef }: { scrollBodyRef: RefObject<HTMLDivElement | null> }) {

@@ -4,6 +4,7 @@ import { type AuthorProject, type AuthorSubmission, api, formatUserError, getSes
 import { metadataPayload, type ProjectForm } from "../projectMetadata";
 import type { runLocalCheck } from "./checker";
 import { mergedRegexUpload } from "./preview";
+import type { useCoverWrites } from "./useCoverWrites";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 import type { usePendingCover } from "./usePendingImage";
 
@@ -25,7 +26,8 @@ interface DraftSubmissionOptions {
   cover: ReturnType<typeof usePendingCover>;
   assets: ReturnType<typeof useDraftAssetSelection>;
   check: ReturnType<typeof runLocalCheck>;
-  onCoverUploaded: (file: File, crop: CoverCrop, saved: boolean) => void;
+  uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
+  onCoverUploaded: (file: File, key: string, crop: CoverCrop, saved: boolean) => void;
   setHistoryNonce: Dispatch<SetStateAction<number>>;
   setSubmittedVersionId: Dispatch<SetStateAction<string | null>>;
   setConfirm: Dispatch<SetStateAction<null | { kind: "warn" | "block" | "missing" | "pass" }>>;
@@ -55,7 +57,7 @@ function buildPendingUploadNotice(flags: {
 function useDraftUploadActions(options: DraftSubmissionOptions) {
   const { entry, workingVersionId, rowVersion, setRowVersion, busy, setBusy, workingVersionFrozen, dirty, cover } =
     options;
-  const { assets, setWorkingVersionId, onCoverUploaded, onRefresh, onNotice, onError } = options;
+  const { assets, setWorkingVersionId, uploadCoverFile, onCoverUploaded, onRefresh, onNotice, onError } = options;
   const { worldbookEstimateDirty, onWorldbookEstimate, onEntryDeleted } = options;
 
   async function runBusy(work: () => Promise<void>): Promise<void> {
@@ -161,21 +163,13 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
     const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
     setBusy(true);
     try {
-      const result = await api.uploadFile(
-        entry.project.id,
-        workingVersionId,
-        rowVersion,
-        "cover",
-        pending.file,
-        cover.crop,
-      );
+      const result = await uploadCoverFile(entry.project.id, workingVersionId, rowVersion, pending.file, cover.crop);
       if (!isCurrent() || !cover.isCurrent()) return;
       setRowVersion((current) => Math.max(current, result.rowVersion));
       // Older Workers accept the file alone. Keep the crop dirty until a metadata save confirms it.
-      onCoverUploaded(pending.file, result.coverCrop ?? cover.crop, !!result.coverCrop);
+      onCoverUploaded(pending.file, result.r2Key, result.coverCrop ?? cover.crop, !!result.coverCrop);
       cover.clear();
       onNotice(result.coverCrop ? "封面和构图已保存。" : "封面已上传。请点「保存草稿资料」保存构图。");
-      await onRefresh();
     } catch (reason) {
       if (isCurrent()) onError(formatUserError(reason));
     } finally {

@@ -7,6 +7,7 @@ import { Installed } from "../features/installed/Installed";
 import type { useHostConnection } from "../features/installed/useHostConnection";
 import { runBatchInstall, runBatchUpdate } from "../features/installed/useHostMutations";
 import type { useInstalledProjects } from "../features/installed/useInstalledProjects";
+import { useCoverWrites } from "../features/projects/authoring/useCoverWrites";
 import { CollectionsDirectory } from "../features/projects/CollectionsDirectory";
 import { Subscriptions } from "../features/projects/Subscriptions";
 import type { useWorkshopNavigation } from "./useWorkshopNavigation";
@@ -132,6 +133,7 @@ export function WorkshopWorkspaces({
   onOpenAuthor: (author: { id: string; name: string }) => void;
   children: ReactNode;
 }) {
+  const coverWrites = useCoverWrites();
   const openProjectById = (projectId: string) => {
     void api
       .project(projectId)
@@ -169,6 +171,7 @@ export function WorkshopWorkspaces({
   ) : view === "projects" && me ? (
     <DeferredView key="projects" title="我的项目">
       <MyProjects
+        coverWrites={coverWrites}
         feedbackRef={authorFeedbackRef}
         canAuthor={canAuthor}
         communityInviteUrl={communityInviteUrl}

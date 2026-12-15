@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { checkImageReplacement } from "./browser-author-cover.mjs";
 import { checkStaleVisibility, returnToPublicCatalogue, waitForPublicCard } from "./browser-publication.mjs";
 import { checkMixedTokenEstimate, mixedTokenWorldbook } from "./browser-token-estimates.mjs";
 import { assert, sleep, taxonomyTags, tokens } from "./harness.mjs";
@@ -108,55 +109,6 @@ async function createClassifiedDraft(page) {
     "creation sends no obsolete taxonomy semantics",
   );
   return created.project.id;
-}
-
-async function checkImageReplacement(page, editor) {
-  const png = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEElEQVR4nGP8ywACLGCSAQANEQED1LYyQAAAAABJRU5ErkJggg==",
-    "base64",
-  );
-  for (const [id, upload] of [
-    ["cover-file", "上传封面"],
-    ["gallery-file-0", "上传展示图 1"],
-  ]) {
-    const input = editor.locator(`#${id}`);
-    const picker = editor.locator(".image-picker").filter({ has: page.locator(`#${id}`) });
-    const button = picker.getByRole("button", { name: upload, exact: true });
-    await input.setInputFiles({ name: "first.png", mimeType: "image/png", buffer: png });
-    await picker.getByText(/first\.png/).waitFor();
-    assert(await button.isEnabled(), `${id}: a valid image can be uploaded`);
-    await input.setInputFiles({ name: "broken.png", mimeType: "image/png", buffer: Buffer.from("not an image") });
-    await picker.getByRole("alert").waitFor();
-    assert(await button.isDisabled(), `${id}: rejected replacement must not leave the previous image uploadable`);
-    assert((await picker.getByText(/first\.png/).count()) === 0, `${id}: stale preview was removed`);
-  }
-
-  const cover = editor.locator(".image-picker-cover");
-  const pick = async (name) => {
-    await cover.locator("input[type=file]").setInputFiles({ name, mimeType: "image/png", buffer: png });
-    await cover.getByText(name, { exact: false }).waitFor();
-  };
-  const zoom = cover.getByRole("slider");
-  await pick("current.png");
-  await zoom.press("End");
-  const originalZoom = await zoom.inputValue();
-  const [uploaded] = await Promise.all([
-    page.waitForResponse(
-      (res) => new URL(res.url()).pathname.endsWith("/files/cover") && res.request().method() === "PUT",
-    ),
-    cover.getByRole("button", { name: "上传封面" }).click(),
-  ]);
-  assert(
-    uploaded.ok() && (await uploaded.json()).coverCrop?.coverZoom === Number(originalZoom),
-    "upload saves its crop",
-  );
-  await cover.getByRole("button", { name: "取消选择" }).waitFor({ state: "hidden" });
-  await pick("replacement.png");
-  await zoom.press("Home");
-  assert((await zoom.inputValue()) !== originalZoom, "candidate has different framing");
-  await cover.getByRole("button", { name: "取消选择" }).click();
-  assert((await zoom.inputValue()) === originalZoom, "cancel restores the saved cover framing");
-  return Number(originalZoom);
 }
 
 async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
