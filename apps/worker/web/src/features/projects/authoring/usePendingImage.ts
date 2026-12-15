@@ -1,3 +1,4 @@
+import type { CoverCrop } from "@workshop/contracts";
 import { WORKSHOP_LIMITS } from "@workshop/domain";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -34,6 +35,7 @@ export function usePendingImage(): {
   error: string | null;
   pick: (file: File | undefined) => Promise<void>;
   clear: () => void;
+  isCurrent: () => boolean;
 } {
   const [pending, setPending] = useState<PendingImage | null>(null);
   const [checking, setChecking] = useState(false);
@@ -78,5 +80,21 @@ export function usePendingImage(): {
     setPending({ file, url, width: info.width, height: info.height });
   }
 
-  return { pending, checking, error, pick, clear };
+  return { pending, checking, error, pick, clear, isCurrent: () => !!pending && urlRef.current === pending.url };
+}
+
+const CENTER: CoverCrop = { coverPositionX: 50, coverPositionY: 50, coverZoom: 1 };
+
+/** Each local selection owns its framing. Never stage its crop in the current image's metadata. */
+export function usePendingCover() {
+  const image = usePendingImage();
+  const [edit, setEdit] = useState<{ url: string; crop: CoverCrop } | null>(null);
+  const url = image.pending?.url;
+  return {
+    ...image,
+    crop: edit && edit.url === url ? edit.crop : CENTER,
+    setCrop(crop: CoverCrop) {
+      if (url) setEdit({ url, crop });
+    },
+  };
 }

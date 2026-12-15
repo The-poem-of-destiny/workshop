@@ -66,7 +66,9 @@ export function ProjectVisualsSection({
             hint={
               frozen
                 ? "支持 JPEG / PNG / WebP（≤1 MiB，宽高 ≤4096px）。"
-                : "支持 JPEG / PNG / WebP（≤1 MiB，宽高 ≤4096px）。拖拽上方画面调整构图后记得点击底部「保存草稿资料」。"
+                : cover.pending
+                  ? "上传时会一起保存新封面和构图。取消选择不会更改原图。"
+                  : "支持 JPEG / PNG / WebP（≤1 MiB，宽高 ≤4096px）。调整当前封面的构图后，请点「保存草稿资料」。"
             }
             disabled={busy || frozen}
             currentUrl={coverUrl}

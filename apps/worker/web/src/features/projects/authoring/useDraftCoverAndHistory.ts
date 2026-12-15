@@ -3,37 +3,41 @@ import { type AuthorSubmission, api, formatUserError } from "../../../api";
 
 export function useDraftCoverAndHistory(projectId: string, workingVersionId: string | null) {
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
-  const [coverNonce, setCoverNonce] = useState(0);
   const [submissions, setSubmissions] = useState<AuthorSubmission[]>([]);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [historyNonce, setHistoryNonce] = useState(0);
-  const coverRequest = useRef<{ generation: number } | null>(null);
+  const coverRequest = useRef(0);
   const historyRequest = useRef<{ generation: number } | null>(null);
 
+  useEffect(
+    () => () => {
+      if (coverUrl) URL.revokeObjectURL(coverUrl);
+    },
+    [coverUrl],
+  );
+
   useEffect(() => {
-    let active = true;
-    const request = { generation: coverNonce };
-    coverRequest.current = request;
-    let objectUrl: string | null = null;
-    if (!workingVersionId) {
-      setCoverUrl(null);
-      return;
-    }
+    const request = ++coverRequest.current;
+    setCoverUrl(null);
+    if (!workingVersionId) return;
     api
       .authorCover(projectId, workingVersionId)
       .then((blob) => {
-        if (!active || coverRequest.current !== request) return;
-        objectUrl = URL.createObjectURL(blob);
-        setCoverUrl(objectUrl);
+        if (coverRequest.current === request) setCoverUrl(URL.createObjectURL(blob));
       })
       .catch(() => {
-        if (active && coverRequest.current === request) setCoverUrl(null);
+        if (coverRequest.current === request) setCoverUrl(null);
       });
     return () => {
-      active = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      coverRequest.current += 1;
     };
-  }, [projectId, workingVersionId, coverNonce]);
+  }, [projectId, workingVersionId]);
+
+  // The accepted file is already here. A late read of the old cover must not replace it.
+  function acceptCover(file: File) {
+    coverRequest.current += 1;
+    setCoverUrl(URL.createObjectURL(file));
+  }
 
   useEffect(() => {
     let active = true;
@@ -56,5 +60,5 @@ export function useDraftCoverAndHistory(projectId: string, workingVersionId: str
     };
   }, [projectId, historyNonce]);
 
-  return { coverUrl, setCoverNonce, submissions, submissionError, setHistoryNonce };
+  return { coverUrl, acceptCover, submissions, submissionError, setHistoryNonce };
 }

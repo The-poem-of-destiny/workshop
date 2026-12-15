@@ -19,6 +19,7 @@ import type {
   AuthorSubmissionListResponse,
   CollectionListResponse,
   CollectionSummary,
+  CoverCrop,
   DeleteProjectEntryResponse,
   DiscoveryResponse,
   ExperienceNote,
@@ -339,12 +340,21 @@ export const api = {
     rowVersion: number,
     kind: "worldbook" | "regex" | "start" | "cover",
     file: File,
-  ) =>
-    requestJson<UploadResponse>(`/api/v1/projects/${encode(id)}/versions/${encode(versionId)}/files/${kind}`, {
-      method: "PUT",
-      headers: { "content-type": file.type || "application/octet-stream", "if-match": String(rowVersion) },
-      body: file,
-    }),
+    crop?: CoverCrop,
+  ) => {
+    const query =
+      kind === "cover" && crop
+        ? `?coverPositionX=${crop.coverPositionX}&coverPositionY=${crop.coverPositionY}&coverZoom=${crop.coverZoom}`
+        : "";
+    return requestJson<UploadResponse>(
+      `/api/v1/projects/${encode(id)}/versions/${encode(versionId)}/files/${kind}${query}`,
+      {
+        method: "PUT",
+        headers: { "content-type": file.type || "application/octet-stream", "if-match": String(rowVersion) },
+        body: file,
+      },
+    );
+  },
   withdrawSubmission: (id: string, submissionId: string, rowVersion: number) =>
     requestJson<{ rowVersion: number; submissionId: string; status: "superseded"; withdrawnAt: string }>(
       `/api/v1/projects/${encode(id)}/submissions/${encode(submissionId)}/withdraw`,

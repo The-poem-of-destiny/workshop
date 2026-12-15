@@ -1,6 +1,7 @@
 import {
   type AuthorTokenEstimateContract,
   authorTokenEstimateSchema,
+  type CoverCrop,
   type DeleteProjectEntryResponse,
   type Session,
 } from "@workshop/contracts";
@@ -25,6 +26,7 @@ export interface UploadResult {
   r2Key: string;
   rowVersion: number;
   authorTokenEstimate?: AuthorTokenEstimateContract | null;
+  coverCrop?: CoverCrop;
 }
 
 type EntryEstimates = NonNullable<AuthorTokenEstimateContract["entries"]>;
@@ -283,6 +285,7 @@ export async function upsertStreamedAsset(
   mime: string,
   entryCount: number | undefined,
   copyTo: (key: string, options?: R2PutOptions) => Promise<void>,
+  coverCrop?: CoverCrop,
 ): Promise<UploadResult | null> {
   const worldbook =
     kind === "worldbook"
@@ -311,6 +314,7 @@ export async function upsertStreamedAsset(
     mime,
     entryCount,
     estimate,
+    coverCrop,
   );
 }
 
@@ -354,6 +358,7 @@ async function registerAsset(
   mime: string,
   entryCount?: number,
   estimate?: AuthorTokenEstimateContract | null,
+  coverCrop?: CoverCrop,
 ): Promise<UploadResult | null> {
   if (kind !== "cover" && (!Number.isInteger(entryCount) || (entryCount ?? 0) < 0)) {
     throw new Error("Validated entry count is required for content uploads");
@@ -403,6 +408,24 @@ async function registerAsset(
         )`)
         .bind(entryCount, ...estimateBinding, versionId, assetId, projectId, versionId, kind),
     );
+  } else if (coverCrop) {
+    // Only the winning If-Match write inserts this unique asset id. A stale upload cannot move the previous image.
+    statements.push(
+      db
+        .prepare(`UPDATE project_versions SET cover_position_x = ?, cover_position_y = ?, cover_zoom = ?
+        WHERE id = ? AND EXISTS (
+          SELECT 1 FROM assets WHERE id = ? AND project_id = ? AND version_id = ? AND kind = 'cover'
+        )`)
+        .bind(
+          coverCrop.coverPositionX,
+          coverCrop.coverPositionY,
+          coverCrop.coverZoom,
+          versionId,
+          assetId,
+          projectId,
+          versionId,
+        ),
+    );
   }
 
   statements.push(
@@ -423,6 +446,7 @@ async function registerAsset(
     r2Key,
     rowVersion: expectedVersion + 1,
     ...(estimate !== undefined ? { authorTokenEstimate: estimate } : {}),
+    ...(kind === "cover" && coverCrop ? { coverCrop } : {}),
   };
 }
 

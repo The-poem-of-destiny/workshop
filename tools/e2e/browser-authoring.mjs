@@ -130,6 +130,33 @@ async function checkImageReplacement(page, editor) {
     assert(await button.isDisabled(), `${id}: rejected replacement must not leave the previous image uploadable`);
     assert((await picker.getByText(/first\.png/).count()) === 0, `${id}: stale preview was removed`);
   }
+
+  const cover = editor.locator(".image-picker-cover");
+  const pick = async (name) => {
+    await cover.locator("input[type=file]").setInputFiles({ name, mimeType: "image/png", buffer: png });
+    await cover.getByText(name, { exact: false }).waitFor();
+  };
+  const zoom = cover.getByRole("slider");
+  await pick("current.png");
+  await zoom.press("End");
+  const originalZoom = await zoom.inputValue();
+  const [uploaded] = await Promise.all([
+    page.waitForResponse(
+      (res) => new URL(res.url()).pathname.endsWith("/files/cover") && res.request().method() === "PUT",
+    ),
+    cover.getByRole("button", { name: "上传封面" }).click(),
+  ]);
+  assert(
+    uploaded.ok() && (await uploaded.json()).coverCrop?.coverZoom === Number(originalZoom),
+    "upload saves its crop",
+  );
+  await cover.getByRole("button", { name: "取消选择" }).waitFor({ state: "hidden" });
+  await pick("replacement.png");
+  await zoom.press("Home");
+  assert((await zoom.inputValue()) !== originalZoom, "candidate has different framing");
+  await cover.getByRole("button", { name: "取消选择" }).click();
+  assert((await zoom.inputValue()) === originalZoom, "cancel restores the saved cover framing");
+  return Number(originalZoom);
 }
 
 async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
@@ -187,7 +214,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   const review = editor.getByRole("button", { name: "核对送审", exact: true });
   await editor.getByRole("button", { name: "选择内容文件", exact: true }).waitFor();
   assert((await review.count()) === 0, "an empty draft cannot start submission");
-  await checkImageReplacement(page, editor);
+  const savedZoom = await checkImageReplacement(page, editor);
   await editor.locator("#worldbook-file").setInputFiles({
     name: "e2e-book.json",
     mimeType: "application/json",
@@ -219,6 +246,10 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
     ),
     editor.getByRole("button", { name: "保存草稿资料", exact: true }).click(),
   ]);
+  assert(
+    syncSaveRes.request().postDataJSON().coverZoom === savedZoom,
+    "a later title save cannot persist a cancelled crop",
+  );
   assert(syncSaveRes.ok(), `e2e worldbook sync save ${syncSaveRes.status()}`);
   editor = page.getByRole("dialog", { name: "E2E 联动[新] · 编辑项目", exact: true });
   await editor

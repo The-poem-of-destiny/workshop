@@ -20,7 +20,7 @@ import { useDraftAssetSelection } from "./authoring/useDraftAssetSelection";
 import { useDraftCoverAndHistory } from "./authoring/useDraftCoverAndHistory";
 import { useDraftMetadataActions } from "./authoring/useDraftMetadataActions";
 import { useDraftSubmissionActions } from "./authoring/useDraftSubmissionActions";
-import { usePendingImage } from "./authoring/usePendingImage";
+import { usePendingCover } from "./authoring/usePendingImage";
 import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import { ProjectCollectionsField } from "./CollectionsManager";
 import {
@@ -85,7 +85,7 @@ export function ProjectEditor({
   const [galleryPending, setGalleryPending] = useState(false);
   const [submittedVersionId, setSubmittedVersionId] = useState<string | null>(null);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
-  const cover = usePendingImage();
+  const cover = usePendingCover();
   const clearCover = cover.clear;
   const resetIdentity = useRef<{ projectId: string; versionId: string | null } | null>(null);
   const localDeletion = useRef<string | null>(null);
@@ -118,7 +118,7 @@ export function ProjectEditor({
     removeRegex,
     removeStart,
   } = assets;
-  const { coverUrl, setCoverNonce, submissions, submissionError, setHistoryNonce } = useDraftCoverAndHistory(
+  const { coverUrl, acceptCover, submissions, submissionError, setHistoryNonce } = useDraftCoverAndHistory(
     entry.project.id,
     workingVersionId,
   );
@@ -284,7 +284,16 @@ export function ProjectEditor({
     cover,
     assets,
     check,
-    setCoverNonce,
+    onCoverUploaded: (file, crop, saved) => {
+      const fields = {
+        coverPositionX: String(crop.coverPositionX),
+        coverPositionY: String(crop.coverPositionY),
+        coverZoom: String(crop.coverZoom),
+      };
+      acceptCover(file);
+      setForm((current) => ({ ...current, ...fields }));
+      if (saved) setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), ...fields }));
+    },
     setHistoryNonce,
     setSubmittedVersionId,
     setConfirm,
@@ -309,9 +318,13 @@ export function ProjectEditor({
           ? { label: "开局设定", run: uploadStart }
           : null;
 
-  const posX = Number(form.coverPositionX) || 50;
-  const posY = Number(form.coverPositionY) || 50;
-  const zoom = Number(form.coverZoom) || 1;
+  const crop = cover.pending
+    ? cover.crop
+    : {
+        coverPositionX: Number(form.coverPositionX),
+        coverPositionY: Number(form.coverPositionY),
+        coverZoom: Number(form.coverZoom),
+      };
 
   return (
     <>
@@ -350,17 +363,21 @@ export function ProjectEditor({
             archived={archived}
             coverUrl={coverUrl}
             cover={cover}
-            posX={posX}
-            posY={posY}
-            zoom={zoom}
-            onCropChange={(next) =>
+            posX={crop.coverPositionX}
+            posY={crop.coverPositionY}
+            zoom={crop.coverZoom}
+            onCropChange={({ posX, posY, zoom }) => {
+              if (cover.pending) {
+                cover.setCrop({ coverPositionX: posX, coverPositionY: posY, coverZoom: zoom });
+                return;
+              }
               setForm((prev) => ({
                 ...prev,
-                coverPositionX: String(next.posX),
-                coverPositionY: String(next.posY),
-                coverZoom: String(next.zoom),
-              }))
-            }
+                coverPositionX: String(posX),
+                coverPositionY: String(posY),
+                coverZoom: String(zoom),
+              }));
+            }}
             onUploadCover={() => void uploadCover()}
             setBusy={setBusy}
             onRowVersionChange={setRowVersion}
