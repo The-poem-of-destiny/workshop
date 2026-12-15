@@ -15,6 +15,7 @@ import "../../styles/task-workspaces.css";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { CollectionsManager } from "./CollectionsManager";
 import { ProjectEditor } from "./ProjectEditor";
+import { projectCoverStyle } from "./projectCoverStyle";
 import { projectDate } from "./projectDate";
 import { metadataPayload, projectForm } from "./projectMetadata";
 
@@ -510,10 +511,7 @@ export function MyProjects({
                         loading="lazy"
                         decoding="async"
                         onError={() => setFailedCovers((prev) => ({ ...prev, [p.id]: true }))}
-                        style={{
-                          objectPosition: `${p.coverPositionX ?? 50}% ${p.coverPositionY ?? 50}%`,
-                          transform: `scale(${p.coverZoom ?? 1})`,
-                        }}
+                        style={projectCoverStyle(p)}
                       />
                     ) : (
                       <BookOpen />

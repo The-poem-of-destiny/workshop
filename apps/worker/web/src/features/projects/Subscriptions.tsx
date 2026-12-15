@@ -7,6 +7,7 @@ import { Input } from "../../components/ui/input";
 import { BatchResults } from "../installed/BatchResults";
 import type { BatchInstallTargetOptions, BatchOperationProgress, BatchOperationSummary } from "../installed/batchQueue";
 import type { HostWorldbooks } from "../installed/Installed";
+import { projectCoverStyle } from "./projectCoverStyle";
 import { projectDate } from "./projectDate";
 import "../../styles/workspaces.css";
 
@@ -509,7 +510,13 @@ export function Subscriptions({
                 onClick={(event) => onOpen(project, event.currentTarget)}
               >
                 {project.coverUrl ? (
-                  <img src={project.coverUrl} alt="" loading="lazy" decoding="async" />
+                  <img
+                    src={project.coverUrl}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    style={projectCoverStyle(project)}
+                  />
                 ) : (
                   <span className="subscription-cover-placeholder" aria-hidden="true">
                     <ImageIcon />

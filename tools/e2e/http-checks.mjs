@@ -102,6 +102,9 @@ async function checkPrimaryProjectLifecycle(ctx, state) {
         body: JSON.stringify({
           title: "E2E Project",
           description: "e2e",
+          coverPositionX: 0,
+          coverPositionY: 100,
+          coverZoom: 1.25,
           discordThreadUrl: "https://discord.com/channels/1417861565679669272/222222222222222222",
           projectType: "角色",
           includedTypes: ["世界与事件", "玩法机制"],
