@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
-import { type AuthorProject, type AuthorSubmission, api, formatUserError } from "../../../api";
+import { type AuthorProject, type AuthorSubmission, api, formatUserError, getSessionGeneration } from "../../../api";
 import { metadataPayload, type ProjectForm } from "../projectMetadata";
 import type { runLocalCheck } from "./checker";
 import { mergedRegexUpload } from "./preview";
@@ -18,6 +18,9 @@ interface DraftSubmissionOptions {
   workingVersionFrozen: boolean;
   dirty: boolean;
   metadataDirty: boolean;
+  worldbookEstimateDirty: boolean;
+  onWorldbookEstimate: (estimate: Exclude<AuthorProject["authorTokenEstimate"], undefined>) => void;
+  onEntryDeleted: (versionId: string) => void;
   cover: ReturnType<typeof usePendingImage>;
   assets: ReturnType<typeof useDraftAssetSelection>;
   check: ReturnType<typeof runLocalCheck>;
@@ -52,6 +55,7 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
   const { entry, workingVersionId, rowVersion, setRowVersion, busy, setBusy, workingVersionFrozen, dirty, cover } =
     options;
   const { assets, setWorkingVersionId, setCoverNonce, onRefresh, onNotice, onError } = options;
+  const { worldbookEstimateDirty, onWorldbookEstimate, onEntryDeleted } = options;
 
   async function runBusy(work: () => Promise<void>): Promise<void> {
     setBusy(true);
@@ -66,27 +70,52 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
 
   async function deleteSavedEntry(kind: "worldbook" | "regex" | "start", key: string): Promise<void> {
     if (!workingVersionId || busy || workingVersionFrozen || dirty) return;
+    const generation = assets.assetGeneration.current;
+    const session = getSessionGeneration();
+    const isCurrent = () => generation === assets.assetGeneration.current && session === getSessionGeneration();
     setBusy(true);
     try {
       const result = await api.deleteProjectEntry(entry.project.id, workingVersionId, rowVersion, kind, key);
-      setRowVersion(result.rowVersion);
-      setWorkingVersionId(result.versionId);
-      assets.reset();
-      onNotice("条目已从当前草稿移除；提交审核通过后生效。");
-      await onRefresh().catch((reason: unknown) => onError(`条目已移除，刷新失败：${formatUserError(reason)}`));
+      if (!isCurrent()) return;
+      const estimate = result.authorTokenEstimate;
+      // If an older Worker omits the estimate, do not pair stale metadata with the successor's write lock.
+      if (kind !== "worldbook" || estimate !== undefined) {
+        if (estimate !== undefined) onWorldbookEstimate(estimate);
+        setRowVersion(result.rowVersion);
+        setWorkingVersionId(result.versionId);
+        onEntryDeleted(result.versionId);
+        assets.reset();
+      }
+      const refreshGeneration = assets.assetGeneration.current;
+      onNotice(
+        estimate === undefined && kind === "worldbook"
+          ? "条目已移除。请刷新项目后继续编辑。"
+          : "条目已从当前草稿移除；提交审核通过后生效。",
+      );
+      await onRefresh().catch((reason: unknown) => {
+        if (refreshGeneration === assets.assetGeneration.current && session === getSessionGeneration()) {
+          onError(`条目已移除，刷新失败：${formatUserError(reason)}`);
+        }
+      });
     } finally {
-      setBusy(false);
+      if (session === getSessionGeneration()) setBusy(false);
     }
   }
 
   async function uploadWorldbook(): Promise<void> {
     if (!assets.worldbook || !workingVersionId || busy || workingVersionFrozen) return;
+    if (worldbookEstimateDirty && !window.confirm("上传后将以已保存的估算和新文件为准。确定放弃未保存的估算？")) {
+      return;
+    }
     const file = assets.worldbook.file;
     const version = assets.selectionVersion.current;
     await runBusy(async () => {
       const result = await api.uploadFile(entry.project.id, workingVersionId, rowVersion, "worldbook", file);
       setRowVersion(result.rowVersion);
-      if (version === assets.selectionVersion.current) assets.setWorldbookUploaded(true);
+      if (version === assets.selectionVersion.current) {
+        assets.setWorldbookUploaded(true);
+        if (result.authorTokenEstimate !== undefined) onWorldbookEstimate(result.authorTokenEstimate);
+      }
       assets.setSubmitNotice(null);
       onNotice("世界书已上传到当前草稿版本。");
       await onRefresh();

@@ -2,6 +2,7 @@ import { env, SELF } from "cloudflare:test";
 import {
   authoringProjectResponseSchema,
   authoringVersionResponseSchema,
+  deleteProjectEntryResponseSchema,
   type Session,
   uploadResponseSchema,
 } from "@workshop/contracts";
@@ -36,7 +37,7 @@ async function upsertAsset(
   projectId: string,
   versionId: string,
   expectedVersion: number,
-  kind: Parameters<typeof upsertStreamedAsset>[4],
+  kind: Parameters<typeof upsertStreamedAsset>[5],
   body: ArrayBuffer,
   mime: string,
   entryCount?: number,
@@ -45,6 +46,7 @@ async function upsertAsset(
   const sha256 = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   return upsertStreamedAsset(
     db,
+    r2,
     projectId,
     versionId,
     expectedVersion,
@@ -683,6 +685,133 @@ describe("authoring write paths", () => {
     expect(submittedRegex.status).toBe(201);
     await expect(submittedRegex.json()).resolves.toMatchObject({ status: "pending", checkStatus: "needs_human" });
   });
+
+  async function createEstimatedWorldbook(entries: object[], initial: object) {
+    const draft = authoringProjectResponseSchema.parse(
+      await (
+        await request("/", {
+          method: "POST",
+          body: JSON.stringify({ title: "Estimate continuity", projectType: "角色" }),
+        })
+      ).json(),
+    );
+    const path = `/${draft.project.id}`;
+    const upload = (versionId: string, rowVersion: number, entries: object[]) => {
+      const body = JSON.stringify({ entries });
+      return request(`${path}/versions/${versionId}/files/worldbook`, {
+        method: "PUT",
+        body,
+        headers: {
+          "content-type": "application/json",
+          "content-length": String(new TextEncoder().encode(body).byteLength),
+          "if-match": String(rowVersion),
+        },
+      });
+    };
+    const version = draft.workingVersionId;
+    const uploaded = uploadResponseSchema.parse(await (await upload(version, draft.rowVersion, entries)).json());
+    const saved = authoringVersionResponseSchema.parse(
+      await (
+        await request(path, {
+          method: "PATCH",
+          body: JSON.stringify({ authorTokenEstimate: initial }),
+          headers: { "if-match": String(uploaded.rowVersion) },
+        })
+      ).json(),
+    );
+    return { draft, path, version, upload, saved };
+  }
+
+  it("reconciles saved entry estimates with replacement and deletion without carrying a reused UID", async () => {
+    const range = (value: number) => ({ min: value, max: value });
+    const estimate = (constant: number, peak: number) => ({ constant: range(constant), peak: range(peak) });
+    const initial = {
+      schemaVersion: 1,
+      ...estimate(200, 350),
+      entries: { "uid:1": estimate(177, 300), "uid:2": estimate(23, 50) },
+    };
+    const first = { uid: 1, name: "Moon", content: "明月" };
+    const second = { uid: 2, name: "Harbor", content: "潮汐" };
+    const { draft, path, version, upload, saved } = await createEstimatedWorldbook([first, second], initial);
+    const reordered = uploadResponseSchema.parse(
+      await (await upload(version, saved.rowVersion, [{ content: "潮汐", name: "Harbor", uid: 2 }, first])).json(),
+    );
+    expect(reordered.authorTokenEstimate).toEqual(initial);
+    const changed = { ...first, content: "白帆" };
+    expect((await upload(version, saved.rowVersion, [changed, second])).status).toBe(412);
+    const replaced = uploadResponseSchema.parse(
+      await (await upload(version, reordered.rowVersion, [changed, second])).json(),
+    );
+    expect(replaced.authorTokenEstimate).toEqual({
+      schemaVersion: 1,
+      ...estimate(25, 52),
+      entries: { "uid:2": estimate(23, 50) },
+    });
+
+    const deleted = await request(`${path}/versions/${version}/entries/worldbook/uid%3A2`, {
+      method: "DELETE",
+      headers: { "if-match": String(replaced.rowVersion) },
+    });
+    expect(deleted.status).toBe(200);
+    const successor = deleteProjectEntryResponseSchema.parse(await deleted.json());
+    expect(successor.authorTokenEstimate).toBeNull();
+    const reused = uploadResponseSchema.parse(
+      await (await upload(successor.versionId, successor.rowVersion, [changed, { ...second, content: "落日" }])).json(),
+    );
+    expect(reused.authorTokenEstimate).toBeNull();
+    const current = await SELF.fetch("https://workshop.test/api/v1/me/projects", {
+      headers: { authorization: "Bearer author-token" },
+    });
+    expect((await current.json()) as unknown).toMatchObject({
+      items: [
+        {
+          project: { id: draft.project.id },
+          workingVersionId: successor.versionId,
+          authorTokenEstimate: null,
+        },
+      ],
+    });
+  });
+
+  it.each(["delete", "replace"])(
+    "handles identical unkeyed entries on %s without transferring estimates",
+    async (action) => {
+      const range = (value: number) => ({ min: value, max: value });
+      const first = { constant: range(30), peak: range(50) };
+      const second = { constant: range(130), peak: range(150) };
+      const initial = {
+        schemaVersion: 1,
+        constant: range(160),
+        peak: range(200),
+        entries: { "index:0": first, "index:1": second },
+      };
+      const same = { name: "Wind", content: "海风" };
+      const { path, version, upload, saved } = await createEstimatedWorldbook([same, same], initial);
+      const unchanged = uploadResponseSchema.parse(
+        await (await upload(version, saved.rowVersion, [same, same])).json(),
+      );
+      expect(unchanged.authorTokenEstimate).toEqual(initial);
+      if (action === "replace") {
+        const replaced = uploadResponseSchema.parse(await (await upload(version, unchanged.rowVersion, [same])).json());
+        expect(replaced.authorTokenEstimate).toBeNull();
+      } else {
+        const deleted = await request(`${path}/versions/${version}/entries/worldbook/index%3A0`, {
+          method: "DELETE",
+          headers: { "if-match": String(unchanged.rowVersion) },
+        });
+        expect(deleted.status).toBe(200);
+        const receipt = deleteProjectEntryResponseSchema.parse(await deleted.json());
+        expect(receipt.authorTokenEstimate).toEqual({ schemaVersion: 1, ...second, entries: { "index:0": second } });
+      }
+      const current = await SELF.fetch("https://workshop.test/api/v1/me/projects", {
+        headers: { authorization: "Bearer author-token" },
+      });
+      const { items } = await current.json<{ items: { authorTokenEstimate: unknown }[] }>();
+      expect(items[0]?.authorTokenEstimate).toEqual(
+        action === "delete" ? { schemaVersion: 1, ...second, entries: { "index:0": second } } : null,
+      );
+    },
+  );
 
   it("deletes literal percent keys without mistaking them for encoded worldbook keys", async () => {
     const created = await request("/", {

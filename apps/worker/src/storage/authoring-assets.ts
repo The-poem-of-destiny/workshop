@@ -1,13 +1,20 @@
-import type { Session } from "@workshop/contracts";
+import {
+  type AuthorTokenEstimateContract,
+  authorTokenEstimateSchema,
+  type DeleteProjectEntryResponse,
+  type Session,
+} from "@workshop/contracts";
 import {
   extractProjectEntries,
+  extractWorldbookEntryTokenSummaries,
   getProjectEntryKey,
+  mergeWorldbookEntryTokenEstimates,
   type ProjectEntryKind,
   removeStartPackEntry,
   validateProjectContentPresence,
 } from "@workshop/domain";
 import { z } from "zod";
-import { getWorkingVersion, versionValues } from "./authoring-model.js";
+import { getWorkingVersion, parseAuthorTokenEstimate, versionValues } from "./authoring-model.js";
 import { addVersion, assetKey, sha256Hex, type VersionAssetInput } from "./authoring-versions.js";
 
 export interface UploadResult {
@@ -17,6 +24,77 @@ export interface UploadResult {
   mime: string;
   r2Key: string;
   rowVersion: number;
+  authorTokenEstimate?: AuthorTokenEstimateContract | null;
+}
+
+type EntryEstimates = NonNullable<AuthorTokenEstimateContract["entries"]>;
+
+async function annotatedWorldbookFingerprints(raw: unknown, entries: EntryEstimates) {
+  const fingerprints = new Map<string, string | null>();
+  const indexed = Object.keys(entries).some((key) => key.startsWith("index:"));
+  const positions = new Map<string, string>();
+  const encoder = new TextEncoder();
+  for (const { entryKey, entry } of extractProjectEntries(raw, "worldbook")) {
+    const positional = indexed && entryKey.startsWith("index:");
+    if (!positional && !Object.hasOwn(entries, entryKey)) continue;
+    if (fingerprints.has(entryKey)) {
+      fingerprints.set(entryKey, null);
+      continue;
+    }
+    // JSON object property order is not part of the entry payload.
+    const canonical = JSON.stringify(entry, (_, value) =>
+      value && typeof value === "object" && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+        : value,
+    );
+    const hash = await sha256Hex(encoder.encode(canonical).buffer);
+    if (positional) {
+      // A replacement gives no evidence which of two identical unkeyed entries survived.
+      const earlier = positions.get(hash);
+      if (earlier) {
+        fingerprints.set(earlier, null);
+        fingerprints.set(entryKey, null);
+        continue;
+      }
+      positions.set(hash, entryKey);
+    }
+    fingerprints.set(entryKey, hash);
+  }
+  return fingerprints;
+}
+
+async function reconcileWorldbookEstimate(
+  entries: EntryEstimates,
+  before: Awaited<ReturnType<typeof annotatedWorldbookFingerprints>>,
+  next: unknown,
+): Promise<AuthorTokenEstimateContract | null> {
+  const after = await annotatedWorldbookFingerprints(next, entries);
+  const retained = Object.fromEntries(
+    Object.entries(entries).filter(([key]) => {
+      const previous = before.get(key);
+      return previous != null && previous === after.get(key);
+    }),
+  );
+  return mergedWorldbookEstimate(next, retained);
+}
+
+function mergedWorldbookEstimate(next: unknown, retained: EntryEstimates): AuthorTokenEstimateContract | null {
+  if (Object.keys(retained).length === 0) return null;
+  const { constant, peak } = mergeWorldbookEntryTokenEstimates(extractWorldbookEntryTokenSummaries(next), retained);
+  const merged = authorTokenEstimateSchema.safeParse({ schemaVersion: 1, constant, peak, entries: retained });
+  // The existing bounds can exclude a merged total, but must not erase valid individual annotations.
+  return merged.success ? merged.data : { schemaVersion: 1, entries: retained };
+}
+
+function estimateAfterDeletion(raw: unknown, removedKey: string, next: unknown, entries: EntryEstimates) {
+  // Unlike file replacement, removal preserves the exact order of the remaining occurrences.
+  const survivors = extractProjectEntries(raw, "worldbook").filter((row) => row.entryKey !== removedKey);
+  const annotations: EntryEstimates = {};
+  for (const [index, row] of survivors.entries()) {
+    const annotation = entries[row.entryKey];
+    if (annotation) annotations[getProjectEntryKey("worldbook", row.entry, index, row.objectKey)] = annotation;
+  }
+  return mergedWorldbookEstimate(next, annotations);
 }
 
 function removeSerializedEntry(
@@ -89,7 +167,7 @@ export async function deleteProjectEntry(
   kind: ProjectEntryKind,
   entryKey: string,
   expectedVersion: number,
-): Promise<{ rowVersion: number; versionId: string; entryCount: number } | null> {
+): Promise<DeleteProjectEntryResponse | null> {
   const current = await getWorkingVersion(db, projectId, session);
   if (!current || current.row_version !== expectedVersion || current.working_version_id !== versionId) return null;
   if (current.working_version_frozen || current.archived_at !== null) return null;
@@ -161,14 +239,28 @@ export async function deleteProjectEntry(
     assets.push({ kind, r2Key: contentKey, sha256, bytes: body.byteLength, mime: asset.mime });
   }
 
-  const revision = await addVersion(db, session, current, expectedVersion, versionValues(current, {}), {
+  const values = versionValues(current, {});
+  let authorTokenEstimate: DeleteProjectEntryResponse["authorTokenEstimate"];
+  if (kind === "worldbook") {
+    authorTokenEstimate = parseAuthorTokenEstimate(values.authorTokenEstimate);
+    if (authorTokenEstimate?.entries && Object.keys(authorTokenEstimate.entries).length > 0) {
+      const next: unknown = removed.entryCount > 0 ? JSON.parse(removed.text) : null;
+      authorTokenEstimate = estimateAfterDeletion(raw, entryKey, next, authorTokenEstimate.entries);
+      values.authorTokenEstimate = authorTokenEstimate ? JSON.stringify(authorTokenEstimate) : null;
+    }
+  }
+  const revision = await addVersion(db, session, current, expectedVersion, values, {
     versionId: nextVersionId,
     counts: nextCounts,
     assets,
   });
   // Failed CAS leaves an immutable orphan; never delete a key another version may share.
   if (!revision) return null;
-  return { ...revision, entryCount: removed.entryCount };
+  return {
+    ...revision,
+    entryCount: removed.entryCount,
+    ...(authorTokenEstimate === undefined ? {} : { authorTokenEstimate }),
+  };
 }
 
 interface RetainedAssetRow {
@@ -181,6 +273,7 @@ interface RetainedAssetRow {
 
 export async function upsertStreamedAsset(
   db: D1Database,
+  r2: R2Bucket,
   projectId: string,
   versionId: string,
   expectedVersion: number,
@@ -191,9 +284,62 @@ export async function upsertStreamedAsset(
   entryCount: number | undefined,
   copyTo: (key: string, options?: R2PutOptions) => Promise<void>,
 ): Promise<UploadResult | null> {
+  const worldbook =
+    kind === "worldbook"
+      ? await db
+          .prepare(`SELECT r.author_token_estimate, a.r2_key
+          FROM projects p JOIN project_versions r ON r.id = p.working_version_id
+          LEFT JOIN assets a ON a.version_id = r.id AND a.kind = 'worldbook'
+          WHERE p.id = ? AND p.row_version = ? AND r.id = ?`)
+          .bind(projectId, expectedVersion, versionId)
+          .first<{ author_token_estimate: string | null; r2_key: string | null }>()
+      : undefined;
+  if (worldbook === null) return null;
+
   const r2Key = assetKey(projectId, kind, sha256, mime);
   await copyTo(r2Key, { httpMetadata: { contentType: mime } });
-  return registerAsset(db, projectId, versionId, expectedVersion, kind, sha256, r2Key, bytes, mime, entryCount);
+  const estimate = worldbook ? await reconcileUploadedWorldbook(r2, worldbook, r2Key) : undefined;
+  return registerAsset(
+    db,
+    projectId,
+    versionId,
+    expectedVersion,
+    kind,
+    sha256,
+    r2Key,
+    bytes,
+    mime,
+    entryCount,
+    estimate,
+  );
+}
+
+async function reconcileUploadedWorldbook(
+  r2: R2Bucket,
+  previous: { author_token_estimate: string | null; r2_key: string | null },
+  key: string,
+): Promise<AuthorTokenEstimateContract | null> {
+  const estimate = parseAuthorTokenEstimate(previous.author_token_estimate);
+  if (!estimate?.entries || Object.keys(estimate.entries).length === 0 || previous.r2_key === key) return estimate;
+  // Finish reading and fingerprinting the previous book before loading the new one.
+  const before = await readWorldbookFingerprints(r2, previous.r2_key, estimate.entries);
+  if (!before) return null;
+  const nextObject = await r2.get(key);
+  if (!nextObject) throw new Error("Validated worldbook upload was not stored");
+  return reconcileWorldbookEstimate(estimate.entries, before, await nextObject.json());
+}
+
+async function readWorldbookFingerprints(r2: R2Bucket, key: string | null, entries: EntryEstimates) {
+  const book = key ? await r2.get(key) : null;
+  if (!book) return null;
+  let raw: unknown;
+  try {
+    raw = await book.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+  return annotatedWorldbookFingerprints(raw, entries);
 }
 
 async function registerAsset(
@@ -207,6 +353,7 @@ async function registerAsset(
   bytes: number,
   mime: string,
   entryCount?: number,
+  estimate?: AuthorTokenEstimateContract | null,
 ): Promise<UploadResult | null> {
   if (kind !== "cover" && (!Number.isInteger(entryCount) || (entryCount ?? 0) < 0)) {
     throw new Error("Validated entry count is required for content uploads");
@@ -246,13 +393,15 @@ async function registerAsset(
 
   if (kind !== "cover") {
     const column = kind === "worldbook" ? "worldbook_count" : kind === "regex" ? "regex_count" : "start_count";
+    const setEstimate = estimate === undefined ? "" : ", author_token_estimate = ?";
+    const estimateBinding = estimate === undefined ? [] : [estimate === null ? null : JSON.stringify(estimate)];
     statements.push(
       db
-        .prepare(`UPDATE project_versions SET ${column} = ?
+        .prepare(`UPDATE project_versions SET ${column} = ?${setEstimate}
         WHERE id = ? AND EXISTS (
           SELECT 1 FROM assets WHERE id = ? AND project_id = ? AND version_id = ? AND kind = ?
         )`)
-        .bind(entryCount, versionId, assetId, projectId, versionId, kind),
+        .bind(entryCount, ...estimateBinding, versionId, assetId, projectId, versionId, kind),
     );
   }
 
@@ -266,7 +415,15 @@ async function registerAsset(
   );
   const results = await db.batch(statements);
   if ((results.at(-1)?.meta.changes ?? 0) === 0) return null;
-  return { kind, sha256, bytes, mime, r2Key, rowVersion: expectedVersion + 1 };
+  return {
+    kind,
+    sha256,
+    bytes,
+    mime,
+    r2Key,
+    rowVersion: expectedVersion + 1,
+    ...(estimate !== undefined ? { authorTokenEstimate: estimate } : {}),
+  };
 }
 
 export async function getVersionAsset(

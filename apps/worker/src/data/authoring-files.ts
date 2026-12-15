@@ -110,6 +110,7 @@ async function persistNormalizedContent(
   try {
     return await upsertStreamedAsset(
       env.DB,
+      env.R2,
       projectId,
       revisionId,
       version,
@@ -213,6 +214,7 @@ async function stageValidatedContentUpload(
     if (!validation.valid) return errorResponse("bad_request", validation.error);
     return await upsertStreamedAsset(
       env.DB,
+      env.R2,
       projectId,
       revisionId,
       expectedVersion,
@@ -260,6 +262,7 @@ async function stageCoverUpload(
       return errorResponse("payload_too_large", "封面尺寸不能超过 4096×4096");
     return await upsertStreamedAsset(
       env.DB,
+      env.R2,
       projectId,
       revisionId,
       expectedVersion,

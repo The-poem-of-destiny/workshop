@@ -241,6 +241,22 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
     .waitFor({ state: "visible" });
 
   await screenshot(page, "taxonomy-authoring");
+
+  // A staged file can reuse an existing UID, but metadata saves still target the saved book.
+  const normal = editor.getByRole("textbox", { name: /测试世界书条目 常态下限或单值$/ });
+  await normal.fill("23");
+  const buffer = Buffer.from(JSON.stringify({ entries: [{ uid: 1, comment: "替换条目", content: "另一段正文" }] }));
+  await editor.locator("#worldbook-file").setInputFiles({ name: "other.json", mimeType: "application/json", buffer });
+  const cancel = editor.getByRole("button", { name: "清除 other.json" });
+  await cancel.waitFor();
+  assert(
+    (await editor.getByRole("textbox", { name: /常态下限或单值/ }).count()) === 0,
+    "no editable estimates for an unuploaded book",
+  );
+  await cancel.click();
+  assert((await normal.inputValue()) === "23", "cancelling replacement preserves the draft annotation");
+  await normal.fill("");
+
   await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
   await editor.waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "我的订阅", exact: true }).click();

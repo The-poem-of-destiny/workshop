@@ -5,6 +5,7 @@ import { hasMetadataLengthError, metadataPayload, type ProjectForm, tokenEstimat
 export function useDraftMetadataActions({
   entry,
   form,
+  previousEstimate,
   workingVersionId,
   busy,
   workingVersionFrozen,
@@ -18,6 +19,7 @@ export function useDraftMetadataActions({
 }: {
   entry: AuthorProject;
   form: ProjectForm;
+  previousEstimate: AuthorProject["authorTokenEstimate"];
   workingVersionId: string | null;
   busy: boolean;
   workingVersionFrozen: boolean;
@@ -35,9 +37,9 @@ export function useDraftMetadataActions({
       onError("请选择主要分类后再保存。");
       return;
     }
-    if (hasMetadataLengthError(form, entry.authorTokenEstimate)) {
+    if (hasMetadataLengthError(form, previousEstimate)) {
       onError(
-        tokenEstimateError(form.authorTokenEstimate, entry.authorTokenEstimate) ??
+        tokenEstimateError(form.authorTokenEstimate, previousEstimate) ??
           "卡片简介或更新日志超出字数限制，请精简后再保存。",
       );
       return;

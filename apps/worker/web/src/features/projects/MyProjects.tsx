@@ -642,6 +642,7 @@ export function MyProjects({
               </div>
             </header>
             <ProjectEditor
+              key={selected.project.id}
               canAuthor={canAuthor}
               communityInviteUrl={communityInviteUrl}
               entry={selected}

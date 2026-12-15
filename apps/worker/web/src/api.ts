@@ -19,6 +19,7 @@ import type {
   AuthorSubmissionListResponse,
   CollectionListResponse,
   CollectionSummary,
+  DeleteProjectEntryResponse,
   DiscoveryResponse,
   ExperienceNote,
   ExperienceNotesResponse,
@@ -326,7 +327,7 @@ export const api = {
     kind: "worldbook" | "regex" | "start",
     entryKey: string,
   ) =>
-    requestJson<{ rowVersion: number; versionId: string; entryCount: number }>(
+    requestJson<DeleteProjectEntryResponse>(
       `/api/v1/projects/${encode(id)}/versions/${encode(versionId)}/entries/${kind}/${encode(entryKey)}`,
       { method: "DELETE", headers: { "if-match": String(rowVersion) } },
     ),

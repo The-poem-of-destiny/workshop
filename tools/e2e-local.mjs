@@ -16,6 +16,7 @@ import {
   runWithdrawAndDeleteCheck,
 } from "./e2e/browser-authoring.mjs";
 import { runBrowserPublicChecks } from "./e2e/browser-public.mjs";
+import { runWorldbookEstimateReceiptCheck } from "./e2e/browser-worldbook-estimate.mjs";
 import { chromiumExecutable, createHarness } from "./e2e/harness.mjs";
 import { runHttpChecks } from "./e2e/http-checks.mjs";
 
@@ -31,6 +32,7 @@ async function main() {
       await harness.runWithBrowser(executablePath, async (browserCtx) => {
         await runBrowserPublicChecks(browserCtx, state);
         await runAuthoringDraftCheck(browserCtx);
+        await runWorldbookEstimateReceiptCheck(browserCtx);
         await runAdminReviewChecks(browserCtx, state);
         await runAuthorReviseRejectedCheck(browserCtx, state);
         await runPolicyGateCheck(browserCtx);

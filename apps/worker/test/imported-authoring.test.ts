@@ -128,6 +128,7 @@ describe("imported publication authoring", () => {
     await expect(
       upsertStreamedAsset(
         bindings.DB,
+        bindings.R2,
         projectId,
         publishedId,
         1,

@@ -169,7 +169,7 @@ URL=$(jq -r '.files[0].url // empty' /tmp/workshop-downloads.json)
 | DELETE `/:id/gallery/:slot` | If-Match；删除图片并返回结果。 |
 | GET `/:id/versions/:versionId/files/:kind` | 返回原始文件；kind 为 `worldbook`、`regex`、`start`、`cover`。 |
 | PUT `/:id/versions/:versionId/files/:kind` | If-Match、原始文件字节；返回 `uploadResponseSchema`；无效内容 400，非工作版本或已冻结版本 404，前置查询后发生编辑状态竞态可返回 409。 |
-| DELETE `/:id/versions/:versionId/entries/:kind/:entryKey` | If-Match，kind 为 `worldbook`、`regex` 或 `start`，entryKey URL 编码；成功返回结果，不能从该版本删除时 409。 |
+| DELETE `/:id/versions/:versionId/entries/:kind/:entryKey` | If-Match，kind 为 `worldbook`、`regex` 或 `start`，entryKey URL 编码；成功返回 `versionId`、`rowVersion` 和 `entryCount`，删除世界书条目时另返更新后 `authorTokenEstimate`（为 `null` 则该版本没有手填估算）。缺少字段代表旧响应，不能据此清空或重写估算。不能从该版本删除时 409。 |
 | POST `/:id/versions/:versionId/submit` | If-Match、`submitProjectSchema` JSON；201 返回 submissionId、status、checkStatus、rowVersion。仅工作版本可提交，冻结或状态冲突 409；验证服务不可用 500。 |
 | GET `/:id/versions/:versionId/change-evidence` | 作者会话、当前工作版本；返回当前／上一发布版不可变条目目录与 manifestHash，任一目录缺失或无上一版 404，不回退读取完整内容。 |
 | POST `/:id/submissions/:submissionId/withdraw` | If-Match；返回结果，已处理或状态变化 409。 |
