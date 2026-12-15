@@ -177,6 +177,7 @@ export function WorkshopCatalogue({
     layout,
     setLayout,
     listLoading,
+    refreshingPublications,
     loadingMore,
     loadMoreError,
     loadedQuery,
@@ -465,7 +466,7 @@ export function WorkshopCatalogue({
 
       <div
         className={`grid catalogue-grid${layout === "list" ? " catalogue-list" : ""}`}
-        aria-busy={listLoading}
+        aria-busy={listLoading || refreshingPublications}
         onFocusCapture={revealCardFocus}
       >
         {listLoading ? (
@@ -526,7 +527,7 @@ export function WorkshopCatalogue({
         loadedCount={projects.length}
         total={total}
         nextCursor={nextCursor}
-        loadingMore={loadingMore}
+        loadingMore={loadingMore || refreshingPublications}
         loadMoreError={loadMoreError}
         onLoadMore={loadMore}
       />
