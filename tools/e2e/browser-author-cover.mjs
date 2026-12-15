@@ -110,7 +110,7 @@ async function checkUncertainCover(page, editor, row, cover, zoom, pick) {
       "if-match": headers["if-match"],
     },
   });
-  assert(committed.ok(), "the original upload eventually commits");
+  assert(committed.ok, `the original upload eventually commits (HTTP ${committed.status})`);
   await row.click();
   await editor.waitFor();
   assert(Number(await zoom.inputValue()) === newZoom, "opening the draft re-reads the late committed crop");
