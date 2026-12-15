@@ -21,16 +21,57 @@ import {
 import { entryKey, regexEntries, worldbookEntries } from "./lib.js";
 import { indexProject, isIndex, readIndex, updateIndex, writeEntry } from "./workshop-yaml.js";
 
-function incomingWorldbook(intent: InstallIntent, stamp: (key: string) => Row) {
+const COMPAT_DLC_ENTRY = /^\[工坊\]\[DLC\]\[([^!><[\]]+)\]\[([^!><[\]][^\]]*)\](.*)$/;
+const RAW_EVENT_CATEGORY = /^(?:(?:\[工坊\]|\[WS\])\s*)*\[DLC\]\s*(?:(?:\[工坊\]|\[WS\])\s*)*\[事件\]/;
+
+export interface InstallPlanOptions {
+  compatibilityMode?: boolean;
+}
+
+export function formatCompatibilityWorldbookEntryName(
+  entryOrRaw: string | Record<string, unknown>,
+  context?: { projectType?: string | null; projectTitle?: string | null },
+): string {
+  const raw =
+    typeof entryOrRaw === "string"
+      ? entryOrRaw.trim()
+      : typeof entryOrRaw.comment === "string" && entryOrRaw.comment.trim()
+        ? entryOrRaw.comment.trim()
+        : typeof entryOrRaw.name === "string"
+          ? entryOrRaw.name.trim()
+          : "";
+  const formatted = formatWorldbookEntryName(entryOrRaw, context);
+  if (formatted === "[工坊]创意工坊项目注册表" || formatted === "[WS]创意工坊项目注册表") {
+    return "[WS]创意工坊项目注册表";
+  }
+  const match = COMPAT_DLC_ENTRY.exec(formatted);
+  if (match) {
+    const category = match[1]!;
+    const group = match[2]!;
+    const tail = match[3] ?? "";
+    const compatCategory =
+      category === "角色" ? "角色" : category === "世界与事件" && RAW_EVENT_CATEGORY.test(raw) ? "事件" : "扩展";
+    return `[WS][DLC][${compatCategory}][${group}]${tail}`;
+  }
+  if (formatted.startsWith("[工坊]")) {
+    return `[WS]${formatted.slice("[工坊]".length)}`;
+  }
+  return formatted;
+}
+
+function incomingWorldbook(intent: InstallIntent, stamp: (key: string) => Row, compatibilityMode: boolean) {
   const book: Row[] = worldbookEntries(intent.files!.worldbook ? JSON.parse(intent.files!.worldbook) : null).map(
     (row, index) => {
       if (!isRow(row)) throw new Error("世界书条目字段格式错误");
       const item = copy(row);
       delete item.uid;
-      const formattedName = formatWorldbookEntryName(item, {
+      const formatContext = {
         projectType: intent.project?.projectType,
         projectTitle: intent.project?.title,
-      });
+      };
+      const formattedName = compatibilityMode
+        ? formatCompatibilityWorldbookEntryName(item, formatContext)
+        : formatWorldbookEntryName(item, formatContext);
       item.name = formattedName;
       if ("comment" in item) item.comment = formattedName;
       if (typeof item.content === "string" && item.content.includes("poem-workshop-meta:")) {
@@ -75,8 +116,11 @@ function incomingRegex(host: InstallHost, intent: InstallIntent) {
   return regex;
 }
 
-function incomingStart(intent: InstallIntent): StartContentPack | null {
+function incomingStart(intent: InstallIntent, compatibilityMode: boolean): StartContentPack | null {
   if (!intent.files?.start) return null;
+  if (compatibilityMode) {
+    throw new Error("当前角色卡兼容版本不支持开局设定包，请升级至 v4.4 及以上版本角色卡后安装");
+  }
   const raw: unknown = JSON.parse(intent.files.start);
   const normalized = normalizeStartContentPack(raw, intent.project!.id);
   if (normalized.openings.length + normalized.contents.length === 0) {
@@ -85,7 +129,13 @@ function incomingStart(intent: InstallIntent): StartContentPack | null {
   return normalized;
 }
 
-function incoming(host: InstallHost, intent: InstallIntent, old: Group | null | undefined, instanceId: string) {
+function incoming(
+  host: InstallHost,
+  intent: InstallIntent,
+  old: Group | null | undefined,
+  instanceId: string,
+  compatibilityMode: boolean,
+) {
   const project = intent.project;
   let book: Row[] = [];
   let regex: Row[] = [];
@@ -102,9 +152,9 @@ function incoming(host: InstallHost, intent: InstallIntent, old: Group | null | 
     start = copy(old!.start ?? null);
   }
   if (["install", "update"].includes(intent.action)) {
-    book = incomingWorldbook(intent, stamp);
+    book = incomingWorldbook(intent, stamp, compatibilityMode);
     regex = incomingRegex(host, intent);
-    start = incomingStart(intent);
+    start = incomingStart(intent, compatibilityMode);
   }
   book = book.map((row) => projectWorldbook(row));
   regex = regex.map((row) => projectRegex(row));
@@ -371,7 +421,9 @@ export async function preparePlan(
   host: InstallHost,
   intent: InstallIntent,
   extraWorldbooks: readonly string[] = [],
+  options: InstallPlanOptions = {},
 ): Promise<Plan> {
+  const compatibilityMode = Boolean(options.compatibilityMode);
   const scopeWorldbooks = scopeWorldbooksForIntent(host, intent, extraWorldbooks);
   const snapshot = await capture(host, scopeWorldbooks);
   const found = discover(snapshot);
@@ -380,7 +432,7 @@ export async function preparePlan(
   const instanceId = old?.instance.instanceId ?? host.uuid();
   const target = resolveTarget(intent, snapshot, old);
   validateTarget(intent, snapshot, found, old, target);
-  let { book, regex, start } = incoming(host, intent, old, instanceId);
+  let { book, regex, start } = incoming(host, intent, old, instanceId, compatibilityMode);
   const bookKeys = book.map((row) => identity(row)?.key);
   if (bookKeys.some((key) => !key)) throw new Error("世界书条目缺少有效身份");
   if (new Set(bookKeys).size !== book.length) throw new Error("世界书条目身份重复");

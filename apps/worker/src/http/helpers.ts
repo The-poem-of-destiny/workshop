@@ -63,6 +63,7 @@ export function isReadOnlyRequest(method: string, pathname: string): boolean {
     case "/api/v1/me/recommendations":
     case "/client/stable/index.js":
     case "/client/staging/index.js":
+    case "/client/compatibility/index.js":
       return true;
   }
 

@@ -43,7 +43,7 @@ const yamlBlocks = (row) =>
     })
     .filter((value) => value && typeof value === "object");
 const namespace = (row, key) => yamlBlocks(row).find((value) => Object.hasOwn(value, key))?.[key];
-function harness() {
+function harness(options) {
   const state = {
     books: { A: [], B: [] },
     regex: [],
@@ -59,54 +59,57 @@ function harness() {
     beforeRead: null,
   };
   let n = 0;
-  const manager = createInstallManager({
-    character: () => state.character,
-    names: () => Object.keys(state.books),
-    bindings: () => clone(state.bindings),
-    async book(name) {
-      await state.beforeRead?.(name);
-      if (state.fail === name) throw new Error("read failed");
-      return clone(state.books[name].map(persistBook));
+  const manager = createInstallManager(
+    {
+      character: () => state.character,
+      names: () => Object.keys(state.books),
+      bindings: () => clone(state.bindings),
+      async book(name) {
+        await state.beforeRead?.(name);
+        if (state.fail === name) throw new Error("read failed");
+        return clone(state.books[name].map(persistBook));
+      },
+      regex: () => clone(state.regex.map(persistRegex)),
+      packs: () => clone(state.packs),
+      records: () => clone(state.records),
+      uuid: () => `id-${++n}`,
+      async updateBook(name, update) {
+        state.beforeUpdate?.();
+        const next = update(clone(state.books[name].map(persistBook)));
+        state.writes++;
+        state.books[name] = clone(next.map(persistBook));
+      },
+      async updateRegex(update) {
+        state.characterWrites++;
+        const next = update(clone(state.regex.map(persistRegex)));
+        state.writes++;
+        state.regex = clone(next.map(persistRegex));
+      },
+      async updatePack(kind, update) {
+        state.characterWrites++;
+        state.beforeUpdate?.();
+        const next = update(clone(state.packs[kind] ?? null));
+        state.writes++;
+        state.packs[kind] = clone(next);
+      },
+      async createBook(name) {
+        state.writes++;
+        state.books[name] = [];
+      },
+      async bind(name) {
+        if (state.bindOverride) return state.bindOverride(name);
+        state.writes++;
+        state.bindings.additional.push(name);
+      },
+      async saveRecords(records) {
+        if (state.failFinalSave && Object.values(records).some((record) => !record.pending))
+          throw new Error("save interrupted");
+        state.writes++;
+        state.records = clone(records);
+      },
     },
-    regex: () => clone(state.regex.map(persistRegex)),
-    packs: () => clone(state.packs),
-    records: () => clone(state.records),
-    uuid: () => `id-${++n}`,
-    async updateBook(name, update) {
-      state.beforeUpdate?.();
-      const next = update(clone(state.books[name].map(persistBook)));
-      state.writes++;
-      state.books[name] = clone(next.map(persistBook));
-    },
-    async updateRegex(update) {
-      state.characterWrites++;
-      const next = update(clone(state.regex.map(persistRegex)));
-      state.writes++;
-      state.regex = clone(next.map(persistRegex));
-    },
-    async updatePack(kind, update) {
-      state.characterWrites++;
-      state.beforeUpdate?.();
-      const next = update(clone(state.packs[kind] ?? null));
-      state.writes++;
-      state.packs[kind] = clone(next);
-    },
-    async createBook(name) {
-      state.writes++;
-      state.books[name] = [];
-    },
-    async bind(name) {
-      if (state.bindOverride) return state.bindOverride(name);
-      state.writes++;
-      state.bindings.additional.push(name);
-    },
-    async saveRecords(records) {
-      if (state.failFinalSave && Object.values(records).some((record) => !record.pending))
-        throw new Error("save interrupted");
-      state.writes++;
-      state.records = clone(records);
-    },
-  });
+    options,
+  );
   return { state, manager };
 }
 const files = (text) => ({
@@ -1491,4 +1494,44 @@ test("preview and confirm only scan involved worldbooks instead of all unrelated
   const installed = result.scan.instances.find((i) => i.projectId === "scoped-proj");
   assert.equal(installed?.source, "native");
   assert.equal(installed?.state, "clean");
+});
+
+test("compatibility mode formats worldbook entries for v4.3 cards and blocks start packs", async () => {
+  const h = harness({ compatibilityMode: true });
+  const worldbook = JSON.stringify({
+    entries: [
+      { uid: 1, comment: "[DLC][角色][艾莉]基础", content: "c1" },
+      { uid: 2, comment: "[DLC][事件][血月]触发", content: "c2" },
+      { uid: 3, comment: "[DLC][世界与事件][北方王国]地理", content: "c3" },
+      { uid: 4, comment: "[DLC][玩法机制][钓鱼]规则", content: "c4" },
+      { uid: 5, comment: "[命定系统]奥瑞利亚核心", content: "c5" },
+    ],
+  });
+  const preview = await h.manager.preview({
+    action: "install",
+    project: { id: "compat-proj", version: "1", title: "兼容合集", projectType: "世界与事件" },
+    files: { worldbook },
+    targetWorldbook: "A",
+  });
+  const result = await h.manager.confirm(preview.previewId);
+  const names = entries(h.state.books.A).map((row) => row.name);
+  assert.deepEqual(names, [
+    "[WS][DLC][角色][艾莉]基础",
+    "[WS][DLC][事件][血月]触发",
+    "[WS][DLC][扩展][北方王国]地理",
+    "[WS][DLC][扩展][钓鱼]规则",
+    "[WS][命定系统]奥瑞利亚核心",
+  ]);
+  const installed = result.scan.instances.find((i) => i.projectId === "compat-proj");
+  assert.equal(installed?.state, "clean");
+
+  await assert.rejects(
+    () =>
+      h.manager.preview({
+        action: "install",
+        project: { id: "compat-start", version: "1", title: "开局包", projectType: "开局设定" },
+        files: { start: startPackJson("compat-start-v1", "开局") },
+      }),
+    /不支持开局设定包/,
+  );
 });

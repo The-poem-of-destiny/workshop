@@ -179,7 +179,7 @@ async function getClientChannels(db: D1Database): Promise<ClientChannels> {
 }
 
 export async function getClientChannel(db: D1Database, channel: string): Promise<ClientChannel | null> {
-  if (channel !== "stable" && channel !== "staging") return null;
+  if (channel !== "stable" && channel !== "staging" && channel !== "compatibility") return null;
   const channels = await getClientChannels(db);
   return Object.hasOwn(channels, channel) ? (channels[channel] ?? null) : null;
 }

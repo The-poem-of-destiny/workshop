@@ -17,7 +17,7 @@ clientApiRoutes.use("*", async (c, next) => {
 
 clientApiRoutes.get("/version", async (c) => {
   const channel = c.req.query("channel") ?? "stable";
-  if (channel !== "stable" && channel !== "staging") {
+  if (channel !== "stable" && channel !== "staging" && channel !== "compatibility") {
     return jsonError(c, "not_found", "Client channel not found");
   }
   const current = await dataClient(c.executionCtx).distributionClientChannel(channel);
@@ -28,7 +28,7 @@ clientApiRoutes.get("/version", async (c) => {
 
 clientApiRoutes.get("/compatibility", async (c) => {
   const channel = c.req.query("channel") ?? "stable";
-  if (channel !== "stable" && channel !== "staging") {
+  if (channel !== "stable" && channel !== "staging" && channel !== "compatibility") {
     return jsonError(c, "not_found", "Client channel not found");
   }
   const result = await dataClient(c.executionCtx).distributionClientCompatibility(
