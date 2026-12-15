@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { DiscoveryResponse, ProjectSummary } from "../../api";
 import { plainMarkdownExcerpt } from "../../lib/markdown";
 import type { HomeLoadState } from "../../shell/useWorkshopHome";
+import { projectCoverStyle } from "./projectCoverStyle";
 import { projectDate } from "./projectDate";
 import "../../styles/discovery.css";
 
@@ -91,10 +92,7 @@ function Cover({ project }: { project: ProjectSummary }) {
           loading="lazy"
           decoding="async"
           onError={() => setFailedUrl(project.coverUrl)}
-          style={{
-            objectPosition: `${project.coverPositionX ?? 50}% ${project.coverPositionY ?? 50}%`,
-            transform: `scale(${project.coverZoom ?? 1})`,
-          }}
+          style={projectCoverStyle(project)}
         />
       ) : (
         <BookOpen aria-hidden="true" />

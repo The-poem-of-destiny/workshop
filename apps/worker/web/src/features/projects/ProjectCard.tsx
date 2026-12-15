@@ -28,6 +28,7 @@ import { plainMarkdownExcerpt } from "../../lib/markdown";
 
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import type { InstallState } from "./ProjectDetail";
+import { projectCoverStyle } from "./projectCoverStyle";
 import { projectDate } from "./projectDate";
 import { ProjectTypeIcon } from "./projectTypeIcons";
 
@@ -600,10 +601,7 @@ export const ProjectCard = memo(function ProjectCard({
                 loading="lazy"
                 decoding="async"
                 onError={() => setFailedCoverUrl(project.coverUrl)}
-                style={{
-                  objectPosition: `${project.coverPositionX}% ${project.coverPositionY}%`,
-                  transform: `scale(${project.coverZoom})`,
-                }}
+                style={projectCoverStyle(project)}
               />
             ) : (
               <span className="cover-placeholder-emblem" aria-hidden="true">
