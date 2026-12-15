@@ -1,6 +1,11 @@
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatUserError, type MeResponse, type ProjectSummary } from "../../api";
-import { createInstallBridge, type InstallBridge, type InstallCompletion } from "../../lib/install-bridge";
+import {
+  createInstallBridge,
+  type InstallBridge,
+  type InstallCompletion,
+  parseHostOrigin,
+} from "../../lib/install-bridge";
 import type { InstallState } from "../projects/ProjectDetail";
 import {
   createHostContextTracker,
@@ -19,19 +24,10 @@ const HANDSHAKE_TIMEOUT_ERROR = "连接 SillyTavern 超时，请确认酒馆内�
 const HOST_ORIGIN_STORAGE_KEY = "cw_embed_host_origin";
 
 type Feedback = { setError: (message: string | null) => void; setNotice: Dispatch<SetStateAction<string | null>> };
-function parseHttpOrigin(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  try {
-    const url = new URL(raw);
-    return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
-  } catch {
-    return null;
-  }
-}
 
 function readStoredHostOrigin(): string | null {
   try {
-    return parseHttpOrigin(sessionStorage.getItem(HOST_ORIGIN_STORAGE_KEY));
+    return parseHostOrigin(sessionStorage.getItem(HOST_ORIGIN_STORAGE_KEY));
   } catch {
     return null;
   }
@@ -46,12 +42,12 @@ function writeStoredHostOrigin(origin: string): void {
 }
 
 function resolveHostOrigin(): string | null {
-  const fromQuery = parseHttpOrigin(new URLSearchParams(location.search).get("hostOrigin"));
+  const fromQuery = parseHostOrigin(new URLSearchParams(location.search).get("hostOrigin"));
   if (fromQuery) {
     writeStoredHostOrigin(fromQuery);
     return fromQuery;
   }
-  const fromReferrer = parseHttpOrigin(document.referrer);
+  const fromReferrer = parseHostOrigin(document.referrer);
   const fromStorage = readStoredHostOrigin();
   if (fromReferrer && (fromReferrer !== location.origin || !fromStorage)) {
     writeStoredHostOrigin(fromReferrer);

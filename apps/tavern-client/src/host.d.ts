@@ -22,6 +22,12 @@ interface WorkshopJQuery {
 
 interface Window {
   $?: WorkshopJQuery;
+  __TAURI__?: {
+    core?: {
+      invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+    };
+  };
+  __TAURITAVERN_MOBILE_WINDOW_OPEN_COMPAT__?: boolean;
 }
 
 declare const $: WorkshopJQuery | undefined;

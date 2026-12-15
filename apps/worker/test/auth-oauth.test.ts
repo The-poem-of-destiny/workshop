@@ -191,8 +191,8 @@ describe("OAuth flows", () => {
     const created = await createFlow({ mode: "device" });
     const flow = (await created.json()) as { id: string; state: string; deviceCode: string; expiresAt: string };
     const ttlMs = Date.parse(flow.expiresAt) - Date.now();
-    expect(ttlMs).toBeGreaterThan(60_000);
-    expect(ttlMs).toBeLessThanOrEqual(2 * 60 * 1000 + 5_000);
+    expect(ttlMs).toBeGreaterThan(2 * 60 * 1000);
+    expect(ttlMs).toBeLessThanOrEqual(3 * 60 * 1000 + 5_000);
     const withoutCookie = await request(
       `/api/v1/auth/callback?state=${encodeURIComponent(flow.state)}&code=code`,
       undefined,

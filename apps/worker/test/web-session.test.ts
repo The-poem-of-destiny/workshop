@@ -5,7 +5,12 @@ import {
   installBlockReason,
   mergeInstallationScan,
 } from "../web/src/features/installed/hostConnectionStatus";
-import { createInstallBridge, InstallNotStartedError, UncertainInstallError } from "../web/src/lib/install-bridge";
+import {
+  createInstallBridge,
+  InstallNotStartedError,
+  parseHostOrigin,
+  UncertainInstallError,
+} from "../web/src/lib/install-bridge";
 
 const EMPTY_SCAN = {
   instances: [],
@@ -391,5 +396,99 @@ describe("mergeInstallationScan", () => {
     });
     expect(afterUninstallB.scope.worldbooks).toEqual(["BookA", "BookB", "BookC"]);
     expect(afterUninstallB.instances.map((i) => i.instanceId)).toEqual(["inst-a", "inst-c"]);
+  });
+});
+
+describe("tauri://localhost origin and cw:open-external-url bridge", () => {
+  it("accepts exact tauri://localhost while rejecting wildcard, null, and non-http(s) origins", () => {
+    expect(parseHostOrigin("tauri://localhost")).toBe("tauri://localhost");
+    expect(parseHostOrigin("https://tavern.example/path")).toBe("https://tavern.example");
+    expect(parseHostOrigin("http://127.0.0.1:8000")).toBe("http://127.0.0.1:8000");
+
+    for (const bad of ["*", "null", "tauri://other", "tauri://localhost/", "file:///tmp", "javascript:alert(1)"]) {
+      expect(parseHostOrigin(bad)).toBeNull();
+      expect(() =>
+        createInstallBridge({
+          origin: bad,
+          source: {} as Window,
+          getInstallBlock: () => null,
+        }),
+      ).toThrow();
+    }
+  });
+
+  it("opens external URLs over a tauri://localhost bridge even when installs are blocked, and validates reply shape", async () => {
+    const origin = "tauri://localhost";
+    let receive: (event: unknown) => void;
+    vi.stubGlobal("window", {
+      addEventListener: (_name: string, listener: typeof receive) => {
+        receive = listener;
+      },
+      removeEventListener: vi.fn(),
+      setTimeout,
+    });
+    let replyResult: unknown = { opened: true };
+    const sent: { payload: Record<string, unknown>; targetOrigin: string }[] = [];
+    const source = {
+      postMessage(payload: Record<string, unknown>, targetOrigin: string) {
+        sent.push({ payload, targetOrigin });
+        receive({
+          origin,
+          source,
+          data: {
+            requestId: payload.requestId,
+            type: `${String(payload.type)}-result`,
+            ok: true,
+            result: replyResult,
+          },
+        });
+      },
+    };
+    const bridge = createInstallBridge({
+      origin,
+      timeoutMs: 50,
+      source: source as unknown as Window,
+      getInstallBlock: () => "安装已受限",
+    });
+    try {
+      await expect(bridge.openExternalUrl("https://discord.com/oauth2/authorize")).resolves.toEqual({ opened: true });
+      expect(sent[0]?.targetOrigin).toBe("tauri://localhost");
+      expect(sent[0]?.payload).toMatchObject({
+        type: "cw:open-external-url",
+        url: "https://discord.com/oauth2/authorize",
+      });
+
+      replyResult = { opened: "yes" };
+      await expect(bridge.openExternalUrl("https://discord.com/oauth2/authorize")).rejects.toThrow("格式无效");
+    } finally {
+      bridge.dispose();
+    }
+  });
+
+  it("reads optional canOpenExternalUrl in host context while staying compatible with older clients", () => {
+    const tracker = createHostContextTracker();
+    const probeNew = tracker.issueProbe("probe-new");
+    const newCtx = tracker.receiveContext({
+      type: "cw:context",
+      requestId: probeNew,
+      connected: true,
+      characterName: "主角",
+      worldbooks: { primary: null, additional: [], available: [] },
+      installationScan: null,
+      canOpenExternalUrl: true,
+    });
+    expect(newCtx?.canOpenExternalUrl).toBe(true);
+
+    const probeOld = tracker.issueProbe("probe-old");
+    const oldCtx = tracker.receiveContext({
+      type: "cw:context",
+      requestId: probeOld,
+      connected: true,
+      characterName: "主角",
+      worldbooks: { primary: null, additional: [], available: [] },
+      installationScan: null,
+    });
+    expect(oldCtx?.connected).toBe(true);
+    expect(oldCtx?.canOpenExternalUrl).toBeUndefined();
   });
 });

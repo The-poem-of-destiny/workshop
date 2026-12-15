@@ -4,11 +4,11 @@
 
 ## 连接与信任边界
 
-客户端 `showOverlay` 在 SillyTavern 中直接打开工坊 iframe，URL 带 `embed=1`、`hostToolbar=1`（关闭按钮独占一行，不遮挡页内控件）、`clientVersion`、`clientChannel`（宿主协议为 HTTP(S) 时同时附带 `hostOrigin`），并为 iframe 设置 `referrerpolicy="origin"`，不等待版本探测。服务地址可在宿主设置中修改，仅应使用可信工坊；地址归一化为 HTTP(S) origin，无效值回退到构建时默认值。
+客户端 `showOverlay` 在 SillyTavern 中直接打开工坊 iframe，URL 带 `embed=1`、`hostToolbar=1`（关闭按钮独占一行，不遮挡页内控件）、`clientVersion`、`clientChannel`（宿主协议为 HTTP(S) 或精确 origin 为 `tauri://localhost` 时同时附带 `hostOrigin`），并为 iframe 设置 `referrerpolicy="origin"`，不等待版本探测。服务地址可在宿主设置中修改，仅应使用可信工坊；地址归一化为 HTTP(S) origin，无效值回退到构建时默认值。
 
-页面从 `document.referrer`，或其为空时从 `hostOrigin` 查询参数取得 HTTP(S) 宿主 origin；无有效 origin 或没有父窗口时不创建安装桥。桥要求精确 origin，不接受 `*`、`null` 或非 origin URL。页面每次向 `window.parent`（目标 origin 为 `hostOrigin`）发送 `cw:ready` 或 `cw:request-context` 均附带一次性 `requestId`，宿主回显同一 `requestId` 返回 `cw:context`；`cw:close` 请求关闭 iframe。宿主对非自身活动 iframe 发来的工坊上下文探测会返回 `duplicateHost: true` 冲突告警，自身实例检查到同一宿主窗口存在多个存活客户端实例时也会拒绝并返回冲突告警；页面一旦收到 `duplicateHost: true`、缺失或未知 `requestId` 的 `cw:context`，或同一 `requestId` 收到超过一份应答，即在当前会话内永久锁死连接并禁用安装，后续消息不能解除锁定。宿主安装请求只接受当前活动 iframe 的 `source` 和配置工坊 origin 均匹配的消息，回复也发送到该 origin。页面仅当 `event.origin === hostOrigin` 且 `event.source` 为 `window.parent` 或 `window.parent` 的同源子 frame（如 TavernHelper 脚本运行所在的 iframe，即 `event.source.parent === window.parent`）时接受宿主上下文与桥接回复；安装响应还必须匹配请求 ID、响应类型和布尔 `ok`。这些校验用于拦截重复或野生套壳脚本并限制通信对象，并不替代对工坊地址的信任或服务端权限检查（因客户端脚本运行在本地浏览器环境，无法从密码学上阻止蓄意逆向提取构建令牌）。
+页面优先从 `hostOrigin` 查询参数、否则从 `document.referrer` 或会话存储取得允许的宿主 origin（HTTP(S) origin 或精确 `tauri://localhost`）；无有效 origin 或没有父窗口时不创建安装桥。桥要求精确 origin，不接受 `*`、`null` 或其他非允许协议 URL。页面每次向 `window.parent`（目标 origin 为 `hostOrigin`）发送 `cw:ready` 或 `cw:request-context` 均附带一次性 `requestId`，宿主回显同一 `requestId` 返回 `cw:context`；`cw:close` 请求关闭 iframe。宿主对非自身活动 iframe 发来的工坊上下文探测会返回 `duplicateHost: true` 冲突告警，自身实例检查到同一宿主窗口存在多个存活客户端实例时也会拒绝并返回冲突告警；页面一旦收到 `duplicateHost: true`、缺失或未知 `requestId` 的 `cw:context`，或同一 `requestId` 收到超过一份应答，即在当前会话内永久锁死连接并禁用安装，后续消息不能解除锁定。宿主安装请求只接受当前活动 iframe 的 `source` 和配置工坊 origin 均匹配的消息，回复也发送到该 origin。页面仅当 `event.origin === hostOrigin` 且 `event.source` 为 `window.parent` 或 `window.parent` 的同源子 frame（如 TavernHelper 脚本运行所在的 iframe，即 `event.source.parent === window.parent`）时接受宿主上下文与桥接回复；安装响应还必须匹配请求 ID、响应类型和布尔 `ok`。这些校验用于拦截重复或野生套壳脚本并限制通信对象，并不替代对工坊地址的信任或服务端权限检查（因客户端脚本运行在本地浏览器环境，无法从密码学上阻止蓄意逆向提取构建令牌）。
 
-成功的 `cw:context` 包含 `requestId`、`connected: true`、`characterName`、`worldbooks: { primary, additional, available }`、`installationScan`、`clientVersion`、`clientChannel`、`clientBuildToken` 与 `installCompatibility: { state, required? }`；获取失败或检测到多脚本冲突时返回 `connected: false`、`error`（冲突时带 `duplicateHost: true`）。上下文与扫描会暴露当前角色名称、世界书名称和安装实例摘要给可信工坊页面；不是完整宿主数据的传输。
+成功的 `cw:context` 包含 `requestId`、`connected: true`、`characterName`、`worldbooks: { primary, additional, available }`、`installationScan`、`clientVersion`、`clientChannel`、`clientBuildToken`、可选 `canOpenExternalUrl`（宿主具备原生外部打开器如 Tauri `plugin:opener|open_url` 或 TauriTavern 移动端兼容层时为 `true`，普通浏览器 SillyTavern 为 `false`）与 `installCompatibility: { state, required? }`；获取失败或检测到多脚本冲突时返回 `connected: false`、`error`（冲突时带 `duplicateHost: true`）。上下文与扫描会暴露当前角色名称、世界书名称和安装实例摘要给可信工坊页面；不是完整宿主数据的传输。
 
 `installCompatibility.state` 取值为 `compatible`、`version_mismatch`、`client_unverified`、`channel_unavailable` 或 `unverified`；版本不符时附上 `required`。工坊页面仅在 `state === "compatible"` 且同时具备非空 `clientVersion`、`clientChannel` 与 `clientBuildToken` 时允许发起宿主写入和获取请求；缺少兼容状态时仍可浏览和扫描。
 
@@ -23,10 +23,11 @@
 | `cw:preview-install` | `intent: InstallIntent` | `InstallPreview` |
 | `cw:confirm-install` | `previewId` | `{ instanceId, action, scan }` |
 | `cw:cancel-install` | `previewId` | `{ cancelled: boolean }` |
+| `cw:open-external-url` | `url: string` | `{ opened: boolean }` |
 
 确认失败回复可附带 `writeOutcome`：`not_started` 仅用于尚未进入确认处理的拒绝；`partial_write` 表示可能已部分写入；`worldbook_written_binding_unconfirmed` 表示已重读核对目标世界书，但无法确认原角色卡的绑定。后两者都应先在「已安装」选择涉及的世界书并重新扫描，回到原角色卡核对绑定，不自动重试或回滚。旧客户端仅返回写入中断消息时按可能已部分写入处理。批量任务在发出确认后遇到无法判定是否已写入的错误（含旧客户端无明确结果、超时、断连）时暂停余项，不根据错误文案推断未写入。
 
-宿主在预览、确认和 `cw:convert-legacy` 前重新探测兼容性。只接受当前频道明确匹配的结果；不符、无频道、请求失败或超时均拒绝，扫描、取消和关闭不受影响。服务端获取另有独立版本校验。
+宿主在预览、确认和 `cw:convert-legacy` 前重新探测兼容性。只接受当前频道明确匹配的结果；不符、无频道、请求失败或超时均拒绝，扫描、取消、`cw:open-external-url` 和关闭不受影响。`cw:open-external-url` 仅接受无内嵌凭据、长度不超过 4096 的 `https:` 链接或同源/`localhost`/`127.0.0.1` 的 `http:` 链接；优先调用 Tauri `plugin:opener|open_url` 打开系统浏览器，失败或非 Tauri 环境时退回无特性参数的 `window.open(url, "_blank")`。服务端获取另有独立版本校验。
 
 `InstallIntent.action` 为 `install`、`update`、`uninstall` 或 `migrate`。`instanceId` 指定已有实例；安装和更新提供 `project`（`InstallProject`：`id`、`version`，可选 `title`、`description`、`author`、`versionLabel`）及 `files`（可选 `worldbook`、`regex`、`start` JSON 文本）。目标选择使用 `targetWorldbook`、`createWorldbook` 和 `bindWorldbook`。新安装不能指定已有实例；其他操作须指定有效实例；卸载不能携带项目、文件或变更目标和绑定。具体校验还包括角色匹配、来源和目标可读、目标身份无歧义及不能在同一目标重复安装同一项目（含同一角色下不能重复安装同一项目的 `start` 开局设定槽位）。
 

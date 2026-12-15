@@ -10,6 +10,7 @@ export interface HostContext {
   clientVersion?: string;
   clientChannel?: "stable" | "staging" | "compatibility";
   clientBuildToken?: string;
+  canOpenExternalUrl?: boolean;
   duplicateHost?: boolean;
   installCompatibility?: {
     state: "compatible" | "version_mismatch" | "client_unverified" | "channel_unavailable" | "unverified";
@@ -96,6 +97,7 @@ function parseSharedContextFields(data: Record<string, unknown>) {
     clientVersion: typeof data.clientVersion === "string" ? data.clientVersion : undefined,
     clientChannel,
     clientBuildToken: typeof data.clientBuildToken === "string" ? data.clientBuildToken.trim() : undefined,
+    canOpenExternalUrl: typeof data.canOpenExternalUrl === "boolean" ? data.canOpenExternalUrl : undefined,
     duplicateHost: data.duplicateHost === true,
     installCompatibility,
     error: typeof data.error === "string" && data.error.trim() ? data.error : undefined,

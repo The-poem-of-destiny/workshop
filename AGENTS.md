@@ -6,6 +6,7 @@ Standalone Creative Workshop for the card project: the SillyTavern client bundle
 
 - [docs/AGENTS.md](docs/AGENTS.md) — document homes, authority, directory README rules and writing rules.
 - [.agents/AGENTS.md](.agents/AGENTS.md) — project-local notes, skills and shared resources.
+- [apps/worker/web/AGENTS.md](apps/worker/web/AGENTS.md) — Web frontend styling (Tailwind v4, no new global CSS) and component maintenance rules; read before editing `apps/worker/web/`.
 - Before exploring `apps/`, `packages/` or `tools/`, read that directory's `README.md`; read a child README when entering its subtree. Load only the branch relevant to the task, not all READMEs up front.
 - Read the relevant skill in `.agents/skills/` before starting matching work; do not rely on memory of it.
 

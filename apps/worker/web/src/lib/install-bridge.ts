@@ -27,7 +27,23 @@ export interface InstallBridge {
   preview(intent: InstallIntent): Promise<InstallPreview>;
   confirm(previewId: string): Promise<InstallCompletion>;
   cancel(previewId: string): Promise<{ cancelled: boolean }>;
+  openExternalUrl(url: string): Promise<{ opened: boolean }>;
   dispose(): void;
+}
+
+const TAURI_HOST_ORIGIN = "tauri://localhost";
+
+/** Parses an allowed SillyTavern host origin (http/https origin or exact Tauri localhost origin). */
+export function parseHostOrigin(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (trimmed === TAURI_HOST_ORIGIN) return TAURI_HOST_ORIGIN;
+  try {
+    const url = new URL(trimmed);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
+  } catch {
+    return null;
+  }
 }
 
 export function isTrustedHostSource(eventSource: MessageEventSource | null, expectedHost: Window): boolean {
@@ -133,6 +149,8 @@ function isValidBridgeResult(type: string, result: unknown): boolean {
       );
     case "cw:cancel-install":
       return isRecord(result) && typeof result.cancelled === "boolean";
+    case "cw:open-external-url":
+      return isRecord(result) && typeof result.opened === "boolean";
     default:
       return false;
   }
@@ -150,7 +168,7 @@ export function createInstallBridge({
   source?: Window;
   timeoutMs?: number;
 }): InstallBridge {
-  if (origin === "*" || origin === "null" || new URL(origin).origin !== origin) {
+  if (origin === "*" || origin === "null" || parseHostOrigin(origin) !== origin) {
     throw new Error("安装连接需要明确的酒馆 origin");
   }
   let disposed = false;
@@ -249,6 +267,7 @@ export function createInstallBridge({
     preview: (intent) => protectedRequest<InstallPreview>("cw:preview-install", { intent }),
     confirm: (previewId) => protectedRequest<InstallCompletion>("cw:confirm-install", { previewId }),
     cancel: (previewId) => request<{ cancelled: boolean }>("cw:cancel-install", { previewId }),
+    openExternalUrl: (url) => request<{ opened: boolean }>("cw:open-external-url", { url }),
     dispose() {
       disposed = true;
       window.removeEventListener("message", onMessage);

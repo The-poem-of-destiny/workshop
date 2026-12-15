@@ -43,6 +43,75 @@ export function normalizeWorkshopOrigin(value: unknown, fallback: string): strin
   }
 }
 
+export const TAURI_HOST_ORIGIN = "tauri://localhost";
+const MAX_EXTERNAL_URL_LENGTH = 4096;
+
+export function resolveHostOriginParam(location: { protocol?: string; origin?: string }): string | null {
+  if (location.protocol === "https:" || location.protocol === "http:" || location.origin === TAURI_HOST_ORIGIN) {
+    return typeof location.origin === "string" && location.origin ? location.origin : null;
+  }
+  return null;
+}
+
+export function validateExternalUrl(rawUrl: unknown, allowedHttpOrigin: string): string {
+  if (typeof rawUrl !== "string" || rawUrl.length === 0 || rawUrl.length > MAX_EXTERNAL_URL_LENGTH) {
+    throw new Error("无效的外部链接地址");
+  }
+  const trimmed = rawUrl.trim();
+  if (!trimmed) throw new Error("无效的外部链接地址");
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("无效的外部链接地址");
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("不支持包含凭据的外部链接");
+  }
+  const allowedHttp =
+    parsed.protocol === "http:" &&
+    (parsed.origin === allowedHttpOrigin || parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1");
+  if (parsed.protocol !== "https:" && !allowedHttp) {
+    throw new Error("仅允许打开安全的外部链接");
+  }
+  return parsed.toString();
+}
+
+export interface ExternalUrlHost {
+  __TAURI__?: {
+    core?: {
+      invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+    };
+  };
+  __TAURITAVERN_MOBILE_WINDOW_OPEN_COMPAT__?: unknown;
+  open?: (url?: string | URL, target?: string, features?: string) => unknown;
+}
+
+export function hasNativeExternalOpener(host: ExternalUrlHost): boolean {
+  return typeof host.__TAURI__?.core?.invoke === "function" || host.__TAURITAVERN_MOBILE_WINDOW_OPEN_COMPAT__ === true;
+}
+
+export async function openExternalUrlInHost(
+  host: ExternalUrlHost,
+  rawUrl: unknown,
+  allowedHttpOrigin: string,
+): Promise<{ opened: boolean }> {
+  const url = validateExternalUrl(rawUrl, allowedHttpOrigin);
+  const invoke = host.__TAURI__?.core?.invoke;
+  if (typeof invoke === "function") {
+    try {
+      await invoke("plugin:opener|open_url", { url });
+      return { opened: true };
+    } catch (error) {
+      console.warn("[CreativeWorkshop] Tauri opener failed, falling back to window.open", error);
+    }
+  }
+  // Omit window features so TauriTavern desktop routes to the system browser
+  // instead of an in-app popup, and mobile compat shims can intercept it.
+  const popup = typeof host.open === "function" ? host.open(url, "_blank") : null;
+  return { opened: Boolean(popup) || host.__TAURITAVERN_MOBILE_WINDOW_OPEN_COMPAT__ === true };
+}
+
 export type ClientChannel = "stable" | "staging" | "compatibility";
 
 export function detectCurrentScriptUrl(currentScriptSrc?: string | null, stack?: string): string | null {

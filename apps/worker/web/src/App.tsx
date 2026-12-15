@@ -13,7 +13,7 @@ import { IntroSplash } from "./components/IntroSplash";
 import { TurnstileDialog } from "./components/TurnstileDialog";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
-import { useHostConnection } from "./features/installed/useHostConnection";
+import { type HostContext, useHostConnection } from "./features/installed/useHostConnection";
 import { useInstalledProjects } from "./features/installed/useInstalledProjects";
 import { BannedAccountView } from "./features/policy/BannedAccountView";
 import type { DiscordPromptTarget } from "./features/policy/DiscordLinkPrompt";
@@ -22,6 +22,7 @@ import type { DiscoveryPool } from "./features/projects/ProjectCard";
 import { ProjectDetail } from "./features/projects/ProjectDetail";
 import { useProjectInteractions } from "./features/projects/useProjectInteractions";
 import { usePublishedDetail } from "./features/projects/usePublishedDetail";
+import type { InstallBridge } from "./lib/install-bridge";
 import { useCatalogueDetailHistory } from "./shell/useCatalogueDetailHistory";
 import { type HomeLoadState, useWorkshopHome } from "./shell/useWorkshopHome";
 import { useWorkshopNavigation } from "./shell/useWorkshopNavigation";
@@ -190,6 +191,33 @@ function useCatalogueWithTagPrune(rawCatalogue: ReturnType<typeof useCatalogue>)
   );
 }
 
+function formatInstalledWorldbook(context: HostContext | null, projectId: string): string | null {
+  return (
+    context?.installationScan?.instances
+      .filter((instance) => instance.projectId === projectId)
+      .map(
+        (instance) =>
+          instance.location.worldbook ??
+          (instance.location.character ? `角色卡「${instance.location.character}」` : "当前角色卡"),
+      )
+      .join("、") || null
+  );
+}
+
+function useExternalUrlOpener() {
+  const openerRef = useRef<((url: string) => Promise<boolean>) | null>(null);
+  const openExternalUrl = useCallback(
+    async (url: string): Promise<boolean> => (await openerRef.current?.(url)) ?? false,
+    [],
+  );
+  const bindHostBridge = (bridge: InstallBridge | null, context: HostContext | null): boolean => {
+    const supported = Boolean(bridge && context?.canOpenExternalUrl);
+    openerRef.current = supported && bridge ? async (url: string) => (await bridge.openExternalUrl(url)).opened : null;
+    return supported;
+  };
+  return { openExternalUrl, bindHostBridge };
+}
+
 export function App() {
   const [selected, setSelected] = useState<ProjectSummary | null>(null);
   const [newlyCreatedProjectId, setNewlyCreatedProjectId] = useState<string | null>(null);
@@ -225,6 +253,7 @@ export function App() {
     setSidebarCollapsed,
     drawerToggle,
   } = nav;
+  const { openExternalUrl, bindHostBridge } = useExternalUrlOpener();
   const {
     me,
     canAuthor,
@@ -245,6 +274,7 @@ export function App() {
     setError,
     setNotice,
     setView,
+    openExternalUrl,
   });
   const isBanned = Boolean(me?.banned);
   const enabled = view === "browse" && !isBanned;
@@ -276,6 +306,7 @@ export function App() {
     completeInstall,
     prepareInstallInspection,
   } = useHostConnection({ embedded, me, login, setError, setNotice, hasUnsavedChanges: nav.hasUnsavedChanges });
+  const canHostOpenExternalUrl = bindHostBridge(bridge, context);
   const { installedUpdateCount, installedItems, installedLoading, installedPending, reloadInstalledProjects } =
     useInstalledProjects(context, view === "installed");
   const [avatarFailed, setAvatarFailed] = useAvatarFailure(me?.avatarUrl);
@@ -460,6 +491,7 @@ export function App() {
             sessionError={sessionError}
             retrySession={() => void refreshMe()}
             loginFallback={loginFallback}
+            onOpenLoginFallback={canHostOpenExternalUrl ? openExternalUrl : undefined}
             notice={notice}
             setNotice={setNotice}
           />
@@ -553,16 +585,7 @@ export function App() {
               onTag={(value) => browseWith(() => addTags([value]), "refine")}
               onProjectType={(value) => browseWith(() => setProjectTypes([value]))}
               onLogin={login}
-              installedWorldbook={
-                context?.installationScan?.instances
-                  .filter((instance) => instance.projectId === selected.id)
-                  .map(
-                    (instance) =>
-                      instance.location.worldbook ??
-                      (instance.location.character ? `角色卡「${instance.location.character}」` : "当前角色卡"),
-                  )
-                  .join("、") || null
-              }
+              installedWorldbook={formatInstalledWorldbook(context, selected.id)}
               onError={setError}
               onSubscriptionChange={onSubscriptionChange}
               installationState={installationState}

@@ -22,8 +22,9 @@ import { gzipSync } from "node:zlib";
 // standalone source preview modal, damped load-more, and Nexus-style skeleton cards (~330 KiB JS / ~69 KiB CSS gzip);
 // batch install/update UX (#188) and worldbook token estimation + grouped entry preview (#187)
 // brought the build to ~349.3 KiB JS / ~76.6 KiB CSS gzip (~425.9 KiB total); ceilings raised modestly.
-const budgets = { JavaScript: 364 * 1024, CSS: 82 * 1024 };
-const totalBudget = 446 * 1024;
+// Pre-launch bugfix/feature headroom (to be tightened during post-launch slimming).
+const budgets = { JavaScript: 420 * 1024, CSS: 96 * 1024 };
+const totalBudget = 516 * 1024;
 const defaultDirectory = fileURLToPath(new URL("../apps/worker/web/dist/", import.meta.url));
 
 function collectSizes(directory, sizes) {

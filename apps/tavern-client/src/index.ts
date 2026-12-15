@@ -12,7 +12,7 @@ import {
   workshopOrigin,
 } from "./install-registry.js";
 import { InstallWriteError } from "./installation.js";
-import { createCloseGuard } from "./lib.js";
+import { createCloseGuard, hasNativeExternalOpener, openExternalUrlInHost, resolveHostOriginParam } from "./lib.js";
 import { characterPackHost } from "./pack-host.js";
 import { characterRegexHost } from "./regex-host.js";
 import { createWorldbookUpdater } from "./worldbook-host.js";
@@ -191,6 +191,7 @@ async function contextPayload() {
     clientVersion: CLIENT_VERSION,
     clientChannel: SCRIPT_CHANNEL,
     clientBuildToken: CLIENT_BUILD_TOKEN,
+    canOpenExternalUrl: hasNativeExternalOpener(hostWindow()),
   };
 }
 
@@ -399,8 +400,9 @@ function showOverlay() {
   target.searchParams.set("hostToolbar", "1");
   target.searchParams.set("clientVersion", CLIENT_VERSION);
   target.searchParams.set("clientChannel", SCRIPT_CHANNEL);
-  if (host.location.protocol === "https:" || host.location.protocol === "http:") {
-    target.searchParams.set("hostOrigin", host.location.origin);
+  const hostOriginParam = resolveHostOriginParam(host.location);
+  if (hostOriginParam) {
+    target.searchParams.set("hostOrigin", hostOriginParam);
   }
   $frame.attr("referrerpolicy", "origin");
   $frame.attr("src", target.toString());
@@ -415,6 +417,7 @@ function onMessage(
     requestId?: string;
     dirty?: unknown;
     reserved?: unknown;
+    url?: unknown;
   } | null>,
 ) {
   if (!isScriptAlive()) {
@@ -495,6 +498,7 @@ function onMessage(
     "cw:preview-install": () => installations.preview(data.intent),
     "cw:confirm-install": () => installations.confirm(String(data.previewId ?? "")),
     "cw:cancel-install": () => installations.cancel(String(data.previewId ?? "")),
+    "cw:open-external-url": () => openExternalUrlInHost(hostWindow(), data.url, workshopOrigin()),
   };
   const handler = handlers[data.type];
   if (handler) {
