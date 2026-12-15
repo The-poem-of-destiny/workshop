@@ -1,6 +1,6 @@
 import type { AuthorProject } from "../../../api";
 import { api, formatUserError } from "../../../api";
-import { hasMetadataLengthError, metadataPayload, type ProjectForm } from "../projectMetadata";
+import { hasMetadataLengthError, metadataPayload, type ProjectForm, tokenEstimateError } from "../projectMetadata";
 
 export function useDraftMetadataActions({
   entry,
@@ -35,8 +35,11 @@ export function useDraftMetadataActions({
       onError("请选择主要分类后再保存。");
       return;
     }
-    if (hasMetadataLengthError(form)) {
-      onError("卡片简介或更新日志超出字数限制，请精简后再保存。");
+    if (hasMetadataLengthError(form, entry.authorTokenEstimate)) {
+      onError(
+        tokenEstimateError(form.authorTokenEstimate, entry.authorTokenEstimate) ??
+          "卡片简介或更新日志超出字数限制，请精简后再保存。",
+      );
       return;
     }
     setBusy(true);

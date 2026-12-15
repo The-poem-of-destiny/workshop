@@ -4,7 +4,12 @@ import type {
   Requirements,
   VariableUsageContract,
 } from "@workshop/contracts";
-import { MAX_AUTHOR_TOKEN_ESTIMATE, type ProjectType } from "@workshop/domain";
+import {
+  invalidTokenPeakField,
+  MAX_AUTHOR_TOKEN_ESTIMATE,
+  type ProjectType,
+  TOKEN_PEAK_BOUND_ERROR,
+} from "@workshop/domain";
 import type { AuthorProject, ProjectSummary } from "../../api";
 
 export const MAX_SUMMARY_LENGTH = 50;
@@ -141,6 +146,11 @@ export function parseAuthorTokenEstimateForm(form: AuthorTokenEstimateForm): {
   };
 }
 
+export function tokenEstimateError(form: AuthorTokenEstimateForm, previous?: AuthorTokenEstimateContract | null) {
+  const { value, error } = parseAuthorTokenEstimateForm(form);
+  return error ?? (invalidTokenPeakField(value, previous) ? TOKEN_PEAK_BOUND_ERROR : null);
+}
+
 export function authorTokenEstimateToForm(value?: AuthorTokenEstimateContract | null): AuthorTokenEstimateForm {
   if (!value) return { ...EMPTY_AUTHOR_TOKEN_ESTIMATE_FORM, entries: {} };
   const entries: Record<string, EntryTokenEstimateForm> = {};
@@ -179,11 +189,12 @@ function hasIncompleteRequirementTarget(requirements?: Requirements): boolean {
 
 export function hasMetadataLengthError(
   form: Pick<ProjectForm, "summary" | "changelog"> & Partial<Pick<ProjectForm, "authorTokenEstimate" | "requirements">>,
+  previousEstimate?: AuthorTokenEstimateContract | null,
 ): boolean {
   if (countCodePoints(form.summary) > MAX_SUMMARY_LENGTH || countCodePoints(form.changelog) > MAX_CHANGELOG_LENGTH) {
     return true;
   }
-  if (form.authorTokenEstimate && parseAuthorTokenEstimateForm(form.authorTokenEstimate).error !== null) {
+  if (form.authorTokenEstimate && tokenEstimateError(form.authorTokenEstimate, previousEstimate) !== null) {
     return true;
   }
   if (hasIncompleteRequirementTarget(form.requirements)) {

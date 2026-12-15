@@ -39,6 +39,34 @@ export interface EntryTokenOverride {
   peak?: EntryTokenRangeInput;
 }
 
+export const TOKEN_PEAK_BOUND_ERROR = "最高占用的上限不能低于常态占用上限（单值即上限）。";
+
+export function changedTokenPeakIsTooLow(value: EntryTokenOverride, previous?: EntryTokenOverride | null): boolean {
+  const { constant, peak } = value;
+  return (
+    !!constant &&
+    !!peak &&
+    peak.max < constant.max &&
+    (constant.min !== previous?.constant?.min ||
+      constant.max !== previous?.constant?.max ||
+      peak.min !== previous?.peak?.min ||
+      peak.max !== previous?.peak?.max)
+  );
+}
+
+type AuthorTokenOverrides = EntryTokenOverride & { entries?: Record<string, EntryTokenOverride> };
+
+export function invalidTokenPeakField(
+  value?: AuthorTokenOverrides | null,
+  previous?: AuthorTokenOverrides | null,
+): string | null {
+  if (!value) return null;
+  for (const [key, entry] of Object.entries(value.entries ?? {})) {
+    if (changedTokenPeakIsTooLow(entry, previous?.entries?.[key])) return `authorTokenEstimate.entries.${key}.peak`;
+  }
+  return changedTokenPeakIsTooLow(value, previous) ? "authorTokenEstimate.peak" : null;
+}
+
 export interface MergedProjectTokenEstimate {
   constant: EntryTokenRangeInput;
   peak: EntryTokenRangeInput;

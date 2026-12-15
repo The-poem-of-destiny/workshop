@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { checkStaleVisibility, returnToPublicCatalogue, waitForPublicCard } from "./browser-publication.mjs";
+import { checkMixedTokenEstimate, mixedTokenWorldbook } from "./browser-token-estimates.mjs";
 import { assert, sleep, taxonomyTags, tokens } from "./harness.mjs";
 
 async function createClassifiedDraft(page) {
@@ -190,7 +191,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   await editor.locator("#worldbook-file").setInputFiles({
     name: "e2e-book.json",
     mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify({ entries: [{ uid: 1, comment: "测试世界书条目", content: "正文" }] }), "utf8"),
+    buffer: Buffer.from(JSON.stringify(mixedTokenWorldbook)),
   });
   await editor
     .getByText("[工坊][DLC][玩法机制][E2E Taxonomy Draft]测试世界书条目")
@@ -208,6 +209,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
     .waitFor({ state: "visible" });
 
   await review.waitFor();
+  await checkMixedTokenEstimate(editor);
   await editor.getByRole("textbox", { name: "标题", exact: true }).fill("E2E 联动[新]");
   await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("世界与事件");
   await editor.getByText("[工坊][DLC][世界与事件][E2E 联动【新】]测试世界书条目").first().waitFor({ state: "visible" });

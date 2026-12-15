@@ -154,6 +154,8 @@ URL=$(jq -r '.files[0].url // empty' /tmp/workshop-downloads.json)
 
 项目元数据中的建议搭配 `recommended` 最多 50 项，每项可选 `note` 经 trim 后最多 300 字符，见 [catalog.ts](../../packages/contracts/src/catalog.ts)。这些是输入校验上限；“软关系”只表示建议搭配不阻断安装，客户端不会沿该关系自动解析或下载目标。
 
+创建项目、保存草稿或创建新版本时，若新填或改动 `authorTokenEstimate` 中同一项目级或条目级的常态与最高占用，最高上限不得小于常态上限（单值的上下限相同，允许范围交叠）。只填一项或留空仍可；旧标注若未修改可继续读取、保存其他资料或随版本继承。新标注不符合该边界返回 400，`error.details` 指明对应字段，不写入数据。
+
 | 方法和路径 | 输入及结果 |
 | --- | --- |
 | POST `/` | `createProjectSchema`，必填主分类，`includedTypes` 省略为 `[]`；201 返回 project、rowVersion、workingVersionId；[分类／标签](#项目分类与标签)、其他元数据或 Discord 线程 URL 不合法 400。 |

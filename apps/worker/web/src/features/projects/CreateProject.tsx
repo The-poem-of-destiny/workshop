@@ -19,7 +19,7 @@ import {
   MAX_SUMMARY_LENGTH,
   metadataPayload,
   type ProjectForm,
-  parseAuthorTokenEstimateForm,
+  tokenEstimateError,
 } from "./projectMetadata";
 
 const emptyForm: ProjectForm = {
@@ -97,7 +97,7 @@ export function CreateProject({
   const optionalError =
     summaryTooLong || changelogTooLong
       ? "请检查作品介绍与版本中的字数"
-      : parseAuthorTokenEstimateForm(form.authorTokenEstimate).error
+      : tokenEstimateError(form.authorTokenEstimate)
         ? "请检查 Token 占用标注"
         : hasLengthError
           ? "请补全前置依赖、冲突或推荐搭配"

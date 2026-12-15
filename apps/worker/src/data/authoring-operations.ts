@@ -1,10 +1,11 @@
 import {
+  type AuthorTokenEstimateContract,
   type CreateCollection,
   type PatchCollection,
   projectEntryIndexDocumentSchema,
   projectTaxonomySchema,
 } from "@workshop/contracts";
-import { inspectProjectMetadata } from "@workshop/domain";
+import { inspectProjectMetadata, invalidTokenPeakField, TOKEN_PEAK_BOUND_ERROR } from "@workshop/domain";
 import {
   createProject,
   getLatestProjectSubmission,
@@ -16,6 +17,7 @@ import {
 import { deleteProjectEntry } from "../storage/authoring-assets.js";
 import {
   getAuthoringProject,
+  parseAuthorTokenEstimate,
   parseIncludedTypes,
   parseRequirements,
   parseTags,
@@ -48,6 +50,16 @@ import {
 } from "./public-images.js";
 import type { DataEnv } from "./storage-guard.js";
 
+function rejectNewInvalidTokenEstimate(value: AuthorTokenEstimateContract, stored: string | null = null) {
+  const field = invalidTokenPeakField(value, parseAuthorTokenEstimate(stored));
+  return field
+    ? {
+        kind: "invalid_metadata" as const,
+        findings: [{ field, severity: "block" as const, message: TOKEN_PEAK_BOUND_ERROR }],
+      }
+    : null;
+}
+
 export async function authorCreateProject(
   env: DataEnv,
   authorization: string | undefined,
@@ -55,6 +67,8 @@ export async function authorCreateProject(
 ) {
   const auth = await requireAuthorWriteSession(env, authorization);
   if (auth.kind !== "ok") return auth;
+  const rejected = input.authorTokenEstimate && rejectNewInvalidTokenEstimate(input.authorTokenEstimate);
+  if (rejected) return rejected;
   return { kind: "ok" as const, data: await createProject(env.DB, auth.session, input) };
 }
 
@@ -284,6 +298,10 @@ async function authorEditMetadata(
       })),
     };
   }
+  const rejected =
+    input.authorTokenEstimate &&
+    rejectNewInvalidTokenEstimate(input.authorTokenEstimate, project.author_token_estimate);
+  if (rejected) return rejected;
   const cutoff = new Date(Date.now() - 60_000).toISOString();
   if ((await countRecentMetadataMutations(env.DB, project.id, session.userId, cutoff)) >= 20) {
     return { kind: "rate_limited" as const };
