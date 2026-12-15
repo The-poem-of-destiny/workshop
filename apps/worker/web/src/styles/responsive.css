@@ -245,6 +245,9 @@
   html:has(.embedded.host-toolbar) :is(.faq-dialog, .policy-dialog) {
     grid-template-rows: auto minmax(0, 1fr) auto;
   }
+  html:has(.embedded.host-toolbar) .migration-guide-dialog {
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+  }
   html:has(.embedded.host-toolbar) .dialog-surface {
     top: calc(50% + var(--host-top) / 2);
     max-height: calc(100dvh - var(--host-top) - 16px);
