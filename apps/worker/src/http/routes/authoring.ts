@@ -179,6 +179,7 @@ authoringRoutes.patch("/:id", async (c) => {
   if (result.kind === "frozen")
     return jsonError(c, "conflict", "Submitted metadata is frozen; create a new revision to edit it");
   if (result.kind === "archived") return jsonError(c, "conflict", "作品已归档，创建新版本前请先取消归档");
+  if (result.kind === "hidden") return jsonError(c, "conflict", "作品已设为私有，更新内容前请先公开展示");
   if (result.kind === "rate_limited")
     return jsonError(c, "rate_limited", "Too many metadata updates; retry in a minute");
   if (result.kind === "invalid_metadata")
@@ -342,6 +343,7 @@ authoringRoutes.post("/:id/versions", async (c) => {
   if (result.kind === "frozen")
     return jsonError(c, "conflict", "Submitted metadata is frozen; create a new revision to edit it");
   if (result.kind === "archived") return jsonError(c, "conflict", "作品已归档，创建新版本前请先取消归档");
+  if (result.kind === "hidden") return jsonError(c, "conflict", "作品已设为私有，创建新版本前请先公开展示");
   if (result.kind === "rate_limited")
     return jsonError(c, "rate_limited", "Too many metadata updates; retry in a minute");
   if (result.kind === "invalid_metadata")

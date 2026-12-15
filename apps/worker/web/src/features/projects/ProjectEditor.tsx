@@ -84,6 +84,10 @@ function collectDirtySections(input: {
   return dirty;
 }
 
+function isHiddenPublishedProject(project: AuthorProject["project"]): boolean {
+  return Boolean(project.publishedVersionId && project.visibility !== "public");
+}
+
 export function ProjectEditor({
   canAuthor = true,
   communityInviteUrl,
@@ -142,7 +146,7 @@ export function ProjectEditor({
       (workingVersionId && submittedVersionId === workingVersionId),
   );
   const archived = Boolean(entry.project.archivedAt);
-  const readOnly = workingVersionFrozen || archived || !canAuthor;
+  const readOnly = workingVersionFrozen || archived || isHiddenPublishedProject(entry.project) || !canAuthor;
   const assets = useDraftAssetSelection(readOnly || busy, onNotice, entry.project.id);
   const {
     reset: resetAssets,
@@ -500,7 +504,7 @@ export function ProjectEditor({
           confirm={confirm}
           onSave={() => void save()}
           onCreateFirstVersion={() => void createFirstVersion()}
-          onNewVersion={archived ? undefined : onNewVersion}
+          onNewVersion={archived || isHiddenPublishedProject(entry.project) ? undefined : onNewVersion}
           onSubmit={submit}
           onConfirm={() => void sendSubmission()}
           onCancel={() => setConfirm(null)}

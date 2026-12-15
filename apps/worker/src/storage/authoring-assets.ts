@@ -172,7 +172,12 @@ export async function deleteProjectEntry(
 ): Promise<DeleteProjectEntryResponse | null> {
   const current = await getWorkingVersion(db, projectId, session);
   if (!current || current.row_version !== expectedVersion || current.working_version_id !== versionId) return null;
-  if (current.working_version_frozen || current.archived_at !== null) return null;
+  if (
+    current.working_version_frozen ||
+    current.archived_at !== null ||
+    (current.published_version_id !== null && current.visibility !== "public")
+  )
+    return null;
   const asset = await db
     .prepare(`
     SELECT r2_key, mime FROM assets WHERE version_id = ? AND kind = ?
@@ -373,7 +378,7 @@ async function registerAsset(
       WHERE EXISTS (
         SELECT 1 FROM projects
         WHERE id = ? AND deleted_at IS NULL AND working_version_id = ? AND row_version = ?
-          AND (published_version_id IS NULL OR published_version_id <> working_version_id)
+          AND (published_version_id IS NULL OR (published_version_id <> working_version_id AND visibility = 'public'))
           AND NOT EXISTS (SELECT 1 FROM submissions WHERE version_id = ?)
       )
       ON CONFLICT(version_id, kind) DO UPDATE SET

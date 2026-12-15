@@ -408,7 +408,8 @@ export async function updateVisibility(
   if (!current || current.row_version !== expectedVersion) return null;
   const now = new Date().toISOString();
   const nextVersion = expectedVersion + 1;
-  const results = await db.batch([
+  const auditId = crypto.randomUUID();
+  const statements: D1PreparedStatement[] = [
     db
       .prepare(`UPDATE projects SET visibility = ?, row_version = row_version + 1, updated_at = ?
       WHERE id = ? AND deleted_at IS NULL AND (author_id = ? OR ? IN ('owner', 'reviewer')) AND row_version = ?`)
@@ -420,13 +421,38 @@ export async function updateVisibility(
         WHERE changes() = 1
       `)
       .bind(
-        crypto.randomUUID(),
+        auditId,
         projectId,
         session.userId,
         serializeAuditDetail("project.patch", { fields: ["visibility"], rowVersion: nextVersion }),
         now,
       ),
-  ]);
+  ];
+  if (input.visibility !== "public" && current.published_version_id !== null) {
+    statements.push(
+      db
+        .prepare(`
+        UPDATE automated_reviews
+        SET status = CASE WHEN status IN ('queued', 'running') THEN 'failed' ELSE status END,
+            lease_until = NULL,
+            lease_token = NULL,
+            error = CASE WHEN status IN ('queued', 'running') THEN COALESCE(error, '项目已设为私有') ELSE error END
+        WHERE submission_id IN (
+          SELECT id FROM submissions WHERE project_id = ? AND status IN ('pending', 'checking')
+        ) AND EXISTS (SELECT 1 FROM audit_events WHERE id = ?)
+      `)
+        .bind(projectId, auditId),
+      db
+        .prepare(`
+        UPDATE submissions
+        SET status = 'superseded', resolved_at = ?
+        WHERE project_id = ? AND status IN ('pending', 'checking')
+          AND EXISTS (SELECT 1 FROM audit_events WHERE id = ?)
+      `)
+        .bind(now, projectId, auditId),
+    );
+  }
+  const results = await db.batch(statements);
   if ((results[0]?.meta.changes ?? 0) === 0) return null;
   return nextVersion;
 }

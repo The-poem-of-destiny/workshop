@@ -122,9 +122,9 @@ pnpm exec wrangler d1 migrations apply DB --local --config wrangler.jsonc
 
 ## 参与贡献
 
-本项目采用 **[MIT License](LICENSE)**，欢迎社区开发者（包括使用 AI 辅助开发的贡献者）参与共建：
+本项目采用 **[MIT License](LICENSE)**，欢迎社区开发者参与共建：
 
 - **贡献指南与本地零密钥启动**：见 [`CONTRIBUTING.md`](CONTRIBUTING.md)（`PREVIEW_HOST=127.0.0.1 pnpm preview:debug` 即可启动带全角色切换的本地调试环境）。
-- **领取任务**：浏览 [待认领 Issues（`help wanted`）](https://github.com/The-poem-of-destiny/workshop/issues?q=is%3Aopen+label%3A%22help+wanted%22)，在对应 Issue 下留言认领，Fork 开发后提 PR 并关联 `Closes #<编号>`。
+- **领取任务或直接提 PR**：可浏览 [待认领 Issues（`help wanted`）](https://github.com/The-poem-of-destiny/workshop/issues?q=is%3Aopen+label%3A%22help+wanted%22) 留言认领，也欢迎直接提交随机 PR（不介意按方向取舍即可）。
 - **报告 Bug / 提建议**：使用仓库内置的 Issue 模板提交；安全漏洞请勿发公开 Issue，详见 [`SECURITY.md`](SECURITY.md)。
 
