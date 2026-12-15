@@ -429,6 +429,7 @@ export const ProjectCard = memo(function ProjectCard({
   onEdit,
   onHide,
   layout = "cards",
+  installHint,
   subscribed = false,
   subscribing = false,
   installState = "notInstalled",
@@ -439,6 +440,7 @@ export const ProjectCard = memo(function ProjectCard({
 }: {
   project: ProjectSummary;
   layout?: "cards" | "list";
+  installHint?: { message: string } | null;
   subscribed?: boolean;
   subscribing?: boolean;
   installState?: InstallState;
@@ -460,6 +462,12 @@ export const ProjectCard = memo(function ProjectCard({
   const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null);
   const hasCover = Boolean(project.coverUrl && project.coverUrl !== failedCoverUrl);
   const [menuOpen, setMenuOpen] = useState(false);
+  const installHintRef = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (!installHint) return;
+    installHintRef.current?.focus({ preventScroll: true });
+    installHintRef.current?.scrollIntoView({ block: "nearest" });
+  }, [installHint]);
   const spotBoundsRef = useRef<DOMRect | null>(null);
   const spotRafRef = useRef<number>(0);
   const spotEnabledRef = useRef<boolean>(false);
@@ -774,6 +782,11 @@ export const ProjectCard = memo(function ProjectCard({
           </div>
         </>
       )}
+      {installHint ? (
+        <p className="notice card-install-guidance" ref={installHintRef} tabIndex={-1}>
+          {installHint.message}
+        </p>
+      ) : null}
     </article>
   );
 });

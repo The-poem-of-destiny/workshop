@@ -136,14 +136,15 @@ URL=$(jq -r '.files[0].url // empty' /tmp/workshop-downloads.json)
 | PUT、DELETE `/likes/:id` | 添加或取消点赞，204。 |
 | PUT、DELETE `/subscriptions/:id` | 添加或取消当前订阅，204；重复操作幂等。普通玩家订阅未归档的他人作品后获得推荐写入资格，取消订阅立即撤销新增／编辑资格，但不删除已有推荐；本人仍可撤回。 |
 | GET `/experience-notes/:id` | 本人版本体验备忘，见 `experienceNotesResponseSchema`；返回当前发布版本（未记录时 `note: null`）、本人已记备忘的历史版本及独立的 `unversionedNote`。 |
-| PUT `/experience-notes/:id/versions/:versionId` | JSON `experienceNoteInputSchema`：`rating` 为 1–5 整数，`comment` 可选、最多 2000 字符。明确保存该版本，成功 204；无效 JSON 或输入 400。省略 `comment` 保留原文字，显式空串清空。 |
-| DELETE `/experience-notes/:id/versions/:versionId` | 仅删除本人该项目、该版本的备忘，成功 204；无本人记录或不可访问时 404。 |
+| PUT `/experience-notes/:id/versions/:versionId` | JSON `experienceNoteInputSchema`：`rating` 为 1–5 整数，`comment` 可选、最多 2000 字符。明确保存该版本，成功 204；无效 JSON 或输入 400。省略 `comment` 保留原文字，显式空串清空。支持下述可选写入条件。 |
+| DELETE `/experience-notes/:id/versions/:versionId` | 仅删除本人该项目、该版本的备忘，成功 204；支持下述可选 JSON 写入条件，不可访问时 404。 |
 | DELETE `/experience-notes/:id/unversioned` | 删除本人未标版本的旧备忘，成功 204；无记录或不可访问时 404。没有新增、修改或归档到某版本的写接口。 |
 
 ### 个人版本体验备忘
 
 - 只有当前登录者能读取、修改或删除自己的记录；作者、管理员及其他用户不会因此获得读取权限。匿名访问 401，所有备忘响应和写入均 `no-store`。公开详情、列表、计数与推荐没有评分或体验文字投影。
 - 项目必须仍为公开、未删除且有已发布版本。新记录只能写当前发布版本；历史版本只能维护本人已经存在的备忘，不枚举其他历史或草稿版本。缺少版本、版本不存在、跨项目版本或未获准版本均不创建记录；不自动采用“最新版”。历史备忘删除后不能凭旧版本 ID 重新创建。
+- 版本备忘的 PUT 可附 `expectedNote`，DELETE 可发送 JSON `{ expectedNote }`。值是本人上次读到的完整 `note`（`rating`、`comment`、`createdAt`、`updatedAt`）；`null` 表示该版原无记录，省略则沿用无条件写入的旧客户端行为。条件与写入在同一次数据库操作中比较，不匹配返回 412 `precondition_failed`，不变更记录，也不在错误中附带备忘。版本不再可访问时仍为 404；删除原本就不存在的记录时也为 404。界面可读取最新值并保留本地草稿供用户处理，不自动重试写入。未标版本的旧备忘没有修改接口，不使用此条件。
 - `project_experience_notes` 以 `(user_id, project_version_id)` 唯一，以同项目的 `(project_id, project_version_id)` 外键约束版本归属。发布新版本不会复制、覆盖或迁移旧体验；界面默认显示当前版本，使用“查看版本备忘”切回自己的历史记录。
 - 旧 `project_ratings` 没有可靠版本证据，离线转换原样保留评分、文字及时间到 `project_unversioned_notes`，不推断当前或历史版本，也不转成推荐。界面单独显示“未标版本的旧备忘”，仅本人可读、可删除，不能修改或隐式回填为本版评分。
 
@@ -152,6 +153,8 @@ URL=$(jq -r '.files[0].url // empty' /tmp/workshop-downloads.json)
 下表均在 `/api/v1/projects` 下，需要 Bearer 和相应项目作者或 owner 权限。请求 JSON schema 见 [authoring.ts](../../packages/contracts/src/authoring.ts)。配置 `DISCORD_AUTHOR_GUILD_ID` 后，普通 `member` 若未加入该自有社区服务器（`users.in_home_guild = 0`），所有创建、编辑、上传、改可见性、提交与合集写入接口（`POST /projects`、`PATCH /projects/:id`、`PATCH /projects/:id/visibility`、`POST /projects/:id/versions`、`PUT /projects/:id/versions/:versionId/files/:kind`、`DELETE /projects/:id/versions/:versionId/entries/:kind/:entryKey`、`PUT/DELETE /projects/:id/gallery/:slot`、`POST /projects/:id/versions/:versionId/submit`、`PUT /projects/:id/collections`、`POST/PATCH /collections`）均返回 403 `forbidden`（`details.reason="author_guild_required"`）；但读取已有草稿／文件、撤回待审提交、删除旧项目（`DELETE /projects/:id`）与删除旧合集（`DELETE /collections/:id`）仍保持放行，`reviewer`/`owner` 不受此限制。项目 `discordThreadUrl` 仅允许 `DISCORD_AUTHOR_GUILD_ID` 对应服务器（未配置时回退至 `DISCORD_ALLOWED_GUILD_IDS`）。所有需要版本的操作发送 `If-Match: <rowVersion>`，接受正整数或加引号的正整数；先读取草稿或使用上次写入响应中的新 `rowVersion`。缺少、格式错误或版本过期通常返回 412；部分版本冲突的 `details` 含 `resource`、`expectedVersion`、`currentVersion`。刷新草稿并重新协调变更，不要盲目覆盖。提交冻结的版本不可编辑；元数据更新和新版本创建可能返回 429。
 
 项目元数据中的建议搭配 `recommended` 最多 50 项，每项可选 `note` 经 trim 后最多 300 字符，见 [catalog.ts](../../packages/contracts/src/catalog.ts)。这些是输入校验上限；“软关系”只表示建议搭配不阻断安装，客户端不会沿该关系自动解析或下载目标。
+
+创建项目、保存草稿或创建新版本时，若新填或改动 `authorTokenEstimate` 中同一项目级或条目级的常态与最高占用，最高上限不得小于常态上限（单值的上下限相同，允许范围交叠）。只填一项或留空仍可；旧标注若未修改可继续读取、保存其他资料或随版本继承。新标注不符合该边界返回 400，`error.details` 指明对应字段，不写入数据。
 
 | 方法和路径 | 输入及结果 |
 | --- | --- |
@@ -166,7 +169,7 @@ URL=$(jq -r '.files[0].url // empty' /tmp/workshop-downloads.json)
 | DELETE `/:id/gallery/:slot` | If-Match；删除图片并返回结果。 |
 | GET `/:id/versions/:versionId/files/:kind` | 返回原始文件；kind 为 `worldbook`、`regex`、`start`、`cover`。 |
 | PUT `/:id/versions/:versionId/files/:kind` | If-Match、原始文件字节；返回 `uploadResponseSchema`；无效内容 400，非工作版本或已冻结版本 404，前置查询后发生编辑状态竞态可返回 409。 |
-| DELETE `/:id/versions/:versionId/entries/:kind/:entryKey` | If-Match，kind 为 `worldbook`、`regex` 或 `start`，entryKey URL 编码；成功返回结果，不能从该版本删除时 409。 |
+| DELETE `/:id/versions/:versionId/entries/:kind/:entryKey` | If-Match，kind 为 `worldbook`、`regex` 或 `start`，entryKey URL 编码；成功返回 `versionId`、`rowVersion` 和 `entryCount`，删除世界书条目时另返更新后 `authorTokenEstimate`（为 `null` 则该版本没有手填估算）。缺少字段代表旧响应，不能据此清空或重写估算。不能从该版本删除时 409。 |
 | POST `/:id/versions/:versionId/submit` | If-Match、`submitProjectSchema` JSON；201 返回 submissionId、status、checkStatus、rowVersion。仅工作版本可提交，冻结或状态冲突 409；验证服务不可用 500。 |
 | GET `/:id/versions/:versionId/change-evidence` | 作者会话、当前工作版本；返回当前／上一发布版不可变条目目录与 manifestHash，任一目录缺失或无上一版 404，不回退读取完整内容。 |
 | POST `/:id/submissions/:submissionId/withdraw` | If-Match；返回结果，已处理或状态变化 409。 |

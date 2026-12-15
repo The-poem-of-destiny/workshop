@@ -136,6 +136,7 @@ export function MyProjects({
   onNotice,
   initialSelectedId,
   onDirtyChange,
+  onPublication,
   onInitialSelectionConsumed,
 }: {
   feedbackRef: (host: HTMLDivElement | null) => void;
@@ -147,6 +148,7 @@ export function MyProjects({
   onNotice: (message: string) => void;
   initialSelectedId?: string | null;
   onDirtyChange?: (dirty: boolean) => void;
+  onPublication: () => void;
   onInitialSelectionConsumed?: () => void;
 }) {
   const [items, setItems] = useState<AuthorProject[]>([]);
@@ -175,34 +177,38 @@ export function MyProjects({
     reportError.current = onError;
   }, [onError]);
 
-  const refresh = useCallback(async (scope?: "visibility" | "collection"): Promise<void> => {
-    const generation = ++refreshGeneration.current;
-    const sessionGeneration = getSessionGeneration();
-    setLoading(true);
-    try {
-      const [projectResult, collectionResult] = await Promise.all([
-        api.myProjects(),
-        scope === "collection" ? api.myCollections() : api.myCollections().catch(() => null),
-      ]);
-      if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) return;
-      setItems(projectResult.items);
-      setStaleVisibility(new Set());
-      // /me/collections is a complete, unpaginated snapshot. A failed request
-      // must not masquerade as removal of every collection in the editor.
-      if (collectionResult) setCollections(collectionResult.items);
-      setSelectedId((current) =>
-        current && !projectResult.items.some((item) => item.project.id === current) ? null : current,
-      );
-    } catch (reason) {
-      if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) return;
-      if (scope) throw reason;
-      reportError.current(formatUserError(reason));
-    } finally {
-      if (generation === refreshGeneration.current && sessionGeneration === getSessionGeneration()) {
-        setLoading(false);
+  const refresh = useCallback(
+    async (scope?: "visibility" | "collection" | "publication"): Promise<void> => {
+      if (scope === "publication") onPublication();
+      const generation = ++refreshGeneration.current;
+      const sessionGeneration = getSessionGeneration();
+      setLoading(true);
+      try {
+        const [projectResult, collectionResult] = await Promise.all([
+          api.myProjects(),
+          scope === "collection" ? api.myCollections() : api.myCollections().catch(() => null),
+        ]);
+        if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) return;
+        setItems(projectResult.items);
+        setStaleVisibility(new Set());
+        // /me/collections is a complete, unpaginated snapshot. A failed request
+        // must not masquerade as removal of every collection in the editor.
+        if (collectionResult) setCollections(collectionResult.items);
+        setSelectedId((current) =>
+          current && !projectResult.items.some((item) => item.project.id === current) ? null : current,
+        );
+      } catch (reason) {
+        if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) return;
+        if (scope && scope !== "publication") throw reason;
+        reportError.current(formatUserError(reason));
+      } finally {
+        if (generation === refreshGeneration.current && sessionGeneration === getSessionGeneration()) {
+          setLoading(false);
+        }
       }
-    }
-  }, []);
+    },
+    [onPublication],
+  );
 
   async function reloadProjectCollections(projectId: string): Promise<void> {
     const generation = refreshGeneration.current;
@@ -636,6 +642,7 @@ export function MyProjects({
               </div>
             </header>
             <ProjectEditor
+              key={selected.project.id}
               canAuthor={canAuthor}
               communityInviteUrl={communityInviteUrl}
               entry={selected}

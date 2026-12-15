@@ -35,7 +35,7 @@ export function ProjectDangerZone({
   busy: boolean;
   setBusy: (busy: boolean) => void;
   onRowVersionChange: (version: number) => void;
-  onRefresh: () => Promise<void>;
+  onRefresh: (change?: "publication") => Promise<void>;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
@@ -62,7 +62,7 @@ export function ProjectDangerZone({
       onRowVersionChange(result.rowVersion);
       setArchiveOpen(false);
       onNotice(nextArchived ? "作品已归档。" : "已取消归档。");
-      await onRefresh();
+      await onRefresh(isPublic && hasPublished ? "publication" : undefined);
     } catch (reason) {
       onError(formatUserError(reason));
     } finally {
@@ -96,7 +96,7 @@ export function ProjectDangerZone({
       onRowVersionChange(result.rowVersion);
       closeVisibility();
       onNotice(nextVisibility === "private" ? "已设为仅自己可见（已从公开列表隐藏）。" : "已公开展示。");
-      await onRefresh();
+      await onRefresh("publication");
     } catch (reason) {
       if (stale) {
         setVisibilityError({ message: `刷新失败。${formatUserError(reason)}`, retryable: true });
@@ -123,7 +123,7 @@ export function ProjectDangerZone({
       setDeleteOpen(false);
       setConfirmTitle("");
       onNotice("项目已删除。");
-      await onRefresh();
+      await onRefresh(isPublic && hasPublished ? "publication" : undefined);
     } catch (reason) {
       onError(formatUserError(reason));
     } finally {

@@ -1,6 +1,8 @@
-import type { EntryAuthorTokenEstimateContract } from "@workshop/contracts";
+import type { AuthorTokenEstimateContract, EntryAuthorTokenEstimateContract } from "@workshop/contracts";
 import {
+  changedTokenPeakIsTooLow,
   mergeWorldbookEntryTokenEstimates,
+  TOKEN_PEAK_BOUND_ERROR,
   type WorldbookEntryTokenSummary,
   type WorldbookTokenEstimate,
 } from "@workshop/domain";
@@ -10,8 +12,8 @@ import {
   type AuthorTokenEstimateForm,
   EMPTY_ENTRY_TOKEN_ESTIMATE_FORM,
   type EntryTokenEstimateForm,
-  parseAuthorTokenEstimateForm,
   parseEntryTokenEstimateForm,
+  tokenEstimateError,
 } from "../projectMetadata";
 
 const NUM_FMT = new Intl.NumberFormat("zh-CN");
@@ -30,6 +32,7 @@ export function TokenEstimateEditor({
   value,
   disabled,
   systemEstimate,
+  previousEstimate,
   worldbookEntries,
   onChange,
 }: {
@@ -37,27 +40,28 @@ export function TokenEstimateEditor({
   value: AuthorTokenEstimateForm;
   disabled: boolean;
   systemEstimate?: WorldbookTokenEstimate | null;
+  previousEstimate?: AuthorTokenEstimateContract | null;
   worldbookEntries?: readonly WorldbookEntryTokenSummary[];
   onChange: (next: AuthorTokenEstimateForm) => void;
 }) {
   const [entrySearch, setEntrySearch] = useState("");
   const entries = worldbookEntries ?? [];
   const hasWorldbookEntries = entries.length > 0;
-  const parsed = parseAuthorTokenEstimateForm(value);
+  const tokenError = tokenEstimateError(value, previousEstimate);
 
-  const parsedEntriesMap = useMemo(() => {
+  const merged = useMemo(() => {
+    if (!hasWorldbookEntries) return null;
     const map: Record<string, EntryAuthorTokenEstimateContract> = {};
     for (const [key, item] of Object.entries(value.entries ?? {})) {
       const result = parseEntryTokenEstimateForm(item);
+      // An unparseable override isn't an instruction to use the static estimate.
+      if (result.error) return null;
       if (result.value) map[key] = result.value;
     }
-    return map;
-  }, [value.entries]);
+    return mergeWorldbookEntryTokenEstimates(entries, map);
+  }, [hasWorldbookEntries, entries, value.entries]);
 
-  const merged = useMemo(
-    () => (hasWorldbookEntries ? mergeWorldbookEntryTokenEstimates(entries, parsedEntriesMap) : null),
-    [hasWorldbookEntries, entries, parsedEntriesMap],
-  );
+  const rejectedTotals = tokenError && merged && merged.peak.max < merged.constant.max ? merged : null;
 
   const filteredEntries = useMemo(() => {
     const query = entrySearch.trim().toLocaleLowerCase();
@@ -127,14 +131,14 @@ export function TokenEstimateEditor({
       {merged ? (
         <div className="token-estimate-system-ref">
           <span>
-            项目级合并结果：常态 <strong>{formatRange(merged.constant)}</strong>（开启 {merged.enabledCount} 条）· 最高{" "}
-            <strong>{formatRange(merged.peak)}</strong>（全部 {merged.totalCount} 条）
+            项目级合并结果{tokenError ? "（未保存）" : ""}：常态 <strong>{formatRange(merged.constant)}</strong>（开启{" "}
+            {merged.enabledCount} 条）· 最高 <strong>{formatRange(merged.peak)}</strong>（全部 {merged.totalCount} 条）
           </span>
           {merged.annotatedCount > 0 ? (
             <span className="token-estimate-ejs-note">已手填 {merged.annotatedCount} 条</span>
           ) : null}
         </div>
-      ) : systemEstimate && systemNormal !== null && systemPeak !== null ? (
+      ) : !hasWorldbookEntries && systemEstimate && systemNormal !== null && systemPeak !== null ? (
         <div className="token-estimate-system-ref">
           <span>
             当前世界书系统估算：常态约 <strong>{NUM_FMT.format(systemNormal)}</strong>（开启{" "}
@@ -159,9 +163,24 @@ export function TokenEstimateEditor({
             />
           ) : null}
           <div className="token-entry-rows">
-            {filteredEntries.map((item) => {
+            {filteredEntries.map((item, index) => {
               const entryForm = value.entries[item.entryKey] ?? EMPTY_ENTRY_TOKEN_ESTIMATE_FORM;
               const entryParsed = parseEntryTokenEstimateForm(entryForm);
+              const override = entryParsed.value;
+              let entryError = entryParsed.error;
+              if (override && changedTokenPeakIsTooLow(override, previousEstimate?.entries?.[item.entryKey])) {
+                entryError = TOKEN_PEAK_BOUND_ERROR;
+              } else if (
+                rejectedTotals &&
+                item.enabled &&
+                !override?.constant &&
+                override?.peak &&
+                override.peak.max < item.staticTokens
+              ) {
+                const normal = NUM_FMT.format(item.staticTokens);
+                entryError = `常态自动估算为 ${normal}，手填最高上限为 ${NUM_FMT.format(override.peak.max)}。请调至 ${normal} 或以上，或清空最高占用。`;
+              }
+              const errorId = entryError ? `${idPrefix}-token-entry-error-${index}` : undefined;
               return (
                 <div key={item.entryKey} className={`token-entry-row${entryParsed.value ? " is-annotated" : ""}`}>
                   <div className="token-entry-row-head">
@@ -184,6 +203,7 @@ export function TokenEstimateEditor({
                         inputMode="numeric"
                         placeholder={String(item.staticTokens)}
                         aria-label={`${item.name} 常态下限或单值`}
+                        aria-describedby={errorId}
                         disabled={disabled}
                         value={entryForm.constantMin}
                         onChange={(event) => updateEntryField(item.entryKey, "constantMin", event.target.value)}
@@ -196,6 +216,7 @@ export function TokenEstimateEditor({
                         inputMode="numeric"
                         placeholder="上限"
                         aria-label={`${item.name} 常态上限`}
+                        aria-describedby={errorId}
                         disabled={disabled}
                         value={entryForm.constantMax}
                         onChange={(event) => updateEntryField(item.entryKey, "constantMax", event.target.value)}
@@ -208,6 +229,7 @@ export function TokenEstimateEditor({
                         inputMode="numeric"
                         placeholder={String(item.staticTokens)}
                         aria-label={`${item.name} 最高下限或单值`}
+                        aria-describedby={errorId}
                         disabled={disabled}
                         value={entryForm.peakMin}
                         onChange={(event) => updateEntryField(item.entryKey, "peakMin", event.target.value)}
@@ -220,15 +242,16 @@ export function TokenEstimateEditor({
                         inputMode="numeric"
                         placeholder="上限"
                         aria-label={`${item.name} 最高上限`}
+                        aria-describedby={errorId}
                         disabled={disabled}
                         value={entryForm.peakMax}
                         onChange={(event) => updateEntryField(item.entryKey, "peakMax", event.target.value)}
                       />
                     </div>
                   </div>
-                  {entryParsed.error ? (
-                    <span className="field-error" role="alert">
-                      {entryParsed.error}
+                  {entryError ? (
+                    <span id={errorId} className="field-error">
+                      {entryError}
                     </span>
                   ) : null}
                 </div>
@@ -298,9 +321,11 @@ export function TokenEstimateEditor({
         </div>
       )}
 
-      {parsed.error && !hasWorldbookEntries ? (
+      {tokenError ? (
         <span className="field-error" role="alert">
-          {parsed.error}
+          {rejectedTotals
+            ? `合并后最高上限 ${NUM_FMT.format(rejectedTotals.peak.max)} 低于常态上限 ${NUM_FMT.format(rejectedTotals.constant.max)}。${entrySearch.trim() ? "清除筛选可检查全部条目。" : ""}`
+            : tokenError}
         </span>
       ) : null}
     </div>

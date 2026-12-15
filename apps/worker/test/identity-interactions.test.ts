@@ -1,5 +1,5 @@
 import { env, SELF } from "cloudflare:test";
-import type { ExperienceNotesResponse } from "@workshop/contracts";
+import type { ExperienceNote, ExperienceNoteInput, ExperienceNotesResponse } from "@workshop/contracts";
 import { CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { identityMe } from "../src/data/identity-operations";
@@ -78,11 +78,17 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
 
 const notePath = (versionId = "r1", projectId = "p1") =>
   `/api/v1/me/experience-notes/${projectId}/versions/${versionId}`;
-const saveNote = (body: { rating: number; comment?: string }, versionId = "r1", projectId = "p1") =>
+const saveNote = (body: ExperienceNoteInput, versionId = "r1", projectId = "p1") =>
   request(notePath(versionId, projectId), {
     method: "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
+  });
+const deleteNote = (expectedNote: ExperienceNote | null, versionId = "r1") =>
+  request(notePath(versionId), {
+    method: "DELETE",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ expectedNote }),
   });
 async function notes(): Promise<ExperienceNotesResponse> {
   const response = await request("/api/v1/me/experience-notes/p1");
@@ -271,6 +277,9 @@ describe("identity and interactions", () => {
     expect((await saveNote({ rating: 5 }, "foreign")).status).toBe(404);
     expect((await saveNote({ rating: 5 }, "r1", "p2")).status).toBe(404);
     expect((await saveNote({ rating: 5 }, "draft")).status).toBe(404);
+    expect((await saveNote({ rating: 5, expectedNote: null }, "draft")).status).toBe(404);
+    expect((await saveNote({ rating: 5, expectedNote: null }, "foreign")).status).toBe(404);
+    expect((await saveNote({ rating: 5, expectedNote: null }, "r1", "p2")).status).toBe(404);
     expect((await notes()).versions.map((version) => version.projectVersionId)).toEqual(["r1"]);
     expect((await saveNote({ rating: 1, comment: "字".repeat(2000) })).status).toBe(204);
     await expect(
@@ -286,6 +295,69 @@ describe("identity and interactions", () => {
     expect((await saveNote({ rating: 3, comment: "" })).status).toBe(204);
     expect((await notes()).versions[0]?.note).toMatchObject({ rating: 3, comment: "" });
     expect((await request(notePath(), { method: "DELETE" })).status).toBe(204);
+    expect((await notes()).versions[0]?.note).toBeNull();
+  });
+
+  it("atomically admits only one competing write based on an absent note or the same prior note", async () => {
+    for (const phase of ["create", "edit"] as const) {
+      const expectedNote = (await notes()).versions[0]?.note;
+      expect(expectedNote === null).toBe(phase === "create");
+      const candidates = [
+        { rating: 4, comment: `甲 ${phase}` },
+        { rating: 5, comment: `乙 ${phase}` },
+      ];
+      const responses = await Promise.all(candidates.map((payload) => saveNote({ ...payload, expectedNote })));
+      expect(responses.map((response) => response.status).sort()).toEqual([204, 412]);
+      const winner = responses.findIndex((response) => response.status === 204);
+      expect((await notes()).versions[0]?.note).toMatchObject(candidates[winner]!);
+      const rejection = responses[1 - winner]!;
+      expect(rejection.headers.get("Cache-Control")).toContain("no-store");
+      const body = await rejection.text();
+      expect(JSON.parse(body)).toMatchObject({ error: { code: "precondition_failed" } });
+      expect(body).not.toContain(candidates[winner]?.comment);
+      expect(body).not.toContain(candidates[1 - winner]?.comment);
+    }
+  });
+
+  it("refuses stale edits and deletions even if timestamps collide, preserving exact nullable fields", async () => {
+    expect((await saveNote({ rating: 4, expectedNote: null })).status).toBe(204);
+    const original = (await notes()).versions[0]?.note;
+    expect(original).toMatchObject({ rating: 4, comment: null });
+    await bindings.DB.batch([
+      // Simulate two snapshots with exactly the same timestamps, but different text (NULL vs empty).
+      bindings.DB.prepare("UPDATE project_experience_notes SET comment_text = '' WHERE project_version_id = 'r1'"),
+      bindings.DB.prepare("UPDATE sessions SET last_seen_at = ?").bind(now),
+    ]);
+    expect((await saveNote({ rating: 1, expectedNote: original })).status).toBe(412);
+    expect((await deleteNote(original!)).status).toBe(412);
+    expect((await notes()).versions[0]?.note).toEqual({ ...original, comment: "" });
+    // Same text and timestamps, but a different star rating must also invalidate the old snapshot.
+    await bindings.DB.prepare("UPDATE project_experience_notes SET rating = 5 WHERE project_version_id = 'r1'").run();
+    expect((await deleteNote({ ...original!, comment: "" })).status).toBe(412);
+    expect(await bindings.DB.prepare("SELECT last_seen_at FROM sessions").first("last_seen_at")).toBe(now);
+    const latest = (await notes()).versions[0]?.note;
+    expect(latest).toEqual({ ...original, rating: 5, comment: "" });
+    expect((await saveNote({ rating: 1, comment: "保留有效的新文字", expectedNote: latest })).status).toBe(204);
+    const afterWrite = (await notes()).versions[0]?.note;
+    expect((await saveNote({ rating: 2, expectedNote: afterWrite })).status).toBe(204);
+    const afterOmission = (await notes()).versions[0]?.note;
+    expect(afterOmission).toMatchObject({ rating: 2, comment: "保留有效的新文字" });
+    expect((await deleteNote(afterOmission!)).status).toBe(204);
+    expect((await notes()).versions[0]?.note).toBeNull();
+    expect((await deleteNote(afterOmission!)).status).toBe(412);
+  });
+
+  it("validates supplied preconditions without echoing private data or making a write", async () => {
+    const incomplete = { expectedNote: { rating: 5, comment: "不得回显的内容" } };
+    for (const method of ["PUT", "DELETE"]) {
+      const response = await request(notePath(), {
+        method,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ rating: 3, ...incomplete }),
+      });
+      expect(response.status).toBe(400);
+      expect(await response.text()).not.toContain(incomplete.expectedNote.comment);
+    }
     expect((await notes()).versions[0]?.note).toBeNull();
   });
 
@@ -334,6 +406,11 @@ describe("identity and interactions", () => {
     await publishSecondVersion();
     expect((await notes()).versions.map((version) => version.projectVersionId)).toEqual(["r2"]);
     expect((await saveNote({ rating: 5 })).status).toBe(404);
+    const foreignNote = await bindings.DB.prepare(
+      "SELECT rating, comment_text AS comment, created_at AS createdAt, updated_at AS updatedAt FROM project_experience_notes WHERE user_id = 'u2'",
+    ).first<ExperienceNote>();
+    expect((await saveNote({ rating: 5, expectedNote: foreignNote! })).status).toBe(404);
+    expect((await deleteNote(foreignNote!)).status).toBe(404);
     for (const [path, method] of [
       ["/api/v1/me/experience-notes/p1", "GET"],
       [notePath("r2"), "PUT"],

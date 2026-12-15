@@ -117,6 +117,12 @@ export const authoringVersionResponseSchema = z.object({
   versionId: z.string(),
 });
 
+export const deleteProjectEntryResponseSchema = authoringVersionResponseSchema.extend({
+  entryCount: z.number().int().nonnegative(),
+  authorTokenEstimate: authorTokenEstimateSchema.nullable().optional(),
+});
+export type DeleteProjectEntryResponse = z.infer<typeof deleteProjectEntryResponseSchema>;
+
 export const uploadResponseSchema = z.object({
   kind: uploadKindSchema,
   sha256: z.string().length(64),

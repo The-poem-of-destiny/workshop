@@ -23,7 +23,14 @@ import { useDraftSubmissionActions } from "./authoring/useDraftSubmissionActions
 import { usePendingImage } from "./authoring/usePendingImage";
 import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import { ProjectCollectionsField } from "./CollectionsManager";
-import { authorTokenEstimateToForm, hasMetadataLengthError, type ProjectForm, projectForm } from "./projectMetadata";
+import {
+  authorTokenEstimateToForm,
+  hasMetadataLengthError,
+  type ProjectForm,
+  parseAuthorTokenEstimateForm,
+  projectForm,
+  tokenEstimateError,
+} from "./projectMetadata";
 import "../../styles/workspaces.css";
 
 const EDITOR_SECTIONS = [
@@ -60,7 +67,7 @@ export function ProjectEditor({
   visibilityRecovery: VisibilityRecovery;
   versionBusy?: boolean;
   onNewVersion?: () => void;
-  onRefresh: () => Promise<void>;
+  onRefresh: (change?: "publication") => Promise<void>;
   onReloadMemberships: () => Promise<void>;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
@@ -81,6 +88,7 @@ export function ProjectEditor({
   const cover = usePendingImage();
   const clearCover = cover.clear;
   const resetIdentity = useRef<{ projectId: string; versionId: string | null } | null>(null);
+  const localDeletion = useRef<string | null>(null);
   const workingVersionFrozen = Boolean(
     (workingVersionId && entry.project.publishedVersionId === workingVersionId) ||
       (entry.latestSubmission && entry.latestSubmission.versionId === workingVersionId) ||
@@ -120,18 +128,20 @@ export function ProjectEditor({
     () => runLocalCheck(worldbook, regexAssets, startAsset, form.variableUsage),
     [worldbook, regexAssets, startAsset, form.variableUsage],
   );
-  const [savedWorldbookRaw, setSavedWorldbookRaw] = useState<unknown>(null);
+  const [savedWorldbook, setSavedWorldbook] = useState<{ versionId: string; raw: unknown } | null>(null);
+  const savedWorldbookRaw = savedWorldbook?.versionId === workingVersionId ? savedWorldbook?.raw : null;
   useEffect(() => {
     if (!workingVersionId || worldbook?.text) return;
     let active = true;
     void api
       .authorAsset(entry.project.id, workingVersionId, "worldbook")
       .then((raw) => {
-        if (active) setSavedWorldbookRaw(raw);
+        if (active) setSavedWorldbook({ versionId: workingVersionId, raw });
       })
       .catch((reason) => {
         if (!active) return;
-        if (reason instanceof ApiError && reason.status === 404) setSavedWorldbookRaw(null);
+        if (reason instanceof ApiError && reason.status === 404)
+          setSavedWorldbook({ versionId: workingVersionId, raw: null });
       });
     return () => {
       active = false;
@@ -167,7 +177,12 @@ export function ProjectEditor({
     return entry.tokenEstimate ?? null;
   }, [worldbook, entry.tokenEstimate]);
   const metadataDirty = JSON.stringify(form) !== savedForm;
-  const metadataInvalid = hasMetadataLengthError(form);
+  const { savedEstimateForm, previousEstimate } = useMemo(() => {
+    const savedEstimateForm = (JSON.parse(savedForm) as ProjectForm).authorTokenEstimate;
+    return { savedEstimateForm, previousEstimate: parseAuthorTokenEstimateForm(savedEstimateForm).value };
+  }, [savedForm]);
+  const tokenError = tokenEstimateError(form.authorTokenEstimate, previousEstimate);
+  const metadataInvalid = Boolean(tokenError) || hasMetadataLengthError(form, previousEstimate);
   const inventory = useSavedEntries(entry.project.id, workingVersionId, rowVersion);
   const hasPendingFiles =
     Boolean(cover.pending) ||
@@ -195,19 +210,19 @@ export function ProjectEditor({
     ) {
       return;
     }
-    // A deletion advances an existing local draft before the project list catches up.
-    const localRevision =
-      resetIdentity.current?.projectId === entry.project.id &&
-      resetIdentity.current.versionId !== null &&
-      workingVersionId === entry.workingVersionId;
+    const localReceipt = Boolean(localDeletion.current && localDeletion.current === workingVersionId);
+    if (localReceipt && entry.rowVersion < rowVersion && entry.workingVersionId !== workingVersionId) return;
     resetIdentity.current = { projectId: entry.project.id, versionId: entry.workingVersionId };
+    localDeletion.current = null;
+    // A receipt already moved the editor. The list catching up must not reset newer local edits.
+    if (localReceipt && workingVersionId === entry.workingVersionId && entry.rowVersion <= rowVersion) return;
     resetAssets();
     clearCover();
     setForm(projectForm(entry.project, entry));
     setSavedForm(JSON.stringify(projectForm(entry.project, entry)));
     setWorkingVersionId(entry.workingVersionId);
-    if (!localRevision) scrollBodyRef.current?.scrollTo({ top: 0 });
-  }, [entry, clearCover, resetAssets, workingVersionId]);
+    scrollBodyRef.current?.scrollTo({ top: 0 });
+  }, [entry, clearCover, resetAssets, workingVersionId, rowVersion]);
 
   useEffect(
     () => () => {
@@ -219,6 +234,7 @@ export function ProjectEditor({
   const { save } = useDraftMetadataActions({
     entry,
     form,
+    previousEstimate,
     workingVersionId,
     busy,
     workingVersionFrozen,
@@ -254,8 +270,10 @@ export function ProjectEditor({
     dirty,
     metadataDirty,
     worldbookEstimateDirty:
-      metadataDirty &&
-      JSON.stringify(form.authorTokenEstimate) !== JSON.stringify(JSON.parse(savedForm).authorTokenEstimate),
+      metadataDirty && JSON.stringify(form.authorTokenEstimate) !== JSON.stringify(savedEstimateForm),
+    onEntryDeleted: (versionId) => {
+      localDeletion.current = versionId;
+    },
     onWorldbookEstimate: (estimate) => {
       const authorTokenEstimate = authorTokenEstimateToForm(estimate);
       setForm((current) =>
@@ -316,6 +334,7 @@ export function ProjectEditor({
             setForm={setForm}
             disabled={busy || readOnly}
             extractedVariables={check?.report.extractedVariables ?? null}
+            previousEstimate={previousEstimate}
             systemTokenEstimate={liveTokenEstimate}
             worldbookEntries={liveWorldbookEntries}
             worldbookPending={Boolean(worldbook && !worldbookUploaded)}
@@ -416,6 +435,7 @@ export function ProjectEditor({
           saveDisabled={busy || !workingVersionId || readOnly || metadataInvalid}
           metadataDirty={metadataDirty}
           metadataInvalid={metadataInvalid}
+          metadataError={tokenError}
           inventory={inventory}
           projectTitle={form.title}
           checking={parsingAssets > 0 || cover.checking}
@@ -512,7 +532,7 @@ function ProjectManagementSections({
   submissionError: string | null;
   setBusy: (busy: boolean) => void;
   onRowVersionChange: (version: number) => void;
-  onRefresh: () => Promise<void>;
+  onRefresh: (change?: "publication") => Promise<void>;
   onReloadMemberships: () => Promise<void>;
   onNotice: (message: string) => void;
   onError: (message: string) => void;

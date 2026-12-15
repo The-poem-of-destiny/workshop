@@ -19,7 +19,9 @@ import type {
   AuthorSubmissionListResponse,
   CollectionListResponse,
   CollectionSummary,
+  DeleteProjectEntryResponse,
   DiscoveryResponse,
+  ExperienceNote,
   ExperienceNotesResponse,
   HomeResponse,
   JsonValue,
@@ -137,6 +139,16 @@ async function withTurnstileHeader<T>(run: (turnstileHeaders: Record<string, str
   }
 }
 
+// A confirmed write needs a network read, without bypassing the Worker's shared cache.
+async function readPublicSnapshot<T>(path: string, refresh?: (time: number) => void): Promise<T> {
+  const { data, headers } = await requestJsonWithHeaders<T>(path, refresh ? { cache: "no-cache" } : undefined, true);
+  if (refresh) {
+    const seconds = Number(/max-age=(\d+)/.exec(headers.get("cache-control") ?? "")?.[1]);
+    if (seconds > 0) refresh(Date.now() + (seconds + 1) * 1000);
+  }
+  return data;
+}
+
 export const api = {
   hasSession: hasSessionToken,
   me: (signal?: AbortSignal) => requestJson<MeResponse>("/api/v1/me", { signal }),
@@ -164,7 +176,8 @@ export const api = {
   },
   collection: (id: string) => requestJson<CollectionSummary>(`/api/v1/collections/${encode(id)}`, {}, true),
   authorProfile: (id: string) => requestJson<AuthorProfileResponse>(`/api/v1/authors/${encode(id)}`, {}, true),
-  home: () => requestJson<HomeResponse>("/api/v1/home", {}, true),
+  home: (reportFreshUntil?: (time: number) => void) =>
+    readPublicSnapshot<HomeResponse>("/api/v1/home", reportFreshUntil),
   projectsByIds: async (ids: string[]): Promise<ProjectBatchResponse> => {
     const normalized = normalizeProjectBatchIds(ids);
     if (normalized.length === 0) return { items: [], missingIds: [] };
@@ -213,19 +226,22 @@ export const api = {
       method: "DELETE",
       headers: { "if-match": String(rowVersion) },
     }),
-  projects: (params: {
-    search?: string;
-    sort?: string;
-    period?: ProjectPeriod;
-    cursor?: string;
-    limit?: number;
-    projectTypes?: readonly ProjectType[];
-    includeContained?: boolean;
-    onlyRecommended?: boolean;
-    authorId?: string;
-    collectionId?: string;
-    tags?: readonly string[];
-  }) => {
+  projects: (
+    params: {
+      search?: string;
+      sort?: string;
+      period?: ProjectPeriod;
+      cursor?: string;
+      limit?: number;
+      projectTypes?: readonly ProjectType[];
+      includeContained?: boolean;
+      onlyRecommended?: boolean;
+      authorId?: string;
+      collectionId?: string;
+      tags?: readonly string[];
+    },
+    reportFreshUntil?: (time: number) => void,
+  ) => {
     const tags = [...new Set((params.tags ?? []).map((tag) => tag.trim()).filter(Boolean))].sort();
     if (tags.length > MAX_SELECTED_TAGS) {
       return Promise.reject(new Error(`最多可同时筛选 ${MAX_SELECTED_TAGS} 个标签。`));
@@ -248,7 +264,7 @@ export const api = {
     for (const tag of tags) query.append("tag", tag);
     query.sort();
     const search = query.toString();
-    return requestJson<ProjectListResponse>(`/api/v1/projects${search ? `?${search}` : ""}`, {}, true);
+    return readPublicSnapshot<ProjectListResponse>(`/api/v1/projects${search ? `?${search}` : ""}`, reportFreshUntil);
   },
   myProjects: () => requestJson<AuthorProjectListResponse>("/api/v1/me/projects"),
   myRecommendations: () => requestJson<MyRecommendationsResponse>("/api/v1/me/recommendations"),
@@ -256,13 +272,16 @@ export const api = {
   authorSubmissions: (id: string) =>
     requestJson<AuthorSubmissionListResponse>(`/api/v1/me/projects/${encode(id)}/submissions`),
   experienceNotes: (id: string) => requestJson<ExperienceNotesResponse>(`/api/v1/me/experience-notes/${encode(id)}`),
-  setExperienceNote: (id: string, versionId: string, rating: number, comment?: string) =>
-    jsonRequest<null>(`/api/v1/me/experience-notes/${encode(id)}/versions/${encode(versionId)}`, "PUT", {
-      rating,
-      comment,
-    }),
-  deleteExperienceNote: (id: string, versionId: string) =>
-    requestJson<null>(`/api/v1/me/experience-notes/${encode(id)}/versions/${encode(versionId)}`, { method: "DELETE" }),
+  writeExperienceNote: (
+    id: string,
+    versionId: string,
+    body: { expectedNote: ExperienceNote | null; rating?: number | null; comment?: string },
+  ) =>
+    jsonRequest<null>(
+      "/api/v1/me/experience-notes/" + encode(id) + "/versions/" + encode(versionId),
+      body.rating == null ? "DELETE" : "PUT",
+      body,
+    ),
   deleteUnversionedNote: (id: string) =>
     requestJson<null>(`/api/v1/me/experience-notes/${encode(id)}/unversioned`, { method: "DELETE" }),
   recommendations: () => requestJson<{ items: Recommendation[] }>("/api/v1/recommendations", {}, true),
@@ -308,7 +327,7 @@ export const api = {
     kind: "worldbook" | "regex" | "start",
     entryKey: string,
   ) =>
-    requestJson<{ rowVersion: number; versionId: string; entryCount: number }>(
+    requestJson<DeleteProjectEntryResponse>(
       `/api/v1/projects/${encode(id)}/versions/${encode(versionId)}/entries/${kind}/${encode(entryKey)}`,
       { method: "DELETE", headers: { "if-match": String(rowVersion) } },
     ),

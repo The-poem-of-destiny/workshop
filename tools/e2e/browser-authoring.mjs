@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { checkStaleVisibility, returnToPublicCatalogue, waitForPublicCard } from "./browser-publication.mjs";
+import { checkMixedTokenEstimate, mixedTokenWorldbook } from "./browser-token-estimates.mjs";
 import { assert, sleep, taxonomyTags, tokens } from "./harness.mjs";
 
 async function createClassifiedDraft(page) {
@@ -189,7 +191,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   await editor.locator("#worldbook-file").setInputFiles({
     name: "e2e-book.json",
     mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify({ entries: [{ uid: 1, comment: "测试世界书条目", content: "正文" }] }), "utf8"),
+    buffer: Buffer.from(JSON.stringify(mixedTokenWorldbook)),
   });
   await editor
     .getByText("[工坊][DLC][玩法机制][E2E Taxonomy Draft]测试世界书条目")
@@ -207,7 +209,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
     .waitFor({ state: "visible" });
 
   await review.waitFor();
-
+  await checkMixedTokenEstimate(editor);
   await editor.getByRole("textbox", { name: "标题", exact: true }).fill("E2E 联动[新]");
   await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("世界与事件");
   await editor.getByText("[工坊][DLC][世界与事件][E2E 联动【新】]测试世界书条目").first().waitFor({ state: "visible" });
@@ -241,13 +243,16 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   await screenshot(page, "taxonomy-authoring");
 
   // A staged file can reuse an existing UID, but metadata saves still target the saved book.
-  const normal = editor.getByRole("textbox", { name: /常态下限或单值/ });
+  const normal = editor.getByRole("textbox", { name: /测试世界书条目 常态下限或单值$/ });
   await normal.fill("23");
   const buffer = Buffer.from(JSON.stringify({ entries: [{ uid: 1, comment: "替换条目", content: "另一段正文" }] }));
   await editor.locator("#worldbook-file").setInputFiles({ name: "other.json", mimeType: "application/json", buffer });
   const cancel = editor.getByRole("button", { name: "清除 other.json" });
   await cancel.waitFor();
-  assert((await normal.count()) === 0, "a staged book must not accept annotations against the saved book");
+  assert(
+    (await editor.getByRole("textbox", { name: /常态下限或单值/ }).count()) === 0,
+    "no editable estimates for an unuploaded book",
+  );
   await cancel.click();
   assert((await normal.inputValue()) === "23", "cancelling replacement preserves the draft annotation");
   await normal.fill("");
@@ -961,10 +966,9 @@ export async function runStartPackCheck(ctx) {
     await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
     await editor.waitFor({ state: "hidden" });
 
-    const nav = page.getByRole("navigation", { name: "个人导航" });
-    await nav.getByRole("button", { name: "浏览工坊", exact: true }).click();
-    const sidebar = page.getByRole("complementary", { name: "工坊导航与筛选" });
-    await sidebar.getByRole("button", { name: "开局设定", exact: true }).click();
+    // Test same-tab revalidation, not cache invalidation: first check the public endpoint can see the write.
+    await waitForPublicCard(api, "", startProjId, true);
+    await returnToPublicCatalogue(page);
     const startCard = page.locator(".card").filter({ hasText: "E2E 开局骑士团" });
     await startCard.waitFor({ state: "visible" });
     assert((await startCard.textContent()).includes("开局 2"), "card displays 开局 2 count");
@@ -997,52 +1001,4 @@ export async function runStartPackCheck(ctx) {
     await checkStaleVisibility({ page, editor, api, base, id: startProjId });
     await context.close();
   });
-}
-
-async function checkStaleVisibility({ page, editor, api, base, id }) {
-  const root = `/api/v1/projects/${id}`;
-  const button = (name) => page.getByRole("button", { name, exact: true });
-  const visibilityWrite = () =>
-    page.waitForResponse((res) => res.url().endsWith(`${root}/visibility`) && res.request().method() === "PATCH");
-  await page.goto(`${base}/`, { waitUntil: "networkidle" });
-  await button("我的项目").click();
-  await page.getByRole("button", { name: /E2E 开局骑士团/ }).click();
-  const danger = editor.locator("summary", { hasText: "项目可见性与危险操作" });
-  await danger.click();
-  await button("设为仅自己可见").click();
-  const [hidden] = await Promise.all([visibilityWrite(), button("确认隐藏").click()]);
-  assert(hidden.ok(), "approved version can be hidden again");
-  const publish = editor.getByRole("status").getByRole("button", { name: "公开展示", exact: true });
-  await publish.click();
-
-  // Another author window creates a draft while this confirmation is open.
-  const changed = await api(
-    `${root}/versions`,
-    {
-      method: "POST",
-      headers: { "content-type": "application/json", "if-match": String((await hidden.json()).rowVersion) },
-      body: JSON.stringify({ title: "E2E 开局骑士团" }),
-    },
-    tokens.author,
-  );
-  assert(changed.response.status === 201, "another window created the next working version");
-  let writes = 0;
-  page.on("request", (request) => {
-    if (request.url().endsWith(`${root}/visibility`) && request.method() === "PATCH") writes++;
-  });
-  const [rejected] = await Promise.all([visibilityWrite(), button("确认公开").click()]);
-  assert(rejected.status() === 412, "the stale confirmation must not publish");
-  const alert = page.getByRole("dialog").getByRole("alert");
-  await alert.waitFor();
-  assert(await alert.evaluate((el) => el === document.activeElement), "the active modal focuses the conflict");
-  assert(!(await button("确认公开").count()), "no stale retry is available");
-  await button("刷新项目").click();
-  await editor.getByText("草稿", { exact: true }).waitFor();
-  assert(!(await publish.count()) && writes === 1, "refresh reevaluates the banner without a second write");
-  const mine = await api("/api/v1/me/projects", {}, tokens.author);
-  const entry = JSON.parse(mine.body).items.find((item) => item.project.id === id);
-  assert(
-    entry.workingVersionId === JSON.parse(changed.body).versionId && entry.project.visibility === "private",
-    "the new draft is current and the project stays private",
-  );
 }

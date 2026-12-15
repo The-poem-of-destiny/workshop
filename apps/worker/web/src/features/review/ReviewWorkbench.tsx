@@ -133,6 +133,7 @@ export function ReviewWorkbench({
   } = queue;
   const {
     checking,
+    decisionConflict,
     recheck,
     routeGate,
     report,
@@ -150,6 +151,12 @@ export function ReviewWorkbench({
     onDirtyChange(hasUnsavedReason);
     return () => onDirtyChange(false);
   }, [hasUnsavedReason, onDirtyChange]);
+
+  const conflictNotice = decisionConflict ? (
+    <p className="review-decision-conflict" role="alert">
+      《{decisionConflict.title}》 · 第 {decisionConflict.versionNo} 版：提交状态或版本已变化，请重新核对内容后再决定。
+    </p>
+  ) : null;
 
   return (
     <div className="review-workbench" data-testid="review-workbench">
@@ -211,6 +218,7 @@ export function ReviewWorkbench({
           setQuery={setQuery}
           loadingQueue={loadingQueue}
           queueError={queueError}
+          decisionWarning={selectedId === null ? conflictNotice : null}
           refresh={refresh}
           visibleItems={visibleItems}
           select={select}
@@ -263,6 +271,7 @@ export function ReviewWorkbench({
             />
           }
         >
+          {selectedId !== null ? conflictNotice : null}
           <ReviewEvidence
             selectedId={selectedId}
             loadingDetail={loadingDetail}

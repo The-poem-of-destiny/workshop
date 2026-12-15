@@ -2,6 +2,7 @@ import { env, SELF } from "cloudflare:test";
 import {
   authoringProjectResponseSchema,
   authoringVersionResponseSchema,
+  deleteProjectEntryResponseSchema,
   type Session,
   uploadResponseSchema,
 } from "@workshop/contracts";
@@ -752,7 +753,8 @@ describe("authoring write paths", () => {
       headers: { "if-match": String(replaced.rowVersion) },
     });
     expect(deleted.status).toBe(200);
-    const successor = authoringVersionResponseSchema.parse(await deleted.json());
+    const successor = deleteProjectEntryResponseSchema.parse(await deleted.json());
+    expect(successor.authorTokenEstimate).toBeNull();
     const reused = uploadResponseSchema.parse(
       await (await upload(successor.versionId, successor.rowVersion, [changed, { ...second, content: "落日" }])).json(),
     );
@@ -798,6 +800,8 @@ describe("authoring write paths", () => {
           headers: { "if-match": String(unchanged.rowVersion) },
         });
         expect(deleted.status).toBe(200);
+        const receipt = deleteProjectEntryResponseSchema.parse(await deleted.json());
+        expect(receipt.authorTokenEstimate).toEqual({ schemaVersion: 1, ...second, entries: { "index:0": second } });
       }
       const current = await SELF.fetch("https://workshop.test/api/v1/me/projects", {
         headers: { authorization: "Bearer author-token" },

@@ -1,4 +1,9 @@
-import { type AuthorTokenEstimateContract, authorTokenEstimateSchema, type Session } from "@workshop/contracts";
+import {
+  type AuthorTokenEstimateContract,
+  authorTokenEstimateSchema,
+  type DeleteProjectEntryResponse,
+  type Session,
+} from "@workshop/contracts";
 import {
   extractProjectEntries,
   extractWorldbookEntryTokenSummaries,
@@ -162,7 +167,7 @@ export async function deleteProjectEntry(
   kind: ProjectEntryKind,
   entryKey: string,
   expectedVersion: number,
-): Promise<{ rowVersion: number; versionId: string; entryCount: number } | null> {
+): Promise<DeleteProjectEntryResponse | null> {
   const current = await getWorkingVersion(db, projectId, session);
   if (!current || current.row_version !== expectedVersion || current.working_version_id !== versionId) return null;
   if (current.working_version_frozen || current.archived_at !== null) return null;
@@ -235,12 +240,13 @@ export async function deleteProjectEntry(
   }
 
   const values = versionValues(current, {});
+  let authorTokenEstimate: DeleteProjectEntryResponse["authorTokenEstimate"];
   if (kind === "worldbook") {
-    const estimate = parseAuthorTokenEstimate(values.authorTokenEstimate);
-    if (estimate?.entries && Object.keys(estimate.entries).length > 0) {
+    authorTokenEstimate = parseAuthorTokenEstimate(values.authorTokenEstimate);
+    if (authorTokenEstimate?.entries && Object.keys(authorTokenEstimate.entries).length > 0) {
       const next: unknown = removed.entryCount > 0 ? JSON.parse(removed.text) : null;
-      const updated = estimateAfterDeletion(raw, entryKey, next, estimate.entries);
-      values.authorTokenEstimate = updated ? JSON.stringify(updated) : null;
+      authorTokenEstimate = estimateAfterDeletion(raw, entryKey, next, authorTokenEstimate.entries);
+      values.authorTokenEstimate = authorTokenEstimate ? JSON.stringify(authorTokenEstimate) : null;
     }
   }
   const revision = await addVersion(db, session, current, expectedVersion, values, {
@@ -250,7 +256,11 @@ export async function deleteProjectEntry(
   });
   // Failed CAS leaves an immutable orphan; never delete a key another version may share.
   if (!revision) return null;
-  return { ...revision, entryCount: removed.entryCount };
+  return {
+    ...revision,
+    entryCount: removed.entryCount,
+    ...(authorTokenEstimate === undefined ? {} : { authorTokenEstimate }),
+  };
 }
 
 interface RetainedAssetRow {

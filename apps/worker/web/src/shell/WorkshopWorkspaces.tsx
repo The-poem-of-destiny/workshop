@@ -90,6 +90,7 @@ export function WorkshopWorkspaces({
   reloadInstalledProjects,
   prepareInstall,
   instanceOperation,
+  onPublication,
   onOpenCollection,
   onOpenAuthor,
   children,
@@ -126,6 +127,7 @@ export function WorkshopWorkspaces({
   reloadInstalledProjects: ReturnType<typeof useInstalledProjects>["reloadInstalledProjects"];
   prepareInstall: (project: ProjectSummary, action?: "install" | "update", instanceId?: string) => Promise<void>;
   instanceOperation: (item: InstalledItem, action: "uninstall" | "migrate") => void;
+  onPublication: () => void;
   onOpenCollection: (collection: { id: string; title: string }) => void;
   onOpenAuthor: (author: { id: string; name: string }) => void;
   children: ReactNode;
@@ -173,6 +175,7 @@ export function WorkshopWorkspaces({
         onDirtyChange={onDirtyChange}
         initialSelectedId={newlyCreatedProjectId}
         onInitialSelectionConsumed={() => setNewlyCreatedProjectId(null)}
+        onPublication={onPublication}
         onCreate={() => setView("create")}
         onPreview={(project, opener) => {
           detailOpener.current = opener;

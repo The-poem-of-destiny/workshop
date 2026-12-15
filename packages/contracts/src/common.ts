@@ -222,16 +222,32 @@ export const meStateResponseSchema = z.object({
 export type InteractionStateItem = z.infer<typeof interactionStateItemSchema>;
 export type MeStateResponse = z.infer<typeof meStateResponseSchema>;
 
-export const experienceNoteInputSchema = z.object({
-  rating: z.number().int().min(1).max(5),
-  comment: z.string().max(2000).optional(),
-});
-
 export const experienceNoteSchema = z.object({
   rating: z.number().int().min(1).max(5),
   comment: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
+});
+
+// Omitted keeps the legacy write behavior. Null requires that no note exists.
+const expectedExperienceNoteSchema = experienceNoteSchema
+  .extend({
+    comment: z.string().max(2000).nullable(),
+    createdAt: z.string().min(1).max(64),
+    updatedAt: z.string().min(1).max(64),
+  })
+  .strict()
+  .nullable()
+  .optional();
+
+export const experienceNoteInputSchema = z.object({
+  rating: z.number().int().min(1).max(5),
+  comment: z.string().max(2000).optional(),
+  expectedNote: expectedExperienceNoteSchema,
+});
+
+export const deleteExperienceNoteInputSchema = z.object({
+  expectedNote: expectedExperienceNoteSchema,
 });
 
 export const experienceNoteVersionSchema = z.object({

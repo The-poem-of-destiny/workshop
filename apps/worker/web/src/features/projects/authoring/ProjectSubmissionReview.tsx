@@ -10,6 +10,7 @@ export function ProjectSubmissionReview({
   saveDisabled,
   metadataDirty,
   metadataInvalid = false,
+  metadataError,
   inventory,
   projectTitle,
   checking,
@@ -36,6 +37,7 @@ export function ProjectSubmissionReview({
   saveDisabled: boolean;
   metadataDirty: boolean;
   metadataInvalid?: boolean;
+  metadataError?: string | null;
   inventory: ReturnType<typeof useSavedEntries>;
   projectTitle: string;
   checking: boolean;
@@ -63,7 +65,7 @@ export function ProjectSubmissionReview({
       return { status: "请先创建版本，再添加内容", tone: "is-dirty", label: "创建首个版本", run: onCreateFirstVersion };
     if (metadataInvalid)
       return {
-        status: "卡片简介或更新日志超出字数上限，请精简后再保存",
+        status: metadataError ?? "卡片简介或更新日志超出字数上限，请精简后再保存",
         tone: "is-error",
         label: "保存草稿资料",
         run: onSave,
