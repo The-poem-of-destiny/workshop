@@ -51,7 +51,7 @@ workshop/
 
 - 当前行为、契约、教程和参考：`docs/`
 - [Worker API 参考](docs/reference/worker-api.md)、[API 缓存设计](docs/reference/cache-design.md)、[运行配置](docs/reference/runtime-configuration.md)、[宿主协议](docs/reference/host-protocol.md)
-- [玩家、作者与审核操作](docs/guides/using-workshop.md)、[部署与恢复](docs/operations/deployment-safety.md)、[存量与旧站数据迁移](docs/operations/legacy-data-migration.md)
+- [玩家、作者与审核操作](docs/guides/using-workshop.md)、[旧工坊换站指南](docs/guides/legacy-to-new-workshop.md)、[部署与恢复](docs/operations/deployment-safety.md)、[存量与旧站数据迁移](docs/operations/legacy-data-migration.md)
 - refactor 计划、checklist、状态和决策：`docs/plans/refactor-2026-10/`（早期点对点审计报告已归档至 `docs/archived/refactor-2026-10/`）
 - Agent Note、决策理由和讨论记录：`.agents/notes/`
 - 可复用 Agent 流程：`.agents/skills/`
