@@ -36,7 +36,11 @@ function Dropzone({
         if (!disabled && event.dataTransfer.files.length > 0) onFiles(event.dataTransfer.files);
       }}
     >
-      <label className="file-button" id={`${id}-label`} htmlFor={id}>
+      <label
+        className="file-button inline-flex h-9 cursor-pointer items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3.5 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]"
+        id={`${id}-label`}
+        htmlFor={id}
+      >
         {label}
         <input
           id={id}
@@ -194,7 +198,12 @@ function WorldbookPickerCard({
       ) : null}
       {worldbook && !worldbookUploaded ? (
         <div className="asset-actions">
-          <button type="button" onClick={onUploadWorldbook} disabled={busy}>
+          <button
+            type="button"
+            onClick={onUploadWorldbook}
+            disabled={busy}
+            className="inline-flex h-9 items-center justify-center rounded-md border border-[var(--accent)] bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] transition-opacity hover:opacity-90 disabled:opacity-45"
+          >
             上传所选世界书
           </button>
         </div>
@@ -292,7 +301,12 @@ function RegexPickerCard({
       ) : null}
       {regexAssets.length > 0 && !regexUploaded ? (
         <div className="asset-actions">
-          <button type="button" onClick={onUploadRegex} disabled={busy}>
+          <button
+            type="button"
+            onClick={onUploadRegex}
+            disabled={busy}
+            className="inline-flex h-9 items-center justify-center rounded-md border border-[var(--accent)] bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] transition-opacity hover:opacity-90 disabled:opacity-45"
+          >
             上传所选正则
           </button>
         </div>
@@ -381,7 +395,12 @@ function StartPickerCard({
       ) : null}
       {startAsset && !startUploaded ? (
         <div className="asset-actions">
-          <button type="button" onClick={onUploadStart} disabled={busy}>
+          <button
+            type="button"
+            onClick={onUploadStart}
+            disabled={busy}
+            className="inline-flex h-9 items-center justify-center rounded-md border border-[var(--accent)] bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] transition-opacity hover:opacity-90 disabled:opacity-45"
+          >
             上传所选开局设定
           </button>
         </div>

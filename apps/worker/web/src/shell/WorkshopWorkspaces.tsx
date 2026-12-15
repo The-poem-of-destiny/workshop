@@ -59,7 +59,6 @@ class DeferredView extends Component<{ title: string; children: ReactNode }, { f
   }
 }
 export function WorkshopWorkspaces({
-  authorFeedbackRef,
   view,
   onDirtyChange,
   me,
@@ -96,7 +95,6 @@ export function WorkshopWorkspaces({
   onOpenAuthor,
   children,
 }: {
-  authorFeedbackRef: (host: HTMLDivElement | null) => void;
   view: ReturnType<typeof useWorkshopNavigation>["view"];
   onDirtyChange: (dirty: boolean) => void;
   me: ReturnType<typeof useWorkshopSession>["me"];
@@ -172,7 +170,6 @@ export function WorkshopWorkspaces({
     <DeferredView key="projects" title="我的项目">
       <MyProjects
         coverWrites={coverWrites}
-        feedbackRef={authorFeedbackRef}
         canAuthor={canAuthor}
         communityInviteUrl={communityInviteUrl}
         onDirtyChange={onDirtyChange}

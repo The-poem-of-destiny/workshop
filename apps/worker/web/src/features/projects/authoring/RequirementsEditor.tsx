@@ -19,11 +19,12 @@ function TargetEditor({
   const controlId = useId();
   return (
     <>
-      <label>
-        声明对象
+      <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]">
+        <span>声明对象</span>
         <select
           disabled={disabled}
           value={value.kind}
+          className="h-10 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface-input)] px-3 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-50"
           onChange={(event) => {
             const kind = event.target.value;
             onChange(
@@ -35,9 +36,15 @@ function TargetEditor({
             );
           }}
         >
-          <option value="project">站内作品</option>
-          <option value="original-entry">原卡条目</option>
-          <option value="external">外部内容／文字说明</option>
+          <option value="project" className="bg-[var(--surface)] text-[var(--text)]">
+            站内作品
+          </option>
+          <option value="original-entry" className="bg-[var(--surface)] text-[var(--text)]">
+            原卡条目
+          </option>
+          <option value="external" className="bg-[var(--surface)] text-[var(--text)]">
+            外部内容／文字说明
+          </option>
         </select>
       </label>
       {value.kind === "project" ? (
@@ -48,8 +55,11 @@ function TargetEditor({
             disabled={disabled}
             onSelect={(projectId) => onChange({ ...value, projectId })}
           />
-          <label htmlFor={`${controlId}-constraint`}>
-            适用版本说明（选填）
+          <label
+            htmlFor={`${controlId}-constraint`}
+            className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]"
+          >
+            <span>适用版本说明（选填）</span>
             <Input
               id={`${controlId}-constraint`}
               disabled={disabled}
@@ -62,21 +72,26 @@ function TargetEditor({
         </>
       ) : value.kind === "original-entry" ? (
         <div className="workspace-form-grid req-inline-grid">
-          <label>
-            条目类型
+          <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]">
+            <span>条目类型</span>
             <select
               disabled={disabled}
               value={value.entryKind}
+              className="h-10 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface-input)] px-3 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-50"
               onChange={(event) =>
                 onChange({ ...value, entryKind: event.target.value === "regex" ? "regex" : "worldbook" })
               }
             >
-              <option value="worldbook">世界书条目</option>
-              <option value="regex">正则脚本</option>
+              <option value="worldbook" className="bg-[var(--surface)] text-[var(--text)]">
+                世界书条目
+              </option>
+              <option value="regex" className="bg-[var(--surface)] text-[var(--text)]">
+                正则脚本
+              </option>
             </select>
           </label>
-          <label htmlFor={`${controlId}-key`}>
-            原卡条目名称 / 关键词
+          <label htmlFor={`${controlId}-key`} className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]">
+            <span>原卡条目名称 / 关键词</span>
             <Input
               id={`${controlId}-key`}
               disabled={disabled}
@@ -88,8 +103,8 @@ function TargetEditor({
           </label>
         </div>
       ) : (
-        <label htmlFor={`${controlId}-text`}>
-          依赖 / 冲突对象说明
+        <label htmlFor={`${controlId}-text`} className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]">
+          <span>依赖 / 冲突对象说明</span>
           <Textarea
             id={`${controlId}-text`}
             disabled={disabled}
@@ -128,8 +143,8 @@ export function RequirementsEditor({
     <fieldset className="requirements-fieldset" disabled={disabled}>
       <legend className="sr-only">前置依赖与冲突说明</legend>
       <p className="field-hint">仅在作品详情页展示安装提示，不会阻止玩家安装。</p>
-      <label htmlFor={notesId}>
-        安装注意事项（选填）
+      <label htmlFor={notesId} className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]">
+        <span>安装注意事项（选填）</span>
         <Textarea
           id={notesId}
           value={value.notes}
@@ -166,6 +181,7 @@ export function RequirementsEditor({
           type="button"
           disabled={disabled || value.dependencies.length >= 100}
           onClick={() => onChange({ ...value, dependencies: [...value.dependencies, { kind: "external", text: "" }] })}
+          className="inline-flex h-9 w-fit items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3.5 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-45"
         >
           + 添加前置依赖
         </button>
@@ -176,10 +192,11 @@ export function RequirementsEditor({
         {value.conflicts.map((item, index) => (
           <fieldset key={keys.current.conflicts[index]} className="requirement-item-box">
             <legend>冲突 {index + 1}</legend>
-            <label>
-              方式
+            <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]">
+              <span>方式</span>
               <select
                 value={item.mode}
+                className="h-10 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface-input)] px-3 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-50"
                 onChange={(event) =>
                   onChange({
                     ...value,
@@ -191,8 +208,12 @@ export function RequirementsEditor({
                   })
                 }
               >
-                <option value="conflict">存在冲突，不宜同时开启</option>
-                <option value="override">替代覆盖目标条目</option>
+                <option value="conflict" className="bg-[var(--surface)] text-[var(--text)]">
+                  存在冲突，不宜同时开启
+                </option>
+                <option value="override" className="bg-[var(--surface)] text-[var(--text)]">
+                  替代覆盖目标条目
+                </option>
               </select>
             </label>
             <TargetEditor
@@ -226,6 +247,7 @@ export function RequirementsEditor({
               conflicts: [...value.conflicts, { mode: "conflict", target: { kind: "external", text: "" } }],
             })
           }
+          className="inline-flex h-9 w-fit items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3.5 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-45"
         >
           + 添加冲突或覆盖
         </button>
@@ -246,8 +268,11 @@ export function RequirementsEditor({
                 })
               }
             />
-            <label htmlFor={`recommendation-note-${keys.current.recommended[index]}`}>
-              推荐理由 / 搭配效果（选填）
+            <label
+              htmlFor={`recommendation-note-${keys.current.recommended[index]}`}
+              className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]"
+            >
+              <span>推荐理由 / 搭配效果（选填）</span>
               <Input
                 id={`recommendation-note-${keys.current.recommended[index]}`}
                 disabled={disabled}
@@ -285,6 +310,7 @@ export function RequirementsEditor({
               recommended: [...recommended, { target: { kind: "external", text: "" } }],
             })
           }
+          className="inline-flex h-9 w-fit items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3.5 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-45"
         >
           + 添加推荐搭配
         </button>

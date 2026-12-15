@@ -1,216 +1,243 @@
+import { AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 import { keyedItems } from "../../../lib/keyedItems";
 import type { useSavedEntries } from "./CurrentVersionEntries";
 import type { LocalCheck } from "./checker";
 
+function ChecklistRow({
+  status,
+  title,
+  description,
+  actionLabel,
+  onAction,
+}: {
+  status: "ok" | "warn" | "error";
+  title: string;
+  description: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}) {
+  const borderClass =
+    status === "error"
+      ? "border-[var(--danger)]/45 bg-[var(--danger)]/10"
+      : status === "warn"
+        ? "border-[var(--warning)]/40 bg-[var(--warning)]/10"
+        : "border-[var(--border)] bg-[var(--surface-input)]";
+
+  return (
+    <div className={`flex items-start justify-between gap-3 rounded-lg border p-3 ${borderClass}`}>
+      <div className="flex min-w-0 items-start gap-2.5">
+        {status === "error" ? (
+          <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--danger)]" aria-hidden="true" />
+        ) : status === "warn" ? (
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" aria-hidden="true" />
+        ) : (
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#79c985]" aria-hidden="true" />
+        )}
+        <div className="min-w-0">
+          <div className="font-semibold text-[var(--text)]">{title}</div>
+          <div className="mt-0.5 text-[var(--muted)]">{description}</div>
+        </div>
+      </div>
+      {actionLabel && onAction ? (
+        <button
+          type="button"
+          onClick={onAction}
+          className="shrink-0 rounded border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2.5 py-1 text-xs text-[var(--accent-strong)]"
+        >
+          {actionLabel}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function resolveConfirmLabel(input: {
+  canConfirm: boolean;
+  replacementWarning: string | null;
+  needsAutoSave: boolean;
+  kind?: "warn" | "block" | "missing" | "pass";
+}): string {
+  if (!input.canConfirm) return "请先处理上述未完成项";
+  if (input.replacementWarning) return input.needsAutoSave ? "自动保存并替换送审" : "替换并送审";
+  if (input.needsAutoSave) return "自动保存并提交审核";
+  if (input.kind === "warn") return "确认并提交";
+  if (input.kind === "block") return "继续提交";
+  return "提交审核";
+}
+
+function resolveFilesDescription(input: {
+  inventory: ReturnType<typeof useSavedEntries>;
+  hasAnyContent: boolean;
+  check: LocalCheck | null;
+}): string {
+  if (input.inventory.loading) return "正在读取已保存内容，请稍候…";
+  if (input.inventory.error) return `读取已保存内容失败：${input.inventory.error}`;
+  if (!input.hasAnyContent) return "还没有内容文件，请至少上传一种（世界书 / 正则 / 开局设定）";
+  if (input.check?.gate === "block") return `本地预检发现 ${input.check.counts.high} 个需处理项`;
+  if (input.check?.gate === "warn") return `本地预检有 ${input.check.warnings.length} 条提示`;
+  if (input.check) return "本地预检通过";
+  return "将直接提交当前草稿已保存内容，由服务器与审核员复核";
+}
+
+function resolveProfileDescription(input: {
+  titleMissing: boolean;
+  projectTypeMissing: boolean;
+  metadataInvalid: boolean;
+  metadataError?: string | null;
+}): string {
+  if (input.titleMissing) return "请先填写作品标题";
+  if (input.projectTypeMissing) return "请先选择主要分类";
+  if (input.metadataInvalid) return input.metadataError ?? "部分资料字段超出限制或格式无效，请修正后再提交";
+  return "必填资料完整";
+}
+
 export function ProjectSubmissionReview({
   check,
   busy,
-  disabled,
-  saveDisabled,
   metadataDirty,
   metadataInvalid = false,
   metadataError,
+  projectTypeMissing = false,
   inventory,
   projectTitle,
+  versionLabel,
   checking,
-  pendingUpload,
-  pendingImages,
+  pendingCover,
+  pendingGallery,
+  pendingFileLabels,
   fileError,
-  onChoose,
-  onImages,
   frozen,
   hasWorkingVersion,
-  submitNotice,
   replacementWarning,
   confirm,
-  onSave,
-  onCreateFirstVersion,
-  onNewVersion,
-  onSubmit,
+  onJumpToProfile,
+  onJumpToFiles,
+  onJumpToVisuals,
   onConfirm,
   onCancel,
 }: {
   check: LocalCheck | null;
   busy: boolean;
-  disabled: boolean;
-  saveDisabled: boolean;
   metadataDirty: boolean;
   metadataInvalid?: boolean;
   metadataError?: string | null;
+  projectTypeMissing?: boolean;
   inventory: ReturnType<typeof useSavedEntries>;
   projectTitle: string;
+  versionLabel: string;
   checking: boolean;
-  pendingUpload: { label: string; run: () => Promise<void> } | null;
-  pendingImages: boolean;
+  pendingCover: boolean;
+  pendingGallery: boolean;
+  pendingFileLabels: string[];
   fileError: boolean;
-  onChoose: () => void;
-  onImages: () => void;
   frozen: boolean;
   hasWorkingVersion: boolean;
-  submitNotice: string | null;
   replacementWarning: string | null;
   confirm: { kind: "warn" | "block" | "missing" | "pass" } | null;
-  onSave: () => void;
-  onCreateFirstVersion: () => void;
-  onNewVersion?: () => void;
-  onSubmit: () => void;
+  onJumpToProfile: () => void;
+  onJumpToFiles: () => void;
+  onJumpToVisuals: () => void;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   const saved = inventory.entries.length;
-  function nextAction() {
-    if (frozen) return { status: "当前版本已冻结", tone: "is-frozen", label: "新建版本", run: onNewVersion };
-    if (!hasWorkingVersion)
-      return { status: "请先创建版本，再添加内容", tone: "is-dirty", label: "创建首个版本", run: onCreateFirstVersion };
-    if (metadataInvalid)
-      return {
-        status: metadataError ?? "卡片简介或更新日志超出字数上限，请精简后再保存",
-        tone: "is-error",
-        label: "保存草稿资料",
-        run: onSave,
-      };
-    if (checking) return { status: "正在检查文件…", tone: "is-dirty", label: "检查中", run: undefined };
-    if (metadataDirty) return { status: "资料已修改，请先保存", tone: "is-dirty", label: "保存草稿资料", run: onSave };
-    if (pendingUpload)
-      return {
-        status: `${pendingUpload.label}已选择，尚未上传`,
-        tone: "is-dirty",
-        label: `上传${pendingUpload.label}`,
-        run: pendingUpload.run,
-      };
-    if (pendingImages)
-      return { status: "图片尚未上传，请上传或取消选择", tone: "is-dirty", label: "查看待传图片", run: onImages };
-    if (inventory.loading) return { status: "正在读取已保存内容…", tone: "is-frozen", label: "读取中", run: undefined };
-    if (inventory.error)
-      return { status: "未能读取已保存内容", tone: "is-error", label: "重新读取", run: inventory.refresh };
-    if (!saved)
-      return {
-        status: fileError ? "文件未能读取，请重新选择" : "还没有内容，至少上传一种文件",
-        tone: fileError ? "is-error" : "is-dirty",
-        label: "选择内容文件",
-        run: onChoose,
-      };
-    if (fileError)
-      return {
-        status: `新文件读取失败 · 仅送审已保存的 ${saved} 条`,
-        tone: "is-error",
-        label: "核对送审",
-        run: onSubmit,
-      };
-    const summary =
-      check?.gate === "block"
-        ? `预检发现 ${check.counts.high} 个需处理项`
-        : check?.gate === "warn"
-          ? `预检有 ${check.warnings.length} 条提示`
-          : check
-            ? "所选文件预检通过"
-            : "无需重复上传";
-    return {
-      status: `已保存 ${saved} 条 · ${summary}`,
-      tone: check?.gate === "block" ? "is-error" : check?.gate === "warn" ? "is-dirty" : "is-ready",
-      label: "核对送审",
-      run: onSubmit,
-    };
+  const hasAnyContent = saved > 0 || pendingFileLabels.length > 0;
+  const titleMissing = !projectTitle.trim();
+  const profileBlocked = titleMissing || projectTypeMissing || metadataInvalid;
+  const filesBlocked = inventory.loading || Boolean(inventory.error) || !hasAnyContent;
+  const needsAutoSave = metadataDirty || pendingCover || pendingFileLabels.length > 0;
+  const canConfirm =
+    !busy && !frozen && hasWorkingVersion && !checking && !profileBlocked && !filesBlocked && !pendingGallery;
+
+  const pendingAutoSaveSummary = [
+    metadataDirty ? "未保存的草稿资料" : null,
+    pendingCover ? "待上传的新封面" : null,
+    ...pendingFileLabels.map((label) => `待上传的${label}`),
+  ].filter(Boolean);
+
+  const confirmLabel = resolveConfirmLabel({ canConfirm, replacementWarning, needsAutoSave, kind: confirm?.kind });
+  const versionSuffix = versionLabel ? ` · v${versionLabel.replace(/^v/i, "")}` : "";
+  const pendingFileSuffix = pendingFileLabels.length > 0 ? ` · 待传 ${pendingFileLabels.join("、")}` : "";
+
+  function go(fn: () => void) {
+    onCancel();
+    fn();
   }
-  const step = nextAction();
-  const canSubmit = step.run === onSubmit && !disabled;
-  const status = busy ? "正在处理…" : step.status;
 
   return (
-    <>
-      <footer className="editor-sticky-footer">
-        <div className="editor-footer-status" role="status">
-          <span className={`editor-status-dot ${step.tone}`} aria-hidden="true" />
-          <div className="editor-footer-copy">
-            <span className={metadataInvalid ? "editor-footer-error-text" : undefined}>{status}</span>
-            {submitNotice ? (
-              <p className="asset-error" role="alert">
-                {submitNotice}
-              </p>
-            ) : null}
-          </div>
-        </div>
-        <div className="editor-footer-actions">
-          {!frozen && hasWorkingVersion && step.run !== onSave ? (
-            <button type="button" onClick={onSave} disabled={saveDisabled}>
-              保存草稿资料
-            </button>
+    <ConfirmDialog
+      open={confirm !== null}
+      title={confirm?.kind === "block" ? "发现需处理问题，仍提交人工复核？" : "核对发版清单并送审"}
+      description={
+        <>
+          {replacementWarning ? (
+            <>
+              <strong className="[overflow-wrap:anywhere]">{replacementWarning}</strong>
+              <br />
+            </>
           ) : null}
-          {step.run ? (
-            <button
-              type="button"
-              className="primary"
-              onClick={step.run}
-              disabled={busy || (step.run === onSave && saveDisabled) || (step.run === onSubmit && !canSubmit)}
-            >
-              {step.label}
-            </button>
-          ) : null}
-        </div>
-      </footer>
+          {confirm?.kind === "block"
+            ? "建议先按检查报告修改后再提交；若确有特殊原因，也可继续提交由审核员人工复核。"
+            : "提交后当前草稿版本将进入审核队列并冻结，线上已公开版本不受影响。"}
+        </>
+      }
+      confirmLabel={confirmLabel}
+      confirmDisabled={!canConfirm}
+      busy={busy}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    >
+      <div className="flex flex-col gap-2.5 text-xs">
+        <ChecklistRow
+          status={profileBlocked ? "error" : "ok"}
+          title={`作品资料（《${projectTitle.trim() || "未命名"}》${versionSuffix}）`}
+          description={resolveProfileDescription({ titleMissing, projectTypeMissing, metadataInvalid, metadataError })}
+          actionLabel={profileBlocked ? "前往修改" : undefined}
+          onAction={profileBlocked ? () => go(onJumpToProfile) : undefined}
+        />
 
-      <ConfirmDialog
-        open={confirm !== null}
-        title={
-          confirm?.kind === "block"
-            ? "发现需处理问题，仍提交人工复核？"
-            : confirm?.kind === "warn"
-              ? "提交前请确认提示项"
-              : "确认提交审核"
-        }
-        description={
-          <>
-            {replacementWarning ? (
-              <>
-                <strong className="[overflow-wrap:anywhere]">{replacementWarning}</strong>
-                <br />
-              </>
-            ) : null}
-            {confirm?.kind === "block"
-              ? "建议先按检查报告修改后再提交；若确有特殊原因，也可继续提交由审核员人工复核。"
-              : confirm?.kind === "warn"
-                ? "以下提示不会阻止提交，确认无误后即可送审："
-                : confirm?.kind === "pass"
-                  ? "所选文件已通过本地预检。提交后当前版本将冻结，修改需新建版本。"
-                  : "本次未重新选择文件执行本地预检，提交后将由服务器与审核员复核。"}
-          </>
-        }
-        confirmLabel={
-          replacementWarning
-            ? "替换并送审"
-            : confirm?.kind === "warn"
-              ? "确认并提交"
-              : confirm?.kind === "block"
-                ? "继续提交"
-                : "提交审核"
-        }
-        confirmDisabled={!canSubmit}
-        busy={busy}
-        onConfirm={onConfirm}
-        onCancel={onCancel}
-      >
-        <p>
-          《{projectTitle}》 · 当前版本已保存 {saved} 条内容
-        </p>
-        {fileError ? <p className="asset-error">有文件读取失败，未上传的内容不会参与本次送审。</p> : null}
-        {confirm?.kind === "warn" && check ? (
-          check.warnings.length > 0 ? (
-            <ul className="confirm-list">
-              {keyedItems(check.warnings).map(({ item: finding, key }) => (
-                <li key={key}>
-                  <strong>
-                    [{finding.ruleId}] {finding.title}
-                  </strong>
-                  {finding.entry ? <span> · {finding.entry}</span> : null}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p>请确认已完成自检核对。</p>
-          )
+        <ChecklistRow
+          status={filesBlocked ? "error" : "ok"}
+          title={`草稿内容文件（已保存 ${saved} 条${pendingFileSuffix}）`}
+          description={resolveFilesDescription({ inventory, hasAnyContent, check })}
+          actionLabel={filesBlocked ? "去上传文件" : undefined}
+          onAction={filesBlocked ? () => go(onJumpToFiles) : undefined}
+        />
+
+        {pendingAutoSaveSummary.length > 0 ? (
+          <ChecklistRow
+            status="warn"
+            title={`还有未保存项：${pendingAutoSaveSummary.join("、")}`}
+            description={`点击下方「${confirmLabel}」会自动按顺序先保存/上传，再提交审核，无需手动来回点击。`}
+          />
         ) : null}
-      </ConfirmDialog>
-    </>
+
+        {pendingGallery ? (
+          <ChecklistRow
+            status="error"
+            title="详情展示图尚未上传"
+            description="展示图属于立即生效图片，请先上传或取消选择后再送审。"
+            actionLabel="前往查看"
+            onAction={() => go(onJumpToVisuals)}
+          />
+        ) : null}
+
+        {fileError ? <p className="asset-error m-0">有新选文件读取失败，未能读取的文件不会参与本次送审。</p> : null}
+
+        {confirm?.kind === "warn" && check && check.warnings.length > 0 ? (
+          <ul className="confirm-list m-0">
+            {keyedItems(check.warnings).map(({ item: finding, key }) => (
+              <li key={key}>
+                <strong>
+                  [{finding.ruleId}] {finding.title}
+                </strong>
+                {finding.entry ? <span> · {finding.entry}</span> : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+    </ConfirmDialog>
   );
 }

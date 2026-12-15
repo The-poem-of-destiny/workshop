@@ -1,34 +1,18 @@
 import type { CoverCrop } from "@workshop/contracts";
-import { WORKSHOP_LIMITS } from "@workshop/domain";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { IMAGE_ACCEPT, type ImageCompressionInfo, prepareProjectImage } from "./imageCompression";
 
-export type PendingImage = { file: File; url: string; width: number; height: number };
+export { IMAGE_ACCEPT };
 
-const MAX_IMAGE_BYTES = WORKSHOP_LIMITS.projectImageUploadBytes;
-const MAX_IMAGE_EDGE = WORKSHOP_LIMITS.coverMaxDimension;
-export const IMAGE_ACCEPT = "image/png,image/jpeg,image/webp";
-const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+export type PendingImage = {
+  file: File;
+  url: string;
+  width: number;
+  height: number;
+  compression: ImageCompressionInfo | null;
+};
 
-/** Checks MIME type, byte size and decoded dimensions without keeping the bitmap. */
-async function readImageInfo(
-  file: File,
-): Promise<{ ok: true; width: number; height: number } | { ok: false; error: string }> {
-  if (!IMAGE_TYPES.has(file.type)) return { ok: false, error: "图片必须是 JPEG、PNG 或 WebP。" };
-  if (file.size > MAX_IMAGE_BYTES) return { ok: false, error: "图片不能超过 1 MiB。" };
-  try {
-    const bitmap = await createImageBitmap(file);
-    const { width, height } = bitmap;
-    bitmap.close();
-    if (width > MAX_IMAGE_EDGE || height > MAX_IMAGE_EDGE) {
-      return { ok: false, error: "图片的宽高都不能超过 4096 像素。" };
-    }
-    return { ok: true, width, height };
-  } catch {
-    return { ok: false, error: "无法读取这张图片，请选择有效的 JPEG、PNG 或 WebP 文件。" };
-  }
-}
-
-/** Validates a locally picked image and keeps an object URL preview until uploaded or cleared. */
+/** Validates and auto-compresses a locally picked image, keeping an object URL preview until uploaded or cleared. */
 export function usePendingImage(): {
   pending: PendingImage | null;
   checking: boolean;
@@ -68,16 +52,22 @@ export function usePendingImage(): {
     setPending(null);
     setError(null);
     setChecking(true);
-    const info = await readImageInfo(file);
+    const prepared = await prepareProjectImage(file);
     if (version !== pickVersion.current) return;
     setChecking(false);
-    if (!info.ok) {
-      setError(info.error);
+    if (!prepared.ok) {
+      setError(prepared.error);
       return;
     }
-    const url = URL.createObjectURL(file);
+    const url = URL.createObjectURL(prepared.file);
     urlRef.current = url;
-    setPending({ file, url, width: info.width, height: info.height });
+    setPending({
+      file: prepared.file,
+      url,
+      width: prepared.width,
+      height: prepared.height,
+      compression: prepared.compression,
+    });
   }
 
   return { pending, checking, error, pick, clear, isCurrent: () => !!pending && urlRef.current === pending.url };

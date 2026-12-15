@@ -169,14 +169,19 @@ export function VariableUsageEditor({
                             aria-label={`${entry.path} 读写方式`}
                             disabled={disabled}
                             value={entry.access}
+                            className="h-8 rounded-md border border-[var(--border-strong)] bg-[var(--surface-input)] px-2.5 text-xs text-[var(--text)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-50"
                             onChange={(event) =>
                               updateEntry(entry, {
                                 access: event.target.value === "write" ? "write" : "read",
                               })
                             }
                           >
-                            <option value="write">会修改</option>
-                            <option value="read">只读</option>
+                            <option value="write" className="bg-[var(--surface)] text-[var(--text)]">
+                              会修改
+                            </option>
+                            <option value="read" className="bg-[var(--surface)] text-[var(--text)]">
+                              只读
+                            </option>
                           </select>
                           <span className="variable-badge variable-badge-source">
                             {entry.source === "auto" ? "自动提取" : "手动补充"}
@@ -230,23 +235,30 @@ export function VariableUsageEditor({
         </div>
         <div className="variable-usage-add">
           <div className="variable-usage-add-row variable-usage-add-row-primary">
-            <label htmlFor={`${idPrefix}-scope`}>
-              作用域
+            <label
+              htmlFor={`${idPrefix}-scope`}
+              className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]"
+            >
+              <span>作用域</span>
               <select
                 id={`${idPrefix}-scope`}
                 disabled={disabled}
                 value={scope}
+                className="h-10 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface-input)] px-3 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-50"
                 onChange={(event) => setScope(event.target.value as VariableScope)}
               >
                 {SCOPE_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
+                  <option key={option.value} value={option.value} className="bg-[var(--surface)] text-[var(--text)]">
                     {option.label}
                   </option>
                 ))}
               </select>
             </label>
-            <label htmlFor={`${idPrefix}-path`}>
-              变量路径
+            <label
+              htmlFor={`${idPrefix}-path`}
+              className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]"
+            >
+              <span>变量路径</span>
               <Input
                 id={`${idPrefix}-path`}
                 disabled={disabled}
@@ -258,20 +270,31 @@ export function VariableUsageEditor({
             </label>
           </div>
           <div className="variable-usage-add-row variable-usage-add-row-secondary">
-            <label htmlFor={`${idPrefix}-access`}>
-              读写方式
+            <label
+              htmlFor={`${idPrefix}-access`}
+              className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]"
+            >
+              <span>读写方式</span>
               <select
                 id={`${idPrefix}-access`}
                 disabled={disabled}
                 value={access}
+                className="h-10 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface-input)] px-3 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-50"
                 onChange={(event) => setAccess(event.target.value === "write" ? "write" : "read")}
               >
-                <option value="write">会修改</option>
-                <option value="read">只读</option>
+                <option value="write" className="bg-[var(--surface)] text-[var(--text)]">
+                  会修改
+                </option>
+                <option value="read" className="bg-[var(--surface)] text-[var(--text)]">
+                  只读
+                </option>
               </select>
             </label>
-            <label htmlFor={`${idPrefix}-note`}>
-              用途说明（选填）
+            <label
+              htmlFor={`${idPrefix}-note`}
+              className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]"
+            >
+              <span>用途说明（选填）</span>
               <Input
                 id={`${idPrefix}-note`}
                 disabled={disabled}

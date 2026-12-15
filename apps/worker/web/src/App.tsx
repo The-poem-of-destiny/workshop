@@ -232,7 +232,6 @@ export function App() {
   const error = errorState?.message ?? null;
   const errorDetail = errorState?.detail ?? null;
   const [notice, setNotice] = useState<string | null>(null);
-  const [authorFeedbackHost, setAuthorFeedbackHost] = useState<HTMLDivElement | null>(null);
   const params = new URLSearchParams(location.search);
   const embedded = params.get("embed") === "1";
   const shellClass = embedded
@@ -359,11 +358,6 @@ export function App() {
     },
     [setView],
   );
-  // Keep preview and shell dialog feedback above the editor while it remains mounted.
-  const authorFeedbackTarget =
-    selected || policyDialogOpen || discordPrompt || helpDialog || installTarget || instanceChoice
-      ? null
-      : authorFeedbackHost;
 
   const installedAvailable = embedded || Boolean(context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
@@ -478,7 +472,6 @@ export function App() {
 
         <main className="workshop-main" inert={isMobile && sidebarOpen}>
           <WorkshopMessages
-            authorFeedbackHost={authorFeedbackTarget}
             site={site}
             view={view}
             error={error}
@@ -510,7 +503,6 @@ export function App() {
           ) : null}
 
           <WorkshopWorkspaces
-            authorFeedbackRef={setAuthorFeedbackHost}
             view={view}
             onDirtyChange={onDirtyChange}
             me={me}

@@ -61,10 +61,15 @@ export function CheckPanel({
               void copy(buildFixPrompt(check.warnings, worldbook, regexAssets, startAsset), "全部修复提示")
             }
             disabled={check.warnings.length === 0}
+            className="inline-flex h-8 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-45"
           >
             复制给 AI 修复
           </button>
-          <button type="button" onClick={download}>
+          <button
+            type="button"
+            onClick={download}
+            className="inline-flex h-8 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]"
+          >
             下载检查报告
           </button>
         </div>
@@ -118,7 +123,7 @@ export function CheckPanel({
                   ))}
                   <button
                     type="button"
-                    className="check-copy-entry"
+                    className="check-copy-entry inline-flex h-8 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]"
                     onClick={() =>
                       void copy(
                         buildFixPrompt(group.findings, worldbook, regexAssets, startAsset),

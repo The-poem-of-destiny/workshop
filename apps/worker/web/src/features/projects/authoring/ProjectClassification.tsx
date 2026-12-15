@@ -40,14 +40,18 @@ export function ProjectClassification({
   );
   return (
     <div className="project-classification">
-      <label htmlFor={`${idPrefix}-project-type`}>
-        主要分类（必选）
+      <label
+        htmlFor={`${idPrefix}-project-type`}
+        className="flex flex-col gap-1.5 text-sm font-medium text-[var(--text)]"
+      >
+        <span>主要分类（必选）</span>
         <select
           id={`${idPrefix}-project-type`}
           required
           value={projectType}
           disabled={disabled}
           aria-describedby={`${idPrefix}-classification-hint`}
+          className="h-10 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface-input)] px-3 text-sm font-normal text-[var(--text)] transition-colors focus:border-[var(--accent)] focus:outline-none disabled:opacity-50"
           onChange={(event) => {
             const primary = event.target.value as ProjectType;
             onChange(
@@ -56,11 +60,11 @@ export function ProjectClassification({
             );
           }}
         >
-          <option value="" disabled>
+          <option value="" disabled className="bg-[var(--surface)] text-[var(--muted)]">
             请选择主要分类
           </option>
           {PROJECT_TYPES.map((type) => (
-            <option key={type} value={type}>
+            <option key={type} value={type} className="bg-[var(--surface)] text-[var(--text)]">
               {type}
             </option>
           ))}

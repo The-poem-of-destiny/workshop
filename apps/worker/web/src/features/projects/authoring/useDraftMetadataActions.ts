@@ -1,10 +1,32 @@
+import type { CoverCrop } from "@workshop/contracts";
+import type { MutableRefObject } from "react";
 import type { AuthorProject } from "../../../api";
-import { api, formatUserError } from "../../../api";
+import { api, formatUserError, getSessionGeneration } from "../../../api";
 import { hasMetadataLengthError, metadataPayload, type ProjectForm, tokenEstimateError } from "../projectMetadata";
+import type { useCoverWrites } from "./useCoverWrites";
+import type { usePendingCover } from "./usePendingImage";
+
+function saveSuccessNotice(uploadedCover: boolean, metadataDirty: boolean): string {
+  if (uploadedCover && metadataDirty) return "草稿资料与新封面已保存。";
+  return uploadedCover ? "封面和构图已保存。" : "草稿资料已保存。";
+}
+
+async function refreshSafely(
+  onRefresh: () => Promise<void>,
+  isCurrent: () => boolean,
+  onError: (message: string) => void,
+): Promise<void> {
+  try {
+    await onRefresh();
+  } catch (refreshReason) {
+    if (isCurrent()) onError(`资料已保存，但刷新列表失败：${formatUserError(refreshReason)}`);
+  }
+}
 
 export function useDraftMetadataActions({
   entry,
   form,
+  metadataDirty,
   previousEstimate,
   workingVersionId,
   busy,
@@ -13,12 +35,17 @@ export function useDraftMetadataActions({
   rowVersion,
   setRowVersion,
   setSavedForm,
+  cover,
+  uploadCoverFile,
+  onCoverUploaded,
+  assetGeneration,
   onRefresh,
   onNotice,
   onError,
 }: {
   entry: AuthorProject;
   form: ProjectForm;
+  metadataDirty: boolean;
   previousEstimate: AuthorProject["authorTokenEstimate"];
   workingVersionId: string | null;
   busy: boolean;
@@ -27,7 +54,11 @@ export function useDraftMetadataActions({
   rowVersion: number;
   setRowVersion: (value: number) => void;
   setSavedForm: (value: string) => void;
-  onRefresh: () => Promise<void>;
+  cover: ReturnType<typeof usePendingCover>;
+  uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
+  onCoverUploaded: (file: File, key: string, crop: CoverCrop) => void;
+  assetGeneration: MutableRefObject<number>;
+  onRefresh: (scope?: "silent") => Promise<void>;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
@@ -44,17 +75,57 @@ export function useDraftMetadataActions({
       );
       return;
     }
+    const session = getSessionGeneration();
+    const generation = assetGeneration.current;
+    const isCurrent = () => session === getSessionGeneration() && generation === assetGeneration.current;
+
+    let uploadedCover = false;
     setBusy(true);
     try {
-      const result = await api.patchProject(entry.project.id, rowVersion, metadataPayload(form));
-      setRowVersion(result.rowVersion);
-      setSavedForm(JSON.stringify(form));
-      onNotice("草稿资料已保存。");
-      await onRefresh();
+      let currentRowVersion = rowVersion;
+      let effectiveForm = form;
+
+      if (cover.pending) {
+        const pending = cover.pending;
+        const coverResult = await uploadCoverFile(
+          entry.project.id,
+          workingVersionId,
+          currentRowVersion,
+          pending.file,
+          cover.crop,
+        );
+        if (!isCurrent() || !cover.isCurrent()) return;
+        currentRowVersion = Math.max(currentRowVersion, coverResult.rowVersion);
+        setRowVersion(currentRowVersion);
+        if (!coverResult.coverCrop) throw new Error("封面构图未返回，请重试。");
+        onCoverUploaded(pending.file, coverResult.r2Key, coverResult.coverCrop);
+        cover.clear();
+        uploadedCover = true;
+        effectiveForm = {
+          ...form,
+          coverPositionX: String(coverResult.coverCrop.coverPositionX),
+          coverPositionY: String(coverResult.coverCrop.coverPositionY),
+          coverZoom: String(coverResult.coverCrop.coverZoom),
+        };
+      }
+
+      if (metadataDirty || !uploadedCover) {
+        const result = await api.patchProject(entry.project.id, currentRowVersion, metadataPayload(effectiveForm));
+        if (!isCurrent()) return;
+        currentRowVersion = result.rowVersion;
+        setRowVersion(currentRowVersion);
+        setSavedForm(JSON.stringify(effectiveForm));
+      }
+
+      onNotice(saveSuccessNotice(uploadedCover, metadataDirty));
+      await refreshSafely(onRefresh, isCurrent, onError);
     } catch (reason) {
-      onError(formatUserError(reason));
+      if (isCurrent()) {
+        onError(formatUserError(reason));
+        if (uploadedCover) void onRefresh("silent").catch(() => undefined);
+      }
     } finally {
-      setBusy(false);
+      if (session === getSessionGeneration()) setBusy(false);
     }
   }
 

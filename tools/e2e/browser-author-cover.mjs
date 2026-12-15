@@ -1,6 +1,14 @@
 import { assert } from "./harness.mjs";
 
+async function openTab(editor, name) {
+  await editor
+    .getByRole("tab", { name: new RegExp(`^${name}`) })
+    .first()
+    .click();
+}
+
 export async function checkImageReplacement(page, editor) {
+  await openTab(editor, "封面与展示图");
   const png = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEElEQVR4nGP8ywACLGCSAQANEQED1LYyQAAAAABJRU5ErkJggg==",
     "base64",
@@ -62,6 +70,7 @@ export async function checkImageReplacement(page, editor) {
     "upload saves its crop",
   );
   await row.click();
+  await openTab(editor, "封面与展示图");
   assert((await zoom.inputValue()) === originalZoom, "reopening after a detached upload uses its saved crop");
   await cover.getByRole("button", { name: "取消选择" }).waitFor({ state: "hidden" });
   await pick("replacement.png");
@@ -113,6 +122,7 @@ async function checkUncertainCover(page, editor, row, cover, zoom, pick) {
   assert(committed.ok, `the original upload eventually commits (HTTP ${committed.status})`);
   await row.click();
   await editor.waitFor();
+  await openTab(editor, "封面与展示图");
   assert(Number(await zoom.inputValue()) === newZoom, "opening the draft re-reads the late committed crop");
   return newZoom;
 }

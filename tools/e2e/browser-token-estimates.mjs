@@ -8,6 +8,14 @@ export const mixedTokenWorldbook = {
 };
 
 export async function checkMixedTokenEstimate(editor) {
+  await editor
+    .getByRole("tab", { name: /^进阶声明/ })
+    .first()
+    .click();
+  const details = editor.locator("details").filter({ hasText: "按单个世界书条目微调" });
+  if (!(await details.evaluate((el) => el.open))) {
+    await details.locator("summary").click();
+  }
   // One enabled entry uses automatic normal and a manual peak; the other is a valid range.
   const peak = editor.getByRole("textbox", { name: /测试世界书条目 最高下限或单值$/ });
   const manual = [

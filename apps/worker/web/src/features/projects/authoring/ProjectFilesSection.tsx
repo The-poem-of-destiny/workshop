@@ -2,7 +2,8 @@ import type { ProjectType } from "@workshop/domain";
 import { AssetPicker } from "./AssetPicker";
 import { CheckPanel } from "./CheckPanel";
 import { CurrentVersionEntries, type useSavedEntries } from "./CurrentVersionEntries";
-import type { runLocalCheck } from "./checker";
+import type { LocalCheck } from "./checker";
+import { EDITOR_CARD_CLASS } from "./EditorWorkspaceChrome";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 
 export function ProjectFilesSection({
@@ -52,7 +53,7 @@ export function ProjectFilesSection({
   worldbookUploaded: boolean;
   regexUploaded: boolean;
   startUploaded: boolean;
-  check: ReturnType<typeof runLocalCheck>;
+  check: LocalCheck | null;
   onPickWorldbook: ReturnType<typeof useDraftAssetSelection>["pickWorldbook"];
   onPickRegex: ReturnType<typeof useDraftAssetSelection>["pickRegex"];
   onPickStart: ReturnType<typeof useDraftAssetSelection>["pickStart"];
@@ -67,46 +68,42 @@ export function ProjectFilesSection({
   onError: (message: string) => void;
 }) {
   return (
-    <section id="editor-sec-files" tabIndex={-1} className="workspace-section authoring-section authoring-card">
-      <div className="authoring-card-head">
-        <h3>④ 内容文件与本地预检</h3>
-      </div>
-      {inventory ? (
-        <CurrentVersionEntries
-          inventory={inventory}
-          metadataUnsaved={metadataUnsaved}
-          busy={busy}
-          frozen={frozen}
-          dirty={dirty}
-          onDelete={onDelete}
-        />
-      ) : null}
+    <div id="editor-sec-files" tabIndex={-1} className="flex flex-col gap-5">
       {!frozen && inventory ? (
-        <AssetPicker
-          worldbook={worldbook}
-          regexAssets={regexAssets}
-          startAsset={startAsset}
-          worldbookError={worldbookError}
-          regexError={regexError}
-          startError={startError}
-          worldbookUploaded={worldbookUploaded}
-          regexUploaded={regexUploaded}
-          startUploaded={startUploaded}
-          projectTitle={projectTitle}
-          projectType={projectType}
-          metadataUnsaved={metadataUnsaved}
-          busy={busy || frozen}
-          onPickWorldbook={onPickWorldbook}
-          onPickRegex={onPickRegex}
-          onPickStart={onPickStart}
-          onRemoveWorldbook={onRemoveWorldbook}
-          onRemoveRegex={onRemoveRegex}
-          onRemoveStart={onRemoveStart}
-          onUploadWorldbook={onUploadWorldbook}
-          onUploadRegex={onUploadRegex}
-          onUploadStart={onUploadStart}
-        />
+        <section className={EDITOR_CARD_CLASS}>
+          <div className="flex flex-col gap-1">
+            <h3 className="m-0 text-[15px] font-semibold text-[var(--text)]">上传或替换内容文件</h3>
+            <p className="m-0 text-xs text-[var(--muted)]">
+              上传区固定在已保存列表上方，批量导入多条正则时也不会被列表顶走。
+            </p>
+          </div>
+          <AssetPicker
+            worldbook={worldbook}
+            regexAssets={regexAssets}
+            startAsset={startAsset}
+            worldbookError={worldbookError}
+            regexError={regexError}
+            startError={startError}
+            worldbookUploaded={worldbookUploaded}
+            regexUploaded={regexUploaded}
+            startUploaded={startUploaded}
+            projectTitle={projectTitle}
+            projectType={projectType}
+            metadataUnsaved={metadataUnsaved}
+            busy={busy || frozen}
+            onPickWorldbook={onPickWorldbook}
+            onPickRegex={onPickRegex}
+            onPickStart={onPickStart}
+            onRemoveWorldbook={onRemoveWorldbook}
+            onRemoveRegex={onRemoveRegex}
+            onRemoveStart={onRemoveStart}
+            onUploadWorldbook={onUploadWorldbook}
+            onUploadRegex={onUploadRegex}
+            onUploadStart={onUploadStart}
+          />
+        </section>
       ) : null}
+
       {check ? (
         <CheckPanel
           check={check}
@@ -117,6 +114,17 @@ export function ProjectFilesSection({
           onError={onError}
         />
       ) : null}
-    </section>
+
+      {inventory ? (
+        <CurrentVersionEntries
+          inventory={inventory}
+          metadataUnsaved={metadataUnsaved}
+          busy={busy}
+          frozen={frozen}
+          dirty={dirty}
+          onDelete={onDelete}
+        />
+      ) : null}
+    </div>
   );
 }

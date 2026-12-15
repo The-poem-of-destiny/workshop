@@ -22,6 +22,8 @@
   --font-serif-title:
     "WorkshopNotoSerif", "WorkshopSerif", "Source Han Serif SC", "Noto Serif SC", "Songti SC", Georgia, serif;
   --font-card-title: "Noto Sans CJK", "Source Han Sans SC", "Noto Sans SC", var(--font-sans-ui);
+  --font-sans-editor: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-family: var(--font-sans-ui);
   color: #f0efe9;
   background: #111318;
@@ -77,54 +79,56 @@
   --sidebar-width: 272px;
 }
 
-* {
-  box-sizing: border-box;
-}
-html {
-  min-width: 320px;
-  background: var(--bg);
-}
-body {
-  min-width: 320px;
-  min-height: 100vh;
-  margin: 0;
-  background-color: var(--bg);
-  background-image:
-    radial-gradient(ellipse 85% 360px at 50% -100px, rgba(207, 169, 110, 0.1), transparent 70%),
-    radial-gradient(ellipse 55% 300px at 85% 0%, rgba(102, 128, 186, 0.05), transparent 65%);
-  color: var(--text);
-}
-button,
-input,
-select,
-textarea {
-  font: inherit;
-}
-button,
-a {
-  -webkit-tap-highlight-color: transparent;
-}
-button {
-  cursor: pointer;
-}
-button:disabled {
-  cursor: not-allowed;
-}
-a {
-  color: inherit;
-}
-button:focus-visible,
-a:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 2px;
-}
-input::placeholder,
-textarea::placeholder {
-  color: var(--dim);
-  opacity: 1;
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+  html {
+    min-width: 320px;
+    background: var(--bg);
+  }
+  body {
+    min-width: 320px;
+    min-height: 100vh;
+    margin: 0;
+    background-color: var(--bg);
+    background-image:
+      radial-gradient(ellipse 85% 360px at 50% -100px, rgba(207, 169, 110, 0.1), transparent 70%),
+      radial-gradient(ellipse 55% 300px at 85% 0%, rgba(102, 128, 186, 0.05), transparent 65%);
+    color: var(--text);
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  a {
+    color: inherit;
+  }
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--accent-strong);
+    outline-offset: 2px;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--dim);
+    opacity: 1;
+  }
 }
 
 .content-kind-badge {

@@ -13,7 +13,7 @@ import {
 import type { AuthorProject, ProjectSummary } from "../../api";
 
 export const MAX_SUMMARY_LENGTH = 50;
-export const MAX_CHANGELOG_LENGTH = 5000;
+export const MAX_CHANGELOG_LENGTH = 100_000;
 
 export interface EntryTokenEstimateForm {
   constantMin: string;

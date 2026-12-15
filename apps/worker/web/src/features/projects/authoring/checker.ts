@@ -4,7 +4,9 @@ import {
   type CheckerFinding,
   type CheckerReport,
   type CheckerVariableUsage,
+  type ExtractedVariableUsageSummary,
 } from "@workshop/content";
+import type { SavedRawAssets } from "./CurrentVersionEntries";
 import type { RegexAsset, StartAsset, WorldbookAsset } from "./preview";
 
 type LocalGate = "pass" | "warn" | "block";
@@ -52,6 +54,54 @@ function collectCheckerFiles(
   for (const asset of regexAssets) files.push({ fileName: asset.file.name, type: "regex", text: asset.text });
   if (startAsset) files.push({ fileName: startAsset.file.name, type: "start", text: startAsset.text });
   return files;
+}
+
+/**
+ * Extracts variable usage across all files belonging to the current project:
+ * locally picked files override saved assets of the same kind, while untouched
+ * saved draft assets (worldbook / regex / start) are still included.
+ */
+export function extractVariablesFromProjectSources(
+  worldbook: WorldbookAsset | null,
+  regexAssets: readonly RegexAsset[],
+  startAsset: StartAsset | null,
+  savedRawAssets: SavedRawAssets,
+): ExtractedVariableUsageSummary | null {
+  const files: CheckerFile[] = [];
+  if (worldbook) {
+    files.push({ fileName: worldbook.file.name, type: "worldbook", text: worldbook.text });
+  } else if (savedRawAssets.worldbook !== undefined) {
+    files.push({
+      fileName: "已保存世界书.json",
+      type: "worldbook",
+      text: JSON.stringify(savedRawAssets.worldbook),
+    });
+  }
+  if (regexAssets.length > 0) {
+    for (const asset of regexAssets) files.push({ fileName: asset.file.name, type: "regex", text: asset.text });
+  } else if (savedRawAssets.regex !== undefined) {
+    files.push({
+      fileName: "已保存正则.json",
+      type: "regex",
+      text: JSON.stringify(savedRawAssets.regex),
+    });
+  }
+  if (startAsset) {
+    files.push({ fileName: startAsset.file.name, type: "start", text: startAsset.text });
+  } else if (savedRawAssets.start !== undefined) {
+    files.push({
+      fileName: "已保存开局设定.json",
+      type: "start",
+      text: JSON.stringify(savedRawAssets.start),
+    });
+  }
+  if (files.length === 0) return null;
+  try {
+    const report = analyzeLocalProjectCode(files, { enforceVariableUsage: false });
+    return report.extractedVariables ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function groupFindings(findings: readonly CheckerFinding[]): FindingGroup[] {
@@ -150,7 +200,9 @@ function appendStartSource(
   name: string,
 ): boolean {
   if (!startAsset || (book && book !== startAsset.file.name)) return false;
-  const entry = startAsset.entries.find((item) => item.name === name || item.name.includes(name));
+  const entry =
+    startAsset.entries.find((item) => item.name === name) ??
+    startAsset.entries.find((item) => item.name.includes(name));
   if (!entry) return false;
   const key = `${startAsset.file.name}\u0000${entry.name}`;
   if (!seen.has(key)) {
@@ -272,12 +324,17 @@ export function buildReportMarkdown(
           ...check.groups.flatMap((group) => [
             `### ${group.label}${group.book ? `（${group.book}）` : ""}`,
             "",
-            ...group.findings.flatMap((finding) => [
-              `- [${finding.ruleId}] ${finding.title}（${SEVERITY_LABELS[finding.severity]}）`,
-              `  - 位置：第 ${finding.line} 行，第 ${finding.column} 列`,
-              ...(finding.detail ? [`  - 问题：${finding.detail}`] : []),
-              ...(finding.suggestion ? [`  - 建议：${finding.suggestion}`] : []),
-            ]),
+            ...group.findings.flatMap((finding) => {
+              const linePart = Number.isFinite(finding.line) ? `第 ${finding.line} 行` : "";
+              const colPart = Number.isFinite(finding.column) ? `第 ${finding.column} 列` : "";
+              const posText = [linePart, colPart].filter(Boolean).join("，") || "文件级";
+              return [
+                `- [${finding.ruleId}] ${finding.title}（${SEVERITY_LABELS[finding.severity]}）`,
+                `  - 位置：${posText}`,
+                ...(finding.detail ? [`  - 问题：${finding.detail}`] : []),
+                ...(finding.suggestion ? [`  - 建议：${finding.suggestion}`] : []),
+              ];
+            }),
             "",
           ]),
         ];

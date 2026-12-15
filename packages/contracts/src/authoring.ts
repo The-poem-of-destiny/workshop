@@ -44,8 +44,8 @@ const optionalSummary = z
 const optionalChangelog = z
   .string()
   .trim()
-  .max(20_000)
-  .refine((value) => Array.from(value).length <= 5000, "更新日志不能超过 5000 个字符")
+  .max(200_000, "更新日志超过 100000 个字符")
+  .refine((value) => Array.from(value).length <= 100_000, "更新日志超过 100000 个字符")
   .transform((value) => (value.length === 0 ? null : value))
   .nullable()
   .optional();
