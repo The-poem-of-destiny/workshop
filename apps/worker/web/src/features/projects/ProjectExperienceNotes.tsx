@@ -1,14 +1,33 @@
-import type { ExperienceNotesResponse, ExperienceNoteVersion } from "@workshop/contracts";
+import type { ExperienceNote, ExperienceNotesResponse, ExperienceNoteVersion } from "@workshop/contracts";
 import { RefreshCcw, Star } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { api, formatUserError } from "../../api";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { ApiError, api, formatUserError } from "../../api";
 
-type NoteDraft = { rating: number | null; comment: string };
+type WriteNote = (request: () => Promise<null>, done: () => void, failed: (reason: unknown) => void) => void;
+type NoteRead = { review?: string };
+type NoteVersion = ExperienceNoteVersion & { unavailable?: true };
 
-function hasNoteChanges(version: ExperienceNoteVersion, draft: NoteDraft) {
-  return (
-    draft.rating !== (version.note?.rating ?? null) || draft.comment.trim() !== (version.note?.comment ?? "").trim()
-  );
+type NoteInput = { rating: number | null; comment: string };
+type NoteEdit = {
+  version: ExperienceNoteVersion;
+  expectedNote: ExperienceNote | null;
+  input: NoteInput;
+  error?: string;
+  // Undefined means no conflict; otherwise whether the latest note has been read.
+  conflict?: boolean;
+};
+
+function noteEdit(version: ExperienceNoteVersion): NoteEdit {
+  const note = version.note;
+  return { version, expectedNote: note, input: { rating: note?.rating ?? null, comment: note?.comment ?? "" } };
+}
+
+function hasNoteChanges(note: ExperienceNote | null, input: NoteInput) {
+  return input.rating !== (note?.rating ?? null) || input.comment.trim() !== (note?.comment ?? "").trim();
+}
+
+function isDirty(edit: NoteEdit) {
+  return hasNoteChanges(edit.expectedNote, edit.input);
 }
 
 function versionName(version: ExperienceNoteVersion): string {
@@ -26,93 +45,97 @@ export function ProjectExperienceNotes({
   onLogin: () => void;
   onError: (message: string) => void;
 }) {
-  const [data, setData] = useState<ExperienceNotesResponse | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [reload, setReload] = useState(0);
-  const [completedReload, setCompletedReload] = useState(-1);
+  const [{ seq, review, data }, setRead] = useState<NoteRead & { seq: number; data?: ExperienceNotesResponse | null }>({
+    seq: 0,
+  });
+  const reload = (review?: string) => setRead({ seq: seq + 1, review });
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
   // The parent detail is keyed by account and project. Keep private drafts only for this interaction.
-  const [drafts, setDrafts] = useState<ReadonlyMap<string, NoteDraft>>(() => new Map());
-  const [writeErrors, setWriteErrors] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [edits, setEdits] = useState<ReadonlyMap<string, NoteEdit>>(() => new Map());
   const [saving, setSaving] = useState(false);
-  const deletePending = useRef(false);
+  const pending = useRef(false);
+  const write: WriteNote = async (request, done, failed) => {
+    if (pending.current) return;
+    pending.current = true;
+    setSaving(true);
+    try {
+      await request();
+      done();
+    } catch (reason) {
+      failed(reason);
+    } finally {
+      pending.current = false;
+      setSaving(false);
+    }
+  };
   useEffect(() => {
     if (!loggedIn) return;
     let active = true;
-    setData(null);
-    setFailed(false);
-    api
-      .experienceNotes(projectId)
-      .then(
-        (result) => {
-          if (!active) return;
-          setData(result);
-          setDrafts((current) => {
-            if (!current.size) return current;
-            const next = new Map(current);
-            for (const version of result.versions) {
-              const draft = next.get(version.projectVersionId);
-              if (draft && !hasNoteChanges(version, draft)) next.delete(version.projectVersionId);
+    api.experienceNotes(projectId).then(
+      (result) => {
+        if (!active) return;
+        setRead({ seq, review, data: result });
+        setEdits((current) => {
+          if (!current.size) return current;
+          const next = new Map(current);
+          for (const [id, edit] of current) {
+            const version = result.versions.find((item) => item.projectVersionId === id);
+            if (edit.conflict !== undefined) {
+              if (id === review) next.set(id, { ...edit, conflict: true });
+            } else if (version && !hasNoteChanges(version.note, edit.input)) {
+              if (edit.error) next.set(id, { ...noteEdit(version), error: edit.error });
+              else next.delete(id);
             }
-            return next.size === current.size ? current : next;
-          });
-        },
-        () => {
-          if (active) setFailed(true);
-        },
-      )
-      .finally(() => {
-        if (active) setCompletedReload(reload);
-      });
+          }
+          return next;
+        });
+      },
+      () => {
+        if (active) setRead({ seq, review, data: null });
+      },
+    );
     return () => {
       active = false;
     };
-  }, [loggedIn, projectId, reload]);
-  function updateDraft(version: ExperienceNoteVersion, draft: NoteDraft | null) {
-    setDrafts((current) => {
+  }, [loggedIn, projectId, review, seq]);
+  function updateEdit(id: string, edit?: NoteEdit) {
+    setEdits((current) => {
       const next = new Map(current);
-      if (draft && hasNoteChanges(version, draft)) {
-        next.set(version.projectVersionId, draft);
-      } else {
-        next.delete(version.projectVersionId);
-      }
+      if (edit && (edit.conflict !== undefined || edit.error || isDirty(edit))) next.set(id, edit);
+      else next.delete(id);
       return next;
     });
   }
 
-  function updateWriteError(versionId: string, message: string | null) {
-    setWriteErrors((current) => {
-      const next = new Map(current);
-      if (message) next.set(versionId, message);
-      else next.delete(versionId);
-      return next;
-    });
+  // Only a successful response can say a version disappeared. A pending or failed
+  // conflict read must still show the original, copyable draft without unlocking it.
+  const reviewing = !data && review ? edits.get(review) : undefined;
+  const options: NoteVersion[] = [...(data?.versions ?? [])];
+  for (const { version } of edits.values()) {
+    if (!options.some((item) => item.projectVersionId === version.projectVersionId)) {
+      options.push(data ? { ...version, note: null, unavailable: true } : version);
+    }
   }
-
   const selected =
-    data?.versions.find((version) => version.projectVersionId === selectedVersionId) ??
-    data?.versions.find((version) => version.isCurrent);
+    reviewing?.version ?? options.find((version) => version.projectVersionId === selectedVersionId) ?? options[0];
+  const dirty = [...edits.values()].some(isDirty);
   return (
-    <section
-      className="rail-section rating-block"
-      aria-label="我的评分"
-      data-detail-dirty={drafts.size > 0 || undefined}
-    >
+    <section className="rail-section rating-block" aria-label="我的评分" data-detail-dirty={dirty || undefined}>
       <h4>我的评分</h4>
       <p className="hint">仅自己可见的游玩笔记，按版本独立保存。</p>
       {!loggedIn ? (
         <button type="button" className="rail-subtle-btn" onClick={onLogin}>
           登录后评分
         </button>
-      ) : failed ? (
+      ) : data === null && !reviewing ? (
         <div className="detail-state detail-state-error" role="alert">
           <p>评分加载失败。</p>
-          <button type="button" onClick={() => setReload((value) => value + 1)}>
+          <button type="button" onClick={() => reload(review)}>
             <RefreshCcw aria-hidden="true" />
             重试
           </button>
         </div>
-      ) : !data || completedReload !== reload ? (
+      ) : !data && !reviewing ? (
         <p className="hint" role="status">
           正在加载评分…
         </p>
@@ -123,60 +146,50 @@ export function ProjectExperienceNotes({
             <select
               aria-label="查看版本评分"
               value={selected?.projectVersionId ?? ""}
-              disabled={saving}
+              disabled={saving || !data}
               onChange={(event) => setSelectedVersionId(event.target.value)}
             >
-              {data.versions.map((version) => (
+              {options.map((version) => (
                 <option key={version.projectVersionId} value={version.projectVersionId}>
                   {versionName(version)}
+                  {version.unavailable && " · 已不可用"}
                 </option>
               ))}
             </select>
           </label>
           {selected ? (
             <VersionNoteEditor
-              key={`${selected.projectVersionId}:${selected.note?.updatedAt ?? "new"}`}
+              key={selected.projectVersionId}
               projectId={projectId}
               version={selected}
-              draft={drafts.get(selected.projectVersionId)}
-              error={writeErrors.get(selected.projectVersionId)}
-              onChange={(draft) => updateDraft(selected, draft)}
-              onSaving={setSaving}
+              edit={edits.get(selected.projectVersionId)}
+              onEdit={(edit) => updateEdit(selected.projectVersionId, edit)}
+              latestRead={data ? undefined : data === null ? "failed" : "loading"}
+              saving={saving}
+              write={write}
               onSaved={() => {
-                updateDraft(selected, null);
-                updateWriteError(selected.projectVersionId, null);
-                setReload((value) => value + 1);
+                updateEdit(selected.projectVersionId);
+                reload();
               }}
-              onError={(message) => updateWriteError(selected.projectVersionId, message)}
+              onReadLatest={() => reload(selected.projectVersionId)}
             />
           ) : null}
-          {data.unversionedNote ? (
-            <section className="rating-block" aria-label="未标版本的旧备忘">
-              <h4>未标版本的旧备忘</h4>
-              <p className="rating-summary">早期评分 {data.unversionedNote.rating} 星</p>
-              <p className="hint" style={{ whiteSpace: "pre-wrap" }}>
-                {data.unversionedNote.comment ?? "无文字备注"}
-              </p>
+          {data?.unversionedNote ? (
+            <RatingReadback title="未标版本的旧备忘" note={data.unversionedNote}>
               <button
                 type="button"
                 disabled={saving}
-                onClick={() => {
-                  if (deletePending.current) return;
-                  deletePending.current = true;
-                  setSaving(true);
-                  void api
-                    .deleteUnversionedNote(projectId)
-                    .then(() => setReload((value) => value + 1))
-                    .catch((reason) => onError(formatUserError(reason)))
-                    .finally(() => {
-                      deletePending.current = false;
-                      setSaving(false);
-                    });
-                }}
+                onClick={() =>
+                  write(
+                    () => api.deleteUnversionedNote(projectId),
+                    () => reload(),
+                    (reason) => onError(formatUserError(reason)),
+                  )
+                }
               >
                 删除这条旧备忘
               </button>
-            </section>
+            </RatingReadback>
           ) : null}
         </>
       )}
@@ -184,59 +197,91 @@ export function ProjectExperienceNotes({
   );
 }
 
+function RatingReadback({
+  title,
+  note,
+  children,
+}: {
+  title: string;
+  note: ExperienceNote | null;
+  children?: ReactNode;
+}) {
+  return (
+    <section className="rating-block" aria-label={title}>
+      <h4>{title}</h4>
+      {note ? <p className="rating-summary">{note.rating} 星</p> : null}
+      <p className="hint whitespace-pre-wrap wrap-anywhere">{note ? note.comment || "无文字备注" : "暂无评分。"}</p>
+      {children}
+    </section>
+  );
+}
+
 function VersionNoteEditor({
   projectId,
   version,
-  draft,
-  error,
-  onChange,
-  onSaving,
+  edit,
+  latestRead,
+  onEdit,
+  saving,
+  write,
   onSaved,
-  onError,
+  onReadLatest,
 }: {
   projectId: string;
-  version: ExperienceNoteVersion;
-  draft: NoteDraft | undefined;
-  error: string | undefined;
-  onChange: (draft: NoteDraft) => void;
-  onSaving: (value: boolean) => void;
+  version: NoteVersion;
+  edit: NoteEdit | undefined;
+  latestRead?: "loading" | "failed";
+  onEdit: (edit?: NoteEdit) => void;
+  saving: boolean;
+  write: WriteNote;
   onSaved: () => void;
-  onError: (message: string | null) => void;
+  onReadLatest: () => void;
 }) {
-  // Keep raw input while typing. Only meaningful drafts survive switching versions or refreshing.
-  const [{ rating, comment }, setInput] = useState(
-    () => draft ?? { rating: version.note?.rating ?? null, comment: version.note?.comment ?? "" },
-  );
-  const updateInput = (input: NoteDraft) => {
-    setInput(input);
-    onChange(input);
+  const unavailable = version.unavailable;
+  const blocked = Boolean(unavailable || latestRead) || edit?.conflict !== undefined;
+  // Keep the original server snapshot even when another version's save refreshes this note.
+  const [local, setInput] = useState(() => edit ?? noteEdit(version));
+  const { input, expectedNote } = local;
+  const { rating, comment } = input;
+  const updateInput = (input: NoteInput) => {
+    const next = { ...local, input, error: edit?.error };
+    setInput(next);
+    onEdit(next);
   };
-  const [saving, setSaving] = useState(false);
-  const canSave = rating !== null && hasNoteChanges(version, { rating, comment });
-  const pending = useRef(false);
-  const save = (remove: boolean): void => {
-    if (pending.current) return;
-    const request = remove
-      ? api.deleteExperienceNote(projectId, version.projectVersionId)
-      : canSave
-        ? api.setExperienceNote(projectId, version.projectVersionId, rating, comment.trim())
-        : null;
-    if (!request) return;
-    pending.current = true;
-    setSaving(true);
-    onSaving(true);
-    void request
-      .then(onSaved)
-      .catch((reason) => onError(`${remove ? "删除" : "保存"}失败：${formatUserError(reason)}`))
-      .finally(() => {
-        pending.current = false;
-        setSaving(false);
-        onSaving(false);
-      });
-  };
+  const canSave = rating !== null && hasNoteChanges(expectedNote, input) && hasNoteChanges(version.note, input);
+  function save(remove: boolean) {
+    if (saving || blocked || (remove ? !expectedNote : !canSave)) return;
+    const text = comment.trim();
+    const changedComment = text !== (expectedNote?.comment ?? "").trim() ? text : undefined;
+    write(
+      () =>
+        api.writeExperienceNote(
+          projectId,
+          version.projectVersionId,
+          remove ? { expectedNote } : { expectedNote, rating, comment: changedComment },
+        ),
+      onSaved,
+      (reason) => {
+        if (reason instanceof ApiError && (reason.status === 412 || reason.status === 404)) {
+          onEdit({ ...local, error: undefined, conflict: false });
+        } else {
+          onEdit({ ...local, error: (remove ? "删除" : "保存") + "失败：" + formatUserError(reason) });
+        }
+      },
+    );
+  }
+  const reviewed = !latestRead && (unavailable || edit?.conflict);
+  const readLabel = latestRead === "loading" ? "正在读取最新评分…" : latestRead === "failed" ? "重试" : "读取最新评分";
+  const dirty = isDirty(local);
+  function adopt() {
+    if (dirty && !window.confirm("确定放弃这一版未保存的修改？")) return;
+    onEdit();
+    setInput(noteEdit(version));
+  }
+
   return (
     <>
-      <fieldset className="rating-stars" disabled={saving} data-detail-saving={saving || undefined}>
+      <fieldset className="rating-stars" disabled={saving || blocked} data-detail-saving={saving || undefined}>
         <legend className="sr-only">本版体验评分</legend>
         {[1, 2, 3, 4, 5].map((value) => (
           <button
@@ -259,15 +304,39 @@ function VersionNoteEditor({
           maxLength={2000}
           value={comment}
           disabled={saving}
+          readOnly={blocked}
           placeholder="记录本版游玩体验（仅自己可见）"
           onChange={(event) => updateInput({ rating, comment: event.target.value })}
         />
       </label>
-      {error ? (
+      {blocked || edit?.error ? (
         <div className="error" role="alert">
-          <span className="text-balance wrap-anywhere">{error}</span>
-          <button type="button" className="size-8 shrink-0" aria-label="关闭评分提示" onClick={() => onError(null)}>
-            ×
+          <span className="text-balance wrap-anywhere">
+            {latestRead === "failed" ? "读取最新评分失败。" : blocked ? "评分已更新，本次未写入。" : edit?.error}
+            {blocked && dirty ? " 草稿仍可复制。" : null}
+          </span>
+          {!blocked ? (
+            <button
+              type="button"
+              className="size-8 shrink-0"
+              aria-label="关闭评分提示"
+              onClick={() => onEdit({ ...local, error: undefined })}
+            >
+              ×
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {blocked ? (
+        <div className="space-y-2">
+          {reviewed ? <RatingReadback title="最新评分" note={version.note} /> : null}
+          <button
+            type="button"
+            className="rail-subtle-btn"
+            disabled={latestRead === "loading"}
+            onClick={reviewed ? adopt : onReadLatest}
+          >
+            {unavailable ? "关闭提示" : reviewed ? "采用最新评分" : readLabel}
           </button>
         </div>
       ) : null}
@@ -275,13 +344,13 @@ function VersionNoteEditor({
         <button
           type="button"
           className="primary disabled:opacity-55"
-          disabled={!canSave || saving}
+          disabled={!canSave || saving || blocked}
           onClick={() => save(false)}
         >
           {saving ? "保存中…" : "保存评分"}
         </button>
-        {version.note ? (
-          <button type="button" disabled={saving} onClick={() => save(true)}>
+        {expectedNote ? (
+          <button type="button" disabled={saving || blocked} onClick={() => save(true)}>
             删除评分
           </button>
         ) : null}

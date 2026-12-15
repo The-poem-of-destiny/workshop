@@ -20,6 +20,7 @@ import type {
   CollectionListResponse,
   CollectionSummary,
   DiscoveryResponse,
+  ExperienceNote,
   ExperienceNotesResponse,
   HomeResponse,
   JsonValue,
@@ -270,13 +271,16 @@ export const api = {
   authorSubmissions: (id: string) =>
     requestJson<AuthorSubmissionListResponse>(`/api/v1/me/projects/${encode(id)}/submissions`),
   experienceNotes: (id: string) => requestJson<ExperienceNotesResponse>(`/api/v1/me/experience-notes/${encode(id)}`),
-  setExperienceNote: (id: string, versionId: string, rating: number, comment?: string) =>
-    jsonRequest<null>(`/api/v1/me/experience-notes/${encode(id)}/versions/${encode(versionId)}`, "PUT", {
-      rating,
-      comment,
-    }),
-  deleteExperienceNote: (id: string, versionId: string) =>
-    requestJson<null>(`/api/v1/me/experience-notes/${encode(id)}/versions/${encode(versionId)}`, { method: "DELETE" }),
+  writeExperienceNote: (
+    id: string,
+    versionId: string,
+    body: { expectedNote: ExperienceNote | null; rating?: number | null; comment?: string },
+  ) =>
+    jsonRequest<null>(
+      "/api/v1/me/experience-notes/" + encode(id) + "/versions/" + encode(versionId),
+      body.rating == null ? "DELETE" : "PUT",
+      body,
+    ),
   deleteUnversionedNote: (id: string) =>
     requestJson<null>(`/api/v1/me/experience-notes/${encode(id)}/unversioned`, { method: "DELETE" }),
   recommendations: () => requestJson<{ items: Recommendation[] }>("/api/v1/recommendations", {}, true),
