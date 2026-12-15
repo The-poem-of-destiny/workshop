@@ -26,9 +26,12 @@ type EntryEstimates = NonNullable<AuthorTokenEstimateContract["entries"]>;
 
 async function annotatedWorldbookFingerprints(raw: unknown, entries: EntryEstimates) {
   const fingerprints = new Map<string, string | null>();
+  const indexed = Object.keys(entries).some((key) => key.startsWith("index:"));
+  const positions = new Map<string, string>();
   const encoder = new TextEncoder();
   for (const { entryKey, entry } of extractProjectEntries(raw, "worldbook")) {
-    if (!Object.hasOwn(entries, entryKey)) continue;
+    const positional = indexed && entryKey.startsWith("index:");
+    if (!positional && !Object.hasOwn(entries, entryKey)) continue;
     if (fingerprints.has(entryKey)) {
       fingerprints.set(entryKey, null);
       continue;
@@ -39,7 +42,18 @@ async function annotatedWorldbookFingerprints(raw: unknown, entries: EntryEstima
         ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
         : value,
     );
-    fingerprints.set(entryKey, await sha256Hex(encoder.encode(canonical).buffer));
+    const hash = await sha256Hex(encoder.encode(canonical).buffer);
+    if (positional) {
+      // A replacement gives no evidence which of two identical unkeyed entries survived.
+      const earlier = positions.get(hash);
+      if (earlier) {
+        fingerprints.set(earlier, null);
+        fingerprints.set(entryKey, null);
+        continue;
+      }
+      positions.set(hash, entryKey);
+    }
+    fingerprints.set(entryKey, hash);
   }
   return fingerprints;
 }
@@ -56,11 +70,26 @@ async function reconcileWorldbookEstimate(
       return previous != null && previous === after.get(key);
     }),
   );
+  return mergedWorldbookEstimate(next, retained);
+}
+
+function mergedWorldbookEstimate(next: unknown, retained: EntryEstimates): AuthorTokenEstimateContract | null {
   if (Object.keys(retained).length === 0) return null;
   const { constant, peak } = mergeWorldbookEntryTokenEstimates(extractWorldbookEntryTokenSummaries(next), retained);
   const merged = authorTokenEstimateSchema.safeParse({ schemaVersion: 1, constant, peak, entries: retained });
   // The existing bounds can exclude a merged total, but must not erase valid individual annotations.
   return merged.success ? merged.data : { schemaVersion: 1, entries: retained };
+}
+
+function estimateAfterDeletion(raw: unknown, removedKey: string, next: unknown, entries: EntryEstimates) {
+  // Unlike file replacement, removal preserves the exact order of the remaining occurrences.
+  const survivors = extractProjectEntries(raw, "worldbook").filter((row) => row.entryKey !== removedKey);
+  const annotations: EntryEstimates = {};
+  for (const [index, row] of survivors.entries()) {
+    const annotation = entries[row.entryKey];
+    if (annotation) annotations[getProjectEntryKey("worldbook", row.entry, index, row.objectKey)] = annotation;
+  }
+  return mergedWorldbookEstimate(next, annotations);
 }
 
 function removeSerializedEntry(
@@ -210,11 +239,7 @@ export async function deleteProjectEntry(
     const estimate = parseAuthorTokenEstimate(values.authorTokenEstimate);
     if (estimate?.entries && Object.keys(estimate.entries).length > 0) {
       const next: unknown = removed.entryCount > 0 ? JSON.parse(removed.text) : null;
-      const updated = await reconcileWorldbookEstimate(
-        estimate.entries,
-        await annotatedWorldbookFingerprints(raw, estimate.entries),
-        next,
-      );
+      const updated = estimateAfterDeletion(raw, entryKey, next, estimate.entries);
       values.authorTokenEstimate = updated ? JSON.stringify(updated) : null;
     }
   }
@@ -285,7 +310,7 @@ async function reconcileUploadedWorldbook(
   key: string,
 ): Promise<AuthorTokenEstimateContract | null> {
   const estimate = parseAuthorTokenEstimate(previous.author_token_estimate);
-  if (!estimate?.entries || Object.keys(estimate.entries).length === 0) return estimate;
+  if (!estimate?.entries || Object.keys(estimate.entries).length === 0 || previous.r2_key === key) return estimate;
   // Finish reading and fingerprinting the previous book before loading the new one.
   const before = await readWorldbookFingerprints(r2, previous.r2_key, estimate.entries);
   if (!before) return null;

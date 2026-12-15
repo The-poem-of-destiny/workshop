@@ -318,6 +318,8 @@ export function ProjectEditor({
             extractedVariables={check?.report.extractedVariables ?? null}
             systemTokenEstimate={liveTokenEstimate}
             worldbookEntries={liveWorldbookEntries}
+            worldbookPending={Boolean(worldbook && !worldbookUploaded)}
+            onOpenFiles={() => goToSection("editor-sec-files")}
           />
 
           <ProjectVisualsSection

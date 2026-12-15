@@ -207,6 +207,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
     .waitFor({ state: "visible" });
 
   await review.waitFor();
+
   await editor.getByRole("textbox", { name: "标题", exact: true }).fill("E2E 联动[新]");
   await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("世界与事件");
   await editor.getByText("[工坊][DLC][世界与事件][E2E 联动【新】]测试世界书条目").first().waitFor({ state: "visible" });
@@ -238,6 +239,19 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
     .waitFor({ state: "visible" });
 
   await screenshot(page, "taxonomy-authoring");
+
+  // A staged file can reuse an existing UID, but metadata saves still target the saved book.
+  const normal = editor.getByRole("textbox", { name: /常态下限或单值/ });
+  await normal.fill("23");
+  const buffer = Buffer.from(JSON.stringify({ entries: [{ uid: 1, comment: "替换条目", content: "另一段正文" }] }));
+  await editor.locator("#worldbook-file").setInputFiles({ name: "other.json", mimeType: "application/json", buffer });
+  const cancel = editor.getByRole("button", { name: "清除 other.json" });
+  await cancel.waitFor();
+  assert((await normal.count()) === 0, "a staged book must not accept annotations against the saved book");
+  await cancel.click();
+  assert((await normal.inputValue()) === "23", "cancelling replacement preserves the draft annotation");
+  await normal.fill("");
+
   await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
   await editor.waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "我的订阅", exact: true }).click();

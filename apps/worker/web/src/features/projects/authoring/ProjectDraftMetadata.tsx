@@ -22,6 +22,8 @@ export function ProjectDraftMetadata({
   extractedVariables,
   systemTokenEstimate,
   worldbookEntries,
+  worldbookPending,
+  onOpenFiles,
 }: {
   form: ProjectForm;
   setForm: Dispatch<SetStateAction<ProjectForm>>;
@@ -29,6 +31,8 @@ export function ProjectDraftMetadata({
   extractedVariables?: ExtractedVariableUsageSummary | null;
   systemTokenEstimate?: WorldbookTokenEstimate | null;
   worldbookEntries?: readonly WorldbookEntryTokenSummary[];
+  worldbookPending: boolean;
+  onOpenFiles: () => void;
 }) {
   function update(key: TextField, value: string): void {
     setForm((previous) => ({ ...previous, [key]: value }));
@@ -223,14 +227,27 @@ export function ProjectDraftMetadata({
         <div className="authoring-card-head">
           <h3>Token 占用标注（选填）</h3>
         </div>
-        <TokenEstimateEditor
-          idPrefix="editor"
-          value={form.authorTokenEstimate}
-          disabled={disabled}
-          systemEstimate={systemTokenEstimate}
-          worldbookEntries={worldbookEntries}
-          onChange={(authorTokenEstimate) => setForm((previous) => ({ ...previous, authorTokenEstimate }))}
-        />
+        {worldbookPending ? (
+          <>
+            <p className="field-hint" role="status">
+              请先上传所选世界书，再填写新条目的估算。要继续标注原来的内容，请清除所选文件。
+            </p>
+            <div className="asset-actions">
+              <button type="button" onClick={onOpenFiles}>
+                前往内容文件
+              </button>
+            </div>
+          </>
+        ) : (
+          <TokenEstimateEditor
+            idPrefix="editor"
+            value={form.authorTokenEstimate}
+            disabled={disabled}
+            systemEstimate={systemTokenEstimate}
+            worldbookEntries={worldbookEntries}
+            onChange={(authorTokenEstimate) => setForm((previous) => ({ ...previous, authorTokenEstimate }))}
+          />
+        )}
       </section>
     </div>
   );
