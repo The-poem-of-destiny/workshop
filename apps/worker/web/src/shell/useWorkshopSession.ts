@@ -11,7 +11,11 @@ import {
 import type { WorkshopView } from "./useWorkshopNavigation";
 
 type Feedback = { setError: (message: string | null) => void; setNotice: (message: string | null) => void };
-type WorkshopSessionOptions = Feedback & { embedded: boolean; setView: (view: WorkshopView) => void };
+type WorkshopSessionOptions = Feedback & {
+  embedded: boolean;
+  setView: (view: WorkshopView) => void;
+  openExternalUrl?: (url: string) => Promise<boolean>;
+};
 
 const STORAGE_ERROR = "浏览器无法保存登录状态。请允许工坊使用网站存储后重新登录。";
 
@@ -100,7 +104,7 @@ async function runDeviceFlowPolling({
   onFailure: (message: string, hasExplicitInvite?: boolean) => void;
 }): Promise<void> {
   const startedAt = Date.now();
-  const deadline = startedAt + 2 * 60 * 1000;
+  const deadline = startedAt + 3 * 60 * 1000;
   const timeout = setTimeout(() => {
     if (!controller.signal.aborted) {
       controller.abort();
@@ -144,6 +148,7 @@ async function executeOAuthFlow({
   controller,
   loginController,
   devicePoll,
+  openExternalUrl,
   setLoginFallback,
   setNotice,
   onSuccess,
@@ -153,6 +158,7 @@ async function executeOAuthFlow({
   controller: AbortController;
   loginController: MutableRefObject<AbortController | null>;
   devicePoll: MutableRefObject<Promise<void> | null>;
+  openExternalUrl?: (url: string) => Promise<boolean>;
   setLoginFallback: (url: string | null) => void;
   setNotice: Feedback["setNotice"];
   onSuccess: (token: string, notify: boolean) => Promise<void>;
@@ -206,9 +212,20 @@ async function executeOAuthFlow({
 
   const { flow, binding } = await api.createAuthFlow("device");
   if (controller.signal.aborted || !flow.deviceCode) return;
-  const popup = window.open(flow.url, "_blank", "width=520,height=720");
   setLoginFallback(flow.url);
-  if (popup) {
+  let opened = false;
+  if (openExternalUrl) {
+    try {
+      opened = await openExternalUrl(flow.url);
+    } catch {
+      opened = false;
+    }
+  }
+  if (controller.signal.aborted) return;
+  if (!opened) {
+    opened = Boolean(window.open(flow.url, "_blank"));
+  }
+  if (opened) {
     setNotice("请在打开的 Discord 页面完成授权，本页会自动登录。");
   } else {
     setNotice("请点击下方链接前往 Discord 授权登录，本页会自动继续。");
@@ -225,7 +242,13 @@ async function executeOAuthFlow({
   });
 }
 
-export function useWorkshopSession({ embedded, setError, setNotice, setView }: WorkshopSessionOptions) {
+export function useWorkshopSession({
+  embedded,
+  setError,
+  setNotice,
+  setView,
+  openExternalUrl,
+}: WorkshopSessionOptions) {
   const [account, setAccount] = useState<MeResponse | null>(null);
   const [policyDialogOpen, setPolicyDialogOpen] = useState(false);
   const [authInviteHint, setAuthInviteHint] = useState(false);
@@ -300,6 +323,7 @@ export function useWorkshopSession({ embedded, setError, setNotice, setView }: W
       controller,
       loginController,
       devicePoll,
+      openExternalUrl,
       setLoginFallback,
       setNotice,
       onSuccess: async (token, notify) => {

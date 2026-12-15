@@ -155,3 +155,99 @@ test("clean close needs one request and a disposed overlay cannot close its repl
   assert.equal(close.mock.callCount(), 1);
   assert.equal(confirm.mock.callCount(), 0);
 });
+
+test("resolveHostOriginParam propagates http, https, and exact tauri://localhost only", () => {
+  assert.equal(
+    lib.resolveHostOriginParam({ protocol: "https:", origin: "https://tavern.example" }),
+    "https://tavern.example",
+  );
+  assert.equal(
+    lib.resolveHostOriginParam({ protocol: "http:", origin: "http://127.0.0.1:8000" }),
+    "http://127.0.0.1:8000",
+  );
+  assert.equal(lib.resolveHostOriginParam({ protocol: "tauri:", origin: "tauri://localhost" }), "tauri://localhost");
+  assert.equal(lib.resolveHostOriginParam({ protocol: "tauri:", origin: "tauri://other" }), null);
+  assert.equal(lib.resolveHostOriginParam({ protocol: "file:", origin: "null" }), null);
+});
+
+test("openExternalUrlInHost validates URLs, prefers Tauri opener, and falls back to bare window.open", async (t) => {
+  const workshopOrigin = "https://workshop.example";
+  const localOrigin = "http://192.168.1.10:8787";
+
+  // Reject dangerous or disallowed URLs before invoking any host API.
+  const openSpy = t.mock.fn(() => ({ closed: false }));
+  const invokeSpy = t.mock.fn(async () => undefined);
+  const host = { __TAURI__: { core: { invoke: invokeSpy } }, open: openSpy };
+  for (const bad of [
+    "",
+    "   ",
+    null,
+    123,
+    "javascript:alert(1)",
+    "file:///etc/passwd",
+    "data:text/html,<h1>hi</h1>",
+    "http://evil.example/oauth",
+    "https://user:pass@discord.com/oauth2",
+    `https://discord.com/${"a".repeat(4090)}`,
+  ]) {
+    await assert.rejects(() => lib.openExternalUrlInHost(host, bad, workshopOrigin));
+  }
+  assert.equal(invokeSpy.mock.callCount(), 0);
+  assert.equal(openSpy.mock.callCount(), 0);
+
+  // Tauri opener succeeds directly without calling host.open.
+  const tauriRes = await lib.openExternalUrlInHost(host, "https://discord.com/oauth2/authorize?x=1", workshopOrigin);
+  assert.deepEqual(tauriRes, { opened: true });
+  assert.equal(invokeSpy.mock.callCount(), 1);
+  assert.deepEqual(invokeSpy.mock.calls[0].arguments, [
+    "plugin:opener|open_url",
+    { url: "https://discord.com/oauth2/authorize?x=1" },
+  ]);
+  assert.equal(openSpy.mock.callCount(), 0);
+
+  // Tauri opener failure falls back to host.open(url, "_blank") with NO window features.
+  const warnMock = t.mock.method(console, "warn", () => {});
+  const failingTauriHost = {
+    __TAURI__: {
+      core: {
+        invoke: async () => {
+          throw new Error("permission denied");
+        },
+      },
+    },
+    open: t.mock.fn(() => ({ closed: false })),
+  };
+  const fallbackRes = await lib.openExternalUrlInHost(
+    failingTauriHost,
+    "http://192.168.1.10:8787/api/v1/auth/flow",
+    localOrigin,
+  );
+  assert.deepEqual(fallbackRes, { opened: true });
+  assert.equal(warnMock.mock.callCount(), 1);
+  assert.equal(failingTauriHost.open.mock.callCount(), 1);
+  assert.deepEqual(failingTauriHost.open.mock.calls[0].arguments, [
+    "http://192.168.1.10:8787/api/v1/auth/flow",
+    "_blank",
+  ]);
+
+  // Mobile compat flag reports opened even when host.open returns null, and localhost http is allowed.
+  const mobileHost = {
+    __TAURITAVERN_MOBILE_WINDOW_OPEN_COMPAT__: true,
+    open: t.mock.fn(() => null),
+  };
+  assert.deepEqual(await lib.openExternalUrlInHost(mobileHost, "http://127.0.0.1:8787/auth", workshopOrigin), {
+    opened: true,
+  });
+  assert.deepEqual(mobileHost.open.mock.calls[0].arguments, ["http://127.0.0.1:8787/auth", "_blank"]);
+
+  // Blocked popup without mobile compat reports opened: false.
+  const blockedHost = { open: t.mock.fn(() => null) };
+  assert.deepEqual(await lib.openExternalUrlInHost(blockedHost, "http://localhost:8787/auth", workshopOrigin), {
+    opened: false,
+  });
+
+  // hasNativeExternalOpener is true only for Tauri opener or mobile compat shim, false for plain browsers.
+  assert.equal(lib.hasNativeExternalOpener(host), true);
+  assert.equal(lib.hasNativeExternalOpener(mobileHost), true);
+  assert.equal(lib.hasNativeExternalOpener(blockedHost), false);
+});

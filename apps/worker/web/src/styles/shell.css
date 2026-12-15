@@ -622,6 +622,22 @@ h3 {
   border-color: rgba(200, 174, 130, 0.45);
   background: rgba(28, 25, 20, 0.96);
 }
+.login-fallback-notice {
+  flex-wrap: wrap;
+}
+.login-fallback-copy {
+  flex: none;
+  padding: 4px 10px;
+  border: 1px solid rgba(200, 174, 130, 0.45);
+  border-radius: 6px;
+  background: rgba(200, 174, 130, 0.16);
+  color: var(--text);
+  font-size: var(--fs-compact);
+  cursor: pointer;
+}
+.login-fallback-copy:hover {
+  background: rgba(200, 174, 130, 0.28);
+}
 
 .authenticated {
   --header-height: 72px;

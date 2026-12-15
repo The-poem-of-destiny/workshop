@@ -38,7 +38,7 @@ async function sha256Hex(value: string): Promise<string> {
 }
 const CALLBACK_PATH = "/api/v1/auth/callback";
 const FLOW_TTL_MS = 10 * 60 * 1000;
-const DEVICE_FLOW_TTL_MS = 2 * 60 * 1000;
+const DEVICE_FLOW_TTL_MS = 3 * 60 * 1000;
 const DISCORD_API = "https://discord.com/api";
 
 function randomToken(bytes = 32): string {

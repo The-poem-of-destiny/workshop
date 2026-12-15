@@ -1,9 +1,37 @@
 import { Megaphone, ShieldAlert, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { MeResponse, SiteSettings } from "../api";
 import { parseSiteContent } from "../lib/siteContent";
 import type { useWorkshopNavigation } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall back to execCommand for restricted WebViews.
+    }
+  }
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    textarea.style.pointerEvents = "none";
+    document.body.appendChild(textarea);
+    textarea.select();
+    textarea.setSelectionRange(0, text.length);
+    const copied = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    return copied;
+  } catch {
+    return false;
+  }
+}
 
 export function WorkshopMessages({
   authorFeedbackHost,
@@ -19,6 +47,7 @@ export function WorkshopMessages({
   sessionError,
   retrySession,
   loginFallback,
+  onOpenLoginFallback,
   notice,
   setNotice,
 }: {
@@ -35,10 +64,27 @@ export function WorkshopMessages({
   sessionError: boolean;
   retrySession: () => void;
   loginFallback: ReturnType<typeof useWorkshopSession>["loginFallback"];
+  onOpenLoginFallback?: (url: string) => Promise<boolean>;
   notice: string | null;
   setNotice: (message: string | null) => void;
 }) {
   const { communityInviteUrl, announcement } = parseSiteContent(home);
+  const [copiedLoginFallback, setCopiedLoginFallback] = useState(false);
+  const copyResetTimer = useRef<number | null>(null);
+  useEffect(() => {
+    void loginFallback;
+    setCopiedLoginFallback(false);
+    if (copyResetTimer.current !== null) {
+      window.clearTimeout(copyResetTimer.current);
+      copyResetTimer.current = null;
+    }
+  }, [loginFallback]);
+  useEffect(
+    () => () => {
+      if (copyResetTimer.current !== null) window.clearTimeout(copyResetTimer.current);
+    },
+    [],
+  );
   const hasFloating = Boolean(error || sessionError || loginFallback || notice);
   // Keep author feedback in the open dialog's reading and tab order.
   // The callback ref resets on close; session-level messages remain global.
@@ -114,12 +160,47 @@ export function WorkshopMessages({
                 </p>
               ) : null}
               {loginFallback ? (
-                <p className="notice">
-                  {/* biome-ignore lint/security/noBlankTarget: same-origin OAuth launch page requires window.opener handshake */}
-                  <a href={loginFallback} target="_blank" rel="opener">
+                <div className="notice login-fallback-notice">
+                  <a
+                    href={loginFallback}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={
+                      onOpenLoginFallback
+                        ? (event) => {
+                            event.preventDefault();
+                            void onOpenLoginFallback(loginFallback)
+                              .catch(() => false)
+                              .then((opened) => {
+                                if (!opened) window.open(loginFallback, "_blank");
+                              });
+                          }
+                        : undefined
+                    }
+                  >
                     打开 Discord 登录页
                   </a>
-                </p>
+                  <button
+                    type="button"
+                    className="login-fallback-copy"
+                    onClick={() => {
+                      void copyTextToClipboard(loginFallback).then((copied) => {
+                        if (!copied) {
+                          setNotice("自动复制失败，请长按或右键「打开 Discord 登录页」手动复制链接。");
+                          return;
+                        }
+                        setCopiedLoginFallback(true);
+                        if (copyResetTimer.current !== null) window.clearTimeout(copyResetTimer.current);
+                        copyResetTimer.current = window.setTimeout(() => {
+                          copyResetTimer.current = null;
+                          setCopiedLoginFallback(false);
+                        }, 2000);
+                      });
+                    }}
+                  >
+                    {copiedLoginFallback ? "已复制" : "复制链接"}
+                  </button>
+                </div>
               ) : null}
               {notice ? (
                 <div className="toast" role="status" aria-live="polite">
