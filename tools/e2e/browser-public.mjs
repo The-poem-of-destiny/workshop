@@ -127,6 +127,31 @@ async function checkDiscoveryActions({ browser, observePage, base, check }, fixt
   });
 }
 
+// A square image must be cropped inside the 16:9 frame. Checking object-position
+// alone misses a grid track that grows to the image's intrinsic height.
+async function checkPublishedCover(frame, surface) {
+  await frame.scrollIntoViewIfNeeded();
+  const cover = await frame.locator("img").evaluate(async (img) => {
+    await img.decode();
+    const box = img.parentElement;
+    const style = getComputedStyle(img);
+    return {
+      frame: [box.clientWidth, box.clientHeight],
+      image: [img.offsetWidth, img.offsetHeight],
+      fit: style.objectFit,
+      position: style.objectPosition,
+      zoom: new DOMMatrixReadOnly(style.transform).a,
+    };
+  });
+  assert(
+    cover.image.every((size, i) => size > 0 && Math.abs(size - cover.frame[i]) <= 1) &&
+      cover.fit === "cover" &&
+      cover.position === "0% 100%" &&
+      cover.zoom === 1.25,
+    `${surface} must show the published cover crop: ${JSON.stringify(cover)}`,
+  );
+}
+
 async function checkAnonymousSearchAndDetail(ctx, state) {
   const { base, browser, observePage, readHomeDiscovery, screenshot, check } = ctx;
   const { project } = state;
@@ -149,10 +174,12 @@ async function checkAnonymousSearchAndDetail(ctx, state) {
     await page.locator(".discovery-directory-item").filter({ hasText: "E2E Project" }).click();
     const discoveryImage = page.locator('.discovery-main-image[aria-label="查看 E2E Project 详情"]');
     await discoveryImage.waitFor({ state: "visible" });
+    await checkPublishedCover(discoveryImage.locator(".discovery-cover"), "discovery");
     await discoveryImage.click();
     await page.locator(".detail").waitFor({ state: "visible" });
     const detail = page.getByRole("dialog", { name: "E2E Project", exact: true });
     await detail.getByRole("heading", { name: "E2E Project", exact: true }).waitFor();
+    await checkPublishedCover(detail.locator(".media-stage"), "project detail");
     async function resizeDetail(width) {
       await page.setViewportSize({ width, height: 900 });
       // Allow the new media queries to paint before measuring the sheet.
@@ -169,6 +196,7 @@ async function checkAnonymousSearchAndDetail(ctx, state) {
     await resizeDetail(1280);
     await page.keyboard.press("Escape");
     await page.locator(".detail").waitFor({ state: "hidden" });
+    await checkPublishedCover(page.locator(".card", { hasText: "E2E Project" }).first().locator(".cover"), "catalogue");
     await screenshot(page, "browse-desktop");
     const search = page.getByRole("searchbox", { name: "搜索" });
     // Only the first response predates publication. An unchanged search must pick up the real listing.
@@ -719,6 +747,7 @@ async function checkDetailInteractions(ctx, state) {
     const nav = page.getByRole("navigation", { name: "个人导航" });
     await nav.getByRole("button", { name: "我的订阅", exact: true }).click();
     const row = page.locator(".subscription-row", { hasText: "E2E Project" });
+    await checkPublishedCover(row.locator(".subscription-cover"), "subscription");
     await checkSubscriptionDiscard(page, row, detail);
     const [unsubscribe] = await Promise.all([
       page.waitForResponse(

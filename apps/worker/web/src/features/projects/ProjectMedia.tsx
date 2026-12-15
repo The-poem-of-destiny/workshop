@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, RefreshCcw } from "lucide-react";
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from "react";
 import type { ProjectDetail, ProjectSummary } from "../../api";
+import { projectCoverStyle } from "./projectCoverStyle";
 import { ProjectTypeIcon } from "./projectTypeIcons";
 
 type MediaItem = { slot: number; url: string; cover: boolean };
@@ -51,15 +52,7 @@ export function ProjectMedia({
               src={activeMedia.url}
               alt={`${project.title}${activeMedia.cover ? " 封面" : " 项目图片"}`}
               className={imageStatus === "loaded" ? "is-loaded" : ""}
-              style={
-                activeMedia.cover
-                  ? {
-                      objectFit: "cover",
-                      objectPosition: `${project.coverPositionX ?? 50}% ${project.coverPositionY ?? 50}%`,
-                      transform: `scale(${Math.max(1, project.coverZoom ?? 1)})`,
-                    }
-                  : undefined
-              }
+              style={activeMedia.cover ? projectCoverStyle(project) : undefined}
               onLoad={() => setImageStatus("loaded")}
               onError={() => setImageStatus("failed")}
             />
@@ -122,6 +115,7 @@ export function ProjectMedia({
                 <img
                   src={item.url}
                   alt=""
+                  style={item.cover ? projectCoverStyle(project) : undefined}
                   onError={() =>
                     setFailedThumbs((current) => {
                       const next = new Set(current);

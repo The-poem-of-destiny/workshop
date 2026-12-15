@@ -309,6 +309,7 @@ button.workspace-primary,
 }
 .workspace-row-thumb {
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   width: 96px;
   aspect-ratio: 16 / 9;
   place-items: center;
