@@ -1,5 +1,4 @@
-import { randomUUID } from "node:crypto";
-import { assert, hash, sleep, taxonomyTags, tokens } from "./harness.mjs";
+import { acquisitionHeaders, assert, hash, sleep, taxonomyTags, tokens } from "./harness.mjs";
 
 async function createPendingProject(api, title, key) {
   const created = await api(
@@ -212,15 +211,18 @@ async function checkPrimaryProjectLifecycle(ctx, state) {
         !("content" in index.entries[0]),
       "published index must match frozen content without returning bytes",
     );
-    const downloads = await api(
-      `/api/v1/projects/${project.project.id}/downloads`,
-      { method: "POST", headers: { "Idempotency-Key": randomUUID() } },
+    const acquisition = await api(
+      `/api/v1/projects/${project.project.id}/acquisitions`,
+      { method: "POST", headers: acquisitionHeaders() },
       tokens.author,
     );
-    assert(downloads.response.status === 201, `acquisition ${downloads.response.status}: ${downloads.body}`);
-    const release = JSON.parse(downloads.body);
-    assert(release.versionId === project.workingVersionId && release.files.length === 1, "release download shape");
-    const file = await api(release.files[0].url, {}, tokens.author);
+    assert(acquisition.response.status === 201, `acquisition ${acquisition.response.status}: ${acquisition.body}`);
+    const payload = JSON.parse(acquisition.body);
+    assert(
+      payload.release.versionId === project.workingVersionId && payload.downloads.length === 1,
+      "acquisition payload shape",
+    );
+    const file = await api(payload.downloads[0].url, {}, tokens.author);
     assert(file.response.status === 200 && file.body.includes("hello"), "authorized bytes");
     const cover = await fetch(`${base}${JSON.parse(detail.body).coverUrl}`);
     assert(cover.status === 200 && cover.headers.get("content-type")?.includes("image/png"), "public cover");
@@ -228,7 +230,7 @@ async function checkPrimaryProjectLifecycle(ctx, state) {
 }
 
 async function checkNotesAndRepublish(ctx, state) {
-  const { api, wrangler, stateDir, check } = ctx;
+  const { api, check } = ctx;
 
   await check("member records a private explicit-version note before republishing", async () => {
     const { project } = state;
@@ -242,17 +244,6 @@ async function checkNotesAndRepublish(ctx, state) {
       tokens.member,
     );
     assert(saved.response.status === 204, `initial note ${saved.response.status}: ${saved.body}`);
-    wrangler([
-      "d1",
-      "execute",
-      "DB",
-      "--local",
-      "--persist-to",
-      stateDir,
-      "--command",
-      `INSERT INTO project_unversioned_notes (project_id,user_id,rating,comment_text)
-       VALUES ('${project.project.id}','e2e-member',4,'Retained old note without version evidence')`,
-    ]);
   });
 
   await check("author creates a second published project and republishes successor", async () => {
@@ -373,15 +364,15 @@ async function checkSubscriptionsAndManualSubmissions(ctx, state) {
   await check("member acquires release and author subscribes", async () => {
     const { project } = state;
     const memberIssue = await api(
-      `/api/v1/projects/${project.project.id}/downloads`,
-      { method: "POST", headers: { "Idempotency-Key": randomUUID() } },
+      `/api/v1/projects/${project.project.id}/acquisitions`,
+      { method: "POST", headers: acquisitionHeaders() },
       tokens.member,
     );
     assert(
       memberIssue.response.status === 201,
       `member acquisition ${memberIssue.response.status}: ${memberIssue.body}`,
     );
-    const memberUrl = JSON.parse(memberIssue.body).files[0].url;
+    const memberUrl = JSON.parse(memberIssue.body).downloads[0].url;
     const memberFile = await api(memberUrl, {}, tokens.member);
     assert(memberFile.response.status === 200 && memberFile.body.includes("hello"), "member authorized download");
     const subscribed = await api(`/api/v1/me/subscriptions/${project.project.id}`, { method: "PUT" }, tokens.author);

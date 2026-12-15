@@ -41,7 +41,6 @@ staging = load_mod("multiday-staging")
 PNG_1 = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR-fixture-one"
 PNG_2 = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR-fixture-two"
 PNG_3 = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR-fixture-three"
-BANNER_PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR-banner"
 
 
 def create_canonical_db(path: Path) -> sqlite3.Connection:
@@ -194,7 +193,7 @@ class CutoverDeltaTest(unittest.TestCase):
                 "UPDATE project_versions SET entry_index = ?, description = ?, cover_zoom = 1.25 WHERE id = 'v1'",
                 (large_index, nul_comment),
             )
-            # Also insert brand-new v3 with ~490 KB entry_index and unversioned note containing NUL
+            # Also insert brand-new v3 with ~490 KB entry_index and experience note containing NUL
             dst.execute(
                 """INSERT INTO project_versions
                    (id, project_id, version_no, title, description, project_type, included_types, tags, manifest_hash, created_by, entry_index)
@@ -202,7 +201,7 @@ class CutoverDeltaTest(unittest.TestCase):
                 (nul_comment, hashlib.sha256(b"v3").hexdigest(), large_index),
             )
             dst.execute(
-                "INSERT INTO project_unversioned_notes (project_id, user_id, rating, comment_text) VALUES ('p1', 'u2', 5, ?)",
+                "INSERT INTO project_experience_notes (project_id, user_id, project_version_id, rating, comment_text) VALUES ('p1', 'u2', 'v3', 5, ?)",
                 (nul_comment,),
             )
             dst.commit()
@@ -219,7 +218,7 @@ class CutoverDeltaTest(unittest.TestCase):
                 "SELECT description, entry_index FROM project_versions WHERE id = 'v3'"
             ).fetchone()
             note_text, = check_db.execute(
-                "SELECT comment_text FROM project_unversioned_notes WHERE project_id = 'p1' AND user_id = 'u2'"
+                "SELECT comment_text FROM project_experience_notes WHERE project_id = 'p1' AND user_id = 'u2' AND project_version_id = 'v3'"
             ).fetchone()
             self.assertEqual(v1_desc, nul_comment)
             self.assertEqual(v3_desc, nul_comment)
@@ -239,7 +238,6 @@ class PublicImageReuseAndWithdrawTest(unittest.TestCase):
         self.account = "a" * 32
         self.priv_bucket = "workshop-client-prod"
         self.pub_bucket = "workshop-img-prod"
-        self.origin = "https://workshop.example.com"
 
     def write_backup_and_verification(self, candidate_path: Path, objects_spec: dict[str, tuple[bytes, str]], tag: str):
         backup = self.root / f"backup-{tag}"
@@ -299,21 +297,16 @@ class PublicImageReuseAndWithdrawTest(unittest.TestCase):
                     "INSERT INTO assets (id, project_id, version_id, kind, r2_key, sha256, bytes, mime) VALUES (?,?,?,?,?,?,?,'image/png')",
                     (aid, pid, vid, kind, key, hashlib.sha256(payload).hexdigest(), len(payload)),
                 )
-            db.execute(
-                "INSERT INTO site_settings (key, value) VALUES ('discover_banner', ?)",
-                (json.dumps({"imageUrl": "/api/v1/public-assets/banners/b1.png"}),),
-            )
             db.commit()
 
         objs_1 = {
             "covers/src-p1.png": (PNG_1, "image/png"),
             "projects/p1/g1.png": (PNG_2, "image/png"),
             "covers/src-p2.png": (PNG_3, "image/png"),
-            "banners/b1.png": (BANNER_PNG, "image/png"),
         }
         backup1, ver1 = self.write_backup_and_verification(c1, objs_1, "p1")
         plan1_path = self.root / "plan1.json"
-        target = public_images.dimensions(self.priv_bucket, self.pub_bucket, self.account, self.origin)
+        target = public_images.dimensions(self.priv_bucket, self.pub_bucket, self.account)
         with taxonomy.snapshot(c1) as (db1, sha1):
             plan1 = public_images.preparation(db1, sha1, ver1, backup1, MIGRATIONS, target)
             taxonomy.json_write(plan1_path, plan1)
@@ -322,9 +315,9 @@ class PublicImageReuseAndWithdrawTest(unittest.TestCase):
             public_images.write_ready(db1, ready1, plan1, {"etags": etags1})
 
         keys1 = {(o["kind"], tuple(o["identity"])): o["targetKey"] for o in plan1["objects"]}
-        self.assertEqual(len(keys1), 4)
+        self.assertEqual(len(keys1), 3)
 
-        # Phase 2: p1 cover & banner stay unchanged; p1 gallery_1 is replaced by PNG_3; p2 becomes private!
+        # Phase 2: p1 cover stays unchanged; p1 gallery_1 is replaced by PNG_3; p2 becomes private!
         c2 = self.root / "candidate2.sqlite"
         with closing(sqlite3.connect(c1)) as src, closing(sqlite3.connect(c2)) as dst:
             src.backup(dst)
@@ -355,11 +348,9 @@ class PublicImageReuseAndWithdrawTest(unittest.TestCase):
 
         for plan2 in (plan2_from_json, plan2_from_sqlite):
             keys2 = {(o["kind"], tuple(o["identity"])): o["targetKey"] for o in plan2["objects"]}
-            self.assertEqual(len(keys2), 3)
-            # Unchanged p1 cover and banner MUST reuse exact targetKeys!
+            self.assertEqual(len(keys2), 2)
+            # Unchanged p1 cover MUST reuse exact targetKey!
             self.assertEqual(keys2[("cover", ("p1",))], keys1[("cover", ("p1",))])
-            self.assertEqual(keys2[("banner", (1, "/api/v1/public-assets/banners/b1.png"))],
-                             keys1[("banner", (1, "/api/v1/public-assets/banners/b1.png"))])
             # Replaced gallery_1 MUST mint a new targetKey!
             self.assertNotEqual(keys2[("gallery", ("p1", "gallery_1", "g-p1"))],
                                 keys1[("gallery", ("p1", "gallery_1", "g-p1"))])

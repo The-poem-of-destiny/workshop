@@ -21,7 +21,7 @@
 | --- | --- |
 | GET `/api/v1/maintenance` | 返回 `closed`、`drained`、`outstanding`（最多 100 张工作票据）与 `outstandingTruncated`；成功响应为 `no-store`。 |
 | POST `/api/v1/maintenance` | JSON `{"action":"close"}` 或 `{"action":"open"}`；返回同样状态。无效 JSON／action 为 400；还有票据时 open 返回 409 `{"error":"not_drained"}`；其他方法为 405。 |
-| POST `/api/v1/maintenance/public-images` | JSON `{"target":"banner"}` 或 `{"target":"project","projectId":"<1..128字符>"}`；按当前公开资格将横幅或指定项目的封面与画廊回填至 `PUBLIC_COVERS`，返回 `{"banner": phase}` 或 `{"cover": phase, "gallery": [{"kind", "phase"}]}`。凭据缺失或错误返回空体 401，输入不合法返回空体 400，未配置公开图片桶／域名返回空体 503，维护屏障关闭时返回 503 `maintenance`。 |
+| POST `/api/v1/maintenance/public-images` | JSON `{"target":"project","projectId":"<1..128字符>"}`；按当前公开资格将指定项目的封面与画廊回填至 `PUBLIC_COVERS`，返回 `{"cover": phase, "gallery": [{"kind", "phase"}]}`。凭据缺失或错误返回空体 401，输入不合法返回空体 400，未配置公开图片桶／域名返回空体 503，维护屏障关闭时返回 503 `maintenance`。 |
 
 关闭准入不等于已排空；独立 GET 必须同时确认 `closed`、`drained` 为 true、`outstanding` 为空且 `outstandingTruncated` 为 false。关闭或无法确认准入时，可能写入的请求（包括可能续期会话的读请求）返回 503 `{"error":{"code":"maintenance","message":"Service temporarily unavailable"}}`，带 `Cache-Control: private, no-store` 和 `Retry-After: 30`。静态资源、规范公开读入口及已核对为纯读的 health、客户端分发等不受停写影响；未知路径不按纯读放行。运维步骤和外部写入者限制见[维护屏障操作规范](../operations/deployment-safety.md#maintenance-barrier)。
 
@@ -81,16 +81,15 @@
 | GET `/projects/:id` | 已发布项目详情（含该项目所属的公开合集徽标 `collections`）；不存在或不可公开访问 404。 |
 | GET `/projects/:id/entries` | 已发布项目条目索引；不存在 404。 |
 | GET `/projects/:id/preview/:kind` | Bearer；kind 为 `worldbook`、`regex` 或 `start`，返回预览；无会话 401，启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`，kind 无效 400，不存在 404。 |
-| POST `/projects/:id/downloads` | Bearer、`Idempotency-Key` UUID v4；返回当前可访问发布版的 201 `{versionId, files:[{kind,url}]}`。启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`；缺少或非法幂等键 400；日获取上限 429；不可访问 404。 |
 | POST `/projects/:id/acquisitions` | Bearer、`Idempotency-Key` UUID v4，头 `X-Client-Version`、`X-Client-Channel: stable\|staging` 与非公开构建令牌头 `X-Client-Build-Token` 必须同时匹配当前频道；201 返回 project、release、downloads。启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`；版本或构建令牌缺失、不匹配均返回 426 且不计获取次数，发布版不可访问 404。 |
 | GET `/turnstile/config` | 公开；返回 `{enabled, siteKey}`，仅在服务端同时配置 `TURNSTILE_SITE_KEY` 与 `TURNSTILE_SECRET_KEY` 时 `enabled` 为 `true`。 |
 | GET `/downloads/:projectId/:versionId/:kind` | Bearer；直接实时验证登录、可见性、当前发布版和文件关联，返回文件流；无登录 401，启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`，不可访问／文件缺失 404。读取可重复，不签发或消费授权票据。 |
 | GET `/recommendations` | `{items}` 推荐列表；按更新时间倒序取最多 20 项，不适用下述 discovery 专有的 90 天、非作者、非空评语条件。 |
-| GET `/site` | 站点 banner 和内容。 |
+| GET `/site` | 站点内容（`siteContent`）。 |
 
 一次逻辑获取由客户端生成一个 UUID v4；网络重试必须复用同一键，独立获取使用新键。POST 按用户、版本、UTC 日汇总，重复键不递增；世界书和正则 GET 不额外计数。每用户每版本每日最多 128 次不同逻辑获取，以有界 JSON 保存当天幂等键，达到上限返回 429，既有键重试仍成功。项目累计和日汇总计逻辑获取次数，不宣称字节传输完成。旧项目日指标保留为历史权威，不补造旧用户／版本下载记录。URL 本身不授予权限；每次 GET 都需有效 Bearer，并在打开对象后重查授权和发布指针。
 
-两个 POST 共用用户与项目范围内的幂等键。重试只返回原来获取的发布版，不重新计数；当前取件规则仅允许仍可访问的当前发布版，因此新版替代、撤回或权限变化使原版不可取时，返回 409 `conflict`，不发取件链接。刷新后用新键明确发起新获取；没有历史获取且发布版不可访问时仍为 404。
+幂等键按用户与项目范围生效。重试只返回原来获取的发布版，不重新计数；当前取件规则仅允许仍可访问的当前发布版，因此新版替代、撤回或权限变化使原版不可取时，返回 409 `conflict`，不发取件链接。刷新后用新键明确发起新获取；没有历史获取且发布版不可访问时仍为 404。
 
 用户日统计记录所有授权逻辑获取；公开下载指标只统计公开项目的非作者普通玩家获取，作者、reviewer／owner 和私有访问不贡献公开指标。
 
@@ -108,15 +107,12 @@
 
 `POST /api/v1/recommendations/changes` 接受作者客户端计算的版本／清单哈希及 changedEntries、totalEntries；服务端对照两份不可变条目目录验证，元数据修改不贡献内容变化。此提示不是通用 diff 服务。
 
-可执行示例（设置 `BASE`、`TOKEN`、`PROJECT_ID`，需 `curl` 和 `jq`）：
+可执行示例（设置 `BASE`，需 `curl` 和 `jq`）：
 
 ```sh
 curl -fsS -G "$BASE/api/v1/projects" --data-urlencode 'limit=10' > /tmp/workshop-page.json
 CURSOR=$(jq -r '.nextCursor // empty' /tmp/workshop-page.json)
 [ -z "$CURSOR" ] || curl -fsS -G "$BASE/api/v1/projects" --data-urlencode 'limit=10' --data-urlencode "cursor=$CURSOR"
-curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(cat /proc/sys/kernel/random/uuid)" "$BASE/api/v1/projects/$PROJECT_ID/downloads" > /tmp/workshop-downloads.json
-URL=$(jq -r '.files[0].url // empty' /tmp/workshop-downloads.json)
-[ -z "$URL" ] || curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE$URL" -o workshop-download
 ```
 
 ## 当前用户与互动
@@ -135,18 +131,16 @@ URL=$(jq -r '.files[0].url // empty' /tmp/workshop-downloads.json)
 | GET `/state` | `ids` 为逗号分隔项目 ID，最多 50 个；仅返回可公开访问的项目，含本人互动状态和同次读取的项目总数 `counts.likes`、`counts.subscriptions`（旧版响应可能没有 `counts`），不返回评分或体验文字。`subscribed` 为当前订阅状态，已归档项目返回 `archivedAt`；`recommendationEligible` 为 `!archivedAt && !isAuthor && (isStaff || subscribed)`；`recommendation` 为本人对当前发布版的 `{projectVersionId,comment,expiresAt?}` 或 `null`，取消订阅后仍返回已有记录供撤回。不会返回他人的推荐草稿。 |
 | PUT、DELETE `/likes/:id` | 添加或取消点赞，204。 |
 | PUT、DELETE `/subscriptions/:id` | 添加或取消当前订阅，204；重复操作幂等。普通玩家订阅未归档的他人作品后获得推荐写入资格，取消订阅立即撤销新增／编辑资格，但不删除已有推荐；本人仍可撤回。 |
-| GET `/experience-notes/:id` | 本人版本体验备忘，见 `experienceNotesResponseSchema`；返回当前发布版本（未记录时 `note: null`）、本人已记备忘的历史版本及独立的 `unversionedNote`。 |
+| GET `/experience-notes/:id` | 本人版本体验备忘，见 `experienceNotesResponseSchema`；返回当前发布版本（未记录时 `note: null`）及本人已记备忘的历史版本。 |
 | PUT `/experience-notes/:id/versions/:versionId` | JSON `experienceNoteInputSchema`：`rating` 为 1–5 整数，`comment` 可选、最多 2000 字符。明确保存该版本，成功 204；无效 JSON 或输入 400。省略 `comment` 保留原文字，显式空串清空。支持下述可选写入条件。 |
 | DELETE `/experience-notes/:id/versions/:versionId` | 仅删除本人该项目、该版本的备忘，成功 204；支持下述可选 JSON 写入条件，不可访问时 404。 |
-| DELETE `/experience-notes/:id/unversioned` | 删除本人未标版本的旧备忘，成功 204；无记录或不可访问时 404。没有新增、修改或归档到某版本的写接口。 |
 
 ### 个人版本体验备忘
 
 - 只有当前登录者能读取、修改或删除自己的记录；作者、管理员及其他用户不会因此获得读取权限。匿名访问 401，所有备忘响应和写入均 `no-store`。公开详情、列表、计数与推荐没有评分或体验文字投影。
 - 项目必须仍为公开、未删除且有已发布版本。新记录只能写当前发布版本；历史版本只能维护本人已经存在的备忘，不枚举其他历史或草稿版本。缺少版本、版本不存在、跨项目版本或未获准版本均不创建记录；不自动采用“最新版”。历史备忘删除后不能凭旧版本 ID 重新创建。
-- 版本备忘的 PUT 可附 `expectedNote`，DELETE 可发送 JSON `{ expectedNote }`。值是本人上次读到的完整 `note`（`rating`、`comment`、`createdAt`、`updatedAt`）；`null` 表示该版原无记录，省略则沿用无条件写入的旧客户端行为。条件与写入在同一次数据库操作中比较，不匹配返回 412 `precondition_failed`，不变更记录，也不在错误中附带备忘。版本不再可访问时仍为 404；删除原本就不存在的记录时也为 404。界面可读取最新值并保留本地草稿供用户处理，不自动重试写入。未标版本的旧备忘没有修改接口，不使用此条件。
+- 版本备忘的 PUT 可附 `expectedNote`，DELETE 可发送 JSON `{ expectedNote }`。值是本人上次读到的完整 `note`（`rating`、`comment`、`createdAt`、`updatedAt`）；`null` 表示该版原无记录，省略则沿用无条件写入的旧客户端行为。条件与写入在同一次数据库操作中比较，不匹配返回 412 `precondition_failed`，不变更记录，也不在错误中附带备忘。版本不再可访问时仍为 404；删除原本就不存在的记录时也为 404。界面可读取最新值并保留本地草稿供用户处理，不自动重试写入。
 - `project_experience_notes` 以 `(user_id, project_version_id)` 唯一，以同项目的 `(project_id, project_version_id)` 外键约束版本归属。发布新版本不会复制、覆盖或迁移旧体验；界面默认显示当前版本，使用“查看版本备忘”切回自己的历史记录。
-- 旧 `project_ratings` 没有可靠版本证据，离线转换原样保留评分、文字及时间到 `project_unversioned_notes`，不推断当前或历史版本，也不转成推荐。界面单独显示“未标版本的旧备忘”，仅本人可读、可删除，不能修改或隐式回填为本版评分。
 
 ## 作者写入和并发
 
@@ -240,14 +234,14 @@ staging 可单独获准重建不授权清理 legacy、production、备份或用�
 | 父对象／资源 | 引用与目标删除责任 | 保留及前提 |
 | --- | --- | --- |
 | 用户 | `projects.author_id`、`collections.author_id`、`project_versions.created_by`、`audit_events.actor_id` 等证据 `ON DELETE RESTRICT`；`sessions` 等纯附属 `ON DELETE CASCADE`；`site_settings.updated_by` `ON DELETE SET NULL` | 作者归属、合集归属、修订创建者、审计和人工决定默认保留，不能删除用户时抹掉证据；隐私／法定义务另行决定 |
-| 用户的其他引用 | `submissions.submitted_by`／`withdrawn_by` 默认 `NO ACTION`；`manual_reviews.reviewer_id`、`recommendations.curator_id`、`download_daily_stats.user_id` `ON DELETE RESTRICT`；`oauth_flows.user_id` `ON DELETE SET NULL`；likes、experience notes、unversioned notes、subscriptions `ON DELETE CASCADE` | 删除用户必须逐项处理阻断关系并保全证据；OAuth 准入证据及互动删除影响须另审 |
+| 用户的其他引用 | `submissions.submitted_by`／`withdrawn_by` 默认 `NO ACTION`；`manual_reviews.reviewer_id`、`recommendations.curator_id`、`download_daily_stats.user_id` `ON DELETE RESTRICT`；`oauth_flows.user_id` `ON DELETE SET NULL`；likes、experience notes、subscriptions `ON DELETE CASCADE` | 删除用户必须逐项处理阻断关系并保全证据；OAuth 准入证据及互动删除影响须另审 |
 | 合集与成员关系 | `collections` 软删除设置 `deleted_at` 并清空关联；`collection_projects` 对 `collections` 与 `projects` 均为 `ON DELETE CASCADE` | 硬删除合集或项目会级联清理 `collection_projects`；公开视图只统计未软删合集中仍公开已发布的项目 |
-| 项目纯派生／互动 | `project_likes`、`project_experience_notes`、`project_unversioned_notes`、`project_subscriptions`、`project_metrics_daily`、`project_search_tags`、`collection_projects` `ON DELETE CASCADE`；FTS 搜索索引由触发器维护 | 可级联不等于已批准硬删除；清理后复核触发器维护的搜索索引与聚合 |
+| 项目纯派生／互动 | `project_likes`、`project_experience_notes`、`project_subscriptions`、`project_metrics_daily`、`project_search_tags`、`collection_projects` `ON DELETE CASCADE`；FTS 搜索索引由触发器维护 | 可级联不等于已批准硬删除；清理后复核触发器维护的搜索索引与聚合 |
 | 项目 | `project_versions`、`submissions`、`assets`、下载、推荐、change signals 等业务记录 `ON DELETE RESTRICT`；纯关系允许 `CASCADE` | 软删除不等于硬删除；先明确恢复期和证据处理，清查全部依赖并人工批准 |
-| 公开图片副本表与撤回门禁 | `public_cover_replicas`、`public_gallery_replicas`、`public_banner_replicas` 记录公开 R2 副本状态；对应触发器（`public_cover_replica_guard`、`public_gallery_replica_*_guard`、`public_banner_replica_*_guard`）在副本未撤回删除前阻断项目可见性／软删除／发布指针变更、画廊资产变更／删除与 `site_settings` `discover_banner` 变更／删除 | 必须先确认公开 R2 副本已删除并移除副本行，才允许变更或回收底层项目、资产或横幅记录；`reserving` 等状态未决时保持阻断 |
+| 公开图片副本表与撤回门禁 | `public_cover_replicas`、`public_gallery_replicas` 记录公开 R2 副本状态；对应触发器（`public_cover_replica_guard`、`public_gallery_replica_*_guard`）在副本未撤回删除前阻断项目可见性／软删除／发布指针变更与画廊资产变更／删除 | 必须先确认公开 R2 副本已删除并移除副本行，才允许变更或回收底层项目或资产记录；`reserving` 等状态未决时保持阻断 |
 | 版本 | 项目 working/published 指针是同项目、延迟检查的引用；投稿 version/base、assets、project_experience_notes 和其他业务证据 RESTRICT | 当前工作／发布版本、审核中的冻结版本及基线禁止直接回收；历史版本须先决定保留与可恢复策略 |
 | 投稿 | automated_reviews、manual_reviews 是审核证据，RESTRICT | 不能靠父项目删除级联抹除审核结论和人工决定；先完成独立证据政策 |
-| 资产与 R2 key | assets 是关联权威，版本可共享同一对象；站点 banner、报告及客户端分发等各自 key 也须纳入完整引用清单 | 不以某版本或前缀无引用断言对象孤儿；失败上传和替换旧图先只读列候选 |
+| 资产与 R2 key | assets 是关联权威，版本可共享同一对象；报告及客户端分发等各自 key 也须纳入完整引用清单 | 不以某版本或前缀无引用断言对象孤儿；失败上传和替换旧图先只读列候选 |
 | 自动报告 | checked_at、report_r2_key、report_hash、report_cleaned_at；共享 key 的所有引用均须检查 | 期限及仍待人工审核是否豁免待定；结构化结论和 hash 保留，禁止先删仍依赖原文的报告 |
 | recommendation_batches、project_change_signals | 批次可能正在展示或用于机会衰减，change signals 参与内容变化评分 | 先确定算法完整历史窗口及审计要求后定期限；已移除的曝光／点击 signals 不恢复 |
 | sessions、OAuth flows | session 关联用户；flow 的状态、有效期和兑换是安全边界 | 过期／撤销后仍须确定安全追溯与秘密最小化期限，分别审批，不记录 secret、授权码或令牌 |
@@ -262,8 +256,7 @@ D1 与 R2 不跨服务原子：单次 SELECT 无引用不防止删除瞬间重�
 
 | 方法和路径 | 输入及结果 |
 | --- | --- |
-| POST `/api/v1/site/banner` | owner，流式读取 PNG/JPEG/WebP 原始字节，最多 2 MiB、尺寸最多 4096×4096；201（`private, no-store`）返回 banner。空或格式与类型不匹配的图片 400，字节或尺寸超限 413，MIME 不支持 415，横幅状态并发变更或公开横幅副本撤回未完成返回 409 `conflict`。 |
-| PUT `/api/v1/site` | reviewer 或 owner；`adminSiteUpdateSchema`，至少提供 banner 或 siteContent，返回站点设置；无效 400。 |
+| PUT `/api/v1/site` | reviewer 或 owner；`adminSiteUpdateSchema`，提供 `siteContent`，返回站点设置；无效 400。 |
 | GET `/api/v1/companion-scripts/:scriptId` | 公开读取当前伴随脚本版本，不存在 404。 |
 | GET `/api/v1/companion-scripts/:scriptId/versions/:version` | 公开读取指定版本，不存在 404。 |
 | PUT `/api/v1/companion-scripts/:scriptId/versions/:version` | owner；`companionVersionInputSchema`，创建 201、相同注册 200，不可变版本冲突 409；参数或输入无效 400。 |
@@ -276,10 +269,9 @@ D1 与 R2 不跨服务原子：单次 SELECT 无引用不防止删除瞬间重�
 | GET `/api/v1/client/compatibility` | 公开，同上 channel、可选 `version` 与构建令牌 `token`；仅当版本与当前频道 `buildTokenHash` 同时匹配时返回 `compatible: true`，否则返回相应 `reason`（`version_required`、`version_mismatch`、`client_unverified`），响应不回显令牌或其哈希；频道不存在时返回 200 且 `channel_unavailable`，无效频道 404。已配置频道的成功响应缓存 5 秒，不可用和错误响应 `no-store`。 |
 | GET `/client/stable/index.js`、`/client/staging/index.js` | 公开频道入口；`no-store`，CORS `*`；对象不存在 404。 |
 | GET `/client/checker/v/:revision/:file` | 公开版本化 checker 文件，revision 为 8–64 位小写十六进制；file 仅允许 `browser-checker.js`、`upload-checker.mjs`、`review-checker.mjs`、`manifest.json`、`NOTICES.txt`。默认一年 immutable，支持 ETag 和 `If-None-Match` 304，CORS `*`；TTL 可配置，设为 0 或非法值时 no-store。 |
-| GET `/test-dist/CreativeWorkshop/index.js` | 旧地址兼容脚本，导入 stable 入口；`public, max-age=0, must-revalidate`，CORS `*`。 |
 | GET `/assets/*` | ASSETS 绑定提供的前端静态文件，成功为一年 immutable；未配置或不存在 404。 |
-| GET `/api/v1/public-assets/*` | 仅当前公开发布的 cover/gallery 或当前注册 banner；成功默认最多 60 秒，`stale-if-error=0`，CORS `*`；TTL 可配置，设为 0 或非法值时 no-store。权限不满足或对象缺失 404。 |
-| GET `/api/v1/assets/*` | 公开图片也可读取；私有 cover 对作者、owner 及符合待审条件的 reviewer/owner 可见，私有 gallery 对作者或 owner 可见；当前 banner 可见。成功 `private, no-store`、`Vary: Authorization`，无权或不存在 404。 |
+| GET `/api/v1/public-assets/*` | 仅当前公开发布的 cover/gallery；成功默认最多 60 秒，`stale-if-error=0`，CORS `*`；TTL 可配置，设为 0 或非法值时 no-store。权限不满足或对象缺失 404。 |
+| GET `/api/v1/assets/*` | 公开图片也可读取；私有 cover 对作者、owner 及符合待审条件的 reviewer/owner 可见，私有 gallery 对作者或 owner 可见。成功 `private, no-store`、`Vary: Authorization`，无权或不存在 404。 |
 | GET `/`、`/index.html` | `wrangler.jsonc` `run_worker_first` 显式包含 `"/"` 与 `"/index.html"`；Worker 从 `ASSETS` 获取 HTML 并在配置有效 HTTPS `PUBLIC_ASSETS_BASE_URL` 时将该源追加进 CSP `img-src`。维护屏障关闭时网关仍作为纯读返回首页 HTML，前端根据首页 API 的 `503 maintenance` 显示维护提示。 |
 
 打开嵌入页面与本地安装门禁分离，见 [SillyTavern 宿主协议](host-protocol.md)。服务端 `/projects/:id/acquisitions` 独立校验当前频道、版本及构建令牌，不兼容或未通过客户端构建校验时拒绝且不记获取次数。

@@ -9,8 +9,7 @@ import { fileURLToPath } from "node:url";
 const ALLOWED_PRIVATE_BUCKETS = new Set(["workshop-client-staging", "workshop-client-prod"]);
 const BUCKET = "workshop-client-staging";
 const PUBLIC_FORMAT = "workshop-public-image-plan-v1";
-const PUBLIC_KEY =
-  /^covers\/(?:(gallery|banner)\/)?[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+const PUBLIC_KEY = /^covers\/(?:(gallery)\/)?[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const UPLOAD_MIME = new Set(["image/png", "image/jpeg", "image/webp"]);
 const COVER_MIME = new Set([...UPLOAD_MIME, "image/gif", "image/avif"]);
 const PUBLIC_CACHE = "public, max-age=0, must-revalidate";

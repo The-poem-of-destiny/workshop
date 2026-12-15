@@ -105,7 +105,6 @@ beforeEach(async () => {
     DELETE FROM project_likes;
     DELETE FROM project_subscriptions;
     DELETE FROM project_experience_notes;
-    DELETE FROM project_unversioned_notes;
     DELETE FROM submissions;
     UPDATE projects SET working_version_id = NULL, published_version_id = NULL, published_cover_asset_id = NULL;
     DELETE FROM assets;

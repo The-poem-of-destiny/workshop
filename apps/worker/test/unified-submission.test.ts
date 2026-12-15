@@ -257,7 +257,7 @@ beforeEach(async () => {
   await bindings.DB.exec(`
     DELETE FROM audit_events; DELETE FROM manual_reviews; DELETE FROM automated_reviews;
     DELETE FROM project_likes; DELETE FROM project_subscriptions;
-    DELETE FROM project_experience_notes; DELETE FROM project_unversioned_notes;
+    DELETE FROM project_experience_notes;
     DELETE FROM submissions; DELETE FROM assets; DELETE FROM project_versions;
     DELETE FROM projects; DELETE FROM sessions; DELETE FROM users;
   `);

@@ -56,17 +56,7 @@ beforeEach(async () => {
 
 describe("admin writes", () => {
   it("allows reviewer and owner site updates while blocking members and recording audit events", async () => {
-    const body = {
-      banner: {
-        imageUrl: "https://cdn/banner.webp",
-        positionX: 40,
-        positionY: 50,
-        zoom: 1.2,
-        mobilePositionX: 40,
-        mobilePositionY: 50,
-        mobileZoom: 1,
-      },
-    };
+    const body = { siteContent: { announcement: "站长公告" } };
     expect((await request("/api/v1/site", "member-token", { method: "PUT", body: JSON.stringify(body) })).status).toBe(
       403,
     );
@@ -88,60 +78,14 @@ describe("admin writes", () => {
     expect(events.items.some((item) => item.action === "site.update")).toBe(true);
   });
 
-  it("persists banner and serves it publicly", async () => {
-    const banner = {
-      imageUrl: null,
-      positionX: 20,
-      positionY: 30,
-      zoom: 1,
-      mobilePositionX: 25,
-      mobilePositionY: 35,
-      mobileZoom: 1.5,
-    };
+  it("persists site content and serves it publicly", async () => {
+    const siteContent = { announcement: "公开公告" };
     expect(
-      (await request("/api/v1/site", "owner-token", { method: "PUT", body: JSON.stringify({ banner }) })).status,
+      (await request("/api/v1/site", "owner-token", { method: "PUT", body: JSON.stringify({ siteContent }) })).status,
     ).toBe(200);
     await expect(
       (await SELF.fetch(new URL("/api/v1/site", "https://workshop.test").toString(), undefined)).json(),
-    ).resolves.toMatchObject({ banner });
-  });
-
-  it("uploads a banner and registers its public URL", async () => {
-    const png = Uint8Array.from(
-      atob(
-        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEElEQVR4nGP8ywACLGCSAQANEQED1LYyQAAAAABJRU5ErkJggg==",
-      ),
-      (value) => value.charCodeAt(0),
-    );
-    const uploaded = await request("/api/v1/site/banner", "reviewer-token", {
-      method: "POST",
-      body: png,
-      headers: { "content-type": "image/png" },
-    });
-    expect(uploaded.status).toBe(403);
-    const owner = await request("/api/v1/site/banner", "owner-token", {
-      method: "POST",
-      body: png,
-      headers: { "content-type": "image/png" },
-    });
-    expect(owner.status).toBe(201);
-    const body = (await owner.json()) as { banner: { imageUrl: string } };
-    expect(body.banner.imageUrl).toMatch(/^\/api\/v1\/public-assets\/banners\/[a-f0-9]{64}\.png$/);
-    const asset = await SELF.fetch(new URL(body.banner.imageUrl, "https://workshop.test").toString(), undefined);
-    expect(asset.status).toBe(200);
-    expect(asset.headers.get("content-type")).toContain("image/png");
-    const mismatched = await request("/api/v1/site/banner", "owner-token", {
-      method: "POST",
-      body: png,
-      headers: { "content-type": "image/jpeg" },
-    });
-    expect(mismatched.status).toBe(400);
-    const oversized = await request("/api/v1/site/banner", "owner-token", {
-      method: "POST",
-      body: new Uint8Array(2 * 1024 * 1024 + 1),
-      headers: { "content-type": "image/png" },
-    });
-    expect(oversized.status).toBe(413);
+    ).resolves.toMatchObject({ siteContent });
   });
 
   it("returns structured taxonomy in reviewer project lists without exposing author permissions", async () => {

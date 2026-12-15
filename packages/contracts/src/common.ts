@@ -261,7 +261,6 @@ export const experienceNoteVersionSchema = z.object({
 export const experienceNotesResponseSchema = z.object({
   projectId: z.string().min(1),
   versions: z.array(experienceNoteVersionSchema),
-  unversionedNote: experienceNoteSchema.nullable(),
 });
 
 export type ExperienceNoteInput = z.infer<typeof experienceNoteInputSchema>;
@@ -270,23 +269,10 @@ export type ExperienceNoteVersion = z.infer<typeof experienceNoteVersionSchema>;
 export type ExperienceNotesResponse = z.infer<typeof experienceNotesResponseSchema>;
 
 // ---------------------------------------------------------------------------
-// Site settings & banner
+// Site settings
 // ---------------------------------------------------------------------------
 
-export const bannerSchema = z.object({
-  imageUrl: z.string().nullable(),
-  positionX: z.number(),
-  positionY: z.number(),
-  zoom: z.number(),
-  mobilePositionX: z.number(),
-  mobilePositionY: z.number(),
-  mobileZoom: z.number(),
-});
-
-export type Banner = z.infer<typeof bannerSchema>;
-
 export const siteSettingsSchema = z.object({
-  banner: bannerSchema.nullable(),
   siteContent: jsonValueSchema,
 });
 

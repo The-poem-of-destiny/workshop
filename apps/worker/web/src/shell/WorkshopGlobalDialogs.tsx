@@ -125,7 +125,6 @@ export function WorkshopGlobalDialogs({
           scan={context?.installationScan ?? null}
           bridge={bridge}
           installBlock={installBlock}
-          primary={context?.worldbooks?.primary ?? null}
           worldbooks={context?.worldbooks ?? null}
           characterName={context?.characterName ?? null}
           onCompleted={completeInstall}

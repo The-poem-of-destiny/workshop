@@ -385,7 +385,7 @@ export async function countRecentMetadataMutations(
     .prepare(`
       SELECT
         (SELECT COUNT(*) FROM audit_events WHERE target_id = ? AND actor_id = ?
-          AND action IN ('project.patch', 'project.published_metadata.patch', 'project.published_cover.put') AND created_at > ?)
+          AND action = 'project.patch' AND created_at > ?)
         + (SELECT COUNT(*) FROM project_versions WHERE project_id = ? AND created_by = ? AND created_at > ?) AS total
     `)
     .bind(projectId, userId, cutoffIso, projectId, userId, cutoffIso)

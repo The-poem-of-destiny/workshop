@@ -163,7 +163,7 @@ function publicPath(pathname: string): PublicOperation | undefined {
   } else if (pathname.startsWith("/api/v1/authors/")) {
     const author = /^\/api\/v1\/authors\/([^/]+)$/.exec(pathname);
     if (author) return { kind: "author", encodedId: author[1]! };
-  } else if (/^\/api\/v1\/public-assets\/(?:covers|gallery|banners)\/.+/.test(pathname)) {
+  } else if (/^\/api\/v1\/public-assets\/(?:covers|gallery)\/.+/.test(pathname)) {
     return { kind: "image", key: pathname.slice("/api/v1/public-assets/".length) };
   } else if (pathname.startsWith("/client/checker/")) {
     const asset = versionedCheckerAsset(pathname);

@@ -149,8 +149,7 @@ export type IdentityMeOperation =
       projectVersionId: string;
       input: ExperienceNoteInput | null | "invalid_json" | "invalid_note";
       expectedDeleteNote?: ExperienceNote | null;
-    }
-  | { kind: "delete_unversioned_note"; projectId: string };
+    };
 
 export async function identitySession(env: DataEnv, token: string) {
   const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET);
@@ -268,10 +267,6 @@ export async function identityMe(env: DataEnv, token: string, operation: Identit
             operation.expectedDeleteNote,
           );
       return saved === "saved" ? { ok: true as const, data: null } : { ok: false as const, error: saved };
-    }
-    case "delete_unversioned_note": {
-      const removed = await experienceNotes.deleteUnversionedNote(env.DB, session.userId, operation.projectId);
-      return removed ? { ok: true as const, data: null } : { ok: false as const, error: "not_found" as const };
     }
   }
 }

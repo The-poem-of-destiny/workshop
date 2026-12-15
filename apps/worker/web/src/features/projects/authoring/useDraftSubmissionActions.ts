@@ -27,7 +27,7 @@ interface DraftSubmissionOptions {
   assets: ReturnType<typeof useDraftAssetSelection>;
   check: ReturnType<typeof runLocalCheck>;
   uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
-  onCoverUploaded: (file: File, key: string, crop: CoverCrop, saved: boolean) => void;
+  onCoverUploaded: (file: File, key: string, crop: CoverCrop) => void;
   setHistoryNonce: Dispatch<SetStateAction<number>>;
   setSubmittedVersionId: Dispatch<SetStateAction<string | null>>;
   setConfirm: Dispatch<SetStateAction<null | { kind: "warn" | "block" | "missing" | "pass" }>>;
@@ -80,21 +80,13 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
     try {
       const result = await api.deleteProjectEntry(entry.project.id, workingVersionId, rowVersion, kind, key);
       if (!isCurrent()) return;
-      const estimate = result.authorTokenEstimate;
-      // If an older Worker omits the estimate, do not pair stale metadata with the successor's write lock.
-      if (kind !== "worldbook" || estimate !== undefined) {
-        if (estimate !== undefined) onWorldbookEstimate(estimate);
-        setRowVersion(result.rowVersion);
-        setWorkingVersionId(result.versionId);
-        onEntryDeleted(result.versionId);
-        assets.reset();
-      }
+      if (result.authorTokenEstimate !== undefined) onWorldbookEstimate(result.authorTokenEstimate);
+      setRowVersion(result.rowVersion);
+      setWorkingVersionId(result.versionId);
+      onEntryDeleted(result.versionId);
+      assets.reset();
       const refreshGeneration = assets.assetGeneration.current;
-      onNotice(
-        estimate === undefined && kind === "worldbook"
-          ? "条目已移除。请刷新项目后继续编辑。"
-          : "条目已从当前草稿移除；提交审核通过后生效。",
-      );
+      onNotice("条目已从当前草稿移除；提交审核通过后生效。");
       await onRefresh().catch((reason: unknown) => {
         if (refreshGeneration === assets.assetGeneration.current && session === getSessionGeneration()) {
           onError(`条目已移除，刷新失败：${formatUserError(reason)}`);
@@ -166,10 +158,10 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
       const result = await uploadCoverFile(entry.project.id, workingVersionId, rowVersion, pending.file, cover.crop);
       if (!isCurrent() || !cover.isCurrent()) return;
       setRowVersion((current) => Math.max(current, result.rowVersion));
-      // Older Workers accept the file alone. Keep the crop dirty until a metadata save confirms it.
-      onCoverUploaded(pending.file, result.r2Key, result.coverCrop ?? cover.crop, !!result.coverCrop);
+      if (!result.coverCrop) throw new Error("封面构图未返回，请重试。");
+      onCoverUploaded(pending.file, result.r2Key, result.coverCrop);
       cover.clear();
-      onNotice(result.coverCrop ? "封面和构图已保存。" : "封面已上传。请点「保存草稿资料」保存构图。");
+      onNotice("封面和构图已保存。");
     } catch (reason) {
       if (isCurrent()) onError(formatUserError(reason));
     } finally {

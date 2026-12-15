@@ -64,18 +64,13 @@ export class ContentService implements DurableObject {
   async fetch(request: Request): Promise<Response> {
     if (request.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405 });
     const url = new URL(request.url);
-    if (
-      url.pathname === "/validate-stream" ||
-      url.pathname === "/normalize-worldbook" ||
-      url.pathname === "/normalize-content"
-    ) {
+    if (url.pathname === "/validate-stream" || url.pathname === "/normalize-content") {
       const kind = url.searchParams.get("kind");
-      const normalize = url.pathname === "/normalize-worldbook" || url.pathname === "/normalize-content";
+      const normalize = url.pathname === "/normalize-content";
       if (
         (kind !== "worldbook" && kind !== "regex" && kind !== "start") ||
         !request.body ||
-        (url.pathname === "/normalize-worldbook" && kind !== "worldbook") ||
-        (url.pathname === "/normalize-content" && kind !== "worldbook" && kind !== "start")
+        (normalize && kind !== "worldbook" && kind !== "start")
       ) {
         return Response.json({ error: "bad_request" }, { status: 400 });
       }

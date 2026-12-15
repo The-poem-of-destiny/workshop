@@ -31,11 +31,9 @@ def create_current_snapshot(path, migrations=MIGRATIONS):
         db.executescript("""
             PRAGMA foreign_keys = OFF;
             DROP VIEW project_search_short_source;
-            ALTER TABLE site_settings DROP COLUMN banner_revision;
             DROP TABLE collection_projects;
             DROP TABLE collections;
             DROP TABLE project_experience_notes;
-            DROP TABLE project_unversioned_notes;
             DROP TABLE users;
             CREATE TABLE users (
                 id TEXT PRIMARY KEY,
@@ -199,10 +197,10 @@ class SourceReconciliationTest(unittest.TestCase):
         self.dump = "\n".join(db.iterdump()) + "\n"
         self.tables = {name: [] for name in (
             "users", "projects", "project_versions", "collections", "collection_projects", "project_likes", "project_subscriptions",
-            "project_experience_notes", "project_unversioned_notes", "project_metrics_daily", "site_settings", "audit_events", "recommendations", "assets")}
+            "project_experience_notes", "project_metrics_daily", "site_settings", "audit_events", "recommendations", "assets")}
         self.tables["users"] = [{"id": "u1", "username": "synthetic", "global_name": None, "avatar": None, "role": "member", "created_at": "t1", "updated_at": "t2"}]
         self.tables["projects"] = [{"id": "p1", "author_id": "u1", "working_version_id": REVISION, "published_version_id": REVISION, "visibility": "public", "published_at": "t1", "published_updated_at": "t1", "downloads_count": 0, "likes_count": 0, "subscriptions_count": 0, "created_at": "t1", "updated_at": "t2"}]
-        self.tables["project_unversioned_notes"] = [{"project_id": "p1", "user_id": "u1", "rating": 5,
+        self.tables["project_experience_notes"] = [{"project_id": "p1", "user_id": "u1", "project_version_id": REVISION, "rating": 5,
             "comment_text": "Original private note", "created_at": "t1", "updated_at": "t2"}]
         self.tables["project_versions"] = [{"id": REVISION, "project_id": "p1", "version_no": 1, "created_by": "u1", "created_at": "t1", "title": "Example", "description": "Description", "project_type": "角色", "included_types": "[]", "tags": "[]", "entry_index": taxonomy.stable({"schemaVersion": 1, "entries": []}), "worldbook_count": 0, "regex_count": 0, "manifest_hash": hashlib.sha256(b"").hexdigest(), "cover_position_x": 50, "cover_position_y": 50, "cover_zoom": 1}]
         self.tables["audit_events"] = [{"id": AUDIT_ID, "action": "legacy.admin_added", "target_type": "project", "target_id": "p1", "actor_id": "u1", "detail": '{"legacyActorId":"u1","legacyActorName":"synthetic","legacyDetail":"details","legacyTargetId":"p1","sourceTable":"admin_action_logs"}', "created_at": "t1"}]
@@ -435,19 +433,16 @@ class SourceReconciliationTest(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn({"kind": "source_difference", "check": "project_subscriptions"}, report["failures"])
 
-    def test_legacy_notes_keep_original_values_without_inventing_a_version(self):
+    def test_legacy_notes_map_to_published_version(self):
         dump = self.snapshot_dump().replace("('p1','u1',5,'Original private note'", "('draft','u1',5,'Original private note'")
         self.assertNotEqual(dump, self.snapshot_dump())
         data = self.run_transform(dump)
-        self.assertEqual(data["tables"]["project_experience_notes"], [])
-        self.assertEqual(data["tables"]["project_unversioned_notes"], self.tables["project_unversioned_notes"])
+        self.assertEqual(data["tables"]["project_experience_notes"], self.tables["project_experience_notes"])
         result, report = self.run_source(data, dump)
         self.assertEqual(result.returncode, 0, (result.stderr, report))
-        invented = copy.deepcopy(data)
-        invented["tables"]["project_experience_notes"] = [{"project_id": "p1", "user_id": "u1",
-            "project_version_id": invented["tables"]["projects"][0]["published_version_id"],
-            "rating": 5, "comment_text": "Original private note", "created_at": "t1", "updated_at": "t2"}]
-        result, report = self.run_source(invented, dump)
+        tampered = copy.deepcopy(data)
+        tampered["tables"]["project_experience_notes"][0]["project_version_id"] = "wrong-version"
+        result, report = self.run_source(tampered, dump)
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn({"kind": "source_difference", "check": "project_experience_notes"}, report["failures"])
 
@@ -479,7 +474,7 @@ class SourceReconciliationTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, (result.stderr, report))
         self.assertTrue(report["ok"])
         for table, field in (("audit_events", "action"),
-                             ("project_unversioned_notes", "comment_text")):
+                             ("project_experience_notes", "comment_text")):
             for mutation in ("missing", "altered"):
                 with self.subTest(table=table, mutation=mutation):
                     data = copy.deepcopy(self.data)
@@ -593,8 +588,7 @@ class CurrentTaxonomySnapshotTest(unittest.TestCase):
         self.assertEqual(report["tables"]["submissions"]["rows"], 2)
         self.assertEqual(report["tables"]["download_daily_stats"]["rows"], 1)
         self.assertEqual(report["tables"]["recommendation_batch_eligibility"]["rows"], 1)
-        self.assertEqual(report["tables"]["project_unversioned_notes"]["rows"], 1)
-        self.assertEqual(report["tables"]["project_experience_notes"]["rows"], 0)
+        self.assertEqual(report["tables"]["project_experience_notes"]["rows"], 1)
         self.assertEqual(self.source.read_bytes(), original)
         with sqlite3.connect(candidate / "expected.sqlite") as db:
             self.assertEqual(db.execute("SELECT working_version_id,published_version_id,published_cover_asset_id,"
@@ -610,19 +604,16 @@ class CurrentTaxonomySnapshotTest(unittest.TestCase):
             self.assertEqual(db.execute("SELECT p.id FROM project_search s JOIN projects p ON p.rowid=s.rowid "
                                         "WHERE project_search MATCH '1011'").fetchall(), [("p",)])
             self.assertFalse(set(taxonomy.columns(db, "project_versions")) & taxonomy.OBSOLETE)
-            self.assertEqual(db.execute("SELECT * FROM project_unversioned_notes").fetchone(),
-                             ("p", "reviewer", 4, "Preserved comment", "2026-01-02", "2026-01-03"))
-            self.assertEqual(db.execute("SELECT count(*) FROM project_experience_notes").fetchone()[0], 0)
-            self.assertEqual(db.execute("SELECT value,banner_revision FROM site_settings WHERE key='synthetic-setting'").fetchone(),
-                             ("unchanged value", None))
+            self.assertEqual(db.execute("SELECT project_id,user_id,project_version_id,rating,comment_text,created_at,updated_at FROM project_experience_notes").fetchone(),
+                             ("p", "reviewer", "vp", 4, "Preserved comment", "2026-01-02", "2026-01-03"))
+            self.assertEqual(db.execute("SELECT value FROM site_settings WHERE key='synthetic-setting'").fetchone(),
+                             ("unchanged value",))
 
     def test_public_images_only_publish_verified_selected_snapshot_objects(self):
         backup = self.directory / "backup"
         bucket = "workshop-client-snapshot"
         target = "isolated-covers-synthetic"
         account = "0" * 32
-        origin = "https://worker.example.invalid"
-        banner_url = origin + "/api/v1/public-assets/banners/hero.png"
         cover = b"explicit cover bytes"
         gallery = b"gallery slot bytes"
         gallery_sha = hashlib.sha256(gallery).hexdigest()
@@ -639,18 +630,14 @@ class CurrentTaxonomySnapshotTest(unittest.TestCase):
 
         mirror("covers/existing/source.webp", cover, "image/webp")
         mirror(gallery_key, gallery, "application/octet-stream")  # Gallery uses the D1 asset MIME.
-        mirror("banners/hero.png", b"banner bytes", "image/png")
         mirror("projects/existing/source-worldbook.json", b"synthetic worldbook reference only", "application/json")
         with sqlite3.connect(self.source) as db:
-            db.execute("ALTER TABLE site_settings ADD COLUMN banner_revision TEXT")
             db.execute("UPDATE assets SET sha256=?, bytes=? WHERE id='cover'", (objects[0]["sha256"], len(cover)))
             db.execute("UPDATE assets SET r2_key=?, sha256=?, bytes=? WHERE id='gallery'", (gallery_key, gallery_sha, len(gallery)))
-            db.execute("INSERT INTO site_settings (key,value,banner_revision) VALUES ('discover_banner',?,'old-revision')",
-                       (json.dumps({"imageUrl": banner_url}),))
             # Unselected covers are intentionally absent from this mirror.
             db.execute("INSERT INTO assets VALUES ('version-cover','p','vp','cover','covers/p/version.png',?,1,'image/png','t')",
                        ("d" * 64,))
-            manifest = hashlib.sha256(("cover:" + "d" * 64 + "\nworldbook:" + objects[3]["sha256"]).encode()).hexdigest()
+            manifest = hashlib.sha256(("cover:" + "d" * 64 + "\nworldbook:" + objects[2]["sha256"]).encode()).hexdigest()
             db.execute("UPDATE project_versions SET manifest_hash=? WHERE id='vp'", (manifest,))
             db.execute("INSERT INTO assets VALUES ('draft-cover','p','vw','cover','covers/p/draft.png',?,1,'image/png','t')",
                        ("e" * 64,))
@@ -660,7 +647,6 @@ class CurrentTaxonomySnapshotTest(unittest.TestCase):
                 INSERT INTO public_cover_replicas VALUES ('p','covers/old-cover','ready','old-etag');
                 INSERT INTO public_gallery_replicas VALUES ('p','gallery_1','gallery','covers/gallery/old','ready','old-etag');
             """)
-            db.execute("INSERT INTO public_banner_replicas VALUES (1,?,'covers/banner/old','ready','old-etag')", (banner_url,))
         original = self.source.read_bytes()
         self.review_path.unlink()
         taxonomy.prepare_review(self.source, "current", self.review_path)
@@ -734,7 +720,7 @@ sys.stderr.write(status + (json.dumps(meta) if '%{header_json}' in options['writ
             self.assertIs(outcome["ok"], succeeds)
             return outcome
 
-        prepare_args = ("--source-private-bucket", bucket, "--source-origin", origin,
+        prepare_args = ("--source-private-bucket", bucket,
                         "--target-public-bucket", target, "--target-account-id", account)
         backup_manifest = backup / "manifest.json"
         mirror_manifest = {"databases": [{"name": "current-synthetic", "sha256": "f" * 64}],
@@ -745,19 +731,19 @@ sys.stderr.write(status + (json.dumps(meta) if '%{header_json}' in options['writ
         self.assertFalse(plan_path.exists())
         mirror_manifest["databases"][0]["sha256"] = hashlib.sha256(original).hexdigest()
         backup_manifest.write_text(taxonomy.stable(mirror_manifest), encoding="utf-8")
-        self.assertEqual(images("prepare", *prepare_args)["objects"], 3)
+        self.assertEqual(images("prepare", *prepare_args)["objects"], 2)
         self.assertFalse(state.exists())
         plan = taxonomy.read_review(plan_path)
         selected = {obj["kind"]: obj for obj in plan["objects"]}
         self.assertEqual({kind: obj["sourceKey"] for kind, obj in selected.items()},
-                         {"cover": "covers/existing/source.webp", "gallery": gallery_key, "banner": "banners/hero.png"})
-        for kind, namespace in (("cover", "covers/"), ("gallery", "covers/gallery/"), ("banner", "covers/banner/")):
+                         {"cover": "covers/existing/source.webp", "gallery": gallery_key})
+        for kind, namespace in (("cover", "covers/"), ("gallery", "covers/gallery/")):
             self.assertRegex(selected[kind]["targetKey"], "^" + namespace + public_images.UUID4 + "$")
         confirmed = ("--confirm-public-target",)
         output = (*confirmed, "--output", str(ready))
         images("finalize", *output, succeeds=False)
         self.assertFalse(ready.exists())
-        self.assertEqual(images("upload", *confirmed)["uploaded"], 3)
+        self.assertEqual(images("upload", *confirmed)["uploaded"], 2)
         self.assertEqual(images("upload", *confirmed)["uploaded"], 0)
         remote = json.loads(state.read_text())
         self.assertEqual(set(remote), {obj["targetKey"] for obj in selected.values()})
@@ -780,28 +766,14 @@ sys.stderr.write(status + (json.dumps(meta) if '%{header_json}' in options['writ
             self.assertEqual(db.execute("SELECT * FROM public_cover_replicas").fetchall(), [("p", *generation("cover"))])
             self.assertEqual(db.execute("SELECT * FROM public_gallery_replicas").fetchall(),
                              [("p", "gallery_1", "gallery", *generation("gallery"))])
-            self.assertEqual(db.execute("SELECT * FROM public_banner_replicas").fetchall(),
-                             [(1, banner_url, *generation("banner"))])
-            self.assertEqual(db.execute("SELECT json_extract(value,'$.imageUrl'),banner_revision FROM site_settings "
-                                        "WHERE key='discover_banner'").fetchone(), (banner_url, "old-revision"))
             self.assertEqual(db.execute("SELECT r2_key FROM assets WHERE id='worldbook'").fetchone(),
                              ("projects/existing/source-worldbook.json",))
         self.assertEqual(self.source.read_bytes(), original)
         self.assertEqual(base.read_bytes(), base_bytes)
 
-    def test_banner_replication_never_treats_cross_origin_or_ambiguous_paths_as_local(self):
-        origin = "https://worker.example.invalid"
-        route = "/api/v1/public-assets/banners/hero.png"
-        for url in (route, origin + route, "/api/v1/assets/banners/hero.png"):
-            self.assertEqual(public_images.banner_key(url, origin), "banners/hero.png")
-        for url in ("https://offsite.example.invalid" + route, "https://worker.example.invalid@offsite.example.invalid" + route,
-                    "//worker.example.invalid" + route, origin + "/ignored/.." + route, route + "?v=1", route + "#x"):
-            with self.subTest(url=url):
-                self.assertIsNone(public_images.banner_key(url, origin))
-
-    def test_versioned_and_retained_notes_survive_an_already_current_snapshot(self):
+    def test_versioned_notes_survive_an_already_current_snapshot(self):
         with sqlite3.connect(self.source) as db:
-            db.execute("ALTER TABLE project_ratings RENAME TO project_unversioned_notes")
+            db.execute("DROP TABLE project_ratings")
             db.executescript("""CREATE TABLE project_experience_notes (
                 project_id TEXT NOT NULL,user_id TEXT NOT NULL,project_version_id TEXT NOT NULL,
                 rating INTEGER NOT NULL,comment_text TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,
@@ -815,15 +787,17 @@ sys.stderr.write(status + (json.dumps(meta) if '%{header_json}' in options['writ
         with sqlite3.connect(candidate / "expected.sqlite") as db:
             self.assertEqual(db.execute("SELECT project_version_id,rating,comment_text FROM project_experience_notes").fetchall(),
                              [("vp", 2, "Version evidence")])
-            self.assertEqual(db.execute("SELECT comment_text FROM project_unversioned_notes").fetchall(), [("Preserved comment",)])
 
-    def test_mixed_legacy_and_retained_note_sources_fail_closed(self):
+    def test_mixed_legacy_and_versioned_note_sources_fail_closed(self):
         with sqlite3.connect(self.source) as db:
-            db.execute("CREATE TABLE project_unversioned_notes AS SELECT * FROM project_ratings")
+            db.executescript("""CREATE TABLE project_experience_notes (
+                project_id TEXT NOT NULL,user_id TEXT NOT NULL,project_version_id TEXT NOT NULL,
+                rating INTEGER NOT NULL,comment_text TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,
+                PRIMARY KEY(user_id,project_version_id));""")
         self.review_path.unlink()
         taxonomy.prepare_review(self.source, "current", self.review_path)
         self.reviewed()
-        with self.assertRaisesRegex(ValueError, "ambiguous legacy and retained"):
+        with self.assertRaisesRegex(ValueError, "ambiguous legacy and versioned"):
             self.build()
 
     def test_direct_mapping_current_candidate_requires_explicit_review_before_output(self):
@@ -868,8 +842,8 @@ sys.stderr.write(status + (json.dumps(meta) if '%{header_json}' in options['writ
                 ("UPDATE projects SET working_version_id='vp' WHERE id='p'", "UPDATE projects SET working_version_id='vw' WHERE id='p'"),
                 ("UPDATE project_versions SET description='lost prose' WHERE id='vn'",
                  "UPDATE project_versions SET description=(SELECT description FROM original.project_versions WHERE id='vn') WHERE id='vn'"),
-                ("UPDATE project_unversioned_notes SET comment_text='lost old note'",
-                 "UPDATE project_unversioned_notes SET comment_text=(SELECT comment_text FROM original.project_ratings)"),
+                ("UPDATE project_experience_notes SET comment_text='lost old note'",
+                 "UPDATE project_experience_notes SET comment_text=(SELECT comment_text FROM original.project_ratings)"),
                 ("UPDATE project_versions SET project_type='世界与事件' WHERE id='vn'", "UPDATE project_versions SET project_type='美化与优化' WHERE id='vn'")):
             with self.subTest(sql=sql):
                 with sqlite3.connect(path) as db:

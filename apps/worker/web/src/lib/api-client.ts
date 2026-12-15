@@ -224,7 +224,6 @@ async function throwApiError(response: Response): Promise<never> {
   try {
     const body: unknown = await response.json();
     if (typeof body === "object" && body !== null && !Array.isArray(body)) {
-      if ("message" in body && typeof body.message === "string") message = body.message;
       if ("error" in body && typeof body.error === "object" && body.error !== null && !Array.isArray(body.error)) {
         if ("message" in body.error && typeof body.error.message === "string") message = body.error.message;
         if ("code" in body.error && typeof body.error.code === "string") code = body.error.code;

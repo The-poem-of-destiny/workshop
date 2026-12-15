@@ -223,18 +223,7 @@ export const adminAuditEventListQuerySchema = z.object({
   action: auditActionSchema.optional(),
 });
 
-const adminBannerWriteSchema = z.object({
-  imageUrl: z.string().max(2048).nullable(),
-  positionX: z.number().min(0).max(100),
-  positionY: z.number().min(0).max(100),
-  zoom: z.number().min(1).max(3),
-  mobilePositionX: z.number().min(0).max(100),
-  mobilePositionY: z.number().min(0).max(100),
-  mobileZoom: z.number().min(1).max(3),
-});
-
 export const adminSiteUpdateSchema = z.object({
-  banner: adminBannerWriteSchema.optional(),
   siteContent: z.unknown().optional(),
 });
 

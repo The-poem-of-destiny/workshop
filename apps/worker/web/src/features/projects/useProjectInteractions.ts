@@ -51,9 +51,7 @@ export function useProjectInteractions(
             : item.recommendation?.projectVersionId === previous.detail.version
               ? item.recommendation
               : null;
-          // Older Workers omit totals. Keep the last private snapshot for this open project.
-          const counts = item.counts ?? previous.item?.counts;
-          return { ...previous, status: "ready", item: { ...item, counts, recommendation } };
+          return { ...previous, status: "ready", item: { ...item, recommendation } };
         });
       } catch {
         if (current())

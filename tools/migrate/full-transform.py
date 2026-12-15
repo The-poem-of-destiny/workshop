@@ -131,7 +131,7 @@ def main():
     db.close()
     tables = defaultdict(list)
     for name in ("users", "projects", "project_versions", "collections", "collection_projects", "project_likes", "project_subscriptions",
-                 "project_experience_notes", "project_unversioned_notes", "project_metrics_daily", "audit_events", "recommendations", "assets",
+                 "project_experience_notes", "project_metrics_daily", "audit_events", "recommendations", "assets",
                  "version_entry_index", "site_settings"):
         tables[name] = []
     issues = []
@@ -428,8 +428,9 @@ def main():
                 revision["entry_index_ready"] = 1
                 revision["manifest_hash"] = hashlib.sha256(b"").hexdigest()
 
+    published_version_by_root = {row["id"]: row["published_version_id"] for row in tables["projects"]}
     relations = (("project_likes", "project_likes"), ("project_subscribes", "project_subscriptions"),
-                 ("project_ratings", "project_unversioned_notes"), ("project_metric_daily", "project_metrics_daily"))
+                 ("project_ratings", "project_experience_notes"), ("project_metric_daily", "project_metrics_daily"))
     for source_name, target_name in relations:
         seen = set()
         for row in source[source_name]:
@@ -447,6 +448,12 @@ def main():
                 omit(source_name, row, "relation belongs to omitted historical revision")
                 continue
             mapped = {**row, "project_id": root}
+            if source_name == "project_ratings":
+                published_version_id = published_version_by_root.get(root)
+                if published_version_id is None:
+                    omit(source_name, row, "rating belongs to unpublished project")
+                    continue
+                mapped["project_version_id"] = published_version_id
             key = (root, row.get("user_id", row.get("day_key")))
             if key in seen:
                 issue(source_name, row, "multiple source records collapse to the same target key")

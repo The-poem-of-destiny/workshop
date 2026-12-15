@@ -1,5 +1,5 @@
 import type { ProjectPreviewKind } from "@workshop/contracts";
-import { acquisitionResponseSchema, downloadResponseSchema } from "@workshop/contracts";
+import { acquisitionResponseSchema } from "@workshop/contracts";
 import { deleteAdminRecommendation, updateAdminRecommendation } from "../storage/admin-recommendations.js";
 import { getProjectEntryIndex, resolveProjectPreviewTarget } from "../storage/content-index.js";
 import {
@@ -66,26 +66,6 @@ export async function projectPreviewTarget(
   if (!kind) return { ok: false as const, error: "invalid_kind" as const };
   const target = await resolveProjectPreviewTarget(env.DB, projectId, kind);
   return target ? { ok: true as const, target } : { ok: false as const, error: "not_found" as const };
-}
-
-export async function projectDownloads(env: DataEnv, token: string, projectId: string, acquisitionId: string) {
-  const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET);
-  if (!session) return { ok: false as const, error: "unauthorized" as const };
-  if (session.banned) return { ok: false as const, error: "account_banned" as const };
-  if (!session.policyAccepted) return { ok: false as const, error: "forbidden" as const };
-  const release = await getReleaseAssets(env.DB, projectId, null, session);
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(acquisitionId))
-    return { ok: false as const, error: "bad_request" as const };
-  const recorded = await recordAcquisition(env.DB, session, projectId, release?.versionId ?? null, acquisitionId);
-  if (recorded !== "ok") return { ok: false as const, error: recorded };
-  if (!release) return { ok: false as const, error: "not_found" as const };
-  return {
-    ok: true as const,
-    data: downloadResponseSchema.parse({
-      versionId: release.versionId,
-      files: releaseDownloads(projectId, release.versionId, release.files),
-    }),
-  };
 }
 
 export async function projectAcquisition(

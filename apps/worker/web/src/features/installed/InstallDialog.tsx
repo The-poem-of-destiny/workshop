@@ -20,7 +20,6 @@ export interface InstallDialogProps {
   scan: InstallScan | null;
   bridge: InstallBridge;
   installBlock: string | null;
-  primary?: string | null;
   worldbooks?: InstallDialogWorldbooks | null;
   characterName?: string | null;
   onCompleted: (result: InstallCompletion) => void;
@@ -85,11 +84,8 @@ function formatInstalledVersionStatus(installedVersion: string | undefined, proj
   return project ? "待更新的旧版本" : "本地已装版本";
 }
 
-function buildWorldbookGroups(
-  worldbooks: InstallDialogWorldbooks | null | undefined,
-  primaryFallback: string | null | undefined,
-) {
-  const primary = worldbooks?.primary ?? primaryFallback ?? null;
+function buildWorldbookGroups(worldbooks: InstallDialogWorldbooks | null | undefined) {
+  const primary = worldbooks?.primary ?? null;
   const additional = new Set(worldbooks?.additional ?? []);
   const chat = worldbooks?.chat ?? null;
   const available = [...new Set(worldbooks?.available ?? [])];
@@ -333,7 +329,6 @@ function InstallSession({
   scan,
   bridge,
   installBlock,
-  primary,
   worldbooks,
   characterName,
   onCompleted,
@@ -345,7 +340,7 @@ function InstallSession({
     (Boolean(intent.files?.worldbook) &&
       (intent.action === "install" || (intent.action === "update" && !instance?.location.worldbook))) ||
     intent.action === "migrate";
-  const bookGroups = useMemo(() => buildWorldbookGroups(worldbooks, primary), [worldbooks, primary]);
+  const bookGroups = useMemo(() => buildWorldbookGroups(worldbooks), [worldbooks]);
   const activeCharacter = characterName ?? scan?.scope.character ?? null;
 
   const [target, setTarget] = useState(

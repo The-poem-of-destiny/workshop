@@ -224,17 +224,3 @@ meRoutes.delete("/experience-notes/:id/versions/:versionId", async (c) => {
   }
   return c.body(null, 204);
 });
-
-meRoutes.delete("/experience-notes/:id/unversioned", async (c) => {
-  const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), {
-    kind: "delete_unversioned_note",
-    projectId: c.req.param("id"),
-  });
-  if (!result.ok) {
-    if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
-    if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
-    if (result.error === "policy_required") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
-    return jsonError(c, "not_found", "Retained note not found");
-  }
-  return c.body(null, 204);
-});

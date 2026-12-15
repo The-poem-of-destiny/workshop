@@ -146,7 +146,7 @@ describe("policy acceptance & quiz gate", () => {
     expect((await api("/api/v1/projects/pub-1/preview/worldbook", "pending-token")).status).toBe(403);
     expect(
       (
-        await api("/api/v1/projects/pub-1/downloads", "pending-token", {
+        await api("/api/v1/projects/pub-1/acquisitions", "pending-token", {
           method: "POST",
           headers: { "Idempotency-Key": "11111111-1111-4111-8111-111111111111" },
         })

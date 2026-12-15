@@ -19,15 +19,10 @@ import * as authoring from "./authoring-operations";
 import type { RunTarget } from "./contracts";
 import { distributionImage } from "./distribution-images";
 import * as distribution from "./distribution-operations";
-import { distributionBannerUpload, distributionClientAsset, download } from "./distribution-streams";
+import { distributionClientAsset, download } from "./distribution-streams";
 import * as identity from "./identity-operations";
 import * as projects from "./project-operations";
-import {
-  replicatePublicBanner,
-  replicatePublicCover,
-  replicatePublicGallery,
-  withdrawPublicCover,
-} from "./public-images";
+import { replicatePublicCover, replicatePublicGallery, withdrawPublicCover } from "./public-images";
 import { type DataEnv, guardedStorageEnv } from "./storage-guard";
 
 type OperationArgs<T extends unknown[]> = T extends [unknown, ...infer Args] ? Args : never;
@@ -37,17 +32,9 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
     return guardedStorageEnv(this.env);
   }
 
-  async backfillPublicImages(projectId: string | null) {
+  async backfillPublicImages(projectId: string) {
     const env = this.guardedEnv;
     if (!env.PUBLIC_COVERS || !env.PUBLIC_ASSETS_BASE_URL) return null;
-    if (projectId === null) {
-      await replicatePublicBanner(env);
-      return {
-        banner:
-          (await env.DB.prepare("SELECT phase FROM public_banner_replicas WHERE id = 1").first<string>("phase")) ??
-          null,
-      };
-    }
     await replicatePublicCover(env, projectId);
     await replicatePublicGallery(env, projectId);
     const cover = await env.DB.prepare("SELECT phase FROM public_cover_replicas WHERE project_id = ?")
@@ -74,9 +61,6 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
     if (pathname.startsWith("/client/")) return distributionClientAsset(request, this.guardedEnv);
     if (pathname.startsWith("/api/v1/public-assets/") || pathname.startsWith("/api/v1/assets/")) {
       return distributionImage(request, this.guardedEnv, this.ctx);
-    }
-    if (pathname === "/api/v1/site/banner" && request.method === "POST") {
-      return distributionBannerUpload(request, this.guardedEnv);
     }
     if (/^\/api\/v1\/projects\/[^/]+\/(?:versions\/[^/]+\/files\/[^/]+|gallery\/[^/]+)$/.test(pathname)) {
       return authoringFilesFetch(request, this.guardedEnv);
@@ -262,10 +246,6 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
 
   projectPreviewTarget(...args: OperationArgs<Parameters<typeof projects.projectPreviewTarget>>) {
     return projects.projectPreviewTarget(this.guardedEnv, ...args);
-  }
-
-  projectDownloads(...args: OperationArgs<Parameters<typeof projects.projectDownloads>>) {
-    return projects.projectDownloads(this.guardedEnv, ...args);
   }
 
   projectAcquisition(...args: OperationArgs<Parameters<typeof projects.projectAcquisition>>) {

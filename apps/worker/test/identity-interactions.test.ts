@@ -26,7 +26,6 @@ beforeEach(async () => {
   await bindings.DB.exec(`
     DELETE FROM oauth_flows;
     DELETE FROM project_experience_notes;
-    DELETE FROM project_unversioned_notes;
     DELETE FROM project_subscriptions;
     DELETE FROM project_likes;
     DELETE FROM sessions;
@@ -253,7 +252,7 @@ describe("identity and interactions", () => {
     expect(publicProject.status).toBe(200);
     const publicBody = await publicProject.text();
     expect(publicBody).not.toContain("私密");
-    for (const field of ["rating", "comment", "unversionedNote", "note"]) {
+    for (const field of ["rating", "comment", "note"]) {
       expect(JSON.parse(publicBody)).not.toHaveProperty(field);
     }
     const listing = await SELF.fetch("https://workshop.test/api/v1/projects");
@@ -396,13 +395,9 @@ describe("identity and interactions", () => {
       bindings.DB.prepare("INSERT INTO users (id, username, role) VALUES ('u2', 'other', 'member')"),
       bindings.DB.prepare(`INSERT INTO project_experience_notes (project_id,user_id,project_version_id,rating,comment_text)
         VALUES ('p1','u2','r1',2,'另一位用户的体验')`),
-      bindings.DB.prepare(`INSERT INTO project_unversioned_notes (project_id,user_id,rating,comment_text)
-        VALUES ('p1','u2',5,'另一位用户的旧备忘')`),
     ]);
     expect((await notes()).versions[0]?.note).toBeNull();
-    expect((await notes()).unversionedNote).toBeNull();
     expect((await request(notePath(), { method: "DELETE" })).status).toBe(404);
-    expect((await request("/api/v1/me/experience-notes/p1/unversioned", { method: "DELETE" })).status).toBe(404);
     await publishSecondVersion();
     expect((await notes()).versions.map((version) => version.projectVersionId)).toEqual(["r2"]);
     expect((await saveNote({ rating: 5 })).status).toBe(404);
@@ -415,7 +410,6 @@ describe("identity and interactions", () => {
       ["/api/v1/me/experience-notes/p1", "GET"],
       [notePath("r2"), "PUT"],
       [notePath("r2"), "DELETE"],
-      ["/api/v1/me/experience-notes/p1/unversioned", "DELETE"],
     ]) {
       expect((await SELF.fetch(`https://workshop.test${path}`, { method })).status).toBe(401);
     }
@@ -438,29 +432,6 @@ describe("identity and interactions", () => {
     ).toBe(2);
   });
 
-  it("retains unversioned history separately, never carries it to a version or recommendation, and lets its owner delete it", async () => {
-    await bindings.DB.prepare(`INSERT INTO project_unversioned_notes
-      (project_id,user_id,rating,comment_text,created_at,updated_at) VALUES ('p1','u1',5,'原样旧记录',?,?)`)
-      .bind(now, now)
-      .run();
-    const retained = await notes();
-    expect(retained.unversionedNote).toEqual({ rating: 5, comment: "原样旧记录", createdAt: now, updatedAt: now });
-    expect(retained.versions[0]?.note).toBeNull();
-    expect((await saveNote({ rating: 3, comment: "新版记录" })).status).toBe(204);
-    expect((await notes()).unversionedNote).toEqual(retained.unversionedNote);
-    expect(await bindings.DB.prepare("SELECT count(*) AS count FROM recommendations").first("count")).toBe(0);
-    expect(
-      (
-        await request("/api/v1/me/experience-notes/p1/unversioned", {
-          method: "PUT",
-          body: JSON.stringify({ rating: 1 }),
-        })
-      ).status,
-    ).toBe(404);
-    expect((await request("/api/v1/me/experience-notes/p1/unversioned", { method: "DELETE" })).status).toBe(204);
-    expect((await notes()).unversionedNote).toBeNull();
-    expect((await notes()).versions[0]?.note).toMatchObject({ rating: 3, comment: "新版记录" });
-  });
   it("keeps current subscription rows, eligibility, counts and lists exact through concurrent transitions", async () => {
     await bindings.DB.prepare("UPDATE projects SET working_version_id='r1' WHERE id='p1'").run();
     const subscribe = (active: boolean) =>

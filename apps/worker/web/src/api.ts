@@ -283,8 +283,6 @@ export const api = {
       body.rating == null ? "DELETE" : "PUT",
       body,
     ),
-  deleteUnversionedNote: (id: string) =>
-    requestJson<null>(`/api/v1/me/experience-notes/${encode(id)}/unversioned`, { method: "DELETE" }),
   recommendations: () => requestJson<{ items: Recommendation[] }>("/api/v1/recommendations", {}, true),
   meState: (ids: string[]) => requestJson<MeStateResponse>(`/api/v1/me/state?ids=${encode(ids.join(","))}`),
   setLike: (id: string, liked: boolean) =>
