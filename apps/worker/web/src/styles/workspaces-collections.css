@@ -228,10 +228,6 @@
   padding-top: 12px;
   border-top: 1px solid var(--border);
 }
-.editor-collections-history-grid .submission-history {
-  padding: 0;
-  border-top: 0;
-}
 .submission-history-heading h3 {
   margin: 0;
   color: var(--text);
@@ -310,10 +306,6 @@
 }
 
 @media (max-width: 900px) {
-  .editor-visuals-grid,
-  .editor-collections-history-grid {
-    grid-template-columns: 1fr;
-  }
   .asset-grid {
     grid-template-columns: 1fr;
   }
@@ -378,8 +370,6 @@
   align-items: center;
   gap: 8px;
 }
-.editor-visuals-grid,
-.editor-cover-column,
 .editor-gallery-column {
   min-width: 0;
 }

@@ -46,11 +46,15 @@ export async function runWorldbookEstimateReceiptCheck({ api, base, browser, che
       await page.goto(base, { waitUntil: "networkidle" });
       await page.getByRole("button", { name: "我的项目", exact: true }).click();
       await page.locator(".workspace-project-row").filter({ hasText: title }).click();
-      const editor = page.getByRole("dialog", { name: `${title} · 编辑项目`, exact: true });
+      const editor = page.getByRole("region", { name: `${title} · 编辑项目`, exact: true });
       const writes = [];
       page.on("request", (req) => {
         if (new URL(req.url()).pathname.startsWith(project) && req.method() !== "GET") writes.push(req.method());
       });
+      await editor
+        .getByRole("tab", { name: /^版本更新与文件/ })
+        .first()
+        .click();
       const row = editor.getByRole("button", { name: /删除已保存条目.*文件内第 1 条/ });
       await row.click();
       await page.route(
@@ -65,6 +69,10 @@ export async function runWorldbookEstimateReceiptCheck({ api, base, browser, che
         page.getByRole("button", { name: "确认删除条目", exact: true }).click(),
       ]);
       assert(deleted.ok() && failed.status() === 503, "deletion succeeds even when its follow-up read fails");
+      await editor
+        .getByRole("tab", { name: /^作品资料/ })
+        .first()
+        .click();
       const summary = editor.getByRole("textbox", { name: "卡片简介（选填）" });
       await summary.fill("这里只修改简介");
       const [saved] = await Promise.all([

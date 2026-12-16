@@ -79,4 +79,18 @@ describe("project metadata", () => {
     expect(blocked.gate).toBe("block");
     expect(blocked.findings[0]).toMatchObject({ field: "summary", severity: "block" });
   });
+
+  it("accepts changelogs up to 50,000 code points and blocks above that limit", () => {
+    expect(inspectProjectMetadata({ title: "项目", changelog: "更".repeat(50_000) })).toEqual({
+      gate: "pass",
+      findings: [],
+    });
+    expect(inspectProjectMetadata({ title: "项目", changelog: "🧪".repeat(50_000) })).toEqual({
+      gate: "pass",
+      findings: [],
+    });
+    const blocked = inspectProjectMetadata({ title: "项目", changelog: "更".repeat(50_001) });
+    expect(blocked.gate).toBe("block");
+    expect(blocked.findings[0]).toMatchObject({ field: "changelog", severity: "block" });
+  });
 });

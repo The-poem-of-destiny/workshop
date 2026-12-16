@@ -5,6 +5,8 @@ import {
   installBlockReason,
   mergeInstallationScan,
 } from "../web/src/features/installed/hostConnectionStatus";
+import { findTokenEstimateIssue, tokenEstimateError } from "../web/src/features/projects/projectMetadata";
+import { formatApiErrorMessage } from "../web/src/lib/api-client";
 import {
   createInstallBridge,
   InstallNotStartedError,
@@ -490,5 +492,46 @@ describe("tauri://localhost origin and cw:open-external-url bridge", () => {
     });
     expect(oldCtx?.connected).toBe(true);
     expect(oldCtx?.canOpenExternalUrl).toBeUndefined();
+  });
+});
+
+describe("authoring validation formatting and token focus parity", () => {
+  it("translates Discord slugs inside Zod fieldErrors and aligns legacy token estimates with tokenEstimateError", () => {
+    const discordMessage = formatApiErrorMessage(400, "bad_request", "Invalid project metadata", {
+      formErrors: [],
+      fieldErrors: { discordThreadUrl: ["Discord 线程地址无效：not-discord-host"] },
+    });
+    expect(discordMessage).toBe("请输入 discord.com 域名下的讨论串链接。");
+
+    const changelogMessage = formatApiErrorMessage(400, "bad_request", "Invalid project metadata", {
+      formErrors: [],
+      fieldErrors: { changelog: ["更新日志不能超过 50000 个字符"] },
+    });
+    expect(changelogMessage).toBe("更新日志不能超过 50000 个字符");
+
+    const legacyPrevious = {
+      schemaVersion: 1 as const,
+      constant: { min: 50, max: 100 },
+      peak: { min: 80, max: 80 },
+      entries: { "uid:1": { peak: { min: 80, max: 80 } } },
+    };
+    const legacyForm = {
+      constantMin: "50",
+      constantMax: "100",
+      peakMin: "80",
+      peakMax: "",
+      entries: { "uid:1": { constantMin: "", constantMax: "", peakMin: "80", peakMax: "" } },
+    };
+    const worldbookEntries = [
+      { entryKey: "uid:1", name: "旧条目", enabled: true, staticTokens: 100, hasEjs: false, isPureDynamic: false },
+    ];
+    expect(tokenEstimateError(legacyForm, legacyPrevious)).toBeNull();
+    expect(findTokenEstimateIssue(legacyForm, legacyPrevious, worldbookEntries)).toBeNull();
+
+    const reversedConstant = findTokenEstimateIssue(
+      { constantMin: "120", constantMax: "80", peakMin: "", peakMax: "", entries: {} },
+      null,
+    );
+    expect(reversedConstant).toMatchObject({ scope: "project", field: "constantMin" });
   });
 });

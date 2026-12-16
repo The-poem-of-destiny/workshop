@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import { EDITOR_CARD_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
 import { GallerySection } from "./GallerySection";
 import { ImagePicker } from "./ImagePicker";
 import type { usePendingImage } from "./usePendingImage";
@@ -11,6 +13,7 @@ export function ProjectVisualsSection({
   archived = false,
   coverUrl,
   cover,
+  coverError,
   posX,
   posY,
   zoom,
@@ -32,6 +35,7 @@ export function ProjectVisualsSection({
   archived?: boolean;
   coverUrl: string | null;
   cover: ReturnType<typeof usePendingImage>;
+  coverError?: ReactNode;
   posX: number;
   posY: number;
   zoom: number;
@@ -46,31 +50,41 @@ export function ProjectVisualsSection({
   onPendingChange: (hasPending: boolean) => void;
 }) {
   return (
-    <section id="editor-sec-visuals" tabIndex={-1} className="workspace-section authoring-section authoring-card">
-      <div className="authoring-card-head">
-        <h3>③ 封面构图与详情展示图</h3>
-        <p className="field-hint">上传并调整 16:9 作品封面与最多两张详情展示图。</p>
-      </div>
-      <div className="editor-visuals-grid">
-        <div className="editor-cover-column">
-          <h4>作品卡片封面（16:9 实时裁切预览）</h4>
+    <div id="editor-sec-visuals" tabIndex={-1} className="flex flex-col gap-5">
+      <EditorSectionHeader
+        title="封面与详情展示图"
+        description="支持直接上传最大 20 MiB 高清原图；超过 1 MiB 时自动在浏览器压缩为高清 WebP。封面随草稿保存，展示图上传后立即生效。"
+      />
+
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12 items-start">
+        <section className={`${EDITOR_CARD_CLASS} xl:col-span-7`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">16:9 作品卡片封面</h4>
+            <span className="rounded-full border border-white/[0.16] bg-[var(--surface-raised)] px-[9px] py-[2px] text-[11px] text-[var(--muted)]">
+              随草稿保存
+            </span>
+          </div>
+
           {frozen ? (
-            <p className="field-hint">
+            <p className="m-0 text-xs text-[var(--muted)]">
               {archived
-                ? "作品已归档，如需更换封面或调整构图，请先在下方取消归档。"
-                : "当前版本已冻结，如需更换封面或调整构图，请先点击「新建版本」。"}
+                ? "作品已归档，如需更换封面或调整构图，请先在「合集、记录与管理」中取消归档。"
+                : "当前版本已冻结，如需更换封面或调整构图，请先点击顶栏「新建版本」。"}
             </p>
           ) : null}
+
+          {coverError}
+
           <ImagePicker
             id="cover-file"
             label="选择封面"
             uploadLabel={coverUrl ? "更新封面" : "上传封面"}
             hint={
               frozen
-                ? "支持 JPEG / PNG / WebP（≤1 MiB，宽高 ≤4096px）。"
+                ? "支持 JPEG / PNG / WebP（≤20 MiB，超过 1 MiB 自动压缩）。"
                 : cover.pending
-                  ? "上传时会一起保存新封面和构图。取消选择不会更改原图。"
-                  : "支持 JPEG / PNG / WebP（≤1 MiB，宽高 ≤4096px）。调整当前封面的构图后，请点「保存草稿资料」。"
+                  ? "可直接点击「更新封面/上传封面」立即上传，或点顶栏「保存草稿资料」随资料一起保存。"
+                  : "支持 JPEG / PNG / WebP（≤20 MiB，超过 1 MiB 自动压缩）。拖动调整构图后点顶栏「保存草稿资料」生效。"
             }
             disabled={busy || frozen}
             currentUrl={coverUrl}
@@ -88,30 +102,47 @@ export function ProjectVisualsSection({
             onClear={cover.clear}
             onUpload={onUploadCover}
           />
+
           {onReadSavedCover ? (
-            <div className="field-hint">
-              <p>上次上传未收到确认。如有冲突，先核对已保存的封面，不必重新上传。</p>
-              <button type="button" disabled={busy} onClick={() => void onReadSavedCover()}>
-                读取最新封面
-              </button>
+            <div className="flex flex-col gap-2 rounded-lg border border-[var(--warning)]/35 bg-[var(--warning)]/10 p-3 text-xs text-[var(--warning)]">
+              <p className="m-0">上次上传未收到确认。如有冲突，先核对已保存的封面，不必重新上传。</p>
+              <div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void onReadSavedCover()}
+                  className="inline-flex h-8 items-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 text-xs text-[var(--text)]"
+                >
+                  读取最新封面
+                </button>
+              </div>
             </div>
           ) : null}
-        </div>
-        <div className="editor-gallery-column">
-          <GallerySection
-            canAuthor={canAuthor && !archived}
-            projectId={projectId}
-            rowVersion={rowVersion}
-            busy={busy}
-            setBusy={setBusy}
-            onRowVersionChange={onRowVersionChange}
-            onRefresh={onRefresh}
-            onNotice={onNotice}
-            onError={onError}
-            onPendingChange={onPendingChange}
-          />
-        </div>
+        </section>
+
+        <section className={`${EDITOR_CARD_CLASS} xl:col-span-5`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">详情展示图</h4>
+            <span className="rounded-full border border-[rgba(230,186,101,0.45)] bg-[rgba(230,186,101,0.13)] px-[9px] py-[2px] text-[11px] text-[var(--warning)]">
+              上传立即生效
+            </span>
+          </div>
+          <div className="editor-gallery-column">
+            <GallerySection
+              canAuthor={canAuthor && !archived}
+              projectId={projectId}
+              rowVersion={rowVersion}
+              busy={busy}
+              setBusy={setBusy}
+              onRowVersionChange={onRowVersionChange}
+              onRefresh={onRefresh}
+              onNotice={onNotice}
+              onError={onError}
+              onPendingChange={onPendingChange}
+            />
+          </div>
+        </section>
       </div>
-    </section>
+    </div>
   );
 }

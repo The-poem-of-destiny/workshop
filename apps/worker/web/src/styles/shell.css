@@ -10,8 +10,11 @@
   min-width: 0;
 }
 .workshop-main {
+  --workshop-main-pt: 20px;
+  --workshop-main-px: 24px;
+  --workshop-main-pb: 36px;
   min-width: 0;
-  padding: 20px 24px 36px;
+  padding: var(--workshop-main-pt) var(--workshop-main-px) var(--workshop-main-pb);
 }
 
 .site-header {
@@ -88,13 +91,20 @@ html[data-watermark-mode="off"] .site-header::before {
   letter-spacing: 0.11em;
   white-space: nowrap;
 }
-h1 {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--fs-xl);
-  font-weight: 600;
-  line-height: 1.15;
-  white-space: nowrap;
+@layer base {
+  h1 {
+    margin: 0;
+    color: var(--text);
+    font-size: var(--fs-xl);
+    font-weight: 600;
+    line-height: 1.15;
+    white-space: nowrap;
+  }
+  h2,
+  h3 {
+    color: var(--text);
+    font-weight: 600;
+  }
 }
 .site-header h1 {
   font-size: var(--fs-xl);
@@ -102,11 +112,6 @@ h1 {
   letter-spacing: 0.04em;
   line-height: 1.15;
   color: var(--text);
-}
-h2,
-h3 {
-  color: var(--text);
-  font-weight: 600;
 }
 .sidebar-desktop-head,
 .drawer-toggle,

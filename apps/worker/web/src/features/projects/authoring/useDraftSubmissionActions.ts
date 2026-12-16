@@ -2,7 +2,7 @@ import type { CoverCrop } from "@workshop/contracts";
 import type { Dispatch, SetStateAction } from "react";
 import { type AuthorProject, type AuthorSubmission, api, formatUserError, getSessionGeneration } from "../../../api";
 import { metadataPayload, type ProjectForm } from "../projectMetadata";
-import type { runLocalCheck } from "./checker";
+import type { LocalCheck } from "./checker";
 import {
   type DraftCommand,
   type EditorRefresh,
@@ -21,21 +21,25 @@ interface DraftSubmissionOptions {
   metadataFeedback: MetadataFeedback;
   entry: AuthorProject;
   form: ProjectForm;
+  savedEstimateForm: ProjectForm["authorTokenEstimate"];
+  previousEstimate: AuthorProject["authorTokenEstimate"];
   workingVersionId: string | null;
   setWorkingVersionId: Dispatch<SetStateAction<string | null>>;
   rowVersion: number;
   setRowVersion: Dispatch<SetStateAction<number>>;
+  setSavedForm: Dispatch<SetStateAction<string>>;
   busy: boolean;
   setBusy: Dispatch<SetStateAction<boolean>>;
   workingVersionFrozen: boolean;
   dirty: boolean;
   metadataDirty: boolean;
+  galleryPending: boolean;
   worldbookEstimateDirty: boolean;
   onWorldbookEstimate: (estimate: Exclude<AuthorProject["authorTokenEstimate"], undefined>) => void;
   onEntryDeleted: (versionId: string) => void;
   cover: ReturnType<typeof usePendingCover>;
   assets: ReturnType<typeof useDraftAssetSelection>;
-  check: ReturnType<typeof runLocalCheck>;
+  check: LocalCheck | null;
   uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
   onCoverUploaded: (file: File, key: string, crop: CoverCrop) => void;
   setHistoryNonce: Dispatch<SetStateAction<number>>;
@@ -51,25 +55,22 @@ interface DraftSubmissionOptions {
   onError: (message: string) => void;
 }
 
-function buildPendingUploadNotice(flags: {
-  metadataDirty: boolean;
-  coverPending: boolean;
-  worldbookPending: boolean;
-  regexPending: boolean;
-  startPending: boolean;
-}): string | null {
-  const pendingUploads: string[] = [];
-  if (flags.metadataDirty) pendingUploads.push("未保存的资料修改（请先点左侧「保存草稿资料」）");
-  if (flags.coverPending) pendingUploads.push("待上传的封面");
-  if (flags.worldbookPending) pendingUploads.push("待上传的世界书");
-  if (flags.regexPending) pendingUploads.push("待上传的正则");
-  if (flags.startPending) pendingUploads.push("待上传的开局设定");
-  return pendingUploads.length > 0 ? `请先完成保存或上传后再提交审核：${pendingUploads.join("、")}。` : null;
-}
-
-function runDraftWrite(options: DraftSubmissionOptions, command: DraftCommand, success: string) {
-  const { entry, rowVersion: before, setBusy, setRecovery, assets, onRefresh, onNotice, onError } = options;
-  if (!options.workingVersionId || options.busy || options.workingVersionFrozen || assets.parsingAssets > 0) return;
+function runDraftWrite(
+  options: DraftSubmissionOptions,
+  command: DraftCommand,
+  success: string,
+  writeOpts?: { before?: number; skipBusyCheck?: boolean; flushedBeforeSubmit?: boolean },
+) {
+  const { entry, setBusy, setRecovery, assets, onRefresh, onNotice, onError } = options;
+  const before = writeOpts?.before ?? options.rowVersion;
+  if (
+    !options.workingVersionId ||
+    (!writeOpts?.skipBusyCheck && options.busy) ||
+    options.workingVersionFrozen ||
+    assets.parsingAssets > 0
+  ) {
+    return;
+  }
   const versionId = options.workingVersionId;
   const id = entry.project.id;
   const session = getSessionGeneration(),
@@ -130,7 +131,7 @@ function runDraftWrite(options: DraftSubmissionOptions, command: DraftCommand, s
         setRecovery({ submit, message: "暂时读不到服务器上的草稿。请稍后重新核对，不会重复写入。", verify });
     } finally {
       running = false;
-      if (active()) setBusy(false);
+      if (session === getSessionGeneration()) setBusy(false);
     }
   }
 
@@ -154,6 +155,11 @@ function runDraftWrite(options: DraftSubmissionOptions, command: DraftCommand, s
       if (!retry && !outcomeUnknown(reason)) {
         clearMarker();
         onError(formatUserError(reason));
+        if (writeOpts?.flushedBeforeSubmit) {
+          void onRefresh().catch(() => {
+            noteWrite(id, before);
+          });
+        }
       } else {
         onError("");
         setRecovery({
@@ -168,12 +174,11 @@ function runDraftWrite(options: DraftSubmissionOptions, command: DraftCommand, s
       }
     } finally {
       running = false;
-      if (active()) setBusy(false);
+      if (session === getSessionGeneration()) setBusy(false);
     }
   }
   return send();
 }
-
 function useDraftUploadActions(options: DraftSubmissionOptions) {
   const { entry, workingVersionId, rowVersion, setRowVersion, busy, setBusy, workingVersionFrozen, dirty, cover } =
     options;
@@ -268,6 +273,171 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
   return { pendingUpload, deleteSavedEntry, uploadWorldbook, uploadRegex, uploadStart, uploadCover };
 }
 
+async function flushPendingDraftAssets(
+  options: DraftSubmissionOptions,
+  workingVersionId: string,
+  initialRowVersion: number,
+  selectionVer: number,
+  isCurrent: () => boolean,
+  progress: { mutated: boolean; rowVersion: number },
+): Promise<number | null> {
+  const {
+    entry,
+    form,
+    savedEstimateForm,
+    metadataDirty,
+    worldbookEstimateDirty,
+    cover,
+    assets,
+    uploadCoverFile,
+    onCoverUploaded,
+    setRowVersion,
+    setSavedForm,
+    onWorldbookEstimate,
+  } = options;
+  let currentRowVersion = initialRowVersion;
+  let effectiveForm = form;
+
+  if (cover.pending) {
+    const pending = cover.pending;
+    const coverResult = await uploadCoverFile(
+      entry.project.id,
+      workingVersionId,
+      currentRowVersion,
+      pending.file,
+      cover.crop,
+    );
+    progress.mutated = true;
+    if (!isCurrent() || !cover.isCurrent()) return null;
+    currentRowVersion = Math.max(currentRowVersion, coverResult.rowVersion);
+    progress.rowVersion = currentRowVersion;
+    setRowVersion(currentRowVersion);
+    if (!coverResult.coverCrop) throw new Error("封面构图未返回，请重试。");
+    onCoverUploaded(pending.file, coverResult.r2Key, coverResult.coverCrop);
+    cover.clear();
+    effectiveForm = {
+      ...form,
+      coverPositionX: String(coverResult.coverCrop.coverPositionX),
+      coverPositionY: String(coverResult.coverCrop.coverPositionY),
+      coverZoom: String(coverResult.coverCrop.coverZoom),
+    };
+  }
+
+  if (metadataDirty) {
+    const patchForm =
+      assets.worldbook && !assets.worldbookUploaded && worldbookEstimateDirty
+        ? { ...effectiveForm, authorTokenEstimate: savedEstimateForm }
+        : effectiveForm;
+    const patchResult = await api.patchProject(entry.project.id, currentRowVersion, metadataPayload(patchForm));
+    progress.mutated = true;
+    if (!isCurrent()) return null;
+    currentRowVersion = patchResult.rowVersion;
+    progress.rowVersion = currentRowVersion;
+    setRowVersion(currentRowVersion);
+    setSavedForm(JSON.stringify(patchForm));
+  }
+
+  if (assets.worldbook && !assets.worldbookUploaded) {
+    const wbResult = await api.uploadFile(
+      entry.project.id,
+      workingVersionId,
+      currentRowVersion,
+      "worldbook",
+      assets.worldbook.file,
+    );
+    progress.mutated = true;
+    if (!isCurrent()) return null;
+    currentRowVersion = wbResult.rowVersion;
+    progress.rowVersion = currentRowVersion;
+    setRowVersion(currentRowVersion);
+    if (selectionVer === assets.selectionVersion.current) {
+      assets.setWorldbookUploaded(true);
+      if (wbResult.authorTokenEstimate !== undefined) onWorldbookEstimate(wbResult.authorTokenEstimate);
+    }
+  }
+
+  if (assets.regexAssets.length > 0 && !assets.regexUploaded) {
+    const merged = mergedRegexUpload(assets.regexAssets);
+    if (merged) {
+      const rxResult = await api.uploadFile(entry.project.id, workingVersionId, currentRowVersion, "regex", merged);
+      progress.mutated = true;
+      if (!isCurrent()) return null;
+      currentRowVersion = rxResult.rowVersion;
+      progress.rowVersion = currentRowVersion;
+      setRowVersion(currentRowVersion);
+      if (selectionVer === assets.selectionVersion.current) assets.setRegexUploaded(true);
+    }
+  }
+
+  if (assets.startAsset && !assets.startUploaded) {
+    const startResult = await api.uploadFile(
+      entry.project.id,
+      workingVersionId,
+      currentRowVersion,
+      "start",
+      assets.startAsset.file,
+    );
+    progress.mutated = true;
+    if (!isCurrent()) return null;
+    currentRowVersion = startResult.rowVersion;
+    progress.rowVersion = currentRowVersion;
+    setRowVersion(currentRowVersion);
+    if (selectionVer === assets.selectionVersion.current) assets.setStartUploaded(true);
+  }
+
+  return currentRowVersion;
+}
+
+function hasPendingSubmissionFlush(options: DraftSubmissionOptions): boolean {
+  const { cover, metadataDirty, assets } = options;
+  return (
+    Boolean(cover.pending) ||
+    metadataDirty ||
+    Boolean(assets.worldbook && !assets.worldbookUploaded) ||
+    Boolean(assets.regexAssets.length > 0 && !assets.regexUploaded) ||
+    Boolean(assets.startAsset && !assets.startUploaded)
+  );
+}
+
+async function flushBeforeSubmit(options: DraftSubmissionOptions, workingVersionId: string): Promise<number | null> {
+  const { entry, assets, rowVersion, setBusy, onRefresh, onError } = options;
+  const session = getSessionGeneration();
+  const generation = assets.assetGeneration.current;
+  const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
+  const selectionVer = assets.selectionVersion.current;
+  const progress = { mutated: false, rowVersion };
+  setBusy(true);
+  let flushed = false;
+  try {
+    const nextRowVersion = await flushPendingDraftAssets(
+      options,
+      workingVersionId,
+      rowVersion,
+      selectionVer,
+      isCurrent,
+      progress,
+    );
+    if (nextRowVersion === null || !isCurrent()) return null;
+    flushed = true;
+    return nextRowVersion;
+  } catch (reason) {
+    if (isCurrent()) {
+      if (!options.metadataFeedback.reject(reason)) onError(formatUserError(reason));
+      if (outcomeUnknown(reason)) {
+        noteWrite(entry.project.id, progress.rowVersion);
+        void onRefresh().catch(() => undefined);
+      } else if (progress.mutated) {
+        void onRefresh().catch(() => {
+          noteWrite(entry.project.id, progress.rowVersion);
+        });
+      }
+    }
+    return null;
+  } finally {
+    if (!flushed && session === getSessionGeneration()) setBusy(false);
+  }
+}
+
 export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
   const uploads = useDraftUploadActions(options);
   const {
@@ -280,8 +450,8 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     busy,
     setBusy,
     workingVersionFrozen,
-    dirty,
-    metadataDirty,
+    galleryPending,
+    worldbookEstimateDirty,
     cover,
     assets,
     check,
@@ -313,11 +483,40 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
   }
 
   async function sendSubmission(): Promise<void> {
-    if (busy || dirty || !workingVersionId || workingVersionFrozen) {
+    if (
+      busy ||
+      !workingVersionId ||
+      workingVersionFrozen ||
+      galleryPending ||
+      assets.parsingAssets > 0 ||
+      cover.checking
+    ) {
       setConfirm(null);
       return;
     }
+    if (!form.projectType) {
+      setConfirm(null);
+      onError("请选择主要分类后再提交审核。");
+      return;
+    }
+    if (options.metadataFeedback.first) {
+      setConfirm(null);
+      options.metadataFeedback.locate();
+      return;
+    }
+    if (
+      assets.worldbook &&
+      !assets.worldbookUploaded &&
+      worldbookEstimateDirty &&
+      !window.confirm("上传新世界书后将以已保存的估算和新文件为准。确定继续并提交审核？")
+    ) {
+      return;
+    }
+
+    const needsFlush = hasPendingSubmissionFlush(options);
     setConfirm(null);
+    const submitRowVersion = needsFlush ? await flushBeforeSubmit(options, workingVersionId) : rowVersion;
+    if (submitRowVersion === null) return;
     await runDraftWrite(
       options,
       {
@@ -328,6 +527,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
         },
       },
       "已提交审核。",
+      { before: submitRowVersion, skipBusyCheck: needsFlush, flushedBeforeSubmit: needsFlush },
     );
   }
 
@@ -348,18 +548,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
   }
 
   function submit(): void {
-    if (busy || assets.parsingAssets > 0 || !workingVersionId || workingVersionFrozen) return;
-    const notice = buildPendingUploadNotice({
-      metadataDirty,
-      coverPending: Boolean(cover.pending),
-      worldbookPending: Boolean(assets.worldbook && !assets.worldbookUploaded),
-      regexPending: assets.regexAssets.length > 0 && !assets.regexUploaded,
-      startPending: Boolean(assets.startAsset && !assets.startUploaded),
-    });
-    if (notice) {
-      assets.setSubmitNotice(notice);
-      return;
-    }
+    if (busy || assets.parsingAssets > 0 || cover.checking || !workingVersionId || workingVersionFrozen) return;
     assets.setSubmitNotice(null);
     if (!check) setConfirm({ kind: "missing" });
     else if (check.gate === "block") setConfirm({ kind: "block" });

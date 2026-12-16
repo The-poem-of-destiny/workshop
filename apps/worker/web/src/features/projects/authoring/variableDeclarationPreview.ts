@@ -122,7 +122,7 @@ export function previewVariableDeclarations(sources: Sources, usage: VariableUsa
   if (report.findings.some(({ ruleId }) => INCOMPLETE_RULES.has(ruleId))) {
     return {
       status: "incomplete",
-      message: "有文件无法完成检查。请在「内容文件」查看提示，修正后重新检查；原有声明仍保留。",
+      message: "有文件无法完成检查。请在「版本更新与文件」查看提示，修正后重新检查；原有声明仍保留。",
     };
   }
   return { status: "ready", warnings: addWarnings(report.findings), fileCount: files.length };

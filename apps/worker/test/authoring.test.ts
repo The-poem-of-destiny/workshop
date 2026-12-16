@@ -2356,4 +2356,62 @@ describe("authoring write paths", () => {
     });
     expect(blockedSubmit.status).toBe(409);
   });
+
+  it("enforces the 50,000-code-point changelog limit on project create and patch", async () => {
+    const atLimitMixed = `${"🧪".repeat(25_000)}${"更".repeat(25_000)}`;
+    const created = await request("/", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title: "长更新日志项目",
+        projectType: "角色",
+        changelog: atLimitMixed,
+      }),
+    });
+    expect(created.status).toBe(201);
+    const draft = authoringProjectResponseSchema.parse(await created.json());
+    expect(draft.project.changelog).toBe(atLimitMixed);
+
+    for (const overLimit of ["更".repeat(50_001), "🧪".repeat(50_001)]) {
+      const rejectedCreate = await request("/", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          title: "超限更新日志项目",
+          projectType: "角色",
+          changelog: overLimit,
+        }),
+      });
+      expect(rejectedCreate.status).toBe(400);
+      const createErr = (await rejectedCreate.json()) as {
+        error?: { details?: { fieldErrors?: { changelog?: string[] } } };
+      };
+      expect(createErr.error?.details?.fieldErrors?.changelog?.[0]).toContain("50000");
+    }
+
+    const updatedChangelog = "🧪".repeat(50_000);
+    const patchedOk = await request(`/${draft.project.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", "if-match": String(draft.rowVersion) },
+      body: JSON.stringify({ changelog: updatedChangelog }),
+    });
+    expect(patchedOk.status).toBe(200);
+    const patchedBody = (await patchedOk.json()) as { rowVersion: number };
+    const listed = await SELF.fetch("https://workshop.test/api/v1/me/projects", {
+      headers: { authorization: "Bearer author-token" },
+    });
+    const { items } = await listed.json<{ items: Array<{ project: { id: string; changelog: string | null } }> }>();
+    expect(items.find((item) => item.project.id === draft.project.id)?.project.changelog).toBe(updatedChangelog);
+
+    const patchedOver = await request(`/${draft.project.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", "if-match": String(patchedBody.rowVersion) },
+      body: JSON.stringify({ changelog: "记".repeat(50_001) }),
+    });
+    expect(patchedOver.status).toBe(400);
+    const patchErr = (await patchedOver.json()) as {
+      error?: { details?: { fieldErrors?: { changelog?: string[] } } };
+    };
+    expect(patchErr.error?.details?.fieldErrors?.changelog?.[0]).toContain("50000");
+  });
 });

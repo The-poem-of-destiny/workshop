@@ -33,7 +33,7 @@ export function useVariableDeclarationPreview(
         retryable: true,
       };
     }
-    if (fileError) return { status: "incomplete", message: "请先在「内容文件」重新选择读取失败的文件。" };
+    if (fileError) return { status: "incomplete", message: "请先在「版本更新与文件」重新选择读取失败的文件。" };
     if (!savedFiles) {
       return { status: "incomplete", message: "暂时无法读取已保存文件，请重新检查。", retryable: true };
     }

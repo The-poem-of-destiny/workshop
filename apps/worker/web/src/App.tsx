@@ -220,7 +220,10 @@ function useExternalUrlOpener() {
 
 export function App() {
   const [selected, setSelected] = useState<ProjectSummary | null>(null);
-  const [newlyCreatedProjectId, setNewlyCreatedProjectId] = useState<string | null>(null);
+  const [initialProjectSelection, setInitialProjectSelection] = useState<{
+    id: string;
+    tab: "profile" | "release";
+  } | null>(null);
   const [helpDialog, setHelpDialog] = useState<"faq" | "migration" | null>(null);
   const [discordPrompt, setDiscordPrompt] = useState<DiscordPromptTarget | null>(null);
   const detailOpener = useRef<HTMLElement | null>(null);
@@ -232,7 +235,6 @@ export function App() {
   const error = errorState?.message ?? null;
   const errorDetail = errorState?.detail ?? null;
   const [notice, setNotice] = useState<string | null>(null);
-  const [authorFeedbackHost, setAuthorFeedbackHost] = useState<HTMLDivElement | null>(null);
   const params = new URLSearchParams(location.search);
   const embedded = params.get("embed") === "1";
   const shellClass = embedded
@@ -355,15 +357,13 @@ export function App() {
   };
   const handleEditProject = useCallback(
     (project: ProjectSummary) => {
-      setNewlyCreatedProjectId(project.id);
+      setInitialProjectSelection({ id: project.id, tab: "profile" });
       setView("projects");
     },
     [setView],
   );
-  // Keep preview and shell dialog feedback above the editor while it remains mounted.
   const actionDialogOpen =
     selected || policyDialogOpen || discordPrompt || helpDialog || installTarget || instanceChoice;
-  const authorFeedbackTarget = actionDialogOpen ? null : authorFeedbackHost;
 
   const installedAvailable = embedded || Boolean(context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
@@ -478,7 +478,6 @@ export function App() {
 
         <main className="workshop-main" inert={isMobile && sidebarOpen}>
           <WorkshopMessages
-            authorFeedbackHost={authorFeedbackTarget}
             site={site}
             view={view}
             error={error}
@@ -510,17 +509,16 @@ export function App() {
           ) : null}
 
           <WorkshopWorkspaces
-            authorFeedbackRef={setAuthorFeedbackHost}
             view={view}
             onDirtyChange={onDirtyChange}
             me={me}
             canAuthor={canAuthor}
             communityInviteUrl={communityInviteUrl}
-            setNewlyCreatedProjectId={setNewlyCreatedProjectId}
+            initialProjectSelection={initialProjectSelection}
+            setInitialProjectSelection={setInitialProjectSelection}
             setView={setView}
             setError={setError}
             setNotice={setNotice}
-            newlyCreatedProjectId={newlyCreatedProjectId}
             subscriptionOverrides={subscriptionOverrides}
             onSubscriptionChange={onSubscriptionChange}
             detailOpener={detailOpener}

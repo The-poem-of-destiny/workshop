@@ -1,14 +1,100 @@
 import { PROJECT_TYPES, type ProjectType } from "@workshop/domain";
+import { Select } from "../../../components/ui/select";
 
-export function ProjectClassification({
+export function PrimaryClassificationField({
   idPrefix,
+  compact = false,
+  projectType,
+  includedTypes,
+  disabled,
+  className,
+  onChange,
+}: {
+  idPrefix: string;
+  compact?: boolean;
+  projectType: ProjectType | "";
+  includedTypes: readonly ProjectType[];
+  disabled: boolean;
+  className?: string;
+  onChange: (projectType: ProjectType | "", includedTypes: ProjectType[]) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label
+        htmlFor={`${idPrefix}-project-type`}
+        className={className ?? "flex flex-col gap-1.5 text-sm font-medium text-[var(--text)]"}
+      >
+        <span>主要分类（必选）</span>
+        <Select
+          id={`${idPrefix}-project-type`}
+          required
+          value={projectType}
+          disabled={disabled}
+          aria-describedby={`${idPrefix}-classification-hint`}
+          className="rounded-[7px] border-white/[0.16] bg-[#12151c]"
+          onChange={(event) => {
+            const primary = event.target.value as ProjectType;
+            onChange(
+              primary,
+              includedTypes.filter((type) => type !== "系统核心" && type !== primary),
+            );
+          }}
+        >
+          <option value="" disabled className="bg-[var(--surface)] text-[var(--muted)]">
+            请选择主要分类
+          </option>
+          {PROJECT_TYPES.map((type) => (
+            <option key={type} value={type} className="bg-[var(--surface)] text-[var(--text)]">
+              {type}
+            </option>
+          ))}
+        </Select>
+      </label>
+      <p id={`${idPrefix}-classification-hint`} className={compact ? "sr-only" : "field-hint"}>
+        请按作品核心定位选择一项主要分类，可额外勾选兼有的其他类型。
+      </p>
+    </div>
+  );
+}
+
+export function ClassificationGuideDetails() {
+  return (
+    <details className="classification-guide">
+      <summary>查看六大分类边界说明</summary>
+      <ul>
+        <li>
+          <strong>系统核心</strong>：陪伴并主持整局游戏的「命定核心」主控作品。
+        </li>
+        <li>
+          <strong>角色</strong>：具体个体人物（NPC、同伴、宿敌）的人设与个人剧情。
+        </li>
+        <li>
+          <strong>世界与事件</strong>
+          ：向世界加入客观存在的事物、职业与故事——地区/地下城、国家/势力/组织、种族、职业与超凡流派、魔物生态、神明宗教、物品装备、社会产业设定及各类事件（配套施法、制作或局部状态机制服务于该特定设定本身时仍归入世界与事件）。
+        </li>
+        <li>
+          <strong>玩法机制</strong>
+          ：改变整局游戏运转与判定的通用玩法子系统或全局机制规则（如抽卡系统、底层战斗/检定协议改版、通用生产/经营规则、全局时间/月历机制）。
+        </li>
+        <li>
+          <strong>美化与优化</strong>
+          ：不增加新世界观剧情、不改核心规则，仅做视听美化、辅助面板/工具脚本或提示词纠偏补丁。
+        </li>
+        <li>
+          <strong>开局设定</strong>：由角色卡「自定义开局」导出的结构化开局包。
+        </li>
+      </ul>
+    </details>
+  );
+}
+
+export function IncludedTypesField({
   compact = false,
   projectType,
   includedTypes,
   disabled,
   onChange,
 }: {
-  idPrefix: string;
   compact?: boolean;
   projectType: ProjectType | "";
   includedTypes: readonly ProjectType[];
@@ -38,71 +124,49 @@ export function ProjectClassification({
       </div>
     </fieldset>
   );
+  return compact ? (
+    <details className="create-included">
+      <summary>包含的其他类型{includedTypes.length > 0 ? `（已选 ${includedTypes.length}）` : "（可选）"}</summary>
+      {otherTypes}
+    </details>
+  ) : (
+    otherTypes
+  );
+}
+
+export function ProjectClassification({
+  idPrefix,
+  compact = false,
+  projectType,
+  includedTypes,
+  disabled,
+  onChange,
+}: {
+  idPrefix: string;
+  compact?: boolean;
+  projectType: ProjectType | "";
+  includedTypes: readonly ProjectType[];
+  disabled: boolean;
+  onChange: (projectType: ProjectType | "", includedTypes: ProjectType[]) => void;
+}) {
   return (
     <div className="project-classification">
-      <label htmlFor={`${idPrefix}-project-type`}>
-        主要分类（必选）
-        <select
-          id={`${idPrefix}-project-type`}
-          required
-          value={projectType}
-          disabled={disabled}
-          aria-describedby={`${idPrefix}-classification-hint`}
-          onChange={(event) => {
-            const primary = event.target.value as ProjectType;
-            onChange(
-              primary,
-              includedTypes.filter((type) => type !== "系统核心" && type !== primary),
-            );
-          }}
-        >
-          <option value="" disabled>
-            请选择主要分类
-          </option>
-          {PROJECT_TYPES.map((type) => (
-            <option key={type} value={type}>
-              {type}
-            </option>
-          ))}
-        </select>
-      </label>
-      <p id={`${idPrefix}-classification-hint`} className={compact ? "sr-only" : "field-hint"}>
-        请按作品核心定位选择一项主要分类，可额外勾选兼有的其他类型。
-      </p>
-      <details className="classification-guide">
-        <summary>查看六大分类边界说明</summary>
-        <ul>
-          <li>
-            <strong>系统核心</strong>：陪伴并主持整局游戏的「命定核心」主控作品。
-          </li>
-          <li>
-            <strong>角色</strong>：具体个体人物（NPC、同伴、宿敌）的人设与个人剧情。
-          </li>
-          <li>
-            <strong>世界与事件</strong>
-            ：向世界加入客观存在的事物、职业与故事——地区/地下城、国家/势力/组织、种族、职业与超凡流派、魔物生态、神明宗教、物品装备、社会产业设定及各类事件（配套施法、制作或局部状态机制服务于该特定设定本身时仍归入世界与事件）。
-          </li>
-          <li>
-            <strong>玩法机制</strong>
-            ：改变整局游戏运转与判定的通用玩法子系统或全局机制规则（如抽卡系统、底层战斗/检定协议改版、通用生产/经营规则、全局时间/月历机制）。
-          </li>
-          <li>
-            <strong>美化与优化</strong>
-            ：不增加新世界观剧情、不改核心规则，仅做视听美化、辅助面板/工具脚本或提示词纠偏补丁。
-          </li>
-          <li>
-            <strong>开局设定</strong>：由角色卡「自定义开局」导出的结构化开局包。
-          </li>
-        </ul>
-      </details>
-      {compact ? (
-        <details className="create-included">
-          <summary>包含的其他类型{includedTypes.length > 0 ? `（已选 ${includedTypes.length}）` : "（可选）"}</summary>
-          {otherTypes}
-        </details>
-      ) : (
-        otherTypes
-      )}
+      <PrimaryClassificationField
+        idPrefix={idPrefix}
+        compact={compact}
+        projectType={projectType}
+        includedTypes={includedTypes}
+        disabled={disabled}
+        onChange={onChange}
+      />
+      <ClassificationGuideDetails />
+      <IncludedTypesField
+        compact={compact}
+        projectType={projectType}
+        includedTypes={includedTypes}
+        disabled={disabled}
+        onChange={onChange}
+      />
     </div>
   );
 }

@@ -15,6 +15,7 @@ import {
 import { useId, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
+import { Select } from "../../../components/ui/select";
 import { VariableDeclarationSuggestions } from "./VariableDeclarationSuggestions";
 import type { VariableDeclarationPreview } from "./variableDeclarationPreview";
 
@@ -161,19 +162,25 @@ export function VariableUsageEditor({
                           <code className="variable-usage-path">
                             {entry.path === "*" ? "全部游戏状态（*）" : entry.path}
                           </code>
-                          <select
+                          <Select
                             aria-label={`${entry.path} 读写方式`}
                             disabled={disabled}
                             value={entry.access}
+                            wrapperClassName="w-auto shrink-0"
+                            className="min-h-8 py-1 pl-2.5 pr-8 text-xs leading-4"
                             onChange={(event) =>
                               updateEntry(entry, {
                                 access: event.target.value === "write" ? "write" : "read",
                               })
                             }
                           >
-                            <option value="write">会修改</option>
-                            <option value="read">只读</option>
-                          </select>
+                            <option value="write" className="bg-[var(--surface)] text-[var(--text)]">
+                              会修改
+                            </option>
+                            <option value="read" className="bg-[var(--surface)] text-[var(--text)]">
+                              只读
+                            </option>
+                          </Select>
                           <span className="variable-badge variable-badge-source">
                             {entry.source === "auto" ? "自动提取" : "手动补充"}
                           </span>
@@ -220,23 +227,29 @@ export function VariableUsageEditor({
         <p className="field-hint">只读取或提示 AI 更新的变量不要求声明，需要时可在此补充。</p>
         <div className="variable-usage-add">
           <div className="variable-usage-add-row variable-usage-add-row-primary">
-            <label htmlFor={`${idPrefix}-scope`}>
-              作用域
-              <select
+            <label
+              htmlFor={`${idPrefix}-scope`}
+              className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]"
+            >
+              <span>作用域</span>
+              <Select
                 id={`${idPrefix}-scope`}
                 disabled={disabled}
                 value={scope}
                 onChange={(event) => setScope(event.target.value as VariableScope)}
               >
                 {SCOPE_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
+                  <option key={option.value} value={option.value} className="bg-[var(--surface)] text-[var(--text)]">
                     {option.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
-            <label htmlFor={`${idPrefix}-path`}>
-              变量路径
+            <label
+              htmlFor={`${idPrefix}-path`}
+              className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]"
+            >
+              <span>变量路径</span>
               <Input
                 id={`${idPrefix}-path`}
                 disabled={disabled}
@@ -248,20 +261,30 @@ export function VariableUsageEditor({
             </label>
           </div>
           <div className="variable-usage-add-row variable-usage-add-row-secondary">
-            <label htmlFor={`${idPrefix}-access`}>
-              读写方式
-              <select
+            <label
+              htmlFor={`${idPrefix}-access`}
+              className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]"
+            >
+              <span>读写方式</span>
+              <Select
                 id={`${idPrefix}-access`}
                 disabled={disabled}
                 value={access}
                 onChange={(event) => setAccess(event.target.value === "write" ? "write" : "read")}
               >
-                <option value="write">会修改</option>
-                <option value="read">只读</option>
-              </select>
+                <option value="write" className="bg-[var(--surface)] text-[var(--text)]">
+                  会修改
+                </option>
+                <option value="read" className="bg-[var(--surface)] text-[var(--text)]">
+                  只读
+                </option>
+              </Select>
             </label>
-            <label htmlFor={`${idPrefix}-note`}>
-              用途说明（选填）
+            <label
+              htmlFor={`${idPrefix}-note`}
+              className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]"
+            >
+              <span>用途说明（选填）</span>
               <Input
                 id={`${idPrefix}-note`}
                 disabled={disabled}

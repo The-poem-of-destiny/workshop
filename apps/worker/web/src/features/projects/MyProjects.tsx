@@ -1,4 +1,4 @@
-import { ArrowLeft, Bookmark, BookOpen, Code2, Compass, Download, Eye, Plus, RefreshCcw, ThumbsUp } from "lucide-react";
+import { Bookmark, BookOpen, Code2, Compass, Download, Plus, RefreshCcw, ThumbsUp } from "lucide-react";
 import { type Ref, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   type AuthorCollection,
@@ -8,7 +8,6 @@ import {
   getSessionGeneration,
   type ProjectSummary,
 } from "../../api";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog";
 import authorRowStyles from "./AuthorProjectRow.module.css";
 import { type EditorRefresh, needsDraftRead, noteWrite, readDraft } from "./authoring/draftWrite";
 import { type CoverWrite, coverListItem, type useCoverWrites } from "./authoring/useCoverWrites";
@@ -17,6 +16,7 @@ import "../../styles/workspaces.css";
 import "../../styles/task-workspaces.css";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { DraftRowActions } from "./authoring/DraftRowActions";
+import type { EditorTabId } from "./authoring/EditorWorkspaceChrome";
 import { useArchiveReload } from "./authoring/useArchiveReload";
 import { CollectionsManager } from "./CollectionsManager";
 import { ProjectEditor } from "./ProjectEditor";
@@ -129,11 +129,14 @@ function useProjectCoverRows(
   listed: AuthorProject[],
   coverWrites: ReturnType<typeof useCoverWrites>,
   initialSelectedId: string | null,
+  initialSelectedTab: EditorTabId,
   onError: (message: string) => void,
   onRead: (draft: AuthorProject) => void,
 ) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [initialTab, setInitialTab] = useState<EditorTabId>("profile");
   const initialSelection = useRef(initialSelectedId);
+  const initialSelectionTab = useRef(initialSelectedTab);
   const openingRequest = useRef(0);
   useEffect(
     () => () => {
@@ -156,8 +159,9 @@ function useProjectCoverRows(
     const item = items.find((item) => item.project.id === initialSelection.current);
     if (!item) return;
     const write = writes.get(item.project.id);
-    if (write?.session === session && coverRowStatus(item, write)) return;
+    if ((write?.session === session && coverRowStatus(item, write)) || needsDraftRead(item)) return;
     initialSelection.current = null;
+    setInitialTab(initialSelectionTab.current);
     setSelectedId(item.project.id);
   }, [items, session, writes]);
   function controls(item: AuthorProject) {
@@ -183,8 +187,10 @@ function useProjectCoverRows(
         if (status === "read" && write) {
           void coverWrites.reconcile(id, write).then((snapshot) => {
             if (openingRequest.current !== request || session !== getSessionGeneration()) return;
-            if (snapshot) setSelectedId(id);
-            else onError("无法读取已保存的封面状态，请重试。");
+            if (snapshot) {
+              setInitialTab("profile");
+              setSelectedId(id);
+            } else onError("无法读取已保存的封面状态，请重试。");
           });
         } else if (verify) {
           void readDraft(id)
@@ -195,22 +201,30 @@ function useProjectCoverRows(
                 return;
               }
               onRead(snapshot);
+              setInitialTab("profile");
               setSelectedId(id);
             })
             .catch(() => {
               if (openingRequest.current === request && session === getSessionGeneration())
                 onError("读取草稿失败，请稍后重试。");
             });
-        } else setSelectedId(id);
+        } else {
+          setInitialTab("profile");
+          setSelectedId(id);
+        }
       },
     };
   }
+  useEffect(() => {
+    if (!selectedId) setInitialTab("profile");
+  }, [selectedId]);
   const selectedWrite = selectedId ? writes.get(selectedId) : undefined;
   return {
     items,
     controls,
     selectedId,
     setSelectedId,
+    initialTab,
     checkCover: selectedWrite?.session === session && selectedWrite.state === "unverified",
   };
 }
@@ -461,7 +475,6 @@ function useProjectRefresh(
 
 export function MyProjects({
   coverWrites,
-  feedbackRef,
   canAuthor = true,
   communityInviteUrl,
   onCreate,
@@ -469,12 +482,12 @@ export function MyProjects({
   onError,
   onNotice,
   initialSelectedId,
+  initialSelectedTab = "profile",
   onDirtyChange,
   onPublication,
   onInitialSelectionConsumed,
 }: {
   coverWrites: ReturnType<typeof useCoverWrites>;
-  feedbackRef: (host: HTMLDivElement | null) => void;
   canAuthor?: boolean;
   communityInviteUrl?: string | null;
   onCreate: () => void;
@@ -482,6 +495,7 @@ export function MyProjects({
   onError: (message: string) => void;
   onNotice: (message: string) => void;
   initialSelectedId?: string | null;
+  initialSelectedTab?: EditorTabId;
   onDirtyChange?: (dirty: boolean) => void;
   onPublication: () => void;
   onInitialSelectionConsumed?: () => void;
@@ -494,11 +508,19 @@ export function MyProjects({
     controls: coverControls,
     selectedId,
     setSelectedId,
+    initialTab,
     checkCover,
-  } = useProjectCoverRows(survivingItems, coverWrites, initialSelectedId ?? null, onError, (draft) => {
-    void refresh({ confirmed: draft });
-    if (needsDraftRead(draft)) onError("仍读到原版本，上次请求可能还在处理。请先核对文件和送审状态。");
-  });
+  } = useProjectCoverRows(
+    survivingItems,
+    coverWrites,
+    initialSelectedId ?? null,
+    initialSelectedTab,
+    onError,
+    (draft) => {
+      void refresh({ confirmed: draft });
+      if (needsDraftRead(draft)) onError("仍读到原版本，上次请求可能还在处理。请先核对文件和送审状态。");
+    },
+  );
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | Progress>("all");
   // Closing a dialog or even the editor must not revive a known-stale visibility write.
@@ -730,216 +752,200 @@ export function MyProjects({
     };
   }, [loading, pendingId]);
 
+  useEffect(() => {
+    if (selectedId || !returnedId) return;
+    const frame = requestAnimationFrame(() => {
+      returnedRow.current?.focus({ preventScroll: true });
+      returnedRow.current?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selectedId, returnedId]);
+
   return (
-    <div className="workspace workspace-projects">
-      <section className="workspace-section project-index">
-        <div className="workspace-heading">
-          <div>
-            <p className="workspace-kicker">创作者工作台</p>
-            <h2 ref={heading} tabIndex={-1}>
-              我的项目
-            </h2>
-          </div>
-          <div className="workspace-actions">
-            {canAuthor ? (
-              <button type="button" onClick={onCreate} className="workspace-primary">
-                <Plus aria-hidden="true" />
-                新建项目
-              </button>
-            ) : null}
-            <button type="button" onClick={() => void refresh()} disabled={loading}>
-              <RefreshCcw aria-hidden="true" />
-              {loading ? "刷新中…" : "刷新"}
-            </button>
-          </div>
-        </div>
-
-        {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
-
-        <div className="workspace-filter-bar">
-          <fieldset className="workspace-status-pills" aria-label="草稿与最近审核">
-            {(["all", "draft", "review", "approved", "rejected", "withdrawn", "superseded"] as const).map((key) => {
-              const count =
-                key === "all"
-                  ? visibilityFilter === "all"
-                    ? items.length
-                    : statusCounts[visibilityFilter]
-                  : statusCounts[key];
-              if ((key === "withdrawn" || key === "superseded") && !count && key !== statusFilter) return null;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={statusFilter === key}
-                  className={`status-pill-tab${statusFilter === key ? " is-active" : ""}`}
-                  onClick={() => setStatusFilter(key)}
-                >
-                  <span>{key === "all" ? "全部" : PROGRESS_LABELS[key]}</span>
-                  <small>{count}</small>
-                </button>
-              );
-            })}
-          </fieldset>
-          <label>
-            <span className="sr-only">项目可见性</span>
-            <select
-              value={visibilityFilter}
-              onChange={(event) => setVisibilityFilter(event.target.value as "all" | Visibility)}
-            >
-              <option value="all">全部可见性</option>
-              <option value="public">公开展示（{statusCounts.public}）</option>
-              <option value="hidden">未公开（{statusCounts.hidden}）</option>
-            </select>
-          </label>
-          <label className="workspace-search-inline" htmlFor="project-search">
-            <span className="sr-only">搜索项目</span>
-            <input
-              id="project-search"
-              type="search"
-              value={search}
-              placeholder="搜索标题、分类或标签…"
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </label>
-        </div>
-
-        {loading && items.length === 0 ? <p className="workspace-state">正在加载项目…</p> : null}
-        {!loading && items.length === 0 ? (
-          <div className="workspace-state workspace-empty">
-            <strong>还没有发布或草稿项目</strong>
-            <span>
-              {canAuthor
-                ? "新建项目并上传世界书、正则或开局设定文件，即可提交发布到创意工坊。"
-                : "加入社区 Discord 服务器并重新登录后，即可新建并发布作品。"}
-            </span>
-            {canAuthor ? (
-              <button type="button" className="workspace-primary" onClick={onCreate}>
-                新建第一个项目
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-        {!loading && items.length > 0 && visibleItems.length === 0 ? (
-          <p className="workspace-state">没有匹配当前筛选条件的项目。</p>
-        ) : null}
-        {visibleItems.length > 0 ? (
-          <div className="project-list workspace-project-list">
-            {visibleItems.map((item) => {
-              const p = item.project;
-              const cover = coverControls(item);
-              const resolvedCoverUrl = p.coverUrl ? privateCoverUrls[p.coverUrl] : null;
-              const hasCover = Boolean(resolvedCoverUrl && !failedCovers[p.coverUrl ?? ""]);
-              return (
-                <AuthorProjectRow
-                  key={p.id}
-                  item={item}
-                  cover={cover}
-                  coverUrl={hasCover ? resolvedCoverUrl : null}
-                  rowRef={p.id === returnedId ? returnedRow : undefined}
-                  selected={p.id === selectedId}
-                  onCoverError={() => setFailedCovers((prev) => ({ ...prev, [p.coverUrl ?? ""]: true }))}
-                  onRemoved={removeDraft}
-                  onRefreshed={updateCheckedDraft}
-                />
-              );
-            })}
-          </div>
-        ) : null}
-      </section>
-
-      <CollectionsManager
-        onDirtyChange={setCollectionDirty}
-        canAuthor={canAuthor}
-        projects={items}
-        collections={collections}
-        loading={loading}
-        onReload={refresh}
-        onNotice={onNotice}
-        onError={onError}
-      />
-
-      <Dialog open={Boolean(selected)} onOpenChange={(open) => !open && closeEditor()}>
-        {selected ? (
-          <DialogContent
-            className="task-workspace author-task mobile-sheet"
-            aria-describedby="author-task-description"
-            onEscapeKeyDown={(event) => {
-              // Radix handles Escape before the picker can dismiss its own list.
-              if (
-                event.target instanceof Element &&
-                event.target.matches('.req-project-picker [role="combobox"][aria-expanded="true"]')
-              ) {
-                event.preventDefault();
-              }
+    <div className={selected ? "w-full" : "workspace workspace-projects"}>
+      {selected ? (
+        <section
+          className="w-full font-[family-name:var(--font-sans-editor)] text-[14px] leading-[1.55] tracking-normal"
+          aria-label={`${selected.project.title} · 编辑项目`}
+          data-editor-workspace="true"
+        >
+          <ProjectEditor
+            key={`${selected.project.id}:${reloadedEditor?.projectId === selected.project.id ? reloadedEditor.serial : 0}`}
+            canAuthor={canAuthor}
+            communityInviteUrl={communityInviteUrl}
+            entry={selected}
+            initialTab={initialTab}
+            badges={<ProjectBadges entry={selected} />}
+            collections={collections}
+            onBack={closeEditor}
+            onPreview={onPreview ? (opener) => onPreview(selected.project, opener) : undefined}
+            onWithdrawAndEdit={
+              canAuthor
+                ? () =>
+                    setWithdrawPrompt({
+                      entry: selected,
+                      action: projectState(selected).draft ? "reuse" : "create",
+                    })
+                : undefined
+            }
+            onWithdrawOnly={() => setWithdrawPrompt({ entry: selected, action: "only" })}
+            visibilityRecovery={{
+              stale: staleVisibility.has(selected.project.id),
+              invalidate: () => setStaleVisibility((ids) => new Set(ids).add(selected.project.id)),
+              reload: reloadProject,
+              reloadArchive: reloadArchiveProject,
             }}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              returnedRow.current?.focus({ preventScroll: true });
-              returnedRow.current?.scrollIntoView({ block: "nearest" });
-            }}
-          >
-            <header className="task-workspace-header">
-              <div className="task-workspace-title-group">
-                <div className="task-workspace-title-row">
-                  <DialogTitle>{selected.project.title} · 编辑项目</DialogTitle>
-                  <ProjectBadges entry={selected} />
-                </div>
-                <DialogDescription id="author-task-description">送审前的修改不会影响已公开的版本。</DialogDescription>
+            versionBusy={busy}
+            onNewVersion={() => void createVersion(selected)}
+            onRefresh={refresh}
+            uploadCoverFile={coverWrites.upload}
+            checkCover={checkCover}
+            onReloadMemberships={() => reloadProjectCollections(selected.project.id)}
+            onError={onError}
+            onNotice={onNotice}
+            onDirtyChange={setDirty}
+          />
+        </section>
+      ) : (
+        <>
+          <section className="workspace-section project-index">
+            <div className="workspace-heading">
+              <div>
+                <p className="workspace-kicker">创作者工作台</p>
+                <h2 ref={heading} tabIndex={-1}>
+                  我的项目
+                </h2>
               </div>
-              <div className="task-workspace-header-actions">
-                {onPreview && selected.project.visibility === "public" && selected.project.publishedVersionId ? (
-                  <button
-                    type="button"
-                    className="task-preview-btn"
-                    title="以读者视角预览线上公开页"
-                    onClick={(event) => onPreview(selected.project, event.currentTarget)}
-                  >
-                    <Eye aria-hidden="true" />
-                    <span>预览公开页</span>
+              <div className="workspace-actions">
+                {canAuthor ? (
+                  <button type="button" onClick={onCreate} className="workspace-primary">
+                    <Plus aria-hidden="true" />
+                    新建项目
                   </button>
                 ) : null}
-                <button type="button" className="task-return-btn" onClick={closeEditor}>
-                  <ArrowLeft aria-hidden="true" />
-                  <span>返回我的项目</span>
+                <button type="button" onClick={() => void refresh()} disabled={loading}>
+                  <RefreshCcw aria-hidden="true" />
+                  {loading ? "刷新中…" : "刷新"}
                 </button>
               </div>
-            </header>
-            <ProjectEditor
-              key={`${selected.project.id}:${reloadedEditor?.projectId === selected.project.id ? reloadedEditor.serial : 0}`}
-              canAuthor={canAuthor}
-              communityInviteUrl={communityInviteUrl}
-              entry={selected}
-              collections={collections}
-              onWithdrawAndEdit={
-                canAuthor
-                  ? () =>
-                      setWithdrawPrompt({
-                        entry: selected,
-                        action: projectState(selected).draft ? "reuse" : "create",
-                      })
-                  : undefined
-              }
-              onWithdrawOnly={() => setWithdrawPrompt({ entry: selected, action: "only" })}
-              visibilityRecovery={{
-                stale: staleVisibility.has(selected.project.id),
-                invalidate: () => setStaleVisibility((ids) => new Set(ids).add(selected.project.id)),
-                reload: reloadProject,
-                reloadArchive: reloadArchiveProject,
-              }}
-              versionBusy={busy}
-              onNewVersion={() => void createVersion(selected)}
-              onRefresh={refresh}
-              uploadCoverFile={coverWrites.upload}
-              checkCover={checkCover}
-              onReloadMemberships={() => reloadProjectCollections(selected.project.id)}
-              onError={onError}
-              onNotice={onNotice}
-              onDirtyChange={setDirty}
-            />
-            <div className="author-feedback" ref={feedbackRef} />
-          </DialogContent>
-        ) : null}
-      </Dialog>
+            </div>
+
+            {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
+
+            <div className="workspace-filter-bar">
+              <fieldset className="workspace-status-pills" aria-label="草稿与最近审核">
+                {(["all", "draft", "review", "approved", "rejected", "withdrawn", "superseded"] as const).map((key) => {
+                  const count =
+                    key === "all"
+                      ? visibilityFilter === "all"
+                        ? items.length
+                        : statusCounts[visibilityFilter]
+                      : statusCounts[key];
+                  if ((key === "withdrawn" || key === "superseded") && !count && key !== statusFilter) return null;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={statusFilter === key}
+                      className={`status-pill-tab${statusFilter === key ? " is-active" : ""}`}
+                      onClick={() => setStatusFilter(key)}
+                    >
+                      <span>{key === "all" ? "全部" : PROGRESS_LABELS[key]}</span>
+                      <small>{count}</small>
+                    </button>
+                  );
+                })}
+              </fieldset>
+              <label>
+                <span className="sr-only">项目可见性</span>
+                <select
+                  value={visibilityFilter}
+                  onChange={(event) => setVisibilityFilter(event.target.value as "all" | Visibility)}
+                >
+                  <option value="all">全部可见性</option>
+                  <option value="public">公开展示（{statusCounts.public}）</option>
+                  <option value="hidden">未公开（{statusCounts.hidden}）</option>
+                </select>
+              </label>
+              <label className="workspace-search-inline" htmlFor="project-search">
+                <span className="sr-only">搜索项目</span>
+                <input
+                  id="project-search"
+                  type="search"
+                  value={search}
+                  placeholder="搜索标题、分类或标签…"
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </label>
+            </div>
+
+            {loading && items.length === 0 ? <p className="workspace-state">正在加载项目…</p> : null}
+            {!loading && items.length === 0 ? (
+              <div className="workspace-state workspace-empty">
+                <strong>还没有发布或草稿项目</strong>
+                <span>
+                  {canAuthor
+                    ? "新建项目并上传世界书、正则或开局设定文件，即可提交发布到创意工坊。"
+                    : "加入社区 Discord 服务器并重新登录后，即可新建并发布作品。"}
+                </span>
+                {canAuthor ? (
+                  <button type="button" className="workspace-primary" onClick={onCreate}>
+                    新建第一个项目
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {!loading && items.length > 0 && visibleItems.length === 0 ? (
+              <p className="workspace-state">没有匹配当前筛选条件的项目。</p>
+            ) : null}
+            {visibleItems.length > 0 ? (
+              <div className="project-list workspace-project-list">
+                {visibleItems.map((item) => {
+                  const p = item.project;
+                  const baseCover = coverControls(item);
+                  const cover = {
+                    ...baseCover,
+                    activate: () => {
+                      if (baseCover.uploading) return;
+                      if (collectionDirty && !window.confirm("合集有尚未保存的修改，确定放弃并打开项目编辑？")) {
+                        return;
+                      }
+                      if (collectionDirty) setCollectionDirty(false);
+                      baseCover.activate();
+                    },
+                  };
+                  const resolvedCoverUrl = p.coverUrl ? privateCoverUrls[p.coverUrl] : null;
+                  const hasCover = Boolean(resolvedCoverUrl && !failedCovers[p.coverUrl ?? ""]);
+                  return (
+                    <AuthorProjectRow
+                      key={p.id}
+                      item={item}
+                      cover={cover}
+                      coverUrl={hasCover ? resolvedCoverUrl : null}
+                      rowRef={p.id === returnedId ? returnedRow : undefined}
+                      selected={p.id === selectedId}
+                      onCoverError={() => setFailedCovers((prev) => ({ ...prev, [p.coverUrl ?? ""]: true }))}
+                      onRemoved={removeDraft}
+                      onRefreshed={updateCheckedDraft}
+                    />
+                  );
+                })}
+              </div>
+            ) : null}
+          </section>
+
+          <CollectionsManager
+            onDirtyChange={setCollectionDirty}
+            canAuthor={canAuthor}
+            projects={items}
+            collections={collections}
+            loading={loading}
+            onReload={refresh}
+            onNotice={onNotice}
+            onError={onError}
+          />
+        </>
+      )}
 
       <WithdrawalDialog
         open={withdrawPrompt !== null}

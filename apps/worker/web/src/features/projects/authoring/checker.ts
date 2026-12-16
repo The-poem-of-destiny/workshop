@@ -150,7 +150,9 @@ function appendStartSource(
   name: string,
 ): boolean {
   if (!startAsset || (book && book !== startAsset.file.name)) return false;
-  const entry = startAsset.entries.find((item) => item.name === name || item.name.includes(name));
+  const entry =
+    startAsset.entries.find((item) => item.name === name) ??
+    startAsset.entries.find((item) => item.name.includes(name));
   if (!entry) return false;
   const key = `${startAsset.file.name}\u0000${entry.name}`;
   if (!seen.has(key)) {
@@ -272,12 +274,17 @@ export function buildReportMarkdown(
           ...check.groups.flatMap((group) => [
             `### ${group.label}${group.book ? `（${group.book}）` : ""}`,
             "",
-            ...group.findings.flatMap((finding) => [
-              `- [${finding.ruleId}] ${finding.title}（${SEVERITY_LABELS[finding.severity]}）`,
-              `  - 位置：第 ${finding.line} 行，第 ${finding.column} 列`,
-              ...(finding.detail ? [`  - 问题：${finding.detail}`] : []),
-              ...(finding.suggestion ? [`  - 建议：${finding.suggestion}`] : []),
-            ]),
+            ...group.findings.flatMap((finding) => {
+              const linePart = Number.isFinite(finding.line) ? `第 ${finding.line} 行` : "";
+              const colPart = Number.isFinite(finding.column) ? `第 ${finding.column} 列` : "";
+              const posText = [linePart, colPart].filter(Boolean).join("，") || "文件级";
+              return [
+                `- [${finding.ruleId}] ${finding.title}（${SEVERITY_LABELS[finding.severity]}）`,
+                `  - 位置：${posText}`,
+                ...(finding.detail ? [`  - 问题：${finding.detail}`] : []),
+                ...(finding.suggestion ? [`  - 建议：${finding.suggestion}`] : []),
+              ];
+            }),
             "",
           ]),
         ];

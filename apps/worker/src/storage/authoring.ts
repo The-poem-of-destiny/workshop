@@ -100,7 +100,7 @@ function toSummary(row: SummaryRow): ProjectSummary {
 }
 
 const summarySql = `
-  SELECT p.id, r.title, r.summary, r.description, r.project_type, r.included_types,
+  SELECT p.id, r.title, r.summary, r.changelog, r.description, r.project_type, r.included_types,
     p.visibility, p.archived_at, p.published_at, p.updated_at, p.published_version_id, p.downloads_count, p.likes_count,
     p.subscriptions_count, u.id AS author_id, COALESCE(u.global_name, u.username) AS author_name,
     u.avatar AS author_avatar, r.tags,

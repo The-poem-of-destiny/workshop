@@ -8,10 +8,12 @@ import {
   variableEntryKey,
 } from "./variable-usage.js";
 
+export const MAX_CHANGELOG_LENGTH = 50_000;
+
 const METADATA_LIMITS = {
   title: WORKSHOP_LIMITS.projectTitleMaxLength,
   summary: 50,
-  changelog: 10_000,
+  changelog: MAX_CHANGELOG_LENGTH,
   description: 100_000,
   requirementsNotes: 2_000,
   versionLabel: 80,

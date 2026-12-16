@@ -59,17 +59,16 @@ class DeferredView extends Component<{ title: string; children: ReactNode }, { f
   }
 }
 export function WorkshopWorkspaces({
-  authorFeedbackRef,
   view,
   onDirtyChange,
   me,
   canAuthor,
   communityInviteUrl,
-  setNewlyCreatedProjectId,
+  initialProjectSelection,
+  setInitialProjectSelection,
   setView,
   setError,
   setNotice,
-  newlyCreatedProjectId,
   subscriptionOverrides,
   onSubscriptionChange,
   detailOpener,
@@ -97,17 +96,16 @@ export function WorkshopWorkspaces({
   onOpenAuthor,
   children,
 }: {
-  authorFeedbackRef: (host: HTMLDivElement | null) => void;
   view: ReturnType<typeof useWorkshopNavigation>["view"];
   onDirtyChange: (dirty: boolean) => void;
   me: ReturnType<typeof useWorkshopSession>["me"];
   canAuthor: boolean;
   communityInviteUrl?: string | null;
-  setNewlyCreatedProjectId: (id: string | null) => void;
+  initialProjectSelection: { id: string; tab: "profile" | "release" } | null;
+  setInitialProjectSelection: (selection: { id: string; tab: "profile" | "release" } | null) => void;
   setView: ReturnType<typeof useWorkshopNavigation>["setView"];
   setError: (message: string | null) => void;
   setNotice: (message: string | null) => void;
-  newlyCreatedProjectId: string | null;
   subscriptionOverrides: Record<string, boolean>;
   onSubscriptionChange: (projectId: string, subscribed: boolean) => void;
   detailOpener: RefObject<HTMLElement | null>;
@@ -164,7 +162,7 @@ export function WorkshopWorkspaces({
         onDirtyChange={onDirtyChange}
         onCreated={(projectId) => {
           onDirtyChange(false);
-          setNewlyCreatedProjectId(projectId);
+          setInitialProjectSelection({ id: projectId, tab: "release" });
           setView("projects");
         }}
         onCancel={() => setView("projects")}
@@ -176,12 +174,12 @@ export function WorkshopWorkspaces({
     <DeferredView key="projects" title="我的项目">
       <MyProjects
         coverWrites={coverWrites}
-        feedbackRef={authorFeedbackRef}
         canAuthor={canAuthor}
         communityInviteUrl={communityInviteUrl}
         onDirtyChange={onDirtyChange}
-        initialSelectedId={newlyCreatedProjectId}
-        onInitialSelectionConsumed={() => setNewlyCreatedProjectId(null)}
+        initialSelectedId={initialProjectSelection?.id ?? null}
+        initialSelectedTab={initialProjectSelection?.tab}
+        onInitialSelectionConsumed={() => setInitialProjectSelection(null)}
         onPublication={onPublication}
         onCreate={() => setView("create")}
         onPreview={(project, opener) => {

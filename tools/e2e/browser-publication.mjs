@@ -52,6 +52,10 @@ export async function checkStaleVisibility({ page, editor, api, base, id }) {
     await page.locator(".workspace-project-row").filter({ hasText: "E2E 开局骑士团" }).click();
   };
   await openEditor();
+  await editor
+    .getByRole("tab", { name: /^合集、记录与管理/ })
+    .first()
+    .click();
   const danger = editor.locator("summary", { hasText: "项目可见性与危险操作" });
   await danger.click();
   await button("设为仅自己可见").click();

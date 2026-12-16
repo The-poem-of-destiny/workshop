@@ -109,7 +109,9 @@ export function ImagePicker({
             </div>
             <figcaption>
               {pending
-                ? `待上传：${pending.file.name}（${pending.width}×${pending.height} · ${formatBytes(pending.file.size)}）`
+                ? pending.compression
+                  ? `已自动压缩：${formatBytes(pending.compression.originalBytes)} (${pending.compression.originalWidth}×${pending.compression.originalHeight}) → ${formatBytes(pending.file.size)} (${pending.width}×${pending.height} · ${pending.compression.outputFormat.toUpperCase()})`
+                  : `待上传：${pending.file.name}（${pending.width}×${pending.height} · ${formatBytes(pending.file.size)}）`
                 : "当前已保存图片"}
             </figcaption>
           </figure>
@@ -139,7 +141,7 @@ export function ImagePicker({
           </label>
           <button
             type="button"
-            className="crop-reset-btn"
+            className="crop-reset-btn inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2.5 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-45"
             disabled={disabled || (crop.posX === 50 && crop.posY === 50 && crop.zoom === 1)}
             onClick={() => crop.onChange({ posX: 50, posY: 50, zoom: 1 })}
           >
@@ -150,7 +152,10 @@ export function ImagePicker({
       ) : null}
 
       <div className="asset-actions">
-        <label className="file-button" htmlFor={id}>
+        <label
+          className="file-button inline-flex h-9 cursor-pointer items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3.5 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] focus-within:border-[var(--accent)] focus-within:ring-[3px] focus-within:ring-[var(--accent)]/16"
+          htmlFor={id}
+        >
           {pending ? "重新选择" : label}
           <input
             id={id}
@@ -166,7 +171,11 @@ export function ImagePicker({
         {onUpload ? (
           <button
             type="button"
-            className={pending ? "workspace-primary" : undefined}
+            className={
+              pending
+                ? "workspace-primary inline-flex h-9 items-center justify-center rounded-md border border-[var(--accent)] bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] transition-opacity hover:opacity-90 disabled:opacity-45"
+                : "inline-flex h-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3.5 text-xs font-medium text-[var(--text)] transition-colors disabled:opacity-45"
+            }
             onClick={onUpload}
             disabled={disabled || !pending}
           >
@@ -174,12 +183,17 @@ export function ImagePicker({
           </button>
         ) : null}
         {pending || checking ? (
-          <button type="button" onClick={onClear} disabled={disabled}>
+          <button
+            type="button"
+            onClick={onClear}
+            disabled={disabled}
+            className="inline-flex h-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3.5 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)] disabled:opacity-45"
+          >
             取消选择
           </button>
         ) : null}
       </div>
-      {checking ? <p role="status">正在读取图片…</p> : null}
+      {checking ? <p role="status">正在读取并处理图片…</p> : null}
       {error ? (
         <p className="asset-error" role="alert">
           {error}

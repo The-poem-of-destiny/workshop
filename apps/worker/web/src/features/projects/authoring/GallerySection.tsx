@@ -127,9 +127,10 @@ export function GallerySection({
   }
 
   return (
-    <section className="workspace-section authoring-section">
-      <h3>详情展示图（可选，最多 2 张）</h3>
-      <p className="workspace-muted">展示在作品详情页轮播区，支持 JPEG、PNG 或 WebP，单张不超过 1 MiB。</p>
+    <section className="flex flex-col gap-3">
+      <p className="m-0 text-xs text-[var(--muted)]">
+        展示在作品详情页轮播区（最多 2 张），支持 JPEG、PNG 或 WebP（≤20 MiB，超过 1 MiB 自动压缩），上传后立即生效。
+      </p>
       <div className="gallery-picker-grid">
         {([0, 1] as const).map((slot) => {
           const picker = slot === 0 ? slot0 : slot1;
@@ -140,7 +141,12 @@ export function GallerySection({
               <div className="gallery-slot-head">
                 <strong>展示图 {slot + 1}</strong>
                 {canAuthor && hasRemote && !picker.pending && !picker.checking ? (
-                  <button type="button" className="link-danger" disabled={busy} onClick={() => setDeleteSlot(slot)}>
+                  <button
+                    type="button"
+                    className="link-danger inline-flex h-7 items-center rounded border border-[var(--danger-border)] bg-[var(--danger-soft)] px-2 text-xs text-[var(--danger)] transition-colors hover:bg-[var(--danger-soft-hover)] disabled:opacity-45"
+                    disabled={busy}
+                    onClick={() => setDeleteSlot(slot)}
+                  >
                     移除当前图片
                   </button>
                 ) : null}

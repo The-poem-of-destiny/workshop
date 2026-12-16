@@ -11,7 +11,9 @@ import {
   tokenEstimateError,
 } from "../projectMetadata";
 
-type Field = keyof ProjectForm;
+export type MetadataField = keyof ProjectForm;
+export type BeforeLocateResult = "handled" | "switched" | undefined;
+type Field = MetadataField;
 type Errors = Partial<Record<Field, string>>;
 const coverHint = "封面构图无效，请重新调整位置和缩放。";
 
@@ -60,24 +62,46 @@ function rejectedFields(reason: unknown, form: ProjectForm): Errors | null {
   return Object.keys(errors).length ? errors : null;
 }
 
-function locate(root: HTMLElement | null) {
-  const target = root?.querySelector<HTMLElement>('[aria-invalid="true"], [data-metadata-error]');
-  if (!target) return;
+function locate(root: HTMLElement | null): boolean {
+  if (!root) return false;
+  const target = [...root.querySelectorAll<HTMLElement>('[aria-invalid="true"], [data-metadata-error]')].find(
+    (el) => !el.closest("[hidden]"),
+  );
+  if (!target) return false;
   for (let el: HTMLElement | null = target; el; el = el.parentElement) {
     if (el instanceof HTMLDetailsElement) el.open = true;
     if (el === root) break;
   }
   target.focus({ preventScroll: true });
   target.scrollIntoView({ block: "center" });
+  return true;
+}
+
+function scheduleLocateAfterTabSwitch(root: { current: HTMLElement | null }): () => void {
+  let innerFrame = 0;
+  const outerFrame = requestAnimationFrame(() => {
+    if (!locate(root.current)) {
+      innerFrame = requestAnimationFrame(() => {
+        locate(root.current);
+      });
+    }
+  });
+  return () => {
+    cancelAnimationFrame(outerFrame);
+    if (innerFrame) cancelAnimationFrame(innerFrame);
+  };
 }
 
 export function useMetadataFeedback(
   form: ProjectForm,
   identity: string,
   previous?: AuthorTokenEstimateContract | null,
+  onBeforeLocate?: (field: Field | null) => BeforeLocateResult,
 ) {
   const id = useId();
   const root = useRef<HTMLElement>(null);
+  const beforeLocateRef = useRef(onBeforeLocate);
+  beforeLocateRef.current = onBeforeLocate;
   const [rejection, setRejection] = useState<{ form: ProjectForm; errors: Errors; identity: string } | null>(null);
   const errors: Errors = {};
   if (rejection?.identity === identity) {
@@ -101,8 +125,58 @@ export function useMetadataFeedback(
     return true;
   }
 
+  // The API's field order differs from the two forms (notably the two
+  // version fields). The footer and "去修改" must refer to the same control.
+  const firstEntry: [Field, string] | null =
+    (errors.title ? ["title", errors.title] : null) ??
+    (identity === "create"
+      ? ((errors.projectType ? ["projectType", errors.projectType] : null) ??
+        (errors.includedTypes ? ["includedTypes", errors.includedTypes] : null) ??
+        (errors.coverPositionX ? ["coverPositionX", errors.coverPositionX] : null) ??
+        (errors.coverPositionY ? ["coverPositionY", errors.coverPositionY] : null) ??
+        (errors.coverZoom ? ["coverZoom", errors.coverZoom] : null) ??
+        (errors.versionLabel ? ["versionLabel", errors.versionLabel] : null) ??
+        (errors.summary ? ["summary", errors.summary] : null) ??
+        (errors.description ? ["description", errors.description] : null) ??
+        (errors.changelog ? ["changelog", errors.changelog] : null))
+      : ((errors.versionLabel ? ["versionLabel", errors.versionLabel] : null) ??
+        (errors.summary ? ["summary", errors.summary] : null) ??
+        (errors.description ? ["description", errors.description] : null) ??
+        (errors.changelog ? ["changelog", errors.changelog] : null) ??
+        (errors.projectType ? ["projectType", errors.projectType] : null) ??
+        (errors.includedTypes ? ["includedTypes", errors.includedTypes] : null))) ??
+    (errors.tags ? ["tags", errors.tags] : null) ??
+    (errors.schemaVersion ? ["schemaVersion", errors.schemaVersion] : null) ??
+    (errors.discordThreadUrl ? ["discordThreadUrl", errors.discordThreadUrl] : null) ??
+    (errors.requirements ? ["requirements", errors.requirements] : null) ??
+    (relations.firstError ? ["requirements", relations.firstError] : null) ??
+    (errors.variableUsage ? ["variableUsage", errors.variableUsage] : null) ??
+    (errors.authorTokenEstimate ? ["authorTokenEstimate", errors.authorTokenEstimate] : null) ??
+    (tokenError ? ["authorTokenEstimate", tokenError] : null) ??
+    (errors.coverPositionX ? ["coverPositionX", errors.coverPositionX] : null) ??
+    (errors.coverPositionY ? ["coverPositionY", errors.coverPositionY] : null) ??
+    (errors.coverZoom ? ["coverZoom", errors.coverZoom] : null);
+  const firstField = firstEntry?.[0] ?? null;
+  const first = firstEntry?.[1] ?? null;
+  const firstFieldRef = useRef(firstField);
+  firstFieldRef.current = firstField;
+
+  function locateFirst() {
+    const mode = beforeLocateRef.current?.(firstFieldRef.current);
+    if (mode === "handled") return;
+    if (mode === "switched") {
+      scheduleLocateAfterTabSwitch(root);
+      return;
+    }
+    locate(root.current);
+  }
+
   useEffect(() => {
-    if (rejection?.identity === identity) locate(root.current);
+    if (rejection?.identity !== identity) return;
+    const mode = beforeLocateRef.current?.(firstFieldRef.current);
+    if (mode === "handled") return;
+    if (mode === "switched") return scheduleLocateAfterTabSwitch(root);
+    locate(root.current);
   }, [identity, rejection]);
 
   function control(field: Field) {
@@ -116,24 +190,6 @@ export function useMetadataFeedback(
     ) : null;
   }
 
-  // The API's field order differs from the two forms (notably the two
-  // version fields). The footer and "去修改" must refer to the same control.
-  const classification = errors.projectType ?? errors.includedTypes;
-  const cover = errors.coverPositionX ?? errors.coverPositionY ?? errors.coverZoom;
-  const basics = errors.versionLabel ?? errors.summary ?? errors.description ?? errors.changelog;
-  const first =
-    errors.title ??
-    (identity === "create" ? (classification ?? cover ?? basics) : (basics ?? classification)) ??
-    errors.tags ??
-    errors.schemaVersion ??
-    errors.discordThreadUrl ??
-    errors.requirements ??
-    relations.firstError ??
-    errors.variableUsage ??
-    errors.authorTokenEstimate ??
-    tokenError ??
-    cover;
-
   return {
     root: (node: HTMLElement | null) => {
       root.current = node;
@@ -142,10 +198,11 @@ export function useMetadataFeedback(
     message,
     reject,
     first,
+    firstField,
     tokenError,
     completed: relations.completed,
     coverError: message("coverPositionX") ?? message("coverPositionY") ?? message("coverZoom"),
-    locate: () => locate(root.current),
+    locate: locateFirst,
   };
 }
 
