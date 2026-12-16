@@ -260,6 +260,10 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
     return identity.identityGrantTurnstilePass(this.guardedEnv, ...args);
   }
 
+  authorDeleteUnsubmittedDraft(...args: OperationArgs<Parameters<typeof authoring.authorDeleteUnsubmittedDraft>>) {
+    return authoring.authorDeleteUnsubmittedDraft(this.guardedEnv, ...args);
+  }
+
   async authorAdminDeleteProject(...args: OperationArgs<Parameters<typeof authoring.authorDeleteProject>>) {
     const result = await authoring.authorDeleteProject(this.guardedEnv, ...args);
     return result;

@@ -156,6 +156,7 @@ CURSOR=$(jq -r '.nextCursor // empty' /tmp/workshop-page.json)
 | GET `/:id/draft` | 返回项目、rowVersion、workingVersionId、latestSubmission、`collectionIds`；不存在或无权 404。 |
 | PATCH `/:id` | If-Match、`patchProjectSchema`；省略的分类／标签字段保留原值，合并后仍须满足[分类／标签合同](#项目分类与标签)；成功返回 versionId、rowVersion，需重读 draft 获取完整项目；冻结 409。 |
 | DELETE `/:id` | If-Match；项目作者、reviewer 或 owner 软删除，204。 |
+| DELETE `/:id/drafts/:workingVersionId` | If-Match；仅项目作者可快捷软删除从未发布、从未送审的私有草稿，204。工作版本和状态均在写入时重新校验；过期版本 412，不符合草稿条件 409。不删除历史版本或对象存储中的原始文件；不可用于丢弃已发布项目的新版本。 |
 | PATCH `/:id/visibility` | If-Match、项目作者、reviewer 或 owner，`{"visibility":"public"}` 或 `private`；返回 rowVersion。 |
 | POST `/:id/versions` | If-Match、`patchProjectSchema`；201 返回 versionId、rowVersion。 |
 | GET `/:id/gallery` | 作者图片及 rowVersion。 |

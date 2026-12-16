@@ -156,6 +156,32 @@ function isPublicImageWithdrawalPending(error: unknown): boolean {
   return error instanceof Error && /public_(cover|gallery)_withdrawal_pending/.test(error.message);
 }
 
+export async function authorDeleteUnsubmittedDraft(
+  env: DataEnv,
+  authorization: string | undefined,
+  projectId: string,
+  workingVersionId: string,
+  expectedVersion: number,
+) {
+  // Like whole-project deletion, cleanup is still allowed after leaving the author guild.
+  const auth = await requirePolicySession(env, authorization);
+  if (auth.kind !== "ok") return auth;
+  const project = await getAuthoringProject(env.DB, projectId, auth.session);
+  if (!project || project.author_id !== auth.session.userId) return { kind: "not_found" as const };
+  if (project.row_version !== expectedVersion)
+    return { kind: "version_conflict" as const, actual: project.row_version };
+  // Never withdraw a public image for this shortcut. The atomic storage
+  // predicate also refuses any project that has a public replica.
+  if (
+    await softDeleteProject(env.DB, auth.session, projectId, expectedVersion, { unsubmittedDraftId: workingVersionId })
+  )
+    return { kind: "ok" as const };
+  const latest = await getAuthoringProject(env.DB, projectId, auth.session);
+  if (!latest || latest.author_id !== auth.session.userId) return { kind: "not_found" as const };
+  if (latest.row_version !== expectedVersion) return { kind: "version_conflict" as const, actual: latest.row_version };
+  return { kind: "not_unsubmitted_draft" as const };
+}
+
 export async function authorDeleteProject(
   env: DataEnv,
   authorization: string | undefined,
