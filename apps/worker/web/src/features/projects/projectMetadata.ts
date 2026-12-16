@@ -7,13 +7,14 @@ import type {
 import {
   invalidTokenPeakField,
   MAX_AUTHOR_TOKEN_ESTIMATE,
+  MAX_CHANGELOG_LENGTH,
   type ProjectType,
   TOKEN_PEAK_BOUND_ERROR,
 } from "@workshop/domain";
 import type { AuthorProject, ProjectSummary } from "../../api";
 
 export const MAX_SUMMARY_LENGTH = 50;
-export const MAX_CHANGELOG_LENGTH = 100_000;
+export { MAX_CHANGELOG_LENGTH };
 
 export interface EntryTokenEstimateForm {
   constantMin: string;
