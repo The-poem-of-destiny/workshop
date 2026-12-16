@@ -11,7 +11,7 @@ import {
 const METADATA_LIMITS = {
   title: WORKSHOP_LIMITS.projectTitleMaxLength,
   summary: 50,
-  changelog: 5_000,
+  changelog: 10_000,
   description: 100_000,
   requirementsNotes: 2_000,
   versionLabel: 80,
