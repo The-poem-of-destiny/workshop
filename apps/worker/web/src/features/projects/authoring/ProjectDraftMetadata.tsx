@@ -1,4 +1,3 @@
-import type { ExtractedVariableUsageSummary } from "@workshop/content";
 import type { AuthorTokenEstimateContract } from "@workshop/contracts";
 import type { WorldbookEntryTokenSummary, WorldbookTokenEstimate } from "@workshop/domain";
 import type { Dispatch, SetStateAction } from "react";
@@ -11,6 +10,7 @@ import { TagPicker } from "./TagPicker";
 import { TokenEstimateEditor } from "./TokenEstimateEditor";
 import type { MetadataFeedback } from "./useMetadataFeedback";
 import { VariableUsageEditor } from "./VariableUsageEditor";
+import type { VariableDeclarationPreview } from "./variableDeclarationPreview";
 
 type TextField = Exclude<
   keyof ProjectForm,
@@ -22,7 +22,8 @@ export function ProjectDraftMetadata({
   feedback,
   setForm,
   disabled,
-  extractedVariables,
+  variablePreview,
+  onRetryVariables,
   previousEstimate,
   systemTokenEstimate,
   worldbookEntries,
@@ -33,7 +34,8 @@ export function ProjectDraftMetadata({
   feedback: MetadataFeedback;
   setForm: Dispatch<SetStateAction<ProjectForm>>;
   disabled: boolean;
-  extractedVariables?: ExtractedVariableUsageSummary | null;
+  variablePreview: VariableDeclarationPreview | null;
+  onRetryVariables: () => void;
   previousEstimate?: AuthorTokenEstimateContract | null;
   systemTokenEstimate?: WorldbookTokenEstimate | null;
   worldbookEntries?: readonly WorldbookEntryTokenSummary[];
@@ -208,17 +210,12 @@ export function ProjectDraftMetadata({
         />
       </section>
 
-      <section className="workspace-section authoring-section authoring-card">
+      <section id="editor-sec-variables" tabIndex={-1} className="workspace-section authoring-section authoring-card">
         <div className="authoring-card-head">
           <div className="authoring-card-title-row">
             <h3>变量使用声明</h3>
             {form.variableUsage.entries.length > 0 ? (
               <span className="variable-badge">已声明 {form.variableUsage.entries.length} 条</span>
-            ) : null}
-            {extractedVariables && extractedVariables.entries.length > 0 ? (
-              <span className="variable-badge variable-badge-custom">
-                检测到 {extractedVariables.entries.length} 项
-              </span>
             ) : null}
           </div>
         </div>
@@ -226,7 +223,8 @@ export function ProjectDraftMetadata({
         <VariableUsageEditor
           value={form.variableUsage}
           disabled={disabled}
-          extracted={extractedVariables}
+          preview={variablePreview}
+          onRetry={onRetryVariables}
           onChange={(variableUsage) => setForm((previous) => ({ ...previous, variableUsage }))}
         />
       </section>

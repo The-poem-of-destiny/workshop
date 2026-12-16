@@ -21,6 +21,7 @@ import {
   type VersionValues,
 } from "./authoring-model.js";
 import { listAuthorCollectionIdsByProjects } from "./collections.js";
+import { sha256Hex } from "./identity.js";
 
 interface SummaryRow {
   id: string;
@@ -123,7 +124,27 @@ export async function getProjectSummary(db: D1Database, projectId: string): Prom
   return row ? toSummary(row) : null;
 }
 
+// Shared by the list affordance and the atomic delete. A rejected or withdrawn
+// submission is still history. The legacy importer uses legacy-revision-* IDs
+// and may omit prior submissions, even when the current working version has a UUID.
+function unsubmittedDraftCondition(project: "p" | "projects"): string {
+  return `${project}.deleted_at IS NULL
+    AND ${project}.visibility = 'private'
+    AND ${project}.archived_at IS NULL
+    AND ${project}.working_version_id IS NOT NULL
+    AND ${project}.published_version_id IS NULL
+    AND ${project}.published_at IS NULL
+    AND ${project}.published_cover_asset_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM submissions WHERE project_id = ${project}.id)
+    AND NOT EXISTS (
+      SELECT 1 FROM project_versions WHERE project_id = ${project}.id AND id GLOB 'legacy-revision-*'
+    )
+    AND NOT EXISTS (SELECT 1 FROM public_cover_replicas WHERE project_id = ${project}.id)
+    AND NOT EXISTS (SELECT 1 FROM public_gallery_replicas WHERE project_id = ${project}.id)`;
+}
+
 interface AuthorProjectRow extends SummaryRow {
+  can_delete_unsubmitted_draft: number;
   requirements: string | null;
   variable_usage: string | null;
   token_estimate: string | null;
@@ -185,6 +206,7 @@ export async function listAuthorProjects(db: D1Database, session: Session): Prom
         '[]'
       ) AS gallery,
       p.row_version, p.working_version_id,
+      (${unsubmittedDraftCondition("p")}) AS can_delete_unsubmitted_draft,
       s.id AS submission_id, s.version_id AS submission_version_id, s.status AS submission_status,
       ar.client_gate AS submission_gate, ar.client_checker_version AS submission_checker_version,
       s.submitted_at AS submission_submitted_at, s.resolved_at AS submission_resolved_at,
@@ -212,6 +234,7 @@ export async function listAuthorProjects(db: D1Database, session: Session): Prom
     project: toSummary(row),
     rowVersion: row.row_version,
     workingVersionId: row.working_version_id,
+    canDeleteUnsubmittedDraft: Boolean(row.can_delete_unsubmitted_draft),
     latestSubmission: toAuthorSubmission(row),
     requirements: parseRequirements(row.requirements),
     variableUsage: parseVariableUsage(row.variable_usage),
@@ -276,9 +299,32 @@ export async function listAuthorSubmissions(
   }));
 }
 
-export async function createProject(db: D1Database, session: Session, input: CreateProject): Promise<AuthoringProject> {
-  const projectId = crypto.randomUUID();
-  const versionId = crypto.randomUUID();
+// UUIDv8: the project binds the author and intent; its first version also
+// binds the validated creation payload. Neither ID is supplied by the caller.
+async function intentId(parts: unknown[]): Promise<string> {
+  const hash = await sha256Hex(JSON.stringify(parts));
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+}
+
+export function createProject(db: D1Database, session: Session, input: CreateProject): Promise<AuthoringProject>;
+export function createProject(
+  db: D1Database,
+  session: Session,
+  input: CreateProject,
+  key: string | undefined,
+): Promise<AuthoringProject | null>;
+export async function createProject(
+  db: D1Database,
+  session: Session,
+  input: CreateProject,
+  key?: string,
+): Promise<AuthoringProject | null> {
+  const [projectId, versionId] = key
+    ? await Promise.all([
+        intentId(["project", session.userId, key]),
+        intentId(["first-version", session.userId, key, input]),
+      ])
+    : [crypto.randomUUID(), crypto.randomUUID()];
   const now = new Date().toISOString();
   const tags = JSON.stringify(input.tags);
   const values: VersionValues = {
@@ -303,14 +349,14 @@ export async function createProject(db: D1Database, session: Session, input: Cre
     db
       .prepare(`INSERT INTO projects
       (id, author_id, visibility, working_version_id, row_version, created_at, updated_at)
-      VALUES (?, ?, 'private', ?, 1, ?, ?)`)
+      VALUES (?, ?, 'private', ?, 1, ?, ?) ON CONFLICT(id) DO NOTHING`)
       .bind(projectId, session.userId, versionId, now, now),
     db
       .prepare(`INSERT INTO project_versions
       (id, project_id, version_no, title, summary, changelog, description, project_type, included_types,
        schema_version, version_label, requirements, variable_usage, author_token_estimate, cover_position_x, cover_position_y, cover_zoom,
        discord_thread_url, tags, created_by, created_at)
-      VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      SELECT ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE changes() = 1`)
       .bind(
         versionId,
         projectId,
@@ -334,9 +380,15 @@ export async function createProject(db: D1Database, session: Session, input: Cre
         now,
       ),
   ]);
-  const project = await getProjectSummary(db, projectId);
-  if (!project) throw new Error("Created project not found");
-  return { project, rowVersion: 1, workingVersionId: versionId };
+  // A concurrent retry inserts neither row. Only return the untouched original
+  // pair; a mismatched payload, edit, soft deletion or restore cannot reuse it.
+  const row = await db
+    .prepare(`${summarySql} AND p.author_id = ? AND p.working_version_id = ? AND p.row_version = 1`)
+    .bind(projectId, session.userId, versionId)
+    .first<SummaryRow>();
+  if (!row && !key) throw new Error("Created project not found");
+  if (!row) return null;
+  return { project: toSummary(row), rowVersion: 1, workingVersionId: versionId };
 }
 
 export async function softDeleteProject(
@@ -344,12 +396,17 @@ export async function softDeleteProject(
   session: Session,
   projectId: string,
   expectedVersion?: number,
-  options?: { onlyAuthor?: boolean },
+  options?: { onlyAuthor?: boolean; unsubmittedDraftId?: string },
 ): Promise<boolean> {
   const now = new Date().toISOString();
   const auditId = crypto.randomUUID();
-  const ownerClause = options?.onlyAuthor ? "author_id = ?" : "(author_id = ? OR ? IN ('owner', 'reviewer'))";
-  const ownerBindings = options?.onlyAuthor ? [session.userId] : [session.userId, session.role];
+  const unsubmittedDraftId = options?.unsubmittedDraftId;
+  if (unsubmittedDraftId !== undefined && expectedVersion === undefined) return false;
+  const authorOnly = options?.onlyAuthor || unsubmittedDraftId !== undefined;
+  const ownerClause = authorOnly ? "author_id = ?" : "(author_id = ? OR ? IN ('owner', 'reviewer'))";
+  const ownerBindings = authorOnly ? [session.userId] : [session.userId, session.role];
+  const draftClause =
+    unsubmittedDraftId === undefined ? "" : `AND working_version_id = ? AND ${unsubmittedDraftCondition("projects")}`;
   const results = await db.batch([
     db
       .prepare(`
@@ -358,8 +415,17 @@ export async function softDeleteProject(
       WHERE id = ? AND deleted_at IS NULL
         AND ${ownerClause}
         AND (? IS NULL OR row_version = ?)
+        ${draftClause}
     `)
-      .bind(now, now, projectId, ...ownerBindings, expectedVersion ?? null, expectedVersion ?? null),
+      .bind(
+        now,
+        now,
+        projectId,
+        ...ownerBindings,
+        expectedVersion ?? null,
+        expectedVersion ?? null,
+        ...(unsubmittedDraftId === undefined ? [] : [unsubmittedDraftId]),
+      ),
     db
       .prepare(`
       INSERT INTO audit_events (id, action, target_type, target_id, actor_id, detail, created_at)

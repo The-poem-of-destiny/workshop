@@ -170,6 +170,7 @@ export const authorProjectSchema = z.object({
   project: projectSummarySchema,
   rowVersion: z.number().int().positive(),
   workingVersionId: z.string().nullable(),
+  canDeleteUnsubmittedDraft: z.boolean().optional(),
   latestSubmission: authorSubmissionSchema.nullable(),
   requirements: requirementsSchema.nullable().optional(),
   variableUsage: variableUsageSchema.nullable().optional(),

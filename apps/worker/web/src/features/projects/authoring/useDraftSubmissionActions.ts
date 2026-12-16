@@ -3,6 +3,14 @@ import type { Dispatch, SetStateAction } from "react";
 import { type AuthorProject, type AuthorSubmission, api, formatUserError, getSessionGeneration } from "../../../api";
 import { metadataPayload, type ProjectForm } from "../projectMetadata";
 import type { runLocalCheck } from "./checker";
+import {
+  type DraftCommand,
+  type EditorRefresh,
+  noteWrite,
+  outcomeUnknown,
+  type Recovery,
+  readBack,
+} from "./draftWrite";
 import { mergedRegexUpload } from "./preview";
 import type { useCoverWrites } from "./useCoverWrites";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
@@ -35,7 +43,10 @@ interface DraftSubmissionOptions {
   setConfirm: Dispatch<SetStateAction<null | { kind: "warn" | "block" | "missing" | "pass" }>>;
   pendingWithdraw: AuthorSubmission | null;
   setPendingWithdraw: Dispatch<SetStateAction<AuthorSubmission | null>>;
-  onRefresh: () => Promise<void>;
+  saved: ProjectForm;
+  coverUrl: string | null;
+  setRecovery: (next: Recovery | null) => void;
+  onRefresh: (change?: EditorRefresh) => Promise<void>;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }
@@ -56,22 +67,118 @@ function buildPendingUploadNotice(flags: {
   return pendingUploads.length > 0 ? `请先完成保存或上传后再提交审核：${pendingUploads.join("、")}。` : null;
 }
 
+function runDraftWrite(options: DraftSubmissionOptions, command: DraftCommand, success: string) {
+  const { entry, rowVersion: before, setBusy, setRecovery, assets, onRefresh, onNotice, onError } = options;
+  if (!options.workingVersionId || options.busy || options.workingVersionFrozen || assets.parsingAssets > 0) return;
+  const versionId = options.workingVersionId;
+  const id = entry.project.id;
+  const session = getSessionGeneration(),
+    generation = assets.assetGeneration.current,
+    selection = assets.selectionVersion.current;
+  const active = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
+  const clearMarker = noteWrite(id, before);
+  const submit = command.kind === "submit";
+  let running = false;
+  function apply(rowVersion: number, estimate: AuthorProject["authorTokenEstimate"]) {
+    clearMarker();
+    setRecovery(null);
+    options.setRowVersion((n) => Math.max(n, rowVersion));
+    if (submit) {
+      options.setSubmittedVersionId(versionId);
+      options.setHistoryNonce((n) => n + 1);
+    } else if (selection === assets.selectionVersion.current) {
+      if (command.kind === "worldbook") {
+        assets.setWorldbookUploaded(true);
+        if (estimate !== undefined) options.onWorldbookEstimate(estimate);
+      } else if (command.kind === "regex") assets.setRegexUploaded(true);
+      else assets.setStartUploaded(true);
+    }
+    assets.setSubmitNotice(null);
+  }
+
+  async function verify() {
+    if (running || !active()) return;
+    running = true;
+    setBusy(true);
+    try {
+      const result = await readBack(command, entry, versionId, before, options.saved, options.coverUrl, active);
+      if (!active()) return;
+      if (result === "unchanged") {
+        setRecovery({
+          submit,
+          message: "仍读到原版本，上次请求可能还在处理。可再次核对，或按原版本重试。",
+          verify,
+          retry: () => send(true),
+        });
+      } else if (result === "changed") {
+        setRecovery({
+          submit,
+          message: "服务器上的草稿与本次操作不符，未覆盖任何资料。请复制未保存的文字，再返回列表重新打开项目核对。",
+          verify,
+        });
+      } else if ("history" in result) {
+        // Never adopt the newer version or its write lock in this editor.
+        setRecovery({ submit, message: result.history, verify });
+      } else {
+        apply(result.rowVersion, result.authorTokenEstimate);
+        await onRefresh({ confirmed: result });
+        if (active())
+          onNotice(submit ? "已查到本版的送审记录，无需重复提交。" : "服务器已保存相同内容，无需重新上传。");
+      }
+    } catch {
+      if (active())
+        setRecovery({ submit, message: "暂时读不到服务器上的草稿。请稍后重新核对，不会重复写入。", verify });
+    } finally {
+      running = false;
+      if (active()) setBusy(false);
+    }
+  }
+
+  async function send(retry = false) {
+    if (running || !active()) return;
+    running = true;
+    setBusy(true);
+    try {
+      const result =
+        command.kind === "submit"
+          ? await api.submitProject(id, versionId, before, command.body)
+          : await api.uploadFile(id, versionId, before, command.kind, command.file);
+      if (!active()) return;
+      if (!result || result.rowVersion !== before + 1) throw new Error();
+      apply(result.rowVersion, "authorTokenEstimate" in result ? result.authorTokenEstimate : undefined);
+      if (submit) void api.reportProjectChange(id, versionId).catch(() => undefined);
+      onNotice(success);
+      await onRefresh({ written: success, id, versionId, rowVersion: result.rowVersion });
+    } catch (reason) {
+      if (!active()) return;
+      if (!retry && !outcomeUnknown(reason)) {
+        clearMarker();
+        onError(formatUserError(reason));
+      } else {
+        onError("");
+        setRecovery({
+          submit,
+          message: retry
+            ? "重试后仍需核对服务器记录，请勿重复操作。"
+            : submit
+              ? "未收到送审结果。请先核对，避免重复提交。"
+              : "未收到上传结果。请先核对，避免重复上传。",
+          verify,
+        });
+      }
+    } finally {
+      running = false;
+      if (active()) setBusy(false);
+    }
+  }
+  return send();
+}
+
 function useDraftUploadActions(options: DraftSubmissionOptions) {
   const { entry, workingVersionId, rowVersion, setRowVersion, busy, setBusy, workingVersionFrozen, dirty, cover } =
     options;
   const { assets, setWorkingVersionId, uploadCoverFile, onCoverUploaded, onRefresh, onNotice, onError } = options;
   const { worldbookEstimateDirty, onWorldbookEstimate, onEntryDeleted } = options;
-
-  async function runBusy(work: () => Promise<void>): Promise<void> {
-    setBusy(true);
-    try {
-      await work();
-    } catch (reason) {
-      onError(formatUserError(reason));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function deleteSavedEntry(kind: "worldbook" | "regex" | "start", key: string): Promise<void> {
     if (!workingVersionId || busy || workingVersionFrozen || dirty) return;
@@ -104,49 +211,27 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
     if (worldbookEstimateDirty && !window.confirm("上传后将以已保存的估算和新文件为准。确定放弃未保存的估算？")) {
       return;
     }
-    const file = assets.worldbook.file;
-    const version = assets.selectionVersion.current;
-    await runBusy(async () => {
-      const result = await api.uploadFile(entry.project.id, workingVersionId, rowVersion, "worldbook", file);
-      setRowVersion(result.rowVersion);
-      if (version === assets.selectionVersion.current) {
-        assets.setWorldbookUploaded(true);
-        if (result.authorTokenEstimate !== undefined) onWorldbookEstimate(result.authorTokenEstimate);
-      }
-      assets.setSubmitNotice(null);
-      onNotice("世界书已上传到当前草稿版本。");
-      await onRefresh();
-    });
+    await runDraftWrite(options, { kind: "worldbook", file: assets.worldbook.file }, "世界书已上传到当前草稿版本。");
   }
 
   async function uploadRegex(): Promise<void> {
-    if (assets.regexAssets.length === 0 || !workingVersionId || busy || workingVersionFrozen) return;
     const selected = assets.regexAssets;
-    const version = assets.selectionVersion.current;
     const file = mergedRegexUpload(selected);
     if (!file) return;
-    await runBusy(async () => {
-      const result = await api.uploadFile(entry.project.id, workingVersionId, rowVersion, "regex", file);
-      setRowVersion(result.rowVersion);
-      if (version === assets.selectionVersion.current) assets.setRegexUploaded(true);
-      assets.setSubmitNotice(null);
-      onNotice(selected.length > 1 ? `已合并 ${selected.length} 个正则文件并上传。` : "正则已上传到当前草稿版本。");
-      await onRefresh();
-    });
+    await runDraftWrite(
+      options,
+      { kind: "regex", file },
+      selected.length > 1 ? `已合并 ${selected.length} 个正则文件并上传。` : "正则已上传到当前草稿版本。",
+    );
   }
 
   async function uploadStart(): Promise<void> {
-    if (!assets.startAsset || !workingVersionId || busy || workingVersionFrozen) return;
-    const file = assets.startAsset.file;
-    const version = assets.selectionVersion.current;
-    await runBusy(async () => {
-      const result = await api.uploadFile(entry.project.id, workingVersionId, rowVersion, "start", file);
-      setRowVersion(result.rowVersion);
-      if (version === assets.selectionVersion.current) assets.setStartUploaded(true);
-      assets.setSubmitNotice(null);
-      onNotice("开局设定包已标准化并上传到当前草稿版本。");
-      await onRefresh();
-    });
+    if (!assets.startAsset) return;
+    await runDraftWrite(
+      options,
+      { kind: "start", file: assets.startAsset.file },
+      "开局设定包已标准化并上传到当前草稿版本。",
+    );
   }
 
   async function uploadCover(): Promise<void> {
@@ -171,7 +256,16 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
     }
   }
 
-  return { deleteSavedEntry, uploadWorldbook, uploadRegex, uploadStart, uploadCover };
+  const pendingUpload =
+    assets.worldbook && !assets.worldbookUploaded
+      ? { label: "世界书", run: uploadWorldbook }
+      : assets.regexAssets.length && !assets.regexUploaded
+        ? { label: "正则", run: uploadRegex }
+        : assets.startAsset && !assets.startUploaded
+          ? { label: "开局设定", run: uploadStart }
+          : null;
+
+  return { pendingUpload, deleteSavedEntry, uploadWorldbook, uploadRegex, uploadStart, uploadCover };
 }
 
 export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
@@ -192,7 +286,6 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     assets,
     check,
     setHistoryNonce,
-    setSubmittedVersionId,
     setConfirm,
     pendingWithdraw,
     setPendingWithdraw,
@@ -225,23 +318,17 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
       return;
     }
     setConfirm(null);
-    setBusy(true);
-    try {
-      const result = await api.submitProject(entry.project.id, workingVersionId, rowVersion, {
-        gate: check?.gate,
-        checkerVersion: check ? `${check.report.engine}/${check.report.policyVersion}` : undefined,
-      });
-      setRowVersion(result.rowVersion);
-      setSubmittedVersionId(workingVersionId);
-      void api.reportProjectChange(entry.project.id, workingVersionId).catch(() => undefined);
-      onNotice("已提交审核。");
-      setHistoryNonce((value) => value + 1);
-      await onRefresh();
-    } catch (reason) {
-      onError(formatUserError(reason));
-    } finally {
-      setBusy(false);
-    }
+    await runDraftWrite(
+      options,
+      {
+        kind: "submit",
+        body: {
+          gate: check?.gate,
+          checkerVersion: check ? `${check.report.engine}/${check.report.policyVersion}` : undefined,
+        },
+      },
+      "已提交审核。",
+    );
   }
 
   async function confirmWithdrawSubmission(): Promise<void> {

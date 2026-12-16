@@ -1,8 +1,9 @@
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, formatUserError } from "../../api";
+import { api, formatUserError, getSessionGeneration } from "../../api";
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
+import { useCreateIntent } from "./authoring/useCreateIntent";
 import "../../styles/workspaces.css";
 import "./create-project.css";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
@@ -43,6 +44,7 @@ const emptyForm: ProjectForm = {
 };
 
 export function CreateProject({
+  authorId,
   canAuthor = true,
   communityInviteUrl,
   onCreated,
@@ -51,6 +53,7 @@ export function CreateProject({
   onNotice,
   onDirtyChange,
 }: {
+  authorId: string;
   canAuthor?: boolean;
   communityInviteUrl?: string | null;
   onCreated: (projectId: string) => void;
@@ -62,6 +65,7 @@ export function CreateProject({
   const [form, setForm] = useState<ProjectForm>(emptyForm);
   const [busy, setBusy] = useState(false);
   const cover = usePendingImage();
+  const intent = useCreateIntent(authorId);
   const readOnly = busy || !canAuthor;
   const dirty = JSON.stringify(form) !== JSON.stringify(emptyForm) || Boolean(cover.pending);
   useEffect(() => {
@@ -109,8 +113,11 @@ export function CreateProject({
     )
       return;
     setBusy(true);
+    const session = getSessionGeneration();
+    const active = () => intent.active.current && session === getSessionGeneration();
     try {
-      const created = await api.createProject(metadataPayload({ ...form, title: form.title.trim() }));
+      const created = await intent.create(metadataPayload({ ...form, title: form.title.trim() }));
+      if (!created || !active()) return;
       if (cover.pending && created.workingVersionId) {
         try {
           await api.uploadFile(
@@ -125,12 +132,14 @@ export function CreateProject({
               coverZoom: Number(form.coverZoom),
             },
           );
+          if (!active()) return;
           cover.clear();
           onDirtyChange?.(false);
           onNotice("草稿与封面已创建，接下来可上传世界书、正则与开局设定。");
           onCreated(created.project.id);
           return;
         } catch (coverError) {
+          if (!active()) return;
           onDirtyChange?.(false);
           onError(`草稿已创建，但封面上传失败，请在编辑页重试：${formatUserError(coverError)}`);
           onCreated(created.project.id);
@@ -141,6 +150,7 @@ export function CreateProject({
       onNotice("草稿已创建，接下来可上传世界书、正则、开局设定与封面。");
       onCreated(created.project.id);
     } catch (reason) {
+      if (!active()) return;
       if (!feedback.reject(reason)) onError(formatUserError(reason));
     } finally {
       setBusy(false);
@@ -196,11 +206,21 @@ export function CreateProject({
           {feedback.message("projectType")}
           {feedback.message("includedTypes")}
         </div>
+        {intent.uncertain ? (
+          <div role="alert" className="flex flex-wrap items-center gap-2">
+            <span>{intent.message}</span>
+            <button type="button" disabled={busy} onClick={intent.restart}>
+              另建一份
+            </button>
+          </div>
+        ) : null}
         <div className="workspace-actions create-footer-actions">
           {canAuthor ? (
             <span className={optionalError ? "field-error" : "field-hint"} role="status">
-              {optionalError ||
-                (!form.title.trim() ? "请填写标题" : !form.projectType ? "请选择主要分类" : "下一步：上传内容")}
+              {intent.uncertain
+                ? "请按原资料重试"
+                : optionalError ||
+                  (!form.title.trim() ? "请填写标题" : !form.projectType ? "请选择主要分类" : "下一步：上传内容")}
             </span>
           ) : null}
           {canAuthor && feedback.first ? (
@@ -221,7 +241,7 @@ export function CreateProject({
               Boolean(feedback.first)
             }
           >
-            {busy ? "创建中…" : "创建草稿"}
+            {busy ? "创建中…" : intent.uncertain ? "重试创建" : "创建草稿"}
           </button>
         </div>
       </section>

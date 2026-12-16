@@ -286,7 +286,7 @@ async function checkReviewRefreshRace(page, entry) {
   await page.reload({ waitUntil: "networkidle" });
   await page.route(path, (route) => route.fulfill(checking));
   await page.getByRole("button", { name: "我的项目", exact: true }).click();
-  const row = page.getByRole("button", { name: /E2E Pending/ });
+  const row = page.locator(".workspace-project-row").filter({ hasText: "E2E Pending" });
   await row.getByText("审核中", { exact: true }).click();
   const editor = page.getByRole("dialog", { name: "E2E Pending · 编辑项目", exact: true });
   await editor.waitFor();
@@ -937,7 +937,10 @@ export async function runStartPackCheck(ctx) {
 
     await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
     await editor.waitFor({ state: "hidden" });
-    const receipt = page.getByRole("button", { name: /E2E 开局骑士团/ }).filter({ hasText: "已通过" });
+    const receipt = page
+      .locator(".workspace-project-row")
+      .filter({ hasText: "E2E 开局骑士团" })
+      .filter({ hasText: "已通过" });
     await receipt.getByText("未公开", { exact: true }).waitFor();
     assert(!(await receipt.textContent())?.includes("草稿"), "approved private project is not an editable draft");
     assert(myStartEntry.project.visibility === "private", "approval must not opt the author into public display");

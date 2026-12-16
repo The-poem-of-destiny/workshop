@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyzeProjectCodeV2 } from "../src/index.mjs";
+import { analyzeLocalProjectCode, analyzeProjectCodeV2 } from "../src/index.mjs";
 
 function worldbookFile(content, name = "测试条目") {
   return {
@@ -142,4 +142,63 @@ test("preserves bracket-quoted path segments containing dots during normalizatio
     enforceVariableUsage: true,
   });
   assert.equal(exact.gate, "accept");
+});
+
+test("offers declaration actions only for explicit write paths without broad or ambiguous scope", () => {
+  const file = worldbookFile(
+    [
+      "<%",
+      "setMessageVar('stat_data.事件.支线.阶段', '进行中');",
+      "setMessageVar('stat_data.事件', {});",
+      "setMessageVar('stat_data', {});",
+      "setvar('quests', {});",
+      "setvar('quests.steps.' + currentStep, 1);",
+      "setvar(currentKey, 1);",
+      "setvar('other[\"name.with.dots\"]', 1);",
+      "getvar('only_read');",
+      "%>",
+      "{{incvar::workshop_count}}",
+      '{ "op": "replace", "path": "/事件/信号", "value": "开始" }',
+    ].join("\n"),
+  );
+  const normal = analyzeLocalProjectCode([file], { variableUsage: null });
+  const local = analyzeLocalProjectCode([file], { variableUsage: null, includeDeclarationActions: true });
+  const server = analyzeProjectCodeV2([file], { variableUsage: null, includeDeclarationActions: true });
+
+  const candidates = local.findings.filter((record) => record.riskEvidence?.variableDeclarationAction === "add_write");
+  assert.deepEqual(
+    candidates.map(({ riskEvidence }) => [riskEvidence.variableScope, riskEvidence.variablePath]).sort(),
+    [
+      ["chat", 'other["name.with.dots"]'],
+      ["chat", "workshop_count"],
+      ["stat_data", "事件.支线.阶段"],
+    ],
+  );
+  assert.deepEqual(
+    local.findings.map(({ ruleId, severity, detail }) => [ruleId, severity, detail]),
+    normal.findings.map(({ ruleId, severity, detail }) => [ruleId, severity, detail]),
+    "The declaration action must not change findings or send/review thresholds",
+  );
+  assert.equal(local.gate, normal.gate);
+  assert.ok(normal.findings.every((record) => !record.riskEvidence?.variableDeclarationAction));
+  assert.ok(server.findings.every((record) => !record.riskEvidence?.variableDeclarationAction));
+});
+
+test("recognizes an unresolved macro template without granting a declaration shortcut or changing the warning", () => {
+  const file = worldbookFile(
+    "<% const district = 'west'; %> {{setvar::route_<%= district %>::open}} {{setvar::route_name::night}}",
+  );
+  const options = { variableUsage: { schemaVersion: 1, entries: [] } };
+  const baseline = analyzeLocalProjectCode([file], options);
+  const interactive = analyzeLocalProjectCode([file], { ...options, includeDeclarationActions: true });
+  const warnings = interactive.findings.filter((item) => item.ruleId === "VAR1");
+  assert.equal(interactive.gate, baseline.gate);
+  assert.deepEqual(
+    warnings.map((item) => [item.ruleId, item.severity, item.detail]),
+    baseline.findings.filter((item) => item.ruleId === "VAR1").map((item) => [item.ruleId, item.severity, item.detail]),
+  );
+  const literal = warnings.find((item) => item.riskEvidence?.variablePath === "route_name");
+  const unresolved = warnings.find((item) => item.riskEvidence?.variablePath.includes("<%"));
+  assert.equal(literal?.riskEvidence?.variableDeclarationAction, "add_write");
+  assert.equal(unresolved?.riskEvidence?.variableDeclarationAction, "cannot_infer");
 });

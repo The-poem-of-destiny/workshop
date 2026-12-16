@@ -33,6 +33,7 @@ export function ProjectFilesSection({
   onUploadRegex,
   onUploadStart,
   onDelete,
+  onOpenVariables,
   onNotice,
   onError,
 }: {
@@ -63,6 +64,7 @@ export function ProjectFilesSection({
   onUploadRegex: () => void;
   onUploadStart: () => void;
   onDelete: (kind: "worldbook" | "regex" | "start", key: string) => Promise<void>;
+  onOpenVariables: () => void;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
@@ -113,6 +115,7 @@ export function ProjectFilesSection({
           worldbook={worldbook}
           regexAssets={regexAssets}
           startAsset={startAsset}
+          onOpenVariables={onOpenVariables}
           onNotice={onNotice}
           onError={onError}
         />
