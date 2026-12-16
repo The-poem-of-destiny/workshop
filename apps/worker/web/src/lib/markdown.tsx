@@ -619,22 +619,35 @@ function renderBlock(block: Block, key: string): ReactNode {
   }
 }
 
-export function plainMarkdownExcerpt(text: string | null | undefined, fallback: string, limit?: number): string {
-  const plain = text
-    ?.replace(/```[\s\S]*?```/g, " ")
+export function plainMarkdownExcerpt(
+  text: string | null | undefined,
+  fallback: string,
+  limit?: number,
+  options?: { preserveLines?: boolean },
+): string {
+  const preserveLines = Boolean(options?.preserveLines);
+  const cleaned = text
+    ?.replace(/\r\n?/g, "\n")
+    .replace(/```[\s\S]*?```/g, preserveLines ? "\n" : " ")
     .replace(/^\s*:::\s*details\s*/gim, "")
-    .replace(/^\s*:::\s*$/gm, " ")
+    .replace(/^\s*:::\s*$/gm, preserveLines ? "\n" : " ")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/gm, (_, heading: string) =>
-      /[：:。！？!?]$/.test(heading) ? heading : `${heading}：`,
+      preserveLines || /[：:。！？!?]$/.test(heading) ? heading : `${heading}：`,
     )
-    .replace(/^\s{0,3}(?:>\s*|[-*+]\s+(?:\[[ xX]\]\s+)?)/gm, "")
-    .replace(/^\s*\|?(?:\s*:?-{1,}:?\s*\|)+\s*$/gm, " ")
+    .replace(/^\s{0,3}>\s*/gm, "")
+    .replace(/^\s{0,3}[-*+]\s+(?:\[[ xX]\]\s+)?/gm, preserveLines ? "• " : "")
+    .replace(/^\s*\|?(?:\s*:?-{1,}:?\s*\|)+\s*$/gm, preserveLines ? "\n" : " ")
     .replace(/\|/g, " ")
-    .replace(/[*_`~]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+    .replace(/[*_`~]/g, "");
+  const plain = preserveLines
+    ? cleaned
+        ?.split("\n")
+        .map((line) => line.replace(/[ \t]+/g, " ").trim())
+        .filter(Boolean)
+        .join("\n")
+    : cleaned?.replace(/\s+/g, " ").trim();
   if (!plain) return fallback;
   return limit !== undefined && plain.length > limit ? `${plain.slice(0, limit).trimEnd()}…` : plain;
 }

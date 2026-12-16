@@ -103,7 +103,7 @@ function Cover({ project }: { project: ProjectSummary }) {
 
 // Bound the preview before rendering: full descriptions belong in project details.
 const excerpt = (text: string | null, limit = 240) =>
-  plainMarkdownExcerpt(text, "暂无项目简介，打开详情了解更多。", limit);
+  plainMarkdownExcerpt(text, "暂无项目简介，打开详情了解更多。", limit, { preserveLines: true });
 
 function DiscoveryRecommendations({ recommendations }: { recommendations: DiscoveryProject["recommendations"] }) {
   const [index, setIndex] = useState(0);
@@ -398,7 +398,7 @@ function DiscoveryBrowser({
                 ))}
               </div>
               <div className="discovery-description-box">
-                <p className={`discovery-description${hasRecommendations ? "" : " is-expanded"}`}>
+                <p className={`discovery-description whitespace-pre-line${hasRecommendations ? "" : " is-expanded"}`}>
                   {excerpt(project.summary?.trim() ? project.summary : project.description, 320)}
                 </p>
               </div>
