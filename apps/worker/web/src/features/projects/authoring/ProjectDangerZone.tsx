@@ -2,6 +2,8 @@ import { useState } from "react";
 import { ApiError, type AuthorProject, api, formatUserError } from "../../../api";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 
+import { useActionConflict } from "./useActionConflict";
+
 export type VisibilityRecovery = {
   stale: boolean;
   invalidate: () => void;
@@ -41,6 +43,7 @@ export function ProjectDangerZone({
 }) {
   const [visibilityError, setVisibilityError] = useState<{ message: string; retryable: boolean } | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const archiveConflict = useActionConflict(visibilityRecovery.reload, () => setArchiveOpen(false));
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmTitle, setConfirmTitle] = useState("");
 
@@ -56,6 +59,7 @@ export function ProjectDangerZone({
 
   async function toggleArchive(): Promise<void> {
     if (busy) return;
+    if (archiveConflict.message) return archiveConflict.reload();
     setBusy(true);
     try {
       const result = await api.setArchive(entry.project.id, rowVersion, nextArchived);
@@ -64,7 +68,7 @@ export function ProjectDangerZone({
       onNotice(nextArchived ? "作品已归档。" : "已取消归档。");
       await onRefresh(isPublic && hasPublished ? "publication" : undefined);
     } catch (reason) {
-      onError(formatUserError(reason));
+      if (!archiveConflict.reject(reason)) onError(formatUserError(reason));
     } finally {
       setBusy(false);
     }
@@ -225,17 +229,31 @@ export function ProjectDangerZone({
 
       <ConfirmDialog
         open={archiveOpen}
-        title={isArchived ? "取消归档" : "归档作品"}
+        title={archiveConflict.message ? "请先核对项目状态" : isArchived ? "取消归档" : "归档作品"}
         description={
-          isArchived
-            ? `确定取消《${entry.project.title}》的归档状态吗？取消后可继续创建和提交新版本。`
-            : `确定将《${entry.project.title}》归档吗？归档后作品仍可访问和安装，但不会出现在「发现」推荐中，且无法提交新版本。`
+          archiveConflict.message
+            ? "刷新只会读取最新状态，不会更改归档设置。"
+            : isArchived
+              ? `确定取消《${entry.project.title}》的归档状态吗？取消后可继续创建和提交新版本。`
+              : `确定将《${entry.project.title}》归档吗？归档后作品仍可访问和安装，但不会出现在「发现」推荐中，且无法提交新版本。`
         }
-        confirmLabel={isArchived ? "确认取消归档" : "确认归档"}
-        busy={busy}
+        confirmLabel={archiveConflict.message ? "刷新项目" : isArchived ? "确认取消归档" : "确认归档"}
+        busy={busy || archiveConflict.loading}
         onConfirm={() => void toggleArchive()}
-        onCancel={() => setArchiveOpen(false)}
-      />
+        onCancel={archiveConflict.close}
+      >
+        {archiveConflict.message ? (
+          <div
+            key={archiveConflict.message}
+            className="visibility-error"
+            role="alert"
+            tabIndex={-1}
+            ref={focusVisibilityError}
+          >
+            {archiveConflict.message}
+          </div>
+        ) : null}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={deleteOpen}

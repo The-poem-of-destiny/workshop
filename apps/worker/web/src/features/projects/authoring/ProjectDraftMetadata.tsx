@@ -9,6 +9,7 @@ import { ProjectClassification } from "./ProjectClassification";
 import { RequirementsEditor } from "./RequirementsEditor";
 import { TagPicker } from "./TagPicker";
 import { TokenEstimateEditor } from "./TokenEstimateEditor";
+import type { MetadataFeedback } from "./useMetadataFeedback";
 import { VariableUsageEditor } from "./VariableUsageEditor";
 
 type TextField = Exclude<
@@ -18,6 +19,7 @@ type TextField = Exclude<
 
 export function ProjectDraftMetadata({
   form,
+  feedback,
   setForm,
   disabled,
   extractedVariables,
@@ -28,6 +30,7 @@ export function ProjectDraftMetadata({
   onOpenFiles,
 }: {
   form: ProjectForm;
+  feedback: MetadataFeedback;
   setForm: Dispatch<SetStateAction<ProjectForm>>;
   disabled: boolean;
   extractedVariables?: ExtractedVariableUsageSummary | null;
@@ -45,13 +48,10 @@ export function ProjectDraftMetadata({
   const summaryTooLong = summaryCount > MAX_SUMMARY_LENGTH;
   const changelogCount = countCodePoints(form.changelog);
   const changelogTooLong = changelogCount > MAX_CHANGELOG_LENGTH;
-  const reqCount =
-    form.requirements.dependencies.length +
-    form.requirements.conflicts.length +
-    (form.requirements.recommended?.length ?? 0);
+  const reqCount = feedback.completed;
 
   return (
-    <div className="editor-metadata-stack">
+    <div ref={feedback.root} className="editor-metadata-stack">
       <section id="editor-sec-basics" className="workspace-section authoring-section authoring-card">
         <div className="authoring-card-head">
           <h3>① 基础资料与更新日志</h3>
@@ -63,21 +63,25 @@ export function ProjectDraftMetadata({
               标题<span aria-hidden="true">（必填）</span>
             </span>
             <Input
+              {...feedback.control("title")}
               id="title-field"
               disabled={disabled}
               value={form.title}
               onChange={(event) => update("title", event.target.value)}
             />
+            {feedback.message("title")}
           </label>
           <label htmlFor="versionLabel-field">
             版本号（选填）
             <Input
+              {...feedback.control("versionLabel")}
               id="versionLabel-field"
               placeholder="例如 1.0.0"
               disabled={disabled}
               value={form.versionLabel}
               onChange={(event) => update("versionLabel", event.target.value)}
             />
+            {feedback.message("versionLabel")}
           </label>
         </div>
 
@@ -90,29 +94,26 @@ export function ProjectDraftMetadata({
           </span>
           <Input
             id="summary-field"
-            className={summaryTooLong ? "is-invalid" : undefined}
-            aria-invalid={summaryTooLong}
+            {...feedback.control("summary")}
             disabled={disabled}
             value={form.summary}
             placeholder="展示在目录卡片上的一句话亮点；不填则默认截取详细介绍开头"
             onChange={(event) => update("summary", event.target.value)}
           />
-          {summaryTooLong ? (
-            <span className="field-error" role="alert">
-              卡片简介超出 50 字，请精简后再继续
-            </span>
-          ) : null}
+          {feedback.message("summary")}
         </label>
 
         <label htmlFor="description-field">
           作品详细介绍（支持 Markdown）
           <Textarea
+            {...feedback.control("description")}
             id="description-field"
             disabled={disabled}
             value={form.description}
             placeholder="介绍作品设定、使用方法或注意事项…"
             onChange={(event) => update("description", event.target.value)}
           />
+          {feedback.message("description")}
         </label>
 
         <label htmlFor="changelog-field">
@@ -124,18 +125,13 @@ export function ProjectDraftMetadata({
           </span>
           <Textarea
             id="changelog-field"
-            className={changelogTooLong ? "is-invalid" : undefined}
-            aria-invalid={changelogTooLong}
+            {...feedback.control("changelog")}
             disabled={disabled}
             value={form.changelog}
             placeholder="说明本版本新增、调整或修复的内容…"
             onChange={(event) => update("changelog", event.target.value)}
           />
-          {changelogTooLong ? (
-            <span className="field-error" role="alert">
-              更新日志超出 {MAX_CHANGELOG_LENGTH} 字，请精简后再继续
-            </span>
-          ) : null}
+          {feedback.message("changelog")}
         </label>
       </section>
 
@@ -153,9 +149,12 @@ export function ProjectDraftMetadata({
             setForm((previous) => ({ ...previous, projectType, includedTypes }))
           }
         />
+        {feedback.message("projectType")}
+        {feedback.message("includedTypes")}
 
         <div className="editor-subsection">
           <span className="editor-subsection-label">作品标签（选填，最多 20 个）</span>
+          {feedback.message("tags")}
           <TagPicker
             idPrefix="project"
             value={form.tags}
@@ -169,22 +168,26 @@ export function ProjectDraftMetadata({
           <label htmlFor="schemaVersion-field">
             适配卡版本（建议填写）
             <Input
+              {...feedback.control("schemaVersion")}
               id="schemaVersion-field"
               placeholder="例如 v4.3，方便玩家确认兼容版本"
               disabled={disabled}
               value={form.schemaVersion}
               onChange={(event) => update("schemaVersion", event.target.value)}
             />
+            {feedback.message("schemaVersion")}
           </label>
           <label htmlFor="discordThreadUrl-field">
             Discord 讨论链接（鼓励填写）
             <Input
+              {...feedback.control("discordThreadUrl")}
               id="discordThreadUrl-field"
               placeholder="https://discord.com/channels/..."
               disabled={disabled}
               value={form.discordThreadUrl}
               onChange={(event) => update("discordThreadUrl", event.target.value)}
             />
+            {feedback.message("discordThreadUrl")}
             <span className="field-hint">鼓励填写本作品在社区的讨论帖链接，注意：仅限填写本社区自有服务器的链接</span>
           </label>
         </div>
@@ -197,6 +200,7 @@ export function ProjectDraftMetadata({
             {reqCount > 0 ? <span className="variable-badge">已填 {reqCount} 条</span> : null}
           </div>
         </div>
+        {feedback.message("requirements")}
         <RequirementsEditor
           value={form.requirements}
           disabled={disabled}
@@ -218,6 +222,7 @@ export function ProjectDraftMetadata({
             ) : null}
           </div>
         </div>
+        {feedback.message("variableUsage")}
         <VariableUsageEditor
           value={form.variableUsage}
           disabled={disabled}
@@ -230,13 +235,14 @@ export function ProjectDraftMetadata({
         <div className="authoring-card-head">
           <h3>Token 占用标注（选填）</h3>
         </div>
+        {feedback.message("authorTokenEstimate")}
         {worldbookPending ? (
           <>
             <p className="field-hint" role="status">
               请先上传所选世界书，再填写新条目的估算。要继续标注原来的内容，请清除所选文件。
             </p>
             <div className="asset-actions">
-              <button type="button" onClick={onOpenFiles}>
+              <button type="button" data-metadata-error={feedback.tokenError ? "" : undefined} onClick={onOpenFiles}>
                 前往内容文件
               </button>
             </div>
@@ -253,6 +259,7 @@ export function ProjectDraftMetadata({
           />
         )}
       </section>
+      {feedback.coverError}
     </div>
   );
 }

@@ -288,6 +288,12 @@ export function MyProjects({
     [onPublication, setSelectedId],
   );
 
+  async function reloadProject() {
+    if (dirty && !window.confirm("刷新项目可能会丢失未保存的修改和未上传的文件，确定刷新吗？")) return false;
+    await refresh("visibility");
+    return true;
+  }
+
   async function reloadProjectCollections(projectId: string): Promise<void> {
     const generation = refreshGeneration.current;
     const sessionGeneration = getSessionGeneration();
@@ -738,12 +744,7 @@ export function MyProjects({
               visibilityRecovery={{
                 stale: staleVisibility.has(selected.project.id),
                 invalidate: () => setStaleVisibility((ids) => new Set(ids).add(selected.project.id)),
-                reload: async () => {
-                  if (dirty && !window.confirm("刷新项目可能会丢失未保存的修改和未上传的文件，确定刷新吗？"))
-                    return false;
-                  await refresh("visibility");
-                  return true;
-                },
+                reload: reloadProject,
               }}
               versionBusy={busy}
               onNewVersion={() => void createVersion(selected)}
@@ -778,6 +779,7 @@ export function MyProjects({
         }
         confirmLabel={withdrawPrompt?.action === "only" ? "确认撤回" : "确认撤回并修改"}
         busy={busy}
+        onReload={reloadProject}
         onConfirm={confirmBannerWithdraw}
         onCancel={() => setWithdrawPrompt(null)}
       />

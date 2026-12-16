@@ -27,11 +27,9 @@ import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import { ProjectCollectionsField } from "./CollectionsManager";
 import {
   authorTokenEstimateToForm,
-  hasMetadataLengthError,
   type ProjectForm,
   parseAuthorTokenEstimateForm,
   projectForm,
-  tokenEstimateError,
 } from "./projectMetadata";
 import "../../styles/workspaces.css";
 
@@ -191,8 +189,6 @@ export function ProjectEditor({
     const savedEstimateForm = savedFormObj.authorTokenEstimate;
     return { savedFormObj, savedEstimateForm, previousEstimate: parseAuthorTokenEstimateForm(savedEstimateForm).value };
   }, [savedForm]);
-  const tokenError = tokenEstimateError(form.authorTokenEstimate, previousEstimate);
-  const metadataInvalid = Boolean(tokenError) || hasMetadataLengthError(form, previousEstimate);
   const inventory = useSavedEntries(entry.project.id, workingVersionId, rowVersion);
   const hasPendingFiles =
     Boolean(cover.pending) ||
@@ -234,7 +230,7 @@ export function ProjectEditor({
     [assetGeneration],
   );
 
-  const { save } = useDraftMetadataActions({
+  const { save, feedback } = useDraftMetadataActions({
     entry,
     form,
     previousEstimate,
@@ -261,6 +257,7 @@ export function ProjectEditor({
     confirmWithdrawSubmission,
     submit,
   } = useDraftSubmissionActions({
+    metadataFeedback: feedback,
     entry,
     form,
     workingVersionId,
@@ -378,6 +375,7 @@ export function ProjectEditor({
         />
         <div className="panel editor">
           <ProjectDraftMetadata
+            feedback={feedback}
             form={form}
             setForm={setForm}
             disabled={busy || readOnly}
@@ -484,11 +482,13 @@ export function ProjectEditor({
         <ProjectSubmissionReview
           check={check}
           busy={busy || versionBusy}
-          disabled={busy || parsingAssets > 0 || cover.checking || !workingVersionId || readOnly || metadataInvalid}
-          saveDisabled={busy || !workingVersionId || readOnly || metadataInvalid}
+          disabled={
+            busy || parsingAssets > 0 || cover.checking || !workingVersionId || readOnly || Boolean(feedback.first)
+          }
+          saveDisabled={busy || !workingVersionId || readOnly || Boolean(feedback.first)}
           metadataDirty={metadataDirty}
-          metadataInvalid={metadataInvalid}
-          metadataError={tokenError}
+          metadataError={feedback.first}
+          onLocate={feedback.locate}
           inventory={inventory}
           projectTitle={form.title}
           checking={parsingAssets > 0 || cover.checking}
@@ -517,6 +517,7 @@ export function ProjectEditor({
         description="确定撤回本次提交吗？撤回后该版本不会发布，线上已发布版本保持不变。"
         confirmLabel="确认撤回"
         busy={busy}
+        onReload={visibilityRecovery.reload}
         onConfirm={confirmWithdrawSubmission}
         onCancel={() => setPendingWithdraw(null)}
       />

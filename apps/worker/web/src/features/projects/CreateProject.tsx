@@ -11,17 +11,16 @@ import { ProjectClassification } from "./authoring/ProjectClassification";
 import { RequirementsEditor } from "./authoring/RequirementsEditor";
 import { TagPicker } from "./authoring/TagPicker";
 import { TokenEstimateEditor } from "./authoring/TokenEstimateEditor";
+import { useMetadataFeedback } from "./authoring/useMetadataFeedback";
 import { usePendingImage } from "./authoring/usePendingImage";
 import { VariableUsageEditor } from "./authoring/VariableUsageEditor";
 import {
   countCodePoints,
   EMPTY_AUTHOR_TOKEN_ESTIMATE_FORM,
-  hasMetadataLengthError,
   MAX_CHANGELOG_LENGTH,
   MAX_SUMMARY_LENGTH,
   metadataPayload,
   type ProjectForm,
-  tokenEstimateError,
 } from "./projectMetadata";
 
 const emptyForm: ProjectForm = {
@@ -95,18 +94,8 @@ export function CreateProject({
   const summaryTooLong = summaryCount > MAX_SUMMARY_LENGTH;
   const changelogCount = countCodePoints(form.changelog);
   const changelogTooLong = changelogCount > MAX_CHANGELOG_LENGTH;
-  const hasLengthError = hasMetadataLengthError(form);
-
-  const optionalError =
-    summaryTooLong || changelogTooLong
-      ? "请检查作品介绍与版本中的字数"
-      : cover.error
-        ? "请检查封面图格式或大小"
-        : tokenEstimateError(form.authorTokenEstimate)
-          ? "请检查 Token 占用标注"
-          : hasLengthError
-            ? "请补全前置依赖、冲突或推荐搭配"
-            : null;
+  const feedback = useMetadataFeedback(form, "create");
+  const optionalError = feedback.first ?? (cover.error ? "请检查封面图格式或大小" : null);
 
   async function create(): Promise<void> {
     if (
@@ -116,7 +105,7 @@ export function CreateProject({
       busy ||
       cover.checking ||
       cover.error ||
-      hasLengthError
+      feedback.first
     )
       return;
     setBusy(true);
@@ -152,14 +141,14 @@ export function CreateProject({
       onNotice("草稿已创建，接下来可上传世界书、正则、开局设定与封面。");
       onCreated(created.project.id);
     } catch (reason) {
-      onError(formatUserError(reason));
+      if (!feedback.reject(reason)) onError(formatUserError(reason));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <section className="workspace-section workspace-create">
+    <section ref={feedback.root} className="workspace-section workspace-create">
       <div className="workspace-heading">
         <div>
           <p className="workspace-kicker">创作者工作台</p>
@@ -184,6 +173,7 @@ export function CreateProject({
               标题<span aria-hidden="true">（必填）</span>
             </span>
             <Input
+              {...feedback.control("title")}
               id="create-title"
               required
               placeholder="输入作品名称"
@@ -191,6 +181,7 @@ export function CreateProject({
               disabled={readOnly}
               onChange={(event) => update("title", event.target.value)}
             />
+            {feedback.message("title")}
           </label>
           <ProjectClassification
             idPrefix="create"
@@ -202,6 +193,8 @@ export function CreateProject({
               setForm((previous) => ({ ...previous, projectType, includedTypes }))
             }
           />
+          {feedback.message("projectType")}
+          {feedback.message("includedTypes")}
         </div>
         <div className="workspace-actions create-footer-actions">
           {canAuthor ? (
@@ -209,6 +202,11 @@ export function CreateProject({
               {optionalError ||
                 (!form.title.trim() ? "请填写标题" : !form.projectType ? "请选择主要分类" : "下一步：上传内容")}
             </span>
+          ) : null}
+          {canAuthor && feedback.first ? (
+            <button type="button" onClick={feedback.locate} disabled={readOnly}>
+              去修改
+            </button>
           ) : null}
           <button
             type="button"
@@ -220,7 +218,7 @@ export function CreateProject({
               !form.projectType ||
               cover.checking ||
               Boolean(cover.error) ||
-              hasLengthError
+              Boolean(feedback.first)
             }
           >
             {busy ? "创建中…" : "创建草稿"}
@@ -233,6 +231,7 @@ export function CreateProject({
         <details className="create-options">
           <summary>封面图与 16:9 构图</summary>
           <div className="editor-collapsible-body">
+            {feedback.coverError}
             <ImagePicker
               id="create-cover"
               label="选择封面图"
@@ -282,12 +281,14 @@ export function CreateProject({
             <label htmlFor="create-version">
               版本号（选填）
               <Input
+                {...feedback.control("versionLabel")}
                 id="create-version"
                 placeholder="例如 1.0.0"
                 value={form.versionLabel}
                 disabled={readOnly}
                 onChange={(event) => update("versionLabel", event.target.value)}
               />
+              {feedback.message("versionLabel")}
             </label>
             <label htmlFor="create-summary">
               <span className="field-label-row">
@@ -298,28 +299,25 @@ export function CreateProject({
               </span>
               <Input
                 id="create-summary"
-                className={summaryTooLong ? "is-invalid" : undefined}
-                aria-invalid={summaryTooLong}
+                {...feedback.control("summary")}
                 placeholder="展示在目录卡片上的一句话亮点；不填则默认截取详细介绍开头"
                 value={form.summary}
                 disabled={readOnly}
                 onChange={(event) => update("summary", event.target.value)}
               />
-              {summaryTooLong ? (
-                <span className="field-error" role="alert">
-                  卡片简介超出 50 字，请精简后再继续
-                </span>
-              ) : null}
+              {feedback.message("summary")}
             </label>
             <label htmlFor="create-description">
               作品详细介绍（支持 Markdown）
               <Textarea
+                {...feedback.control("description")}
                 id="create-description"
                 placeholder="介绍设定亮点、触发方式或游玩建议…"
                 value={form.description}
                 disabled={readOnly}
                 onChange={(event) => update("description", event.target.value)}
               />
+              {feedback.message("description")}
             </label>
             <label htmlFor="create-changelog">
               <span className="field-label-row">
@@ -330,18 +328,13 @@ export function CreateProject({
               </span>
               <Textarea
                 id="create-changelog"
-                className={changelogTooLong ? "is-invalid" : undefined}
-                aria-invalid={changelogTooLong}
+                {...feedback.control("changelog")}
                 placeholder="说明本版本新增、调整或修复的内容…"
                 value={form.changelog}
                 disabled={readOnly}
                 onChange={(event) => update("changelog", event.target.value)}
               />
-              {changelogTooLong ? (
-                <span className="field-error" role="alert">
-                  更新日志超出 {MAX_CHANGELOG_LENGTH} 字，请精简后再继续
-                </span>
-              ) : null}
+              {feedback.message("changelog")}
             </label>
           </div>
         </details>
@@ -350,6 +343,7 @@ export function CreateProject({
           <div className="editor-collapsible-body">
             <div className="editor-subsection">
               <span className="editor-subsection-label">作品标签（选填，最多 20 个）</span>
+              {feedback.message("tags")}
               <TagPicker
                 idPrefix="create"
                 value={form.tags}
@@ -367,22 +361,26 @@ export function CreateProject({
               <label htmlFor="create-schema">
                 适配卡版本（建议填写）
                 <Input
+                  {...feedback.control("schemaVersion")}
                   id="create-schema"
                   placeholder="例如 v4.3，方便玩家确认兼容版本"
                   value={form.schemaVersion}
                   disabled={readOnly}
                   onChange={(event) => update("schemaVersion", event.target.value)}
                 />
+                {feedback.message("schemaVersion")}
               </label>
               <label htmlFor="create-discord">
                 Discord 讨论链接（鼓励填写）
                 <Input
+                  {...feedback.control("discordThreadUrl")}
                   id="create-discord"
                   placeholder="https://discord.com/channels/..."
                   value={form.discordThreadUrl}
                   disabled={readOnly}
                   onChange={(event) => update("discordThreadUrl", event.target.value)}
                 />
+                {feedback.message("discordThreadUrl")}
                 <span className="field-hint">
                   鼓励填写本作品在社区的讨论帖链接，注意：仅限填写本社区自有服务器的链接
                 </span>
@@ -393,6 +391,7 @@ export function CreateProject({
         <details className="create-options">
           <summary>前置依赖、冲突与推荐搭配</summary>
           <div className="editor-collapsible-body">
+            {feedback.message("requirements")}
             <RequirementsEditor
               value={form.requirements}
               disabled={readOnly}
@@ -403,6 +402,7 @@ export function CreateProject({
         <details className="create-options">
           <summary>变量使用声明</summary>
           <div className="editor-collapsible-body">
+            {feedback.message("variableUsage")}
             <VariableUsageEditor
               value={form.variableUsage}
               disabled={readOnly}
@@ -413,6 +413,7 @@ export function CreateProject({
         <details className="create-options">
           <summary>Token 占用标注</summary>
           <div className="editor-collapsible-body">
+            {feedback.message("authorTokenEstimate")}
             <TokenEstimateEditor
               idPrefix="create"
               value={form.authorTokenEstimate}

@@ -6,9 +6,11 @@ import type { runLocalCheck } from "./checker";
 import { mergedRegexUpload } from "./preview";
 import type { useCoverWrites } from "./useCoverWrites";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
+import type { MetadataFeedback } from "./useMetadataFeedback";
 import type { usePendingCover } from "./usePendingImage";
 
 interface DraftSubmissionOptions {
+  metadataFeedback: MetadataFeedback;
   entry: AuthorProject;
   form: ProjectForm;
   workingVersionId: string | null;
@@ -201,6 +203,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
 
   async function createFirstVersion(): Promise<void> {
     if (busy || !form.projectType) return;
+    if (options.metadataFeedback.first) return options.metadataFeedback.locate();
     setBusy(true);
     try {
       const result = await api.createVersion(entry.project.id, rowVersion, metadataPayload(form));
@@ -210,7 +213,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
       await onRefresh();
       onNotice("已创建新版本，现在可以上传文件。");
     } catch (reason) {
-      onError(formatUserError(reason));
+      if (!options.metadataFeedback.reject(reason)) onError(formatUserError(reason));
     } finally {
       setBusy(false);
     }

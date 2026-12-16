@@ -113,6 +113,20 @@ async function createClassifiedDraft(page) {
 async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   let editor = page.getByRole("dialog", { name: "E2E Taxonomy Draft · 编辑项目", exact: true });
   await editor.waitFor({ state: "visible", timeout: 10_000 });
+  // A new relation is optional until added. An unfinished one must not blame
+  // empty copy fields, and must lead back to the actual missing target.
+  await editor.getByRole("button", { name: "+ 添加前置依赖" }).click();
+  await editor
+    .getByRole("status")
+    .filter({ hasText: /前置依赖.*1/ })
+    .waitFor();
+  await editor.getByRole("button", { name: "去修改" }).click();
+  const missing = editor.getByRole("textbox", { name: "对象说明" });
+  assert(
+    await missing.evaluate((el) => el === document.activeElement && el.getAttribute("aria-invalid") === "true"),
+    "unfinished dependency points to its missing target",
+  );
+  await editor.getByRole("button", { name: "移除依赖" }).click();
   await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("玩法机制");
   const editIncluded = editor.getByRole("group", { name: "包含的其他类型（可选）", exact: true });
   assert(

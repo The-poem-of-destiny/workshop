@@ -1,6 +1,7 @@
 import type { AuthorProject } from "../../../api";
 import { api, formatUserError } from "../../../api";
-import { hasMetadataLengthError, metadataPayload, type ProjectForm, tokenEstimateError } from "../projectMetadata";
+import { metadataPayload, type ProjectForm } from "../projectMetadata";
+import { useMetadataFeedback } from "./useMetadataFeedback";
 
 export function useDraftMetadataActions({
   entry,
@@ -31,19 +32,14 @@ export function useDraftMetadataActions({
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
+  const feedback = useMetadataFeedback(form, `${entry.project.id}:${workingVersionId}`, previousEstimate);
   async function save(): Promise<void> {
     if (busy || !workingVersionId || workingVersionFrozen) return;
     if (!form.projectType) {
       onError("请选择主要分类后再保存。");
       return;
     }
-    if (hasMetadataLengthError(form, previousEstimate)) {
-      onError(
-        tokenEstimateError(form.authorTokenEstimate, previousEstimate) ??
-          "卡片简介或更新日志超出字数限制，请精简后再保存。",
-      );
-      return;
-    }
+    if (feedback.first) return feedback.locate();
     setBusy(true);
     try {
       const result = await api.patchProject(entry.project.id, rowVersion, metadataPayload(form));
@@ -52,11 +48,11 @@ export function useDraftMetadataActions({
       onNotice("草稿资料已保存。");
       await onRefresh();
     } catch (reason) {
-      onError(formatUserError(reason));
+      if (!feedback.reject(reason)) onError(formatUserError(reason));
     } finally {
       setBusy(false);
     }
   }
 
-  return { save };
+  return { save, feedback };
 }
