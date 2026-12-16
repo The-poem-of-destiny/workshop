@@ -110,7 +110,7 @@ export function VariableUsageEditor({
     setSuggestionNotice(
       overflowCount > 0
         ? "最多可声明 " + MAX_VARIABLE_USAGE_ENTRIES + " 条，另有 " + overflowCount + " 项未加入；已有声明均保留。"
-        : "已加入当前草稿，点击「保存草稿资料」后才会保存。",
+        : "已加入当前草稿，点击「保存草稿」后才会保存。",
     );
   }
 

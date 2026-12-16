@@ -219,7 +219,7 @@ export function EditorTopBar({
                   : "border-white/[0.16] bg-[var(--surface-raised)] text-[var(--text)] hover:border-white/[0.26] hover:bg-[#2a303f]",
               )}
             >
-              保存草稿资料
+              保存草稿
             </button>
           ) : null}
 

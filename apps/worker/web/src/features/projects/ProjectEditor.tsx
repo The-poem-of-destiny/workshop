@@ -229,11 +229,18 @@ export function ProjectEditor({
     crop: { coverPositionX: number; coverPositionY: number; coverZoom: number },
   ) => applyUploadedCover({ file, key, crop, openedCoverUrl, setCoverSource, setForm, setSavedForm });
 
-  const { save, feedback } = useDraftMetadataActions({
+  const worldbookEstimateDirty =
+    metadataDirty && JSON.stringify(form.authorTokenEstimate) !== JSON.stringify(savedEstimateForm);
+  const handleWorldbookEstimate = (estimate: Exclude<AuthorProject["authorTokenEstimate"], undefined>) =>
+    applyWorldbookEstimate(estimate, form.authorTokenEstimate, setForm, setSavedForm);
+  const sharedDraftWrite = {
     entry,
     form,
     metadataDirty,
+    savedEstimateForm,
     previousEstimate,
+    worldbookEstimateDirty,
+    onWorldbookEstimate: handleWorldbookEstimate,
     workingVersionId,
     busy,
     workingVersionFrozen,
@@ -242,14 +249,18 @@ export function ProjectEditor({
     setRowVersion,
     setSavedForm,
     cover,
+    assets,
     uploadCoverFile,
     onCoverUploaded,
-    assetGeneration,
-    onBeforeLocate: (field) =>
-      beforeLocateEditorField(field, activeTab, metadataIssue, setActiveTab, jumpToMetadataIssue),
     onRefresh,
     onNotice,
     onError,
+  };
+
+  const { save, feedback } = useDraftMetadataActions({
+    ...sharedDraftWrite,
+    onBeforeLocate: (field) =>
+      beforeLocateEditorField(field, activeTab, metadataIssue, setActiveTab, jumpToMetadataIssue),
   });
 
   const {
@@ -263,50 +274,23 @@ export function ProjectEditor({
     confirmWithdrawSubmission,
     submit,
   } = useDraftSubmissionActions({
+    ...sharedDraftWrite,
     metadataFeedback: feedback,
     saved: savedFormObj,
     coverUrl: openedCoverUrl.current,
     setRecovery,
-    entry,
-    form,
-    savedEstimateForm,
-    previousEstimate,
-    workingVersionId,
     setWorkingVersionId,
-    rowVersion,
-    setRowVersion,
-    setSavedForm,
-    busy,
-    setBusy,
-    workingVersionFrozen,
     dirty,
-    metadataDirty,
     galleryPending,
-    worldbookEstimateDirty:
-      metadataDirty && JSON.stringify(form.authorTokenEstimate) !== JSON.stringify(savedEstimateForm),
     onEntryDeleted: (versionId) => {
       localDeletion.current = versionId;
     },
-    onWorldbookEstimate: (estimate) => {
-      const authorTokenEstimate = authorTokenEstimateToForm(estimate);
-      setForm((current) =>
-        current.authorTokenEstimate === form.authorTokenEstimate ? { ...current, authorTokenEstimate } : current,
-      );
-      setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), authorTokenEstimate }));
-    },
-    cover,
-    assets,
     check,
-    uploadCoverFile,
-    onCoverUploaded,
     setHistoryNonce,
     setSubmittedVersionId,
     setConfirm,
     pendingWithdraw,
     setPendingWithdraw,
-    onRefresh,
-    onNotice,
-    onError,
   });
 
   const readSavedCover = useDraftCoverRecovery({
@@ -364,8 +348,10 @@ export function ProjectEditor({
         readOnly={readOnly}
         workingVersionId={workingVersionId}
         anyBusy={anyBusy}
-        saveDisabled={anyBusy || !workingVersionId || readOnly || metadataInvalid || cover.checking}
-        hasUnsavedDraftChanges={metadataDirty || Boolean(cover.pending)}
+        saveDisabled={
+          anyBusy || !workingVersionId || readOnly || metadataInvalid || cover.checking || assets.parsingAssets > 0
+        }
+        hasUnsavedDraftChanges={metadataDirty || Boolean(cover.pending) || pendingFileLabels.length > 0}
         canCreateNewVersion={!archived && !isHiddenPublishedProject(entry.project) && Boolean(onNewVersion)}
         canSubmitAction={!anyBusy && parsingAssets === 0 && !cover.checking}
         canCreateFirstVersion={!anyBusy && Boolean(form.projectType) && !metadataInvalid}
@@ -657,6 +643,7 @@ function EditorTabContent({
           onPickStart={assets.pickStart}
           onRemoveWorldbook={assets.removeWorldbook}
           onRemoveRegex={assets.removeRegex}
+          onClearAllRegex={assets.clearAllRegex}
           onRemoveStart={assets.removeStart}
           onUploadWorldbook={onUploadWorldbook}
           onUploadRegex={onUploadRegex}
@@ -865,6 +852,19 @@ function applyUploadedCover({
   setCoverSource({ url: openedCoverUrl.current, file });
   setForm((current) => ({ ...current, ...fields }));
   setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), ...fields }));
+}
+
+function applyWorldbookEstimate(
+  estimate: Exclude<AuthorProject["authorTokenEstimate"], undefined>,
+  currentEstimate: ProjectForm["authorTokenEstimate"],
+  setForm: Dispatch<SetStateAction<ProjectForm>>,
+  setSavedForm: Dispatch<SetStateAction<string>>,
+): void {
+  const authorTokenEstimate = authorTokenEstimateToForm(estimate);
+  setForm((current) =>
+    current.authorTokenEstimate === currentEstimate ? { ...current, authorTokenEstimate } : current,
+  );
+  setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), authorTokenEstimate }));
 }
 
 function readSavedMetadata(savedForm: string) {

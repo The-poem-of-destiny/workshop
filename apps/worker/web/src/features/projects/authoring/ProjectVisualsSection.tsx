@@ -83,8 +83,8 @@ export function ProjectVisualsSection({
               frozen
                 ? "支持 JPEG / PNG / WebP（≤20 MiB，超过 1 MiB 自动压缩）。"
                 : cover.pending
-                  ? "可直接点击「更新封面/上传封面」立即上传，或点顶栏「保存草稿资料」随资料一起保存。"
-                  : "支持 JPEG / PNG / WebP（≤20 MiB，超过 1 MiB 自动压缩）。拖动调整构图后点顶栏「保存草稿资料」生效。"
+                  ? "可直接点击「更新封面/上传封面」立即保存，或点顶栏「保存草稿」随资料一起保存。"
+                  : "支持 JPEG / PNG / WebP（≤20 MiB，超过 1 MiB 自动压缩）。拖动调整构图后点顶栏「保存草稿」生效。"
             }
             disabled={busy || frozen}
             currentUrl={coverUrl}

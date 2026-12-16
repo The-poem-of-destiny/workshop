@@ -144,7 +144,7 @@ export function ProjectAdvancedTab({
         {worldbookPending ? (
           <div className="flex flex-col gap-3">
             <p className="m-0 text-xs text-[var(--muted)]" role="status">
-              请先上传所选世界书，再填写新条目的估算。要继续标注原来的内容，请清除所选文件。
+              请先保存所选世界书，再填写新条目的估算。要继续标注原来的内容，请撤销所选文件。
             </p>
             <div>
               <button

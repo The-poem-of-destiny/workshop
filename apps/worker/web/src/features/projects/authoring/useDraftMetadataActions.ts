@@ -1,16 +1,27 @@
 import type { CoverCrop } from "@workshop/contracts";
-import type { MutableRefObject } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import type { AuthorProject } from "../../../api";
-import { api, formatUserError, getSessionGeneration } from "../../../api";
-import { metadataPayload, type ProjectForm } from "../projectMetadata";
-import type { EditorRefresh } from "./draftWrite";
+import { formatUserError, getSessionGeneration } from "../../../api";
+import type { ProjectForm } from "../projectMetadata";
+import { type DraftFlushResult, flushPendingDraftAssets } from "./draftFlush";
+import { type EditorRefresh, noteWrite, outcomeUnknown } from "./draftWrite";
 import type { useCoverWrites } from "./useCoverWrites";
+import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 import { type BeforeLocateResult, type MetadataField, useMetadataFeedback } from "./useMetadataFeedback";
 import type { usePendingCover } from "./usePendingImage";
 
-function saveSuccessNotice(uploadedCover: boolean, metadataDirty: boolean): string {
-  if (uploadedCover && metadataDirty) return "草稿资料与新封面已保存。";
-  return uploadedCover ? "封面和构图已保存。" : "草稿资料已保存。";
+function saveSuccessNotice(result: DraftFlushResult): string {
+  const savedFiles = [
+    result.savedWorldbook ? "世界书" : null,
+    result.savedRegex ? "正则" : null,
+    result.savedStart ? "开局设定" : null,
+  ].filter(Boolean);
+  if (result.savedMetadata && result.savedCover && savedFiles.length > 0) return "草稿资料、封面与内容文件已保存。";
+  if (result.savedMetadata && savedFiles.length > 0) return "草稿资料与内容文件已保存。";
+  if (result.savedCover && savedFiles.length > 0) return "封面与内容文件已保存。";
+  if (savedFiles.length > 0) return `${savedFiles.join("、")}已保存到当前草稿。`;
+  if (result.savedCover && result.savedMetadata) return "草稿资料与新封面已保存。";
+  return result.savedCover ? "封面和构图已保存。" : "草稿资料已保存。";
 }
 
 async function refreshSafely(
@@ -21,7 +32,7 @@ async function refreshSafely(
   try {
     await onRefresh();
   } catch (refreshReason) {
-    if (isCurrent()) onError(`资料已保存，但刷新列表失败：${formatUserError(refreshReason)}`);
+    if (isCurrent()) onError(`草稿已保存，但刷新列表失败：${formatUserError(refreshReason)}`);
   }
 }
 
@@ -29,7 +40,10 @@ export function useDraftMetadataActions({
   entry,
   form,
   metadataDirty,
+  savedEstimateForm,
   previousEstimate,
+  worldbookEstimateDirty,
+  onWorldbookEstimate,
   workingVersionId,
   busy,
   workingVersionFrozen,
@@ -38,9 +52,9 @@ export function useDraftMetadataActions({
   setRowVersion,
   setSavedForm,
   cover,
+  assets,
   uploadCoverFile,
   onCoverUploaded,
-  assetGeneration,
   onBeforeLocate,
   onRefresh,
   onNotice,
@@ -49,18 +63,21 @@ export function useDraftMetadataActions({
   entry: AuthorProject;
   form: ProjectForm;
   metadataDirty: boolean;
+  savedEstimateForm: ProjectForm["authorTokenEstimate"];
   previousEstimate: AuthorProject["authorTokenEstimate"];
+  worldbookEstimateDirty: boolean;
+  onWorldbookEstimate: (estimate: Exclude<AuthorProject["authorTokenEstimate"], undefined>) => void;
   workingVersionId: string | null;
   busy: boolean;
   workingVersionFrozen: boolean;
   setBusy: (value: boolean) => void;
   rowVersion: number;
-  setRowVersion: (value: number) => void;
-  setSavedForm: (value: string) => void;
+  setRowVersion: Dispatch<SetStateAction<number>>;
+  setSavedForm: Dispatch<SetStateAction<string>>;
   cover: ReturnType<typeof usePendingCover>;
+  assets: ReturnType<typeof useDraftAssetSelection>;
   uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
   onCoverUploaded: (file: File, key: string, crop: CoverCrop) => void;
-  assetGeneration: MutableRefObject<number>;
   onBeforeLocate?: (field: MetadataField | null) => BeforeLocateResult;
   onRefresh: (scope?: EditorRefresh) => Promise<void>;
   onNotice: (message: string) => void;
@@ -73,60 +90,69 @@ export function useDraftMetadataActions({
     onBeforeLocate,
   );
   async function save(): Promise<void> {
-    if (busy || !workingVersionId || workingVersionFrozen) return;
+    if (busy || !workingVersionId || workingVersionFrozen || assets.parsingAssets > 0 || cover.checking) return;
     if (!form.projectType) {
       onError("请选择主要分类后再保存。");
       return;
     }
     if (feedback.first) return feedback.locate();
+    if (
+      assets.worldbook &&
+      !assets.worldbookUploaded &&
+      worldbookEstimateDirty &&
+      !window.confirm("保存新世界书后将以已保存的估算和新文件为准。确定继续并保存？")
+    ) {
+      return;
+    }
     const session = getSessionGeneration();
-    const generation = assetGeneration.current;
-    const isCurrent = () => session === getSessionGeneration() && generation === assetGeneration.current;
+    const generation = assets.assetGeneration.current;
+    const selectionVer = assets.selectionVersion.current;
+    const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
+    const progress = { mutated: false, rowVersion };
 
-    let uploadedCover = false;
     setBusy(true);
     try {
-      let currentRowVersion = rowVersion;
-      let effectiveForm = form;
-
-      if (cover.pending) {
-        const pending = cover.pending;
-        const coverResult = await uploadCoverFile(
-          entry.project.id,
-          workingVersionId,
-          currentRowVersion,
-          pending.file,
-          cover.crop,
-        );
-        if (!isCurrent() || !cover.isCurrent()) return;
-        currentRowVersion = Math.max(currentRowVersion, coverResult.rowVersion);
-        setRowVersion(currentRowVersion);
-        if (!coverResult.coverCrop) throw new Error("封面构图未返回，请重试。");
-        onCoverUploaded(pending.file, coverResult.r2Key, coverResult.coverCrop);
-        cover.clear();
-        uploadedCover = true;
-        effectiveForm = {
-          ...form,
-          coverPositionX: String(coverResult.coverCrop.coverPositionX),
-          coverPositionY: String(coverResult.coverCrop.coverPositionY),
-          coverZoom: String(coverResult.coverCrop.coverZoom),
-        };
+      const result = await flushPendingDraftAssets(
+        {
+          entry,
+          form,
+          savedEstimateForm,
+          metadataDirty,
+          worldbookEstimateDirty,
+          cover,
+          assets,
+          uploadCoverFile,
+          onCoverUploaded,
+          setRowVersion,
+          setSavedForm,
+          onWorldbookEstimate,
+        },
+        workingVersionId,
+        rowVersion,
+        selectionVer,
+        isCurrent,
+        progress,
+        { patchMetadataWhenIdle: true },
+      );
+      if (!result) {
+        if (isCurrent() && progress.mutated) void onRefresh().catch(() => undefined);
+        return;
       }
-
-      if (metadataDirty || !uploadedCover) {
-        const result = await api.patchProject(entry.project.id, currentRowVersion, metadataPayload(effectiveForm));
-        if (!isCurrent()) return;
-        currentRowVersion = result.rowVersion;
-        setRowVersion(currentRowVersion);
-        setSavedForm(JSON.stringify(effectiveForm));
-      }
-
-      onNotice(saveSuccessNotice(uploadedCover, metadataDirty));
+      if (!isCurrent()) return;
+      assets.setSubmitNotice(null);
+      onNotice(saveSuccessNotice(result));
       await refreshSafely(onRefresh, isCurrent, onError);
     } catch (reason) {
       if (isCurrent()) {
         if (!feedback.reject(reason)) onError(formatUserError(reason));
-        if (uploadedCover) void onRefresh().catch(() => undefined);
+        if (outcomeUnknown(reason)) {
+          noteWrite(entry.project.id, progress.rowVersion);
+          void onRefresh().catch(() => undefined);
+        } else if (progress.mutated) {
+          void onRefresh().catch(() => {
+            noteWrite(entry.project.id, Math.max(0, progress.rowVersion - 1));
+          });
+        }
       }
     } finally {
       if (session === getSessionGeneration()) setBusy(false);

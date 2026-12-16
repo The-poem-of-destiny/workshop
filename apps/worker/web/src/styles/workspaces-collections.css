@@ -306,9 +306,6 @@
 }
 
 @media (max-width: 900px) {
-  .asset-grid {
-    grid-template-columns: 1fr;
-  }
   .subscription-row {
     grid-template-columns: 120px minmax(0, 1fr);
     gap: 12px 14px;

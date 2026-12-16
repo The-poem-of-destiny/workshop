@@ -272,7 +272,7 @@ export function CurrentVersionEntries({
 
       {metadataUnsaved && !frozen && entries.some((entry) => entry.kind === "worldbook") ? (
         <p className="m-0 rounded-md border border-[var(--warning)]/35 bg-[var(--warning)]/10 px-3 py-2 text-xs text-[var(--warning)]">
-          标题或主要分类有未保存修改；点击「保存草稿资料」后，采用默认分组的世界书条目名将同步更新为最新格式（已指定独立子组或自定义类别的条目保持不变）。
+          标题或主要分类有未保存修改；点击「保存草稿」后，采用默认分组的世界书条目名将同步更新为最新格式（已指定独立子组或自定义类别的条目保持不变）。
         </p>
       ) : null}
 
