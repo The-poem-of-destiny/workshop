@@ -5,6 +5,7 @@ import type { useHostConnection } from "../features/installed/useHostConnection"
 import type { useInstalledProjects } from "../features/installed/useInstalledProjects";
 import { DiscordLinkPrompt, type DiscordPromptTarget } from "../features/policy/DiscordLinkPrompt";
 import { PolicyGateDialog } from "../features/policy/PolicyGateDialog";
+import type { useSiteChangelogUnread } from "../features/policy/siteChangelog";
 import { WorkshopFaqDialog } from "../features/policy/WorkshopFaqDialog";
 import { WorkshopMigrationGuideDialog } from "../features/policy/WorkshopMigrationGuideDialog";
 import type { useWorkshopSession } from "./useWorkshopSession";
@@ -20,6 +21,7 @@ export function WorkshopGlobalDialogs({
   setDiscordPrompt,
   helpDialog,
   setHelpDialog,
+  changelog,
   communityInviteUrl,
   me,
   installTarget,
@@ -46,6 +48,7 @@ export function WorkshopGlobalDialogs({
   setDiscordPrompt: (target: DiscordPromptTarget | null) => void;
   helpDialog: "faq" | "migration" | null;
   setHelpDialog: (dialog: "faq" | "migration" | null) => void;
+  changelog: ReturnType<typeof useSiteChangelogUnread>;
   communityInviteUrl: string;
   me: ReturnType<typeof useWorkshopSession>["me"];
   installTarget: ReturnType<typeof useHostConnection>["installTarget"];
@@ -132,6 +135,8 @@ export function WorkshopGlobalDialogs({
               if (!faqPolicyLink.current) focusHelpButton();
             }}
             communityInviteUrl={communityInviteUrl}
+            hasUnreadChangelog={changelog.hasUnread}
+            onReadChangelog={changelog.markRead}
             onOpenPolicy={(opener) => {
               faqPolicyLink.current = opener;
               setPolicyDialogOpen(true);
