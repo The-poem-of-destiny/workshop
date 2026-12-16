@@ -17,6 +17,7 @@ import { type HostContext, useHostConnection } from "./features/installed/useHos
 import { useInstalledProjects } from "./features/installed/useInstalledProjects";
 import { BannedAccountView } from "./features/policy/BannedAccountView";
 import type { DiscordPromptTarget } from "./features/policy/DiscordLinkPrompt";
+import { useSiteChangelogUnread } from "./features/policy/siteChangelog";
 import { Discovery } from "./features/projects/Discovery";
 import type { DiscoveryPool } from "./features/projects/ProjectCard";
 import { ProjectDetail } from "./features/projects/ProjectDetail";
@@ -225,6 +226,7 @@ export function App() {
     tab: "profile" | "release";
   } | null>(null);
   const [helpDialog, setHelpDialog] = useState<"faq" | "migration" | null>(null);
+  const changelog = useSiteChangelogUnread();
   const [discordPrompt, setDiscordPrompt] = useState<DiscordPromptTarget | null>(null);
   const detailOpener = useRef<HTMLElement | null>(null);
   const savedScrollYRef = useRef<number | null>(null);
@@ -368,9 +370,7 @@ export function App() {
   const installedAvailable = embedded || Boolean(context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
   const openProjectDetail = useCallback((project: ProjectSummary | null) => {
-    if (project) {
-      savedScrollYRef.current = window.scrollY;
-    }
+    if (project) savedScrollYRef.current = window.scrollY;
     setSelected(project);
   }, []);
   const closeProjectDetail = useCallback(() => {
@@ -436,6 +436,7 @@ export function App() {
         pendingPolicyUser={pendingPolicyUser}
         onOpenPolicy={() => setPolicyDialogOpen(true)}
         onOpenHelpDialog={setHelpDialog}
+        hasUnreadChangelog={changelog.hasUnread}
         avatarFailed={avatarFailed}
         setAvatarFailed={setAvatarFailed}
         logout={() => {
@@ -612,6 +613,7 @@ export function App() {
         setDiscordPrompt={setDiscordPrompt}
         helpDialog={helpDialog}
         setHelpDialog={setHelpDialog}
+        changelog={changelog}
         communityInviteUrl={communityInviteUrl}
         me={me}
         installTarget={installTarget}
