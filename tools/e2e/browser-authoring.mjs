@@ -962,6 +962,7 @@ export async function runStartPackCheck(ctx) {
     await editor.getByRole("button", { name: "核对送审", exact: true }).click();
     const [submitStartRes] = await Promise.all([
       page.waitForResponse((res) => res.url().endsWith("/submit") && res.request().method() === "POST"),
+      page.waitForResponse((res) => res.url().includes("/api/v1/me/projects") && res.request().method() === "GET"),
       page.getByRole("button", { name: "提交审核", exact: true }).click(),
     ]);
     assert(submitStartRes.status() === 201, `start submit ${submitStartRes.status()}`);
