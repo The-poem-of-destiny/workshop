@@ -255,7 +255,10 @@ authoringRoutes.delete("/:id/versions/:versionId/entries/:kind/:entryKey", async
 authoringRoutes.delete("/:id/drafts/:workingVersionId", async (c) => {
   const auth = await sessionOrError(c);
   if (!auth.session) return auth.response;
-  const expectedVersion = ifMatchVersion(c.req.header("if-match"));
+  const rawVersion = c.req.header("if-match");
+  // This destructive shortcut accepts only a complete decimal version, with optional paired double quotes.
+  const syntax = rawVersion?.match(/^(?:[1-9][0-9]*|"[1-9][0-9]*")$/);
+  const expectedVersion = syntax && syntax[0] === rawVersion ? ifMatchVersion(rawVersion) : null;
   if (expectedVersion === null) return jsonError(c, "precondition_failed", "If-Match is required");
   const result = await dataClient(c.executionCtx).authorDeleteUnsubmittedDraft(
     c.req.header("authorization"),

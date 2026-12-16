@@ -56,7 +56,7 @@ type Draft = Awaited<ReturnType<typeof createDraft>>;
 function deleteDraft(
   draft: Draft,
   version = draft.workingVersionId,
-  rowVersion = draft.rowVersion,
+  rowVersion: number | string = draft.rowVersion,
   user: string | null = author,
 ) {
   return request(
@@ -90,7 +90,10 @@ describe("private unsubmitted draft deletion", () => {
       ),
     ]);
     expect((await list()).find((entry) => entry.project.id === id)?.canDeleteUnsubmittedDraft).toBe(true);
-    const responses = await Promise.all([deleteDraft(draft), deleteDraft(draft)]);
+    const responses = await Promise.all([
+      deleteDraft(draft),
+      deleteDraft(draft, draft.workingVersionId, `"${draft.rowVersion}"`),
+    ]);
     expect(responses.map((response) => response.status).sort()).toEqual([204, 404]);
     const updated = await list();
     expect(updated.some((entry) => entry.project.id === id)).toBe(false);
@@ -120,6 +123,28 @@ describe("private unsubmitted draft deletion", () => {
     expect((await deleteDraft(draft, draft.workingVersionId, draft.rowVersion + 1)).status).toBe(412);
     expect((await deleteDraft(draft, crypto.randomUUID())).status).toBe(409);
     expect((await list()).find((entry) => entry.project.id === draft.project.id)?.rowVersion).toBe(draft.rowVersion);
+  });
+
+  it("rejects a malformed If-Match value before changing the draft", async () => {
+    const draft = await createDraft("Draft with its original version");
+    for (const value of ["0", "-2", "012", "12.0", "not-a-version", '"12', "9007199254740992"]) {
+      const response = await deleteDraft(draft, draft.workingVersionId, value);
+      expect(response.status).toBe(412);
+      const body = (await response.json()) as { error: { code: string; details?: unknown } };
+      expect(body.error.code).toBe("precondition_failed");
+      expect(body.error.details).toBeUndefined();
+    }
+    expect((await list()).find((entry) => entry.project.id === draft.project.id)).toMatchObject({
+      workingVersionId: draft.workingVersionId,
+      rowVersion: draft.rowVersion,
+    });
+    const events = await DB.prepare(
+      "SELECT COUNT(*) AS total FROM audit_events WHERE target_id = ? AND action = 'project.delete'",
+    )
+      .bind(draft.project.id)
+      .first();
+    expect(events).toEqual({ total: 0 });
+    expect((await deleteDraft(draft, draft.workingVersionId, `"${draft.rowVersion}"`)).status).toBe(204);
   });
 
   it("never offers or deletes a project with submission history or a prior publication", async () => {
@@ -164,6 +189,30 @@ describe("private unsubmitted draft deletion", () => {
       deleted_at: null,
       published_version_id: retained.workingVersionId,
     });
+  });
+
+  it("fails closed for imported drafts even after their current working version was replaced", async () => {
+    const draft = await createDraft("Imported project with ongoing edits");
+    const { id } = draft.project;
+    await DB.batch([
+      DB.prepare("UPDATE project_versions SET version_no = 2 WHERE id = ?").bind(draft.workingVersionId),
+      DB.prepare(
+        "INSERT INTO project_versions (id, project_id, version_no, title, project_type, created_by) VALUES (?, ?, 1, 'Original import', '角色', ?)",
+      ).bind(`legacy-revision-${"a".repeat(64)}`, id, author),
+    ]);
+    const visible = (await list()).find((entry) => entry.project.id === id);
+    expect(visible).toMatchObject({
+      canDeleteUnsubmittedDraft: false,
+      latestSubmission: null,
+      workingVersionId: draft.workingVersionId,
+    });
+    expect((await deleteDraft(draft)).status).toBe(409);
+    expect((await list()).find((entry) => entry.project.id === id)).toEqual(visible);
+    expect(
+      await DB.prepare("SELECT COUNT(*) AS total FROM audit_events WHERE target_id = ? AND action = 'project.delete'")
+        .bind(id)
+        .first(),
+    ).toEqual({ total: 0 });
   });
 
   it("does not offer the shortcut for a new draft when an older version is publicly displayed", async () => {

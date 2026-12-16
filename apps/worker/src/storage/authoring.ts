@@ -124,7 +124,8 @@ export async function getProjectSummary(db: D1Database, projectId: string): Prom
 }
 
 // Shared by the list affordance and the atomic delete. A rejected or withdrawn
-// submission is still submission history, even if an editable version follows it.
+// submission is still history. The legacy importer uses legacy-revision-* IDs
+// and may omit prior submissions, even when the current working version has a UUID.
 function unsubmittedDraftCondition(project: "p" | "projects"): string {
   return `${project}.deleted_at IS NULL
     AND ${project}.visibility = 'private'
@@ -134,6 +135,9 @@ function unsubmittedDraftCondition(project: "p" | "projects"): string {
     AND ${project}.published_at IS NULL
     AND ${project}.published_cover_asset_id IS NULL
     AND NOT EXISTS (SELECT 1 FROM submissions WHERE project_id = ${project}.id)
+    AND NOT EXISTS (
+      SELECT 1 FROM project_versions WHERE project_id = ${project}.id AND id GLOB 'legacy-revision-*'
+    )
     AND NOT EXISTS (SELECT 1 FROM public_cover_replicas WHERE project_id = ${project}.id)
     AND NOT EXISTS (SELECT 1 FROM public_gallery_replicas WHERE project_id = ${project}.id)`;
 }
