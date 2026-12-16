@@ -40,8 +40,9 @@ PREVIEW_HOST=127.0.0.1 pnpm preview:debug
    pnpm check
    ```
    涉及页面交互的改动建议再跑一次 `pnpm e2e:local`（CI `e2e` 也会自动跑全量测试）。
-3. 提 PR 时写清**改了什么、为什么改、跑过哪些验证命令**（关联 Issue 可写 `Closes #<编号>`，UI 改动附前后截图）。
-4. 仓库启用了 GitHub Merge Queue，通过 `check`、`e2e`、`secrets` 并经审阅后合并。
+3. 提 PR 时写清**改了什么、为什么改、跑过哪些验证命令**（关联 Issue 可写 `Closes #<编号>`）。
+4. **前端界面改动必须附截图**：凡涉及前端界面、样式或可见交互的 PR，必须在 PR 描述中附上实际渲染截图（修改已有界面时请附**改前 / 改后**对比，覆盖受影响的桌面端或移动端关键状态）。
+5. 仓库启用了 GitHub Merge Queue，通过 `check`、`e2e`、`secrets` 并经审阅后合并。
 
 ## 5. 其他约定
 
