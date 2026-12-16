@@ -262,6 +262,10 @@ export function Subscriptions({
   onOpen,
   onError,
   subscriptionOverrides,
+  updatedIds,
+  onLoaded,
+  onMarkSeen,
+  onMarkAllSeen,
   onSubscriptionChange,
   installedAvailable = false,
   installBlock = null,
@@ -274,6 +278,10 @@ export function Subscriptions({
   onOpen: (project: ProjectSummary, opener: HTMLElement) => void;
   onError: (message: string) => void;
   subscriptionOverrides: Record<string, boolean>;
+  updatedIds?: ReadonlySet<string>;
+  onLoaded?: (items: ProjectSummary[]) => void;
+  onMarkSeen?: (project: ProjectSummary) => void;
+  onMarkAllSeen?: () => void;
   onSubscriptionChange: (projectId: string, subscribed: boolean) => void;
   installedAvailable?: boolean;
   installBlock?: string | null;
@@ -314,13 +322,19 @@ export function Subscriptions({
     };
   }, []);
 
+  const onLoadedRef = useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
+
   useEffect(() => {
     let active = true;
     setError(null);
     api
       .subscriptions()
       .then((result) => {
-        if (active) setItems(result.items);
+        if (active) {
+          setItems(result.items);
+          onLoadedRef.current?.(result.items);
+        }
       })
       .catch((reason) => {
         if (active) {
@@ -444,6 +458,16 @@ export function Subscriptions({
     }
   }
 
+  const unreadCount = useMemo(
+    () => (updatedIds ? subscribedItems.filter((project) => updatedIds.has(project.id)).length : 0),
+    [subscribedItems, updatedIds],
+  );
+
+  function openProject(project: ProjectSummary, opener: HTMLElement): void {
+    onMarkSeen?.(project);
+    onOpen(project, opener);
+  }
+
   return (
     <section className="workspace-section workspace-subscriptions">
       <div className="workspace-heading">
@@ -454,17 +478,28 @@ export function Subscriptions({
           </h2>
           <p className="workspace-muted">项目有新版本时，可以从这里回到详情继续阅读。</p>
         </div>
-        {installedAvailable && onBatchInstall && subscribedItems.length > 0 ? (
+        {unreadCount > 0 || (installedAvailable && onBatchInstall && subscribedItems.length > 0) ? (
           <div className="workspace-actions">
-            <button
-              type="button"
-              className="workspace-primary"
-              disabled={visibleItems.length === 0 || Boolean(installBlock) || installing || batchRunning}
-              title={installBlock ?? undefined}
-              onClick={openBatchInstallDialog}
-            >
-              一键批量安装
-            </button>
+            {unreadCount > 0 && onMarkAllSeen ? (
+              <button
+                type="button"
+                className="inline-flex items-center justify-center rounded-lg border border-[var(--line)] bg-transparent px-3 py-2 text-xs font-medium text-[var(--ink-soft)] transition-colors hover:border-[var(--accent)] hover:text-[var(--ink)]"
+                onClick={onMarkAllSeen}
+              >
+                全部标为已读（{unreadCount}）
+              </button>
+            ) : null}
+            {installedAvailable && onBatchInstall && subscribedItems.length > 0 ? (
+              <button
+                type="button"
+                className="workspace-primary"
+                disabled={visibleItems.length === 0 || Boolean(installBlock) || installing || batchRunning}
+                title={installBlock ?? undefined}
+                onClick={openBatchInstallDialog}
+              >
+                一键批量安装
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -501,74 +536,83 @@ export function Subscriptions({
       ) : null}
       {!loading && !error && visibleItems.length > 0 ? (
         <div className="subscription-list">
-          {visibleItems.map((project) => (
-            <article key={project.id} className="subscription-row">
-              <button
-                type="button"
-                className="subscription-cover"
-                aria-label={`查看 ${project.title} 详情`}
-                onClick={(event) => onOpen(project, event.currentTarget)}
-              >
-                {project.coverUrl ? (
-                  <img
-                    src={project.coverUrl}
-                    alt=""
-                    loading="lazy"
-                    decoding="async"
-                    style={projectCoverStyle(project)}
-                  />
-                ) : (
-                  <span className="subscription-cover-placeholder" aria-hidden="true">
-                    <ImageIcon />
-                  </span>
-                )}
-              </button>
-              <div className="subscription-copy">
-                <h3>
-                  <button
-                    type="button"
-                    className="subscription-title-button"
-                    onClick={(event) => onOpen(project, event.currentTarget)}
-                  >
-                    {project.title}
-                  </button>
-                </h3>
-                <p className="workspace-muted">
-                  {project.author.name} · v{project.versionLabel ?? "未标注"}
-                  {project.includedTypes.length ? ` · ${project.includedTypes.join("、")}` : ""}
-                </p>
-                <p className="subscription-date">
-                  最近更新 {projectDate(project.updatedAt).full}
-                  {project.publishedAt ? ` · 发布于 ${projectDate(project.publishedAt).full}` : ""}
-                </p>
-                <div className="subscription-tags">
-                  <span className="project-type-tag" data-type={project.projectType}>
-                    {project.projectType}
-                  </span>
-                  {project.tags
-                    .filter((tag) => tag !== project.projectType)
-                    .slice(0, 8)
-                    .map((tag) => (
-                      <span key={tag} className="subscription-tag">
-                        {tag}
-                      </span>
-                    ))}
-                </div>
-              </div>
-              <div className="subscription-actions">
+          {visibleItems.map((project) => {
+            const hasUpdate = Boolean(updatedIds?.has(project.id));
+            return (
+              <article key={project.id} className="subscription-row">
                 <button
                   type="button"
-                  className="workspace-primary"
-                  onClick={(event) => onOpen(project, event.currentTarget)}
+                  className="subscription-cover"
+                  aria-label={`查看 ${project.title} 详情`}
+                  onClick={(event) => openProject(project, event.currentTarget)}
                 >
-                  打开详情
+                  {project.coverUrl ? (
+                    <img
+                      src={project.coverUrl}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      style={projectCoverStyle(project)}
+                    />
+                  ) : (
+                    <span className="subscription-cover-placeholder" aria-hidden="true">
+                      <ImageIcon />
+                    </span>
+                  )}
                 </button>
-                <button type="button" onClick={() => void unsubscribe(project)}>
-                  取消订阅
-                </button>
-              </div>
-            </article>
-          ))}
+                <div className="subscription-copy">
+                  <h3 className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      className="subscription-title-button"
+                      onClick={(event) => openProject(project, event.currentTarget)}
+                    >
+                      {project.title}
+                    </button>
+                    {hasUpdate ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[rgba(190,164,125,0.18)] px-2 py-0.5 text-[11px] font-medium leading-none text-[var(--accent-strong)]">
+                        <i className="block size-1.5 shrink-0 rounded-full bg-[var(--accent)]" aria-hidden="true" />
+                        有更新
+                      </span>
+                    ) : null}
+                  </h3>
+                  <p className="workspace-muted">
+                    {project.author.name} · v{project.versionLabel ?? "未标注"}
+                    {project.includedTypes.length ? ` · ${project.includedTypes.join("、")}` : ""}
+                  </p>
+                  <p className="subscription-date">
+                    最近更新 {projectDate(project.updatedAt).full}
+                    {project.publishedAt ? ` · 发布于 ${projectDate(project.publishedAt).full}` : ""}
+                  </p>
+                  <div className="subscription-tags">
+                    <span className="project-type-tag" data-type={project.projectType}>
+                      {project.projectType}
+                    </span>
+                    {project.tags
+                      .filter((tag) => tag !== project.projectType)
+                      .slice(0, 8)
+                      .map((tag) => (
+                        <span key={tag} className="subscription-tag">
+                          {tag}
+                        </span>
+                      ))}
+                  </div>
+                </div>
+                <div className="subscription-actions">
+                  <button
+                    type="button"
+                    className="workspace-primary"
+                    onClick={(event) => openProject(project, event.currentTarget)}
+                  >
+                    打开详情
+                  </button>
+                  <button type="button" onClick={() => void unsubscribe(project)}>
+                    取消订阅
+                  </button>
+                </div>
+              </article>
+            );
+          })}
         </div>
       ) : null}
 

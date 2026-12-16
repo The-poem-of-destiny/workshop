@@ -1,14 +1,7 @@
 import { PRESET_TAG_GROUPS, type ProjectType } from "@workshop/domain";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
-import {
-  ApiError,
-  api,
-  formatApiErrorMessage,
-  formatUserError,
-  getSessionGeneration,
-  type ProjectSummary,
-} from "./api";
+import { ApiError, formatApiErrorMessage, formatUserError, type ProjectSummary } from "./api";
 import { IntroSplash } from "./components/IntroSplash";
 import { TurnstileDialog } from "./components/TurnstileDialog";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
@@ -21,6 +14,7 @@ import { useSiteChangelogUnread } from "./features/policy/siteChangelog";
 import { Discovery } from "./features/projects/Discovery";
 import type { DiscoveryPool } from "./features/projects/ProjectCard";
 import { ProjectDetail } from "./features/projects/ProjectDetail";
+import { useSubscribedProjects } from "./features/projects/subscriptionUpdates";
 import { useProjectInteractions } from "./features/projects/useProjectInteractions";
 import { usePublishedDetail } from "./features/projects/usePublishedDetail";
 import type { InstallBridge } from "./lib/install-bridge";
@@ -91,52 +85,6 @@ function buildDiscoveryPoolById(home: HomeLoadState): Map<string, DiscoveryPool>
     for (const item of home.data.discovery.data.items) map.set(item.id, item.pool);
   }
   return map;
-}
-
-function useSubscribedProjects(me: unknown, view: string, refresh: (id: string) => Promise<void>) {
-  const session = getSessionGeneration();
-  const [subscriptionOverrides, setSubscriptionOverrides] = useState<Record<string, boolean>>({});
-  const [subscribedIds, setSubscribedIds] = useState<Set<string>>(() => new Set());
-  useEffect(() => {
-    if (!me) {
-      setSubscribedIds(new Set());
-      return;
-    }
-    let active = true;
-    api
-      .subscriptions()
-      .then((result) => {
-        if (active) setSubscribedIds(new Set(result.items.map((item) => item.id)));
-      })
-      .catch(() => {
-        // Non-blocking: card bookmark ribbons are decorative enhancements.
-      });
-    return () => {
-      active = false;
-    };
-  }, [me]);
-  const previousView = useRef(view);
-  useEffect(() => {
-    if (previousView.current !== view) {
-      previousView.current = view;
-      setSubscriptionOverrides({});
-    }
-  }, [view]);
-  const onSubscriptionChange = useCallback(
-    (projectId: string, subscribed: boolean): void => {
-      if (session !== getSessionGeneration()) return;
-      void refresh(projectId);
-      setSubscribedIds((previous) => {
-        const next = new Set(previous);
-        if (subscribed) next.add(projectId);
-        else next.delete(projectId);
-        return next;
-      });
-      if (view === "subs") setSubscriptionOverrides((previous) => ({ ...previous, [projectId]: subscribed }));
-    },
-    [refresh, session, view],
-  );
-  return { subscriptionOverrides, subscribedIds, onSubscriptionChange };
 }
 
 function useCatalogueWithTagPrune(rawCatalogue: ReturnType<typeof useCatalogue>) {
@@ -217,6 +165,23 @@ function useExternalUrlOpener() {
     return supported;
   };
   return { openExternalUrl, bindHostBridge };
+}
+
+function useHomeErrorSync(home: HomeLoadState, setError: (message: string | null, detail?: string | null) => void) {
+  useEffect(() => {
+    if (home.status === "error") {
+      const detail =
+        home.error instanceof ApiError && typeof home.error.details === "string" ? home.error.details : null;
+      setError(
+        home.error instanceof Error ? formatUserError(home.error) : "服务暂时繁忙，请稍后刷新页面再试。",
+        detail,
+      );
+    } else if (home.status === "ready" && !home.data.site.ok) {
+      const siteErr = home.data.site.error;
+      const detail = typeof siteErr.details === "string" ? siteErr.details : null;
+      setError(formatApiErrorMessage(500, siteErr.code, siteErr.message, siteErr.details), detail);
+    }
+  }, [home, setError]);
 }
 
 export function App() {
@@ -326,26 +291,14 @@ export function App() {
     published.detail?.publishedVersionId,
     catalogue.updateCounts,
   );
-  const { subscriptionOverrides, subscribedIds, onSubscriptionChange } = useSubscribedProjects(
+  const subscriptions = useSubscribedProjects(
     isBanned ? null : me,
     view,
     interactions.refresh,
+    selected ? (published.detail?.id === selected.id ? published.detail : selected) : null,
   );
   const refreshSession = useEffectEvent(() => void refreshMe());
-  useEffect(() => {
-    if (home.status === "error") {
-      const detail =
-        home.error instanceof ApiError && typeof home.error.details === "string" ? home.error.details : null;
-      setError(
-        home.error instanceof Error ? formatUserError(home.error) : "服务暂时繁忙，请稍后刷新页面再试。",
-        detail,
-      );
-    } else if (home.status === "ready" && !home.data.site.ok) {
-      const siteErr = home.data.site.error;
-      const detail = typeof siteErr.details === "string" ? siteErr.details : null;
-      setError(formatApiErrorMessage(500, siteErr.code, siteErr.message, siteErr.details), detail);
-    }
-  }, [home, setError]);
+  useHomeErrorSync(home, setError);
   useEffect(() => {
     refreshSession();
   }, []);
@@ -446,6 +399,7 @@ export function App() {
         reviewer={reviewer}
         installedAvailable={installedAvailable}
         installedUpdateCount={installedUpdateCount}
+        subscriptionUpdateCount={subscriptions.updatedSubscriptionIds.size}
         showDesktopSidebar={view === "browse"}
         sidebarCollapsed={sidebarCollapsed}
         onToggleDesktopSidebar={() => setSidebarCollapsed((prev) => !prev)}
@@ -474,6 +428,7 @@ export function App() {
             reviewer={reviewer}
             installedAvailable={installedAvailable}
             installedUpdateCount={installedUpdateCount}
+            subscriptionUpdateCount={subscriptions.updatedSubscriptionIds.size}
           />
         ) : null}
 
@@ -520,8 +475,7 @@ export function App() {
             setView={setView}
             setError={setError}
             setNotice={setNotice}
-            subscriptionOverrides={subscriptionOverrides}
-            onSubscriptionChange={onSubscriptionChange}
+            subscriptions={subscriptions}
             detailOpener={detailOpener}
             setSelected={openProjectDetail}
             reviewer={reviewer}
@@ -552,8 +506,8 @@ export function App() {
               onOpenMobileFilters={() => setSidebarOpen(true)}
               me={me}
               discoveryPoolById={discoveryPoolById}
-              subscribedIds={subscribedIds}
-              onSubscriptionChange={onSubscriptionChange}
+              subscribedIds={subscriptions.subscribedIds}
+              onSubscriptionChange={subscriptions.onSubscriptionChange}
               installationState={installationState}
               installing={installing || installTarget !== null}
               onInstall={install}
@@ -590,7 +544,7 @@ export function App() {
               onLogin={login}
               installedWorldbook={formatInstalledWorldbook(context, selected.id)}
               onError={setError}
-              onSubscriptionChange={onSubscriptionChange}
+              onSubscriptionChange={subscriptions.onSubscriptionChange}
               installationState={installationState}
               loggedIn={Boolean(me)}
               currentUser={me}

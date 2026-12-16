@@ -56,6 +56,7 @@ export function WorkshopHeader({
   reviewer,
   installedAvailable,
   installedUpdateCount,
+  subscriptionUpdateCount,
   showDesktopSidebar,
   sidebarCollapsed,
   onToggleDesktopSidebar,
@@ -88,6 +89,7 @@ export function WorkshopHeader({
   reviewer: boolean;
   installedAvailable: boolean;
   installedUpdateCount: number | null;
+  subscriptionUpdateCount: number;
   showDesktopSidebar: boolean;
   sidebarCollapsed: boolean;
   onToggleDesktopSidebar: () => void;
@@ -113,7 +115,9 @@ export function WorkshopHeader({
           onClick={() => setSidebarOpen(true)}
         >
           <Menu aria-hidden="true" />
-          {hasFilters ? <span className="drawer-toggle-dot" aria-hidden="true" /> : null}
+          {hasFilters || subscriptionUpdateCount > 0 || (installedUpdateCount !== null && installedUpdateCount > 0) ? (
+            <span className="drawer-toggle-dot" aria-hidden="true" />
+          ) : null}
         </button>
         {showDesktopSidebar && sidebarCollapsed ? (
           <button
@@ -220,6 +224,14 @@ export function WorkshopHeader({
                 >
                   <Icon aria-hidden="true" />
                   {label}
+                  {target === "subs" && subscriptionUpdateCount > 0 ? (
+                    <>
+                      <span className="nav-badge" aria-hidden="true">
+                        {subscriptionUpdateCount}
+                      </span>
+                      <span className="sr-only">{subscriptionUpdateCount} 个订阅有更新</span>
+                    </>
+                  ) : null}
                   {target === "installed" && installedUpdateCount !== null && installedUpdateCount > 0 ? (
                     <>
                       <span className="nav-badge" aria-hidden="true">

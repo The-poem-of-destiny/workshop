@@ -41,6 +41,7 @@ export function WorkshopSidebar({
   setIncludeContained,
   installedAvailable,
   installedUpdateCount,
+  subscriptionUpdateCount,
   tags,
   tagLimitMessage,
   author,
@@ -70,6 +71,7 @@ export function WorkshopSidebar({
   setIncludeContained: CatalogueState["setIncludeContained"];
   installedAvailable: boolean;
   installedUpdateCount: number | null;
+  subscriptionUpdateCount: number;
   tags: CatalogueState["tags"];
   tagLimitMessage: CatalogueState["tagLimitMessage"];
   author: CatalogueState["author"];
@@ -227,6 +229,14 @@ export function WorkshopSidebar({
                 >
                   <Icon aria-hidden="true" />
                   {label}
+                  {target === "subs" && subscriptionUpdateCount > 0 ? (
+                    <>
+                      <span className="nav-badge" aria-hidden="true">
+                        {subscriptionUpdateCount}
+                      </span>
+                      <span className="sr-only">{subscriptionUpdateCount} 个订阅有更新</span>
+                    </>
+                  ) : null}
                 </button>
               ) : null,
             )
