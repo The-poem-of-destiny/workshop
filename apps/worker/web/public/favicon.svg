@@ -1,15 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="27 16 320 320" role="img" aria-label="创意工坊">
   <defs>
-    <linearGradient id="lGrad" x1="40" y1="20" x2="330" y2="330" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#9e87fa"/>
-      <stop offset="55%" stop-color="#765de0"/>
-      <stop offset="100%" stop-color="#e2a85c"/>
-    </linearGradient>
     <clipPath id="lClip">
       <rect x="27" y="16" width="320" height="320" rx="84" ry="84"/>
     </clipPath>
   </defs>
-  <rect x="27" y="16" width="320" height="320" rx="84" ry="84" fill="url(#lGrad)"/>
+  <rect x="27" y="16" width="320" height="320" rx="84" ry="84" fill="#7c3aed"/>
   <g clip-path="url(#lClip)">
     <g transform="translate(187 176) scale(1.13) translate(-187 -176)">
       <!-- Crescent Moon: Upper-Left Arc -->
