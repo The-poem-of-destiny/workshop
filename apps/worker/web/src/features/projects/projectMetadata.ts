@@ -173,34 +173,32 @@ export function authorTokenEstimateToForm(value?: AuthorTokenEstimateContract | 
   };
 }
 
-function hasIncompleteRequirementTarget(requirements?: Requirements): boolean {
-  if (!requirements) return false;
-  const targets = [
-    ...requirements.dependencies,
-    ...requirements.conflicts.map((item) => item.target),
-    ...(requirements.recommended ?? []).map((item) => item.target),
-  ];
-  return targets.some((target) => {
-    if (target.kind === "project") return !target.projectId.trim();
-    if (target.kind === "original-entry") return !target.key.trim();
-    return !target.text.trim();
-  });
+type Target = Requirements["dependencies"][number];
+
+export function missingTargetHint(target: Target): string | null {
+  if (target.kind === "project") return target.projectId.trim() ? null : "请选择站内作品";
+  if (target.kind === "original-entry") return target.key.trim() ? null : "请填写原卡条目名称或关键词";
+  return target.text.trim() ? null : "请填写对象说明";
 }
 
-export function hasMetadataLengthError(
-  form: Pick<ProjectForm, "summary" | "changelog"> & Partial<Pick<ProjectForm, "authorTokenEstimate" | "requirements">>,
-  previousEstimate?: AuthorTokenEstimateContract | null,
-): boolean {
-  if (countCodePoints(form.summary) > MAX_SUMMARY_LENGTH || countCodePoints(form.changelog) > MAX_CHANGELOG_LENGTH) {
-    return true;
+export function requirementStatus(requirements: Requirements) {
+  let completed = 0;
+  let firstError: string | null = null;
+  function check(label: string, target: Target, index: number) {
+    const hint = missingTargetHint(target);
+    if (hint) firstError ??= `${label}第 ${index + 1} 条：${hint}，或移除此条。`;
+    else completed++;
   }
-  if (form.authorTokenEstimate && tokenEstimateError(form.authorTokenEstimate, previousEstimate) !== null) {
-    return true;
-  }
-  if (hasIncompleteRequirementTarget(form.requirements)) {
-    return true;
-  }
-  return false;
+  requirements.dependencies.forEach((target, i) => {
+    check("前置依赖", target, i);
+  });
+  requirements.conflicts.forEach(({ target }, i) => {
+    check("冲突与覆盖", target, i);
+  });
+  requirements.recommended?.forEach(({ target }, i) => {
+    check("推荐搭配", target, i);
+  });
+  return { completed, firstError };
 }
 
 export function projectForm(project: ProjectSummary, entry?: AuthorProject): ProjectForm {

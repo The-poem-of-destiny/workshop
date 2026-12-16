@@ -29,11 +29,9 @@ import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import { ProjectCollectionsField } from "./CollectionsManager";
 import {
   authorTokenEstimateToForm,
-  hasMetadataLengthError,
   type ProjectForm,
   parseAuthorTokenEstimateForm,
   projectForm,
-  tokenEstimateError,
 } from "./projectMetadata";
 import "../../styles/workspaces.css";
 
@@ -188,13 +186,10 @@ export function ProjectEditor({
     entry.tokenEstimate,
   );
   const metadataDirty = JSON.stringify(form) !== savedForm;
-  const { savedFormObj, savedEstimateForm, previousEstimate } = useMemo(() => {
-    const savedFormObj = JSON.parse(savedForm) as ProjectForm;
-    const savedEstimateForm = savedFormObj.authorTokenEstimate;
-    return { savedFormObj, savedEstimateForm, previousEstimate: parseAuthorTokenEstimateForm(savedEstimateForm).value };
-  }, [savedForm]);
-  const tokenError = tokenEstimateError(form.authorTokenEstimate, previousEstimate);
-  const metadataInvalid = Boolean(tokenError) || hasMetadataLengthError(form, previousEstimate);
+  const { savedFormObj, savedEstimateForm, previousEstimate } = useMemo(
+    () => readSavedMetadata(savedForm),
+    [savedForm],
+  );
   const inventory = useSavedEntries(entry.project.id, workingVersionId, rowVersion, !readOnly);
   const variablePreview = useVariableDeclarationPreview(
     entry,
@@ -236,14 +231,9 @@ export function ProjectEditor({
     scrollBodyRef.current?.scrollTo({ top: 0 });
   }, [entry, clearCover, resetAssets, workingVersionId, rowVersion, openedCoverUrl]);
 
-  useEffect(
-    () => () => {
-      assetGeneration.current += 1;
-    },
-    [assetGeneration],
-  );
+  useInvalidateAssetsOnClose(assetGeneration);
 
-  const { save } = useDraftMetadataActions({
+  const { save, feedback } = useDraftMetadataActions({
     entry,
     form,
     previousEstimate,
@@ -271,6 +261,7 @@ export function ProjectEditor({
     confirmWithdrawSubmission,
     submit,
   } = useDraftSubmissionActions({
+    metadataFeedback: feedback,
     saved: savedFormObj,
     coverUrl: openedCoverUrl.current,
     setRecovery,
@@ -377,6 +368,7 @@ export function ProjectEditor({
         />
         <div className="panel editor">
           <ProjectDraftMetadata
+            feedback={feedback}
             form={form}
             setForm={setForm}
             disabled={busy || readOnly}
@@ -487,11 +479,13 @@ export function ProjectEditor({
         <ProjectSubmissionReview
           check={check}
           busy={busy || versionBusy}
-          disabled={busy || parsingAssets > 0 || cover.checking || !workingVersionId || readOnly || metadataInvalid}
-          saveDisabled={busy || !workingVersionId || readOnly || metadataInvalid}
+          disabled={
+            busy || parsingAssets > 0 || cover.checking || !workingVersionId || readOnly || Boolean(feedback.first)
+          }
+          saveDisabled={busy || !workingVersionId || readOnly || Boolean(feedback.first)}
           metadataDirty={metadataDirty}
-          metadataInvalid={metadataInvalid}
-          metadataError={tokenError}
+          metadataError={feedback.first}
+          onLocate={feedback.locate}
           inventory={inventory}
           projectTitle={form.title}
           checking={parsingAssets > 0 || cover.checking}
@@ -520,11 +514,27 @@ export function ProjectEditor({
         description="确定撤回本次提交吗？撤回后该版本不会发布，线上已发布版本保持不变。"
         confirmLabel="确认撤回"
         busy={busy}
+        onReload={visibilityRecovery.reload}
         onConfirm={confirmWithdrawSubmission}
         onCancel={() => setPendingWithdraw(null)}
       />
     </>
   );
+}
+
+function useInvalidateAssetsOnClose(assetGeneration: RefObject<number>) {
+  useEffect(
+    () => () => {
+      assetGeneration.current += 1;
+    },
+    [assetGeneration],
+  );
+}
+
+function readSavedMetadata(savedForm: string) {
+  const savedFormObj = JSON.parse(savedForm) as ProjectForm;
+  const savedEstimateForm = savedFormObj.authorTokenEstimate;
+  return { savedFormObj, savedEstimateForm, previousEstimate: parseAuthorTokenEstimateForm(savedEstimateForm).value };
 }
 
 function focusEditorSection(scrollBodyRef: RefObject<HTMLDivElement | null>, id: string): void {

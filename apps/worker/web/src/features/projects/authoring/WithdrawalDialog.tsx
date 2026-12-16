@@ -2,6 +2,8 @@ import { type ComponentProps, useState } from "react";
 import { formatUserError } from "../../../api";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 
+import { useActionConflict } from "./useActionConflict";
+
 function focusFailure(element: HTMLDivElement | null) {
   element?.focus();
 }
@@ -11,31 +13,42 @@ function focusFailure(element: HTMLDivElement | null) {
 export function WithdrawalDialog({
   onConfirm,
   onCancel,
+  onReload,
   ...props
-}: Omit<ComponentProps<typeof ConfirmDialog>, "onConfirm"> & { onConfirm: () => Promise<void> }) {
+}: Omit<ComponentProps<typeof ConfirmDialog>, "onConfirm"> & {
+  onConfirm: () => Promise<void>;
+  onReload: () => Promise<boolean>;
+}) {
   const [error, setError] = useState<string | null>(null);
 
+  const conflict = useActionConflict(onReload, onCancel);
+  const message = conflict.message ?? error;
   async function submit() {
+    if (conflict.message) return conflict.reload();
     setError(null);
     try {
       await onConfirm();
     } catch (reason) {
-      setError(formatUserError(reason));
+      if (!conflict.reject(reason)) setError(formatUserError(reason));
     }
   }
 
   return (
     <ConfirmDialog
       {...props}
+      busy={props.busy || conflict.loading}
+      title={conflict.message ? "请先核对审核状态" : props.title}
+      description={conflict.message ? "刷新只会读取最新状态，不会再次撤回。" : props.description}
+      confirmLabel={conflict.message ? "刷新项目" : props.confirmLabel}
       onConfirm={() => void submit()}
       onCancel={() => {
         setError(null);
-        onCancel();
+        conflict.close();
       }}
     >
-      {error ? (
-        <div className="withdrawal-error" role="alert" tabIndex={-1} ref={focusFailure}>
-          {error}
+      {message ? (
+        <div key={message} className="withdrawal-error" role="alert" tabIndex={-1} ref={focusFailure}>
+          {message}
         </div>
       ) : null}
     </ConfirmDialog>

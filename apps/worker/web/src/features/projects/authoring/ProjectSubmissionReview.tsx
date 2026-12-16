@@ -9,7 +9,7 @@ export function ProjectSubmissionReview({
   disabled,
   saveDisabled,
   metadataDirty,
-  metadataInvalid = false,
+  onLocate,
   metadataError,
   inventory,
   projectTitle,
@@ -36,7 +36,7 @@ export function ProjectSubmissionReview({
   disabled: boolean;
   saveDisabled: boolean;
   metadataDirty: boolean;
-  metadataInvalid?: boolean;
+  onLocate: () => void;
   metadataError?: string | null;
   inventory: ReturnType<typeof useSavedEntries>;
   projectTitle: string;
@@ -61,15 +61,15 @@ export function ProjectSubmissionReview({
   const saved = inventory.entries.length;
   function nextAction() {
     if (frozen) return { status: "当前版本已冻结", tone: "is-frozen", label: "新建版本", run: onNewVersion };
+    if (metadataError)
+      return {
+        status: metadataError,
+        tone: "is-error",
+        label: hasWorkingVersion ? "保存草稿资料" : "创建首个版本",
+        run: hasWorkingVersion ? onSave : onCreateFirstVersion,
+      };
     if (!hasWorkingVersion)
       return { status: "请先创建版本，再添加内容", tone: "is-dirty", label: "创建首个版本", run: onCreateFirstVersion };
-    if (metadataInvalid)
-      return {
-        status: metadataError ?? "卡片简介或更新日志超出字数上限，请精简后再保存",
-        tone: "is-error",
-        label: "保存草稿资料",
-        run: onSave,
-      };
     if (checking) return { status: "正在检查文件…", tone: "is-dirty", label: "检查中", run: undefined };
     if (metadataDirty) return { status: "资料已修改，请先保存", tone: "is-dirty", label: "保存草稿资料", run: onSave };
     if (pendingUpload)
@@ -123,7 +123,7 @@ export function ProjectSubmissionReview({
         <div className="editor-footer-status" role="status">
           <span className={`editor-status-dot ${step.tone}`} aria-hidden="true" />
           <div className="editor-footer-copy">
-            <span className={metadataInvalid ? "editor-footer-error-text" : undefined}>{status}</span>
+            <span className={metadataError ? "editor-footer-error-text" : undefined}>{status}</span>
             {submitNotice ? (
               <p className="asset-error" role="alert">
                 {submitNotice}
@@ -132,6 +132,11 @@ export function ProjectSubmissionReview({
           </div>
         </div>
         <div className="editor-footer-actions">
+          {!frozen && metadataError ? (
+            <button type="button" onClick={onLocate} disabled={busy}>
+              去修改
+            </button>
+          ) : null}
           {!frozen && hasWorkingVersion && step.run !== onSave ? (
             <button type="button" onClick={onSave} disabled={saveDisabled}>
               保存草稿资料
@@ -142,7 +147,12 @@ export function ProjectSubmissionReview({
               type="button"
               className="primary"
               onClick={step.run}
-              disabled={busy || (step.run === onSave && saveDisabled) || (step.run === onSubmit && !canSubmit)}
+              disabled={
+                busy ||
+                (step.run === onSave && saveDisabled) ||
+                (step.run === onCreateFirstVersion && Boolean(metadataError)) ||
+                (step.run === onSubmit && !canSubmit)
+              }
             >
               {step.label}
             </button>

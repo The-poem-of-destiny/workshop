@@ -3,11 +3,21 @@ import { ApiError, type AuthorProject, api, formatUserError, getSessionGeneratio
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 import { type EditorRefresh, noteWrite, outcomeUnknown, readDraft } from "./draftWrite";
 
+import { useActionConflict } from "./useActionConflict";
+
 export type VisibilityRecovery = {
   stale: boolean;
   invalidate: () => void;
   reload: () => Promise<boolean>;
+  reloadArchive: (minimumVersion: number) => Promise<boolean>;
 };
+
+function archiveVersionFloor(reason: unknown, attemptedVersion: number) {
+  if (!(reason instanceof ApiError) || reason.status !== 412) return attemptedVersion;
+  const { details } = reason;
+  const current = details && typeof details === "object" && "currentVersion" in details ? details.currentVersion : null;
+  return Math.max(attemptedVersion + 1, typeof current === "number" && Number.isSafeInteger(current) ? current : 0);
+}
 
 function focusVisibilityError(element: HTMLDivElement | null) {
   element?.focus();
@@ -27,6 +37,31 @@ function deletePrompt(checking: boolean, published: boolean, canHide: boolean, s
       (canHide ? "如果只是想暂时隐藏作品，请取消并使用「设为仅自己可见」。" : "") +
       "此操作不可在界面撤销。若确定永久删除，请在下方输入完整项目标题：",
     confirmLabel: published ? "确认永久删除整个项目" : "确认永久删除",
+  };
+}
+
+function archivePrompt(conflict: string | null, archived: boolean, projectTitle: string) {
+  if (conflict) {
+    return {
+      buttonLabel: "刷新归档状态",
+      title: "请先核对项目状态",
+      description: "刷新只会读取最新状态，不会更改归档设置。",
+      confirmLabel: "刷新项目",
+    };
+  }
+  if (archived) {
+    return {
+      buttonLabel: "取消归档",
+      title: "取消归档",
+      description: `确定取消《${projectTitle}》的归档状态吗？取消后可继续创建和提交新版本。`,
+      confirmLabel: "确认取消归档",
+    };
+  }
+  return {
+    buttonLabel: "归档作品",
+    title: "归档作品",
+    description: `确定将《${projectTitle}》归档吗？归档后作品仍可访问和安装，但不会出现在「发现」推荐中，且无法提交新版本。`,
+    confirmLabel: "确认归档",
   };
 }
 
@@ -59,6 +94,15 @@ export function ProjectDangerZone({
 }) {
   const [visibilityError, setVisibilityError] = useState<{ message: string; retryable: boolean } | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archiveMinimumVersion, setArchiveMinimumVersion] = useState(rowVersion);
+  const archiveConflict = useActionConflict(
+    async () => {
+      const refreshed = await visibilityRecovery.reloadArchive(archiveMinimumVersion);
+      if (refreshed) onNotice("项目已刷新，请核对最新状态后再操作。");
+      return refreshed;
+    },
+    () => setArchiveOpen(false),
+  );
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmTitle, setConfirmTitle] = useState("");
   const [deleteIssue, setDeleteIssue] = useState<string | null>(null);
@@ -75,9 +119,15 @@ export function ProjectDangerZone({
   );
   const nextVisibility = isPublic ? "private" : "public";
   const nextArchived = !isArchived;
+  const { buttonLabel: archiveLabel, ...archiveDialog } = archivePrompt(
+    archiveConflict.message,
+    isArchived,
+    entry.project.title,
+  );
 
   async function toggleArchive(): Promise<void> {
     if (busy) return;
+    if (archiveConflict.message) return archiveConflict.reload();
     setBusy(true);
     try {
       const result = await api.setArchive(entry.project.id, rowVersion, nextArchived);
@@ -86,7 +136,8 @@ export function ProjectDangerZone({
       onNotice(nextArchived ? "作品已归档。" : "已取消归档。");
       await onRefresh(isPublic && hasPublished ? "publication" : undefined);
     } catch (reason) {
-      onError(formatUserError(reason));
+      if (archiveConflict.reject(reason)) setArchiveMinimumVersion(archiveVersionFloor(reason, rowVersion));
+      else onError(formatUserError(reason));
     } finally {
       setBusy(false);
     }
@@ -225,7 +276,7 @@ export function ProjectDangerZone({
               disabled={busy || (!isArchived && hasPendingSubmission)}
               onClick={() => setArchiveOpen(true)}
             >
-              {isArchived ? "取消归档" : "归档作品"}
+              {archiveLabel}
             </button>
           ) : null}
         </div>
@@ -276,17 +327,24 @@ export function ProjectDangerZone({
 
       <ConfirmDialog
         open={archiveOpen}
-        title={isArchived ? "取消归档" : "归档作品"}
-        description={
-          isArchived
-            ? `确定取消《${entry.project.title}》的归档状态吗？取消后可继续创建和提交新版本。`
-            : `确定将《${entry.project.title}》归档吗？归档后作品仍可访问和安装，但不会出现在「发现」推荐中，且无法提交新版本。`
-        }
-        confirmLabel={isArchived ? "确认取消归档" : "确认归档"}
-        busy={busy}
+        {...archiveDialog}
+        busy={busy || archiveConflict.loading}
         onConfirm={() => void toggleArchive()}
+        // Closing the modal keeps the known conflict. Reopening is still read-only.
         onCancel={() => setArchiveOpen(false)}
-      />
+      >
+        {archiveConflict.message ? (
+          <div
+            key={archiveConflict.message}
+            className="visibility-error"
+            role="alert"
+            tabIndex={-1}
+            ref={focusVisibilityError}
+          >
+            {archiveConflict.message}
+          </div>
+        ) : null}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={deleteOpen}

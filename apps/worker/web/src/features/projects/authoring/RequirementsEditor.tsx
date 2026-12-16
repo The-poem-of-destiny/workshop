@@ -3,6 +3,7 @@ import { useId, useRef } from "react";
 import { Input } from "../../../components/ui/input";
 import { Textarea } from "../../../components/ui/textarea";
 import { newId } from "../../../lib/newId";
+import { missingTargetHint } from "../projectMetadata";
 import { ProjectTargetPicker } from "./ProjectTargetPicker";
 
 type Target = Requirements["dependencies"][number];
@@ -17,6 +18,8 @@ function TargetEditor({
   onChange: (value: Target) => void;
 }) {
   const controlId = useId();
+  const missing = missingTargetHint(value);
+  const errorId = missing ? `${controlId}-error` : undefined;
   return (
     <>
       <label>
@@ -44,6 +47,7 @@ function TargetEditor({
         <>
           <ProjectTargetPicker
             idPrefix={controlId}
+            errorId={errorId}
             projectId={value.projectId}
             disabled={disabled}
             onSelect={(projectId) => onChange({ ...value, projectId })}
@@ -79,6 +83,8 @@ function TargetEditor({
             原卡条目名称 / 关键词
             <Input
               id={`${controlId}-key`}
+              aria-invalid={Boolean(missing)}
+              aria-describedby={errorId}
               disabled={disabled}
               placeholder="例如：世界书里的「角色设定」或正则名称"
               value={value.key || value.name || ""}
@@ -89,9 +95,11 @@ function TargetEditor({
         </div>
       ) : (
         <label htmlFor={`${controlId}-text`}>
-          依赖 / 冲突对象说明
+          对象说明
           <Textarea
             id={`${controlId}-text`}
+            aria-invalid={Boolean(missing)}
+            aria-describedby={errorId}
             disabled={disabled}
             placeholder="例如：需要搭配某款美化主题或特定前置设定"
             value={value.text}
@@ -100,6 +108,11 @@ function TargetEditor({
           />
         </label>
       )}
+      {missing ? (
+        <span className="field-error" id={errorId}>
+          {missing}，或移除此条。
+        </span>
+      ) : null}
     </>
   );
 }
