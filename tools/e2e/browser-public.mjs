@@ -403,7 +403,7 @@ async function checkTaxonomyFilters(ctx) {
 async function checkFaqPolicyReturn(page) {
   const help = page.getByRole("button", { name: /常见问题/ });
   await help.click();
-  const faq = page.getByRole("dialog", { name: /常见问题/ });
+  const faq = page.getByRole("dialog", { name: /帮助与更新日志/ });
   const question = faq.locator("details").last();
   if (!(await question.evaluate((item) => item.open))) await question.locator("summary").click();
   const policyLink = faq.getByRole("button", { name: /政策.*全文/ });
