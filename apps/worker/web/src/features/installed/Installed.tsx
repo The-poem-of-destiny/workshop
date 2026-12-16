@@ -1,11 +1,60 @@
 import type { InstallInstance, InstallScan } from "@workshop/contracts";
-import { BookOpen, RefreshCcw } from "lucide-react";
+import { BookOpen, Check, RefreshCcw, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatUserError, type ProjectSummary } from "../../api";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { BatchResults } from "./BatchResults";
 import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
+import type { LegacyConversionReceipt } from "./useHostConnection";
+
+function ConversionReceipt({
+  receipt,
+  scope,
+}: {
+  receipt: LegacyConversionReceipt | null;
+  scope: InstallScan["scope"];
+}) {
+  if (
+    !receipt ||
+    receipt.scope.character !== scope.character ||
+    receipt.scope.worldbooks.length !== scope.worldbooks.length ||
+    !receipt.scope.worldbooks.every((name) => scope.worldbooks.includes(name))
+  )
+    return null;
+  const { converted, skipped } = receipt;
+  const Icon = skipped > 0 ? TriangleAlert : Check;
+  const summary =
+    skipped > 0
+      ? `已转换 ${converted} 项，跳过 ${skipped} 项`
+      : converted > 0
+        ? `已转换 ${converted} 项`
+        : "未找到需要转换的旧格式";
+  return (
+    <div
+      className={
+        skipped > 0
+          ? "mt-3 flex items-start gap-2 rounded-lg border border-[var(--warning)]/40 bg-[var(--warning)]/8 px-3 py-2.5 text-[var(--text)]"
+          : "mt-3 flex items-start gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 py-2.5 text-[var(--text)]"
+      }
+    >
+      <Icon
+        aria-hidden="true"
+        className={
+          skipped > 0
+            ? "mt-0.5 size-[18px] shrink-0 text-[var(--warning)]"
+            : "mt-0.5 size-[18px] shrink-0 text-[#abd5ad]"
+        }
+      />
+      <div>
+        <strong className="block text-[length:var(--fs-sm)] font-semibold">{summary}</strong>
+        {skipped > 0 ? (
+          <span className="block text-[var(--muted)]">跳过的内容没有改动。请检查下方扫描结果。</span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
 
 const SCAN_SCOPE_STORAGE_KEY = "cw_scan_worldbooks_v1";
 
@@ -408,6 +457,7 @@ export function Installed({
   loading,
   scanning,
   converting,
+  conversionReceipt,
   onConvertLegacy,
   mutating,
   error,
@@ -429,6 +479,7 @@ export function Installed({
   loading: boolean;
   scanning: boolean;
   converting: boolean;
+  conversionReceipt: LegacyConversionReceipt | null;
   onConvertLegacy: (worldbooks: string[]) => Promise<void>;
   mutating: boolean;
   error?: string | null;
@@ -621,6 +672,9 @@ export function Installed({
           >
             {converting ? "转换中…" : "一键转换旧格式"}
           </Button>
+          <div role="status">
+            <ConversionReceipt receipt={conversionReceipt} scope={scan.scope} />
+          </div>
           {scan.failures.length ? (
             <>
               <h3>读取异常项</h3>

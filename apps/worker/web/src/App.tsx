@@ -291,6 +291,7 @@ export function App() {
     bridge,
     scanning,
     converting,
+    conversionReceipt,
     convertLegacy,
     installing,
     rescanInstalls,
@@ -360,10 +361,9 @@ export function App() {
     [setView],
   );
   // Keep preview and shell dialog feedback above the editor while it remains mounted.
-  const authorFeedbackTarget =
-    selected || policyDialogOpen || discordPrompt || helpDialog || installTarget || instanceChoice
-      ? null
-      : authorFeedbackHost;
+  const actionDialogOpen =
+    selected || policyDialogOpen || discordPrompt || helpDialog || installTarget || instanceChoice;
+  const authorFeedbackTarget = actionDialogOpen ? null : authorFeedbackHost;
 
   const installedAvailable = embedded || Boolean(context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
@@ -535,6 +535,7 @@ export function App() {
             embedded={embedded}
             scanning={scanning}
             converting={converting}
+            conversionReceipt={conversionReceipt}
             convertLegacy={convertLegacy}
             installing={installing || installTarget !== null || converting}
             inspectInstall={inspectInstall}
@@ -564,6 +565,9 @@ export function App() {
               onEditProject={handleEditProject}
               setError={setError}
               setNotice={setNotice}
+              blockSuccessToast={Boolean(
+                sidebarOpen || actionDialogOpen || error || sessionError || loginFallback || notice,
+              )}
               detailOpener={detailOpener}
               setSelected={openCatalogueDetail}
               onDiscordPrompt={setDiscordPrompt}
