@@ -133,7 +133,7 @@ export function ProjectDraftMetadata({
           />
           {changelogTooLong ? (
             <span className="field-error" role="alert">
-              更新日志超出 5000 字，请精简后再继续
+              更新日志超出 {MAX_CHANGELOG_LENGTH} 字，请精简后再继续
             </span>
           ) : null}
         </label>
