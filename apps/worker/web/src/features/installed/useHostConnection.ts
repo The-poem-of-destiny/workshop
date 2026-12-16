@@ -1,3 +1,4 @@
+import type { InstallScan } from "@workshop/contracts";
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import {
@@ -18,6 +19,12 @@ import { useHostMessages } from "./useHostMessages";
 import { useHostMutations } from "./useHostMutations";
 
 export type { HostContext } from "./hostConnectionStatus";
+
+export type LegacyConversionReceipt = {
+  converted: number;
+  skipped: number;
+  scope: Pick<InstallScan["scope"], "worldbooks" | "character">;
+};
 
 const MISSING_HOST_ORIGIN_ERROR = "未能识别 SillyTavern 酒馆来源，请更新工坊脚本或检查反向代理 Referrer-Policy 设置。";
 const HANDSHAKE_TIMEOUT_ERROR = "连接 SillyTavern 超时，请确认酒馆内的工坊脚本正在运行，并从酒馆重新打开工坊。";
@@ -105,6 +112,7 @@ export function useHostConnection({
   const getClientAuth = useCallback(() => extractClientAuth(latestHostContext.current), []);
   const [scanning, setScanning] = useState(false);
   const [converting, setConverting] = useState(false);
+  const [conversionReceipt, setConversionReceipt] = useState<LegacyConversionReceipt | null>(null);
   const [bridge, setBridge] = useState<InstallBridge | null>(null);
   function postToHost(payload: Record<string, unknown>): void {
     if (window.parent !== window && hostOrigin) window.parent.postMessage(payload, hostOrigin);
@@ -115,6 +123,7 @@ export function useHostConnection({
     postToHost({ type, requestId });
   }
   function prepareInstallInspection(): void {
+    setConversionReceipt(null);
     // The previous scan predates a possible write. Reopen scope selection and refresh
     // available (possibly new) books without changing the saved selection or starting a scan.
     setContext((previous) => (previous ? { ...previous, installationScan: null } : previous));
@@ -141,6 +150,7 @@ export function useHostConnection({
   async function rescanInstalls(worldbooks?: string[]): Promise<void> {
     if (!bridge || scanning) return;
     setScanning(true);
+    setConversionReceipt(null);
     setError(null);
     try {
       const scan = await bridge.scan(worldbooks);
@@ -159,12 +169,14 @@ export function useHostConnection({
       return;
     }
     setConverting(true);
+    setConversionReceipt(null);
     setError(null);
     setNotice(null);
+    const scope = { worldbooks, character: context?.installationScan?.scope.character ?? null };
     let conversionError: string | null = null;
     try {
       const result = await bridge.convertLegacy(worldbooks);
-      setNotice(`旧格式转换完成：转换 ${result.converted} 项，跳过 ${result.skipped} 项。请检查扫描结果和跳过的内容。`);
+      setConversionReceipt({ ...result, scope });
     } catch (reason) {
       conversionError = `旧格式转换失败，可能已有部分写入；请检查世界书和重新扫描结果：${formatUserError(reason)}`;
       setError(conversionError);
@@ -260,6 +272,7 @@ export function useHostConnection({
     bridge,
     scanning,
     converting,
+    conversionReceipt,
     convertLegacy,
     rescanInstalls,
     ...mutations,

@@ -203,7 +203,7 @@ function CardMoreMenu({
   onInstall?: (p: ProjectSummary) => void;
   onUpdate?: (p: ProjectSummary) => void;
   onUninstall?: (p: ProjectSummary) => void;
-  onToggleSubscription?: (p: ProjectSummary) => void;
+  onToggleSubscription?: (p: ProjectSummary, trigger: HTMLElement | null) => void;
   onEdit?: (p: ProjectSummary) => void;
   onHide?: (p: ProjectSummary) => void;
   onDiscordPrompt?: (target: DiscordPromptTarget) => void;
@@ -360,8 +360,9 @@ function CardMoreMenu({
             type="button"
             disabled={subscribing}
             onClick={() => {
+              const trigger = menuRef.current?.querySelector("summary") ?? null;
               closeMenu();
-              onToggleSubscription(project);
+              onToggleSubscription(project, trigger);
             }}
           >
             {subscribed ? "取消订阅" : "订阅"}
@@ -455,7 +456,7 @@ export const ProjectCard = memo(function ProjectCard({
   onInstall?: (p: ProjectSummary) => void;
   onUpdate?: (p: ProjectSummary) => void;
   onUninstall?: (p: ProjectSummary) => void;
-  onToggleSubscription?: (p: ProjectSummary) => void;
+  onToggleSubscription?: (p: ProjectSummary, trigger: HTMLElement | null) => void;
   onEdit?: (p: ProjectSummary) => void;
   onHide?: (p: ProjectSummary) => void;
 }) {
