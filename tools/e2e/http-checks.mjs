@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { acquisitionHeaders, assert, hash, sleep, taxonomyTags, tokens } from "./harness.mjs";
 
 async function createPendingProject(api, title, key) {
@@ -92,14 +93,15 @@ async function checkBasicEndpoints(ctx) {
 async function checkPrimaryProjectLifecycle(ctx, state) {
   const { base, api, check } = ctx;
 
-  await check("author creates project", async () => {
-    const { response, body } = await api(
+  const intent = randomUUID();
+  const create = (title = "E2E Project") =>
+    api(
       "/api/v1/projects",
       {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "Idempotency-Key": intent },
         body: JSON.stringify({
-          title: "E2E Project",
+          title,
           description: "e2e",
           coverPositionX: 0,
           coverPositionY: 100,
@@ -112,9 +114,25 @@ async function checkPrimaryProjectLifecycle(ctx, state) {
       },
       tokens.author,
     );
+  await check("author creates project", async () => {
+    const [{ response, body }, retry] = await Promise.all([create(), create()]);
     assert(response.status === 201, `create ${response.status}: ${body}`);
     const project = JSON.parse(body);
     state.project = project;
+    const other = JSON.parse(retry.body);
+    assert(
+      retry.response.status === 201 &&
+        other.project.id === project.project.id &&
+        other.workingVersionId === project.workingVersionId,
+      "simultaneous retries must share the author draft and version",
+    );
+    assert((await create("Changed request")).response.status === 409, "same intent must not replace metadata");
+    const mine = JSON.parse((await api("/api/v1/me/projects", {}, tokens.author)).body).items;
+    assert(
+      mine.filter((row) => row.project.title === "E2E Project").length === 1 &&
+        !mine.some((row) => row.project.title === "Changed request"),
+      "only original draft should exist",
+    );
     assert(project.project.id && project.workingVersionId, "create shape");
     assert(project.project.projectType === "角色", "one required primary type is returned");
     assert(

@@ -9,6 +9,7 @@ import {
   type ProjectSummary,
 } from "../../api";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog";
+import { type EditorRefresh, needsDraftRead, readDraft } from "./authoring/draftWrite";
 import { type CoverWrite, coverListItem, type useCoverWrites } from "./authoring/useCoverWrites";
 import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import "../../styles/workspaces.css";
@@ -126,6 +127,7 @@ function useProjectCoverRows(
   coverWrites: ReturnType<typeof useCoverWrites>,
   initialSelectedId: string | null,
   onError: (message: string) => void,
+  onRead: (draft: AuthorProject) => void,
 ) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const initialSelection = useRef(initialSelectedId);
@@ -160,9 +162,17 @@ function useProjectCoverRows(
     const candidate = writes.get(id);
     const write = candidate?.session === session ? candidate : undefined;
     const status = write && coverRowStatus(item, write);
+    const verify = needsDraftRead(item);
     return {
       uploading: status === "pending",
-      status: status === "pending" ? "封面保存中…" : status === "read" ? "核对封面状态并打开" : null,
+      status:
+        status === "pending"
+          ? "封面保存中…"
+          : status === "read"
+            ? "核对封面状态并打开"
+            : verify
+              ? "核对草稿并打开"
+              : null,
       activate: () => {
         if (status === "pending") return;
         initialSelection.current = null;
@@ -173,6 +183,21 @@ function useProjectCoverRows(
             if (snapshot) setSelectedId(id);
             else onError("无法读取已保存的封面状态，请重试。");
           });
+        } else if (verify) {
+          void readDraft(id)
+            .then((snapshot) => {
+              if (openingRequest.current !== request || session !== getSessionGeneration()) return;
+              if (!snapshot || snapshot.rowVersion < item.rowVersion) {
+                onError("暂时无法核对草稿，请稍后再试。");
+                return;
+              }
+              onRead(snapshot);
+              setSelectedId(id);
+            })
+            .catch(() => {
+              if (openingRequest.current === request && session === getSessionGeneration())
+                onError("读取草稿失败，请稍后重试。");
+            });
         } else setSelectedId(id);
       },
     };
@@ -194,6 +219,85 @@ function coverRowStatus(item: AuthorProject, write: CoverWrite) {
   if (write.state === "unverified" && item.rowVersion <= write.before) return "read";
   if (write.snapshot === undefined && (!write.receipt || item.rowVersion < write.receipt.rowVersion)) return "read";
   return null;
+}
+
+function useProjectRefresh(
+  onPublication: () => void,
+  onError: (message: string) => void,
+  setItems: React.Dispatch<React.SetStateAction<AuthorProject[]>>,
+  setSelectedId: React.Dispatch<React.SetStateAction<string | null>>,
+  setCollections: React.Dispatch<React.SetStateAction<AuthorCollection[]>>,
+  setStaleVisibility: React.Dispatch<React.SetStateAction<ReadonlySet<string>>>,
+  setLoading: React.Dispatch<React.SetStateAction<boolean>>,
+  refreshGeneration: React.RefObject<number>,
+) {
+  const reportError = useRef(onError);
+  useEffect(() => {
+    reportError.current = onError;
+  }, [onError]);
+
+  const refresh = useCallback(
+    async (scope?: "visibility" | "collection" | EditorRefresh): Promise<void> => {
+      if (typeof scope === "object" && "confirmed" in scope) {
+        const draft = scope.confirmed;
+        setItems((current) =>
+          current.map((item) =>
+            item.project.id === draft.project.id && item.rowVersion <= draft.rowVersion ? draft : item,
+          ),
+        );
+        return;
+      }
+      const deleted = typeof scope === "object" && "deleted" in scope ? scope : null;
+      const receipt = typeof scope === "object" && "written" in scope ? scope : null;
+      if (deleted) {
+        setItems((current) => current.filter((it) => it.project.id !== deleted.deleted));
+        setSelectedId((current) => (current === deleted.deleted ? null : current));
+      }
+      if (scope === "publication" || deleted?.publication) onPublication();
+      const generation = ++refreshGeneration.current;
+      const sessionGeneration = getSessionGeneration();
+      setLoading(true);
+      try {
+        const [projectResult, collectionResult] = await Promise.all([
+          api.myProjects(),
+          scope === "collection" ? api.myCollections() : api.myCollections().catch(() => null),
+        ]);
+        if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) return;
+        if (receipt) {
+          const next = projectResult.items.find((item) => item.project.id === receipt.id);
+          if (!next || next.workingVersionId !== receipt.versionId || next.rowVersion < receipt.rowVersion) {
+            reportError.current(receipt.written + "列表还没同步，请稍后刷新，不用重复操作。");
+            return;
+          }
+        }
+        setItems(deleted ? projectResult.items.filter((it) => it.project.id !== deleted.deleted) : projectResult.items);
+        setStaleVisibility(new Set());
+        // /me/collections is a complete, unpaginated snapshot. A failed request
+        // must not masquerade as removal of every collection in the editor.
+        if (collectionResult) setCollections(collectionResult.items);
+        setSelectedId((current) =>
+          current && !projectResult.items.some((item) => item.project.id === current) ? null : current,
+        );
+      } catch (reason) {
+        if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) return;
+        if (deleted || receipt) {
+          reportError.current(
+            (deleted ? "项目已删除。" : receipt?.written) + "列表刷新失败，请稍后点击「刷新」，不用重复操作。",
+          );
+          return;
+        }
+        if (scope && scope !== "publication") throw reason;
+        reportError.current(formatUserError(reason));
+      } finally {
+        if (generation === refreshGeneration.current && sessionGeneration === getSessionGeneration()) {
+          setLoading(false);
+        }
+      }
+    },
+    [onPublication, setSelectedId, setItems, setCollections, setStaleVisibility, setLoading, refreshGeneration],
+  );
+
+  return refresh;
 }
 
 export function MyProjects({
@@ -231,7 +335,10 @@ export function MyProjects({
     selectedId,
     setSelectedId,
     checkCover,
-  } = useProjectCoverRows(listedItems, coverWrites, initialSelectedId ?? null, onError);
+  } = useProjectCoverRows(listedItems, coverWrites, initialSelectedId ?? null, onError, (draft) => {
+    void refresh({ confirmed: draft });
+    if (needsDraftRead(draft)) onError("仍读到原版本，上次请求可能还在处理。请先核对文件和送审状态。");
+  });
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | Progress>("all");
   // Closing a dialog or even the editor must not revive a known-stale visibility write.
@@ -250,42 +357,15 @@ export function MyProjects({
   } | null>(null);
   const returnedRow = useRef<HTMLButtonElement | null>(null);
   const refreshGeneration = useRef(0);
-  const reportError = useRef(onError);
-  useEffect(() => {
-    reportError.current = onError;
-  }, [onError]);
-
-  const refresh = useCallback(
-    async (scope?: "visibility" | "collection" | "publication"): Promise<void> => {
-      if (scope === "publication") onPublication();
-      const generation = ++refreshGeneration.current;
-      const sessionGeneration = getSessionGeneration();
-      setLoading(true);
-      try {
-        const [projectResult, collectionResult] = await Promise.all([
-          api.myProjects(),
-          scope === "collection" ? api.myCollections() : api.myCollections().catch(() => null),
-        ]);
-        if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) return;
-        setItems(projectResult.items);
-        setStaleVisibility(new Set());
-        // /me/collections is a complete, unpaginated snapshot. A failed request
-        // must not masquerade as removal of every collection in the editor.
-        if (collectionResult) setCollections(collectionResult.items);
-        setSelectedId((current) =>
-          current && !projectResult.items.some((item) => item.project.id === current) ? null : current,
-        );
-      } catch (reason) {
-        if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) return;
-        if (scope && scope !== "publication") throw reason;
-        reportError.current(formatUserError(reason));
-      } finally {
-        if (generation === refreshGeneration.current && sessionGeneration === getSessionGeneration()) {
-          setLoading(false);
-        }
-      }
-    },
-    [onPublication, setSelectedId],
+  const refresh = useProjectRefresh(
+    onPublication,
+    onError,
+    setItems,
+    setSelectedId,
+    setCollections,
+    setStaleVisibility,
+    setLoading,
+    refreshGeneration,
   );
 
   async function reloadProjectCollections(projectId: string): Promise<void> {
