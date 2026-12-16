@@ -94,7 +94,9 @@ function analyze(inputs, serverRunner, options = {}) {
   for (const record of inspectSymbolCollisions(entries)) add(record.entry, record);
   const enforceVariableUsage = Boolean(options?.enforceVariableUsage || options?.variableUsage !== undefined);
   if (admitted && enforceVariableUsage) {
-    for (const record of inspectVariableUsageFindings(variableUsages, options?.variableUsage ?? null)) {
+    for (const record of inspectVariableUsageFindings(variableUsages, options?.variableUsage ?? null, {
+      includeDeclarationActions: !server && options?.includeDeclarationActions === true,
+    })) {
       add(record.entry ?? null, record);
     }
   }

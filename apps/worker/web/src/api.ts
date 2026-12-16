@@ -268,6 +268,11 @@ export const api = {
     return readPublicSnapshot<ProjectListResponse>(`/api/v1/projects${search ? `?${search}` : ""}`, reportFreshUntil);
   },
   myProjects: () => requestJson<AuthorProjectListResponse>("/api/v1/me/projects"),
+  authorDraftIdentity: (id: string, signal?: AbortSignal) =>
+    requestJson<Pick<AuthorProject, "project" | "workingVersionId" | "rowVersion">>(
+      "/api/v1/projects/" + encode(id) + "/draft",
+      { cache: "no-store", signal },
+    ),
   myRecommendations: () => requestJson<MyRecommendationsResponse>("/api/v1/me/recommendations"),
   subscriptions: () => requestJson<{ items: ProjectSummary[] }>("/api/v1/me/subscriptions"),
   authorSubmissions: (id: string) =>
