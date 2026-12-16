@@ -397,8 +397,10 @@ function DiscoveryBrowser({
                   </span>
                 ))}
               </div>
-              <div className="discovery-description-box">
-                <p className={`discovery-description whitespace-pre-line${hasRecommendations ? "" : " is-expanded"}`}>
+              <div className="mt-0.5 flex-none rounded-lg border border-white/[0.07] bg-[#0c0f16]/36 px-3.5 py-3">
+                <p
+                  className={`m-0 overflow-hidden whitespace-pre-line [overflow-wrap:anywhere] text-[var(--fs-base)] leading-[1.7] text-[#dcd9d1] @max-[560px]/discovery:text-[var(--fs-sm)] @max-[560px]/discovery:leading-[1.58] ${hasRecommendations ? "line-clamp-4 @max-[560px]/discovery:line-clamp-3" : "line-clamp-6 @max-[560px]/discovery:line-clamp-5"}`}
+                >
                   {excerpt(project.summary?.trim() ? project.summary : project.description, 320)}
                 </p>
               </div>

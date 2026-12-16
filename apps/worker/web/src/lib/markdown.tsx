@@ -645,8 +645,9 @@ export function plainMarkdownExcerpt(
     ? cleaned
         ?.split("\n")
         .map((line) => line.replace(/[ \t]+/g, " ").trim())
-        .filter(Boolean)
         .join("\n")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim()
     : cleaned?.replace(/\s+/g, " ").trim();
   if (!plain) return fallback;
   return limit !== undefined && plain.length > limit ? `${plain.slice(0, limit).trimEnd()}…` : plain;
