@@ -157,6 +157,8 @@ export function WorkshopWorkspaces({
   ) : view === "create" && me ? (
     <DeferredView key="create" title="新建项目">
       <CreateProject
+        key={me.id}
+        authorId={me.id}
         canAuthor={canAuthor}
         communityInviteUrl={communityInviteUrl}
         onDirtyChange={onDirtyChange}

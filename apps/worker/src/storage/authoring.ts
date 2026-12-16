@@ -21,6 +21,7 @@ import {
   type VersionValues,
 } from "./authoring-model.js";
 import { listAuthorCollectionIdsByProjects } from "./collections.js";
+import { sha256Hex } from "./identity.js";
 
 interface SummaryRow {
   id: string;
@@ -276,9 +277,32 @@ export async function listAuthorSubmissions(
   }));
 }
 
-export async function createProject(db: D1Database, session: Session, input: CreateProject): Promise<AuthoringProject> {
-  const projectId = crypto.randomUUID();
-  const versionId = crypto.randomUUID();
+// UUIDv8: the project binds the author and intent; its first version also
+// binds the validated creation payload. Neither ID is supplied by the caller.
+async function intentId(parts: unknown[]): Promise<string> {
+  const hash = await sha256Hex(JSON.stringify(parts));
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+}
+
+export function createProject(db: D1Database, session: Session, input: CreateProject): Promise<AuthoringProject>;
+export function createProject(
+  db: D1Database,
+  session: Session,
+  input: CreateProject,
+  key: string | undefined,
+): Promise<AuthoringProject | null>;
+export async function createProject(
+  db: D1Database,
+  session: Session,
+  input: CreateProject,
+  key?: string,
+): Promise<AuthoringProject | null> {
+  const [projectId, versionId] = key
+    ? await Promise.all([
+        intentId(["project", session.userId, key]),
+        intentId(["first-version", session.userId, key, input]),
+      ])
+    : [crypto.randomUUID(), crypto.randomUUID()];
   const now = new Date().toISOString();
   const tags = JSON.stringify(input.tags);
   const values: VersionValues = {
@@ -303,14 +327,14 @@ export async function createProject(db: D1Database, session: Session, input: Cre
     db
       .prepare(`INSERT INTO projects
       (id, author_id, visibility, working_version_id, row_version, created_at, updated_at)
-      VALUES (?, ?, 'private', ?, 1, ?, ?)`)
+      VALUES (?, ?, 'private', ?, 1, ?, ?) ON CONFLICT(id) DO NOTHING`)
       .bind(projectId, session.userId, versionId, now, now),
     db
       .prepare(`INSERT INTO project_versions
       (id, project_id, version_no, title, summary, changelog, description, project_type, included_types,
        schema_version, version_label, requirements, variable_usage, author_token_estimate, cover_position_x, cover_position_y, cover_zoom,
        discord_thread_url, tags, created_by, created_at)
-      VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      SELECT ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE changes() = 1`)
       .bind(
         versionId,
         projectId,
@@ -334,9 +358,15 @@ export async function createProject(db: D1Database, session: Session, input: Cre
         now,
       ),
   ]);
-  const project = await getProjectSummary(db, projectId);
-  if (!project) throw new Error("Created project not found");
-  return { project, rowVersion: 1, workingVersionId: versionId };
+  // A concurrent retry inserts neither row. Only return the untouched original
+  // pair; a mismatched payload, edit, soft deletion or restore cannot reuse it.
+  const row = await db
+    .prepare(`${summarySql} AND p.author_id = ? AND p.working_version_id = ? AND p.row_version = 1`)
+    .bind(projectId, session.userId, versionId)
+    .first<SummaryRow>();
+  if (!row && !key) throw new Error("Created project not found");
+  if (!row) return null;
+  return { project: toSummary(row), rowVersion: 1, workingVersionId: versionId };
 }
 
 export async function softDeleteProject(
