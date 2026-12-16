@@ -161,7 +161,7 @@ export function WorkshopMigrationGuideDialog({
               <div className="faq-answer">
                 <p>
                   <strong>迁入作品的分类由 AI 初步整理</strong>，可能不准确。请在「我的项目」逐个点开作品，到「编辑项目
-                  → 分类、标签与适配信息」核对「主要分类」和「包含的其他类型」。拿不准时可点「查看六大分类边界说明」。
+                  → 作品资料」核对「主要分类」和「包含的其他类型」。拿不准时可点「查看六大分类边界说明」。
                 </p>
                 <p>
                   <strong>分类正确，无需重投。</strong>
@@ -190,8 +190,7 @@ export function WorkshopMigrationGuideDialog({
               <summary>4. 变量声明、Token 估算、依赖与封面</summary>
               <div className="faq-answer">
                 <p>
-                  <strong>不用为变量声明或 Token 估算单独重投。</strong>下次更新时，在「编辑项目 → ②
-                  依赖与变量」核对即可。
+                  <strong>不用为变量声明或 Token 估算单独重投。</strong>下次更新时，在「编辑项目 → 进阶声明」核对即可。
                 </p>
                 <p>
                   <strong>变量使用声明：</strong>世界书里的 EJS
