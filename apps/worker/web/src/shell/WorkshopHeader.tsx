@@ -44,6 +44,7 @@ export function WorkshopHeader({
   pendingPolicyUser,
   onOpenPolicy,
   onOpenHelpDialog,
+  hasUnreadChangelog,
   avatarFailed,
   setAvatarFailed,
   logout,
@@ -75,6 +76,7 @@ export function WorkshopHeader({
   pendingPolicyUser: ReturnType<typeof useWorkshopSession>["pendingPolicyUser"];
   onOpenPolicy: () => void;
   onOpenHelpDialog: (dialog: "faq" | "migration") => void;
+  hasUnreadChangelog: boolean;
   avatarFailed: boolean;
   setAvatarFailed: (failed: boolean) => void;
   logout: ReturnType<typeof useWorkshopSession>["logout"];
@@ -246,13 +248,16 @@ export function WorkshopHeader({
         </button>
         <button
           type="button"
-          className="header-help-button"
+          className="header-help-button relative"
           onClick={() => onOpenHelpDialog("faq")}
-          title="使用帮助与常见问题"
-          aria-label="使用帮助与常见问题"
+          title={hasUnreadChangelog ? "使用帮助、常见问题与更新日志（有新更新）" : "使用帮助、常见问题与更新日志"}
+          aria-label={hasUnreadChangelog ? "使用帮助、常见问题与更新日志（有新更新）" : "使用帮助、常见问题与更新日志"}
         >
           <CircleHelp aria-hidden="true" />
           <span>帮助</span>
+          {hasUnreadChangelog ? (
+            <span className="size-1.5 shrink-0 rounded-full bg-[var(--accent)]" aria-hidden="true" />
+          ) : null}
         </button>
         {embedded || connectionStatus === "connected" || connectionStatus === "connecting" ? (
           <span

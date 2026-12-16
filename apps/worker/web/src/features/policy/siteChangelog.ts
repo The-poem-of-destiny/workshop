@@ -1,0 +1,199 @@
+import { useCallback, useState } from "react";
+
+export type SiteChangelogItemKind = "feature" | "fix" | "improve";
+
+export interface SiteChangelogItem {
+  kind: SiteChangelogItemKind;
+  title: string;
+  detail: string;
+}
+
+export interface SiteChangelogEntry {
+  id: string;
+  version: string;
+  date: string;
+  items: readonly SiteChangelogItem[];
+}
+
+export const SITE_CHANGELOG_KIND_LABELS: Record<SiteChangelogItemKind, string> = {
+  feature: "新功能",
+  fix: "修复",
+  improve: "优化",
+};
+
+/**
+ * 面向玩家与创作者的工坊线上更新日志（按时间倒序，仅记录已上线的用户可见变化）。
+ */
+export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
+  {
+    id: "v1.0.0-rc.8",
+    version: "v1.0.0-rc.8",
+    date: "2026-12-16",
+    items: [
+      {
+        kind: "feature",
+        title: "创作者工作台全新改版",
+        detail:
+          "新建和编辑作品改为整页分区操作，支持 Markdown 快捷工具栏、实时预览和分栏对照；更新日志字数上限提升到 5 万字。",
+      },
+      {
+        kind: "fix",
+        title: "修复 TauriTavern 无法打开登录窗口",
+        detail: "在桌面和手机端 TauriTavern 中现在可以直接唤起系统浏览器完成登录，并提供了复制登录链接的备用按钮。",
+      },
+      {
+        kind: "improve",
+        title: "全站封面图加载提速",
+        detail: "现有封面图统一转换为高清 WebP，观感几乎不变，加载体积减少近 90%。",
+      },
+      {
+        kind: "feature",
+        title: "创作效率与防误操作升级",
+        detail:
+          "支持在项目列表直接删除未送审的纯草稿；变量提示旁可一键补齐声明；网络卡顿时会自动先核对状态，避免重复创建或重复送审。",
+      },
+    ],
+  },
+  {
+    id: "v1.0.0-rc.7",
+    version: "v1.0.0-rc.7",
+    date: "2026-12-15",
+    items: [
+      {
+        kind: "feature",
+        title: "上线「换站指南」与新建页封面裁切",
+        detail: "顶栏新增换站与 v4.3 兼容过渡指南；新建作品时可以直接拖动调整 16:9 封面的焦点位置和缩放比例。",
+      },
+      {
+        kind: "fix",
+        title: "隐藏作品状态保护",
+        detail: "已隐藏的作品不再触发异常更新提示，审核工作台同步显示作品当前的公开/隐藏状态。",
+      },
+    ],
+  },
+  {
+    id: "v1.0.0-rc.6",
+    version: "v1.0.0-rc.6",
+    date: "2026-12-15",
+    items: [
+      {
+        kind: "feature",
+        title: "支持 v4.3 角色卡兼容安装",
+        detail: "新增面向旧版角色卡的兼容客户端通道，尚未升级到 v4.4 的玩家也能正常安装工坊作品。",
+      },
+    ],
+  },
+  {
+    id: "v1.0.0-rc.5",
+    version: "v1.0.0-rc.5",
+    date: "2026-12-15",
+    items: [
+      {
+        kind: "improve",
+        title: "清理旧版残留与页面瘦身",
+        detail: "移除已停用的旧版入口与无效请求，让页面加载和日常操作更轻快。",
+      },
+    ],
+  },
+  {
+    id: "v1.0.0-rc.4",
+    version: "v1.0.0-rc.4",
+    date: "2026-12-15",
+    items: [
+      {
+        kind: "feature",
+        title: "世界书 Token 估算与项目归档",
+        detail: "自动估算世界书的常态与最高 Token 占用，创作者可按条目补充实测范围；新增作品归档状态。",
+      },
+      {
+        kind: "fix",
+        title: "改善酒馆内嵌登录与模组安装体验",
+        detail:
+          "修复酒馆内嵌登录弹出空白页的问题，兼容局域网 HTTP 地址；安装与批量更新时更好地保留本地修改与正则开关。",
+      },
+      {
+        kind: "improve",
+        title: "全站交互与防覆盖保护",
+        detail:
+          "修复封面构图丢失以及合集、评分、可见性并发覆盖问题；退出登录收进头像菜单，离开未保存页面时提示更稳妥。",
+      },
+    ],
+  },
+  {
+    id: "v1.0.0-rc.3",
+    version: "v1.0.0-rc.3",
+    date: "2026-12-13",
+    items: [
+      {
+        kind: "improve",
+        title: "六大作品分类正式定名",
+        detail: "主分类统一为「系统核心、角色、世界与事件、玩法机制、美化与优化、开局设定」，找作品更清晰。",
+      },
+      {
+        kind: "improve",
+        title: "搜索与广场加载提速",
+        detail: "支持输入作品编号精确查找，搜索改为回车或点击按钮触发，并优化了首页与列表的响应速度。",
+      },
+      {
+        kind: "fix",
+        title: "酒馆脚本按钮集成",
+        detail: "去掉遮挡画面的悬浮按钮，改由酒馆脚本助手原生按钮唤起创意工坊。",
+      },
+    ],
+  },
+  {
+    id: "v1.0.0-rc.2",
+    version: "v1.0.0-rc.2",
+    date: "2026-12-12",
+    items: [
+      {
+        kind: "fix",
+        title: "公测首轮问题集中修复",
+        detail: "集中修复了酒馆安装流程、页面显示细节以及数据同步中的一批问题。",
+      },
+    ],
+  },
+  {
+    id: "v1.0.0-rc.1",
+    version: "v1.0.0-rc.1",
+    date: "2026-12-12",
+    items: [
+      {
+        kind: "feature",
+        title: "新版创意工坊首个候选版上线",
+        detail:
+          "全新浏览广场、列表与卡片视图、标签筛选、桌面与手机端自适应布局，以及完整的新版投稿、审核与酒馆安装流程。",
+      },
+    ],
+  },
+];
+
+const SITE_CHANGELOG_STORAGE_KEY = "workshop:site-changelog:seen";
+export const LATEST_SITE_CHANGELOG_ID = SITE_CHANGELOG[0]?.id ?? "";
+
+export function readHasUnreadChangelog(): boolean {
+  if (!LATEST_SITE_CHANGELOG_ID || typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(SITE_CHANGELOG_STORAGE_KEY) !== LATEST_SITE_CHANGELOG_ID;
+  } catch {
+    return false;
+  }
+}
+
+export function markChangelogAsRead(): void {
+  if (!LATEST_SITE_CHANGELOG_ID || typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(SITE_CHANGELOG_STORAGE_KEY, LATEST_SITE_CHANGELOG_ID);
+  } catch {
+    // Ignore restricted storage environments (private browsing / embedded WebViews).
+  }
+}
+
+export function useSiteChangelogUnread(): { hasUnread: boolean; markRead: () => void } {
+  const [hasUnread, setHasUnread] = useState(() => readHasUnreadChangelog());
+  const markRead = useCallback(() => {
+    markChangelogAsRead();
+    setHasUnread(false);
+  }, []);
+  return { hasUnread, markRead };
+}
