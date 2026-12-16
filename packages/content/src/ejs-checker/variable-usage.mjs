@@ -214,6 +214,8 @@ function extractMacroUsages(entry) {
       path: resolved.path,
       dynamic: false,
       prefixOnly: false,
+      // Keep the existing finding, but never offer to declare an unexpanded template as a literal.
+      unresolvedTemplate: /[{}]|<%|%>/.test(keyPart),
     });
   }
   return usages;
@@ -422,7 +424,7 @@ function hasKeyStartingWith(sortedKeys, prefix) {
 }
 
 function canSuggestDeclaration(usage, uncertainKeys, uncertainKeySet) {
-  if (usage.prefixOnly !== false || !usage.path || usage.path === "*") return false;
+  if (usage.unresolvedTemplate || usage.prefixOnly !== false || !usage.path || usage.path === "*") return false;
   const segments = parseVariablePathSegments(usage.path, usage.scope);
   if (segments.length === 0 || segments.includes("*")) return false;
   if (usage.scope === "stat_data" && segments.length === 1 && CORE_VARIABLE_ROOTS.has(segments[0])) {
@@ -438,10 +440,13 @@ function canSuggestDeclaration(usage, uncertainKeys, uncertainKeySet) {
 }
 
 function addDeclarationActions(records, usages) {
-  const uncertainKeys = usages
-    .filter((usage) => usage.access === "write" && usage.prefixOnly && usage.path)
-    .map((usage) => usage.scope + ":" + usage.path)
-    .sort();
+  const uncertainWrites = usages.filter(
+    (usage) => usage.access === "write" && (usage.prefixOnly || usage.unresolvedTemplate) && usage.path,
+  );
+  const uncertainKeys = uncertainWrites.map((usage) => usage.scope + ":" + usage.path).sort();
+  const unresolvedKeys = new Set(
+    uncertainWrites.filter((usage) => usage.unresolvedTemplate).map((usage) => usage.scope + ":" + usage.path),
+  );
   const uncertainKeySet = new Set(uncertainKeys);
   const eligible = new Set(
     usages
@@ -451,9 +456,9 @@ function addDeclarationActions(records, usages) {
   for (const record of records) {
     if (record.ruleId !== "VAR1") continue;
     const evidence = record.extra.riskEvidence;
-    if (eligible.has(evidence.variableScope + ":" + evidence.variablePath)) {
-      evidence.variableDeclarationAction = "add_write";
-    }
+    const key = evidence.variableScope + ":" + evidence.variablePath;
+    if (unresolvedKeys.has(key)) evidence.variableDeclarationAction = "cannot_infer";
+    else if (eligible.has(key)) evidence.variableDeclarationAction = "add_write";
   }
   return records;
 }

@@ -183,3 +183,22 @@ test("offers declaration actions only for explicit write paths without broad or 
   assert.ok(normal.findings.every((record) => !record.riskEvidence?.variableDeclarationAction));
   assert.ok(server.findings.every((record) => !record.riskEvidence?.variableDeclarationAction));
 });
+
+test("recognizes an unresolved macro template without granting a declaration shortcut or changing the warning", () => {
+  const file = worldbookFile(
+    "<% const district = 'west'; %> {{setvar::route_<%= district %>::open}} {{setvar::route_name::night}}",
+  );
+  const options = { variableUsage: { schemaVersion: 1, entries: [] } };
+  const baseline = analyzeLocalProjectCode([file], options);
+  const interactive = analyzeLocalProjectCode([file], { ...options, includeDeclarationActions: true });
+  const warnings = interactive.findings.filter((item) => item.ruleId === "VAR1");
+  assert.equal(interactive.gate, baseline.gate);
+  assert.deepEqual(
+    warnings.map((item) => [item.ruleId, item.severity, item.detail]),
+    baseline.findings.filter((item) => item.ruleId === "VAR1").map((item) => [item.ruleId, item.severity, item.detail]),
+  );
+  const literal = warnings.find((item) => item.riskEvidence?.variablePath === "route_name");
+  const unresolved = warnings.find((item) => item.riskEvidence?.variablePath.includes("<%"));
+  assert.equal(literal?.riskEvidence?.variableDeclarationAction, "add_write");
+  assert.equal(unresolved?.riskEvidence?.variableDeclarationAction, "cannot_infer");
+});

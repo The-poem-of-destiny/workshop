@@ -57,7 +57,10 @@ function addWarnings(findings: CheckerFinding[]): VariableWarning[] {
       key,
       detail: finding.detail,
       location: [finding.book, finding.entry, "第 " + finding.line + " 行"].filter(Boolean).join(" · "),
-      suggestion: finding.suggestion,
+      suggestion:
+        finding.riskEvidence?.variableDeclarationAction === "cannot_infer"
+          ? "变量名包含运行时模板，无法自动加入。请改用确定的路径，或核对实际写入范围后再决定是否送人工审核。"
+          : finding.suggestion,
       candidate,
     });
   }
