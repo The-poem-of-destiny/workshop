@@ -170,13 +170,13 @@ export function useSubscribedProjects(
   }, [userId]);
 
   useEffect(() => {
-    if (viewedProject && updatedSubscriptionIds.has(viewedProject.id)) {
+    if (viewedProject && subscribedIds.has(viewedProject.id)) {
       markSubscriptionSeen(viewedProject);
     }
-  }, [viewedProject, updatedSubscriptionIds, markSubscriptionSeen]);
+  }, [viewedProject, subscribedIds, markSubscriptionSeen]);
 
   const onSubscriptionChange = useCallback(
-    (projectId: string, subscribed: boolean): void => {
+    (projectId: string, subscribed: boolean, project?: SubscriptionTrackable): void => {
       if (session !== getSessionGeneration()) return;
       void refresh(projectId);
       setSubscribedIds((previous) => {
@@ -185,7 +185,10 @@ export function useSubscribedProjects(
         else next.delete(projectId);
         return next;
       });
-      if (!subscribed) {
+      if (subscribed && project) {
+        itemsRef.current = [...itemsRef.current.filter((item) => item.id !== projectId), project];
+        markSubscriptionSeen(project);
+      } else if (!subscribed) {
         itemsRef.current = itemsRef.current.filter((item) => item.id !== projectId);
         if (userId && seenRef.current && Object.hasOwn(seenRef.current, projectId)) {
           const nextSeen = { ...seenRef.current };
@@ -202,7 +205,7 @@ export function useSubscribedProjects(
       }
       if (view === "subs") setSubscriptionOverrides((previous) => ({ ...previous, [projectId]: subscribed }));
     },
-    [refresh, session, userId, view],
+    [markSubscriptionSeen, refresh, session, userId, view],
   );
 
   return {

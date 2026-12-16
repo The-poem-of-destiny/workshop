@@ -140,7 +140,7 @@ export function WorkshopCatalogue({
   me: MeResponse["user"] | null;
   discoveryPoolById: ReadonlyMap<string, DiscoveryPool>;
   subscribedIds: ReadonlySet<string>;
-  onSubscriptionChange: (projectId: string, subscribed: boolean) => void;
+  onSubscriptionChange: (projectId: string, subscribed: boolean, project?: ProjectSummary) => void;
   installationState: (project: ProjectSummary) => InstallState;
   installing: boolean;
   onInstall: (project: ProjectSummary) => void;
@@ -268,7 +268,7 @@ export function WorkshopCatalogue({
       void api
         .setSubscription(project.id, next)
         .then(() => {
-          onSubscriptionChange(project.id, next);
+          onSubscriptionChange(project.id, next, project);
           setSuccess({
             id: ++noticeId.current,
             text: next ? "已订阅" : "已取消订阅",

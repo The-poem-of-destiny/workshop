@@ -535,14 +535,17 @@ export function Subscriptions({
         <p className="workspace-state">没有符合搜索条件的订阅项目。</p>
       ) : null}
       {!loading && !error && visibleItems.length > 0 ? (
-        <div className="subscription-list">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-0 border-t border-[var(--border)]">
           {visibleItems.map((project) => {
             const hasUpdate = Boolean(updatedIds?.has(project.id));
             return (
-              <article key={project.id} className="subscription-row">
+              <article
+                key={project.id}
+                className="subscription-row grid min-w-0 grid-cols-[148px_minmax(0,1fr)_auto] items-start gap-x-4 gap-y-3.5 border-b border-[var(--border)] py-4 max-[900px]:grid-cols-[120px_minmax(0,1fr)] max-[900px]:gap-x-3.5 max-[900px]:gap-y-3 max-[560px]:grid-cols-[minmax(0,1fr)]"
+              >
                 <button
                   type="button"
-                  className="subscription-cover"
+                  className="subscription-cover block aspect-video w-[148px] min-h-0! cursor-pointer overflow-hidden rounded-lg! border! border-white/8! bg-[var(--surface-raised)]! p-0! max-[900px]:w-[120px] max-[560px]:w-full max-[560px]:max-w-none"
                   aria-label={`查看 ${project.title} 详情`}
                   onClick={(event) => openProject(project, event.currentTarget)}
                 >
@@ -552,19 +555,23 @@ export function Subscriptions({
                       alt=""
                       loading="lazy"
                       decoding="async"
+                      className="block size-full object-cover"
                       style={projectCoverStyle(project)}
                     />
                   ) : (
-                    <span className="subscription-cover-placeholder" aria-hidden="true">
-                      <ImageIcon />
+                    <span
+                      className="grid size-full place-items-center bg-[linear-gradient(145deg,var(--surface-muted),var(--surface-raised))] text-[var(--muted)]"
+                      aria-hidden="true"
+                    >
+                      <ImageIcon className="size-6 opacity-55" />
                     </span>
                   )}
                 </button>
-                <div className="subscription-copy">
-                  <h3 className="flex flex-wrap items-center gap-2">
+                <div className="min-w-0">
+                  <h3 className="m-0 flex flex-wrap items-center gap-2 overflow-hidden text-ellipsis whitespace-nowrap max-[560px]:whitespace-normal max-[560px]:[overflow-wrap:anywhere]">
                     <button
                       type="button"
-                      className="subscription-title-button"
+                      className="max-w-full min-h-0! cursor-pointer rounded-none! border-0! bg-transparent! p-0! text-left [font:inherit] text-[var(--text)]! hover:bg-transparent! hover:text-[var(--accent-strong)]!"
                       onClick={(event) => openProject(project, event.currentTarget)}
                     >
                       {project.title}
@@ -576,15 +583,15 @@ export function Subscriptions({
                       </span>
                     ) : null}
                   </h3>
-                  <p className="workspace-muted">
+                  <p className="workspace-muted mt-[5px] mb-0">
                     {project.author.name} · v{project.versionLabel ?? "未标注"}
                     {project.includedTypes.length ? ` · ${project.includedTypes.join("、")}` : ""}
                   </p>
-                  <p className="subscription-date">
+                  <p className="mt-[5px] mb-0 text-[length:var(--fs-compact)] text-[var(--dim)]">
                     最近更新 {projectDate(project.updatedAt).full}
                     {project.publishedAt ? ` · 发布于 ${projectDate(project.publishedAt).full}` : ""}
                   </p>
-                  <div className="subscription-tags">
+                  <div className="mt-2 flex flex-wrap items-center gap-[5px]">
                     <span className="project-type-tag" data-type={project.projectType}>
                       {project.projectType}
                     </span>
@@ -592,13 +599,16 @@ export function Subscriptions({
                       .filter((tag) => tag !== project.projectType)
                       .slice(0, 8)
                       .map((tag) => (
-                        <span key={tag} className="subscription-tag">
+                        <span
+                          key={tag}
+                          className="rounded bg-white/6 px-[7px] py-0.5 text-[length:var(--fs-xs)] leading-[1.45] text-[#c2bfb7]"
+                        >
                           {tag}
                         </span>
                       ))}
                   </div>
                 </div>
-                <div className="subscription-actions">
+                <div className="flex flex-none flex-wrap items-center justify-end gap-2 max-[900px]:col-span-full max-[560px]:w-full max-[560px]:[&>button]:flex-auto">
                   <button
                     type="button"
                     className="workspace-primary"

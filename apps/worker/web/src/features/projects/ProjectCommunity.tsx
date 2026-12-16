@@ -56,7 +56,7 @@ export function ProjectCommunity({
   currentUser?: MeResponse["user"] | null;
   onLogin: () => void;
   onError: (message: string) => void;
-  onSubscriptionChange: (projectId: string, subscribed: boolean) => void;
+  onSubscriptionChange: (projectId: string, subscribed: boolean, project?: ProjectSummary) => void;
   interactions: ProjectInteractions;
   onDiscordPrompt?: (target: DiscordPromptTarget) => void;
 }) {
@@ -215,7 +215,7 @@ export function ProjectCommunity({
                   subscribed: next,
                   recommendationEligible: !isArchived && !isAuthor && (isStaff || next),
                 }));
-                onSubscriptionChange(project.id, next);
+                onSubscriptionChange(project.id, next, project);
               })
               .catch((reason) => onError(formatUserError(reason)))
               .finally(() => {
