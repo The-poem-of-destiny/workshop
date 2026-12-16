@@ -47,6 +47,7 @@ export interface ExtractedVariableUsageSummary {
 export interface AnalyzeCodeOptions {
   variableUsage?: CheckerVariableUsage | null;
   enforceVariableUsage?: boolean;
+  includeDeclarationActions?: boolean;
 }
 
 export interface CheckerReport {

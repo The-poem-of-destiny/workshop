@@ -1,4 +1,3 @@
-import type { ExtractedVariableUsageSummary } from "@workshop/content";
 import type { AuthorTokenEstimateContract } from "@workshop/contracts";
 import {
   estimateWorldbookTokens,
@@ -6,13 +5,29 @@ import {
   type WorldbookEntryTokenSummary,
   type WorldbookTokenEstimate,
 } from "@workshop/domain";
-import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type ReactNode,
+  type RefObject,
+  type SetStateAction,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { AuthorCollection, AuthorProject, AuthorSubmission } from "../../api";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { useSavedEntries } from "./authoring/CurrentVersionEntries";
-import { extractVariablesFromProjectSources, type LocalCheck, runLocalCheck } from "./authoring/checker";
-import { EditorSidebar, type EditorTabId, EditorTopBar } from "./authoring/EditorWorkspaceChrome";
+import { type LocalCheck, runLocalCheck } from "./authoring/checker";
+import type { EditorRefresh, Recovery } from "./authoring/draftWrite";
 import {
+  EDITOR_PRIMARY_BTN_CLASS,
+  EditorSidebar,
+  type EditorTabId,
+  EditorTopBar,
+} from "./authoring/EditorWorkspaceChrome";
+import {
+  beforeLocateEditorField,
   collectDirtyTabs,
   collectPendingFileLabels,
   formatVersionBadge,
@@ -39,18 +54,19 @@ import { useDraftCoverAndHistory } from "./authoring/useDraftCoverAndHistory";
 import { useDraftCoverRecovery } from "./authoring/useDraftCoverRecovery";
 import { useDraftMetadataActions } from "./authoring/useDraftMetadataActions";
 import { useDraftSubmissionActions } from "./authoring/useDraftSubmissionActions";
+import type { MetadataFeedback } from "./authoring/useMetadataFeedback";
 import { usePendingCover } from "./authoring/usePendingImage";
+import { useVariableDeclarationPreview } from "./authoring/useVariableDeclarationPreview";
+import type { VariableDeclarationPreview } from "./authoring/variableDeclarationPreview";
 import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import {
   authorTokenEstimateToForm,
   findEditorMetadataIssue,
-  hasMetadataLengthError,
   type ProjectForm,
   parseAuthorTokenEstimateForm,
   projectForm,
   type RequirementIssue,
   type TokenEstimateIssue,
-  tokenEstimateError,
 } from "./projectMetadata";
 import "../../styles/workspaces.css";
 
@@ -68,7 +84,7 @@ interface ProjectEditorProps {
   visibilityRecovery: VisibilityRecovery;
   versionBusy?: boolean;
   onNewVersion?: () => void;
-  onRefresh: (change?: "publication" | "silent") => Promise<void>;
+  onRefresh: (change?: EditorRefresh) => Promise<void>;
   uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
   checkCover: boolean;
   onReloadMemberships: () => Promise<void>;
@@ -105,7 +121,9 @@ export function ProjectEditor({
   const [workingVersionId, setWorkingVersionId] = useState(entry.workingVersionId);
   const [coverSource, setCoverSource] = useState<{ url: string | null; file?: File }>({ url: entry.project.coverUrl });
   const { rowVersion, setRowVersion, openedCoverUrl } = useEditorWriteVersion(entry, workingVersionId, savedForm);
-  const [busy, setBusy] = useState(false);
+  const [writing, setBusy] = useState(false);
+  const [recovery, setRecovery] = useState<Recovery | null>(null);
+  const busy = writing || Boolean(recovery);
   const [visibilityOpen, setVisibilityOpen] = useState(false);
   const [confirm, setConfirm] = useState<null | { kind: "warn" | "block" | "missing" | "pass" }>(null);
   const [pendingWithdraw, setPendingWithdraw] = useState<AuthorSubmission | null>(null);
@@ -129,14 +147,10 @@ export function ProjectEditor({
     coverSource,
   );
   const withdrawn = entry.latestSubmission?.withdrawnAt ? entry.latestSubmission : null;
-  const inventory = useSavedEntries(entry.project.id, workingVersionId, rowVersion);
+  const inventory = useSavedEntries(entry.project.id, workingVersionId, rowVersion, !readOnly);
   const check = useMemo(
     () => runLocalCheck(worldbook, regexAssets, startAsset, form.variableUsage),
     [worldbook, regexAssets, startAsset, form.variableUsage],
-  );
-  const extractedVariables = useMemo(
-    () => extractVariablesFromProjectSources(worldbook, regexAssets, startAsset, inventory.rawAssets),
-    [worldbook, regexAssets, startAsset, inventory.rawAssets],
   );
   const { liveWorldbookEntries, liveTokenEstimate } = useWorldbookTokenPreview(
     worldbook?.text,
@@ -144,14 +158,18 @@ export function ProjectEditor({
     entry.tokenEstimate,
   );
   const metadataDirty = JSON.stringify(form) !== savedForm;
-  const { savedFormObj, savedEstimateForm, previousEstimate } = useMemo(() => {
-    const savedFormObj = JSON.parse(savedForm) as ProjectForm;
-    const savedEstimateForm = savedFormObj.authorTokenEstimate;
-    return { savedFormObj, savedEstimateForm, previousEstimate: parseAuthorTokenEstimateForm(savedEstimateForm).value };
-  }, [savedForm]);
-  const tokenError = tokenEstimateError(form.authorTokenEstimate, previousEstimate);
+  const { savedFormObj, savedEstimateForm, previousEstimate } = useMemo(
+    () => readSavedMetadata(savedForm),
+    [savedForm],
+  );
+  const variablePreview = useVariableDeclarationPreview(
+    entry,
+    { workingVersionId, rowVersion, readOnly },
+    assets,
+    inventory,
+    form.variableUsage,
+  );
   const metadataIssue = findEditorMetadataIssue(form, previousEstimate, liveWorldbookEntries);
-  const metadataInvalid = Boolean(tokenError) || hasMetadataLengthError(form, previousEstimate);
   const pendingFileLabels = collectPendingFileLabels(assets);
   const dirty =
     metadataDirty ||
@@ -189,30 +207,29 @@ export function ProjectEditor({
     setWorkingVersionId,
   });
 
-  useEffect(
-    () => () => {
-      assetGeneration.current += 1;
-    },
-    [assetGeneration],
-  );
+  useInvalidateAssetsOnClose(assetGeneration);
+
+  function selectTab(id: EditorTabId): void {
+    setActiveTab(id);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  const {
+    tokenFocusRequest,
+    requirementFocusRequest,
+    clearTokenFocus,
+    clearRequirementFocus,
+    focusTabField,
+    jumpToMetadataIssue,
+  } = useEditorIssueFocus(setActiveTab, selectTab);
 
   const onCoverUploaded = (
     file: File,
     key: string,
     crop: { coverPositionX: number; coverPositionY: number; coverZoom: number },
-  ) => {
-    const fields = {
-      coverPositionX: String(crop.coverPositionX),
-      coverPositionY: String(crop.coverPositionY),
-      coverZoom: String(crop.coverZoom),
-    };
-    openedCoverUrl.current = coverAssetUrl(key);
-    setCoverSource({ url: openedCoverUrl.current, file });
-    setForm((current) => ({ ...current, ...fields }));
-    setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), ...fields }));
-  };
+  ) => applyUploadedCover({ file, key, crop, openedCoverUrl, setCoverSource, setForm, setSavedForm });
 
-  const { save } = useDraftMetadataActions({
+  const { save, feedback } = useDraftMetadataActions({
     entry,
     form,
     metadataDirty,
@@ -228,6 +245,8 @@ export function ProjectEditor({
     uploadCoverFile,
     onCoverUploaded,
     assetGeneration,
+    onBeforeLocate: (field) =>
+      beforeLocateEditorField(field, activeTab, metadataIssue, setActiveTab, jumpToMetadataIssue),
     onRefresh,
     onNotice,
     onError,
@@ -244,6 +263,10 @@ export function ProjectEditor({
     confirmWithdrawSubmission,
     submit,
   } = useDraftSubmissionActions({
+    metadataFeedback: feedback,
+    saved: savedFormObj,
+    coverUrl: openedCoverUrl.current,
+    setRecovery,
     entry,
     form,
     savedEstimateForm,
@@ -310,10 +333,13 @@ export function ProjectEditor({
 
   const crop = resolveEditorCrop(cover, form);
   const anyBusy = busy || versionBusy;
+  const metadataInvalid = Boolean(feedback.first);
   const status = resolveEditorStatus({
     anyBusy,
+    recovering: Boolean(recovery),
     readOnly,
     archived,
+    metadataError: feedback.first,
     metadataInvalid,
     dirtyCount: dirtyTabs.size,
   });
@@ -322,14 +348,6 @@ export function ProjectEditor({
   const tabBadge = (id: EditorTabId) =>
     resolveTabBadge(id, inventory.loading, inventory.entries.length, advancedFilled);
 
-  function selectTab(id: EditorTabId): void {
-    setActiveTab(id);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  const { tokenFocusRequest, requirementFocusRequest, clearTokenFocus, clearRequirementFocus, jumpToMetadataIssue } =
-    useEditorIssueFocus(setActiveTab, selectTab);
-
   return (
     <div className="flex flex-col gap-0">
       <EditorTopBar
@@ -337,6 +355,8 @@ export function ProjectEditor({
         badges={badges}
         statusTone={status.tone}
         statusText={status.text}
+        hasError={metadataInvalid}
+        onLocateError={feedback.locate}
         draftVersionLabel={draftVersionLabel}
         activeTab={activeTab}
         dirtyTabs={dirtyTabs}
@@ -348,7 +368,7 @@ export function ProjectEditor({
         hasUnsavedDraftChanges={metadataDirty || Boolean(cover.pending)}
         canCreateNewVersion={!archived && !isHiddenPublishedProject(entry.project) && Boolean(onNewVersion)}
         canSubmitAction={!anyBusy && parsingAssets === 0 && !cover.checking}
-        canCreateFirstVersion={!anyBusy && Boolean(form.projectType)}
+        canCreateFirstVersion={!anyBusy && Boolean(form.projectType) && !metadataInvalid}
         showPreview={Boolean(entry.project.visibility === "public" && entry.project.publishedVersionId)}
         onBack={onBack}
         onPreview={onPreview}
@@ -369,8 +389,7 @@ export function ProjectEditor({
           draftVersionLabel={draftVersionLabel}
           onSelectTab={selectTab}
         />
-
-        <div className="flex min-w-0 flex-col gap-5 pb-12">
+        <div ref={feedback.root} className="flex min-w-0 flex-col gap-5 pb-12">
           {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
           <ProjectStatusBanner
             entry={entry}
@@ -388,6 +407,7 @@ export function ProjectEditor({
           <EditorTabContent
             activeTab={activeTab}
             form={form}
+            feedback={feedback}
             setForm={setForm}
             anyBusy={anyBusy}
             readOnly={readOnly}
@@ -401,7 +421,8 @@ export function ProjectEditor({
             dirty={dirty}
             assets={assets}
             check={check}
-            extractedVariables={extractedVariables}
+            variablePreview={variablePreview}
+            onRetryVariables={inventory.refresh}
             previousEstimate={previousEstimate}
             liveTokenEstimate={liveTokenEstimate}
             liveWorldbookEntries={liveWorldbookEntries}
@@ -435,19 +456,23 @@ export function ProjectEditor({
             onReloadMemberships={onReloadMemberships}
             onNotice={onNotice}
             onError={onError}
+            onOpenVariables={() => focusTabField("advanced", "editor-sec-variables")}
             onSelectTab={selectTab}
           />
         </div>
       </div>
 
-      {canAuthor ? (
+      {recovery ? (
+        <RecoveryFooter recovery={recovery} writing={writing} retryAllowed={canAuthor && !readOnly} />
+      ) : canAuthor ? (
         <ProjectSubmissionReview
           check={check}
           busy={anyBusy}
           metadataDirty={metadataDirty}
           metadataInvalid={metadataInvalid}
           metadataIssue={metadataIssue}
-          metadataError={tokenError}
+          metadataError={feedback.first}
+          onLocate={feedback.locate}
           projectTypeMissing={!form.projectType}
           inventory={inventory}
           projectTitle={form.title}
@@ -475,6 +500,7 @@ export function ProjectEditor({
         description="确定撤回本次提交吗？撤回后该版本不会发布，线上已发布版本保持不变。"
         confirmLabel="确认撤回"
         busy={busy}
+        onReload={visibilityRecovery.reload}
         onConfirm={confirmWithdrawSubmission}
         onCancel={() => setPendingWithdraw(null)}
       />
@@ -485,6 +511,7 @@ export function ProjectEditor({
 function EditorTabContent({
   activeTab,
   form,
+  feedback,
   setForm,
   anyBusy,
   readOnly,
@@ -498,7 +525,8 @@ function EditorTabContent({
   dirty,
   assets,
   check,
-  extractedVariables,
+  variablePreview,
+  onRetryVariables,
   previousEstimate,
   liveTokenEstimate,
   liveWorldbookEntries,
@@ -530,10 +558,12 @@ function EditorTabContent({
   onReloadMemberships,
   onNotice,
   onError,
+  onOpenVariables,
   onSelectTab,
 }: {
   activeTab: EditorTabId;
   form: ProjectForm;
+  feedback: MetadataFeedback;
   setForm: Dispatch<SetStateAction<ProjectForm>>;
   anyBusy: boolean;
   readOnly: boolean;
@@ -547,7 +577,8 @@ function EditorTabContent({
   dirty: boolean;
   assets: ReturnType<typeof useDraftAssetSelection>;
   check: LocalCheck | null;
-  extractedVariables: ExtractedVariableUsageSummary | null;
+  variablePreview: VariableDeclarationPreview | null;
+  onRetryVariables: () => void;
   previousEstimate: AuthorTokenEstimateContract | null;
   liveTokenEstimate: WorldbookTokenEstimate | null;
   liveWorldbookEntries: readonly WorldbookEntryTokenSummary[];
@@ -575,10 +606,11 @@ function EditorTabContent({
   onUploadStart: () => void;
   onUploadCover: () => void;
   onDelete: (kind: "worldbook" | "regex" | "start", key: string) => Promise<void>;
-  onRefresh: (change?: "publication") => Promise<void>;
+  onRefresh: (change?: EditorRefresh) => Promise<void>;
   onReloadMemberships: () => Promise<void>;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
+  onOpenVariables: () => void;
   onSelectTab: (id: EditorTabId) => void;
 }) {
   return (
@@ -590,7 +622,7 @@ function EditorTabContent({
         aria-labelledby="editor-tab-profile"
         hidden={activeTab !== "profile"}
       >
-        <ProjectProfileTab form={form} setForm={setForm} disabled={anyBusy || readOnly} />
+        <ProjectProfileTab form={form} feedback={feedback} setForm={setForm} disabled={anyBusy || readOnly} />
       </div>
 
       <div
@@ -602,6 +634,7 @@ function EditorTabContent({
       >
         <ProjectReleaseTab
           form={form}
+          feedback={feedback}
           setForm={setForm}
           disabled={anyBusy || readOnly}
           inventory={workingVersionId ? inventory : null}
@@ -629,6 +662,7 @@ function EditorTabContent({
           onUploadRegex={onUploadRegex}
           onUploadStart={onUploadStart}
           onDelete={onDelete}
+          onOpenVariables={onOpenVariables}
           onNotice={onNotice}
           onError={onError}
         />
@@ -651,6 +685,7 @@ function EditorTabContent({
           archived={archived}
           coverUrl={coverUrl}
           cover={cover}
+          coverError={feedback.coverError}
           posX={crop.coverPositionX}
           posY={crop.coverPositionY}
           zoom={crop.coverZoom}
@@ -685,9 +720,11 @@ function EditorTabContent({
       >
         <ProjectAdvancedTab
           form={form}
+          feedback={feedback}
           setForm={setForm}
           disabled={anyBusy || readOnly}
-          extractedVariables={extractedVariables}
+          variablePreview={variablePreview}
+          onRetryVariables={onRetryVariables}
           previousEstimate={previousEstimate}
           systemTokenEstimate={liveTokenEstimate}
           worldbookEntries={liveWorldbookEntries}
@@ -793,6 +830,49 @@ function useEditorProjectSync(input: {
   ]);
 }
 
+function useInvalidateAssetsOnClose(assetGeneration: RefObject<number>) {
+  useEffect(
+    () => () => {
+      assetGeneration.current += 1;
+    },
+    [assetGeneration],
+  );
+}
+
+function applyUploadedCover({
+  file,
+  key,
+  crop,
+  openedCoverUrl,
+  setCoverSource,
+  setForm,
+  setSavedForm,
+}: {
+  file: File;
+  key: string;
+  crop: { coverPositionX: number; coverPositionY: number; coverZoom: number };
+  openedCoverUrl: { current: string | null };
+  setCoverSource: Dispatch<SetStateAction<{ url: string | null; file?: File }>>;
+  setForm: Dispatch<SetStateAction<ProjectForm>>;
+  setSavedForm: Dispatch<SetStateAction<string>>;
+}): void {
+  const fields = {
+    coverPositionX: String(crop.coverPositionX),
+    coverPositionY: String(crop.coverPositionY),
+    coverZoom: String(crop.coverZoom),
+  };
+  openedCoverUrl.current = coverAssetUrl(key);
+  setCoverSource({ url: openedCoverUrl.current, file });
+  setForm((current) => ({ ...current, ...fields }));
+  setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), ...fields }));
+}
+
+function readSavedMetadata(savedForm: string) {
+  const savedFormObj = JSON.parse(savedForm) as ProjectForm;
+  const savedEstimateForm = savedFormObj.authorTokenEstimate;
+  return { savedFormObj, savedEstimateForm, previousEstimate: parseAuthorTokenEstimateForm(savedEstimateForm).value };
+}
+
 function useWorldbookTokenPreview(
   pendingText: string | undefined,
   savedWorldbookRaw: unknown,
@@ -853,4 +933,45 @@ function useUnsavedProtection(active: boolean, onDirtyChange?: (dirty: boolean) 
       window.removeEventListener("beforeunload", protect);
     };
   }, [active, onDirtyChange]);
+}
+
+function RecoveryFooter({
+  recovery,
+  writing,
+  retryAllowed,
+}: {
+  recovery: Recovery;
+  writing: boolean;
+  retryAllowed: boolean;
+}) {
+  return (
+    <footer className="sticky bottom-0 z-20 -mx-[var(--workshop-main-px)] border-t border-[var(--warning)]/40 bg-[#14171e]/95 backdrop-blur-[10px]">
+      <div className="mx-auto flex w-full max-w-[calc(1220px+2*var(--workshop-main-px))] flex-wrap items-center justify-between gap-3 px-[var(--workshop-main-px)] py-3">
+        <div role="status" className="flex min-w-0 items-center gap-2.5 text-[13px] text-[var(--warning)]">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--warning)]" aria-hidden="true" />
+          <span>{writing ? "正在处理…" : recovery.message}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            className={EDITOR_PRIMARY_BTN_CLASS}
+            type="button"
+            onClick={() => void recovery.verify()}
+            disabled={writing}
+          >
+            {recovery.submit ? "核对送审结果" : "核对上传结果"}
+          </button>
+          {recovery.retry && retryAllowed ? (
+            <button
+              type="button"
+              onClick={() => void recovery.retry?.()}
+              disabled={writing}
+              className="inline-flex h-9 items-center rounded-[7px] border border-white/[0.16] bg-[var(--surface-raised)] px-3.5 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-white/[0.26] hover:bg-[#2a303f] disabled:opacity-50"
+            >
+              {recovery.submit ? "重试送审" : "重试上传"}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </footer>
+  );
 }

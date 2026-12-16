@@ -1,0 +1,86 @@
+import type { VariableUsageEntry } from "@workshop/domain";
+import { type MouseEvent, useRef } from "react";
+import { Button } from "../../../components/ui/button";
+import type { VariableDeclarationPreview } from "./variableDeclarationPreview";
+
+export function VariableDeclarationSuggestions({
+  preview,
+  disabled,
+  onAdd,
+  onRetry,
+}: {
+  preview: VariableDeclarationPreview | null;
+  disabled: boolean;
+  onAdd: (entries: readonly VariableUsageEntry[]) => void;
+  onRetry?: () => void;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  if (!preview) return null;
+  const warnings = preview.status === "ready" ? preview.warnings : [];
+  const suggested = warnings.flatMap(({ candidate }) => (candidate ? [candidate] : []));
+
+  function add(event: MouseEvent, entries: readonly VariableUsageEntry[]): void {
+    if (document.activeElement === event.currentTarget) heading.current?.focus({ preventScroll: true });
+    onAdd(entries);
+  }
+
+  return (
+    <div className="mb-3 rounded-md border border-[var(--border)] bg-[var(--surface-interactive)] p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 ref={heading} tabIndex={-1} className="text-sm font-semibold">
+          当前文件的变量检查
+        </h4>
+        {suggested.length > 1 ? (
+          <Button type="button" size="sm" disabled={disabled} onClick={(event) => add(event, suggested)}>
+            加入全部可确认声明（{suggested.length}）
+          </Button>
+        ) : null}
+      </div>
+      {preview.status === "loading" ? (
+        <p role="status" className="field-hint">
+          正在读取当前草稿的文件…
+        </p>
+      ) : preview.status === "incomplete" ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <p role="status" className="field-hint">
+            {preview.message} 暂不能自动加入。
+          </p>
+          {preview.retryable && onRetry ? (
+            <Button type="button" size="sm" disabled={disabled} onClick={onRetry}>
+              重新检查
+            </Button>
+          ) : null}
+        </div>
+      ) : warnings.length === 0 ? (
+        <p role="status" className="field-hint">
+          {preview.fileCount > 0
+            ? "未发现需要补充的变量写入声明。"
+            : "选择或上传世界书、开局设定后，会自动检查变量写入。"}
+        </p>
+      ) : (
+        <ul className="mt-2 grid gap-2">
+          {warnings.map(({ key, detail, location, suggestion, candidate }) => (
+            <li key={key} className="min-w-0 rounded-md border border-[var(--border)] bg-[var(--bg)] p-2.5">
+              <p className="break-words text-sm">{detail}</p>
+              <p className="field-hint break-words">{location}</p>
+              {candidate ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={disabled}
+                  className="mt-2"
+                  aria-label={"加入声明：会修改 " + candidate.path}
+                  onClick={(event) => add(event, [candidate])}
+                >
+                  加入声明：会修改
+                </Button>
+              ) : (
+                <p className="field-hint mt-1 break-words">{suggestion}</p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

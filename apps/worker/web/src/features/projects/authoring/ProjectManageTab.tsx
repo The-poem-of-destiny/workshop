@@ -1,5 +1,6 @@
 import type { AuthorCollection, AuthorProject, AuthorSubmission } from "../../../api";
 import { ProjectCollectionsField } from "../CollectionsManager";
+import type { EditorRefresh } from "./draftWrite";
 import { EDITOR_CARD_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
 import { ProjectDangerZone, type VisibilityRecovery } from "./ProjectDangerZone";
 import { SubmissionHistory } from "./SubmissionHistory";
@@ -36,7 +37,7 @@ export function ProjectManageTab({
   submissionError: string | null;
   setBusy: (busy: boolean) => void;
   onRowVersionChange: (version: number) => void;
-  onRefresh: (change?: "publication") => Promise<void>;
+  onRefresh: (change?: EditorRefresh) => Promise<void>;
   onReloadMemberships: () => Promise<void>;
   onNotice: (message: string) => void;
   onError: (message: string) => void;

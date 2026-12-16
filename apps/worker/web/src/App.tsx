@@ -220,7 +220,10 @@ function useExternalUrlOpener() {
 
 export function App() {
   const [selected, setSelected] = useState<ProjectSummary | null>(null);
-  const [newlyCreatedProjectId, setNewlyCreatedProjectId] = useState<string | null>(null);
+  const [initialProjectSelection, setInitialProjectSelection] = useState<{
+    id: string;
+    tab: "profile" | "release";
+  } | null>(null);
   const [helpDialog, setHelpDialog] = useState<"faq" | "migration" | null>(null);
   const [discordPrompt, setDiscordPrompt] = useState<DiscordPromptTarget | null>(null);
   const detailOpener = useRef<HTMLElement | null>(null);
@@ -290,6 +293,7 @@ export function App() {
     bridge,
     scanning,
     converting,
+    conversionReceipt,
     convertLegacy,
     installing,
     rescanInstalls,
@@ -353,11 +357,13 @@ export function App() {
   };
   const handleEditProject = useCallback(
     (project: ProjectSummary) => {
-      setNewlyCreatedProjectId(project.id);
+      setInitialProjectSelection({ id: project.id, tab: "profile" });
       setView("projects");
     },
     [setView],
   );
+  const actionDialogOpen =
+    selected || policyDialogOpen || discordPrompt || helpDialog || installTarget || instanceChoice;
 
   const installedAvailable = embedded || Boolean(context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
@@ -508,11 +514,11 @@ export function App() {
             me={me}
             canAuthor={canAuthor}
             communityInviteUrl={communityInviteUrl}
-            setNewlyCreatedProjectId={setNewlyCreatedProjectId}
+            initialProjectSelection={initialProjectSelection}
+            setInitialProjectSelection={setInitialProjectSelection}
             setView={setView}
             setError={setError}
             setNotice={setNotice}
-            newlyCreatedProjectId={newlyCreatedProjectId}
             subscriptionOverrides={subscriptionOverrides}
             onSubscriptionChange={onSubscriptionChange}
             detailOpener={detailOpener}
@@ -527,6 +533,7 @@ export function App() {
             embedded={embedded}
             scanning={scanning}
             converting={converting}
+            conversionReceipt={conversionReceipt}
             convertLegacy={convertLegacy}
             installing={installing || installTarget !== null || converting}
             inspectInstall={inspectInstall}
@@ -556,6 +563,9 @@ export function App() {
               onEditProject={handleEditProject}
               setError={setError}
               setNotice={setNotice}
+              blockSuccessToast={Boolean(
+                sidebarOpen || actionDialogOpen || error || sessionError || loginFallback || notice,
+              )}
               detailOpener={detailOpener}
               setSelected={openCatalogueDetail}
               onDiscordPrompt={setDiscordPrompt}

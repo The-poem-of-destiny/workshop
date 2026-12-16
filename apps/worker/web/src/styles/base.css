@@ -192,25 +192,6 @@
   color: var(--accent-strong);
 }
 
-.workspace-row-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px 6px;
-}
-.workspace-row-version {
-  color: var(--dim);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-.workspace-row-entries {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 5px;
-}
 .admin-project-types {
   display: inline-flex;
   flex-wrap: wrap;

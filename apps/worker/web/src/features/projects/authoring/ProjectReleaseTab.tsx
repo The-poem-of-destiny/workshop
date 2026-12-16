@@ -7,11 +7,13 @@ import type { LocalCheck } from "./checker";
 import { EDITOR_CARD_CLASS, EDITOR_INPUT_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
 import { ProjectFilesSection } from "./ProjectFilesSection";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
+import type { MetadataFeedback } from "./useMetadataFeedback";
 
 type ReleaseTextField = "versionLabel" | "schemaVersion" | "changelog";
 
 export function ProjectReleaseTab({
   form,
+  feedback,
   setForm,
   disabled,
   inventory,
@@ -39,10 +41,12 @@ export function ProjectReleaseTab({
   onUploadRegex,
   onUploadStart,
   onDelete,
+  onOpenVariables,
   onNotice,
   onError,
 }: {
   form: ProjectForm;
+  feedback: MetadataFeedback;
   setForm: Dispatch<SetStateAction<ProjectForm>>;
   disabled: boolean;
   inventory: ReturnType<typeof useSavedEntries> | null;
@@ -70,6 +74,7 @@ export function ProjectReleaseTab({
   onUploadRegex: () => void;
   onUploadStart: () => void;
   onDelete: (kind: "worldbook" | "regex" | "start", key: string) => Promise<void>;
+  onOpenVariables: () => void;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
@@ -96,13 +101,15 @@ export function ProjectReleaseTab({
           >
             <span>版本号（选填）</span>
             <Input
+              {...feedback.control("versionLabel")}
               id="versionLabel-field"
-              className={EDITOR_INPUT_CLASS}
+              className={`${EDITOR_INPUT_CLASS}${feedback.control("versionLabel")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
               placeholder="例如 1.0.0"
               disabled={disabled}
               value={form.versionLabel}
               onChange={(event) => update("versionLabel", event.target.value)}
             />
+            {feedback.message("versionLabel")}
           </label>
           <label
             htmlFor="schemaVersion-field"
@@ -110,13 +117,15 @@ export function ProjectReleaseTab({
           >
             <span>适配卡版本（建议填写）</span>
             <Input
+              {...feedback.control("schemaVersion")}
               id="schemaVersion-field"
-              className={EDITOR_INPUT_CLASS}
+              className={`${EDITOR_INPUT_CLASS}${feedback.control("schemaVersion")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
               placeholder="例如 v4.3，方便玩家确认兼容版本"
               disabled={disabled}
               value={form.schemaVersion}
               onChange={(event) => update("schemaVersion", event.target.value)}
             />
+            {feedback.message("schemaVersion")}
           </label>
         </div>
 
@@ -134,15 +143,11 @@ export function ProjectReleaseTab({
           value={form.changelog}
           placeholder="说明本版本新增、调整或修复的内容…"
           disabled={disabled}
-          invalid={changelogTooLong}
+          invalid={changelogTooLong || Boolean(feedback.control("changelog")["aria-invalid"])}
           minHeightClass="min-h-[185px]"
           onChange={(next) => update("changelog", next)}
         />
-        {changelogTooLong ? (
-          <span className="text-xs text-[var(--danger)]" role="alert">
-            更新日志超出 {MAX_CHANGELOG_LENGTH} 字，请精简后再继续
-          </span>
-        ) : null}
+        {feedback.message("changelog")}
       </section>
 
       <ProjectFilesSection
@@ -173,6 +178,7 @@ export function ProjectReleaseTab({
         onUploadRegex={onUploadRegex}
         onUploadStart={onUploadStart}
         onDelete={onDelete}
+        onOpenVariables={onOpenVariables}
         onNotice={onNotice}
         onError={onError}
       />

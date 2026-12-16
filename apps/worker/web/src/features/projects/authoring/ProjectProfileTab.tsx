@@ -5,15 +5,18 @@ import { countCodePoints, MAX_SUMMARY_LENGTH, type ProjectForm } from "../projec
 import { EDITOR_CARD_CLASS, EDITOR_INPUT_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
 import { ProjectClassification } from "./ProjectClassification";
 import { TagPicker } from "./TagPicker";
+import type { MetadataFeedback } from "./useMetadataFeedback";
 
 type ProfileTextField = "title" | "summary" | "description" | "discordThreadUrl";
 
 export function ProjectProfileTab({
   form,
+  feedback,
   setForm,
   disabled,
 }: {
   form: ProjectForm;
+  feedback: MetadataFeedback;
   setForm: Dispatch<SetStateAction<ProjectForm>>;
   disabled: boolean;
 }) {
@@ -39,12 +42,14 @@ export function ProjectProfileTab({
               标题<span aria-hidden="true">（必填）</span>
             </span>
             <Input
+              {...feedback.control("title")}
               id="title-field"
-              className={EDITOR_INPUT_CLASS}
+              className={`${EDITOR_INPUT_CLASS}${feedback.control("title")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
               disabled={disabled}
               value={form.title}
               onChange={(event) => update("title", event.target.value)}
             />
+            {feedback.message("title")}
           </label>
 
           <label htmlFor="summary-field" className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]">
@@ -57,19 +62,15 @@ export function ProjectProfileTab({
               </span>
             </span>
             <Input
+              {...feedback.control("summary")}
               id="summary-field"
-              className={`${EDITOR_INPUT_CLASS}${summaryTooLong ? " border-[var(--danger)]" : ""}`}
-              aria-invalid={summaryTooLong}
+              className={`${EDITOR_INPUT_CLASS}${summaryTooLong || feedback.control("summary")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
               disabled={disabled}
               value={form.summary}
               placeholder="展示在目录卡片上的一句话亮点；不填则默认截取详细介绍开头"
               onChange={(event) => update("summary", event.target.value)}
             />
-            {summaryTooLong ? (
-              <span className="text-xs text-[var(--danger)]" role="alert">
-                卡片简介超出 50 字，请精简后再继续
-              </span>
-            ) : null}
+            {feedback.message("summary")}
           </label>
         </div>
 
@@ -84,9 +85,11 @@ export function ProjectProfileTab({
           value={form.description}
           placeholder="介绍作品设定、使用方法或注意事项…"
           disabled={disabled}
+          invalid={Boolean(feedback.control("description")["aria-invalid"])}
           minHeightClass="min-h-[360px]"
           onChange={(next) => update("description", next)}
         />
+        {feedback.message("description")}
 
         <label
           htmlFor="discordThreadUrl-field"
@@ -94,13 +97,15 @@ export function ProjectProfileTab({
         >
           <span>Discord 讨论链接（鼓励填写）</span>
           <Input
+            {...feedback.control("discordThreadUrl")}
             id="discordThreadUrl-field"
-            className={EDITOR_INPUT_CLASS}
+            className={`${EDITOR_INPUT_CLASS}${feedback.control("discordThreadUrl")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
             placeholder="https://discord.com/channels/..."
             disabled={disabled}
             value={form.discordThreadUrl}
             onChange={(event) => update("discordThreadUrl", event.target.value)}
           />
+          {feedback.message("discordThreadUrl")}
           <span className="text-xs font-normal text-[var(--muted)]">
             鼓励填写本作品在社区的讨论帖链接，注意：仅限填写本社区自有服务器的链接
           </span>
@@ -122,9 +127,12 @@ export function ProjectProfileTab({
             setForm((previous) => ({ ...previous, projectType, includedTypes }))
           }
         />
+        {feedback.message("projectType")}
+        {feedback.message("includedTypes")}
 
         <div className="flex flex-col gap-1.5">
           <span className="text-[13px] font-medium text-[var(--text)]">作品标签（选填，最多 20 个）</span>
+          {feedback.message("tags")}
           <TagPicker
             idPrefix="project"
             value={form.tags}

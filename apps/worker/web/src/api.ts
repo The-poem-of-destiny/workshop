@@ -268,6 +268,11 @@ export const api = {
     return readPublicSnapshot<ProjectListResponse>(`/api/v1/projects${search ? `?${search}` : ""}`, reportFreshUntil);
   },
   myProjects: () => requestJson<AuthorProjectListResponse>("/api/v1/me/projects"),
+  authorDraftIdentity: (id: string, signal?: AbortSignal) =>
+    requestJson<Pick<AuthorProject, "project" | "workingVersionId" | "rowVersion">>(
+      "/api/v1/projects/" + encode(id) + "/draft",
+      { cache: "no-store", signal },
+    ),
   myRecommendations: () => requestJson<MyRecommendationsResponse>("/api/v1/me/recommendations"),
   subscriptions: () => requestJson<{ items: ProjectSummary[] }>("/api/v1/me/subscriptions"),
   authorSubmissions: (id: string) =>
@@ -289,7 +294,8 @@ export const api = {
     requestJson<null>(`/api/v1/me/likes/${encode(id)}`, { method: liked ? "PUT" : "DELETE" }),
   setSubscription: (id: string, subscribed: boolean) =>
     requestJson<null>(`/api/v1/me/subscriptions/${encode(id)}`, { method: subscribed ? "PUT" : "DELETE" }),
-  createProject: (body: Record<string, unknown>) => jsonRequest<AuthorProject>("/api/v1/projects", "POST", body),
+  createProject: (body: Record<string, unknown>, intent: string) =>
+    jsonRequest<AuthorProject>("/api/v1/projects", "POST", body, { "Idempotency-Key": intent }),
   patchProject: (id: string, rowVersion: number, body: Record<string, unknown>) =>
     jsonRequest<{ rowVersion: number; versionId: string }>(`/api/v1/projects/${encode(id)}`, "PATCH", body, {
       "if-match": String(rowVersion),
@@ -297,6 +303,11 @@ export const api = {
   createVersion: (id: string, rowVersion: number, body: Record<string, unknown>) =>
     jsonRequest<{ rowVersion: number; versionId: string }>(`/api/v1/projects/${encode(id)}/versions`, "POST", body, {
       "if-match": String(rowVersion),
+    }),
+  deleteUnsubmittedDraft: (id: string, versionId: string, rowVersion: number) =>
+    requestJson<void>(`/api/v1/projects/${encode(id)}/drafts/${encode(versionId)}`, {
+      method: "DELETE",
+      headers: { "if-match": String(rowVersion) },
     }),
   deleteProject: (id: string, rowVersion: number) =>
     requestJson<void>(`/api/v1/projects/${encode(id)}`, {

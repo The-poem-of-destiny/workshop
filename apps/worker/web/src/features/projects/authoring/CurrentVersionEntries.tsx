@@ -5,10 +5,11 @@ import {
   type ProjectEntryKind,
 } from "@workshop/domain";
 import { clsx } from "clsx";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ApiError, api, formatUserError } from "../../../api";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { ApiError, api, formatUserError, getSessionGeneration, subscribeSessionChange } from "../../../api";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 import { Input } from "../../../components/ui/input";
+import type { SavedVariableFiles } from "./variableDeclarationPreview";
 
 type Entry = { kind: ProjectEntryKind; key: string; name: string; detail: string };
 export type SavedRawAssets = Partial<Record<ProjectEntryKind, unknown>>;
@@ -27,28 +28,52 @@ function describeEntry(item: ReturnType<typeof extractProjectEntries>[number], k
   return { kind, key: entryKey, name, detail };
 }
 
-/** One revision-scoped read backs saved inventory, saved raw assets (for variable/token analysis) and submission checks. */
-export function useSavedEntries(projectId: string, versionId: string | null, rowVersion: number) {
+type VariableProvenance = "checking" | "confirmed" | "changed" | "unavailable" | null;
+
+/** One revision-scoped read backs saved inventory, raw assets (for token estimation) and verified variable files. */
+export function useSavedEntries(
+  projectId: string,
+  versionId: string | null,
+  rowVersion: number,
+  verifyVariables = false,
+) {
   const [reload, setReload] = useState(0);
+  const session = useSyncExternalStore(subscribeSessionChange, getSessionGeneration);
   const request = useMemo(
-    () => ({ projectId, versionId, rowVersion, generation: reload }),
-    [projectId, versionId, rowVersion, reload],
+    () => ({ projectId, versionId, rowVersion, generation: reload, session, verifyVariables }),
+    [projectId, versionId, rowVersion, reload, session, verifyVariables],
   );
   const [result, setResult] = useState<{
     request: typeof request;
     entries: Entry[];
     rawAssets: SavedRawAssets;
+    variableFiles: SavedVariableFiles | null;
+    variableProvenance: VariableProvenance;
     error: string | null;
   } | null>(null);
-
   useEffect(() => {
     const { projectId, versionId } = request;
     if (!versionId) return;
-    let active = true;
+    const controller = new AbortController();
+    const isCurrent = () => !controller.signal.aborted && getSessionGeneration() === request.session;
+    const variableFiles: SavedVariableFiles = {};
+    function finishProof(provenance: VariableProvenance): void {
+      if (!isCurrent()) return;
+      setResult((current) =>
+        current?.request === request
+          ? {
+              ...current,
+              variableFiles: provenance === "confirmed" ? variableFiles : null,
+              variableProvenance: provenance,
+            }
+          : current,
+      );
+    }
     void Promise.all(
       CONTENT_CARRIER_KINDS.map(async (kind) => {
         try {
           const raw = await api.authorAsset(projectId, versionId, kind);
+          if (kind === "worldbook" || kind === "start") variableFiles[kind] = raw;
           return {
             kind,
             raw,
@@ -63,25 +88,55 @@ export function useSavedEntries(projectId: string, versionId: string | null, row
       }),
     )
       .then((assets) => {
-        if (!active) return;
+        if (!isCurrent()) return;
         const rawAssets: SavedRawAssets = {};
         for (const asset of assets) {
           if (asset.raw !== undefined) rawAssets[asset.kind] = asset.raw;
         }
-        setResult({ request, entries: assets.flatMap((asset) => asset.entries), rawAssets, error: null });
+        setResult({
+          request,
+          entries: assets.flatMap((asset) => asset.entries),
+          rawAssets,
+          variableFiles: null,
+          variableProvenance: request.verifyVariables ? "checking" : null,
+          error: null,
+        });
+        if (!request.verifyVariables) return;
+        // File URLs identify a working version, which is mutable. Check the row *after*
+        // all file requests finish so a same-count replacement cannot look current.
+        void api.authorDraftIdentity(projectId, controller.signal).then(
+          (fresh) =>
+            finishProof(
+              fresh?.project?.id === projectId &&
+                fresh.workingVersionId === versionId &&
+                fresh.rowVersion === request.rowVersion
+                ? "confirmed"
+                : "changed",
+            ),
+          () => finishProof("unavailable"),
+        );
       })
       .catch((reason: unknown) => {
-        if (active) setResult({ request, entries: [], rawAssets: {}, error: formatUserError(reason) });
+        if (isCurrent()) {
+          setResult({
+            request,
+            entries: [],
+            rawAssets: {},
+            variableFiles: null,
+            variableProvenance: "unavailable",
+            error: formatUserError(reason),
+          });
+        }
       });
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, [request]);
 
   const current = result?.request === request ? result : null;
   return {
     entries: current?.entries ?? [],
     rawAssets: current?.rawAssets ?? {},
+    variableFiles: current?.variableFiles ?? null,
+    variableProvenance: current?.variableProvenance ?? null,
     error: current?.error ?? null,
     loading: Boolean(versionId && !current),
     refresh: () => setReload((value) => value + 1),

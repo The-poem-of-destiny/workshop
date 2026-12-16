@@ -334,37 +334,36 @@ export function authorTokenEstimateToForm(value?: AuthorTokenEstimateContract | 
   };
 }
 
+type Target = Requirements["dependencies"][number];
+
+export function missingTargetHint(target: Target): string | null {
+  if (target.kind === "project") return target.projectId.trim() ? null : "请选择站内作品";
+  if (target.kind === "original-entry") return target.key.trim() ? null : "请填写原卡条目名称或关键词";
+  return target.text.trim() ? null : "请填写对象说明";
+}
+
 export function findIncompleteRequirementIssue(requirements?: Requirements): RequirementIssue | null {
   if (!requirements) return null;
-  const isIncomplete = (target: Requirements["dependencies"][number]) => {
-    if (target.kind === "project") return !target.projectId.trim();
-    if (target.kind === "original-entry") return !target.key.trim();
-    return !target.text.trim();
-  };
   for (let index = 0; index < requirements.dependencies.length; index += 1) {
     const target = requirements.dependencies[index];
-    if (target && isIncomplete(target)) {
+    if (target && missingTargetHint(target)) {
       return { group: "dependencies", index, targetKind: target.kind };
     }
   }
   for (let index = 0; index < requirements.conflicts.length; index += 1) {
     const target = requirements.conflicts[index]?.target;
-    if (target && isIncomplete(target)) {
+    if (target && missingTargetHint(target)) {
       return { group: "conflicts", index, targetKind: target.kind };
     }
   }
   const recommended = requirements.recommended ?? [];
   for (let index = 0; index < recommended.length; index += 1) {
     const target = recommended[index]?.target;
-    if (target && isIncomplete(target)) {
+    if (target && missingTargetHint(target)) {
       return { group: "recommended", index, targetKind: target.kind };
     }
   }
   return null;
-}
-
-function hasIncompleteRequirementTarget(requirements?: Requirements): boolean {
-  return findIncompleteRequirementIssue(requirements) !== null;
 }
 
 export type MetadataIssue =
@@ -404,30 +403,35 @@ export function findEditorMetadataIssue(
   }
   const requirementIssue = findIncompleteRequirementIssue(form.requirements);
   if (requirementIssue) {
+    const detail = requirementStatus(form.requirements).firstError;
     return {
       tab: "advanced",
       kind: "requirements",
       requirementIssue,
-      message: "请补全前置依赖、冲突或推荐搭配中的空白项",
+      message: detail ?? "请补全前置依赖、冲突或推荐搭配中的空白项",
     };
   }
   return null;
 }
 
-export function hasMetadataLengthError(
-  form: Pick<ProjectForm, "summary" | "changelog"> & Partial<Pick<ProjectForm, "authorTokenEstimate" | "requirements">>,
-  previousEstimate?: AuthorTokenEstimateContract | null,
-): boolean {
-  if (countCodePoints(form.summary) > MAX_SUMMARY_LENGTH || countCodePoints(form.changelog) > MAX_CHANGELOG_LENGTH) {
-    return true;
+export function requirementStatus(requirements: Requirements) {
+  let completed = 0;
+  let firstError: string | null = null;
+  function check(label: string, target: Target, index: number) {
+    const hint = missingTargetHint(target);
+    if (hint) firstError ??= `${label}第 ${index + 1} 条：${hint}，或移除此条。`;
+    else completed++;
   }
-  if (form.authorTokenEstimate && tokenEstimateError(form.authorTokenEstimate, previousEstimate) !== null) {
-    return true;
-  }
-  if (hasIncompleteRequirementTarget(form.requirements)) {
-    return true;
-  }
-  return false;
+  requirements.dependencies.forEach((target, i) => {
+    check("前置依赖", target, i);
+  });
+  requirements.conflicts.forEach(({ target }, i) => {
+    check("冲突与覆盖", target, i);
+  });
+  requirements.recommended?.forEach(({ target }, i) => {
+    check("推荐搭配", target, i);
+  });
+  return { completed, firstError };
 }
 
 export function projectForm(project: ProjectSummary, entry?: AuthorProject): ProjectForm {

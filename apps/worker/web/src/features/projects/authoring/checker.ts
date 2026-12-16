@@ -4,9 +4,7 @@ import {
   type CheckerFinding,
   type CheckerReport,
   type CheckerVariableUsage,
-  type ExtractedVariableUsageSummary,
 } from "@workshop/content";
-import type { SavedRawAssets } from "./CurrentVersionEntries";
 import type { RegexAsset, StartAsset, WorldbookAsset } from "./preview";
 
 type LocalGate = "pass" | "warn" | "block";
@@ -54,54 +52,6 @@ function collectCheckerFiles(
   for (const asset of regexAssets) files.push({ fileName: asset.file.name, type: "regex", text: asset.text });
   if (startAsset) files.push({ fileName: startAsset.file.name, type: "start", text: startAsset.text });
   return files;
-}
-
-/**
- * Extracts variable usage across all files belonging to the current project:
- * locally picked files override saved assets of the same kind, while untouched
- * saved draft assets (worldbook / regex / start) are still included.
- */
-export function extractVariablesFromProjectSources(
-  worldbook: WorldbookAsset | null,
-  regexAssets: readonly RegexAsset[],
-  startAsset: StartAsset | null,
-  savedRawAssets: SavedRawAssets,
-): ExtractedVariableUsageSummary | null {
-  const files: CheckerFile[] = [];
-  if (worldbook) {
-    files.push({ fileName: worldbook.file.name, type: "worldbook", text: worldbook.text });
-  } else if (savedRawAssets.worldbook !== undefined) {
-    files.push({
-      fileName: "已保存世界书.json",
-      type: "worldbook",
-      text: JSON.stringify(savedRawAssets.worldbook),
-    });
-  }
-  if (regexAssets.length > 0) {
-    for (const asset of regexAssets) files.push({ fileName: asset.file.name, type: "regex", text: asset.text });
-  } else if (savedRawAssets.regex !== undefined) {
-    files.push({
-      fileName: "已保存正则.json",
-      type: "regex",
-      text: JSON.stringify(savedRawAssets.regex),
-    });
-  }
-  if (startAsset) {
-    files.push({ fileName: startAsset.file.name, type: "start", text: startAsset.text });
-  } else if (savedRawAssets.start !== undefined) {
-    files.push({
-      fileName: "已保存开局设定.json",
-      type: "start",
-      text: JSON.stringify(savedRawAssets.start),
-    });
-  }
-  if (files.length === 0) return null;
-  try {
-    const report = analyzeLocalProjectCode(files, { enforceVariableUsage: false });
-    return report.extractedVariables ?? null;
-  } catch {
-    return null;
-  }
 }
 
 function groupFindings(findings: readonly CheckerFinding[]): FindingGroup[] {

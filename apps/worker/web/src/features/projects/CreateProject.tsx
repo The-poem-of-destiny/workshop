@@ -1,9 +1,10 @@
 import { clsx } from "clsx";
 import { ArrowLeft } from "lucide-react";
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
-import { api, formatUserError } from "../../api";
+import { api, formatUserError, getSessionGeneration } from "../../api";
 import { Input } from "../../components/ui/input";
 import { MarkdownEditor } from "../../components/ui/markdown-editor";
+import { useCreateIntent } from "./authoring/useCreateIntent";
 import "../../styles/workspaces.css";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import {
@@ -22,6 +23,7 @@ import {
 import { focusRequirementField, RequirementsEditor } from "./authoring/RequirementsEditor";
 import { TagPicker } from "./authoring/TagPicker";
 import { TokenEstimateEditor } from "./authoring/TokenEstimateEditor";
+import { type MetadataFeedback, type MetadataField, useMetadataFeedback } from "./authoring/useMetadataFeedback";
 import { usePendingImage } from "./authoring/usePendingImage";
 import { VariableUsageEditor } from "./authoring/VariableUsageEditor";
 import {
@@ -29,12 +31,12 @@ import {
   EMPTY_AUTHOR_TOKEN_ESTIMATE_FORM,
   findIncompleteRequirementIssue,
   findTokenEstimateIssue,
-  hasMetadataLengthError,
   MAX_CHANGELOG_LENGTH,
   MAX_SUMMARY_LENGTH,
   metadataPayload,
   type ProjectForm,
   type RequirementIssue,
+  requirementStatus,
   type TokenEstimateIssue,
 } from "./projectMetadata";
 
@@ -71,19 +73,39 @@ type CreateJumpTarget =
   | { tab: "advanced"; kind: "tokenEstimate"; tokenIssue: TokenEstimateIssue }
   | { tab: "advanced"; kind: "requirements"; requirementIssue: RequirementIssue };
 
+function fieldToCreateTab(field: MetadataField | null): CreateTabId {
+  if (!field) return "profile";
+  if (
+    field === "versionLabel" ||
+    field === "schemaVersion" ||
+    field === "changelog" ||
+    field === "coverPositionX" ||
+    field === "coverPositionY" ||
+    field === "coverZoom"
+  ) {
+    return "version";
+  }
+  if (field === "requirements" || field === "variableUsage" || field === "authorTokenEstimate") return "advanced";
+  return "profile";
+}
+
 function resolveCreateStatus(input: {
   busy: boolean;
   canAuthor: boolean;
+  uncertain: boolean;
+  feedbackError: string | null;
   summaryTooLong: boolean;
   changelogTooLong: boolean;
   coverError: boolean;
   tokenIssue: TokenEstimateIssue | null;
   requirementIssue: RequirementIssue | null;
+  requirementError: string | null;
   hasTitle: boolean;
   hasType: boolean;
-}): { tone: string; text: string; isError: boolean; jump?: CreateJumpTarget } {
+}): { tone: string; text: string; isError: boolean; jump?: CreateJumpTarget; useFeedbackLocate?: boolean } {
   if (input.busy) return { tone: "bg-[var(--warning)]", text: "正在创建草稿…", isError: false };
   if (!input.canAuthor) return { tone: "bg-[var(--dim)]", text: "暂不可创建", isError: false };
+  if (input.uncertain) return { tone: "bg-[var(--warning)]", text: "请按原资料重试", isError: false };
   if (input.summaryTooLong) {
     return {
       tone: "bg-[var(--danger)]",
@@ -111,7 +133,7 @@ function resolveCreateStatus(input: {
   if (input.tokenIssue) {
     return {
       tone: "bg-[var(--danger)]",
-      text: "请检查 Token 占用标注",
+      text: input.tokenIssue.message,
       isError: true,
       jump: { tab: "advanced", kind: "tokenEstimate", tokenIssue: input.tokenIssue },
     };
@@ -119,9 +141,17 @@ function resolveCreateStatus(input: {
   if (input.requirementIssue) {
     return {
       tone: "bg-[var(--danger)]",
-      text: "请补全前置依赖、冲突或推荐搭配",
+      text: input.requirementError ?? "请补全前置依赖、冲突或推荐搭配",
       isError: true,
       jump: { tab: "advanced", kind: "requirements", requirementIssue: input.requirementIssue },
+    };
+  }
+  if (input.feedbackError) {
+    return {
+      tone: "bg-[var(--danger)]",
+      text: input.feedbackError,
+      isError: true,
+      useFeedbackLocate: true,
     };
   }
   if (!input.hasTitle) {
@@ -145,12 +175,14 @@ function resolveCreateStatus(input: {
 
 function CreateProfilePanel({
   form,
+  feedback,
   setForm,
   readOnly,
   summaryCount,
   summaryTooLong,
 }: {
   form: ProjectForm;
+  feedback: MetadataFeedback;
   setForm: Dispatch<SetStateAction<ProjectForm>>;
   readOnly: boolean;
   summaryCount: number;
@@ -172,27 +204,32 @@ function CreateProfilePanel({
               标题<span aria-hidden="true">（必填）</span>
             </span>
             <Input
+              {...feedback.control("title")}
               id="create-title"
-              className={EDITOR_INPUT_CLASS}
+              className={`${EDITOR_INPUT_CLASS}${feedback.control("title")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
               required
               placeholder="输入作品名称"
               value={form.title}
               disabled={readOnly}
               onChange={(event) => setForm((previous) => ({ ...previous, title: event.target.value }))}
             />
+            {feedback.message("title")}
           </label>
 
-          <PrimaryClassificationField
-            idPrefix="create"
-            compact
-            className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]"
-            projectType={form.projectType}
-            includedTypes={form.includedTypes}
-            disabled={readOnly}
-            onChange={(projectType, includedTypes) =>
-              setForm((previous) => ({ ...previous, projectType, includedTypes }))
-            }
-          />
+          <div className="flex flex-col gap-1">
+            <PrimaryClassificationField
+              idPrefix="create"
+              compact
+              className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]"
+              projectType={form.projectType}
+              includedTypes={form.includedTypes}
+              disabled={readOnly}
+              onChange={(projectType, includedTypes) =>
+                setForm((previous) => ({ ...previous, projectType, includedTypes }))
+              }
+            />
+            {feedback.message("projectType")}
+          </div>
         </div>
 
         <ClassificationGuideDetails />
@@ -207,19 +244,15 @@ function CreateProfilePanel({
             </span>
           </span>
           <Input
+            {...feedback.control("summary")}
             id="create-summary"
-            className={`${EDITOR_INPUT_CLASS}${summaryTooLong ? " border-[var(--danger)]" : ""}`}
-            aria-invalid={summaryTooLong}
+            className={`${EDITOR_INPUT_CLASS}${summaryTooLong || feedback.control("summary")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
             placeholder="展示在目录卡片上的一句话亮点；不填则默认截取详细介绍开头"
             value={form.summary}
             disabled={readOnly}
             onChange={(event) => setForm((previous) => ({ ...previous, summary: event.target.value }))}
           />
-          {summaryTooLong ? (
-            <span className="text-xs text-[var(--danger)]" role="alert">
-              卡片简介超出 50 字，请精简后再继续
-            </span>
-          ) : null}
+          {feedback.message("summary")}
         </label>
 
         <MarkdownEditor
@@ -233,20 +266,24 @@ function CreateProfilePanel({
           placeholder="介绍设定亮点、触发方式或游玩建议…"
           value={form.description}
           disabled={readOnly}
+          invalid={Boolean(feedback.control("description")["aria-invalid"])}
           minHeightClass="min-h-[360px]"
           onChange={(next) => setForm((previous) => ({ ...previous, description: next }))}
         />
+        {feedback.message("description")}
 
         <label htmlFor="create-discord" className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]">
           <span>Discord 讨论链接（鼓励填写）</span>
           <Input
+            {...feedback.control("discordThreadUrl")}
             id="create-discord"
-            className={EDITOR_INPUT_CLASS}
+            className={`${EDITOR_INPUT_CLASS}${feedback.control("discordThreadUrl")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
             placeholder="https://discord.com/channels/..."
             value={form.discordThreadUrl}
             disabled={readOnly}
             onChange={(event) => setForm((previous) => ({ ...previous, discordThreadUrl: event.target.value }))}
           />
+          {feedback.message("discordThreadUrl")}
           <span className="text-xs font-normal text-[var(--muted)]">
             鼓励填写本作品在社区的讨论帖链接，注意：仅限填写本社区自有服务器的链接
           </span>
@@ -267,9 +304,11 @@ function CreateProfilePanel({
             setForm((previous) => ({ ...previous, projectType, includedTypes }))
           }
         />
+        {feedback.message("includedTypes")}
 
         <div className="flex flex-col gap-1.5">
           <span className="text-[13px] font-medium text-[var(--text)]">作品标签（选填，最多 20 个）</span>
+          {feedback.message("tags")}
           <TagPicker
             idPrefix="create"
             value={form.tags}
@@ -285,6 +324,7 @@ function CreateProfilePanel({
 
 function CreateVersionAndCoverPanel({
   form,
+  feedback,
   setForm,
   readOnly,
   changelogCount,
@@ -292,6 +332,7 @@ function CreateVersionAndCoverPanel({
   cover,
 }: {
   form: ProjectForm;
+  feedback: MetadataFeedback;
   setForm: Dispatch<SetStateAction<ProjectForm>>;
   readOnly: boolean;
   changelogCount: number;
@@ -314,24 +355,28 @@ function CreateVersionAndCoverPanel({
           >
             <span>版本号（选填）</span>
             <Input
+              {...feedback.control("versionLabel")}
               id="create-version"
-              className={EDITOR_INPUT_CLASS}
+              className={`${EDITOR_INPUT_CLASS}${feedback.control("versionLabel")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
               placeholder="例如 1.0.0"
               value={form.versionLabel}
               disabled={readOnly}
               onChange={(event) => setForm((previous) => ({ ...previous, versionLabel: event.target.value }))}
             />
+            {feedback.message("versionLabel")}
           </label>
           <label htmlFor="create-schema" className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]">
             <span>适配卡版本（建议填写）</span>
             <Input
+              {...feedback.control("schemaVersion")}
               id="create-schema"
-              className={EDITOR_INPUT_CLASS}
+              className={`${EDITOR_INPUT_CLASS}${feedback.control("schemaVersion")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
               placeholder="例如 v4.3，方便玩家确认兼容版本"
               value={form.schemaVersion}
               disabled={readOnly}
               onChange={(event) => setForm((previous) => ({ ...previous, schemaVersion: event.target.value }))}
             />
+            {feedback.message("schemaVersion")}
           </label>
         </div>
 
@@ -349,15 +394,11 @@ function CreateVersionAndCoverPanel({
           placeholder="说明本版本新增、调整或修复的内容…"
           value={form.changelog}
           disabled={readOnly}
-          invalid={changelogTooLong}
+          invalid={changelogTooLong || Boolean(feedback.control("changelog")["aria-invalid"])}
           minHeightClass="min-h-[185px]"
           onChange={(next) => setForm((previous) => ({ ...previous, changelog: next }))}
         />
-        {changelogTooLong ? (
-          <span className="text-xs text-[var(--danger)]" role="alert">
-            更新日志超出 {MAX_CHANGELOG_LENGTH} 字，请精简后再继续
-          </span>
-        ) : null}
+        {feedback.message("changelog")}
       </section>
 
       <section className={EDITOR_CARD_CLASS}>
@@ -367,6 +408,7 @@ function CreateVersionAndCoverPanel({
             超 1 MiB 自动压缩
           </span>
         </div>
+        {feedback.coverError}
         <ImagePicker
           id="create-cover"
           label="选择封面图"
@@ -415,6 +457,7 @@ function CreateVersionAndCoverPanel({
 
 function CreateAdvancedPanel({
   form,
+  feedback,
   setForm,
   readOnly,
   tokenFocusRequest,
@@ -423,6 +466,7 @@ function CreateAdvancedPanel({
   onRequirementFocusHandled,
 }: {
   form: ProjectForm;
+  feedback: MetadataFeedback;
   setForm: Dispatch<SetStateAction<ProjectForm>>;
   readOnly: boolean;
   tokenFocusRequest: { nonce: number; issue: TokenEstimateIssue } | null;
@@ -468,6 +512,7 @@ function CreateAdvancedPanel({
           ref={reqContainerRef}
           className="border-t border-[rgba(207,169,110,0.22)] bg-[var(--surface)]/85 px-[22px] pb-5 pt-4"
         >
+          {feedback.message("requirements")}
           <RequirementsEditor
             value={form.requirements}
             disabled={readOnly}
@@ -478,6 +523,7 @@ function CreateAdvancedPanel({
 
       <section className={EDITOR_CARD_CLASS}>
         <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">变量使用声明</h4>
+        {feedback.message("variableUsage")}
         <VariableUsageEditor
           value={form.variableUsage}
           disabled={readOnly}
@@ -487,6 +533,7 @@ function CreateAdvancedPanel({
 
       <section className={EDITOR_CARD_CLASS}>
         <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">Token 占用标注（选填）</h4>
+        {feedback.message("authorTokenEstimate")}
         <TokenEstimateEditor
           idPrefix="create"
           value={form.authorTokenEstimate}
@@ -501,6 +548,7 @@ function CreateAdvancedPanel({
 }
 
 export function CreateProject({
+  authorId,
   canAuthor = true,
   communityInviteUrl,
   onCreated,
@@ -509,6 +557,7 @@ export function CreateProject({
   onNotice,
   onDirtyChange,
 }: {
+  authorId: string;
   canAuthor?: boolean;
   communityInviteUrl?: string | null;
   onCreated: (projectId: string) => void;
@@ -529,6 +578,7 @@ export function CreateProject({
     issue: RequirementIssue;
   } | null>(null);
   const cover = usePendingImage();
+  const intent = useCreateIntent(authorId);
   const readOnly = busy || !canAuthor;
   const dirty = JSON.stringify(form) !== JSON.stringify(emptyForm) || Boolean(cover.pending);
 
@@ -558,16 +608,34 @@ export function CreateProject({
   const changelogTooLong = changelogCount > MAX_CHANGELOG_LENGTH;
   const tokenIssue = findTokenEstimateIssue(form.authorTokenEstimate);
   const requirementIssue = findIncompleteRequirementIssue(form.requirements);
-  const hasLengthError = hasMetadataLengthError(form);
+  const requirementError = requirementStatus(form.requirements).firstError;
+  const feedback = useMetadataFeedback(form, "create", undefined, (field) => {
+    if (field === "authorTokenEstimate" && tokenIssue) {
+      jumpToTarget({ tab: "advanced", kind: "tokenEstimate", tokenIssue });
+      return "handled";
+    }
+    if (field === "requirements" && requirementIssue) {
+      jumpToTarget({ tab: "advanced", kind: "requirements", requirementIssue });
+      return "handled";
+    }
+    const targetTab = fieldToCreateTab(field);
+    if (targetTab !== activeTab) {
+      setActiveTab(targetTab);
+      return "switched";
+    }
+  });
 
   const status = resolveCreateStatus({
     busy,
     canAuthor,
+    uncertain: intent.uncertain,
+    feedbackError: feedback.first,
     summaryTooLong,
     changelogTooLong,
     coverError: Boolean(cover.error),
     tokenIssue,
     requirementIssue,
+    requirementError,
     hasTitle: Boolean(form.title.trim()),
     hasType: Boolean(form.projectType),
   });
@@ -577,13 +645,16 @@ export function CreateProject({
     Boolean(form.projectType) &&
     !cover.checking &&
     !cover.error &&
-    !hasLengthError;
+    !feedback.first;
 
   async function create(): Promise<void> {
     if (!canSubmit) return;
     setBusy(true);
+    const session = getSessionGeneration();
+    const active = () => intent.active.current && session === getSessionGeneration();
     try {
-      const created = await api.createProject(metadataPayload({ ...form, title: form.title.trim() }));
+      const created = await intent.create(metadataPayload({ ...form, title: form.title.trim() }));
+      if (!created || !active()) return;
       if (cover.pending && created.workingVersionId) {
         try {
           await api.uploadFile(
@@ -598,12 +669,14 @@ export function CreateProject({
               coverZoom: Number(form.coverZoom),
             },
           );
+          if (!active()) return;
           cover.clear();
           onDirtyChange?.(false);
           onNotice("草稿与封面已创建，可直接在此上传世界书、正则与开局设定。");
           onCreated(created.project.id);
           return;
         } catch (coverError) {
+          if (!active()) return;
           onDirtyChange?.(false);
           onError(`草稿已创建，但封面上传失败，请在编辑页重试：${formatUserError(coverError)}`);
           onCreated(created.project.id);
@@ -614,7 +687,8 @@ export function CreateProject({
       onNotice("草稿已创建，可直接在此上传世界书、正则与开局设定。");
       onCreated(created.project.id);
     } catch (reason) {
-      onError(formatUserError(reason));
+      if (!active()) return;
+      if (!feedback.reject(reason)) onError(formatUserError(reason));
     } finally {
       setBusy(false);
     }
@@ -659,6 +733,7 @@ export function CreateProject({
 
   return (
     <section
+      ref={feedback.root}
       className="flex w-full flex-col gap-0 font-[family-name:var(--font-sans-editor)] text-[14px] leading-[1.55] tracking-normal"
       aria-label="新建项目"
     >
@@ -683,32 +758,32 @@ export function CreateProject({
                 <span role="status" className="sr-only">
                   {status.text}
                 </span>
-                {status.jump ? (
+                {status.jump || status.useFeedbackLocate ? (
                   <button
                     type="button"
-                    onClick={() => status.jump && jumpToTarget(status.jump)}
+                    onClick={() => (status.jump ? jumpToTarget(status.jump) : feedback.locate())}
                     title="点击定位到对应填写项"
                     className={clsx(
-                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs transition-colors",
+                      "inline-flex max-w-[360px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs transition-colors",
                       status.isError
                         ? "border-[var(--danger)]/45 bg-[var(--danger)]/12 text-[var(--danger)] hover:border-[var(--danger)]"
                         : "border-white/[0.16] bg-[var(--surface-raised)] text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent-strong)]",
                     )}
                   >
                     <span className={clsx("h-[7px] w-[7px] shrink-0 rounded-full", status.tone)} aria-hidden="true" />
-                    <span>{status.text}</span>
+                    <span className="truncate">{status.text}</span>
                   </button>
                 ) : (
                   <span
                     className={clsx(
-                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs",
+                      "inline-flex max-w-[360px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs",
                       status.isError
                         ? "border-[var(--danger)]/45 bg-[var(--danger)]/12 text-[var(--danger)]"
                         : "border-white/[0.16] bg-[var(--surface-raised)] text-[var(--text)]",
                     )}
                   >
                     <span className={clsx("h-[7px] w-[7px] shrink-0 rounded-full", status.tone)} aria-hidden="true" />
-                    <span>{status.text}</span>
+                    <span className="truncate">{status.text}</span>
                   </span>
                 )}
               </div>
@@ -724,7 +799,7 @@ export function CreateProject({
             disabled={!canSubmit}
             className={EDITOR_PRIMARY_BTN_CLASS}
           >
-            {busy ? "创建中…" : "创建草稿"}
+            {busy ? "创建中…" : intent.uncertain ? "重试创建" : "创建草稿"}
           </button>
         </div>
 
@@ -825,6 +900,22 @@ export function CreateProject({
 
         <div className="flex min-w-0 flex-col gap-5 pb-12">
           {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
+          {intent.uncertain ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-4 py-3 text-xs text-[var(--warning)]"
+            >
+              <span>{intent.message}</span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={intent.restart}
+                className="inline-flex h-8 shrink-0 items-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 text-xs text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
+              >
+                另建一份
+              </button>
+            </div>
+          ) : null}
 
           <div
             id="create-panel-profile"
@@ -835,6 +926,7 @@ export function CreateProject({
           >
             <CreateProfilePanel
               form={form}
+              feedback={feedback}
               setForm={setForm}
               readOnly={readOnly}
               summaryCount={summaryCount}
@@ -851,6 +943,7 @@ export function CreateProject({
           >
             <CreateVersionAndCoverPanel
               form={form}
+              feedback={feedback}
               setForm={setForm}
               readOnly={readOnly}
               changelogCount={changelogCount}
@@ -868,6 +961,7 @@ export function CreateProject({
           >
             <CreateAdvancedPanel
               form={form}
+              feedback={feedback}
               setForm={setForm}
               readOnly={readOnly}
               tokenFocusRequest={tokenFocusRequest}

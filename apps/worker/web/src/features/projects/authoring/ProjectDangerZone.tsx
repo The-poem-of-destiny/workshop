@@ -1,15 +1,68 @@
 import { useState } from "react";
-import { ApiError, type AuthorProject, api, formatUserError } from "../../../api";
+import { ApiError, type AuthorProject, api, formatUserError, getSessionGeneration } from "../../../api";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
+import { type EditorRefresh, noteWrite, outcomeUnknown, readDraft } from "./draftWrite";
+
+import { useActionConflict } from "./useActionConflict";
 
 export type VisibilityRecovery = {
   stale: boolean;
   invalidate: () => void;
   reload: () => Promise<boolean>;
+  reloadArchive: (minimumVersion: number) => Promise<boolean>;
 };
+
+function archiveVersionFloor(reason: unknown, attemptedVersion: number) {
+  if (!(reason instanceof ApiError) || reason.status !== 412) return attemptedVersion;
+  const { details } = reason;
+  const current = details && typeof details === "object" && "currentVersion" in details ? details.currentVersion : null;
+  return Math.max(attemptedVersion + 1, typeof current === "number" && Number.isSafeInteger(current) ? current : 0);
+}
 
 function focusVisibilityError(element: HTMLDivElement | null) {
   element?.focus();
+}
+
+function deletePrompt(checking: boolean, published: boolean, canHide: boolean, scope: string) {
+  if (checking)
+    return {
+      title: "核对项目状态",
+      description: "只读核对，不会重新删除，也不会覆盖当前编辑内容。",
+      confirmLabel: "核对项目状态",
+    };
+  return {
+    title: published ? "删除整个项目" : "永久删除项目",
+    description:
+      (published ? scope : "") +
+      (canHide ? "如果只是想暂时隐藏作品，请取消并使用「设为仅自己可见」。" : "") +
+      "此操作不可在界面撤销。若确定永久删除，请在下方输入完整项目标题：",
+    confirmLabel: published ? "确认永久删除整个项目" : "确认永久删除",
+  };
+}
+
+function archivePrompt(conflict: string | null, archived: boolean, projectTitle: string) {
+  if (conflict) {
+    return {
+      buttonLabel: "刷新归档状态",
+      title: "请先核对项目状态",
+      description: "刷新只会读取最新状态，不会更改归档设置。",
+      confirmLabel: "刷新项目",
+    };
+  }
+  if (archived) {
+    return {
+      buttonLabel: "取消归档",
+      title: "取消归档",
+      description: `确定取消《${projectTitle}》的归档状态吗？取消后可继续创建和提交新版本。`,
+      confirmLabel: "确认取消归档",
+    };
+  }
+  return {
+    buttonLabel: "归档作品",
+    title: "归档作品",
+    description: `确定将《${projectTitle}》归档吗？归档后作品仍可访问和安装，但不会出现在「发现」推荐中，且无法提交新版本。`,
+    confirmLabel: "确认归档",
+  };
 }
 
 export function ProjectDangerZone({
@@ -35,27 +88,46 @@ export function ProjectDangerZone({
   busy: boolean;
   setBusy: (busy: boolean) => void;
   onRowVersionChange: (version: number) => void;
-  onRefresh: (change?: "publication") => Promise<void>;
+  onRefresh: (change?: EditorRefresh) => Promise<void>;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
   const [visibilityError, setVisibilityError] = useState<{ message: string; retryable: boolean } | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archiveMinimumVersion, setArchiveMinimumVersion] = useState(rowVersion);
+  const archiveConflict = useActionConflict(
+    async () => {
+      const refreshed = await visibilityRecovery.reloadArchive(archiveMinimumVersion);
+      if (refreshed) onNotice("项目已刷新，请核对最新状态后再操作。");
+      return refreshed;
+    },
+    () => setArchiveOpen(false),
+  );
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmTitle, setConfirmTitle] = useState("");
+  const [deleteIssue, setDeleteIssue] = useState<string | null>(null);
 
   const isPublic = entry.project.visibility === "public";
   const isArchived = Boolean(entry.project.archivedAt);
   const hasPublished = Boolean(entry.project.publishedVersionId);
+  const deleteScope = hasPublished
+    ? "这不是只删除当前草稿。整个项目都会被删除，玩家将无法再访问已发布的版本。"
+    : "删除后项目将无法在「我的项目」或公开列表中继续访问，仅在确认不再需要此项目时使用。";
   const hasPendingSubmission = Boolean(
     entry.latestSubmission &&
       (entry.latestSubmission.status === "pending" || entry.latestSubmission.status === "checking"),
   );
   const nextVisibility = isPublic ? "private" : "public";
   const nextArchived = !isArchived;
+  const { buttonLabel: archiveLabel, ...archiveDialog } = archivePrompt(
+    archiveConflict.message,
+    isArchived,
+    entry.project.title,
+  );
 
   async function toggleArchive(): Promise<void> {
     if (busy) return;
+    if (archiveConflict.message) return archiveConflict.reload();
     setBusy(true);
     try {
       const result = await api.setArchive(entry.project.id, rowVersion, nextArchived);
@@ -64,7 +136,8 @@ export function ProjectDangerZone({
       onNotice(nextArchived ? "作品已归档。" : "已取消归档。");
       await onRefresh(isPublic && hasPublished ? "publication" : undefined);
     } catch (reason) {
-      onError(formatUserError(reason));
+      if (archiveConflict.reject(reason)) setArchiveMinimumVersion(archiveVersionFloor(reason, rowVersion));
+      else onError(formatUserError(reason));
     } finally {
       setBusy(false);
     }
@@ -116,16 +189,47 @@ export function ProjectDangerZone({
   }
 
   async function confirmDeleteProject(): Promise<void> {
-    if (busy || confirmTitle.trim() !== entry.project.title) return;
+    if (busy || (!deleteIssue && confirmTitle.trim() !== entry.project.title)) return;
+    const session = getSessionGeneration();
     setBusy(true);
     try {
+      if (deleteIssue) {
+        // Read only: don't adopt a new write lock from a confirmation dialog
+        // or replace other unsaved local fields. A new delete needs fresh consent.
+        const draft = await readDraft(entry.project.id);
+        if (session !== getSessionGeneration()) return;
+        setDeleteIssue(
+          !draft
+            ? "当前列表中没有这个项目。请返回「我的项目」刷新核对，不要重复删除。"
+            : draft.rowVersion <= rowVersion
+              ? "仍读到原版本，未再次删除。请稍后再核对，或返回「我的项目」刷新。"
+              : "项目已更新，当前标题为《" +
+                draft.project.title +
+                "》。请保留未保存的文字，返回「我的项目」重新打开，核对后再决定。",
+        );
+        return;
+      }
       await api.deleteProject(entry.project.id, rowVersion);
+      if (session !== getSessionGeneration()) return;
       setDeleteOpen(false);
       setConfirmTitle("");
       onNotice("项目已删除。");
-      await onRefresh(isPublic && hasPublished ? "publication" : undefined);
+      await onRefresh({ deleted: entry.project.id, publication: isPublic && hasPublished });
     } catch (reason) {
-      onError(formatUserError(reason));
+      if (session !== getSessionGeneration()) return;
+      setConfirmTitle("");
+      if (deleteIssue) {
+        setDeleteIssue("暂时无法核对。请稍后再试，核对不会删除项目。");
+        return;
+      }
+      noteWrite(entry.project.id, rowVersion);
+      setDeleteIssue(
+        outcomeUnknown(reason)
+          ? "未收到删除结果。请先核对项目，不要重复删除。"
+          : reason instanceof ApiError && (reason.status === 409 || reason.status === 412)
+            ? "项目状态已变化，本次没有删除。请先核对当前项目。"
+            : "本次未删除。" + formatUserError(reason),
+      );
     } finally {
       setBusy(false);
     }
@@ -172,17 +276,15 @@ export function ProjectDangerZone({
               disabled={busy || (!isArchived && hasPendingSubmission)}
               onClick={() => setArchiveOpen(true)}
             >
-              {isArchived ? "取消归档" : "归档作品"}
+              {archiveLabel}
             </button>
           ) : null}
         </div>
 
         <div className="danger-zone-item danger-zone-destructive">
           <div>
-            <strong>永久删除此项目</strong>
-            <p className="workspace-muted">
-              删除后项目将无法在「我的项目」或公开列表中继续访问，仅在确认不再需要此项目时使用。
-            </p>
+            <strong>{hasPublished ? "永久删除整个项目" : "永久删除此项目"}</strong>
+            <p className="workspace-muted">{deleteScope}</p>
           </div>
           <button
             type="button"
@@ -193,7 +295,7 @@ export function ProjectDangerZone({
               setDeleteOpen(true);
             }}
           >
-            删除项目…
+            {hasPublished ? "删除整个项目…" : "删除项目…"}
           </button>
         </div>
       </div>
@@ -225,48 +327,55 @@ export function ProjectDangerZone({
 
       <ConfirmDialog
         open={archiveOpen}
-        title={isArchived ? "取消归档" : "归档作品"}
-        description={
-          isArchived
-            ? `确定取消《${entry.project.title}》的归档状态吗？取消后可继续创建和提交新版本。`
-            : `确定将《${entry.project.title}》归档吗？归档后作品仍可访问和安装，但不会出现在「发现」推荐中，且无法提交新版本。`
-        }
-        confirmLabel={isArchived ? "确认取消归档" : "确认归档"}
-        busy={busy}
+        {...archiveDialog}
+        busy={busy || archiveConflict.loading}
         onConfirm={() => void toggleArchive()}
+        // Closing the modal keeps the known conflict. Reopening is still read-only.
         onCancel={() => setArchiveOpen(false)}
-      />
+      >
+        {archiveConflict.message ? (
+          <div
+            key={archiveConflict.message}
+            className="visibility-error"
+            role="alert"
+            tabIndex={-1}
+            ref={focusVisibilityError}
+          >
+            {archiveConflict.message}
+          </div>
+        ) : null}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={deleteOpen}
-        title="永久删除项目"
-        description={
-          canAuthor
-            ? "此操作不可在界面撤销。如果只是想暂时隐藏作品，请取消并使用上方的「设为仅自己可见」。若确定永久删除，请在下方输入完整项目标题："
-            : "此操作不可在界面撤销。若确定永久删除此项目，请在下方输入完整项目标题："
-        }
-        confirmLabel="确认永久删除"
-        danger
+        {...deletePrompt(!!deleteIssue, hasPublished, canAuthor && isPublic, deleteScope)}
+        danger={!deleteIssue}
         busy={busy}
-        confirmDisabled={confirmTitle.trim() !== entry.project.title}
+        confirmDisabled={!deleteIssue && confirmTitle.trim() !== entry.project.title}
         onConfirm={() => void confirmDeleteProject()}
         onCancel={() => {
           setDeleteOpen(false);
           setConfirmTitle("");
         }}
       >
-        <label className="danger-confirm-input">
-          <span>
-            请输入 <strong>{entry.project.title}</strong> 以确认删除
-          </span>
-          <input
-            type="text"
-            value={confirmTitle}
-            placeholder={entry.project.title}
-            disabled={busy}
-            onChange={(event) => setConfirmTitle(event.target.value)}
-          />
-        </label>
+        {deleteIssue ? (
+          <div className="visibility-error" key={deleteIssue} role="alert" tabIndex={-1} ref={focusVisibilityError}>
+            {deleteIssue}
+          </div>
+        ) : (
+          <label className="danger-confirm-input">
+            <span>
+              请输入 <strong>{entry.project.title}</strong> 以确认删除
+            </span>
+            <input
+              type="text"
+              value={confirmTitle}
+              placeholder={entry.project.title}
+              disabled={busy}
+              onChange={(event) => setConfirmTitle(event.target.value)}
+            />
+          </label>
+        )}
       </ConfirmDialog>
     </details>
   );

@@ -1,4 +1,3 @@
-import type { ExtractedVariableUsageSummary } from "@workshop/content";
 import type { VariableUsageContract } from "@workshop/contracts";
 import {
   groupVariableUsage,
@@ -17,6 +16,8 @@ import { useId, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { Select } from "../../../components/ui/select";
+import { VariableDeclarationSuggestions } from "./VariableDeclarationSuggestions";
+import type { VariableDeclarationPreview } from "./variableDeclarationPreview";
 
 const SCOPE_OPTIONS: ReadonlyArray<{ value: VariableScope; label: string }> = [
   { value: "stat_data", label: "角色状态变量（游戏状态）" },
@@ -35,12 +36,14 @@ const SCOPE_BADGE_LABELS: Record<VariableScope, string> = {
 export function VariableUsageEditor({
   value,
   disabled,
-  extracted,
+  preview = null,
+  onRetry,
   onChange,
 }: {
   value: VariableUsageContract;
   disabled: boolean;
-  extracted?: ExtractedVariableUsageSummary | null;
+  preview?: VariableDeclarationPreview | null;
+  onRetry?: () => void;
   onChange: (value: VariableUsageContract) => void;
 }) {
   const idPrefix = useId();
@@ -50,6 +53,7 @@ export function VariableUsageEditor({
   const [noteInput, setNoteInput] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
 
+  const [suggestionNotice, setSuggestionNotice] = useState<string | null>(null);
   const groups = groupVariableUsage(value.entries);
 
   function updateEntry(target: VariableUsageEntry, patch: Partial<VariableUsageEntry>): void {
@@ -99,25 +103,29 @@ export function VariableUsageEditor({
     setNoteInput("");
   }
 
-  function applyAutoExtract(): void {
-    if (!extracted) return;
-    const { usage, overflowCount } = mergeExtractedVariableUsage(value, extracted.entries);
-    onChange(usage);
-    if (overflowCount > 0) {
-      setFormError(
-        `声明已达 ${MAX_VARIABLE_USAGE_ENTRIES} 条上限，已有声明已保留，另有 ${overflowCount} 条新提取路径未能加入`,
-      );
-    } else {
-      setFormError(null);
-    }
+  function addSuggestions(entries: readonly VariableUsageEntry[]): void {
+    if (disabled || preview?.status !== "ready") return;
+    const { usage, overflowCount } = mergeExtractedVariableUsage(value, entries);
+    if (overflowCount < entries.length) onChange(usage);
+    setSuggestionNotice(
+      overflowCount > 0
+        ? "最多可声明 " + MAX_VARIABLE_USAGE_ENTRIES + " 条，另有 " + overflowCount + " 项未加入；已有声明均保留。"
+        : "已加入当前草稿，点击「保存草稿资料」后才会保存。",
+    );
   }
 
   return (
     <div className="variable-usage-editor">
       <p className="field-hint variable-usage-intro">
-        声明本作品会读取或修改的变量路径，方便玩家判断对存档状态的影响。上传世界书或开局设定后可直接自动提取；若脚本中还写入了其他变量，请在下方手动补充（未声明或动态变量名写入提交后将转人工审核）。
+        声明作品会修改或读取的变量，帮助玩家了解对存档的影响。检查发现确定的写入路径后，可直接加入；自动检查无法确定的路径可按实际用途手动补充。
       </p>
 
+      <VariableDeclarationSuggestions preview={preview} disabled={disabled} onAdd={addSuggestions} onRetry={onRetry} />
+      {suggestionNotice ? (
+        <p className="field-hint" role="status">
+          {suggestionNotice}
+        </p>
+      ) : null}
       <div className="variable-usage-subblock">
         <div className="variable-usage-subblock-head">
           <div className="variable-usage-subblock-title">
@@ -126,18 +134,6 @@ export function VariableUsageEditor({
               {groups.length > 0 ? `${groups.length} 组 · ${value.entries.length} 项` : "暂无声明"}
             </span>
           </div>
-          {extracted ? (
-            <div className="variable-usage-extract-bar">
-              <Button type="button" variant="secondary" size="sm" disabled={disabled} onClick={applyAutoExtract}>
-                从当前文件自动提取并合并（检测到 {extracted.entries.length} 项）
-              </Button>
-              {extracted.dynamicWriteCount > 0 ? (
-                <span className="variable-usage-warn-text">
-                  检测到 {extracted.dynamicWriteCount} 处动态变量名写入，提交后需人工审核确认。
-                </span>
-              ) : null}
-            </div>
-          ) : null}
         </div>
 
         {groups.length > 0 ? (
@@ -222,19 +218,13 @@ export function VariableUsageEditor({
             ))}
           </div>
         ) : (
-          <p className="variable-usage-empty">
-            暂未添加变量声明。上传世界书或开局设定后可一键自动提取，也可在下方手动补充。
-          </p>
+          <p className="variable-usage-empty">暂无变量声明。可从上方的检查结果加入，也可以手动补充。</p>
         )}
       </div>
 
-      <div className="variable-usage-subblock variable-usage-manual-block">
-        <div className="variable-usage-subblock-head">
-          <div className="variable-usage-subblock-title">
-            <h4>手动添加变量声明</h4>
-          </div>
-          <p className="field-hint">若自动提取未覆盖，或需提前声明新变量，可按作用域与路径手动补充。</p>
-        </div>
+      <details className="variable-usage-subblock variable-usage-manual-block">
+        <summary className="cursor-pointer text-sm font-semibold">手动添加变量声明</summary>
+        <p className="field-hint">只读取或提示 AI 更新的变量不要求声明，需要时可在此补充。</p>
         <div className="variable-usage-add">
           <div className="variable-usage-add-row variable-usage-add-row-primary">
             <label
@@ -310,7 +300,7 @@ export function VariableUsageEditor({
           </div>
         </div>
         {formError ? <p className="field-error">{formError}</p> : null}
-      </div>
+      </details>
     </div>
   );
 }

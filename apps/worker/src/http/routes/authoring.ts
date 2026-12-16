@@ -9,6 +9,7 @@ import {
 import { ifMatchVersion, inspectProjectMetadata, normalizeDiscordThreadUrl } from "@workshop/domain";
 import type { Context } from "hono";
 import { Hono } from "hono";
+import { z } from "zod";
 import type { PrevalidatedContent } from "../../data/contracts.js";
 import { dataClient } from "../../data-client.js";
 import type { Env } from "../../env";
@@ -92,6 +93,9 @@ function normalizeThreadUrl(
 authoringRoutes.post("/", async (c) => {
   const auth = await sessionOrError(c);
   if (!auth.session) return auth.response;
+  const key = c.req.header("Idempotency-Key")?.toLowerCase();
+  if (key !== undefined && !z.uuidv4().safeParse(key).success)
+    return jsonError(c, "bad_request", "Idempotency-Key must be a UUID v4");
   const parsed = createProjectSchema.safeParse(await bodyJson(c));
   if (!parsed.success) return jsonError(c, "bad_request", "Invalid project metadata", parsed.error.flatten());
   const discord = normalizeThreadUrl(c, parsed.data.discordThreadUrl);
@@ -105,7 +109,14 @@ authoringRoutes.post("/", async (c) => {
     const result = await dataClient(c.executionCtx).authorAdminCreateProject(
       c.req.header("authorization"),
       parsed.data,
+      key,
     );
+    if (result.kind === "intent_conflict")
+      return jsonError(
+        c,
+        "conflict",
+        "上次创建的草稿与本次资料不一致或已变更。请回到「我的项目」核对，没有新建或覆盖草稿。",
+      );
     if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
     if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
@@ -250,6 +261,30 @@ authoringRoutes.delete("/:id/versions/:versionId/entries/:kind/:entryKey", async
   const result = response.data;
   if (!result) return jsonError(c, "conflict", "Entry cannot be deleted from this revision");
   return c.json(result);
+});
+
+authoringRoutes.delete("/:id/drafts/:workingVersionId", async (c) => {
+  const auth = await sessionOrError(c);
+  if (!auth.session) return auth.response;
+  const rawVersion = c.req.header("if-match");
+  // This destructive shortcut accepts only a complete decimal version, with optional paired double quotes.
+  const syntax = rawVersion?.match(/^(?:[1-9][0-9]*|"[1-9][0-9]*")$/);
+  const expectedVersion = syntax && syntax[0] === rawVersion ? ifMatchVersion(rawVersion) : null;
+  if (expectedVersion === null) return jsonError(c, "precondition_failed", "If-Match is required");
+  const result = await dataClient(c.executionCtx).authorDeleteUnsubmittedDraft(
+    c.req.header("authorization"),
+    c.req.param("id"),
+    c.req.param("workingVersionId"),
+    expectedVersion,
+  );
+  if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
+  if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
+  if (result.kind === "not_found") return jsonError(c, "not_found", "Draft not found");
+  if (result.kind === "version_conflict") return versionConflict(c, "project", expectedVersion, result.actual);
+  if (result.kind === "not_unsubmitted_draft")
+    return jsonError(c, "conflict", "这份草稿不能快捷删除，请刷新并检查项目状态。");
+  return c.body(null, 204);
 });
 
 authoringRoutes.delete("/:id", async (c) => {

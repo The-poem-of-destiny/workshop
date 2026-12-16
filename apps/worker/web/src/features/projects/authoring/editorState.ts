@@ -9,6 +9,7 @@ import {
 } from "../projectMetadata";
 import type { EditorTabId } from "./EditorWorkspaceChrome";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
+import type { BeforeLocateResult, MetadataField } from "./useMetadataFeedback";
 import type { usePendingCover } from "./usePendingImage";
 
 const PROFILE_KEYS: ReadonlyArray<keyof ProjectForm> = [
@@ -65,15 +66,50 @@ export function formatVersionBadge(label: string | null | undefined, fallback: s
   return /^v/i.test(trimmed) ? trimmed : `v${trimmed}`;
 }
 
+export function fieldToEditorTab(field: MetadataField | null): EditorTabId {
+  if (!field) return "profile";
+  if (RELEASE_KEYS.includes(field)) return "release";
+  if (VISUALS_KEYS.includes(field)) return "visuals";
+  if (ADVANCED_KEYS.includes(field)) return "advanced";
+  return "profile";
+}
+
+export function beforeLocateEditorField(
+  field: MetadataField | null,
+  activeTab: EditorTabId,
+  metadataIssue: MetadataIssue | null,
+  setActiveTab: Dispatch<SetStateAction<EditorTabId>>,
+  jumpToMetadataIssue: (issue: MetadataIssue | null) => void,
+): BeforeLocateResult {
+  if (
+    metadataIssue &&
+    ((field === "authorTokenEstimate" && metadataIssue.tab === "advanced" && metadataIssue.kind === "tokenEstimate") ||
+      (field === "requirements" && metadataIssue.tab === "advanced" && metadataIssue.kind === "requirements"))
+  ) {
+    jumpToMetadataIssue(metadataIssue);
+    return "handled";
+  }
+  const targetTab = fieldToEditorTab(field);
+  if (targetTab !== activeTab) {
+    setActiveTab(targetTab);
+    return "switched";
+  }
+  return undefined;
+}
+
 export function resolveEditorStatus(input: {
   anyBusy: boolean;
+  recovering?: boolean;
   readOnly: boolean;
   archived: boolean;
+  metadataError?: string | null;
   metadataInvalid: boolean;
   dirtyCount: number;
 }): { tone: string; text: string } {
+  if (input.recovering) return { tone: "bg-[var(--warning)]", text: "等待核对结果" };
   if (input.anyBusy) return { tone: "bg-[var(--warning)]", text: "正在处理…" };
   if (input.readOnly) return { tone: "bg-[var(--dim)]", text: input.archived ? "项目已归档" : "当前版本已冻结" };
+  if (input.metadataError) return { tone: "bg-[var(--danger)]", text: input.metadataError };
   if (input.metadataInvalid) return { tone: "bg-[var(--danger)]", text: "有待修正项" };
   if (input.dirtyCount > 0) return { tone: "bg-[var(--warning)]", text: `草稿未保存（${input.dirtyCount} 处）` };
   return { tone: "bg-[#79c985]", text: "草稿已保存" };
@@ -170,11 +206,19 @@ export function useEditorIssueFocus(
     setFieldFocusRequest({ nonce, fieldId: issue.fieldId });
   }
 
+  function focusTabField(tab: EditorTabId, fieldId: string): void {
+    focusNonceRef.current += 1;
+    const nonce = focusNonceRef.current;
+    setActiveTab(tab);
+    setFieldFocusRequest({ nonce, fieldId });
+  }
+
   return {
     tokenFocusRequest,
     requirementFocusRequest,
     clearTokenFocus,
     clearRequirementFocus,
+    focusTabField,
     jumpToMetadataIssue,
   };
 }

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { EDITOR_CARD_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
 import { GallerySection } from "./GallerySection";
 import { ImagePicker } from "./ImagePicker";
@@ -12,6 +13,7 @@ export function ProjectVisualsSection({
   archived = false,
   coverUrl,
   cover,
+  coverError,
   posX,
   posY,
   zoom,
@@ -33,6 +35,7 @@ export function ProjectVisualsSection({
   archived?: boolean;
   coverUrl: string | null;
   cover: ReturnType<typeof usePendingImage>;
+  coverError?: ReactNode;
   posX: number;
   posY: number;
   zoom: number;
@@ -69,6 +72,8 @@ export function ProjectVisualsSection({
                 : "当前版本已冻结，如需更换封面或调整构图，请先点击顶栏「新建版本」。"}
             </p>
           ) : null}
+
+          {coverError}
 
           <ImagePicker
             id="cover-file"

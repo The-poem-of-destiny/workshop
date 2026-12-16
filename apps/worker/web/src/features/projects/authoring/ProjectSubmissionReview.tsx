@@ -112,6 +112,7 @@ export function ProjectSubmissionReview({
   metadataDirty,
   metadataInvalid = false,
   metadataIssue = null,
+  onLocate,
   metadataError,
   projectTypeMissing = false,
   inventory,
@@ -137,6 +138,7 @@ export function ProjectSubmissionReview({
   metadataDirty: boolean;
   metadataInvalid?: boolean;
   metadataIssue?: MetadataIssue | null;
+  onLocate?: () => void;
   metadataError?: string | null;
   projectTypeMissing?: boolean;
   inventory: ReturnType<typeof useSavedEntries>;
@@ -224,7 +226,11 @@ export function ProjectSubmissionReview({
             metadataError,
           })}
           actionLabel={profileBlocked ? "前往修改" : undefined}
-          onAction={profileBlocked ? () => go(() => onJumpToMetadataIssue(metadataIssue)) : undefined}
+          onAction={
+            profileBlocked
+              ? () => go(() => (metadataIssue || !onLocate ? onJumpToMetadataIssue(metadataIssue) : onLocate()))
+              : undefined
+          }
         />
 
         <ChecklistRow

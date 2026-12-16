@@ -45,7 +45,7 @@ export async function runWorldbookEstimateReceiptCheck({ api, base, browser, che
       await observePage(page);
       await page.goto(base, { waitUntil: "networkidle" });
       await page.getByRole("button", { name: "我的项目", exact: true }).click();
-      await page.getByRole("button", { name: new RegExp(title) }).click();
+      await page.locator(".workspace-project-row").filter({ hasText: title }).click();
       const editor = page.getByRole("region", { name: `${title} · 编辑项目`, exact: true });
       const writes = [];
       page.on("request", (req) => {

@@ -2,8 +2,10 @@ import type { CoverCrop } from "@workshop/contracts";
 import type { MutableRefObject } from "react";
 import type { AuthorProject } from "../../../api";
 import { api, formatUserError, getSessionGeneration } from "../../../api";
-import { hasMetadataLengthError, metadataPayload, type ProjectForm, tokenEstimateError } from "../projectMetadata";
+import { metadataPayload, type ProjectForm } from "../projectMetadata";
+import type { EditorRefresh } from "./draftWrite";
 import type { useCoverWrites } from "./useCoverWrites";
+import { type BeforeLocateResult, type MetadataField, useMetadataFeedback } from "./useMetadataFeedback";
 import type { usePendingCover } from "./usePendingImage";
 
 function saveSuccessNotice(uploadedCover: boolean, metadataDirty: boolean): string {
@@ -12,7 +14,7 @@ function saveSuccessNotice(uploadedCover: boolean, metadataDirty: boolean): stri
 }
 
 async function refreshSafely(
-  onRefresh: () => Promise<void>,
+  onRefresh: (scope?: EditorRefresh) => Promise<void>,
   isCurrent: () => boolean,
   onError: (message: string) => void,
 ): Promise<void> {
@@ -39,6 +41,7 @@ export function useDraftMetadataActions({
   uploadCoverFile,
   onCoverUploaded,
   assetGeneration,
+  onBeforeLocate,
   onRefresh,
   onNotice,
   onError,
@@ -58,23 +61,24 @@ export function useDraftMetadataActions({
   uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
   onCoverUploaded: (file: File, key: string, crop: CoverCrop) => void;
   assetGeneration: MutableRefObject<number>;
-  onRefresh: (scope?: "silent") => Promise<void>;
+  onBeforeLocate?: (field: MetadataField | null) => BeforeLocateResult;
+  onRefresh: (scope?: EditorRefresh) => Promise<void>;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
+  const feedback = useMetadataFeedback(
+    form,
+    `${entry.project.id}:${workingVersionId}`,
+    previousEstimate,
+    onBeforeLocate,
+  );
   async function save(): Promise<void> {
     if (busy || !workingVersionId || workingVersionFrozen) return;
     if (!form.projectType) {
       onError("请选择主要分类后再保存。");
       return;
     }
-    if (hasMetadataLengthError(form, previousEstimate)) {
-      onError(
-        tokenEstimateError(form.authorTokenEstimate, previousEstimate) ??
-          "卡片简介或更新日志超出字数限制，请精简后再保存。",
-      );
-      return;
-    }
+    if (feedback.first) return feedback.locate();
     const session = getSessionGeneration();
     const generation = assetGeneration.current;
     const isCurrent = () => session === getSessionGeneration() && generation === assetGeneration.current;
@@ -121,13 +125,13 @@ export function useDraftMetadataActions({
       await refreshSafely(onRefresh, isCurrent, onError);
     } catch (reason) {
       if (isCurrent()) {
-        onError(formatUserError(reason));
-        if (uploadedCover) void onRefresh("silent").catch(() => undefined);
+        if (!feedback.reject(reason)) onError(formatUserError(reason));
+        if (uploadedCover) void onRefresh().catch(() => undefined);
       }
     } finally {
       if (session === getSessionGeneration()) setBusy(false);
     }
   }
 
-  return { save };
+  return { save, feedback };
 }

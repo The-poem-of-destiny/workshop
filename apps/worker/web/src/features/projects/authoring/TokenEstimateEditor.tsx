@@ -404,7 +404,7 @@ export function TokenEstimateEditor({
       )}
 
       {tokenError ? (
-        <span className="field-error" role="alert">
+        <span tabIndex={-1} data-metadata-error="" className="field-error" role="alert">
           {rejectedTotals
             ? `合并后最高上限 ${NUM_FMT.format(rejectedTotals.peak.max)} 低于常态上限 ${NUM_FMT.format(rejectedTotals.constant.max)}。${entrySearch.trim() ? "清除筛选可检查全部条目。" : ""}`
             : tokenError}

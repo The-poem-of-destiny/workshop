@@ -34,11 +34,13 @@ function shortProjectId(id: string): string {
 export function ProjectTargetPicker({
   idPrefix,
   projectId,
+  errorId,
   disabled,
   onSelect,
 }: {
   idPrefix: string;
   projectId: string;
+  errorId?: string;
   disabled: boolean;
   onSelect: (projectId: string) => void;
 }) {
@@ -199,6 +201,8 @@ export function ProjectTargetPicker({
             id={`${idPrefix}-project-search`}
             ref={searchInput}
             role="combobox"
+            aria-invalid={Boolean(errorId)}
+            aria-describedby={errorId}
             aria-autocomplete="list"
             aria-controls={showDropdown ? listId : undefined}
             aria-expanded={showDropdown}

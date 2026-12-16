@@ -1,7 +1,11 @@
 import { checkImageReplacement } from "./browser-author-cover.mjs";
 import { checkStaleVisibility, returnToPublicCatalogue, waitForPublicCard } from "./browser-publication.mjs";
 import { checkMixedTokenEstimate, mixedTokenWorldbook } from "./browser-token-estimates.mjs";
-import { checkMarkdownToolbarAndUndo, checkSubmissionTokenJump } from "./browser-workbench-ux.mjs";
+import {
+  checkMarkdownToolbarAndUndo,
+  checkSubmissionTokenJump,
+  checkUnfinishedDependencyLocate,
+} from "./browser-workbench-ux.mjs";
 import { acquisitionHeaders, assert, sleep, taxonomyTags, tokens } from "./harness.mjs";
 
 async function createClassifiedDraft(page) {
@@ -126,6 +130,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
       .getAttribute("aria-selected")) === "true",
     "newly created draft opens directly on the version and files tab",
   );
+  await checkUnfinishedDependencyLocate(editor, openEditorTab);
   await openEditorTab(editor, "作品资料");
   await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("玩法机制");
   const editIncluded = editor.getByRole("group", { name: "包含的其他类型（可选）", exact: true });
@@ -309,7 +314,7 @@ async function checkReviewRefreshRace(page, entry) {
   await page.reload({ waitUntil: "networkidle" });
   await page.route(path, (route) => route.fulfill(checking));
   await page.getByRole("button", { name: "我的项目", exact: true }).click();
-  const row = page.getByRole("button", { name: /E2E Pending/ });
+  const row = page.locator(".workspace-project-row").filter({ hasText: "E2E Pending" });
   await row.getByText("审核中", { exact: true }).click();
   const editor = page.getByRole("region", { name: "E2E Pending · 编辑项目", exact: true });
   await editor.waitFor();
@@ -972,7 +977,10 @@ export async function runStartPackCheck(ctx) {
 
     await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
     await editor.waitFor({ state: "hidden" });
-    const receipt = page.getByRole("button", { name: /E2E 开局骑士团/ }).filter({ hasText: "已通过" });
+    const receipt = page
+      .locator(".workspace-project-row")
+      .filter({ hasText: "E2E 开局骑士团" })
+      .filter({ hasText: "已通过" });
     await receipt.getByText("未公开", { exact: true }).waitFor();
     assert(!(await receipt.textContent())?.includes("草稿"), "approved private project is not an editable draft");
     assert(myStartEntry.project.visibility === "private", "approval must not opt the author into public display");

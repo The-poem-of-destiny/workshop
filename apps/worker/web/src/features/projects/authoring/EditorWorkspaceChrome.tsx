@@ -88,6 +88,8 @@ export function EditorTopBar({
   badges,
   statusTone,
   statusText,
+  hasError = false,
+  onLocateError,
   draftVersionLabel,
   activeTab,
   dirtyTabs,
@@ -113,6 +115,8 @@ export function EditorTopBar({
   badges?: ReactNode;
   statusTone: string;
   statusText: string;
+  hasError?: boolean;
+  onLocateError?: () => void;
   draftVersionLabel: string;
   activeTab: EditorTabId;
   dirtyTabs: ReadonlySet<EditorTabId>;
@@ -155,18 +159,33 @@ export function EditorTopBar({
               {badges}
               <span
                 role="status"
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.16] bg-[var(--surface-raised)] px-2.5 py-0.5 text-xs text-[var(--text)]"
+                className={clsx(
+                  "inline-flex max-w-[360px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs",
+                  hasError
+                    ? "border-[var(--danger)]/45 bg-[var(--danger)]/12 text-[var(--danger)]"
+                    : "border-white/[0.16] bg-[var(--surface-raised)] text-[var(--text)]",
+                )}
               >
                 <span
                   className={clsx(
                     "h-[7px] w-[7px] shrink-0 rounded-full",
                     statusTone,
-                    hasUnsavedDraftChanges && "shadow-[0_0_0_3px_rgba(230,186,101,0.22)]",
+                    hasUnsavedDraftChanges && !hasError && "shadow-[0_0_0_3px_rgba(230,186,101,0.22)]",
                   )}
                   aria-hidden="true"
                 />
-                <span>{statusText}</span>
+                <span className="truncate">{statusText}</span>
               </span>
+              {!readOnly && hasError && onLocateError ? (
+                <button
+                  type="button"
+                  disabled={anyBusy}
+                  onClick={onLocateError}
+                  className="inline-flex h-6 items-center rounded-full border border-[var(--danger)]/45 bg-[var(--danger)]/10 px-2.5 text-xs font-medium text-[var(--danger)] transition-colors hover:border-[var(--danger)] hover:bg-[var(--danger)]/20 disabled:opacity-50"
+                >
+                  去修改
+                </button>
+              ) : null}
             </div>
             <p className="m-0 mt-0.5 hidden text-xs text-[var(--muted)] sm:block">
               送审前的草稿修改不会影响已公开版本 · 当前草稿{" "}

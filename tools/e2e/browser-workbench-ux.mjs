@@ -74,3 +74,21 @@ export async function checkSubmissionTokenJump(page, editor, openTab, review) {
   await constantMax.fill("");
   await openTab(editor, "作品资料");
 }
+
+export async function checkUnfinishedDependencyLocate(editor, openTab) {
+  await openTab(editor, "进阶声明");
+  await editor.getByText("前置依赖、冲突与推荐搭配", { exact: true }).click();
+  await editor.getByRole("button", { name: "+ 添加前置依赖" }).click();
+  await editor
+    .getByRole("status")
+    .filter({ hasText: /前置依赖.*1/ })
+    .waitFor();
+  await editor.getByRole("button", { name: "去修改" }).click();
+  const missing = editor.getByRole("textbox", { name: "对象说明" });
+  const targetHandle = await missing.elementHandle();
+  assert(targetHandle !== null, "unfinished dependency textbox is rendered");
+  await missing
+    .page()
+    .waitForFunction((el) => el === document.activeElement && el.getAttribute("aria-invalid") === "true", targetHandle);
+  await editor.getByRole("button", { name: "移除依赖" }).click();
+}

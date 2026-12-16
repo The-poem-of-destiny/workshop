@@ -1,4 +1,3 @@
-import type { ExtractedVariableUsageSummary } from "@workshop/content";
 import type { AuthorTokenEstimateContract } from "@workshop/contracts";
 import type { WorldbookEntryTokenSummary, WorldbookTokenEstimate } from "@workshop/domain";
 import type { Dispatch, SetStateAction } from "react";
@@ -7,13 +6,17 @@ import type { ProjectForm, RequirementIssue, TokenEstimateIssue } from "../proje
 import { EDITOR_CARD_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
 import { focusRequirementField, RequirementsEditor } from "./RequirementsEditor";
 import { TokenEstimateEditor } from "./TokenEstimateEditor";
+import type { MetadataFeedback } from "./useMetadataFeedback";
 import { VariableUsageEditor } from "./VariableUsageEditor";
+import type { VariableDeclarationPreview } from "./variableDeclarationPreview";
 
 export function ProjectAdvancedTab({
   form,
+  feedback,
   setForm,
   disabled,
-  extractedVariables,
+  variablePreview,
+  onRetryVariables,
   previousEstimate,
   systemTokenEstimate,
   worldbookEntries,
@@ -25,9 +28,11 @@ export function ProjectAdvancedTab({
   onOpenFiles,
 }: {
   form: ProjectForm;
+  feedback: MetadataFeedback;
   setForm: Dispatch<SetStateAction<ProjectForm>>;
   disabled: boolean;
-  extractedVariables?: ExtractedVariableUsageSummary | null;
+  variablePreview: VariableDeclarationPreview | null;
+  onRetryVariables: () => void;
   previousEstimate?: AuthorTokenEstimateContract | null;
   systemTokenEstimate?: WorldbookTokenEstimate | null;
   worldbookEntries?: readonly WorldbookEntryTokenSummary[];
@@ -38,11 +43,13 @@ export function ProjectAdvancedTab({
   onRequirementFocusHandled?: (nonce: number) => void;
   onOpenFiles: () => void;
 }) {
-  const reqCount =
-    form.requirements.dependencies.length +
-    form.requirements.conflicts.length +
-    (form.requirements.recommended?.length ?? 0);
-  const hasRequirementsContent = reqCount > 0 || form.requirements.notes.trim().length > 0;
+  const reqCount = feedback.completed;
+  const hasRequirementsContent =
+    reqCount > 0 ||
+    form.requirements.dependencies.length > 0 ||
+    form.requirements.conflicts.length > 0 ||
+    (form.requirements.recommended?.length ?? 0) > 0 ||
+    form.requirements.notes.trim().length > 0;
   const [reqOpen, setReqOpen] = useState(hasRequirementsContent);
   const hadRequirements = useRef(hasRequirementsContent);
   const reqContainerRef = useRef<HTMLDivElement | null>(null);
@@ -102,6 +109,7 @@ export function ProjectAdvancedTab({
           ref={reqContainerRef}
           className="border-t border-[rgba(207,169,110,0.22)] bg-[var(--surface)]/85 px-5 pb-5 pt-4"
         >
+          {feedback.message("requirements")}
           <RequirementsEditor
             value={form.requirements}
             disabled={disabled}
@@ -110,26 +118,29 @@ export function ProjectAdvancedTab({
         </div>
       </details>
 
-      <section className={EDITOR_CARD_CLASS}>
+      <section id="editor-sec-variables" tabIndex={-1} className={EDITOR_CARD_CLASS}>
         <div className="flex flex-wrap items-center gap-2">
           <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">变量使用声明</h4>
           {form.variableUsage.entries.length > 0 ? (
             <span className="variable-badge">已声明 {form.variableUsage.entries.length} 条</span>
           ) : null}
-          {extractedVariables && extractedVariables.entries.length > 0 ? (
-            <span className="variable-badge variable-badge-custom">检测到 {extractedVariables.entries.length} 项</span>
+          {variablePreview?.status === "ready" && variablePreview.warnings.length > 0 ? (
+            <span className="variable-badge variable-badge-custom">待处理 {variablePreview.warnings.length} 项</span>
           ) : null}
         </div>
+        {feedback.message("variableUsage")}
         <VariableUsageEditor
           value={form.variableUsage}
           disabled={disabled}
-          extracted={extractedVariables}
+          preview={variablePreview}
+          onRetry={onRetryVariables}
           onChange={(variableUsage) => setForm((previous) => ({ ...previous, variableUsage }))}
         />
       </section>
 
       <section className={EDITOR_CARD_CLASS}>
         <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">Token 占用标注（选填）</h4>
+        {feedback.message("authorTokenEstimate")}
         {worldbookPending ? (
           <div className="flex flex-col gap-3">
             <p className="m-0 text-xs text-[var(--muted)]" role="status">

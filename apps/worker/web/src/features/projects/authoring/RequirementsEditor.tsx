@@ -4,7 +4,7 @@ import { Input } from "../../../components/ui/input";
 import { Select } from "../../../components/ui/select";
 import { Textarea } from "../../../components/ui/textarea";
 import { newId } from "../../../lib/newId";
-import type { RequirementIssue } from "../projectMetadata";
+import { missingTargetHint, type RequirementIssue } from "../projectMetadata";
 import { ProjectTargetPicker } from "./ProjectTargetPicker";
 
 const REQUIREMENT_GROUP_LABELS = { dependencies: "依赖", conflicts: "冲突", recommended: "推荐" } as const;
@@ -34,6 +34,8 @@ function TargetEditor({
   onChange: (value: Target) => void;
 }) {
   const controlId = useId();
+  const missing = missingTargetHint(value);
+  const errorId = missing ? `${controlId}-error` : undefined;
   return (
     <>
       <label htmlFor={`${controlId}-kind`} className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]">
@@ -68,6 +70,7 @@ function TargetEditor({
         <>
           <ProjectTargetPicker
             idPrefix={controlId}
+            errorId={errorId}
             projectId={value.projectId}
             disabled={disabled}
             onSelect={(projectId) => onChange({ ...value, projectId })}
@@ -114,6 +117,8 @@ function TargetEditor({
             <span>原卡条目名称 / 关键词</span>
             <Input
               id={`${controlId}-key`}
+              aria-invalid={Boolean(missing)}
+              aria-describedby={errorId}
               disabled={disabled}
               placeholder="例如：世界书里的「角色设定」或正则名称"
               value={value.key || value.name || ""}
@@ -124,9 +129,11 @@ function TargetEditor({
         </div>
       ) : (
         <label htmlFor={`${controlId}-text`} className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]">
-          <span>依赖 / 冲突对象说明</span>
+          <span>对象说明</span>
           <Textarea
             id={`${controlId}-text`}
+            aria-invalid={Boolean(missing)}
+            aria-describedby={errorId}
             disabled={disabled}
             placeholder="例如：需要搭配某款美化主题或特定前置设定"
             value={value.text}
@@ -135,6 +142,11 @@ function TargetEditor({
           />
         </label>
       )}
+      {missing ? (
+        <span className="field-error" id={errorId}>
+          {missing}，或移除此条。
+        </span>
+      ) : null}
     </>
   );
 }
