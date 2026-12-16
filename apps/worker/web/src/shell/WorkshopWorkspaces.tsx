@@ -84,6 +84,7 @@ export function WorkshopWorkspaces({
   embedded,
   scanning,
   converting,
+  conversionReceipt,
   convertLegacy,
   installing,
   inspectInstall,
@@ -121,6 +122,7 @@ export function WorkshopWorkspaces({
   embedded: boolean;
   scanning: ReturnType<typeof useHostConnection>["scanning"];
   converting: boolean;
+  conversionReceipt: ReturnType<typeof useHostConnection>["conversionReceipt"];
   convertLegacy: (worldbooks: string[]) => Promise<void>;
   installing: ReturnType<typeof useHostConnection>["installing"];
   inspectInstall: () => void;
@@ -155,6 +157,8 @@ export function WorkshopWorkspaces({
   ) : view === "create" && me ? (
     <DeferredView key="create" title="新建项目">
       <CreateProject
+        key={me.id}
+        authorId={me.id}
         canAuthor={canAuthor}
         communityInviteUrl={communityInviteUrl}
         onDirtyChange={onDirtyChange}
@@ -263,6 +267,7 @@ export function WorkshopWorkspaces({
       loading={installedLoading || installedPending || (embedded && context === null)}
       scanning={scanning}
       converting={converting}
+      conversionReceipt={conversionReceipt}
       onConvertLegacy={convertLegacy}
       mutating={installing}
       onScan={rescanInstalls}

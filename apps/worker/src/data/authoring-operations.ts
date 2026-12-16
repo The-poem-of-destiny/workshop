@@ -64,12 +64,14 @@ export async function authorCreateProject(
   env: DataEnv,
   authorization: string | undefined,
   input: Parameters<typeof createProject>[2],
+  key?: string,
 ) {
   const auth = await requireAuthorWriteSession(env, authorization);
   if (auth.kind !== "ok") return auth;
   const rejected = input.authorTokenEstimate && rejectNewInvalidTokenEstimate(input.authorTokenEstimate);
   if (rejected) return rejected;
-  return { kind: "ok" as const, data: await createProject(env.DB, auth.session, input) };
+  const data = await createProject(env.DB, auth.session, input, key);
+  return data ? { kind: "ok" as const, data } : { kind: "intent_conflict" as const };
 }
 
 export async function authorGetDraft(env: DataEnv, authorization: string | undefined, id: string) {
