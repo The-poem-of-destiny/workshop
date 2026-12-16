@@ -1,12 +1,11 @@
 import { checkImageReplacement } from "./browser-author-cover.mjs";
-import { checkStaleVisibility, returnToPublicCatalogue, waitForPublicCard } from "./browser-publication.mjs";
 import { checkMixedTokenEstimate, mixedTokenWorldbook } from "./browser-token-estimates.mjs";
 import {
   checkMarkdownToolbarAndUndo,
   checkSubmissionTokenJump,
   checkUnfinishedDependencyLocate,
 } from "./browser-workbench-ux.mjs";
-import { acquisitionHeaders, assert, sleep, taxonomyTags, tokens } from "./harness.mjs";
+import { assert, sleep, taxonomyTags, tokens } from "./harness.mjs";
 
 async function createClassifiedDraft(page) {
   await page.getByRole("button", { name: "我的项目", exact: true }).click();
@@ -145,7 +144,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
       (response) =>
         new URL(response.url()).pathname === `/api/v1/projects/${projectId}` && response.request().method() === "PATCH",
     ),
-    editor.getByRole("button", { name: "保存草稿资料", exact: true }).click(),
+    editor.getByRole("button", { name: "保存草稿", exact: true }).click(),
   ]);
   assert(saved.ok(), `browser taxonomy save ${saved.status()}: ${await saved.text()}`);
   const patch = saved.request().postDataJSON();
@@ -161,7 +160,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   );
   await page.waitForFunction(() =>
     [...document.querySelectorAll("button")].some(
-      (button) => button.textContent?.trim() === "保存草稿资料" && !button.disabled,
+      (button) => button.textContent?.trim() === "保存草稿" && !button.disabled,
     ),
   );
   await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
@@ -202,12 +201,16 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
     buffer: Buffer.from(JSON.stringify(mixedTokenWorldbook)),
   });
   await editor
+    .getByRole("region", { name: "世界书" })
+    .getByRole("button", { name: /^查看明细/ })
+    .click();
+  await editor
     .getByText("[工坊][DLC][玩法机制][E2E Taxonomy Draft]测试世界书条目")
     .first()
     .waitFor({ state: "visible" });
   const [uploadWbRes] = await Promise.all([
     page.waitForResponse((res) => res.url().endsWith("/files/worldbook") && res.request().method() === "PUT"),
-    editor.getByRole("button", { name: "上传所选世界书", exact: true }).click(),
+    editor.getByRole("button", { name: "保存世界书", exact: true }).click(),
   ]);
   assert(uploadWbRes.ok(), `e2e worldbook upload ${uploadWbRes.status()}`);
   await editor
@@ -226,7 +229,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
     page.waitForResponse(
       (res) => new URL(res.url()).pathname === `/api/v1/projects/${projectId}` && res.request().method() === "PATCH",
     ),
-    editor.getByRole("button", { name: "保存草稿资料", exact: true }).click(),
+    editor.getByRole("button", { name: "保存草稿", exact: true }).click(),
   ]);
   assert(
     syncSaveRes.request().postDataJSON().coverZoom === savedZoom,
@@ -245,7 +248,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
     page.waitForResponse(
       (res) => new URL(res.url()).pathname === `/api/v1/projects/${projectId}` && res.request().method() === "PATCH",
     ),
-    editor.getByRole("button", { name: "保存草稿资料", exact: true }).click(),
+    editor.getByRole("button", { name: "保存草稿", exact: true }).click(),
   ]);
   assert(restoreSaveRes.ok(), `e2e worldbook restore save ${restoreSaveRes.status()}`);
   editor = page.getByRole("region", { name: "E2E Taxonomy Draft · 编辑项目", exact: true });
@@ -268,7 +271,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   await openEditorTab(editor, "版本更新与文件");
   const buffer = Buffer.from(JSON.stringify({ entries: [{ uid: 1, comment: "替换条目", content: "另一段正文" }] }));
   await editor.locator("#worldbook-file").setInputFiles({ name: "other.json", mimeType: "application/json", buffer });
-  const cancel = editor.getByRole("button", { name: "清除 other.json" });
+  const cancel = editor.getByRole("button", { name: "撤销 other.json" });
   await cancel.waitFor();
   await openEditorTab(editor, "进阶声明");
   assert(
@@ -388,7 +391,7 @@ export async function runAuthorReviseRejectedCheck(ctx, state) {
           mimeType: "application/json",
           buffer: Buffer.from(JSON.stringify({ entries: [{ uid: 2, key: ["revised"], content: "revised pending" }] })),
         })
-        .then(() => page.getByRole("button", { name: "上传所选世界书", exact: true }).click()),
+        .then(() => page.getByRole("button", { name: "保存世界书", exact: true }).click()),
     ]);
     assert(uploadResponse.ok(), `revision upload ${uploadResponse.status()}: ${await uploadResponse.text()}`);
     await fileInputReady();
@@ -438,7 +441,7 @@ async function checkPendingMembership(page, collectionId, deletedId, api) {
   await editor.getByRole("textbox", { name: /卡片简介/ }).fill("资料与合集分开保存");
   const [refreshed] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith("/me/projects")),
-    editor.getByRole("button", { name: "保存草稿资料", exact: true }).click(),
+    editor.getByRole("button", { name: "保存草稿", exact: true }).click(),
   ]);
   const saved = (await refreshed.json()).items.find((item) => item.project.title === "E2E Taxonomy Draft");
   assert(saved.project.summary === "资料与合集分开保存", "metadata persisted");
@@ -464,7 +467,7 @@ async function checkPendingMembership(page, collectionId, deletedId, api) {
   assert(updated.ok(), "membership can be saved separately");
   const submitted = updated.request().postDataJSON().collectionIds;
   assert(submitted.includes(collectionId) && !submitted.includes(deletedId), "only viable choices submitted");
-  await editor.getByRole("button", { name: "保存草稿资料", disabled: false }).waitFor();
+  await editor.getByRole("button", { name: "保存草稿", disabled: false }).waitFor();
   await back.click();
   await editor.waitFor({ state: "hidden" });
 }
@@ -763,14 +766,20 @@ async function checkWithdrawalWithExistingDraft(page, editor) {
   await editor.locator(".submission-item").first().getByText("已撤回", { exact: true }).waitFor();
   await openEditorTab(editor, "作品资料");
   assert((await summary.inputValue()) === "下一版未保存的简介", "existing draft edits survive withdrawal");
-  await button("保存草稿资料").click();
-  await openEditorTab(editor, "版本更新与文件");
-  const [replacement] = await Promise.all([
+  const [savedSummary, replacement] = await Promise.all([
+    page.waitForResponse(
+      (r) => /\/api\/v1\/projects\/[^/]+$/.test(new URL(r.url()).pathname) && r.request().method() === "PATCH",
+    ),
     page.waitForResponse((r) => r.url().endsWith("/files/worldbook") && r.request().method() === "PUT"),
-    button("上传所选世界书").click(),
+    button("保存草稿").click(),
   ]);
-  assert(replacement.ok(), "the pending file can still be uploaded without reselecting it");
+  assert(savedSummary.ok() && replacement.ok(), "saving draft persists both metadata and pending files");
+  assert(
+    savedSummary.request().postDataJSON().summary === "下一版未保存的简介",
+    "saving draft sends the modified summary together with pending files",
+  );
   assert(replacement.url().endsWith(`/versions/${versionId}/files/worldbook`), "upload targets the existing draft");
+  await openEditorTab(editor, "版本更新与文件");
   const inventory = editor.getByRole("region", { name: "当前版本已保存条目" });
   await inventory.getByRole("button", { name: /草稿条目/ }).click();
   await button("确认删除条目").click();
@@ -868,177 +877,6 @@ export async function runWithdrawAndDeleteCheck(ctx) {
       (await page.locator(".workspace-project-row").filter({ hasText: "E2E Taxonomy Draft" }).count()) === 0,
       "deleted project removed from author workspace",
     );
-    await context.close();
-  });
-}
-
-export async function runStartPackCheck(ctx) {
-  const { base, browser, observePage, api, check } = ctx;
-
-  await check("browser authors, previews, auto-publishes, and acquires a start-pack 开局设定 project", async () => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.author);
-    const page = await context.newPage();
-    await observePage(page);
-    await page.goto(`${base}/`, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: "我的项目", exact: true }).click();
-    await page.locator(".workspace-projects").getByRole("button", { name: "新建项目", exact: true }).click();
-    const create = page.getByRole("region", { name: "新建项目", exact: true });
-    await create.waitFor({ state: "visible" });
-    await create.getByRole("textbox", { name: "标题", exact: true }).fill("E2E 开局骑士团");
-    await create.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("开局设定");
-    const startTagGroup = create
-      .locator(".tag-group")
-      .filter({ has: page.locator("summary", { hasText: /^开局要素/ }) });
-    await startTagGroup.locator("summary").click();
-    await startTagGroup.getByRole("button", { name: "开局剧本", exact: true }).click();
-    await startTagGroup.getByRole("button", { name: "初始装备与道具", exact: true }).click();
-    const [createRes] = await Promise.all([
-      page.waitForResponse(
-        (res) => new URL(res.url()).pathname === "/api/v1/projects" && res.request().method() === "POST",
-      ),
-      create.getByRole("button", { name: "创建草稿", exact: true }).click(),
-    ]);
-    assert(createRes.status() === 201, `start project create ${createRes.status()}`);
-    const createdStart = await createRes.json();
-    const startProjId = createdStart.project.id;
-
-    const editor = page.getByRole("region", { name: "E2E 开局骑士团 · 编辑项目", exact: true });
-    await editor.waitFor({ state: "visible" });
-    await openEditorTab(editor, "版本更新与文件");
-
-    const rawStartJson = JSON.stringify({
-      format: "destiny-start-content",
-      schemaVersion: 1,
-      id: "raw-author-pack",
-      name: "边境骑士团",
-      officialContentVersion: "1.0.0",
-      contents: [
-        {
-          id: "eq-1",
-          category: "武装",
-          content: {
-            source: "inline",
-            kind: "equipment",
-            data: {
-              name: "制式长剑",
-              type: "单手剑",
-              tag: ["金属"],
-              rarity: "uncommon",
-              effect: { 锋利: "造成稳定挥砍伤害" },
-              description: "边境巡逻队标配长剑。",
-              position: "主手",
-            },
-          },
-        },
-      ],
-      openings: [
-        {
-          id: "op-1",
-          name: "雪夜哨站",
-          text: { value: "寒风掠过北境哨站。", mode: "required" },
-          character: { race: { value: "人类", mode: "recommended" } },
-          selections: [],
-        },
-      ],
-    });
-
-    await editor.locator("#start-file").setInputFiles({
-      name: "start-pack.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(rawStartJson, "utf8"),
-    });
-
-    await editor.getByText("[工坊] 边境骑士团 · 开局：雪夜哨站").waitFor({ state: "visible" });
-    await editor.getByText("[工坊] 边境骑士团 · 装备：制式长剑").waitFor({ state: "visible" });
-
-    const [uploadStartRes] = await Promise.all([
-      page.waitForResponse((res) => res.url().endsWith("/files/start") && res.request().method() === "PUT"),
-      editor.getByRole("button", { name: "上传所选开局设定", exact: true }).click(),
-    ]);
-    assert(uploadStartRes.status() === 200, `start upload ${uploadStartRes.status()}`);
-    await editor.getByText("已上传到当前版本。").waitFor({ state: "visible" });
-
-    await editor.getByRole("button", { name: "核对送审", exact: true }).click();
-    const [submitStartRes] = await Promise.all([
-      page.waitForResponse((res) => res.url().endsWith("/submit") && res.request().method() === "POST"),
-      page.waitForResponse((res) => res.url().includes("/api/v1/me/projects") && res.request().method() === "GET"),
-      page.getByRole("button", { name: "提交审核", exact: true }).click(),
-    ]);
-    assert(submitStartRes.status() === 201, `start submit ${submitStartRes.status()}`);
-
-    let myStartEntry;
-    for (let attempt = 0; attempt < 60; attempt += 1) {
-      const mineRes = await api("/api/v1/me/projects", {}, tokens.author);
-      myStartEntry = JSON.parse(mineRes.body).items.find((i) => i.project.id === startProjId);
-      if (myStartEntry?.project?.publishedVersionId) break;
-      await sleep(250);
-    }
-    assert(Boolean(myStartEntry?.project?.publishedVersionId), "start-pack project auto-published");
-
-    await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
-    await editor.waitFor({ state: "hidden" });
-    const receipt = page
-      .locator(".workspace-project-row")
-      .filter({ hasText: "E2E 开局骑士团" })
-      .filter({ hasText: "已通过" });
-    await receipt.getByText("未公开", { exact: true }).waitFor();
-    assert(!(await receipt.textContent())?.includes("草稿"), "approved private project is not an editable draft");
-    assert(myStartEntry.project.visibility === "private", "approval must not opt the author into public display");
-
-    await receipt.click();
-    const publish = editor.getByRole("status").getByRole("button", { name: "公开展示", exact: true });
-    await publish.click();
-    await page.getByRole("button", { name: "取消", exact: true }).click();
-    const mine = await api("/api/v1/me/projects", {}, tokens.author);
-    const cancelled = JSON.parse(mine.body).items.find((item) => item.project.id === startProjId);
-    assert(cancelled?.project.visibility === "private", "cancelling publication keeps the approved project private");
-    await publish.click();
-    const [visRes] = await Promise.all([
-      page.waitForResponse(
-        (res) => res.url().endsWith(`/projects/${startProjId}/visibility`) && res.request().method() === "PATCH",
-      ),
-      page.getByRole("button", { name: "确认公开", exact: true }).click(),
-    ]);
-    assert(visRes.status() === 200, `start visibility ${visRes.status()}`);
-    await editor.getByRole("button", { name: "预览公开页", exact: true }).waitFor();
-    assert(!(await publish.count()), "the public version does not offer publication again");
-    await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
-    await editor.waitFor({ state: "hidden" });
-
-    // Test same-tab revalidation, not cache invalidation: first check the public endpoint can see the write.
-    await waitForPublicCard(api, "", startProjId, true);
-    await returnToPublicCatalogue(page);
-    const startCard = page.locator(".card").filter({ hasText: "E2E 开局骑士团" });
-    await startCard.waitFor({ state: "visible" });
-    assert((await startCard.textContent()).includes("开局 2"), "card displays 开局 2 count");
-    await startCard.getByRole("button", { name: "E2E 开局骑士团", exact: true }).click();
-    const detailDialog = page.locator(".detail");
-    await detailDialog.waitFor({ state: "visible" });
-    await detailDialog.getByRole("button", { name: "打开内容预览窗口", exact: true }).click();
-    const startPreviewModal = page.locator(".preview-modal");
-    await startPreviewModal.waitFor({ state: "visible" });
-    await startPreviewModal.getByText("[工坊] 边境骑士团 · 开局：雪夜哨站").first().waitFor({ state: "visible" });
-    await startPreviewModal.getByRole("button", { name: /行为配置/ }).click();
-    assert(
-      (await startPreviewModal.locator(".reader-behavior").textContent()).includes("[工坊] 边境骑士团"),
-      "player preview behavior displays [工坊] pack name",
-    );
-
-    const dlRes = await api(
-      `/api/v1/projects/${startProjId}/acquisitions`,
-      { method: "POST", headers: acquisitionHeaders() },
-      tokens.member,
-    );
-    assert(dlRes.response.status === 201, `start acquisition issue ${dlRes.response.status}`);
-    const startUrl = JSON.parse(dlRes.body).downloads.find((f) => f.kind === "start")?.url;
-    assert(Boolean(startUrl), "acquisitions includes start file");
-    const downloadedPack = JSON.parse((await api(startUrl, {}, tokens.member)).body);
-    assert(
-      downloadedPack.id === `cw:${startProjId}` && downloadedPack.name === "[工坊] 边境骑士团",
-      "downloaded start pack has normalized cw:<projectId> and [工坊] name",
-    );
-    await checkStaleVisibility({ page, editor, api, base, id: startProjId });
     await context.close();
   });
 }

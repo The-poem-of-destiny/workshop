@@ -36,6 +36,7 @@ export function ProjectReleaseTab({
   onPickStart,
   onRemoveWorldbook,
   onRemoveRegex,
+  onClearAllRegex,
   onRemoveStart,
   onUploadWorldbook,
   onUploadRegex,
@@ -69,6 +70,7 @@ export function ProjectReleaseTab({
   onPickStart: ReturnType<typeof useDraftAssetSelection>["pickStart"];
   onRemoveWorldbook: () => void;
   onRemoveRegex: (index: number) => void;
+  onClearAllRegex: () => void;
   onRemoveStart: () => void;
   onUploadWorldbook: () => void;
   onUploadRegex: () => void;
@@ -173,6 +175,7 @@ export function ProjectReleaseTab({
         onPickStart={onPickStart}
         onRemoveWorldbook={onRemoveWorldbook}
         onRemoveRegex={onRemoveRegex}
+        onClearAllRegex={onClearAllRegex}
         onRemoveStart={onRemoveStart}
         onUploadWorldbook={onUploadWorldbook}
         onUploadRegex={onUploadRegex}

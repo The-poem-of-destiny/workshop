@@ -77,7 +77,7 @@ export async function runWorldbookEstimateReceiptCheck({ api, base, browser, che
       await summary.fill("这里只修改简介");
       const [saved] = await Promise.all([
         page.waitForResponse((res) => new URL(res.url()).pathname === project && res.request().method() === "PATCH"),
-        editor.getByRole("button", { name: "保存草稿资料", exact: true }).click(),
+        editor.getByRole("button", { name: "保存草稿", exact: true }).click(),
       ]);
       assert(saved.ok(), "summary can be saved after the deletion receipt");
       deepStrictEqual(writes, ["DELETE", "PATCH"], "a failed refresh must not trigger another write");

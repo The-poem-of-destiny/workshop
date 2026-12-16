@@ -52,6 +52,7 @@ function runRegexBatchPick(options: {
   files: FileList;
   frozen: boolean;
   assetGeneration: MutableRefObject<number>;
+  regexClearCounter: MutableRefObject<number>;
   selectionVersion: MutableRefObject<number>;
   regexAssetsRef: MutableRefObject<RegexAsset[]>;
   regexParseChain: MutableRefObject<Promise<void>>;
@@ -65,13 +66,14 @@ function runRegexBatchPick(options: {
   const incoming = Array.from(options.files);
   if (incoming.length === 0 || options.frozen) return;
   const generation = options.assetGeneration.current;
+  const clearEpoch = options.regexClearCounter.current;
   options.setParsingAssets((value) => value + 1);
   options.setRegexError(null);
   options.setSubmitNotice(null);
   options.regexParseChain.current = options.regexParseChain.current
     .then(async () => {
       const results = await Promise.all(incoming.map((file) => loadRegexAsset(file)));
-      if (generation !== options.assetGeneration.current) return;
+      if (generation !== options.assetGeneration.current || clearEpoch !== options.regexClearCounter.current) return;
       const errors = results.flatMap((result) => (result.ok ? [] : [result.error]));
       const loaded = results.flatMap((result) => (result.ok ? [result.value] : []));
       if (errors.length > 0) options.setRegexError(errors.join(" "));
@@ -129,6 +131,7 @@ export function useDraftAssetSelection(
   const [submitNotice, setSubmitNotice] = useState<string | null>(null);
   const [parsingAssets, setParsingAssets] = useState(0);
   const assetGeneration = useRef(0);
+  const regexClearCounter = useRef(0);
   const selectionVersion = useRef(0);
   const regexAssetsRef = useRef<RegexAsset[]>([]);
   const regexParseChain = useRef<Promise<void>>(Promise.resolve());
@@ -155,6 +158,7 @@ export function useDraftAssetSelection(
       files,
       frozen: workingVersionFrozen,
       assetGeneration,
+      regexClearCounter,
       selectionVersion,
       regexAssetsRef,
       regexParseChain,
@@ -191,6 +195,15 @@ export function useDraftAssetSelection(
     const next = regexAssetsRef.current.filter((_, position) => position !== index);
     regexAssetsRef.current = next;
     setRegexAssets(next);
+    setRegexUploaded(false);
+    setSubmitNotice(null);
+    selectionVersion.current += 1;
+  };
+  const clearAllRegex = (): void => {
+    regexClearCounter.current += 1;
+    regexAssetsRef.current = [];
+    setRegexAssets([]);
+    setRegexError(null);
     setRegexUploaded(false);
     setSubmitNotice(null);
     selectionVersion.current += 1;
@@ -247,6 +260,7 @@ export function useDraftAssetSelection(
     pickStart,
     removeWorldbook,
     removeRegex,
+    clearAllRegex,
     removeStart,
   };
 }

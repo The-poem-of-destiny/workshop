@@ -4,6 +4,15 @@ import { type AuthorProject, type AuthorSubmission, api, formatUserError, getSes
 import { metadataPayload, type ProjectForm } from "../projectMetadata";
 import type { LocalCheck } from "./checker";
 import {
+  AmbiguousDraftUploadError,
+  type DraftFlushOptions,
+  enterAmbiguousUploadRecovery,
+  flushPendingDraftAssets,
+  hasPendingDraftChanges,
+  hasRemainingDraftFilesAfter,
+  skipAfterKind,
+} from "./draftFlush";
+import {
   type DraftCommand,
   type EditorRefresh,
   noteWrite,
@@ -157,7 +166,7 @@ function runDraftWrite(
         onError(formatUserError(reason));
         if (writeOpts?.flushedBeforeSubmit) {
           void onRefresh().catch(() => {
-            noteWrite(id, before);
+            noteWrite(id, Math.max(0, before - 1));
           });
         }
       } else {
@@ -213,10 +222,13 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
 
   async function uploadWorldbook(): Promise<void> {
     if (!assets.worldbook || !workingVersionId || busy || workingVersionFrozen) return;
-    if (worldbookEstimateDirty && !window.confirm("上传后将以已保存的估算和新文件为准。确定放弃未保存的估算？")) {
+    if (
+      worldbookEstimateDirty &&
+      !window.confirm("保存新世界书后将以已保存的估算和新文件为准。确定放弃未保存的估算？")
+    ) {
       return;
     }
-    await runDraftWrite(options, { kind: "worldbook", file: assets.worldbook.file }, "世界书已上传到当前草稿版本。");
+    await runDraftWrite(options, { kind: "worldbook", file: assets.worldbook.file }, "世界书已保存到当前草稿版本。");
   }
 
   async function uploadRegex(): Promise<void> {
@@ -226,7 +238,7 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
     await runDraftWrite(
       options,
       { kind: "regex", file },
-      selected.length > 1 ? `已合并 ${selected.length} 个正则文件并上传。` : "正则已上传到当前草稿版本。",
+      selected.length > 1 ? `已合并 ${selected.length} 个正则文件并保存到当前草稿版本。` : "正则已保存到当前草稿版本。",
     );
   }
 
@@ -235,7 +247,7 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
     await runDraftWrite(
       options,
       { kind: "start", file: assets.startAsset.file },
-      "开局设定包已标准化并上传到当前草稿版本。",
+      "开局设定包已标准化并保存到当前草稿版本。",
     );
   }
 
@@ -273,168 +285,91 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
   return { pendingUpload, deleteSavedEntry, uploadWorldbook, uploadRegex, uploadStart, uploadCover };
 }
 
-async function flushPendingDraftAssets(
+async function flushAndSubmit(
   options: DraftSubmissionOptions,
   workingVersionId: string,
-  initialRowVersion: number,
-  selectionVer: number,
-  isCurrent: () => boolean,
-  progress: { mutated: boolean; rowVersion: number },
-): Promise<number | null> {
-  const {
-    entry,
-    form,
-    savedEstimateForm,
-    metadataDirty,
-    worldbookEstimateDirty,
-    cover,
-    assets,
-    uploadCoverFile,
-    onCoverUploaded,
-    setRowVersion,
-    setSavedForm,
-    onWorldbookEstimate,
-  } = options;
-  let currentRowVersion = initialRowVersion;
-  let effectiveForm = form;
-
-  if (cover.pending) {
-    const pending = cover.pending;
-    const coverResult = await uploadCoverFile(
-      entry.project.id,
-      workingVersionId,
-      currentRowVersion,
-      pending.file,
-      cover.crop,
-    );
-    progress.mutated = true;
-    if (!isCurrent() || !cover.isCurrent()) return null;
-    currentRowVersion = Math.max(currentRowVersion, coverResult.rowVersion);
-    progress.rowVersion = currentRowVersion;
-    setRowVersion(currentRowVersion);
-    if (!coverResult.coverCrop) throw new Error("封面构图未返回，请重试。");
-    onCoverUploaded(pending.file, coverResult.r2Key, coverResult.coverCrop);
-    cover.clear();
-    effectiveForm = {
-      ...form,
-      coverPositionX: String(coverResult.coverCrop.coverPositionX),
-      coverPositionY: String(coverResult.coverCrop.coverPositionY),
-      coverZoom: String(coverResult.coverCrop.coverZoom),
-    };
-  }
-
-  if (metadataDirty) {
-    const patchForm =
-      assets.worldbook && !assets.worldbookUploaded && worldbookEstimateDirty
-        ? { ...effectiveForm, authorTokenEstimate: savedEstimateForm }
-        : effectiveForm;
-    const patchResult = await api.patchProject(entry.project.id, currentRowVersion, metadataPayload(patchForm));
-    progress.mutated = true;
-    if (!isCurrent()) return null;
-    currentRowVersion = patchResult.rowVersion;
-    progress.rowVersion = currentRowVersion;
-    setRowVersion(currentRowVersion);
-    setSavedForm(JSON.stringify(patchForm));
-  }
-
-  if (assets.worldbook && !assets.worldbookUploaded) {
-    const wbResult = await api.uploadFile(
-      entry.project.id,
-      workingVersionId,
-      currentRowVersion,
-      "worldbook",
-      assets.worldbook.file,
-    );
-    progress.mutated = true;
-    if (!isCurrent()) return null;
-    currentRowVersion = wbResult.rowVersion;
-    progress.rowVersion = currentRowVersion;
-    setRowVersion(currentRowVersion);
-    if (selectionVer === assets.selectionVersion.current) {
-      assets.setWorldbookUploaded(true);
-      if (wbResult.authorTokenEstimate !== undefined) onWorldbookEstimate(wbResult.authorTokenEstimate);
-    }
-  }
-
-  if (assets.regexAssets.length > 0 && !assets.regexUploaded) {
-    const merged = mergedRegexUpload(assets.regexAssets);
-    if (merged) {
-      const rxResult = await api.uploadFile(entry.project.id, workingVersionId, currentRowVersion, "regex", merged);
-      progress.mutated = true;
-      if (!isCurrent()) return null;
-      currentRowVersion = rxResult.rowVersion;
-      progress.rowVersion = currentRowVersion;
-      setRowVersion(currentRowVersion);
-      if (selectionVer === assets.selectionVersion.current) assets.setRegexUploaded(true);
-    }
-  }
-
-  if (assets.startAsset && !assets.startUploaded) {
-    const startResult = await api.uploadFile(
-      entry.project.id,
-      workingVersionId,
-      currentRowVersion,
-      "start",
-      assets.startAsset.file,
-    );
-    progress.mutated = true;
-    if (!isCurrent()) return null;
-    currentRowVersion = startResult.rowVersion;
-    progress.rowVersion = currentRowVersion;
-    setRowVersion(currentRowVersion);
-    if (selectionVer === assets.selectionVersion.current) assets.setStartUploaded(true);
-  }
-
-  return currentRowVersion;
-}
-
-function hasPendingSubmissionFlush(options: DraftSubmissionOptions): boolean {
-  const { cover, metadataDirty, assets } = options;
-  return (
-    Boolean(cover.pending) ||
-    metadataDirty ||
-    Boolean(assets.worldbook && !assets.worldbookUploaded) ||
-    Boolean(assets.regexAssets.length > 0 && !assets.regexUploaded) ||
-    Boolean(assets.startAsset && !assets.startUploaded)
-  );
-}
-
-async function flushBeforeSubmit(options: DraftSubmissionOptions, workingVersionId: string): Promise<number | null> {
-  const { entry, assets, rowVersion, setBusy, onRefresh, onError } = options;
+  submitCommand: DraftCommand,
+): Promise<void> {
+  const { entry, assets, rowVersion, setBusy, setRowVersion, setRecovery, onWorldbookEstimate, onRefresh, onError } =
+    options;
   const session = getSessionGeneration();
   const generation = assets.assetGeneration.current;
   const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
   const selectionVer = assets.selectionVersion.current;
-  const progress = { mutated: false, rowVersion };
-  setBusy(true);
-  let flushed = false;
-  try {
-    const nextRowVersion = await flushPendingDraftAssets(
-      options,
-      workingVersionId,
-      rowVersion,
-      selectionVer,
-      isCurrent,
-      progress,
-    );
-    if (nextRowVersion === null || !isCurrent()) return null;
-    flushed = true;
-    return nextRowVersion;
-  } catch (reason) {
-    if (isCurrent()) {
+
+  async function runFlushAndSubmit(startRowVersion: number, flushOptions?: DraftFlushOptions): Promise<boolean> {
+    const progress = { mutated: false, rowVersion: startRowVersion };
+    try {
+      const result = await flushPendingDraftAssets(
+        options,
+        workingVersionId,
+        startRowVersion,
+        selectionVer,
+        isCurrent,
+        progress,
+        flushOptions,
+      );
+      if (result === null || !isCurrent()) return false;
+      await runDraftWrite(options, submitCommand, "已提交审核。", {
+        before: result.rowVersion,
+        skipBusyCheck: true,
+        flushedBeforeSubmit: true,
+      });
+      return true;
+    } catch (reason) {
+      if (!isCurrent()) return false;
+      if (reason instanceof AmbiguousDraftUploadError) {
+        enterAmbiguousUploadRecovery({
+          err: reason,
+          entry,
+          workingVersionId,
+          selectionVer,
+          session,
+          isCurrent,
+          assets,
+          setBusy,
+          setRowVersion,
+          setRecovery,
+          onWorldbookEstimate,
+          onRefresh,
+          onError,
+          onConfirmedContinue: async (nextRowVersion, _confirmed, nextSavedForm) => {
+            if (!hasRemainingDraftFilesAfter(assets, reason.kind)) {
+              await runDraftWrite(options, submitCommand, "已提交审核。", {
+                before: nextRowVersion,
+                skipBusyCheck: true,
+                flushedBeforeSubmit: true,
+              });
+              return;
+            }
+            await runFlushAndSubmit(nextRowVersion, {
+              ...skipAfterKind(reason.kind),
+              savedOverride: nextSavedForm,
+              coverUrlOverride: reason.coverUrl,
+            });
+          },
+        });
+        return false;
+      }
       if (!options.metadataFeedback.reject(reason)) onError(formatUserError(reason));
       if (outcomeUnknown(reason)) {
         noteWrite(entry.project.id, progress.rowVersion);
         void onRefresh().catch(() => undefined);
       } else if (progress.mutated) {
         void onRefresh().catch(() => {
-          noteWrite(entry.project.id, progress.rowVersion);
+          noteWrite(entry.project.id, Math.max(0, progress.rowVersion - 1));
         });
       }
+      return false;
     }
-    return null;
+  }
+
+  setBusy(true);
+  let submitted = false;
+  try {
+    submitted = await runFlushAndSubmit(rowVersion);
   } finally {
-    if (!flushed && session === getSessionGeneration()) setBusy(false);
+    if (!submitted && session === getSessionGeneration()) setBusy(false);
   }
 }
 
@@ -508,27 +443,29 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
       assets.worldbook &&
       !assets.worldbookUploaded &&
       worldbookEstimateDirty &&
-      !window.confirm("上传新世界书后将以已保存的估算和新文件为准。确定继续并提交审核？")
+      !window.confirm("保存新世界书后将以已保存的估算和新文件为准。确定继续并提交审核？")
     ) {
       return;
     }
 
-    const needsFlush = hasPendingSubmissionFlush(options);
+    const needsFlush = hasPendingDraftChanges(options);
     setConfirm(null);
-    const submitRowVersion = needsFlush ? await flushBeforeSubmit(options, workingVersionId) : rowVersion;
-    if (submitRowVersion === null) return;
-    await runDraftWrite(
-      options,
-      {
-        kind: "submit",
-        body: {
-          gate: check?.gate,
-          checkerVersion: check ? `${check.report.engine}/${check.report.policyVersion}` : undefined,
-        },
+    const submitCommand: DraftCommand = {
+      kind: "submit",
+      body: {
+        gate: check?.gate,
+        checkerVersion: check ? `${check.report.engine}/${check.report.policyVersion}` : undefined,
       },
-      "已提交审核。",
-      { before: submitRowVersion, skipBusyCheck: needsFlush, flushedBeforeSubmit: needsFlush },
-    );
+    };
+    if (needsFlush) {
+      await flushAndSubmit(options, workingVersionId, submitCommand);
+      return;
+    }
+    await runDraftWrite(options, submitCommand, "已提交审核。", {
+      before: rowVersion,
+      skipBusyCheck: false,
+      flushedBeforeSubmit: false,
+    });
   }
 
   async function confirmWithdrawSubmission(): Promise<void> {

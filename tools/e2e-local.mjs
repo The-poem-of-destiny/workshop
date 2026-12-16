@@ -12,11 +12,12 @@ import {
   runAuthorCollectionCheck,
   runAuthoringDraftCheck,
   runAuthorReviseRejectedCheck,
-  runStartPackCheck,
   runWithdrawAndDeleteCheck,
 } from "./e2e/browser-authoring.mjs";
 import { runDraftShortcutCheck } from "./e2e/browser-draft-shortcut.mjs";
 import { runBrowserPublicChecks } from "./e2e/browser-public.mjs";
+import { runStartPackCheck } from "./e2e/browser-start-pack.mjs";
+import { runUploadRecoveryChecks } from "./e2e/browser-upload-recovery.mjs";
 import { runWorldbookEstimateReceiptCheck } from "./e2e/browser-worldbook-estimate.mjs";
 import { chromiumExecutable, createHarness } from "./e2e/harness.mjs";
 import { runHttpChecks } from "./e2e/http-checks.mjs";
@@ -41,6 +42,7 @@ async function main() {
         await runWithdrawAndDeleteCheck(browserCtx);
         await runDraftShortcutCheck(browserCtx);
         await runStartPackCheck(browserCtx);
+        await runUploadRecoveryChecks(browserCtx);
       });
     } else if (!httpOnly) {
       throw new Error(

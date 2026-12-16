@@ -25,7 +25,7 @@ export async function checkMixedTokenEstimate(editor) {
     [/对照条目 最高上限$/, "110"],
   ];
   for (const [name, value] of manual) await editor.getByRole("textbox", { name }).fill(value);
-  const save = editor.getByRole("button", { name: "保存草稿资料", exact: true });
+  const save = editor.getByRole("button", { name: "保存草稿", exact: true });
   await peak.fill("80");
   assert(await save.isDisabled(), "conflicting totals must not be saved");
   const estimate = editor.locator(".token-estimate-system-ref");

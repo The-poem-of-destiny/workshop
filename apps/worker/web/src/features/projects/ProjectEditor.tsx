@@ -19,6 +19,7 @@ import type { AuthorCollection, AuthorProject, AuthorSubmission } from "../../ap
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { useSavedEntries } from "./authoring/CurrentVersionEntries";
 import { type LocalCheck, runLocalCheck } from "./authoring/checker";
+import { hasPendingDraftFiles } from "./authoring/draftFlush";
 import type { EditorRefresh, Recovery } from "./authoring/draftWrite";
 import {
   EDITOR_PRIMARY_BTN_CLASS,
@@ -83,6 +84,7 @@ interface ProjectEditorProps {
   onWithdrawOnly?: () => void;
   visibilityRecovery: VisibilityRecovery;
   versionBusy?: boolean;
+  acknowledgedRowVersion?: number | null;
   onNewVersion?: () => void;
   onRefresh: (change?: EditorRefresh) => Promise<void>;
   uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
@@ -106,6 +108,7 @@ export function ProjectEditor({
   onWithdrawOnly,
   visibilityRecovery,
   versionBusy = false,
+  acknowledgedRowVersion = null,
   onNewVersion,
   onRefresh,
   uploadCoverFile,
@@ -120,7 +123,6 @@ export function ProjectEditor({
   const [savedForm, setSavedForm] = useState(() => JSON.stringify(projectForm(entry.project, entry)));
   const [workingVersionId, setWorkingVersionId] = useState(entry.workingVersionId);
   const [coverSource, setCoverSource] = useState<{ url: string | null; file?: File }>({ url: entry.project.coverUrl });
-  const { rowVersion, setRowVersion, openedCoverUrl } = useEditorWriteVersion(entry, workingVersionId, savedForm);
   const [writing, setBusy] = useState(false);
   const [recovery, setRecovery] = useState<Recovery | null>(null);
   const busy = writing || Boolean(recovery);
@@ -142,6 +144,15 @@ export function ProjectEditor({
   const readOnly = workingVersionFrozen || archived || isHiddenPublishedProject(entry.project) || !canAuthor;
   const assets = useDraftAssetSelection(readOnly || busy, onNotice, entry.project.id);
   const { reset: resetAssets, worldbook, regexAssets, startAsset, parsingAssets, assetGeneration } = assets;
+  const hasPendingFiles = hasPendingDraftFiles({ cover, assets });
+  const { rowVersion, setRowVersion, openedCoverUrl, openedTokenEstimate } = useEditorWriteVersion(
+    entry,
+    workingVersionId,
+    savedForm,
+    hasPendingFiles,
+    Boolean(recovery),
+    acknowledgedRowVersion,
+  );
   const { coverUrl, submissions, submissionError, setHistoryNonce } = useDraftCoverAndHistory(
     entry.project.id,
     coverSource,
@@ -199,6 +210,7 @@ export function ProjectEditor({
     rowVersion,
     localDeletion,
     openedCoverUrl,
+    openedTokenEstimate,
     resetAssets,
     clearCover,
     setCoverSource,
@@ -229,11 +241,20 @@ export function ProjectEditor({
     crop: { coverPositionX: number; coverPositionY: number; coverZoom: number },
   ) => applyUploadedCover({ file, key, crop, openedCoverUrl, setCoverSource, setForm, setSavedForm });
 
-  const { save, feedback } = useDraftMetadataActions({
+  const worldbookEstimateDirty =
+    metadataDirty && JSON.stringify(form.authorTokenEstimate) !== JSON.stringify(savedEstimateForm);
+  const handleWorldbookEstimate = (estimate: Exclude<AuthorProject["authorTokenEstimate"], undefined>) =>
+    applyWorldbookEstimate(estimate, form.authorTokenEstimate, setForm, setSavedForm);
+  const sharedDraftWrite = {
     entry,
     form,
+    saved: savedFormObj,
+    coverUrl: openedCoverUrl.current,
     metadataDirty,
+    savedEstimateForm,
     previousEstimate,
+    worldbookEstimateDirty,
+    onWorldbookEstimate: handleWorldbookEstimate,
     workingVersionId,
     busy,
     workingVersionFrozen,
@@ -241,15 +262,20 @@ export function ProjectEditor({
     rowVersion,
     setRowVersion,
     setSavedForm,
+    setRecovery,
     cover,
+    assets,
     uploadCoverFile,
     onCoverUploaded,
-    assetGeneration,
-    onBeforeLocate: (field) =>
-      beforeLocateEditorField(field, activeTab, metadataIssue, setActiveTab, jumpToMetadataIssue),
     onRefresh,
     onNotice,
     onError,
+  };
+
+  const { save, feedback } = useDraftMetadataActions({
+    ...sharedDraftWrite,
+    onBeforeLocate: (field) =>
+      beforeLocateEditorField(field, activeTab, metadataIssue, setActiveTab, jumpToMetadataIssue),
   });
 
   const {
@@ -263,50 +289,20 @@ export function ProjectEditor({
     confirmWithdrawSubmission,
     submit,
   } = useDraftSubmissionActions({
+    ...sharedDraftWrite,
     metadataFeedback: feedback,
-    saved: savedFormObj,
-    coverUrl: openedCoverUrl.current,
-    setRecovery,
-    entry,
-    form,
-    savedEstimateForm,
-    previousEstimate,
-    workingVersionId,
     setWorkingVersionId,
-    rowVersion,
-    setRowVersion,
-    setSavedForm,
-    busy,
-    setBusy,
-    workingVersionFrozen,
     dirty,
-    metadataDirty,
     galleryPending,
-    worldbookEstimateDirty:
-      metadataDirty && JSON.stringify(form.authorTokenEstimate) !== JSON.stringify(savedEstimateForm),
     onEntryDeleted: (versionId) => {
       localDeletion.current = versionId;
     },
-    onWorldbookEstimate: (estimate) => {
-      const authorTokenEstimate = authorTokenEstimateToForm(estimate);
-      setForm((current) =>
-        current.authorTokenEstimate === form.authorTokenEstimate ? { ...current, authorTokenEstimate } : current,
-      );
-      setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), authorTokenEstimate }));
-    },
-    cover,
-    assets,
     check,
-    uploadCoverFile,
-    onCoverUploaded,
     setHistoryNonce,
     setSubmittedVersionId,
     setConfirm,
     pendingWithdraw,
     setPendingWithdraw,
-    onRefresh,
-    onNotice,
-    onError,
   });
 
   const readSavedCover = useDraftCoverRecovery({
@@ -364,10 +360,18 @@ export function ProjectEditor({
         readOnly={readOnly}
         workingVersionId={workingVersionId}
         anyBusy={anyBusy}
-        saveDisabled={anyBusy || !workingVersionId || readOnly || metadataInvalid || cover.checking}
-        hasUnsavedDraftChanges={metadataDirty || Boolean(cover.pending)}
+        saveDisabled={
+          anyBusy ||
+          Boolean(recovery) ||
+          !workingVersionId ||
+          readOnly ||
+          metadataInvalid ||
+          cover.checking ||
+          assets.parsingAssets > 0
+        }
+        hasUnsavedDraftChanges={metadataDirty || Boolean(cover.pending) || pendingFileLabels.length > 0}
         canCreateNewVersion={!archived && !isHiddenPublishedProject(entry.project) && Boolean(onNewVersion)}
-        canSubmitAction={!anyBusy && parsingAssets === 0 && !cover.checking}
+        canSubmitAction={!anyBusy && !recovery && parsingAssets === 0 && !cover.checking}
         canCreateFirstVersion={!anyBusy && Boolean(form.projectType) && !metadataInvalid}
         showPreview={Boolean(entry.project.visibility === "public" && entry.project.publishedVersionId)}
         onBack={onBack}
@@ -657,6 +661,7 @@ function EditorTabContent({
           onPickStart={assets.pickStart}
           onRemoveWorldbook={assets.removeWorldbook}
           onRemoveRegex={assets.removeRegex}
+          onClearAllRegex={assets.clearAllRegex}
           onRemoveStart={assets.removeStart}
           onUploadWorldbook={onUploadWorldbook}
           onUploadRegex={onUploadRegex}
@@ -775,6 +780,7 @@ function useEditorProjectSync(input: {
   rowVersion: number;
   localDeletion: { current: string | null };
   openedCoverUrl: { current: string | null };
+  openedTokenEstimate: { current: string };
   resetAssets: () => void;
   clearCover: () => void;
   setCoverSource: Dispatch<SetStateAction<{ url: string | null; file?: File }>>;
@@ -788,6 +794,7 @@ function useEditorProjectSync(input: {
     rowVersion,
     localDeletion,
     openedCoverUrl,
+    openedTokenEstimate,
     resetAssets,
     clearCover,
     setCoverSource,
@@ -811,6 +818,7 @@ function useEditorProjectSync(input: {
     resetAssets();
     clearCover();
     openedCoverUrl.current = entry.project.coverUrl;
+    openedTokenEstimate.current = JSON.stringify(entry.tokenEstimate ?? null);
     setCoverSource({ url: entry.project.coverUrl });
     setForm(projectForm(entry.project, entry));
     setSavedForm(JSON.stringify(projectForm(entry.project, entry)));
@@ -822,6 +830,7 @@ function useEditorProjectSync(input: {
     workingVersionId,
     rowVersion,
     openedCoverUrl,
+    openedTokenEstimate,
     localDeletion,
     setCoverSource,
     setForm,
@@ -867,6 +876,19 @@ function applyUploadedCover({
   setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), ...fields }));
 }
 
+function applyWorldbookEstimate(
+  estimate: Exclude<AuthorProject["authorTokenEstimate"], undefined>,
+  currentEstimate: ProjectForm["authorTokenEstimate"],
+  setForm: Dispatch<SetStateAction<ProjectForm>>,
+  setSavedForm: Dispatch<SetStateAction<string>>,
+): void {
+  const authorTokenEstimate = authorTokenEstimateToForm(estimate);
+  setForm((current) =>
+    current.authorTokenEstimate === currentEstimate ? { ...current, authorTokenEstimate } : current,
+  );
+  setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), authorTokenEstimate }));
+}
+
 function readSavedMetadata(savedForm: string) {
   const savedFormObj = JSON.parse(savedForm) as ProjectForm;
   const savedEstimateForm = savedFormObj.authorTokenEstimate;
@@ -898,25 +920,40 @@ function useWorldbookTokenPreview(
   return { liveWorldbookEntries, liveTokenEstimate };
 }
 
-function useEditorWriteVersion(entry: AuthorProject, workingVersionId: string | null, savedForm: string) {
+function useEditorWriteVersion(
+  entry: AuthorProject,
+  workingVersionId: string | null,
+  savedForm: string,
+  hasPendingFiles: boolean,
+  hasRecovery: boolean,
+  acknowledgedRowVersion: number | null,
+) {
   const [rowVersion, setRowVersion] = useState(entry.rowVersion);
   const rowVersionProjectId = useRef(entry.project.id);
   const openedCoverUrl = useRef(entry.project.coverUrl);
+  const openedTokenEstimate = useRef(JSON.stringify(entry.tokenEstimate ?? null));
   useEffect(() => {
     if (rowVersionProjectId.current !== entry.project.id) {
       rowVersionProjectId.current = entry.project.id;
+      openedTokenEstimate.current = JSON.stringify(entry.tokenEstimate ?? null);
       setRowVersion(entry.rowVersion);
       return;
     }
+    if (hasRecovery) return;
+    if (acknowledgedRowVersion !== null) {
+      setRowVersion((current) => Math.max(current, acknowledgedRowVersion));
+    }
     if (
       entry.workingVersionId !== workingVersionId ||
-      (entry.project.coverUrl === openedCoverUrl.current &&
+      (!hasPendingFiles &&
+        entry.project.coverUrl === openedCoverUrl.current &&
+        JSON.stringify(entry.tokenEstimate ?? null) === openedTokenEstimate.current &&
         JSON.stringify(projectForm(entry.project, entry)) === savedForm)
     ) {
       setRowVersion((current) => Math.max(current, entry.rowVersion));
     }
-  }, [entry, workingVersionId, savedForm]);
-  return { rowVersion, setRowVersion, openedCoverUrl };
+  }, [entry, workingVersionId, savedForm, hasPendingFiles, hasRecovery, acknowledgedRowVersion]);
+  return { rowVersion, setRowVersion, openedCoverUrl, openedTokenEstimate };
 }
 
 function useUnsavedProtection(active: boolean, onDirtyChange?: (dirty: boolean) => void) {

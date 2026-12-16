@@ -29,6 +29,7 @@ export function ProjectFilesSection({
   onPickStart,
   onRemoveWorldbook,
   onRemoveRegex,
+  onClearAllRegex,
   onRemoveStart,
   onUploadWorldbook,
   onUploadRegex,
@@ -60,6 +61,7 @@ export function ProjectFilesSection({
   onPickStart: ReturnType<typeof useDraftAssetSelection>["pickStart"];
   onRemoveWorldbook: () => void;
   onRemoveRegex: (index: number) => void;
+  onClearAllRegex: () => void;
   onRemoveStart: () => void;
   onUploadWorldbook: () => void;
   onUploadRegex: () => void;
@@ -74,9 +76,9 @@ export function ProjectFilesSection({
       {!frozen && inventory ? (
         <section className={EDITOR_CARD_CLASS}>
           <div className="flex flex-col gap-1">
-            <h3 className="m-0 text-[15px] font-semibold text-[var(--text)]">上传或替换内容文件</h3>
+            <h3 className="m-0 text-[15px] font-semibold text-[var(--text)]">内容文件与本地预检</h3>
             <p className="m-0 text-xs text-[var(--muted)]">
-              上传区固定在已保存列表上方，批量导入多条正则时也不会被列表顶走。
+              选好文件后自动本地预检，可点行内「保存」单独落盘，或点顶栏「保存草稿」一并保存；保存后仅替换当前草稿中同类文件。
             </p>
           </div>
           <AssetPicker
@@ -98,6 +100,7 @@ export function ProjectFilesSection({
             onPickStart={onPickStart}
             onRemoveWorldbook={onRemoveWorldbook}
             onRemoveRegex={onRemoveRegex}
+            onClearAllRegex={onClearAllRegex}
             onRemoveStart={onRemoveStart}
             onUploadWorldbook={onUploadWorldbook}
             onUploadRegex={onUploadRegex}
