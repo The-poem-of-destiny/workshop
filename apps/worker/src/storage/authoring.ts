@@ -124,7 +124,27 @@ export async function getProjectSummary(db: D1Database, projectId: string): Prom
   return row ? toSummary(row) : null;
 }
 
+// Shared by the list affordance and the atomic delete. A rejected or withdrawn
+// submission is still history. The legacy importer uses legacy-revision-* IDs
+// and may omit prior submissions, even when the current working version has a UUID.
+function unsubmittedDraftCondition(project: "p" | "projects"): string {
+  return `${project}.deleted_at IS NULL
+    AND ${project}.visibility = 'private'
+    AND ${project}.archived_at IS NULL
+    AND ${project}.working_version_id IS NOT NULL
+    AND ${project}.published_version_id IS NULL
+    AND ${project}.published_at IS NULL
+    AND ${project}.published_cover_asset_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM submissions WHERE project_id = ${project}.id)
+    AND NOT EXISTS (
+      SELECT 1 FROM project_versions WHERE project_id = ${project}.id AND id GLOB 'legacy-revision-*'
+    )
+    AND NOT EXISTS (SELECT 1 FROM public_cover_replicas WHERE project_id = ${project}.id)
+    AND NOT EXISTS (SELECT 1 FROM public_gallery_replicas WHERE project_id = ${project}.id)`;
+}
+
 interface AuthorProjectRow extends SummaryRow {
+  can_delete_unsubmitted_draft: number;
   requirements: string | null;
   variable_usage: string | null;
   token_estimate: string | null;
@@ -186,6 +206,7 @@ export async function listAuthorProjects(db: D1Database, session: Session): Prom
         '[]'
       ) AS gallery,
       p.row_version, p.working_version_id,
+      (${unsubmittedDraftCondition("p")}) AS can_delete_unsubmitted_draft,
       s.id AS submission_id, s.version_id AS submission_version_id, s.status AS submission_status,
       ar.client_gate AS submission_gate, ar.client_checker_version AS submission_checker_version,
       s.submitted_at AS submission_submitted_at, s.resolved_at AS submission_resolved_at,
@@ -213,6 +234,7 @@ export async function listAuthorProjects(db: D1Database, session: Session): Prom
     project: toSummary(row),
     rowVersion: row.row_version,
     workingVersionId: row.working_version_id,
+    canDeleteUnsubmittedDraft: Boolean(row.can_delete_unsubmitted_draft),
     latestSubmission: toAuthorSubmission(row),
     requirements: parseRequirements(row.requirements),
     variableUsage: parseVariableUsage(row.variable_usage),
@@ -374,12 +396,17 @@ export async function softDeleteProject(
   session: Session,
   projectId: string,
   expectedVersion?: number,
-  options?: { onlyAuthor?: boolean },
+  options?: { onlyAuthor?: boolean; unsubmittedDraftId?: string },
 ): Promise<boolean> {
   const now = new Date().toISOString();
   const auditId = crypto.randomUUID();
-  const ownerClause = options?.onlyAuthor ? "author_id = ?" : "(author_id = ? OR ? IN ('owner', 'reviewer'))";
-  const ownerBindings = options?.onlyAuthor ? [session.userId] : [session.userId, session.role];
+  const unsubmittedDraftId = options?.unsubmittedDraftId;
+  if (unsubmittedDraftId !== undefined && expectedVersion === undefined) return false;
+  const authorOnly = options?.onlyAuthor || unsubmittedDraftId !== undefined;
+  const ownerClause = authorOnly ? "author_id = ?" : "(author_id = ? OR ? IN ('owner', 'reviewer'))";
+  const ownerBindings = authorOnly ? [session.userId] : [session.userId, session.role];
+  const draftClause =
+    unsubmittedDraftId === undefined ? "" : `AND working_version_id = ? AND ${unsubmittedDraftCondition("projects")}`;
   const results = await db.batch([
     db
       .prepare(`
@@ -388,8 +415,17 @@ export async function softDeleteProject(
       WHERE id = ? AND deleted_at IS NULL
         AND ${ownerClause}
         AND (? IS NULL OR row_version = ?)
+        ${draftClause}
     `)
-      .bind(now, now, projectId, ...ownerBindings, expectedVersion ?? null, expectedVersion ?? null),
+      .bind(
+        now,
+        now,
+        projectId,
+        ...ownerBindings,
+        expectedVersion ?? null,
+        expectedVersion ?? null,
+        ...(unsubmittedDraftId === undefined ? [] : [unsubmittedDraftId]),
+      ),
     db
       .prepare(`
       INSERT INTO audit_events (id, action, target_type, target_id, actor_id, detail, created_at)

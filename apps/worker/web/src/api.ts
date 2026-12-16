@@ -304,6 +304,11 @@ export const api = {
     jsonRequest<{ rowVersion: number; versionId: string }>(`/api/v1/projects/${encode(id)}/versions`, "POST", body, {
       "if-match": String(rowVersion),
     }),
+  deleteUnsubmittedDraft: (id: string, versionId: string, rowVersion: number) =>
+    requestJson<void>(`/api/v1/projects/${encode(id)}/drafts/${encode(versionId)}`, {
+      method: "DELETE",
+      headers: { "if-match": String(rowVersion) },
+    }),
   deleteProject: (id: string, rowVersion: number) =>
     requestJson<void>(`/api/v1/projects/${encode(id)}`, {
       method: "DELETE",

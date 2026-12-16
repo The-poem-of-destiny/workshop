@@ -49,7 +49,7 @@ export async function checkStaleVisibility({ page, editor, api, base, id }) {
   await card.waitFor();
   const openEditor = async () => {
     await button("我的项目").click();
-    await page.getByRole("button", { name: /E2E 开局骑士团/ }).click();
+    await page.locator(".workspace-project-row").filter({ hasText: "E2E 开局骑士团" }).click();
   };
   await openEditor();
   const danger = editor.locator("summary", { hasText: "项目可见性与危险操作" });

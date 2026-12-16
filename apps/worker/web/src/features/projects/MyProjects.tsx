@@ -1,5 +1,5 @@
 import { ArrowLeft, Bookmark, BookOpen, Code2, Compass, Download, Eye, Plus, RefreshCcw, ThumbsUp } from "lucide-react";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { type Ref, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   type AuthorCollection,
   type AuthorProject,
@@ -9,12 +9,14 @@ import {
   type ProjectSummary,
 } from "../../api";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog";
+import authorRowStyles from "./AuthorProjectRow.module.css";
 import { type EditorRefresh, needsDraftRead, noteWrite, readDraft } from "./authoring/draftWrite";
 import { type CoverWrite, coverListItem, type useCoverWrites } from "./authoring/useCoverWrites";
 import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import "../../styles/workspaces.css";
 import "../../styles/task-workspaces.css";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
+import { DraftRowActions } from "./authoring/DraftRowActions";
 import { CollectionsManager } from "./CollectionsManager";
 import { ProjectEditor } from "./ProjectEditor";
 import { projectCoverStyle } from "./projectCoverStyle";
@@ -221,6 +223,156 @@ function coverRowStatus(item: AuthorProject, write: CoverWrite) {
   return null;
 }
 
+function AuthorProjectRow({
+  item,
+  cover,
+  coverUrl,
+  rowRef,
+  selected,
+  onCoverError,
+  onRemoved,
+  onRefreshed,
+}: {
+  item: AuthorProject;
+  cover: ReturnType<ReturnType<typeof useProjectCoverRows>["controls"]>;
+  coverUrl: string | null | undefined;
+  rowRef?: Ref<HTMLButtonElement>;
+  selected: boolean;
+  onCoverError: () => void;
+  onRemoved: (id: string, receipt: "deleted" | "absent") => void;
+  onRefreshed: (entry: AuthorProject) => void;
+}) {
+  const p = item.project;
+  return (
+    <div
+      className={`${authorRowStyles.frame}${
+        item.canDeleteUnsubmittedDraft ? " grid grid-cols-[minmax(0,1fr)_auto] gap-2" : ""
+      }`}
+    >
+      <button
+        ref={rowRef}
+        type="button"
+        className={`workspace-project-row ${authorRowStyles.row}${selected ? " selected" : ""}`}
+        aria-disabled={cover.uploading || undefined}
+        onClick={cover.activate}
+      >
+        <span className={authorRowStyles.thumb} aria-hidden="true">
+          {coverUrl ? (
+            <img
+              src={coverUrl}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              onError={onCoverError}
+              style={projectCoverStyle(p)}
+            />
+          ) : (
+            <BookOpen />
+          )}
+        </span>
+        <span className={authorRowStyles.main}>
+          <span className={authorRowStyles.titleLine}>
+            <strong>{p.title}</strong>
+            <ProjectBadges entry={item} />
+            {cover.status ? <small>{cover.status}</small> : null}
+          </span>
+          <small className={authorRowStyles.meta}>
+            <span className="project-type-tag" data-type={p.projectType}>
+              {p.projectType}
+            </span>
+            {p.includedTypes.map((type) => (
+              <span key={type} className="secondary-type-badge">
+                {type}
+              </span>
+            ))}
+            {p.versionLabel ? (
+              <span className={authorRowStyles.version}>v{p.versionLabel.replace(/^v/i, "")}</span>
+            ) : null}
+            {p.updatedAt ? <span className={authorRowStyles.date}>更新 {projectDate(p.updatedAt).full}</span> : null}
+          </small>
+        </span>
+        <span className={authorRowStyles.metrics} aria-hidden="true">
+          <span className={authorRowStyles.entries}>
+            <span className="content-kind-badge" data-kind="worldbook">
+              <BookOpen />
+              世界书 {p.entries.worldbook}
+            </span>
+            {p.entries.regex > 0 ? (
+              <span className="content-kind-badge" data-kind="regex">
+                <Code2 />
+                正则 {p.entries.regex}
+              </span>
+            ) : null}
+            {p.entries.start > 0 ? (
+              <span className="content-kind-badge" data-kind="start">
+                <Compass />
+                开局 {p.entries.start}
+              </span>
+            ) : null}
+          </span>
+          {p.publishedVersionId ? (
+            <span className={authorRowStyles.stats}>
+              <span>
+                <Download />
+                {p.counts.downloads}
+              </span>
+              <span>
+                <ThumbsUp />
+                {p.counts.likes}
+              </span>
+              <span>
+                <Bookmark />
+                {p.counts.subscriptions}
+              </span>
+            </span>
+          ) : null}
+        </span>
+      </button>
+      {item.canDeleteUnsubmittedDraft ? (
+        <DraftRowActions
+          entry={item}
+          disabled={Boolean(cover.status)}
+          onRemoved={onRemoved}
+          onRefreshed={onRefreshed}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function useRemovedDrafts(
+  listedItems: AuthorProject[],
+  setCollections: (update: (current: AuthorCollection[]) => AuthorCollection[]) => void,
+  onNotice: (message: string) => void,
+) {
+  const [removedDrafts, setRemovedDrafts] = useState<{ session: number; ids: ReadonlySet<string> } | null>(null);
+  const session = getSessionGeneration();
+  const survivingItems = useMemo(
+    () =>
+      removedDrafts?.session === session
+        ? listedItems.filter((item) => !removedDrafts.ids.has(item.project.id))
+        : listedItems,
+    [listedItems, removedDrafts, session],
+  );
+  const heading = useRef<HTMLHeadingElement>(null);
+  function removeDraft(id: string, receipt: "deleted" | "absent") {
+    setRemovedDrafts((current) => ({
+      session,
+      ids: new Set([...(current?.session === session ? current.ids : []), id]),
+    }));
+    setCollections((current) =>
+      current.map((collection) => ({
+        ...collection,
+        projectIds: collection.projectIds.filter((projectId) => projectId !== id),
+      })),
+    );
+    onNotice(receipt === "deleted" ? "草稿已删除。" : "项目列表里已没有这份草稿。");
+    requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
+  }
+
+  return { survivingItems, removeDraft, heading };
+}
+
 function useProjectRefresh(
   onPublication: () => void,
   onError: (message: string) => void,
@@ -335,13 +487,14 @@ export function MyProjects({
 }) {
   const [listedItems, setItems] = useState<AuthorProject[]>([]);
   const [collections, setCollections] = useState<AuthorCollection[]>([]);
+  const { survivingItems, removeDraft, heading } = useRemovedDrafts(listedItems, setCollections, onNotice);
   const {
     items,
     controls: coverControls,
     selectedId,
     setSelectedId,
     checkCover,
-  } = useProjectCoverRows(listedItems, coverWrites, initialSelectedId ?? null, onError, (draft) => {
+  } = useProjectCoverRows(survivingItems, coverWrites, initialSelectedId ?? null, onError, (draft) => {
     void refresh({ confirmed: draft });
     if (needsDraftRead(draft)) onError("仍读到原版本，上次请求可能还在处理。请先核对文件和送审状态。");
   });
@@ -373,6 +526,15 @@ export function MyProjects({
     setLoading,
     refreshGeneration,
   );
+
+  function updateCheckedDraft(latest: AuthorProject) {
+    setItems((current) =>
+      current.map((item) =>
+        item.project.id === latest.project.id && item.rowVersion < latest.rowVersion ? latest : item,
+      ),
+    );
+    onNotice("项目已更新，请核对后再操作。");
+  }
 
   async function reloadProjectCollections(projectId: string): Promise<void> {
     const generation = refreshGeneration.current;
@@ -568,7 +730,9 @@ export function MyProjects({
         <div className="workspace-heading">
           <div>
             <p className="workspace-kicker">创作者工作台</p>
-            <h2>我的项目</h2>
+            <h2 ref={heading} tabIndex={-1}>
+              我的项目
+            </h2>
           </div>
           <div className="workspace-actions">
             {canAuthor ? (
@@ -660,88 +824,17 @@ export function MyProjects({
               const resolvedCoverUrl = p.coverUrl ? privateCoverUrls[p.coverUrl] : null;
               const hasCover = Boolean(resolvedCoverUrl && !failedCovers[p.coverUrl ?? ""]);
               return (
-                <button
+                <AuthorProjectRow
                   key={p.id}
-                  ref={p.id === returnedId ? returnedRow : undefined}
-                  type="button"
-                  className={`project-row workspace-project-row${p.id === selectedId ? " selected" : ""}`}
-                  aria-disabled={cover.uploading || undefined}
-                  onClick={cover.activate}
-                >
-                  <span className="workspace-row-thumb" aria-hidden="true">
-                    {hasCover ? (
-                      <img
-                        src={resolvedCoverUrl!}
-                        alt=""
-                        loading="lazy"
-                        decoding="async"
-                        onError={() => setFailedCovers((prev) => ({ ...prev, [p.coverUrl ?? ""]: true }))}
-                        style={projectCoverStyle(p)}
-                      />
-                    ) : (
-                      <BookOpen />
-                    )}
-                  </span>
-                  <span className="workspace-project-main">
-                    <span className="workspace-row-title-line">
-                      <strong>{p.title}</strong>
-                      <ProjectBadges entry={item} />
-                      {cover.status ? <small>{cover.status}</small> : null}
-                    </span>
-                    <small className="workspace-row-meta">
-                      <span className="project-type-tag" data-type={p.projectType}>
-                        {p.projectType}
-                      </span>
-                      {p.includedTypes.map((type) => (
-                        <span key={type} className="secondary-type-badge">
-                          {type}
-                        </span>
-                      ))}
-                      {p.versionLabel ? (
-                        <span className="workspace-row-version">v{p.versionLabel.replace(/^v/i, "")}</span>
-                      ) : null}
-                      {p.updatedAt ? (
-                        <span className="workspace-row-date">更新 {projectDate(p.updatedAt).full}</span>
-                      ) : null}
-                    </small>
-                  </span>
-                  <span className="workspace-row-metrics" aria-hidden="true">
-                    <span className="workspace-row-entries">
-                      <span className="content-kind-badge" data-kind="worldbook">
-                        <BookOpen />
-                        世界书 {p.entries.worldbook}
-                      </span>
-                      {p.entries.regex > 0 ? (
-                        <span className="content-kind-badge" data-kind="regex">
-                          <Code2 />
-                          正则 {p.entries.regex}
-                        </span>
-                      ) : null}
-                      {p.entries.start > 0 ? (
-                        <span className="content-kind-badge" data-kind="start">
-                          <Compass />
-                          开局 {p.entries.start}
-                        </span>
-                      ) : null}
-                    </span>
-                    {p.publishedVersionId ? (
-                      <span className="workspace-row-stats">
-                        <span>
-                          <Download />
-                          {p.counts.downloads}
-                        </span>
-                        <span>
-                          <ThumbsUp />
-                          {p.counts.likes}
-                        </span>
-                        <span>
-                          <Bookmark />
-                          {p.counts.subscriptions}
-                        </span>
-                      </span>
-                    ) : null}
-                  </span>
-                </button>
+                  item={item}
+                  cover={cover}
+                  coverUrl={hasCover ? resolvedCoverUrl : null}
+                  rowRef={p.id === returnedId ? returnedRow : undefined}
+                  selected={p.id === selectedId}
+                  onCoverError={() => setFailedCovers((prev) => ({ ...prev, [p.coverUrl ?? ""]: true }))}
+                  onRemoved={removeDraft}
+                  onRefreshed={updateCheckedDraft}
+                />
               );
             })}
           </div>

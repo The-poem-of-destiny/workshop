@@ -263,6 +263,30 @@ authoringRoutes.delete("/:id/versions/:versionId/entries/:kind/:entryKey", async
   return c.json(result);
 });
 
+authoringRoutes.delete("/:id/drafts/:workingVersionId", async (c) => {
+  const auth = await sessionOrError(c);
+  if (!auth.session) return auth.response;
+  const rawVersion = c.req.header("if-match");
+  // This destructive shortcut accepts only a complete decimal version, with optional paired double quotes.
+  const syntax = rawVersion?.match(/^(?:[1-9][0-9]*|"[1-9][0-9]*")$/);
+  const expectedVersion = syntax && syntax[0] === rawVersion ? ifMatchVersion(rawVersion) : null;
+  if (expectedVersion === null) return jsonError(c, "precondition_failed", "If-Match is required");
+  const result = await dataClient(c.executionCtx).authorDeleteUnsubmittedDraft(
+    c.req.header("authorization"),
+    c.req.param("id"),
+    c.req.param("workingVersionId"),
+    expectedVersion,
+  );
+  if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
+  if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
+  if (result.kind === "not_found") return jsonError(c, "not_found", "Draft not found");
+  if (result.kind === "version_conflict") return versionConflict(c, "project", expectedVersion, result.actual);
+  if (result.kind === "not_unsubmitted_draft")
+    return jsonError(c, "conflict", "这份草稿不能快捷删除，请刷新并检查项目状态。");
+  return c.body(null, 204);
+});
+
 authoringRoutes.delete("/:id", async (c) => {
   const auth = await sessionOrError(c, { allowBanned: true });
   if (!auth.session) return auth.response;
