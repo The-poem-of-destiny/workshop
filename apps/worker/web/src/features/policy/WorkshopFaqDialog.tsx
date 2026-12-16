@@ -12,6 +12,12 @@ const KIND_BADGE_CLASSES: Record<SiteChangelogItemKind, string> = {
   improve: "border-sky-400/35 bg-sky-400/12 text-sky-300",
 };
 
+const DIALOG_BODY_CLASS = "grid min-h-0 flex-1 gap-3.5 max-h-[min(78dvh,720px)] overflow-y-auto px-5 pt-4 pb-[18px]";
+const FAQ_ITEM_CLASS = "rounded-lg border border-[var(--border)] bg-white/[0.02] px-3.5 py-2.5";
+const FAQ_SUMMARY_CLASS = "cursor-pointer text-[var(--fs-sm)] font-[560] text-[var(--text)]";
+const FAQ_ANSWER_CLASS =
+  "mt-2 space-y-1.5 text-[var(--fs-compact)] leading-[1.65] text-[var(--muted)] [&_p]:m-0 [&_a]:font-semibold [&_a]:text-[var(--accent-strong)] [&_a]:underline [&_a]:underline-offset-[3px] [&_code]:rounded [&_code]:bg-white/[0.07] [&_code]:px-[5px] [&_code]:py-px [&_code]:text-[0.92em] [&_code]:text-[var(--accent-strong)]";
+
 export function WorkshopFaqDialog({
   onCloseAutoFocus,
   onOpenChange,
@@ -94,11 +100,11 @@ export function WorkshopFaqDialog({
             role="tabpanel"
             aria-labelledby="help-tab-faq"
             hidden={activeTab !== "faq"}
-            className="faq-dialog-body min-h-0 flex-1"
+            className={clsx(DIALOG_BODY_CLASS, activeTab !== "faq" && "!hidden")}
           >
-            <details className="faq-item">
-              <summary>为什么 Discord 登录提示不在允许的服务器或缺少身份组？</summary>
-              <div className="faq-answer">
+            <details className={FAQ_ITEM_CLASS}>
+              <summary className={FAQ_SUMMARY_CLASS}>为什么 Discord 登录提示不在允许的服务器或缺少身份组？</summary>
+              <div className={FAQ_ANSWER_CLASS}>
                 <p>
                   创意工坊面向社区成员开放互动与下载功能。登录时会校验你的 Discord
                   账号是否已加入社区服务器并完成基础验证。
@@ -113,9 +119,9 @@ export function WorkshopFaqDialog({
               </div>
             </details>
 
-            <details className="faq-item">
-              <summary>点击作品的 Discord 讨论链接提示无访问权限怎么办？</summary>
-              <div className="faq-answer">
+            <details className={FAQ_ITEM_CLASS}>
+              <summary className={FAQ_SUMMARY_CLASS}>点击作品的 Discord 讨论链接提示无访问权限怎么办？</summary>
+              <div className={FAQ_ANSWER_CLASS}>
                 <p>
                   作品讨论帖位于社区服务器内部频道。请先确认当前浏览器或客户端登录的 Discord 账号已加入{" "}
                   <a href={communityInviteUrl} target="_blank" rel="noopener noreferrer">
@@ -126,9 +132,9 @@ export function WorkshopFaqDialog({
               </div>
             </details>
 
-            <details className="faq-item">
-              <summary>在 SillyTavern 中安装、更新、卸载模组会修改哪些本地内容？</summary>
-              <div className="faq-answer">
+            <details className={FAQ_ITEM_CLASS}>
+              <summary className={FAQ_SUMMARY_CLASS}>在 SillyTavern 中安装、更新、卸载模组会修改哪些本地内容？</summary>
+              <div className={FAQ_ANSWER_CLASS}>
                 <p>
                   安装模组时，客户端会向你选择的目标世界书或当前角色卡<strong>追加</strong>
                   该模组拥有的世界书、正则或开局设定内容，不会清空原有的其他条目与个人自建开局。
@@ -140,27 +146,29 @@ export function WorkshopFaqDialog({
               </div>
             </details>
 
-            <details className="faq-item">
-              <summary>使用某个模组时遇到报错、设定冲突或质量问题应该找谁？</summary>
-              <div className="faq-answer">
+            <details className={FAQ_ITEM_CLASS}>
+              <summary className={FAQ_SUMMARY_CLASS}>使用某个模组时遇到报错、设定冲突或质量问题应该找谁？</summary>
+              <div className={FAQ_ANSWER_CLASS}>
                 <p>
                   工坊中的模组均由创作者独立制作并负责，官方不对第三方模组的内容、兼容性或使用后果承担担保责任。遇到问题时，请先阅读作品详情说明并联系该模组作者反馈，或先在「已安装」中卸载该模组排查。
                 </p>
               </div>
             </details>
 
-            <details className="faq-item">
-              <summary>提交审核后发现还要修改，或者想暂时隐藏已发布作品怎么办？</summary>
-              <div className="faq-answer">
+            <details className={FAQ_ITEM_CLASS}>
+              <summary className={FAQ_SUMMARY_CLASS}>提交审核后发现还要修改，或者想暂时隐藏已发布作品怎么办？</summary>
+              <div className={FAQ_ANSWER_CLASS}>
                 <p>
                   在「我的项目」打开编辑页，审核中的版本可在顶部状态栏一键「撤回审核并继续修改」，不会影响线上已发布的旧版本。若想暂时隐藏项目，可在编辑页底部的可见性设置中切换为「仅自己可见」，无需删除项目。
                 </p>
               </div>
             </details>
 
-            <details className="faq-item">
-              <summary>上传世界书时，条目名称为什么会被格式化为 [工坊][DLC][类别][组名]？</summary>
-              <div className="faq-answer">
+            <details className={FAQ_ITEM_CLASS}>
+              <summary className={FAQ_SUMMARY_CLASS}>
+                上传世界书时，条目名称为什么会被格式化为 [工坊][DLC][类别][组名]？
+              </summary>
+              <div className={FAQ_ANSWER_CLASS}>
                 <p>
                   为了在角色卡的「创意工坊」独立 Tab 中按分类与作品分组开关，工坊会在保存世界书时自动将条目名规范为{" "}
                   <code>[工坊][DLC][类别][组名]条目描述</code>（<code>开局设定</code> 主类默认归入 <code>[其他]</code>
@@ -173,9 +181,9 @@ export function WorkshopFaqDialog({
               </div>
             </details>
 
-            <details className="faq-item">
-              <summary>「世界与事件」和「玩法机制」等六大分类应该如何区分？</summary>
-              <div className="faq-answer">
+            <details className={FAQ_ITEM_CLASS}>
+              <summary className={FAQ_SUMMARY_CLASS}>「世界与事件」和「玩法机制」等六大分类应该如何区分？</summary>
+              <div className={FAQ_ANSWER_CLASS}>
                 <p>
                   <strong>系统核心</strong>指陪伴并主持整局游戏的「命定核心」主控作品；<strong>角色</strong>
                   指具体个体人物的人设与个人剧情；<strong>世界与事件</strong>
@@ -193,7 +201,7 @@ export function WorkshopFaqDialog({
             role="tabpanel"
             aria-labelledby="help-tab-changelog"
             hidden={activeTab !== "changelog"}
-            className="faq-dialog-body min-h-0 flex-1"
+            className={clsx(DIALOG_BODY_CLASS, activeTab !== "changelog" && "!hidden")}
           >
             <ol className="m-0 flex list-none flex-col gap-3 p-0">
               {SITE_CHANGELOG.map((entry, index) => (
@@ -238,8 +246,12 @@ export function WorkshopFaqDialog({
           </div>
         </div>
 
-        <div className="faq-dialog-footer">
-          <button type="button" className="faq-policy-link" onClick={(event) => onOpenPolicy(event.currentTarget)}>
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--border)] px-5 py-3">
+          <button
+            type="button"
+            className="!border-0 !bg-transparent !p-0 text-[var(--fs-compact)] text-[var(--muted)] underline underline-offset-[3px]"
+            onClick={(event) => onOpenPolicy(event.currentTarget)}
+          >
             查看《创意工坊使用政策》全文
           </button>
           <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>

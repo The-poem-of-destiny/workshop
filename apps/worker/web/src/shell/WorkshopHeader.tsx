@@ -256,7 +256,7 @@ export function WorkshopHeader({
           <CircleHelp aria-hidden="true" />
           <span>帮助</span>
           {hasUnreadChangelog ? (
-            <span className="size-1.5 shrink-0 rounded-full bg-[var(--accent)]" aria-hidden="true" />
+            <i className="block size-1.5 shrink-0 rounded-full bg-[var(--accent)]" aria-hidden="true" />
           ) : null}
         </button>
         {embedded || connectionStatus === "connected" || connectionStatus === "connecting" ? (
