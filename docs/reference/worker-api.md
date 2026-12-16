@@ -152,7 +152,7 @@ CURSOR=$(jq -r '.nextCursor // empty' /tmp/workshop-page.json)
 
 | 方法和路径 | 输入及结果 |
 | --- | --- |
-| POST `/` | `createProjectSchema`，必填主分类，`includedTypes` 省略为 `[]`；201 返回 project、rowVersion、workingVersionId。可选请求头 `Idempotency-Key`（UUID v4，每次新建使用新值）；同一作者用同键、同一份资料重试，只返回仍未改动的原草稿。资料不符或原稿已修改、删除或恢复时返回 409，不覆盖或重建；无键仍按每次新建处理。[分类／标签](#项目分类与标签)、其他元数据或 Discord 线程 URL 不合法 400。 |
+| POST `/` | `createProjectSchema`，必填主分类，`includedTypes` 省略为 `[]`；201 返回 project、rowVersion、workingVersionId。可选请求头 `Idempotency-Key`（UUID v4，每次新建使用新值）；同一作者用同键和同一份经校验的请求体重试（可选字段的省略与显式传值请保持一致），只返回仍未改动的原草稿。资料不符或原稿已修改、删除或恢复时返回 409，不覆盖或重建；无键仍按每次新建处理。[分类／标签](#项目分类与标签)、其他元数据或 Discord 线程 URL 不合法 400。 |
 | GET `/:id/draft` | 返回项目、rowVersion、workingVersionId、latestSubmission、`collectionIds`；不存在或无权 404。 |
 | PATCH `/:id` | If-Match、`patchProjectSchema`；省略的分类／标签字段保留原值，合并后仍须满足[分类／标签合同](#项目分类与标签)；成功返回 versionId、rowVersion，需重读 draft 获取完整项目；冻结 409。 |
 | DELETE `/:id` | If-Match；项目作者、reviewer 或 owner 软删除，204。 |

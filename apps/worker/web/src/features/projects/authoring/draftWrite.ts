@@ -42,17 +42,53 @@ export async function readDraft(id: string) {
   return (await api.myProjects()).items.find((it) => it.project.id === id);
 }
 
+// Submitting freezes a version permanently (even after withdrawal), so the
+// project-scoped history for its exact ID is stronger evidence than a title,
+// a newer working pointer or a timestamp from this browser.
+async function historicalSubmission(original: AuthorProject, versionId: string, label: string) {
+  const { items } = await api.authorSubmissions(original.project.id);
+  const record = items.find((item) => item.versionId === versionId);
+  if (
+    !record ||
+    record.id === original.latestSubmission?.id ||
+    !(Date.parse(record.submittedAt) >= Date.parse(original.project.updatedAt))
+  )
+    return "changed" as const;
+  const outcome = record.withdrawnAt
+    ? "，随后已撤回"
+    : record.status === "superseded"
+      ? "，随后被新版取代"
+      : record.status === "approved"
+        ? "，已通过审核"
+        : record.status === "rejected"
+          ? "，已退回"
+          : "";
+  return {
+    history:
+      (label ? "版本「" + label + "」" : "刚才的版本") +
+      "已送审" +
+      outcome +
+      "。项目已有新版。请返回「我的项目」刷新后查看，无需重复送审。",
+  };
+}
+
 export async function readBack(
   command: DraftCommand,
-  id: string,
+  original: AuthorProject,
   versionId: string,
   before: number,
   saved: ProjectForm,
   coverUrl: string | null,
   active: () => boolean,
-): Promise<AuthorProject | "unchanged" | "changed"> {
+): Promise<AuthorProject | { history: string } | "unchanged" | "changed"> {
+  const id = original.project.id;
   const draft = await readDraft(id);
-  if (!active() || !draft || draft.workingVersionId !== versionId || draft.rowVersion < before) return "changed";
+  if (!active() || !draft || draft.rowVersion < before) return "changed";
+  if (draft.workingVersionId !== versionId) {
+    if (command.kind === "submit" && draft.workingVersionId && draft.rowVersion > before)
+      return historicalSubmission(original, versionId, saved.versionLabel);
+    return "changed";
+  }
   if (draft.rowVersion === before) return "unchanged";
   if (command.kind === "submit") return draft.latestSubmission?.versionId === versionId ? draft : "changed";
   if (

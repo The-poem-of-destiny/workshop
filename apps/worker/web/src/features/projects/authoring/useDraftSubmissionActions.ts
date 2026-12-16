@@ -99,7 +99,7 @@ function runDraftWrite(options: DraftSubmissionOptions, command: DraftCommand, s
     running = true;
     setBusy(true);
     try {
-      const result = await readBack(command, id, versionId, before, options.saved, options.coverUrl, active);
+      const result = await readBack(command, entry, versionId, before, options.saved, options.coverUrl, active);
       if (!active()) return;
       if (result === "unchanged") {
         setRecovery({
@@ -114,6 +114,9 @@ function runDraftWrite(options: DraftSubmissionOptions, command: DraftCommand, s
           message: "服务器上的草稿与本次操作不符，未覆盖任何资料。请复制未保存的文字，再返回列表重新打开项目核对。",
           verify,
         });
+      } else if ("history" in result) {
+        // Never adopt the newer version or its write lock in this editor.
+        setRecovery({ submit, message: result.history, verify });
       } else {
         apply(result.rowVersion, result.authorTokenEstimate);
         await onRefresh({ confirmed: result });

@@ -9,7 +9,7 @@ import {
   type ProjectSummary,
 } from "../../api";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog";
-import { type EditorRefresh, needsDraftRead, readDraft } from "./authoring/draftWrite";
+import { type EditorRefresh, needsDraftRead, noteWrite, readDraft } from "./authoring/draftWrite";
 import { type CoverWrite, coverListItem, type useCoverWrites } from "./authoring/useCoverWrites";
 import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import "../../styles/workspaces.css";
@@ -266,7 +266,12 @@ function useProjectRefresh(
         if (receipt) {
           const next = projectResult.items.find((item) => item.project.id === receipt.id);
           if (!next || next.workingVersionId !== receipt.versionId || next.rowVersion < receipt.rowVersion) {
-            reportError.current(receipt.written + "列表还没同步，请稍后刷新，不用重复操作。");
+            noteWrite(receipt.id, receipt.rowVersion);
+            reportError.current(
+              next && next.rowVersion > receipt.rowVersion
+                ? "原版本的操作已成功，项目已有新版。请保留未保存的文字，返回「我的项目」刷新后查看。"
+                : receipt.written + "列表还没同步，请稍后刷新，不用重复操作。",
+            );
             return;
           }
         }
@@ -281,6 +286,7 @@ function useProjectRefresh(
       } catch (reason) {
         if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) return;
         if (deleted || receipt) {
+          if (receipt) noteWrite(receipt.id, receipt.rowVersion);
           reportError.current(
             (deleted ? "项目已删除。" : receipt?.written) + "列表刷新失败，请稍后点击「刷新」，不用重复操作。",
           );
