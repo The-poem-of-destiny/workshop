@@ -153,7 +153,7 @@ export function ImagePicker({
 
       <div className="asset-actions">
         <label
-          className="file-button inline-flex h-9 cursor-pointer items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3.5 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]"
+          className="file-button inline-flex h-9 cursor-pointer items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3.5 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] focus-within:border-[var(--accent)] focus-within:ring-[3px] focus-within:ring-[var(--accent)]/16"
           htmlFor={id}
         >
           {pending ? "重新选择" : label}

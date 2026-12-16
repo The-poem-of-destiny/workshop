@@ -109,13 +109,36 @@ const EXACT_ERROR_MESSAGES: Record<string, string> = {
   "Invalid project batch response": "项目列表数据返回异常，请稍后重试。",
 };
 
+function extractZodFieldMessages(details: unknown): string | null {
+  if (!details || typeof details !== "object") return null;
+  const record = details as { formErrors?: unknown; fieldErrors?: unknown };
+  const localized: string[] = [];
+  const collect = (items: unknown) => {
+    if (!Array.isArray(items)) return;
+    for (const item of items) {
+      if (typeof item !== "string") continue;
+      const raw = item.trim();
+      if (!raw) continue;
+      const text = translateDiscordThreadMessage(raw) ?? raw;
+      if (/[\u4e00-\u9fff]/.test(text) && !localized.includes(text)) localized.push(text);
+    }
+  };
+  collect(record.formErrors);
+  if (record.fieldErrors && typeof record.fieldErrors === "object") {
+    for (const listValue of Object.values(record.fieldErrors as Record<string, unknown>)) {
+      collect(listValue);
+    }
+  }
+  return localized.length > 0 ? localized.join("；") : null;
+}
+
 function extractFindingMessages(details: unknown): string | null {
   const list = Array.isArray(details)
     ? details
     : details && typeof details === "object" && "findings" in details && Array.isArray(details.findings)
       ? details.findings
       : null;
-  if (!list) return null;
+  if (!list) return extractZodFieldMessages(details);
   const messages: string[] = [];
   for (const item of list) {
     if (item && typeof item === "object" && "message" in item && typeof item.message === "string") {

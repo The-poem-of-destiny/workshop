@@ -13,6 +13,7 @@ import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import "../../styles/workspaces.css";
 import "../../styles/task-workspaces.css";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
+import type { EditorTabId } from "./authoring/EditorWorkspaceChrome";
 import { CollectionsManager } from "./CollectionsManager";
 import { ProjectEditor } from "./ProjectEditor";
 import { projectCoverStyle } from "./projectCoverStyle";
@@ -127,6 +128,7 @@ function useProjectCoverRows(
   onError: (message: string) => void,
 ) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [initialTab, setInitialTab] = useState<EditorTabId>("profile");
   const initialSelection = useRef(initialSelectedId);
   const openingRequest = useRef(0);
   useEffect(
@@ -152,6 +154,7 @@ function useProjectCoverRows(
     const write = writes.get(item.project.id);
     if (write?.session === session && coverRowStatus(item, write)) return;
     initialSelection.current = null;
+    setInitialTab("release");
     setSelectedId(item.project.id);
   }, [items, session, writes]);
   function controls(item: AuthorProject) {
@@ -169,19 +172,28 @@ function useProjectCoverRows(
         if (status === "read" && write) {
           void coverWrites.reconcile(id, write).then((snapshot) => {
             if (openingRequest.current !== request || session !== getSessionGeneration()) return;
-            if (snapshot) setSelectedId(id);
-            else onError("无法读取已保存的封面状态，请重试。");
+            if (snapshot) {
+              setInitialTab("profile");
+              setSelectedId(id);
+            } else onError("无法读取已保存的封面状态，请重试。");
           });
-        } else setSelectedId(id);
+        } else {
+          setInitialTab("profile");
+          setSelectedId(id);
+        }
       },
     };
   }
+  useEffect(() => {
+    if (!selectedId) setInitialTab("profile");
+  }, [selectedId]);
   const selectedWrite = selectedId ? writes.get(selectedId) : undefined;
   return {
     items,
     controls,
     selectedId,
     setSelectedId,
+    initialTab,
     checkCover: selectedWrite?.session === session && selectedWrite.state === "unverified",
   };
 }
@@ -227,6 +239,7 @@ export function MyProjects({
     controls: coverControls,
     selectedId,
     setSelectedId,
+    initialTab,
     checkCover,
   } = useProjectCoverRows(listedItems, coverWrites, initialSelectedId ?? null, onError);
   const [search, setSearch] = useState("");
@@ -496,6 +509,7 @@ export function MyProjects({
             canAuthor={canAuthor}
             communityInviteUrl={communityInviteUrl}
             entry={selected}
+            initialTab={initialTab}
             badges={<ProjectBadges entry={selected} />}
             collections={collections}
             onBack={closeEditor}

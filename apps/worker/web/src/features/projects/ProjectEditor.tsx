@@ -12,6 +12,18 @@ import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { useSavedEntries } from "./authoring/CurrentVersionEntries";
 import { extractVariablesFromProjectSources, type LocalCheck, runLocalCheck } from "./authoring/checker";
 import { EditorSidebar, type EditorTabId, EditorTopBar } from "./authoring/EditorWorkspaceChrome";
+import {
+  collectDirtyTabs,
+  collectPendingFileLabels,
+  formatVersionBadge,
+  hasAdvancedContent,
+  isHiddenPublishedProject,
+  resolveEditorCrop,
+  resolveEditorStatus,
+  resolvePublicStatusLabel,
+  resolveTabBadge,
+  useEditorIssueFocus,
+} from "./authoring/editorState";
 import { ProjectAdvancedTab } from "./authoring/ProjectAdvancedTab";
 import type { VisibilityRecovery } from "./authoring/ProjectDangerZone";
 import { ProjectManageTab } from "./authoring/ProjectManageTab";
@@ -31,135 +43,22 @@ import { usePendingCover } from "./authoring/usePendingImage";
 import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import {
   authorTokenEstimateToForm,
+  findEditorMetadataIssue,
   hasMetadataLengthError,
   type ProjectForm,
   parseAuthorTokenEstimateForm,
   projectForm,
+  type RequirementIssue,
+  type TokenEstimateIssue,
   tokenEstimateError,
 } from "./projectMetadata";
 import "../../styles/workspaces.css";
 
-const PROFILE_KEYS: ReadonlyArray<keyof ProjectForm> = [
-  "title",
-  "summary",
-  "description",
-  "projectType",
-  "includedTypes",
-  "tags",
-  "discordThreadUrl",
-];
-const RELEASE_KEYS: ReadonlyArray<keyof ProjectForm> = ["versionLabel", "schemaVersion", "changelog"];
-const VISUALS_KEYS: ReadonlyArray<keyof ProjectForm> = ["coverPositionX", "coverPositionY", "coverZoom"];
-const ADVANCED_KEYS: ReadonlyArray<keyof ProjectForm> = ["requirements", "variableUsage", "authorTokenEstimate"];
-
-function fieldsChanged(form: ProjectForm, saved: ProjectForm, keys: ReadonlyArray<keyof ProjectForm>): boolean {
-  return keys.some((key) => JSON.stringify(form[key]) !== JSON.stringify(saved[key]));
-}
-
-function collectDirtyTabs(input: {
-  form: ProjectForm;
-  saved: ProjectForm;
-  coverPending: boolean;
-  galleryPending: boolean;
-  filesPending: boolean;
-  membershipDirty: boolean;
-}): ReadonlySet<EditorTabId> {
-  const dirty = new Set<EditorTabId>();
-  if (fieldsChanged(input.form, input.saved, PROFILE_KEYS)) dirty.add("profile");
-  if (input.filesPending || fieldsChanged(input.form, input.saved, RELEASE_KEYS)) dirty.add("release");
-  if (input.coverPending || input.galleryPending || fieldsChanged(input.form, input.saved, VISUALS_KEYS)) {
-    dirty.add("visuals");
-  }
-  if (fieldsChanged(input.form, input.saved, ADVANCED_KEYS)) dirty.add("advanced");
-  if (input.membershipDirty) dirty.add("manage");
-  return dirty;
-}
-
-function isHiddenPublishedProject(project: AuthorProject["project"]): boolean {
-  return Boolean(project.publishedVersionId && project.visibility !== "public");
-}
-
-function formatVersionBadge(label: string | null | undefined, fallback: string): string {
-  const trimmed = (label ?? "").trim();
-  if (!trimmed) return fallback;
-  return /^v/i.test(trimmed) ? trimmed : `v${trimmed}`;
-}
-
-function resolveEditorStatus(input: {
-  anyBusy: boolean;
-  readOnly: boolean;
-  archived: boolean;
-  metadataInvalid: boolean;
-  dirtyCount: number;
-}): { tone: string; text: string } {
-  if (input.anyBusy) return { tone: "bg-[var(--warning)]", text: "正在处理…" };
-  if (input.readOnly) return { tone: "bg-[var(--dim)]", text: input.archived ? "项目已归档" : "当前版本已冻结" };
-  if (input.metadataInvalid) return { tone: "bg-[var(--danger)]", text: "有待修正项" };
-  if (input.dirtyCount > 0) return { tone: "bg-[var(--warning)]", text: `草稿未保存（${input.dirtyCount} 处）` };
-  return { tone: "bg-[#79c985]", text: "草稿已保存" };
-}
-
-function resolvePublicStatusLabel(project: AuthorProject["project"]): string {
-  if (!project.publishedVersionId) return "尚未发布";
-  return project.visibility === "public" ? "公开展示中" : "已下架隐藏";
-}
-
-function hasAdvancedContent(form: ProjectForm): boolean {
-  return (
-    form.variableUsage.entries.length > 0 ||
-    form.requirements.dependencies.length > 0 ||
-    form.requirements.conflicts.length > 0 ||
-    (form.requirements.recommended?.length ?? 0) > 0 ||
-    form.requirements.notes.trim().length > 0 ||
-    Boolean(parseAuthorTokenEstimateForm(form.authorTokenEstimate).value)
-  );
-}
-
-function resolveEditorCrop(cover: ReturnType<typeof usePendingCover>, form: ProjectForm) {
-  return cover.pending
-    ? cover.crop
-    : {
-        coverPositionX: Number(form.coverPositionX),
-        coverPositionY: Number(form.coverPositionY),
-        coverZoom: Number(form.coverZoom),
-      };
-}
-
-function resolveTabBadge(
-  id: EditorTabId,
-  loading: boolean,
-  entryCount: number,
-  advancedFilled: boolean,
-): string | null {
-  if (id === "release") return loading ? "…" : `${entryCount} 条`;
-  if (id === "advanced") return advancedFilled ? "已填" : "选填";
-  return null;
-}
-
-export function ProjectEditor({
-  canAuthor = true,
-  communityInviteUrl,
-  entry,
-  badges,
-  collections = [],
-  onBack,
-  onPreview,
-  onWithdrawAndEdit,
-  onWithdrawOnly,
-  visibilityRecovery,
-  versionBusy = false,
-  onNewVersion,
-  onRefresh,
-  uploadCoverFile,
-  checkCover,
-  onReloadMemberships,
-  onError,
-  onNotice,
-  onDirtyChange,
-}: {
+interface ProjectEditorProps {
   canAuthor?: boolean;
   communityInviteUrl?: string | null;
   entry: AuthorProject;
+  initialTab?: EditorTabId;
   badges?: ReactNode;
   collections?: AuthorCollection[];
   onBack: () => void;
@@ -176,8 +75,31 @@ export function ProjectEditor({
   onError: (message: string) => void;
   onNotice: (message: string) => void;
   onDirtyChange?: (dirty: boolean) => void;
-}) {
-  const [activeTab, setActiveTab] = useState<EditorTabId>("profile");
+}
+
+export function ProjectEditor({
+  canAuthor = true,
+  communityInviteUrl,
+  entry,
+  initialTab = "profile",
+  badges,
+  collections = [],
+  onBack,
+  onPreview,
+  onWithdrawAndEdit,
+  onWithdrawOnly,
+  visibilityRecovery,
+  versionBusy = false,
+  onNewVersion,
+  onRefresh,
+  uploadCoverFile,
+  checkCover,
+  onReloadMemberships,
+  onError,
+  onNotice,
+  onDirtyChange,
+}: ProjectEditorProps) {
+  const [activeTab, setActiveTab] = useState<EditorTabId>(initialTab);
   const [form, setForm] = useState<ProjectForm>(() => projectForm(entry.project, entry));
   const [savedForm, setSavedForm] = useState(() => JSON.stringify(projectForm(entry.project, entry)));
   const [workingVersionId, setWorkingVersionId] = useState(entry.workingVersionId);
@@ -201,20 +123,7 @@ export function ProjectEditor({
   const archived = Boolean(entry.project.archivedAt);
   const readOnly = workingVersionFrozen || archived || isHiddenPublishedProject(entry.project) || !canAuthor;
   const assets = useDraftAssetSelection(readOnly || busy, onNotice, entry.project.id);
-  const {
-    reset: resetAssets,
-    worldbook,
-    regexAssets,
-    startAsset,
-    worldbookError,
-    regexError,
-    startError,
-    worldbookUploaded,
-    regexUploaded,
-    startUploaded,
-    parsingAssets,
-    assetGeneration,
-  } = assets;
+  const { reset: resetAssets, worldbook, regexAssets, startAsset, parsingAssets, assetGeneration } = assets;
   const { coverUrl, submissions, submissionError, setHistoryNonce } = useDraftCoverAndHistory(
     entry.project.id,
     coverSource,
@@ -241,14 +150,9 @@ export function ProjectEditor({
     return { savedFormObj, savedEstimateForm, previousEstimate: parseAuthorTokenEstimateForm(savedEstimateForm).value };
   }, [savedForm]);
   const tokenError = tokenEstimateError(form.authorTokenEstimate, previousEstimate);
+  const metadataIssue = findEditorMetadataIssue(form, previousEstimate, liveWorldbookEntries);
   const metadataInvalid = Boolean(tokenError) || hasMetadataLengthError(form, previousEstimate);
-  const pendingFileLabels = useMemo(() => {
-    const labels: string[] = [];
-    if (worldbook && !worldbookUploaded) labels.push("世界书");
-    if (regexAssets.length > 0 && !regexUploaded) labels.push("正则");
-    if (startAsset && !startUploaded) labels.push("开局设定");
-    return labels;
-  }, [worldbook, worldbookUploaded, regexAssets.length, regexUploaded, startAsset, startUploaded]);
+  const pendingFileLabels = collectPendingFileLabels(assets);
   const dirty =
     metadataDirty ||
     parsingAssets > 0 ||
@@ -423,6 +327,9 @@ export function ProjectEditor({
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  const { tokenFocusRequest, requirementFocusRequest, clearTokenFocus, clearRequirementFocus, jumpToMetadataIssue } =
+    useEditorIssueFocus(setActiveTab, selectTab);
+
   return (
     <div className="flex flex-col gap-0">
       <EditorTopBar
@@ -458,6 +365,7 @@ export function ProjectEditor({
           dirtyTabs={dirtyTabs}
           tabBadge={tabBadge}
           publicStatusLabel={resolvePublicStatusLabel(entry.project)}
+          isPublicLive={Boolean(entry.project.publishedVersionId && entry.project.visibility === "public")}
           draftVersionLabel={draftVersionLabel}
           onSelectTab={selectTab}
         />
@@ -497,6 +405,10 @@ export function ProjectEditor({
             previousEstimate={previousEstimate}
             liveTokenEstimate={liveTokenEstimate}
             liveWorldbookEntries={liveWorldbookEntries}
+            tokenFocusRequest={tokenFocusRequest}
+            requirementFocusRequest={requirementFocusRequest}
+            onTokenFocusHandled={clearTokenFocus}
+            onRequirementFocusHandled={clearRequirementFocus}
             cover={cover}
             coverUrl={coverUrl}
             crop={crop}
@@ -534,6 +446,7 @@ export function ProjectEditor({
           busy={anyBusy}
           metadataDirty={metadataDirty}
           metadataInvalid={metadataInvalid}
+          metadataIssue={metadataIssue}
           metadataError={tokenError}
           projectTypeMissing={!form.projectType}
           inventory={inventory}
@@ -543,12 +456,12 @@ export function ProjectEditor({
           pendingCover={Boolean(cover.pending)}
           pendingGallery={galleryPending}
           pendingFileLabels={pendingFileLabels}
-          fileError={Boolean(worldbookError || regexError || startError)}
+          fileError={Boolean(assets.worldbookError || assets.regexError || assets.startError)}
           frozen={readOnly}
           hasWorkingVersion={Boolean(workingVersionId)}
           replacementWarning={confirm ? replacementWarning(entry, form.versionLabel) : null}
           confirm={confirm}
-          onJumpToProfile={() => selectTab("profile")}
+          onJumpToMetadataIssue={jumpToMetadataIssue}
           onJumpToFiles={() => selectTab("release")}
           onJumpToVisuals={() => selectTab("visuals")}
           onConfirm={() => void sendSubmission()}
@@ -589,6 +502,10 @@ function EditorTabContent({
   previousEstimate,
   liveTokenEstimate,
   liveWorldbookEntries,
+  tokenFocusRequest,
+  requirementFocusRequest,
+  onTokenFocusHandled,
+  onRequirementFocusHandled,
   cover,
   coverUrl,
   crop,
@@ -634,6 +551,10 @@ function EditorTabContent({
   previousEstimate: AuthorTokenEstimateContract | null;
   liveTokenEstimate: WorldbookTokenEstimate | null;
   liveWorldbookEntries: readonly WorldbookEntryTokenSummary[];
+  tokenFocusRequest: { nonce: number; issue: TokenEstimateIssue } | null;
+  requirementFocusRequest: { nonce: number; issue: RequirementIssue } | null;
+  onTokenFocusHandled: (nonce: number) => void;
+  onRequirementFocusHandled: (nonce: number) => void;
   cover: ReturnType<typeof usePendingCover>;
   coverUrl: string | null;
   crop: { coverPositionX: number; coverPositionY: number; coverZoom: number };
@@ -771,6 +692,10 @@ function EditorTabContent({
           systemTokenEstimate={liveTokenEstimate}
           worldbookEntries={liveWorldbookEntries}
           worldbookPending={Boolean(assets.worldbook && !assets.worldbookUploaded)}
+          tokenFocusRequest={tokenFocusRequest}
+          requirementFocusRequest={requirementFocusRequest}
+          onTokenFocusHandled={onTokenFocusHandled}
+          onRequirementFocusHandled={onRequirementFocusHandled}
           onOpenFiles={() => onSelectTab("release")}
         />
       </div>

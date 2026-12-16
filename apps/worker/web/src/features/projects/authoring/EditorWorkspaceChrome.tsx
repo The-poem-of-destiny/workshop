@@ -327,6 +327,7 @@ export function EditorSidebar({
   dirtyTabs,
   tabBadge,
   publicStatusLabel,
+  isPublicLive,
   draftVersionLabel,
   onSelectTab,
 }: {
@@ -334,6 +335,7 @@ export function EditorSidebar({
   dirtyTabs: ReadonlySet<EditorTabId>;
   tabBadge: (id: EditorTabId) => string | null;
   publicStatusLabel: string;
+  isPublicLive: boolean;
   draftVersionLabel: string;
   onSelectTab: (id: EditorTabId) => void;
 }) {
@@ -393,7 +395,14 @@ export function EditorSidebar({
         <div className="font-semibold text-[var(--text)]">版本状态对照</div>
         <div className="flex items-center justify-between gap-2 text-[var(--muted)]">
           <span>线上公开</span>
-          <span className="rounded-[5px] border border-[rgba(121,201,133,0.3)] bg-[rgba(121,201,133,0.12)] px-2 py-0.5 font-mono text-[11px] text-[#79c985]">
+          <span
+            className={clsx(
+              "rounded-[5px] border px-2 py-0.5 font-mono text-[11px]",
+              isPublicLive
+                ? "border-[rgba(121,201,133,0.3)] bg-[rgba(121,201,133,0.12)] text-[#79c985]"
+                : "border-white/[0.16] bg-[var(--surface-raised)] text-[var(--muted)]",
+            )}
+          >
             {publicStatusLabel}
           </span>
         </div>

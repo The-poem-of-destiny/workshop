@@ -13,6 +13,8 @@ import {
   EMPTY_ENTRY_TOKEN_ESTIMATE_FORM,
   type EntryTokenEstimateForm,
   parseEntryTokenEstimateForm,
+  type TokenEstimateFieldKey,
+  type TokenEstimateIssue,
   tokenEstimateError,
 } from "../projectMetadata";
 
@@ -34,6 +36,8 @@ export function TokenEstimateEditor({
   systemEstimate,
   previousEstimate,
   worldbookEntries,
+  focusRequest,
+  onFocusHandled,
   onChange,
 }: {
   idPrefix: string;
@@ -42,12 +46,17 @@ export function TokenEstimateEditor({
   systemEstimate?: WorldbookTokenEstimate | null;
   previousEstimate?: AuthorTokenEstimateContract | null;
   worldbookEntries?: readonly WorldbookEntryTokenSummary[];
+  focusRequest?: { nonce: number; issue: TokenEstimateIssue } | null;
+  onFocusHandled?: (nonce: number) => void;
   onChange: (next: AuthorTokenEstimateForm) => void;
 }) {
   const [entrySearch, setEntrySearch] = useState("");
   const entries = worldbookEntries ?? [];
   const hasWorldbookEntries = entries.length > 0;
   const tokenError = tokenEstimateError(value, previousEstimate);
+  const projectInputRefs = useRef<Partial<Record<TokenEstimateFieldKey, HTMLInputElement | null>>>({});
+  const entryInputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+  const handledFocusNonce = useRef<number>(0);
 
   const merged = useMemo(() => {
     if (!hasWorldbookEntries) return null;
@@ -69,6 +78,46 @@ export function TokenEstimateEditor({
     if (tokenError || (annotatedCount > 0 && !hadAnnotated.current)) setEntriesOpen(true);
     hadAnnotated.current = annotatedCount > 0;
   }, [tokenError, annotatedCount]);
+
+  useEffect(() => {
+    if (!focusRequest || focusRequest.nonce === handledFocusNonce.current) return;
+    const { issue, nonce } = focusRequest;
+    if (hasWorldbookEntries && issue.scope === "entry") {
+      if (entrySearch) {
+        setEntrySearch("");
+        return;
+      }
+      if (!entriesOpen) {
+        setEntriesOpen(true);
+        return;
+      }
+      handledFocusNonce.current = nonce;
+      onFocusHandled?.(nonce);
+      const target = entryInputRefs.current.get(`${issue.entryKey}:${issue.field}`);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        target.focus();
+      }
+      return;
+    }
+    handledFocusNonce.current = nonce;
+    onFocusHandled?.(nonce);
+    if (!hasWorldbookEntries && issue.scope === "project") {
+      const target = projectInputRefs.current[issue.field];
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        target.focus();
+      }
+    }
+  }, [focusRequest, hasWorldbookEntries, entrySearch, entriesOpen, onFocusHandled]);
+
+  function bindEntryRef(entryKey: string, field: TokenEstimateFieldKey) {
+    return (node: HTMLInputElement | null) => {
+      const key = `${entryKey}:${field}`;
+      if (node) entryInputRefs.current.set(key, node);
+      else entryInputRefs.current.delete(key);
+    };
+  }
 
   const filteredEntries = useMemo(() => {
     const query = entrySearch.trim().toLocaleLowerCase();
@@ -215,6 +264,7 @@ export function TokenEstimateEditor({
                       <div className="token-entry-metric">
                         <span>常态</span>
                         <Input
+                          ref={bindEntryRef(item.entryKey, "constantMin")}
                           type="text"
                           inputMode="numeric"
                           placeholder={String(item.staticTokens)}
@@ -228,6 +278,7 @@ export function TokenEstimateEditor({
                           ~
                         </span>
                         <Input
+                          ref={bindEntryRef(item.entryKey, "constantMax")}
                           type="text"
                           inputMode="numeric"
                           placeholder="上限"
@@ -241,6 +292,7 @@ export function TokenEstimateEditor({
                       <div className="token-entry-metric">
                         <span>最高</span>
                         <Input
+                          ref={bindEntryRef(item.entryKey, "peakMin")}
                           type="text"
                           inputMode="numeric"
                           placeholder={String(item.staticTokens)}
@@ -254,6 +306,7 @@ export function TokenEstimateEditor({
                           ~
                         </span>
                         <Input
+                          ref={bindEntryRef(item.entryKey, "peakMax")}
                           type="text"
                           inputMode="numeric"
                           placeholder="上限"
@@ -282,6 +335,9 @@ export function TokenEstimateEditor({
             <span className="token-estimate-row-label">常态占用</span>
             <div className="token-estimate-range-inputs">
               <Input
+                ref={(node) => {
+                  projectInputRefs.current.constantMin = node;
+                }}
                 id={`${idPrefix}-token-constant-min`}
                 type="text"
                 inputMode="numeric"
@@ -295,6 +351,9 @@ export function TokenEstimateEditor({
                 ~
               </span>
               <Input
+                ref={(node) => {
+                  projectInputRefs.current.constantMax = node;
+                }}
                 id={`${idPrefix}-token-constant-max`}
                 type="text"
                 inputMode="numeric"
@@ -311,6 +370,9 @@ export function TokenEstimateEditor({
             <span className="token-estimate-row-label">最高占用</span>
             <div className="token-estimate-range-inputs">
               <Input
+                ref={(node) => {
+                  projectInputRefs.current.peakMin = node;
+                }}
                 id={`${idPrefix}-token-peak-min`}
                 type="text"
                 inputMode="numeric"
@@ -324,6 +386,9 @@ export function TokenEstimateEditor({
                 ~
               </span>
               <Input
+                ref={(node) => {
+                  projectInputRefs.current.peakMax = node;
+                }}
                 id={`${idPrefix}-token-peak-max`}
                 type="text"
                 inputMode="numeric"

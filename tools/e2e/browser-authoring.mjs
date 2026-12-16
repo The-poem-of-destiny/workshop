@@ -1,6 +1,7 @@
 import { checkImageReplacement } from "./browser-author-cover.mjs";
 import { checkStaleVisibility, returnToPublicCatalogue, waitForPublicCard } from "./browser-publication.mjs";
 import { checkMixedTokenEstimate, mixedTokenWorldbook } from "./browser-token-estimates.mjs";
+import { checkMarkdownToolbarAndUndo, checkSubmissionTokenJump } from "./browser-workbench-ux.mjs";
 import { acquisitionHeaders, assert, sleep, taxonomyTags, tokens } from "./harness.mjs";
 
 async function createClassifiedDraft(page) {
@@ -14,6 +15,11 @@ async function createClassifiedDraft(page) {
     "primary classification is mandatory",
   );
   const primary = create.getByRole("combobox", { name: "主要分类（必选）", exact: true });
+  await create.getByRole("button", { name: "请选择主要分类", exact: true }).click();
+  assert(
+    await primary.evaluate((el) => document.activeElement === el),
+    "clicking the missing primary classification prompt focuses the primary select",
+  );
   assert(
     JSON.stringify(
       await primary.locator("option").evaluateAll((options) => options.map((option) => option.value).filter(Boolean)),
@@ -113,6 +119,14 @@ async function openEditorTab(editor, label) {
 async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   let editor = page.getByRole("region", { name: "E2E Taxonomy Draft · 编辑项目", exact: true });
   await editor.waitFor({ state: "visible", timeout: 10_000 });
+  assert(
+    (await editor
+      .getByRole("tab", { name: /^版本更新与文件/ })
+      .first()
+      .getAttribute("aria-selected")) === "true",
+    "newly created draft opens directly on the version and files tab",
+  );
+  await openEditorTab(editor, "作品资料");
   await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("玩法机制");
   const editIncluded = editor.getByRole("group", { name: "包含的其他类型（可选）", exact: true });
   assert(
@@ -163,6 +177,8 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   assert((await editor.locator(".tag-chip").count()) === 19, "saved ordinary tags survive a full reload");
 
   const review = editor.getByRole("button", { name: "核对送审", exact: true });
+  await checkMarkdownToolbarAndUndo(page, editor);
+  await checkSubmissionTokenJump(page, editor, openEditorTab, review);
   await review.click();
   const emptyChecklist = page.getByRole("dialog", { name: "核对发版清单并送审", exact: true });
   await emptyChecklist.waitFor({ state: "visible" });

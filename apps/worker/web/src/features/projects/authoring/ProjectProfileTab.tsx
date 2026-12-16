@@ -76,19 +76,41 @@ export function ProjectProfileTab({
         <MarkdownEditor
           id="description-field"
           label="作品详细介绍（支持 Markdown）"
-          hint="可点右上角「分栏」或「预览」实时核对排版效果"
+          hint={
+            <>
+              可点右上角<span className="hidden md:inline">「分栏」或</span>「预览」实时核对排版效果
+            </>
+          }
           value={form.description}
           placeholder="介绍作品设定、使用方法或注意事项…"
           disabled={disabled}
           minHeightClass="min-h-[360px]"
           onChange={(next) => update("description", next)}
         />
+
+        <label
+          htmlFor="discordThreadUrl-field"
+          className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]"
+        >
+          <span>Discord 讨论链接（鼓励填写）</span>
+          <Input
+            id="discordThreadUrl-field"
+            className={EDITOR_INPUT_CLASS}
+            placeholder="https://discord.com/channels/..."
+            disabled={disabled}
+            value={form.discordThreadUrl}
+            onChange={(event) => update("discordThreadUrl", event.target.value)}
+          />
+          <span className="text-xs font-normal text-[var(--muted)]">
+            鼓励填写本作品在社区的讨论帖链接，注意：仅限填写本社区自有服务器的链接
+          </span>
+        </label>
       </section>
 
       <section className={EDITOR_CARD_CLASS}>
         <div className="flex flex-col gap-1">
-          <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">分类、标签与社区讨论</h4>
-          <p className="m-0 text-xs text-[var(--muted)]">帮助玩家通过目录筛选找到你的作品，并前往社区讨论帖反馈。</p>
+          <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">分类与标签</h4>
+          <p className="m-0 text-xs text-[var(--muted)]">帮助玩家通过目录筛选找到你的作品。</p>
         </div>
 
         <ProjectClassification
@@ -111,24 +133,6 @@ export function ProjectProfileTab({
             onChange={(tags) => setForm((previous) => ({ ...previous, tags }))}
           />
         </div>
-
-        <label
-          htmlFor="discordThreadUrl-field"
-          className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]"
-        >
-          <span>Discord 讨论链接（鼓励填写）</span>
-          <Input
-            id="discordThreadUrl-field"
-            className={EDITOR_INPUT_CLASS}
-            placeholder="https://discord.com/channels/..."
-            disabled={disabled}
-            value={form.discordThreadUrl}
-            onChange={(event) => update("discordThreadUrl", event.target.value)}
-          />
-          <span className="text-xs font-normal text-[var(--muted)]">
-            鼓励填写本作品在社区的讨论帖链接，注意：仅限填写本社区自有服务器的链接
-          </span>
-        </label>
       </section>
     </div>
   );

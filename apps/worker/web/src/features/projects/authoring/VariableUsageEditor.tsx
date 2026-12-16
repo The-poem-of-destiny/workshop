@@ -16,6 +16,7 @@ import {
 import { useId, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
+import { Select } from "../../../components/ui/select";
 
 const SCOPE_OPTIONS: ReadonlyArray<{ value: VariableScope; label: string }> = [
   { value: "stat_data", label: "角色状态变量（游戏状态）" },
@@ -165,11 +166,12 @@ export function VariableUsageEditor({
                           <code className="variable-usage-path">
                             {entry.path === "*" ? "全部游戏状态（*）" : entry.path}
                           </code>
-                          <select
+                          <Select
                             aria-label={`${entry.path} 读写方式`}
                             disabled={disabled}
                             value={entry.access}
-                            className="h-8 rounded-md border border-[var(--border-strong)] bg-[var(--surface-input)] px-2.5 text-xs text-[var(--text)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-50"
+                            wrapperClassName="w-auto shrink-0"
+                            className="min-h-8 py-1 pl-2.5 pr-8 text-xs leading-4"
                             onChange={(event) =>
                               updateEntry(entry, {
                                 access: event.target.value === "write" ? "write" : "read",
@@ -182,7 +184,7 @@ export function VariableUsageEditor({
                             <option value="read" className="bg-[var(--surface)] text-[var(--text)]">
                               只读
                             </option>
-                          </select>
+                          </Select>
                           <span className="variable-badge variable-badge-source">
                             {entry.source === "auto" ? "自动提取" : "手动补充"}
                           </span>
@@ -240,11 +242,10 @@ export function VariableUsageEditor({
               className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]"
             >
               <span>作用域</span>
-              <select
+              <Select
                 id={`${idPrefix}-scope`}
                 disabled={disabled}
                 value={scope}
-                className="h-10 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface-input)] px-3 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-50"
                 onChange={(event) => setScope(event.target.value as VariableScope)}
               >
                 {SCOPE_OPTIONS.map((option) => (
@@ -252,7 +253,7 @@ export function VariableUsageEditor({
                     {option.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label
               htmlFor={`${idPrefix}-path`}
@@ -275,11 +276,10 @@ export function VariableUsageEditor({
               className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]"
             >
               <span>读写方式</span>
-              <select
+              <Select
                 id={`${idPrefix}-access`}
                 disabled={disabled}
                 value={access}
-                className="h-10 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface-input)] px-3 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-50"
                 onChange={(event) => setAccess(event.target.value === "write" ? "write" : "read")}
               >
                 <option value="write" className="bg-[var(--surface)] text-[var(--text)]">
@@ -288,7 +288,7 @@ export function VariableUsageEditor({
                 <option value="read" className="bg-[var(--surface)] text-[var(--text)]">
                   只读
                 </option>
-              </select>
+              </Select>
             </label>
             <label
               htmlFor={`${idPrefix}-note`}

@@ -77,7 +77,8 @@ export function ProjectReleaseTab({
     setForm((previous) => ({ ...previous, [key]: value }));
   }
 
-  const changelogTooLong = countCodePoints(form.changelog) > MAX_CHANGELOG_LENGTH;
+  const changelogCount = countCodePoints(form.changelog);
+  const changelogTooLong = changelogCount > MAX_CHANGELOG_LENGTH;
 
   return (
     <div className="flex flex-col gap-5">
@@ -123,6 +124,13 @@ export function ProjectReleaseTab({
           id="changelog-field"
           label="更新日志（选填，支持 Markdown）"
           hint="说明本版本新增、调整或修复的内容"
+          labelMeta={
+            <span
+              className={`font-mono text-xs ${changelogTooLong ? "font-semibold text-[var(--danger)]" : "font-normal text-[var(--dim)]"}`}
+            >
+              {changelogCount} / {MAX_CHANGELOG_LENGTH} 字
+            </span>
+          }
           value={form.changelog}
           placeholder="说明本版本新增、调整或修复的内容…"
           disabled={disabled}
@@ -132,7 +140,7 @@ export function ProjectReleaseTab({
         />
         {changelogTooLong ? (
           <span className="text-xs text-[var(--danger)]" role="alert">
-            更新日志过长，请精简后再继续
+            更新日志超出 {MAX_CHANGELOG_LENGTH} 字，请精简后再继续
           </span>
         ) : null}
       </section>

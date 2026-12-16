@@ -1,9 +1,26 @@
 import type { Requirements } from "@workshop/contracts";
 import { useId, useRef } from "react";
 import { Input } from "../../../components/ui/input";
+import { Select } from "../../../components/ui/select";
 import { Textarea } from "../../../components/ui/textarea";
 import { newId } from "../../../lib/newId";
+import type { RequirementIssue } from "../projectMetadata";
 import { ProjectTargetPicker } from "./ProjectTargetPicker";
+
+const REQUIREMENT_GROUP_LABELS = { dependencies: "依赖", conflicts: "冲突", recommended: "推荐" } as const;
+
+export function focusRequirementField(container: HTMLElement | null, issue: RequirementIssue): void {
+  if (!container) return;
+  const expectedLegend = `${REQUIREMENT_GROUP_LABELS[issue.group]} ${issue.index + 1}`;
+  const box = [...container.querySelectorAll<HTMLFieldSetElement>("fieldset.requirement-item-box")].find(
+    (fieldset) => fieldset.querySelector("legend")?.textContent?.trim() === expectedLegend,
+  );
+  const input = box?.querySelector<HTMLElement>("textarea, input:not([type='hidden'])") ?? box;
+  if (input) {
+    input.scrollIntoView({ behavior: "smooth", block: "center" });
+    input.focus();
+  }
+}
 
 type Target = Requirements["dependencies"][number];
 
@@ -19,12 +36,12 @@ function TargetEditor({
   const controlId = useId();
   return (
     <>
-      <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]">
+      <label htmlFor={`${controlId}-kind`} className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]">
         <span>声明对象</span>
-        <select
+        <Select
+          id={`${controlId}-kind`}
           disabled={disabled}
           value={value.kind}
-          className="h-10 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface-input)] px-3 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-50"
           onChange={(event) => {
             const kind = event.target.value;
             onChange(
@@ -45,7 +62,7 @@ function TargetEditor({
           <option value="external" className="bg-[var(--surface)] text-[var(--text)]">
             外部内容／文字说明
           </option>
-        </select>
+        </Select>
       </label>
       {value.kind === "project" ? (
         <>
@@ -72,12 +89,15 @@ function TargetEditor({
         </>
       ) : value.kind === "original-entry" ? (
         <div className="workspace-form-grid req-inline-grid">
-          <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]">
+          <label
+            htmlFor={`${controlId}-entry-kind`}
+            className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]"
+          >
             <span>条目类型</span>
-            <select
+            <Select
+              id={`${controlId}-entry-kind`}
               disabled={disabled}
               value={value.entryKind}
-              className="h-10 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface-input)] px-3 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-50"
               onChange={(event) =>
                 onChange({ ...value, entryKind: event.target.value === "regex" ? "regex" : "worldbook" })
               }
@@ -88,7 +108,7 @@ function TargetEditor({
               <option value="regex" className="bg-[var(--surface)] text-[var(--text)]">
                 正则脚本
               </option>
-            </select>
+            </Select>
           </label>
           <label htmlFor={`${controlId}-key`} className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]">
             <span>原卡条目名称 / 关键词</span>
@@ -192,11 +212,14 @@ export function RequirementsEditor({
         {value.conflicts.map((item, index) => (
           <fieldset key={keys.current.conflicts[index]} className="requirement-item-box">
             <legend>冲突 {index + 1}</legend>
-            <label className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]">
+            <label
+              htmlFor={`conflict-mode-${keys.current.conflicts[index]}`}
+              className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]"
+            >
               <span>方式</span>
-              <select
+              <Select
+                id={`conflict-mode-${keys.current.conflicts[index]}`}
                 value={item.mode}
-                className="h-10 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface-input)] px-3 text-sm text-[var(--text)] focus:border-[var(--accent)] focus:outline-none disabled:opacity-50"
                 onChange={(event) =>
                   onChange({
                     ...value,
@@ -214,7 +237,7 @@ export function RequirementsEditor({
                 <option value="override" className="bg-[var(--surface)] text-[var(--text)]">
                   替代覆盖目标条目
                 </option>
-              </select>
+              </Select>
             </label>
             <TargetEditor
               value={item.target}

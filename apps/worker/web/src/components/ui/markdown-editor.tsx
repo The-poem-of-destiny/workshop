@@ -1,21 +1,104 @@
 import { clsx } from "clsx";
-import { useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { Markdown } from "../../lib/markdown";
 
 type EditorMode = "edit" | "split" | "preview";
+export type MarkdownToolbarAction = "h2" | "bold" | "list" | "quote" | "code";
 
-const TOOLBAR_SNIPPETS = [
-  { key: "h2", label: "标题", title: "插入二级标题", snippet: "## ", bold: false },
-  { key: "bold", label: "B", title: "加粗", snippet: "**重点** ", bold: true },
-  { key: "list", label: "• 列表", title: "列表", snippet: "- ", bold: false },
-  { key: "quote", label: "引用", title: "引用", snippet: "> ", bold: false },
-  { key: "code", label: "</>", title: "行内代码", snippet: "`代码` ", bold: false },
-] as const;
+const TOOLBAR_ITEMS: ReadonlyArray<{
+  key: MarkdownToolbarAction;
+  label: string;
+  title: string;
+  bold: boolean;
+}> = [
+  { key: "h2", label: "标题", title: "插入二级标题", bold: false },
+  { key: "bold", label: "B", title: "加粗", bold: true },
+  { key: "list", label: "• 列表", title: "列表", bold: false },
+  { key: "quote", label: "引用", title: "引用", bold: false },
+  { key: "code", label: "</>", title: "行内代码", bold: false },
+];
+
+const INLINE_FORMATS = {
+  bold: { before: "**", after: "**", placeholder: "重点" },
+  code: { before: "`", after: "`", placeholder: "代码" },
+} as const;
+
+const LINE_FORMATS = {
+  h2: { prefix: "## ", placeholder: "标题" },
+  list: { prefix: "- ", placeholder: "列表项" },
+  quote: { prefix: "> ", placeholder: "引用内容" },
+} as const;
+
+export interface MarkdownToolbarEdit {
+  replaceStart: number;
+  replaceEnd: number;
+  replacement: string;
+  selectionStart: number;
+  selectionEnd: number;
+}
+
+export function computeMarkdownToolbarEdit(
+  value: string,
+  rawStart: number,
+  rawEnd: number,
+  action: MarkdownToolbarAction,
+): MarkdownToolbarEdit {
+  const start = Math.max(0, Math.min(rawStart, value.length));
+  const end = Math.max(start, Math.min(rawEnd, value.length));
+  const selected = value.slice(start, end);
+
+  if (action === "bold" || action === "code") {
+    const { before, after, placeholder } = INLINE_FORMATS[action];
+    const content = selected || placeholder;
+    const replacement = `${before}${content}${after}`;
+    return {
+      replaceStart: start,
+      replaceEnd: end,
+      replacement,
+      selectionStart: start + before.length,
+      selectionEnd: start + before.length + content.length,
+    };
+  }
+
+  const { prefix, placeholder } = LINE_FORMATS[action];
+  if (selected.length > 0) {
+    const lineStart = start === 0 ? 0 : value.lastIndexOf("\n", start - 1) + 1;
+    const blockEnd = end > start && value[end - 1] === "\n" ? end - 1 : end;
+    const block = value.slice(lineStart, blockEnd);
+    const replacement = block
+      .split("\n")
+      .map((line) => `${prefix}${line}`)
+      .join("\n");
+    const singleLine = !block.includes("\n");
+    return {
+      replaceStart: lineStart,
+      replaceEnd: blockEnd,
+      replacement,
+      selectionStart: singleLine ? start + prefix.length : lineStart,
+      selectionEnd: singleLine ? blockEnd + prefix.length : lineStart + replacement.length,
+    };
+  }
+
+  const needsLeadingNewline = start > 0 && value[start - 1] !== "\n";
+  const needsTrailingNewline = start < value.length && value[start] !== "\n";
+  const leading = needsLeadingNewline ? "\n" : "";
+  const trailing = needsTrailingNewline ? "\n" : "";
+  const replacement = `${leading}${prefix}${placeholder}${trailing}`;
+  const contentStart = start + leading.length + prefix.length;
+  return {
+    replaceStart: start,
+    replaceEnd: end,
+    replacement,
+    selectionStart: contentStart,
+    selectionEnd: contentStart + placeholder.length,
+  };
+}
 
 export function MarkdownEditor({
   id,
   label,
   hint,
+  labelMeta,
   value,
   placeholder,
   disabled = false,
@@ -25,7 +108,8 @@ export function MarkdownEditor({
 }: {
   id: string;
   label: string;
-  hint?: string;
+  hint?: ReactNode;
+  labelMeta?: ReactNode;
   value: string;
   placeholder?: string;
   disabled?: boolean;
@@ -37,23 +121,39 @@ export function MarkdownEditor({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const labelId = useId();
 
-  function insertSnippet(snippet: string): void {
+  function applyFormat(action: MarkdownToolbarAction): void {
     if (disabled) return;
-    if (mode === "preview") setMode("edit");
-    const el = textareaRef.current;
-    if (!el) {
-      onChange(`${value}${value && !value.endsWith("\n") ? "\n" : ""}${snippet}`);
+    if (mode === "preview") {
+      const edit = computeMarkdownToolbarEdit(value, value.length, value.length, action);
+      const next = `${value.slice(0, edit.replaceStart)}${edit.replacement}${value.slice(edit.replaceEnd)}`;
+      setMode("edit");
+      onChange(next);
+      requestAnimationFrame(() => {
+        const nextEl = textareaRef.current;
+        if (!nextEl) return;
+        nextEl.focus();
+        nextEl.setSelectionRange(edit.selectionStart, edit.selectionEnd);
+      });
       return;
     }
-    const start = el.selectionStart ?? value.length;
-    const end = el.selectionEnd ?? value.length;
-    const next = `${value.slice(0, start)}${snippet}${value.slice(end)}`;
-    onChange(next);
-    requestAnimationFrame(() => {
-      el.focus();
-      const caret = start + snippet.length;
-      el.setSelectionRange(caret, caret);
-    });
+    const el = textareaRef.current;
+    if (!el) return;
+    const currentValue = el.value;
+    const start = el.selectionStart ?? currentValue.length;
+    const end = el.selectionEnd ?? currentValue.length;
+    const edit = computeMarkdownToolbarEdit(currentValue, start, end, action);
+    const expectedNext = `${currentValue.slice(0, edit.replaceStart)}${edit.replacement}${currentValue.slice(edit.replaceEnd)}`;
+    el.focus();
+    el.setSelectionRange(edit.replaceStart, edit.replaceEnd);
+    const usedExecCommand =
+      typeof document.execCommand === "function" &&
+      document.execCommand("insertText", false, edit.replacement) &&
+      el.value === expectedNext;
+    if (!usedExecCommand) {
+      el.setRangeText(edit.replacement, edit.replaceStart, edit.replaceEnd, "preserve");
+      onChange(expectedNext);
+    }
+    el.setSelectionRange(edit.selectionStart, edit.selectionEnd);
   }
 
   return (
@@ -62,7 +162,10 @@ export function MarkdownEditor({
         <label id={labelId} htmlFor={id} className="text-[13px] font-medium text-[var(--text)]">
           {label}
         </label>
-        {hint ? <span className="text-xs font-normal text-[var(--dim)]">{hint}</span> : null}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {hint ? <span className="text-xs font-normal text-[var(--dim)]">{hint}</span> : null}
+          {labelMeta}
+        </div>
       </div>
 
       <div
@@ -73,14 +176,15 @@ export function MarkdownEditor({
       >
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/[0.09] bg-[#151922] px-3 py-2">
           <div className="flex flex-wrap items-center gap-1" role="toolbar" aria-label={`${label}格式工具栏`}>
-            {TOOLBAR_SNIPPETS.map((item) => (
+            {TOOLBAR_ITEMS.map((item) => (
               <button
                 key={item.key}
                 type="button"
                 title={item.title}
                 aria-label={item.title}
                 disabled={disabled}
-                onClick={() => insertSnippet(item.snippet)}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => applyFormat(item.key)}
                 className={clsx(
                   "inline-flex h-7 items-center rounded-[5px] border border-transparent bg-transparent px-[9px] text-xs leading-none text-[var(--muted)] transition-colors hover:border-white/[0.09] hover:bg-[var(--surface-raised)] hover:text-[var(--text)] disabled:opacity-50",
                   item.bold && "font-bold",

@@ -1,6 +1,8 @@
 import { AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
+import { useRef } from "react";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 import { keyedItems } from "../../../lib/keyedItems";
+import type { MetadataIssue } from "../projectMetadata";
 import type { useSavedEntries } from "./CurrentVersionEntries";
 import type { LocalCheck } from "./checker";
 
@@ -80,12 +82,24 @@ function resolveFilesDescription(input: {
   return "将直接提交当前草稿已保存内容，由服务器与审核员复核";
 }
 
+function resolveProfileTitle(input: {
+  metadataIssue: MetadataIssue | null;
+  projectTitle: string;
+  versionSuffix: string;
+}): string {
+  if (input.metadataIssue?.tab === "advanced") return "进阶声明";
+  if (input.metadataIssue?.tab === "release") return "版本更新与文件";
+  return `作品资料（《${input.projectTitle.trim() || "未命名"}》${input.versionSuffix}）`;
+}
+
 function resolveProfileDescription(input: {
   titleMissing: boolean;
   projectTypeMissing: boolean;
   metadataInvalid: boolean;
+  metadataIssue: MetadataIssue | null;
   metadataError?: string | null;
 }): string {
+  if (input.metadataIssue) return input.metadataIssue.message;
   if (input.titleMissing) return "请先填写作品标题";
   if (input.projectTypeMissing) return "请先选择主要分类";
   if (input.metadataInvalid) return input.metadataError ?? "部分资料字段超出限制或格式无效，请修正后再提交";
@@ -97,6 +111,7 @@ export function ProjectSubmissionReview({
   busy,
   metadataDirty,
   metadataInvalid = false,
+  metadataIssue = null,
   metadataError,
   projectTypeMissing = false,
   inventory,
@@ -111,7 +126,7 @@ export function ProjectSubmissionReview({
   hasWorkingVersion,
   replacementWarning,
   confirm,
-  onJumpToProfile,
+  onJumpToMetadataIssue,
   onJumpToFiles,
   onJumpToVisuals,
   onConfirm,
@@ -121,6 +136,7 @@ export function ProjectSubmissionReview({
   busy: boolean;
   metadataDirty: boolean;
   metadataInvalid?: boolean;
+  metadataIssue?: MetadataIssue | null;
   metadataError?: string | null;
   projectTypeMissing?: boolean;
   inventory: ReturnType<typeof useSavedEntries>;
@@ -135,16 +151,17 @@ export function ProjectSubmissionReview({
   hasWorkingVersion: boolean;
   replacementWarning: string | null;
   confirm: { kind: "warn" | "block" | "missing" | "pass" } | null;
-  onJumpToProfile: () => void;
+  onJumpToMetadataIssue: (issue: MetadataIssue | null) => void;
   onJumpToFiles: () => void;
   onJumpToVisuals: () => void;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const pendingJumpRef = useRef<(() => void) | null>(null);
   const saved = inventory.entries.length;
   const hasAnyContent = saved > 0 || pendingFileLabels.length > 0;
   const titleMissing = !projectTitle.trim();
-  const profileBlocked = titleMissing || projectTypeMissing || metadataInvalid;
+  const profileBlocked = titleMissing || projectTypeMissing || metadataInvalid || Boolean(metadataIssue);
   const filesBlocked = inventory.loading || Boolean(inventory.error) || !hasAnyContent;
   const needsAutoSave = metadataDirty || pendingCover || pendingFileLabels.length > 0;
   const canConfirm =
@@ -161,8 +178,8 @@ export function ProjectSubmissionReview({
   const pendingFileSuffix = pendingFileLabels.length > 0 ? ` · 待传 ${pendingFileLabels.join("、")}` : "";
 
   function go(fn: () => void) {
+    pendingJumpRef.current = fn;
     onCancel();
-    fn();
   }
 
   return (
@@ -187,14 +204,27 @@ export function ProjectSubmissionReview({
       busy={busy}
       onConfirm={onConfirm}
       onCancel={onCancel}
+      onCloseAutoFocus={(event) => {
+        const jump = pendingJumpRef.current;
+        if (!jump) return;
+        pendingJumpRef.current = null;
+        event.preventDefault();
+        jump();
+      }}
     >
       <div className="flex flex-col gap-2.5 text-xs">
         <ChecklistRow
           status={profileBlocked ? "error" : "ok"}
-          title={`作品资料（《${projectTitle.trim() || "未命名"}》${versionSuffix}）`}
-          description={resolveProfileDescription({ titleMissing, projectTypeMissing, metadataInvalid, metadataError })}
+          title={resolveProfileTitle({ metadataIssue, projectTitle, versionSuffix })}
+          description={resolveProfileDescription({
+            titleMissing,
+            projectTypeMissing,
+            metadataInvalid,
+            metadataIssue,
+            metadataError,
+          })}
           actionLabel={profileBlocked ? "前往修改" : undefined}
-          onAction={profileBlocked ? () => go(onJumpToProfile) : undefined}
+          onAction={profileBlocked ? () => go(() => onJumpToMetadataIssue(metadataIssue)) : undefined}
         />
 
         <ChecklistRow

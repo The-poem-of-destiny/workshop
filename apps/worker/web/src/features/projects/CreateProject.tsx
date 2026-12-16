@@ -1,6 +1,6 @@
 import { clsx } from "clsx";
 import { ArrowLeft } from "lucide-react";
-import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { api, formatUserError } from "../../api";
 import { Input } from "../../components/ui/input";
 import { MarkdownEditor } from "../../components/ui/markdown-editor";
@@ -14,8 +14,12 @@ import {
   handleTabListKeyDown,
 } from "./authoring/EditorWorkspaceChrome";
 import { ImagePicker } from "./authoring/ImagePicker";
-import { ProjectClassification } from "./authoring/ProjectClassification";
-import { RequirementsEditor } from "./authoring/RequirementsEditor";
+import {
+  ClassificationGuideDetails,
+  IncludedTypesField,
+  PrimaryClassificationField,
+} from "./authoring/ProjectClassification";
+import { focusRequirementField, RequirementsEditor } from "./authoring/RequirementsEditor";
 import { TagPicker } from "./authoring/TagPicker";
 import { TokenEstimateEditor } from "./authoring/TokenEstimateEditor";
 import { usePendingImage } from "./authoring/usePendingImage";
@@ -23,12 +27,15 @@ import { VariableUsageEditor } from "./authoring/VariableUsageEditor";
 import {
   countCodePoints,
   EMPTY_AUTHOR_TOKEN_ESTIMATE_FORM,
+  findIncompleteRequirementIssue,
+  findTokenEstimateIssue,
   hasMetadataLengthError,
   MAX_CHANGELOG_LENGTH,
   MAX_SUMMARY_LENGTH,
   metadataPayload,
   type ProjectForm,
-  tokenEstimateError,
+  type RequirementIssue,
+  type TokenEstimateIssue,
 } from "./projectMetadata";
 
 type CreateTabId = "profile" | "version" | "advanced";
@@ -58,18 +65,81 @@ const emptyForm: ProjectForm = {
   tags: [],
 };
 
+type CreateJumpTarget =
+  | { tab: "profile"; fieldId: "create-title" | "create-project-type" | "create-summary" }
+  | { tab: "version"; fieldId: "create-changelog" | "create-cover" }
+  | { tab: "advanced"; kind: "tokenEstimate"; tokenIssue: TokenEstimateIssue }
+  | { tab: "advanced"; kind: "requirements"; requirementIssue: RequirementIssue };
+
 function resolveCreateStatus(input: {
   busy: boolean;
   canAuthor: boolean;
-  optionalError: string | null;
+  summaryTooLong: boolean;
+  changelogTooLong: boolean;
+  coverError: boolean;
+  tokenIssue: TokenEstimateIssue | null;
+  requirementIssue: RequirementIssue | null;
   hasTitle: boolean;
   hasType: boolean;
-}): { tone: string; text: string; isError: boolean } {
+}): { tone: string; text: string; isError: boolean; jump?: CreateJumpTarget } {
   if (input.busy) return { tone: "bg-[var(--warning)]", text: "正在创建草稿…", isError: false };
   if (!input.canAuthor) return { tone: "bg-[var(--dim)]", text: "暂不可创建", isError: false };
-  if (input.optionalError) return { tone: "bg-[var(--danger)]", text: input.optionalError, isError: true };
-  if (!input.hasTitle) return { tone: "bg-[var(--warning)]", text: "请填写标题", isError: false };
-  if (!input.hasType) return { tone: "bg-[var(--warning)]", text: "请选择主要分类", isError: false };
+  if (input.summaryTooLong) {
+    return {
+      tone: "bg-[var(--danger)]",
+      text: `卡片简介超出 ${MAX_SUMMARY_LENGTH} 字`,
+      isError: true,
+      jump: { tab: "profile", fieldId: "create-summary" },
+    };
+  }
+  if (input.changelogTooLong) {
+    return {
+      tone: "bg-[var(--danger)]",
+      text: `更新日志超出 ${MAX_CHANGELOG_LENGTH} 字`,
+      isError: true,
+      jump: { tab: "version", fieldId: "create-changelog" },
+    };
+  }
+  if (input.coverError) {
+    return {
+      tone: "bg-[var(--danger)]",
+      text: "请检查封面图格式或大小",
+      isError: true,
+      jump: { tab: "version", fieldId: "create-cover" },
+    };
+  }
+  if (input.tokenIssue) {
+    return {
+      tone: "bg-[var(--danger)]",
+      text: "请检查 Token 占用标注",
+      isError: true,
+      jump: { tab: "advanced", kind: "tokenEstimate", tokenIssue: input.tokenIssue },
+    };
+  }
+  if (input.requirementIssue) {
+    return {
+      tone: "bg-[var(--danger)]",
+      text: "请补全前置依赖、冲突或推荐搭配",
+      isError: true,
+      jump: { tab: "advanced", kind: "requirements", requirementIssue: input.requirementIssue },
+    };
+  }
+  if (!input.hasTitle) {
+    return {
+      tone: "bg-[var(--warning)]",
+      text: "请填写标题",
+      isError: false,
+      jump: { tab: "profile", fieldId: "create-title" },
+    };
+  }
+  if (!input.hasType) {
+    return {
+      tone: "bg-[var(--warning)]",
+      text: "请选择主要分类",
+      isError: false,
+      jump: { tab: "profile", fieldId: "create-project-type" },
+    };
+  }
   return { tone: "bg-[#79c985]", text: "可以创建草稿", isError: false };
 }
 
@@ -112,55 +182,84 @@ function CreateProfilePanel({
             />
           </label>
 
-          <label
-            htmlFor="create-summary"
+          <PrimaryClassificationField
+            idPrefix="create"
+            compact
             className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]"
-          >
-            <span className="flex items-baseline justify-between gap-2">
-              <span>卡片简介（选填）</span>
-              <span
-                className={`font-mono text-xs ${summaryTooLong ? "font-semibold text-[var(--danger)]" : "font-normal text-[var(--dim)]"}`}
-              >
-                {summaryCount} / {MAX_SUMMARY_LENGTH} 字
-              </span>
-            </span>
-            <Input
-              id="create-summary"
-              className={`${EDITOR_INPUT_CLASS}${summaryTooLong ? " border-[var(--danger)]" : ""}`}
-              aria-invalid={summaryTooLong}
-              placeholder="展示在目录卡片上的一句话亮点；不填则默认截取详细介绍开头"
-              value={form.summary}
-              disabled={readOnly}
-              onChange={(event) => setForm((previous) => ({ ...previous, summary: event.target.value }))}
-            />
-            {summaryTooLong ? (
-              <span className="text-xs text-[var(--danger)]" role="alert">
-                卡片简介超出 50 字，请精简后再继续
-              </span>
-            ) : null}
-          </label>
+            projectType={form.projectType}
+            includedTypes={form.includedTypes}
+            disabled={readOnly}
+            onChange={(projectType, includedTypes) =>
+              setForm((previous) => ({ ...previous, projectType, includedTypes }))
+            }
+          />
         </div>
+
+        <ClassificationGuideDetails />
+
+        <label htmlFor="create-summary" className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]">
+          <span className="flex items-baseline justify-between gap-2">
+            <span>卡片简介（选填）</span>
+            <span
+              className={`font-mono text-xs ${summaryTooLong ? "font-semibold text-[var(--danger)]" : "font-normal text-[var(--dim)]"}`}
+            >
+              {summaryCount} / {MAX_SUMMARY_LENGTH} 字
+            </span>
+          </span>
+          <Input
+            id="create-summary"
+            className={`${EDITOR_INPUT_CLASS}${summaryTooLong ? " border-[var(--danger)]" : ""}`}
+            aria-invalid={summaryTooLong}
+            placeholder="展示在目录卡片上的一句话亮点；不填则默认截取详细介绍开头"
+            value={form.summary}
+            disabled={readOnly}
+            onChange={(event) => setForm((previous) => ({ ...previous, summary: event.target.value }))}
+          />
+          {summaryTooLong ? (
+            <span className="text-xs text-[var(--danger)]" role="alert">
+              卡片简介超出 50 字，请精简后再继续
+            </span>
+          ) : null}
+        </label>
 
         <MarkdownEditor
           id="create-description"
           label="作品详细介绍（支持 Markdown）"
-          hint="可点右上角「分栏」或「预览」实时核对排版效果"
+          hint={
+            <>
+              可点右上角<span className="hidden md:inline">「分栏」或</span>「预览」实时核对排版效果
+            </>
+          }
           placeholder="介绍设定亮点、触发方式或游玩建议…"
           value={form.description}
           disabled={readOnly}
           minHeightClass="min-h-[360px]"
           onChange={(next) => setForm((previous) => ({ ...previous, description: next }))}
         />
+
+        <label htmlFor="create-discord" className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]">
+          <span>Discord 讨论链接（鼓励填写）</span>
+          <Input
+            id="create-discord"
+            className={EDITOR_INPUT_CLASS}
+            placeholder="https://discord.com/channels/..."
+            value={form.discordThreadUrl}
+            disabled={readOnly}
+            onChange={(event) => setForm((previous) => ({ ...previous, discordThreadUrl: event.target.value }))}
+          />
+          <span className="text-xs font-normal text-[var(--muted)]">
+            鼓励填写本作品在社区的讨论帖链接，注意：仅限填写本社区自有服务器的链接
+          </span>
+        </label>
       </section>
 
       <section className={EDITOR_CARD_CLASS}>
         <div className="flex flex-col gap-1">
-          <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">分类、标签与社区讨论</h4>
-          <p className="m-0 text-xs text-[var(--muted)]">主要分类必选，其余分类、标签与讨论链接均可按需填写。</p>
+          <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">其他分类与作品标签</h4>
+          <p className="m-0 text-xs text-[var(--muted)]">包含的其他类型与作品标签均可按需填写。</p>
         </div>
 
-        <ProjectClassification
-          idPrefix="create"
+        <IncludedTypesField
           projectType={form.projectType}
           includedTypes={form.includedTypes}
           disabled={readOnly}
@@ -179,21 +278,6 @@ function CreateProfilePanel({
             onChange={(tags) => setForm((previous) => ({ ...previous, tags }))}
           />
         </div>
-
-        <label htmlFor="create-discord" className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]">
-          <span>Discord 讨论链接（鼓励填写）</span>
-          <Input
-            id="create-discord"
-            className={EDITOR_INPUT_CLASS}
-            placeholder="https://discord.com/channels/..."
-            value={form.discordThreadUrl}
-            disabled={readOnly}
-            onChange={(event) => setForm((previous) => ({ ...previous, discordThreadUrl: event.target.value }))}
-          />
-          <span className="text-xs font-normal text-[var(--muted)]">
-            鼓励填写本作品在社区的讨论帖链接，注意：仅限填写本社区自有服务器的链接
-          </span>
-        </label>
       </section>
     </div>
   );
@@ -203,12 +287,14 @@ function CreateVersionAndCoverPanel({
   form,
   setForm,
   readOnly,
+  changelogCount,
   changelogTooLong,
   cover,
 }: {
   form: ProjectForm;
   setForm: Dispatch<SetStateAction<ProjectForm>>;
   readOnly: boolean;
+  changelogCount: number;
   changelogTooLong: boolean;
   cover: ReturnType<typeof usePendingImage>;
 }) {
@@ -253,6 +339,13 @@ function CreateVersionAndCoverPanel({
           id="create-changelog"
           label="更新日志（选填，支持 Markdown）"
           hint="说明首个版本的功能亮点或发布说明"
+          labelMeta={
+            <span
+              className={`font-mono text-xs ${changelogTooLong ? "font-semibold text-[var(--danger)]" : "font-normal text-[var(--dim)]"}`}
+            >
+              {changelogCount} / {MAX_CHANGELOG_LENGTH} 字
+            </span>
+          }
           placeholder="说明本版本新增、调整或修复的内容…"
           value={form.changelog}
           disabled={readOnly}
@@ -262,7 +355,7 @@ function CreateVersionAndCoverPanel({
         />
         {changelogTooLong ? (
           <span className="text-xs text-[var(--danger)]" role="alert">
-            更新日志过长，请精简后再继续
+            更新日志超出 {MAX_CHANGELOG_LENGTH} 字，请精简后再继续
           </span>
         ) : null}
       </section>
@@ -324,18 +417,64 @@ function CreateAdvancedPanel({
   form,
   setForm,
   readOnly,
+  tokenFocusRequest,
+  requirementFocusRequest,
+  onTokenFocusHandled,
+  onRequirementFocusHandled,
 }: {
   form: ProjectForm;
   setForm: Dispatch<SetStateAction<ProjectForm>>;
   readOnly: boolean;
+  tokenFocusRequest: { nonce: number; issue: TokenEstimateIssue } | null;
+  requirementFocusRequest: { nonce: number; issue: RequirementIssue } | null;
+  onTokenFocusHandled: (nonce: number) => void;
+  onRequirementFocusHandled: (nonce: number) => void;
 }) {
+  const [reqOpen, setReqOpen] = useState(false);
+  const reqContainerRef = useRef<HTMLDivElement | null>(null);
+  const handledReqFocusNonce = useRef<number>(0);
+
+  useEffect(() => {
+    if (!requirementFocusRequest || requirementFocusRequest.nonce === handledReqFocusNonce.current) return;
+    if (!reqOpen) {
+      setReqOpen(true);
+      return;
+    }
+    handledReqFocusNonce.current = requirementFocusRequest.nonce;
+    onRequirementFocusHandled(requirementFocusRequest.nonce);
+    focusRequirementField(reqContainerRef.current, requirementFocusRequest.issue);
+  }, [requirementFocusRequest, reqOpen, onRequirementFocusHandled]);
+
   return (
     <div className="flex flex-col gap-5">
       <EditorSectionHeader
         title="进阶声明（全部选填）"
         scopeLabel="上传文件后可自动提取与估算"
-        description="建议创建草稿并上传世界书/正则后在编辑页自动提取变量和估算 Token；如需提前手动填写也可在此配置。"
+        description="前置依赖、冲突与推荐搭配需按需手动填写；变量声明和 Token 占用建议创建草稿上传文件后在编辑页自动提取与估算。"
       />
+
+      <details
+        open={reqOpen}
+        onToggle={(event) => setReqOpen(event.currentTarget.open)}
+        className="overflow-hidden rounded-[10px] border border-[rgba(207,169,110,0.34)] bg-[linear-gradient(180deg,rgba(207,169,110,0.12)_0%,rgba(207,169,110,0.04)_100%)]"
+      >
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-[22px] py-4 text-[15px] font-semibold text-[var(--accent-strong)] transition-colors hover:bg-[rgba(207,169,110,0.08)]">
+          <span>前置依赖、冲突与推荐搭配</span>
+          <span className="text-xs font-normal text-[var(--accent-strong)]/80">
+            {reqOpen ? "点击收起" : "需手动填写 · 点击展开"}
+          </span>
+        </summary>
+        <div
+          ref={reqContainerRef}
+          className="border-t border-[rgba(207,169,110,0.22)] bg-[var(--surface)]/85 px-[22px] pb-5 pt-4"
+        >
+          <RequirementsEditor
+            value={form.requirements}
+            disabled={readOnly}
+            onChange={(requirements) => setForm((previous) => ({ ...previous, requirements }))}
+          />
+        </div>
+      </details>
 
       <section className={EDITOR_CARD_CLASS}>
         <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">变量使用声明</h4>
@@ -352,23 +491,11 @@ function CreateAdvancedPanel({
           idPrefix="create"
           value={form.authorTokenEstimate}
           disabled={readOnly}
+          focusRequest={tokenFocusRequest}
+          onFocusHandled={onTokenFocusHandled}
           onChange={(authorTokenEstimate) => setForm((previous) => ({ ...previous, authorTokenEstimate }))}
         />
       </section>
-
-      <details className="overflow-hidden rounded-[10px] border border-white/[0.09] bg-[var(--surface)]">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-[22px] py-4 text-[15px] font-semibold text-[var(--text)]">
-          <span>前置依赖、冲突与推荐搭配</span>
-          <span className="text-xs font-normal text-[var(--muted)]">选填 · 点击展开</span>
-        </summary>
-        <div className="border-t border-white/[0.09] px-[22px] pb-5 pt-4">
-          <RequirementsEditor
-            value={form.requirements}
-            disabled={readOnly}
-            onChange={(requirements) => setForm((previous) => ({ ...previous, requirements }))}
-          />
-        </div>
-      </details>
     </div>
   );
 }
@@ -393,6 +520,14 @@ export function CreateProject({
   const [activeTab, setActiveTab] = useState<CreateTabId>("profile");
   const [form, setForm] = useState<ProjectForm>(emptyForm);
   const [busy, setBusy] = useState(false);
+  const focusNonceRef = useRef(0);
+  const handledFieldFocusNonce = useRef(0);
+  const [fieldFocusRequest, setFieldFocusRequest] = useState<{ nonce: number; fieldId: string } | null>(null);
+  const [tokenFocusRequest, setTokenFocusRequest] = useState<{ nonce: number; issue: TokenEstimateIssue } | null>(null);
+  const [requirementFocusRequest, setRequirementFocusRequest] = useState<{
+    nonce: number;
+    issue: RequirementIssue;
+  } | null>(null);
   const cover = usePendingImage();
   const readOnly = busy || !canAuthor;
   const dirty = JSON.stringify(form) !== JSON.stringify(emptyForm) || Boolean(cover.pending);
@@ -419,24 +554,20 @@ export function CreateProject({
 
   const summaryCount = countCodePoints(form.summary);
   const summaryTooLong = summaryCount > MAX_SUMMARY_LENGTH;
-  const changelogTooLong = countCodePoints(form.changelog) > MAX_CHANGELOG_LENGTH;
+  const changelogCount = countCodePoints(form.changelog);
+  const changelogTooLong = changelogCount > MAX_CHANGELOG_LENGTH;
+  const tokenIssue = findTokenEstimateIssue(form.authorTokenEstimate);
+  const requirementIssue = findIncompleteRequirementIssue(form.requirements);
   const hasLengthError = hasMetadataLengthError(form);
-
-  const optionalError =
-    summaryTooLong || changelogTooLong
-      ? "请检查作品介绍与版本中的字数"
-      : cover.error
-        ? "请检查封面图格式或大小"
-        : tokenEstimateError(form.authorTokenEstimate)
-          ? "请检查 Token 占用标注"
-          : hasLengthError
-            ? "请补全前置依赖、冲突或推荐搭配"
-            : null;
 
   const status = resolveCreateStatus({
     busy,
     canAuthor,
-    optionalError,
+    summaryTooLong,
+    changelogTooLong,
+    coverError: Boolean(cover.error),
+    tokenIssue,
+    requirementIssue,
     hasTitle: Boolean(form.title.trim()),
     hasType: Boolean(form.projectType),
   });
@@ -469,7 +600,7 @@ export function CreateProject({
           );
           cover.clear();
           onDirtyChange?.(false);
-          onNotice("草稿与封面已创建，接下来可前往「版本更新与文件」上传世界书、正则与开局设定。");
+          onNotice("草稿与封面已创建，可直接在此上传世界书、正则与开局设定。");
           onCreated(created.project.id);
           return;
         } catch (coverError) {
@@ -480,7 +611,7 @@ export function CreateProject({
         }
       }
       onDirtyChange?.(false);
-      onNotice("草稿已创建，接下来可前往「版本更新与文件」上传世界书、正则与开局设定。");
+      onNotice("草稿已创建，可直接在此上传世界书、正则与开局设定。");
       onCreated(created.project.id);
     } catch (reason) {
       onError(formatUserError(reason));
@@ -492,6 +623,38 @@ export function CreateProject({
   function selectTab(id: CreateTabId): void {
     setActiveTab(id);
     window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  const clearTokenFocus = useCallback((nonce: number) => {
+    setTokenFocusRequest((prev) => (prev?.nonce === nonce ? null : prev));
+  }, []);
+  const clearRequirementFocus = useCallback((nonce: number) => {
+    setRequirementFocusRequest((prev) => (prev?.nonce === nonce ? null : prev));
+  }, []);
+
+  useEffect(() => {
+    if (!fieldFocusRequest || fieldFocusRequest.nonce === handledFieldFocusNonce.current) return;
+    const target = document.getElementById(fieldFocusRequest.fieldId);
+    handledFieldFocusNonce.current = fieldFocusRequest.nonce;
+    setFieldFocusRequest((prev) => (prev?.nonce === fieldFocusRequest.nonce ? null : prev));
+    if (!target) return;
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    target.focus();
+  }, [fieldFocusRequest]);
+
+  function jumpToTarget(target: CreateJumpTarget): void {
+    focusNonceRef.current += 1;
+    const nonce = focusNonceRef.current;
+    setActiveTab(target.tab);
+    if (target.tab === "advanced") {
+      if (target.kind === "tokenEstimate") {
+        setTokenFocusRequest({ nonce, issue: target.tokenIssue });
+      } else {
+        setRequirementFocusRequest({ nonce, issue: target.requirementIssue });
+      }
+      return;
+    }
+    setFieldFocusRequest({ nonce, fieldId: target.fieldId });
   }
 
   return (
@@ -517,18 +680,37 @@ export function CreateProject({
                 <h2 className="m-0 max-w-[360px] truncate text-base font-semibold tracking-normal text-[var(--text)]">
                   {form.title.trim() || "新建项目"}
                 </h2>
-                <span
-                  role="status"
-                  className={clsx(
-                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs",
-                    status.isError
-                      ? "border-[var(--danger)]/45 bg-[var(--danger)]/12 text-[var(--danger)]"
-                      : "border-white/[0.16] bg-[var(--surface-raised)] text-[var(--text)]",
-                  )}
-                >
-                  <span className={clsx("h-[7px] w-[7px] shrink-0 rounded-full", status.tone)} aria-hidden="true" />
-                  <span>{status.text}</span>
+                <span role="status" className="sr-only">
+                  {status.text}
                 </span>
+                {status.jump ? (
+                  <button
+                    type="button"
+                    onClick={() => status.jump && jumpToTarget(status.jump)}
+                    title="点击定位到对应填写项"
+                    className={clsx(
+                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs transition-colors",
+                      status.isError
+                        ? "border-[var(--danger)]/45 bg-[var(--danger)]/12 text-[var(--danger)] hover:border-[var(--danger)]"
+                        : "border-white/[0.16] bg-[var(--surface-raised)] text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent-strong)]",
+                    )}
+                  >
+                    <span className={clsx("h-[7px] w-[7px] shrink-0 rounded-full", status.tone)} aria-hidden="true" />
+                    <span>{status.text}</span>
+                  </button>
+                ) : (
+                  <span
+                    className={clsx(
+                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs",
+                      status.isError
+                        ? "border-[var(--danger)]/45 bg-[var(--danger)]/12 text-[var(--danger)]"
+                        : "border-white/[0.16] bg-[var(--surface-raised)] text-[var(--text)]",
+                    )}
+                  >
+                    <span className={clsx("h-[7px] w-[7px] shrink-0 rounded-full", status.tone)} aria-hidden="true" />
+                    <span>{status.text}</span>
+                  </span>
+                )}
               </div>
               <p className="m-0 mt-0.5 hidden text-xs text-[var(--muted)] sm:block">
                 草稿不会公开 · 创建后即可上传世界书、正则与开局设定
@@ -636,7 +818,7 @@ export function CreateProject({
             <div className="font-semibold text-[var(--text)]">发布流程两步走</div>
             <p className="m-0 leading-[1.55] text-[var(--muted)]">1. 填好标题与主要分类，点击右上角「创建草稿」。</p>
             <p className="m-0 leading-[1.55] text-[var(--muted)]">
-              2. 自动进入项目工作台，上传世界书 / 正则 / 开局设定后核对送审。
+              2. 自动进入「版本更新与文件」，上传世界书 / 正则 / 开局设定后核对送审。
             </p>
           </div>
         </aside>
@@ -671,6 +853,7 @@ export function CreateProject({
               form={form}
               setForm={setForm}
               readOnly={readOnly}
+              changelogCount={changelogCount}
               changelogTooLong={changelogTooLong}
               cover={cover}
             />
@@ -683,7 +866,15 @@ export function CreateProject({
             aria-labelledby="create-tab-advanced"
             hidden={activeTab !== "advanced"}
           >
-            <CreateAdvancedPanel form={form} setForm={setForm} readOnly={readOnly} />
+            <CreateAdvancedPanel
+              form={form}
+              setForm={setForm}
+              readOnly={readOnly}
+              tokenFocusRequest={tokenFocusRequest}
+              requirementFocusRequest={requirementFocusRequest}
+              onTokenFocusHandled={clearTokenFocus}
+              onRequirementFocusHandled={clearRequirementFocus}
+            />
           </div>
         </div>
       </div>
