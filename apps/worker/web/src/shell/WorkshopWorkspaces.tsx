@@ -10,6 +10,7 @@ import type { useInstalledProjects } from "../features/installed/useInstalledPro
 import { useCoverWrites } from "../features/projects/authoring/useCoverWrites";
 import { CollectionsDirectory } from "../features/projects/CollectionsDirectory";
 import { Subscriptions } from "../features/projects/Subscriptions";
+import type { useSubscribedProjects } from "../features/projects/subscriptionUpdates";
 import type { useWorkshopNavigation } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
 
@@ -69,8 +70,7 @@ export function WorkshopWorkspaces({
   setView,
   setError,
   setNotice,
-  subscriptionOverrides,
-  onSubscriptionChange,
+  subscriptions,
   detailOpener,
   setSelected,
   reviewer,
@@ -106,8 +106,7 @@ export function WorkshopWorkspaces({
   setView: ReturnType<typeof useWorkshopNavigation>["setView"];
   setError: (message: string | null) => void;
   setNotice: (message: string | null) => void;
-  subscriptionOverrides: Record<string, boolean>;
-  onSubscriptionChange: (projectId: string, subscribed: boolean) => void;
+  subscriptions: ReturnType<typeof useSubscribedProjects>;
   detailOpener: RefObject<HTMLElement | null>;
   setSelected: (project: ProjectSummary | null) => void;
   reviewer: boolean;
@@ -198,8 +197,12 @@ export function WorkshopWorkspaces({
     </DeferredView>
   ) : view === "subs" && me ? (
     <Subscriptions
-      subscriptionOverrides={subscriptionOverrides}
-      onSubscriptionChange={onSubscriptionChange}
+      subscriptionOverrides={subscriptions.subscriptionOverrides}
+      updatedIds={subscriptions.updatedSubscriptionIds}
+      onLoaded={subscriptions.syncSubscriptionItems}
+      onMarkSeen={subscriptions.markSubscriptionSeen}
+      onMarkAllSeen={subscriptions.markAllSubscriptionsSeen}
+      onSubscriptionChange={subscriptions.onSubscriptionChange}
       installedAvailable={installedAvailable}
       installBlock={installBlock}
       worldbooks={context?.worldbooks ?? null}

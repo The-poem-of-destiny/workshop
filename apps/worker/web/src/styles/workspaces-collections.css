@@ -305,41 +305,15 @@
   }
 }
 
-@media (max-width: 900px) {
-  .subscription-row {
-    grid-template-columns: 120px minmax(0, 1fr);
-    gap: 12px 14px;
-  }
-  .workspace-subscriptions .subscription-cover {
-    width: 120px;
-  }
-  .subscription-actions {
-    grid-column: 1 / -1;
-  }
-}
-
 @media (max-width: 560px) {
   .workspace-heading {
     align-items: stretch;
     flex-direction: column;
   }
-  .subscription-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .workspace-subscriptions .subscription-cover {
-    width: 100%;
-    max-width: none;
-  }
-  .subscription-copy h3 {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .workspace-actions,
-  .subscription-actions {
+  .workspace-actions {
     width: 100%;
   }
-  .workspace-actions button,
-  .subscription-actions button {
+  .workspace-actions button {
     flex: 1 1 auto;
   }
   .workspace-form-grid {

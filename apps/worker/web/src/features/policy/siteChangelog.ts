@@ -26,6 +26,35 @@ export const SITE_CHANGELOG_KIND_LABELS: Record<SiteChangelogItemKind, string> =
  */
 export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
   {
+    id: "v1.0.0-rc.9",
+    version: "v1.0.0-rc.9",
+    date: "2026-12-16",
+    items: [
+      {
+        kind: "feature",
+        title: "订阅作品更新提醒",
+        detail:
+          "订阅的作品发布新版本后，导航栏「我的订阅」会显示更新数量提示，列表内标注「有更新」，点开作品或点击「全部标为已读」即可消除。",
+      },
+      {
+        kind: "feature",
+        title: "帮助弹窗新增站内更新日志",
+        detail: "点击顶部「帮助」即可切换到「更新日志」，随时查看工坊近期的功能新增与问题修复。",
+      },
+      {
+        kind: "improve",
+        title: "创作台上传与草稿保存体验优化",
+        detail: "文件上传行改为清晰的分项状态展示，统一保存草稿流程，精简检查器文件列表，并修复上传异常时的覆盖问题。",
+      },
+      {
+        kind: "improve",
+        title: "发现页排版与换站指南完善",
+        detail:
+          "首页推荐简介现在会保留作者原有的换行与列表格式；换站指南补充了 AI 分类核对、变量声明与 Token 估算说明。",
+      },
+    ],
+  },
+  {
     id: "v1.0.0-rc.8",
     version: "v1.0.0-rc.8",
     date: "2026-12-16",

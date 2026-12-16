@@ -293,7 +293,7 @@ export function ProjectDetail({
   onProjectType: (type: ProjectType) => void;
   onLogin: () => void;
   onError: (message: string) => void;
-  onSubscriptionChange: (projectId: string, subscribed: boolean) => void;
+  onSubscriptionChange: (projectId: string, subscribed: boolean, project?: ProjectSummary) => void;
   interactions: ProjectInteractions;
   loggedIn: boolean;
   currentUser?: MeResponse["user"] | null;
