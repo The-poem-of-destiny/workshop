@@ -4,14 +4,7 @@ import {
   type WorldbookEntryTokenSummary,
 } from "@workshop/domain";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ApiError,
-  type AuthorCollection,
-  type AuthorProject,
-  type AuthorSubmission,
-  api,
-  formatUserError,
-} from "../../api";
+import { ApiError, type AuthorCollection, type AuthorProject, type AuthorSubmission, api } from "../../api";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { useSavedEntries } from "./authoring/CurrentVersionEntries";
 import { runLocalCheck } from "./authoring/checker";
@@ -201,7 +194,7 @@ export function ProjectEditor({
   }, [savedForm]);
   const tokenError = tokenEstimateError(form.authorTokenEstimate, previousEstimate);
   const metadataInvalid = Boolean(tokenError) || hasMetadataLengthError(form, previousEstimate);
-  const inventory = useSavedEntries(entry.project.id, workingVersionId, rowVersion);
+  const inventory = useSavedEntries(entry.project.id, workingVersionId, rowVersion, !readOnly);
   const variablePreview = useVariableDeclarationPreview(
     entry,
     { workingVersionId, rowVersion, readOnly },
@@ -385,9 +378,7 @@ export function ProjectEditor({
             setForm={setForm}
             disabled={busy || readOnly}
             variablePreview={variablePreview}
-            onRetryVariables={() =>
-              void onRefresh().then(inventory.refresh, (reason) => onError(formatUserError(reason)))
-            }
+            onRetryVariables={inventory.refresh}
             previousEstimate={previousEstimate}
             systemTokenEstimate={liveTokenEstimate}
             worldbookEntries={liveWorldbookEntries}

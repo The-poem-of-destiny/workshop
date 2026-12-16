@@ -16,7 +16,8 @@ export function useVariableDeclarationPreview(
   const editable = !context.readOnly && Boolean(context.workingVersionId);
   const revisionAligned =
     entry.workingVersionId === context.workingVersionId && entry.rowVersion === context.rowVersion;
-  const loading = inventory.loading || assets.parsingAssets > 0;
+  const loading = inventory.loading || inventory.variableProvenance === "checking" || assets.parsingAssets > 0;
+  const revisionChanged = inventory.variableProvenance === "changed";
   const fileError = Boolean(assets.worldbookError || assets.startError);
   const savedFiles = inventory.variableFiles;
   const pendingWorldbook = assets.worldbookUploaded ? null : assets.worldbook;
@@ -24,10 +25,14 @@ export function useVariableDeclarationPreview(
   const { worldbook: savedWorldbookCount, start: savedStartCount } = entry.project.entries;
   return useMemo(() => {
     if (!editable) return null;
-    if (!revisionAligned) {
-      return { status: "incomplete", message: "当前草稿资料尚未同步，请重新检查。", retryable: true };
-    }
     if (loading) return { status: "loading" };
+    if (!revisionAligned || revisionChanged) {
+      return {
+        status: "incomplete",
+        message: "项目内容已在别处更新。请保留这里未保存的修改，重新打开项目核对最新版本。",
+        retryable: true,
+      };
+    }
     if (fileError) return { status: "incomplete", message: "请先在「内容文件」重新选择读取失败的文件。" };
     if (!savedFiles) {
       return { status: "incomplete", message: "暂时无法读取已保存文件，请重新检查。", retryable: true };
@@ -50,6 +55,7 @@ export function useVariableDeclarationPreview(
   }, [
     editable,
     revisionAligned,
+    revisionChanged,
     loading,
     fileError,
     savedFiles,
