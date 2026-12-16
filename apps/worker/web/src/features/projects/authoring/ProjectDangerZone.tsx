@@ -8,7 +8,15 @@ export type VisibilityRecovery = {
   stale: boolean;
   invalidate: () => void;
   reload: () => Promise<boolean>;
+  reloadArchive: (minimumVersion: number) => Promise<boolean>;
 };
+
+function archiveVersionFloor(reason: unknown, attemptedVersion: number) {
+  if (!(reason instanceof ApiError) || reason.status !== 412) return attemptedVersion;
+  const { details } = reason;
+  const current = details && typeof details === "object" && "currentVersion" in details ? details.currentVersion : null;
+  return Math.max(attemptedVersion + 1, typeof current === "number" && Number.isSafeInteger(current) ? current : 0);
+}
 
 function focusVisibilityError(element: HTMLDivElement | null) {
   element?.focus();
@@ -43,7 +51,15 @@ export function ProjectDangerZone({
 }) {
   const [visibilityError, setVisibilityError] = useState<{ message: string; retryable: boolean } | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
-  const archiveConflict = useActionConflict(visibilityRecovery.reload, () => setArchiveOpen(false));
+  const [archiveMinimumVersion, setArchiveMinimumVersion] = useState(rowVersion);
+  const archiveConflict = useActionConflict(
+    async () => {
+      const refreshed = await visibilityRecovery.reloadArchive(archiveMinimumVersion);
+      if (refreshed) onNotice("项目已刷新，请核对最新状态后再操作。");
+      return refreshed;
+    },
+    () => setArchiveOpen(false),
+  );
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmTitle, setConfirmTitle] = useState("");
 
@@ -68,7 +84,8 @@ export function ProjectDangerZone({
       onNotice(nextArchived ? "作品已归档。" : "已取消归档。");
       await onRefresh(isPublic && hasPublished ? "publication" : undefined);
     } catch (reason) {
-      if (!archiveConflict.reject(reason)) onError(formatUserError(reason));
+      if (archiveConflict.reject(reason)) setArchiveMinimumVersion(archiveVersionFloor(reason, rowVersion));
+      else onError(formatUserError(reason));
     } finally {
       setBusy(false);
     }
@@ -176,7 +193,7 @@ export function ProjectDangerZone({
               disabled={busy || (!isArchived && hasPendingSubmission)}
               onClick={() => setArchiveOpen(true)}
             >
-              {isArchived ? "取消归档" : "归档作品"}
+              {archiveConflict.message ? "刷新归档状态" : isArchived ? "取消归档" : "归档作品"}
             </button>
           ) : null}
         </div>
@@ -240,7 +257,8 @@ export function ProjectDangerZone({
         confirmLabel={archiveConflict.message ? "刷新项目" : isArchived ? "确认取消归档" : "确认归档"}
         busy={busy || archiveConflict.loading}
         onConfirm={() => void toggleArchive()}
-        onCancel={archiveConflict.close}
+        // Closing the modal keeps the known conflict. Reopening is still read-only.
+        onCancel={() => setArchiveOpen(false)}
       >
         {archiveConflict.message ? (
           <div

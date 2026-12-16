@@ -14,6 +14,7 @@ import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import "../../styles/workspaces.css";
 import "../../styles/task-workspaces.css";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
+import { useArchiveReload } from "./authoring/useArchiveReload";
 import { CollectionsManager } from "./CollectionsManager";
 import { ProjectEditor } from "./ProjectEditor";
 import { projectCoverStyle } from "./projectCoverStyle";
@@ -288,11 +289,10 @@ export function MyProjects({
     [onPublication, setSelectedId],
   );
 
-  async function reloadProject() {
-    if (dirty && !window.confirm("刷新项目可能会丢失未保存的修改和未上传的文件，确定刷新吗？")) return false;
-    await refresh("visibility");
-    return true;
-  }
+  const { reloadedEditor, reloadArchiveProject, reloadProject } = useArchiveReload(
+    { selectedId, checkCover, dirty },
+    { refreshGeneration, setItems, setLoading, refresh },
+  );
 
   async function reloadProjectCollections(projectId: string): Promise<void> {
     const generation = refreshGeneration.current;
@@ -726,7 +726,7 @@ export function MyProjects({
               </div>
             </header>
             <ProjectEditor
-              key={selected.project.id}
+              key={`${selected.project.id}:${reloadedEditor?.projectId === selected.project.id ? reloadedEditor.serial : 0}`}
               canAuthor={canAuthor}
               communityInviteUrl={communityInviteUrl}
               entry={selected}
@@ -745,6 +745,7 @@ export function MyProjects({
                 stale: staleVisibility.has(selected.project.id),
                 invalidate: () => setStaleVisibility((ids) => new Set(ids).add(selected.project.id)),
                 reload: reloadProject,
+                reloadArchive: reloadArchiveProject,
               }}
               versionBusy={busy}
               onNewVersion={() => void createVersion(selected)}
