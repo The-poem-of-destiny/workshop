@@ -294,7 +294,8 @@ export const api = {
     requestJson<null>(`/api/v1/me/likes/${encode(id)}`, { method: liked ? "PUT" : "DELETE" }),
   setSubscription: (id: string, subscribed: boolean) =>
     requestJson<null>(`/api/v1/me/subscriptions/${encode(id)}`, { method: subscribed ? "PUT" : "DELETE" }),
-  createProject: (body: Record<string, unknown>) => jsonRequest<AuthorProject>("/api/v1/projects", "POST", body),
+  createProject: (body: Record<string, unknown>, intent: string) =>
+    jsonRequest<AuthorProject>("/api/v1/projects", "POST", body, { "Idempotency-Key": intent }),
   patchProject: (id: string, rowVersion: number, body: Record<string, unknown>) =>
     jsonRequest<{ rowVersion: number; versionId: string }>(`/api/v1/projects/${encode(id)}`, "PATCH", body, {
       "if-match": String(rowVersion),

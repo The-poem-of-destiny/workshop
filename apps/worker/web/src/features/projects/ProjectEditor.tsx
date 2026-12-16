@@ -8,6 +8,7 @@ import { ApiError, type AuthorCollection, type AuthorProject, type AuthorSubmiss
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { useSavedEntries } from "./authoring/CurrentVersionEntries";
 import { runLocalCheck } from "./authoring/checker";
+import type { EditorRefresh, Recovery } from "./authoring/draftWrite";
 import { ProjectDangerZone, type VisibilityRecovery } from "./authoring/ProjectDangerZone";
 import { ProjectDraftMetadata } from "./authoring/ProjectDraftMetadata";
 import { ProjectFilesSection } from "./authoring/ProjectFilesSection";
@@ -116,7 +117,7 @@ export function ProjectEditor({
   visibilityRecovery: VisibilityRecovery;
   versionBusy?: boolean;
   onNewVersion?: () => void;
-  onRefresh: (change?: "publication") => Promise<void>;
+  onRefresh: (change?: EditorRefresh) => Promise<void>;
   uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
   checkCover: boolean;
   onReloadMemberships: () => Promise<void>;
@@ -129,7 +130,9 @@ export function ProjectEditor({
   const [workingVersionId, setWorkingVersionId] = useState(entry.workingVersionId);
   const [coverSource, setCoverSource] = useState<{ url: string | null; file?: File }>({ url: entry.project.coverUrl });
   const { rowVersion, setRowVersion, openedCoverUrl } = useEditorWriteVersion(entry, workingVersionId, savedForm);
-  const [busy, setBusy] = useState(false);
+  const [writing, setBusy] = useState(false);
+  const [recovery, setRecovery] = useState<Recovery | null>(null);
+  const busy = writing || Boolean(recovery);
   const [visibilityOpen, setVisibilityOpen] = useState(false);
   const [confirm, setConfirm] = useState<null | { kind: "warn" | "block" | "missing" | "pass" }>(null);
   const [pendingWithdraw, setPendingWithdraw] = useState<AuthorSubmission | null>(null);
@@ -149,11 +152,9 @@ export function ProjectEditor({
   const archived = Boolean(entry.project.archivedAt);
   const readOnly = workingVersionFrozen || archived || isHiddenPublishedProject(entry.project) || !canAuthor;
   const assets = useDraftAssetSelection(readOnly || busy, onNotice, entry.project.id);
+  const { worldbook, regexAssets, startAsset } = assets;
   const {
     reset: resetAssets,
-    worldbook,
-    regexAssets,
-    startAsset,
     worldbookError,
     regexError,
     startError,
@@ -259,6 +260,7 @@ export function ProjectEditor({
   });
 
   const {
+    pendingUpload,
     createFirstVersion,
     deleteSavedEntry,
     uploadWorldbook,
@@ -269,6 +271,9 @@ export function ProjectEditor({
     confirmWithdrawSubmission,
     submit,
   } = useDraftSubmissionActions({
+    saved: savedFormObj,
+    coverUrl: openedCoverUrl.current,
+    setRecovery,
     entry,
     form,
     workingVersionId,
@@ -338,8 +343,6 @@ export function ProjectEditor({
     onNotice,
     onError,
   });
-
-  const pendingUpload = pendingContentUpload(assets, { uploadWorldbook, uploadRegex, uploadStart });
 
   const crop = cover.pending
     ? cover.crop
@@ -426,7 +429,7 @@ export function ProjectEditor({
             projectType={form.projectType}
             metadataUnsaved={form.title !== entry.project.title || form.projectType !== entry.project.projectType}
             busy={busy || parsingAssets > 0}
-            frozen={readOnly}
+            frozen={readOnly || Boolean(recovery)}
             dirty={dirty}
             worldbook={worldbook}
             regexAssets={regexAssets}
@@ -478,7 +481,9 @@ export function ProjectEditor({
         </div>
       </div>
 
-      {canAuthor ? (
+      {recovery ? (
+        <RecoveryFooter recovery={recovery} writing={writing} retryAllowed={canAuthor && !readOnly} />
+      ) : canAuthor ? (
         <ProjectSubmissionReview
           check={check}
           busy={busy || versionBusy}
@@ -526,16 +531,6 @@ function focusEditorSection(scrollBodyRef: RefObject<HTMLDivElement | null>, id:
   const target = scrollBodyRef.current?.querySelector<HTMLElement>("#" + id);
   target?.focus({ preventScroll: true });
   target?.scrollIntoView({ block: "start" });
-}
-
-function pendingContentUpload(
-  assets: ReturnType<typeof useDraftAssetSelection>,
-  actions: Pick<ReturnType<typeof useDraftSubmissionActions>, "uploadWorldbook" | "uploadRegex" | "uploadStart">,
-) {
-  if (assets.worldbook && !assets.worldbookUploaded) return { label: "世界书", run: actions.uploadWorldbook };
-  if (assets.regexAssets.length && !assets.regexUploaded) return { label: "正则", run: actions.uploadRegex };
-  if (assets.startAsset && !assets.startUploaded) return { label: "开局设定", run: actions.uploadStart };
-  return null;
 }
 
 function useWorldbookTokenPreview(
@@ -699,7 +694,7 @@ function ProjectManagementSections({
   submissionError: string | null;
   setBusy: (busy: boolean) => void;
   onRowVersionChange: (version: number) => void;
-  onRefresh: (change?: "publication") => Promise<void>;
+  onRefresh: (change?: EditorRefresh) => Promise<void>;
   onReloadMemberships: () => Promise<void>;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
@@ -764,4 +759,32 @@ function useUnsavedProtection(active: boolean, onDirtyChange?: (dirty: boolean) 
       window.removeEventListener("beforeunload", protect);
     };
   }, [active, onDirtyChange]);
+}
+
+function RecoveryFooter({
+  recovery,
+  writing,
+  retryAllowed,
+}: {
+  recovery: Recovery;
+  writing: boolean;
+  retryAllowed: boolean;
+}) {
+  return (
+    <footer className="editor-sticky-footer">
+      <div role="status" className="editor-footer-status">
+        <div className="editor-footer-copy">{writing ? "正在处理…" : recovery.message}</div>
+      </div>
+      <div className="editor-footer-actions">
+        <button className="primary" type="button" onClick={() => void recovery.verify()} disabled={writing}>
+          {recovery.submit ? "核对送审结果" : "核对上传结果"}
+        </button>
+        {recovery.retry && retryAllowed ? (
+          <button type="button" onClick={() => void recovery.retry?.()} disabled={writing}>
+            {recovery.submit ? "重试送审" : "重试上传"}
+          </button>
+        ) : null}
+      </div>
+    </footer>
+  );
 }
