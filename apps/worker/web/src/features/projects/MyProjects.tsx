@@ -9,6 +9,7 @@ import {
   type ProjectSummary,
 } from "../../api";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog";
+import authorRowStyles from "./AuthorProjectRow.module.css";
 import { type EditorRefresh, needsDraftRead, noteWrite, readDraft } from "./authoring/draftWrite";
 import { type CoverWrite, coverListItem, type useCoverWrites } from "./authoring/useCoverWrites";
 import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
@@ -243,15 +244,19 @@ function AuthorProjectRow({
 }) {
   const p = item.project;
   return (
-    <div className={item.canDeleteUnsubmittedDraft ? "grid grid-cols-[minmax(0,1fr)_auto] gap-2" : undefined}>
+    <div
+      className={`${authorRowStyles.frame}${
+        item.canDeleteUnsubmittedDraft ? " grid grid-cols-[minmax(0,1fr)_auto] gap-2" : ""
+      }`}
+    >
       <button
         ref={rowRef}
         type="button"
-        className={`project-row workspace-project-row${selected ? " selected" : ""}`}
+        className={`workspace-project-row ${authorRowStyles.row}${selected ? " selected" : ""}`}
         aria-disabled={cover.uploading || undefined}
         onClick={cover.activate}
       >
-        <span className="workspace-row-thumb" aria-hidden="true">
+        <span className={authorRowStyles.thumb} aria-hidden="true">
           {coverUrl ? (
             <img
               src={coverUrl}
@@ -265,13 +270,13 @@ function AuthorProjectRow({
             <BookOpen />
           )}
         </span>
-        <span className="workspace-project-main">
-          <span className="workspace-row-title-line">
+        <span className={authorRowStyles.main}>
+          <span className={authorRowStyles.titleLine}>
             <strong>{p.title}</strong>
             <ProjectBadges entry={item} />
             {cover.status ? <small>{cover.status}</small> : null}
           </span>
-          <small className="workspace-row-meta">
+          <small className={authorRowStyles.meta}>
             <span className="project-type-tag" data-type={p.projectType}>
               {p.projectType}
             </span>
@@ -281,13 +286,13 @@ function AuthorProjectRow({
               </span>
             ))}
             {p.versionLabel ? (
-              <span className="workspace-row-version">v{p.versionLabel.replace(/^v/i, "")}</span>
+              <span className={authorRowStyles.version}>v{p.versionLabel.replace(/^v/i, "")}</span>
             ) : null}
-            {p.updatedAt ? <span className="workspace-row-date">更新 {projectDate(p.updatedAt).full}</span> : null}
+            {p.updatedAt ? <span className={authorRowStyles.date}>更新 {projectDate(p.updatedAt).full}</span> : null}
           </small>
         </span>
-        <span className="workspace-row-metrics" aria-hidden="true">
-          <span className="workspace-row-entries">
+        <span className={authorRowStyles.metrics} aria-hidden="true">
+          <span className={authorRowStyles.entries}>
             <span className="content-kind-badge" data-kind="worldbook">
               <BookOpen />
               世界书 {p.entries.worldbook}
@@ -306,7 +311,7 @@ function AuthorProjectRow({
             ) : null}
           </span>
           {p.publishedVersionId ? (
-            <span className="workspace-row-stats">
+            <span className={authorRowStyles.stats}>
               <span>
                 <Download />
                 {p.counts.downloads}
