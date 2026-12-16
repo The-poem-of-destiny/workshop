@@ -3,8 +3,18 @@ import type { Dispatch, SetStateAction } from "react";
 import type { AuthorProject } from "../../../api";
 import { formatUserError, getSessionGeneration } from "../../../api";
 import type { ProjectForm } from "../projectMetadata";
-import { type DraftFlushResult, flushPendingDraftAssets } from "./draftFlush";
-import { type EditorRefresh, noteWrite, outcomeUnknown } from "./draftWrite";
+import {
+  AmbiguousDraftUploadError,
+  type DraftFlushOptions,
+  type DraftFlushResult,
+  enterAmbiguousUploadRecovery,
+  flushPendingDraftAssets,
+  hasRemainingDraftFilesAfter,
+  markPartialKindSaved,
+  mergeFlushResults,
+  skipAfterKind,
+} from "./draftFlush";
+import { type EditorRefresh, noteWrite, outcomeUnknown, type Recovery } from "./draftWrite";
 import type { useCoverWrites } from "./useCoverWrites";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 import { type BeforeLocateResult, type MetadataField, useMetadataFeedback } from "./useMetadataFeedback";
@@ -39,6 +49,8 @@ async function refreshSafely(
 export function useDraftMetadataActions({
   entry,
   form,
+  saved,
+  coverUrl,
   metadataDirty,
   savedEstimateForm,
   previousEstimate,
@@ -51,6 +63,7 @@ export function useDraftMetadataActions({
   rowVersion,
   setRowVersion,
   setSavedForm,
+  setRecovery,
   cover,
   assets,
   uploadCoverFile,
@@ -62,6 +75,8 @@ export function useDraftMetadataActions({
 }: {
   entry: AuthorProject;
   form: ProjectForm;
+  saved: ProjectForm;
+  coverUrl: string | null;
   metadataDirty: boolean;
   savedEstimateForm: ProjectForm["authorTokenEstimate"];
   previousEstimate: AuthorProject["authorTokenEstimate"];
@@ -74,6 +89,7 @@ export function useDraftMetadataActions({
   rowVersion: number;
   setRowVersion: Dispatch<SetStateAction<number>>;
   setSavedForm: Dispatch<SetStateAction<string>>;
+  setRecovery: (next: Recovery | null) => void;
   cover: ReturnType<typeof usePendingCover>;
   assets: ReturnType<typeof useDraftAssetSelection>;
   uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
@@ -108,42 +124,89 @@ export function useDraftMetadataActions({
     const generation = assets.assetGeneration.current;
     const selectionVer = assets.selectionVersion.current;
     const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
-    const progress = { mutated: false, rowVersion };
+    const versionId = workingVersionId;
 
-    setBusy(true);
-    try {
-      const result = await flushPendingDraftAssets(
-        {
-          entry,
-          form,
-          savedEstimateForm,
-          metadataDirty,
-          worldbookEstimateDirty,
-          cover,
-          assets,
-          uploadCoverFile,
-          onCoverUploaded,
-          setRowVersion,
-          setSavedForm,
-          onWorldbookEstimate,
-        },
-        workingVersionId,
-        rowVersion,
-        selectionVer,
-        isCurrent,
-        progress,
-        { patchMetadataWhenIdle: true },
-      );
-      if (!result) {
-        if (isCurrent() && progress.mutated) void onRefresh().catch(() => undefined);
-        return;
-      }
-      if (!isCurrent()) return;
-      assets.setSubmitNotice(null);
-      onNotice(saveSuccessNotice(result));
-      await refreshSafely(onRefresh, isCurrent, onError);
-    } catch (reason) {
-      if (isCurrent()) {
+    async function runFlush(
+      startRowVersion: number,
+      flushOptions: DraftFlushOptions,
+      accumulated?: DraftFlushResult,
+    ): Promise<void> {
+      const progress = { mutated: false, rowVersion: startRowVersion };
+      try {
+        const result = await flushPendingDraftAssets(
+          {
+            entry,
+            form,
+            saved,
+            coverUrl,
+            savedEstimateForm,
+            metadataDirty,
+            worldbookEstimateDirty,
+            cover,
+            assets,
+            uploadCoverFile,
+            onCoverUploaded,
+            setRowVersion,
+            setSavedForm,
+            onWorldbookEstimate,
+          },
+          versionId,
+          startRowVersion,
+          selectionVer,
+          isCurrent,
+          progress,
+          flushOptions,
+        );
+        if (!result) {
+          if (isCurrent() && progress.mutated) void onRefresh().catch(() => undefined);
+          return;
+        }
+        if (!isCurrent()) return;
+        assets.setSubmitNotice(null);
+        onNotice(saveSuccessNotice(mergeFlushResults(accumulated, result)));
+        await refreshSafely(onRefresh, isCurrent, onError);
+      } catch (reason) {
+        if (!isCurrent()) return;
+        if (reason instanceof AmbiguousDraftUploadError) {
+          const mergedPartial = mergeFlushResults(accumulated, reason.partial);
+          enterAmbiguousUploadRecovery({
+            err: reason,
+            entry,
+            workingVersionId: versionId,
+            selectionVer,
+            session,
+            isCurrent,
+            assets,
+            setBusy,
+            setRowVersion,
+            setRecovery,
+            onWorldbookEstimate,
+            onRefresh,
+            onError,
+            onConfirmedContinue: async (nextRowVersion, confirmed, nextSavedForm) => {
+              const afterKind = markPartialKindSaved(mergedPartial, reason.kind, nextRowVersion);
+              if (!hasRemainingDraftFilesAfter(assets, reason.kind)) {
+                if (confirmed) {
+                  onNotice("服务器已保存相同内容，无需重新上传。");
+                } else {
+                  onNotice(saveSuccessNotice(afterKind));
+                  await refreshSafely(onRefresh, isCurrent, onError);
+                }
+                return;
+              }
+              await runFlush(
+                nextRowVersion,
+                {
+                  ...skipAfterKind(reason.kind),
+                  savedOverride: nextSavedForm,
+                  coverUrlOverride: reason.coverUrl,
+                },
+                afterKind,
+              );
+            },
+          });
+          return;
+        }
         if (!feedback.reject(reason)) onError(formatUserError(reason));
         if (outcomeUnknown(reason)) {
           noteWrite(entry.project.id, progress.rowVersion);
@@ -154,6 +217,11 @@ export function useDraftMetadataActions({
           });
         }
       }
+    }
+
+    setBusy(true);
+    try {
+      await runFlush(rowVersion, { patchMetadataWhenIdle: true });
     } finally {
       if (session === getSessionGeneration()) setBusy(false);
     }

@@ -3,7 +3,15 @@ import type { Dispatch, SetStateAction } from "react";
 import { type AuthorProject, type AuthorSubmission, api, formatUserError, getSessionGeneration } from "../../../api";
 import { metadataPayload, type ProjectForm } from "../projectMetadata";
 import type { LocalCheck } from "./checker";
-import { flushPendingDraftAssets, hasPendingDraftChanges } from "./draftFlush";
+import {
+  AmbiguousDraftUploadError,
+  type DraftFlushOptions,
+  enterAmbiguousUploadRecovery,
+  flushPendingDraftAssets,
+  hasPendingDraftChanges,
+  hasRemainingDraftFilesAfter,
+  skipAfterKind,
+} from "./draftFlush";
 import {
   type DraftCommand,
   type EditorRefresh,
@@ -277,29 +285,72 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
   return { pendingUpload, deleteSavedEntry, uploadWorldbook, uploadRegex, uploadStart, uploadCover };
 }
 
-async function flushBeforeSubmit(options: DraftSubmissionOptions, workingVersionId: string): Promise<number | null> {
-  const { entry, assets, rowVersion, setBusy, onRefresh, onError } = options;
+async function flushAndSubmit(
+  options: DraftSubmissionOptions,
+  workingVersionId: string,
+  submitCommand: DraftCommand,
+): Promise<void> {
+  const { entry, assets, rowVersion, setBusy, setRowVersion, setRecovery, onWorldbookEstimate, onRefresh, onError } =
+    options;
   const session = getSessionGeneration();
   const generation = assets.assetGeneration.current;
   const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
   const selectionVer = assets.selectionVersion.current;
-  const progress = { mutated: false, rowVersion };
-  setBusy(true);
-  let flushed = false;
-  try {
-    const result = await flushPendingDraftAssets(
-      options,
-      workingVersionId,
-      rowVersion,
-      selectionVer,
-      isCurrent,
-      progress,
-    );
-    if (result === null || !isCurrent()) return null;
-    flushed = true;
-    return result.rowVersion;
-  } catch (reason) {
-    if (isCurrent()) {
+
+  async function runFlushAndSubmit(startRowVersion: number, flushOptions?: DraftFlushOptions): Promise<boolean> {
+    const progress = { mutated: false, rowVersion: startRowVersion };
+    try {
+      const result = await flushPendingDraftAssets(
+        options,
+        workingVersionId,
+        startRowVersion,
+        selectionVer,
+        isCurrent,
+        progress,
+        flushOptions,
+      );
+      if (result === null || !isCurrent()) return false;
+      await runDraftWrite(options, submitCommand, "已提交审核。", {
+        before: result.rowVersion,
+        skipBusyCheck: true,
+        flushedBeforeSubmit: true,
+      });
+      return true;
+    } catch (reason) {
+      if (!isCurrent()) return false;
+      if (reason instanceof AmbiguousDraftUploadError) {
+        enterAmbiguousUploadRecovery({
+          err: reason,
+          entry,
+          workingVersionId,
+          selectionVer,
+          session,
+          isCurrent,
+          assets,
+          setBusy,
+          setRowVersion,
+          setRecovery,
+          onWorldbookEstimate,
+          onRefresh,
+          onError,
+          onConfirmedContinue: async (nextRowVersion, _confirmed, nextSavedForm) => {
+            if (!hasRemainingDraftFilesAfter(assets, reason.kind)) {
+              await runDraftWrite(options, submitCommand, "已提交审核。", {
+                before: nextRowVersion,
+                skipBusyCheck: true,
+                flushedBeforeSubmit: true,
+              });
+              return;
+            }
+            await runFlushAndSubmit(nextRowVersion, {
+              ...skipAfterKind(reason.kind),
+              savedOverride: nextSavedForm,
+              coverUrlOverride: reason.coverUrl,
+            });
+          },
+        });
+        return false;
+      }
       if (!options.metadataFeedback.reject(reason)) onError(formatUserError(reason));
       if (outcomeUnknown(reason)) {
         noteWrite(entry.project.id, progress.rowVersion);
@@ -309,10 +360,16 @@ async function flushBeforeSubmit(options: DraftSubmissionOptions, workingVersion
           noteWrite(entry.project.id, Math.max(0, progress.rowVersion - 1));
         });
       }
+      return false;
     }
-    return null;
+  }
+
+  setBusy(true);
+  let submitted = false;
+  try {
+    submitted = await runFlushAndSubmit(rowVersion);
   } finally {
-    if (!flushed && session === getSessionGeneration()) setBusy(false);
+    if (!submitted && session === getSessionGeneration()) setBusy(false);
   }
 }
 
@@ -393,20 +450,22 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
 
     const needsFlush = hasPendingDraftChanges(options);
     setConfirm(null);
-    const submitRowVersion = needsFlush ? await flushBeforeSubmit(options, workingVersionId) : rowVersion;
-    if (submitRowVersion === null) return;
-    await runDraftWrite(
-      options,
-      {
-        kind: "submit",
-        body: {
-          gate: check?.gate,
-          checkerVersion: check ? `${check.report.engine}/${check.report.policyVersion}` : undefined,
-        },
+    const submitCommand: DraftCommand = {
+      kind: "submit",
+      body: {
+        gate: check?.gate,
+        checkerVersion: check ? `${check.report.engine}/${check.report.policyVersion}` : undefined,
       },
-      "已提交审核。",
-      { before: submitRowVersion, skipBusyCheck: needsFlush, flushedBeforeSubmit: needsFlush },
-    );
+    };
+    if (needsFlush) {
+      await flushAndSubmit(options, workingVersionId, submitCommand);
+      return;
+    }
+    await runDraftWrite(options, submitCommand, "已提交审核。", {
+      before: rowVersion,
+      skipBusyCheck: false,
+      flushedBeforeSubmit: false,
+    });
   }
 
   async function confirmWithdrawSubmission(): Promise<void> {

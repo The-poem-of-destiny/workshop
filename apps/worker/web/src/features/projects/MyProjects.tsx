@@ -537,6 +537,11 @@ export function MyProjects({
     entry: AuthorProject;
     action: "only" | "reuse" | "create";
   } | null>(null);
+  const [acknowledgedWrite, setAcknowledgedWrite] = useState<{
+    projectId: string;
+    versionId: string | null;
+    rowVersion: number;
+  } | null>(null);
   const returnedRow = useRef<HTMLButtonElement | null>(null);
   const refreshGeneration = useRef(0);
   const refresh = useProjectRefresh(
@@ -657,6 +662,11 @@ export function MyProjects({
             : item,
         ),
       );
+      setAcknowledgedWrite({
+        projectId: entry.project.id,
+        versionId: entry.workingVersionId,
+        rowVersion: withdrawn.rowVersion,
+      });
       if (action === "create") {
         try {
           await api.createVersion(
@@ -796,6 +806,12 @@ export function MyProjects({
               reloadArchive: reloadArchiveProject,
             }}
             versionBusy={busy}
+            acknowledgedRowVersion={
+              acknowledgedWrite?.projectId === selected.project.id &&
+              acknowledgedWrite.versionId === selected.workingVersionId
+                ? acknowledgedWrite.rowVersion
+                : null
+            }
             onNewVersion={() => void createVersion(selected)}
             onRefresh={refresh}
             uploadCoverFile={coverWrites.upload}
