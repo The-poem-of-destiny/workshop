@@ -157,8 +157,16 @@ export function WorkshopMigrationGuideDialog({
             </details>
 
             <details className="faq-item" open>
-              <summary>2. 直接按新版六分类归类</summary>
+              <summary>2. 请逐个核对作品分类</summary>
               <div className="faq-answer">
+                <p>
+                  <strong>迁入作品的分类由 AI 初步整理</strong>，可能不准确。请在「我的项目」逐个点开作品，到「编辑项目
+                  → 作品资料」核对「主要分类」和「包含的其他类型」。拿不准时可点「查看六大分类边界说明」。
+                </p>
+                <p>
+                  <strong>分类正确，无需重投。</strong>
+                  如需调整，请在草稿中修改，点「保存草稿资料」。若当前版本已公开且冻结，先点「新建版本」。要让玩家看到更正，还需提交审核并通过。
+                </p>
                 <p>
                   六大主分类：<strong>系统核心、角色、世界与事件、玩法机制、美化与优化、开局设定</strong>
                   。服务端统一按新版格式规范化；v4.3 玩家安装时兼容客户端会自动转成{" "}
@@ -179,14 +187,25 @@ export function WorkshopMigrationGuideDialog({
             </details>
 
             <details className="faq-item">
-              <summary>4. 补齐 Token 估算、依赖冲突与 16:9 封面</summary>
+              <summary>4. 变量声明、Token 估算、依赖与封面</summary>
               <div className="faq-answer">
                 <p>
-                  <strong>Token 估算：</strong>系统已自动算好静态估算（常态=默认开启条目，最高=全部条目）；含大量 EJS
-                  时可在编辑页按条目填实测常态/最高单值或区间。
+                  <strong>不用为变量声明或 Token 估算单独重投。</strong>下次更新时，在「编辑项目 → 进阶声明」核对即可。
                 </p>
                 <p>
-                  <strong>依赖、变量与封面：</strong>按需补齐前置依赖、冲突项、建议搭配与 EJS 变量声明；封面统一为 16:9
+                  <strong>变量使用声明：</strong>世界书里的 EJS
+                  脚本，或世界书、开局设定里的酒馆宏，如果会写入变量，请把对应路径标为「会修改」。开局设定包不允许使用
+                  EJS；纯正则、静态文本和只读变量都不需要写入声明。
+                </p>
+                <p>
+                  选好文件后，可先点「从当前文件自动提取并合并」，再手动补漏。未声明的写入或无法确定变量名的动态写入会转人工审核。
+                </p>
+                <p>
+                  <strong>Token 占用标注（选填）：</strong>旧作品可能没有估算。系统只估算世界书静态文本，不执行
+                  EJS。「常态」计入默认开启的条目（含条件触发），「最高」计入全部条目（含停用）。动态输出较多时，可按条目填写典型场景的实测值或范围。
+                </p>
+                <p>
+                  <strong>依赖与封面：</strong>按需补齐前置依赖、冲突项与建议搭配；封面统一为 16:9
                   构图，可在新建页或编辑页拖动调整焦点与缩放。发现文件缺失请保留原文件联系维护者，勿删项目。
                 </p>
               </div>
