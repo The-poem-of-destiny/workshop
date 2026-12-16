@@ -1,3 +1,4 @@
+import { Button } from "../../../components/ui/button";
 import { keyedItems } from "../../../lib/keyedItems";
 import {
   buildFixPrompt,
@@ -15,6 +16,7 @@ export function CheckPanel({
   worldbook,
   regexAssets,
   startAsset = null,
+  onOpenVariables,
   onNotice,
   onError,
 }: {
@@ -22,6 +24,7 @@ export function CheckPanel({
   worldbook: WorldbookAsset | null;
   regexAssets: readonly RegexAsset[];
   startAsset?: StartAsset | null;
+  onOpenVariables: () => void;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
@@ -113,6 +116,11 @@ export function CheckPanel({
                           <strong>建议：</strong>
                           {finding.suggestion}
                         </p>
+                      ) : null}
+                      {finding.ruleId === "VAR1" || finding.ruleId === "VAR2" || finding.ruleId === "VAR3" ? (
+                        <Button type="button" size="sm" className="mt-1" onClick={onOpenVariables}>
+                          到变量使用声明处理
+                        </Button>
                       ) : null}
                     </div>
                   ))}

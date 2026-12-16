@@ -1,0 +1,62 @@
+import type { CheckerFile } from "@workshop/content";
+import type { VariableUsage } from "@workshop/domain";
+import { useMemo } from "react";
+import type { AuthorProject } from "../../../api";
+import type { useSavedEntries } from "./CurrentVersionEntries";
+import type { useDraftAssetSelection } from "./useDraftAssetSelection";
+import { previewVariableDeclarations, type VariableDeclarationPreview } from "./variableDeclarationPreview";
+
+export function useVariableDeclarationPreview(
+  entry: AuthorProject,
+  context: { workingVersionId: string | null; rowVersion: number; readOnly: boolean },
+  assets: ReturnType<typeof useDraftAssetSelection>,
+  inventory: ReturnType<typeof useSavedEntries>,
+  usage: VariableUsage,
+): VariableDeclarationPreview | null {
+  const editable = !context.readOnly && Boolean(context.workingVersionId);
+  const revisionAligned =
+    entry.workingVersionId === context.workingVersionId && entry.rowVersion === context.rowVersion;
+  const loading = inventory.loading || assets.parsingAssets > 0;
+  const fileError = Boolean(assets.worldbookError || assets.startError);
+  const savedFiles = inventory.variableFiles;
+  const pendingWorldbook = assets.worldbookUploaded ? null : assets.worldbook;
+  const pendingStart = assets.startUploaded ? null : assets.startAsset;
+  const { worldbook: savedWorldbookCount, start: savedStartCount } = entry.project.entries;
+  return useMemo(() => {
+    if (!editable) return null;
+    if (!revisionAligned) {
+      return { status: "incomplete", message: "当前草稿资料尚未同步，请重新检查。", retryable: true };
+    }
+    if (loading) return { status: "loading" };
+    if (fileError) return { status: "incomplete", message: "请先在「内容文件」重新选择读取失败的文件。" };
+    if (!savedFiles) {
+      return { status: "incomplete", message: "暂时无法读取已保存文件，请重新检查。", retryable: true };
+    }
+    const selected: Partial<Record<"worldbook" | "start", CheckerFile>> = {};
+    if (pendingWorldbook) {
+      selected.worldbook = { type: "worldbook", fileName: pendingWorldbook.file.name, text: pendingWorldbook.text };
+    }
+    if (pendingStart) {
+      selected.start = { type: "start", fileName: pendingStart.file.name, text: pendingStart.text };
+    }
+    return previewVariableDeclarations(
+      {
+        saved: savedFiles,
+        expectedCounts: { worldbook: savedWorldbookCount, start: savedStartCount },
+        selected,
+      },
+      usage,
+    );
+  }, [
+    editable,
+    revisionAligned,
+    loading,
+    fileError,
+    savedFiles,
+    savedWorldbookCount,
+    savedStartCount,
+    pendingWorldbook,
+    pendingStart,
+    usage,
+  ]);
+}

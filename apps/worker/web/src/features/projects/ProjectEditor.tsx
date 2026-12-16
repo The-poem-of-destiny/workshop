@@ -4,7 +4,14 @@ import {
   type WorldbookEntryTokenSummary,
 } from "@workshop/domain";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, type AuthorCollection, type AuthorProject, type AuthorSubmission, api } from "../../api";
+import {
+  ApiError,
+  type AuthorCollection,
+  type AuthorProject,
+  type AuthorSubmission,
+  api,
+  formatUserError,
+} from "../../api";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { useSavedEntries } from "./authoring/CurrentVersionEntries";
 import { runLocalCheck } from "./authoring/checker";
@@ -23,6 +30,7 @@ import { useDraftCoverRecovery } from "./authoring/useDraftCoverRecovery";
 import { useDraftMetadataActions } from "./authoring/useDraftMetadataActions";
 import { useDraftSubmissionActions } from "./authoring/useDraftSubmissionActions";
 import { usePendingCover } from "./authoring/usePendingImage";
+import { useVariableDeclarationPreview } from "./authoring/useVariableDeclarationPreview";
 import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import { ProjectCollectionsField } from "./CollectionsManager";
 import {
@@ -194,6 +202,13 @@ export function ProjectEditor({
   const tokenError = tokenEstimateError(form.authorTokenEstimate, previousEstimate);
   const metadataInvalid = Boolean(tokenError) || hasMetadataLengthError(form, previousEstimate);
   const inventory = useSavedEntries(entry.project.id, workingVersionId, rowVersion);
+  const variablePreview = useVariableDeclarationPreview(
+    entry,
+    { workingVersionId, rowVersion, readOnly },
+    assets,
+    inventory,
+    form.variableUsage,
+  );
   const hasPendingFiles =
     Boolean(cover.pending) ||
     galleryPending ||
@@ -331,19 +346,7 @@ export function ProjectEditor({
     onError,
   });
 
-  const goToSection = (id: "editor-sec-files" | "editor-sec-visuals") => {
-    const target = scrollBodyRef.current?.querySelector<HTMLElement>(`#${id}`);
-    target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: "start" });
-  };
-  const pendingUpload =
-    worldbook && !worldbookUploaded
-      ? { label: "世界书", run: uploadWorldbook }
-      : regexAssets.length && !regexUploaded
-        ? { label: "正则", run: uploadRegex }
-        : startAsset && !startUploaded
-          ? { label: "开局设定", run: uploadStart }
-          : null;
+  const pendingUpload = pendingContentUpload(assets, { uploadWorldbook, uploadRegex, uploadStart });
 
   const crop = cover.pending
     ? cover.crop
@@ -381,12 +384,15 @@ export function ProjectEditor({
             form={form}
             setForm={setForm}
             disabled={busy || readOnly}
-            extractedVariables={check?.report.extractedVariables ?? null}
+            variablePreview={variablePreview}
+            onRetryVariables={() =>
+              void onRefresh().then(inventory.refresh, (reason) => onError(formatUserError(reason)))
+            }
             previousEstimate={previousEstimate}
             systemTokenEstimate={liveTokenEstimate}
             worldbookEntries={liveWorldbookEntries}
             worldbookPending={Boolean(worldbook && !worldbookUploaded)}
-            onOpenFiles={() => goToSection("editor-sec-files")}
+            onOpenFiles={() => focusEditorSection(scrollBodyRef, "editor-sec-files")}
           />
 
           <ProjectVisualsSection
@@ -451,6 +457,7 @@ export function ProjectEditor({
             onUploadRegex={() => void uploadRegex()}
             onUploadStart={() => void uploadStart()}
             onDelete={deleteSavedEntry}
+            onOpenVariables={() => focusEditorSection(scrollBodyRef, "editor-sec-variables")}
             onNotice={onNotice}
             onError={onError}
           />
@@ -495,8 +502,8 @@ export function ProjectEditor({
           pendingUpload={pendingUpload}
           pendingImages={Boolean(cover.pending) || galleryPending}
           fileError={Boolean(worldbookError || regexError || startError)}
-          onChoose={() => goToSection("editor-sec-files")}
-          onImages={() => goToSection("editor-sec-visuals")}
+          onChoose={() => focusEditorSection(scrollBodyRef, "editor-sec-files")}
+          onImages={() => focusEditorSection(scrollBodyRef, "editor-sec-visuals")}
           frozen={readOnly}
           hasWorkingVersion={Boolean(workingVersionId)}
           submitNotice={submitNotice}
@@ -522,6 +529,22 @@ export function ProjectEditor({
       />
     </>
   );
+}
+
+function focusEditorSection(scrollBodyRef: RefObject<HTMLDivElement | null>, id: string): void {
+  const target = scrollBodyRef.current?.querySelector<HTMLElement>("#" + id);
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView({ block: "start" });
+}
+
+function pendingContentUpload(
+  assets: ReturnType<typeof useDraftAssetSelection>,
+  actions: Pick<ReturnType<typeof useDraftSubmissionActions>, "uploadWorldbook" | "uploadRegex" | "uploadStart">,
+) {
+  if (assets.worldbook && !assets.worldbookUploaded) return { label: "世界书", run: actions.uploadWorldbook };
+  if (assets.regexAssets.length && !assets.regexUploaded) return { label: "正则", run: actions.uploadRegex };
+  if (assets.startAsset && !assets.startUploaded) return { label: "开局设定", run: actions.uploadStart };
+  return null;
 }
 
 function useWorldbookTokenPreview(

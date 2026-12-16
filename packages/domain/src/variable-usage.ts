@@ -210,25 +210,6 @@ export interface MergeExtractedVariableUsageResult {
   overflowCount: number;
 }
 
-function indexExistingEntries(existing: VariableUsage | null | undefined): Map<string, VariableUsageEntry> {
-  const map = new Map<string, VariableUsageEntry>();
-  for (const prev of existing?.entries ?? []) {
-    const path = normalizeVariablePath(prev.path, prev.scope);
-    if (!path) continue;
-    const key = `${prev.scope}:${path}`;
-    if (!map.has(key)) {
-      map.set(key, {
-        scope: prev.scope,
-        path,
-        access: prev.access,
-        source: prev.source,
-        ...(prev.note ? { note: prev.note } : {}),
-      });
-    }
-  }
-  return map;
-}
-
 function indexExtractedEntries(extracted: readonly VariableUsageEntry[]): Map<string, VariableUsageEntry> {
   const map = new Map<string, VariableUsageEntry>();
   for (const item of extracted) {
@@ -252,47 +233,30 @@ function indexExtractedEntries(extracted: readonly VariableUsageEntry[]): Map<st
 }
 
 /**
- * Merge newly auto-extracted entries with an existing author declaration.
- * Preserves existing manual entries, author notes, and write upgrades while refreshing auto entries.
- * Existing entries are never silently evicted when at capacity; excess new entries are reported via overflowCount.
+ * Add only new paths or upgrade a matching read to write. The scan may not
+ * cover all files, so never remove or relabel an existing declaration.
  */
 export function mergeExtractedVariableUsage(
   existing: VariableUsage | null | undefined,
   extracted: readonly VariableUsageEntry[],
 ): MergeExtractedVariableUsageResult {
-  const existingByKey = indexExistingEntries(existing);
   const extractedByKey = indexExtractedEntries(extracted);
-
-  const mergedByKey = new Map<string, VariableUsageEntry>();
-  for (const [key, prev] of existingByKey) {
-    const current = extractedByKey.get(key);
-    if (current) {
-      mergedByKey.set(key, {
-        ...current,
-        access: current.access === "write" || prev.access === "write" ? "write" : "read",
-        ...(prev.note ? { note: prev.note } : current.note ? { note: current.note } : {}),
-      });
-    } else if (prev.source === "manual" || (prev.note && prev.note.trim().length > 0)) {
-      mergedByKey.set(key, {
-        scope: prev.scope,
-        path: prev.path,
-        access: prev.access,
-        source: "manual",
-        ...(prev.note ? { note: prev.note } : {}),
-      });
-    }
-  }
-
+  const existingKeys = new Set<string>();
+  const entries = (existing?.entries ?? []).map((entry) => {
+    const key = variableEntryKey(entry);
+    existingKeys.add(key);
+    return entry.access === "read" && extractedByKey.get(key)?.access === "write"
+      ? { ...entry, access: "write" as const }
+      : entry;
+  });
   const newEntries = [...extractedByKey.entries()]
-    .filter(([key]) => !mergedByKey.has(key))
+    .filter(([key]) => !existingKeys.has(key))
     .map(([, entry]) => entry)
     .sort(compareEntries);
-
-  const preserved = [...mergedByKey.values()].sort(compareEntries);
-  const remainingSlots = Math.max(0, MAX_VARIABLE_USAGE_ENTRIES - preserved.length);
-  const acceptedNew = newEntries.slice(0, remainingSlots);
-  const overflowCount = newEntries.length - acceptedNew.length;
-
-  const entries = [...preserved, ...acceptedNew].sort(compareEntries).slice(0, MAX_VARIABLE_USAGE_ENTRIES);
-  return { usage: { schemaVersion: 1, entries }, overflowCount };
+  const remainingSlots = Math.max(0, MAX_VARIABLE_USAGE_ENTRIES - entries.length);
+  const accepted = newEntries.slice(0, remainingSlots);
+  return {
+    usage: { schemaVersion: 1, entries: [...entries, ...accepted] },
+    overflowCount: newEntries.length - accepted.length,
+  };
 }

@@ -7,6 +7,7 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, formatUserError } from "../../../api";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
+import type { SavedVariableFiles } from "./variableDeclarationPreview";
 
 type Entry = { kind: ProjectEntryKind; key: string; name: string; detail: string };
 
@@ -31,17 +32,22 @@ export function useSavedEntries(projectId: string, versionId: string | null, row
     () => ({ projectId, versionId, rowVersion, generation: reload }),
     [projectId, versionId, rowVersion, reload],
   );
-  const [result, setResult] = useState<{ request: typeof request; entries: Entry[]; error: string | null } | null>(
-    null,
-  );
+  const [result, setResult] = useState<{
+    request: typeof request;
+    entries: Entry[];
+    variableFiles: SavedVariableFiles | null;
+    error: string | null;
+  } | null>(null);
   useEffect(() => {
     const { projectId, versionId } = request;
     if (!versionId) return;
     let active = true;
+    const variableFiles: SavedVariableFiles = {};
     void Promise.all(
       CONTENT_CARRIER_KINDS.map(async (kind) => {
         try {
           const raw = await api.authorAsset(projectId, versionId, kind);
+          if (kind === "worldbook" || kind === "start") variableFiles[kind] = raw;
           return extractProjectEntries(raw, kind).map((item) => describeEntry(item, kind));
         } catch (reason) {
           if (reason instanceof ApiError && reason.status === 404) return [];
@@ -50,10 +56,10 @@ export function useSavedEntries(projectId: string, versionId: string | null, row
       }),
     )
       .then((assets) => {
-        if (active) setResult({ request, entries: assets.flat(), error: null });
+        if (active) setResult({ request, entries: assets.flat(), variableFiles, error: null });
       })
       .catch((reason: unknown) => {
-        if (active) setResult({ request, entries: [], error: formatUserError(reason) });
+        if (active) setResult({ request, entries: [], variableFiles: null, error: formatUserError(reason) });
       });
     return () => {
       active = false;
@@ -62,6 +68,7 @@ export function useSavedEntries(projectId: string, versionId: string | null, row
   const current = result?.request === request ? result : null;
   return {
     entries: current?.entries ?? [],
+    variableFiles: current?.variableFiles ?? null,
     error: current?.error ?? null,
     loading: Boolean(versionId && !current),
     refresh: () => setReload((value) => value + 1),

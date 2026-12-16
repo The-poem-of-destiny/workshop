@@ -213,6 +213,7 @@ function extractMacroUsages(entry) {
       scope: resolved.scope,
       path: resolved.path,
       dynamic: false,
+      prefixOnly: false,
     });
   }
   return usages;
@@ -409,11 +410,58 @@ function formatScopeLabel(scope) {
   return "消息变量";
 }
 
-export function inspectVariableUsageFindings(usages, variableUsage) {
+function hasKeyStartingWith(sortedKeys, prefix) {
+  let low = 0;
+  let high = sortedKeys.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (sortedKeys[middle] < prefix) low = middle + 1;
+    else high = middle;
+  }
+  return sortedKeys[low]?.startsWith(prefix) ?? false;
+}
+
+function canSuggestDeclaration(usage, uncertainKeys, uncertainKeySet) {
+  if (usage.prefixOnly !== false || !usage.path || usage.path === "*") return false;
+  const segments = parseVariablePathSegments(usage.path, usage.scope);
+  if (segments.length === 0 || segments.includes("*")) return false;
+  if (usage.scope === "stat_data" && segments.length === 1 && CORE_VARIABLE_ROOTS.has(segments[0])) {
+    return false;
+  }
+  // A declaration also covers descendant paths, including checks for variable-name templates.
+  const key = usage.scope + ":" + usage.path;
+  return (
+    !uncertainKeySet.has(key) &&
+    !hasKeyStartingWith(uncertainKeys, key + ".") &&
+    !hasKeyStartingWith(uncertainKeys, key + "[")
+  );
+}
+
+function addDeclarationActions(records, usages) {
+  const uncertainKeys = usages
+    .filter((usage) => usage.access === "write" && usage.prefixOnly && usage.path)
+    .map((usage) => usage.scope + ":" + usage.path)
+    .sort();
+  const uncertainKeySet = new Set(uncertainKeys);
+  const eligible = new Set(
+    usages
+      .filter((usage) => usage.access === "write" && canSuggestDeclaration(usage, uncertainKeys, uncertainKeySet))
+      .map((usage) => usage.scope + ":" + usage.path),
+  );
+  for (const record of records) {
+    if (record.ruleId !== "VAR1") continue;
+    const evidence = record.extra.riskEvidence;
+    if (eligible.has(evidence.variableScope + ":" + evidence.variablePath)) {
+      evidence.variableDeclarationAction = "add_write";
+    }
+  }
+  return records;
+}
+
+export function inspectVariableUsageFindings(usages, variableUsage, { includeDeclarationActions = false } = {}) {
   const declarations = Array.isArray(variableUsage?.entries) ? variableUsage.entries : [];
   const records = [];
   const reportedUndeclared = new Set();
-
   for (const usage of usages) {
     if (usage.access !== "write") continue;
     // Only EJS scripts and ST macros trigger hard enforcement; MVU prompts are soft-extracted only.
@@ -502,5 +550,5 @@ export function inspectVariableUsageFindings(usages, variableUsage) {
     }
   }
 
-  return records;
+  return includeDeclarationActions ? addDeclarationActions(records, usages) : records;
 }
