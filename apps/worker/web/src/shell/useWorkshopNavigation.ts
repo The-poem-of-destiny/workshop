@@ -2,6 +2,8 @@ import { type SetStateAction, useCallback, useEffect, useRef, useState } from "r
 
 export type WorkshopView = "browse" | "collections" | "projects" | "create" | "subs" | "admin" | "tools" | "installed";
 
+const AUTH_ONLY_VIEWS = new Set<WorkshopView>(["projects", "create", "subs", "admin", "tools"]);
+
 const SIDEBAR_STORAGE_KEY = "cw_sidebar_collapsed";
 const SIDEBAR_MOBILE_QUERY = "(max-width: 1023px)";
 function useIsMobile(): boolean {
@@ -43,6 +45,13 @@ export function useWorkshopNavigation() {
     updateView(target);
     return true;
   }
+  const resetAuthView = useCallback(() => {
+    updateView((current) => {
+      if (!AUTH_ONLY_VIEWS.has(current)) return current;
+      dirty.current = false;
+      return "browse";
+    });
+  }, []);
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent): void => {
       if (!dirty.current) return;
@@ -140,6 +149,7 @@ export function useWorkshopNavigation() {
     confirmLeave,
     view,
     setView,
+    resetAuthView,
     setSidebarOpen,
     headerRef,
     isMobile,

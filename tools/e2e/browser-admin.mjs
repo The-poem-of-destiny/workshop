@@ -5,7 +5,7 @@ async function checkOwnerAdminTools(ctx) {
 
   await check("browser owner admin tools", async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.owner);
+    await context.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.owner);
     const page = await context.newPage();
     await observePage(page);
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
@@ -49,7 +49,7 @@ async function checkOwnerAdminTools(ctx) {
 async function checkReviewRecheckSelection({ base, browser, observePage, check }) {
   await check("browser recheck only updates evidence for the selected submission", async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.owner);
+    await context.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.owner);
     const page = await context.newPage();
     await observePage(page);
     // Hold the recheck response without modifying submissions used by the later decision checks.
@@ -142,7 +142,7 @@ async function checkAdminApproves(ctx, state) {
 
   await check("browser admin approves with reason", async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.owner);
+    await context.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.owner);
     const page = await context.newPage();
     await observePage(page);
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
@@ -208,7 +208,7 @@ async function checkAdminRejects(ctx, state) {
 
   await check("browser rejection requires a reason and recovers after a conflict", async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.owner);
+    await context.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.owner);
     const page = await context.newPage();
     await observePage(page);
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
@@ -310,7 +310,7 @@ export async function runPolicyGateCheck(ctx) {
 
   await check("browser policy gate enforces guest mode until 3-question quiz passes", async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.unaccepted);
+    await context.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.unaccepted);
     const page = await context.newPage();
     await observePage(page);
     await page.goto(`${base}/`, { waitUntil: "networkidle" });

@@ -1,4 +1,4 @@
-import { type MutableRefObject, useEffect, useRef, useState } from "react";
+import { type MutableRefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   ApiError,
   api,
@@ -6,6 +6,7 @@ import {
   getSessionGeneration,
   type MeResponse,
   setSessionToken,
+  subscribeSessionChange,
   type UserPolicyState,
 } from "../api";
 import type { WorkshopView } from "./useWorkshopNavigation";
@@ -14,6 +15,7 @@ type Feedback = { setError: (message: string | null) => void; setNotice: (messag
 type WorkshopSessionOptions = Feedback & {
   embedded: boolean;
   setView: (view: WorkshopView) => void;
+  resetAuthView: () => void;
   openExternalUrl?: (url: string) => Promise<boolean>;
 };
 
@@ -247,6 +249,7 @@ export function useWorkshopSession({
   setError,
   setNotice,
   setView,
+  resetAuthView,
   openExternalUrl,
 }: WorkshopSessionOptions) {
   const [account, setAccount] = useState<MeResponse | null>(null);
@@ -257,6 +260,7 @@ export function useWorkshopSession({
   const loginController = useRef<AbortController | null>(null);
   const devicePoll = useRef<Promise<void> | null>(null);
   const promptedGeneration = useRef<number>(-1);
+  const internalSessionChange = useRef(false);
 
   useEffect(() => () => loginController.current?.abort(), []);
 
@@ -305,6 +309,29 @@ export function useWorkshopSession({
     }
   }
 
+  const onSessionChange = useEffectEvent(() => {
+    if (internalSessionChange.current) return;
+    const activeLogin = loginController.current;
+    if (activeLogin) {
+      loginController.current = null;
+      activeLogin.abort();
+      setNotice(null);
+      setError(null);
+    }
+    setLoginFallback(null);
+    setAuthInviteHint(false);
+    setAccount(null);
+    setPolicyDialogOpen(false);
+    setSessionError(false);
+    if (api.hasSession()) {
+      void refreshMe();
+    } else {
+      resetAuthView();
+    }
+  });
+
+  useEffect(() => subscribeSessionChange(() => onSessionChange()), []);
+
   function login(): void {
     if (pendingPolicyUser) {
       setPolicyDialogOpen(true);
@@ -330,7 +357,14 @@ export function useWorkshopSession({
         setNotice(null);
         setLoginFallback(null);
         setAuthInviteHint(false);
-        if (!token || !setSessionToken(token)) {
+        internalSessionChange.current = true;
+        let stored = false;
+        try {
+          stored = Boolean(token) && setSessionToken(token);
+        } finally {
+          internalSessionChange.current = false;
+        }
+        if (!stored) {
           setError(STORAGE_ERROR);
           return;
         }

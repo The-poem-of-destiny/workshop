@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, formatUserError, setSessionToken } from "../web/src/api";
+import { api, formatUserError, getSessionGeneration, setSessionToken, subscribeSessionChange } from "../web/src/api";
 import {
   createHostContextTracker,
   installBlockReason,
@@ -278,27 +278,39 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
 });
 
 describe("web session persistence", () => {
+  function createMemoryStorage(initial?: Record<string, string>) {
+    const values = new Map<string, string>(Object.entries(initial ?? {}));
+    return {
+      values,
+      storage: {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          values.set(key, value);
+        },
+        removeItem: (key: string) => {
+          values.delete(key);
+        },
+      },
+    };
+  }
+
   it("only reports a saved login if the new session can be read back", () => {
     const blocked = () => {
       throw new Error("storage blocked");
     };
-    vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: blocked });
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: blocked });
     expect(setSessionToken("new-session")).toBe(false);
 
-    vi.stubGlobal("sessionStorage", { getItem: blocked, setItem: vi.fn() });
+    vi.stubGlobal("localStorage", { getItem: blocked, setItem: vi.fn() });
     expect(setSessionToken("new-session")).toBe(false);
 
-    vi.stubGlobal("sessionStorage", { getItem: () => "previous-session", setItem: vi.fn() });
+    vi.stubGlobal("localStorage", { getItem: () => "previous-session", setItem: vi.fn() });
     expect(setSessionToken("new-session")).toBe(false);
   });
 
   it("retains the session when revocation fails and clears it after a successful retry", async () => {
-    const values = new Map<string, string>();
-    vi.stubGlobal("sessionStorage", {
-      getItem: (key: string) => values.get(key) ?? null,
-      setItem: (key: string, value: string) => values.set(key, value),
-      removeItem: (key: string) => values.delete(key),
-    });
+    const local = createMemoryStorage();
+    vi.stubGlobal("localStorage", local.storage);
     expect(setSessionToken("session-token")).toBe(true);
     expect(api.hasSession("session-token")).toBe(true);
     expect(api.hasSession("previous-session")).toBe(false);
@@ -315,6 +327,119 @@ describe("web session persistence", () => {
     expect(api.hasSession()).toBe(true);
     await api.logout();
     expect(api.hasSession()).toBe(false);
+  });
+
+  it("migrates a legacy sessionStorage token into localStorage on read and clears both stores on logout", () => {
+    const local = createMemoryStorage();
+    const legacy = createMemoryStorage({ cw_session_token: "legacy-token" });
+    vi.stubGlobal("localStorage", local.storage);
+    vi.stubGlobal("sessionStorage", legacy.storage);
+
+    expect(api.hasSession("legacy-token")).toBe(true);
+    expect(local.values.get("cw_session_token")).toBe("legacy-token");
+    expect(legacy.values.has("cw_session_token")).toBe(false);
+
+    // Even if a stale legacy token remains in sessionStorage, clearing removes both and does not resurrect it.
+    legacy.values.set("cw_session_token", "stale-legacy-token");
+    expect(setSessionToken(null)).toBe(true);
+    expect(local.values.has("cw_session_token")).toBe(false);
+    expect(legacy.values.has("cw_session_token")).toBe(false);
+    expect(api.hasSession()).toBe(false);
+  });
+
+  it("retains the legacy sessionStorage token if localStorage migration fails and still clears it on logout", () => {
+    const legacy = createMemoryStorage({ cw_session_token: "legacy-token" });
+    vi.stubGlobal("localStorage", {
+      getItem: () => null,
+      setItem: () => {
+        throw new DOMException("Quota exceeded", "QuotaExceededError");
+      },
+      removeItem: vi.fn(),
+    });
+    vi.stubGlobal("sessionStorage", legacy.storage);
+
+    expect(api.hasSession("legacy-token")).toBe(true);
+    expect(legacy.values.get("cw_session_token")).toBe("legacy-token");
+
+    const before = getSessionGeneration();
+    expect(setSessionToken(null)).toBe(true);
+    expect(legacy.values.has("cw_session_token")).toBe(false);
+    expect(api.hasSession()).toBe(false);
+    expect(getSessionGeneration()).toBe(before + 1);
+  });
+
+  it("advances session generation and notifies listeners on cross-tab localStorage session changes", () => {
+    const local = createMemoryStorage();
+    const legacy = createMemoryStorage();
+    let onStorage: ((event: Partial<StorageEvent>) => void) | undefined;
+    vi.stubGlobal("localStorage", local.storage);
+    vi.stubGlobal("sessionStorage", legacy.storage);
+    vi.stubGlobal("window", {
+      addEventListener: (name: string, listener: (event: Partial<StorageEvent>) => void) => {
+        if (name === "storage") onStorage = listener;
+      },
+      removeEventListener: vi.fn(),
+    });
+
+    const listener = vi.fn();
+    const unsubscribe = subscribeSessionChange(listener);
+    try {
+      const before = getSessionGeneration();
+      onStorage?.({ key: "other_key", storageArea: local.storage as unknown as Storage });
+      onStorage?.({ key: "cw_session_token", storageArea: legacy.storage as unknown as Storage });
+      expect(getSessionGeneration()).toBe(before);
+      expect(listener).not.toHaveBeenCalled();
+
+      onStorage?.({ key: "cw_session_token", storageArea: local.storage as unknown as Storage });
+      expect(getSessionGeneration()).toBe(before + 1);
+      expect(listener).toHaveBeenCalledTimes(1);
+
+      onStorage?.({ key: null, storageArea: local.storage as unknown as Storage });
+      expect(getSessionGeneration()).toBe(before + 2);
+      expect(listener).toHaveBeenCalledTimes(2);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("clears obsolete legacy sessionStorage tokens on shared read and cross-tab logout without resurrecting them", () => {
+    const local = createMemoryStorage({ cw_session_token: "shared-token" });
+    const legacy = createMemoryStorage({ cw_session_token: "tab-b-legacy-token" });
+    let onStorage: ((event: Partial<StorageEvent>) => void) | undefined;
+    vi.stubGlobal("localStorage", local.storage);
+    vi.stubGlobal("sessionStorage", legacy.storage);
+    vi.stubGlobal("window", {
+      addEventListener: (name: string, listener: (event: Partial<StorageEvent>) => void) => {
+        if (name === "storage") onStorage = listener;
+      },
+      removeEventListener: vi.fn(),
+    });
+
+    // Adopting a shared localStorage token clears any obsolete legacy sessionStorage token in this tab.
+    expect(api.hasSession("shared-token")).toBe(true);
+    expect(legacy.values.has("cw_session_token")).toBe(false);
+
+    // Even if this tab still holds a legacy sessionStorage token when another tab logs out,
+    // the storage event clears legacy storage before listeners inspect api.hasSession().
+    local.values.delete("cw_session_token");
+    legacy.values.set("cw_session_token", "tab-b-legacy-token");
+    let sawSessionInListener: boolean | null = null;
+    const unsubscribe = subscribeSessionChange(() => {
+      sawSessionInListener = api.hasSession();
+    });
+    try {
+      onStorage?.({
+        key: "cw_session_token",
+        newValue: null,
+        storageArea: local.storage as unknown as Storage,
+      });
+      expect(sawSessionInListener).toBe(false);
+      expect(api.hasSession()).toBe(false);
+      expect(local.values.has("cw_session_token")).toBe(false);
+      expect(legacy.values.has("cw_session_token")).toBe(false);
+    } finally {
+      unsubscribe();
+    }
   });
 });
 
