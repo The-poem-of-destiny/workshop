@@ -1,6 +1,6 @@
 import { inspectApiUsage } from "./api-catalogue.mjs";
 import { inspectCapabilities } from "./capabilities.mjs";
-import { CHECKER_LIMITS, createParseBudget, LOCAL_CHECKER_LIMITS, SERVER_CHECKER_LIMITS } from "./limits.mjs";
+import { createParseBudget, LOCAL_CHECKER_LIMITS, SERVER_CHECKER_LIMITS } from "./limits.mjs";
 import { inspectAstPolicy, inspectSymbolCollisions } from "./policy.mjs";
 import { CHECK_POLICY_VERSION } from "./policy-config.mjs";
 import {
@@ -162,7 +162,7 @@ function runServerChecks(entry, parsed, findings, add) {
   inspectLinks(entry, findings, parsed);
 }
 
-export { CHECKER_LIMITS, LOCAL_CHECKER_LIMITS, SERVER_CHECKER_LIMITS };
+export { LOCAL_CHECKER_LIMITS, SERVER_CHECKER_LIMITS };
 
 export function analyzeProjectCodeV2(inputs, options) {
   return analyze(inputs, runServerChecks, options);

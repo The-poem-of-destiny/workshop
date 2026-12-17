@@ -154,7 +154,6 @@ export interface CollectProjectExternalLinksInput {
   limits?: CheckerLimits;
 }
 
-export const CHECKER_LIMITS: CheckerLimits;
 export const SERVER_CHECKER_LIMITS: CheckerLimits;
 export const LOCAL_CHECKER_LIMITS: CheckerLimits;
 

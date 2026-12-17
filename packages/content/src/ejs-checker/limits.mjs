@@ -20,9 +20,6 @@ export const LOCAL_CHECKER_LIMITS = Object.freeze({
   browserTimeoutMs: 120000,
 });
 
-// Backward-compatible alias for the server guardrails.
-export const CHECKER_LIMITS = SERVER_CHECKER_LIMITS;
-
 export class CheckerLimitError extends Error {
   constructor(message) {
     super(message);

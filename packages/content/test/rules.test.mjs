@@ -6,7 +6,6 @@ import * as contentModule from "../src/index.mjs";
 import {
   analyzeLocalProjectCode,
   analyzeProjectCodeV2,
-  CHECKER_LIMITS,
   gateStatus,
   LOCAL_CHECKER_LIMITS,
   routeGate,
@@ -167,7 +166,6 @@ test("incomplete or broken checks (FILE, CHECKER-LIMIT, CHECKER-INTERNAL) reject
   assert.equal(scriptLimit?.title, "内容体量超出自动检查上限");
   assert.ok(scriptLimit?.detail.includes(String(SERVER_CHECKER_LIMITS.javaScriptCharacters)));
 
-  assert.equal(CHECKER_LIMITS, SERVER_CHECKER_LIMITS);
   assert.equal(gateStatus([{ ruleId: "CHECKER-INTERNAL", severity: "high" }]), "reject");
 });
 
