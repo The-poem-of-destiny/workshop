@@ -150,10 +150,16 @@ function collectHtmlAttribute(source, node, attribute, location, context, baseOf
     if (rawAttribute.includes("&")) {
       collectCssMedia(attribute.value, attrStart + prefix, {
         ...context,
+        hints: [],
         covered: [],
         addTarget: (value, _idx, usage, action, expression) => {
           if (seenRaw.has(value)) return;
-          covered.push({ start: attrStart, end: attrEnd });
+          if (external(value)) {
+            const rawOffset = rawAttribute.indexOf(value);
+            if (rawOffset >= 0) {
+              covered.push({ start: attrStart + rawOffset, end: attrStart + rawOffset + value.length });
+            }
+          }
           addTarget(value, attrStart + prefix, usage, action, expression);
         },
       });

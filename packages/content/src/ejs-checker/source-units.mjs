@@ -2,7 +2,8 @@ import { decodeHTML, decodeHTMLAttribute } from "entities";
 import { parseFragment } from "parse5";
 import { tokenizeEjs } from "./vendor/ejs-tokenizer.mjs";
 
-const MAX_LINE_STARTS_CACHE = 64;
+const MAX_LINE_STARTS_CACHE = 16;
+const MAX_LINE_STARTS_CACHE_LENGTH = 512_000;
 const lineStartsCache = new Map();
 
 function getLineStarts(source) {
@@ -18,10 +19,12 @@ function getLineStarts(source) {
       starts.push(i + 1);
     }
   }
-  if (lineStartsCache.size >= MAX_LINE_STARTS_CACHE) {
-    lineStartsCache.delete(lineStartsCache.keys().next().value);
+  if (source.length <= MAX_LINE_STARTS_CACHE_LENGTH) {
+    if (lineStartsCache.size >= MAX_LINE_STARTS_CACHE) {
+      lineStartsCache.delete(lineStartsCache.keys().next().value);
+    }
+    lineStartsCache.set(source, starts);
   }
-  lineStartsCache.set(source, starts);
   return starts;
 }
 

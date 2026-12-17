@@ -203,6 +203,20 @@ test("prevents silent M1-M4 bypasses across EJS-HTML overlap, javascript URLs, d
     JSON.stringify(entityStyle.findings),
   );
 
+  // Decoded entity pass must not mask other URLs in the same style attribute or duplicate AH2 hints
+  const styleBypass = report('<div style="background: &#117;rl(x); filter: url(https://evil.com/steal)"></div>');
+  assert.equal(
+    styleBypass.findings.some((f) => f.ruleId === "U2" && f.riskEvidence?.target === "https://evil.com/steal"),
+    true,
+    JSON.stringify(styleBypass.findings),
+  );
+  const styleEntityHint = report("<div style=\"background: url('<%= x %>')&quot;\"></div>");
+  assert.equal(
+    styleEntityHint.findings.filter((f) => f.ruleId === "AH2").length,
+    1,
+    JSON.stringify(styleEntityHint.findings),
+  );
+
   // WithStatement: benign usage stays accepted & green, while shadowed globals inside with are still caught
   const benignWith = report("<% { let x = 1; with (state) { x = 2; } } %>");
   assert.equal(benignWith.gate, "accept");

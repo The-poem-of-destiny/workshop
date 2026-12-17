@@ -108,49 +108,63 @@ export function isPathCoveredByWriteDeclarations(scope, targetPath, declarations
   return false;
 }
 
-function extractKeyArgument(node, scopes = null, scope = null, visited = new Set()) {
-  if (!node || visited.has(node)) return { kind: "dynamic" };
+const MAX_KEY_EXTRACT_STEPS = 64;
+const MAX_KEY_EXTRACT_DEPTH = 12;
+const MAX_KEY_EXTRACT_LENGTH = 512;
+
+function prefixResult(raw) {
+  const cleaned = raw.replace(/[.[\s]+$/, "");
+  return cleaned ? { kind: "prefix", raw: cleaned } : { kind: "dynamic" };
+}
+
+function extractConstBindingKey(node, scopes, scope, visited, depth, state) {
+  const binding = resolveBinding(scope, node.name)?.[0];
+  if (binding?.kind !== "const") return { kind: "dynamic" };
+  const declaration = scopes.declaratorById.get(binding.node);
+  if (!declaration?.node.init) return { kind: "dynamic" };
+  const nextVisited = new Set(visited);
+  nextVisited.add(node);
+  const resolved = extractKeyArgument(declaration.node.init, scopes, declaration.scope, nextVisited, depth + 1, state);
+  return resolved.kind !== "dynamic" && resolved.raw.length > MAX_KEY_EXTRACT_LENGTH ? { kind: "dynamic" } : resolved;
+}
+
+function extractTemplateKeyArgument(node, scopes, scope, visited, depth, state) {
+  if (node.expressions.length === 0) {
+    return { kind: "exact", raw: node.quasis[0]?.value?.cooked ?? "" };
+  }
+  let combined = node.quasis[0]?.value?.cooked ?? "";
+  for (let i = 0; i < node.expressions.length; i++) {
+    const part = extractKeyArgument(node.expressions[i], scopes, scope, visited, depth + 1, state);
+    if (part.kind !== "exact") return prefixResult(node.quasis[0]?.value?.cooked ?? "");
+    combined += part.raw + (node.quasis[i + 1]?.value?.cooked ?? "");
+    if (combined.length > MAX_KEY_EXTRACT_LENGTH) return { kind: "dynamic" };
+  }
+  return { kind: "exact", raw: combined };
+}
+
+function extractKeyArgument(node, scopes = null, scope = null, visited = new Set(), depth = 0, state = { steps: 0 }) {
+  if (!node || visited.has(node) || depth > MAX_KEY_EXTRACT_DEPTH || ++state.steps > MAX_KEY_EXTRACT_STEPS) {
+    return { kind: "dynamic" };
+  }
   if (node.type === "Literal" && typeof node.value === "string") {
     return { kind: "exact", raw: node.value };
   }
   if (node.type === "Identifier" && scopes && scope) {
-    const binding = resolveBinding(scope, node.name, { stopAtWith: false })?.[0];
-    if (binding?.kind === "const") {
-      const declaration = scopes.declaratorById.get(binding.node);
-      if (declaration?.node.init) {
-        const nextVisited = new Set(visited);
-        nextVisited.add(node);
-        return extractKeyArgument(declaration.node.init, scopes, declaration.scope, nextVisited);
-      }
-    }
-    return { kind: "dynamic" };
+    return extractConstBindingKey(node, scopes, scope, visited, depth, state);
   }
   if (node.type === "TemplateLiteral") {
-    if (node.expressions.length === 0) {
-      return { kind: "exact", raw: node.quasis[0]?.value?.cooked ?? "" };
-    }
-    let combined = node.quasis[0]?.value?.cooked ?? "";
-    let allExact = true;
-    for (let i = 0; i < node.expressions.length; i++) {
-      const part = extractKeyArgument(node.expressions[i], scopes, scope, visited);
-      if (part.kind !== "exact") {
-        allExact = false;
-        break;
-      }
-      combined += part.raw + (node.quasis[i + 1]?.value?.cooked ?? "");
-    }
-    if (allExact) return { kind: "exact", raw: combined };
-    const leading = node.quasis[0]?.value?.cooked ?? "";
-    const cleaned = leading.replace(/[.[\s]+$/, "");
-    return cleaned ? { kind: "prefix", raw: cleaned } : { kind: "dynamic" };
+    return extractTemplateKeyArgument(node, scopes, scope, visited, depth, state);
   }
   if (node.type === "BinaryExpression" && node.operator === "+") {
-    const left = extractKeyArgument(node.left, scopes, scope, visited);
+    const left = extractKeyArgument(node.left, scopes, scope, visited, depth + 1, state);
     if (left.kind === "exact") {
-      const right = extractKeyArgument(node.right, scopes, scope, visited);
-      if (right.kind === "exact") return { kind: "exact", raw: left.raw + right.raw };
-      const cleaned = left.raw.replace(/[.[\s]+$/, "");
-      return cleaned ? { kind: "prefix", raw: cleaned } : { kind: "dynamic" };
+      const right = extractKeyArgument(node.right, scopes, scope, visited, depth + 1, state);
+      if (right.kind === "exact") {
+        return left.raw.length + right.raw.length > MAX_KEY_EXTRACT_LENGTH
+          ? { kind: "dynamic" }
+          : { kind: "exact", raw: left.raw + right.raw };
+      }
+      return prefixResult(left.raw);
     }
     if (left.kind === "prefix") return left;
   }

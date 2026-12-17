@@ -34,6 +34,7 @@ function parseUnit(unit, budget) {
   const options = { ...ACORN_OPTIONS, sourceType: unit.sourceType };
   unit.ast = null;
   unit.wrapperFunction = null;
+  unit._scopeAnalysis = null;
   unit.tokens = [];
   try {
     if (unit.code.length > limits.javaScriptCharacters)
@@ -52,11 +53,12 @@ function parseUnit(unit, budget) {
         );
       }
     };
+    const prevCountNode = activeCountNode;
     try {
       activeCountNode = countNode;
       unit.ast = BoundedParser.parse(unit.code, options);
     } finally {
-      activeCountNode = null;
+      activeCountNode = prevCountNode;
     }
     if (unit.wrapped) unit.wrapperFunction = unit.ast.body[0].expression;
     return null;

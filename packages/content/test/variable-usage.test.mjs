@@ -116,6 +116,35 @@ test("flags dynamic write keys (VAR2 as warn), root stat_data overwrites (VAR3),
     ["chat:my_var:write"],
   );
 
+  // with (...) shadowing must stop static const key resolution and report VAR2
+  const withShadowedFile = worldbookFile(`<% { const K = "declared"; with (obj) { setvar(K, 1); } } %>`);
+  const withShadowedReport = analyzeProjectCodeV2([withShadowedFile], {
+    variableUsage: {
+      schemaVersion: 1,
+      entries: [{ scope: "chat", path: "declared", access: "write", source: "manual" }],
+    },
+    enforceVariableUsage: true,
+  });
+  assert.equal(
+    withShadowedReport.findings.some((f) => f.ruleId === "VAR2"),
+    true,
+  );
+
+  // Exponential const-concatenation DAG must stay bounded and fall back to VAR2
+  const dagDecls = ['const a0 = "x";'];
+  for (let i = 1; i <= 20; i += 1) dagDecls.push(`const a${i} = a${i - 1} + a${i - 1};`);
+  const dagFile = worldbookFile(`<% { ${dagDecls.join(" ")} setvar(a20, 1); } %>`);
+  const dagStart = Date.now();
+  const dagReport = analyzeProjectCodeV2([dagFile], {
+    variableUsage: { schemaVersion: 1, entries: [] },
+    enforceVariableUsage: true,
+  });
+  assert.ok(Date.now() - dagStart < 500, "const key DAG resolution must remain bounded");
+  assert.equal(
+    dagReport.findings.some((f) => f.ruleId === "VAR2"),
+    true,
+  );
+
   const rootWriteFile = worldbookFile(`<% setMessageVar('stat_data', {}); %>`);
   const blockedRoot = analyzeProjectCodeV2([rootWriteFile], {
     variableUsage: {
