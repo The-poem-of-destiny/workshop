@@ -35,11 +35,19 @@ export function patternTargets(pattern) {
 
 function astChildren(node) {
   const children = [];
-  for (const [key, value] of Object.entries(node)) {
-    if (key === "parent") continue;
+  for (const key in node) {
+    if (key === "type" || key === "start" || key === "end" || key === "loc" || key === "range" || key === "parent")
+      continue;
+    const value = node[key];
+    if (!value || typeof value !== "object") continue;
     if (Array.isArray(value)) {
-      for (const child of value) if (child && typeof child.type === "string") children.push(child);
-    } else if (value && typeof value.type === "string") children.push(value);
+      for (let i = 0; i < value.length; i++) {
+        const child = value[i];
+        if (child && typeof child.type === "string") children.push(child);
+      }
+    } else if (typeof value.type === "string") {
+      children.push(value);
+    }
   }
   return children;
 }
@@ -154,12 +162,15 @@ function scheduleSpecialNode(node, scope, ctx) {
 }
 
 export function buildScopes(unit) {
+  if (unit._scopeAnalysis) return unit._scopeAnalysis;
   const root = childScope("root", null);
   const nodes = [],
     declarations = [],
     namedDeclarations = [],
     stack = [];
   const nodeScopes = new WeakMap();
+  const parents = new WeakMap();
+  const declaratorById = new Map();
   const pushList = (list, scope, parent) => {
     for (let i = list.length - 1; i >= 0; i--) {
       const child = list[i];
@@ -177,7 +188,12 @@ export function buildScopes(unit) {
       continue;
     }
     nodeScopes.set(node, scope);
-    nodes.push({ node, scope, parent });
+    parents.set(node, parent);
+    const entry = { node, scope, parent };
+    nodes.push(entry);
+    if (node.type === "VariableDeclarator" && node.id) {
+      declaratorById.set(node.id, entry);
+    }
     if (directBlock) {
       pushList(node.body, scope, node);
       continue;
@@ -186,7 +202,9 @@ export function buildScopes(unit) {
       pushList(astChildren(node), scope, node);
     }
   }
-  return { root, nodes, nodeScopes, declarations, namedDeclarations };
+  const analysis = { root, nodes, nodeScopes, parents, declaratorById, declarations, namedDeclarations };
+  unit._scopeAnalysis = analysis;
+  return analysis;
 }
 
 export function resolveBinding(scope, name, { stopAtWith = true } = {}) {

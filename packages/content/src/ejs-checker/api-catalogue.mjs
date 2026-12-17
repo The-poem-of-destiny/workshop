@@ -70,7 +70,7 @@ export function inspectApiUsage(entry, parsed) {
   for (const unit of parsed.units) {
     if (!unit.ast || unit.kind !== "ejs") continue;
     const scopes = buildScopes(unit);
-    const parents = new WeakMap(scopes.nodes.map(({ node, parent }) => [node, parent]));
+    const { parents } = scopes;
     for (const { node, scope } of scopes.nodes) {
       if (node.type !== "CallExpression" || node.callee.type !== "Identifier") continue;
       if (!unit.sourceMap.isOriginal(node.callee.start)) continue;

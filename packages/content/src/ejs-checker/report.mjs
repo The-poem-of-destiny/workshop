@@ -11,6 +11,7 @@ function parseDecorators(content) {
       let end = src.indexOf("\n", cursor);
       if (end < 0) end = src.length;
       const rawLine = src.slice(cursor, end).replace(/\r$/, "");
+      if (rawLine.includes("<%")) break;
       decorators.push({ text: rawLine.trim(), index: cursor });
       validStarts.add(cursor);
       if (end === src.length) {

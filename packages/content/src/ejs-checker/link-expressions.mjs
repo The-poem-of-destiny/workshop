@@ -7,6 +7,8 @@ const MEDIA_KEYS =
 const MEDIA_GROUPS = /^(?:gallery|images|videos|avatars|sources)$/i;
 const MAX_EVIDENCE_DEPTH = 48;
 const MAX_STATIC_DEPTH = 128;
+const MAX_STATIC_STEPS = 256;
+const MAX_STATIC_STRING_LENGTH = 8192;
 
 export function propertyName(node) {
   if (node?.type !== "MemberExpression" && node?.type !== "Property") return null;
@@ -36,10 +38,18 @@ export function expressionEvidence(node) {
 
 function product(left, right, join) {
   if (!left || !right || left.length * right.length > 64) return null;
-  return [...new Set(left.flatMap((a) => right.map((b) => join(a, b))))];
+  const out = new Set();
+  for (const a of left) {
+    for (const b of right) {
+      const value = join(a, b);
+      if (value.length > MAX_STATIC_STRING_LENGTH) return null;
+      out.add(value);
+    }
+  }
+  return [...out];
 }
 
-function staticPlusValues(node, analysis, scope, visited, evidence, depth) {
+function staticPlusValues(node, analysis, scope, visited, evidence, depth, state) {
   const operands = [];
   const stack = [node.right, node.left];
   while (stack.length > 0) {
@@ -57,7 +67,7 @@ function staticPlusValues(node, analysis, scope, visited, evidence, depth) {
   for (const operand of operands) {
     values = product(
       values,
-      staticStringValues(operand, analysis, scope, visited, evidence, depth + 1),
+      staticStringValues(operand, analysis, scope, visited, evidence, depth + 1, state),
       (a, b) => a + b,
     );
     if (!values) return null;
@@ -65,10 +75,10 @@ function staticPlusValues(node, analysis, scope, visited, evidence, depth) {
   return values;
 }
 
-function staticUrlConstructorValues(node, analysis, scope, visited, evidence, depth) {
-  const paths = staticStringValues(node.arguments[0], analysis, scope, visited, evidence, depth + 1);
+function staticUrlConstructorValues(node, analysis, scope, visited, evidence, depth, state) {
+  const paths = staticStringValues(node.arguments[0], analysis, scope, visited, evidence, depth + 1, state);
   const bases = node.arguments[1]
-    ? staticStringValues(node.arguments[1], analysis, scope, visited, evidence, depth + 1)
+    ? staticStringValues(node.arguments[1], analysis, scope, visited, evidence, depth + 1, state)
     : [""];
   if (!paths || !bases) return null;
   try {
@@ -78,38 +88,44 @@ function staticUrlConstructorValues(node, analysis, scope, visited, evidence, de
   }
 }
 
-export function staticStringValues(node, analysis, scope, visited = new Set(), evidence = new Set(), depth = 0) {
-  if (!node || visited.has(node) || depth > MAX_STATIC_DEPTH) return null;
+export function staticStringValues(
+  node,
+  analysis,
+  scope,
+  visited = new Set(),
+  evidence = new Set(),
+  depth = 0,
+  state = { steps: 0 },
+) {
+  if (!node || visited.has(node) || depth > MAX_STATIC_DEPTH || ++state.steps > MAX_STATIC_STEPS) return null;
   evidence.add(node);
   visited = new Set(visited).add(node);
   if (node.type === "ChainExpression")
-    return staticStringValues(node.expression, analysis, scope, visited, evidence, depth + 1);
+    return staticStringValues(node.expression, analysis, scope, visited, evidence, depth + 1, state);
   if (node.type === "Literal") return typeof node.value === "string" ? [node.value] : null;
   if (node.type === "TemplateLiteral") {
     let values = [node.quasis[0].value.cooked];
     for (let i = 0; i < node.expressions.length; i++)
       values = product(
         values,
-        staticStringValues(node.expressions[i], analysis, scope, visited, evidence, depth + 1),
+        staticStringValues(node.expressions[i], analysis, scope, visited, evidence, depth + 1, state),
         (a, b) => a + b + node.quasis[i + 1].value.cooked,
       );
     return values;
   }
   if (node.type === "BinaryExpression" && node.operator === "+")
-    return staticPlusValues(node, analysis, scope, visited, evidence, depth);
+    return staticPlusValues(node, analysis, scope, visited, evidence, depth, state);
   if (node.type === "ConditionalExpression") {
-    const left = staticStringValues(node.consequent, analysis, scope, visited, evidence, depth + 1),
-      right = staticStringValues(node.alternate, analysis, scope, visited, evidence, depth + 1);
+    const left = staticStringValues(node.consequent, analysis, scope, visited, evidence, depth + 1, state),
+      right = staticStringValues(node.alternate, analysis, scope, visited, evidence, depth + 1, state);
     return left && right ? [...new Set([...left, ...right])] : null;
   }
   if (node.type === "Identifier") {
     const binding = resolveBinding(scope, node.name)?.[0];
     if (binding?.kind !== "const") return null;
-    const declaration = analysis.nodes.find(
-      (item) => item.node.type === "VariableDeclarator" && item.node.id === binding.node,
-    );
+    const declaration = analysis.declaratorById.get(binding.node);
     return declaration
-      ? staticStringValues(declaration.node.init, analysis, declaration.scope, visited, evidence, depth + 1)
+      ? staticStringValues(declaration.node.init, analysis, declaration.scope, visited, evidence, depth + 1, state)
       : null;
   }
   if (
@@ -118,9 +134,9 @@ export function staticStringValues(node, analysis, scope, visited = new Set(), e
     node.callee.name === "URL" &&
     !resolveBinding(scope, "URL")
   )
-    return staticUrlConstructorValues(node, analysis, scope, visited, evidence, depth);
+    return staticUrlConstructorValues(node, analysis, scope, visited, evidence, depth, state);
   if (node.type === "MemberExpression" && node.object.type === "Identifier")
-    return staticCollectionValues(node, analysis, scope, visited, evidence, depth + 1);
+    return staticCollectionValues(node, analysis, scope, visited, evidence, depth + 1, state);
   return null;
 }
 
@@ -138,9 +154,7 @@ export function networkCapability(node, analysis, scope, visited = new Set()) {
   if (node?.type !== "Identifier" || visited.has(node)) return null;
   visited = new Set(visited).add(node);
   const binding = resolveBinding(scope, node.name)?.[0];
-  const declaration = binding
-    ? analysis.nodes.find((item) => item.node.type === "VariableDeclarator" && item.node.id === binding.node)
-    : null;
+  const declaration = binding ? analysis.declaratorById.get(binding.node) : null;
   return declaration ? networkCapability(declaration.node.init, analysis, declaration.scope, visited) : null;
 }
 function locationObject(node, scope) {
@@ -229,9 +243,7 @@ function isMediaAssignment(target, scope, analysis) {
   if (target.object.type === "Identifier" && /^(?:img|image|video|avatar|poster)$/i.test(target.object.name))
     return true;
   const binding = target.object.type === "Identifier" ? resolveBinding(scope, target.object.name)?.[0] : null;
-  const declaration = binding
-    ? analysis.nodes.find((item) => item.node.type === "VariableDeclarator" && item.node.id === binding.node)
-    : null;
+  const declaration = binding ? analysis.declaratorById.get(binding.node) : null;
   const init = declaration?.node.init;
   return (
     init?.type === "CallExpression" &&
@@ -284,43 +296,52 @@ export function isGeneratedCharInfoMediaNode(node, parentByNode) {
   return false;
 }
 
-function staticCollectionValues(node, analysis, scope, visited, evidence, depth = 0) {
+function staticCollectionValues(node, analysis, scope, visited, evidence, depth = 0, state = { steps: 0 }) {
   const binding = resolveBinding(scope, node.object.name)?.[0];
   if (binding?.kind !== "const") return null;
-  const declaration = analysis.nodes.find(
-    (item) => item.node.type === "VariableDeclarator" && item.node.id === binding.node,
-  );
+  const declaration = analysis.declaratorById.get(binding.node);
   if (!declaration) return null;
   // A complete literal candidate set stops being proof if the collection is
   // mutated through a method, passed to unknown code, or aliased elsewhere.
-  const parents = new WeakMap(analysis.nodes.map((item) => [item.node, item.parent]));
-  const escaped = analysis.nodes.some((item) => {
-    const reference = item.node,
-      parent = item.parent;
-    if (
-      reference.type !== "Identifier" ||
-      resolveBinding(item.scope, reference.name)?.[0] !== binding ||
-      reference === binding.node
-    )
-      return false;
-    if (parent?.type !== "MemberExpression" || parent.object !== reference) return true;
-    const consumer = parents.get(parent);
-    return (
-      (consumer?.type === "CallExpression" && consumer.callee === parent) ||
-      (consumer?.type === "UnaryExpression" && consumer.operator === "delete")
-    );
-  });
-  if (escaped) return null;
-  const mutated = analysis.nodes.some(
-    (item) =>
-      ["AssignmentExpression", "UpdateExpression"].includes(item.node.type) &&
-      (() => {
-        let target = item.node.left ?? item.node.argument;
-        while (target?.type === "MemberExpression") target = target.object;
-        return target?.type === "Identifier" && resolveBinding(item.scope, target.name)?.[0] === binding;
-      })(),
-  );
-  if (mutated) return null;
+  let staticCache = analysis._collectionStaticCache;
+  if (!staticCache) {
+    staticCache = new WeakMap();
+    analysis._collectionStaticCache = staticCache;
+  }
+  let isImmutable = staticCache.get(binding);
+  if (isImmutable === undefined) {
+    const { parents } = analysis;
+    const escaped = analysis.nodes.some((item) => {
+      const reference = item.node,
+        parent = item.parent;
+      if (
+        reference.type !== "Identifier" ||
+        resolveBinding(item.scope, reference.name)?.[0] !== binding ||
+        reference === binding.node
+      )
+        return false;
+      if (parent?.type !== "MemberExpression" || parent.object !== reference) return true;
+      const consumer = parents.get(parent);
+      return (
+        (consumer?.type === "CallExpression" && consumer.callee === parent) ||
+        (consumer?.type === "UnaryExpression" && consumer.operator === "delete")
+      );
+    });
+    const mutated =
+      !escaped &&
+      analysis.nodes.some(
+        (item) =>
+          ["AssignmentExpression", "UpdateExpression"].includes(item.node.type) &&
+          (() => {
+            let target = item.node.left ?? item.node.argument;
+            while (target?.type === "MemberExpression") target = target.object;
+            return target?.type === "Identifier" && resolveBinding(item.scope, target.name)?.[0] === binding;
+          })(),
+      );
+    isImmutable = !escaped && !mutated;
+    staticCache.set(binding, isImmutable);
+  }
+  if (!isImmutable) return null;
   const init = declaration.node.init,
     name = propertyName(node);
   if (
@@ -336,7 +357,7 @@ function staticCollectionValues(node, analysis, scope, visited, evidence, depth 
         : null;
   if (!values?.length) return null;
   const possible = values.map((value) =>
-    staticStringValues(value, analysis, declaration.scope, visited, evidence, depth + 1),
+    staticStringValues(value, analysis, declaration.scope, visited, evidence, depth + 1, state),
   );
   return possible.every(Boolean) ? [...new Set(possible.flat())] : null;
 }

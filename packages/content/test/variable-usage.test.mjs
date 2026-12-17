@@ -86,7 +86,7 @@ test("enforces VAR1 on undeclared EJS writes, respects segment prefixes, and ign
 });
 
 test("flags dynamic write keys (VAR2 as warn), root stat_data overwrites (VAR3), and wide-scope declarations (VAR4)", () => {
-  const dynamicFile = worldbookFile(`<% { const k = 'x'; setvar(k, 1); } %>`);
+  const dynamicFile = worldbookFile(`<% { let k = getvar('src'); setvar(k, 1); } %>`);
   const dynamicReport = analyzeProjectCodeV2([dynamicFile], {
     variableUsage: { schemaVersion: 1, entries: [] },
     enforceVariableUsage: true,
@@ -97,6 +97,53 @@ test("flags dynamic write keys (VAR2 as warn), root stat_data overwrites (VAR3),
   assert.ok(var2);
   assert.equal(var2.severity, "warn");
   assert.equal(var2.visibility, "uploader_detailed");
+
+  const staticConstFile = worldbookFile(`<% { const K = "my_var"; setvar(K, 1); } %>`);
+  const staticConstExtracted = analyzeProjectCodeV2([staticConstFile], {
+    variableUsage: {
+      schemaVersion: 1,
+      entries: [{ scope: "chat", path: "my_var", access: "write", source: "manual" }],
+    },
+    enforceVariableUsage: true,
+  });
+  assert.equal(staticConstExtracted.gate, "accept");
+  assert.equal(
+    staticConstExtracted.findings.some((f) => f.ruleId === "VAR2"),
+    false,
+  );
+  assert.deepEqual(
+    staticConstExtracted.extractedVariables.entries.map((item) => `${item.scope}:${item.path}:${item.access}`),
+    ["chat:my_var:write"],
+  );
+
+  // with (...) shadowing must stop static const key resolution and report VAR2
+  const withShadowedFile = worldbookFile(`<% { const K = "declared"; with (obj) { setvar(K, 1); } } %>`);
+  const withShadowedReport = analyzeProjectCodeV2([withShadowedFile], {
+    variableUsage: {
+      schemaVersion: 1,
+      entries: [{ scope: "chat", path: "declared", access: "write", source: "manual" }],
+    },
+    enforceVariableUsage: true,
+  });
+  assert.equal(
+    withShadowedReport.findings.some((f) => f.ruleId === "VAR2"),
+    true,
+  );
+
+  // Exponential const-concatenation DAG must stay bounded and fall back to VAR2
+  const dagDecls = ['const a0 = "x";'];
+  for (let i = 1; i <= 20; i += 1) dagDecls.push(`const a${i} = a${i - 1} + a${i - 1};`);
+  const dagFile = worldbookFile(`<% { ${dagDecls.join(" ")} setvar(a20, 1); } %>`);
+  const dagStart = Date.now();
+  const dagReport = analyzeProjectCodeV2([dagFile], {
+    variableUsage: { schemaVersion: 1, entries: [] },
+    enforceVariableUsage: true,
+  });
+  assert.ok(Date.now() - dagStart < 500, "const key DAG resolution must remain bounded");
+  assert.equal(
+    dagReport.findings.some((f) => f.ruleId === "VAR2"),
+    true,
+  );
 
   const rootWriteFile = worldbookFile(`<% setMessageVar('stat_data', {}); %>`);
   const blockedRoot = analyzeProjectCodeV2([rootWriteFile], {

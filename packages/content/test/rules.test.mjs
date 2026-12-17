@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { buildAuditSnapshot } from "../src/ejs-checker/audit.mjs";
+import { createParseBudget } from "../src/ejs-checker/limits.mjs";
+import { parseEjs } from "../src/ejs-checker/syntax.mjs";
 import * as contentModule from "../src/index.mjs";
 import {
   analyzeLocalProjectCode,
@@ -183,8 +185,37 @@ test("prevents silent M1-M4 bypasses across EJS-HTML overlap, javascript URLs, d
   assert.equal(has(malformedPct, "JS-PARSE"), true, JSON.stringify(malformedPct.findings));
   assert.equal(has(malformedPct, "CHECKER-INTERNAL"), false);
 
-  // C-3: leading @@ line containing EJS must still be analyzed
+  // C-3: leading @@ line containing EJS must still be analyzed and must not grant @@private exemption
   assert.equal(has(report("@@unknown <% eval(1) %>"), "M1"), true);
+  const privateInlineEjs = report("@@private <% var x = 1; %>");
+  assert.equal(privateInlineEjs.gate, "reject");
+  assert.equal(has(privateInlineEjs, "L1"), true, JSON.stringify(privateInlineEjs.findings));
+  assert.equal(has(privateInlineEjs, "L7"), true, JSON.stringify(privateInlineEjs.findings));
+
+  // HTML entity-encoded inline style url() must still be detected as an external CSS media link
+  const entityStyle = report('<div style="background: &#117;rl(https://evil.com/x)"></div>');
+  assert.equal(
+    entityStyle.findings.some(
+      (f) =>
+        f.ruleId === "U2" && f.riskEvidence?.action === "css.media" && f.riskEvidence?.target === "https://evil.com/x",
+    ),
+    true,
+    JSON.stringify(entityStyle.findings),
+  );
+
+  // Decoded entity pass must not mask other URLs in the same style attribute or duplicate AH2 hints
+  const styleBypass = report('<div style="background: &#117;rl(x); filter: url(https://evil.com/steal)"></div>');
+  assert.equal(
+    styleBypass.findings.some((f) => f.ruleId === "U2" && f.riskEvidence?.target === "https://evil.com/steal"),
+    true,
+    JSON.stringify(styleBypass.findings),
+  );
+  const styleEntityHint = report("<div style=\"background: url('<%= x %>')&quot;\"></div>");
+  assert.equal(
+    styleEntityHint.findings.filter((f) => f.ruleId === "AH2").length,
+    1,
+    JSON.stringify(styleEntityHint.findings),
+  );
 
   // WithStatement: benign usage stays accepted & green, while shadowed globals inside with are still caught
   const benignWith = report("<% { let x = 1; with (state) { x = 2; } } %>");
@@ -239,6 +270,12 @@ test("handles deep binary expression chains and pathological link inputs without
   const linkResult = report(pathological);
   assert.equal(linkResult.gate, "accept");
   assert.ok(Date.now() - started < 2000, "link regex scanning should remain linear");
+
+  // Malformed syntax fallback tokenizer is capped at budget.limits.astNodes
+  const cappedBudget = createParseBudget({ ...SERVER_CHECKER_LIMITS, astNodes: 100 });
+  const malformed = parseEjs(`<% if() { ${"a+".repeat(300)} %>`, { budget: cappedBudget });
+  assert.equal(malformed.errors.length, 1);
+  assert.equal(malformed.units[0].tokens.length, 100);
 });
 
 test("start content packs pass green when clean and surface untrusted links or HTML scripts for review", async () => {

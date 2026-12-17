@@ -76,6 +76,13 @@ const STORAGE = new Set(["localStorage", "sessionStorage"]);
 const URL_NETWORK = new Set(["fetch", "WebSocket", "EventSource"]);
 const EVAL = new Set(["eval"]),
   FUNCTION = new Set(["Function"]);
+const XML_HTTP_REQUEST = new Set(["XMLHttpRequest"]);
+const SEND_BEACON = new Set(["sendBeacon"]);
+const NAVIGATOR = new Set(["navigator"]);
+const DOCUMENT = new Set(["document"]);
+const OBJECT_CTOR = new Set(["Object"]);
+const BASE64_CODECS = new Set(["atob", "btoa"]);
+const STRING_CTOR = new Set(["String"]);
 
 function xhrRequest(node, analysis, scope) {
   if (node.type !== "CallExpression" || node.callee.type !== "MemberExpression" || memberName(node.callee) !== "send")
@@ -83,12 +90,10 @@ function xhrRequest(node, analysis, scope) {
   const object = node.callee.object;
   if (object.type !== "Identifier") return null;
   const binding = resolveBinding(scope, object.name)?.[0];
-  const declaration = binding
-    ? analysis.nodes.find((item) => item.node.type === "VariableDeclarator" && item.node.id === binding.node)
-    : null;
+  const declaration = binding ? analysis.declaratorById.get(binding.node) : null;
   if (
     declaration?.node.init?.type !== "NewExpression" ||
-    builtin(declaration.node.init.callee, new Set(["XMLHttpRequest"]), declaration.scope) !== "XMLHttpRequest"
+    builtin(declaration.node.init.callee, XML_HTTP_REQUEST, declaration.scope) !== "XMLHttpRequest"
   )
     return null;
   const open = analysis.nodes.findLast(
@@ -245,8 +250,7 @@ export function inspectCapabilities(entry, parsed) {
         networkCapability(callee, analysis, scope) ||
         (indirect ? networkCapability(callee.object, analysis, scope) : null);
       const beacon =
-        builtin(callee, new Set(["sendBeacon"]), scope) ||
-        (method === "sendBeacon" && builtin(callee.object, new Set(["navigator"]), scope));
+        builtin(callee, SEND_BEACON, scope) || (method === "sendBeacon" && builtin(callee.object, NAVIGATOR, scope));
       const xhr = xhrRequest(node, analysis, scope);
       inspectNetworkCall(node, scope, unit, analysis, add, method, network, beacon, xhr);
       inspectCallHints(node, scope, unit, add, callee, method, indirect);
@@ -271,9 +275,7 @@ function isFunctionObject(node, analysis, scope, visited = new Set()) {
     const binding = resolveBinding(scope, node.name)?.[0];
     if (!binding) return false;
     if (binding.kind === "function" || binding.kind === "function-name") return true;
-    const declaration = analysis.nodes.find(
-      (item) => item.node.type === "VariableDeclarator" && item.node.id === binding.node,
-    );
+    const declaration = analysis.declaratorById.get(binding.node);
     return declaration ? isFunctionObject(declaration.node.init, analysis, declaration.scope, visited) : false;
   }
   return false;
@@ -406,7 +408,7 @@ function inspectSensitiveAccess(node, scope, unit, add) {
   const name = memberName(node);
   let sensitive = false;
   if (node.type === "MemberExpression") {
-    if (name === "cookie" && builtin(node.object, new Set(["document"]), scope)) sensitive = true;
+    if (name === "cookie" && builtin(node.object, DOCUMENT, scope)) sensitive = true;
     if (
       builtin(node.object, STORAGE, scope) &&
       (name === "length" ||
@@ -425,7 +427,7 @@ function inspectSensitiveAccess(node, scope, unit, add) {
     }
     if (
       ["keys", "values", "entries"].includes(method) &&
-      builtin(callee.object, new Set(["Object"]), scope) &&
+      builtin(callee.object, OBJECT_CTOR, scope) &&
       builtin(node.arguments[0], STORAGE, scope)
     )
       sensitive = true;
@@ -493,8 +495,8 @@ function inspectNetworkCall(node, scope, unit, analysis, add, method, network, b
 
 function inspectCallHints(node, scope, unit, add, callee, method, indirect) {
   if (
-    builtin(callee, new Set(["atob", "btoa"]), scope) ||
-    (["fromCharCode", "fromCodePoint"].includes(method) && builtin(callee.object, new Set(["String"]), scope))
+    builtin(callee, BASE64_CODECS, scope) ||
+    (["fromCharCode", "fromCodePoint"].includes(method) && builtin(callee.object, STRING_CTOR, scope))
   )
     add(
       unit,

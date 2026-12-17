@@ -164,7 +164,7 @@ export function collectAstLinkTargets(unit, context) {
     ...context,
     unit,
     analysis,
-    parents: new WeakMap(analysis.nodes.map((item) => [item.node, item.parent])),
+    parents: analysis.parents,
     navigation: new Set(),
     networkCalls: new Set(),
     mediaNodes: new Set(),
