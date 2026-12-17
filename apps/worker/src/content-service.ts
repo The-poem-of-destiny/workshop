@@ -11,6 +11,7 @@ import {
 import { analyzeFiles, REVIEW_CHECKER_VERSION, routeGate } from "./content-checker";
 import type { RunTarget } from "./data/contracts";
 import type { Env } from "./env";
+import { hasCheckerLimitFinding, tryRemoteCheck } from "./remote-checker";
 import { validateContentStream } from "./streaming-content";
 import { isMaintenanceUnavailableError, maintenanceUnavailable, withWriteBarrier } from "./write-barrier";
 
@@ -170,10 +171,16 @@ export class ContentService implements DurableObject {
     if (!metadata) throw new Error("冻结资料缺失");
     const parsedVariableUsage =
       metadata.variable_usage === null ? null : variableUsageSchema.parse(JSON.parse(metadata.variable_usage));
-    const report = analyzeFiles(files, {
+    let report = analyzeFiles(files, {
       variableUsage: parsedVariableUsage,
       enforceVariableUsage: true,
     });
+    if (hasCheckerLimitFinding(report)) {
+      const remoteReport = await tryRemoteCheck(this.env, files, parsedVariableUsage);
+      if (remoteReport) {
+        report = remoteReport;
+      }
+    }
     const metadataReport = inspectProjectMetadata({
       title: metadata.title,
       summary: metadata.summary,

@@ -25,4 +25,6 @@ export interface Env {
   CACHE_TTL_REFERENCE_SECONDS?: string;
   CACHE_TTL_IMMUTABLE_SECONDS?: string;
   CACHE_TTL_INTERNAL_SECONDS?: string;
+  REMOTE_CHECKER_URL?: string;
+  REMOTE_CHECKER_TOKEN?: string;
 }
