@@ -274,3 +274,67 @@ test("POST /check succeeds on a >200k-char JS worldbook that exceeds SERVER_CHEC
     await srv.close();
   }
 });
+
+test("POST /check removes disconnected queued waiters without leaking slots", async () => {
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), "remote-checker-disconnect-"));
+  const slowWorkerPath = path.join(tempDir, "slow-worker.mjs");
+  writeFileSync(
+    slowWorkerPath,
+    `import { parentPort } from "node:worker_threads";
+setTimeout(() => {
+  parentPort?.postMessage({
+    ok: true,
+    report: {
+      gate: "accept",
+      audit: "green",
+      certification: "pass",
+      findings: [],
+      files: [],
+    },
+  });
+}, 250);
+`,
+  );
+
+  const srv = await startServer({
+    concurrency: 1,
+    maxQueued: 1,
+    timeoutMs: 5000,
+    workerUrl: pathToFileURL(slowWorkerPath),
+  });
+  const worldbook = JSON.stringify({ entries: [{ uid: 1, name: "A", content: "plain" }] });
+
+  try {
+    const first = fetch(`${srv.baseUrl}/check`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${TEST_TOKEN}` },
+      body: buildFormData({ worldbook }),
+    });
+
+    // Queue a second request and abort it while the first is still running.
+    const ac = new AbortController();
+    const second = fetch(`${srv.baseUrl}/check`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${TEST_TOKEN}` },
+      body: buildFormData({ worldbook }),
+      signal: ac.signal,
+    }).catch(() => null);
+
+    await new Promise((r) => setTimeout(r, 60));
+    ac.abort();
+    await second;
+    await new Promise((r) => setTimeout(r, 40));
+
+    // A third request should now fit in the freed queue slot and succeed (not 503).
+    const third = await fetch(`${srv.baseUrl}/check`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${TEST_TOKEN}` },
+      body: buildFormData({ worldbook }),
+    });
+    assert.equal((await first).status, 200);
+    assert.equal(third.status, 200);
+  } finally {
+    await srv.close();
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});

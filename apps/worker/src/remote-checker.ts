@@ -1,4 +1,12 @@
-import type { CheckerFile, CheckerFinding, CheckerReport, CheckerVariableUsage } from "@workshop/content";
+import {
+  auditStatus,
+  type CheckerFile,
+  type CheckerFinding,
+  type CheckerReport,
+  type CheckerVariableUsage,
+  certificationStatus,
+  gateStatus,
+} from "@workshop/content";
 import { REVIEW_CHECKER_VERSION } from "./content-checker";
 import type { Env } from "./env";
 
@@ -60,6 +68,11 @@ function isValidCheckerReport(value: unknown): value is CheckerReport {
       return false;
     }
   }
+
+  const findings = value.findings as CheckerFinding[];
+  if (value.gate !== gateStatus(findings)) return false;
+  if (value.audit !== auditStatus(findings)) return false;
+  if (value.certification !== certificationStatus(findings)) return false;
   return true;
 }
 
@@ -145,6 +158,7 @@ export async function tryRemoteCheck(
         authorization: `Bearer ${config.token}`,
       },
       body: formData,
+      redirect: "error",
       signal: AbortSignal.timeout(REMOTE_CHECKER_TIMEOUT_MS),
     });
 

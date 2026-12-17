@@ -33,7 +33,9 @@ User=workshop
 WorkingDirectory=/opt/workshop
 Environment=NODE_OPTIONS=--max-old-space-size=768
 EnvironmentFile=/etc/workshop-remote-checker.env
+# If Node is installed via nvm/fnm rather than system PATH, replace `/usr/bin/env node` with the absolute `node` binary path.
 ExecStart=/usr/bin/env node tools/remote-checker/server.mjs
+MemoryMax=1536M
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true

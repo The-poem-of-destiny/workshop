@@ -146,6 +146,7 @@ describe("ContentService remote checker fallback", () => {
     const [requestUrl, requestInit] = fetchSpy.mock.calls[0]!;
     expect(requestUrl).toBe("https://remote-checker.example.test/check");
     expect((requestInit?.headers as Record<string, string> | undefined)?.authorization).toBe("Bearer secret-token");
+    expect(requestInit?.redirect).toBe("error");
     expect(requestInit?.body).toBeInstanceOf(FormData);
     const sentForm = requestInit?.body as FormData;
     expect(JSON.parse(String(sentForm.get("meta")))).toMatchObject({
@@ -163,8 +164,8 @@ describe("ContentService remote checker fallback", () => {
   it("routes to needs_human with remote report when remote checker returns block (e.g. M1)", async () => {
     await seedLimitSubmission("rc-block");
     const remoteReport = makeRemoteReport({
-      gate: "reject",
-      audit: "not_applicable",
+      gate: "accept",
+      audit: "yellow",
       certification: "fail",
       findings: [
         {
@@ -245,6 +246,43 @@ describe("ContentService remote checker fallback", () => {
         Promise.resolve(
           new Response(
             JSON.stringify({ ok: true, checkerVersion: REVIEW_CHECKER_VERSION, report: { gate: "invalid" } }),
+            { status: 200 },
+          ),
+        ),
+    },
+    {
+      label: "inconsistent gate vs findings",
+      mock: () =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              ok: true,
+              checkerVersion: REVIEW_CHECKER_VERSION,
+              report: makeRemoteReport({
+                gate: "accept",
+                audit: "green",
+                certification: "pass",
+                findings: [
+                  {
+                    ruleId: "L1",
+                    severity: "high",
+                    title: "L1 high",
+                    detail: "Inconsistent report claims accept despite L1 high finding",
+                    suggestion: "Fix L1",
+                    visibility: "public",
+                    entryId: "e1",
+                    book: "worldbook.json",
+                    entry: "Entry 1",
+                    uid: 1,
+                    line: 1,
+                    column: 1,
+                    index: 0,
+                    bookOrder: 0,
+                    entryOrder: 0,
+                  },
+                ],
+              }),
+            }),
             { status: 200 },
           ),
         ),

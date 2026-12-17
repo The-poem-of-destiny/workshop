@@ -27,15 +27,25 @@ class PayloadTooLargeError extends Error {
   }
 }
 
-function sendJson(res, status, payload) {
+function sendJson(res, status, payload, { close = false, req } = {}) {
   if (res.writableEnded || res.destroyed) return;
   const body = JSON.stringify(payload);
-  res.writeHead(status, {
+  const headers = {
     "content-type": "application/json; charset=utf-8",
     "content-length": Buffer.byteLength(body),
     "cache-control": "no-store",
-  });
-  res.end(body);
+  };
+  if (close) {
+    headers.connection = "close";
+  }
+  res.writeHead(status, headers);
+  if (close && req) {
+    res.end(body, () => {
+      req.destroy();
+    });
+  } else {
+    res.end(body);
+  }
 }
 
 function hasValidBearer(authHeader, expectedToken) {
@@ -53,7 +63,7 @@ function readBoundedBody(req, maxBytes) {
   if (declaredLength !== undefined) {
     const parsedLength = Number(declaredLength);
     if (Number.isFinite(parsedLength) && parsedLength > maxBytes) {
-      req.resume();
+      req.pause();
       return Promise.reject(new PayloadTooLargeError());
     }
   }
@@ -62,33 +72,47 @@ function readBoundedBody(req, maxBytes) {
     let totalBytes = 0;
     let settled = false;
 
+    const cleanup = () => {
+      req.off("data", onData);
+      req.off("end", onEnd);
+      req.off("error", onError);
+      req.off("aborted", onAborted);
+    };
+
     const fail = (error) => {
       if (settled) return;
       settled = true;
+      cleanup();
+      chunks.length = 0;
       reject(error);
     };
 
-    req.on("data", (chunk) => {
+    const onData = (chunk) => {
       if (settled) return;
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       totalBytes += buf.byteLength;
       if (totalBytes > maxBytes) {
         req.pause();
-        req.resume();
         fail(new PayloadTooLargeError());
         return;
       }
       chunks.push(buf);
-    });
+    };
 
-    req.on("end", () => {
+    const onEnd = () => {
       if (settled) return;
       settled = true;
+      cleanup();
       resolve(Buffer.concat(chunks, totalBytes));
-    });
+    };
 
-    req.on("error", (error) => fail(error));
-    req.on("aborted", () => fail(new Error("Request aborted")));
+    const onError = (error) => fail(error);
+    const onAborted = () => fail(new Error("Request aborted"));
+
+    req.on("data", onData);
+    req.on("end", onEnd);
+    req.on("error", onError);
+    req.on("aborted", onAborted);
   });
 }
 
@@ -97,35 +121,40 @@ function runWorkerCheck(workerUrl, payload, timeoutMs) {
     const worker = new Worker(workerUrl, { workerData: payload });
     let settled = false;
 
-    const finish = (fn, value) => {
+    const settleAfterTerminate = (fn, value) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      fn(value);
+      worker
+        .terminate()
+        .catch(() => {})
+        .finally(() => fn(value));
     };
 
     const timer = setTimeout(() => {
-      void worker.terminate();
-      finish(resolve, { timedOut: true });
+      settleAfterTerminate(resolve, { timedOut: true });
     }, timeoutMs);
 
     worker.once("message", (message) => {
-      void worker.terminate();
       if (message && message.ok === true && message.report) {
-        finish(resolve, { timedOut: false, report: message.report });
+        settleAfterTerminate(resolve, { timedOut: false, report: message.report });
       } else {
-        finish(reject, new Error(typeof message?.error === "string" ? message.error : "Worker check failed"));
+        settleAfterTerminate(
+          reject,
+          new Error(typeof message?.error === "string" ? message.error : "Worker check failed"),
+        );
       }
     });
 
     worker.once("error", (error) => {
-      void worker.terminate();
-      finish(reject, error);
+      settleAfterTerminate(reject, error);
     });
 
     worker.once("exit", (code) => {
       if (!settled) {
-        finish(reject, new Error(`Worker exited unexpectedly with code ${code}`));
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error(`Worker exited unexpectedly with code ${code}`));
       }
     });
   });
@@ -139,23 +168,40 @@ function createSlotLimiter(concurrency, maxQueued) {
     return active >= concurrency && queue.length >= maxQueued;
   }
 
-  function acquire() {
+  function acquire(res) {
+    if (res.destroyed || res.writableEnded) {
+      return Promise.resolve("aborted");
+    }
     if (active < concurrency) {
       active += 1;
-      return Promise.resolve(true);
+      return Promise.resolve("acquired");
     }
     if (queue.length >= maxQueued) {
-      return Promise.resolve(false);
+      return Promise.resolve("busy");
     }
     return new Promise((resolve) => {
-      queue.push(resolve);
+      const entry = {
+        grant() {
+          res.off("close", onClose);
+          resolve("acquired");
+        },
+      };
+      const onClose = () => {
+        const index = queue.indexOf(entry);
+        if (index !== -1) {
+          queue.splice(index, 1);
+          resolve("aborted");
+        }
+      };
+      res.once("close", onClose);
+      queue.push(entry);
     });
   }
 
   function release() {
     const next = queue.shift();
     if (next) {
-      next(true);
+      next.grant();
     } else {
       active = Math.max(0, active - 1);
     }
@@ -230,44 +276,36 @@ export function createRemoteCheckerServer(options = {}) {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const workerUrl = options.workerUrl ?? DEFAULT_WORKER_URL;
   const limiter = createSlotLimiter(concurrency, maxQueued);
+  const maxInFlightParses = concurrency + maxQueued;
+  let inFlightParses = 0;
 
-  const server = http.createServer(async (req, res) => {
-    const pathname = new URL(req.url ?? "/", "http://remote-checker.local").pathname;
-
-    if (pathname === "/health") {
-      if (req.method !== "GET") {
-        sendJson(res, 405, { ok: false, error: "method_not_allowed" });
-        return;
-      }
-      sendJson(res, 200, { ok: true, checkerVersion });
-      return;
-    }
-
-    if (pathname !== "/check") {
-      sendJson(res, 404, { ok: false, error: "not_found" });
-      return;
-    }
-
-    if (req.method !== "POST") {
-      sendJson(res, 405, { ok: false, error: "method_not_allowed" });
-      return;
-    }
-
+  async function handleCheckRequest(req, res) {
     if (!hasValidBearer(req.headers.authorization, token)) {
-      req.resume();
-      sendJson(res, 401, { ok: false, error: "unauthorized" });
+      req.pause();
+      sendJson(res, 401, { ok: false, error: "unauthorized" }, { close: true, req });
       return;
     }
 
-    if (limiter.isFull()) {
-      req.resume();
-      sendJson(res, 503, { ok: false, error: "busy" });
+    if (limiter.isFull() || inFlightParses >= maxInFlightParses) {
+      req.pause();
+      sendJson(res, 503, { ok: false, error: "busy" }, { close: true, req });
       return;
     }
 
-    const parsed = await parseMultipartPayload(req, maxBodyBytes);
+    let parsed;
+    inFlightParses += 1;
+    try {
+      parsed = await parseMultipartPayload(req, maxBodyBytes);
+    } finally {
+      inFlightParses -= 1;
+    }
     if ("error" in parsed) {
-      sendJson(res, parsed.status, { ok: false, error: parsed.error });
+      sendJson(
+        res,
+        parsed.status,
+        { ok: false, error: parsed.error },
+        parsed.status === 413 ? { close: true, req } : undefined,
+      );
       return;
     }
 
@@ -280,14 +318,18 @@ export function createRemoteCheckerServer(options = {}) {
       return;
     }
 
-    const acquired = await limiter.acquire();
-    if (!acquired) {
+    const slot = await limiter.acquire(res);
+    if (slot === "busy") {
       sendJson(res, 503, { ok: false, error: "busy" });
+      return;
+    }
+    if (slot === "aborted") {
       return;
     }
 
     const startedAt = Date.now();
     try {
+      if (res.destroyed || res.writableEnded) return;
       const result = await runWorkerCheck(
         workerUrl,
         {
@@ -313,7 +355,48 @@ export function createRemoteCheckerServer(options = {}) {
     } finally {
       limiter.release();
     }
+  }
+
+  async function handleRequest(req, res) {
+    let pathname;
+    try {
+      pathname = new URL(req.url ?? "/", "http://remote-checker.local").pathname;
+    } catch {
+      sendJson(res, 400, { ok: false, error: "bad_request" }, { close: true, req });
+      return;
+    }
+
+    if (pathname === "/health") {
+      if (req.method !== "GET") {
+        sendJson(res, 405, { ok: false, error: "method_not_allowed" });
+        return;
+      }
+      sendJson(res, 200, { ok: true, checkerVersion });
+      return;
+    }
+
+    if (pathname !== "/check") {
+      sendJson(res, 404, { ok: false, error: "not_found" });
+      return;
+    }
+
+    if (req.method !== "POST") {
+      sendJson(res, 405, { ok: false, error: "method_not_allowed" });
+      return;
+    }
+
+    await handleCheckRequest(req, res);
+  }
+
+  const server = http.createServer((req, res) => {
+    void handleRequest(req, res).catch((error) => {
+      console.error("[remote-checker] unhandled error:", error instanceof Error ? error.message : String(error));
+      sendJson(res, 500, { ok: false, error: "internal_error" }, { close: true, req });
+    });
   });
+
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 30_000;
 
   return server;
 }
