@@ -4,7 +4,7 @@ async function checkConcurrentVersionNotes(ctx, desktop, projectId, versionId, p
   const { base, browser, observePage, screenshot } = ctx;
   const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
-    await mobile.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.member);
+    await mobile.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.member);
     const phone = await mobile.newPage();
     await observePage(phone);
     const phoneNotes = phone.getByRole("region", { name: "我的评分", exact: true });
@@ -142,7 +142,7 @@ export async function checkPrivateVersionNotes(ctx, state) {
 
   await check("browser private version notes save reload edit and delete independently", async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.member);
+    await context.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.member);
     const page = await context.newPage();
     await observePage(page);
     const open = async () => {

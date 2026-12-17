@@ -24,7 +24,7 @@ export async function runDraftShortcutCheck(ctx, options = {}) {
       const { project } = JSON.parse(draft.body);
       const context = await browser.newContext(device);
       try {
-        await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.author);
+        await context.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
         const page = await context.newPage();
         await observePage(page);
         await page.goto(base, { waitUntil: "domcontentloaded" });

@@ -16,7 +16,7 @@ async function createDraftProject(api, title) {
 
 async function openDraftReleaseTab(browser, base, observePage, title) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-  await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.author);
+  await context.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
   const page = await context.newPage();
   await observePage(page);
   await page.goto(`${base}/`, { waitUntil: "networkidle" });

@@ -613,7 +613,7 @@ async function checkAccountMenu({ browser, base, observePage, check }) {
   await check("account menu keeps the narrow header readable and logout deliberate", async () => {
     const page = await browser.newPage({ viewport: { width: 320, height: 568 }, reducedMotion: "reduce" });
     await observePage(page);
-    await page.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.author);
+    await page.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
     const trigger = page.getByRole("button", { name: /^账号菜单/ });
     const logout = page.getByRole("button", { name: "退出登录" });
@@ -679,7 +679,7 @@ async function checkDetailInteractions(ctx, state) {
 
   await check("browser detail interactions", async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.author);
+    await context.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
     const page = await context.newPage();
     await observePage(page);
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
@@ -776,7 +776,7 @@ async function checkRecommendations(ctx, state) {
     "browser current subscriber can recommend, loses edit eligibility on unsubscribe and can retract",
     async () => {
       const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-      await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.member);
+      await context.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.member);
       const page = await context.newPage();
       await observePage(page);
       const openDetail = async (title = "E2E Project") => {

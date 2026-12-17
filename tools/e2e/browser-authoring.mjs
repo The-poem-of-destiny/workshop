@@ -295,7 +295,7 @@ export async function runAuthoringDraftCheck(ctx) {
 
   await check("browser creates and edits a fully classified twenty-tag draft", async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.author);
+    await context.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
     const page = await context.newPage();
     await observePage(page);
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
@@ -347,7 +347,7 @@ export async function runAuthorReviseRejectedCheck(ctx, state) {
 
   await check("browser author revises rejected project and resubmits", async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.author);
+    await context.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
     const page = await context.newPage();
     await observePage(page);
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
@@ -541,7 +541,7 @@ async function checkStaleCollectionOrder(ctx) {
         hasTouch: mobile,
       });
       try {
-        await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.author);
+        await context.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
         const page = await context.newPage();
         await observePage(page);
         // Use separate collections for each path so no previous write changes the baseline.
@@ -647,7 +647,7 @@ export async function runAuthorCollectionCheck(ctx) {
     );
     assert(temp.response.status === 201, "temporary collection created");
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.author);
+    await context.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
     const page = await context.newPage();
     await observePage(page);
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
@@ -829,7 +829,7 @@ export async function runWithdrawAndDeleteCheck(ctx) {
     assert(subRes.response.status === 201, `draft manual submit ${subRes.response.status}`);
 
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.author);
+    await context.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
     const page = await context.newPage();
     await observePage(page);
     await page.goto(`${base}/`, { waitUntil: "networkidle" });

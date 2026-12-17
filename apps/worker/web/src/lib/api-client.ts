@@ -1,24 +1,81 @@
 const TOKEN_KEY = "cw_session_token";
 let sessionGeneration = 0;
 const sessionListeners = new Set<() => void>();
+let storageSyncWindow: Window | null = null;
+
+function notifySessionChange(): void {
+  sessionGeneration += 1;
+  for (const listener of sessionListeners) listener();
+}
+
+function handleStorageEvent(event: StorageEvent): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (event.storageArea != null && event.storageArea !== localStorage) return;
+  } catch {
+    return;
+  }
+  if (event.key !== TOKEN_KEY && event.key !== null) return;
+  notifySessionChange();
+}
+
+function ensureStorageSync(): void {
+  if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+  if (storageSyncWindow === window) return;
+  storageSyncWindow = window;
+  window.addEventListener("storage", handleStorageEvent);
+}
+
+ensureStorageSync();
 
 export function getSessionGeneration(): number {
+  ensureStorageSync();
   return sessionGeneration;
 }
 
 export function subscribeSessionChange(listener: () => void): () => void {
+  ensureStorageSync();
   sessionListeners.add(listener);
   return () => {
     sessionListeners.delete(listener);
   };
 }
 
-function token(): string | null {
+function readLegacySessionToken(): string | null {
   try {
-    return sessionStorage.getItem(TOKEN_KEY);
+    if (typeof sessionStorage === "undefined") return null;
+    return sessionStorage.getItem(TOKEN_KEY) || null;
   } catch {
     return null;
   }
+}
+
+function removeLegacySessionToken(): void {
+  try {
+    if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* best-effort cleanup */
+  }
+}
+
+function token(): string | null {
+  try {
+    const current = localStorage.getItem(TOKEN_KEY);
+    if (current) return current;
+  } catch {
+    return null;
+  }
+  const legacy = readLegacySessionToken();
+  if (!legacy) return null;
+  try {
+    localStorage.setItem(TOKEN_KEY, legacy);
+    if (localStorage.getItem(TOKEN_KEY) === legacy) {
+      removeLegacySessionToken();
+    }
+  } catch {
+    /* best-effort migration */
+  }
+  return legacy;
 }
 
 export function hasSessionToken(expected?: string): boolean {
@@ -27,17 +84,19 @@ export function hasSessionToken(expected?: string): boolean {
 }
 
 export function setSessionToken(value: string | null): boolean {
+  ensureStorageSync();
   const previous = token();
   try {
-    if (value) sessionStorage.setItem(TOKEN_KEY, value);
-    else sessionStorage.removeItem(TOKEN_KEY);
+    if (value) localStorage.setItem(TOKEN_KEY, value);
+    else localStorage.removeItem(TOKEN_KEY);
   } catch {
+    if (!value) removeLegacySessionToken();
     return false;
   }
+  removeLegacySessionToken();
   const current = token();
   if (previous !== current) {
-    sessionGeneration += 1;
-    for (const listener of sessionListeners) listener();
+    notifySessionChange();
   }
   return current === value;
 }

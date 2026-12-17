@@ -40,7 +40,7 @@ export async function runWorldbookEstimateReceiptCheck({ api, base, browser, che
 
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     try {
-      await context.addInitScript((token) => sessionStorage.setItem("cw_session_token", token), tokens.author);
+      await context.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
       const page = await context.newPage();
       await observePage(page);
       await page.goto(base, { waitUntil: "networkidle" });

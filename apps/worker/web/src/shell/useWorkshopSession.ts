@@ -1,4 +1,4 @@
-import { type MutableRefObject, useEffect, useRef, useState } from "react";
+import { type MutableRefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   ApiError,
   api,
@@ -6,6 +6,7 @@ import {
   getSessionGeneration,
   type MeResponse,
   setSessionToken,
+  subscribeSessionChange,
   type UserPolicyState,
 } from "../api";
 import type { WorkshopView } from "./useWorkshopNavigation";
@@ -257,6 +258,7 @@ export function useWorkshopSession({
   const loginController = useRef<AbortController | null>(null);
   const devicePoll = useRef<Promise<void> | null>(null);
   const promptedGeneration = useRef<number>(-1);
+  const internalSessionChange = useRef(false);
 
   useEffect(() => () => loginController.current?.abort(), []);
 
@@ -305,6 +307,19 @@ export function useWorkshopSession({
     }
   }
 
+  const onSessionChange = useEffectEvent(() => {
+    if (internalSessionChange.current) return;
+    loginController.current?.abort();
+    setLoginFallback(null);
+    setAuthInviteHint(false);
+    setAccount(null);
+    setPolicyDialogOpen(false);
+    setSessionError(false);
+    if (api.hasSession()) void refreshMe();
+  });
+
+  useEffect(() => subscribeSessionChange(() => onSessionChange()), []);
+
   function login(): void {
     if (pendingPolicyUser) {
       setPolicyDialogOpen(true);
@@ -330,7 +345,10 @@ export function useWorkshopSession({
         setNotice(null);
         setLoginFallback(null);
         setAuthInviteHint(false);
-        if (!token || !setSessionToken(token)) {
+        internalSessionChange.current = true;
+        const stored = Boolean(token) && setSessionToken(token);
+        internalSessionChange.current = false;
+        if (!stored) {
           setError(STORAGE_ERROR);
           return;
         }
