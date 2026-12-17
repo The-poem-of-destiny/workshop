@@ -26,6 +26,31 @@ export const SITE_CHANGELOG_KIND_LABELS: Record<SiteChangelogItemKind, string> =
  */
 export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
   {
+    id: "v1.0.0-rc.10",
+    version: "v1.0.0-rc.10",
+    date: "2026-12-18",
+    items: [
+      {
+        kind: "fix",
+        title: "修复关闭页面后容易掉登录的问题",
+        detail:
+          "登录状态现在会持久保存在本地，关闭标签页、新开窗口或重开酒馆无需反复重新登录，并支持多标签页自动同步登录与退出状态。",
+      },
+      {
+        kind: "improve",
+        title: "大型作品预检上限放宽与检查提速",
+        detail:
+          "创作者本地预检处理上限大幅提高，长脚本检查速度明显加快；动态变量名写入调整为温和提示不再直接阻断发布，同时修正了超限提示文案。",
+      },
+      {
+        kind: "feature",
+        title: "审核台新增本地完整复核与快捷批准",
+        detail:
+          "遇到超出自动检查上限的提交时，审核员可直接在页面内运行完整复核；确认无风险项后支持一键预填说明快捷批准。",
+      },
+    ],
+  },
+  {
     id: "v1.0.0-rc.9",
     version: "v1.0.0-rc.9",
     date: "2026-12-16",

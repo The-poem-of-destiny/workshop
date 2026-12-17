@@ -1,6 +1,6 @@
 # Remote Checker Service
 
-Stateless Node HTTP service for offloading large submissions (`CHECKER-LIMIT` on the Cloudflare Worker Durable Object) onto a dedicated 2vCPU/2GB VPS behind Cloudflare Tunnel.
+Stateless Node HTTP service for offloading large submissions (`CHECKER-LIMIT` on the Cloudflare Worker Durable Object) onto a dedicated host behind Cloudflare Tunnel.
 
 It runs `analyzeProjectCodeV2(..., { limits: LOCAL_CHECKER_LIMITS })` inside a bounded `worker_threads` worker (concurrency = 1, max queue = 3, hard timeout = 10s, max body = 12 MiB) and fails closed if `REMOTE_CHECKER_TOKEN` is unset or `checkerVersion` does not match `packages/content/src/bundle-manifest.json`.
 
