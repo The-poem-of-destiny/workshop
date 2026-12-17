@@ -279,7 +279,7 @@ export function ReviewWorkbench({
             select={select}
             detail={detail}
             checking={checking}
-            busy={busy}
+            busy={busy || loadingQueue}
             routeGate={routeGate}
             report={report}
             diff={diff}

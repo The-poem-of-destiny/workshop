@@ -106,8 +106,8 @@ export function classifyLocalRecheck({
   );
   const metadataGate = serverReport?.metadata?.gate ?? null;
   const metadataUnverified = metadataGate === null;
-  const metadataClean = !metadataUnverified && metadataGate !== "block" && metadataGate !== "warn";
-  const isClean = localGate === "pass" && !hasNotableFindings && checkedAllAssets && metadataClean;
+  const metadataClean = metadataGate === "pass";
+  const isClean = localGate === "pass" && !hasNotableFindings && fileCount > 0 && checkedAllAssets && metadataClean;
 
   return {
     binding,

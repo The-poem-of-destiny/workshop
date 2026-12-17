@@ -225,6 +225,30 @@ describe("review local full recheck eligibility, tiering, and binding", () => {
     expect(warnMeta.tier).toBe("inspect");
     expect(warnMeta.quickApproveReason).toBeNull();
 
+    // Zero checked files or non-pass metadata gate must fall back to Tier 2 (fail-closed)
+    expect(
+      classifyLocalRecheck({
+        binding,
+        localReport: makeLocalReport(),
+        localGate: "pass",
+        fileCount: 0,
+        checkedAllAssets: true,
+        serverReport: makeServerReport({ metadata: { gate: "pass", findings: [] } }),
+        elapsedMs: 1,
+      }).tier,
+    ).toBe("inspect");
+    expect(
+      classifyLocalRecheck({
+        binding,
+        localReport: makeLocalReport(),
+        localGate: "pass",
+        fileCount: 1,
+        checkedAllAssets: true,
+        serverReport: makeServerReport({ metadata: { gate: "unknown", findings: [] } }),
+        elapsedMs: 1,
+      }).tier,
+    ).toBe("inspect");
+
     // Any local warn/high/hint finding must fall back to Tier 2
     const withVar2 = classifyLocalRecheck({
       binding,

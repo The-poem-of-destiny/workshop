@@ -297,7 +297,7 @@ export function LocalRecheckPanel({
               <button
                 type="button"
                 disabled={busy || checking}
-                onClick={() => onOpenDecision("approve", "")}
+                onClick={() => onOpenDecision("approve")}
                 className="inline-flex h-8 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:cursor-not-allowed disabled:opacity-45"
               >
                 打开批准弹窗
@@ -305,7 +305,7 @@ export function LocalRecheckPanel({
               <button
                 type="button"
                 disabled={busy || checking}
-                onClick={() => onOpenDecision("reject", "")}
+                onClick={() => onOpenDecision("reject")}
                 className="inline-flex h-8 items-center justify-center rounded-md border border-[rgba(224,120,120,0.45)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--danger)] transition-colors hover:bg-[rgba(224,120,120,0.12)] disabled:cursor-not-allowed disabled:opacity-45"
               >
                 打开拒绝弹窗
