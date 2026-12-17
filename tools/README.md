@@ -15,5 +15,6 @@ Development harnesses, repository checks, and data-operation utilities. Command 
 - [Legacy preview fixture](dev/load-legacy-fixture.mts) (configured from [`load-legacy-fixture.config.example.json`](dev/load-legacy-fixture.config.example.json)) loads reviewed published projects into disposable local preview storage; path resolution and review requirements live in [disposable local catalogue preview](../docs/operations/legacy-data-migration.md#disposable-local-catalogue-preview).
 - [Backup verifier](backup/verify.mjs) checks local exported project/revision pointers and mirrored asset hashes/sizes without mutating live state; see the [deployment safety runbook](../docs/operations/deployment-safety.md).
 - [Companion version push](push-companion-version.mjs) registers an immutable companion script version via the owner HTTP API (`WORKSHOP_SESSION_TOKEN`) and verifies its anonymous read; endpoint contract lives in the [Worker API reference](../docs/reference/worker-api.md#审核和管理).
+- [Remote checker service](remote-checker/README.md) runs the stateless Node HTTP checker (`LOCAL_CHECKER_LIMITS` in bounded `worker_threads`) behind Cloudflare Tunnel for large submissions that exceed Worker DO CPU budgets.
 
 Application behavior remains in [apps](../apps/README.md); shared schemas, domain rules, and checker implementation live in [packages](../packages/README.md).

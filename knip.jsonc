@@ -16,6 +16,8 @@
       "entry": [
         "tools/backup/test.mjs",
         "tools/push-companion-version.test.mjs",
+        "tools/remote-checker/server.test.mjs",
+        "tools/remote-checker/worker.mjs",
         "tools/migrate/full-r2.mjs",
         "tools/migrate/full-transform-content.mjs",
         "tools/dev/load-legacy-fixture.mts"
