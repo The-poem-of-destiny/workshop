@@ -10,12 +10,12 @@ const bundleManifest = JSON.parse(
 );
 
 export const CHECKER_VERSION = bundleManifest.revision;
-export const DEFAULT_HOST = "127.0.0.1";
-export const DEFAULT_PORT = 8788;
-export const DEFAULT_MAX_BODY_BYTES = 12 * 1024 * 1024;
-export const DEFAULT_CONCURRENCY = 1;
-export const DEFAULT_MAX_QUEUED = 3;
-export const DEFAULT_TIMEOUT_MS = 10_000;
+const DEFAULT_HOST = "127.0.0.1";
+const DEFAULT_PORT = 8788;
+const DEFAULT_MAX_BODY_BYTES = 12 * 1024 * 1024;
+const DEFAULT_CONCURRENCY = 1;
+const DEFAULT_MAX_QUEUED = 3;
+const DEFAULT_TIMEOUT_MS = 10_000;
 
 const ALLOWED_FILE_KINDS = ["worldbook", "regex", "start"];
 const DEFAULT_WORKER_URL = new URL("./worker.mjs", import.meta.url);
