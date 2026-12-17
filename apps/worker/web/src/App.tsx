@@ -215,6 +215,7 @@ export function App() {
     onDirtyChange,
     confirmLeave,
     setView,
+    resetAuthView,
     setSidebarOpen,
     isMobile,
     sidebarOpen,
@@ -243,6 +244,7 @@ export function App() {
     setError,
     setNotice,
     setView,
+    resetAuthView,
     openExternalUrl,
   });
   const isBanned = Boolean(me?.banned);

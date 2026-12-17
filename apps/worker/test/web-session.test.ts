@@ -347,6 +347,27 @@ describe("web session persistence", () => {
     expect(api.hasSession()).toBe(false);
   });
 
+  it("retains the legacy sessionStorage token if localStorage migration fails and still clears it on logout", () => {
+    const legacy = createMemoryStorage({ cw_session_token: "legacy-token" });
+    vi.stubGlobal("localStorage", {
+      getItem: () => null,
+      setItem: () => {
+        throw new DOMException("Quota exceeded", "QuotaExceededError");
+      },
+      removeItem: vi.fn(),
+    });
+    vi.stubGlobal("sessionStorage", legacy.storage);
+
+    expect(api.hasSession("legacy-token")).toBe(true);
+    expect(legacy.values.get("cw_session_token")).toBe("legacy-token");
+
+    const before = getSessionGeneration();
+    expect(setSessionToken(null)).toBe(true);
+    expect(legacy.values.has("cw_session_token")).toBe(false);
+    expect(api.hasSession()).toBe(false);
+    expect(getSessionGeneration()).toBe(before + 1);
+  });
+
   it("advances session generation and notifies listeners on cross-tab localStorage session changes", () => {
     const local = createMemoryStorage();
     const legacy = createMemoryStorage();
