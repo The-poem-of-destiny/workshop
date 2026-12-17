@@ -81,9 +81,13 @@ export function bookLabel(book: string): string {
   return book;
 }
 
-/** Which report findings block publication (mirrors the checker's gateStatus). */
+const BLOCKING_HIGH_RULES = new Set(["VAR1", "VAR3", "FILE", "CHECKER-LIMIT", "CHECKER-INTERNAL"]);
+const BLOCKING_ANY_SEVERITY_RULES = new Set(["FILE", "CHECKER-LIMIT", "CHECKER-INTERNAL"]);
+
+/** Which report findings block publication (mirrors the checker's gateStatus and routeGate). */
 export function isBlockingFinding(finding: CheckFinding): boolean {
-  return finding.severity === "high" && /^L[1-7]$/.test(finding.ruleId);
+  if (/^M[1-4]$/.test(finding.ruleId) || BLOCKING_ANY_SEVERITY_RULES.has(finding.ruleId)) return true;
+  return finding.severity === "high" && (/^L[1-7]$/.test(finding.ruleId) || BLOCKING_HIGH_RULES.has(finding.ruleId));
 }
 
 function record(value: unknown): Record<string, unknown> | null {

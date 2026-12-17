@@ -1,6 +1,7 @@
 import { Markdown } from "../../lib/markdown";
 import { CheckReportSection } from "./CheckReportView";
 import { gateLabels } from "./check-report";
+import { LocalRecheckPanel } from "./LocalRecheckPanel";
 import { ReviewDiff } from "./ReviewDiff";
 import type { useReviewDecision } from "./useReviewDecision";
 import type { useReviewEvidence } from "./useReviewEvidence";
@@ -37,11 +38,15 @@ export function ReviewEvidence({
   select,
   detail,
   checking,
+  busy,
   routeGate,
   report,
   diff,
   downloadKind,
   download,
+  openDecision,
+  onError,
+  onNotice,
 }: {
   selectedId: ReturnType<typeof useReviewQueue>["selectedId"];
   loadingDetail: ReturnType<typeof useReviewQueue>["loadingDetail"];
@@ -49,11 +54,15 @@ export function ReviewEvidence({
   select: ReturnType<typeof useReviewQueue>["select"];
   detail: ReturnType<typeof useReviewQueue>["detail"];
   checking: ReturnType<typeof useReviewDecision>["checking"];
+  busy: ReturnType<typeof useReviewQueue>["busy"];
   routeGate: ReturnType<typeof useReviewDecision>["routeGate"];
   report: ReturnType<typeof useReviewDecision>["report"];
   diff: ReturnType<typeof useReviewQueue>["diff"];
   downloadKind: ReturnType<typeof useReviewEvidence>["downloadKind"];
   download: ReturnType<typeof useReviewEvidence>["download"];
+  openDecision: ReturnType<typeof useReviewDecision>["openDecision"];
+  onError: (message: string) => void;
+  onNotice: (message: string) => void;
 }) {
   return (
     <section className="review-evidence review-evidence-visible" aria-live="polite" aria-label="审核证据">
@@ -170,6 +179,17 @@ export function ReviewEvidence({
               </dd>
             </div>
           </dl>
+
+          <LocalRecheckPanel
+            detail={detail}
+            serverReport={report}
+            serverRouteGate={routeGate}
+            checking={checking}
+            busy={busy}
+            onOpenDecision={openDecision}
+            onError={onError}
+            onNotice={onNotice}
+          />
 
           <CheckReportSection
             key={detail.submission.id}

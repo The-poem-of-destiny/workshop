@@ -1,6 +1,6 @@
 import { inspectApiUsage } from "./api-catalogue.mjs";
 import { inspectCapabilities } from "./capabilities.mjs";
-import { CHECKER_LIMITS, createParseBudget } from "./limits.mjs";
+import { createParseBudget, LOCAL_CHECKER_LIMITS, SERVER_CHECKER_LIMITS } from "./limits.mjs";
 import { inspectAstPolicy, inspectSymbolCollisions } from "./policy.mjs";
 import { CHECK_POLICY_VERSION } from "./policy-config.mjs";
 import {
@@ -58,21 +58,22 @@ function analyze(inputs, serverRunner, options = {}) {
     }
   }
   const entries = books.flatMap((book) => book.entries);
-  const budget = createParseBudget();
+  const limits = options?.limits ?? (server ? SERVER_CHECKER_LIMITS : LOCAL_CHECKER_LIMITS);
+  const budget = createParseBudget(limits);
   const limitFinding = (entry, detail) =>
     findings.push(
       finding(
         "CHECKER-LIMIT",
         "high",
-        "内容超过本次检查的处理上限",
+        "内容体量超出自动检查上限",
         entry,
         0,
         detail,
-        "请减少本次提交的内容，或拆分过大的条目；重复提交相同内容仍无法通过。",
+        "这不代表内容违规。你仍可直接提交，系统将交由远程或人工审核复核。",
       ),
     );
-  if (entries.length > CHECKER_LIMITS.entries)
-    limitFinding(entries[0], "一次检查最多处理 2000 条内容。请减少本次提交的条目。");
+  if (entries.length > limits.entries)
+    limitFinding(entries[0], `一次检查最多处理 ${limits.entries} 条内容，超出自动检查上限。`);
   const admitted = !findings.some((item) => item.ruleId === "CHECKER-LIMIT");
   for (const entry of admitted ? entries : []) {
     try {
@@ -160,6 +161,8 @@ function runServerChecks(entry, parsed, findings, add) {
   for (const record of inspectApiUsage(entry, parsed)) add(entry, record);
   inspectLinks(entry, findings, parsed);
 }
+
+export { LOCAL_CHECKER_LIMITS, SERVER_CHECKER_LIMITS };
 
 export function analyzeProjectCodeV2(inputs, options) {
   return analyze(inputs, runServerChecks, options);

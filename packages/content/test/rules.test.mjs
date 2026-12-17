@@ -3,7 +3,14 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { buildAuditSnapshot } from "../src/ejs-checker/audit.mjs";
 import * as contentModule from "../src/index.mjs";
-import { analyzeProjectCodeV2, gateStatus } from "../src/index.mjs";
+import {
+  analyzeLocalProjectCode,
+  analyzeProjectCodeV2,
+  gateStatus,
+  LOCAL_CHECKER_LIMITS,
+  routeGate,
+  SERVER_CHECKER_LIMITS,
+} from "../src/index.mjs";
 
 function report(content) {
   return analyzeProjectCodeV2([
@@ -106,6 +113,58 @@ test("incomplete or broken checks (FILE, CHECKER-LIMIT, CHECKER-INTERNAL) reject
   ]);
   assert.equal(tooManyEntries.gate, "reject");
   assert.equal(has(tooManyEntries, "CHECKER-LIMIT"), true);
+  assert.equal(routeGate(tooManyEntries), "block");
+  const limitFinding = tooManyEntries.findings.find((f) => f.ruleId === "CHECKER-LIMIT");
+  assert.equal(limitFinding?.title, "内容体量超出自动检查上限");
+  assert.ok(limitFinding?.suggestion.includes("这不代表内容违规"));
+
+  // Local profile has a higher entry budget (4000 vs server 2000)
+  const localWithinLimit = analyzeLocalProjectCode([
+    {
+      fileName: "huge.json",
+      type: "worldbook",
+      text: JSON.stringify({
+        entries: Array.from({ length: SERVER_CHECKER_LIMITS.entries + 1 }, (_, uid) => ({
+          uid,
+          name: "E",
+          content: "ok",
+        })),
+      }),
+    },
+  ]);
+  assert.equal(localWithinLimit.gate, "accept");
+  assert.equal(has(localWithinLimit, "CHECKER-LIMIT"), false);
+  assert.equal(routeGate(localWithinLimit), "pass");
+
+  // Server analyzeProjectCodeV2 can also be explicitly run with LOCAL_CHECKER_LIMITS
+  const serverWithLocalLimits = analyzeProjectCodeV2(
+    [
+      {
+        fileName: "large-script.json",
+        type: "worldbook",
+        text: JSON.stringify({
+          entries: [{ uid: 1, name: "Big", content: `<% { const s = "${"a".repeat(210_000)}"; void s; } %>` }],
+        }),
+      },
+    ],
+    { limits: LOCAL_CHECKER_LIMITS },
+  );
+  assert.equal(serverWithLocalLimits.gate, "accept");
+  assert.equal(has(serverWithLocalLimits, "CHECKER-LIMIT"), false);
+
+  const serverDefaultHitLimit = analyzeProjectCodeV2([
+    {
+      fileName: "large-script.json",
+      type: "worldbook",
+      text: JSON.stringify({
+        entries: [{ uid: 1, name: "Big", content: `<% const s = "${"a".repeat(210_000)}"; %>` }],
+      }),
+    },
+  ]);
+  assert.equal(serverDefaultHitLimit.gate, "reject");
+  const scriptLimit = serverDefaultHitLimit.findings.find((f) => f.ruleId === "CHECKER-LIMIT");
+  assert.equal(scriptLimit?.title, "内容体量超出自动检查上限");
+  assert.ok(scriptLimit?.detail.includes(String(SERVER_CHECKER_LIMITS.javaScriptCharacters)));
 
   assert.equal(gateStatus([{ ruleId: "CHECKER-INTERNAL", severity: "high" }]), "reject");
 });

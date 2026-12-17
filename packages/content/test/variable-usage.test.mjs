@@ -85,14 +85,18 @@ test("enforces VAR1 on undeclared EJS writes, respects segment prefixes, and ign
   assert.equal(covered.findings.filter((f) => f.ruleId.startsWith("VAR")).length, 0);
 });
 
-test("flags dynamic write keys (VAR2), root stat_data overwrites (VAR3), and wide-scope declarations (VAR4)", () => {
-  const dynamicFile = worldbookFile(`<% const k = 'x'; setvar(k, 1); %>`);
+test("flags dynamic write keys (VAR2 as warn), root stat_data overwrites (VAR3), and wide-scope declarations (VAR4)", () => {
+  const dynamicFile = worldbookFile(`<% { const k = 'x'; setvar(k, 1); } %>`);
   const dynamicReport = analyzeProjectCodeV2([dynamicFile], {
     variableUsage: { schemaVersion: 1, entries: [] },
     enforceVariableUsage: true,
   });
-  assert.equal(dynamicReport.gate, "reject");
-  assert.ok(dynamicReport.findings.some((f) => f.ruleId === "VAR2"));
+  assert.equal(dynamicReport.gate, "accept");
+  assert.equal(dynamicReport.certification, "review");
+  const var2 = dynamicReport.findings.find((f) => f.ruleId === "VAR2");
+  assert.ok(var2);
+  assert.equal(var2.severity, "warn");
+  assert.equal(var2.visibility, "uploader_detailed");
 
   const rootWriteFile = worldbookFile(`<% setMessageVar('stat_data', {}); %>`);
   const blockedRoot = analyzeProjectCodeV2([rootWriteFile], {
@@ -103,7 +107,9 @@ test("flags dynamic write keys (VAR2), root stat_data overwrites (VAR3), and wid
     enforceVariableUsage: true,
   });
   assert.equal(blockedRoot.gate, "reject");
-  assert.ok(blockedRoot.findings.some((f) => f.ruleId === "VAR3"));
+  const var3 = blockedRoot.findings.find((f) => f.ruleId === "VAR3");
+  assert.ok(var3);
+  assert.equal(var3.visibility, "uploader_detailed");
 
   const declaredRoot = analyzeProjectCodeV2([rootWriteFile], {
     variableUsage: {
@@ -113,7 +119,9 @@ test("flags dynamic write keys (VAR2), root stat_data overwrites (VAR3), and wid
     enforceVariableUsage: true,
   });
   assert.equal(declaredRoot.gate, "accept");
-  assert.ok(declaredRoot.findings.some((f) => f.ruleId === "VAR4" && f.severity === "warn"));
+  const var4 = declaredRoot.findings.find((f) => f.ruleId === "VAR4" && f.severity === "warn");
+  assert.ok(var4);
+  assert.equal(var4.visibility, "reviewer_only");
 });
 
 test("preserves bracket-quoted path segments containing dots during normalization and VAR1 checks", () => {

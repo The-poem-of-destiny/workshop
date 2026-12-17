@@ -7,14 +7,14 @@
 // those bindings afterwards and never re-runs this analysis.
 
 import { applyAuditBaseline, buildAuditSnapshot } from "./audit.mjs";
-import { analyzeProjectCodeV2, CHECKER_VERSION } from "./index.mjs";
+import { analyzeProjectCodeV2, CHECKER_VERSION, LOCAL_CHECKER_LIMITS } from "./index.mjs";
 
 self.onmessage = async ({ data: { files, baseline, projectId, draftRevision } }) => {
   try {
-    const report = analyzeProjectCodeV2(files);
+    const report = analyzeProjectCodeV2(files, { limits: LOCAL_CHECKER_LIMITS });
     // Keep a content-bound snapshot even for high-severity findings. The machine
     // result remains reject; authorized humans can explicitly override it.
-    const auditSnapshot = await buildAuditSnapshot(files, report);
+    const auditSnapshot = await buildAuditSnapshot(files, report, { limits: LOCAL_CHECKER_LIMITS });
     const merged = auditSnapshot ? applyAuditBaseline(report, auditSnapshot, baseline || null) : report;
     self.postMessage({
       success: true,

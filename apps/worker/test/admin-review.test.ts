@@ -609,4 +609,26 @@ describe("admin review and publishing", () => {
       { entryKey: "opening:op-1", name: "[工坊] 审核设定包 · 开局：星落之子" },
     ]);
   });
+
+  it("exposes parsed version.variableUsage on admin submission detail", async () => {
+    const emptyRes = await request("/submissions/s1");
+    expect(emptyRes.status).toBe(200);
+    await expect(emptyRes.json()).resolves.toMatchObject({
+      version: { id: "r1", variableUsage: null },
+    });
+
+    const usage = {
+      schemaVersion: 1,
+      entries: [{ scope: "stat_data", path: "事件.冒险手记", access: "write", source: "manual" }],
+    };
+    await bindings.DB.prepare("UPDATE project_versions SET variable_usage = ? WHERE id = 'r1'")
+      .bind(JSON.stringify(usage))
+      .run();
+
+    const populatedRes = await request("/submissions/s1");
+    expect(populatedRes.status).toBe(200);
+    await expect(populatedRes.json()).resolves.toMatchObject({
+      version: { id: "r1", variableUsage: usage },
+    });
+  });
 });

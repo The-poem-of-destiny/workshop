@@ -476,11 +476,11 @@ export function inspectVariableUsageFindings(usages, variableUsage, { includeDec
       records.push({
         entry: usage.entry,
         ruleId: "VAR2",
-        severity: "high",
+        severity: "warn",
         title: "存在无法确认路径的动态变量写入",
         index: usage.index,
         detail: `${usage.apiName || "变量写入"} 使用了运行时动态变量名，自动检查无法确认其是否落在已声明的变量范围内。`,
-        suggestion: "建议改用明确字面量或固定前缀路径；若确需动态写入，确认后可提交由人工审核评估。",
+        suggestion: "建议在可行时改用明确字面量或固定前缀路径；该提示不会阻断自动发布。",
       });
       continue;
     }

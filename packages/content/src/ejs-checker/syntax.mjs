@@ -1,5 +1,5 @@
 import { Parser, tokenizer } from "acorn";
-import { CHECKER_LIMITS, CheckerLimitError, createParseBudget } from "./limits.mjs";
+import { CheckerLimitError, createParseBudget, SERVER_CHECKER_LIMITS } from "./limits.mjs";
 import { buildEjsUnit, buildRegexUnits, sourceLocation, TemplateSyntaxError } from "./source-units.mjs";
 
 const ACORN_OPTIONS = Object.freeze({ ecmaVersion: "latest", locations: true, ranges: true });
@@ -8,33 +8,33 @@ function internalError(error) {
   if (error instanceof CheckerLimitError || error instanceof RangeError) {
     return {
       kind: "limit",
-      message:
-        error instanceof CheckerLimitError
-          ? error.message
-          : "代码嵌套过深，检查无法完成。请减少嵌套层数或拆分这段代码。",
+      message: error instanceof CheckerLimitError ? error.message : "代码嵌套过深，超出自动检查上限。",
     };
   }
   return { kind: "internal", message: "代码检查暂时无法完成，请稍后重试。", cause: String(error?.message ?? error) };
 }
 
 function parseUnit(unit, budget) {
+  const limits = budget?.limits ?? SERVER_CHECKER_LIMITS;
   const options = { ...ACORN_OPTIONS, sourceType: unit.sourceType };
   unit.ast = null;
   unit.wrapperFunction = null;
   unit.tokens = [];
   try {
-    if (unit.code.length > CHECKER_LIMITS.javaScriptCharacters)
-      throw new CheckerLimitError("单段脚本超过 20 万个字符，无法完成检查。请把这段脚本拆成较小的部分。");
-    if (++budget.units > CHECKER_LIMITS.codeUnits)
-      throw new CheckerLimitError("一次检查最多处理 500 段脚本。请减少本次提交的脚本数量。");
+    if (unit.code.length > limits.javaScriptCharacters)
+      throw new CheckerLimitError(`单段脚本超过 ${limits.javaScriptCharacters} 个字符，超出自动检查上限。`);
+    if (++budget.units > limits.codeUnits)
+      throw new CheckerLimitError(`一次检查最多处理 ${limits.codeUnits} 段脚本，超出自动检查上限。`);
     if (unit.syntaxError) {
       unit.mappedError = unit.syntaxError;
       return unit.mappedError;
     }
     let nodes = 0;
     const countNode = () => {
-      if (++nodes > CHECKER_LIMITS.astNodesPerUnit || ++budget.nodes > CHECKER_LIMITS.astNodes) {
-        throw new CheckerLimitError("脚本包含过多代码步骤，无法完成检查。请减少本次提交的脚本，或简化这段代码。");
+      if (++nodes > limits.astNodesPerUnit || ++budget.nodes > limits.astNodes) {
+        throw new CheckerLimitError(
+          `脚本包含过多代码步骤（单段上限 ${limits.astNodesPerUnit} / 总上限 ${limits.astNodes}），超出自动检查上限。`,
+        );
       }
     };
     const BoundedParser = Parser.extend(
@@ -55,7 +55,7 @@ function parseUnit(unit, budget) {
     return null;
   } catch (error) {
     if (error instanceof SyntaxError && error.message.startsWith("Not enough stack space to parse input")) {
-      return internalError(new CheckerLimitError("代码嵌套过深，检查无法完成。请减少嵌套层数或拆分这段代码。"));
+      return internalError(new CheckerLimitError("代码嵌套过深，超出自动检查上限。"));
     }
     if (!(error instanceof SyntaxError) || !Number.isInteger(error.pos)) return internalError(error);
     const mapped = unit.sourceMap.location(error.pos);

@@ -1,6 +1,6 @@
 import { parseFragment } from "parse5";
 import { CHECKER_VERSION } from "./index.mjs";
-import { CHECKER_LIMITS, createParseBudget } from "./limits.mjs";
+import { createParseBudget, SERVER_CHECKER_LIMITS } from "./limits.mjs";
 import { CHECK_POLICY_VERSION, trustedAssetHosts } from "./policy-config.mjs";
 import { certificationStatus, gateStatus, parseCodeCheckInput } from "./report.mjs";
 import { parseEjs, parseRegex } from "./syntax.mjs";
@@ -72,7 +72,8 @@ function unitMeaning(unit) {
 }
 
 function htmlMeaning(source, budget) {
-  if (budget.nodes >= CHECKER_LIMITS.astNodes || budget.units >= CHECKER_LIMITS.codeUnits) {
+  const limits = budget?.limits ?? SERVER_CHECKER_LIMITS;
+  if (budget.nodes >= limits.astNodes || budget.units >= limits.codeUnits) {
     return { unparsed: source };
   }
   const parsed = parseRegex(source, budget);
@@ -132,7 +133,8 @@ function htmlMeaning(source, budget) {
 
 function entryMeaning(entry, budget) {
   const source = String(entry.rawContent ?? entry.content ?? "");
-  if (budget.nodes >= CHECKER_LIMITS.astNodes || budget.units >= CHECKER_LIMITS.codeUnits) {
+  const limits = budget?.limits ?? SERVER_CHECKER_LIMITS;
+  if (budget.nodes >= limits.astNodes || budget.units >= limits.codeUnits) {
     return { unparsed: source };
   }
   if (entry.sourceType !== "worldbook" || !entry.hasEjs) return htmlMeaning(source, budget);
@@ -161,12 +163,9 @@ function reviewerRisk(finding) {
 }
 function normalizedEvidence(evidence, budget) {
   if (!evidence) return null;
+  const limits = budget?.limits ?? SERVER_CHECKER_LIMITS;
   const result = { ...evidence };
-  if (
-    typeof result.expression === "string" &&
-    budget.nodes < CHECKER_LIMITS.astNodes &&
-    budget.units < CHECKER_LIMITS.codeUnits
-  ) {
+  if (typeof result.expression === "string" && budget.nodes < limits.astNodes && budget.units < limits.codeUnits) {
     const parsed = parseEjs("<% " + result.expression + " %>", { budget });
     if (!parsed.errors.length && !parsed.internalErrors.length) result.expression = parsed.units.map(unitMeaning);
   }
@@ -174,8 +173,9 @@ function normalizedEvidence(evidence, budget) {
 }
 
 /** Only hashes and short finding summaries are persisted, never the uploaded source. */
-export async function buildAuditSnapshot(inputs, report) {
-  const budget = createParseBudget();
+export async function buildAuditSnapshot(inputs, report, options = {}) {
+  const limits = options?.limits ?? SERVER_CHECKER_LIMITS;
+  const budget = createParseBudget(limits);
   const checkerVersion = {
     engine: report.engine ?? CHECKER_VERSION.engine,
     parserCompatibility: report.parserCompatibility ?? CHECKER_VERSION.parserCompatibility,
@@ -198,7 +198,7 @@ export async function buildAuditSnapshot(inputs, report) {
   );
   const books = inputs.map((input, index) => parseCodeCheckInput(input, index));
   const entries = books.flatMap((book) => book.entries);
-  const withinEntryLimit = entries.length <= CHECKER_LIMITS.entries;
+  const withinEntryLimit = entries.length <= limits.entries;
   const entryMeanings = new Map(
     entries.map((entry) => [
       entry.id,

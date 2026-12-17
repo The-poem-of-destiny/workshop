@@ -97,10 +97,14 @@ export function useReviewDecision({
       : decision === "approve" && manualApproval
         ? trimmedReason.length < 8
         : false);
-  function openDecision(kind: "approve" | "reject"): void {
+  function openDecision(kind: "approve" | "reject", prefillReason?: string): void {
     if (!canDecide) return;
     const retry = retryDecision.current;
-    setReason(retry?.kind === kind && retry.versionId === detail.version.id ? retry.reason : "");
+    if (prefillReason !== undefined) {
+      setReason(prefillReason);
+    } else {
+      setReason(retry?.kind === kind && retry.versionId === detail.version.id ? retry.reason : "");
+    }
     retryDecision.current = null;
     setDecision(kind);
   }

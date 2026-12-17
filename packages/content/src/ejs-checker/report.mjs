@@ -211,7 +211,10 @@ function findingVisibility(ruleId) {
     ruleId === "FILE" ||
     ruleId === "JS-PARSE" ||
     ruleId === "CHECKER-INTERNAL" ||
-    ruleId === "CHECKER-LIMIT"
+    ruleId === "CHECKER-LIMIT" ||
+    ruleId === "VAR1" ||
+    ruleId === "VAR2" ||
+    ruleId === "VAR3"
   )
     return "uploader_detailed";
   if (["M1", "M2", "M5"].includes(ruleId)) return "uploader_generic";
@@ -226,7 +229,7 @@ function finding(ruleId, severity, title, entry, index, detail, suggestion, extr
     title,
     detail,
     suggestion,
-    visibility: findingVisibility(ruleId),
+    visibility: extra.visibility ?? findingVisibility(ruleId),
     entryId: entry ? entry.id : extra.entryId || "",
     book: entry ? entry.fileName : extra.book || "",
     entry: extra.entry ?? (entry ? entry.name : ""),
@@ -285,7 +288,7 @@ function compareFindings(a, b) {
     a.ruleId.localeCompare(b.ruleId, "en")
   );
 }
-const GATE_REJECT_RULES = new Set(["FILE", "CHECKER-LIMIT", "CHECKER-INTERNAL", "VAR1", "VAR2", "VAR3"]);
+const GATE_REJECT_RULES = new Set(["FILE", "CHECKER-LIMIT", "CHECKER-INTERNAL", "VAR1", "VAR3"]);
 function isGateRejectFinding(f) {
   return f.severity === "high" && (/^L[1-7]$/.test(f.ruleId) || GATE_REJECT_RULES.has(f.ruleId));
 }
@@ -299,6 +302,23 @@ function auditStatus(findings) {
 function certificationStatus(findings) {
   if (findings.some((f) => f.severity === "high")) return "fail";
   if (findings.some((f) => f.severity === "warn")) return "review";
+  return "pass";
+}
+export function routeGate(report) {
+  if (report.gate === "reject") return "block";
+  if (
+    report.findings.some(
+      (f) =>
+        /^M[1-4]$/.test(f.ruleId) ||
+        f.ruleId === "FILE" ||
+        f.ruleId === "CHECKER-LIMIT" ||
+        f.ruleId === "CHECKER-INTERNAL",
+    )
+  ) {
+    return "block";
+  }
+  if (report.certification === "fail" || report.certification === "review") return "warn";
+  if (report.audit === "yellow") return "warn";
   return "pass";
 }
 

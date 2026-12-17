@@ -5,7 +5,7 @@ import type {
   ProjectType,
 } from "@workshop/contracts";
 import { parseJson } from "./admin-directory.js";
-import { parseIncludedTypes } from "./authoring-model.js";
+import { parseIncludedTypes, parseVariableUsage } from "./authoring-model.js";
 import { readFrozenReviewReport } from "./content-reviews.js";
 
 interface SubmissionRow {
@@ -56,6 +56,7 @@ interface DetailSubmissionRow extends SubmissionTargetRow {
   version_project_type: ProjectType;
   version_included_types: string;
   version_tags: string;
+  version_variable_usage: string | null;
   version_manifest_hash: string | null;
   version_created_at: string;
   client_gate: string | null;
@@ -220,6 +221,7 @@ export async function getAdminSubmission(db: D1Database, r2: R2Bucket, id: strin
            r.version_no, r.title AS version_title, r.summary AS version_summary, r.changelog AS version_changelog, r.description AS version_description,
            r.project_type AS version_project_type,
            r.included_types AS version_included_types, r.tags AS version_tags,
+           r.variable_usage AS version_variable_usage,
            r.manifest_hash AS version_manifest_hash,
            r.created_at AS version_created_at
     FROM submissions s
@@ -273,6 +275,7 @@ export async function getAdminSubmission(db: D1Database, r2: R2Bucket, id: strin
       projectType: row.version_project_type,
       includedTypes: parseIncludedTypes(row.version_included_types),
       searchTags: parseJson(row.version_tags),
+      variableUsage: parseVariableUsage(row.version_variable_usage),
       manifestHash: row.version_manifest_hash,
       createdAt: row.version_created_at,
     },

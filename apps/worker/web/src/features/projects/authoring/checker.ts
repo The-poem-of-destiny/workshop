@@ -4,6 +4,8 @@ import {
   type CheckerFinding,
   type CheckerReport,
   type CheckerVariableUsage,
+  LOCAL_CHECKER_LIMITS,
+  routeGate,
 } from "@workshop/content";
 import type { RegexAsset, StartAsset, WorldbookAsset } from "./preview";
 
@@ -85,15 +87,11 @@ export function runLocalCheck(
   const report = analyzeLocalProjectCode(files, {
     variableUsage: variableUsage ?? null,
     enforceVariableUsage: true,
+    limits: LOCAL_CHECKER_LIMITS,
   });
   const counts: Record<FindingSeverity, number> = { high: 0, warn: 0, hint: 0, info: 0 };
   for (const finding of report.findings) counts[finding.severity] += 1;
-  const gate: LocalGate =
-    report.gate === "reject"
-      ? "block"
-      : report.certification === "fail" || report.certification === "review" || report.audit === "yellow"
-        ? "warn"
-        : "pass";
+  const gate: LocalGate = routeGate(report);
   return {
     files,
     report,

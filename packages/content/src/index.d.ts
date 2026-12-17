@@ -44,10 +44,22 @@ export interface ExtractedVariableUsageSummary {
   dynamicWriteCount: number;
 }
 
+export interface CheckerLimits {
+  readonly entries: number;
+  readonly codeUnits: number;
+  readonly javaScriptCharacters: number;
+  readonly astNodesPerUnit: number;
+  readonly astNodes: number;
+  readonly browserTimeoutMs: number;
+}
+
+export type RouteGate = "pass" | "warn" | "block";
+
 export interface AnalyzeCodeOptions {
   variableUsage?: CheckerVariableUsage | null;
   enforceVariableUsage?: boolean;
   includeDeclarationActions?: boolean;
+  limits?: CheckerLimits;
 }
 
 export interface CheckerReport {
@@ -139,7 +151,11 @@ export interface CollectProjectExternalLinksInput {
   worldbookEntries?: readonly Record<string, unknown>[];
   regexEntries?: readonly Record<string, unknown>[];
   startEntries?: readonly Record<string, unknown>[];
+  limits?: CheckerLimits;
 }
+
+export const SERVER_CHECKER_LIMITS: CheckerLimits;
+export const LOCAL_CHECKER_LIMITS: CheckerLimits;
 
 export const CHECKER_VERSION: {
   engine: string;
@@ -149,6 +165,7 @@ export const CHECKER_VERSION: {
 
 export function analyzeProjectCodeV2(files: CheckerFile[], options?: AnalyzeCodeOptions): CheckerReport;
 export function analyzeLocalProjectCode(files: CheckerFile[], options?: AnalyzeCodeOptions): CheckerReport;
+export function routeGate(report: CheckerReport): RouteGate;
 export function toUploaderCodeCheck(report: CheckerReport): {
   standard: string;
   engine: string;
