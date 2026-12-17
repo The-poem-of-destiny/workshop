@@ -279,11 +279,15 @@ export function ReviewWorkbench({
             select={select}
             detail={detail}
             checking={checking}
+            busy={busy}
             routeGate={routeGate}
             report={report}
             diff={diff}
             downloadKind={downloadKind}
             download={download}
+            openDecision={openDecision}
+            onError={onError}
+            onNotice={onNotice}
           />
         </ReviewTaskDialog>
       </div>

@@ -13,6 +13,7 @@ export interface SourceEntry {
 export interface SourceFile {
   kind: "worldbook" | "regex" | "start";
   entries: SourceEntry[];
+  rawText: string;
   error: string | null;
 }
 
@@ -176,11 +177,11 @@ function startEntries(json: unknown): SourceEntry[] {
 }
 
 /** Mirrors the checker's extraction so entry keys line up with report entryIds. */
-function parseSourceFile(kind: "worldbook" | "regex" | "start", json: unknown): SourceFile {
+function parseSourceFile(kind: "worldbook" | "regex" | "start", json: unknown, rawText: string): SourceFile {
   const entries =
     kind === "worldbook" ? worldbookEntries(json) : kind === "regex" ? regexEntries(json) : startEntries(json);
-  if (!entries.length) return { kind, entries, error: "文件中没有可读取的条目。" };
-  return { kind, entries, error: null };
+  if (!entries.length) return { kind, entries, rawText, error: "文件中没有可读取的条目。" };
+  return { kind, entries, rawText, error: null };
 }
 
 const sourceCache = new Map<string, Promise<SourceFile>>();
@@ -199,13 +200,13 @@ export function loadSubmissionSource(submissionId: string, kind: "worldbook" | "
       if (sessionGeneration !== getSessionGeneration() || sourceCache.get(key) !== request) {
         throw new Error("审核会话或任务已变化，请重新加载。");
       }
-      const file = parseSourceFile(kind, JSON.parse(text) as unknown);
+      const file = parseSourceFile(kind, JSON.parse(text) as unknown, text);
       if (file.error) sourceCache.delete(key);
       return file;
     })
     .catch((value: unknown) => {
       if (sourceCache.get(key) === request) sourceCache.delete(key);
-      return { kind, entries: [], error: formatUserError(value) } satisfies SourceFile;
+      return { kind, entries: [], rawText: "", error: formatUserError(value) } satisfies SourceFile;
     });
   sourceCache.set(key, request);
   return request;

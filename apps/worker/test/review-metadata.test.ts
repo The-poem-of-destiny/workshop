@@ -71,6 +71,7 @@ describe("review metadata evidence", () => {
         projectType: "角色",
         includedTypes: ["世界与事件", "玩法机制"],
         searchTags: ["人类", "温柔", "合集"],
+        variableUsage: null,
         manifestHash: null,
         createdAt: "now",
       },

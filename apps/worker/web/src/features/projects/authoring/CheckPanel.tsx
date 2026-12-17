@@ -291,7 +291,7 @@ export function CheckPanel({
                           {finding.suggestion}
                         </p>
                       ) : null}
-                      {finding.ruleId === "VAR1" || finding.ruleId === "VAR2" || finding.ruleId === "VAR3" ? (
+                      {finding.ruleId === "VAR1" || finding.ruleId === "VAR3" ? (
                         <Button type="button" size="sm" className="mt-1 justify-self-start" onClick={onOpenVariables}>
                           到变量使用声明处理
                         </Button>

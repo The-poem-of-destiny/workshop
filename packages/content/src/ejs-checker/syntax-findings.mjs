@@ -19,11 +19,11 @@ export function syntaxFindings(entry, parsed) {
       ruleId: error.kind === "limit" ? "CHECKER-LIMIT" : "CHECKER-INTERNAL",
       severity: "high",
       index: 0,
-      title: error.kind === "limit" ? "内容超过本次检查的处理上限" : "代码检查暂时无法完成",
+      title: error.kind === "limit" ? "内容体量超出自动检查上限" : "代码检查暂时无法完成",
       detail: error.kind === "limit" ? error.message : "检查服务未能完成本次检查，这不代表您的代码有语法错误。",
       suggestion:
         error.kind === "limit"
-          ? "请按提示减少本次提交的内容，或拆分过大的脚本；重复提交相同内容仍无法通过。"
+          ? "这不代表内容违规。你仍可直接提交，系统将交由远程或人工审核复核。"
           : "请联系管理员，并附上当前页面截图。",
     })),
   ];

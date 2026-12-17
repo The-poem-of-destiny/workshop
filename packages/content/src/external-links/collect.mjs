@@ -4,7 +4,7 @@
 // records produced here, so they cannot drift into deciding independently which
 // fields to look at or how to classify a link.
 
-import { CHECKER_LIMITS, createParseBudget } from "../ejs-checker/limits.mjs";
+import { createParseBudget, LOCAL_CHECKER_LIMITS } from "../ejs-checker/limits.mjs";
 import { collectEntryExternalLinkTargets } from "../ejs-checker/links.mjs";
 import { inspectCharInfoManagedV2Block } from "../ejs-checker/policy-config.mjs";
 import { parseEjs, parseRegex, parseWorldbookHtml } from "../ejs-checker/syntax.mjs";
@@ -71,6 +71,7 @@ export function collectProjectExternalLinks({
   worldbookEntries = [],
   regexEntries = [],
   startEntries = [],
+  limits = LOCAL_CHECKER_LIMITS,
 } = {}) {
   const records = [];
   const recordByUrl = new Map();
@@ -180,14 +181,14 @@ export function collectProjectExternalLinks({
     }
   }
 
-  const budget = createParseBudget();
+  const budget = createParseBudget(limits);
   const addEntry = (item, sourceType) => {
     const content = extractLinkEntryContent(item, sourceType);
     const source =
       sourceType === "regex" ? LINK_SOURCE.REGEX : sourceType === "start" ? LINK_SOURCE.START : LINK_SOURCE.WORLDBOOK;
     // Browser-only analysis: large HTML/CSS should get normal media evidence.
     // Exhausting an executable parse budget still grants no media proof.
-    if (budget.nodes >= CHECKER_LIMITS.astNodes || budget.units >= CHECKER_LIMITS.codeUnits) {
+    if (budget.nodes >= limits.astNodes || budget.units >= limits.codeUnits) {
       addTextLinks(content, source, LINK_USAGE.UNKNOWN);
       return;
     }

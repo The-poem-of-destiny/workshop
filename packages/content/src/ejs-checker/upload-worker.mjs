@@ -10,7 +10,7 @@ import {
   externalLinksNeedingReview,
   groupExternalLinksByHostname,
 } from "../external-links/collect.mjs";
-import { analyzeProjectCodeV2 } from "./index.mjs";
+import { analyzeProjectCodeV2, LOCAL_CHECKER_LIMITS } from "./index.mjs";
 import { formatUploaderCodeCheckError, toUploaderCodeCheck } from "./report.mjs";
 
 self.onmessage = async ({ data }) => {
@@ -33,6 +33,7 @@ self.onmessage = async ({ data }) => {
     const report = analyzeProjectCodeV2([{ fileName: file.name, type: kind, text }], {
       variableUsage,
       enforceVariableUsage,
+      limits: LOCAL_CHECKER_LIMITS,
     });
     self.postMessage({
       success: report.gate === "accept",
