@@ -16,6 +16,7 @@ function handleStorageEvent(event: StorageEvent): void {
     return;
   }
   if (event.key !== TOKEN_KEY && event.key !== null) return;
+  removeLegacySessionToken();
   notifySessionChange();
 }
 
@@ -61,7 +62,10 @@ function removeLegacySessionToken(): void {
 function token(): string | null {
   try {
     const current = localStorage.getItem(TOKEN_KEY);
-    if (current) return current;
+    if (current) {
+      removeLegacySessionToken();
+      return current;
+    }
   } catch {
     return null;
   }

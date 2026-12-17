@@ -401,6 +401,46 @@ describe("web session persistence", () => {
       unsubscribe();
     }
   });
+
+  it("clears obsolete legacy sessionStorage tokens on shared read and cross-tab logout without resurrecting them", () => {
+    const local = createMemoryStorage({ cw_session_token: "shared-token" });
+    const legacy = createMemoryStorage({ cw_session_token: "tab-b-legacy-token" });
+    let onStorage: ((event: Partial<StorageEvent>) => void) | undefined;
+    vi.stubGlobal("localStorage", local.storage);
+    vi.stubGlobal("sessionStorage", legacy.storage);
+    vi.stubGlobal("window", {
+      addEventListener: (name: string, listener: (event: Partial<StorageEvent>) => void) => {
+        if (name === "storage") onStorage = listener;
+      },
+      removeEventListener: vi.fn(),
+    });
+
+    // Adopting a shared localStorage token clears any obsolete legacy sessionStorage token in this tab.
+    expect(api.hasSession("shared-token")).toBe(true);
+    expect(legacy.values.has("cw_session_token")).toBe(false);
+
+    // Even if this tab still holds a legacy sessionStorage token when another tab logs out,
+    // the storage event clears legacy storage before listeners inspect api.hasSession().
+    local.values.delete("cw_session_token");
+    legacy.values.set("cw_session_token", "tab-b-legacy-token");
+    let sawSessionInListener: boolean | null = null;
+    const unsubscribe = subscribeSessionChange(() => {
+      sawSessionInListener = api.hasSession();
+    });
+    try {
+      onStorage?.({
+        key: "cw_session_token",
+        newValue: null,
+        storageArea: local.storage as unknown as Storage,
+      });
+      expect(sawSessionInListener).toBe(false);
+      expect(api.hasSession()).toBe(false);
+      expect(local.values.has("cw_session_token")).toBe(false);
+      expect(legacy.values.has("cw_session_token")).toBe(false);
+    } finally {
+      unsubscribe();
+    }
+  });
 });
 
 describe("mergeInstallationScan", () => {
