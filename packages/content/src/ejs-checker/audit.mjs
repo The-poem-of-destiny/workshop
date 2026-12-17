@@ -32,7 +32,7 @@ function buildReviewPolicyVersion(checkerVersion) {
     parserCompatibility: checkerVersion.parserCompatibility,
     standard: "PW-CODE-CHECK-v1",
     rules:
-      "EJS:L1-L7; COMMON:M1-M5,U2-U5; API:API1-API2; HINTS:AH1-AH4; EJS-PARSE,JS-PARSE,CHECKER-INTERNAL,CHECKER-LIMIT",
+      "EJS:L1-L7; COMMON:M1-M5,U2-U5; API:API1-API2; VAR:VAR1-VAR4; HINTS:AH1-AH4; EJS-PARSE,JS-PARSE,CHECKER-INTERNAL,CHECKER-LIMIT",
     trustedAssetHosts,
   });
 }
@@ -158,7 +158,7 @@ function reviewerRisk(finding) {
     finding.severity === "high" ||
     (finding.visibility === "reviewer_only" &&
       ["warn", "hint"].includes(finding.severity) &&
-      /^(?:M[34]|U[2-5]|AH[1-4])$/.test(finding.ruleId))
+      /^(?:M[34]|U[2-5]|API[12]|VAR4|AH[1-4])$/.test(finding.ruleId))
   );
 }
 function normalizedEvidence(evidence, budget) {

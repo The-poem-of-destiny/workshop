@@ -2,21 +2,43 @@ import { decodeHTML, decodeHTMLAttribute } from "entities";
 import { parseFragment } from "parse5";
 import { tokenizeEjs } from "./vendor/ejs-tokenizer.mjs";
 
-export function sourceLocation(source, index) {
-  index = Math.max(0, Math.min(source.length, index));
-  let line = 1;
-  let lineStart = 0;
-  for (let i = 0; i < index; i++) {
-    if (source[i] === "\r") {
-      if (source[i + 1] === "\n" && i + 1 < index) i++;
-      line++;
-      lineStart = i + 1;
-    } else if (source[i] === "\n" || source[i] === "\u2028" || source[i] === "\u2029") {
-      line++;
-      lineStart = i + 1;
+const MAX_LINE_STARTS_CACHE = 64;
+const lineStartsCache = new Map();
+
+function getLineStarts(source) {
+  let starts = lineStartsCache.get(source);
+  if (starts) return starts;
+  starts = [0];
+  for (let i = 0; i < source.length; i++) {
+    const code = source.charCodeAt(i);
+    if (code === 13) {
+      if (source.charCodeAt(i + 1) === 10) i++;
+      starts.push(i + 1);
+    } else if (code === 10 || code === 0x2028 || code === 0x2029) {
+      starts.push(i + 1);
     }
   }
-  return { index, line, column: index - lineStart + 1 };
+  if (lineStartsCache.size >= MAX_LINE_STARTS_CACHE) {
+    lineStartsCache.delete(lineStartsCache.keys().next().value);
+  }
+  lineStartsCache.set(source, starts);
+  return starts;
+}
+
+export function sourceLocation(source, index) {
+  index = Math.max(0, Math.min(source.length, index));
+  const starts = getLineStarts(source);
+  let low = 0;
+  let high = starts.length - 1;
+  while (low < high) {
+    const mid = (low + high + 1) >>> 1;
+    if (starts[mid] <= index) low = mid;
+    else high = mid - 1;
+  }
+  if (index > 0 && source.charCodeAt(index - 1) === 13 && source.charCodeAt(index) === 10) {
+    return { index, line: low + 2, column: 1 };
+  }
+  return { index, line: low + 1, column: index - starts[low] + 1 };
 }
 
 // A compact segment map avoids an array entry for every character of a book.
@@ -394,6 +416,7 @@ function attributeUnit(rawContent, attribute, kind) {
 }
 
 export function buildRegexUnits(rawContent, depth = 0) {
+  if (!rawContent.includes("<")) return [];
   const units = [];
   // parse5 parses text into an inert HTML tree; no DOM is created, mounted or
   // executed. Its WHATWG tokenizer handles raw-text and script escape states.

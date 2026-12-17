@@ -86,7 +86,7 @@ test("enforces VAR1 on undeclared EJS writes, respects segment prefixes, and ign
 });
 
 test("flags dynamic write keys (VAR2 as warn), root stat_data overwrites (VAR3), and wide-scope declarations (VAR4)", () => {
-  const dynamicFile = worldbookFile(`<% { const k = 'x'; setvar(k, 1); } %>`);
+  const dynamicFile = worldbookFile(`<% { let k = getvar('src'); setvar(k, 1); } %>`);
   const dynamicReport = analyzeProjectCodeV2([dynamicFile], {
     variableUsage: { schemaVersion: 1, entries: [] },
     enforceVariableUsage: true,
@@ -97,6 +97,24 @@ test("flags dynamic write keys (VAR2 as warn), root stat_data overwrites (VAR3),
   assert.ok(var2);
   assert.equal(var2.severity, "warn");
   assert.equal(var2.visibility, "uploader_detailed");
+
+  const staticConstFile = worldbookFile(`<% { const K = "my_var"; setvar(K, 1); } %>`);
+  const staticConstExtracted = analyzeProjectCodeV2([staticConstFile], {
+    variableUsage: {
+      schemaVersion: 1,
+      entries: [{ scope: "chat", path: "my_var", access: "write", source: "manual" }],
+    },
+    enforceVariableUsage: true,
+  });
+  assert.equal(staticConstExtracted.gate, "accept");
+  assert.equal(
+    staticConstExtracted.findings.some((f) => f.ruleId === "VAR2"),
+    false,
+  );
+  assert.deepEqual(
+    staticConstExtracted.extractedVariables.entries.map((item) => `${item.scope}:${item.path}:${item.access}`),
+    ["chat:my_var:write"],
+  );
 
   const rootWriteFile = worldbookFile(`<% setMessageVar('stat_data', {}); %>`);
   const blockedRoot = analyzeProjectCodeV2([rootWriteFile], {

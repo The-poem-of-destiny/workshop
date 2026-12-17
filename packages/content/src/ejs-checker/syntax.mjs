@@ -2,7 +2,22 @@ import { Parser, tokenizer } from "acorn";
 import { CheckerLimitError, createParseBudget, SERVER_CHECKER_LIMITS } from "./limits.mjs";
 import { buildEjsUnit, buildRegexUnits, sourceLocation, TemplateSyntaxError } from "./source-units.mjs";
 
-const ACORN_OPTIONS = Object.freeze({ ecmaVersion: "latest", locations: true, ranges: true });
+const ACORN_OPTIONS = Object.freeze({ ecmaVersion: "latest" });
+
+let activeCountNode = null;
+const BoundedParser = Parser.extend(
+  (Base) =>
+    class extends Base {
+      finishNode(...args) {
+        if (activeCountNode) activeCountNode();
+        return super.finishNode(...args);
+      }
+      finishNodeAt(...args) {
+        if (activeCountNode) activeCountNode();
+        return super.finishNodeAt(...args);
+      }
+    },
+);
 
 function internalError(error) {
   if (error instanceof CheckerLimitError || error instanceof RangeError) {
@@ -37,20 +52,12 @@ function parseUnit(unit, budget) {
         );
       }
     };
-    const BoundedParser = Parser.extend(
-      (Base) =>
-        class extends Base {
-          finishNode(...args) {
-            countNode();
-            return super.finishNode(...args);
-          }
-          finishNodeAt(...args) {
-            countNode();
-            return super.finishNodeAt(...args);
-          }
-        },
-    );
-    unit.ast = BoundedParser.parse(unit.code, { ...options, onToken: unit.tokens });
+    try {
+      activeCountNode = countNode;
+      unit.ast = BoundedParser.parse(unit.code, options);
+    } finally {
+      activeCountNode = null;
+    }
     if (unit.wrapped) unit.wrapperFunction = unit.ast.body[0].expression;
     return null;
   } catch (error) {
@@ -71,10 +78,11 @@ function parseUnit(unit, budget) {
     unit.tokens = [];
     try {
       const stream = tokenizer(unit.code, options);
+      const maxTokens = limits.astNodes;
       for (;;) {
         const token = stream.getToken();
         unit.tokens.push(token);
-        if (token.type.label === "eof") break;
+        if (token.type.label === "eof" || unit.tokens.length >= maxTokens) break;
       }
     } catch (tokenError) {
       if (!(tokenError instanceof SyntaxError)) return internalError(tokenError);
@@ -123,12 +131,20 @@ export function parseRegex(rawContent, budget) {
 export function parseWorldbookHtml(entry, parsed, budget) {
   const ranges = parsed.units.find((unit) => unit.kind === "ejs")?.templateRanges;
   if (!ranges) return { units: [], errors: [], internalErrors: [], dynamicHtmlUnits: [] };
-  const chars = entry.content.split("");
+  const source = entry.content;
+  const parts = [];
+  let cursor = 0;
   for (const range of ranges) {
-    for (let i = range.start; i < range.end; i++) if (chars[i] !== "\n" && chars[i] !== "\r") chars[i] = " ";
-    if (range.mode === "=" || range.mode === "-") chars[range.start] = "0";
+    if (range.start > cursor) parts.push(source.slice(cursor, range.start));
+    let masked = source.slice(range.start, range.end).replace(/[^\r\n]/g, " ");
+    if ((range.mode === "=" || range.mode === "-") && masked.length > 0) masked = "0" + masked.slice(1);
+    parts.push(masked);
+    cursor = range.end;
   }
-  const html = parseRegex(chars.join(""), budget);
+  if (cursor < source.length) parts.push(source.slice(cursor));
+  const maskedHtml = parts.join("");
+  if (!maskedHtml.includes("<")) return { units: [], errors: [], internalErrors: [], dynamicHtmlUnits: [] };
+  const html = parseRegex(maskedHtml, budget);
   const units = [];
   const errors = [];
   const dynamicHtmlUnits = [];

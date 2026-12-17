@@ -105,9 +105,7 @@ export function staticStringValues(node, analysis, scope, visited = new Set(), e
   if (node.type === "Identifier") {
     const binding = resolveBinding(scope, node.name)?.[0];
     if (binding?.kind !== "const") return null;
-    const declaration = analysis.nodes.find(
-      (item) => item.node.type === "VariableDeclarator" && item.node.id === binding.node,
-    );
+    const declaration = analysis.declaratorById.get(binding.node);
     return declaration
       ? staticStringValues(declaration.node.init, analysis, declaration.scope, visited, evidence, depth + 1)
       : null;
@@ -138,9 +136,7 @@ export function networkCapability(node, analysis, scope, visited = new Set()) {
   if (node?.type !== "Identifier" || visited.has(node)) return null;
   visited = new Set(visited).add(node);
   const binding = resolveBinding(scope, node.name)?.[0];
-  const declaration = binding
-    ? analysis.nodes.find((item) => item.node.type === "VariableDeclarator" && item.node.id === binding.node)
-    : null;
+  const declaration = binding ? analysis.declaratorById.get(binding.node) : null;
   return declaration ? networkCapability(declaration.node.init, analysis, declaration.scope, visited) : null;
 }
 function locationObject(node, scope) {
@@ -229,9 +225,7 @@ function isMediaAssignment(target, scope, analysis) {
   if (target.object.type === "Identifier" && /^(?:img|image|video|avatar|poster)$/i.test(target.object.name))
     return true;
   const binding = target.object.type === "Identifier" ? resolveBinding(scope, target.object.name)?.[0] : null;
-  const declaration = binding
-    ? analysis.nodes.find((item) => item.node.type === "VariableDeclarator" && item.node.id === binding.node)
-    : null;
+  const declaration = binding ? analysis.declaratorById.get(binding.node) : null;
   const init = declaration?.node.init;
   return (
     init?.type === "CallExpression" &&
@@ -287,40 +281,49 @@ export function isGeneratedCharInfoMediaNode(node, parentByNode) {
 function staticCollectionValues(node, analysis, scope, visited, evidence, depth = 0) {
   const binding = resolveBinding(scope, node.object.name)?.[0];
   if (binding?.kind !== "const") return null;
-  const declaration = analysis.nodes.find(
-    (item) => item.node.type === "VariableDeclarator" && item.node.id === binding.node,
-  );
+  const declaration = analysis.declaratorById.get(binding.node);
   if (!declaration) return null;
   // A complete literal candidate set stops being proof if the collection is
   // mutated through a method, passed to unknown code, or aliased elsewhere.
-  const parents = new WeakMap(analysis.nodes.map((item) => [item.node, item.parent]));
-  const escaped = analysis.nodes.some((item) => {
-    const reference = item.node,
-      parent = item.parent;
-    if (
-      reference.type !== "Identifier" ||
-      resolveBinding(item.scope, reference.name)?.[0] !== binding ||
-      reference === binding.node
-    )
-      return false;
-    if (parent?.type !== "MemberExpression" || parent.object !== reference) return true;
-    const consumer = parents.get(parent);
-    return (
-      (consumer?.type === "CallExpression" && consumer.callee === parent) ||
-      (consumer?.type === "UnaryExpression" && consumer.operator === "delete")
-    );
-  });
-  if (escaped) return null;
-  const mutated = analysis.nodes.some(
-    (item) =>
-      ["AssignmentExpression", "UpdateExpression"].includes(item.node.type) &&
-      (() => {
-        let target = item.node.left ?? item.node.argument;
-        while (target?.type === "MemberExpression") target = target.object;
-        return target?.type === "Identifier" && resolveBinding(item.scope, target.name)?.[0] === binding;
-      })(),
-  );
-  if (mutated) return null;
+  let staticCache = analysis._collectionStaticCache;
+  if (!staticCache) {
+    staticCache = new WeakMap();
+    analysis._collectionStaticCache = staticCache;
+  }
+  let isImmutable = staticCache.get(binding);
+  if (isImmutable === undefined) {
+    const { parents } = analysis;
+    const escaped = analysis.nodes.some((item) => {
+      const reference = item.node,
+        parent = item.parent;
+      if (
+        reference.type !== "Identifier" ||
+        resolveBinding(item.scope, reference.name)?.[0] !== binding ||
+        reference === binding.node
+      )
+        return false;
+      if (parent?.type !== "MemberExpression" || parent.object !== reference) return true;
+      const consumer = parents.get(parent);
+      return (
+        (consumer?.type === "CallExpression" && consumer.callee === parent) ||
+        (consumer?.type === "UnaryExpression" && consumer.operator === "delete")
+      );
+    });
+    const mutated =
+      !escaped &&
+      analysis.nodes.some(
+        (item) =>
+          ["AssignmentExpression", "UpdateExpression"].includes(item.node.type) &&
+          (() => {
+            let target = item.node.left ?? item.node.argument;
+            while (target?.type === "MemberExpression") target = target.object;
+            return target?.type === "Identifier" && resolveBinding(item.scope, target.name)?.[0] === binding;
+          })(),
+      );
+    isImmutable = !escaped && !mutated;
+    staticCache.set(binding, isImmutable);
+  }
+  if (!isImmutable) return null;
   const init = declaration.node.init,
     name = propertyName(node);
   if (

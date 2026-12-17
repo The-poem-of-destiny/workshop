@@ -56,13 +56,17 @@ function collectCssMedia(css, start, { hints, covered, addTarget }) {
 
 function maskEjsForHtmlLinks(source, parsed, depth) {
   if (depth > 0) return source;
-  const chars = source.split("");
-  for (const range of parsed.units.find((unit) => unit.kind === "ejs")?.templateRanges ?? []) {
-    for (let i = range.start; i < range.end; i++) {
-      if (chars[i] !== "\r" && chars[i] !== "\n") chars[i] = " ";
-    }
+  const ranges = parsed.units.find((unit) => unit.kind === "ejs")?.templateRanges;
+  if (!ranges?.length) return source;
+  const parts = [];
+  let cursor = 0;
+  for (const range of ranges) {
+    if (range.start > cursor) parts.push(source.slice(cursor, range.start));
+    parts.push(source.slice(range.start, range.end).replace(/[^\r\n]/g, " "));
+    cursor = range.end;
   }
-  return chars.join("");
+  if (cursor < source.length) parts.push(source.slice(cursor));
+  return parts.join("");
 }
 
 function collectStyleNodeMedia(node, source, addCssMedia) {
@@ -77,11 +81,14 @@ function collectStyleNodeMedia(node, source, addCssMedia) {
 }
 
 function collectHtmlLinkTargets(source, parsed, context, baseOffset = 0, depth = 0) {
+  if (!source.includes("<")) return;
+  const masked = maskEjsForHtmlLinks(source, parsed, depth);
+  if (!masked.includes("<")) return;
   const addCssMedia = (css, start) => collectCssMedia(css, baseOffset + start, context);
-  const html = parseFragment(maskEjsForHtmlLinks(source, parsed, depth), { sourceCodeLocationInfo: true }),
+  const html = parseFragment(masked, { sourceCodeLocationInfo: true }),
     pending = [...html.childNodes];
-  while (pending.length) {
-    const node = pending.shift();
+  for (let cursor = 0; cursor < pending.length; cursor++) {
+    const node = pending[cursor];
     if (!node.tagName) continue;
     const locations = firstAttributeLocations(source, node.sourceCodeLocation?.startTag);
     for (const attribute of node.attrs ?? []) {
@@ -89,7 +96,9 @@ function collectHtmlLinkTargets(source, parsed, context, baseOffset = 0, depth =
       if (location) collectHtmlAttribute(source, node, attribute, location, context, baseOffset, depth);
     }
     if (node.tagName === "style") collectStyleNodeMedia(node, source, addCssMedia);
-    if (node.tagName !== "template") pending.push(...(node.childNodes ?? []));
+    if (node.tagName !== "template" && node.childNodes?.length) {
+      for (const child of node.childNodes) pending.push(child);
+    }
   }
 }
 
@@ -130,7 +139,25 @@ function collectHtmlAttribute(source, node, attribute, location, context, baseOf
   if (attribute.name === "style") {
     const rawAttribute = source.slice(location.startOffset, location.endOffset);
     const prefix = /^[^=]+=\s*["']?/.exec(rawAttribute)?.[0].length ?? 0;
-    collectCssMedia(rawAttribute.slice(prefix), attrStart + prefix, context);
+    const seenRaw = new Set();
+    collectCssMedia(rawAttribute.slice(prefix), attrStart + prefix, {
+      ...context,
+      addTarget: (value, idx, usage, action, expression) => {
+        seenRaw.add(value);
+        addTarget(value, idx, usage, action, expression);
+      },
+    });
+    if (rawAttribute.includes("&")) {
+      collectCssMedia(attribute.value, attrStart + prefix, {
+        ...context,
+        covered: [],
+        addTarget: (value, _idx, usage, action, expression) => {
+          if (seenRaw.has(value)) return;
+          covered.push({ start: attrStart, end: attrEnd });
+          addTarget(value, attrStart + prefix, usage, action, expression);
+        },
+      });
+    }
     return;
   }
   if (node.tagName === "iframe" && attribute.name === "srcdoc") {
