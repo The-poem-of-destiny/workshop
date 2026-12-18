@@ -105,32 +105,11 @@ export function TurnstileDialog() {
           <DialogTitle>安全验证</DialogTitle>
           <DialogDescription>为防止批量爬取世界书与正则内容，请稍候或完成下方人机验证。</DialogDescription>
         </DialogHeader>
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            gap: "12px",
-            padding: "16px 20px 8px",
-            minHeight: "96px",
-          }}
-        >
+        <div className="flex min-h-24 flex-col items-center gap-3 px-5 pt-4 pb-2">
           <div ref={containerRef} />
-          {error ? (
-            <p
-              style={{
-                margin: 0,
-                color: "var(--danger)",
-                fontSize: "var(--fs-sm)",
-                textAlign: "center",
-                lineHeight: 1.5,
-              }}
-            >
-              {error}
-            </p>
-          ) : null}
+          {error ? <p className="m-0 text-center text-sm leading-normal text-danger">{error}</p> : null}
         </div>
-        <div className="confirm-dialog-actions">
+        <div className="flex justify-end gap-2 border-t border-border px-5 py-3">
           {error ? (
             <Button
               type="button"

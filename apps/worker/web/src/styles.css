@@ -1,15 +1,9 @@
 @import "tailwindcss";
 
-/* Feature sheets. Import order is the cascade order — keep it stable. */
+/* Global foundational sheets: fonts, tokens/reset/host-band, and intro splash animation. */
 @import "./styles/noto-serif-sc.css";
 @import "./styles/base.css";
 @import "./styles/intro.css";
-@import "./styles/shell.css";
-@import "./styles/policy.css";
-@import "./styles/installed.css";
-@import "./styles/controls.css";
-@import "./styles/panels.css";
-@import "./styles/responsive.css";
 
 @theme inline {
   --color-bg: var(--bg);

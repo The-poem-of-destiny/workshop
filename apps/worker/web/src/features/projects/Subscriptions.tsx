@@ -1,3 +1,4 @@
+import { clsx } from "clsx";
 import { Image as ImageIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, formatUserError, type ProjectSummary } from "../../api";
@@ -7,6 +8,20 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "../../components/ui/input";
 import { BatchResults } from "../installed/BatchResults";
 import type { BatchInstallTargetOptions, BatchOperationProgress, BatchOperationSummary } from "../installed/batchQueue";
+import {
+  BATCH_DIALOG_CLASS,
+  BATCH_ITEM_ROW_CLASS,
+  BATCH_LIST_CLASS,
+  BATCH_PROGRESS_BLOCK_CLASS,
+  INSTALL_ACTIONS_CLASS,
+  INSTALL_BODY_CLASS,
+  INSTALL_BOUND_NOTE_CLASS,
+  INSTALL_HEADER_CLASS,
+  INSTALL_LEGEND_CLASS,
+  INSTALL_OPTION_CLASS,
+  INSTALL_SELECT_CLASS,
+  INSTALL_TARGETS_CLASS,
+} from "../installed/InstallDialogSteps";
 import type { HostWorldbooks } from "../installed/Installed";
 import { projectCoverStyle } from "./projectCoverStyle";
 import { projectDate } from "./projectDate";
@@ -108,7 +123,8 @@ function BatchInstallDialog({
       }}
     >
       <DialogContent
-        className="install-dialog batch-dialog mobile-sheet"
+        mobileSheet
+        className={BATCH_DIALOG_CLASS}
         onEscapeKeyDown={(event) => {
           if (batchRunning) event.preventDefault();
         }}
@@ -116,7 +132,7 @@ function BatchInstallDialog({
           if (batchRunning) event.preventDefault();
         }}
       >
-        <DialogHeader className="install-dialog-header">
+        <DialogHeader className={INSTALL_HEADER_CLASS}>
           <DialogTitle>一键批量安装订阅项目</DialogTitle>
           <DialogDescription>
             {batchRunning
@@ -128,12 +144,12 @@ function BatchInstallDialog({
                   : "选择要安装的项目与目标世界书，系统将按顺序自动装入酒馆。"}
           </DialogDescription>
         </DialogHeader>
-        <div className="install-dialog-body">
+        <div className={INSTALL_BODY_CLASS}>
           {!batchRunning && !batchSummary ? (
             <>
-              <fieldset className="install-targets">
-                <legend>目标世界书（用于包含世界书条目的项目）</legend>
-                <label className="install-option">
+              <fieldset className={INSTALL_TARGETS_CLASS}>
+                <legend className={INSTALL_LEGEND_CLASS}>目标世界书（用于包含世界书条目的项目）</legend>
+                <label className={INSTALL_OPTION_CLASS}>
                   <input
                     type="checkbox"
                     checked={createWorldbook}
@@ -150,6 +166,7 @@ function BatchInstallDialog({
                   />
                 ) : (
                   <select
+                    className={INSTALL_SELECT_CLASS}
                     aria-label="目标世界书"
                     value={targetWorldbook}
                     onChange={(event) => onTargetWorldbookChange(event.target.value)}
@@ -175,7 +192,12 @@ function BatchInstallDialog({
                     ) : null}
                   </select>
                 )}
-                <label className={`install-option${!characterName || isTargetAlreadyBound ? " is-disabled" : ""}`}>
+                <label
+                  className={clsx(
+                    INSTALL_OPTION_CLASS,
+                    (!characterName || isTargetAlreadyBound) && "text-dim opacity-78",
+                  )}
+                >
                   <input
                     type="checkbox"
                     checked={effectiveBind}
@@ -188,15 +210,17 @@ function BatchInstallDialog({
                   </span>
                 </label>
                 {isTargetAlreadyBound ? (
-                  <p className="install-bound-note">该世界书已绑定到当前角色卡「{characterName}」，无需重复绑定。</p>
+                  <p className={INSTALL_BOUND_NOTE_CLASS}>
+                    该世界书已绑定到当前角色卡「{characterName}」，无需重复绑定。
+                  </p>
                 ) : null}
               </fieldset>
 
-              <div className="batch-select-header">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-compact">
                 <strong>
                   选择项目（已选 {selectedCount} / {subscribedItems.length}）
                 </strong>
-                <div className="batch-select-actions">
+                <div className="flex gap-1.5">
                   <Button type="button" size="sm" variant="secondary" onClick={onSelectAll}>
                     全选（{subscribedItems.length}）
                   </Button>
@@ -205,18 +229,18 @@ function BatchInstallDialog({
                   </Button>
                 </div>
               </div>
-              <ul className="batch-item-list">
+              <ul className={BATCH_LIST_CLASS}>
                 {subscribedItems.map((project) => (
-                  <li key={project.id} className="batch-item-row">
-                    <label className="batch-item-check">
+                  <li key={project.id} className={BATCH_ITEM_ROW_CLASS}>
+                    <label className="inline-flex min-w-0 cursor-pointer items-center gap-2 [&_input]:accent-[var(--accent)]">
                       <input
                         type="checkbox"
                         checked={selectedIds.has(project.id)}
                         onChange={() => onToggleSelection(project.id)}
                       />
-                      <span className="batch-item-title">{project.title}</span>
+                      <span className="font-medium text-ink [overflow-wrap:anywhere]">{project.title}</span>
                     </label>
-                    <span className="batch-item-meta">
+                    <span className="text-xs text-dim">
                       {project.author.name}
                       {project.includedTypes.length ? ` · ${project.includedTypes.join("、")}` : ""}
                     </span>
@@ -226,18 +250,21 @@ function BatchInstallDialog({
             </>
           ) : null}
           {batchRunning && batchProgress ? (
-            <div className="batch-progress-block" role="status" aria-live="polite">
-              <p className="batch-progress-text">
+            <div className={BATCH_PROGRESS_BLOCK_CLASS} role="status" aria-live="polite">
+              <p className="m-0 text-compact font-medium text-ink">
                 正在安装 {batchProgress.current}/{batchProgress.total}：{batchProgress.currentTitle}
               </p>
-              <div className="batch-progress-bar" aria-hidden="true">
-                <div className="batch-progress-fill" style={{ width: `${pct}%` }} />
+              <div className="h-2 w-full overflow-hidden rounded-full bg-white/8" aria-hidden="true">
+                <div
+                  className="h-full rounded-full bg-accent transition-[width] duration-200 motion-reduce:transition-none"
+                  style={{ width: `${pct}%` }}
+                />
               </div>
             </div>
           ) : null}
           <BatchResults summary={batchSummary} progress={batchProgress} error={batchError} />
         </div>
-        <div className="install-dialog-actions">
+        <div className={INSTALL_ACTIONS_CLASS}>
           {batchRunning ? (
             <Button type="button" variant="secondary" onClick={onStop}>
               停止剩余任务

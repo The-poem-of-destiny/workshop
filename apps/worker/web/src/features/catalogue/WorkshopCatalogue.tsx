@@ -15,6 +15,9 @@ import { CatalogueSkeletonCards } from "./CatalogueSkeleton";
 import type { CatalogueState } from "./useCatalogue";
 import { SORTS } from "./useCatalogueFilters";
 
+const ACTIVE_FILTER_CHIP_CLASS =
+  "inline-flex max-w-full min-h-7.5 items-center gap-1.25 rounded-md border border-accent/45 bg-accent/14 px-2.25 py-0.5 text-left text-compact font-medium text-[#e9d7b7] [overflow-wrap:anywhere] transition-colors hover:border-accent/72 hover:bg-accent/22 hover:text-[#f8eed9] max-sm:min-h-9.5 [&_svg]:size-3 [&_svg]:flex-none [&_svg]:opacity-70";
+
 async function findAdminProjectRowVersion(projectId: string, search: string): Promise<number | null> {
   let cursor: string | undefined;
   for (let page = 0; page < 20; page++) {
@@ -337,17 +340,17 @@ export function WorkshopCatalogue({
       />
 
       {hasFilters ? (
-        <section className="active-filters" aria-label="当前筛选条件">
-          <span className="active-filters-label">当前筛选</span>
+        <section className="mb-3.5 flex flex-wrap items-center gap-1.5 max-sm:mb-2.5" aria-label="当前筛选条件">
+          <span className="text-xs text-dim max-sm:hidden">当前筛选</span>
           {searchTerm ? (
             <button
               type="button"
-              className="filter-chip active search-chip"
+              className={clsx(ACTIVE_FILTER_CHIP_CLASS, "max-w-[75%] max-sm:max-w-full")}
               onClick={() => setSearch("")}
               aria-label={`移除搜索：${searchTerm}`}
               title={searchTerm}
             >
-              <span>搜索：{searchTerm}</span>
+              <span className="min-w-0 truncate">搜索：{searchTerm}</span>
               <X aria-hidden="true" />
             </button>
           ) : null}
@@ -355,7 +358,7 @@ export function WorkshopCatalogue({
             <button
               key={type}
               type="button"
-              className="filter-chip active"
+              className={ACTIVE_FILTER_CHIP_CLASS}
               onClick={() => setProjectTypes(projectTypes.filter((value) => value !== type))}
               title={`移除主要分类 ${type}`}
             >
@@ -364,7 +367,7 @@ export function WorkshopCatalogue({
             </button>
           ))}
           {includeContained ? (
-            <button type="button" className="filter-chip active" onClick={() => setIncludeContained(false)}>
+            <button type="button" className={ACTIVE_FILTER_CHIP_CLASS} onClick={() => setIncludeContained(false)}>
               同时满足多个主要分类
               <X aria-hidden="true" />
             </button>
@@ -372,7 +375,7 @@ export function WorkshopCatalogue({
           {collection ? (
             <button
               type="button"
-              className="filter-chip active"
+              className={ACTIVE_FILTER_CHIP_CLASS}
               onClick={() => setCollection(null)}
               title="退出合集筛选"
             >
@@ -381,7 +384,12 @@ export function WorkshopCatalogue({
             </button>
           ) : null}
           {author ? (
-            <button type="button" className="filter-chip active" onClick={() => setAuthor(null)} title="移除作者筛选">
+            <button
+              type="button"
+              className={ACTIVE_FILTER_CHIP_CLASS}
+              onClick={() => setAuthor(null)}
+              title="移除作者筛选"
+            >
               作者：{author.name}
               <X aria-hidden="true" />
             </button>
@@ -390,7 +398,7 @@ export function WorkshopCatalogue({
             <button
               key={tag}
               type="button"
-              className="filter-chip active"
+              className={ACTIVE_FILTER_CHIP_CLASS}
               onClick={() => removeTag(tag)}
               title={`移除标签 ${tag}`}
             >
@@ -398,14 +406,18 @@ export function WorkshopCatalogue({
               <X aria-hidden="true" />
             </button>
           ))}
-          <button type="button" className="active-filters-clear" onClick={clearFilters}>
+          <button
+            type="button"
+            className="rounded border-0 bg-transparent px-1.75 py-0.75 text-xs text-accent hover:text-accent-strong hover:underline"
+            onClick={clearFilters}
+          >
             清除全部
           </button>
         </section>
       ) : null}
 
       {tagLimitMessage ? (
-        <p className="catalogue-filter-message" role="status">
+        <p className="text-compact text-warning" role="status">
           {tagLimitMessage}
         </p>
       ) : null}
@@ -436,12 +448,20 @@ export function WorkshopCatalogue({
           </p>
         </div>
         <div className="flex items-center gap-2 max-sm:order-3 max-sm:w-full max-sm:justify-between max-sm:gap-1.5">
-          <nav className="sorts !m-0 !border-0 !p-0" aria-label="排序">
+          <nav
+            className="sorts m-0 flex flex-wrap items-center gap-1 border-0 bg-transparent p-0 max-sm:gap-0.5 max-sm:py-0.5"
+            aria-label="排序"
+          >
             {SORTS.map(([value, label]) => (
               <button
                 key={value}
                 type="button"
-                className={sort === value ? "active" : ""}
+                className={clsx(
+                  "inline-flex min-h-[var(--toolbar-control-height)] items-center rounded border px-2.5 py-1 text-sm transition-colors max-sm:px-2 max-sm:py-0 max-sm:text-compact",
+                  sort === value
+                    ? "border-accent/42 bg-accent/14 text-[#e8d5b5]"
+                    : "border-border bg-transparent text-muted hover:border-border-strong hover:bg-white/[0.045] hover:text-ink",
+                )}
                 onClick={() => setSort(value)}
               >
                 {label}
@@ -512,9 +532,16 @@ export function WorkshopCatalogue({
       </div>
 
       {!listLoading && loadedQuery !== queryKey ? (
-        <div className="catalogue-load-error" role="alert">
-          <p>作品目录加载失败，请稍后重试。</p>
-          <button type="button" className="catalogue-retry-btn" onClick={() => setListRetry((value) => value + 1)}>
+        <div
+          className="mx-auto my-9 flex w-[min(420px,100%)] flex-col items-center gap-3 rounded-[10px] border border-border-strong bg-surface px-5 py-6 text-center"
+          role="alert"
+        >
+          <p className="m-0 text-sm text-muted">作品目录加载失败，请稍后重试。</p>
+          <button
+            type="button"
+            className="min-h-9 cursor-pointer rounded-lg border border-accent/45 bg-accent/14 px-4 py-1.75 text-sm text-accent-strong hover:border-accent-strong hover:bg-accent/22"
+            onClick={() => setListRetry((value) => value + 1)}
+          >
             重新加载
           </button>
         </div>
@@ -568,9 +595,9 @@ export function WorkshopCatalogue({
       </div>
 
       {!listLoading && loadedQuery === queryKey && projects.length === 0 ? (
-        <div className="catalogue-empty">
-          <p className="catalogue-empty-title">{hasFilters ? "没有符合条件的项目" : "暂无项目"}</p>
-          <p className="catalogue-empty-hint">
+        <div className="flex flex-col items-center gap-1.5 rounded-[10px] border border-dashed border-border px-5 py-14 text-center text-muted">
+          <p className="m-0 text-base text-ink">{hasFilters ? "没有符合条件的项目" : "暂无项目"}</p>
+          <p className="mb-2 mt-0 text-sm text-dim">
             {hasFilters
               ? "试试减少筛选条件，或清除后重新浏览。"
               : "稍后再来看看，或者从 SillyTavern 内打开工坊安装项目。"}

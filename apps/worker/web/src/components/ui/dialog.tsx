@@ -59,7 +59,7 @@ const DialogContent = forwardRef<
           !maxWidth && "max-w-[860px]",
           "-translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[12px] border border-border-strong bg-surface text-ink shadow-[0_24px_72px_rgba(0,0,0,.55)]",
           isMobileSheet &&
-            "mobile-sheet max-md:inset-0 max-md:left-0 max-md:top-0 max-md:h-dvh max-md:max-h-dvh max-md:w-screen max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:border-0 has-[.mobile-sheet-back]:max-md:[&>button.close]:hidden",
+            "mobile-sheet max-md:inset-0 max-md:left-0 max-md:top-0 max-md:flex max-md:h-dvh max-md:max-h-dvh max-md:w-screen max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:flex-col max-md:rounded-none max-md:border-0 max-md:shadow-none max-md:[&>button.close]:size-10 has-[.mobile-sheet-back]:max-md:[&>button.close]:hidden",
           className,
           maxWidth,
         )}

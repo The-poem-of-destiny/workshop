@@ -1,4 +1,7 @@
+import { clsx } from "clsx";
+import { Badge } from "../../components/ui/badge";
 import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
+import { BATCH_LIST_CLASS, INSTALL_WARNING_CLASS } from "./InstallDialogSteps";
 
 const labels = { succeeded: "成功", skipped: "跳过", failed: "失败", notRun: "未执行", uncertain: "待核对" };
 
@@ -23,7 +26,10 @@ export function BatchResults({
   return (
     <>
       {summary ? (
-        <div className="batch-summary-banner" role="status">
+        <div
+          className="rounded-lg border border-accent-border bg-accent-soft px-3 py-2.5 text-compact font-medium text-accent-strong"
+          role="status"
+        >
           {[
             summary.uncertain && "待核对 1 项",
             summary.notRun.length && `未执行 ${summary.notRun.length} 项`,
@@ -37,20 +43,40 @@ export function BatchResults({
         </div>
       ) : null}
       {error ? (
-        <p className="install-warning" role="alert">
+        <p className={INSTALL_WARNING_CLASS} role="alert">
           {error}
         </p>
       ) : null}
       {outcomes.length > 0 ? (
-        <ul className="batch-outcome-list">
+        <ul className={BATCH_LIST_CLASS}>
           {outcomes.map((outcome) => (
-            <li key={outcome.id} className="batch-outcome-row" data-status={outcome.status}>
-              <span className="batch-outcome-badge" data-status={outcome.status}>
+            <li
+              key={outcome.id}
+              className={clsx(
+                "flex items-start gap-2 rounded-lg border px-2.5 py-2 text-compact",
+                outcome.status === "failed" ? "border-danger-border bg-danger-soft" : "border-border bg-surface",
+              )}
+              data-status={outcome.status}
+            >
+              <Badge
+                tone={
+                  outcome.status === "succeeded"
+                    ? "success"
+                    : outcome.status === "failed"
+                      ? "danger"
+                      : outcome.status === "notRun"
+                        ? "neutral"
+                        : "warning"
+                }
+                size="xs"
+              >
                 {labels[outcome.status]}
-              </span>
-              <div className="batch-outcome-copy">
-                <span className="batch-outcome-title">{outcome.title}</span>
-                {outcome.detail ? <span className="batch-outcome-detail">{outcome.detail}</span> : null}
+              </Badge>
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="font-medium text-ink [overflow-wrap:anywhere]">{outcome.title}</span>
+                {outcome.detail ? (
+                  <span className="text-xs text-muted [overflow-wrap:anywhere]">{outcome.detail}</span>
+                ) : null}
               </div>
             </li>
           ))}

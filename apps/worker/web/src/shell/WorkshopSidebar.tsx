@@ -6,6 +6,7 @@ import {
   type PresetTagGroup,
   presetTagGroup,
 } from "@workshop/domain";
+import { clsx } from "clsx";
 import {
   BookOpen,
   CircleUserRound,
@@ -25,9 +26,47 @@ import { ProjectTypeIcon } from "../features/projects/projectTypeIcons";
 import type { WorkshopView } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
 
+const TYPE_CHIP_HUE: Record<string, string> = {
+  角色: "[--chip-hue:#e0b35a]",
+  世界与事件: "[--chip-hue:#eb8fb9]",
+  系统核心: "[--chip-hue:#b59cf7]",
+  玩法机制: "[--chip-hue:#64bbf8]",
+  美化与优化: "[--chip-hue:#50cfa9]",
+  开局设定: "[--chip-hue:#f09e65]",
+};
+
+const TAG_TONE_HUES = [
+  "[--tag-hue:#6cd4b4]",
+  "[--tag-hue:#b49ef2]",
+  "[--tag-hue:#e8be6b]",
+  "[--tag-hue:#76bdf0]",
+  "[--tag-hue:#b5d977]",
+  "[--tag-hue:#eb9486]",
+] as const;
+
+const NAV_BADGE_CLASS =
+  "ml-auto inline-flex min-h-5 min-w-5 items-center justify-center rounded-full bg-accent/18 px-1.5 py-px text-xs leading-none text-accent-strong";
+
+const SIDEBAR_NAV_BTN =
+  "flex min-h-10.5 items-center gap-2.25 rounded border px-2 py-1 text-left text-sm transition-colors [&_svg]:size-3.75";
+
+const TAG_PILL_BTN =
+  "rounded-md border border-[color-mix(in_srgb,var(--tag-hue)_34%,rgba(255,255,255,0.14))] bg-[color-mix(in_srgb,var(--tag-hue)_9%,rgba(255,255,255,0.035))] px-2.25 py-1 text-xs text-[color-mix(in_srgb,var(--tag-hue)_24%,#e6eaf2)] transition-colors hover:enabled:border-[color-mix(in_srgb,var(--tag-hue)_62%,transparent)] hover:enabled:bg-[color-mix(in_srgb,var(--tag-hue)_15%,transparent)] hover:enabled:text-[#f6f4ee] aria-pressed:border-transparent aria-pressed:bg-[var(--tag-hue)] aria-pressed:font-semibold aria-pressed:text-[#12141a] aria-pressed:hover:enabled:bg-[color-mix(in_srgb,var(--tag-hue)_90%,#fff)]";
+
+function filterChipClass(active: boolean, hueClass = "[--chip-hue:#cfa96e]"): string {
+  return clsx(
+    hueClass,
+    "inline-flex min-h-8.5 w-full min-w-0 items-center justify-start gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1.25 text-compact transition-colors max-sm:min-h-9.5",
+    active
+      ? "border-transparent bg-[var(--chip-hue)] font-semibold text-[#12141a] hover:bg-[color-mix(in_srgb,var(--chip-hue)_90%,#fff)]"
+      : "border-[color-mix(in_srgb,var(--chip-hue)_34%,rgba(255,255,255,0.14))] bg-[color-mix(in_srgb,var(--chip-hue)_8%,rgba(255,255,255,0.035))] text-[color-mix(in_srgb,var(--chip-hue)_22%,#e6eaf2)] hover:border-[color-mix(in_srgb,var(--chip-hue)_62%,transparent)] hover:bg-[color-mix(in_srgb,var(--chip-hue)_13%,transparent)] hover:text-[#f6f4ee]",
+  );
+}
+
 export function WorkshopSidebar({
   sidebarOpen,
   isMobile,
+  collapsedDesktop = false,
   onCollapseDesktop,
   me,
   reviewer,
@@ -58,6 +97,7 @@ export function WorkshopSidebar({
 }: {
   sidebarOpen: boolean;
   isMobile: boolean;
+  collapsedDesktop?: boolean;
   onCollapseDesktop: () => void;
   me: ReturnType<typeof useWorkshopSession>["me"];
   reviewer: boolean;
@@ -103,22 +143,39 @@ export function WorkshopSidebar({
       0,
       PRESET_TAG_GROUPS.findIndex((candidate) => candidate.name === group.name),
     );
+    const hasActive = selectedCount > 0;
     return (
       <details
         key={group.name}
         data-tone={toneIndex % 6}
-        className={`sidebar-tag-group${selectedCount > 0 ? " has-active" : ""}`}
-        open={selectedCount > 0}
+        className={clsx("group/tag border-t border-border", TAG_TONE_HUES[toneIndex % 6])}
+        open={hasActive}
       >
-        <summary>
+        <summary
+          className={clsx(
+            "flex cursor-pointer list-none items-center justify-between gap-2 px-0.5 py-1.75 text-compact focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden before:size-1.5 before:flex-none before:rounded-full before:bg-[var(--tag-hue)] before:opacity-88 before:content-[''] after:text-compact after:text-[#a6aec0] after:content-['+'] group-open/tag:after:content-['−']",
+            hasActive ? "font-medium text-accent-strong" : "text-[#d8dce6]",
+          )}
+        >
           {group.name}
-          <span>{selectedCount > 0 ? `已选 ${selectedCount}` : group.tags.length}</span>
+          <span
+            className={clsx(
+              "ml-auto text-xs",
+              hasActive ? "rounded-full bg-accent/16 px-1.5 py-px text-accent-strong" : "text-[#a6aec0]",
+            )}
+          >
+            {hasActive ? `已选 ${selectedCount}` : group.tags.length}
+          </span>
         </summary>
-        <fieldset className="sidebar-tags" aria-label={`${group.name}标签`}>
+        <fieldset
+          className="m-0 flex min-w-0 flex-wrap gap-1.5 border-0 pt-0.5 pb-2.5 px-0"
+          aria-label={`${group.name}标签`}
+        >
           {group.tags.map((value) => (
             <button
               type="button"
               key={value}
+              className={TAG_PILL_BTN}
               aria-pressed={tags.includes(value)}
               disabled={atTagLimit && !tags.includes(value)}
               onClick={() => {
@@ -138,46 +195,58 @@ export function WorkshopSidebar({
     addTags(tagDraft.split(/[,，\n]+/));
     setTagDraft("");
   }
+
   return (
     <div
       id="workshop-sidebar"
-      className={`sidebar${sidebarOpen ? " open" : ""}`}
+      className={clsx(
+        "sidebar fixed inset-y-0 left-0 z-60 isolate flex w-[min(86vw,320px)] flex-col gap-4.5 overflow-y-auto overscroll-contain border-r border-border-strong bg-surface-muted px-4 pt-4 pb-[calc(20px_+_env(safe-area-inset-bottom))] [scrollbar-color:rgba(255,255,255,0.16)_transparent] [scrollbar-width:thin] transition-[transform,visibility] duration-180 ease-out",
+        sidebarOpen ? "visible translate-x-0" : "invisible -translate-x-full",
+        collapsedDesktop
+          ? "lg:hidden"
+          : "lg:visible lg:sticky lg:inset-auto lg:top-header-height lg:z-1 lg:h-[calc(100dvh_-_var(--header-height))] lg:w-auto lg:max-w-none lg:translate-x-0 lg:border-r-border lg:pt-4.5 lg:pb-7",
+      )}
       {...(isMobile
         ? { role: "dialog", "aria-modal": sidebarOpen, "aria-label": "工坊导航与筛选" }
         : { role: "complementary", "aria-label": "工坊导航与筛选" })}
       inert={isMobile && !sidebarOpen}
     >
-      <div className="sidebar-drawer-head">
-        <span className="sidebar-section-label">导航与筛选</span>
+      <div className="flex items-center justify-between gap-2 lg:hidden">
+        <span className="m-0 block text-compact font-medium text-[#b4bccb]">导航与筛选</span>
         <button
           ref={drawerClose}
           type="button"
-          className="sidebar-close"
+          className="grid size-7 place-items-center rounded-md border border-border-strong bg-transparent text-[#c2c8d4] hover:bg-white/5 hover:text-ink max-sm:size-10"
           aria-label="关闭导航与筛选"
           onClick={() => {
             setSidebarOpen(false);
             drawerToggle.current?.focus();
           }}
         >
-          <X aria-hidden="true" />
+          <X className="size-3.75" aria-hidden="true" />
         </button>
       </div>
-      <div className="sidebar-desktop-head">
-        <span className="sidebar-section-label">浏览与筛选</span>
+      <div className="hidden items-center justify-between gap-2 lg:flex">
+        <span className="m-0 block text-compact font-medium text-[#b4bccb]">浏览与筛选</span>
         <button
           type="button"
-          className="sidebar-collapse-btn"
+          className="grid size-7 place-items-center rounded-md border border-border-strong bg-transparent text-[#c2c8d4] hover:bg-white/5 hover:text-ink"
           aria-label="收起筛选栏"
           title="收起侧栏"
           onClick={onCollapseDesktop}
         >
-          <PanelLeftClose aria-hidden="true" />
+          <PanelLeftClose className="size-3.75" aria-hidden="true" />
         </button>
       </div>
-      <nav className="sidebar-nav" aria-label="浏览范围">
+      <nav className="grid gap-0.5" aria-label="浏览范围">
         <button
           type="button"
-          className={view === "browse" && !hasFilters ? "active" : ""}
+          className={clsx(
+            SIDEBAR_NAV_BTN,
+            view === "browse" && !hasFilters
+              ? "border-accent/19 bg-accent/11 text-[#e0cba7] [&_svg]:text-[#c8aa78]"
+              : "border-transparent bg-transparent text-[#d4d8e2] hover:bg-white/6 hover:text-[#f2f4f8] [&_svg]:text-[#a6aec0]",
+          )}
           onClick={() => {
             if (!setView("browse")) return;
             clearFilters();
@@ -190,7 +259,12 @@ export function WorkshopSidebar({
         </button>
         <button
           type="button"
-          className={view === "toolbox" ? "active" : ""}
+          className={clsx(
+            SIDEBAR_NAV_BTN,
+            view === "toolbox"
+              ? "border-accent/19 bg-accent/11 text-[#e0cba7] [&_svg]:text-[#c8aa78]"
+              : "border-transparent bg-transparent text-[#d4d8e2] hover:bg-white/6 hover:text-[#f2f4f8] [&_svg]:text-[#a6aec0]",
+          )}
           onClick={() => {
             if (!setView("toolbox")) return;
             setSidebarOpen(false);
@@ -202,7 +276,12 @@ export function WorkshopSidebar({
         {installedAvailable ? (
           <button
             type="button"
-            className={view === "installed" ? "active" : ""}
+            className={clsx(
+              SIDEBAR_NAV_BTN,
+              view === "installed"
+                ? "border-accent/19 bg-accent/11 text-[#e0cba7] [&_svg]:text-[#c8aa78]"
+                : "border-transparent bg-transparent text-[#d4d8e2] hover:bg-white/6 hover:text-[#f2f4f8] [&_svg]:text-[#a6aec0]",
+            )}
             onClick={() => {
               if (!setView("installed")) return;
               setSidebarOpen(false);
@@ -212,7 +291,7 @@ export function WorkshopSidebar({
             已安装
             {installedUpdateCount !== null && installedUpdateCount > 0 ? (
               <>
-                <span className="nav-badge" aria-hidden="true">
+                <span className={NAV_BADGE_CLASS} aria-hidden="true">
                   {installedUpdateCount}
                 </span>
                 <span className="sr-only">{installedUpdateCount} 个可更新</span>
@@ -234,7 +313,12 @@ export function WorkshopSidebar({
                 <button
                   key={target}
                   type="button"
-                  className={view === target ? "active" : ""}
+                  className={clsx(
+                    SIDEBAR_NAV_BTN,
+                    view === target
+                      ? "border-accent/19 bg-accent/11 text-[#e0cba7] [&_svg]:text-[#c8aa78]"
+                      : "border-transparent bg-transparent text-[#d4d8e2] hover:bg-white/6 hover:text-[#f2f4f8] [&_svg]:text-[#a6aec0]",
+                  )}
                   onClick={() => {
                     if (setView(target)) setSidebarOpen(false);
                   }}
@@ -243,7 +327,7 @@ export function WorkshopSidebar({
                   {label}
                   {target === "subs" && subscriptionUpdateCount > 0 ? (
                     <>
-                      <span className="nav-badge" aria-hidden="true">
+                      <span className={NAV_BADGE_CLASS} aria-hidden="true">
                         {subscriptionUpdateCount}
                       </span>
                       <span className="sr-only">{subscriptionUpdateCount} 个订阅有更新</span>
@@ -254,15 +338,15 @@ export function WorkshopSidebar({
             )
           : null}
       </nav>
-      <section className="sidebar-filters" aria-labelledby="sidebar-filter-title">
-        <div className="sidebar-filter-head">
-          <span id="sidebar-filter-title" className="sidebar-section-label">
+      <section className="grid gap-4 border-t border-border pt-4" aria-labelledby="sidebar-filter-title">
+        <div className="flex items-center justify-between gap-2">
+          <span id="sidebar-filter-title" className="m-0 block text-compact font-medium text-[#b4bccb]">
             目录筛选
           </span>
           {hasFilters ? (
             <button
               type="button"
-              className="sidebar-reset"
+              className="border-0 bg-transparent px-1 py-0.5 text-compact text-accent hover:text-accent-strong hover:underline"
               onClick={() => {
                 clearFilters();
                 setTagDraft("");
@@ -272,12 +356,12 @@ export function WorkshopSidebar({
             </button>
           ) : null}
         </div>
-        <fieldset className="filter-group sidebar-primary-filter">
-          <legend className="filter-group-label">主要分类</legend>
-          <div className="filter-options">
+        <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
+          <legend className="mb-1.5 p-0 text-sm font-medium text-[#d4d8e2]">主要分类</legend>
+          <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
-              className={`filter-chip${projectTypes.length === 0 ? " active" : ""}`}
+              className={clsx(filterChipClass(projectTypes.length === 0), "col-span-full")}
               aria-pressed={projectTypes.length === 0}
               onClick={() => {
                 if (setView("browse")) setProjectTypes([]);
@@ -290,7 +374,7 @@ export function WorkshopSidebar({
                 key={value}
                 type="button"
                 data-type={value}
-                className={`filter-chip${projectTypes.includes(value) ? " active" : ""}`}
+                className={filterChipClass(projectTypes.includes(value), TYPE_CHIP_HUE[value])}
                 aria-pressed={projectTypes.includes(value)}
                 onClick={() => {
                   if (!setView("browse")) return;
@@ -310,9 +394,10 @@ export function WorkshopSidebar({
               </button>
             ))}
           </div>
-          <label className="sidebar-contained-toggle">
+          <label className="flex items-start gap-1.75 pt-1 text-compact text-[#d4d8e2]">
             <input
               type="checkbox"
+              className="mt-0.75"
               checked={includeContained}
               onChange={(event) => {
                 if (setView("browse")) setIncludeContained(event.target.checked);
@@ -321,14 +406,14 @@ export function WorkshopSidebar({
             多选主要分类
           </label>
         </fieldset>
-        <div className="filter-group">
-          <label className="filter-group-label" htmlFor="sidebar-tag">
+        <div className="grid gap-2">
+          <label className="text-sm font-medium text-[#d4d8e2]" htmlFor="sidebar-tag">
             标签
           </label>
-          <div className="sidebar-tag-input-row">
+          <div className="flex gap-1.5">
             <input
               id="sidebar-tag"
-              className="sidebar-tag-input"
+              className="min-h-10 min-w-0 flex-1 rounded border border-border-strong bg-bg px-2.25 py-1.5 text-sm text-ink placeholder:text-[#9fa7ba] focus:border-[#bea47d] focus:shadow-[0_0_0_2px_rgba(190,164,125,0.22)] focus:outline-none"
               value={tagDraft}
               onChange={(event) => setTagDraft(event.target.value)}
               onKeyDown={(event) => {
@@ -342,58 +427,72 @@ export function WorkshopSidebar({
               aria-describedby="sidebar-tag-status"
               autoComplete="off"
             />
-            <button type="button" className="sidebar-tag-add" disabled={!tagDraft.trim()} onClick={commitTagDraft}>
+            <button
+              type="button"
+              className="whitespace-nowrap rounded border border-border-strong bg-surface px-2.25 text-[#d4d8e2] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              disabled={!tagDraft.trim()}
+              onClick={commitTagDraft}
+            >
               添加
             </button>
           </div>
-          <p id="sidebar-tag-status" className="sidebar-filter-hint" role="status" aria-live="polite">
+          <p
+            id="sidebar-tag-status"
+            className="m-0 text-xs leading-normal text-[#a6aec0]"
+            role="status"
+            aria-live="polite"
+          >
             {tagLimitMessage ??
               (tags.length > 0
                 ? `已选 ${tags.length} / ${MAX_SELECTED_TAGS} 个标签${atTagLimit ? "，请先移除再添加。" : ""}`
                 : "可多选标签组合筛选")}
           </p>
           {tags.length > 0 ? (
-            <section className="sidebar-selected-tags" aria-label="已选筛选标签">
+            <section className="flex flex-wrap gap-1.25" aria-label="已选筛选标签">
               {tags.map((value) => (
                 <button
                   type="button"
                   key={value}
-                  className="filter-chip active"
+                  className="inline-flex min-h-7.5 max-w-full items-center gap-1.25 rounded-md border border-accent/45 bg-accent/14 px-2.25 py-0.5 text-left text-compact font-medium text-[#e9d7b7] [overflow-wrap:anywhere] transition-colors hover:border-accent/72 hover:bg-accent/22 hover:text-[#f8eed9] max-sm:min-h-9.5"
                   aria-label={`移除筛选标签 ${value}`}
                   title={presetTagGroup(value) ? `预设 · ${presetTagGroup(value)}` : "自定义标签"}
                   onClick={() => removeTag(value)}
                 >
                   {value}
-                  <X aria-hidden="true" />
+                  <X className="size-3 flex-none" aria-hidden="true" />
                 </button>
               ))}
             </section>
           ) : null}
-          <div className="sidebar-tag-groups">
+          <div className="grid gap-2.5">
             {dedicatedGroups.length > 0 ? (
-              <div className="sidebar-tag-section">
-                <span className="sidebar-tag-subhead">
+              <div className="grid gap-0.5">
+                <span className="my-0.5 block text-xs font-semibold tracking-wider text-[#adb5c7]">
                   {projectTypes.length === 1 ? `${projectTypes[0]} · 专用标签` : "当前分类专用"}
                 </span>
                 {dedicatedGroups.map((group) => renderPresetGroup(group))}
               </div>
             ) : null}
-            <div className="sidebar-tag-section">
-              <span className="sidebar-tag-subhead">通用标签</span>
+            <div className="grid gap-0.5">
+              <span className="my-0.5 block text-xs font-semibold tracking-wider text-[#adb5c7]">通用标签</span>
               {generalGroups.map((group) => renderPresetGroup(group))}
             </div>
             {pageTags.length > 0 ? (
-              <div className="sidebar-tag-section">
-                <span className="sidebar-tag-subhead">本页发现</span>
-                <details className="sidebar-tag-group">
-                  <summary>
-                    本页常见<span>{pageTags.length}</span>
+              <div className="grid gap-0.5">
+                <span className="my-0.5 block text-xs font-semibold tracking-wider text-[#adb5c7]">本页发现</span>
+                <details className="group/tag border-t border-border [--tag-hue:#cfa96e]">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-0.5 py-1.75 text-compact text-[#d8dce6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden before:size-1.5 before:flex-none before:rounded-full before:bg-[var(--tag-hue)] before:opacity-88 before:content-[''] after:text-compact after:text-[#a6aec0] after:content-['+'] group-open/tag:after:content-['−']">
+                    本页常见<span className="ml-auto text-xs text-[#a6aec0]">{pageTags.length}</span>
                   </summary>
-                  <fieldset className="sidebar-tags" aria-label="本页常见标签">
+                  <fieldset
+                    className="m-0 flex min-w-0 flex-wrap gap-1.5 border-0 pt-0.5 pb-2.5 px-0"
+                    aria-label="本页常见标签"
+                  >
                     {pageTags.map((value) => (
                       <button
                         type="button"
                         key={value}
+                        className={TAG_PILL_BTN}
                         aria-pressed={tags.includes(value)}
                         disabled={atTagLimit && !tags.includes(value)}
                         onClick={() => {
@@ -410,22 +509,30 @@ export function WorkshopSidebar({
           </div>
         </div>
         {collection ? (
-          <div className="filter-group">
-            <span className="filter-group-label">合集</span>
-            <p className="sidebar-author sidebar-collection">
+          <div className="grid gap-2">
+            <span className="text-sm font-medium text-[#d4d8e2]">合集</span>
+            <p className="sidebar-author m-0 flex min-h-9 items-center justify-between gap-2 rounded border border-accent/19 bg-accent/8 px-2 py-1 text-sm text-[#e0cba7]">
               <span>{collection.title}</span>
-              <button type="button" onClick={() => setCollection(null)}>
+              <button
+                type="button"
+                className="border-0 bg-transparent text-compact text-muted hover:text-ink"
+                onClick={() => setCollection(null)}
+              >
                 清除
               </button>
             </p>
           </div>
         ) : null}
         {author ? (
-          <div className="filter-group">
-            <span className="filter-group-label">作者</span>
-            <p className="sidebar-author">
+          <div className="grid gap-2">
+            <span className="text-sm font-medium text-[#d4d8e2]">作者</span>
+            <p className="sidebar-author m-0 flex min-h-9 items-center justify-between gap-2 rounded border border-accent/19 bg-accent/8 px-2 py-1 text-sm text-[#e0cba7]">
               <span>{author.name}</span>
-              <button type="button" onClick={() => setAuthor(null)}>
+              <button
+                type="button"
+                className="border-0 bg-transparent text-compact text-muted hover:text-ink"
+                onClick={() => setAuthor(null)}
+              >
                 清除
               </button>
             </p>

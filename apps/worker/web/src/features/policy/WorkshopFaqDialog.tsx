@@ -12,10 +12,11 @@ const KIND_BADGE_CLASSES: Record<SiteChangelogItemKind, string> = {
   improve: "border-sky-400/35 bg-sky-400/12 text-sky-300",
 };
 
-const DIALOG_BODY_CLASS = "grid min-h-0 flex-1 gap-3.5 max-h-[min(78dvh,720px)] overflow-y-auto px-5 pt-4 pb-[18px]";
-const FAQ_ITEM_CLASS = "rounded-lg border border-border bg-white/[0.02] px-3.5 py-2.5";
-const FAQ_SUMMARY_CLASS = "cursor-pointer text-sm font-[560] text-ink";
-const FAQ_ANSWER_CLASS =
+export const FAQ_DIALOG_BODY_CLASS =
+  "grid min-h-0 flex-1 gap-3.5 max-h-[min(78dvh,720px)] overflow-y-auto px-5 pt-4 pb-4.5 max-md:max-h-none";
+export const FAQ_ITEM_CLASS = "rounded-lg border border-border bg-white/[0.02] px-3.5 py-2.5";
+export const FAQ_SUMMARY_CLASS = "cursor-pointer text-sm font-[560] text-ink";
+export const FAQ_ANSWER_CLASS =
   "mt-2 space-y-1.5 text-compact leading-[1.65] text-muted [&_p]:m-0 [&_a]:font-semibold [&_a]:text-accent-strong [&_a]:underline [&_a]:underline-offset-[3px] [&_code]:rounded [&_code]:bg-white/[0.07] [&_code]:px-[5px] [&_code]:py-px [&_code]:text-[0.92em] [&_code]:text-accent-strong";
 
 export function WorkshopFaqDialog({
@@ -43,7 +44,12 @@ export function WorkshopFaqDialog({
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="faq-dialog mobile-sheet" maxWidth="max-w-[600px]" onCloseAutoFocus={onCloseAutoFocus}>
+      <DialogContent
+        mobileSheet
+        className="grid-rows-[auto_minmax(0,1fr)_auto]"
+        maxWidth="max-w-[600px]"
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         <DialogHeader>
           <DialogTitle>帮助与更新日志</DialogTitle>
           <DialogDescription>查看常见问题、账号与安装说明，以及工坊近期的线上更新记录</DialogDescription>
@@ -100,7 +106,7 @@ export function WorkshopFaqDialog({
             role="tabpanel"
             aria-labelledby="help-tab-faq"
             hidden={activeTab !== "faq"}
-            className={clsx(DIALOG_BODY_CLASS, activeTab !== "faq" && "!hidden")}
+            className={clsx(FAQ_DIALOG_BODY_CLASS, activeTab !== "faq" && "hidden")}
           >
             <details className={FAQ_ITEM_CLASS}>
               <summary className={FAQ_SUMMARY_CLASS}>为什么 Discord 登录提示不在允许的服务器或缺少身份组？</summary>
@@ -201,7 +207,7 @@ export function WorkshopFaqDialog({
             role="tabpanel"
             aria-labelledby="help-tab-changelog"
             hidden={activeTab !== "changelog"}
-            className={clsx(DIALOG_BODY_CLASS, activeTab !== "changelog" && "!hidden")}
+            className={clsx(FAQ_DIALOG_BODY_CLASS, activeTab !== "changelog" && "hidden")}
           >
             <ol className="m-0 flex list-none flex-col gap-3 p-0">
               {SITE_CHANGELOG.map((entry, index) => (
@@ -249,7 +255,7 @@ export function WorkshopFaqDialog({
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border px-5 py-3">
           <button
             type="button"
-            className="!border-0 !bg-transparent !p-0 text-compact text-muted underline underline-offset-[3px]"
+            className="border-0 bg-transparent p-0 text-compact text-muted underline underline-offset-3 hover:text-ink"
             onClick={(event) => onOpenPolicy(event.currentTarget)}
           >
             查看《创意工坊使用政策》全文

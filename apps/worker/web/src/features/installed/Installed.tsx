@@ -1,4 +1,5 @@
 import type { InstallScan } from "@workshop/contracts";
+import { clsx } from "clsx";
 import { BookOpen, Check, RefreshCcw, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatUserError } from "../../api";
@@ -6,6 +7,16 @@ import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { BatchResults } from "./BatchResults";
 import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
+import {
+  BATCH_DIALOG_CLASS,
+  BATCH_ITEM_ROW_CLASS,
+  BATCH_LIST_CLASS,
+  BATCH_PROGRESS_BLOCK_CLASS,
+  INSTALL_ACTIONS_CLASS,
+  INSTALL_BODY_CLASS,
+  INSTALL_HEADER_CLASS,
+  INSTALL_WARNING_CLASS,
+} from "./InstallDialogSteps";
 import { InstalledListControls } from "./InstalledListControls";
 import { InstalledRow } from "./InstalledRow";
 import { InstalledTokenOverview } from "./InstalledTokenOverview";
@@ -163,21 +174,24 @@ function ScanScopePicker({
   const isNoneSelected = customSelection !== null && selectedWorldbooks.length === 0;
 
   return (
-    <section className="installed-scope" aria-label="扫描范围设置">
-      <details className="installed-scope-picker" open={!hasScan}>
-        <summary>
+    <section
+      className="rounded-[10px] border border-border bg-surface p-4 text-compact text-muted [overflow-wrap:anywhere]"
+      aria-label="扫描范围设置"
+    >
+      <details open={!hasScan}>
+        <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-ink [&::-webkit-details-marker]:hidden">
           <strong>扫描范围设置</strong>
-          <span className="installed-scope-summary">
+          <span className="text-compact text-muted">
             已选 {selectedWorldbooks.length} / {availableBooks.length} 本世界书 · 当前角色卡：
             {formatCharacterCardName(activeCharacter)}
           </span>
         </summary>
-        <div className="installed-scope-body">
-          <p className="hint">
+        <div className="mt-3 grid gap-2.5">
+          <p className="m-0 text-sm leading-[1.55] text-muted">
             扫描仅在你点击「{hasScan ? "重新扫描" : "开始扫描"}
             」时执行，默认勾选当前角色卡主世界书、附加世界书与聊天世界书。
           </p>
-          <div className="installed-scope-presets">
+          <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               size="sm"
@@ -209,7 +223,7 @@ function ScanScopePicker({
           {availableBooks.length > 8 ? (
             <input
               type="search"
-              className="installed-scope-filter"
+              className="w-[min(320px,100%)] rounded-md border border-border bg-bg px-2.5 py-1.5 text-compact text-ink"
               value={bookFilter}
               onChange={(event) => setBookFilter(event.target.value)}
               placeholder="筛选世界书名称…"
@@ -217,26 +231,46 @@ function ScanScopePicker({
             />
           ) : null}
           {availableBooks.length > 0 ? (
-            <div className="installed-scope-grid">
+            <div className="grid max-h-55 grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-x-2.5 gap-y-1.5 overflow-y-auto p-0.5">
               {filteredBooks.map((name) => {
                 const checked = selectedWorldbooks.includes(name);
                 const isPrimary = worldbooks.primary === name;
                 const isAdditional = additionalSet.has(name);
                 const isChat = Boolean(worldbooks.chat && worldbooks.chat === name);
                 return (
-                  <label key={name} className={`installed-scope-option${checked ? " checked" : ""}`}>
+                  <label
+                    key={name}
+                    className={clsx(
+                      "flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-ink",
+                      checked ? "border-accent bg-accent-soft" : "border-border bg-transparent",
+                    )}
+                  >
                     <input type="checkbox" checked={checked} onChange={() => onToggle(name)} disabled={disabled} />
-                    <span className="installed-scope-name">{name}</span>
-                    {isPrimary ? <span className="installed-scope-tag">主世界书</span> : null}
-                    {!isPrimary && isAdditional ? <span className="installed-scope-tag">附加</span> : null}
-                    {isChat ? <span className="installed-scope-tag">聊天世界书</span> : null}
+                    <span className="min-w-0 flex-1 truncate">{name}</span>
+                    {isPrimary ? (
+                      <span className="flex-none rounded-full border border-border px-1.5 py-px text-[11px] text-accent">
+                        主世界书
+                      </span>
+                    ) : null}
+                    {!isPrimary && isAdditional ? (
+                      <span className="flex-none rounded-full border border-border px-1.5 py-px text-[11px] text-accent">
+                        附加
+                      </span>
+                    ) : null}
+                    {isChat ? (
+                      <span className="flex-none rounded-full border border-border px-1.5 py-px text-[11px] text-accent">
+                        聊天世界书
+                      </span>
+                    ) : null}
                   </label>
                 );
               })}
-              {filteredBooks.length === 0 ? <p className="hint">没有匹配的世界书。</p> : null}
+              {filteredBooks.length === 0 ? (
+                <p className="m-0 text-sm leading-[1.55] text-muted">没有匹配的世界书。</p>
+              ) : null}
             </div>
           ) : (
-            <p className="hint">当前酒馆中暂无可扫描的世界书。</p>
+            <p className="m-0 text-sm leading-[1.55] text-muted">当前酒馆中暂无可扫描的世界书。</p>
           )}
         </div>
       </details>
@@ -276,7 +310,8 @@ function BatchUpdateDialog({
       }}
     >
       <DialogContent
-        className="install-dialog batch-dialog mobile-sheet"
+        mobileSheet
+        className={BATCH_DIALOG_CLASS}
         onEscapeKeyDown={(event) => {
           if (batchRunning) event.preventDefault();
         }}
@@ -284,7 +319,7 @@ function BatchUpdateDialog({
           if (batchRunning) event.preventDefault();
         }}
       >
-        <DialogHeader className="install-dialog-header">
+        <DialogHeader className={INSTALL_HEADER_CLASS}>
           <DialogTitle>一键更新全部</DialogTitle>
           <DialogDescription>
             {batchRunning
@@ -296,13 +331,15 @@ function BatchUpdateDialog({
                   : `将依次检查 ${updateItems.length} 个模组。已在本地修改、无法核对原始内容或需要选择世界书、角色卡的模组会跳过，请单独更新。`}
           </DialogDescription>
         </DialogHeader>
-        <div className="install-dialog-body">
+        <div className={INSTALL_BODY_CLASS}>
           {!batchRunning && !batchSummary ? (
-            <ul className="batch-item-list">
+            <ul className={BATCH_LIST_CLASS}>
               {updateItems.map((item) => (
-                <li key={item.instance.instanceId} className="batch-item-row">
-                  <span className="batch-item-title">{item.project?.title ?? "未知工坊项目"}</span>
-                  <span className="batch-item-meta">
+                <li key={item.instance.instanceId} className={BATCH_ITEM_ROW_CLASS}>
+                  <span className="font-medium text-ink [overflow-wrap:anywhere]">
+                    {item.project?.title ?? "未知工坊项目"}
+                  </span>
+                  <span className="text-xs text-dim">
                     {item.instance.location.worldbook ?? item.instance.location.character ?? "当前位置"}
                     {item.project?.versionLabel ? ` → v${item.project.versionLabel}` : ""}
                   </span>
@@ -311,18 +348,21 @@ function BatchUpdateDialog({
             </ul>
           ) : null}
           {batchRunning && batchProgress ? (
-            <div className="batch-progress-block" role="status" aria-live="polite">
-              <p className="batch-progress-text">
+            <div className={BATCH_PROGRESS_BLOCK_CLASS} role="status" aria-live="polite">
+              <p className="m-0 text-compact font-medium text-ink">
                 正在更新 {batchProgress.current}/{batchProgress.total}：{batchProgress.currentTitle}
               </p>
-              <div className="batch-progress-bar" aria-hidden="true">
-                <div className="batch-progress-fill" style={{ width: `${pct}%` }} />
+              <div className="h-2 w-full overflow-hidden rounded-full bg-white/8" aria-hidden="true">
+                <div
+                  className="h-full rounded-full bg-accent transition-[width] duration-200 motion-reduce:transition-none"
+                  style={{ width: `${pct}%` }}
+                />
               </div>
             </div>
           ) : null}
           <BatchResults summary={batchSummary} progress={batchProgress} error={batchError} />
         </div>
-        <div className="install-dialog-actions">
+        <div className={INSTALL_ACTIONS_CLASS}>
           {batchRunning ? (
             <Button type="button" variant="secondary" onClick={onStop}>
               停止剩余任务
@@ -361,7 +401,7 @@ function InstalledEmptyPrompt({ hasWorldbooks }: { hasWorldbooks: boolean }) {
     <div className="flex flex-col items-center gap-1.5 rounded-[10px] border border-dashed border-border px-4 py-9 text-center text-muted">
       <BookOpen aria-hidden="true" className="size-7 text-dim" />
       <p className="m-0">{hasWorldbooks ? "尚未扫描本地已安装记录。" : "尚未连接到 SillyTavern 酒馆。"}</p>
-      <p className="hint m-0">
+      <p className="m-0 text-sm leading-[1.55] text-muted">
         {hasWorldbooks
           ? "在上方确认需要扫描的世界书范围后，点击「开始扫描」即可检查已安装项目与更新。"
           : "请从 SillyTavern 角色卡内打开创意工坊后再扫描已安装模组。"}
@@ -400,7 +440,7 @@ function InstalledScopeSummary({
         世界书：{scan.scope.worldbooks.join("、") || "无"} · 当前角色卡：
         {formatCharacterCardName(scan.scope.character)}
       </p>
-      <p className="hint">转换旧格式前请先备份相关世界书。</p>
+      <p className="m-0 text-sm leading-[1.55] text-muted">转换旧格式前请先备份相关世界书。</p>
       <Button
         type="button"
         variant="secondary"
@@ -435,7 +475,7 @@ function InstalledScopeSummary({
               </li>
             ))}
           </ul>
-          <p className="hint">
+          <p className="m-0 text-sm leading-[1.55] text-muted">
             不支持手工认领。请先备份并检查疑似内容，避免重复条目。
             {installBlock ? null : "如需重新安装，请从项目详情选择明确的目标。"}
           </p>
@@ -649,13 +689,16 @@ export function Installed({
             onClick={() => onScan(selectedWorldbooks)}
             disabled={scanning || mutating || batchRunning || (loading && !scan) || !worldbooks}
           >
-            <RefreshCcw aria-hidden="true" className={scanning ? "spin" : undefined} />
+            <RefreshCcw
+              aria-hidden="true"
+              className={scanning ? "animate-spin motion-reduce:animate-none" : undefined}
+            />
             {scanning ? "扫描中…" : scan ? "重新扫描" : "开始扫描"}
           </Button>
         </div>
       </header>
       {error || installBlock ? (
-        <p role={error ? "alert" : "status"} className="install-warning">
+        <p role={error ? "alert" : "status"} className={INSTALL_WARNING_CLASS}>
           {error ?? installBlock}
         </p>
       ) : null}
@@ -722,7 +765,7 @@ export function Installed({
           <p className="m-0">
             {filter !== "all" ? "当前筛选条件下没有匹配的已安装模组。" : "扫描范围内没有找到已安装模组。"}
           </p>
-          <p className="hint m-0">
+          <p className="m-0 text-sm leading-[1.55] text-muted">
             {filter !== "all"
               ? "切换到「全部」即可查看本次扫描到的所有已安装模组。"
               : installBlock

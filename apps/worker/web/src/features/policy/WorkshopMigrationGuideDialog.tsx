@@ -1,8 +1,13 @@
+import { clsx } from "clsx";
 import { useId, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { FAQ_ANSWER_CLASS, FAQ_DIALOG_BODY_CLASS, FAQ_ITEM_CLASS, FAQ_SUMMARY_CLASS } from "./WorkshopFaqDialog";
 
 type GuideAudience = "player" | "author";
+
+const GUIDE_CALLOUT_CLASS =
+  "rounded-lg border border-accent/35 bg-accent/8 px-3.5 py-2.5 text-compact leading-relaxed text-ink [&_code]:rounded [&_code]:bg-white/7 [&_code]:px-1.25 [&_code]:py-px [&_code]:text-[0.92em] [&_code]:text-accent-strong";
 
 export function WorkshopMigrationGuideDialog({
   onCloseAutoFocus,
@@ -25,7 +30,8 @@ export function WorkshopMigrationGuideDialog({
   return (
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent
-        className="faq-dialog migration-guide-dialog mobile-sheet"
+        mobileSheet
+        className="grid-rows-[auto_auto_minmax(0,1fr)_auto]"
         maxWidth="max-w-[600px]"
         onCloseAutoFocus={onCloseAutoFocus}
       >
@@ -34,15 +40,24 @@ export function WorkshopMigrationGuideDialog({
           <DialogDescription>适用于当前 v4.3.x 角色卡接入新工坊，待 v4.4 发布后同步更新</DialogDescription>
         </DialogHeader>
 
-        <div className="guide-tabs-bar">
-          <div className="guide-tabs" role="tablist" aria-label="选择指南对象">
+        <div className="px-5 pt-3">
+          <div
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-white/3 p-1"
+            role="tablist"
+            aria-label="选择指南对象"
+          >
             <button
               id={playerTabId}
               type="button"
               role="tab"
               aria-selected={audience === "player"}
               aria-controls={playerPanelId}
-              className={`guide-tab${audience === "player" ? " is-active" : ""}`}
+              className={clsx(
+                "min-h-8 cursor-pointer rounded-full border px-4 py-1 text-sm font-medium transition-colors",
+                audience === "player"
+                  ? "border-accent/45 bg-accent/16 text-accent-strong"
+                  : "border-transparent bg-transparent text-muted hover:text-ink",
+              )}
               onClick={() => setAudience("player")}
             >
               玩家指南
@@ -53,7 +68,12 @@ export function WorkshopMigrationGuideDialog({
               role="tab"
               aria-selected={audience === "author"}
               aria-controls={authorPanelId}
-              className={`guide-tab${audience === "author" ? " is-active" : ""}`}
+              className={clsx(
+                "min-h-8 cursor-pointer rounded-full border px-4 py-1 text-sm font-medium transition-colors",
+                audience === "author"
+                  ? "border-accent/45 bg-accent/16 text-accent-strong"
+                  : "border-transparent bg-transparent text-muted hover:text-ink",
+              )}
               onClick={() => setAudience("author")}
             >
               作者指南
@@ -62,15 +82,15 @@ export function WorkshopMigrationGuideDialog({
         </div>
 
         {audience === "player" ? (
-          <div id={playerPanelId} role="tabpanel" aria-labelledby={playerTabId} className="faq-dialog-body">
-            <div className="guide-callout">
+          <div id={playerPanelId} role="tabpanel" aria-labelledby={playerTabId} className={FAQ_DIALOG_BODY_CLASS}>
+            <div className={GUIDE_CALLOUT_CLASS}>
               <strong>核心提示：</strong>用原 Discord 账号登录即可，<strong>无需</strong>
               为换站卸载或重装已装模组；当前为 v4.3 兼容过渡期，v4.4 发布后将平滑切换至正式入口。
             </div>
 
-            <details className="faq-item" open>
-              <summary>1. 登录与旧数据（点赞、订阅、旧评分）</summary>
-              <div className="faq-answer">
+            <details className={FAQ_ITEM_CLASS} open>
+              <summary className={FAQ_SUMMARY_CLASS}>1. 登录与旧数据（点赞、订阅、旧评分）</summary>
+              <div className={FAQ_ANSWER_CLASS}>
                 <p>
                   用旧工坊同一个 Discord 账号登录并完成 3 道准入题（满足「鸽子窝成员」或「类脑已验证身份组」其一即可，
                   <a href={communityInviteUrl} target="_blank" rel="noopener noreferrer">
@@ -86,9 +106,9 @@ export function WorkshopMigrationGuideDialog({
               </div>
             </details>
 
-            <details className="faq-item" open>
-              <summary>2. v4.3 兼容说明（分类、开局设定与正则）</summary>
-              <div className="faq-answer">
+            <details className={FAQ_ITEM_CLASS} open>
+              <summary className={FAQ_SUMMARY_CLASS}>2. v4.3 兼容说明（分类、开局设定与正则）</summary>
+              <div className={FAQ_ANSWER_CLASS}>
                 <p>
                   请使用公告提供的<strong>兼容版脚本</strong>，且酒馆内<strong>只启用一份</strong>
                   工坊脚本（多开会禁用安装）。
@@ -109,9 +129,9 @@ export function WorkshopMigrationGuideDialog({
               </div>
             </details>
 
-            <details className="faq-item">
-              <summary>3. 先分清「我的订阅」与「已安装」，扫描后再更新</summary>
-              <div className="faq-answer">
+            <details className={FAQ_ITEM_CLASS}>
+              <summary className={FAQ_SUMMARY_CLASS}>3. 先分清「我的订阅」与「已安装」，扫描后再更新</summary>
+              <div className={FAQ_ANSWER_CLASS}>
                 <p>
                   「我的订阅」是云端收藏，「已安装」是本地扫描结果；订阅变化不会删除酒馆里的模组。打开常用角色卡 →
                   「已安装」→ 在「扫描范围设置」勾选装过模组的世界书 →「开始扫描」。
@@ -122,9 +142,9 @@ export function WorkshopMigrationGuideDialog({
               </div>
             </details>
 
-            <details className="faq-item">
-              <summary>4. 等 v4.4 发布后需要重装吗？</summary>
-              <div className="faq-answer">
+            <details className={FAQ_ITEM_CLASS}>
+              <summary className={FAQ_SUMMARY_CLASS}>4. 等 v4.4 发布后需要重装吗？</summary>
+              <div className={FAQ_ANSWER_CLASS}>
                 <p>
                   不需要。v4.4
                   内置正式入口，原生支持新版六分类与开局设定包，订阅与已装记录均平滑延续。遇异常请保留截图联系维护者，先别删本地内容。
@@ -133,8 +153,8 @@ export function WorkshopMigrationGuideDialog({
             </details>
           </div>
         ) : (
-          <div id={authorPanelId} role="tabpanel" aria-labelledby={authorTabId} className="faq-dialog-body">
-            <div className="guide-callout">
+          <div id={authorPanelId} role="tabpanel" aria-labelledby={authorTabId} className={FAQ_DIALOG_BODY_CLASS}>
+            <div className={GUIDE_CALLOUT_CLASS}>
               <strong>核心提示：</strong>已迁入作品<strong>无需重发</strong>。请直接按新版六分类填写，
               <strong>
                 不要为迁就 v4.3 手写旧分类或 <code>[WS]</code>
@@ -142,9 +162,9 @@ export function WorkshopMigrationGuideDialog({
               ，兼容由客户端自动处理。
             </div>
 
-            <details className="faq-item" open>
-              <summary>1. 核对已迁移作品与新版状态</summary>
-              <div className="faq-answer">
+            <details className={FAQ_ITEM_CLASS} open>
+              <summary className={FAQ_SUMMARY_CLASS}>1. 核对已迁移作品与新版状态</summary>
+              <div className={FAQ_ANSWER_CLASS}>
                 <p>
                   用原 Discord 账号登录（投稿需已加入<strong>鸽子窝</strong>
                   ）。在「我的项目」切到「全部」并清空搜索核对作品，勿新建同名项目；工作稿与公开页无误即可，无需重投。
@@ -156,9 +176,9 @@ export function WorkshopMigrationGuideDialog({
               </div>
             </details>
 
-            <details className="faq-item" open>
-              <summary>2. 请逐个核对作品分类</summary>
-              <div className="faq-answer">
+            <details className={FAQ_ITEM_CLASS} open>
+              <summary className={FAQ_SUMMARY_CLASS}>2. 请逐个核对作品分类</summary>
+              <div className={FAQ_ANSWER_CLASS}>
                 <p>
                   <strong>迁入作品的分类由 AI 初步整理</strong>，可能不准确。请在「我的项目」逐个点开作品，到「编辑项目
                   → 作品资料」核对「主要分类」和「包含的其他类型」。拿不准时可点「查看六大分类边界说明」。
@@ -175,9 +195,9 @@ export function WorkshopMigrationGuideDialog({
               </div>
             </details>
 
-            <details className="faq-item" open>
-              <summary>3. 「开局设定」与适配卡版本标注</summary>
-              <div className="faq-answer">
+            <details className={FAQ_ITEM_CLASS} open>
+              <summary className={FAQ_SUMMARY_CLASS}>3. 「开局设定」与适配卡版本标注</summary>
+              <div className={FAQ_ANSWER_CLASS}>
                 <p>
                   已支持上传独立开局设定包，但 <strong>v4.3 本体无法读取</strong>（客户端会拦截提示需
                   v4.4+）。含开局设定或依赖 v4.4 特性的作品，请把<strong>「适配卡版本」</strong>标为 <code>v4.4+</code>
@@ -186,9 +206,9 @@ export function WorkshopMigrationGuideDialog({
               </div>
             </details>
 
-            <details className="faq-item">
-              <summary>4. 变量声明、Token 估算、依赖与封面</summary>
-              <div className="faq-answer">
+            <details className={FAQ_ITEM_CLASS}>
+              <summary className={FAQ_SUMMARY_CLASS}>4. 变量声明、Token 估算、依赖与封面</summary>
+              <div className={FAQ_ANSWER_CLASS}>
                 <p>
                   <strong>不用为变量声明或 Token 估算单独重投。</strong>下次更新时，在「编辑项目 → 进阶声明」核对即可。
                 </p>
@@ -213,10 +233,10 @@ export function WorkshopMigrationGuideDialog({
           </div>
         )}
 
-        <div className="faq-dialog-footer">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border px-5 py-3">
           <button
             type="button"
-            className="faq-policy-link"
+            className="border-0 bg-transparent p-0 text-compact text-muted underline underline-offset-3 hover:text-ink"
             onClick={() => {
               onOpenChange(false);
               onOpenFaq();

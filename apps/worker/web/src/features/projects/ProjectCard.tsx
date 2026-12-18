@@ -396,7 +396,7 @@ export const ProjectCard = memo(function ProjectCard({
       {installHint ? (
         <p
           className={clsx(
-            "notice col-span-full shrink-0 scroll-mt-[calc(var(--header-height,0px)_+_8px)] scroll-mb-3",
+            "col-span-full flex shrink-0 scroll-mt-[calc(var(--header-height,0px)_+_8px)] scroll-mb-3 items-center justify-between gap-2.5 rounded-lg border border-accent/25 bg-accent/9 px-3 py-2.25 text-sm text-[#ddcfb9]",
             layout === "cards" ? "mx-2.5 mt-0 mb-2.5" : "m-0",
           )}
           ref={installHintRef}

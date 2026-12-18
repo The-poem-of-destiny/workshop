@@ -1,4 +1,5 @@
 import { PRESET_TAG_GROUPS, type ProjectType } from "@workshop/domain";
+import { clsx } from "clsx";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { ApiError, formatApiErrorMessage, formatUserError, type HomeResponse, type ProjectSummary } from "./api";
@@ -49,19 +50,19 @@ function StatusNotice({
   }, [reset]);
   const hms = reset ? new Date(864e5 - (Date.now() % 864e5)).toISOString().slice(11, 19).split(":") : null;
   return (
-    <main className="status-notice-page" role="status">
-      <section className="status-notice-card">
-        <h1>{title}</h1>
-        <p>{body}</p>
+    <main className="grid min-h-dvh place-items-center px-4 py-6" role="status">
+      <section className="grid w-[min(560px,100%)] gap-3 rounded-xl border border-border-strong bg-surface px-6.5 py-7 shadow-[0_18px_48px_rgba(0,0,0,0.35)]">
+        <h1 className="m-0 text-heading text-ink">{title}</h1>
+        <p className="m-0 text-base leading-relaxed text-muted">{body}</p>
         {hms && (
-          <p className="status-notice-countdown">
+          <p className="m-0 text-base tabular-nums text-accent-strong">
             {`距离下次额度刷新还有 ${hms[0]} 小时 ${hms[1]} 分 ${hms[2]} 秒（北京时间 08:00）`}
           </p>
         )}
         {detail && (
-          <details className="status-notice-detail">
-            <summary>错误详情</summary>
-            <code>{detail}</code>
+          <details className="mt-1 rounded-lg border border-border bg-surface-muted px-3 py-2.5 text-compact text-muted">
+            <summary className="cursor-pointer text-ink">错误详情</summary>
+            <code className="mt-2 block whitespace-pre-wrap text-danger [overflow-wrap:anywhere]">{detail}</code>
           </details>
         )}
       </section>
@@ -208,8 +209,30 @@ function useHomeErrorSync(home: HomeLoadState, setError: (message: string | null
   }, [home, setError]);
 }
 
-export function App() {
+function useDetailSelection(discordPrompt: DiscordPromptTarget | null) {
   const [selected, setSelected] = useState<ProjectSummary | null>(null);
+  const savedScrollYRef = useRef<number | null>(null);
+  const openProjectDetail = useCallback((project: ProjectSummary | null) => {
+    if (project) savedScrollYRef.current = window.scrollY;
+    setSelected(project);
+  }, []);
+  const closeProjectDetail = useCallback(() => {
+    if (discordPrompt) return;
+    setSelected(null);
+    const savedY = savedScrollYRef.current;
+    savedScrollYRef.current = null;
+    if (savedY !== null) {
+      requestAnimationFrame(() => {
+        if (Math.abs(window.scrollY - savedY) > 2) {
+          window.scrollTo({ top: savedY, behavior: "instant" as ScrollBehavior });
+        }
+      });
+    }
+  }, [discordPrompt]);
+  return { selected, setSelected, savedScrollYRef, openProjectDetail, closeProjectDetail };
+}
+
+export function App() {
   const [initialProjectSelection, setInitialProjectSelection] = useState<{
     id: string;
     tab: "profile" | "release";
@@ -218,7 +241,8 @@ export function App() {
   const changelog = useSiteChangelogUnread();
   const [discordPrompt, setDiscordPrompt] = useState<DiscordPromptTarget | null>(null);
   const detailOpener = useRef<HTMLElement | null>(null);
-  const savedScrollYRef = useRef<number | null>(null);
+  const { selected, setSelected, savedScrollYRef, openProjectDetail, closeProjectDetail } =
+    useDetailSelection(discordPrompt);
   const [errorState, setErrorState] = useState<{ message: string; detail: string | null } | null>(null);
   const setError = useCallback((message: string | null, detail: string | null = null) => {
     setErrorState(message ? { message, detail } : null);
@@ -228,11 +252,12 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const params = new URLSearchParams(location.search);
   const embedded = params.get("embed") === "1";
-  const shellClass = embedded
-    ? params.get("hostToolbar") === "1"
-      ? "shell embedded host-toolbar"
-      : "shell embedded"
-    : "shell";
+  const hostToolbar = embedded && params.get("hostToolbar") === "1";
+  const shellClass = clsx(
+    "shell min-h-screen w-full bg-transparent",
+    embedded && "embedded",
+    hostToolbar && "host-toolbar",
+  );
   const nav = useWorkshopNavigation();
   const {
     view,
@@ -349,23 +374,6 @@ export function App() {
 
   const installedAvailable = embedded || Boolean(context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
-  const openProjectDetail = useCallback((project: ProjectSummary | null) => {
-    if (project) savedScrollYRef.current = window.scrollY;
-    setSelected(project);
-  }, []);
-  const closeProjectDetail = useCallback(() => {
-    if (discordPrompt) return;
-    setSelected(null);
-    const savedY = savedScrollYRef.current;
-    savedScrollYRef.current = null;
-    if (savedY !== null) {
-      requestAnimationFrame(() => {
-        if (Math.abs(window.scrollY - savedY) > 2) {
-          window.scrollTo({ top: savedY, behavior: "instant" as ScrollBehavior });
-        }
-      });
-    }
-  }, [discordPrompt]);
   const { openCatalogueDetail, leaveCatalogueDetail } = useCatalogueDetailHistory({
     standalone: !embedded && window.top === window,
     guardDirectClose: view === "subs" && selected !== null,
@@ -412,6 +420,7 @@ export function App() {
         connectionLabel={connectionLabel}
         connectionTitle={connectionTitle}
         embedded={embedded}
+        hostToolbar={hostToolbar}
         me={me}
         pendingPolicyUser={pendingPolicyUser}
         onOpenPolicy={() => setPolicyDialogOpen(true)}
@@ -435,7 +444,7 @@ export function App() {
       {isMobile && sidebarOpen ? (
         <button
           type="button"
-          className="sidebar-scrim"
+          className="fixed inset-0 z-[55] cursor-default border-0 bg-black/55 lg:hidden"
           tabIndex={-1}
           aria-label="关闭导航与筛选"
           onClick={() => {
@@ -445,11 +454,19 @@ export function App() {
         />
       ) : null}
 
-      <div className={`shell-body${sidebarCollapsed || view !== "browse" ? " sidebar-collapsed" : ""}`}>
+      <div
+        className={clsx(
+          "min-w-0 lg:mx-auto lg:grid lg:w-full lg:max-w-[2320px] lg:items-start",
+          sidebarCollapsed || view !== "browse"
+            ? "lg:grid-cols-[minmax(0,1fr)]"
+            : "lg:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]",
+        )}
+      >
         {view === "browse" || isMobile ? (
           <WorkshopSidebar
             {...nav}
             {...catalogue}
+            collapsedDesktop={sidebarCollapsed || view !== "browse"}
             onCollapseDesktop={() => setSidebarCollapsed(true)}
             me={me}
             reviewer={reviewer}
@@ -459,7 +476,10 @@ export function App() {
           />
         ) : null}
 
-        <main className="workshop-main" inert={isMobile && sidebarOpen}>
+        <main
+          className="w-full min-w-0 [--workshop-main-pt:14px] [--workshop-main-px:14px] [--workshop-main-pb:32px] max-[820px]:[--workshop-main-pt:12px] max-[820px]:[--workshop-main-px:12px] max-[820px]:[--workshop-main-pb:28px] max-sm:[--workshop-main-pt:10px] max-sm:[--workshop-main-px:10px] max-sm:[--workshop-main-pb:28px] lg:[--workshop-main-pt:24px] lg:[--workshop-main-px:clamp(20px,1.6vw,32px)] lg:[--workshop-main-pb:56px] min-[1600px]:[--workshop-main-pt:28px] min-[1600px]:[--workshop-main-pb:64px] pt-[var(--workshop-main-pt)] px-[var(--workshop-main-px)] pb-[var(--workshop-main-pb)]"
+          inert={isMobile && sidebarOpen}
+        >
           <WorkshopMessages
             site={site}
             view={view}
@@ -479,7 +499,7 @@ export function App() {
           />
 
           {view === "browse" && !hasFilters ? (
-            <div className="discovery-stage">
+            <div className="mb-8 max-sm:mb-3">
               <Discovery
                 homeStatus={home.status}
                 snapshot={discoverySnapshot}

@@ -1,4 +1,5 @@
 import { CURRENT_POLICY_VERSION, WORKSHOP_POLICY_CLAUSES, WORKSHOP_POLICY_QUESTIONS } from "@workshop/domain";
+import { clsx } from "clsx";
 import { ArrowLeft, CheckCircle2, ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import { ApiError, api, formatUserError, type MeResponse, type UserPolicyState } from "../../api";
@@ -69,20 +70,21 @@ export function PolicyGateDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => (submitting ? undefined : onOpenChange(next))}>
       <DialogContent
+        mobileSheet
         onEscapeKeyDown={(event) => {
           if (!onBack) return;
           event.preventDefault();
           if (!submitting) onBack();
         }}
         onCloseAutoFocus={onCloseAutoFocus}
-        className={requiresQuiz ? "policy-dialog mobile-sheet policy-dialog-wide" : "policy-dialog mobile-sheet"}
+        className="grid-rows-[auto_minmax(0,1fr)_auto]"
         maxWidth={requiresQuiz ? "max-w-[980px]" : "max-w-[660px]"}
       >
-        <DialogHeader className="policy-dialog-header">
-          <div className="detail-header-top">
+        <DialogHeader className="flex flex-col gap-2 max-md:px-4 max-md:pt-3.5 max-md:pb-3">
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
-              className="mobile-sheet-back"
+              className="mobile-sheet-back hidden min-h-10 flex-none items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2.5 py-1 text-sm text-ink max-md:inline-flex [&_svg]:size-4"
               disabled={submitting}
               onClick={onBack ?? (() => onOpenChange(false))}
             >
@@ -98,22 +100,42 @@ export function PolicyGateDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className={`policy-dialog-body${requiresQuiz ? " policy-split-grid" : ""}`}>
-          <div className="policy-clauses-col">
-            <div className="policy-clauses">
+        <div
+          className={clsx(
+            "grid max-h-[min(78dvh,720px)] gap-3.5 overflow-y-auto px-5 pt-4 pb-4.5 max-md:max-h-none max-md:flex-1 max-md:p-3.5",
+            requiresQuiz &&
+              "min-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] min-[900px]:items-start min-[900px]:gap-4.5",
+          )}
+        >
+          <div className="flex min-w-0 flex-col gap-2.5">
+            <div className={clsx("grid gap-2", requiresQuiz && "min-[900px]:gap-1.75")}>
               {WORKSHOP_POLICY_CLAUSES.map((clause, index) => (
-                <section key={clause.id} className="policy-clause">
-                  <h4>
+                <section
+                  key={clause.id}
+                  className={clsx(
+                    "rounded-lg border border-border bg-white/[0.02] px-3 py-2.25",
+                    requiresQuiz && "min-[900px]:px-2.75 min-[900px]:py-2",
+                  )}
+                >
+                  <h4 className="mb-0.75 mt-0 text-sm font-semibold text-accent-strong">
                     {index + 1}. {clause.title}
                   </h4>
-                  <p>{clause.body}</p>
+                  <p
+                    className={clsx(
+                      "m-0 text-compact leading-[1.58] text-muted",
+                      requiresQuiz && "min-[900px]:leading-normal",
+                    )}
+                  >
+                    {clause.body}
+                  </p>
                 </section>
               ))}
             </div>
             {requiresQuiz ? (
-              <label className="policy-agree-check">
+              <label className="flex min-h-11 cursor-pointer items-center gap-2.25 rounded-lg border border-accent/40 bg-accent/10 px-3 py-2.25 text-sm font-medium text-ink">
                 <input
                   type="checkbox"
+                  className="m-0 size-4 flex-none accent-[var(--accent)]"
                   checked={agreed}
                   disabled={submitting}
                   onChange={(event) => {
@@ -127,27 +149,36 @@ export function PolicyGateDialog({
           </div>
 
           {requiresQuiz ? (
-            <div className="policy-quiz">
-              <div className="policy-questions">
-                <p className="policy-questions-lead">确认问答（共 3 题，全部答对后启用账号）：</p>
+            <div className="grid gap-3 border-t border-border pt-2.5 min-[900px]:border-t-0 min-[900px]:pt-0">
+              <div className="grid gap-2">
+                <p className="m-0 text-compact text-muted">确认问答（共 3 题，全部答对后启用账号）：</p>
                 {WORKSHOP_POLICY_QUESTIONS.map((question, qIndex) => {
                   const hasError = incorrectIds.includes(question.id);
                   return (
                     <fieldset
                       key={question.id}
-                      className={`policy-question${hasError ? " policy-question-error" : ""}`}
+                      className={clsx(
+                        "m-0 rounded-lg border px-3 py-2.5",
+                        hasError ? "border-danger/55 bg-danger-soft" : "border-border bg-surface-muted",
+                      )}
                     >
-                      <legend>
+                      <legend className="float-left mb-1.5 w-full p-0 text-sm font-semibold leading-[1.45] text-ink">
                         {qIndex + 1}. {question.prompt}
                       </legend>
-                      <div className="policy-options">
+                      <div className="clear-both grid gap-1.25">
                         {question.options.map((option) => (
                           <label
                             key={option.id}
-                            className={`policy-option${answers[question.id] === option.id ? " is-selected" : ""}`}
+                            className={clsx(
+                              "flex cursor-pointer items-start gap-2 rounded-md border px-2.25 py-1.75 text-compact leading-normal transition-colors max-md:min-h-11 max-md:items-center max-md:px-2.75 max-md:py-2.25",
+                              answers[question.id] === option.id
+                                ? "border-accent/45 bg-accent/11 text-ink"
+                                : "border-transparent bg-white/[0.02] text-muted hover:bg-white/[0.045] hover:text-ink",
+                            )}
                           >
                             <input
                               type="radio"
+                              className="mt-0.5 size-3.75 flex-none accent-[var(--accent)]"
                               name={`policy-q-${question.id}`}
                               value={option.id}
                               checked={answers[question.id] === option.id}
@@ -158,22 +189,26 @@ export function PolicyGateDialog({
                           </label>
                         ))}
                       </div>
-                      {hasError ? <p className="policy-question-hint">此题与使用须知不符，请重新核对。</p> : null}
+                      {hasError ? (
+                        <p className="mb-0 mt-2 flex items-center gap-1.5 text-compact text-danger">
+                          此题与使用须知不符，请重新核对。
+                        </p>
+                      ) : null}
                     </fieldset>
                   );
                 })}
               </div>
 
               {submitError ? (
-                <p className="policy-submit-error" role="alert">
-                  <ShieldAlert aria-hidden="true" />
+                <p className="mb-0 mt-2 flex items-center gap-1.5 text-compact text-danger" role="alert">
+                  <ShieldAlert className="size-4 flex-none" aria-hidden="true" />
                   <span>{submitError}</span>
                 </p>
               ) : null}
             </div>
           ) : policyState?.accepted ? (
-            <p className="policy-accepted-note">
-              <CheckCircle2 aria-hidden="true" />
+            <p className="m-0 flex items-center gap-2 text-compact text-[#a5ddc4]">
+              <CheckCircle2 className="size-4 flex-none" aria-hidden="true" />
               <span>
                 你已确认当前版本政策（{policyState.acceptedVersion}
                 {policyState.acceptedAt ? ` · ${policyState.acceptedAt.slice(0, 10)}` : ""}）。
@@ -182,12 +217,12 @@ export function PolicyGateDialog({
           ) : null}
         </div>
 
-        <div className="policy-dialog-actions">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border bg-surface px-5 py-3 max-md:px-3.5 max-md:pt-2.5 max-md:pb-[calc(10px_+_env(safe-area-inset-bottom))]">
           {requiresQuiz ? (
             <>
               <button
                 type="button"
-                className="policy-logout-link"
+                className="border-0 bg-transparent p-0 text-compact text-muted underline underline-offset-3 hover:text-ink"
                 disabled={submitting}
                 onClick={() => {
                   onOpenChange(false);
@@ -196,7 +231,7 @@ export function PolicyGateDialog({
               >
                 退出此账号
               </button>
-              <div className="policy-dialog-buttons">
+              <div className="ml-auto flex gap-2 max-md:[&_button]:min-h-10.5">
                 <Button type="button" variant="secondary" disabled={submitting} onClick={() => onOpenChange(false)}>
                   暂以游客身份浏览
                 </Button>
@@ -210,7 +245,7 @@ export function PolicyGateDialog({
               </div>
             </>
           ) : (
-            <div className="policy-dialog-buttons">
+            <div className="ml-auto flex gap-2 max-md:[&_button]:min-h-10.5">
               <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
                 关闭
               </Button>

@@ -131,8 +131,10 @@ export function InstalledRow({
             {item.project?.publishedVersionId ? <span>最新版本编号：{item.project.publishedVersionId}</span> : null}
           </p>
         </details>
-        {removed ? <p className="hint">项目已下架，无法获取更新。</p> : null}
-        {item.failed ? <p className="hint">网络失败不代表下架；本地已安装模组不受影响。</p> : null}
+        {removed ? <p className="m-0 text-sm leading-[1.55] text-muted">项目已下架，无法获取更新。</p> : null}
+        {item.failed ? (
+          <p className="m-0 text-sm leading-[1.55] text-muted">网络失败不代表下架；本地已安装模组不受影响。</p>
+        ) : null}
       </div>
 
       <div className="flex flex-wrap items-center justify-start gap-2 [&>button]:min-h-10 [&>button]:flex-1 md:shrink-0 md:justify-end md:[&>button]:min-h-0 md:[&>button]:flex-none">

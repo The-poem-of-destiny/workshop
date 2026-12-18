@@ -246,9 +246,12 @@ export function CollectionsDirectory({
       </div>
 
       {loadError && items.length === 0 ? (
-        <div className="catalogue-empty" role="alert">
-          <p className="catalogue-empty-title">合集列表加载失败</p>
-          <p className="catalogue-empty-hint">{loadError}</p>
+        <div
+          className="flex flex-col items-center gap-1.5 rounded-[10px] border border-dashed border-border px-5 py-14 text-center text-muted"
+          role="alert"
+        >
+          <p className="m-0 text-base text-ink">合集列表加载失败</p>
+          <p className="mb-2 mt-0 text-sm text-dim">{loadError}</p>
           <Button type="button" variant="secondary" onClick={() => loadInitial(submittedSearch)}>
             重新加载
           </Button>
@@ -266,9 +269,9 @@ export function CollectionsDirectory({
       </div>
 
       {!loading && !loadError && items.length === 0 ? (
-        <div className="catalogue-empty">
-          <p className="catalogue-empty-title">{submittedSearch ? "没有找到匹配的合集" : "暂无公开合集"}</p>
-          <p className="catalogue-empty-hint">
+        <div className="flex flex-col items-center gap-1.5 rounded-[10px] border border-dashed border-border px-5 py-14 text-center text-muted">
+          <p className="m-0 text-base text-ink">{submittedSearch ? "没有找到匹配的合集" : "暂无公开合集"}</p>
+          <p className="mb-2 mt-0 text-sm text-dim">
             {submittedSearch ? "试试更换关键词，或清空搜索查看全部合集。" : "创作者整理并公开作品合集后会显示在这里。"}
           </p>
           {submittedSearch ? (
