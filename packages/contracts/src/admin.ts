@@ -249,6 +249,16 @@ export const diffKindSchema = z.object({
   added: z.array(entryChangeSchema),
   modified: z.array(entryChangeSchema.extend({ changedFields: z.array(z.string()).optional() })),
   deleted: z.array(entryChangeSchema),
+  reordered: z
+    .array(
+      z.object({
+        entryKey: z.string(),
+        name: z.string(),
+        beforeRank: z.number().int().positive(),
+        afterRank: z.number().int().positive(),
+      }),
+    )
+    .optional(),
   unchanged: z.number().int().nonnegative(),
   entries: z.array(z.object({ entryKey: z.string(), name: z.string(), value: z.record(z.string(), jsonValueSchema) })),
 });

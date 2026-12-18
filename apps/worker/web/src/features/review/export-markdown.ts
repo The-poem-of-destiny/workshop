@@ -127,8 +127,13 @@ function appendDiffLines(lines: string[], diff: SubmissionDiff): void {
     const change = diff[kind];
     const kindTitle = kind === "worldbook" ? "世界书" : kind === "regex" ? "正则" : "开局设定";
     lines.push(
-      `- ${kindTitle}：新增 ${change.added.length} · 修改 ${change.modified.length} · 删除 ${change.deleted.length} · 未变 ${change.unchanged}`,
+      `- ${kindTitle}：新增 ${change.added.length} · 修改 ${change.modified.length} · 删除 ${change.deleted.length}${change.reordered?.length ? ` · 调序 ${change.reordered.length}` : ""} · 未变 ${change.unchanged}`,
     );
+    for (const entry of change.reordered ?? []) {
+      lines.push(
+        `  - ${entry.name}（${entry.entryKey}）：共有脚本执行顺序 第 ${entry.beforeRank} 位 → 第 ${entry.afterRank} 位`,
+      );
+    }
     for (const entries of [change.added, change.modified, change.deleted]) {
       for (const entry of entries) {
         lines.push(`  - ${entry.name}（${entry.entryKey}）`);
