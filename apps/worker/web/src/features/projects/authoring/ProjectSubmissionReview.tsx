@@ -107,6 +107,7 @@ function resolveProfileDescription(input: {
 }
 
 export function ProjectSubmissionReview({
+  isFirstPublication,
   check,
   busy,
   metadataDirty,
@@ -133,6 +134,7 @@ export function ProjectSubmissionReview({
   onConfirm,
   onCancel,
 }: {
+  isFirstPublication: boolean;
   check: LocalCheck | null;
   busy: boolean;
   metadataDirty: boolean;
@@ -199,6 +201,12 @@ export function ProjectSubmissionReview({
           {confirm?.kind === "block"
             ? "建议先按检查报告修改后再提交；若确有特殊原因，也可继续提交由审核员人工复核。"
             : "提交后当前草稿版本将进入审核队列并冻结，线上已公开版本不受影响。"}
+          {isFirstPublication ? (
+            <>
+              <br />
+              <strong>审核期间不会公开；首次审核通过后，作品将自动公开展示。</strong>
+            </>
+          ) : null}
         </>
       }
       confirmLabel={confirmLabel}

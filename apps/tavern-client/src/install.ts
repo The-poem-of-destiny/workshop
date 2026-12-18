@@ -89,10 +89,22 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
     generation++;
     pending.clear();
   }
-  async function convertLegacy(worldbooks: unknown) {
+  async function runMutation<T>(operation: () => Promise<T>): Promise<T> {
     if (busy) throw new Error("另一个安装操作正在执行");
     busy = true;
-    cancelAll();
+    try {
+      return await (host.withInstallLock ? host.withInstallLock(operation) : operation());
+    } finally {
+      busy = false;
+    }
+  }
+  async function convertLegacy(worldbooks: unknown) {
+    return runMutation(async () => {
+      cancelAll();
+      return convertConfirmed(worldbooks);
+    });
+  }
+  async function convertConfirmed(worldbooks: unknown) {
     let converted = 0,
       skipped = 0;
     try {
@@ -129,8 +141,6 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
       return { converted, skipped };
     } catch (error) {
       throw new Error(`转换中途出错，部分条目可能已修改，请重新扫描检查。${String(error)}`);
-    } finally {
-      busy = false;
     }
   }
   async function confirm(previewId: string) {
@@ -138,15 +148,14 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
     const plan = pending.get(previewId);
     if (!plan) throw new Error("预览不存在或已取消，请重新预览");
     pending.delete(previewId);
-    busy = true;
     const current = generation;
-    try {
-      return await applyPlan(host, plan, () => {
-        if (current !== generation) throw new Error("预览已取消，请重新预览");
-      });
-    } finally {
-      busy = false;
-    }
+    const checkCancelled = () => {
+      if (current !== generation) throw new Error("预览已取消，请重新预览");
+    };
+    return runMutation(() => {
+      checkCancelled();
+      return applyPlan(host, plan, checkCancelled);
+    });
   }
   return { scan, preview, confirm, cancel, cancelAll, convertLegacy };
 }

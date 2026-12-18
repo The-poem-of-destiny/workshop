@@ -1,5 +1,6 @@
 import { request } from "node:http";
 import { checkCatalogueSubscriptions } from "./browser-catalogue-subscriptions.mjs";
+import { checkCatalogueCompactMode } from "./browser-compact-mode.mjs";
 import {
   checkDiscoveryEndorsementReturn,
   checkDiscoveryFirstDrawOnBrowseReturn,
@@ -944,6 +945,7 @@ export async function runBrowserPublicChecks(ctx, state) {
   await checkAccountMenu(ctx);
   await checkSortTabs(ctx, state);
   await checkCatalogueSubscriptions(ctx, state);
+  await checkCatalogueCompactMode(ctx, checkPublishedCover);
   await checkDetailInteractions(ctx, state);
   await checkRecommendations(ctx, state);
   await checkPrivateVersionNotes(ctx, state);

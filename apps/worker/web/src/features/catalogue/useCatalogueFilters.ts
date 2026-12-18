@@ -23,6 +23,7 @@ export interface CatalogueFilters extends TaxonomyFilters {
   author: { id: string; name: string } | null;
   collection: { id: string; title: string } | null;
   layout: "cards" | "list";
+  compact: boolean;
   hasFilters: boolean;
   setProjectTypes: (values: readonly ProjectType[]) => void;
   setIncludeContained: (value: boolean) => void;
@@ -34,6 +35,7 @@ export interface CatalogueFilters extends TaxonomyFilters {
   setCollection: (value: { id: string; title: string } | null) => void;
   setSort: Dispatch<SetStateAction<CatalogueSort>>;
   setLayout: Dispatch<SetStateAction<"cards" | "list">>;
+  setCompact: Dispatch<SetStateAction<boolean>>;
   clearFilters: () => void;
 }
 
@@ -93,6 +95,20 @@ export function useCatalogueFilters(): CatalogueFilters {
       /* Storage may be unavailable in embeds. */
     }
   }, [layout]);
+  const [compact, setCompact] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("cw_catalogue_compact") === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("cw_catalogue_compact", compact ? "1" : "0");
+    } catch {
+      /* Storage may be unavailable in embeds. */
+    }
+  }, [compact]);
   const [taxonomy, dispatch] = useReducer(taxonomyFilters, emptyTaxonomy);
   const [author, setAuthorState] = useState<{ id: string; name: string } | null>(null);
   const [collection, setCollectionState] = useState<{ id: string; title: string } | null>(null);
@@ -142,6 +158,8 @@ export function useCatalogueFilters(): CatalogueFilters {
     setSort,
     layout,
     setLayout,
+    compact,
+    setCompact,
     hasFilters,
   };
 }
