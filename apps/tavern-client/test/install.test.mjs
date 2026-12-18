@@ -911,6 +911,44 @@ test("legacy EJS metadata converts to YAML without leaving the old identity bloc
   assert.deepEqual(namespace(row, "workshop_entry"), { version: 1, project_id: "p", entry_key: "k", version_id: "v1" });
 });
 
+test("legacy EJS metadata with CRLF line endings and marker whitespace scans and converts cleanly", async () => {
+  const h = harness();
+  const meta = {
+    cw_project_id: "p-crlf",
+    cw_project_version: "1.0.0",
+    cw_entry_key: "k-crlf",
+    cw_project_name_display: "P",
+    cw_name_format_version: 4,
+  };
+  h.state.books.A = [
+    {
+      uid: 1,
+      name: "[WS]old-crlf",
+      content: `<%#  poem-workshop-meta:v1-start \r\n${JSON.stringify(meta)}\r\n poem-workshop-meta:v1-end  %>\r\nbody`,
+      extra: { cw_project_id: "p-crlf", cw_project_version: "1.0.0", cw_entry_key: "k-crlf" },
+    },
+  ];
+  const scan = await h.manager.scan(["A"]);
+  assert.equal(scan.ambiguous.length, 0);
+  assert.equal(scan.instances.length, 1);
+  assert.equal(scan.instances[0].projectId, "p-crlf");
+  assert.equal(scan.instances[0].version, "1.0.0");
+  assert.equal(scan.instances[0].source, "legacy");
+
+  const result = await h.manager.convertLegacy(["A"]);
+  assert.equal(result.converted, 1);
+  assert.equal(result.skipped, 0);
+  const row = h.state.books.A.find((item) => item.uid === 1);
+  assert.equal(contentBody(row), "\r\nbody");
+  assert.ok(!row.content.includes("poem-workshop-meta:"));
+  assert.deepEqual(namespace(row, "workshop_entry"), {
+    version: 1,
+    project_id: "p-crlf",
+    entry_key: "k-crlf",
+    version_id: "1.0.0",
+  });
+});
+
 test("legacy conversion rejects changed or invalid confirmed scope without writes", async () => {
   const h = harness();
   h.state.books.A = [

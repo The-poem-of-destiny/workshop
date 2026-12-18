@@ -6,7 +6,7 @@ import type {
   InstallScan,
 } from "@workshop/contracts/install";
 import { extractStartPackEntries, type PackKind, type StartContentPack } from "@workshop/domain/start-pack";
-import { entryIdentity } from "./workshop-yaml.js";
+import { entryIdentity, LEGACY_META_BLOCK, LEGACY_META_END, LEGACY_META_START } from "./workshop-yaml.js";
 export type Row = {
   [key: string]: unknown;
   uid?: number;
@@ -106,8 +106,6 @@ export interface InstallHost {
   saveRecords(records: Record<string, RecordSet>): Promise<unknown>;
   uuid(): string;
 }
-const START = "<%# poem-workshop-meta:v1-start\n";
-const END = "\npoem-workshop-meta:v1-end %>";
 export const MANIFEST = "poem-workshop-character-regex-meta:v1\n";
 export const REGEX_RECORD = "poem-workshop-regex-meta:v1\n";
 export const guidance = "身份无法可靠确认，请手动卸载疑似内容后重新下载；不要认领或补写标记。";
@@ -155,11 +153,14 @@ export function identity(row: Row): Identity | null {
   }
   let meta: Row = row.extensions?.cw_project_id ? row.extensions : (row.extra ?? row.extensions ?? {});
   if (content.includes("poem-workshop-meta:")) {
-    const blocks = [...content.matchAll(/<%# poem-workshop-meta:v1-start\n([\s\S]*?)\npoem-workshop-meta:v1-end %>/g)];
+    const blocks = [...content.matchAll(LEGACY_META_BLOCK)];
+    const startCount = [...content.matchAll(LEGACY_META_START)].length;
+    const endCount = [...content.matchAll(LEGACY_META_END)].length;
     if (
       !blocks.length ||
-      content.split(START).length - 1 !== blocks.length ||
-      content.split(END).length - 1 !== blocks.length
+      startCount !== blocks.length ||
+      endCount !== blocks.length ||
+      content.split("poem-workshop-meta:").length - 1 !== blocks.length * 2
     )
       throw new Error("正文身份块损坏");
     const values = blocks.map((block) => {
