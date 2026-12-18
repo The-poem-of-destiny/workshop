@@ -26,6 +26,36 @@ export const SITE_CHANGELOG_KIND_LABELS: Record<SiteChangelogItemKind, string> =
  */
 export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
   {
+    id: "v1.0.0-rc.14",
+    version: "v1.0.0-rc.14",
+    date: "2026-12-18",
+    items: [
+      {
+        kind: "fix",
+        title: "修复旧站世界书条目误报「正文身份块损坏」导致无法转换与更新",
+        detail:
+          "兼容旧版工坊正文标记中的 Windows 换行符与标记行空白，解决导出/编辑后整本世界书误报损坏并锁死旧格式转换和模组更新的问题。",
+      },
+      {
+        kind: "fix",
+        title: "修复旧站已安装模组全量误报「有新版本可更新」",
+        detail:
+          "比对线上版本时同步兼容旧站版本号标签，未发布新版本的旧站模组不再全部标红待更新，作者真正发布新版本后仍会正常提醒。",
+      },
+      {
+        kind: "improve",
+        title: "已安装页新增醒目「一键迁移旧站格式」提示条与确认弹窗",
+        detail:
+          "扫描发现旧站格式模组时顶部直接给出醒目迁移入口与备份提示弹窗；迁移指定世界书后自动保持原有完整扫描范围，不再刷丢其他世界书记录。",
+      },
+      {
+        kind: "fix",
+        title: "同步 v4.3 兼容频道客户端并加固 TauriTavern 登录打开方式",
+        detail: "修复兼容频道更新同步问题，并优化 TauriTavern 客户端内的登录窗口打开稳定性。",
+      },
+    ],
+  },
+  {
     id: "v1.0.0-rc.10",
     version: "v1.0.0-rc.10",
     date: "2026-12-18",
