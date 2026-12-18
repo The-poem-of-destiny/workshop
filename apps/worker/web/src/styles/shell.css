@@ -46,7 +46,7 @@
   left: max(-24px, calc((100vw - 2320px) / 2 - 24px));
   width: 280px;
   height: 280px;
-  background: linear-gradient(135deg, rgba(232, 203, 153, 0.2) 0%, rgba(168, 152, 251, 0.13) 100%);
+  background: linear-gradient(135deg, rgba(250, 226, 163, 0.2) 0%, rgba(157, 182, 213, 0.13) 100%);
   -webkit-mask: url("/brand-icon.svg") center / contain no-repeat;
   mask: url("/brand-icon.svg") center / contain no-repeat;
   transform: rotate(-10deg);
