@@ -1,7 +1,7 @@
 import { PRESET_TAG_GROUPS, type ProjectType } from "@workshop/domain";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
-import { ApiError, formatApiErrorMessage, formatUserError, type ProjectSummary } from "./api";
+import { ApiError, formatApiErrorMessage, formatUserError, type HomeResponse, type ProjectSummary } from "./api";
 import { IntroSplash } from "./components/IntroSplash";
 import { TurnstileDialog } from "./components/TurnstileDialog";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
@@ -12,9 +12,11 @@ import { BannedAccountView } from "./features/policy/BannedAccountView";
 import type { DiscordPromptTarget } from "./features/policy/DiscordLinkPrompt";
 import { useSiteChangelogUnread } from "./features/policy/siteChangelog";
 import { Discovery } from "./features/projects/Discovery";
+import { hasEditorialPlacement } from "./features/projects/discoveryPresentation";
 import type { DiscoveryPool } from "./features/projects/ProjectCard";
 import { ProjectDetail } from "./features/projects/ProjectDetail";
 import { useSubscribedProjects } from "./features/projects/subscriptionUpdates";
+import { useDiscoveryPresentationTime } from "./features/projects/useDiscoveryPresentationTime";
 import { useProjectInteractions } from "./features/projects/useProjectInteractions";
 import { usePublishedDetail } from "./features/projects/usePublishedDetail";
 import { type ExternalUrlOpenResult, type InstallBridge, isTauriHostOrigin } from "./lib/install-bridge";
@@ -79,12 +81,16 @@ function useAvatarFailure(avatarUrl: string | null | undefined) {
   return [avatarFailed, setAvatarFailed] as const;
 }
 
-function buildDiscoveryPoolById(home: HomeLoadState): Map<string, DiscoveryPool> {
-  const map = new Map<string, DiscoveryPool>();
-  if (home.status === "ready" && home.data.discovery.ok) {
-    for (const item of home.data.discovery.data.items) map.set(item.id, item.pool);
-  }
-  return map;
+function useDiscoveryPoolById(discovery: HomeResponse["discovery"] | undefined) {
+  const items = discovery?.ok ? discovery.data.items : null;
+  const now = useDiscoveryPresentationTime(items ?? []);
+  const discoveryPoolById = new Map<string, DiscoveryPool | null>(
+    items?.map((item) => [
+      item.id,
+      item.pool === "recommended" && !hasEditorialPlacement(item, now) ? null : item.pool,
+    ]),
+  );
+  return { discoveryPoolById, discoveryNow: now };
 }
 
 function useCatalogueWithTagPrune(rawCatalogue: ReturnType<typeof useCatalogue>) {
@@ -267,7 +273,7 @@ export function App() {
   });
   const isBanned = Boolean(me?.banned);
   const enabled = view === "browse" && !isBanned;
-  const { home, site, communityInviteUrl, refresh, onPublication } = useWorkshopHome(enabled);
+  const { home, discoverySnapshot, site, communityInviteUrl, refresh, onPublication } = useWorkshopHome(enabled);
   const catalogue = useCatalogueWithTagPrune(useCatalogue({ enabled, setError, home, refresh }));
   const { addTags, setProjectTypes, setAuthor, setCollection, clearFilters, hasFilters } = catalogue;
   const {
@@ -323,7 +329,7 @@ export function App() {
   useEffect(() => {
     refreshSession();
   }, []);
-  const discoveryPoolById = useMemo(() => buildDiscoveryPoolById(home), [home]);
+  const { discoveryPoolById, discoveryNow } = useDiscoveryPoolById(discoverySnapshot.discovery);
   const inspectInstall = () => {
     if (!setView("installed")) return;
     savedScrollYRef.current = null;
@@ -475,7 +481,9 @@ export function App() {
           {view === "browse" && !hasFilters ? (
             <div className="discovery-stage">
               <Discovery
-                home={home}
+                homeStatus={home.status}
+                snapshot={discoverySnapshot}
+                now={discoveryNow}
                 onOpen={(project, opener) => {
                   detailOpener.current = opener;
                   openCatalogueDetail(project);

@@ -1,5 +1,9 @@
 import { request } from "node:http";
 import { checkCatalogueSubscriptions } from "./browser-catalogue-subscriptions.mjs";
+import {
+  checkDiscoveryEndorsementReturn,
+  checkDiscoveryFirstDrawOnBrowseReturn,
+} from "./browser-discovery-refresh.mjs";
 import { checkPrivateVersionNotes } from "./browser-version-notes.mjs";
 import { assert, sleep, tokens } from "./harness.mjs";
 
@@ -162,6 +166,8 @@ async function checkAnonymousSearchAndDetail(ctx, state) {
   const fixture = batch.items.find((item) => item.id === project.project.id);
   assert(batch.batchId && fixture, "the real scheduled discovery batch includes the published fixture");
   await checkDiscoveryActions(ctx, fixture);
+  await checkDiscoveryEndorsementReturn(ctx, fixture);
+  await checkDiscoveryFirstDrawOnBrowseReturn(ctx, fixture);
   await check("browser anonymous search and detail", async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await observePage(page, { allowIntroSplash: true });
