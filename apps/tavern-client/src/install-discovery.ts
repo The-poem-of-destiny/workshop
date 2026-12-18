@@ -1,4 +1,5 @@
 import type { InstallLocation, InstallScan } from "@workshop/contracts/install";
+import { estimateWorldbookRowsTokens } from "@workshop/domain";
 import { PACK_SLOTS, type PackKind, parseStartContentPack } from "@workshop/domain/start-pack";
 import {
   copy,
@@ -20,7 +21,7 @@ import {
   startDifferences,
 } from "./install-model.js";
 import { inspectExternalPackContainer, isPlainRecord } from "./pack-host.js";
-import { isIndex, readIndex } from "./workshop-yaml.js";
+import { isIndex, readIndex, stripEntryIdentity } from "./workshop-yaml.js";
 
 // A chat display name can be the system speaker. Scans and bindings use the selected card's avatar.
 export function selectedCharacter(context: ReturnType<NonNullable<typeof SillyTavern.getContext>> | undefined) {
@@ -279,6 +280,14 @@ function collectClearedPending(
   }
   return clearedPending;
 }
+function estimateRows(rows: Iterable<Row>) {
+  return estimateWorldbookRowsTokens(
+    Array.from(rows, (row) =>
+      typeof row.content === "string" ? { ...row, content: stripEntryIdentity(row.content) } : row,
+    ),
+  );
+}
+
 function finalizeGroups(
   snapshot: Snapshot,
   groups: Map<string, Group>,
@@ -315,7 +324,13 @@ function finalizeGroups(
     }
     group.instance.entryCount = group.book.length;
     group.instance.regexCount = group.regex.length;
+    group.instance.enabledRegexCount = group.regex.filter((row) => row.enabled !== false).length;
     group.instance.startCount = countStartEntries(group.start);
+    if (group.book.length > 0) {
+      group.instance.tokenEstimate = estimateRows(group.book);
+    } else {
+      delete group.instance.tokenEstimate;
+    }
     const baseline = records[id]?.baseline;
     const crossCharacter = Boolean(
       group.instance.location.character && group.instance.location.character !== character,
@@ -454,6 +469,27 @@ function conflictingBookIdentities(row: Row): boolean {
   }
   return false;
 }
+function summarizeScanTokens(books: Snapshot["books"], validGroups: readonly Group[]): InstallScan["tokenSummary"] {
+  const installedRows = new Set<Row>();
+  for (const group of validGroups) {
+    for (const row of group.book) installedRows.add(row);
+  }
+  const allRows: Row[] = [];
+  const otherRows: Row[] = [];
+  for (const rows of books.values()) {
+    for (const row of rows) {
+      if (isIndex(row) || String(row.content ?? "").startsWith(MANIFEST)) continue;
+      allRows.push(row);
+      if (!installedRows.has(row)) otherRows.push(row);
+    }
+  }
+  return {
+    total: estimateRows(allRows),
+    installed: estimateRows(installedRows),
+    other: estimateRows(otherRows),
+  };
+}
+
 export function discover(snapshot: Snapshot): Discovery {
   const { books, character } = snapshot;
   const ambiguous: InstallScan["ambiguous"] = [];
@@ -500,13 +536,14 @@ export function discover(snapshot: Snapshot): Discovery {
     } else bookProjects.set(key, id);
   }
   const clearedPending = finalizeGroups(snapshot, groups, { ambiguousBooks, ambiguousCharacter, suspect });
+  const validGroups = [...groups.values()].filter((g) => !g.invalid);
   return {
     clearedPending,
     groups,
     ambiguousBooks,
     ambiguousCharacter,
     scan: {
-      instances: [...groups.values()].filter((g) => !g.invalid).map((g) => g.instance),
+      instances: validGroups.map((g) => g.instance),
       scope: {
         worldbooks: snapshot.names,
         character,
@@ -515,6 +552,7 @@ export function discover(snapshot: Snapshot): Discovery {
       },
       failures: snapshot.failures,
       ambiguous,
+      tokenSummary: summarizeScanTokens(books, validGroups),
     } as InstallScan,
   };
 }
