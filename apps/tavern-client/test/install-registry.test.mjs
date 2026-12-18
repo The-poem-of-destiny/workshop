@@ -108,3 +108,44 @@ test("independent tabs preserve intervening installs and do not resurrect a dele
   assert.deepEqual(Object.keys(tab().readInstallRecords()).sort(), ["b", "c", "legacy"]);
   assert.equal(tab().readInstallRecords().c.pending, true);
 });
+
+test("coordinated tabs never acknowledge an invisible save when readable storage is full", async () => {
+  let raw;
+  let full = false;
+  const localStorage = {
+    getItem: () => raw,
+    setItem(_key, value) {
+      if (full) throw new Error("quota exceeded");
+      raw = value;
+    },
+  };
+  let hostWrites = 0;
+  function tab() {
+    let variables = {};
+    return loadRegistry({
+      localStorage,
+      navigator: { locks: { request: (_key, callback) => callback() } },
+      getVariables: () => variables,
+      updateVariablesWith(update) {
+        hostWrites++;
+        variables = update(variables);
+        return variables;
+      },
+    });
+  }
+  const a = tab();
+  const b = tab();
+  const save = (t, id, pending) =>
+    t.withInstallLock(() => t.saveInstallRecords((latest) => ({ ...latest, [id]: { pending } })));
+  await save(a, "a", true);
+  full = true;
+  await assert.rejects(save(a, "a", false), /无法保存共享安装记录/);
+  await assert.rejects(save(b, "b", true), /无法保存共享安装记录/);
+  assert.equal(hostWrites, 1);
+  assert.equal(b.readInstallRecords().a.pending, true);
+  assert.equal(a.readInstallRecords().b, undefined);
+  full = false;
+  await save(b, "b", false);
+  assert.equal(a.readInstallRecords().a.pending, true);
+  assert.equal(a.readInstallRecords().b.pending, false);
+});

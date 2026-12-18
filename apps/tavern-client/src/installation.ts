@@ -55,17 +55,17 @@ function migrationRecord(plan: Plan, current: RecordSet | undefined, pending: bo
   };
 }
 
-async function persistPending(host: InstallHost, plan: Plan, fresh: Snapshot): Promise<RecordSet | undefined> {
+async function persistPending(host: InstallHost, plan: Plan, fresh: Snapshot): Promise<RecordSet> {
   const { old, intent, result, book, regex, start } = plan;
   const id = result.instanceId;
   const before = fresh.records[id];
   let after: RecordSet;
   if (intent.action === "migrate") {
-    if (!old?.instance.location.character) return before;
     after = migrationRecord(plan, before, true);
+  } else if (intent.action === "uninstall" && before) {
+    after = { ...before, pending: true };
   } else {
-    // UUID regex identity and character slot ownership must be durable before host writes.
-    if (!regex.length && !start) return before;
+    // Persist a pending marker before any host write, including worldbook-only changes.
     after = {
       pending: true,
       instance: {

@@ -56,6 +56,7 @@ function harness(options, shared, withInstallLock) {
     fail: null,
     beforeUpdate: null,
     failFinalSave: false,
+    failPendingSave: false,
     beforeRead: null,
     nextId: 0,
   };
@@ -104,6 +105,7 @@ function harness(options, shared, withInstallLock) {
       },
       async saveRecords(update) {
         const records = update(clone(state.records));
+        if (state.failPendingSave) throw new Error("quota exceeded");
         if (state.failFinalSave && Object.values(records).some((record) => !record.pending))
           throw new Error("save interrupted");
         state.writes++;
@@ -171,6 +173,21 @@ test("a second tab confirms only after the first finishes and rejects its stale 
   const next = await second.manager.preview(intent("two"));
   await second.manager.confirm(next.previewId);
   assert.deepEqual(Object.keys(first.state.records).sort(), [a.instanceId, next.instanceId].sort());
+});
+
+test("worldbook-only install does not touch the host after its pending record fails", async () => {
+  const h = harness();
+  const preview = await h.manager.preview({
+    action: "install",
+    project: { id: "p", version: "1" },
+    files: { worldbook: files("entry").worldbook },
+    targetWorldbook: "A",
+  });
+  h.state.failPendingSave = true;
+  await assert.rejects(h.manager.confirm(preview.previewId), /quota exceeded/);
+  assert.equal(h.state.writes, 0);
+  assert.deepEqual(h.state.books.A, []);
+  assert.deepEqual(h.state.records, {});
 });
 
 test("installation preserves legacy roles and keyword strategies alongside native TavernHelper entries", async () => {
@@ -296,7 +313,8 @@ test("updater rechecks latest content, preventing read/write gap overwrite", asy
     entries(h.state.books.A)[0].content += "racing edit";
   };
   await assert.rejects(h.manager.confirm(p.previewId), /世界书已改变/);
-  assert.equal(h.state.writes, writes);
+  assert.equal(h.state.writes, writes + 1); // Only the pending registry record was stored.
+  assert.equal(h.state.records[p.instanceId].pending, true);
   assert.ok(entries(h.state.books.A)[0].content.includes("racing edit"));
 });
 test("scan explicitly reports all books, failed reads and ambiguous names or malformed metadata without writes", async () => {
@@ -369,9 +387,13 @@ test("verify binding on the original card before completing a written worldbook"
       await assert.rejects(h.manager.preview(intent), /冲突/);
       assert.equal(h.state.regex.length, 1);
     } else {
-      assert.equal(h.state.records[preview.instanceId], undefined);
-      assert.equal(scan.instances[0].state, "baselineUnknown");
-      await assert.rejects(h.manager.preview(intent), /已安装过/);
+      assert.equal(h.state.records[preview.instanceId].pending, true);
+      assert.equal(scan.instances.length, 0);
+      assert.deepEqual(
+        scan.ambiguous.map((item) => item.location),
+        ["B"],
+      );
+      await assert.rejects(h.manager.preview(intent), /冲突/);
     }
     assert.equal(entries(h.state.books.B).length, 1);
   }

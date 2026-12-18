@@ -17,10 +17,14 @@ const characterVariableHost = createCharacterVariableHost(
 // Host worldbooks and regexes can be shared by different Workshop script IDs on this origin.
 const INSTALL_LOCK = "creative-workshop:install-host";
 
+function installLocks(): LockManager | undefined {
+  return typeof navigator === "undefined" ? undefined : navigator.locks;
+}
+
 export async function withInstallLock<T>(operation: () => Promise<T>): Promise<T> {
   // Older embedded hosts may lack Web Locks. The manager still serializes within its own
   // instance and validates affected records, but concurrent writes from other tabs aren't safe.
-  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  const locks = installLocks();
   return locks ? locks.request(INSTALL_LOCK, operation) : operation();
 }
 
@@ -130,6 +134,11 @@ export async function saveInstallRecords<T>(update: (latest: Record<string, T>) 
   // host lock always supersedes the last persisted snapshot, even in the same millisecond.
   const updatedAt = Math.max(Date.now(), latest.updatedAt + 1);
   const storageSaved = writeStorageInstallRecords(serialized, updatedAt);
+  // A host-variable write alone can succeed in a tab-local cache. In coordinated mode
+  // it must never be reported as committed when the other tabs cannot see the record.
+  if (!storageSaved && installLocks()) {
+    throw new Error("无法保存共享安装记录。请检查浏览器站点存储后重新扫描；不要清除已有安装记录。");
+  }
   try {
     await saveScriptVariables((variables) => {
       variables[INSTALL_RECORDS_VARIABLE] = cloneJson(serialized);
