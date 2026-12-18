@@ -19,7 +19,7 @@ import {
   startDifferences,
 } from "./install-model.js";
 import { entryKey, regexEntries, worldbookEntries } from "./lib.js";
-import { indexProject, isIndex, readIndex, updateIndex, writeEntry } from "./workshop-yaml.js";
+import { indexProject, isIndex, LEGACY_META_BLOCK, readIndex, updateIndex, writeEntry } from "./workshop-yaml.js";
 
 const COMPAT_DLC_ENTRY = /^\[工坊\]\[DLC\]\[([^!><[\]]+)\]\[([^!><[\]][^\]]*)\](.*)$/;
 const RAW_EVENT_CATEGORY = /^(?:(?:\[工坊\]|\[WS\])\s*)*\[DLC\]\s*(?:(?:\[工坊\]|\[WS\])\s*)*\[事件\]/;
@@ -76,10 +76,7 @@ function incomingWorldbook(intent: InstallIntent, stamp: (key: string) => Row, c
       if ("comment" in item) item.comment = formattedName;
       if (typeof item.content === "string" && item.content.includes("poem-workshop-meta:")) {
         identity(item);
-        item.content = item.content.replace(
-          /<%# poem-workshop-meta:v1-start\n[\s\S]*?\npoem-workshop-meta:v1-end %>/g,
-          "",
-        );
+        item.content = item.content.replace(LEGACY_META_BLOCK, "");
       }
       const metadata = stamp(entryKey(item, index));
       return writeEntry(item, {

@@ -2,6 +2,7 @@ import type { ProjectSummary } from "../../api";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import type { InstalledItem } from "./Installed";
+import { hasPublishedUpdate, isInstalledVersionCurrent } from "./version-match";
 
 function describeInstanceChoice(item: InstalledItem): string {
   const parts: string[] = [];
@@ -9,12 +10,11 @@ function describeInstanceChoice(item: InstalledItem): string {
   if (item.instance.location.character) parts.push(`角色卡「${item.instance.location.character}」`);
   const locationText = parts.length > 0 ? parts.join(" · ") : "当前位置";
   const currentLabel = item.project?.versionLabel ? `v${item.project.versionLabel.replace(/^v/i, "")}` : "当前线上版本";
-  const versionText =
-    item.project?.publishedVersionId === item.instance.version
-      ? currentLabel
-      : item.project?.publishedVersionId
-        ? `待更新（线上最新 ${currentLabel}）`
-        : "本地已装版本";
+  const versionText = isInstalledVersionCurrent(item.instance, item.project)
+    ? currentLabel
+    : hasPublishedUpdate(item.instance, item.project)
+      ? `待更新（线上最新 ${currentLabel}）`
+      : "本地已装版本";
   return `${locationText} · ${versionText}`;
 }
 

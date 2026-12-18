@@ -71,7 +71,8 @@ export type StartAsset = {
 
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
-const META_BLOCK = /<%# poem-workshop-meta:v1-start\n[\s\S]*?\npoem-workshop-meta:v1-end %>/g;
+const META_BLOCK =
+  /<%#[ \t]*poem-workshop-meta:v1-start[ \t]*\r?\n[\s\S]*?\r?\n[ \t]*poem-workshop-meta:v1-end[ \t]*%>/g;
 const REGEX_SUMMARY_LENGTH = 120;
 
 function asRecord(value: unknown): Record<string, unknown> | null {

@@ -17,6 +17,7 @@ import {
 } from "./hostConnectionStatus";
 import { useHostMessages } from "./useHostMessages";
 import { useHostMutations } from "./useHostMutations";
+import { hasPublishedUpdate } from "./version-match";
 
 export type { HostContext } from "./hostConnectionStatus";
 
@@ -66,8 +67,7 @@ function resolveHostOrigin(): string | null {
 function projectInstallationState(context: HostContext | null, project: ProjectSummary): InstallState {
   const instances = context?.installationScan?.instances.filter((instance) => instance.projectId === project.id) ?? [];
   if (!instances.length) return "notInstalled";
-  if (instances.some((instance) => project.publishedVersionId && instance.version !== project.publishedVersionId))
-    return "updateAvailable";
+  if (instances.some((instance) => hasPublishedUpdate(instance, project))) return "updateAvailable";
   if (instances.some((instance) => instance.state === "localChanged")) return "localChanged";
   if (instances.some((instance) => instance.state === "baselineUnknown") || context?.installationScan?.failures.length)
     return "scanIncomplete";

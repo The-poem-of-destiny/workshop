@@ -5,6 +5,7 @@ import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
 import { type InstallBridge, type InstallCompletion, UncertainInstallError } from "../../lib/install-bridge";
+import { normalizeVersionLabel } from "./version-match";
 
 type InstallDialogWorldbooks = {
   primary?: string | null;
@@ -81,6 +82,9 @@ function formatTargetVersionLabel(project: InstallIntent["project"]): string {
 function formatInstalledVersionStatus(installedVersion: string | undefined, project: InstallIntent["project"]): string {
   if (!installedVersion) return "请以预览为准";
   if (project && installedVersion === project.version) return formatTargetVersionLabel(project);
+  const installedLabel = normalizeVersionLabel(installedVersion);
+  const currentLabel = normalizeVersionLabel(project?.versionLabel);
+  if (installedLabel && currentLabel && installedLabel === currentLabel) return formatTargetVersionLabel(project);
   return project ? "待更新的旧版本" : "本地已装版本";
 }
 

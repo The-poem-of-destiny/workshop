@@ -6,7 +6,9 @@ import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { BatchResults } from "./BatchResults";
 import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
+import { LegacyMigrationBanner, LegacyMigrationDialog } from "./LegacyMigrationPrompt";
 import type { LegacyConversionReceipt } from "./useHostConnection";
+import { hasPublishedUpdate, isInstalledVersionCurrent } from "./version-match";
 
 function ConversionReceipt({
   receipt,
@@ -132,10 +134,13 @@ type InstalledRowProps = {
 function InstalledRow({ item, mutating, onRetry, onOpen, onUpdate, onUninstall, onMigrate }: InstalledRowProps) {
   const instance = item.instance;
   const removed = !item.failed && item.project === null;
-  const update = Boolean(item.project?.publishedVersionId && item.project.publishedVersionId !== instance.version);
+  const update = hasPublishedUpdate(instance, item.project);
   const currentVersionText = item.project?.versionLabel ? `v${item.project.versionLabel}` : "当前线上版本";
-  const installedVersionText =
-    item.project?.publishedVersionId === instance.version ? currentVersionText : update ? "已装旧版本" : "本地记录版本";
+  const installedVersionText = isInstalledVersionCurrent(instance, item.project)
+    ? currentVersionText
+    : update
+      ? "已装旧版本"
+      : "本地记录版本";
 
   return (
     <li className="installed-item">
@@ -448,6 +453,82 @@ function InstalledEmptyPrompt({ hasWorldbooks }: { hasWorldbooks: boolean }) {
   );
 }
 
+function InstalledScopeSummary({
+  scan,
+  installBlock,
+  scanning,
+  mutating,
+  converting,
+  conversionReceipt,
+  onOpenLegacyDialog,
+  onReinstall,
+}: {
+  scan: InstallScan;
+  installBlock: string | null;
+  scanning: boolean;
+  mutating: boolean;
+  converting: boolean;
+  conversionReceipt: LegacyConversionReceipt | null;
+  onOpenLegacyDialog: (worldbooks: string[]) => void;
+  onReinstall?: () => void;
+}) {
+  return (
+    <section className="installed-scope" aria-label="本次扫描结果范围">
+      <h2>本次已扫描范围</h2>
+      <p>
+        世界书：{scan.scope.worldbooks.join("、") || "无"} · 当前角色卡：
+        {formatCharacterCardName(scan.scope.character)}
+      </p>
+      <p className="hint">转换旧格式前请先备份相关世界书。</p>
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={Boolean(installBlock) || scanning || mutating || converting || scan.scope.worldbooks.length === 0}
+        onClick={() => onOpenLegacyDialog([...scan.scope.worldbooks])}
+      >
+        {converting ? "转换中…" : "一键转换旧格式"}
+      </Button>
+      <div role="status">
+        <ConversionReceipt receipt={conversionReceipt} scope={scan.scope} />
+      </div>
+      {scan.failures.length ? (
+        <>
+          <h3>读取异常项</h3>
+          <ul>
+            {scanEntryKeys(scan.failures).map(({ entry: failure, key }) => (
+              <li key={key}>
+                {failure.location}：{failure.reason}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {scan.ambiguous.length ? (
+        <>
+          <h3>待核对内容</h3>
+          <ul>
+            {scanEntryKeys(scan.ambiguous).map(({ entry: item, key }) => (
+              <li key={key}>
+                <strong>{item.location}</strong>：{item.reason}
+                <p>{item.guidance}</p>
+              </li>
+            ))}
+          </ul>
+          <p className="hint">
+            不支持手工认领。请先备份并检查疑似内容，避免重复条目。
+            {installBlock ? null : "如需重新安装，请从项目详情选择明确的目标。"}
+          </p>
+          {onReinstall ? (
+            <Button type="button" variant="secondary" onClick={onReinstall} disabled={mutating}>
+              {installBlock ? "浏览项目" : "浏览项目并重新安装"}
+            </Button>
+          ) : null}
+        </>
+      ) : null}
+    </section>
+  );
+}
+
 export function Installed({
   scan,
   worldbooks,
@@ -506,6 +587,8 @@ export function Installed({
   const [batchProgress, setBatchProgress] = useState<BatchOperationProgress | null>(null);
   const [batchSummary, setBatchSummary] = useState<BatchOperationSummary | null>(null);
   const [batchError, setBatchError] = useState<string | null>(null);
+  const [legacyDialogBooks, setLegacyDialogBooks] = useState<string[] | null>(null);
+  const [legacyBannerDismissed, setLegacyBannerDismissed] = useState(false);
   const batchAbortRef = useRef<AbortController | null>(null);
   const availableBooks = useMemo(() => [...new Set(worldbooks?.available ?? [])].sort(), [worldbooks]);
   const characterBooks = useMemo(() => characterBoundWorldbooks(worldbooks), [worldbooks]);
@@ -544,11 +627,28 @@ export function Installed({
     updateSelection(next);
   }
 
-  const updateItems = items.filter((item) =>
-    Boolean(item.project?.publishedVersionId && item.project.publishedVersionId !== item.instance.version),
+  const updateItems = items.filter((item) => hasPublishedUpdate(item.instance, item.project));
+  const legacyBookItems = items.filter(
+    (item) => item.instance.source === "legacy" && Boolean(item.instance.location.worldbook),
+  );
+  const legacyWorldbooks = useMemo(
+    () => [...new Set(legacyBookItems.map((item) => item.instance.location.worldbook as string))].sort(),
+    [legacyBookItems],
   );
   const visibleItems = onlyUpdates ? updateItems : items;
   const activeCharacter = scan?.scope.character ?? characterName ?? null;
+
+  function openLegacyMigrationDialog(worldbooksToConvert: string[]): void {
+    if (worldbooksToConvert.length === 0) return;
+    setLegacyDialogBooks(worldbooksToConvert);
+  }
+
+  function confirmLegacyMigration(): void {
+    if (!legacyDialogBooks || legacyDialogBooks.length === 0 || converting) return;
+    const targets = [...legacyDialogBooks];
+    setLegacyDialogBooks(null);
+    void onConvertLegacy(targets);
+  }
 
   function openBatchUpdateDialog(): void {
     setBatchProgress(null);
@@ -597,6 +697,16 @@ export function Installed({
           <p className="installed-sub">同一项目在每本世界书中最多安装一份；更新、迁移和卸载只针对你选中的位置。</p>
         </div>
         <div className="installed-head-actions">
+          {legacyBookItems.length > 0 && !installBlock ? (
+            <Button
+              type="button"
+              size="sm"
+              disabled={scanning || mutating || converting || batchRunning}
+              onClick={() => openLegacyMigrationDialog(legacyWorldbooks)}
+            >
+              {converting ? "迁移中…" : `一键迁移旧格式（${legacyBookItems.length}）`}
+            </Button>
+          ) : null}
           {updateItems.length > 0 && !installBlock && onBatchUpdate ? (
             <Button
               type="button"
@@ -633,6 +743,16 @@ export function Installed({
           {error ?? installBlock}
         </p>
       ) : null}
+      {scan && legacyBookItems.length > 0 && !legacyBannerDismissed ? (
+        <LegacyMigrationBanner
+          count={legacyBookItems.length}
+          worldbooks={legacyWorldbooks}
+          converting={converting}
+          disabled={Boolean(installBlock) || scanning || mutating || converting || batchRunning}
+          onOpen={() => openLegacyMigrationDialog(legacyWorldbooks)}
+          onDismiss={() => setLegacyBannerDismissed(true)}
+        />
+      ) : null}
       {worldbooks ? (
         <ScanScopePicker
           worldbooks={worldbooks}
@@ -648,68 +768,16 @@ export function Installed({
         />
       ) : null}
       {scan ? (
-        <section className="installed-scope" aria-label="本次扫描结果范围">
-          <h2>本次已扫描范围</h2>
-          <p>
-            世界书：{scan.scope.worldbooks.join("、") || "无"} · 当前角色卡：
-            {formatCharacterCardName(scan.scope.character)}
-          </p>
-          <p className="hint">转换旧格式前请先备份相关世界书。</p>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={Boolean(installBlock) || scanning || mutating || converting || scan.scope.worldbooks.length === 0}
-            onClick={() => {
-              const worldbooks = [...scan.scope.worldbooks];
-              if (
-                window.confirm(
-                  `将转换以下世界书中可安全识别的工坊旧格式：\n${worldbooks.join("、")}\n\n有歧义或冲突的项目会跳过。此操作会写入世界书，请先备份。继续吗？`,
-                )
-              ) {
-                void onConvertLegacy(worldbooks);
-              }
-            }}
-          >
-            {converting ? "转换中…" : "一键转换旧格式"}
-          </Button>
-          <div role="status">
-            <ConversionReceipt receipt={conversionReceipt} scope={scan.scope} />
-          </div>
-          {scan.failures.length ? (
-            <>
-              <h3>读取异常项</h3>
-              <ul>
-                {scanEntryKeys(scan.failures).map(({ entry: failure, key }) => (
-                  <li key={key}>
-                    {failure.location}：{failure.reason}
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : null}
-          {scan.ambiguous.length ? (
-            <>
-              <h3>待核对内容</h3>
-              <ul>
-                {scanEntryKeys(scan.ambiguous).map(({ entry: item, key }) => (
-                  <li key={key}>
-                    <strong>{item.location}</strong>：{item.reason}
-                    <p>{item.guidance}</p>
-                  </li>
-                ))}
-              </ul>
-              <p className="hint">
-                不支持手工认领。请先备份并检查疑似内容，避免重复条目。
-                {installBlock ? null : "如需重新安装，请从项目详情选择明确的目标。"}
-              </p>
-              {onReinstall ? (
-                <Button type="button" variant="secondary" onClick={onReinstall} disabled={mutating}>
-                  {installBlock ? "浏览项目" : "浏览项目并重新安装"}
-                </Button>
-              ) : null}
-            </>
-          ) : null}
-        </section>
+        <InstalledScopeSummary
+          scan={scan}
+          installBlock={installBlock}
+          scanning={scanning}
+          mutating={mutating}
+          converting={converting}
+          conversionReceipt={conversionReceipt}
+          onOpenLegacyDialog={openLegacyMigrationDialog}
+          onReinstall={onReinstall}
+        />
       ) : !loading ? (
         <InstalledEmptyPrompt hasWorldbooks={Boolean(worldbooks)} />
       ) : null}
@@ -743,6 +811,14 @@ export function Installed({
           ))}
         </ul>
       )}
+      {legacyDialogBooks ? (
+        <LegacyMigrationDialog
+          worldbooks={legacyDialogBooks}
+          converting={converting}
+          onClose={() => setLegacyDialogBooks(null)}
+          onConfirm={confirmLegacyMigration}
+        />
+      ) : null}
       {batchOpen ? (
         <BatchUpdateDialog
           updateItems={updateItems}

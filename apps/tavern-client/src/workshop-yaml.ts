@@ -6,7 +6,10 @@ import type { Identity, Row } from "./install-model.js";
 const INDEX_NAME = "[工坊]创意工坊项目注册表";
 const LEGACY_INDEX_NAME = "[WS]创意工坊项目注册表";
 const BLOCK = /<%#([\s\S]*?)%>/g;
-const LEGACY = /<%# poem-workshop-meta:v1-start\n[\s\S]*?\npoem-workshop-meta:v1-end %>/g;
+export const LEGACY_META_START = /<%#[ \t]*poem-workshop-meta:v1-start[ \t]*\r?\n/g;
+export const LEGACY_META_END = /\r?\n[ \t]*poem-workshop-meta:v1-end[ \t]*%>/g;
+export const LEGACY_META_BLOCK =
+  /<%#[ \t]*poem-workshop-meta:v1-start[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*poem-workshop-meta:v1-end[ \t]*%>/g;
 
 type IndexProject = {
   project_id: string;
@@ -79,7 +82,7 @@ export function entryIdentity(content: string): Identity | null {
 }
 export function writeEntry(row: Row, id: Identity): Row {
   const result = structuredClone(row);
-  result.content = setNamespace(String(result.content ?? "").replace(LEGACY, ""), "workshop_entry", {
+  result.content = setNamespace(String(result.content ?? "").replace(LEGACY_META_BLOCK, ""), "workshop_entry", {
     version: 1,
     project_id: id.projectId,
     entry_key: id.key,

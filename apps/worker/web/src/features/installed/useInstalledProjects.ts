@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type ProjectSummary } from "../../api";
 import type { InstalledItem } from "./Installed";
-
 import type { HostContext } from "./useHostConnection";
+import { hasPublishedUpdate } from "./version-match";
 
 type InstalledProjectsOptions = HostContext | null;
 export function useInstalledProjects(context: InstalledProjectsOptions, enabled: boolean) {
@@ -75,9 +75,7 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
   const installedUpdateCount =
     installedPending || Object.keys(installedFailed).length > 0
       ? null
-      : installedItems.filter((item) =>
-          Boolean(item.project?.publishedVersionId && item.instance.version !== item.project.publishedVersionId),
-        ).length;
+      : installedItems.filter((item) => hasPublishedUpdate(item.instance, item.project)).length;
   function reloadInstalledProjects(): void {
     checkRequested.current = true;
     setInstalledReload((value) => value + 1);
