@@ -189,6 +189,10 @@ export function useAuthorReviewNotifications({
   const seenRef = useRef<SeenAuthorReviews | null>(null);
   const lastCheckAtRef = useRef(0);
   const inFlightRef = useRef(false);
+  const pushToastRef = useRef(pushToast);
+  pushToastRef.current = pushToast;
+  const onOpenProjectRef = useRef(onOpenProject);
+  onOpenProjectRef.current = onOpenProject;
 
   const syncAuthorProjects = useCallback(
     (items: readonly AuthorReviewTrackable[]) => {
@@ -199,10 +203,10 @@ export function useAuthorReviewNotifications({
       if (changed) writeSeenAuthorReviews(userId, nextSeen);
       // Push oldest first so the newest notification sits at the top of the stack.
       for (const notification of [...notifications].reverse()) {
-        pushToast(formatAuthorReviewToast(notification, onOpenProject));
+        pushToastRef.current(formatAuthorReviewToast(notification, (id) => onOpenProjectRef.current(id)));
       }
     },
-    [userId, pushToast, onOpenProject],
+    [userId],
   );
 
   const checkForUpdates = useCallback(
@@ -220,7 +224,9 @@ export function useAuthorReviewNotifications({
       } catch {
         // Silent best-effort check; never disrupt browsing.
       } finally {
-        inFlightRef.current = false;
+        if (session === getSessionGeneration()) {
+          inFlightRef.current = false;
+        }
       }
     },
     [userId, syncAuthorProjects],

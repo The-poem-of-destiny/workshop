@@ -134,9 +134,14 @@ function useProjectCoverRows(
   onRead: (draft: AuthorProject) => void,
 ) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
   const [initialTab, setInitialTab] = useState<EditorTabId>("profile");
   const initialSelection = useRef(initialSelectedId);
   const initialSelectionTab = useRef(initialSelectedTab);
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
   const openingRequest = useRef(0);
   useEffect(
     () => () => {
@@ -167,6 +172,10 @@ function useProjectCoverRows(
     const write = writes.get(item.project.id);
     if ((write?.session === session && coverRowStatus(item, write)) || needsDraftRead(item)) return;
     initialSelection.current = null;
+    if (selectedIdRef.current && selectedIdRef.current !== item.project.id && dirtyRef.current) {
+      if (!window.confirm("还有未保存的修改或未上传的文件，确定放弃并切换项目？")) return;
+      setDirty(false);
+    }
     setInitialTab(initialSelectionTab.current);
     setSelectedId(item.project.id);
   }, [initialSelectedId, initialSelectedTab, items, session, writes]);
@@ -230,6 +239,8 @@ function useProjectCoverRows(
     controls,
     selectedId,
     setSelectedId,
+    dirty,
+    setDirty,
     initialTab,
     checkCover: selectedWrite?.session === session && selectedWrite.state === "unverified",
   };
@@ -525,6 +536,8 @@ export function MyProjects({
     controls: coverControls,
     selectedId,
     setSelectedId,
+    dirty,
+    setDirty,
     initialTab,
     checkCover,
   } = useProjectCoverRows(
@@ -545,7 +558,6 @@ export function MyProjects({
   const [visibilityFilter, setVisibilityFilter] = useState<"all" | Visibility>("all");
   const [returnedId, setReturnedId] = useState<string | null>(null);
   const [collectionDirty, setCollectionDirty] = useState(false);
-  const [dirty, setDirty] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [failedCovers, setFailedCovers] = useState<Record<string, boolean>>({});

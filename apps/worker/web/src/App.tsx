@@ -368,9 +368,9 @@ export function App() {
   const [avatarFailed, setAvatarFailed] = useAvatarFailure(me?.avatarUrl);
   const handleOpenAuthorProject = useCallback(
     (projectId: string) => {
+      if (!setView("projects")) return;
       setSelected(null);
       setInitialProjectSelection({ id: projectId, tab: "release" });
-      setView("projects");
     },
     [setSelected, setView],
   );
