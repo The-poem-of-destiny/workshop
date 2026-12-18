@@ -30,9 +30,7 @@ export type BatchInstallTargetOptions = {
   bindWorldbook?: boolean;
 };
 type Step =
-  | { status: "succeeded"; result: InstallCompletion }
-  | { status: "cancelled" }
-  | { status: "skipped"; detail: string };
+  { status: "succeeded"; result: InstallCompletion } | { status: "cancelled" } | { status: "skipped"; detail: string };
 type Job = Item & { run: () => Promise<Step> };
 type BatchBridge = Pick<InstallBridge, "preview" | "cancel" | "confirm">;
 
