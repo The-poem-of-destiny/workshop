@@ -209,7 +209,7 @@ export function WorkshopWorkspaces({
     <Subscriptions
       subscriptionOverrides={subscriptions.subscriptionOverrides}
       updatedIds={subscriptions.updatedSubscriptionIds}
-      onLoaded={subscriptions.syncSubscriptionItems}
+      loadSubscriptions={subscriptions.loadSubscriptions}
       onMarkSeen={subscriptions.markSubscriptionSeen}
       onMarkAllSeen={subscriptions.markAllSubscriptionsSeen}
       onSubscriptionChange={subscriptions.onSubscriptionChange}

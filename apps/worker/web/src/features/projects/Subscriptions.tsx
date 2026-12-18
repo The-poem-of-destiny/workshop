@@ -263,7 +263,7 @@ export function Subscriptions({
   onError,
   subscriptionOverrides,
   updatedIds,
-  onLoaded,
+  loadSubscriptions,
   onMarkSeen,
   onMarkAllSeen,
   onSubscriptionChange,
@@ -279,7 +279,7 @@ export function Subscriptions({
   onError: (message: string) => void;
   subscriptionOverrides: Record<string, boolean>;
   updatedIds?: ReadonlySet<string>;
-  onLoaded?: (items: ProjectSummary[]) => void;
+  loadSubscriptions: () => Promise<ProjectSummary[]>;
   onMarkSeen?: (project: ProjectSummary) => void;
   onMarkAllSeen?: () => void;
   onSubscriptionChange: (projectId: string, subscribed: boolean) => void;
@@ -322,19 +322,12 @@ export function Subscriptions({
     };
   }, []);
 
-  const onLoadedRef = useRef(onLoaded);
-  onLoadedRef.current = onLoaded;
-
   useEffect(() => {
     let active = true;
     setError(null);
-    api
-      .subscriptions()
-      .then((result) => {
-        if (active) {
-          setItems(result.items);
-          onLoadedRef.current?.(result.items);
-        }
+    loadSubscriptions()
+      .then((items) => {
+        if (active) setItems(items);
       })
       .catch((reason) => {
         if (active) {
@@ -347,7 +340,7 @@ export function Subscriptions({
     return () => {
       active = false;
     };
-  }, [reload]);
+  }, [reload, loadSubscriptions]);
 
   const subscribedItems = useMemo(
     () => items.filter((project) => subscriptionOverrides[project.id] !== false && !removed.has(project.id)),

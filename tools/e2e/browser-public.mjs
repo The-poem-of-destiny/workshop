@@ -1,4 +1,5 @@
 import { request } from "node:http";
+import { checkCatalogueSubscriptions } from "./browser-catalogue-subscriptions.mjs";
 import { checkPrivateVersionNotes } from "./browser-version-notes.mjs";
 import { assert, sleep, tokens } from "./harness.mjs";
 
@@ -934,6 +935,7 @@ export async function runBrowserPublicChecks(ctx, state) {
   await checkMobileBrowseAndDetail(ctx);
   await checkAccountMenu(ctx);
   await checkSortTabs(ctx, state);
+  await checkCatalogueSubscriptions(ctx, state);
   await checkDetailInteractions(ctx, state);
   await checkRecommendations(ctx, state);
   await checkPrivateVersionNotes(ctx, state);
