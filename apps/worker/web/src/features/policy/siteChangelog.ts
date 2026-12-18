@@ -26,6 +26,31 @@ export const SITE_CHANGELOG_KIND_LABELS: Record<SiteChangelogItemKind, string> =
  */
 export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
   {
+    id: "v1.0.0-rc.16",
+    version: "v1.0.0-rc.16",
+    date: "2026-12-18",
+    items: [
+      {
+        kind: "feature",
+        title: "已安装扫描新增本地上下文占用估算、占比条与筛选排序",
+        detail:
+          "在「已安装模组」中按扫描范围本地估算常驻、按需触发与已关闭条目的 token 占用，并对比工坊模组与基础世界书构成；单个模组新增占用占比条，列表支持按状态筛选与按占用从高到低排序。",
+      },
+      {
+        kind: "fix",
+        title: "修复目录订阅状态同步与合集搜索翻页问题",
+        detail:
+          "修复目录页迟到响应覆盖订阅状态及读取失败时的误操作，同时修复合集目录切换搜索条件后无法正常翻页或重试的问题。",
+      },
+      {
+        kind: "fix",
+        title: "修复作品发布、归档与审核流转中的状态异常",
+        detail:
+          "保留作品首次发布时间并修正创作、归档与审核流转中的边界问题；审核台单列正则脚本执行顺序变化，便于核对改动。",
+      },
+    ],
+  },
+  {
     id: "v1.0.0-rc.15",
     version: "v1.0.0-rc.15",
     date: "2026-12-18",
