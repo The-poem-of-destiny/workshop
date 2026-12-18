@@ -6,12 +6,16 @@ import test, { after } from "node:test";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { parse as parseYaml } from "yaml";
-import { worldbook as persistBook, regex as persistRegex } from "./host-fixture.mjs";
+import { worldbook as persistBook, regex as persistRegex, rawRegex } from "./host-fixture.mjs";
 
 const dir = await mkdtemp(path.join(os.tmpdir(), "cw-install-"));
 const outfile = path.join(dir, "install.mjs");
 await build({
-  entryPoints: [path.resolve("src/install.ts")],
+  stdin: {
+    contents:
+      'export { createInstallManager } from "./src/install.ts"; export { canRoundTripCharacterRegex } from "./src/regex-host.ts";',
+    resolveDir: process.cwd(),
+  },
   bundle: true,
   format: "esm",
   platform: "node",
@@ -19,7 +23,7 @@ await build({
   outfile,
   logLevel: "silent",
 });
-const { createInstallManager } = await import(pathToFileURL(outfile).href);
+const { createInstallManager, canRoundTripCharacterRegex } = await import(pathToFileURL(outfile).href);
 after(() => rm(dir, { recursive: true, force: true }));
 const clone = (value) => structuredClone(value);
 const registryName = "[工坊]创意工坊项目注册表";
@@ -47,6 +51,9 @@ function harness(options, shared, withInstallLock) {
   const state = shared ?? {
     books: { A: [], B: [] },
     regex: [],
+    rawRegex: undefined,
+    beforeRegexUpdate: null,
+    wrapRegexRejection: false,
     packs: { start: null },
     records: {},
     character: "avatar.png",
@@ -71,6 +78,17 @@ function harness(options, shared, withInstallLock) {
         return clone(state.books[name].map(persistBook));
       },
       regex: () => clone(state.regex.map(persistRegex)),
+      regexCanRoundTrip(character, rows) {
+        return canRoundTripCharacterRegex(
+          {
+            characterId: 0,
+            characters: [{ avatar: state.character, data: { extensions: { regex_scripts: state.rawRegex } } }],
+          },
+          character,
+          rows,
+          "4.13.1",
+        );
+      },
       packs: () => clone(state.packs),
       records: () => clone(state.records),
       uuid: () => `id-${++state.nextId}`,
@@ -82,10 +100,18 @@ function harness(options, shared, withInstallLock) {
         state.books[name] = clone(next.map(persistBook));
       },
       async updateRegex(update) {
+        state.beforeRegexUpdate?.();
         state.characterWrites++;
-        const next = update(clone(state.regex.map(persistRegex)));
+        let next;
+        try {
+          next = update(clone(state.regex.map(persistRegex)));
+        } catch (error) {
+          if (state.wrapRegexRejection) throw new Error("宿主包装了正则错误", { cause: error });
+          throw error;
+        }
         state.writes++;
         state.regex = clone(next.map(persistRegex));
+        if (state.rawRegex) state.rawRegex = state.regex.map(rawRegex);
       },
       async updatePack(kind, update) {
         state.characterWrites++;
@@ -474,7 +500,7 @@ test("conflicting legacy identity prevents conversion without modifying the book
   assert.ok(scan.ambiguous.some((item) => item.location.startsWith("A /")));
   await assert.rejects(
     h.manager.preview({ action: "migrate", instanceId: "legacy:legacy:book:A", targetWorldbook: "B" }),
-    /冲突或损坏/,
+    /来源世界书「A」（条目的身份载体相互冲突）.*同一张角色卡.*已安装模组.*勾选涉及的世界书.*待核对内容.*不要删除归属不明的条目/,
   );
   assert.equal(h.state.writes, 0);
   assert.deepEqual(h.state.books, before);
@@ -666,8 +692,231 @@ test("official entries remain untouched; workshop markers require identity and i
         files: files("1"),
         targetWorldbook: "A",
       }),
-      /冲突或损坏/,
+      /目标世界书「A」.*已安装模组.*待核对内容/,
     );
+  }
+});
+
+test("ambiguous target warning identifies the book without exposing blocked entry contents", async () => {
+  const h = harness();
+  h.state.character = null;
+  const target = "异常\u202e世界书";
+  h.state.books[target] = [{ name: "[工坊] blocked entry", content: "private-entry-text" }];
+  await assert.rejects(
+    h.manager.preview({
+      action: "install",
+      project: { id: "p", version: "1" },
+      files: { worldbook: files("1").worldbook },
+      targetWorldbook: target,
+    }),
+    (error) => {
+      assert.match(error.message, /目标世界书「异常 世界书」.*已安装模组.*待核对内容/);
+      assert.doesNotMatch(error.message, /blocked entry|private-entry-text|\u202e|请先手动移除|同一张角色卡/);
+      return true;
+    },
+  );
+  assert.equal(h.state.writes, 0);
+});
+
+test("legacy-looking regex without a trusted version explains the character block without disclosing row data", async () => {
+  const h = harness();
+  const sampleId = "creative_workshop:project:00000000-0000-4000-8000-000000000001";
+  h.state.regex = [
+    { id: sampleId, script_name: "private name", find_regex: "private pattern", replace_string: "private replacement" },
+  ];
+  const original = clone(h.state.regex);
+  const scan = await h.manager.scan();
+  assert.equal(scan.instances.length, 0);
+  assert.equal(scan.ambiguous[0]?.reason, "Error: 正则缺少有效的版本或安装记录");
+  await assert.rejects(
+    h.manager.preview({ action: "install", project: { id: "p", version: "1" }, files: { regex: files("1").regex } }),
+    (error) => {
+      assert.match(error.message, /当前角色卡（正则缺少有效的版本或安装记录）.*待核对内容/);
+      assert.equal(error.message.includes(sampleId), false);
+      assert.doesNotMatch(error.message, /Error:|private|avatar\.png/);
+      return true;
+    },
+  );
+  assert.equal(h.state.writes, 0);
+  assert.deepEqual(h.state.regex, original);
+});
+
+const V0_REGEX_PROJECT = "00000000-0000-4000-8000-00000000000a";
+const V0_REGEX_OTHER = "00000000-0000-4000-8000-000000000002";
+const V0_REGEX_ROW = "00000000-0000-4000-8000-000000000003";
+function unversionedRegexRow(secondProject = V0_REGEX_PROJECT) {
+  return persistRegex({
+    id: `creative_workshop:${V0_REGEX_PROJECT}:id:creative_workshop:${secondProject}:id:${V0_REGEX_ROW}`,
+    script_name: "Unverified historical row",
+    find_regex: "private pattern",
+    replace_string: "private replacement",
+    enabled: true,
+    source: { user_input: true },
+    destination: { display: true, prompt: true },
+  });
+}
+function characterRegexIntent(id = V0_REGEX_OTHER) {
+  return {
+    action: "install",
+    project: { id, version: "1" },
+    files: { regex: files("1").regex },
+  };
+}
+
+test("unrelated regex install preserves unversioned regex rows and never adopts their project", async () => {
+  const h = harness();
+  h.state.regex = [
+    unversionedRegexRow(),
+    persistRegex({ id: "third-party", script_name: "personal", find_regex: "x", replace_string: "y" }),
+  ];
+  h.state.rawRegex = h.state.regex.map(rawRegex);
+  const original = clone(h.state.regex);
+  const originalRaw = clone(h.state.rawRegex);
+  const before = await h.manager.scan();
+  assert.equal(before.instances.length, 0);
+  assert.equal(before.ambiguous.length, 1);
+  assert.match(before.ambiguous[0].reason, /正则缺少有效的版本或安装记录/);
+  const preview = await h.manager.preview(characterRegexIntent());
+  await h.manager.confirm(preview.previewId);
+  assert.deepEqual(h.state.regex.slice(0, original.length), original);
+  assert.equal(h.state.regex.length, original.length + 1);
+  assert.deepEqual(h.state.rawRegex.slice(0, originalRaw.length), originalRaw);
+  assert.deepEqual(
+    Object.values(h.state.records).map((record) => record.instance.projectId),
+    [V0_REGEX_OTHER],
+  );
+  assert.deepEqual(
+    h.state.records[preview.instanceId].baseline.regex.map((row) => row.id),
+    [h.state.regex.at(-1).id],
+  );
+  const after = await h.manager.scan();
+  assert.deepEqual(after.ambiguous, before.ambiguous);
+  assert.deepEqual(
+    after.instances.map((instance) => instance.projectId),
+    [V0_REGEX_OTHER],
+  );
+});
+
+test("versionless rows block the same project's regex install, update and removal", async () => {
+  const h = harness();
+  const intent = characterRegexIntent(V0_REGEX_PROJECT);
+  const managed = await h.manager.preview(intent);
+  await h.manager.confirm(managed.previewId);
+  h.state.regex.push(unversionedRegexRow());
+  const original = clone(h.state);
+  for (const candidate of [
+    intent,
+    characterRegexIntent(V0_REGEX_PROJECT.toUpperCase()),
+    { ...intent, action: "update", instanceId: managed.instanceId, project: { ...intent.project, version: "2" } },
+    { action: "uninstall", instanceId: managed.instanceId },
+  ]) {
+    await assert.rejects(h.manager.preview(candidate), /当前角色卡（正则缺少有效的版本或安装记录）.*待核对内容/);
+  }
+  assert.deepEqual({ ...h.state, nextId: original.nextId }, original); // Preview may allocate ephemeral UUIDs.
+});
+
+test("ambiguous versionless ownership still blocks the whole character", async () => {
+  for (const unsafe of [
+    [unversionedRegexRow(V0_REGEX_OTHER)],
+    [unversionedRegexRow(), unversionedRegexRow()],
+    [{ ...unversionedRegexRow(), id: `${unversionedRegexRow().id}\n` }],
+  ]) {
+    const h = harness();
+    h.state.regex = unsafe;
+    await assert.rejects(h.manager.preview(characterRegexIntent()), /当前角色卡.*待核对内容/);
+    assert.equal(h.state.writes, 0);
+  }
+});
+
+test("known unrelated historical regex rows do not block worldbook-only installation or binding", async () => {
+  const h = harness();
+  h.state.regex = [unversionedRegexRow()];
+  const original = clone(h.state.regex);
+  const preview = await h.manager.preview({
+    ...characterRegexIntent(),
+    files: { worldbook: files("1").worldbook },
+    targetWorldbook: "B",
+    bindWorldbook: true,
+  });
+  await h.manager.confirm(preview.previewId);
+  assert.deepEqual(h.state.regex, original);
+  assert.equal(h.state.characterWrites, 0);
+  assert.deepEqual(h.state.bindings.additional, ["B"]);
+});
+
+test("unrelated regex confirmation still rejects a change to an unversioned row after preview", async () => {
+  const h = harness();
+  h.state.regex = [unversionedRegexRow()];
+  h.state.rawRegex = h.state.regex.map(rawRegex);
+  const preview = await h.manager.preview(characterRegexIntent());
+  h.state.regex[0].replace_string = "concurrent player edit";
+  await assert.rejects(h.manager.confirm(preview.previewId), /预览后内容或角色状态已改变/);
+  assert.equal(h.state.writes, 0);
+  assert.equal(h.state.regex[0].replace_string, "concurrent player edit");
+});
+
+test("regex rewrite blocks when the raw list is unavailable or would lose any retained row metadata", async () => {
+  for (const modifyRaw of [
+    () => undefined,
+    (rows) => [{ ...rows[0], substituteRegex: 2 }, rows[1]],
+    (rows) => [rows[0], { ...rows[1], extensionData: { note: "existing third-party data" } }],
+  ]) {
+    const h = harness();
+    h.state.regex = [
+      unversionedRegexRow(),
+      persistRegex({ id: "third-party", script_name: "personal", find_regex: "x", replace_string: "y" }),
+    ];
+    h.state.rawRegex = modifyRaw(h.state.regex.map(rawRegex));
+    const before = clone(h.state);
+    await assert.rejects(h.manager.preview(characterRegexIntent()), /无法确认改写正则列表时能保留旧内容.*待核对内容/);
+    assert.deepEqual({ ...h.state, nextId: before.nextId }, before); // Preview may allocate ephemeral UUIDs.
+  }
+});
+
+test("raw-only changes reject a confirmed rewrite before replacement, including inside the updater", async () => {
+  for (const timing of ["before confirm", "inside updater"]) {
+    const h = harness();
+    h.state.regex = [unversionedRegexRow()];
+    h.state.rawRegex = h.state.regex.map(rawRegex);
+    const preview = await h.manager.preview(characterRegexIntent());
+    const mutate = () => {
+      h.state.rawRegex[0].substituteRegex = 1;
+    };
+    if (timing === "before confirm") mutate();
+    else h.state.beforeRegexUpdate = mutate;
+    await assert.rejects(h.manager.confirm(preview.previewId), /无法确认改写正则列表时能保留旧内容/);
+    assert.equal(h.state.rawRegex[0].substituteRegex, 1);
+    assert.equal(h.state.regex.length, 1);
+    if (timing === "before confirm") assert.equal(h.state.writes, 0);
+    assert.equal(h.state.records[preview.instanceId], undefined);
+    h.state.beforeRegexUpdate = null;
+    h.state.rawRegex[0].substituteRegex = 0;
+    const retry = await h.manager.preview(characterRegexIntent());
+    await h.manager.confirm(retry.previewId);
+    assert.equal(h.state.regex.length, 2);
+  }
+});
+
+test("raw callback rejection retains pending after book writes or when the host wraps the rejection", async () => {
+  for (const priorBookWrite of [true, false]) {
+    const h = harness();
+    h.state.regex = [unversionedRegexRow()];
+    h.state.rawRegex = h.state.regex.map(rawRegex);
+    const preview = await h.manager.preview(
+      priorBookWrite ? { ...characterRegexIntent(), files: files("1"), targetWorldbook: "B" } : characterRegexIntent(),
+    );
+    h.state.wrapRegexRejection = !priorBookWrite;
+    h.state.beforeRegexUpdate = () => {
+      h.state.rawRegex[0].substituteRegex = 1;
+    };
+    await assert.rejects(
+      h.manager.confirm(preview.previewId),
+      priorBookWrite ? /无法确认改写正则列表时能保留旧内容/ : /宿主包装了正则错误/,
+    );
+    assert.equal(h.state.records[preview.instanceId].pending, true);
+    assert.equal(h.state.rawRegex[0].substituteRegex, 1);
+    assert.equal(h.state.regex.length, 1);
+    assert.equal(entries(h.state.books.B).length, priorBookWrite ? 1 : 0);
   }
 });
 
@@ -1555,7 +1804,12 @@ test("start-pack slot normalizes cw:<projectId> + [工坊] name, isolates user/t
       project: { id: "another-start", version: "1" },
       files: { start: startPackJson("v1") },
     }),
-    /冲突或损坏/,
+    (error) => {
+      assert.match(error.message, /当前角色卡（工坊开局设定缺少有效项目标识）.*已安装模组.*待核对内容/);
+      assert.doesNotMatch(error.message, /cw:broken|avatar\.png|请先手动移除/);
+      assert.doesNotMatch(error.message, /目标世界书|来源世界书/);
+      return true;
+    },
   );
   // Pure worldbook-only install to book A remains unaffected by character ambiguity.
   const wbOnly = await h.manager.preview({

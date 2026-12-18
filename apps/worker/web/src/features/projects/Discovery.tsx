@@ -2,7 +2,8 @@ import { BookOpen, ChevronLeft, ChevronRight, History } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { DiscoveryResponse, ProjectSummary } from "../../api";
 import { plainMarkdownExcerpt } from "../../lib/markdown";
-import type { HomeLoadState } from "../../shell/useWorkshopHome";
+import type { HomeLoadState, useWorkshopHome } from "../../shell/useWorkshopHome";
+import { hasEditorialPlacement, isLiveEditorial, orderDiscoveryItems } from "./discoveryPresentation";
 import { projectCoverStyle } from "./projectCoverStyle";
 import { projectDate } from "./projectDate";
 import "../../styles/discovery.css";
@@ -27,28 +28,6 @@ const SCROLL_EDGE_EPSILON = 2;
 
 function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-function shuffleInPlace<T>(list: T[]): T[] {
-  for (let i = list.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    const current = list[i]!;
-    list[i] = list[j]!;
-    list[j] = current;
-  }
-  return list;
-}
-
-function orderDiscoveryItems(items: DiscoveryProject[]): DiscoveryProject[] {
-  if (items.length <= 1) return [...items];
-  const recommended = items.filter((item) => item.pool === "recommended");
-  if (!recommended.length) return shuffleInPlace([...items]);
-
-  const featured = recommended[Math.floor(Math.random() * recommended.length)]!;
-  const rest = shuffleInPlace(items.filter((item) => item !== featured));
-  const featuredSlot = Math.floor(Math.random() * 2);
-  rest.splice(featuredSlot, 0, featured);
-  return rest;
 }
 
 function DiscoveryBackdrop({ coverUrl }: { coverUrl: string | null }) {
@@ -105,14 +84,20 @@ function Cover({ project }: { project: ProjectSummary }) {
 const excerpt = (text: string | null, limit = 240) =>
   plainMarkdownExcerpt(text, "暂无项目简介，打开详情了解更多。", limit, { preserveLines: true });
 
-function DiscoveryRecommendations({ recommendations }: { recommendations: DiscoveryProject["recommendations"] }) {
+function DiscoveryRecommendations({
+  recommendations,
+  now,
+}: {
+  recommendations: DiscoveryProject["recommendations"];
+  now: number;
+}) {
   const [index, setIndex] = useState(0);
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
   const currentIndex = Math.min(index, Math.max(0, recommendations.length - 1));
   const recommendation = recommendations[currentIndex];
   if (!recommendation) return null;
   const { curator, comment, tier } = recommendation;
-  const headingLabel = TIER_LABELS[tier] ?? "玩家推荐";
+  const headingLabel = tier === "editorial" && !isLiveEditorial(recommendation, now) ? "历史评语" : TIER_LABELS[tier];
   return (
     <section className="discovery-recommendation" aria-label={headingLabel}>
       <header className="discovery-recommendation-heading">
@@ -156,22 +141,27 @@ function DiscoveryRecommendations({ recommendations }: { recommendations: Discov
 
 function DiscoveryBrowser({
   items,
+  now,
   onOpen,
   onAuthor,
 }: {
   items: DiscoveryProject[];
+  now: number;
   onOpen: (project: ProjectSummary, opener: HTMLElement) => void;
   onAuthor?: (author: { id: string; name: string }) => void;
 }) {
-  const [orderedIds] = useState(() => orderDiscoveryItems(items).map((item) => item.id));
+  const [orderedIds] = useState(() => orderDiscoveryItems(items, now).map((item) => item.id));
   const orderedItems = useMemo(() => {
     const byId = new Map(items.map((item) => [item.id, item]));
     const mapped: DiscoveryProject[] = [];
     for (const id of orderedIds) {
       const item = byId.get(id);
-      if (item) mapped.push(item);
+      if (item) {
+        mapped.push(item);
+        byId.delete(id);
+      }
     }
-    return mapped.length ? mapped : items;
+    return [...mapped, ...byId.values()];
   }, [items, orderedIds]);
   const itemCount = orderedItems.length;
   const [selectedId, setSelectedId] = useState(() => orderedItems[0]!.id);
@@ -187,6 +177,7 @@ function DiscoveryBrowser({
   const project = orderedItems[selectedIndex]!;
   const updatedDate = projectDate(project.updatedAt).full;
   const hasRecommendations = project.recommendations.length > 0;
+  const showPool = project.pool !== "recommended" || hasEditorialPlacement(project, now);
   const visibleTags = project.tags.filter((tag) => tag !== project.projectType).slice(0, 6);
 
   useEffect(() => {
@@ -405,12 +396,14 @@ function DiscoveryBrowser({
                 </p>
               </div>
               <div className="discovery-bottom-anchor">
-                <DiscoveryRecommendations key={project.id} recommendations={project.recommendations} />
+                <DiscoveryRecommendations key={project.id} recommendations={project.recommendations} now={now} />
                 <footer className="discovery-footer">
                   <div className="discovery-footer-meta">
-                    <span className="discovery-type discovery-pool" data-pool={project.pool}>
-                      {POOL_LABELS[project.pool]}
-                    </span>
+                    {showPool ? (
+                      <span className="discovery-type discovery-pool" data-pool={project.pool}>
+                        {POOL_LABELS[project.pool]}
+                      </span>
+                    ) : null}
                     <span className="discovery-dates" title={`最近更新：${updatedDate}`}>
                       <History aria-hidden="true" />
                       <time dateTime={project.updatedAt}>{updatedDate}</time>
@@ -489,7 +482,7 @@ function DiscoveryBrowser({
                   else buttons.current.delete(item.id);
                 }}
                 className="discovery-directory-item"
-                data-editorial={item.pool === "recommended" || undefined}
+                data-editorial={hasEditorialPlacement(item, now) || undefined}
                 onClick={() => select(index)}
                 onKeyDown={(event) => {
                   const offset =
@@ -530,24 +523,35 @@ function DiscoveryBrowser({
 }
 
 export function Discovery({
-  home,
+  homeStatus,
+  snapshot,
+  now,
   onOpen,
   onAuthor,
 }: {
-  home: HomeLoadState;
+  homeStatus: HomeLoadState["status"];
+  snapshot: ReturnType<typeof useWorkshopHome>["discoverySnapshot"];
+  now: number;
   onOpen: (project: ProjectSummary, opener: HTMLElement) => void;
   onAuthor?: (author: { id: string; name: string }) => void;
 }) {
-  if (home.status === "loading")
+  const [opened, setOpened] = useState(false);
+  const { discovery, deadline, refresh: requestDiscoveryRefresh } = snapshot;
+  const waitingForFirstDraw = !opened && now >= deadline;
+  useEffect(() => {
+    if (waitingForFirstDraw) requestDiscoveryRefresh();
+    else if (!opened && discovery?.ok && discovery.data.items.length) setOpened(true);
+  }, [discovery, opened, requestDiscoveryRefresh, waitingForFirstDraw]);
+  if (homeStatus === "loading" || waitingForFirstDraw)
     return (
       <section className="discovery discovery-status" aria-busy="true">
         <h2>发现</h2>
         <span className="hint">正在加载推荐…</span>
       </section>
     );
-  if (home.status === "error" || !home.data.discovery.ok) return null;
-  const items = home.data.discovery.data.items;
-  if (!items.length) return null;
-  const itemsKey = items.map((item) => item.id).join("\0");
-  return <DiscoveryBrowser key={itemsKey} items={items} onOpen={onOpen} onAuthor={onAuthor} />;
+  if (homeStatus === "error" || !discovery?.ok || !discovery.data.items.length) return null;
+  const items = discovery.data.items;
+  // Keep existing controls and selected card mounted when only an endorsement changes.
+  // A new visit draws from the current eligibility; an open view keeps its order.
+  return <DiscoveryBrowser items={items} now={now} onOpen={onOpen} onAuthor={onAuthor} />;
 }

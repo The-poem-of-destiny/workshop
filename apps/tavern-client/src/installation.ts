@@ -9,6 +9,7 @@ import {
   type Row,
   type Snapshot,
   stable,
+  UNSAFE_RAW_REGEX_REWRITE,
 } from "./install-model.js";
 import { hasLegacyRegexManifestCleanup, plannedBookRows, touchedBookNames } from "./install-preview.js";
 import { writeExternalPackSlot } from "./pack-host.js";
@@ -157,8 +158,14 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       throw new Error(message);
     }
   };
+  const checkRawRegex = (rows: readonly Row[], reject?: (message: string) => never) => {
+    if (!plan.requiresRawRegexCheck || host.regexCanRoundTrip?.(fresh.character, rows)) return;
+    if (reject) reject(UNSAFE_RAW_REGEX_REWRITE);
+    throw new Error(UNSAFE_RAW_REGEX_REWRITE);
+  };
   checkContext();
   checkCancelled();
+  checkRawRegex(fresh.regex);
   let writeOutcome: InstallWriteOutcome = "partial_write";
   let recordBeforeCompletion: RecordSet | undefined;
   let hostMayHaveWritten = false;
@@ -227,6 +234,7 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
         host.updateRegex((rows) => {
           checkContext(rejectComparison);
           if (stable(rows) !== stable(fresh.regex)) rejectComparison("当前角色卡的正则已变化，请重新检查");
+          checkRawRegex(rows, rejectComparison);
           return propose(desiredRegex);
         }),
       );

@@ -1,4 +1,4 @@
-import { Megaphone, ShieldAlert, X } from "lucide-react";
+import { Megaphone, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { MeResponse, SiteSettings } from "../api";
@@ -48,7 +48,6 @@ export function WorkshopMessages({
   retrySession,
   loginFallback,
   onOpenLoginFallback,
-  notice,
   setNotice,
 }: {
   site: SiteSettings | null;
@@ -64,7 +63,6 @@ export function WorkshopMessages({
   retrySession: () => void;
   loginFallback: ReturnType<typeof useWorkshopSession>["loginFallback"];
   onOpenLoginFallback?: (url: string) => Promise<ExternalUrlOpenResult>;
-  notice: string | null;
   setNotice: (message: string | null) => void;
 }) {
   const { communityInviteUrl, announcement } = parseSiteContent(home);
@@ -84,7 +82,7 @@ export function WorkshopMessages({
     },
     [],
   );
-  const hasFloating = Boolean(error || sessionError || loginFallback || notice);
+  const hasFloating = Boolean(error || sessionError || loginFallback);
   const portalTarget = typeof document !== "undefined" ? document.body : null;
 
   return (
@@ -199,14 +197,6 @@ export function WorkshopMessages({
                     }}
                   >
                     {copiedLoginFallback ? "已复制" : "复制链接"}
-                  </button>
-                </div>
-              ) : null}
-              {notice ? (
-                <div className="toast" role="status" aria-live="polite">
-                  <span>{notice}</span>
-                  <button type="button" aria-label="关闭通知" onClick={() => setNotice(null)}>
-                    <X aria-hidden="true" />
                   </button>
                 </div>
               ) : null}

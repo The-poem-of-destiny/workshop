@@ -117,27 +117,14 @@ export async function runStartPackCheck(ctx) {
       .locator(".workspace-project-row")
       .filter({ hasText: "E2E 开局骑士团" })
       .filter({ hasText: "已通过" });
-    await receipt.getByText("未公开", { exact: true }).waitFor();
-    assert(!(await receipt.textContent())?.includes("草稿"), "approved private project is not an editable draft");
-    assert(myStartEntry.project.visibility === "private", "approval must not opt the author into public display");
+    await receipt.getByText("公开展示", { exact: true }).waitFor();
+    assert(!(await receipt.textContent())?.includes("草稿"), "approved public project is not an editable draft");
+    assert(myStartEntry.project.visibility === "public", "first-time approval automatically publishes as public");
 
     await receipt.click();
     const publish = editor.getByRole("status").getByRole("button", { name: "公开展示", exact: true });
-    await publish.click();
-    await page.getByRole("button", { name: "取消", exact: true }).click();
-    const mine = await api("/api/v1/me/projects", {}, tokens.author);
-    const cancelled = JSON.parse(mine.body).items.find((item) => item.project.id === startProjId);
-    assert(cancelled?.project.visibility === "private", "cancelling publication keeps the approved project private");
-    await publish.click();
-    const [visRes] = await Promise.all([
-      page.waitForResponse(
-        (res) => res.url().endsWith(`/projects/${startProjId}/visibility`) && res.request().method() === "PATCH",
-      ),
-      page.getByRole("button", { name: "确认公开", exact: true }).click(),
-    ]);
-    assert(visRes.status() === 200, `start visibility ${visRes.status()}`);
     await editor.getByRole("button", { name: "预览公开页", exact: true }).waitFor();
-    assert(!(await publish.count()), "the public version does not offer publication again");
+    assert(!(await publish.count()), "the auto-published public version does not offer publication again");
     await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
     await editor.waitFor({ state: "hidden" });
 
