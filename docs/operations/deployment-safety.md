@@ -47,9 +47,7 @@ Before mutating production, the job verifies the live target schema and records 
 
 ## Schema Evolution And Production Cutover
 
-[`0001_initial.sql`](../../apps/worker/migrations/0001_initial.sql) is the launch baseline for empty databases, including all three public image replica tables. Existing staging and production databases with the equivalent schema do not need to replay it. Apply future missing migrations or prepare a target from a current snapshot separately, with authorization.
-
-**Pre-launch note:** Production has not yet formally launched and the `0001_initial.sql` baseline is not yet frozen. While `workshop-prod` remains in incremental data-sync preparation, schema changes update `0001_initial.sql` directly (without creating `0002_*.sql`), and with explicit authorization the corresponding incremental DDL must be applied to both staging and pre-launch `workshop-prod` D1 (never replaying `0001_initial.sql`) and verified with `verify-release-schema.py` so both stay aligned with `0001_initial.sql`. After formal launch freezes the baseline, switch to ordered incremental migration files (`0002_*.sql` onward).
+[`0001_initial.sql`](../../apps/worker/migrations/0001_initial.sql) is the frozen baseline for empty databases, including the public image replica tables. Existing staging and production databases with the equivalent schema must never replay it. All subsequent schema changes must be added as ordered incremental migration files (`0002_*.sql` onward) without rewriting already-applied files, applied separately with explicit authorization to staging and `workshop-prod` D1, and verified with `verify-release-schema.py`.
 
 Both workflows compare the target D1's actual tables, indexes, views and triggers with the exact migration chain from the selected commit. They never apply migrations or change bindings to work around a mismatch. If schema differs, inspect the reported objects and target binding, apply the authorized data change separately, then retry. The schema check does not reconcile data or prove a snapshot is safe to switch to.
 

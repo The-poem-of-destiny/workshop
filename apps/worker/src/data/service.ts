@@ -11,6 +11,7 @@ import {
   recordContentReviewRun,
   requeueContentReview,
 } from "../storage/content-reviews";
+import { refreshProjectPeriodMetrics } from "../storage/projects";
 import { observeCleanupCandidates, runRecommendationSchedule } from "../storage/recommendation-batches";
 import { FIXED_TRAFFIC_PROFILE } from "../traffic-profile";
 import * as admin from "./admin-operations";
@@ -360,6 +361,10 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
   contentLoadVersion(versionId: string, projectId: string) {
     const env = this.guardedEnv;
     return loadVersionContent(env.DB, env.R2, versionId, projectId);
+  }
+
+  async refreshProjectPeriodMetrics(scheduledTime: number) {
+    return refreshProjectPeriodMetrics(this.guardedEnv.DB, scheduledTime);
   }
 
   async buildScheduledRecommendationBatch(scheduledTime: number): Promise<void> {

@@ -1,10 +1,19 @@
 import type { Env } from "./env";
+import { isMaintenanceUnavailableError } from "./write-barrier";
 
 export async function runScheduled(env: Env, exports: Cloudflare.Exports, scheduledTime?: number): Promise<void> {
   const scheduled = new Date(scheduledTime ?? Date.now());
   const timestamp = scheduled.getTime();
   const data = exports.DataService;
   if (scheduled.getUTCMinutes() === 5) {
+    if (scheduled.getUTCHours() % 2 === 0) {
+      try {
+        await data.refreshProjectPeriodMetrics(timestamp);
+      } catch (error) {
+        if (isMaintenanceUnavailableError(error)) throw error;
+        console.error("Scheduled period metrics refresh failed", error);
+      }
+    }
     await data.buildScheduledRecommendationBatch(timestamp);
   }
   if (scheduled.getUTCHours() === 0 && scheduled.getUTCMinutes() === 5) {
