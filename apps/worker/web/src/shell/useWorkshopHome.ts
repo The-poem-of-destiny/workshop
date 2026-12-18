@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type HomeResponse } from "../api";
 import { parseSiteContent } from "../lib/siteContent";
-import { canRefreshDiscoveryOnReturn, discoveryFreshUntil } from "./discoveryReturnRefresh";
+import { canRefreshDiscoveryOnReturn, discoveryFreshUntil, needsFreshDiscovery } from "./discoveryReturnRefresh";
 
 export type HomeLoadState =
   | { status: "loading" }
@@ -63,6 +63,7 @@ export function useWorkshopHome(browsing: boolean) {
     refresh: PublicRefresh;
     request: Promise<HomeResponse>;
     discoveryOnly: boolean;
+    returnReadRequested: boolean;
     publicationRead: boolean;
     freshUntil: number;
     pending: boolean;
@@ -96,10 +97,11 @@ export function useWorkshopHome(browsing: boolean) {
     const returnReadRequested = lastReturnRead.current !== returnRead;
     lastReturnRead.current = returnRead;
     const discoveryOnly = !!previous && !publicationRead && returnReadRequested;
+    const confirmDiscovery = needsFreshDiscovery(returnReadRequested, publicationRead, previous);
     let current = previous;
     if (!current || publicationRead || returnReadRequested) {
       let reportedDeadline: number | undefined;
-      const controller = returnReadRequested ? new AbortController() : null;
+      const controller = confirmDiscovery ? new AbortController() : null;
       const timer = controller ? window.setTimeout(() => controller.abort(), 8_000) : undefined;
       const request = api.home(
         (time) => {
@@ -109,7 +111,15 @@ export function useWorkshopHome(browsing: boolean) {
         publicationRead || discoveryOnly,
         controller?.signal,
       );
-      const read = { refresh, request, discoveryOnly, publicationRead, freshUntil: Infinity, pending: true };
+      const read = {
+        refresh,
+        request,
+        discoveryOnly,
+        returnReadRequested: confirmDiscovery,
+        publicationRead,
+        freshUntil: Infinity,
+        pending: true,
+      };
       latestRead.current = read;
       const settle = () => {
         window.clearTimeout(timer);
@@ -126,15 +136,17 @@ export function useWorkshopHome(browsing: boolean) {
         setSnapshot((previous) => {
           // Keep the original home reference so catalog requests and state are unaffected.
           const discoveryReadDeadline = read.freshUntil;
+          const cachedDiscovery =
+            previous.discoveryOnReturn ?? (previous.home.status === "ready" ? previous.home.data.discovery : undefined);
+          const fallback =
+            read.returnReadRequested && !data.discovery.ok ? unconfirmedDiscovery(cachedDiscovery) : undefined;
           if (!read.discoveryOnly || previous.home.status !== "ready") {
-            return { home: { status: "ready", data }, discoveryReadDeadline };
+            return { home: { status: "ready", data }, discoveryReadDeadline, discoveryOnReturn: fallback };
           }
           return {
             ...previous,
             discoveryReadDeadline,
-            discoveryOnReturn: data.discovery.ok
-              ? data.discovery
-              : unconfirmedDiscovery(previous.discoveryOnReturn ?? previous.home.data.discovery),
+            discoveryOnReturn: data.discovery.ok ? data.discovery : (fallback ?? data.discovery),
           };
         });
       },
@@ -148,7 +160,7 @@ export function useWorkshopHome(browsing: boolean) {
           return {
             ...previous,
             discoveryReadDeadline,
-            discoveryOnReturn: read.discoveryOnly
+            discoveryOnReturn: read.returnReadRequested
               ? unconfirmedDiscovery(previous.discoveryOnReturn ?? previous.home.data.discovery)
               : previous.discoveryOnReturn,
           };

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { canRefreshDiscoveryOnReturn, discoveryFreshUntil } from "../web/src/shell/discoveryReturnRefresh";
+import {
+  canRefreshDiscoveryOnReturn,
+  discoveryFreshUntil,
+  needsFreshDiscovery,
+} from "../web/src/shell/discoveryReturnRefresh";
 
 describe("Discovery refresh on return", () => {
   it("honors the response deadline and coalesces focus/visibility while a read is pending", () => {
@@ -9,6 +13,13 @@ describe("Discovery refresh on return", () => {
     expect(canRefreshDiscoveryOnReturn(read, 61_000, "visible")).toBe(true);
     read.pending = true;
     expect(canRefreshDiscoveryOnReturn(read, 61_000, "visible")).toBe(false);
+  });
+
+  it("keeps discovery confirmation required when publication and return reads coincide or overlap", () => {
+    expect(needsFreshDiscovery(true, true, null)).toBe(true);
+    expect(needsFreshDiscovery(false, true, { pending: true, returnReadRequested: true })).toBe(true);
+    expect(needsFreshDiscovery(false, true, { pending: false, returnReadRequested: true })).toBe(false);
+    expect(needsFreshDiscovery(false, true, { pending: true, returnReadRequested: false })).toBe(false);
   });
 
   it("bounds retries after no-store and failed reads", () => {

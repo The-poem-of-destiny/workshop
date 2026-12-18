@@ -13,3 +13,13 @@ export function canRefreshDiscoveryOnReturn(
 ): boolean {
   return visibility === "visible" && !read.pending && now >= read.freshUntil;
 }
+
+// A publication-triggered read can replace a pending return-triggered read. The
+// replacement must still confirm discovery before it can restore editorial status.
+export function needsFreshDiscovery(
+  returnRequested: boolean,
+  publicationRead: boolean,
+  previous: { pending: boolean; returnReadRequested: boolean } | null,
+): boolean {
+  return returnRequested || (publicationRead && previous?.pending === true && previous.returnReadRequested);
+}
