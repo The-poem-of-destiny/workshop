@@ -305,7 +305,7 @@ export function WorkshopSidebar({
                   }
                 }}
               >
-                <ProjectTypeIcon type={value} className="project-type-icon" />
+                <ProjectTypeIcon type={value} className="size-3 flex-none opacity-90" />
                 {value}
               </button>
             ))}

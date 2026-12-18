@@ -82,9 +82,6 @@
     width: 100%;
     min-width: 0;
   }
-  .workshop-main .catalogue-grid {
-    padding-inline: clamp(8px, 2vw, 40px);
-  }
 }
 
 @media (min-width: 1600px) {
@@ -375,21 +372,6 @@
   .header-account .login {
     padding: 0 10px;
     font-size: var(--fs-compact);
-  }
-  .grid.catalogue-grid:not(.catalogue-list) {
-    --catalogue-gap: 9px;
-    --catalogue-half-gap: 4.5px;
-  }
-  .catalogue-toolbar {
-    gap: 6px 8px;
-    padding-bottom: 8px;
-    margin-bottom: 10px;
-  }
-  .catalogue-heading {
-    font-size: var(--fs-md);
-  }
-  .list-range {
-    font-size: var(--fs-xs);
   }
   .sorts {
     gap: 2px;

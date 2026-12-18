@@ -1,10 +1,12 @@
-import { ArrowUp, LayoutGrid, List, SlidersHorizontal, X } from "lucide-react";
+import { clsx } from "clsx";
+import { ArrowUp, ChevronDown, LayoutGrid, List, SlidersHorizontal, X } from "lucide-react";
 import { type FocusEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { type SuccessNotice, SuccessToast } from "../../components/ui/success-toast";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
+import { CATALOGUE_HEADING_CLASS } from "../projects/CardMetaParts";
 import { CollectionAuthorBanner } from "../projects/CollectionAuthorBanner";
 import { type DiscoveryPool, ProjectCard } from "../projects/ProjectCard";
 import type { InstallState } from "../projects/ProjectDetail";
@@ -104,8 +106,14 @@ function CatalogueBackToTop({ toolbarRef }: { toolbarRef: RefObject<HTMLDivEleme
   }
 
   return (
-    <button type="button" className="back-to-top-btn" aria-label="回到顶部" title="回到顶部" onClick={scrollToToolbar}>
-      <ArrowUp aria-hidden="true" />
+    <button
+      type="button"
+      className="back-to-top-btn fixed right-5 bottom-[max(20px,calc(env(safe-area-inset-bottom,0px)_+_12px))] z-30 inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-accent/38 bg-[#14171f]/88 px-3.5 text-compact font-medium text-ink shadow-[0_8px_24px_rgba(0,0,0,0.36)] backdrop-blur-sm transition-all duration-150 hover:-translate-y-px hover:border-accent/65 hover:bg-[#1c202b]/96 hover:text-accent-strong motion-reduce:hover:translate-y-0 max-sm:right-3 max-sm:bottom-[max(14px,calc(env(safe-area-inset-bottom,0px)_+_10px))] max-sm:px-3"
+      aria-label="回到顶部"
+      title="回到顶部"
+      onClick={scrollToToolbar}
+    >
+      <ArrowUp className="size-3.75" aria-hidden="true" />
       <span>顶部</span>
     </button>
   );
@@ -315,7 +323,7 @@ export function WorkshopCatalogue({
     }
   }
   return (
-    <section className="catalogue-section" aria-label="作品目录">
+    <section className="catalogue-section flex min-w-0 flex-col" aria-label="作品目录">
       <CollectionAuthorBanner
         author={author}
         collection={collection}
@@ -402,12 +410,15 @@ export function WorkshopCatalogue({
         </p>
       ) : null}
 
-      <div className="catalogue-toolbar" ref={toolbarRef}>
-        <div className="catalogue-toolbar-lead">
-          <h2 className="catalogue-heading">
+      <div
+        className="mb-5.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border pb-3.5 max-sm:mb-2.5 max-sm:gap-x-2 max-sm:gap-y-1.5 max-sm:pb-2"
+        ref={toolbarRef}
+      >
+        <div className="mr-auto flex flex-wrap items-baseline gap-x-3.5 gap-y-1.5">
+          <h2 className={CATALOGUE_HEADING_CLASS}>
             {collection ? "合集内作品" : author ? "该作者的作品" : hasFilters ? "筛选结果" : "全部作品"}
           </h2>
-          <p className="list-range" tabIndex={-1}>
+          <p className="list-range m-0 text-sm leading-[1.55] text-muted max-sm:text-xs" tabIndex={-1}>
             {listLoading ? (
               "加载中…"
             ) : loadedQuery !== queryKey ? (
@@ -418,14 +429,14 @@ export function WorkshopCatalogue({
               <>
                 共 {total} 个项目
                 {nextCursor || projects.length < total ? (
-                  <span className="list-range-detail"> · 已显示 {projects.length} 个</span>
+                  <span className="max-sm:hidden"> · 已显示 {projects.length} 个</span>
                 ) : null}
               </>
             )}
           </p>
         </div>
-        <div className="catalogue-sort-group">
-          <nav className="sorts" aria-label="排序">
+        <div className="flex items-center gap-2 max-sm:order-3 max-sm:w-full max-sm:justify-between max-sm:gap-1.5">
+          <nav className="sorts !m-0 !border-0 !p-0" aria-label="排序">
             {SORTS.map(([value, label]) => (
               <button
                 key={value}
@@ -438,33 +449,51 @@ export function WorkshopCatalogue({
             ))}
           </nav>
           {sort === "downloads" || sort === "likes" ? (
-            <select
-              className="period-select"
-              aria-label="统计周期"
-              value={period}
-              onChange={(event) => setPeriod(event.target.value as typeof period)}
-            >
-              <option value="all">全部时间</option>
-              <option value="7d">最近 7 天</option>
-              <option value="15d">最近 15 天</option>
-              <option value="30d">最近 30 天</option>
-              <option value="90d">最近 90 天</option>
-            </select>
+            <div className="relative inline-flex items-center max-sm:ml-auto">
+              <select
+                className="min-h-[var(--toolbar-control-height)] cursor-pointer appearance-none rounded-md border border-accent/28 bg-accent/8 py-1 pr-6.5 pl-2.5 text-compact leading-tight text-[#e2d1b3] hover:border-accent/50 hover:bg-accent/14 max-sm:pr-5.5 max-sm:pl-2 max-sm:text-xs"
+                aria-label="统计周期"
+                value={period}
+                onChange={(event) => setPeriod(event.target.value as typeof period)}
+              >
+                <option value="all" className="bg-[#1b1e26] text-ink">
+                  全部时间
+                </option>
+                <option value="7d" className="bg-[#1b1e26] text-ink">
+                  最近 7 天
+                </option>
+                <option value="15d" className="bg-[#1b1e26] text-ink">
+                  最近 15 天
+                </option>
+                <option value="30d" className="bg-[#1b1e26] text-ink">
+                  最近 30 天
+                </option>
+                <option value="90d" className="bg-[#1b1e26] text-ink">
+                  最近 90 天
+                </option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2 size-3 text-accent" aria-hidden="true" />
+            </div>
           ) : null}
         </div>
-        <div className="catalogue-view-actions">
+        <div className="flex items-center gap-2 max-sm:gap-1.5">
           {isMobile ? (
             <button
               type="button"
-              className={`mobile-filter-btn${hasFilters ? " is-active" : ""}`}
+              className={clsx(
+                "inline-flex min-h-[var(--toolbar-control-height)] items-center gap-1.25 whitespace-nowrap rounded-md border px-2.5 py-1 text-compact transition-colors hover:border-accent/45 hover:bg-accent/12 hover:text-accent-strong",
+                hasFilters
+                  ? "border-accent/45 bg-accent/12 text-accent-strong"
+                  : "border-border-strong bg-white/3 text-muted",
+              )}
               aria-label="筛选条件"
               onClick={onOpenMobileFilters}
             >
-              <SlidersHorizontal aria-hidden="true" />
+              <SlidersHorizontal className="size-3.5" aria-hidden="true" />
               <span>筛选</span>
             </button>
           ) : null}
-          <fieldset className="layout-switch" aria-label="浏览布局">
+          <fieldset className="m-0 flex items-center gap-1.5 border-0 p-0" aria-label="浏览布局">
             {(["cards", "list"] as const).map((mode) => (
               <button
                 type="button"
@@ -472,6 +501,7 @@ export function WorkshopCatalogue({
                 aria-pressed={layout === mode}
                 title={mode === "cards" ? "卡片式" : "列表式"}
                 aria-label={mode === "cards" ? "卡片式" : "列表式"}
+                className="grid size-[var(--toolbar-control-height)] flex-none place-items-center rounded-md border border-border bg-transparent text-muted aria-pressed:border-accent/45 aria-pressed:bg-accent/14 aria-pressed:text-accent-strong [&_svg]:size-3.75"
                 onClick={() => handleLayoutChange(mode)}
               >
                 {mode === "cards" ? <LayoutGrid aria-hidden="true" /> : <List aria-hidden="true" />}
@@ -491,7 +521,12 @@ export function WorkshopCatalogue({
       ) : null}
 
       <div
-        className={`grid catalogue-grid${layout === "list" ? " catalogue-list" : ""}`}
+        className={clsx(
+          "catalogue-grid lg:px-[clamp(8px,2vw,40px)]",
+          layout === "list"
+            ? "catalogue-list flex flex-col gap-3.5 max-sm:gap-2.5"
+            : "grid grid-cols-[repeat(auto-fill,minmax(min(clamp(256px,14.5vw,294px),calc(50%_-_var(--catalogue-gap)_/_2)),1fr))] gap-[var(--catalogue-gap)] [--catalogue-gap:clamp(16px,1.25vw,22px)] max-sm:[--catalogue-gap:9px]",
+        )}
         aria-busy={listLoading || refreshingPublications}
         onFocusCapture={revealCardFocus}
       >
