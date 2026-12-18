@@ -466,6 +466,7 @@ export function ProjectEditor({
         <RecoveryFooter recovery={recovery} writing={writing} retryAllowed={canAuthor && !readOnly} />
       ) : canAuthor ? (
         <ProjectSubmissionReview
+          isFirstPublication={!entry.project.publishedVersionId}
           check={check}
           busy={anyBusy}
           metadataDirty={metadataDirty}

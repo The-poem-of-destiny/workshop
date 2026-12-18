@@ -156,7 +156,7 @@ function ProjectCardStandard({
   );
   const cardTags = project.tags.filter((tag) => tag !== project.projectType).slice(0, MAX_DISPLAY_TAGS);
   const { full: updatedDate, short: updatedShort } = projectDate(project.updatedAt);
-  const publishedIso = project.publishedAt || project.updatedAt;
+  const publishedIso = project.publishedAt ?? undefined;
   const { full: publishedDate, short: publishedShort } = projectDate(publishedIso);
   const effectivePool: DiscoveryPool | null =
     discoveryPool !== undefined ? discoveryPool : project.editorialRecommended ? "recommended" : null;
