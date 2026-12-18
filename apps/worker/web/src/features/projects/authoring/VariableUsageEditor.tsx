@@ -13,7 +13,9 @@ import {
   variableEntryKey,
 } from "@workshop/domain";
 import { useId, useState } from "react";
+import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
+import { FieldError, FieldHint } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
 import { Select } from "../../../components/ui/select";
 import { VariableDeclarationSuggestions } from "./VariableDeclarationSuggestions";
@@ -115,51 +117,53 @@ export function VariableUsageEditor({
   }
 
   return (
-    <div className="variable-usage-editor">
-      <p className="field-hint variable-usage-intro">
+    <div className="grid gap-3.5">
+      <FieldHint>
         声明作品会修改或读取的变量，帮助玩家了解对存档的影响。检查发现确定的写入路径后，可直接加入；自动检查无法确定的路径可按实际用途手动补充。
-      </p>
+      </FieldHint>
 
       <VariableDeclarationSuggestions preview={preview} disabled={disabled} onAdd={addSuggestions} onRetry={onRetry} />
-      {suggestionNotice ? (
-        <p className="field-hint" role="status">
-          {suggestionNotice}
-        </p>
-      ) : null}
-      <div className="variable-usage-subblock">
-        <div className="variable-usage-subblock-head">
-          <div className="variable-usage-subblock-title">
-            <h4>已声明的变量列表</h4>
-            <span className="variable-badge">
-              {groups.length > 0 ? `${groups.length} 组 · ${value.entries.length} 项` : "暂无声明"}
-            </span>
-          </div>
+      {suggestionNotice ? <FieldHint role="status">{suggestionNotice}</FieldHint> : null}
+      <div className="grid gap-2.5 rounded-lg border border-border bg-surface-muted p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <h4 className="m-0 text-sm font-semibold text-ink">已声明的变量列表</h4>
+          <Badge tone="neutral" size="xs">
+            {groups.length > 0 ? `${groups.length} 组 · ${value.entries.length} 项` : "暂无声明"}
+          </Badge>
         </div>
 
         {groups.length > 0 ? (
-          <div className="variable-usage-groups">
+          <div className="grid gap-2.5">
             {groups.map((group) => (
-              <div key={group.id} className="variable-usage-group">
-                <div className="variable-usage-group-header">
-                  <strong>{group.label}</strong>
-                  <span className="variable-badge variable-badge-scope">{SCOPE_BADGE_LABELS[group.scope]}</span>
+              <div key={group.id} className="grid gap-2 rounded-lg border border-border bg-surface p-3.5">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm">
+                  <strong className="text-ink">{group.label}</strong>
+                  <Badge tone="worldbook" size="xs">
+                    {SCOPE_BADGE_LABELS[group.scope]}
+                  </Badge>
                   {group.kind === "custom" ? (
-                    <span className="variable-badge variable-badge-custom">扩展新增</span>
+                    <Badge tone="accent" size="xs">
+                      扩展新增
+                    </Badge>
                   ) : null}
                   {group.hasWrite ? (
-                    <span className="variable-badge variable-badge-write">含修改</span>
+                    <Badge tone="warning" size="xs">
+                      含修改
+                    </Badge>
                   ) : (
-                    <span className="variable-badge variable-badge-read">仅读取</span>
+                    <Badge tone="neutral" size="xs">
+                      仅读取
+                    </Badge>
                   )}
                 </div>
-                <ul className="variable-usage-list">
+                <ul className="m-0 grid list-none gap-2 p-0">
                   {group.entries.map((entry) => {
                     const key = variableEntryKey(entry);
                     const risk = isWideScopeVariableWrite(entry);
                     return (
-                      <li key={key} className="variable-usage-row">
-                        <div className="variable-usage-row-main">
-                          <code className="variable-usage-path">
+                      <li key={key} className="grid gap-1.5 border-t border-border pt-2 first:border-t-0 first:pt-0">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                          <code className="rounded bg-surface-muted px-1.5 py-0.5 text-compact text-ink [overflow-wrap:anywhere]">
                             {entry.path === "*" ? "全部游戏状态（*）" : entry.path}
                           </code>
                           <Select
@@ -181,18 +185,22 @@ export function VariableUsageEditor({
                               只读
                             </option>
                           </Select>
-                          <span className="variable-badge variable-badge-source">
+                          <Badge tone="muted" size="xs" className="text-dim">
                             {entry.source === "auto" ? "自动提取" : "手动补充"}
-                          </span>
+                          </Badge>
                           {risk === "root" ? (
-                            <span className="variable-badge variable-badge-risk">高风险：整树写入</span>
+                            <Badge tone="danger" size="xs">
+                              高风险：整树写入
+                            </Badge>
                           ) : risk === "core_domain" ? (
-                            <span className="variable-badge variable-badge-risk">宽范围核心写入</span>
+                            <Badge tone="danger" size="xs">
+                              宽范围核心写入
+                            </Badge>
                           ) : null}
                         </div>
-                        <div className="variable-usage-row-actions">
+                        <div className="flex flex-wrap items-center gap-2">
                           <Input
-                            className="variable-usage-note-input"
+                            className="min-w-0 flex-[1_1_220px]"
                             aria-label={`${entry.path} 用途说明`}
                             disabled={disabled}
                             maxLength={MAX_VARIABLE_NOTE_LENGTH}
@@ -218,16 +226,21 @@ export function VariableUsageEditor({
             ))}
           </div>
         ) : (
-          <p className="variable-usage-empty">暂无变量声明。可从上方的检查结果加入，也可以手动补充。</p>
+          <p className="m-0 rounded-md border border-dashed border-border bg-surface px-3.5 py-3 text-compact leading-normal text-muted">
+            暂无变量声明。可从上方的检查结果加入，也可以手动补充。
+          </p>
         )}
       </div>
 
-      <details className="variable-usage-subblock variable-usage-manual-block">
-        <summary className="cursor-pointer text-sm font-semibold">手动添加变量声明</summary>
-        <p className="field-hint">只读取或提示 AI 更新的变量不要求声明，需要时可在此补充。</p>
-        <div className="variable-usage-add">
-          <div className="variable-usage-add-row variable-usage-add-row-primary">
-            <label htmlFor={`${idPrefix}-scope`} className="flex flex-col gap-1.5 text-xs font-medium text-muted">
+      <details className="grid gap-2.5 rounded-lg border border-dashed border-border-strong bg-surface-muted p-4">
+        <summary className="cursor-pointer text-sm font-semibold text-ink">手动添加变量声明</summary>
+        <FieldHint className="mt-2">只读取或提示 AI 更新的变量不要求声明，需要时可在此补充。</FieldHint>
+        <div className="mt-2.5 grid gap-2.5">
+          <div className="grid grid-cols-[minmax(220px,1fr)_minmax(260px,1.4fr)] items-end gap-x-3 gap-y-2.5 max-md:grid-cols-1">
+            <label
+              htmlFor={`${idPrefix}-scope`}
+              className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-muted"
+            >
               <span>作用域</span>
               <Select
                 id={`${idPrefix}-scope`}
@@ -242,7 +255,10 @@ export function VariableUsageEditor({
                 ))}
               </Select>
             </label>
-            <label htmlFor={`${idPrefix}-path`} className="flex flex-col gap-1.5 text-xs font-medium text-muted">
+            <label
+              htmlFor={`${idPrefix}-path`}
+              className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-muted"
+            >
               <span>变量路径</span>
               <Input
                 id={`${idPrefix}-path`}
@@ -254,8 +270,11 @@ export function VariableUsageEditor({
               />
             </label>
           </div>
-          <div className="variable-usage-add-row variable-usage-add-row-secondary">
-            <label htmlFor={`${idPrefix}-access`} className="flex flex-col gap-1.5 text-xs font-medium text-muted">
+          <div className="grid grid-cols-[minmax(130px,0.65fr)_minmax(220px,1.5fr)_auto] items-end gap-x-3 gap-y-2.5 max-md:grid-cols-1">
+            <label
+              htmlFor={`${idPrefix}-access`}
+              className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-muted"
+            >
               <span>读写方式</span>
               <Select
                 id={`${idPrefix}-access`}
@@ -271,7 +290,10 @@ export function VariableUsageEditor({
                 </option>
               </Select>
             </label>
-            <label htmlFor={`${idPrefix}-note`} className="flex flex-col gap-1.5 text-xs font-medium text-muted">
+            <label
+              htmlFor={`${idPrefix}-note`}
+              className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-muted"
+            >
               <span>用途说明（选填）</span>
               <Input
                 id={`${idPrefix}-note`}
@@ -287,7 +309,7 @@ export function VariableUsageEditor({
             </Button>
           </div>
         </div>
-        {formError ? <p className="field-error">{formError}</p> : null}
+        {formError ? <FieldError className="mt-2 block">{formError}</FieldError> : null}
       </details>
     </div>
   );

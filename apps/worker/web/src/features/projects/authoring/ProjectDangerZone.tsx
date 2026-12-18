@@ -3,6 +3,8 @@ import { ApiError, type AuthorProject, api, formatUserError, getSessionGeneratio
 import { Alert } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
+import { Input } from "../../../components/ui/input";
+import { WS_MUTED } from "../workspaceStyles";
 import { type EditorRefresh, noteWrite, outcomeUnknown, readDraft } from "./draftWrite";
 
 import { useActionConflict } from "./useActionConflict";
@@ -238,13 +240,13 @@ export function ProjectDangerZone({
   }
 
   return (
-    <details className="workspace-section authoring-section danger-zone">
-      <summary className="danger-zone-summary">项目可见性与危险操作</summary>
-      <div className="danger-zone-body">
-        <div className="danger-zone-item">
+    <details className="grid gap-3 rounded-lg border border-danger-border bg-danger-soft/50 p-4 text-sm text-ink">
+      <summary className="cursor-pointer text-sm font-semibold text-muted">项目可见性与危险操作</summary>
+      <div className="mt-3 grid gap-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-3">
           <div>
             <strong>{isPublic ? "暂时下架（设为仅自己可见）" : "公开展示设置"}</strong>
-            <p className="workspace-muted">
+            <p className={WS_MUTED}>
               {hasPublished
                 ? isPublic
                   ? "只想暂时隐藏作品或暂停公开下载时，设为「仅自己可见」即可，无需删除项目；随时可以恢复公开。"
@@ -253,16 +255,16 @@ export function ProjectDangerZone({
             </p>
           </div>
           {hasPublished && canAuthor ? (
-            <button type="button" disabled={busy} onClick={() => setVisibilityOpen(true)}>
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => setVisibilityOpen(true)}>
               {stale ? "刷新项目" : isPublic ? "设为仅自己可见" : "公开展示"}
-            </button>
+            </Button>
           ) : null}
         </div>
 
-        <div className="danger-zone-item">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-3">
           <div>
             <strong>{isArchived ? "取消归档" : "归档此作品"}</strong>
-            <p className="workspace-muted">
+            <p className={WS_MUTED}>
               {!hasPublished
                 ? "仅已发布的作品支持归档。"
                 : isArchived
@@ -273,20 +275,21 @@ export function ProjectDangerZone({
             </p>
           </div>
           {hasPublished && canAuthor ? (
-            <button
+            <Button
               type="button"
+              variant="secondary"
               disabled={busy || (!isArchived && hasPendingSubmission)}
               onClick={() => setArchiveOpen(true)}
             >
               {archiveLabel}
-            </button>
+            </Button>
           ) : null}
         </div>
 
-        <div className="danger-zone-item danger-zone-destructive">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-danger-border bg-surface p-3">
           <div>
             <strong>{hasPublished ? "永久删除整个项目" : "永久删除此项目"}</strong>
-            <p className="workspace-muted">{deleteScope}</p>
+            <p className={WS_MUTED}>{deleteScope}</p>
           </div>
           <Button
             type="button"
@@ -359,11 +362,12 @@ export function ProjectDangerZone({
             {deleteIssue}
           </Alert>
         ) : (
-          <label className="danger-confirm-input">
+          <label htmlFor="danger-confirm-title" className="grid gap-1.5 text-compact text-muted">
             <span>
-              请输入 <strong>{entry.project.title}</strong> 以确认删除
+              请输入 <strong className="text-ink">{entry.project.title}</strong> 以确认删除
             </span>
-            <input
+            <Input
+              id="danger-confirm-title"
               type="text"
               value={confirmTitle}
               placeholder={entry.project.title}

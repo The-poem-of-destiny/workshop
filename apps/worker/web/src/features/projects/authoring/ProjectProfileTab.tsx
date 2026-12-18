@@ -46,7 +46,7 @@ export function ProjectProfileTab({
             <Input
               {...feedback.control("title")}
               id="title-field"
-              className={`${EDITOR_INPUT_CLASS}${feedback.control("title")["aria-invalid"] ? " is-invalid border-danger" : ""}`}
+              className={`${EDITOR_INPUT_CLASS}${feedback.control("title")["aria-invalid"] ? " border-danger" : ""}`}
               disabled={disabled}
               value={form.title}
               onChange={(event) => update("title", event.target.value)}
@@ -66,7 +66,7 @@ export function ProjectProfileTab({
             <Input
               {...feedback.control("summary")}
               id="summary-field"
-              className={`${EDITOR_INPUT_CLASS}${summaryTooLong || feedback.control("summary")["aria-invalid"] ? " is-invalid border-danger" : ""}`}
+              className={`${EDITOR_INPUT_CLASS}${summaryTooLong || feedback.control("summary")["aria-invalid"] ? " border-danger" : ""}`}
               disabled={disabled}
               value={form.summary}
               placeholder="展示在目录卡片上的一句话亮点；不填则默认截取详细介绍开头"
@@ -98,7 +98,7 @@ export function ProjectProfileTab({
           <Input
             {...feedback.control("discordThreadUrl")}
             id="discordThreadUrl-field"
-            className={`${EDITOR_INPUT_CLASS}${feedback.control("discordThreadUrl")["aria-invalid"] ? " is-invalid border-danger" : ""}`}
+            className={`${EDITOR_INPUT_CLASS}${feedback.control("discordThreadUrl")["aria-invalid"] ? " border-danger" : ""}`}
             placeholder="https://discord.com/channels/..."
             disabled={disabled}
             value={form.discordThreadUrl}

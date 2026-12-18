@@ -1,5 +1,14 @@
+import { clsx } from "clsx";
 import type { AuthorSubmission } from "../../../api";
+import { FieldError } from "../../../components/ui/field";
 import { CHECK_STATUS_LABELS, formatDateTime, GATE_TEXT, SUBMISSION_STATUS_LABELS } from "./status";
+
+const STATUS_BORDER: Record<string, string> = {
+  rejected: "border-l-danger",
+  approved: "border-l-[#8fae74]",
+  pending: "border-l-warning",
+  checking: "border-l-warning",
+};
 
 /** Frozen submission timeline, including explicit author withdrawals. */
 export function SubmissionHistory({
@@ -14,29 +23,33 @@ export function SubmissionHistory({
   onWithdraw: (submission: AuthorSubmission) => void;
 }) {
   return (
-    <section className="submission-history">
-      <div className="submission-history-heading">
-        <h3>提交与审核记录</h3>
+    <section className="grid gap-2.5 border-t border-border pt-3">
+      <div>
+        <h3 className="m-0 text-base text-ink">提交与审核记录</h3>
       </div>
-      {error ? (
-        <p className="asset-error" role="alert">
-          无法加载提交历史：{error}
-        </p>
-      ) : null}
-      {!error && items.length === 0 ? <p className="asset-empty">还没有提交记录。</p> : null}
-      <ol className="submission-timeline">
+      {error ? <FieldError role="alert">无法加载提交历史：{error}</FieldError> : null}
+      {!error && items.length === 0 ? <p className="m-0 text-compact text-dim">还没有提交记录。</p> : null}
+      <ol className="m-0 grid list-none gap-2 p-0">
         {items.map((item) => (
-          <li className={`submission-item is-${item.status}`} key={item.id}>
-            <div className="submission-item-heading">
+          <li
+            className={clsx(
+              "submission-item grid gap-1 rounded-md border border-border border-l-2 bg-surface-muted px-3 py-2.5",
+              STATUS_BORDER[item.status] ?? "border-l-border-strong",
+            )}
+            key={item.id}
+          >
+            <div className="flex flex-wrap justify-between gap-2 text-compact">
               <strong>{item.withdrawnAt ? "已撤回" : SUBMISSION_STATUS_LABELS[item.status]}</strong>
-              <span>提交于 {formatDateTime(item.submittedAt)}</span>
+              <span className="text-compact text-muted">提交于 {formatDateTime(item.submittedAt)}</span>
             </div>
-            <p className="submission-meta">
+            <p className="m-0 text-compact leading-normal text-muted">
               检查：{CHECK_STATUS_LABELS[item.checkStatus]}
               {item.checkedAt ? `（${formatDateTime(item.checkedAt)}）` : ""}
               {item.gate ? ` · 本地预检：${GATE_TEXT[item.gate] ?? item.gate}` : ""}
             </p>
-            {item.withdrawnAt ? <p className="submission-meta">撤回于 {formatDateTime(item.withdrawnAt)}</p> : null}
+            {item.withdrawnAt ? (
+              <p className="m-0 text-compact leading-normal text-muted">撤回于 {formatDateTime(item.withdrawnAt)}</p>
+            ) : null}
             {item.status === "pending" || item.status === "checking" ? (
               <button
                 type="button"
@@ -48,13 +61,19 @@ export function SubmissionHistory({
               </button>
             ) : null}
             {item.decision ? (
-              <p className="submission-meta">
+              <p className="m-0 text-compact leading-normal text-muted">
                 审核结果：{item.decision === "approve" ? "通过" : "退回"}
                 {item.reviewedAt ? `（${formatDateTime(item.reviewedAt)}）` : ""}
               </p>
             ) : null}
-            {item.reason ? <p className="submission-reason">原因：{item.reason}</p> : null}
-            {item.checkError ? <p className="submission-reason">检查错误：{item.checkError}</p> : null}
+            {item.reason ? (
+              <p className="m-0 text-compact leading-normal text-ink [overflow-wrap:anywhere]">原因：{item.reason}</p>
+            ) : null}
+            {item.checkError ? (
+              <p className="m-0 text-compact leading-normal text-ink [overflow-wrap:anywhere]">
+                检查错误：{item.checkError}
+              </p>
+            ) : null}
           </li>
         ))}
       </ol>

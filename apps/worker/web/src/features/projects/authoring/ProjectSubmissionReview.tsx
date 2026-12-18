@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
 import { useRef } from "react";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
+import { FieldError } from "../../../components/ui/field";
 import { keyedItems } from "../../../lib/keyedItems";
 import type { MetadataIssue } from "../projectMetadata";
 import type { useSavedEntries } from "./CurrentVersionEntries";
@@ -259,16 +260,16 @@ export function ProjectSubmissionReview({
           />
         ) : null}
 
-        {fileError ? <p className="asset-error m-0">有新选文件读取失败，未能读取的文件不会参与本次送审。</p> : null}
+        {fileError ? <FieldError role="alert">有新选文件读取失败，未能读取的文件不会参与本次送审。</FieldError> : null}
 
         {confirm?.kind === "warn" && check && check.warnings.length > 0 ? (
-          <ul className="confirm-list m-0">
+          <ul className="m-0 grid max-h-60 gap-1.5 overflow-auto pl-4.5 text-compact leading-normal text-ink">
             {keyedItems(check.warnings).map(({ item: finding, key }) => (
               <li key={key}>
                 <strong>
                   [{finding.ruleId}] {finding.title}
                 </strong>
-                {finding.entry ? <span> · {finding.entry}</span> : null}
+                {finding.entry ? <span className="text-muted"> · {finding.entry}</span> : null}
               </li>
             ))}
           </ul>

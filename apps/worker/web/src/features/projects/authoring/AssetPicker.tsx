@@ -2,6 +2,7 @@ import { formatWorldbookEntryName, type ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
 import { ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { FieldError } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
 import { keyedItems } from "../../../lib/keyedItems";
 import { fileKey, formatBytes, type RegexAsset, type StartAsset, type WorldbookAsset } from "./preview";
@@ -247,15 +248,9 @@ function WorldbookPickerRow({
       }
       alerts={
         <>
-          {worldbookError ? (
-            <p className="asset-error" role="alert">
-              {worldbookError}
-            </p>
-          ) : null}
+          {worldbookError ? <FieldError role="alert">{worldbookError}</FieldError> : null}
           {worldbook && worldbook.entries.length === 0 ? (
-            <p className="asset-error" role="alert">
-              没有识别到条目，请检查 JSON 结构。
-            </p>
+            <FieldError role="alert">没有识别到条目，请检查 JSON 结构。</FieldError>
           ) : null}
           {worldbook && hasEntries && metadataUnsaved ? (
             <p className="m-0 rounded-md border border-warning/35 bg-warning/10 px-3 py-2 text-xs leading-relaxed text-warning">
@@ -461,13 +456,7 @@ function RegexPickerRow({
           </>
         )
       }
-      alerts={
-        regexError ? (
-          <p className="asset-error" role="alert">
-            {regexError}
-          </p>
-        ) : null
-      }
+      alerts={regexError ? <FieldError role="alert">{regexError}</FieldError> : null}
       details={
         regexAssets.length > 0 && expanded ? (
           <>
@@ -668,13 +657,7 @@ function StartPickerRow({
           </>
         )
       }
-      alerts={
-        startError ? (
-          <p className="asset-error" role="alert">
-            {startError}
-          </p>
-        ) : null
-      }
+      alerts={startError ? <FieldError role="alert">{startError}</FieldError> : null}
       details={
         startAsset && expanded ? (
           <>

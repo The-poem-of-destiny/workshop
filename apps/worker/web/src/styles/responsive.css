@@ -342,10 +342,6 @@
   .policy-dialog.mobile-sheet .policy-dialog-buttons button {
     min-height: 42px;
   }
-  .collection-editor-dialog.mobile-sheet .collection-editor-body {
-    flex: 1;
-    max-height: none;
-  }
 }
 
 @media (max-width: 640px) {

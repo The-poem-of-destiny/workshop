@@ -102,7 +102,7 @@ export function ProjectReleaseTab({
             <Input
               {...feedback.control("versionLabel")}
               id="versionLabel-field"
-              className={`${EDITOR_INPUT_CLASS}${feedback.control("versionLabel")["aria-invalid"] ? " is-invalid border-danger" : ""}`}
+              className={`${EDITOR_INPUT_CLASS}${feedback.control("versionLabel")["aria-invalid"] ? " border-danger" : ""}`}
               placeholder="例如 1.0.0"
               disabled={disabled}
               value={form.versionLabel}
@@ -115,7 +115,7 @@ export function ProjectReleaseTab({
             <Input
               {...feedback.control("schemaVersion")}
               id="schemaVersion-field"
-              className={`${EDITOR_INPUT_CLASS}${feedback.control("schemaVersion")["aria-invalid"] ? " is-invalid border-danger" : ""}`}
+              className={`${EDITOR_INPUT_CLASS}${feedback.control("schemaVersion")["aria-invalid"] ? " border-danger" : ""}`}
               placeholder="例如 v4.3，方便玩家确认兼容版本"
               disabled={disabled}
               value={form.schemaVersion}

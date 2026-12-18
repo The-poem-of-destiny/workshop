@@ -2,9 +2,26 @@ import { COLLECTION_LIMITS } from "@workshop/domain";
 import { FolderPlus, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ApiError, type AuthorCollection, type AuthorProject, api, formatUserError } from "../../api";
+import { Alert } from "../../components/ui/alert";
+import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { Input } from "../../components/ui/input";
+import { Textarea } from "../../components/ui/textarea";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
+import {
+  WS_ACTIONS,
+  WS_BTN,
+  WS_CHECK_ROW,
+  WS_CHECKBOX,
+  WS_DANGER_BTN,
+  WS_HEADING,
+  WS_KICKER,
+  WS_MUTED,
+  WS_PRIMARY_BTN,
+  WS_STATE,
+  WS_TITLE,
+} from "./workspaceStyles";
 
 function focusConflict(element: HTMLDivElement | null) {
   element?.focus();
@@ -96,8 +113,6 @@ export function CollectionsManager({
     setSaving(true);
     setConflict("loading");
     try {
-      // Refresh the list for comparison, but never replace the open draft or
-      // advance its write precondition without an explicit discard.
       await onReload("collection");
       setConflict("ready");
     } catch {
@@ -164,16 +179,18 @@ export function CollectionsManager({
   }
 
   return (
-    <section className="workspace-section collections-manager" aria-labelledby="author-collections-heading">
-      <div className="workspace-heading">
+    <section className="min-w-0 text-sm text-ink" aria-labelledby="author-collections-heading">
+      <div className={WS_HEADING}>
         <div>
-          <p className="workspace-kicker">系列整理</p>
-          <h2 id="author-collections-heading">我的作品合集</h2>
-          <p className="workspace-muted">将同世界观或同系列作品归入合集，公开作品详情页会自动展示所属合集。</p>
+          <p className={WS_KICKER}>系列整理</p>
+          <h2 id="author-collections-heading" className={WS_TITLE}>
+            我的作品合集
+          </h2>
+          <p className={WS_MUTED}>将同世界观或同系列作品归入合集，公开作品详情页会自动展示所属合集。</p>
         </div>
-        <div className="workspace-actions">
+        <div className={WS_ACTIONS}>
           {canAuthor ? (
-            <button type="button" className="workspace-primary" disabled={createBlocked} onClick={openCreate}>
+            <button type="button" className={WS_PRIMARY_BTN} disabled={createBlocked} onClick={openCreate}>
               <FolderPlus aria-hidden="true" />
               新建合集
             </button>
@@ -182,13 +199,13 @@ export function CollectionsManager({
       </div>
 
       {canAuthor && collectionsFull ? (
-        <p className="workspace-muted">
+        <p className={WS_MUTED}>
           最多可创建 {COLLECTION_LIMITS.maxCollectionsPerAuthor} 个合集。如需新建，请先删除一个合集。
         </p>
       ) : null}
-      {loading && collections.length === 0 ? <p className="workspace-state">正在加载合集…</p> : null}
+      {loading && collections.length === 0 ? <p className={WS_STATE}>正在加载合集…</p> : null}
       {!loading && collections.length === 0 ? (
-        <p className="workspace-muted">
+        <p className={WS_MUTED}>
           {canAuthor
             ? "还没有合集，点击右上角「新建合集」即可串联多个作品。"
             : "暂无合集，加入社区 Discord 服务器并重新登录后可创建或编辑合集。"}
@@ -196,24 +213,29 @@ export function CollectionsManager({
       ) : null}
 
       {collections.length > 0 ? (
-        <div className="author-collections-list">
+        <div className="grid gap-2.5">
           {collections.map((collection) => (
-            <article key={collection.id} className="author-collection-card">
-              <div className="author-collection-main">
-                <strong>{collection.title}</strong>
-                {collection.description ? <p>{collection.description}</p> : null}
-                <small>
+            <article
+              key={collection.id}
+              className="author-collection-card flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface px-3.5 py-3"
+            >
+              <div className="grid min-w-0 gap-1">
+                <strong className="text-ink">{collection.title}</strong>
+                {collection.description ? (
+                  <p className="m-0 text-compact text-muted">{collection.description}</p>
+                ) : null}
+                <small className="text-compact text-dim">
                   共收录 {collection.projectIds.length} 个项目 · 其中 {collection.publicProjectCount} 个公开展示中
                 </small>
               </div>
-              <div className="author-collection-actions">
+              <div className="flex gap-2">
                 {canAuthor ? (
-                  <button type="button" onClick={() => openEdit(collection)}>
+                  <button type="button" className={WS_BTN} onClick={() => openEdit(collection)}>
                     <Pencil aria-hidden="true" />
                     编辑
                   </button>
                 ) : null}
-                <button type="button" className="link-danger" onClick={() => setDeleting(collection)}>
+                <button type="button" className={WS_DANGER_BTN} onClick={() => setDeleting(collection)}>
                   <Trash2 aria-hidden="true" />
                   删除
                 </button>
@@ -224,15 +246,15 @@ export function CollectionsManager({
       ) : null}
 
       <Dialog open={editing !== null} onOpenChange={dismissEditor}>
-        <DialogContent className="collection-editor-dialog" maxWidth="max-w-[560px]">
+        <DialogContent className="flex h-auto max-h-[90dvh] flex-col content-start p-0" maxWidth="max-w-[560px]">
           <DialogHeader>
             <DialogTitle>{editing === "create" ? "新建作品合集" : "编辑作品合集"}</DialogTitle>
             <DialogDescription>勾选要收入本合集的作品（未公开草稿不会对外显示）。</DialogDescription>
           </DialogHeader>
-          <div className="collection-editor-body">
+          <div className="grid max-h-[65dvh] min-h-0 flex-[0_1_auto] content-start gap-3 overflow-y-auto px-5 py-4 max-md:max-h-none max-md:flex-1">
             {conflict ? (
-              <div key={conflict} className="detail-state-error" role="alert" tabIndex={-1} ref={focusConflict}>
-                <p className="wrap-anywhere">
+              <div key={conflict} role="alert" tabIndex={-1} ref={focusConflict}>
+                <Alert tone="warning" className="wrap-anywhere">
                   合集已在其他地方更新。本次未保存，下方仍是你的草稿。
                   <br />
                   {conflict === "loading"
@@ -242,16 +264,20 @@ export function CollectionsManager({
                       : latest
                         ? `最新版：《${latest.title}》，共 ${latest.projectIds.length} 个项目。请载入后重新核对。`
                         : "该合集已不可用，请先复制需要保留的内容。"}
-                </p>
+                </Alert>
               </div>
             ) : null}
             {editing === "create" && collectionsFull ? (
-              <p role="status">合集数量已达上限，请先删除一个合集再新建。</p>
+              <p className="m-0 text-compact text-warning" role="status">
+                合集数量已达上限，请先删除一个合集再新建。
+              </p>
             ) : null}
-            <label>
+            <label htmlFor="collection-editor-title" className="grid content-start gap-1.5 text-compact text-muted">
               <span>合集名称（必填）</span>
-              <input
+              <Input
+                id="collection-editor-title"
                 type="text"
+                className="bg-bg"
                 maxLength={COLLECTION_LIMITS.title}
                 value={title}
                 disabled={saving}
@@ -259,9 +285,11 @@ export function CollectionsManager({
                 onChange={(event) => setTitle(event.target.value)}
               />
             </label>
-            <label>
+            <label htmlFor="collection-editor-desc" className="grid content-start gap-1.5 text-compact text-muted">
               <span>合集简介（可选）</span>
-              <textarea
+              <Textarea
+                id="collection-editor-desc"
+                className="bg-bg"
                 rows={3}
                 maxLength={COLLECTION_LIMITS.description}
                 value={description}
@@ -270,27 +298,30 @@ export function CollectionsManager({
                 onChange={(event) => setDescription(event.target.value)}
               />
             </label>
-            <fieldset className="collection-project-picker">
-              <legend>选择收录的本人作品（已选 {selectedIds.length} 个）</legend>
+            <fieldset className="m-0 rounded-lg border border-border px-3 py-2.5">
+              <legend className="px-1 text-compact text-muted">
+                选择收录的本人作品（已选 {selectedIds.length} 个）
+              </legend>
               {projectsFull ? (
-                <p role="status">
+                <p className="mb-1.5 mt-0 text-compact text-warning" role="status">
                   每个合集最多收录 {COLLECTION_LIMITS.maxProjectsPerCollection} 个作品。要换作品，请先取消勾选。
                 </p>
               ) : null}
               {projects.length === 0 ? (
-                <p className="workspace-muted">你还没有创建任何项目，可先保存空合集。</p>
+                <p className={WS_MUTED}>你还没有创建任何项目，可先保存空合集。</p>
               ) : (
-                <div className="collection-project-checklist">
+                <div className="grid max-h-[200px] gap-1.5 overflow-y-auto">
                   {projects.map((item) => (
-                    <label key={item.project.id} className="collection-check-row">
+                    <label key={item.project.id} className={WS_CHECK_ROW}>
                       <input
                         type="checkbox"
+                        className={WS_CHECKBOX}
                         checked={selectedIds.includes(item.project.id)}
                         disabled={saving || (projectsFull && !selectedIds.includes(item.project.id))}
                         onChange={() => toggleProject(item.project.id)}
                       />
-                      <span>{item.project.title}</span>
-                      <small>
+                      <span className="min-w-0 flex-auto [overflow-wrap:anywhere]">{item.project.title}</span>
+                      <small className="ml-auto shrink-0 whitespace-nowrap text-dim">
                         {item.project.visibility === "public" && item.project.publishedVersionId ? "公开" : "未公开"}
                       </small>
                     </label>
@@ -299,32 +330,28 @@ export function CollectionsManager({
               )}
             </fieldset>
           </div>
-          <div className="confirm-dialog-actions">
-            <button
+          <div className="flex justify-end gap-2 border-t border-border px-5 py-3.5">
+            <Button
               type="button"
+              variant="secondary"
               disabled={saving}
               onClick={() => (conflict ? dismissEditor(false) : setEditing(null))}
             >
               取消
-            </button>
+            </Button>
             {conflict ? (
-              <button
+              <Button
                 type="button"
-                className="confirm-primary"
+                variant="default"
                 disabled={saving || (conflict === "ready" && !latest)}
                 onClick={() => (conflict === "failed" ? void readLatest() : loadLatest())}
               >
                 {conflict === "loading" ? "读取中…" : conflict === "failed" ? "重试读取" : "载入最新版"}
-              </button>
+              </Button>
             ) : (
-              <button
-                type="button"
-                className="confirm-primary"
-                disabled={!canSave}
-                onClick={() => void saveCollection()}
-              >
+              <Button type="button" variant="default" disabled={!canSave} onClick={() => void saveCollection()}>
                 {saving ? "保存中…" : "保存合集"}
-              </button>
+              </Button>
             )}
           </div>
         </DialogContent>
@@ -373,8 +400,6 @@ export function ProjectCollectionsField({
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
-  // Metadata saves also refresh the project. Keep only local membership edits
-  // so untouched collections still follow the latest server snapshot.
   const [edits, setEdits] = useState(() => new Map<string, boolean>());
   const [selectionRemoved, setSelectionRemoved] = useState(false);
   const [conflict, setConflict] = useState<"stale" | "read-failed" | null>(null);
@@ -383,7 +408,6 @@ export function ProjectCollectionsField({
     if (!edits.size) return;
     const remaining = new Map(edits);
     for (const [id, checked] of edits) {
-      // The collection may have been deleted in another tab while selected.
       if (!collections.some((collection) => collection.id === id)) {
         remaining.delete(id);
         if (checked) setSelectionRemoved(true);
@@ -459,39 +483,46 @@ export function ProjectCollectionsField({
   }
 
   return (
-    <section className="workspace-section authoring-section">
-      <h3>所属作品合集</h3>
+    <section className="grid min-w-0 gap-3 text-sm text-ink">
+      <h3 className="m-0 text-base font-semibold text-ink">所属作品合集</h3>
       {conflict ? (
-        <div key={conflict} className="detail-state-error" role="alert" tabIndex={-1} ref={focusConflict}>
-          <p>
+        <div key={conflict} role="alert" tabIndex={-1} ref={focusConflict}>
+          <Alert tone="warning">
             项目的合集归属已在其他地方更新。本次未保存，仍保留你的勾选修改。
             <br />
             {conflict === "read-failed" ? "未能读取最新归属，请重试。" : "请先读取最新归属，再核对并保存。"}
-          </p>
+          </Alert>
         </div>
       ) : reloaded ? (
-        <p role="status">
+        <p className="m-0 text-compact text-muted" role="status">
           已读取最新归属。{changed ? "已保留可用的勾选修改，请核对后再保存。" : "没有需要保存的修改。"}
         </p>
       ) : null}
-      {selectionRemoved ? <p role="status">有勾选的合集已不可用，已从本次选择中移除。</p> : null}
+      {selectionRemoved ? (
+        <p className="m-0 text-compact text-warning" role="status">
+          有勾选的合集已不可用，已从本次选择中移除。
+        </p>
+      ) : null}
       {collections.length === 0 ? (
-        <p className="workspace-muted">暂无合集，可在「我的项目」页面新建系列合集。</p>
+        <p className={WS_MUTED}>暂无合集，可在「我的项目」页面新建系列合集。</p>
       ) : (
         <>
-          <p className="workspace-muted">勾选所属合集，保存后立即生效：</p>
-          <div className="collection-project-checklist">
+          <p className={WS_MUTED}>勾选所属合集，保存后立即生效：</p>
+          <div className="grid max-h-[200px] gap-1.5 overflow-y-auto">
             {collections.map((collection) => (
-              <label key={collection.id} className="collection-check-row">
+              <label key={collection.id} className={WS_CHECK_ROW}>
                 <input
                   type="checkbox"
+                  className={WS_CHECKBOX}
                   checked={selected.has(collection.id)}
                   disabled={busy || !canAuthor || (unavailable.has(collection.id) && !selected.has(collection.id))}
                   onChange={(event) => toggle(collection.id, event.target.checked)}
                 />
-                <span>{collection.title}</span>
+                <span className="min-w-0 flex-auto [overflow-wrap:anywhere]">{collection.title}</span>
                 {unavailable.has(collection.id) ? (
-                  <small>已满，最多收录 {COLLECTION_LIMITS.maxProjectsPerCollection} 个作品</small>
+                  <small className="ml-auto shrink-0 whitespace-nowrap text-dim">
+                    已满，最多收录 {COLLECTION_LIMITS.maxProjectsPerCollection} 个作品
+                  </small>
                 ) : null}
               </label>
             ))}
@@ -499,15 +530,15 @@ export function ProjectCollectionsField({
         </>
       )}
       {canAuthor && (collections.length > 0 || conflict) ? (
-        <div className="actions">
+        <div className="flex flex-wrap gap-2">
           {conflict ? (
-            <button type="button" disabled={busy} onClick={() => void readLatestMemberships()}>
+            <Button type="button" disabled={busy} onClick={() => void readLatestMemberships()}>
               {busy ? "读取中…" : "读取最新归属"}
-            </button>
+            </Button>
           ) : (
-            <button type="button" disabled={!canSave} onClick={() => void saveMembership()}>
+            <Button type="button" disabled={!canSave} onClick={() => void saveMembership()}>
               保存合集归属
-            </button>
+            </Button>
           )}
         </div>
       ) : null}

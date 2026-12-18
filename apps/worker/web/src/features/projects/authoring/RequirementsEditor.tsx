@@ -1,11 +1,18 @@
 import type { Requirements } from "@workshop/contracts";
 import { useId, useRef } from "react";
+import { Button } from "../../../components/ui/button";
+import { FieldError, FieldHint } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
 import { Select } from "../../../components/ui/select";
 import { Textarea } from "../../../components/ui/textarea";
 import { newId } from "../../../lib/newId";
 import { missingTargetHint, type RequirementIssue } from "../projectMetadata";
 import { ProjectTargetPicker } from "./ProjectTargetPicker";
+
+const REQUIREMENT_BOX_CLASS =
+  "requirement-item-box m-0 grid gap-2.5 rounded-lg border border-border bg-surface-muted px-3.5 py-3";
+const REQUIREMENT_ADD_BTN_CLASS =
+  "inline-flex h-9 w-fit items-center justify-center justify-self-start rounded-md border border-border-strong bg-surface-raised px-3.5 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft disabled:opacity-45";
 
 const REQUIREMENT_GROUP_LABELS = { dependencies: "依赖", conflicts: "冲突", recommended: "推荐" } as const;
 
@@ -88,7 +95,7 @@ function TargetEditor({
           </label>
         </>
       ) : value.kind === "original-entry" ? (
-        <div className="workspace-form-grid req-inline-grid">
+        <div className="grid grid-cols-2 items-start gap-x-4 gap-y-3 max-sm:grid-cols-1">
           <label htmlFor={`${controlId}-entry-kind`} className="flex flex-col gap-1.5 text-xs font-medium text-muted">
             <span>条目类型</span>
             <Select
@@ -136,11 +143,7 @@ function TargetEditor({
           />
         </label>
       )}
-      {missing ? (
-        <span className="field-error" id={errorId}>
-          {missing}，或移除此条。
-        </span>
-      ) : null}
+      {missing ? <FieldError id={errorId}>{missing}，或移除此条。</FieldError> : null}
     </>
   );
 }
@@ -166,9 +169,9 @@ export function RequirementsEditor({
   }
   while (keys.current.recommended.length < recommended.length) keys.current.recommended.push(newId());
   return (
-    <fieldset className="requirements-fieldset" disabled={disabled}>
+    <fieldset className="m-0 grid gap-3 border-0 p-0" disabled={disabled}>
       <legend className="sr-only">前置依赖与冲突说明</legend>
-      <p className="field-hint">仅在作品详情页展示安装提示，不会阻止玩家安装。</p>
+      <FieldHint>仅在作品详情页展示安装提示，不会阻止玩家安装。</FieldHint>
       <label htmlFor={notesId} className="flex flex-col gap-1.5 text-xs font-medium text-muted">
         <span>安装注意事项（选填）</span>
         <Textarea
@@ -179,11 +182,11 @@ export function RequirementsEditor({
           onChange={(event) => onChange({ ...value, notes: event.target.value })}
         />
       </label>
-      <div className="requirements-group">
-        <h4>前置依赖</h4>
+      <div className="grid gap-2">
+        <h4 className="m-0 text-sm font-semibold text-ink">前置依赖</h4>
         {value.dependencies.map((target, index) => (
-          <fieldset key={keys.current.dependencies[index]} className="requirement-item-box">
-            <legend>依赖 {index + 1}</legend>
+          <fieldset key={keys.current.dependencies[index]} className={REQUIREMENT_BOX_CLASS}>
+            <legend className="px-1 text-xs font-medium text-muted">依赖 {index + 1}</legend>
             <TargetEditor
               value={target}
               disabled={disabled}
@@ -191,33 +194,35 @@ export function RequirementsEditor({
                 onChange({ ...value, dependencies: value.dependencies.map((item, at) => (at === index ? next : item)) })
               }
             />
-            <button
+            <Button
               type="button"
-              className="requirement-item-remove link-danger"
+              variant="destructive"
+              size="sm"
+              className="justify-self-end"
               onClick={() => {
                 keys.current.dependencies.splice(index, 1);
                 onChange({ ...value, dependencies: value.dependencies.filter((_, at) => at !== index) });
               }}
             >
               移除依赖
-            </button>
+            </Button>
           </fieldset>
         ))}
         <button
           type="button"
           disabled={disabled || value.dependencies.length >= 100}
           onClick={() => onChange({ ...value, dependencies: [...value.dependencies, { kind: "external", text: "" }] })}
-          className="inline-flex h-9 w-fit items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3.5 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft disabled:opacity-45"
+          className={REQUIREMENT_ADD_BTN_CLASS}
         >
           + 添加前置依赖
         </button>
       </div>
 
-      <div className="requirements-group">
-        <h4>冲突与覆盖</h4>
+      <div className="grid gap-2">
+        <h4 className="m-0 text-sm font-semibold text-ink">冲突与覆盖</h4>
         {value.conflicts.map((item, index) => (
-          <fieldset key={keys.current.conflicts[index]} className="requirement-item-box">
-            <legend>冲突 {index + 1}</legend>
+          <fieldset key={keys.current.conflicts[index]} className={REQUIREMENT_BOX_CLASS}>
+            <legend className="px-1 text-xs font-medium text-muted">冲突 {index + 1}</legend>
             <label
               htmlFor={`conflict-mode-${keys.current.conflicts[index]}`}
               className="flex flex-col gap-1.5 text-xs font-medium text-muted"
@@ -255,16 +260,18 @@ export function RequirementsEditor({
                 })
               }
             />
-            <button
+            <Button
               type="button"
-              className="requirement-item-remove link-danger"
+              variant="destructive"
+              size="sm"
+              className="justify-self-end"
               onClick={() => {
                 keys.current.conflicts.splice(index, 1);
                 onChange({ ...value, conflicts: value.conflicts.filter((_, at) => at !== index) });
               }}
             >
               移除冲突
-            </button>
+            </Button>
           </fieldset>
         ))}
         <button
@@ -276,17 +283,17 @@ export function RequirementsEditor({
               conflicts: [...value.conflicts, { mode: "conflict", target: { kind: "external", text: "" } }],
             })
           }
-          className="inline-flex h-9 w-fit items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3.5 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft disabled:opacity-45"
+          className={REQUIREMENT_ADD_BTN_CLASS}
         >
           + 添加冲突或覆盖
         </button>
       </div>
 
-      <div className="requirements-group">
-        <h4>推荐搭配</h4>
+      <div className="grid gap-2">
+        <h4 className="m-0 text-sm font-semibold text-ink">推荐搭配</h4>
         {recommended.map((item, index) => (
-          <fieldset key={keys.current.recommended[index]} className="requirement-item-box">
-            <legend>推荐 {index + 1}</legend>
+          <fieldset key={keys.current.recommended[index]} className={REQUIREMENT_BOX_CLASS}>
+            <legend className="px-1 text-xs font-medium text-muted">推荐 {index + 1}</legend>
             <TargetEditor
               value={item.target}
               disabled={disabled}
@@ -318,16 +325,18 @@ export function RequirementsEditor({
                 }
               />
             </label>
-            <button
+            <Button
               type="button"
-              className="requirement-item-remove link-danger"
+              variant="destructive"
+              size="sm"
+              className="justify-self-end"
               onClick={() => {
                 keys.current.recommended.splice(index, 1);
                 onChange({ ...value, recommended: recommended.filter((_, at) => at !== index) });
               }}
             >
               移除推荐
-            </button>
+            </Button>
           </fieldset>
         ))}
         <button
@@ -339,7 +348,7 @@ export function RequirementsEditor({
               recommended: [...recommended, { target: { kind: "external", text: "" } }],
             })
           }
-          className="inline-flex h-9 w-fit items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3.5 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft disabled:opacity-45"
+          className={REQUIREMENT_ADD_BTN_CLASS}
         >
           + 添加推荐搭配
         </button>

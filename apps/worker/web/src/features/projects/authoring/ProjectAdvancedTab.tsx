@@ -2,6 +2,7 @@ import type { AuthorTokenEstimateContract } from "@workshop/contracts";
 import type { WorldbookEntryTokenSummary, WorldbookTokenEstimate } from "@workshop/domain";
 import type { Dispatch, SetStateAction } from "react";
 import { useEffect, useRef, useState } from "react";
+import { Badge } from "../../../components/ui/badge";
 import type { ProjectForm, RequirementIssue, TokenEstimateIssue } from "../projectMetadata";
 import { EDITOR_CARD_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
 import { focusRequirementField, RequirementsEditor } from "./RequirementsEditor";
@@ -99,7 +100,11 @@ export function ProjectAdvancedTab({
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-[22px] py-4 text-[15px] font-semibold text-accent-strong transition-colors hover:bg-[rgba(207,169,110,0.08)]">
           <span className="flex items-center gap-2">
             <span>前置依赖、冲突与推荐搭配</span>
-            {reqCount > 0 ? <span className="variable-badge">已填 {reqCount} 条</span> : null}
+            {reqCount > 0 ? (
+              <Badge tone="neutral" size="xs">
+                已填 {reqCount} 条
+              </Badge>
+            ) : null}
           </span>
           <span className="text-xs font-normal text-accent-strong/80">
             {reqOpen ? "点击收起" : reqCount > 0 ? `已填 ${reqCount} 条 · 点击展开` : "需手动填写 · 点击展开"}
@@ -119,10 +124,14 @@ export function ProjectAdvancedTab({
         <div className="flex flex-wrap items-center gap-2">
           <h4 className="m-0 text-[15px] font-semibold text-ink">变量使用声明</h4>
           {form.variableUsage.entries.length > 0 ? (
-            <span className="variable-badge">已声明 {form.variableUsage.entries.length} 条</span>
+            <Badge tone="neutral" size="xs">
+              已声明 {form.variableUsage.entries.length} 条
+            </Badge>
           ) : null}
           {variablePreview?.status === "ready" && variablePreview.warnings.length > 0 ? (
-            <span className="variable-badge variable-badge-custom">待处理 {variablePreview.warnings.length} 项</span>
+            <Badge tone="accent" size="xs">
+              待处理 {variablePreview.warnings.length} 项
+            </Badge>
           ) : null}
         </div>
         {feedback.message("variableUsage")}

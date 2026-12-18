@@ -1,5 +1,13 @@
+import { clsx } from "clsx";
 import type { AuthorProject, AuthorSubmission } from "../../../api";
+import { WS_BTN, WS_PRIMARY_BTN } from "../workspaceStyles";
 import { CHECK_STATUS_LABELS, formatDateTime, SUBMISSION_STATUS_LABELS } from "./status";
+
+const BANNER_BASE =
+  "workspace-banner flex items-start justify-between gap-4 rounded-md border border-border-strong border-l-[3px] bg-surface-raised px-4 py-3.5 max-[560px]:flex-col max-[560px]:[&_button]:w-full";
+const BANNER_TITLE = "text-base text-ink";
+const BANNER_DESC = "mb-0 mt-1 text-compact leading-normal text-muted";
+const BANNER_ACTIONS = "flex flex-wrap items-center gap-2";
 
 function approvalDetail(entry: AuthorProject, publishedWorking: boolean, canAuthor: boolean) {
   if (publishedWorking && entry.project.visibility === "public") {
@@ -33,17 +41,17 @@ function HiddenPublishedBanner({
   onPublish: () => void;
 }) {
   return (
-    <div className="workspace-banner is-warning" role="status">
+    <div className={`${BANNER_BASE} border-l-warning`} role="status">
       <div>
-        <strong>作品已设为私有</strong>
-        <p>
+        <strong className={BANNER_TITLE}>作品已设为私有</strong>
+        <p className={BANNER_DESC}>
           当前作品未公开展示，已锁定新版本更新；
           {canAuthor ? "如需修改或提交新版本，请先公开展示。" : "当前处于私有状态。"}
         </p>
       </div>
       {canAuthor ? (
-        <div className="workspace-banner-actions">
-          <button type="button" className="workspace-primary" onClick={onPublish} disabled={busy}>
+        <div className={BANNER_ACTIONS}>
+          <button type="button" className={`${WS_PRIMARY_BTN} min-h-9 px-3.5`} onClick={onPublish} disabled={busy}>
             {visibilityStale ? "刷新项目" : "公开展示"}
           </button>
         </div>
@@ -76,10 +84,10 @@ export function ProjectStatusBanner({
   );
   if (entry.project.archivedAt) {
     return (
-      <div className="workspace-banner is-warning" role="status">
+      <div className={`${BANNER_BASE} border-l-warning`} role="status">
         <div>
-          <strong>作品已归档</strong>
-          <p>
+          <strong className={BANNER_TITLE}>作品已归档</strong>
+          <p className={BANNER_DESC}>
             归档于 {entry.project.archivedAt.slice(0, 10)}。已归档作品不会出现在「发现」推荐中，且已锁定新版本提交；
             {canAuthor ? "如需修改或发布新版本，请先在下方取消归档。" : "当前处于归档状态。"}
           </p>
@@ -103,10 +111,10 @@ export function ProjectStatusBanner({
   if (!submission) {
     if (!publishedWorking) return null;
     return (
-      <div className="workspace-banner is-info" role="status">
+      <div className={`${BANNER_BASE} border-l-accent`} role="status">
         <div>
-          <strong>当前版本已发布并冻结</strong>
-          <p>
+          <strong className={BANNER_TITLE}>当前版本已发布并冻结</strong>
+          <p className={BANNER_DESC}>
             {canAuthor
               ? "继续修改请新建版本，线上已发布内容保持不变。"
               : "当前版本已发布，加入社区服务器后可新建版本继续修改。"}
@@ -140,27 +148,37 @@ export function ProjectStatusBanner({
           : `最近提交：${SUBMISSION_STATUS_LABELS[submission.status]}。`;
   return (
     <div
-      className={`workspace-banner${rejected ? " is-danger" : underReview ? " is-warning" : " is-info"}`}
+      className={clsx(
+        BANNER_BASE,
+        rejected ? "is-danger border-l-danger" : underReview ? "border-l-warning" : "border-l-accent",
+      )}
       role="status"
     >
       <div>
-        <strong>{title}</strong>
-        <p>{detail}</p>
-        {rejected && submission.reason ? <p className="banner-reason">退回原因：{submission.reason}</p> : null}
+        <strong className={BANNER_TITLE}>{title}</strong>
+        <p className={BANNER_DESC}>{detail}</p>
+        {rejected && submission.reason ? (
+          <p className="mb-0 mt-1 text-compact leading-normal text-ink">退回原因：{submission.reason}</p>
+        ) : null}
       </div>
-      <div className="workspace-banner-actions">
+      <div className={BANNER_ACTIONS}>
         {underReview && onWithdrawAndEdit ? (
-          <button type="button" className="workspace-primary" onClick={onWithdrawAndEdit} disabled={busy}>
+          <button
+            type="button"
+            className={`${WS_PRIMARY_BTN} min-h-9 px-3.5`}
+            onClick={onWithdrawAndEdit}
+            disabled={busy}
+          >
             {hasDraft ? "撤回并继续编辑现有草稿" : "撤回审核并继续修改"}
           </button>
         ) : null}
         {underReview && onWithdrawOnly ? (
-          <button type="button" onClick={onWithdrawOnly} disabled={busy}>
+          <button type="button" className={`${WS_BTN} min-h-9 px-3.5`} onClick={onWithdrawOnly} disabled={busy}>
             仅撤回审核
           </button>
         ) : null}
         {approved && publishedWorking && canAuthor && entry.project.visibility === "private" ? (
-          <button type="button" className="workspace-primary" onClick={onPublish} disabled={busy}>
+          <button type="button" className={`${WS_PRIMARY_BTN} min-h-9 px-3.5`} onClick={onPublish} disabled={busy}>
             {visibilityStale ? "刷新项目" : "公开展示"}
           </button>
         ) : null}

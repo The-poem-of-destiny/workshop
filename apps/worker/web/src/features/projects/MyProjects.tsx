@@ -1,5 +1,6 @@
-import { Bookmark, BookOpen, Code2, Compass, Download, Plus, RefreshCcw, ThumbsUp } from "lucide-react";
-import { type Ref, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { clsx } from "clsx";
+import { Plus, RefreshCcw } from "lucide-react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   type AuthorCollection,
   type AuthorProject,
@@ -8,121 +9,35 @@ import {
   getSessionGeneration,
   type ProjectSummary,
 } from "../../api";
-import authorRowStyles from "./AuthorProjectRow.module.css";
-import { type EditorRefresh, needsDraftRead, noteWrite, readDraft } from "./authoring/draftWrite";
-import { type CoverWrite, coverListItem, type useCoverWrites } from "./authoring/useCoverWrites";
-import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
-import "../../styles/workspaces.css";
+import {
+  AuthorProjectRow,
+  PROGRESS_LABELS,
+  type Progress,
+  ProjectBadges,
+  projectState,
+  usePrivateCoverUrls,
+  type Visibility,
+} from "./AuthorProjectRow";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
-import { DraftRowActions } from "./authoring/DraftRowActions";
+import { type EditorRefresh, needsDraftRead, noteWrite, readDraft } from "./authoring/draftWrite";
 import type { EditorTabId } from "./authoring/EditorWorkspaceChrome";
 import { useArchiveReload } from "./authoring/useArchiveReload";
+import { type CoverWrite, coverListItem, type useCoverWrites } from "./authoring/useCoverWrites";
+import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import { CollectionsManager } from "./CollectionsManager";
 import { ProjectEditor } from "./ProjectEditor";
-import { projectCoverStyle } from "./projectCoverStyle";
-import { projectDate } from "./projectDate";
 import { metadataPayload, projectForm } from "./projectMetadata";
-
-type Progress = "review" | "approved" | "rejected" | "draft" | "withdrawn" | "superseded";
-type Visibility = "public" | "hidden";
-
-const PROGRESS_LABELS: Record<Progress, string> = {
-  draft: "草稿",
-  review: "审核中",
-  approved: "已通过",
-  rejected: "已退回",
-  withdrawn: "已撤回",
-  superseded: "已被取代",
-};
-
-function projectState({ project, latestSubmission: submission, workingVersionId }: AuthorProject) {
-  const status = submission?.status;
-  const review: Progress | null =
-    status === "checking" || status === "pending"
-      ? "review"
-      : status === "superseded" && submission?.withdrawnAt
-        ? "withdrawn"
-        : (status ?? null);
-  const draft = Boolean(
-    workingVersionId &&
-      !project.archivedAt &&
-      workingVersionId !== project.publishedVersionId &&
-      workingVersionId !== submission?.versionId,
-  );
-  const visibility: Visibility = project.publishedVersionId && project.visibility === "public" ? "public" : "hidden";
-  const progress: Progress[] = [];
-  if (draft) progress.push("draft");
-  if (review) progress.push(review);
-  return { progress, draft, visibility };
-}
-
-function ProjectBadges({ entry }: { entry: AuthorProject }) {
-  const { progress, draft, visibility } = projectState(entry);
-  const previousPublic = visibility === "public" && entry.project.publishedVersionId !== entry.workingVersionId;
-  return (
-    <span className="project-progress">
-      {progress.map((key) => (
-        <span key={key} className={`workspace-status workspace-status-${key}`}>
-          {draft && key !== "draft" ? "上次" : ""}
-          {PROGRESS_LABELS[key]}
-        </span>
-      ))}
-      <span className={`workspace-status workspace-status-${visibility}`}>
-        {visibility === "hidden" ? "未公开" : previousPublic ? "旧版公开" : "公开展示"}
-      </span>
-      {entry.project.archivedAt ? <span className="workspace-status workspace-status-archived">已归档</span> : null}
-    </span>
-  );
-}
-
-function usePrivateCoverUrls(items: readonly AuthorProject[]): Record<string, string> {
-  const [urls, setUrls] = useState<Record<string, string>>({});
-  const key = useMemo(
-    () =>
-      items
-        .map(({ project }) => project.coverUrl)
-        .filter(Boolean)
-        .join("\n"),
-    [items],
-  );
-
-  useEffect(() => {
-    let active = true;
-    const created: string[] = [];
-    if (!key) {
-      setUrls({});
-      return;
-    }
-    void Promise.all(
-      key.split("\n").map(async (source) => {
-        try {
-          const blob = await api.authorCover(source);
-          const objectUrl = URL.createObjectURL(blob);
-          created.push(objectUrl);
-          return [source, objectUrl] as const;
-        } catch {
-          return null;
-        }
-      }),
-    ).then((pairs) => {
-      if (!active) {
-        for (const url of created) URL.revokeObjectURL(url);
-        return;
-      }
-      const next: Record<string, string> = {};
-      for (const pair of pairs) {
-        if (pair) next[pair[0]] = pair[1];
-      }
-      setUrls(next);
-    });
-    return () => {
-      active = false;
-      for (const url of created) URL.revokeObjectURL(url);
-    };
-  }, [key]);
-
-  return urls;
-}
+import {
+  WS_ACTIONS,
+  WS_BTN,
+  WS_EMPTY,
+  WS_HEADING,
+  WS_INPUT,
+  WS_KICKER,
+  WS_PRIMARY_BTN,
+  WS_STATE,
+  WS_TITLE,
+} from "./workspaceStyles";
 
 function useProjectCoverRows(
   listed: AuthorProject[],
@@ -237,123 +152,6 @@ function coverRowStatus(item: AuthorProject, write: CoverWrite) {
   return null;
 }
 
-function AuthorProjectRow({
-  item,
-  cover,
-  coverUrl,
-  rowRef,
-  selected,
-  onCoverError,
-  onRemoved,
-  onRefreshed,
-}: {
-  item: AuthorProject;
-  cover: ReturnType<ReturnType<typeof useProjectCoverRows>["controls"]>;
-  coverUrl: string | null | undefined;
-  rowRef?: Ref<HTMLButtonElement>;
-  selected: boolean;
-  onCoverError: () => void;
-  onRemoved: (id: string, receipt: "deleted" | "absent") => void;
-  onRefreshed: (entry: AuthorProject) => void;
-}) {
-  const p = item.project;
-  return (
-    <div
-      className={`${authorRowStyles.frame}${
-        item.canDeleteUnsubmittedDraft ? " grid grid-cols-[minmax(0,1fr)_auto] gap-2" : ""
-      }`}
-    >
-      <button
-        ref={rowRef}
-        type="button"
-        className={`workspace-project-row ${authorRowStyles.row}${selected ? " selected" : ""}`}
-        aria-disabled={cover.uploading || undefined}
-        onClick={cover.activate}
-      >
-        <span className={authorRowStyles.thumb} aria-hidden="true">
-          {coverUrl ? (
-            <img
-              src={coverUrl}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              onError={onCoverError}
-              style={projectCoverStyle(p)}
-            />
-          ) : (
-            <BookOpen />
-          )}
-        </span>
-        <span className={authorRowStyles.main}>
-          <span className={authorRowStyles.titleLine}>
-            <strong>{p.title}</strong>
-            <ProjectBadges entry={item} />
-            {cover.status ? <small>{cover.status}</small> : null}
-          </span>
-          <small className={authorRowStyles.meta}>
-            <span className="project-type-tag" data-type={p.projectType}>
-              {p.projectType}
-            </span>
-            {p.includedTypes.map((type) => (
-              <span key={type} className="secondary-type-badge">
-                {type}
-              </span>
-            ))}
-            {p.versionLabel ? (
-              <span className={authorRowStyles.version}>v{p.versionLabel.replace(/^v/i, "")}</span>
-            ) : null}
-            {p.updatedAt ? <span className={authorRowStyles.date}>更新 {projectDate(p.updatedAt).full}</span> : null}
-          </small>
-        </span>
-        <span className={authorRowStyles.metrics} aria-hidden="true">
-          <span className={authorRowStyles.entries}>
-            <span className="content-kind-badge" data-kind="worldbook">
-              <BookOpen />
-              世界书 {p.entries.worldbook}
-            </span>
-            {p.entries.regex > 0 ? (
-              <span className="content-kind-badge" data-kind="regex">
-                <Code2 />
-                正则 {p.entries.regex}
-              </span>
-            ) : null}
-            {p.entries.start > 0 ? (
-              <span className="content-kind-badge" data-kind="start">
-                <Compass />
-                开局 {p.entries.start}
-              </span>
-            ) : null}
-          </span>
-          {p.publishedVersionId ? (
-            <span className={authorRowStyles.stats}>
-              <span>
-                <Download />
-                {p.counts.downloads}
-              </span>
-              <span>
-                <ThumbsUp />
-                {p.counts.likes}
-              </span>
-              <span>
-                <Bookmark />
-                {p.counts.subscriptions}
-              </span>
-            </span>
-          ) : null}
-        </span>
-      </button>
-      {item.canDeleteUnsubmittedDraft ? (
-        <DraftRowActions
-          entry={item}
-          disabled={Boolean(cover.status)}
-          onRemoved={onRemoved}
-          onRefreshed={onRefreshed}
-        />
-      ) : null}
-    </div>
-  );
-}
-
 function useRemovedDrafts(
   listedItems: AuthorProject[],
   setCollections: (update: (current: AuthorCollection[]) => AuthorCollection[]) => void,
@@ -443,8 +241,6 @@ function useProjectRefresh(
         }
         setItems(deleted ? projectResult.items.filter((it) => it.project.id !== deleted.deleted) : projectResult.items);
         setStaleVisibility(new Set());
-        // /me/collections is a complete, unpaginated snapshot. A failed request
-        // must not masquerade as removal of every collection in the editor.
         if (collectionResult) setCollections(collectionResult.items);
         setSelectedId((current) =>
           current && !projectResult.items.some((item) => item.project.id === current) ? null : current,
@@ -522,7 +318,6 @@ export function MyProjects({
   );
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | Progress>("all");
-  // Closing a dialog or even the editor must not revive a known-stale visibility write.
   const [staleVisibility, setStaleVisibility] = useState<ReadonlySet<string>>(new Set());
   const [visibilityFilter, setVisibilityFilter] = useState<"all" | Visibility>("all");
   const [returnedId, setReturnedId] = useState<string | null>(null);
@@ -571,8 +366,6 @@ export function MyProjects({
   async function reloadProjectCollections(projectId: string): Promise<void> {
     const generation = refreshGeneration.current;
     const sessionGeneration = getSessionGeneration();
-    // The author collection list contains both the available choices and their
-    // members. Read them together without refreshing unrelated project drafts.
     const { items: updatedCollections } = await api.myCollections();
     if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) {
       throw new Error("合集中途刷新，请重新读取。");
@@ -645,7 +438,6 @@ export function MyProjects({
     try {
       const withdrawn = await api.withdrawSubmission(entry.project.id, submission.id, entry.rowVersion);
       setWithdrawPrompt(null);
-      // A successful withdrawal is final even if the follow-up list refresh fails.
       const receipt = {
         ...submission,
         status: withdrawn.status,
@@ -730,14 +522,10 @@ export function MyProjects({
   }, [items, search, statusFilter, visibilityFilter]);
   const selected = items.find((item) => item.project.id === selectedId) ?? null;
 
-  // The checker can finish after the submit response. Follow only the project
-  // just closed, for a bounded interval; never refresh an editor in use.
   const returned = !selectedId && items.find((item) => item.project.id === returnedId);
   const pendingId =
     returned && projectState(returned).progress.includes("review") ? returned.latestSubmission?.id : null;
   useEffect(() => {
-    // A foreground refresh owns the list until it settles. Resume even if it
-    // returns the same pending submission, rejecting older responses.
     if (!pendingId || loading) return;
     let cancelled = false;
     let timer: number;
@@ -771,7 +559,13 @@ export function MyProjects({
   }, [selectedId, returnedId]);
 
   return (
-    <div className={selected ? "w-full" : "workspace workspace-projects"}>
+    <div
+      className={
+        selected
+          ? "w-full"
+          : "workspace-projects mx-auto grid max-w-[1280px] grid-cols-[minmax(0,1.55fr)_minmax(320px,0.9fr)] items-start gap-6 max-lg:grid-cols-1"
+      }
+    >
       {selected ? (
         <section
           className="w-full font-editor text-[14px] leading-[1.55] tracking-normal"
@@ -823,22 +617,22 @@ export function MyProjects({
         </section>
       ) : (
         <>
-          <section className="workspace-section project-index">
-            <div className="workspace-heading">
+          <section className="min-w-0 text-sm text-ink">
+            <div className={WS_HEADING}>
               <div>
-                <p className="workspace-kicker">创作者工作台</p>
-                <h2 ref={heading} tabIndex={-1}>
+                <p className={WS_KICKER}>创作者工作台</p>
+                <h2 ref={heading} tabIndex={-1} className={WS_TITLE}>
                   我的项目
                 </h2>
               </div>
-              <div className="workspace-actions">
+              <div className={WS_ACTIONS}>
                 {canAuthor ? (
-                  <button type="button" onClick={onCreate} className="workspace-primary">
+                  <button type="button" onClick={onCreate} className={WS_PRIMARY_BTN}>
                     <Plus aria-hidden="true" />
                     新建项目
                   </button>
                 ) : null}
-                <button type="button" onClick={() => void refresh()} disabled={loading}>
+                <button type="button" className={WS_BTN} onClick={() => void refresh()} disabled={loading}>
                   <RefreshCcw aria-hidden="true" />
                   {loading ? "刷新中…" : "刷新"}
                 </button>
@@ -847,74 +641,38 @@ export function MyProjects({
 
             {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
 
-            <div className="workspace-filter-bar">
-              <fieldset className="workspace-status-pills" aria-label="草稿与最近审核">
-                {(["all", "draft", "review", "approved", "rejected", "withdrawn", "superseded"] as const).map((key) => {
-                  const count =
-                    key === "all"
-                      ? visibilityFilter === "all"
-                        ? items.length
-                        : statusCounts[visibilityFilter]
-                      : statusCounts[key];
-                  if ((key === "withdrawn" || key === "superseded") && !count && key !== statusFilter) return null;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      aria-pressed={statusFilter === key}
-                      className={`status-pill-tab${statusFilter === key ? " is-active" : ""}`}
-                      onClick={() => setStatusFilter(key)}
-                    >
-                      <span>{key === "all" ? "全部" : PROGRESS_LABELS[key]}</span>
-                      <small>{count}</small>
-                    </button>
-                  );
-                })}
-              </fieldset>
-              <label>
-                <span className="sr-only">项目可见性</span>
-                <select
-                  value={visibilityFilter}
-                  onChange={(event) => setVisibilityFilter(event.target.value as "all" | Visibility)}
-                >
-                  <option value="all">全部可见性</option>
-                  <option value="public">公开展示（{statusCounts.public}）</option>
-                  <option value="hidden">未公开（{statusCounts.hidden}）</option>
-                </select>
-              </label>
-              <label className="workspace-search-inline" htmlFor="project-search">
-                <span className="sr-only">搜索项目</span>
-                <input
-                  id="project-search"
-                  type="search"
-                  value={search}
-                  placeholder="搜索标题、分类或标签…"
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-              </label>
-            </div>
+            <ProjectsFilterBar
+              totalCount={items.length}
+              statusCounts={statusCounts}
+              statusFilter={statusFilter}
+              visibilityFilter={visibilityFilter}
+              search={search}
+              onStatusFilterChange={setStatusFilter}
+              onVisibilityFilterChange={setVisibilityFilter}
+              onSearchChange={setSearch}
+            />
 
-            {loading && items.length === 0 ? <p className="workspace-state">正在加载项目…</p> : null}
+            {loading && items.length === 0 ? <p className={WS_STATE}>正在加载项目…</p> : null}
             {!loading && items.length === 0 ? (
-              <div className="workspace-state workspace-empty">
-                <strong>还没有发布或草稿项目</strong>
+              <div className={WS_EMPTY}>
+                <strong className="text-base text-ink">还没有发布或草稿项目</strong>
                 <span>
                   {canAuthor
                     ? "新建项目并上传世界书、正则或开局设定文件，即可提交发布到创意工坊。"
                     : "加入社区 Discord 服务器并重新登录后，即可新建并发布作品。"}
                 </span>
                 {canAuthor ? (
-                  <button type="button" className="workspace-primary" onClick={onCreate}>
+                  <button type="button" className={WS_PRIMARY_BTN} onClick={onCreate}>
                     新建第一个项目
                   </button>
                 ) : null}
               </div>
             ) : null}
             {!loading && items.length > 0 && visibleItems.length === 0 ? (
-              <p className="workspace-state">没有匹配当前筛选条件的项目。</p>
+              <p className={WS_STATE}>没有匹配当前筛选条件的项目。</p>
             ) : null}
             {visibleItems.length > 0 ? (
-              <div className="project-list workspace-project-list">
+              <div className="project-list grid gap-2.5">
                 {visibleItems.map((item) => {
                   const p = item.project;
                   const baseCover = coverControls(item);
@@ -984,6 +742,93 @@ export function MyProjects({
         onConfirm={confirmBannerWithdraw}
         onCancel={() => setWithdrawPrompt(null)}
       />
+    </div>
+  );
+}
+
+function ProjectsFilterBar({
+  totalCount,
+  statusCounts,
+  statusFilter,
+  visibilityFilter,
+  search,
+  onStatusFilterChange,
+  onVisibilityFilterChange,
+  onSearchChange,
+}: {
+  totalCount: number;
+  statusCounts: Record<Progress | Visibility, number>;
+  statusFilter: "all" | Progress;
+  visibilityFilter: "all" | Visibility;
+  search: string;
+  onStatusFilterChange: (next: "all" | Progress) => void;
+  onVisibilityFilterChange: (next: "all" | Visibility) => void;
+  onSearchChange: (next: string) => void;
+}) {
+  return (
+    <div className="mb-3.5 flex flex-wrap items-center justify-between gap-x-3.5 gap-y-2.5 border-b border-border pb-3">
+      <fieldset
+        className="m-0 flex min-w-0 flex-wrap items-center gap-1.5 border-0 p-0 max-[560px]:basis-full"
+        aria-label="草稿与最近审核"
+      >
+        {(["all", "draft", "review", "approved", "rejected", "withdrawn", "superseded"] as const).map((key) => {
+          const count =
+            key === "all"
+              ? visibilityFilter === "all"
+                ? totalCount
+                : statusCounts[visibilityFilter]
+              : statusCounts[key];
+          if ((key === "withdrawn" || key === "superseded") && !count && key !== statusFilter) return null;
+          const active = statusFilter === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={active}
+              className={clsx(
+                "inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 py-1 text-compact transition-colors max-[560px]:flex-[1_0_calc(33.333%_-_5px)] max-[560px]:justify-center max-[560px]:gap-1 max-[560px]:px-1.5",
+                active
+                  ? "border-accent/50 bg-accent/15 text-accent-strong"
+                  : "border-border bg-surface text-muted hover:border-accent hover:bg-accent-soft",
+              )}
+              onClick={() => onStatusFilterChange(key)}
+            >
+              <span>{key === "all" ? "全部" : PROGRESS_LABELS[key]}</span>
+              <small
+                className={clsx(
+                  "rounded-full px-1.5 py-px text-xs tabular-nums",
+                  active ? "bg-accent/20 text-accent-strong" : "bg-surface-hover text-dim",
+                )}
+              >
+                {count}
+              </small>
+            </button>
+          );
+        })}
+      </fieldset>
+      <label className="min-w-0">
+        <span className="sr-only">项目可见性</span>
+        <select
+          className={WS_INPUT}
+          value={visibilityFilter}
+          onChange={(event) => onVisibilityFilterChange(event.target.value as "all" | Visibility)}
+        >
+          <option value="all">全部可见性</option>
+          <option value="public">公开展示（{statusCounts.public}）</option>
+          <option value="hidden">未公开（{statusCounts.hidden}）</option>
+        </select>
+      </label>
+      <label className="min-w-0 flex-[1_1_130px] max-[560px]:basis-full" htmlFor="project-search">
+        <span className="sr-only">搜索项目</span>
+        <input
+          id="project-search"
+          type="search"
+          className={WS_INPUT}
+          value={search}
+          placeholder="搜索标题、分类或标签…"
+          onChange={(event) => onSearchChange(event.target.value)}
+        />
+      </label>
     </div>
   );
 }

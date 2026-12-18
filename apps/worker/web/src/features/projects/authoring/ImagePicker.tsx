@@ -1,5 +1,7 @@
+import { clsx } from "clsx";
 import { ImageIcon, Move, RotateCcw } from "lucide-react";
 import { type PointerEvent, useRef } from "react";
+import { FieldError, FieldHint } from "../../../components/ui/field";
 import { formatBytes } from "./preview";
 import { IMAGE_ACCEPT, type PendingImage } from "./usePendingImage";
 
@@ -23,6 +25,7 @@ export function ImagePicker({
   checking,
   error,
   crop,
+  fullWidth = false,
   onPick,
   onClear,
   onUpload,
@@ -38,12 +41,14 @@ export function ImagePicker({
   checking: boolean;
   error: string | null;
   crop?: CoverCropState;
+  fullWidth?: boolean;
   onPick: (file: File | undefined) => void;
   onClear: () => void;
   onUpload?: () => void;
 }) {
   const dragRef = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null);
   const displayUrl = pending?.url ?? currentUrl;
+  const maxFrameClass = fullWidth ? "max-w-full" : "max-w-[440px]";
 
   function beginDrag(event: PointerEvent<HTMLElement>): void {
     if (!crop || disabled || !displayUrl) return;
@@ -76,12 +81,16 @@ export function ImagePicker({
   }
 
   return (
-    <div className={`image-picker${crop ? " image-picker-cover" : ""}`}>
-      <div className="image-picker-previews">
+    <div className={clsx("image-picker grid min-w-0 gap-2.5", crop && "image-picker-cover")}>
+      <div className="grid min-w-0 gap-2">
         {displayUrl ? (
-          <figure className={pending ? "image-picker-pending" : "image-picker-current"}>
+          <figure className="m-0 grid gap-1.5">
             <div
-              className={`image-picker-frame${crop && !disabled ? " is-draggable" : ""}`}
+              className={clsx(
+                "relative aspect-video w-full overflow-hidden rounded-lg border border-border-strong bg-[#101218]",
+                maxFrameClass,
+                crop && !disabled && "cursor-grab touch-none active:cursor-grabbing",
+              )}
               onPointerDown={beginDrag}
               onPointerMove={moveDrag}
               onPointerUp={endDrag}
@@ -91,6 +100,7 @@ export function ImagePicker({
                 src={displayUrl}
                 alt={pending ? "待上传预览" : currentAlt}
                 draggable={false}
+                className={clsx("block size-full select-none", crop ? "object-cover" : "object-contain")}
                 style={
                   crop
                     ? {
@@ -101,13 +111,16 @@ export function ImagePicker({
                 }
               />
               {crop && !disabled ? (
-                <span className="crop-drag-badge" aria-hidden="true">
-                  <Move />
+                <span
+                  className="pointer-events-none absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-md bg-bg/85 px-2 py-0.5 text-xs text-ink"
+                  aria-hidden="true"
+                >
+                  <Move className="size-3" />
                   拖拽调整焦点
                 </span>
               ) : null}
             </div>
-            <figcaption>
+            <figcaption className="text-compact text-muted">
               {pending
                 ? pending.compression
                   ? `已自动压缩：${formatBytes(pending.compression.originalBytes)} (${pending.compression.originalWidth}×${pending.compression.originalHeight}) → ${formatBytes(pending.file.size)} (${pending.width}×${pending.height} · ${pending.compression.outputFormat.toUpperCase()})`
@@ -116,19 +129,30 @@ export function ImagePicker({
             </figcaption>
           </figure>
         ) : (
-          <div className="image-picker-empty">
-            <ImageIcon aria-hidden="true" />
+          <div
+            className={clsx(
+              "flex aspect-video w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-border-strong bg-surface-muted text-compact text-dim",
+              maxFrameClass,
+            )}
+          >
+            <ImageIcon className="size-6 opacity-55" aria-hidden="true" />
             <span>暂未上传图片</span>
           </div>
         )}
       </div>
 
       {crop && displayUrl ? (
-        <div className="cover-crop-controls">
-          <label className="cover-zoom-slider">
-            <span>画面缩放 {crop.zoom.toFixed(2)}×</span>
+        <div
+          className={clsx(
+            "flex flex-wrap items-end gap-x-3.5 gap-y-2.5 rounded-lg border border-border bg-surface-muted px-2.5 py-2",
+            maxFrameClass,
+          )}
+        >
+          <label className="flex flex-[1_1_180px] flex-wrap items-center gap-x-2.5 text-compact text-muted">
+            <span className="flex-none tabular-nums">画面缩放 {crop.zoom.toFixed(2)}×</span>
             <input
               type="range"
+              className="m-0 min-h-11 min-w-0 flex-auto accent-[var(--accent)]"
               min="1"
               max="3"
               step="0.05"
@@ -141,7 +165,7 @@ export function ImagePicker({
           </label>
           <button
             type="button"
-            className="crop-reset-btn inline-flex h-8 items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2.5 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft disabled:opacity-45"
+            className="inline-flex min-h-11 items-center gap-1 rounded-md border border-border-strong bg-surface-raised px-2.5 py-1 text-compact font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft disabled:opacity-45 [&_svg]:size-3.5"
             disabled={disabled || (crop.posX === 50 && crop.posY === 50 && crop.zoom === 1)}
             onClick={() => crop.onChange({ posX: 50, posY: 50, zoom: 1 })}
           >
@@ -151,15 +175,16 @@ export function ImagePicker({
         </div>
       ) : null}
 
-      <div className="asset-actions">
+      <div className="flex flex-wrap gap-2">
         <label
-          className="file-button inline-flex h-9 cursor-pointer items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3.5 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/16"
+          className="relative inline-flex h-9 cursor-pointer items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3.5 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/16 has-[input:disabled]:opacity-60"
           htmlFor={id}
         >
           {pending ? "重新选择" : label}
           <input
             id={id}
             type="file"
+            className="pointer-events-none absolute size-px opacity-0"
             accept={IMAGE_ACCEPT}
             disabled={disabled}
             onChange={(event) => {
@@ -173,7 +198,7 @@ export function ImagePicker({
             type="button"
             className={
               pending
-                ? "workspace-primary inline-flex h-9 items-center justify-center rounded-md border border-accent bg-accent px-4 text-xs font-semibold text-accent-ink transition-opacity hover:opacity-90 disabled:opacity-45"
+                ? "inline-flex h-9 items-center justify-center rounded-md border border-accent bg-accent px-4 text-xs font-semibold text-accent-ink transition-opacity hover:opacity-90 disabled:opacity-45"
                 : "inline-flex h-9 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3.5 text-xs font-medium text-ink transition-colors disabled:opacity-45"
             }
             onClick={onUpload}
@@ -193,13 +218,13 @@ export function ImagePicker({
           </button>
         ) : null}
       </div>
-      {checking ? <p role="status">正在读取并处理图片…</p> : null}
-      {error ? (
-        <p className="asset-error" role="alert">
-          {error}
+      {checking ? (
+        <p className="m-0 text-compact text-muted" role="status">
+          正在读取并处理图片…
         </p>
       ) : null}
-      <p className="field-hint">{hint}</p>
+      {error ? <FieldError role="alert">{error}</FieldError> : null}
+      <FieldHint>{hint}</FieldHint>
     </div>
   );
 }

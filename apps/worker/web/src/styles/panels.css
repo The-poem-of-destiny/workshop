@@ -166,8 +166,3 @@
   font-size: var(--fs-sm);
   line-height: 1.55;
 }
-.detail-state {
-  margin: 0 0 14px;
-  color: var(--muted);
-  font-size: var(--fs-compact);
-}

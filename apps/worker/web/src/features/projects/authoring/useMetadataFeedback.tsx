@@ -181,7 +181,7 @@ export function useMetadataFeedback(
   }, [identity, rejection]);
 
   function control(field: Field) {
-    return errors[field] ? { className: "is-invalid", "aria-invalid": true, "aria-describedby": `${id}-${field}` } : {};
+    return errors[field] ? { "aria-invalid": true as const, "aria-describedby": `${id}-${field}` } : {};
   }
   function message(field: Field) {
     return errors[field] ? (

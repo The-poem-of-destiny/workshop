@@ -131,19 +131,22 @@ export function GallerySection({
       <p className="m-0 text-xs text-muted">
         展示在作品详情页轮播区（最多 2 张），支持 JPEG、PNG 或 WebP（≤20 MiB，超过 1 MiB 自动压缩），上传后立即生效。
       </p>
-      <div className="gallery-picker-grid">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] gap-3.5">
         {([0, 1] as const).map((slot) => {
           const picker = slot === 0 ? slot0 : slot1;
           const currentUrl = slot === 0 ? url0 : url1;
           const hasRemote = Boolean(remoteSlots[slot]);
           return (
-            <div key={slot} className="gallery-slot-card">
-              <div className="gallery-slot-head">
+            <div
+              key={slot}
+              className="grid min-w-0 gap-2 overflow-hidden rounded-lg border border-border bg-surface-muted p-3"
+            >
+              <div className="flex items-center justify-between gap-2 text-compact">
                 <strong>展示图 {slot + 1}</strong>
                 {canAuthor && hasRemote && !picker.pending && !picker.checking ? (
                   <button
                     type="button"
-                    className="link-danger inline-flex h-7 items-center rounded border border-danger-border bg-danger-soft px-2 text-xs text-danger transition-colors hover:bg-danger-soft-hover disabled:opacity-45"
+                    className="inline-flex h-7 items-center rounded border border-danger-border bg-danger-soft px-2 text-xs text-danger transition-colors hover:bg-danger-soft-hover disabled:opacity-45"
                     disabled={busy}
                     onClick={() => setDeleteSlot(slot)}
                   >
@@ -162,6 +165,7 @@ export function GallerySection({
                 pending={picker.pending}
                 checking={picker.checking}
                 error={picker.error}
+                fullWidth
                 onPick={(file) => void picker.pick(file)}
                 onClear={picker.clear}
                 onUpload={() => void uploadSlot(slot)}

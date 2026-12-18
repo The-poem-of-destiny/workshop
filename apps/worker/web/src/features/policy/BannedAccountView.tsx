@@ -98,8 +98,12 @@ export function BannedAccountView({ user, onLogout }: { user: MeResponse["user"]
                     {item.project.projectType} · {item.project.visibility === "public" ? "公开" : "私有"}
                   </small>
                 </span>
-                <div className="admin-project-buttons">
-                  <button type="button" className="link-danger" onClick={() => setDeleteTarget(item)}>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    className="border-danger-border text-danger"
+                    onClick={() => setDeleteTarget(item)}
+                  >
                     删除项目
                   </button>
                 </div>

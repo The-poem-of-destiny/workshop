@@ -3,6 +3,7 @@ import { ArrowLeft, Eye } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { Badge } from "../../../components/ui/badge";
 import { handleTabListKeyDown, TabButton } from "../../../components/ui/tabs";
+import type { Recovery } from "./draftWrite";
 
 export { handleTabListKeyDown };
 
@@ -26,6 +27,23 @@ export const EDITOR_CARD_CLASS =
 
 export const EDITOR_PRIMARY_BTN_CLASS =
   "inline-flex h-9 items-center rounded-[7px] border border-[#e4c791] bg-[linear-gradient(180deg,#dcba80_0%,#c69d5f_100%)] px-3.5 text-[13px] font-semibold text-[#151619] transition-colors hover:border-[#f0d7a8] hover:bg-[linear-gradient(180deg,#e5c68f_0%,#cfa76a_100%)] disabled:opacity-50";
+
+export const EDITOR_HEADER_CLASS =
+  "sticky top-header-height z-20 -mx-[var(--workshop-main-px)] -mt-[var(--workshop-main-pt)] border-b border-white/[0.16] bg-[#14171e]/92 backdrop-blur-[10px]";
+
+export const EDITOR_HEADER_INNER_CLASS =
+  "mx-auto flex w-full max-w-[calc(1220px+2*var(--workshop-main-px))] flex-wrap items-center justify-between gap-4 px-[var(--workshop-main-px)] py-3";
+
+export const EDITOR_BACK_BTN_CLASS =
+  "inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-[7px] border border-white/[0.09] bg-transparent px-[11px] text-xs font-medium text-muted transition-colors hover:border-white/[0.16] hover:bg-white/[0.055] hover:text-ink disabled:opacity-50";
+
+export const EDITOR_MOBILE_TABLIST_CLASS =
+  "flex items-center gap-1.5 overflow-x-auto border-t border-white/[0.09] bg-[#14171f] px-4 py-2 lg:hidden";
+
+export const EDITOR_SHELL_GRID_CLASS =
+  "mx-auto grid w-full max-w-[1220px] grid-cols-1 items-start gap-7 pb-16 pt-6 lg:grid-cols-[248px_minmax(0,1fr)]";
+
+export const EDITOR_SIDEBAR_CLASS = "sticky top-[calc(var(--header-height)+80px)] hidden flex-col gap-5 lg:flex";
 
 export function EditorSectionHeader({
   title,
@@ -109,14 +127,10 @@ export function EditorTopBar({
   onSelectTab: (id: EditorTabId) => void;
 }) {
   return (
-    <header className="sticky top-header-height z-20 -mx-[var(--workshop-main-px)] -mt-[var(--workshop-main-pt)] border-b border-white/[0.16] bg-[#14171e]/92 backdrop-blur-[10px]">
-      <div className="mx-auto flex w-full max-w-[calc(1220px+2*var(--workshop-main-px))] flex-wrap items-center justify-between gap-4 px-[var(--workshop-main-px)] py-3">
+    <header className={EDITOR_HEADER_CLASS}>
+      <div className={EDITOR_HEADER_INNER_CLASS}>
         <div className="flex min-w-0 items-center gap-3">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-[7px] border border-white/[0.09] bg-transparent px-[11px] text-xs font-medium text-muted transition-colors hover:border-white/[0.16] hover:bg-white/[0.055] hover:text-ink"
-          >
+          <button type="button" onClick={onBack} className={EDITOR_BACK_BTN_CLASS}>
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             <span>返回我的项目</span>
           </button>
@@ -217,11 +231,7 @@ export function EditorTopBar({
       </div>
 
       {/* 移动端横向分页 Tab */}
-      <div
-        role="tablist"
-        aria-label="编辑分页"
-        className="flex items-center gap-1.5 overflow-x-auto border-t border-white/[0.09] bg-[#14171f] px-4 py-2 lg:hidden"
-      >
+      <div role="tablist" aria-label="编辑分页" className={EDITOR_MOBILE_TABLIST_CLASS}>
         {ALL_EDITOR_TABS.map((tab) => {
           const active = activeTab === tab.id;
           const isDirty = dirtyTabs.has(tab.id);
@@ -304,7 +314,7 @@ export function EditorSidebar({
   onSelectTab: (id: EditorTabId) => void;
 }) {
   return (
-    <aside className="sticky top-[calc(var(--header-height)+80px)] hidden flex-col gap-5 lg:flex">
+    <aside className={EDITOR_SIDEBAR_CLASS}>
       <nav aria-label="编辑分页导航" className="flex flex-col gap-4">
         <div role="tablist" aria-orientation="vertical" aria-label="编辑分页导航" className="flex flex-col gap-3.5">
           <div className="flex flex-col gap-1">
@@ -381,5 +391,46 @@ export function EditorSidebar({
         </p>
       </div>
     </aside>
+  );
+}
+
+export function RecoveryFooter({
+  recovery,
+  writing,
+  retryAllowed,
+}: {
+  recovery: Recovery;
+  writing: boolean;
+  retryAllowed: boolean;
+}) {
+  return (
+    <footer className="sticky bottom-0 z-20 -mx-[var(--workshop-main-px)] border-t border-warning/40 bg-[#14171e]/95 backdrop-blur-[10px]">
+      <div className="mx-auto flex w-full max-w-[calc(1220px+2*var(--workshop-main-px))] flex-wrap items-center justify-between gap-3 px-[var(--workshop-main-px)] py-3">
+        <div role="status" className="flex min-w-0 items-center gap-2.5 text-[13px] text-warning">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-warning" aria-hidden="true" />
+          <span>{writing ? "正在处理…" : recovery.message}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            className={EDITOR_PRIMARY_BTN_CLASS}
+            type="button"
+            onClick={() => void recovery.verify()}
+            disabled={writing}
+          >
+            {recovery.submit ? "核对送审结果" : "核对上传结果"}
+          </button>
+          {recovery.retry && retryAllowed ? (
+            <button
+              type="button"
+              onClick={() => void recovery.retry?.()}
+              disabled={writing}
+              className="inline-flex h-9 items-center rounded-[7px] border border-white/[0.16] bg-surface-raised px-3.5 text-[13px] font-medium text-ink transition-colors hover:border-white/[0.26] hover:bg-[#2a303f] disabled:opacity-50"
+            >
+              {recovery.submit ? "重试送审" : "重试上传"}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </footer>
   );
 }

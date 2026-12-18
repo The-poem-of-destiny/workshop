@@ -8,6 +8,7 @@ import { clsx } from "clsx";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ApiError, api, formatUserError, getSessionGeneration, subscribeSessionChange } from "../../../api";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
+import { FieldError } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
 import type { SavedVariableFiles } from "./variableDeclarationPreview";
 
@@ -276,16 +277,8 @@ export function CurrentVersionEntries({
         </p>
       ) : null}
 
-      {readError ? (
-        <p className="asset-error" role="alert">
-          {readError}
-        </p>
-      ) : null}
-      {error ? (
-        <p className="asset-error" role="alert">
-          {error}
-        </p>
-      ) : null}
+      {readError ? <FieldError role="alert">{readError}</FieldError> : null}
+      {error ? <FieldError role="alert">{error}</FieldError> : null}
 
       {entries.length > 0 ? (
         <>

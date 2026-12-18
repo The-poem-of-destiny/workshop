@@ -1,6 +1,7 @@
 import type { VariableUsageEntry } from "@workshop/domain";
 import { type MouseEvent, useRef } from "react";
 import { Button } from "../../../components/ui/button";
+import { FieldHint } from "../../../components/ui/field";
 import type { VariableDeclarationPreview } from "./variableDeclarationPreview";
 
 export function VariableDeclarationSuggestions({
@@ -37,14 +38,12 @@ export function VariableDeclarationSuggestions({
         ) : null}
       </div>
       {preview.status === "loading" ? (
-        <p role="status" className="field-hint">
+        <FieldHint role="status" className="mt-1">
           正在读取当前草稿的文件…
-        </p>
+        </FieldHint>
       ) : preview.status === "incomplete" ? (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <p role="status" className="field-hint">
-            {preview.message} 暂不能自动加入。
-          </p>
+          <FieldHint role="status">{preview.message} 暂不能自动加入。</FieldHint>
           {preview.retryable && onRetry ? (
             <Button type="button" size="sm" disabled={disabled} onClick={onRetry}>
               重新检查
@@ -52,17 +51,17 @@ export function VariableDeclarationSuggestions({
           ) : null}
         </div>
       ) : warnings.length === 0 ? (
-        <p role="status" className="field-hint">
+        <FieldHint role="status" className="mt-1">
           {preview.fileCount > 0
             ? "未发现需要补充的变量写入声明。"
             : "选择或上传世界书、开局设定后，会自动检查变量写入。"}
-        </p>
+        </FieldHint>
       ) : (
         <ul className="mt-2 grid gap-2">
           {warnings.map(({ key, detail, location, suggestion, candidate }) => (
             <li key={key} className="min-w-0 rounded-md border border-border bg-bg p-2.5">
-              <p className="break-words text-sm">{detail}</p>
-              <p className="field-hint break-words">{location}</p>
+              <p className="m-0 break-words text-sm text-ink">{detail}</p>
+              <FieldHint className="break-words">{location}</FieldHint>
               {candidate ? (
                 <Button
                   type="button"
@@ -75,7 +74,7 @@ export function VariableDeclarationSuggestions({
                   加入声明：会修改
                 </Button>
               ) : (
-                <p className="field-hint mt-1 break-words">{suggestion}</p>
+                <FieldHint className="mt-1 break-words">{suggestion}</FieldHint>
               )}
             </li>
           ))}

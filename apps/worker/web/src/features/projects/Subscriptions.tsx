@@ -1,6 +1,7 @@
 import { Image as ImageIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, formatUserError, type ProjectSummary } from "../../api";
+import { projectTypeBadgeClass } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
@@ -9,7 +10,19 @@ import type { BatchInstallTargetOptions, BatchOperationProgress, BatchOperationS
 import type { HostWorldbooks } from "../installed/Installed";
 import { projectCoverStyle } from "./projectCoverStyle";
 import { projectDate } from "./projectDate";
-import "../../styles/workspaces.css";
+import {
+  WS_ACTIONS,
+  WS_BTN,
+  WS_EMPTY,
+  WS_FIELD_LABEL,
+  WS_HEADING,
+  WS_INPUT,
+  WS_KICKER,
+  WS_MUTED,
+  WS_PRIMARY_BTN,
+  WS_STATE,
+  WS_TITLE,
+} from "./workspaceStyles";
 
 function categorizeWorldbooks(worldbooks: HostWorldbooks | null | undefined) {
   const primary = worldbooks?.primary ?? null;
@@ -462,21 +475,21 @@ export function Subscriptions({
   }
 
   return (
-    <section className="workspace-section workspace-subscriptions">
-      <div className="workspace-heading">
+    <section className="mx-auto min-w-0 max-w-[1080px] text-sm text-ink">
+      <div className={WS_HEADING}>
         <div>
-          <p className="workspace-kicker">阅读清单</p>
-          <h2 tabIndex={-1} data-detail-return>
+          <p className={WS_KICKER}>阅读清单</p>
+          <h2 tabIndex={-1} data-detail-return className={WS_TITLE}>
             我的订阅
           </h2>
-          <p className="workspace-muted">项目有新版本时，可以从这里回到详情继续阅读。</p>
+          <p className={WS_MUTED}>项目有新版本时，可以从这里回到详情继续阅读。</p>
         </div>
         {unreadCount > 0 || (installedAvailable && onBatchInstall && subscribedItems.length > 0) ? (
-          <div className="workspace-actions">
+          <div className={WS_ACTIONS}>
             {unreadCount > 0 && onMarkAllSeen ? (
               <button
                 type="button"
-                className="inline-flex items-center justify-center rounded-lg border border-[var(--line)] bg-transparent px-3 py-2 text-xs font-medium text-[var(--ink-soft)] transition-colors hover:border-accent hover:text-[var(--ink)]"
+                className="inline-flex items-center justify-center rounded-lg border border-border-strong bg-transparent px-3 py-2 text-xs font-medium text-muted transition-colors hover:border-accent hover:text-ink"
                 onClick={onMarkAllSeen}
               >
                 全部标为已读（{unreadCount}）
@@ -485,7 +498,7 @@ export function Subscriptions({
             {installedAvailable && onBatchInstall && subscribedItems.length > 0 ? (
               <button
                 type="button"
-                className="workspace-primary"
+                className={WS_PRIMARY_BTN}
                 disabled={visibleItems.length === 0 || Boolean(installBlock) || installing || batchRunning}
                 title={installBlock ?? undefined}
                 onClick={openBatchInstallDialog}
@@ -497,11 +510,12 @@ export function Subscriptions({
         ) : null}
       </div>
       {subscribedItems.length > 0 || search.trim().length > 0 ? (
-        <label className="workspace-search workspace-subscription-search" htmlFor="subscription-search">
+        <label className={`${WS_FIELD_LABEL} mb-4.5 max-w-[480px]`} htmlFor="subscription-search">
           <span>搜索订阅</span>
           <input
             id="subscription-search"
             type="search"
+            className={WS_INPUT}
             value={search}
             placeholder="标题、作者、标签或类型"
             onChange={(event) => setSearch(event.target.value)}
@@ -509,23 +523,21 @@ export function Subscriptions({
         </label>
       ) : null}
       {loading ? (
-        <p className="workspace-state" role="status">
+        <p className={WS_STATE} role="status">
           正在加载订阅…
         </p>
       ) : null}
       {!loading && error ? (
-        <div className="workspace-state workspace-error" role="alert">
-          <p>订阅加载失败：{error}</p>
-          <button type="button" onClick={() => setReload((value) => value + 1)}>
+        <div className={`${WS_STATE} space-y-2`} role="alert">
+          <p className="m-0 text-danger">订阅加载失败：{error}</p>
+          <button type="button" className={WS_BTN} onClick={() => setReload((value) => value + 1)}>
             重试
           </button>
         </div>
       ) : null}
-      {!loading && !error && subscribedItems.length === 0 ? (
-        <p className="workspace-state workspace-empty">还没有订阅项目。</p>
-      ) : null}
+      {!loading && !error && subscribedItems.length === 0 ? <p className={WS_EMPTY}>还没有订阅项目。</p> : null}
       {!loading && !error && subscribedItems.length > 0 && visibleItems.length === 0 ? (
-        <p className="workspace-state">没有符合搜索条件的订阅项目。</p>
+        <p className={WS_STATE}>没有符合搜索条件的订阅项目。</p>
       ) : null}
       {!loading && !error && visibleItems.length > 0 ? (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-0 border-t border-border">
@@ -538,7 +550,7 @@ export function Subscriptions({
               >
                 <button
                   type="button"
-                  className="subscription-cover block aspect-video w-[148px] min-h-0! cursor-pointer overflow-hidden rounded-lg! border! border-white/8! bg-surface-raised! p-0! max-[900px]:w-[120px] max-[560px]:w-full max-[560px]:max-w-none"
+                  className="subscription-cover block aspect-video w-[148px] cursor-pointer overflow-hidden rounded-lg border border-border bg-surface-raised p-0 max-[900px]:w-[120px] max-[560px]:w-full"
                   aria-label={`查看 ${project.title} 详情`}
                   onClick={(event) => openProject(project, event.currentTarget)}
                 >
@@ -561,31 +573,31 @@ export function Subscriptions({
                   )}
                 </button>
                 <div className="min-w-0">
-                  <h3 className="m-0 flex flex-wrap items-center gap-2 overflow-hidden text-ellipsis whitespace-nowrap max-[560px]:whitespace-normal max-[560px]:[overflow-wrap:anywhere]">
+                  <h3 className="m-0 flex flex-wrap items-center gap-2 overflow-hidden text-ellipsis whitespace-nowrap text-base font-semibold text-ink max-[560px]:whitespace-normal max-[560px]:[overflow-wrap:anywhere]">
                     <button
                       type="button"
-                      className="max-w-full min-h-0! cursor-pointer rounded-none! border-0! bg-transparent! p-0! text-left [font:inherit] text-ink! hover:bg-transparent! hover:text-accent-strong!"
+                      className="max-w-full cursor-pointer border-0 bg-transparent p-0 text-left font-inherit text-ink hover:text-accent-strong"
                       onClick={(event) => openProject(project, event.currentTarget)}
                     >
                       {project.title}
                     </button>
                     {hasUpdate ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[rgba(190,164,125,0.18)] px-2 py-0.5 text-[11px] font-medium leading-none text-accent-strong">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-accent/20 px-2 py-0.5 text-[11px] font-medium leading-none text-accent-strong">
                         <i className="block size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
                         有更新
                       </span>
                     ) : null}
                   </h3>
-                  <p className="workspace-muted mt-[5px] mb-0">
+                  <p className={`${WS_MUTED} mt-1.5`}>
                     {project.author.name} · v{project.versionLabel ?? "未标注"}
                     {project.includedTypes.length ? ` · ${project.includedTypes.join("、")}` : ""}
                   </p>
-                  <p className="mt-[5px] mb-0 text-compact text-dim">
+                  <p className="mb-0 mt-1.5 text-compact text-dim">
                     最近更新 {projectDate(project.updatedAt).full}
                     {project.publishedAt ? ` · 发布于 ${projectDate(project.publishedAt).full}` : ""}
                   </p>
-                  <div className="mt-2 flex flex-wrap items-center gap-[5px]">
-                    <span className="project-type-tag" data-type={project.projectType}>
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <span className={projectTypeBadgeClass(project.projectType)} data-type={project.projectType}>
                       {project.projectType}
                     </span>
                     {project.tags
@@ -594,7 +606,7 @@ export function Subscriptions({
                       .map((tag) => (
                         <span
                           key={tag}
-                          className="rounded bg-white/6 px-[7px] py-0.5 text-xs leading-[1.45] text-[#c2bfb7]"
+                          className="rounded bg-surface-hover px-2 py-0.5 text-xs leading-snug text-muted"
                         >
                           {tag}
                         </span>
@@ -604,12 +616,12 @@ export function Subscriptions({
                 <div className="flex flex-none flex-wrap items-center justify-end gap-2 max-[900px]:col-span-full max-[560px]:w-full max-[560px]:[&>button]:flex-auto">
                   <button
                     type="button"
-                    className="workspace-primary"
+                    className={WS_PRIMARY_BTN}
                     onClick={(event) => openProject(project, event.currentTarget)}
                   >
                     打开详情
                   </button>
-                  <button type="button" onClick={() => void unsubscribe(project)}>
+                  <button type="button" className={WS_BTN} onClick={() => void unsubscribe(project)}>
                     取消订阅
                   </button>
                 </div>

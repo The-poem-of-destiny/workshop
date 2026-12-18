@@ -127,7 +127,7 @@ export function ProjectVisualsSection({
               上传立即生效
             </span>
           </div>
-          <div className="editor-gallery-column">
+          <div className="min-w-0">
             <GallerySection
               canAuthor={canAuthor && !archived}
               projectId={projectId}
