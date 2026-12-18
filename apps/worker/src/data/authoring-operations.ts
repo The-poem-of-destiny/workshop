@@ -133,6 +133,7 @@ export async function authorDeleteGallery(
   if (auth.kind !== "ok") return auth;
   const project = await getAuthoringProject(env.DB, projectId, auth.session);
   if (!project) return { kind: "not_found" as const };
+  if (project.archived_at !== null) return { kind: "archived" as const };
   if (expectedVersion === null) return { kind: "version_conflict" as const, actual: project.row_version };
   const result = await deleteGalleryImage(env.DB, auth.session, project.id, slot, expectedVersion, () =>
     withdrawPublicGallery(env, project.id, slot, expectedVersion),
@@ -311,7 +312,7 @@ async function authorEditMetadata(
   if (expectedVersion === null || expectedVersion !== project.row_version)
     return { kind: "version_conflict" as const, actual: project.row_version };
   if (!revision && project.working_version_frozen) return { kind: "frozen" as const };
-  if (revision && project.archived_at !== null) return { kind: "archived" as const };
+  if (project.archived_at !== null) return { kind: "archived" as const };
   if (project.published_version_id !== null && project.visibility !== "public") return { kind: "hidden" as const };
   const taxonomy = projectTaxonomySchema.safeParse({
     projectType: input.projectType ?? project.project_type,

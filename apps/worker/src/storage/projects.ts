@@ -109,7 +109,8 @@ const SELECT_PROJECT = `
     EXISTS (
       SELECT 1 FROM recommendations er
       JOIN users eu ON eu.id = er.curator_id
-      WHERE er.project_id = p.id
+      WHERE p.archived_at IS NULL
+        AND er.project_id = p.id
         AND er.project_version_id = p.published_version_id
         AND er.expires_at IS NOT NULL
         AND er.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -119,7 +120,8 @@ const SELECT_PROJECT = `
     ) AS editorial_recommended,
     (
       SELECT COUNT(*) FROM recommendations rc
-      WHERE rc.project_id = p.id
+      WHERE p.archived_at IS NULL
+        AND rc.project_id = p.id
         AND rc.project_version_id = p.published_version_id
         AND rc.curator_id <> p.author_id
         AND trim(rc.comment) <> ''
@@ -609,7 +611,7 @@ function buildCatalogWhere(
   }
   if (query.onlyRecommended) {
     where.push(
-      `EXISTS (
+      `p.archived_at IS NULL AND EXISTS (
         SELECT 1 FROM recommendations er
         JOIN users eu ON eu.id = er.curator_id
         WHERE er.project_id = p.id

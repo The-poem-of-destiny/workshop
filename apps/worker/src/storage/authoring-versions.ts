@@ -132,14 +132,14 @@ export async function patchProject(
     db
       .prepare(`UPDATE projects SET row_version = row_version + 1,
         updated_at = CASE WHEN published_version_id IS NULL OR published_version_id = working_version_id THEN ? ELSE updated_at END
-        WHERE id = ? AND row_version = ? AND working_version_id = ? AND deleted_at IS NULL
+        WHERE id = ? AND row_version = ? AND working_version_id = ? AND deleted_at IS NULL AND archived_at IS NULL
           AND (published_version_id IS NULL OR (published_version_id <> working_version_id AND visibility = 'public'))
           AND NOT EXISTS (SELECT 1 FROM submissions WHERE version_id = projects.working_version_id)`)
       .bind(now, projectId, expectedVersion, current.working_version_id),
     db
       .prepare(`UPDATE project_versions
       SET title = ?, summary = ?, changelog = ?, description = ?, project_type = ?, included_types = ?,
-          tags = ?, schema_version = COALESCE(schema_version, ?), version_label = ?, requirements = ?,
+          tags = ?, schema_version = ?, version_label = ?, requirements = ?,
           variable_usage = ?, author_token_estimate = ?, cover_position_x = ?, cover_position_y = ?, cover_zoom = ?, discord_thread_url = ?
       WHERE id = ? AND changes() = 1`)
       .bind(

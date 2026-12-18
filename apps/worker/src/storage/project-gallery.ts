@@ -13,6 +13,10 @@ function authorizedProjectSql(): string {
   return `id = ? AND deleted_at IS NULL AND (author_id = ? OR ? = 'owner')`;
 }
 
+function editableProjectSql(): string {
+  return `${authorizedProjectSql()} AND archived_at IS NULL`;
+}
+
 export async function getAuthorGallery(
   db: D1Database,
   projectId: string,
@@ -85,7 +89,7 @@ export async function uploadGalleryImage(
       db
         .prepare(
           `UPDATE assets SET r2_key = ?, sha256 = ?, bytes = ?, mime = ?, created_at = ?
-           WHERE project_id = ? AND kind = ? AND version_id IS NULL AND EXISTS (SELECT 1 FROM projects WHERE ${authorizedProjectSql()} AND row_version = ?)`,
+           WHERE project_id = ? AND kind = ? AND version_id IS NULL AND EXISTS (SELECT 1 FROM projects WHERE ${editableProjectSql()} AND row_version = ?)`,
         )
         .bind(
           r2Key,
@@ -104,7 +108,7 @@ export async function uploadGalleryImage(
         .prepare(
           `INSERT INTO assets (id, project_id, kind, r2_key, sha256, bytes, mime, created_at)
            SELECT ?, ?, ?, ?, ?, ?, ?, ?
-           WHERE EXISTS (SELECT 1 FROM projects WHERE ${authorizedProjectSql()} AND row_version = ?)
+           WHERE EXISTS (SELECT 1 FROM projects WHERE ${editableProjectSql()} AND row_version = ?)
              AND NOT EXISTS (SELECT 1 FROM assets WHERE project_id = ? AND kind = ? AND version_id IS NULL)`,
         )
         .bind(
@@ -126,7 +130,7 @@ export async function uploadGalleryImage(
       db
         .prepare(
           `UPDATE projects SET row_version = row_version + 1, updated_at = ?
-           WHERE ${authorizedProjectSql()} AND row_version = ?
+           WHERE ${editableProjectSql()} AND row_version = ?
              AND EXISTS (SELECT 1 FROM assets WHERE project_id = ? AND kind = ? AND version_id IS NULL)`,
         )
         .bind(now, projectId, session.userId, session.role, expectedVersion, projectId, `gallery_${slot + 1}`),
@@ -156,7 +160,7 @@ export async function deleteGalleryImage(
     return { kind: "invalid", message: "Gallery slot must be 0 or 1" };
   const current = await db
     .prepare(
-      `SELECT row_version FROM projects WHERE ${authorizedProjectSql()}
+      `SELECT row_version FROM projects WHERE ${editableProjectSql()}
        AND EXISTS (SELECT 1 FROM assets g WHERE g.project_id = projects.id AND g.kind = ? AND g.version_id IS NULL)`,
     )
     .bind(projectId, session.userId, session.role, `gallery_${slot + 1}`)
@@ -170,13 +174,13 @@ export async function deleteGalleryImage(
       db
         .prepare(
           `DELETE FROM assets
-           WHERE project_id = ? AND kind = ? AND version_id IS NULL AND EXISTS (SELECT 1 FROM projects WHERE ${authorizedProjectSql()} AND row_version = ?)`,
+           WHERE project_id = ? AND kind = ? AND version_id IS NULL AND EXISTS (SELECT 1 FROM projects WHERE ${editableProjectSql()} AND row_version = ?)`,
         )
         .bind(projectId, `gallery_${slot + 1}`, projectId, session.userId, session.role, expectedVersion),
       db
         .prepare(
           `UPDATE projects SET row_version = row_version + 1, updated_at = ?
-           WHERE ${authorizedProjectSql()} AND row_version = ?`,
+           WHERE ${editableProjectSql()} AND row_version = ?`,
         )
         .bind(now, projectId, session.userId, session.role, expectedVersion),
     ]);

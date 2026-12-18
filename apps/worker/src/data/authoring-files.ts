@@ -306,6 +306,7 @@ async function handlePutVersionFile(
   if (!project) return errorResponse("not_found", "Project not found");
   if (expectedVersion !== project.row_version)
     return versionConflictResponse("project", expectedVersion, project.row_version);
+  if (project.archived_at !== null) return errorResponse("conflict", "作品已归档，更新内容前请先取消归档");
   if (project.published_version_id !== null && project.visibility !== "public")
     return errorResponse("conflict", "作品已设为私有，更新内容前请先公开展示");
   const revision = await getVersionForProject(env.DB, project.id, versionId, session);
@@ -368,6 +369,7 @@ async function handlePutGalleryImage(
 ): Promise<Response> {
   const project = await getAuthoringProject(env.DB, projectId, session);
   if (!project) return errorResponse("not_found", "Project not found");
+  if (project.archived_at !== null) return errorResponse("conflict", "作品已归档，编辑画廊前请先取消归档");
   const expectedVersion = ifMatchVersion(request.headers.get("if-match"));
   if (expectedVersion === null || expectedVersion !== project.row_version)
     return versionConflictResponse("project", expectedVersion, project.row_version);

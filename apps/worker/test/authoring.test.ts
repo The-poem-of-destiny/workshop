@@ -2414,4 +2414,83 @@ describe("authoring write paths", () => {
     };
     expect(patchErr.error?.details?.fieldErrors?.changelog?.[0]).toContain("50000");
   });
+
+  it("allows editing/clearing schemaVersion, enforces archived write locks, and fails automated_reviews on withdraw", async () => {
+    const created = await request("/", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "生命周期校验", projectType: "角色", schemaVersion: "1.0" }),
+    });
+    expect(created.status).toBe(201);
+    const draft = authoringProjectResponseSchema.parse(await created.json());
+    expect(draft.project.schemaVersion).toBe("1.0");
+    const workingVersionId = draft.workingVersionId!;
+
+    // 1. Editing and clearing schemaVersion must persist instead of keeping the old value via COALESCE.
+    const editSchema = await request(`/${draft.project.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", "if-match": String(draft.rowVersion) },
+      body: JSON.stringify({ schemaVersion: "2.0" }),
+    });
+    expect(editSchema.status).toBe(200);
+    const v2 = ((await editSchema.json()) as { rowVersion: number }).rowVersion;
+    expect(
+      (
+        await bindings.DB.prepare("SELECT schema_version FROM project_versions WHERE id = ?")
+          .bind(workingVersionId)
+          .first<{ schema_version: string | null }>()
+      )?.schema_version,
+    ).toBe("2.0");
+
+    const clearSchema = await request(`/${draft.project.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", "if-match": String(v2) },
+      body: JSON.stringify({ schemaVersion: null }),
+    });
+    expect(clearSchema.status).toBe(200);
+    const v3 = ((await clearSchema.json()) as { rowVersion: number }).rowVersion;
+    expect(
+      (
+        await bindings.DB.prepare("SELECT schema_version FROM project_versions WHERE id = ?")
+          .bind(workingVersionId)
+          .first<{ schema_version: string | null }>()
+      )?.schema_version,
+    ).toBeNull();
+
+    // 2. Archiving locks draft metadata PATCH and gallery DELETE on the backend.
+    await bindings.DB.prepare("UPDATE projects SET archived_at = '2026-12-18T00:00:00.000Z' WHERE id = ?")
+      .bind(draft.project.id)
+      .run();
+    const archivedPatch = await request(`/${draft.project.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", "if-match": String(v3) },
+      body: JSON.stringify({ title: "不应保存" }),
+    });
+    expect(archivedPatch.status).toBe(409);
+    const archivedGalleryDel = await request(`/${draft.project.id}/gallery/0`, {
+      method: "DELETE",
+      headers: { "if-match": String(v3) },
+    });
+    expect(archivedGalleryDel.status).toBe(409);
+
+    // 3. Withdrawing an active submission marks its queued/running automated_reviews row as failed.
+    await bindings.DB.prepare("UPDATE projects SET archived_at = NULL WHERE id = ?").bind(draft.project.id).run();
+    await bindings.DB.prepare(
+      "INSERT INTO submissions (id, project_id, version_id, status, submitted_by) VALUES ('sub-wd', ?, ?, 'checking', ?)",
+    )
+      .bind(draft.project.id, workingVersionId, draft.project.author.id)
+      .run();
+    await bindings.DB.prepare(
+      "INSERT INTO automated_reviews (submission_id, status, client_gate, lease_until, lease_token) VALUES ('sub-wd', 'running', 'pass', '2099-01-01T00:00:00.000Z', 'tok')",
+    ).run();
+    const withdrawn = await request(`/${draft.project.id}/submissions/sub-wd/withdraw`, {
+      method: "POST",
+      headers: { "if-match": String(v3) },
+    });
+    expect(withdrawn.status).toBe(200);
+    const reviewAfter = await bindings.DB.prepare(
+      "SELECT status, lease_until, lease_token FROM automated_reviews WHERE submission_id = 'sub-wd'",
+    ).first<{ status: string; lease_until: string | null; lease_token: string | null }>();
+    expect(reviewAfter).toEqual({ status: "failed", lease_until: null, lease_token: null });
+  });
 });
