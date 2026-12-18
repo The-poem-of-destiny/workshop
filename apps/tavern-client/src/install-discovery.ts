@@ -491,6 +491,7 @@ function summarizeScanTokens(books: Snapshot["books"], validGroups: readonly Gro
 // Do not send parser/host exception text or row identifiers in the install dialog.
 const PREVIEW_AMBIGUITY_REASONS = new Set([
   "主世界书中的角色卡正则记录不可靠",
+  "正则缺少有效的版本或安装记录",
   "工坊开局设定键名与内部标识不一致",
   "工坊开局设定缺少有效项目标识",
   "同一角色卡存在多个开局设定安装记录",
@@ -513,7 +514,8 @@ export function discover(snapshot: Snapshot): Discovery {
   const bookAmbiguityReasons = new Map<string, Set<string>>();
   const characterAmbiguityReasons = new Set<string>();
   const suspect = (location: string, reason: string, scope: { book?: string; character?: boolean }) => {
-    const safeReason = PREVIEW_AMBIGUITY_REASONS.has(reason) ? reason : "安装记录无法识别";
+    const label = reason.replace(/^Error: /, "");
+    const safeReason = PREVIEW_AMBIGUITY_REASONS.has(label) ? label : "安装记录无法识别";
     if (scope.book !== undefined) {
       ambiguousBooks.add(scope.book);
       const reasons = bookAmbiguityReasons.get(scope.book) ?? new Set<string>();

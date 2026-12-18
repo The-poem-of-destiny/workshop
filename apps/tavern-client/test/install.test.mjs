@@ -606,6 +606,29 @@ test("ambiguous target warning identifies the book without exposing blocked entr
   assert.equal(h.state.writes, 0);
 });
 
+test("legacy-looking regex without a trusted version explains the character block without disclosing row data", async () => {
+  const h = harness();
+  const sampleId = "creative_workshop:project:00000000-0000-4000-8000-000000000001";
+  h.state.regex = [
+    { id: sampleId, script_name: "private name", find_regex: "private pattern", replace_string: "private replacement" },
+  ];
+  const original = clone(h.state.regex);
+  const scan = await h.manager.scan();
+  assert.equal(scan.instances.length, 0);
+  assert.equal(scan.ambiguous[0]?.reason, "Error: 正则缺少有效的版本或安装记录");
+  await assert.rejects(
+    h.manager.preview({ action: "install", project: { id: "p", version: "1" }, files: { regex: files("1").regex } }),
+    (error) => {
+      assert.match(error.message, /当前角色卡（正则缺少有效的版本或安装记录）.*待核对内容/);
+      assert.equal(error.message.includes(sampleId), false);
+      assert.doesNotMatch(error.message, /Error:|private|avatar\.png/);
+      return true;
+    },
+  );
+  assert.equal(h.state.writes, 0);
+  assert.deepEqual(h.state.regex, original);
+});
+
 test("ambiguous neighboring book and character-like book names do not block another location", async () => {
   const h = harness();
   const id = await install(h, "A");
