@@ -27,19 +27,29 @@ async function assertNoOverflowAndVisibleControls(page, viewportWidth, label) {
     `${label} must not overflow horizontally at ${viewportWidth}px: ${JSON.stringify(overflow)}`,
   );
   const card = page.locator(".card", { hasText: "E2E Project" }).first();
+  const cardBox = await card.boundingBox();
   const titleBox = await card.locator(".card-title").boundingBox();
   const menuBox = await card.locator(".card-more summary").boundingBox();
   assert(
-    titleBox &&
+    cardBox &&
+      titleBox &&
       menuBox &&
-      titleBox.width > 0 &&
+      titleBox.width >= Math.min(120, cardBox.width * 0.5) &&
       titleBox.x >= 0 &&
       titleBox.x + titleBox.width <= viewportWidth + 1 &&
       menuBox.width > 0 &&
       menuBox.x >= 0 &&
       menuBox.x + menuBox.width <= viewportWidth + 1,
-    `${label} controls must remain inside viewport at ${viewportWidth}px: title=${JSON.stringify(titleBox)} menu=${JSON.stringify(menuBox)}`,
+    `${label} controls must remain readable inside viewport at ${viewportWidth}px: card=${JSON.stringify(cardBox)} title=${JSON.stringify(titleBox)} menu=${JSON.stringify(menuBox)}`,
   );
+  const stats = card.locator("[title^='订阅 ']").first();
+  if ((await stats.count()) > 0 && (await stats.isVisible())) {
+    const statsBox = await stats.boundingBox();
+    assert(
+      statsBox && statsBox.x + statsBox.width <= cardBox.x + cardBox.width + 0.5,
+      `${label} stats must not clip past card edge at ${viewportWidth}px: stats=${JSON.stringify(statsBox)} card=${JSON.stringify(cardBox)}`,
+    );
+  }
 }
 
 export async function checkCatalogueCompactMode({ base, browser, observePage, check }, checkPublishedCover) {
@@ -135,8 +145,8 @@ export async function checkCatalogueCompactMode({ base, browser, observePage, ch
       await listHint.waitFor({ state: "visible" });
       await listHint.and(page.locator(":focus")).waitFor();
 
-      // Verify responsive mobile viewports for both compact List and compact Card.
-      for (const width of [390, 320]) {
+      // Verify responsive medium and mobile viewports for both compact List and compact Card.
+      for (const width of [640, 720, 390, 320]) {
         await page.setViewportSize({ width, height: 844 });
         await assertNoOverflowAndVisibleControls(page, width, "compact list");
         await cardsBtn.click();

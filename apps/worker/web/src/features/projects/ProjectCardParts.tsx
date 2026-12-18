@@ -58,7 +58,7 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 }
 
 export function CardStatGroup({ counts, compact = false }: { counts: ProjectSummary["counts"]; compact?: boolean }) {
-  const iconClass = compact ? "size-3 shrink-0 opacity-80" : "card-stat-icon";
+  const iconClass = compact ? "size-2.5 shrink-0 opacity-80 @[180px]:size-3" : "card-stat-icon";
   const items: Array<[string, number, ReactNode]> = [
     ["下载", counts.downloads, <Download key="d" className={iconClass} aria-hidden="true" />],
     ["点赞", counts.likes, <ThumbsUp key="l" className={iconClass} aria-hidden="true" />],
@@ -68,7 +68,7 @@ export function CardStatGroup({ counts, compact = false }: { counts: ProjectSumm
     <div
       className={
         compact
-          ? "inline-flex shrink-0 items-center gap-2 text-[11px] text-[var(--muted)] tabular-nums"
+          ? "flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-[var(--muted)] tabular-nums @[180px]:gap-x-2 @[180px]:text-[11px]"
           : "card-stat-group"
       }
     >
@@ -127,7 +127,7 @@ export function AuthorByline({
   );
 }
 
-export function CardInstallBadge({ installState }: { installState: InstallState }) {
+export function CardInstallBadge({ installState, compact = false }: { installState: InstallState; compact?: boolean }) {
   if (installState !== "upToDate" && installState !== "updateAvailable" && installState !== "localChanged") {
     return null;
   }
@@ -150,7 +150,14 @@ export function CardInstallBadge({ installState }: { installState: InstallState 
       ) : installState === "localChanged" ? (
         <>
           <Check aria-hidden="true" />
-          <span>已安装 · 已改</span>
+          {compact ? (
+            <>
+              <span className="hidden @[200px]:inline">已安装 · 已改</span>
+              <span className="@[200px]:hidden">已改</span>
+            </>
+          ) : (
+            <span>已安装 · 已改</span>
+          )}
         </>
       ) : (
         <>

@@ -66,18 +66,18 @@ export function ProjectCardCompact({
 
     return (
       <article
-        className="card rounded-[10px]! shadow-[0_3px_10px_rgba(0,0,0,0.14)]! hover:transform-none! hover:bg-[var(--surface-raised)]! hover:shadow-[0_6px_18px_rgba(0,0,0,0.22)]!"
+        className="card @container rounded-[10px]! shadow-[0_3px_10px_rgba(0,0,0,0.14)]! hover:transform-none! hover:bg-[var(--surface-raised)]! hover:shadow-[0_6px_18px_rgba(0,0,0,0.22)]!"
         data-type={project.projectType ?? undefined}
       >
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 px-3 py-2 sm:flex sm:items-center sm:gap-2.5 sm:px-3.5 sm:py-2">
-          <h3 className="col-start-1 row-start-1 m-0 min-w-0 [font-family:var(--font-card-title,var(--font-sans-ui))] text-[14.5px] font-medium leading-[1.35] tracking-[0.01em] sm:order-2 sm:flex-1 sm:text-[15px]">
-            <button className="card-title sm:line-clamp-1!" type="button" onClick={open} title={project.title}>
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 px-3 py-2 @[780px]:flex @[780px]:items-center @[780px]:gap-2.5 @[780px]:px-3.5 @[780px]:py-2">
+          <h3 className="col-start-1 row-start-1 m-0 min-w-0 [font-family:var(--font-card-title,var(--font-sans-ui))] text-[14.5px] font-medium leading-[1.35] tracking-[0.01em] @[780px]:order-2 @[780px]:flex-1 @[780px]:text-[15px]">
+            <button className="card-title @[780px]:line-clamp-1!" type="button" onClick={open} title={project.title}>
               {project.title}
             </button>
           </h3>
-          <div className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 sm:contents">
+          <div className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @[780px]:contents">
             {project.projectType ? (
-              <div className="shrink-0 sm:order-1 sm:w-[96px]">
+              <div className="shrink-0 @[780px]:order-1 @[780px]:w-[96px]">
                 <span className="project-type-tag whitespace-nowrap" data-type={project.projectType}>
                   <ProjectTypeIcon type={project.projectType} className="project-type-icon" />
                   {project.projectType}
@@ -85,7 +85,7 @@ export function ProjectCardCompact({
               </div>
             ) : null}
             {hasStatuses ? (
-              <span className="inline-flex shrink-0 flex-wrap items-center gap-1 sm:order-3">
+              <span className="inline-flex shrink-0 flex-wrap items-center gap-1 @[780px]:order-3">
                 {installState === "updateAvailable" ? (
                   <span
                     className="inline-flex items-center gap-1 rounded-full border border-[#f2b558]/50 bg-[#30200e]/90 px-1.5 py-0.5 text-[11px] font-medium leading-none text-[#f7cf86]"
@@ -123,20 +123,20 @@ export function ProjectCardCompact({
                 {project.archivedAt ? <span className="card-archived-badge">已归档</span> : null}
               </span>
             ) : null}
-            <div className="max-w-[136px] min-w-0 sm:order-4 sm:max-w-[152px] sm:shrink-0">
+            <div className="max-w-[136px] min-w-0 @[780px]:order-4 @[780px]:max-w-[152px] @[780px]:shrink-0">
               <AuthorByline author={project.author} onAuthor={onAuthor} compact />
             </div>
             <time
-              className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[12px] text-[var(--dim)] tabular-nums sm:order-5 sm:ml-0"
+              className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[12px] text-[var(--dim)] tabular-nums @[780px]:order-5 @[780px]:ml-0"
               dateTime={project.updatedAt}
               title={`最近更新：${updatedDate} · 首次上传：${publishedDate}`}
             >
               <History className="size-3 shrink-0 opacity-75" aria-hidden="true" />
-              <span className="max-sm:hidden">{updatedDate}</span>
-              <span className="sm:hidden">{updatedShort}</span>
+              <span className="hidden @[780px]:inline">{updatedDate}</span>
+              <span className="@[780px]:hidden">{updatedShort}</span>
             </time>
           </div>
-          <div className="col-start-2 row-start-1 shrink-0 sm:order-6">{moreMenu}</div>
+          <div className="col-start-2 row-start-1 shrink-0 @[780px]:order-6">{moreMenu}</div>
         </div>
         <CardInstallHint installHint={installHint} />
       </article>
@@ -145,7 +145,7 @@ export function ProjectCardCompact({
 
   return (
     <article
-      className={`card${subscribed === true ? " is-subscribed" : ""} group [content-visibility:auto] [contain-intrinsic-size:auto_240px]`}
+      className={`card${subscribed === true ? " is-subscribed" : ""} group @container [content-visibility:auto] [contain-intrinsic-size:auto_240px]`}
       data-type={project.projectType ?? undefined}
     >
       <div className={`card-media${hasCover ? "" : " card-media-empty"}`}>
@@ -167,7 +167,7 @@ export function ProjectCardCompact({
             )}
           </span>
         </button>
-        <CardInstallBadge installState={installState} />
+        <CardInstallBadge installState={installState} compact />
         <CardSubscribedRibbon subscribed={subscribed} />
         <div className="absolute right-1.5 top-1.5 z-[2] rounded-[6px] bg-[#101218]/85 opacity-75 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 has-[[open]]:opacity-100 max-sm:opacity-100">
           {moreMenu}
