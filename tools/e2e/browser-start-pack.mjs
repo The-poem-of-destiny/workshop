@@ -95,6 +95,9 @@ export async function runStartPackCheck(ctx) {
     await startRow.getByRole("button", { name: "重新选择", exact: true }).waitFor({ state: "visible" });
 
     await editor.getByRole("button", { name: "核对送审", exact: true }).click();
+    await page
+      .getByText("审核期间不会公开；首次审核通过后，作品将自动公开展示。", { exact: true })
+      .waitFor({ state: "visible" });
     const [submitStartRes] = await Promise.all([
       page.waitForResponse((res) => res.url().endsWith("/submit") && res.request().method() === "POST"),
       page.waitForResponse((res) => res.url().includes("/api/v1/me/projects") && res.request().method() === "GET"),
