@@ -44,6 +44,10 @@ def step_conclusion(job, name):
     return matches[0] if len(matches) == 1 else None
 
 
+def smoke_conclusion(job):
+    return step_conclusion(job, "Smoke test") or step_conclusion(job, "Smoke test (staging)")
+
+
 def accepted_application(repo):
     runs = json.loads(command(
         "gh", "run", "list", "--repo", repo, "--workflow", "deploy-staging.yml",
@@ -74,13 +78,19 @@ def accepted_application(repo):
         deploy = deploys[0]
         if deploy["conclusion"] == "skipped":
             continue
-        if succeeded(deploy, "Confirm no staging mutation") and all(
-            step_conclusion(deploy, name) == "skipped"
-            for name in ("Deploy staging worker", "Publish staging client", "Smoke test")
+        if (
+            succeeded(deploy, "Confirm no staging mutation")
+            and all(
+                step_conclusion(deploy, name) == "skipped"
+                for name in ("Deploy staging worker", "Publish staging client")
+            )
+            and smoke_conclusion(deploy) == "skipped"
         ):
             continue
-        if deploy["run_attempt"] != attempt or not succeeded(
-            deploy, "Deploy staging worker", "Publish staging client", "Smoke test"
+        if (
+            deploy["run_attempt"] != attempt
+            or not succeeded(deploy, "Deploy staging worker", "Publish staging client")
+            or smoke_conclusion(deploy) != "success"
         ):
             raise ValueError(f"No matching successful deploy and smoke in staging run {run_id}.")
         match = re.fullmatch(f"deploy ({SHA})", deploy["name"])
