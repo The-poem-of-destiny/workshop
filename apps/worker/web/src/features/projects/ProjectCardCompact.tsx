@@ -59,7 +59,7 @@ export function ProjectCardCompact({
 
   if (layout === "list") {
     const { full: updatedDate, short: updatedShort } = projectDate(project.updatedAt);
-    const { full: publishedDate } = projectDate(project.publishedAt || project.updatedAt);
+    const { full: publishedDate } = projectDate(project.publishedAt);
     const hasInstallStatus =
       installState === "upToDate" || installState === "updateAvailable" || installState === "localChanged";
     const hasStatuses = hasInstallStatus || subscribed === true || Boolean(project.archivedAt);

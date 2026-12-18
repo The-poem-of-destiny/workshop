@@ -56,6 +56,14 @@ export async function checkCatalogueCompactMode({ base, browser, observePage, ch
   await check("catalogue compact mode persists and supports card/list views with install hints", async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
     await observePage(page);
+    await page.route("**/api/v1/home", async (route) => {
+      const response = await route.fetch();
+      const home = await response.json();
+      home.projects.data.items = home.projects.data.items.map((project) =>
+        project.title === "E2E Project" ? { ...project, publishedAt: null, updatedAt: "2026-12-15" } : project,
+      );
+      await route.fulfill({ response, json: home });
+    });
     try {
       await page.goto(`${base}/`, { waitUntil: "networkidle" });
       await page.locator(".card").first().waitFor({ state: "visible", timeout: 10_000 });
@@ -124,6 +132,10 @@ export async function checkCatalogueCompactMode({ base, browser, observePage, ch
 
       const compactRow = page.locator(".card", { hasText: "E2E Project" }).first();
       const rowBox = await compactRow.boundingBox();
+      assert(
+        (await compactRow.locator("time").getAttribute("title")) === "最近更新：2026-12-15 · 首次上传：日期未知",
+        "compact list must not show the latest update as an unknown first-publication date",
+      );
       assert(
         rowBox &&
           rowBox.height > 0 &&
