@@ -1,4 +1,4 @@
-import { ArrowUp, LayoutGrid, List, SlidersHorizontal, X } from "lucide-react";
+import { ArrowUp, FoldVertical, LayoutGrid, List, SlidersHorizontal, X } from "lucide-react";
 import { type FocusEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import { Button } from "../../components/ui/button";
@@ -111,6 +111,76 @@ function CatalogueBackToTop({ toolbarRef }: { toolbarRef: RefObject<HTMLDivEleme
   );
 }
 
+function catalogueGridClassName(layout: "cards" | "list", compact: boolean): string {
+  if (!compact) return `grid catalogue-grid${layout === "list" ? " catalogue-list" : ""}`;
+  return layout === "list"
+    ? "catalogue-grid flex flex-col gap-2"
+    : "catalogue-grid [display:grid] grid-cols-[repeat(auto-fill,minmax(min(clamp(208px,12.5vw,246px),calc(50%_-_7px)),1fr))] gap-3.5 max-sm:gap-2";
+}
+
+function CatalogueViewActions({
+  isMobile,
+  hasFilters,
+  onOpenMobileFilters,
+  layout,
+  compact,
+  onLayoutChange,
+  onCompactToggle,
+}: {
+  isMobile: boolean;
+  hasFilters: boolean;
+  onOpenMobileFilters: () => void;
+  layout: "cards" | "list";
+  compact: boolean;
+  onLayoutChange: (mode: "cards" | "list") => void;
+  onCompactToggle: () => void;
+}) {
+  return (
+    <div className="catalogue-view-actions">
+      {isMobile ? (
+        <button
+          type="button"
+          className={`mobile-filter-btn${hasFilters ? " is-active" : ""}`}
+          aria-label="筛选条件"
+          onClick={onOpenMobileFilters}
+        >
+          <SlidersHorizontal aria-hidden="true" />
+          <span>筛选</span>
+        </button>
+      ) : null}
+      <button
+        type="button"
+        aria-pressed={compact}
+        aria-label="简约模式"
+        title="切换简约模式：精简简介与次要标签，浏览更紧凑"
+        onClick={onCompactToggle}
+        className={`inline-flex h-[var(--toolbar-control-height)] items-center gap-1.5 rounded-[6px] border px-2.5 text-[length:var(--fs-compact)] whitespace-nowrap transition-colors max-sm:gap-1 max-sm:px-2 ${
+          compact
+            ? "border-[rgba(207,169,110,0.45)] bg-[rgba(207,169,110,0.14)] text-[var(--accent-strong)]"
+            : "border-[var(--border)] bg-transparent text-[var(--muted)] hover:border-[rgba(207,169,110,0.45)] hover:bg-[rgba(207,169,110,0.1)] hover:text-[var(--accent-strong)]"
+        }`}
+      >
+        <FoldVertical className="size-[15px] shrink-0" aria-hidden="true" />
+        <span>简约</span>
+      </button>
+      <fieldset className="layout-switch" aria-label="浏览布局">
+        {(["cards", "list"] as const).map((mode) => (
+          <button
+            type="button"
+            key={mode}
+            aria-pressed={layout === mode}
+            title={mode === "cards" ? "卡片式" : "列表式"}
+            aria-label={mode === "cards" ? "卡片式" : "列表式"}
+            onClick={() => onLayoutChange(mode)}
+          >
+            {mode === "cards" ? <LayoutGrid aria-hidden="true" /> : <List aria-hidden="true" />}
+          </button>
+        ))}
+      </fieldset>
+    </div>
+  );
+}
+
 export function WorkshopCatalogue({
   catalogue,
   isMobile,
@@ -183,6 +253,8 @@ export function WorkshopCatalogue({
     setSort,
     layout,
     setLayout,
+    compact,
+    setCompact,
     listLoading,
     refreshingPublications,
     loadingMore,
@@ -195,7 +267,7 @@ export function WorkshopCatalogue({
     nextCursor,
   } = catalogue;
   const searchTerm = search.trim();
-  const installHintScope = JSON.stringify([queryKey, layout, installGuidance]);
+  const installHintScope = JSON.stringify([queryKey, layout, compact, installGuidance]);
   const [installHint, setInstallHint] = useState<{ projectId: string; message: string; scope: string } | null>(null);
   useEffect(() => {
     setInstallHint((current) => (current?.scope === installHintScope ? current : null));
@@ -223,22 +295,37 @@ export function WorkshopCatalogue({
     if (successBlocked && success) dismissSuccess(success.id);
   }, [dismissSuccess, success, successBlocked]);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
-  const pendingLayoutAnchorRef = useRef<{ layout: "cards" | "list"; top: number } | null>(null);
+  const pendingViewAnchorRef = useRef<{ viewKey: string; top: number } | null>(null);
+  const viewKey = `${layout}:${compact ? "1" : "0"}`;
+
+  const anchorViewChange = useCallback(
+    (nextLayout: "cards" | "list", nextCompact: boolean) => {
+      const nextKey = `${nextLayout}:${nextCompact ? "1" : "0"}`;
+      if (nextKey === viewKey) return;
+      const toolbarTop = toolbarRef.current?.getBoundingClientRect().top ?? null;
+      if (toolbarTop !== null) pendingViewAnchorRef.current = { viewKey: nextKey, top: toolbarTop };
+    },
+    [viewKey],
+  );
 
   const handleLayoutChange = useCallback(
     (mode: "cards" | "list") => {
       if (mode === layout) return;
-      const toolbarTop = toolbarRef.current?.getBoundingClientRect().top ?? null;
-      if (toolbarTop !== null) pendingLayoutAnchorRef.current = { layout: mode, top: toolbarTop };
+      anchorViewChange(mode, compact);
       setLayout(mode);
     },
-    [layout, setLayout],
+    [anchorViewChange, compact, layout, setLayout],
   );
 
+  const handleCompactToggle = useCallback(() => {
+    anchorViewChange(layout, !compact);
+    setCompact((value) => !value);
+  }, [anchorViewChange, compact, layout, setCompact]);
+
   useLayoutEffect(() => {
-    const anchor = pendingLayoutAnchorRef.current;
-    if (!anchor || anchor.layout !== layout) return;
-    pendingLayoutAnchorRef.current = null;
+    const anchor = pendingViewAnchorRef.current;
+    if (!anchor || anchor.viewKey !== viewKey) return;
+    pendingViewAnchorRef.current = null;
     const toolbar = toolbarRef.current;
     if (!toolbar) return;
     const nextTop = toolbar.getBoundingClientRect().top;
@@ -246,7 +333,7 @@ export function WorkshopCatalogue({
     if (Math.abs(delta) > 1) {
       window.scrollBy({ top: delta, behavior: "instant" as ScrollBehavior });
     }
-  }, [layout]);
+  }, [viewKey]);
 
   const handleOpenProject = useCallback(
     (item: ProjectSummary, opener: HTMLElement) => {
@@ -452,33 +539,15 @@ export function WorkshopCatalogue({
             </select>
           ) : null}
         </div>
-        <div className="catalogue-view-actions">
-          {isMobile ? (
-            <button
-              type="button"
-              className={`mobile-filter-btn${hasFilters ? " is-active" : ""}`}
-              aria-label="筛选条件"
-              onClick={onOpenMobileFilters}
-            >
-              <SlidersHorizontal aria-hidden="true" />
-              <span>筛选</span>
-            </button>
-          ) : null}
-          <fieldset className="layout-switch" aria-label="浏览布局">
-            {(["cards", "list"] as const).map((mode) => (
-              <button
-                type="button"
-                key={mode}
-                aria-pressed={layout === mode}
-                title={mode === "cards" ? "卡片式" : "列表式"}
-                aria-label={mode === "cards" ? "卡片式" : "列表式"}
-                onClick={() => handleLayoutChange(mode)}
-              >
-                {mode === "cards" ? <LayoutGrid aria-hidden="true" /> : <List aria-hidden="true" />}
-              </button>
-            ))}
-          </fieldset>
-        </div>
+        <CatalogueViewActions
+          isMobile={isMobile}
+          hasFilters={hasFilters}
+          onOpenMobileFilters={onOpenMobileFilters}
+          layout={layout}
+          compact={compact}
+          onLayoutChange={handleLayoutChange}
+          onCompactToggle={handleCompactToggle}
+        />
       </div>
 
       {!listLoading && loadedQuery !== queryKey ? (
@@ -491,12 +560,12 @@ export function WorkshopCatalogue({
       ) : null}
 
       <div
-        className={`grid catalogue-grid${layout === "list" ? " catalogue-list" : ""}`}
+        className={catalogueGridClassName(layout, compact)}
         aria-busy={listLoading || refreshingPublications}
         onFocusCapture={revealCardFocus}
       >
         {listLoading ? (
-          <CatalogueSkeletonCards layout={layout} count={layout === "list" ? 6 : 8} />
+          <CatalogueSkeletonCards layout={layout} compact={compact} count={layout === "list" ? 6 : 8} />
         ) : (
           (loadedQuery === queryKey ? projects : []).map((project) => {
             const isAuthor = me?.id === project.author.id;
@@ -506,6 +575,7 @@ export function WorkshopCatalogue({
                 key={project.id}
                 project={project}
                 layout={layout}
+                compact={compact}
                 subscribed={me && subscriptionRead !== "ready" ? subscriptionRead : subscribedIds.has(project.id)}
                 subscribing={subscribingIds.has(project.id)}
                 installState={installationState(project)}
@@ -529,7 +599,9 @@ export function WorkshopCatalogue({
             );
           })
         )}
-        {loadingMore ? <CatalogueSkeletonCards layout={layout} count={layout === "list" ? 3 : 4} /> : null}
+        {loadingMore ? (
+          <CatalogueSkeletonCards layout={layout} compact={compact} count={layout === "list" ? 3 : 4} />
+        ) : null}
       </div>
 
       {!listLoading && loadedQuery === queryKey && projects.length === 0 ? (
