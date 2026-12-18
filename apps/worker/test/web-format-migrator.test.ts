@@ -81,6 +81,42 @@ describe("official toolbox format migrator", () => {
     expect(out.entries[2]?.name).toBe("[WS][DLC][事件][长夜]剧情入口");
   });
 
+  it("removes workshop_entry from flow-style and shared-namespace YAML comments while preserving unrelated data", () => {
+    const input = [
+      {
+        uid: 1,
+        name: "[工坊][DLC][角色][甲]流式单键",
+        content:
+          '正文A\n<%# { workshop_entry: { version: 1, project_id: "p1", entry_key: "k1", version_id: "v1" } } %>',
+      },
+      {
+        uid: 2,
+        name: "[工坊][DLC][角色][乙]流式共存",
+        content:
+          '正文B\n<%# { custom_meta: { tag: "keep" }, "workshop_entry": { version: 1, project_id: "p2", entry_key: "k2", version_id: "v2" } } %>',
+      },
+      {
+        uid: 3,
+        name: "[工坊][DLC][角色][丙]块级共存",
+        content:
+          "正文C\n<%#\ncustom_meta:\n  author: keep\nworkshop_entry:\n  version: 1\n  project_id: p3\n  entry_key: k3\n  version_id: v3\n%>",
+      },
+    ];
+
+    const result = migrateLocalJson(JSON.stringify(input), {
+      kind: "worldbook",
+      direction: "to-legacy",
+      prefixMode: "strip",
+    });
+
+    const out = JSON.parse(result.outputJson) as Array<{ content: string }>;
+    expect(out[0]?.content).toBe("正文A");
+    expect(out[1]?.content).not.toContain("workshop_entry");
+    expect(out[1]?.content).toContain("custom_meta");
+    expect(out[2]?.content).not.toContain("workshop_entry");
+    expect(out[2]?.content).toContain("custom_meta:\n  author: keep");
+  });
+
   it("migrates regex JSON bidirectionally, cleans legacy workshop IDs and internal records", () => {
     const input = [
       {
