@@ -3,12 +3,41 @@ import { CHECK_STATUS_LABELS, formatDateTime, SUBMISSION_STATUS_LABELS } from ".
 
 function approvalDetail(entry: AuthorProject, publishedWorking: boolean, canAuthor: boolean) {
   if (publishedWorking && entry.project.visibility === "public") {
-    return "这个版本已公开展示。" + (canAuthor ? "继续修改请新建版本。" : "加入社区服务器后可新建版本继续修改。");
+    return (
+      "这个版本已公开展示。" +
+      (canAuthor
+        ? "直接修改后点「保存草稿」或上传文件时会自动创建新版本草稿，不影响线上已发布内容。"
+        : "加入社区服务器后可继续修改并创建新版本。")
+    );
   }
   return (
-    "这个版本尚未公开。" +
-    (canAuthor ? "公开展示后可继续新建版本更新。" : "加入社区服务器并公开展示后可新建版本继续修改。")
+    "这个版本尚未公开。" + (canAuthor ? "公开展示后可继续修改更新。" : "加入社区服务器并公开展示后可新建版本继续修改。")
   );
+}
+
+function submissionBannerDetail(
+  entry: AuthorProject,
+  submission: AuthorSubmission,
+  options: { publishedWorking: boolean; hasDraft: boolean; underReview: boolean; canAuthor: boolean },
+): string {
+  const { publishedWorking, hasDraft, underReview, canAuthor } = options;
+  if (submission.status === "rejected") {
+    const action = canAuthor
+      ? hasDraft
+        ? "请继续修改当前草稿并重新提交。"
+        : "直接修改后点「保存草稿」或重新上传文件时会自动创建新版本草稿。"
+      : "加入社区服务器并重新登录后，可新建版本重新提交。";
+    return `退回于 ${formatDateTime(submission.reviewedAt ?? submission.resolvedAt)}。${action}`;
+  }
+  if (underReview) return reviewDetail(submission, canAuthor);
+  if (submission.status === "approved") return approvalDetail(entry, publishedWorking, canAuthor);
+  if (submission.withdrawnAt) {
+    const action = canAuthor
+      ? "直接修改后点「保存草稿」或上传文件时会自动创建新版本草稿，不影响线上已发布内容。"
+      : "加入社区服务器后可新建版本继续修改。";
+    return `已于 ${formatDateTime(submission.withdrawnAt)} 撤回；${action}`;
+  }
+  return `最近提交：${SUBMISSION_STATUS_LABELS[submission.status]}。`;
 }
 
 function reviewDetail(submission: AuthorSubmission, canAuthor: boolean) {
@@ -105,10 +134,10 @@ export function ProjectStatusBanner({
     return (
       <div className="workspace-banner is-info" role="status">
         <div>
-          <strong>当前版本已发布并冻结</strong>
+          <strong>当前版本已发布</strong>
           <p>
             {canAuthor
-              ? "继续修改请新建版本，线上已发布内容保持不变。"
+              ? "直接修改后点「保存草稿」或上传文件时会自动创建新版本草稿，不影响线上已发布内容。"
               : "当前版本已发布，加入社区服务器后可新建版本继续修改。"}
           </p>
         </div>
@@ -129,15 +158,12 @@ export function ProjectStatusBanner({
       : underReview
         ? reviewTitle
         : "当前版本已冻结";
-  const detail = rejected
-    ? `退回于 ${formatDateTime(submission.reviewedAt ?? submission.resolvedAt)}。${canAuthor ? "新建版本后可以重新上传文件并提交。" : "加入社区服务器并重新登录后，可新建版本重新提交。"}`
-    : underReview
-      ? reviewDetail(submission, canAuthor)
-      : submission.status === "approved"
-        ? approvalDetail(entry, publishedWorking, canAuthor)
-        : submission.withdrawnAt
-          ? `已于 ${formatDateTime(submission.withdrawnAt)} 撤回；${canAuthor ? "继续修改请新建版本。" : "加入社区服务器后可新建版本继续修改。"}`
-          : `最近提交：${SUBMISSION_STATUS_LABELS[submission.status]}。`;
+  const detail = submissionBannerDetail(entry, submission, {
+    publishedWorking,
+    hasDraft,
+    underReview,
+    canAuthor,
+  });
   return (
     <div
       className={`workspace-banner${rejected ? " is-danger" : underReview ? " is-warning" : " is-info"}`}

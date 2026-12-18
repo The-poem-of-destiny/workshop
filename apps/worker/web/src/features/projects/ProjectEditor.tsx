@@ -21,20 +21,15 @@ import { useSavedEntries } from "./authoring/CurrentVersionEntries";
 import { type LocalCheck, runLocalCheck } from "./authoring/checker";
 import { hasPendingDraftFiles } from "./authoring/draftFlush";
 import type { EditorRefresh, Recovery } from "./authoring/draftWrite";
-import {
-  EDITOR_PRIMARY_BTN_CLASS,
-  EditorSidebar,
-  type EditorTabId,
-  EditorTopBar,
-} from "./authoring/EditorWorkspaceChrome";
+import { EditorSidebar, type EditorTabId, EditorTopBar, RecoveryFooter } from "./authoring/EditorWorkspaceChrome";
 import {
   beforeLocateEditorField,
-  collectDirtyTabs,
   collectPendingFileLabels,
   formatVersionBadge,
   hasAdvancedContent,
   isHiddenPublishedProject,
   resolveEditorCrop,
+  resolveEditorDirtyState,
   resolveEditorStatus,
   resolvePublicStatusLabel,
   resolveTabBadge,
@@ -55,6 +50,7 @@ import { useDraftCoverAndHistory } from "./authoring/useDraftCoverAndHistory";
 import { useDraftCoverRecovery } from "./authoring/useDraftCoverRecovery";
 import { useDraftMetadataActions } from "./authoring/useDraftMetadataActions";
 import { useDraftSubmissionActions } from "./authoring/useDraftSubmissionActions";
+import { useLazyVersionFork } from "./authoring/useLazyVersionFork";
 import type { MetadataFeedback } from "./authoring/useMetadataFeedback";
 import { usePendingCover } from "./authoring/usePendingImage";
 import { useVariableDeclarationPreview } from "./authoring/useVariableDeclarationPreview";
@@ -135,23 +131,30 @@ export function ProjectEditor({
   const cover = usePendingCover();
   const clearCover = cover.clear;
   const localDeletion = useRef<string | null>(null);
-  const workingVersionFrozen = Boolean(
-    (workingVersionId && entry.project.publishedVersionId === workingVersionId) ||
-      (entry.latestSubmission && entry.latestSubmission.versionId === workingVersionId) ||
-      (workingVersionId && submittedVersionId === workingVersionId),
-  );
   const archived = Boolean(entry.project.archivedAt);
-  const readOnly = workingVersionFrozen || archived || isHiddenPublishedProject(entry.project) || !canAuthor;
+  const [rowVersion, setRowVersion] = useState(entry.rowVersion);
+  const { lazyForkEligible, readOnly, ensureEditableVersion } = useLazyVersionFork({
+    entry,
+    workingVersionId,
+    rowVersion,
+    archived,
+    canAuthor,
+    submittedVersionId,
+    localDeletion,
+    setWorkingVersionId,
+    setRowVersion,
+  });
   const assets = useDraftAssetSelection(readOnly || busy, onNotice, entry.project.id);
   const { reset: resetAssets, worldbook, regexAssets, startAsset, parsingAssets, assetGeneration } = assets;
   const hasPendingFiles = hasPendingDraftFiles({ cover, assets });
-  const { rowVersion, setRowVersion, openedCoverUrl, openedTokenEstimate } = useEditorWriteVersion(
+  const { openedCoverUrl, openedTokenEstimate } = useEditorWriteVersion(
     entry,
     workingVersionId,
     savedForm,
     hasPendingFiles,
     Boolean(recovery),
     acknowledgedRowVersion,
+    setRowVersion,
   );
   const { coverUrl, submissions, submissionError, setHistoryNonce } = useDraftCoverAndHistory(
     entry.project.id,
@@ -182,25 +185,17 @@ export function ProjectEditor({
   );
   const metadataIssue = findEditorMetadataIssue(form, previousEstimate, liveWorldbookEntries);
   const pendingFileLabels = collectPendingFileLabels(assets);
-  const dirty =
-    metadataDirty ||
-    parsingAssets > 0 ||
-    cover.checking ||
-    Boolean(cover.pending) ||
-    galleryPending ||
-    pendingFileLabels.length > 0;
-  const dirtyTabs = useMemo(
-    () =>
-      collectDirtyTabs({
-        form,
-        saved: savedFormObj,
-        coverPending: Boolean(cover.pending),
-        galleryPending,
-        filesPending: pendingFileLabels.length > 0,
-        membershipDirty,
-      }),
-    [form, savedFormObj, cover.pending, galleryPending, pendingFileLabels.length, membershipDirty],
-  );
+  const { dirty, dirtyTabs } = resolveEditorDirtyState({
+    form,
+    saved: savedFormObj,
+    metadataDirty,
+    parsingAssets,
+    coverChecking: cover.checking,
+    coverPending: Boolean(cover.pending),
+    galleryPending,
+    pendingFileLabels,
+    membershipDirty,
+  });
 
   useUnsavedProtection(dirty || membershipDirty || busy, onDirtyChange);
 
@@ -257,7 +252,8 @@ export function ProjectEditor({
     onWorldbookEstimate: handleWorldbookEstimate,
     workingVersionId,
     busy,
-    workingVersionFrozen,
+    readOnly,
+    ensureEditableVersion: () => ensureEditableVersion(savedFormObj),
     setBusy,
     rowVersion,
     setRowVersion,
@@ -305,24 +301,22 @@ export function ProjectEditor({
     setPendingWithdraw,
   });
 
-  const readSavedCover = useDraftCoverRecovery({
-    projectId: entry.project.id,
+  const readSavedCover = useEditorCoverRecovery({
+    entry,
     workingVersionId,
     rowVersion,
     form,
     savedForm,
     busy,
     setBusy,
-    pending: Boolean(cover.pending),
-    currentGeneration: () => assetGeneration.current,
-    apply: (fresh, fields) => {
-      openedCoverUrl.current = fresh.project.coverUrl;
-      setCoverSource({ url: fresh.project.coverUrl });
-      clearCover();
-      setForm((current) => ({ ...current, ...fields }));
-      setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), ...fields }));
-      setRowVersion((current) => Math.max(current, fresh.rowVersion));
-    },
+    coverPending: Boolean(cover.pending),
+    assetGeneration,
+    openedCoverUrl,
+    setCoverSource,
+    clearCover,
+    setForm,
+    setSavedForm,
+    setRowVersion,
     onNotice,
     onError,
   });
@@ -335,10 +329,19 @@ export function ProjectEditor({
     recovering: Boolean(recovery),
     readOnly,
     archived,
+    lazyForkEligible,
     metadataError: feedback.first,
     metadataInvalid,
     dirtyCount: dirtyTabs.size,
   });
+  const saveDisabled =
+    anyBusy ||
+    Boolean(recovery) ||
+    !workingVersionId ||
+    readOnly ||
+    metadataInvalid ||
+    cover.checking ||
+    assets.parsingAssets > 0;
   const draftVersionLabel = formatVersionBadge(form.versionLabel, workingVersionId ? "编辑中" : "未建版本");
   const advancedFilled = hasAdvancedContent(form);
   const tabBadge = (id: EditorTabId) =>
@@ -358,17 +361,10 @@ export function ProjectEditor({
         dirtyTabs={dirtyTabs}
         canAuthor={canAuthor}
         readOnly={readOnly}
+        lazyForkEligible={lazyForkEligible}
         workingVersionId={workingVersionId}
         anyBusy={anyBusy}
-        saveDisabled={
-          anyBusy ||
-          Boolean(recovery) ||
-          !workingVersionId ||
-          readOnly ||
-          metadataInvalid ||
-          cover.checking ||
-          assets.parsingAssets > 0
-        }
+        saveDisabled={saveDisabled}
         hasUnsavedDraftChanges={metadataDirty || Boolean(cover.pending) || pendingFileLabels.length > 0}
         canCreateNewVersion={!archived && !isHiddenPublishedProject(entry.project) && Boolean(onNewVersion)}
         canSubmitAction={!anyBusy && !recovery && parsingAssets === 0 && !cover.checking}
@@ -498,17 +494,31 @@ export function ProjectEditor({
         />
       ) : null}
 
-      <WithdrawalDialog
+      <EditorWithdrawalDialog
         open={pendingWithdraw !== null}
-        title="撤回审核提交"
-        description="确定撤回本次提交吗？撤回后该版本不会发布，线上已发布版本保持不变。"
-        confirmLabel="确认撤回"
         busy={busy}
         onReload={visibilityRecovery.reload}
         onConfirm={confirmWithdrawSubmission}
         onCancel={() => setPendingWithdraw(null)}
       />
     </div>
+  );
+}
+
+function EditorWithdrawalDialog(props: {
+  open: boolean;
+  busy: boolean;
+  onReload: () => Promise<boolean>;
+  onConfirm: () => Promise<void>;
+  onCancel: () => void;
+}) {
+  return (
+    <WithdrawalDialog
+      {...props}
+      title="撤回审核提交"
+      description="确定撤回本次提交吗？撤回后该版本不会发布，线上已发布版本保持不变。"
+      confirmLabel="确认撤回"
+    />
   );
 }
 
@@ -848,6 +858,48 @@ function useInvalidateAssetsOnClose(assetGeneration: RefObject<number>) {
   );
 }
 
+function useEditorCoverRecovery(input: {
+  entry: AuthorProject;
+  workingVersionId: string | null;
+  rowVersion: number;
+  form: ProjectForm;
+  savedForm: string;
+  busy: boolean;
+  setBusy: Dispatch<SetStateAction<boolean>>;
+  coverPending: boolean;
+  assetGeneration: RefObject<number>;
+  openedCoverUrl: { current: string | null };
+  setCoverSource: Dispatch<SetStateAction<{ url: string | null; file?: File }>>;
+  clearCover: () => void;
+  setForm: Dispatch<SetStateAction<ProjectForm>>;
+  setSavedForm: Dispatch<SetStateAction<string>>;
+  setRowVersion: Dispatch<SetStateAction<number>>;
+  onNotice: (message: string) => void;
+  onError: (message: string) => void;
+}) {
+  return useDraftCoverRecovery({
+    projectId: input.entry.project.id,
+    workingVersionId: input.workingVersionId,
+    rowVersion: input.rowVersion,
+    form: input.form,
+    savedForm: input.savedForm,
+    busy: input.busy,
+    setBusy: input.setBusy,
+    pending: input.coverPending,
+    currentGeneration: () => input.assetGeneration.current,
+    apply: (fresh, fields) => {
+      input.openedCoverUrl.current = fresh.project.coverUrl;
+      input.setCoverSource({ url: fresh.project.coverUrl });
+      input.clearCover();
+      input.setForm((current) => ({ ...current, ...fields }));
+      input.setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), ...fields }));
+      input.setRowVersion((current) => Math.max(current, fresh.rowVersion));
+    },
+    onNotice: input.onNotice,
+    onError: input.onError,
+  });
+}
+
 function applyUploadedCover({
   file,
   key,
@@ -927,8 +979,8 @@ function useEditorWriteVersion(
   hasPendingFiles: boolean,
   hasRecovery: boolean,
   acknowledgedRowVersion: number | null,
+  setRowVersion: Dispatch<SetStateAction<number>>,
 ) {
-  const [rowVersion, setRowVersion] = useState(entry.rowVersion);
   const rowVersionProjectId = useRef(entry.project.id);
   const openedCoverUrl = useRef(entry.project.coverUrl);
   const openedTokenEstimate = useRef(JSON.stringify(entry.tokenEstimate ?? null));
@@ -952,8 +1004,8 @@ function useEditorWriteVersion(
     ) {
       setRowVersion((current) => Math.max(current, entry.rowVersion));
     }
-  }, [entry, workingVersionId, savedForm, hasPendingFiles, hasRecovery, acknowledgedRowVersion]);
-  return { rowVersion, setRowVersion, openedCoverUrl, openedTokenEstimate };
+  }, [entry, workingVersionId, savedForm, hasPendingFiles, hasRecovery, acknowledgedRowVersion, setRowVersion]);
+  return { openedCoverUrl, openedTokenEstimate };
 }
 
 function useUnsavedProtection(active: boolean, onDirtyChange?: (dirty: boolean) => void) {
@@ -970,45 +1022,4 @@ function useUnsavedProtection(active: boolean, onDirtyChange?: (dirty: boolean) 
       window.removeEventListener("beforeunload", protect);
     };
   }, [active, onDirtyChange]);
-}
-
-function RecoveryFooter({
-  recovery,
-  writing,
-  retryAllowed,
-}: {
-  recovery: Recovery;
-  writing: boolean;
-  retryAllowed: boolean;
-}) {
-  return (
-    <footer className="sticky bottom-0 z-20 -mx-[var(--workshop-main-px)] border-t border-[var(--warning)]/40 bg-[#14171e]/95 backdrop-blur-[10px]">
-      <div className="mx-auto flex w-full max-w-[calc(1220px+2*var(--workshop-main-px))] flex-wrap items-center justify-between gap-3 px-[var(--workshop-main-px)] py-3">
-        <div role="status" className="flex min-w-0 items-center gap-2.5 text-[13px] text-[var(--warning)]">
-          <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--warning)]" aria-hidden="true" />
-          <span>{writing ? "正在处理…" : recovery.message}</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            className={EDITOR_PRIMARY_BTN_CLASS}
-            type="button"
-            onClick={() => void recovery.verify()}
-            disabled={writing}
-          >
-            {recovery.submit ? "核对送审结果" : "核对上传结果"}
-          </button>
-          {recovery.retry && retryAllowed ? (
-            <button
-              type="button"
-              onClick={() => void recovery.retry?.()}
-              disabled={writing}
-              className="inline-flex h-9 items-center rounded-[7px] border border-white/[0.16] bg-[var(--surface-raised)] px-3.5 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-white/[0.26] hover:bg-[#2a303f] disabled:opacity-50"
-            >
-              {recovery.submit ? "重试送审" : "重试上传"}
-            </button>
-          ) : null}
-        </div>
-      </div>
-    </footer>
-  );
 }
