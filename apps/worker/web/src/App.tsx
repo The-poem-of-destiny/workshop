@@ -11,7 +11,7 @@ import { type HostContext, useHostConnection } from "./features/installed/useHos
 import { useInstalledProjects } from "./features/installed/useInstalledProjects";
 import { BannedAccountView } from "./features/policy/BannedAccountView";
 import type { DiscordPromptTarget } from "./features/policy/DiscordLinkPrompt";
-import { useSiteChangelogUnread } from "./features/policy/siteChangelog";
+import { useSiteChangelogUnread } from "./features/policy/siteChangelogUnread";
 import { useAuthorReviewNotifications } from "./features/projects/authorReviewNotifications";
 import { Discovery } from "./features/projects/Discovery";
 import { hasEditorialPlacement } from "./features/projects/discoveryPresentation";

@@ -1,5 +1,3 @@
-import { useCallback, useState } from "react";
-
 export type SiteChangelogItemKind = "feature" | "fix" | "improve";
 
 export interface SiteChangelogItem {
@@ -23,6 +21,7 @@ export const SITE_CHANGELOG_KIND_LABELS: Record<SiteChangelogItemKind, string> =
 
 /**
  * 面向玩家与创作者的工坊线上更新日志（按时间倒序，仅记录已上线的用户可见变化）。
+ * 新增顶部版本条目时，请同步更新 `./siteChangelogUnread.ts` 中的 `LATEST_SITE_CHANGELOG_ID`。
  */
 export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
   {
@@ -300,33 +299,3 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     ],
   },
 ];
-
-const SITE_CHANGELOG_STORAGE_KEY = "workshop:site-changelog:seen";
-export const LATEST_SITE_CHANGELOG_ID = SITE_CHANGELOG[0]?.id ?? "";
-
-export function readHasUnreadChangelog(): boolean {
-  if (!LATEST_SITE_CHANGELOG_ID || typeof window === "undefined") return false;
-  try {
-    return window.localStorage.getItem(SITE_CHANGELOG_STORAGE_KEY) !== LATEST_SITE_CHANGELOG_ID;
-  } catch {
-    return false;
-  }
-}
-
-export function markChangelogAsRead(): void {
-  if (!LATEST_SITE_CHANGELOG_ID || typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(SITE_CHANGELOG_STORAGE_KEY, LATEST_SITE_CHANGELOG_ID);
-  } catch {
-    // Ignore restricted storage environments (private browsing / embedded WebViews).
-  }
-}
-
-export function useSiteChangelogUnread(): { hasUnread: boolean; markRead: () => void } {
-  const [hasUnread, setHasUnread] = useState(() => readHasUnreadChangelog());
-  const markRead = useCallback(() => {
-    markChangelogAsRead();
-    setHasUnread(false);
-  }, []);
-  return { hasUnread, markRead };
-}
