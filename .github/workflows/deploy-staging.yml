@@ -171,7 +171,7 @@ jobs:
       - name: Publish compatibility client
         if: steps.ready.outputs.fresh == 'true'
         run: pnpm --filter @workshop/tavern-client publish:client --env staging --channel compatibility
-      - name: Smoke test (staging)
+      - name: Smoke test
         if: steps.ready.outputs.fresh == 'true'
         run: bash .github/scripts/smoke-release.sh "$STAGING_URL" staging
       - name: Smoke test (compatibility)
