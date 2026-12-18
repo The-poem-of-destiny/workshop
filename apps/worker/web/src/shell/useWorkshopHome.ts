@@ -35,11 +35,29 @@ function usePublicationRefresh(browsing: boolean) {
   return { refresh, onPublication };
 }
 
+// A failed refresh may retain the full cached discovery list, but cannot confirm editorial placement.
+function unconfirmedDiscovery(discovery: HomeResponse["discovery"] | undefined) {
+  if (!discovery?.ok) return discovery;
+  return {
+    ok: true as const,
+    data: {
+      ...discovery.data,
+      items: discovery.data.items.map((item) => ({
+        ...item,
+        recommendations: item.recommendations.map((recommendation) =>
+          recommendation.tier === "editorial" ? { ...recommendation, expiresAt: null } : recommendation,
+        ),
+      })),
+    },
+  };
+}
+
 export function useWorkshopHome(browsing: boolean) {
-  const [{ home, discoveryOnReturn }, setSnapshot] = useState<{
+  const [{ home, discoveryOnReturn, discoveryReadDeadline }, setSnapshot] = useState<{
     home: HomeLoadState;
     discoveryOnReturn?: HomeResponse["discovery"];
-  }>({ home: { status: "loading" } });
+    discoveryReadDeadline: number;
+  }>({ home: { status: "loading" }, discoveryReadDeadline: Infinity });
   const { refresh, onPublication } = usePublicationRefresh(browsing);
   const latestRead = useRef<{
     refresh: PublicRefresh;
@@ -52,23 +70,24 @@ export function useWorkshopHome(browsing: boolean) {
   const [returnRead, setReturnRead] = useState(0);
   const lastReturnRead = useRef(0);
 
+  const requestDiscoveryRefresh = useCallback(() => {
+    const current = latestRead.current;
+    if (!current || !canRefreshDiscoveryOnReturn(current, Date.now(), document.visibilityState)) return;
+    // Focus and visibilitychange can both fire before React starts the read.
+    current.pending = true;
+    setReturnRead((count) => count + 1);
+  }, []);
+
   useEffect(() => {
     if (!browsing) return;
-    function onReturn() {
-      const current = latestRead.current;
-      if (!current || !canRefreshDiscoveryOnReturn(current, Date.now(), document.visibilityState)) return;
-      // Focus and visibilitychange can both fire before React starts the read.
-      current.pending = true;
-      setReturnRead((count) => count + 1);
-    }
-    onReturn();
-    window.addEventListener("focus", onReturn);
-    document.addEventListener("visibilitychange", onReturn);
+    requestDiscoveryRefresh();
+    window.addEventListener("focus", requestDiscoveryRefresh);
+    document.addEventListener("visibilitychange", requestDiscoveryRefresh);
     return () => {
-      window.removeEventListener("focus", onReturn);
-      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", requestDiscoveryRefresh);
+      document.removeEventListener("visibilitychange", requestDiscoveryRefresh);
     };
-  }, [browsing]);
+  }, [browsing, requestDiscoveryRefresh]);
 
   useEffect(() => {
     let active = true;
@@ -80,13 +99,20 @@ export function useWorkshopHome(browsing: boolean) {
     let current = previous;
     if (!current || publicationRead || returnReadRequested) {
       let reportedDeadline: number | undefined;
-      const request = api.home((time) => {
-        reportedDeadline = time;
-        if (publicationRead) refresh?.(time);
-      }, publicationRead || discoveryOnly);
+      const controller = returnReadRequested ? new AbortController() : null;
+      const timer = controller ? window.setTimeout(() => controller.abort(), 8_000) : undefined;
+      const request = api.home(
+        (time) => {
+          reportedDeadline = time;
+          if (publicationRead) refresh?.(time);
+        },
+        publicationRead || discoveryOnly,
+        controller?.signal,
+      );
       const read = { refresh, request, discoveryOnly, publicationRead, freshUntil: Infinity, pending: true };
       latestRead.current = read;
       const settle = () => {
+        window.clearTimeout(timer);
         read.freshUntil = discoveryFreshUntil(Date.now(), reportedDeadline);
         read.pending = false;
       };
@@ -99,15 +125,34 @@ export function useWorkshopHome(browsing: boolean) {
         if (!active) return;
         setSnapshot((previous) => {
           // Keep the original home reference so catalog requests and state are unaffected.
-          if (!read.discoveryOnly || previous.home.status !== "ready") return { home: { status: "ready", data } };
-          return data.discovery.ok ? { ...previous, discoveryOnReturn: data.discovery } : previous;
+          const discoveryReadDeadline = read.freshUntil;
+          if (!read.discoveryOnly || previous.home.status !== "ready") {
+            return { home: { status: "ready", data }, discoveryReadDeadline };
+          }
+          return {
+            ...previous,
+            discoveryReadDeadline,
+            discoveryOnReturn: data.discovery.ok
+              ? data.discovery
+              : unconfirmedDiscovery(previous.discoveryOnReturn ?? previous.home.data.discovery),
+          };
         });
       },
       (error: unknown) => {
         // A background refresh must not replace a working shell with a boot error.
         if (!active) return;
         if (read.publicationRead) read.refresh?.(Date.now());
-        setSnapshot((previous) => (previous.home.status === "ready" ? previous : { home: { status: "error", error } }));
+        setSnapshot((previous) => {
+          const discoveryReadDeadline = read.freshUntil;
+          if (previous.home.status !== "ready") return { home: { status: "error", error }, discoveryReadDeadline };
+          return {
+            ...previous,
+            discoveryReadDeadline,
+            discoveryOnReturn: read.discoveryOnly
+              ? unconfirmedDiscovery(previous.discoveryOnReturn ?? previous.home.data.discovery)
+              : previous.discoveryOnReturn,
+          };
+        });
       },
     );
     return () => {
@@ -117,5 +162,12 @@ export function useWorkshopHome(browsing: boolean) {
   const site = home.status === "ready" && home.data.site.ok ? home.data.site.data : null;
   const { communityInviteUrl } = parseSiteContent(site);
   const discovery = discoveryOnReturn ?? (home.status === "ready" ? home.data.discovery : undefined);
-  return { home, discovery, site, communityInviteUrl, refresh, onPublication };
+  return {
+    home,
+    discoverySnapshot: { discovery, deadline: discoveryReadDeadline, refresh: requestDiscoveryRefresh },
+    site,
+    communityInviteUrl,
+    refresh,
+    onPublication,
+  };
 }

@@ -1,5 +1,9 @@
 import { request } from "node:http";
 import { checkCatalogueSubscriptions } from "./browser-catalogue-subscriptions.mjs";
+import {
+  checkDiscoveryEndorsementReturn,
+  checkDiscoveryFirstDrawOnBrowseReturn,
+} from "./browser-discovery-refresh.mjs";
 import { checkPrivateVersionNotes } from "./browser-version-notes.mjs";
 import { assert, sleep, tokens } from "./harness.mjs";
 
@@ -128,76 +132,6 @@ async function checkDiscoveryActions({ browser, observePage, base, check }, fixt
   });
 }
 
-async function checkDiscoveryEndorsementReturn({ browser, observePage, base, check }, fixture) {
-  await check("returning to Discovery refreshes revoked editorial badges without moving focused cards", async () => {
-    const page = await browser.newPage({ reducedMotion: "reduce" });
-    await observePage(page);
-    const start = new Date();
-    await page.clock.install({ time: start });
-    let reads = 0;
-    await page.route("**/api/v1/home", async (route) => {
-      const response = await route.fetch();
-      const home = await response.json();
-      reads += 1;
-      const editorial = {
-        ...fixture,
-        editorialRecommended: true,
-        pool: "recommended",
-        recommendations:
-          reads === 1
-            ? [
-                {
-                  id: "fixture-editorial",
-                  curator: { id: "fixture-curator", name: "Editor", avatarUrl: null },
-                  comment: "Editor comment",
-                  projectVersionId: fixture.publishedVersionId,
-                  tier: "editorial",
-                  expiresAt: new Date(start.getTime() + 600_000).toISOString(),
-                },
-              ]
-            : [],
-      };
-      home.discovery.data.items = [editorial, { ...fixture, id: "other-discovery-editorial", title: "Other work" }];
-      await route.fulfill({
-        response,
-        headers: { ...response.headers(), "cache-control": "public, max-age=60" },
-        json: home,
-      });
-    });
-    await page.goto(base);
-    const tab = page.getByRole("tab").filter({ hasText: fixture.title });
-    const panel = page.getByRole("tabpanel");
-    await tab.click();
-    await panel.getByText("编辑推荐", { exact: true }).first().waitFor();
-    assert((await tab.getAttribute("data-editorial")) === "true", "live editorial tab should be highlighted");
-    const before = await tab.evaluate((element) => {
-      element.focus();
-      return Array.from(element.parentElement.children, (child) => child.id);
-    });
-    await page.evaluate(() => {
-      window.dispatchEvent(new Event("focus"));
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-    assert(reads === 1, "return while cache is fresh must not read home again");
-    await page.clock.fastForward(62_000);
-    await page.evaluate(() => {
-      window.dispatchEvent(new Event("focus"));
-      document.dispatchEvent(new Event("visibilitychange"));
-    });
-    await panel.getByText("编辑推荐", { exact: true }).first().waitFor({ state: "hidden" });
-    assert(reads === 2, "focus and visibilitychange should share one refresh");
-    assert((await tab.getAttribute("data-editorial")) === null, "revoked editorial tab should lose its highlight");
-    const after = await tab.evaluate((element) => ({
-      focus: document.activeElement === element,
-      selected: element.getAttribute("aria-selected"),
-      order: Array.from(element.parentElement.children, (child) => child.id),
-    }));
-    assert(after.focus && after.selected === "true", "refresh should leave the same card focused and selected");
-    assert(JSON.stringify(after.order) === JSON.stringify(before), "refresh should leave the open directory in place");
-    await page.close();
-  });
-}
-
 // A square image must be cropped inside the 16:9 frame. Checking object-position
 // alone misses a grid track that grows to the image's intrinsic height.
 async function checkPublishedCover(frame, surface) {
@@ -233,6 +167,7 @@ async function checkAnonymousSearchAndDetail(ctx, state) {
   assert(batch.batchId && fixture, "the real scheduled discovery batch includes the published fixture");
   await checkDiscoveryActions(ctx, fixture);
   await checkDiscoveryEndorsementReturn(ctx, fixture);
+  await checkDiscoveryFirstDrawOnBrowseReturn(ctx, fixture);
   await check("browser anonymous search and detail", async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await observePage(page, { allowIntroSplash: true });

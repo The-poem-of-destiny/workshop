@@ -273,7 +273,7 @@ export function App() {
   });
   const isBanned = Boolean(me?.banned);
   const enabled = view === "browse" && !isBanned;
-  const { home, discovery, site, communityInviteUrl, refresh, onPublication } = useWorkshopHome(enabled);
+  const { home, discoverySnapshot, site, communityInviteUrl, refresh, onPublication } = useWorkshopHome(enabled);
   const catalogue = useCatalogueWithTagPrune(useCatalogue({ enabled, setError, home, refresh }));
   const { addTags, setProjectTypes, setAuthor, setCollection, clearFilters, hasFilters } = catalogue;
   const {
@@ -329,7 +329,7 @@ export function App() {
   useEffect(() => {
     refreshSession();
   }, []);
-  const { discoveryPoolById, discoveryNow } = useDiscoveryPoolById(discovery);
+  const { discoveryPoolById, discoveryNow } = useDiscoveryPoolById(discoverySnapshot.discovery);
   const inspectInstall = () => {
     if (!setView("installed")) return;
     savedScrollYRef.current = null;
@@ -482,7 +482,7 @@ export function App() {
             <div className="discovery-stage">
               <Discovery
                 homeStatus={home.status}
-                discovery={discovery}
+                snapshot={discoverySnapshot}
                 now={discoveryNow}
                 onOpen={(project, opener) => {
                   detailOpener.current = opener;

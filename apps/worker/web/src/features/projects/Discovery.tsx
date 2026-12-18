@@ -1,8 +1,8 @@
 import { BookOpen, ChevronLeft, ChevronRight, History } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { DiscoveryResponse, HomeResponse, ProjectSummary } from "../../api";
+import type { DiscoveryResponse, ProjectSummary } from "../../api";
 import { plainMarkdownExcerpt } from "../../lib/markdown";
-import type { HomeLoadState } from "../../shell/useWorkshopHome";
+import type { HomeLoadState, useWorkshopHome } from "../../shell/useWorkshopHome";
 import { hasEditorialPlacement, isLiveEditorial, orderDiscoveryItems } from "./discoveryPresentation";
 import { projectCoverStyle } from "./projectCoverStyle";
 import { projectDate } from "./projectDate";
@@ -524,18 +524,25 @@ function DiscoveryBrowser({
 
 export function Discovery({
   homeStatus,
-  discovery,
+  snapshot,
   now,
   onOpen,
   onAuthor,
 }: {
   homeStatus: HomeLoadState["status"];
-  discovery: HomeResponse["discovery"] | undefined;
+  snapshot: ReturnType<typeof useWorkshopHome>["discoverySnapshot"];
   now: number;
   onOpen: (project: ProjectSummary, opener: HTMLElement) => void;
   onAuthor?: (author: { id: string; name: string }) => void;
 }) {
-  if (homeStatus === "loading")
+  const [opened, setOpened] = useState(false);
+  const { discovery, deadline, refresh: requestDiscoveryRefresh } = snapshot;
+  const waitingForFirstDraw = !opened && now >= deadline;
+  useEffect(() => {
+    if (waitingForFirstDraw) requestDiscoveryRefresh();
+    else if (!opened && discovery?.ok && discovery.data.items.length) setOpened(true);
+  }, [discovery, opened, requestDiscoveryRefresh, waitingForFirstDraw]);
+  if (homeStatus === "loading" || waitingForFirstDraw)
     return (
       <section className="discovery discovery-status" aria-busy="true">
         <h2>发现</h2>
