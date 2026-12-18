@@ -65,6 +65,7 @@ export type Discovery = {
   scan: InstallScan;
   ambiguousBooks: Set<string>;
   ambiguousCharacter: boolean;
+  unversionedRegexProjects: Set<string>;
   bookAmbiguityReasons: Map<string, Set<string>>;
   characterAmbiguityReasons: Set<string>;
 };
@@ -206,6 +207,25 @@ export function identity(row: Row): Identity | null {
     format: "legacy",
   };
 }
+export const REGEX_UNVERSIONED_REASON = "正则缺少有效的版本或安装记录";
+
+// The old schema-0 parser (6254c506) treated the first segment after creative_workshop:
+// as the project ID but had no installed version. The old writer (c7041b4e) embedded
+// the previous row ID as its entry key. Recognize only the observed double-ID
+// layout, for collision scoping only; it does not create a usable install identity.
+const LEGACY_UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const SCOPABLE_UNVERSIONED_REGEX_ID = new RegExp(
+  `^creative_workshop:(${LEGACY_UUID}):id:creative_workshop:\\1:id:(${LEGACY_UUID})$`,
+);
+
+export function unversionedRegexProject(row: Row): string | undefined {
+  if (typeof row.id !== "string") return;
+  if ([row, row.extensions, row.extra].some((data) => data && Object.keys(data).some((key) => key.startsWith("cw_"))))
+    return;
+  const match = SCOPABLE_UNVERSIONED_REGEX_ID.exec(row.id);
+  if (match?.[0] === row.id && match[1] !== match[2]) return match[1];
+}
+
 export function regexIdentity(row: Row): Identity | null {
   if (row.extensions?.cw_instance_id) {
     const id = identity({ extensions: row.extensions });
@@ -220,7 +240,7 @@ export function regexIdentity(row: Row): Identity | null {
     /^(creative_workshop:|cw-)/.test(String(row.id ?? "")) ||
     /^\[(?:工坊|WS)\]/.test(String(row.script_name ?? "").trimStart())
   )
-    throw new Error("正则缺少有效的版本或安装记录");
+    throw new Error(REGEX_UNVERSIONED_REASON);
   return null;
 }
 export function countStartEntries(pack: StartContentPack | null | undefined): number {

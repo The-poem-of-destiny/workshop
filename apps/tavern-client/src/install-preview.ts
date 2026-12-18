@@ -13,6 +13,7 @@ import {
   isRow,
   MANIFEST,
   type Plan,
+  REGEX_UNVERSIONED_REASON,
   type Row,
   type Snapshot,
   stable,
@@ -332,9 +333,16 @@ function validateTarget(
   addBook(target.worldbook, sourceBook === target.worldbook ? "来源和目标世界书" : "目标世界书");
   addBook(sourceBook, "来源世界书");
   for (const name of legacyRegexManifestBooks(snapshot, old, intent)) addBook(name, "存有旧版正则记录的世界书");
-  if ((old?.instance.location.character || usesCharacter) && found.ambiguousCharacter) {
-    const reasons = [...found.characterAmbiguityReasons].slice(0, 2).join("、");
-    blockers.push(`当前角色卡${reasons ? `（${reasons}）` : ""}`);
+  const projectId = intent.project?.id ?? old?.instance.projectId;
+  const touchesCharacter = Boolean(old?.instance.location.character || usesCharacter);
+  const intersectsUnversionedRegex =
+    touchesCharacter &&
+    (projectId ? found.unversionedRegexProjects.has(projectId.toLowerCase()) : found.unversionedRegexProjects.size > 0);
+  if (touchesCharacter && (found.ambiguousCharacter || intersectsUnversionedRegex)) {
+    const reasons = new Set(found.characterAmbiguityReasons);
+    if (intersectsUnversionedRegex) reasons.add(REGEX_UNVERSIONED_REASON);
+    const shown = [...reasons].slice(0, 2).join("、");
+    blockers.push(`当前角色卡${shown ? `（${shown}）` : ""}`);
   }
   if (blockers.length) {
     const shown = blockers.slice(0, 3).join("；");

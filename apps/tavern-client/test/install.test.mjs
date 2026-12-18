@@ -43,7 +43,11 @@ const yamlBlocks = (row) =>
     })
     .filter((value) => value && typeof value === "object");
 const namespace = (row, key) => yamlBlocks(row).find((value) => Object.hasOwn(value, key))?.[key];
-function harness(options) {
+function harness(options, { keepRegexExtensions = false } = {}) {
+  const normalizeRegex = (row) => ({
+    ...persistRegex(row),
+    ...(keepRegexExtensions && row.extensions ? { extensions: clone(row.extensions) } : {}),
+  });
   const state = {
     books: { A: [], B: [] },
     regex: [],
@@ -69,7 +73,7 @@ function harness(options) {
         if (state.fail === name) throw new Error("read failed");
         return clone(state.books[name].map(persistBook));
       },
-      regex: () => clone(state.regex.map(persistRegex)),
+      regex: () => clone(state.regex.map(normalizeRegex)),
       packs: () => clone(state.packs),
       records: () => clone(state.records),
       uuid: () => `id-${++n}`,
@@ -81,9 +85,9 @@ function harness(options) {
       },
       async updateRegex(update) {
         state.characterWrites++;
-        const next = update(clone(state.regex.map(persistRegex)));
+        const next = update(clone(state.regex.map(normalizeRegex)));
         state.writes++;
-        state.regex = clone(next.map(persistRegex));
+        state.regex = clone(next.map(normalizeRegex));
       },
       async updatePack(kind, update) {
         state.characterWrites++;
@@ -627,6 +631,116 @@ test("legacy-looking regex without a trusted version explains the character bloc
   );
   assert.equal(h.state.writes, 0);
   assert.deepEqual(h.state.regex, original);
+});
+
+const V0_REGEX_PROJECT = "00000000-0000-4000-8000-00000000000a";
+const V0_REGEX_OTHER = "00000000-0000-4000-8000-000000000002";
+const V0_REGEX_ROW = "00000000-0000-4000-8000-000000000003";
+function unversionedRegexRow(secondProject = V0_REGEX_PROJECT) {
+  return persistRegex({
+    id: `creative_workshop:${V0_REGEX_PROJECT}:id:creative_workshop:${secondProject}:id:${V0_REGEX_ROW}`,
+    script_name: "Unverified historical row",
+    find_regex: "private pattern",
+    replace_string: "private replacement",
+    enabled: true,
+    source: { user_input: true },
+    destination: { display: true, prompt: true },
+  });
+}
+function characterRegexIntent(id = V0_REGEX_OTHER) {
+  return {
+    action: "install",
+    project: { id, version: "1" },
+    files: { regex: files("1").regex },
+  };
+}
+
+test("unrelated regex install preserves unversioned regex rows and never adopts their project", async () => {
+  const h = harness({}, { keepRegexExtensions: true });
+  h.state.regex = [
+    { ...unversionedRegexRow(), extensions: { user_note: "preserve unknown extension on a supporting host" } },
+    persistRegex({ id: "third-party", script_name: "personal" }),
+  ];
+  const original = clone(h.state.regex);
+  const before = await h.manager.scan();
+  assert.equal(before.instances.length, 0);
+  assert.equal(before.ambiguous.length, 1);
+  assert.match(before.ambiguous[0].reason, /正则缺少有效的版本或安装记录/);
+  const preview = await h.manager.preview(characterRegexIntent());
+  await h.manager.confirm(preview.previewId);
+  assert.deepEqual(h.state.regex.slice(0, original.length), original);
+  assert.equal(h.state.regex.length, original.length + 1);
+  assert.deepEqual(
+    Object.values(h.state.records).map((record) => record.instance.projectId),
+    [V0_REGEX_OTHER],
+  );
+  assert.deepEqual(
+    h.state.records[preview.instanceId].baseline.regex.map((row) => row.id),
+    [h.state.regex.at(-1).id],
+  );
+  const after = await h.manager.scan();
+  assert.deepEqual(after.ambiguous, before.ambiguous);
+  assert.deepEqual(
+    after.instances.map((instance) => instance.projectId),
+    [V0_REGEX_OTHER],
+  );
+});
+
+test("versionless rows block the same project's regex install, update and removal", async () => {
+  const h = harness();
+  const intent = characterRegexIntent(V0_REGEX_PROJECT);
+  const managed = await h.manager.preview(intent);
+  await h.manager.confirm(managed.previewId);
+  h.state.regex.push(unversionedRegexRow());
+  const original = clone(h.state);
+  for (const candidate of [
+    intent,
+    characterRegexIntent(V0_REGEX_PROJECT.toUpperCase()),
+    { ...intent, action: "update", instanceId: managed.instanceId, project: { ...intent.project, version: "2" } },
+    { action: "uninstall", instanceId: managed.instanceId },
+  ]) {
+    await assert.rejects(h.manager.preview(candidate), /当前角色卡（正则缺少有效的版本或安装记录）.*待核对内容/);
+  }
+  assert.deepEqual(h.state, original);
+});
+
+test("ambiguous versionless ownership still blocks the whole character", async () => {
+  for (const unsafe of [
+    [unversionedRegexRow(V0_REGEX_OTHER)],
+    [unversionedRegexRow(), unversionedRegexRow()],
+    [{ ...unversionedRegexRow(), id: `${unversionedRegexRow().id}\n` }],
+  ]) {
+    const h = harness();
+    h.state.regex = unsafe;
+    await assert.rejects(h.manager.preview(characterRegexIntent()), /当前角色卡.*待核对内容/);
+    assert.equal(h.state.writes, 0);
+  }
+});
+
+test("known unrelated historical regex rows do not block worldbook-only installation or binding", async () => {
+  const h = harness();
+  h.state.regex = [unversionedRegexRow()];
+  const original = clone(h.state.regex);
+  const preview = await h.manager.preview({
+    ...characterRegexIntent(),
+    files: { worldbook: files("1").worldbook },
+    targetWorldbook: "B",
+    bindWorldbook: true,
+  });
+  await h.manager.confirm(preview.previewId);
+  assert.deepEqual(h.state.regex, original);
+  assert.equal(h.state.characterWrites, 0);
+  assert.deepEqual(h.state.bindings.additional, ["B"]);
+});
+
+test("unrelated regex confirmation still rejects a change to an unversioned row after preview", async () => {
+  const h = harness();
+  h.state.regex = [unversionedRegexRow()];
+  const preview = await h.manager.preview(characterRegexIntent());
+  h.state.regex[0].replace_string = "concurrent player edit";
+  await assert.rejects(h.manager.confirm(preview.previewId), /预览后内容或角色状态已改变/);
+  assert.equal(h.state.writes, 0);
+  assert.equal(h.state.regex[0].replace_string, "concurrent player edit");
 });
 
 test("ambiguous neighboring book and character-like book names do not block another location", async () => {

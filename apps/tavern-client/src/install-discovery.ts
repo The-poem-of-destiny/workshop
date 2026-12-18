@@ -14,11 +14,13 @@ import {
   isRow,
   MANIFEST,
   REGEX_RECORD,
+  REGEX_UNVERSIONED_REASON,
   type RecordSet,
   type Row,
   regexIdentity,
   type Snapshot,
   startDifferences,
+  unversionedRegexProject,
 } from "./install-model.js";
 import { inspectExternalPackContainer, isPlainRecord } from "./pack-host.js";
 import { isIndex, readIndex, stripEntryIdentity } from "./workshop-yaml.js";
@@ -77,11 +79,13 @@ export async function capture(host: InstallHost, selectedWorldbooks?: string[]):
     records: copy(host.records()),
   };
 }
-function legacyRegexAssignments(
-  snapshot: Snapshot,
-  assigned: Map<string, Identity>,
-  suspect: (location: string, reason: string, scope: { book?: string; character?: boolean }) => void,
-) {
+type Suspect = (
+  location: string,
+  reason: string,
+  scope: { book?: string; character?: boolean; unversionedRegexProject?: string },
+) => void;
+
+function legacyRegexAssignments(snapshot: Snapshot, assigned: Map<string, Identity>, suspect: Suspect) {
   const { books, character, regex } = snapshot;
   const parseRecord = (input: unknown) => {
     if (!isRow(input)) throw new Error("正则记录格式错误");
@@ -147,7 +151,7 @@ function legacyRegexAssignments(
 function discoverRegex(
   snapshot: Snapshot,
   add: (row: Row, id: Identity, location: InstallLocation, kind: "book" | "regex") => void,
-  suspect: (location: string, reason: string, scope: { book?: string; character?: boolean }) => void,
+  suspect: Suspect,
 ) {
   const { character, regex, records } = snapshot;
   const assigned = new Map<string, Identity>();
@@ -165,21 +169,27 @@ function discoverRegex(
     }
   }
   const recordRows = legacyRegexAssignments(snapshot, assigned, suspect);
+  const idCounts = new Map<string, number>();
+  for (const row of regex) if (row.id) idCounts.set(row.id, (idCounts.get(row.id) ?? 0) + 1);
   for (const row of regex) {
     if (recordRows.has(row)) continue;
     try {
       const id = assigned.get(String(row.id)) ?? regexIdentity(row);
       if (id) add(row, id, { worldbook: null, character }, "regex");
     } catch (error) {
-      suspect(`角色:${character} / ${row.id}`, String(error), { character: true });
+      const project =
+        error instanceof Error && error.message === REGEX_UNVERSIONED_REASON && row.id && idCounts.get(row.id) === 1
+          ? unversionedRegexProject(row)
+          : undefined;
+      suspect(
+        `角色:${character} / ${row.id}`,
+        String(error),
+        project ? { unversionedRegexProject: project } : { character: true },
+      );
     }
   }
 }
-function discoverStart(
-  snapshot: Snapshot,
-  groups: Map<string, Group>,
-  suspect: (location: string, reason: string, scope: { book?: string; character?: boolean }) => void,
-) {
+function discoverStart(snapshot: Snapshot, groups: Map<string, Group>, suspect: Suspect) {
   const { character, records } = snapshot;
   if (!character) return;
   const slot = PACK_SLOTS.start;
@@ -294,7 +304,7 @@ function finalizeGroups(
   health: {
     ambiguousBooks: Set<string>;
     ambiguousCharacter: boolean;
-    suspect: (location: string, reason: string, scope: { book?: string; character?: boolean }) => void;
+    suspect: Suspect;
   },
 ) {
   const { records, books, character } = snapshot;
@@ -361,11 +371,7 @@ function resolveInstanceId(
   return `${prefix}:${encodeURIComponent(id.projectId)}:${kind}:${encodeURIComponent(location.worldbook ?? location.character ?? "")}`;
 }
 
-function instanceAssembler(
-  snapshot: Snapshot,
-  groups: Map<string, Group>,
-  suspect: (location: string, reason: string, scope: { book?: string; character?: boolean }) => void,
-) {
+function instanceAssembler(snapshot: Snapshot, groups: Map<string, Group>, suspect: Suspect) {
   const { character, records } = snapshot;
   const seenKeys = new Map<string, Set<string>>();
   function add(row: Row, id: Identity, location: InstallLocation, kind: "book" | "regex") {
@@ -491,7 +497,7 @@ function summarizeScanTokens(books: Snapshot["books"], validGroups: readonly Gro
 // Do not send parser/host exception text or row identifiers in the install dialog.
 const PREVIEW_AMBIGUITY_REASONS = new Set([
   "主世界书中的角色卡正则记录不可靠",
-  "正则缺少有效的版本或安装记录",
+  REGEX_UNVERSIONED_REASON,
   "工坊开局设定键名与内部标识不一致",
   "工坊开局设定缺少有效项目标识",
   "同一角色卡存在多个开局设定安装记录",
@@ -513,7 +519,8 @@ export function discover(snapshot: Snapshot): Discovery {
   let ambiguousCharacter = false;
   const bookAmbiguityReasons = new Map<string, Set<string>>();
   const characterAmbiguityReasons = new Set<string>();
-  const suspect = (location: string, reason: string, scope: { book?: string; character?: boolean }) => {
+  const unversionedRegexProjects = new Set<string>();
+  const suspect: Suspect = (location, reason, scope) => {
     const label = reason.replace(/^Error: /, "");
     const safeReason = PREVIEW_AMBIGUITY_REASONS.has(label) ? label : "安装记录无法识别";
     if (scope.book !== undefined) {
@@ -526,6 +533,7 @@ export function discover(snapshot: Snapshot): Discovery {
       ambiguousCharacter = true;
       characterAmbiguityReasons.add(safeReason);
     }
+    if (scope.unversionedRegexProject) unversionedRegexProjects.add(scope.unversionedRegexProject);
     ambiguous.push({ location, reason, guidance });
   };
   const add = instanceAssembler(snapshot, groups, suspect);
@@ -562,13 +570,19 @@ export function discover(snapshot: Snapshot): Discovery {
       suspect(name, "同一世界书中存在重复安装的作品", { book: name });
     } else bookProjects.set(key, id);
   }
-  const clearedPending = finalizeGroups(snapshot, groups, { ambiguousBooks, ambiguousCharacter, suspect });
+  const clearedPending = finalizeGroups(snapshot, groups, {
+    ambiguousBooks,
+    // Pending-write reconciliation remains fail-closed even for a project-scoped warning.
+    ambiguousCharacter: ambiguousCharacter || unversionedRegexProjects.size > 0,
+    suspect,
+  });
   const validGroups = [...groups.values()].filter((g) => !g.invalid);
   return {
     clearedPending,
     groups,
     ambiguousBooks,
     ambiguousCharacter,
+    unversionedRegexProjects,
     bookAmbiguityReasons,
     characterAmbiguityReasons,
     scan: {
