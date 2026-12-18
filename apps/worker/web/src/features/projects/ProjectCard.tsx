@@ -453,7 +453,7 @@ export const ProjectCard = memo(function ProjectCard({
   subscribing?: boolean;
   installState?: InstallState;
   installing?: boolean;
-  discoveryPool?: DiscoveryPool;
+  discoveryPool?: DiscoveryPool | null;
   canEdit?: boolean;
   canHide?: boolean;
   onOpen: (p: ProjectSummary, opener: HTMLElement) => void;
@@ -529,7 +529,8 @@ export const ProjectCard = memo(function ProjectCard({
   const { full: updatedDate, short: updatedShort } = projectDate(project.updatedAt);
   const publishedIso = project.publishedAt || project.updatedAt;
   const { full: publishedDate, short: publishedShort } = projectDate(publishedIso);
-  const effectivePool: DiscoveryPool | null = discoveryPool ?? (project.editorialRecommended ? "recommended" : null);
+  const effectivePool: DiscoveryPool | null =
+    discoveryPool !== undefined ? discoveryPool : project.editorialRecommended ? "recommended" : null;
 
   const moreMenu = (
     <CardMoreMenu

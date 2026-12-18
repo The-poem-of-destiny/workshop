@@ -141,8 +141,17 @@ async function withTurnstileHeader<T>(run: (turnstileHeaders: Record<string, str
 }
 
 // A confirmed write needs a network read, without bypassing the Worker's shared cache.
-async function readPublicSnapshot<T>(path: string, refresh?: (time: number) => void): Promise<T> {
-  const { data, headers } = await requestJsonWithHeaders<T>(path, refresh ? { cache: "no-cache" } : undefined, true);
+async function readPublicSnapshot<T>(
+  path: string,
+  refresh?: (time: number) => void,
+  revalidate = Boolean(refresh),
+  signal?: AbortSignal,
+): Promise<T> {
+  const { data, headers } = await requestJsonWithHeaders<T>(
+    path,
+    { ...(revalidate ? { cache: "no-cache" } : {}), signal },
+    true,
+  );
   if (refresh) {
     const seconds = Number(/max-age=(\d+)/.exec(headers.get("cache-control") ?? "")?.[1]);
     if (seconds > 0) refresh(Date.now() + (seconds + 1) * 1000);
@@ -177,8 +186,8 @@ export const api = {
   },
   collection: (id: string) => requestJson<CollectionSummary>(`/api/v1/collections/${encode(id)}`, {}, true),
   authorProfile: (id: string) => requestJson<AuthorProfileResponse>(`/api/v1/authors/${encode(id)}`, {}, true),
-  home: (reportFreshUntil?: (time: number) => void) =>
-    readPublicSnapshot<HomeResponse>("/api/v1/home", reportFreshUntil),
+  home: (reportFreshUntil?: (time: number) => void, revalidate?: boolean, signal?: AbortSignal) =>
+    readPublicSnapshot<HomeResponse>("/api/v1/home", reportFreshUntil, revalidate, signal),
   projectsByIds: async (ids: string[]): Promise<ProjectBatchResponse> => {
     const normalized = normalizeProjectBatchIds(ids);
     if (normalized.length === 0) return { items: [], missingIds: [] };

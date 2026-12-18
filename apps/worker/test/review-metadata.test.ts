@@ -102,7 +102,7 @@ describe("submission metadata diff", () => {
     await applySchema(bindings.DB);
   });
 
-  it("compares schema versions against the frozen published version", async () => {
+  it("compares schema versions and script order against the frozen published version", async () => {
     await bindings.DB.prepare(
       "INSERT INTO users (id, username, role) VALUES ('diff-user', 'diff-user', 'member')",
     ).run();
@@ -113,6 +113,24 @@ describe("submission metadata diff", () => {
       (id, project_id, version_no, title, project_type, schema_version, created_by) VALUES
       ('diff-old', 'diff-project', 1, 'project', '系统核心', '1.0', 'diff-user'),
       ('diff-new', 'diff-project', 2, 'project', '系统核心', '2.0', 'diff-user')`).run();
+    const scripts = {
+      "diff-old": ["gone", "a", "b", "steady", "edited"],
+      "diff-new": ["b", "a", "steady", "edited", "new"],
+    };
+    for (const [version, ids] of Object.entries(scripts)) {
+      const content = JSON.stringify(
+        ids.map((id) => ({
+          id,
+          scriptName: "same label",
+          replaceString: id === "edited" && version === "diff-new" ? "changed" : "original",
+        })),
+      );
+      await bindings.R2.put(version, content);
+      await bindings.DB.prepare(`INSERT INTO assets (id, project_id, version_id, kind, r2_key, sha256, bytes, mime)
+        VALUES (?, 'diff-project', ?, 'regex', ?, 'fixture', ?, 'application/json')`)
+        .bind(version, version, version, content.length)
+        .run();
+    }
     await bindings.DB.prepare(`INSERT INTO submissions
       (id, project_id, version_id, base_published_version_id, status, submitted_by)
       VALUES ('diff-submission', 'diff-project', 'diff-new', 'diff-old', 'pending', 'diff-user')`).run();
@@ -122,5 +140,15 @@ describe("submission metadata diff", () => {
     const diff = await getSubmissionDiff(bindings.DB, bindings.R2, "diff-submission");
     expect(diff?.metadata.before?.schema_version).toBe("1.0");
     expect(diff?.metadata.after.schema_version).toBe("2.0");
+    expect(diff?.regex).toMatchObject({
+      added: [{ entryKey: "id:new" }],
+      deleted: [{ entryKey: "id:gone" }],
+      modified: [{ entryKey: "id:edited", changedFields: ["replaceString"] }],
+      reordered: [
+        { entryKey: "id:b", beforeRank: 2, afterRank: 1 },
+        { entryKey: "id:a", beforeRank: 1, afterRank: 2 },
+      ],
+      unchanged: 1,
+    });
   });
 });
