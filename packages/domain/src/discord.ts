@@ -82,3 +82,37 @@ export function discordAvatarUrl(userId: string, avatar: string | null | undefin
   }
   return `https://cdn.discordapp.com/avatars/${userId}/${avatar}.png`;
 }
+
+export const DEFAULT_COMMUNITY_INVITE_URL = "https://discord.gg/KNy8yV5w44";
+
+const INVITE_CODE_PATTERN = /^[A-Za-z0-9-]{2,64}$/;
+
+export type DiscordInviteParse = { ok: true; value: string | null } | { ok: false; reason: string };
+
+export function parseDiscordInviteUrl(value: unknown): DiscordInviteParse {
+  const raw = String(value ?? "").trim();
+  if (!raw) return { ok: true, value: null };
+  if (raw.length > 200) return { ok: false, reason: "too-long" };
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return { ok: false, reason: "invalid-url" };
+  }
+  if (url.protocol !== "https:") return { ok: false, reason: "not-https" };
+  if (url.username || url.password) return { ok: false, reason: "credentials" };
+  const host = url.hostname.toLowerCase();
+  const parts = url.pathname.split("/").filter(Boolean);
+  if (host === "discord.gg" && parts.length === 1 && INVITE_CODE_PATTERN.test(parts[0]!)) {
+    return { ok: true, value: `https://discord.gg/${parts[0]}` };
+  }
+  if (
+    (host === "discord.com" || host === "www.discord.com") &&
+    parts.length === 2 &&
+    parts[0] === "invite" &&
+    INVITE_CODE_PATTERN.test(parts[1]!)
+  ) {
+    return { ok: true, value: `https://discord.gg/${parts[1]}` };
+  }
+  return { ok: false, reason: "not-discord-invite" };
+}
