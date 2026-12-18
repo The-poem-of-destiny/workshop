@@ -2,8 +2,7 @@ const DISCORD_HOSTS = ["discord.com", "www.discord.com"] as const;
 const DISCORD_SNOWFLAKE_PATTERN = /^\d{17,20}$/;
 
 export type DiscordThreadParse =
-  | { ok: true; value: string | null; guildId: string | null; threadId: string | null }
-  | { ok: false; reason: string };
+  { ok: true; value: string | null; guildId: string | null; threadId: string | null } | { ok: false; reason: string };
 
 /**
  * Shape-only parse for a project community thread URL. Guild admission is a

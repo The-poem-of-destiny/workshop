@@ -327,6 +327,9 @@ export function formatUserError(reason: unknown): string {
   if (discordText) return discordText;
   const exact = EXACT_ERROR_MESSAGES[cleaned];
   if (exact) return exact;
+  // The Tavern install preview warning contains user-chosen worldbook labels.
+  // A label can contain English words that would otherwise trigger generic error translation.
+  if (cleaned.startsWith("安装位置存在冲突或无法识别的记录：")) return cleaned;
   if (/failed to fetch|networkerror|load failed|network request failed/i.test(cleaned)) {
     return "网络连接失败，请检查网络后重试。";
   }

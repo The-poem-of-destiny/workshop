@@ -58,29 +58,19 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 }
 
 export function CardStatGroup({ counts, compact = false }: { counts: ProjectSummary["counts"]; compact?: boolean }) {
-  const iconClass = compact ? "size-2.5 shrink-0 opacity-80 @[180px]:size-3" : "card-stat-icon";
+  const iconClass = compact ? "compact-stat-icon" : "card-stat-icon";
   const items: Array<[string, number, ReactNode]> = [
     ["下载", counts.downloads, <Download key="d" className={iconClass} aria-hidden="true" />],
     ["点赞", counts.likes, <ThumbsUp key="l" className={iconClass} aria-hidden="true" />],
     ["订阅", counts.subscriptions, <Bookmark key="s" className={iconClass} aria-hidden="true" />],
   ];
   return (
-    <div
-      className={
-        compact
-          ? "flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-[var(--muted)] tabular-nums @[180px]:gap-x-2 @[180px]:text-[11px]"
-          : "card-stat-group"
-      }
-    >
+    <div className={compact ? "compact-stat-group" : "card-stat-group"}>
       {items.map(([label, n, icon]) => (
-        <span
-          key={label}
-          className={compact ? "inline-flex items-center gap-0.5 whitespace-nowrap" : undefined}
-          title={`${label} ${FULL_NUM_FMT.format(n)}`}
-        >
+        <span key={label} className={compact ? "compact-stat" : undefined} title={`${label} ${FULL_NUM_FMT.format(n)}`}>
           {icon}
           <span className="sr-only">{label}</span>
-          <strong className={compact ? "font-medium text-[#dedcd5]" : undefined}>{COMPACT_NUM_FMT.format(n)}</strong>
+          <strong className={compact ? "compact-stat-count" : undefined}>{COMPACT_NUM_FMT.format(n)}</strong>
         </span>
       ))}
     </div>
@@ -112,7 +102,7 @@ export function AuthorByline({
   return onAuthor ? (
     <button
       type="button"
-      className={compact ? "byline byline-button mx-0!" : "byline byline-button"}
+      className={compact ? "byline byline-button compact-author-byline" : "byline byline-button"}
       title={`查看 ${author.name} 的全部公开作品`}
       onClick={() => onAuthor(author)}
     >
@@ -152,8 +142,8 @@ export function CardInstallBadge({ installState, compact = false }: { installSta
           <Check aria-hidden="true" />
           {compact ? (
             <>
-              <span className="hidden @[200px]:inline">已安装 · 已改</span>
-              <span className="@[200px]:hidden">已改</span>
+              <span className="compact-badge-wide">已安装 · 已改</span>
+              <span className="compact-badge-narrow">已改</span>
             </>
           ) : (
             <span>已安装 · 已改</span>

@@ -1,14 +1,37 @@
 import type { AuthorProject, AuthorSubmission } from "../../../api";
 import { CHECK_STATUS_LABELS, formatDateTime, SUBMISSION_STATUS_LABELS } from "./status";
 
-function approvalDetail(entry: AuthorProject, publishedWorking: boolean, canAuthor: boolean) {
-  if (publishedWorking && entry.project.visibility === "public") {
-    return "这个版本已公开展示。" + (canAuthor ? "继续修改请新建版本。" : "加入社区服务器后可新建版本继续修改。");
-  }
+function approvalDetail(canAuthor: boolean) {
   return (
-    "这个版本尚未公开。" +
-    (canAuthor ? "公开展示后可继续新建版本更新。" : "加入社区服务器并公开展示后可新建版本继续修改。")
+    "这个版本已公开展示。" +
+    (canAuthor
+      ? "直接修改后点「保存草稿」或上传文件时会自动创建新版本草稿，不影响线上已发布内容。"
+      : "加入社区服务器后可继续修改并创建新版本。")
   );
+}
+
+function submissionBannerDetail(
+  submission: AuthorSubmission,
+  options: { hasDraft: boolean; underReview: boolean; canAuthor: boolean },
+): string {
+  const { hasDraft, underReview, canAuthor } = options;
+  if (submission.status === "rejected") {
+    const action = canAuthor
+      ? hasDraft
+        ? "请继续修改当前草稿并重新提交。"
+        : "直接修改后点「保存草稿」或重新上传文件时会自动创建新版本草稿。"
+      : "加入社区服务器并重新登录后，可新建版本重新提交。";
+    return `退回于 ${formatDateTime(submission.reviewedAt ?? submission.resolvedAt)}。${action}`;
+  }
+  if (underReview) return reviewDetail(submission, canAuthor);
+  if (submission.status === "approved") return approvalDetail(canAuthor);
+  if (submission.withdrawnAt) {
+    const action = canAuthor
+      ? "直接修改后点「保存草稿」或上传文件时会自动创建新版本草稿，不影响线上已发布内容。"
+      : "加入社区服务器后可新建版本继续修改。";
+    return `已于 ${formatDateTime(submission.withdrawnAt)} 撤回；${action}`;
+  }
+  return `最近提交：${SUBMISSION_STATUS_LABELS[submission.status]}。`;
 }
 
 function reviewDetail(submission: AuthorSubmission, canAuthor: boolean) {
@@ -88,9 +111,7 @@ export function ProjectStatusBanner({
     );
   }
   const hiddenPublished = Boolean(entry.project.publishedVersionId && entry.project.visibility !== "public");
-  const approvedPublishedWorking =
-    publishedWorking && submission?.status === "approved" && submission.versionId === entry.workingVersionId;
-  if (hiddenPublished && !approvedPublishedWorking) {
+  if (hiddenPublished) {
     return (
       <HiddenPublishedBanner
         canAuthor={canAuthor}
@@ -105,10 +126,10 @@ export function ProjectStatusBanner({
     return (
       <div className="workspace-banner is-info" role="status">
         <div>
-          <strong>当前版本已发布并冻结</strong>
+          <strong>当前版本已发布</strong>
           <p>
             {canAuthor
-              ? "继续修改请新建版本，线上已发布内容保持不变。"
+              ? "直接修改后点「保存草稿」或上传文件时会自动创建新版本草稿，不影响线上已发布内容。"
               : "当前版本已发布，加入社区服务器后可新建版本继续修改。"}
           </p>
         </div>
@@ -129,15 +150,11 @@ export function ProjectStatusBanner({
       : underReview
         ? reviewTitle
         : "当前版本已冻结";
-  const detail = rejected
-    ? `退回于 ${formatDateTime(submission.reviewedAt ?? submission.resolvedAt)}。${canAuthor ? "新建版本后可以重新上传文件并提交。" : "加入社区服务器并重新登录后，可新建版本重新提交。"}`
-    : underReview
-      ? reviewDetail(submission, canAuthor)
-      : submission.status === "approved"
-        ? approvalDetail(entry, publishedWorking, canAuthor)
-        : submission.withdrawnAt
-          ? `已于 ${formatDateTime(submission.withdrawnAt)} 撤回；${canAuthor ? "继续修改请新建版本。" : "加入社区服务器后可新建版本继续修改。"}`
-          : `最近提交：${SUBMISSION_STATUS_LABELS[submission.status]}。`;
+  const detail = submissionBannerDetail(submission, {
+    hasDraft,
+    underReview,
+    canAuthor,
+  });
   return (
     <div
       className={`workspace-banner${rejected ? " is-danger" : underReview ? " is-warning" : " is-info"}`}
@@ -157,11 +174,6 @@ export function ProjectStatusBanner({
         {underReview && onWithdrawOnly ? (
           <button type="button" onClick={onWithdrawOnly} disabled={busy}>
             仅撤回审核
-          </button>
-        ) : null}
-        {approved && publishedWorking && canAuthor && entry.project.visibility === "private" ? (
-          <button type="button" className="workspace-primary" onClick={onPublish} disabled={busy}>
-            {visibilityStale ? "刷新项目" : "公开展示"}
           </button>
         ) : null}
       </div>

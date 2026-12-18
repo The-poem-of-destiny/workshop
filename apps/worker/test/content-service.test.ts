@@ -150,21 +150,21 @@ describe("ContentService", () => {
       },
     ]);
     const project = await bindings.DB.prepare(
-      "SELECT published_version_id, published_at, published_updated_at FROM projects WHERE id = 'p1'",
+      "SELECT published_version_id, published_at, published_updated_at, visibility FROM projects WHERE id = 'p1'",
     ).first<{
       published_version_id: string | null;
       published_at: string | null;
       published_updated_at: string | null;
+      visibility: string;
     }>();
     expect(project?.published_version_id).toBe("r-p1");
+    expect(project?.visibility).toBe("public");
     expect(project?.published_at).toBe(submission?.auto_published_at);
     expect(project?.published_updated_at).toBe(submission?.auto_published_at);
 
     // A subsequent auto-published update must preserve initial published_at and only advance published_updated_at.
     const initialPublishedAt = "2026-03-30T03:45:07.000Z";
-    await bindings.DB.prepare(
-      "UPDATE projects SET visibility = 'public', published_at = ?, published_updated_at = ? WHERE id = 'p1'",
-    )
+    await bindings.DB.prepare("UPDATE projects SET published_at = ?, published_updated_at = ? WHERE id = 'p1'")
       .bind(initialPublishedAt, initialPublishedAt)
       .run();
     await bindings.DB.prepare(
@@ -185,13 +185,15 @@ describe("ContentService", () => {
     ).run();
     expect((await run("s2")).status).toBe(200);
     const updated = await bindings.DB.prepare(
-      "SELECT published_version_id, published_at, published_updated_at FROM projects WHERE id = 'p1'",
+      "SELECT published_version_id, published_at, published_updated_at, visibility FROM projects WHERE id = 'p1'",
     ).first<{
       published_version_id: string | null;
       published_at: string | null;
       published_updated_at: string | null;
+      visibility: string;
     }>();
     expect(updated?.published_version_id).toBe("r-p1-v2");
+    expect(updated?.visibility).toBe("public");
     expect(updated?.published_at).toBe(initialPublishedAt);
     expect(updated?.published_updated_at).not.toBe(initialPublishedAt);
   });

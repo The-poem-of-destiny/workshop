@@ -4,9 +4,7 @@ import { parseSiteContent } from "../lib/siteContent";
 import { canRefreshDiscoveryOnReturn, discoveryFreshUntil, needsFreshDiscovery } from "./discoveryReturnRefresh";
 
 export type HomeLoadState =
-  | { status: "loading" }
-  | { status: "ready"; data: HomeResponse }
-  | { status: "error"; error: unknown };
+  { status: "loading" } | { status: "ready"; data: HomeResponse } | { status: "error"; error: unknown };
 
 // A new callback represents a new publication snapshot read.
 export type PublicRefresh = ((time: number) => void) | undefined;

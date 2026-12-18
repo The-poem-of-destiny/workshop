@@ -14,3 +14,4 @@
 @import "./styles/panels.css";
 @import "./styles/responsive.css";
 @import "./styles/catalogue-list.css";
+@import "./features/projects/ProjectCardCompact.css";
