@@ -243,15 +243,21 @@ function fallbackByStatusOrCode(status: number, code: string | null): string {
   return "请求未完成，请稍后重试。";
 }
 
-export function formatClientUpdateTime(raw: unknown): string | null {
+function parseValidDate(raw: unknown): Date | null {
   if (typeof raw !== "string" || !raw.trim()) return null;
   const date = new Date(raw.trim());
-  if (Number.isNaN(date.getTime())) return null;
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function formatClientUpdateTime(raw: unknown, includeYear = false): string | null {
+  const date = parseValidDate(raw);
+  if (!date) return null;
+  const yearPrefix = includeYear ? `${date.getFullYear()}年` : "";
   const month = date.getMonth() + 1;
   const day = date.getDate();
   const hours = String(date.getHours()).padStart(2, "0");
   const minutes = String(date.getMinutes()).padStart(2, "0");
-  return `${month}月${day}日 ${hours}:${minutes}`;
+  return `${yearPrefix}${month}月${day}日 ${hours}:${minutes}`;
 }
 
 export function formatUnverifiedClientMessage(options?: {
@@ -259,11 +265,18 @@ export function formatUnverifiedClientMessage(options?: {
   clientBuiltAt?: unknown;
   includeBrowseHint?: boolean;
 }): string {
-  const publishedLabel = formatClientUpdateTime(options?.publishedAt);
-  const builtLabel = formatClientUpdateTime(options?.clientBuiltAt);
+  const publishedDate = parseValidDate(options?.publishedAt);
+  const builtDate = parseValidDate(options?.clientBuiltAt);
+  const includeYear = Boolean(publishedDate && builtDate && publishedDate.getFullYear() !== builtDate.getFullYear());
+  const publishedLabel = publishedDate ? formatClientUpdateTime(options?.publishedAt, includeYear) : null;
+  const builtLabel = builtDate ? formatClientUpdateTime(options?.clientBuiltAt, includeYear) : null;
   const suffix = options?.includeBrowseHint ? "仍可浏览和扫描。" : "";
-  if (publishedLabel && builtLabel && builtLabel !== publishedLabel) {
-    return `工坊脚本已于 ${publishedLabel} 更新（当前酒馆加载的是 ${builtLabel} 的旧版本）。请刷新酒馆页面或重启酒馆 App 后重开工坊；若刷新后仍提示，请确认未安装全局或第三方工坊脚本。${suffix}`;
+  if (publishedLabel && builtLabel && publishedDate && builtDate && builtLabel !== publishedLabel) {
+    const relation =
+      builtDate.getTime() < publishedDate.getTime()
+        ? `当前酒馆加载的是 ${builtLabel} 的旧版本`
+        : `当前酒馆加载的是 ${builtLabel} 构建的版本`;
+    return `工坊脚本已于 ${publishedLabel} 更新（${relation}）。请刷新酒馆页面或重启酒馆 App 后重开工坊；若刷新后仍提示，请确认未安装全局或第三方工坊脚本。${suffix}`;
   }
   if (publishedLabel) {
     return `工坊脚本已于 ${publishedLabel} 更新，当前酒馆内可能仍是旧缓存。请刷新酒馆页面或重启酒馆 App 后重开工坊；若刷新后仍提示，请确认未安装全局或第三方工坊脚本。${suffix}`;
