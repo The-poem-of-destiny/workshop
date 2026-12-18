@@ -528,6 +528,8 @@ export function App() {
               me={me}
               discoveryPoolById={discoveryPoolById}
               subscribedIds={subscriptions.subscribedIds}
+              subscriptionRead={subscriptions.readStatus}
+              reloadSubscriptions={subscriptions.loadSubscriptions}
               onSubscriptionChange={subscriptions.onSubscriptionChange}
               installationState={installationState}
               installing={installing || installTarget !== null}

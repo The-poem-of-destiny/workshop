@@ -118,6 +118,8 @@ export function WorkshopCatalogue({
   me,
   discoveryPoolById,
   subscribedIds,
+  subscriptionRead,
+  reloadSubscriptions,
   onSubscriptionChange,
   installationState,
   installing,
@@ -140,6 +142,8 @@ export function WorkshopCatalogue({
   me: MeResponse["user"] | null;
   discoveryPoolById: ReadonlyMap<string, DiscoveryPool>;
   subscribedIds: ReadonlySet<string>;
+  subscriptionRead: "loading" | "ready" | "failed";
+  reloadSubscriptions: () => Promise<ProjectSummary[]>;
   onSubscriptionChange: (projectId: string, subscribed: boolean, project?: ProjectSummary) => void;
   installationState: (project: ProjectSummary) => InstallState;
   installing: boolean;
@@ -258,6 +262,11 @@ export function WorkshopCatalogue({
         onLogin();
         return;
       }
+      if (subscriptionRead !== "ready") {
+        if (subscriptionRead === "failed")
+          void reloadSubscriptions().catch((reason) => setError(formatUserError(reason)));
+        return;
+      }
       if (subscribingIds.has(project.id)) return;
       const next = !subscribedIds.has(project.id);
       setSubscribingIds((previous) => {
@@ -285,7 +294,7 @@ export function WorkshopCatalogue({
           });
         });
     },
-    [me, onLogin, subscribingIds, subscribedIds, onSubscriptionChange, setError],
+    [me, onLogin, subscriptionRead, reloadSubscriptions, subscribingIds, subscribedIds, onSubscriptionChange, setError],
   );
 
   async function confirmHideProject(): Promise<void> {
@@ -497,7 +506,7 @@ export function WorkshopCatalogue({
                 key={project.id}
                 project={project}
                 layout={layout}
-                subscribed={subscribedIds.has(project.id)}
+                subscribed={me && subscriptionRead !== "ready" ? subscriptionRead : subscribedIds.has(project.id)}
                 subscribing={subscribingIds.has(project.id)}
                 installState={installationState(project)}
                 installing={installing}

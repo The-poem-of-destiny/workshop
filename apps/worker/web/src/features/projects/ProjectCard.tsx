@@ -195,7 +195,7 @@ function CardMoreMenu({
   project: ProjectSummary;
   installState: InstallState;
   installing: boolean;
-  subscribed: boolean;
+  subscribed: boolean | "loading" | "failed";
   subscribing: boolean;
   canEdit: boolean;
   canHide: boolean;
@@ -358,14 +358,20 @@ function CardMoreMenu({
         {onToggleSubscription ? (
           <button
             type="button"
-            disabled={subscribing}
+            disabled={subscribing || subscribed === "loading"}
             onClick={() => {
               const trigger = menuRef.current?.querySelector("summary") ?? null;
               closeMenu();
               onToggleSubscription(project, trigger);
             }}
           >
-            {subscribed ? "取消订阅" : "订阅"}
+            {subscribed === "loading"
+              ? "正在读取订阅状态…"
+              : subscribed === "failed"
+                ? "重试读取订阅状态"
+                : subscribed
+                  ? "取消订阅"
+                  : "订阅"}
           </button>
         ) : null}
         {project.discordThreadUrl ? (
@@ -443,7 +449,7 @@ export const ProjectCard = memo(function ProjectCard({
   project: ProjectSummary;
   layout?: "cards" | "list";
   installHint?: { message: string } | null;
-  subscribed?: boolean;
+  subscribed?: boolean | "loading" | "failed";
   subscribing?: boolean;
   installState?: InstallState;
   installing?: boolean;
@@ -585,7 +591,7 @@ export const ProjectCard = memo(function ProjectCard({
 
   return (
     <article
-      className={`card project-card--${layout}${subscribed ? " is-subscribed" : ""}`}
+      className={`card project-card--${layout}${subscribed === true ? " is-subscribed" : ""}`}
       data-type={project.projectType ?? undefined}
       onPointerEnter={enterSpotlight}
       onPointerMove={moveSpotlight}
@@ -640,7 +646,7 @@ export const ProjectCard = memo(function ProjectCard({
             )}
           </span>
         ) : null}
-        {subscribed ? (
+        {subscribed === true ? (
           <span className="card-subscribed-ribbon" title="已订阅">
             <svg viewBox="0 0 16 28" fill="none" aria-hidden="true">
               <path d="M0.5 0H15.5V26L8 20.5L0.5 26V0Z" fill="#d4ae6a" />
