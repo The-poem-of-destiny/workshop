@@ -754,48 +754,6 @@ html[data-watermark-mode="off"] .site-header::before {
   color: #12141a;
   font-weight: 600;
 }
-.toast {
-  position: fixed;
-  z-index: 120;
-  pointer-events: auto;
-  bottom: 24px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  width: max-content;
-  max-width: calc(100vw - 32px);
-  padding: 12px 16px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: var(--surface-raised);
-  box-shadow: 0 8px 28px #0006;
-  color: var(--text);
-  font-size: var(--fs-sm);
-}
-.toast button {
-  border: 0;
-  background: transparent;
-  color: inherit;
-}
-.toast svg {
-  width: 18px;
-  height: 18px;
-}
-.workshop-alert-layer > .toast {
-  position: static;
-  transform: none;
-  left: auto;
-  bottom: auto;
-  width: auto;
-  max-width: 100%;
-  min-width: 0;
-  margin: 0;
-  justify-self: center;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(12px);
-}
 
 /* SillyTavern connection states. `.connected` sits above; add the remaining three. */
 .tavern-status.connecting {
