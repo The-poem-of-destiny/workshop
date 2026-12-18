@@ -21,18 +21,18 @@ import type { useSiteChangelogUnread } from "../features/policy/siteChangelogUnr
 import type { useWorkshopSession } from "./useWorkshopSession";
 
 const PolicyGateDialogContent = lazy(() =>
-  import("../features/policy/PolicyGateDialog").then((module) => ({ default: module.PolicyGateDialogContent })),
+  import("./WorkshopDeferredDialogs").then((module) => ({ default: module.PolicyGateDialogContent })),
 );
 const WorkshopFaqDialogContent = lazy(() =>
-  import("../features/policy/WorkshopFaqDialog").then((module) => ({ default: module.WorkshopFaqDialogContent })),
+  import("./WorkshopDeferredDialogs").then((module) => ({ default: module.WorkshopFaqDialogContent })),
 );
 const WorkshopMigrationGuideDialogContent = lazy(() =>
-  import("../features/policy/WorkshopMigrationGuideDialog").then((module) => ({
+  import("./WorkshopDeferredDialogs").then((module) => ({
     default: module.WorkshopMigrationGuideDialogContent,
   })),
 );
 const InstallDialogContent = lazy(() =>
-  import("../features/installed/InstallDialog").then((module) => ({ default: module.InstallDialogContent })),
+  import("./WorkshopDeferredDialogs").then((module) => ({ default: module.InstallDialogContent })),
 );
 
 const EMPTY_POLICY_DRAFT: PolicyQuizDraft = {

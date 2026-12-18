@@ -73,7 +73,7 @@ export function WorkshopMigrationGuideDialogContent({
               </p>
               <p>
                 原有赞、有效订阅与旧评分已随账号迁移；
-                <strong>旧评分已直接并入对应作品当前版本的「我的体验笔记」</strong>
+                <strong>旧评分已直接并入对应作品当前版本的「我的评分」</strong>
                 ，进详情页可查看、修改或删除。
               </p>
             </div>
@@ -103,20 +103,45 @@ export function WorkshopMigrationGuideDialogContent({
           </details>
 
           <details className="faq-item">
-            <summary>3. 先分清「我的订阅」与「已安装」，扫描后再更新</summary>
+            <summary>3. 订阅、扫描、安装与更新行为变化</summary>
             <div className="faq-answer">
               <p>
-                「我的订阅」是云端收藏，「已安装」是本地扫描结果；订阅变化不会删除酒馆里的模组。打开常用角色卡 →
-                「已安装」→ 在「扫描范围设置」勾选装过模组的世界书 →「开始扫描」。
+                「我的订阅」是云端收藏，「已安装」是本地扫描结果；订阅变化不会删除酒馆里的模组。扫描改为手动触发，默认只扫当前角色卡绑定世界书（
+                <strong>不再默认扫全局世界书</strong>）；装在其他世界书的模组可在「已安装 →
+                扫描范围设置」勾选后再点「开始扫描」。
               </p>
               <p>
-                换站后即使作者未改内容也可能提示可更新：先看「更新预览」再确认，手改过条目请先备份；无需为换站专门点「一键转换旧格式」或「迁移世界书位置」。
+                <strong>安装与更新边界：</strong>原版条目冲突<strong>不再在安装时自动禁用</strong>
+                （详情页仅作提示，需自行调整）；更新会<strong>整体替换该模组条目</strong>
+                （不再保留单条目本地开关或手改），且无自动回滚。
+              </p>
+              <p>
+                旧格式版本识别已修复，无需为换站专门点「一键转换旧格式」或「迁移世界书位置」；若「已安装」页提示旧格式迁移或发现更新，请先看「更新预览」再确认，手改过条目务必先备份。需要离线互转新旧格式
+                JSON 时，可使用侧栏免登录的「官方工具」。
               </p>
             </div>
           </details>
 
           <details className="faq-item">
-            <summary>4. 等 v4.4 发布后需要重装吗？</summary>
+            <summary>4. 首页「发现」、版本推荐与「我的评分」</summary>
+            <div className="faq-answer">
+              <p>
+                <strong>首页「发现」取代旧版每日抽卡与随机发现：</strong>
+                按「编辑推荐、口碑佳作、近期热门、新鲜上架、小众发掘」5 类分池、按时段轮换并做曝光均衡。
+              </p>
+              <p>
+                <strong>公开「版本推荐」：</strong>
+                详情页可对当前版本写公开推荐（需先订阅，发新版后不自动继承；填了推荐语才会参与发现流加权并在首页轮播展示）。
+              </p>
+              <p>
+                <strong>私密「我的评分」：</strong>
+                承接了旧站评分，仍为仅自己可见、不参与排序，但改为按版本独立保存且支持删除。
+              </p>
+            </div>
+          </details>
+
+          <details className="faq-item">
+            <summary>5. 等 v4.4 发布后需要重装吗？</summary>
             <div className="faq-answer">
               <p>
                 不需要。v4.4
@@ -136,15 +161,21 @@ export function WorkshopMigrationGuideDialogContent({
           </div>
 
           <details className="faq-item" open>
-            <summary>1. 核对已迁移作品与新版状态</summary>
+            <summary>1. 核对已迁移作品、审核与新版状态</summary>
             <div className="faq-answer">
               <p>
                 用原 Discord 账号登录（投稿需已加入<strong>鸽子窝</strong>
                 ）。在「我的项目」切到「全部」并清空搜索核对作品，勿新建同名项目；工作稿与公开页无误即可，无需重投。
               </p>
               <p>
-                状态区分：<strong>草稿</strong>（从未公开）、<strong>仅自己可见</strong>（已公开但手动隐藏）、
-                <strong>归档</strong>（不再维护，退出发现流并锁定新版本）。
+                <strong>自动发布与人工审核：</strong>
+                旧版全部人工审核；新版提交后通过自动检查即直接发布，仅命中拦截项时转人工（审核结果可在「我的项目」随时查看）。
+              </p>
+              <p>
+                <strong>状态与锁定边界：</strong>
+                <strong>草稿</strong>（从未公开）、<strong>仅自己可见</strong>（已公开但手动隐藏）、
+                <strong>归档</strong>（不再维护并退出发现流）。注意：把已发布作品设为<strong>「仅自己可见」</strong>
+                同样会锁定编辑与新版本提交（不只是「归档」）。
               </p>
             </div>
           </details>
@@ -190,7 +221,7 @@ export function WorkshopMigrationGuideDialogContent({
                 EJS；纯正则、静态文本和只读变量都不需要写入声明。
               </p>
               <p>
-                选好文件后，可先点「从当前文件自动提取并合并」，再手动补漏。未声明的写入或无法确定变量名的动态写入会转人工审核。
+                选好文件后，可先点「从当前文件自动提取并合并」，再手动补漏。未声明的写入会转人工审核；无法确定变量名的动态写入仅作提示，不会阻断自动发布。
               </p>
               <p>
                 <strong>Token 占用标注（选填）：</strong>旧作品可能没有估算。系统只估算世界书静态文本，不执行

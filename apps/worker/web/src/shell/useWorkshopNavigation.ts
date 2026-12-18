@@ -1,15 +1,7 @@
 import { type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 
 export type WorkshopView =
-  | "browse"
-  | "collections"
-  | "projects"
-  | "create"
-  | "subs"
-  | "admin"
-  | "tools"
-  | "toolbox"
-  | "installed";
+  "browse" | "collections" | "projects" | "create" | "subs" | "admin" | "tools" | "toolbox" | "installed";
 
 const AUTH_ONLY_VIEWS = new Set<WorkshopView>(["projects", "create", "subs", "admin", "tools"]);
 

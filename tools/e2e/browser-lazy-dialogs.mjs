@@ -1,7 +1,7 @@
 import { assert, tokens } from "./harness.mjs";
 
-const LAZY_DIALOG_CHUNK_PATTERN =
-  /\/assets\/(?:PolicyGateDialog|WorkshopFaqDialog|WorkshopMigrationGuideDialog|InstallDialog)-[^/]+\.js/;
+const LAZY_DIALOG_CHUNK_PATTERN = /\/assets\/WorkshopDeferredDialogs-[^/]+\.js$/;
+const LAZY_DIALOG_CHUNK = "**/assets/WorkshopDeferredDialogs-*.js";
 const CHUNK_REQUEST_TIMEOUT = 10_000;
 
 export async function checkLazyDialogSplitting({ base, browser, observePage, check }) {
@@ -14,8 +14,6 @@ export async function checkLazyDialogSplitting({ base, browser, observePage, che
       if (pathname.startsWith("/assets/") && pathname.endsWith(".js")) requestedJs.push(pathname);
     });
     const guideRelease = Promise.withResolvers();
-    const faqRelease = Promise.withResolvers();
-    const policyRelease = Promise.withResolvers();
 
     try {
       await page.goto(`${base}/`, { waitUntil: "networkidle" });
@@ -26,7 +24,7 @@ export async function checkLazyDialogSplitting({ base, browser, observePage, che
       );
 
       await page.route(
-        "**/assets/WorkshopMigrationGuideDialog-*.js",
+        LAZY_DIALOG_CHUNK,
         async (route) => {
           await guideRelease.promise;
           await route.continue();
@@ -35,7 +33,7 @@ export async function checkLazyDialogSplitting({ base, browser, observePage, che
       );
 
       const guideButton = page.getByRole("button", { name: "换站与 v4.3 兼容过渡指南", exact: true });
-      const guideRequest = page.waitForRequest("**/assets/WorkshopMigrationGuideDialog-*.js", {
+      const guideRequest = page.waitForRequest(LAZY_DIALOG_CHUNK, {
         timeout: CHUNK_REQUEST_TIMEOUT,
       });
       await guideButton.click();
@@ -54,21 +52,8 @@ export async function checkLazyDialogSplitting({ base, browser, observePage, che
       await guideDialog.waitFor({ state: "hidden" });
       await guideButton.and(page.locator(":focus")).waitFor();
 
-      await page.route(
-        "**/assets/WorkshopFaqDialog-*.js",
-        async (route) => {
-          await faqRelease.promise;
-          await route.continue();
-        },
-        { times: 1 },
-      );
-
       const helpButton = page.getByRole("button", { name: /常见问题/ });
-      const faqRequest = page.waitForRequest("**/assets/WorkshopFaqDialog-*.js", { timeout: CHUNK_REQUEST_TIMEOUT });
       await helpButton.click();
-      await faqRequest;
-      await loadingDialog.waitFor({ state: "visible" });
-      faqRelease.resolve();
       const faqDialog = page.getByRole("dialog", { name: "帮助与更新日志", exact: true });
       await faqDialog.waitFor({ state: "visible" });
       await faqDialog.getByRole("tab", { name: "常见问题", exact: true }).and(page.locator(":focus")).waitFor();
@@ -76,30 +61,8 @@ export async function checkLazyDialogSplitting({ base, browser, observePage, che
       const lastQuestion = faqDialog.locator("details").last();
       if (!(await lastQuestion.evaluate((node) => node.open))) await lastQuestion.locator("summary").click();
 
-      await page.route(
-        "**/assets/PolicyGateDialog-*.js",
-        async (route) => {
-          await policyRelease.promise;
-          await route.continue();
-        },
-        { times: 1 },
-      );
-
       const policyLink = faqDialog.getByRole("button", { name: /政策.*全文/ });
-      const policyRequest = page.waitForRequest("**/assets/PolicyGateDialog-*.js", { timeout: CHUNK_REQUEST_TIMEOUT });
       await policyLink.click();
-      await policyRequest;
-      await loadingDialog.waitFor({ state: "visible" });
-      await page.keyboard.press("Escape");
-      await loadingDialog.waitFor({ state: "hidden" });
-      await policyLink.and(page.locator(":focus")).waitFor();
-      assert(
-        await lastQuestion.evaluate((node) => node.open),
-        "cancelling slow policy load with Escape preserves expanded FAQ state",
-      );
-
-      policyRelease.resolve();
-      await policyLink.press("Enter");
       const policyDialog = page.getByRole("dialog", { name: "创意工坊使用政策与须知", exact: true });
       await policyDialog.waitFor({ state: "visible" });
       await page.keyboard.press("Escape");
@@ -114,16 +77,12 @@ export async function checkLazyDialogSplitting({ base, browser, observePage, che
       await faqDialog.waitFor({ state: "hidden" });
       await helpButton.and(page.locator(":focus")).waitFor();
 
-      for (const prefix of ["WorkshopMigrationGuideDialog-", "WorkshopFaqDialog-", "PolicyGateDialog-"]) {
-        assert(
-          requestedJs.some((path) => path.includes(prefix)),
-          `expected on-demand request for ${prefix} chunk`,
-        );
-      }
+      assert(
+        requestedJs.filter((path) => LAZY_DIALOG_CHUNK_PATTERN.test(path)).length === 1,
+        "migration, FAQ and policy share one on-demand request",
+      );
     } finally {
       guideRelease.resolve();
-      faqRelease.resolve();
-      policyRelease.resolve();
       await page.close();
     }
   });
@@ -136,11 +95,10 @@ export async function checkLazyDialogSplitting({ base, browser, observePage, che
       const page = await context.newPage();
       await observePage(page);
       const policyRelease = Promise.withResolvers();
-      const guideRelease = Promise.withResolvers();
 
       try {
         await page.route(
-          "**/assets/PolicyGateDialog-*.js",
+          LAZY_DIALOG_CHUNK,
           async (route) => {
             await policyRelease.promise;
             await route.continue();
@@ -148,7 +106,7 @@ export async function checkLazyDialogSplitting({ base, browser, observePage, che
           { times: 1 },
         );
 
-        const policyRequest = page.waitForRequest("**/assets/PolicyGateDialog-*.js", {
+        const policyRequest = page.waitForRequest(LAZY_DIALOG_CHUNK, {
           timeout: CHUNK_REQUEST_TIMEOUT,
         });
         await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
@@ -177,27 +135,12 @@ export async function checkLazyDialogSplitting({ base, browser, observePage, che
         await page.keyboard.press("Escape");
         await policyDialog.waitFor({ state: "hidden" });
 
-        await page.route(
-          "**/assets/WorkshopMigrationGuideDialog-*.js",
-          async (route) => {
-            await guideRelease.promise;
-            await route.continue();
-          },
-          { times: 1 },
-        );
-        const guideRequest = page.waitForRequest("**/assets/WorkshopMigrationGuideDialog-*.js", {
-          timeout: CHUNK_REQUEST_TIMEOUT,
-        });
         await page.getByRole("button", { name: "换站与 v4.3 兼容过渡指南", exact: true }).click();
-        await guideRequest;
-        await loadingDialog.waitFor({ state: "visible" });
-        guideRelease.resolve();
         const guideDialog = page.getByRole("dialog", { name: "换站与 v4.3 兼容过渡指南", exact: true });
         await guideDialog.waitFor({ state: "visible" });
         await guideDialog.getByRole("tab", { name: "玩家指南", exact: true }).and(page.locator(":focus")).waitFor();
       } finally {
         policyRelease.resolve();
-        guideRelease.resolve();
         await context.close();
       }
     },
@@ -212,7 +155,7 @@ export async function checkLazyDialogSplitting({ base, browser, observePage, che
     try {
       await page.goto(`${base}/`, { waitUntil: "networkidle" });
       await page.locator(".card").first().waitFor({ state: "visible", timeout: 10_000 });
-      await page.route("**/assets/WorkshopFaqDialog-*.js", (route) => route.abort("failed"));
+      await page.route(LAZY_DIALOG_CHUNK, (route) => route.abort("failed"));
 
       const helpButton = page.getByRole("button", { name: /常见问题/ });
       await helpButton.click();

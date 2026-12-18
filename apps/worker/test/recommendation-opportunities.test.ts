@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { beforeAll, beforeEach, expect, it } from "vitest";
 import type { DataEnv } from "../src/data/storage-guard";
+import { buildRecommendationBatch, readRecommendationBatch } from "../src/storage/recommendation-batches";
 import { loadEstimatedOpportunities } from "../src/storage/recommendation-opportunities";
 import { applySchema } from "./support/schema";
 
@@ -88,6 +89,64 @@ it("returns unknown rather than treating missing eligibility evidence as zero", 
   await activate("first", base, false);
   const totals = await loadEstimatedOpportunities(db, ["p"], { start: base, end: base + hour });
   expect(totals.get("p")).toBeNull();
+});
+
+it("records zero for a scored version that is superseded before activation", async () => {
+  await db.batch([
+    db
+      .prepare("INSERT INTO projects(id,author_id,visibility,published_at) VALUES('other','author','public',?)")
+      .bind(iso(base)),
+    db
+      .prepare(`INSERT INTO project_versions(id,project_id,version_no,title,project_type,created_by,created_at)
+      VALUES('other-v','other',1,'Other','角色','author',?),('v2','p',2,'New version','角色','author',?)`)
+      .bind(iso(base), iso(base)),
+    db.prepare("UPDATE projects SET published_version_id='other-v' WHERE id='other'"),
+  ]);
+  const at = Date.now();
+  const slot = { start: at + hour, end: at + 2 * hour };
+  let finishing = false;
+  let scoredSnapshot: string | undefined;
+  const racingDb: D1Database = {
+    ...db,
+    // Change the published version only after the result has been built and bound.
+    prepare(query: string) {
+      const prepared = db.prepare(query);
+      if (!query.startsWith("UPDATE recommendation_batches SET status='complete'")) return prepared;
+      finishing = true;
+      return new Proxy(prepared, {
+        get(target, field) {
+          if (field === "bind")
+            return (snapshot: string, batchId: string) => {
+              scoredSnapshot = snapshot;
+              return target.bind(snapshot, batchId);
+            };
+          return Reflect.get(target, field);
+        },
+      });
+    },
+    async batch<T>(statements: D1PreparedStatement[]) {
+      if (finishing) await db.prepare("UPDATE projects SET published_version_id='v2' WHERE id='p'").run();
+      return db.batch<T>(statements);
+    },
+    exec: db.exec.bind(db),
+    dump: db.dump.bind(db),
+    withSession: db.withSession.bind(db),
+  };
+  await buildRecommendationBatch(racingDb, at, undefined, slot, {
+    start: iso(base),
+    end: iso(base + hour),
+    hourlyMean: Array(24).fill(100),
+  });
+  expect(JSON.parse(scoredSnapshot ?? "{}").items).toEqual(
+    expect.arrayContaining([expect.objectContaining({ project_id: "p", project_version_id: "v" })]),
+  );
+  const batch = await readRecommendationBatch(db, slot.start);
+  expect(batch?.items.map((item) => [item.project_id, item.rank])).toEqual([["other", 1]]);
+  const totals = await loadEstimatedOpportunities(db, ["p", "other"], slot);
+  expect([...totals]).toEqual([
+    ["p", 0],
+    ["other", 100],
+  ]);
 });
 
 it("ends opportunity when a project is unpublished", async () => {

@@ -325,6 +325,7 @@ function approvalStatement(db: D1Database, target: SubmissionTargetRow, submissi
     .prepare(`
         UPDATE projects
         SET published_version_id = ?, published_at = COALESCE(published_at, ?), published_updated_at = ?, published_cover_asset_id = NULL,
+            visibility = CASE WHEN published_version_id IS NULL THEN 'public' ELSE visibility END,
             row_version = row_version + 1, updated_at = ?
         FROM submissions s
         JOIN project_versions r ON r.id = s.version_id

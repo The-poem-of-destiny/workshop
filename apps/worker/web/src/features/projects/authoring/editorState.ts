@@ -29,7 +29,36 @@ function fieldsChanged(form: ProjectForm, saved: ProjectForm, keys: ReadonlyArra
   return keys.some((key) => JSON.stringify(form[key]) !== JSON.stringify(saved[key]));
 }
 
-export function collectDirtyTabs(input: {
+export function resolveEditorDirtyState(input: {
+  form: ProjectForm;
+  saved: ProjectForm;
+  metadataDirty: boolean;
+  parsingAssets: number;
+  coverChecking: boolean;
+  coverPending: boolean;
+  galleryPending: boolean;
+  pendingFileLabels: readonly string[];
+  membershipDirty: boolean;
+}): { dirty: boolean; dirtyTabs: ReadonlySet<EditorTabId> } {
+  const dirty =
+    input.metadataDirty ||
+    input.parsingAssets > 0 ||
+    input.coverChecking ||
+    input.coverPending ||
+    input.galleryPending ||
+    input.pendingFileLabels.length > 0;
+  const dirtyTabs = collectDirtyTabs({
+    form: input.form,
+    saved: input.saved,
+    coverPending: input.coverPending,
+    galleryPending: input.galleryPending,
+    filesPending: input.pendingFileLabels.length > 0,
+    membershipDirty: input.membershipDirty,
+  });
+  return { dirty, dirtyTabs };
+}
+
+function collectDirtyTabs(input: {
   form: ProjectForm;
   saved: ProjectForm;
   coverPending: boolean;
@@ -102,6 +131,7 @@ export function resolveEditorStatus(input: {
   recovering?: boolean;
   readOnly: boolean;
   archived: boolean;
+  lazyForkEligible?: boolean;
   metadataError?: string | null;
   metadataInvalid: boolean;
   dirtyCount: number;
@@ -112,7 +142,7 @@ export function resolveEditorStatus(input: {
   if (input.metadataError) return { tone: "bg-[var(--danger)]", text: input.metadataError };
   if (input.metadataInvalid) return { tone: "bg-[var(--danger)]", text: "有待修正项" };
   if (input.dirtyCount > 0) return { tone: "bg-[var(--warning)]", text: `草稿未保存（${input.dirtyCount} 处）` };
-  return { tone: "bg-[#79c985]", text: "草稿已保存" };
+  return { tone: "bg-[#79c985]", text: input.lazyForkEligible ? "可直接修改" : "草稿已保存" };
 }
 
 export function resolvePublicStatusLabel(project: AuthorProject["project"]): string {

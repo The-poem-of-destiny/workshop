@@ -172,8 +172,7 @@ function parseProjectJson(text: string): unknown {
 }
 
 export type ProjectContentValidation =
-  | { valid: true; entryCount: number }
-  | { valid: false; entryCount: 0; error: string };
+  { valid: true; entryCount: number } | { valid: false; entryCount: 0; error: string };
 
 function getWorldbookImportValues(raw: unknown): unknown[] | null {
   const record = asRecord(raw);

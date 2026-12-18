@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import { ArrowLeft, Eye } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
+import type { Recovery } from "./draftWrite";
 
 export type EditorTabId = "profile" | "release" | "visuals" | "advanced" | "manage";
 
@@ -95,6 +96,7 @@ export function EditorTopBar({
   dirtyTabs,
   canAuthor,
   readOnly,
+  lazyForkEligible = false,
   workingVersionId,
   anyBusy,
   saveDisabled,
@@ -122,6 +124,7 @@ export function EditorTopBar({
   dirtyTabs: ReadonlySet<EditorTabId>;
   canAuthor: boolean;
   readOnly: boolean;
+  lazyForkEligible?: boolean;
   workingVersionId: string | null;
   anyBusy: boolean;
   saveDisabled: boolean;
@@ -188,8 +191,17 @@ export function EditorTopBar({
               ) : null}
             </div>
             <p className="m-0 mt-0.5 hidden text-xs text-[var(--muted)] sm:block">
-              送审前的草稿修改不会影响已公开版本 · 当前草稿{" "}
-              <span className="font-mono text-xs text-[var(--text)]">{draftVersionLabel}</span>
+              {lazyForkEligible ? (
+                <>
+                  保存草稿或上传文件时自动创建新版本草稿，不影响已公开版本 · 当前版本{" "}
+                  <span className="font-mono text-xs text-[var(--text)]">{draftVersionLabel}</span>
+                </>
+              ) : (
+                <>
+                  送审前的草稿修改不会影响已公开版本 · 当前草稿{" "}
+                  <span className="font-mono text-xs text-[var(--text)]">{draftVersionLabel}</span>
+                </>
+              )}
             </p>
           </div>
         </div>
@@ -436,5 +448,46 @@ export function EditorSidebar({
         </p>
       </div>
     </aside>
+  );
+}
+
+export function RecoveryFooter({
+  recovery,
+  writing,
+  retryAllowed,
+}: {
+  recovery: Recovery;
+  writing: boolean;
+  retryAllowed: boolean;
+}) {
+  return (
+    <footer className="sticky bottom-0 z-20 -mx-[var(--workshop-main-px)] border-t border-[var(--warning)]/40 bg-[#14171e]/95 backdrop-blur-[10px]">
+      <div className="mx-auto flex w-full max-w-[calc(1220px+2*var(--workshop-main-px))] flex-wrap items-center justify-between gap-3 px-[var(--workshop-main-px)] py-3">
+        <div role="status" className="flex min-w-0 items-center gap-2.5 text-[13px] text-[var(--warning)]">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--warning)]" aria-hidden="true" />
+          <span>{writing ? "正在处理…" : recovery.message}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            className={EDITOR_PRIMARY_BTN_CLASS}
+            type="button"
+            onClick={() => void recovery.verify()}
+            disabled={writing}
+          >
+            {recovery.submit ? "核对送审结果" : "核对上传结果"}
+          </button>
+          {recovery.retry && retryAllowed ? (
+            <button
+              type="button"
+              onClick={() => void recovery.retry?.()}
+              disabled={writing}
+              className="inline-flex h-9 items-center rounded-[7px] border border-white/[0.16] bg-[var(--surface-raised)] px-3.5 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-white/[0.26] hover:bg-[#2a303f] disabled:opacity-50"
+            >
+              {recovery.submit ? "重试送审" : "重试上传"}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </footer>
   );
 }

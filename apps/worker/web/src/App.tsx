@@ -4,6 +4,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import { ApiError, formatApiErrorMessage, formatUserError, type HomeResponse, type ProjectSummary } from "./api";
 import { IntroSplash } from "./components/IntroSplash";
 import { TurnstileDialog } from "./components/TurnstileDialog";
+import { ToastViewport, useToastQueue } from "./components/ui/toast";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
 import { type HostContext, useHostConnection } from "./features/installed/useHostConnection";
@@ -11,6 +12,7 @@ import { useInstalledProjects } from "./features/installed/useInstalledProjects"
 import { BannedAccountView } from "./features/policy/BannedAccountView";
 import type { DiscordPromptTarget } from "./features/policy/DiscordLinkPrompt";
 import { useSiteChangelogUnread } from "./features/policy/siteChangelogUnread";
+import { useAuthorReviewNotifications } from "./features/projects/authorReviewNotifications";
 import { Discovery } from "./features/projects/Discovery";
 import { hasEditorialPlacement } from "./features/projects/discoveryPresentation";
 import type { DiscoveryPool } from "./features/projects/ProjectCard";
@@ -208,8 +210,61 @@ function useHomeErrorSync(home: HomeLoadState, setError: (message: string | null
   }, [home, setError]);
 }
 
-export function App() {
+function useAppFeedback() {
+  const [errorState, setErrorState] = useState<{ message: string; detail: string | null } | null>(null);
+  const setError = useCallback((message: string | null, detail: string | null = null) => {
+    setErrorState(message ? { message, detail } : null);
+  }, []);
+  const { toasts, pushToast, dismissToast, dismissToastByKey, clearToasts } = useToastQueue();
+  const setNotice = useCallback(
+    (message: string | null) => {
+      if (message === null) {
+        clearToasts();
+        return;
+      }
+      pushToast({ message, tone: "info" });
+    },
+    [clearToasts, pushToast],
+  );
+  return {
+    error: errorState?.message ?? null,
+    errorDetail: errorState?.detail ?? null,
+    setError,
+    toasts,
+    pushToast,
+    dismissToast,
+    dismissToastByKey,
+    setNotice,
+  };
+}
+
+function useSelectedProjectDetail(discordPrompt: DiscordPromptTarget | null) {
   const [selected, setSelected] = useState<ProjectSummary | null>(null);
+  const savedScrollYRef = useRef<number | null>(null);
+  const clearSavedScroll = useCallback(() => {
+    savedScrollYRef.current = null;
+  }, []);
+  const openProjectDetail = useCallback((project: ProjectSummary | null) => {
+    if (project) savedScrollYRef.current = window.scrollY;
+    setSelected(project);
+  }, []);
+  const closeProjectDetail = useCallback(() => {
+    if (discordPrompt) return;
+    setSelected(null);
+    const savedY = savedScrollYRef.current;
+    savedScrollYRef.current = null;
+    if (savedY !== null) {
+      requestAnimationFrame(() => {
+        if (Math.abs(window.scrollY - savedY) > 2) {
+          window.scrollTo({ top: savedY, behavior: "instant" as ScrollBehavior });
+        }
+      });
+    }
+  }, [discordPrompt]);
+  return { selected, setSelected, clearSavedScroll, openProjectDetail, closeProjectDetail };
+}
+
+export function App() {
   const [initialProjectSelection, setInitialProjectSelection] = useState<{
     id: string;
     tab: "profile" | "release";
@@ -218,14 +273,10 @@ export function App() {
   const changelog = useSiteChangelogUnread();
   const [discordPrompt, setDiscordPrompt] = useState<DiscordPromptTarget | null>(null);
   const detailOpener = useRef<HTMLElement | null>(null);
-  const savedScrollYRef = useRef<number | null>(null);
-  const [errorState, setErrorState] = useState<{ message: string; detail: string | null } | null>(null);
-  const setError = useCallback((message: string | null, detail: string | null = null) => {
-    setErrorState(message ? { message, detail } : null);
-  }, []);
-  const error = errorState?.message ?? null;
-  const errorDetail = errorState?.detail ?? null;
-  const [notice, setNotice] = useState<string | null>(null);
+  const { selected, setSelected, clearSavedScroll, openProjectDetail, closeProjectDetail } =
+    useSelectedProjectDetail(discordPrompt);
+  const { error, errorDetail, setError, toasts, pushToast, dismissToast, dismissToastByKey, setNotice } =
+    useAppFeedback();
   const params = new URLSearchParams(location.search);
   const embedded = params.get("embed") === "1";
   const shellClass = embedded
@@ -302,16 +353,32 @@ export function App() {
     instanceOperation,
     completeInstall,
     prepareInstallInspection,
-  } = useHostConnection({ embedded, me, login, setError, setNotice, hasUnsavedChanges: nav.hasUnsavedChanges });
+  } = useHostConnection({
+    embedded,
+    me,
+    login,
+    setError,
+    pushToast,
+    dismissToastByKey,
+    hasUnsavedChanges: nav.hasUnsavedChanges,
+  });
   const canHostOpenExternalUrl = bindHostBridge(bridge, context, hostOrigin);
   const { installedUpdateCount, installedItems, installedLoading, installedPending, reloadInstalledProjects } =
     useInstalledProjects(context, view === "installed");
   const [avatarFailed, setAvatarFailed] = useAvatarFailure(me?.avatarUrl);
-  useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), 4500);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
+  const handleOpenAuthorProject = useCallback(
+    (projectId: string) => {
+      if (!setView("projects")) return;
+      setSelected(null);
+      setInitialProjectSelection({ id: projectId, tab: "release" });
+    },
+    [setSelected, setView],
+  );
+  const { syncAuthorProjects } = useAuthorReviewNotifications({
+    me,
+    pushToast,
+    onOpenProject: handleOpenAuthorProject,
+  });
   const published = usePublishedDetail(isBanned ? undefined : selected?.id);
   const interactions = useProjectInteractions(
     me ? published.detail?.id : undefined,
@@ -332,7 +399,7 @@ export function App() {
   const { discoveryPoolById, discoveryNow } = useDiscoveryPoolById(discoverySnapshot.discovery);
   const inspectInstall = () => {
     if (!setView("installed")) return;
-    savedScrollYRef.current = null;
+    clearSavedScroll();
     setSelected(null);
     setInstallTarget(null);
     prepareInstallInspection();
@@ -344,28 +411,9 @@ export function App() {
     },
     [setView],
   );
-  const actionDialogOpen =
-    selected || policyDialogOpen || discordPrompt || helpDialog || installTarget || instanceChoice;
 
   const installedAvailable = embedded || Boolean(context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
-  const openProjectDetail = useCallback((project: ProjectSummary | null) => {
-    if (project) savedScrollYRef.current = window.scrollY;
-    setSelected(project);
-  }, []);
-  const closeProjectDetail = useCallback(() => {
-    if (discordPrompt) return;
-    setSelected(null);
-    const savedY = savedScrollYRef.current;
-    savedScrollYRef.current = null;
-    if (savedY !== null) {
-      requestAnimationFrame(() => {
-        if (Math.abs(window.scrollY - savedY) > 2) {
-          window.scrollTo({ top: savedY, behavior: "instant" as ScrollBehavior });
-        }
-      });
-    }
-  }, [discordPrompt]);
   const { openCatalogueDetail, leaveCatalogueDetail } = useCatalogueDetailHistory({
     standalone: !embedded && window.top === window,
     guardDirectClose: view === "subs" && selected !== null,
@@ -377,7 +425,7 @@ export function App() {
   const browseWith = (apply?: () => void, mode: "replace" | "refine" = "replace"): void => {
     leaveCatalogueDetail(() => {
       if (!setView("browse")) return;
-      savedScrollYRef.current = null;
+      clearSavedScroll();
       if (mode === "replace" || view !== "browse") clearFilters();
       apply?.();
       setSelected(null);
@@ -474,7 +522,6 @@ export function App() {
             retrySession={() => void refreshMe()}
             loginFallback={loginFallback}
             onOpenLoginFallback={canHostOpenExternalUrl ? openExternalUrl : undefined}
-            notice={notice}
             setNotice={setNotice}
           />
 
@@ -526,6 +573,7 @@ export function App() {
             prepareInstall={prepareInstall}
             instanceOperation={instanceOperation}
             onPublication={onPublication}
+            onProjectsLoaded={syncAuthorProjects}
             onOpenCollection={(value) => browseWith(() => setCollection(value))}
             onOpenAuthor={(value) => browseWith(() => setAuthor(value))}
           >
@@ -548,10 +596,7 @@ export function App() {
               onLogin={login}
               onEditProject={handleEditProject}
               setError={setError}
-              setNotice={setNotice}
-              blockSuccessToast={Boolean(
-                sidebarOpen || actionDialogOpen || error || sessionError || loginFallback || notice,
-              )}
+              pushToast={pushToast}
               detailOpener={detailOpener}
               setSelected={openCatalogueDetail}
               onDiscordPrompt={setDiscordPrompt}
@@ -616,6 +661,7 @@ export function App() {
         installedItems={installedItems}
       />
 
+      <ToastViewport toasts={toasts} onDismiss={dismissToast} />
       <IntroSplash blocked={policyDialogOpen} />
       <TurnstileDialog />
     </div>
