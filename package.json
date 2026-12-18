@@ -17,6 +17,7 @@
     "check:bundle": "node tools/check-bundle-size.mjs",
     "worker:test": "pnpm --filter @workshop/worker test",
     "e2e:local": "node tools/e2e-local.mjs",
+    "e2e:collection-search": "node tools/e2e/collection-search.mjs",
     "format": "biome format --write .",
     "format:check": "biome format .",
     "lint": "biome lint ."
