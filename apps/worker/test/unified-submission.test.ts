@@ -458,11 +458,11 @@ describe("unified frozen submissions", () => {
       }
     });
     const obsolete = await detail(submitted.submissionId);
-    expect(obsolete.submission).toMatchObject({ status: "superseded", checkStatus: "running", checkAttempts: 1 });
+    expect(obsolete.submission).toMatchObject({ status: "superseded", checkStatus: "failed", checkAttempts: 1 });
     await run(submitted.submissionId);
     expect((await detail(submitted.submissionId)).submission).toMatchObject({
       status: "superseded",
-      checkStatus: "running",
+      checkStatus: "failed",
       checkAttempts: 1,
     });
     expect(await publicProject(draft.id)).toEqual(original);

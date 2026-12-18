@@ -229,6 +229,7 @@ authoringRoutes.delete("/:id/gallery/:slot", async (c) => {
   if (response.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   if (response.kind === "author_guild_required") return authorGuildRequired(c);
   if (response.kind === "not_found") return jsonError(c, "not_found", "Project not found");
+  if (response.kind === "archived") return jsonError(c, "conflict", "作品已归档，编辑画廊前请先取消归档");
   if (response.kind === "version_conflict") return versionConflict(c, "project", expectedVersion, response.actual);
   const result = response.data;
   if (result.kind === "invalid") return jsonError(c, "bad_request", result.message);

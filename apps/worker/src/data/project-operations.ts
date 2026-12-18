@@ -125,7 +125,8 @@ export async function projectAcquisition(
     return { ok: false as const, error: recorded === "conflict" ? ("conflict" as const) : ("not_found" as const) };
   }
   const project = await env.DB.prepare(`
-    SELECT p.id, r.title, r.project_type, r.included_types, p.updated_at, r.tags
+    SELECT p.id, r.title, r.project_type, r.included_types,
+           COALESCE(p.published_updated_at, p.published_at, r.created_at) AS updated_at, r.tags
     FROM projects p JOIN project_versions r ON r.project_id = p.id
     WHERE p.id = ? AND r.id = ?
   `)

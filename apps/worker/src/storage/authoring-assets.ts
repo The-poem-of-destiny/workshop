@@ -377,7 +377,7 @@ async function registerAsset(
       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
       WHERE EXISTS (
         SELECT 1 FROM projects
-        WHERE id = ? AND deleted_at IS NULL AND working_version_id = ? AND row_version = ?
+        WHERE id = ? AND deleted_at IS NULL AND archived_at IS NULL AND working_version_id = ? AND row_version = ?
           AND (published_version_id IS NULL OR (published_version_id <> working_version_id AND visibility = 'public'))
           AND NOT EXISTS (SELECT 1 FROM submissions WHERE version_id = ?)
       )

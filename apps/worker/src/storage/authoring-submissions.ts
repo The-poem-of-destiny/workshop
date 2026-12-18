@@ -173,6 +173,16 @@ export async function submitVersion(
   ];
   statements.push(
     db
+      .prepare(`UPDATE automated_reviews
+        SET status = CASE WHEN status IN ('queued', 'running') THEN 'failed' ELSE status END,
+            lease_until = NULL,
+            lease_token = NULL,
+            error = CASE WHEN status IN ('queued', 'running') THEN COALESCE(error, '已被新投稿替代') ELSE error END
+        WHERE submission_id IN (
+          SELECT id FROM submissions WHERE project_id = ? AND id <> ? AND status IN ('pending', 'checking')
+        ) AND EXISTS (SELECT 1 FROM submissions WHERE id = ? AND status = 'superseded')`)
+      .bind(projectId, submissionId, submissionId),
+    db
       .prepare(`UPDATE submissions SET status = 'superseded', resolved_at = ?
         WHERE project_id = ? AND id <> ? AND status IN ('pending', 'checking')
           AND EXISTS (SELECT 1 FROM submissions WHERE id = ? AND status = 'superseded')`)
@@ -218,6 +228,15 @@ export async function withdrawSubmission(
       .prepare(`INSERT INTO audit_events (id, action, target_type, target_id, actor_id, detail, created_at)
       SELECT ?, 'submission.withdraw', 'submission', ?, ?, ?, ? WHERE changes() = 1`)
       .bind(crypto.randomUUID(), submissionId, session.userId, JSON.stringify({ projectId }), now),
+    db
+      .prepare(`UPDATE automated_reviews
+      SET status = CASE WHEN status IN ('queued', 'running') THEN 'failed' ELSE status END,
+          lease_until = NULL,
+          lease_token = NULL,
+          error = CASE WHEN status IN ('queued', 'running') THEN COALESCE(error, '作者已撤回投稿') ELSE error END
+      WHERE submission_id = ?
+        AND EXISTS (SELECT 1 FROM submissions s WHERE s.id = ? AND s.status = 'superseded' AND s.withdrawn_at = ?)`)
+      .bind(submissionId, submissionId, now),
   ]);
   if ((results[0]?.meta.changes ?? 0) === 0) return null;
   return { rowVersion: expectedVersion + 1, submissionId, status: "superseded", withdrawnAt: now };
