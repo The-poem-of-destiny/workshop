@@ -83,6 +83,64 @@ describe("client distribution", () => {
     await expect(compatBundle.text()).resolves.toContain("compatibility bundle");
   });
 
+  it("serves both legacy URLs from the selected immutable artifact after a pointer switch", async () => {
+    const oldBytes = "globalThis.CreativeWorkshop={version:'1.0.0'};";
+    const nextBytes = "globalThis.CreativeWorkshop={version:'1.0.1'};";
+    const next = await sha256Hex(nextBytes);
+    const previous = await sha256Hex(oldBytes);
+    const oldToken = await sha256Hex(stableBuildToken);
+    const nextToken = await sha256Hex(stagingBuildToken);
+    const channelPaths = [
+      "https://workshop.test/client/stable/index.js",
+      "https://assets.workshop.test/client/stable/index.js",
+    ];
+    for (const url of channelPaths) {
+      const legacy = await SELF.fetch(url);
+      expect(legacy.headers.get("x-workshop-client-release")).toBe("d1-pointer-v1");
+      await expect(legacy.text()).resolves.toBe(oldBytes);
+    }
+    await bindings.R2.put(`client/v/${next}/index.js`, nextBytes);
+    await bindings.R2.put(`client/v/${previous}/index.js`, oldBytes);
+    async function select(revision: string, version: string, buildTokenHash: string) {
+      await bindings.DB.prepare(
+        "UPDATE site_settings SET value=json_set(value,'$.stable',json(?)) WHERE key='client_channels'",
+      )
+        .bind(
+          JSON.stringify({
+            revision,
+            version,
+            buildTokenHash,
+            artifactFormat: "sha256-v1",
+            previous: { revision: previous, version: "1.0.0", buildTokenHash: oldToken, artifactFormat: "sha256-v1" },
+          }),
+        )
+        .run();
+    }
+    async function expectAliases(bytes: string) {
+      for (const url of channelPaths) {
+        const response = await SELF.fetch(url);
+        expect(response.status).toBe(200);
+        expect(response.headers.get("cache-control")).toBe("no-store");
+        await expect(response.text()).resolves.toBe(bytes);
+      }
+    }
+    await select(next, "1.0.1", nextToken);
+    await expectAliases(nextBytes);
+    const version = await SELF.fetch("https://workshop.test/api/v1/client/version?channel=stable");
+    const metadata = await version.json();
+    expect(metadata).toMatchObject({ revision: next, version: "1.0.1" });
+    expect(metadata).not.toHaveProperty("previous");
+    expect(metadata).not.toHaveProperty("buildTokenHash");
+    const compatible = await SELF.fetch(
+      `https://workshop.test/api/v1/client/compatibility?channel=stable&version=1.0.1&token=${stagingBuildToken}`,
+    );
+    await expect(compatible.json()).resolves.toMatchObject({ compatible: true, revision: next });
+    await bindings.R2.delete(`client/v/${next}/index.js`);
+    for (const url of channelPaths) expect((await SELF.fetch(url)).status).toBe(404);
+    await select(previous, "1.0.0", oldToken);
+    await expectAliases(oldBytes);
+  });
+
   it("serves pinned checker bundles immutably and rejects unknown files", async () => {
     const checkerSha = "1234567890abcdef";
     await bindings.R2.put(`checker/v/${checkerSha}/browser-checker.js`, "globalThis.PoemEjsChecker={};");

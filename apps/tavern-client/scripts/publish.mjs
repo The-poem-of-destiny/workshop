@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 /**
  * Publish a built Tavern client to a channel.
  *
- * Order: channel pointer -> channel record.
+ * Order: verify unchanged public aliases, stage immutable bytes, compare-and-swap the D1 pointer.
  * Never writes production unless --env production is explicit and the caller
  * has already been authorized outside this repository.
  *
@@ -15,7 +15,17 @@ import { spawnSync } from "node:child_process";
  */
 import { createHash, createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import {
+  artifactKey,
+  changeChannelRelease,
+  channelSourceSql,
+  channelSwitchSql,
+  digest,
+  isBuild,
+  releaseMarker,
+} from "./client-release.mjs";
 
 const root = resolve(import.meta.dirname, "..", "..", "..");
 const dist = resolve(import.meta.dirname, "..", "dist", "index.js");
@@ -28,6 +38,8 @@ const value = (name) => {
 const env = value("env") ?? "staging";
 const channel = value("channel") ?? "staging";
 const dryRun = args.includes("--dry-run");
+const rollback = args.includes("--rollback");
+const expectedRevision = value("expected-revision");
 
 if (!["staging", "production"].includes(env)) throw new Error("--env must be staging or production");
 if (!["stable", "staging", "compatibility"].includes(channel))
@@ -35,21 +47,18 @@ if (!["stable", "staging", "compatibility"].includes(channel))
 if (env === "production" && !args.includes("--allow-production"))
   throw new Error("production publish requires --allow-production");
 
-const body = readFileSync(dist);
-const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-if (typeof manifest.version !== "string" || !/^[0-9A-Za-z._+-]+$/.test(manifest.version)) {
-  throw new Error("manifest.version is invalid");
+if (dryRun && rollback) throw new Error("Rollback requires a live channel; dry-run cannot inspect it");
+if (rollback && !/^[a-f0-9]{64}$/.test(expectedRevision ?? "")) {
+  throw new Error("--rollback requires --expected-revision set to the currently selected client revision");
 }
-if (typeof manifest.buildTokenHash !== "string" || !/^[0-9a-f]{64}$/.test(manifest.buildTokenHash)) {
-  throw new Error("manifest.buildTokenHash is invalid");
+const body = rollback ? null : readFileSync(dist);
+const manifest = rollback ? null : JSON.parse(readFileSync(manifestPath, "utf8"));
+if (manifest && (!isBuild(manifest) || digest(body) !== manifest.revision)) {
+  throw new Error("Built client manifest does not match dist/index.js");
 }
-const sha = createHash("sha256").update(body).digest("hex");
-if (sha !== manifest.revision) throw new Error("built manifest hash does not match dist/index.js");
 const bucket = env === "staging" ? "workshop-client-staging" : "workshop-client-prod";
-const publicBucket = env === "staging" ? "workshop-img-staging" : "workshop-img-prod";
 const database = "DB";
-const channelKey = `client/${channel}/index.js`;
-const CHANNEL_CACHE_CONTROL = "public, max-age=300";
+const channelPath = `/client/${channel}/index.js`;
 
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const apiToken = process.env.CLOUDFLARE_API_TOKEN;
@@ -65,7 +74,7 @@ function wrangler(wranglerArgs, capture = false) {
     env: { ...process.env, CI: "1" },
     stdio: capture ? ["ignore", "pipe", "pipe"] : "inherit",
   });
-  if (result.status !== 0) throw new Error(`wrangler ${wranglerArgs.join(" ")} failed`);
+  if (result.status !== 0) throw new Error("Wrangler client channel state operation failed");
   return result.stdout;
 }
 
@@ -86,15 +95,14 @@ async function s3Credentials() {
   return { accessKeyId: payload.result.id, secretAccessKey: sha256Hex(apiToken) };
 }
 
-function signedPut({ accessKeyId, secretAccessKey }, targetBucket, key, cacheControl) {
+function signedRequest({ accessKeyId, secretAccessKey }, method, key, bytes) {
   const host = `${accountId}.r2.cloudflarestorage.com`;
-  const canonicalUri = `/${targetBucket}/${key.split("/").map(encodeURIComponent).join("/")}`;
+  const canonicalUri = `/${bucket}/${key.split("/").map(encodeURIComponent).join("/")}`;
   const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, "");
   const dateStamp = amzDate.slice(0, 8);
-  const payloadHash = sha256Hex(body);
+  const payloadHash = sha256Hex(bytes ?? "");
   const signableHeaders = {
-    ...(cacheControl ? { "cache-control": cacheControl } : {}),
-    "content-type": "text/javascript; charset=utf-8",
+    ...(bytes ? { "content-type": "text/javascript; charset=utf-8" } : {}),
     host,
     "x-amz-content-sha256": payloadHash,
     "x-amz-date": amzDate,
@@ -102,7 +110,7 @@ function signedPut({ accessKeyId, secretAccessKey }, targetBucket, key, cacheCon
   const headerNames = Object.keys(signableHeaders).sort();
   const canonicalHeaders = headerNames.map((name) => `${name}:${signableHeaders[name]}\n`).join("");
   const signedHeaders = headerNames.join(";");
-  const canonicalRequest = `PUT\n${canonicalUri}\n\n${canonicalHeaders}\n${signedHeaders}\n${payloadHash}`;
+  const canonicalRequest = `${method}\n${canonicalUri}\n\n${canonicalHeaders}\n${signedHeaders}\n${payloadHash}`;
   const scope = `${dateStamp}/auto/s3/aws4_request`;
   const stringToSign = `AWS4-HMAC-SHA256\n${amzDate}\n${scope}\n${sha256Hex(canonicalRequest)}`;
   let signingKey = hmac(`AWS4${secretAccessKey}`, dateStamp);
@@ -112,52 +120,110 @@ function signedPut({ accessKeyId, secretAccessKey }, targetBucket, key, cacheCon
   const signature = hex(hmac(signingKey, stringToSign));
   const { host: _host, ...requestHeaders } = signableHeaders;
   return fetch(`https://${host}${canonicalUri}`, {
-    method: "PUT",
+    method,
     headers: {
       ...requestHeaders,
       authorization: `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
     },
-    body,
+    ...(bytes ? { body: bytes } : {}),
   });
 }
 
-async function upload(targetBucket, key, cacheControl) {
-  if (dryRun) {
-    console.log(`[dry-run] s3 put ${targetBucket}/${key}${cacheControl ? ` (${cacheControl})` : ""}`);
-    return;
+const credentials = await s3Credentials();
+if (dryRun) {
+  console.log(
+    `[dry-run] Verify both canonical aliases and stage ${bucket}/${artifactKey(manifest.revision)} before the conditional D1 switch`,
+  );
+  process.exit(0);
+}
+
+const requireWorker = createRequire(new URL("../../worker/package.json", import.meta.url));
+const { unstable_readConfig } = requireWorker("wrangler");
+const { vars } = unstable_readConfig({ config: resolve(root, "apps/worker/wrangler.jsonc"), env });
+const origins = [vars?.PUBLIC_ORIGIN, vars?.PUBLIC_ASSETS_BASE_URL].map((raw) => {
+  const url = new URL(raw);
+  if (url.protocol !== "https:" || url.href !== `${url.origin}/`)
+    throw new Error("Expected an HTTPS client alias origin");
+  return url.origin;
+});
+if (new Set(origins).size !== 2) throw new Error("Both distinct Workshop and assets alias origins are required");
+
+async function checkAliases() {
+  const bytes = await Promise.all(
+    origins.map(async (origin) => {
+      const response = await fetch(`${origin}${channelPath}`, {
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(15000),
+      });
+      if (
+        response.headers.get("x-workshop-client-release") !== releaseMarker ||
+        response.headers.get("x-workshop-client-authority") !== origins[0] ||
+        response.headers.get("cache-control") !== "no-store" ||
+        (!response.ok && response.status !== 404)
+      ) {
+        throw new Error(`Client alias on ${origin} is not on the D1 pointer Worker; stop before changing the channel`);
+      }
+      return response.ok ? Buffer.from(await response.arrayBuffer()) : null;
+    }),
+  );
+  const [worker, assets] = bytes;
+  if (worker === null ? assets !== null : assets === null || !worker.equals(assets)) {
+    throw new Error("Workshop and assets client aliases do not serve the same build");
   }
-  const response = await signedPut(credentials, targetBucket, key, cacheControl);
-  if (!response.ok) {
-    const detail = (await response.text()).slice(0, 300);
-    throw new Error(`R2 upload failed for ${targetBucket}/${key}: ${response.status} ${detail}`);
+  return worker;
+}
+
+async function ensureArtifact(revision, bytes) {
+  const key = artifactKey(revision);
+  let response = await signedRequest(credentials, "GET", key);
+  if (response.status === 404 && bytes) {
+    if (digest(bytes) !== revision) throw new Error("Cannot store client bytes under a different revision");
+    const uploaded = await signedRequest(credentials, "PUT", key, bytes);
+    if (!uploaded.ok) throw new Error(`Immutable R2 client upload failed: ${uploaded.status}`);
+    response = await signedRequest(credentials, "GET", key);
+  }
+  if (!response.ok || digest(Buffer.from(await response.arrayBuffer())) !== revision) {
+    throw new Error(`R2 client artifact verification failed for ${revision}`);
   }
 }
 
-const credentials = await s3Credentials();
-// Upload the channel bundle before advancing D1 compatibility so clients are
-// never required to run a version that is not yet served at /client/<channel>/index.js.
-await upload(bucket, channelKey);
-await upload(publicBucket, channelKey, CHANNEL_CACHE_CONTROL);
+function query(sql) {
+  const [result] = JSON.parse(
+    wrangler(
+      ["d1", "execute", database, "--remote", "--json", "--config", "wrangler.jsonc", "--env", env, "--command", sql],
+      true,
+    ),
+  );
+  if (result?.success !== true) throw new Error("Could not verify client channel operation");
+  return result;
+}
 
-const entry = {
-  revision: sha,
-  version: manifest.version,
-  buildTokenHash: manifest.buildTokenHash,
-  publishedAt: new Date().toISOString(),
-};
-const escapedEntry = JSON.stringify(entry).replaceAll("'", "''");
-const sql = `INSERT INTO site_settings (key, value, updated_at) VALUES ('client_channels', json_object('${channel}', json('${escapedEntry}')), CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = json_set(CASE WHEN json_valid(site_settings.value) AND json_type(site_settings.value) = 'object' THEN site_settings.value ELSE '{}' END, '$.${channel}', json('${escapedEntry}')), updated_at = CURRENT_TIMESTAMP`;
-wrangler(["d1", "execute", database, "--remote", "--config", "wrangler.jsonc", "--env", env, "--command", sql]);
-
+const published = await changeChannelRelease({
+  build: manifest,
+  bytes: body,
+  rollback,
+  expectedRevision,
+  readCurrent: () => query(channelSourceSql(channel)).results[0]?.entry ?? null,
+  checkAliases,
+  ensureArtifact,
+  compareAndSwap: (before, next) => query(channelSwitchSql(channel, before, next)).meta?.changes === 1,
+  now: () => new Date().toISOString(),
+});
+const served = await checkAliases();
+if (served === null || digest(served) !== published.revision) {
+  throw new Error(
+    "Client pointer changed but aliases did not converge; verify D1 and both alias routes before retrying",
+  );
+}
 console.log(
   JSON.stringify({
     ok: true,
     env,
     channel,
     bucket,
-    publicBucket,
-    version: manifest.version,
-    revision: sha,
-    channelKey,
+    version: published.version,
+    revision: published.revision,
+    rollback,
   }),
 );

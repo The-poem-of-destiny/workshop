@@ -46,10 +46,9 @@ export function versionedCheckerAsset(pathname: string): ClientAsset | undefined
   }
 }
 
-export function clientChannelAsset(pathname: string): ClientAsset | undefined {
-  if (/^\/client\/(?:stable|staging|compatibility)\/index\.js$/.test(pathname)) {
-    return { key: pathname.slice(1), contentType: JAVASCRIPT_CONTENT_TYPE, immutable: false };
-  }
+export function clientChannelAsset(pathname: string) {
+  const channel = /^\/client\/(stable|staging|compatibility)\/index\.js$/.exec(pathname)?.[1];
+  if (channel) return { channel, key: pathname.slice(1), contentType: JAVASCRIPT_CONTENT_TYPE, immutable: false };
 }
 
 const TRACKING_PARAMETERS: Record<string, true> = { fbclid: true, gclid: true, mc_cid: true, mc_eid: true };

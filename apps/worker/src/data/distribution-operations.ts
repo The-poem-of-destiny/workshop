@@ -42,7 +42,12 @@ export async function distributionRecommendations(env: DataEnv) {
 export async function distributionClientChannel(env: DataEnv, channel: "stable" | "staging" | "compatibility") {
   const current = await getClientChannel(env.DB, channel);
   if (!current) return null;
-  const { buildTokenHash: _buildTokenHash, ...publicRecord } = current;
+  const {
+    buildTokenHash: _buildTokenHash,
+    artifactFormat: _artifactFormat,
+    previous: _previous,
+    ...publicRecord
+  } = current;
   return publicRecord;
 }
 
