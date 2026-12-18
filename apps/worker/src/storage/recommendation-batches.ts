@@ -6,6 +6,7 @@ import {
 import {
   deriveOpportunityWindows,
   discordAvatarUrl,
+  MAX_RECOMMENDATION_CANDIDATES,
   type RecommendationCandidate,
   selectRecommendations,
   type TrafficProfile,
@@ -53,7 +54,7 @@ interface CandidateRow {
   project_version_id: string;
   author_id: string;
   project_type: string;
-  published_at: string;
+  published_at: string | null;
   updated_at: string;
   total_downloads: number;
   total_likes: number;
@@ -107,9 +108,8 @@ function endorsementAttributionWeight(row: EndorsementRow, now: number): number 
   return roleWeight * Math.exp(-ageDays / 45);
 }
 
-async function endorsementSnapshot(db: D1Database, now: number, projectIds?: string[]) {
-  if (projectIds?.length === 0) return new Map<string, EndorsementRow[]>();
-  const scope = projectIds ? ` AND rec.project_id IN (${projectIds.map(() => "?").join(",")})` : "";
+async function endorsementSnapshot(db: D1Database, now: number, projectIds: readonly string[]) {
+  if (projectIds.length === 0) return new Map<string, EndorsementRow[]>();
   const rows = await db
     .prepare(`SELECT rec.id,rec.project_id,rec.project_version_id,rec.curator_id,rec.comment,rec.created_at AS updated_at,
     COALESCE(u.global_name,u.username) AS curator_name,u.avatar AS curator_avatar,
@@ -117,8 +117,9 @@ async function endorsementSnapshot(db: D1Database, now: number, projectIds?: str
     FROM recommendations rec JOIN users u ON u.id=rec.curator_id
     JOIN projects p ON p.id=rec.project_id AND p.published_version_id=rec.project_version_id
     WHERE p.visibility='public' AND p.deleted_at IS NULL AND p.archived_at IS NULL AND rec.curator_id<>p.author_id AND rec.created_at>=?
-    ${scope} ORDER BY rec.created_at DESC, rec.id ASC LIMIT 50001`)
-    .bind(new Date(now - 90 * DAY_MS).toISOString(), ...(projectIds ?? []))
+        AND rec.project_id IN (SELECT value FROM json_each(?))
+    ORDER BY rec.created_at DESC, rec.id ASC LIMIT 50001`)
+    .bind(new Date(now - 90 * DAY_MS).toISOString(), JSON.stringify(projectIds))
     .all<EndorsementRow>();
   if (rows.results.length > 50000) throw new Error("Recommendation endorsement snapshot exceeds 50000 rows");
   const byProject = new Map<string, EndorsementRow[]>();
@@ -141,26 +142,29 @@ async function endorsementSnapshot(db: D1Database, now: number, projectIds?: str
 
 async function candidateSnapshot(db: D1Database, start: string, end: string, previous: string) {
   const rows = await db
-    .prepare(`SELECT p.id AS project_id,p.published_version_id AS project_version_id,
-    p.author_id,r.project_type,p.published_at,r.created_at AS updated_at,
-    p.downloads_count AS total_downloads,p.likes_count AS total_likes,
+    .prepare(`SELECT candidate.*,
     COALESCE(SUM(CASE WHEN m.day_key >= ? THEN m.downloads ELSE 0 END),0) AS downloads,
     COALESCE(SUM(CASE WHEN m.day_key >= ? THEN m.likes_delta ELSE 0 END),0) AS likes_delta,
     COALESCE(SUM(CASE WHEN m.day_key < ? THEN m.downloads ELSE 0 END),0) AS previous_downloads
-    FROM projects p JOIN project_versions r ON r.id=p.published_version_id AND r.project_id=p.id
-    LEFT JOIN project_metrics_daily m ON m.project_id=p.id AND m.day_key>=? AND m.day_key<?
-    WHERE p.visibility='public' AND p.deleted_at IS NULL AND p.archived_at IS NULL
-    GROUP BY p.id ORDER BY p.id LIMIT 5001`)
-    .bind(start, start, start, previous, end)
+    FROM (
+      SELECT p.id AS project_id,p.published_version_id AS project_version_id,
+      p.author_id,r.project_type,p.published_at,r.created_at AS updated_at,
+      p.downloads_count AS total_downloads,p.likes_count AS total_likes
+      FROM projects p JOIN project_versions r ON r.id=p.published_version_id AND r.project_id=p.id
+      WHERE p.visibility='public' AND p.deleted_at IS NULL AND p.archived_at IS NULL
+      ORDER BY COALESCE(p.published_at, '') DESC, p.id DESC LIMIT ?
+    ) candidate
+    LEFT JOIN project_metrics_daily m ON m.project_id=candidate.project_id AND m.day_key>=? AND m.day_key<?
+    GROUP BY candidate.project_id ORDER BY candidate.project_id`)
+    .bind(start, start, start, MAX_RECOMMENDATION_CANDIDATES, previous, end)
     .all<CandidateRow>();
-  if (rows.results.length > 5000) throw new Error("Recommendation candidate snapshot exceeds 5000 projects");
   return rows.results.map(
     (row): RecommendationCandidate => ({
       projectId: row.project_id,
       projectVersionId: row.project_version_id,
       authorId: row.author_id,
       projectType: row.project_type,
-      publishedAt: row.published_at,
+      publishedAt: row.published_at ?? "",
       updatedAt: row.updated_at,
       totalDownloads: row.total_downloads,
       totalLikes: row.total_likes,
@@ -202,19 +206,17 @@ export async function buildRecommendationBatch(
   if (!admitted.meta.changes) return;
   try {
     const candidates = await candidateSnapshot(db, start.slice(0, 10), end.slice(0, 10), previous.slice(0, 10));
-    const opportunities = await loadEstimatedOpportunities(
-      db,
-      candidates.map((candidate) => candidate.projectId),
-      {
-        start: Date.parse(start),
-        end: reference.getTime(),
-      },
-    );
+    const projectIds = candidates.map((candidate) => candidate.projectId);
+    const opportunities = await loadEstimatedOpportunities(db, projectIds, {
+      start: Date.parse(start),
+      end: reference.getTime(),
+    });
     const changeRows = await db
       .prepare(
-        `SELECT project_version_id,changed_entries,total_entries,reported_at FROM project_change_signals WHERE reported_at>=? AND reported_at<?`,
+        `SELECT project_version_id,changed_entries,total_entries,reported_at FROM project_change_signals
+        WHERE reported_at>=? AND reported_at<? AND project_version_id IN (SELECT value FROM json_each(?))`,
       )
-      .bind(changeStart, end)
+      .bind(changeStart, end, JSON.stringify(candidates.map((candidate) => candidate.projectVersionId)))
       .all<{ project_version_id: string; changed_entries: number; total_entries: number; reported_at: string }>();
     const changes = new Map(changeRows.results.map((row) => [row.project_version_id, row]));
     for (const candidate of candidates) {
@@ -228,7 +230,7 @@ export async function buildRecommendationBatch(
           }
         : null;
     }
-    const endorsements = await endorsementSnapshot(db, reference.getTime());
+    const endorsements = await endorsementSnapshot(db, reference.getTime(), projectIds);
     for (const candidate of candidates)
       candidate.endorsements = (endorsements.get(candidate.projectId) ?? []).map((row) => ({
         userId: row.curator_id,
