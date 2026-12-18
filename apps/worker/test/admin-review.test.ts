@@ -117,10 +117,13 @@ describe("admin review and publishing", () => {
     });
     expect(response.status).toBe(409);
 
-    const project = await bindings.DB.prepare("SELECT published_version_id FROM projects WHERE id = 'p1'").first<{
+    const project = await bindings.DB.prepare(
+      "SELECT published_version_id, visibility FROM projects WHERE id = 'p1'",
+    ).first<{
       published_version_id: string | null;
+      visibility: string;
     }>();
-    expect(project?.published_version_id).toBe("r0");
+    expect(project).toEqual({ published_version_id: "r0", visibility: "private" });
   });
 
   it("restricts rechecks to reviewers and queues an unresolved submission", async () => {
@@ -220,10 +223,11 @@ describe("admin review and publishing", () => {
     });
     expect(response.status).toBe(201);
     const project = await bindings.DB.prepare(
-      "SELECT published_version_id, published_at, published_updated_at, row_version FROM projects WHERE id = 'p1'",
+      "SELECT published_version_id, published_at, published_updated_at, visibility, row_version FROM projects WHERE id = 'p1'",
     ).first<Record<string, unknown>>();
     expect(project).toMatchObject({
       published_version_id: "r1",
+      visibility: "public",
       row_version: 2,
     });
     const submission = await bindings.DB.prepare("SELECT resolved_at FROM submissions WHERE id = 's1'").first<{
@@ -239,9 +243,7 @@ describe("admin review and publishing", () => {
 
     // Approving a second version must preserve initial published_at while advancing published_updated_at.
     const initialPublishedAt = "2026-03-30T03:45:07.000Z";
-    await bindings.DB.prepare(
-      "UPDATE projects SET visibility = 'public', published_at = ?, published_updated_at = ? WHERE id = 'p1'",
-    )
+    await bindings.DB.prepare("UPDATE projects SET published_at = ?, published_updated_at = ? WHERE id = 'p1'")
       .bind(initialPublishedAt, initialPublishedAt)
       .run();
     await bindings.DB.prepare(
@@ -260,9 +262,10 @@ describe("admin review and publishing", () => {
     });
     expect(second.status).toBe(201);
     const updated = await bindings.DB.prepare(
-      "SELECT published_version_id, published_at, published_updated_at FROM projects WHERE id = 'p1'",
-    ).first<{ published_version_id: string; published_at: string; published_updated_at: string }>();
+      "SELECT published_version_id, published_at, published_updated_at, visibility FROM projects WHERE id = 'p1'",
+    ).first<{ published_version_id: string; published_at: string; published_updated_at: string; visibility: string }>();
     expect(updated?.published_version_id).toBe("r2");
+    expect(updated?.visibility).toBe("public");
     expect(updated?.published_at).toBe(initialPublishedAt);
     expect(updated?.published_updated_at).not.toBe(initialPublishedAt);
   });
