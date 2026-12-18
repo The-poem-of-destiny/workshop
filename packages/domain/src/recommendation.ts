@@ -322,12 +322,15 @@ function computePoolBaseAndPressure(
   };
 }
 
+export const MAX_RECOMMENDATION_CANDIDATES = 5000;
+
 /** Pure selection: callers supply authorized, current-version candidates and estimated opportunities. */
 export function selectRecommendations(
   candidates: readonly RecommendationCandidate[],
   options: RecommendationSelectionOptions,
 ): RecommendationSelection[] {
-  if (candidates.length > 5000) throw new Error("Recommendation candidate snapshot exceeds 5000 projects");
+  if (candidates.length > MAX_RECOMMENDATION_CANDIDATES)
+    throw new Error(`Recommendation candidate snapshot exceeds ${MAX_RECOMMENDATION_CANDIDATES} projects`);
   validateSelectionOptions(options);
   const budgetTotal = recommendationPools.reduce((total, pool) => total + options.budget[pool], 0);
   const values = uniqueCandidates(candidates);

@@ -52,11 +52,15 @@ export async function replicatePublicCover(env: ReplicaEnv, projectId: string): 
 
   if (candidate) {
     const reservation = await reserveCoverReplica(bucket, key);
-    if (!reservation) throw new Error("Public cover reservation collision");
-    await env.DB.prepare(`UPDATE public_cover_replicas SET phase = 'copying', reservation_etag = ?
+    if (!reservation) {
+      if ((await bucket.head(key))?.customMetadata?.workshopReplica === retiredMarker) return;
+      throw new Error("Public cover reservation collision");
+    }
+    const advanced = await env.DB.prepare(`UPDATE public_cover_replicas SET phase = 'copying', reservation_etag = ?
       WHERE project_id = ? AND object_key = ? AND phase = 'reserving'`)
       .bind(reservation.etag, projectId, key)
       .run();
+    if (!advanced.meta.changes) return;
   }
 
   const asset = await env.DB.prepare(`SELECT c.object_key, c.reservation_etag, a.r2_key, a.mime
@@ -98,27 +102,64 @@ export async function replicatePublicCover(env: ReplicaEnv, projectId: string): 
     .run();
 }
 
-// False means an unconditional reservation is still in flight or uncertain.
-// The D1 guard also rejects any mutation that races a new generation.
-export async function withdrawPublicCover(env: ReplicaEnv, projectId: string): Promise<boolean> {
-  const bucket = env.PUBLIC_COVERS;
-  if (!bucket) return true;
-  const replica = await env.DB.prepare(`UPDATE public_cover_replicas SET phase = 'withdrawing'
-    WHERE project_id = ? AND phase <> 'reserving' RETURNING object_key`)
-    .bind(projectId)
-    .first<{ object_key: string }>();
-  if (!replica) {
-    const pending = await env.DB.prepare("SELECT 1 FROM public_cover_replicas WHERE project_id = ?")
-      .bind(projectId)
-      .first();
-    return !pending;
+// Keep the existing phase so an older Worker still leaves a fenced generation
+// alone. Re-keying the D1 row atomically prevents even an older in-flight writer
+// from publishing its reservation ETag: its UPDATE matches the original key.
+const retiredPrefix = "revoked:";
+const retiredMarker = "workshop-retired-image-generation";
+
+async function fenceRetiredReplica(bucket: R2Bucket, key: string): Promise<boolean> {
+  // There can be only one original reservation. If it wins between HEAD and
+  // PUT, re-read its ETag and replace it conditionally. The marker is permanent:
+  // deleting it would let a delayed If-None-Match reservation recreate the key.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const current = await bucket.head(key);
+    if (current?.customMetadata?.workshopReplica === retiredMarker) return true;
+    const marker = await bucket.put(key, retiredMarker, {
+      onlyIf: current ? { etagMatches: current.etag } : new Headers({ "If-None-Match": "*" }),
+      httpMetadata: { contentType: "text/plain", cacheControl: "no-store" },
+      customMetadata: { workshopReplica: retiredMarker },
+    });
+    if (marker) return true;
   }
-  await deleteCoverReplica(bucket, replica.object_key);
-  await env.DB.prepare(`DELETE FROM public_cover_replicas
-    WHERE project_id = ? AND object_key = ? AND phase = 'withdrawing'`)
-    .bind(projectId, replica.object_key)
-    .run();
-  return true;
+  return false;
+}
+
+async function withdrawReplicas(
+  db: D1Database,
+  bucket: R2Bucket | undefined,
+  table: "public_cover_replicas" | "public_gallery_replicas",
+  scope: string,
+  args: Array<string | number>,
+): Promise<boolean> {
+  if (bucket) {
+    const replicas = await db
+      .prepare(`UPDATE ${table}
+      SET object_key = CASE WHEN phase = 'reserving' AND instr(object_key, '${retiredPrefix}') <> 1
+                            THEN '${retiredPrefix}' || object_key ELSE object_key END,
+          phase = CASE WHEN phase = 'reserving' THEN 'reserving' ELSE 'withdrawing' END
+      WHERE ${scope} RETURNING object_key, phase`)
+      .bind(...args)
+      .all<{ object_key: string; phase: "reserving" | "withdrawing" }>();
+    for (const { object_key: key, phase } of replicas.results) {
+      if (phase === "reserving") {
+        if (!(await fenceRetiredReplica(bucket, key.slice(retiredPrefix.length)))) continue;
+      } else {
+        await deleteCoverReplica(bucket, key);
+      }
+      await db.prepare(`DELETE FROM ${table} WHERE object_key = ? AND phase = ?`).bind(key, phase).run();
+    }
+  }
+  const pending = await db
+    .prepare(`SELECT 1 FROM ${table} WHERE ${scope}`)
+    .bind(...args)
+    .first();
+  return !pending;
+}
+
+export async function withdrawPublicCover(env: ReplicaEnv, projectId: string): Promise<boolean> {
+  if (!env.PUBLIC_COVERS) return true;
+  return withdrawReplicas(env.DB, env.PUBLIC_COVERS, "public_cover_replicas", "project_id = ?", [projectId]);
 }
 
 const galleryKinds = ["gallery_1", "gallery_2"] as const;
@@ -140,11 +181,15 @@ async function replicateSlot(env: ReplicaEnv, bucket: R2Bucket, projectId: strin
     // Only the request that created the durable row may reserve this key. A
     // failed/ambiguous reservation must never be retried or withdrawn blindly.
     const reservation = await reserveCoverReplica(bucket, key);
-    if (!reservation) throw new Error("Public gallery reservation collision");
-    await env.DB.prepare(`UPDATE public_gallery_replicas SET phase = 'copying', reservation_etag = ?
+    if (!reservation) {
+      if ((await bucket.head(key))?.customMetadata?.workshopReplica === retiredMarker) return;
+      throw new Error("Public gallery reservation collision");
+    }
+    const advanced = await env.DB.prepare(`UPDATE public_gallery_replicas SET phase = 'copying', reservation_etag = ?
       WHERE project_id = ? AND kind = ? AND object_key = ? AND phase = 'reserving'`)
       .bind(reservation.etag, projectId, kind, key)
       .run();
+    if (!advanced.meta.changes) return;
   }
 
   const asset = await env.DB.prepare(`SELECT g.object_key, g.reservation_etag, a.r2_key, a.sha256, a.bytes, a.mime
@@ -202,8 +247,6 @@ export async function replicatePublicGallery(env: ReplicaEnv, projectId: string,
   for (const kind of galleryKinds) await replicateSlot(env, bucket, projectId, kind);
 }
 
-// A reserving row may still have a PUT in flight. Leave it fenced. A copying
-// row can be deleted: its conditional image PUT cannot land after deletion.
 export async function withdrawPublicGallery(
   env: ReplicaEnv,
   projectId: string,
@@ -221,21 +264,5 @@ export async function withdrawPublicGallery(
   const binds: Array<string | number> = [projectId];
   if (kind !== null) binds.push(kind);
   if (expectedVersion !== undefined) binds.push(expectedVersion);
-  if (bucket) {
-    const replicas = await env.DB.prepare(`UPDATE public_gallery_replicas SET phase = 'withdrawing'
-      WHERE ${scope} AND phase <> 'reserving' RETURNING object_key`)
-      .bind(...binds)
-      .all<{ object_key: string }>();
-    for (const replica of replicas.results) {
-      await deleteCoverReplica(bucket, replica.object_key);
-      await env.DB.prepare(`DELETE FROM public_gallery_replicas
-        WHERE object_key = ? AND phase = 'withdrawing'`)
-        .bind(replica.object_key)
-        .run();
-    }
-  }
-  const pending = await env.DB.prepare(`SELECT 1 FROM public_gallery_replicas WHERE ${scope}`)
-    .bind(...binds)
-    .first();
-  return !pending;
+  return withdrawReplicas(env.DB, bucket, "public_gallery_replicas", scope, binds);
 }

@@ -3,9 +3,7 @@ import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge"
 import { confirmBatchPreview } from "./batchQueue";
 
 type BatchUpdateResult =
-  | { status: "succeeded"; result: InstallCompletion }
-  | { status: "skipped"; detail: string }
-  | { status: "cancelled" };
+  { status: "succeeded"; result: InstallCompletion } | { status: "skipped"; detail: string } | { status: "cancelled" };
 
 export async function updateBatchItem(
   instance: InstallInstance,
