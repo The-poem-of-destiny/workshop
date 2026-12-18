@@ -27,6 +27,11 @@ interface Window {
       invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
     };
   };
+  __TAURI_INTERNALS__?: {
+    invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+  };
+  __TAURITAVERN__?: unknown;
+  __TAURITAVERN_HOST__?: unknown;
   __TAURITAVERN_MOBILE_WINDOW_OPEN_COMPAT__?: boolean;
 }
 

@@ -168,9 +168,15 @@ jobs:
       - name: Publish staging client
         if: steps.ready.outputs.fresh == 'true'
         run: pnpm --filter @workshop/tavern-client publish:client --env staging --channel staging
-      - name: Smoke test
+      - name: Publish compatibility client
+        if: steps.ready.outputs.fresh == 'true'
+        run: pnpm --filter @workshop/tavern-client publish:client --env staging --channel compatibility
+      - name: Smoke test (staging)
         if: steps.ready.outputs.fresh == 'true'
         run: bash .github/scripts/smoke-release.sh "$STAGING_URL" staging
+      - name: Smoke test (compatibility)
+        if: steps.ready.outputs.fresh == 'true'
+        run: bash .github/scripts/smoke-release.sh "$STAGING_URL" compatibility
       - name: Confirm no staging mutation
         if: steps.ready.outputs.fresh == 'false'
         run: echo 'Stale CI source; no staging release was performed.'

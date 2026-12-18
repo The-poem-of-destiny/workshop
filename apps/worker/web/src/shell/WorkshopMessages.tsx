@@ -2,6 +2,7 @@ import { Megaphone, ShieldAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { MeResponse, SiteSettings } from "../api";
+import type { ExternalUrlOpenResult } from "../lib/install-bridge";
 import { parseSiteContent } from "../lib/siteContent";
 import type { useWorkshopNavigation } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
@@ -62,7 +63,7 @@ export function WorkshopMessages({
   sessionError: boolean;
   retrySession: () => void;
   loginFallback: ReturnType<typeof useWorkshopSession>["loginFallback"];
-  onOpenLoginFallback?: (url: string) => Promise<boolean>;
+  onOpenLoginFallback?: (url: string) => Promise<ExternalUrlOpenResult>;
   notice: string | null;
   setNotice: (message: string | null) => void;
 }) {
@@ -165,9 +166,13 @@ export function WorkshopMessages({
                         ? (event) => {
                             event.preventDefault();
                             void onOpenLoginFallback(loginFallback)
-                              .catch(() => false)
-                              .then((opened) => {
-                                if (!opened) window.open(loginFallback, "_blank");
+                              .catch(() => "failed" as const)
+                              .then((result) => {
+                                if (result === "unsupported") {
+                                  window.open(loginFallback, "_blank");
+                                } else if (result === "failed") {
+                                  setNotice("无法自动打开系统浏览器，请点击「复制链接」后在系统浏览器中打开完成登录。");
+                                }
                               });
                           }
                         : undefined

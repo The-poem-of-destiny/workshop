@@ -17,7 +17,7 @@ import { ProjectDetail } from "./features/projects/ProjectDetail";
 import { useSubscribedProjects } from "./features/projects/subscriptionUpdates";
 import { useProjectInteractions } from "./features/projects/useProjectInteractions";
 import { usePublishedDetail } from "./features/projects/usePublishedDetail";
-import type { InstallBridge } from "./lib/install-bridge";
+import { type ExternalUrlOpenResult, type InstallBridge, isTauriHostOrigin } from "./lib/install-bridge";
 import { useCatalogueDetailHistory } from "./shell/useCatalogueDetailHistory";
 import { type HomeLoadState, useWorkshopHome } from "./shell/useWorkshopHome";
 import { useWorkshopNavigation } from "./shell/useWorkshopNavigation";
@@ -154,15 +154,33 @@ function formatInstalledWorldbook(context: HostContext | null, projectId: string
 }
 
 function useExternalUrlOpener() {
-  const openerRef = useRef<((url: string) => Promise<boolean>) | null>(null);
+  const openerRef = useRef<((url: string) => Promise<ExternalUrlOpenResult>) | null>(null);
   const openExternalUrl = useCallback(
-    async (url: string): Promise<boolean> => (await openerRef.current?.(url)) ?? false,
+    async (url: string): Promise<ExternalUrlOpenResult> => (await openerRef.current?.(url)) ?? "unsupported",
     [],
   );
-  const bindHostBridge = (bridge: InstallBridge | null, context: HostContext | null): boolean => {
-    const supported = Boolean(bridge && context?.canOpenExternalUrl);
-    openerRef.current = supported && bridge ? async (url: string) => (await bridge.openExternalUrl(url)).opened : null;
-    return supported;
+  const bindHostBridge = (
+    bridge: InstallBridge | null,
+    context: HostContext | null,
+    hostOrigin: string | null,
+  ): boolean => {
+    const nativeSupported = Boolean(bridge && context?.canOpenExternalUrl);
+    const tauriHost = isTauriHostOrigin(hostOrigin);
+    if (nativeSupported && bridge) {
+      openerRef.current = async (url: string) => {
+        try {
+          return (await bridge.openExternalUrl(url)).opened ? "opened" : "failed";
+        } catch {
+          return "failed";
+        }
+      };
+    } else if (tauriHost) {
+      // Never fall back to iframe window.open inside TauriTavern, even before cw:context arrives.
+      openerRef.current = async () => "failed";
+    } else {
+      openerRef.current = null;
+    }
+    return nativeSupported || tauriHost;
   };
   return { openExternalUrl, bindHostBridge };
 }
@@ -254,6 +272,7 @@ export function App() {
   const { addTags, setProjectTypes, setAuthor, setCollection, clearFilters, hasFilters } = catalogue;
   const {
     installationState,
+    hostOrigin,
     context,
     connectionStatus,
     connectionLabel,
@@ -278,7 +297,7 @@ export function App() {
     completeInstall,
     prepareInstallInspection,
   } = useHostConnection({ embedded, me, login, setError, setNotice, hasUnsavedChanges: nav.hasUnsavedChanges });
-  const canHostOpenExternalUrl = bindHostBridge(bridge, context);
+  const canHostOpenExternalUrl = bindHostBridge(bridge, context, hostOrigin);
   const { installedUpdateCount, installedItems, installedLoading, installedPending, reloadInstalledProjects } =
     useInstalledProjects(context, view === "installed");
   const [avatarFailed, setAvatarFailed] = useAvatarFailure(me?.avatarUrl);

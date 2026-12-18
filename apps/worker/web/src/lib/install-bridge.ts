@@ -32,6 +32,38 @@ export interface InstallBridge {
 }
 
 const TAURI_HOST_ORIGIN = "tauri://localhost";
+const TAURI_HOST_ORIGINS = new Set([TAURI_HOST_ORIGIN, "http://tauri.localhost", "https://tauri.localhost"]);
+
+export type ExternalUrlOpenResult = "opened" | "failed" | "unsupported";
+
+/** Returns true when the host origin belongs to a Tauri WebView (desktop or mobile). */
+export function isTauriHostOrigin(origin: string | null | undefined): boolean {
+  return typeof origin === "string" && TAURI_HOST_ORIGINS.has(origin.trim());
+}
+
+/**
+ * Opens an OAuth device-login URL via the host opener when supported, falling back to
+ * iframe `window.open` only when no native/Tauri opener applies (`"unsupported"`).
+ */
+export async function openDeviceLoginUrl(
+  url: string,
+  openExternalUrl?: (url: string) => Promise<ExternalUrlOpenResult>,
+  fallbackOpen: (targetUrl: string, target: string) => unknown = (targetUrl, target) => window.open(targetUrl, target),
+): Promise<boolean> {
+  if (openExternalUrl) {
+    let result: ExternalUrlOpenResult;
+    try {
+      result = await openExternalUrl(url);
+    } catch {
+      result = "failed";
+    }
+    if (result === "opened") return true;
+    // Do not fall back to iframe window.open when a native/Tauri host opener failed,
+    // which would open a redundant in-app Discord login WebView inside the host.
+    if (result === "failed") return false;
+  }
+  return Boolean(fallbackOpen(url, "_blank"));
+}
 
 /** Parses an allowed SillyTavern host origin (http/https origin or exact Tauri localhost origin). */
 export function parseHostOrigin(raw: string | null | undefined): string | null {

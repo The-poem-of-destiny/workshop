@@ -262,6 +262,7 @@ export function useHostConnection({
   );
   return {
     installationState,
+    hostOrigin,
     context: displayContext,
     connectionStatus,
     connectionLabel,
