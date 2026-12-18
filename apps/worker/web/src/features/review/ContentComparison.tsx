@@ -231,6 +231,7 @@ export function ValueComparison({
 }
 
 function KindDiffBlock({ kind, group }: { kind: "worldbook" | "regex" | "start"; group: SubmissionDiff["worldbook"] }) {
+  const reordered = group.reordered ?? [];
   const changes = [
     ...group.added.map((entry) => ({
       entry,
@@ -255,9 +256,24 @@ function KindDiffBlock({ kind, group }: { kind: "worldbook" | "regex" | "start";
             <span className="review-change-modified">修改 {group.modified.length}</span>
           ) : null}
           {group.deleted.length > 0 ? <span className="review-change-deleted">删除 {group.deleted.length}</span> : null}
+          {reordered.length > 0 ? <span className="review-change-modified">调序 {reordered.length}</span> : null}
           <span className="review-muted">未变 {group.unchanged}</span>
         </div>
       </div>
+
+      {reordered.length > 0 ? (
+        <div className="grid gap-1 break-all">
+          <strong>执行顺序变化</strong>
+          <p className="review-muted">仅比较两版都能识别的脚本，不计新增或删除。</p>
+          <ul>
+            {reordered.map((entry) => (
+              <li key={entry.entryKey}>
+                {entry.name}（{entry.entryKey}）：第 {entry.beforeRank} 位 → 第 {entry.afterRank} 位
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       {changes.length > 0 ? (
         <div className="review-diff-entries">
@@ -281,9 +297,9 @@ function KindDiffBlock({ kind, group }: { kind: "worldbook" | "regex" | "start";
             </details>
           ))}
         </div>
-      ) : (
+      ) : reordered.length === 0 ? (
         <p className="review-muted review-diff-no-change">与公开基线一致，无条目变更。</p>
-      )}
+      ) : null}
 
       {group.entries.length > 0 ? (
         <details className="review-full-content-drawer">

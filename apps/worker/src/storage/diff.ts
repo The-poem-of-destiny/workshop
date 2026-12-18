@@ -13,6 +13,7 @@ interface KindDiff {
   added: EntryChange[];
   modified: EntryChange[];
   deleted: EntryChange[];
+  reordered?: Array<{ entryKey: string; name: string; beforeRank: number; afterRank: number }>;
   unchanged: number;
   entries: Array<{ entryKey: string; name: string; value: Record<string, unknown> }>;
 }
@@ -81,6 +82,15 @@ function diffKind(currentText: string | null, previousText: string | null, kind:
   const added: EntryChange[] = [];
   const modified: EntryChange[] = [];
   const deleted: EntryChange[] = [];
+  // Compare only surviving, identifiable scripts: inserting or deleting a neighbour is not a reorder.
+  const previousRanks = new Map(
+    (kind === "regex"
+      ? previous.filter((ref) => after.has(ref.entryKey) && !ref.entryKey.startsWith("index:"))
+      : []
+    ).map((ref, index) => [ref.entryKey, index + 1]),
+  );
+  const reordered: NonNullable<KindDiff["reordered"]> = [];
+  let currentRank = 0;
   let unchanged = 0;
 
   for (const [key, ref] of after) {
@@ -89,6 +99,10 @@ function diffKind(currentText: string | null, previousText: string | null, kind:
       added.push({ entryKey: key, name: entryName(ref.entry, key), before: null, after: ref.entry });
       continue;
     }
+    const beforeRank = previousRanks.get(key);
+    const afterRank = beforeRank === undefined ? undefined : ++currentRank;
+    const moved = beforeRank !== undefined && afterRank !== undefined && beforeRank !== afterRank;
+    if (moved) reordered.push({ entryKey: key, name: entryName(ref.entry, key), beforeRank, afterRank });
     const oldValue = comparable(old.entry);
     const newValue = comparable(ref.entry);
     const changedFields = Array.from(new Set([...Object.keys(oldValue), ...Object.keys(newValue)])).filter(
@@ -102,7 +116,7 @@ function diffKind(currentText: string | null, previousText: string | null, kind:
         before: old.entry,
         after: ref.entry,
       });
-    } else {
+    } else if (!moved) {
       unchanged += 1;
     }
   }
@@ -116,6 +130,7 @@ function diffKind(currentText: string | null, previousText: string | null, kind:
     added: added.sort(order),
     modified: modified.sort(order),
     deleted: deleted.sort(order),
+    ...(kind === "regex" ? { reordered } : {}),
     unchanged,
     entries: current.map((ref) => ({
       entryKey: ref.entryKey,
