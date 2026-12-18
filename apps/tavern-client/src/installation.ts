@@ -177,10 +177,30 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
   checkContext();
   checkCancelled();
   let writeOutcome: InstallWriteOutcome = "partial_write";
+  let recordBeforeCompletion: RecordSet | undefined;
+  let hostMayHaveWritten = false;
+  // Only a rejection we originated before giving the host replacement data proves no
+  // replacement happened. A host exception, including a wrapped exception, is ambiguous.
+  let comparisonRejection: Error | undefined;
+  const rejectComparison = (message: string): never => {
+    comparisonRejection = new Error(message);
+    throw comparisonRejection;
+  };
+  const writeHost = async (write: () => Promise<unknown>) => {
+    const before = hostMayHaveWritten;
+    comparisonRejection = undefined;
+    hostMayHaveWritten = true;
+    try {
+      await write();
+    } catch (error) {
+      if (error === comparisonRejection && comparisonRejection) hostMayHaveWritten = before;
+      throw error;
+    }
+  };
   try {
-    const recordBeforeCompletion = await persistPending(host, plan, fresh);
+    recordBeforeCompletion = await persistPending(host, plan, fresh);
     if (target && !fresh.names.includes(target)) {
-      await host.createBook(target);
+      await writeHost(() => host.createBook(target));
       expected.set(target, []);
     }
     const touched = touchedBookNames(fresh, old, intent, target, book);
@@ -191,13 +211,15 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
     const applyBooks = async () => {
       for (const name of touched) {
         checkContext();
-        await host.updateBook(name, (rows) => {
-          checkContext();
-          if (stable(rows) !== stable(expected.get(name))) throw new Error("世界书已改变，请重新预览");
-          const next = plannedBookRows(fresh, old, intent, target, book, name, rows);
-          expected.set(name, next);
-          return next;
-        });
+        await writeHost(() =>
+          host.updateBook(name, (rows) => {
+            checkContext();
+            if (stable(rows) !== stable(expected.get(name))) rejectComparison("世界书已改变，请重新预览");
+            const next = plannedBookRows(fresh, old, intent, target, book, name, rows);
+            expected.set(name, next);
+            return next;
+          }),
+        );
         const actual = await host.book(name);
         const desired = expected.get(name) ?? [];
         // TavernHelper's replaceWorldbook runs every entry (including pre-existing untouched
@@ -212,11 +234,13 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       if (!((old?.regex.length ?? 0) || regex.length)) return;
       checkContext();
       const desiredRegex = [...fresh.regex.filter((row) => !oldRegex.has(stable(row))), ...regex];
-      await host.updateRegex((rows) => {
-        checkContext();
-        if (stable(rows) !== stable(fresh.regex)) throw new Error("当前角色卡的正则已变化，请重新检查");
-        return desiredRegex;
-      });
+      await writeHost(() =>
+        host.updateRegex((rows) => {
+          checkContext();
+          if (stable(rows) !== stable(fresh.regex)) rejectComparison("当前角色卡的正则已变化，请重新检查");
+          return desiredRegex;
+        }),
+      );
       if (stable(host.regex().map(projectRegex)) !== stable(desiredRegex.map(projectRegex)))
         throw new Error("状态未知：正则写入后重读不一致，请重新扫描");
     };
@@ -234,12 +258,14 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       await applyBooks();
       await applyRegex();
     }
-    if (intent.action !== "migrate") await applyStartSlot(host, plan, fresh, checkContext);
+    if (intent.action !== "migrate" && stable(old?.start ?? null) !== stable(plan.start)) {
+      await writeHost(() => applyStartSlot(host, plan, fresh, checkContext));
+    }
     if (intent.bindWorldbook && target) {
       // Only claim a completed book write after applyBooks has checked its read-back.
       if (touched.includes(target)) writeOutcome = "worldbook_written_binding_unconfirmed";
       checkContext();
-      await host.bind(target);
+      await writeHost(() => host.bind(target));
       const bindings = host.bindings();
       if (
         host.character() !== fresh.character ||
@@ -259,6 +285,20 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       scan: discover(await capture(host, finalScopeWorldbooks)).scan,
     };
   } catch (error) {
+    if (recordBeforeCompletion && !hostMayHaveWritten) {
+      try {
+        await changeRecords(host, [
+          { id: result.instanceId, before: recordBeforeCompletion, after: fresh.records[result.instanceId] },
+        ]);
+      } catch (restoreError) {
+        // A full store or a competing change must not fall back to an invisible restore.
+        throw new InstallWriteError(
+          writeOutcome,
+          new AggregateError([error, restoreError], "无法恢复安装记录，请重新扫描"),
+        );
+      }
+      throw error;
+    }
     throw new InstallWriteError(writeOutcome, error);
   }
 }

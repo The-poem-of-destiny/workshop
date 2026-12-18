@@ -313,10 +313,27 @@ test("updater rechecks latest content, preventing read/write gap overwrite", asy
     entries(h.state.books.A)[0].content += "racing edit";
   };
   await assert.rejects(h.manager.confirm(p.previewId), /世界书已改变/);
-  assert.equal(h.state.writes, writes + 1); // Only the pending registry record was stored.
-  assert.equal(h.state.records[p.instanceId].pending, true);
+  assert.equal(h.state.writes, writes + 2); // Store pending, then restore the unchanged record.
+  assert.equal(h.state.records[p.instanceId].pending, undefined);
+  assert.ok(entries(h.state.books.A)[0].content.includes("racing edit"));
+  h.state.beforeUpdate = null;
+  const retry = await h.manager.preview({ action: "uninstall", instanceId: id });
+  await h.manager.confirm(retry.previewId);
+  assert.equal(h.state.records[id], undefined);
+});
+test("a quota failure during a known-before-write restore leaves the shared pending record", async () => {
+  const h = harness();
+  const id = await install(h, "A");
+  const preview = await h.manager.preview({ action: "uninstall", instanceId: id });
+  h.state.beforeUpdate = () => {
+    entries(h.state.books.A)[0].content += "racing edit";
+    h.state.failPendingSave = true;
+  };
+  await assert.rejects(h.manager.confirm(preview.previewId), /无法恢复安装记录/);
+  assert.equal(h.state.records[id].pending, true);
   assert.ok(entries(h.state.books.A)[0].content.includes("racing edit"));
 });
+
 test("scan explicitly reports all books, failed reads and ambiguous names or malformed metadata without writes", async () => {
   const h = harness();
   h.state.books.A = [
