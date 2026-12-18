@@ -1,4 +1,5 @@
 import { MAX_CUSTOM_TAGS, orderedPresetTagGroups, type ProjectType } from "@workshop/domain";
+import { clsx } from "clsx";
 import { useState } from "react";
 import { Input } from "../../../components/ui/input";
 
@@ -52,11 +53,14 @@ export function TagPicker({
   }
 
   return (
-    <div className="tag-picker">
-      <div className="tag-chips">
-        {value.length === 0 ? <span className="tag-empty">还没有选择标签。</span> : null}
+    <div className="grid gap-2">
+      <div className="flex min-h-[30px] flex-wrap items-center gap-1.5">
+        {value.length === 0 ? <span className="text-[13px] text-[var(--dim)]">还没有选择标签。</span> : null}
         {value.map((tag) => (
-          <span className="tag-chip" key={tag}>
+          <span
+            className="tag-chip inline-flex items-center gap-1 rounded-full border border-[var(--accent)] bg-[rgba(190,164,125,0.12)] py-[3px] pr-1.5 pl-2.5 text-xs text-[var(--text)]"
+            key={tag}
+          >
             {tag}
             <button
               type="button"
@@ -64,16 +68,18 @@ export function TagPicker({
               title="移除"
               disabled={disabled}
               onClick={() => toggle(tag)}
+              className="inline-flex min-h-5 items-center justify-center rounded-full border-0 bg-transparent px-1 text-[13px] leading-none text-[var(--muted)] transition-colors hover:bg-white/[0.08] hover:text-[var(--text)] disabled:opacity-45"
             >
               ×
             </button>
           </span>
         ))}
       </div>
-      <div className="tag-input-row">
+      <div className="flex items-center gap-2">
         <Input
           id={`${idPrefix}-tag-input`}
           aria-label="添加项目标签"
+          className="min-w-0 flex-1"
           value={draft}
           placeholder="输入自定义标签后按 Enter 或逗号添加"
           disabled={disabled}
@@ -93,39 +99,51 @@ export function TagPicker({
           type="button"
           disabled={disabled || !draft.trim()}
           onClick={() => commit(draft)}
-          className="inline-flex h-10 shrink-0 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-4 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-45"
+          className="inline-flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-4 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-45"
         >
           添加
         </button>
       </div>
-      <p className={`tag-count${atLimit ? " is-over" : ""}`}>
+      <p className={clsx("m-0 text-[13px]", atLimit ? "text-[var(--warning)]" : "text-[var(--dim)]")}>
         已选 {value.length} / {MAX_CUSTOM_TAGS}
       </p>
       {limitMessage ? (
-        <p className="asset-error" role="alert">
+        <p className="m-0 text-[13px] leading-[1.5] text-[var(--danger)]" role="alert">
           {limitMessage}
         </p>
       ) : null}
       {groups.length > 0 ? (
-        <div className="tag-groups">
+        <div className="grid gap-1.5">
           {groups.map((group) => (
-            <details className="tag-group" key={group.name} open={group.tags.some((option) => value.includes(option))}>
-              <summary>
+            <details
+              className="tag-group rounded-[6px] border border-[var(--border)] bg-[var(--surface-muted)]"
+              key={group.name}
+              open={group.tags.some((option) => value.includes(option))}
+            >
+              <summary className="cursor-pointer px-2.5 py-2 text-[13px] text-[var(--muted)] transition-colors hover:text-[var(--text)]">
                 {group.name}（{group.tags.length}）
               </summary>
-              <div className="tag-options">
-                {group.tags.map((option) => (
-                  <button
-                    type="button"
-                    key={option}
-                    className={`tag-option${value.includes(option) ? " is-selected" : ""}`}
-                    aria-pressed={value.includes(option)}
-                    disabled={disabled || (atLimit && !value.includes(option))}
-                    onClick={() => toggle(option)}
-                  >
-                    {option}
-                  </button>
-                ))}
+              <div className="tag-options flex flex-wrap gap-1.5 px-2.5 pb-2.5">
+                {group.tags.map((option) => {
+                  const selected = value.includes(option);
+                  return (
+                    <button
+                      type="button"
+                      key={option}
+                      aria-pressed={selected}
+                      disabled={disabled || (atLimit && !selected)}
+                      onClick={() => toggle(option)}
+                      className={clsx(
+                        "inline-flex min-h-7 items-center rounded-md border px-2.5 py-0.5 text-[13px] transition-colors disabled:opacity-45",
+                        selected
+                          ? "border-[var(--accent)] bg-[rgba(190,164,125,0.18)] font-medium text-[var(--text)]"
+                          : "border-[var(--border-strong)] bg-[var(--surface-raised)] text-[var(--muted)] hover:border-[var(--accent-border)] hover:text-[var(--text)]",
+                      )}
+                    >
+                      {option}
+                    </button>
+                  );
+                })}
               </div>
             </details>
           ))}

@@ -92,6 +92,59 @@ function scheduleLocateAfterTabSwitch(root: { current: HTMLElement | null }): ()
   };
 }
 
+const CREATE_FIELD_ORDER: readonly Field[] = [
+  "title",
+  "projectType",
+  "includedTypes",
+  "coverPositionX",
+  "coverPositionY",
+  "coverZoom",
+  "versionLabel",
+  "summary",
+  "description",
+  "changelog",
+  "tags",
+  "schemaVersion",
+  "discordThreadUrl",
+  "requirements",
+  "variableUsage",
+  "authorTokenEstimate",
+];
+
+const EDIT_FIELD_ORDER: readonly Field[] = [
+  "title",
+  "projectType",
+  "includedTypes",
+  "summary",
+  "description",
+  "versionLabel",
+  "changelog",
+  "tags",
+  "schemaVersion",
+  "discordThreadUrl",
+  "requirements",
+  "variableUsage",
+  "authorTokenEstimate",
+  "coverPositionX",
+  "coverPositionY",
+  "coverZoom",
+];
+
+function firstMetadataError(
+  errors: Errors,
+  identity: string,
+  relationError: string | null,
+  tokenError: string | null,
+): [Field, string] | null {
+  const order = identity === "create" ? CREATE_FIELD_ORDER : EDIT_FIELD_ORDER;
+  for (const field of order) {
+    const message =
+      errors[field] ?? (field === "requirements" ? relationError : field === "authorTokenEstimate" ? tokenError : null);
+    if (message) return [field, message];
+  }
+  return null;
+}
+
 export function useMetadataFeedback(
   form: ProjectForm,
   identity: string,
@@ -113,6 +166,10 @@ export function useMetadataFeedback(
   }
   const relations = requirementStatus(form.requirements);
   const tokenError = tokenEstimateError(form.authorTokenEstimate, previous);
+  if (identity !== "create") {
+    if (!form.title.trim()) errors.title = "请填写作品标题。";
+    if (!form.projectType) errors.projectType = "请选择主要分类。";
+  }
   if (countCodePoints(form.summary) > MAX_SUMMARY_LENGTH)
     errors.summary = `卡片简介最多 ${MAX_SUMMARY_LENGTH} 字，请精简后再保存。`;
   if (countCodePoints(form.changelog) > MAX_CHANGELOG_LENGTH)
@@ -127,35 +184,7 @@ export function useMetadataFeedback(
 
   // The API's field order differs from the two forms (notably the two
   // version fields). The footer and "去修改" must refer to the same control.
-  const firstEntry: [Field, string] | null =
-    (errors.title ? ["title", errors.title] : null) ??
-    (identity === "create"
-      ? ((errors.projectType ? ["projectType", errors.projectType] : null) ??
-        (errors.includedTypes ? ["includedTypes", errors.includedTypes] : null) ??
-        (errors.coverPositionX ? ["coverPositionX", errors.coverPositionX] : null) ??
-        (errors.coverPositionY ? ["coverPositionY", errors.coverPositionY] : null) ??
-        (errors.coverZoom ? ["coverZoom", errors.coverZoom] : null) ??
-        (errors.versionLabel ? ["versionLabel", errors.versionLabel] : null) ??
-        (errors.summary ? ["summary", errors.summary] : null) ??
-        (errors.description ? ["description", errors.description] : null) ??
-        (errors.changelog ? ["changelog", errors.changelog] : null))
-      : ((errors.versionLabel ? ["versionLabel", errors.versionLabel] : null) ??
-        (errors.summary ? ["summary", errors.summary] : null) ??
-        (errors.description ? ["description", errors.description] : null) ??
-        (errors.changelog ? ["changelog", errors.changelog] : null) ??
-        (errors.projectType ? ["projectType", errors.projectType] : null) ??
-        (errors.includedTypes ? ["includedTypes", errors.includedTypes] : null))) ??
-    (errors.tags ? ["tags", errors.tags] : null) ??
-    (errors.schemaVersion ? ["schemaVersion", errors.schemaVersion] : null) ??
-    (errors.discordThreadUrl ? ["discordThreadUrl", errors.discordThreadUrl] : null) ??
-    (errors.requirements ? ["requirements", errors.requirements] : null) ??
-    (relations.firstError ? ["requirements", relations.firstError] : null) ??
-    (errors.variableUsage ? ["variableUsage", errors.variableUsage] : null) ??
-    (errors.authorTokenEstimate ? ["authorTokenEstimate", errors.authorTokenEstimate] : null) ??
-    (tokenError ? ["authorTokenEstimate", tokenError] : null) ??
-    (errors.coverPositionX ? ["coverPositionX", errors.coverPositionX] : null) ??
-    (errors.coverPositionY ? ["coverPositionY", errors.coverPositionY] : null) ??
-    (errors.coverZoom ? ["coverZoom", errors.coverZoom] : null);
+  const firstEntry = firstMetadataError(errors, identity, relations.firstError, tokenError);
   const firstField = firstEntry?.[0] ?? null;
   const first = firstEntry?.[1] ?? null;
   const firstFieldRef = useRef(firstField);

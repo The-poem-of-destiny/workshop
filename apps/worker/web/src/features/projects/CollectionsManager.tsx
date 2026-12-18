@@ -461,8 +461,8 @@ export function ProjectCollectionsField({
   }
 
   return (
-    <section className="workspace-section authoring-section">
-      <h3>所属作品合集</h3>
+    <section className="grid gap-3">
+      <h3 className="m-0 text-[15px] font-semibold text-[var(--text)]">所属作品合集</h3>
       {conflict ? (
         <div key={conflict} className="detail-state-error" role="alert" tabIndex={-1} ref={focusConflict}>
           <p>
@@ -472,16 +472,20 @@ export function ProjectCollectionsField({
           </p>
         </div>
       ) : reloaded ? (
-        <p role="status">
+        <p className="m-0 text-xs text-[var(--muted)]" role="status">
           已读取最新归属。{changed ? "已保留可用的勾选修改，请核对后再保存。" : "没有需要保存的修改。"}
         </p>
       ) : null}
-      {selectionRemoved ? <p role="status">有勾选的合集已不可用，已从本次选择中移除。</p> : null}
+      {selectionRemoved ? (
+        <p className="m-0 text-xs text-[var(--warning)]" role="status">
+          有勾选的合集已不可用，已从本次选择中移除。
+        </p>
+      ) : null}
       {collections.length === 0 ? (
-        <p className="workspace-muted">暂无合集，可在「我的项目」页面新建系列合集。</p>
+        <p className="m-0 text-[13px] text-[var(--muted)]">暂无合集，可在「我的项目」页面新建系列合集。</p>
       ) : (
         <>
-          <p className="workspace-muted">勾选所属合集，保存后立即生效：</p>
+          <p className="m-0 text-[13px] text-[var(--muted)]">勾选所属合集，保存后立即生效：</p>
           <div className="collection-project-checklist">
             {collections.map((collection) => (
               <label key={collection.id} className="collection-check-row">
@@ -501,13 +505,23 @@ export function ProjectCollectionsField({
         </>
       )}
       {canAuthor && (collections.length > 0 || conflict) ? (
-        <div className="actions">
+        <div className="flex flex-wrap items-center gap-2">
           {conflict ? (
-            <button type="button" disabled={busy} onClick={() => void readLatestMemberships()}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void readLatestMemberships()}
+              className="inline-flex h-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3.5 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-45"
+            >
               {busy ? "读取中…" : "读取最新归属"}
             </button>
           ) : (
-            <button type="button" disabled={!canSave} onClick={() => void saveMembership()}>
+            <button
+              type="button"
+              disabled={!canSave}
+              onClick={() => void saveMembership()}
+              className="inline-flex h-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3.5 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-45"
+            >
               保存合集归属
             </button>
           )}

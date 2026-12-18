@@ -3,7 +3,7 @@ import { AssetPicker } from "./AssetPicker";
 import { CheckPanel } from "./CheckPanel";
 import { CurrentVersionEntries, type useSavedEntries } from "./CurrentVersionEntries";
 import type { LocalCheck } from "./checker";
-import { EDITOR_CARD_CLASS } from "./EditorWorkspaceChrome";
+import { EDITOR_CARD_CLASS, EDITOR_SCROLL_MARGIN_CLASS } from "./EditorWorkspaceChrome";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 
 export function ProjectFilesSection({
@@ -13,6 +13,7 @@ export function ProjectFilesSection({
   metadataUnsaved,
   busy,
   frozen,
+  readOnlyReason,
   dirty,
   worldbook,
   regexAssets,
@@ -45,6 +46,7 @@ export function ProjectFilesSection({
   metadataUnsaved: boolean;
   busy: boolean;
   frozen: boolean;
+  readOnlyReason?: string | null;
   dirty: boolean;
   worldbook: ReturnType<typeof useDraftAssetSelection>["worldbook"];
   regexAssets: ReturnType<typeof useDraftAssetSelection>["regexAssets"];
@@ -72,7 +74,7 @@ export function ProjectFilesSection({
   onError: (message: string) => void;
 }) {
   return (
-    <div id="editor-sec-files" tabIndex={-1} className="flex flex-col gap-5">
+    <div id="editor-sec-files" tabIndex={-1} className={`flex flex-col gap-5 ${EDITOR_SCROLL_MARGIN_CLASS}`}>
       {!frozen && inventory ? (
         <section className={EDITOR_CARD_CLASS}>
           <div className="flex flex-col gap-1">
@@ -106,6 +108,13 @@ export function ProjectFilesSection({
             onUploadRegex={onUploadRegex}
             onUploadStart={onUploadStart}
           />
+        </section>
+      ) : frozen && readOnlyReason ? (
+        <section className={EDITOR_CARD_CLASS}>
+          <div className="flex flex-col gap-1">
+            <h3 className="m-0 text-[15px] font-semibold text-[var(--text)]">内容文件（当前只读）</h3>
+            <p className="m-0 text-xs leading-[1.6] text-[var(--muted)]">{readOnlyReason}</p>
+          </div>
         </section>
       ) : null}
 
