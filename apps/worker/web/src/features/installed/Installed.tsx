@@ -472,9 +472,13 @@ function InstalledScopeSummary({
   onOpenLegacyDialog: (worldbooks: string[]) => void;
   onReinstall?: () => void;
 }) {
+  const warnHeading = "text-xs text-amber-600";
   return (
-    <section className="installed-scope" aria-label="本次扫描结果范围">
-      <h2>本次已扫描范围</h2>
+    <section
+      className="rounded-lg border border-border bg-card p-4 text-xs text-muted-foreground break-words"
+      aria-label="本次扫描结果范围"
+    >
+      <h2 className="m-0 text-sm text-foreground">本次已扫描范围</h2>
       <p>
         世界书：{scan.scope.worldbooks.join("、") || "无"} · 当前角色卡：
         {formatCharacterCardName(scan.scope.character)}
@@ -493,8 +497,8 @@ function InstalledScopeSummary({
       </div>
       {scan.failures.length ? (
         <>
-          <h3>读取异常项</h3>
-          <ul>
+          <h3 className={warnHeading}>读取异常项</h3>
+          <ul className="space-y-2">
             {scanEntryKeys(scan.failures).map(({ entry: failure, key }) => (
               <li key={key}>
                 {failure.location}：{failure.reason}
@@ -505,8 +509,8 @@ function InstalledScopeSummary({
       ) : null}
       {scan.ambiguous.length ? (
         <>
-          <h3>待核对内容</h3>
-          <ul>
+          <h3 className={warnHeading}>待核对内容</h3>
+          <ul className="space-y-2">
             {scanEntryKeys(scan.ambiguous).map(({ entry: item, key }) => (
               <li key={key}>
                 <strong>{item.location}</strong>：{item.reason}
@@ -697,16 +701,6 @@ export function Installed({
           <p className="installed-sub">同一项目在每本世界书中最多安装一份；更新、迁移和卸载只针对你选中的位置。</p>
         </div>
         <div className="installed-head-actions">
-          {legacyBookItems.length > 0 && !installBlock ? (
-            <Button
-              type="button"
-              size="sm"
-              disabled={scanning || mutating || converting || batchRunning}
-              onClick={() => openLegacyMigrationDialog(legacyWorldbooks)}
-            >
-              {converting ? "迁移中…" : `一键迁移旧格式（${legacyBookItems.length}）`}
-            </Button>
-          ) : null}
           {updateItems.length > 0 && !installBlock && onBatchUpdate ? (
             <Button
               type="button"

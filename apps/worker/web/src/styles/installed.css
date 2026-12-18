@@ -132,15 +132,6 @@
   font-size: var(--fs-compact);
   overflow-wrap: anywhere;
 }
-.installed-scope h2 {
-  margin: 0;
-  font-size: var(--fs-base);
-  color: var(--text);
-}
-.installed-scope h3 {
-  font-size: var(--fs-sm);
-  color: var(--warning);
-}
 .installed-scope-picker summary {
   display: flex;
   flex-wrap: wrap;
@@ -375,9 +366,6 @@
   .installed-head {
     flex-wrap: wrap;
   }
-}
-.installed-scope li + li {
-  margin-top: 8px;
 }
 
 .installed-head-actions {

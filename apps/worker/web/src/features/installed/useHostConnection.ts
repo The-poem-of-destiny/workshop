@@ -172,7 +172,8 @@ export function useHostConnection({
     setConversionReceipt(null);
     setError(null);
     setNotice(null);
-    const scope = { worldbooks, character: context?.installationScan?.scope.character ?? null };
+    const rescanBooks = context?.installationScan?.scope.worldbooks ?? worldbooks;
+    const scope = { worldbooks: rescanBooks, character: context?.installationScan?.scope.character ?? null };
     let conversionError: string | null = null;
     try {
       const result = await bridge.convertLegacy(worldbooks);
@@ -182,7 +183,7 @@ export function useHostConnection({
       setError(conversionError);
     } finally {
       try {
-        const scan = await bridge.scan(worldbooks);
+        const scan = await bridge.scan(rescanBooks);
         setContext((previous) => (previous ? { ...previous, installationScan: scan } : previous));
       } catch (reason) {
         setError(
