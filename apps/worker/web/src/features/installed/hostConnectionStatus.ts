@@ -1,7 +1,8 @@
-import type { InstallScan } from "@workshop/contracts";
+import type { InstallScan, WorldbookTokenEstimateContract } from "@workshop/contracts";
 import { formatUnverifiedClientMessage } from "../../lib/api-client";
 import { isInstallScan } from "../../lib/install-bridge";
 import { newId } from "../../lib/newId";
+import { sumTokenEstimates } from "./installedStats";
 
 export interface HostContext {
   connected: boolean;
@@ -277,15 +278,39 @@ export function mergeInstallationScan(previous: InstallScan | null | undefined, 
     return false;
   };
 
+  const mergedInstances = [...keptInstances, ...nextInstances];
+  const mergedWorldbooks = [...new Set([...previous.scope.worldbooks, ...next.scope.worldbooks])].sort();
+  const previousBooks = new Set(previous.scope.worldbooks);
+  let tokenSummary: InstallScan["tokenSummary"];
+  if (next.tokenSummary && mergedWorldbooks.every((book) => scannedBooks.has(book))) {
+    tokenSummary = next.tokenSummary;
+  } else if (previous.tokenSummary) {
+    const installed = sumTokenEstimates(
+      mergedInstances
+        .map((instance) => instance.tokenEstimate)
+        .filter((estimate): estimate is WorldbookTokenEstimateContract => Boolean(estimate)),
+    );
+    const other =
+      next.tokenSummary && next.scope.worldbooks.every((book) => !previousBooks.has(book))
+        ? sumTokenEstimates([previous.tokenSummary.other, next.tokenSummary.other])
+        : previous.tokenSummary.other;
+    tokenSummary = {
+      total: sumTokenEstimates([installed, other]),
+      installed,
+      other,
+    };
+  }
+
   return {
-    instances: [...keptInstances, ...nextInstances],
+    instances: mergedInstances,
     scope: {
-      worldbooks: [...new Set([...previous.scope.worldbooks, ...next.scope.worldbooks])].sort(),
+      worldbooks: mergedWorldbooks,
       character: next.scope.character,
       regex: next.scope.regex,
       otherCharacters: next.scope.otherCharacters,
     },
     failures: [...previous.failures.filter((item) => !isInNextScope(item.location)), ...next.failures],
     ambiguous: [...previous.ambiguous.filter((item) => !isInNextScope(item.location)), ...next.ambiguous],
+    ...(tokenSummary ? { tokenSummary } : {}),
   };
 }

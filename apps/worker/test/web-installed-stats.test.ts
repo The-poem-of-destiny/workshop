@@ -1,5 +1,6 @@
 import type { InstallInstance, InstallScan, WorldbookTokenEstimateContract } from "@workshop/contracts";
 import { describe, expect, it } from "vitest";
+import { mergeInstallationScan } from "../web/src/features/installed/hostConnectionStatus";
 import {
   computeInstanceShare,
   countInstalledFilters,
@@ -62,17 +63,93 @@ function makeItem(
 }
 
 describe("installed token stats helpers", () => {
-  it("detects all-disabled worldbook instances", () => {
+  it("detects all-disabled installations only when no regex or start pack remains active", () => {
     const disabled = makeItem("a", {
       instance: { tokenEstimate: makeEstimate({ disabledCount: 3, disabledTokens: 400 }) },
+    });
+    const disabledWithEnabledRegex = makeItem("a-regex", {
+      instance: {
+        regexCount: 1,
+        enabledRegexCount: 1,
+        tokenEstimate: makeEstimate({ disabledCount: 3, disabledTokens: 400 }),
+      },
+    });
+    const disabledWithDisabledRegex = makeItem("a-regex-off", {
+      instance: {
+        regexCount: 1,
+        enabledRegexCount: 0,
+        tokenEstimate: makeEstimate({ disabledCount: 3, disabledTokens: 400 }),
+      },
+    });
+    const disabledWithStartPack = makeItem("a-start", {
+      instance: {
+        startCount: 1,
+        tokenEstimate: makeEstimate({ disabledCount: 3, disabledTokens: 400 }),
+      },
     });
     const active = makeItem("b", {
       instance: { tokenEstimate: makeEstimate({ constantCount: 1, constantTokens: 120, disabledCount: 2 }) },
     });
     const noEstimate = makeItem("c");
     expect(isInstanceAllDisabled(disabled.instance)).toBe(true);
+    expect(isInstanceAllDisabled(disabledWithEnabledRegex.instance)).toBe(false);
+    expect(isInstanceAllDisabled(disabledWithDisabledRegex.instance)).toBe(true);
+    expect(isInstanceAllDisabled(disabledWithStartPack.instance)).toBe(false);
     expect(isInstanceAllDisabled(active.instance)).toBe(false);
     expect(isInstanceAllDisabled(noEstimate.instance)).toBe(false);
+  });
+
+  it("preserves scope base/other token totals when mergeInstallationScan applies a partial update", () => {
+    const baseEstimate = makeEstimate({ constantTokens: 900, constantCount: 5 });
+    const instA = makeItem("a", {
+      instance: {
+        location: { worldbook: "命定之诗", character: null },
+        tokenEstimate: makeEstimate({ constantTokens: 100, constantCount: 1 }),
+      },
+    }).instance;
+    const instB = makeItem("b", {
+      instance: {
+        location: { worldbook: "扩展书", character: null },
+        tokenEstimate: makeEstimate({ constantTokens: 200, constantCount: 2 }),
+      },
+    }).instance;
+    const previous: InstallScan = {
+      instances: [instA, instB],
+      scope: {
+        worldbooks: ["命定之诗", "扩展书"],
+        character: "命定之诗.png",
+        regex: "current-character-only",
+        otherCharacters: "not-scanned",
+      },
+      failures: [],
+      ambiguous: [],
+      tokenSummary: {
+        total: makeEstimate({ constantTokens: 1200, constantCount: 8 }),
+        installed: makeEstimate({ constantTokens: 300, constantCount: 3 }),
+        other: baseEstimate,
+      },
+    };
+    // Simulate uninstalling instA from "命定之诗" with a subset scan of ["命定之诗"].
+    const next: InstallScan = {
+      instances: [],
+      scope: {
+        worldbooks: ["命定之诗"],
+        character: "命定之诗.png",
+        regex: "current-character-only",
+        otherCharacters: "not-scanned",
+      },
+      failures: [],
+      ambiguous: [],
+      tokenSummary: {
+        total: makeEstimate({ constantTokens: 600, constantCount: 3 }),
+        installed: makeEstimate(),
+        other: makeEstimate({ constantTokens: 600, constantCount: 3 }),
+      },
+    };
+    const merged = mergeInstallationScan(previous, next);
+    expect(merged.tokenSummary?.other.constantTokens).toBe(900);
+    expect(merged.tokenSummary?.installed.constantTokens).toBe(200);
+    expect(merged.tokenSummary?.total.constantTokens).toBe(1100);
   });
 
   it("computes instance share against active tokens with fallback to total tokens", () => {
