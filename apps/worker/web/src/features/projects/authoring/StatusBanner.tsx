@@ -1,26 +1,20 @@
 import type { AuthorProject, AuthorSubmission } from "../../../api";
 import { CHECK_STATUS_LABELS, formatDateTime, SUBMISSION_STATUS_LABELS } from "./status";
 
-function approvalDetail(entry: AuthorProject, publishedWorking: boolean, canAuthor: boolean) {
-  if (publishedWorking && entry.project.visibility === "public") {
-    return (
-      "这个版本已公开展示。" +
-      (canAuthor
-        ? "直接修改后点「保存草稿」或上传文件时会自动创建新版本草稿，不影响线上已发布内容。"
-        : "加入社区服务器后可继续修改并创建新版本。")
-    );
-  }
+function approvalDetail(canAuthor: boolean) {
   return (
-    "这个版本尚未公开。" + (canAuthor ? "公开展示后可继续修改更新。" : "加入社区服务器并公开展示后可新建版本继续修改。")
+    "这个版本已公开展示。" +
+    (canAuthor
+      ? "直接修改后点「保存草稿」或上传文件时会自动创建新版本草稿，不影响线上已发布内容。"
+      : "加入社区服务器后可继续修改并创建新版本。")
   );
 }
 
 function submissionBannerDetail(
-  entry: AuthorProject,
   submission: AuthorSubmission,
-  options: { publishedWorking: boolean; hasDraft: boolean; underReview: boolean; canAuthor: boolean },
+  options: { hasDraft: boolean; underReview: boolean; canAuthor: boolean },
 ): string {
-  const { publishedWorking, hasDraft, underReview, canAuthor } = options;
+  const { hasDraft, underReview, canAuthor } = options;
   if (submission.status === "rejected") {
     const action = canAuthor
       ? hasDraft
@@ -30,7 +24,7 @@ function submissionBannerDetail(
     return `退回于 ${formatDateTime(submission.reviewedAt ?? submission.resolvedAt)}。${action}`;
   }
   if (underReview) return reviewDetail(submission, canAuthor);
-  if (submission.status === "approved") return approvalDetail(entry, publishedWorking, canAuthor);
+  if (submission.status === "approved") return approvalDetail(canAuthor);
   if (submission.withdrawnAt) {
     const action = canAuthor
       ? "直接修改后点「保存草稿」或上传文件时会自动创建新版本草稿，不影响线上已发布内容。"
@@ -117,9 +111,7 @@ export function ProjectStatusBanner({
     );
   }
   const hiddenPublished = Boolean(entry.project.publishedVersionId && entry.project.visibility !== "public");
-  const approvedPublishedWorking =
-    publishedWorking && submission?.status === "approved" && submission.versionId === entry.workingVersionId;
-  if (hiddenPublished && !approvedPublishedWorking) {
+  if (hiddenPublished) {
     return (
       <HiddenPublishedBanner
         canAuthor={canAuthor}
@@ -158,8 +150,7 @@ export function ProjectStatusBanner({
       : underReview
         ? reviewTitle
         : "当前版本已冻结";
-  const detail = submissionBannerDetail(entry, submission, {
-    publishedWorking,
+  const detail = submissionBannerDetail(submission, {
     hasDraft,
     underReview,
     canAuthor,
@@ -183,11 +174,6 @@ export function ProjectStatusBanner({
         {underReview && onWithdrawOnly ? (
           <button type="button" onClick={onWithdrawOnly} disabled={busy}>
             仅撤回审核
-          </button>
-        ) : null}
-        {approved && publishedWorking && canAuthor && entry.project.visibility === "private" ? (
-          <button type="button" className="workspace-primary" onClick={onPublish} disabled={busy}>
-            {visibilityStale ? "刷新项目" : "公开展示"}
           </button>
         ) : null}
       </div>
