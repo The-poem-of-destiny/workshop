@@ -308,16 +308,14 @@ function finalizeGroups(
     if (records[id]?.pending) {
       group.invalid = true;
       if (group.instance.location.worldbook) {
-        health.suspect(group.instance.location.worldbook, "上次安装中途中断，请手动移除相关条目后重新安装", {
+        health.suspect(group.instance.location.worldbook, "上次安装中途中断，完成状态待核对", {
           book: group.instance.location.worldbook,
         });
       }
       if (group.instance.location.character) {
         health.suspect(
           `角色:${character}`,
-          group.instance.location.worldbook
-            ? "存在未完成的角色内容安装记录"
-            : "上次安装中途中断，请手动移除相关条目后重新安装",
+          group.instance.location.worldbook ? "存在未完成的角色内容安装记录" : "上次安装中途中断，完成状态待核对",
           { character: true },
         );
       }
@@ -490,15 +488,42 @@ function summarizeScanTokens(books: Snapshot["books"], validGroups: readonly Gro
   };
 }
 
+// Do not send parser/host exception text or row identifiers in the install dialog.
+const PREVIEW_AMBIGUITY_REASONS = new Set([
+  "主世界书中的角色卡正则记录不可靠",
+  "工坊开局设定键名与内部标识不一致",
+  "工坊开局设定缺少有效项目标识",
+  "同一角色卡存在多个开局设定安装记录",
+  "开局设定安装记录冲突",
+  "上次安装中途中断，完成状态待核对",
+  "存在未完成的角色内容安装记录",
+  "作品存在多份安装记录",
+  "安装标记被复制到了其他位置",
+  "安装记录、版本或条目信息存在冲突",
+  "条目的身份载体相互冲突",
+  "同一世界书中存在重复安装的作品",
+]);
+
 export function discover(snapshot: Snapshot): Discovery {
   const { books, character } = snapshot;
   const ambiguous: InstallScan["ambiguous"] = [];
   const groups = new Map<string, Group>();
   const ambiguousBooks = new Set<string>();
   let ambiguousCharacter = false;
+  const bookAmbiguityReasons = new Map<string, Set<string>>();
+  const characterAmbiguityReasons = new Set<string>();
   const suspect = (location: string, reason: string, scope: { book?: string; character?: boolean }) => {
-    if (scope.book !== undefined) ambiguousBooks.add(scope.book);
-    if (scope.character) ambiguousCharacter = true;
+    const safeReason = PREVIEW_AMBIGUITY_REASONS.has(reason) ? reason : "安装记录无法识别";
+    if (scope.book !== undefined) {
+      ambiguousBooks.add(scope.book);
+      const reasons = bookAmbiguityReasons.get(scope.book) ?? new Set<string>();
+      reasons.add(safeReason);
+      bookAmbiguityReasons.set(scope.book, reasons);
+    }
+    if (scope.character) {
+      ambiguousCharacter = true;
+      characterAmbiguityReasons.add(safeReason);
+    }
     ambiguous.push({ location, reason, guidance });
   };
   const add = instanceAssembler(snapshot, groups, suspect);
@@ -542,6 +567,8 @@ export function discover(snapshot: Snapshot): Discovery {
     groups,
     ambiguousBooks,
     ambiguousCharacter,
+    bookAmbiguityReasons,
+    characterAmbiguityReasons,
     scan: {
       instances: validGroups.map((g) => g.instance),
       scope: {

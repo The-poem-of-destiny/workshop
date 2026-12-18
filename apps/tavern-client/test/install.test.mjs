@@ -388,7 +388,7 @@ test("conflicting legacy identity prevents conversion without modifying the book
   assert.ok(scan.ambiguous.some((item) => item.location.startsWith("A /")));
   await assert.rejects(
     h.manager.preview({ action: "migrate", instanceId: "legacy:legacy:book:A", targetWorldbook: "B" }),
-    /冲突或损坏/,
+    /来源世界书「A」（条目的身份载体相互冲突）.*同一张角色卡.*已安装模组.*勾选涉及的世界书.*待核对内容.*不要删除归属不明的条目/,
   );
   assert.equal(h.state.writes, 0);
   assert.deepEqual(h.state.books, before);
@@ -580,9 +580,30 @@ test("official entries remain untouched; workshop markers require identity and i
         files: files("1"),
         targetWorldbook: "A",
       }),
-      /冲突或损坏/,
+      /目标世界书「A」.*已安装模组.*待核对内容/,
     );
   }
+});
+
+test("ambiguous target warning identifies the book without exposing blocked entry contents", async () => {
+  const h = harness();
+  h.state.character = null;
+  const target = "异常\u202e世界书";
+  h.state.books[target] = [{ name: "[工坊] blocked entry", content: "private-entry-text" }];
+  await assert.rejects(
+    h.manager.preview({
+      action: "install",
+      project: { id: "p", version: "1" },
+      files: { worldbook: files("1").worldbook },
+      targetWorldbook: target,
+    }),
+    (error) => {
+      assert.match(error.message, /目标世界书「异常 世界书」.*已安装模组.*待核对内容/);
+      assert.doesNotMatch(error.message, /blocked entry|private-entry-text|\u202e|请先手动移除|同一张角色卡/);
+      return true;
+    },
+  );
+  assert.equal(h.state.writes, 0);
 });
 
 test("ambiguous neighboring book and character-like book names do not block another location", async () => {
@@ -1445,7 +1466,12 @@ test("start-pack slot normalizes cw:<projectId> + [工坊] name, isolates user/t
       project: { id: "another-start", version: "1" },
       files: { start: startPackJson("v1") },
     }),
-    /冲突或损坏/,
+    (error) => {
+      assert.match(error.message, /当前角色卡（工坊开局设定缺少有效项目标识）.*已安装模组.*待核对内容/);
+      assert.doesNotMatch(error.message, /cw:broken|avatar\.png|请先手动移除/);
+      assert.doesNotMatch(error.message, /目标世界书|来源世界书/);
+      return true;
+    },
   );
   // Pure worldbook-only install to book A remains unaffected by character ambiguity.
   const wbOnly = await h.manager.preview({

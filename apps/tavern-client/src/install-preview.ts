@@ -317,14 +317,34 @@ function validateTarget(
   if (sourceBook && !snapshot.names.includes(sourceBook)) throw new Error("来源世界书不存在");
   if (sourceBook && (snapshot.failures.some((f) => f.location === sourceBook) || !snapshot.books.has(sourceBook)))
     throw new Error("来源世界书读取失败");
-  const manifestBooks = legacyRegexManifestBooks(snapshot, old, intent);
-  if (
-    (target.worldbook && found.ambiguousBooks.has(target.worldbook)) ||
-    (sourceBook && found.ambiguousBooks.has(sourceBook)) ||
-    manifestBooks.some((name) => found.ambiguousBooks.has(name)) ||
-    ((old?.instance.location.character || usesCharacter) && found.ambiguousCharacter)
-  )
-    throw new Error("操作位置存在冲突或损坏的条目，请先手动移除后重新安装");
+  const blockers: string[] = [];
+  const seenBooks = new Set<string>();
+  const addBook = (name: string | null | undefined, label: string) => {
+    if (!name || seenBooks.has(name) || !found.ambiguousBooks.has(name)) return;
+    seenBooks.add(name);
+    // Render a limited display label only; use the exact book name for all matching above.
+    const clean = name.replace(/[\p{Cc}\p{Cf}]/gu, " ").trim();
+    const chars = Array.from(clean);
+    const displayName = chars.length > 48 ? `${chars.slice(0, 48).join("")}…` : clean || "未命名";
+    const reasons = [...(found.bookAmbiguityReasons.get(name) ?? [])].slice(0, 2).join("、");
+    blockers.push(`${label}「${displayName}」${reasons ? `（${reasons}）` : ""}`);
+  };
+  addBook(target.worldbook, sourceBook === target.worldbook ? "来源和目标世界书" : "目标世界书");
+  addBook(sourceBook, "来源世界书");
+  for (const name of legacyRegexManifestBooks(snapshot, old, intent)) addBook(name, "存有旧版正则记录的世界书");
+  if ((old?.instance.location.character || usesCharacter) && found.ambiguousCharacter) {
+    const reasons = [...found.characterAmbiguityReasons].slice(0, 2).join("、");
+    blockers.push(`当前角色卡${reasons ? `（${reasons}）` : ""}`);
+  }
+  if (blockers.length) {
+    const shown = blockers.slice(0, 3).join("；");
+    const extra = blockers.length > 3 ? `；另有 ${blockers.length - 3} 处` : "";
+    const scan = seenBooks.size > 0 ? "在「已安装模组」勾选涉及的世界书并开始扫描" : "在「已安装模组」开始扫描";
+    const context = snapshot.character ? "请在同一张角色卡中，" : "请";
+    throw new Error(
+      `安装位置存在冲突或无法识别的记录：${shown}${extra}。${context}${scan}，查看「待核对内容」。请先备份，不要删除归属不明的条目。`,
+    );
+  }
 }
 
 export function plannedBookRows(

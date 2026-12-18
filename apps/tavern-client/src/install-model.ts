@@ -65,6 +65,8 @@ export type Discovery = {
   scan: InstallScan;
   ambiguousBooks: Set<string>;
   ambiguousCharacter: boolean;
+  bookAmbiguityReasons: Map<string, Set<string>>;
+  characterAmbiguityReasons: Set<string>;
 };
 export type Plan = {
   snapshot: Snapshot;
@@ -108,7 +110,7 @@ export interface InstallHost {
 }
 export const MANIFEST = "poem-workshop-character-regex-meta:v1\n";
 export const REGEX_RECORD = "poem-workshop-regex-meta:v1\n";
-export const guidance = "身份无法可靠确认，请手动卸载疑似内容后重新下载；不要认领或补写标记。";
+export const guidance = "身份无法可靠确认。请先备份并核对所列位置，不要删除归属不明的条目，也不要认领或补写标记。";
 export const copy = <T>(value: T): T => structuredClone(value);
 export function stable(value: unknown): string {
   if (value instanceof RegExp) return stable({ $regexp: value.source, flags: value.flags });
