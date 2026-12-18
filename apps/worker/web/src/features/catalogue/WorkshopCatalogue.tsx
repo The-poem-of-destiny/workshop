@@ -3,7 +3,7 @@ import { type FocusEvent, type RefObject, useCallback, useEffect, useLayoutEffec
 import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
-import { type SuccessNotice, SuccessToast } from "../../components/ui/success-toast";
+import type { ToastInput } from "../../components/ui/toast";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import { CollectionAuthorBanner } from "../projects/CollectionAuthorBanner";
 import { type DiscoveryPool, ProjectCard } from "../projects/ProjectCard";
@@ -130,8 +130,7 @@ export function WorkshopCatalogue({
   onLogin,
   onEditProject,
   setError,
-  setNotice,
-  blockSuccessToast,
+  pushToast,
   detailOpener,
   setSelected,
   onDiscordPrompt,
@@ -154,8 +153,7 @@ export function WorkshopCatalogue({
   onLogin: () => void;
   onEditProject: (project: ProjectSummary) => void;
   setError: (message: string | null, detail?: string | null) => void;
-  setNotice: (message: string | null) => void;
-  blockSuccessToast: boolean;
+  pushToast: (input: ToastInput) => void;
   detailOpener: RefObject<HTMLElement | null>;
   setSelected: (project: ProjectSummary | null) => void;
   onDiscordPrompt?: (target: DiscordPromptTarget) => void;
@@ -213,15 +211,6 @@ export function WorkshopCatalogue({
   const [subscribingIds, setSubscribingIds] = useState<ReadonlySet<string>>(() => new Set());
   const [hideTarget, setHideTarget] = useState<ProjectSummary | null>(null);
   const [hideBusy, setHideBusy] = useState(false);
-  const [success, setSuccess] = useState<SuccessNotice | null>(null);
-  const noticeId = useRef(0);
-  const successBlocked = blockSuccessToast || hideTarget !== null;
-  const dismissSuccess = useCallback((id: number) => {
-    setSuccess((current) => (current?.id === id ? null : current));
-  }, []);
-  useEffect(() => {
-    if (successBlocked && success) dismissSuccess(success.id);
-  }, [dismissSuccess, success, successBlocked]);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const pendingLayoutAnchorRef = useRef<{ layout: "cards" | "list"; top: number } | null>(null);
 
@@ -278,10 +267,13 @@ export function WorkshopCatalogue({
         .setSubscription(project.id, next)
         .then(() => {
           onSubscriptionChange(project.id, next, project);
-          setSuccess({
-            id: ++noticeId.current,
-            text: next ? "已订阅" : "已取消订阅",
-            subject: project.title,
+          const label = next ? "已订阅" : "已取消订阅";
+          pushToast({
+            tone: "success",
+            message: label,
+            description: project.title,
+            announcement: `${label}：${project.title}`,
+            dedupeKey: `subscription:${project.id}`,
             returnFocus: trigger,
           });
         })
@@ -294,7 +286,17 @@ export function WorkshopCatalogue({
           });
         });
     },
-    [me, onLogin, subscriptionRead, reloadSubscriptions, subscribingIds, subscribedIds, onSubscriptionChange, setError],
+    [
+      me,
+      onLogin,
+      subscriptionRead,
+      reloadSubscriptions,
+      subscribingIds,
+      subscribedIds,
+      onSubscriptionChange,
+      pushToast,
+      setError,
+    ],
   );
 
   async function confirmHideProject(): Promise<void> {
@@ -307,7 +309,7 @@ export function WorkshopCatalogue({
       const hiddenTitle = hideTarget.title;
       setHideTarget(null);
       setListRetry((value) => value + 1);
-      setNotice(`已将「${hiddenTitle}」设为私有并从公开目录隐藏。`);
+      pushToast({ tone: "success", message: `已将「${hiddenTitle}」设为私有并从公开目录隐藏。` });
     } catch (reason) {
       setError(formatUserError(reason));
     } finally {
@@ -559,7 +561,6 @@ export function WorkshopCatalogue({
       />
 
       <CatalogueBackToTop toolbarRef={toolbarRef} />
-      <SuccessToast notice={successBlocked ? null : success} onDismiss={dismissSuccess} />
       <ConfirmDialog
         open={hideTarget !== null}
         title="隐藏项目"

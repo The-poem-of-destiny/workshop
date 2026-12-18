@@ -1,6 +1,7 @@
 import type { InstallIntent } from "@workshop/contracts";
-import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
+import type { ToastInput } from "../../components/ui/toast";
 import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge";
 import {
   type BatchInstallTargetOptions,
@@ -19,7 +20,8 @@ type HostMutationOptions = {
   me: MeResponse["user"] | null;
   login: () => void;
   setError: (message: string | null) => void;
-  setNotice: Dispatch<SetStateAction<string | null>>;
+  pushToast: (input: ToastInput) => void;
+  dismissToastByKey: (dedupeKey: string) => void;
   requestHostContext: (type?: "cw:ready" | "cw:request-context") => void;
   onCompleted: (result: InstallCompletion) => void;
 };
@@ -31,12 +33,14 @@ type ActiveHostRunner = {
   getUser: () => MeResponse["user"] | null;
   login: () => void;
   setError: (message: string | null) => void;
-  setNotice: (message: string | null) => void;
+  pushToast: (input: ToastInput) => void;
   requestHostContext: (type?: "cw:ready" | "cw:request-context") => void;
   onCompleted: (result: InstallCompletion) => void;
   isBusy: () => boolean;
   setBusy: (busy: boolean) => void;
 };
+
+const COMPLETION_TOAST_KEY = "host-install-completion";
 
 const completionNotices: Record<InstallIntent["action"], string> = {
   install: "安装完成。",
@@ -89,7 +93,10 @@ function finishBatchNotice(runner: ActiveHostRunner, actionLabel: string, summar
   runner.requestHostContext("cw:request-context");
   const skippedPart = summary.skipped.length ? `，跳过 ${summary.skipped.length} 项` : "";
   const failedPart = summary.failed.length ? `，失败 ${summary.failed.length} 项` : "";
-  runner.setNotice(`${actionLabel}结束：成功 ${summary.succeeded.length} 项${skippedPart}${failedPart}。`);
+  runner.pushToast({
+    tone: summary.failed.length > 0 ? "warning" : "success",
+    message: `${actionLabel}结束：成功 ${summary.succeeded.length} 项${skippedPart}${failedPart}。`,
+  });
 }
 
 type BatchOptions = { onProgress?: (progress: BatchOperationProgress) => void; signal?: AbortSignal };
@@ -164,7 +171,8 @@ export function useHostMutations({
   me,
   login,
   setError,
-  setNotice,
+  pushToast,
+  dismissToastByKey,
   requestHostContext,
   onCompleted,
 }: HostMutationOptions) {
@@ -190,7 +198,7 @@ export function useHostMutations({
     getUser: () => currentUser.current,
     login,
     setError,
-    setNotice,
+    pushToast,
     requestHostContext,
     onCompleted,
     isBusy: () => hostMutationPending.current || currentInstallTarget.current !== null,
@@ -207,7 +215,7 @@ export function useHostMutations({
       getUser: () => runnerRef.current?.getUser() ?? null,
       login: () => runnerRef.current?.login(),
       setError: (message) => runnerRef.current?.setError(message),
-      setNotice: (message) => runnerRef.current?.setNotice(message),
+      pushToast: (input) => runnerRef.current?.pushToast(input),
       requestHostContext: (type) => runnerRef.current?.requestHostContext(type),
       onCompleted: (result) => runnerRef.current?.onCompleted(result),
       isBusy: () => runnerRef.current?.isBusy() ?? false,
@@ -238,7 +246,7 @@ export function useHostMutations({
     }
     // Retire only the previous success toast before the next dialog opens.
     // Otherwise it can intercept Cancel on a phone. Keep warnings and errors.
-    setNotice((current) => (current && Object.values(completionNotices).includes(current) ? null : current));
+    dismissToastByKey(COMPLETION_TOAST_KEY);
     return me;
   }
   async function prepareInstall(
@@ -303,7 +311,11 @@ export function useHostMutations({
   function completeInstall(result: InstallCompletion): void {
     onCompleted(result);
     setInstallTarget(null);
-    setNotice(completionNotices[result.action]);
+    pushToast({
+      tone: "success",
+      message: completionNotices[result.action],
+      dedupeKey: COMPLETION_TOAST_KEY,
+    });
     requestHostContext("cw:request-context");
   }
   return {

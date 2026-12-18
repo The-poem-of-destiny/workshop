@@ -1,6 +1,7 @@
 import type { InstallScan } from "@workshop/contracts";
-import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
+import type { ToastInput } from "../../components/ui/toast";
 import {
   createInstallBridge,
   type InstallBridge,
@@ -31,7 +32,11 @@ const MISSING_HOST_ORIGIN_ERROR = "未能识别 SillyTavern 酒馆来源，请�
 const HANDSHAKE_TIMEOUT_ERROR = "连接 SillyTavern 超时，请确认酒馆内的工坊脚本正在运行，并从酒馆重新打开工坊。";
 const HOST_ORIGIN_STORAGE_KEY = "cw_embed_host_origin";
 
-type Feedback = { setError: (message: string | null) => void; setNotice: Dispatch<SetStateAction<string | null>> };
+type Feedback = {
+  setError: (message: string | null) => void;
+  pushToast: (input: ToastInput) => void;
+  dismissToastByKey: (dedupeKey: string) => void;
+};
 
 function readStoredHostOrigin(): string | null {
   try {
@@ -96,7 +101,8 @@ export function useHostConnection({
   me,
   login,
   setError,
-  setNotice,
+  pushToast,
+  dismissToastByKey,
   hasUnsavedChanges,
 }: HostConnectionOptions) {
   const [hostOrigin] = useState(resolveHostOrigin);
@@ -143,7 +149,8 @@ export function useHostConnection({
     me,
     login,
     setError,
-    setNotice,
+    pushToast,
+    dismissToastByKey,
     requestHostContext,
     onCompleted: updateInstallationScan,
   });
@@ -171,7 +178,7 @@ export function useHostConnection({
     setConverting(true);
     setConversionReceipt(null);
     setError(null);
-    setNotice(null);
+    dismissToastByKey("host-install-completion");
     const rescanBooks = context?.installationScan?.scope.worldbooks ?? worldbooks;
     const scope = { worldbooks: rescanBooks, character: context?.installationScan?.scope.character ?? null };
     let conversionError: string | null = null;

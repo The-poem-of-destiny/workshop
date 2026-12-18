@@ -156,14 +156,20 @@ function useProjectCoverRows(
     [listed, writes, session],
   );
   useEffect(() => {
-    const item = items.find((item) => item.project.id === initialSelection.current);
+    if (initialSelectedId) {
+      initialSelection.current = initialSelectedId;
+      initialSelectionTab.current = initialSelectedTab;
+    }
+    const targetId = initialSelection.current;
+    if (!targetId) return;
+    const item = items.find((entry) => entry.project.id === targetId);
     if (!item) return;
     const write = writes.get(item.project.id);
     if ((write?.session === session && coverRowStatus(item, write)) || needsDraftRead(item)) return;
     initialSelection.current = null;
     setInitialTab(initialSelectionTab.current);
     setSelectedId(item.project.id);
-  }, [items, session, writes]);
+  }, [initialSelectedId, initialSelectedTab, items, session, writes]);
   function controls(item: AuthorProject) {
     const id = item.project.id;
     const candidate = writes.get(id);
@@ -391,6 +397,7 @@ function useRemovedDrafts(
 function useProjectRefresh(
   onPublication: () => void,
   onError: (message: string) => void,
+  onProjectsLoaded: ((items: readonly AuthorProject[]) => void) | undefined,
   setItems: React.Dispatch<React.SetStateAction<AuthorProject[]>>,
   setSelectedId: React.Dispatch<React.SetStateAction<string | null>>,
   setCollections: React.Dispatch<React.SetStateAction<AuthorCollection[]>>,
@@ -402,6 +409,10 @@ function useProjectRefresh(
   useEffect(() => {
     reportError.current = onError;
   }, [onError]);
+  const reportProjectsLoaded = useRef(onProjectsLoaded);
+  useEffect(() => {
+    reportProjectsLoaded.current = onProjectsLoaded;
+  }, [onProjectsLoaded]);
 
   const refresh = useCallback(
     async (scope?: "visibility" | "collection" | EditorRefresh): Promise<void> => {
@@ -442,7 +453,11 @@ function useProjectRefresh(
             return;
           }
         }
-        setItems(deleted ? projectResult.items.filter((it) => it.project.id !== deleted.deleted) : projectResult.items);
+        const nextItems = deleted
+          ? projectResult.items.filter((it) => it.project.id !== deleted.deleted)
+          : projectResult.items;
+        setItems(nextItems);
+        reportProjectsLoaded.current?.(nextItems);
         setStaleVisibility(new Set());
         // /me/collections is a complete, unpaginated snapshot. A failed request
         // must not masquerade as removal of every collection in the editor.
@@ -486,6 +501,7 @@ export function MyProjects({
   onDirtyChange,
   onPublication,
   onInitialSelectionConsumed,
+  onProjectsLoaded,
 }: {
   coverWrites: ReturnType<typeof useCoverWrites>;
   canAuthor?: boolean;
@@ -499,6 +515,7 @@ export function MyProjects({
   onDirtyChange?: (dirty: boolean) => void;
   onPublication: () => void;
   onInitialSelectionConsumed?: () => void;
+  onProjectsLoaded?: (items: readonly AuthorProject[]) => void;
 }) {
   const [listedItems, setItems] = useState<AuthorProject[]>([]);
   const [collections, setCollections] = useState<AuthorCollection[]>([]);
@@ -547,6 +564,7 @@ export function MyProjects({
   const refresh = useProjectRefresh(
     onPublication,
     onError,
+    onProjectsLoaded,
     setItems,
     setSelectedId,
     setCollections,
@@ -585,14 +603,17 @@ export function MyProjects({
     setItems((current) => current.map((item) => (item.project.id === projectId ? { ...item, collectionIds } : item)));
   }
 
+  const notifyProjectsLoaded = useEffectEvent((loaded: readonly AuthorProject[]) => onProjectsLoaded?.(loaded));
   const consumeInitialSelection = useEffectEvent(() => onInitialSelectionConsumed?.());
   useEffect(() => {
     void refresh();
-    consumeInitialSelection();
     return () => {
       refreshGeneration.current += 1;
     };
   }, [refresh]);
+  useEffect(() => {
+    if (initialSelectedId) consumeInitialSelection();
+  }, [initialSelectedId]);
 
   useEffect(() => {
     onDirtyChange?.(dirty || collectionDirty);
@@ -749,7 +770,10 @@ export function MyProjects({
       try {
         const result = await api.myProjects();
         if (cancelled || session !== getSessionGeneration()) return;
-        if (generation === refreshGeneration.current) setItems(result.items);
+        if (generation === refreshGeneration.current) {
+          setItems(result.items);
+          notifyProjectsLoaded(result.items);
+        }
       } catch {
         // Background refresh is best effort; manual refresh still reports errors.
       }
