@@ -226,8 +226,11 @@ def run(args):
     staging.candidate = bound_candidate
     plan_path = args.plan.resolve()
     base_plan = staging.checked_plan(plan_path)
-    if not base_plan["batches"] or base_plan["batches"][0]["phase"] != "initialize:0001_initial.sql":
-        raise ValueError("expected batch 0 to be initialize:0001_initial.sql")
+    init_batches = 0
+    while init_batches < len(base_plan["batches"]) and base_plan["batches"][init_batches]["phase"].startswith("initialize:"):
+        init_batches += 1
+    if init_batches == 0:
+        raise ValueError("expected leading initialize:* batches")
     plan = dict(base_plan, candidate_name=args.database_name)
     inventory = json.loads((plan_path.parent / "inventory.json").read_text(encoding="utf-8"))
 
@@ -249,7 +252,7 @@ def run(args):
             journal.record(
                 "bound-schema-verified",
                 candidate_database_id=args.database_id,
-                next_batch=1,
+                next_batch=init_batches,
                 phase="loading",
                 recovery_sha256=hashlib.sha256(bookmark_path.read_bytes()).hexdigest(),
             )

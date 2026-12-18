@@ -26,6 +26,24 @@ export const SITE_CHANGELOG_KIND_LABELS: Record<SiteChangelogItemKind, string> =
  */
 export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
   {
+    id: "v1.0.0-rc.15",
+    version: "v1.0.0-rc.15",
+    date: "2026-12-18",
+    items: [
+      {
+        kind: "improve",
+        title: "客户端更新提示展示最新脚本更新时间",
+        detail:
+          "在未验证酒馆客户端脚本的提醒中补充显示线上最新客户端版本的更新时间，方便判断本地脚本是否需要重装更新。",
+      },
+      {
+        kind: "improve",
+        title: "优化周期热度排行与目录数据库读取效率",
+        detail: "对最近 7/15/30/90 天下载与点赞排行改用预计算索引并保留实时增量更新，显著降低高峰期数据库读取开销。",
+      },
+    ],
+  },
+  {
     id: "v1.0.0-rc.14",
     version: "v1.0.0-rc.14",
     date: "2026-12-18",

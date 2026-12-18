@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import type { DataEnv } from "../src/data/storage-guard";
 import { setLike, unsetLike } from "../src/storage/interactions";
-import { isValidProjectListCursor, listPublishedProjects } from "../src/storage/projects";
+import { isValidProjectListCursor, listPublishedProjects, refreshProjectPeriodMetrics } from "../src/storage/projects";
 import { hashSessionToken } from "../src/storage/sessions";
 import { applySchema } from "./support/schema";
 
@@ -60,6 +60,7 @@ describe("catalog net windows on real D1", () => {
     await event("older", 1, new Date(now - 14 * 86_400_000).toISOString());
     await event("older", 1, new Date(now - 13 * 86_400_000).toISOString());
     await bindings.DB.prepare("UPDATE projects SET likes_count = CASE id WHEN 'recent' THEN 1 ELSE 2 END").run();
+    await refreshProjectPeriodMetrics(bindings.DB, now);
     for (const period of ["all", "7d", "15d", "30d", "90d"] as const) {
       const url = `https://workshop.example/api/v1/projects?sort=likes&period=${period}`;
       const response = await SELF.fetch(url);
@@ -226,6 +227,7 @@ describe("catalog net windows on real D1", () => {
         ).first<{ net: number }>()
       )?.net,
     ).toBe(0);
+    await refreshProjectPeriodMetrics(bindings.DB);
     const page = await listPublishedProjects(
       bindings.DB,
       projectListQuerySchema.parse({ limit: 10, sort: "likes", period: "7d" }),
@@ -246,6 +248,7 @@ describe("catalog net windows on real D1", () => {
       await event("negative", -1, asOf);
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date(asOf));
+      await refreshProjectPeriodMetrics(bindings.DB, Date.parse(asOf));
       const page = await listPublishedProjects(
         bindings.DB,
         projectListQuerySchema.parse({ limit: 10, sort: "likes", period: `${days}d` }),
@@ -263,6 +266,7 @@ describe("catalog net windows on real D1", () => {
     await event("c", -1, asOf);
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(asOf));
+    await refreshProjectPeriodMetrics(bindings.DB, Date.parse(asOf));
     const query = projectListQuerySchema.parse({
       limit: 2,
       sort: "likes",
@@ -365,6 +369,8 @@ describe("catalog net windows on real D1", () => {
     }
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(asOf));
+    expect((await refreshProjectPeriodMetrics(bindings.DB, Date.parse(asOf))).updated).toBeGreaterThanOrEqual(2);
+    expect((await refreshProjectPeriodMetrics(bindings.DB, Date.parse(asOf))).updated).toBe(0);
     let reads = Infinity;
     let writes = Infinity;
     const page = await listPublishedProjects(
@@ -380,5 +386,12 @@ describe("catalog net windows on real D1", () => {
     expect(page.total).toBe(3);
     expect(reads).toBeLessThan(200);
     expect(writes).toBe(0);
+    // Advance past the 7d window so the materialized count resets cleanly back to 0.
+    const expired = Date.parse(asOf) + 7 * 86_400_000;
+    expect((await refreshProjectPeriodMetrics(bindings.DB, expired)).updated).toBe(2);
+    const resetRow = await bindings.DB.prepare(
+      "SELECT downloads_7d, downloads_15d FROM projects WHERE id = 'inside'",
+    ).first<{ downloads_7d: number; downloads_15d: number }>();
+    expect(resetRow).toEqual({ downloads_7d: 0, downloads_15d: 1 });
   });
 });
