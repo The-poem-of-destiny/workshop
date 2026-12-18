@@ -37,7 +37,7 @@ function usePublicationRefresh(browsing: boolean) {
 
 // A failed refresh may retain the full cached discovery list, but cannot confirm editorial placement.
 function unconfirmedDiscovery(discovery: HomeResponse["discovery"] | undefined) {
-  if (!discovery?.ok) return discovery;
+  if (!discovery?.ok) return undefined;
   return {
     ok: true as const,
     data: {
