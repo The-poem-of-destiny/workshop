@@ -41,7 +41,13 @@ declare const SillyTavern: {
   getContext?: () => {
     characterId?: number | string;
     name2?: string | null;
-    characters?: { name?: string; avatar?: string }[];
+    characters?: {
+      name?: string;
+      avatar?: string;
+      shallow?: unknown;
+      json_data?: unknown;
+      data?: { extensions?: { regex_scripts?: unknown } };
+    }[];
     chatMetadata?: { world_info?: unknown };
     loadWorldInfo?: (name: string) => Promise<unknown>;
     saveWorldInfo?: (name: string, data: unknown, immediately?: boolean) => Promise<unknown>;
@@ -69,6 +75,7 @@ declare function updateWorldbookWith(
   name: string,
   updater: (entries: WorkshopHostRow[]) => WorkshopHostRow[],
 ): Promise<WorkshopHostRow[]>;
+declare const getTavernHelperVersion: (() => string) | undefined;
 declare function getTavernRegexes(options: { type: "character"; enable_state: "all" }): WorkshopHostRow[];
 declare function updateTavernRegexesWith(
   updater: (regexes: WorkshopHostRow[]) => WorkshopHostRow[],

@@ -9,6 +9,7 @@ import {
   type Row,
   type Snapshot,
   stable,
+  UNSAFE_RAW_REGEX_REWRITE,
 } from "./install-model.js";
 import { hasLegacyRegexManifestCleanup, plannedBookRows, touchedBookNames } from "./install-preview.js";
 import { writeExternalPackSlot } from "./pack-host.js";
@@ -138,8 +139,13 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
     if (host.character() !== fresh.character || stable(host.bindings()) !== stable(fresh.bindings))
       throw new Error("角色或绑定已改变，请重新预览");
   };
+  const checkRawRegex = (rows: readonly Row[]) => {
+    if (plan.requiresRawRegexCheck && !host.regexCanRoundTrip?.(fresh.character, rows))
+      throw new Error(UNSAFE_RAW_REGEX_REWRITE);
+  };
   checkContext();
   checkCancelled();
+  checkRawRegex(fresh.regex);
   let writeOutcome: InstallWriteOutcome = "partial_write";
   try {
     await persistPending(host, plan, fresh);
@@ -179,6 +185,7 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       await host.updateRegex((rows) => {
         checkContext();
         if (stable(rows) !== stable(fresh.regex)) throw new Error("当前角色卡的正则已变化，请重新检查");
+        checkRawRegex(rows);
         return desiredRegex;
       });
       if (stable(host.regex().map(projectRegex)) !== stable(desiredRegex.map(projectRegex)))

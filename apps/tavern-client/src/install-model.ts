@@ -72,6 +72,7 @@ export type Discovery = {
 export type Plan = {
   snapshot: Snapshot;
   scopeWorldbooks: string[];
+  requiresRawRegexCheck: boolean;
   old: Group | null | undefined;
   book: Row[];
   regex: Row[];
@@ -99,6 +100,7 @@ export interface InstallHost {
   bindings(): { primary: string | null; additional: string[] };
   book(name: string): Promise<Row[]>;
   regex(): Row[];
+  regexCanRoundTrip?(character: string | null, rows: readonly Row[]): boolean;
   packs?(): Partial<Record<PackKind, unknown>>;
   updateBook(name: string, update: (rows: Row[]) => Row[]): Promise<unknown>;
   updateRegex(update: (rows: Row[]) => Row[]): Promise<unknown>;
@@ -207,6 +209,8 @@ export function identity(row: Row): Identity | null {
     format: "legacy",
   };
 }
+export const UNSAFE_RAW_REGEX_REWRITE =
+  "安装位置存在冲突或无法识别的记录：无法确认改写正则列表时能保留旧内容。请在同一张角色卡的「已安装模组」开始扫描，查看「待核对内容」。请先备份，不要删除归属不明的条目。";
 export const REGEX_UNVERSIONED_REASON = "正则缺少有效的版本或安装记录";
 
 // The old schema-0 parser (6254c506) treated the first segment after creative_workshop:

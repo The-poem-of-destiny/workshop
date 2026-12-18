@@ -6,12 +6,16 @@ import test, { after } from "node:test";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { parse as parseYaml } from "yaml";
-import { worldbook as persistBook, regex as persistRegex } from "./host-fixture.mjs";
+import { worldbook as persistBook, regex as persistRegex, rawRegex } from "./host-fixture.mjs";
 
 const dir = await mkdtemp(path.join(os.tmpdir(), "cw-install-"));
 const outfile = path.join(dir, "install.mjs");
 await build({
-  entryPoints: [path.resolve("src/install.ts")],
+  stdin: {
+    contents:
+      'export { createInstallManager } from "./src/install.ts"; export { canRoundTripCharacterRegex } from "./src/regex-host.ts";',
+    resolveDir: process.cwd(),
+  },
   bundle: true,
   format: "esm",
   platform: "node",
@@ -19,7 +23,7 @@ await build({
   outfile,
   logLevel: "silent",
 });
-const { createInstallManager } = await import(pathToFileURL(outfile).href);
+const { createInstallManager, canRoundTripCharacterRegex } = await import(pathToFileURL(outfile).href);
 after(() => rm(dir, { recursive: true, force: true }));
 const clone = (value) => structuredClone(value);
 const registryName = "[工坊]创意工坊项目注册表";
@@ -43,14 +47,12 @@ const yamlBlocks = (row) =>
     })
     .filter((value) => value && typeof value === "object");
 const namespace = (row, key) => yamlBlocks(row).find((value) => Object.hasOwn(value, key))?.[key];
-function harness(options, { keepRegexExtensions = false } = {}) {
-  const normalizeRegex = (row) => ({
-    ...persistRegex(row),
-    ...(keepRegexExtensions && row.extensions ? { extensions: clone(row.extensions) } : {}),
-  });
+function harness(options) {
   const state = {
     books: { A: [], B: [] },
     regex: [],
+    rawRegex: undefined,
+    beforeRegexUpdate: null,
     packs: { start: null },
     records: {},
     character: "avatar.png",
@@ -73,7 +75,18 @@ function harness(options, { keepRegexExtensions = false } = {}) {
         if (state.fail === name) throw new Error("read failed");
         return clone(state.books[name].map(persistBook));
       },
-      regex: () => clone(state.regex.map(normalizeRegex)),
+      regex: () => clone(state.regex.map(persistRegex)),
+      regexCanRoundTrip(character, rows) {
+        return canRoundTripCharacterRegex(
+          {
+            characterId: 0,
+            characters: [{ avatar: state.character, data: { extensions: { regex_scripts: state.rawRegex } } }],
+          },
+          character,
+          rows,
+          "4.13.1",
+        );
+      },
       packs: () => clone(state.packs),
       records: () => clone(state.records),
       uuid: () => `id-${++n}`,
@@ -84,10 +97,12 @@ function harness(options, { keepRegexExtensions = false } = {}) {
         state.books[name] = clone(next.map(persistBook));
       },
       async updateRegex(update) {
+        state.beforeRegexUpdate?.();
         state.characterWrites++;
-        const next = update(clone(state.regex.map(normalizeRegex)));
+        const next = update(clone(state.regex.map(persistRegex)));
         state.writes++;
-        state.regex = clone(next.map(normalizeRegex));
+        state.regex = clone(next.map(persistRegex));
+        if (state.rawRegex) state.rawRegex = state.regex.map(rawRegex);
       },
       async updatePack(kind, update) {
         state.characterWrites++;
@@ -656,12 +671,14 @@ function characterRegexIntent(id = V0_REGEX_OTHER) {
 }
 
 test("unrelated regex install preserves unversioned regex rows and never adopts their project", async () => {
-  const h = harness({}, { keepRegexExtensions: true });
+  const h = harness();
   h.state.regex = [
-    { ...unversionedRegexRow(), extensions: { user_note: "preserve unknown extension on a supporting host" } },
-    persistRegex({ id: "third-party", script_name: "personal" }),
+    unversionedRegexRow(),
+    persistRegex({ id: "third-party", script_name: "personal", find_regex: "x", replace_string: "y" }),
   ];
+  h.state.rawRegex = h.state.regex.map(rawRegex);
   const original = clone(h.state.regex);
+  const originalRaw = clone(h.state.rawRegex);
   const before = await h.manager.scan();
   assert.equal(before.instances.length, 0);
   assert.equal(before.ambiguous.length, 1);
@@ -670,6 +687,7 @@ test("unrelated regex install preserves unversioned regex rows and never adopts 
   await h.manager.confirm(preview.previewId);
   assert.deepEqual(h.state.regex.slice(0, original.length), original);
   assert.equal(h.state.regex.length, original.length + 1);
+  assert.deepEqual(h.state.rawRegex.slice(0, originalRaw.length), originalRaw);
   assert.deepEqual(
     Object.values(h.state.records).map((record) => record.instance.projectId),
     [V0_REGEX_OTHER],
@@ -736,11 +754,48 @@ test("known unrelated historical regex rows do not block worldbook-only installa
 test("unrelated regex confirmation still rejects a change to an unversioned row after preview", async () => {
   const h = harness();
   h.state.regex = [unversionedRegexRow()];
+  h.state.rawRegex = h.state.regex.map(rawRegex);
   const preview = await h.manager.preview(characterRegexIntent());
   h.state.regex[0].replace_string = "concurrent player edit";
   await assert.rejects(h.manager.confirm(preview.previewId), /预览后内容或角色状态已改变/);
   assert.equal(h.state.writes, 0);
   assert.equal(h.state.regex[0].replace_string, "concurrent player edit");
+});
+
+test("regex rewrite blocks when the raw list is unavailable or would lose any retained row metadata", async () => {
+  for (const modifyRaw of [
+    () => undefined,
+    (rows) => [{ ...rows[0], substituteRegex: 2 }, rows[1]],
+    (rows) => [rows[0], { ...rows[1], extensionData: { note: "existing third-party data" } }],
+  ]) {
+    const h = harness();
+    h.state.regex = [
+      unversionedRegexRow(),
+      persistRegex({ id: "third-party", script_name: "personal", find_regex: "x", replace_string: "y" }),
+    ];
+    h.state.rawRegex = modifyRaw(h.state.regex.map(rawRegex));
+    const before = clone(h.state);
+    await assert.rejects(h.manager.preview(characterRegexIntent()), /无法确认改写正则列表时能保留旧内容.*待核对内容/);
+    assert.deepEqual(h.state, before);
+  }
+});
+
+test("raw-only changes reject a confirmed rewrite before replacement, including inside the updater", async () => {
+  for (const timing of ["before confirm", "inside updater"]) {
+    const h = harness();
+    h.state.regex = [unversionedRegexRow()];
+    h.state.rawRegex = h.state.regex.map(rawRegex);
+    const preview = await h.manager.preview(characterRegexIntent());
+    const mutate = () => {
+      h.state.rawRegex[0].substituteRegex = 1;
+    };
+    if (timing === "before confirm") mutate();
+    else h.state.beforeRegexUpdate = mutate;
+    await assert.rejects(h.manager.confirm(preview.previewId), /无法确认改写正则列表时能保留旧内容/);
+    assert.equal(h.state.rawRegex[0].substituteRegex, 1);
+    assert.equal(h.state.regex.length, 1);
+    if (timing === "before confirm") assert.equal(h.state.writes, 0);
+  }
 });
 
 test("ambiguous neighboring book and character-like book names do not block another location", async () => {

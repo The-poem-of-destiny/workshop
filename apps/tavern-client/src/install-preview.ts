@@ -18,6 +18,7 @@ import {
   type Snapshot,
   stable,
   startDifferences,
+  UNSAFE_RAW_REGEX_REWRITE,
 } from "./install-model.js";
 import { entryKey, regexEntries, worldbookEntries } from "./lib.js";
 import { indexProject, isIndex, LEGACY_META_BLOCK, readIndex, updateIndex, writeEntry } from "./workshop-yaml.js";
@@ -458,6 +459,12 @@ export async function preparePlan(
   const target = resolveTarget(intent, snapshot, old);
   validateTarget(intent, snapshot, found, old, target);
   let { book, regex, start } = incoming(host, intent, old, instanceId, compatibilityMode);
+  const requiresRawRegexCheck =
+    found.unversionedRegexProjects.size > 0 &&
+    intent.action !== "migrate" &&
+    Boolean(old?.regex.length || regex.length);
+  if (requiresRawRegexCheck && !host.regexCanRoundTrip?.(snapshot.character, snapshot.regex))
+    throw new Error(UNSAFE_RAW_REGEX_REWRITE);
   const bookKeys = book.map((row) => identity(row)?.key);
   if (bookKeys.some((key) => !key)) throw new Error("世界书条目缺少有效身份");
   if (new Set(bookKeys).size !== book.length) throw new Error("世界书条目身份重复");
@@ -535,5 +542,5 @@ export async function preparePlan(
       ...startDifferences(old?.start ?? null, start),
     ],
   };
-  return { snapshot, scopeWorldbooks, old, book, regex, start, intent: copy(intent), result };
+  return { snapshot, scopeWorldbooks, requiresRawRegexCheck, old, book, regex, start, intent: copy(intent), result };
 }
