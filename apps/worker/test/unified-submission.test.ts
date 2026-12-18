@@ -309,6 +309,26 @@ describe("unified frozen submissions", () => {
     expect(await publishDate()).toEqual(first);
   });
 
+  it("does not invent a first public date when relisting an undated legacy release", async () => {
+    const draft = await create(false);
+    await bindings.DB.prepare(
+      "UPDATE projects SET published_version_id = ?, published_at = NULL, published_updated_at = NULL WHERE id = ?",
+    )
+      .bind(draft.versionId, draft.id)
+      .run();
+
+    expect(await getPublishedProject(bindings.DB, draft.id)).toBeNull();
+    await markPublic(draft);
+    expect(await getPublishedProject(bindings.DB, draft.id)).toMatchObject({
+      publishedVersionId: draft.versionId,
+      publishedAt: null,
+    });
+    const dates = await bindings.DB.prepare("SELECT published_at,published_updated_at FROM projects WHERE id = ?")
+      .bind(draft.id)
+      .first();
+    expect(dates).toEqual({ published_at: null, published_updated_at: null });
+  });
+
   it("withdraws the first pending release when the author makes it private during a check", async () => {
     const draft = await create();
     await upload(draft, "worldbook", worldbook);

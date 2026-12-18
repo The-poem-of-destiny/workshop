@@ -475,16 +475,13 @@ export async function updateVisibility(
   const now = new Date().toISOString();
   const nextVersion = expectedVersion + 1;
   const auditId = crypto.randomUUID();
-  // Older approved-private projects can have no recorded date. Do not let an
-  // undated historical release with a recorded update date become a new listing again.
+  // Visibility changes are not evidence of a legacy release's first listing.
+  // New first-public timestamps are written atomically by approval.
   const statements: D1PreparedStatement[] = [
     db
-      .prepare(`UPDATE projects SET visibility = ?, row_version = row_version + 1, updated_at = ?,
-      published_at = CASE WHEN ? = 'public' AND visibility = 'private'
-        AND published_version_id IS NOT NULL AND published_updated_at IS NULL
-        THEN COALESCE(published_at, ?) ELSE published_at END
+      .prepare(`UPDATE projects SET visibility = ?, row_version = row_version + 1, updated_at = ?
       WHERE id = ? AND deleted_at IS NULL AND (author_id = ? OR ? IN ('owner', 'reviewer')) AND row_version = ?`)
-      .bind(input.visibility, now, input.visibility, now, projectId, session.userId, session.role, expectedVersion),
+      .bind(input.visibility, now, projectId, session.userId, session.role, expectedVersion),
     db
       .prepare(`
         INSERT INTO audit_events (id, action, target_type, target_id, actor_id, detail, created_at)
