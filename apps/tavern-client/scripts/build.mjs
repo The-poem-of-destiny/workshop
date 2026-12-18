@@ -14,6 +14,7 @@ if (buildToken.length < 16 || buildToken.length > 128 || !/^[0-9A-Za-z_-]+$/.tes
   throw new Error("CW_CLIENT_BUILD_TOKEN must be 16-128 base64url characters");
 }
 const buildTokenHash = createHash("sha256").update(buildToken).digest("hex");
+const builtAt = new Date().toISOString();
 
 await build({
   entryPoints: [path.join(root, "src/index.ts")],
@@ -27,6 +28,7 @@ await build({
   define: {
     __CW_CLIENT_VERSION__: JSON.stringify(packageJson.version),
     __CW_CLIENT_BUILD_TOKEN__: JSON.stringify(buildToken),
+    __CW_CLIENT_BUILT_AT__: JSON.stringify(builtAt),
     __CW_DEFAULT_ORIGIN__: JSON.stringify(
       process.env.CW_DEFAULT_ORIGIN ?? "https://workshop.poem-of-destiny.3378469.xyz",
     ),
@@ -43,6 +45,7 @@ await writeFile(
       version: packageJson.version,
       size: bytes.byteLength,
       buildTokenHash,
+      builtAt,
     },
     null,
     2,

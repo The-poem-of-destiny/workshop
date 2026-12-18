@@ -267,7 +267,7 @@ D1 与 R2 不跨服务原子：单次 SELECT 无引用不防止删除瞬间重�
 | 方法和路径 | 权限、结果及缓存 |
 | --- | --- |
 | GET `/api/v1/client/version` | 公开，`channel=stable\|staging` 默认 stable；返回 D1 当前频道的 `channel`、`revision`、`version` 等公开元数据（剥离 `buildTokenHash`），供发版核对，不判断宿主兼容性。不存在或无效频道 404。成功缓存 5 秒，错误 `no-store`；CORS `*`。 |
-| GET `/api/v1/client/compatibility` | 公开，同上 channel、可选 `version` 与构建令牌 `token`；仅当版本与当前频道 `buildTokenHash` 同时匹配时返回 `compatible: true`，否则返回相应 `reason`（`version_required`、`version_mismatch`、`client_unverified`），响应不回显令牌或其哈希；频道不存在时返回 200 且 `channel_unavailable`，无效频道 404。已配置频道的成功响应缓存 5 秒，不可用和错误响应 `no-store`。 |
+| GET `/api/v1/client/compatibility` | 公开，同上 channel、可选 `version` 与构建令牌 `token`；仅当版本与当前频道 `buildTokenHash` 同时匹配时返回 `compatible: true`，否则返回相应 `reason`（`version_required`、`version_mismatch`、`client_unverified`），并附带当前频道 `publishedAt`（响应不回显令牌或其哈希）；频道不存在时返回 200 且 `channel_unavailable`，无效频道 404。已配置频道的成功响应缓存 5 秒，不可用和错误响应 `no-store`。 |
 | GET `/client/stable/index.js`、`/client/staging/index.js` | 公开频道入口；`no-store`，CORS `*`；对象不存在 404。 |
 | GET `/client/checker/v/:revision/:file` | 公开版本化 checker 文件，revision 为 8–64 位小写十六进制；file 仅允许 `browser-checker.js`、`upload-checker.mjs`、`review-checker.mjs`、`manifest.json`、`NOTICES.txt`。默认一年 immutable，支持 ETag 和 `If-None-Match` 304，CORS `*`；TTL 可配置，设为 0 或非法值时 no-store。 |
 | GET `/assets/*` | ASSETS 绑定提供的前端静态文件，成功为一年 immutable；未配置或不存在 404。 |

@@ -60,9 +60,11 @@ export async function distributionClientCompatibility(
       channel,
       required: null,
       revision: null,
+      publishedAt: null,
       reason: "channel_unavailable" as const,
     };
   }
+  const publishedAt = current.publishedAt ?? null;
   if (!version) {
     return {
       compatible: false,
@@ -70,6 +72,7 @@ export async function distributionClientCompatibility(
       channel,
       required: current.version,
       revision: current.revision,
+      publishedAt,
       reason: "version_required" as const,
     };
   }
@@ -80,6 +83,7 @@ export async function distributionClientCompatibility(
       channel,
       required: current.version,
       revision: current.revision,
+      publishedAt,
       reason: "version_mismatch" as const,
     };
   }
@@ -90,6 +94,7 @@ export async function distributionClientCompatibility(
     channel,
     required: current.version,
     revision: current.revision,
+    publishedAt,
     reason: verified ? null : ("client_unverified" as const),
   };
 }

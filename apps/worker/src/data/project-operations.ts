@@ -98,7 +98,11 @@ export async function projectAcquisition(
       ok: false as const,
       error: "upgrade_required" as const,
       message: "Client version does not match the current channel",
-      details: { required: current?.version ?? null, received: clientVersion },
+      details: {
+        required: current?.version ?? null,
+        received: clientVersion,
+        publishedAt: current?.publishedAt ?? null,
+      },
     };
   }
   if (!(await verifyClientBuildToken(current.buildTokenHash, clientBuildToken))) {
@@ -106,7 +110,11 @@ export async function projectAcquisition(
       ok: false as const,
       error: "upgrade_required" as const,
       message: "Client build cannot be verified for the current channel",
-      details: { required: current.version, received: clientVersion },
+      details: {
+        required: current.version,
+        received: clientVersion,
+        publishedAt: current.publishedAt ?? null,
+      },
     };
   }
   const release = await getReleaseAssets(env.DB, projectId, null, session);

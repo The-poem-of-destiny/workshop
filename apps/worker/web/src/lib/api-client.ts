@@ -125,7 +125,7 @@ const EXACT_ERROR_MESSAGES: Record<string, string> = {
   "Original release unavailable; refresh and start a new acquisition":
     "当前发布版本已变更或已下架，请刷新页面后重新安装。",
   "Client build cannot be verified for the current channel":
-    "当前客户端脚本未通过官方校验，请移除全局或第三方工坊脚本，仅保留角色卡内置或官方最新版本后重开工坊。",
+    "当前工坊脚本未通过最新校验（通常是工坊刚更新、酒馆仍缓存着旧脚本）。请先刷新酒馆页面或重启酒馆 App 后重开工坊；若刷新后仍提示，请确认未安装全局或第三方工坊脚本。",
   "Daily acquisition limit reached": "今日获取或安装次数已达上限，请明天再试。",
   "Too many metadata updates; retry in a minute": "资料保存过于频繁，请稍等一分钟后再试。",
   "Submitted metadata is frozen; create a new revision to edit it": "当前版本已提交或已锁定，请新建版本后再修改。",
@@ -243,6 +243,34 @@ function fallbackByStatusOrCode(status: number, code: string | null): string {
   return "请求未完成，请稍后重试。";
 }
 
+export function formatClientUpdateTime(raw: unknown): string | null {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  const date = new Date(raw.trim());
+  if (Number.isNaN(date.getTime())) return null;
+  const month = date.getMonth() + 1;
+  const day = date.getDate();
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `${month}月${day}日 ${hours}:${minutes}`;
+}
+
+export function formatUnverifiedClientMessage(options?: {
+  publishedAt?: unknown;
+  clientBuiltAt?: unknown;
+  includeBrowseHint?: boolean;
+}): string {
+  const publishedLabel = formatClientUpdateTime(options?.publishedAt);
+  const builtLabel = formatClientUpdateTime(options?.clientBuiltAt);
+  const suffix = options?.includeBrowseHint ? "仍可浏览和扫描。" : "";
+  if (publishedLabel && builtLabel && builtLabel !== publishedLabel) {
+    return `工坊脚本已于 ${publishedLabel} 更新（当前酒馆加载的是 ${builtLabel} 的旧版本）。请刷新酒馆页面或重启酒馆 App 后重开工坊；若刷新后仍提示，请确认未安装全局或第三方工坊脚本。${suffix}`;
+  }
+  if (publishedLabel) {
+    return `工坊脚本已于 ${publishedLabel} 更新，当前酒馆内可能仍是旧缓存。请刷新酒馆页面或重启酒馆 App 后重开工坊；若刷新后仍提示，请确认未安装全局或第三方工坊脚本。${suffix}`;
+  }
+  return `当前工坊脚本未通过最新校验（通常是工坊刚更新、酒馆仍缓存着旧脚本）。请先刷新酒馆页面或重启酒馆 App 后重开工坊；若刷新后仍提示，请确认未安装全局或第三方工坊脚本。${suffix}`;
+}
+
 export function formatApiErrorMessage(
   status: number,
   code: string | null,
@@ -253,6 +281,13 @@ export function formatApiErrorMessage(
   if (code === "quota_exceeded" && trimmed && /[\u4e00-\u9fff]/.test(trimmed)) return trimmed;
   if (status >= 500 && code !== "maintenance") {
     return trimmed && /[\u4e00-\u9fff]/.test(trimmed) ? trimmed : "服务暂时繁忙，请稍后刷新页面再试。";
+  }
+  if (trimmed === "Client build cannot be verified for the current channel") {
+    const publishedAt =
+      details && typeof details === "object" && "publishedAt" in details
+        ? (details as { publishedAt?: unknown }).publishedAt
+        : undefined;
+    return formatUnverifiedClientMessage({ publishedAt });
   }
   const findingText = extractFindingMessages(details);
   if (findingText) return findingText;

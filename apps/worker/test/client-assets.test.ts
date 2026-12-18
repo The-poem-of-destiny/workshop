@@ -146,7 +146,7 @@ describe("client distribution", () => {
     expect(exact.headers.get("access-control-allow-origin")).toBe("*");
     expect(exact.headers.get("cache-control")).toBe("public, max-age=5, stale-if-error=0");
     const exactBody = (await exact.json()) as Record<string, unknown>;
-    expect(exactBody).toMatchObject({ compatible: true, required: "1.0.0", reason: null });
+    expect(exactBody).toMatchObject({ compatible: true, required: "1.0.0", publishedAt: now, reason: null });
     expect(exactBody).not.toHaveProperty("buildToken");
     expect(exactBody).not.toHaveProperty("buildTokenHash");
 
@@ -159,6 +159,7 @@ describe("client distribution", () => {
       await expect(unverified.json()).resolves.toMatchObject({
         compatible: false,
         required: "1.0.0",
+        publishedAt: now,
         reason: "client_unverified",
       });
     }
