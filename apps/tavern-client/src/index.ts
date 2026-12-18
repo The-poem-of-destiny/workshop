@@ -9,6 +9,7 @@ import {
   SCRIPT_RUNTIME,
   saveCharacterVariables,
   saveInstallRecords,
+  withInstallLock,
   workshopOrigin,
 } from "./install-registry.js";
 import { InstallWriteError } from "./installation.js";
@@ -129,7 +130,8 @@ const installations = createInstallManager(
       }
     },
     records: () => readInstallRecords() as Record<string, RecordSet>,
-    saveRecords: (records) => saveInstallRecords(records),
+    saveRecords: saveInstallRecords,
+    withInstallLock,
     uuid: () => randomUuid(),
   },
   { compatibilityMode: SCRIPT_CHANNEL === "compatibility" },

@@ -2,10 +2,10 @@ import type { InstallInstance, InstallWriteOutcome } from "@workshop/contracts/i
 import { projectRegex, projectWorldbook } from "./host-projection.js";
 import { capture, discover } from "./install-discovery.js";
 import {
-  copy,
   countStartEntries,
   type InstallHost,
   type Plan,
+  type RecordSet,
   type Row,
   type Snapshot,
   stable,
@@ -14,33 +14,63 @@ import {
 import { hasLegacyRegexManifestCleanup, plannedBookRows, touchedBookNames } from "./install-preview.js";
 import { writeExternalPackSlot } from "./pack-host.js";
 
-// A move changes location, not the installed version or its comparison baseline.
-// Keep even missing regex UUIDs: they are ownership evidence for locally removed rows.
-async function persistMigration(host: InstallHost, plan: Plan, fresh: Snapshot, pending: boolean) {
-  const { old, result } = plan;
-  const records = copy(fresh.records);
-  records[result.instanceId] = {
-    ...(pending ? { pending: true } : {}),
-    instance: { ...old!.instance, location: result.target },
-    baseline: records[result.instanceId]?.baseline ?? { book: [], regex: [], start: null },
-  };
-  await host.saveRecords(records);
+interface RecordChange {
+  id: string;
+  before?: RecordSet;
+  after?: RecordSet;
 }
 
-async function persistPending(host: InstallHost, plan: Plan, fresh: Snapshot) {
+function recordSignature(record: RecordSet | undefined): string {
+  // The persistent registry drops undefined fields and stores RegExp as plain metadata.
+  return stable(
+    record === undefined
+      ? undefined
+      : JSON.parse(
+          JSON.stringify(record, (_key, value) =>
+            value instanceof RegExp ? { $regexp: value.source, flags: value.flags } : value,
+          ),
+        ),
+  );
+}
+
+async function changeRecords(host: InstallHost, changes: RecordChange[]) {
+  if (!changes.length) return;
+  await host.saveRecords((latest) => {
+    const next = { ...latest };
+    for (const { id, before, after } of changes) {
+      if (recordSignature(latest[id]) !== recordSignature(before)) throw new Error("安装记录已改变，请重新扫描");
+      if (after) next[id] = after;
+      else delete next[id];
+    }
+    return next;
+  });
+}
+
+// A move changes location, not the installed version or its comparison baseline.
+function migrationRecord(plan: Plan, current: RecordSet | undefined, pending: boolean): RecordSet {
+  return {
+    ...(pending ? { pending: true } : {}),
+    instance: { ...plan.old!.instance, location: plan.result.target },
+    // Keep missing regex UUIDs as evidence of locally removed rows.
+    baseline: current?.baseline ?? { book: [], regex: [], start: null },
+  };
+}
+
+async function persistPending(host: InstallHost, plan: Plan, fresh: Snapshot): Promise<RecordSet> {
   const { old, intent, result, book, regex, start } = plan;
+  const id = result.instanceId;
+  const before = fresh.records[id];
+  let after: RecordSet;
   if (intent.action === "migrate") {
-    if (old?.instance.location.character) await persistMigration(host, plan, fresh, true);
-    return;
-  }
-  // UUID regex identity and character slot ownership must be durable before host writes.
-  // A failed operation remains explicitly pending/ambiguous rather than becoming orphan content.
-  if (regex.length || start) {
-    const records = copy(fresh.records);
-    records[result.instanceId] = {
+    after = migrationRecord(plan, before, true);
+  } else if (intent.action === "uninstall" && before) {
+    after = { ...before, pending: true };
+  } else {
+    // Persist a pending marker before any host write, including worldbook-only changes.
+    after = {
       pending: true,
       instance: {
-        instanceId: result.instanceId,
+        instanceId: id,
         projectId: intent.project?.id ?? old!.instance.projectId,
         version: intent.project?.version ?? old!.instance.version,
         location: {
@@ -59,23 +89,20 @@ async function persistPending(host: InstallHost, plan: Plan, fresh: Snapshot) {
         start,
       },
     };
-    await host.saveRecords(records);
   }
+  await changeRecords(host, [{ id, before, after }]);
+  return after;
 }
 
-async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot) {
+async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot, before: RecordSet | undefined) {
   const { old, intent, result, book, regex, start } = plan;
-  if (intent.action === "migrate") return persistMigration(host, plan, fresh, false);
-  const records = copy(fresh.records);
-  delete records[result.instanceId];
-  if (intent.action === "install") {
-    for (const id of discover(fresh).clearedPending) {
-      if (fresh.records[id]!.instance.projectId === intent.project?.id) delete records[id];
-    }
-  }
-  if (intent.action !== "uninstall") {
+  const id = result.instanceId;
+  let after: RecordSet | undefined;
+  if (intent.action === "migrate") {
+    after = migrationRecord(plan, before, false);
+  } else if (intent.action !== "uninstall") {
     const instance: InstallInstance = {
-      instanceId: result.instanceId,
+      instanceId: id,
       projectId: intent.project?.id ?? old!.instance.projectId,
       version: intent.project?.version ?? old!.instance.version,
       location: result.target,
@@ -85,29 +112,18 @@ async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot) {
       regexCount: regex.length,
       startCount: countStartEntries(start),
     };
-    records[result.instanceId] = { instance, baseline: { book, regex, start } };
+    after = { instance, baseline: { book, regex, start } };
   }
-  await host.saveRecords(records);
-}
-
-async function applyStartSlot(host: InstallHost, plan: Plan, fresh: Snapshot, checkContext: () => void): Promise<void> {
-  const { old, intent, start } = plan;
-  if (stable(old?.start ?? null) === stable(start)) return;
-  if (!host.updatePack || !host.packs) throw new Error("当前客户端宿主不支持开局设定槽位写入");
-  const projectId = intent.project?.id ?? old!.instance.projectId;
-  const expectedBefore = fresh.packs?.start ?? null;
-  let desiredAfter: unknown = null;
-  checkContext();
-  await host.updatePack("start", (current) => {
-    checkContext();
-    if (stable(current ?? null) !== stable(expectedBefore)) throw new Error("角色开局设定已改变，请重新预览");
-    desiredAfter = writeExternalPackSlot("start", current, projectId, start);
-    return desiredAfter;
-  });
-  const actualAfter = host.packs().start ?? null;
-  if (stable(actualAfter) !== stable(desiredAfter)) {
-    throw new Error("状态未知：角色开局设定写入后重读不一致，请重新扫描");
+  const changes: RecordChange[] = [{ id, before, after }];
+  if (intent.action === "install") {
+    for (const pendingId of discover(fresh).clearedPending) {
+      const record = fresh.records[pendingId];
+      if (pendingId !== id && record?.instance.projectId === intent.project?.id) {
+        changes.push({ id: pendingId, before: record });
+      }
+    }
   }
+  await changeRecords(host, changes);
 }
 
 // Keep host diagnostics out of the player-facing receipt (including nested network/abort text).
@@ -135,22 +151,52 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
   const target = result.target.worldbook;
   const expected = new Map(fresh.books);
   const oldRegex = new Set((old?.regex ?? []).map((r: Row) => stable(r)));
-  const checkContext = () => {
-    if (host.character() !== fresh.character || stable(host.bindings()) !== stable(fresh.bindings))
-      throw new Error("角色或绑定已改变，请重新预览");
+  const checkContext = (reject?: (message: string) => never) => {
+    if (host.character() !== fresh.character || stable(host.bindings()) !== stable(fresh.bindings)) {
+      const message = "角色或绑定已改变，请重新预览";
+      if (reject) reject(message);
+      throw new Error(message);
+    }
   };
-  const checkRawRegex = (rows: readonly Row[]) => {
-    if (plan.requiresRawRegexCheck && !host.regexCanRoundTrip?.(fresh.character, rows))
-      throw new Error(UNSAFE_RAW_REGEX_REWRITE);
+  const checkRawRegex = (rows: readonly Row[], reject?: (message: string) => never) => {
+    if (!plan.requiresRawRegexCheck || host.regexCanRoundTrip?.(fresh.character, rows)) return;
+    if (reject) reject(UNSAFE_RAW_REGEX_REWRITE);
+    throw new Error(UNSAFE_RAW_REGEX_REWRITE);
   };
   checkContext();
   checkCancelled();
   checkRawRegex(fresh.regex);
   let writeOutcome: InstallWriteOutcome = "partial_write";
+  let recordBeforeCompletion: RecordSet | undefined;
+  let hostMayHaveWritten = false;
+  // Only a rejection we originated before giving the host replacement data proves no
+  // replacement happened. A host exception, including a wrapped exception, is ambiguous.
+  let comparisonRejection: Error | undefined;
+  let replacementProposed = false;
+  const propose = <T>(replacement: T): T => {
+    replacementProposed = true;
+    return replacement;
+  };
+  const rejectComparison = (message: string): never => {
+    comparisonRejection = new Error(message);
+    throw comparisonRejection;
+  };
+  const writeHost = async (write: () => Promise<unknown>) => {
+    const before = hostMayHaveWritten;
+    comparisonRejection = undefined;
+    replacementProposed = false;
+    hostMayHaveWritten = true;
+    try {
+      await write();
+    } catch (error) {
+      if (!replacementProposed && comparisonRejection && error === comparisonRejection) hostMayHaveWritten = before;
+      throw error;
+    }
+  };
   try {
-    await persistPending(host, plan, fresh);
+    recordBeforeCompletion = await persistPending(host, plan, fresh);
     if (target && !fresh.names.includes(target)) {
-      await host.createBook(target);
+      await writeHost(() => host.createBook(target));
       expected.set(target, []);
     }
     const touched = touchedBookNames(fresh, old, intent, target, book);
@@ -161,13 +207,15 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
     const applyBooks = async () => {
       for (const name of touched) {
         checkContext();
-        await host.updateBook(name, (rows) => {
-          checkContext();
-          if (stable(rows) !== stable(expected.get(name))) throw new Error("世界书已改变，请重新预览");
-          const next = plannedBookRows(fresh, old, intent, target, book, name, rows);
-          expected.set(name, next);
-          return next;
-        });
+        await writeHost(() =>
+          host.updateBook(name, (rows) => {
+            checkContext(rejectComparison);
+            if (stable(rows) !== stable(expected.get(name))) rejectComparison("世界书已改变，请重新预览");
+            const next = plannedBookRows(fresh, old, intent, target, book, name, rows);
+            expected.set(name, next);
+            return propose(next);
+          }),
+        );
         const actual = await host.book(name);
         const desired = expected.get(name) ?? [];
         // TavernHelper's replaceWorldbook runs every entry (including pre-existing untouched
@@ -182,12 +230,14 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       if (!((old?.regex.length ?? 0) || regex.length)) return;
       checkContext();
       const desiredRegex = [...fresh.regex.filter((row) => !oldRegex.has(stable(row))), ...regex];
-      await host.updateRegex((rows) => {
-        checkContext();
-        if (stable(rows) !== stable(fresh.regex)) throw new Error("当前角色卡的正则已变化，请重新检查");
-        checkRawRegex(rows);
-        return desiredRegex;
-      });
+      await writeHost(() =>
+        host.updateRegex((rows) => {
+          checkContext(rejectComparison);
+          if (stable(rows) !== stable(fresh.regex)) rejectComparison("当前角色卡的正则已变化，请重新检查");
+          checkRawRegex(rows, rejectComparison);
+          return propose(desiredRegex);
+        }),
+      );
       if (stable(host.regex().map(projectRegex)) !== stable(desiredRegex.map(projectRegex)))
         throw new Error("状态未知：正则写入后重读不一致，请重新扫描");
     };
@@ -205,12 +255,29 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       await applyBooks();
       await applyRegex();
     }
-    if (intent.action !== "migrate") await applyStartSlot(host, plan, fresh, checkContext);
+    if (intent.action !== "migrate" && stable(old?.start ?? null) !== stable(plan.start)) {
+      const { updatePack, packs } = host;
+      if (!updatePack || !packs) throw new Error("当前客户端宿主不支持开局设定槽位写入");
+      const expectedBefore = fresh.packs?.start ?? null;
+      const projectId = intent.project?.id ?? old!.instance.projectId;
+      let desiredAfter: unknown;
+      checkContext();
+      await writeHost(() =>
+        updatePack.call(host, "start", (current) => {
+          checkContext(rejectComparison);
+          if (stable(current ?? null) !== stable(expectedBefore)) rejectComparison("角色开局设定已改变，请重新预览");
+          desiredAfter = writeExternalPackSlot("start", current, projectId, plan.start);
+          return propose(desiredAfter);
+        }),
+      );
+      if (stable(packs.call(host).start ?? null) !== stable(desiredAfter))
+        throw new Error("状态未知：角色开局设定写入后重读不一致，请重新扫描");
+    }
     if (intent.bindWorldbook && target) {
       // Only claim a completed book write after applyBooks has checked its read-back.
       if (touched.includes(target)) writeOutcome = "worldbook_written_binding_unconfirmed";
       checkContext();
-      await host.bind(target);
+      await writeHost(() => host.bind(target));
       const bindings = host.bindings();
       if (
         host.character() !== fresh.character ||
@@ -220,7 +287,7 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       }
       writeOutcome = "partial_write";
     }
-    await persistComplete(host, plan, fresh);
+    await persistComplete(host, plan, fresh, recordBeforeCompletion);
     const finalScopeWorldbooks = [
       ...new Set([...plan.scopeWorldbooks, ...(target ? [target] : []), ...touched]),
     ].sort();
@@ -230,6 +297,20 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       scan: discover(await capture(host, finalScopeWorldbooks)).scan,
     };
   } catch (error) {
+    if (recordBeforeCompletion && !hostMayHaveWritten) {
+      try {
+        await changeRecords(host, [
+          { id: result.instanceId, before: recordBeforeCompletion, after: fresh.records[result.instanceId] },
+        ]);
+      } catch (restoreError) {
+        // A full store or a competing change must not fall back to an invisible restore.
+        throw new InstallWriteError(
+          writeOutcome,
+          new AggregateError([error, restoreError], "无法恢复安装记录，请重新扫描"),
+        );
+      }
+      throw error;
+    }
     throw new InstallWriteError(writeOutcome, error);
   }
 }

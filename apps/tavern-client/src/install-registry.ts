@@ -14,7 +14,19 @@ const characterVariableHost = createCharacterVariableHost(
   () => resolveCharacterPersistenceApi(),
 );
 
-let cachedInstallRecords: Record<string, unknown> | null = null;
+// Host worldbooks and regexes can be shared by different Workshop script IDs on this origin.
+const INSTALL_LOCK = "creative-workshop:install-host";
+
+function installLocks(): LockManager | undefined {
+  return typeof navigator === "undefined" ? undefined : navigator.locks;
+}
+
+export async function withInstallLock<T>(operation: () => Promise<T>): Promise<T> {
+  // Older embedded hosts may lack Web Locks. The manager still serializes within its own
+  // instance and validates affected records, but concurrent writes from other tabs aren't safe.
+  const locks = installLocks();
+  return locks ? locks.request(INSTALL_LOCK, operation) : operation();
+}
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -51,7 +63,8 @@ function readStorageInstallRecords(): { updatedAt: number; records: Record<strin
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!isPlainRecord(parsed) || !isPlainRecord(parsed.records)) return null;
-    const updatedAt = typeof parsed.updatedAt === "number" && Number.isFinite(parsed.updatedAt) ? parsed.updatedAt : 0;
+    const updatedAt =
+      typeof parsed.updatedAt === "number" && Number.isSafeInteger(parsed.updatedAt) ? parsed.updatedAt : 0;
     return { updatedAt, records: parsed.records };
   } catch {
     return null;
@@ -86,35 +99,46 @@ export function scriptVariables(): Record<string, unknown> {
   }
 }
 
-export function readInstallRecords(): Record<string, unknown> {
-  if (cachedInstallRecords !== null) {
-    return cloneJson(cachedInstallRecords);
-  }
+function installRecordSnapshot(): { updatedAt: number; records: Record<string, unknown> } {
   const vars = scriptVariables();
   const fromScript = isPlainRecord(vars[INSTALL_RECORDS_VARIABLE])
     ? (vars[INSTALL_RECORDS_VARIABLE] as Record<string, unknown>)
     : null;
   const scriptUpdatedAt =
     typeof vars[INSTALL_RECORDS_UPDATED_AT_VARIABLE] === "number" &&
-    Number.isFinite(vars[INSTALL_RECORDS_UPDATED_AT_VARIABLE] as number)
+    Number.isSafeInteger(vars[INSTALL_RECORDS_UPDATED_AT_VARIABLE])
       ? (vars[INSTALL_RECORDS_UPDATED_AT_VARIABLE] as number)
       : 0;
   const fromStorage = readStorageInstallRecords();
-  if (fromScript && fromStorage) {
-    if (Object.keys(fromScript).length === 0 && scriptUpdatedAt === 0 && Object.keys(fromStorage.records).length > 0) {
-      return cloneJson(fromStorage.records);
-    }
-    return cloneJson(fromStorage.updatedAt > scriptUpdatedAt ? fromStorage.records : fromScript);
+  // The host may expose a tab-local copy even after another tab saved. Prefer the newer
+  // durable copy, including an empty table: unioning tables would resurrect deletions.
+  if (
+    fromStorage &&
+    (!fromScript ||
+      fromStorage.updatedAt > scriptUpdatedAt ||
+      (scriptUpdatedAt === 0 && Object.keys(fromScript).length === 0))
+  ) {
+    return fromStorage;
   }
-  if (fromScript) return cloneJson(fromScript);
-  if (fromStorage) return cloneJson(fromStorage.records);
-  return {};
+  return { updatedAt: scriptUpdatedAt, records: fromScript ?? {} };
 }
 
-export async function saveInstallRecords(records: Record<string, unknown>): Promise<void> {
-  const serialized = serializeInstallRecords(records);
-  const updatedAt = Date.now();
+export function readInstallRecords(): Record<string, unknown> {
+  return cloneJson(installRecordSnapshot().records);
+}
+
+export async function saveInstallRecords<T>(update: (latest: Record<string, T>) => Record<string, T>): Promise<void> {
+  const latest = installRecordSnapshot();
+  const serialized = serializeInstallRecords(update(cloneJson(latest.records) as Record<string, T>));
+  // Preserve the legacy timestamp field and format while ensuring an operation under the
+  // host lock always supersedes the last persisted snapshot, even in the same millisecond.
+  const updatedAt = Math.max(Date.now(), latest.updatedAt + 1);
   const storageSaved = writeStorageInstallRecords(serialized, updatedAt);
+  // A host-variable write alone can succeed in a tab-local cache. In coordinated mode
+  // it must never be reported as committed when the other tabs cannot see the record.
+  if (!storageSaved && installLocks()) {
+    throw new Error("无法保存共享安装记录。请检查浏览器站点存储后重新扫描；不要清除已有安装记录。");
+  }
   try {
     await saveScriptVariables((variables) => {
       variables[INSTALL_RECORDS_VARIABLE] = cloneJson(serialized);
@@ -124,8 +148,6 @@ export async function saveInstallRecords(records: Record<string, unknown>): Prom
     if (!storageSaved) throw error;
     console.warn("[CreativeWorkshop] script variable persistence failed; using localStorage backup", error);
   }
-  // A rejected final write must leave the last persisted pending record visible to scans.
-  cachedInstallRecords = serialized;
 }
 
 export async function saveCharacterVariables(
