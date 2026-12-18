@@ -129,7 +129,8 @@ export async function checkDiscoveryFirstDrawOnBrowseReturn({ browser, observePa
       const editorial = tabs.filter({ hasText: fixture.title });
       const nav = page.getByRole("navigation", { name: "浏览范围" });
       const tool = nav.getByRole("button", { name: "官方工具", exact: true });
-      const reopen = nav.getByRole("button", { name: "全部作品", exact: true });
+      // Desktop tool views unmount the sidebar; the persistent header returns to Browse.
+      const reopen = page.getByTitle("返回创意工坊首页", { exact: true });
       await editorial.waitFor();
       assert((await tabs.nth(1).textContent()).includes(fixture.title), "initial live recommendation is promoted");
       await tool.click();
