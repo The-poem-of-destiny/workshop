@@ -240,14 +240,64 @@ test("openExternalUrlInHost validates URLs, prefers Tauri opener, and falls back
   });
   assert.deepEqual(mobileHost.open.mock.calls[0].arguments, ["http://127.0.0.1:8787/auth", "_blank"]);
 
+  // __TAURI_INTERNALS__.invoke is called as a method (preserving `this`).
+  const internalsHost = {
+    __TAURI_INTERNALS__: {
+      marker: "bound",
+      async invoke(cmd, args) {
+        assert.equal(this.marker, "bound");
+        assert.equal(cmd, "plugin:opener|open_url");
+        assert.deepEqual(args, { url: "https://discord.com/oauth2/authorize?internals=1" });
+      },
+    },
+    open: t.mock.fn(() => null),
+  };
+  assert.equal(lib.hasNativeExternalOpener(internalsHost), true);
+  assert.deepEqual(
+    await lib.openExternalUrlInHost(internalsHost, "https://discord.com/oauth2/authorize?internals=1", workshopOrigin),
+    { opened: true },
+  );
+  assert.equal(internalsHost.open.mock.callCount(), 0);
+
+  // __TAURITAVERN__ and __TAURITAVERN_HOST__ report opened when host.open returns null,
+  // but report opened: false when host.open is missing or throws.
+  const ttHost = { __TAURITAVERN__: { api: {} }, open: t.mock.fn(() => null) };
+  const ttMetaHost = { __TAURITAVERN_HOST__: { kind: "mobile" }, open: t.mock.fn(() => null) };
+  const ttMissingOpen = { __TAURITAVERN__: { api: {} } };
+  const ttThrowingOpen = {
+    __TAURITAVERN__: { api: {} },
+    open: () => {
+      throw new Error("blocked");
+    },
+  };
+  assert.deepEqual(await lib.openExternalUrlInHost(ttHost, "https://discord.com/oauth2/authorize", workshopOrigin), {
+    opened: true,
+  });
+  assert.deepEqual(
+    await lib.openExternalUrlInHost(ttMetaHost, "https://discord.com/oauth2/authorize", workshopOrigin),
+    {
+      opened: true,
+    },
+  );
+  assert.deepEqual(
+    await lib.openExternalUrlInHost(ttMissingOpen, "https://discord.com/oauth2/authorize", workshopOrigin),
+    { opened: false },
+  );
+  assert.deepEqual(
+    await lib.openExternalUrlInHost(ttThrowingOpen, "https://discord.com/oauth2/authorize", workshopOrigin),
+    { opened: false },
+  );
+
   // Blocked popup without mobile compat reports opened: false.
   const blockedHost = { open: t.mock.fn(() => null) };
   assert.deepEqual(await lib.openExternalUrlInHost(blockedHost, "http://localhost:8787/auth", workshopOrigin), {
     opened: false,
   });
 
-  // hasNativeExternalOpener is true only for Tauri opener or mobile compat shim, false for plain browsers.
+  // hasNativeExternalOpener is true for Tauri/TauriTavern hosts, false for plain browsers.
   assert.equal(lib.hasNativeExternalOpener(host), true);
   assert.equal(lib.hasNativeExternalOpener(mobileHost), true);
+  assert.equal(lib.hasNativeExternalOpener(ttHost), true);
+  assert.equal(lib.hasNativeExternalOpener(ttMetaHost), true);
   assert.equal(lib.hasNativeExternalOpener(blockedHost), false);
 });

@@ -9,6 +9,7 @@ import {
   subscribeSessionChange,
   type UserPolicyState,
 } from "../api";
+import { type ExternalUrlOpenResult, openDeviceLoginUrl } from "../lib/install-bridge";
 import type { WorkshopView } from "./useWorkshopNavigation";
 
 type Feedback = { setError: (message: string | null) => void; setNotice: (message: string | null) => void };
@@ -16,7 +17,7 @@ type WorkshopSessionOptions = Feedback & {
   embedded: boolean;
   setView: (view: WorkshopView) => void;
   resetAuthView: () => void;
-  openExternalUrl?: (url: string) => Promise<boolean>;
+  openExternalUrl?: (url: string) => Promise<ExternalUrlOpenResult>;
 };
 
 const STORAGE_ERROR = "浏览器无法保存登录状态。请允许工坊使用网站存储后重新登录。";
@@ -160,7 +161,7 @@ async function executeOAuthFlow({
   controller: AbortController;
   loginController: MutableRefObject<AbortController | null>;
   devicePoll: MutableRefObject<Promise<void> | null>;
-  openExternalUrl?: (url: string) => Promise<boolean>;
+  openExternalUrl?: (url: string) => Promise<ExternalUrlOpenResult>;
   setLoginFallback: (url: string | null) => void;
   setNotice: Feedback["setNotice"];
   onSuccess: (token: string, notify: boolean) => Promise<void>;
@@ -215,22 +216,12 @@ async function executeOAuthFlow({
   const { flow, binding } = await api.createAuthFlow("device");
   if (controller.signal.aborted || !flow.deviceCode) return;
   setLoginFallback(flow.url);
-  let opened = false;
-  if (openExternalUrl) {
-    try {
-      opened = await openExternalUrl(flow.url);
-    } catch {
-      opened = false;
-    }
-  }
+  const opened = await openDeviceLoginUrl(flow.url, openExternalUrl);
   if (controller.signal.aborted) return;
-  if (!opened) {
-    opened = Boolean(window.open(flow.url, "_blank"));
-  }
   if (opened) {
     setNotice("请在打开的 Discord 页面完成授权，本页会自动登录。");
   } else {
-    setNotice("请点击下方链接前往 Discord 授权登录，本页会自动继续。");
+    setNotice("请点击下方链接前往 Discord 授权登录，或复制链接到系统浏览器打开。");
   }
   await runDeviceFlowPolling({
     flowId: flow.id,

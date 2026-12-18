@@ -83,12 +83,48 @@ export interface ExternalUrlHost {
       invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
     };
   };
+  __TAURI_INTERNALS__?: {
+    invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+  };
+  __TAURITAVERN__?: unknown;
+  __TAURITAVERN_HOST__?: unknown;
   __TAURITAVERN_MOBILE_WINDOW_OPEN_COMPAT__?: unknown;
   open?: (url?: string | URL, target?: string, features?: string) => unknown;
 }
 
+function isTauriTavernHost(host: ExternalUrlHost): boolean {
+  return (
+    host.__TAURITAVERN_MOBILE_WINDOW_OPEN_COMPAT__ === true ||
+    Boolean(host.__TAURITAVERN__) ||
+    Boolean(host.__TAURITAVERN_HOST__)
+  );
+}
+
 export function hasNativeExternalOpener(host: ExternalUrlHost): boolean {
-  return typeof host.__TAURI__?.core?.invoke === "function" || host.__TAURITAVERN_MOBILE_WINDOW_OPEN_COMPAT__ === true;
+  return (
+    typeof host.__TAURI__?.core?.invoke === "function" ||
+    typeof host.__TAURI_INTERNALS__?.invoke === "function" ||
+    isTauriTavernHost(host)
+  );
+}
+
+async function invokeTauriOpener(host: ExternalUrlHost, url: string): Promise<boolean> {
+  if (typeof host.__TAURI__?.core?.invoke === "function") {
+    try {
+      await host.__TAURI__.core.invoke("plugin:opener|open_url", { url });
+      return true;
+    } catch (error) {
+      console.warn("[CreativeWorkshop] Tauri opener failed, falling back to window.open", error);
+    }
+  } else if (typeof host.__TAURI_INTERNALS__?.invoke === "function") {
+    try {
+      await host.__TAURI_INTERNALS__.invoke("plugin:opener|open_url", { url });
+      return true;
+    } catch (error) {
+      console.warn("[CreativeWorkshop] Tauri internal opener failed, falling back to window.open", error);
+    }
+  }
+  return false;
 }
 
 export async function openExternalUrlInHost(
@@ -97,19 +133,21 @@ export async function openExternalUrlInHost(
   allowedHttpOrigin: string,
 ): Promise<{ opened: boolean }> {
   const url = validateExternalUrl(rawUrl, allowedHttpOrigin);
-  const invoke = host.__TAURI__?.core?.invoke;
-  if (typeof invoke === "function") {
-    try {
-      await invoke("plugin:opener|open_url", { url });
-      return { opened: true };
-    } catch (error) {
-      console.warn("[CreativeWorkshop] Tauri opener failed, falling back to window.open", error);
-    }
+  if (await invokeTauriOpener(host, url)) {
+    return { opened: true };
   }
-  // Omit window features so TauriTavern desktop routes to the system browser
-  // instead of an in-app popup, and mobile compat shims can intercept it.
-  const popup = typeof host.open === "function" ? host.open(url, "_blank") : null;
-  return { opened: Boolean(popup) || host.__TAURITAVERN_MOBILE_WINDOW_OPEN_COMPAT__ === true };
+  if (typeof host.open !== "function") {
+    return { opened: false };
+  }
+  // Omit window features so TauriTavern routes external links to the system
+  // browser instead of an in-app popup (returning null by contract).
+  try {
+    const popup = host.open(url, "_blank");
+    return { opened: Boolean(popup) || isTauriTavernHost(host) };
+  } catch (error) {
+    console.warn("[CreativeWorkshop] Host window.open failed", error);
+    return { opened: false };
+  }
 }
 
 export type ClientChannel = "stable" | "staging" | "compatibility";

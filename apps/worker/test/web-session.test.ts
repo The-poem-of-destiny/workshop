@@ -10,6 +10,8 @@ import { formatApiErrorMessage } from "../web/src/lib/api-client";
 import {
   createInstallBridge,
   InstallNotStartedError,
+  isTauriHostOrigin,
+  openDeviceLoginUrl,
   parseHostOrigin,
   UncertainInstallError,
 } from "../web/src/lib/install-bridge";
@@ -617,6 +619,43 @@ describe("tauri://localhost origin and cw:open-external-url bridge", () => {
     });
     expect(oldCtx?.connected).toBe(true);
     expect(oldCtx?.canOpenExternalUrl).toBeUndefined();
+  });
+
+  it("recognizes Tauri desktop/mobile host origins and suppresses iframe window.open when host opener fails", async () => {
+    expect(isTauriHostOrigin("tauri://localhost")).toBe(true);
+    expect(isTauriHostOrigin("http://tauri.localhost")).toBe(true);
+    expect(isTauriHostOrigin("https://tauri.localhost")).toBe(true);
+    expect(isTauriHostOrigin("http://127.0.0.1:8000")).toBe(false);
+    expect(isTauriHostOrigin("https://tavern.example")).toBe(false);
+    expect(isTauriHostOrigin(null)).toBe(false);
+
+    const url = "https://discord.com/oauth2/authorize?state=1";
+    const fallbackOpen = vi.fn(() => ({ closed: false }));
+
+    // Native opener succeeds: never calls iframe window.open.
+    await expect(openDeviceLoginUrl(url, async () => "opened", fallbackOpen)).resolves.toBe(true);
+    expect(fallbackOpen).not.toHaveBeenCalled();
+
+    // Native opener fails (or Tauri host before cw:context arrives): never calls iframe window.open.
+    await expect(openDeviceLoginUrl(url, async () => "failed", fallbackOpen)).resolves.toBe(false);
+    expect(fallbackOpen).not.toHaveBeenCalled();
+
+    // Native opener throws: treated as failed, never calls iframe window.open.
+    await expect(
+      openDeviceLoginUrl(
+        url,
+        async () => {
+          throw new Error("bridge failed");
+        },
+        fallbackOpen,
+      ),
+    ).resolves.toBe(false);
+    expect(fallbackOpen).not.toHaveBeenCalled();
+
+    // Plain browser SillyTavern ("unsupported"): falls back to iframe window.open(url, "_blank").
+    await expect(openDeviceLoginUrl(url, async () => "unsupported", fallbackOpen)).resolves.toBe(true);
+    expect(fallbackOpen).toHaveBeenCalledTimes(1);
+    expect(fallbackOpen).toHaveBeenCalledWith(url, "_blank");
   });
 });
 

@@ -137,8 +137,12 @@ jobs:
         run: pnpm --filter @workshop/worker exec wrangler deploy build/index.js --no-bundle --config wrangler.jsonc --env production
       - name: Publish stable client
         run: pnpm --filter @workshop/tavern-client publish:client --env production --channel stable --allow-production
-      - name: Smoke test production
+      - name: Publish compatibility client
+        run: pnpm --filter @workshop/tavern-client publish:client --env production --channel compatibility --allow-production
+      - name: Smoke test production (stable)
         run: bash .github/scripts/smoke-release.sh "$PRODUCTION_URL" stable
+      - name: Smoke test production (compatibility)
+        run: bash .github/scripts/smoke-release.sh "$PRODUCTION_URL" compatibility
       - name: Record production acceptance
         run: |
           set -euo pipefail
