@@ -95,7 +95,7 @@
 
 推荐写入使用 `PUT /api/v1/recommendations/:projectId`，Bearer 和 JSON `{projectVersionId,comment,durationDays?}`；已归档项目不接受新增或编辑推荐（404），已有推荐仍可撤回。所有角色均禁止推荐自己的项目（403 `details.reason="self_recommendation"`）。普通玩家（`member`）仅在当前订阅该项目时可新增或编辑当前公开发布版的推荐，同一用户／版本保留一条，取消订阅立即失去写入资格，但已有推荐不自动删除，仍可以 `DELETE` 携带同一版本 JSON 撤回自己的记录。`reviewer` 与 `owner` 免订阅且必填非空 `comment`（缺评语 400 `details.reason="comment_required"`），支持 `durationDays`（`14` 或 `30`，默认 `30`），仅在首次插入时写入 `expires_at`（修改同版本评语保留原 `created_at` 与 `expires_at` 不延长期限）；`reviewer` 同时生效的公开当前版未到期编辑推荐上限为 5 个，超限返回 409（`details.reason="recommendation_quota_exceeded"`），`owner` 无上限。匿名 401，普通玩家未订阅 403，版本过期或项目不可访问 404。登录时若配置了 `DISCORD_FEATURED_CREATOR_ROLE`，会同步 `users.is_featured_creator`（失败时 fail-open 不阻断登录且不覆盖原值）。
 
-发现响应包含 `batchId`、`scheduledAt` 和项目条目（`five-pool-v2`，五池：`recommended` 编辑推荐、`verified` 口碑佳作、`hot` 近期热门、`new` 新鲜上架、`underexposed` 小众发掘，默认每批 15 项；若批次中含编辑推荐则第 1 位优先展示编辑推荐）。仅 discovery 的 `items[].recommendations` 使用以下投影合同（也适用于 `/home` 中的 discovery 段），不应推广到独立 `GET /recommendations`：
+发现每批仅对当前公开、未归档且有当前发布版本的作品评分；若超过 5,000 个，按首次公开时间倒序取最近 5,000 个（无日期排末、同一时间按项目 ID 倒序）。发现响应包含 `batchId`、`scheduledAt` 和项目条目（`five-pool-v2`，五池：`recommended` 编辑推荐、`verified` 口碑佳作、`hot` 近期热门、`new` 新鲜上架、`underexposed` 小众发掘，默认每批 15 项；若批次中含编辑推荐则第 1 位优先展示编辑推荐）。仅 discovery 的 `items[].recommendations` 使用以下投影合同（也适用于 `/home` 中的 discovery 段），不应推广到独立 `GET /recommendations`：
 
 - 完整返回当前仍公开且未删除项目、对应当前发布版本的有效推荐：推荐者不是项目作者，记录创建于最近 90 天内，且 `comment.trim()` 非空；编辑评语不刷新创建时间窗口或到期时间。
 - 每条为 `{id,curator:{id,name,avatarUrl},comment,projectVersionId,tier,expiresAt?}`（`tier` 为 `editorial` / `creator` / `player`），使用推荐者当前名称与头像，按层优先级（生效编辑推荐 > 90 天内已到期编辑推荐 > 认证创作者 > 普通玩家）再按 `created_at DESC, id ASC` 排序；没有符合者时为 `[]`。同一存续记录编辑保留 ID，删除后重建不保证复用原 ID。
