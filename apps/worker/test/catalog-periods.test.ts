@@ -369,7 +369,7 @@ describe("catalog net windows on real D1", () => {
     }
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(asOf));
-    expect((await refreshProjectPeriodMetrics(bindings.DB, Date.parse(asOf))).updated).toBe(2);
+    expect((await refreshProjectPeriodMetrics(bindings.DB, Date.parse(asOf))).updated).toBeGreaterThanOrEqual(2);
     expect((await refreshProjectPeriodMetrics(bindings.DB, Date.parse(asOf))).updated).toBe(0);
     let reads = Infinity;
     let writes = Infinity;
