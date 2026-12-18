@@ -1,6 +1,7 @@
 import { type AuditAction, isAuditAction } from "@workshop/domain";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { type AdminAuditEvent, api, formatUserError } from "../../api";
+import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 
 type AdminAuditOptions = { onError: (message: string) => void };
 export function useAdminAudit({ onError }: AdminAuditOptions) {
@@ -10,11 +11,11 @@ export function useAdminAudit({ onError }: AdminAuditOptions) {
   const [auditBusy, setAuditBusy] = useState(false);
   const [auditLoadingMore, setAuditLoadingMore] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
-  /** Bumped by every audit load so a slower, older request cannot overwrite newer results or the cursor. */
-  const auditGeneration = useRef(0);
+  const guard = useSessionRequestGuard();
+
   async function loadAudit(action: AuditAction | "", cursor?: string): Promise<void> {
     setAuditError(null);
-    const generation = ++auditGeneration.current;
+    const req = guard.begin();
     if (cursor) {
       setAuditLoadingMore(true);
     } else {
@@ -25,16 +26,16 @@ export function useAdminAudit({ onError }: AdminAuditOptions) {
     }
     try {
       const result = await api.auditEvents({ action: action || undefined, cursor });
-      if (generation !== auditGeneration.current) return;
+      if (!req.isCurrent()) return;
       setAudit((previous) => (cursor ? [...previous, ...result.items] : result.items));
       setAuditCursor(result.nextCursor);
     } catch (value) {
-      if (generation !== auditGeneration.current) return;
+      if (!req.isCurrent()) return;
       const msg = `审计日志加载失败：${formatUserError(value)}`;
       onError(msg);
       setAuditError(msg);
     } finally {
-      if (generation === auditGeneration.current) {
+      if (req.isCurrent()) {
         setAuditBusy(false);
         setAuditLoadingMore(false);
       }

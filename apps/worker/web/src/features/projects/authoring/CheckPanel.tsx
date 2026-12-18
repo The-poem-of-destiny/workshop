@@ -101,30 +101,22 @@ export function CheckPanel({
   return (
     <section
       className={clsx(
-        "flex flex-col gap-3 rounded-[10px] border border-[var(--border-strong)] border-l-[3px] bg-[var(--surface-raised)] px-5 py-4",
-        check.gate === "block"
-          ? "border-l-[var(--danger)]"
-          : check.gate === "warn"
-            ? "border-l-[var(--warning)]"
-            : "border-l-[var(--accent)]",
+        "flex flex-col gap-3 rounded-[10px] border border-border-strong border-l-[3px] bg-surface-raised px-5 py-4",
+        check.gate === "block" ? "border-l-danger" : check.gate === "warn" ? "border-l-warning" : "border-l-accent",
       )}
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1 space-y-1">
-          <h3 className="m-0 text-[15px] font-semibold text-[var(--text)]">客户端自检</h3>
+          <h3 className="m-0 text-[15px] font-semibold text-ink">客户端自检</h3>
           <p
             className={clsx(
               "m-0 text-xs",
-              check.gate === "block"
-                ? "text-[var(--danger)]"
-                : check.gate === "warn"
-                  ? "text-[var(--warning)]"
-                  : "text-[#b9c998]",
+              check.gate === "block" ? "text-danger" : check.gate === "warn" ? "text-warning" : "text-[#b9c998]",
             )}
           >
             {statusText}
           </p>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--dim)]">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dim">
             <span className="break-words">
               {fileSummary} · 引擎 {check.report.engine}
             </span>
@@ -133,7 +125,7 @@ export function CheckPanel({
                 type="button"
                 aria-expanded={filesExpanded}
                 onClick={() => setFilesExpanded((value) => !value)}
-                className="shrink-0 text-xs text-[var(--accent-strong)] underline underline-offset-2 hover:opacity-85"
+                className="shrink-0 text-xs text-accent-strong underline underline-offset-2 hover:opacity-85"
               >
                 {filesExpanded ? "收起文件清单" : "查看文件清单"}
               </button>
@@ -147,14 +139,14 @@ export function CheckPanel({
               void copy(buildFixPrompt(check.warnings, worldbook, regexAssets, startAsset), "全部修复提示")
             }
             disabled={check.warnings.length === 0}
-            className="inline-flex h-8 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-45"
+            className="inline-flex h-8 items-center justify-center rounded-md border border-border-strong bg-surface px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft disabled:opacity-45"
           >
             复制给 AI 修复
           </button>
           <button
             type="button"
             onClick={download}
-            className="inline-flex h-8 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]"
+            className="inline-flex h-8 items-center justify-center rounded-md border border-border-strong bg-surface px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft"
           >
             下载检查报告
           </button>
@@ -162,7 +154,7 @@ export function CheckPanel({
       </div>
 
       {hasManyFiles && filesExpanded ? (
-        <div className="space-y-2 rounded-md border border-white/[0.08] bg-[var(--surface)] p-3">
+        <div className="space-y-2 rounded-md border border-white/[0.08] bg-surface p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Input
               type="search"
@@ -175,24 +167,24 @@ export function CheckPanel({
               aria-label="搜索已检查文件"
               className="h-8 w-full sm:w-72"
             />
-            <span className="text-xs text-[var(--dim)]">
+            <span className="text-xs text-dim">
               匹配 {filteredFiles.length} / {check.files.length} 个文件
             </span>
           </div>
           {filteredFiles.length === 0 ? (
-            <p className="m-0 py-3 text-center text-xs text-[var(--dim)]">没有匹配的文件。</p>
+            <p className="m-0 py-3 text-center text-xs text-dim">没有匹配的文件。</p>
           ) : (
             <ul className="m-0 flex max-h-[220px] list-none flex-col gap-1 overflow-y-auto p-0 pr-1 text-xs">
               {keyedItems(visibleFiles.map((file) => ({ type: file.type, fileName: file.fileName }))).map(
                 ({ item: file, key }) => (
                   <li
                     key={key}
-                    className="flex items-center gap-2 rounded border border-white/[0.06] bg-[var(--surface-muted)] px-2.5 py-1.5"
+                    className="flex items-center gap-2 rounded border border-white/[0.06] bg-surface-muted px-2.5 py-1.5"
                   >
-                    <span className="shrink-0 rounded border border-white/[0.14] px-1.5 py-0.5 text-[11px] text-[var(--muted)]">
+                    <span className="shrink-0 rounded border border-white/[0.14] px-1.5 py-0.5 text-[11px] text-muted">
                       {FILE_TYPE_LABELS[file.type] ?? file.type}
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-[var(--text)]" title={file.fileName}>
+                    <span className="min-w-0 flex-1 truncate text-ink" title={file.fileName}>
                       {file.fileName}
                     </span>
                   </li>
@@ -203,7 +195,7 @@ export function CheckPanel({
                   <button
                     type="button"
                     onClick={() => setFileLimit((limit) => limit + CHECK_FILE_PAGE_SIZE)}
-                    className="inline-flex h-7 items-center rounded-md border border-[var(--border-strong)] px-2.5 text-xs text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--text)]"
+                    className="inline-flex h-7 items-center rounded-md border border-border-strong px-2.5 text-xs text-muted hover:border-accent hover:text-ink"
                   >
                     显示更多（剩余 {filteredFiles.length - visibleFiles.length} 个）
                   </button>
@@ -221,10 +213,10 @@ export function CheckPanel({
             className={clsx(
               "rounded-full border px-2 py-0.5 text-[11px]",
               severity === "high"
-                ? "border-[rgba(224,120,120,0.5)] text-[var(--danger)]"
+                ? "border-[rgba(224,120,120,0.5)] text-danger"
                 : severity === "warn"
-                  ? "border-[rgba(214,168,90,0.5)] text-[var(--warning)]"
-                  : "border-[var(--border)] text-[var(--muted)]",
+                  ? "border-[rgba(214,168,90,0.5)] text-warning"
+                  : "border-border text-muted",
             )}
           >
             {SEVERITY_LABELS[severity]} {check.counts[severity]}
@@ -243,16 +235,14 @@ export function CheckPanel({
                 key={group.key}
                 open={group.blocking}
                 className={clsx(
-                  "rounded-md border bg-[var(--surface)]",
-                  group.blocking ? "border-[rgba(224,120,120,0.45)]" : "border-[var(--border)]",
+                  "rounded-md border bg-surface",
+                  group.blocking ? "border-[rgba(224,120,120,0.45)]" : "border-border",
                 )}
               >
                 <summary className="flex cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-xs">
                   <span className="font-semibold [overflow-wrap:anywhere]">{group.label}</span>
-                  {group.book ? (
-                    <span className="text-xs text-[var(--dim)] [overflow-wrap:anywhere]">{group.book}</span>
-                  ) : null}
-                  <span className="ml-auto shrink-0 whitespace-nowrap text-[11px] text-[var(--muted)]">
+                  {group.book ? <span className="text-xs text-dim [overflow-wrap:anywhere]">{group.book}</span> : null}
+                  <span className="ml-auto shrink-0 whitespace-nowrap text-[11px] text-muted">
                     {blockingCount > 0 ? `阻断 ${blockingCount}` : `${group.findings.length} 条`}
                   </span>
                 </summary>
@@ -261,32 +251,30 @@ export function CheckPanel({
                     <div
                       key={key}
                       className={clsx(
-                        "grid gap-1 rounded border-l-2 bg-[var(--surface-muted)] px-3 py-2",
+                        "grid gap-1 rounded border-l-2 bg-surface-muted px-3 py-2",
                         finding.severity === "high"
-                          ? "border-l-[var(--danger)]"
+                          ? "border-l-danger"
                           : finding.severity === "warn"
-                            ? "border-l-[var(--warning)]"
-                            : "border-l-[var(--border-strong)]",
+                            ? "border-l-warning"
+                            : "border-l-border-strong",
                       )}
                     >
                       <div className="flex justify-between gap-2 text-xs">
                         <strong>
                           [{finding.ruleId}] {finding.title}
                         </strong>
-                        <span className="shrink-0 text-[11px] text-[var(--muted)]">
-                          {SEVERITY_LABELS[finding.severity]}
-                        </span>
+                        <span className="shrink-0 text-[11px] text-muted">{SEVERITY_LABELS[finding.severity]}</span>
                       </div>
-                      <p className="m-0 text-xs text-[var(--dim)]">
+                      <p className="m-0 text-xs text-dim">
                         {finding.book ? `${finding.book} · ` : ""}第 {finding.line} 行，第 {finding.column} 列
                       </p>
                       {finding.detail ? (
-                        <p className="m-0 text-xs leading-relaxed text-[var(--muted)] [overflow-wrap:anywhere]">
+                        <p className="m-0 text-xs leading-relaxed text-muted [overflow-wrap:anywhere]">
                           {finding.detail}
                         </p>
                       ) : null}
                       {finding.suggestion ? (
-                        <p className="m-0 text-xs leading-relaxed text-[var(--text)]">
+                        <p className="m-0 text-xs leading-relaxed text-ink">
                           <strong>建议：</strong>
                           {finding.suggestion}
                         </p>
@@ -300,7 +288,7 @@ export function CheckPanel({
                   ))}
                   <button
                     type="button"
-                    className="inline-flex h-8 items-center justify-center justify-self-start rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]"
+                    className="inline-flex h-8 items-center justify-center justify-self-start rounded-md border border-border-strong bg-surface-raised px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft"
                     onClick={() =>
                       void copy(
                         buildFixPrompt(group.findings, worldbook, regexAssets, startAsset),
@@ -317,7 +305,7 @@ export function CheckPanel({
         </div>
       )}
 
-      <p className="m-0 text-xs text-[var(--dim)]">
+      <p className="m-0 text-xs text-dim">
         检查策略 {check.report.policyVersion} · 语法检查依据 {check.report.parserCompatibility}
       </p>
     </section>

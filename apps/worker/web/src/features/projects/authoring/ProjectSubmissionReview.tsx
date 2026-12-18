@@ -21,31 +21,31 @@ function ChecklistRow({
 }) {
   const borderClass =
     status === "error"
-      ? "border-[var(--danger)]/45 bg-[var(--danger)]/10"
+      ? "border-danger/45 bg-danger/10"
       : status === "warn"
-        ? "border-[var(--warning)]/40 bg-[var(--warning)]/10"
-        : "border-[var(--border)] bg-[var(--surface-input)]";
+        ? "border-warning/40 bg-warning/10"
+        : "border-border bg-surface-input";
 
   return (
     <div className={`flex items-start justify-between gap-3 rounded-lg border p-3 ${borderClass}`}>
       <div className="flex min-w-0 items-start gap-2.5">
         {status === "error" ? (
-          <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--danger)]" aria-hidden="true" />
+          <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
         ) : status === "warn" ? (
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" aria-hidden="true" />
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
         ) : (
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#79c985]" aria-hidden="true" />
         )}
         <div className="min-w-0">
-          <div className="font-semibold text-[var(--text)]">{title}</div>
-          <div className="mt-0.5 text-[var(--muted)]">{description}</div>
+          <div className="font-semibold text-ink">{title}</div>
+          <div className="mt-0.5 text-muted">{description}</div>
         </div>
       </div>
       {actionLabel && onAction ? (
         <button
           type="button"
           onClick={onAction}
-          className="shrink-0 rounded border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2.5 py-1 text-xs text-[var(--accent-strong)]"
+          className="shrink-0 rounded border border-border-strong bg-surface-raised px-2.5 py-1 text-xs text-accent-strong"
         >
           {actionLabel}
         </button>

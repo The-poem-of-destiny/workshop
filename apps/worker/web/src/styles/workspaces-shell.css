@@ -211,22 +211,6 @@ button.workspace-primary,
   border-color: var(--danger);
   outline: 2px solid rgba(224, 120, 120, 0.24);
 }
-.field-label-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-.field-counter {
-  color: var(--dim);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-}
-.field-counter.is-error {
-  color: var(--danger);
-  font-weight: 600;
-}
 .field-error {
   margin: 0;
   color: var(--danger);
@@ -254,38 +238,6 @@ button.workspace-primary,
 .workspace-project-list {
   display: grid;
   gap: 10px;
-}
-.task-workspace-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-}
-.task-preview-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 0 13px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text);
-  font-size: var(--fs-compact);
-  font-weight: 540;
-  white-space: nowrap;
-  flex: none;
-}
-.task-preview-btn:hover {
-  border-color: rgba(207, 169, 110, 0.5);
-  background: rgba(207, 169, 110, 0.12);
-  color: var(--accent-strong);
-}
-.task-preview-btn svg {
-  width: 15px;
-  height: 15px;
-  flex: none;
 }
 .workspace-status {
   flex: none;

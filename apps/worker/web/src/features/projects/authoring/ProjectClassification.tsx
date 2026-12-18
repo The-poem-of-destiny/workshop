@@ -22,7 +22,7 @@ export function PrimaryClassificationField({
     <div className="flex flex-col gap-1.5">
       <label
         htmlFor={`${idPrefix}-project-type`}
-        className={className ?? "flex flex-col gap-1.5 text-sm font-medium text-[var(--text)]"}
+        className={className ?? "flex flex-col gap-1.5 text-sm font-medium text-ink"}
       >
         <span>主要分类（必选）</span>
         <Select
@@ -40,11 +40,11 @@ export function PrimaryClassificationField({
             );
           }}
         >
-          <option value="" disabled className="bg-[var(--surface)] text-[var(--muted)]">
+          <option value="" disabled className="bg-surface text-muted">
             请选择主要分类
           </option>
           {PROJECT_TYPES.map((type) => (
-            <option key={type} value={type} className="bg-[var(--surface)] text-[var(--text)]">
+            <option key={type} value={type} className="bg-surface text-ink">
               {type}
             </option>
           ))}

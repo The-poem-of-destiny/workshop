@@ -106,12 +106,12 @@ export function resolveEditorStatus(input: {
   metadataInvalid: boolean;
   dirtyCount: number;
 }): { tone: string; text: string } {
-  if (input.recovering) return { tone: "bg-[var(--warning)]", text: "等待核对结果" };
-  if (input.anyBusy) return { tone: "bg-[var(--warning)]", text: "正在处理…" };
-  if (input.readOnly) return { tone: "bg-[var(--dim)]", text: input.archived ? "项目已归档" : "当前版本已冻结" };
-  if (input.metadataError) return { tone: "bg-[var(--danger)]", text: input.metadataError };
-  if (input.metadataInvalid) return { tone: "bg-[var(--danger)]", text: "有待修正项" };
-  if (input.dirtyCount > 0) return { tone: "bg-[var(--warning)]", text: `草稿未保存（${input.dirtyCount} 处）` };
+  if (input.recovering) return { tone: "bg-warning", text: "等待核对结果" };
+  if (input.anyBusy) return { tone: "bg-warning", text: "正在处理…" };
+  if (input.readOnly) return { tone: "bg-dim", text: input.archived ? "项目已归档" : "当前版本已冻结" };
+  if (input.metadataError) return { tone: "bg-danger", text: input.metadataError };
+  if (input.metadataInvalid) return { tone: "bg-danger", text: "有待修正项" };
+  if (input.dirtyCount > 0) return { tone: "bg-warning", text: `草稿未保存（${input.dirtyCount} 处）` };
   return { tone: "bg-[#79c985]", text: "草稿已保存" };
 }
 

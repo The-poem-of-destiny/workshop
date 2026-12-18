@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ApiError, type AuthorCollection, type AuthorProject, api, formatUserError } from "../../api";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { useAsyncAction } from "../../hooks/useAsyncAction";
 
 function focusConflict(element: HTMLDivElement | null) {
   element?.focus();
@@ -41,6 +42,8 @@ export function CollectionsManager({
   const [description, setDescription] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const deleteAction = useAsyncAction(onError);
+  const busy = saving || deleteAction.busy;
   const [conflict, setConflict] = useState<"loading" | "failed" | "ready" | null>(null);
   const [deleting, setDeleting] = useState<AuthorCollection | null>(null);
 
@@ -52,12 +55,12 @@ export function CollectionsManager({
       description !== (original?.description ?? "") ||
       !sameMemberOrder(selectedIds, original?.projectIds ?? []));
   useEffect(() => {
-    onDirtyChange(dirty || saving);
+    onDirtyChange(dirty || busy);
     return () => onDirtyChange(false);
-  }, [dirty, saving, onDirtyChange]);
+  }, [dirty, busy, onDirtyChange]);
 
   function dismissEditor(open: boolean): void {
-    if (open || saving) return;
+    if (open || busy) return;
     if (!dirty || window.confirm("合集修改尚未保存，确定放弃并关闭？")) setEditing(null);
   }
 
@@ -151,18 +154,13 @@ export function CollectionsManager({
   }
 
   async function confirmDelete(): Promise<void> {
-    if (!deleting || saving) return;
-    setSaving(true);
-    try {
+    if (!deleting || busy) return;
+    await deleteAction.run(async () => {
       await api.deleteCollection(deleting.id);
       setDeleting(null);
       onNotice("作品合集已删除（合集内的作品本身不受影响）。");
       await onReload();
-    } catch (reason) {
-      onError(formatUserError(reason));
-    } finally {
-      setSaving(false);
-    }
+    });
   }
 
   return (
@@ -342,7 +340,7 @@ export function CollectionsManager({
         }
         confirmLabel="确认删除合集"
         danger
-        busy={saving}
+        busy={busy}
         onConfirm={() => void confirmDelete()}
         onCancel={() => setDeleting(null)}
       />

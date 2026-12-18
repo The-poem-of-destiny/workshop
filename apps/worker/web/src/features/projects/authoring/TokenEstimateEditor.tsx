@@ -211,13 +211,13 @@ export function TokenEstimateEditor({
         <details
           open={entriesOpen}
           onToggle={(event) => setEntriesOpen(event.currentTarget.open)}
-          className="rounded-lg border border-[var(--border)] bg-[var(--surface-input)]"
+          className="rounded-lg border border-border bg-surface-input"
         >
-          <summary className="cursor-pointer select-none px-3.5 py-2.5 text-xs font-medium text-[var(--muted)] hover:text-[var(--text)]">
+          <summary className="cursor-pointer select-none px-3.5 py-2.5 text-xs font-medium text-muted hover:text-ink">
             按单个世界书条目微调（共 {entries.length} 条
             {merged && merged.annotatedCount > 0 ? ` · 已手填 ${merged.annotatedCount} 条` : ""}）
           </summary>
-          <div className="token-entry-editor-list border-t border-[var(--border)] p-3">
+          <div className="token-entry-editor-list border-t border-border p-3">
             {entries.length > 8 || entrySearch.length > 0 ? (
               <Input
                 type="search"

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type ProjectSummary } from "../../api";
+import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import type { InstalledItem } from "./Installed";
 import type { HostContext } from "./useHostConnection";
 import { hasPublishedUpdate } from "./version-match";
@@ -13,9 +14,11 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
   const checkRequested = useRef(false);
   const instances = context?.installationScan?.instances ?? [];
   const registryKey = JSON.stringify([...new Set(instances.map((instance) => instance.projectId))].sort());
-  const installedRequest = useRef<{ active: boolean; generation: number } | null>(null);
+  const { begin, invalidate } = useSessionRequestGuard();
   useEffect(() => {
+    void installedReload;
     if (!context?.connected) {
+      invalidate();
       setInstalledProjects({});
       setInstalledFailed({});
       setInstalledLoading(false);
@@ -27,14 +30,14 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
     }
     const ids = JSON.parse(registryKey) as string[];
     if (ids.length === 0) {
+      invalidate();
       setInstalledProjects({});
       setInstalledFailed({});
       setInstalledLoading(false);
       return;
     }
     checkRequested.current = false;
-    const request = { active: true, generation: installedReload };
-    installedRequest.current = request;
+    const req = begin();
     setInstalledLoading(true);
     setInstalledProjects({});
     setInstalledFailed({});
@@ -44,14 +47,14 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
       batches.map(async (batch) => {
         try {
           const result = await api.projectsByIds(batch);
-          if (!request.active || installedRequest.current !== request) return;
+          if (!req.isCurrent()) return;
           setInstalledProjects((previous) => ({
             ...previous,
             ...Object.fromEntries(result.items.map((project) => [project.id, project])),
             ...Object.fromEntries(result.missingIds.map((id) => [id, null])),
           }));
         } catch {
-          if (!request.active || installedRequest.current !== request) return;
+          if (!req.isCurrent()) return;
           setInstalledFailed((previous) => ({
             ...previous,
             ...Object.fromEntries(batch.map((id) => [id, true as const])),
@@ -59,13 +62,11 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
         }
       }),
     ).then(() => {
-      if (!request.active || installedRequest.current !== request) return;
+      if (!req.isCurrent()) return;
       setInstalledLoading(false);
     });
-    return () => {
-      request.active = false;
-    };
-  }, [context?.connected, enabled, registryKey, installedReload]);
+    return invalidate;
+  }, [context?.connected, enabled, registryKey, installedReload, begin, invalidate]);
   const installedItems: InstalledItem[] = instances.map((instance) => ({
     instance,
     project: installedProjects[instance.projectId],

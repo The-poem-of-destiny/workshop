@@ -48,23 +48,19 @@ function ConversionReceipt({
     <div
       className={
         skipped > 0
-          ? "mt-3 flex items-start gap-2 rounded-lg border border-[var(--warning)]/40 bg-[var(--warning)]/8 px-3 py-2.5 text-[var(--text)]"
-          : "mt-3 flex items-start gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 py-2.5 text-[var(--text)]"
+          ? "mt-3 flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/8 px-3 py-2.5 text-ink"
+          : "mt-3 flex items-start gap-2 rounded-lg border border-border-strong bg-surface-raised px-3 py-2.5 text-ink"
       }
     >
       <Icon
         aria-hidden="true"
         className={
-          skipped > 0
-            ? "mt-0.5 size-[18px] shrink-0 text-[var(--warning)]"
-            : "mt-0.5 size-[18px] shrink-0 text-[#abd5ad]"
+          skipped > 0 ? "mt-0.5 size-[18px] shrink-0 text-warning" : "mt-0.5 size-[18px] shrink-0 text-[#abd5ad]"
         }
       />
       <div>
-        <strong className="block text-[length:var(--fs-sm)] font-semibold">{summary}</strong>
-        {skipped > 0 ? (
-          <span className="block text-[var(--muted)]">跳过的内容没有改动。请检查下方扫描结果。</span>
-        ) : null}
+        <strong className="block text-sm font-semibold">{summary}</strong>
+        {skipped > 0 ? <span className="block text-muted">跳过的内容没有改动。请检查下方扫描结果。</span> : null}
       </div>
     </div>
   );
@@ -362,8 +358,8 @@ function BatchUpdateDialog({
 
 function InstalledEmptyPrompt({ hasWorldbooks }: { hasWorldbooks: boolean }) {
   return (
-    <div className="flex flex-col items-center gap-1.5 rounded-[10px] border border-dashed border-[var(--border)] px-4 py-9 text-center text-[var(--muted)]">
-      <BookOpen aria-hidden="true" className="size-7 text-[var(--dim)]" />
+    <div className="flex flex-col items-center gap-1.5 rounded-[10px] border border-dashed border-border px-4 py-9 text-center text-muted">
+      <BookOpen aria-hidden="true" className="size-7 text-dim" />
       <p className="m-0">{hasWorldbooks ? "尚未扫描本地已安装记录。" : "尚未连接到 SillyTavern 酒馆。"}</p>
       <p className="hint m-0">
         {hasWorldbooks
@@ -629,10 +625,10 @@ export function Installed({
     <section className="flex flex-col gap-[18px]" aria-labelledby="installed-title">
       <header className="flex flex-col items-stretch justify-between gap-3 sm:flex-row sm:flex-wrap sm:items-start">
         <div>
-          <h1 id="installed-title" className="m-0 text-[length:var(--fs-lg)] font-semibold text-[var(--text)]">
+          <h1 id="installed-title" className="m-0 text-heading font-semibold text-ink">
             已安装模组
           </h1>
-          <p className="mt-1 mb-0 text-[length:var(--fs-compact)] text-[var(--muted)]">
+          <p className="mt-1 mb-0 text-compact text-muted">
             同一项目在每本世界书中最多安装一份；更新、迁移和卸载只针对你选中的位置。
           </p>
         </div>
@@ -721,8 +717,8 @@ export function Installed({
       {loading ? (
         <p role="status">正在读取已安装模组信息…</p>
       ) : scan && visibleItems.length === 0 ? (
-        <div className="flex flex-col items-center gap-1.5 rounded-[10px] border border-dashed border-[var(--border)] px-4 py-9 text-center text-[var(--muted)]">
-          <BookOpen aria-hidden="true" className="size-7 text-[var(--dim)]" />
+        <div className="flex flex-col items-center gap-1.5 rounded-[10px] border border-dashed border-border px-4 py-9 text-center text-muted">
+          <BookOpen aria-hidden="true" className="size-7 text-dim" />
           <p className="m-0">
             {filter !== "all" ? "当前筛选条件下没有匹配的已安装模组。" : "扫描范围内没有找到已安装模组。"}
           </p>

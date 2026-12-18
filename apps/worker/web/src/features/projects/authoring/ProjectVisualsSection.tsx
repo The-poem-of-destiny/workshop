@@ -59,14 +59,14 @@ export function ProjectVisualsSection({
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12 items-start">
         <section className={`${EDITOR_CARD_CLASS} xl:col-span-7`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">16:9 作品卡片封面</h4>
-            <span className="rounded-full border border-white/[0.16] bg-[var(--surface-raised)] px-[9px] py-[2px] text-[11px] text-[var(--muted)]">
+            <h4 className="m-0 text-[15px] font-semibold text-ink">16:9 作品卡片封面</h4>
+            <span className="rounded-full border border-white/[0.16] bg-surface-raised px-[9px] py-[2px] text-[11px] text-muted">
               随草稿保存
             </span>
           </div>
 
           {frozen ? (
-            <p className="m-0 text-xs text-[var(--muted)]">
+            <p className="m-0 text-xs text-muted">
               {archived
                 ? "作品已归档，如需更换封面或调整构图，请先在「合集、记录与管理」中取消归档。"
                 : "当前版本已冻结，如需更换封面或调整构图，请先点击顶栏「新建版本」。"}
@@ -104,14 +104,14 @@ export function ProjectVisualsSection({
           />
 
           {onReadSavedCover ? (
-            <div className="flex flex-col gap-2 rounded-lg border border-[var(--warning)]/35 bg-[var(--warning)]/10 p-3 text-xs text-[var(--warning)]">
+            <div className="flex flex-col gap-2 rounded-lg border border-warning/35 bg-warning/10 p-3 text-xs text-warning">
               <p className="m-0">上次上传未收到确认。如有冲突，先核对已保存的封面，不必重新上传。</p>
               <div>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => void onReadSavedCover()}
-                  className="inline-flex h-8 items-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 text-xs text-[var(--text)]"
+                  className="inline-flex h-8 items-center rounded-md border border-border-strong bg-surface-raised px-3 text-xs text-ink"
                 >
                   读取最新封面
                 </button>
@@ -122,8 +122,8 @@ export function ProjectVisualsSection({
 
         <section className={`${EDITOR_CARD_CLASS} xl:col-span-5`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">详情展示图</h4>
-            <span className="rounded-full border border-[rgba(230,186,101,0.45)] bg-[rgba(230,186,101,0.13)] px-[9px] py-[2px] text-[11px] text-[var(--warning)]">
+            <h4 className="m-0 text-[15px] font-semibold text-ink">详情展示图</h4>
+            <span className="rounded-full border border-[rgba(230,186,101,0.45)] bg-[rgba(230,186,101,0.13)] px-[9px] py-[2px] text-[11px] text-warning">
               上传立即生效
             </span>
           </div>

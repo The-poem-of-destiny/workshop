@@ -182,7 +182,7 @@ export function WorkshopMessages({
                   </a>
                   <button
                     type="button"
-                    className="flex-none cursor-pointer rounded-[6px] border border-[rgba(200,174,130,0.45)] bg-[rgba(200,174,130,0.16)] px-2.5 py-1 text-[length:var(--fs-compact)] text-[var(--text)] hover:bg-[rgba(200,174,130,0.28)]"
+                    className="flex-none cursor-pointer rounded-[6px] border border-[rgba(200,174,130,0.45)] bg-[rgba(200,174,130,0.16)] px-2.5 py-1 text-compact text-ink hover:bg-[rgba(200,174,130,0.28)]"
                     onClick={() => {
                       void copyTextToClipboard(loginFallback).then((copied) => {
                         if (!copied) {

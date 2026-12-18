@@ -13,7 +13,6 @@ import { type EditorRefresh, needsDraftRead, noteWrite, readDraft } from "./auth
 import { type CoverWrite, coverListItem, type useCoverWrites } from "./authoring/useCoverWrites";
 import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import "../../styles/workspaces.css";
-import "../../styles/task-workspaces.css";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { DraftRowActions } from "./authoring/DraftRowActions";
 import type { EditorTabId } from "./authoring/EditorWorkspaceChrome";
@@ -775,7 +774,7 @@ export function MyProjects({
     <div className={selected ? "w-full" : "workspace workspace-projects"}>
       {selected ? (
         <section
-          className="w-full font-[family-name:var(--font-sans-editor)] text-[14px] leading-[1.55] tracking-normal"
+          className="w-full font-editor text-[14px] leading-[1.55] tracking-normal"
           aria-label={`${selected.project.title} · 编辑项目`}
           data-editor-workspace="true"
         >

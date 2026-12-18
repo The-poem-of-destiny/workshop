@@ -1,6 +1,7 @@
 import { Check, Copy } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { keyedItems } from "./keyedItems";
+import "./markdown.css";
 
 /**
  * Renders a safe Markdown subset using pure React elements (no HTML parsing):

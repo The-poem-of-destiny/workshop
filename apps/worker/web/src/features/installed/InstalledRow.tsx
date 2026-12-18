@@ -10,7 +10,7 @@ import {
 } from "./installedStats";
 import { hasPublishedUpdate, isInstalledVersionCurrent } from "./version-match";
 
-const BADGE_BASE = "rounded-full border border-[var(--border)] px-2 py-0.5 text-[length:var(--fs-xs)]";
+const BADGE_BASE = "rounded-full border border-border px-2 py-0.5 text-xs";
 
 export type InstalledRowProps = {
   item: InstalledItem;
@@ -51,12 +51,12 @@ export function InstalledRow({
       : `${instance.regexCount} 条正则`;
 
   return (
-    <li className="flex flex-col items-stretch justify-between gap-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4 transition-colors duration-150 hover:border-[var(--border-strong)] md:flex-row md:items-center md:gap-4">
+    <li className="flex flex-col items-stretch justify-between gap-3 rounded-[10px] border border-border bg-surface p-4 transition-colors duration-150 hover:border-border-strong md:flex-row md:items-center md:gap-4">
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <h2 className="m-0 break-words text-[length:var(--fs-base)] font-semibold text-[var(--text)]">
+        <h2 className="m-0 break-words text-base font-semibold text-ink">
           {item.project?.title ?? (removed ? "项目已下架" : "未知工坊项目")}
         </h2>
-        <p className="m-0 flex flex-wrap gap-x-3.5 gap-y-1 break-words text-[length:var(--fs-xs)] text-[var(--dim)]">
+        <p className="m-0 flex flex-wrap gap-x-3.5 gap-y-1 break-words text-xs text-dim">
           {instance.location.worldbook ? <span>世界书：{instance.location.worldbook}</span> : null}
           {instance.location.character ? <span>所在角色卡：{instance.location.character}</span> : null}
           <span>
@@ -64,19 +64,19 @@ export function InstalledRow({
             {(instance.startCount ?? 0) > 0 ? ` / ${instance.startCount} 项开局设定` : ""}
           </span>
         </p>
-        <p className="m-0 flex flex-wrap gap-x-3.5 gap-y-1 break-words text-[length:var(--fs-xs)] text-[var(--dim)]">
+        <p className="m-0 flex flex-wrap gap-x-3.5 gap-y-1 break-words text-xs text-dim">
           <span>已装状态：{installedVersionText}</span>
           {item.project?.publishedVersionId ? <span>线上最新：{currentVersionText}</span> : null}
         </p>
 
         {estimate ? (
-          <div className="mt-1 flex flex-col gap-1.5 rounded-lg border border-[var(--border)]/80 bg-[var(--surface-raised)]/55 px-3 py-2">
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[length:var(--fs-xs)]">
-              <span className="text-[var(--text)] tabular-nums">
+          <div className="mt-1 flex flex-col gap-1.5 rounded-lg border border-border/80 bg-surface-raised/55 px-3 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
+              <span className="text-ink tabular-nums">
                 常驻约 <strong>{formatTokenCount(estimate.constantTokens)}</strong> · 按需约{" "}
                 <strong>{formatTokenCount(estimate.conditionalTokens)}</strong> token
               </span>
-              <span className="text-[var(--dim)] tabular-nums">
+              <span className="text-dim tabular-nums">
                 已启用 {estimateEnabledCount(estimate)}/{estimateTotalCount(estimate)} 条
                 {estimate.hasEjs ? ` · 含 ${estimate.ejsEntryCount} 条动态脚本` : ""}
               </span>
@@ -84,30 +84,28 @@ export function InstalledRow({
             {share ? (
               <div className="flex items-center gap-2">
                 <div
-                  className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--border)]/60"
+                  className="h-1.5 flex-1 overflow-hidden rounded-full bg-border/60"
                   role="img"
                   aria-label={`占已装模组${share.basis === "active" ? "启用占用" : "总估算"} ${share.percent}%`}
                 >
                   <div
-                    className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-200"
+                    className="h-full rounded-full bg-accent transition-[width] duration-200"
                     style={{ width: `${share.percent}%` }}
                   />
                 </div>
-                <span className="shrink-0 text-[length:var(--fs-xs)] text-[var(--muted)] tabular-nums">
-                  占已装模组 {share.percent}%
-                </span>
+                <span className="shrink-0 text-xs text-muted tabular-nums">占已装模组 {share.percent}%</span>
               </div>
             ) : null}
           </div>
         ) : null}
 
         <div className="flex flex-wrap gap-1.5">
-          <span className={`${BADGE_BASE} text-[var(--muted)]`}>
+          <span className={`${BADGE_BASE} text-muted`}>
             {instance.source === "legacy" ? "旧版安装格式" : "标准安装格式"}
           </span>
           <span
             className={`${BADGE_BASE} ${
-              instance.state === "clean" ? "text-[var(--dim)]" : "border-[rgba(217,182,110,0.5)] text-[var(--warning)]"
+              instance.state === "clean" ? "text-dim" : "border-[rgba(217,182,110,0.5)] text-warning"
             }`}
           >
             {instance.state === "clean"
@@ -116,24 +114,18 @@ export function InstalledRow({
                 ? "本地条目已修改"
                 : "无法比对原始内容，请手动核对"}
           </span>
-          {allDisabled ? <span className={`${BADGE_BASE} text-[var(--dim)]`}>已全部停用</span> : null}
+          {allDisabled ? <span className={`${BADGE_BASE} text-dim`}>已全部停用</span> : null}
           {update ? (
-            <span className={`${BADGE_BASE} border-[rgba(190,164,125,0.5)] text-[var(--accent-strong)]`}>
-              有新版本可更新
-            </span>
+            <span className={`${BADGE_BASE} border-[rgba(190,164,125,0.5)] text-accent-strong`}>有新版本可更新</span>
           ) : null}
           {item.failed ? (
-            <span className={`${BADGE_BASE} border-[rgba(229,138,131,0.45)] text-[var(--danger)]`}>
-              项目信息加载失败
-            </span>
+            <span className={`${BADGE_BASE} border-[rgba(229,138,131,0.45)] text-danger`}>项目信息加载失败</span>
           ) : null}
         </div>
 
         <details className="mt-1">
-          <summary className="cursor-pointer text-[length:var(--fs-xs)] text-[var(--dim)] select-none">
-            查看内部编号
-          </summary>
-          <p className="mt-1 flex flex-wrap gap-x-3.5 gap-y-1 break-words text-[length:var(--fs-xs)] text-[var(--dim)]">
+          <summary className="cursor-pointer text-xs text-dim select-none">查看内部编号</summary>
+          <p className="mt-1 flex flex-wrap gap-x-3.5 gap-y-1 break-words text-xs text-dim">
             <span>安装编号：{instance.instanceId}</span>
             <span>已装版本编号：{instance.version}</span>
             {item.project?.publishedVersionId ? <span>最新版本编号：{item.project.publishedVersionId}</span> : null}

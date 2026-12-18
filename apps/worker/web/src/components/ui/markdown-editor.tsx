@@ -159,19 +159,19 @@ export function MarkdownEditor({
   return (
     <div className="flex min-w-0 flex-col gap-[7px]">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <label id={labelId} htmlFor={id} className="text-[13px] font-medium text-[var(--text)]">
+        <label id={labelId} htmlFor={id} className="text-[13px] font-medium text-ink">
           {label}
         </label>
         <div className="flex flex-wrap items-center gap-2.5">
-          {hint ? <span className="text-xs font-normal text-[var(--dim)]">{hint}</span> : null}
+          {hint ? <span className="text-xs font-normal text-dim">{hint}</span> : null}
           {labelMeta}
         </div>
       </div>
 
       <div
         className={clsx(
-          "overflow-hidden rounded-[7px] border bg-[#12151c] transition-colors focus-within:border-[var(--accent)] focus-within:ring-[3px] focus-within:ring-[var(--accent)]/16",
-          invalid ? "border-[var(--danger)]" : "border-white/[0.16]",
+          "overflow-hidden rounded-[7px] border bg-[#12151c] transition-colors focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/16",
+          invalid ? "border-danger" : "border-white/[0.16]",
         )}
       >
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-white/[0.09] bg-[#151922] px-3 py-2">
@@ -186,7 +186,7 @@ export function MarkdownEditor({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => applyFormat(item.key)}
                 className={clsx(
-                  "inline-flex h-7 items-center rounded-[5px] border border-transparent bg-transparent px-[9px] text-xs leading-none text-[var(--muted)] transition-colors hover:border-white/[0.09] hover:bg-[var(--surface-raised)] hover:text-[var(--text)] disabled:opacity-50",
+                  "inline-flex h-7 items-center rounded-[5px] border border-transparent bg-transparent px-[9px] text-xs leading-none text-muted transition-colors hover:border-white/[0.09] hover:bg-surface-raised hover:text-ink disabled:opacity-50",
                   item.bold && "font-bold",
                 )}
               >
@@ -196,7 +196,7 @@ export function MarkdownEditor({
           </div>
 
           <fieldset
-            className="m-0 inline-flex gap-0.5 rounded-[6px] border border-white/[0.09] bg-[var(--bg)] p-0.5 text-xs"
+            className="m-0 inline-flex gap-0.5 rounded-[6px] border border-white/[0.09] bg-bg p-0.5 text-xs"
             aria-label={`${label}显示模式`}
           >
             {(
@@ -217,8 +217,8 @@ export function MarkdownEditor({
                     "rounded-[4px] border-0 px-2.5 py-1 text-xs leading-[1.3] transition-colors",
                     option.id === "split" ? "hidden md:inline-flex" : "inline-flex",
                     active
-                      ? "bg-[var(--surface-raised)] font-semibold text-[var(--accent-strong)]"
-                      : "bg-transparent font-normal text-[var(--muted)] hover:text-[var(--text)]",
+                      ? "bg-surface-raised font-semibold text-accent-strong"
+                      : "bg-transparent font-normal text-muted hover:text-ink",
                   )}
                 >
                   {option.label}
@@ -240,7 +240,7 @@ export function MarkdownEditor({
               placeholder={placeholder}
               onChange={(event) => onChange(event.target.value)}
               className={clsx(
-                "block w-full resize-y border-0 bg-transparent px-4 py-3.5 text-sm leading-[1.7] text-[var(--text)] placeholder:text-[#6e7382] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60",
+                "block w-full resize-y border-0 bg-transparent px-4 py-3.5 text-sm leading-[1.7] text-ink placeholder:text-[#6e7382] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60",
                 minHeightClass,
               )}
             />
@@ -255,11 +255,7 @@ export function MarkdownEditor({
                 mode === "split" && "border-t border-white/[0.09] md:border-t-0 md:border-l",
               )}
             >
-              {value.trim() ? (
-                <Markdown text={value} />
-              ) : (
-                <p className="m-0 text-xs text-[var(--dim)]">暂无内容可预览…</p>
-              )}
+              {value.trim() ? <Markdown text={value} /> : <p className="m-0 text-xs text-dim">暂无内容可预览…</p>}
             </div>
           ) : null}
         </div>

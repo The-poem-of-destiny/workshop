@@ -270,8 +270,7 @@
 
 .media-status svg,
 .detail-state svg,
-.actions svg,
-.secondary-link svg {
+.actions svg {
   width: 15px;
   height: 15px;
   flex: none;
@@ -884,8 +883,7 @@ p.installed {
   margin: 0;
 }
 
-.actions button,
-.secondary-link {
+.actions button {
   display: inline-flex;
   min-height: 33px;
   align-items: center;
@@ -915,12 +913,6 @@ p.installed {
 .community-actions span {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.secondary-link {
-  border: 1px solid rgba(88, 101, 242, 0.38);
-  color: #bec4ff;
-  text-decoration: none;
 }
 
 .detail-state {

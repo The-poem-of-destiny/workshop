@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { ApiError, type AuthorProject, api, formatUserError, getSessionGeneration } from "../../../api";
+import { Alert } from "../../../components/ui/alert";
+import { Button } from "../../../components/ui/button";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 import { type EditorRefresh, noteWrite, outcomeUnknown, readDraft } from "./draftWrite";
 
@@ -286,9 +288,9 @@ export function ProjectDangerZone({
             <strong>{hasPublished ? "永久删除整个项目" : "永久删除此项目"}</strong>
             <p className="workspace-muted">{deleteScope}</p>
           </div>
-          <button
+          <Button
             type="button"
-            className="confirm-danger"
+            variant="destructive"
             disabled={busy}
             onClick={() => {
               setConfirmTitle("");
@@ -296,7 +298,7 @@ export function ProjectDangerZone({
             }}
           >
             {hasPublished ? "删除整个项目…" : "删除项目…"}
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -319,9 +321,9 @@ export function ProjectDangerZone({
         onCancel={closeVisibility}
       >
         {message ? (
-          <div key={message} className="visibility-error" role="alert" tabIndex={-1} ref={focusVisibilityError}>
+          <Alert key={message} tone="danger" role="alert" tabIndex={-1} ref={focusVisibilityError}>
             {message}
-          </div>
+          </Alert>
         ) : null}
       </ConfirmDialog>
 
@@ -334,15 +336,9 @@ export function ProjectDangerZone({
         onCancel={() => setArchiveOpen(false)}
       >
         {archiveConflict.message ? (
-          <div
-            key={archiveConflict.message}
-            className="visibility-error"
-            role="alert"
-            tabIndex={-1}
-            ref={focusVisibilityError}
-          >
+          <Alert key={archiveConflict.message} tone="danger" role="alert" tabIndex={-1} ref={focusVisibilityError}>
             {archiveConflict.message}
-          </div>
+          </Alert>
         ) : null}
       </ConfirmDialog>
 
@@ -359,9 +355,9 @@ export function ProjectDangerZone({
         }}
       >
         {deleteIssue ? (
-          <div className="visibility-error" key={deleteIssue} role="alert" tabIndex={-1} ref={focusVisibilityError}>
+          <Alert key={deleteIssue} tone="danger" role="alert" tabIndex={-1} ref={focusVisibilityError}>
             {deleteIssue}
-          </div>
+          </Alert>
         ) : (
           <label className="danger-confirm-input">
             <span>

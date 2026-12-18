@@ -144,9 +144,9 @@ export function useSavedEntries(
 }
 
 const KIND_BADGE_CLASSES: Record<ProjectEntryKind, string> = {
-  worldbook: "border-[var(--kind-worldbook-border)] bg-[var(--kind-worldbook-bg)] text-[var(--kind-worldbook)]",
-  regex: "border-[var(--kind-regex-border)] bg-[var(--kind-regex-bg)] text-[var(--kind-regex)]",
-  start: "border-[var(--kind-start-border)] bg-[var(--kind-start-bg)] text-[var(--kind-start)]",
+  worldbook: "border-kind-worldbook-border bg-kind-worldbook-bg text-kind-worldbook",
+  regex: "border-kind-regex-border bg-kind-regex-bg text-kind-regex",
+  start: "border-kind-start-border bg-kind-start-bg text-kind-start",
 };
 
 export function CurrentVersionEntries({
@@ -238,12 +238,12 @@ export function CurrentVersionEntries({
   return (
     <section
       ref={panel}
-      className="saved-entries-panel flex flex-col gap-3.5 rounded-[10px] border border-white/[0.09] bg-[var(--surface)] px-[22px] py-5"
+      className="saved-entries-panel flex flex-col gap-3.5 rounded-[10px] border border-white/[0.09] bg-surface px-[22px] py-5"
       aria-label="当前版本已保存条目"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">
+          <h4 className="m-0 text-[15px] font-semibold text-ink">
             {loading
               ? "正在读取当前版本…"
               : readError
@@ -253,7 +253,7 @@ export function CurrentVersionEntries({
                   : "当前版本还没有内容"}
           </h4>
           {entries.length ? (
-            <p className="m-0 mt-0.5 text-xs text-[var(--muted)]">无需重复上传。删除条目不会影响已公开的版本。</p>
+            <p className="m-0 mt-0.5 text-xs text-muted">无需重复上传。删除条目不会影响已公开的版本。</p>
           ) : null}
         </div>
         <button
@@ -264,14 +264,14 @@ export function CurrentVersionEntries({
             setError(null);
             refresh();
           }}
-          className="inline-flex h-8 items-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 text-xs text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
+          className="inline-flex h-8 items-center rounded-md border border-border-strong bg-surface-raised px-3 text-xs text-ink hover:border-accent disabled:opacity-50"
         >
           {loading ? "读取中…" : "刷新当前内容"}
         </button>
       </div>
 
       {metadataUnsaved && !frozen && entries.some((entry) => entry.kind === "worldbook") ? (
-        <p className="m-0 rounded-md border border-[var(--warning)]/35 bg-[var(--warning)]/10 px-3 py-2 text-xs text-[var(--warning)]">
+        <p className="m-0 rounded-md border border-warning/35 bg-warning/10 px-3 py-2 text-xs text-warning">
           标题或主要分类有未保存修改；点击「保存草稿」后，采用默认分组的世界书条目名将同步更新为最新格式（已指定独立子组或自定义类别的条目保持不变）。
         </p>
       ) : null}
@@ -307,8 +307,8 @@ export function CurrentVersionEntries({
                     className={clsx(
                       "rounded-full border px-2.5 py-1 text-xs transition-colors",
                       active
-                        ? "border-[var(--accent-border)] bg-[var(--accent-soft)] font-semibold text-[var(--accent-strong)]"
-                        : "border-[var(--border)] bg-[var(--surface-input)] text-[var(--muted)] hover:text-[var(--text)]",
+                        ? "border-accent-border bg-accent-soft font-semibold text-accent-strong"
+                        : "border-border bg-surface-input text-muted hover:text-ink",
                     )}
                   >
                     {label} ({counts[kind]})
@@ -330,7 +330,7 @@ export function CurrentVersionEntries({
           </div>
 
           {visibleEntries.length === 0 ? (
-            <p className="m-0 rounded-lg border border-[var(--border)] bg-[var(--surface-input)] py-5 text-center text-xs text-[var(--dim)]">
+            <p className="m-0 rounded-lg border border-border bg-surface-input py-5 text-center text-xs text-dim">
               没有匹配当前筛选条件的已保存条目。
             </p>
           ) : (
@@ -338,7 +338,7 @@ export function CurrentVersionEntries({
               {visibleEntries.map((entry, index) => (
                 <li
                   key={`${entry.kind}:${entry.key}`}
-                  className="flex scroll-mt-28 items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface-input)] px-3 py-2"
+                  className="flex scroll-mt-28 items-center justify-between gap-3 rounded-lg border border-border bg-surface-input px-3 py-2"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 min-w-0">
@@ -350,11 +350,11 @@ export function CurrentVersionEntries({
                       >
                         {CONTENT_CARRIER_LABELS[entry.kind]}
                       </span>
-                      <strong className="truncate text-xs font-medium text-[var(--text)]" title={entry.name}>
+                      <strong className="truncate text-xs font-medium text-ink" title={entry.name}>
                         {entry.name}
                       </strong>
                     </div>
-                    <small className="mt-0.5 block truncate text-[11px] text-[var(--dim)]">{entry.detail}</small>
+                    <small className="mt-0.5 block truncate text-[11px] text-dim">{entry.detail}</small>
                   </div>
                   <button
                     type="button"
@@ -370,7 +370,7 @@ export function CurrentVersionEntries({
                       setSelected(entry);
                     }}
                     aria-label={`删除已保存条目 ${entry.name}（${CONTENT_CARRIER_LABELS[entry.kind]} · ${entry.detail}）`}
-                    className="shrink-0 scroll-mt-40 rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2.5 py-1 text-xs text-[var(--muted)] transition-colors hover:border-[var(--danger)] hover:text-[var(--danger)] disabled:opacity-45"
+                    className="shrink-0 scroll-mt-40 rounded-md border border-border-strong bg-surface-raised px-2.5 py-1 text-xs text-muted transition-colors hover:border-danger hover:text-danger disabled:opacity-45"
                   >
                     删除条目
                   </button>
@@ -382,7 +382,7 @@ export function CurrentVersionEntries({
       ) : null}
 
       {!loading && !readError && entries.length === 0 ? (
-        <p className="m-0 text-xs text-[var(--dim)]">请在上方选择并上传世界书、正则或开局设定文件。</p>
+        <p className="m-0 text-xs text-dim">请在上方选择并上传世界书、正则或开局设定文件。</p>
       ) : null}
 
       <ConfirmDialog

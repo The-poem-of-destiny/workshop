@@ -42,7 +42,7 @@ export function SubmissionHistory({
                 type="button"
                 disabled={busy}
                 onClick={() => onWithdraw(item)}
-                className="inline-flex h-8 w-fit items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-45"
+                className="inline-flex h-8 w-fit items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft disabled:opacity-45"
               >
                 撤回这次提交
               </button>

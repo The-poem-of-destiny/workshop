@@ -1,9 +1,0 @@
-.confirm-dialog .visibility-error,
-.confirm-dialog .withdrawal-error {
-  padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid #bb776d;
-  color: #ffddd6;
-  background: #432727;
-  overflow-wrap: anywhere;
-}

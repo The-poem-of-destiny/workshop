@@ -249,25 +249,21 @@ function KindDiffBlock({ kind, group }: { kind: "worldbook" | "regex" | "start";
   return (
     <div className="grid gap-2 border-t border-[var(--review-line)] pt-3">
       <div className="flex flex-wrap items-center justify-between gap-x-3.5 gap-y-2">
-        <h4 className="m-0 text-[length:var(--fs-sm)] text-[var(--text)]">{KIND_LABELS[kind]}</h4>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[length:var(--fs-xs)] font-semibold tabular-nums">
+        <h4 className="m-0 text-sm text-ink">{KIND_LABELS[kind]}</h4>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-semibold tabular-nums">
           {group.added.length > 0 ? <span className="text-[#a8d7ad]">新增 {group.added.length}</span> : null}
-          {group.modified.length > 0 ? (
-            <span className="text-[var(--warning)]">修改 {group.modified.length}</span>
-          ) : null}
-          {group.deleted.length > 0 ? <span className="text-[var(--danger)]">删除 {group.deleted.length}</span> : null}
-          {reordered.length > 0 ? <span className="text-[var(--warning)]">调序 {reordered.length}</span> : null}
-          <span className="text-[var(--muted)]">未变 {group.unchanged}</span>
+          {group.modified.length > 0 ? <span className="text-warning">修改 {group.modified.length}</span> : null}
+          {group.deleted.length > 0 ? <span className="text-danger">删除 {group.deleted.length}</span> : null}
+          {reordered.length > 0 ? <span className="text-warning">调序 {reordered.length}</span> : null}
+          <span className="text-muted">未变 {group.unchanged}</span>
         </div>
       </div>
 
       {reordered.length > 0 ? (
         <div className="grid gap-1 break-all">
           <strong>执行顺序变化</strong>
-          <p className="m-0 text-[length:var(--fs-compact)] text-[var(--muted)]">
-            仅比较两版都能识别的脚本，不计新增或删除。
-          </p>
-          <ul className="m-0 grid list-none gap-1 p-0 text-[length:var(--fs-compact)] text-[var(--text)]">
+          <p className="m-0 text-compact text-muted">仅比较两版都能识别的脚本，不计新增或删除。</p>
+          <ul className="m-0 grid list-none gap-1 p-0 text-compact text-ink">
             {reordered.map((entry) => (
               <li key={entry.entryKey}>
                 {entry.name}（{entry.entryKey}）：第 {entry.beforeRank} 位 → 第 {entry.afterRank} 位
@@ -300,7 +296,7 @@ function KindDiffBlock({ kind, group }: { kind: "worldbook" | "regex" | "start";
           ))}
         </div>
       ) : reordered.length === 0 ? (
-        <p className="m-0 text-[length:var(--fs-compact)] text-[var(--muted)]">与公开基线一致，无条目变更。</p>
+        <p className="m-0 text-compact text-muted">与公开基线一致，无条目变更。</p>
       ) : null}
 
       {group.entries.length > 0 ? (

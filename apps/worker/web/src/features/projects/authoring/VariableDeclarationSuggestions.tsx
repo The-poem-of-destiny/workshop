@@ -25,7 +25,7 @@ export function VariableDeclarationSuggestions({
   }
 
   return (
-    <div className="mb-3 rounded-md border border-[var(--border)] bg-[var(--surface-interactive)] p-3">
+    <div className="mb-3 rounded-md border border-border bg-surface-interactive p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 ref={heading} tabIndex={-1} className="text-sm font-semibold">
           当前文件的变量检查
@@ -60,7 +60,7 @@ export function VariableDeclarationSuggestions({
       ) : (
         <ul className="mt-2 grid gap-2">
           {warnings.map(({ key, detail, location, suggestion, candidate }) => (
-            <li key={key} className="min-w-0 rounded-md border border-[var(--border)] bg-[var(--bg)] p-2.5">
+            <li key={key} className="min-w-0 rounded-md border border-border bg-bg p-2.5">
               <p className="break-words text-sm">{detail}</p>
               <p className="field-hint break-words">{location}</p>
               {candidate ? (

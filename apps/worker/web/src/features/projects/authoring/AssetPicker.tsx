@@ -9,16 +9,16 @@ import { fileKey, formatBytes, type RegexAsset, type StartAsset, type WorldbookA
 const REGEX_PAGE_SIZE = 60;
 
 const PRIMARY_BTN_CLASS =
-  "inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-[var(--accent)] bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-ink)] transition-opacity hover:opacity-90 disabled:opacity-45";
+  "inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-accent bg-accent px-3 text-xs font-semibold text-accent-ink transition-opacity hover:opacity-90 disabled:opacity-45";
 
 const PICKER_BTN_CLASS =
-  "inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-dashed border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] focus-visible:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:opacity-45";
+  "inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-dashed border-border-strong bg-surface-raised px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-45";
 
 const SECONDARY_BTN_CLASS =
-  "inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-[var(--border-strong)] bg-transparent px-2.5 text-xs text-[var(--muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)] disabled:opacity-45";
+  "inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-border-strong bg-transparent px-2.5 text-xs text-muted transition-colors hover:border-accent hover:text-ink disabled:opacity-45";
 
 const GHOST_DANGER_BTN_CLASS =
-  "inline-flex h-8 shrink-0 items-center justify-center rounded-md px-2 text-xs text-[var(--dim)] transition-colors hover:text-[var(--danger)] disabled:opacity-45";
+  "inline-flex h-8 shrink-0 items-center justify-center rounded-md px-2 text-xs text-dim transition-colors hover:text-danger disabled:opacity-45";
 
 function StatusBadge({ uploaded }: { uploaded: boolean }) {
   return uploaded ? (
@@ -26,7 +26,7 @@ function StatusBadge({ uploaded }: { uploaded: boolean }) {
       已保存
     </span>
   ) : (
-    <span className="shrink-0 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent-strong)]">
+    <span className="shrink-0 rounded-full border border-accent-border bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent-strong">
       待保存
     </span>
   );
@@ -88,7 +88,7 @@ function AssetRowShell({
       }}
       className={clsx(
         "flex min-w-0 flex-col gap-3 rounded-lg border p-3.5 transition-colors sm:px-4",
-        dragActive ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-white/[0.09] bg-[var(--surface-muted)]",
+        dragActive ? "border-accent bg-accent-soft" : "border-white/[0.09] bg-surface-muted",
       )}
     >
       <input
@@ -111,14 +111,14 @@ function AssetRowShell({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <strong id={`${inputId}-heading`} className="text-[13px] font-semibold text-[var(--text)]">
+            <strong id={`${inputId}-heading`} className="text-[13px] font-semibold text-ink">
               {title}
             </strong>
-            <span className="text-xs text-[var(--dim)]">{spec}</span>
+            <span className="text-xs text-dim">{spec}</span>
             {hasFile ? <StatusBadge uploaded={uploaded} /> : null}
           </div>
-          <div className="min-w-0 text-xs text-[var(--muted)]">
-            {hasFile ? summary : <span className="text-[var(--dim)]">{hint}</span>}
+          <div className="min-w-0 text-xs text-muted">
+            {hasFile ? summary : <span className="text-dim">{hint}</span>}
           </div>
         </div>
 
@@ -190,11 +190,11 @@ function WorldbookPickerRow({
       summary={
         worldbook ? (
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-            <strong className="max-w-full truncate font-medium text-[var(--text)]" title={worldbook.file.name}>
+            <strong className="max-w-full truncate font-medium text-ink" title={worldbook.file.name}>
               {worldbook.file.name}
             </strong>
             <span>·</span>
-            <span className="font-medium text-[var(--accent-strong)]">{worldbook.entries.length} 条</span>
+            <span className="font-medium text-accent-strong">{worldbook.entries.length} 条</span>
             <span>·</span>
             <span>{formatBytes(worldbook.file.size)}</span>
             {hasEntries ? (
@@ -258,7 +258,7 @@ function WorldbookPickerRow({
             </p>
           ) : null}
           {worldbook && hasEntries && metadataUnsaved ? (
-            <p className="m-0 rounded-md border border-[var(--warning)]/35 bg-[var(--warning)]/10 px-3 py-2 text-xs leading-relaxed text-[var(--warning)]">
+            <p className="m-0 rounded-md border border-warning/35 bg-warning/10 px-3 py-2 text-xs leading-relaxed text-warning">
               当前表单中的标题或主要分类尚未保存；保存世界书或点击顶栏「保存草稿」后，服务端将按已保存的标题与主要分类同步写入最终条目名。
             </p>
           ) : null}
@@ -267,13 +267,13 @@ function WorldbookPickerRow({
       details={
         worldbook && hasEntries && expanded ? (
           <>
-            <div className="space-y-1.5 rounded-md border border-white/[0.08] bg-[var(--surface)] px-3 py-2.5 text-xs">
-              <p className="m-0 text-[var(--muted)]">
-                <strong className="text-[var(--text)]">名称预览</strong> · {changedCount} 条将自动格式化 ·{" "}
+            <div className="space-y-1.5 rounded-md border border-white/[0.08] bg-surface px-3 py-2.5 text-xs">
+              <p className="m-0 text-muted">
+                <strong className="text-ink">名称预览</strong> · {changedCount} 条将自动格式化 ·{" "}
                 {formattedEntries.length - changedCount} 条已符合规范
               </p>
-              <details className="text-[var(--muted)]">
-                <summary className="cursor-pointer text-[var(--accent-strong)]">条目如何分组？</summary>
+              <details className="text-muted">
+                <summary className="cursor-pointer text-accent-strong">条目如何分组？</summary>
                 <p className="m-0 mt-1.5 leading-relaxed">
                   安装到角色卡后将在「创意工坊」独立 Tab 的对应分类下按 [组名]
                   分组开关；若想拆分为多个独立开关或指定子分类，可在原文件中按{" "}
@@ -287,22 +287,16 @@ function WorldbookPickerRow({
               {keyedItems(formattedEntries).map(({ item, key }) => {
                 const { entry, formattedName, changed } = item;
                 return (
-                  <li
-                    key={key}
-                    className="space-y-1.5 rounded-md border border-white/[0.08] bg-[var(--surface)] px-3 py-2.5"
-                  >
+                  <li key={key} className="space-y-1.5 rounded-md border border-white/[0.08] bg-surface px-3 py-2.5">
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <strong
-                        className="min-w-0 flex-1 break-all text-xs font-medium text-[var(--text)]"
-                        title={formattedName}
-                      >
+                      <strong className="min-w-0 flex-1 break-all text-xs font-medium text-ink" title={formattedName}>
                         {formattedName}
                       </strong>
                       <span
                         className={clsx(
                           "shrink-0 rounded-full border px-2 py-0.5 text-[11px]",
                           changed
-                            ? "border-[var(--accent-border)] text-[var(--accent-strong)]"
+                            ? "border-accent-border text-accent-strong"
                             : "border-[rgba(121,201,133,0.34)] text-[#79c985]",
                         )}
                       >
@@ -311,32 +305,28 @@ function WorldbookPickerRow({
                       <span
                         className={clsx(
                           "shrink-0 rounded-full border px-2 py-0.5 text-[11px]",
-                          entry.enabled
-                            ? "border-white/[0.14] text-[var(--muted)]"
-                            : "border-white/[0.1] text-[var(--dim)]",
+                          entry.enabled ? "border-white/[0.14] text-muted" : "border-white/[0.1] text-dim",
                         )}
                       >
                         {entry.enabled ? "启用" : "停用"}
                       </span>
                       {entry.hasEjs ? (
-                        <span className="shrink-0 rounded-full border border-white/[0.14] px-2 py-0.5 text-[11px] text-[var(--muted)]">
+                        <span className="shrink-0 rounded-full border border-white/[0.14] px-2 py-0.5 text-[11px] text-muted">
                           含 EJS
                         </span>
                       ) : null}
                     </div>
                     {changed ? (
-                      <div className="space-y-0.5 break-all text-xs text-[var(--dim)]">
+                      <div className="space-y-0.5 break-all text-xs text-dim">
                         <div>原名称：{entry.rawName || "（空名称）"}</div>
                       </div>
                     ) : null}
-                    <div className="break-words text-xs text-[var(--muted)]">
+                    <div className="break-words text-xs text-muted">
                       关键词：{entry.keys.length > 0 ? entry.keys.join("、") : "无"} · 位置：{entry.position} · 顺序{" "}
                       {entry.order} · 深度 {entry.depth} · {entry.contentChars} 字
                     </div>
                     {entry.secondaryKeys.length > 0 ? (
-                      <div className="break-words text-xs text-[var(--muted)]">
-                        次关键词：{entry.secondaryKeys.join("、")}
-                      </div>
+                      <div className="break-words text-xs text-muted">次关键词：{entry.secondaryKeys.join("、")}</div>
                     ) : null}
                   </li>
                 );
@@ -416,14 +406,14 @@ function RegexPickerRow({
         regexAssets.length > 0 ? (
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
             {singleFile ? (
-              <strong className="max-w-full truncate font-medium text-[var(--text)]" title={singleFile.file.name}>
+              <strong className="max-w-full truncate font-medium text-ink" title={singleFile.file.name}>
                 {singleFile.file.name}
               </strong>
             ) : (
-              <strong className="font-medium text-[var(--text)]">已选 {regexAssets.length} 个文件</strong>
+              <strong className="font-medium text-ink">已选 {regexAssets.length} 个文件</strong>
             )}
             <span>·</span>
-            <span className="font-medium text-[var(--accent-strong)]">共 {regexCount} 条正则</span>
+            <span className="font-medium text-accent-strong">共 {regexCount} 条正则</span>
             <span>·</span>
             <span>{formatBytes(totalBytes)}</span>
             {regexAssets.length > 1 ? (
@@ -495,11 +485,11 @@ function RegexPickerRow({
                   className="h-8 w-full sm:w-80"
                 />
               ) : (
-                <span className="text-xs text-[var(--muted)]">
+                <span className="text-xs text-muted">
                   共 {regexAssets.length} 个文件 · {regexCount} 条正则
                 </span>
               )}
-              <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
+              <div className="flex items-center gap-2 text-xs text-muted">
                 {regexAssets.length > 5 || query.length > 0 ? (
                   <span>
                     匹配 {indexedAssets.length} / {regexAssets.length} 个文件
@@ -510,7 +500,7 @@ function RegexPickerRow({
                     type="button"
                     disabled={busy}
                     onClick={onClearAllRegex}
-                    className="rounded-md border border-[var(--danger-border)] bg-[var(--danger-soft)] px-2.5 py-1 text-xs text-[var(--danger)] transition-opacity hover:opacity-90 disabled:opacity-45"
+                    className="rounded-md border border-danger-border bg-danger-soft px-2.5 py-1 text-xs text-danger transition-opacity hover:opacity-90 disabled:opacity-45"
                   >
                     清空全部
                   </button>
@@ -519,46 +509,41 @@ function RegexPickerRow({
             </div>
 
             {indexedAssets.length === 0 ? (
-              <p className="m-0 rounded-md border border-white/[0.08] bg-[var(--surface)] py-5 text-center text-xs text-[var(--dim)]">
+              <p className="m-0 rounded-md border border-white/[0.08] bg-surface py-5 text-center text-xs text-dim">
                 没有匹配的正则文件。
               </p>
             ) : (
               <ul className="m-0 flex max-h-[300px] list-none flex-col gap-1.5 overflow-y-auto p-0 pr-1">
                 {visibleAssets.map(({ asset, index }) => (
-                  <li
-                    key={fileKey(asset.file)}
-                    className="rounded-md border border-white/[0.08] bg-[var(--surface)] px-3 py-2"
-                  >
+                  <li key={fileKey(asset.file)} className="rounded-md border border-white/[0.08] bg-surface px-3 py-2">
                     <div className="flex items-start justify-between gap-2">
                       <details className="group min-w-0 flex-1">
-                        <summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-[var(--text)] [&::-webkit-details-marker]:hidden">
+                        <summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-ink [&::-webkit-details-marker]:hidden">
                           <ChevronRight
-                            className="h-3.5 w-3.5 shrink-0 text-[var(--dim)] transition-transform group-open:rotate-90"
+                            className="h-3.5 w-3.5 shrink-0 text-dim transition-transform group-open:rotate-90"
                             aria-hidden="true"
                           />
                           <span className="min-w-0 flex-1 truncate font-medium" title={asset.file.name}>
                             {asset.file.name}
                           </span>
-                          <span className="shrink-0 font-mono text-[var(--accent-strong)]">
-                            {asset.entries.length} 条
-                          </span>
+                          <span className="shrink-0 font-mono text-accent-strong">{asset.entries.length} 条</span>
                         </summary>
                         <ul className="m-0 mt-2 flex list-none flex-col gap-1.5 border-t border-white/[0.08] p-0 pt-2">
                           {keyedItems(asset.entries).map(({ item: entry, key }) => (
                             <li
                               key={key}
-                              className="space-y-0.5 rounded border border-white/[0.06] bg-[var(--surface-muted)] px-2.5 py-1.5 text-xs"
+                              className="space-y-0.5 rounded border border-white/[0.06] bg-surface-muted px-2.5 py-1.5 text-xs"
                             >
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <strong className="break-all font-medium text-[var(--text)]">{entry.scriptName}</strong>
+                                <strong className="break-all font-medium text-ink">{entry.scriptName}</strong>
                                 {entry.disabled ? (
-                                  <span className="rounded-full border border-white/[0.12] px-1.5 text-[11px] text-[var(--dim)]">
+                                  <span className="rounded-full border border-white/[0.12] px-1.5 text-[11px] text-dim">
                                     停用
                                   </span>
                                 ) : null}
                               </div>
-                              <div className="break-all text-[var(--muted)]">匹配规则：{entry.findRegex}</div>
-                              <div className="text-[var(--dim)]">替换内容 {entry.replaceChars} 字</div>
+                              <div className="break-all text-muted">匹配规则：{entry.findRegex}</div>
+                              <div className="text-dim">替换内容 {entry.replaceChars} 字</div>
                             </li>
                           ))}
                         </ul>
@@ -568,7 +553,7 @@ function RegexPickerRow({
                         aria-label={`移除 ${asset.file.name}`}
                         disabled={busy}
                         onClick={() => onRemoveRegex(index)}
-                        className="shrink-0 rounded border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2 py-0.5 text-xs text-[var(--muted)] transition-colors hover:border-[var(--danger)] hover:text-[var(--danger)] disabled:opacity-45"
+                        className="shrink-0 rounded border border-border-strong bg-surface-raised px-2 py-0.5 text-xs text-muted transition-colors hover:border-danger hover:text-danger disabled:opacity-45"
                       >
                         移除
                       </button>
@@ -632,11 +617,11 @@ function StartPickerRow({
       summary={
         startAsset ? (
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-            <strong className="max-w-full truncate font-medium text-[var(--text)]" title={startAsset.file.name}>
+            <strong className="max-w-full truncate font-medium text-ink" title={startAsset.file.name}>
               {startAsset.file.name}
             </strong>
             <span>·</span>
-            <span className="font-medium text-[var(--accent-strong)]">{startAsset.entries.length} 项</span>
+            <span className="font-medium text-accent-strong">{startAsset.entries.length} 项</span>
             <span>·</span>
             <span>{formatBytes(startAsset.file.size)}</span>
             <span>·</span>
@@ -693,28 +678,25 @@ function StartPickerRow({
       details={
         startAsset && expanded ? (
           <>
-            <p className="m-0 rounded-md border border-white/[0.08] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--muted)]">
-              保存后包名：<strong className="text-[var(--text)]">{startAsset.packName}</strong> · 适配参考{" "}
+            <p className="m-0 rounded-md border border-white/[0.08] bg-surface px-3 py-2 text-xs text-muted">
+              保存后包名：<strong className="text-ink">{startAsset.packName}</strong> · 适配参考{" "}
               {startAsset.officialContentVersion}
             </p>
             <ul className="m-0 flex max-h-[280px] list-none flex-col gap-1.5 overflow-y-auto p-0 pr-1">
               {startAsset.entries.map((entry) => (
-                <li
-                  key={entry.key}
-                  className="space-y-1 rounded-md border border-white/[0.08] bg-[var(--surface)] px-3 py-2"
-                >
+                <li key={entry.key} className="space-y-1 rounded-md border border-white/[0.08] bg-surface px-3 py-2">
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <strong className="break-all font-medium text-[var(--text)]">{entry.name}</strong>
-                    <span className="rounded-full border border-[var(--accent-border)] px-2 py-0.5 text-[11px] text-[var(--accent-strong)]">
+                    <strong className="break-all font-medium text-ink">{entry.name}</strong>
+                    <span className="rounded-full border border-accent-border px-2 py-0.5 text-[11px] text-accent-strong">
                       {entry.kindLabel}
                     </span>
                     {entry.rarity ? (
-                      <span className="rounded-full border border-white/[0.14] px-2 py-0.5 text-[11px] text-[var(--muted)]">
+                      <span className="rounded-full border border-white/[0.14] px-2 py-0.5 text-[11px] text-muted">
                         {entry.rarity}
                       </span>
                     ) : null}
                   </div>
-                  <div className="break-words text-xs text-[var(--muted)]">
+                  <div className="break-words text-xs text-muted">
                     {[
                       entry.category ? `分类：${entry.category}` : null,
                       entry.bindingSummary,

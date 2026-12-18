@@ -476,7 +476,7 @@ export function Subscriptions({
             {unreadCount > 0 && onMarkAllSeen ? (
               <button
                 type="button"
-                className="inline-flex items-center justify-center rounded-lg border border-[var(--line)] bg-transparent px-3 py-2 text-xs font-medium text-[var(--ink-soft)] transition-colors hover:border-[var(--accent)] hover:text-[var(--ink)]"
+                className="inline-flex items-center justify-center rounded-lg border border-[var(--line)] bg-transparent px-3 py-2 text-xs font-medium text-[var(--ink-soft)] transition-colors hover:border-accent hover:text-[var(--ink)]"
                 onClick={onMarkAllSeen}
               >
                 全部标为已读（{unreadCount}）
@@ -528,17 +528,17 @@ export function Subscriptions({
         <p className="workspace-state">没有符合搜索条件的订阅项目。</p>
       ) : null}
       {!loading && !error && visibleItems.length > 0 ? (
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-0 border-t border-[var(--border)]">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-0 border-t border-border">
           {visibleItems.map((project) => {
             const hasUpdate = Boolean(updatedIds?.has(project.id));
             return (
               <article
                 key={project.id}
-                className="subscription-row grid min-w-0 grid-cols-[148px_minmax(0,1fr)_auto] items-start gap-x-4 gap-y-3.5 border-b border-[var(--border)] py-4 max-[900px]:grid-cols-[120px_minmax(0,1fr)] max-[900px]:gap-x-3.5 max-[900px]:gap-y-3 max-[560px]:grid-cols-[minmax(0,1fr)]"
+                className="subscription-row grid min-w-0 grid-cols-[148px_minmax(0,1fr)_auto] items-start gap-x-4 gap-y-3.5 border-b border-border py-4 max-[900px]:grid-cols-[120px_minmax(0,1fr)] max-[900px]:gap-x-3.5 max-[900px]:gap-y-3 max-[560px]:grid-cols-[minmax(0,1fr)]"
               >
                 <button
                   type="button"
-                  className="subscription-cover block aspect-video w-[148px] min-h-0! cursor-pointer overflow-hidden rounded-lg! border! border-white/8! bg-[var(--surface-raised)]! p-0! max-[900px]:w-[120px] max-[560px]:w-full max-[560px]:max-w-none"
+                  className="subscription-cover block aspect-video w-[148px] min-h-0! cursor-pointer overflow-hidden rounded-lg! border! border-white/8! bg-surface-raised! p-0! max-[900px]:w-[120px] max-[560px]:w-full max-[560px]:max-w-none"
                   aria-label={`查看 ${project.title} 详情`}
                   onClick={(event) => openProject(project, event.currentTarget)}
                 >
@@ -553,7 +553,7 @@ export function Subscriptions({
                     />
                   ) : (
                     <span
-                      className="grid size-full place-items-center bg-[linear-gradient(145deg,var(--surface-muted),var(--surface-raised))] text-[var(--muted)]"
+                      className="grid size-full place-items-center bg-[linear-gradient(145deg,var(--surface-muted),var(--surface-raised))] text-muted"
                       aria-hidden="true"
                     >
                       <ImageIcon className="size-6 opacity-55" />
@@ -564,14 +564,14 @@ export function Subscriptions({
                   <h3 className="m-0 flex flex-wrap items-center gap-2 overflow-hidden text-ellipsis whitespace-nowrap max-[560px]:whitespace-normal max-[560px]:[overflow-wrap:anywhere]">
                     <button
                       type="button"
-                      className="max-w-full min-h-0! cursor-pointer rounded-none! border-0! bg-transparent! p-0! text-left [font:inherit] text-[var(--text)]! hover:bg-transparent! hover:text-[var(--accent-strong)]!"
+                      className="max-w-full min-h-0! cursor-pointer rounded-none! border-0! bg-transparent! p-0! text-left [font:inherit] text-ink! hover:bg-transparent! hover:text-accent-strong!"
                       onClick={(event) => openProject(project, event.currentTarget)}
                     >
                       {project.title}
                     </button>
                     {hasUpdate ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[rgba(190,164,125,0.18)] px-2 py-0.5 text-[11px] font-medium leading-none text-[var(--accent-strong)]">
-                        <i className="block size-1.5 shrink-0 rounded-full bg-[var(--accent)]" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[rgba(190,164,125,0.18)] px-2 py-0.5 text-[11px] font-medium leading-none text-accent-strong">
+                        <i className="block size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
                         有更新
                       </span>
                     ) : null}
@@ -580,7 +580,7 @@ export function Subscriptions({
                     {project.author.name} · v{project.versionLabel ?? "未标注"}
                     {project.includedTypes.length ? ` · ${project.includedTypes.join("、")}` : ""}
                   </p>
-                  <p className="mt-[5px] mb-0 text-[length:var(--fs-compact)] text-[var(--dim)]">
+                  <p className="mt-[5px] mb-0 text-compact text-dim">
                     最近更新 {projectDate(project.updatedAt).full}
                     {project.publishedAt ? ` · 发布于 ${projectDate(project.publishedAt).full}` : ""}
                   </p>
@@ -594,7 +594,7 @@ export function Subscriptions({
                       .map((tag) => (
                         <span
                           key={tag}
-                          className="rounded bg-white/6 px-[7px] py-0.5 text-[length:var(--fs-xs)] leading-[1.45] text-[#c2bfb7]"
+                          className="rounded bg-white/6 px-[7px] py-0.5 text-xs leading-[1.45] text-[#c2bfb7]"
                         >
                           {tag}
                         </span>

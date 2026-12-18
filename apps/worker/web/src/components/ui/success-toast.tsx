@@ -36,7 +36,7 @@ function VisibleSuccessToast({ notice, onDismiss }: { notice: SuccessNotice; onD
   }, [focused, hovered, id, onDismiss]);
   return (
     <div
-      className="fixed bottom-[max(12px,calc(env(safe-area-inset-bottom)+8px))] left-[max(12px,env(safe-area-inset-left))] z-40 flex w-max max-w-[min(360px,calc(100vw-24px))] items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-raised)] py-1 pr-1 pl-3 text-[length:var(--fs-sm)] text-[var(--text)] shadow-lg md:right-[max(20px,env(safe-area-inset-right))] md:bottom-[max(20px,calc(env(safe-area-inset-bottom)+12px))] md:left-auto md:[body:has(.back-to-top-btn)_&]:bottom-[calc(72px+env(safe-area-inset-bottom))]"
+      className="fixed bottom-[max(12px,calc(env(safe-area-inset-bottom)+8px))] left-[max(12px,env(safe-area-inset-left))] z-40 flex w-max max-w-[min(360px,calc(100vw-24px))] items-center gap-2 rounded-xl border border-border-strong bg-surface-raised py-1 pr-1 pl-3 text-sm text-ink shadow-lg md:right-[max(20px,env(safe-area-inset-right))] md:bottom-[max(20px,calc(env(safe-area-inset-bottom)+12px))] md:left-auto md:[body:has(.back-to-top-btn)_&]:bottom-[calc(72px+env(safe-area-inset-bottom))]"
       onPointerEnter={(event) => {
         if (event.pointerType !== "touch") setHovered(true);
       }}
@@ -50,7 +50,7 @@ function VisibleSuccessToast({ notice, onDismiss }: { notice: SuccessNotice; onD
       <button
         type="button"
         aria-label="关闭通知"
-        className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+        className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg text-muted hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         onClick={(event) => {

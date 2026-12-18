@@ -7,16 +7,16 @@ import { SITE_CHANGELOG, SITE_CHANGELOG_KIND_LABELS, type SiteChangelogItemKind 
 type HelpTab = "faq" | "changelog";
 
 const KIND_BADGE_CLASSES: Record<SiteChangelogItemKind, string> = {
-  feature: "border-[var(--accent)]/35 bg-[var(--accent)]/12 text-[var(--accent)]",
+  feature: "border-accent/35 bg-accent/12 text-accent",
   fix: "border-emerald-400/35 bg-emerald-400/12 text-emerald-300",
   improve: "border-sky-400/35 bg-sky-400/12 text-sky-300",
 };
 
 const DIALOG_BODY_CLASS = "grid min-h-0 flex-1 gap-3.5 max-h-[min(78dvh,720px)] overflow-y-auto px-5 pt-4 pb-[18px]";
-const FAQ_ITEM_CLASS = "rounded-lg border border-[var(--border)] bg-white/[0.02] px-3.5 py-2.5";
-const FAQ_SUMMARY_CLASS = "cursor-pointer text-[var(--fs-sm)] font-[560] text-[var(--text)]";
+const FAQ_ITEM_CLASS = "rounded-lg border border-border bg-white/[0.02] px-3.5 py-2.5";
+const FAQ_SUMMARY_CLASS = "cursor-pointer text-sm font-[560] text-ink";
 const FAQ_ANSWER_CLASS =
-  "mt-2 space-y-1.5 text-[var(--fs-compact)] leading-[1.65] text-[var(--muted)] [&_p]:m-0 [&_a]:font-semibold [&_a]:text-[var(--accent-strong)] [&_a]:underline [&_a]:underline-offset-[3px] [&_code]:rounded [&_code]:bg-white/[0.07] [&_code]:px-[5px] [&_code]:py-px [&_code]:text-[0.92em] [&_code]:text-[var(--accent-strong)]";
+  "mt-2 space-y-1.5 text-compact leading-[1.65] text-muted [&_p]:m-0 [&_a]:font-semibold [&_a]:text-accent-strong [&_a]:underline [&_a]:underline-offset-[3px] [&_code]:rounded [&_code]:bg-white/[0.07] [&_code]:px-[5px] [&_code]:py-px [&_code]:text-[0.92em] [&_code]:text-accent-strong";
 
 export function WorkshopFaqDialog({
   onCloseAutoFocus,
@@ -65,8 +65,8 @@ export function WorkshopFaqDialog({
               className={clsx(
                 "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[13px] font-medium transition-colors",
                 activeTab === "faq"
-                  ? "!border-[var(--accent)]/45 !bg-[var(--accent)]/14 !text-[var(--text)]"
-                  : "!border-transparent !bg-transparent !text-[var(--muted)] hover:!bg-white/[0.05] hover:!text-[var(--text)]",
+                  ? "!border-accent/45 !bg-accent/14 !text-ink"
+                  : "!border-transparent !bg-transparent !text-muted hover:!bg-white/[0.05] hover:!text-ink",
               )}
             >
               常见问题
@@ -81,14 +81,14 @@ export function WorkshopFaqDialog({
               className={clsx(
                 "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[13px] font-medium transition-colors",
                 activeTab === "changelog"
-                  ? "!border-[var(--accent)]/45 !bg-[var(--accent)]/14 !text-[var(--text)]"
-                  : "!border-transparent !bg-transparent !text-[var(--muted)] hover:!bg-white/[0.05] hover:!text-[var(--text)]",
+                  ? "!border-accent/45 !bg-accent/14 !text-ink"
+                  : "!border-transparent !bg-transparent !text-muted hover:!bg-white/[0.05] hover:!text-ink",
               )}
             >
               <span>更新日志</span>
               {hasUnreadChangelog ? (
                 <>
-                  <span className="size-1.5 shrink-0 rounded-full bg-[var(--accent)]" aria-hidden="true" />
+                  <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
                   <span className="sr-only">（有未读更新）</span>
                 </>
               ) : null}
@@ -207,14 +207,14 @@ export function WorkshopFaqDialog({
               {SITE_CHANGELOG.map((entry, index) => (
                 <li key={entry.id} className="rounded-lg border border-white/[0.09] bg-white/[0.025] px-3.5 py-3">
                   <div className="mb-2 flex flex-wrap items-center gap-2">
-                    <time dateTime={entry.date} className="text-[13px] font-semibold tabular-nums text-[var(--text)]">
+                    <time dateTime={entry.date} className="text-[13px] font-semibold tabular-nums text-ink">
                       {entry.date}
                     </time>
-                    <span className="rounded border border-white/[0.12] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[11px] text-[var(--muted)]">
+                    <span className="rounded border border-white/[0.12] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[11px] text-muted">
                       {entry.version}
                     </span>
                     {index === 0 ? (
-                      <span className="rounded border border-[var(--accent)]/35 bg-[var(--accent)]/12 px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent)]">
+                      <span className="rounded border border-accent/35 bg-accent/12 px-1.5 py-0.5 text-[11px] font-medium text-accent">
                         最新
                       </span>
                     ) : null}
@@ -223,7 +223,7 @@ export function WorkshopFaqDialog({
                     {entry.items.map((item) => (
                       <li
                         key={`${entry.id}-${item.title}`}
-                        className="flex items-start gap-2 text-[13px] leading-[1.6] text-[var(--muted)]"
+                        className="flex items-start gap-2 text-[13px] leading-[1.6] text-muted"
                       >
                         <span
                           className={clsx(
@@ -234,7 +234,7 @@ export function WorkshopFaqDialog({
                           {SITE_CHANGELOG_KIND_LABELS[item.kind]}
                         </span>
                         <span className="min-w-0">
-                          <strong className="font-semibold text-[var(--text)]">{item.title}：</strong>
+                          <strong className="font-semibold text-ink">{item.title}：</strong>
                           {item.detail}
                         </span>
                       </li>
@@ -246,10 +246,10 @@ export function WorkshopFaqDialog({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--border)] px-5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border px-5 py-3">
           <button
             type="button"
-            className="!border-0 !bg-transparent !p-0 text-[var(--fs-compact)] text-[var(--muted)] underline underline-offset-[3px]"
+            className="!border-0 !bg-transparent !p-0 text-compact text-muted underline underline-offset-[3px]"
             onClick={(event) => onOpenPolicy(event.currentTarget)}
           >
             查看《创意工坊使用政策》全文

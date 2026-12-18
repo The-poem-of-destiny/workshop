@@ -4,6 +4,7 @@ import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, use
 import { api, formatUserError, getSessionGeneration } from "../../api";
 import { Input } from "../../components/ui/input";
 import { MarkdownEditor } from "../../components/ui/markdown-editor";
+import { useBeforeUnload } from "../../hooks/useBeforeUnload";
 import { useCreateIntent } from "./authoring/useCreateIntent";
 import "../../styles/workspaces.css";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
@@ -103,12 +104,12 @@ function resolveCreateStatus(input: {
   hasTitle: boolean;
   hasType: boolean;
 }): { tone: string; text: string; isError: boolean; jump?: CreateJumpTarget; useFeedbackLocate?: boolean } {
-  if (input.busy) return { tone: "bg-[var(--warning)]", text: "正在创建草稿…", isError: false };
-  if (!input.canAuthor) return { tone: "bg-[var(--dim)]", text: "暂不可创建", isError: false };
-  if (input.uncertain) return { tone: "bg-[var(--warning)]", text: "请按原资料重试", isError: false };
+  if (input.busy) return { tone: "bg-warning", text: "正在创建草稿…", isError: false };
+  if (!input.canAuthor) return { tone: "bg-dim", text: "暂不可创建", isError: false };
+  if (input.uncertain) return { tone: "bg-warning", text: "请按原资料重试", isError: false };
   if (input.summaryTooLong) {
     return {
-      tone: "bg-[var(--danger)]",
+      tone: "bg-danger",
       text: `卡片简介超出 ${MAX_SUMMARY_LENGTH} 字`,
       isError: true,
       jump: { tab: "profile", fieldId: "create-summary" },
@@ -116,7 +117,7 @@ function resolveCreateStatus(input: {
   }
   if (input.changelogTooLong) {
     return {
-      tone: "bg-[var(--danger)]",
+      tone: "bg-danger",
       text: `更新日志超出 ${MAX_CHANGELOG_LENGTH} 字`,
       isError: true,
       jump: { tab: "version", fieldId: "create-changelog" },
@@ -124,7 +125,7 @@ function resolveCreateStatus(input: {
   }
   if (input.coverError) {
     return {
-      tone: "bg-[var(--danger)]",
+      tone: "bg-danger",
       text: "请检查封面图格式或大小",
       isError: true,
       jump: { tab: "version", fieldId: "create-cover" },
@@ -132,7 +133,7 @@ function resolveCreateStatus(input: {
   }
   if (input.tokenIssue) {
     return {
-      tone: "bg-[var(--danger)]",
+      tone: "bg-danger",
       text: input.tokenIssue.message,
       isError: true,
       jump: { tab: "advanced", kind: "tokenEstimate", tokenIssue: input.tokenIssue },
@@ -140,7 +141,7 @@ function resolveCreateStatus(input: {
   }
   if (input.requirementIssue) {
     return {
-      tone: "bg-[var(--danger)]",
+      tone: "bg-danger",
       text: input.requirementError ?? "请补全前置依赖、冲突或推荐搭配",
       isError: true,
       jump: { tab: "advanced", kind: "requirements", requirementIssue: input.requirementIssue },
@@ -148,7 +149,7 @@ function resolveCreateStatus(input: {
   }
   if (input.feedbackError) {
     return {
-      tone: "bg-[var(--danger)]",
+      tone: "bg-danger",
       text: input.feedbackError,
       isError: true,
       useFeedbackLocate: true,
@@ -156,7 +157,7 @@ function resolveCreateStatus(input: {
   }
   if (!input.hasTitle) {
     return {
-      tone: "bg-[var(--warning)]",
+      tone: "bg-warning",
       text: "请填写标题",
       isError: false,
       jump: { tab: "profile", fieldId: "create-title" },
@@ -164,7 +165,7 @@ function resolveCreateStatus(input: {
   }
   if (!input.hasType) {
     return {
-      tone: "bg-[var(--warning)]",
+      tone: "bg-warning",
       text: "请选择主要分类",
       isError: false,
       jump: { tab: "profile", fieldId: "create-project-type" },
@@ -199,14 +200,14 @@ function CreateProfilePanel({
 
       <section className={EDITOR_CARD_CLASS}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <label htmlFor="create-title" className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]">
+          <label htmlFor="create-title" className="flex flex-col gap-[7px] text-[13px] font-medium text-ink">
             <span>
               标题<span aria-hidden="true">（必填）</span>
             </span>
             <Input
               {...feedback.control("title")}
               id="create-title"
-              className={`${EDITOR_INPUT_CLASS}${feedback.control("title")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
+              className={`${EDITOR_INPUT_CLASS}${feedback.control("title")["aria-invalid"] ? " is-invalid border-danger" : ""}`}
               required
               placeholder="输入作品名称"
               value={form.title}
@@ -220,7 +221,7 @@ function CreateProfilePanel({
             <PrimaryClassificationField
               idPrefix="create"
               compact
-              className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]"
+              className="flex flex-col gap-[7px] text-[13px] font-medium text-ink"
               projectType={form.projectType}
               includedTypes={form.includedTypes}
               disabled={readOnly}
@@ -234,11 +235,11 @@ function CreateProfilePanel({
 
         <ClassificationGuideDetails />
 
-        <label htmlFor="create-summary" className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]">
+        <label htmlFor="create-summary" className="flex flex-col gap-[7px] text-[13px] font-medium text-ink">
           <span className="flex items-baseline justify-between gap-2">
             <span>卡片简介（选填）</span>
             <span
-              className={`font-mono text-xs ${summaryTooLong ? "font-semibold text-[var(--danger)]" : "font-normal text-[var(--dim)]"}`}
+              className={`font-mono text-xs ${summaryTooLong ? "font-semibold text-danger" : "font-normal text-dim"}`}
             >
               {summaryCount} / {MAX_SUMMARY_LENGTH} 字
             </span>
@@ -246,7 +247,7 @@ function CreateProfilePanel({
           <Input
             {...feedback.control("summary")}
             id="create-summary"
-            className={`${EDITOR_INPUT_CLASS}${summaryTooLong || feedback.control("summary")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
+            className={`${EDITOR_INPUT_CLASS}${summaryTooLong || feedback.control("summary")["aria-invalid"] ? " is-invalid border-danger" : ""}`}
             placeholder="展示在目录卡片上的一句话亮点；不填则默认截取详细介绍开头"
             value={form.summary}
             disabled={readOnly}
@@ -272,19 +273,19 @@ function CreateProfilePanel({
         />
         {feedback.message("description")}
 
-        <label htmlFor="create-discord" className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]">
+        <label htmlFor="create-discord" className="flex flex-col gap-[7px] text-[13px] font-medium text-ink">
           <span>Discord 讨论链接（鼓励填写）</span>
           <Input
             {...feedback.control("discordThreadUrl")}
             id="create-discord"
-            className={`${EDITOR_INPUT_CLASS}${feedback.control("discordThreadUrl")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
+            className={`${EDITOR_INPUT_CLASS}${feedback.control("discordThreadUrl")["aria-invalid"] ? " is-invalid border-danger" : ""}`}
             placeholder="https://discord.com/channels/..."
             value={form.discordThreadUrl}
             disabled={readOnly}
             onChange={(event) => setForm((previous) => ({ ...previous, discordThreadUrl: event.target.value }))}
           />
           {feedback.message("discordThreadUrl")}
-          <span className="text-xs font-normal text-[var(--muted)]">
+          <span className="text-xs font-normal text-muted">
             鼓励填写本作品在社区的讨论帖链接，注意：仅限填写本社区自有服务器的链接
           </span>
         </label>
@@ -292,8 +293,8 @@ function CreateProfilePanel({
 
       <section className={EDITOR_CARD_CLASS}>
         <div className="flex flex-col gap-1">
-          <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">其他分类与作品标签</h4>
-          <p className="m-0 text-xs text-[var(--muted)]">包含的其他类型与作品标签均可按需填写。</p>
+          <h4 className="m-0 text-[15px] font-semibold text-ink">其他分类与作品标签</h4>
+          <p className="m-0 text-xs text-muted">包含的其他类型与作品标签均可按需填写。</p>
         </div>
 
         <IncludedTypesField
@@ -307,7 +308,7 @@ function CreateProfilePanel({
         {feedback.message("includedTypes")}
 
         <div className="flex flex-col gap-1.5">
-          <span className="text-[13px] font-medium text-[var(--text)]">作品标签（选填，最多 20 个）</span>
+          <span className="text-[13px] font-medium text-ink">作品标签（选填，最多 20 个）</span>
           {feedback.message("tags")}
           <TagPicker
             idPrefix="create"
@@ -349,15 +350,12 @@ function CreateVersionAndCoverPanel({
 
       <section className={EDITOR_CARD_CLASS}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <label
-            htmlFor="create-version"
-            className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]"
-          >
+          <label htmlFor="create-version" className="flex flex-col gap-[7px] text-[13px] font-medium text-ink">
             <span>版本号（选填）</span>
             <Input
               {...feedback.control("versionLabel")}
               id="create-version"
-              className={`${EDITOR_INPUT_CLASS}${feedback.control("versionLabel")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
+              className={`${EDITOR_INPUT_CLASS}${feedback.control("versionLabel")["aria-invalid"] ? " is-invalid border-danger" : ""}`}
               placeholder="例如 1.0.0"
               value={form.versionLabel}
               disabled={readOnly}
@@ -365,12 +363,12 @@ function CreateVersionAndCoverPanel({
             />
             {feedback.message("versionLabel")}
           </label>
-          <label htmlFor="create-schema" className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]">
+          <label htmlFor="create-schema" className="flex flex-col gap-[7px] text-[13px] font-medium text-ink">
             <span>适配卡版本（建议填写）</span>
             <Input
               {...feedback.control("schemaVersion")}
               id="create-schema"
-              className={`${EDITOR_INPUT_CLASS}${feedback.control("schemaVersion")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
+              className={`${EDITOR_INPUT_CLASS}${feedback.control("schemaVersion")["aria-invalid"] ? " is-invalid border-danger" : ""}`}
               placeholder="例如 v4.3，方便玩家确认兼容版本"
               value={form.schemaVersion}
               disabled={readOnly}
@@ -386,7 +384,7 @@ function CreateVersionAndCoverPanel({
           hint="说明首个版本的功能亮点或发布说明"
           labelMeta={
             <span
-              className={`font-mono text-xs ${changelogTooLong ? "font-semibold text-[var(--danger)]" : "font-normal text-[var(--dim)]"}`}
+              className={`font-mono text-xs ${changelogTooLong ? "font-semibold text-danger" : "font-normal text-dim"}`}
             >
               {changelogCount} / {MAX_CHANGELOG_LENGTH} 字
             </span>
@@ -403,8 +401,8 @@ function CreateVersionAndCoverPanel({
 
       <section className={EDITOR_CARD_CLASS}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">16:9 作品卡片封面</h4>
-          <span className="rounded-full border border-white/[0.16] bg-[var(--surface-raised)] px-[9px] py-[2px] text-[11px] text-[var(--muted)]">
+          <h4 className="m-0 text-[15px] font-semibold text-ink">16:9 作品卡片封面</h4>
+          <span className="rounded-full border border-white/[0.16] bg-surface-raised px-[9px] py-[2px] text-[11px] text-muted">
             超 1 MiB 自动压缩
           </span>
         </div>
@@ -502,15 +500,15 @@ function CreateAdvancedPanel({
         onToggle={(event) => setReqOpen(event.currentTarget.open)}
         className="overflow-hidden rounded-[10px] border border-[rgba(207,169,110,0.34)] bg-[linear-gradient(180deg,rgba(207,169,110,0.12)_0%,rgba(207,169,110,0.04)_100%)]"
       >
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-[22px] py-4 text-[15px] font-semibold text-[var(--accent-strong)] transition-colors hover:bg-[rgba(207,169,110,0.08)]">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-[22px] py-4 text-[15px] font-semibold text-accent-strong transition-colors hover:bg-[rgba(207,169,110,0.08)]">
           <span>前置依赖、冲突与推荐搭配</span>
-          <span className="text-xs font-normal text-[var(--accent-strong)]/80">
+          <span className="text-xs font-normal text-accent-strong/80">
             {reqOpen ? "点击收起" : "需手动填写 · 点击展开"}
           </span>
         </summary>
         <div
           ref={reqContainerRef}
-          className="border-t border-[rgba(207,169,110,0.22)] bg-[var(--surface)]/85 px-[22px] pb-5 pt-4"
+          className="border-t border-[rgba(207,169,110,0.22)] bg-surface/85 px-[22px] pb-5 pt-4"
         >
           {feedback.message("requirements")}
           <RequirementsEditor
@@ -522,7 +520,7 @@ function CreateAdvancedPanel({
       </details>
 
       <section className={EDITOR_CARD_CLASS}>
-        <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">变量使用声明</h4>
+        <h4 className="m-0 text-[15px] font-semibold text-ink">变量使用声明</h4>
         {feedback.message("variableUsage")}
         <VariableUsageEditor
           value={form.variableUsage}
@@ -532,7 +530,7 @@ function CreateAdvancedPanel({
       </section>
 
       <section className={EDITOR_CARD_CLASS}>
-        <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">Token 占用标注（选填）</h4>
+        <h4 className="m-0 text-[15px] font-semibold text-ink">Token 占用标注（选填）</h4>
         {feedback.message("authorTokenEstimate")}
         <TokenEstimateEditor
           idPrefix="create"
@@ -582,19 +580,7 @@ export function CreateProject({
   const readOnly = busy || !canAuthor;
   const dirty = JSON.stringify(form) !== JSON.stringify(emptyForm) || Boolean(cover.pending);
 
-  useEffect(() => {
-    onDirtyChange?.(dirty || busy);
-    const protect = (event: BeforeUnloadEvent): void => {
-      if (!dirty && !busy) return;
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", protect);
-    return () => {
-      onDirtyChange?.(false);
-      window.removeEventListener("beforeunload", protect);
-    };
-  }, [dirty, busy, onDirtyChange]);
+  useBeforeUnload(dirty || busy, onDirtyChange);
 
   function cancel(): void {
     if (busy || (dirty && !window.confirm("新项目资料尚未保存，确定放弃？"))) return;
@@ -734,17 +720,17 @@ export function CreateProject({
   return (
     <section
       ref={feedback.root}
-      className="flex w-full flex-col gap-0 font-[family-name:var(--font-sans-editor)] text-[14px] leading-[1.55] tracking-normal"
+      className="flex w-full flex-col gap-0 font-editor text-[14px] leading-[1.55] tracking-normal"
       aria-label="新建项目"
     >
-      <header className="sticky top-[var(--header-height)] z-20 -mx-[var(--workshop-main-px)] -mt-[var(--workshop-main-pt)] border-b border-white/[0.16] bg-[#14171e]/92 backdrop-blur-[10px]">
+      <header className="sticky top-header-height z-20 -mx-[var(--workshop-main-px)] -mt-[var(--workshop-main-pt)] border-b border-white/[0.16] bg-[#14171e]/92 backdrop-blur-[10px]">
         <div className="mx-auto flex w-full max-w-[calc(1220px+2*var(--workshop-main-px))] flex-wrap items-center justify-between gap-4 px-[var(--workshop-main-px)] py-3">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={cancel}
               disabled={busy}
-              className="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-[7px] border border-white/[0.09] bg-transparent px-[11px] text-xs font-medium text-[var(--muted)] transition-colors hover:border-white/[0.16] hover:bg-white/[0.055] hover:text-[var(--text)] disabled:opacity-50"
+              className="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-[7px] border border-white/[0.09] bg-transparent px-[11px] text-xs font-medium text-muted transition-colors hover:border-white/[0.16] hover:bg-white/[0.055] hover:text-ink disabled:opacity-50"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               <span>返回我的项目</span>
@@ -752,7 +738,7 @@ export function CreateProject({
             <span className="hidden h-[22px] w-px bg-white/[0.16] sm:block" aria-hidden="true" />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="m-0 max-w-[360px] truncate text-base font-semibold tracking-normal text-[var(--text)]">
+                <h2 className="m-0 max-w-[360px] truncate text-base font-semibold tracking-normal text-ink">
                   {form.title.trim() || "新建项目"}
                 </h2>
                 <span role="status" className="sr-only">
@@ -766,8 +752,8 @@ export function CreateProject({
                     className={clsx(
                       "inline-flex max-w-[360px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs transition-colors",
                       status.isError
-                        ? "border-[var(--danger)]/45 bg-[var(--danger)]/12 text-[var(--danger)] hover:border-[var(--danger)]"
-                        : "border-white/[0.16] bg-[var(--surface-raised)] text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent-strong)]",
+                        ? "border-danger/45 bg-danger/12 text-danger hover:border-danger"
+                        : "border-white/[0.16] bg-surface-raised text-ink hover:border-accent hover:text-accent-strong",
                     )}
                   >
                     <span className={clsx("h-[7px] w-[7px] shrink-0 rounded-full", status.tone)} aria-hidden="true" />
@@ -778,8 +764,8 @@ export function CreateProject({
                     className={clsx(
                       "inline-flex max-w-[360px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs",
                       status.isError
-                        ? "border-[var(--danger)]/45 bg-[var(--danger)]/12 text-[var(--danger)]"
-                        : "border-white/[0.16] bg-[var(--surface-raised)] text-[var(--text)]",
+                        ? "border-danger/45 bg-danger/12 text-danger"
+                        : "border-white/[0.16] bg-surface-raised text-ink",
                     )}
                   >
                     <span className={clsx("h-[7px] w-[7px] shrink-0 rounded-full", status.tone)} aria-hidden="true" />
@@ -787,7 +773,7 @@ export function CreateProject({
                   </span>
                 )}
               </div>
-              <p className="m-0 mt-0.5 hidden text-xs text-[var(--muted)] sm:block">
+              <p className="m-0 mt-0.5 hidden text-xs text-muted sm:block">
                 草稿不会公开 · 创建后即可上传世界书、正则与开局设定
               </p>
             </div>
@@ -826,8 +812,8 @@ export function CreateProject({
                 className={clsx(
                   "shrink-0 rounded-full border px-3 py-1 text-xs whitespace-nowrap transition-colors",
                   active
-                    ? "border-[var(--accent-border)] bg-[var(--accent-soft)] font-semibold text-[var(--accent-strong)]"
-                    : "border-[var(--border)] bg-transparent text-[var(--muted)]",
+                    ? "border-accent-border bg-accent-soft font-semibold text-accent-strong"
+                    : "border-border bg-transparent text-muted",
                 )}
               >
                 {tab.label}
@@ -841,8 +827,8 @@ export function CreateProject({
         <aside className="sticky top-[calc(var(--header-height)+80px)] hidden flex-col gap-5 lg:flex">
           <nav aria-label="新建项目分页导航" className="flex flex-col gap-1">
             <div className="flex items-center justify-between px-2.5 pb-1.5 text-xs">
-              <span className="font-semibold text-[var(--text)]">新建草稿</span>
-              <span className="text-[11px] text-[var(--dim)]">不会立即公开</span>
+              <span className="font-semibold text-ink">新建草稿</span>
+              <span className="text-[11px] text-dim">不会立即公开</span>
             </div>
             <div
               role="tablist"
@@ -868,17 +854,15 @@ export function CreateProject({
                     className={clsx(
                       "flex w-full items-center justify-between gap-2 rounded-[7px] border px-3 py-[9px] text-left text-[13px] leading-[1.35] transition-colors",
                       active
-                        ? "border-[rgba(207,169,110,0.38)] bg-[rgba(207,169,110,0.13)] font-semibold text-[var(--accent-strong)]"
-                        : "border-transparent bg-transparent font-normal text-[var(--muted)] hover:bg-white/[0.055] hover:text-[var(--text)]",
+                        ? "border-[rgba(207,169,110,0.38)] bg-[rgba(207,169,110,0.13)] font-semibold text-accent-strong"
+                        : "border-transparent bg-transparent font-normal text-muted hover:bg-white/[0.055] hover:text-ink",
                     )}
                   >
                     <span className="truncate">{tab.label}</span>
                     <span
                       className={clsx(
                         "shrink-0 rounded-full px-[7px] py-[1px] text-[11px] font-normal",
-                        active
-                          ? "bg-[rgba(207,169,110,0.18)] text-[var(--accent-strong)]"
-                          : "bg-white/[0.06] text-[var(--muted)]",
+                        active ? "bg-[rgba(207,169,110,0.18)] text-accent-strong" : "bg-white/[0.06] text-muted",
                       )}
                     >
                       {tab.badge}
@@ -889,10 +873,10 @@ export function CreateProject({
             </div>
           </nav>
 
-          <div className="flex flex-col gap-2 rounded-[10px] border border-white/[0.09] bg-[var(--surface)] p-4 text-xs">
-            <div className="font-semibold text-[var(--text)]">发布流程两步走</div>
-            <p className="m-0 leading-[1.55] text-[var(--muted)]">1. 填好标题与主要分类，点击右上角「创建草稿」。</p>
-            <p className="m-0 leading-[1.55] text-[var(--muted)]">
+          <div className="flex flex-col gap-2 rounded-[10px] border border-white/[0.09] bg-surface p-4 text-xs">
+            <div className="font-semibold text-ink">发布流程两步走</div>
+            <p className="m-0 leading-[1.55] text-muted">1. 填好标题与主要分类，点击右上角「创建草稿」。</p>
+            <p className="m-0 leading-[1.55] text-muted">
               2. 自动进入「版本更新与文件」，上传世界书 / 正则 / 开局设定后核对送审。
             </p>
           </div>
@@ -903,14 +887,14 @@ export function CreateProject({
           {intent.uncertain ? (
             <div
               role="alert"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-4 py-3 text-xs text-[var(--warning)]"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-warning/40 bg-warning/10 px-4 py-3 text-xs text-warning"
             >
               <span>{intent.message}</span>
               <button
                 type="button"
                 disabled={busy}
                 onClick={intent.restart}
-                className="inline-flex h-8 shrink-0 items-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 text-xs text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
+                className="inline-flex h-8 shrink-0 items-center rounded-md border border-border-strong bg-surface-raised px-3 text-xs text-ink hover:border-accent disabled:opacity-50"
               >
                 另建一份
               </button>

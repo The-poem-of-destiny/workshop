@@ -174,10 +174,10 @@ export function VariableUsageEditor({
                               })
                             }
                           >
-                            <option value="write" className="bg-[var(--surface)] text-[var(--text)]">
+                            <option value="write" className="bg-surface text-ink">
                               会修改
                             </option>
-                            <option value="read" className="bg-[var(--surface)] text-[var(--text)]">
+                            <option value="read" className="bg-surface text-ink">
                               只读
                             </option>
                           </Select>
@@ -227,10 +227,7 @@ export function VariableUsageEditor({
         <p className="field-hint">只读取或提示 AI 更新的变量不要求声明，需要时可在此补充。</p>
         <div className="variable-usage-add">
           <div className="variable-usage-add-row variable-usage-add-row-primary">
-            <label
-              htmlFor={`${idPrefix}-scope`}
-              className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]"
-            >
+            <label htmlFor={`${idPrefix}-scope`} className="flex flex-col gap-1.5 text-xs font-medium text-muted">
               <span>作用域</span>
               <Select
                 id={`${idPrefix}-scope`}
@@ -239,16 +236,13 @@ export function VariableUsageEditor({
                 onChange={(event) => setScope(event.target.value as VariableScope)}
               >
                 {SCOPE_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value} className="bg-[var(--surface)] text-[var(--text)]">
+                  <option key={option.value} value={option.value} className="bg-surface text-ink">
                     {option.label}
                   </option>
                 ))}
               </Select>
             </label>
-            <label
-              htmlFor={`${idPrefix}-path`}
-              className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]"
-            >
+            <label htmlFor={`${idPrefix}-path`} className="flex flex-col gap-1.5 text-xs font-medium text-muted">
               <span>变量路径</span>
               <Input
                 id={`${idPrefix}-path`}
@@ -261,10 +255,7 @@ export function VariableUsageEditor({
             </label>
           </div>
           <div className="variable-usage-add-row variable-usage-add-row-secondary">
-            <label
-              htmlFor={`${idPrefix}-access`}
-              className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]"
-            >
+            <label htmlFor={`${idPrefix}-access`} className="flex flex-col gap-1.5 text-xs font-medium text-muted">
               <span>读写方式</span>
               <Select
                 id={`${idPrefix}-access`}
@@ -272,18 +263,15 @@ export function VariableUsageEditor({
                 value={access}
                 onChange={(event) => setAccess(event.target.value === "write" ? "write" : "read")}
               >
-                <option value="write" className="bg-[var(--surface)] text-[var(--text)]">
+                <option value="write" className="bg-surface text-ink">
                   会修改
                 </option>
-                <option value="read" className="bg-[var(--surface)] text-[var(--text)]">
+                <option value="read" className="bg-surface text-ink">
                   只读
                 </option>
               </Select>
             </label>
-            <label
-              htmlFor={`${idPrefix}-note`}
-              className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]"
-            >
+            <label htmlFor={`${idPrefix}-note`} className="flex flex-col gap-1.5 text-xs font-medium text-muted">
               <span>用途说明（选填）</span>
               <Input
                 id={`${idPrefix}-note`}

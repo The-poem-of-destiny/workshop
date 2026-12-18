@@ -128,7 +128,7 @@ export function GallerySection({
 
   return (
     <section className="flex flex-col gap-3">
-      <p className="m-0 text-xs text-[var(--muted)]">
+      <p className="m-0 text-xs text-muted">
         展示在作品详情页轮播区（最多 2 张），支持 JPEG、PNG 或 WebP（≤20 MiB，超过 1 MiB 自动压缩），上传后立即生效。
       </p>
       <div className="gallery-picker-grid">
@@ -143,7 +143,7 @@ export function GallerySection({
                 {canAuthor && hasRemote && !picker.pending && !picker.checking ? (
                   <button
                     type="button"
-                    className="link-danger inline-flex h-7 items-center rounded border border-[var(--danger-border)] bg-[var(--danger-soft)] px-2 text-xs text-[var(--danger)] transition-colors hover:bg-[var(--danger-soft-hover)] disabled:opacity-45"
+                    className="link-danger inline-flex h-7 items-center rounded border border-danger-border bg-danger-soft px-2 text-xs text-danger transition-colors hover:bg-danger-soft-hover disabled:opacity-45"
                     disabled={busy}
                     onClick={() => setDeleteSlot(slot)}
                   >

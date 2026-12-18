@@ -141,7 +141,7 @@ export function ImagePicker({
           </label>
           <button
             type="button"
-            className="crop-reset-btn inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2.5 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-45"
+            className="crop-reset-btn inline-flex h-8 items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2.5 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft disabled:opacity-45"
             disabled={disabled || (crop.posX === 50 && crop.posY === 50 && crop.zoom === 1)}
             onClick={() => crop.onChange({ posX: 50, posY: 50, zoom: 1 })}
           >
@@ -153,7 +153,7 @@ export function ImagePicker({
 
       <div className="asset-actions">
         <label
-          className="file-button inline-flex h-9 cursor-pointer items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3.5 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] focus-within:border-[var(--accent)] focus-within:ring-[3px] focus-within:ring-[var(--accent)]/16"
+          className="file-button inline-flex h-9 cursor-pointer items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3.5 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/16"
           htmlFor={id}
         >
           {pending ? "重新选择" : label}
@@ -173,8 +173,8 @@ export function ImagePicker({
             type="button"
             className={
               pending
-                ? "workspace-primary inline-flex h-9 items-center justify-center rounded-md border border-[var(--accent)] bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] transition-opacity hover:opacity-90 disabled:opacity-45"
-                : "inline-flex h-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3.5 text-xs font-medium text-[var(--text)] transition-colors disabled:opacity-45"
+                ? "workspace-primary inline-flex h-9 items-center justify-center rounded-md border border-accent bg-accent px-4 text-xs font-semibold text-accent-ink transition-opacity hover:opacity-90 disabled:opacity-45"
+                : "inline-flex h-9 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3.5 text-xs font-medium text-ink transition-colors disabled:opacity-45"
             }
             onClick={onUpload}
             disabled={disabled || !pending}
@@ -187,7 +187,7 @@ export function ImagePicker({
             type="button"
             onClick={onClear}
             disabled={disabled}
-            className="inline-flex h-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3.5 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)] disabled:opacity-45"
+            className="inline-flex h-9 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3.5 text-xs font-medium text-muted transition-colors hover:border-accent hover:text-ink disabled:opacity-45"
           >
             取消选择
           </button>

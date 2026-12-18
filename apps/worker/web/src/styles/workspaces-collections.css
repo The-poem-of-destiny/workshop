@@ -329,9 +329,6 @@
   .workspace-banner button {
     width: 100%;
   }
-  .authoring-card {
-    padding: 14px;
-  }
 }
 
 /* Banner actions, gallery slots, danger zone, collections manager, and admin project controls */

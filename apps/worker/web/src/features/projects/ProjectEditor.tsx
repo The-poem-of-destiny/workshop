@@ -16,6 +16,7 @@ import {
   useState,
 } from "react";
 import type { AuthorCollection, AuthorProject, AuthorSubmission } from "../../api";
+import { useBeforeUnload } from "../../hooks/useBeforeUnload";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { useSavedEntries } from "./authoring/CurrentVersionEntries";
 import { type LocalCheck, runLocalCheck } from "./authoring/checker";
@@ -202,7 +203,7 @@ export function ProjectEditor({
     [form, savedFormObj, cover.pending, galleryPending, pendingFileLabels.length, membershipDirty],
   );
 
-  useUnsavedProtection(dirty || membershipDirty || busy, onDirtyChange);
+  useBeforeUnload(dirty || membershipDirty || busy, onDirtyChange);
 
   useEditorProjectSync({
     entry,
@@ -956,22 +957,6 @@ function useEditorWriteVersion(
   return { rowVersion, setRowVersion, openedCoverUrl, openedTokenEstimate };
 }
 
-function useUnsavedProtection(active: boolean, onDirtyChange?: (dirty: boolean) => void) {
-  useEffect(() => {
-    onDirtyChange?.(active);
-    const protect = (event: BeforeUnloadEvent): void => {
-      if (!active) return;
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", protect);
-    return () => {
-      onDirtyChange?.(false);
-      window.removeEventListener("beforeunload", protect);
-    };
-  }, [active, onDirtyChange]);
-}
-
 function RecoveryFooter({
   recovery,
   writing,
@@ -982,10 +967,10 @@ function RecoveryFooter({
   retryAllowed: boolean;
 }) {
   return (
-    <footer className="sticky bottom-0 z-20 -mx-[var(--workshop-main-px)] border-t border-[var(--warning)]/40 bg-[#14171e]/95 backdrop-blur-[10px]">
+    <footer className="sticky bottom-0 z-20 -mx-[var(--workshop-main-px)] border-t border-warning/40 bg-[#14171e]/95 backdrop-blur-[10px]">
       <div className="mx-auto flex w-full max-w-[calc(1220px+2*var(--workshop-main-px))] flex-wrap items-center justify-between gap-3 px-[var(--workshop-main-px)] py-3">
-        <div role="status" className="flex min-w-0 items-center gap-2.5 text-[13px] text-[var(--warning)]">
-          <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--warning)]" aria-hidden="true" />
+        <div role="status" className="flex min-w-0 items-center gap-2.5 text-[13px] text-warning">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-warning" aria-hidden="true" />
           <span>{writing ? "正在处理…" : recovery.message}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -1002,7 +987,7 @@ function RecoveryFooter({
               type="button"
               onClick={() => void recovery.retry?.()}
               disabled={writing}
-              className="inline-flex h-9 items-center rounded-[7px] border border-white/[0.16] bg-[var(--surface-raised)] px-3.5 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-white/[0.26] hover:bg-[#2a303f] disabled:opacity-50"
+              className="inline-flex h-9 items-center rounded-[7px] border border-white/[0.16] bg-surface-raised px-3.5 text-[13px] font-medium text-ink transition-colors hover:border-white/[0.26] hover:bg-[#2a303f] disabled:opacity-50"
             >
               {recovery.submit ? "重试送审" : "重试上传"}
             </button>

@@ -17,7 +17,6 @@
   padding: 0;
   border: 0;
 }
-.sidebar-expand-btn,
 .mobile-filter-btn {
   display: inline-flex;
   align-items: center;
@@ -31,14 +30,12 @@
   font-size: var(--fs-compact);
   white-space: nowrap;
 }
-.sidebar-expand-btn:hover,
 .mobile-filter-btn:hover,
 .mobile-filter-btn.is-active {
   border-color: rgba(207, 169, 110, 0.45);
   background: rgba(207, 169, 110, 0.12);
   color: var(--accent-strong);
 }
-.sidebar-expand-btn svg,
 .mobile-filter-btn svg {
   width: 14px;
   height: 14px;

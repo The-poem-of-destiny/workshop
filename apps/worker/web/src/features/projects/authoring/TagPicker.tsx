@@ -93,7 +93,7 @@ export function TagPicker({
           type="button"
           disabled={disabled || !draft.trim()}
           onClick={() => commit(draft)}
-          className="inline-flex h-10 shrink-0 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-4 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-45"
+          className="inline-flex h-10 shrink-0 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-4 text-sm font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft disabled:opacity-45"
         >
           添加
         </button>
