@@ -31,6 +31,12 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
     date: "2026-12-18",
     items: [
       {
+        kind: "feature",
+        title: "新增「官方工具」专区与本地新旧格式双向迁移工具",
+        detail:
+          "侧栏新增无需登录即可使用的「官方工具」卡片专区，首批提供纯浏览器本地的世界书/正则 JSON 新旧格式双向迁移与清理工具，方便多渠道分发与随时回退旧版，不读写酒馆数据。",
+      },
+      {
         kind: "fix",
         title: "修复旧站世界书条目误报「正文身份块损坏」导致无法转换与更新",
         detail:

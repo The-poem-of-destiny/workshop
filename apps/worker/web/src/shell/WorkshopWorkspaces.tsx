@@ -26,6 +26,9 @@ const ReviewWorkbench = lazy(() =>
 const AdminTools = lazy(() =>
   import("../features/admin/AdminTools").then((module) => ({ default: module.AdminTools })),
 );
+const OfficialToolbox = lazy(() =>
+  import("../features/toolbox/OfficialToolbox").then((module) => ({ default: module.OfficialToolbox })),
+);
 
 class DeferredView extends Component<{ title: string; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
@@ -142,6 +145,13 @@ export function WorkshopWorkspaces({
       })
       .catch((reason) => setError(formatUserError(reason)));
   };
+  if (view === "toolbox") {
+    return (
+      <DeferredView title="官方工具">
+        <OfficialToolbox />
+      </DeferredView>
+    );
+  }
   return view === "collections" ? (
     <CollectionsDirectory
       onOpenCollection={onOpenCollection}
