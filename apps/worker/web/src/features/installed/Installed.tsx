@@ -1,14 +1,26 @@
-import type { InstallInstance, InstallScan } from "@workshop/contracts";
+import type { InstallScan } from "@workshop/contracts";
 import { BookOpen, Check, RefreshCcw, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { formatUserError, type ProjectSummary } from "../../api";
+import { formatUserError } from "../../api";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { BatchResults } from "./BatchResults";
 import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
+import { InstalledListControls } from "./InstalledListControls";
+import { InstalledRow } from "./InstalledRow";
+import { InstalledTokenOverview } from "./InstalledTokenOverview";
+import {
+  countInstalledFilters,
+  type InstalledFilterKey,
+  type InstalledItem,
+  type InstalledSortKey,
+  matchesInstalledFilter,
+  resolveInstalledTokenSummary,
+  sortInstalledItems,
+} from "./installedStats";
 import { LegacyMigrationBanner, LegacyMigrationDialog } from "./LegacyMigrationPrompt";
 import type { LegacyConversionReceipt } from "./useHostConnection";
-import { hasPublishedUpdate, isInstalledVersionCurrent } from "./version-match";
+import { hasPublishedUpdate } from "./version-match";
 
 function ConversionReceipt({
   receipt,
@@ -105,11 +117,7 @@ function writeStoredScanScope(worldbooks: string[] | null): void {
   }
 }
 
-export interface InstalledItem {
-  instance: InstallInstance;
-  project: ProjectSummary | null | undefined;
-  failed: boolean;
-}
+export type { InstalledItem } from "./installedStats";
 
 function scanEntryKeys<T extends { location: string; reason: string; guidance?: string }>(entries: T[]) {
   const occurrences = new Map<string, number>();
@@ -119,93 +127,6 @@ function scanEntryKeys<T extends { location: string; reason: string; guidance?: 
     occurrences.set(identity, occurrence + 1);
     return { entry, key: `${identity}:${occurrence}` };
   });
-}
-
-type InstalledRowProps = {
-  item: InstalledItem;
-  mutating: boolean;
-  onRetry: () => void;
-  onOpen: (item: InstalledItem) => void;
-  onUpdate: (item: InstalledItem) => void;
-  onUninstall: (item: InstalledItem) => void;
-  onMigrate: (item: InstalledItem) => void;
-};
-
-function InstalledRow({ item, mutating, onRetry, onOpen, onUpdate, onUninstall, onMigrate }: InstalledRowProps) {
-  const instance = item.instance;
-  const removed = !item.failed && item.project === null;
-  const update = hasPublishedUpdate(instance, item.project);
-  const currentVersionText = item.project?.versionLabel ? `v${item.project.versionLabel}` : "当前线上版本";
-  const installedVersionText = isInstalledVersionCurrent(instance, item.project)
-    ? currentVersionText
-    : update
-      ? "已装旧版本"
-      : "本地记录版本";
-
-  return (
-    <li className="installed-item">
-      <div className="installed-main">
-        <h2 className="installed-title">{item.project?.title ?? (removed ? "项目已下架" : "未知工坊项目")}</h2>
-        <p className="installed-meta">
-          {instance.location.worldbook ? <span>世界书：{instance.location.worldbook}</span> : null}
-          {instance.location.character ? <span>所在角色卡：{instance.location.character}</span> : null}
-          <span>
-            规模：{instance.entryCount} 条世界书 / {instance.regexCount} 条正则
-            {(instance.startCount ?? 0) > 0 ? ` / ${instance.startCount} 项开局设定` : ""}
-          </span>
-        </p>
-        <p className="installed-meta">
-          <span>已装状态：{installedVersionText}</span>
-          {item.project?.publishedVersionId ? <span>线上最新：{currentVersionText}</span> : null}
-        </p>
-        <div className="installed-badges">
-          <span className="installed-badge">{instance.source === "legacy" ? "旧版安装格式" : "标准安装格式"}</span>
-          <span className={`installed-badge ${instance.state === "clean" ? "clean" : "local"}`}>
-            {instance.state === "clean"
-              ? "与安装内容一致"
-              : instance.state === "localChanged"
-                ? "本地条目已修改"
-                : "无法比对原始内容，请手动核对"}
-          </span>
-          {update ? <span className="installed-badge update">有新版本可更新</span> : null}
-          {item.failed ? <span className="installed-badge warn">项目信息加载失败</span> : null}
-        </div>
-        <details className="installed-tech-details">
-          <summary>查看内部编号</summary>
-          <p className="installed-meta">
-            <span>安装编号：{instance.instanceId}</span>
-            <span>已装版本编号：{instance.version}</span>
-            {item.project?.publishedVersionId ? <span>最新版本编号：{item.project.publishedVersionId}</span> : null}
-          </p>
-        </details>
-        {removed ? <p className="hint">项目已下架，无法获取更新。</p> : null}
-        {item.failed ? <p className="hint">网络失败不代表下架；本地已安装模组不受影响。</p> : null}
-      </div>
-      <div className="installed-actions">
-        {item.failed ? (
-          <Button type="button" size="sm" variant="secondary" onClick={onRetry}>
-            重试项目信息
-          </Button>
-        ) : null}
-        <Button type="button" size="sm" variant="secondary" disabled={!item.project} onClick={() => onOpen(item)}>
-          项目详情
-        </Button>
-        {update ? (
-          <Button type="button" size="sm" disabled={mutating || !item.project} onClick={() => onUpdate(item)}>
-            更新
-          </Button>
-        ) : null}
-        {instance.location.worldbook ? (
-          <Button type="button" size="sm" variant="secondary" disabled={mutating} onClick={() => onMigrate(item)}>
-            迁移世界书位置
-          </Button>
-        ) : null}
-        <Button type="button" size="sm" variant="ghost" disabled={mutating} onClick={() => onUninstall(item)}>
-          卸载
-        </Button>
-      </div>
-    </li>
-  );
 }
 
 function formatCharacterCardName(name: string | null | undefined): string {
@@ -441,10 +362,10 @@ function BatchUpdateDialog({
 
 function InstalledEmptyPrompt({ hasWorldbooks }: { hasWorldbooks: boolean }) {
   return (
-    <div className="installed-empty">
-      <BookOpen aria-hidden="true" />
-      <p>{hasWorldbooks ? "尚未扫描本地已安装记录。" : "尚未连接到 SillyTavern 酒馆。"}</p>
-      <p className="hint">
+    <div className="flex flex-col items-center gap-1.5 rounded-[10px] border border-dashed border-[var(--border)] px-4 py-9 text-center text-[var(--muted)]">
+      <BookOpen aria-hidden="true" className="size-7 text-[var(--dim)]" />
+      <p className="m-0">{hasWorldbooks ? "尚未扫描本地已安装记录。" : "尚未连接到 SillyTavern 酒馆。"}</p>
+      <p className="hint m-0">
         {hasWorldbooks
           ? "在上方确认需要扫描的世界书范围后，点击「开始扫描」即可检查已安装项目与更新。"
           : "请从 SillyTavern 角色卡内打开创意工坊后再扫描已安装模组。"}
@@ -584,7 +505,8 @@ export function Installed({
     },
   ) => Promise<BatchOperationSummary>;
 }) {
-  const [onlyUpdates, setOnlyUpdates] = useState(false);
+  const [filter, setFilter] = useState<InstalledFilterKey>("all");
+  const [sort, setSort] = useState<InstalledSortKey>("default");
   const [customSelection, setCustomSelection] = useState<string[] | null>(() => readStoredScanScope());
   const [batchOpen, setBatchOpen] = useState(false);
   const [batchRunning, setBatchRunning] = useState(false);
@@ -639,7 +561,17 @@ export function Installed({
     () => [...new Set(legacyBookItems.map((item) => item.instance.location.worldbook as string))].sort(),
     [legacyBookItems],
   );
-  const visibleItems = onlyUpdates ? updateItems : items;
+  const tokenSummary = useMemo(() => resolveInstalledTokenSummary(scan, items), [scan, items]);
+  const filterCounts = useMemo(() => countInstalledFilters(items), [items]);
+  const visibleItems = useMemo(
+    () =>
+      sortInstalledItems(
+        items.filter((item) => matchesInstalledFilter(item, filter)),
+        sort,
+      ),
+    [items, filter, sort],
+  );
+  const hasTokenStats = Boolean(tokenSummary);
   const activeCharacter = scan?.scope.character ?? characterName ?? null;
 
   function openLegacyMigrationDialog(worldbooksToConvert: string[]): void {
@@ -694,13 +626,17 @@ export function Installed({
   }
 
   return (
-    <section className="installed" aria-labelledby="installed-title">
-      <header className="installed-head">
+    <section className="flex flex-col gap-[18px]" aria-labelledby="installed-title">
+      <header className="flex flex-col items-stretch justify-between gap-3 sm:flex-row sm:flex-wrap sm:items-start">
         <div>
-          <h1 id="installed-title">已安装模组</h1>
-          <p className="installed-sub">同一项目在每本世界书中最多安装一份；更新、迁移和卸载只针对你选中的位置。</p>
+          <h1 id="installed-title" className="m-0 text-[length:var(--fs-lg)] font-semibold text-[var(--text)]">
+            已安装模组
+          </h1>
+          <p className="mt-1 mb-0 text-[length:var(--fs-compact)] text-[var(--muted)]">
+            同一项目在每本世界书中最多安装一份；更新、迁移和卸载只针对你选中的位置。
+          </p>
         </div>
-        <div className="installed-head-actions">
+        <div className="flex flex-wrap items-center gap-2">
           {updateItems.length > 0 && !installBlock && onBatchUpdate ? (
             <Button
               type="button"
@@ -709,16 +645,6 @@ export function Installed({
               onClick={openBatchUpdateDialog}
             >
               一键更新全部（{updateItems.length}）
-            </Button>
-          ) : null}
-          {items.length > 0 ? (
-            <Button
-              type="button"
-              size="sm"
-              variant={onlyUpdates ? "default" : "secondary"}
-              onClick={() => setOnlyUpdates((prev) => !prev)}
-            >
-              仅看可更新（{updateItems.length}）
             </Button>
           ) : null}
           <Button
@@ -761,6 +687,13 @@ export function Installed({
           onToggle={toggleBook}
         />
       ) : null}
+      {scan && scan.scope.worldbooks.length > 0 && tokenSummary ? (
+        <InstalledTokenOverview
+          summary={tokenSummary}
+          worldbookCount={scan.scope.worldbooks.length}
+          hasSourceSplit={Boolean(scan.tokenSummary)}
+        />
+      ) : null}
       {scan ? (
         <InstalledScopeSummary
           scan={scan}
@@ -775,26 +708,39 @@ export function Installed({
       ) : !loading ? (
         <InstalledEmptyPrompt hasWorldbooks={Boolean(worldbooks)} />
       ) : null}
+      {scan && items.length > 0 ? (
+        <InstalledListControls
+          filter={filter}
+          sort={sort}
+          counts={filterCounts}
+          hasTokenStats={hasTokenStats}
+          onFilterChange={setFilter}
+          onSortChange={setSort}
+        />
+      ) : null}
       {loading ? (
         <p role="status">正在读取已安装模组信息…</p>
       ) : scan && visibleItems.length === 0 ? (
-        <div className="installed-empty">
-          <BookOpen aria-hidden="true" />
-          <p>{onlyUpdates ? "当前没有待更新的已安装模组。" : "扫描范围内没有找到已安装模组。"}</p>
-          <p className="hint">
-            {onlyUpdates
-              ? "切换「仅看可更新」即可查看全部已安装模组。"
+        <div className="flex flex-col items-center gap-1.5 rounded-[10px] border border-dashed border-[var(--border)] px-4 py-9 text-center text-[var(--muted)]">
+          <BookOpen aria-hidden="true" className="size-7 text-[var(--dim)]" />
+          <p className="m-0">
+            {filter !== "all" ? "当前筛选条件下没有匹配的已安装模组。" : "扫描范围内没有找到已安装模组。"}
+          </p>
+          <p className="hint m-0">
+            {filter !== "all"
+              ? "切换到「全部」即可查看本次扫描到的所有已安装模组。"
               : installBlock
                 ? "检查上方扫描范围、失败和疑似内容。"
                 : "检查上方扫描范围、失败和疑似内容；可从项目详情新建安装。"}
           </p>
         </div>
       ) : (
-        <ul className="installed-list">
+        <ul className="m-0 flex list-none flex-col gap-3 p-0">
           {visibleItems.map((item) => (
             <InstalledRow
               key={item.instance.instanceId}
               item={item}
+              installedTokenTotal={tokenSummary?.installed ?? null}
               mutating={mutating || Boolean(installBlock)}
               onRetry={onRetry}
               onOpen={onOpen}

@@ -270,7 +270,7 @@ export function resolveWorldbookEntryStrategy(entry: Record<string, unknown>): "
   return "selective";
 }
 
-export function estimateWorldbookTokens(raw: unknown): WorldbookTokenEstimate {
+export function estimateWorldbookRowsTokens(rows: Iterable<Record<string, unknown>>): WorldbookTokenEstimate {
   let constantTokens = 0;
   let conditionalTokens = 0;
   let disabledTokens = 0;
@@ -279,7 +279,7 @@ export function estimateWorldbookTokens(raw: unknown): WorldbookTokenEstimate {
   let disabledCount = 0;
   let ejsEntryCount = 0;
 
-  for (const { entry } of extractProjectEntries(raw, "worldbook")) {
+  for (const entry of rows) {
     const content = typeof entry.content === "string" ? entry.content : "";
     const { tokens, hasEjs } = estimateWorldbookEntryTokens(content);
     const enabled = resolveWorldbookEntryEnabled(entry);
@@ -315,6 +315,10 @@ export function estimateWorldbookTokens(raw: unknown): WorldbookTokenEstimate {
     hasEjs: ejsEntryCount > 0,
     ejsEntryCount,
   };
+}
+
+export function estimateWorldbookTokens(raw: unknown): WorldbookTokenEstimate {
+  return estimateWorldbookRowsTokens(extractProjectEntries(raw, "worldbook").map(({ entry }) => entry));
 }
 
 export function extractWorldbookEntryTokenSummaries(raw: unknown): WorldbookEntryTokenSummary[] {

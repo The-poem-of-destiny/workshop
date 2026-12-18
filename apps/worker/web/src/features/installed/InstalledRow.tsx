@@ -1,0 +1,171 @@
+import type { WorldbookTokenEstimateContract } from "@workshop/contracts";
+import { Button } from "../../components/ui/button";
+import {
+  computeInstanceShare,
+  estimateEnabledCount,
+  estimateTotalCount,
+  formatTokenCount,
+  type InstalledItem,
+  isInstanceAllDisabled,
+} from "./installedStats";
+import { hasPublishedUpdate, isInstalledVersionCurrent } from "./version-match";
+
+const BADGE_BASE = "rounded-full border border-[var(--border)] px-2 py-0.5 text-[length:var(--fs-xs)]";
+
+export type InstalledRowProps = {
+  item: InstalledItem;
+  installedTokenTotal: WorldbookTokenEstimateContract | null;
+  mutating: boolean;
+  onRetry: () => void;
+  onOpen: (item: InstalledItem) => void;
+  onUpdate: (item: InstalledItem) => void;
+  onUninstall: (item: InstalledItem) => void;
+  onMigrate: (item: InstalledItem) => void;
+};
+
+export function InstalledRow({
+  item,
+  installedTokenTotal,
+  mutating,
+  onRetry,
+  onOpen,
+  onUpdate,
+  onUninstall,
+  onMigrate,
+}: InstalledRowProps) {
+  const instance = item.instance;
+  const removed = !item.failed && item.project === null;
+  const update = hasPublishedUpdate(instance, item.project);
+  const currentVersionText = item.project?.versionLabel ? `v${item.project.versionLabel}` : "当前线上版本";
+  const installedVersionText = isInstalledVersionCurrent(instance, item.project)
+    ? currentVersionText
+    : update
+      ? "已装旧版本"
+      : "本地记录版本";
+  const estimate = instance.tokenEstimate;
+  const allDisabled = isInstanceAllDisabled(instance);
+  const share = computeInstanceShare(instance, installedTokenTotal);
+  const regexLabel =
+    instance.regexCount > 0 && instance.enabledRegexCount !== undefined
+      ? `${instance.enabledRegexCount}/${instance.regexCount} 条正则启用`
+      : `${instance.regexCount} 条正则`;
+
+  return (
+    <li className="flex flex-col items-stretch justify-between gap-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4 transition-colors duration-150 hover:border-[var(--border-strong)] md:flex-row md:items-center md:gap-4">
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <h2 className="m-0 break-words text-[length:var(--fs-base)] font-semibold text-[var(--text)]">
+          {item.project?.title ?? (removed ? "项目已下架" : "未知工坊项目")}
+        </h2>
+        <p className="m-0 flex flex-wrap gap-x-3.5 gap-y-1 break-words text-[length:var(--fs-xs)] text-[var(--dim)]">
+          {instance.location.worldbook ? <span>世界书：{instance.location.worldbook}</span> : null}
+          {instance.location.character ? <span>所在角色卡：{instance.location.character}</span> : null}
+          <span>
+            规模：{instance.entryCount} 条世界书 / {regexLabel}
+            {(instance.startCount ?? 0) > 0 ? ` / ${instance.startCount} 项开局设定` : ""}
+          </span>
+        </p>
+        <p className="m-0 flex flex-wrap gap-x-3.5 gap-y-1 break-words text-[length:var(--fs-xs)] text-[var(--dim)]">
+          <span>已装状态：{installedVersionText}</span>
+          {item.project?.publishedVersionId ? <span>线上最新：{currentVersionText}</span> : null}
+        </p>
+
+        {estimate ? (
+          <div className="mt-1 flex flex-col gap-1.5 rounded-lg border border-[var(--border)]/80 bg-[var(--surface-raised)]/55 px-3 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[length:var(--fs-xs)]">
+              <span className="text-[var(--text)] tabular-nums">
+                常驻约 <strong>{formatTokenCount(estimate.constantTokens)}</strong> · 按需约{" "}
+                <strong>{formatTokenCount(estimate.conditionalTokens)}</strong> token
+              </span>
+              <span className="text-[var(--dim)] tabular-nums">
+                已启用 {estimateEnabledCount(estimate)}/{estimateTotalCount(estimate)} 条
+                {estimate.hasEjs ? ` · 含 ${estimate.ejsEntryCount} 条动态脚本` : ""}
+              </span>
+            </div>
+            {share ? (
+              <div className="flex items-center gap-2">
+                <div
+                  className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--border)]/60"
+                  role="img"
+                  aria-label={`占已装模组${share.basis === "active" ? "启用占用" : "总估算"} ${share.percent}%`}
+                >
+                  <div
+                    className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-200"
+                    style={{ width: `${share.percent}%` }}
+                  />
+                </div>
+                <span className="shrink-0 text-[length:var(--fs-xs)] text-[var(--muted)] tabular-nums">
+                  占已装模组 {share.percent}%
+                </span>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className="flex flex-wrap gap-1.5">
+          <span className={`${BADGE_BASE} text-[var(--muted)]`}>
+            {instance.source === "legacy" ? "旧版安装格式" : "标准安装格式"}
+          </span>
+          <span
+            className={`${BADGE_BASE} ${
+              instance.state === "clean" ? "text-[var(--dim)]" : "border-[rgba(217,182,110,0.5)] text-[var(--warning)]"
+            }`}
+          >
+            {instance.state === "clean"
+              ? "与安装内容一致"
+              : instance.state === "localChanged"
+                ? "本地条目已修改"
+                : "无法比对原始内容，请手动核对"}
+          </span>
+          {allDisabled ? <span className={`${BADGE_BASE} text-[var(--dim)]`}>已全部停用</span> : null}
+          {update ? (
+            <span className={`${BADGE_BASE} border-[rgba(190,164,125,0.5)] text-[var(--accent-strong)]`}>
+              有新版本可更新
+            </span>
+          ) : null}
+          {item.failed ? (
+            <span className={`${BADGE_BASE} border-[rgba(229,138,131,0.45)] text-[var(--danger)]`}>
+              项目信息加载失败
+            </span>
+          ) : null}
+        </div>
+
+        <details className="mt-1">
+          <summary className="cursor-pointer text-[length:var(--fs-xs)] text-[var(--dim)] select-none">
+            查看内部编号
+          </summary>
+          <p className="mt-1 flex flex-wrap gap-x-3.5 gap-y-1 break-words text-[length:var(--fs-xs)] text-[var(--dim)]">
+            <span>安装编号：{instance.instanceId}</span>
+            <span>已装版本编号：{instance.version}</span>
+            {item.project?.publishedVersionId ? <span>最新版本编号：{item.project.publishedVersionId}</span> : null}
+          </p>
+        </details>
+        {removed ? <p className="hint">项目已下架，无法获取更新。</p> : null}
+        {item.failed ? <p className="hint">网络失败不代表下架；本地已安装模组不受影响。</p> : null}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-start gap-2 [&>button]:min-h-10 [&>button]:flex-1 md:shrink-0 md:justify-end md:[&>button]:min-h-0 md:[&>button]:flex-none">
+        {item.failed ? (
+          <Button type="button" size="sm" variant="secondary" onClick={onRetry}>
+            重试项目信息
+          </Button>
+        ) : null}
+        <Button type="button" size="sm" variant="secondary" disabled={!item.project} onClick={() => onOpen(item)}>
+          项目详情
+        </Button>
+        {update ? (
+          <Button type="button" size="sm" disabled={mutating || !item.project} onClick={() => onUpdate(item)}>
+            更新
+          </Button>
+        ) : null}
+        {instance.location.worldbook ? (
+          <Button type="button" size="sm" variant="secondary" disabled={mutating} onClick={() => onMigrate(item)}>
+            迁移世界书位置
+          </Button>
+        ) : null}
+        <Button type="button" size="sm" variant="ghost" disabled={mutating} onClick={() => onUninstall(item)}>
+          卸载
+        </Button>
+      </div>
+    </li>
+  );
+}

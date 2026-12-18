@@ -80,6 +80,21 @@ export function entryIdentity(content: string): Identity | null {
     throw new Error("workshop_entry 身份字段不完整");
   return { projectId: value.project_id, key: value.entry_key, version: value.version_id };
 }
+export function stripEntryIdentity(content: string): string {
+  const withoutLegacy = content.replace(LEGACY_META_BLOCK, "");
+  let block: ReturnType<typeof documentFor> = null;
+  try {
+    block = documentFor(withoutLegacy, "workshop_entry");
+  } catch {
+    return withoutLegacy;
+  }
+  if (!block) return withoutLegacy;
+  const doc = block.doc;
+  if (isMap(doc.contents) && doc.contents.items.length === 1) {
+    return `${withoutLegacy.slice(0, block.start)}${withoutLegacy.slice(block.end)}`;
+  }
+  return withoutLegacy;
+}
 export function writeEntry(row: Row, id: Identity): Row {
   const result = structuredClone(row);
   result.content = setNamespace(String(result.content ?? "").replace(LEGACY_META_BLOCK, ""), "workshop_entry", {

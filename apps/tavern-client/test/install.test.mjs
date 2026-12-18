@@ -1573,3 +1573,84 @@ test("compatibility mode formats worldbook entries for v4.3 cards and blocks sta
     /不支持开局设定包/,
   );
 });
+
+test("scan computes per-instance and scope token estimates reusing domain rules", async () => {
+  const h = harness();
+  h.state.books.A.push(
+    {
+      uid: 100,
+      name: "基础世界观",
+      enabled: true,
+      strategy: { type: "constant", keys: [] },
+      content: "这是一段基础世界书的常驻设定文本。",
+    },
+    {
+      uid: 101,
+      name: "基础已关闭条目",
+      enabled: false,
+      strategy: { type: "selective", keys: ["秘境"] },
+      content: "关闭的基础条目内容。",
+    },
+  );
+  const worldbook = JSON.stringify({
+    entries: [
+      {
+        uid: 1,
+        comment: "常驻角色卡",
+        enabled: true,
+        constant: true,
+        content: "<% if (true) { %>常驻角色描述内容<% } %>",
+      },
+      {
+        uid: 2,
+        comment: "按需触发事件",
+        enabled: true,
+        constant: false,
+        key: ["酒馆"],
+        content: "按需触发的事件剧情描述。",
+      },
+      {
+        uid: 3,
+        comment: "默认关闭设定",
+        enabled: false,
+        constant: true,
+        content: "未开启的备用设定。",
+      },
+    ],
+  });
+  const regex = JSON.stringify([
+    { id: "r-enabled", scriptName: "启用正则", disabled: false, findRegex: "a", replaceString: "b" },
+    { id: "r-disabled", scriptName: "禁用正则", disabled: true, findRegex: "c", replaceString: "d" },
+  ]);
+  const preview = await h.manager.preview({
+    action: "install",
+    project: { id: "tok-proj", version: "1", title: "估算测试" },
+    files: { worldbook, regex },
+    targetWorldbook: "A",
+  });
+  const result = await h.manager.confirm(preview.previewId);
+  const inst = result.scan.instances.find((i) => i.projectId === "tok-proj");
+  assert.ok(inst?.tokenEstimate);
+  assert.equal(inst.tokenEstimate.constantCount, 1);
+  assert.equal(inst.tokenEstimate.conditionalCount, 1);
+  assert.equal(inst.tokenEstimate.disabledCount, 1);
+  assert.equal(inst.tokenEstimate.hasEjs, true);
+  assert.equal(inst.tokenEstimate.ejsEntryCount, 1);
+  assert.ok(inst.tokenEstimate.constantTokens > 0);
+  assert.ok(inst.tokenEstimate.conditionalTokens > 0);
+  assert.ok(inst.tokenEstimate.disabledTokens > 0);
+  assert.equal(inst.regexCount, 2);
+  assert.equal(inst.enabledRegexCount, 1);
+
+  const summary = result.scan.tokenSummary;
+  assert.ok(summary);
+  // Internal workshop_index row must not be counted in total or other.
+  assert.equal(summary.other.constantCount, 1);
+  assert.equal(summary.other.disabledCount, 1);
+  assert.equal(summary.installed.constantCount, 1);
+  assert.equal(summary.installed.conditionalCount, 1);
+  assert.equal(summary.installed.disabledCount, 1);
+  assert.equal(summary.total.constantTokens, summary.installed.constantTokens + summary.other.constantTokens);
+  assert.equal(summary.total.conditionalTokens, summary.installed.conditionalTokens + summary.other.conditionalTokens);
+  assert.equal(summary.total.disabledTokens, summary.installed.disabledTokens + summary.other.disabledTokens);
+});
