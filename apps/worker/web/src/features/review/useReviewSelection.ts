@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { AdminSubmissionDetail, AdminSubmissionListItem, SubmissionDiff } from "../../api";
-import { formatUserError, getSessionGeneration, subscribeSessionChange } from "../../api";
+import { formatUserError, subscribeSessionChange } from "../../api";
+import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { useReviewDetailCache } from "./useReviewDetailCache";
 
 type ReviewSelectionOptions = {
@@ -30,7 +31,7 @@ export function useReviewSelection({
   const selectedRef = useRef<string | null>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const taskScroll = useRef<HTMLDivElement | null>(null);
-  const requestId = useRef(0);
+  const selectGuard = useSessionRequestGuard();
   const retryDecision = useRef<{ kind: "approve" | "reject"; versionId: string; reason: string } | null>(null);
   const { cache, inflight, loadDetail, invalidateDetail, clearCache } = useReviewDetailCache();
 
@@ -65,12 +66,10 @@ export function useReviewSelection({
     };
   }, []);
   async function select(id: string): Promise<void> {
-    const sessionGeneration = getSessionGeneration();
     if (selectedRef.current === null)
       returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const request = ++requestId.current;
-    const isCurrent = () =>
-      requestId.current === request && selectedRef.current === id && sessionGeneration === getSessionGeneration();
+    const req = selectGuard.begin();
+    const isCurrent = () => req.isCurrent() && selectedRef.current === id;
     if (selectedRef.current !== id) {
       retryDecision.current = null;
       const pane = taskScroll.current?.closest(".review-detail-pane");

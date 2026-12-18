@@ -32,3 +32,20 @@ export interface BadgeProps extends HTMLAttributes<HTMLSpanElement>, VariantProp
 export function Badge({ className, tone, size, ...props }: BadgeProps) {
   return <span className={clsx(badgeVariants({ tone, size }), className)} {...props} />;
 }
+
+const PROJECT_TYPE_TONES: Record<string, string> = {
+  角色: "bg-[#312409] text-[#e1bb75]",
+  世界与事件: "bg-[#371d29] text-[#f2a7ca]",
+  系统核心: "bg-[#28223a] text-[#c6b4fa]",
+  玩法机制: "bg-[#10293a] text-[#87c9fb]",
+  美化与优化: "bg-[#072d25] text-[#77d6bd]",
+  开局设定: "bg-[#381e0f] text-[#f4b284]",
+};
+
+export function projectTypeBadgeClass(type: string, extra?: string): string {
+  return clsx(
+    "project-type-tag inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[5px] px-2 py-[2.5px] text-xs font-[560] leading-[1.45]",
+    PROJECT_TYPE_TONES[type] ?? "bg-white/[0.065] text-[#c6c3bb]",
+    extra,
+  );
+}

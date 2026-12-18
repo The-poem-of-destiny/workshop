@@ -28,7 +28,8 @@ type DialogMaxWidth =
   | "max-w-[560px]"
   | "max-w-[600px]"
   | "max-w-[660px]"
-  | "max-w-[980px]";
+  | "max-w-[980px]"
+  | "max-w-[1180px]";
 
 const DialogContent = forwardRef<
   ElementRef<typeof DialogPrimitive.Content>,
@@ -52,7 +53,7 @@ const DialogContent = forwardRef<
       <DialogPrimitive.Content
         ref={ref}
         className={clsx(
-          "dialog-surface fixed left-1/2 top-1/2 z-50 grid w-[calc(100vw-32px)]",
+          "dialog-surface fixed left-1/2 top-1/2 z-50 grid w-[calc(100vw_-_32px)]",
           !maxWidth && "max-w-[860px]",
           "-translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[12px] border border-border-strong bg-surface text-ink shadow-[0_24px_72px_rgba(0,0,0,.55)]",
           isMobileSheet &&

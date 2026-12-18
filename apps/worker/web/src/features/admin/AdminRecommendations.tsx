@@ -1,4 +1,19 @@
 import { useState } from "react";
+import { Alert } from "../../components/ui/alert";
+import { Button } from "../../components/ui/button";
+import { Card, CardHeading } from "../../components/ui/card";
+import { FieldHint, FieldLabel } from "../../components/ui/field";
+import { Input } from "../../components/ui/input";
+import {
+  ADMIN_CARD_CLASS,
+  ADMIN_INPUT_CLASS,
+  ADMIN_LIST_CLASS,
+  ADMIN_ROW_BTN_CLASS,
+  ADMIN_ROW_DANGER_BTN_CLASS,
+  ADMIN_SECTION_TITLE_CLASS,
+  ADMIN_SELECT_CLASS,
+  ADMIN_SUBHEADING_CLASS,
+} from "./adminStyles";
 import type { useAdminRecommendations } from "./useAdminRecommendations";
 
 export function AdminRecommendations({
@@ -47,63 +62,95 @@ export function AdminRecommendations({
   const [durationDays, setDurationDays] = useState<14 | 30>(30);
   if (recRefreshError) {
     return (
-      <section className="panel">
-        <p className="panel-error" role="alert">
+      <Card className={ADMIN_CARD_CLASS}>
+        <Alert tone="danger" role="alert">
           更改已生效，无需重复提交。{recRefreshError}
-        </p>
-        <button type="button" disabled={recBusy} onClick={() => void refreshRecommendations()}>
-          {recBusy ? "正在加载…" : "重新加载精选"}
-        </button>
-      </section>
+        </Alert>
+        <div>
+          <Button
+            type="button"
+            className="max-sm:min-h-11"
+            disabled={recBusy}
+            onClick={() => void refreshRecommendations()}
+          >
+            {recBusy ? "正在加载…" : "重新加载精选"}
+          </Button>
+        </div>
+      </Card>
     );
   }
   return (
-    <section className="panel">
-      <div className="panel-heading">
-        <h2>编辑精选</h2>
-        <span className="hint">{recommendations.length} 个</span>
-      </div>
-      <div className="recommendation-list">
+    <Card className={ADMIN_CARD_CLASS}>
+      <CardHeading>
+        <h2 className={ADMIN_SECTION_TITLE_CLASS}>编辑精选</h2>
+        <span className="text-compact text-dim">{recommendations.length} 个</span>
+      </CardHeading>
+      <div className="grid gap-2">
         {recommendations.length === 0 ? (
-          <p className="hint">暂无编辑精选。</p>
+          <FieldHint>暂无编辑精选。</FieldHint>
         ) : (
           recommendations.map((item) => (
-            <div className="recommendation-row" key={item.id}>
-              <div className="recommendation-main">
-                <strong>{item.project.title}</strong>
-                <small>{item.project.author.name}</small>
-                {item.comment ? <p>{item.comment}</p> : null}
+            <div
+              className="flex items-start justify-between gap-2.5 rounded-md border border-border bg-surface-muted p-2.5 max-sm:flex-col max-sm:items-stretch"
+              key={item.id}
+            >
+              <div className="min-w-0 flex-1">
+                <strong className="block truncate text-compact font-semibold text-ink">{item.project.title}</strong>
+                <small className="mt-0.5 block text-xs text-muted">{item.project.author.name}</small>
+                {item.comment ? (
+                  <p className="mb-0 mt-1.5 text-compact leading-normal text-muted [overflow-wrap:anywhere]">
+                    {item.comment}
+                  </p>
+                ) : null}
               </div>
-              <div className="recommendation-actions">
-                <button type="button" disabled={recBusy} onClick={() => editRecommendation(item)}>
+              <div className="flex flex-none flex-wrap gap-1.5 max-sm:justify-end">
+                <Button
+                  type="button"
+                  size="sm"
+                  className={ADMIN_ROW_BTN_CLASS}
+                  disabled={recBusy}
+                  onClick={() => editRecommendation(item)}
+                >
                   编辑
-                </button>
-                <button type="button" className="danger" disabled={recBusy} onClick={() => setRemoveTarget(item)}>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className={ADMIN_ROW_DANGER_BTN_CLASS}
+                  disabled={recBusy}
+                  onClick={() => setRemoveTarget(item)}
+                >
                   移除
-                </button>
+                </Button>
               </div>
             </div>
           ))
         )}
       </div>
-      <h3>{editingId ? "编辑精选" : "添加精选"}</h3>
+      <h3 className={ADMIN_SUBHEADING_CLASS}>{editingId ? "编辑精选" : "添加精选"}</h3>
       {editingId || selectedProject ? (
-        <p className="hint">
+        <FieldHint>
           已选项目：
-          <strong>
+          <strong className="text-ink">
             {editingId
               ? recommendations.find((item) => item.project.id === editingId)?.project.title
               : selectedProject?.title}
           </strong>
-          <button type="button" className="link-button" disabled={recBusy} onClick={clearRecommendationForm}>
+          <button
+            type="button"
+            className="ml-2 cursor-pointer border-0 bg-transparent p-0 font-inherit text-accent underline hover:text-accent-strong"
+            disabled={recBusy}
+            onClick={clearRecommendationForm}
+          >
             重新选择
           </button>
-        </p>
+        </FieldHint>
       ) : (
         <>
-          <label>
+          <FieldLabel className="gap-1.5 font-normal text-muted">
             搜索项目
-            <input
+            <Input
+              className={ADMIN_INPUT_CLASS}
               disabled={recBusy}
               value={recSearch}
               placeholder="输入项目标题或作者"
@@ -115,49 +162,61 @@ export function AdminRecommendations({
                 }
               }}
             />
-          </label>
-          <button type="button" disabled={recBusy || recSearching} onClick={() => void searchRecommendationProjects()}>
-            {recSearching ? "搜索中…" : "搜索项目"}
-          </button>
+          </FieldLabel>
+          <div>
+            <Button
+              type="button"
+              className="max-sm:min-h-11"
+              disabled={recBusy || recSearching}
+              onClick={() => void searchRecommendationProjects()}
+            >
+              {recSearching ? "搜索中…" : "搜索项目"}
+            </Button>
+          </div>
           {recResults.length > 0 ? (
-            <div className="project-list">
+            <div className={ADMIN_LIST_CLASS}>
               {recResults.map((project) => (
                 <button
                   type="button"
-                  className="project-row"
+                  className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2.5 rounded-md border border-transparent bg-surface-muted p-2.5 text-left font-inherit text-ink transition-colors hover:border-accent-border hover:bg-surface-raised max-sm:min-h-11"
                   disabled={recBusy}
                   key={project.id}
                   onClick={() => pickProject(project)}
                 >
-                  <span>
-                    <strong>{project.title}</strong>
-                    <small>
+                  <span className="min-w-0 flex-1">
+                    <strong className="block truncate text-compact font-semibold text-ink">{project.title}</strong>
+                    <small className="mt-0.5 block text-xs text-muted">
                       {project.author.name} · {project.visibility === "public" ? "公开" : "私有"}
                     </small>
                   </span>
-                  <span className="status">
+                  <span className="status shrink-0 whitespace-nowrap text-xs text-muted">
                     {recommendations.some((item) => item.project.id === project.id) ? "已精选" : "未精选"}
                   </span>
                 </button>
               ))}
             </div>
           ) : recSearched && !recSearching && !recSearchError ? (
-            <p className="hint">没有匹配的项目。</p>
+            <FieldHint>没有匹配的项目。</FieldHint>
           ) : null}
-          {recSearching ? <p role="status">正在搜索项目…</p> : null}
-          {recSearchError ? (
-            <p className="panel-error" role="alert">
-              {recSearchError}
+          {recSearching ? (
+            <p role="status" className="m-0 text-compact text-muted">
+              正在搜索项目…
             </p>
+          ) : null}
+          {recSearchError ? (
+            <Alert tone="danger" role="alert">
+              {recSearchError}
+            </Alert>
           ) : null}
         </>
       )}
       {editingId || selectedProject ? (
-        <div className="form-grid">
+        <div className="grid grid-cols-2 gap-2.5 max-sm:grid-cols-1">
           {!editingId ? (
-            <label>
+            <FieldLabel className="gap-1.5 font-normal text-muted">
               有效期
               <select
+                className={ADMIN_SELECT_CLASS}
                 value={durationDays}
                 disabled={recBusy}
                 onChange={(event) => setDurationDays(Number(event.target.value) === 14 ? 14 : 30)}
@@ -165,29 +224,35 @@ export function AdminRecommendations({
                 <option value={14}>14 天</option>
                 <option value={30}>30 天</option>
               </select>
-            </label>
+            </FieldLabel>
           ) : null}
-          <label>
+          <FieldLabel className="gap-1.5 font-normal text-muted">
             评语（必填）
-            <input disabled={recBusy} value={comment} onChange={(event) => setComment(event.target.value)} />
-          </label>
+            <Input
+              className={ADMIN_INPUT_CLASS}
+              disabled={recBusy}
+              value={comment}
+              onChange={(event) => setComment(event.target.value)}
+            />
+          </FieldLabel>
         </div>
       ) : null}
       {editingId || selectedProject ? (
-        <div className="button-row">
-          <button
+        <div className="flex flex-wrap gap-2">
+          <Button
             type="button"
-            className="primary"
+            variant="default"
+            className="max-sm:min-h-11"
             disabled={recBusy || !comment.trim()}
             onClick={() => void saveRecommendation(durationDays)}
           >
             {recBusy ? "保存中…" : "保存精选"}
-          </button>
-          <button type="button" disabled={recBusy} onClick={clearRecommendationForm}>
+          </Button>
+          <Button type="button" className="max-sm:min-h-11" disabled={recBusy} onClick={clearRecommendationForm}>
             取消
-          </button>
+          </Button>
         </div>
       ) : null}
-    </section>
+    </Card>
   );
 }

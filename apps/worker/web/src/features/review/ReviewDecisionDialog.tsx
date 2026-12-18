@@ -1,6 +1,5 @@
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { keyedItems } from "../../lib/keyedItems";
-
 import { bookLabel, gateLabels } from "./check-report";
 import type { useReviewDecision } from "./useReviewDecision";
 import type { useReviewQueue } from "./useReviewQueue";
@@ -58,25 +57,31 @@ export function ReviewDecisionDialog({
       }}
     >
       {detail ? (
-        <p className="review-decision-target">
+        <p className="m-0 text-compact text-muted [overflow-wrap:anywhere]">
           《{detail.version.title}》 · 第 {detail.version.versionNo} 版 · {detail.project.author.name}
           <br />
           提交编号：{detail.submission.id}
         </p>
       ) : null}
       {decision === "approve" && manualApproval ? (
-        <div className="review-manual-gate">
-          <strong>人工批准依据</strong>
-          <p>本地预检：{clientGate ? (gateLabels[clientGate] ?? clientGate) : "未记录"}</p>
-          <p>服务端门禁：{routeGate ? (gateLabels[routeGate] ?? routeGate) : "未取得结果"}</p>
-          {checkFailed ? <p>最近一次服务端检查失败。</p> : null}
+        <div className="mb-3 rounded-md border border-danger-border bg-danger-soft px-3 py-2.5">
+          <strong className="text-compact text-danger">人工批准依据</strong>
+          <p className="mb-0 mt-1 text-compact leading-normal text-muted">
+            本地预检：{clientGate ? (gateLabels[clientGate] ?? clientGate) : "未记录"}
+          </p>
+          <p className="mb-0 mt-1 text-compact leading-normal text-muted">
+            服务端门禁：{routeGate ? (gateLabels[routeGate] ?? routeGate) : "未取得结果"}
+          </p>
+          {checkFailed ? (
+            <p className="mb-0 mt-1 text-compact leading-normal text-muted">最近一次服务端检查失败。</p>
+          ) : null}
           {blockingFindings.length > 0 ? (
-            <ul>
+            <ul className="mb-0 mt-2 grid list-none gap-1.5 p-0">
               {keyedItems(blockingFindings).map(({ item: finding, key }) => (
-                <li key={key}>
-                  <code>{finding.ruleId}</code>
+                <li key={key} className="flex flex-wrap items-baseline gap-2 text-compact">
+                  <code className="rounded-[3px] bg-surface-hover px-1 text-xs">{finding.ruleId}</code>
                   <span>{finding.title || "阻断项"}</span>
-                  <small>
+                  <small className="text-xs text-dim">
                     {bookLabel(finding.book) || "未标记文件"}
                     {finding.line === null ? "" : `:${finding.line}`}
                   </small>
@@ -86,7 +91,7 @@ export function ReviewDecisionDialog({
           ) : null}
         </div>
       ) : null}
-      <label className="review-reason">
+      <label className="review-reason mt-4 grid gap-2 text-compact font-semibold text-muted">
         <span>
           {decision === "reject"
             ? "拒绝理由（必填）"
@@ -95,6 +100,7 @@ export function ReviewDecisionDialog({
               : "审核说明（可选）"}
         </span>
         <textarea
+          className="min-h-22 w-full min-w-0 resize-y rounded-md border border-border-strong bg-surface-muted px-2.5 py-2 text-sm font-normal leading-normal text-ink placeholder:text-dim focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent/20"
           value={reason}
           onChange={(event) => setReason(event.target.value)}
           placeholder={
@@ -107,7 +113,7 @@ export function ReviewDecisionDialog({
           maxLength={4000}
           rows={4}
         />
-        <small>{trimmedReason.length}/4000</small>
+        <small className="text-right text-xs font-normal text-dim">{trimmedReason.length}/4000</small>
       </label>
     </ConfirmDialog>
   );

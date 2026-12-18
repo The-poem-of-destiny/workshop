@@ -161,7 +161,7 @@ export function LocalRecheckPanel({
   return (
     <section
       aria-label="本地浏览器完整复核"
-      className="flex flex-col gap-3 rounded-[10px] border border-border-strong bg-surface-raised p-4"
+      className="flex flex-col gap-3 rounded-lg border border-border-strong bg-surface-raised p-4"
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1 space-y-1">
@@ -259,7 +259,7 @@ export function LocalRecheckPanel({
                             ? "bg-[rgba(224,120,120,0.16)] text-danger"
                             : finding.severity === "warn"
                               ? "bg-[rgba(214,168,90,0.16)] text-warning"
-                              : "bg-white/[0.06] text-muted",
+                              : "bg-surface-hover text-muted",
                         )}
                       >
                         {severityLabels[finding.severity]}

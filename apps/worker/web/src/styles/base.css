@@ -191,10 +191,3 @@
   background: rgba(190, 164, 125, 0.12);
   color: var(--accent-strong);
 }
-
-.admin-project-types {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-}

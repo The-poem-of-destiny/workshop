@@ -123,24 +123,6 @@
   line-height: 1.5;
   resize: vertical;
 }
-.review-detail dl {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-.review-detail dt {
-  color: var(--dim);
-  font-size: var(--fs-xs);
-}
-.review-detail dd {
-  margin: 3px 0 0;
-  font-size: var(--fs-compact);
-}
-.review-detail dl > div {
-  padding: 8px;
-  border-radius: 4px;
-  background: #151619;
-}
 .button-row {
   display: flex;
   flex-wrap: wrap;

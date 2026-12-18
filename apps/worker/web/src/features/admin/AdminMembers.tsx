@@ -1,3 +1,16 @@
+import { Alert } from "../../components/ui/alert";
+import { Button } from "../../components/ui/button";
+import { Card, CardHeading } from "../../components/ui/card";
+import { FieldHint, FieldLabel } from "../../components/ui/field";
+import {
+  ADMIN_CARD_CLASS,
+  ADMIN_LIST_CLASS,
+  ADMIN_ROW_BTN_CLASS,
+  ADMIN_ROW_CLASS,
+  ADMIN_ROW_DANGER_BTN_CLASS,
+  ADMIN_SECTION_TITLE_CLASS,
+  ADMIN_SELECT_CLASS,
+} from "./adminStyles";
 import type { useAdminMembers } from "./useAdminMembers";
 
 type Role = "member" | "reviewer" | "owner";
@@ -36,28 +49,32 @@ export function AdminMembers({
   loadMoreMembers: ReturnType<typeof useAdminMembers>["loadMoreMembers"];
 }) {
   return (
-    <section className="panel">
-      <div className="panel-heading">
-        <h2>成员</h2>
-        <span className="hint">{visibleMembers.length} 人</span>
-      </div>
-      <label>
+    <Card className={ADMIN_CARD_CLASS}>
+      <CardHeading>
+        <h2 className={ADMIN_SECTION_TITLE_CLASS}>成员</h2>
+        <span className="text-compact text-dim">{visibleMembers.length} 人</span>
+      </CardHeading>
+      <FieldLabel className="gap-1.5 font-normal text-muted">
         角色筛选
-        <select value={memberRoleFilter} onChange={(event) => setMemberRoleFilter(event.target.value as "all" | Role)}>
+        <select
+          className={ADMIN_SELECT_CLASS}
+          value={memberRoleFilter}
+          onChange={(event) => setMemberRoleFilter(event.target.value as "all" | Role)}
+        >
           <option value="all">全部角色</option>
           <option value="member">成员</option>
           <option value="reviewer">审核员</option>
           <option value="owner">站长</option>
         </select>
-      </label>
+      </FieldLabel>
       {memberError ? (
-        <p className="panel-error" role="alert">
+        <Alert tone="danger" role="alert">
           {memberError}
-        </p>
+        </Alert>
       ) : null}
-      <div className="project-list">
+      <div className={ADMIN_LIST_CLASS}>
         {visibleMembers.length === 0 ? (
-          <p className="hint">没有符合筛选条件的成员。</p>
+          <FieldHint>没有符合筛选条件的成员。</FieldHint>
         ) : (
           visibleMembers.map((member) => {
             const isBanned = Boolean(member.bannedAt);
@@ -66,20 +83,21 @@ export function AdminMembers({
               member.role !== "owner" &&
               (currentUserRole === "owner" || member.role === "member");
             return (
-              <div className="member-row admin-member-row" key={member.id}>
-                <span>
-                  <strong>
+              <div className={ADMIN_ROW_CLASS} key={member.id}>
+                <span className="min-w-0 max-sm:max-w-full max-sm:overflow-hidden">
+                  <strong className="block truncate text-compact font-semibold text-ink max-sm:whitespace-normal max-sm:break-words">
                     {member.globalName || member.username}
-                    {isBanned ? <span className="status"> · 已封禁</span> : null}
+                    {isBanned ? <span className="status text-xs text-danger"> · 已封禁</span> : null}
                   </strong>
-                  <small>
+                  <small className="mt-0.5 block text-xs text-muted">
                     {ROLE_LABELS[member.role as Role] ?? member.role} · {member.id}
                     {isBanned && member.banReason ? ` · 封禁原因：${member.banReason}` : ""}
                   </small>
                 </span>
-                <div className="admin-member-actions">
+                <div className="flex flex-none flex-nowrap items-center gap-2 max-sm:w-full max-sm:justify-between">
                   {canManageRoles ? (
                     <select
+                      className={`${ADMIN_SELECT_CLASS} w-auto min-w-25 max-sm:min-w-0 max-sm:flex-1`}
                       value={member.role}
                       onChange={(event) => requestRoleChange(member, event.target.value as Role)}
                     >
@@ -88,18 +106,30 @@ export function AdminMembers({
                       <option value="owner">站长</option>
                     </select>
                   ) : (
-                    <span className="status">{ROLE_LABELS[member.role as Role] ?? member.role}</span>
+                    <span className="status shrink-0 whitespace-nowrap text-xs text-muted">
+                      {ROLE_LABELS[member.role as Role] ?? member.role}
+                    </span>
                   )}
-                  <span className="admin-member-ban-slot">
+                  <span className="inline-flex min-w-14 justify-end empty:max-sm:hidden">
                     {canToggleBan ? (
                       isBanned ? (
-                        <button type="button" onClick={() => requestBanChange(member, false)}>
+                        <Button
+                          type="button"
+                          size="sm"
+                          className={ADMIN_ROW_BTN_CLASS}
+                          onClick={() => requestBanChange(member, false)}
+                        >
                           解封
-                        </button>
+                        </Button>
                       ) : (
-                        <button type="button" className="link-danger" onClick={() => requestBanChange(member, true)}>
+                        <Button
+                          type="button"
+                          size="sm"
+                          className={ADMIN_ROW_DANGER_BTN_CLASS}
+                          onClick={() => requestBanChange(member, true)}
+                        >
                           封禁
-                        </button>
+                        </Button>
                       )
                     ) : null}
                   </span>
@@ -110,10 +140,15 @@ export function AdminMembers({
         )}
       </div>
       {memberCursor ? (
-        <button type="button" className="load-more" disabled={memberLoadingMore} onClick={() => void loadMoreMembers()}>
+        <Button
+          type="button"
+          className="w-full max-sm:min-h-11"
+          disabled={memberLoadingMore}
+          onClick={() => void loadMoreMembers()}
+        >
           {memberLoadingMore ? "加载中…" : "加载更多成员"}
-        </button>
+        </Button>
       ) : null}
-    </section>
+    </Card>
   );
 }

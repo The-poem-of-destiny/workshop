@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { getSessionGeneration } from "../api";
 
 export interface RequestGuardToken {
@@ -30,5 +30,5 @@ export function useSessionRequestGuard() {
     generationRef.current += 1;
   }, []);
 
-  return { begin, invalidate };
+  return useMemo(() => ({ begin, invalidate }), [begin, invalidate]);
 }

@@ -1,6 +1,8 @@
+import { clsx } from "clsx";
 import { useState } from "react";
 import type { SubmissionDiff } from "../../api";
 import { computeLineDiff, type DiffLine } from "./line-diff";
+import { REVIEW_MUTED_CLASS, REVIEW_SUMMARY_FOCUS } from "./reviewStyles";
 
 const DIFF_FIELD_LABELS: Record<string, string> = {
   title: "标题",
@@ -68,6 +70,20 @@ const KIND_LABELS: Record<"worldbook" | "regex" | "start", string> = {
   start: "开局设定",
 };
 
+const CHANGE_SYMBOL_CLASS: Record<"added" | "modified" | "deleted", string> = {
+  added: "text-[#a8d7ad]",
+  modified: "text-warning",
+  deleted: "text-danger",
+};
+
+const PRE_BASE_CLASS =
+  "m-0 min-w-0 rounded-md bg-white/5 px-3 py-2.5 text-compact leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]";
+const ENTRY_CARD_CLASS = "min-w-0 overflow-hidden rounded-md border border-border bg-surface-muted";
+const ENTRY_SUMMARY_CLASS = clsx(
+  REVIEW_SUMMARY_FOCUS,
+  "flex list-none items-baseline gap-2 px-3 py-2.5 text-compact leading-snug text-ink hover:bg-white/5 [&::-webkit-details-marker]:hidden",
+);
+
 export function formatDiffFieldLabel(field: string): string {
   return DIFF_FIELD_LABELS[field] ?? field;
 }
@@ -120,26 +136,50 @@ function hunkKey(hunk: ReturnType<typeof computeLineDiff>["hunks"][number]): str
 function LineDiffBlock({ result }: { result: ReturnType<typeof computeLineDiff> }) {
   const { hunks, omittedAfter } = result;
   if (hunks.length === 0) {
-    return <p className="review-muted">内容无文本行差异。</p>;
+    return <p className={REVIEW_MUTED_CLASS}>内容无文本行差异。</p>;
   }
   return (
-    <section className="review-line-diff" aria-label="逐行变更对比">
+    <section
+      className="overflow-hidden rounded-md border border-border bg-bg font-mono text-xs leading-relaxed"
+      aria-label="逐行变更对比"
+    >
       {hunks.map((hunk) => (
         <div key={hunkKey(hunk)}>
           {hunk.omittedBefore > 0 ? (
-            <div className="review-line-diff-omitted">… 省略 {hunk.omittedBefore} 行未变更内容 …</div>
+            <div className="border-y border-dashed border-border bg-white/5 px-2.5 py-1 text-center text-xs text-dim">
+              … 省略 {hunk.omittedBefore} 行未变更内容 …
+            </div>
           ) : null}
           {hunk.lines.map((line, lineIndex) => (
-            <div className={`review-line-diff-row is-${line.kind}`} key={diffLineKey(line, lineIndex)}>
-              <span className="review-line-diff-gutter" aria-hidden="true">
+            <div
+              className={clsx(
+                "grid grid-cols-[24px_minmax(0,1fr)] py-px pr-2.5",
+                line.kind === "added" && "bg-emerald-500/15 text-[#cbeed1]",
+                line.kind === "removed" && "bg-danger/15 text-[#f6c9c5]",
+                line.kind === "context" && "text-muted",
+              )}
+              key={diffLineKey(line, lineIndex)}
+            >
+              <span
+                className={clsx(
+                  "select-none text-center font-bold",
+                  line.kind === "added" && "text-[#8ce09b]",
+                  line.kind === "removed" && "text-danger",
+                )}
+                aria-hidden="true"
+              >
                 {line.kind === "added" ? "+" : line.kind === "removed" ? "-" : " "}
               </span>
-              <code>{line.text || " "}</code>
+              <code className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{line.text || " "}</code>
             </div>
           ))}
         </div>
       ))}
-      {omittedAfter > 0 ? <div className="review-line-diff-omitted">… 省略 {omittedAfter} 行未变更内容 …</div> : null}
+      {omittedAfter > 0 ? (
+        <div className="border-y border-dashed border-border bg-white/5 px-2.5 py-1 text-center text-xs text-dim">
+          … 省略 {omittedAfter} 行未变更内容 …
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -149,24 +189,32 @@ function ChangedFieldRow({ field, oldValue, newValue }: { field: string; oldValu
   const lineDiff = useLineDiff ? computeLineDiff(formatFieldText(oldValue), formatFieldText(newValue)) : null;
 
   return (
-    <div className="review-comparison-field is-changed">
-      <div className="review-comparison-field-head">
-        <h5>{formatDiffFieldLabel(field)}</h5>
+    <div>
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <h5 className="m-0 text-compact text-ink [overflow-wrap:anywhere]">{formatDiffFieldLabel(field)}</h5>
         {lineDiff ? (
-          <span className="review-line-diff-stats">
-            {lineDiff.addedCount > 0 ? <span className="review-change-added">+{lineDiff.addedCount}</span> : null}
-            {lineDiff.removedCount > 0 ? <span className="review-change-deleted">-{lineDiff.removedCount}</span> : null}
+          <span className="inline-flex gap-2 font-mono text-xs font-bold">
+            {lineDiff.addedCount > 0 ? <span className="text-[#a8d7ad]">+{lineDiff.addedCount}</span> : null}
+            {lineDiff.removedCount > 0 ? <span className="text-danger">-{lineDiff.removedCount}</span> : null}
           </span>
         ) : (
-          <span className="review-field-changed-badge">已变更</span>
+          <span className="text-xs font-semibold text-warning">已变更</span>
         )}
       </div>
       {lineDiff ? (
         <LineDiffBlock result={lineDiff} />
       ) : (
-        <div className="review-comparison-values">
-          <pre className="review-before">{formatDisplayValue(oldValue)}</pre>
-          <pre className="review-after">{formatDisplayValue(newValue)}</pre>
+        <div className="grid grid-cols-2 gap-2.5 max-md:grid-cols-1">
+          <pre
+            className={`${PRE_BASE_CLASS} border-l-[3px] border-l-danger max-md:before:mb-1.5 max-md:before:block max-md:before:text-muted max-md:before:content-['之前（公开基线）']`}
+          >
+            {formatDisplayValue(oldValue)}
+          </pre>
+          <pre
+            className={`${PRE_BASE_CLASS} border-l-[3px] border-l-[#a8d7ad] max-md:before:mb-1.5 max-md:before:block max-md:before:text-muted max-md:before:content-['之后（本次提交）']`}
+          >
+            {formatDisplayValue(newValue)}
+          </pre>
         </div>
       )}
     </div>
@@ -190,20 +238,20 @@ export function ValueComparison({
   }
 
   return (
-    <div className="review-value-comparison">
+    <div className="grid gap-3">
       {changedFields.length > 0 ? (
         changedFields.map((field) => (
           <ChangedFieldRow key={field} field={field} oldValue={before?.[field]} newValue={after?.[field]} />
         ))
       ) : (
-        <p className="review-muted">所有字段均与公开基线一致。</p>
+        <p className={REVIEW_MUTED_CLASS}>所有字段均与公开基线一致。</p>
       )}
 
       {unchangedFields.length > 0 ? (
-        <div className="review-unchanged-wrap">
+        <div className="grid gap-2">
           <button
             type="button"
-            className="review-unchanged-toggle"
+            className="justify-self-start rounded-md border border-border-strong bg-transparent px-2.5 py-1 text-xs font-semibold text-muted transition-colors hover:border-accent hover:text-ink"
             aria-expanded={showUnchanged}
             onClick={() => setShowUnchanged((prev) => !prev)}
           >
@@ -212,14 +260,18 @@ export function ValueComparison({
               : `显示未变更字段 (${unchangedFields.length})`}
           </button>
           {showUnchanged ? (
-            <div className="review-unchanged-list">
+            <div className="grid gap-2 pt-1">
               {unchangedFields.map((field) => (
-                <div className="review-comparison-field is-unchanged" key={field}>
-                  <div className="review-comparison-field-head">
-                    <h5>{formatDiffFieldLabel(field)}</h5>
-                    <span className="review-muted">未变</span>
+                <div key={field}>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <h5 className="m-0 text-compact text-ink [overflow-wrap:anywhere]">
+                      {formatDiffFieldLabel(field)}
+                    </h5>
+                    <span className="text-compact text-muted">未变</span>
                   </div>
-                  <pre className="review-unchanged-value">{formatDisplayValue(after?.[field])}</pre>
+                  <pre className="m-0 rounded-md bg-white/5 px-2.5 py-2 text-xs leading-normal text-muted whitespace-pre-wrap [overflow-wrap:anywhere]">
+                    {formatDisplayValue(after?.[field])}
+                  </pre>
                 </div>
               ))}
             </div>
@@ -247,7 +299,7 @@ function KindDiffBlock({ kind, group }: { kind: "worldbook" | "regex" | "start";
   ];
 
   return (
-    <div className="grid gap-2 border-t border-[var(--review-line)] pt-3">
+    <div className="grid gap-2 border-t border-border pt-3">
       <div className="flex flex-wrap items-center justify-between gap-x-3.5 gap-y-2">
         <h4 className="m-0 text-sm text-ink">{KIND_LABELS[kind]}</h4>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-semibold tabular-nums">
@@ -276,20 +328,20 @@ function KindDiffBlock({ kind, group }: { kind: "worldbook" | "regex" | "start";
       {changes.length > 0 ? (
         <div className="grid gap-2">
           {changes.map(({ entry, change, changedFields }) => (
-            <details className="review-diff-entry-card" key={`${change}-${entry.entryKey}`} open={changes.length <= 2}>
-              <summary className="review-diff-entry-summary">
-                <span className={`review-change review-change-${change}`}>
+            <details className={ENTRY_CARD_CLASS} key={`${change}-${entry.entryKey}`} open={changes.length <= 2}>
+              <summary className={ENTRY_SUMMARY_CLASS}>
+                <span className={clsx("w-3.5 flex-none text-center font-mono font-bold", CHANGE_SYMBOL_CLASS[change])}>
                   {change === "added" ? "+" : change === "modified" ? "~" : "-"}
                 </span>
-                <span className="review-diff-entry-title">
+                <span className="min-w-0 [overflow-wrap:anywhere]">
                   <strong>{entry.name}</strong>
-                  <small className="review-diff-entry-meta">
+                  <small className="text-xs font-normal text-muted">
                     （{entry.entryKey}）
                     {changedFields?.length ? ` · 变更字段：${changedFields.map(formatDiffFieldLabel).join("、")}` : ""}
                   </small>
                 </span>
               </summary>
-              <div className="review-diff-entry-body">
+              <div className="border-t border-border px-3 pb-3 pt-2.5">
                 <ValueComparison before={entry.before} after={entry.after} />
               </div>
             </details>
@@ -300,15 +352,17 @@ function KindDiffBlock({ kind, group }: { kind: "worldbook" | "regex" | "start";
       ) : null}
 
       {group.entries.length > 0 ? (
-        <details className="review-full-content-drawer">
-          <summary>查看本次完整内容（{group.entries.length} 条）</summary>
-          <div className="review-full-content-list">
+        <details className="min-w-0 rounded-md border border-dashed border-border px-2.5">
+          <summary className={`${REVIEW_SUMMARY_FOCUS} py-2 text-xs font-semibold text-muted`}>
+            查看本次完整内容（{group.entries.length} 条）
+          </summary>
+          <div className="grid gap-1.5 pb-2.5">
             {group.entries.map((entry) => (
-              <details key={entry.entryKey}>
-                <summary>
+              <details key={entry.entryKey} className="min-w-0">
+                <summary className={`${REVIEW_SUMMARY_FOCUS} py-1 text-xs text-ink`}>
                   {entry.name} · {entry.entryKey}
                 </summary>
-                <pre className="review-full-entry">{JSON.stringify(entry.value, null, 2)}</pre>
+                <pre className={PRE_BASE_CLASS}>{JSON.stringify(entry.value, null, 2)}</pre>
               </details>
             ))}
           </div>
@@ -322,20 +376,22 @@ export function ContentComparison({ diff }: { diff: SubmissionDiff }) {
   const metadataChanged = countChangedFields(diff.metadata.before, diff.metadata.after);
 
   return (
-    <div className="review-content-comparison">
-      <details className="review-diff-entry-card" open={metadataChanged > 0}>
-        <summary className="review-diff-entry-summary">
-          <span className={`review-change ${metadataChanged > 0 ? "review-change-modified" : ""}`}>
+    <div className="mt-4 grid gap-3.5">
+      <details className={ENTRY_CARD_CLASS} open={metadataChanged > 0}>
+        <summary className={ENTRY_SUMMARY_CLASS}>
+          <span
+            className={clsx("w-3.5 flex-none text-center font-mono font-bold", metadataChanged > 0 && "text-warning")}
+          >
             {metadataChanged > 0 ? "~" : "·"}
           </span>
-          <span className="review-diff-entry-title">
+          <span className="min-w-0 [overflow-wrap:anywhere]">
             <strong>基本资料</strong>
-            <small className="review-diff-entry-meta">
+            <small className="text-xs font-normal text-muted">
               {metadataChanged > 0 ? ` · ${metadataChanged} 项变更` : " · 未变更"}
             </small>
           </span>
         </summary>
-        <div className="review-diff-entry-body">
+        <div className="border-t border-border px-3 pb-3 pt-2.5">
           <ValueComparison before={diff.metadata.before} after={diff.metadata.after} />
         </div>
       </details>
