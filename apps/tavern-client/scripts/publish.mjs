@@ -22,9 +22,10 @@ import {
   changeChannelRelease,
   channelSourceSql,
   channelSwitchSql,
+  checkChannelAliases,
   digest,
+  inspectChannelRelease,
   isBuild,
-  releaseMarker,
 } from "./client-release.mjs";
 
 const root = resolve(import.meta.dirname, "..", "..", "..");
@@ -39,6 +40,7 @@ const env = value("env") ?? "staging";
 const channel = value("channel") ?? "staging";
 const dryRun = args.includes("--dry-run");
 const rollback = args.includes("--rollback");
+const verifyOnly = args.includes("--verify-only");
 const expectedRevision = value("expected-revision");
 
 if (!["staging", "production"].includes(env)) throw new Error("--env must be staging or production");
@@ -47,12 +49,14 @@ if (!["stable", "staging", "compatibility"].includes(channel))
 if (env === "production" && !args.includes("--allow-production"))
   throw new Error("production publish requires --allow-production");
 
-if (dryRun && rollback) throw new Error("Rollback requires a live channel; dry-run cannot inspect it");
+if ((dryRun && rollback) || (verifyOnly && (dryRun || rollback))) {
+  throw new Error("--verify-only, --dry-run, and --rollback must be used separately");
+}
 if (rollback && !/^[a-f0-9]{64}$/.test(expectedRevision ?? "")) {
   throw new Error("--rollback requires --expected-revision set to the currently selected client revision");
 }
-const body = rollback ? null : readFileSync(dist);
-const manifest = rollback ? null : JSON.parse(readFileSync(manifestPath, "utf8"));
+const body = rollback || verifyOnly ? null : readFileSync(dist);
+const manifest = rollback || verifyOnly ? null : JSON.parse(readFileSync(manifestPath, "utf8"));
 if (manifest && (!isBuild(manifest) || digest(body) !== manifest.revision)) {
   throw new Error("Built client manifest does not match dist/index.js");
 }
@@ -129,10 +133,9 @@ function signedRequest({ accessKeyId, secretAccessKey }, method, key, bytes) {
   });
 }
 
-const credentials = await s3Credentials();
 if (dryRun) {
   console.log(
-    `[dry-run] Verify both canonical aliases and stage ${bucket}/${artifactKey(manifest.revision)} before the conditional D1 switch`,
+    `[dry-run] Verify bare and query aliases at both hosts and stage ${bucket}/${artifactKey(manifest.revision)} before the conditional D1 switch`,
   );
   process.exit(0);
 }
@@ -148,31 +151,12 @@ const origins = [vars?.PUBLIC_ORIGIN, vars?.PUBLIC_ASSETS_BASE_URL].map((raw) =>
 });
 if (new Set(origins).size !== 2) throw new Error("Both distinct Workshop and assets alias origins are required");
 
-async function checkAliases() {
-  const bytes = await Promise.all(
-    origins.map(async (origin) => {
-      const response = await fetch(`${origin}${channelPath}`, {
-        cache: "no-store",
-        redirect: "error",
-        signal: AbortSignal.timeout(15000),
-      });
-      if (
-        response.headers.get("x-workshop-client-release") !== releaseMarker ||
-        response.headers.get("x-workshop-client-authority") !== origins[0] ||
-        response.headers.get("cache-control") !== "no-store" ||
-        (!response.ok && response.status !== 404)
-      ) {
-        throw new Error(`Client alias on ${origin} is not on the D1 pointer Worker; stop before changing the channel`);
-      }
-      return response.ok ? Buffer.from(await response.arrayBuffer()) : null;
-    }),
-  );
-  const [worker, assets] = bytes;
-  if (worker === null ? assets !== null : assets === null || !worker.equals(assets)) {
-    throw new Error("Workshop and assets client aliases do not serve the same build");
-  }
-  return worker;
-}
+const checkAliases = () =>
+  checkChannelAliases({
+    origins,
+    path: channelPath,
+    fetchAlias: (url) => fetch(url, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000) }),
+  });
 
 async function ensureArtifact(revision, bytes) {
   const key = artifactKey(revision);
@@ -199,12 +183,20 @@ function query(sql) {
   return result;
 }
 
+const readCurrent = () => query(channelSourceSql(channel)).results[0]?.entry ?? null;
+if (verifyOnly) {
+  const { active } = await inspectChannelRelease({ readCurrent, checkAliases });
+  console.log(JSON.stringify({ ok: true, env, channel, revision: active?.revision ?? null, verifyOnly }));
+  process.exit(0);
+}
+const credentials = await s3Credentials();
+
 const published = await changeChannelRelease({
   build: manifest,
   bytes: body,
   rollback,
   expectedRevision,
-  readCurrent: () => query(channelSourceSql(channel)).results[0]?.entry ?? null,
+  readCurrent,
   checkAliases,
   ensureArtifact,
   compareAndSwap: (before, next) => query(channelSwitchSql(channel, before, next)).meta?.changes === 1,

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { artifactFormat, changeChannelRelease, digest } from "../scripts/client-release.mjs";
+import {
+  artifactFormat,
+  changeChannelRelease,
+  checkChannelAliases,
+  digest,
+  releaseMarker,
+} from "../scripts/client-release.mjs";
 
 const old = Buffer.from("old release");
 const next = Buffer.from("next release");
@@ -66,4 +72,61 @@ test("publishing retains original bytes and rollback selects them without rebuil
   assert.equal(deploy.selected().buildTokenHash, legacy.buildTokenHash);
   await assert.rejects(deploy.run(true), /does not match the rollback request/);
   assert.deepEqual(deploy.served(), old);
+});
+
+test("a legacy query alias bypassing the Worker blocks publication before storage changes", async () => {
+  const origins = ["https://workshop.example", "https://assets.example"];
+  const seen = new Set();
+  const checkAliases = () =>
+    checkChannelAliases({
+      origins,
+      path: "/client/stable/index.js",
+      fetchAlias: async (url) => {
+        const { origin, search } = new URL(url);
+        seen.add(origin + search);
+        const bypass = origin === origins[1] && search !== "";
+        return new Response(old, {
+          headers: bypass
+            ? { "cache-control": "public, max-age=300" }
+            : {
+                "cache-control": "no-store",
+                "x-workshop-client-release": releaseMarker,
+                "x-workshop-client-authority": origins[0],
+              },
+        });
+      },
+    });
+  await assert.rejects(
+    changeChannelRelease({
+      build,
+      bytes: next,
+      readCurrent: () => JSON.stringify(legacy),
+      checkAliases,
+      ensureArtifact: () => assert.fail("routing failure must not stage any object"),
+      compareAndSwap: () => assert.fail("routing failure must not switch D1"),
+    }),
+    /assets\.example\/client\/stable\/index\.js\?v=/,
+  );
+  assert.deepEqual(seen, new Set(origins.flatMap((origin) => [origin, origin + "?v=workshop-release-probe"])));
+});
+
+test("query aliases must serve the same bytes even when both hosts report the pointer Worker", async () => {
+  const origins = ["https://workshop.example", "https://assets.example"];
+  const response = (bytes) =>
+    new Response(bytes, {
+      headers: {
+        "cache-control": "no-store",
+        "x-workshop-client-release": releaseMarker,
+        "x-workshop-client-authority": origins[0],
+      },
+    });
+  const base = { origins, path: "/client/stable/index.js" };
+  await assert.rejects(
+    checkChannelAliases({
+      ...base,
+      fetchAlias: async (url) => response(new URL(url).search && url.startsWith(origins[1]) ? old : next),
+    }),
+    /do not serve the same build/,
+  );
+  assert.deepEqual(await checkChannelAliases({ ...base, fetchAlias: async () => response(next) }), next);
 });

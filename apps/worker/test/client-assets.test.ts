@@ -1,7 +1,9 @@
 import { env, SELF } from "cloudflare:test";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DataEnv } from "../src/data/storage-guard";
+import type { Env } from "../src/env";
+import worker from "../src/index";
 import { applySchema } from "./support/schema";
 
 const bindings = env as unknown as DataEnv;
@@ -90,10 +92,9 @@ describe("client distribution", () => {
     const previous = await sha256Hex(oldBytes);
     const oldToken = await sha256Hex(stableBuildToken);
     const nextToken = await sha256Hex(stagingBuildToken);
-    const channelPaths = [
-      "https://workshop.test/client/stable/index.js",
-      "https://assets.workshop.test/client/stable/index.js",
-    ];
+    const channelPaths = ["https://workshop.test", "https://assets.workshop.test"].flatMap((origin) =>
+      ["", "?v=3"].map((query) => `${origin}/client/stable/index.js${query}`),
+    );
     for (const url of channelPaths) {
       const legacy = await SELF.fetch(url);
       expect(legacy.headers.get("x-workshop-client-release")).toBe("d1-pointer-v1");
@@ -139,6 +140,24 @@ describe("client distribution", () => {
     for (const url of channelPaths) expect((await SELF.fetch(url)).status).toBe(404);
     await select(previous, "1.0.0", oldToken);
     await expectAliases(oldBytes);
+  });
+
+  it("forwards suffix paths captured by the assets-origin wildcard to their original origin", async () => {
+    const request = new Request("https://assets.workshop.test/client/stable/index.js.map?v=3");
+    const upstream = vi.fn(async () => new Response("unchanged object", { headers: { "cache-control": "public" } }));
+    vi.stubGlobal("fetch", upstream);
+    try {
+      const response = await worker.fetch(
+        request as Parameters<typeof worker.fetch>[0],
+        { PUBLIC_ASSETS_BASE_URL: "https://assets.workshop.test" } as Env,
+        {} as ExecutionContext,
+      );
+      expect(upstream).toHaveBeenCalledExactlyOnceWith(request, { redirect: "manual" });
+      expect(response.headers.get("cache-control")).toBe("public");
+      await expect(response.text()).resolves.toBe("unchanged object");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("serves pinned checker bundles immutably and rejects unknown files", async () => {

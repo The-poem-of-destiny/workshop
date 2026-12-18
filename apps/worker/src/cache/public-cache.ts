@@ -46,9 +46,18 @@ export function versionedCheckerAsset(pathname: string): ClientAsset | undefined
   }
 }
 
+const CLIENT_CHANNEL_ALIAS = /^\/client\/(stable|staging|compatibility)\/index\.js/;
+
 export function clientChannelAsset(pathname: string) {
-  const channel = /^\/client\/(stable|staging|compatibility)\/index\.js$/.exec(pathname)?.[1];
-  if (channel) return { channel, key: pathname.slice(1), contentType: JAVASCRIPT_CONTENT_TYPE, immutable: false };
+  const match = CLIENT_CHANNEL_ALIAS.exec(pathname);
+  if (match?.[0] === pathname && match[1]) {
+    return { channel: match[1], key: pathname.slice(1), contentType: JAVASCRIPT_CONTENT_TYPE, immutable: false };
+  }
+}
+
+export function isClientChannelRouteSuffix(pathname: string): boolean {
+  const match = CLIENT_CHANNEL_ALIAS.exec(pathname);
+  return match !== null && match[0] !== pathname;
 }
 
 const TRACKING_PARAMETERS: Record<string, true> = { fbclid: true, gclid: true, mc_cid: true, mc_eid: true };

@@ -51,17 +51,34 @@ function withArtifact(build) {
   return { revision, version, buildTokenHash, ...(size === undefined ? {} : { size }), publishedAt, artifactFormat };
 }
 
-export async function changeChannelRelease({
-  build,
-  bytes,
-  rollback,
-  expectedRevision,
-  readCurrent,
-  checkAliases,
-  ensureArtifact,
-  compareAndSwap,
-  now,
-}) {
+// A literal Cloudflare Workers Route does not match a URL with a query.
+const aliasQueries = ["", "?v=workshop-release-probe"];
+
+export async function checkChannelAliases({ origins, path, fetchAlias }) {
+  const probes = origins.flatMap((origin) => aliasQueries.map((query) => `${origin}${path}${query}`));
+  const payloads = await Promise.all(
+    probes.map(async (url) => {
+      const response = await fetchAlias(url);
+      if (
+        response.headers.get("x-workshop-client-release") !== releaseMarker ||
+        response.headers.get("x-workshop-client-authority") !== origins[0] ||
+        response.headers.get("cache-control") !== "no-store" ||
+        (response.status !== 200 && response.status !== 404)
+      ) {
+        throw new Error(`Client alias ${url} is not on the D1 pointer Worker; stop before changing the channel`);
+      }
+      return response.status === 200 ? Buffer.from(await response.arrayBuffer()) : null;
+    }),
+  );
+  const first = payloads[0];
+  if (payloads.some((bytes) => (first === null ? bytes !== null : bytes === null || !first.equals(bytes)))) {
+    throw new Error("Workshop and assets client aliases (bare and with query) do not serve the same build");
+  }
+  return first;
+}
+
+// Read-only readiness can be run for every channel before promoting any one.
+export async function inspectChannelRelease({ readCurrent, checkAliases, rollback = false }) {
   const before = await readCurrent();
   const active = before === null ? null : JSON.parse(before);
   if (
@@ -74,6 +91,21 @@ export async function changeChannelRelease({
   if (!rollback && active && (live === null || digest(live) !== active.revision)) {
     throw new Error("Currently served alias does not match its D1 revision; reconcile it before publishing");
   }
+  return { before, active, live };
+}
+
+export async function changeChannelRelease({
+  build,
+  bytes,
+  rollback,
+  expectedRevision,
+  readCurrent,
+  checkAliases,
+  ensureArtifact,
+  compareAndSwap,
+  now,
+}) {
+  const { before, active, live } = await inspectChannelRelease({ readCurrent, checkAliases, rollback });
   let next;
   if (rollback) {
     if (active?.revision !== expectedRevision) {
