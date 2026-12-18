@@ -65,6 +65,13 @@ const NAV_TWO_ROW = {
   default: "",
 } as const;
 
+const ACCOUNT_TWO_ROW = {
+  embeddedAuth: "max-[1680px]:col-start-2",
+  auth: "max-[1380px]:col-start-2",
+  embedded: "max-[1180px]:col-start-2",
+  default: "max-[820px]:col-start-2",
+} as const;
+
 const TAVERN_STATUS_CLASSES = {
   connected: "border-[#a5ddc4]/30 bg-[#a5ddc4]/8 text-[#a5ddc4]",
   connecting: "border-warning/35 bg-warning/10 text-warning",
@@ -458,7 +465,7 @@ export function WorkshopHeader({
 
       <div
         className={clsx(
-          "flex min-w-0 items-center justify-center gap-2.5 empty:hidden",
+          "col-start-2 row-start-1 flex min-w-0 items-center justify-center gap-2.5 empty:hidden",
           CENTER_TWO_ROW[layoutTier],
           !showSearch && "max-[820px]:hidden",
         )}
@@ -543,7 +550,8 @@ export function WorkshopHeader({
 
       <div
         className={clsx(
-          "col-start-auto row-start-1 flex min-w-0 items-center justify-end gap-2 max-[820px]:col-start-2 max-[820px]:gap-1.5 max-[390px]:gap-1",
+          "col-start-3 row-start-1 flex min-w-0 items-center justify-end gap-2 max-[820px]:gap-1.5 max-[390px]:gap-1",
+          ACCOUNT_TWO_ROW[layoutTier],
           embedded && "max-sm:gap-1",
           hasPendingPolicy && "max-[480px]:gap-1",
         )}

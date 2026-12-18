@@ -200,7 +200,7 @@ export function WorkshopSidebar({
     <div
       id="workshop-sidebar"
       className={clsx(
-        "sidebar fixed inset-y-0 left-0 z-60 isolate flex w-[min(86vw,320px)] flex-col gap-4.5 overflow-y-auto overscroll-contain border-r border-border-strong bg-surface-muted px-4 pt-4 pb-[calc(20px_+_env(safe-area-inset-bottom))] [scrollbar-color:rgba(255,255,255,0.16)_transparent] [scrollbar-width:thin] transition-[transform,visibility] duration-180 ease-out",
+        "sidebar fixed inset-y-0 left-0 z-60 isolate flex w-[min(86vw,320px)] flex-col gap-4.5 overflow-x-hidden overflow-y-auto overscroll-contain border-r border-border-strong bg-surface-muted px-4 pt-4 pb-[calc(20px_+_env(safe-area-inset-bottom))] [scrollbar-color:rgba(255,255,255,0.16)_transparent] [scrollbar-width:thin] transition-[transform,visibility] duration-180 ease-out",
         sidebarOpen ? "visible translate-x-0" : "invisible -translate-x-full",
         collapsedDesktop
           ? "lg:hidden"
@@ -338,7 +338,7 @@ export function WorkshopSidebar({
             )
           : null}
       </nav>
-      <section className="grid gap-4 border-t border-border pt-4" aria-labelledby="sidebar-filter-title">
+      <section className="grid min-w-0 gap-4 border-t border-border pt-4" aria-labelledby="sidebar-filter-title">
         <div className="flex items-center justify-between gap-2">
           <span id="sidebar-filter-title" className="m-0 block text-compact font-medium text-[#b4bccb]">
             目录筛选
@@ -406,14 +406,14 @@ export function WorkshopSidebar({
             多选主要分类
           </label>
         </fieldset>
-        <div className="grid gap-2">
+        <div className="grid min-w-0 gap-2">
           <label className="text-sm font-medium text-[#d4d8e2]" htmlFor="sidebar-tag">
             标签
           </label>
-          <div className="flex gap-1.5">
+          <div className="flex min-w-0 gap-1.5">
             <input
               id="sidebar-tag"
-              className="min-h-10 min-w-0 flex-1 rounded border border-border-strong bg-bg px-2.25 py-1.5 text-sm text-ink placeholder:text-[#9fa7ba] focus:border-[#bea47d] focus:shadow-[0_0_0_2px_rgba(190,164,125,0.22)] focus:outline-none"
+              className="min-h-10 w-full min-w-0 flex-1 rounded border border-border-strong bg-bg px-2.25 py-1.5 text-sm text-ink placeholder:text-[#9fa7ba] focus:border-[#bea47d] focus:shadow-[0_0_0_2px_rgba(190,164,125,0.22)] focus:outline-none"
               value={tagDraft}
               onChange={(event) => setTagDraft(event.target.value)}
               onKeyDown={(event) => {
