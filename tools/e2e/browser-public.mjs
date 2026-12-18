@@ -4,6 +4,7 @@ import {
   checkDiscoveryEndorsementReturn,
   checkDiscoveryFirstDrawOnBrowseReturn,
 } from "./browser-discovery-refresh.mjs";
+import { checkLazyDialogSplitting } from "./browser-lazy-dialogs.mjs";
 import { checkPrivateVersionNotes } from "./browser-version-notes.mjs";
 import { assert, sleep, tokens } from "./harness.mjs";
 
@@ -939,6 +940,7 @@ export async function runBrowserPublicChecks(ctx, state) {
   await checkAnonymousSearchAndDetail(ctx, state);
   await checkTaxonomyFilters(ctx);
   await checkMobileBrowseAndDetail(ctx);
+  await checkLazyDialogSplitting(ctx);
   await checkAccountMenu(ctx);
   await checkSortTabs(ctx, state);
   await checkCatalogueSubscriptions(ctx, state);

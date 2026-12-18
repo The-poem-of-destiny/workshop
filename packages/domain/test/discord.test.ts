@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { discordAvatarUrl, normalizeDiscordThreadUrl, parseDiscordThreadUrl } from "../src/discord.js";
-import { DEFAULT_COMMUNITY_INVITE_URL, parseDiscordInviteUrl } from "../src/policy.js";
+import {
+  DEFAULT_COMMUNITY_INVITE_URL,
+  discordAvatarUrl,
+  normalizeDiscordThreadUrl,
+  parseDiscordInviteUrl,
+  parseDiscordThreadUrl,
+} from "../src/discord.js";
 
 const GUILD = "123456789012345678";
 const THREAD = "223456789012345678";

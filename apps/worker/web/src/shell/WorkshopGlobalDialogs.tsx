@@ -1,14 +1,105 @@
-import { Activity, useRef } from "react";
-import { InstallDialog } from "../features/installed/InstallDialog";
+import { ArrowLeft } from "lucide-react";
+import { Activity, Component, lazy, type ReactNode, Suspense, useRef } from "react";
+import { Button } from "../components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { InstallInstanceChoice } from "../features/installed/InstallInstanceChoice";
 import type { useHostConnection } from "../features/installed/useHostConnection";
 import type { useInstalledProjects } from "../features/installed/useInstalledProjects";
 import { DiscordLinkPrompt, type DiscordPromptTarget } from "../features/policy/DiscordLinkPrompt";
-import { PolicyGateDialog } from "../features/policy/PolicyGateDialog";
-import type { useSiteChangelogUnread } from "../features/policy/siteChangelog";
-import { WorkshopFaqDialog } from "../features/policy/WorkshopFaqDialog";
-import { WorkshopMigrationGuideDialog } from "../features/policy/WorkshopMigrationGuideDialog";
+import type { useSiteChangelogUnread } from "../features/policy/siteChangelogUnread";
 import type { useWorkshopSession } from "./useWorkshopSession";
+
+const PolicyGateDialogContent = lazy(() =>
+  import("../features/policy/PolicyGateDialog").then((module) => ({ default: module.PolicyGateDialogContent })),
+);
+const WorkshopFaqDialogContent = lazy(() =>
+  import("../features/policy/WorkshopFaqDialog").then((module) => ({ default: module.WorkshopFaqDialogContent })),
+);
+const WorkshopMigrationGuideDialogContent = lazy(() =>
+  import("../features/policy/WorkshopMigrationGuideDialog").then((module) => ({
+    default: module.WorkshopMigrationGuideDialogContent,
+  })),
+);
+const InstallDialogContent = lazy(() =>
+  import("../features/installed/InstallDialog").then((module) => ({ default: module.InstallDialogContent })),
+);
+
+class DeferredDialogBody extends Component<
+  {
+    title: string;
+    onClose: () => void;
+    mobileBack?: { onBack: () => void };
+    children: ReactNode;
+  },
+  { failed: boolean }
+> {
+  override state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  override render() {
+    if (this.state.failed) {
+      return (
+        <>
+          <DialogHeader className={this.props.mobileBack ? "policy-dialog-header" : undefined}>
+            {this.props.mobileBack ? (
+              <div className="detail-header-top">
+                <button type="button" className="mobile-sheet-back" onClick={this.props.mobileBack.onBack}>
+                  <ArrowLeft aria-hidden="true" />
+                  <span>返回</span>
+                </button>
+                <DialogTitle>{this.props.title}暂时无法显示</DialogTitle>
+              </div>
+            ) : (
+              <DialogTitle>{this.props.title}暂时无法显示</DialogTitle>
+            )}
+            <DialogDescription>请检查网络连接后刷新页面重试。</DialogDescription>
+          </DialogHeader>
+          <div className="px-5 py-4 text-sm text-[var(--muted)]" role="alert">
+            弹窗模块加载失败，请刷新页面后重试。
+          </div>
+          <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] px-5 py-3">
+            <Button type="button" variant="secondary" onClick={this.props.onClose}>
+              关闭
+            </Button>
+            <Button type="button" onClick={() => window.location.reload()}>
+              刷新页面
+            </Button>
+          </div>
+        </>
+      );
+    }
+    return (
+      <Suspense
+        fallback={
+          <>
+            <DialogHeader className={this.props.mobileBack ? "policy-dialog-header" : undefined}>
+              {this.props.mobileBack ? (
+                <div className="detail-header-top">
+                  <button type="button" className="mobile-sheet-back" onClick={this.props.mobileBack.onBack}>
+                    <ArrowLeft aria-hidden="true" />
+                    <span>返回</span>
+                  </button>
+                  <DialogTitle>正在加载</DialogTitle>
+                </div>
+              ) : (
+                <DialogTitle>正在加载</DialogTitle>
+              )}
+              <DialogDescription>正在准备弹窗内容…</DialogDescription>
+            </DialogHeader>
+            <div className="px-5 py-6 text-sm text-[var(--muted)]" role="status" aria-live="polite">
+              正在加载{this.props.title}…
+            </div>
+          </>
+        }
+      >
+        {this.props.children}
+      </Suspense>
+    );
+  }
+}
 
 export function WorkshopGlobalDialogs({
   policyDialogOpen,
@@ -70,6 +161,18 @@ export function WorkshopGlobalDialogs({
   const setFaqOpen = (open: boolean) => setHelpDialog(open ? "faq" : null);
   const setMigrationGuideOpen = (open: boolean) => setHelpDialog(open ? "migration" : null);
   const faqPolicyLink = useRef<HTMLButtonElement>(null);
+  const policySubmittingRef = useRef(false);
+  const installDialogControlRef = useRef<{ busy: boolean; requestClose: (() => void) | null }>({
+    busy: false,
+    requestClose: null,
+  });
+
+  const policyRequiresQuiz = Boolean(pendingPolicyUser && !policyState?.accepted);
+  const closePolicyAndFaq = () => {
+    setPolicyDialogOpen(false);
+    setFaqOpen(false);
+  };
+  const policyOnBack = faqOpen ? () => setPolicyDialogOpen(false) : undefined;
 
   function focusHelpButton() {
     document.querySelector<HTMLButtonElement>(".header-help-button:not(.header-guide-button)")?.focus({
@@ -83,29 +186,55 @@ export function WorkshopGlobalDialogs({
 
   return (
     <>
-      <PolicyGateDialog
+      <Dialog
         open={policyDialogOpen}
         onOpenChange={(open) => {
+          if (policySubmittingRef.current) return;
           setPolicyDialogOpen(open);
           if (!open) setFaqOpen(false);
         }}
-        onBack={faqOpen ? () => setPolicyDialogOpen(false) : undefined}
-        onCloseAutoFocus={(event) => {
-          const link = faqPolicyLink.current;
-          if (!link) return;
-          event.preventDefault();
-          faqPolicyLink.current = null;
-          if (link.isConnected) link.focus({ preventScroll: true });
-          else focusHelpButton();
-        }}
-        pendingUser={pendingPolicyUser}
-        policyState={policyState}
-        onCompleted={(policy) => {
-          setFaqOpen(false);
-          completePolicy(policy);
-        }}
-        onLogout={logout}
-      />
+      >
+        <DialogContent
+          onEscapeKeyDown={(event) => {
+            if (!policyOnBack) return;
+            event.preventDefault();
+            if (!policySubmittingRef.current) policyOnBack();
+          }}
+          onCloseAutoFocus={(event) => {
+            const link = faqPolicyLink.current;
+            if (!link) return;
+            event.preventDefault();
+            faqPolicyLink.current = null;
+            if (link.isConnected) link.focus({ preventScroll: true });
+            else focusHelpButton();
+          }}
+          className={
+            policyRequiresQuiz ? "policy-dialog mobile-sheet policy-dialog-wide" : "policy-dialog mobile-sheet"
+          }
+          maxWidth={policyRequiresQuiz ? "max-w-[980px]" : "max-w-[660px]"}
+        >
+          {policyDialogOpen ? (
+            <DeferredDialogBody
+              title="政策与须知"
+              mobileBack={{ onBack: policyOnBack ?? closePolicyAndFaq }}
+              onClose={policyOnBack ?? closePolicyAndFaq}
+            >
+              <PolicyGateDialogContent
+                onClose={closePolicyAndFaq}
+                onBack={policyOnBack}
+                submittingRef={policySubmittingRef}
+                pendingUser={pendingPolicyUser}
+                policyState={policyState}
+                onCompleted={(policy) => {
+                  setFaqOpen(false);
+                  completePolicy(policy);
+                }}
+                onLogout={logout}
+              />
+            </DeferredDialogBody>
+          ) : null}
+        </DialogContent>
+      </Dialog>
 
       <DiscordLinkPrompt
         target={discordPrompt}
@@ -114,51 +243,90 @@ export function WorkshopGlobalDialogs({
       />
 
       {migrationGuideOpen ? (
-        <WorkshopMigrationGuideDialog
-          onOpenChange={setMigrationGuideOpen}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            focusGuideButton();
-          }}
-          communityInviteUrl={communityInviteUrl}
-          onOpenFaq={() => setFaqOpen(true)}
-        />
+        <Dialog open onOpenChange={setMigrationGuideOpen}>
+          <DialogContent
+            className="faq-dialog migration-guide-dialog mobile-sheet"
+            maxWidth="max-w-[600px]"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              focusGuideButton();
+            }}
+          >
+            <DeferredDialogBody title="换站与兼容过渡指南" onClose={() => setMigrationGuideOpen(false)}>
+              <WorkshopMigrationGuideDialogContent
+                onClose={() => setMigrationGuideOpen(false)}
+                communityInviteUrl={communityInviteUrl}
+                onOpenFaq={() => setFaqOpen(true)}
+              />
+            </DeferredDialogBody>
+          </DialogContent>
+        </Dialog>
       ) : null}
 
       {/* Preserve expanded answers and scroll without keeping a second focus trap active. */}
       {faqOpen ? (
         <Activity mode={policyDialogOpen ? "hidden" : "visible"}>
-          <WorkshopFaqDialog
-            onOpenChange={setFaqOpen}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              if (!faqPolicyLink.current) focusHelpButton();
-            }}
-            communityInviteUrl={communityInviteUrl}
-            hasUnreadChangelog={changelog.hasUnread}
-            onReadChangelog={changelog.markRead}
-            onOpenPolicy={(opener) => {
-              faqPolicyLink.current = opener;
-              setPolicyDialogOpen(true);
-            }}
-          />
+          <Dialog open onOpenChange={setFaqOpen}>
+            <DialogContent
+              className="faq-dialog mobile-sheet"
+              maxWidth="max-w-[600px]"
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                if (!faqPolicyLink.current) focusHelpButton();
+              }}
+            >
+              <DeferredDialogBody title="帮助与更新日志" onClose={() => setFaqOpen(false)}>
+                <WorkshopFaqDialogContent
+                  onClose={() => setFaqOpen(false)}
+                  communityInviteUrl={communityInviteUrl}
+                  hasUnreadChangelog={changelog.hasUnread}
+                  onReadChangelog={changelog.markRead}
+                  onOpenPolicy={(opener) => {
+                    faqPolicyLink.current = opener;
+                    setPolicyDialogOpen(true);
+                  }}
+                />
+              </DeferredDialogBody>
+            </DialogContent>
+          </Dialog>
         </Activity>
       ) : null}
 
       {me && installTarget && bridge ? (
-        <InstallDialog
+        <Dialog
           open
-          projectTitle={installTarget.title}
-          intent={installTarget.intent}
-          scan={context?.installationScan ?? null}
-          bridge={bridge}
-          installBlock={installBlock}
-          worldbooks={context?.worldbooks ?? null}
-          characterName={context?.characterName ?? null}
-          onCompleted={completeInstall}
-          onInspect={inspectInstall}
-          onClose={() => setInstallTarget(null)}
-        />
+          onOpenChange={(open) => {
+            if (open) return;
+            if (installDialogControlRef.current.requestClose) installDialogControlRef.current.requestClose();
+            else setInstallTarget(null);
+          }}
+        >
+          <DialogContent
+            className="install-dialog mobile-sheet"
+            onEscapeKeyDown={(event) => {
+              if (installDialogControlRef.current.busy) event.preventDefault();
+            }}
+            onPointerDownOutside={(event) => {
+              if (installDialogControlRef.current.busy) event.preventDefault();
+            }}
+          >
+            <DeferredDialogBody title="安装向导" onClose={() => setInstallTarget(null)}>
+              <InstallDialogContent
+                projectTitle={installTarget.title}
+                intent={installTarget.intent}
+                scan={context?.installationScan ?? null}
+                bridge={bridge}
+                installBlock={installBlock}
+                worldbooks={context?.worldbooks ?? null}
+                characterName={context?.characterName ?? null}
+                onCompleted={completeInstall}
+                onInspect={inspectInstall}
+                onClose={() => setInstallTarget(null)}
+                dialogControlRef={installDialogControlRef}
+              />
+            </DeferredDialogBody>
+          </DialogContent>
+        </Dialog>
       ) : null}
       <InstallInstanceChoice
         instanceChoice={me ? instanceChoice : null}
