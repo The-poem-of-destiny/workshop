@@ -265,6 +265,7 @@ export function useHostConnection({
         setContext((previous) => {
           if (
             !previous?.connected ||
+            (previous.clientChannel ?? "stable") !== unverifiedChannel ||
             previous.installCompatibility?.state !== "client_unverified" ||
             previous.installCompatibility.publishedAt
           ) {

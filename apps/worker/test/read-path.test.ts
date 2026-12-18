@@ -979,7 +979,12 @@ describe("public read path", () => {
       .map((byte) => byte.toString(16).padStart(2, "0"))
       .join("");
     await bindings.DB.prepare("INSERT INTO site_settings (key, value, updated_at) VALUES ('client_channels', ?, ?)")
-      .bind(JSON.stringify({ stable: { revision: "r1", version: "1.0.0", buildTokenHash: clientBuildHash } }), now)
+      .bind(
+        JSON.stringify({
+          stable: { revision: "r1", version: "1.0.0", buildTokenHash: clientBuildHash, publishedAt: now },
+        }),
+        now,
+      )
       .run();
     const rejectedHeaders = { authorization: "Bearer test-token", "Idempotency-Key": crypto.randomUUID() };
     const missingChannel = await SELF.fetch(
@@ -1035,6 +1040,12 @@ describe("public read path", () => {
         },
       );
       expect(unverifiedBuild.status).toBe(426);
+      await expect(unverifiedBuild.json()).resolves.toMatchObject({
+        error: {
+          code: "upgrade_required",
+          details: { required: "1.0.0", received: "1.0.0", publishedAt: now },
+        },
+      });
     }
     expect(
       await bindings.DB.prepare("SELECT count FROM download_daily_stats WHERE project_id = 'p1'").first(),

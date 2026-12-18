@@ -452,6 +452,7 @@ export const api = {
     requestJson<{ channel: string; version: string; revision: string; publishedAt?: string }>(
       `/api/v1/client/version?channel=${encode(channel)}`,
       { signal },
+      true,
     ),
   acquisitions: (
     projectId: string,

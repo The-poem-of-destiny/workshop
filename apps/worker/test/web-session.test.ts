@@ -684,7 +684,27 @@ describe("tauri://localhost origin and cw:open-external-url bridge", () => {
     const blockBoth = installBlockReason(ctxBoth, true);
     expect(blockBoth).toContain(publishedLabel!);
     expect(blockBoth).toContain(builtLabel!);
+    expect(blockBoth).toContain("旧版本");
     expect(blockBoth).toContain("请刷新酒馆页面或重启酒馆 App");
+
+    // Newer or rolled-back build across year boundary includes year and does not label it "旧版本".
+    const newerBuiltAt = "2027-01-02T04:00:00.000Z";
+    const probeNewer = tracker.issueProbe("probe-newer");
+    const ctxNewer = tracker.receiveContext({
+      type: "cw:context",
+      requestId: probeNewer,
+      connected: true,
+      characterName: "主角",
+      worldbooks: { primary: null, additional: [], available: [] },
+      installationScan: null,
+      clientBuiltAt: newerBuiltAt,
+      installCompatibility: { state: "client_unverified", publishedAt },
+    });
+    const blockNewer = installBlockReason(ctxNewer, true);
+    expect(blockNewer).toContain(formatClientUpdateTime(publishedAt, true)!);
+    expect(blockNewer).toContain(formatClientUpdateTime(newerBuiltAt, true)!);
+    expect(blockNewer).toContain("构建的版本");
+    expect(blockNewer).not.toContain("旧版本");
 
     const probePublishedOnly = tracker.issueProbe("probe-pub");
     const ctxPublishedOnly = tracker.receiveContext({
