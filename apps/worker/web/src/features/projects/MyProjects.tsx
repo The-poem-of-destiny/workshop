@@ -36,6 +36,14 @@ const PROGRESS_LABELS: Record<Progress, string> = {
   superseded: "已被取代",
 };
 
+function publicPublicationSignature(items: readonly AuthorProject[]): string {
+  return items
+    .filter((item) => item.project.publishedVersionId && item.project.visibility === "public")
+    .map((item) => `${item.project.id}:${item.project.publishedVersionId}:${item.project.archivedAt ?? ""}`)
+    .sort()
+    .join("\n");
+}
+
 function projectState({ project, latestSubmission: submission, workingVersionId }: AuthorProject) {
   const status = submission?.status;
   const review: Progress | null =
@@ -410,6 +418,7 @@ function useProjectRefresh(
   onError: (message: string) => void,
   onProjectsLoaded: ((items: readonly AuthorProject[]) => void) | undefined,
   setItems: React.Dispatch<React.SetStateAction<AuthorProject[]>>,
+  setHasLoaded: React.Dispatch<React.SetStateAction<boolean>>,
   setSelectedId: React.Dispatch<React.SetStateAction<string | null>>,
   setCollections: React.Dispatch<React.SetStateAction<AuthorCollection[]>>,
   setStaleVisibility: React.Dispatch<React.SetStateAction<ReadonlySet<string>>>,
@@ -468,6 +477,7 @@ function useProjectRefresh(
           ? projectResult.items.filter((it) => it.project.id !== deleted.deleted)
           : projectResult.items;
         setItems(nextItems);
+        setHasLoaded(true);
         reportProjectsLoaded.current?.(nextItems);
         setStaleVisibility(new Set());
         // /me/collections is a complete, unpaginated snapshot. A failed request
@@ -493,10 +503,71 @@ function useProjectRefresh(
         }
       }
     },
-    [onPublication, setSelectedId, setItems, setCollections, setStaleVisibility, setLoading, refreshGeneration],
+    [
+      onPublication,
+      setSelectedId,
+      setItems,
+      setHasLoaded,
+      setCollections,
+      setStaleVisibility,
+      setLoading,
+      refreshGeneration,
+    ],
   );
 
   return refresh;
+}
+
+function useObservedPublication(listedItems: readonly AuthorProject[], hasLoaded: boolean, onPublication: () => void) {
+  const publicSnapshot = useRef<{ session: number; signature: string } | null>(null);
+  const notifyPublication = useEffectEvent(onPublication);
+  useEffect(() => {
+    if (!hasLoaded) return;
+    const session = getSessionGeneration();
+    const signature = publicPublicationSignature(listedItems);
+    if (publicSnapshot.current?.session === session && publicSnapshot.current.signature !== signature) {
+      notifyPublication();
+    }
+    publicSnapshot.current = { session, signature };
+  }, [hasLoaded, listedItems]);
+}
+
+function usePendingSubmissionPoll(
+  pendingId: string | null | undefined,
+  loading: boolean,
+  refreshGeneration: React.RefObject<number>,
+  setItems: React.Dispatch<React.SetStateAction<AuthorProject[]>>,
+  onProjectsLoaded: ((items: readonly AuthorProject[]) => void) | undefined,
+) {
+  const notifyProjectsLoaded = useEffectEvent((next: readonly AuthorProject[]) => onProjectsLoaded?.(next));
+  useEffect(() => {
+    // A foreground refresh owns the list until it settles. Resume even if it
+    // returns the same pending submission, rejecting older responses.
+    if (!pendingId || loading) return;
+    let cancelled = false;
+    let timer: number;
+    const session = getSessionGeneration();
+    async function check(attempt: number) {
+      if (cancelled || session !== getSessionGeneration()) return;
+      const generation = refreshGeneration.current;
+      try {
+        const result = await api.myProjects();
+        if (cancelled || session !== getSessionGeneration()) return;
+        if (generation === refreshGeneration.current) {
+          setItems(result.items);
+          notifyProjectsLoaded(result.items);
+        }
+      } catch {
+        // Background refresh is best effort; manual refresh still reports errors.
+      }
+      if (!cancelled && attempt < 4) timer = window.setTimeout(() => void check(attempt + 1), 1500 * 2 ** attempt);
+    }
+    timer = window.setTimeout(() => void check(0), 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [loading, pendingId, refreshGeneration, setItems]);
 }
 
 export function MyProjects({
@@ -529,6 +600,7 @@ export function MyProjects({
   onProjectsLoaded?: (items: readonly AuthorProject[]) => void;
 }) {
   const [listedItems, setItems] = useState<AuthorProject[]>([]);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [collections, setCollections] = useState<AuthorCollection[]>([]);
   const { survivingItems, removeDraft, heading } = useRemovedDrafts(listedItems, setCollections, onNotice);
   const {
@@ -578,12 +650,14 @@ export function MyProjects({
     onError,
     onProjectsLoaded,
     setItems,
+    setHasLoaded,
     setSelectedId,
     setCollections,
     setStaleVisibility,
     setLoading,
     refreshGeneration,
   );
+  useObservedPublication(listedItems, hasLoaded, onPublication);
 
   function updateCheckedDraft(latest: AuthorProject) {
     setItems((current) =>
@@ -615,7 +689,6 @@ export function MyProjects({
     setItems((current) => current.map((item) => (item.project.id === projectId ? { ...item, collectionIds } : item)));
   }
 
-  const notifyProjectsLoaded = useEffectEvent((loaded: readonly AuthorProject[]) => onProjectsLoaded?.(loaded));
   const consumeInitialSelection = useEffectEvent(() => onInitialSelectionConsumed?.());
   useEffect(() => {
     void refresh();
@@ -769,34 +842,7 @@ export function MyProjects({
   const returned = !selectedId && items.find((item) => item.project.id === returnedId);
   const pendingId =
     returned && projectState(returned).progress.includes("review") ? returned.latestSubmission?.id : null;
-  useEffect(() => {
-    // A foreground refresh owns the list until it settles. Resume even if it
-    // returns the same pending submission, rejecting older responses.
-    if (!pendingId || loading) return;
-    let cancelled = false;
-    let timer: number;
-    const session = getSessionGeneration();
-    async function check(attempt: number) {
-      if (cancelled || session !== getSessionGeneration()) return;
-      const generation = refreshGeneration.current;
-      try {
-        const result = await api.myProjects();
-        if (cancelled || session !== getSessionGeneration()) return;
-        if (generation === refreshGeneration.current) {
-          setItems(result.items);
-          notifyProjectsLoaded(result.items);
-        }
-      } catch {
-        // Background refresh is best effort; manual refresh still reports errors.
-      }
-      if (!cancelled && attempt < 4) timer = window.setTimeout(() => void check(attempt + 1), 1500 * 2 ** attempt);
-    }
-    timer = window.setTimeout(() => void check(0), 0);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [loading, pendingId]);
+  usePendingSubmissionPoll(pendingId, loading, refreshGeneration, setItems, onProjectsLoaded);
 
   useEffect(() => {
     if (selectedId || !returnedId) return;
