@@ -557,6 +557,36 @@ describe("unified frozen submissions", () => {
     expect(checked.submission.checkReportHash).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it("recovers an expired submission lease on the same tick as a failed recommendation build", async () => {
+    const draft = await create();
+    await upload(draft, "worldbook", worldbook);
+    const submitted = await submit(draft, "block");
+    await bindings.DB.prepare(`UPDATE submissions SET status = 'checking' WHERE id = ?`)
+      .bind(submitted.submissionId)
+      .run();
+    await bindings.DB.prepare(`UPDATE automated_reviews SET status = 'running',
+      attempts = 3, lease_until = ?, lease_token = 'expired-lease' WHERE submission_id = ?`)
+      .bind("2030-01-01T01:04:00.000Z", submitted.submissionId)
+      .run();
+
+    const failure = new Error("Recommendation batch failed");
+    const mixedExports = {
+      DataService: {
+        async buildScheduledRecommendationBatch() {
+          throw failure;
+        },
+        findDueSubmissions: (timestamp: number) => workerExports.DataService.findDueSubmissions(timestamp),
+      },
+    } as unknown as Cloudflare.Exports;
+
+    await expect(runScheduled(bindings, mixedExports, Date.parse("2030-01-01T01:05:00.000Z"))).rejects.toBe(failure);
+    expect((await detail(submitted.submissionId)).submission).toMatchObject({
+      status: "pending",
+      checkStatus: "needs_human",
+      checkAttempts: 3,
+    });
+  });
+
   it("recovers an exhausted manual recheck only after its running lease expires", async () => {
     const draft = await create();
     await upload(draft, "worldbook", worldbook);
