@@ -23,8 +23,9 @@ import { gzipSync } from "node:zlib";
 // batch install/update UX (#188) and worldbook token estimation + grouped entry preview (#187)
 // brought the build to ~349.3 KiB JS / ~76.6 KiB CSS gzip (~425.9 KiB total); ceilings raised modestly.
 // Pre-launch bugfix/feature headroom (to be tightened during post-launch slimming).
-const budgets = { JavaScript: 420 * 1024, CSS: 96 * 1024 };
-const totalBudget = 516 * 1024;
+// Official Toolbox lazy chunk (card grid + local worldbook/regex format migrator) added ~6 KiB gzip.
+const budgets = { JavaScript: 432 * 1024, CSS: 96 * 1024 };
+const totalBudget = 528 * 1024;
 const defaultDirectory = fileURLToPath(new URL("../apps/worker/web/dist/", import.meta.url));
 
 function collectSizes(directory, sizes) {

@@ -15,6 +15,7 @@ import {
   Plus,
   ShieldCheck,
   SlidersHorizontal,
+  Wrench,
   X,
 } from "lucide-react";
 import { type Dispatch, type RefObject, type SetStateAction, useState } from "react";
@@ -186,6 +187,17 @@ export function WorkshopSidebar({
         >
           <Compass aria-hidden="true" />
           全部作品
+        </button>
+        <button
+          type="button"
+          className={view === "toolbox" ? "active" : ""}
+          onClick={() => {
+            if (!setView("toolbox")) return;
+            setSidebarOpen(false);
+          }}
+        >
+          <Wrench aria-hidden="true" />
+          官方工具
         </button>
         {installedAvailable ? (
           <button
