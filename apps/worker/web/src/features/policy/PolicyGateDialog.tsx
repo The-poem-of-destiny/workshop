@@ -1,14 +1,23 @@
 import { CURRENT_POLICY_VERSION, WORKSHOP_POLICY_CLAUSES, WORKSHOP_POLICY_QUESTIONS } from "@workshop/domain";
 import { ArrowLeft, CheckCircle2, ShieldAlert } from "lucide-react";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useLayoutEffect, useState } from "react";
 import { ApiError, api, formatUserError, type MeResponse, type UserPolicyState } from "../../api";
 import { Button } from "../../components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+
+export interface PolicyQuizDraft {
+  agreed: boolean;
+  answers: Record<string, string>;
+  incorrectIds: string[];
+  submitError: string | null;
+}
 
 export function PolicyGateDialogContent({
   onClose,
   onBack,
   submittingRef,
+  draft,
+  setDraft,
   pendingUser,
   policyState,
   onCompleted,
@@ -17,16 +26,15 @@ export function PolicyGateDialogContent({
   onClose: () => void;
   onBack?: () => void;
   submittingRef: { current: boolean };
+  draft: PolicyQuizDraft;
+  setDraft: Dispatch<SetStateAction<PolicyQuizDraft>>;
   pendingUser: MeResponse["user"] | null;
   policyState: UserPolicyState | null;
   onCompleted: (policy: UserPolicyState) => void;
   onLogout: () => void;
 }) {
   const requiresQuiz = Boolean(pendingUser && !policyState?.accepted);
-  const [agreed, setAgreed] = useState(false);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [incorrectIds, setIncorrectIds] = useState<string[]>([]);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const { agreed, answers, incorrectIds, submitError } = draft;
   const [submitting, setSubmitting] = useState(false);
 
   useLayoutEffect(() => {
@@ -42,16 +50,18 @@ export function PolicyGateDialogContent({
   const allAnswered = WORKSHOP_POLICY_QUESTIONS.every((question) => Boolean(answers[question.id]));
 
   function selectAnswer(questionId: string, optionId: string): void {
-    setAnswers((prev) => ({ ...prev, [questionId]: optionId }));
-    setIncorrectIds((prev) => prev.filter((id) => id !== questionId));
-    setSubmitError(null);
+    setDraft((prev) => ({
+      ...prev,
+      answers: { ...prev.answers, [questionId]: optionId },
+      incorrectIds: prev.incorrectIds.filter((id) => id !== questionId),
+      submitError: null,
+    }));
   }
 
   async function submitQuiz(): Promise<void> {
     if (!agreed || !allAnswered || submitting) return;
     setSubmitting(true);
-    setSubmitError(null);
-    setIncorrectIds([]);
+    setDraft((prev) => ({ ...prev, submitError: null, incorrectIds: [] }));
     try {
       const response = await api.acceptPolicy({
         version: CURRENT_POLICY_VERSION,
@@ -62,12 +72,15 @@ export function PolicyGateDialogContent({
     } catch (reason) {
       if (reason instanceof ApiError) {
         const details = reason.details as { incorrectQuestionIds?: unknown } | undefined;
-        if (details && Array.isArray(details.incorrectQuestionIds)) {
-          setIncorrectIds(details.incorrectQuestionIds.filter((item): item is string => typeof item === "string"));
-        }
-        setSubmitError(formatUserError(reason) || "提交未通过，请检查答案后重试。");
+        const nextIncorrectIds =
+          details && Array.isArray(details.incorrectQuestionIds)
+            ? details.incorrectQuestionIds.filter((item): item is string => typeof item === "string")
+            : [];
+        const nextError = formatUserError(reason) || "提交未通过，请检查答案后重试。";
+        setDraft((prev) => ({ ...prev, incorrectIds: nextIncorrectIds, submitError: nextError }));
       } else {
-        setSubmitError(formatUserError(reason));
+        const nextError = formatUserError(reason);
+        setDraft((prev) => ({ ...prev, submitError: nextError }));
       }
     } finally {
       setSubmitting(false);
@@ -110,8 +123,8 @@ export function PolicyGateDialogContent({
                 checked={agreed}
                 disabled={submitting}
                 onChange={(event) => {
-                  setAgreed(event.target.checked);
-                  setSubmitError(null);
+                  const checked = event.target.checked;
+                  setDraft((prev) => ({ ...prev, agreed: checked, submitError: null }));
                 }}
               />
               <span>我已阅读并同意上述《创意工坊使用政策》（{CURRENT_POLICY_VERSION}）</span>

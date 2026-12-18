@@ -1,11 +1,22 @@
 import { ArrowLeft } from "lucide-react";
-import { Activity, Component, lazy, type ReactNode, Suspense, useRef } from "react";
+import {
+  Activity,
+  Component,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { InstallInstanceChoice } from "../features/installed/InstallInstanceChoice";
 import type { useHostConnection } from "../features/installed/useHostConnection";
 import type { useInstalledProjects } from "../features/installed/useInstalledProjects";
 import { DiscordLinkPrompt, type DiscordPromptTarget } from "../features/policy/DiscordLinkPrompt";
+import type { PolicyQuizDraft } from "../features/policy/PolicyGateDialog";
 import type { useSiteChangelogUnread } from "../features/policy/siteChangelogUnread";
 import type { useWorkshopSession } from "./useWorkshopSession";
 
@@ -24,7 +35,86 @@ const InstallDialogContent = lazy(() =>
   import("../features/installed/InstallDialog").then((module) => ({ default: module.InstallDialogContent })),
 );
 
-class DeferredDialogBody extends Component<
+const EMPTY_POLICY_DRAFT: PolicyQuizDraft = {
+  agreed: false,
+  answers: {},
+  incorrectIds: [],
+  submitError: null,
+};
+
+const TABBABLE_SELECTOR =
+  'button:not(:disabled), [href], input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex="-1"])';
+
+function findFirstVisibleTabbable(container: HTMLElement, exclude: HTMLElement | null): HTMLElement | null {
+  for (const element of container.querySelectorAll<HTMLElement>(TABBABLE_SELECTOR)) {
+    if (element === exclude || element.closest("[hidden], [inert]")) continue;
+    if (element.tabIndex < 0) continue;
+    if (element.getClientRects().length > 0) return element;
+  }
+  return null;
+}
+
+function DeferredDialogFallback({
+  title,
+  mobileBack,
+  suspendedRef,
+}: {
+  title: string;
+  mobileBack?: { onBack: () => void };
+  suspendedRef: { current: boolean };
+}) {
+  useLayoutEffect(() => {
+    suspendedRef.current = true;
+  }, [suspendedRef]);
+
+  return (
+    <>
+      <DialogHeader className={mobileBack ? "policy-dialog-header" : undefined}>
+        {mobileBack ? (
+          <div className="detail-header-top">
+            <button type="button" className="mobile-sheet-back" onClick={mobileBack.onBack}>
+              <ArrowLeft aria-hidden="true" />
+              <span>返回</span>
+            </button>
+            <DialogTitle>正在加载</DialogTitle>
+          </div>
+        ) : (
+          <DialogTitle>正在加载</DialogTitle>
+        )}
+        <DialogDescription>正在准备弹窗内容…</DialogDescription>
+      </DialogHeader>
+      <div className="px-5 py-6 text-sm text-[var(--muted)]" role="status" aria-live="polite">
+        正在加载{title}…
+      </div>
+    </>
+  );
+}
+
+function LazyContentFocusSync({
+  contentRef,
+  suspendedRef,
+}: {
+  contentRef: { current: HTMLDivElement | null };
+  suspendedRef: { current: boolean };
+}) {
+  useLayoutEffect(() => {
+    if (!suspendedRef.current) return;
+    suspendedRef.current = false;
+    const content = contentRef.current;
+    if (!content) return;
+    const closeButton = content.querySelector<HTMLElement>(":scope > button.close");
+    const active = document.activeElement;
+    // Only hand off focus if it remained on the shell surface, trailing close button,
+    // or fell to body when a focused fallback control unmounted.
+    if (active !== content && active !== closeButton && active !== document.body && active !== null) return;
+    const first = findFirstVisibleTabbable(content, closeButton);
+    if (first && first !== active) first.focus({ preventScroll: true });
+  }, [contentRef, suspendedRef]);
+
+  return null;
+}
+
+class DeferredDialogErrorBoundary extends Component<
   {
     title: string;
     onClose: () => void;
@@ -71,34 +161,32 @@ class DeferredDialogBody extends Component<
         </>
       );
     }
-    return (
-      <Suspense
-        fallback={
-          <>
-            <DialogHeader className={this.props.mobileBack ? "policy-dialog-header" : undefined}>
-              {this.props.mobileBack ? (
-                <div className="detail-header-top">
-                  <button type="button" className="mobile-sheet-back" onClick={this.props.mobileBack.onBack}>
-                    <ArrowLeft aria-hidden="true" />
-                    <span>返回</span>
-                  </button>
-                  <DialogTitle>正在加载</DialogTitle>
-                </div>
-              ) : (
-                <DialogTitle>正在加载</DialogTitle>
-              )}
-              <DialogDescription>正在准备弹窗内容…</DialogDescription>
-            </DialogHeader>
-            <div className="px-5 py-6 text-sm text-[var(--muted)]" role="status" aria-live="polite">
-              正在加载{this.props.title}…
-            </div>
-          </>
-        }
-      >
-        {this.props.children}
-      </Suspense>
-    );
+    return this.props.children;
   }
+}
+
+function DeferredDialogBody({
+  title,
+  onClose,
+  mobileBack,
+  contentRef,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  mobileBack?: { onBack: () => void };
+  contentRef: { current: HTMLDivElement | null };
+  children: ReactNode;
+}) {
+  const suspendedRef = useRef(false);
+  return (
+    <DeferredDialogErrorBoundary title={title} onClose={onClose} mobileBack={mobileBack}>
+      <Suspense fallback={<DeferredDialogFallback title={title} mobileBack={mobileBack} suspendedRef={suspendedRef} />}>
+        {children}
+        <LazyContentFocusSync contentRef={contentRef} suspendedRef={suspendedRef} />
+      </Suspense>
+    </DeferredDialogErrorBoundary>
+  );
 }
 
 export function WorkshopGlobalDialogs({
@@ -162,10 +250,24 @@ export function WorkshopGlobalDialogs({
   const setMigrationGuideOpen = (open: boolean) => setHelpDialog(open ? "migration" : null);
   const faqPolicyLink = useRef<HTMLButtonElement>(null);
   const policySubmittingRef = useRef(false);
+  const policyContentRef = useRef<HTMLDivElement>(null);
+  const migrationContentRef = useRef<HTMLDivElement>(null);
+  const faqContentRef = useRef<HTMLDivElement>(null);
+  const installContentRef = useRef<HTMLDivElement>(null);
   const installDialogControlRef = useRef<{ busy: boolean; requestClose: (() => void) | null }>({
     busy: false,
     requestClose: null,
   });
+
+  const [policyDraft, setPolicyDraft] = useState<PolicyQuizDraft>(EMPTY_POLICY_DRAFT);
+  const pendingPolicyUserId = pendingPolicyUser?.id ?? null;
+  const previousPendingUserId = useRef<string | null>(pendingPolicyUserId);
+  useEffect(() => {
+    if (previousPendingUserId.current !== pendingPolicyUserId) {
+      previousPendingUserId.current = pendingPolicyUserId;
+      setPolicyDraft(EMPTY_POLICY_DRAFT);
+    }
+  }, [pendingPolicyUserId]);
 
   const policyRequiresQuiz = Boolean(pendingPolicyUser && !policyState?.accepted);
   const closePolicyAndFaq = () => {
@@ -195,6 +297,7 @@ export function WorkshopGlobalDialogs({
         }}
       >
         <DialogContent
+          ref={policyContentRef}
           onEscapeKeyDown={(event) => {
             if (!policyOnBack) return;
             event.preventDefault();
@@ -216,6 +319,7 @@ export function WorkshopGlobalDialogs({
           {policyDialogOpen ? (
             <DeferredDialogBody
               title="政策与须知"
+              contentRef={policyContentRef}
               mobileBack={{ onBack: policyOnBack ?? closePolicyAndFaq }}
               onClose={policyOnBack ?? closePolicyAndFaq}
             >
@@ -223,13 +327,19 @@ export function WorkshopGlobalDialogs({
                 onClose={closePolicyAndFaq}
                 onBack={policyOnBack}
                 submittingRef={policySubmittingRef}
+                draft={policyDraft}
+                setDraft={setPolicyDraft}
                 pendingUser={pendingPolicyUser}
                 policyState={policyState}
                 onCompleted={(policy) => {
+                  setPolicyDraft(EMPTY_POLICY_DRAFT);
                   setFaqOpen(false);
                   completePolicy(policy);
                 }}
-                onLogout={logout}
+                onLogout={() => {
+                  setPolicyDraft(EMPTY_POLICY_DRAFT);
+                  logout();
+                }}
               />
             </DeferredDialogBody>
           ) : null}
@@ -245,6 +355,7 @@ export function WorkshopGlobalDialogs({
       {migrationGuideOpen ? (
         <Dialog open onOpenChange={setMigrationGuideOpen}>
           <DialogContent
+            ref={migrationContentRef}
             className="faq-dialog migration-guide-dialog mobile-sheet"
             maxWidth="max-w-[600px]"
             onCloseAutoFocus={(event) => {
@@ -252,7 +363,11 @@ export function WorkshopGlobalDialogs({
               focusGuideButton();
             }}
           >
-            <DeferredDialogBody title="换站与兼容过渡指南" onClose={() => setMigrationGuideOpen(false)}>
+            <DeferredDialogBody
+              title="换站与兼容过渡指南"
+              contentRef={migrationContentRef}
+              onClose={() => setMigrationGuideOpen(false)}
+            >
               <WorkshopMigrationGuideDialogContent
                 onClose={() => setMigrationGuideOpen(false)}
                 communityInviteUrl={communityInviteUrl}
@@ -268,6 +383,7 @@ export function WorkshopGlobalDialogs({
         <Activity mode={policyDialogOpen ? "hidden" : "visible"}>
           <Dialog open onOpenChange={setFaqOpen}>
             <DialogContent
+              ref={faqContentRef}
               className="faq-dialog mobile-sheet"
               maxWidth="max-w-[600px]"
               onCloseAutoFocus={(event) => {
@@ -275,7 +391,7 @@ export function WorkshopGlobalDialogs({
                 if (!faqPolicyLink.current) focusHelpButton();
               }}
             >
-              <DeferredDialogBody title="帮助与更新日志" onClose={() => setFaqOpen(false)}>
+              <DeferredDialogBody title="帮助与更新日志" contentRef={faqContentRef} onClose={() => setFaqOpen(false)}>
                 <WorkshopFaqDialogContent
                   onClose={() => setFaqOpen(false)}
                   communityInviteUrl={communityInviteUrl}
@@ -302,6 +418,7 @@ export function WorkshopGlobalDialogs({
           }}
         >
           <DialogContent
+            ref={installContentRef}
             className="install-dialog mobile-sheet"
             onEscapeKeyDown={(event) => {
               if (installDialogControlRef.current.busy) event.preventDefault();
@@ -310,7 +427,7 @@ export function WorkshopGlobalDialogs({
               if (installDialogControlRef.current.busy) event.preventDefault();
             }}
           >
-            <DeferredDialogBody title="安装向导" onClose={() => setInstallTarget(null)}>
+            <DeferredDialogBody title="安装向导" contentRef={installContentRef} onClose={() => setInstallTarget(null)}>
               <InstallDialogContent
                 projectTitle={installTarget.title}
                 intent={installTarget.intent}
