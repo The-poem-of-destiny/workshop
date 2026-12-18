@@ -448,6 +448,11 @@ export const api = {
       },
       body: JSON.stringify({ deviceCode }),
     }),
+  clientVersion: (channel: "stable" | "staging" | "compatibility", signal?: AbortSignal) =>
+    requestJson<{ channel: string; version: string; revision: string; publishedAt?: string }>(
+      `/api/v1/client/version?channel=${encode(channel)}`,
+      { signal },
+    ),
   acquisitions: (
     projectId: string,
     client?: { version?: string; channel?: "stable" | "staging" | "compatibility"; buildToken?: string },

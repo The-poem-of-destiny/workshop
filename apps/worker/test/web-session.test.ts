@@ -6,7 +6,7 @@ import {
   mergeInstallationScan,
 } from "../web/src/features/installed/hostConnectionStatus";
 import { findTokenEstimateIssue, tokenEstimateError } from "../web/src/features/projects/projectMetadata";
-import { formatApiErrorMessage } from "../web/src/lib/api-client";
+import { formatApiErrorMessage, formatClientUpdateTime } from "../web/src/lib/api-client";
 import {
   createInstallBridge,
   InstallNotStartedError,
@@ -656,6 +656,72 @@ describe("tauri://localhost origin and cw:open-external-url bridge", () => {
     await expect(openDeviceLoginUrl(url, async () => "unsupported", fallbackOpen)).resolves.toBe(true);
     expect(fallbackOpen).toHaveBeenCalledTimes(1);
     expect(fallbackOpen).toHaveBeenCalledWith(url, "_blank");
+  });
+
+  it("formats friendly refresh guidance with script update and build timestamps for client_unverified and 426 errors", () => {
+    const publishedAt = "2026-12-18T09:00:00.000Z";
+    const clientBuiltAt = "2026-12-15T06:30:00.000Z";
+    const publishedLabel = formatClientUpdateTime(publishedAt);
+    const builtLabel = formatClientUpdateTime(clientBuiltAt);
+    expect(publishedLabel).toBeTruthy();
+    expect(builtLabel).toBeTruthy();
+
+    const tracker = createHostContextTracker();
+    const probeBoth = tracker.issueProbe("probe-both");
+    const ctxBoth = tracker.receiveContext({
+      type: "cw:context",
+      requestId: probeBoth,
+      connected: true,
+      characterName: "主角",
+      worldbooks: { primary: null, additional: [], available: [] },
+      installationScan: null,
+      clientVersion: "0.3.0",
+      clientChannel: "compatibility",
+      clientBuildToken: "stale_token_123456",
+      clientBuiltAt,
+      installCompatibility: { state: "client_unverified", publishedAt },
+    });
+    const blockBoth = installBlockReason(ctxBoth, true);
+    expect(blockBoth).toContain(publishedLabel!);
+    expect(blockBoth).toContain(builtLabel!);
+    expect(blockBoth).toContain("请刷新酒馆页面或重启酒馆 App");
+
+    const probePublishedOnly = tracker.issueProbe("probe-pub");
+    const ctxPublishedOnly = tracker.receiveContext({
+      type: "cw:context",
+      requestId: probePublishedOnly,
+      connected: true,
+      characterName: "主角",
+      worldbooks: { primary: null, additional: [], available: [] },
+      installationScan: null,
+      installCompatibility: { state: "client_unverified", publishedAt },
+    });
+    const blockPublishedOnly = installBlockReason(ctxPublishedOnly, true);
+    expect(blockPublishedOnly).toContain(publishedLabel!);
+    expect(blockPublishedOnly).toContain("旧缓存");
+
+    const probeLegacy = tracker.issueProbe("probe-legacy");
+    const ctxLegacy = tracker.receiveContext({
+      type: "cw:context",
+      requestId: probeLegacy,
+      connected: true,
+      characterName: "主角",
+      worldbooks: { primary: null, additional: [], available: [] },
+      installationScan: null,
+      installCompatibility: { state: "client_unverified" },
+    });
+    const blockLegacy = installBlockReason(ctxLegacy, true);
+    expect(blockLegacy).toContain("通常是工坊刚更新");
+    expect(blockLegacy).toContain("请先刷新酒馆页面或重启酒馆 App");
+
+    const acq426 = formatApiErrorMessage(
+      426,
+      "upgrade_required",
+      "Client build cannot be verified for the current channel",
+      { required: "0.3.0", received: "0.3.0", publishedAt },
+    );
+    expect(acq426).toContain(publishedLabel!);
+    expect(acq426).toContain("请刷新酒馆页面或重启酒馆 App");
   });
 });
 

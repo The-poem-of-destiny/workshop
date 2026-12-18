@@ -1,4 +1,5 @@
 import type { InstallScan } from "@workshop/contracts";
+import { formatUnverifiedClientMessage } from "../../lib/api-client";
 import { isInstallScan } from "../../lib/install-bridge";
 import { newId } from "../../lib/newId";
 
@@ -10,11 +11,13 @@ export interface HostContext {
   clientVersion?: string;
   clientChannel?: "stable" | "staging" | "compatibility";
   clientBuildToken?: string;
+  clientBuiltAt?: string;
   canOpenExternalUrl?: boolean;
   duplicateHost?: boolean;
   installCompatibility?: {
     state: "compatible" | "version_mismatch" | "client_unverified" | "channel_unavailable" | "unverified";
     required?: string;
+    publishedAt?: string;
   };
   error?: string;
 }
@@ -55,7 +58,7 @@ function parseWorldbooks(
 function parseCompatibility(value: unknown): HostContext["installCompatibility"] | false {
   if (value === undefined || value === null) return undefined;
   if (!isRecord(value)) return false;
-  const { state, required } = value;
+  const { state, required, publishedAt } = value;
   if (
     state !== "compatible" &&
     state !== "version_mismatch" &&
@@ -66,7 +69,12 @@ function parseCompatibility(value: unknown): HostContext["installCompatibility"]
     return false;
   }
   if (required !== undefined && typeof required !== "string") return false;
-  return { state, ...(typeof required === "string" ? { required } : {}) };
+  if (publishedAt !== undefined && typeof publishedAt !== "string") return false;
+  return {
+    state,
+    ...(typeof required === "string" ? { required } : {}),
+    ...(typeof publishedAt === "string" && publishedAt.trim() ? { publishedAt: publishedAt.trim() } : {}),
+  };
 }
 
 function parseClientChannel(value: unknown): "stable" | "staging" | "compatibility" | undefined | false {
@@ -84,6 +92,7 @@ function parseSharedContextFields(data: Record<string, unknown>) {
     !isOptionalString(data.characterName, true) ||
     !isOptionalString(data.clientVersion) ||
     !isOptionalString(data.clientBuildToken) ||
+    !isOptionalString(data.clientBuiltAt) ||
     !isOptionalString(data.error) ||
     (data.duplicateHost !== undefined && typeof data.duplicateHost !== "boolean")
   ) {
@@ -97,6 +106,8 @@ function parseSharedContextFields(data: Record<string, unknown>) {
     clientVersion: typeof data.clientVersion === "string" ? data.clientVersion : undefined,
     clientChannel,
     clientBuildToken: typeof data.clientBuildToken === "string" ? data.clientBuildToken.trim() : undefined,
+    clientBuiltAt:
+      typeof data.clientBuiltAt === "string" && data.clientBuiltAt.trim() ? data.clientBuiltAt.trim() : undefined,
     canOpenExternalUrl: typeof data.canOpenExternalUrl === "boolean" ? data.canOpenExternalUrl : undefined,
     duplicateHost: data.duplicateHost === true,
     installCompatibility,
@@ -197,7 +208,11 @@ export function installBlockReason(context: HostContext | null, embedded: boolea
       }
       return null;
     case "client_unverified":
-      return `${UNVERIFIED_CLIENT_SCRIPT_ERROR}仍可浏览和扫描。`;
+      return formatUnverifiedClientMessage({
+        publishedAt: compatibility.publishedAt,
+        clientBuiltAt: context.clientBuiltAt,
+        includeBrowseHint: true,
+      });
     case "version_mismatch": {
       const required = typeof compatibility.required === "string" ? compatibility.required : "";
       return `当前工坊脚本版本不兼容。请${required ? `更新到 ${required} 版` : "更新工坊脚本"}后重新打开工坊。仍可浏览和扫描。`;

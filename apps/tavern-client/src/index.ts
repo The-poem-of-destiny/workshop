@@ -19,6 +19,7 @@ import { createWorldbookUpdater } from "./worldbook-host.js";
 
 const CLIENT_VERSION = __CW_CLIENT_VERSION__;
 const CLIENT_BUILD_TOKEN = __CW_CLIENT_BUILD_TOKEN__;
+const CLIENT_BUILT_AT = __CW_CLIENT_BUILT_AT__;
 const DEFAULT_ORIGIN = SCRIPT_RUNTIME.defaultOrigin;
 function randomUuid(): string {
   if (typeof globalThis.crypto?.randomUUID === "function") return globalThis.crypto.randomUUID();
@@ -125,6 +126,7 @@ const installations = createInstallManager(
 async function checkInstallCompatibility(): Promise<{
   state: "compatible" | "version_mismatch" | "client_unverified" | "channel_unavailable" | "unverified";
   required?: string;
+  publishedAt?: string;
 }> {
   const url = new URL("/api/v1/client/compatibility", workshopOrigin());
   url.searchParams.set("version", CLIENT_VERSION);
@@ -135,19 +137,23 @@ async function checkInstallCompatibility(): Promise<{
     if (response.ok) {
       const result = await response.json();
       if (result?.channel === SCRIPT_CHANNEL) {
-        if (result.compatible === true && result.required === CLIENT_VERSION) return { state: "compatible" };
+        const publishedAt =
+          typeof result.publishedAt === "string" && result.publishedAt.trim() ? result.publishedAt.trim() : undefined;
+        if (result.compatible === true && result.required === CLIENT_VERSION) {
+          return { state: "compatible", ...(publishedAt ? { publishedAt } : {}) };
+        }
         if (result.compatible === false && result.reason === "channel_unavailable") {
           return { state: "channel_unavailable" };
         }
         if (result.compatible === false && result.reason === "client_unverified") {
-          return { state: "client_unverified" };
+          return { state: "client_unverified", ...(publishedAt ? { publishedAt } : {}) };
         }
         if (
           result.compatible === false &&
           result.reason === "version_mismatch" &&
           typeof result.required === "string"
         ) {
-          return { state: "version_mismatch", required: result.required };
+          return { state: "version_mismatch", required: result.required, ...(publishedAt ? { publishedAt } : {}) };
         }
       }
     }
@@ -191,6 +197,7 @@ async function contextPayload() {
     clientVersion: CLIENT_VERSION,
     clientChannel: SCRIPT_CHANNEL,
     clientBuildToken: CLIENT_BUILD_TOKEN,
+    clientBuiltAt: CLIENT_BUILT_AT,
     canOpenExternalUrl: hasNativeExternalOpener(hostWindow()),
   };
 }

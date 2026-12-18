@@ -1,6 +1,6 @@
 import type { InstallScan } from "@workshop/contracts";
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { formatUserError, type MeResponse, type ProjectSummary } from "../../api";
+import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import {
   createInstallBridge,
   type InstallBridge,
@@ -248,6 +248,41 @@ export function useHostConnection({
       }
     },
   });
+  const unverifiedChannel =
+    context?.connected &&
+    context.installCompatibility?.state === "client_unverified" &&
+    !context.installCompatibility.publishedAt
+      ? (context.clientChannel ?? "stable")
+      : null;
+  useEffect(() => {
+    if (!unverifiedChannel) return;
+    const controller = new AbortController();
+    void api
+      .clientVersion(unverifiedChannel, controller.signal)
+      .then((info) => {
+        const publishedAt = typeof info.publishedAt === "string" ? info.publishedAt.trim() : "";
+        if (!publishedAt || controller.signal.aborted) return;
+        setContext((previous) => {
+          if (
+            !previous?.connected ||
+            previous.installCompatibility?.state !== "client_unverified" ||
+            previous.installCompatibility.publishedAt
+          ) {
+            return previous;
+          }
+          const updated: HostContext = {
+            ...previous,
+            installCompatibility: { ...previous.installCompatibility, publishedAt },
+          };
+          latestHostContext.current = updated;
+          return updated;
+        });
+      })
+      .catch(() => {
+        // Keep the generic refresh guidance when version lookup fails.
+      });
+    return () => controller.abort();
+  }, [unverifiedChannel]);
   const installationState = (project: ProjectSummary): InstallState => projectInstallationState(context, project);
   // Older hosts may report a chat speaker even though the scan explicitly found no character.
   const displayContext = useMemo(
