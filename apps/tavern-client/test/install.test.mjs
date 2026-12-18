@@ -1386,6 +1386,30 @@ function startPackJson(label = "v1", packName = "边境骑士团") {
   });
 }
 
+test("start-only uninstall restores its record after a proven slot race and allows a fresh retry", async () => {
+  const h = harness();
+  const install = await h.manager.preview({
+    action: "install",
+    project: { id: "start-mod", version: "1" },
+    files: { start: startPackJson("v1") },
+  });
+  await h.manager.confirm(install.previewId);
+  const intent = { action: "uninstall", instanceId: install.instanceId };
+  const preview = await h.manager.preview(intent);
+  h.state.beforeUpdate = () => {
+    h.state.packs.start.user = { presets: [{ id: "racing-user-edit" }] };
+  };
+  await assert.rejects(h.manager.confirm(preview.previewId), /角色开局设定已改变/);
+  assert.equal(h.state.records[install.instanceId].pending, undefined);
+  assert.ok(h.state.packs.start.external["cw:start-mod"]);
+  h.state.beforeUpdate = null;
+  const retry = await h.manager.preview(intent);
+  await h.manager.confirm(retry.previewId);
+  assert.equal(h.state.records[install.instanceId], undefined);
+  assert.equal(h.state.packs.start.external?.["cw:start-mod"], undefined);
+  assert.deepEqual(h.state.packs.start.user.presets, [{ id: "racing-user-edit" }]);
+});
+
 test("start-pack slot normalizes cw:<projectId> + [工坊] name, isolates user/third-party packs, adopts manual imports, and guards character integrity", async () => {
   const h = harness();
   const userPersonal = { presets: [{ id: "u1", name: "我的自定义预设" }] };

@@ -125,26 +125,6 @@ async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot, b
   await changeRecords(host, changes);
 }
 
-async function applyStartSlot(host: InstallHost, plan: Plan, fresh: Snapshot, checkContext: () => void): Promise<void> {
-  const { old, intent, start } = plan;
-  if (stable(old?.start ?? null) === stable(start)) return;
-  if (!host.updatePack || !host.packs) throw new Error("当前客户端宿主不支持开局设定槽位写入");
-  const projectId = intent.project?.id ?? old!.instance.projectId;
-  const expectedBefore = fresh.packs?.start ?? null;
-  let desiredAfter: unknown = null;
-  checkContext();
-  await host.updatePack("start", (current) => {
-    checkContext();
-    if (stable(current ?? null) !== stable(expectedBefore)) throw new Error("角色开局设定已改变，请重新预览");
-    desiredAfter = writeExternalPackSlot("start", current, projectId, start);
-    return desiredAfter;
-  });
-  const actualAfter = host.packs().start ?? null;
-  if (stable(actualAfter) !== stable(desiredAfter)) {
-    throw new Error("状态未知：角色开局设定写入后重读不一致，请重新扫描");
-  }
-}
-
 // Keep host diagnostics out of the player-facing receipt (including nested network/abort text).
 export class InstallWriteError extends Error {
   readonly receipt: string;
@@ -170,9 +150,12 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
   const target = result.target.worldbook;
   const expected = new Map(fresh.books);
   const oldRegex = new Set((old?.regex ?? []).map((r: Row) => stable(r)));
-  const checkContext = () => {
-    if (host.character() !== fresh.character || stable(host.bindings()) !== stable(fresh.bindings))
-      throw new Error("角色或绑定已改变，请重新预览");
+  const checkContext = (reject?: (message: string) => never) => {
+    if (host.character() !== fresh.character || stable(host.bindings()) !== stable(fresh.bindings)) {
+      const message = "角色或绑定已改变，请重新预览";
+      if (reject) reject(message);
+      throw new Error(message);
+    }
   };
   checkContext();
   checkCancelled();
@@ -182,6 +165,11 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
   // Only a rejection we originated before giving the host replacement data proves no
   // replacement happened. A host exception, including a wrapped exception, is ambiguous.
   let comparisonRejection: Error | undefined;
+  let replacementProposed = false;
+  const propose = <T>(replacement: T): T => {
+    replacementProposed = true;
+    return replacement;
+  };
   const rejectComparison = (message: string): never => {
     comparisonRejection = new Error(message);
     throw comparisonRejection;
@@ -189,11 +177,12 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
   const writeHost = async (write: () => Promise<unknown>) => {
     const before = hostMayHaveWritten;
     comparisonRejection = undefined;
+    replacementProposed = false;
     hostMayHaveWritten = true;
     try {
       await write();
     } catch (error) {
-      if (error === comparisonRejection && comparisonRejection) hostMayHaveWritten = before;
+      if (!replacementProposed && comparisonRejection && error === comparisonRejection) hostMayHaveWritten = before;
       throw error;
     }
   };
@@ -213,11 +202,11 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
         checkContext();
         await writeHost(() =>
           host.updateBook(name, (rows) => {
-            checkContext();
+            checkContext(rejectComparison);
             if (stable(rows) !== stable(expected.get(name))) rejectComparison("世界书已改变，请重新预览");
             const next = plannedBookRows(fresh, old, intent, target, book, name, rows);
             expected.set(name, next);
-            return next;
+            return propose(next);
           }),
         );
         const actual = await host.book(name);
@@ -236,9 +225,9 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       const desiredRegex = [...fresh.regex.filter((row) => !oldRegex.has(stable(row))), ...regex];
       await writeHost(() =>
         host.updateRegex((rows) => {
-          checkContext();
+          checkContext(rejectComparison);
           if (stable(rows) !== stable(fresh.regex)) rejectComparison("当前角色卡的正则已变化，请重新检查");
-          return desiredRegex;
+          return propose(desiredRegex);
         }),
       );
       if (stable(host.regex().map(projectRegex)) !== stable(desiredRegex.map(projectRegex)))
@@ -259,7 +248,22 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       await applyRegex();
     }
     if (intent.action !== "migrate" && stable(old?.start ?? null) !== stable(plan.start)) {
-      await writeHost(() => applyStartSlot(host, plan, fresh, checkContext));
+      const { updatePack, packs } = host;
+      if (!updatePack || !packs) throw new Error("当前客户端宿主不支持开局设定槽位写入");
+      const expectedBefore = fresh.packs?.start ?? null;
+      const projectId = intent.project?.id ?? old!.instance.projectId;
+      let desiredAfter: unknown;
+      checkContext();
+      await writeHost(() =>
+        updatePack.call(host, "start", (current) => {
+          checkContext(rejectComparison);
+          if (stable(current ?? null) !== stable(expectedBefore)) rejectComparison("角色开局设定已改变，请重新预览");
+          desiredAfter = writeExternalPackSlot("start", current, projectId, plan.start);
+          return propose(desiredAfter);
+        }),
+      );
+      if (stable(packs.call(host).start ?? null) !== stable(desiredAfter))
+        throw new Error("状态未知：角色开局设定写入后重读不一致，请重新扫描");
     }
     if (intent.bindWorldbook && target) {
       // Only claim a completed book write after applyBooks has checked its read-back.
