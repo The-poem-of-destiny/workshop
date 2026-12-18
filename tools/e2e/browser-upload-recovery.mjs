@@ -11,7 +11,18 @@ async function createDraftProject(api, title) {
     tokens.author,
   );
   assert(res.response.status === 201, `create recovery fixture ${res.response.status}: ${res.body}`);
-  return JSON.parse(res.body);
+  const created = JSON.parse(res.body);
+  const visibility = await api(
+    `/api/v1/projects/${created.project.id}/visibility`,
+    {
+      method: "PATCH",
+      headers: { "content-type": "application/json", "if-match": String(created.rowVersion) },
+      body: JSON.stringify({ visibility: "public" }),
+    },
+    tokens.author,
+  );
+  assert(visibility.response.ok, `enable fixture review ${visibility.response.status}: ${visibility.body}`);
+  return { ...created, rowVersion: JSON.parse(visibility.body).rowVersion };
 }
 
 async function openDraftReleaseTab(browser, base, observePage, title) {

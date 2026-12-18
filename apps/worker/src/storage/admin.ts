@@ -324,7 +324,9 @@ function approvalStatement(db: D1Database, target: SubmissionTargetRow, submissi
   return db
     .prepare(`
         UPDATE projects
-        SET published_version_id = ?, published_at = COALESCE(published_at, ?), published_updated_at = ?, published_cover_asset_id = NULL,
+        SET published_version_id = ?,
+            published_at = CASE WHEN projects.published_version_id IS NULL THEN COALESCE(published_at, ?) ELSE published_at END,
+            published_updated_at = ?, published_cover_asset_id = NULL,
             row_version = row_version + 1, updated_at = ?
         FROM submissions s
         JOIN project_versions r ON r.id = s.version_id
@@ -335,7 +337,7 @@ function approvalStatement(db: D1Database, target: SubmissionTargetRow, submissi
             AND ar.status NOT IN ('queued','running') AND ar.report_hash IS ? AND ar.checker_version IS ?)
           AND r.manifest_hash IS ?
           AND projects.deleted_at IS NULL
-          AND (projects.published_version_id IS NULL OR projects.visibility = 'public')
+          AND projects.visibility = 'public' AND projects.archived_at IS NULL
           AND projects.published_version_id IS s.base_published_version_id
           AND projects.published_version_id IS NOT s.version_id
           AND NOT EXISTS (SELECT 1 FROM manual_reviews WHERE submission_id = s.id)
@@ -417,10 +419,7 @@ export async function reviewAdminSubmission(
         AND EXISTS (SELECT 1 FROM project_versions r WHERE r.id = submissions.version_id AND r.manifest_hash IS ?)
         AND NOT EXISTS (SELECT 1 FROM manual_reviews WHERE submission_id = ?)
         AND (
-          ? = 0 OR EXISTS (
-            SELECT 1 FROM projects
-            WHERE id = ? AND deleted_at IS NULL AND published_version_id = ?
-          )
+          ? = 0 OR changes() = 1
         )
     `)
       .bind(
@@ -432,8 +431,6 @@ export async function reviewAdminSubmission(
         target.manifest_hash,
         submissionId,
         approval ? 1 : 0,
-        target.project_id,
-        target.version_id,
       ),
     db
       .prepare(`

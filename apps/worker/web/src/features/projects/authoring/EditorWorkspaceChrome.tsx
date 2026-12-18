@@ -109,6 +109,7 @@ export function EditorTopBar({
   onNewVersion,
   onCreateFirstVersion,
   onSubmit,
+  submitLabel,
   onSelectTab,
 }: {
   title: string;
@@ -136,6 +137,7 @@ export function EditorTopBar({
   onNewVersion?: () => void;
   onCreateFirstVersion: () => void;
   onSubmit: () => void;
+  submitLabel: string;
   onSelectTab: (id: EditorTabId) => void;
 }) {
   return (
@@ -241,7 +243,7 @@ export function EditorTopBar({
               </button>
             ) : (
               <button type="button" disabled={!canSubmitAction} onClick={onSubmit} className={EDITOR_PRIMARY_BTN_CLASS}>
-                核对送审
+                {submitLabel}
               </button>
             )
           ) : null}

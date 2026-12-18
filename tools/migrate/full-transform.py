@@ -261,8 +261,10 @@ def main():
         current = projects[str(draft_id)]
         projection = pub if pub is not None else current
         visible = bool(pub and pub.get("visibility") == 1)
-        published_at = (pub.get("latest_approved_at") or pub.get("reviewed_at")) if pub else None
-        if pub and not published_at:
+        # A selected approval timestamp dates the current version, not the
+        # project's first public listing. The legacy snapshot does not prove the latter.
+        published_updated_at = (pub.get("latest_approved_at") or pub.get("reviewed_at")) if pub else None
+        if pub and not published_updated_at:
             issue("projects", pub, "published timestamp is not present in source")
         def common(v):
             return {"title": v["name"], "description": v.get("description"),
@@ -278,7 +280,7 @@ def main():
             "visibility": "public" if visible else "private",
             "working_version_id": revision_by_source[str(draft_id)],
             "published_version_id": revision_by_source[str(published_id)] if pub else None,
-            "published_at": published_at, "published_updated_at": published_at,
+            "published_at": None, "published_updated_at": published_updated_at,
             "downloads_count": base.get("downloads_count") or 0,
             "likes_count": base.get("likes_count") or 0, "subscriptions_count": 0,
             "created_at": base["created_at"], "updated_at": base["updated_at"]})

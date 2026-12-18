@@ -277,7 +277,7 @@ def source_reconcile(data, dump, manifest_path, *, migrations=None):
         published_version_by_root[root] = version_id(published) if published else None
         expected_projects.append((root, str(base["author_id"]), version_id(draft),
                                   version_id(published) if published else None, visibility,
-                                  (pub.get("latest_approved_at") or pub.get("reviewed_at")) if pub else None,
+                                  None,  # The source snapshot has no authoritative first-public timestamp.
                                   (pub.get("latest_approved_at") or pub.get("reviewed_at")) if pub else None,
                                   base.get("downloads_count") or 0, base.get("likes_count") or 0,
                                   subscriptions[root], base.get("created_at"), base.get("updated_at"), None))

@@ -199,7 +199,7 @@ class SourceReconciliationTest(unittest.TestCase):
             "users", "projects", "project_versions", "collections", "collection_projects", "project_likes", "project_subscriptions",
             "project_experience_notes", "project_metrics_daily", "site_settings", "audit_events", "recommendations", "assets")}
         self.tables["users"] = [{"id": "u1", "username": "synthetic", "global_name": None, "avatar": None, "role": "member", "created_at": "t1", "updated_at": "t2"}]
-        self.tables["projects"] = [{"id": "p1", "author_id": "u1", "working_version_id": REVISION, "published_version_id": REVISION, "visibility": "public", "published_at": "t1", "published_updated_at": "t1", "downloads_count": 0, "likes_count": 0, "subscriptions_count": 0, "created_at": "t1", "updated_at": "t2"}]
+        self.tables["projects"] = [{"id": "p1", "author_id": "u1", "working_version_id": REVISION, "published_version_id": REVISION, "visibility": "public", "published_at": None, "published_updated_at": "t1", "downloads_count": 0, "likes_count": 0, "subscriptions_count": 0, "created_at": "t1", "updated_at": "t2"}]
         self.tables["project_experience_notes"] = [{"project_id": "p1", "user_id": "u1", "project_version_id": REVISION, "rating": 5,
             "comment_text": "Original private note", "created_at": "t1", "updated_at": "t2"}]
         self.tables["project_versions"] = [{"id": REVISION, "project_id": "p1", "version_no": 1, "created_by": "u1", "created_at": "t1", "title": "Example", "description": "Description", "project_type": "角色", "included_types": "[]", "tags": "[]", "entry_index": taxonomy.stable({"schemaVersion": 1, "entries": []}), "worldbook_count": 0, "regex_count": 0, "manifest_hash": hashlib.sha256(b"").hexdigest(), "cover_position_x": 50, "cover_position_y": 50, "cover_zoom": 1}]
@@ -398,6 +398,20 @@ class SourceReconciliationTest(unittest.TestCase):
                 self.assertNotEqual(working["id"], published["id"])
                 result, report = self.run_source(data, dump)
                 self.assertEqual(result.returncode, 0, (result.stderr, report))
+
+    def test_current_approval_is_not_legacy_first_publication(self):
+        dump = self.snapshot_dump()
+        data = self.run_transform(dump)
+        (project,) = data["tables"]["projects"]
+        # In the literal source fixture, creation is t1 and the current release
+        # was approved at t2; the date first visible to readers is not recorded.
+        self.assertIsNone(project["published_at"])
+        self.assertEqual(project["published_updated_at"], "t2")
+        good, report = self.run_source(data, dump)
+        self.assertEqual(good.returncode, 0, report)
+        project["published_at"] = "t2"
+        wrong, report = self.run_source(data, dump)
+        self.assertNotEqual(wrong.returncode, 0, report)
 
     def test_unpublished_projection_uses_working_snapshot_without_published_url(self):
         dump = self.snapshot_dump(published=False)

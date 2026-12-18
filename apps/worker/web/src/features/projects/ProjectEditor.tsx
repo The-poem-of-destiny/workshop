@@ -339,6 +339,10 @@ export function ProjectEditor({
     metadataInvalid,
     dirtyCount: dirtyTabs.size,
   });
+  const openVisibility = () => {
+    setActiveTab("manage");
+    setVisibilityOpen(true);
+  };
   const draftVersionLabel = formatVersionBadge(form.versionLabel, workingVersionId ? "编辑中" : "未建版本");
   const advancedFilled = hasAdvancedContent(form);
   const tabBadge = (id: EditorTabId) =>
@@ -379,7 +383,8 @@ export function ProjectEditor({
         onSave={() => void save()}
         onNewVersion={onNewVersion}
         onCreateFirstVersion={() => void createFirstVersion()}
-        onSubmit={submit}
+        onSubmit={entry.project.visibility === "private" ? openVisibility : submit}
+        submitLabel={entry.project.visibility === "private" ? "先设为公开" : "核对送审"}
         onSelectTab={selectTab}
       />
 
@@ -400,10 +405,7 @@ export function ProjectEditor({
             busy={anyBusy}
             canAuthor={canAuthor}
             visibilityStale={visibilityRecovery.stale}
-            onPublish={() => {
-              setActiveTab("manage");
-              setVisibilityOpen(true);
-            }}
+            onPublish={openVisibility}
             onWithdrawAndEdit={onWithdrawAndEdit}
             onWithdrawOnly={onWithdrawOnly}
           />

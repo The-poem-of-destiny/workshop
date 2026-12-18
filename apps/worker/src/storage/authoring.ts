@@ -475,11 +475,16 @@ export async function updateVisibility(
   const now = new Date().toISOString();
   const nextVersion = expectedVersion + 1;
   const auditId = crypto.randomUUID();
+  // Older approved-private projects can have no recorded date. Do not let an
+  // undated historical release with a recorded update date become a new listing again.
   const statements: D1PreparedStatement[] = [
     db
-      .prepare(`UPDATE projects SET visibility = ?, row_version = row_version + 1, updated_at = ?
+      .prepare(`UPDATE projects SET visibility = ?, row_version = row_version + 1, updated_at = ?,
+      published_at = CASE WHEN ? = 'public' AND visibility = 'private'
+        AND published_version_id IS NOT NULL AND published_updated_at IS NULL
+        THEN COALESCE(published_at, ?) ELSE published_at END
       WHERE id = ? AND deleted_at IS NULL AND (author_id = ? OR ? IN ('owner', 'reviewer')) AND row_version = ?`)
-      .bind(input.visibility, now, projectId, session.userId, session.role, expectedVersion),
+      .bind(input.visibility, now, input.visibility, now, projectId, session.userId, session.role, expectedVersion),
     db
       .prepare(`
         INSERT INTO audit_events (id, action, target_type, target_id, actor_id, detail, created_at)
@@ -494,7 +499,7 @@ export async function updateVisibility(
         now,
       ),
   ];
-  if (input.visibility !== "public" && current.published_version_id !== null) {
+  if (input.visibility !== "public") {
     statements.push(
       db
         .prepare(`
@@ -511,11 +516,11 @@ export async function updateVisibility(
       db
         .prepare(`
         UPDATE submissions
-        SET status = 'superseded', resolved_at = ?
+        SET status = 'superseded', resolved_at = ?, withdrawn_at = ?, withdrawn_by = ?
         WHERE project_id = ? AND status IN ('pending', 'checking')
           AND EXISTS (SELECT 1 FROM audit_events WHERE id = ?)
       `)
-        .bind(now, projectId, auditId),
+        .bind(now, now, session.userId, projectId, auditId),
     );
   }
   const results = await db.batch(statements);

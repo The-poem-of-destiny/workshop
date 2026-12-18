@@ -247,6 +247,8 @@ describe("project token estimates", () => {
       .run();
 
     const computedEstimate = estimateWorldbookTokens(rawWorldbook);
+    // Storage-level fixture: the author has enabled public listing before review.
+    await bindings.DB.prepare("UPDATE projects SET visibility = 'public' WHERE id = ?").bind(created.project.id).run();
     const submitted = await submitVersion(
       bindings.DB,
       authorSession,

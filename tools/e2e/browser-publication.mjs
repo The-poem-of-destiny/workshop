@@ -2,6 +2,18 @@ import { assert, sleep, tokens } from "./harness.mjs";
 
 const publicCatalogue = (response) => new URL(response.url()).pathname === "/api/v1/projects";
 
+export async function markDraftPublic(page, editor) {
+  await editor.getByRole("button", { name: "先设为公开", exact: true }).click();
+  const [outcome] = await Promise.all([
+    page.waitForResponse(
+      (response) => response.url().endsWith("/visibility") && response.request().method() === "PATCH",
+    ),
+    page.getByRole("button", { name: "确认公开", exact: true }).click(),
+  ]);
+  assert(outcome.ok(), `prepare public release ${outcome.status()}: ${await outcome.text()}`);
+  await editor.getByRole("button", { name: "核对送审", exact: true }).waitFor();
+}
+
 export async function waitForPublicCard(api, query, id, visible) {
   const deadline = Date.now() + 10_000;
   do {

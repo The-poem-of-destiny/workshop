@@ -1,4 +1,5 @@
 import { checkImageReplacement } from "./browser-author-cover.mjs";
+import { markDraftPublic } from "./browser-publication.mjs";
 import { checkMixedTokenEstimate, mixedTokenWorldbook } from "./browser-token-estimates.mjs";
 import {
   checkMarkdownToolbarAndUndo,
@@ -180,6 +181,8 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   );
   assert((await editor.locator(".tag-chip").count()) === 19, "saved ordinary tags survive a full reload");
 
+  await markDraftPublic(page, editor);
+  await openEditorTab(editor, "作品资料");
   const review = editor.getByRole("button", { name: "核对送审", exact: true });
   await checkMarkdownToolbarAndUndo(page, editor);
   await checkSubmissionTokenJump(page, editor, openEditorTab, review);
@@ -816,7 +819,17 @@ export async function runWithdrawAndDeleteCheck(ctx) {
       tokens.author,
     );
     assert(wbRes.response.status === 200, `draft worldbook upload ${wbRes.response.status}`);
-    const nextRow = JSON.parse(wbRes.body).rowVersion;
+    const visibility = await api(
+      `/api/v1/projects/${draftEntry.project.id}/visibility`,
+      {
+        method: "PATCH",
+        headers: { "content-type": "application/json", "if-match": String(JSON.parse(wbRes.body).rowVersion) },
+        body: JSON.stringify({ visibility: "public" }),
+      },
+      tokens.author,
+    );
+    assert(visibility.response.ok, `enable public review ${visibility.response.status}: ${visibility.body}`);
+    const nextRow = JSON.parse(visibility.body).rowVersion;
     const subRes = await api(
       `/api/v1/projects/${draftEntry.project.id}/versions/${draftEntry.workingVersionId}/submit`,
       {

@@ -63,7 +63,7 @@ async function seedLimitSubmission(id: string) {
     .bind(`u-${id}`, `u-${id}`, now, now)
     .run();
   await bindings.DB.prepare(
-    "INSERT INTO projects (id, author_id, visibility, created_at, updated_at) VALUES (?, ?, 'private', ?, ?)",
+    "INSERT INTO projects (id, author_id, visibility, created_at, updated_at) VALUES (?, ?, 'public', ?, ?)",
   )
     .bind(id, `u-${id}`, now, now)
     .run();

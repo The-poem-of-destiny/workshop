@@ -33,7 +33,7 @@ async function seed() {
       ('member', 'member', 'Member', 'member', '${CURRENT_POLICY_VERSION}', '${now}', '${now}', '${now}');
     INSERT INTO projects
       (id, author_id, visibility, updated_at)
-    VALUES ('p1', 'member', 'private', '${now}');
+    VALUES ('p1', 'member', 'public', '${now}');
     INSERT INTO project_versions
       (id, project_id, version_no, title, description, project_type, included_types,
        tags, manifest_hash, created_by, created_at)
@@ -91,7 +91,7 @@ describe("admin review and publishing", () => {
         {
           id: "s1",
           projectTitle: "Submitted title",
-          projectVisibility: "private",
+          projectVisibility: "public",
           gate: "warn",
           checkerVersion: "client-1",
         },

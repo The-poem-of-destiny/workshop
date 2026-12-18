@@ -88,6 +88,16 @@ async function request(path: string, init: RequestInit = {}, token = "author-tok
   return SELF.fetch("https://workshop.test/api/v1/projects" + (path === "/" ? "" : path), { ...init, headers });
 }
 
+async function setPublic(projectId: string, rowVersion: number) {
+  const response = await request(`/${projectId}/visibility`, {
+    method: "PATCH",
+    headers: { "if-match": String(rowVersion) },
+    body: JSON.stringify({ visibility: "public" }),
+  });
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { rowVersion: number }).rowVersion;
+}
+
 beforeAll(async () => {
   await applySchema(bindings.DB);
   bindings.DISCORD_ALLOWED_GUILD_IDS = "1417861565679669272,1134557553011998840";
@@ -324,9 +334,10 @@ describe("authoring write paths", () => {
     });
     expect(uploaded.status).toBe(200);
     const saved = uploadResponseSchema.parse(await uploaded.json());
+    const publicVersion = await setPublic(draft.project.id, saved.rowVersion);
     const submitted = await request(`/${draft.project.id}/versions/${draft.workingVersionId}/submit`, {
       method: "POST",
-      headers: { "if-match": String(saved.rowVersion) },
+      headers: { "if-match": String(publicVersion) },
       body: JSON.stringify({ gate: "warn" }),
     });
     expect(submitted.status).toBe(201);
@@ -357,9 +368,10 @@ describe("authoring write paths", () => {
     });
     expect(upload.status).toBe(200);
     const saved = uploadResponseSchema.parse(await upload.json());
+    const publicVersion = await setPublic(draft.project.id, saved.rowVersion);
     const submitted = await request(`/${draft.project.id}/versions/${draft.workingVersionId}/submit`, {
       method: "POST",
-      headers: { "if-match": String(saved.rowVersion) },
+      headers: { "if-match": String(publicVersion) },
       body: JSON.stringify({ gate: "warn" }),
     });
     expect(submitted.status).toBe(201);
@@ -711,9 +723,10 @@ describe("authoring write paths", () => {
         .first(),
     ).toEqual({ worldbook_count: 0, regex_count: 1 });
     await expect((await bindings.R2.get(asset!.r2_key))?.text()).resolves.toBe(text);
+    const publicVersion = await setPublic(first.project.id, 6);
     const submittedRegex = await request(`/${first.project.id}/versions/${regexOnly.versionId}/submit`, {
       method: "POST",
-      headers: { "if-match": "6" },
+      headers: { "if-match": String(publicVersion) },
       body: JSON.stringify({ gate: "missing", acknowledged: true }),
     });
     expect(submittedRegex.status).toBe(201);
@@ -1007,9 +1020,10 @@ describe("authoring write paths", () => {
       },
     });
     const up1Body = (await up1.json()) as { rowVersion: number };
+    const publicVersion = await setPublic(first.project.id, up1Body.rowVersion);
     const sub1 = await request(`/${first.project.id}/versions/${first.workingVersionId}/submit`, {
       method: "POST",
-      headers: { "if-match": String(up1Body.rowVersion) },
+      headers: { "if-match": String(publicVersion) },
       body: JSON.stringify({ gate: "block" }),
     });
     expect(sub1.status).toBe(201);
@@ -1279,9 +1293,10 @@ describe("authoring write paths", () => {
     });
     expect(upload.status).toBe(200);
     const uploaded = (await upload.json()) as { rowVersion: number };
+    const publicVersion = await setPublic(first.project.id, uploaded.rowVersion);
     const submit = await request(`/${first.project.id}/versions/${first.workingVersionId}/submit`, {
       method: "POST",
-      headers: { "if-match": String(uploaded.rowVersion) },
+      headers: { "if-match": String(publicVersion) },
       body: JSON.stringify({ gate: "block", checkerVersion: "c1" }),
     });
     expect(submit.status).toBe(201);
@@ -1423,9 +1438,10 @@ describe("authoring write paths", () => {
       headers: { "content-type": "application/json", "content-length": String(validWorldbookBytes), "if-match": "1" },
     });
     const uploaded = (await upload.json()) as { rowVersion: number };
+    const publicVersion = await setPublic(first.project.id, uploaded.rowVersion);
     const submission = await request(`/${first.project.id}/versions/${first.workingVersionId}/submit`, {
       method: "POST",
-      headers: { "if-match": String(uploaded.rowVersion) },
+      headers: { "if-match": String(publicVersion) },
       body: JSON.stringify({}),
     });
     expect(submission.status).toBe(201);
@@ -1617,9 +1633,10 @@ describe("authoring write paths", () => {
       headers: { "content-type": "application/json", "content-length": String(validWorldbookBytes), "if-match": "1" },
     });
     const uploaded = (await upload.json()) as { rowVersion: number };
+    const publicVersion = await setPublic(project.project.id, uploaded.rowVersion);
     const submitted = await request(`/${project.project.id}/versions/${project.workingVersionId}/submit`, {
       method: "POST",
-      headers: { "if-match": String(uploaded.rowVersion) },
+      headers: { "if-match": String(publicVersion) },
       body: JSON.stringify({}),
     });
     expect(submitted.status).toBe(201);
@@ -1686,6 +1703,7 @@ describe("authoring write paths", () => {
     expect((await upload("worldbook", JSON.stringify({ entries: [] }))).status).toBe(400);
     expect((await upload("regex", validWorldbook)).status).toBe(400);
 
+    rowVersion = await setPublic(project.project.id, rowVersion);
     const emptySubmit = await request(`/${project.project.id}/versions/${project.workingVersionId}/submit`, {
       method: "POST",
       headers: { "if-match": String(rowVersion) },
@@ -1854,9 +1872,10 @@ describe("authoring write paths", () => {
     const afterDel = (await delOpening.json()) as { versionId: string; entryCount: number; rowVersion: number };
     expect(afterDel.entryCount).toBe(1);
 
+    const publicVersion = await setPublic(draft.project.id, afterDel.rowVersion);
     const submitted = await request(`/${draft.project.id}/versions/${afterDel.versionId}/submit`, {
       method: "POST",
-      headers: { "if-match": String(afterDel.rowVersion) },
+      headers: { "if-match": String(publicVersion) },
       body: JSON.stringify({ gate: "pass" }),
     });
     expect(submitted.status).toBe(201);
@@ -2024,9 +2043,10 @@ describe("authoring write paths", () => {
     expect(colRes.status).toBe(201);
     const { id: collectionId } = (await colRes.json()) as { id: string };
 
+    const publicVersion = await setPublic(draft.project.id, afterUpload);
     const subRes = await request(`/${draft.project.id}/versions/${draft.workingVersionId}/submit`, {
       method: "POST",
-      headers: { "content-type": "application/json", "if-match": String(afterUpload) },
+      headers: { "content-type": "application/json", "if-match": String(publicVersion) },
       body: JSON.stringify({ clientGate: "block" }),
     });
     expect(subRes.status).toBe(201);

@@ -110,14 +110,16 @@ async function seedUser(id: string, role: string) {
     .bind(hash, id, "2099-01-01T00:00:00.000Z")
     .run();
 }
-async function create(): Promise<Draft> {
+async function create(makePublic = true): Promise<Draft> {
   const response = await author(
     "/",
     json("POST", { title: "Published original", projectType: "角色", description: "Original description" }),
   );
   expect(response.status).toBe(201);
   const body = (await response.json()) as { project: { id: string }; workingVersionId: string; rowVersion: number };
-  return { id: body.project.id, versionId: body.workingVersionId, rowVersion: body.rowVersion };
+  const draft = { id: body.project.id, versionId: body.workingVersionId, rowVersion: body.rowVersion };
+  if (makePublic) await markPublic(draft);
+  return draft;
 }
 async function upload(draft: Draft, kind: "worldbook" | "cover", body: string | Uint8Array) {
   const bytes = typeof body === "string" ? new TextEncoder().encode(body) : body;
@@ -130,6 +132,11 @@ async function upload(draft: Draft, kind: "worldbook" | "cover", body: string | 
     },
     body: new Uint8Array(bytes).buffer,
   });
+  expect(response.status).toBe(200);
+  draft.rowVersion = ((await response.json()) as { rowVersion: number }).rowVersion;
+}
+async function markPublic(draft: Draft) {
+  const response = await author(`/${draft.id}/visibility`, json("PATCH", { visibility: "public" }, draft.rowVersion));
   expect(response.status).toBe(200);
   draft.rowVersion = ((await response.json()) as { rowVersion: number }).rowVersion;
 }
@@ -204,9 +211,6 @@ async function published(): Promise<Draft> {
     checkStatus: "done",
   });
   await refresh(draft);
-  const response = await author(`/${draft.id}/visibility`, json("PATCH", { visibility: "public" }, draft.rowVersion));
-  expect(response.status).toBe(200);
-  draft.rowVersion = ((await response.json()) as { rowVersion: number }).rowVersion;
   return draft;
 }
 async function history(id: string) {
@@ -267,6 +271,65 @@ beforeEach(async () => {
 });
 
 describe("unified frozen submissions", () => {
+  it("requires public intent and only exposes a first version after approval", async () => {
+    const draft = await create(false);
+    await upload(draft, "worldbook", worldbook);
+    const read = () => SELF.fetch(`https://workshop.test/api/v1/projects/${draft.id}`);
+    const publishDate = () =>
+      bindings.DB.prepare("SELECT published_at,published_updated_at FROM projects WHERE id = ?").bind(draft.id).first();
+    const rejected = await author(
+      `/${draft.id}/versions/${draft.versionId}/submit`,
+      json("POST", { gate: "block" }, draft.rowVersion),
+    );
+    expect(rejected.status).toBe(409);
+    expect((await history(draft.id)).items).toEqual([]);
+    await markPublic(draft);
+    expect((await read()).status).toBe(404);
+    expect(await publishDate()).toEqual({ published_at: null, published_updated_at: null });
+    const sent = await submit(draft, "block");
+    expect((await read()).status).toBe(404);
+    const approved = await admin(
+      `/submissions/${sent.submissionId}/review`,
+      json("POST", { decision: "approve", reason: "Reviewed the supplied content." }),
+    );
+    expect(approved.status).toBe(201);
+    const first = await publishDate();
+    expect(first?.published_at).toBeTypeOf("string");
+    expect(first?.published_updated_at).toBe(first?.published_at);
+    expect((await read()).status).toBe(200);
+    await refresh(draft);
+    const hidden = await author(`/${draft.id}/visibility`, json("PATCH", { visibility: "private" }, draft.rowVersion));
+    expect(hidden.status).toBe(200);
+    draft.rowVersion = ((await hidden.json()) as { rowVersion: number }).rowVersion;
+    // The anonymous HTTP cache can still have the previous response within its
+    // documented TTL; check the actual public projection for this transition.
+    expect(await getPublishedProject(bindings.DB, draft.id)).toBeNull();
+    await markPublic(draft);
+    expect(await getPublishedProject(bindings.DB, draft.id)).toMatchObject({ publishedAt: first?.published_at });
+    expect(await publishDate()).toEqual(first);
+  });
+
+  it("withdraws the first pending release when the author makes it private during a check", async () => {
+    const draft = await create();
+    await upload(draft, "worldbook", worldbook);
+    const sent = await submitQueued(draft);
+    await runAcrossMutation(sent.submissionId, async () => {
+      const hidden = await author(
+        `/${draft.id}/visibility`,
+        json("PATCH", { visibility: "private" }, draft.rowVersion),
+      );
+      expect(hidden.status).toBe(200);
+      draft.rowVersion = ((await hidden.json()) as { rowVersion: number }).rowVersion;
+    });
+    await markPublic(draft);
+    const approval = await admin(`/submissions/${sent.submissionId}/review`, json("POST", { decision: "approve" }));
+    expect(approval.status).toBe(409);
+    expect((await history(draft.id)).items).toMatchObject([
+      { id: sent.submissionId, status: "superseded", withdrawnAt: expect.any(String) },
+    ]);
+    expect((await SELF.fetch(`https://workshop.test/api/v1/projects/${draft.id}`)).status).toBe(404);
+  });
+
   it("keeps draft metadata and cover private, then publishes inherited content with the reviewed snapshot", async () => {
     const draft = await published();
     const original = await publicProject(draft.id);
@@ -753,10 +816,7 @@ describe("unified frozen submissions", () => {
     expect(clearedDetail.submission.checkReport?.routeGate).toBe("pass");
     expect(clearedDetail.submission.checkReport?.findings?.some((f) => f.ruleId === "VAR1")).toBe(false);
 
-    // Publish visibility to public and verify GET /api/v1/projects/:id exposes variableUsage.
-    await refresh(draft);
-    const visible = await author(`/${draft.id}/visibility`, json("PATCH", { visibility: "public" }, draft.rowVersion));
-    expect(visible.status).toBe(200);
+    // Approval publishes the explicitly public project and its declared variable usage.
     const publishedDetail = await publicProject(draft.id);
     expect(publishedDetail.publishedVersionId).toBe(draft.versionId);
     expect(publishedDetail.variableUsage).toEqual(declaredUsage);

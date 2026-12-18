@@ -144,7 +144,9 @@ export async function autoPublishContentReview(db: D1Database, target: RunTarget
     db
       .prepare(`
       UPDATE projects
-      SET published_version_id = ?, published_at = COALESCE(published_at, ?), published_updated_at = ?, published_cover_asset_id = NULL,
+      SET published_version_id = ?,
+            published_at = CASE WHEN projects.published_version_id IS NULL THEN COALESCE(published_at, ?) ELSE published_at END,
+            published_updated_at = ?, published_cover_asset_id = NULL,
           row_version = row_version + 1, updated_at = ?
       FROM submissions s
       JOIN project_versions r ON r.id = s.version_id
@@ -153,7 +155,7 @@ export async function autoPublishContentReview(db: D1Database, target: RunTarget
         AND EXISTS(SELECT 1 FROM automated_reviews a WHERE a.submission_id = s.id AND a.status = 'running' AND a.lease_token = ?)
         AND s.version_id = ?
         AND projects.deleted_at IS NULL
-        AND (projects.published_version_id IS NULL OR projects.visibility = 'public')
+        AND projects.visibility = 'public' AND projects.archived_at IS NULL
         AND projects.published_version_id IS s.base_published_version_id
         AND projects.published_version_id IS NOT s.version_id
     `)
@@ -164,9 +166,9 @@ export async function autoPublishContentReview(db: D1Database, target: RunTarget
       SET status = 'approved', resolved_at = ?, auto_published_at = ?
       WHERE id = ? AND status = 'checking'
         AND EXISTS (SELECT 1 FROM automated_reviews a WHERE a.submission_id = submissions.id AND a.status = 'running' AND a.lease_token = ?)
-        AND EXISTS (SELECT 1 FROM projects WHERE id = ? AND deleted_at IS NULL AND published_version_id = ?)
+        AND changes() = 1
     `)
-      .bind(now, now, target.id, leaseToken, target.project_id, target.version_id),
+      .bind(now, now, target.id, leaseToken),
     db
       .prepare(`UPDATE automated_reviews SET status = 'done',lease_until = NULL,error = NULL
       WHERE submission_id = ? AND lease_token = ? AND EXISTS(SELECT 1 FROM submissions s WHERE s.id = submission_id AND s.status = 'approved')`)
@@ -189,7 +191,7 @@ export async function autoPublishContentReview(db: D1Database, target: RunTarget
               SELECT 1 FROM projects
               WHERE id = ? AND (
                 deleted_at IS NOT NULL OR published_version_id IS NOT ?
-                OR (published_version_id IS NOT NULL AND visibility <> 'public')
+                OR visibility <> 'public' OR archived_at IS NOT NULL
               )
             )
           )

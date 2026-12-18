@@ -527,7 +527,7 @@ export const ProjectCard = memo(function ProjectCard({
   );
   const cardTags = project.tags.filter((tag) => tag !== project.projectType).slice(0, MAX_DISPLAY_TAGS);
   const { full: updatedDate, short: updatedShort } = projectDate(project.updatedAt);
-  const publishedIso = project.publishedAt || project.updatedAt;
+  const publishedIso = project.publishedAt ?? undefined;
   const { full: publishedDate, short: publishedShort } = projectDate(publishedIso);
   const effectivePool: DiscoveryPool | null = discoveryPool ?? (project.editorialRecommended ? "recommended" : null);
 
@@ -699,7 +699,7 @@ export const ProjectCard = memo(function ProjectCard({
               <time
                 className="card-date-chip card-date-updated card-date-published"
                 dateTime={project.updatedAt}
-                title={`最近更新：${updatedDate} · 首次上传：${publishedDate}`}
+                title={`最近更新：${updatedDate} · 首次公开：${publishedDate}`}
               >
                 <History className="card-date-icon" aria-hidden="true" />
                 <span className="date-full">{updatedDate}</span>
@@ -758,7 +758,7 @@ export const ProjectCard = memo(function ProjectCard({
               <time
                 className="card-date-chip list-date-item list-date-published"
                 dateTime={publishedIso}
-                title={`首次上传：${publishedDate}`}
+                title={`首次公开：${publishedDate}`}
               >
                 <UploadDateIcon />
                 <span className="date-full">{publishedDate}</span>

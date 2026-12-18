@@ -35,7 +35,7 @@ async function seedProject(
     .run();
   await bindings.DB.prepare(`
     INSERT INTO projects (id, author_id, visibility, created_at, updated_at)
-    VALUES (?, ?, 'private', ?, ?)
+    VALUES (?, ?, 'public', ?, ?)
   `)
     .bind(id, `u-${id}`, now, now)
     .run();
