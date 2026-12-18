@@ -1,12 +1,13 @@
+import { clsx } from "clsx";
 import { BookOpen, ChevronLeft, ChevronRight, History } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { DiscoveryResponse, ProjectSummary } from "../../api";
+import { projectTypeBadgeClass } from "../../components/ui/badge";
 import { plainMarkdownExcerpt } from "../../lib/markdown";
 import type { HomeLoadState, useWorkshopHome } from "../../shell/useWorkshopHome";
 import { hasEditorialPlacement, isLiveEditorial, orderDiscoveryItems } from "./discoveryPresentation";
 import { projectCoverStyle } from "./projectCoverStyle";
 import { projectDate } from "./projectDate";
-import "../../styles/discovery.css";
 
 type DiscoveryProject = DiscoveryResponse["items"][number];
 
@@ -18,6 +19,14 @@ const POOL_LABELS: Record<DiscoveryProject["pool"], string> = {
   underexposed: "小众发掘",
 };
 
+const POOL_CLASSES: Record<DiscoveryProject["pool"], string> = {
+  recommended: "border-accent/45 bg-accent/20 text-accent-strong",
+  verified: "border-sky-400/40 bg-sky-400/15 text-sky-300",
+  hot: "border-orange-400/45 bg-orange-400/15 text-orange-300",
+  new: "border-emerald-400/40 bg-emerald-400/15 text-emerald-300",
+  underexposed: "border-violet-400/40 bg-violet-400/15 text-violet-300",
+};
+
 const TIER_LABELS: Record<DiscoveryProject["recommendations"][number]["tier"], string> = {
   editorial: "编辑推荐",
   creator: "创作者推荐",
@@ -25,6 +34,15 @@ const TIER_LABELS: Record<DiscoveryProject["recommendations"][number]["tier"], s
 };
 
 const SCROLL_EDGE_EPSILON = 2;
+
+const DISCOVERY_SHELL_CLASS =
+  "@container/discovery relative isolate flex min-w-0 flex-col gap-4 overflow-hidden rounded-[14px] border border-accent/25 bg-[#171a22] px-5.5 py-4.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_12px_30px_rgba(0,0,0,0.26)] @max-[560px]/discovery:gap-3 @max-[560px]/discovery:px-3.5 @max-[560px]/discovery:py-3 [&_button:focus-visible]:outline-2 [&_button:focus-visible]:-outline-offset-2 [&_button:focus-visible]:outline-accent";
+const DISCOVERY_STEP_BTN =
+  "inline-flex h-8 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-border-strong bg-surface-interactive px-2.5 text-compact text-ink transition-colors hover:border-accent/50 hover:bg-accent-soft hover:text-accent-strong [&_svg]:size-3.5 [&_svg]:flex-none";
+const DISCOVERY_HERO_NAV =
+  "absolute inset-y-px z-[3] grid w-14 place-items-center border-0 bg-transparent p-0 text-ink/85 transition-colors hover:text-white [&_svg]:size-6.5 [&_svg]:drop-shadow-[0_1px_5px_rgba(0,0,0,0.7)] [&_svg]:transition-transform";
+const DISCOVERY_DIR_NAV =
+  "pointer-events-none absolute top-[calc(50%_+_3px)] z-[2] grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-full border border-border-strong bg-bg/85 p-0 text-ink opacity-0 shadow-lg backdrop-blur-xs transition hover:enabled:border-accent/55 hover:enabled:bg-surface hover:enabled:text-accent-strong hover:enabled:opacity-100 @max-[560px]/discovery:hidden [&_svg]:size-3.5";
 
 function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -54,27 +72,44 @@ function DiscoveryBackdrop({ coverUrl }: { coverUrl: string | null }) {
     };
   }, [coverUrl]);
   return (
-    <div className="discovery-tint" aria-hidden="true">
-      {currentUrl ? <img key={currentUrl} src={currentUrl} alt="" decoding="async" /> : null}
+    <div
+      className="pointer-events-none absolute inset-0 -z-10 overflow-hidden rounded-[inherit] contain-strict after:absolute after:inset-0 after:bg-[linear-gradient(95deg,rgba(16,19,26,0.58)_0%,rgba(16,19,26,0.36)_46%,rgba(16,19,26,0.6)_100%)]"
+      aria-hidden="true"
+    >
+      {currentUrl ? (
+        <img
+          key={currentUrl}
+          src={currentUrl}
+          alt=""
+          decoding="async"
+          className="absolute left-0 top-0 size-1/4 origin-top-left scale-[4.4] object-cover opacity-70 blur-[10px] saturate-[1.28] brightness-[1.06]"
+        />
+      ) : null}
     </div>
   );
 }
 
-function Cover({ project }: { project: ProjectSummary }) {
+function Cover({ project, thumb }: { project: ProjectSummary; thumb?: boolean }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   return (
-    <span className="discovery-cover">
+    <span
+      className={clsx(
+        "discovery-cover relative grid aspect-video grid-cols-1 grid-rows-1 place-items-center overflow-hidden bg-surface-muted text-muted",
+        thumb ? "w-14 flex-none rounded @max-[560px]/discovery:w-10.5" : "w-full",
+      )}
+    >
       {project.coverUrl && project.coverUrl !== failedUrl ? (
         <img
           src={project.coverUrl}
           alt=""
           loading="lazy"
           decoding="async"
+          className="block size-full object-cover"
           onError={() => setFailedUrl(project.coverUrl)}
           style={projectCoverStyle(project)}
         />
       ) : (
-        <BookOpen aria-hidden="true" />
+        <BookOpen className={thumb ? "size-4 opacity-55" : "size-6 opacity-55"} aria-hidden="true" />
       )}
     </span>
   );
@@ -99,16 +134,20 @@ function DiscoveryRecommendations({
   const { curator, comment, tier } = recommendation;
   const headingLabel = tier === "editorial" && !isLiveEditorial(recommendation, now) ? "历史评语" : TIER_LABELS[tier];
   return (
-    <section className="discovery-recommendation" aria-label={headingLabel}>
-      <header className="discovery-recommendation-heading">
+    <section
+      className="relative flex min-h-0 flex-col overflow-hidden border-l-2 border-accent/60 py-0.5 pl-3.5 pr-1 after:pointer-events-none after:select-none after:absolute after:-bottom-5.5 after:right-2 after:font-serif after:text-[56px] after:leading-none after:text-accent/10 after:content-['“'] @max-[560px]/discovery:px-3 @max-[560px]/discovery:py-2"
+      aria-label={headingLabel}
+    >
+      <header className="flex items-center justify-between gap-2 whitespace-nowrap text-xs font-medium text-accent-strong">
         <span>{headingLabel}</span>
         {recommendations.length > 1 ? (
-          <div className="discovery-recommendation-navigation">
-            <span aria-live="polite">
+          <div className="ml-auto flex items-center gap-1">
+            <span className="mr-1 text-xs tabular-nums text-muted" aria-live="polite">
               {currentIndex + 1} / {recommendations.length}
             </span>
             <button
               type="button"
+              className="grid size-6 place-items-center rounded border border-border-strong bg-transparent p-0 text-muted [&_svg]:size-3.5"
               aria-label="上一条推荐"
               onClick={() => setIndex((currentIndex - 1 + recommendations.length) % recommendations.length)}
             >
@@ -116,6 +155,7 @@ function DiscoveryRecommendations({
             </button>
             <button
               type="button"
+              className="grid size-6 place-items-center rounded border border-border-strong bg-transparent p-0 text-muted [&_svg]:size-3.5"
               aria-label="下一条推荐"
               onClick={() => setIndex((currentIndex + 1) % recommendations.length)}
             >
@@ -124,17 +164,30 @@ function DiscoveryRecommendations({
           </div>
         ) : null}
       </header>
-      <div className="discovery-recommender">
-        <span className="discovery-recommender-avatar" aria-hidden="true">
+      <div className="mt-1.5 inline-flex items-center gap-2 text-compact text-muted">
+        <span
+          className="grid size-5 flex-none place-items-center overflow-hidden rounded-full bg-surface-raised text-[10px] font-semibold text-accent"
+          aria-hidden="true"
+        >
           {curator.avatarUrl && curator.avatarUrl !== failedAvatar ? (
-            <img src={curator.avatarUrl} alt="" onError={() => setFailedAvatar(curator.avatarUrl)} />
+            <img
+              src={curator.avatarUrl}
+              alt=""
+              className="size-full object-cover"
+              onError={() => setFailedAvatar(curator.avatarUrl)}
+            />
           ) : (
             curator.name.slice(0, 1)
           )}
         </span>
         <span>{curator.name}</span>
       </div>
-      <blockquote key={recommendation.id}>{comment.trim()}</blockquote>
+      <blockquote
+        key={recommendation.id}
+        className="mb-0 mt-1.5 block max-h-[6.4em] min-h-0 touch-pan-y overflow-y-auto whitespace-pre-line pr-1.5 text-sm leading-relaxed text-[#dcd9d1] [overflow-wrap:anywhere] @max-[560px]/discovery:max-h-[5.2em] @max-[560px]/discovery:text-compact"
+      >
+        {comment.trim()}
+      </blockquote>
     </section>
   );
 }
@@ -279,30 +332,56 @@ function DiscoveryBrowser({
     });
   }
 
+  const authorAvatar = (
+    <span
+      className="grid size-5.5 flex-none place-items-center overflow-hidden rounded-full bg-surface-raised text-[11px] font-semibold text-accent"
+      aria-hidden="true"
+    >
+      {project.author.avatarUrl && project.author.avatarUrl !== failedAuthorAvatar ? (
+        <img
+          src={project.author.avatarUrl}
+          alt=""
+          decoding="async"
+          className="size-full object-cover"
+          onError={() => setFailedAuthorAvatar(project.author.avatarUrl)}
+        />
+      ) : (
+        project.author.name.slice(0, 1)
+      )}
+    </span>
+  );
+
   return (
-    <section className="discovery" aria-labelledby={`${panelId}-heading`}>
+    <section className={DISCOVERY_SHELL_CLASS} aria-labelledby={`${panelId}-heading`}>
       <DiscoveryBackdrop coverUrl={project.coverUrl} />
-      <header className="discovery-heading">
-        <h2 id={`${panelId}-heading`}>发现</h2>
-        <span className="discovery-caption">精选与新鲜推荐 · 试试看~</span>
-        <div className="discovery-navigation">
-          <span aria-live="polite" aria-atomic="true">
+      <header className="flex min-w-0 flex-none items-center gap-3 border-b border-white/[0.06] pb-2.5 @max-[560px]/discovery:pb-2">
+        <h2
+          id={`${panelId}-heading`}
+          className="m-0 inline-flex flex-none items-center gap-2 whitespace-nowrap text-heading font-semibold text-accent-strong before:h-[17px] before:w-[3.5px] before:rounded-full before:bg-[linear-gradient(180deg,var(--accent-strong),var(--accent))] before:content-['']"
+        >
+          发现
+        </h2>
+        <span className="min-w-0 truncate text-compact text-muted @max-[560px]/discovery:hidden">
+          精选与新鲜推荐 · 试试看~
+        </span>
+        <div className="ml-auto flex flex-none items-center gap-1.5">
+          <span className="text-compact tabular-nums text-muted" aria-live="polite" aria-atomic="true">
             {selectedIndex + 1} / {itemCount}
           </span>
         </div>
       </header>
-      <div className="discovery-body">
+      <div className="flex min-w-0 flex-col gap-3.5">
         <div
           key={project.id}
-          className="discovery-detail"
+          className="grid min-w-0 grid-cols-[minmax(280px,min(48%,640px))_minmax(0,1fr)] items-stretch gap-5.5 @[820px]/discovery:grid-cols-[min(60%,608px)_minmax(0,1fr)] @[820px]/discovery:gap-6 @[1180px]/discovery:grid-cols-[min(60%,736px)_minmax(0,1fr)] @[1180px]/discovery:gap-7 @[1460px]/discovery:grid-cols-[864px_minmax(0,1fr)] @max-[560px]/discovery:grid-cols-1 @max-[560px]/discovery:gap-3.5"
           id={`${panelId}-detail`}
           role="tabpanel"
           aria-labelledby={`${panelId}-tab-${selectedIndex}`}
         >
-          <div className="discovery-visual">
+          <div className="relative flex min-h-0 min-w-0 items-center justify-center self-center">
             <button
               type="button"
-              className="discovery-main-image"
+              className="discovery-main-image relative block aspect-video w-full cursor-pointer overflow-hidden rounded-lg border border-border-strong bg-surface-muted p-0 shadow-[0_10px_26px_rgba(0,0,0,0.34)] @max-[560px]/discovery:max-w-[480px]"
               onClick={(event) => onOpen(project, event.currentTarget)}
               aria-label={`查看 ${project.title} 详情`}
             >
@@ -312,7 +391,7 @@ function DiscoveryBrowser({
               <>
                 <button
                   type="button"
-                  className="discovery-hero-nav is-prev"
+                  className={`${DISCOVERY_HERO_NAV} left-px rounded-l-lg hover:bg-[linear-gradient(90deg,rgba(255,255,255,0.14)_0%,transparent_85%)] hover:[&_svg]:-translate-x-0.5`}
                   aria-label="上一个发现项目"
                   title="上一个"
                   onClick={() => select(selectedIndex - 1)}
@@ -321,7 +400,7 @@ function DiscoveryBrowser({
                 </button>
                 <button
                   type="button"
-                  className="discovery-hero-nav is-next"
+                  className={`${DISCOVERY_HERO_NAV} right-px rounded-r-lg hover:bg-[linear-gradient(270deg,rgba(255,255,255,0.14)_0%,transparent_85%)] hover:[&_svg]:translate-x-0.5`}
                   aria-label="下一个发现项目"
                   title="下一个"
                   onClick={() => select(selectedIndex + 1)}
@@ -331,90 +410,89 @@ function DiscoveryBrowser({
               </>
             ) : null}
           </div>
-          <div className="discovery-copy">
-            <div className="discovery-copy-content">
-              <div className="discovery-title-block">
-                <h3>
-                  <button type="button" onClick={(event) => onOpen(project, event.currentTarget)}>
+          <div className="flex min-h-0 min-w-0 flex-col">
+            <div className="flex size-full min-h-0 flex-col gap-3">
+              <div className="flex flex-col gap-1.5">
+                <h3 className="m-0 font-card-title text-[clamp(21px,1.45vw,25px)] font-medium leading-tight tracking-[0.01em] text-ink [text-shadow:0_1px_10px_rgba(0,0,0,0.42)] @max-[560px]/discovery:text-md">
+                  <button
+                    type="button"
+                    className="line-clamp-2 cursor-pointer border-0 bg-transparent p-0 text-left font-inherit text-inherit [overflow-wrap:anywhere] hover:text-accent-strong"
+                    onClick={(event) => onOpen(project, event.currentTarget)}
+                  >
                     {project.title}
                   </button>
                 </h3>
                 {onAuthor ? (
                   <button
                     type="button"
-                    className="discovery-author byline-button"
+                    className="byline-button m-0 flex items-center gap-2 border-0 bg-transparent p-0 text-sm text-muted hover:text-ink"
                     title={`查看 ${project.author.name} 的全部公开作品`}
                     onClick={() => onAuthor(project.author)}
                   >
-                    <span className="discovery-author-avatar" aria-hidden="true">
-                      {project.author.avatarUrl && project.author.avatarUrl !== failedAuthorAvatar ? (
-                        <img
-                          src={project.author.avatarUrl}
-                          alt=""
-                          decoding="async"
-                          onError={() => setFailedAuthorAvatar(project.author.avatarUrl)}
-                        />
-                      ) : (
-                        project.author.name.slice(0, 1)
-                      )}
-                    </span>
+                    {authorAvatar}
                     <span>{project.author.name}</span>
                   </button>
                 ) : (
-                  <p className="discovery-author">
-                    <span className="discovery-author-avatar" aria-hidden="true">
-                      {project.author.avatarUrl && project.author.avatarUrl !== failedAuthorAvatar ? (
-                        <img
-                          src={project.author.avatarUrl}
-                          alt=""
-                          decoding="async"
-                          onError={() => setFailedAuthorAvatar(project.author.avatarUrl)}
-                        />
-                      ) : (
-                        project.author.name.slice(0, 1)
-                      )}
-                    </span>
+                  <p className="m-0 flex items-center gap-2 text-sm text-muted">
+                    {authorAvatar}
                     <span>{project.author.name}</span>
                   </p>
                 )}
               </div>
-              <div className="discovery-tags-row">
-                <span className="discovery-type" data-type={project.projectType}>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className={projectTypeBadgeClass(project.projectType)} data-type={project.projectType}>
                   {project.projectType}
                 </span>
                 {visibleTags.slice(0, 3).map((tag) => (
-                  <span key={tag} className="discovery-tag">
+                  <span
+                    key={tag}
+                    className="max-w-full truncate rounded-md border border-border bg-white/5 px-2 py-0.5 text-xs text-ink/85"
+                  >
                     {tag}
                   </span>
                 ))}
               </div>
               <div className="mt-0.5 flex-none rounded-lg border border-white/[0.07] bg-[#0c0f16]/36 px-3.5 py-3">
                 <p
-                  className={`m-0 overflow-hidden whitespace-pre-line [overflow-wrap:anywhere] text-base leading-[1.7] text-[#dcd9d1] @max-[560px]/discovery:text-sm @max-[560px]/discovery:leading-[1.58] ${hasRecommendations ? "line-clamp-4 @max-[560px]/discovery:line-clamp-3" : "line-clamp-6 @max-[560px]/discovery:line-clamp-5"}`}
+                  className={clsx(
+                    "m-0 overflow-hidden whitespace-pre-line text-base leading-[1.7] text-[#dcd9d1] [overflow-wrap:anywhere] @max-[560px]/discovery:text-sm @max-[560px]/discovery:leading-[1.58]",
+                    hasRecommendations
+                      ? "line-clamp-4 @max-[560px]/discovery:line-clamp-3"
+                      : "line-clamp-6 @max-[560px]/discovery:line-clamp-5",
+                  )}
                 >
                   {excerpt(project.summary?.trim() ? project.summary : project.description, 320)}
                 </p>
               </div>
-              <div className="discovery-bottom-anchor">
+              <div className="mt-auto flex min-h-0 flex-col gap-2.5">
                 <DiscoveryRecommendations key={project.id} recommendations={project.recommendations} now={now} />
-                <footer className="discovery-footer">
-                  <div className="discovery-footer-meta">
+                <footer className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border pt-2.5">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
                     {showPool ? (
-                      <span className="discovery-type discovery-pool" data-pool={project.pool}>
+                      <span
+                        className={clsx(
+                          "whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-medium",
+                          POOL_CLASSES[project.pool],
+                        )}
+                        data-pool={project.pool}
+                      >
                         {POOL_LABELS[project.pool]}
                       </span>
                     ) : null}
-                    <span className="discovery-dates" title={`最近更新：${updatedDate}`}>
-                      <History aria-hidden="true" />
+                    <span
+                      className="inline-flex items-center gap-1.5 whitespace-nowrap text-compact tabular-nums text-dim"
+                      title={`最近更新：${updatedDate}`}
+                    >
+                      <History className="size-3.5 flex-none" aria-hidden="true" />
                       <time dateTime={project.updatedAt}>{updatedDate}</time>
                     </span>
                   </div>
-                  <div className="discovery-footer-actions">
+                  <div className="inline-flex flex-wrap items-center gap-2">
                     {itemCount > 1 ? (
-                      <div className="discovery-step-group">
+                      <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
-                          className="discovery-step-button"
+                          className={DISCOVERY_STEP_BTN}
                           aria-label="上一个发现项目"
                           onClick={() => select(selectedIndex - 1)}
                         >
@@ -423,7 +501,7 @@ function DiscoveryBrowser({
                         </button>
                         <button
                           type="button"
-                          className="discovery-step-button"
+                          className={DISCOVERY_STEP_BTN}
                           aria-label="下一个发现项目"
                           onClick={() => select(selectedIndex + 1)}
                         >
@@ -434,7 +512,7 @@ function DiscoveryBrowser({
                     ) : null}
                     <button
                       type="button"
-                      className="discovery-detail-button"
+                      className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-accent/45 bg-accent/15 px-3 text-sm font-semibold text-accent-strong transition-colors hover:border-accent-strong hover:bg-accent/25"
                       onClick={(event) => onOpen(project, event.currentTarget)}
                     >
                       查看详情 ↗
@@ -446,13 +524,19 @@ function DiscoveryBrowser({
           </div>
         </div>
         <div
-          className="discovery-directory-shell"
+          className={clsx(
+            "relative min-w-0 border-t border-white/[0.06]",
+            "before:pointer-events-none before:absolute before:bottom-0.5 before:left-0 before:top-2 before:z-[1] before:w-11 before:bg-[linear-gradient(90deg,rgba(17,20,28,0.9)_0%,rgba(17,20,28,0.45)_55%,transparent_100%)] before:transition-opacity @max-[560px]/discovery:before:w-7",
+            "after:pointer-events-none after:absolute after:bottom-0.5 after:right-0 after:top-2 after:z-[1] after:w-11 after:bg-[linear-gradient(270deg,rgba(17,20,28,0.9)_0%,rgba(17,20,28,0.45)_55%,transparent_100%)] after:transition-opacity @max-[560px]/discovery:after:w-7",
+            scrollEdges.left ? "before:opacity-100" : "before:opacity-0",
+            scrollEdges.right ? "after:opacity-100" : "after:opacity-0",
+          )}
           data-can-scroll-left={scrollEdges.left || undefined}
           data-can-scroll-right={scrollEdges.right || undefined}
         >
           <button
             type="button"
-            className="discovery-directory-nav is-prev"
+            className={clsx(DISCOVERY_DIR_NAV, "left-1", scrollEdges.left && "pointer-events-auto opacity-90")}
             aria-label="向左滚动目录"
             aria-hidden={!scrollEdges.left || undefined}
             tabIndex={scrollEdges.left ? 0 : -1}
@@ -463,7 +547,7 @@ function DiscoveryBrowser({
           </button>
           <div
             ref={directoryRef}
-            className="discovery-directory"
+            className="flex flex-row gap-2 overflow-x-auto overflow-y-hidden overscroll-x-contain pb-0.5 pt-2 [scrollbar-color:var(--border-strong)_transparent] [scrollbar-width:thin] @max-[560px]/discovery:[scrollbar-width:none]"
             role="tablist"
             aria-label="发现项目"
             aria-orientation="horizontal"
@@ -481,7 +565,11 @@ function DiscoveryBrowser({
                   if (node) buttons.current.set(item.id, node);
                   else buttons.current.delete(item.id);
                 }}
-                className="discovery-directory-item"
+                className={clsx(
+                  "discovery-directory-item flex w-[204px] min-w-0 flex-none cursor-pointer items-center gap-2 rounded-md border border-transparent bg-white/[0.025] px-2 py-1.5 text-left text-muted transition-colors hover:bg-surface-hover hover:text-ink @max-[560px]/discovery:w-[152px] @max-[560px]/discovery:gap-1.5 @max-[560px]/discovery:px-1.5 @max-[560px]/discovery:py-1",
+                  item.id === project.id &&
+                    "border-accent/45 bg-accent-soft text-ink shadow-[inset_2px_0_var(--accent)]",
+                )}
                 data-editorial={hasEditorialPlacement(item, now) || undefined}
                 onClick={() => select(index)}
                 onKeyDown={(event) => {
@@ -497,17 +585,21 @@ function DiscoveryBrowser({
                   }
                 }}
               >
-                <Cover project={item} />
-                <span className="discovery-directory-text">
-                  <strong>{item.title}</strong>
-                  <small>{item.author.name}</small>
+                <Cover project={item} thumb />
+                <span className="min-w-0">
+                  <strong className="line-clamp-1 text-compact font-normal leading-tight [overflow-wrap:anywhere] @max-[560px]/discovery:text-xs">
+                    {item.title}
+                  </strong>
+                  <small className="mt-0.5 block truncate text-xs opacity-70 @max-[560px]/discovery:hidden">
+                    {item.author.name}
+                  </small>
                 </span>
               </button>
             ))}
           </div>
           <button
             type="button"
-            className="discovery-directory-nav is-next"
+            className={clsx(DISCOVERY_DIR_NAV, "right-1", scrollEdges.right && "pointer-events-auto opacity-90")}
             aria-label="向右滚动目录"
             aria-hidden={!scrollEdges.right || undefined}
             tabIndex={scrollEdges.right ? 0 : -1}
@@ -544,9 +636,11 @@ export function Discovery({
   }, [discovery, opened, requestDiscoveryRefresh, waitingForFirstDraw]);
   if (homeStatus === "loading" || waitingForFirstDraw)
     return (
-      <section className="discovery discovery-status" aria-busy="true">
-        <h2>发现</h2>
-        <span className="hint">正在加载推荐…</span>
+      <section className={`${DISCOVERY_SHELL_CLASS} h-auto flex-row items-center gap-3 px-4 py-2.5`} aria-busy="true">
+        <h2 className="m-0 inline-flex flex-none items-center gap-2 whitespace-nowrap text-heading font-semibold text-accent-strong before:h-[17px] before:w-[3.5px] before:rounded-full before:bg-[linear-gradient(180deg,var(--accent-strong),var(--accent))] before:content-['']">
+          发现
+        </h2>
+        <span className="text-sm text-muted">正在加载推荐…</span>
       </section>
     );
   if (homeStatus === "error" || !discovery?.ok || !discovery.data.items.length) return null;

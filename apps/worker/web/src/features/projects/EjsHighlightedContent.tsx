@@ -1,3 +1,4 @@
+import { clsx } from "clsx";
 import { useMemo } from "react";
 
 type ContentToken =
@@ -7,6 +8,12 @@ type ContentToken =
   | { kind: "ejs-code"; start: number; value: string };
 
 const EJS_TAG_RE = /<%[#=_-]?[\s\S]*?[_-]?%>/g;
+
+const EJS_TOKEN_CLASSES = {
+  "ejs-code": "bg-slate-400/10 text-[#8792a6]",
+  "ejs-output": "bg-stone-400/10 text-[#a99b82]",
+  "ejs-comment": "bg-emerald-400/10 text-[#7ea88b] italic",
+} as const;
 
 function tokenizeEjs(content: string): ContentToken[] {
   const tokens: ContentToken[] = [];
@@ -32,13 +39,19 @@ export function EjsHighlightedContent({ content }: { content: string }) {
   const tokens = useMemo(() => tokenizeEjs(content), [content]);
 
   return (
-    <div className="preview-ejs-content">
+    <div className="m-0 whitespace-pre-wrap text-sm leading-[1.74] text-ink/95 [overflow-wrap:anywhere]">
       {tokens.map((token) => {
         if (token.kind === "text") {
           return <span key={`t-${token.start}`}>{token.value}</span>;
         }
         return (
-          <code key={`e-${token.start}`} className={`ejs-inline ejs-inline--${token.kind}`}>
+          <code
+            key={`e-${token.start}`}
+            className={clsx(
+              "rounded px-1 py-0.5 align-baseline font-mono text-compact leading-snug",
+              EJS_TOKEN_CLASSES[token.kind],
+            )}
+          >
             {token.value}
           </code>
         );

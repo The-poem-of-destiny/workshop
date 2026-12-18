@@ -1,4 +1,5 @@
 import type { ProjectType } from "@workshop/domain";
+import { clsx } from "clsx";
 import {
   ArrowLeft,
   Bookmark,
@@ -20,10 +21,22 @@ import {
 } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import type { MeResponse, ProjectDetail as ProjectDetailResponse, ProjectSummary } from "../../api";
+import { projectTypeBadgeClass } from "../../components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Markdown } from "../../lib/markdown";
 import { prefetchTurnstileToken } from "../../lib/turnstile";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
+import {
+  contentKindBadgeClass,
+  DETAIL_ACTION_BTN_CLASS,
+  DETAIL_PRIMARY_BTN_CLASS,
+  DETAIL_SECTION_BADGE_CLASS,
+  DETAIL_SECTION_CLASS,
+  DETAIL_SECTION_HEAD_CLASS,
+  DETAIL_STATE_ERROR_CLASS,
+  DETAIL_SUBTLE_BTN_CLASS,
+  RAIL_SECTION_CLASS,
+} from "./detailStyles";
 import { ProjectCommunity } from "./ProjectCommunity";
 import { ProjectExperienceNotes } from "./ProjectExperienceNotes";
 import { ProjectMedia } from "./ProjectMedia";
@@ -45,6 +58,8 @@ const installLabels: Record<InstallState, string> = {
 };
 
 const DESCRIPTION_COLLAPSE_HEIGHT = 380;
+const INSTALLED_STATUS_CLASS =
+  "m-0 border-l-2 border-l-accent bg-accent-soft px-2.5 py-2 text-compact leading-normal text-[#ddcfb9]";
 
 function CollapsibleDescription({ text }: { text: string }) {
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -67,15 +82,23 @@ function CollapsibleDescription({ text }: { text: string }) {
   const collapsed = collapsible && !expanded;
 
   return (
-    <div className="detail-description-wrap">
-      <div ref={contentRef} className={`detail-description-body${collapsed ? " is-collapsed" : ""}`}>
-        <Markdown text={text} className="detail-description" />
-        {collapsed ? <div className="detail-description-fade" aria-hidden="true" /> : null}
+    <div className="flex flex-col gap-2.5">
+      <div ref={contentRef} className={clsx("relative", collapsed && "max-h-[380px] overflow-hidden")}>
+        <Markdown
+          text={text}
+          className="m-0 text-base leading-[1.75] text-ink [&_blockquote]:text-[inherit] [&_li]:text-[inherit] [&_p]:text-[inherit]"
+        />
+        {collapsed ? (
+          <div
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-[linear-gradient(to_bottom,transparent,var(--surface)_88%)]"
+            aria-hidden="true"
+          />
+        ) : null}
       </div>
       {collapsible ? (
         <button
           type="button"
-          className="detail-description-toggle"
+          className={DETAIL_SUBTLE_BTN_CLASS}
           aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
         >
@@ -90,15 +113,18 @@ function CollapsibleDescription({ text }: { text: string }) {
 function DetailChangelogSection({ changelog, versionLabel }: { changelog: string; versionLabel: string | null }) {
   if (!changelog) return null;
   return (
-    <section className="detail-section detail-changelog" aria-label="更新日志">
-      <div className="detail-section-head">
+    <section
+      className={`${DETAIL_SECTION_CLASS} border-accent/25 bg-[linear-gradient(180deg,rgba(207,169,110,0.05),var(--surface)_72px)]`}
+      aria-label="更新日志"
+    >
+      <div className={DETAIL_SECTION_HEAD_CLASS}>
         <h3>
           <History aria-hidden="true" />
           <span>更新日志</span>
         </h3>
-        {versionLabel ? <span className="detail-section-badge">v{versionLabel.replace(/^v/i, "")}</span> : null}
+        {versionLabel ? <span className={DETAIL_SECTION_BADGE_CLASS}>v{versionLabel.replace(/^v/i, "")}</span> : null}
       </div>
-      <Markdown text={changelog} className="detail-changelog-body" />
+      <Markdown text={changelog} className="text-sm text-ink" />
     </section>
   );
 }
@@ -113,38 +139,40 @@ function DetailRailCollections({
   const [collectionsOpen, setCollectionsOpen] = useState(true);
   if (collections.length === 0) return null;
   return (
-    <section className="rail-section rail-collections" aria-label="所属合集">
+    <section className={`${RAIL_SECTION_CLASS} gap-0 overflow-hidden p-0`} aria-label="所属合集">
       <button
         type="button"
-        className="rail-collections-toggle"
+        className="flex w-full items-center gap-2 border-0 bg-transparent px-3.5 py-2.5 text-left text-compact font-semibold text-ink hover:bg-white/5"
         aria-expanded={collectionsOpen}
         onClick={() => setCollectionsOpen((prev) => !prev)}
       >
-        <FolderOpen aria-hidden="true" />
-        <span className="rail-collections-title">所属合集</span>
-        <span className="rail-collections-count">{collections.length}</span>
-        <span className="rail-collections-chevron" aria-hidden="true">
+        <FolderOpen className="size-3.5 flex-none text-accent" aria-hidden="true" />
+        <span>所属合集</span>
+        <span className="text-xs font-medium tabular-nums text-dim">{collections.length}</span>
+        <span className="ml-auto inline-flex text-muted [&_svg]:size-3.5" aria-hidden="true">
           {collectionsOpen ? <ChevronUp /> : <ChevronDown />}
         </span>
       </button>
       {collectionsOpen ? (
-        <div className="rail-collections-list">
+        <div className="flex flex-col border-t border-border">
           {collections.map((col) => (
             <button
               key={col.id}
               type="button"
-              className="rail-collection-item"
+              className="group flex w-full flex-col gap-1 border-0 border-b border-l-2 border-b-border border-l-transparent bg-transparent px-3.5 py-2.5 text-left text-ink transition-colors last:border-b-0 hover:border-l-accent hover:bg-accent-soft"
               title={col.description || `查看合集「${col.title}」内的全部作品`}
               onClick={() => onCollection?.({ id: col.id, title: col.title })}
             >
-              <div className="rail-collection-row">
-                <strong>{col.title}</strong>
-                <span className="rail-collection-meta">
+              <div className="flex min-w-0 items-center justify-between gap-2">
+                <strong className="min-w-0 truncate text-sm font-semibold text-ink group-hover:text-accent-strong">
+                  {col.title}
+                </strong>
+                <span className="inline-flex flex-none items-center gap-0.5 text-xs tabular-nums text-muted">
                   {col.projectCount} 个作品
-                  <ChevronRight aria-hidden="true" />
+                  <ChevronRight className="size-3.5 opacity-75" aria-hidden="true" />
                 </span>
               </div>
-              {col.description ? <p className="rail-collection-desc">{col.description}</p> : null}
+              {col.description ? <p className="m-0 truncate text-xs leading-snug text-dim">{col.description}</p> : null}
             </button>
           ))}
         </div>
@@ -156,8 +184,11 @@ function DetailRailCollections({
 function ArchivedProjectBanner({ archivedAt }: { archivedAt?: string | null }) {
   if (!archivedAt) return null;
   return (
-    <div className="detail-archived-banner" role="status">
-      <strong>已归档</strong>
+    <div
+      className="flex flex-wrap items-center gap-2 rounded-lg border border-accent-border bg-accent-soft px-3.5 py-2 text-compact leading-normal text-ink"
+      role="status"
+    >
+      <strong className="text-accent-strong">已归档</strong>
       <span>作者已将本作品归档（{archivedAt.slice(0, 10)}）。</span>
     </div>
   );
@@ -175,7 +206,9 @@ function DetailDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
-        className="detail mobile-sheet"
+        maxWidth="max-w-[1320px]"
+        mobileSheet
+        className="detail flex h-[min(92dvh,980px)] max-h-[92dvh] flex-col p-0 max-[900px]:h-[calc(100dvh_-_16px)] max-[900px]:max-h-[calc(100dvh_-_16px)] max-[900px]:w-[calc(100vw_-_16px)]"
         aria-modal="true"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
@@ -215,33 +248,36 @@ function DetailInstallCard({
 }: DetailInstallation & { project: ProjectSummary; loggedIn: boolean; onLogin: () => void }) {
   const installState = installationState(project);
   return (
-    <section className="rail-section rail-install-card" aria-label="安装与状态">
-      {installedWorldbook ? <p className="installed">已安装至：{installedWorldbook}</p> : null}
+    <section
+      className={`${RAIL_SECTION_CLASS} border-accent/30 bg-[linear-gradient(160deg,rgba(207,169,110,0.08),var(--surface)_65%)]`}
+      aria-label="安装与状态"
+    >
+      {installedWorldbook ? <p className={INSTALLED_STATUS_CLASS}>已安装至：{installedWorldbook}</p> : null}
       {installState === "upToDate" ? (
-        <p className="installed">当前已是最新版本</p>
+        <p className={INSTALLED_STATUS_CLASS}>当前已是最新版本</p>
       ) : installState === "updateAvailable" ? (
-        <p className="installed">有新版本可更新</p>
+        <p className={INSTALLED_STATUS_CLASS}>有新版本可更新</p>
       ) : installState === "localChanged" ? (
-        <p className="installed">本地条目有改动，预览后可选择替换更新</p>
+        <p className={INSTALLED_STATUS_CLASS}>本地条目有改动，预览后可选择替换更新</p>
       ) : installState === "scanIncomplete" ? (
-        <p className="installed">已安装（需重新核对内容）</p>
+        <p className={INSTALLED_STATUS_CLASS}>已安装（需重新核对内容）</p>
       ) : null}
       {installBlock ? (
-        <p className="rail-tavern-tip" role="status">
+        <p className="m-0 text-compact leading-normal text-accent-strong" role="status">
           {installBlock}
         </p>
       ) : !loggedIn ? (
-        <div className="actions rail-primary-actions">
-          <button type="button" className="primary" onClick={onLogin}>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={`${DETAIL_PRIMARY_BTN_CLASS} min-h-9.5 flex-auto`} onClick={onLogin}>
             使用 Discord 登录后安装
           </button>
         </div>
       ) : (
-        <div className="actions rail-primary-actions">
+        <div className="flex flex-wrap gap-2">
           {installState !== "notInstalled" ? (
             <button
               type="button"
-              className="primary"
+              className={`${DETAIL_PRIMARY_BTN_CLASS} min-h-9.5 flex-auto`}
               disabled={installing || installState === "upToDate"}
               onClick={() => onUpdate(project)}
             >
@@ -250,14 +286,19 @@ function DetailInstallCard({
           ) : null}
           <button
             type="button"
-            className={installState === "notInstalled" ? "primary" : undefined}
+            className={`${installState === "notInstalled" ? DETAIL_PRIMARY_BTN_CLASS : DETAIL_ACTION_BTN_CLASS} min-h-9.5 flex-auto`}
             disabled={installing}
             onClick={() => onInstall(project)}
           >
             {installState === "notInstalled" ? "安装到角色卡 / 世界书" : "安装到新位置"}
           </button>
           {installState !== "notInstalled" ? (
-            <button type="button" disabled={installing} onClick={() => onUninstall(project)}>
+            <button
+              type="button"
+              className={`${DETAIL_ACTION_BTN_CLASS} min-h-9.5 flex-auto`}
+              disabled={installing}
+              onClick={() => onUninstall(project)}
+            >
               卸载
             </button>
           ) : null}
@@ -319,17 +360,23 @@ export function ProjectDetail({
 
   return (
     <DetailDialog opener={opener} onClose={onClose}>
-      <DialogHeader className="detail-header">
-        <div className="detail-header-top">
-          <button type="button" className="mobile-sheet-back" onClick={onClose}>
+      <DialogHeader className="flex-none border-b border-border bg-surface/95 py-3 pl-6 pr-13 max-sm:px-3.5 max-sm:py-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <button
+            type="button"
+            className="mobile-sheet-back hidden min-h-9 flex-none items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2.5 py-1 text-sm text-ink max-md:inline-flex max-md:min-h-10 [&_svg]:size-4"
+            onClick={onClose}
+          >
             <ArrowLeft aria-hidden="true" />
             <span>返回</span>
           </button>
-          <DialogTitle>{project?.title ?? "作品详情"}</DialogTitle>
+          <DialogTitle className="m-0 min-w-0 pr-0 font-serif text-md font-semibold leading-tight tracking-[0.02em] text-ink [overflow-wrap:anywhere]">
+            {project?.title ?? "作品详情"}
+          </DialogTitle>
           {project ? (
             <button
               type="button"
-              className="detail-rail-toggle"
+              className="ml-auto inline-flex min-h-9 flex-none items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2.5 text-compact leading-none text-muted transition-colors hover:border-accent/45 hover:text-ink max-[900px]:hidden [&_svg]:size-3.5 [&_svg]:flex-none"
               aria-expanded={!railCollapsed}
               aria-controls="detail-summary-rail"
               title={railCollapsed ? "展开右侧信息栏" : "收起右侧信息栏"}
@@ -343,14 +390,17 @@ export function ProjectDetail({
         <DialogDescription className="sr-only">项目详情</DialogDescription>
       </DialogHeader>
       {detail && project ? (
-        <div className="detail-body">
-          <div className="detail-taxonomy-block">
+        <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-6 pb-7 pt-5 max-[900px]:p-3 max-sm:overflow-x-hidden max-sm:px-3.5 max-sm:pb-6 max-sm:pt-3">
+          <div className="m-0 flex flex-col gap-1.5">
             <ArchivedProjectBanner archivedAt={project.archivedAt} />
-            <div className="detail-taxonomy-strip">
-              <section className="detail-meta-line" aria-label="项目分类">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+              <section className="m-0 inline-flex flex-wrap items-center gap-1.5" aria-label="项目分类">
                 <button
                   type="button"
-                  className="detail-badge project-type-tag"
+                  className={projectTypeBadgeClass(
+                    project.projectType,
+                    "rounded-full border border-border px-2.5 py-0.5 leading-relaxed hover:border-accent-border",
+                  )}
                   data-type={project.projectType}
                   title={`查看主要分类「${project.projectType}」的全部项目`}
                   onClick={() => onProjectType(project.projectType)}
@@ -359,9 +409,15 @@ export function ProjectDetail({
                 </button>
               </section>
               {project.includedTypes.length > 0 ? (
-                <section className="detail-meta-line detail-included-types" aria-label="次要分类">
+                <section
+                  className="detail-included-types m-0 inline-flex flex-wrap items-center gap-1.5"
+                  aria-label="次要分类"
+                >
                   {project.includedTypes.map((type) => (
-                    <span key={type} className="detail-badge detail-badge--secondary">
+                    <span
+                      key={type}
+                      className="inline-flex max-w-full items-center rounded-full border border-border bg-white/5 px-2.5 py-0.5 text-xs leading-relaxed text-[#c6c3bb] [overflow-wrap:anywhere]"
+                    >
                       {type}
                     </span>
                   ))}
@@ -369,94 +425,121 @@ export function ProjectDetail({
               ) : null}
             </div>
             {project.tags.length ? (
-              <fieldset className="detail-tags">
+              <fieldset className="detail-tags m-0 flex min-w-0 flex-wrap gap-1.5 border-0 p-0">
                 <legend className="sr-only">项目标签</legend>
                 {project.tags.map((tag) => (
-                  <button key={tag} type="button" className="detail-tag" onClick={() => onTag(tag)}>
+                  <button
+                    key={tag}
+                    type="button"
+                    className="detail-tag rounded-full border border-border bg-transparent px-2.5 py-0.5 text-xs leading-relaxed text-muted [overflow-wrap:anywhere] hover:border-accent-border hover:text-ink"
+                    onClick={() => onTag(tag)}
+                  >
                     #{tag}
                   </button>
                 ))}
               </fieldset>
             ) : null}
           </div>
-          <div className={`detail-layout${railCollapsed ? " is-rail-collapsed" : ""}`}>
+          <div
+            className={clsx(
+              "grid min-w-0 items-start gap-x-6 gap-y-5 max-[900px]:grid-cols-1 max-sm:gap-3",
+              railCollapsed ? "grid-cols-1" : "grid-cols-[minmax(0,1.85fr)_minmax(300px,360px)] grid-rows-[auto_1fr]",
+            )}
+          >
             <ProjectMedia
               project={project}
               gallery={detail.gallery}
               selectedMedia={selectedMedia}
               setSelectedMedia={setSelectedMedia}
             />
-            <aside id="detail-summary-rail" className="summary-rail" aria-label="项目信息与操作">
+            <aside
+              id="detail-summary-rail"
+              className={clsx(
+                "sticky top-0 col-start-2 row-span-2 row-start-1 flex max-h-[calc(100dvh_-_140px)] min-w-0 flex-col gap-3 overflow-y-auto [scrollbar-width:thin] max-[900px]:static max-[900px]:col-start-1 max-[900px]:row-span-1 max-[900px]:row-start-2 max-[900px]:flex max-[900px]:max-h-none max-[900px]:overflow-y-visible",
+                railCollapsed && "hidden",
+              )}
+              aria-label="项目信息与操作"
+            >
               <DetailInstallCard {...installation} project={project} loggedIn={loggedIn} onLogin={onLogin} />
 
-              <section className="rail-section rail-author" aria-label="作者与项目资料">
-                <div className="rail-author-head">
-                  <button className="author link" type="button" onClick={() => onAuthor(project.author)}>
+              <section className={RAIL_SECTION_CLASS} aria-label="作者与项目资料">
+                <div className="m-0 flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    className="author link m-0 inline-flex items-center gap-2 border-0 bg-transparent p-0 text-sm text-ink hover:text-accent"
+                    type="button"
+                    onClick={() => onAuthor(project.author)}
+                  >
                     {project.author.avatarUrl && project.author.avatarUrl !== failedAvatarUrl ? (
                       <img
                         src={project.author.avatarUrl}
                         alt=""
+                        className="size-7 rounded-full object-cover"
                         onError={() => setFailedAvatarUrl(project.author.avatarUrl)}
                       />
                     ) : (
-                      <span className="avatar-fallback">{project.author.name.slice(0, 1)}</span>
+                      <span className="grid size-7 place-items-center rounded-full bg-border text-compact text-ink">
+                        {project.author.name.slice(0, 1)}
+                      </span>
                     )}
                     <span>{project.author.name}</span>
                   </button>
-                  <p className="rail-version">
+                  <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-compact text-muted empty:hidden [&_svg]:size-3.5 [&_svg]:flex-none">
                     {versionLabel ? (
-                      <span>
+                      <span className="inline-flex items-center gap-1.5">
                         <GitBranch aria-hidden="true" />v{versionLabel.replace(/^v/i, "")}
                       </span>
                     ) : null}
                     {project.schemaVersion ? <span>适配 {project.schemaVersion}</span> : null}
                   </p>
                 </div>
-                <dl className="rail-facts" aria-label="项目数据">
-                  <div>
-                    <dt className="content-kind-badge" data-kind="worldbook">
+                <dl
+                  className="m-0 grid grid-cols-2 gap-x-3.5 gap-y-1.5 [&_svg]:size-3.5 [&_svg]:flex-none"
+                  aria-label="项目数据"
+                >
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <dt className={contentKindBadgeClass("worldbook", "px-1.5 py-0.5")} data-kind="worldbook">
                       <BookOpen aria-hidden="true" />
                       世界书
                     </dt>
-                    <dd>{project.entries.worldbook} 条</dd>
+                    <dd className="m-0 text-compact text-ink">{project.entries.worldbook} 条</dd>
                   </div>
-                  <div>
-                    <dt className="content-kind-badge" data-kind="regex">
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <dt className={contentKindBadgeClass("regex", "px-1.5 py-0.5")} data-kind="regex">
                       <Code2 aria-hidden="true" />
                       正则
                     </dt>
-                    <dd>{project.entries.regex} 条</dd>
+                    <dd className="m-0 text-compact text-ink">{project.entries.regex} 条</dd>
                   </div>
-                  <div>
-                    <dt className="content-kind-badge" data-kind="start">
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <dt className={contentKindBadgeClass("start", "px-1.5 py-0.5")} data-kind="start">
                       <Compass aria-hidden="true" />
                       开局设定
                     </dt>
-                    <dd>{project.entries.start} 项</dd>
+                    <dd className="m-0 text-compact text-ink">{project.entries.start} 项</dd>
                   </div>
-                  <div>
-                    <dt>
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <dt className="inline-flex items-center gap-1.5 text-compact text-muted">
                       <Download aria-hidden="true" />
                       下载
                     </dt>
-                    <dd>{project.counts.downloads}</dd>
+                    <dd className="m-0 text-compact text-ink">{project.counts.downloads}</dd>
                   </div>
-                  <div>
-                    <dt>
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <dt className="inline-flex items-center gap-1.5 text-compact text-muted">
                       <Heart aria-hidden="true" />
                       点赞
                     </dt>
-                    <dd>{project.counts.likes}</dd>
+                    <dd className="m-0 text-compact text-ink">{project.counts.likes}</dd>
                   </div>
-                  <div>
-                    <dt>
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <dt className="inline-flex items-center gap-1.5 text-compact text-muted">
                       <Bookmark aria-hidden="true" />
                       订阅
                     </dt>
-                    <dd>{project.counts.subscriptions}</dd>
+                    <dd className="m-0 text-compact text-ink">{project.counts.subscriptions}</dd>
                   </div>
                 </dl>
-                <p className="meta rail-dates">
+                <p className="m-0 text-xs leading-normal text-muted">
                   更新 {updatedDate}
                   {project.publishedAt && publishedDate !== updatedDate ? ` · 首发 ${publishedDate}` : ""}
                 </p>
@@ -489,9 +572,9 @@ export function ProjectDetail({
                 onLogin={onLogin}
               />
             </aside>
-            <section className="reading-column">
-              <section className="detail-section detail-intro">
-                <div className="detail-section-head">
+            <section className="col-start-1 row-start-2 flex min-w-0 flex-col gap-5 max-[900px]:row-start-3">
+              <section className={DETAIL_SECTION_CLASS}>
+                <div className={DETAIL_SECTION_HEAD_CLASS}>
                   <h3>
                     <FileText aria-hidden="true" />
                     <span>作品介绍</span>
@@ -500,7 +583,7 @@ export function ProjectDetail({
                 {description ? (
                   <CollapsibleDescription key={project.id} text={description} />
                 ) : (
-                  <p className="detail-description-empty">暂无作品介绍。</p>
+                  <p className="m-0 text-sm leading-[1.75] text-muted">暂无作品介绍。</p>
                 )}
               </section>
               <DetailChangelogSection changelog={changelog} versionLabel={versionLabel} />
@@ -519,17 +602,17 @@ export function ProjectDetail({
           </div>
         </div>
       ) : (
-        <div className="detail-body">
+        <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-6 pb-7 pt-5 max-[900px]:p-3">
           {error ? (
-            <div className="detail-state detail-state-error" role="alert">
+            <div className={DETAIL_STATE_ERROR_CLASS} role="alert">
               <p>{error}</p>
-              <button type="button" onClick={retry}>
+              <button type="button" className={DETAIL_SUBTLE_BTN_CLASS} onClick={retry}>
                 <RefreshCcw aria-hidden="true" />
                 重试
               </button>
             </div>
           ) : (
-            <p className="detail-state" role="status">
+            <p className="m-0 text-compact text-muted" role="status">
               正在加载详情…
             </p>
           )}

@@ -1,5 +1,7 @@
 import type { VariableUsageContract } from "@workshop/contracts";
 import { groupVariableUsage, isWideScopeVariableWrite, type VariableScope, variableEntryKey } from "@workshop/domain";
+import { Badge } from "../../components/ui/badge";
+import { DETAIL_SECTION_CLASS } from "./detailStyles";
 
 const SCOPE_BADGE_LABELS: Record<VariableScope, string> = {
   stat_data: "角色状态变量",
@@ -15,50 +17,66 @@ export function ProjectVariableUsage({ value }: { value: VariableUsageContract |
   const readCount = value.entries.length - writeCount;
 
   return (
-    <section className="detail-section detail-variables">
-      <div className="variable-usage-detail-head">
-        <h3>变量使用声明</h3>
-        <div className="variable-usage-summary-pills">
-          <span className="variable-badge">{groups.length} 组路径</span>
-          {writeCount > 0 ? <span className="variable-badge variable-badge-write">{writeCount} 项会修改</span> : null}
-          {readCount > 0 ? <span className="variable-badge variable-badge-read">{readCount} 项只读</span> : null}
+    <section className={DETAIL_SECTION_CLASS}>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <h3 className="m-0 text-base font-semibold text-ink">变量使用声明</h3>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge tone="neutral" size="pill">
+            {groups.length} 组路径
+          </Badge>
+          {writeCount > 0 ? (
+            <Badge tone="warning" size="pill">
+              {writeCount} 项会修改
+            </Badge>
+          ) : null}
+          {readCount > 0 ? (
+            <Badge tone="neutral" size="pill">
+              {readCount} 项只读
+            </Badge>
+          ) : null}
         </div>
       </div>
-      <p className="muted">展示本作品在运行过程中会读取或修改的变量路径，方便玩家判断是否会影响现有存档状态。</p>
-      <div className="variable-usage-groups">
+      <p className="m-0 text-compact leading-normal text-muted">
+        展示本作品在运行过程中会读取或修改的变量路径，方便玩家判断是否会影响现有存档状态。
+      </p>
+      <div className="grid gap-2.5">
         {groups.map((group) => (
-          <div key={group.id} className="variable-usage-group">
-            <div className="variable-usage-group-header">
+          <div key={group.id} className="grid gap-2 rounded-lg border border-border bg-surface px-3.5 py-3">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm">
               <strong>{group.label}</strong>
-              <span className="variable-badge variable-badge-scope">{SCOPE_BADGE_LABELS[group.scope]}</span>
-              {group.kind === "custom" ? <span className="variable-badge variable-badge-custom">扩展新增</span> : null}
-              {group.hasWrite ? (
-                <span className="variable-badge variable-badge-write">含修改</span>
-              ) : (
-                <span className="variable-badge variable-badge-read">仅读取</span>
-              )}
+              <Badge tone="worldbook" size="pill">
+                {SCOPE_BADGE_LABELS[group.scope]}
+              </Badge>
+              {group.kind === "custom" ? (
+                <Badge tone="accent" size="pill">
+                  扩展新增
+                </Badge>
+              ) : null}
+              <Badge tone={group.hasWrite ? "warning" : "neutral"} size="pill">
+                {group.hasWrite ? "含修改" : "仅读取"}
+              </Badge>
             </div>
-            <ul className="variable-usage-detail-list">
+            <ul className="m-0 grid list-none gap-2 p-0">
               {group.entries.map((entry) => {
                 const risk = isWideScopeVariableWrite(entry);
                 return (
-                  <li key={variableEntryKey(entry)} className="variable-usage-detail-item">
-                    <span
-                      className={
-                        entry.access === "write"
-                          ? "variable-badge variable-badge-write"
-                          : "variable-badge variable-badge-read"
-                      }
-                    >
+                  <li key={variableEntryKey(entry)} className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                    <Badge tone={entry.access === "write" ? "warning" : "neutral"} size="pill">
                       {entry.access === "write" ? "会修改" : "只读"}
-                    </span>
-                    <code className="variable-usage-path">{entry.path === "*" ? "全部游戏状态（*）" : entry.path}</code>
+                    </Badge>
+                    <code className="rounded bg-surface-muted px-1.5 py-0.5 text-compact text-ink [overflow-wrap:anywhere]">
+                      {entry.path === "*" ? "全部游戏状态（*）" : entry.path}
+                    </code>
                     {risk === "root" ? (
-                      <span className="variable-badge variable-badge-risk">整树写入</span>
+                      <Badge tone="danger" size="pill">
+                        整树写入
+                      </Badge>
                     ) : risk === "core_domain" ? (
-                      <span className="variable-badge variable-badge-risk">核心域宽范围写入</span>
+                      <Badge tone="danger" size="pill">
+                        核心域宽范围写入
+                      </Badge>
                     ) : null}
-                    {entry.note ? <span className="detail-suggest-reason">{entry.note}</span> : null}
+                    {entry.note ? <span className="text-xs text-muted">{entry.note}</span> : null}
                   </li>
                 );
               })}

@@ -1,7 +1,19 @@
 import type { ExperienceNote, ExperienceNotesResponse, ExperienceNoteVersion } from "@workshop/contracts";
+import { clsx } from "clsx";
 import { RefreshCcw, Star } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api, formatUserError } from "../../api";
+import { Alert } from "../../components/ui/alert";
+import {
+  DETAIL_ACTION_BTN_CLASS,
+  DETAIL_HINT_CLASS,
+  DETAIL_PRIMARY_BTN_CLASS,
+  DETAIL_SELECT_CLASS,
+  DETAIL_STATE_ERROR_CLASS,
+  DETAIL_SUBTLE_BTN_CLASS,
+  DETAIL_TEXTAREA_CLASS,
+  RAIL_SECTION_CLASS,
+} from "./detailStyles";
 
 type WriteNote = (request: () => Promise<null>, done: () => void, failed: (reason: unknown) => void) => void;
 type NoteRead = { review?: string };
@@ -118,30 +130,31 @@ export function ProjectExperienceNotes({
     reviewing?.version ?? options.find((version) => version.projectVersionId === selectedVersionId) ?? options[0];
   const dirty = [...edits.values()].some(isDirty);
   return (
-    <section className="rail-section rating-block" aria-label="我的评分" data-detail-dirty={dirty || undefined}>
-      <h4>我的评分</h4>
-      <p className="hint">仅自己可见的游玩笔记，按版本独立保存。</p>
+    <section className={RAIL_SECTION_CLASS} aria-label="我的评分" data-detail-dirty={dirty || undefined}>
+      <h4 className="m-0 text-compact font-semibold text-ink">我的评分</h4>
+      <p className={DETAIL_HINT_CLASS}>仅自己可见的游玩笔记，按版本独立保存。</p>
       {!loggedIn ? (
-        <button type="button" className="rail-subtle-btn" onClick={onLogin}>
+        <button type="button" className={DETAIL_SUBTLE_BTN_CLASS} onClick={onLogin}>
           登录后评分
         </button>
       ) : data === null && !reviewing ? (
-        <div className="detail-state detail-state-error" role="alert">
+        <div className={DETAIL_STATE_ERROR_CLASS} role="alert">
           <p>评分加载失败。</p>
-          <button type="button" onClick={() => reload(review)}>
+          <button type="button" className={DETAIL_SUBTLE_BTN_CLASS} onClick={() => reload(review)}>
             <RefreshCcw aria-hidden="true" />
             重试
           </button>
         </div>
       ) : !data && !reviewing ? (
-        <p className="hint" role="status">
+        <p className={DETAIL_HINT_CLASS} role="status">
           正在加载评分…
         </p>
       ) : (
         <>
-          <label className="rating-comment">
-            <span>查看版本评分</span>
+          <label className="m-0 flex flex-col gap-1.5">
+            <span className="text-compact leading-snug text-muted">查看版本评分</span>
             <select
+              className={DETAIL_SELECT_CLASS}
               aria-label="查看版本评分"
               value={selected?.projectVersionId ?? ""}
               disabled={saving || !data}
@@ -180,10 +193,12 @@ export function ProjectExperienceNotes({
 
 function RatingReadback({ title, note }: { title: string; note: ExperienceNote | null }) {
   return (
-    <section className="rating-block" aria-label={title}>
-      <h4>{title}</h4>
-      {note ? <p className="rating-summary">{note.rating} 星</p> : null}
-      <p className="hint whitespace-pre-wrap wrap-anywhere">{note ? note.comment || "无文字备注" : "暂无评分。"}</p>
+    <section className="flex flex-col gap-2.5 border-t border-dashed border-border pt-2.5" aria-label={title}>
+      <h4 className="m-0 text-compact font-semibold text-ink">{title}</h4>
+      {note ? <p className="m-0 text-xs text-muted">{note.rating} 星</p> : null}
+      <p className={`${DETAIL_HINT_CLASS} whitespace-pre-wrap wrap-anywhere`}>
+        {note ? note.comment || "无文字备注" : "暂无评分。"}
+      </p>
     </section>
   );
 }
@@ -253,13 +268,20 @@ function VersionNoteEditor({
 
   return (
     <>
-      <fieldset className="rating-stars" disabled={saving || blocked} data-detail-saving={saving || undefined}>
+      <fieldset
+        className="m-0 flex min-w-0 gap-0.5 border-0 p-0"
+        disabled={saving || blocked}
+        data-detail-saving={saving || undefined}
+      >
         <legend className="sr-only">本版体验评分</legend>
         {[1, 2, 3, 4, 5].map((value) => (
           <button
             key={value}
             type="button"
-            className={rating !== null && rating >= value ? "rating-star is-active" : "rating-star"}
+            className={clsx(
+              "grid size-7.5 place-items-center rounded-md border-0 bg-transparent hover:enabled:bg-accent-soft disabled:opacity-55 [&_svg]:size-5",
+              rating !== null && rating >= value ? "text-[#e4cc91]" : "text-muted",
+            )}
             aria-label={`${value} 星`}
             aria-pressed={rating === value}
             onClick={() => updateInput({ rating: value, comment })}
@@ -268,9 +290,10 @@ function VersionNoteEditor({
           </button>
         ))}
       </fieldset>
-      <label className="rating-comment">
+      <label className="m-0 flex flex-col gap-1.5">
         <span className="sr-only">本版体验文字</span>
         <textarea
+          className={DETAIL_TEXTAREA_CLASS}
           aria-label="本版体验文字"
           rows={2}
           maxLength={2000}
@@ -282,7 +305,7 @@ function VersionNoteEditor({
         />
       </label>
       {blocked || edit?.error ? (
-        <div className="error" role="alert">
+        <Alert tone="danger" role="alert" className="flex items-center justify-between gap-2">
           <span className="text-balance wrap-anywhere">
             {latestRead === "failed" ? "读取最新评分失败。" : blocked ? "评分已更新，本次未写入。" : edit?.error}
             {blocked && dirty ? " 草稿仍可复制。" : null}
@@ -290,21 +313,21 @@ function VersionNoteEditor({
           {!blocked ? (
             <button
               type="button"
-              className="size-8 shrink-0"
+              className="grid size-8 shrink-0 place-items-center rounded border-0 bg-transparent text-danger hover:bg-danger-soft"
               aria-label="关闭评分提示"
               onClick={() => onEdit({ ...local, error: undefined })}
             >
               ×
             </button>
           ) : null}
-        </div>
+        </Alert>
       ) : null}
       {blocked ? (
         <div className="space-y-2">
           {reviewed ? <RatingReadback title="最新评分" note={version.note} /> : null}
           <button
             type="button"
-            className="rail-subtle-btn"
+            className={DETAIL_SUBTLE_BTN_CLASS}
             disabled={latestRead === "loading"}
             onClick={reviewed ? adopt : onReadLatest}
           >
@@ -312,17 +335,22 @@ function VersionNoteEditor({
           </button>
         </div>
       ) : null}
-      <div className="actions">
+      <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          className="primary disabled:opacity-55"
+          className={`${DETAIL_PRIMARY_BTN_CLASS} disabled:opacity-55`}
           disabled={!canSave || saving || blocked}
           onClick={() => save(false)}
         >
           {saving ? "保存中…" : "保存评分"}
         </button>
         {expectedNote ? (
-          <button type="button" disabled={saving || blocked} onClick={() => save(true)}>
+          <button
+            type="button"
+            className={DETAIL_ACTION_BTN_CLASS}
+            disabled={saving || blocked}
+            onClick={() => save(true)}
+          >
             删除评分
           </button>
         ) : null}

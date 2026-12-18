@@ -273,6 +273,20 @@
   }
 }
 
+.mobile-sheet-back {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  flex: none;
+}
+
 /* Native-grade 100vw × 100dvh full-screen sheet on mobile & narrow tablets */
 @media (max-width: 768px) {
   html:has(.embedded.host-toolbar) [role="dialog"]:is(.mobile-sheet, .preview-modal) {
@@ -395,41 +409,6 @@
   }
   .filter-chip {
     min-height: 38px;
-  }
-  .detail .detail-header {
-    padding: 10px 14px;
-  }
-  .detail-header h2 {
-    font-size: var(--fs-md);
-  }
-  .detail-body {
-    overflow-x: hidden;
-    padding: 12px 14px 24px;
-  }
-  .detail-layout {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto auto;
-    gap: 12px;
-  }
-  .media-section,
-  .reading-column {
-    grid-column: 1;
-  }
-  .summary-rail {
-    position: static;
-    grid-column: 1;
-    grid-row: 2;
-    max-height: none;
-    overflow-y: visible;
-  }
-  .reading-column {
-    grid-row: 3;
-  }
-  .detail dl {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  :where(.rail-section) .actions button {
-    min-height: 40px;
   }
   .form-grid {
     grid-template-columns: 1fr;

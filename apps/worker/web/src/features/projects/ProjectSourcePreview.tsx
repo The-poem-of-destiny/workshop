@@ -1,309 +1,54 @@
-import type { AuthorTokenEstimateContract, EntryAuthorTokenEstimateContract } from "@workshop/contracts";
-import {
-  type EntryTokenEstimate,
-  estimateWorldbookEntryTokens,
-  formatWorldbookEntryName,
-  type ProjectType,
-} from "@workshop/domain";
-import { ArrowLeft, BookOpen, Code2, Compass, Layers, Maximize2, RefreshCcw } from "lucide-react";
+import type { AuthorTokenEstimateContract } from "@workshop/contracts";
+import { estimateWorldbookEntryTokens, type ProjectType } from "@workshop/domain";
+import { clsx } from "clsx";
+import { ArrowLeft, Layers, Maximize2, RefreshCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, formatUserError, type ProjectPreview, type ProjectPreviewKind, type ProjectSummary } from "../../api";
+import { api, formatUserError, type ProjectSummary } from "../../api";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
-import { BehaviorConfiguration } from "./BehaviorConfiguration";
-import { EjsHighlightedContent } from "./EjsHighlightedContent";
 import {
-  normalizeWorldbookPositionKey,
-  WORLDBOOK_POSITION_GROUPS,
-  type WorldbookPositionGroupKey,
-  type WorldbookPositionGroupMeta,
-} from "./positionLabel";
-import "../../styles/task-workspaces.css";
+  DETAIL_SECTION_BADGE_CLASS,
+  DETAIL_SECTION_CLASS,
+  DETAIL_SECTION_HEAD_CLASS,
+  DETAIL_STATE_ERROR_CLASS,
+  DETAIL_SUBTLE_BTN_CLASS,
+} from "./detailStyles";
+import {
+  PREVIEW_ENTRY_BTN_BASE,
+  PreviewKindIcon,
+  PreviewReadingPane,
+  WorldbookEntryList,
+} from "./ProjectSourcePreviewParts";
+import {
+  buildWorldbookGroups,
+  defaultPreviewKind,
+  formatPreviewEntryName,
+  PREVIEW_KIND_META,
+  PREVIEW_KINDS,
+  type PreviewData,
+  type PreviewKind,
+  VERSION_DRIFT_ERROR,
+} from "./worldbookPreview";
 
-type PreviewKind = ProjectPreviewKind;
-type PreviewData = ProjectPreview;
-type PreviewEntry = PreviewData["entries"][number];
-type WorldbookBehavior = Extract<NonNullable<PreviewEntry["behavior"]>, { kind: "worldbook" }>;
-
-const PREVIEW_KINDS: readonly PreviewKind[] = ["worldbook", "regex", "start"];
-const VERSION_DRIFT_ERROR = "项目版本已更新，请重新打开项目详情。";
-const NUM_FMT = new Intl.NumberFormat("zh-CN");
-
-const PREVIEW_KIND_META: Record<PreviewKind, { label: string; unit: string }> = {
-  worldbook: { label: "世界书", unit: "条" },
-  regex: { label: "正则", unit: "条" },
-  start: { label: "开局设定", unit: "项" },
+const TRIGGER_KIND_STYLE: Record<PreviewKind, { hover: string; icon: string; action: string; tabActive: string }> = {
+  worldbook: {
+    hover: "hover:enabled:border-kind-worldbook-border hover:enabled:bg-kind-worldbook-bg",
+    icon: "border border-kind-worldbook-border bg-kind-worldbook-bg text-kind-worldbook",
+    action: "text-kind-worldbook",
+    tabActive: "border-b-kind-worldbook text-kind-worldbook",
+  },
+  regex: {
+    hover: "hover:enabled:border-kind-regex-border hover:enabled:bg-kind-regex-bg",
+    icon: "border border-kind-regex-border bg-kind-regex-bg text-kind-regex",
+    action: "text-kind-regex",
+    tabActive: "border-b-kind-regex text-kind-regex",
+  },
+  start: {
+    hover: "hover:enabled:border-kind-start-border hover:enabled:bg-kind-start-bg",
+    icon: "border border-kind-start-border bg-kind-start-bg text-kind-start",
+    action: "text-kind-start",
+    tabActive: "border-b-kind-start text-kind-start",
+  },
 };
-
-function PreviewKindIcon({ kind }: { kind: PreviewKind }) {
-  if (kind === "worldbook") return <BookOpen aria-hidden="true" />;
-  if (kind === "regex") return <Code2 aria-hidden="true" />;
-  return <Compass aria-hidden="true" />;
-}
-
-function defaultPreviewKind(entries: ProjectSummary["entries"]): PreviewKind {
-  if (entries.worldbook > 0) return "worldbook";
-  if (entries.regex > 0) return "regex";
-  if (entries.start > 0) return "start";
-  return "worldbook";
-}
-
-function formatPreviewEntryName(
-  entry: PreviewEntry,
-  kind: PreviewKind,
-  context: { projectType: ProjectType; projectTitle: string },
-): string {
-  if (kind === "worldbook") {
-    return formatWorldbookEntryName({ name: entry.name }, context);
-  }
-  return entry.name || "未命名条目";
-}
-
-function resolveLamp(behavior: WorldbookBehavior | null): {
-  kind: "constant" | "selective" | "vectorized";
-  label: string;
-} {
-  const strategy =
-    behavior?.strategy ??
-    (behavior?.constant === true ? "constant" : behavior?.constant === false ? "selective" : null);
-  if (strategy === "constant") return { kind: "constant", label: "蓝灯" };
-  if (strategy === "vectorized") return { kind: "vectorized", label: "向量" };
-  return { kind: "selective", label: "绿灯" };
-}
-
-interface WorldbookEntryMeta {
-  entry: PreviewEntry;
-  originalIndex: number;
-  positionKey: WorldbookPositionGroupKey;
-  behavior: WorldbookBehavior | null;
-  lamp: { kind: "constant" | "selective" | "vectorized"; label: string };
-  enabled: boolean;
-  tokenEstimate: EntryTokenEstimate;
-}
-
-interface WorldbookGroup {
-  meta: WorldbookPositionGroupMeta;
-  items: WorldbookEntryMeta[];
-}
-
-function formatEntryTokenChip(estimate: EntryTokenEstimate): string {
-  if (estimate.isPureDynamic) return "动态";
-  return `~${NUM_FMT.format(estimate.tokens)}`;
-}
-
-function positionDetailLabel(item: WorldbookEntryMeta): string | null {
-  const b = item.behavior;
-  if (!b) return null;
-  if (item.positionKey === "at_depth") {
-    const parts: string[] = [];
-    if (b.depth !== null) parts.push(`深度 ${b.depth}`);
-    if (b.order !== null) parts.push(`序 ${b.order}`);
-    return parts.length ? parts.join(" · ") : null;
-  }
-  if (item.positionKey === "outlet") {
-    const name = b.outletName?.trim();
-    if (name && b.order !== null) return `${name} · 序 ${b.order}`;
-    if (name) return name;
-  }
-  return b.order !== null ? `序 ${b.order}` : null;
-}
-
-function buildWorldbookGroups(entries: readonly PreviewEntry[]): WorldbookGroup[] {
-  const buckets = new Map<WorldbookPositionGroupKey, WorldbookEntryMeta[]>();
-  for (const group of WORLDBOOK_POSITION_GROUPS) {
-    buckets.set(group.key, []);
-  }
-
-  entries.forEach((entry, originalIndex) => {
-    const behavior = entry.behavior?.kind === "worldbook" ? entry.behavior : null;
-    const positionKey = normalizeWorldbookPositionKey(behavior?.position);
-    const item: WorldbookEntryMeta = {
-      entry,
-      originalIndex,
-      positionKey,
-      behavior,
-      lamp: resolveLamp(behavior),
-      enabled: behavior?.enabled !== false,
-      tokenEstimate: estimateWorldbookEntryTokens(entry.content),
-    };
-    buckets.get(positionKey)?.push(item);
-  });
-
-  const groups: WorldbookGroup[] = [];
-  for (const meta of WORLDBOOK_POSITION_GROUPS) {
-    const items = buckets.get(meta.key) ?? [];
-    if (items.length === 0) continue;
-    items.sort((a, b) => {
-      if (meta.key === "at_depth") {
-        const depthA = a.behavior?.depth ?? Number.NEGATIVE_INFINITY;
-        const depthB = b.behavior?.depth ?? Number.NEGATIVE_INFINITY;
-        if (depthA !== depthB) return depthB - depthA;
-      }
-      const orderA = a.behavior?.order ?? Number.MAX_SAFE_INTEGER;
-      const orderB = b.behavior?.order ?? Number.MAX_SAFE_INTEGER;
-      if (orderA !== orderB) return orderA - orderB;
-      return a.originalIndex - b.originalIndex;
-    });
-    groups.push({ meta, items });
-  }
-  return groups;
-}
-
-function formatAuthorRange(range: { min: number; max: number }): string {
-  return range.min === range.max
-    ? NUM_FMT.format(range.min)
-    : `${NUM_FMT.format(range.min)}~${NUM_FMT.format(range.max)}`;
-}
-
-function formatAuthorEntryTokenChip(override: EntryAuthorTokenEstimateContract): string {
-  const parts: string[] = [];
-  if (override.constant) parts.push(`常态 ${formatAuthorRange(override.constant)}`);
-  if (override.peak) parts.push(`最高 ${formatAuthorRange(override.peak)}`);
-  return parts.join(" · ");
-}
-
-function WorldbookEntryList({
-  groups,
-  selectedKey,
-  searchQuery,
-  formatContext,
-  authorEntries,
-  onSelect,
-}: {
-  groups: readonly WorldbookGroup[];
-  selectedKey: string | null;
-  searchQuery: string;
-  formatContext: { projectType: ProjectType; projectTitle: string };
-  authorEntries?: Readonly<Record<string, EntryAuthorTokenEstimateContract>>;
-  onSelect: (key: string) => void;
-}) {
-  if (!groups.length) {
-    return <p className="preview-empty">{searchQuery.trim() ? "没有匹配的条目。" : "暂无条目。"}</p>;
-  }
-  return (
-    <>
-      {groups.map((group) => (
-        <div key={group.meta.key} className="preview-position-group">
-          <div className="preview-position-group-head">
-            <div className="preview-position-group-title">
-              <span>{group.meta.label}</span>
-              <span className="preview-position-group-count">{group.items.length} 条</span>
-            </div>
-            <p className="preview-position-group-hint">{group.meta.hint}</p>
-          </div>
-          {group.items.map((item) => {
-            const posDetail = positionDetailLabel(item);
-            const isSelected = selectedKey === item.entry.key;
-            const displayName = formatPreviewEntryName(item.entry, "worldbook", formatContext);
-            const authorOverride = authorEntries?.[item.entry.key];
-            return (
-              <button
-                key={item.entry.key}
-                type="button"
-                role="option"
-                aria-selected={isSelected}
-                className={`preview-wb-entry${isSelected ? " is-selected" : ""}${item.enabled ? "" : " is-disabled"}`}
-                onClick={() => onSelect(item.entry.key)}
-              >
-                <div className="preview-wb-entry-top">
-                  <strong title={displayName}>{displayName}</strong>
-                  <span
-                    className={`preview-wb-token${authorOverride ? " is-author" : ""}`}
-                    title={
-                      authorOverride
-                        ? `作者标注：${formatAuthorEntryTokenChip(authorOverride)}（静态参考约 ${NUM_FMT.format(item.tokenEstimate.tokens)} tokens）`
-                        : item.tokenEstimate.isPureDynamic
-                          ? "纯动态脚本，实际占用随运行状态变化"
-                          : `静态估算约 ${NUM_FMT.format(item.tokenEstimate.tokens)} tokens`
-                    }
-                  >
-                    {authorOverride
-                      ? formatAuthorEntryTokenChip(authorOverride)
-                      : formatEntryTokenChip(item.tokenEstimate)}
-                  </span>
-                </div>
-                <div className="preview-wb-badges">
-                  <span className={`entry-lamp is-${item.lamp.kind}`}>
-                    <span className={`entry-lamp-dot is-${item.lamp.kind}`} aria-hidden="true" />
-                    {item.lamp.label}
-                  </span>
-                  <span className={`entry-tag ${item.enabled ? "is-on" : "is-off"}`}>
-                    {item.enabled ? "默认开" : "默认关"}
-                  </span>
-                  {posDetail ? <span className="entry-tag is-pos">{posDetail}</span> : null}
-                  {item.tokenEstimate.hasEjs ? <span className="entry-tag is-ejs">EJS</span> : null}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      ))}
-    </>
-  );
-}
-
-function PreviewReadingPane({
-  previewKind,
-  entry,
-  index,
-  total,
-  tokenEstimate,
-  authorOverride,
-  formatContext,
-  behaviorOpen,
-  onToggleBehavior,
-}: {
-  previewKind: PreviewKind;
-  entry: PreviewEntry | null;
-  index: number;
-  total: number;
-  tokenEstimate: EntryTokenEstimate | null;
-  authorOverride?: EntryAuthorTokenEstimateContract;
-  formatContext: { projectType: ProjectType; projectTitle: string };
-  behaviorOpen: boolean;
-  onToggleBehavior: () => void;
-}) {
-  if (!entry) {
-    return (
-      <article className="preview-content">
-        <div className="preview-modal-state">
-          <p className="preview-empty">从左侧选择一条查看内容。</p>
-        </div>
-      </article>
-    );
-  }
-  const tokenText = authorOverride
-    ? ` · 作者标注：${formatAuthorEntryTokenChip(authorOverride)} tokens`
-    : tokenEstimate
-      ? tokenEstimate.isPureDynamic
-        ? " · 纯动态脚本（EJS）"
-        : ` · 约 ${NUM_FMT.format(tokenEstimate.tokens)} tokens${tokenEstimate.hasEjs ? "（含 EJS）" : ""}`
-      : "";
-  const heading =
-    previewKind === "worldbook" ? formatPreviewEntryName(entry, previewKind, formatContext) : entry.name || entry.key;
-
-  return (
-    <article className="preview-content" key={entry.key}>
-      <div className="preview-content-head">
-        <div>
-          <h4>{heading}</h4>
-          <div className="preview-content-head-meta">
-            <span className="content-kind-badge" data-kind={previewKind}>
-              <PreviewKindIcon kind={previewKind} />
-              {PREVIEW_KIND_META[previewKind].label}
-            </span>
-            <p className="reader-task-position">
-              {index + 1} / {total} · {entry.content.length} 字{tokenText}
-            </p>
-          </div>
-        </div>
-      </div>
-      <div className="preview-content-scroll">
-        <BehaviorConfiguration entry={entry} open={behaviorOpen} onToggle={onToggleBehavior} />
-        {previewKind === "worldbook" ? <EjsHighlightedContent content={entry.content} /> : <pre>{entry.content}</pre>}
-      </div>
-    </article>
-  );
-}
 
 export function ProjectSourcePreview({
   project,
@@ -323,10 +68,7 @@ export function ProjectSourcePreview({
   const resolvedProjectType = projectType ?? project.projectType;
   const resolvedProjectTitle = projectTitle ?? project.title;
   const formatContext = useMemo(
-    () => ({
-      projectType: resolvedProjectType,
-      projectTitle: resolvedProjectTitle,
-    }),
+    () => ({ projectType: resolvedProjectType, projectTitle: resolvedProjectTitle }),
     [resolvedProjectType, resolvedProjectTitle],
   );
   const [modalOpen, setModalOpen] = useState(false);
@@ -441,33 +183,44 @@ export function ProjectSourcePreview({
   );
 
   return (
-    <section className="detail-section preview-section">
-      <div className="detail-section-head">
+    <section className={DETAIL_SECTION_CLASS}>
+      <div className={DETAIL_SECTION_HEAD_CLASS}>
         <h3>
           <Layers aria-hidden="true" />
           <span>条目内容预览</span>
         </h3>
-        {formattedVersion ? <span className="detail-section-badge">{formattedVersion}</span> : null}
+        {formattedVersion ? <span className={DETAIL_SECTION_BADGE_CLASS}>{formattedVersion}</span> : null}
       </div>
 
-      <div className="preview-trigger-grid">
+      <div className="grid grid-cols-3 gap-2.5 max-[900px]:grid-cols-1">
         {PREVIEW_KINDS.map((kind) => {
           const count = project.entries[kind];
           const meta = PREVIEW_KIND_META[kind];
+          const styles = TRIGGER_KIND_STYLE[kind];
+          const inner = (
+            <>
+              <span className={`grid size-8 flex-none place-items-center rounded-md [&_svg]:size-4 ${styles.icon}`}>
+                <PreviewKindIcon kind={kind} />
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <strong className="text-sm font-semibold leading-tight text-ink">{meta.label}</strong>
+                <span className="text-xs leading-tight tabular-nums text-muted">
+                  {count > 0 ? `${count} ${meta.unit}` : "暂无"}
+                </span>
+              </span>
+            </>
+          );
           if (!loggedIn) {
             return (
               <div
                 key={kind}
                 data-kind={kind}
-                className={`preview-trigger-item is-readonly${count === 0 ? " is-empty" : ""}`}
+                className={clsx(
+                  "flex min-w-0 items-center gap-2.5 rounded-lg border border-border bg-surface-muted px-3 py-2.5 text-left text-ink",
+                  count === 0 && "opacity-50",
+                )}
               >
-                <span className="preview-trigger-icon">
-                  <PreviewKindIcon kind={kind} />
-                </span>
-                <span className="preview-trigger-info">
-                  <strong>{meta.label}</strong>
-                  <span>{count > 0 ? `${count} ${meta.unit}` : "暂无"}</span>
-                </span>
+                {inner}
               </div>
             );
           }
@@ -476,32 +229,29 @@ export function ProjectSourcePreview({
               key={kind}
               type="button"
               data-kind={kind}
-              className={`preview-trigger-item${count === 0 ? " is-empty" : ""}`}
+              className={clsx(
+                "flex min-w-0 items-center gap-2.5 rounded-lg border border-border-strong bg-surface-raised px-3 py-2.5 text-left text-ink transition-colors disabled:cursor-default disabled:opacity-50",
+                styles.hover,
+              )}
               disabled={count === 0}
               onClick={(event) => openPreview(kind, event.currentTarget)}
             >
-              <span className="preview-trigger-icon">
-                <PreviewKindIcon kind={kind} />
-              </span>
-              <span className="preview-trigger-info">
-                <strong>{meta.label}</strong>
-                <span>{count > 0 ? `${count} ${meta.unit}` : "暂无"}</span>
-              </span>
-              {count > 0 ? <span className="preview-trigger-action">查看</span> : null}
+              {inner}
+              {count > 0 ? <span className={`flex-none text-xs font-medium ${styles.action}`}>查看</span> : null}
             </button>
           );
         })}
       </div>
 
       {!loggedIn ? (
-        <p className="detail-state preview-trigger-note">登录后可在线翻阅世界书、正则与开局设定条目。</p>
+        <p className="m-0 text-compact text-muted">登录后可在线翻阅世界书、正则与开局设定条目。</p>
       ) : totalEntries === 0 ? (
-        <p className="detail-state preview-trigger-note">当前版本暂无可预览条目。</p>
+        <p className="m-0 text-compact text-muted">当前版本暂无可预览条目。</p>
       ) : (
-        <div className="preview-trigger-footer">
+        <div className="flex items-center">
           <button
             type="button"
-            className="preview-open-btn"
+            className="inline-flex min-h-9.5 items-center justify-center gap-2 rounded-md border border-accent/45 bg-accent/15 px-4 py-1.5 text-sm font-medium text-accent-strong transition-colors hover:border-accent hover:bg-accent/20 [&_svg]:size-3.5 [&_svg]:flex-none"
             onClick={(event) =>
               openPreview(
                 project.entries[previewKind] > 0 ? previewKind : defaultPreviewKind(project.entries),
@@ -517,26 +267,49 @@ export function ProjectSourcePreview({
 
       <Dialog open={modalOpen} onOpenChange={handleOpenChange}>
         <DialogContent
-          className="preview-modal mobile-sheet"
+          maxWidth="max-w-[1120px]"
+          mobileSheet
+          className="preview-modal flex h-[min(86dvh,840px)] max-h-[86dvh] flex-col overflow-hidden bg-bg p-0 max-[900px]:inset-0 max-[900px]:left-0 max-[900px]:top-0 max-[900px]:h-dvh max-[900px]:max-h-dvh max-[900px]:w-screen max-[900px]:max-w-none max-[900px]:translate-x-0 max-[900px]:translate-y-0 max-[900px]:rounded-none max-[900px]:border-0 [&>button.close]:z-[4]"
           aria-modal="true"
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             previewOpener.current?.focus({ preventScroll: true });
           }}
         >
-          <DialogHeader className={`preview-modal-header${mobileReading ? " is-mobile-reading" : ""}`}>
-            <div className="preview-modal-topbar">
-              <button type="button" className="preview-mobile-back" onClick={() => setMobileReading(false)}>
+          <DialogHeader
+            className={clsx(
+              "relative z-[3] flex flex-none flex-col gap-2.5 border-b border-border-strong bg-surface pb-0 pl-5 pr-13 pt-3.5 max-[900px]:px-3.5 max-[900px]:pt-3",
+              mobileReading && "max-[900px]:pb-3",
+            )}
+          >
+            <div className="flex min-h-7.5 min-w-0 items-center gap-2.5 max-[900px]:pr-11">
+              <button
+                type="button"
+                className={clsx(
+                  "hidden min-h-9 flex-none items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-3 py-1.5 text-sm font-medium text-ink [&_svg]:size-3.5 [&_svg]:flex-none",
+                  mobileReading && "max-[900px]:inline-flex",
+                )}
+                onClick={() => setMobileReading(false)}
+              >
                 <ArrowLeft aria-hidden="true" />
                 <span>返回条目列表</span>
               </button>
-              <div className="preview-modal-title-group">
-                <DialogTitle className="preview-modal-title">{project.title} · 条目预览</DialogTitle>
-                {formattedVersion ? <span className="detail-section-badge">{formattedVersion}</span> : null}
+              <div className={clsx("flex min-w-0 flex-1 items-center gap-2", mobileReading && "max-[900px]:hidden")}>
+                <DialogTitle className="m-0 min-w-0 truncate pr-0 font-serif text-md font-semibold text-ink">
+                  {project.title} · 条目预览
+                </DialogTitle>
+                {formattedVersion ? <span className={DETAIL_SECTION_BADGE_CLASS}>{formattedVersion}</span> : null}
               </div>
             </div>
             <DialogDescription className="sr-only">浏览作品的世界书、正则与开局设定条目内容</DialogDescription>
-            <div className="preview-modal-tabs" role="tablist" aria-label="内容类型">
+            <div
+              className={clsx(
+                "flex max-w-full gap-1 overflow-x-auto [scrollbar-width:none] max-[900px]:gap-0.5",
+                mobileReading && "max-[900px]:hidden",
+              )}
+              role="tablist"
+              aria-label="内容类型"
+            >
               {PREVIEW_KINDS.map((kind) => (
                 <button
                   key={kind}
@@ -544,7 +317,10 @@ export function ProjectSourcePreview({
                   role="tab"
                   data-kind={kind}
                   aria-selected={previewKind === kind}
-                  className={previewKind === kind ? "preview-modal-tab is-active" : "preview-modal-tab"}
+                  className={clsx(
+                    "inline-flex flex-none items-center gap-1.5 whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3 py-2 text-sm text-muted hover:text-ink max-[900px]:gap-1 max-[900px]:px-2 max-[900px]:text-compact [&_svg]:size-3.5 [&_svg]:flex-none",
+                    previewKind === kind && TRIGGER_KIND_STYLE[kind].tabActive,
+                  )}
                   onClick={() => handleTabChange(kind)}
                 >
                   <PreviewKindIcon kind={kind} />
@@ -554,21 +330,25 @@ export function ProjectSourcePreview({
             </div>
           </DialogHeader>
 
-          <div className="preview-modal-body">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             {previewLoading ? (
-              <div className="preview-modal-state">
-                <p className="detail-state">正在读取{PREVIEW_KIND_META[previewKind].label}条目…</p>
+              <div className="grid flex-1 place-items-center p-6">
+                <p className="m-0 text-compact text-muted">正在读取{PREVIEW_KIND_META[previewKind].label}条目…</p>
               </div>
             ) : previewError ? (
-              <div className="preview-modal-state">
-                <div className="detail-state detail-state-error" role="alert">
+              <div className="grid flex-1 place-items-center p-6">
+                <div className={DETAIL_STATE_ERROR_CLASS} role="alert">
                   <p>{previewError}</p>
                   {previewError === VERSION_DRIFT_ERROR ? (
-                    <button type="button" onClick={() => setModalOpen(false)}>
+                    <button type="button" className={DETAIL_SUBTLE_BTN_CLASS} onClick={() => setModalOpen(false)}>
                       关闭预览
                     </button>
                   ) : (
-                    <button type="button" onClick={() => setPreviewReload((value) => value + 1)}>
+                    <button
+                      type="button"
+                      className={DETAIL_SUBTLE_BTN_CLASS}
+                      onClick={() => setPreviewReload((value) => value + 1)}
+                    >
                       <RefreshCcw aria-hidden="true" />
                       重试
                     </button>
@@ -576,28 +356,38 @@ export function ProjectSourcePreview({
                 </div>
               </div>
             ) : previewData ? (
-              <div className={`preview-browser${mobileReading ? " is-mobile-reading" : ""}`}>
-                <div className="preview-sidebar-pane">
-                  <div className="preview-sidebar-controls">
-                    <label className="preview-search">
+              <div className="grid h-full min-h-0 min-w-0 flex-1 grid-cols-[minmax(260px,320px)_minmax(0,1fr)] items-stretch overflow-hidden max-[900px]:grid-cols-1">
+                <div
+                  className={clsx(
+                    "flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-r border-border bg-surface-muted max-[900px]:border-r-0",
+                    mobileReading && "max-[900px]:hidden",
+                  )}
+                >
+                  <div className="flex flex-none flex-col gap-2 border-b border-border bg-surface p-3">
+                    <label className="block">
                       <span className="sr-only">搜索条目</span>
                       <input
                         type="search"
+                        className="min-h-9 w-full rounded-md border border-border-strong bg-surface-raised px-2.5 py-1.5 text-compact text-ink"
                         value={previewSearch}
                         placeholder="筛选条目名称…"
                         onChange={(event) => setPreviewSearch(event.target.value)}
                       />
                     </label>
-                    <div className="preview-sidebar-meta">
+                    <div className="flex items-center justify-between gap-2">
                       {previewKind === "worldbook" ? (
-                        <span className="preview-order-hint">按插入位置与顺序排列</span>
+                        <span className="truncate text-xs text-muted">按插入位置与顺序排列</span>
                       ) : null}
-                      <span className="preview-count-label">
+                      <span className="ml-auto flex-none whitespace-nowrap text-xs tabular-nums text-dim">
                         {previewSearch.trim() ? `${orderedEntries.length} / ${totalLoaded} 条` : `共 ${totalLoaded} 条`}
                       </span>
                     </div>
                   </div>
-                  <div className="preview-entry-list" role="listbox" aria-label="条目列表">
+                  <div
+                    className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain"
+                    role="listbox"
+                    aria-label="条目列表"
+                  >
                     {previewKind === "worldbook" ? (
                       <WorldbookEntryList
                         groups={worldbookGroups}
@@ -617,18 +407,23 @@ export function ProjectSourcePreview({
                           type="button"
                           role="option"
                           aria-selected={selectedPreview?.key === entry.key}
-                          className={selectedPreview?.key === entry.key ? "is-selected" : ""}
+                          className={clsx(
+                            PREVIEW_ENTRY_BTN_BASE,
+                            selectedPreview?.key === entry.key && "border-l-accent bg-accent-soft text-ink",
+                          )}
                           onClick={() => {
                             setPreviewEntryKey(entry.key);
                             setMobileReading(true);
                           }}
                         >
-                          <strong>{entry.name || "未命名条目"}</strong>
-                          <span>{entry.content.length} 字</span>
+                          <strong className="block truncate text-sm text-ink">{entry.name || "未命名条目"}</strong>
+                          <span className="mt-0.5 block truncate text-xs text-muted">{entry.content.length} 字</span>
                         </button>
                       ))
                     ) : (
-                      <p className="preview-empty">{previewSearch.trim() ? "没有匹配的条目。" : "暂无条目。"}</p>
+                      <p className="m-0 p-3 text-compact text-muted">
+                        {previewSearch.trim() ? "没有匹配的条目。" : "暂无条目。"}
+                      </p>
                     )}
                   </div>
                 </div>
@@ -643,6 +438,7 @@ export function ProjectSourcePreview({
                   formatContext={formatContext}
                   behaviorOpen={behaviorOpen}
                   onToggleBehavior={() => setBehaviorOpen((prev) => !prev)}
+                  mobileHidden={!mobileReading}
                 />
               </div>
             ) : null}

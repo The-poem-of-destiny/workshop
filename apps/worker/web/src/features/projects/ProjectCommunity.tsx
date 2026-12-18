@@ -1,11 +1,25 @@
 import type { InteractionStateItem } from "@workshop/contracts";
+import { clsx } from "clsx";
 import { Bookmark, ExternalLink, Heart, MessageSquarePlus, RefreshCcw } from "lucide-react";
 import { useRef, useState } from "react";
 import { ApiError, api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
+import {
+  DETAIL_ACTION_BTN_CLASS,
+  DETAIL_HINT_CLASS,
+  DETAIL_PRIMARY_BTN_CLASS,
+  DETAIL_SELECT_CLASS,
+  DETAIL_STATE_ERROR_CLASS,
+  DETAIL_SUBTLE_BTN_CLASS,
+  DETAIL_TEXTAREA_CLASS,
+  RAIL_SECTION_CLASS,
+} from "./detailStyles";
 import type { ProjectInteractions } from "./useProjectInteractions";
 
 type Interaction = InteractionStateItem;
+
+const COMMUNITY_BTN_CLASS =
+  "inline-flex min-h-8.5 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border-strong bg-surface-interactive px-1.5 py-1.5 text-center text-compact text-ink transition-colors hover:enabled:border-accent-border hover:enabled:bg-accent-soft disabled:opacity-50 max-sm:min-h-10 max-sm:gap-1 max-sm:px-1 [&_span]:truncate [&_svg]:size-3.5 [&_svg]:flex-none";
 
 function DiscordMark() {
   return (
@@ -32,10 +46,10 @@ function recommendationControls(project: ProjectSummary, interaction: Interactio
 function RecommendationExpiryHint({ expiresAt, isStaff }: { expiresAt?: string | null; isStaff: boolean }) {
   if (!expiresAt) return null;
   if (Date.parse(expiresAt) > Date.now()) {
-    return <p className="hint">有效期至 {expiresAt.slice(0, 10)}（改评语不延长期限）</p>;
+    return <p className={DETAIL_HINT_CLASS}>有效期至 {expiresAt.slice(0, 10)}（改评语不延长期限）</p>;
   }
   return isStaff ? (
-    <p className="hint">此编辑推荐已过期，仅保留为历史推荐语（修改评语不会重新进入编辑推荐池）。</p>
+    <p className={DETAIL_HINT_CLASS}>此编辑推荐已过期，仅保留为历史推荐语（修改评语不会重新进入编辑推荐池）。</p>
   ) : null;
 }
 
@@ -69,7 +83,7 @@ export function ProjectCommunity({
   const [likeSaving, setLikeSaving] = useState(false);
   const [subscriptionSaving, setSubscriptionSaving] = useState(false);
   const recommendationPending = useRef(false);
-  const [editedComment, setRecommendationComment] = useState<string | null>(null);
+  const [editedComment, setEditedComment] = useState<string | null>(null);
   const recommendationComment = editedComment ?? interaction?.recommendation?.comment ?? "";
   const [durationDays, setDurationDays] = useState<14 | 30>(30);
   const [recommendationSaving, setRecommendationSaving] = useState(false);
@@ -110,7 +124,7 @@ export function ProjectCommunity({
                 expiresAt: res.expiresAt ?? value.recommendation?.expiresAt ?? null,
               },
         }));
-        setRecommendationComment(remove ? "" : comment);
+        setEditedComment(remove ? "" : comment);
         setRecommendationStatus(remove ? "当前版本推荐已撤回。" : "当前版本推荐已保存。");
       })
       .catch((reason) => {
@@ -135,14 +149,14 @@ export function ProjectCommunity({
   };
   return (
     <section
-      className="rail-section"
+      className={RAIL_SECTION_CLASS}
       aria-label="社区互动"
       data-detail-saving={recommendationSaving || undefined}
       data-detail-dirty={recommendationComment !== (interaction?.recommendation?.comment ?? "") || undefined}
     >
       {discordThreadUrl ? (
         <a
-          className="detail-discord-community"
+          className="flex min-h-13 items-center gap-2.5 rounded-lg border border-indigo-400/40 bg-[#181b2a] px-3 py-2 text-indigo-50 no-underline transition-colors hover:border-indigo-400/70 hover:bg-[#202541]"
           href={discordThreadUrl}
           target="_blank"
           rel="noopener noreferrer"
@@ -152,20 +166,29 @@ export function ProjectCommunity({
             onDiscordPrompt({ projectTitle: project.title, threadUrl: discordThreadUrl });
           }}
         >
-          <span className="detail-discord-community-icon" aria-hidden="true">
+          <span
+            className="grid size-8.5 flex-none place-items-center rounded-lg bg-[#5865f2] text-white [&_svg]:size-4.5"
+            aria-hidden="true"
+          >
             <DiscordMark />
           </span>
-          <span className="detail-discord-community-copy">
-            <strong>Discord 讨论帖</strong>
-            <small>联系作者 · 提问 · 建议 · 反馈问题</small>
+          <span className="min-w-0 flex-1">
+            <strong className="block text-sm font-semibold leading-tight text-indigo-50">Discord 讨论帖</strong>
+            <small className="mt-0.5 block text-xs leading-tight text-indigo-200/80">
+              联系作者 · 提问 · 建议 · 反馈问题
+            </small>
           </span>
-          <ExternalLink className="detail-discord-community-arrow" aria-hidden="true" />
+          <ExternalLink className="size-3.5 flex-none text-indigo-200" aria-hidden="true" />
         </a>
       ) : null}
-      <div className="actions community-actions">
+      <div className="grid grid-cols-3 gap-2 max-sm:gap-1.5">
         <button
           type="button"
-          className={interaction?.liked ? "community-action-like is-active" : "community-action-like"}
+          className={clsx(
+            COMMUNITY_BTN_CLASS,
+            interaction?.liked &&
+              "border-rose-400/45 bg-rose-500/15 text-rose-200 [&_svg]:fill-rose-400 [&_svg]:text-rose-400",
+          )}
           disabled={loggedIn && (interaction === null || likeSaving)}
           aria-pressed={loggedIn ? Boolean(interaction?.liked) : undefined}
           onClick={() => {
@@ -195,7 +218,11 @@ export function ProjectCommunity({
         </button>
         <button
           type="button"
-          className={interaction?.subscribed ? "community-action-subscribe is-active" : "community-action-subscribe"}
+          className={clsx(
+            COMMUNITY_BTN_CLASS,
+            interaction?.subscribed &&
+              "border-amber-400/50 bg-amber-400/15 text-amber-200 [&_svg]:fill-amber-400 [&_svg]:text-amber-400",
+          )}
           disabled={loggedIn && (interaction === null || subscriptionSaving)}
           aria-pressed={loggedIn ? Boolean(interaction?.subscribed) : undefined}
           onClick={() => {
@@ -229,6 +256,7 @@ export function ProjectCommunity({
         </button>
         <button
           type="button"
+          className={COMMUNITY_BTN_CLASS}
           disabled={loggedIn && interactionStatus !== "ready"}
           aria-expanded={loggedIn ? recommendationOpen : undefined}
           onClick={() => {
@@ -244,31 +272,36 @@ export function ProjectCommunity({
         </button>
       </div>
       {loggedIn && interactionStatus === "loading" ? (
-        <p className="hint" role="status">
+        <p className={DETAIL_HINT_CLASS} role="status">
           正在加载互动状态…
         </p>
       ) : null}
       {loggedIn && interactionStatus === "error" ? (
-        <div className="detail-state detail-state-error" role="alert">
+        <div className={DETAIL_STATE_ERROR_CLASS} role="alert">
           <p>互动状态加载失败。</p>
-          <button type="button" onClick={reload}>
+          <button type="button" className={DETAIL_SUBTLE_BTN_CLASS} onClick={reload}>
             <RefreshCcw aria-hidden="true" />
             重试
           </button>
         </div>
       ) : null}
-      {loggedIn && interactionStatus === "unavailable" ? <p className="hint">此项目当前不可互动。</p> : null}
+      {loggedIn && interactionStatus === "unavailable" ? (
+        <p className={DETAIL_HINT_CLASS}>此项目当前不可互动。</p>
+      ) : null}
       {loggedIn && interactionStatus === "ready" && !recommendationOpen && interaction?.recommendation ? (
-        <p className="rail-rec-preview">{interaction.recommendation.comment || "已推荐当前版本（未填写说明）"}</p>
+        <p className="m-0 whitespace-pre-wrap rounded border-l-2 border-l-accent bg-accent-soft px-2.5 py-2 text-compact leading-normal text-ink [overflow-wrap:anywhere]">
+          {interaction.recommendation.comment || "已推荐当前版本（未填写说明）"}
+        </p>
       ) : null}
       {loggedIn && interactionStatus === "ready" && recommendationOpen ? (
-        <section className="rating-block" aria-label="版本推荐">
-          <h4>{isStaff ? "编辑推荐" : "推荐当前版本"}</h4>
-          {hint ? <p className="hint">{hint}</p> : null}
+        <section className="flex flex-col gap-2.5 border-t border-dashed border-border pt-2.5" aria-label="版本推荐">
+          <h4 className="m-0 text-compact font-semibold text-ink">{isStaff ? "编辑推荐" : "推荐当前版本"}</h4>
+          {hint ? <p className={DETAIL_HINT_CLASS}>{hint}</p> : null}
           {isStaff && (!interaction?.recommendation || !interaction.recommendation.expiresAt) && canRecommend ? (
-            <label className="rating-comment">
-              <span>有效期</span>
+            <label className="m-0 flex flex-col gap-1.5">
+              <span className="text-compact leading-snug text-muted">有效期</span>
               <select
+                className={DETAIL_SELECT_CLASS}
                 value={durationDays}
                 disabled={recommendationSaving}
                 onChange={(event) => setDurationDays(Number(event.target.value) === 14 ? 14 : 30)}
@@ -279,25 +312,28 @@ export function ProjectCommunity({
             </label>
           ) : null}
           <RecommendationExpiryHint expiresAt={interaction?.recommendation?.expiresAt} isStaff={isStaff} />
-          <label className="rating-comment">
-            <span>{isStaff ? "推荐语（必填）" : "公开推荐说明（可选）"}</span>
+          <label className="m-0 flex flex-col gap-1.5">
+            <span className="text-compact leading-snug text-muted">
+              {isStaff ? "推荐语（必填）" : "公开推荐说明（可选）"}
+            </span>
             <textarea
+              className={DETAIL_TEXTAREA_CLASS}
               rows={2}
               maxLength={2000}
               placeholder="写一句游玩感受或推荐理由（公开展示）"
               value={recommendationComment}
               disabled={!canRecommend || recommendationSaving}
               onChange={(event) => {
-                setRecommendationComment(event.target.value);
+                setEditedComment(event.target.value);
                 setRecommendationStatus(null);
                 setRecommendationError(null);
               }}
             />
           </label>
-          <div className="actions">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              className="primary"
+              className={DETAIL_PRIMARY_BTN_CLASS}
               disabled={
                 !canRecommend ||
                 recommendationSaving ||
@@ -309,13 +345,26 @@ export function ProjectCommunity({
               {recommendationSaving ? "处理中…" : interaction?.recommendation ? "更新当前版本推荐" : "推荐当前版本"}
             </button>
             {interaction?.recommendation ? (
-              <button type="button" disabled={recommendationSaving} onClick={() => saveRecommendation(true)}>
+              <button
+                type="button"
+                className={DETAIL_ACTION_BTN_CLASS}
+                disabled={recommendationSaving}
+                onClick={() => saveRecommendation(true)}
+              >
                 撤回当前版本推荐
               </button>
             ) : null}
           </div>
-          {recommendationStatus ? <p role="status">{recommendationStatus}</p> : null}
-          {recommendationError ? <p role="alert">{recommendationError}</p> : null}
+          {recommendationStatus ? (
+            <p className="m-0 text-compact text-muted" role="status">
+              {recommendationStatus}
+            </p>
+          ) : null}
+          {recommendationError ? (
+            <p className="m-0 text-compact text-danger" role="alert">
+              {recommendationError}
+            </p>
+          ) : null}
         </section>
       ) : null}
     </section>
