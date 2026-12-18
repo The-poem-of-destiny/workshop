@@ -2,10 +2,10 @@ import type { InstallInstance, InstallWriteOutcome } from "@workshop/contracts/i
 import { projectRegex, projectWorldbook } from "./host-projection.js";
 import { capture, discover } from "./install-discovery.js";
 import {
-  copy,
   countStartEntries,
   type InstallHost,
   type Plan,
+  type RecordSet,
   type Row,
   type Snapshot,
   stable,
@@ -13,33 +13,63 @@ import {
 import { hasLegacyRegexManifestCleanup, plannedBookRows, touchedBookNames } from "./install-preview.js";
 import { writeExternalPackSlot } from "./pack-host.js";
 
-// A move changes location, not the installed version or its comparison baseline.
-// Keep even missing regex UUIDs: they are ownership evidence for locally removed rows.
-async function persistMigration(host: InstallHost, plan: Plan, fresh: Snapshot, pending: boolean) {
-  const { old, result } = plan;
-  const records = copy(fresh.records);
-  records[result.instanceId] = {
-    ...(pending ? { pending: true } : {}),
-    instance: { ...old!.instance, location: result.target },
-    baseline: records[result.instanceId]?.baseline ?? { book: [], regex: [], start: null },
-  };
-  await host.saveRecords(records);
+interface RecordChange {
+  id: string;
+  before?: RecordSet;
+  after?: RecordSet;
 }
 
-async function persistPending(host: InstallHost, plan: Plan, fresh: Snapshot) {
+function recordSignature(record: RecordSet | undefined): string {
+  // The persistent registry drops undefined fields and stores RegExp as plain metadata.
+  return stable(
+    record === undefined
+      ? undefined
+      : JSON.parse(
+          JSON.stringify(record, (_key, value) =>
+            value instanceof RegExp ? { $regexp: value.source, flags: value.flags } : value,
+          ),
+        ),
+  );
+}
+
+async function changeRecords(host: InstallHost, changes: RecordChange[]) {
+  if (!changes.length) return;
+  await host.saveRecords((latest) => {
+    const next = { ...latest };
+    for (const { id, before, after } of changes) {
+      if (recordSignature(latest[id]) !== recordSignature(before)) throw new Error("安装记录已改变，请重新扫描");
+      if (after) next[id] = after;
+      else delete next[id];
+    }
+    return next;
+  });
+}
+
+// A move changes location, not the installed version or its comparison baseline.
+function migrationRecord(plan: Plan, current: RecordSet | undefined, pending: boolean): RecordSet {
+  return {
+    ...(pending ? { pending: true } : {}),
+    instance: { ...plan.old!.instance, location: plan.result.target },
+    // Keep missing regex UUIDs as evidence of locally removed rows.
+    baseline: current?.baseline ?? { book: [], regex: [], start: null },
+  };
+}
+
+async function persistPending(host: InstallHost, plan: Plan, fresh: Snapshot): Promise<RecordSet | undefined> {
   const { old, intent, result, book, regex, start } = plan;
+  const id = result.instanceId;
+  const before = fresh.records[id];
+  let after: RecordSet;
   if (intent.action === "migrate") {
-    if (old?.instance.location.character) await persistMigration(host, plan, fresh, true);
-    return;
-  }
-  // UUID regex identity and character slot ownership must be durable before host writes.
-  // A failed operation remains explicitly pending/ambiguous rather than becoming orphan content.
-  if (regex.length || start) {
-    const records = copy(fresh.records);
-    records[result.instanceId] = {
+    if (!old?.instance.location.character) return before;
+    after = migrationRecord(plan, before, true);
+  } else {
+    // UUID regex identity and character slot ownership must be durable before host writes.
+    if (!regex.length && !start) return before;
+    after = {
       pending: true,
       instance: {
-        instanceId: result.instanceId,
+        instanceId: id,
         projectId: intent.project?.id ?? old!.instance.projectId,
         version: intent.project?.version ?? old!.instance.version,
         location: {
@@ -58,23 +88,20 @@ async function persistPending(host: InstallHost, plan: Plan, fresh: Snapshot) {
         start,
       },
     };
-    await host.saveRecords(records);
   }
+  await changeRecords(host, [{ id, before, after }]);
+  return after;
 }
 
-async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot) {
+async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot, before: RecordSet | undefined) {
   const { old, intent, result, book, regex, start } = plan;
-  if (intent.action === "migrate") return persistMigration(host, plan, fresh, false);
-  const records = copy(fresh.records);
-  delete records[result.instanceId];
-  if (intent.action === "install") {
-    for (const id of discover(fresh).clearedPending) {
-      if (fresh.records[id]!.instance.projectId === intent.project?.id) delete records[id];
-    }
-  }
-  if (intent.action !== "uninstall") {
+  const id = result.instanceId;
+  let after: RecordSet | undefined;
+  if (intent.action === "migrate") {
+    after = migrationRecord(plan, before, false);
+  } else if (intent.action !== "uninstall") {
     const instance: InstallInstance = {
-      instanceId: result.instanceId,
+      instanceId: id,
       projectId: intent.project?.id ?? old!.instance.projectId,
       version: intent.project?.version ?? old!.instance.version,
       location: result.target,
@@ -84,9 +111,18 @@ async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot) {
       regexCount: regex.length,
       startCount: countStartEntries(start),
     };
-    records[result.instanceId] = { instance, baseline: { book, regex, start } };
+    after = { instance, baseline: { book, regex, start } };
   }
-  await host.saveRecords(records);
+  const changes: RecordChange[] = [{ id, before, after }];
+  if (intent.action === "install") {
+    for (const pendingId of discover(fresh).clearedPending) {
+      const record = fresh.records[pendingId];
+      if (pendingId !== id && record?.instance.projectId === intent.project?.id) {
+        changes.push({ id: pendingId, before: record });
+      }
+    }
+  }
+  await changeRecords(host, changes);
 }
 
 async function applyStartSlot(host: InstallHost, plan: Plan, fresh: Snapshot, checkContext: () => void): Promise<void> {
@@ -142,7 +178,7 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
   checkCancelled();
   let writeOutcome: InstallWriteOutcome = "partial_write";
   try {
-    await persistPending(host, plan, fresh);
+    const recordBeforeCompletion = await persistPending(host, plan, fresh);
     if (target && !fresh.names.includes(target)) {
       await host.createBook(target);
       expected.set(target, []);
@@ -213,7 +249,7 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       }
       writeOutcome = "partial_write";
     }
-    await persistComplete(host, plan, fresh);
+    await persistComplete(host, plan, fresh, recordBeforeCompletion);
     const finalScopeWorldbooks = [
       ...new Set([...plan.scopeWorldbooks, ...(target ? [target] : []), ...touched]),
     ].sort();

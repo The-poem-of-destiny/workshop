@@ -43,8 +43,8 @@ const yamlBlocks = (row) =>
     })
     .filter((value) => value && typeof value === "object");
 const namespace = (row, key) => yamlBlocks(row).find((value) => Object.hasOwn(value, key))?.[key];
-function harness(options) {
-  const state = {
+function harness(options, shared, withInstallLock) {
+  const state = shared ?? {
     books: { A: [], B: [] },
     regex: [],
     packs: { start: null },
@@ -57,8 +57,8 @@ function harness(options) {
     beforeUpdate: null,
     failFinalSave: false,
     beforeRead: null,
+    nextId: 0,
   };
-  let n = 0;
   const manager = createInstallManager(
     {
       character: () => state.character,
@@ -72,7 +72,8 @@ function harness(options) {
       regex: () => clone(state.regex.map(persistRegex)),
       packs: () => clone(state.packs),
       records: () => clone(state.records),
-      uuid: () => `id-${++n}`,
+      uuid: () => `id-${++state.nextId}`,
+      withInstallLock,
       async updateBook(name, update) {
         state.beforeUpdate?.();
         const next = update(clone(state.books[name].map(persistBook)));
@@ -101,7 +102,8 @@ function harness(options) {
         state.writes++;
         state.bindings.additional.push(name);
       },
-      async saveRecords(records) {
+      async saveRecords(update) {
+        const records = update(clone(state.records));
         if (state.failFinalSave && Object.values(records).some((record) => !record.pending))
           throw new Error("save interrupted");
         state.writes++;
@@ -126,6 +128,51 @@ async function install(h, target, version = "1") {
   await h.manager.confirm(p.previewId);
   return p.instanceId;
 }
+test("a second tab confirms only after the first finishes and rejects its stale preview", async () => {
+  let tail = Promise.resolve();
+  const withInstallLock = (operation) => {
+    const turn = tail.then(operation);
+    tail = turn.catch(() => {});
+    return turn;
+  };
+  const first = harness(undefined, undefined, withInstallLock);
+  const second = harness(undefined, first.state, withInstallLock);
+  const intent = (id) => ({
+    action: "install",
+    project: { id, version: "1" },
+    files: files(id),
+    targetWorldbook: "A",
+  });
+  const a = await first.manager.preview(intent("one"));
+  const b = await second.manager.preview(intent("two"));
+  const reading = Promise.withResolvers();
+  const finishRead = Promise.withResolvers();
+  let reads = 0;
+  first.state.beforeRead = async () => {
+    if (++reads === 1) {
+      reading.resolve();
+      await finishRead.promise;
+    }
+  };
+  const firstConfirm = first.manager.confirm(a.previewId);
+  await reading.promise;
+  const secondConfirm = second.manager.confirm(b.previewId);
+  const stale = assert.rejects(secondConfirm, /预览后内容或角色状态已改变/);
+  try {
+    await Promise.resolve();
+    assert.equal(reads, 1, "second tab captured state while first tab held the mutation lock");
+    assert.equal(first.state.writes, 0);
+  } finally {
+    finishRead.resolve();
+  }
+  await firstConfirm;
+  await stale;
+  assert.deepEqual(Object.keys(first.state.records), [a.instanceId]);
+  const next = await second.manager.preview(intent("two"));
+  await second.manager.confirm(next.previewId);
+  assert.deepEqual(Object.keys(first.state.records).sort(), [a.instanceId, next.instanceId].sort());
+});
+
 test("installation preserves legacy roles and keyword strategies alongside native TavernHelper entries", async () => {
   const h = harness();
   const preview = await h.manager.preview({

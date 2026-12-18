@@ -103,7 +103,8 @@ export interface InstallHost {
   createBook(name: string): Promise<unknown>;
   bind(name: string): Promise<unknown>;
   records(): Record<string, RecordSet>;
-  saveRecords(records: Record<string, RecordSet>): Promise<unknown>;
+  saveRecords(update: (latest: Record<string, RecordSet>) => Record<string, RecordSet>): Promise<unknown>;
+  withInstallLock?<T>(operation: () => Promise<T>): Promise<T>;
   uuid(): string;
 }
 export const MANIFEST = "poem-workshop-character-regex-meta:v1\n";
