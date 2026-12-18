@@ -140,7 +140,7 @@ export function WorkshopCatalogue({
   isMobile: boolean;
   onOpenMobileFilters: () => void;
   me: MeResponse["user"] | null;
-  discoveryPoolById: ReadonlyMap<string, DiscoveryPool>;
+  discoveryPoolById: ReadonlyMap<string, DiscoveryPool | null>;
   subscribedIds: ReadonlySet<string>;
   subscriptionRead: "loading" | "ready" | "failed";
   reloadSubscriptions: () => Promise<ProjectSummary[]>;

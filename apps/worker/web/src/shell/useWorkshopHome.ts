@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type HomeResponse } from "../api";
 import { parseSiteContent } from "../lib/siteContent";
+import { canRefreshDiscoveryOnReturn, discoveryFreshUntil } from "./discoveryReturnRefresh";
 
 export type HomeLoadState =
   | { status: "loading" }
@@ -35,29 +36,86 @@ function usePublicationRefresh(browsing: boolean) {
 }
 
 export function useWorkshopHome(browsing: boolean) {
-  const [home, setHome] = useState<HomeLoadState>({ status: "loading" });
+  const [{ home, discoveryOnReturn }, setSnapshot] = useState<{
+    home: HomeLoadState;
+    discoveryOnReturn?: HomeResponse["discovery"];
+  }>({ home: { status: "loading" } });
   const { refresh, onPublication } = usePublicationRefresh(browsing);
-  const initial = useRef<Promise<HomeResponse> | null>(null);
+  const latestRead = useRef<{
+    refresh: PublicRefresh;
+    request: Promise<HomeResponse>;
+    discoveryOnly: boolean;
+    publicationRead: boolean;
+    freshUntil: number;
+    pending: boolean;
+  } | null>(null);
+  const [returnRead, setReturnRead] = useState(0);
+  const lastReturnRead = useRef(0);
+
+  useEffect(() => {
+    if (!browsing) return;
+    function onReturn() {
+      const current = latestRead.current;
+      if (!current || !canRefreshDiscoveryOnReturn(current, Date.now(), document.visibilityState)) return;
+      // Focus and visibilitychange can both fire before React starts the read.
+      current.pending = true;
+      setReturnRead((count) => count + 1);
+    }
+    onReturn();
+    window.addEventListener("focus", onReturn);
+    document.addEventListener("visibilitychange", onReturn);
+    return () => {
+      window.removeEventListener("focus", onReturn);
+      document.removeEventListener("visibilitychange", onReturn);
+    };
+  }, [browsing]);
+
   useEffect(() => {
     let active = true;
-    const request = refresh || !initial.current ? api.home(refresh) : initial.current;
-    initial.current = request;
-    request.then(
+    const previous = latestRead.current;
+    const publicationRead = previous?.refresh !== refresh && !!refresh;
+    const returnReadRequested = lastReturnRead.current !== returnRead;
+    lastReturnRead.current = returnRead;
+    const discoveryOnly = !!previous && !publicationRead && returnReadRequested;
+    let current = previous;
+    if (!current || publicationRead || returnReadRequested) {
+      let reportedDeadline: number | undefined;
+      const request = api.home((time) => {
+        reportedDeadline = time;
+        if (publicationRead) refresh?.(time);
+      }, publicationRead || discoveryOnly);
+      const read = { refresh, request, discoveryOnly, publicationRead, freshUntil: Infinity, pending: true };
+      latestRead.current = read;
+      const settle = () => {
+        read.freshUntil = discoveryFreshUntil(Date.now(), reportedDeadline);
+        read.pending = false;
+      };
+      void request.then(settle, settle);
+      current = read;
+    }
+    const read = current;
+    read.request.then(
       (data) => {
-        if (active) setHome({ status: "ready", data });
+        if (!active) return;
+        setSnapshot((previous) => {
+          // Keep the original home reference so catalog requests and state are unaffected.
+          if (!read.discoveryOnly || previous.home.status !== "ready") return { home: { status: "ready", data } };
+          return data.discovery.ok ? { ...previous, discoveryOnReturn: data.discovery } : previous;
+        });
       },
       (error: unknown) => {
         // A background refresh must not replace a working shell with a boot error.
         if (!active) return;
-        refresh?.(Date.now());
-        setHome((previous) => (previous.status === "ready" ? previous : { status: "error", error }));
+        if (read.publicationRead) read.refresh?.(Date.now());
+        setSnapshot((previous) => (previous.home.status === "ready" ? previous : { home: { status: "error", error } }));
       },
     );
     return () => {
       active = false;
     };
-  }, [refresh]);
+  }, [refresh, returnRead]);
   const site = home.status === "ready" && home.data.site.ok ? home.data.site.data : null;
   const { communityInviteUrl } = parseSiteContent(site);
-  return { home, site, communityInviteUrl, refresh, onPublication };
+  const discovery = discoveryOnReturn ?? (home.status === "ready" ? home.data.discovery : undefined);
+  return { home, discovery, site, communityInviteUrl, refresh, onPublication };
 }

@@ -1,14 +1,9 @@
 import { BookOpen, ChevronLeft, ChevronRight, History } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { DiscoveryResponse, ProjectSummary } from "../../api";
+import type { DiscoveryResponse, HomeResponse, ProjectSummary } from "../../api";
 import { plainMarkdownExcerpt } from "../../lib/markdown";
 import type { HomeLoadState } from "../../shell/useWorkshopHome";
-import {
-  hasEditorialPlacement,
-  isLiveEditorial,
-  nextEditorialExpiry,
-  orderDiscoveryItems,
-} from "./discoveryPresentation";
+import { hasEditorialPlacement, isLiveEditorial, orderDiscoveryItems } from "./discoveryPresentation";
 import { projectCoverStyle } from "./projectCoverStyle";
 import { projectDate } from "./projectDate";
 import "../../styles/discovery.css";
@@ -161,9 +156,12 @@ function DiscoveryBrowser({
     const mapped: DiscoveryProject[] = [];
     for (const id of orderedIds) {
       const item = byId.get(id);
-      if (item) mapped.push(item);
+      if (item) {
+        mapped.push(item);
+        byId.delete(id);
+      }
     }
-    return mapped.length ? mapped : items;
+    return [...mapped, ...byId.values()];
   }, [items, orderedIds]);
   const itemCount = orderedItems.length;
   const [selectedId, setSelectedId] = useState(() => orderedItems[0]!.id);
@@ -525,42 +523,28 @@ function DiscoveryBrowser({
 }
 
 export function Discovery({
-  home,
+  homeStatus,
+  discovery,
+  now,
   onOpen,
   onAuthor,
 }: {
-  home: HomeLoadState;
+  homeStatus: HomeLoadState["status"];
+  discovery: HomeResponse["discovery"] | undefined;
+  now: number;
   onOpen: (project: ProjectSummary, opener: HTMLElement) => void;
   onAuthor?: (author: { id: string; name: string }) => void;
 }) {
-  if (home.status === "loading")
+  if (homeStatus === "loading")
     return (
       <section className="discovery discovery-status" aria-busy="true">
         <h2>发现</h2>
         <span className="hint">正在加载推荐…</span>
       </section>
     );
-  if (home.status === "error" || !home.data.discovery.ok) return null;
-  const items = home.data.discovery.data.items;
-  if (!items.length) return null;
-  return <DiscoveryPresentation items={items} onOpen={onOpen} onAuthor={onAuthor} />;
-}
-
-function DiscoveryPresentation({ items, onOpen, onAuthor }: Omit<Parameters<typeof DiscoveryBrowser>[0], "now">) {
-  const [, setExpiryTick] = useState(0);
-  const now = Date.now();
-  const nextExpiry = nextEditorialExpiry(items, now);
-  useEffect(() => {
-    if (!Number.isFinite(nextExpiry)) return;
-    let timer: number | undefined;
-    function schedule() {
-      const remaining = nextExpiry - Date.now();
-      if (remaining <= 0) setExpiryTick((tick) => tick + 1);
-      else timer = window.setTimeout(schedule, Math.min(2_147_483_647, remaining));
-    }
-    schedule();
-    return () => window.clearTimeout(timer);
-  }, [nextExpiry]);
-  const itemsKey = JSON.stringify(items.map((item) => [item.id, hasEditorialPlacement(item, now)]));
-  return <DiscoveryBrowser key={itemsKey} items={items} now={now} onOpen={onOpen} onAuthor={onAuthor} />;
+  if (homeStatus === "error" || !discovery?.ok || !discovery.data.items.length) return null;
+  const items = discovery.data.items;
+  // Keep existing controls and selected card mounted when only an endorsement changes.
+  // A new visit draws from the current eligibility; an open view keeps its order.
+  return <DiscoveryBrowser items={items} now={now} onOpen={onOpen} onAuthor={onAuthor} />;
 }
