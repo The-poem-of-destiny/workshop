@@ -113,6 +113,9 @@ export function CollectionsDirectory({
   const loadInitial = useCallback(
     (search: string) => {
       const generation = ++generationRef.current;
+      setItems([]);
+      setNextCursor(null);
+      setLoadingMore(false);
       setLoading(true);
       setLoadError(null);
       onError(null);

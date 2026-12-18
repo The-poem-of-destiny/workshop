@@ -153,14 +153,7 @@ export function WorkshopWorkspaces({
     );
   }
   return view === "collections" ? (
-    <CollectionsDirectory
-      onOpenCollection={onOpenCollection}
-      onOpenAuthor={onOpenAuthor}
-      onError={(message) => {
-        setError(message);
-        if (message) setNotice(null);
-      }}
-    />
+    <CollectionsDirectory onOpenCollection={onOpenCollection} onOpenAuthor={onOpenAuthor} onError={setError} />
   ) : view === "create" && me ? (
     <DeferredView key="create" title="新建项目">
       <CreateProject
