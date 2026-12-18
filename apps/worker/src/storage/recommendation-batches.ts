@@ -274,11 +274,20 @@ export async function buildRecommendationBatch(
     // This is the effective display start, not a claim that any impression occurred.
     // A prebuilt result becomes eligible at the boundary; a late result starts on completion.
     const activatedAt = new Date(Math.max(Date.parse(completedAt), slot.start)).toISOString();
+    // Reconcile the scored snapshot with the live versions inside the activation
+    // transaction. An item rejected here never had an exposure interval, so it
+    // must not appear in the result without evidence (which means unknown).
     await db.batch([
       db
-        .prepare(
-          "UPDATE recommendation_batches SET status='complete',result=?,error=NULL WHERE id=? AND status='building'",
-        )
+        .prepare(`UPDATE recommendation_batches SET status='complete',result=(
+          SELECT json_set(?1,'$.items',json_group_array(json_set(candidate,'$.rank',rank) ORDER BY rank))
+          FROM (
+            SELECT item.value AS candidate, ROW_NUMBER() OVER (ORDER BY item.key) AS rank
+            FROM json_each(?1,'$.items') item JOIN projects p ON p.id=json_extract(item.value,'$.project_id')
+            WHERE p.published_version_id=json_extract(item.value,'$.project_version_id')
+              AND p.visibility='public' AND p.deleted_at IS NULL AND p.archived_at IS NULL
+          )
+        ),error=NULL WHERE id=?2 AND status='building'`)
         .bind(JSON.stringify(result), batchId),
       db
         .prepare(`INSERT INTO recommendation_batch_activations(batch_id,hourly_mean,activated_at)
@@ -286,11 +295,11 @@ export async function buildRecommendationBatch(
         .bind(JSON.stringify(trafficProfile.hourlyMean), activatedAt, batchId),
       db
         .prepare(`INSERT INTO recommendation_batch_eligibility(batch_id,project_id,project_version_id)
-          SELECT a.batch_id, p.id, p.published_version_id FROM recommendation_batch_activations a, projects p, json_each(?) item
-          WHERE a.batch_id=? AND p.id=json_extract(item.value,'$.project_id')
-            AND p.published_version_id=json_extract(item.value,'$.project_version_id')
-            AND p.visibility='public' AND p.deleted_at IS NULL AND p.archived_at IS NULL`)
-        .bind(JSON.stringify(result.items), batchId),
+          SELECT a.batch_id,json_extract(item.value,'$.project_id'),json_extract(item.value,'$.project_version_id')
+          FROM recommendation_batch_activations a JOIN recommendation_batches b ON b.id=a.batch_id,
+            json_each(b.result,'$.items') item
+          WHERE a.batch_id=?`)
+        .bind(batchId),
     ]);
   } catch (error) {
     await db
