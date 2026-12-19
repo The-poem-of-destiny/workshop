@@ -212,12 +212,12 @@ export function CollectionsManager({
               </div>
               <div className="author-collection-actions">
                 {canAuthor ? (
-                  <button type="button" onClick={() => openEdit(collection)}>
+                  <button type="button" disabled={saving} onClick={() => openEdit(collection)}>
                     <Pencil aria-hidden="true" />
                     编辑
                   </button>
                 ) : null}
-                <button type="button" className="link-danger" onClick={() => setDeleting(collection)}>
+                <button type="button" className="link-danger" disabled={saving} onClick={() => setDeleting(collection)}>
                   <Trash2 aria-hidden="true" />
                   删除
                 </button>
