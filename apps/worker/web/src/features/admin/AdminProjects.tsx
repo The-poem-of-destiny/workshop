@@ -14,7 +14,7 @@ import {
   ADMIN_ROW_DANGER_BTN_CLASS,
   ADMIN_SECTION_TITLE_CLASS,
 } from "./adminStyles";
-import type { useAdminData } from "./useAdminData";
+import type { useAdminProjects } from "./useAdminProjects";
 
 export function AdminProjects({
   projects,
@@ -31,9 +31,9 @@ export function AdminProjects({
   onDeleteProject,
   onRestoreProject,
 }: {
-  projects: ReturnType<typeof useAdminData>["projects"];
-  projectSearch: ReturnType<typeof useAdminData>["projectSearch"];
-  setProjectSearch: ReturnType<typeof useAdminData>["setProjectSearch"];
+  projects: ReturnType<typeof useAdminProjects>["projects"];
+  projectSearch: ReturnType<typeof useAdminProjects>["projectSearch"];
+  setProjectSearch: ReturnType<typeof useAdminProjects>["setProjectSearch"];
   includeDeleted: boolean;
   toggleIncludeDeleted: (checked: boolean) => void;
   searchProjects: () => Promise<void>;

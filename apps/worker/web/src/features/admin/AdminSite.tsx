@@ -5,11 +5,10 @@ import { FieldHint, FieldLabel } from "../../components/ui/field";
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
 import { ADMIN_CARD_CLASS, ADMIN_INPUT_CLASS, ADMIN_SECTION_TITLE_CLASS, ADMIN_SUBHEADING_CLASS } from "./adminStyles";
-import type { useAdminData } from "./useAdminData";
+import type { useAdminSite } from "./useAdminSite";
 
 export function AdminSite({
-  busy,
-  refresh,
+  load,
   site,
   communityInviteInput,
   setCommunityInviteInput,
@@ -18,12 +17,18 @@ export function AdminSite({
   siteText,
   setSiteText,
   saveSite,
-}: ReturnType<typeof useAdminData>) {
+}: ReturnType<typeof useAdminSite>) {
   return (
     <Card className={ADMIN_CARD_CLASS}>
       <CardHeading>
         <h2 className={ADMIN_SECTION_TITLE_CLASS}>站点设置</h2>
-        <Button type="button" size="sm" className="max-sm:min-h-11" disabled={busy} onClick={() => void refresh()}>
+        <Button
+          type="button"
+          size="sm"
+          className="max-sm:min-h-11"
+          disabled={load.busy}
+          onClick={() => void load.reload()}
+        >
           刷新
         </Button>
       </CardHeading>

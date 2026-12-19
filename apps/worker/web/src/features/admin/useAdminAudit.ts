@@ -1,10 +1,9 @@
 import { type AuditAction, isAuditAction } from "@workshop/domain";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { type AdminAuditEvent, api, formatUserError } from "../../api";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 
-type AdminAuditOptions = { onError: (message: string) => void };
-export function useAdminAudit({ onError }: AdminAuditOptions) {
+export function useAdminAudit() {
   const [audit, setAudit] = useState<AdminAuditEvent[]>([]);
   const [auditAction, setAuditAction] = useState<AuditAction | "">("");
   const [auditCursor, setAuditCursor] = useState<string | null>(null);
@@ -32,7 +31,6 @@ export function useAdminAudit({ onError }: AdminAuditOptions) {
     } catch (value) {
       if (!req.isCurrent()) return;
       const msg = `审计日志加载失败：${formatUserError(value)}`;
-      onError(msg);
       setAuditError(msg);
     } finally {
       if (req.isCurrent()) {
@@ -41,6 +39,11 @@ export function useAdminAudit({ onError }: AdminAuditOptions) {
       }
     }
   }
+
+  const loadInitial = useEffectEvent(() => loadAudit(""));
+  useEffect(() => {
+    void loadInitial();
+  }, []);
 
   function changeAuditAction(action: string): void {
     if (action !== "" && !isAuditAction(action)) {

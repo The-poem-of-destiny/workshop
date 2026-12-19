@@ -9,12 +9,21 @@ async function checkOwnerAdminTools(ctx) {
     const page = await context.newPage();
     await observePage(page);
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: "管理", exact: true }).click();
+    const releaseProjects = Promise.withResolvers();
+    let projectReads = 0;
+    await page.route("**/admin/projects?*", async (route) => {
+      if (++projectReads > 1) return route.continue();
+      await releaseProjects.promise;
+      await route.fulfill({ status: 503, json: { error: { code: "internal", message: "Unavailable" } } });
+    });
     const management = page.getByRole("navigation", { name: "管理任务" });
-    await management.getByRole("button", { name: /站点设置/ }).click();
-    await page
-      .getByRole("button", { name: "保存站点设置", exact: true })
-      .waitFor({ state: "visible", timeout: 10_000 });
+    try {
+      await page.getByRole("button", { name: "管理", exact: true }).click();
+      await management.getByRole("button", { name: /站点设置/ }).click();
+      await page.getByRole("button", { name: "保存站点设置", exact: true }).waitFor({ timeout: 10_000 });
+    } finally {
+      releaseProjects.resolve();
+    }
     await screenshot(page, "admin-tools");
     await page.getByRole("button", { name: "保存站点设置", exact: true }).click();
     const [save] = await Promise.all([
@@ -30,6 +39,8 @@ async function checkOwnerAdminTools(ctx) {
     await screenshot(page, "admin-members");
     await page.getByRole("button", { name: "← 工具索引", exact: true }).click();
     await management.getByRole("button", { name: /项目索引/ }).click();
+    await page.getByText(/项目索引加载失败/).waitFor();
+    await page.getByRole("button", { name: "重新加载", exact: true }).click();
     const indexedProject = page.locator(".project-list .member-row").filter({ hasText: "E2E Project" });
     await indexedProject.waitFor({ state: "visible" });
     const statusBadges = await indexedProject.locator(".status span").allTextContents();
@@ -47,13 +58,17 @@ async function checkOwnerAdminTools(ctx) {
     await page.getByRole("button", { name: "← 工具索引", exact: true }).click();
     await management.getByRole("button", { name: /站点设置/ }).click();
     const [refresh] = await Promise.all([
-      page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/admin/projects"),
+      page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/v1/site" && response.request().method() === "GET",
+      ),
       page.getByRole("button", { name: "刷新", exact: true }).click(),
     ]);
-    assert(
-      refresh.ok() && new URL(refresh.url()).searchParams.get("search") === "E2E Project",
-      "site refresh reuses the last successful project search without submitting the draft",
-    );
+    await page.getByRole("button", { name: "保存站点设置" }).waitFor();
+    assert(refresh.ok() && projectReads === 3, "site refresh leaves project results and draft untouched");
+    await page.getByRole("button", { name: "← 工具索引", exact: true }).click();
+    await management.getByRole("button", { name: /项目索引/ }).click();
+    assert((await search.inputValue()) === "   ", "site refresh preserves the project draft");
+    await indexedProject.waitFor();
     await page.getByRole("button", { name: "← 工具索引", exact: true }).click();
     await management.getByRole("button", { name: /审计日志/ }).click();
     await page.getByRole("heading", { name: "审计日志", exact: true }).first().waitFor({ state: "visible" });

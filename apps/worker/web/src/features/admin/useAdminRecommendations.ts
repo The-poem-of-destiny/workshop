@@ -2,10 +2,12 @@ import { useState } from "react";
 import { type AdminProject, api, formatUserError, type Recommendation } from "../../api";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
+import { useAdminLoad } from "./useAdminLoad";
 
 type AdminRecommendationsOptions = { onError: (message: string) => void; onNotice: (message: string) => void };
 export function useAdminRecommendations({ onError, onNotice }: AdminRecommendationsOptions) {
   const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
+  const load = useAdminLoad(api.recommendations, (list) => setRecommendations(list.items));
   const [recSearch, setRecSearch] = useState("");
   const [recResults, setRecResults] = useState<AdminProject[]>([]);
   const [recSearched, setRecSearched] = useState(false);
@@ -141,6 +143,6 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
     saveRecommendation,
     removeTarget,
     confirmRemoveRecommendation,
-    setRecommendations,
+    load,
   };
 }
