@@ -14,6 +14,7 @@ import {
   parseTags,
   parseTokenEstimate,
   parseVariableUsage,
+  summarizeAuthorTokenEstimate,
 } from "./authoring-model.js";
 import { listPublicCollectionsForProject } from "./collections.js";
 import { sha256Hex } from "./identity.js";
@@ -205,7 +206,7 @@ function toSummary(row: ProjectRow, publicAssetsBaseUrl?: string): ProjectSummar
     publishedAt: row.published_at,
     updatedAt: row.updated_at,
     publishedVersionId: row.published_version_id,
-    authorTokenEstimate: parseAuthorTokenEstimate(row.author_token_estimate),
+    authorTokenEstimate: summarizeAuthorTokenEstimate(parseAuthorTokenEstimate(row.author_token_estimate)),
   };
 }
 
@@ -214,12 +215,13 @@ function toDetail(
   collections: ProjectDetail["collections"],
   publicAssetsBaseUrl?: string,
 ): ProjectDetail {
+  const fullAuthorTokenEstimate = parseAuthorTokenEstimate(row.author_token_estimate);
   return {
     ...toSummary(row, publicAssetsBaseUrl),
     requirements: parseRequirements(row.requirements),
     variableUsage: parseVariableUsage(row.variable_usage),
     tokenEstimate: parseTokenEstimate(row.token_estimate),
-    authorTokenEstimate: parseAuthorTokenEstimate(row.author_token_estimate),
+    authorTokenEstimate: fullAuthorTokenEstimate,
     discordThreadUrl: row.discord_thread_url,
     collections,
   };

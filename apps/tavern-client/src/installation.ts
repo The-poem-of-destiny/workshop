@@ -47,11 +47,22 @@ async function changeRecords(host: InstallHost, changes: RecordChange[]) {
   });
 }
 
+function summarizeAuthorEstimate(
+  estimate: InstallInstance["authorTokenEstimate"],
+): InstallInstance["authorTokenEstimate"] {
+  if (!estimate || (!estimate.constant && !estimate.peak)) return undefined;
+  return {
+    schemaVersion: 1,
+    ...(estimate.constant ? { constant: copy(estimate.constant) } : {}),
+    ...(estimate.peak ? { peak: copy(estimate.peak) } : {}),
+  };
+}
+
 function resolvedAuthorTokenEstimate(intent: Plan["intent"], old: Plan["old"]) {
   if (intent.project !== undefined) {
-    return intent.project.authorTokenEstimate ? copy(intent.project.authorTokenEstimate) : undefined;
+    return summarizeAuthorEstimate(intent.project.authorTokenEstimate);
   }
-  return old?.instance.authorTokenEstimate ? copy(old.instance.authorTokenEstimate) : undefined;
+  return summarizeAuthorEstimate(old?.instance.authorTokenEstimate);
 }
 
 // A move changes location, not the installed version or its comparison baseline.

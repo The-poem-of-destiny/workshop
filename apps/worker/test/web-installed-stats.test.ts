@@ -284,9 +284,11 @@ describe("installed token stats helpers", () => {
 
   it("caches author token estimates per version without leaking newer published estimates to old installs", () => {
     const store = new Map<string, string>();
+    let setCalls = 0;
     const storage: Pick<Storage, "getItem" | "setItem"> = {
       getItem: (key) => store.get(key) ?? null,
       setItem: (key, value) => {
+        setCalls += 1;
         store.set(key, value);
       },
     };
@@ -302,6 +304,8 @@ describe("installed token stats helpers", () => {
     };
 
     writeCachedAuthorTokenEstimate("proj-a", "v1", v1Estimate, storage);
+    writeCachedAuthorTokenEstimate("proj-a", "v1", v1Estimate, storage);
+    expect(setCalls).toBe(1);
     expect(readCachedAuthorTokenEstimate("proj-a", "v1", storage)).toEqual(v1Estimate);
 
     // Installed v1 should keep cached v1 estimate even when online project has moved to v2.

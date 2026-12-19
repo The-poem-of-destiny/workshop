@@ -1,7 +1,7 @@
 import type { ProjectPreviewKind } from "@workshop/contracts";
 import { acquisitionResponseSchema } from "@workshop/contracts";
 import { deleteAdminRecommendation, updateAdminRecommendation } from "../storage/admin-recommendations.js";
-import { parseAuthorTokenEstimate } from "../storage/authoring-model.js";
+import { parseAuthorTokenEstimate, summarizeAuthorTokenEstimate } from "../storage/authoring-model.js";
 import { getProjectEntryIndex, resolveProjectPreviewTarget } from "../storage/content-index.js";
 import {
   getClientChannel,
@@ -157,7 +157,7 @@ export async function projectAcquisition(
         manifestHash: release.manifestHash,
         updatedAt: project.updated_at,
         tags: JSON.parse(project.tags) as unknown,
-        authorTokenEstimate: parseAuthorTokenEstimate(project.author_token_estimate),
+        authorTokenEstimate: summarizeAuthorTokenEstimate(parseAuthorTokenEstimate(project.author_token_estimate)),
       },
       release: {
         versionId: release.versionId,

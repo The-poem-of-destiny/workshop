@@ -108,31 +108,43 @@ function isInstallLocation(value: unknown): value is InstallLocation {
   );
 }
 
-function isTokenRange(value: unknown): boolean {
+const MAX_AUTHOR_TOKEN_VALUE = 1_000_000;
+
+function isTokenRange(value: unknown): value is { min: number; max: number } {
   return (
     isRecord(value) &&
     typeof value.min === "number" &&
     Number.isInteger(value.min) &&
     value.min >= 0 &&
+    value.min <= MAX_AUTHOR_TOKEN_VALUE &&
     typeof value.max === "number" &&
     Number.isInteger(value.max) &&
-    value.max >= value.min
+    value.max >= value.min &&
+    value.max <= MAX_AUTHOR_TOKEN_VALUE
   );
+}
+
+function isTokenPairValid(constant: unknown, peak: unknown): boolean {
+  if (constant !== undefined && !isTokenRange(constant)) return false;
+  if (peak !== undefined && !isTokenRange(peak)) return false;
+  if (isTokenRange(constant) && isTokenRange(peak) && peak.max < constant.min) return false;
+  return true;
 }
 
 function isAuthorTokenEstimate(value: unknown): boolean {
   if (!isRecord(value) || value.schemaVersion !== 1) return false;
-  if (value.constant !== undefined && !isTokenRange(value.constant)) return false;
-  if (value.peak !== undefined && !isTokenRange(value.peak)) return false;
+  if (!isTokenPairValid(value.constant, value.peak)) return false;
+  let hasEntries = false;
   if (value.entries !== undefined) {
     if (!isRecord(value.entries)) return false;
-    for (const entry of Object.values(value.entries)) {
-      if (!isRecord(entry)) return false;
-      if (entry.constant !== undefined && !isTokenRange(entry.constant)) return false;
-      if (entry.peak !== undefined && !isTokenRange(entry.peak)) return false;
+    const entries = Object.values(value.entries);
+    hasEntries = entries.length > 0;
+    for (const entry of entries) {
+      if (!isRecord(entry) || (entry.constant === undefined && entry.peak === undefined)) return false;
+      if (!isTokenPairValid(entry.constant, entry.peak)) return false;
     }
   }
-  return true;
+  return value.constant !== undefined || value.peak !== undefined || hasEntries;
 }
 
 function isInstallInstance(value: unknown): value is InstallInstance {

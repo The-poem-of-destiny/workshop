@@ -74,9 +74,11 @@ export function InstalledTokenOverview({
   const otherPct = activeTotalVal > 0 ? Math.max(0, 100 - installedPct) : 0;
 
   const badgeLabel = hasAuthor
-    ? systemCount === 0 && otherActive === 0
+    ? systemCount === 0 && otherTotal === 0
       ? "人工估算"
-      : `含人工估算（${authorCount} 项人工${systemCount > 0 ? ` · ${systemCount} 项系统` : ""}）`
+      : systemCount > 0
+        ? `含人工估算（${authorCount} 项人工 · ${systemCount} 项系统）`
+        : `含人工估算（${authorCount} 项人工 · 基础世界书系统估算）`
     : "系统估算";
 
   const tiles: MetricTileProps[] = hasAuthor

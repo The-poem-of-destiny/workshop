@@ -4,11 +4,14 @@ import { isInstalledVersionCurrent } from "./version-match";
 
 const CACHE_STORAGE_KEY = "cw_author_token_estimates_v1";
 const MAX_CACHE_ENTRIES = 500;
+const MAX_TOKEN_VALUE = 1_000_000;
 
 interface StoredCachePayload {
   schemaVersion: 1;
   items: Record<string, AuthorTokenEstimateContract>;
 }
+
+export type AuthorTokenEstimateCacheMap = Record<string, AuthorTokenEstimateContract>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -20,9 +23,11 @@ function isValidTokenRange(value: unknown): value is TokenRangeContract {
     typeof value.min === "number" &&
     Number.isInteger(value.min) &&
     value.min >= 0 &&
+    value.min <= MAX_TOKEN_VALUE &&
     typeof value.max === "number" &&
     Number.isInteger(value.max) &&
-    value.max >= value.min
+    value.max >= value.min &&
+    value.max <= MAX_TOKEN_VALUE
   );
 }
 
@@ -33,11 +38,24 @@ function normalizeAuthorTokenEstimate(value: unknown): AuthorTokenEstimateContra
   const peak = value.peak !== undefined ? (isValidTokenRange(value.peak) ? value.peak : null) : undefined;
   if (constant === null || peak === null) return null;
   if (!constant && !peak) return null;
+  if (constant && peak && peak.max < constant.min) return null;
   return {
     schemaVersion: 1,
     ...(constant ? { constant: { min: constant.min, max: constant.max } } : {}),
     ...(peak ? { peak: { min: peak.min, max: peak.max } } : {}),
   };
+}
+
+function sameRange(a?: TokenRangeContract, b?: TokenRangeContract): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return a.min === b.min && a.max === b.max;
+}
+
+function sameAuthorEstimate(a?: AuthorTokenEstimateContract, b?: AuthorTokenEstimateContract): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return sameRange(a.constant, b.constant) && sameRange(a.peak, b.peak);
 }
 
 export function hasUsableAuthorTokenEstimate(
@@ -50,7 +68,7 @@ function cacheKey(projectId: string, version: string): string {
   return `${projectId}\u0000${version}`;
 }
 
-function readCacheStore(storage?: Pick<Storage, "getItem"> | null): Record<string, AuthorTokenEstimateContract> {
+export function readAuthorTokenEstimateCache(storage?: Pick<Storage, "getItem"> | null): AuthorTokenEstimateCacheMap {
   try {
     const target = storage ?? (typeof localStorage !== "undefined" ? localStorage : null);
     if (!target) return {};
@@ -58,7 +76,7 @@ function readCacheStore(storage?: Pick<Storage, "getItem"> | null): Record<strin
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed) || parsed.schemaVersion !== 1 || !isRecord(parsed.items)) return {};
-    const result: Record<string, AuthorTokenEstimateContract> = {};
+    const result: AuthorTokenEstimateCacheMap = {};
     for (const [key, value] of Object.entries(parsed.items)) {
       const normalized = normalizeAuthorTokenEstimate(value);
       if (normalized) result[key] = normalized;
@@ -69,10 +87,7 @@ function readCacheStore(storage?: Pick<Storage, "getItem"> | null): Record<strin
   }
 }
 
-function writeCacheStore(
-  items: Record<string, AuthorTokenEstimateContract>,
-  storage?: Pick<Storage, "setItem"> | null,
-): void {
+function writeCacheStore(items: AuthorTokenEstimateCacheMap, storage?: Pick<Storage, "setItem"> | null): void {
   try {
     const target = storage ?? (typeof localStorage !== "undefined" ? localStorage : null);
     if (!target) return;
@@ -94,8 +109,37 @@ export function readCachedAuthorTokenEstimate(
   storage?: Pick<Storage, "getItem"> | null,
 ): AuthorTokenEstimateContract | null {
   if (!projectId || !version || version === "unknown") return null;
-  const store = readCacheStore(storage);
+  const store = readAuthorTokenEstimateCache(storage);
   return store[cacheKey(projectId, version)] ?? null;
+}
+
+export function writeCachedAuthorTokenEstimates(
+  updates: ReadonlyArray<{
+    projectId: string;
+    version: string;
+    estimate: AuthorTokenEstimateContract | null | undefined;
+  }>,
+  storage?: Pick<Storage, "getItem" | "setItem"> | null,
+): void {
+  if (updates.length === 0) return;
+  const store = readAuthorTokenEstimateCache(storage);
+  let dirty = false;
+  for (const { projectId, version, estimate } of updates) {
+    if (!projectId || !version || version === "unknown") continue;
+    const key = cacheKey(projectId, version);
+    const normalized = normalizeAuthorTokenEstimate(estimate);
+    if (normalized) {
+      if (sameAuthorEstimate(store[key], normalized)) continue;
+      // Re-insert so recently written versions stay newest under bounded eviction.
+      delete store[key];
+      store[key] = normalized;
+      dirty = true;
+    } else if (key in store) {
+      delete store[key];
+      dirty = true;
+    }
+  }
+  if (dirty) writeCacheStore(store, storage);
 }
 
 export function writeCachedAuthorTokenEstimate(
@@ -104,19 +148,13 @@ export function writeCachedAuthorTokenEstimate(
   estimate: AuthorTokenEstimateContract | null | undefined,
   storage?: Pick<Storage, "getItem" | "setItem"> | null,
 ): void {
-  if (!projectId || !version || version === "unknown") return;
-  const store = readCacheStore(storage);
-  const key = cacheKey(projectId, version);
-  const normalized = normalizeAuthorTokenEstimate(estimate);
-  if (normalized) {
-    // Re-insert so recently written versions stay newest under bounded eviction.
-    delete store[key];
-    store[key] = normalized;
-  } else {
-    if (!(key in store)) return;
-    delete store[key];
-  }
-  writeCacheStore(store, storage);
+  writeCachedAuthorTokenEstimates([{ projectId, version, estimate }], storage);
+}
+
+function isStorageReader(
+  value: Pick<Storage, "getItem"> | AuthorTokenEstimateCacheMap | null | undefined,
+): value is Pick<Storage, "getItem"> {
+  return Boolean(value && typeof (value as Pick<Storage, "getItem">).getItem === "function");
 }
 
 /**
@@ -128,21 +166,20 @@ export function writeCachedAuthorTokenEstimate(
 export function resolveInstanceAuthorTokenEstimate(
   instance: InstallInstance,
   project: ProjectSummary | null | undefined,
-  storage?: Pick<Storage, "getItem"> | null,
+  storageOrCache?: Pick<Storage, "getItem"> | AuthorTokenEstimateCacheMap | null,
 ): AuthorTokenEstimateContract | null {
-  if (hasUsableAuthorTokenEstimate(instance.authorTokenEstimate)) {
-    return instance.authorTokenEstimate;
-  }
-  const cached = readCachedAuthorTokenEstimate(instance.projectId, instance.version, storage);
-  if (cached) {
-    return cached;
-  }
-  if (
-    project &&
-    isInstalledVersionCurrent(instance, project) &&
-    hasUsableAuthorTokenEstimate(project.authorTokenEstimate)
-  ) {
-    return project.authorTokenEstimate;
+  const fromHost = normalizeAuthorTokenEstimate(instance.authorTokenEstimate);
+  if (fromHost) return fromHost;
+  const cached =
+    storageOrCache && !isStorageReader(storageOrCache)
+      ? instance.projectId && instance.version && instance.version !== "unknown"
+        ? (storageOrCache[cacheKey(instance.projectId, instance.version)] ?? null)
+        : null
+      : readCachedAuthorTokenEstimate(instance.projectId, instance.version, storageOrCache);
+  if (cached) return cached;
+  if (project && isInstalledVersionCurrent(instance, project)) {
+    const fromProject = normalizeAuthorTokenEstimate(project.authorTokenEstimate);
+    if (fromProject) return fromProject;
   }
   return null;
 }

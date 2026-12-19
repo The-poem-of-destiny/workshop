@@ -2035,10 +2035,15 @@ test("persists version-scoped authorTokenEstimate across scan, migrate, and upda
     peak: { min: 2000, max: 2400 },
   };
 
-  // Install v1 with authorTokenEstimate.
+  // Install v1 with authorTokenEstimate (including per-entry entries that must be stripped from local records).
   const installPreview = await h.manager.preview({
     action: "install",
-    project: { id: "author-tok", version: "v1", title: "作者估算测试", authorTokenEstimate: v1Estimate },
+    project: {
+      id: "author-tok",
+      version: "v1",
+      title: "作者估算测试",
+      authorTokenEstimate: { ...v1Estimate, entries: { "entry-1": { constant: { min: 500, max: 800 } } } },
+    },
     files: { worldbook },
     targetWorldbook: "A",
   });

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type ProjectSummary } from "../../api";
 import {
   hasUsableAuthorTokenEstimate,
+  readAuthorTokenEstimateCache,
   resolveInstanceAuthorTokenEstimate,
-  writeCachedAuthorTokenEstimate,
+  writeCachedAuthorTokenEstimates,
 } from "./authorTokenEstimateCache";
 import type { InstalledItem } from "./Installed";
 import type { HostContext } from "./useHostConnection";
@@ -71,19 +72,31 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
       request.active = false;
     };
   }, [context?.connected, enabled, registryKey, installedReload]);
-  const installedItems: InstalledItem[] = instances.map((instance) => {
-    const project = installedProjects[instance.projectId];
-    return {
-      instance,
-      project,
-      failed: Boolean(installedFailed[instance.projectId]),
-      authorTokenEstimate: resolveInstanceAuthorTokenEstimate(instance, project),
-    };
-  });
+  const installedItems: InstalledItem[] = useMemo(() => {
+    const cache = readAuthorTokenEstimateCache();
+    return instances.map((instance) => {
+      const project = installedProjects[instance.projectId];
+      return {
+        instance,
+        project,
+        failed: Boolean(installedFailed[instance.projectId]),
+        authorTokenEstimate: resolveInstanceAuthorTokenEstimate(instance, project, cache),
+      };
+    });
+  }, [instances, installedProjects, installedFailed]);
   useEffect(() => {
+    const updates: Array<{
+      projectId: string;
+      version: string;
+      estimate: InstalledItem["authorTokenEstimate"];
+    }> = [];
     for (const instance of instances) {
       if (hasUsableAuthorTokenEstimate(instance.authorTokenEstimate)) {
-        writeCachedAuthorTokenEstimate(instance.projectId, instance.version, instance.authorTokenEstimate);
+        updates.push({
+          projectId: instance.projectId,
+          version: instance.version,
+          estimate: instance.authorTokenEstimate,
+        });
         continue;
       }
       const project = installedProjects[instance.projectId];
@@ -92,9 +105,14 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
         isInstalledVersionCurrent(instance, project) &&
         hasUsableAuthorTokenEstimate(project.authorTokenEstimate)
       ) {
-        writeCachedAuthorTokenEstimate(instance.projectId, instance.version, project.authorTokenEstimate);
+        updates.push({
+          projectId: instance.projectId,
+          version: instance.version,
+          estimate: project.authorTokenEstimate,
+        });
       }
     }
+    writeCachedAuthorTokenEstimates(updates);
   }, [instances, installedProjects]);
   const installedPending = installedItems.some((item) => item.project === undefined && !item.failed);
   const installedUpdateCount =

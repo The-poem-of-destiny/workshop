@@ -222,6 +222,17 @@ export function parseTokenEstimate(value: string | null): WorldbookTokenEstimate
   return value === null ? null : worldbookTokenEstimateSchema.parse(JSON.parse(value));
 }
 
+export function summarizeAuthorTokenEstimate(
+  value: AuthorTokenEstimateContract | null | undefined,
+): AuthorTokenEstimateContract | null {
+  if (!value || (!value.constant && !value.peak)) return null;
+  return {
+    schemaVersion: 1,
+    ...(value.constant ? { constant: value.constant } : {}),
+    ...(value.peak ? { peak: value.peak } : {}),
+  };
+}
+
 export function parseAuthorTokenEstimate(value: string | null): AuthorTokenEstimateContract | null {
   return value === null ? null : authorTokenEstimateSchema.parse(JSON.parse(value));
 }
