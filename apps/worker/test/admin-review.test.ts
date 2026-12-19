@@ -117,10 +117,13 @@ describe("admin review and publishing", () => {
     });
     expect(response.status).toBe(409);
 
-    const project = await bindings.DB.prepare("SELECT published_version_id FROM projects WHERE id = 'p1'").first<{
+    const project = await bindings.DB.prepare(
+      "SELECT published_version_id, visibility FROM projects WHERE id = 'p1'",
+    ).first<{
       published_version_id: string | null;
+      visibility: string;
     }>();
-    expect(project?.published_version_id).toBe("r0");
+    expect(project).toEqual({ published_version_id: "r0", visibility: "private" });
   });
 
   it("restricts rechecks to reviewers and queues an unresolved submission", async () => {
@@ -212,60 +215,68 @@ describe("admin review and publishing", () => {
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
   });
 
-  it("approves atomically and switches the published pointer", async () => {
-    const response = await request("/submissions/s1/review", "reviewer-token", {
-      method: "POST",
-      body: JSON.stringify({ decision: "approve" }),
-      headers: { "content-type": "application/json" },
-    });
-    expect(response.status).toBe(201);
-    const project = await bindings.DB.prepare(
-      "SELECT published_version_id, published_at, published_updated_at, row_version FROM projects WHERE id = 'p1'",
-    ).first<Record<string, unknown>>();
-    expect(project).toMatchObject({
-      published_version_id: "r1",
-      row_version: 2,
-    });
-    const submission = await bindings.DB.prepare("SELECT resolved_at FROM submissions WHERE id = 's1'").first<{
-      resolved_at: string;
-    }>();
-    expect(submission?.resolved_at).toEqual(expect.any(String));
-    expect(project?.published_at).toBe(submission?.resolved_at);
-    expect(project?.published_updated_at).toBe(submission?.resolved_at);
-    const review = await bindings.DB.prepare(
-      "SELECT manifest_hash, checker_version FROM manual_reviews WHERE submission_id = 's1'",
-    ).first<Record<string, unknown>>();
-    expect(review).toMatchObject({ manifest_hash: "manifest-1", checker_version: "checker-1" });
+  it.each(["2026-03-30T03:45:07.000Z", null])(
+    "approves atomically and switches the published pointer (previous date: %s)",
+    async (initialPublishedAt) => {
+      const response = await request("/submissions/s1/review", "reviewer-token", {
+        method: "POST",
+        body: JSON.stringify({ decision: "approve" }),
+        headers: { "content-type": "application/json" },
+      });
+      expect(response.status).toBe(201);
+      const project = await bindings.DB.prepare(
+        "SELECT published_version_id, published_at, published_updated_at, visibility, row_version FROM projects WHERE id = 'p1'",
+      ).first<Record<string, unknown>>();
+      expect(project).toMatchObject({
+        published_version_id: "r1",
+        visibility: "public",
+        row_version: 2,
+      });
+      const submission = await bindings.DB.prepare("SELECT resolved_at FROM submissions WHERE id = 's1'").first<{
+        resolved_at: string;
+      }>();
+      expect(submission?.resolved_at).toEqual(expect.any(String));
+      expect(project?.published_at).toBe(submission?.resolved_at);
+      expect(project?.published_updated_at).toBe(submission?.resolved_at);
+      const review = await bindings.DB.prepare(
+        "SELECT manifest_hash, checker_version FROM manual_reviews WHERE submission_id = 's1'",
+      ).first<Record<string, unknown>>();
+      expect(review).toMatchObject({ manifest_hash: "manifest-1", checker_version: "checker-1" });
 
-    // Approving a second version must preserve initial published_at while advancing published_updated_at.
-    const initialPublishedAt = "2026-03-30T03:45:07.000Z";
-    await bindings.DB.prepare(
-      "UPDATE projects SET visibility = 'public', published_at = ?, published_updated_at = ? WHERE id = 'p1'",
-    )
-      .bind(initialPublishedAt, initialPublishedAt)
-      .run();
-    await bindings.DB.prepare(
-      "INSERT INTO project_versions (id, project_id, version_no, title, project_type, manifest_hash, created_by) VALUES ('r2', 'p1', 2, 'Title v2', '角色', 'manifest-2', 'member')",
-    ).run();
-    await bindings.DB.prepare(
-      "INSERT INTO submissions (id, project_id, version_id, base_published_version_id, status, submitted_by) VALUES ('s2', 'p1', 'r2', 'r1', 'pending', 'member')",
-    ).run();
-    await bindings.DB.prepare(
-      "INSERT INTO automated_reviews (submission_id, status, client_gate, checker_version, report_hash, report_r2_key, checked_at) VALUES ('s2', 'needs_human', 'pass', 'checker-1', 'hash-2', 'reports/s2/hash-2.json', '2026-10-21T00:00:00.000Z')",
-    ).run();
-    const second = await request("/submissions/s2/review", "reviewer-token", {
-      method: "POST",
-      body: JSON.stringify({ decision: "approve" }),
-      headers: { "content-type": "application/json" },
-    });
-    expect(second.status).toBe(201);
-    const updated = await bindings.DB.prepare(
-      "SELECT published_version_id, published_at, published_updated_at FROM projects WHERE id = 'p1'",
-    ).first<{ published_version_id: string; published_at: string; published_updated_at: string }>();
-    expect(updated?.published_version_id).toBe("r2");
-    expect(updated?.published_at).toBe(initialPublishedAt);
-    expect(updated?.published_updated_at).not.toBe(initialPublishedAt);
-  });
+      // Approving a second version must preserve initial published_at while advancing published_updated_at.
+      const previousUpdatedAt = "2026-03-30T03:45:07.000Z";
+      await bindings.DB.prepare("UPDATE projects SET published_at = ?, published_updated_at = ? WHERE id = 'p1'")
+        .bind(initialPublishedAt, previousUpdatedAt)
+        .run();
+      await bindings.DB.prepare(
+        "INSERT INTO project_versions (id, project_id, version_no, title, project_type, manifest_hash, created_by) VALUES ('r2', 'p1', 2, 'Title v2', '角色', 'manifest-2', 'member')",
+      ).run();
+      await bindings.DB.prepare(
+        "INSERT INTO submissions (id, project_id, version_id, base_published_version_id, status, submitted_by) VALUES ('s2', 'p1', 'r2', 'r1', 'pending', 'member')",
+      ).run();
+      await bindings.DB.prepare(
+        "INSERT INTO automated_reviews (submission_id, status, client_gate, checker_version, report_hash, report_r2_key, checked_at) VALUES ('s2', 'needs_human', 'pass', 'checker-1', 'hash-2', 'reports/s2/hash-2.json', '2026-10-21T00:00:00.000Z')",
+      ).run();
+      const second = await request("/submissions/s2/review", "reviewer-token", {
+        method: "POST",
+        body: JSON.stringify({ decision: "approve" }),
+        headers: { "content-type": "application/json" },
+      });
+      expect(second.status).toBe(201);
+      const updated = await bindings.DB.prepare(
+        "SELECT published_version_id, published_at, published_updated_at, visibility FROM projects WHERE id = 'p1'",
+      ).first<{
+        published_version_id: string;
+        published_at: string | null;
+        published_updated_at: string;
+        visibility: string;
+      }>();
+      expect(updated?.published_version_id).toBe("r2");
+      expect(updated?.visibility).toBe("public");
+      expect(updated?.published_at).toBe(initialPublishedAt);
+      expect(updated?.published_updated_at).not.toBe(previousUpdatedAt);
+    },
+  );
 
   it("rejects a review bound to the wrong revision or hash without writing", async () => {
     const wrong = await request("/submissions/s1/review", "reviewer-token", {

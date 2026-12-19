@@ -53,7 +53,7 @@ export function InstalledListControls({
           className="h-8 rounded-md border border-border bg-surface px-2.5 text-xs text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <option value="default">默认（待更新优先）</option>
-          {hasTokenStats ? <option value="constant-desc">常驻占用从高到低</option> : null}
+          {hasTokenStats ? <option value="constant-desc">常态 / 常驻占用从高到低</option> : null}
           {hasTokenStats ? <option value="total-desc">总估算占用从高到低</option> : null}
           <option value="entries-desc">世界书条目数从多到少</option>
         </select>

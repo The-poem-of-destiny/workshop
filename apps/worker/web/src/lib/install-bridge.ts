@@ -24,6 +24,7 @@ export type InstallCompletion = { instanceId: string; action: InstallIntent["act
 export interface InstallBridge {
   scan(worldbooks?: string[]): Promise<InstallScan>;
   convertLegacy(worldbooks: string[]): Promise<{ converted: number; skipped: number }>;
+  repairAmbiguous(worldbooks: string[], repairIds: string[]): Promise<{ repaired: number; skipped: number }>;
   preview(intent: InstallIntent): Promise<InstallPreview>;
   confirm(previewId: string): Promise<InstallCompletion>;
   cancel(previewId: string): Promise<{ cancelled: boolean }>;
@@ -108,6 +109,45 @@ function isInstallLocation(value: unknown): value is InstallLocation {
   );
 }
 
+const MAX_AUTHOR_TOKEN_VALUE = 1_000_000;
+
+function isTokenRange(value: unknown): value is { min: number; max: number } {
+  return (
+    isRecord(value) &&
+    typeof value.min === "number" &&
+    Number.isInteger(value.min) &&
+    value.min >= 0 &&
+    value.min <= MAX_AUTHOR_TOKEN_VALUE &&
+    typeof value.max === "number" &&
+    Number.isInteger(value.max) &&
+    value.max >= value.min &&
+    value.max <= MAX_AUTHOR_TOKEN_VALUE
+  );
+}
+
+function isTokenPairValid(constant: unknown, peak: unknown): boolean {
+  if (constant !== undefined && !isTokenRange(constant)) return false;
+  if (peak !== undefined && !isTokenRange(peak)) return false;
+  if (isTokenRange(constant) && isTokenRange(peak) && peak.max < constant.min) return false;
+  return true;
+}
+
+function isAuthorTokenEstimate(value: unknown): boolean {
+  if (!isRecord(value) || value.schemaVersion !== 1) return false;
+  if (!isTokenPairValid(value.constant, value.peak)) return false;
+  let hasEntries = false;
+  if (value.entries !== undefined) {
+    if (!isRecord(value.entries)) return false;
+    const entries = Object.values(value.entries);
+    hasEntries = entries.length > 0;
+    for (const entry of entries) {
+      if (!isRecord(entry) || (entry.constant === undefined && entry.peak === undefined)) return false;
+      if (!isTokenPairValid(entry.constant, entry.peak)) return false;
+    }
+  }
+  return value.constant !== undefined || value.peak !== undefined || hasEntries;
+}
+
 function isInstallInstance(value: unknown): value is InstallInstance {
   return (
     isRecord(value) &&
@@ -119,7 +159,28 @@ function isInstallInstance(value: unknown): value is InstallInstance {
     (value.state === "clean" || value.state === "localChanged" || value.state === "baselineUnknown") &&
     typeof value.entryCount === "number" &&
     typeof value.regexCount === "number" &&
-    (value.startCount === undefined || typeof value.startCount === "number")
+    (value.startCount === undefined || typeof value.startCount === "number") &&
+    (value.authorTokenEstimate === undefined ||
+      value.authorTokenEstimate === null ||
+      isAuthorTokenEstimate(value.authorTokenEstimate))
+  );
+}
+
+function isAmbiguousRepair(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    (value.kind === "rebuild-index" ||
+      value.kind === "remove-book-entry" ||
+      value.kind === "remove-regex" ||
+      value.kind === "clear-pending") &&
+    typeof value.label === "string" &&
+    typeof value.summary === "string" &&
+    (value.worldbook === undefined || typeof value.worldbook === "string") &&
+    (value.character === undefined || typeof value.character === "string") &&
+    (value.entryName === undefined || typeof value.entryName === "string") &&
+    (value.regexId === undefined || typeof value.regexId === "string") &&
+    (value.instanceId === undefined || typeof value.instanceId === "string")
   );
 }
 
@@ -138,7 +199,12 @@ export function isInstallScan(value: unknown): value is InstallScan {
     Array.isArray(value.ambiguous) &&
     value.ambiguous.every(
       (a) =>
-        isRecord(a) && typeof a.location === "string" && typeof a.reason === "string" && typeof a.guidance === "string",
+        isRecord(a) &&
+        typeof a.location === "string" &&
+        typeof a.reason === "string" &&
+        typeof a.guidance === "string" &&
+        (a.targetName === undefined || typeof a.targetName === "string") &&
+        (a.repair === undefined || isAmbiguousRepair(a.repair)),
     )
   );
 }
@@ -159,6 +225,8 @@ function isValidBridgeResult(type: string, result: unknown): boolean {
       return isInstallScan(result);
     case "cw:convert-legacy":
       return isRecord(result) && typeof result.converted === "number" && typeof result.skipped === "number";
+    case "cw:repair-ambiguous":
+      return isRecord(result) && typeof result.repaired === "number" && typeof result.skipped === "number";
     case "cw:preview-install":
       return (
         isRecord(result) &&
@@ -270,7 +338,7 @@ export function createInstallBridge({
         if (type === "cw:confirm-install") return reject(new UncertainInstallError("partial_write"));
         reject(
           new Error(
-            type === "cw:convert-legacy"
+            type === "cw:convert-legacy" || type === "cw:repair-ambiguous"
               ? "等待酒馆写入结果超时；结果未知，请重新扫描并检查世界书，勿立即重复操作。"
               : "等待酒馆响应超时，请重试。",
           ),
@@ -296,6 +364,8 @@ export function createInstallBridge({
     scan: (worldbooks) => request<InstallScan>("cw:scan", worldbooks !== undefined ? { worldbooks } : {}),
     convertLegacy: (worldbooks) =>
       protectedRequest<{ converted: number; skipped: number }>("cw:convert-legacy", { worldbooks }),
+    repairAmbiguous: (worldbooks, repairIds) =>
+      protectedRequest<{ repaired: number; skipped: number }>("cw:repair-ambiguous", { worldbooks, repairIds }),
     preview: (intent) => protectedRequest<InstallPreview>("cw:preview-install", { intent }),
     confirm: (previewId) => protectedRequest<InstallCompletion>("cw:confirm-install", { previewId }),
     cancel: (previewId) => request<{ cancelled: boolean }>("cw:cancel-install", { previewId }),

@@ -46,10 +46,18 @@ export function versionedCheckerAsset(pathname: string): ClientAsset | undefined
   }
 }
 
-export function clientChannelAsset(pathname: string): ClientAsset | undefined {
-  if (/^\/client\/(?:stable|staging|compatibility)\/index\.js$/.test(pathname)) {
-    return { key: pathname.slice(1), contentType: JAVASCRIPT_CONTENT_TYPE, immutable: false };
+const CLIENT_CHANNEL_ALIAS = /^\/client\/(stable|staging|compatibility)\/index\.js/;
+
+export function clientChannelAsset(pathname: string) {
+  const match = CLIENT_CHANNEL_ALIAS.exec(pathname);
+  if (match?.[0] === pathname && match[1]) {
+    return { channel: match[1], key: pathname.slice(1), contentType: JAVASCRIPT_CONTENT_TYPE, immutable: false };
   }
+}
+
+export function isClientChannelRouteSuffix(pathname: string): boolean {
+  const match = CLIENT_CHANNEL_ALIAS.exec(pathname);
+  return match !== null && match[0] !== pathname;
 }
 
 const TRACKING_PARAMETERS: Record<string, true> = { fbclid: true, gclid: true, mc_cid: true, mc_eid: true };

@@ -4,6 +4,7 @@
 @import "./styles/noto-serif-sc.css";
 @import "./styles/base.css";
 @import "./styles/intro.css";
+@import "./features/projects/ProjectCardCompact.css";
 
 /* Inclusive breakpoint variants matching base.css @media (max-width: 768px / 900px) host-toolbar rules. */
 @custom-variant max-sheet (@media (max-width: 768px));

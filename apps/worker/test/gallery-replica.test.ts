@@ -1,6 +1,11 @@
 import { env } from "cloudflare:test";
 import { expect, it } from "vitest";
-import { replicatePublicGallery, withdrawPublicGallery } from "../src/data/public-images";
+import {
+  copyCoverReplica,
+  replicatePublicGallery,
+  reserveCoverReplica,
+  withdrawPublicGallery,
+} from "../src/data/public-images";
 import { sha256Hex } from "../src/storage/identity";
 import { getPublishedProject } from "../src/storage/projects";
 import { applySchema } from "./support/schema";
@@ -51,6 +56,23 @@ it("uses gallery originals during backfill and withdraws each public generation 
     { slot: 0, url: `/api/v1/public-assets/${original}` },
     { slot: 1, url: `/api/v1/public-assets/${other}` },
   ]);
+  const interruptedKey = `covers/gallery/${crypto.randomUUID()}`;
+  const interruptedReservation = await reserveCoverReplica(R2, interruptedKey);
+  if (!interruptedReservation) throw new Error("Expected a fresh reservation");
+  await DB.prepare(`INSERT INTO public_gallery_replicas (project_id, kind, asset_id, object_key, phase)
+    VALUES (?, 'gallery_1', 'a-gallery-1', ?, 'reserving')`)
+    .bind(projectId, interruptedKey)
+    .run();
+  // A stale expected version cannot touch this reservation.
+  await withdrawPublicGallery(bindings, projectId, 0, 999);
+  expect((await R2.head(interruptedKey))?.etag).toBe(interruptedReservation.etag);
+  expect(await withdrawPublicGallery(bindings, projectId, 0)).toBe(true);
+  // Even the original reservation token cannot write a real image now.
+  const bytes = new TextEncoder().encode(first).buffer;
+  expect(await copyCoverReplica(R2, interruptedKey, interruptedReservation.etag, bytes, "image/png")).toBeNull();
+  expect(await reserveCoverReplica(R2, interruptedKey)).toBeNull();
+  expect((await R2.head(interruptedKey))?.httpMetadata?.cacheControl).toBe("no-store");
+
   await replicatePublicGallery(bindings, projectId);
   const partial = (await getPublishedProject(DB, projectId, origin))!.gallery;
   expect(new URL(partial[0]!.url).origin).toBe(origin);

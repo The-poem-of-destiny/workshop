@@ -79,6 +79,15 @@ it("preserves uncertain confirm receipts from new and legacy hosts without maski
   }
 });
 
+it("preserves conflict warnings when a worldbook label resembles a network or abort error", () => {
+  for (const name of ["Load Failed", "Aborted Futures"]) {
+    const warning = `安装位置存在冲突或无法识别的记录：目标世界书「${name}」（安装记录无法识别）。请在「已安装模组」开始扫描，查看「待核对内容」。`;
+    expect(formatUserError(new Error(warning))).toBe(warning);
+  }
+  expect(formatUserError(new Error("Load Failed"))).toBe("网络连接失败，请检查网络后重试。");
+  expect(formatUserError(new Error("AbortError"))).toBe("操作已取消，请重试。");
+});
+
 describe("host context attestation and duplicate-script circuit breaker", () => {
   it("accepts a single verified probe response and blocks install when build token or compatibility is missing", () => {
     const tracker = createHostContextTracker();

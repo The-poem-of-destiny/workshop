@@ -85,10 +85,10 @@ export function CollectionsManager({
 
   const collectionsFull = collections.length >= COLLECTION_LIMITS.maxCollectionsPerAuthor;
   const projectsFull = selectedIds.length >= COLLECTION_LIMITS.maxProjectsPerCollection;
-  const createBlocked = loading || collectionsFull;
+  const createBlocked = loading || busy || collectionsFull;
   const canSave =
     canAuthor &&
-    !saving &&
+    !busy &&
     !conflict &&
     !!title.trim() &&
     (editing !== "create" || !createBlocked) &&

@@ -8,14 +8,37 @@ const BANNER_BASE_CLASS =
 
 const BANNER_ACTIONS_CLASS = "flex flex-wrap items-center gap-2 max-sm:w-full max-sm:[&>button]:w-full";
 
-function approvalDetail(entry: AuthorProject, publishedWorking: boolean, canAuthor: boolean) {
-  if (publishedWorking && entry.project.visibility === "public") {
-    return "这个版本已公开展示。" + (canAuthor ? "继续修改请新建版本。" : "加入社区服务器后可新建版本继续修改。");
-  }
+function approvalDetail(canAuthor: boolean) {
   return (
-    "这个版本尚未公开。" +
-    (canAuthor ? "公开展示后可继续新建版本更新。" : "加入社区服务器并公开展示后可新建版本继续修改。")
+    "这个版本已公开展示。" +
+    (canAuthor
+      ? "直接修改后点「保存草稿」或上传文件时会自动创建新版本草稿，不影响线上已发布内容。"
+      : "加入社区服务器后可继续修改并创建新版本。")
   );
+}
+
+function submissionBannerDetail(
+  submission: AuthorSubmission,
+  options: { hasDraft: boolean; underReview: boolean; canAuthor: boolean },
+): string {
+  const { hasDraft, underReview, canAuthor } = options;
+  if (submission.status === "rejected") {
+    const action = canAuthor
+      ? hasDraft
+        ? "请继续修改当前草稿并重新提交。"
+        : "直接修改后点「保存草稿」或重新上传文件时会自动创建新版本草稿。"
+      : "加入社区服务器并重新登录后，可新建版本重新提交。";
+    return `退回于 ${formatDateTime(submission.reviewedAt ?? submission.resolvedAt)}。${action}`;
+  }
+  if (underReview) return reviewDetail(submission, canAuthor);
+  if (submission.status === "approved") return approvalDetail(canAuthor);
+  if (submission.withdrawnAt) {
+    const action = canAuthor
+      ? "直接修改后点「保存草稿」或上传文件时会自动创建新版本草稿，不影响线上已发布内容。"
+      : "加入社区服务器后可新建版本继续修改。";
+    return `已于 ${formatDateTime(submission.withdrawnAt)} 撤回；${action}`;
+  }
+  return `最近提交：${SUBMISSION_STATUS_LABELS[submission.status]}。`;
 }
 
 function reviewDetail(submission: AuthorSubmission, canAuthor: boolean) {
@@ -64,9 +87,7 @@ function SubmissionStatusBanner({
   submission,
   publishedWorking,
   canAuthor,
-  visibilityStale,
   busy,
-  onPublish,
   onWithdrawAndEdit,
   onWithdrawOnly,
 }: {
@@ -74,9 +95,7 @@ function SubmissionStatusBanner({
   submission: AuthorSubmission;
   publishedWorking: boolean;
   canAuthor: boolean;
-  visibilityStale: boolean;
   busy: boolean;
-  onPublish: () => void;
   onWithdrawAndEdit?: () => void;
   onWithdrawOnly?: () => void;
 }) {
@@ -95,18 +114,13 @@ function SubmissionStatusBanner({
           ? "上次提交正在审核"
           : "当前版本正在审核"
         : "当前版本已冻结";
-  const detail = rejected
-    ? `退回于 ${formatDateTime(submission.reviewedAt ?? submission.resolvedAt)}。${canAuthor ? "新建版本后可以重新上传文件并提交。" : "加入社区服务器并重新登录后，可新建版本重新提交。"}`
-    : underReview
-      ? reviewDetail(submission, canAuthor)
-      : submission.status === "approved"
-        ? approvalDetail(entry, publishedWorking, canAuthor)
-        : submission.withdrawnAt
-          ? `已于 ${formatDateTime(submission.withdrawnAt)} 撤回；${canAuthor ? "继续修改请新建版本。" : "加入社区服务器后可新建版本继续修改。"}`
-          : `最近提交：${SUBMISSION_STATUS_LABELS[submission.status]}。`;
+  const detail = submissionBannerDetail(submission, {
+    hasDraft,
+    underReview,
+    canAuthor,
+  });
   const showWithdrawAndEdit = underReview && Boolean(onWithdrawAndEdit);
   const showWithdrawOnly = underReview && Boolean(onWithdrawOnly);
-  const showPublish = approved && publishedWorking && canAuthor && entry.project.visibility === "private";
   return (
     <div
       className={clsx(
@@ -126,7 +140,7 @@ function SubmissionStatusBanner({
           <p className="m-0 mt-1.5 text-compact leading-[1.55] text-ink">退回原因：{submission.reason}</p>
         ) : null}
       </div>
-      {showWithdrawAndEdit || showWithdrawOnly || showPublish ? (
+      {showWithdrawAndEdit || showWithdrawOnly ? (
         <div className={BANNER_ACTIONS_CLASS}>
           {showWithdrawAndEdit ? (
             <Button type="button" variant="default" onClick={onWithdrawAndEdit} disabled={busy}>
@@ -136,11 +150,6 @@ function SubmissionStatusBanner({
           {showWithdrawOnly ? (
             <Button type="button" variant="secondary" onClick={onWithdrawOnly} disabled={busy}>
               仅撤回审核
-            </Button>
-          ) : null}
-          {showPublish ? (
-            <Button type="button" variant="default" onClick={onPublish} disabled={busy}>
-              {visibilityStale ? "刷新项目" : "公开展示"}
             </Button>
           ) : null}
         </div>
@@ -194,9 +203,7 @@ export function ProjectStatusBanner({
     );
   }
   const hiddenPublished = Boolean(entry.project.publishedVersionId && entry.project.visibility !== "public");
-  const approvedPublishedWorking =
-    publishedWorking && submission?.status === "approved" && submission.versionId === entry.workingVersionId;
-  if (hiddenPublished && !approvedPublishedWorking) {
+  if (hiddenPublished) {
     return (
       <HiddenPublishedBanner
         canAuthor={canAuthor}
@@ -211,10 +218,10 @@ export function ProjectStatusBanner({
     return (
       <div className={clsx(BANNER_BASE_CLASS, "is-info border-l-accent")} role="status">
         <div className="min-w-0">
-          <strong className="text-[15px] font-semibold text-ink">当前版本已发布并冻结</strong>
+          <strong className="text-[15px] font-semibold text-ink">当前版本已发布</strong>
           <p className="m-0 mt-1 text-compact leading-[1.55] text-muted">
             {canAuthor
-              ? "继续修改请点击顶栏「新建版本」，线上已发布内容保持不变。"
+              ? "直接修改后点「保存草稿」或上传文件时会自动创建新版本草稿，不影响线上已发布内容。"
               : "当前版本已发布，加入社区服务器后可新建版本继续修改。"}
           </p>
         </div>
@@ -227,9 +234,7 @@ export function ProjectStatusBanner({
       submission={submission}
       publishedWorking={publishedWorking}
       canAuthor={canAuthor}
-      visibilityStale={visibilityStale}
       busy={busy}
-      onPublish={onPublish}
       onWithdrawAndEdit={onWithdrawAndEdit}
       onWithdrawOnly={onWithdrawOnly}
     />

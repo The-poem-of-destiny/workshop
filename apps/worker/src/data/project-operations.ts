@@ -1,6 +1,7 @@
 import type { ProjectPreviewKind } from "@workshop/contracts";
 import { acquisitionResponseSchema } from "@workshop/contracts";
 import { deleteAdminRecommendation, updateAdminRecommendation } from "../storage/admin-recommendations.js";
+import { parseAuthorTokenEstimate, summarizeAuthorTokenEstimate } from "../storage/authoring-model.js";
 import { getProjectEntryIndex, resolveProjectPreviewTarget } from "../storage/content-index.js";
 import {
   getClientChannel,
@@ -126,7 +127,8 @@ export async function projectAcquisition(
   }
   const project = await env.DB.prepare(`
     SELECT p.id, r.title, r.project_type, r.included_types,
-           COALESCE(p.published_updated_at, p.published_at, r.created_at) AS updated_at, r.tags
+           COALESCE(p.published_updated_at, p.published_at, r.created_at) AS updated_at, r.tags,
+           r.author_token_estimate
     FROM projects p JOIN project_versions r ON r.project_id = p.id
     WHERE p.id = ? AND r.id = ?
   `)
@@ -138,6 +140,7 @@ export async function projectAcquisition(
       included_types: string;
       updated_at: string;
       tags: string;
+      author_token_estimate: string | null;
     }>();
   if (!project) return { ok: false as const, error: "not_found" as const };
   const recorded = await recordAcquisition(env.DB, session, projectId, release.versionId, acquisitionId);
@@ -154,6 +157,7 @@ export async function projectAcquisition(
         manifestHash: release.manifestHash,
         updatedAt: project.updated_at,
         tags: JSON.parse(project.tags) as unknown,
+        authorTokenEstimate: summarizeAuthorTokenEstimate(parseAuthorTokenEstimate(project.author_token_estimate)),
       },
       release: {
         versionId: release.versionId,

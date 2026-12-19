@@ -47,8 +47,8 @@ test("reliable old encoded regex identities remain a distinct character instance
     bind: async () => {
       throw new Error("unexpected bind");
     },
-    saveRecords: async (value) => {
-      records = value;
+    saveRecords: async (update) => {
+      records = update(structuredClone(records));
       writes++;
     },
   });
@@ -144,8 +144,8 @@ test("uninstalling legacy character regex cleans its project from the disabled m
     bind: async () => {
       throw new Error("unexpected bind");
     },
-    saveRecords: async (value) => {
-      records = structuredClone(value);
+    saveRecords: async (update) => {
+      records = update(structuredClone(records));
     },
   });
 

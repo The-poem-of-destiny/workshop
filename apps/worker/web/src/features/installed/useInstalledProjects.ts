@@ -1,9 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type ProjectSummary } from "../../api";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
+import {
+  hasUsableAuthorTokenEstimate,
+  readAuthorTokenEstimateCache,
+  resolveInstanceAuthorTokenEstimate,
+  writeCachedAuthorTokenEstimates,
+} from "./authorTokenEstimateCache";
 import type { InstalledItem } from "./Installed";
 import type { HostContext } from "./useHostConnection";
-import { hasPublishedUpdate } from "./version-match";
+import { hasPublishedUpdate, isInstalledVersionCurrent } from "./version-match";
+
+const EMPTY_INSTANCES: InstalledItem["instance"][] = [];
 
 type InstalledProjectsOptions = HostContext | null;
 export function useInstalledProjects(context: InstalledProjectsOptions, enabled: boolean) {
@@ -12,7 +20,7 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
   const [installedReload, setInstalledReload] = useState(0);
   const [installedLoading, setInstalledLoading] = useState(false);
   const checkRequested = useRef(false);
-  const instances = context?.installationScan?.instances ?? [];
+  const instances = context?.installationScan?.instances ?? EMPTY_INSTANCES;
   const registryKey = JSON.stringify([...new Set(instances.map((instance) => instance.projectId))].sort());
   const { begin, invalidate } = useSessionRequestGuard();
   useEffect(() => {
@@ -67,11 +75,48 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
     });
     return invalidate;
   }, [context?.connected, enabled, registryKey, installedReload, begin, invalidate]);
-  const installedItems: InstalledItem[] = instances.map((instance) => ({
-    instance,
-    project: installedProjects[instance.projectId],
-    failed: Boolean(installedFailed[instance.projectId]),
-  }));
+  const installedItems: InstalledItem[] = useMemo(() => {
+    const cache = readAuthorTokenEstimateCache();
+    return instances.map((instance) => {
+      const project = installedProjects[instance.projectId];
+      return {
+        instance,
+        project,
+        failed: Boolean(installedFailed[instance.projectId]),
+        authorTokenEstimate: resolveInstanceAuthorTokenEstimate(instance, project, cache),
+      };
+    });
+  }, [instances, installedProjects, installedFailed]);
+  useEffect(() => {
+    const updates: Array<{
+      projectId: string;
+      version: string;
+      estimate: InstalledItem["authorTokenEstimate"];
+    }> = [];
+    for (const instance of instances) {
+      if (hasUsableAuthorTokenEstimate(instance.authorTokenEstimate)) {
+        updates.push({
+          projectId: instance.projectId,
+          version: instance.version,
+          estimate: instance.authorTokenEstimate,
+        });
+        continue;
+      }
+      const project = installedProjects[instance.projectId];
+      if (
+        project &&
+        isInstalledVersionCurrent(instance, project) &&
+        hasUsableAuthorTokenEstimate(project.authorTokenEstimate)
+      ) {
+        updates.push({
+          projectId: instance.projectId,
+          version: instance.version,
+          estimate: project.authorTokenEstimate,
+        });
+      }
+    }
+    writeCachedAuthorTokenEstimates(updates);
+  }, [instances, installedProjects]);
   const installedPending = installedItems.some((item) => item.project === undefined && !item.failed);
   const installedUpdateCount =
     installedPending || Object.keys(installedFailed).length > 0

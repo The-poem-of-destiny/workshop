@@ -1,12 +1,48 @@
 import { clsx } from "clsx";
 import { Bookmark, BookOpen, Check, Code2, Compass, Download, ThumbsUp } from "lucide-react";
-import type { MouseEvent, ReactNode } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DiscoveryResponse, ProjectSummary } from "../../api";
+import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import type { InstallState } from "./ProjectDetail";
 import { projectCoverStyle } from "./projectCoverStyle";
 import { ProjectTypeIcon } from "./projectTypeIcons";
 
 export type DiscoveryPool = DiscoveryResponse["items"][number]["pool"];
+
+export interface ProjectCardProps {
+  project: ProjectSummary;
+  layout?: "cards" | "list";
+  compact?: boolean;
+  installHint?: { message: string } | null;
+  subscribed?: boolean | "loading" | "failed";
+  subscribing?: boolean;
+  installState?: InstallState;
+  installing?: boolean;
+  discoveryPool?: DiscoveryPool | null;
+  canEdit?: boolean;
+  canHide?: boolean;
+  onOpen: (p: ProjectSummary, opener: HTMLElement) => void;
+  onAuthor?: (author: { id: string; name: string }) => void;
+  onDiscordPrompt?: (target: DiscordPromptTarget) => void;
+  onInstall?: (p: ProjectSummary) => void;
+  onUpdate?: (p: ProjectSummary) => void;
+  onUninstall?: (p: ProjectSummary) => void;
+  onToggleSubscription?: (p: ProjectSummary, trigger: HTMLElement | null) => void;
+  onEdit?: (p: ProjectSummary) => void;
+  onHide?: (p: ProjectSummary) => void;
+}
+
+export const CARD_SURFACE_CLASS =
+  "card group/card relative isolate min-w-0 [&:has(.card-more[open])]:z-30 [&:has(.card-more[open])]:overflow-visible [&:has(.card-more[open])]:[content-visibility:visible]";
+
+export const CARD_GRID_STYLE =
+  "project-card--cards @container/card flex flex-col rounded-xl border border-white/8 bg-[#1c1f27] shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_10px_24px_rgba(0,0,0,0.26)] [content-visibility:auto] [contain-intrinsic-size:auto_340px] [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:transition-[transform,border-color,box-shadow] [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:duration-150 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:hover:-translate-y-0.5 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:hover:border-[color-mix(in_srgb,var(--type-accent)_68%,rgba(255,255,255,0.14))] [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_14px_32px_rgba(0,0,0,0.36)] after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-[inherit] after:opacity-0 after:transition-opacity after:duration-200 after:content-[''] after:[background:radial-gradient(340px_circle_at_var(--spot-x,50%)_var(--spot-y,50%),color-mix(in_srgb,var(--type-accent)_14%,rgba(255,255,255,0.06)),transparent_65%)] [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:hover:after:opacity-100 [&:has(.card-more[open])]:after:opacity-0";
+
+export const CARD_LIST_STYLE =
+  "project-card--list grid grid-cols-[260px_minmax(0,1fr)] items-start gap-x-5 gap-y-2 rounded-[10px] border border-border bg-surface px-4 py-3.5 shadow-[0_4px_14px_rgba(0,0,0,0.16)] hover:border-[color-mix(in_srgb,var(--type-accent)_65%,rgba(255,255,255,0.14))] hover:bg-surface-raised hover:shadow-[0_8px_22px_rgba(0,0,0,0.24)] max-[960px]:grid-cols-[204px_minmax(0,1fr)] max-[960px]:gap-x-4 max-[960px]:px-3.5 max-[960px]:py-3 max-sm:grid-cols-[124px_minmax(0,1fr)] max-sm:gap-x-3 max-sm:gap-y-2.5 max-sm:p-3";
+
+export const TITLE_BUTTON_CLASS =
+  "card-title block w-full max-w-full overflow-hidden border-0 bg-transparent p-0 text-left [font:inherit] text-ink [overflow-wrap:anywhere] hover:text-accent-strong focus:outline-none focus-visible:bg-surface-muted focus-visible:text-accent";
 
 export const POOL_LABELS: Record<DiscoveryPool, string> = {
   recommended: "编辑推荐",
@@ -77,9 +113,17 @@ export function UploadDateIcon() {
   );
 }
 
-export function CardStatGroup({ counts, layout }: { counts: ProjectSummary["counts"]; layout: "cards" | "list" }) {
-  const iconClass =
-    layout === "cards"
+export function CardStatGroup({
+  counts,
+  layout,
+}: {
+  counts: ProjectSummary["counts"];
+  layout: "cards" | "list" | "compact";
+}) {
+  const compact = layout === "compact";
+  const iconClass = compact
+    ? "compact-stat-icon"
+    : layout === "cards"
       ? "size-[13px] flex-none opacity-82 @max-[245px]/card:size-[11.5px]"
       : "size-3.5 flex-none opacity-82";
   const items: Array<[string, number, ReactNode]> = [
@@ -89,22 +133,28 @@ export function CardStatGroup({ counts, layout }: { counts: ProjectSummary["coun
   ];
   return (
     <div
-      className={clsx(
-        "inline-flex flex-nowrap items-center",
-        layout === "cards"
-          ? "gap-3 @max-[245px]/card:gap-1.25 @max-[245px]/card:text-[11px]"
-          : "justify-start gap-3.5 max-sm:gap-2.5",
-      )}
+      className={
+        compact
+          ? "compact-stat-group"
+          : clsx(
+              "inline-flex flex-nowrap items-center",
+              layout === "cards"
+                ? "gap-3 @max-[245px]/card:gap-1.25 @max-[245px]/card:text-[11px]"
+                : "justify-start gap-3.5 max-sm:gap-2.5",
+            )
+      }
     >
       {items.map(([label, n, icon]) => (
         <span
           key={label}
-          className="inline-flex items-center gap-1 whitespace-nowrap"
+          className={compact ? "compact-stat" : "inline-flex items-center gap-1 whitespace-nowrap"}
           title={`${label} ${FULL_NUM_FMT.format(n)}`}
         >
           {icon}
           <span className="sr-only">{label}</span>
-          <strong className="font-medium text-[#dedcd5]">{COMPACT_NUM_FMT.format(n)}</strong>
+          <strong className={compact ? "compact-stat-count" : "font-medium text-[#dedcd5]"}>
+            {COMPACT_NUM_FMT.format(n)}
+          </strong>
         </span>
       ))}
     </div>
@@ -119,7 +169,7 @@ function CardContentCounts({ project, hasCover }: { project: ProjectSummary; has
     .filter(Boolean)
     .join(" · ");
   return (
-    <div className="pointer-events-none absolute bottom-0 left-0 flex w-full items-center gap-2 bg-[linear-gradient(180deg,rgba(24,27,35,0)_0%,rgba(24,27,35,0.1)_22%,rgba(24,27,35,0.34)_48%,rgba(24,27,35,0.64)_74%,rgba(24,27,35,0.88)_92%,rgba(24,27,35,0.96)_100%)] px-2.5 pt-6 pb-1 text-xs text-[#f2f0eb] [text-shadow:0_1px_2px_rgba(0,0,0,0.45)] @max-[245px]/card:gap-1.5 @max-[245px]/card:px-2 @max-[245px]/card:pt-4.5 @max-[245px]/card:pb-1">
+    <div className="card-content-counts pointer-events-none absolute bottom-0 left-0 flex w-full items-center gap-2 bg-[linear-gradient(180deg,rgba(24,27,35,0)_0%,rgba(24,27,35,0.1)_22%,rgba(24,27,35,0.34)_48%,rgba(24,27,35,0.64)_74%,rgba(24,27,35,0.88)_92%,rgba(24,27,35,0.96)_100%)] px-2.5 pt-6 pb-1 text-xs text-[#f2f0eb] [text-shadow:0_1px_2px_rgba(0,0,0,0.45)] @max-[245px]/card:gap-1.5 @max-[245px]/card:px-2 @max-[245px]/card:pt-4.5 @max-[245px]/card:pb-1">
       <span
         className={clsx(
           "inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums",
@@ -163,17 +213,21 @@ function CardContentCounts({ project, hasCover }: { project: ProjectSummary; has
 
 export function CardAuthorByline({
   author,
-  avatarFailed,
   layout,
-  onAvatarError,
+  compact = false,
   onAuthor,
 }: {
   author: ProjectSummary["author"];
-  avatarFailed: boolean;
   layout: "cards" | "list";
-  onAvatarError: () => void;
+  compact?: boolean;
   onAuthor?: (author: { id: string; name: string }) => void;
 }) {
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  useEffect(() => {
+    void author.avatarUrl;
+    setAvatarFailed(false);
+  }, [author.avatarUrl]);
+
   const inner = (
     <>
       {author.avatarUrl && !avatarFailed ? (
@@ -183,7 +237,7 @@ export function CardAuthorByline({
           loading="lazy"
           decoding="async"
           className="size-4.25 flex-none rounded-full border border-white/12 object-cover"
-          onError={onAvatarError}
+          onError={() => setAvatarFailed(true)}
         />
       ) : (
         <span className="inline-grid size-4.25 flex-none place-items-center rounded-full bg-[#333540] text-[10px] font-semibold text-accent-strong">
@@ -195,8 +249,9 @@ export function CardAuthorByline({
   );
 
   const baseClass = clsx(
-    "m-0 inline-flex min-w-0 items-center gap-1.5 text-compact",
+    "byline m-0 inline-flex min-w-0 items-center gap-1.5 text-compact",
     layout === "cards" ? "text-[#ccc9c1] @max-[245px]/card:gap-1 @max-[245px]/card:text-xs" : "flex-none text-muted",
+    compact && "compact-author-byline",
   );
 
   return onAuthor ? (
@@ -216,9 +271,39 @@ export function CardAuthorByline({
   );
 }
 
+export function CardInstallHint({
+  installHint,
+  layout = "cards",
+}: {
+  installHint?: { message: string } | null;
+  layout?: "cards" | "list";
+}) {
+  const installHintRef = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (!installHint) return;
+    installHintRef.current?.focus({ preventScroll: true });
+    installHintRef.current?.scrollIntoView({ block: "nearest" });
+  }, [installHint]);
+
+  if (!installHint) return null;
+  return (
+    <p
+      className={clsx(
+        "card-install-guidance col-span-full flex shrink-0 scroll-mt-[calc(var(--header-height,0px)_+_8px)] scroll-mb-3 items-center justify-between gap-2.5 rounded-lg border border-accent/25 bg-accent/9 px-3 py-2.25 text-sm text-[#ddcfb9]",
+        layout === "cards" ? "mx-2.5 mt-0 mb-2.5" : "m-0",
+      )}
+      ref={installHintRef}
+      tabIndex={-1}
+    >
+      {installHint.message}
+    </p>
+  );
+}
+
 export function CardCoverMedia({
   project,
   layout,
+  compact = false,
   hasCover,
   subscribed,
   installState,
@@ -229,6 +314,7 @@ export function CardCoverMedia({
 }: {
   project: ProjectSummary;
   layout: "cards" | "list";
+  compact?: boolean;
   hasCover: boolean;
   subscribed: boolean | "loading" | "failed";
   installState: InstallState;
@@ -310,12 +396,26 @@ export function CardCoverMedia({
           ) : installState === "localChanged" ? (
             <>
               <Check className="size-3 stroke-[2.6]" aria-hidden="true" />
-              <span>已安装 · 已改</span>
+              {compact ? (
+                <>
+                  <span className="compact-badge-wide">已安装 · 已改</span>
+                  <span className="compact-badge-narrow">已改</span>
+                </>
+              ) : (
+                <span>已安装 · 已改</span>
+              )}
             </>
           ) : (
             <>
               <Check className="size-3 stroke-[2.6]" aria-hidden="true" />
-              <span>已安装</span>
+              {compact ? (
+                <>
+                  <span className="compact-badge-wide">已安装</span>
+                  <span className="sr-only compact-badge-narrow">已安装</span>
+                </>
+              ) : (
+                <span>已安装</span>
+              )}
             </>
           )}
         </span>
@@ -334,10 +434,10 @@ export function CardCoverMedia({
         </span>
       ) : null}
 
-      {layout === "cards" && effectivePool ? (
+      {!compact && layout === "cards" && effectivePool ? (
         <span
           className={clsx(
-            "pointer-events-none absolute top-1.5 right-9 z-2 rounded-md border px-2 py-0.5 text-xs font-medium leading-[1.4] shadow-[0_2px_8px_rgba(0,0,0,0.35)]",
+            "card-editorial-badge pointer-events-none absolute top-1.5 right-9 z-2 rounded-md border px-2 py-0.5 text-xs font-medium leading-[1.4] shadow-[0_2px_8px_rgba(0,0,0,0.35)]",
             POOL_CARD_BADGE_CLASSES[effectivePool],
             hasInstallBadge && "@max-[245px]/card:top-9 @max-[245px]/card:right-1.5",
           )}
@@ -347,8 +447,8 @@ export function CardCoverMedia({
         </span>
       ) : null}
 
-      {layout === "cards" ? moreMenu : null}
-      {layout === "cards" ? <CardContentCounts project={project} hasCover={hasCover} /> : null}
+      {compact ? <div className="compact-card-menu">{moreMenu}</div> : layout === "cards" ? moreMenu : null}
+      {!compact && layout === "cards" ? <CardContentCounts project={project} hasCover={hasCover} /> : null}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { app, applicationRequestSettled } from "./app";
-import { canonicalPublicRequest } from "./cache/public-cache";
+import { canonicalPublicRequest, isClientChannelRouteSuffix } from "./cache/public-cache";
 import { fetchPublic } from "./data-client";
 import type { Env } from "./env";
 import { isReadOnlyRequest } from "./http/helpers";
@@ -22,6 +22,11 @@ export default {
   async fetch(request, env, ctx): Promise<Response> {
     const incoming = new URL(request.url);
     const pathname = incoming.pathname;
+    // A narrow assets-host Workers Route ends in * to match query strings.
+    // Any extra pathname suffix remains an ordinary request to that route's original R2 origin.
+    if (incoming.origin === env.PUBLIC_ASSETS_BASE_URL?.replace(/\/$/, "") && isClientChannelRouteSuffix(pathname)) {
+      return fetch(request, { redirect: "manual" });
+    }
     if (pathname === "/api/v1/maintenance") return barrierControl(request, env);
     // Build assets are served exclusively by the static binding, never by R2.
     if (pathname.startsWith("/assets/") && (request.method === "GET" || request.method === "HEAD")) {

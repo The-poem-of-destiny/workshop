@@ -139,7 +139,7 @@ API 的 `OPTIONS` 是 CORS 预检，不属于公开 GET/HEAD 缓存；允许来�
 | 方法与路径 | 用途 | 对外默认策略 | 内部缓存与实时门禁 |
 | --- | --- | --- | --- |
 | GET `/api/v1/client/version`、`/api/v1/client/compatibility` | 发版核对与宿主兼容性 | 成功 5 秒；错误 no-store | 缓存读不作为 acquisition 的授权依据 |
-| GET `/client/stable/index.js`、`/client/staging/index.js` | 可变频道入口脚本 | no-store | 实时版本指针 |
+| GET `/client/{stable,staging,compatibility}/index.js` | 可变频道入口脚本 | no-store | 两域 Worker 实时读取 D1，返回该指针的不可变 R2 构建 |
 | GET `/client/checker/v/:revision/:file` | 版本化 checker | 一年 immutable、ETag | 固定版本字节可内部复用 |
 | GET `/test-dist/CreativeWorkshop/index.js` | 旧导入兼容地址 | max-age=0、must-revalidate | 按重验证策略返回动态导入脚本 |
 | GET `/assets/*`、`/`、`/index.html` | 静态前端 | `/assets/*` 一年 immutable；`/` 与 `/index.html` 经 Worker 注入公开资源 CSP | 不视为 API 投影 |

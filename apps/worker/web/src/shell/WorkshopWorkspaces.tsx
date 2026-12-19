@@ -1,6 +1,6 @@
 import type { ReactNode, RefObject } from "react";
 import { Component, lazy, Suspense } from "react";
-import { api, formatUserError, type ProjectSummary } from "../api";
+import { type AuthorProject, api, formatUserError, type ProjectSummary } from "../api";
 import { Button } from "../components/ui/button";
 import type { InstalledItem } from "../features/installed/Installed";
 import { Installed } from "../features/installed/Installed";
@@ -97,6 +97,9 @@ export function WorkshopWorkspaces({
   converting,
   conversionReceipt,
   convertLegacy,
+  repairing,
+  repairReceipt,
+  repairAmbiguous,
   installing,
   inspectInstall,
   rescanInstalls,
@@ -104,6 +107,7 @@ export function WorkshopWorkspaces({
   prepareInstall,
   instanceOperation,
   onPublication,
+  onProjectsLoaded,
   onOpenCollection,
   onOpenAuthor,
   children,
@@ -133,6 +137,9 @@ export function WorkshopWorkspaces({
   converting: boolean;
   conversionReceipt: ReturnType<typeof useHostConnection>["conversionReceipt"];
   convertLegacy: (worldbooks: string[]) => Promise<void>;
+  repairing: boolean;
+  repairReceipt: ReturnType<typeof useHostConnection>["repairReceipt"];
+  repairAmbiguous: (worldbooks: string[], repairIds: string[]) => Promise<void>;
   installing: ReturnType<typeof useHostConnection>["installing"];
   inspectInstall: () => void;
   rescanInstalls: ReturnType<typeof useHostConnection>["rescanInstalls"];
@@ -140,6 +147,7 @@ export function WorkshopWorkspaces({
   prepareInstall: (project: ProjectSummary, action?: "install" | "update", instanceId?: string) => Promise<void>;
   instanceOperation: (item: InstalledItem, action: "uninstall" | "migrate") => void;
   onPublication: () => void;
+  onProjectsLoaded?: (items: readonly AuthorProject[]) => void;
   onOpenCollection: (collection: { id: string; title: string }) => void;
   onOpenAuthor: (author: { id: string; name: string }) => void;
   children: ReactNode;
@@ -192,6 +200,7 @@ export function WorkshopWorkspaces({
         initialSelectedTab={initialProjectSelection?.tab}
         onInitialSelectionConsumed={() => setInitialProjectSelection(null)}
         onPublication={onPublication}
+        onProjectsLoaded={onProjectsLoaded}
         onCreate={() => setView("create")}
         onPreview={(project, opener) => {
           detailOpener.current = opener;
@@ -199,7 +208,6 @@ export function WorkshopWorkspaces({
         }}
         onError={(message) => {
           setError(message);
-          setNotice(null);
         }}
         onNotice={(message) => {
           setNotice(message);
@@ -228,7 +236,6 @@ export function WorkshopWorkspaces({
       }}
       onError={(message) => {
         setError(message);
-        setNotice(null);
       }}
     />
   ) : view === "admin" && reviewer ? (
@@ -238,7 +245,6 @@ export function WorkshopWorkspaces({
         onDirtyChange={onDirtyChange}
         onError={(message) => {
           setError(message);
-          setNotice(null);
         }}
         onNotice={(message) => {
           setNotice(message);
@@ -255,7 +261,6 @@ export function WorkshopWorkspaces({
         onOpenProject={openProjectById}
         onError={(message) => {
           setError(message);
-          setNotice(null);
         }}
         onNotice={(message) => {
           setNotice(message);
@@ -282,6 +287,9 @@ export function WorkshopWorkspaces({
       converting={converting}
       conversionReceipt={conversionReceipt}
       onConvertLegacy={convertLegacy}
+      repairing={repairing}
+      repairReceipt={repairReceipt}
+      onRepairAmbiguous={repairAmbiguous}
       mutating={installing}
       onScan={rescanInstalls}
       onRetry={() => {

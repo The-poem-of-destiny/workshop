@@ -1,8 +1,8 @@
 import type { InstallIntent, InstallPreview, InstallScan } from "@workshop/contracts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatUserError } from "../../api";
 import { Button } from "../../components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { type InstallBridge, type InstallCompletion, UncertainInstallError } from "../../lib/install-bridge";
 import {
   buildWorldbookGroups,
@@ -10,7 +10,6 @@ import {
   formatLocationLabel,
   INSTALL_ACTIONS_CLASS,
   INSTALL_BODY_CLASS,
-  INSTALL_DIALOG_CLASS,
   INSTALL_HEADER_CLASS,
   INSTALL_WARNING_CLASS,
   INSTALLED_META_CLASS,
@@ -20,8 +19,7 @@ import {
   InstallTargetStep,
 } from "./InstallDialogSteps";
 
-export interface InstallDialogProps {
-  open: boolean;
+interface InstallDialogContentProps {
   projectTitle: string;
   intent: InstallIntent;
   scan: InstallScan | null;
@@ -32,6 +30,7 @@ export interface InstallDialogProps {
   onCompleted: (result: InstallCompletion) => void;
   onClose: () => void;
   onInspect: () => void;
+  dialogControlRef: { current: { busy: boolean; requestClose: (() => void) | null } };
 }
 
 const actionLabels: Record<InstallIntent["action"], string> = {
@@ -61,13 +60,13 @@ function formatSuccessSubtitle(action: InstallIntent["action"], projectTitle: st
   }
 }
 
-export function InstallDialog(props: InstallDialogProps) {
-  return props.open ? (
+export function InstallDialogContent(props: InstallDialogContentProps) {
+  return (
     <InstallSession
       key={`${props.intent.action}:${props.intent.instanceId ?? "new"}:${props.intent.project?.version ?? ""}`}
       {...props}
     />
-  ) : null;
+  );
 }
 
 function InstallSession({
@@ -81,7 +80,8 @@ function InstallSession({
   onCompleted,
   onClose,
   onInspect,
-}: InstallDialogProps) {
+  dialogControlRef,
+}: InstallDialogContentProps) {
   const instance = scan?.instances.find((item) => item.instanceId === intent.instanceId);
   const worldbookTarget =
     (Boolean(intent.files?.worldbook) &&
@@ -250,6 +250,23 @@ function InstallSession({
     }
   }
 
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  const isUncertainState = Boolean(uncertain && preview);
+
+  useLayoutEffect(() => {
+    dialogControlRef.current = {
+      busy: isUncertainState ? false : busy,
+      requestClose: isUncertainState ? onClose : () => void closeRef.current(),
+    };
+  }, [busy, dialogControlRef, isUncertainState, onClose]);
+
+  useEffect(() => {
+    return () => {
+      dialogControlRef.current = { busy: false, requestClose: null };
+    };
+  }, [dialogControlRef]);
+
   const prepareRef = useRef(prepare);
   prepareRef.current = prepare;
   useEffect(() => {
@@ -260,154 +277,131 @@ function InstallSession({
   if (uncertain && preview) {
     const books = [...new Set([preview.instance?.location.worldbook, preview.target.worldbook].filter(Boolean))];
     return (
-      <Dialog
-        open
-        onOpenChange={(open) => {
-          if (!open) onClose();
-        }}
-      >
-        <DialogContent mobileSheet className={INSTALL_DIALOG_CLASS}>
-          <DialogHeader className={INSTALL_HEADER_CLASS}>
-            <DialogTitle>{label}结果待核对</DialogTitle>
-            <DialogDescription>「{projectTitle}」</DialogDescription>
-          </DialogHeader>
-          <div className={INSTALL_BODY_CLASS}>
-            <p role="alert" className={INSTALL_WARNING_CLASS}>
-              {uncertain.message}
-            </p>
-            <p className={INSTALLED_META_CLASS}>
-              {books.length
-                ? `在「已安装」勾选世界书「${books.join("」、「")}」后扫描。未绑定的书可能没有默认勾选。`
-                : "请在原角色卡中打开「已安装」并重新扫描。"}
-            </p>
-          </div>
-          <div className={INSTALL_ACTIONS_CLASS}>
-            <Button type="button" variant="ghost" onClick={onClose}>
-              关闭
-            </Button>
-            <Button type="button" onClick={onInspect}>
-              前往已安装
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <>
+        <DialogHeader className={INSTALL_HEADER_CLASS}>
+          <DialogTitle>{label}结果待核对</DialogTitle>
+          <DialogDescription>「{projectTitle}」</DialogDescription>
+        </DialogHeader>
+        <div className={INSTALL_BODY_CLASS}>
+          <p role="alert" className={INSTALL_WARNING_CLASS}>
+            {uncertain.message}
+          </p>
+          <p className={INSTALLED_META_CLASS}>
+            {books.length
+              ? `在「已安装」勾选世界书「${books.join("」、「")}」后扫描。未绑定的书可能没有默认勾选。`
+              : "请在原角色卡中打开「已安装」并重新扫描。"}
+          </p>
+        </div>
+        <div className={INSTALL_ACTIONS_CLASS}>
+          <Button type="button" variant="ghost" onClick={onClose}>
+            关闭
+          </Button>
+          <Button type="button" onClick={onInspect}>
+            前往已安装
+          </Button>
+        </div>
+      </>
     );
   }
 
   const successSubtitle = formatSuccessSubtitle(intent.action, projectTitle);
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) void close();
-      }}
-    >
-      <DialogContent
-        mobileSheet
-        className={INSTALL_DIALOG_CLASS}
-        onEscapeKeyDown={(event) => {
-          if (busy) event.preventDefault();
-        }}
-        onPointerDownOutside={(event) => {
-          if (busy) event.preventDefault();
-        }}
-      >
-        <DialogHeader className={INSTALL_HEADER_CLASS}>
-          <DialogTitle>{completed ? `${label}完成` : `${label}「${projectTitle}」`}</DialogTitle>
-          <DialogDescription>{completed ? successSubtitle : actionSubtitles[intent.action]}</DialogDescription>
-        </DialogHeader>
-        <div className={INSTALL_BODY_CLASS}>
-          {completed ? (
-            <InstallSuccessView label={label} subtitle={successSubtitle} />
-          ) : (
-            <>
-              {!preview && intent.instanceId && worldbookTarget ? (
-                <p className={INSTALLED_META_CLASS}>
-                  当前位置：{formatLocationLabel(instance?.location)} · 已装版本：
-                  {formatInstalledVersionStatus(instance?.version, intent.project)}
-                </p>
-              ) : null}
-              {!preview ? (
-                worldbookTarget ? (
-                  <InstallTargetStep
-                    busy={busy}
-                    installBlock={installBlock}
-                    create={create}
-                    onCreateChange={setCreate}
-                    target={target}
-                    onTargetChange={setTarget}
-                    bookGroups={bookGroups}
-                    activeCharacter={activeCharacter}
-                    isTargetAlreadyBound={isTargetAlreadyBound}
-                    effectiveBind={effectiveBind}
-                    onBindChange={setBind}
-                    intent={intent}
-                  />
-                ) : null
-              ) : (
-                <InstallPreviewStep
-                  label={label}
-                  stale={stale}
-                  preview={preview}
-                  intent={intent}
-                  worldbookTarget={worldbookTarget}
+    <>
+      <DialogHeader className={INSTALL_HEADER_CLASS}>
+        <DialogTitle>{completed ? `${label}完成` : `${label}「${projectTitle}」`}</DialogTitle>
+        <DialogDescription>{completed ? successSubtitle : actionSubtitles[intent.action]}</DialogDescription>
+      </DialogHeader>
+      <div className={INSTALL_BODY_CLASS}>
+        {completed ? (
+          <InstallSuccessView label={label} subtitle={successSubtitle} />
+        ) : (
+          <>
+            {!preview && intent.instanceId && worldbookTarget ? (
+              <p className={INSTALLED_META_CLASS}>
+                当前位置：{formatLocationLabel(instance?.location)} · 已装版本：
+                {formatInstalledVersionStatus(instance?.version, intent.project)}
+              </p>
+            ) : null}
+            {!preview ? (
+              worldbookTarget ? (
+                <InstallTargetStep
+                  busy={busy}
+                  installBlock={installBlock}
                   create={create}
+                  onCreateChange={setCreate}
+                  target={target}
+                  onTargetChange={setTarget}
+                  bookGroups={bookGroups}
+                  activeCharacter={activeCharacter}
                   isTargetAlreadyBound={isTargetAlreadyBound}
                   effectiveBind={effectiveBind}
+                  onBindChange={setBind}
+                  intent={intent}
                 />
-              )}
-              {installBlock ? (
-                <p className={INSTALL_WARNING_CLASS} role="status">
-                  {installBlock}
-                </p>
-              ) : null}
-              {error ? (
-                <p className={INSTALL_WARNING_CLASS} role="alert">
-                  {error}
-                </p>
-              ) : null}
-              {busy ? <p role="status">正在处理中，请勿关闭酒馆或切换角色卡…</p> : null}
-            </>
-          )}
-        </div>
-        <div className={INSTALL_ACTIONS_CLASS}>
-          {completed ? (
-            <Button type="button" onClick={() => finishCompleted(completed)}>
-              完成
+              ) : null
+            ) : (
+              <InstallPreviewStep
+                label={label}
+                stale={stale}
+                preview={preview}
+                intent={intent}
+                worldbookTarget={worldbookTarget}
+                create={create}
+                isTargetAlreadyBound={isTargetAlreadyBound}
+                effectiveBind={effectiveBind}
+              />
+            )}
+            {installBlock ? (
+              <p className={INSTALL_WARNING_CLASS} role="status">
+                {installBlock}
+              </p>
+            ) : null}
+            {error ? (
+              <p className={INSTALL_WARNING_CLASS} role="alert">
+                {error}
+              </p>
+            ) : null}
+            {busy ? <p role="status">正在处理中，请勿关闭酒馆或切换角色卡…</p> : null}
+          </>
+        )}
+      </div>
+      <div className={INSTALL_ACTIONS_CLASS}>
+        {completed ? (
+          <Button type="button" onClick={() => finishCompleted(completed)}>
+            完成
+          </Button>
+        ) : (
+          <>
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => void close()}>
+              取消
             </Button>
-          ) : (
-            <>
-              <Button type="button" variant="ghost" disabled={busy} onClick={() => void close()}>
-                取消
+            {preview ? (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy || (stale && Boolean(installBlock))}
+                onClick={() => void revise()}
+              >
+                {stale ? "重新预览当前状态" : worldbookTarget ? "返回修改目标" : "重新核对"}
               </Button>
-              {preview ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={busy || (stale && Boolean(installBlock))}
-                  onClick={() => void revise()}
-                >
-                  {stale ? "重新预览当前状态" : worldbookTarget ? "返回修改目标" : "重新核对"}
-                </Button>
-              ) : worldbookTarget || error ? (
-                <Button
-                  type="button"
-                  disabled={busy || Boolean(installBlock) || (worldbookTarget && !trimmedTarget)}
-                  onClick={() => void prepare()}
-                >
-                  {worldbookTarget ? label : "重试"}
-                </Button>
-              ) : null}
-              {preview ? (
-                <Button type="button" disabled={busy || stale || Boolean(installBlock)} onClick={() => void confirm()}>
-                  确认{label}
-                </Button>
-              ) : null}
-            </>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
+            ) : worldbookTarget || error ? (
+              <Button
+                type="button"
+                disabled={busy || Boolean(installBlock) || (worldbookTarget && !trimmedTarget)}
+                onClick={() => void prepare()}
+              >
+                {worldbookTarget ? label : "重试"}
+              </Button>
+            ) : null}
+            {preview ? (
+              <Button type="button" disabled={busy || stale || Boolean(installBlock)} onClick={() => void confirm()}>
+                确认{label}
+              </Button>
+            ) : null}
+          </>
+        )}
+      </div>
+    </>
   );
 }

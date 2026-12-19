@@ -122,79 +122,84 @@ describe("ContentService", () => {
       published_version_id: "r-fenced",
     });
   });
-  it("runs the review checker and auto-publishes pass/warn", async () => {
-    const content = JSON.stringify({ entries: [{ uid: 1, name: "Entry", content: "plain" }] });
-    await seedProject("p1", content);
-    await seedSubmission("s1", "p1");
-    const response = await run("s1");
-    expect(response.status).toBe(200);
-    const result = (await response.json()) as { routeGate: string; revision: string };
-    expect(result).toMatchObject({ routeGate: "pass", revision: REVIEW_CHECKER_VERSION });
+  it.each(["2026-03-30T03:45:07.000Z", null])(
+    "runs the review checker and auto-publishes pass/warn (previous date: %s)",
+    async (initialPublishedAt) => {
+      const content = JSON.stringify({ entries: [{ uid: 1, name: "Entry", content: "plain" }] });
+      await seedProject("p1", content);
+      await seedSubmission("s1", "p1");
+      const response = await run("s1");
+      expect(response.status).toBe(200);
+      const result = (await response.json()) as { routeGate: string; revision: string };
+      expect(result).toMatchObject({ routeGate: "pass", revision: REVIEW_CHECKER_VERSION });
 
-    const submission = await bindings.DB.prepare(
-      "SELECT s.status, ar.status AS check_status, ar.checker_version AS checker_version, s.auto_published_at FROM submissions s JOIN automated_reviews ar ON ar.submission_id = s.id WHERE s.id = 's1'",
-    ).first<Record<string, unknown>>();
-    expect(submission).toMatchObject({
-      status: "approved",
-      check_status: "done",
-      checker_version: REVIEW_CHECKER_VERSION,
-    });
-    expect(submission?.auto_published_at).toBeTruthy();
-    const runs = await bindings.DB.prepare(
-      "SELECT checker_version AS checker_version, route_gate FROM automated_reviews WHERE submission_id = 's1'",
-    ).all<{ checker_version: string; route_gate: string }>();
-    expect(runs.results).toEqual([
-      {
+      const submission = await bindings.DB.prepare(
+        "SELECT s.status, ar.status AS check_status, ar.checker_version AS checker_version, s.auto_published_at FROM submissions s JOIN automated_reviews ar ON ar.submission_id = s.id WHERE s.id = 's1'",
+      ).first<Record<string, unknown>>();
+      expect(submission).toMatchObject({
+        status: "approved",
+        check_status: "done",
         checker_version: REVIEW_CHECKER_VERSION,
-        route_gate: "pass",
-      },
-    ]);
-    const project = await bindings.DB.prepare(
-      "SELECT published_version_id, published_at, published_updated_at FROM projects WHERE id = 'p1'",
-    ).first<{
-      published_version_id: string | null;
-      published_at: string | null;
-      published_updated_at: string | null;
-    }>();
-    expect(project?.published_version_id).toBe("r-p1");
-    expect(project?.published_at).toBe(submission?.auto_published_at);
-    expect(project?.published_updated_at).toBe(submission?.auto_published_at);
+      });
+      expect(submission?.auto_published_at).toBeTruthy();
+      const runs = await bindings.DB.prepare(
+        "SELECT checker_version AS checker_version, route_gate FROM automated_reviews WHERE submission_id = 's1'",
+      ).all<{ checker_version: string; route_gate: string }>();
+      expect(runs.results).toEqual([
+        {
+          checker_version: REVIEW_CHECKER_VERSION,
+          route_gate: "pass",
+        },
+      ]);
+      const project = await bindings.DB.prepare(
+        "SELECT published_version_id, published_at, published_updated_at, visibility FROM projects WHERE id = 'p1'",
+      ).first<{
+        published_version_id: string | null;
+        published_at: string | null;
+        published_updated_at: string | null;
+        visibility: string;
+      }>();
+      expect(project?.published_version_id).toBe("r-p1");
+      expect(project?.visibility).toBe("public");
+      expect(project?.published_at).toBe(submission?.auto_published_at);
+      expect(project?.published_updated_at).toBe(submission?.auto_published_at);
 
-    // A subsequent auto-published update must preserve initial published_at and only advance published_updated_at.
-    const initialPublishedAt = "2026-03-30T03:45:07.000Z";
-    await bindings.DB.prepare(
-      "UPDATE projects SET visibility = 'public', published_at = ?, published_updated_at = ? WHERE id = 'p1'",
-    )
-      .bind(initialPublishedAt, initialPublishedAt)
-      .run();
-    await bindings.DB.prepare(
-      "INSERT INTO project_versions (id, project_id, version_no, title, project_type, created_by) VALUES ('r-p1-v2', 'p1', 2, 'Test v2', '角色', 'u-p1')",
-    ).run();
-    const v2Key = "projects/p1/versions/r-p1-v2/worldbook.json";
-    await bindings.R2.put(v2Key, content);
-    await bindings.DB.prepare(
-      "INSERT INTO assets (id, project_id, version_id, kind, r2_key, sha256, bytes, mime) VALUES ('a-p1-v2', 'p1', 'r-p1-v2', 'worldbook', ?, ?, ?, 'application/json')",
-    )
-      .bind(v2Key, "b".repeat(64), content.length)
-      .run();
-    await bindings.DB.prepare(
-      "INSERT INTO submissions (id, project_id, version_id, base_published_version_id, status, submitted_by) VALUES ('s2', 'p1', 'r-p1-v2', 'r-p1', 'checking', 'u-p1')",
-    ).run();
-    await bindings.DB.prepare(
-      "INSERT INTO automated_reviews (submission_id, status, client_gate) VALUES ('s2', 'queued', 'pass')",
-    ).run();
-    expect((await run("s2")).status).toBe(200);
-    const updated = await bindings.DB.prepare(
-      "SELECT published_version_id, published_at, published_updated_at FROM projects WHERE id = 'p1'",
-    ).first<{
-      published_version_id: string | null;
-      published_at: string | null;
-      published_updated_at: string | null;
-    }>();
-    expect(updated?.published_version_id).toBe("r-p1-v2");
-    expect(updated?.published_at).toBe(initialPublishedAt);
-    expect(updated?.published_updated_at).not.toBe(initialPublishedAt);
-  });
+      // A subsequent auto-published update must preserve initial published_at and only advance published_updated_at.
+      const previousUpdatedAt = "2026-03-30T03:45:07.000Z";
+      await bindings.DB.prepare("UPDATE projects SET published_at = ?, published_updated_at = ? WHERE id = 'p1'")
+        .bind(initialPublishedAt, previousUpdatedAt)
+        .run();
+      await bindings.DB.prepare(
+        "INSERT INTO project_versions (id, project_id, version_no, title, project_type, created_by) VALUES ('r-p1-v2', 'p1', 2, 'Test v2', '角色', 'u-p1')",
+      ).run();
+      const v2Key = "projects/p1/versions/r-p1-v2/worldbook.json";
+      await bindings.R2.put(v2Key, content);
+      await bindings.DB.prepare(
+        "INSERT INTO assets (id, project_id, version_id, kind, r2_key, sha256, bytes, mime) VALUES ('a-p1-v2', 'p1', 'r-p1-v2', 'worldbook', ?, ?, ?, 'application/json')",
+      )
+        .bind(v2Key, "b".repeat(64), content.length)
+        .run();
+      await bindings.DB.prepare(
+        "INSERT INTO submissions (id, project_id, version_id, base_published_version_id, status, submitted_by) VALUES ('s2', 'p1', 'r-p1-v2', 'r-p1', 'checking', 'u-p1')",
+      ).run();
+      await bindings.DB.prepare(
+        "INSERT INTO automated_reviews (submission_id, status, client_gate) VALUES ('s2', 'queued', 'pass')",
+      ).run();
+      expect((await run("s2")).status).toBe(200);
+      const updated = await bindings.DB.prepare(
+        "SELECT published_version_id, published_at, published_updated_at, visibility FROM projects WHERE id = 'p1'",
+      ).first<{
+        published_version_id: string | null;
+        published_at: string | null;
+        published_updated_at: string | null;
+        visibility: string;
+      }>();
+      expect(updated?.published_version_id).toBe("r-p1-v2");
+      expect(updated?.visibility).toBe("public");
+      expect(updated?.published_at).toBe(initialPublishedAt);
+      expect(updated?.published_updated_at).not.toBe(previousUpdatedAt);
+    },
+  );
 
   it("checks and publishes a valid regex-only project", async () => {
     const content = JSON.stringify({ scriptName: "Test", findRegex: "/a/g", replaceString: "b" });

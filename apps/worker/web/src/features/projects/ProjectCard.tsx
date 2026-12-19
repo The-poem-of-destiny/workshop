@@ -1,23 +1,27 @@
 import { MAX_DISPLAY_TAGS } from "@workshop/domain";
 import { clsx } from "clsx";
 import { BookOpen, Code2, Compass, History } from "lucide-react";
-import { type MouseEvent, memo, type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ProjectSummary } from "../../api";
+import { type MouseEvent, memo, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, projectTypeBadgeClass } from "../../components/ui/badge";
 import { plainMarkdownExcerpt } from "../../lib/markdown";
-import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import {
+  CARD_GRID_STYLE,
+  CARD_LIST_STYLE,
+  CARD_SURFACE_CLASS,
   CardAuthorByline,
   CardCoverMedia,
+  CardInstallHint,
   CardStatGroup,
   type DiscoveryPool,
   POOL_LABELS,
   POOL_LIST_BADGE_CLASSES,
+  type ProjectCardProps,
+  TITLE_BUTTON_CLASS,
   TYPE_ACCENT_CLASS,
   UploadDateIcon,
 } from "./CardMetaParts";
 import { CardMoreMenu } from "./CardMoreMenu";
-import type { InstallState } from "./ProjectDetail";
+import { ProjectCardCompact } from "./ProjectCardCompact";
 import { projectDate } from "./projectDate";
 import { ProjectTypeIcon } from "./projectTypeIcons";
 
@@ -26,19 +30,7 @@ export type { DiscoveryPool };
 const SPOTLIGHT_MEDIA_QUERY = "(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)";
 const cleanExcerpt = (text: string | null | undefined) => plainMarkdownExcerpt(text, "暂无简介");
 
-const CARD_SURFACE_CLASS =
-  "card group/card relative isolate min-w-0 [&:has(.card-more[open])]:z-30 [&:has(.card-more[open])]:overflow-visible [&:has(.card-more[open])]:[content-visibility:visible]";
-
-const CARD_GRID_STYLE =
-  "@container/card flex flex-col rounded-xl border border-white/8 bg-[#1c1f27] shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_10px_24px_rgba(0,0,0,0.26)] [content-visibility:auto] [contain-intrinsic-size:auto_340px] [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:transition-[transform,border-color,box-shadow] [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:duration-150 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:hover:-translate-y-0.5 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:hover:border-[color-mix(in_srgb,var(--type-accent)_68%,rgba(255,255,255,0.14))] [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_14px_32px_rgba(0,0,0,0.36)] after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-[inherit] after:opacity-0 after:transition-opacity after:duration-200 after:content-[''] after:[background:radial-gradient(340px_circle_at_var(--spot-x,50%)_var(--spot-y,50%),color-mix(in_srgb,var(--type-accent)_14%,rgba(255,255,255,0.06)),transparent_65%)] [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:hover:after:opacity-100 [&:has(.card-more[open])]:after:opacity-0";
-
-const CARD_LIST_STYLE =
-  "grid grid-cols-[260px_minmax(0,1fr)] items-start gap-x-5 gap-y-2 rounded-[10px] border border-border bg-surface px-4 py-3.5 shadow-[0_4px_14px_rgba(0,0,0,0.16)] hover:border-[color-mix(in_srgb,var(--type-accent)_65%,rgba(255,255,255,0.14))] hover:bg-surface-raised hover:shadow-[0_8px_22px_rgba(0,0,0,0.24)] max-[960px]:grid-cols-[204px_minmax(0,1fr)] max-[960px]:gap-x-4 max-[960px]:px-3.5 max-[960px]:py-3 max-sm:grid-cols-[124px_minmax(0,1fr)] max-sm:gap-x-3 max-sm:gap-y-2.5 max-sm:p-3";
-
-const TITLE_BUTTON_CLASS =
-  "card-title block w-full max-w-full overflow-hidden border-0 bg-transparent p-0 text-left [font:inherit] text-ink [overflow-wrap:anywhere] hover:text-accent-strong focus:outline-none focus-visible:bg-surface-muted focus-visible:text-accent";
-
-export const ProjectCard = memo(function ProjectCard({
+function ProjectCardStandard({
   project,
   onOpen,
   onAuthor,
@@ -58,38 +50,10 @@ export const ProjectCard = memo(function ProjectCard({
   discoveryPool,
   canEdit = false,
   canHide = false,
-}: {
-  project: ProjectSummary;
-  layout?: "cards" | "list";
-  installHint?: { message: string } | null;
-  subscribed?: boolean | "loading" | "failed";
-  subscribing?: boolean;
-  installState?: InstallState;
-  installing?: boolean;
-  discoveryPool?: DiscoveryPool | null;
-  canEdit?: boolean;
-  canHide?: boolean;
-  onOpen: (p: ProjectSummary, opener: HTMLElement) => void;
-  onAuthor?: (author: { id: string; name: string }) => void;
-  onDiscordPrompt?: (target: DiscordPromptTarget) => void;
-  onInstall?: (p: ProjectSummary) => void;
-  onUpdate?: (p: ProjectSummary) => void;
-  onUninstall?: (p: ProjectSummary) => void;
-  onToggleSubscription?: (p: ProjectSummary, trigger: HTMLElement | null) => void;
-  onEdit?: (p: ProjectSummary) => void;
-  onHide?: (p: ProjectSummary) => void;
-}) {
-  const [avatarFailed, setAvatarFailed] = useState(false);
+}: ProjectCardProps) {
   const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null);
   const hasCover = Boolean(project.coverUrl && project.coverUrl !== failedCoverUrl);
   const [menuOpen, setMenuOpen] = useState(false);
-  const installHintRef = useRef<HTMLParagraphElement>(null);
-  useLayoutEffect(() => {
-    if (!installHint) return;
-    installHintRef.current?.focus({ preventScroll: true });
-    installHintRef.current?.scrollIntoView({ block: "nearest" });
-  }, [installHint]);
-
   const spotBoundsRef = useRef<DOMRect | null>(null);
   const spotRafRef = useRef<number>(0);
   const spotEnabledRef = useRef<boolean>(false);
@@ -143,7 +107,7 @@ export const ProjectCard = memo(function ProjectCard({
   );
   const cardTags = project.tags.filter((tag) => tag !== project.projectType).slice(0, MAX_DISPLAY_TAGS);
   const { full: updatedDate, short: updatedShort } = projectDate(project.updatedAt);
-  const publishedIso = project.publishedAt || project.updatedAt;
+  const publishedIso = project.publishedAt ?? undefined;
   const { full: publishedDate, short: publishedShort } = projectDate(publishedIso);
   const effectivePool: DiscoveryPool | null =
     discoveryPool !== undefined ? discoveryPool : project.editorialRecommended ? "recommended" : null;
@@ -170,15 +134,7 @@ export const ProjectCard = memo(function ProjectCard({
     />
   );
 
-  const authorNode = (
-    <CardAuthorByline
-      author={project.author}
-      avatarFailed={avatarFailed}
-      layout={layout}
-      onAvatarError={() => setAvatarFailed(true)}
-      onAuthor={onAuthor}
-    />
-  );
+  const authorNode = <CardAuthorByline author={project.author} layout={layout} onAuthor={onAuthor} />;
 
   const typeAccentClass = (project.projectType && TYPE_ACCENT_CLASS[project.projectType]) || "[--type-accent:#e8c37a]";
 
@@ -205,7 +161,7 @@ export const ProjectCard = memo(function ProjectCard({
 
       {layout === "cards" && hasCover ? (
         <div
-          className="pointer-events-none absolute inset-0 -z-1 overflow-hidden rounded-[inherit] [contain:strict] after:absolute after:inset-0 after:bg-[linear-gradient(180deg,rgba(22,25,32,0.7)_0%,rgba(24,27,35,0.62)_100%)] after:content-['']"
+          className="card-tint pointer-events-none absolute inset-0 -z-1 overflow-hidden rounded-[inherit] [contain:strict] after:absolute after:inset-0 after:bg-[linear-gradient(180deg,rgba(22,25,32,0.7)_0%,rgba(24,27,35,0.62)_100%)] after:content-['']"
           aria-hidden="true"
         >
           <img
@@ -234,11 +190,11 @@ export const ProjectCard = memo(function ProjectCard({
               ) : null}
             </div>
             <div className="flex min-w-0 items-center justify-between gap-2">{authorNode}</div>
-            <p className="m-0 line-clamp-2 min-h-[3.08em] text-compact leading-[1.54] text-[#a6a39c] [overflow-wrap:anywhere] @max-[245px]/card:hidden">
+            <p className="card-note m-0 line-clamp-2 min-h-[3.08em] text-compact leading-[1.54] text-[#a6a39c] [overflow-wrap:anywhere] @max-[245px]/card:hidden">
               {preview}
             </p>
             <div
-              className="mt-auto flex min-h-6 flex-nowrap gap-1.5 overflow-hidden pt-1 [mask-image:linear-gradient(to_right,#000_calc(100%_-_22px),transparent_100%)] @max-[245px]/card:gap-1"
+              className="tags mt-auto flex min-h-6 flex-nowrap gap-1.5 overflow-hidden pt-1 [mask-image:linear-gradient(to_right,#000_calc(100%_-_22px),transparent_100%)] @max-[245px]/card:gap-1"
               title={[project.projectType, ...project.tags].join("、")}
             >
               {project.projectType ? (
@@ -342,7 +298,7 @@ export const ProjectCard = memo(function ProjectCard({
             </div>
           </div>
 
-          <p className="col-start-2 m-0 mt-0.5 line-clamp-2 text-sm leading-[1.55] text-[#c8c5bd] [overflow-wrap:anywhere] max-sm:col-span-2 max-sm:col-start-1 max-sm:mt-0 max-sm:leading-[1.48]">
+          <p className="card-note col-start-2 m-0 mt-0.5 line-clamp-2 text-sm leading-[1.55] text-[#c8c5bd] [overflow-wrap:anywhere] max-sm:col-span-2 max-sm:col-start-1 max-sm:mt-0 max-sm:leading-[1.48]">
             {preview}
           </p>
 
@@ -392,19 +348,11 @@ export const ProjectCard = memo(function ProjectCard({
           </div>
         </>
       )}
-
-      {installHint ? (
-        <p
-          className={clsx(
-            "col-span-full flex shrink-0 scroll-mt-[calc(var(--header-height,0px)_+_8px)] scroll-mb-3 items-center justify-between gap-2.5 rounded-lg border border-accent/25 bg-accent/9 px-3 py-2.25 text-sm text-[#ddcfb9]",
-            layout === "cards" ? "mx-2.5 mt-0 mb-2.5" : "m-0",
-          )}
-          ref={installHintRef}
-          tabIndex={-1}
-        >
-          {installHint.message}
-        </p>
-      ) : null}
+      <CardInstallHint installHint={installHint} layout={layout} />
     </article>
   );
+}
+
+export const ProjectCard = memo(function ProjectCard(props: ProjectCardProps) {
+  return props.compact ? <ProjectCardCompact {...props} /> : <ProjectCardStandard {...props} />;
 });

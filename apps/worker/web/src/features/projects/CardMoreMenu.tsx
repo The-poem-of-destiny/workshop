@@ -86,7 +86,7 @@ export function CardMoreMenu({
   onOpenChange,
 }: {
   project: ProjectSummary;
-  layout: "cards" | "list";
+  layout: "cards" | "list" | "compact-card";
   installState: InstallState;
   installing: boolean;
   subscribed: boolean | "loading" | "failed";
@@ -101,7 +101,7 @@ export function CardMoreMenu({
   onEdit?: (p: ProjectSummary) => void;
   onHide?: (p: ProjectSummary) => void;
   onDiscordPrompt?: (target: DiscordPromptTarget) => void;
-  onOpenChange: (open: boolean) => void;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
@@ -191,7 +191,9 @@ export function CardMoreMenu({
         "card-more group/more",
         layout === "cards"
           ? "absolute top-1.5 right-1.5 z-2 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:opacity-45 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:transition-opacity [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:duration-150 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:group-hover/card:opacity-100 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:group-focus-within/card:opacity-100 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:open:opacity-100"
-          : "relative -mt-0.5 flex-none",
+          : layout === "compact-card"
+            ? "relative"
+            : "relative -mt-0.5 flex-none",
       )}
       ref={menuRef}
       // Native <details> exposes its actions before the queued toggle event.
@@ -199,7 +201,7 @@ export function CardMoreMenu({
       onToggle={(event) => {
         const nextOpen = event.currentTarget.open;
         setOpen(nextOpen);
-        onOpenChange(nextOpen);
+        onOpenChange?.(nextOpen);
       }}
     >
       <summary
@@ -209,7 +211,9 @@ export function CardMoreMenu({
           "grid cursor-pointer list-none place-items-center focus:outline-none focus-visible:bg-surface-muted focus-visible:text-accent [&::-webkit-details-marker]:hidden",
           layout === "cards"
             ? "size-6.5 rounded-md bg-[#101218]/86 text-[#ececea] hover:bg-white/10 hover:text-ink group-open/more:bg-white/10 group-open/more:text-ink"
-            : "size-8 rounded-full bg-white/5 text-ink hover:bg-white/13 group-open/more:bg-white/13 max-sm:size-7.5",
+            : layout === "compact-card"
+              ? "size-6.5 rounded-md bg-transparent text-[#ececea] hover:bg-white/10 hover:text-ink group-open/more:bg-white/10 group-open/more:text-ink"
+              : "size-8 rounded-full bg-white/5 text-ink hover:bg-white/13 group-open/more:bg-white/13 max-sm:size-7.5",
         )}
       >
         <MoreHorizontal className="size-4" aria-hidden="true" />

@@ -5,13 +5,15 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } fro
 import { ApiError, formatApiErrorMessage, formatUserError, type HomeResponse, type ProjectSummary } from "./api";
 import { IntroSplash } from "./components/IntroSplash";
 import { TurnstileDialog } from "./components/TurnstileDialog";
+import { ToastViewport, useToastQueue } from "./components/ui/toast";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
 import { type HostContext, useHostConnection } from "./features/installed/useHostConnection";
 import { useInstalledProjects } from "./features/installed/useInstalledProjects";
 import { BannedAccountView } from "./features/policy/BannedAccountView";
 import type { DiscordPromptTarget } from "./features/policy/DiscordLinkPrompt";
-import { useSiteChangelogUnread } from "./features/policy/siteChangelog";
+import { useSiteChangelogUnread } from "./features/policy/siteChangelogUnread";
+import { useAuthorReviewNotifications } from "./features/projects/authorReviewNotifications";
 import { Discovery } from "./features/projects/Discovery";
 import { hasEditorialPlacement } from "./features/projects/discoveryPresentation";
 import type { DiscoveryPool } from "./features/projects/ProjectCard";
@@ -209,9 +211,40 @@ function useHomeErrorSync(home: HomeLoadState, setError: (message: string | null
   }, [home, setError]);
 }
 
-function useDetailSelection(discordPrompt: DiscordPromptTarget | null) {
+function useAppFeedback() {
+  const [errorState, setErrorState] = useState<{ message: string; detail: string | null } | null>(null);
+  const setError = useCallback((message: string | null, detail: string | null = null) => {
+    setErrorState(message ? { message, detail } : null);
+  }, []);
+  const { toasts, pushToast, dismissToast, dismissToastByKey, clearToasts } = useToastQueue();
+  const setNotice = useCallback(
+    (message: string | null) => {
+      if (message === null) {
+        clearToasts();
+        return;
+      }
+      pushToast({ message, tone: "info" });
+    },
+    [clearToasts, pushToast],
+  );
+  return {
+    error: errorState?.message ?? null,
+    errorDetail: errorState?.detail ?? null,
+    setError,
+    toasts,
+    pushToast,
+    dismissToast,
+    dismissToastByKey,
+    setNotice,
+  };
+}
+
+function useSelectedProjectDetail(discordPrompt: DiscordPromptTarget | null) {
   const [selected, setSelected] = useState<ProjectSummary | null>(null);
   const savedScrollYRef = useRef<number | null>(null);
+  const clearSavedScroll = useCallback(() => {
+    savedScrollYRef.current = null;
+  }, []);
   const openProjectDetail = useCallback((project: ProjectSummary | null) => {
     if (project) savedScrollYRef.current = window.scrollY;
     setSelected(project);
@@ -229,7 +262,7 @@ function useDetailSelection(discordPrompt: DiscordPromptTarget | null) {
       });
     }
   }, [discordPrompt]);
-  return { selected, setSelected, savedScrollYRef, openProjectDetail, closeProjectDetail };
+  return { selected, setSelected, clearSavedScroll, openProjectDetail, closeProjectDetail };
 }
 
 export function App() {
@@ -241,15 +274,10 @@ export function App() {
   const changelog = useSiteChangelogUnread();
   const [discordPrompt, setDiscordPrompt] = useState<DiscordPromptTarget | null>(null);
   const detailOpener = useRef<HTMLElement | null>(null);
-  const { selected, setSelected, savedScrollYRef, openProjectDetail, closeProjectDetail } =
-    useDetailSelection(discordPrompt);
-  const [errorState, setErrorState] = useState<{ message: string; detail: string | null } | null>(null);
-  const setError = useCallback((message: string | null, detail: string | null = null) => {
-    setErrorState(message ? { message, detail } : null);
-  }, []);
-  const error = errorState?.message ?? null;
-  const errorDetail = errorState?.detail ?? null;
-  const [notice, setNotice] = useState<string | null>(null);
+  const { selected, setSelected, clearSavedScroll, openProjectDetail, closeProjectDetail } =
+    useSelectedProjectDetail(discordPrompt);
+  const { error, errorDetail, setError, toasts, pushToast, dismissToast, dismissToastByKey, setNotice } =
+    useAppFeedback();
   const params = new URLSearchParams(location.search);
   const embedded = params.get("embed") === "1";
   const hostToolbar = embedded && params.get("hostToolbar") === "1";
@@ -301,42 +329,32 @@ export function App() {
   const { home, discoverySnapshot, site, communityInviteUrl, refresh, onPublication } = useWorkshopHome(enabled);
   const catalogue = useCatalogueWithTagPrune(useCatalogue({ enabled, setError, home, refresh }));
   const { addTags, setProjectTypes, setAuthor, setCollection, clearFilters, hasFilters } = catalogue;
-  const {
-    installationState,
-    hostOrigin,
-    context,
-    connectionStatus,
-    connectionLabel,
-    connectionTitle,
-    installBlock,
-    bridge,
-    scanning,
-    converting,
-    conversionReceipt,
-    convertLegacy,
-    installing,
-    rescanInstalls,
-    prepareInstall,
-    requestUninstall,
-    requestUpdate,
-    install,
-    installTarget,
-    setInstallTarget,
-    instanceChoice,
-    setInstanceChoice,
-    instanceOperation,
-    completeInstall,
-    prepareInstallInspection,
-  } = useHostConnection({ embedded, me, login, setError, setNotice, hasUnsavedChanges: nav.hasUnsavedChanges });
-  const canHostOpenExternalUrl = bindHostBridge(bridge, context, hostOrigin);
+  const host = useHostConnection({
+    embedded,
+    me,
+    login,
+    setError,
+    pushToast,
+    dismissToastByKey,
+    hasUnsavedChanges: nav.hasUnsavedChanges,
+  });
+  const canHostOpenExternalUrl = bindHostBridge(host.bridge, host.context, host.hostOrigin);
   const { installedUpdateCount, installedItems, installedLoading, installedPending, reloadInstalledProjects } =
-    useInstalledProjects(context, view === "installed");
+    useInstalledProjects(host.context, view === "installed");
   const [avatarFailed, setAvatarFailed] = useAvatarFailure(me?.avatarUrl);
-  useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), 4500);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
+  const handleOpenAuthorProject = useCallback(
+    (projectId: string) => {
+      if (!setView("projects")) return;
+      setSelected(null);
+      setInitialProjectSelection({ id: projectId, tab: "release" });
+    },
+    [setSelected, setView],
+  );
+  const { syncAuthorProjects } = useAuthorReviewNotifications({
+    me,
+    pushToast,
+    onOpenProject: handleOpenAuthorProject,
+  });
   const published = usePublishedDetail(isBanned ? undefined : selected?.id);
   const interactions = useProjectInteractions(
     me ? published.detail?.id : undefined,
@@ -357,10 +375,10 @@ export function App() {
   const { discoveryPoolById, discoveryNow } = useDiscoveryPoolById(discoverySnapshot.discovery);
   const inspectInstall = () => {
     if (!setView("installed")) return;
-    savedScrollYRef.current = null;
+    clearSavedScroll();
     setSelected(null);
-    setInstallTarget(null);
-    prepareInstallInspection();
+    host.setInstallTarget(null);
+    host.prepareInstallInspection();
   };
   const handleEditProject = useCallback(
     (project: ProjectSummary) => {
@@ -369,10 +387,8 @@ export function App() {
     },
     [setView],
   );
-  const actionDialogOpen =
-    selected || policyDialogOpen || discordPrompt || helpDialog || installTarget || instanceChoice;
 
-  const installedAvailable = embedded || Boolean(context?.connected);
+  const installedAvailable = embedded || Boolean(host.context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
   const { openCatalogueDetail, leaveCatalogueDetail } = useCatalogueDetailHistory({
     standalone: !embedded && window.top === window,
@@ -385,7 +401,7 @@ export function App() {
   const browseWith = (apply?: () => void, mode: "replace" | "refine" = "replace"): void => {
     leaveCatalogueDetail(() => {
       if (!setView("browse")) return;
-      savedScrollYRef.current = null;
+      clearSavedScroll();
       if (mode === "replace" || view !== "browse") clearFilters();
       apply?.();
       setSelected(null);
@@ -416,9 +432,9 @@ export function App() {
         {...nav}
         {...catalogue}
         onBrandHome={() => browseWith()}
-        connectionStatus={connectionStatus}
-        connectionLabel={connectionLabel}
-        connectionTitle={connectionTitle}
+        connectionStatus={host.connectionStatus}
+        connectionLabel={host.connectionLabel}
+        connectionTitle={host.connectionTitle}
         embedded={embedded}
         hostToolbar={hostToolbar}
         me={me}
@@ -494,7 +510,6 @@ export function App() {
             retrySession={() => void refreshMe()}
             loginFallback={loginFallback}
             onOpenLoginFallback={canHostOpenExternalUrl ? openExternalUrl : undefined}
-            notice={notice}
             setNotice={setNotice}
           />
 
@@ -530,22 +545,26 @@ export function App() {
             reviewer={reviewer}
             installedAvailable={installedAvailable}
             installedItems={installedItems}
-            context={context}
-            installBlock={installBlock}
+            context={host.context}
+            installBlock={host.installBlock}
             installedLoading={installedLoading}
             installedPending={installedPending}
             embedded={embedded}
-            scanning={scanning}
-            converting={converting}
-            conversionReceipt={conversionReceipt}
-            convertLegacy={convertLegacy}
-            installing={installing || installTarget !== null || converting}
+            scanning={host.scanning}
+            converting={host.converting}
+            conversionReceipt={host.conversionReceipt}
+            convertLegacy={host.convertLegacy}
+            repairing={host.repairing}
+            repairReceipt={host.repairReceipt}
+            repairAmbiguous={host.repairAmbiguous}
+            installing={host.installing || host.installTarget !== null || host.converting || host.repairing}
             inspectInstall={inspectInstall}
-            rescanInstalls={rescanInstalls}
+            rescanInstalls={host.rescanInstalls}
             reloadInstalledProjects={reloadInstalledProjects}
-            prepareInstall={prepareInstall}
-            instanceOperation={instanceOperation}
+            prepareInstall={host.prepareInstall}
+            instanceOperation={host.instanceOperation}
             onPublication={onPublication}
+            onProjectsLoaded={syncAuthorProjects}
             onOpenCollection={(value) => browseWith(() => setCollection(value))}
             onOpenAuthor={(value) => browseWith(() => setAuthor(value))}
           >
@@ -559,19 +578,16 @@ export function App() {
               subscriptionRead={subscriptions.readStatus}
               reloadSubscriptions={subscriptions.loadSubscriptions}
               onSubscriptionChange={subscriptions.onSubscriptionChange}
-              installationState={installationState}
-              installing={installing || installTarget !== null}
-              onInstall={install}
-              installGuidance={!selected && !installedAvailable && window.top === window ? installBlock : null}
-              onUpdate={requestUpdate}
-              onUninstall={requestUninstall}
+              installationState={host.installationState}
+              installing={host.installing || host.installTarget !== null}
+              onInstall={host.install}
+              installGuidance={!selected && !installedAvailable && window.top === window ? host.installBlock : null}
+              onUpdate={host.requestUpdate}
+              onUninstall={host.requestUninstall}
               onLogin={login}
               onEditProject={handleEditProject}
               setError={setError}
-              setNotice={setNotice}
-              blockSuccessToast={Boolean(
-                sidebarOpen || actionDialogOpen || error || sessionError || loginFallback || notice,
-              )}
+              pushToast={pushToast}
               detailOpener={detailOpener}
               setSelected={openCatalogueDetail}
               onDiscordPrompt={setDiscordPrompt}
@@ -584,23 +600,23 @@ export function App() {
               published={published}
               interactions={interactions}
               onClose={() => leaveCatalogueDetail()}
-              onInstall={install}
-              onUpdate={requestUpdate}
-              onUninstall={requestUninstall}
+              onInstall={host.install}
+              onUpdate={host.requestUpdate}
+              onUninstall={host.requestUninstall}
               onAuthor={(value) => browseWith(() => setAuthor(value))}
               onCollection={(value) => browseWith(() => setCollection(value))}
               onDiscordPrompt={setDiscordPrompt}
               onTag={(value) => browseWith(() => addTags([value]), "refine")}
               onProjectType={(value) => browseWith(() => setProjectTypes([value]))}
               onLogin={login}
-              installedWorldbook={formatInstalledWorldbook(context, selected.id)}
+              installedWorldbook={formatInstalledWorldbook(host.context, selected.id)}
               onError={setError}
               onSubscriptionChange={subscriptions.onSubscriptionChange}
-              installationState={installationState}
+              installationState={host.installationState}
               loggedIn={Boolean(me)}
               currentUser={me}
-              installing={installing || installTarget !== null}
-              installBlock={installBlock}
+              installing={host.installing || host.installTarget !== null}
+              installBlock={host.installBlock}
               opener={detailOpener}
             />
           ) : null}
@@ -621,21 +637,22 @@ export function App() {
         changelog={changelog}
         communityInviteUrl={communityInviteUrl}
         me={me}
-        installTarget={installTarget}
-        setInstallTarget={setInstallTarget}
-        bridge={bridge}
-        context={context}
-        installBlock={installBlock}
-        completeInstall={completeInstall}
+        installTarget={host.installTarget}
+        setInstallTarget={host.setInstallTarget}
+        bridge={host.bridge}
+        context={host.context}
+        installBlock={host.installBlock}
+        completeInstall={host.completeInstall}
         inspectInstall={inspectInstall}
-        instanceChoice={instanceChoice}
-        setInstanceChoice={setInstanceChoice}
-        installing={installing}
-        prepareInstall={prepareInstall}
-        instanceOperation={instanceOperation}
+        instanceChoice={host.instanceChoice}
+        setInstanceChoice={host.setInstanceChoice}
+        installing={host.installing}
+        prepareInstall={host.prepareInstall}
+        instanceOperation={host.instanceOperation}
         installedItems={installedItems}
       />
 
+      <ToastViewport toasts={toasts} onDismiss={dismissToast} />
       <IntroSplash blocked={policyDialogOpen} />
       <TurnstileDialog />
     </div>

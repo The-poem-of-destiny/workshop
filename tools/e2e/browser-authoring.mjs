@@ -360,16 +360,6 @@ export async function runAuthorReviseRejectedCheck(ctx, state) {
       bannerText.includes("已被退回") && bannerText.includes("退回原因"),
       `rejected submission rendered: ${bannerText}`,
     );
-    const [revisionResponse] = await Promise.all([
-      page.waitForResponse(
-        (response) => response.url().endsWith("/versions") && response.request().method() === "POST",
-      ),
-      page.getByRole("button", { name: "新建版本" }).click(),
-    ]);
-    assert(
-      revisionResponse.status() === 201,
-      `successor response ${revisionResponse.status()}: ${await revisionResponse.text()}`,
-    );
     const pendingEditor = page.getByRole("region", { name: "E2E Pending · 编辑项目", exact: true });
     await openEditorTab(pendingEditor, "版本更新与文件");
     const fileInputReady = () =>
@@ -378,7 +368,10 @@ export async function runAuthorReviseRejectedCheck(ctx, state) {
         return input instanceof HTMLInputElement && !input.disabled;
       });
     await fileInputReady();
-    const [uploadResponse] = await Promise.all([
+    const [revisionResponse, uploadResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) => response.url().endsWith("/versions") && response.request().method() === "POST",
+      ),
       page.waitForResponse((response) => {
         const url = new URL(response.url());
         return /\/files\/worldbook$/.test(url.pathname) && response.request().method() === "PUT";
@@ -393,6 +386,10 @@ export async function runAuthorReviseRejectedCheck(ctx, state) {
         })
         .then(() => page.getByRole("button", { name: "保存世界书", exact: true }).click()),
     ]);
+    assert(
+      revisionResponse.status() === 201,
+      `successor response ${revisionResponse.status()}: ${await revisionResponse.text()}`,
+    );
     assert(uploadResponse.ok(), `revision upload ${uploadResponse.status()}: ${await uploadResponse.text()}`);
     await fileInputReady();
     await page.getByRole("button", { name: "核对送审", exact: true }).click();

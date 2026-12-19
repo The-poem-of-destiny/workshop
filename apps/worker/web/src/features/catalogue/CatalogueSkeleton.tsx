@@ -2,12 +2,52 @@ import { SKELETON_BAR_CLASS } from "../projects/CardMetaParts";
 
 const SKELETON_SLOTS = ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"] as const;
 
-export function CatalogueSkeletonCards({ layout, count }: { layout: "cards" | "list"; count: number }) {
+export function CatalogueSkeletonCards({
+  layout,
+  compact = false,
+  count,
+}: {
+  layout: "cards" | "list";
+  compact?: boolean;
+  count: number;
+}) {
   const slots = SKELETON_SLOTS.slice(0, count);
   return (
     <>
       {slots.map((slot) =>
-        layout === "list" ? (
+        compact ? (
+          layout === "list" ? (
+            <div
+              key={`sk-compact-list-${slot}`}
+              className="pointer-events-none select-none rounded-[10px] border border-border bg-surface px-3.5 py-2.5 shadow-[0_3px_10px_rgba(0,0,0,0.14)]"
+              aria-hidden="true"
+            >
+              <div className="flex items-center gap-2.5">
+                <span className={`${SKELETON_BAR_CLASS} h-5 w-16`} />
+                <span className={`${SKELETON_BAR_CLASS} h-4.5 max-w-[260px] flex-1`} />
+                <span className={`${SKELETON_BAR_CLASS} ml-auto h-3.25 w-22 max-sm:hidden`} />
+                <span className={`${SKELETON_BAR_CLASS} h-3.25 w-16 max-sm:hidden`} />
+              </div>
+            </div>
+          ) : (
+            <div
+              key={`sk-compact-card-${slot}`}
+              className="pointer-events-none flex min-w-0 select-none flex-col rounded-xl border border-white/8 bg-[#1c1f27] shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_10px_24px_rgba(0,0,0,0.26)]"
+              aria-hidden="true"
+            >
+              <div className="shrink-0">
+                <div className={`${SKELETON_BAR_CLASS} aspect-video w-full rounded-t-[10px] rounded-b-none`} />
+              </div>
+              <div className="flex flex-col gap-2 px-2.5 py-2">
+                <span className={`${SKELETON_BAR_CLASS} h-4.5 w-[72%]`} />
+                <div className="flex min-w-0 items-center justify-between gap-2">
+                  <span className={`${SKELETON_BAR_CLASS} h-5 w-14`} />
+                  <span className={`${SKELETON_BAR_CLASS} h-3.5 w-16`} />
+                </div>
+              </div>
+            </div>
+          )
+        ) : layout === "list" ? (
           <div
             key={`sk-list-${slot}`}
             className="pointer-events-none grid min-w-0 select-none grid-cols-[260px_minmax(0,1fr)] items-start gap-x-5 gap-y-2 rounded-[10px] border border-border bg-surface px-4 py-3.5 shadow-[0_4px_14px_rgba(0,0,0,0.16)] max-[960px]:grid-cols-[204px_minmax(0,1fr)] max-[960px]:gap-x-4 max-[960px]:px-3.5 max-[960px]:py-3 max-sm:grid-cols-[124px_minmax(0,1fr)] max-sm:gap-x-3 max-sm:gap-y-2.5 max-sm:p-3"

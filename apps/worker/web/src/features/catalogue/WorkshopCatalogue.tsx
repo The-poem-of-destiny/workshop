@@ -1,10 +1,10 @@
 import { clsx } from "clsx";
-import { ArrowUp, ChevronDown, LayoutGrid, List, SlidersHorizontal, X } from "lucide-react";
+import { ArrowUp, ChevronDown, FoldVertical, LayoutGrid, List, SlidersHorizontal, X } from "lucide-react";
 import { type FocusEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
-import { type SuccessNotice, SuccessToast } from "../../components/ui/success-toast";
+import type { ToastInput } from "../../components/ui/toast";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import { CATALOGUE_HEADING_CLASS } from "../projects/CardMetaParts";
 import { CollectionAuthorBanner } from "../projects/CollectionAuthorBanner";
@@ -122,6 +122,86 @@ function CatalogueBackToTop({ toolbarRef }: { toolbarRef: RefObject<HTMLDivEleme
   );
 }
 
+function catalogueGridClassName(layout: "cards" | "list", compact: boolean): string {
+  if (compact) {
+    return clsx(
+      "catalogue-grid lg:px-[clamp(8px,2vw,40px)]",
+      layout === "list" ? "compact-catalogue-list" : "compact-catalogue-grid",
+    );
+  }
+  return clsx(
+    "catalogue-grid lg:px-[clamp(8px,2vw,40px)]",
+    layout === "list"
+      ? "catalogue-list flex flex-col gap-3.5 max-sm:gap-2.5"
+      : "grid grid-cols-[repeat(auto-fill,minmax(min(clamp(256px,14.5vw,294px),calc(50%_-_var(--catalogue-gap)_/_2)),1fr))] gap-[var(--catalogue-gap)] [--catalogue-gap:clamp(16px,1.25vw,22px)] max-sm:[--catalogue-gap:9px]",
+  );
+}
+
+function CatalogueViewActions({
+  isMobile,
+  hasFilters,
+  onOpenMobileFilters,
+  layout,
+  compact,
+  onLayoutChange,
+  onCompactToggle,
+}: {
+  isMobile: boolean;
+  hasFilters: boolean;
+  onOpenMobileFilters: () => void;
+  layout: "cards" | "list";
+  compact: boolean;
+  onLayoutChange: (mode: "cards" | "list") => void;
+  onCompactToggle: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-2 max-sm:gap-1.5">
+      {isMobile ? (
+        <button
+          type="button"
+          className={clsx(
+            "inline-flex min-h-[var(--toolbar-control-height)] items-center gap-1.25 whitespace-nowrap rounded-md border px-2.5 py-1 text-compact transition-colors hover:border-accent/45 hover:bg-accent/12 hover:text-accent-strong",
+            hasFilters
+              ? "border-accent/45 bg-accent/12 text-accent-strong"
+              : "border-border-strong bg-white/3 text-muted",
+          )}
+          aria-label="筛选条件"
+          onClick={onOpenMobileFilters}
+        >
+          <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+          <span>筛选</span>
+        </button>
+      ) : null}
+      <button
+        type="button"
+        aria-pressed={compact}
+        aria-label="简约模式"
+        title="切换简约模式：精简简介与次要标签，浏览更紧凑"
+        onClick={onCompactToggle}
+        className={`compact-toggle ${compact ? "compact-toggle-active" : "compact-toggle-inactive"}`}
+      >
+        <FoldVertical className="size-[15px] shrink-0" aria-hidden="true" />
+        <span>简约</span>
+      </button>
+      <fieldset className="m-0 flex items-center gap-1.5 border-0 p-0" aria-label="浏览布局">
+        {(["cards", "list"] as const).map((mode) => (
+          <button
+            type="button"
+            key={mode}
+            aria-pressed={layout === mode}
+            title={mode === "cards" ? "卡片式" : "列表式"}
+            aria-label={mode === "cards" ? "卡片式" : "列表式"}
+            className="grid size-[var(--toolbar-control-height)] flex-none place-items-center rounded-md border border-border bg-transparent text-muted aria-pressed:border-accent/45 aria-pressed:bg-accent/14 aria-pressed:text-accent-strong [&_svg]:size-3.75"
+            onClick={() => onLayoutChange(mode)}
+          >
+            {mode === "cards" ? <LayoutGrid aria-hidden="true" /> : <List aria-hidden="true" />}
+          </button>
+        ))}
+      </fieldset>
+    </div>
+  );
+}
+
 export function WorkshopCatalogue({
   catalogue,
   isMobile,
@@ -141,8 +221,7 @@ export function WorkshopCatalogue({
   onLogin,
   onEditProject,
   setError,
-  setNotice,
-  blockSuccessToast,
+  pushToast,
   detailOpener,
   setSelected,
   onDiscordPrompt,
@@ -165,8 +244,7 @@ export function WorkshopCatalogue({
   onLogin: () => void;
   onEditProject: (project: ProjectSummary) => void;
   setError: (message: string | null, detail?: string | null) => void;
-  setNotice: (message: string | null) => void;
-  blockSuccessToast: boolean;
+  pushToast: (input: ToastInput) => void;
   detailOpener: RefObject<HTMLElement | null>;
   setSelected: (project: ProjectSummary | null) => void;
   onDiscordPrompt?: (target: DiscordPromptTarget) => void;
@@ -194,6 +272,8 @@ export function WorkshopCatalogue({
     setSort,
     layout,
     setLayout,
+    compact,
+    setCompact,
     listLoading,
     refreshingPublications,
     loadingMore,
@@ -206,7 +286,7 @@ export function WorkshopCatalogue({
     nextCursor,
   } = catalogue;
   const searchTerm = search.trim();
-  const installHintScope = JSON.stringify([queryKey, layout, installGuidance]);
+  const installHintScope = JSON.stringify([queryKey, layout, compact, installGuidance]);
   const [installHint, setInstallHint] = useState<{ projectId: string; message: string; scope: string } | null>(null);
   useEffect(() => {
     setInstallHint((current) => (current?.scope === installHintScope ? current : null));
@@ -224,32 +304,38 @@ export function WorkshopCatalogue({
   const [subscribingIds, setSubscribingIds] = useState<ReadonlySet<string>>(() => new Set());
   const [hideTarget, setHideTarget] = useState<ProjectSummary | null>(null);
   const [hideBusy, setHideBusy] = useState(false);
-  const [success, setSuccess] = useState<SuccessNotice | null>(null);
-  const noticeId = useRef(0);
-  const successBlocked = blockSuccessToast || hideTarget !== null;
-  const dismissSuccess = useCallback((id: number) => {
-    setSuccess((current) => (current?.id === id ? null : current));
-  }, []);
-  useEffect(() => {
-    if (successBlocked && success) dismissSuccess(success.id);
-  }, [dismissSuccess, success, successBlocked]);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
-  const pendingLayoutAnchorRef = useRef<{ layout: "cards" | "list"; top: number } | null>(null);
+  const pendingViewAnchorRef = useRef<{ viewKey: string; top: number } | null>(null);
+  const viewKey = `${layout}:${compact ? "1" : "0"}`;
+
+  const anchorViewChange = useCallback(
+    (nextLayout: "cards" | "list", nextCompact: boolean) => {
+      const nextKey = `${nextLayout}:${nextCompact ? "1" : "0"}`;
+      if (nextKey === viewKey) return;
+      const toolbarTop = toolbarRef.current?.getBoundingClientRect().top ?? null;
+      if (toolbarTop !== null) pendingViewAnchorRef.current = { viewKey: nextKey, top: toolbarTop };
+    },
+    [viewKey],
+  );
 
   const handleLayoutChange = useCallback(
     (mode: "cards" | "list") => {
       if (mode === layout) return;
-      const toolbarTop = toolbarRef.current?.getBoundingClientRect().top ?? null;
-      if (toolbarTop !== null) pendingLayoutAnchorRef.current = { layout: mode, top: toolbarTop };
+      anchorViewChange(mode, compact);
       setLayout(mode);
     },
-    [layout, setLayout],
+    [anchorViewChange, compact, layout, setLayout],
   );
 
+  const handleCompactToggle = useCallback(() => {
+    anchorViewChange(layout, !compact);
+    setCompact((value) => !value);
+  }, [anchorViewChange, compact, layout, setCompact]);
+
   useLayoutEffect(() => {
-    const anchor = pendingLayoutAnchorRef.current;
-    if (!anchor || anchor.layout !== layout) return;
-    pendingLayoutAnchorRef.current = null;
+    const anchor = pendingViewAnchorRef.current;
+    if (!anchor || anchor.viewKey !== viewKey) return;
+    pendingViewAnchorRef.current = null;
     const toolbar = toolbarRef.current;
     if (!toolbar) return;
     const nextTop = toolbar.getBoundingClientRect().top;
@@ -257,7 +343,7 @@ export function WorkshopCatalogue({
     if (Math.abs(delta) > 1) {
       window.scrollBy({ top: delta, behavior: "instant" as ScrollBehavior });
     }
-  }, [layout]);
+  }, [viewKey]);
 
   const handleOpenProject = useCallback(
     (item: ProjectSummary, opener: HTMLElement) => {
@@ -289,10 +375,13 @@ export function WorkshopCatalogue({
         .setSubscription(project.id, next)
         .then(() => {
           onSubscriptionChange(project.id, next, project);
-          setSuccess({
-            id: ++noticeId.current,
-            text: next ? "已订阅" : "已取消订阅",
-            subject: project.title,
+          const label = next ? "已订阅" : "已取消订阅";
+          pushToast({
+            tone: "success",
+            message: label,
+            description: project.title,
+            announcement: `${label}：${project.title}`,
+            dedupeKey: `subscription:${project.id}`,
             returnFocus: trigger,
           });
         })
@@ -305,7 +394,17 @@ export function WorkshopCatalogue({
           });
         });
     },
-    [me, onLogin, subscriptionRead, reloadSubscriptions, subscribingIds, subscribedIds, onSubscriptionChange, setError],
+    [
+      me,
+      onLogin,
+      subscriptionRead,
+      reloadSubscriptions,
+      subscribingIds,
+      subscribedIds,
+      onSubscriptionChange,
+      pushToast,
+      setError,
+    ],
   );
 
   async function confirmHideProject(): Promise<void> {
@@ -318,7 +417,7 @@ export function WorkshopCatalogue({
       const hiddenTitle = hideTarget.title;
       setHideTarget(null);
       setListRetry((value) => value + 1);
-      setNotice(`已将「${hiddenTitle}」设为私有并从公开目录隐藏。`);
+      pushToast({ tone: "success", message: `已将「${hiddenTitle}」设为私有并从公开目录隐藏。` });
     } catch (reason) {
       setError(formatUserError(reason));
     } finally {
@@ -496,39 +595,15 @@ export function WorkshopCatalogue({
             </div>
           ) : null}
         </div>
-        <div className="flex items-center gap-2 max-sm:gap-1.5">
-          {isMobile ? (
-            <button
-              type="button"
-              className={clsx(
-                "inline-flex min-h-[var(--toolbar-control-height)] items-center gap-1.25 whitespace-nowrap rounded-md border px-2.5 py-1 text-compact transition-colors hover:border-accent/45 hover:bg-accent/12 hover:text-accent-strong",
-                hasFilters
-                  ? "border-accent/45 bg-accent/12 text-accent-strong"
-                  : "border-border-strong bg-white/3 text-muted",
-              )}
-              aria-label="筛选条件"
-              onClick={onOpenMobileFilters}
-            >
-              <SlidersHorizontal className="size-3.5" aria-hidden="true" />
-              <span>筛选</span>
-            </button>
-          ) : null}
-          <fieldset className="m-0 flex items-center gap-1.5 border-0 p-0" aria-label="浏览布局">
-            {(["cards", "list"] as const).map((mode) => (
-              <button
-                type="button"
-                key={mode}
-                aria-pressed={layout === mode}
-                title={mode === "cards" ? "卡片式" : "列表式"}
-                aria-label={mode === "cards" ? "卡片式" : "列表式"}
-                className="grid size-[var(--toolbar-control-height)] flex-none place-items-center rounded-md border border-border bg-transparent text-muted aria-pressed:border-accent/45 aria-pressed:bg-accent/14 aria-pressed:text-accent-strong [&_svg]:size-3.75"
-                onClick={() => handleLayoutChange(mode)}
-              >
-                {mode === "cards" ? <LayoutGrid aria-hidden="true" /> : <List aria-hidden="true" />}
-              </button>
-            ))}
-          </fieldset>
-        </div>
+        <CatalogueViewActions
+          isMobile={isMobile}
+          hasFilters={hasFilters}
+          onOpenMobileFilters={onOpenMobileFilters}
+          layout={layout}
+          compact={compact}
+          onLayoutChange={handleLayoutChange}
+          onCompactToggle={handleCompactToggle}
+        />
       </div>
 
       {!listLoading && loadedQuery !== queryKey ? (
@@ -548,17 +623,12 @@ export function WorkshopCatalogue({
       ) : null}
 
       <div
-        className={clsx(
-          "catalogue-grid lg:px-[clamp(8px,2vw,40px)]",
-          layout === "list"
-            ? "catalogue-list flex flex-col gap-3.5 max-sm:gap-2.5"
-            : "grid grid-cols-[repeat(auto-fill,minmax(min(clamp(256px,14.5vw,294px),calc(50%_-_var(--catalogue-gap)_/_2)),1fr))] gap-[var(--catalogue-gap)] [--catalogue-gap:clamp(16px,1.25vw,22px)] max-sm:[--catalogue-gap:9px]",
-        )}
+        className={catalogueGridClassName(layout, compact)}
         aria-busy={listLoading || refreshingPublications}
         onFocusCapture={revealCardFocus}
       >
         {listLoading ? (
-          <CatalogueSkeletonCards layout={layout} count={layout === "list" ? 6 : 8} />
+          <CatalogueSkeletonCards layout={layout} compact={compact} count={layout === "list" ? 6 : 8} />
         ) : (
           (loadedQuery === queryKey ? projects : []).map((project) => {
             const isAuthor = me?.id === project.author.id;
@@ -568,6 +638,7 @@ export function WorkshopCatalogue({
                 key={project.id}
                 project={project}
                 layout={layout}
+                compact={compact}
                 subscribed={me && subscriptionRead !== "ready" ? subscriptionRead : subscribedIds.has(project.id)}
                 subscribing={subscribingIds.has(project.id)}
                 installState={installationState(project)}
@@ -591,7 +662,9 @@ export function WorkshopCatalogue({
             );
           })
         )}
-        {loadingMore ? <CatalogueSkeletonCards layout={layout} count={layout === "list" ? 3 : 4} /> : null}
+        {loadingMore ? (
+          <CatalogueSkeletonCards layout={layout} compact={compact} count={layout === "list" ? 3 : 4} />
+        ) : null}
       </div>
 
       {!listLoading && loadedQuery === queryKey && projects.length === 0 ? (
@@ -621,7 +694,6 @@ export function WorkshopCatalogue({
       />
 
       <CatalogueBackToTop toolbarRef={toolbarRef} />
-      <SuccessToast notice={successBlocked ? null : success} onDismiss={dismissSuccess} />
       <ConfirmDialog
         open={hideTarget !== null}
         title="隐藏项目"

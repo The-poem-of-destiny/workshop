@@ -11,9 +11,6 @@ export type InstallDialogWorldbooks = {
   chat?: string | null;
 };
 
-export const INSTALL_DIALOG_CLASS =
-  "flex max-h-[min(88dvh,820px)] w-[min(960px,calc(100vw_-_24px))] max-w-[960px] flex-col overflow-hidden p-0";
-
 export const BATCH_DIALOG_CLASS =
   "flex max-h-[min(88dvh,820px)] w-[min(720px,calc(100vw_-_24px))] max-w-[720px] flex-col overflow-hidden p-0";
 

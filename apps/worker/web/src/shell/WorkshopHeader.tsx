@@ -362,7 +362,7 @@ export function WorkshopHeader({
       ref={headerRef}
       className={clsx(
         "site-header sticky top-0 z-40 isolate grid min-h-[var(--header-height)] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-2 overflow-hidden border-b border-border-strong bg-bg px-5 py-2 lg:px-[max(20px,calc((100vw_-_2320px)_/_2_+_20px))]",
-        "before:pointer-events-none before:absolute before:-top-25.5 before:left-[max(-24px,calc((100vw_-_2320px)_/_2_-_24px))] before:-z-1 before:size-70 before:-rotate-10 before:bg-[linear-gradient(135deg,rgba(232,203,153,0.2)_0%,rgba(168,152,251,0.13)_100%)] before:[mask:url('/brand-icon.svg')_center/contain_no-repeat] before:content-[''] [html[data-watermark-mode='off']_&]:before:hidden",
+        "before:pointer-events-none before:absolute before:-top-25.5 before:left-[max(-24px,calc((100vw_-_2320px)_/_2_-_24px))] before:-z-1 before:size-70 before:-rotate-10 before:bg-[linear-gradient(135deg,rgba(250,226,163,0.2)_0%,rgba(157,182,213,0.13)_100%)] before:[mask:url('/brand-icon.svg')_center/contain_no-repeat] before:content-[''] [html[data-watermark-mode='off']_&]:before:hidden",
         HEADER_TWO_ROW_GRID[layoutTier],
         embedded &&
           !hostToolbar &&
