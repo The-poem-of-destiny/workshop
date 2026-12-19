@@ -35,7 +35,7 @@ PREVIEW_HOST=127.0.0.1 pnpm preview:debug
 ## 4. 提 PR 与质量门禁
 
 1. Fork 仓库并从最新 `main` 切出分支（`fix/*`、`feature/*`、`chore/*`），不要直接向 `main` 提交。
-2. 迭代过程中可用 `pnpm check:static` 快速检查；提 PR 前请跑完完整门禁：
+2. 改动 Web 纯逻辑时先运行 `pnpm test:fast`，用例命名和环境选择见 [Worker 测试说明](apps/worker/README.md#verification)。迭代过程中可用 `pnpm check:static` 快速检查；提 PR 前请跑完完整门禁：
    ```bash
    pnpm check
    ```
