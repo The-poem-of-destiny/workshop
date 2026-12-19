@@ -1,6 +1,6 @@
 import { clsx } from "clsx";
 import { Image as ImageIcon } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { type Dispatch, useEffect, useMemo, useReducer, useState } from "react";
 import { formatUserError, type ProjectSummary } from "../../api";
 import { projectTypeBadgeClass } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -20,6 +20,14 @@ import {
 import type { HostWorldbooks } from "../installed/Installed";
 import { projectCoverStyle } from "./projectCoverStyle";
 import { projectDate } from "./projectDate";
+import {
+  type BatchAction,
+  emptyBatch,
+  type SubscriptionBatch,
+  selectedSubscriptions,
+  subscriptionBatch,
+  subscriptionTarget,
+} from "./subscriptionBatch";
 import type { SubscriptionMutations } from "./subscriptionUpdates";
 import {
   WS_ACTIONS,
@@ -37,45 +45,30 @@ import {
 
 function BatchInstallDialog({
   subscribedItems,
-  selectedIds,
+  form,
+  dispatch,
   selectedCount,
   bookGroups,
   characterName,
-  targetWorldbook,
-  createWorldbook,
-  isTargetAlreadyBound,
-  effectiveBind,
+  target,
   installBlock,
   task,
-  onTargetWorldbookChange,
-  onCreateWorldbookChange,
-  onBindWorldbookChange,
-  onToggleSelection,
-  onSelectAll,
-  onClearSelection,
   onInspect,
   onStart,
 }: {
   subscribedItems: ProjectSummary[];
-  selectedIds: Set<string>;
+  form: SubscriptionBatch;
+  dispatch: Dispatch<BatchAction>;
   selectedCount: number;
   bookGroups: ReturnType<typeof buildWorldbookGroups>;
   characterName: string | null;
-  targetWorldbook: string;
-  createWorldbook: boolean;
-  isTargetAlreadyBound: boolean;
-  effectiveBind: boolean;
+  target: ReturnType<typeof subscriptionTarget>;
   installBlock: string | null;
   task: ReturnType<typeof useBatchTask>;
-  onTargetWorldbookChange: (value: string) => void;
-  onCreateWorldbookChange: (value: boolean) => void;
-  onBindWorldbookChange: (value: boolean) => void;
-  onToggleSelection: (projectId: string) => void;
-  onSelectAll: () => void;
-  onClearSelection: () => void;
   onInspect: () => void;
   onStart: () => void;
 }) {
+  const { selectedIds, targetWorldbook, createWorldbook } = form;
   return (
     <BatchTaskDialog
       task={task}
@@ -94,7 +87,7 @@ function BatchInstallDialog({
           <input
             type="checkbox"
             checked={createWorldbook}
-            onChange={(event) => onCreateWorldbookChange(event.target.checked)}
+            onChange={(event) => dispatch({ type: "create", checked: event.target.checked })}
           />
           新建世界书（名称不能与现有世界书重复）
         </label>
@@ -102,7 +95,7 @@ function BatchInstallDialog({
           <Input
             aria-label="新世界书名称"
             value={targetWorldbook}
-            onChange={(event) => onTargetWorldbookChange(event.target.value)}
+            onChange={(event) => dispatch({ type: "target", name: event.target.value })}
             placeholder="输入新世界书名称"
           />
         ) : (
@@ -110,7 +103,7 @@ function BatchInstallDialog({
             className={INSTALL_SELECT_CLASS}
             aria-label="目标世界书"
             value={targetWorldbook}
-            onChange={(event) => onTargetWorldbookChange(event.target.value)}
+            onChange={(event) => dispatch({ type: "target", name: event.target.value })}
           >
             <option value="">请选择世界书</option>
             {bookGroups.bound.length > 0 ? (
@@ -133,21 +126,19 @@ function BatchInstallDialog({
             ) : null}
           </select>
         )}
-        <label
-          className={clsx(INSTALL_OPTION_CLASS, (!characterName || isTargetAlreadyBound) && "text-dim opacity-78")}
-        >
+        <label className={clsx(INSTALL_OPTION_CLASS, (!characterName || target.alreadyBound) && "text-dim opacity-78")}>
           <input
             type="checkbox"
-            checked={effectiveBind}
-            disabled={!characterName || isTargetAlreadyBound}
-            onChange={(event) => onBindWorldbookChange(event.target.checked)}
+            checked={target.options.bindWorldbook}
+            disabled={!characterName || target.alreadyBound}
+            onChange={(event) => dispatch({ type: "bind", checked: event.target.checked })}
           />
           <span>
             将目标世界书绑定到当前角色卡
             {characterName ? `「${characterName}」` : "（未选择角色卡，不可绑定）"}
           </span>
         </label>
-        {isTargetAlreadyBound ? (
+        {target.alreadyBound ? (
           <p className={INSTALL_BOUND_NOTE_CLASS}>该世界书已绑定到当前角色卡「{characterName}」，无需重复绑定。</p>
         ) : null}
       </fieldset>
@@ -157,10 +148,15 @@ function BatchInstallDialog({
           选择项目（已选 {selectedCount} / {subscribedItems.length}）
         </strong>
         <div className="flex gap-1.5">
-          <Button type="button" size="sm" variant="secondary" onClick={onSelectAll}>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={() => dispatch({ type: "selectAll", subscribed: subscribedItems })}
+          >
             全选（{subscribedItems.length}）
           </Button>
-          <Button type="button" size="sm" variant="ghost" onClick={onClearSelection}>
+          <Button type="button" size="sm" variant="ghost" onClick={() => dispatch({ type: "clear" })}>
             清空
           </Button>
         </div>
@@ -172,7 +168,7 @@ function BatchInstallDialog({
               <input
                 type="checkbox"
                 checked={selectedIds.has(project.id)}
-                onChange={() => onToggleSelection(project.id)}
+                onChange={() => dispatch({ type: "toggle", id: project.id })}
               />
               <span className="font-medium text-ink [overflow-wrap:anywhere]">{project.title}</span>
             </label>
@@ -235,10 +231,7 @@ export function Subscriptions({
   const { pendingWrites, writeSubscription } = subscriptionMutations;
 
   const batch = useBatchTask();
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
-  const [targetWorldbook, setTargetWorldbook] = useState("");
-  const [createWorldbook, setCreateWorldbook] = useState(false);
-  const [bindWorldbook, setBindWorldbook] = useState(false);
+  const [form, dispatch] = useReducer(subscriptionBatch, emptyBatch);
   useEffect(() => {
     let active = true;
     setError(null);
@@ -285,47 +278,27 @@ export function Subscriptions({
   }, [subscribedItems, search]);
 
   const bookGroups = useMemo(() => buildWorldbookGroups(worldbooks), [worldbooks]);
-  const trimmedTarget = targetWorldbook.trim();
-  const isTargetAlreadyBound =
-    !createWorldbook &&
-    Boolean(trimmedTarget) &&
-    Boolean(characterName) &&
-    (trimmedTarget === bookGroups.primary || bookGroups.additional.has(trimmedTarget));
-  const effectiveBind = Boolean(characterName) && !isTargetAlreadyBound && bindWorldbook;
+  const target = subscriptionTarget(form, bookGroups, characterName);
   const selectedProjects = useMemo(
-    () => subscribedItems.filter((project) => selectedIds.has(project.id)),
-    [subscribedItems, selectedIds],
+    () => selectedSubscriptions(subscribedItems, form.selectedIds),
+    [subscribedItems, form.selectedIds],
   );
 
   function openBatchInstallDialog(): void {
-    setSelectedIds(new Set(visibleItems.map((project) => project.id)));
-    setTargetWorldbook(bookGroups.primary ?? bookGroups.available[0] ?? "");
-    setCreateWorldbook(false);
-    setBindWorldbook(false);
+    dispatch({ type: "open", visible: visibleItems, books: bookGroups });
     batch.show();
-  }
-
-  function toggleBatchSelection(projectId: string): void {
-    setSelectedIds((previous) => {
-      const next = new Set(previous);
-      if (next.has(projectId)) next.delete(projectId);
-      else next.add(projectId);
-      return next;
-    });
   }
 
   function startBatchInstall(): void {
     if (!onBatchInstall || batch.running || selectedProjects.length === 0) return;
-    if (bindWorldbook && !characterName) {
+    if (target.missingCharacter) {
       batch.setError("未选择角色卡，无法绑定。请取消后重新选择安装目标。");
       return;
     }
     void batch.start(selectedProjects.length, selectedProjects[0]?.title ?? "", (options) =>
       onBatchInstall(selectedProjects, {
         ...options,
-        targetWorldbook: trimmedTarget,
-        createWorldbook,
-        bindWorldbook: effectiveBind,
+        ...target.options,
       }),
     );
   }
@@ -508,22 +481,14 @@ export function Subscriptions({
       {batch.open ? (
         <BatchInstallDialog
           subscribedItems={subscribedItems}
-          selectedIds={selectedIds}
+          form={form}
+          dispatch={dispatch}
           selectedCount={selectedProjects.length}
           bookGroups={bookGroups}
           characterName={characterName}
-          targetWorldbook={targetWorldbook}
-          createWorldbook={createWorldbook}
-          isTargetAlreadyBound={isTargetAlreadyBound}
-          effectiveBind={effectiveBind}
+          target={target}
           installBlock={installBlock}
           task={batch}
-          onTargetWorldbookChange={setTargetWorldbook}
-          onCreateWorldbookChange={setCreateWorldbook}
-          onBindWorldbookChange={setBindWorldbook}
-          onToggleSelection={toggleBatchSelection}
-          onSelectAll={() => setSelectedIds(new Set(subscribedItems.map((project) => project.id)))}
-          onClearSelection={() => setSelectedIds(new Set())}
           onStart={startBatchInstall}
           onInspect={onInspect}
         />

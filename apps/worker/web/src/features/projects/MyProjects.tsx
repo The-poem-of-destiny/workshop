@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { type AuthorProject, api, formatUserError, type ProjectSummary } from "../../api";
 import { AuthorProjectRow, PROGRESS_LABELS, ProjectBadges, usePrivateCoverUrls } from "./AuthorProjectRow";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
-import type { EditorTabId } from "./authoring/EditorWorkspaceChrome";
+import type { EditorTabId } from "./authoring/editorState";
 import type { useCoverWrites } from "./authoring/useCoverWrites";
 import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import { CollectionsManager } from "./CollectionsManager";

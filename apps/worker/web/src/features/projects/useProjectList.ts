@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { type AuthorCollection, type AuthorProject, api, formatUserError, getSessionGeneration } from "../../api";
 import { type EditorRefresh, needsDraftRead, noteWrite, readDraft } from "./authoring/draftWrite";
-import type { EditorTabId } from "./authoring/EditorWorkspaceChrome";
+import type { EditorTabId } from "./authoring/editorState";
 import { useArchiveReload } from "./authoring/useArchiveReload";
 import { type CoverWrite, coverListItem, type useCoverWrites } from "./authoring/useCoverWrites";
 import { projectState, publicPublicationSignature } from "./projectList";
