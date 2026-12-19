@@ -47,6 +47,6 @@ Application scripts are in [`package.json`](package.json). Deployment and backup
 
 Run these commands from the repository root.
 
-- `pnpm test:fast` aliases `pnpm test:web`. [Node Vitest](vitest.web.config.ts) runs only `apps/worker/test/web-*.spec.ts`. Use it for deterministic transitions without React rendering, a browser or Worker bindings. See [state examples](test/web-state.spec.ts).
-- `pnpm worker:test` runs that suite followed by [Cloudflare Vitest](vitest.config.ts) for `apps/worker/test/**/*.test.ts`, including existing `web-*.test.ts` files. CI runs both through `pnpm check`. To isolate a Worker file, use `pnpm --filter @workshop/worker exec vitest run --config vitest.config.ts test/web-batch-update.test.ts`.
+- `pnpm test:fast` and `pnpm test:web` run [Node Vitest](vitest.web.config.ts) on `apps/worker/test/web-*.spec.ts`. Use this layer for Web rules such as [session handling](test/web-session.spec.ts), selection and batch updates that can run without a browser or Worker bindings. To run one file, use `pnpm test:fast test/web-batch-update.spec.ts`.
+- `pnpm worker:test` runs the Node suite and then [Cloudflare Vitest](vitest.config.ts) on `apps/worker/test/**/*.test.ts`. Keep tests that need D1, bindings or Worker runtime behavior here. Run one file with `pnpm --filter @workshop/worker exec vitest run --config vitest.config.ts test/auth-oauth.test.ts`. CI runs both suites through `pnpm check`.
 - For UI and HTTP integration, run `pnpm build` then `pnpm e2e:local`. The [authoring journey](../../tools/e2e/browser-authoring.mjs) checks that retrying a failed list refresh after a successful collection write never repeats the write.

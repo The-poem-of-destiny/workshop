@@ -3,7 +3,7 @@ import { useCallback, useState } from "react";
 const SITE_CHANGELOG_STORAGE_KEY = "workshop:site-changelog:seen";
 
 /**
- * 与 `./siteChangelog.ts` 首条记录保持同步（由 `apps/worker/test/web-site-changelog.test.ts` 校验）。
+ * 与 `./siteChangelog.ts` 首条记录保持同步（由 `apps/worker/test/web-site-changelog.spec.ts` 校验）。
  * 单独存放以避免入口主包因未读红点逻辑打包全部历史更新日志正文。
  */
 export const LATEST_SITE_CHANGELOG_ID = "v1.0.0-rc.20";
