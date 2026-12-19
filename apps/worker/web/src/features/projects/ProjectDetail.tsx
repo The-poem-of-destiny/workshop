@@ -345,7 +345,6 @@ export function ProjectDetail({
   opener: RefObject<HTMLElement | null>;
 }) {
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
-  const [selectedMedia, setSelectedMedia] = useState(0);
   const [railCollapsed, setRailCollapsed] = useState(false);
 
   useEffect(() => {
@@ -450,12 +449,7 @@ export function ProjectDetail({
               railCollapsed ? "grid-cols-1" : "grid-cols-[minmax(0,1.85fr)_minmax(300px,360px)] grid-rows-[auto_1fr]",
             )}
           >
-            <ProjectMedia
-              project={project}
-              gallery={detail.gallery}
-              selectedMedia={selectedMedia}
-              setSelectedMedia={setSelectedMedia}
-            />
+            <ProjectMedia key={project.id} project={project} gallery={detail.gallery} />
             <aside
               id="detail-summary-rail"
               className={clsx(

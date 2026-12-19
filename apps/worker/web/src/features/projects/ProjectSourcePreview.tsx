@@ -3,7 +3,7 @@ import { estimateWorldbookEntryTokens, type ProjectType } from "@workshop/domain
 import { clsx } from "clsx";
 import { ArrowLeft, Layers, Maximize2, RefreshCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, formatUserError, type ProjectSummary } from "../../api";
+import type { ProjectSummary } from "../../api";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import {
   DETAIL_SECTION_BADGE_CLASS,
@@ -18,13 +18,13 @@ import {
   PreviewReadingPane,
   WorldbookEntryList,
 } from "./ProjectSourcePreviewParts";
+import { useProjectPreview } from "./useProjectPreview";
 import {
   buildWorldbookGroups,
   defaultPreviewKind,
   formatPreviewEntryName,
   PREVIEW_KIND_META,
   PREVIEW_KINDS,
-  type PreviewData,
   type PreviewKind,
   VERSION_DRIFT_ERROR,
 } from "./worldbookPreview";
@@ -74,62 +74,23 @@ export function ProjectSourcePreview({
   const [modalOpen, setModalOpen] = useState(false);
   const previewOpener = useRef<HTMLButtonElement | null>(null);
   const [previewKind, setPreviewKind] = useState<PreviewKind>(() => defaultPreviewKind(project.entries));
-  const [previewData, setPreviewData] = useState<PreviewData | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  const [previewError, setPreviewError] = useState<string | null>(null);
-  const [previewReload, setPreviewReload] = useState(0);
+  const { previewData, previewLoading, previewError, retry } = useProjectPreview(
+    project,
+    previewKind,
+    loggedIn,
+    modalOpen,
+  );
   const [previewSearch, setPreviewSearch] = useState("");
   const [previewEntryKey, setPreviewEntryKey] = useState<string | null>(null);
   const [mobileReading, setMobileReading] = useState(false);
   const [behaviorOpen, setBehaviorOpen] = useState(false);
-  const previews = useRef<Record<string, Promise<PreviewData>>>({});
-  const previewRequest = useRef<{ generation: number } | null>(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each tab, session or dialog transition starts a fresh reading position.
   useEffect(() => {
-    let active = true;
-    const request = { generation: previewReload };
-    previewRequest.current = request;
-    setPreviewData(null);
-    setPreviewError(null);
-    setPreviewLoading(false);
     setPreviewSearch("");
     setPreviewEntryKey(null);
     setMobileReading(false);
-    if (!loggedIn) previews.current = {};
-    if (!loggedIn || !modalOpen) {
-      setPreviewLoading(false);
-      return;
-    }
-    setPreviewLoading(true);
-    const key = JSON.stringify([project.id, project.publishedVersionId, previewKind]);
-    let pending = previews.current[key];
-    if (!pending) {
-      pending = api.projectPreview(project.id, previewKind).then((value) => {
-        if (project.publishedVersionId && value.versionId !== project.publishedVersionId) {
-          throw new Error(VERSION_DRIFT_ERROR);
-        }
-        return value;
-      });
-      previews.current[key] = pending;
-      void pending.catch(() => {
-        if (previews.current[key] === pending) delete previews.current[key];
-      });
-    }
-    pending
-      .then((value) => {
-        if (!active || previewRequest.current !== request) return;
-        setPreviewData(value);
-        setPreviewLoading(false);
-      })
-      .catch((reason) => {
-        if (!active || previewRequest.current !== request) return;
-        setPreviewLoading(false);
-        setPreviewError(formatUserError(reason));
-      });
-    return () => {
-      active = false;
-    };
-  }, [previewKind, previewReload, project.id, project.publishedVersionId, loggedIn, modalOpen]);
+  }, [previewKind, loggedIn, modalOpen]);
 
   const totalEntries = project.entries.worldbook + project.entries.regex + project.entries.start;
   const formattedVersion = versionLabel ? `v${versionLabel.replace(/^v/i, "")}` : null;
@@ -346,11 +307,7 @@ export function ProjectSourcePreview({
                       关闭预览
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      className={DETAIL_SUBTLE_BTN_CLASS}
-                      onClick={() => setPreviewReload((value) => value + 1)}
-                    >
+                    <button type="button" className={DETAIL_SUBTLE_BTN_CLASS} onClick={retry}>
                       <RefreshCcw aria-hidden="true" />
                       重试
                     </button>
