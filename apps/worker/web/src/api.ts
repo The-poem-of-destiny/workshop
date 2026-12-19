@@ -29,6 +29,11 @@ import type {
   MeResponse,
   MeStateResponse,
   MyRecommendationsResponse,
+  NotificationItem,
+  NotificationsListResponse,
+  NotificationsReadRequest,
+  NotificationsReadResponse,
+  NotificationsUnreadResponse,
   PatchCollection,
   PolicyAcceptanceInput,
   PolicyAcceptanceResponse,
@@ -89,6 +94,7 @@ export type {
   JsonValue,
   MeResponse,
   MyRecommendationsResponse,
+  NotificationItem,
   PolicyAcceptanceInput,
   PolicyAcceptanceResponse,
   ProjectBatchResponse,
@@ -162,6 +168,17 @@ async function readPublicSnapshot<T>(
 export const api = {
   hasSession: hasSessionToken,
   me: (signal?: AbortSignal) => requestJson<MeResponse>("/api/v1/me", { signal }),
+  notifications: (params: { limit?: number; cursor?: string | null; unreadOnly?: boolean } = {}) => {
+    const query = new URLSearchParams();
+    if (params.limit !== undefined) query.set("limit", String(params.limit));
+    if (params.cursor) query.set("cursor", params.cursor);
+    if (params.unreadOnly) query.set("unreadOnly", "1");
+    const qs = query.toString();
+    return requestJson<NotificationsListResponse>(`/api/v1/me/notifications${qs ? `?${qs}` : ""}`);
+  },
+  unreadNotifications: () => requestJson<NotificationsUnreadResponse>("/api/v1/me/notifications/unread"),
+  markNotificationsRead: (body: NotificationsReadRequest) =>
+    jsonRequest<NotificationsReadResponse>("/api/v1/me/notifications/read", "POST", body),
   acceptPolicy: (body: PolicyAcceptanceInput) =>
     jsonRequest<PolicyAcceptanceResponse>("/api/v1/me/policy-acceptance", "POST", body),
   myCollections: () => requestJson<AuthorCollectionListResponse>("/api/v1/me/collections"),

@@ -11,6 +11,7 @@ import {
   recordContentReviewRun,
   requeueContentReview,
 } from "../storage/content-reviews";
+import { pruneExpiredNotifications } from "../storage/notifications";
 import { refreshProjectPeriodMetrics } from "../storage/projects";
 import { observeCleanupCandidates, runRecommendationSchedule } from "../storage/recommendation-batches";
 import { FIXED_TRAFFIC_PROFILE } from "../traffic-profile";
@@ -378,6 +379,10 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
 
   async cleanupScheduledData(scheduledTime: number) {
     return observeCleanupCandidates(this.guardedEnv.DB, scheduledTime);
+  }
+
+  async pruneExpiredNotifications(scheduledTime: number) {
+    return pruneExpiredNotifications(this.guardedEnv.DB, scheduledTime);
   }
 
   async findDueSubmissions(scheduledTime: number): Promise<string[]> {

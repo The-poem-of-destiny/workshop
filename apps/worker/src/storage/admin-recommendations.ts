@@ -1,4 +1,5 @@
 import type { MyRecommendationsResponse, Role } from "@workshop/contracts";
+import { projectRecommendedNotificationStatement } from "./notifications.js";
 
 const DAY_MS = 86_400_000;
 export const REVIEWER_EDITORIAL_RECOMMENDATION_LIMIT = 5;
@@ -12,7 +13,7 @@ export async function updateAdminRecommendation(
 ) {
   const isEditorial = actorRole === "reviewer" || actorRole === "owner";
   const requireSubscription = !isEditorial;
-  if (isEditorial && (!update.comment || update.comment.trim().length === 0)) {
+  if (!update.comment || update.comment.trim().length === 0) {
     return { kind: "comment_required" as const };
   }
   const nowMs = Date.now();
@@ -20,6 +21,7 @@ export async function updateAdminRecommendation(
   const durationDays = update.durationDays ?? 30;
   const expiresAt = isEditorial ? new Date(nowMs + durationDays * DAY_MS).toISOString() : null;
   const id = crypto.randomUUID();
+  const auditId = crypto.randomUUID();
   const qualificationParts = ["p.author_id <> u.id"];
   const qualificationBindings: unknown[] = [];
   if (requireSubscription) {
@@ -60,7 +62,7 @@ export async function updateAdminRecommendation(
       FROM projects p JOIN users u ON u.id=?
       WHERE p.id=? AND p.published_version_id=? AND p.visibility='public' AND p.deleted_at IS NULL AND p.archived_at IS NULL${qualification}`)
       .bind(
-        crypto.randomUUID(),
+        auditId,
         update.projectVersionId,
         update.projectVersionId,
         update.comment ?? null,
@@ -120,6 +122,7 @@ export async function updateAdminRecommendation(
         FROM projects p LEFT JOIN recommendations r ON r.curator_id=? AND r.project_version_id=p.published_version_id
         WHERE p.id=? AND p.published_version_id=? AND p.visibility='public' AND p.deleted_at IS NULL AND p.archived_at IS NULL`)
       .bind(actorId, actorId, actorId, actorId, now, actorId, projectId, update.projectVersionId),
+    projectRecommendedNotificationStatement(db, auditId, projectId, actorId, update.projectVersionId, now),
   ]);
   const row = results[2]!.results[0] as
     | {

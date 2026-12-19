@@ -12,10 +12,11 @@ function useProjectCoverRows(
   coverWrites: ReturnType<typeof useCoverWrites>,
   initialSelectedId: string | null,
   initialSelectedTab: EditorTabId,
+  initialSelectedNonce: number | undefined,
   onError: (message: string) => void,
   onRead: (draft: AuthorProject) => void,
 ) {
-  const [selection, select] = useState<{ id: string; tab: EditorTabId } | null>(null);
+  const [selection, select] = useState<{ id: string; tab: EditorTabId; nonce: number } | null>(null);
   const selectedId = selection?.id ?? null;
   const clearSelection = useCallback((keep?: (id: string) => boolean) => {
     select((current) => (current && keep?.(current.id) ? current : null));
@@ -24,6 +25,8 @@ function useProjectCoverRows(
 
   const initialSelection = useRef(initialSelectedId);
   const initialSelectionTab = useRef(initialSelectedTab);
+  const lastInitialNonce = useRef<number | undefined>(undefined);
+  const selectionNonceRef = useRef(0);
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
   const dirtyRef = useRef(dirty);
@@ -47,7 +50,11 @@ function useProjectCoverRows(
     [listed, writes, session],
   );
   useEffect(() => {
-    if (initialSelectedId) {
+    if (
+      initialSelectedId &&
+      (initialSelectedNonce === undefined || initialSelectedNonce !== lastInitialNonce.current)
+    ) {
+      lastInitialNonce.current = initialSelectedNonce;
       initialSelection.current = initialSelectedId;
       initialSelectionTab.current = initialSelectedTab;
     }
@@ -63,8 +70,9 @@ function useProjectCoverRows(
       setDirty(false);
     }
     openingRequest.current += 1;
-    select({ id: item.project.id, tab: initialSelectionTab.current });
-  }, [initialSelectedId, initialSelectedTab, items, session, writes]);
+    selectionNonceRef.current += 1;
+    select({ id: item.project.id, tab: initialSelectionTab.current, nonce: selectionNonceRef.current });
+  }, [initialSelectedId, initialSelectedTab, initialSelectedNonce, items, session, writes]);
   function controls(item: AuthorProject) {
     const id = item.project.id;
     const candidate = writes.get(id);
@@ -89,7 +97,8 @@ function useProjectCoverRows(
           void coverWrites.reconcile(id, write).then((snapshot) => {
             if (openingRequest.current !== request || session !== getSessionGeneration()) return;
             if (snapshot) {
-              select({ id, tab: "profile" });
+              selectionNonceRef.current += 1;
+              select({ id, tab: "profile", nonce: selectionNonceRef.current });
             } else onError("无法读取已保存的封面状态，请重试。");
           });
         } else if (verify) {
@@ -101,14 +110,16 @@ function useProjectCoverRows(
                 return;
               }
               onRead(snapshot);
-              select({ id, tab: "profile" });
+              selectionNonceRef.current += 1;
+              select({ id, tab: "profile", nonce: selectionNonceRef.current });
             })
             .catch(() => {
               if (openingRequest.current === request && session === getSessionGeneration())
                 onError("读取草稿失败，请稍后重试。");
             });
         } else {
-          select({ id, tab: "profile" });
+          selectionNonceRef.current += 1;
+          select({ id, tab: "profile", nonce: selectionNonceRef.current });
         }
       },
     };
@@ -122,6 +133,7 @@ function useProjectCoverRows(
     dirty,
     setDirty,
     initialTab: selection?.tab ?? "profile",
+    initialTabNonce: selection?.nonce ?? 0,
     checkCover: selectedWrite?.session === session && selectedWrite.state === "unverified",
   };
 }
@@ -187,9 +199,9 @@ function usePendingSubmissionPoll(
   loading: boolean,
   refreshGeneration: React.RefObject<number>,
   setItems: React.Dispatch<React.SetStateAction<AuthorProject[]>>,
-  onProjectsLoaded: ((items: readonly AuthorProject[]) => void) | undefined,
+  onPendingSubmissionResolved: (() => void) | undefined,
 ) {
-  const notifyProjectsLoaded = useEffectEvent((next: readonly AuthorProject[]) => onProjectsLoaded?.(next));
+  const notifyResolved = useEffectEvent(() => onPendingSubmissionResolved?.());
   useEffect(() => {
     // A foreground refresh owns the list until it settles. Resume even if it
     // returns the same pending submission, rejecting older responses.
@@ -205,7 +217,11 @@ function usePendingSubmissionPoll(
         if (cancelled || session !== getSessionGeneration()) return;
         if (generation === refreshGeneration.current) {
           setItems(result.items);
-          notifyProjectsLoaded(result.items);
+          const resolved = result.items.some((item) => {
+            const sub = item.latestSubmission;
+            return sub !== null && sub.id === pendingId && (sub.status === "approved" || sub.status === "rejected");
+          });
+          if (resolved) notifyResolved();
         }
       } catch {
         // Background refresh is best effort; manual refresh still reports errors.
@@ -253,10 +269,11 @@ export function useProjectList({
   coverWrites,
   initialSelectedId,
   initialSelectedTab = "profile",
+  initialSelectedNonce,
   onError,
   onNotice,
   onPublication,
-  onProjectsLoaded,
+  onPendingSubmissionResolved,
   onInitialSelectionConsumed,
 }: {
   coverWrites: ReturnType<typeof useCoverWrites>;
@@ -264,9 +281,10 @@ export function useProjectList({
   onNotice: (message: string) => void;
   initialSelectedId?: string | null;
   initialSelectedTab?: EditorTabId;
+  initialSelectedNonce?: number;
   onPublication: () => void;
   onInitialSelectionConsumed?: () => void;
-  onProjectsLoaded?: (items: readonly AuthorProject[]) => void;
+  onPendingSubmissionResolved?: () => void;
 }) {
   const [listedItems, setItems] = useState<AuthorProject[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -281,12 +299,14 @@ export function useProjectList({
     dirty,
     setDirty,
     initialTab,
+    initialTabNonce,
     checkCover,
   } = useProjectCoverRows(
     survivingItems,
     coverWrites,
     initialSelectedId ?? null,
     initialSelectedTab,
+    initialSelectedNonce,
     onError,
     (draft) => {
       void refresh({ confirmed: draft });
@@ -301,10 +321,6 @@ export function useProjectList({
   useEffect(() => {
     reportError.current = onError;
   }, [onError]);
-  const reportProjectsLoaded = useRef(onProjectsLoaded);
-  useEffect(() => {
-    reportProjectsLoaded.current = onProjectsLoaded;
-  }, [onProjectsLoaded]);
 
   const refresh = useCallback(
     async (scope?: RefreshScope): Promise<void> => {
@@ -340,7 +356,6 @@ export function useProjectList({
         const nextItems = refreshedProjects(projectResult.items, deleted?.deleted);
         setItems(nextItems);
         setHasLoaded(true);
-        reportProjectsLoaded.current?.(nextItems);
         setStaleVisibility(new Set());
         if (collectionResult) {
           setCollections(collectionResult.items);
@@ -390,6 +405,7 @@ export function useProjectList({
   }
 
   const consumeInitialSelection = useEffectEvent(() => onInitialSelectionConsumed?.());
+  const consumedSelectionNonce = useRef<number | undefined>(undefined);
   useEffect(() => {
     void refresh();
     return () => {
@@ -397,15 +413,21 @@ export function useProjectList({
     };
   }, [refresh]);
   useEffect(() => {
-    if (initialSelectedId) consumeInitialSelection();
-  }, [initialSelectedId]);
+    if (
+      initialSelectedId &&
+      (initialSelectedNonce === undefined || initialSelectedNonce !== consumedSelectionNonce.current)
+    ) {
+      consumedSelectionNonce.current = initialSelectedNonce;
+      consumeInitialSelection();
+    }
+  }, [initialSelectedId, initialSelectedNonce]);
 
   const selected = items.find((item) => item.project.id === selectedId) ?? null;
 
   const returned = !selectedId && items.find((item) => item.project.id === returnedId);
   const pendingId =
     returned && projectState(returned).progress.includes("review") ? returned.latestSubmission?.id : null;
-  usePendingSubmissionPoll(pendingId, loading, refreshGeneration, setItems, onProjectsLoaded);
+  usePendingSubmissionPoll(pendingId, loading, refreshGeneration, setItems, onPendingSubmissionResolved);
 
   function recordWithdrawal(
     entry: AuthorProject,
@@ -438,6 +460,7 @@ export function useProjectList({
     selected,
     selectedId,
     initialTab,
+    initialTabNonce,
     checkCover,
     coverControls,
     dirty,

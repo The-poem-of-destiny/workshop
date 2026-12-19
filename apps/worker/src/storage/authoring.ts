@@ -22,6 +22,7 @@ import {
 } from "./authoring-model.js";
 import { listAuthorCollectionIdsByProjects } from "./collections.js";
 import { sha256Hex } from "./identity.js";
+import { projectAdminActionNotificationStatement } from "./notifications.js";
 
 interface SummaryRow {
   id: string;
@@ -459,6 +460,13 @@ export async function softDeleteProject(
         AND EXISTS (SELECT 1 FROM audit_events WHERE id = ?)
     `)
       .bind(now, projectId, auditId),
+    projectAdminActionNotificationStatement(db, {
+      auditId,
+      projectId,
+      actorId: session.userId,
+      action: "deleted",
+      now,
+    }),
   ]);
   return (results[0]?.meta.changes ?? 0) > 0;
 }
@@ -518,6 +526,18 @@ export async function updateVisibility(
         .bind(now, projectId, auditId),
     );
   }
+  if (current.visibility !== input.visibility) {
+    statements.push(
+      projectAdminActionNotificationStatement(db, {
+        auditId,
+        projectId,
+        actorId: session.userId,
+        action: "visibility_changed",
+        visibility: input.visibility,
+        now,
+      }),
+    );
+  }
   const results = await db.batch(statements);
   if ((results[0]?.meta.changes ?? 0) === 0) return null;
   return nextVersion;
@@ -549,10 +569,11 @@ export async function updateArchive(
   const now = new Date().toISOString();
   const nextArchivedAt = input.archived ? now : null;
   const nextVersion = expectedVersion + 1;
+  const auditId = crypto.randomUUID();
   const guardSql = input.archived
     ? "AND published_version_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM submissions WHERE project_id = projects.id AND status IN ('pending', 'checking'))"
     : "";
-  const results = await db.batch([
+  const archiveStatements: D1PreparedStatement[] = [
     db
       .prepare(`UPDATE projects SET archived_at = ?, row_version = row_version + 1, updated_at = ?
       WHERE id = ? AND deleted_at IS NULL AND (author_id = ? OR ? IN ('owner', 'reviewer')) AND row_version = ? ${guardSql}`)
@@ -564,13 +585,25 @@ export async function updateArchive(
         WHERE changes() = 1
       `)
       .bind(
-        crypto.randomUUID(),
+        auditId,
         projectId,
         session.userId,
         serializeAuditDetail("project.patch", { fields: ["archivedAt"], rowVersion: nextVersion }),
         now,
       ),
-  ]);
+  ];
+  if (Boolean(current.archived_at) !== input.archived) {
+    archiveStatements.push(
+      projectAdminActionNotificationStatement(db, {
+        auditId,
+        projectId,
+        actorId: session.userId,
+        action: input.archived ? "archived" : "unarchived",
+        now,
+      }),
+    );
+  }
+  const results = await db.batch(archiveStatements);
   if ((results[0]?.meta.changes ?? 0) === 0) return { kind: "conflict" };
   return { kind: "ok", rowVersion: nextVersion, archivedAt: nextArchivedAt };
 }

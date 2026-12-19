@@ -30,7 +30,9 @@ import { gzipSync } from "node:zlib";
 // Migrating legacy hand-written CSS sheets into Tailwind v4 utilities (#271) cut CSS to ~66.8 KiB gzip
 // while moving class-name strings into JS (~470.1 KiB JS); shift 26 KiB of ceiling from CSS to JS
 // with the 544 KiB total ceiling unchanged.
-const budgets = { JavaScript: 474 * 1024, CSS: 70 * 1024 };
+// Per-user Inbox dialog, state hook, and header menu badge brought JS to ~474.2 KiB gzip with CSS
+// still at ~66.8 KiB; shift 2 KiB of ceiling from CSS to JS while keeping the 544 KiB total unchanged.
+const budgets = { JavaScript: 476 * 1024, CSS: 68 * 1024 };
 const totalBudget = 544 * 1024;
 const defaultDirectory = fileURLToPath(new URL("../apps/worker/web/dist/", import.meta.url));
 

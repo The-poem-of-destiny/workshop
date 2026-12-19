@@ -4,6 +4,7 @@ import {
   BookOpen,
   ChevronDown,
   CircleHelp,
+  Inbox,
   Link2,
   Link2Off,
   LogOut,
@@ -19,6 +20,7 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import type { useCatalogue } from "../features/catalogue/useCatalogue";
 import type { useHostConnection } from "../features/installed/useHostConnection";
+import { formatUnreadBadge } from "../features/notifications/notificationModel";
 import type { useWorkshopNavigation, WorkshopView } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
 
@@ -116,6 +118,8 @@ function HeaderDesktopNav({
 function HeaderAccountControls({
   accountId,
   me,
+  unreadNotificationsCount,
+  onOpenInbox,
   pendingPolicyUser,
   avatarFailed,
   setAvatarFailed,
@@ -127,6 +131,8 @@ function HeaderAccountControls({
 }: {
   accountId: string;
   me: ReturnType<typeof useWorkshopSession>["me"];
+  unreadNotificationsCount: number;
+  onOpenInbox: () => void;
   pendingPolicyUser: ReturnType<typeof useWorkshopSession>["pendingPolicyUser"];
   avatarFailed: boolean;
   setAvatarFailed: (failed: boolean) => void;
@@ -138,6 +144,7 @@ function HeaderAccountControls({
 }) {
   if (me) {
     const displayName = me.globalName || me.username;
+    const unreadBadge = formatUnreadBadge(unreadNotificationsCount);
     return (
       <fieldset
         aria-label="账号"
@@ -150,30 +157,41 @@ function HeaderAccountControls({
       >
         <button
           type="button"
+          data-account-trigger="true"
           className={clsx(
             "inline-flex min-h-[var(--header-control-height)] min-w-0 items-center gap-2 rounded-3xl border border-border bg-surface p-1 text-sm text-ink hover:border-accent has-[+:popover-open]:border-accent max-[820px]:gap-0.75 max-sm:gap-1.25",
             embedded && "max-sm:gap-1",
           )}
-          aria-label={`账号菜单：${displayName}`}
+          aria-label={
+            unreadBadge ? `账号菜单：${displayName}（有 ${unreadBadge} 条未读消息）` : `账号菜单：${displayName}`
+          }
           popoverTarget={accountId}
         >
-          {me.avatarUrl && !avatarFailed ? (
-            <img
-              className={clsx("size-7.5 flex-none rounded-full object-cover", embedded && "max-sm:size-6.5")}
-              src={me.avatarUrl}
-              alt=""
-              onError={() => setAvatarFailed(true)}
-            />
-          ) : (
-            <span
-              className={clsx(
-                "inline-grid size-7.5 flex-none place-items-center rounded-full bg-surface-raised text-accent-strong",
-                embedded && "max-sm:size-6.5",
-              )}
-            >
-              {Array.from(displayName)[0]}
-            </span>
-          )}
+          <span className="relative inline-flex flex-none">
+            {me.avatarUrl && !avatarFailed ? (
+              <img
+                className={clsx("size-7.5 flex-none rounded-full object-cover", embedded && "max-sm:size-6.5")}
+                src={me.avatarUrl}
+                alt=""
+                onError={() => setAvatarFailed(true)}
+              />
+            ) : (
+              <span
+                className={clsx(
+                  "inline-grid size-7.5 flex-none place-items-center rounded-full bg-surface-raised text-accent-strong",
+                  embedded && "max-sm:size-6.5",
+                )}
+              >
+                {Array.from(displayName)[0]}
+              </span>
+            )}
+            {unreadBadge ? (
+              <span
+                className="pointer-events-none absolute -top-0.5 -right-0.5 size-2 rounded-full bg-accent ring-2 ring-surface"
+                aria-hidden="true"
+              />
+            ) : null}
+          </span>
           <span className="max-w-35 truncate max-[820px]:hidden">{displayName}</span>
           <ChevronDown aria-hidden="true" size={14} />
         </button>
@@ -183,6 +201,22 @@ function HeaderAccountControls({
           className="account-popover fixed top-15.5 right-[max(12px,calc((100vw_-_2320px)_/_2_+_20px))] bottom-auto left-auto m-0 max-h-[calc(100dvh_-_70px)] w-[min(224px,90vw)] rounded-xl border border-border-strong bg-surface-raised p-1.5 text-ink shadow-[0_12px_32px_#0006] max-[820px]:top-13.5"
         >
           <strong className="block border-b border-border px-3 py-2 [overflow-wrap:anywhere]">{displayName}</strong>
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-11 w-full justify-start"
+            popoverTarget={accountId}
+            popoverTargetAction="hide"
+            onClick={onOpenInbox}
+          >
+            <Inbox aria-hidden="true" />
+            <span>收件箱</span>
+            {unreadBadge ? (
+              <span className="ml-auto rounded-full border border-accent/45 bg-accent/18 px-1.75 py-0.5 text-xs leading-none font-medium text-accent-strong">
+                {unreadBadge}
+              </span>
+            ) : null}
+          </Button>
           <Button
             type="button"
             variant="ghost"
@@ -251,6 +285,8 @@ export function WorkshopHeader({
   embedded,
   hostToolbar = false,
   me,
+  unreadNotificationsCount,
+  onOpenInbox,
   pendingPolicyUser,
   onOpenPolicy,
   onOpenHelpDialog,
@@ -285,6 +321,8 @@ export function WorkshopHeader({
   embedded: boolean;
   hostToolbar?: boolean;
   me: ReturnType<typeof useWorkshopSession>["me"];
+  unreadNotificationsCount: number;
+  onOpenInbox: () => void;
   pendingPolicyUser: ReturnType<typeof useWorkshopSession>["pendingPolicyUser"];
   onOpenPolicy: () => void;
   onOpenHelpDialog: (dialog: "faq" | "migration") => void;
@@ -560,6 +598,8 @@ export function WorkshopHeader({
         <HeaderAccountControls
           accountId={accountId}
           me={me}
+          unreadNotificationsCount={unreadNotificationsCount}
+          onOpenInbox={onOpenInbox}
           pendingPolicyUser={pendingPolicyUser}
           avatarFailed={avatarFailed}
           setAvatarFailed={setAvatarFailed}

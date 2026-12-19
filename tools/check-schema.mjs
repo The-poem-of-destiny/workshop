@@ -37,6 +37,7 @@ const expectedTables = [
   "project_search_tags",
   "automated_reviews",
   "project_change_signals",
+  "user_notifications",
 ];
 
 const tables = new Set(
@@ -293,6 +294,53 @@ rejects(
 );
 db.prepare("DELETE FROM project_versions WHERE id='r2'").run();
 db.prepare("DELETE FROM projects WHERE id='p2'").run();
+
+// Verify user_notifications constraints and unshown discovery cancellation trigger.
+rejects(
+  "INSERT INTO user_notifications (id, user_id, kind, dedupe_key, payload) VALUES ('n-bad-kind', 'u1', 'unknown', 'k1', '{}')",
+  "invalid notification kind accepted",
+);
+rejects(
+  "INSERT INTO user_notifications (id, user_id, kind, dedupe_key, payload) VALUES ('n-bad-json', 'u1', 'member_unbanned', 'k2', '[]')",
+  "non-object notification payload accepted",
+);
+db.prepare(
+  "INSERT INTO user_notifications (id, user_id, kind, dedupe_key, project_id, payload, created_at) VALUES ('n1', 'u1', 'discovery_featured', 'discovery:b-cancel:p1', 'p1', '{\"pool\":\"hot\"}', '2026-10-22T00:00:00.000Z')",
+).run();
+rejects(
+  "INSERT INTO user_notifications (id, user_id, kind, dedupe_key, payload) VALUES ('n-dup', 'u1', 'member_unbanned', 'discovery:b-cancel:p1', '{}')",
+  "duplicate notification dedupe_key accepted",
+);
+db.prepare(
+  `INSERT INTO recommendation_batches
+    (id, kind, status, scheduled_at, display_start_at, display_end_at, source_start_at, source_end_at, result)
+   VALUES ('b-cancel', 'discovery', 'complete', '2026-10-22T00:00:00.000Z', '2026-10-22T00:00:00.000Z', '2026-10-22T04:00:00.000Z', '2026-10-15T00:00:00.000Z', '2026-10-22T00:00:00.000Z', '{"schemaVersion":1,"scoringVersion":"five-pool-v2","items":[]}')`,
+).run();
+db.prepare(
+  `INSERT INTO recommendation_batch_activations (batch_id, hourly_mean, activated_at)
+   VALUES ('b-cancel', '[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]', '2026-10-22T00:00:00.000Z')`,
+).run();
+db.prepare(
+  "INSERT INTO recommendation_batch_eligibility (batch_id, project_id, project_version_id) VALUES ('b-cancel', 'p1', 'r1')",
+).run();
+db.prepare(
+  "UPDATE recommendation_batch_eligibility SET ended_at = '2026-10-21T12:00:00.000Z' WHERE batch_id = 'b-cancel' AND project_id = 'p1'",
+).run();
+if (db.prepare("SELECT COUNT(*) AS n FROM user_notifications WHERE id = 'n1'").get().n !== 0) {
+  throw new Error("unshown discovery notification was not cancelled on eligibility end");
+}
+db.prepare(
+  "INSERT INTO user_notifications (id, user_id, kind, dedupe_key, project_id, payload, created_at) VALUES ('n2', 'u1', 'discovery_featured', 'discovery:b-cancel:p1', 'p1', '{\"pool\":\"hot\"}', '2026-10-22T00:00:00.000Z')",
+).run();
+db.prepare(
+  "UPDATE recommendation_batch_activations SET ended_at = '2026-10-22T00:00:00.000Z' WHERE batch_id = 'b-cancel'",
+).run();
+if (db.prepare("SELECT COUNT(*) AS n FROM user_notifications WHERE id = 'n2'").get().n !== 0) {
+  throw new Error("unshown discovery notification was not cancelled on batch activation end");
+}
+db.prepare("DELETE FROM recommendation_batch_eligibility WHERE batch_id = 'b-cancel'").run();
+db.prepare("DELETE FROM recommendation_batch_activations WHERE batch_id = 'b-cancel'").run();
+db.prepare("DELETE FROM recommendation_batches WHERE id = 'b-cancel'").run();
 
 let referencedProjectRejected = false;
 try {

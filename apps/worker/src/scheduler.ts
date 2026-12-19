@@ -32,6 +32,9 @@ export async function runScheduled(env: Env, exports: Cloudflare.Exports, schedu
       const result = await data.cleanupScheduledData(timestamp);
       console.log("cleanup observation; retention policy undecided", result);
     });
+    await runJob("notification cleanup", async () => {
+      await data.pruneExpiredNotifications(timestamp);
+    });
   }
 
   await runJob("submission recovery", async () => {

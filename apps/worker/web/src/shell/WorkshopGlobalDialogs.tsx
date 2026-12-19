@@ -15,6 +15,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { InstallInstanceChoice } from "../features/installed/InstallInstanceChoice";
 import type { useHostConnection } from "../features/installed/useHostConnection";
 import type { useInstalledProjects } from "../features/installed/useInstalledProjects";
+import type { NotificationAction } from "../features/notifications/notificationModel";
+import type { useInboxNotifications } from "../features/notifications/useInboxNotifications";
 import { DiscordLinkPrompt, type DiscordPromptTarget } from "../features/policy/DiscordLinkPrompt";
 import type { PolicyQuizDraft } from "../features/policy/PolicyGateDialog";
 import type { useSiteChangelogUnread } from "../features/policy/siteChangelogUnread";
@@ -33,6 +35,9 @@ const WorkshopMigrationGuideDialogContent = lazy(() =>
 );
 const InstallDialogContent = lazy(() =>
   import("./WorkshopDeferredDialogs").then((module) => ({ default: module.InstallDialogContent })),
+);
+const InboxDialogContent = lazy(() =>
+  import("./WorkshopDeferredDialogs").then((module) => ({ default: module.InboxDialogContent })),
 );
 
 const EMPTY_POLICY_DRAFT: PolicyQuizDraft = {
@@ -214,6 +219,11 @@ export function WorkshopGlobalDialogs({
   setDiscordPrompt,
   helpDialog,
   setHelpDialog,
+  inboxOpen,
+  setInboxOpen,
+  inbox,
+  isReviewer,
+  onInboxNavigate,
   changelog,
   communityInviteUrl,
   me,
@@ -241,6 +251,11 @@ export function WorkshopGlobalDialogs({
   setDiscordPrompt: (target: DiscordPromptTarget | null) => void;
   helpDialog: "faq" | "migration" | null;
   setHelpDialog: (dialog: "faq" | "migration" | null) => void;
+  inboxOpen: boolean;
+  setInboxOpen: (open: boolean) => void;
+  inbox: ReturnType<typeof useInboxNotifications>;
+  isReviewer: boolean;
+  onInboxNavigate: (action: NotificationAction) => void;
   changelog: ReturnType<typeof useSiteChangelogUnread>;
   communityInviteUrl: string;
   me: ReturnType<typeof useWorkshopSession>["me"];
@@ -267,6 +282,7 @@ export function WorkshopGlobalDialogs({
   const policyContentRef = useRef<HTMLDivElement>(null);
   const migrationContentRef = useRef<HTMLDivElement>(null);
   const faqContentRef = useRef<HTMLDivElement>(null);
+  const inboxContentRef = useRef<HTMLDivElement>(null);
   const installContentRef = useRef<HTMLDivElement>(null);
   const installDialogControlRef = useRef<{ busy: boolean; requestClose: (() => void) | null }>({
     busy: false,
@@ -298,6 +314,10 @@ export function WorkshopGlobalDialogs({
 
   function focusGuideButton() {
     document.querySelector<HTMLButtonElement>(".header-guide-button")?.focus({ preventScroll: true });
+  }
+
+  function focusAccountButton() {
+    document.querySelector<HTMLButtonElement>('[data-account-trigger="true"]')?.focus({ preventScroll: true });
   }
 
   return (
@@ -422,6 +442,48 @@ export function WorkshopGlobalDialogs({
             </DialogContent>
           </Dialog>
         </Activity>
+      ) : null}
+
+      {me && inboxOpen ? (
+        <Dialog open onOpenChange={setInboxOpen}>
+          <DialogContent
+            ref={inboxContentRef}
+            mobileSheet
+            heightLimit="workflow"
+            className="grid-rows-[auto_auto_minmax(0,1fr)_auto]"
+            maxWidth="max-w-[560px]"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              focusAccountButton();
+            }}
+          >
+            <DeferredDialogBody
+              title="收件箱"
+              contentRef={inboxContentRef}
+              mobileBack={{ onBack: () => setInboxOpen(false) }}
+              onClose={() => setInboxOpen(false)}
+            >
+              <InboxDialogContent
+                items={inbox.items}
+                unreadCount={inbox.unreadCount}
+                filter={inbox.filter}
+                onFilterChange={inbox.setFilter}
+                loading={inbox.loading}
+                loadingMore={inbox.loadingMore}
+                markingAll={inbox.markingAll}
+                error={inbox.error}
+                hasMore={inbox.nextCursor !== null}
+                isReviewer={isReviewer}
+                onReload={inbox.reload}
+                onLoadMore={inbox.loadMore}
+                onMarkRead={(id) => void inbox.markRead(id)}
+                onMarkAllRead={() => void inbox.markAllRead()}
+                onNavigate={onInboxNavigate}
+                onClose={() => setInboxOpen(false)}
+              />
+            </DeferredDialogBody>
+          </DialogContent>
+        </Dialog>
       ) : null}
 
       {me && installTarget && bridge ? (
