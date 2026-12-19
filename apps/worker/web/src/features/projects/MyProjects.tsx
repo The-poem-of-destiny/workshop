@@ -27,6 +27,7 @@ import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
 import { CollectionsManager } from "./CollectionsManager";
 import { ProjectEditor } from "./ProjectEditor";
 import { metadataPayload, projectForm } from "./projectMetadata";
+import { refreshedProjects, verifyProjectWrite } from "./projectRefresh";
 import {
   WS_ACTIONS,
   WS_BTN,
@@ -218,6 +219,7 @@ function useProjectRefresh(
   setHasLoaded: React.Dispatch<React.SetStateAction<boolean>>,
   setSelectedId: React.Dispatch<React.SetStateAction<string | null>>,
   setCollections: React.Dispatch<React.SetStateAction<AuthorCollection[]>>,
+  setCollectionsStale: React.Dispatch<React.SetStateAction<boolean>>,
   setStaleVisibility: React.Dispatch<React.SetStateAction<ReadonlySet<string>>>,
   setLoading: React.Dispatch<React.SetStateAction<boolean>>,
   refreshGeneration: React.RefObject<number>,
@@ -232,7 +234,7 @@ function useProjectRefresh(
   }, [onProjectsLoaded]);
 
   const refresh = useCallback(
-    async (scope?: "visibility" | "collection" | EditorRefresh): Promise<void> => {
+    async (scope?: "visibility" | "collection" | "collectionWrite" | EditorRefresh): Promise<void> => {
       if (typeof scope === "object" && "confirmed" in scope) {
         const draft = scope.confirmed;
         setItems((current) =>
@@ -251,38 +253,43 @@ function useProjectRefresh(
       if (scope === "publication" || deleted?.publication) onPublication();
       const generation = ++refreshGeneration.current;
       const sessionGeneration = getSessionGeneration();
+      const isCurrent = () => generation === refreshGeneration.current && sessionGeneration === getSessionGeneration();
+      // Invalidate before reading so a superseding refresh must also obtain a fresh list.
+      if (scope === "collectionWrite") setCollectionsStale(true);
       setLoading(true);
       try {
         const [projectResult, collectionResult] = await Promise.all([
           api.myProjects(),
           scope === "collection" ? api.myCollections() : api.myCollections().catch(() => null),
         ]);
-        if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) return;
+        if (!isCurrent()) return;
         if (receipt) {
-          const next = projectResult.items.find((item) => item.project.id === receipt.id);
-          if (!next || next.workingVersionId !== receipt.versionId || next.rowVersion < receipt.rowVersion) {
+          const status = verifyProjectWrite(projectResult.items, receipt);
+          if (status !== "confirmed") {
             noteWrite(receipt.id, receipt.rowVersion);
             reportError.current(
-              next && next.rowVersion > receipt.rowVersion
+              status === "superseded"
                 ? "原版本的操作已成功，项目已有新版。请保留未保存的文字，返回「我的项目」刷新后查看。"
                 : receipt.written + "列表还没同步，请稍后刷新，不用重复操作。",
             );
             return;
           }
         }
-        const nextItems = deleted
-          ? projectResult.items.filter((it) => it.project.id !== deleted.deleted)
-          : projectResult.items;
+        const nextItems = refreshedProjects(projectResult.items, deleted?.deleted);
         setItems(nextItems);
         setHasLoaded(true);
         reportProjectsLoaded.current?.(nextItems);
         setStaleVisibility(new Set());
-        if (collectionResult) setCollections(collectionResult.items);
+        if (collectionResult) {
+          setCollections(collectionResult.items);
+          setCollectionsStale(false);
+        }
         setSelectedId((current) =>
           current && !projectResult.items.some((item) => item.project.id === current) ? null : current,
         );
       } catch (reason) {
-        if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) return;
+        if (!isCurrent()) return;
+        if (scope === "collectionWrite") return;
         if (deleted || receipt) {
           if (receipt) noteWrite(receipt.id, receipt.rowVersion);
           reportError.current(
@@ -293,7 +300,7 @@ function useProjectRefresh(
         if (scope && scope !== "publication") throw reason;
         reportError.current(formatUserError(reason));
       } finally {
-        if (generation === refreshGeneration.current && sessionGeneration === getSessionGeneration()) {
+        if (isCurrent()) {
           setLoading(false);
         }
       }
@@ -304,6 +311,7 @@ function useProjectRefresh(
       setItems,
       setHasLoaded,
       setCollections,
+      setCollectionsStale,
       setStaleVisibility,
       setLoading,
       refreshGeneration,
@@ -396,6 +404,7 @@ export function MyProjects({
 }) {
   const [listedItems, setItems] = useState<AuthorProject[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
+  const [collectionsStale, setCollectionsStale] = useState(false);
   const [collections, setCollections] = useState<AuthorCollection[]>([]);
   const { survivingItems, removeDraft, heading } = useRemovedDrafts(listedItems, setCollections, onNotice);
   const {
@@ -447,6 +456,7 @@ export function MyProjects({
     setHasLoaded,
     setSelectedId,
     setCollections,
+    setCollectionsStale,
     setStaleVisibility,
     setLoading,
     refreshGeneration,
@@ -797,6 +807,7 @@ export function MyProjects({
             projects={items}
             collections={collections}
             loading={loading}
+            stale={collectionsStale}
             onReload={refresh}
             onNotice={onNotice}
             onError={onError}

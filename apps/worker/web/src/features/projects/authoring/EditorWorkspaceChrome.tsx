@@ -1,6 +1,6 @@
 import { clsx } from "clsx";
 import { ArrowLeft, Eye } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { handleTabListKeyDown, TabButton } from "../../../components/ui/tabs";
 import type { Recovery } from "./draftWrite";
 
@@ -15,8 +15,6 @@ const DRAFT_TABS: ReadonlyArray<{ id: EditorTabId; label: string }> = [
 
 const LIVE_TABS: ReadonlyArray<{ id: EditorTabId; label: string }> = [{ id: "manage", label: "合集、记录与管理" }];
 const ALL_EDITOR_TABS: ReadonlyArray<{ id: EditorTabId; label: string }> = [...DRAFT_TABS, ...LIVE_TABS];
-
-export { handleTabListKeyDown };
 
 export const EDITOR_INPUT_CLASS =
   "rounded-[7px] border-white/[0.16] bg-[#12151c] placeholder:text-[#6e7382] focus-visible:border-accent focus-visible:ring-[3px] focus-visible:ring-accent/16";
@@ -141,79 +139,125 @@ export function AuthoringHeaderFrame({
   );
 }
 
-export function AuthoringMobileTabButton({
-  id,
-  panelId,
-  label,
-  active,
-  dirty = false,
-  badge = null,
-  onClick,
-  onKeyDown,
+type AuthoringTab<T extends string> = { id: T; label: string; badge?: string | null };
+
+export function AuthoringTabButtons<T extends string>({
+  mode,
+  mobile = false,
+  tabs,
+  keyboardTabs = tabs,
+  activeTab,
+  onSelect,
+  dirtyTabs,
+  badgeFor = (tab) => tab.badge,
 }: {
-  id: string;
-  panelId: string;
-  label: string;
-  active: boolean;
-  dirty?: boolean;
-  badge?: string | null;
-  onClick: () => void;
-  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  mode: "create" | "editor";
+  mobile?: boolean;
+  tabs: readonly AuthoringTab<T>[];
+  keyboardTabs?: readonly AuthoringTab<T>[];
+  activeTab: T;
+  onSelect: (id: T) => void;
+  dirtyTabs?: ReadonlySet<T>;
+  badgeFor?: (tab: AuthoringTab<T>) => string | null | undefined;
 }) {
-  return (
-    <TabButton id={id} active={active} variant="pill" panelId={panelId} onClick={onClick} onKeyDown={onKeyDown}>
-      {dirty ? <span aria-hidden="true">• </span> : null}
-      <span>{label}</span>
-      {badge ? (
-        <span
-          className={clsx(
-            "rounded-full px-1.5 py-px text-[10px] font-normal",
-            active ? "bg-[rgba(207,169,110,0.2)] text-accent-strong" : "bg-white/[0.06] text-dim",
-          )}
-        >
-          {badge}
-        </span>
-      ) : null}
-    </TabButton>
-  );
+  const idPrefix = mobile ? `${mode}-mobile-tab` : `${mode}-tab`;
+  return tabs.map((tab) => {
+    const active = activeTab === tab.id;
+    const dirty = dirtyTabs?.has(tab.id);
+    const badge = badgeFor(tab);
+    return (
+      <TabButton
+        key={tab.id}
+        id={`${idPrefix}-${tab.id}`}
+        active={active}
+        variant={mobile ? "pill" : "rail"}
+        panelId={`${mode}-panel-${tab.id}`}
+        onClick={() => onSelect(tab.id)}
+        onKeyDown={(event) =>
+          handleTabListKeyDown(event, keyboardTabs, tab.id, onSelect, mobile ? "horizontal" : "vertical", idPrefix)
+        }
+      >
+        {mobile ? (
+          <>
+            {dirty ? <span aria-hidden="true">•</span> : null}
+            <span>{tab.label}</span>
+          </>
+        ) : (
+          <span className="flex min-w-0 items-center gap-2">
+            {dirty ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" /> : null}
+            <span className="truncate">{tab.label}</span>
+          </span>
+        )}
+        {badge ? (
+          <span
+            className={clsx(
+              mobile
+                ? "rounded-full px-1.5 py-px text-[10px] font-normal"
+                : "shrink-0 rounded-full px-[7px] py-[1px] text-[11px] font-normal",
+              mobile
+                ? active
+                  ? "bg-[rgba(207,169,110,0.2)] text-accent-strong"
+                  : "bg-white/[0.06] text-dim"
+                : active
+                  ? "bg-[rgba(207,169,110,0.18)] text-accent-strong"
+                  : "bg-white/[0.06] text-muted",
+            )}
+          >
+            {badge}
+          </span>
+        ) : null}
+      </TabButton>
+    );
+  });
 }
 
-export function AuthoringDesktopTabButton({
-  id,
-  panelId,
-  label,
-  active,
+export const AUTHORING_MOBILE_TABS_CLASS =
+  "flex items-center gap-1.5 overflow-x-auto border-t border-white/[0.09] bg-[#14171f] px-[var(--workshop-main-px)] py-1.5 lg:hidden";
+
+export function AuthoringStatusPill({
+  tone,
+  text,
+  error,
   dirty = false,
-  badge = null,
-  onClick,
-  onKeyDown,
+  announce = false,
+  onLocate,
 }: {
-  id: string;
-  panelId: string;
-  label: string;
-  active: boolean;
+  tone: string;
+  text: string;
+  error: boolean;
   dirty?: boolean;
-  badge?: string | null;
-  onClick: () => void;
-  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  announce?: boolean;
+  onLocate?: () => void;
 }) {
-  return (
-    <TabButton id={id} active={active} variant="rail" panelId={panelId} onClick={onClick} onKeyDown={onKeyDown}>
-      <span className="flex min-w-0 items-center gap-2">
-        {dirty ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" /> : null}
-        <span className="truncate">{label}</span>
-      </span>
-      {badge ? (
-        <span
-          className={clsx(
-            "shrink-0 rounded-full px-[7px] py-[1px] text-[11px] font-normal",
-            active ? "bg-[rgba(207,169,110,0.18)] text-accent-strong" : "bg-white/[0.06] text-muted",
-          )}
-        >
-          {badge}
-        </span>
-      ) : null}
-    </TabButton>
+  const className = clsx(
+    "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs sm:max-w-[360px]",
+    error ? "border-danger/45 bg-danger/12 text-danger" : "border-white/[0.16] bg-surface-raised text-ink",
+    onLocate &&
+      (error
+        ? "transition-colors hover:border-danger"
+        : "transition-colors hover:border-accent hover:text-accent-strong"),
+  );
+  const content = (
+    <>
+      <span
+        className={clsx(
+          "h-[7px] w-[7px] shrink-0 rounded-full",
+          tone,
+          dirty && !error && "shadow-[0_0_0_3px_rgba(230,186,101,0.22)]",
+        )}
+        aria-hidden="true"
+      />
+      <span className="truncate">{text}</span>
+    </>
+  );
+  return onLocate ? (
+    <button type="button" onClick={onLocate} title="点击定位到对应填写项" className={className}>
+      {content}
+    </button>
+  ) : (
+    <span role={announce ? "status" : undefined} className={className}>
+      {content}
+    </span>
   );
 }
 
@@ -287,23 +331,13 @@ export function EditorTopBar({
       titleMeta={
         <>
           {badges}
-          <span
-            role="status"
-            className={clsx(
-              "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs sm:max-w-[360px]",
-              hasError ? "border-danger/45 bg-danger/12 text-danger" : "border-white/[0.16] bg-surface-raised text-ink",
-            )}
-          >
-            <span
-              className={clsx(
-                "h-[7px] w-[7px] shrink-0 rounded-full",
-                statusTone,
-                hasUnsavedDraftChanges && !hasError && "shadow-[0_0_0_3px_rgba(230,186,101,0.22)]",
-              )}
-              aria-hidden="true"
-            />
-            <span className="truncate">{statusText}</span>
-          </span>
+          <AuthoringStatusPill
+            tone={statusTone}
+            text={statusText}
+            error={hasError}
+            dirty={hasUnsavedDraftChanges}
+            announce
+          />
           {!readOnly && hasError && onLocateError ? (
             <button
               type="button"
@@ -372,26 +406,16 @@ export function EditorTopBar({
         </>
       }
       mobileTabs={
-        <div
-          role="tablist"
-          aria-label="编辑分页"
-          className="flex items-center gap-1.5 overflow-x-auto border-t border-white/[0.09] bg-[#14171f] px-[var(--workshop-main-px)] py-1.5 lg:hidden"
-        >
-          {ALL_EDITOR_TABS.map((tab) => (
-            <AuthoringMobileTabButton
-              key={tab.id}
-              id={`editor-mobile-tab-${tab.id}`}
-              panelId={`editor-panel-${tab.id}`}
-              label={tab.label}
-              active={activeTab === tab.id}
-              dirty={dirtyTabs.has(tab.id)}
-              badge={tab.id === "release" ? tabBadge(tab.id) : null}
-              onClick={() => onSelectTab(tab.id)}
-              onKeyDown={(event) =>
-                handleTabListKeyDown(event, ALL_EDITOR_TABS, tab.id, onSelectTab, "horizontal", "editor-mobile-tab")
-              }
-            />
-          ))}
+        <div role="tablist" aria-label="编辑分页" className={AUTHORING_MOBILE_TABS_CLASS}>
+          <AuthoringTabButtons
+            mobile
+            mode="editor"
+            tabs={ALL_EDITOR_TABS}
+            activeTab={activeTab}
+            onSelect={onSelectTab}
+            dirtyTabs={dirtyTabs}
+            badgeFor={(tab) => (tab.id === "release" ? tabBadge(tab.id) : null)}
+          />
         </div>
       }
     />
@@ -424,21 +448,15 @@ export function EditorSidebar({
               <span className="font-semibold text-ink">当前草稿</span>
               <span className="text-[11px] text-dim">送审后生效</span>
             </div>
-            {DRAFT_TABS.map((tab) => (
-              <AuthoringDesktopTabButton
-                key={tab.id}
-                id={`editor-tab-${tab.id}`}
-                panelId={`editor-panel-${tab.id}`}
-                label={tab.label}
-                active={activeTab === tab.id}
-                dirty={dirtyTabs.has(tab.id)}
-                badge={tabBadge(tab.id)}
-                onClick={() => onSelectTab(tab.id)}
-                onKeyDown={(event) =>
-                  handleTabListKeyDown(event, ALL_EDITOR_TABS, tab.id, onSelectTab, "vertical", "editor-tab")
-                }
-              />
-            ))}
+            <AuthoringTabButtons
+              mode="editor"
+              tabs={DRAFT_TABS}
+              keyboardTabs={ALL_EDITOR_TABS}
+              activeTab={activeTab}
+              onSelect={onSelectTab}
+              dirtyTabs={dirtyTabs}
+              badgeFor={(tab) => tabBadge(tab.id)}
+            />
           </div>
 
           <div className="mx-1.5 h-px bg-white/[0.09]" />
@@ -448,21 +466,14 @@ export function EditorSidebar({
               <span className="font-semibold text-ink">项目设置</span>
               <span className="text-[11px] text-warning">立即生效</span>
             </div>
-            {LIVE_TABS.map((tab) => (
-              <AuthoringDesktopTabButton
-                key={tab.id}
-                id={`editor-tab-${tab.id}`}
-                panelId={`editor-panel-${tab.id}`}
-                label={tab.label}
-                active={activeTab === tab.id}
-                dirty={dirtyTabs.has(tab.id)}
-                badge={null}
-                onClick={() => onSelectTab(tab.id)}
-                onKeyDown={(event) =>
-                  handleTabListKeyDown(event, ALL_EDITOR_TABS, tab.id, onSelectTab, "vertical", "editor-tab")
-                }
-              />
-            ))}
+            <AuthoringTabButtons
+              mode="editor"
+              tabs={LIVE_TABS}
+              keyboardTabs={ALL_EDITOR_TABS}
+              activeTab={activeTab}
+              onSelect={onSelectTab}
+              dirtyTabs={dirtyTabs}
+            />
           </div>
         </div>
       </nav>

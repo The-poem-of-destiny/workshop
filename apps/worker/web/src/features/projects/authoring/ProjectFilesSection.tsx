@@ -1,10 +1,9 @@
 import type { ProjectType } from "@workshop/domain";
-import { AssetPicker } from "./AssetPicker";
+import { AssetPicker, type AssetPickerSelection, type AssetPickerWrites } from "./AssetPicker";
 import { CheckPanel } from "./CheckPanel";
 import { CurrentVersionEntries, type useSavedEntries } from "./CurrentVersionEntries";
 import type { LocalCheck } from "./checker";
 import { EDITOR_CARD_CLASS, EDITOR_SCROLL_MARGIN_CLASS } from "./EditorWorkspaceChrome";
-import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 
 export function ProjectFilesSection({
   inventory,
@@ -15,26 +14,9 @@ export function ProjectFilesSection({
   frozen,
   readOnlyReason,
   dirty,
-  worldbook,
-  regexAssets,
-  startAsset,
-  worldbookError,
-  regexError,
-  startError,
-  worldbookUploaded,
-  regexUploaded,
-  startUploaded,
+  assets,
+  writes,
   check,
-  onPickWorldbook,
-  onPickRegex,
-  onPickStart,
-  onRemoveWorldbook,
-  onRemoveRegex,
-  onClearAllRegex,
-  onRemoveStart,
-  onUploadWorldbook,
-  onUploadRegex,
-  onUploadStart,
   onDelete,
   onOpenVariables,
   onNotice,
@@ -48,26 +30,9 @@ export function ProjectFilesSection({
   frozen: boolean;
   readOnlyReason?: string | null;
   dirty: boolean;
-  worldbook: ReturnType<typeof useDraftAssetSelection>["worldbook"];
-  regexAssets: ReturnType<typeof useDraftAssetSelection>["regexAssets"];
-  startAsset: ReturnType<typeof useDraftAssetSelection>["startAsset"];
-  worldbookError: string | null;
-  regexError: string | null;
-  startError: string | null;
-  worldbookUploaded: boolean;
-  regexUploaded: boolean;
-  startUploaded: boolean;
+  assets: AssetPickerSelection;
+  writes: AssetPickerWrites;
   check: LocalCheck | null;
-  onPickWorldbook: ReturnType<typeof useDraftAssetSelection>["pickWorldbook"];
-  onPickRegex: ReturnType<typeof useDraftAssetSelection>["pickRegex"];
-  onPickStart: ReturnType<typeof useDraftAssetSelection>["pickStart"];
-  onRemoveWorldbook: () => void;
-  onRemoveRegex: (index: number) => void;
-  onClearAllRegex: () => void;
-  onRemoveStart: () => void;
-  onUploadWorldbook: () => void;
-  onUploadRegex: () => void;
-  onUploadStart: () => void;
   onDelete: (kind: "worldbook" | "regex" | "start", key: string) => Promise<void>;
   onOpenVariables: () => void;
   onNotice: (message: string) => void;
@@ -84,29 +49,12 @@ export function ProjectFilesSection({
             </p>
           </div>
           <AssetPicker
-            worldbook={worldbook}
-            regexAssets={regexAssets}
-            startAsset={startAsset}
-            worldbookError={worldbookError}
-            regexError={regexError}
-            startError={startError}
-            worldbookUploaded={worldbookUploaded}
-            regexUploaded={regexUploaded}
-            startUploaded={startUploaded}
+            assets={assets}
+            writes={writes}
             projectTitle={projectTitle}
             projectType={projectType}
             metadataUnsaved={metadataUnsaved}
             busy={busy || frozen}
-            onPickWorldbook={onPickWorldbook}
-            onPickRegex={onPickRegex}
-            onPickStart={onPickStart}
-            onRemoveWorldbook={onRemoveWorldbook}
-            onRemoveRegex={onRemoveRegex}
-            onClearAllRegex={onClearAllRegex}
-            onRemoveStart={onRemoveStart}
-            onUploadWorldbook={onUploadWorldbook}
-            onUploadRegex={onUploadRegex}
-            onUploadStart={onUploadStart}
           />
         </section>
       ) : frozen && readOnlyReason ? (
@@ -121,9 +69,9 @@ export function ProjectFilesSection({
       {check ? (
         <CheckPanel
           check={check}
-          worldbook={worldbook}
-          regexAssets={regexAssets}
-          startAsset={startAsset}
+          worldbook={assets.worldbook}
+          regexAssets={assets.regexAssets}
+          startAsset={assets.startAsset}
           onOpenVariables={onOpenVariables}
           onNotice={onNotice}
           onError={onError}

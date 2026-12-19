@@ -37,28 +37,7 @@ export function AdminRecommendations({
   recRefreshError,
   refreshRecommendations,
   saveRecommendation,
-}: {
-  recommendations: ReturnType<typeof useAdminRecommendations>["recommendations"];
-  comment: ReturnType<typeof useAdminRecommendations>["comment"];
-  editRecommendation: ReturnType<typeof useAdminRecommendations>["editRecommendation"];
-  setRemoveTarget: ReturnType<typeof useAdminRecommendations>["setRemoveTarget"];
-  editingId: ReturnType<typeof useAdminRecommendations>["editingId"];
-  selectedProject: ReturnType<typeof useAdminRecommendations>["selectedProject"];
-  clearRecommendationForm: ReturnType<typeof useAdminRecommendations>["clearRecommendationForm"];
-  recSearch: ReturnType<typeof useAdminRecommendations>["recSearch"];
-  setRecSearch: ReturnType<typeof useAdminRecommendations>["setRecSearch"];
-  searchRecommendationProjects: ReturnType<typeof useAdminRecommendations>["searchRecommendationProjects"];
-  recSearching: ReturnType<typeof useAdminRecommendations>["recSearching"];
-  recSearchError: string | null;
-  recResults: ReturnType<typeof useAdminRecommendations>["recResults"];
-  pickProject: ReturnType<typeof useAdminRecommendations>["pickProject"];
-  recSearched: ReturnType<typeof useAdminRecommendations>["recSearched"];
-  setComment: ReturnType<typeof useAdminRecommendations>["setComment"];
-  recBusy: ReturnType<typeof useAdminRecommendations>["recBusy"];
-  recRefreshError: string | null;
-  refreshRecommendations: () => Promise<void>;
-  saveRecommendation: ReturnType<typeof useAdminRecommendations>["saveRecommendation"];
-}) {
+}: ReturnType<typeof useAdminRecommendations>) {
   const [durationDays, setDurationDays] = useState<14 | 30>(30);
   if (recRefreshError) {
     return (

@@ -10,6 +10,7 @@ import { CATALOGUE_HEADING_CLASS } from "../projects/CardMetaParts";
 import { CollectionAuthorBanner } from "../projects/CollectionAuthorBanner";
 import { type DiscoveryPool, ProjectCard } from "../projects/ProjectCard";
 import type { InstallState } from "../projects/ProjectDetail";
+import type { SubscriptionMutations } from "../projects/subscriptionUpdates";
 import { CatalogueLoadMoreFooter } from "./CatalogueLoadMore";
 import { CatalogueSkeletonCards } from "./CatalogueSkeleton";
 import type { CatalogueState } from "./useCatalogue";
@@ -211,7 +212,7 @@ export function WorkshopCatalogue({
   subscribedIds,
   subscriptionRead,
   reloadSubscriptions,
-  onSubscriptionChange,
+  subscriptionMutations,
   installationState,
   installing,
   onInstall,
@@ -234,7 +235,7 @@ export function WorkshopCatalogue({
   subscribedIds: ReadonlySet<string>;
   subscriptionRead: "loading" | "ready" | "failed";
   reloadSubscriptions: () => Promise<ProjectSummary[]>;
-  onSubscriptionChange: (projectId: string, subscribed: boolean, project?: ProjectSummary) => void;
+  subscriptionMutations: SubscriptionMutations;
   installationState: (project: ProjectSummary) => InstallState;
   installing: boolean;
   onInstall: (project: ProjectSummary) => void;
@@ -301,7 +302,6 @@ export function WorkshopCatalogue({
     },
     [installGuidance, installHintScope, onInstall],
   );
-  const [subscribingIds, setSubscribingIds] = useState<ReadonlySet<string>>(() => new Set());
   const [hideTarget, setHideTarget] = useState<ProjectSummary | null>(null);
   const [hideBusy, setHideBusy] = useState(false);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
@@ -364,17 +364,11 @@ export function WorkshopCatalogue({
           void reloadSubscriptions().catch((reason) => setError(formatUserError(reason)));
         return;
       }
-      if (subscribingIds.has(project.id)) return;
       const next = !subscribedIds.has(project.id);
-      setSubscribingIds((previous) => {
-        const updated = new Set(previous);
-        updated.add(project.id);
-        return updated;
-      });
-      void api
-        .setSubscription(project.id, next)
-        .then(() => {
-          onSubscriptionChange(project.id, next, project);
+      void subscriptionMutations
+        .writeSubscription(project, next)
+        .then((applied) => {
+          if (!applied) return;
           const label = next ? "已订阅" : "已取消订阅";
           pushToast({
             tone: "success",
@@ -385,26 +379,9 @@ export function WorkshopCatalogue({
             returnFocus: trigger,
           });
         })
-        .catch((reason) => setError(formatUserError(reason)))
-        .finally(() => {
-          setSubscribingIds((previous) => {
-            const updated = new Set(previous);
-            updated.delete(project.id);
-            return updated;
-          });
-        });
+        .catch((reason) => setError(formatUserError(reason)));
     },
-    [
-      me,
-      onLogin,
-      subscriptionRead,
-      reloadSubscriptions,
-      subscribingIds,
-      subscribedIds,
-      onSubscriptionChange,
-      pushToast,
-      setError,
-    ],
+    [me, onLogin, subscriptionRead, reloadSubscriptions, subscribedIds, subscriptionMutations, pushToast, setError],
   );
 
   async function confirmHideProject(): Promise<void> {
@@ -640,7 +617,7 @@ export function WorkshopCatalogue({
                 layout={layout}
                 compact={compact}
                 subscribed={me && subscriptionRead !== "ready" ? subscriptionRead : subscribedIds.has(project.id)}
-                subscribing={subscribingIds.has(project.id)}
+                subscribing={subscriptionMutations.pendingWrites.has(project.id)}
                 installState={installationState(project)}
                 installing={installing}
                 discoveryPool={discoveryPoolById.get(project.id)}

@@ -18,18 +18,7 @@ export function AdminSite({
   siteText,
   setSiteText,
   saveSite,
-}: {
-  busy: ReturnType<typeof useAdminData>["busy"];
-  refresh: ReturnType<typeof useAdminData>["refresh"];
-  site: ReturnType<typeof useAdminData>["site"];
-  communityInviteInput: string;
-  setCommunityInviteInput: (value: string) => void;
-  announcementInput: string;
-  setAnnouncementInput: (value: string) => void;
-  siteText: ReturnType<typeof useAdminData>["siteText"];
-  setSiteText: ReturnType<typeof useAdminData>["setSiteText"];
-  saveSite: ReturnType<typeof useAdminData>["saveSite"];
-}) {
+}: ReturnType<typeof useAdminData>) {
   return (
     <Card className={ADMIN_CARD_CLASS}>
       <CardHeading>

@@ -1,26 +1,15 @@
-import type { CoverCrop } from "@workshop/contracts";
-import type { Dispatch, SetStateAction } from "react";
 import type { AuthorProject } from "../../../api";
 import { formatUserError, getSessionGeneration } from "../../../api";
-import type { ProjectForm } from "../projectMetadata";
 import {
-  AmbiguousDraftUploadError,
-  type DraftFlushOptions,
+  captureDraftFlushScope,
+  type DraftFlushOperation,
   type DraftFlushResult,
-  enterAmbiguousUploadRecovery,
-  flushPendingDraftAssets,
   hasPendingDraftFiles,
-  hasRemainingDraftFilesAfter,
-  markPartialKindSaved,
-  mergeFlushResults,
-  skipAfterKind,
+  runRecoverableDraftFlush,
 } from "./draftFlush";
-import { type EditorRefresh, noteWrite, outcomeUnknown, type Recovery } from "./draftWrite";
+import { type EditorRefresh, noteWrite, outcomeUnknown } from "./draftWrite";
 import type { EditableVersionTarget } from "./lazyVersionFork";
-import type { useCoverWrites } from "./useCoverWrites";
-import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 import { type BeforeLocateResult, type MetadataField, useMetadataFeedback } from "./useMetadataFeedback";
-import type { usePendingCover } from "./usePendingImage";
 
 function saveSuccessNotice(result: DraftFlushResult): string {
   const savedFiles = [
@@ -48,61 +37,37 @@ async function refreshSafely(
   }
 }
 
-export function useDraftMetadataActions({
-  entry,
-  form,
-  saved,
-  coverUrl,
-  metadataDirty,
-  savedEstimateForm,
-  previousEstimate,
-  worldbookEstimateDirty,
-  onWorldbookEstimate,
-  workingVersionId,
-  busy,
-  readOnly,
-  ensureEditableVersion,
-  setBusy,
-  rowVersion,
-  setRowVersion,
-  setSavedForm,
-  setRecovery,
-  cover,
-  assets,
-  uploadCoverFile,
-  onCoverUploaded,
-  onBeforeLocate,
-  onRefresh,
-  onNotice,
-  onError,
-}: {
-  entry: AuthorProject;
-  form: ProjectForm;
-  saved: ProjectForm;
-  coverUrl: string | null;
-  metadataDirty: boolean;
-  savedEstimateForm: ProjectForm["authorTokenEstimate"];
-  previousEstimate: AuthorProject["authorTokenEstimate"];
-  worldbookEstimateDirty: boolean;
-  onWorldbookEstimate: (estimate: Exclude<AuthorProject["authorTokenEstimate"], undefined>) => void;
-  workingVersionId: string | null;
-  busy: boolean;
-  readOnly: boolean;
-  ensureEditableVersion: () => Promise<EditableVersionTarget | null>;
-  setBusy: (value: boolean) => void;
-  rowVersion: number;
-  setRowVersion: Dispatch<SetStateAction<number>>;
-  setSavedForm: Dispatch<SetStateAction<string>>;
-  setRecovery: (next: Recovery | null) => void;
-  cover: ReturnType<typeof usePendingCover>;
-  assets: ReturnType<typeof useDraftAssetSelection>;
-  uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
-  onCoverUploaded: (file: File, key: string, crop: CoverCrop) => void;
-  onBeforeLocate?: (field: MetadataField | null) => BeforeLocateResult;
-  onRefresh: (scope?: EditorRefresh) => Promise<void>;
-  onNotice: (message: string) => void;
-  onError: (message: string) => void;
-}) {
+export function useDraftMetadataActions(
+  options: DraftFlushOperation & {
+    previousEstimate: AuthorProject["authorTokenEstimate"];
+    workingVersionId: string | null;
+    busy: boolean;
+    readOnly: boolean;
+    ensureEditableVersion: () => Promise<EditableVersionTarget | null>;
+    rowVersion: number;
+    onBeforeLocate?: (field: MetadataField | null) => BeforeLocateResult;
+    onNotice: (message: string) => void;
+  },
+) {
+  const {
+    entry,
+    form,
+    metadataDirty,
+    previousEstimate,
+    worldbookEstimateDirty,
+    workingVersionId,
+    busy,
+    readOnly,
+    ensureEditableVersion,
+    setBusy,
+    rowVersion,
+    cover,
+    assets,
+    onBeforeLocate,
+    onRefresh,
+    onNotice,
+    onError,
+  } = options;
   const feedback = useMetadataFeedback(
     form,
     `${entry.project.id}:${workingVersionId}`,
@@ -124,109 +89,8 @@ export function useDraftMetadataActions({
     ) {
       return;
     }
-    const session = getSessionGeneration();
-    const generation = assets.assetGeneration.current;
-    const selectionVer = assets.selectionVersion.current;
-    const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
-
-    async function runFlush(
-      versionId: string,
-      startRowVersion: number,
-      flushOptions: DraftFlushOptions,
-      accumulated?: DraftFlushResult,
-      forked = false,
-    ): Promise<void> {
-      const progress = { mutated: forked, rowVersion: startRowVersion };
-      try {
-        const result = await flushPendingDraftAssets(
-          {
-            entry,
-            form,
-            saved,
-            coverUrl,
-            savedEstimateForm,
-            metadataDirty,
-            worldbookEstimateDirty,
-            cover,
-            assets,
-            uploadCoverFile,
-            onCoverUploaded,
-            setRowVersion,
-            setSavedForm,
-            onWorldbookEstimate,
-          },
-          versionId,
-          startRowVersion,
-          selectionVer,
-          isCurrent,
-          progress,
-          flushOptions,
-        );
-        if (!result) {
-          if (isCurrent() && progress.mutated) void onRefresh().catch(() => undefined);
-          return;
-        }
-        if (!isCurrent()) return;
-        assets.setSubmitNotice(null);
-        const notice = saveSuccessNotice(mergeFlushResults(accumulated, result));
-        onNotice(forked ? `已创建新版本，${notice}` : notice);
-        await refreshSafely(onRefresh, isCurrent, onError);
-      } catch (reason) {
-        if (!isCurrent()) return;
-        if (reason instanceof AmbiguousDraftUploadError) {
-          const mergedPartial = mergeFlushResults(accumulated, reason.partial);
-          enterAmbiguousUploadRecovery({
-            err: reason,
-            entry,
-            workingVersionId: versionId,
-            selectionVer,
-            session,
-            isCurrent,
-            assets,
-            setBusy,
-            setRowVersion,
-            setRecovery,
-            onWorldbookEstimate,
-            onRefresh,
-            onError,
-            onConfirmedContinue: async (nextRowVersion, confirmed, nextSavedForm) => {
-              const afterKind = markPartialKindSaved(mergedPartial, reason.kind, nextRowVersion);
-              if (!hasRemainingDraftFilesAfter(assets, reason.kind)) {
-                if (confirmed) {
-                  onNotice("服务器已保存相同内容，无需重新上传。");
-                } else {
-                  const notice = saveSuccessNotice(afterKind);
-                  onNotice(forked ? `已创建新版本，${notice}` : notice);
-                  await refreshSafely(onRefresh, isCurrent, onError);
-                }
-                return;
-              }
-              await runFlush(
-                versionId,
-                nextRowVersion,
-                {
-                  ...skipAfterKind(reason.kind),
-                  savedOverride: nextSavedForm,
-                  coverUrlOverride: reason.coverUrl,
-                },
-                afterKind,
-                forked,
-              );
-            },
-          });
-          return;
-        }
-        if (!feedback.reject(reason)) onError(formatUserError(reason));
-        if (outcomeUnknown(reason)) {
-          noteWrite(entry.project.id, progress.rowVersion);
-          void onRefresh().catch(() => undefined);
-        } else if (progress.mutated) {
-          void onRefresh().catch(() => {
-            noteWrite(entry.project.id, Math.max(0, progress.rowVersion - 1));
-          });
-        }
-      }
-    }
+    const scope = captureDraftFlushScope(assets);
+    const { session, isCurrent } = scope;
 
     setBusy(true);
     try {
@@ -249,13 +113,21 @@ export function useDraftMetadataActions({
         await refreshSafely(onRefresh, isCurrent, onError);
         return;
       }
-      await runFlush(
-        target.versionId,
-        target.rowVersion,
-        { patchMetadataWhenIdle: !target.forked },
-        undefined,
-        target.forked,
-      );
+      await runRecoverableDraftFlush(options, scope, target, {
+        flushOptions: { patchMetadataWhenIdle: !target.forked },
+        reject: feedback.reject,
+        onNoResult: () => void onRefresh().catch(() => undefined),
+        onComplete: async (result, finalReadback) => {
+          if (finalReadback) {
+            onNotice("服务器已保存相同内容，无需重新上传。");
+            return;
+          }
+          assets.setSubmitNotice(null);
+          const notice = saveSuccessNotice(result);
+          onNotice(target.forked ? `已创建新版本，${notice}` : notice);
+          await refreshSafely(onRefresh, isCurrent, onError);
+        },
+      });
     } finally {
       if (session === getSessionGeneration()) setBusy(false);
     }

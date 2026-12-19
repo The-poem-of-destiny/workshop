@@ -48,6 +48,7 @@ Standalone Creative Workshop for the card project: the SillyTavern client bundle
 ## Build and verification
 
 - `pnpm build` — build Worker Static Assets (`apps/worker/web/dist/`).
+- `pnpm test:fast` — Node-only Web state checks. See [test selection](apps/worker/README.md#verification) for Worker and browser coverage.
 - `pnpm check:static` — fast local static gate (workspace, architecture, data-boundary, knip unused/cycles, Biome CI). Use during iteration; do not stack redundant full runs.
 - `pnpm check` — full PR gate (`check:static`, workspace typechecks & tests, D1 schema, migration/backup/tool tests, Wrangler dry-run, bundle budget).
 - `pnpm e2e:local` — real workerd with local D1/R2 HTTP + browser E2E.

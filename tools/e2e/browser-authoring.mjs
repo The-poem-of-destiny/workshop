@@ -687,6 +687,16 @@ export async function runAuthorCollectionCheck(ctx) {
       dismissal.type() === "confirm" && (await collectionEditor.isVisible()),
       "Escape preserves collection on stay",
     );
+    // The POST commits, but the follow-up read fails. Recovery must never replay the write.
+    let creates = 0;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && new URL(request.url()).pathname === "/api/v1/collections") creates++;
+    });
+    await page.route(
+      "**/api/v1/me/collections",
+      (route) => route.fulfill({ status: 503, json: { error: "unavailable" } }),
+      { times: 1 },
+    );
     const [createdCollectionRes] = await Promise.all([
       page.waitForResponse(
         (response) =>
@@ -697,7 +707,15 @@ export async function runAuthorCollectionCheck(ctx) {
     assert(createdCollectionRes.status() === 201, `create collection ${createdCollectionRes.status()}`);
     const createdCollection = await createdCollectionRes.json();
     await collectionEditor.waitFor({ state: "hidden" });
+    const warning = page.getByRole("alert").filter({ has: page.getByRole("button", { name: "重新读取合集" }) });
+    await warning.waitFor();
+    assert(
+      await page.getByRole("button", { name: "新建合集", exact: true }).isDisabled(),
+      "cannot write from a stale list",
+    );
+    await warning.getByRole("button").click();
     await page.locator(".author-collection-card").filter({ hasText: "E2E 系列合集" }).waitFor();
+    assert(creates === 1 && !(await warning.count()), "retry refreshes the list without creating a duplicate");
     await checkPendingMembership(page, createdCollection.id, JSON.parse(temp.body).id, api);
     await checkStaleCollectionSave(page, createdCollection.id, api);
 

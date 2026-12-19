@@ -1,6 +1,5 @@
 import { clsx } from "clsx";
 import { Bookmark, Check, History } from "lucide-react";
-import { type MouseEvent, useState } from "react";
 import { Badge, projectTypeBadgeClass } from "../../components/ui/badge";
 import {
   CARD_SURFACE_CLASS,
@@ -10,58 +9,17 @@ import {
   CardStatGroup,
   type ProjectCardProps,
   TITLE_BUTTON_CLASS,
-  TYPE_ACCENT_CLASS,
 } from "./CardMetaParts";
-import { CardMoreMenu } from "./CardMoreMenu";
 import { projectDate } from "./projectDate";
 import { ProjectTypeIcon } from "./projectTypeIcons";
+import { useProjectCardPresentation } from "./useProjectCardPresentation";
 
-export function ProjectCardCompact({
-  project,
-  onOpen,
-  onAuthor,
-  onDiscordPrompt,
-  onInstall,
-  onUpdate,
-  onUninstall,
-  onToggleSubscription,
-  onEdit,
-  onHide,
-  layout = "cards",
-  installHint,
-  subscribed = false,
-  subscribing = false,
-  installState = "notInstalled",
-  installing = false,
-  canEdit = false,
-  canHide = false,
-}: ProjectCardProps) {
-  const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null);
-  const hasCover = Boolean(project.coverUrl && project.coverUrl !== failedCoverUrl);
-  const open = (event: MouseEvent<HTMLElement>): void => onOpen(project, event.currentTarget);
-  const typeAccentClass = (project.projectType && TYPE_ACCENT_CLASS[project.projectType]) || "[--type-accent:#e8c37a]";
-
-  const moreMenu = (
-    <CardMoreMenu
-      project={project}
-      layout={layout === "list" ? "list" : "compact-card"}
-      installState={installState}
-      installing={installing}
-      subscribed={subscribed}
-      subscribing={subscribing}
-      canEdit={canEdit}
-      canHide={canHide}
-      onOpen={onOpen}
-      onInstall={onInstall}
-      onUpdate={onUpdate}
-      onUninstall={onUninstall}
-      onToggleSubscription={onToggleSubscription}
-      onEdit={onEdit}
-      onHide={onHide}
-      onDiscordPrompt={onDiscordPrompt}
-    />
+export function ProjectCardCompact(props: ProjectCardProps) {
+  const { project, onAuthor, installHint, subscribed = false } = props;
+  const { layout, installState, open, typeAccentClass, hasCover, onCoverError, moreMenu } = useProjectCardPresentation(
+    props,
+    true,
   );
-
   if (layout === "list") {
     const { full: updatedDate, short: updatedShort } = projectDate(project.updatedAt);
     const { full: publishedDate } = projectDate(project.publishedAt);
@@ -168,7 +126,7 @@ export function ProjectCardCompact({
         effectivePool={null}
         moreMenu={moreMenu}
         onOpen={open}
-        onCoverError={() => setFailedCoverUrl(project.coverUrl)}
+        onCoverError={onCoverError}
       />
       <div className="compact-card-body">
         <div className="compact-card-title-row">

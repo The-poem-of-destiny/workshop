@@ -61,6 +61,7 @@ pnpm install
 pnpm exec playwright install chromium   # 本地 E2E 浏览器（可选）
 pnpm build                              # 构建 apps/worker/web 静态资源
 pnpm dev                                # 本地 Worker
+pnpm test:fast                          # 同 pnpm test:web，仅运行 Node 环境下的 Web 状态测试
 pnpm check                              # lint、类型、单测、schema、构建与体积预算
 pnpm e2e:local                          # workerd + 本地 D1/R2 + Chromium E2E
 ```

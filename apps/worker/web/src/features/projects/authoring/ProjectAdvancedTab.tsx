@@ -1,5 +1,6 @@
 import type { AuthorTokenEstimateContract } from "@workshop/contracts";
 import type { WorldbookEntryTokenSummary, WorldbookTokenEstimate } from "@workshop/domain";
+import { clsx } from "clsx";
 import type { Dispatch, SetStateAction } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Badge } from "../../../components/ui/badge";
@@ -16,6 +17,7 @@ export function ProjectAdvancedTab({
   feedback,
   setForm,
   disabled,
+  creating = false,
   variablePreview,
   onRetryVariables,
   previousEstimate,
@@ -32,25 +34,27 @@ export function ProjectAdvancedTab({
   feedback: MetadataFeedback;
   setForm: Dispatch<SetStateAction<ProjectForm>>;
   disabled: boolean;
-  variablePreview: VariableDeclarationPreview | null;
-  onRetryVariables: () => void;
+  creating?: boolean;
+  variablePreview?: VariableDeclarationPreview | null;
+  onRetryVariables?: () => void;
   previousEstimate?: AuthorTokenEstimateContract | null;
   systemTokenEstimate?: WorldbookTokenEstimate | null;
   worldbookEntries?: readonly WorldbookEntryTokenSummary[];
-  worldbookPending: boolean;
+  worldbookPending?: boolean;
   tokenFocusRequest?: { nonce: number; issue: TokenEstimateIssue } | null;
   requirementFocusRequest?: { nonce: number; issue: RequirementIssue } | null;
   onTokenFocusHandled?: (nonce: number) => void;
   onRequirementFocusHandled?: (nonce: number) => void;
-  onOpenFiles: () => void;
+  onOpenFiles?: () => void;
 }) {
-  const reqCount = feedback.completed;
+  const reqCount = creating ? 0 : feedback.completed;
   const hasRequirementsContent =
-    reqCount > 0 ||
-    form.requirements.dependencies.length > 0 ||
-    form.requirements.conflicts.length > 0 ||
-    (form.requirements.recommended?.length ?? 0) > 0 ||
-    form.requirements.notes.trim().length > 0;
+    !creating &&
+    (reqCount > 0 ||
+      form.requirements.dependencies.length > 0 ||
+      form.requirements.conflicts.length > 0 ||
+      (form.requirements.recommended?.length ?? 0) > 0 ||
+      form.requirements.notes.trim().length > 0);
   const [reqOpen, setReqOpen] = useState(hasRequirementsContent);
   const hadRequirements = useRef(hasRequirementsContent);
   const reqContainerRef = useRef<HTMLDivElement | null>(null);
@@ -88,8 +92,12 @@ export function ProjectAdvancedTab({
     <div className="flex flex-col gap-5">
       <EditorSectionHeader
         title="进阶声明（全部选填）"
-        scopeLabel="草稿 · 送审后生效"
-        description="前置依赖、冲突与推荐搭配需按需手动填写；下方的变量声明与 Token 占用可在上传文件后自动提取与估算。"
+        scopeLabel={creating ? "上传文件后可自动提取与估算" : "草稿 · 送审后生效"}
+        description={
+          creating
+            ? "前置依赖、冲突与推荐搭配需按需手动填写；变量声明和 Token 占用建议创建草稿上传文件后在编辑页自动提取与估算。"
+            : "前置依赖、冲突与推荐搭配需按需手动填写；下方的变量声明与 Token 占用可在上传文件后自动提取与估算。"
+        }
       />
 
       <details
@@ -98,7 +106,7 @@ export function ProjectAdvancedTab({
         className="overflow-hidden rounded-[10px] border border-[rgba(207,169,110,0.34)] bg-[linear-gradient(180deg,rgba(207,169,110,0.12)_0%,rgba(207,169,110,0.04)_100%)]"
       >
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-[22px] py-4 text-[15px] font-semibold text-accent-strong transition-colors hover:bg-[rgba(207,169,110,0.08)]">
-          <span className="flex items-center gap-2">
+          <span className={creating ? undefined : "flex items-center gap-2"}>
             <span>前置依赖、冲突与推荐搭配</span>
             {reqCount > 0 ? (
               <Badge tone="neutral" size="xs">
@@ -110,7 +118,13 @@ export function ProjectAdvancedTab({
             {reqOpen ? "点击收起" : reqCount > 0 ? `已填 ${reqCount} 条 · 点击展开` : "需手动填写 · 点击展开"}
           </span>
         </summary>
-        <div ref={reqContainerRef} className="border-t border-[rgba(207,169,110,0.22)] bg-surface/85 px-5 pb-5 pt-4">
+        <div
+          ref={reqContainerRef}
+          className={clsx(
+            "border-t border-[rgba(207,169,110,0.22)] bg-surface/85 pb-5 pt-4",
+            creating ? "px-[22px]" : "px-5",
+          )}
+        >
           {feedback.message("requirements")}
           <RequirementsEditor
             value={form.requirements}
@@ -120,10 +134,14 @@ export function ProjectAdvancedTab({
         </div>
       </details>
 
-      <section id="editor-sec-variables" tabIndex={-1} className={`${EDITOR_CARD_CLASS} ${EDITOR_SCROLL_MARGIN_CLASS}`}>
-        <div className="flex flex-wrap items-center gap-2">
+      <section
+        id={creating ? undefined : "editor-sec-variables"}
+        tabIndex={creating ? undefined : -1}
+        className={clsx(EDITOR_CARD_CLASS, !creating && EDITOR_SCROLL_MARGIN_CLASS)}
+      >
+        <div className={creating ? "contents" : "flex flex-wrap items-center gap-2"}>
           <h4 className="m-0 text-[15px] font-semibold text-ink">变量使用声明</h4>
-          {form.variableUsage.entries.length > 0 ? (
+          {!creating && form.variableUsage.entries.length > 0 ? (
             <Badge tone="neutral" size="xs">
               已声明 {form.variableUsage.entries.length} 条
             </Badge>
@@ -138,7 +156,7 @@ export function ProjectAdvancedTab({
         <VariableUsageEditor
           value={form.variableUsage}
           disabled={disabled}
-          preview={variablePreview}
+          preview={variablePreview ?? undefined}
           onRetry={onRetryVariables}
           onChange={(variableUsage) => setForm((previous) => ({ ...previous, variableUsage }))}
         />
@@ -165,7 +183,7 @@ export function ProjectAdvancedTab({
           </div>
         ) : (
           <TokenEstimateEditor
-            idPrefix="editor"
+            idPrefix={creating ? "create" : "editor"}
             value={form.authorTokenEstimate}
             disabled={disabled}
             previousEstimate={previousEstimate}
