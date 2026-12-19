@@ -9,6 +9,7 @@ Standalone Creative Workshop for the card project: the SillyTavern client bundle
 - [apps/worker/web/AGENTS.md](apps/worker/web/AGENTS.md) — Web frontend styling (Tailwind v4, no new global CSS) and component maintenance rules; read before editing `apps/worker/web/`.
 - Before exploring `apps/`, `packages/` or `tools/`, read that directory's `README.md`; read a child README when entering its subtree. Load only the branch relevant to the task, not all READMEs up front.
 - Read the relevant skill in `.agents/skills/` before starting matching work; do not rely on memory of it.
+- Use [ai-native-architecture](.agents/skills/ai-native-architecture/SKILL.md) when choosing where feature logic belongs, changing state or cross-runtime boundaries, or reviewing architecture.
 
 ## Canonical refs & worktrees
 
