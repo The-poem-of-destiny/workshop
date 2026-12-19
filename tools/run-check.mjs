@@ -115,7 +115,7 @@ if (failed.length > 0) {
   for (const item of failed) {
     console.error(`=== FAILED: ${item.name} ===\n${item.output.trimEnd()}\n`);
   }
-  process.exit(1);
+  process.exitCode = 1;
+} else {
+  console.log(`\nAll ${results.length} check(s) passed in ${((Date.now() - started) / 1000).toFixed(2)}s.`);
 }
-
-console.log(`\nAll ${results.length} check(s) passed in ${((Date.now() - started) / 1000).toFixed(2)}s.`);
