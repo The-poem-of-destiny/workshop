@@ -2,7 +2,15 @@ import { PRESET_TAG_GROUPS, type ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
-import { ApiError, formatApiErrorMessage, formatUserError, type HomeResponse, type ProjectSummary } from "./api";
+import {
+  ApiError,
+  api,
+  formatApiErrorMessage,
+  formatUserError,
+  getSessionGeneration,
+  type HomeResponse,
+  type ProjectSummary,
+} from "./api";
 import { IntroSplash } from "./components/IntroSplash";
 import { TurnstileDialog } from "./components/TurnstileDialog";
 import { ToastViewport, useToastQueue } from "./components/ui/toast";
@@ -10,10 +18,12 @@ import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
 import { type HostContext, useHostConnection } from "./features/installed/useHostConnection";
 import { useInstalledProjects } from "./features/installed/useInstalledProjects";
+import type { NotificationAction } from "./features/notifications/notificationModel";
+import { useInboxNotifications } from "./features/notifications/useInboxNotifications";
 import { BannedAccountView } from "./features/policy/BannedAccountView";
 import type { DiscordPromptTarget } from "./features/policy/DiscordLinkPrompt";
 import { useSiteChangelogUnread } from "./features/policy/siteChangelogUnread";
-import { useAuthorReviewNotifications } from "./features/projects/authorReviewNotifications";
+import type { EditorTabId } from "./features/projects/authoring/editorState";
 import { Discovery } from "./features/projects/Discovery";
 import { hasEditorialPlacement } from "./features/projects/discoveryPresentation";
 import type { DiscoveryPool } from "./features/projects/ProjectCard";
@@ -265,10 +275,181 @@ function useSelectedProjectDetail(discordPrompt: DiscordPromptTarget | null) {
   return { selected, setSelected, clearSavedScroll, openProjectDetail, closeProjectDetail };
 }
 
+function useInboxNavigation({
+  me,
+  unreadNotificationsCount,
+  completePolicy,
+  reviewer,
+  selected,
+  detailOpener,
+  setView,
+  setSelected,
+  setInitialProjectSelection,
+  setNotice,
+  setError,
+  leaveCatalogueDetail,
+  openCatalogueDetail,
+}: {
+  me: ReturnType<typeof useWorkshopSession>["me"];
+  unreadNotificationsCount: number;
+  completePolicy: ReturnType<typeof useWorkshopSession>["completePolicy"];
+  reviewer: boolean;
+  selected: ProjectSummary | null;
+  detailOpener: { current: HTMLElement | null };
+  setView: ReturnType<typeof useWorkshopNavigation>["setView"];
+  setSelected: (project: ProjectSummary | null) => void;
+  setInitialProjectSelection: (selection: { id: string; tab: EditorTabId; nonce: number } | null) => void;
+  setNotice: (message: string | null) => void;
+  setError: (message: string | null) => void;
+  leaveCatalogueDetail: (finish?: () => void) => void;
+  openCatalogueDetail: (project: ProjectSummary | null) => void;
+}) {
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [policyCompletedSeq, setPolicyCompletedSeq] = useState(0);
+  const inbox = useInboxNotifications({
+    me,
+    initialUnreadCount: unreadNotificationsCount,
+    policyCompletedSeq,
+    open: inboxOpen,
+  });
+  const handleCompletePolicy = useCallback(
+    (nextPolicy: Parameters<typeof completePolicy>[0]) => {
+      completePolicy(nextPolicy);
+      setPolicyCompletedSeq((count) => count + 1);
+    },
+    [completePolicy],
+  );
+  useEffect(() => {
+    if (!me || me.banned) {
+      setInboxOpen(false);
+      setPolicyCompletedSeq(0);
+    }
+  }, [me]);
+  const selectionNonceRef = useRef(0);
+  const projectLookupSeqRef = useRef(0);
+
+  const setInboxOpenSafe = useCallback((open: boolean) => {
+    if (!open) projectLookupSeqRef.current += 1;
+    setInboxOpen(open);
+  }, []);
+
+  useEffect(
+    () => () => {
+      projectLookupSeqRef.current += 1;
+    },
+    [],
+  );
+
+  const openAuthorProject = useCallback(
+    (projectId: string, tab: EditorTabId = "release"): boolean => {
+      if (!setView("projects")) return false;
+      selectionNonceRef.current += 1;
+      setInitialProjectSelection({ id: projectId, tab, nonce: selectionNonceRef.current });
+      return true;
+    },
+    [setInitialProjectSelection, setView],
+  );
+
+  const editProject = useCallback(
+    (project: ProjectSummary) => {
+      selectionNonceRef.current += 1;
+      setInitialProjectSelection({ id: project.id, tab: "profile", nonce: selectionNonceRef.current });
+      setView("projects");
+    },
+    [setInitialProjectSelection, setView],
+  );
+
+  const transitionFromInbox = (apply: () => void): void => {
+    if (selected && document.querySelector(".detail [data-detail-saving]")) {
+      setNotice("请等待当前项目详情保存完成后再跳转。");
+      return;
+    }
+    if (!selected) {
+      apply();
+      return;
+    }
+    const seq = ++projectLookupSeqRef.current;
+    const session = getSessionGeneration();
+    setInboxOpen(false);
+    requestAnimationFrame(() => {
+      if (seq !== projectLookupSeqRef.current || session !== getSessionGeneration()) return;
+      leaveCatalogueDetail(apply);
+    });
+  };
+
+  const handleInboxNavigate = (action: NotificationAction): void => {
+    if (action.kind === "author_project") {
+      transitionFromInbox(() => {
+        if (openAuthorProject(action.projectId, action.tab)) {
+          setSelected(null);
+          setInboxOpen(false);
+        }
+      });
+      return;
+    }
+    if (action.kind === "author_projects") {
+      transitionFromInbox(() => {
+        if (setView("projects")) {
+          setSelected(null);
+          setInboxOpen(false);
+        }
+      });
+      return;
+    }
+    if (action.kind === "review_workbench") {
+      if (!reviewer) return;
+      transitionFromInbox(() => {
+        if (setView("admin")) {
+          setSelected(null);
+          setInboxOpen(false);
+        }
+      });
+      return;
+    }
+    if (selected && document.querySelector(".detail [data-detail-saving]")) {
+      setNotice("请等待当前项目详情保存完成后再跳转。");
+      return;
+    }
+    const seq = ++projectLookupSeqRef.current;
+    const session = getSessionGeneration();
+    void api
+      .project(action.projectId)
+      .then((detail) => {
+        if (seq !== projectLookupSeqRef.current || session !== getSessionGeneration()) return;
+        setInboxOpen(false);
+        requestAnimationFrame(() => {
+          if (seq !== projectLookupSeqRef.current || session !== getSessionGeneration()) return;
+          leaveCatalogueDetail(() => {
+            detailOpener.current = null;
+            openCatalogueDetail(detail);
+          });
+        });
+      })
+      .catch((reason) => {
+        if (seq !== projectLookupSeqRef.current || session !== getSessionGeneration()) return;
+        if (reason instanceof ApiError && reason.status === 404) {
+          setNotice("该项目当前未公开或已删除，可在「我的项目」中查看。");
+          return;
+        }
+        setError(formatUserError(reason));
+      });
+  };
+
+  return {
+    inboxOpen,
+    setInboxOpen: setInboxOpenSafe,
+    inbox,
+    handleCompletePolicy,
+    handleEditProject: editProject,
+    handleInboxNavigate,
+  };
+}
+
 export function App() {
   const [initialProjectSelection, setInitialProjectSelection] = useState<{
     id: string;
-    tab: "profile" | "release";
+    tab: EditorTabId;
+    nonce: number;
   } | null>(null);
   const [helpDialog, setHelpDialog] = useState<"faq" | "migration" | null>(null);
   const changelog = useSiteChangelogUnread();
@@ -304,6 +485,7 @@ export function App() {
   const {
     me,
     canAuthor,
+    unreadNotificationsCount,
     pendingPolicyUser,
     policyState,
     policyDialogOpen,
@@ -342,19 +524,6 @@ export function App() {
   const { installedUpdateCount, installedItems, installedLoading, installedPending, reloadInstalledProjects } =
     useInstalledProjects(host.context, view === "installed");
   const [avatarFailed, setAvatarFailed] = useAvatarFailure(me?.avatarUrl);
-  const handleOpenAuthorProject = useCallback(
-    (projectId: string) => {
-      if (!setView("projects")) return;
-      setSelected(null);
-      setInitialProjectSelection({ id: projectId, tab: "release" });
-    },
-    [setSelected, setView],
-  );
-  const { syncAuthorProjects } = useAuthorReviewNotifications({
-    me,
-    pushToast,
-    onOpenProject: handleOpenAuthorProject,
-  });
   const published = usePublishedDetail(isBanned ? undefined : selected?.id);
   const interactions = useProjectInteractions(
     me ? published.detail?.id : undefined,
@@ -380,13 +549,6 @@ export function App() {
     host.setInstallTarget(null);
     host.prepareInstallInspection();
   };
-  const handleEditProject = useCallback(
-    (project: ProjectSummary) => {
-      setInitialProjectSelection({ id: project.id, tab: "profile" });
-      setView("projects");
-    },
-    [setView],
-  );
 
   const installedAvailable = embedded || Boolean(host.context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
@@ -407,6 +569,22 @@ export function App() {
       setSelected(null);
     });
   };
+  const { inboxOpen, setInboxOpen, inbox, handleCompletePolicy, handleEditProject, handleInboxNavigate } =
+    useInboxNavigation({
+      me,
+      unreadNotificationsCount,
+      completePolicy,
+      reviewer,
+      selected,
+      detailOpener,
+      setView,
+      setSelected,
+      setInitialProjectSelection,
+      setNotice,
+      setError,
+      leaveCatalogueDetail,
+      openCatalogueDetail,
+    });
 
   if (home.status === "error" && home.error instanceof ApiError && home.error.status === 503) {
     if (home.error.code === "maintenance") {
@@ -438,6 +616,8 @@ export function App() {
         embedded={embedded}
         hostToolbar={hostToolbar}
         me={me}
+        unreadNotificationsCount={inbox.unreadCount}
+        onOpenInbox={() => setInboxOpen(true)}
         pendingPolicyUser={pendingPolicyUser}
         onOpenPolicy={() => setPolicyDialogOpen(true)}
         onOpenHelpDialog={setHelpDialog}
@@ -564,7 +744,7 @@ export function App() {
             prepareInstall={host.prepareInstall}
             instanceOperation={host.instanceOperation}
             onPublication={onPublication}
-            onProjectsLoaded={syncAuthorProjects}
+            onPendingSubmissionResolved={() => void inbox.refreshUnread(true)}
             onOpenCollection={(value) => browseWith(() => setCollection(value))}
             onOpenAuthor={(value) => browseWith(() => setAuthor(value))}
           >
@@ -628,12 +808,17 @@ export function App() {
         setPolicyDialogOpen={setPolicyDialogOpen}
         pendingPolicyUser={pendingPolicyUser}
         policyState={policyState}
-        completePolicy={completePolicy}
+        completePolicy={handleCompletePolicy}
         logout={logout}
         discordPrompt={discordPrompt}
         setDiscordPrompt={setDiscordPrompt}
         helpDialog={helpDialog}
         setHelpDialog={setHelpDialog}
+        inboxOpen={inboxOpen}
+        setInboxOpen={setInboxOpen}
+        inbox={inbox}
+        isReviewer={reviewer}
+        onInboxNavigate={handleInboxNavigate}
         changelog={changelog}
         communityInviteUrl={communityInviteUrl}
         me={me}

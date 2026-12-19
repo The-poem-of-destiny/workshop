@@ -8,6 +8,11 @@ import {
 } from "@workshop/contracts";
 import { parseIncludedTypes } from "./authoring-model.js";
 import { literalLikePattern } from "./literal-like-pattern.js";
+import {
+  memberRoleChangedNotificationStatement,
+  memberUnbannedNotificationStatement,
+  projectAdminActionNotificationStatement,
+} from "./notifications.js";
 
 export function parseJson(value: string | null): unknown {
   if (value === null) return null;
@@ -165,6 +170,7 @@ export async function restoreAdminProject(db: D1Database, projectId: string, exp
 
   const now = new Date().toISOString();
   const nextVersion = expectedVersion + 1;
+  const auditId = crypto.randomUUID();
   const results = await db.batch([
     db
       .prepare(`
@@ -179,13 +185,14 @@ export async function restoreAdminProject(db: D1Database, projectId: string, exp
       SELECT ?, 'project.restore', 'project', ?, ?, ?, ?
       WHERE changes() = 1
     `)
-      .bind(
-        crypto.randomUUID(),
-        projectId,
-        actorId,
-        serializeAuditDetail("project.restore", { rowVersion: nextVersion }),
-        now,
-      ),
+      .bind(auditId, projectId, actorId, serializeAuditDetail("project.restore", { rowVersion: nextVersion }), now),
+    projectAdminActionNotificationStatement(db, {
+      auditId,
+      projectId,
+      actorId,
+      action: "restored",
+      now,
+    }),
   ]);
   if ((results[0]?.meta.changes ?? 0) === 0) {
     const latest = await db
@@ -242,7 +249,8 @@ export async function setAdminMemberBan(
     return { kind: "ok" as const, bannedAt: now, banReason: reason };
   }
 
-  const results = await db.batch([
+  const unbanAuditId = crypto.randomUUID();
+  const unbanStatements: D1PreparedStatement[] = [
     db
       .prepare(`
       UPDATE users
@@ -257,13 +265,24 @@ export async function setAdminMemberBan(
       WHERE changes() = 1
     `)
       .bind(
-        crypto.randomUUID(),
+        unbanAuditId,
         targetUserId,
         actor.userId,
         serializeAuditDetail("member.unban", { previousReason: target.ban_reason }),
         now,
       ),
-  ]);
+  ];
+  if (target.banned_at !== null) {
+    unbanStatements.push(
+      memberUnbannedNotificationStatement(db, {
+        auditId: unbanAuditId,
+        targetUserId,
+        previousBannedAt: target.banned_at,
+        now,
+      }),
+    );
+  }
+  const results = await db.batch(unbanStatements);
   if ((results[0]?.meta.changes ?? 0) === 0) return { kind: "forbidden_target" as const };
   return { kind: "ok" as const, bannedAt: null, banReason: null };
 }
@@ -308,6 +327,17 @@ export async function changeAdminMemberRole(
       WHERE user_id = ? AND EXISTS (SELECT 1 FROM audit_events WHERE id = ?)
     `)
       .bind(now, targetUserId, auditId),
+    ...(target.role !== role
+      ? [
+          memberRoleChangedNotificationStatement(db, {
+            auditId,
+            targetUserId,
+            fromRole: target.role,
+            toRole: role,
+            now,
+          }),
+        ]
+      : []),
   ]);
   if (results[0]?.meta.changes === 0) return { kind: "last_owner" as const };
   return { kind: "ok" as const };

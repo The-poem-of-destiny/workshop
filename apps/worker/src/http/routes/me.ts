@@ -8,6 +8,10 @@ import {
   meResponseSchema,
   meStateResponseSchema,
   myRecommendationsResponseSchema,
+  notificationsListResponseSchema,
+  notificationsReadRequestSchema,
+  notificationsReadResponseSchema,
+  notificationsUnreadResponseSchema,
   policyAcceptanceInputSchema,
   policyAcceptanceResponseSchema,
 } from "@workshop/contracts";
@@ -105,6 +109,73 @@ meRoutes.get("/recommendations", async (c) => {
       : jsonError(c, "unauthorized", "Login required");
   }
   return c.json(myRecommendationsResponseSchema.parse(result.data));
+});
+
+meRoutes.get("/notifications", async (c) => {
+  const rawLimit = c.req.query("limit");
+  let limit = 20;
+  if (rawLimit !== undefined && rawLimit !== "") {
+    if (!/^\d+$/.test(rawLimit)) return jsonError(c, "bad_request", "Invalid limit");
+    const parsedLimit = Number(rawLimit);
+    if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 50) {
+      return jsonError(c, "bad_request", "Limit must be between 1 and 50");
+    }
+    limit = parsedLimit;
+  }
+  const rawUnread = c.req.query("unreadOnly");
+  const unreadOnly = rawUnread === "1" || rawUnread === "true";
+  if (rawUnread !== undefined && rawUnread !== "" && !unreadOnly && rawUnread !== "0" && rawUnread !== "false") {
+    return jsonError(c, "bad_request", "Invalid unreadOnly flag");
+  }
+  const cursor = c.req.query("cursor");
+  const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), {
+    kind: "notifications",
+    limit,
+    cursor: cursor || undefined,
+    unreadOnly,
+  });
+  if (!result.ok) {
+    if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
+    if (result.error === "policy_required") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
+    if (result.error === "invalid_cursor") return jsonError(c, "bad_request", "Invalid cursor");
+    return jsonError(c, "unauthorized", "Login required");
+  }
+  return c.json(notificationsListResponseSchema.parse(result.data));
+});
+
+meRoutes.get("/notifications/unread", async (c) => {
+  const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), { kind: "notifications_unread" });
+  if (!result.ok) {
+    if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
+    return result.error === "policy_required"
+      ? jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE)
+      : jsonError(c, "unauthorized", "Login required");
+  }
+  return c.json(notificationsUnreadResponseSchema.parse(result.data));
+});
+
+meRoutes.post("/notifications/read", async (c) => {
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return jsonError(c, "bad_request", "Invalid JSON body");
+  }
+  const parsed = notificationsReadRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    return jsonError(c, "bad_request", "Invalid notification read request", parsed.error.flatten());
+  }
+  const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), {
+    kind: "notifications_read",
+    input: parsed.data,
+  });
+  if (!result.ok) {
+    if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
+    return result.error === "policy_required"
+      ? jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE)
+      : jsonError(c, "unauthorized", "Login required");
+  }
+  return c.json(notificationsReadResponseSchema.parse(result.data));
 });
 
 meRoutes.get("/state", async (c) => {

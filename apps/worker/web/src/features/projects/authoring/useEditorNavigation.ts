@@ -26,8 +26,15 @@ export function beforeLocateEditorField(
   return undefined;
 }
 
-export function useEditorNavigation(initialTab: EditorTabId = "profile") {
+export function useEditorNavigation(initialTab: EditorTabId = "profile", initialTabNonce?: number) {
   const [activeTab, setActiveTab] = useState<EditorTabId>(initialTab);
+  const lastNonceRef = useRef(initialTabNonce);
+  useEffect(() => {
+    if (initialTabNonce !== undefined && initialTabNonce !== lastNonceRef.current) {
+      lastNonceRef.current = initialTabNonce;
+      setActiveTab(initialTab);
+    }
+  }, [initialTab, initialTabNonce]);
   function selectTab(id: EditorTabId) {
     setActiveTab(id);
     window.scrollTo({ top: 0, behavior: "smooth" });

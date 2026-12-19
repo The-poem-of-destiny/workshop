@@ -1,12 +1,13 @@
 import type { ReactNode, RefObject } from "react";
 import { Component, lazy, Suspense } from "react";
-import { type AuthorProject, api, formatUserError, type ProjectSummary } from "../api";
+import { api, formatUserError, type ProjectSummary } from "../api";
 import { Button } from "../components/ui/button";
 import type { InstalledItem } from "../features/installed/Installed";
 import { Installed } from "../features/installed/Installed";
 import type { useHostConnection } from "../features/installed/useHostConnection";
 import { runBatchInstall, runBatchUpdate } from "../features/installed/useHostMutations";
 import type { useInstalledProjects } from "../features/installed/useInstalledProjects";
+import type { EditorTabId } from "../features/projects/authoring/editorState";
 import { useCoverWrites } from "../features/projects/authoring/useCoverWrites";
 import { CollectionsDirectory } from "../features/projects/CollectionsDirectory";
 import { Subscriptions } from "../features/projects/Subscriptions";
@@ -107,7 +108,7 @@ export function WorkshopWorkspaces({
   prepareInstall,
   instanceOperation,
   onPublication,
-  onProjectsLoaded,
+  onPendingSubmissionResolved,
   onOpenCollection,
   onOpenAuthor,
   children,
@@ -117,8 +118,8 @@ export function WorkshopWorkspaces({
   me: ReturnType<typeof useWorkshopSession>["me"];
   canAuthor: boolean;
   communityInviteUrl?: string | null;
-  initialProjectSelection: { id: string; tab: "profile" | "release" } | null;
-  setInitialProjectSelection: (selection: { id: string; tab: "profile" | "release" } | null) => void;
+  initialProjectSelection: { id: string; tab: EditorTabId; nonce: number } | null;
+  setInitialProjectSelection: (selection: { id: string; tab: EditorTabId; nonce: number } | null) => void;
   setView: ReturnType<typeof useWorkshopNavigation>["setView"];
   setError: (message: string | null) => void;
   setNotice: (message: string | null) => void;
@@ -147,7 +148,7 @@ export function WorkshopWorkspaces({
   prepareInstall: (project: ProjectSummary, action?: "install" | "update", instanceId?: string) => Promise<void>;
   instanceOperation: (item: InstalledItem, action: "uninstall" | "migrate") => void;
   onPublication: () => void;
-  onProjectsLoaded?: (items: readonly AuthorProject[]) => void;
+  onPendingSubmissionResolved?: () => void;
   onOpenCollection: (collection: { id: string; title: string }) => void;
   onOpenAuthor: (author: { id: string; name: string }) => void;
   children: ReactNode;
@@ -181,7 +182,7 @@ export function WorkshopWorkspaces({
         onDirtyChange={onDirtyChange}
         onCreated={(projectId) => {
           onDirtyChange(false);
-          setInitialProjectSelection({ id: projectId, tab: "release" });
+          setInitialProjectSelection({ id: projectId, tab: "release", nonce: Date.now() });
           setView("projects");
         }}
         onCancel={() => setView("projects")}
@@ -198,9 +199,10 @@ export function WorkshopWorkspaces({
         onDirtyChange={onDirtyChange}
         initialSelectedId={initialProjectSelection?.id ?? null}
         initialSelectedTab={initialProjectSelection?.tab}
+        initialSelectedNonce={initialProjectSelection?.nonce}
         onInitialSelectionConsumed={() => setInitialProjectSelection(null)}
         onPublication={onPublication}
-        onProjectsLoaded={onProjectsLoaded}
+        onPendingSubmissionResolved={onPendingSubmissionResolved}
         onCreate={() => setView("create")}
         onPreview={(project, opener) => {
           detailOpener.current = opener;
