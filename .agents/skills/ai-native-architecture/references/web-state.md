@@ -4,7 +4,8 @@
 
 ## 按复杂度选择实现
 
-- 组合筛选可参考 [taxonomyFilters](../../../../apps/worker/web/src/features/catalogue/useCatalogueFilters.ts) 的转换方式。需要独立验证时把状态、动作和转换放入同一纯 TS 文件，React Hook 只负责连接。
+- 组合筛选可参考 [taxonomyFilters](../../../../apps/worker/web/src/features/catalogue/taxonomyFilters.ts) 和[作者列表规则](../../../../apps/worker/web/src/features/projects/projectList.ts)。状态标签和筛选共享判断。
+- 多文件选择参考[正则文件规则](../../../../apps/worker/web/src/features/projects/authoring/regexSelection.ts)。筛选后保留原始下标，解析结果通过会话或选择代次检查后再合并。
 - 有外部操作的队列可参考 [runBatchQueue](../../../../apps/worker/web/src/features/installed/batchQueue.ts)。把执行与取消交给显式依赖。纯转换只计算下一状态，避免在 reducer 里请求、启动定时器或访问 DOM。
 - 用户点击触发写入，订阅、定时器、浏览器事件和生命周期同步可用 Effect，提供清理与过期结果保护。只在当前流程确实需要时引入新 Hook。
 
