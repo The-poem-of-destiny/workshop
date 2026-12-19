@@ -2,8 +2,8 @@ import { clsx } from "clsx";
 import { Check, Copy, MoreHorizontal } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ProjectSummary } from "../../api";
+import type { InstallState } from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
-import type { InstallState } from "./ProjectDetail";
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
   try {

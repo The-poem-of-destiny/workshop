@@ -1,9 +1,11 @@
-export type HostWorldbooks = {
-  primary?: string | null;
-  additional?: string[];
-  available?: string[];
+export type ParsedHostWorldbooks = {
+  primary: string | null;
+  additional: string[];
+  available: string[];
   chat?: string | null;
 };
+
+export type HostWorldbooks = Partial<ParsedHostWorldbooks>;
 
 export function resolveScanScope(worldbooks: HostWorldbooks | null | undefined, customSelection: string[] | null) {
   const available = new Set(worldbooks?.available);

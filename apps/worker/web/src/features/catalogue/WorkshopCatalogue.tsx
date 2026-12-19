@@ -5,11 +5,11 @@ import { formatUserError, type MeResponse, type ProjectSummary } from "../../api
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import type { ToastInput } from "../../components/ui/toast";
+import type { InstallState } from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import { CATALOGUE_HEADING_CLASS } from "../projects/CardMetaParts";
 import { CollectionAuthorBanner } from "../projects/CollectionAuthorBanner";
 import { type DiscoveryPool, ProjectCard } from "../projects/ProjectCard";
-import type { InstallState } from "../projects/ProjectDetail";
 import type { SubscriptionMutations } from "../projects/subscriptionUpdates";
 import { CatalogueLoadMoreFooter } from "./CatalogueLoadMore";
 import { CatalogueSkeletonCards } from "./CatalogueSkeleton";

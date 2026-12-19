@@ -25,6 +25,7 @@ import { projectTypeBadgeClass } from "../../components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Markdown } from "../../lib/markdown";
 import { prefetchTurnstileToken } from "../../lib/turnstile";
+import type { InstallState } from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import {
   contentKindBadgeClass,
@@ -50,7 +51,6 @@ import { TokenEstimateRailSection } from "./TokenEstimateRailSection";
 import { type ProjectInteractions, withInteractionCounts } from "./useProjectInteractions";
 import type { PublishedDetail } from "./usePublishedDetail";
 
-export type InstallState = "notInstalled" | "upToDate" | "updateAvailable" | "localChanged" | "scanIncomplete";
 const installLabels: Record<InstallState, string> = {
   notInstalled: "安装",
   upToDate: "已是最新",
