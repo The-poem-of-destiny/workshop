@@ -8,8 +8,8 @@ import { hasPendingDraftFiles } from "./draftFlush";
 import type { EditorRefresh, Recovery } from "./draftWrite";
 import type { EditorTabId } from "./EditorWorkspaceChrome";
 import {
-  beforeLocateEditorField,
   collectPendingFileLabels,
+  editorActions,
   formatVersionBadge,
   hasAdvancedContent,
   resolveEditorCrop,
@@ -19,7 +19,6 @@ import {
   resolveEditorSubtitle,
   resolveReadOnlyReason,
   resolveTabBadge,
-  useEditorIssueFocus,
 } from "./editorState";
 import type { VisibilityRecovery } from "./ProjectDangerZone";
 import type { useCoverWrites } from "./useCoverWrites";
@@ -28,6 +27,7 @@ import { useDraftCoverAndHistory } from "./useDraftCoverAndHistory";
 import { useDraftCoverRecovery } from "./useDraftCoverRecovery";
 import { useDraftMetadataActions } from "./useDraftMetadataActions";
 import { useDraftSubmissionActions } from "./useDraftSubmissionActions";
+import { beforeLocateEditorField, useEditorNavigation } from "./useEditorNavigation";
 import {
   applyRecoveredCover,
   applyUploadedCover,
@@ -94,16 +94,15 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   const {
     canAuthor = true,
     entry,
-    initialTab = "profile",
-    versionBusy = false,
-    acknowledgedRowVersion = null,
+
     onRefresh,
     uploadCoverFile,
     onError,
     onNotice,
     onDirtyChange,
   } = props;
-  const [activeTab, setActiveTab] = useState<EditorTabId>(initialTab);
+  const navigation = useEditorNavigation(props.initialTab);
+  const { activeTab, setActiveTab, issueFocus } = navigation;
   const [form, setForm] = useState<ProjectForm>(() => projectForm(entry.project, entry));
   const [savedForm, setSavedForm] = useState(() => JSON.stringify(projectForm(entry.project, entry)));
   const [workingVersionId, setWorkingVersionId] = useState(entry.workingVersionId);
@@ -140,7 +139,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     savedForm,
     hasPendingFiles,
     Boolean(recovery),
-    acknowledgedRowVersion,
+    props.acknowledgedRowVersion ?? null,
     setRowVersion,
   );
   const { coverUrl, submissions, submissionError, setHistoryNonce } = useDraftCoverAndHistory(
@@ -201,12 +200,6 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   });
   useInvalidateAssetsOnClose(assetGeneration);
 
-  function selectTab(id: EditorTabId): void {
-    setActiveTab(id);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  const issueFocus = useEditorIssueFocus(setActiveTab, selectTab);
   const onCoverUploaded = (
     file: File,
     key: string,
@@ -285,13 +278,13 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     onNotice,
     onError,
   });
-  const anyBusy = busy || versionBusy;
+  const anyBusy = busy || Boolean(props.versionBusy);
+  const checkingFiles = parsingAssets > 0 || cover.checking;
+  const advancedFilled = hasAdvancedContent(form);
   const metadataInvalid = Boolean(feedback.first);
   const draftVersionLabel = formatVersionBadge(form.versionLabel, workingVersionId ? "编辑中" : "未建版本");
   return {
-    activeTab,
-    setActiveTab,
-    selectTab,
+    ...navigation,
     form,
     setForm,
     workingVersionId,
@@ -324,66 +317,24 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     pendingFileLabels,
     dirty,
     dirtyTabs,
-    issueFocus,
     save,
     feedback,
     actions,
     readSavedCover,
     metadataInvalid,
     draftVersionLabel,
-    ...editorChrome({
-      anyBusy,
-      recovery,
-      readOnly,
+    checkingFiles,
+    hasUnsavedDraftChanges: metadataDirty || hasPendingFiles,
+    topActions: editorActions({
       lock,
-      feedback,
-      metadataInvalid,
-      dirtyTabs,
-      activeTab,
-      draftVersionLabel,
-      inventory,
-      form,
+      readOnly,
+      allowNewVersion: Boolean(props.onNewVersion),
       workingVersionId,
-      cover,
-      parsingAssets,
+      hasProjectType: Boolean(form.projectType),
+      busy: anyBusy,
+      checkingFiles,
+      metadataInvalid,
     }),
-  };
-}
-
-export type ProjectEditorState = ReturnType<typeof useProjectEditorState>;
-
-function editorChrome({
-  anyBusy,
-  recovery,
-  readOnly,
-  lock,
-  feedback,
-  metadataInvalid,
-  dirtyTabs,
-  activeTab,
-  draftVersionLabel,
-  inventory,
-  form,
-  workingVersionId,
-  cover,
-  parsingAssets,
-}: {
-  anyBusy: boolean;
-  recovery: Recovery | null;
-  readOnly: boolean;
-  lock: ReturnType<typeof resolveEditorLockContext>;
-  feedback: ReturnType<typeof useDraftMetadataActions>["feedback"];
-  metadataInvalid: boolean;
-  dirtyTabs: ReturnType<typeof resolveEditorDirtyState>["dirtyTabs"];
-  activeTab: EditorTabId;
-  draftVersionLabel: string;
-  inventory: ReturnType<typeof useSavedEntries>;
-  form: ProjectForm;
-  workingVersionId: string | null;
-  cover: ReturnType<typeof usePendingCover>;
-  parsingAssets: number;
-}) {
-  return {
     status: resolveEditorStatus({
       anyBusy,
       recovering: Boolean(recovery),
@@ -395,15 +346,7 @@ function editorChrome({
       livePending: dirtyTabs.livePending,
     }),
     subtitle: resolveEditorSubtitle({ activeTab, lock, draftVersionLabel }),
-    tabBadge: (id: EditorTabId) =>
-      resolveTabBadge(id, inventory.loading, inventory.entries.length, hasAdvancedContent(form)),
-    saveDisabled:
-      anyBusy ||
-      Boolean(recovery) ||
-      !workingVersionId ||
-      readOnly ||
-      metadataInvalid ||
-      cover.checking ||
-      parsingAssets > 0,
+    tabBadge: (id: EditorTabId) => resolveTabBadge(id, inventory.loading, inventory.entries.length, advancedFilled),
   };
 }
+export type ProjectEditorState = ReturnType<typeof useProjectEditorState>;

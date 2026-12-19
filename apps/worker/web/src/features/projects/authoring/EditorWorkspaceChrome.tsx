@@ -3,6 +3,7 @@ import { ArrowLeft, Eye } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { handleTabListKeyDown, TabButton } from "../../../components/ui/tabs";
 import type { Recovery } from "./draftWrite";
+import type { EditorActions } from "./editorState";
 
 export type EditorTabId = "profile" | "release" | "visuals" | "advanced" | "manage";
 
@@ -273,16 +274,10 @@ export function EditorTopBar({
   activeTab,
   dirtyTabs,
   tabBadge,
-  canAuthor,
+  actions,
   readOnly,
-  workingVersionId,
   anyBusy,
-  saveDisabled,
   hasUnsavedDraftChanges,
-  canCreateNewVersion,
-  canSubmitAction,
-  canCreateFirstVersion,
-  missingProjectType = false,
   showPreview,
   onBack,
   onPreview,
@@ -303,16 +298,10 @@ export function EditorTopBar({
   activeTab: EditorTabId;
   dirtyTabs: ReadonlySet<EditorTabId>;
   tabBadge: (id: EditorTabId) => string | null;
-  canAuthor: boolean;
+  actions: EditorActions;
   readOnly: boolean;
-  workingVersionId: string | null;
   anyBusy: boolean;
-  saveDisabled: boolean;
   hasUnsavedDraftChanges: boolean;
-  canCreateNewVersion: boolean;
-  canSubmitAction: boolean;
-  canCreateFirstVersion: boolean;
-  missingProjectType?: boolean;
   showPreview: boolean;
   onBack: () => void;
   onPreview?: (opener: HTMLElement) => void;
@@ -364,10 +353,10 @@ export function EditorTopBar({
             </button>
           ) : null}
 
-          {canAuthor && !readOnly && workingVersionId ? (
+          {actions.kind === "draft" ? (
             <button
               type="button"
-              disabled={saveDisabled}
+              disabled={actions.saveDisabled}
               onClick={onSave}
               className={clsx(
                 "inline-flex h-8 shrink-0 items-center rounded-[7px] border px-3 text-compact font-medium transition-colors disabled:opacity-50 sm:h-9 sm:px-3.5",
@@ -380,28 +369,34 @@ export function EditorTopBar({
             </button>
           ) : null}
 
-          {canAuthor ? (
-            readOnly ? (
-              canCreateNewVersion ? (
-                <button type="button" disabled={anyBusy} onClick={onNewVersion} className={EDITOR_PRIMARY_BTN_CLASS}>
-                  新建版本
-                </button>
-              ) : null
-            ) : !workingVersionId ? (
-              <button
-                type="button"
-                disabled={!canCreateFirstVersion}
-                title={missingProjectType ? "请先在「作品资料」中选择主要分类" : undefined}
-                onClick={onCreateFirstVersion}
-                className={EDITOR_PRIMARY_BTN_CLASS}
-              >
-                创建首个版本
-              </button>
-            ) : (
-              <button type="button" disabled={!canSubmitAction} onClick={onSubmit} className={EDITOR_PRIMARY_BTN_CLASS}>
-                核对送审
-              </button>
-            )
+          {actions.kind === "new" ? (
+            <button
+              type="button"
+              disabled={actions.disabled}
+              onClick={onNewVersion}
+              className={EDITOR_PRIMARY_BTN_CLASS}
+            >
+              新建版本
+            </button>
+          ) : actions.kind === "first" ? (
+            <button
+              type="button"
+              disabled={actions.disabled}
+              title={actions.missingProjectType ? "请先在「作品资料」中选择主要分类" : undefined}
+              onClick={onCreateFirstVersion}
+              className={EDITOR_PRIMARY_BTN_CLASS}
+            >
+              创建首个版本
+            </button>
+          ) : actions.kind === "draft" ? (
+            <button
+              type="button"
+              disabled={actions.reviewDisabled}
+              onClick={onSubmit}
+              className={EDITOR_PRIMARY_BTN_CLASS}
+            >
+              核对送审
+            </button>
           ) : null}
         </>
       }

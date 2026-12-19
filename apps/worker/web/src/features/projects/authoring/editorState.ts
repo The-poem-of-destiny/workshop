@@ -1,15 +1,8 @@
-import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import type { AuthorProject } from "../../../api";
-import {
-  type MetadataIssue,
-  type ProjectForm,
-  parseAuthorTokenEstimateForm,
-  type RequirementIssue,
-  type TokenEstimateIssue,
-} from "../projectMetadata";
+import { type ProjectForm, parseAuthorTokenEstimateForm } from "../projectMetadata";
 import type { EditorTabId } from "./EditorWorkspaceChrome";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
-import type { BeforeLocateResult, MetadataField } from "./useMetadataFeedback";
+import type { MetadataField } from "./useMetadataFeedback";
 import type { usePendingCover } from "./usePendingImage";
 
 const PROFILE_KEYS: ReadonlyArray<keyof ProjectForm> = [
@@ -89,8 +82,37 @@ export function collectPendingFileLabels(assets: ReturnType<typeof useDraftAsset
   return labels;
 }
 
-export function isHiddenPublishedProject(project: AuthorProject["project"]): boolean {
-  return Boolean(project.publishedVersionId && project.visibility !== "public");
+export type EditorActions =
+  | { kind: "none" }
+  | { kind: "new"; disabled: boolean }
+  | { kind: "first"; disabled: boolean; missingProjectType: boolean }
+  | { kind: "draft"; saveDisabled: boolean; reviewDisabled: boolean };
+
+export function editorActions(input: {
+  lock: Pick<EditorLockContext, "canAuthor" | "archived" | "hiddenPublished">;
+  readOnly: boolean;
+  allowNewVersion: boolean;
+  workingVersionId: string | null;
+  hasProjectType: boolean;
+  busy: boolean;
+  checkingFiles: boolean;
+  metadataInvalid: boolean;
+}): EditorActions {
+  if (!input.lock.canAuthor) return { kind: "none" };
+  if (input.readOnly) {
+    return input.allowNewVersion && !input.lock.archived && !input.lock.hiddenPublished
+      ? { kind: "new", disabled: input.busy }
+      : { kind: "none" };
+  }
+  if (!input.workingVersionId)
+    return {
+      kind: "first",
+      disabled: input.busy || !input.hasProjectType || input.metadataInvalid,
+      missingProjectType: !input.hasProjectType,
+    };
+  // Review can explain invalid metadata even when saving is disabled.
+  const reviewDisabled = input.busy || input.checkingFiles;
+  return { kind: "draft", saveDisabled: reviewDisabled || input.metadataInvalid, reviewDisabled };
 }
 
 export function formatVersionBadge(label: string | null | undefined, fallback: string): string {
@@ -105,29 +127,6 @@ export function fieldToEditorTab(field: MetadataField | null): EditorTabId {
   if (VISUALS_KEYS.includes(field)) return "visuals";
   if (ADVANCED_KEYS.includes(field)) return "advanced";
   return "profile";
-}
-
-export function beforeLocateEditorField(
-  field: MetadataField | null,
-  activeTab: EditorTabId,
-  metadataIssue: MetadataIssue | null,
-  setActiveTab: Dispatch<SetStateAction<EditorTabId>>,
-  jumpToMetadataIssue: (issue: MetadataIssue | null) => void,
-): BeforeLocateResult {
-  if (
-    metadataIssue &&
-    ((field === "authorTokenEstimate" && metadataIssue.tab === "advanced" && metadataIssue.kind === "tokenEstimate") ||
-      (field === "requirements" && metadataIssue.tab === "advanced" && metadataIssue.kind === "requirements"))
-  ) {
-    jumpToMetadataIssue(metadataIssue);
-    return "handled";
-  }
-  const targetTab = fieldToEditorTab(field);
-  if (targetTab !== activeTab) {
-    setActiveTab(targetTab);
-    return "switched";
-  }
-  return undefined;
 }
 
 export interface EditorLockContext {
@@ -296,75 +295,4 @@ export function resolveTabBadge(
   if (id === "release") return loading ? "…" : `${entryCount} 条`;
   if (id === "advanced") return advancedFilled ? "已填" : "选填";
   return null;
-}
-
-export function useEditorIssueFocus(
-  setActiveTab: Dispatch<SetStateAction<EditorTabId>>,
-  selectTab: (id: EditorTabId) => void,
-) {
-  const focusNonceRef = useRef(0);
-  const handledFieldFocusNonce = useRef(0);
-  const [fieldFocusRequest, setFieldFocusRequest] = useState<{ nonce: number; fieldId: string } | null>(null);
-  const [tokenFocusRequest, setTokenFocusRequest] = useState<{ nonce: number; issue: TokenEstimateIssue } | null>(null);
-  const [requirementFocusRequest, setRequirementFocusRequest] = useState<{
-    nonce: number;
-    issue: RequirementIssue;
-  } | null>(null);
-
-  const clearFieldFocus = useCallback((nonce: number) => {
-    setFieldFocusRequest((prev) => (prev?.nonce === nonce ? null : prev));
-  }, []);
-
-  const clearTokenFocus = useCallback((nonce: number) => {
-    setTokenFocusRequest((prev) => (prev?.nonce === nonce ? null : prev));
-  }, []);
-
-  const clearRequirementFocus = useCallback((nonce: number) => {
-    setRequirementFocusRequest((prev) => (prev?.nonce === nonce ? null : prev));
-  }, []);
-
-  useEffect(() => {
-    if (!fieldFocusRequest || fieldFocusRequest.nonce === handledFieldFocusNonce.current) return;
-    const target = document.getElementById(fieldFocusRequest.fieldId);
-    handledFieldFocusNonce.current = fieldFocusRequest.nonce;
-    clearFieldFocus(fieldFocusRequest.nonce);
-    if (!target) return;
-    target.scrollIntoView({ behavior: "smooth", block: "center" });
-    target.focus();
-  }, [fieldFocusRequest, clearFieldFocus]);
-
-  function jumpToMetadataIssue(issue: MetadataIssue | null): void {
-    if (!issue) {
-      selectTab("profile");
-      return;
-    }
-    focusNonceRef.current += 1;
-    const nonce = focusNonceRef.current;
-    setActiveTab(issue.tab);
-    if (issue.tab === "advanced") {
-      if (issue.kind === "tokenEstimate") {
-        setTokenFocusRequest({ nonce, issue: issue.tokenIssue });
-      } else {
-        setRequirementFocusRequest({ nonce, issue: issue.requirementIssue });
-      }
-      return;
-    }
-    setFieldFocusRequest({ nonce, fieldId: issue.fieldId });
-  }
-
-  function focusTabField(tab: EditorTabId, fieldId: string): void {
-    focusNonceRef.current += 1;
-    const nonce = focusNonceRef.current;
-    setActiveTab(tab);
-    setFieldFocusRequest({ nonce, fieldId });
-  }
-
-  return {
-    tokenFocusRequest,
-    requirementFocusRequest,
-    clearTokenFocus,
-    clearRequirementFocus,
-    focusTabField,
-    jumpToMetadataIssue,
-  };
 }

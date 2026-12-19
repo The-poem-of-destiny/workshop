@@ -7,7 +7,7 @@ import {
   RecoveryFooter,
   useSyncStickyTopBarHeight,
 } from "./authoring/EditorWorkspaceChrome";
-import { isHiddenPublishedProject, resolvePublicStatusLabel } from "./authoring/editorState";
+import { resolvePublicStatusLabel } from "./authoring/editorState";
 import { ProjectSubmissionReview } from "./authoring/ProjectSubmissionReview";
 import { ProjectStatusBanner } from "./authoring/StatusBanner";
 import { replacementWarning } from "./authoring/status";
@@ -53,18 +53,10 @@ export function ProjectEditor(props: ProjectEditorProps) {
         activeTab={state.activeTab}
         dirtyTabs={state.dirtyTabs.all}
         tabBadge={state.tabBadge}
-        canAuthor={canAuthor}
         readOnly={state.readOnly}
-        workingVersionId={state.workingVersionId}
         anyBusy={state.anyBusy}
-        saveDisabled={state.saveDisabled}
-        hasUnsavedDraftChanges={
-          state.metadataDirty || Boolean(state.cover.pending) || state.pendingFileLabels.length > 0
-        }
-        canCreateNewVersion={!state.archived && !isHiddenPublishedProject(entry.project) && Boolean(onNewVersion)}
-        canSubmitAction={!state.anyBusy && !state.recovery && state.parsingAssets === 0 && !state.cover.checking}
-        canCreateFirstVersion={!state.anyBusy && Boolean(state.form.projectType) && !state.metadataInvalid}
-        missingProjectType={!state.form.projectType}
+        actions={state.topActions}
+        hasUnsavedDraftChanges={state.hasUnsavedDraftChanges}
         showPreview={Boolean(entry.project.visibility === "public" && entry.project.publishedVersionId)}
         onBack={onBack}
         onPreview={onPreview}
@@ -130,7 +122,7 @@ function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: 
           inventory={state.inventory}
           projectTitle={form.title}
           versionLabel={form.versionLabel}
-          checking={state.parsingAssets > 0 || state.cover.checking}
+          checking={state.checkingFiles}
           pendingCover={Boolean(state.cover.pending)}
           pendingGallery={state.galleryPending}
           pendingFileLabels={state.pendingFileLabels}
