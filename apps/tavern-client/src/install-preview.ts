@@ -2,7 +2,7 @@ import type { InstallIntent, InstallPreview } from "@workshop/contracts/install"
 import { normalizeStartContentPack, type StartContentPack } from "@workshop/domain/start-pack";
 import { formatWorldbookEntryName } from "@workshop/domain/worldbook-format";
 import { projectRegex, projectWorldbook } from "./host-projection.js";
-import { capture, discover } from "./install-discovery.js";
+import { capture, discover, hasCharacterRegexFailure, hasCharacterStartFailure } from "./install-discovery.js";
 import {
   copy,
   type Discovery,
@@ -13,15 +13,21 @@ import {
   isRow,
   MANIFEST,
   type Plan,
-  REGEX_UNVERSIONED_REASON,
   type Row,
   type Snapshot,
   stable,
   startDifferences,
-  UNSAFE_RAW_REGEX_REWRITE,
 } from "./install-model.js";
 import { entryKey, regexEntries, worldbookEntries } from "./lib.js";
-import { indexProject, isIndex, LEGACY_META_BLOCK, readIndex, updateIndex, writeEntry } from "./workshop-yaml.js";
+import {
+  indexProject,
+  isIndex,
+  LEGACY_META_BLOCK,
+  readIndex,
+  updateIndex,
+  updateIndexAutoHeal,
+  writeEntry,
+} from "./workshop-yaml.js";
 
 const COMPAT_DLC_ENTRY = /^\[工坊\]\[DLC\]\[([^!><[\]]+)\]\[([^!><[\]][^\]]*)\](.*)$/;
 const RAW_EVENT_CATEGORY = /^(?:(?:\[工坊\]|\[WS\])\s*)*\[DLC\]\s*(?:(?:\[工坊\]|\[WS\])\s*)*\[事件\]/;
@@ -163,11 +169,14 @@ function incoming(
 function validateIntent(intent: InstallIntent, snapshot: Snapshot, old: Group | null | undefined) {
   if (intent.action !== "install" && (!old || old.invalid)) throw new Error("找不到对应的已装记录，请重新扫描");
   if (intent.action !== "install" && !intent.instanceId) throw new Error("缺少对应的已装记录");
-  if (old?.instance.location.character && old.instance.location.character !== snapshot.character)
+  if (
+    intent.action !== "migrate" &&
+    old?.instance.location.character &&
+    old.instance.location.character !== snapshot.character
+  )
     throw new Error("当前打开的角色卡与已装记录不匹配");
   if (intent.action === "install" && intent.instanceId) throw new Error("新安装不能指定已有安装记录");
   if (!["install", "update", "uninstall", "migrate"].includes(intent.action)) throw new Error("未知安装操作");
-  if (snapshot.failures.some((f) => f.location.startsWith("角色:"))) throw new Error("当前角色卡正则扫描失败");
   const project = intent.project;
   if (
     ["install", "update"].includes(intent.action) &&
@@ -305,21 +314,28 @@ function characterBlockerMessage(
   intent: InstallIntent,
   found: Discovery,
   old: Group | null | undefined,
-  usesCharacter: boolean,
+  usesRegex: boolean,
+  usesStart: boolean,
 ): string | null {
   const isUninstall = intent.action === "uninstall";
   const projectId = intent.project?.id ?? old?.instance.projectId;
-  const touchesCharacter = Boolean(old?.instance.location.character || usesCharacter);
-  const touchesCharacterRegex = Boolean(old?.regex.length || intent.files?.regex);
-  const intersectsUnversionedRegex =
-    touchesCharacter &&
-    (projectId ? found.unversionedRegexProjects.has(projectId.toLowerCase()) : found.unversionedRegexProjects.size > 0);
-  const blocked = isUninstall
-    ? (touchesCharacterRegex && intersectsUnversionedRegex) || (Boolean(old?.start) && found.ambiguousCharacter)
-    : touchesCharacter && (found.ambiguousCharacter || intersectsUnversionedRegex);
-  if (!blocked) return null;
-  const reasons = new Set(found.characterAmbiguityReasons);
-  if (intersectsUnversionedRegex) reasons.add(REGEX_UNVERSIONED_REASON);
+  const reasons = new Set<string>();
+  if (usesRegex && projectId) {
+    for (const reason of found.regexProjectBlockers.get(projectId.toLowerCase()) ?? []) {
+      reasons.add(reason);
+    }
+  }
+  if (usesStart) {
+    for (const reason of found.startContainerReasons) {
+      reasons.add(reason);
+    }
+    if (!isUninstall && projectId) {
+      for (const reason of found.startProjectBlockers.get(projectId) ?? []) {
+        reasons.add(reason);
+      }
+    }
+  }
+  if (reasons.size === 0) return null;
   const shown = [...reasons].slice(0, 2).join("、");
   return `当前角色卡${shown ? `（${shown}）` : ""}`;
 }
@@ -331,9 +347,13 @@ function validateTarget(
   old: Group | null | undefined,
   target: InstallPreview["target"],
 ) {
-  const usesCharacter = Boolean(intent.files?.regex || intent.files?.start || intent.bindWorldbook);
+  const needsCharacter = Boolean(intent.files?.regex || intent.files?.start || intent.bindWorldbook);
+  const usesRegex = intent.action !== "migrate" && Boolean(old?.regex.length || intent.files?.regex);
+  const usesStart = intent.action !== "migrate" && Boolean(old?.start || intent.files?.start);
   if (intent.files?.worldbook && !target.worldbook) throw new Error("请选择或新建世界书");
-  if (usesCharacter && !snapshot.character) throw new Error("未检测到当前角色卡，请先进入角色卡聊天");
+  if (needsCharacter && !snapshot.character) throw new Error("未检测到当前角色卡，请先进入角色卡聊天");
+  if (usesRegex && hasCharacterRegexFailure(snapshot)) throw new Error("当前角色卡正则扫描失败");
+  if (usesStart && hasCharacterStartFailure(snapshot)) throw new Error("当前角色卡开局设定扫描失败");
   if (target.worldbook && !snapshot.names.includes(target.worldbook) && !intent.createWorldbook)
     throw new Error("目标世界书不存在");
   if (target.worldbook && snapshot.failures.some((f) => f.location === target.worldbook))
@@ -343,24 +363,26 @@ function validateTarget(
   if (sourceBook && (snapshot.failures.some((f) => f.location === sourceBook) || !snapshot.books.has(sourceBook)))
     throw new Error("来源世界书读取失败");
   const isUninstall = intent.action === "uninstall";
+  const projectId = intent.project?.id ?? old?.instance.projectId;
   const blockers: string[] = [];
   const seenBooks = new Set<string>();
   const addBook = (name: string | null | undefined, label: string) => {
-    if (!name || seenBooks.has(name) || !found.ambiguousBooks.has(name)) return;
+    if (!name || !projectId || seenBooks.has(name)) return;
+    const projectReasons = found.bookProjectBlockers.get(name)?.get(projectId);
+    if (!projectReasons || projectReasons.size === 0) return;
     seenBooks.add(name);
     // Render a limited display label only; use the exact book name for all matching above.
     const clean = name.replace(/[\p{Cc}\p{Cf}]/gu, " ").trim();
     const chars = Array.from(clean);
     const displayName = chars.length > 48 ? `${chars.slice(0, 48).join("")}…` : clean || "未命名";
-    const reasons = [...(found.bookAmbiguityReasons.get(name) ?? [])].slice(0, 2).join("、");
+    const reasons = [...projectReasons].slice(0, 2).join("、");
     blockers.push(`${label}「${displayName}」${reasons ? `（${reasons}）` : ""}`);
   };
   if (!isUninstall) {
     addBook(target.worldbook, sourceBook === target.worldbook ? "来源和目标世界书" : "目标世界书");
     addBook(sourceBook, "来源世界书");
   }
-  for (const name of legacyRegexManifestBooks(snapshot, old, intent)) addBook(name, "存有旧版正则记录的世界书");
-  const characterBlocker = characterBlockerMessage(intent, found, old, usesCharacter);
+  const characterBlocker = characterBlockerMessage(intent, found, old, usesRegex, usesStart);
   if (characterBlocker) blockers.push(characterBlocker);
   if (blockers.length) {
     const shown = blockers.slice(0, 3).join("；");
@@ -368,8 +390,16 @@ function validateTarget(
     const scan = seenBooks.size > 0 ? "在「已安装模组」勾选涉及的世界书并开始扫描" : "在「已安装模组」开始扫描";
     const context = snapshot.character ? "请在同一张角色卡中，" : "请";
     throw new Error(
-      `安装位置存在冲突或无法识别的记录：${shown}${extra}。${context}${scan}，在「待核对内容」中查看具体条目名称并进行一键修复或清理。请先备份，不要删除归属不明的条目。`,
+      `安装位置存在冲突或无法识别的记录：${shown}${extra}。${context}${scan}，在「待核对内容」中查看具体条目名称并勾选确认一键修复或清理。`,
     );
+  }
+}
+
+function safeReadIndex(rows: Row[]) {
+  try {
+    return readIndex(rows);
+  } catch {
+    return [];
   }
 }
 
@@ -391,21 +421,26 @@ export function plannedBookRows(
   const projectId = intent.project?.id ?? old?.instance.projectId;
   const adding = name === target && book.length > 0;
   if (projectId && (name === source || adding)) {
-    try {
-      const sourcePrior = source
-        ? readIndex(snapshot.books.get(source) ?? []).find((item) => item.project_id === projectId)
-        : undefined;
-      const prior =
-        sourcePrior && sourcePrior.version_id === old?.instance.version
-          ? sourcePrior
-          : readIndex(rows).find((item) => item.project_id === projectId && item.version_id === old?.instance.version);
-      const details = intent.project
-        ? indexProject(projectId, intent.project.version, intent.project)
-        : (prior ?? indexProject(projectId, old!.instance.version));
-      next = updateIndex(next, name === source ? projectId : null, adding ? details : null);
-    } catch (error) {
-      // Uninstalling a valid mod must not be blocked by an unrelated damaged index entry.
-      if (intent.action !== "uninstall") throw error;
+    const sourcePrior = source
+      ? safeReadIndex(snapshot.books.get(source) ?? []).find((item) => item.project_id === projectId)
+      : undefined;
+    const prior =
+      sourcePrior && sourcePrior.version_id === old?.instance.version
+        ? sourcePrior
+        : safeReadIndex(rows).find(
+            (item) => item.project_id === projectId && item.version_id === old?.instance.version,
+          );
+    const details = intent.project
+      ? indexProject(projectId, intent.project.version, intent.project)
+      : (prior ?? indexProject(projectId, old!.instance.version));
+    if (intent.action === "uninstall") {
+      try {
+        next = updateIndex(next, name === source ? projectId : null, null);
+      } catch {
+        // Uninstalling a valid mod must not be blocked by an unrelated damaged index entry.
+      }
+    } else {
+      next = updateIndexAutoHeal(next, name === source ? projectId : null, adding ? details : null);
     }
   }
   if (projectId && shouldCleanLegacyRegexManifest(old, intent)) {
@@ -481,12 +516,6 @@ export async function preparePlan(
   const target = resolveTarget(intent, snapshot, old);
   validateTarget(intent, snapshot, found, old, target);
   let { book, regex, start } = incoming(host, intent, old, instanceId, compatibilityMode);
-  const requiresRawRegexCheck =
-    (found.unversionedRegexProjects.size > 0 || found.ambiguousCharacter) &&
-    intent.action !== "migrate" &&
-    Boolean(old?.regex.length || regex.length);
-  if (requiresRawRegexCheck && !host.regexCanRoundTrip?.(snapshot.character, snapshot.regex))
-    throw new Error(UNSAFE_RAW_REGEX_REWRITE);
   const bookKeys = book.map((row) => identity(row)?.key);
   if (bookKeys.some((key) => !key)) throw new Error("世界书条目缺少有效身份");
   if (new Set(bookKeys).size !== book.length) throw new Error("世界书条目身份重复");
@@ -501,7 +530,14 @@ export async function preparePlan(
       (i) =>
         i.instanceId !== instanceId &&
         i.projectId === (project?.id ?? old?.instance.projectId) &&
-        i.location.worldbook === target.worldbook,
+        i.location.worldbook === target.worldbook &&
+        !(
+          intent.action === "install" &&
+          i.entryCount === 0 &&
+          i.regexCount === 0 &&
+          i.startCount === 0 &&
+          !i.location.character
+        ),
     )
   )
     throw new Error("目标世界书已安装过此作品");
@@ -550,6 +586,10 @@ export async function preparePlan(
       key: `${name} / 注册表 / ${change.key}`,
     }));
   });
+  const warnings: string[] = [];
+  if (intent.action !== "migrate" && (old?.regex.length || regex.length) && snapshot.regexRewriteWarning) {
+    warnings.push(snapshot.regexRewriteWarning);
+  }
   const result: InstallPreview = {
     previewId: host.uuid(),
     instanceId,
@@ -563,6 +603,7 @@ export async function preparePlan(
       ...differences("regex", old?.regex ?? [], regex),
       ...startDifferences(old?.start ?? null, start),
     ],
+    ...(warnings.length > 0 ? { warnings } : {}),
   };
-  return { snapshot, scopeWorldbooks, requiresRawRegexCheck, old, book, regex, start, intent: copy(intent), result };
+  return { snapshot, scopeWorldbooks, old, book, regex, start, intent: copy(intent), result };
 }

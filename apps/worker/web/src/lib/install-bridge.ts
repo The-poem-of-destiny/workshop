@@ -166,16 +166,26 @@ function isInstallInstance(value: unknown): value is InstallInstance {
   );
 }
 
+const VALID_AMBIGUOUS_REPAIR_KINDS = new Set([
+  "rebuild-index",
+  "remove-book-entry",
+  "remove-book-group",
+  "remove-regex",
+  "clear-pending",
+  "prune-records",
+  "remove-start-pack",
+  "reset-start-container",
+]);
+
 function isAmbiguousRepair(value: unknown): boolean {
   return (
     isRecord(value) &&
     typeof value.id === "string" &&
-    (value.kind === "rebuild-index" ||
-      value.kind === "remove-book-entry" ||
-      value.kind === "remove-regex" ||
-      value.kind === "clear-pending") &&
+    typeof value.kind === "string" &&
+    VALID_AMBIGUOUS_REPAIR_KINDS.has(value.kind) &&
     typeof value.label === "string" &&
     typeof value.summary === "string" &&
+    (value.warning === undefined || typeof value.warning === "string") &&
     (value.worldbook === undefined || typeof value.worldbook === "string") &&
     (value.character === undefined || typeof value.character === "string") &&
     (value.entryName === undefined || typeof value.entryName === "string") &&
@@ -238,7 +248,9 @@ function isValidBridgeResult(type: string, result: unknown): boolean {
         Array.isArray(result.playerChanges) &&
         result.playerChanges.every(isInstallDiff) &&
         Array.isArray(result.changes) &&
-        result.changes.every(isInstallDiff)
+        result.changes.every(isInstallDiff) &&
+        (result.warnings === undefined ||
+          (Array.isArray(result.warnings) && result.warnings.every((item) => typeof item === "string")))
       );
     case "cw:confirm-install":
       return (

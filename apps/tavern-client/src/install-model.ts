@@ -43,6 +43,7 @@ export type RecordSet = {
 };
 export type Snapshot = {
   names: string[];
+  availableNames?: string[];
   character: string | null;
   books: Map<string, Row[]>;
   regex: Row[];
@@ -50,35 +51,40 @@ export type Snapshot = {
   failures: InstallScan["failures"];
   bindings: { primary: string | null; additional: string[] };
   records: Record<string, RecordSet>;
+  regexRewriteWarning?: string | null;
 };
 export type Group = {
   instance: InstallInstance;
   book: Row[];
   regex: Row[];
   start: StartContentPack | null;
+  bookFormat?: "native" | "legacy";
   invalid?: boolean;
   seenBooks?: Set<string>;
 };
 export type RepairTarget =
   | { kind: "rebuild-index"; worldbook: string }
   | { kind: "remove-book-entry"; worldbook: string; row: Row }
+  | { kind: "remove-book-group"; worldbook: string; rows: Row[]; instanceId?: string }
   | { kind: "remove-regex"; character: string; row: Row }
-  | { kind: "clear-pending"; instanceId: string };
+  | { kind: "clear-pending"; instanceId: string }
+  | { kind: "prune-records"; keepInstanceId: string | null; pruneInstanceIds: string[]; mode: "book" | "start" }
+  | { kind: "remove-start-pack"; character: string; rawKey: string; pruneInstanceIds?: string[] }
+  | { kind: "reset-start-container"; character: string };
 export type Discovery = {
   clearedPending: string[];
   groups: Map<string, Group>;
   scan: InstallScan;
   ambiguousBooks: Set<string>;
-  ambiguousCharacter: boolean;
-  unversionedRegexProjects: Set<string>;
-  bookAmbiguityReasons: Map<string, Set<string>>;
-  characterAmbiguityReasons: Set<string>;
+  bookProjectBlockers: Map<string, Map<string, Set<string>>>;
+  regexProjectBlockers: Map<string, Set<string>>;
+  startContainerReasons: Set<string>;
+  startProjectBlockers: Map<string, Set<string>>;
   repairTargets: Map<string, RepairTarget>;
 };
 export type Plan = {
   snapshot: Snapshot;
   scopeWorldbooks: string[];
-  requiresRawRegexCheck: boolean;
   old: Group | null | undefined;
   book: Row[];
   regex: Row[];
@@ -106,7 +112,7 @@ export interface InstallHost {
   bindings(): { primary: string | null; additional: string[] };
   book(name: string): Promise<Row[]>;
   regex(): Row[];
-  regexCanRoundTrip?(character: string | null, rows: readonly Row[]): boolean;
+  regexRewriteWarning?(character: string | null, rows: readonly Row[]): string | null;
   packs?(): Partial<Record<PackKind, unknown>>;
   updateBook(name: string, update: (rows: Row[]) => Row[]): Promise<unknown>;
   updateRegex(update: (rows: Row[]) => Row[]): Promise<unknown>;
@@ -120,7 +126,7 @@ export interface InstallHost {
 }
 export const MANIFEST = "poem-workshop-character-regex-meta:v1\n";
 export const REGEX_RECORD = "poem-workshop-regex-meta:v1\n";
-export const guidance = "身份无法可靠确认。请先备份并核对所列位置，不要删除归属不明的条目，也不要认领或补写标记。";
+export const guidance = "请先备份相关世界书或角色卡，再按提示预览确认清理，或核对后重新安装。";
 export const copy = <T>(value: T): T => structuredClone(value);
 export function stable(value: unknown): string {
   if (value instanceof RegExp) return stable({ $regexp: value.source, flags: value.flags });
@@ -190,8 +196,6 @@ export function identity(row: Row): Identity | null {
     meta = values[0]!;
   }
   if (!meta.cw_project_id) {
-    if (/\[(?:工坊|WS)\]/.test(String(row.name ?? row.comment ?? "")))
-      throw new Error("仅有工坊标记，不能证明项目身份");
     return null;
   }
   if (
@@ -216,25 +220,17 @@ export function identity(row: Row): Identity | null {
     format: "legacy",
   };
 }
-export const UNSAFE_RAW_REGEX_REWRITE =
-  "安装位置存在冲突或无法识别的记录：无法确认改写正则列表时能保留旧内容。请在同一张角色卡的「已安装模组」开始扫描，查看「待核对内容」。请先备份，不要删除归属不明的条目。";
 export const REGEX_UNVERSIONED_REASON = "正则缺少有效的版本或安装记录";
 
-// The old schema-0 parser (6254c506) treated the first segment after creative_workshop:
-// as the project ID but had no installed version. The old writer (c7041b4e) embedded
-// the previous row ID as its entry key. Recognize only the observed double-ID
-// layout, for collision scoping only; it does not create a usable install identity.
-const LEGACY_UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const SCOPABLE_UNVERSIONED_REGEX_ID = new RegExp(
-  `^creative_workshop:(${LEGACY_UUID}):id:creative_workshop:\\1:id:(${LEGACY_UUID})$`,
-);
+// Recognize legacy creative_workshop:<projectId>:... IDs so unversioned regex blockers
+// remain scoped to that project instead of blocking unrelated character regexes.
+const SCOPABLE_UNVERSIONED_REGEX_ID = /^creative_workshop:([^:]+):/;
 
 export function unversionedRegexProject(row: Row): string | undefined {
   if (typeof row.id !== "string") return;
-  if ([row, row.extensions, row.extra].some((data) => data && Object.keys(data).some((key) => key.startsWith("cw_"))))
-    return;
   const match = SCOPABLE_UNVERSIONED_REGEX_ID.exec(row.id);
-  if (match?.[0] === row.id && match[1] !== match[2]) return match[1];
+  const projectId = match?.[1]?.trim();
+  if (projectId && projectId !== "v1") return projectId;
 }
 
 export function regexIdentity(row: Row): Identity | null {
@@ -247,11 +243,7 @@ export function regexIdentity(row: Row): Identity | null {
     const decode = (v: string) => v.replace(/%3A/gi, ":").replace(/%25/gi, "%");
     return { projectId: match[1]!, key: decode(match[2]!), version: decode(match[3]), format: "legacy" };
   }
-  if (
-    /^(creative_workshop:|cw-)/.test(String(row.id ?? "")) ||
-    /^\[(?:工坊|WS)\]/.test(String(row.script_name ?? "").trimStart())
-  )
-    throw new Error(REGEX_UNVERSIONED_REASON);
+  if (/^(creative_workshop:|cw-)/.test(String(row.id ?? ""))) throw new Error(REGEX_UNVERSIONED_REASON);
   return null;
 }
 export function countStartEntries(pack: StartContentPack | null | undefined): number {

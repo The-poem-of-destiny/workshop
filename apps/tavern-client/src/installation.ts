@@ -10,7 +10,6 @@ import {
   type Row,
   type Snapshot,
   stable,
-  UNSAFE_RAW_REGEX_REWRITE,
 } from "./install-model.js";
 import { hasLegacyRegexManifestCleanup, plannedBookRows, touchedBookNames } from "./install-preview.js";
 import { writeExternalPackSlot } from "./pack-host.js";
@@ -139,10 +138,32 @@ async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot, b
   }
   const changes: RecordChange[] = [{ id, before, after }];
   if (intent.action === "install") {
-    for (const pendingId of discover(fresh).clearedPending) {
+    const discovered = discover(fresh);
+    const seenIds = new Set<string>([id]);
+    for (const pendingId of discovered.clearedPending) {
       const record = fresh.records[pendingId];
-      if (pendingId !== id && record?.instance.projectId === intent.project?.id) {
+      if (!seenIds.has(pendingId) && record?.instance.projectId === intent.project?.id) {
+        seenIds.add(pendingId);
         changes.push({ id: pendingId, before: record });
+      }
+    }
+    if (result.target.worldbook && intent.project?.id) {
+      for (const instance of discovered.scan.instances) {
+        if (
+          !seenIds.has(instance.instanceId) &&
+          instance.projectId === intent.project.id &&
+          instance.location.worldbook === result.target.worldbook &&
+          !instance.location.character &&
+          instance.entryCount === 0 &&
+          instance.regexCount === 0 &&
+          instance.startCount === 0
+        ) {
+          const ghostRecord = fresh.records[instance.instanceId];
+          if (ghostRecord && !ghostRecord.pending) {
+            seenIds.add(instance.instanceId);
+            changes.push({ id: instance.instanceId, before: ghostRecord });
+          }
+        }
       }
     }
   }
@@ -181,14 +202,8 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       throw new Error(message);
     }
   };
-  const checkRawRegex = (rows: readonly Row[], reject?: (message: string) => never) => {
-    if (!plan.requiresRawRegexCheck || host.regexCanRoundTrip?.(fresh.character, rows)) return;
-    if (reject) reject(UNSAFE_RAW_REGEX_REWRITE);
-    throw new Error(UNSAFE_RAW_REGEX_REWRITE);
-  };
   checkContext();
   checkCancelled();
-  checkRawRegex(fresh.regex);
   let writeOutcome: InstallWriteOutcome = "partial_write";
   let recordBeforeCompletion: RecordSet | undefined;
   let hostMayHaveWritten = false;
@@ -257,7 +272,6 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
         host.updateRegex((rows) => {
           checkContext(rejectComparison);
           if (stable(rows) !== stable(fresh.regex)) rejectComparison("当前角色卡的正则已变化，请重新检查");
-          checkRawRegex(rows, rejectComparison);
           return propose(desiredRegex);
         }),
       );

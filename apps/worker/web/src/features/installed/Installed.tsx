@@ -634,12 +634,11 @@ export function Installed({
     void onConvertLegacy(targets);
   }
 
-  function confirmAmbiguousRepair(): void {
-    if (!repairDialogItems || repairDialogItems.length === 0 || repairing || !scan) return;
-    const repairIds = repairDialogItems.map((item) => item.id);
+  function confirmAmbiguousRepair(selectedIds: string[]): void {
+    if (!repairDialogItems || selectedIds.length === 0 || repairing || !scan) return;
     const scopeBooks = [...scan.scope.worldbooks];
     setRepairDialogItems(null);
-    void onRepairAmbiguous(scopeBooks, repairIds);
+    void onRepairAmbiguous(scopeBooks, selectedIds);
   }
 
   function openBatchUpdateDialog(): void {

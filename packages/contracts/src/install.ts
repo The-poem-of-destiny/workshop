@@ -32,12 +32,21 @@ export type InstallInstance = {
   tokenEstimate?: WorldbookTokenEstimateContract;
   authorTokenEstimate?: AuthorTokenEstimateContract | null;
 };
-export type InstallAmbiguousRepairKind = "rebuild-index" | "remove-book-entry" | "remove-regex" | "clear-pending";
+export type InstallAmbiguousRepairKind =
+  | "rebuild-index"
+  | "remove-book-entry"
+  | "remove-book-group"
+  | "remove-regex"
+  | "clear-pending"
+  | "prune-records"
+  | "remove-start-pack"
+  | "reset-start-container";
 export type InstallAmbiguousRepair = {
   id: string;
   kind: InstallAmbiguousRepairKind;
   label: string;
   summary: string;
+  warning?: string;
   worldbook?: string;
   character?: string;
   entryName?: string;
@@ -86,4 +95,5 @@ export type InstallPreview = {
   target: InstallLocation;
   playerChanges: InstallDiff[];
   changes: InstallDiff[];
+  warnings?: string[];
 };

@@ -13,7 +13,7 @@ const outfile = path.join(dir, "install.mjs");
 await build({
   stdin: {
     contents:
-      'export { createInstallManager } from "./src/install.ts"; export { canRoundTripCharacterRegex } from "./src/regex-host.ts";',
+      'export { createInstallManager } from "./src/install.ts"; export { characterRegexRewriteWarning } from "./src/regex-host.ts";',
     resolveDir: process.cwd(),
   },
   bundle: true,
@@ -23,7 +23,7 @@ await build({
   outfile,
   logLevel: "silent",
 });
-const { createInstallManager, canRoundTripCharacterRegex } = await import(pathToFileURL(outfile).href);
+const { createInstallManager, characterRegexRewriteWarning } = await import(pathToFileURL(outfile).href);
 after(() => rm(dir, { recursive: true, force: true }));
 const clone = (value) => structuredClone(value);
 const registryName = "[工坊]创意工坊项目注册表";
@@ -52,6 +52,9 @@ function harness(options, shared, withInstallLock) {
     books: { A: [], B: [] },
     regex: [],
     rawRegex: undefined,
+    helperVersion: "4.13.1",
+    failRegex: false,
+    failPacks: false,
     beforeRegexUpdate: null,
     wrapRegexRejection: false,
     packs: { start: null },
@@ -77,19 +80,26 @@ function harness(options, shared, withInstallLock) {
         if (state.fail === name) throw new Error("read failed");
         return clone(state.books[name].map(persistBook));
       },
-      regex: () => clone(state.regex.map(persistRegex)),
-      regexCanRoundTrip(character, rows) {
-        return canRoundTripCharacterRegex(
+      regex: () => {
+        if (state.failRegex) throw new Error("regex read failed");
+        return clone(state.regex.map(persistRegex));
+      },
+      regexRewriteWarning(character, rows) {
+        const rawScripts = state.rawRegex === undefined ? rows.map(rawRegex) : state.rawRegex;
+        return characterRegexRewriteWarning(
           {
             characterId: 0,
-            characters: [{ avatar: state.character, data: { extensions: { regex_scripts: state.rawRegex } } }],
+            characters: [{ avatar: state.character, data: { extensions: { regex_scripts: rawScripts } } }],
           },
           character,
           rows,
-          "4.13.1",
+          state.helperVersion,
         );
       },
-      packs: () => clone(state.packs),
+      packs: () => {
+        if (state.failPacks) throw new Error("packs read failed");
+        return clone(state.packs);
+      },
       records: () => clone(state.records),
       uuid: () => `id-${++state.nextId}`,
       withInstallLock,
@@ -360,7 +370,7 @@ test("a quota failure during a known-before-write restore leaves the shared pend
   assert.ok(entries(h.state.books.A)[0].content.includes("racing edit"));
 });
 
-test("scan explicitly reports all books, failed reads and ambiguous names or malformed metadata without writes", async () => {
+test("scan explicitly reports all books, failed reads and malformed metadata while allowing title-only workshop prefixes", async () => {
   const h = harness();
   h.state.books.A = [
     { uid: 1, name: "[WS] guessed", content: "x" },
@@ -373,7 +383,7 @@ test("scan explicitly reports all books, failed reads and ambiguous names or mal
   h.state.fail = "B";
   const result = await h.manager.scan();
   assert.equal(result.instances.length, 0);
-  assert.equal(result.ambiguous.length, 2);
+  assert.equal(result.ambiguous.length, 1);
   assert.deepEqual(result.scope.worldbooks, ["A", "B"]);
   assert.equal(result.scope.otherCharacters, "not-scanned");
   assert.equal(result.failures[0].location, "B");
@@ -479,7 +489,7 @@ test("legacy EJS migration and new book binding preserve unrelated rows", async 
   assert.equal(scan.instances[0].instanceId, initial.instances[0].instanceId);
   assert.equal(scan.instances[0].state, "baselineUnknown");
 });
-test("conflicting legacy identity prevents conversion without modifying the book", async () => {
+test("conflicting legacy identity blocks only that project without modifying the book or blocking unrelated installs", async () => {
   const h = harness();
   const meta = {
     cw_project_id: "legacy",
@@ -500,10 +510,20 @@ test("conflicting legacy identity prevents conversion without modifying the book
   assert.ok(scan.ambiguous.some((item) => item.location.startsWith("A /")));
   await assert.rejects(
     h.manager.preview({ action: "migrate", instanceId: "legacy:legacy:book:A", targetWorldbook: "B" }),
-    /来源世界书「A」（条目的身份载体相互冲突）.*同一张角色卡.*已安装模组.*勾选涉及的世界书.*待核对内容.*不要删除归属不明的条目/,
+    /来源世界书「A」（条目的身份载体相互冲突）.*同一张角色卡.*已安装模组.*勾选涉及的世界书.*待核对内容.*勾选确认一键修复或清理/,
   );
   assert.equal(h.state.writes, 0);
   assert.deepEqual(h.state.books, before);
+
+  // Unrelated project can still install cleanly into book A.
+  const unrelated = await h.manager.preview({
+    action: "install",
+    project: { id: "unrelated-mod", version: "1" },
+    files: { worldbook: files("fresh").worldbook },
+    targetWorldbook: "A",
+  });
+  await h.manager.confirm(unrelated.previewId);
+  assert.equal(entries(h.state.books.A).length, 2);
 });
 test("newly installed book retains native source when persistent ownership is reused", async () => {
   const h = harness();
@@ -635,7 +655,7 @@ test("copied YAML entries form an independent worldbook installation", async () 
   assert.equal(contentBody(entries(h.state.books.B)[0]), "1");
 });
 
-test("copied legacy instance stamps at an unregistered location do not authorize deletion", async () => {
+test("copied legacy instance stamps in another book become an independent baselineUnknown instance without affecting the original book", async () => {
   const h = harness();
   const id = await install(h, "A");
   const row = {
@@ -651,20 +671,28 @@ test("copied legacy instance stamps at an unregistered location do not authorize
   };
   h.state.books.A = [clone(row)];
   h.state.books.B = [clone(row)];
-  const before = clone(h.state.books);
-  const writes = h.state.writes;
+  const untouchedB = clone(h.state.books.B);
   const scan = await h.manager.scan();
-  assert.ok(scan.ambiguous.some((item) => item.reason.includes("其他位置")));
-  await assert.rejects(h.manager.preview({ action: "uninstall", instanceId: id }), /找不到对应的已装记录/);
-  assert.equal(h.state.writes, writes);
-  assert.deepEqual(h.state.books, before);
+  assert.equal(scan.ambiguous.length, 0);
+  assert.deepEqual(scan.instances.map((instance) => instance.location.worldbook).sort(), ["A", "B"]);
+  const instB = scan.instances.find((instance) => instance.location.worldbook === "B");
+  assert.equal(instB.state, "baselineUnknown");
+  assert.notEqual(instB.instanceId, id);
+
+  // Uninstalling A does not touch B.
+  const removeA = await h.manager.preview({ action: "uninstall", instanceId: id });
+  await h.manager.confirm(removeA.previewId);
+  assert.deepEqual(h.state.books.B, untouchedB);
+  assert.equal(entries(h.state.books.A).length, 0);
 });
 
-test("official entries remain untouched; workshop markers require identity and installed names are marked once", async () => {
+test("official entries and manual [工坊]/[WS]-prefixed entries remain untouched and never block installation", async () => {
   const h = harness();
   h.state.books.A = [
     { name: "[DLC] official", content: "official" },
     { name: "自定义设定", content: "old" },
+    { name: "[工坊] 手写原创条目", content: "manual-1" },
+    { name: "[WS][DLC][角色][二创] 手动导入", content: "manual-2" },
   ];
   const preview = await h.manager.preview({
     action: "install",
@@ -675,33 +703,33 @@ test("official entries remain untouched; workshop markers require identity and i
   await h.manager.confirm(preview.previewId);
   assert.deepEqual(
     entries(h.state.books.A).map((row) => row.name),
-    ["[DLC] official", "自定义设定", "[工坊][DLC][其他][未命名项目]Entry"],
+    [
+      "[DLC] official",
+      "自定义设定",
+      "[工坊] 手写原创条目",
+      "[WS][DLC][角色][二创] 手动导入",
+      "[工坊][DLC][其他][未命名项目]Entry",
+    ],
   );
   const remove = await h.manager.preview({ action: "uninstall", instanceId: preview.instanceId });
   await h.manager.confirm(remove.previewId);
   assert.deepEqual(
     entries(h.state.books.A).map((row) => row.name),
-    ["[DLC] official", "自定义设定"],
+    ["[DLC] official", "自定义设定", "[工坊] 手写原创条目", "[WS][DLC][角色][二创] 手动导入"],
   );
-  for (const unowned of ["[工坊] unowned", "[WS] unowned"]) {
-    h.state.books.A = [{ name: unowned, content: "unknown" }];
-    await assert.rejects(
-      h.manager.preview({
-        action: "install",
-        project: { id: "p", version: "1" },
-        files: files("1"),
-        targetWorldbook: "A",
-      }),
-      /目标世界书「A」.*已安装模组.*待核对内容/,
-    );
-  }
+  assert.equal((await h.manager.scan()).ambiguous.length, 0);
 });
 
-test("ambiguous target warning identifies the book without exposing blocked entry contents", async () => {
+test("ambiguous target warning identifies the book for same-project conflicts without exposing blocked entry contents", async () => {
   const h = harness();
   h.state.character = null;
   const target = "异常\u202e世界书";
-  h.state.books[target] = [{ name: "[工坊] blocked entry", content: "private-entry-text" }];
+  const conflictRow = {
+    name: "blocked entry",
+    content: "private-entry-text",
+    extra: { cw_project_id: "p", cw_project_version: "1", cw_entry_key: "dup" },
+  };
+  h.state.books[target] = [clone(conflictRow), clone(conflictRow)];
   await assert.rejects(
     h.manager.preview({
       action: "install",
@@ -718,7 +746,7 @@ test("ambiguous target warning identifies the book without exposing blocked entr
   assert.equal(h.state.writes, 0);
 });
 
-test("legacy-looking regex without a trusted version explains the character block without disclosing row data", async () => {
+test("legacy-looking regex without a trusted version blocks only its own project without disclosing row data", async () => {
   const h = harness();
   const sampleId = "creative_workshop:project:00000000-0000-4000-8000-000000000001";
   h.state.regex = [
@@ -729,7 +757,11 @@ test("legacy-looking regex without a trusted version explains the character bloc
   assert.equal(scan.instances.length, 0);
   assert.equal(scan.ambiguous[0]?.reason, "Error: 正则缺少有效的版本或安装记录");
   await assert.rejects(
-    h.manager.preview({ action: "install", project: { id: "p", version: "1" }, files: { regex: files("1").regex } }),
+    h.manager.preview({
+      action: "install",
+      project: { id: "project", version: "1" },
+      files: { regex: files("1").regex },
+    }),
     (error) => {
       assert.match(error.message, /当前角色卡（正则缺少有效的版本或安装记录）.*待核对内容/);
       assert.equal(error.message.includes(sampleId), false);
@@ -739,6 +771,15 @@ test("legacy-looking regex without a trusted version explains the character bloc
   );
   assert.equal(h.state.writes, 0);
   assert.deepEqual(h.state.regex, original);
+
+  // Unrelated project installs cleanly.
+  const other = await h.manager.preview({
+    action: "install",
+    project: { id: "other-proj", version: "1" },
+    files: { regex: files("1").regex },
+  });
+  await h.manager.confirm(other.previewId);
+  assert.equal(h.state.regex.length, 2);
 });
 
 const V0_REGEX_PROJECT = "00000000-0000-4000-8000-00000000000a";
@@ -815,17 +856,23 @@ test("versionless rows block the same project's regex install, update and remova
   assert.deepEqual({ ...h.state, nextId: original.nextId }, original); // Preview may allocate ephemeral UUIDs.
 });
 
-test("ambiguous versionless ownership still blocks the whole character", async () => {
-  for (const unsafe of [
-    [unversionedRegexRow(V0_REGEX_OTHER)],
-    [unversionedRegexRow(), unversionedRegexRow()],
-    [{ ...unversionedRegexRow(), id: `${unversionedRegexRow().id}\n` }],
-  ]) {
-    const h = harness();
-    h.state.regex = unsafe;
-    await assert.rejects(h.manager.preview(characterRegexIntent()), /当前角色卡.*待核对内容/);
-    assert.equal(h.state.writes, 0);
-  }
+test("unidentifiable versionless cw- regexes surface one-click cleanup without blocking unrelated projects", async () => {
+  const h = harness();
+  h.state.regex = [
+    persistRegex({
+      id: "cw-unidentifiable-legacy",
+      script_name: "Unidentifiable legacy row",
+      find_regex: "a",
+      replace_string: "b",
+      enabled: true,
+    }),
+  ];
+  const scan = await h.manager.scan();
+  assert.equal(scan.ambiguous.length, 1);
+  assert.equal(scan.ambiguous[0].repair?.kind, "remove-regex");
+  const preview = await h.manager.preview(characterRegexIntent());
+  await h.manager.confirm(preview.previewId);
+  assert.equal(h.state.regex.length, 2);
 });
 
 test("known unrelated historical regex rows do not block worldbook-only installation or binding", async () => {
@@ -855,69 +902,41 @@ test("unrelated regex confirmation still rejects a change to an unversioned row 
   assert.equal(h.state.regex[0].replace_string, "concurrent player edit");
 });
 
-test("regex rewrite blocks when the raw list is unavailable or would lose any retained row metadata", async () => {
-  for (const modifyRaw of [
-    () => undefined,
-    (rows) => [{ ...rows[0], substituteRegex: 2 }, rows[1]],
-    (rows) => [rows[0], { ...rows[1], extensionData: { note: "existing third-party data" } }],
-  ]) {
-    const h = harness();
-    h.state.regex = [
-      unversionedRegexRow(),
-      persistRegex({ id: "third-party", script_name: "personal", find_regex: "x", replace_string: "y" }),
-    ];
-    h.state.rawRegex = modifyRaw(h.state.regex.map(rawRegex));
-    const before = clone(h.state);
-    await assert.rejects(h.manager.preview(characterRegexIntent()), /无法确认改写正则列表时能保留旧内容.*待核对内容/);
-    assert.deepEqual({ ...h.state, nextId: before.nextId }, before); // Preview may allocate ephemeral UUIDs.
-  }
-});
+test("TavernHelper < 4.13.1 or non-default raw regex fields emit a non-blocking preview and repair warning instead of locking out writes", async () => {
+  const h = harness();
+  h.state.helperVersion = "4.12.9";
+  h.state.regex = [
+    unversionedRegexRow(),
+    persistRegex({ id: "third-party", script_name: "personal", find_regex: "x", replace_string: "y" }),
+  ];
+  const scan = await h.manager.scan();
+  assert.match(scan.ambiguous[0]?.repair?.warning ?? "", /低于 4\.13\.1/);
 
-test("raw-only changes reject a confirmed rewrite before replacement, including inside the updater", async () => {
-  for (const timing of ["before confirm", "inside updater"]) {
-    const h = harness();
-    h.state.regex = [unversionedRegexRow()];
-    h.state.rawRegex = h.state.regex.map(rawRegex);
-    const preview = await h.manager.preview(characterRegexIntent());
-    const mutate = () => {
-      h.state.rawRegex[0].substituteRegex = 1;
-    };
-    if (timing === "before confirm") mutate();
-    else h.state.beforeRegexUpdate = mutate;
-    await assert.rejects(h.manager.confirm(preview.previewId), /无法确认改写正则列表时能保留旧内容/);
-    assert.equal(h.state.rawRegex[0].substituteRegex, 1);
-    assert.equal(h.state.regex.length, 1);
-    if (timing === "before confirm") assert.equal(h.state.writes, 0);
-    assert.equal(h.state.records[preview.instanceId], undefined);
-    h.state.beforeRegexUpdate = null;
-    h.state.rawRegex[0].substituteRegex = 0;
-    const retry = await h.manager.preview(characterRegexIntent());
-    await h.manager.confirm(retry.previewId);
-    assert.equal(h.state.regex.length, 2);
-  }
-});
+  const preview = await h.manager.preview(characterRegexIntent());
+  assert.match(preview.warnings?.[0] ?? "", /低于 4\.13\.1/);
+  await h.manager.confirm(preview.previewId);
+  assert.equal(h.state.regex.length, 3);
 
-test("raw callback rejection retains pending after book writes or when the host wraps the rejection", async () => {
-  for (const priorBookWrite of [true, false]) {
-    const h = harness();
-    h.state.regex = [unversionedRegexRow()];
-    h.state.rawRegex = h.state.regex.map(rawRegex);
-    const preview = await h.manager.preview(
-      priorBookWrite ? { ...characterRegexIntent(), files: files("1"), targetWorldbook: "B" } : characterRegexIntent(),
-    );
-    h.state.wrapRegexRejection = !priorBookWrite;
-    h.state.beforeRegexUpdate = () => {
-      h.state.rawRegex[0].substituteRegex = 1;
-    };
-    await assert.rejects(
-      h.manager.confirm(preview.previewId),
-      priorBookWrite ? /无法确认改写正则列表时能保留旧内容/ : /宿主包装了正则错误/,
-    );
-    assert.equal(h.state.records[preview.instanceId].pending, true);
-    assert.equal(h.state.rawRegex[0].substituteRegex, 1);
-    assert.equal(h.state.regex.length, 1);
-    assert.equal(entries(h.state.books.B).length, priorBookWrite ? 1 : 0);
-  }
+  // Repairing the unversioned regex also succeeds even on older TavernHelper.
+  const repairResult = await h.manager.repairAmbiguous([], [scan.ambiguous[0].repair.id]);
+  assert.deepEqual(repairResult, { repaired: 1, skipped: 0 });
+  assert.equal(h.state.regex.length, 2);
+
+  // Version >= 4.13.1 with standard regex fields produces no warning.
+  const h2 = harness();
+  h2.state.helperVersion = "4.14.0";
+  const cleanPreview = await h2.manager.preview(characterRegexIntent());
+  assert.equal(cleanPreview.warnings, undefined);
+
+  // Version >= 4.13.1 with substituteRegex !== 0 emits a non-blocking warning.
+  const h3 = harness();
+  h3.state.helperVersion = "4.14.0";
+  h3.state.regex = [persistRegex({ id: "third-party", script_name: "personal", find_regex: "x", replace_string: "y" })];
+  h3.state.rawRegex = [{ ...rawRegex(h3.state.regex[0]), substituteRegex: 2 }];
+  const specialPreview = await h3.manager.preview(characterRegexIntent());
+  assert.match(specialPreview.warnings?.[0] ?? "", /特殊正则设置/);
+  await h3.manager.confirm(specialPreview.previewId);
+  assert.equal(h3.state.regex.length, 2);
 });
 
 test("ambiguous neighboring book and character-like book names do not block another location", async () => {
@@ -1581,7 +1600,7 @@ test("YAML worldbook entry diffs pair as replacement across UID shifts, and [WS]
   await h2.manager.confirm(retryReg.previewId);
   assert.equal(h2.state.records[regPreview.instanceId], undefined);
 
-  // [WS]-prefixed unowned regex is flagged ambiguous just like [工坊].
+  // [WS]-prefixed manual regex without workshop ID is treated as an ordinary user regex.
   h2.state.regex.push(
     persistRegex({
       id: "plain-uuid",
@@ -1592,7 +1611,10 @@ test("YAML worldbook entry diffs pair as replacement across UID shifts, and [WS]
     }),
   );
   const wsScan = await h2.manager.scan();
-  assert.ok(wsScan.ambiguous.some((item) => item.location.includes("plain-uuid")));
+  assert.equal(
+    wsScan.ambiguous.some((item) => item.location.includes("plain-uuid")),
+    false,
+  );
 });
 
 function startPackJson(label = "v1", packName = "边境骑士团") {
@@ -1794,14 +1816,15 @@ test("start-pack slot normalizes cw:<projectId> + [工坊] name, isolates user/t
   await h.manager.confirm(rmHybrid.previewId);
   assert.equal("cw:hybrid-start" in h.state.packs.start.external, false);
 
-  // 5. Malformed dp_content or mismatched cw: id flags character ambiguous and blocks character writes without touching healthy worldbooks.
+  // 5. Malformed cw:broken only blocks project "broken" (not unrelated start packs or regexes/binding) and offers one-click cleanup.
   h.state.packs.start.external["cw:broken"] = { id: "wrong-id", format: "destiny-start-content" };
   const brokenScan = await h.manager.scan();
-  assert.ok(brokenScan.ambiguous.some((a) => a.location.includes("cw:broken")));
+  const brokenItem = brokenScan.ambiguous.find((a) => a.location.includes("cw:broken"));
+  assert.ok(brokenItem?.repair?.kind === "remove-start-pack");
   await assert.rejects(
     h.manager.preview({
       action: "install",
-      project: { id: "another-start", version: "1" },
+      project: { id: "broken", version: "1" },
       files: { start: startPackJson("v1") },
     }),
     (error) => {
@@ -1811,7 +1834,22 @@ test("start-pack slot normalizes cw:<projectId> + [工坊] name, isolates user/t
       return true;
     },
   );
-  // Pure worldbook-only install to book A remains unaffected by character ambiguity.
+  // Unrelated start pack installs cleanly even while cw:broken is present.
+  const unrelatedStart = await h.manager.preview({
+    action: "install",
+    project: { id: "another-start", version: "1" },
+    files: { start: startPackJson("v1") },
+  });
+  await h.manager.confirm(unrelatedStart.previewId);
+  assert.ok(h.state.packs.start.external["cw:another-start"]);
+  // One-click cleanup removes cw:broken while preserving user, third-party, and healthy packs.
+  const cleanedStart = await h.manager.repairAmbiguous([], [brokenItem.repair.id]);
+  assert.deepEqual(cleanedStart, { repaired: 1, skipped: 0 });
+  assert.equal(h.state.packs.start.external["cw:broken"], undefined);
+  assert.deepEqual(h.state.packs.start.user, userPersonal);
+  assert.ok(h.state.packs.start.external["cw:another-start"]);
+
+  // Pure worldbook-only install to book A remains unaffected.
   const wbOnly = await h.manager.preview({
     action: "install",
     project: { id: "wb-only", version: "1" },
@@ -2085,13 +2123,13 @@ test("persists version-scoped authorTokenEstimate across scan, migrate, and upda
   assert.equal(cleared.scan.instances.find((i) => i.projectId === "author-tok")?.authorTokenEstimate, undefined);
 });
 
-test("reports human-readable targetName and repairs damaged index, broken entries, unversioned regex, and pending records without touching marker-only user rows", async () => {
+test("reports human-readable targetName and repairs damaged index, broken entries, unversioned regex, and pending records while ignoring manual [工坊] user rows", async () => {
   const h = harness();
   const goodId = await install(h, "A");
   // Corrupt the index entry in book A.
   const indexRow = h.state.books.A.find((row) => row.name === registryName);
   indexRow.content = "<%#\nworkshop_index: [broken\n%>";
-  // Add a corrupted workshop entry (should be repairable) and a marker-only user entry (must NOT be auto-repairable).
+  // Add a corrupted workshop entry (repairable) and a marker-only user entry (ignored as normal user content).
   h.state.books.A.push(
     {
       uid: 901,
@@ -2106,10 +2144,10 @@ test("reports human-readable targetName and repairs damaged index, broken entrie
       content: "玩家自己写的设定",
     },
   );
-  // Add an unversioned workshop regex and a healthy user regex.
+  // Add an unversioned workshop regex (explicit cw- prefix) and a healthy user regex.
   h.state.regex.push(
     {
-      id: "legacy-bad-regex",
+      id: "cw-legacy-bad-regex",
       script_name: "[工坊]旧版异常正则",
       enabled: true,
       find_regex: "a",
@@ -2136,7 +2174,14 @@ test("reports human-readable targetName and repairs damaged index, broken entrie
     },
   );
   h.state.rawRegex = h.state.regex.map(rawRegex);
-  // Add a stuck pending record.
+  // Add a stuck pending record with a residual worldbook entry.
+  h.state.books.A.push({
+    uid: 903,
+    name: "[工坊]中断残留条目",
+    enabled: true,
+    content:
+      '残留\n<%#\nworkshop_entry:\n  version: 1\n  project_id: stuck-proj\n  entry_key: stuck-k\n  version_id: "1"\n%>',
+  });
   h.state.records["pending-1"] = {
     pending: true,
     instance: {
@@ -2146,7 +2191,7 @@ test("reports human-readable targetName and repairs damaged index, broken entrie
       location: { worldbook: "A", character: null },
       source: "native",
       state: "baselineUnknown",
-      entryCount: 0,
+      entryCount: 1,
       regexCount: 0,
       startCount: 0,
     },
@@ -2162,8 +2207,7 @@ test("reports human-readable targetName and repairs damaged index, broken entrie
 
   assert.ok(indexItem?.targetName?.includes("工坊项目注册表"));
   assert.ok(brokenEntryItem?.targetName?.includes("损坏条目测试"));
-  assert.ok(markerOnlyItem);
-  assert.equal(markerOnlyItem.repair, undefined);
+  assert.equal(markerOnlyItem, undefined);
   assert.ok(badRegexItem?.targetName?.includes("旧版异常正则"));
   assert.ok(pendingItem?.repair?.id === "clear-pending:pending-1");
 
@@ -2184,7 +2228,7 @@ test("reports human-readable targetName and repairs damaged index, broken entrie
     true,
   );
   assert.equal(
-    h.state.regex.some((row) => row.id === "legacy-bad-regex"),
+    h.state.regex.some((row) => row.id === "cw-legacy-bad-regex"),
     false,
   );
   assert.equal(
@@ -2192,9 +2236,7 @@ test("reports human-readable targetName and repairs damaged index, broken entrie
     true,
   );
   assert.equal(h.state.regex.length, 2);
-  // Only the marker-only user row remains ambiguous.
-  assert.equal(after.ambiguous.length, 1);
-  assert.ok(after.ambiguous[0].targetName?.includes("玩家自建条目"));
+  assert.equal(after.ambiguous.length, 0);
 });
 
 test("uninstalling a healthy mod is not blocked by an unrelated damaged index or broken entry in the same worldbook", async () => {
@@ -2220,10 +2262,11 @@ test("uninstalling a healthy mod is not blocked by an unrelated damaged index or
   );
 });
 
-test("repairAmbiguous enforces regex round-trip pre-flight, supports empty-book regex repair, and skips out-of-scope or cross-character pending records", async () => {
+test("repairAmbiguous handles cross-character and deleted-book pending cleanup while skipping out-of-scope existing books", async () => {
   const h = harness();
+  h.state.helperVersion = "4.12.0";
   h.state.regex.push({
-    id: "legacy-bad-regex",
+    id: "cw-legacy-bad-regex",
     script_name: "[工坊]旧版异常正则",
     enabled: true,
     find_regex: "a",
@@ -2242,25 +2285,18 @@ test("repairAmbiguous enforces regex round-trip pre-flight, supports empty-book 
     content: "正文\n<%#\nworkshop_entry:\n  version: 1\n  project_id: broken\n%>",
   });
 
-  // Without rawRegex round-trip proof, a mixed batch must fail closed before touching worldbooks.
+  // Even on TavernHelper < 4.13.1, regex cleanup is not blocked (surfaces warning instead) and supports empty worldbooks [].
   const scan = await h.manager.scan(["A"]);
   const badRegexItem = scan.ambiguous.find((a) => a.repair?.kind === "remove-regex");
   const brokenEntryItem = scan.ambiguous.find((a) => a.repair?.kind === "remove-book-entry");
   assert.ok(badRegexItem?.repair && brokenEntryItem?.repair);
-  const writesBefore = h.state.writes;
-  await assert.rejects(
-    h.manager.repairAmbiguous(["A"], [brokenEntryItem.repair.id, badRegexItem.repair.id]),
-    /无法确认改写正则列表时能保留旧内容/,
-  );
-  assert.equal(h.state.writes, writesBefore);
-
-  // With rawRegex proof, character-only regex repair works even with empty worldbooks [].
-  h.state.rawRegex = h.state.regex.map(rawRegex);
+  assert.match(badRegexItem.repair.warning ?? "", /低于 4\.13\.1/);
   const regexOnly = await h.manager.repairAmbiguous([], [badRegexItem.repair.id]);
   assert.deepEqual(regexOnly, { repaired: 1, skipped: 0 });
   assert.equal(h.state.regex.length, 0);
 
-  // Pending record on another character or out-of-scope worldbook is NOT offered for repair and skipped if requested.
+  // Cross-character pending record on in-scope book A and deleted-book pending record are both repairable,
+  // while out-of-scope existing book B pending record is skipped.
   h.state.records["pending-cross-char"] = {
     pending: true,
     instance: {
@@ -2268,6 +2304,21 @@ test("repairAmbiguous enforces regex round-trip pre-flight, supports empty-book 
       projectId: "cross-proj",
       version: "1",
       location: { worldbook: "A", character: "other-card.png" },
+      source: "native",
+      state: "baselineUnknown",
+      entryCount: 0,
+      regexCount: 0,
+      startCount: 0,
+    },
+    baseline: { book: [], regex: [], start: null },
+  };
+  h.state.records["pending-deleted-book"] = {
+    pending: true,
+    instance: {
+      instanceId: "pending-deleted-book",
+      projectId: "deleted-book-proj",
+      version: "1",
+      location: { worldbook: "DeletedBook", character: "avatar.png" },
       source: "native",
       state: "baselineUnknown",
       entryCount: 0,
@@ -2292,19 +2343,246 @@ test("repairAmbiguous enforces regex round-trip pre-flight, supports empty-book 
     baseline: { book: [], regex: [], start: null },
   };
   const scopeScan = await h.manager.scan(["A"]);
-  assert.equal(
-    scopeScan.ambiguous.some((a) => a.repair?.id === "clear-pending:pending-cross-char"),
-    false,
-  );
+  const crossItem = scopeScan.ambiguous.find((a) => a.repair?.id === "clear-pending:pending-cross-char");
+  const deletedItem = scopeScan.ambiguous.find((a) => a.repair?.id === "clear-pending:pending-deleted-book");
+  assert.ok(crossItem?.repair?.warning?.includes("另一张角色卡"));
+  assert.ok(deletedItem?.repair?.warning?.includes("不存在或已改名"));
   assert.equal(
     scopeScan.ambiguous.some((a) => a.repair?.id === "clear-pending:pending-out-of-scope"),
     false,
   );
-  const skippedOutcome = await h.manager.repairAmbiguous(
+  const outcome = await h.manager.repairAmbiguous(
     ["A"],
-    ["clear-pending:pending-cross-char", "clear-pending:pending-out-of-scope"],
+    ["clear-pending:pending-cross-char", "clear-pending:pending-deleted-book", "clear-pending:pending-out-of-scope"],
   );
-  assert.deepEqual(skippedOutcome, { repaired: 0, skipped: 2 });
-  assert.ok(h.state.records["pending-cross-char"]);
+  assert.deepEqual(outcome, { repaired: 2, skipped: 1 });
+  assert.equal(h.state.records["pending-cross-char"], undefined);
+  assert.equal(h.state.records["pending-deleted-book"], undefined);
   assert.ok(h.state.records["pending-out-of-scope"]);
+});
+
+test("auto-heals damaged or duplicate index on install/convert, deduplicates copies & local records safely, and isolates character slots", async () => {
+  const h = harness();
+  const idA = await install(h, "A", "1");
+
+  // 1. Corrupt and duplicate the index in A: installing an unrelated mod auto-heals the index while harvesting metadata.
+  const origIndex = h.state.books.A.find((row) => row.name === registryName);
+  h.state.books.A.push(clone(origIndex), {
+    uid: 800,
+    name: registryName,
+    enabled: false,
+    content: "<%#\nworkshop_index: [broken\n%>",
+  });
+  const modB = await h.manager.preview({
+    action: "install",
+    project: { id: "mod-b", version: "1", title: "新模组B" },
+    files: { worldbook: files("mod-b").worldbook },
+    targetWorldbook: "A",
+  });
+  await h.manager.confirm(modB.previewId);
+  const registriesAfter = h.state.books.A.filter((row) => row.name === registryName);
+  assert.equal(registriesAfter.length, 1);
+  const healedIndex = namespace(registriesAfter[0], "workshop_index");
+  assert.deepEqual(healedIndex.projects.map((p) => p.project_id).sort(), ["mod-b", "p"]);
+
+  // 2. Duplicate copies of same project in A: repair removes only the redundant copy and restores the healthy primary copy.
+  h.state.books.A.push({
+    uid: 801,
+    name: "[WS]旧副本",
+    enabled: true,
+    content: "old copy body",
+    extra: { cw_project_id: "p", cw_project_version: "0", cw_entry_key: "old-k" },
+  });
+  const dupScan = await h.manager.scan(["A"]);
+  const dupRepair = dupScan.ambiguous.find((a) => a.repair?.kind === "remove-book-group");
+  assert.ok(dupRepair?.repair);
+  await h.manager.repairAmbiguous(["A"], [dupRepair.repair.id]);
+  const afterDup = await h.manager.scan(["A"]);
+  assert.ok(afterDup.instances.some((i) => i.instanceId === idA));
+  assert.equal(
+    h.state.books.A.some((row) => row.name === "[WS]旧副本"),
+    false,
+  );
+
+  // 3. Duplicate local records (prune-records) preserve live native character regex ownership on redundant records.
+  const liveRegexId = h.state.regex[0].id;
+  h.state.records["dup-rec-with-regex"] = {
+    instance: {
+      instanceId: "dup-rec-with-regex",
+      projectId: "mod-b",
+      version: "1",
+      location: { worldbook: "A", character: "avatar.png" },
+      source: "native",
+      state: "clean",
+      entryCount: 1,
+      regexCount: 1,
+      startCount: 0,
+    },
+    baseline: { book: [], regex: [clone(h.state.regex[0])], start: null },
+  };
+  h.state.records["dup-rec-empty"] = {
+    instance: {
+      instanceId: "dup-rec-empty",
+      projectId: "mod-b",
+      version: "1",
+      location: { worldbook: "A", character: null },
+      source: "native",
+      state: "clean",
+      entryCount: 1,
+      regexCount: 0,
+      startCount: 0,
+    },
+    baseline: { book: [], regex: [], start: null },
+  };
+  const pruneScan = await h.manager.scan(["A"]);
+  const pruneItem = pruneScan.ambiguous.find((a) => a.repair?.kind === "prune-records");
+  assert.ok(pruneItem?.repair);
+  await h.manager.repairAmbiguous(["A"], [pruneItem.repair.id]);
+  assert.ok(
+    Object.values(h.state.records).some((r) => r.baseline.regex.some((row) => row.id === liveRegexId)),
+    "live regex ownership must survive prune-records",
+  );
+
+  // 4. Non-object dp_content.user is preserved verbatim; corrupted dp_content.external blocks start only (never regex/bind) and resets while preserving user.
+  h.state.packs.start = { user: "custom-card-string", external: "broken-external" };
+  const containerScan = await h.manager.scan(["A"]);
+  const resetItem = containerScan.ambiguous.find((a) => a.repair?.kind === "reset-start-container");
+  assert.ok(resetItem?.repair);
+  // Pure worldbook + bindWorldbook AND regex-only install still succeed while dp_content.external is broken.
+  const bindWhileStartBroken = await h.manager.preview({
+    action: "install",
+    project: { id: "wb-bind-ok", version: "1" },
+    files: { worldbook: files("ok").worldbook },
+    targetWorldbook: "B",
+    bindWorldbook: true,
+  });
+  await h.manager.confirm(bindWhileStartBroken.previewId);
+  assert.ok(h.state.bindings.additional.includes("B"));
+
+  await h.manager.repairAmbiguous([], [resetItem.repair.id]);
+  assert.deepEqual(h.state.packs.start, { user: "custom-card-string", external: {} });
+
+  // 5. Character regex/start read failures do not block pure worldbook operations; cross-character migrate succeeds.
+  h.state.failRegex = true;
+  h.state.failPacks = true;
+  const wbDuringCharFail = await h.manager.preview({
+    action: "install",
+    project: { id: "wb-fail-iso", version: "1" },
+    files: { worldbook: files("iso").worldbook },
+    targetWorldbook: "B",
+  });
+  await h.manager.confirm(wbDuringCharFail.previewId);
+  h.state.character = "another-card.png";
+  const crossMigrate = await h.manager.preview({
+    action: "migrate",
+    instanceId: idA,
+    targetWorldbook: "B",
+  });
+  await h.manager.confirm(crossMigrate.previewId);
+  assert.equal(h.state.records[idA].instance.location.worldbook, "B");
+  assert.equal(h.state.records[idA].instance.location.character, "avatar.png");
+
+  // 6. Manually deleting all entries of a worldbook-only mod (0-content ghost) allows fresh reinstall without error.
+  h.state.books.B = h.state.books.B.filter((row) => !row.content?.includes("wb-fail-iso"));
+  const reinstallGhost = await h.manager.preview({
+    action: "install",
+    project: { id: "wb-fail-iso", version: "2" },
+    files: { worldbook: files("reinstalled").worldbook },
+    targetWorldbook: "B",
+  });
+  await h.manager.confirm(reinstallGhost.previewId);
+  assert.equal(h.state.records[wbDuringCharFail.instanceId], undefined);
+});
+
+test("review regressions: legacy copy before native row removes only legacy, prune-records preserves regex when regex read fails, and duplicate unversioned regex still blocks its project", async () => {
+  // 1. Legacy duplicate placed BEFORE the healthy native entry in the book array must still remove ONLY the legacy copy.
+  const h = harness();
+  const nativeId = await install(h, "A", "2");
+  h.state.books.A.unshift({
+    uid: 700,
+    name: "[WS]前置旧副本",
+    enabled: true,
+    content: "stale legacy before native",
+    extra: { cw_project_id: "p", cw_project_version: "1", cw_entry_key: "old-k" },
+  });
+  const scanOrder = await h.manager.scan(["A"]);
+  const groupRepair = scanOrder.ambiguous.find((a) => a.repair?.kind === "remove-book-group");
+  assert.ok(groupRepair?.repair);
+  assert.ok(groupRepair.targetName?.includes("前置旧副本"));
+  await h.manager.repairAmbiguous(["A"], [groupRepair.repair.id]);
+  const afterOrder = await h.manager.scan(["A"]);
+  assert.equal(
+    h.state.books.A.some((row) => row.name === "[WS]前置旧副本"),
+    false,
+  );
+  assert.ok(afterOrder.instances.some((inst) => inst.instanceId === nativeId));
+
+  // 2. prune-records while character regex read fails must conservatively preserve regex ownership on redundant records.
+  const h2 = harness();
+  const regMod = await install(h2, "A", "1");
+  const liveRegex = clone(h2.state.regex[0]);
+  h2.state.records["dup-with-regex"] = {
+    instance: {
+      instanceId: "dup-with-regex",
+      projectId: "p",
+      version: "1",
+      location: { worldbook: "A", character: "avatar.png" },
+      source: "native",
+      state: "clean",
+      entryCount: 1,
+      regexCount: 1,
+      startCount: 0,
+    },
+    baseline: { book: [], regex: [liveRegex], start: null },
+  };
+  h2.state.failRegex = true;
+  const failScan = await h2.manager.scan(["A"]);
+  const pruneRepair = failScan.ambiguous.find((a) => a.repair?.kind === "prune-records");
+  assert.ok(pruneRepair?.repair);
+  await h2.manager.repairAmbiguous(["A"], [pruneRepair.repair.id]);
+  const prunedId = h2.state.records[regMod]?.instance.location.worldbook === null ? regMod : "dup-with-regex";
+  assert.ok(
+    h2.state.records[prunedId],
+    "redundant record with baseline.regex must not be deleted when regex is unreadable",
+  );
+  assert.equal(h2.state.records[prunedId].instance.location.worldbook, null);
+  assert.equal(h2.state.records[prunedId].baseline.regex.length, 1);
+
+  // 3. Duplicate unversioned creative_workshop:<projectId>:... regex rows must still block that project (and not unrelated projects).
+  const h3 = harness();
+  h3.state.regex = [unversionedRegexRow(), unversionedRegexRow()];
+  await assert.rejects(
+    h3.manager.preview(characterRegexIntent(V0_REGEX_PROJECT)),
+    /当前角色卡（正则缺少有效的版本或安装记录）.*待核对内容/,
+  );
+  const unrelatedOk = await h3.manager.preview(characterRegexIntent(V0_REGEX_OTHER));
+  await h3.manager.confirm(unrelatedOk.previewId);
+  assert.equal(h3.state.regex.length, 3);
+
+  // 4. Pending record with baseline.start must not be cleared when character packs cannot be read.
+  const h4 = harness();
+  h4.state.records["pending-start-unreadable"] = {
+    pending: true,
+    instance: {
+      instanceId: "pending-start-unreadable",
+      projectId: "start-proj",
+      version: "1",
+      location: { worldbook: null, character: "avatar.png" },
+      source: "native",
+      state: "baselineUnknown",
+      entryCount: 0,
+      regexCount: 0,
+      startCount: 1,
+    },
+    baseline: { book: [], regex: [], start: JSON.parse(startPackJson("v1")) },
+  };
+  h4.state.failPacks = true;
+  const unreadStartScan = await h4.manager.scan([]);
+  assert.equal(
+    unreadStartScan.ambiguous.some((a) => a.repair?.id === "clear-pending:pending-start-unreadable"),
+    false,
+  );
+  const unreadStartRepair = await h4.manager.repairAmbiguous([], ["clear-pending:pending-start-unreadable"]);
+  assert.deepEqual(unreadStartRepair, { repaired: 0, skipped: 1 });
+  assert.ok(h4.state.records["pending-start-unreadable"]);
 });

@@ -15,7 +15,7 @@ import {
 import { InstallWriteError } from "./installation.js";
 import { createCloseGuard, hasNativeExternalOpener, openExternalUrlInHost, resolveHostOriginParam } from "./lib.js";
 import { characterPackHost } from "./pack-host.js";
-import { canRoundTripCharacterRegex, characterRegexHost } from "./regex-host.js";
+import { characterRegexHost, characterRegexRewriteWarning } from "./regex-host.js";
 import { createWorldbookUpdater } from "./worldbook-host.js";
 
 const CLIENT_VERSION = __CW_CLIENT_VERSION__;
@@ -102,16 +102,17 @@ const installations = createInstallManager(
     bindings: () => getCharWorldbookNames("current"),
     book: (name) => getWorldbook(name),
     ...characterRegexHost(getTavernRegexes, updateTavernRegexesWith),
-    regexCanRoundTrip(character, rows) {
+    regexRewriteWarning(character, rows) {
+      let helperVersion: string | undefined;
       try {
-        return canRoundTripCharacterRegex(
-          getSillyTavernContext(),
-          character,
-          rows,
-          typeof getTavernHelperVersion === "function" ? getTavernHelperVersion() : undefined,
-        );
+        helperVersion = typeof getTavernHelperVersion === "function" ? getTavernHelperVersion() : undefined;
       } catch {
-        return false;
+        helperVersion = undefined;
+      }
+      try {
+        return characterRegexRewriteWarning(getSillyTavernContext(), character, rows, helperVersion);
+      } catch {
+        return null;
       }
     },
     ...characterPackHost(getVariables, (updater) => saveCharacterVariables(updater)),

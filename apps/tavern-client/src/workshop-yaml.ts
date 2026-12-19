@@ -168,3 +168,59 @@ export function indexProject(id: string, version: string, project?: InstallProje
     version_label: project?.versionLabel ?? null,
   };
 }
+
+function harvestIndexMetadata(rows: Row[]): Map<string, IndexProject> {
+  const harvested = new Map<string, IndexProject>();
+  for (const row of rows) {
+    if (!isIndex(row)) continue;
+    try {
+      const items = readIndex([row]);
+      for (const item of items) {
+        const key = `${item.project_id}\0${item.version_id}`;
+        const existing = harvested.get(key);
+        if (!existing || (!existing.title && item.title)) {
+          harvested.set(key, item);
+        }
+      }
+    } catch {
+      // Ignore unparseable index rows while harvesting metadata from valid duplicates.
+    }
+  }
+  return harvested;
+}
+
+export function rebuildBookIndexRows(rows: Row[]): Row[] {
+  const harvested = harvestIndexMetadata(rows);
+  let next = rows.filter((row) => !isIndex(row));
+  const projects = new Map<string, string>();
+  for (const row of next) {
+    try {
+      const id = entryIdentity(String(row.content ?? ""));
+      if (!id) continue;
+      const existing = projects.get(id.projectId);
+      if (existing === undefined) {
+        projects.set(id.projectId, id.version);
+      } else if (existing !== id.version) {
+        // Conflicting versions for the same project in one book: omit from rebuilt index.
+        projects.set(id.projectId, "");
+      }
+    } catch {
+      // Ignore malformed rows; rebuilding index only records healthy native entries.
+    }
+  }
+  for (const [projectId, versionId] of projects) {
+    if (!versionId) continue;
+    const preserved = harvested.get(`${projectId}\0${versionId}`);
+    next = updateIndex(next, projectId, preserved ?? indexProject(projectId, versionId));
+  }
+  return next;
+}
+
+export function updateIndexAutoHeal(rows: Row[], remove: string | null, project: IndexProject | null): Row[] {
+  try {
+    return updateIndex(rows, remove, project);
+  } catch {
+    const rebuilt = rebuildBookIndexRows(rows);
+    return updateIndex(rebuilt, remove, project);
+  }
+}

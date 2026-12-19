@@ -5,28 +5,36 @@ import { copy, type Group, type InstallHost, identity, type Plan, type Row, stab
 import { type InstallPlanOptions, preparePlan } from "./install-preview.js";
 import { executeAmbiguousRepairs } from "./install-repair.js";
 import { applyPlan } from "./installation.js";
-import { entryIdentity, indexProject, readIndex, updateIndex, writeEntry } from "./workshop-yaml.js";
+import { entryIdentity, indexProject, readIndex, updateIndexAutoHeal, writeEntry } from "./workshop-yaml.js";
 
-function convertBookGroups(rows: Row[], groups: Group[]) {
+function safeReadIndex(rows: Row[]) {
+  try {
+    return readIndex(rows);
+  } catch {
+    return [];
+  }
+}
+
+function convertBookGroups(rows: Row[], groups: Group[], blockedProjectIds?: ReadonlyMap<string, Set<string>>) {
   let next = rows;
   let converted = 0;
   let skipped = 0;
   for (const group of groups) {
-    if (group.invalid) {
+    if (group.invalid || blockedProjectIds?.has(group.instance.projectId)) {
       skipped++;
       continue;
     }
     try {
       const legacy = group.book.some((row) => !entryIdentity(String(row.content ?? "")));
       if (!legacy) continue;
-      const prior = readIndex(next).find((item) => item.project_id === group.instance.projectId);
+      const prior = safeReadIndex(next).find((item) => item.project_id === group.instance.projectId);
       if (prior && prior.version_id !== group.instance.version) {
         skipped++;
         continue;
       }
       const originals = new Set(group.book.map(stable));
       const convertedRows = next.map((row) => (originals.has(stable(row)) ? writeEntry(row, identity(row)!) : row));
-      next = updateIndex(
+      next = updateIndexAutoHeal(
         convertedRows,
         group.instance.projectId,
         prior ?? indexProject(group.instance.projectId, group.instance.version),
@@ -125,11 +133,7 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
         const groups = [...found.groups.values()].filter(
           (group) => group.instance.location.worldbook === name && group.book.length,
         );
-        if (found.ambiguousBooks.has(name)) {
-          skipped += groups.length || 1;
-          continue;
-        }
-        const batch = convertBookGroups(rows, groups);
+        const batch = convertBookGroups(rows, groups, found.bookProjectBlockers.get(name));
         skipped += batch.skipped;
         if (!batch.converted) continue;
         const next = batch.next;
