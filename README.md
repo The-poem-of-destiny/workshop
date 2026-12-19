@@ -54,7 +54,7 @@ workshop/
 
 ## 本地开发
 
-根目录使用 `pnpm`，Node 版本见 [`.nvmrc`](.nvmrc)（Node 22，最低 `22.12.0`）：
+根目录使用 `pnpm`，Node 版本见 [`.nvmrc`](.nvmrc)（Node 26，最低 `26.0.0`）：
 
 ```bash
 pnpm install
