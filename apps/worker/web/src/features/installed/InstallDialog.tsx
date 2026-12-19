@@ -2,7 +2,7 @@ import type { InstallIntent, InstallPreview, InstallScan } from "@workshop/contr
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatUserError } from "../../api";
 import { Button } from "../../components/ui/button";
-import { DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { type InstallBridge, type InstallCompletion, UncertainInstallError } from "../../lib/install-bridge";
 import {
   buildWorldbookGroups,
@@ -282,7 +282,7 @@ function InstallSession({
           <DialogTitle>{label}结果待核对</DialogTitle>
           <DialogDescription>「{projectTitle}」</DialogDescription>
         </DialogHeader>
-        <div className={INSTALL_BODY_CLASS}>
+        <DialogBody className={INSTALL_BODY_CLASS} role="region" aria-label="操作详情">
           <p role="alert" className={INSTALL_WARNING_CLASS}>
             {uncertain.message}
           </p>
@@ -291,15 +291,15 @@ function InstallSession({
               ? `在「已安装」勾选世界书「${books.join("」、「")}」后扫描。未绑定的书可能没有默认勾选。`
               : "请在原角色卡中打开「已安装」并重新扫描。"}
           </p>
-        </div>
-        <div className={INSTALL_ACTIONS_CLASS}>
+        </DialogBody>
+        <DialogFooter className={INSTALL_ACTIONS_CLASS}>
           <Button type="button" variant="ghost" onClick={onClose}>
             关闭
           </Button>
           <Button type="button" onClick={onInspect}>
             前往已安装
           </Button>
-        </div>
+        </DialogFooter>
       </>
     );
   }
@@ -312,7 +312,7 @@ function InstallSession({
         <DialogTitle>{completed ? `${label}完成` : `${label}「${projectTitle}」`}</DialogTitle>
         <DialogDescription>{completed ? successSubtitle : actionSubtitles[intent.action]}</DialogDescription>
       </DialogHeader>
-      <div className={INSTALL_BODY_CLASS}>
+      <DialogBody className={INSTALL_BODY_CLASS} role="region" aria-label="操作详情">
         {completed ? (
           <InstallSuccessView label={label} subtitle={successSubtitle} />
         ) : (
@@ -365,8 +365,8 @@ function InstallSession({
             {busy ? <p role="status">正在处理中，请勿关闭酒馆或切换角色卡…</p> : null}
           </>
         )}
-      </div>
-      <div className={INSTALL_ACTIONS_CLASS}>
+      </DialogBody>
+      <DialogFooter className={INSTALL_ACTIONS_CLASS}>
         {completed ? (
           <Button type="button" onClick={() => finishCompleted(completed)}>
             完成
@@ -401,7 +401,7 @@ function InstallSession({
             ) : null}
           </>
         )}
-      </div>
+      </DialogFooter>
     </>
   );
 }

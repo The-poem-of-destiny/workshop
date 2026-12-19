@@ -246,7 +246,7 @@ export function CollectionsManager({
       ) : null}
 
       <Dialog open={editing !== null} onOpenChange={dismissEditor}>
-        <DialogContent className="flex h-auto max-h-[90dvh] flex-col content-start p-0" maxWidth="max-w-[560px]">
+        <DialogContent layout="stack" heightLimit="collection" maxWidth="max-w-[560px]" className="p-0">
           <DialogHeader>
             <DialogTitle>{editing === "create" ? "新建作品合集" : "编辑作品合集"}</DialogTitle>
             <DialogDescription>勾选要收入本合集的作品（未公开草稿不会对外显示）。</DialogDescription>

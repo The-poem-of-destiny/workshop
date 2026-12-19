@@ -3,10 +3,17 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { formatUserError } from "../../api";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../../components/ui/dialog";
 import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
 import {
-  BATCH_DIALOG_CLASS,
   BATCH_LIST_CLASS,
   BATCH_PROGRESS_BLOCK_CLASS,
   INSTALL_ACTIONS_CLASS,
@@ -184,7 +191,10 @@ export function BatchTaskDialog({
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
         mobileSheet
-        className={BATCH_DIALOG_CLASS}
+        layout="stack"
+        heightLimit="workflow"
+        compactGutter
+        maxWidth="max-w-[720px]"
         onEscapeKeyDown={(event) => {
           if (running) event.preventDefault();
         }}
@@ -204,7 +214,7 @@ export function BatchTaskDialog({
                   : prepareDescription}
           </DialogDescription>
         </DialogHeader>
-        <div className={INSTALL_BODY_CLASS}>
+        <DialogBody className={INSTALL_BODY_CLASS} role="region" aria-label="操作详情">
           {!running && !summary ? children : null}
           {running && progress ? (
             <div className={BATCH_PROGRESS_BLOCK_CLASS} role="status" aria-live="polite">
@@ -220,8 +230,8 @@ export function BatchTaskDialog({
             </div>
           ) : null}
           <BatchResults summary={summary} progress={progress} error={error} />
-        </div>
-        <div className={INSTALL_ACTIONS_CLASS}>
+        </DialogBody>
+        <DialogFooter className={INSTALL_ACTIONS_CLASS}>
           {running ? (
             <Button type="button" variant="secondary" onClick={stop}>
               停止剩余任务
@@ -255,7 +265,7 @@ export function BatchTaskDialog({
               </Button>
             </>
           )}
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

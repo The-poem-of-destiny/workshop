@@ -112,7 +112,7 @@ export function PolicyGateDialogContent({
 
       <div
         className={clsx(
-          "grid max-h-[min(78dvh,720px)] gap-3.5 overflow-y-auto px-5 pt-4 pb-4.5 max-sheet:max-h-none max-sheet:flex-1 max-sheet:p-3.5",
+          "grid min-h-0 max-h-[min(78dvh,720px)] gap-3.5 overflow-y-auto overscroll-contain px-5 pt-4 pb-4.5 max-sheet:max-h-none max-sheet:flex-1 max-sheet:p-3.5",
           requiresQuiz &&
             "min-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] min-[900px]:items-start min-[900px]:gap-4.5",
         )}
