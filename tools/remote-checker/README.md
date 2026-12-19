@@ -19,7 +19,7 @@ EOF
 
 ## 2. `systemd` service unit
 
-Install dependencies once in the checkout (`pnpm install --frozen-lockfile`) on Node >= 22.12, then create `/etc/systemd/system/workshop-remote-checker.service`:
+Install dependencies once in the checkout (`pnpm install --frozen-lockfile`) on Node >= 26, then create `/etc/systemd/system/workshop-remote-checker.service`:
 
 ```ini
 [Unit]
