@@ -232,12 +232,12 @@ export function CollectionsManager({
               </div>
               <div className="flex gap-2">
                 {canAuthor ? (
-                  <button type="button" className={WS_BTN} onClick={() => openEdit(collection)}>
+                  <button type="button" className={WS_BTN} disabled={busy} onClick={() => openEdit(collection)}>
                     <Pencil aria-hidden="true" />
                     编辑
                   </button>
                 ) : null}
-                <button type="button" className={WS_DANGER_BTN} onClick={() => setDeleting(collection)}>
+                <button type="button" className={WS_DANGER_BTN} disabled={busy} onClick={() => setDeleting(collection)}>
                   <Trash2 aria-hidden="true" />
                   删除
                 </button>

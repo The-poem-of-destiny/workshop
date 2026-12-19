@@ -529,6 +529,9 @@ async function checkStaleCollectionSave(page, id, api) {
     ]);
     assert(updated.ok(), "the refreshed collection can be saved");
     await editor.waitFor({ state: "hidden" });
+    for (const name of ["编辑", "删除"]) {
+      assert(await card.getByRole("button", { name, exact: true }).isDisabled(), "cannot reopen a stale collection");
+    }
     // A pending list refresh must not trigger the unsaved changes prompt.
     await page.getByRole("button", { name: /命定之诗与黄昏之歌/ }).click();
     await page.getByRole("searchbox", { name: "搜索" }).waitFor();
