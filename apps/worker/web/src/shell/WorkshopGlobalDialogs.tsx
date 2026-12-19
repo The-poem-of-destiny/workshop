@@ -326,6 +326,7 @@ export function WorkshopGlobalDialogs({
             else focusHelpButton();
           }}
           mobileSheet
+          heightLimit="detail"
           className="grid-rows-[auto_minmax(0,1fr)_auto]"
           maxWidth={policyRequiresQuiz ? "max-w-[980px]" : "max-w-[660px]"}
         >
