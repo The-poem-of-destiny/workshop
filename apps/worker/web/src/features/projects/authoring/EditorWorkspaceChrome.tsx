@@ -3,9 +3,7 @@ import { ArrowLeft, Eye } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { handleTabListKeyDown, TabButton } from "../../../components/ui/tabs";
 import type { Recovery } from "./draftWrite";
-import type { EditorActions } from "./editorState";
-
-export type EditorTabId = "profile" | "release" | "visuals" | "advanced" | "manage";
+import type { EditorActions, EditorTabId } from "./editorState";
 
 const DRAFT_TABS: ReadonlyArray<{ id: EditorTabId; label: string }> = [
   { id: "profile", label: "作品资料" },

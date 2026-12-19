@@ -6,7 +6,7 @@ import { useSavedEntries } from "./CurrentVersionEntries";
 import { runLocalCheck } from "./checker";
 import { hasPendingDraftFiles } from "./draftFlush";
 import type { EditorRefresh, Recovery } from "./draftWrite";
-import type { EditorTabId } from "./EditorWorkspaceChrome";
+import type { EditorTabId } from "./editorState";
 import {
   collectPendingFileLabels,
   editorActions,

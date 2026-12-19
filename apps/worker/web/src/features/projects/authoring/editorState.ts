@@ -1,9 +1,8 @@
 import type { AuthorProject } from "../../../api";
 import { type ProjectForm, parseAuthorTokenEstimateForm } from "../projectMetadata";
-import type { EditorTabId } from "./EditorWorkspaceChrome";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
-import type { MetadataField } from "./useMetadataFeedback";
 import type { usePendingCover } from "./usePendingImage";
+export type EditorTabId = "profile" | "release" | "visuals" | "advanced" | "manage";
 
 const PROFILE_KEYS: ReadonlyArray<keyof ProjectForm> = [
   "title",
@@ -121,7 +120,7 @@ export function formatVersionBadge(label: string | null | undefined, fallback: s
   return /^v/i.test(trimmed) ? trimmed : `v${trimmed}`;
 }
 
-export function fieldToEditorTab(field: MetadataField | null): EditorTabId {
+export function fieldToEditorTab(field: keyof ProjectForm | null): EditorTabId {
   if (!field) return "profile";
   if (RELEASE_KEYS.includes(field)) return "release";
   if (VISUALS_KEYS.includes(field)) return "visuals";

@@ -1,6 +1,6 @@
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import type { MetadataIssue, RequirementIssue, TokenEstimateIssue } from "../projectMetadata";
-import type { EditorTabId } from "./EditorWorkspaceChrome";
+import type { EditorTabId } from "./editorState";
 import { fieldToEditorTab } from "./editorState";
 import type { BeforeLocateResult, MetadataField } from "./useMetadataFeedback";
 export function beforeLocateEditorField(
