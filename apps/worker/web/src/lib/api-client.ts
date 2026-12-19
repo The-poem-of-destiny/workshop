@@ -1,3 +1,5 @@
+import { PROJECT_IMAGE_ERRORS, WORKSHOP_LIMITS } from "@workshop/domain";
+
 const TOKEN_KEY = "cw_session_token";
 let sessionGeneration = 0;
 const sessionListeners = new Set<() => void>();
@@ -132,7 +134,10 @@ const EXACT_ERROR_MESSAGES: Record<string, string> = {
   "Revision is no longer editable": "当前版本已提交或已锁定，请新建版本后再修改。",
   "Public image withdrawal pending; retry": "公开图片正在后台清理中，请稍后重试。",
   "Public gallery withdrawal pending; retry": "公开展示图正在后台清理中，请稍后重试。",
-  "Gallery image exceeds 1MiB limit": "展示图不能超过 1 MiB。",
+  [PROJECT_IMAGE_ERRORS.galleryBytes]: `上传的展示图不能超过 ${WORKSHOP_LIMITS.projectImageUploadBytes / (1024 * 1024)} MiB。`,
+  [PROJECT_IMAGE_ERRORS.coverBytes]: `上传的封面不能超过 ${WORKSHOP_LIMITS.projectImageUploadBytes / (1024 * 1024)} MiB。`,
+  [PROJECT_IMAGE_ERRORS.coverDimensions]: `封面最长边不能超过 ${WORKSHOP_LIMITS.coverMaxDimension} 像素。`,
+  [PROJECT_IMAGE_ERRORS.galleryDimensions]: `展示图最长边不能超过 ${WORKSHOP_LIMITS.coverMaxDimension} 像素。`,
   "Image format does not match content type": "图片实际格式与文件类型不一致，请重新导出后再试。",
   "Entry cannot be deleted from this revision": "当前版本无法删除此条目，请刷新页面或新建版本后重试。",
   "Cannot demote the last owner": "无法取消最后一位站长的权限，站点至少需要保留一名站长。",

@@ -9,6 +9,7 @@ import {
 import { AuthoringVersionFields } from "./AuthoringVersionFields";
 import { EDITOR_CARD_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
 import { ImagePicker } from "./ImagePicker";
+import { IMAGE_HINT } from "./imageCompression";
 import type { MetadataFeedback, MetadataField } from "./useMetadataFeedback";
 import type { usePendingImage } from "./usePendingImage";
 
@@ -155,14 +156,14 @@ export function CreateVersionAndCoverPanel({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="m-0 text-[15px] font-semibold text-ink">16:9 作品卡片封面</h4>
           <span className="rounded-full border border-white/[0.16] bg-surface-raised px-[9px] py-[2px] text-[11px] text-muted">
-            超 1 MiB 自动压缩
+            创建时上传
           </span>
         </div>
         {feedback.coverError}
         <ImagePicker
           id="create-cover"
           label="选择封面图"
-          hint="支持 JPEG、PNG、WebP（≤20 MiB，超过 1 MiB 自动压缩）；选图后可拖动调整 16:9 显示焦点与缩放，点击「创建草稿」时一并上传。"
+          hint={`${IMAGE_HINT}选图后可调整 16:9 构图，点击「创建草稿」一并上传。`}
           disabled={readOnly}
           currentUrl={null}
           currentAlt={form.title || "新项目封面"}

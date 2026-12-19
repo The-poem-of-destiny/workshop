@@ -140,9 +140,7 @@ export function GallerySection({
 
   return (
     <section className="flex flex-col gap-3">
-      <p className="m-0 text-xs text-muted">
-        展示在作品详情页轮播区（最多 2 张），支持 JPEG、PNG 或 WebP（≤20 MiB，超过 1 MiB 自动压缩），上传后立即生效。
-      </p>
+      <p className="m-0 text-xs text-muted">作品详情页最多轮播 2 张展示图。上传后立即生效。</p>
       {!canAuthor && disabledReason ? (
         <p className="m-0 rounded-md border border-border bg-surface-muted px-3 py-2 text-xs leading-[1.55] text-muted">
           {disabledReason}

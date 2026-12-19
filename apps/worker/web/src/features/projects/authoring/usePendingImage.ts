@@ -1,8 +1,6 @@
 import type { CoverCrop } from "@workshop/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { IMAGE_ACCEPT, type ImageCompressionInfo, prepareProjectImage } from "./imageCompression";
-
-export { IMAGE_ACCEPT };
+import { type ImageCompressionInfo, prepareProjectImage } from "./imageCompression";
 
 export type PendingImage = {
   file: File;

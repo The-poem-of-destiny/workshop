@@ -1,13 +1,13 @@
 import type { ProjectGalleryResponse, Session } from "@workshop/contracts";
-import { type ImageDimensions, WORKSHOP_LIMITS } from "@workshop/domain";
+import {
+  fitsProjectImageDimensions,
+  type ImageDimensions,
+  PROJECT_IMAGE_ERRORS,
+  PROJECT_IMAGE_FORMATS,
+  WORKSHOP_LIMITS,
+} from "@workshop/domain";
 
 type GalleryRow = { slot: number; r2_key: string };
-
-const MIME_EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
-
-function galleryKey(projectId: string, slot: number, sha256: string, mime: string): string {
-  return `gallery/${projectId}/gallery_${slot + 1}-${sha256}.${MIME_EXT[mime]!}`;
-}
 
 function authorizedProjectSql(): string {
   return `id = ? AND deleted_at IS NULL AND (author_id = ? OR ? = 'owner')`;
@@ -61,18 +61,19 @@ export async function uploadGalleryImage(
 ): Promise<GalleryWriteResult> {
   if (!Number.isInteger(slot) || slot < 0 || slot > 1)
     return { kind: "invalid", message: "Gallery slot must be 0 or 1" };
-  if (!MIME_EXT[mime]) return { kind: "invalid", message: "Unsupported content type" };
+  const format = PROJECT_IMAGE_FORMATS.find((entry) => entry.mime === mime);
+  if (!format) return { kind: "invalid", message: "Unsupported content type" };
   if (body.bytes === 0 || body.bytes > WORKSHOP_LIMITS.projectImageUploadBytes) {
-    return { kind: "invalid", message: "Gallery image exceeds 1MiB limit" };
+    return { kind: "invalid", message: PROJECT_IMAGE_ERRORS.galleryBytes };
   }
   const dimensions = body.dimensions;
   if (!dimensions || dimensions.mime !== mime)
     return { kind: "invalid", message: "Image format does not match content type" };
-  if (dimensions.width > WORKSHOP_LIMITS.coverMaxDimension || dimensions.height > WORKSHOP_LIMITS.coverMaxDimension) {
-    return { kind: "invalid", message: "Image dimensions cannot exceed 4096×4096" };
+  if (!fitsProjectImageDimensions(dimensions.width, dimensions.height)) {
+    return { kind: "invalid", message: PROJECT_IMAGE_ERRORS.galleryDimensions };
   }
   const sha256 = body.sha256;
-  const r2Key = galleryKey(projectId, slot, sha256, mime);
+  const r2Key = `gallery/${projectId}/gallery_${slot + 1}-${sha256}.${format.extension}`;
   try {
     await body.copyTo(r2Key, { httpMetadata: { contentType: mime } });
   } catch {

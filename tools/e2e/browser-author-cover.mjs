@@ -29,7 +29,7 @@ export async function checkImageReplacement(page, editor) {
     assert((await picker.getByText(/first\.png/).count()) === 0, `${id}: stale preview was removed`);
   }
 
-  await checkGalleryRecovery(page, editor, png);
+  await checkGalleryRecovery(page, editor);
   const cover = editor.locator(".image-picker-cover");
   const pick = async (name) => {
     await cover.locator("input[type=file]").setInputFiles({ name, mimeType: "image/png", buffer: png });
@@ -128,14 +128,24 @@ async function checkUncertainCover(page, editor, row, cover, zoom, pick) {
   return newZoom;
 }
 
-async function checkGalleryRecovery(page, editor, png) {
+async function checkGalleryRecovery(page, editor) {
   const writes = [];
   const recordWrite = (request) => {
     if (new URL(request.url()).pathname.endsWith("/gallery/0")) writes.push(request.method());
   };
   page.on("request", recordWrite);
   try {
-    await editor.locator("#gallery-file-0").setInputFiles({ name: "gallery.png", mimeType: "image/png", buffer: png });
+    // A narrow PNG stays below the byte limit but still needs resizing before the Worker accepts it.
+    const png = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 4097;
+      canvas.height = 16;
+      return canvas.toDataURL("image/png").split(",")[1];
+    });
+    await editor
+      .locator("#gallery-file-0")
+      .setInputFiles({ name: "gallery.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+    await editor.getByText(/已自动压缩.*4097×16/).waitFor();
     await page.route(
       "**/gallery",
       (route) => route.fulfill({ status: 503, json: { error: { code: "internal", message: "Unavailable" } } }),
