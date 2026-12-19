@@ -42,7 +42,7 @@ function deletePrompt(checking: boolean, published: boolean, canHide: boolean, s
   };
 }
 
-function archivePrompt(conflict: string | null, archived: boolean, projectTitle: string) {
+function archivePrompt(conflict: string | null, archived: boolean, isPublic: boolean, projectTitle: string) {
   if (conflict) {
     return {
       buttonLabel: "刷新归档状态",
@@ -55,14 +55,20 @@ function archivePrompt(conflict: string | null, archived: boolean, projectTitle:
     return {
       buttonLabel: "取消归档",
       title: "取消归档",
-      description: `确定取消《${projectTitle}》的归档状态吗？取消后可继续创建和提交新版本。`,
+      description: isPublic
+        ? `确定取消《${projectTitle}》的归档状态吗？取消后可继续创建和提交新版本。`
+        : `确定取消《${projectTitle}》的归档状态吗？作品仍仅自己可见；如需继续创建和提交新版本，还需恢复公开展示。`,
       confirmLabel: "确认取消归档",
     };
   }
   return {
     buttonLabel: "归档作品",
     title: "归档作品",
-    description: `确定将《${projectTitle}》归档吗？归档后作品仍可访问和安装，但不会出现在「发现」推荐中，且无法提交新版本。`,
+    description:
+      `确定将《${projectTitle}》归档吗？` +
+      (isPublic
+        ? "归档后作品仍可访问和安装，但不会出现在「发现」推荐中，且无法提交新版本。"
+        : "归档后作品仍仅自己可见，且无法提交新版本。"),
     confirmLabel: "确认归档",
   };
 }
@@ -129,6 +135,7 @@ export function ProjectDangerZone({
   const { buttonLabel: archiveLabel, ...archiveDialog } = archivePrompt(
     archiveConflict.message,
     isArchived,
+    isPublic,
     entry.project.title,
   );
 
@@ -279,10 +286,14 @@ export function ProjectDangerZone({
               {!hasPublished
                 ? "仅已发布的作品支持归档。"
                 : isArchived
-                  ? "此作品目前已归档，不会出现在「发现」推荐中，且已锁定新版本提交；取消归档后即可继续提交更新。"
+                  ? isPublic
+                    ? "此作品目前已归档，不会出现在「发现」推荐中，且已锁定新版本提交；取消归档后即可继续提交更新。"
+                    : "此作品已归档且仅自己可见。取消归档并恢复公开后，才可继续提交更新。"
                   : hasPendingSubmission
                     ? "当前有审核中的版本，请先撤回或等待审核完成后再归档。"
-                    : "归档后作品仍可正常访问与安装，但不会出现在「发现」推荐中，并锁定新版本提交；随时可以取消归档。"}
+                    : isPublic
+                      ? "归档后作品仍可正常访问与安装，但不会出现在「发现」推荐中，并锁定新版本提交；随时可以取消归档。"
+                      : "归档不改变可见性，作品仍仅自己可见，并锁定新版本提交；随时可以取消归档。"}
             </p>
           </div>
           {hasPublished && canAuthor ? (

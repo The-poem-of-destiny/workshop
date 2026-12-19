@@ -202,7 +202,9 @@ export function resolveEditorSubtitle(input: {
     return "只读查看 · 加入社区服务器并重新登录后可编辑或提交";
   }
   if (input.lock.archived) {
-    return "作品已归档 · 已锁定新版本提交，线上版本仍可正常访问与安装";
+    return input.lock.hiddenPublished
+      ? "作品已归档且仅自己可见 · 恢复公开后读者才能访问，取消归档后才能继续提交"
+      : "作品已归档 · 已锁定新版本提交，线上版本仍可正常访问与安装";
   }
   if (input.lock.hiddenPublished) {
     return "作品已设为仅自己可见 · 公开展示后可继续修改或新建版本";

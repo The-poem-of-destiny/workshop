@@ -103,6 +103,7 @@ export function MarkdownEditor({
   placeholder,
   disabled = false,
   invalid = false,
+  ariaDescribedBy,
   minHeightClass = "min-h-[260px]",
   onChange,
 }: {
@@ -114,6 +115,7 @@ export function MarkdownEditor({
   placeholder?: string;
   disabled?: boolean;
   invalid?: boolean;
+  ariaDescribedBy?: string;
   minHeightClass?: string;
   onChange: (next: string) => void;
 }) {
@@ -235,6 +237,7 @@ export function MarkdownEditor({
               id={id}
               aria-labelledby={labelId}
               aria-invalid={invalid || undefined}
+              aria-describedby={ariaDescribedBy}
               disabled={disabled}
               value={value}
               placeholder={placeholder}

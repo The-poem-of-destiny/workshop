@@ -142,6 +142,7 @@ export function ProjectReleaseTab({
           placeholder="说明本版本新增、调整或修复的内容…"
           disabled={disabled}
           invalid={changelogTooLong || Boolean(feedback.control("changelog")["aria-invalid"])}
+          ariaDescribedBy={feedback.control("changelog")["aria-describedby"]}
           minHeightClass="min-h-[185px]"
           onChange={(next) => update("changelog", next)}
         />
