@@ -103,7 +103,9 @@ it("records zero for a scored version that is superseded before activation", asy
     db.prepare("UPDATE projects SET published_version_id='other-v' WHERE id='other'"),
   ]);
   const at = Date.now();
-  const slot = { start: at + hour, end: at + 2 * hour };
+  // Start off the UTC hour so the estimate sums two fractional buckets.
+  const start = Math.floor(at / hour) * hour + 2 * hour + 4_000;
+  const slot = { start, end: start + hour };
   let finishing = false;
   let scoredSnapshot: string | undefined;
   const racingDb: D1Database = {
@@ -143,10 +145,9 @@ it("records zero for a scored version that is superseded before activation", asy
   const batch = await readRecommendationBatch(db, slot.start);
   expect(batch?.items.map((item) => [item.project_id, item.rank])).toEqual([["other", 1]]);
   const totals = await loadEstimatedOpportunities(db, ["p", "other"], slot);
-  expect([...totals]).toEqual([
-    ["p", 0],
-    ["other", 100],
-  ]);
+  expect([...totals.keys()]).toEqual(["p", "other"]);
+  expect(totals.get("p")).toBe(0);
+  expect(totals.get("other")).toBeCloseTo(100, 10);
 });
 
 it("ends opportunity when a project is unpublished", async () => {
