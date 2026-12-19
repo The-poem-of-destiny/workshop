@@ -286,7 +286,7 @@ export function ProjectCollectionsField({
   collections: AuthorCollection[];
   busy: boolean;
   setBusy: (busy: boolean) => void;
-  onSaved: () => Promise<void>;
+  onSaved: (collectionIds: string[]) => Promise<void>;
   onReloadMemberships: () => Promise<void>;
   onDirtyChange: (dirty: boolean) => void;
   onNotice: (message: string) => void;
@@ -336,11 +336,11 @@ export function ProjectCollectionsField({
     if (!canSave) return;
     setBusy(true);
     try {
-      await api.setProjectCollections(projectId, [...selected], initialCollectionIds);
+      const { collectionIds } = await api.setProjectCollections(projectId, [...selected], initialCollectionIds);
       setSelectionRemoved(false);
       setRecovery(null);
       onNotice("项目所属合集已更新。");
-      await onSaved();
+      await onSaved(collectionIds);
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 412) {
         setRecovery("stale");

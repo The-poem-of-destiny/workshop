@@ -457,16 +457,34 @@ async function checkPendingMembership(page, collectionId, deletedId, api) {
     back.click(),
   ]);
   assert(dialog.type() === "confirm" && (await membership.isChecked()), "pending membership survives refresh and stay");
+  let writes = 0;
+  const countWrites = (req) => {
+    if (req.method() === "PUT" && req.url().endsWith("/collections")) writes++;
+  };
+  page.on("request", countWrites);
+  await page.route("**/api/v1/me/projects", (route) => route.fulfill({ status: 503, json: { error: "unavailable" } }), {
+    times: 1,
+  });
   const [updated] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith("/collections") && r.request().method() === "PUT"),
+    page.waitForResponse((r) => r.url().endsWith("/me/projects") && r.status() === 503),
     saveMembership.click(),
   ]);
   assert(updated.ok(), "membership can be saved separately");
   const submitted = updated.request().postDataJSON().collectionIds;
   assert(submitted.includes(collectionId) && !submitted.includes(deletedId), "only viable choices submitted");
   await editor.getByRole("button", { name: "保存草稿", disabled: false }).waitFor();
+  assert(
+    await editor.getByRole("button", { name: "保存合集归属" }).isDisabled(),
+    "a confirmed membership is no longer dirty",
+  );
   await back.click();
   await editor.waitFor({ state: "hidden" });
+  const retry = page.getByRole("button", { name: "重新读取合集" });
+  await Promise.all([page.waitForResponse((r) => r.url().endsWith("/me/collections") && r.ok()), retry.click()]);
+  await retry.waitFor({ state: "hidden" });
+  page.off("request", countWrites);
+  assert(writes === 1, "retry reads memberships without repeating the PUT");
 }
 
 async function checkStaleCollectionSave(page, id, api) {
