@@ -4,6 +4,8 @@ import {
   ArrowLeft,
   Bookmark,
   BookOpen,
+  CalendarCheck,
+  CalendarClock,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -538,8 +540,21 @@ export function ProjectDetail({
                     </dt>
                     <dd className="m-0 text-compact text-ink">{project.counts.subscriptions}</dd>
                   </div>
+                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+                    <dt className="inline-flex items-center gap-1.5 whitespace-nowrap text-compact text-muted">
+                      <CalendarClock aria-hidden="true" />
+                      更新
+                    </dt>
+                    <dd className="m-0 whitespace-nowrap text-compact text-ink">{updatedDate}</dd>
+                  </div>
+                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+                    <dt className="inline-flex items-center gap-1.5 whitespace-nowrap text-compact text-muted">
+                      <CalendarCheck aria-hidden="true" />
+                      首发
+                    </dt>
+                    <dd className="m-0 whitespace-nowrap text-compact text-ink">{publishedDate}</dd>
+                  </div>
                 </dl>
-                <p className="m-0 text-xs leading-normal text-muted">{`更新 ${updatedDate} · 首发 ${publishedDate}`}</p>
               </section>
 
               <TokenEstimateRailSection

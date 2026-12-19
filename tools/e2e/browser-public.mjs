@@ -65,6 +65,21 @@ async function triggerLocalScheduled(base) {
   assert(scheduled.outcome === "ok", `local scheduled event failed: ${scheduled.outcome}`);
 }
 
+async function checkDetailDates(detail, updatedDate, publishedDate) {
+  const stats = detail.getByLabel("项目数据");
+  for (const [label, date] of [
+    ["更新", updatedDate],
+    ["首发", publishedDate],
+  ]) {
+    const metric = stats.locator(":scope > div").filter({ has: stats.page().getByText(label, { exact: true }) });
+    await metric.getByText(label, { exact: true }).waitFor();
+    await metric
+      .getByRole("definition")
+      .and(metric.getByText(date, { exact: true }))
+      .waitFor();
+  }
+}
+
 async function checkDiscoveryActions({ browser, observePage, base, check }, fixture) {
   await check("browser discovery actions and local project dates with wrapped metadata", async () => {
     const page = await browser.newPage({
@@ -129,7 +144,7 @@ async function checkDiscoveryActions({ browser, observePage, base, check }, fixt
     await footer.getByRole("button", { name: /查看详情/ }).click();
     const detail = page.getByRole("dialog");
     await detail.getByRole("heading", { name: title, exact: true }).waitFor();
-    await detail.getByText(/2026-12-15.*2026-12-14/).waitFor();
+    await checkDetailDates(detail, "2026-12-15", "2026-12-14");
     await page.close();
   });
 }
@@ -195,7 +210,7 @@ async function checkAnonymousSearchAndDetail(ctx, state) {
     await page.locator(".detail").waitFor({ state: "visible" });
     const detail = page.getByRole("dialog", { name: "E2E Project", exact: true });
     await detail.getByRole("heading", { name: "E2E Project", exact: true }).waitFor();
-    await detail.getByText("更新 2026-12-15 · 首发 2026-12-15", { exact: true }).waitFor();
+    await checkDetailDates(detail, "2026-12-15", "2026-12-15");
     await checkPublishedCover(detail.locator(".media-stage"), "project detail");
     async function resizeDetail(width) {
       await page.setViewportSize({ width, height: 900 });
@@ -516,8 +531,7 @@ async function checkMobileBrowseAndDetail(ctx) {
     await checkMobileTitleSearch(page);
     const opener = page.locator(".card").first().locator(".card-title");
     await opener.click();
-    await page.locator(".detail").getByLabel("项目数据").waitFor();
-    await page.locator(".detail").getByText("更新 2026-12-15 · 首发 日期未知", { exact: true }).waitFor();
+    await checkDetailDates(page.getByRole("dialog"), "2026-12-15", "日期未知");
     await screenshot(page, "detail-mobile");
     assert(page.url() === `${base}/`, "detail preserves the catalogue URL");
     await page.goBack();
