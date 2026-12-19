@@ -32,7 +32,7 @@
       // Vite is nested, not at the workspace root. Its HTML entry and CSS imports
       // (including tailwindcss) must stay in the dependency graph.
       "vite": { "config": ["web/vite.config.ts"] },
-      "vitest": { "config": ["vitest.config.ts"] }
+      "vitest": { "config": ["vitest.config.ts", "vitest.web.config.ts"] }
     },
     "apps/tavern-client": {
       // esbuild entryPoints are constructed with path.join in scripts/build.mjs.

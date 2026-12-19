@@ -17,5 +17,5 @@
       "@workshop/contracts": ["../../packages/contracts/src/index.ts"]
     }
   },
-  "include": ["worker-configuration.d.ts", "src/**/*.ts", "test/**/*.ts", "vitest.config.ts"]
+  "include": ["worker-configuration.d.ts", "src/**/*.ts", "test/**/*.ts", "vitest.config.ts", "vitest.web.config.ts"]
 }

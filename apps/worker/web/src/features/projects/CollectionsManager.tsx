@@ -1,6 +1,6 @@
 import { COLLECTION_LIMITS } from "@workshop/domain";
 import { FolderPlus, Pencil, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useReducer, useState } from "react";
 import { ApiError, type AuthorCollection, type AuthorProject, api, formatUserError } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
+import { closedEditor, collectionEditor, hasCollectionEdits } from "./collectionEditor";
 import {
   WS_ACTIONS,
   WS_BTN,
@@ -31,15 +32,12 @@ function sameMembers(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((id) => b.includes(id));
 }
 
-function sameMemberOrder(a: string[], b: string[]): boolean {
-  return a.length === b.length && a.every((id, index) => id === b[index]);
-}
-
 export function CollectionsManager({
   canAuthor = true,
   projects,
   collections,
   loading,
+  stale,
   onReload,
   onDirtyChange,
   onNotice,
@@ -49,28 +47,22 @@ export function CollectionsManager({
   projects: AuthorProject[];
   collections: AuthorCollection[];
   loading: boolean;
-  onReload: (scope?: "collection") => Promise<void>;
+  stale: boolean;
+  onReload: (scope: "collection" | "collectionWrite") => Promise<void>;
   onDirtyChange: (dirty: boolean) => void;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
-  const [editing, setEditing] = useState<"create" | AuthorCollection | null>(null);
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [draft, dispatch] = useReducer(collectionEditor, closedEditor);
+  const { editing, title, description, selectedIds, conflict } = draft;
   const [saving, setSaving] = useState(false);
   const deleteAction = useAsyncAction(onError);
   const busy = saving || deleteAction.busy;
-  const [conflict, setConflict] = useState<"loading" | "failed" | "ready" | null>(null);
   const [deleting, setDeleting] = useState<AuthorCollection | null>(null);
 
   const original = editing === "create" ? null : editing;
   const latest = conflict === "ready" ? collections.find((item) => item.id === original?.id) : undefined;
-  const dirty =
-    editing !== null &&
-    (title !== (original?.title ?? "") ||
-      description !== (original?.description ?? "") ||
-      !sameMemberOrder(selectedIds, original?.projectIds ?? []));
+  const dirty = hasCollectionEdits(draft);
   // The write is complete once the dialog closes, even while the list refreshes.
   const protectChanges = dirty || (busy && (editing !== null || deleting !== null));
   useEffect(() => {
@@ -80,12 +72,12 @@ export function CollectionsManager({
 
   function dismissEditor(open: boolean): void {
     if (open || busy) return;
-    if (!dirty || window.confirm("合集修改尚未保存，确定放弃并关闭？")) setEditing(null);
+    if (!dirty || window.confirm("合集修改尚未保存，确定放弃并关闭？")) dispatch({ type: "close" });
   }
 
   const collectionsFull = collections.length >= COLLECTION_LIMITS.maxCollectionsPerAuthor;
   const projectsFull = selectedIds.length >= COLLECTION_LIMITS.maxProjectsPerCollection;
-  const createBlocked = loading || busy || collectionsFull;
+  const createBlocked = loading || stale || busy || collectionsFull;
   const canSave =
     canAuthor &&
     !busy &&
@@ -96,29 +88,20 @@ export function CollectionsManager({
 
   function openCreate(): void {
     if (createBlocked) return;
-    setTitle("");
-    setDescription("");
-    setSelectedIds([]);
-    setConflict(null);
-    setEditing("create");
+    dispatch({ type: "open", collection: "create" });
   }
-
   function openEdit(collection: AuthorCollection): void {
-    setTitle(collection.title);
-    setDescription(collection.description);
-    setSelectedIds([...collection.projectIds]);
-    setConflict(null);
-    setEditing(collection);
+    dispatch({ type: "open", collection });
   }
 
   async function readLatest(): Promise<void> {
     setSaving(true);
-    setConflict("loading");
+    dispatch({ type: "conflict", status: "loading" });
     try {
       await onReload("collection");
-      setConflict("ready");
+      dispatch({ type: "conflict", status: "ready" });
     } catch {
-      setConflict("failed");
+      dispatch({ type: "conflict", status: "failed" });
     } finally {
       setSaving(false);
     }
@@ -131,10 +114,7 @@ export function CollectionsManager({
   }
 
   function toggleProject(projectId: string): void {
-    setSelectedIds((prev) => {
-      if (prev.includes(projectId)) return prev.filter((id) => id !== projectId);
-      return prev.length >= COLLECTION_LIMITS.maxProjectsPerCollection ? prev : [...prev, projectId];
-    });
+    dispatch({ type: "toggle", id: projectId });
   }
 
   async function saveCollection(): Promise<void> {
@@ -157,8 +137,8 @@ export function CollectionsManager({
         });
         onNotice("作品合集已更新。");
       }
-      setEditing(null);
-      await onReload();
+      dispatch({ type: "close" });
+      await onReload("collectionWrite");
     } catch (reason) {
       if (original && reason instanceof ApiError && reason.status === 412) {
         await readLatest();
@@ -176,7 +156,7 @@ export function CollectionsManager({
       await api.deleteCollection(deleting.id);
       setDeleting(null);
       onNotice("作品合集已删除（合集内的作品本身不受影响）。");
-      await onReload();
+      await onReload("collectionWrite");
     });
   }
 
@@ -200,13 +180,21 @@ export function CollectionsManager({
         </div>
       </div>
 
+      {stale && !loading ? (
+        <Alert role="alert" tone="warning">
+          合集修改已生效，但列表刷新失败。请重新读取，无需重复操作。
+          <button type="button" className={WS_BTN} disabled={busy} onClick={() => void onReload("collectionWrite")}>
+            重新读取合集
+          </button>
+        </Alert>
+      ) : null}
       {canAuthor && collectionsFull ? (
         <p className={WS_MUTED}>
           最多可创建 {COLLECTION_LIMITS.maxCollectionsPerAuthor} 个合集。如需新建，请先删除一个合集。
         </p>
       ) : null}
       {loading && collections.length === 0 ? <p className={WS_STATE}>正在加载合集…</p> : null}
-      {!loading && collections.length === 0 ? (
+      {!loading && !stale && collections.length === 0 ? (
         <p className={WS_MUTED}>
           {canAuthor
             ? "还没有合集，点击右上角「新建合集」即可串联多个作品。"
@@ -232,12 +220,22 @@ export function CollectionsManager({
               </div>
               <div className="flex gap-2">
                 {canAuthor ? (
-                  <button type="button" className={WS_BTN} disabled={busy} onClick={() => openEdit(collection)}>
+                  <button
+                    type="button"
+                    className={WS_BTN}
+                    disabled={busy || stale}
+                    onClick={() => openEdit(collection)}
+                  >
                     <Pencil aria-hidden="true" />
                     编辑
                   </button>
                 ) : null}
-                <button type="button" className={WS_DANGER_BTN} disabled={busy} onClick={() => setDeleting(collection)}>
+                <button
+                  type="button"
+                  className={WS_DANGER_BTN}
+                  disabled={busy || stale}
+                  onClick={() => setDeleting(collection)}
+                >
                   <Trash2 aria-hidden="true" />
                   删除
                 </button>
@@ -284,7 +282,7 @@ export function CollectionsManager({
                 value={title}
                 disabled={saving}
                 placeholder="例如：北境编年史系列"
-                onChange={(event) => setTitle(event.target.value)}
+                onChange={(event) => dispatch({ type: "title", value: event.target.value })}
               />
             </label>
             <label htmlFor="collection-editor-desc" className="grid content-start gap-1.5 text-compact text-muted">
@@ -297,7 +295,7 @@ export function CollectionsManager({
                 value={description}
                 disabled={saving}
                 placeholder="简要说明本合集包含的内容脉络或推荐搭配顺序"
-                onChange={(event) => setDescription(event.target.value)}
+                onChange={(event) => dispatch({ type: "description", value: event.target.value })}
               />
             </label>
             <fieldset className="m-0 rounded-lg border border-border px-3 py-2.5">
@@ -337,7 +335,7 @@ export function CollectionsManager({
               type="button"
               variant="secondary"
               disabled={saving}
-              onClick={() => (conflict ? dismissEditor(false) : setEditing(null))}
+              onClick={() => (conflict ? dismissEditor(false) : dispatch({ type: "close" }))}
             >
               取消
             </Button>
