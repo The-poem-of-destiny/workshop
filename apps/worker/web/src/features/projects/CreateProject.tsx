@@ -767,7 +767,7 @@ export function CreateProject({
                 onClick={() => (status.jump ? jumpToTarget(status.jump) : feedback.locate())}
                 title="点击定位到对应填写项"
                 className={clsx(
-                  "inline-flex max-w-[300px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs transition-colors sm:max-w-[360px]",
+                  "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs transition-colors sm:max-w-[360px]",
                   status.isError
                     ? "border-[var(--danger)]/45 bg-[var(--danger)]/12 text-[var(--danger)] hover:border-[var(--danger)]"
                     : "border-white/[0.16] bg-[var(--surface-raised)] text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent-strong)]",
@@ -779,7 +779,7 @@ export function CreateProject({
             ) : (
               <span
                 className={clsx(
-                  "inline-flex max-w-[300px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs sm:max-w-[360px]",
+                  "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs sm:max-w-[360px]",
                   status.isError
                     ? "border-[var(--danger)]/45 bg-[var(--danger)]/12 text-[var(--danger)]"
                     : "border-white/[0.16] bg-[var(--surface-raised)] text-[var(--text)]",

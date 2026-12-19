@@ -132,7 +132,7 @@ export function AuthoringHeaderFrame({
       className="sticky top-[calc(var(--header-height)_+_var(--host-top,0px))] z-20 -mx-[var(--workshop-main-px)] -mt-[var(--workshop-main-pt)] border-b border-white/[0.16] bg-[#14171e]/94 backdrop-blur-[10px]"
     >
       <div className="mx-auto flex w-full max-w-[calc(1220px_+_2_*_var(--workshop-main-px))] flex-wrap items-center justify-between gap-x-3 gap-y-2 px-[var(--workshop-main-px)] py-2 sm:py-2.5 lg:gap-4 lg:py-3">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
+        <div className="flex min-w-0 flex-1 items-start gap-2.5 max-sm:basis-full sm:items-center sm:gap-3">
           <button
             type="button"
             disabled={backDisabled}
@@ -145,7 +145,7 @@ export function AuthoringHeaderFrame({
           <span className="hidden h-[22px] w-px shrink-0 bg-white/[0.16] sm:block" aria-hidden="true" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-2.5">
-              <h2 className="m-0 max-w-[220px] truncate text-[15px] font-semibold tracking-normal text-[var(--text)] sm:max-w-[360px] sm:text-base">
+              <h2 className="m-0 max-w-full truncate text-[15px] font-semibold tracking-normal text-[var(--text)] sm:max-w-[360px] sm:text-base">
                 {title}
               </h2>
               {titleMeta}
@@ -154,7 +154,7 @@ export function AuthoringHeaderFrame({
           </div>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-end">{actions}</div>
       </div>
 
       {mobileTabs}
@@ -341,7 +341,7 @@ export function EditorTopBar({
           <span
             role="status"
             className={clsx(
-              "inline-flex max-w-[300px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs sm:max-w-[360px]",
+              "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs sm:max-w-[360px]",
               hasError
                 ? "border-[var(--danger)]/45 bg-[var(--danger)]/12 text-[var(--danger)]"
                 : "border-white/[0.16] bg-[var(--surface-raised)] text-[var(--text)]",
