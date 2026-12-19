@@ -135,6 +135,11 @@ jobs:
         env:
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/production-wrangler.jsonl
         run: pnpm --filter @workshop/worker exec wrangler deploy build/index.js --no-bundle --config wrangler.jsonc --env production
+      - name: Verify all production client alias routes before publication
+        run: |
+          set -euo pipefail
+          pnpm --filter @workshop/tavern-client publish:client --env production --channel stable --allow-production --verify-only
+          pnpm --filter @workshop/tavern-client publish:client --env production --channel compatibility --allow-production --verify-only
       - name: Publish stable client
         run: pnpm --filter @workshop/tavern-client publish:client --env production --channel stable --allow-production
       - name: Publish compatibility client

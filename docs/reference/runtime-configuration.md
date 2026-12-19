@@ -80,7 +80,7 @@ TTL 以秒为单位集中配置，必须是十进制非负整数且不超过 315
 
 ## 失效与撤回
 
-不使用全球主动 purge，也不恢复 epoch。写入或撤回后，不同 PoP 的旧公开条目可能保留至各自到期；在途请求可能在变更后填入旧数据，浏览器缓存或已保存字节也无法由服务端收回。因此分类 TTL 不是全球撤回时限。固定版本 immutable 资源还有更长的客户端留存风险。客户端发布脚本按“私有与公开 R2 版本化对象 → 私有与公开 R2 频道入口对象 → D1 `site_settings.client_channels` 原子 `json_set` 更新”顺序写入，不执行全球缓存主动清除，其非原子边界与详情见[部署安全手册](../operations/deployment-safety.md#client-artifact-publishing)。
+不使用全球主动 purge，也不恢复 epoch。写入或撤回后，不同 PoP 的旧公开条目可能保留至各自到期；在途请求可能在变更后填入旧数据，浏览器缓存或已保存字节也无法由服务端收回。因此分类 TTL 不是全球撤回时限。固定版本 immutable 资源还有更长的客户端留存风险。客户端发布先准备并校验私有 R2 的不可变构建，再条件更新 D1 频道指针。两个宿主名的原有频道 URL 由同一个 Worker 读取该指针；路由接入与回滚见[部署安全手册](../operations/deployment-safety.md#client-artifact-publishing)。
 
 ## 推荐批次配置
 

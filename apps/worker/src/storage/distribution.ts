@@ -141,6 +141,8 @@ export interface ClientChannel {
   size?: number;
   sha256?: string;
   publishedAt?: string;
+  artifactFormat?: "sha256-v1";
+  previous?: Omit<ClientChannel, "previous">;
 }
 
 const BUILD_TOKEN_HASH_PATTERN = /^[0-9a-f]{64}$/;
@@ -169,13 +171,11 @@ async function getClientChannels(db: D1Database): Promise<ClientChannels> {
     .prepare("SELECT value FROM site_settings WHERE key = 'client_channels'")
     .first<{ value: string }>();
   if (!row) return {};
-  try {
-    const parsed = JSON.parse(row.value) as unknown;
-    if (!parsed || typeof parsed !== "object") return {};
-    return parsed as ClientChannels;
-  } catch {
-    return {};
+  const parsed = JSON.parse(row.value) as unknown;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Invalid client channel registry");
   }
+  return parsed as ClientChannels;
 }
 
 export async function getClientChannel(db: D1Database, channel: string): Promise<ClientChannel | null> {
