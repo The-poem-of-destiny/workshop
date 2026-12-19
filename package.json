@@ -16,7 +16,7 @@
     "check:schema": "node tools/check-schema.mjs",
     "check:bundle": "node tools/check-bundle-size.mjs",
     "test:web": "pnpm --filter @workshop/worker test:web",
-    "test:fast": "pnpm test:web",
+    "test:fast": "pnpm --filter @workshop/worker test:web",
     "worker:test": "pnpm --filter @workshop/worker test",
     "e2e:local": "node tools/e2e-local.mjs",
     "e2e:collection-search": "node tools/e2e/collection-search.mjs",
