@@ -25,6 +25,25 @@ export const SITE_CHANGELOG_KIND_LABELS: Record<SiteChangelogItemKind, string> =
  */
 export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
   {
+    id: "v1.0.0-rc.18",
+    version: "v1.0.0-rc.18",
+    date: "2026-12-19",
+    items: [
+      {
+        kind: "improve",
+        title: "优化作品创建、编辑与送审反馈体验",
+        detail:
+          "重新梳理新建与编辑页分区、吸顶操作栏及移动端按钮布局，校验未通过时按表单顺序自动定位到首个出错页签；更清晰地区分草稿保存与图库、合集等即时生效操作，并明确说明审核中、已公开、仅自己可见与归档状态下的操作限制。",
+      },
+      {
+        kind: "fix",
+        title: "修复合集保存后的离开提示，并统一多端界面样式细节",
+        detail:
+          "合集保存成功后不再误弹未保存离开确认，列表刷新期间暂禁旧条目的重复编辑与删除；同时完成目录、详情、工作台、已安装与审核管理等页面的样式整理，提升桌面与移动端视觉一致性。",
+      },
+    ],
+  },
+  {
     id: "v1.0.0-rc.17",
     version: "v1.0.0-rc.17",
     date: "2026-12-19",
