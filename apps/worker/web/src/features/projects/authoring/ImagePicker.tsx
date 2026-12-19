@@ -21,6 +21,7 @@ export function ImagePicker({
   disabled,
   currentUrl,
   currentAlt,
+  emptyLabel = "暂未上传图片",
   pending,
   checking,
   error,
@@ -37,6 +38,7 @@ export function ImagePicker({
   disabled: boolean;
   currentUrl: string | null;
   currentAlt: string;
+  emptyLabel?: string;
   pending: PendingImage | null;
   checking: boolean;
   error: string | null;
@@ -136,7 +138,7 @@ export function ImagePicker({
             )}
           >
             <ImageIcon className="size-6 opacity-55" aria-hidden="true" />
-            <span>暂未上传图片</span>
+            <span>{emptyLabel}</span>
           </div>
         )}
       </div>

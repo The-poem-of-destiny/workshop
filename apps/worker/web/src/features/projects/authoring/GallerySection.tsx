@@ -1,13 +1,43 @@
 import { useEffect, useState } from "react";
 import { api, formatUserError } from "../../../api";
+import { Button } from "../../../components/ui/button";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 import { ImagePicker } from "./ImagePicker";
 import { usePendingImage } from "./usePendingImage";
 
-function useGallerySlotPreview(remotePath: string | null, nonce: number) {
+function useGallerySlots(projectId: string) {
+  const [nonce, setNonce] = useState(0);
+  const [snapshot, setSnapshot] = useState<{
+    projectId: string;
+    nonce: number;
+    slots: Record<number, string> | null;
+  }>();
+
+  useEffect(() => {
+    let active = true;
+    api
+      .projectGallery(projectId)
+      .then((res) => {
+        if (!active) return;
+        const next: Record<number, string> = {};
+        for (const item of res.images) next[item.slot] = item.url;
+        setSnapshot({ projectId, nonce, slots: next });
+      })
+      .catch(() => {
+        if (active) setSnapshot({ projectId, nonce, slots: null });
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId, nonce]);
+
+  const slots = snapshot?.projectId === projectId && snapshot.nonce === nonce ? snapshot.slots : undefined;
+  return { slots, reload: () => setNonce((value) => value + 1) };
+}
+
+function useGallerySlotPreview(remotePath: string | null) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
-    void nonce;
     if (!remotePath) {
       setUrl(null);
       return;
@@ -28,7 +58,7 @@ function useGallerySlotPreview(remotePath: string | null, nonce: number) {
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [remotePath, nonce]);
+  }, [remotePath]);
   return url;
 }
 
@@ -57,8 +87,7 @@ export function GallerySection({
   onError: (message: string) => void;
   onPendingChange?: (hasPending: boolean) => void;
 }) {
-  const [remoteSlots, setRemoteSlots] = useState<Record<number, string>>({});
-  const [nonce, setNonce] = useState(0);
+  const { slots, reload } = useGallerySlots(projectId);
   const [deleteSlot, setDeleteSlot] = useState<number | null>(null);
   const slot0 = usePendingImage();
   const slot1 = usePendingImage();
@@ -69,27 +98,8 @@ export function GallerySection({
     return () => onPendingChange?.(false);
   }, [hasPending, onPendingChange]);
 
-  useEffect(() => {
-    let active = true;
-    void nonce;
-    api
-      .projectGallery(projectId)
-      .then((res) => {
-        if (!active) return;
-        const next: Record<number, string> = {};
-        for (const item of res.images) next[item.slot] = item.url;
-        setRemoteSlots(next);
-      })
-      .catch(() => {
-        if (active) setRemoteSlots({});
-      });
-    return () => {
-      active = false;
-    };
-  }, [projectId, nonce]);
-
-  const url0 = useGallerySlotPreview(remoteSlots[0] ?? null, nonce);
-  const url1 = useGallerySlotPreview(remoteSlots[1] ?? null, nonce);
+  const url0 = useGallerySlotPreview(slots?.[0] ?? null);
+  const url1 = useGallerySlotPreview(slots?.[1] ?? null);
 
   async function uploadSlot(slot: 0 | 1): Promise<void> {
     if (!canAuthor) return;
@@ -100,7 +110,7 @@ export function GallerySection({
       const result = await api.uploadGalleryImage(projectId, slot, rowVersion, picker.pending.file);
       onRowVersionChange(result.rowVersion);
       picker.clear();
-      setNonce((value) => value + 1);
+      reload();
       onNotice(`展示图 ${slot + 1} 已上传。`);
       await onRefresh();
     } catch (reason) {
@@ -118,7 +128,7 @@ export function GallerySection({
       const result = await api.deleteGalleryImage(projectId, slot, rowVersion);
       onRowVersionChange(result.rowVersion);
       setDeleteSlot(null);
-      setNonce((value) => value + 1);
+      reload();
       onNotice(`展示图 ${slot + 1} 已移除。`);
       await onRefresh();
     } catch (reason) {
@@ -138,11 +148,24 @@ export function GallerySection({
           {disabledReason}
         </p>
       ) : null}
+      {slots === null ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-warning">
+          展示图列表加载失败，暂时无法确认当前图片。
+          <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={reload}>
+            重新加载展示图
+          </Button>
+        </div>
+      ) : null}
+      {slots === undefined ? (
+        <p role="status" className="m-0 text-xs text-muted">
+          正在加载展示图…
+        </p>
+      ) : null}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] gap-3.5">
         {([0, 1] as const).map((slot) => {
           const picker = slot === 0 ? slot0 : slot1;
           const currentUrl = slot === 0 ? url0 : url1;
-          const hasRemote = Boolean(remoteSlots[slot]);
+          const hasRemote = Boolean(slots?.[slot]);
           return (
             <div
               key={slot}
@@ -166,7 +189,8 @@ export function GallerySection({
                 label={`选择展示图 ${slot + 1}`}
                 uploadLabel={hasRemote ? `替换展示图 ${slot + 1}` : `上传展示图 ${slot + 1}`}
                 hint="选择后可先预览尺寸，点击上传后立即保存。"
-                disabled={busy || !canAuthor}
+                disabled={busy || !canAuthor || !slots}
+                emptyLabel={!slots ? "展示图状态未知" : hasRemote ? "已上传，暂无预览" : undefined}
                 currentUrl={currentUrl}
                 currentAlt={`当前展示图 ${slot + 1}`}
                 pending={picker.pending}
