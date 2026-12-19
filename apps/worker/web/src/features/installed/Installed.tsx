@@ -4,12 +4,19 @@ import { BookOpen, Check, RefreshCcw, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatUserError } from "../../api";
 import { Button } from "../../components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../../components/ui/dialog";
 import { AmbiguousRepairDialog, AmbiguousRepairSection, RepairReceiptBanner } from "./AmbiguousRepairSection";
 import { BatchResults } from "./BatchResults";
 import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
 import {
-  BATCH_DIALOG_CLASS,
   BATCH_ITEM_ROW_CLASS,
   BATCH_LIST_CLASS,
   BATCH_PROGRESS_BLOCK_CLASS,
@@ -312,7 +319,10 @@ function BatchUpdateDialog({
     >
       <DialogContent
         mobileSheet
-        className={BATCH_DIALOG_CLASS}
+        layout="stack"
+        heightLimit="workflow"
+        compactGutter
+        maxWidth="max-w-[720px]"
         onEscapeKeyDown={(event) => {
           if (batchRunning) event.preventDefault();
         }}
@@ -332,7 +342,7 @@ function BatchUpdateDialog({
                   : `将依次检查 ${updateItems.length} 个模组。已在本地修改、无法核对原始内容或需要选择世界书、角色卡的模组会跳过，请单独更新。`}
           </DialogDescription>
         </DialogHeader>
-        <div className={INSTALL_BODY_CLASS}>
+        <DialogBody className={INSTALL_BODY_CLASS} role="region" aria-label="操作详情">
           {!batchRunning && !batchSummary ? (
             <ul className={BATCH_LIST_CLASS}>
               {updateItems.map((item) => (
@@ -362,8 +372,8 @@ function BatchUpdateDialog({
             </div>
           ) : null}
           <BatchResults summary={batchSummary} progress={batchProgress} error={batchError} />
-        </div>
-        <div className={INSTALL_ACTIONS_CLASS}>
+        </DialogBody>
+        <DialogFooter className={INSTALL_ACTIONS_CLASS}>
           {batchRunning ? (
             <Button type="button" variant="secondary" onClick={onStop}>
               停止剩余任务
@@ -391,7 +401,7 @@ function BatchUpdateDialog({
               </Button>
             </>
           )}
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

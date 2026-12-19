@@ -269,7 +269,9 @@ export function ProjectSourcePreview({
         <DialogContent
           maxWidth="max-w-[1120px]"
           mobileSheet
-          className="preview-modal flex h-[min(86dvh,840px)] max-h-[86dvh] flex-col overflow-hidden bg-bg p-0 max-preview:inset-0 max-preview:left-0 max-preview:top-0 max-preview:h-dvh max-preview:max-h-dvh max-preview:w-full max-preview:max-w-none max-preview:translate-x-0 max-preview:translate-y-0 max-preview:rounded-none max-preview:border-0 [&>button.close]:z-[4]"
+          layout="stack"
+          heightLimit="preview"
+          className="preview-modal h-[min(86dvh,840px)] bg-bg p-0 max-preview:inset-0 max-preview:left-0 max-preview:top-0 max-preview:h-dvh max-preview:max-h-dvh max-preview:w-full max-preview:max-w-none max-preview:translate-x-0 max-preview:translate-y-0 max-preview:rounded-none max-preview:border-0 [&>button.close]:z-[4]"
           aria-modal="true"
           onCloseAutoFocus={(event) => {
             event.preventDefault();

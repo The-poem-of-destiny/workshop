@@ -209,7 +209,9 @@ function DetailDialog({
       <DialogContent
         maxWidth="max-w-[1320px]"
         mobileSheet
-        className="detail flex h-[min(92dvh,980px)] max-h-[92dvh] flex-col p-0 min-[769px]:max-preview:h-[calc(100dvh_-_16px)] min-[769px]:max-preview:max-h-[calc(100dvh_-_16px)] min-[769px]:max-preview:w-[calc(100vw_-_16px)]"
+        layout="stack"
+        heightLimit="detail"
+        className="detail h-[min(92dvh,980px)] p-0 min-[769px]:max-preview:h-[calc(100dvh_-_16px)] min-[769px]:max-preview:max-h-[calc(100dvh_-_16px)] min-[769px]:max-preview:w-[calc(100vw_-_16px)]"
         aria-modal="true"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
