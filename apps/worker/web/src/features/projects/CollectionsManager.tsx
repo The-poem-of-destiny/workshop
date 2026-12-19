@@ -1,6 +1,6 @@
 import { COLLECTION_LIMITS } from "@workshop/domain";
 import { FolderPlus, Pencil, Trash2 } from "lucide-react";
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ApiError, type AuthorCollection, type AuthorProject, api, formatUserError } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
@@ -8,8 +8,8 @@ import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
-import { useAsyncAction } from "../../hooks/useAsyncAction";
-import { closedEditor, collectionEditor, hasCollectionEdits } from "./collectionEditor";
+import { collectionMembership } from "./collectionMembership";
+import { type CollectionManagerOptions, useCollectionManager } from "./useCollectionManager";
 import {
   WS_ACTIONS,
   WS_BTN,
@@ -28,138 +28,30 @@ function focusConflict(element: HTMLDivElement | null) {
   element?.focus();
 }
 
-function sameMembers(a: string[], b: string[]): boolean {
-  return a.length === b.length && a.every((id) => b.includes(id));
-}
-
-export function CollectionsManager({
-  canAuthor = true,
-  projects,
-  collections,
-  loading,
-  stale,
-  onReload,
-  onDirtyChange,
-  onNotice,
-  onError,
-}: {
-  canAuthor?: boolean;
-  projects: AuthorProject[];
-  collections: AuthorCollection[];
-  loading: boolean;
-  stale: boolean;
-  onReload: (scope: "collection" | "collectionWrite") => Promise<void>;
-  onDirtyChange: (dirty: boolean) => void;
-  onNotice: (message: string) => void;
-  onError: (message: string) => void;
-}) {
-  const [draft, dispatch] = useReducer(collectionEditor, closedEditor);
+export function CollectionsManager({ projects, ...options }: CollectionManagerOptions & { projects: AuthorProject[] }) {
+  const { canAuthor = true, collections, loading, stale, onReload } = options;
+  const {
+    draft,
+    dispatch,
+    saving,
+    busy,
+    deleting,
+    setDeleting,
+    latest,
+    collectionsFull,
+    projectsFull,
+    createBlocked,
+    canSave,
+    dismissEditor,
+    openCreate,
+    openEdit,
+    readLatest,
+    loadLatest,
+    toggleProject,
+    saveCollection,
+    confirmDelete,
+  } = useCollectionManager(options);
   const { editing, title, description, selectedIds, conflict } = draft;
-  const [saving, setSaving] = useState(false);
-  const deleteAction = useAsyncAction(onError);
-  const busy = saving || deleteAction.busy;
-  const [deleting, setDeleting] = useState<AuthorCollection | null>(null);
-
-  const original = editing === "create" ? null : editing;
-  const latest = conflict === "ready" ? collections.find((item) => item.id === original?.id) : undefined;
-  const dirty = hasCollectionEdits(draft);
-  // The write is complete once the dialog closes, even while the list refreshes.
-  const protectChanges = dirty || (busy && (editing !== null || deleting !== null));
-  useEffect(() => {
-    onDirtyChange(protectChanges);
-    return () => onDirtyChange(false);
-  }, [protectChanges, onDirtyChange]);
-
-  function dismissEditor(open: boolean): void {
-    if (open || busy) return;
-    if (!dirty || window.confirm("合集修改尚未保存，确定放弃并关闭？")) dispatch({ type: "close" });
-  }
-
-  const collectionsFull = collections.length >= COLLECTION_LIMITS.maxCollectionsPerAuthor;
-  const projectsFull = selectedIds.length >= COLLECTION_LIMITS.maxProjectsPerCollection;
-  const createBlocked = loading || stale || busy || collectionsFull;
-  const canSave =
-    canAuthor &&
-    !busy &&
-    !conflict &&
-    !!title.trim() &&
-    (editing !== "create" || !createBlocked) &&
-    selectedIds.length <= COLLECTION_LIMITS.maxProjectsPerCollection;
-
-  function openCreate(): void {
-    if (createBlocked) return;
-    dispatch({ type: "open", collection: "create" });
-  }
-  function openEdit(collection: AuthorCollection): void {
-    dispatch({ type: "open", collection });
-  }
-
-  async function readLatest(): Promise<void> {
-    setSaving(true);
-    dispatch({ type: "conflict", status: "loading" });
-    try {
-      await onReload("collection");
-      dispatch({ type: "conflict", status: "ready" });
-    } catch {
-      dispatch({ type: "conflict", status: "failed" });
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function loadLatest(): void {
-    if (!latest || saving) return;
-    if (dirty && !window.confirm("载入最新版会放弃当前未保存的修改，确定继续吗？")) return;
-    openEdit(latest);
-  }
-
-  function toggleProject(projectId: string): void {
-    dispatch({ type: "toggle", id: projectId });
-  }
-
-  async function saveCollection(): Promise<void> {
-    if (!canSave) return;
-    setSaving(true);
-    try {
-      if (editing === "create") {
-        await api.createCollection({
-          title: title.trim(),
-          description: description.trim(),
-          projectIds: selectedIds,
-        });
-        onNotice("作品合集已创建。");
-      } else if (editing) {
-        await api.patchCollection(editing.id, {
-          expected: { title: editing.title, description: editing.description, projectIds: editing.projectIds },
-          title: title.trim(),
-          description: description.trim(),
-          projectIds: selectedIds,
-        });
-        onNotice("作品合集已更新。");
-      }
-      dispatch({ type: "close" });
-      await onReload("collectionWrite");
-    } catch (reason) {
-      if (original && reason instanceof ApiError && reason.status === 412) {
-        await readLatest();
-      } else {
-        onError(formatUserError(reason));
-      }
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function confirmDelete(): Promise<void> {
-    if (!deleting || busy) return;
-    await deleteAction.run(async () => {
-      await api.deleteCollection(deleting.id);
-      setDeleting(null);
-      onNotice("作品合集已删除（合集内的作品本身不受影响）。");
-      await onReload("collectionWrite");
-    });
-  }
-
   return (
     <section className="min-w-0 text-sm text-ink" aria-labelledby="author-collections-heading">
       <div className={WS_HEADING}>
@@ -402,27 +294,16 @@ export function ProjectCollectionsField({
 }) {
   const [edits, setEdits] = useState(() => new Map<string, boolean>());
   const [selectionRemoved, setSelectionRemoved] = useState(false);
-  const [conflict, setConflict] = useState<"stale" | "read-failed" | null>(null);
-  const [reloaded, setReloaded] = useState(false);
+  const [recovery, setRecovery] = useState<"stale" | "read-failed" | "reloaded" | null>(null);
+  const conflict = recovery === "reloaded" ? null : recovery;
+  const { selected, unavailable, remaining, removed, changed, canApply } = useMemo(
+    () => collectionMembership(projectId, initialCollectionIds, collections, edits),
+    [projectId, initialCollectionIds, collections, edits],
+  );
   useEffect(() => {
-    if (!edits.size) return;
-    const remaining = new Map(edits);
-    for (const [id, checked] of edits) {
-      if (!collections.some((collection) => collection.id === id)) {
-        remaining.delete(id);
-        if (checked) setSelectionRemoved(true);
-      } else if (initialCollectionIds.includes(id) === checked) {
-        remaining.delete(id);
-      }
-    }
+    if (removed) setSelectionRemoved(true);
     if (remaining.size !== edits.size) setEdits(remaining);
-  }, [collections, edits, initialCollectionIds]);
-  const selected = new Set(initialCollectionIds);
-  for (const { id } of collections) {
-    if (edits.get(id) === true) selected.add(id);
-    else if (edits.get(id) === false) selected.delete(id);
-  }
-  const changed = !sameMembers([...selected], initialCollectionIds);
+  }, [edits, remaining, removed]);
   useEffect(() => {
     onDirtyChange(changed);
     return () => onDirtyChange(false);
@@ -436,26 +317,16 @@ export function ProjectCollectionsField({
     setEdits(next);
   }
 
-  const unavailable = new Set(
-    collections
-      .filter(
-        (collection) =>
-          collection.projectIds.length >= COLLECTION_LIMITS.maxProjectsPerCollection &&
-          !collection.projectIds.includes(projectId),
-      )
-      .map((collection) => collection.id),
-  );
-  const canSave = canAuthor && !busy && !conflict && changed && ![...selected].some((id) => unavailable.has(id));
+  const canSave = canAuthor && !busy && !conflict && canApply;
 
   async function readLatestMemberships(): Promise<void> {
     if (!conflict || busy) return;
     setBusy(true);
     try {
       await onReloadMemberships();
-      setConflict(null);
-      setReloaded(true);
+      setRecovery("reloaded");
     } catch {
-      setConflict("read-failed");
+      setRecovery("read-failed");
     } finally {
       setBusy(false);
     }
@@ -467,13 +338,12 @@ export function ProjectCollectionsField({
     try {
       await api.setProjectCollections(projectId, [...selected], initialCollectionIds);
       setSelectionRemoved(false);
-      setReloaded(false);
+      setRecovery(null);
       onNotice("项目所属合集已更新。");
       await onSaved();
     } catch (reason) {
       if (reason instanceof ApiError && reason.status === 412) {
-        setReloaded(false);
-        setConflict("stale");
+        setRecovery("stale");
       } else {
         onError(formatUserError(reason));
       }
@@ -493,7 +363,7 @@ export function ProjectCollectionsField({
             {conflict === "read-failed" ? "未能读取最新归属，请重试。" : "请先读取最新归属，再核对并保存。"}
           </Alert>
         </div>
-      ) : reloaded ? (
+      ) : recovery === "reloaded" ? (
         <p className="m-0 text-compact text-muted" role="status">
           已读取最新归属。{changed ? "已保留可用的勾选修改，请核对后再保存。" : "没有需要保存的修改。"}
         </p>
