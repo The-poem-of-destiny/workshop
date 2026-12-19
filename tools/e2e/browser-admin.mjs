@@ -38,6 +38,22 @@ async function checkOwnerAdminTools(ctx) {
       "admin index separates primary and included types",
     );
     await screenshot(page, "admin-project-taxonomy");
+
+    const search = page.getByRole("textbox", { name: "搜索" });
+    await search.fill("  E2E Project  ");
+    await page.getByRole("button", { name: "搜索项目", exact: true }).click();
+    await page.getByRole("button", { name: "搜索项目", exact: true }).waitFor();
+    await search.fill("   ");
+    await page.getByRole("button", { name: "← 工具索引", exact: true }).click();
+    await management.getByRole("button", { name: /站点设置/ }).click();
+    const [refresh] = await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/admin/projects"),
+      page.getByRole("button", { name: "刷新", exact: true }).click(),
+    ]);
+    assert(
+      refresh.ok() && new URL(refresh.url()).searchParams.get("search") === "E2E Project",
+      "site refresh reuses the last successful project search without submitting the draft",
+    );
     await page.getByRole("button", { name: "← 工具索引", exact: true }).click();
     await management.getByRole("button", { name: /审计日志/ }).click();
     await page.getByRole("heading", { name: "审计日志", exact: true }).first().waitFor({ state: "visible" });

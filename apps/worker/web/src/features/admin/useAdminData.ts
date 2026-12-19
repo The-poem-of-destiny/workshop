@@ -99,6 +99,7 @@ export function useAdminData({
 }: AdminDataOptions) {
   const [projects, setProjects] = useState<AdminProject[]>([]);
   const [projectSearch, setProjectSearch] = useState("");
+  const [appliedProjectSearch, setAppliedProjectSearch] = useState<string>();
   const [includeDeleted, setIncludeDeleted] = useState(false);
   const [busy, setBusy] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -117,7 +118,7 @@ export function useAdminData({
     setLoadError(null);
     try {
       const [projectList, memberList, siteValue, recommendationList] = await Promise.all([
-        api.adminProjects(projectSearch || undefined, undefined, includeDeleted),
+        api.adminProjects(appliedProjectSearch, undefined, includeDeleted),
         api.adminMembers(),
         api.site(),
         api.recommendations(),
@@ -144,12 +145,14 @@ export function useAdminData({
   }
 
   async function searchProjects(nextIncludeDeleted = includeDeleted): Promise<void> {
+    const search = projectSearch.trim() || undefined;
     const req = searchGuard.begin();
     setProjectBusy(true);
     setProjectError(null);
     try {
-      const result = await api.adminProjects(projectSearch.trim() || undefined, undefined, nextIncludeDeleted);
+      const result = await api.adminProjects(search, undefined, nextIncludeDeleted);
       if (!req.isCurrent()) return;
+      setAppliedProjectSearch(search);
       setProjects(result.items);
     } catch (value) {
       if (!req.isCurrent()) return;
