@@ -2,6 +2,7 @@ import { MAX_SELECTED_TAGS } from "@workshop/domain";
 import { expect, it } from "vitest";
 import { emptyTaxonomy, taxonomyFilters } from "../web/src/features/catalogue/taxonomyFilters";
 import { closedEditor, collectionEditor, hasCollectionEdits } from "../web/src/features/projects/collectionEditor";
+import { countProjects } from "../web/src/features/projects/projectList";
 import { refreshedProjects, verifyProjectWrite } from "../web/src/features/projects/projectRefresh";
 
 it("deduplicates a pasted tag list before applying the limit and frees a slot on removal", () => {
@@ -47,4 +48,15 @@ it("keeps a deleted project out of a lagging list response", () => {
   const item = { project: { id: "p" }, workingVersionId: null, rowVersion: 1 };
   const other = { ...item, project: { id: "q" } };
   expect(refreshedProjects([item, other], "p")).toEqual([other]);
+});
+
+it("counts a public project's newer draft alongside its review, excluding hidden reviews from that scope", () => {
+  const item = {
+    project: { publishedVersionId: "published", visibility: "public" },
+    workingVersionId: "draft",
+    latestSubmission: { status: "checking", versionId: "review", withdrawnAt: null },
+  } as const;
+  const unpublished = { ...item, project: { ...item.project, publishedVersionId: null } };
+  expect(countProjects([item, unpublished], "public")).toMatchObject({ public: 1, hidden: 1, draft: 1, review: 1 });
+  expect(countProjects([{ ...item, workingVersionId: "review" }], "all")).toMatchObject({ draft: 0, review: 1 });
 });
