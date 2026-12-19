@@ -178,68 +178,53 @@ export function useHostConnection({
       setScanning(false);
     }
   }
-  async function convertLegacy(worldbooks: string[]): Promise<void> {
+  function convertLegacy(worldbooks: string[]): Promise<void> {
+    return writeAndRescan(worldbooks, "转换", "旧格式转换", setConverting, setConversionReceipt, (host) =>
+      host.convertLegacy(worldbooks),
+    );
+  }
+  async function repairAmbiguous(worldbooks: string[], repairIds: string[]): Promise<void> {
+    if (repairIds.length === 0) return;
+    await writeAndRescan(worldbooks, "修复", "异常项修复", setRepairing, setRepairReceipt, (host) =>
+      host.repairAmbiguous(worldbooks, repairIds),
+    );
+  }
+  async function writeAndRescan<T>(
+    worldbooks: string[],
+    label: string,
+    failureLabel: string,
+    setBusy: (busy: boolean) => void,
+    setReceipt: (receipt: (T & { scope: LegacyConversionReceipt["scope"] }) | null) => void,
+    write: (host: InstallBridge) => Promise<T>,
+  ): Promise<void> {
     if (!bridge || converting || repairing || scanning) return;
     const blocked = getInstallBlock();
     if (blocked) {
       setError(blocked);
       return;
     }
-    setConverting(true);
-    setConversionReceipt(null);
+    setBusy(true);
+    setReceipt(null);
     setError(null);
     dismissToastByKey("host-install-completion");
     const rescanBooks = context?.installationScan?.scope.worldbooks ?? worldbooks;
     const scope = { worldbooks: rescanBooks, character: context?.installationScan?.scope.character ?? null };
-    let conversionError: string | null = null;
+    let writeError: string | null = null;
     try {
-      const result = await bridge.convertLegacy(worldbooks);
-      setConversionReceipt({ ...result, scope });
+      setReceipt({ ...(await write(bridge)), scope });
     } catch (reason) {
-      conversionError = `旧格式转换失败，可能已有部分写入；请检查世界书和重新扫描结果：${formatUserError(reason)}`;
-      setError(conversionError);
+      writeError = `${failureLabel}失败，可能已有部分写入；请检查世界书和重新扫描结果：${formatUserError(reason)}`;
+      setError(writeError);
     } finally {
       try {
         const scan = await bridge.scan(rescanBooks);
         setContext((previous) => (previous ? { ...previous, installationScan: scan } : previous));
       } catch (reason) {
         setError(
-          `${conversionError ? `${conversionError}；` : ""}转换后重新扫描失败，请手动重新扫描并检查世界书：${formatUserError(reason)}`,
+          `${writeError ? `${writeError}；` : ""}${label}后重新扫描失败，请手动重新扫描并检查世界书：${formatUserError(reason)}`,
         );
       }
-      setConverting(false);
-    }
-  }
-  async function repairAmbiguous(worldbooks: string[], repairIds: string[]): Promise<void> {
-    if (!bridge || repairing || converting || scanning || repairIds.length === 0) return;
-    const blocked = getInstallBlock();
-    if (blocked) {
-      setError(blocked);
-      return;
-    }
-    setRepairing(true);
-    setRepairReceipt(null);
-    setError(null);
-    dismissToastByKey("host-install-completion");
-    const rescanBooks = context?.installationScan?.scope.worldbooks ?? worldbooks;
-    const scope = { worldbooks: rescanBooks, character: context?.installationScan?.scope.character ?? null };
-    let repairError: string | null = null;
-    try {
-      const result = await bridge.repairAmbiguous(worldbooks, repairIds);
-      setRepairReceipt({ ...result, scope });
-    } catch (reason) {
-      repairError = `异常项修复失败，可能已有部分写入；请检查世界书和重新扫描结果：${formatUserError(reason)}`;
-      setError(repairError);
-    } finally {
-      try {
-        const scan = await bridge.scan(rescanBooks);
-        setContext((previous) => (previous ? { ...previous, installationScan: scan } : previous));
-      } catch (reason) {
-        setError(
-          `${repairError ? `${repairError}；` : ""}修复后重新扫描失败，请手动重新扫描并检查世界书：${formatUserError(reason)}`,
-        );
-      }
-      setRepairing(false);
+      setBusy(false);
     }
   }
   useEffect(() => {

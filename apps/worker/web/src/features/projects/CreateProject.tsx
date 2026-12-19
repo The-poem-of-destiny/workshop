@@ -1,27 +1,26 @@
-import { clsx } from "clsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, formatUserError, getSessionGeneration } from "../../api";
 import { useBeforeUnload } from "../../hooks/useBeforeUnload";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import {
   CREATE_TABS,
-  CreateAdvancedPanel,
   type CreateJumpTarget,
-  CreateProfilePanel,
   type CreateTabId,
   CreateVersionAndCoverPanel,
   fieldToCreateTab,
   resolveCreateStatus,
 } from "./authoring/CreateProjectPanels";
 import {
-  AuthoringDesktopTabButton,
+  AUTHORING_MOBILE_TABS_CLASS,
   AuthoringHeaderFrame,
-  AuthoringMobileTabButton,
+  AuthoringStatusPill,
+  AuthoringTabButtons,
   EDITOR_PRIMARY_BTN_CLASS,
   EDITOR_SIDEBAR_STICKY_CLASS,
-  handleTabListKeyDown,
   useSyncStickyTopBarHeight,
 } from "./authoring/EditorWorkspaceChrome";
+import { ProjectAdvancedTab } from "./authoring/ProjectAdvancedTab";
+import { ProjectProfileTab } from "./authoring/ProjectProfileTab";
 import { useCreateIntent } from "./authoring/useCreateIntent";
 import { useMetadataFeedback } from "./authoring/useMetadataFeedback";
 import { usePendingImage } from "./authoring/usePendingImage";
@@ -253,34 +252,16 @@ export function CreateProject({
             <span role="status" className="sr-only">
               {status.text}
             </span>
-            {status.jump || status.useFeedbackLocate ? (
-              <button
-                type="button"
-                onClick={() => (status.jump ? jumpToTarget(status.jump) : feedback.locate())}
-                title="点击定位到对应填写项"
-                className={clsx(
-                  "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs transition-colors sm:max-w-[360px]",
-                  status.isError
-                    ? "border-danger/45 bg-danger/12 text-danger hover:border-danger"
-                    : "border-white/[0.16] bg-surface-raised text-ink hover:border-accent hover:text-accent-strong",
-                )}
-              >
-                <span className={clsx("h-[7px] w-[7px] shrink-0 rounded-full", status.tone)} aria-hidden="true" />
-                <span className="truncate">{status.text}</span>
-              </button>
-            ) : (
-              <span
-                className={clsx(
-                  "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs sm:max-w-[360px]",
-                  status.isError
-                    ? "border-danger/45 bg-danger/12 text-danger"
-                    : "border-white/[0.16] bg-surface-raised text-ink",
-                )}
-              >
-                <span className={clsx("h-[7px] w-[7px] shrink-0 rounded-full", status.tone)} aria-hidden="true" />
-                <span className="truncate">{status.text}</span>
-              </span>
-            )}
+            <AuthoringStatusPill
+              tone={status.tone}
+              text={status.text}
+              error={status.isError}
+              onLocate={
+                status.jump || status.useFeedbackLocate
+                  ? () => (status.jump ? jumpToTarget(status.jump) : feedback.locate())
+                  : undefined
+              }
+            />
           </>
         }
         actions={
@@ -294,25 +275,8 @@ export function CreateProject({
           </button>
         }
         mobileTabs={
-          <div
-            role="tablist"
-            aria-label="新建项目分页"
-            className="flex items-center gap-1.5 overflow-x-auto border-t border-white/[0.09] bg-[#14171f] px-[var(--workshop-main-px)] py-1.5 lg:hidden"
-          >
-            {CREATE_TABS.map((tab) => (
-              <AuthoringMobileTabButton
-                key={tab.id}
-                id={`create-mobile-tab-${tab.id}`}
-                panelId={`create-panel-${tab.id}`}
-                label={tab.label}
-                active={activeTab === tab.id}
-                badge={tab.badge}
-                onClick={() => selectTab(tab.id)}
-                onKeyDown={(event) =>
-                  handleTabListKeyDown(event, CREATE_TABS, tab.id, selectTab, "horizontal", "create-mobile-tab")
-                }
-              />
-            ))}
+          <div role="tablist" aria-label="新建项目分页" className={AUTHORING_MOBILE_TABS_CLASS}>
+            <AuthoringTabButtons mode="create" mobile tabs={CREATE_TABS} activeTab={activeTab} onSelect={selectTab} />
           </div>
         }
       />
@@ -330,20 +294,7 @@ export function CreateProject({
               aria-label="新建项目分页导航"
               className="flex flex-col gap-1"
             >
-              {CREATE_TABS.map((tab) => (
-                <AuthoringDesktopTabButton
-                  key={tab.id}
-                  id={`create-tab-${tab.id}`}
-                  panelId={`create-panel-${tab.id}`}
-                  label={tab.label}
-                  active={activeTab === tab.id}
-                  badge={tab.badge}
-                  onClick={() => selectTab(tab.id)}
-                  onKeyDown={(event) =>
-                    handleTabListKeyDown(event, CREATE_TABS, tab.id, selectTab, "vertical", "create-tab")
-                  }
-                />
-              ))}
+              <AuthoringTabButtons mode="create" tabs={CREATE_TABS} activeTab={activeTab} onSelect={selectTab} />
             </div>
           </nav>
 
@@ -382,14 +333,7 @@ export function CreateProject({
             aria-labelledby="create-tab-profile"
             hidden={activeTab !== "profile"}
           >
-            <CreateProfilePanel
-              form={form}
-              feedback={feedback}
-              setForm={setForm}
-              readOnly={readOnly}
-              summaryCount={summaryCount}
-              summaryTooLong={summaryTooLong}
-            />
+            <ProjectProfileTab form={form} feedback={feedback} setForm={setForm} disabled={readOnly} creating />
           </div>
 
           <div
@@ -404,8 +348,6 @@ export function CreateProject({
               feedback={feedback}
               setForm={setForm}
               readOnly={readOnly}
-              changelogCount={changelogCount}
-              changelogTooLong={changelogTooLong}
               cover={cover}
             />
           </div>
@@ -417,11 +359,12 @@ export function CreateProject({
             aria-labelledby="create-tab-advanced"
             hidden={activeTab !== "advanced"}
           >
-            <CreateAdvancedPanel
+            <ProjectAdvancedTab
               form={form}
               feedback={feedback}
               setForm={setForm}
-              readOnly={readOnly}
+              disabled={readOnly}
+              creating
               tokenFocusRequest={tokenFocusRequest}
               requirementFocusRequest={requirementFocusRequest}
               onTokenFocusHandled={clearTokenFocus}

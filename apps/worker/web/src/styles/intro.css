@@ -395,12 +395,6 @@
   }
 }
 
-@keyframes intro-draw {
-  to {
-    transform: none;
-  }
-}
-
 @keyframes intro-wipe {
   to {
     clip-path: inset(0);

@@ -14,6 +14,7 @@ import {
   DETAIL_TEXTAREA_CLASS,
   RAIL_SECTION_CLASS,
 } from "./detailStyles";
+import type { SubscriptionMutations } from "./subscriptionUpdates";
 import type { ProjectInteractions } from "./useProjectInteractions";
 
 type Interaction = InteractionStateItem;
@@ -60,7 +61,7 @@ export function ProjectCommunity({
   currentUser,
   onLogin,
   onError,
-  onSubscriptionChange,
+  subscriptionMutations,
   interactions,
   onDiscordPrompt,
 }: {
@@ -70,7 +71,7 @@ export function ProjectCommunity({
   currentUser?: MeResponse["user"] | null;
   onLogin: () => void;
   onError: (message: string) => void;
-  onSubscriptionChange: (projectId: string, subscribed: boolean, project?: ProjectSummary) => void;
+  subscriptionMutations: SubscriptionMutations;
   interactions: ProjectInteractions;
   onDiscordPrompt?: (target: DiscordPromptTarget) => void;
 }) {
@@ -79,9 +80,8 @@ export function ProjectCommunity({
   const { interaction, setInteraction, status: interactionStatus, reload, refresh } = interactions;
   const { isArchived, canRecommend, label, hint } = recommendationControls(project, interaction, isAuthor);
   const likePending = useRef(false);
-  const subscriptionPending = useRef(false);
   const [likeSaving, setLikeSaving] = useState(false);
-  const [subscriptionSaving, setSubscriptionSaving] = useState(false);
+  const subscriptionSaving = subscriptionMutations.pendingWrites.has(project.id);
   const recommendationPending = useRef(false);
   const [editedComment, setEditedComment] = useState<string | null>(null);
   const recommendationComment = editedComment ?? interaction?.recommendation?.comment ?? "";
@@ -230,25 +230,19 @@ export function ProjectCommunity({
               onLogin();
               return;
             }
-            if (subscriptionPending.current) return;
-            subscriptionPending.current = true;
-            setSubscriptionSaving(true);
             const next = !interaction?.subscribed;
-            void api
-              .setSubscription(project.id, next)
-              .then(() => {
+            void subscriptionMutations
+              .writeSubscription(project, next)
+              .then((applied) => {
+                if (!applied) return;
+                // Show the confirmed subscription promptly; refresh supplies the server's interaction state.
                 setInteraction((value) => ({
                   ...value,
                   subscribed: next,
                   recommendationEligible: !isArchived && !isAuthor && (isStaff || next),
                 }));
-                onSubscriptionChange(project.id, next, project);
               })
-              .catch((reason) => onError(formatUserError(reason)))
-              .finally(() => {
-                subscriptionPending.current = false;
-                setSubscriptionSaving(false);
-              });
+              .catch((reason) => onError(formatUserError(reason)));
           }}
         >
           <Bookmark aria-hidden="true" fill={interaction?.subscribed ? "currentColor" : "none"} />

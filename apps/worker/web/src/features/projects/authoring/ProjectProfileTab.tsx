@@ -14,40 +14,78 @@ export function ProjectProfileTab({
   feedback,
   setForm,
   disabled,
+  creating = false,
 }: {
   form: ProjectForm;
   feedback: MetadataFeedback;
   setForm: Dispatch<SetStateAction<ProjectForm>>;
   disabled: boolean;
+  creating?: boolean;
 }) {
   function update(key: ProfileTextField, value: string): void {
     setForm((previous) => ({ ...previous, [key]: value }));
   }
 
+  const idPrefix = creating ? "create" : "project";
+  const ids = creating
+    ? { title: "create-title", summary: "create-summary", description: "create-description", discord: "create-discord" }
+    : {
+        title: "title-field",
+        summary: "summary-field",
+        description: "description-field",
+        discord: "discordThreadUrl-field",
+      };
   const summaryCount = countCodePoints(form.summary);
   const summaryTooLong = summaryCount > MAX_SUMMARY_LENGTH;
   const projectTypeControl = feedback.control("projectType");
+
+  const discordInput = (
+    <>
+      <span>Discord 讨论链接（鼓励填写）</span>
+      <Input
+        {...feedback.control("discordThreadUrl")}
+        id={ids.discord}
+        className={EDITOR_INPUT_CLASS}
+        placeholder="https://discord.com/channels/..."
+        disabled={disabled}
+        value={form.discordThreadUrl}
+        onChange={(event) => update("discordThreadUrl", event.target.value)}
+      />
+    </>
+  );
+  const discordHelp = (
+    <span className="text-xs font-normal text-muted">
+      鼓励填写本作品在社区的讨论帖链接，注意：仅限填写本社区自有服务器的链接
+    </span>
+  );
 
   return (
     <div className="flex flex-col gap-5">
       <EditorSectionHeader
         title="作品资料"
-        scopeLabel="草稿 · 送审后生效"
-        description="作品的门面信息：标题、分类、介绍、标签与社区讨论帖（通常建项目时填一次，日常发新版通常无需改动）。"
+        scopeLabel={creating ? "填完标题与主分类即可创建" : "草稿 · 送审后生效"}
+        scopeTone={creating ? "accent" : undefined}
+        description={
+          creating
+            ? "先填作品名称与分类；简介、详细介绍、标签和讨论帖可现在写，也可创建草稿后再补充。"
+            : "作品的门面信息：标题、分类、介绍、标签与社区讨论帖（通常建项目时填一次，日常发新版通常无需改动）。"
+        }
       />
 
       <section className={EDITOR_CARD_CLASS}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div className="flex flex-col gap-1">
-            <label htmlFor="title-field" className="flex flex-col gap-[7px] text-compact font-medium text-ink">
+            <label htmlFor={ids.title} className="flex flex-col gap-[7px] text-compact font-medium text-ink">
               <span>
                 标题<span aria-hidden="true">（必填）</span>
               </span>
               <Input
                 {...feedback.control("title")}
-                id="title-field"
+                id={ids.title}
                 className={EDITOR_INPUT_CLASS}
                 disabled={disabled}
+                required={creating}
+                placeholder={creating ? "输入作品名称" : undefined}
                 value={form.title}
                 onChange={(event) => update("title", event.target.value)}
               />
@@ -57,7 +95,7 @@ export function ProjectProfileTab({
 
           <div className="flex flex-col gap-1">
             <PrimaryClassificationField
-              idPrefix="project"
+              idPrefix={idPrefix}
               compact
               className="flex flex-col gap-[7px] text-compact font-medium text-ink"
               projectType={form.projectType}
@@ -76,7 +114,7 @@ export function ProjectProfileTab({
         <ClassificationGuideDetails />
 
         <div className="flex flex-col gap-1">
-          <label htmlFor="summary-field" className="flex flex-col gap-[7px] text-compact font-medium text-ink">
+          <label htmlFor={ids.summary} className="flex flex-col gap-[7px] text-compact font-medium text-ink">
             <span className="flex items-baseline justify-between gap-2">
               <span>卡片简介（选填）</span>
               <span
@@ -87,7 +125,7 @@ export function ProjectProfileTab({
             </span>
             <Input
               {...feedback.control("summary")}
-              id="summary-field"
+              id={ids.summary}
               className={EDITOR_INPUT_CLASS}
               disabled={disabled}
               value={form.summary}
@@ -99,7 +137,7 @@ export function ProjectProfileTab({
         </div>
 
         <MarkdownEditor
-          id="description-field"
+          id={ids.description}
           label="作品详细介绍（支持 Markdown）"
           hint={
             <>
@@ -107,7 +145,7 @@ export function ProjectProfileTab({
             </>
           }
           value={form.description}
-          placeholder="介绍作品设定、使用方法或注意事项…"
+          placeholder={creating ? "介绍设定亮点、触发方式或游玩建议…" : "介绍作品设定、使用方法或注意事项…"}
           disabled={disabled}
           invalid={Boolean(feedback.control("description")["aria-invalid"])}
           ariaDescribedBy={feedback.control("description")["aria-describedby"]}
@@ -116,30 +154,29 @@ export function ProjectProfileTab({
         />
         {feedback.message("description")}
 
-        <div className="flex flex-col gap-1">
-          <label htmlFor="discordThreadUrl-field" className="flex flex-col gap-[7px] text-compact font-medium text-ink">
-            <span>Discord 讨论链接（鼓励填写）</span>
-            <Input
-              {...feedback.control("discordThreadUrl")}
-              id="discordThreadUrl-field"
-              className={EDITOR_INPUT_CLASS}
-              placeholder="https://discord.com/channels/..."
-              disabled={disabled}
-              value={form.discordThreadUrl}
-              onChange={(event) => update("discordThreadUrl", event.target.value)}
-            />
+        {creating ? (
+          <label htmlFor={ids.discord} className="flex flex-col gap-[7px] text-compact font-medium text-ink">
+            {discordInput}
+            {feedback.message("discordThreadUrl")}
+            {discordHelp}
           </label>
-          {feedback.message("discordThreadUrl")}
-          <span className="text-xs font-normal text-muted">
-            鼓励填写本作品在社区的讨论帖链接，注意：仅限填写本社区自有服务器的链接
-          </span>
-        </div>
+        ) : (
+          <div className="flex flex-col gap-1">
+            <label htmlFor={ids.discord} className="flex flex-col gap-[7px] text-compact font-medium text-ink">
+              {discordInput}
+            </label>
+            {feedback.message("discordThreadUrl")}
+            {discordHelp}
+          </div>
+        )}
       </section>
 
       <section className={EDITOR_CARD_CLASS}>
         <div className="flex flex-col gap-1">
           <h4 className="m-0 text-[15px] font-semibold text-ink">其他分类与作品标签</h4>
-          <p className="m-0 text-xs text-muted">帮助玩家通过目录筛选找到你的作品。</p>
+          <p className="m-0 text-xs text-muted">
+            {creating ? "包含的其他类型与作品标签均可按需填写。" : "帮助玩家通过目录筛选找到你的作品。"}
+          </p>
         </div>
 
         <IncludedTypesField
@@ -156,7 +193,7 @@ export function ProjectProfileTab({
           <span className="text-compact font-medium text-ink">作品标签（选填，最多 20 个）</span>
           {feedback.message("tags")}
           <TagPicker
-            idPrefix="project"
+            idPrefix={idPrefix}
             value={form.tags}
             projectType={form.projectType}
             disabled={disabled}

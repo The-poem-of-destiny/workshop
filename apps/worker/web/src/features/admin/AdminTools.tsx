@@ -80,20 +80,8 @@ export function AdminTools({
   const recommendationsState = useAdminRecommendations({ onError, onNotice });
   const data = useAdminData({ ...members, ...recommendationsState, onError, onNotice });
   const auditState = useAdminAudit({ onError });
-  const {
-    pendingRole,
-    roleBusy,
-    confirmRoleChange,
-    setPendingRole,
-    pendingBan,
-    banReason,
-    setBanReason,
-    banBusy,
-    confirmBanChange,
-    setPendingBan,
-  } = members;
-  const { recBusy, saveRecommendation, removeTarget, confirmRemoveRecommendation } = recommendationsState;
-  const { busy, refresh, site, siteText, setSiteText, saveSite } = data;
+  const { saveRecommendation } = recommendationsState;
+  const { busy, refresh, saveSite } = data;
   const { loadAudit } = auditState;
   const loadInitial = useEffectEvent(() => {
     void refresh();
@@ -156,15 +144,7 @@ export function AdminTools({
       ) : null}
       {section === "site" && !busy && !data.loadError ? (
         <AdminSite
-          busy={busy}
-          refresh={refresh}
-          site={site}
-          communityInviteInput={data.communityInviteInput}
-          setCommunityInviteInput={data.setCommunityInviteInput}
-          announcementInput={data.announcementInput}
-          setAnnouncementInput={data.setAnnouncementInput}
-          siteText={siteText}
-          setSiteText={setSiteText}
+          {...data}
           saveSite={async () => {
             setPendingWrite({
               title: "保存站点设置",
@@ -250,22 +230,7 @@ export function AdminTools({
         onConfirm={() => void confirmWrite()}
         onCancel={() => setPendingWrite(null)}
       />
-      <AdminConfirmations
-        pendingRole={pendingRole}
-        roleBusy={roleBusy}
-        confirmRoleChange={confirmRoleChange}
-        setPendingRole={setPendingRole}
-        pendingBan={pendingBan}
-        banReason={banReason}
-        setBanReason={setBanReason}
-        banBusy={banBusy}
-        confirmBanChange={confirmBanChange}
-        setPendingBan={setPendingBan}
-        removeTarget={removeTarget}
-        recBusy={recBusy}
-        confirmRemoveRecommendation={confirmRemoveRecommendation}
-        setRemoveTarget={recommendationsState.setRemoveTarget}
-      />
+      <AdminConfirmations memberActions={members} recommendations={recommendationsState} />
     </div>
   );
 }

@@ -577,7 +577,7 @@ export function App() {
               subscribedIds={subscriptions.subscribedIds}
               subscriptionRead={subscriptions.readStatus}
               reloadSubscriptions={subscriptions.loadSubscriptions}
-              onSubscriptionChange={subscriptions.onSubscriptionChange}
+              subscriptionMutations={subscriptions}
               installationState={host.installationState}
               installing={host.installing || host.installTarget !== null}
               onInstall={host.install}
@@ -611,7 +611,7 @@ export function App() {
               onLogin={login}
               installedWorldbook={formatInstalledWorldbook(host.context, selected.id)}
               onError={setError}
-              onSubscriptionChange={subscriptions.onSubscriptionChange}
+              subscriptionMutations={subscriptions}
               installationState={host.installationState}
               loggedIn={Boolean(me)}
               currentUser={me}

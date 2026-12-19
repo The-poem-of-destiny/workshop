@@ -1,127 +1,60 @@
-import type { AuthorTokenEstimateContract } from "@workshop/contracts";
-import type { WorldbookEntryTokenSummary, WorldbookTokenEstimate } from "@workshop/domain";
-import type { Dispatch, SetStateAction } from "react";
-import type { AuthorCollection, AuthorProject, AuthorSubmission } from "../../../api";
-import type { ProjectForm, RequirementIssue, TokenEstimateIssue } from "../projectMetadata";
-import type { useSavedEntries } from "./CurrentVersionEntries";
-import type { LocalCheck } from "./checker";
-import type { EditorRefresh } from "./draftWrite";
-import type { EditorTabId } from "./EditorWorkspaceChrome";
 import { ProjectAdvancedTab } from "./ProjectAdvancedTab";
-import type { VisibilityRecovery } from "./ProjectDangerZone";
+import { ProjectFilesSection } from "./ProjectFilesSection";
 import { ProjectManageTab } from "./ProjectManageTab";
 import { ProjectProfileTab } from "./ProjectProfileTab";
 import { ProjectReleaseTab } from "./ProjectReleaseTab";
 import { ProjectVisualsSection } from "./ProjectVisualsSection";
-import type { useDraftAssetSelection } from "./useDraftAssetSelection";
-import type { useDraftSubmissionActions } from "./useDraftSubmissionActions";
-import type { MetadataFeedback } from "./useMetadataFeedback";
-import type { usePendingCover } from "./usePendingImage";
-import type { VariableDeclarationPreview } from "./variableDeclarationPreview";
+import type { ProjectEditorProps, ProjectEditorState } from "./useProjectEditorState";
 
-export function EditorTabContent({
-  activeTab,
-  form,
-  feedback,
-  setForm,
-  anyBusy,
-  readOnly,
-  readOnlyReason,
-  archived,
-  canAuthor,
-  entry,
-  collections,
-  rowVersion,
-  workingVersionId,
-  inventory,
-  dirty,
-  assets,
-  check,
-  variablePreview,
-  onRetryVariables,
-  previousEstimate,
-  liveTokenEstimate,
-  liveWorldbookEntries,
-  tokenFocusRequest,
-  requirementFocusRequest,
-  onTokenFocusHandled,
-  onRequirementFocusHandled,
-  cover,
-  coverUrl,
-  crop,
-  checkCover,
-  readSavedCover,
-  visibilityRecovery,
-  visibilityOpen,
-  setVisibilityOpen,
-  dangerOpen,
-  setDangerOpen,
-  submissions,
-  submissionError,
-  setBusy,
-  setRowVersion,
-  setGalleryPending,
-  setMembershipDirty,
-  setPendingWithdraw,
-  actions,
-  onRefresh,
-  onReloadMemberships,
-  onNotice,
-  onError,
-  onOpenVariables,
-  onSelectTab,
-}: {
-  activeTab: EditorTabId;
-  form: ProjectForm;
-  feedback: MetadataFeedback;
-  setForm: Dispatch<SetStateAction<ProjectForm>>;
-  anyBusy: boolean;
-  readOnly: boolean;
-  readOnlyReason: string | null;
-  archived: boolean;
-  canAuthor: boolean;
-  entry: AuthorProject;
-  collections: AuthorCollection[];
-  rowVersion: number;
-  workingVersionId: string | null;
-  inventory: ReturnType<typeof useSavedEntries>;
-  dirty: boolean;
-  assets: ReturnType<typeof useDraftAssetSelection>;
-  check: LocalCheck | null;
-  variablePreview: VariableDeclarationPreview | null;
-  onRetryVariables: () => void;
-  previousEstimate: AuthorTokenEstimateContract | null;
-  liveTokenEstimate: WorldbookTokenEstimate | null;
-  liveWorldbookEntries: readonly WorldbookEntryTokenSummary[];
-  tokenFocusRequest: { nonce: number; issue: TokenEstimateIssue } | null;
-  requirementFocusRequest: { nonce: number; issue: RequirementIssue } | null;
-  onTokenFocusHandled: (nonce: number) => void;
-  onRequirementFocusHandled: (nonce: number) => void;
-  cover: ReturnType<typeof usePendingCover>;
-  coverUrl: string | null;
-  crop: { coverPositionX: number; coverPositionY: number; coverZoom: number };
-  checkCover: boolean;
-  readSavedCover: () => Promise<void>;
-  visibilityRecovery: VisibilityRecovery;
-  visibilityOpen: boolean;
-  setVisibilityOpen: (open: boolean) => void;
-  dangerOpen: boolean;
-  setDangerOpen: (open: boolean) => void;
-  submissions: AuthorSubmission[];
-  submissionError: string | null;
-  setBusy: (busy: boolean) => void;
-  setRowVersion: (version: number) => void;
-  setGalleryPending: (pending: boolean) => void;
-  setMembershipDirty: (dirty: boolean) => void;
-  setPendingWithdraw: (submission: AuthorSubmission | null) => void;
-  actions: ReturnType<typeof useDraftSubmissionActions>;
-  onRefresh: (change?: EditorRefresh) => Promise<void>;
-  onReloadMemberships: () => Promise<void>;
-  onNotice: (message: string) => void;
-  onError: (message: string) => void;
-  onOpenVariables: () => void;
-  onSelectTab: (id: EditorTabId) => void;
-}) {
+export function EditorTabContent({ state, inputs }: { state: ProjectEditorState; inputs: ProjectEditorProps }) {
+  const {
+    canAuthor = true,
+    entry,
+    collections = [],
+    checkCover,
+    visibilityRecovery,
+    onRefresh,
+    onReloadMemberships,
+    onNotice,
+    onError,
+  } = inputs;
+  const {
+    activeTab,
+    form,
+    feedback,
+    setForm,
+    anyBusy,
+    readOnly,
+    readOnlyReason,
+    archived,
+    rowVersion,
+    workingVersionId,
+    inventory,
+    dirty,
+    assets,
+    actions,
+    check,
+    variablePreview,
+    previousEstimate,
+    liveTokenEstimate,
+    liveWorldbookEntries,
+    issueFocus,
+    cover,
+    coverUrl,
+    crop,
+    readSavedCover,
+    visibilityOpen,
+    setVisibilityOpen,
+    dangerOpen,
+    setDangerOpen,
+    submissions,
+    submissionError,
+    setBusy,
+    setRowVersion,
+    setGalleryPending,
+    setMembershipDirty,
+    setPendingWithdraw,
+  } = state;
   return (
     <>
       <div
@@ -146,36 +79,25 @@ export function EditorTabContent({
           feedback={feedback}
           setForm={setForm}
           disabled={anyBusy || readOnly}
-          inventory={workingVersionId ? inventory : null}
-          metadataUnsaved={form.title !== entry.project.title || form.projectType !== entry.project.projectType}
-          filesBusy={anyBusy || assets.parsingAssets > 0}
-          frozen={readOnly}
-          readOnlyReason={readOnlyReason}
-          dirty={dirty}
-          worldbook={assets.worldbook}
-          regexAssets={assets.regexAssets}
-          startAsset={assets.startAsset}
-          worldbookError={assets.worldbookError}
-          regexError={assets.regexError}
-          startError={assets.startError}
-          worldbookUploaded={assets.worldbookUploaded}
-          regexUploaded={assets.regexUploaded}
-          startUploaded={assets.startUploaded}
-          check={check}
-          onPickWorldbook={assets.pickWorldbook}
-          onPickRegex={assets.pickRegex}
-          onPickStart={assets.pickStart}
-          onRemoveWorldbook={assets.removeWorldbook}
-          onRemoveRegex={assets.removeRegex}
-          onClearAllRegex={assets.clearAllRegex}
-          onRemoveStart={assets.removeStart}
-          onUploadWorldbook={() => void actions.uploadWorldbook()}
-          onUploadRegex={() => void actions.uploadRegex()}
-          onUploadStart={() => void actions.uploadStart()}
-          onDelete={actions.deleteSavedEntry}
-          onOpenVariables={onOpenVariables}
-          onNotice={onNotice}
-          onError={onError}
+          files={
+            <ProjectFilesSection
+              inventory={workingVersionId ? inventory : null}
+              projectTitle={form.title}
+              projectType={form.projectType}
+              metadataUnsaved={form.title !== entry.project.title || form.projectType !== entry.project.projectType}
+              busy={anyBusy || assets.parsingAssets > 0}
+              frozen={readOnly}
+              readOnlyReason={readOnlyReason}
+              dirty={dirty}
+              assets={assets}
+              writes={actions}
+              check={check}
+              onDelete={actions.deleteSavedEntry}
+              onOpenVariables={() => issueFocus.focusTabField("advanced", "editor-sec-variables")}
+              onNotice={onNotice}
+              onError={onError}
+            />
+          }
         />
       </div>
 
@@ -236,16 +158,16 @@ export function EditorTabContent({
           setForm={setForm}
           disabled={anyBusy || readOnly}
           variablePreview={variablePreview}
-          onRetryVariables={onRetryVariables}
+          onRetryVariables={inventory.refresh}
           previousEstimate={previousEstimate}
           systemTokenEstimate={liveTokenEstimate}
           worldbookEntries={liveWorldbookEntries}
           worldbookPending={Boolean(assets.worldbook && !assets.worldbookUploaded)}
-          tokenFocusRequest={tokenFocusRequest}
-          requirementFocusRequest={requirementFocusRequest}
-          onTokenFocusHandled={onTokenFocusHandled}
-          onRequirementFocusHandled={onRequirementFocusHandled}
-          onOpenFiles={() => onSelectTab("release")}
+          tokenFocusRequest={issueFocus.tokenFocusRequest}
+          requirementFocusRequest={issueFocus.requirementFocusRequest}
+          onTokenFocusHandled={issueFocus.clearTokenFocus}
+          onRequirementFocusHandled={issueFocus.clearRequirementFocus}
+          onOpenFiles={() => state.selectTab("release")}
         />
       </div>
 

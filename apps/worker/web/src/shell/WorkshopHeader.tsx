@@ -4,19 +4,13 @@ import {
   BookOpen,
   ChevronDown,
   CircleHelp,
-  CircleUserRound,
-  Compass,
-  FolderKanban,
   Link2,
   Link2Off,
   LogOut,
   Menu,
   PanelLeftOpen,
-  Plus,
   Search,
   ShieldAlert,
-  ShieldCheck,
-  SlidersHorizontal,
   X,
 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
@@ -28,8 +22,7 @@ import type { useHostConnection } from "../features/installed/useHostConnection"
 import type { useWorkshopNavigation, WorkshopView } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
 
-const NAV_BADGE_CLASS =
-  "ml-auto inline-flex min-h-5 min-w-5 items-center justify-center rounded-full bg-accent/18 px-1.5 py-px text-xs leading-none text-accent-strong";
+import { WorkshopRouteLinks } from "./WorkshopRouteLinks";
 
 const HEADER_TWO_ROW_GRID = {
   embeddedAuth:
@@ -101,54 +94,21 @@ function HeaderDesktopNav({
   subscriptionUpdateCount: number;
 }) {
   if (!me && !installedAvailable) return null;
-  const items = [
-    ["browse", Compass, "浏览工坊", true],
-    ["subs", CircleUserRound, "我的订阅", Boolean(me)],
-    ["installed", BookOpen, "已安装", installedAvailable],
-    ["projects", FolderKanban, "我的项目", Boolean(me)],
-    ["create", Plus, "创建项目", Boolean(me)],
-    ["admin", ShieldCheck, "审核台", Boolean(me) && reviewer],
-    ["tools", SlidersHorizontal, "管理", Boolean(me) && reviewer],
-  ] as const;
-
   return (
     <nav
       className={clsx("flex flex-none flex-nowrap items-center gap-0.5 max-[820px]:hidden", NAV_TWO_ROW[layoutTier])}
       aria-label="个人导航"
     >
-      {items.map(([target, Icon, label, show]) => {
-        if (!show) return null;
-        const badgeCount =
-          target === "subs"
-            ? subscriptionUpdateCount
-            : target === "installed" && installedUpdateCount !== null
-              ? installedUpdateCount
-              : 0;
-        const badgeSrText = target === "subs" ? `${badgeCount} 个订阅有更新` : `${badgeCount} 个可更新`;
-        return (
-          <button
-            key={target}
-            type="button"
-            aria-current={view === target ? "page" : undefined}
-            className={clsx(
-              "inline-flex min-h-[var(--header-control-height)] items-center gap-1.25 whitespace-nowrap rounded-md border-0 px-2 py-1 text-compact transition-colors hover:bg-accent/14 hover:text-accent-strong [&_svg]:size-3.75",
-              view === target ? "bg-accent/14 text-accent-strong" : "bg-transparent text-muted",
-            )}
-            onClick={() => setView(target)}
-          >
-            <Icon aria-hidden="true" />
-            {label}
-            {badgeCount > 0 ? (
-              <>
-                <span className={NAV_BADGE_CLASS} aria-hidden="true">
-                  {badgeCount}
-                </span>
-                <span className="sr-only">{badgeSrText}</span>
-              </>
-            ) : null}
-          </button>
-        );
-      })}
+      <WorkshopRouteLinks
+        placement="header"
+        view={view}
+        signedIn={Boolean(me)}
+        reviewer={reviewer}
+        installedAvailable={installedAvailable}
+        installedUpdateCount={installedUpdateCount}
+        subscriptionUpdateCount={subscriptionUpdateCount}
+        onNavigate={setView}
+      />
     </nav>
   );
 }

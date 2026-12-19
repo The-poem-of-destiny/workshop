@@ -1,6 +1,6 @@
 import type { CoverCrop } from "@workshop/contracts";
 import type { Dispatch, SetStateAction } from "react";
-import { type AuthorProject, api, getSessionGeneration } from "../../../api";
+import { type AuthorProject, api, formatUserError, getSessionGeneration } from "../../../api";
 import { authorTokenEstimateToForm, metadataPayload, type ProjectForm } from "../projectMetadata";
 import { type EditorRefresh, noteWrite, outcomeUnknown, type Recovery, readBack } from "./draftWrite";
 import { mergedRegexUpload } from "./preview";
@@ -36,7 +36,7 @@ export interface DraftFlushResult {
   savedStart: boolean;
 }
 
-export interface DraftFlushOptions {
+interface DraftFlushOptions {
   patchMetadataWhenIdle?: boolean;
   skipCover?: boolean;
   skipMetadata?: boolean;
@@ -47,7 +47,7 @@ export interface DraftFlushOptions {
   coverUrlOverride?: string | null;
 }
 
-export class AmbiguousDraftUploadError extends Error {
+class AmbiguousDraftUploadError extends Error {
   readonly kind: DraftAssetKind;
   readonly file: File;
   readonly before: number;
@@ -90,7 +90,7 @@ export function hasPendingDraftChanges(
   return options.metadataDirty || hasPendingDraftFiles(options);
 }
 
-export function hasRemainingDraftFilesAfter(
+function hasRemainingDraftFilesAfter(
   assets: Pick<
     ReturnType<typeof useDraftAssetSelection>,
     "regexAssets" | "regexUploaded" | "startAsset" | "startUploaded"
@@ -109,7 +109,7 @@ export function hasRemainingDraftFilesAfter(
   return false;
 }
 
-export function skipAfterKind(afterKind: DraftAssetKind): DraftFlushOptions {
+function skipAfterKind(afterKind: DraftAssetKind): DraftFlushOptions {
   return {
     skipCover: true,
     skipMetadata: true,
@@ -119,7 +119,7 @@ export function skipAfterKind(afterKind: DraftAssetKind): DraftFlushOptions {
   };
 }
 
-export function mergeFlushResults(base: DraftFlushResult | undefined, next: DraftFlushResult): DraftFlushResult {
+function mergeFlushResults(base: DraftFlushResult | undefined, next: DraftFlushResult): DraftFlushResult {
   if (!base) return next;
   return {
     rowVersion: Math.max(base.rowVersion, next.rowVersion),
@@ -131,11 +131,7 @@ export function mergeFlushResults(base: DraftFlushResult | undefined, next: Draf
   };
 }
 
-export function markPartialKindSaved(
-  partial: DraftFlushResult,
-  kind: DraftAssetKind,
-  rowVersion: number,
-): DraftFlushResult {
+function markPartialKindSaved(partial: DraftFlushResult, kind: DraftAssetKind, rowVersion: number): DraftFlushResult {
   return {
     ...partial,
     rowVersion: Math.max(partial.rowVersion, rowVersion),
@@ -190,7 +186,7 @@ function pendingAssetQueue(
   return queue;
 }
 
-export async function flushPendingDraftAssets(
+async function flushPendingDraftAssets(
   options: DraftFlushContext,
   workingVersionId: string,
   initialRowVersion: number,
@@ -320,7 +316,7 @@ export async function flushPendingDraftAssets(
   return snapshotPartial(currentRowVersion);
 }
 
-export function enterAmbiguousUploadRecovery(params: {
+function enterAmbiguousUploadRecovery(params: {
   err: AmbiguousDraftUploadError;
   entry: AuthorProject;
   workingVersionId: string;
@@ -468,4 +464,107 @@ export function enterAmbiguousUploadRecovery(params: {
     message: "未收到上传结果。请先核对，避免重复上传。",
     verify,
   });
+}
+
+export type DraftFlushOperation = DraftFlushContext & {
+  setBusy: (busy: boolean) => void;
+  setRecovery: (next: Recovery | null) => void;
+  onRefresh: (change?: EditorRefresh) => Promise<void>;
+  onError: (message: string) => void;
+};
+
+export function captureDraftFlushScope(assets: DraftFlushContext["assets"]) {
+  const session = getSessionGeneration();
+  const generation = assets.assetGeneration.current;
+  return {
+    session,
+    selectionVer: assets.selectionVersion.current,
+    isCurrent: () => session === getSessionGeneration() && generation === assets.assetGeneration.current,
+  };
+}
+
+/**
+ * Shared ordered write/recovery path for Save Draft and Save Before Submit.
+ * The caller decides UI and the next command only after the confirmed partial or full flush.
+ */
+export async function runRecoverableDraftFlush(
+  operation: DraftFlushOperation,
+  scope: ReturnType<typeof captureDraftFlushScope>,
+  target: { versionId: string; rowVersion: number; forked: boolean },
+  {
+    flushOptions,
+    reject,
+    onComplete,
+    onNoResult,
+  }: {
+    flushOptions?: DraftFlushOptions;
+    reject: (cause: unknown) => boolean;
+    onComplete: (result: DraftFlushResult, finalReadback: AuthorProject | undefined) => Promise<void>;
+    onNoResult?: () => void;
+  },
+): Promise<boolean> {
+  const { entry, assets, onRefresh, onError } = operation;
+  const { selectionVer, isCurrent } = scope;
+
+  async function flush(
+    rowVersion: number,
+    options: DraftFlushOptions | undefined,
+    partial?: DraftFlushResult,
+  ): Promise<boolean> {
+    const progress = { mutated: target.forked, rowVersion };
+    try {
+      const saved = await flushPendingDraftAssets(
+        operation,
+        target.versionId,
+        rowVersion,
+        selectionVer,
+        isCurrent,
+        progress,
+        options,
+      );
+      if (!saved) {
+        if (isCurrent() && progress.mutated) onNoResult?.();
+        return false;
+      }
+      if (!isCurrent()) return false;
+      await onComplete(mergeFlushResults(partial, saved), undefined);
+      return true;
+    } catch (error) {
+      if (!isCurrent()) return false;
+      if (error instanceof AmbiguousDraftUploadError) {
+        const saved = mergeFlushResults(partial, error.partial);
+        enterAmbiguousUploadRecovery({
+          ...operation,
+          ...scope,
+          err: error,
+          workingVersionId: target.versionId,
+          onConfirmedContinue: async (confirmedRowVersion, readback, savedForm) => {
+            const afterKind = markPartialKindSaved(saved, error.kind, confirmedRowVersion);
+            if (!hasRemainingDraftFilesAfter(assets, error.kind)) {
+              await onComplete(afterKind, readback);
+              return;
+            }
+            await flush(
+              confirmedRowVersion,
+              { ...skipAfterKind(error.kind), savedOverride: savedForm, coverUrlOverride: error.coverUrl },
+              afterKind,
+            );
+          },
+        });
+      } else {
+        if (!reject(error)) onError(formatUserError(error));
+        if (outcomeUnknown(error)) {
+          noteWrite(entry.project.id, progress.rowVersion);
+          void onRefresh().catch(() => undefined);
+        } else if (progress.mutated) {
+          void onRefresh().catch(() => {
+            noteWrite(entry.project.id, Math.max(0, progress.rowVersion - 1));
+          });
+        }
+      }
+      return false;
+    }
+  }
+
+  return flush(target.rowVersion, flushOptions);
 }

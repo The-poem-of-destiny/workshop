@@ -14,36 +14,25 @@ const ROLE_LABELS: Record<Role, string> = {
 };
 
 export function AdminConfirmations({
-  pendingRole,
-  roleBusy,
-  confirmRoleChange,
-  setPendingRole,
-  pendingBan,
-  banReason,
-  setBanReason,
-  banBusy,
-  confirmBanChange,
-  setPendingBan,
-  removeTarget,
-  recBusy,
-  confirmRemoveRecommendation,
-  setRemoveTarget,
+  memberActions,
+  recommendations,
 }: {
-  pendingRole: ReturnType<typeof useAdminMembers>["pendingRole"];
-  roleBusy: ReturnType<typeof useAdminMembers>["roleBusy"];
-  confirmRoleChange: ReturnType<typeof useAdminMembers>["confirmRoleChange"];
-  setPendingRole: ReturnType<typeof useAdminMembers>["setPendingRole"];
-  pendingBan: ReturnType<typeof useAdminMembers>["pendingBan"];
-  banReason: ReturnType<typeof useAdminMembers>["banReason"];
-  setBanReason: ReturnType<typeof useAdminMembers>["setBanReason"];
-  banBusy: ReturnType<typeof useAdminMembers>["banBusy"];
-  confirmBanChange: ReturnType<typeof useAdminMembers>["confirmBanChange"];
-  setPendingBan: ReturnType<typeof useAdminMembers>["setPendingBan"];
-  removeTarget: ReturnType<typeof useAdminRecommendations>["removeTarget"];
-  recBusy: ReturnType<typeof useAdminRecommendations>["recBusy"];
-  confirmRemoveRecommendation: ReturnType<typeof useAdminRecommendations>["confirmRemoveRecommendation"];
-  setRemoveTarget: ReturnType<typeof useAdminRecommendations>["setRemoveTarget"];
+  memberActions: ReturnType<typeof useAdminMembers>;
+  recommendations: ReturnType<typeof useAdminRecommendations>;
 }) {
+  const {
+    pendingRole,
+    roleBusy,
+    confirmRoleChange,
+    setPendingRole,
+    pendingBan,
+    banReason,
+    setBanReason,
+    banBusy,
+    confirmBanChange,
+    setPendingBan,
+  } = memberActions;
+  const { removeTarget, recBusy, confirmRemoveRecommendation, setRemoveTarget } = recommendations;
   const banMemberName = pendingBan ? pendingBan.member.globalName || pendingBan.member.username : "";
   return (
     <>

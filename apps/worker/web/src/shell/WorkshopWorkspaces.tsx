@@ -222,7 +222,7 @@ export function WorkshopWorkspaces({
       loadSubscriptions={subscriptions.loadSubscriptions}
       onMarkSeen={subscriptions.markSubscriptionSeen}
       onMarkAllSeen={subscriptions.markAllSubscriptionsSeen}
-      onSubscriptionChange={subscriptions.onSubscriptionChange}
+      subscriptionMutations={subscriptions}
       installedAvailable={installedAvailable}
       installBlock={installBlock}
       worldbooks={context?.worldbooks ?? null}
