@@ -1,7 +1,7 @@
 import { clsx } from "clsx";
 import { ArrowUp, ChevronDown, FoldVertical, LayoutGrid, List, SlidersHorizontal, X } from "lucide-react";
 import { type FocusEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
+import { formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import type { ToastInput } from "../../components/ui/toast";
@@ -13,38 +13,13 @@ import type { InstallState } from "../projects/ProjectDetail";
 import type { SubscriptionMutations } from "../projects/subscriptionUpdates";
 import { CatalogueLoadMoreFooter } from "./CatalogueLoadMore";
 import { CatalogueSkeletonCards } from "./CatalogueSkeleton";
+import { canHideProject } from "./hideProject";
 import type { CatalogueState } from "./useCatalogue";
 import { SORTS } from "./useCatalogueFilters";
+import { useHideProject } from "./useHideProject";
 
 const ACTIVE_FILTER_CHIP_CLASS =
   "inline-flex max-w-full min-h-7.5 items-center gap-1.25 rounded-md border border-accent/45 bg-accent/14 px-2.25 py-0.5 text-left text-compact font-medium text-[#e9d7b7] [overflow-wrap:anywhere] transition-colors hover:border-accent/72 hover:bg-accent/22 hover:text-[#f8eed9] max-sm:min-h-9.5 [&_svg]:size-3 [&_svg]:flex-none [&_svg]:opacity-70";
-
-async function findAdminProjectRowVersion(projectId: string, search: string): Promise<number | null> {
-  let cursor: string | undefined;
-  for (let page = 0; page < 20; page++) {
-    const result = await api.adminProjects(search, cursor);
-    const match = result.items.find((item) => item.id === projectId);
-    if (match) return match.rowVersion;
-    if (!result.nextCursor) return null;
-    cursor = result.nextCursor;
-  }
-  return null;
-}
-
-async function resolveProjectRowVersion(project: ProjectSummary, me: MeResponse["user"]): Promise<number> {
-  if (me.id === project.author.id) {
-    const mine = await api.myProjects();
-    const match = mine.items.find((item) => item.project.id === project.id);
-    if (match) return match.rowVersion;
-  }
-  if (me.role === "owner" || me.role === "reviewer") {
-    const byTitle = await findAdminProjectRowVersion(project.id, project.title);
-    if (byTitle !== null) return byTitle;
-    const byAuthor = await findAdminProjectRowVersion(project.id, project.author.name);
-    if (byAuthor !== null) return byAuthor;
-  }
-  throw new Error("未找到项目最新状态，请刷新页面后重试。");
-}
 
 function revealCardFocus({ currentTarget, relatedTarget, target }: FocusEvent<HTMLDivElement>) {
   // Only adjust keyboard moves within the grid, not focus restored from a dialog or browser Back.
@@ -302,8 +277,10 @@ export function WorkshopCatalogue({
     },
     [installGuidance, installHintScope, onInstall],
   );
-  const [hideTarget, setHideTarget] = useState<ProjectSummary | null>(null);
-  const [hideBusy, setHideBusy] = useState(false);
+  const hide = useHideProject(me, setError, (project) => {
+    setListRetry((value) => value + 1);
+    pushToast({ tone: "success", message: `已将「${project.title}」设为私有并从公开目录隐藏。` });
+  });
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const pendingViewAnchorRef = useRef<{ viewKey: string; top: number } | null>(null);
   const viewKey = `${layout}:${compact ? "1" : "0"}`;
@@ -384,23 +361,6 @@ export function WorkshopCatalogue({
     [me, onLogin, subscriptionRead, reloadSubscriptions, subscribedIds, subscriptionMutations, pushToast, setError],
   );
 
-  async function confirmHideProject(): Promise<void> {
-    if (!hideTarget || !me || hideBusy) return;
-    setHideBusy(true);
-    setError(null);
-    try {
-      const rowVersion = await resolveProjectRowVersion(hideTarget, me);
-      await api.setVisibility(hideTarget.id, rowVersion, "private");
-      const hiddenTitle = hideTarget.title;
-      setHideTarget(null);
-      setListRetry((value) => value + 1);
-      pushToast({ tone: "success", message: `已将「${hiddenTitle}」设为私有并从公开目录隐藏。` });
-    } catch (reason) {
-      setError(formatUserError(reason));
-    } finally {
-      setHideBusy(false);
-    }
-  }
   return (
     <section className="catalogue-section flex min-w-0 flex-col" aria-label="作品目录">
       <CollectionAuthorBanner
@@ -609,7 +569,7 @@ export function WorkshopCatalogue({
         ) : (
           (loadedQuery === queryKey ? projects : []).map((project) => {
             const isAuthor = me?.id === project.author.id;
-            const canHide = isAuthor || me?.role === "owner" || me?.role === "reviewer";
+            const canHide = canHideProject(project, me);
             return (
               <ProjectCard
                 key={project.id}
@@ -634,7 +594,7 @@ export function WorkshopCatalogue({
                 onUninstall={onUninstall}
                 onToggleSubscription={handleToggleSubscription}
                 onEdit={onEditProject}
-                onHide={setHideTarget}
+                onHide={hide.request}
               />
             );
           })
@@ -672,18 +632,18 @@ export function WorkshopCatalogue({
 
       <CatalogueBackToTop toolbarRef={toolbarRef} />
       <ConfirmDialog
-        open={hideTarget !== null}
+        open={hide.target !== null}
         title="隐藏项目"
         description={
-          hideTarget
-            ? `将把「${hideTarget.title}」设为私有并从公开目录中移除，可随时在「我的项目」或管理面板中恢复公开。`
+          hide.target
+            ? `将把「${hide.target.title}」设为私有并从公开目录中移除，可随时在「我的项目」或管理面板中恢复公开。`
             : undefined
         }
         confirmLabel="确认隐藏"
         danger
-        busy={hideBusy}
-        onConfirm={() => void confirmHideProject()}
-        onCancel={() => setHideTarget(null)}
+        busy={hide.busy}
+        onConfirm={() => void hide.confirm()}
+        onCancel={hide.cancel}
       />
     </section>
   );
