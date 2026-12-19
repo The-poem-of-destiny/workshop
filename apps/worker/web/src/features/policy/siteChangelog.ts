@@ -25,6 +25,31 @@ export const SITE_CHANGELOG_KIND_LABELS: Record<SiteChangelogItemKind, string> =
  */
 export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
   {
+    id: "v1.0.0-rc.20",
+    version: "v1.0.0-rc.20",
+    date: "2026-12-20",
+    items: [
+      {
+        kind: "feature",
+        title: "账号菜单新增站内「收件箱」与未读提示",
+        detail:
+          "登录后在顶部头像旁显示未读消息圆点，账号菜单新增「收件箱」入口；审核通过与退回、作品入选发现页推荐、收到公开推荐语、管理员调整作品状态及账号状态变更都会汇集在此，支持按未读筛选、单条或全部已读并一键跳转至对应作品或管理页，消息保留 90 天。",
+      },
+      {
+        kind: "fix",
+        title: "统一全角色推荐语必填，避免空白推荐记录",
+        detail:
+          "提交公开推荐时所有用户均需填写非空推荐理由后方可保存；历史已存在的无正文推荐记录仍可正常补充编辑或撤回。",
+      },
+      {
+        kind: "improve",
+        title: "优化合集保存恢复与多端浏览交互稳定性",
+        detail:
+          "修复合集保存后的刷新恢复表现，优化目录隐藏、发现栏刷新顺序、我的项目列表及订阅与编辑器的状态同步，减少连续操作时的界面状态偏差。",
+      },
+    ],
+  },
+  {
     id: "v1.0.0-rc.19",
     version: "v1.0.0-rc.19",
     date: "2026-12-19",
