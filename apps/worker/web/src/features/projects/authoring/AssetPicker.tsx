@@ -1,15 +1,14 @@
 import { formatWorldbookEntryName, type ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
 import { ChevronRight } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useMemo, useReducer, useRef, useState } from "react";
 import { FieldError } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
 import { keyedItems } from "../../../lib/keyedItems";
-import { fileKey, formatBytes, type RegexAsset, type StartAsset, type WorldbookAsset } from "./preview";
+import { formatBytes, type RegexAsset, type StartAsset, type WorldbookAsset } from "./preview";
+import { fileKey, initialRegexView, matchingRegexFiles, regexView } from "./regexSelection";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 import type { useDraftSubmissionActions } from "./useDraftSubmissionActions";
-
-const REGEX_PAGE_SIZE = 60;
 
 const PRIMARY_BTN_CLASS =
   "inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-accent bg-accent px-3 text-xs font-semibold text-accent-ink transition-opacity hover:opacity-90 disabled:opacity-45";
@@ -201,10 +200,6 @@ function WorldbookPickerRow({
 }) {
   const [expanded, setExpanded] = useState(false);
 
-  useEffect(() => {
-    if (!worldbook || worldbook.entries.length === 0) setExpanded(false);
-  }, [worldbook]);
-
   const formattedEntries = useMemo(
     () =>
       (worldbook?.entries ?? []).map((entry) => {
@@ -219,6 +214,7 @@ function WorldbookPickerRow({
   );
   const changedCount = formattedEntries.filter((item) => item.changed).length;
   const hasEntries = Boolean(worldbook && worldbook.entries.length > 0);
+  if (!hasEntries && expanded) setExpanded(false);
 
   return (
     <AssetRowShell
@@ -369,17 +365,10 @@ function RegexPickerRow({
   onClearAllRegex: () => void;
   onUploadRegex: () => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const [query, setQuery] = useState("");
-  const [visibleLimit, setVisibleLimit] = useState(REGEX_PAGE_SIZE);
-
-  useEffect(() => {
-    if (regexAssets.length === 0) {
-      setExpanded(false);
-      setQuery("");
-      setVisibleLimit(REGEX_PAGE_SIZE);
-    }
-  }, [regexAssets.length]);
+  const [view, dispatch] = useReducer(regexView, initialRegexView);
+  const { expanded, query, visibleLimit } = view;
+  // Keep the file input mounted so clearing a selection does not remount the picker.
+  if (!regexAssets.length && view !== initialRegexView) dispatch({ type: "reset" });
 
   const regexCount = useMemo(
     () => regexAssets.reduce((total, asset) => total + asset.entries.length, 0),
@@ -387,17 +376,7 @@ function RegexPickerRow({
   );
   const totalBytes = useMemo(() => regexAssets.reduce((total, asset) => total + asset.file.size, 0), [regexAssets]);
 
-  const indexedAssets = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase();
-    return regexAssets
-      .map((asset, index) => ({ asset, index }))
-      .filter(({ asset }) => {
-        if (!normalized) return true;
-        if (asset.file.name.toLocaleLowerCase().includes(normalized)) return true;
-        return asset.entries.some((entry) => entry.scriptName.toLocaleLowerCase().includes(normalized));
-      });
-  }, [regexAssets, query]);
-
+  const indexedAssets = useMemo(() => matchingRegexFiles(regexAssets, query), [regexAssets, query]);
   const visibleAssets = indexedAssets.slice(0, visibleLimit);
   const singleFile = regexAssets.length === 1 ? regexAssets[0] : null;
 
@@ -443,7 +422,7 @@ function RegexPickerRow({
       detailsToggle={{
         expanded,
         label: expanded ? "收起清单" : `管理文件 (${regexAssets.length})`,
-        toggle: () => setExpanded((value) => !value),
+        toggle: () => dispatch({ type: "toggle" }),
       }}
       alerts={regexError ? <FieldError role="alert">{regexError}</FieldError> : null}
       details={
@@ -454,10 +433,7 @@ function RegexPickerRow({
                 <Input
                   type="search"
                   value={query}
-                  onChange={(event) => {
-                    setQuery(event.target.value);
-                    setVisibleLimit(REGEX_PAGE_SIZE);
-                  }}
+                  onChange={(event) => dispatch({ type: "search", query: event.target.value })}
                   placeholder={`搜索文件名或规则名（共 ${regexAssets.length} 个文件）…`}
                   aria-label="搜索已选正则文件"
                   className="h-8 w-full sm:w-80"
@@ -540,11 +516,7 @@ function RegexPickerRow({
                 ))}
                 {indexedAssets.length > visibleAssets.length ? (
                   <li className="pt-1 text-center">
-                    <button
-                      type="button"
-                      onClick={() => setVisibleLimit((limit) => limit + REGEX_PAGE_SIZE)}
-                      className={SECONDARY_BTN_CLASS}
-                    >
+                    <button type="button" onClick={() => dispatch({ type: "more" })} className={SECONDARY_BTN_CLASS}>
                       显示更多（剩余 {indexedAssets.length - visibleAssets.length} 个文件）
                     </button>
                   </li>
@@ -577,9 +549,7 @@ function StartPickerRow({
 }) {
   const [expanded, setExpanded] = useState(false);
 
-  useEffect(() => {
-    if (!startAsset) setExpanded(false);
-  }, [startAsset]);
+  if (!startAsset && expanded) setExpanded(false);
 
   return (
     <AssetRowShell

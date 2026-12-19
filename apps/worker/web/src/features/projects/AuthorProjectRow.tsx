@@ -7,9 +7,7 @@ import { DraftRowActions } from "./authoring/DraftRowActions";
 import { contentKindBadgeClass } from "./detailStyles";
 import { projectCoverStyle } from "./projectCoverStyle";
 import { projectDate } from "./projectDate";
-
-export type Progress = "review" | "approved" | "rejected" | "draft" | "withdrawn" | "superseded";
-export type Visibility = "public" | "hidden";
+import { type Progress, projectState, type Visibility } from "./projectList";
 
 export const PROGRESS_LABELS: Record<Progress, string> = {
   draft: "草稿",
@@ -31,27 +29,6 @@ const STATUS_PILL_CLASSES: Record<Progress | Visibility | "archived", string> = 
   hidden: "bg-slate-400/15 text-slate-300",
   archived: "bg-accent/15 text-accent-strong",
 };
-
-export function projectState({ project, latestSubmission: submission, workingVersionId }: AuthorProject) {
-  const status = submission?.status;
-  const review: Progress | null =
-    status === "checking" || status === "pending"
-      ? "review"
-      : status === "superseded" && submission?.withdrawnAt
-        ? "withdrawn"
-        : (status ?? null);
-  const draft = Boolean(
-    workingVersionId &&
-      !project.archivedAt &&
-      workingVersionId !== project.publishedVersionId &&
-      workingVersionId !== submission?.versionId,
-  );
-  const visibility: Visibility = project.publishedVersionId && project.visibility === "public" ? "public" : "hidden";
-  const progress: Progress[] = [];
-  if (draft) progress.push("draft");
-  if (review) progress.push(review);
-  return { progress, draft, visibility };
-}
 
 export function ProjectBadges({ entry }: { entry: AuthorProject }) {
   const { progress, draft, visibility } = projectState(entry);
