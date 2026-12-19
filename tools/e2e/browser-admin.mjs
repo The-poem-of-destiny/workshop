@@ -69,12 +69,93 @@ async function checkOwnerAdminTools(ctx) {
     await management.getByRole("button", { name: /项目索引/ }).click();
     assert((await search.inputValue()) === "   ", "site refresh preserves the project draft");
     await indexedProject.waitFor();
+    await checkProjectWriteRecovery(page, indexedProject, search);
     await page.getByRole("button", { name: "← 工具索引", exact: true }).click();
     await management.getByRole("button", { name: /审计日志/ }).click();
     await page.getByRole("heading", { name: "审计日志", exact: true }).first().waitFor({ state: "visible" });
     await screenshot(page, "admin-audit");
     await context.close();
   });
+}
+
+async function checkProjectWriteRecovery(page, row, search) {
+  const list = "**/admin/projects?*";
+  const searchButton = page.getByRole("button", { name: "搜索项目", exact: true });
+  const action = (name) => row.getByRole("button", { name, exact: true });
+  const confirm = (name) => page.getByRole("button", { name, exact: true }).click();
+  await search.fill("  E2E Project  ");
+  const [snapshot] = await Promise.all([
+    page.waitForResponse((res) => new URL(res.url()).pathname === "/api/v1/admin/projects"),
+    page.getByRole("checkbox", { name: "显示已删除项目" }).check(),
+  ]);
+  await searchButton.waitFor();
+  const data = await snapshot.json();
+  const project = data.items.find((item) => item.title === "E2E Project");
+  const path = `**/api/v1/projects/${project.id}`;
+  // Simulate writes locally so later journeys can keep using this published fixture.
+  const version = project.rowVersion + 1;
+  await page.route(
+    `${path}/archive`,
+    (route) => route.fulfill({ json: { rowVersion: version, archivedAt: new Date().toISOString() } }),
+    { times: 1 },
+  );
+  const release = Promise.withResolvers();
+  await page.route(
+    list,
+    async (route) => {
+      await release.promise;
+      await route.fulfill({ json: data });
+    },
+    { times: 1 },
+  );
+  const [request] = await Promise.all([
+    page.waitForRequest((req) => new URL(req.url()).pathname === "/api/v1/admin/projects"),
+    searchButton.click(),
+  ]);
+  try {
+    await action("归档").click();
+    await confirm("确认执行");
+    await action("取消归档").waitFor();
+  } finally {
+    release.resolve();
+  }
+  await (await request.response()).finished();
+  await searchButton.waitFor();
+  const draft = "x".repeat(81);
+  await search.fill(draft);
+  let deletes = 0;
+  let deletedVersion;
+  await page.route(path, (route) => {
+    if (route.request().method() !== "DELETE") return route.continue();
+    deletes++;
+    deletedVersion = route.request().headers()["if-match"];
+    return route.fulfill({ status: 204 });
+  });
+  const reads = [];
+  await page.route(list, (route) => {
+    reads.push(new URL(route.request().url()).searchParams);
+    if (reads.length === 1)
+      return route.fulfill({ status: 503, json: { error: { code: "internal", message: "Unavailable" } } });
+    return route.fulfill({
+      json: { items: [{ ...project, rowVersion: version + 1, deletedAt: new Date().toISOString() }] },
+    });
+  });
+  await action("删除").click();
+  await page.getByPlaceholder(project.title, { exact: true }).fill(project.title);
+  await confirm("确认删除");
+  const retry = page.getByRole("button", { name: "重新加载项目列表" });
+  await retry.waitFor();
+  assert(deletedVersion === String(version), "late search cannot roll back the confirmed archive version");
+  assert(!(await action("删除").isVisible()), "a completed delete cannot be submitted again");
+  await retry.click();
+  await action("恢复项目").waitFor();
+  assert(
+    deletes === 1 &&
+      reads.length === 2 &&
+      reads.every((q) => q.get("search") === project.title && q.get("includeDeleted") === "true"),
+    "retry only reads the applied project filter",
+  );
+  assert((await search.inputValue()) === draft, "delete recovery preserves unsubmitted search text");
 }
 
 async function checkReviewRecheckSelection({ base, browser, observePage, check }) {

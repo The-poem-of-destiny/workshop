@@ -21,7 +21,7 @@ export function AdminProjects({
   projectSearch,
   setProjectSearch,
   includeDeleted,
-  toggleIncludeDeleted,
+  reloadAfterDelete,
   searchProjects,
   projectBusy,
   projectError,
@@ -35,10 +35,10 @@ export function AdminProjects({
   projectSearch: ReturnType<typeof useAdminProjects>["projectSearch"];
   setProjectSearch: ReturnType<typeof useAdminProjects>["setProjectSearch"];
   includeDeleted: boolean;
-  toggleIncludeDeleted: (checked: boolean) => void;
-  searchProjects: () => Promise<void>;
+  reloadAfterDelete: () => Promise<void>;
+  searchProjects: (includeDeleted?: boolean) => Promise<void>;
   projectBusy: boolean;
-  projectError: string | null;
+  projectError: ReturnType<typeof useAdminProjects>["projectError"];
   onOpenProject?: (projectId: string) => void;
   onToggleVisibility: (project: AdminProject) => void;
   onToggleArchive: (project: AdminProject) => void;
@@ -68,7 +68,7 @@ export function AdminProjects({
             type="checkbox"
             className="m-0 w-auto"
             checked={includeDeleted}
-            onChange={(event) => toggleIncludeDeleted(event.target.checked)}
+            onChange={(event) => void searchProjects(event.target.checked)}
           />
           显示已删除项目
         </label>
@@ -83,7 +83,12 @@ export function AdminProjects({
       </div>
       {projectError ? (
         <Alert tone="danger" role="alert">
-          {projectError}
+          {projectError.message}
+          {projectError.retry ? (
+            <Button type="button" size="sm" className="ml-2" onClick={() => void reloadAfterDelete()}>
+              重新加载项目列表
+            </Button>
+          ) : null}
         </Alert>
       ) : null}
       {!projectBusy && !projectError && projects.length === 0 ? <FieldHint>没有匹配的项目。</FieldHint> : null}
