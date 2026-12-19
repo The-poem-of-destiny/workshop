@@ -11,6 +11,7 @@ import {
   evaluatePolicyQuiz,
   hasAcceptedCurrentPolicy,
 } from "@workshop/domain";
+import { countUnreadNotifications } from "./notifications.js";
 import { hashSessionToken } from "./sessions.js";
 
 interface UserRow {
@@ -29,7 +30,12 @@ interface UserRow {
 
 const avatarUrl = discordAvatarUrl;
 
-export async function getMe(db: D1Database, userId: string, authorGuildId?: string): Promise<MeResponse | null> {
+export async function getMe(
+  db: D1Database,
+  userId: string,
+  authorGuildId?: string,
+  options?: { includeUnreadNotifications?: boolean },
+): Promise<MeResponse | null> {
   const row = await db
     .prepare(
       "SELECT id, username, global_name, avatar, role, is_featured_creator, in_home_guild, policy_accepted_version, policy_accepted_at, banned_at, ban_reason FROM users WHERE id = ?",
@@ -38,6 +44,11 @@ export async function getMe(db: D1Database, userId: string, authorGuildId?: stri
     .first<UserRow>();
   if (!row) return null;
   const requiresHomeGuild = Boolean(authorGuildId?.trim());
+  const policyAccepted = hasAcceptedCurrentPolicy(row.policy_accepted_version);
+  const unreadNotificationsCount =
+    options?.includeUnreadNotifications === false || row.banned_at !== null || !policyAccepted
+      ? 0
+      : await countUnreadNotifications(db, row.id);
   return {
     user: {
       id: row.id,
@@ -53,9 +64,10 @@ export async function getMe(db: D1Database, userId: string, authorGuildId?: stri
       currentVersion: CURRENT_POLICY_VERSION,
       acceptedVersion: row.policy_accepted_version,
       acceptedAt: row.policy_accepted_at,
-      accepted: hasAcceptedCurrentPolicy(row.policy_accepted_version),
+      accepted: policyAccepted,
     },
     canAuthor: row.role !== "member" || !requiresHomeGuild || Boolean(row.in_home_guild),
+    unreadNotificationsCount,
   };
 }
 

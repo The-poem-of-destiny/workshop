@@ -138,6 +138,7 @@ export const meResponseSchema = z.object({
   }),
   policy: userPolicyStateSchema,
   canAuthor: z.boolean(),
+  unreadNotificationsCount: z.number().int().nonnegative().default(0),
 });
 
 export type MeResponse = z.infer<typeof meResponseSchema>;

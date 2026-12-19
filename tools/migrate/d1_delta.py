@@ -41,6 +41,7 @@ ORDERED_BUSINESS_TABLES = (
     "recommendation_batch_eligibility",
     "recommendations",
     "audit_events",
+    "user_notifications",
     "oauth_flows",
     "sessions",
 )

@@ -1,5 +1,6 @@
 import type { ProjectEntryKind } from "@workshop/domain";
 import type { RunTarget } from "../data/contracts.js";
+import { autoPublishNotificationStatement } from "./notifications.js";
 
 interface ContentAsset {
   kind: ProjectEntryKind;
@@ -172,6 +173,7 @@ export async function autoPublishContentReview(db: D1Database, target: RunTarget
       .prepare(`UPDATE automated_reviews SET status = 'done',lease_until = NULL,error = NULL
       WHERE submission_id = ? AND lease_token = ? AND EXISTS(SELECT 1 FROM submissions s WHERE s.id = submission_id AND s.status = 'approved')`)
       .bind(target.id, leaseToken),
+    autoPublishNotificationStatement(db, target.id, now),
   ]);
   if ((results[1]?.meta.changes ?? 0) !== 0) return true;
 

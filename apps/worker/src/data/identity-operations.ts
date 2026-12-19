@@ -1,9 +1,15 @@
-import type { ExperienceNote, ExperienceNoteInput, PolicyAcceptanceInput } from "@workshop/contracts";
+import type {
+  ExperienceNote,
+  ExperienceNoteInput,
+  NotificationsReadRequest,
+  PolicyAcceptanceInput,
+} from "@workshop/contracts";
 import { listMyEditorialRecommendations } from "../storage/admin-recommendations.js";
 import { listAuthorProjects, listAuthorSubmissions } from "../storage/authoring.js";
 import * as experienceNotes from "../storage/experience-notes.js";
 import { acceptUserPolicy, getMe, revokeSessionByToken, sha256Hex } from "../storage/identity.js";
 import * as interactions from "../storage/interactions.js";
+import * as notifications from "../storage/notifications.js";
 import type { NewOAuthFlow } from "../storage/oauth.js";
 import * as oauth from "../storage/oauth.js";
 import { consumeTurnstilePass, getSessionByToken, grantTurnstilePass } from "../storage/sessions.js";
@@ -127,7 +133,7 @@ export async function identityRedeemFlow(
   if (!secretOk) return { ok: false as const, error: "secret" as const };
   if (!(await oauth.markFlowRedeemed(env.DB, flow.id))) return { ok: false as const, error: "redeemed" as const };
   const { token, expiresAt } = await oauth.createOpaqueSession(env.DB, flow.user_id, env.SESSION_HASH_SECRET);
-  const me = await getMe(env.DB, flow.user_id, env.DISCORD_AUTHOR_GUILD_ID);
+  const me = await getMe(env.DB, flow.user_id, env.DISCORD_AUTHOR_GUILD_ID, { includeUnreadNotifications: false });
   if (!me) return { ok: false as const, error: "user_not_found" as const };
   return { ok: true as const, token, expiresAt, user: me.user };
 }
@@ -139,6 +145,9 @@ export type IdentityMeOperation =
   | { kind: "submissions"; projectId: string }
   | { kind: "subscriptions" }
   | { kind: "recommendations" }
+  | { kind: "notifications"; limit: number; cursor?: string; unreadOnly?: boolean }
+  | { kind: "notifications_unread" }
+  | { kind: "notifications_read"; input: NotificationsReadRequest }
   | { kind: "state"; ids: string[] }
   | { kind: "like"; projectId: string; enabled: boolean }
   | { kind: "subscription"; projectId: string; enabled: boolean }
@@ -177,6 +186,8 @@ const READ_ONLY_ME_OPERATIONS = new Set<IdentityMeOperation["kind"]>([
   "submissions",
   "subscriptions",
   "recommendations",
+  "notifications",
+  "notifications_unread",
   "state",
   "experience_notes",
 ]);
@@ -225,6 +236,22 @@ export async function identityMe(env: DataEnv, token: string, operation: Identit
       return {
         ok: true as const,
         data: await listMyEditorialRecommendations(env.DB, session.userId, session.role),
+      };
+    case "notifications":
+      return notifications.listUserNotifications(env.DB, session.userId, {
+        limit: operation.limit,
+        cursor: operation.cursor,
+        unreadOnly: operation.unreadOnly,
+      });
+    case "notifications_unread":
+      return {
+        ok: true as const,
+        data: { unreadCount: await notifications.countUnreadNotifications(env.DB, session.userId) },
+      };
+    case "notifications_read":
+      return {
+        ok: true as const,
+        data: await notifications.markUserNotificationsRead(env.DB, session.userId, operation.input),
       };
     case "state":
       if (operation.ids.length > 50) return { ok: false as const, error: "too_many_ids" as const };

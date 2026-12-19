@@ -1,8 +1,9 @@
 import initial from "../../migrations/0001_initial.sql?raw";
 import periodPopularityAndIndexes from "../../migrations/0002_d1_period_popularity_and_indexes.sql?raw";
+import userNotifications from "../../migrations/0003_user_notifications.sql?raw";
 import { splitSql } from "./sql";
 
-const migrations = [initial, periodPopularityAndIndexes];
+const migrations = [initial, periodPopularityAndIndexes, userNotifications];
 
 export async function applySchema(db: D1Database): Promise<void> {
   for (const raw of migrations) {

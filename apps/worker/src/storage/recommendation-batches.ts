@@ -12,6 +12,7 @@ import {
   type TrafficProfile,
 } from "@workshop/domain";
 import { z } from "zod";
+import { discoveryFeaturedNotificationsStatement } from "./notifications.js";
 import { getPublishedProjectsByIds } from "./projects.js";
 import { loadEstimatedOpportunities } from "./recommendation-opportunities";
 
@@ -302,6 +303,7 @@ export async function buildRecommendationBatch(
             json_each(b.result,'$.items') item
           WHERE a.batch_id=?`)
         .bind(batchId),
+      discoveryFeaturedNotificationsStatement(db, batchId, activatedAt),
     ]);
   } catch (error) {
     await db

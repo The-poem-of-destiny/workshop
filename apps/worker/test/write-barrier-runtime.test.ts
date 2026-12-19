@@ -78,6 +78,7 @@ describe("maintenance runtime boundaries", () => {
     for (const [method, path] of [
       ["DELETE", "/api/v1/sessions/current"],
       ["GET", "/api/v1/me"],
+      ["POST", "/api/v1/me/notifications/read"],
       ["GET", "/api/v1/auth/callback?state=test-state"],
       ["HEAD", "/api/v1/downloads/project/version/worldbook"],
       ["GET", "/api/v1/unknown"],

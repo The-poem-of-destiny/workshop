@@ -404,6 +404,7 @@ export function useWorkshopSession({
   return {
     me,
     canAuthor,
+    unreadNotificationsCount: account?.unreadNotificationsCount ?? 0,
     pendingPolicyUser,
     policyState,
     policyDialogOpen,

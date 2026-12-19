@@ -7,6 +7,7 @@ import type {
 import { parseJson } from "./admin-directory.js";
 import { parseIncludedTypes, parseVariableUsage } from "./authoring-model.js";
 import { readFrozenReviewReport } from "./content-reviews.js";
+import { manualReviewNotificationStatement } from "./notifications.js";
 
 interface SubmissionRow {
   id: string;
@@ -455,6 +456,7 @@ export async function reviewAdminSubmission(
         submissionId,
         nextStatus,
       ),
+    manualReviewNotificationStatement(db, submissionId, reviewId, request.decision, request.reason, now),
   );
 
   try {

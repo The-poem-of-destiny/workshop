@@ -128,6 +128,7 @@ describe("identity and interactions", () => {
         accepted: true,
       },
       canAuthor: false,
+      unreadNotificationsCount: 0,
     });
   });
 

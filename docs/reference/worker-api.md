@@ -93,7 +93,7 @@
 
 用户日统计记录所有授权逻辑获取；公开下载指标只统计公开项目的非作者普通玩家获取，作者、reviewer／owner 和私有访问不贡献公开指标。
 
-推荐写入使用 `PUT /api/v1/recommendations/:projectId`，Bearer 和 JSON `{projectVersionId,comment,durationDays?}`；已归档项目不接受新增或编辑推荐（404），已有推荐仍可撤回。所有角色均禁止推荐自己的项目（403 `details.reason="self_recommendation"`）。普通玩家（`member`）仅在当前订阅该项目时可新增或编辑当前公开发布版的推荐，同一用户／版本保留一条，取消订阅立即失去写入资格，但已有推荐不自动删除，仍可以 `DELETE` 携带同一版本 JSON 撤回自己的记录。`reviewer` 与 `owner` 免订阅且必填非空 `comment`（缺评语 400 `details.reason="comment_required"`），支持 `durationDays`（`14` 或 `30`，默认 `30`），仅在首次插入时写入 `expires_at`（修改同版本评语保留原 `created_at` 与 `expires_at` 不延长期限）；`reviewer` 同时生效的公开当前版未到期编辑推荐上限为 5 个，超限返回 409（`details.reason="recommendation_quota_exceeded"`），`owner` 无上限。匿名 401，普通玩家未订阅 403，版本过期或项目不可访问 404。登录时若配置了 `DISCORD_FEATURED_CREATOR_ROLE`，会同步 `users.is_featured_creator`（失败时 fail-open 不阻断登录且不覆盖原值）。
+推荐写入使用 `PUT /api/v1/recommendations/:projectId`，Bearer 和 JSON `{projectVersionId,comment,durationDays?}`；已归档项目不接受新增或编辑推荐（404），已有推荐仍可撤回。所有角色均禁止推荐自己的项目（403 `details.reason="self_recommendation"`），且均必须填写非空 `comment`（缺评语 400 `details.reason="comment_required"`）。普通玩家（`member`）仅在当前订阅该项目时可新增或编辑当前公开发布版的推荐，同一用户／版本保留一条，取消订阅立即失去写入资格，但已有推荐不自动删除，仍可以 `DELETE` 携带同一版本 JSON 撤回自己的记录。`reviewer` 与 `owner` 免订阅，支持 `durationDays`（`14` 或 `30`，默认 `30`），仅在首次插入时写入 `expires_at`（修改同版本评语保留原 `created_at` 与 `expires_at` 不延长期限）；`reviewer` 同时生效的公开当前版未到期编辑推荐上限为 5 个，超限返回 409（`details.reason="recommendation_quota_exceeded"`），`owner` 无上限。匿名 401，普通玩家未订阅 403，版本过期或项目不可访问 404。登录时若配置了 `DISCORD_FEATURED_CREATOR_ROLE`，会同步 `users.is_featured_creator`（失败时 fail-open 不阻断登录且不覆盖原值）。
 
 发现每批仅对当前公开、未归档且有当前发布版本的作品评分；若超过 5,000 个，按首次公开时间倒序取最近 5,000 个（无日期排末、同一时间按项目 ID 倒序）。发现响应包含 `batchId`、`scheduledAt` 和项目条目（`five-pool-v2`，五池：`recommended` 编辑推荐、`verified` 口碑佳作、`hot` 近期热门、`new` 新鲜上架、`underexposed` 小众发掘，默认每批 15 项；若批次中含编辑推荐则第 1 位优先展示编辑推荐）。仅 discovery 的 `items[].recommendations` 使用以下投影合同（也适用于 `/home` 中的 discovery 段），不应推广到独立 `GET /recommendations`：
 
@@ -121,13 +121,16 @@ CURSOR=$(jq -r '.nextCursor // empty' /tmp/workshop-page.json)
 
 | 方法和路径（`/api/v1/me` 下） | 输入与结果 |
 | --- | --- |
-| GET `/` | 当前用户、角色、使用政策确认状态（`policy.currentVersion`、`acceptedVersion`、`acceptedAt`、`accepted`）与创作权限标记 `canAuthor`，见 `meResponseSchema`。未完成政策确认时仍返回 200 供客户端拉起确认流程。 |
+| GET `/` | 当前用户、角色、使用政策确认状态（`policy.currentVersion`、`acceptedVersion`、`acceptedAt`、`accepted`）、创作权限标记 `canAuthor` 与未读收件箱计数 `unreadNotificationsCount`（上限 100；未签政策或封禁态为 0），见 `meResponseSchema`。未完成政策确认时仍返回 200 供客户端拉起确认流程。 |
 | POST `/policy-acceptance` | JSON `policyAcceptanceInputSchema`（`agreed: true`、`version` 为当前要求版本、`answers` 为 3 道单选题选项 ID）；全部答对记录同意版本与时间并写审计事件 `member.policy_accept`，返回 `policyAcceptanceResponseSchema`（`{ policy }`）；版本不匹配或任一题答错返回 400（`details.incorrectQuestionIds`）。 |
 | GET `/collections` | 当前作者名下全部合集列表（含项目 ID 顺序与公开项目数）。 |
 | GET `/projects` | 当前用户可管理的作者项目列表（每项含 `collectionIds`）。 |
 | GET `/projects/:id/submissions` | 项目投稿历史，无权或不存在 404。 |
 | GET `/subscriptions` | 当前仍订阅且可公开访问的项目 `{items}`。 |
 | GET `/recommendations` | 当前用户生效中的编辑推荐列表 `{limit,items}`（`reviewer` `limit=5`，`owner` `limit=null`，按 `expiresAt` 升序；普通成员返回空列表）。 |
+| GET `/notifications` | 只读路由（绕过 `WriteBarrier`）；查询当前用户已生效的站内收件箱消息（`created_at <= now`），参数 `limit`（1–50，默认 20）、`cursor`（畸形返回 400）、`unreadOnly`（`1`/`true`），返回 `{items,nextCursor,unreadCount}`（`unreadCount` 上限 100）。 |
+| GET `/notifications/unread` | 只读路由（绕过 `WriteBarrier`）；返回 `{unreadCount}`（上限 100），供前端长间隔刷新未读红点。 |
+| POST `/notifications/read` | `notificationsReadRequestSchema`（`{all:true,before?:ISO}` 或 `{ids:string[]}`，最多 50 条）；`before` 规范化并与当前时间取小，不提前已读未来预构建通知；返回 `{updated,unreadCount}`。 |
 | GET `/state` | `ids` 为逗号分隔项目 ID，最多 50 个；仅返回可公开访问的项目，含本人互动状态和同次读取的项目总数 `counts.likes`、`counts.subscriptions`（旧版响应可能没有 `counts`），不返回评分或体验文字。`subscribed` 为当前订阅状态，已归档项目返回 `archivedAt`；`recommendationEligible` 为 `!archivedAt && !isAuthor && (isStaff || subscribed)`；`recommendation` 为本人对当前发布版的 `{projectVersionId,comment,expiresAt?}` 或 `null`，取消订阅后仍返回已有记录供撤回。不会返回他人的推荐草稿。 |
 | PUT、DELETE `/likes/:id` | 添加或取消点赞，204。 |
 | PUT、DELETE `/subscriptions/:id` | 添加或取消当前订阅，204；重复操作幂等。普通玩家订阅未归档的他人作品后获得推荐写入资格，取消订阅立即撤销新增／编辑资格，但不删除已有推荐；本人仍可撤回。 |

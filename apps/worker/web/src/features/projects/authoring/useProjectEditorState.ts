@@ -47,6 +47,7 @@ export interface ProjectEditorProps {
   communityInviteUrl?: string | null;
   entry: AuthorProject;
   initialTab?: EditorTabId;
+  initialTabNonce?: number;
   badges?: ReactNode;
   collections?: AuthorCollection[];
   onBack: () => void;
@@ -101,7 +102,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     onNotice,
     onDirtyChange,
   } = props;
-  const navigation = useEditorNavigation(props.initialTab);
+  const navigation = useEditorNavigation(props.initialTab, props.initialTabNonce);
   const { activeTab, setActiveTab, issueFocus } = navigation;
   const [form, setForm] = useState<ProjectForm>(() => projectForm(entry.project, entry));
   const [savedForm, setSavedForm] = useState(() => JSON.stringify(projectForm(entry.project, entry)));

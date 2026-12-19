@@ -34,10 +34,11 @@ export function MyProjects({
   onNotice,
   initialSelectedId,
   initialSelectedTab = "profile",
+  initialSelectedNonce,
   onDirtyChange,
   onPublication,
   onInitialSelectionConsumed,
-  onProjectsLoaded,
+  onPendingSubmissionResolved,
 }: {
   coverWrites: ReturnType<typeof useCoverWrites>;
   canAuthor?: boolean;
@@ -48,16 +49,18 @@ export function MyProjects({
   onNotice: (message: string) => void;
   initialSelectedId?: string | null;
   initialSelectedTab?: EditorTabId;
+  initialSelectedNonce?: number;
   onDirtyChange?: (dirty: boolean) => void;
   onPublication: () => void;
   onInitialSelectionConsumed?: () => void;
-  onProjectsLoaded?: (items: readonly AuthorProject[]) => void;
+  onPendingSubmissionResolved?: () => void;
 }) {
   const {
     items,
     selected,
     selectedId,
     initialTab,
+    initialTabNonce,
     checkCover,
     coverControls,
     dirty,
@@ -80,10 +83,11 @@ export function MyProjects({
     coverWrites,
     initialSelectedId,
     initialSelectedTab,
+    initialSelectedNonce,
     onError,
     onNotice,
     onPublication,
-    onProjectsLoaded,
+    onPendingSubmissionResolved,
     onInitialSelectionConsumed,
   });
   const [search, setSearch] = useState("");
@@ -215,6 +219,7 @@ export function MyProjects({
             communityInviteUrl={communityInviteUrl}
             entry={selected}
             initialTab={initialTab}
+            initialTabNonce={initialTabNonce}
             badges={<ProjectBadges entry={selected} />}
             collections={collections}
             onBack={closeEditor}

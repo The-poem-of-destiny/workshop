@@ -95,8 +95,8 @@ export function ProjectCommunity({
     if (!loggedIn || !interaction || !projectVersionId || recommendationPending.current) return;
     if (!remove && !canRecommend) return;
     const comment = recommendationComment.trim();
-    if (!remove && isStaff && !comment) {
-      setRecommendationError("编辑推荐必须填写推荐语。");
+    if (!remove && !comment) {
+      setRecommendationError("请填写推荐语后再提交。");
       return;
     }
     recommendationPending.current = true;
@@ -307,9 +307,7 @@ export function ProjectCommunity({
           ) : null}
           <RecommendationExpiryHint expiresAt={interaction?.recommendation?.expiresAt} isStaff={isStaff} />
           <label className="m-0 flex flex-col gap-1.5">
-            <span className="text-compact leading-snug text-muted">
-              {isStaff ? "推荐语（必填）" : "公开推荐说明（可选）"}
-            </span>
+            <span className="text-compact leading-snug text-muted">推荐语（必填）</span>
             <textarea
               className={DETAIL_TEXTAREA_CLASS}
               rows={2}
@@ -329,10 +327,7 @@ export function ProjectCommunity({
               type="button"
               className={DETAIL_PRIMARY_BTN_CLASS}
               disabled={
-                !canRecommend ||
-                recommendationSaving ||
-                !project.publishedVersionId ||
-                (isStaff && !recommendationComment.trim())
+                !canRecommend || recommendationSaving || !project.publishedVersionId || !recommendationComment.trim()
               }
               onClick={() => saveRecommendation(false)}
             >
