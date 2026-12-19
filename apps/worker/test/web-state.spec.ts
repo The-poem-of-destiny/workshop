@@ -1,6 +1,12 @@
 import { MAX_SELECTED_TAGS } from "@workshop/domain";
 import { expect, it } from "vitest";
 import { emptyTaxonomy, taxonomyFilters } from "../web/src/features/catalogue/taxonomyFilters";
+import {
+  initialRegexView,
+  matchingRegexFiles,
+  mergeRegexSelection,
+  regexView,
+} from "../web/src/features/projects/authoring/regexSelection";
 import { closedEditor, collectionEditor, hasCollectionEdits } from "../web/src/features/projects/collectionEditor";
 import { countProjects } from "../web/src/features/projects/projectList";
 import { refreshedProjects, verifyProjectWrite } from "../web/src/features/projects/projectRefresh";
@@ -59,4 +65,29 @@ it("counts a public project's newer draft alongside its review, excluding hidden
   const unpublished = { ...item, project: { ...item.project, publishedVersionId: null } };
   expect(countProjects([item, unpublished], "public")).toMatchObject({ public: 1, hidden: 1, draft: 1, review: 1 });
   expect(countProjects([{ ...item, workingVersionId: "review" }], "all")).toMatchObject({ draft: 0, review: 1 });
+});
+
+it("preserves upload order, ignores duplicates within and across picks and keeps changed files", () => {
+  const original = { file: { name: "a.json", size: 10, lastModified: 1 } };
+  const changed = { file: { ...original.file, lastModified: 2 } };
+  const b = { file: { ...original.file, name: "b.json" } };
+  expect(mergeRegexSelection([original], [b, original, changed, { file: { ...b.file } }])).toEqual({
+    additions: [b, changed],
+    duplicates: 2,
+  });
+});
+
+it("targets the original file when a rule search narrows a paginated selection", () => {
+  const files = Array.from({ length: initialRegexView.visibleLimit + 1 }, (_, i) => ({
+    file: { name: i + ".json", size: 1, lastModified: 1 },
+    entries: [{ scriptName: "rule-" + i }],
+  }));
+  const last = files.length - 1;
+  const opened = regexView(initialRegexView, { type: "toggle" });
+  const more = regexView(opened, { type: "more" });
+  expect(more.visibleLimit).toBeGreaterThan(last);
+  const search = regexView(more, { type: "search", query: " RULE-" + last + " " });
+  expect(search.visibleLimit).toBe(initialRegexView.visibleLimit);
+  expect(matchingRegexFiles(files, search.query)).toEqual([{ asset: files[last], index: last }]);
+  expect(regexView(search, { type: "reset" })).toMatchObject({ expanded: false, query: "" });
 });

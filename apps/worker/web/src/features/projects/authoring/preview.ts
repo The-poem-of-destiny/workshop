@@ -255,10 +255,6 @@ export async function loadStartAsset(file: File, projectId?: string | null): Pro
   };
 }
 
-export function fileKey(file: File): string {
-  return `${file.name}\u0000${file.size}\u0000${file.lastModified}`;
-}
-
 /** Backend stores one regex asset per revision, so multiple files are merged into one JSON array. */
 export function mergedRegexUpload(assets: readonly RegexAsset[]): File | null {
   const first = assets[0];

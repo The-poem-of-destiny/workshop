@@ -1,6 +1,5 @@
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback, useRef, useState } from "react";
 import {
-  fileKey,
   loadRegexAsset,
   loadStartAsset,
   loadWorldbookAsset,
@@ -8,6 +7,7 @@ import {
   type StartAsset,
   type WorldbookAsset,
 } from "./preview";
+import { mergeRegexSelection } from "./regexSelection";
 
 function runSingleAssetPick<T>(options: {
   files: FileList;
@@ -78,18 +78,7 @@ function runRegexBatchPick(options: {
       const loaded = results.flatMap((result) => (result.ok ? [result.value] : []));
       if (errors.length > 0) options.setRegexError(errors.join(" "));
       if (loaded.length === 0) return;
-      const keys = new Set(options.regexAssetsRef.current.map((asset) => fileKey(asset.file)));
-      const additions: RegexAsset[] = [];
-      let duplicates = 0;
-      for (const asset of loaded) {
-        const key = fileKey(asset.file);
-        if (keys.has(key)) {
-          duplicates += 1;
-          continue;
-        }
-        keys.add(key);
-        additions.push(asset);
-      }
+      const { additions, duplicates } = mergeRegexSelection(options.regexAssetsRef.current, loaded);
       if (duplicates > 0) options.onNotice(`${duplicates} 个文件与已选文件重复，已忽略。`);
       if (additions.length > 0) {
         const next = [...options.regexAssetsRef.current, ...additions];
