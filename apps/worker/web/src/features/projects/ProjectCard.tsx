@@ -18,11 +18,11 @@ import {
   type ProjectCardProps,
   TITLE_BUTTON_CLASS,
   TYPE_ACCENT_CLASS,
-  UploadDateIcon,
 } from "./CardMetaParts";
 import { CardMoreMenu } from "./CardMoreMenu";
 import { ProjectCardCompact } from "./ProjectCardCompact";
 import { projectDate } from "./projectDate";
+import { UploadDateIcon } from "./projectDateIcons";
 import { ProjectTypeIcon } from "./projectTypeIcons";
 
 export type { DiscoveryPool };
