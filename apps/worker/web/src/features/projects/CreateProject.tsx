@@ -137,20 +137,20 @@ function resolveCreateStatus(input: {
       jump: { tab: "version", fieldId: "create-cover" },
     };
   }
-  if (input.tokenIssue) {
-    return {
-      tone: "bg-[var(--danger)]",
-      text: input.tokenIssue.message,
-      isError: true,
-      jump: { tab: "advanced", kind: "tokenEstimate", tokenIssue: input.tokenIssue },
-    };
-  }
   if (input.requirementIssue) {
     return {
       tone: "bg-[var(--danger)]",
       text: input.requirementError ?? "请补全前置依赖、冲突或推荐搭配",
       isError: true,
       jump: { tab: "advanced", kind: "requirements", requirementIssue: input.requirementIssue },
+    };
+  }
+  if (input.tokenIssue) {
+    return {
+      tone: "bg-[var(--danger)]",
+      text: input.tokenIssue.message,
+      isError: true,
+      jump: { tab: "advanced", kind: "tokenEstimate", tokenIssue: input.tokenIssue },
     };
   }
   if (input.feedbackError) {
@@ -286,6 +286,7 @@ function CreateProfilePanel({
           value={form.description}
           disabled={readOnly}
           invalid={Boolean(feedback.control("description")["aria-invalid"])}
+          ariaDescribedBy={feedback.control("description")["aria-describedby"]}
           minHeightClass="min-h-[360px]"
           onChange={(next) => setForm((previous) => ({ ...previous, description: next }))}
         />
@@ -414,6 +415,7 @@ function CreateVersionAndCoverPanel({
           value={form.changelog}
           disabled={readOnly}
           invalid={changelogTooLong || Boolean(feedback.control("changelog")["aria-invalid"])}
+          ariaDescribedBy={feedback.control("changelog")["aria-describedby"]}
           minHeightClass="min-h-[185px]"
           onChange={(next) => setForm((previous) => ({ ...previous, changelog: next }))}
         />

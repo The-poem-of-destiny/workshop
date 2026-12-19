@@ -110,6 +110,7 @@ export function ProjectProfileTab({
           placeholder="介绍作品设定、使用方法或注意事项…"
           disabled={disabled}
           invalid={Boolean(feedback.control("description")["aria-invalid"])}
+          ariaDescribedBy={feedback.control("description")["aria-describedby"]}
           minHeightClass="min-h-[360px]"
           onChange={(next) => update("description", next)}
         />

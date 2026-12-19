@@ -397,10 +397,6 @@ export function findEditorMetadataIssue(
       message: `更新日志超出 ${MAX_CHANGELOG_LENGTH} 字，请精简后再继续`,
     };
   }
-  const tokenIssue = findTokenEstimateIssue(form.authorTokenEstimate, previousEstimate, worldbookEntries);
-  if (tokenIssue) {
-    return { tab: "advanced", kind: "tokenEstimate", tokenIssue, message: tokenIssue.message };
-  }
   const requirementIssue = findIncompleteRequirementIssue(form.requirements);
   if (requirementIssue) {
     const detail = requirementStatus(form.requirements).firstError;
@@ -410,6 +406,10 @@ export function findEditorMetadataIssue(
       requirementIssue,
       message: detail ?? "请补全前置依赖、冲突或推荐搭配中的空白项",
     };
+  }
+  const tokenIssue = findTokenEstimateIssue(form.authorTokenEstimate, previousEstimate, worldbookEntries);
+  if (tokenIssue) {
+    return { tab: "advanced", kind: "tokenEstimate", tokenIssue, message: tokenIssue.message };
   }
   return null;
 }

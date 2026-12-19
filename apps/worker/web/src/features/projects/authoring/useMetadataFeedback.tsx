@@ -62,11 +62,14 @@ function rejectedFields(reason: unknown, form: ProjectForm): Errors | null {
   return Object.keys(errors).length ? errors : null;
 }
 
-function locate(root: HTMLElement | null): boolean {
+function locate(root: HTMLElement | null, errorId: string): boolean {
   if (!root) return false;
-  const target = [...root.querySelectorAll<HTMLElement>('[aria-invalid="true"], [data-metadata-error]')].find(
-    (el) => !el.closest("[hidden]"),
+  const control = [...root.querySelectorAll<HTMLElement>(`[aria-describedby~="${CSS.escape(errorId)}"]`)].find(
+    (el) => !el.closest("[hidden]") && !el.matches(":disabled"),
   );
+  const message = root.querySelector<HTMLElement>(`#${CSS.escape(errorId)}`);
+  // Compound controls may expose only a focusable field-level message.
+  const target = control ?? (message && !message.closest("[hidden]") ? message : null);
   if (!target) return false;
   for (let el: HTMLElement | null = target; el; el = el.parentElement) {
     if (el instanceof HTMLDetailsElement) el.open = true;
@@ -77,12 +80,12 @@ function locate(root: HTMLElement | null): boolean {
   return true;
 }
 
-function scheduleLocateAfterTabSwitch(root: { current: HTMLElement | null }): () => void {
+function scheduleLocateAfterTabSwitch(root: { current: HTMLElement | null }, errorId: string): () => void {
   let innerFrame = 0;
   const outerFrame = requestAnimationFrame(() => {
-    if (!locate(root.current)) {
+    if (!locate(root.current, errorId)) {
       innerFrame = requestAnimationFrame(() => {
-        locate(root.current);
+        locate(root.current, errorId);
       });
     }
   });
@@ -92,52 +95,29 @@ function scheduleLocateAfterTabSwitch(root: { current: HTMLElement | null }): ()
   };
 }
 
-const CREATE_FIELD_ORDER: readonly Field[] = [
+// Each group follows the visible control order inside its tab.
+const PROFILE_FIELDS = [
   "title",
   "projectType",
-  "includedTypes",
-  "coverPositionX",
-  "coverPositionY",
-  "coverZoom",
-  "versionLabel",
   "summary",
   "description",
-  "changelog",
-  "tags",
-  "schemaVersion",
   "discordThreadUrl",
-  "requirements",
-  "variableUsage",
-  "authorTokenEstimate",
-];
-
-const EDIT_FIELD_ORDER: readonly Field[] = [
-  "title",
-  "projectType",
   "includedTypes",
-  "summary",
-  "description",
-  "versionLabel",
-  "changelog",
   "tags",
-  "schemaVersion",
-  "discordThreadUrl",
-  "requirements",
-  "variableUsage",
-  "authorTokenEstimate",
-  "coverPositionX",
-  "coverPositionY",
-  "coverZoom",
-];
+] as const;
+const VERSION_FIELDS = ["versionLabel", "schemaVersion", "changelog"] as const;
+const COVER_FIELDS = ["coverPositionX", "coverPositionY", "coverZoom"] as const;
+const ADVANCED_FIELDS = ["requirements", "variableUsage", "authorTokenEstimate"] as const;
+// Creation combines version and cover in one tab; editing keeps them separate
+// but places visuals immediately after the version tab.
+const FIELD_ORDER: readonly Field[] = [...PROFILE_FIELDS, ...VERSION_FIELDS, ...COVER_FIELDS, ...ADVANCED_FIELDS];
 
 function firstMetadataError(
   errors: Errors,
-  identity: string,
   relationError: string | null,
   tokenError: string | null,
 ): [Field, string] | null {
-  const order = identity === "create" ? CREATE_FIELD_ORDER : EDIT_FIELD_ORDER;
-  for (const field of order) {
+  for (const field of FIELD_ORDER) {
     const message =
       errors[field] ?? (field === "requirements" ? relationError : field === "authorTokenEstimate" ? tokenError : null);
     if (message) return [field, message];
@@ -182,31 +162,36 @@ export function useMetadataFeedback(
     return true;
   }
 
-  // The API's field order differs from the two forms (notably the two
-  // version fields). The footer and "去修改" must refer to the same control.
-  const firstEntry = firstMetadataError(errors, identity, relations.firstError, tokenError);
+  // The API field order differs from the visible form. The footer and
+  // "去修改" must refer to the same field.
+  const firstEntry = firstMetadataError(errors, relations.firstError, tokenError);
   const firstField = firstEntry?.[0] ?? null;
   const first = firstEntry?.[1] ?? null;
   const firstFieldRef = useRef(firstField);
   firstFieldRef.current = firstField;
 
   function locateFirst() {
-    const mode = beforeLocateRef.current?.(firstFieldRef.current);
+    const field = firstFieldRef.current;
+    if (!field) return;
+    const mode = beforeLocateRef.current?.(field);
     if (mode === "handled") return;
+    const errorId = `${id}-${field}`;
     if (mode === "switched") {
-      scheduleLocateAfterTabSwitch(root);
+      scheduleLocateAfterTabSwitch(root, errorId);
       return;
     }
-    locate(root.current);
+    locate(root.current, errorId);
   }
 
   useEffect(() => {
-    if (rejection?.identity !== identity) return;
-    const mode = beforeLocateRef.current?.(firstFieldRef.current);
+    const field = firstFieldRef.current;
+    if (rejection?.identity !== identity || !field) return;
+    const mode = beforeLocateRef.current?.(field);
     if (mode === "handled") return;
-    if (mode === "switched") return scheduleLocateAfterTabSwitch(root);
-    locate(root.current);
-  }, [identity, rejection]);
+    const errorId = `${id}-${field}`;
+    if (mode === "switched") return scheduleLocateAfterTabSwitch(root, errorId);
+    locate(root.current, errorId);
+  }, [id, identity, rejection]);
 
   function control(field: Field) {
     return errors[field] ? { className: "is-invalid", "aria-invalid": true, "aria-describedby": `${id}-${field}` } : {};

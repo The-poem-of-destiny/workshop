@@ -182,6 +182,7 @@ export function ProjectStatusBanner({
   const publishedWorking = Boolean(
     entry.workingVersionId && entry.project.publishedVersionId === entry.workingVersionId,
   );
+  const hiddenPublished = Boolean(entry.project.publishedVersionId && entry.project.visibility !== "public");
   if (entry.project.archivedAt) {
     return (
       <div className={clsx(BANNER_BASE_CLASS, "is-warning border-l-[var(--warning)]")} role="status">
@@ -189,7 +190,13 @@ export function ProjectStatusBanner({
           <strong className="text-[15px] font-semibold text-[var(--text)]">作品已归档</strong>
           <p className="m-0 mt-1 text-[13px] leading-[1.55] text-[var(--muted)]">
             归档于 {entry.project.archivedAt.slice(0, 10)}。已归档作品不会出现在「发现」推荐中，且已锁定新版本提交；
-            {canAuthor ? "如需修改或发布新版本，请先前往「合集、记录与管理」取消归档。" : "当前处于归档状态。"}
+            {hiddenPublished
+              ? canAuthor
+                ? "作品仍仅自己可见。如需继续修改或提交，请在「合集、记录与管理」取消归档并恢复公开展示。"
+                : "作品仍仅自己可见。"
+              : canAuthor
+                ? "如需修改或发布新版本，请先前往「合集、记录与管理」取消归档。"
+                : "当前处于归档状态。"}
           </p>
         </div>
         {canAuthor && onOpenArchiveManage ? (
@@ -202,7 +209,6 @@ export function ProjectStatusBanner({
       </div>
     );
   }
-  const hiddenPublished = Boolean(entry.project.publishedVersionId && entry.project.visibility !== "public");
   if (hiddenPublished) {
     return (
       <HiddenPublishedBanner
