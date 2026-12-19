@@ -1,20 +1,101 @@
-import type { WorldbookTokenEstimateContract } from "@workshop/contracts";
 import { Button } from "../../components/ui/button";
+import { TokenEstimateSourceBadge } from "./InstalledTokenOverview";
 import {
   computeInstanceShare,
+  type EffectiveInstanceTokenEstimate,
   estimateEnabledCount,
   estimateTotalCount,
   formatTokenCount,
+  formatTokenRange,
   type InstalledItem,
+  type InstalledOverviewStats,
+  type InstanceShareInfo,
   isInstanceAllDisabled,
+  resolveEffectiveTokenEstimate,
 } from "./installedStats";
 import { hasPublishedUpdate, isInstalledVersionCurrent } from "./version-match";
 
 const BADGE_BASE = "rounded-full border border-[var(--border)] px-2 py-0.5 text-[length:var(--fs-xs)]";
 
+function InstalledTokenEstimateBlock({
+  effective,
+  share,
+}: {
+  effective: EffectiveInstanceTokenEstimate;
+  share: InstanceShareInfo | null;
+}) {
+  const isAuthor = effective.source === "author";
+  const authorEstimate = isAuthor ? effective.authorEstimate : null;
+  const systemEstimate = effective.systemEstimate;
+
+  return (
+    <div
+      className={
+        isAuthor
+          ? "mt-1 flex flex-col gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/[0.06] px-3 py-2"
+          : "mt-1 flex flex-col gap-1.5 rounded-lg border border-[var(--border)]/80 bg-[var(--surface-raised)]/55 px-3 py-2"
+      }
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-[length:var(--fs-xs)]">
+        <div className="flex flex-wrap items-center gap-2">
+          <TokenEstimateSourceBadge source={effective.source} />
+          {authorEstimate ? (
+            <span className="text-[var(--text)] tabular-nums">
+              {authorEstimate.constant ? (
+                <>
+                  常态 <strong>{formatTokenRange(authorEstimate.constant)}</strong>
+                </>
+              ) : null}
+              {authorEstimate.constant && authorEstimate.peak ? " · " : null}
+              {authorEstimate.peak ? (
+                <>
+                  最高 <strong>{formatTokenRange(authorEstimate.peak)}</strong>
+                </>
+              ) : null}{" "}
+              token
+            </span>
+          ) : systemEstimate ? (
+            <span className="text-[var(--text)] tabular-nums">
+              常驻约 <strong>{formatTokenCount(systemEstimate.constantTokens)}</strong> · 按需约{" "}
+              <strong>{formatTokenCount(systemEstimate.conditionalTokens)}</strong> token
+            </span>
+          ) : null}
+        </div>
+        {systemEstimate ? (
+          <span className="text-[var(--dim)] tabular-nums">
+            已启用 {estimateEnabledCount(systemEstimate)}/{estimateTotalCount(systemEstimate)} 条
+            {systemEstimate.hasEjs ? ` · 含 ${systemEstimate.ejsEntryCount} 条动态脚本` : ""}
+          </span>
+        ) : null}
+      </div>
+      {share ? (
+        <div className="flex items-center gap-2">
+          <div
+            className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--border)]/60"
+            role="img"
+            aria-label={`占已装模组${share.basis === "active" ? "启用占用" : "总估算"} ${share.percent}%`}
+          >
+            <div
+              className={
+                isAuthor
+                  ? "h-full rounded-full bg-emerald-400 transition-[width] duration-200"
+                  : "h-full rounded-full bg-[var(--accent)] transition-[width] duration-200"
+              }
+              style={{ width: `${share.percent}%` }}
+            />
+          </div>
+          <span className="shrink-0 text-[length:var(--fs-xs)] text-[var(--muted)] tabular-nums">
+            占已装模组 {share.percent}%
+          </span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export type InstalledRowProps = {
   item: InstalledItem;
-  installedTokenTotal: WorldbookTokenEstimateContract | null;
+  overviewStats: Pick<InstalledOverviewStats, "installedNormal" | "installedPeak"> | null;
   mutating: boolean;
   onRetry: () => void;
   onOpen: (item: InstalledItem) => void;
@@ -25,7 +106,7 @@ export type InstalledRowProps = {
 
 export function InstalledRow({
   item,
-  installedTokenTotal,
+  overviewStats,
   mutating,
   onRetry,
   onOpen,
@@ -42,9 +123,9 @@ export function InstalledRow({
     : update
       ? "已装旧版本"
       : "本地记录版本";
-  const estimate = instance.tokenEstimate;
+  const effective = resolveEffectiveTokenEstimate(item);
   const allDisabled = isInstanceAllDisabled(instance);
-  const share = computeInstanceShare(instance, installedTokenTotal);
+  const share = computeInstanceShare(item, overviewStats);
   const regexLabel =
     instance.regexCount > 0 && instance.enabledRegexCount !== undefined
       ? `${instance.enabledRegexCount}/${instance.regexCount} 条正则启用`
@@ -69,37 +150,7 @@ export function InstalledRow({
           {item.project?.publishedVersionId ? <span>线上最新：{currentVersionText}</span> : null}
         </p>
 
-        {estimate ? (
-          <div className="mt-1 flex flex-col gap-1.5 rounded-lg border border-[var(--border)]/80 bg-[var(--surface-raised)]/55 px-3 py-2">
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[length:var(--fs-xs)]">
-              <span className="text-[var(--text)] tabular-nums">
-                常驻约 <strong>{formatTokenCount(estimate.constantTokens)}</strong> · 按需约{" "}
-                <strong>{formatTokenCount(estimate.conditionalTokens)}</strong> token
-              </span>
-              <span className="text-[var(--dim)] tabular-nums">
-                已启用 {estimateEnabledCount(estimate)}/{estimateTotalCount(estimate)} 条
-                {estimate.hasEjs ? ` · 含 ${estimate.ejsEntryCount} 条动态脚本` : ""}
-              </span>
-            </div>
-            {share ? (
-              <div className="flex items-center gap-2">
-                <div
-                  className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--border)]/60"
-                  role="img"
-                  aria-label={`占已装模组${share.basis === "active" ? "启用占用" : "总估算"} ${share.percent}%`}
-                >
-                  <div
-                    className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-200"
-                    style={{ width: `${share.percent}%` }}
-                  />
-                </div>
-                <span className="shrink-0 text-[length:var(--fs-xs)] text-[var(--muted)] tabular-nums">
-                  占已装模组 {share.percent}%
-                </span>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
+        {effective ? <InstalledTokenEstimateBlock effective={effective} share={share} /> : null}
 
         <div className="flex flex-wrap gap-1.5">
           <span className={`${BADGE_BASE} text-[var(--muted)]`}>

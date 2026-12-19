@@ -2,6 +2,7 @@ import type { InstallInstance, InstallWriteOutcome } from "@workshop/contracts/i
 import { projectRegex, projectWorldbook } from "./host-projection.js";
 import { capture, discover } from "./install-discovery.js";
 import {
+  copy,
   countStartEntries,
   type InstallHost,
   type Plan,
@@ -46,6 +47,24 @@ async function changeRecords(host: InstallHost, changes: RecordChange[]) {
   });
 }
 
+function summarizeAuthorEstimate(
+  estimate: InstallInstance["authorTokenEstimate"],
+): InstallInstance["authorTokenEstimate"] {
+  if (!estimate || (!estimate.constant && !estimate.peak)) return undefined;
+  return {
+    schemaVersion: 1,
+    ...(estimate.constant ? { constant: copy(estimate.constant) } : {}),
+    ...(estimate.peak ? { peak: copy(estimate.peak) } : {}),
+  };
+}
+
+function resolvedAuthorTokenEstimate(intent: Plan["intent"], old: Plan["old"]) {
+  if (intent.project !== undefined) {
+    return summarizeAuthorEstimate(intent.project.authorTokenEstimate);
+  }
+  return summarizeAuthorEstimate(old?.instance.authorTokenEstimate);
+}
+
 // A move changes location, not the installed version or its comparison baseline.
 function migrationRecord(plan: Plan, current: RecordSet | undefined, pending: boolean): RecordSet {
   return {
@@ -67,6 +86,7 @@ async function persistPending(host: InstallHost, plan: Plan, fresh: Snapshot): P
     after = { ...before, pending: true };
   } else {
     // Persist a pending marker before any host write, including worldbook-only changes.
+    const authorTokenEstimate = resolvedAuthorTokenEstimate(intent, old);
     after = {
       pending: true,
       instance: {
@@ -82,6 +102,7 @@ async function persistPending(host: InstallHost, plan: Plan, fresh: Snapshot): P
         entryCount: book.length,
         regexCount: regex.length,
         startCount: countStartEntries(start),
+        ...(authorTokenEstimate ? { authorTokenEstimate } : {}),
       },
       baseline: {
         book,
@@ -101,6 +122,7 @@ async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot, b
   if (intent.action === "migrate") {
     after = migrationRecord(plan, before, false);
   } else if (intent.action !== "uninstall") {
+    const authorTokenEstimate = resolvedAuthorTokenEstimate(intent, old);
     const instance: InstallInstance = {
       instanceId: id,
       projectId: intent.project?.id ?? old!.instance.projectId,
@@ -111,6 +133,7 @@ async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot, b
       entryCount: book.length,
       regexCount: regex.length,
       startCount: countStartEntries(start),
+      ...(authorTokenEstimate ? { authorTokenEstimate } : {}),
     };
     after = { instance, baseline: { book, regex, start } };
   }

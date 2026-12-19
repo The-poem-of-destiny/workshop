@@ -343,6 +343,7 @@ export const projectSummarySchema = z.object({
   publishedAt: z.string().nullable(),
   updatedAt: z.string(),
   publishedVersionId: z.string().nullable().optional(),
+  authorTokenEstimate: authorTokenEstimateSchema.nullable().optional(),
 });
 
 export type ProjectSummary = z.infer<typeof projectSummarySchema>;
@@ -587,6 +588,7 @@ export const acquisitionProjectSchema = z.object({
   manifestHash: z.string().nullable(),
   updatedAt: z.string(),
   tags: projectTagsSchema,
+  authorTokenEstimate: authorTokenEstimateSchema.nullable().optional(),
 });
 
 export const acquisitionResponseSchema = z.object({

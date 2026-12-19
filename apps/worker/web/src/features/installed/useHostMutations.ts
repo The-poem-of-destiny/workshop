@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import type { ToastInput } from "../../components/ui/toast";
 import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge";
+import { writeCachedAuthorTokenEstimate } from "./authorTokenEstimateCache";
 import {
   type BatchInstallTargetOptions,
   type BatchOperationProgress,
@@ -58,12 +59,20 @@ async function fetchProjectFiles(
   const payload = await api.acquisitions(project.id, clientAuth);
   const files: { worldbook?: string; regex?: string; start?: string } = {};
   for (const file of payload.downloads) files[file.kind] = await api.downloadText(file.url);
+  const authorTokenEstimate =
+    payload.project.authorTokenEstimate !== undefined
+      ? payload.project.authorTokenEstimate
+      : project.publishedVersionId === payload.project.version
+        ? (project.authorTokenEstimate ?? null)
+        : null;
+  writeCachedAuthorTokenEstimate(payload.project.id, payload.project.version, authorTokenEstimate);
   return {
     project: {
       ...payload.project,
       description: project.publishedVersionId === payload.project.version ? (project.description ?? null) : null,
       author: { id: project.author.id, name: project.author.name },
       versionLabel: project.publishedVersionId === payload.project.version ? (project.versionLabel ?? null) : null,
+      authorTokenEstimate,
     },
     files,
   };

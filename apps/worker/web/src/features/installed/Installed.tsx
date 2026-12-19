@@ -15,7 +15,7 @@ import {
   type InstalledItem,
   type InstalledSortKey,
   matchesInstalledFilter,
-  resolveInstalledTokenSummary,
+  resolveInstalledOverviewStats,
   sortInstalledItems,
 } from "./installedStats";
 import { LegacyMigrationBanner, LegacyMigrationDialog } from "./LegacyMigrationPrompt";
@@ -561,7 +561,7 @@ export function Installed({
     () => [...new Set(legacyBookItems.map((item) => item.instance.location.worldbook as string))].sort(),
     [legacyBookItems],
   );
-  const tokenSummary = useMemo(() => resolveInstalledTokenSummary(scan, items), [scan, items]);
+  const overviewStats = useMemo(() => resolveInstalledOverviewStats(scan, items), [scan, items]);
   const filterCounts = useMemo(() => countInstalledFilters(items), [items]);
   const visibleItems = useMemo(
     () =>
@@ -571,7 +571,7 @@ export function Installed({
       ),
     [items, filter, sort],
   );
-  const hasTokenStats = Boolean(tokenSummary);
+  const hasTokenStats = Boolean(overviewStats);
   const activeCharacter = scan?.scope.character ?? characterName ?? null;
 
   function openLegacyMigrationDialog(worldbooksToConvert: string[]): void {
@@ -687,12 +687,8 @@ export function Installed({
           onToggle={toggleBook}
         />
       ) : null}
-      {scan && scan.scope.worldbooks.length > 0 && tokenSummary ? (
-        <InstalledTokenOverview
-          summary={tokenSummary}
-          worldbookCount={scan.scope.worldbooks.length}
-          hasSourceSplit={Boolean(scan.tokenSummary)}
-        />
+      {scan && scan.scope.worldbooks.length > 0 && overviewStats ? (
+        <InstalledTokenOverview stats={overviewStats} worldbookCount={scan.scope.worldbooks.length} />
       ) : null}
       {scan ? (
         <InstalledScopeSummary
@@ -740,7 +736,7 @@ export function Installed({
             <InstalledRow
               key={item.instance.instanceId}
               item={item}
-              installedTokenTotal={tokenSummary?.installed ?? null}
+              overviewStats={overviewStats}
               mutating={mutating || Boolean(installBlock)}
               onRetry={onRetry}
               onOpen={onOpen}

@@ -1,4 +1,4 @@
-import type { WorldbookTokenEstimateContract } from "./catalog.js";
+import type { AuthorTokenEstimateContract, WorldbookTokenEstimateContract } from "./catalog.js";
 
 export type InstallWriteOutcome = "partial_write" | "worldbook_written_binding_unconfirmed";
 export type InstallFileSet = { worldbook?: string; regex?: string; start?: string };
@@ -10,6 +10,7 @@ export type InstallProject = {
   author?: { id: string; name: string } | null;
   version: string;
   versionLabel?: string | null;
+  authorTokenEstimate?: AuthorTokenEstimateContract | null;
 };
 export type InstallLocation = { worldbook: string | null; character: string | null };
 export type InstallTokenSummary = {
@@ -29,6 +30,7 @@ export type InstallInstance = {
   startCount: number;
   enabledRegexCount?: number;
   tokenEstimate?: WorldbookTokenEstimateContract;
+  authorTokenEstimate?: AuthorTokenEstimateContract | null;
 };
 export type InstallScan = {
   instances: InstallInstance[];
