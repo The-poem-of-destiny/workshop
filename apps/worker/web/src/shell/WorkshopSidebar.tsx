@@ -7,24 +7,14 @@ import {
   presetTagGroup,
 } from "@workshop/domain";
 import { clsx } from "clsx";
-import {
-  BookOpen,
-  CircleUserRound,
-  Compass,
-  FolderKanban,
-  PanelLeftClose,
-  Plus,
-  ShieldCheck,
-  SlidersHorizontal,
-  Wrench,
-  X,
-} from "lucide-react";
+import { PanelLeftClose, X } from "lucide-react";
 import { type Dispatch, type RefObject, type SetStateAction, useState } from "react";
 
 import type { CatalogueState } from "../features/catalogue/useCatalogue";
 import { ProjectTypeIcon } from "../features/projects/projectTypeIcons";
 import type { WorkshopView } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
+import { WorkshopRouteLinks } from "./WorkshopRouteLinks";
 
 const TYPE_CHIP_HUE: Record<string, string> = {
   角色: "[--chip-hue:#e0b35a]",
@@ -43,12 +33,6 @@ const TAG_TONE_HUES = [
   "[--tag-hue:#b5d977]",
   "[--tag-hue:#eb9486]",
 ] as const;
-
-const NAV_BADGE_CLASS =
-  "ml-auto inline-flex min-h-5 min-w-5 items-center justify-center rounded-full bg-accent/18 px-1.5 py-px text-xs leading-none text-accent-strong";
-
-const SIDEBAR_NAV_BTN =
-  "flex min-h-10.5 items-center gap-2.25 rounded border px-2 py-1 text-left text-sm transition-colors [&_svg]:size-3.75";
 
 const TAG_PILL_BTN =
   "rounded-md border border-[color-mix(in_srgb,var(--tag-hue)_34%,rgba(255,255,255,0.14))] bg-[color-mix(in_srgb,var(--tag-hue)_9%,rgba(255,255,255,0.035))] px-2.25 py-1 text-xs text-[color-mix(in_srgb,var(--tag-hue)_24%,#e6eaf2)] transition-colors hover:enabled:border-[color-mix(in_srgb,var(--tag-hue)_62%,transparent)] hover:enabled:bg-[color-mix(in_srgb,var(--tag-hue)_15%,transparent)] hover:enabled:text-[#f6f4ee] aria-pressed:border-transparent aria-pressed:bg-[var(--tag-hue)] aria-pressed:font-semibold aria-pressed:text-[#12141a] aria-pressed:hover:enabled:bg-[color-mix(in_srgb,var(--tag-hue)_90%,#fff)]";
@@ -239,104 +223,24 @@ export function WorkshopSidebar({
         </button>
       </div>
       <nav className="grid gap-0.5" aria-label="浏览范围">
-        <button
-          type="button"
-          className={clsx(
-            SIDEBAR_NAV_BTN,
-            view === "browse" && !hasFilters
-              ? "border-accent/19 bg-accent/11 text-[#e0cba7] [&_svg]:text-[#c8aa78]"
-              : "border-transparent bg-transparent text-[#d4d8e2] hover:bg-white/6 hover:text-[#f2f4f8] [&_svg]:text-[#a6aec0]",
-          )}
-          onClick={() => {
-            if (!setView("browse")) return;
-            clearFilters();
-            setTagDraft("");
+        <WorkshopRouteLinks
+          placement={isMobile ? "mobileSidebar" : "desktopSidebar"}
+          view={view}
+          signedIn={Boolean(me)}
+          reviewer={reviewer}
+          installedAvailable={installedAvailable}
+          installedUpdateCount={installedUpdateCount}
+          subscriptionUpdateCount={subscriptionUpdateCount}
+          hasFilters={hasFilters}
+          onNavigate={(target) => {
+            if (!setView(target)) return;
+            if (target === "browse") {
+              clearFilters();
+              setTagDraft("");
+            }
             setSidebarOpen(false);
           }}
-        >
-          <Compass aria-hidden="true" />
-          全部作品
-        </button>
-        <button
-          type="button"
-          className={clsx(
-            SIDEBAR_NAV_BTN,
-            view === "toolbox"
-              ? "border-accent/19 bg-accent/11 text-[#e0cba7] [&_svg]:text-[#c8aa78]"
-              : "border-transparent bg-transparent text-[#d4d8e2] hover:bg-white/6 hover:text-[#f2f4f8] [&_svg]:text-[#a6aec0]",
-          )}
-          onClick={() => {
-            if (!setView("toolbox")) return;
-            setSidebarOpen(false);
-          }}
-        >
-          <Wrench aria-hidden="true" />
-          官方工具
-        </button>
-        {installedAvailable ? (
-          <button
-            type="button"
-            className={clsx(
-              SIDEBAR_NAV_BTN,
-              view === "installed"
-                ? "border-accent/19 bg-accent/11 text-[#e0cba7] [&_svg]:text-[#c8aa78]"
-                : "border-transparent bg-transparent text-[#d4d8e2] hover:bg-white/6 hover:text-[#f2f4f8] [&_svg]:text-[#a6aec0]",
-            )}
-            onClick={() => {
-              if (!setView("installed")) return;
-              setSidebarOpen(false);
-            }}
-          >
-            <BookOpen aria-hidden="true" />
-            已安装
-            {installedUpdateCount !== null && installedUpdateCount > 0 ? (
-              <>
-                <span className={NAV_BADGE_CLASS} aria-hidden="true">
-                  {installedUpdateCount}
-                </span>
-                <span className="sr-only">{installedUpdateCount} 个可更新</span>
-              </>
-            ) : null}
-          </button>
-        ) : null}
-        {isMobile && me
-          ? (
-              [
-                ["subs", CircleUserRound, "我的订阅", true],
-                ["projects", FolderKanban, "我的项目", true],
-                ["create", Plus, "创建项目", true],
-                ["admin", ShieldCheck, "审核台", reviewer],
-                ["tools", SlidersHorizontal, "管理", reviewer],
-              ] as const
-            ).map(([target, Icon, label, show]) =>
-              show ? (
-                <button
-                  key={target}
-                  type="button"
-                  className={clsx(
-                    SIDEBAR_NAV_BTN,
-                    view === target
-                      ? "border-accent/19 bg-accent/11 text-[#e0cba7] [&_svg]:text-[#c8aa78]"
-                      : "border-transparent bg-transparent text-[#d4d8e2] hover:bg-white/6 hover:text-[#f2f4f8] [&_svg]:text-[#a6aec0]",
-                  )}
-                  onClick={() => {
-                    if (setView(target)) setSidebarOpen(false);
-                  }}
-                >
-                  <Icon aria-hidden="true" />
-                  {label}
-                  {target === "subs" && subscriptionUpdateCount > 0 ? (
-                    <>
-                      <span className={NAV_BADGE_CLASS} aria-hidden="true">
-                        {subscriptionUpdateCount}
-                      </span>
-                      <span className="sr-only">{subscriptionUpdateCount} 个订阅有更新</span>
-                    </>
-                  ) : null}
-                </button>
-              ) : null,
-            )
-          : null}
+        />
       </nav>
       <section className="grid min-w-0 gap-4 border-t border-border pt-4" aria-labelledby="sidebar-filter-title">
         <div className="flex items-center justify-between gap-2">

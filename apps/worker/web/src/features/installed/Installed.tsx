@@ -1,30 +1,12 @@
 import type { InstallAmbiguousRepair, InstallScan } from "@workshop/contracts";
 import { clsx } from "clsx";
-import { BookOpen, Check, RefreshCcw, TriangleAlert } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { formatUserError } from "../../api";
+import { BookOpen, RefreshCcw } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "../../components/ui/button";
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../../components/ui/dialog";
-import { AmbiguousRepairDialog, AmbiguousRepairSection, RepairReceiptBanner } from "./AmbiguousRepairSection";
-import { BatchResults } from "./BatchResults";
+import { AmbiguousRepairDialog, AmbiguousRepairSection, ScanWriteReceipt } from "./AmbiguousRepairSection";
+import { BatchTaskDialog, useBatchTask } from "./BatchResults";
 import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
-import {
-  BATCH_ITEM_ROW_CLASS,
-  BATCH_LIST_CLASS,
-  BATCH_PROGRESS_BLOCK_CLASS,
-  INSTALL_ACTIONS_CLASS,
-  INSTALL_BODY_CLASS,
-  INSTALL_HEADER_CLASS,
-  INSTALL_WARNING_CLASS,
-} from "./InstallDialogSteps";
+import { BATCH_ITEM_ROW_CLASS, BATCH_LIST_CLASS, INSTALL_WARNING_CLASS } from "./InstallDialogSteps";
 import { InstalledListControls } from "./InstalledListControls";
 import { InstalledRow } from "./InstalledRow";
 import { InstalledTokenOverview } from "./InstalledTokenOverview";
@@ -40,50 +22,6 @@ import {
 import { LegacyMigrationBanner, LegacyMigrationDialog } from "./LegacyMigrationPrompt";
 import type { AmbiguousRepairReceipt, LegacyConversionReceipt } from "./useHostConnection";
 import { hasPublishedUpdate } from "./version-match";
-
-function ConversionReceipt({
-  receipt,
-  scope,
-}: {
-  receipt: LegacyConversionReceipt | null;
-  scope: InstallScan["scope"];
-}) {
-  if (
-    !receipt ||
-    receipt.scope.character !== scope.character ||
-    receipt.scope.worldbooks.length !== scope.worldbooks.length ||
-    !receipt.scope.worldbooks.every((name) => scope.worldbooks.includes(name))
-  )
-    return null;
-  const { converted, skipped } = receipt;
-  const Icon = skipped > 0 ? TriangleAlert : Check;
-  const summary =
-    skipped > 0
-      ? `已转换 ${converted} 项，跳过 ${skipped} 项`
-      : converted > 0
-        ? `已转换 ${converted} 项`
-        : "未找到需要转换的旧格式";
-  return (
-    <div
-      className={
-        skipped > 0
-          ? "mt-3 flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/8 px-3 py-2.5 text-ink"
-          : "mt-3 flex items-start gap-2 rounded-lg border border-border-strong bg-surface-raised px-3 py-2.5 text-ink"
-      }
-    >
-      <Icon
-        aria-hidden="true"
-        className={
-          skipped > 0 ? "mt-0.5 size-[18px] shrink-0 text-warning" : "mt-0.5 size-[18px] shrink-0 text-[#abd5ad]"
-        }
-      />
-      <div>
-        <strong className="block text-sm font-semibold">{summary}</strong>
-        {skipped > 0 ? <span className="block text-muted">跳过的内容没有改动。请检查下方扫描结果。</span> : null}
-      </div>
-    </div>
-  );
-}
 
 const SCAN_SCOPE_STORAGE_KEY = "cw_scan_worldbooks_v1";
 
@@ -286,127 +224,6 @@ function ScanScopePicker({
   );
 }
 
-function BatchUpdateDialog({
-  updateItems,
-  batchRunning,
-  batchProgress,
-  batchSummary,
-  batchError,
-  onInspect,
-  onStart,
-  onStop,
-  onClose,
-}: {
-  updateItems: InstalledItem[];
-  batchRunning: boolean;
-  batchProgress: BatchOperationProgress | null;
-  batchSummary: BatchOperationSummary | null;
-  batchError: string | null;
-  onInspect: () => void;
-  onStart: () => void;
-  onStop: () => void;
-  onClose: () => void;
-}) {
-  const pct =
-    batchProgress && batchProgress.total > 0 ? Math.round((batchProgress.current / batchProgress.total) * 100) : 0;
-
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <DialogContent
-        mobileSheet
-        layout="stack"
-        heightLimit="workflow"
-        compactGutter
-        maxWidth="max-w-[720px]"
-        onEscapeKeyDown={(event) => {
-          if (batchRunning) event.preventDefault();
-        }}
-        onPointerDownOutside={(event) => {
-          if (batchRunning) event.preventDefault();
-        }}
-      >
-        <DialogHeader className={INSTALL_HEADER_CLASS}>
-          <DialogTitle>一键更新全部</DialogTitle>
-          <DialogDescription>
-            {batchRunning
-              ? "正在依次下载最新版本并装入 SillyTavern，请勿关闭酒馆或切换角色卡。"
-              : batchSummary?.uncertain
-                ? "批量更新已暂停，不会自动继续。请在原角色卡中勾选涉及的世界书并重新扫描。"
-                : batchSummary
-                  ? "批量更新已结束，以下为执行结果汇总。"
-                  : `将依次检查 ${updateItems.length} 个模组。已在本地修改、无法核对原始内容或需要选择世界书、角色卡的模组会跳过，请单独更新。`}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogBody className={INSTALL_BODY_CLASS} role="region" aria-label="操作详情">
-          {!batchRunning && !batchSummary ? (
-            <ul className={BATCH_LIST_CLASS}>
-              {updateItems.map((item) => (
-                <li key={item.instance.instanceId} className={BATCH_ITEM_ROW_CLASS}>
-                  <span className="font-medium text-ink [overflow-wrap:anywhere]">
-                    {item.project?.title ?? "未知工坊项目"}
-                  </span>
-                  <span className="text-xs text-dim">
-                    {item.instance.location.worldbook ?? item.instance.location.character ?? "当前位置"}
-                    {item.project?.versionLabel ? ` → v${item.project.versionLabel}` : ""}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {batchRunning && batchProgress ? (
-            <div className={BATCH_PROGRESS_BLOCK_CLASS} role="status" aria-live="polite">
-              <p className="m-0 text-compact font-medium text-ink">
-                正在更新 {batchProgress.current}/{batchProgress.total}：{batchProgress.currentTitle}
-              </p>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-white/8" aria-hidden="true">
-                <div
-                  className="h-full rounded-full bg-accent transition-[width] duration-200 motion-reduce:transition-none"
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
-            </div>
-          ) : null}
-          <BatchResults summary={batchSummary} progress={batchProgress} error={batchError} />
-        </DialogBody>
-        <DialogFooter className={INSTALL_ACTIONS_CLASS}>
-          {batchRunning ? (
-            <Button type="button" variant="secondary" onClick={onStop}>
-              停止剩余任务
-            </Button>
-          ) : batchSummary?.uncertain ? (
-            <>
-              <Button variant="ghost" type="button" onClick={onClose}>
-                关闭
-              </Button>
-              <Button type="button" onClick={onInspect}>
-                前往扫描范围
-              </Button>
-            </>
-          ) : batchSummary ? (
-            <Button type="button" onClick={onClose}>
-              关闭
-            </Button>
-          ) : (
-            <>
-              <Button type="button" variant="ghost" onClick={onClose}>
-                取消
-              </Button>
-              <Button type="button" disabled={updateItems.length === 0} onClick={onStart}>
-                开始更新（{updateItems.length}）
-              </Button>
-            </>
-          )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 function InstalledEmptyPrompt({ hasWorldbooks }: { hasWorldbooks: boolean }) {
   return (
     <div className="flex flex-col items-center gap-1.5 rounded-[10px] border border-dashed border-border px-4 py-9 text-center text-muted">
@@ -468,9 +285,9 @@ function InstalledScopeSummary({
         {converting ? "转换中…" : "一键转换旧格式"}
       </Button>
       <div role="status">
-        <ConversionReceipt receipt={conversionReceipt} scope={scan.scope} />
+        <ScanWriteReceipt receipt={conversionReceipt} scope={scan.scope} />
       </div>
-      <RepairReceiptBanner receipt={repairReceipt} scope={scan.scope} />
+      <ScanWriteReceipt receipt={repairReceipt} scope={scan.scope} />
       {scan.failures.length ? (
         <>
           <h3 className={warnHeading}>读取异常项</h3>
@@ -565,23 +382,12 @@ export function Installed({
   const [filter, setFilter] = useState<InstalledFilterKey>("all");
   const [sort, setSort] = useState<InstalledSortKey>("default");
   const [customSelection, setCustomSelection] = useState<string[] | null>(() => readStoredScanScope());
-  const [batchOpen, setBatchOpen] = useState(false);
-  const [batchRunning, setBatchRunning] = useState(false);
-  const [batchProgress, setBatchProgress] = useState<BatchOperationProgress | null>(null);
-  const [batchSummary, setBatchSummary] = useState<BatchOperationSummary | null>(null);
-  const [batchError, setBatchError] = useState<string | null>(null);
+  const batch = useBatchTask();
   const [legacyDialogBooks, setLegacyDialogBooks] = useState<string[] | null>(null);
   const [repairDialogItems, setRepairDialogItems] = useState<InstallAmbiguousRepair[] | null>(null);
   const [legacyBannerDismissed, setLegacyBannerDismissed] = useState(false);
-  const batchAbortRef = useRef<AbortController | null>(null);
   const availableBooks = useMemo(() => [...new Set(worldbooks?.available ?? [])].sort(), [worldbooks]);
   const characterBooks = useMemo(() => characterBoundWorldbooks(worldbooks), [worldbooks]);
-
-  useEffect(() => {
-    return () => {
-      batchAbortRef.current?.abort();
-    };
-  }, []);
 
   const selectedWorldbooks = useMemo(() => {
     const availableSet = new Set(availableBooks);
@@ -651,43 +457,11 @@ export function Installed({
     void onRepairAmbiguous(scopeBooks, selectedIds);
   }
 
-  function openBatchUpdateDialog(): void {
-    setBatchProgress(null);
-    setBatchSummary(null);
-    setBatchError(null);
-    setBatchOpen(true);
-  }
-
-  function closeBatchUpdateDialog(): void {
-    if (batchRunning) return;
-    setBatchOpen(false);
-  }
-
-  async function startBatchUpdate(): Promise<void> {
-    if (!onBatchUpdate || batchRunning || updateItems.length === 0) return;
-    const controller = new AbortController();
-    batchAbortRef.current = controller;
-    setBatchRunning(true);
-    setBatchError(null);
-    setBatchSummary(null);
-    setBatchProgress({
-      current: 0,
-      total: updateItems.length,
-      currentTitle: updateItems[0]?.project?.title ?? "",
-      outcomes: [],
-    });
-    try {
-      const summary = await onBatchUpdate(updateItems, {
-        signal: controller.signal,
-        onProgress: (progress) => setBatchProgress(progress),
-      });
-      setBatchSummary(summary);
-    } catch (reason) {
-      setBatchError(formatUserError(reason));
-    } finally {
-      batchAbortRef.current = null;
-      setBatchRunning(false);
-    }
+  function startBatchUpdate(): void {
+    if (!onBatchUpdate) return;
+    void batch.start(updateItems.length, updateItems[0]?.project?.title ?? "", (options) =>
+      onBatchUpdate(updateItems, options),
+    );
   }
 
   return (
@@ -706,8 +480,8 @@ export function Installed({
             <Button
               type="button"
               size="sm"
-              disabled={scanning || mutating || converting || batchRunning}
-              onClick={openBatchUpdateDialog}
+              disabled={scanning || mutating || converting || batch.running}
+              onClick={batch.show}
             >
               一键更新全部（{updateItems.length}）
             </Button>
@@ -716,7 +490,7 @@ export function Installed({
             type="button"
             size="sm"
             onClick={() => onScan(selectedWorldbooks)}
-            disabled={scanning || mutating || batchRunning || (loading && !scan) || !worldbooks}
+            disabled={scanning || mutating || batch.running || (loading && !scan) || !worldbooks}
           >
             <RefreshCcw
               aria-hidden="true"
@@ -736,7 +510,7 @@ export function Installed({
           count={legacyBookItems.length}
           worldbooks={legacyWorldbooks}
           converting={converting}
-          disabled={Boolean(installBlock) || scanning || mutating || converting || batchRunning}
+          disabled={Boolean(installBlock) || scanning || mutating || converting || batch.running}
           onOpen={() => openLegacyMigrationDialog(legacyWorldbooks)}
           onDismiss={() => setLegacyBannerDismissed(true)}
         />
@@ -834,21 +608,32 @@ export function Installed({
           onConfirm={confirmAmbiguousRepair}
         />
       ) : null}
-      {batchOpen ? (
-        <BatchUpdateDialog
-          updateItems={updateItems}
-          batchRunning={batchRunning}
-          batchProgress={batchProgress}
-          batchSummary={batchSummary}
-          batchError={batchError}
-          onStart={() => void startBatchUpdate()}
-          onStop={() => batchAbortRef.current?.abort()}
-          onInspect={() => {
-            closeBatchUpdateDialog();
-            onInspect();
-          }}
-          onClose={closeBatchUpdateDialog}
-        />
+      {batch.open ? (
+        <BatchTaskDialog
+          task={batch}
+          action="更新"
+          title="一键更新全部"
+          runningDescription="正在依次下载最新版本并装入 SillyTavern，请勿关闭酒馆或切换角色卡。"
+          prepareDescription={`将依次检查 ${updateItems.length} 个模组。已在本地修改、无法核对原始内容或需要选择世界书、角色卡的模组会跳过，请单独更新。`}
+          canStart={updateItems.length > 0}
+          total={updateItems.length}
+          onStart={startBatchUpdate}
+          onInspect={onInspect}
+        >
+          <ul className={BATCH_LIST_CLASS}>
+            {updateItems.map((item) => (
+              <li key={item.instance.instanceId} className={BATCH_ITEM_ROW_CLASS}>
+                <span className="font-medium text-ink [overflow-wrap:anywhere]">
+                  {item.project?.title ?? "未知工坊项目"}
+                </span>
+                <span className="text-xs text-dim">
+                  {item.instance.location.worldbook ?? item.instance.location.character ?? "当前位置"}
+                  {item.project?.versionLabel ? ` → v${item.project.versionLabel}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </BatchTaskDialog>
       ) : null}
     </section>
   );

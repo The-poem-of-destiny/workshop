@@ -119,46 +119,18 @@ export function ReviewWorkbench({
     refresh,
     loadingQueue,
     counts,
-    query,
-    setQuery,
     visibleItems,
-    items,
     selectedId,
-    queueError,
-    select,
     moveSelection,
-    prefetch,
-    nextCursor,
-    loadingMore,
-    loadMore,
     clearSelection,
-    loadingDetail,
-    detailError,
     detail,
     snooze,
     busy,
-    diff,
     position,
     decision,
-    setDecision,
-    setReason,
-    reason,
   } = queue;
-  const {
-    checking,
-    decisionConflict,
-    recheck,
-    routeGate,
-    report,
-    openDecision,
-    manualApproval,
-    confirmDisabled,
-    submitDecision,
-    checkFailed,
-    blockingFindings,
-    trimmedReason,
-  } = decisionState;
-  const { exporting, exportMarkdown, downloadKind, download } = evidence;
+  const { checking, decisionConflict, recheck, openDecision, manualApproval, trimmedReason } = decisionState;
+  const { exporting, exportMarkdown } = evidence;
   const hasUnsavedReason = decision !== null && detail !== null && trimmedReason.length > 0;
   useEffect(() => {
     onDirtyChange(hasUnsavedReason);
@@ -229,24 +201,7 @@ export function ReviewWorkbench({
       </section>
 
       <div className="mt-4 grid grid-cols-[minmax(320px,360px)_minmax(0,1fr)] items-start gap-6 max-[1099px]:mt-3.5 max-[1099px]:block">
-        <ReviewQueue
-          selectedId={selectedId}
-          items={items}
-          counts={counts}
-          query={query}
-          setQuery={setQuery}
-          loadingQueue={loadingQueue}
-          queueError={queueError}
-          decisionWarning={selectedId === null ? conflictNotice : null}
-          refresh={refresh}
-          visibleItems={visibleItems}
-          select={select}
-          moveSelection={moveSelection}
-          prefetch={prefetch}
-          nextCursor={nextCursor}
-          loadingMore={loadingMore}
-          loadMore={loadMore}
-        />
+        <ReviewQueue queue={queue} decisionWarning={selectedId === null ? conflictNotice : null} />
         <ReviewTaskDialog
           selectedId={selectedId}
           detail={detail}
@@ -292,40 +247,16 @@ export function ReviewWorkbench({
         >
           {selectedId !== null ? conflictNotice : null}
           <ReviewEvidence
-            selectedId={selectedId}
-            loadingDetail={loadingDetail}
-            detailError={detailError}
-            select={select}
-            detail={detail}
-            checking={checking}
-            busy={busy || loadingQueue}
-            routeGate={routeGate}
-            report={report}
-            diff={diff}
-            downloadKind={downloadKind}
-            download={download}
-            openDecision={openDecision}
+            queue={queue}
+            decision={decisionState}
+            evidence={evidence}
             onError={onError}
             onNotice={onNotice}
           />
         </ReviewTaskDialog>
       </div>
 
-      <ReviewDecisionDialog
-        detail={detail}
-        decision={decision}
-        manualApproval={manualApproval}
-        busy={busy}
-        confirmDisabled={confirmDisabled}
-        submitDecision={submitDecision}
-        setDecision={setDecision}
-        setReason={setReason}
-        routeGate={routeGate}
-        checkFailed={checkFailed}
-        blockingFindings={blockingFindings}
-        reason={reason}
-        trimmedReason={trimmedReason}
-      />
+      <ReviewDecisionDialog queue={queue} state={decisionState} />
     </div>
   );
 }

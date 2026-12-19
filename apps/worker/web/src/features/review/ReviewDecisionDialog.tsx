@@ -5,34 +5,15 @@ import type { useReviewDecision } from "./useReviewDecision";
 import type { useReviewQueue } from "./useReviewQueue";
 
 export function ReviewDecisionDialog({
-  detail,
-  decision,
-  manualApproval,
-  busy,
-  confirmDisabled,
-  submitDecision,
-  setDecision,
-  setReason,
-  routeGate,
-  checkFailed,
-  blockingFindings,
-  reason,
-  trimmedReason,
+  queue,
+  state,
 }: {
-  detail: ReturnType<typeof useReviewQueue>["detail"];
-  decision: ReturnType<typeof useReviewQueue>["decision"];
-  manualApproval: ReturnType<typeof useReviewDecision>["manualApproval"];
-  busy: ReturnType<typeof useReviewQueue>["busy"];
-  confirmDisabled: ReturnType<typeof useReviewDecision>["confirmDisabled"];
-  submitDecision: ReturnType<typeof useReviewDecision>["submitDecision"];
-  setDecision: ReturnType<typeof useReviewQueue>["setDecision"];
-  setReason: ReturnType<typeof useReviewQueue>["setReason"];
-  routeGate: ReturnType<typeof useReviewDecision>["routeGate"];
-  checkFailed: ReturnType<typeof useReviewDecision>["checkFailed"];
-  blockingFindings: ReturnType<typeof useReviewDecision>["blockingFindings"];
-  reason: ReturnType<typeof useReviewQueue>["reason"];
-  trimmedReason: ReturnType<typeof useReviewDecision>["trimmedReason"];
+  queue: ReturnType<typeof useReviewQueue>;
+  state: ReturnType<typeof useReviewDecision>;
 }) {
+  const { detail, decision, busy, setDecision, setReason, reason } = queue;
+  const { manualApproval, confirmDisabled, submitDecision, routeGate, checkFailed, blockingFindings, trimmedReason } =
+    state;
   const clientGate = detail?.submission.clientGate ?? null;
   return (
     <ConfirmDialog

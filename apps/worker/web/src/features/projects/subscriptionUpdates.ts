@@ -2,6 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ProjectSummary } from "../../api";
 import { getSessionGeneration } from "../../lib/api-client";
 
+type PendingWrite = "stay-visible" | "remove-row";
+const EMPTY_WRITES: ReadonlyMap<string, PendingWrite> = new Map();
+
+export type SubscriptionMutations = {
+  pendingWrites: ReadonlyMap<string, PendingWrite>;
+  writeSubscription: (
+    project: ProjectSummary,
+    subscribed: boolean,
+    options?: { hideSubscriptionRow?: boolean },
+  ) => Promise<boolean>;
+};
+
 const SUBSCRIPTION_SEEN_STORAGE_PREFIX = "workshop:subscriptions:seen:v1:";
 
 export type SubscriptionTrackable = Pick<ProjectSummary, "id" | "publishedVersionId" | "updatedAt">;
@@ -96,11 +108,15 @@ export function useSubscribedProjects(
     () => ({
       userId,
       session,
+      writes: new Map<string, PendingWrite>(),
       pending: null as null | { edits: Map<string, ProjectSummary | null>; result: Promise<ProjectSummary[]> },
     }),
     [userId, session],
   );
   const [read, setRead] = useState<{ scope: typeof scope; status: "ready" | "failed" } | null>(null);
+  const [writes, setWrites] = useState<{ scope: typeof scope; intents: ReadonlyMap<string, PendingWrite> } | null>(
+    null,
+  );
   const readStatus = read?.scope === scope ? read.status : "loading";
 
   const syncSubscriptionItems = useCallback(
@@ -164,6 +180,8 @@ export function useSubscribedProjects(
     };
   }, [scope, userId, loadSubscriptions]);
 
+  const latestView = useRef(view);
+  latestView.current = view;
   const previousView = useRef(view);
   useEffect(() => {
     if (previousView.current !== view) {
@@ -238,19 +256,46 @@ export function useSubscribedProjects(
           return next;
         });
       }
-      if (view === "subs") setSubscriptionOverrides((previous) => ({ ...previous, [projectId]: subscribed }));
+      if (latestView.current === "subs")
+        setSubscriptionOverrides((previous) => ({ ...previous, [projectId]: subscribed }));
     },
-    [markSubscriptionSeen, refresh, scope, session, userId, view],
+    [markSubscriptionSeen, refresh, scope, session, userId],
+  );
+
+  const writeSubscription = useCallback<SubscriptionMutations["writeSubscription"]>(
+    async (project, subscribed, { hideSubscriptionRow = false } = {}) => {
+      const id = project.id;
+      const current = () => session === getSessionGeneration();
+      if (!userId || !current() || scope.writes.has(id)) return false;
+      // Only the list's own gesture removes its row before confirmation. A detail sheet
+      // may still need its list opener for keyboard focus when it closes mid-request.
+      scope.writes.set(id, !subscribed && hideSubscriptionRow ? "remove-row" : "stay-visible");
+      setWrites({ scope, intents: new Map(scope.writes) });
+      try {
+        await api.setSubscription(id, subscribed);
+        if (!current()) return false;
+        onSubscriptionChange(id, subscribed, project);
+        return true;
+      } catch (reason) {
+        if (current()) throw reason;
+        return false;
+      } finally {
+        scope.writes.delete(id);
+        if (current()) setWrites({ scope, intents: new Map(scope.writes) });
+      }
+    },
+    [onSubscriptionChange, scope, session, userId],
   );
 
   return {
     subscriptionOverrides,
+    pendingWrites: writes?.scope === scope ? writes.intents : EMPTY_WRITES,
+    writeSubscription,
     subscribedIds,
     updatedSubscriptionIds,
     loadSubscriptions,
     readStatus: readStatus as typeof readStatus,
     markSubscriptionSeen,
     markAllSubscriptionsSeen,
-    onSubscriptionChange,
   };
 }

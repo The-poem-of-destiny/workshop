@@ -62,17 +62,23 @@
   .compact-card-stats {
     @apply flex min-w-0 items-center border-t border-white/[0.055] pt-1.5;
   }
+  .compact-status-update,
+  .compact-status-changed,
+  .compact-status-installed,
+  .compact-status-subscribed {
+    @apply inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[11px] font-medium leading-none;
+  }
   .compact-status-update {
-    @apply inline-flex items-center gap-1 rounded-full border border-[#f2b558]/50 bg-[#30200e]/90 px-1.5 py-0.5 text-[11px] font-medium leading-none text-[#f7cf86];
+    @apply gap-1 border-[#f2b558]/50 bg-[#30200e]/90 text-[#f7cf86];
   }
   .compact-status-changed {
-    @apply inline-flex items-center gap-0.5 rounded-full border border-[#b0d8f2]/45 bg-[#182634]/90 px-1.5 py-0.5 text-[11px] font-medium leading-none text-[#b0d8f2];
+    @apply border-[#b0d8f2]/45 bg-[#182634]/90 text-[#b0d8f2];
   }
   .compact-status-installed {
-    @apply inline-flex items-center gap-0.5 rounded-full border border-[#84d9b3]/45 bg-[#122b22]/90 px-1.5 py-0.5 text-[11px] font-medium leading-none text-[#9be8c4];
+    @apply border-[#84d9b3]/45 bg-[#122b22]/90 text-[#9be8c4];
   }
   .compact-status-subscribed {
-    @apply inline-flex items-center gap-0.5 rounded-full border border-[#cfa96e]/40 bg-[#cfa96e]/15 px-1.5 py-0.5 text-[11px] font-medium leading-none text-[var(--accent-strong)];
+    @apply border-[#cfa96e]/40 bg-[#cfa96e]/15 text-[var(--accent-strong)];
   }
   .compact-update-dot {
     @apply size-1.5 rounded-full bg-[#f5b951];

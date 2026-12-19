@@ -21,12 +21,13 @@ Backend layering is strictly one-way (`gateway/http` → `data-client` → `data
 
 - Public `GET` query/path handling spans [`src/cache/public-cache.ts`](src/cache/public-cache.ts) (`canonicalPublicRequest`), [`src/app.ts`](src/app.ts) (400 fallback routes), and [`src/data/public-projections.ts`](src/data/public-projections.ts); non-public read-only `GET` routes bypass `WriteBarrier` only when listed in [`src/http/helpers.ts`](src/http/helpers.ts).
 - [`src/data/storage-guard.ts`](src/data/storage-guard.ts) classifies only single-statement `SELECT` queries as read-only; CTEs (`WITH ... SELECT`) acquire a write ticket and fail `503` while the maintenance barrier is closed.
-- Unit tests (`vitest.config.ts`) bind `test/fixtures/web` rather than `web/dist/`, and [`src/data/cached-reads.ts`](src/data/cached-reads.ts) skips `caches.default` when `VERSION_METADATA.id` is empty; static boundary checks do not verify runtime barrier drain, cache keys, or CSP header rewrites against built assets.
+- Worker tests (`vitest.config.ts`) bind `test/fixtures/web` rather than `web/dist/`, and [`src/data/cached-reads.ts`](src/data/cached-reads.ts) skips `caches.default` when `VERSION_METADATA.id` is empty; static boundary checks do not verify runtime barrier drain, cache keys, or CSP header rewrites against built assets.
 
 ## Web navigation
 
 - Bootstrap, application shell and backend client: [`web/src/main.tsx`](web/src/main.tsx), [`web/src/App.tsx`](web/src/App.tsx), [`web/src/shell/`](web/src/shell/), [`web/src/api.ts`](web/src/api.ts), [`web/src/lib/api-client.ts`](web/src/lib/api-client.ts).
 - Catalogue filtering and browsing: [`web/src/features/catalogue/`](web/src/features/catalogue/); project cards, detail, discovery, collections and authoring: [`web/src/features/projects/`](web/src/features/projects/).
+- Pure Web decisions: [catalogue filters](web/src/features/catalogue/taxonomyFilters.ts), [collection editing](web/src/features/projects/collectionEditor.ts) and [project refresh](web/src/features/projects/projectRefresh.ts).
 - Policy gate, FAQ and Discord link prompts: [`web/src/features/policy/`](web/src/features/policy/).
 - Submission review workbench: [`web/src/features/review/`](web/src/features/review/); site, member, project, recommendation and audit administration: [`web/src/features/admin/`](web/src/features/admin/).
 - Host connection and installation UI: [`web/src/features/installed/`](web/src/features/installed/). Its [message bridge](web/src/lib/install-bridge.ts) requests operations from the [Tavern host runtime](../tavern-client/src/index.ts); host mutations do not run in the site itself.
@@ -36,4 +37,12 @@ Backend layering is strictly one-way (`gateway/http` → `data-client` → `data
 
 [`web/vite.config.ts`](web/vite.config.ts) builds `web/src/` and [`web/public/`](web/public/) into generated `web/dist/`, which [`wrangler.jsonc`](wrangler.jsonc) binds as Static Assets. `.wrangler/` is local tooling state, not application source.
 
-Application scripts are in [`package.json`](package.json). Existing tests are under [`test/`](test/), with runtime setup in [`vitest.config.ts`](vitest.config.ts). Deployment and backup procedures live in the [root overview](../../README.md#部署) and [deployment safety document](../../docs/operations/deployment-safety.md).
+Application scripts are in [`package.json`](package.json). Deployment and backup procedures live in the [root overview](../../README.md#部署) and [deployment safety document](../../docs/operations/deployment-safety.md).
+
+## Verification
+
+Run these commands from the repository root.
+
+- `pnpm test:fast` aliases `pnpm test:web`. [Node Vitest](vitest.web.config.ts) runs only `apps/worker/test/web-*.spec.ts`. Use it for deterministic transitions without React rendering, a browser or Worker bindings. See [state examples](test/web-state.spec.ts).
+- `pnpm worker:test` runs that suite followed by [Cloudflare Vitest](vitest.config.ts) for `apps/worker/test/**/*.test.ts`, including existing `web-*.test.ts` files. CI runs both through `pnpm check`. To isolate a Worker file, use `pnpm --filter @workshop/worker exec vitest run --config vitest.config.ts test/web-batch-update.test.ts`.
+- For UI and HTTP integration, run `pnpm build` then `pnpm e2e:local`. The [authoring journey](../../tools/e2e/browser-authoring.mjs) checks that retrying a failed list refresh after a successful collection write never repeats the write.
