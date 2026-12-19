@@ -1,6 +1,15 @@
 import { projectRegex, projectWorldbook } from "./host-projection.js";
 import { capture, discover } from "./install-discovery.js";
-import { type Group, type InstallHost, type RecordSet, type RepairTarget, type Row, stable } from "./install-model.js";
+import {
+  type Group,
+  type InstallHost,
+  type RecordSet,
+  type RepairTarget,
+  type Row,
+  type Snapshot,
+  stable,
+  UNSAFE_RAW_REGEX_REWRITE,
+} from "./install-model.js";
 import { writeExternalPackSlot } from "./pack-host.js";
 import { entryIdentity, indexProject, isIndex, updateIndex } from "./workshop-yaml.js";
 
@@ -30,6 +39,42 @@ function checkRepairScope(host: InstallHost, confirmed: string[], expectedCharac
   if (host.character() !== expectedCharacter) {
     throw new Error("当前角色卡已改变，请重新扫描并确认");
   }
+}
+
+function isReadableBook(snapshot: Snapshot, bookName: string): boolean {
+  return snapshot.books.has(bookName) && !snapshot.failures.some((f) => f.location === bookName);
+}
+
+function isExecutableTarget(snapshot: Snapshot, groups: Map<string, Group>, target: RepairTarget): boolean {
+  if (target.kind === "rebuild-index" || target.kind === "remove-book-entry") {
+    return isReadableBook(snapshot, target.worldbook);
+  }
+  if (target.kind === "remove-regex") {
+    return (
+      Boolean(snapshot.character) &&
+      target.character === snapshot.character &&
+      !snapshot.failures.some((f) => f.location.startsWith("角色:"))
+    );
+  }
+  const record = snapshot.records[target.instanceId];
+  const group = groups.get(target.instanceId);
+  if (!record?.pending) return false;
+  const recordChar = group?.instance.location.character ?? record.instance.location.character;
+  if (recordChar && recordChar !== snapshot.character) return false;
+  const needsChar = Boolean(
+    recordChar || record.baseline.regex.length || record.baseline.start || group?.regex.length || group?.start,
+  );
+  if (needsChar && (!snapshot.character || snapshot.failures.some((f) => f.location.startsWith("角色:")))) {
+    return false;
+  }
+  const requiredBooks = new Set<string>();
+  const recordBook = group?.instance.location.worldbook ?? record.instance.location.worldbook;
+  if (recordBook) requiredBooks.add(recordBook);
+  for (const book of group?.seenBooks ?? []) requiredBooks.add(book);
+  for (const book of requiredBooks) {
+    if (!isReadableBook(snapshot, book)) return false;
+  }
+  return true;
 }
 
 function rebuildBookIndex(rows: Row[]): Row[] {
@@ -92,6 +137,7 @@ async function applyRegexRemoval(
   await host.updateRegex((current) => {
     checkRepairScope(host, confirmed, expectedCharacter);
     if (stable(current) !== stable(expectedRegex)) throw new Error("当前角色卡正则已改变，请重新扫描");
+    if (!host.regexCanRoundTrip?.(expectedCharacter, current)) throw new Error(UNSAFE_RAW_REGEX_REWRITE);
     return desired;
   });
   if (stable(host.regex().map(projectRegex)) !== stable(desired.map(projectRegex))) {
@@ -124,23 +170,27 @@ async function removePendingStartPack(
 
 function collectPendingCleanup(
   group: Group | undefined,
-  record: RecordSet | undefined,
   bookRemovals: Map<string, Set<string>>,
   regexRemovals: Row[],
   startPackProjectIds: Set<string>,
 ) {
-  if (group?.book.length && group.instance.location.worldbook) {
-    const bookSet = bookRemovals.get(group.instance.location.worldbook) ?? new Set<string>();
-    for (const row of group.book) bookSet.add(stable(row));
-    bookRemovals.set(group.instance.location.worldbook, bookSet);
+  if (group?.book.length) {
+    const books = group.seenBooks?.size
+      ? [...group.seenBooks]
+      : group.instance.location.worldbook
+        ? [group.instance.location.worldbook]
+        : [];
+    for (const bookName of books) {
+      const bookSet = bookRemovals.get(bookName) ?? new Set<string>();
+      for (const row of group.book) bookSet.add(stable(row));
+      bookRemovals.set(bookName, bookSet);
+    }
   }
   if (group?.regex.length) {
     regexRemovals.push(...group.regex);
   }
   if (group?.start) {
     startPackProjectIds.add(group.instance.projectId);
-  } else if (record?.baseline.start && record.instance.projectId) {
-    startPackProjectIds.add(record.instance.projectId);
   }
 }
 
@@ -164,7 +214,7 @@ export async function executeAmbiguousRepairs(
   let skipped = 0;
   for (const id of requestedIds) {
     const target = found.repairTargets.get(id);
-    if (!target) {
+    if (!target || !isExecutableTarget(snapshot, found.groups, target)) {
       skipped += 1;
       continue;
     }
@@ -189,24 +239,23 @@ export async function executeAmbiguousRepairs(
       regexRemovals.push(target.row);
     } else if (target.kind === "clear-pending") {
       pendingIdsToDelete.add(target.instanceId);
-      collectPendingCleanup(
-        found.groups.get(target.instanceId),
-        snapshot.records[target.instanceId],
-        bookRemovals,
-        regexRemovals,
-        startPackProjectIds,
-      );
+      collectPendingCleanup(found.groups.get(target.instanceId), bookRemovals, regexRemovals, startPackProjectIds);
+    }
+  }
+
+  // Fail closed before any host writes if character regex removal would rewrite rows unsafely.
+  if (regexRemovals.length > 0) {
+    const removeSigs = new Set(regexRemovals.map(stable));
+    const willModifyRegex = snapshot.regex.some((row) => removeSigs.has(stable(row)));
+    if (willModifyRegex && !host.regexCanRoundTrip?.(snapshot.character, snapshot.regex)) {
+      throw new Error(UNSAFE_RAW_REGEX_REWRITE);
     }
   }
 
   try {
     const touchedBooks = new Set<string>([...rebuildBooks, ...bookRemovals.keys()]);
     for (const bookName of touchedBooks) {
-      const currentRows = snapshot.books.get(bookName);
-      if (!currentRows) {
-        skipped += 1;
-        continue;
-      }
+      const currentRows = snapshot.books.get(bookName)!;
       const removeSigs = bookRemovals.get(bookName);
       let nextRows = removeSigs ? currentRows.filter((row) => !removeSigs.has(stable(row))) : [...currentRows];
       if (rebuildBooks.has(bookName)) {
@@ -230,7 +279,7 @@ export async function executeAmbiguousRepairs(
     }
 
     if (pendingIdsToDelete.size > 0) {
-      await host.saveRecords((latest) => {
+      await host.saveRecords((latest: Record<string, RecordSet>) => {
         const next = { ...latest };
         for (const instanceId of pendingIdsToDelete) {
           if (next[instanceId]?.pending) delete next[instanceId];

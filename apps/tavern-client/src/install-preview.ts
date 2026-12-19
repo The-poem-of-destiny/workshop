@@ -482,7 +482,7 @@ export async function preparePlan(
   validateTarget(intent, snapshot, found, old, target);
   let { book, regex, start } = incoming(host, intent, old, instanceId, compatibilityMode);
   const requiresRawRegexCheck =
-    found.unversionedRegexProjects.size > 0 &&
+    (found.unversionedRegexProjects.size > 0 || found.ambiguousCharacter) &&
     intent.action !== "migrate" &&
     Boolean(old?.regex.length || regex.length);
   if (requiresRawRegexCheck && !host.regexCanRoundTrip?.(snapshot.character, snapshot.regex))

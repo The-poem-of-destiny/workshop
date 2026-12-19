@@ -416,31 +416,63 @@ function pendingRepairSummary(group: Group): string {
     : "清理未完成的安装记录（不含残留条目），清理后可恢复正常安装";
 }
 
-function reportPendingGroup(id: string, group: Group, character: string | null, suspect: Suspect) {
+function canRepairPendingInSnapshot(snapshot: Snapshot, group: Group, record: RecordSet | undefined): boolean {
+  const recordChar = group.instance.location.character;
+  const recordBook = group.instance.location.worldbook;
+  if (recordChar && recordChar !== snapshot.character) return false;
+  const needsChar = Boolean(
+    recordChar || record?.baseline.regex.length || record?.baseline.start || group.regex.length || group.start,
+  );
+  if (needsChar && (!snapshot.character || snapshot.failures.some((f) => f.location.startsWith("角色:")))) {
+    return false;
+  }
+  const requiredBooks = new Set<string>();
+  if (recordBook) requiredBooks.add(recordBook);
+  for (const book of group.seenBooks ?? []) requiredBooks.add(book);
+  for (const book of requiredBooks) {
+    if (!snapshot.books.has(book) || snapshot.failures.some((f) => f.location === book)) return false;
+  }
+  return true;
+}
+
+function reportPendingGroup(id: string, group: Group, snapshot: Snapshot, suspect: Suspect) {
+  const { character, records } = snapshot;
+  const recordChar = group.instance.location.character;
+  const canRepair = canRepairPendingInSnapshot(snapshot, group, records[id]);
   const repairId = `clear-pending:${id}`;
-  const pendingRepair = {
-    descriptor: {
-      id: repairId,
-      kind: "clear-pending" as const,
-      label: "预览并清理残留",
-      summary: pendingRepairSummary(group),
-      ...(group.instance.location.worldbook ? { worldbook: group.instance.location.worldbook } : {}),
-      ...(group.instance.location.character ? { character: group.instance.location.character } : {}),
-      instanceId: id,
-    },
-    target: { kind: "clear-pending" as const, instanceId: id },
-  };
-  const pendingGuidance = "上次安装/更新未能完整结束。预览确认后可一键清理该中断记录及已知残留条目，再重新安装。";
+  const pendingRepair = canRepair
+    ? {
+        descriptor: {
+          id: repairId,
+          kind: "clear-pending" as const,
+          label: "预览并清理残留",
+          summary: pendingRepairSummary(group),
+          ...(group.instance.location.worldbook ? { worldbook: group.instance.location.worldbook } : {}),
+          ...(recordChar ? { character: recordChar } : {}),
+          instanceId: id,
+        },
+        target: { kind: "clear-pending" as const, instanceId: id },
+      }
+    : undefined;
+  const crossCharacterNote =
+    recordChar && recordChar !== character
+      ? "该记录还涉及另一张角色卡，请切回对应角色卡并勾选相关世界书后再扫描清理。"
+      : null;
+  const pendingGuidance =
+    crossCharacterNote ??
+    (canRepair
+      ? "上次安装/更新未能完整结束。预览确认后可一键清理该中断记录及已知残留条目，再重新安装。"
+      : "上次安装/更新未能完整结束，且涉及的世界书或角色卡不在本次完整扫描范围内。请勾选相关世界书后重新扫描，再进行清理。");
   const sample = group.book.length > 0 ? `（${groupSampleEntries(group)}）` : "";
   if (group.instance.location.worldbook) {
     suspect(group.instance.location.worldbook, "上次安装中途中断，完成状态待核对", {
       book: group.instance.location.worldbook,
       targetName: `世界书「${bookDisplayName(group.instance.location.worldbook)}」· 未完成的安装记录${sample}`,
       guidance: pendingGuidance,
-      repair: pendingRepair,
+      ...(pendingRepair ? { repair: pendingRepair } : {}),
     });
   }
-  if (group.instance.location.character) {
+  if (recordChar && recordChar === character) {
     suspect(
       `角色:${character}`,
       group.instance.location.worldbook ? "存在未完成的角色内容安装记录" : "上次安装中途中断，完成状态待核对",
@@ -448,7 +480,7 @@ function reportPendingGroup(id: string, group: Group, character: string | null, 
         character: true,
         targetName: "当前角色卡 · 未完成的角色内容安装记录",
         guidance: pendingGuidance,
-        repair: pendingRepair,
+        ...(pendingRepair ? { repair: pendingRepair } : {}),
       },
     );
   }
@@ -473,7 +505,7 @@ function finalizeGroups(
   for (const [id, group] of groups) {
     if (records[id]?.pending) {
       group.invalid = true;
-      reportPendingGroup(id, group, character, health.suspect);
+      reportPendingGroup(id, group, snapshot, health.suspect);
     }
     group.instance.entryCount = group.book.length;
     group.instance.regexCount = group.regex.length;
@@ -679,7 +711,7 @@ function inspectWorldbookEntry(
   const displayBook = bookDisplayName(name);
   const targetName = `世界书「${displayBook}」· 条目「${rowLabel}」`;
   const makeRemovalRepair = () => {
-    const repairId = `remove-book-entry:${name}:${fnv1aHex(stable(row))}`;
+    const repairId = `remove-book-entry:${name}:${row.uid ?? index}:${fnv1aHex(stable(row))}`;
     return {
       descriptor: {
         id: repairId,

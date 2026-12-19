@@ -2135,6 +2135,7 @@ test("reports human-readable targetName and repairs damaged index, broken entrie
       max_depth: null,
     },
   );
+  h.state.rawRegex = h.state.regex.map(rawRegex);
   // Add a stuck pending record.
   h.state.records["pending-1"] = {
     pending: true,
@@ -2217,4 +2218,93 @@ test("uninstalling a healthy mod is not blocked by an unrelated damaged index or
     h.state.books.A.some((row) => row.name === "[工坊]无关损坏条目"),
     true,
   );
+});
+
+test("repairAmbiguous enforces regex round-trip pre-flight, supports empty-book regex repair, and skips out-of-scope or cross-character pending records", async () => {
+  const h = harness();
+  h.state.regex.push({
+    id: "legacy-bad-regex",
+    script_name: "[工坊]旧版异常正则",
+    enabled: true,
+    find_regex: "a",
+    replace_string: "b",
+    trim_strings: [],
+    source: { user_input: false, ai_output: true, slash_command: false, world_info: false, reasoning: false },
+    destination: { display: true, prompt: false },
+    run_on_edit: false,
+    min_depth: null,
+    max_depth: null,
+  });
+  h.state.books.A.push({
+    uid: 901,
+    name: "[工坊]损坏条目",
+    enabled: true,
+    content: "正文\n<%#\nworkshop_entry:\n  version: 1\n  project_id: broken\n%>",
+  });
+
+  // Without rawRegex round-trip proof, a mixed batch must fail closed before touching worldbooks.
+  const scan = await h.manager.scan(["A"]);
+  const badRegexItem = scan.ambiguous.find((a) => a.repair?.kind === "remove-regex");
+  const brokenEntryItem = scan.ambiguous.find((a) => a.repair?.kind === "remove-book-entry");
+  assert.ok(badRegexItem?.repair && brokenEntryItem?.repair);
+  const writesBefore = h.state.writes;
+  await assert.rejects(
+    h.manager.repairAmbiguous(["A"], [brokenEntryItem.repair.id, badRegexItem.repair.id]),
+    /无法确认改写正则列表时能保留旧内容/,
+  );
+  assert.equal(h.state.writes, writesBefore);
+
+  // With rawRegex proof, character-only regex repair works even with empty worldbooks [].
+  h.state.rawRegex = h.state.regex.map(rawRegex);
+  const regexOnly = await h.manager.repairAmbiguous([], [badRegexItem.repair.id]);
+  assert.deepEqual(regexOnly, { repaired: 1, skipped: 0 });
+  assert.equal(h.state.regex.length, 0);
+
+  // Pending record on another character or out-of-scope worldbook is NOT offered for repair and skipped if requested.
+  h.state.records["pending-cross-char"] = {
+    pending: true,
+    instance: {
+      instanceId: "pending-cross-char",
+      projectId: "cross-proj",
+      version: "1",
+      location: { worldbook: "A", character: "other-card.png" },
+      source: "native",
+      state: "baselineUnknown",
+      entryCount: 0,
+      regexCount: 0,
+      startCount: 0,
+    },
+    baseline: { book: [], regex: [], start: null },
+  };
+  h.state.records["pending-out-of-scope"] = {
+    pending: true,
+    instance: {
+      instanceId: "pending-out-of-scope",
+      projectId: "other-book-proj",
+      version: "1",
+      location: { worldbook: "B", character: "avatar.png" },
+      source: "native",
+      state: "baselineUnknown",
+      entryCount: 0,
+      regexCount: 0,
+      startCount: 0,
+    },
+    baseline: { book: [], regex: [], start: null },
+  };
+  const scopeScan = await h.manager.scan(["A"]);
+  assert.equal(
+    scopeScan.ambiguous.some((a) => a.repair?.id === "clear-pending:pending-cross-char"),
+    false,
+  );
+  assert.equal(
+    scopeScan.ambiguous.some((a) => a.repair?.id === "clear-pending:pending-out-of-scope"),
+    false,
+  );
+  const skippedOutcome = await h.manager.repairAmbiguous(
+    ["A"],
+    ["clear-pending:pending-cross-char", "clear-pending:pending-out-of-scope"],
+  );
+  assert.deepEqual(skippedOutcome, { repaired: 0, skipped: 2 });
+  assert.ok(h.state.records["pending-cross-char"]);
+  assert.ok(h.state.records["pending-out-of-scope"]);
 });
