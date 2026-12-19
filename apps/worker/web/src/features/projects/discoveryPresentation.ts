@@ -55,3 +55,20 @@ export function orderDiscoveryItems<T extends EditorialCandidate>(items: T[], no
   rest.splice(featuredSlot, 0, featured);
   return rest;
 }
+
+// Keep the initial draw stable across refreshes, but always render the latest metadata.
+export function refreshDiscoveryOrder<T extends { id: string }>(
+  initialIds: readonly string[],
+  items: readonly T[],
+): T[] {
+  const remaining = new Map(items.map((item) => [item.id, item]));
+  const ordered: T[] = [];
+  for (const id of initialIds) {
+    const item = remaining.get(id);
+    if (item) {
+      ordered.push(item);
+      remaining.delete(id);
+    }
+  }
+  return [...ordered, ...remaining.values()];
+}
