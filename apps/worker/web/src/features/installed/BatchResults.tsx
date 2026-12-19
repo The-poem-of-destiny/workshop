@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useReducer, useRef } from "react";
 import { formatUserError } from "../../api";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "../../components/ui/dialog";
 import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
+import { batchTask } from "./batchTask";
 import {
   BATCH_LIST_CLASS,
   BATCH_PROGRESS_BLOCK_CLASS,
@@ -108,56 +109,51 @@ function BatchResults({
 type BatchRunOptions = { signal: AbortSignal; onProgress: (value: BatchOperationProgress) => void };
 
 export function useBatchTask() {
-  const [open, setOpen] = useState(false);
-  const [running, setRunning] = useState(false);
-  const [progress, setProgress] = useState<BatchOperationProgress | null>(null);
-  const [summary, setSummary] = useState<BatchOperationSummary | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [state, dispatch] = useReducer(batchTask, { phase: "closed" });
   const abortRef = useRef<AbortController | null>(null);
-  useEffect(() => () => abortRef.current?.abort(), []);
-
-  function show() {
-    setProgress(null);
-    setSummary(null);
-    setError(null);
-    setOpen(true);
-  }
-
-  function close() {
-    if (!running) setOpen(false);
-  }
+  useEffect(
+    () => () => {
+      const controller = abortRef.current;
+      abortRef.current = null;
+      controller?.abort();
+    },
+    [],
+  );
 
   async function start(
     total: number,
     currentTitle: string,
     run: (options: BatchRunOptions) => Promise<BatchOperationSummary>,
   ) {
-    if (running || total === 0) return;
+    // Lock synchronously before React commits the disabled button.
+    if (abortRef.current || total === 0 || (state.phase !== "ready" && state.phase !== "failed")) return;
     const controller = new AbortController();
     abortRef.current = controller;
-    setRunning(true);
-    setError(null);
-    setSummary(null);
-    setProgress({ current: 0, total, currentTitle, outcomes: [] });
+    dispatch({ type: "start", progress: { current: 0, total, currentTitle, outcomes: [] } });
     try {
-      setSummary(await run({ signal: controller.signal, onProgress: (value) => setProgress(value) }));
+      const summary = await run({
+        signal: controller.signal,
+        onProgress(progress) {
+          if (abortRef.current === controller) dispatch({ type: "progress", progress });
+        },
+      });
+      if (abortRef.current === controller) dispatch({ type: "finish", summary });
     } catch (reason) {
-      setError(formatUserError(reason));
+      if (abortRef.current === controller) dispatch({ type: "error", error: formatUserError(reason) });
     } finally {
-      abortRef.current = null;
-      setRunning(false);
+      if (abortRef.current === controller) abortRef.current = null;
     }
   }
 
   return {
-    open,
-    running,
-    progress,
-    summary,
-    error,
-    setError,
-    show,
-    close,
+    open: state.phase !== "closed",
+    running: state.phase === "running",
+    progress: "progress" in state ? state.progress : null,
+    summary: state.phase === "finished" ? state.summary : null,
+    error: state.phase === "failed" ? state.error : null,
+    setError: (error: string) => dispatch({ type: "error", error }),
+    show: () => dispatch({ type: "show" }),
+    close: () => dispatch({ type: "close" }),
     start,
     stop: () => abortRef.current?.abort(),
   };

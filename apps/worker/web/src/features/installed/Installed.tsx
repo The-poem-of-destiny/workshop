@@ -20,34 +20,13 @@ import {
   sortInstalledItems,
 } from "./installedStats";
 import { LegacyMigrationBanner, LegacyMigrationDialog } from "./LegacyMigrationPrompt";
+import { type HostWorldbooks, resolveScanScope } from "./scanScope";
 import type { AmbiguousRepairReceipt, LegacyConversionReceipt } from "./useHostConnection";
 import { hasPublishedUpdate } from "./version-match";
 
 const SCAN_SCOPE_STORAGE_KEY = "cw_scan_worldbooks_v1";
 
-export type HostWorldbooks = {
-  primary?: string | null;
-  additional?: string[];
-  available?: string[];
-  chat?: string | null;
-};
-
-function characterBoundWorldbooks(worldbooks: HostWorldbooks | null | undefined): string[] {
-  if (!worldbooks) return [];
-  const available = new Set(worldbooks.available ?? []);
-  const bound: string[] = [];
-  const addIfAvailable = (name: string | null | undefined) => {
-    if (name && !bound.includes(name) && (available.size === 0 || available.has(name))) {
-      bound.push(name);
-    }
-  };
-  addIfAvailable(worldbooks.primary);
-  for (const name of worldbooks.additional ?? []) {
-    addIfAvailable(name);
-  }
-  addIfAvailable(worldbooks.chat);
-  return bound;
-}
+export type { HostWorldbooks } from "./scanScope";
 
 function readStoredScanScope(): string[] | null {
   try {
@@ -386,24 +365,17 @@ export function Installed({
   const [legacyDialogBooks, setLegacyDialogBooks] = useState<string[] | null>(null);
   const [repairDialogItems, setRepairDialogItems] = useState<InstallAmbiguousRepair[] | null>(null);
   const [legacyBannerDismissed, setLegacyBannerDismissed] = useState(false);
-  const availableBooks = useMemo(() => [...new Set(worldbooks?.available ?? [])].sort(), [worldbooks]);
-  const characterBooks = useMemo(() => characterBoundWorldbooks(worldbooks), [worldbooks]);
-
-  const selectedWorldbooks = useMemo(() => {
-    const availableSet = new Set(availableBooks);
-    return customSelection !== null ? customSelection.filter((name) => availableSet.has(name)) : characterBooks;
-  }, [availableBooks, characterBooks, customSelection]);
+  const { availableBooks, characterBooks, selectedWorldbooks, prunedSelection } = useMemo(
+    () => resolveScanScope(worldbooks, customSelection),
+    [worldbooks, customSelection],
+  );
 
   useEffect(() => {
-    if (customSelection !== null && availableBooks.length > 0) {
-      const availableSet = new Set(availableBooks);
-      const pruned = customSelection.filter((name) => availableSet.has(name));
-      if (pruned.length !== customSelection.length) {
-        setCustomSelection(pruned);
-        writeStoredScanScope(pruned);
-      }
+    if (prunedSelection !== null) {
+      setCustomSelection(prunedSelection);
+      writeStoredScanScope(prunedSelection);
     }
-  }, [availableBooks, customSelection]);
+  }, [prunedSelection]);
 
   function updateSelection(next: string[] | null): void {
     setCustomSelection(next);
