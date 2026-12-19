@@ -2084,3 +2084,137 @@ test("persists version-scoped authorTokenEstimate across scan, migrate, and upda
   const cleared = await h.manager.confirm(clearPreview.previewId);
   assert.equal(cleared.scan.instances.find((i) => i.projectId === "author-tok")?.authorTokenEstimate, undefined);
 });
+
+test("reports human-readable targetName and repairs damaged index, broken entries, unversioned regex, and pending records without touching marker-only user rows", async () => {
+  const h = harness();
+  const goodId = await install(h, "A");
+  // Corrupt the index entry in book A.
+  const indexRow = h.state.books.A.find((row) => row.name === registryName);
+  indexRow.content = "<%#\nworkshop_index: [broken\n%>";
+  // Add a corrupted workshop entry (should be repairable) and a marker-only user entry (must NOT be auto-repairable).
+  h.state.books.A.push(
+    {
+      uid: 901,
+      name: "[工坊]损坏条目测试",
+      enabled: true,
+      content: "正文\n<%#\nworkshop_entry:\n  version: 1\n  project_id: broken\n%>",
+    },
+    {
+      uid: 902,
+      name: "[工坊]玩家自建条目",
+      enabled: true,
+      content: "玩家自己写的设定",
+    },
+  );
+  // Add an unversioned workshop regex and a healthy user regex.
+  h.state.regex.push(
+    {
+      id: "legacy-bad-regex",
+      script_name: "[工坊]旧版异常正则",
+      enabled: true,
+      find_regex: "a",
+      replace_string: "b",
+      trim_strings: [],
+      source: { user_input: false, ai_output: true, slash_command: false, world_info: false, reasoning: false },
+      destination: { display: true, prompt: false },
+      run_on_edit: false,
+      min_depth: null,
+      max_depth: null,
+    },
+    {
+      id: "user-regex",
+      script_name: "玩家自建正则",
+      enabled: true,
+      find_regex: "x",
+      replace_string: "y",
+      trim_strings: [],
+      source: { user_input: false, ai_output: true, slash_command: false, world_info: false, reasoning: false },
+      destination: { display: true, prompt: false },
+      run_on_edit: false,
+      min_depth: null,
+      max_depth: null,
+    },
+  );
+  // Add a stuck pending record.
+  h.state.records["pending-1"] = {
+    pending: true,
+    instance: {
+      instanceId: "pending-1",
+      projectId: "stuck-proj",
+      version: "1",
+      location: { worldbook: "A", character: null },
+      source: "native",
+      state: "baselineUnknown",
+      entryCount: 0,
+      regexCount: 0,
+      startCount: 0,
+    },
+    baseline: { book: [], regex: [], start: null },
+  };
+
+  const scan = await h.manager.scan(["A"]);
+  const indexItem = scan.ambiguous.find((a) => a.repair?.kind === "rebuild-index");
+  const brokenEntryItem = scan.ambiguous.find((a) => a.repair?.kind === "remove-book-entry");
+  const markerOnlyItem = scan.ambiguous.find((a) => a.targetName?.includes("玩家自建条目"));
+  const badRegexItem = scan.ambiguous.find((a) => a.repair?.kind === "remove-regex");
+  const pendingItem = scan.ambiguous.find((a) => a.repair?.kind === "clear-pending");
+
+  assert.ok(indexItem?.targetName?.includes("工坊项目注册表"));
+  assert.ok(brokenEntryItem?.targetName?.includes("损坏条目测试"));
+  assert.ok(markerOnlyItem);
+  assert.equal(markerOnlyItem.repair, undefined);
+  assert.ok(badRegexItem?.targetName?.includes("旧版异常正则"));
+  assert.ok(pendingItem?.repair?.id === "clear-pending:pending-1");
+
+  const repairIds = [indexItem.repair.id, brokenEntryItem.repair.id, badRegexItem.repair.id, pendingItem.repair.id];
+  const outcome = await h.manager.repairAmbiguous(["A"], repairIds);
+  assert.deepEqual(outcome, { repaired: 4, skipped: 0 });
+
+  // After repair: healthy mod & marker-only user row & user regex remain; index is rebuilt; pending record is gone.
+  const after = await h.manager.scan(["A"]);
+  assert.ok(after.instances.some((i) => i.instanceId === goodId));
+  assert.equal(h.state.records["pending-1"], undefined);
+  assert.equal(
+    h.state.books.A.some((row) => row.name === "[工坊]损坏条目测试"),
+    false,
+  );
+  assert.equal(
+    h.state.books.A.some((row) => row.name === "[工坊]玩家自建条目"),
+    true,
+  );
+  assert.equal(
+    h.state.regex.some((row) => row.id === "legacy-bad-regex"),
+    false,
+  );
+  assert.equal(
+    h.state.regex.some((row) => row.id === "user-regex"),
+    true,
+  );
+  assert.equal(h.state.regex.length, 2);
+  // Only the marker-only user row remains ambiguous.
+  assert.equal(after.ambiguous.length, 1);
+  assert.ok(after.ambiguous[0].targetName?.includes("玩家自建条目"));
+});
+
+test("uninstalling a healthy mod is not blocked by an unrelated damaged index or broken entry in the same worldbook", async () => {
+  const h = harness();
+  const goodId = await install(h, "A");
+  const indexRow = h.state.books.A.find((row) => row.name === registryName);
+  indexRow.content = "<%#\nworkshop_index: [broken\n%>";
+  h.state.books.A.push({
+    uid: 999,
+    name: "[工坊]无关损坏条目",
+    enabled: true,
+    content: "正文\n<%#\nworkshop_entry:\n  version: 1\n  project_id: broken\n%>",
+  });
+
+  const preview = await h.manager.preview({ action: "uninstall", instanceId: goodId });
+  await h.manager.confirm(preview.previewId);
+
+  assert.equal(h.state.records[goodId], undefined);
+  // Unrelated broken entry is untouched by uninstalling the healthy mod.
+  assert.equal(
+    h.state.books.A.some((row) => row.name === "[工坊]无关损坏条目"),
+    true,
+  );
+});

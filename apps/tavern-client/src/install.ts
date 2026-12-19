@@ -3,6 +3,7 @@ import { projectWorldbook } from "./host-projection.js";
 import { capture, discover } from "./install-discovery.js";
 import { copy, type Group, type InstallHost, identity, type Plan, type Row, stable } from "./install-model.js";
 import { type InstallPlanOptions, preparePlan } from "./install-preview.js";
+import { executeAmbiguousRepairs } from "./install-repair.js";
 import { applyPlan } from "./installation.js";
 import { entryIdentity, indexProject, readIndex, updateIndex, writeEntry } from "./workshop-yaml.js";
 
@@ -104,6 +105,12 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
       return convertConfirmed(worldbooks);
     });
   }
+  async function repairAmbiguous(worldbooks: unknown, repairIds: unknown) {
+    return runMutation(async () => {
+      cancelAll();
+      return executeAmbiguousRepairs(host, worldbooks, repairIds);
+    });
+  }
   async function convertConfirmed(worldbooks: unknown) {
     let converted = 0,
       skipped = 0;
@@ -157,5 +164,5 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
       return applyPlan(host, plan, checkCancelled);
     });
   }
-  return { scan, preview, confirm, cancel, cancelAll, convertLegacy };
+  return { scan, preview, confirm, cancel, cancelAll, convertLegacy, repairAmbiguous };
 }

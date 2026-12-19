@@ -340,6 +340,9 @@ export function App() {
     converting,
     conversionReceipt,
     convertLegacy,
+    repairing,
+    repairReceipt,
+    repairAmbiguous,
     installing,
     rescanInstalls,
     prepareInstall,
@@ -566,7 +569,10 @@ export function App() {
             converting={converting}
             conversionReceipt={conversionReceipt}
             convertLegacy={convertLegacy}
-            installing={installing || installTarget !== null || converting}
+            repairing={repairing}
+            repairReceipt={repairReceipt}
+            repairAmbiguous={repairAmbiguous}
+            installing={installing || installTarget !== null || converting || repairing}
             inspectInstall={inspectInstall}
             rescanInstalls={rescanInstalls}
             reloadInstalledProjects={reloadInstalledProjects}

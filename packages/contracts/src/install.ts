@@ -32,6 +32,25 @@ export type InstallInstance = {
   tokenEstimate?: WorldbookTokenEstimateContract;
   authorTokenEstimate?: AuthorTokenEstimateContract | null;
 };
+export type InstallAmbiguousRepairKind = "rebuild-index" | "remove-book-entry" | "remove-regex" | "clear-pending";
+export type InstallAmbiguousRepair = {
+  id: string;
+  kind: InstallAmbiguousRepairKind;
+  label: string;
+  summary: string;
+  worldbook?: string;
+  character?: string;
+  entryName?: string;
+  regexId?: string;
+  instanceId?: string;
+};
+export type InstallAmbiguousItem = {
+  location: string;
+  reason: string;
+  guidance: string;
+  targetName?: string;
+  repair?: InstallAmbiguousRepair;
+};
 export type InstallScan = {
   instances: InstallInstance[];
   scope: {
@@ -41,7 +60,7 @@ export type InstallScan = {
     otherCharacters: "not-scanned";
   };
   failures: { location: string; reason: string }[];
-  ambiguous: { location: string; reason: string; guidance: string }[];
+  ambiguous: InstallAmbiguousItem[];
   tokenSummary?: InstallTokenSummary;
 };
 export type InstallIntent = {

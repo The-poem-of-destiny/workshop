@@ -59,6 +59,11 @@ export type Group = {
   invalid?: boolean;
   seenBooks?: Set<string>;
 };
+export type RepairTarget =
+  | { kind: "rebuild-index"; worldbook: string }
+  | { kind: "remove-book-entry"; worldbook: string; row: Row }
+  | { kind: "remove-regex"; character: string; row: Row }
+  | { kind: "clear-pending"; instanceId: string };
 export type Discovery = {
   clearedPending: string[];
   groups: Map<string, Group>;
@@ -68,6 +73,7 @@ export type Discovery = {
   unversionedRegexProjects: Set<string>;
   bookAmbiguityReasons: Map<string, Set<string>>;
   characterAmbiguityReasons: Set<string>;
+  repairTargets: Map<string, RepairTarget>;
 };
 export type Plan = {
   snapshot: Snapshot;
