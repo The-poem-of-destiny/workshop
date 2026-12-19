@@ -3,7 +3,7 @@ import {
   extractWorldbookEntryTokenSummaries,
   type WorldbookEntryTokenSummary,
 } from "@workshop/domain";
-import { type Dispatch, type RefObject, type SetStateAction, useEffect, useMemo, useRef, useState } from "react";
+import { type Dispatch, type RefObject, type SetStateAction, useEffect, useMemo, useRef } from "react";
 import type { AuthorProject } from "../../../api";
 import {
   authorTokenEstimateToForm,
@@ -186,8 +186,8 @@ export function useEditorWriteVersion(
   hasPendingFiles: boolean,
   hasRecovery: boolean,
   acknowledgedRowVersion: number | null,
+  setRowVersion: Dispatch<SetStateAction<number>>,
 ) {
-  const [rowVersion, setRowVersion] = useState(entry.rowVersion);
   const rowVersionProjectId = useRef(entry.project.id);
   const openedCoverUrl = useRef(entry.project.coverUrl);
   const openedTokenEstimate = useRef(JSON.stringify(entry.tokenEstimate ?? null));
@@ -211,6 +211,6 @@ export function useEditorWriteVersion(
     ) {
       setRowVersion((current) => Math.max(current, entry.rowVersion));
     }
-  }, [entry, workingVersionId, savedForm, hasPendingFiles, hasRecovery, acknowledgedRowVersion]);
-  return { rowVersion, setRowVersion, openedCoverUrl, openedTokenEstimate };
+  }, [entry, workingVersionId, savedForm, hasPendingFiles, hasRecovery, acknowledgedRowVersion, setRowVersion]);
+  return { openedCoverUrl, openedTokenEstimate };
 }

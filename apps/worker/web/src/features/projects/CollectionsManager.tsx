@@ -65,7 +65,7 @@ export function CollectionsManager({
 
   const collectionsFull = collections.length >= COLLECTION_LIMITS.maxCollectionsPerAuthor;
   const projectsFull = selectedIds.length >= COLLECTION_LIMITS.maxProjectsPerCollection;
-  const createBlocked = loading || collectionsFull;
+  const createBlocked = loading || saving || collectionsFull;
   const canSave =
     canAuthor &&
     !saving &&

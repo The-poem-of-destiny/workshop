@@ -9,12 +9,14 @@ import {
   type DraftFlushResult,
   enterAmbiguousUploadRecovery,
   flushPendingDraftAssets,
+  hasPendingDraftFiles,
   hasRemainingDraftFilesAfter,
   markPartialKindSaved,
   mergeFlushResults,
   skipAfterKind,
 } from "./draftFlush";
 import { type EditorRefresh, noteWrite, outcomeUnknown, type Recovery } from "./draftWrite";
+import type { EditableVersionTarget } from "./lazyVersionFork";
 import type { useCoverWrites } from "./useCoverWrites";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 import { type BeforeLocateResult, type MetadataField, useMetadataFeedback } from "./useMetadataFeedback";
@@ -58,7 +60,8 @@ export function useDraftMetadataActions({
   onWorldbookEstimate,
   workingVersionId,
   busy,
-  workingVersionFrozen,
+  readOnly,
+  ensureEditableVersion,
   setBusy,
   rowVersion,
   setRowVersion,
@@ -84,7 +87,8 @@ export function useDraftMetadataActions({
   onWorldbookEstimate: (estimate: Exclude<AuthorProject["authorTokenEstimate"], undefined>) => void;
   workingVersionId: string | null;
   busy: boolean;
-  workingVersionFrozen: boolean;
+  readOnly: boolean;
+  ensureEditableVersion: () => Promise<EditableVersionTarget | null>;
   setBusy: (value: boolean) => void;
   rowVersion: number;
   setRowVersion: Dispatch<SetStateAction<number>>;
@@ -106,7 +110,7 @@ export function useDraftMetadataActions({
     onBeforeLocate,
   );
   async function save(): Promise<void> {
-    if (busy || !workingVersionId || workingVersionFrozen || assets.parsingAssets > 0 || cover.checking) return;
+    if (busy || !workingVersionId || readOnly || assets.parsingAssets > 0 || cover.checking) return;
     if (!form.projectType) {
       onError("请选择主要分类后再保存。");
       return;
@@ -124,14 +128,15 @@ export function useDraftMetadataActions({
     const generation = assets.assetGeneration.current;
     const selectionVer = assets.selectionVersion.current;
     const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
-    const versionId = workingVersionId;
 
     async function runFlush(
+      versionId: string,
       startRowVersion: number,
       flushOptions: DraftFlushOptions,
       accumulated?: DraftFlushResult,
+      forked = false,
     ): Promise<void> {
-      const progress = { mutated: false, rowVersion: startRowVersion };
+      const progress = { mutated: forked, rowVersion: startRowVersion };
       try {
         const result = await flushPendingDraftAssets(
           {
@@ -163,7 +168,8 @@ export function useDraftMetadataActions({
         }
         if (!isCurrent()) return;
         assets.setSubmitNotice(null);
-        onNotice(saveSuccessNotice(mergeFlushResults(accumulated, result)));
+        const notice = saveSuccessNotice(mergeFlushResults(accumulated, result));
+        onNotice(forked ? `已创建新版本，${notice}` : notice);
         await refreshSafely(onRefresh, isCurrent, onError);
       } catch (reason) {
         if (!isCurrent()) return;
@@ -189,12 +195,14 @@ export function useDraftMetadataActions({
                 if (confirmed) {
                   onNotice("服务器已保存相同内容，无需重新上传。");
                 } else {
-                  onNotice(saveSuccessNotice(afterKind));
+                  const notice = saveSuccessNotice(afterKind);
+                  onNotice(forked ? `已创建新版本，${notice}` : notice);
                   await refreshSafely(onRefresh, isCurrent, onError);
                 }
                 return;
               }
               await runFlush(
+                versionId,
                 nextRowVersion,
                 {
                   ...skipAfterKind(reason.kind),
@@ -202,6 +210,7 @@ export function useDraftMetadataActions({
                   coverUrlOverride: reason.coverUrl,
                 },
                 afterKind,
+                forked,
               );
             },
           });
@@ -221,7 +230,32 @@ export function useDraftMetadataActions({
 
     setBusy(true);
     try {
-      await runFlush(rowVersion, { patchMetadataWhenIdle: true });
+      let target: EditableVersionTarget | null;
+      try {
+        target = await ensureEditableVersion();
+      } catch (reason) {
+        if (!isCurrent()) return;
+        if (!feedback.reject(reason)) onError(formatUserError(reason));
+        if (outcomeUnknown(reason)) {
+          noteWrite(entry.project.id, rowVersion);
+          void onRefresh().catch(() => undefined);
+        }
+        return;
+      }
+      if (!target || !isCurrent()) return;
+      if (target.forked && !metadataDirty && !hasPendingDraftFiles({ cover, assets })) {
+        assets.setSubmitNotice(null);
+        onNotice("已创建新版本草稿。");
+        await refreshSafely(onRefresh, isCurrent, onError);
+        return;
+      }
+      await runFlush(
+        target.versionId,
+        target.rowVersion,
+        { patchMetadataWhenIdle: !target.forked },
+        undefined,
+        target.forked,
+      );
     } finally {
       if (session === getSessionGeneration()) setBusy(false);
     }

@@ -9,12 +9,13 @@ import {
   SCRIPT_RUNTIME,
   saveCharacterVariables,
   saveInstallRecords,
+  withInstallLock,
   workshopOrigin,
 } from "./install-registry.js";
 import { InstallWriteError } from "./installation.js";
 import { createCloseGuard, hasNativeExternalOpener, openExternalUrlInHost, resolveHostOriginParam } from "./lib.js";
 import { characterPackHost } from "./pack-host.js";
-import { characterRegexHost } from "./regex-host.js";
+import { canRoundTripCharacterRegex, characterRegexHost } from "./regex-host.js";
 import { createWorldbookUpdater } from "./worldbook-host.js";
 
 const CLIENT_VERSION = __CW_CLIENT_VERSION__;
@@ -101,6 +102,18 @@ const installations = createInstallManager(
     bindings: () => getCharWorldbookNames("current"),
     book: (name) => getWorldbook(name),
     ...characterRegexHost(getTavernRegexes, updateTavernRegexesWith),
+    regexCanRoundTrip(character, rows) {
+      try {
+        return canRoundTripCharacterRegex(
+          getSillyTavernContext(),
+          character,
+          rows,
+          typeof getTavernHelperVersion === "function" ? getTavernHelperVersion() : undefined,
+        );
+      } catch {
+        return false;
+      }
+    },
     ...characterPackHost(getVariables, (updater) => saveCharacterVariables(updater)),
     updateBook: createWorldbookUpdater(
       (name, update) => updateWorldbookWith(name, update),
@@ -117,7 +130,8 @@ const installations = createInstallManager(
       }
     },
     records: () => readInstallRecords() as Record<string, RecordSet>,
-    saveRecords: (records) => saveInstallRecords(records),
+    saveRecords: saveInstallRecords,
+    withInstallLock,
     uuid: () => randomUuid(),
   },
   { compatibilityMode: SCRIPT_CHANNEL === "compatibility" },
@@ -421,6 +435,7 @@ function onMessage(
     intent: InstallIntent;
     previewId?: string;
     worldbooks?: unknown;
+    repairIds?: unknown;
     requestId?: string;
     dirty?: unknown;
     reserved?: unknown;
@@ -502,6 +517,7 @@ function onMessage(
   const handlers: Record<string, () => unknown> = {
     "cw:scan": () => installations.scan(data.worldbooks),
     "cw:convert-legacy": () => installations.convertLegacy(data.worldbooks),
+    "cw:repair-ambiguous": () => installations.repairAmbiguous(data.worldbooks, data.repairIds),
     "cw:preview-install": () => installations.preview(data.intent),
     "cw:confirm-install": () => installations.confirm(String(data.previewId ?? "")),
     "cw:cancel-install": () => installations.cancel(String(data.previewId ?? "")),

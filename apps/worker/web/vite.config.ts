@@ -42,6 +42,9 @@ export default defineConfig(({ command, mode }) => {
       outDir: "dist",
       emptyOutDir: true,
       manifest: true,
+      minify: "terser",
+      terserOptions: { compress: { passes: 2 }, maxWorkers: 2 },
+      rolldownOptions: { output: { minify: true } },
     },
   };
 });

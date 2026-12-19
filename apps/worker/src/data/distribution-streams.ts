@@ -1,5 +1,5 @@
 import { type ClientAsset, clientChannelAsset, versionedCheckerAsset } from "../cache/public-cache";
-import { getReleaseAssets } from "../storage/distribution.js";
+import { getClientChannel, getReleaseAssets } from "../storage/distribution.js";
 import { getSessionByToken } from "../storage/sessions.js";
 import { ACCOUNT_BANNED_MESSAGE } from "./auth-guard.js";
 import { type DataEnv, fetchImmutableObject } from "./storage-guard.js";
@@ -11,12 +11,26 @@ function missingClientAsset(checker: boolean): Response {
   );
 }
 
-export function distributionClientAsset(request: Request, env: DataEnv): Promise<Response> | Response {
+export async function distributionClientAsset(request: Request, env: DataEnv): Promise<Response> {
   const pathname = new URL(request.url).pathname;
-  const asset = versionedCheckerAsset(pathname) ?? clientChannelAsset(pathname);
-  return asset
-    ? readClientAsset(asset, env, request.headers.get("if-none-match"))
-    : missingClientAsset(pathname.startsWith("/client/checker/"));
+  const ifNoneMatch = request.headers.get("if-none-match");
+  const checker = versionedCheckerAsset(pathname);
+  if (checker) return readClientAsset(checker, env, ifNoneMatch);
+  const alias = clientChannelAsset(pathname);
+  if (!alias) return missingClientAsset(pathname.startsWith("/client/checker/"));
+
+  const current = await getClientChannel(env.DB, alias.channel);
+  // Old channel records retain their exact URL and bytes during the rollout.
+  // Once a pointer is enabled, a missing/invalid artifact must not serve mismatched legacy bytes.
+  const response =
+    current?.artifactFormat === undefined
+      ? await readClientAsset(alias, env, ifNoneMatch)
+      : current.artifactFormat === "sha256-v1" && /^[a-f0-9]{64}$/.test(current.revision)
+        ? await readClientAsset({ ...alias, key: `client/v/${current.revision}/index.js` }, env, ifNoneMatch)
+        : missingClientAsset(false);
+  response.headers.set("x-workshop-client-release", "d1-pointer-v1");
+  response.headers.set("x-workshop-client-authority", env.PUBLIC_ORIGIN ?? "");
+  return response;
 }
 
 export async function readClientAsset(

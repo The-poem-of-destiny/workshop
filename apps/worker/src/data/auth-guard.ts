@@ -2,10 +2,7 @@ import { type AuthenticatedSession, getSessionByToken } from "../storage/session
 import type { DataEnv } from "./storage-guard.js";
 
 export type PolicySessionGuard =
-  | { kind: "ok"; session: AuthenticatedSession }
-  | { kind: "unauthorized" }
-  | { kind: "banned" }
-  | { kind: "forbidden" };
+  { kind: "ok"; session: AuthenticatedSession } | { kind: "unauthorized" } | { kind: "banned" } | { kind: "forbidden" };
 
 export type AuthorWriteSessionGuard = PolicySessionGuard | { kind: "author_guild_required" };
 

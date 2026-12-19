@@ -80,3 +80,28 @@ export function regex(row) {
     max_depth: typeof row.max_depth === "number" ? row.max_depth : null,
   };
 }
+
+// Shape written by the audited TavernHelper normalizing character regex writer.
+export function rawRegex(row) {
+  return {
+    id: row.id,
+    scriptName: row.script_name,
+    disabled: !row.enabled,
+    runOnEdit: row.run_on_edit,
+    findRegex: row.find_regex,
+    trimStrings: row.trim_strings,
+    replaceString: row.replace_string,
+    placement: [
+      ...(row.source.user_input ? [1] : []),
+      ...(row.source.ai_output ? [2] : []),
+      ...(row.source.slash_command ? [3] : []),
+      ...(row.source.world_info ? [5] : []),
+      ...(row.source.reasoning ? [6] : []),
+    ],
+    substituteRegex: 0,
+    minDepth: row.min_depth,
+    maxDepth: row.max_depth,
+    markdownOnly: row.destination.display,
+    promptOnly: row.destination.prompt,
+  };
+}

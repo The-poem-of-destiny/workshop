@@ -165,6 +165,12 @@ jobs:
         env:
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/staging-wrangler.jsonl
         run: pnpm --filter @workshop/worker exec wrangler deploy build/index.js --no-bundle --config wrangler.jsonc --env staging
+      - name: Verify all staging client alias routes before publication
+        if: steps.ready.outputs.fresh == 'true'
+        run: |
+          set -euo pipefail
+          pnpm --filter @workshop/tavern-client publish:client --env staging --channel staging --verify-only
+          pnpm --filter @workshop/tavern-client publish:client --env staging --channel compatibility --verify-only
       - name: Publish staging client
         if: steps.ready.outputs.fresh == 'true'
         run: pnpm --filter @workshop/tavern-client publish:client --env staging --channel staging

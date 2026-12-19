@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import { ArrowLeft, Eye } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef } from "react";
+import type { Recovery } from "./draftWrite";
 
 export type EditorTabId = "profile" | "release" | "visuals" | "advanced" | "manage";
 
@@ -546,5 +547,46 @@ export function EditorSidebar({
         </p>
       </div>
     </aside>
+  );
+}
+
+export function RecoveryFooter({
+  recovery,
+  writing,
+  retryAllowed,
+}: {
+  recovery: Recovery;
+  writing: boolean;
+  retryAllowed: boolean;
+}) {
+  return (
+    <footer className="sticky bottom-0 z-30 -mx-[var(--workshop-main-px)] border-t border-[var(--warning)]/40 bg-[#14171e]/96 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] backdrop-blur-[10px]">
+      <div className="mx-auto flex w-full max-w-[calc(1220px_+_2_*_var(--workshop-main-px))] flex-wrap items-center justify-between gap-3 px-[var(--workshop-main-px)] py-3">
+        <div role="status" className="flex min-w-0 items-center gap-2.5 text-[13px] text-[var(--warning)]">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--warning)]" aria-hidden="true" />
+          <span>{writing ? "正在处理…" : recovery.message}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            className={EDITOR_PRIMARY_BTN_CLASS}
+            type="button"
+            onClick={() => void recovery.verify()}
+            disabled={writing}
+          >
+            {recovery.submit ? "核对送审结果" : "核对上传结果"}
+          </button>
+          {recovery.retry && retryAllowed ? (
+            <button
+              type="button"
+              onClick={() => void recovery.retry?.()}
+              disabled={writing}
+              className="inline-flex h-9 items-center rounded-[7px] border border-white/[0.16] bg-[var(--surface-raised)] px-3.5 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-white/[0.26] hover:bg-[#2a303f] disabled:opacity-50"
+            >
+              {recovery.submit ? "重试送审" : "重试上传"}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </footer>
   );
 }

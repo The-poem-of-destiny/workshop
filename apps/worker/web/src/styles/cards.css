@@ -370,7 +370,7 @@
   align-items: flex-start;
   gap: 6px;
 }
-.card h3 {
+.project-card--cards h3 {
   min-height: 2.84em;
   min-width: 0;
   flex: 1;

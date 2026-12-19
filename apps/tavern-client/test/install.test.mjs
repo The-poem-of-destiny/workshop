@@ -6,12 +6,16 @@ import test, { after } from "node:test";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { parse as parseYaml } from "yaml";
-import { worldbook as persistBook, regex as persistRegex } from "./host-fixture.mjs";
+import { worldbook as persistBook, regex as persistRegex, rawRegex } from "./host-fixture.mjs";
 
 const dir = await mkdtemp(path.join(os.tmpdir(), "cw-install-"));
 const outfile = path.join(dir, "install.mjs");
 await build({
-  entryPoints: [path.resolve("src/install.ts")],
+  stdin: {
+    contents:
+      'export { createInstallManager } from "./src/install.ts"; export { canRoundTripCharacterRegex } from "./src/regex-host.ts";',
+    resolveDir: process.cwd(),
+  },
   bundle: true,
   format: "esm",
   platform: "node",
@@ -19,7 +23,7 @@ await build({
   outfile,
   logLevel: "silent",
 });
-const { createInstallManager } = await import(pathToFileURL(outfile).href);
+const { createInstallManager, canRoundTripCharacterRegex } = await import(pathToFileURL(outfile).href);
 after(() => rm(dir, { recursive: true, force: true }));
 const clone = (value) => structuredClone(value);
 const registryName = "[工坊]创意工坊项目注册表";
@@ -43,10 +47,13 @@ const yamlBlocks = (row) =>
     })
     .filter((value) => value && typeof value === "object");
 const namespace = (row, key) => yamlBlocks(row).find((value) => Object.hasOwn(value, key))?.[key];
-function harness(options) {
-  const state = {
+function harness(options, shared, withInstallLock) {
+  const state = shared ?? {
     books: { A: [], B: [] },
     regex: [],
+    rawRegex: undefined,
+    beforeRegexUpdate: null,
+    wrapRegexRejection: false,
     packs: { start: null },
     records: {},
     character: "avatar.png",
@@ -56,9 +63,10 @@ function harness(options) {
     fail: null,
     beforeUpdate: null,
     failFinalSave: false,
+    failPendingSave: false,
     beforeRead: null,
+    nextId: 0,
   };
-  let n = 0;
   const manager = createInstallManager(
     {
       character: () => state.character,
@@ -70,9 +78,21 @@ function harness(options) {
         return clone(state.books[name].map(persistBook));
       },
       regex: () => clone(state.regex.map(persistRegex)),
+      regexCanRoundTrip(character, rows) {
+        return canRoundTripCharacterRegex(
+          {
+            characterId: 0,
+            characters: [{ avatar: state.character, data: { extensions: { regex_scripts: state.rawRegex } } }],
+          },
+          character,
+          rows,
+          "4.13.1",
+        );
+      },
       packs: () => clone(state.packs),
       records: () => clone(state.records),
-      uuid: () => `id-${++n}`,
+      uuid: () => `id-${++state.nextId}`,
+      withInstallLock,
       async updateBook(name, update) {
         state.beforeUpdate?.();
         const next = update(clone(state.books[name].map(persistBook)));
@@ -80,10 +100,18 @@ function harness(options) {
         state.books[name] = clone(next.map(persistBook));
       },
       async updateRegex(update) {
+        state.beforeRegexUpdate?.();
         state.characterWrites++;
-        const next = update(clone(state.regex.map(persistRegex)));
+        let next;
+        try {
+          next = update(clone(state.regex.map(persistRegex)));
+        } catch (error) {
+          if (state.wrapRegexRejection) throw new Error("宿主包装了正则错误", { cause: error });
+          throw error;
+        }
         state.writes++;
         state.regex = clone(next.map(persistRegex));
+        if (state.rawRegex) state.rawRegex = state.regex.map(rawRegex);
       },
       async updatePack(kind, update) {
         state.characterWrites++;
@@ -101,7 +129,9 @@ function harness(options) {
         state.writes++;
         state.bindings.additional.push(name);
       },
-      async saveRecords(records) {
+      async saveRecords(update) {
+        const records = update(clone(state.records));
+        if (state.failPendingSave) throw new Error("quota exceeded");
         if (state.failFinalSave && Object.values(records).some((record) => !record.pending))
           throw new Error("save interrupted");
         state.writes++;
@@ -126,6 +156,66 @@ async function install(h, target, version = "1") {
   await h.manager.confirm(p.previewId);
   return p.instanceId;
 }
+test("a second tab confirms only after the first finishes and rejects its stale preview", async () => {
+  let tail = Promise.resolve();
+  const withInstallLock = (operation) => {
+    const turn = tail.then(operation);
+    tail = turn.catch(() => {});
+    return turn;
+  };
+  const first = harness(undefined, undefined, withInstallLock);
+  const second = harness(undefined, first.state, withInstallLock);
+  const intent = (id) => ({
+    action: "install",
+    project: { id, version: "1" },
+    files: files(id),
+    targetWorldbook: "A",
+  });
+  const a = await first.manager.preview(intent("one"));
+  const b = await second.manager.preview(intent("two"));
+  const reading = Promise.withResolvers();
+  const finishRead = Promise.withResolvers();
+  let reads = 0;
+  first.state.beforeRead = async () => {
+    if (++reads === 1) {
+      reading.resolve();
+      await finishRead.promise;
+    }
+  };
+  const firstConfirm = first.manager.confirm(a.previewId);
+  await reading.promise;
+  const secondConfirm = second.manager.confirm(b.previewId);
+  const stale = assert.rejects(secondConfirm, /预览后内容或角色状态已改变/);
+  try {
+    await Promise.resolve();
+    assert.equal(reads, 1, "second tab captured state while first tab held the mutation lock");
+    assert.equal(first.state.writes, 0);
+  } finally {
+    finishRead.resolve();
+  }
+  await firstConfirm;
+  await stale;
+  assert.deepEqual(Object.keys(first.state.records), [a.instanceId]);
+  const next = await second.manager.preview(intent("two"));
+  await second.manager.confirm(next.previewId);
+  assert.deepEqual(Object.keys(first.state.records).sort(), [a.instanceId, next.instanceId].sort());
+});
+
+test("worldbook-only install does not touch the host after its pending record fails", async () => {
+  const h = harness();
+  const preview = await h.manager.preview({
+    action: "install",
+    project: { id: "p", version: "1" },
+    files: { worldbook: files("entry").worldbook },
+    targetWorldbook: "A",
+  });
+  h.state.failPendingSave = true;
+  await assert.rejects(h.manager.confirm(preview.previewId), /quota exceeded/);
+  assert.equal(h.state.writes, 0);
+  assert.deepEqual(h.state.books.A, []);
+  assert.deepEqual(h.state.records, {});
+});
+
 test("installation preserves legacy roles and keyword strategies alongside native TavernHelper entries", async () => {
   const h = harness();
   const preview = await h.manager.preview({
@@ -249,9 +339,27 @@ test("updater rechecks latest content, preventing read/write gap overwrite", asy
     entries(h.state.books.A)[0].content += "racing edit";
   };
   await assert.rejects(h.manager.confirm(p.previewId), /世界书已改变/);
-  assert.equal(h.state.writes, writes);
+  assert.equal(h.state.writes, writes + 2); // Store pending, then restore the unchanged record.
+  assert.equal(h.state.records[p.instanceId].pending, undefined);
+  assert.ok(entries(h.state.books.A)[0].content.includes("racing edit"));
+  h.state.beforeUpdate = null;
+  const retry = await h.manager.preview({ action: "uninstall", instanceId: id });
+  await h.manager.confirm(retry.previewId);
+  assert.equal(h.state.records[id], undefined);
+});
+test("a quota failure during a known-before-write restore leaves the shared pending record", async () => {
+  const h = harness();
+  const id = await install(h, "A");
+  const preview = await h.manager.preview({ action: "uninstall", instanceId: id });
+  h.state.beforeUpdate = () => {
+    entries(h.state.books.A)[0].content += "racing edit";
+    h.state.failPendingSave = true;
+  };
+  await assert.rejects(h.manager.confirm(preview.previewId), /无法恢复安装记录/);
+  assert.equal(h.state.records[id].pending, true);
   assert.ok(entries(h.state.books.A)[0].content.includes("racing edit"));
 });
+
 test("scan explicitly reports all books, failed reads and ambiguous names or malformed metadata without writes", async () => {
   const h = harness();
   h.state.books.A = [
@@ -322,9 +430,13 @@ test("verify binding on the original card before completing a written worldbook"
       await assert.rejects(h.manager.preview(intent), /冲突/);
       assert.equal(h.state.regex.length, 1);
     } else {
-      assert.equal(h.state.records[preview.instanceId], undefined);
-      assert.equal(scan.instances[0].state, "baselineUnknown");
-      await assert.rejects(h.manager.preview(intent), /已安装过/);
+      assert.equal(h.state.records[preview.instanceId].pending, true);
+      assert.equal(scan.instances.length, 0);
+      assert.deepEqual(
+        scan.ambiguous.map((item) => item.location),
+        ["B"],
+      );
+      await assert.rejects(h.manager.preview(intent), /冲突/);
     }
     assert.equal(entries(h.state.books.B).length, 1);
   }
@@ -388,7 +500,7 @@ test("conflicting legacy identity prevents conversion without modifying the book
   assert.ok(scan.ambiguous.some((item) => item.location.startsWith("A /")));
   await assert.rejects(
     h.manager.preview({ action: "migrate", instanceId: "legacy:legacy:book:A", targetWorldbook: "B" }),
-    /冲突或损坏/,
+    /来源世界书「A」（条目的身份载体相互冲突）.*同一张角色卡.*已安装模组.*勾选涉及的世界书.*待核对内容.*不要删除归属不明的条目/,
   );
   assert.equal(h.state.writes, 0);
   assert.deepEqual(h.state.books, before);
@@ -580,8 +692,231 @@ test("official entries remain untouched; workshop markers require identity and i
         files: files("1"),
         targetWorldbook: "A",
       }),
-      /冲突或损坏/,
+      /目标世界书「A」.*已安装模组.*待核对内容/,
     );
+  }
+});
+
+test("ambiguous target warning identifies the book without exposing blocked entry contents", async () => {
+  const h = harness();
+  h.state.character = null;
+  const target = "异常\u202e世界书";
+  h.state.books[target] = [{ name: "[工坊] blocked entry", content: "private-entry-text" }];
+  await assert.rejects(
+    h.manager.preview({
+      action: "install",
+      project: { id: "p", version: "1" },
+      files: { worldbook: files("1").worldbook },
+      targetWorldbook: target,
+    }),
+    (error) => {
+      assert.match(error.message, /目标世界书「异常 世界书」.*已安装模组.*待核对内容/);
+      assert.doesNotMatch(error.message, /blocked entry|private-entry-text|\u202e|请先手动移除|同一张角色卡/);
+      return true;
+    },
+  );
+  assert.equal(h.state.writes, 0);
+});
+
+test("legacy-looking regex without a trusted version explains the character block without disclosing row data", async () => {
+  const h = harness();
+  const sampleId = "creative_workshop:project:00000000-0000-4000-8000-000000000001";
+  h.state.regex = [
+    { id: sampleId, script_name: "private name", find_regex: "private pattern", replace_string: "private replacement" },
+  ];
+  const original = clone(h.state.regex);
+  const scan = await h.manager.scan();
+  assert.equal(scan.instances.length, 0);
+  assert.equal(scan.ambiguous[0]?.reason, "Error: 正则缺少有效的版本或安装记录");
+  await assert.rejects(
+    h.manager.preview({ action: "install", project: { id: "p", version: "1" }, files: { regex: files("1").regex } }),
+    (error) => {
+      assert.match(error.message, /当前角色卡（正则缺少有效的版本或安装记录）.*待核对内容/);
+      assert.equal(error.message.includes(sampleId), false);
+      assert.doesNotMatch(error.message, /Error:|private|avatar\.png/);
+      return true;
+    },
+  );
+  assert.equal(h.state.writes, 0);
+  assert.deepEqual(h.state.regex, original);
+});
+
+const V0_REGEX_PROJECT = "00000000-0000-4000-8000-00000000000a";
+const V0_REGEX_OTHER = "00000000-0000-4000-8000-000000000002";
+const V0_REGEX_ROW = "00000000-0000-4000-8000-000000000003";
+function unversionedRegexRow(secondProject = V0_REGEX_PROJECT) {
+  return persistRegex({
+    id: `creative_workshop:${V0_REGEX_PROJECT}:id:creative_workshop:${secondProject}:id:${V0_REGEX_ROW}`,
+    script_name: "Unverified historical row",
+    find_regex: "private pattern",
+    replace_string: "private replacement",
+    enabled: true,
+    source: { user_input: true },
+    destination: { display: true, prompt: true },
+  });
+}
+function characterRegexIntent(id = V0_REGEX_OTHER) {
+  return {
+    action: "install",
+    project: { id, version: "1" },
+    files: { regex: files("1").regex },
+  };
+}
+
+test("unrelated regex install preserves unversioned regex rows and never adopts their project", async () => {
+  const h = harness();
+  h.state.regex = [
+    unversionedRegexRow(),
+    persistRegex({ id: "third-party", script_name: "personal", find_regex: "x", replace_string: "y" }),
+  ];
+  h.state.rawRegex = h.state.regex.map(rawRegex);
+  const original = clone(h.state.regex);
+  const originalRaw = clone(h.state.rawRegex);
+  const before = await h.manager.scan();
+  assert.equal(before.instances.length, 0);
+  assert.equal(before.ambiguous.length, 1);
+  assert.match(before.ambiguous[0].reason, /正则缺少有效的版本或安装记录/);
+  const preview = await h.manager.preview(characterRegexIntent());
+  await h.manager.confirm(preview.previewId);
+  assert.deepEqual(h.state.regex.slice(0, original.length), original);
+  assert.equal(h.state.regex.length, original.length + 1);
+  assert.deepEqual(h.state.rawRegex.slice(0, originalRaw.length), originalRaw);
+  assert.deepEqual(
+    Object.values(h.state.records).map((record) => record.instance.projectId),
+    [V0_REGEX_OTHER],
+  );
+  assert.deepEqual(
+    h.state.records[preview.instanceId].baseline.regex.map((row) => row.id),
+    [h.state.regex.at(-1).id],
+  );
+  const after = await h.manager.scan();
+  assert.deepEqual(after.ambiguous, before.ambiguous);
+  assert.deepEqual(
+    after.instances.map((instance) => instance.projectId),
+    [V0_REGEX_OTHER],
+  );
+});
+
+test("versionless rows block the same project's regex install, update and removal", async () => {
+  const h = harness();
+  const intent = characterRegexIntent(V0_REGEX_PROJECT);
+  const managed = await h.manager.preview(intent);
+  await h.manager.confirm(managed.previewId);
+  h.state.regex.push(unversionedRegexRow());
+  const original = clone(h.state);
+  for (const candidate of [
+    intent,
+    characterRegexIntent(V0_REGEX_PROJECT.toUpperCase()),
+    { ...intent, action: "update", instanceId: managed.instanceId, project: { ...intent.project, version: "2" } },
+    { action: "uninstall", instanceId: managed.instanceId },
+  ]) {
+    await assert.rejects(h.manager.preview(candidate), /当前角色卡（正则缺少有效的版本或安装记录）.*待核对内容/);
+  }
+  assert.deepEqual({ ...h.state, nextId: original.nextId }, original); // Preview may allocate ephemeral UUIDs.
+});
+
+test("ambiguous versionless ownership still blocks the whole character", async () => {
+  for (const unsafe of [
+    [unversionedRegexRow(V0_REGEX_OTHER)],
+    [unversionedRegexRow(), unversionedRegexRow()],
+    [{ ...unversionedRegexRow(), id: `${unversionedRegexRow().id}\n` }],
+  ]) {
+    const h = harness();
+    h.state.regex = unsafe;
+    await assert.rejects(h.manager.preview(characterRegexIntent()), /当前角色卡.*待核对内容/);
+    assert.equal(h.state.writes, 0);
+  }
+});
+
+test("known unrelated historical regex rows do not block worldbook-only installation or binding", async () => {
+  const h = harness();
+  h.state.regex = [unversionedRegexRow()];
+  const original = clone(h.state.regex);
+  const preview = await h.manager.preview({
+    ...characterRegexIntent(),
+    files: { worldbook: files("1").worldbook },
+    targetWorldbook: "B",
+    bindWorldbook: true,
+  });
+  await h.manager.confirm(preview.previewId);
+  assert.deepEqual(h.state.regex, original);
+  assert.equal(h.state.characterWrites, 0);
+  assert.deepEqual(h.state.bindings.additional, ["B"]);
+});
+
+test("unrelated regex confirmation still rejects a change to an unversioned row after preview", async () => {
+  const h = harness();
+  h.state.regex = [unversionedRegexRow()];
+  h.state.rawRegex = h.state.regex.map(rawRegex);
+  const preview = await h.manager.preview(characterRegexIntent());
+  h.state.regex[0].replace_string = "concurrent player edit";
+  await assert.rejects(h.manager.confirm(preview.previewId), /预览后内容或角色状态已改变/);
+  assert.equal(h.state.writes, 0);
+  assert.equal(h.state.regex[0].replace_string, "concurrent player edit");
+});
+
+test("regex rewrite blocks when the raw list is unavailable or would lose any retained row metadata", async () => {
+  for (const modifyRaw of [
+    () => undefined,
+    (rows) => [{ ...rows[0], substituteRegex: 2 }, rows[1]],
+    (rows) => [rows[0], { ...rows[1], extensionData: { note: "existing third-party data" } }],
+  ]) {
+    const h = harness();
+    h.state.regex = [
+      unversionedRegexRow(),
+      persistRegex({ id: "third-party", script_name: "personal", find_regex: "x", replace_string: "y" }),
+    ];
+    h.state.rawRegex = modifyRaw(h.state.regex.map(rawRegex));
+    const before = clone(h.state);
+    await assert.rejects(h.manager.preview(characterRegexIntent()), /无法确认改写正则列表时能保留旧内容.*待核对内容/);
+    assert.deepEqual({ ...h.state, nextId: before.nextId }, before); // Preview may allocate ephemeral UUIDs.
+  }
+});
+
+test("raw-only changes reject a confirmed rewrite before replacement, including inside the updater", async () => {
+  for (const timing of ["before confirm", "inside updater"]) {
+    const h = harness();
+    h.state.regex = [unversionedRegexRow()];
+    h.state.rawRegex = h.state.regex.map(rawRegex);
+    const preview = await h.manager.preview(characterRegexIntent());
+    const mutate = () => {
+      h.state.rawRegex[0].substituteRegex = 1;
+    };
+    if (timing === "before confirm") mutate();
+    else h.state.beforeRegexUpdate = mutate;
+    await assert.rejects(h.manager.confirm(preview.previewId), /无法确认改写正则列表时能保留旧内容/);
+    assert.equal(h.state.rawRegex[0].substituteRegex, 1);
+    assert.equal(h.state.regex.length, 1);
+    if (timing === "before confirm") assert.equal(h.state.writes, 0);
+    assert.equal(h.state.records[preview.instanceId], undefined);
+    h.state.beforeRegexUpdate = null;
+    h.state.rawRegex[0].substituteRegex = 0;
+    const retry = await h.manager.preview(characterRegexIntent());
+    await h.manager.confirm(retry.previewId);
+    assert.equal(h.state.regex.length, 2);
+  }
+});
+
+test("raw callback rejection retains pending after book writes or when the host wraps the rejection", async () => {
+  for (const priorBookWrite of [true, false]) {
+    const h = harness();
+    h.state.regex = [unversionedRegexRow()];
+    h.state.rawRegex = h.state.regex.map(rawRegex);
+    const preview = await h.manager.preview(
+      priorBookWrite ? { ...characterRegexIntent(), files: files("1"), targetWorldbook: "B" } : characterRegexIntent(),
+    );
+    h.state.wrapRegexRejection = !priorBookWrite;
+    h.state.beforeRegexUpdate = () => {
+      h.state.rawRegex[0].substituteRegex = 1;
+    };
+    await assert.rejects(
+      h.manager.confirm(preview.previewId),
+      priorBookWrite ? /无法确认改写正则列表时能保留旧内容/ : /宿主包装了正则错误/,
+    );
+    assert.equal(h.state.records[preview.instanceId].pending, true);
+    assert.equal(h.state.rawRegex[0].substituteRegex, 1);
+    assert.equal(h.state.regex.length, 1);
+    assert.equal(entries(h.state.books.B).length, priorBookWrite ? 1 : 0);
   }
 });
 
@@ -1300,6 +1635,30 @@ function startPackJson(label = "v1", packName = "边境骑士团") {
   });
 }
 
+test("start-only uninstall restores its record after a proven slot race and allows a fresh retry", async () => {
+  const h = harness();
+  const install = await h.manager.preview({
+    action: "install",
+    project: { id: "start-mod", version: "1" },
+    files: { start: startPackJson("v1") },
+  });
+  await h.manager.confirm(install.previewId);
+  const intent = { action: "uninstall", instanceId: install.instanceId };
+  const preview = await h.manager.preview(intent);
+  h.state.beforeUpdate = () => {
+    h.state.packs.start.user = { presets: [{ id: "racing-user-edit" }] };
+  };
+  await assert.rejects(h.manager.confirm(preview.previewId), /角色开局设定已改变/);
+  assert.equal(h.state.records[install.instanceId].pending, undefined);
+  assert.ok(h.state.packs.start.external["cw:start-mod"]);
+  h.state.beforeUpdate = null;
+  const retry = await h.manager.preview(intent);
+  await h.manager.confirm(retry.previewId);
+  assert.equal(h.state.records[install.instanceId], undefined);
+  assert.equal(h.state.packs.start.external?.["cw:start-mod"], undefined);
+  assert.deepEqual(h.state.packs.start.user.presets, [{ id: "racing-user-edit" }]);
+});
+
 test("start-pack slot normalizes cw:<projectId> + [工坊] name, isolates user/third-party packs, adopts manual imports, and guards character integrity", async () => {
   const h = harness();
   const userPersonal = { presets: [{ id: "u1", name: "我的自定义预设" }] };
@@ -1445,7 +1804,12 @@ test("start-pack slot normalizes cw:<projectId> + [工坊] name, isolates user/t
       project: { id: "another-start", version: "1" },
       files: { start: startPackJson("v1") },
     }),
-    /冲突或损坏/,
+    (error) => {
+      assert.match(error.message, /当前角色卡（工坊开局设定缺少有效项目标识）.*已安装模组.*待核对内容/);
+      assert.doesNotMatch(error.message, /cw:broken|avatar\.png|请先手动移除/);
+      assert.doesNotMatch(error.message, /目标世界书|来源世界书/);
+      return true;
+    },
   );
   // Pure worldbook-only install to book A remains unaffected by character ambiguity.
   const wbOnly = await h.manager.preview({
@@ -1653,4 +2017,294 @@ test("scan computes per-instance and scope token estimates reusing domain rules"
   assert.equal(summary.total.constantTokens, summary.installed.constantTokens + summary.other.constantTokens);
   assert.equal(summary.total.conditionalTokens, summary.installed.conditionalTokens + summary.other.conditionalTokens);
   assert.equal(summary.total.disabledTokens, summary.installed.disabledTokens + summary.other.disabledTokens);
+});
+
+test("persists version-scoped authorTokenEstimate across scan, migrate, and update", async () => {
+  const h = harness();
+  const worldbook = JSON.stringify({
+    entries: [{ uid: 1, comment: "测试条目", enabled: true, constant: true, content: "正文内容" }],
+  });
+  const v1Estimate = {
+    schemaVersion: 1,
+    constant: { min: 500, max: 800 },
+    peak: { min: 1000, max: 1500 },
+  };
+  const v2Estimate = {
+    schemaVersion: 1,
+    constant: { min: 1200, max: 1600 },
+    peak: { min: 2000, max: 2400 },
+  };
+
+  // Install v1 with authorTokenEstimate (including per-entry entries that must be stripped from local records).
+  const installPreview = await h.manager.preview({
+    action: "install",
+    project: {
+      id: "author-tok",
+      version: "v1",
+      title: "作者估算测试",
+      authorTokenEstimate: { ...v1Estimate, entries: { "entry-1": { constant: { min: 500, max: 800 } } } },
+    },
+    files: { worldbook },
+    targetWorldbook: "A",
+  });
+  const installed = await h.manager.confirm(installPreview.previewId);
+  const inst1 = installed.scan.instances.find((i) => i.projectId === "author-tok");
+  assert.deepEqual(inst1?.authorTokenEstimate, v1Estimate);
+
+  // Subsequent scan preserves v1's authorTokenEstimate.
+  const rescanned = await h.manager.scan(["A", "B"]);
+  assert.deepEqual(rescanned.instances.find((i) => i.projectId === "author-tok")?.authorTokenEstimate, v1Estimate);
+
+  // Migrating worldbook preserves v1's authorTokenEstimate.
+  const migratePreview = await h.manager.preview({
+    action: "migrate",
+    instanceId: inst1.instanceId,
+    targetWorldbook: "B",
+  });
+  const migrated = await h.manager.confirm(migratePreview.previewId);
+  assert.deepEqual(migrated.scan.instances.find((i) => i.projectId === "author-tok")?.authorTokenEstimate, v1Estimate);
+
+  // Updating to v2 replaces with v2's authorTokenEstimate.
+  const updatePreview = await h.manager.preview({
+    action: "update",
+    instanceId: inst1.instanceId,
+    project: { id: "author-tok", version: "v2", title: "作者估算测试", authorTokenEstimate: v2Estimate },
+    files: { worldbook },
+  });
+  const updated = await h.manager.confirm(updatePreview.previewId);
+  assert.deepEqual(updated.scan.instances.find((i) => i.projectId === "author-tok")?.authorTokenEstimate, v2Estimate);
+
+  // Updating to v3 without authorTokenEstimate clears stale estimate.
+  const clearPreview = await h.manager.preview({
+    action: "update",
+    instanceId: inst1.instanceId,
+    project: { id: "author-tok", version: "v3", title: "作者估算测试", authorTokenEstimate: null },
+    files: { worldbook },
+  });
+  const cleared = await h.manager.confirm(clearPreview.previewId);
+  assert.equal(cleared.scan.instances.find((i) => i.projectId === "author-tok")?.authorTokenEstimate, undefined);
+});
+
+test("reports human-readable targetName and repairs damaged index, broken entries, unversioned regex, and pending records without touching marker-only user rows", async () => {
+  const h = harness();
+  const goodId = await install(h, "A");
+  // Corrupt the index entry in book A.
+  const indexRow = h.state.books.A.find((row) => row.name === registryName);
+  indexRow.content = "<%#\nworkshop_index: [broken\n%>";
+  // Add a corrupted workshop entry (should be repairable) and a marker-only user entry (must NOT be auto-repairable).
+  h.state.books.A.push(
+    {
+      uid: 901,
+      name: "[工坊]损坏条目测试",
+      enabled: true,
+      content: "正文\n<%#\nworkshop_entry:\n  version: 1\n  project_id: broken\n%>",
+    },
+    {
+      uid: 902,
+      name: "[工坊]玩家自建条目",
+      enabled: true,
+      content: "玩家自己写的设定",
+    },
+  );
+  // Add an unversioned workshop regex and a healthy user regex.
+  h.state.regex.push(
+    {
+      id: "legacy-bad-regex",
+      script_name: "[工坊]旧版异常正则",
+      enabled: true,
+      find_regex: "a",
+      replace_string: "b",
+      trim_strings: [],
+      source: { user_input: false, ai_output: true, slash_command: false, world_info: false, reasoning: false },
+      destination: { display: true, prompt: false },
+      run_on_edit: false,
+      min_depth: null,
+      max_depth: null,
+    },
+    {
+      id: "user-regex",
+      script_name: "玩家自建正则",
+      enabled: true,
+      find_regex: "x",
+      replace_string: "y",
+      trim_strings: [],
+      source: { user_input: false, ai_output: true, slash_command: false, world_info: false, reasoning: false },
+      destination: { display: true, prompt: false },
+      run_on_edit: false,
+      min_depth: null,
+      max_depth: null,
+    },
+  );
+  h.state.rawRegex = h.state.regex.map(rawRegex);
+  // Add a stuck pending record.
+  h.state.records["pending-1"] = {
+    pending: true,
+    instance: {
+      instanceId: "pending-1",
+      projectId: "stuck-proj",
+      version: "1",
+      location: { worldbook: "A", character: null },
+      source: "native",
+      state: "baselineUnknown",
+      entryCount: 0,
+      regexCount: 0,
+      startCount: 0,
+    },
+    baseline: { book: [], regex: [], start: null },
+  };
+
+  const scan = await h.manager.scan(["A"]);
+  const indexItem = scan.ambiguous.find((a) => a.repair?.kind === "rebuild-index");
+  const brokenEntryItem = scan.ambiguous.find((a) => a.repair?.kind === "remove-book-entry");
+  const markerOnlyItem = scan.ambiguous.find((a) => a.targetName?.includes("玩家自建条目"));
+  const badRegexItem = scan.ambiguous.find((a) => a.repair?.kind === "remove-regex");
+  const pendingItem = scan.ambiguous.find((a) => a.repair?.kind === "clear-pending");
+
+  assert.ok(indexItem?.targetName?.includes("工坊项目注册表"));
+  assert.ok(brokenEntryItem?.targetName?.includes("损坏条目测试"));
+  assert.ok(markerOnlyItem);
+  assert.equal(markerOnlyItem.repair, undefined);
+  assert.ok(badRegexItem?.targetName?.includes("旧版异常正则"));
+  assert.ok(pendingItem?.repair?.id === "clear-pending:pending-1");
+
+  const repairIds = [indexItem.repair.id, brokenEntryItem.repair.id, badRegexItem.repair.id, pendingItem.repair.id];
+  const outcome = await h.manager.repairAmbiguous(["A"], repairIds);
+  assert.deepEqual(outcome, { repaired: 4, skipped: 0 });
+
+  // After repair: healthy mod & marker-only user row & user regex remain; index is rebuilt; pending record is gone.
+  const after = await h.manager.scan(["A"]);
+  assert.ok(after.instances.some((i) => i.instanceId === goodId));
+  assert.equal(h.state.records["pending-1"], undefined);
+  assert.equal(
+    h.state.books.A.some((row) => row.name === "[工坊]损坏条目测试"),
+    false,
+  );
+  assert.equal(
+    h.state.books.A.some((row) => row.name === "[工坊]玩家自建条目"),
+    true,
+  );
+  assert.equal(
+    h.state.regex.some((row) => row.id === "legacy-bad-regex"),
+    false,
+  );
+  assert.equal(
+    h.state.regex.some((row) => row.id === "user-regex"),
+    true,
+  );
+  assert.equal(h.state.regex.length, 2);
+  // Only the marker-only user row remains ambiguous.
+  assert.equal(after.ambiguous.length, 1);
+  assert.ok(after.ambiguous[0].targetName?.includes("玩家自建条目"));
+});
+
+test("uninstalling a healthy mod is not blocked by an unrelated damaged index or broken entry in the same worldbook", async () => {
+  const h = harness();
+  const goodId = await install(h, "A");
+  const indexRow = h.state.books.A.find((row) => row.name === registryName);
+  indexRow.content = "<%#\nworkshop_index: [broken\n%>";
+  h.state.books.A.push({
+    uid: 999,
+    name: "[工坊]无关损坏条目",
+    enabled: true,
+    content: "正文\n<%#\nworkshop_entry:\n  version: 1\n  project_id: broken\n%>",
+  });
+
+  const preview = await h.manager.preview({ action: "uninstall", instanceId: goodId });
+  await h.manager.confirm(preview.previewId);
+
+  assert.equal(h.state.records[goodId], undefined);
+  // Unrelated broken entry is untouched by uninstalling the healthy mod.
+  assert.equal(
+    h.state.books.A.some((row) => row.name === "[工坊]无关损坏条目"),
+    true,
+  );
+});
+
+test("repairAmbiguous enforces regex round-trip pre-flight, supports empty-book regex repair, and skips out-of-scope or cross-character pending records", async () => {
+  const h = harness();
+  h.state.regex.push({
+    id: "legacy-bad-regex",
+    script_name: "[工坊]旧版异常正则",
+    enabled: true,
+    find_regex: "a",
+    replace_string: "b",
+    trim_strings: [],
+    source: { user_input: false, ai_output: true, slash_command: false, world_info: false, reasoning: false },
+    destination: { display: true, prompt: false },
+    run_on_edit: false,
+    min_depth: null,
+    max_depth: null,
+  });
+  h.state.books.A.push({
+    uid: 901,
+    name: "[工坊]损坏条目",
+    enabled: true,
+    content: "正文\n<%#\nworkshop_entry:\n  version: 1\n  project_id: broken\n%>",
+  });
+
+  // Without rawRegex round-trip proof, a mixed batch must fail closed before touching worldbooks.
+  const scan = await h.manager.scan(["A"]);
+  const badRegexItem = scan.ambiguous.find((a) => a.repair?.kind === "remove-regex");
+  const brokenEntryItem = scan.ambiguous.find((a) => a.repair?.kind === "remove-book-entry");
+  assert.ok(badRegexItem?.repair && brokenEntryItem?.repair);
+  const writesBefore = h.state.writes;
+  await assert.rejects(
+    h.manager.repairAmbiguous(["A"], [brokenEntryItem.repair.id, badRegexItem.repair.id]),
+    /无法确认改写正则列表时能保留旧内容/,
+  );
+  assert.equal(h.state.writes, writesBefore);
+
+  // With rawRegex proof, character-only regex repair works even with empty worldbooks [].
+  h.state.rawRegex = h.state.regex.map(rawRegex);
+  const regexOnly = await h.manager.repairAmbiguous([], [badRegexItem.repair.id]);
+  assert.deepEqual(regexOnly, { repaired: 1, skipped: 0 });
+  assert.equal(h.state.regex.length, 0);
+
+  // Pending record on another character or out-of-scope worldbook is NOT offered for repair and skipped if requested.
+  h.state.records["pending-cross-char"] = {
+    pending: true,
+    instance: {
+      instanceId: "pending-cross-char",
+      projectId: "cross-proj",
+      version: "1",
+      location: { worldbook: "A", character: "other-card.png" },
+      source: "native",
+      state: "baselineUnknown",
+      entryCount: 0,
+      regexCount: 0,
+      startCount: 0,
+    },
+    baseline: { book: [], regex: [], start: null },
+  };
+  h.state.records["pending-out-of-scope"] = {
+    pending: true,
+    instance: {
+      instanceId: "pending-out-of-scope",
+      projectId: "other-book-proj",
+      version: "1",
+      location: { worldbook: "B", character: "avatar.png" },
+      source: "native",
+      state: "baselineUnknown",
+      entryCount: 0,
+      regexCount: 0,
+      startCount: 0,
+    },
+    baseline: { book: [], regex: [], start: null },
+  };
+  const scopeScan = await h.manager.scan(["A"]);
+  assert.equal(
+    scopeScan.ambiguous.some((a) => a.repair?.id === "clear-pending:pending-cross-char"),
+    false,
+  );
+  assert.equal(
+    scopeScan.ambiguous.some((a) => a.repair?.id === "clear-pending:pending-out-of-scope"),
+    false,
+  );
+  const skippedOutcome = await h.manager.repairAmbiguous(
+    ["A"],
+    ["clear-pending:pending-cross-char", "clear-pending:pending-out-of-scope"],
+  );
+  assert.deepEqual(skippedOutcome, { repaired: 0, skipped: 2 });
+  assert.ok(h.state.records["pending-cross-char"]);
+  assert.ok(h.state.records["pending-out-of-scope"]);
 });

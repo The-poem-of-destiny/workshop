@@ -29,7 +29,36 @@ function fieldsChanged(form: ProjectForm, saved: ProjectForm, keys: ReadonlyArra
   return keys.some((key) => JSON.stringify(form[key]) !== JSON.stringify(saved[key]));
 }
 
-export function collectDirtyTabs(input: {
+export function resolveEditorDirtyState(input: {
+  form: ProjectForm;
+  saved: ProjectForm;
+  metadataDirty: boolean;
+  parsingAssets: number;
+  coverChecking: boolean;
+  coverPending: boolean;
+  galleryPending: boolean;
+  pendingFileLabels: readonly string[];
+  membershipDirty: boolean;
+}): { dirty: boolean; dirtyTabs: ReturnType<typeof collectDirtyTabs> } {
+  const dirty =
+    input.metadataDirty ||
+    input.parsingAssets > 0 ||
+    input.coverChecking ||
+    input.coverPending ||
+    input.galleryPending ||
+    input.pendingFileLabels.length > 0;
+  const dirtyTabs = collectDirtyTabs({
+    form: input.form,
+    saved: input.saved,
+    coverPending: input.coverPending,
+    galleryPending: input.galleryPending,
+    filesPending: input.pendingFileLabels.length > 0,
+    membershipDirty: input.membershipDirty,
+  });
+  return { dirty, dirtyTabs };
+}
+
+function collectDirtyTabs(input: {
   form: ProjectForm;
   saved: ProjectForm;
   coverPending: boolean;
@@ -108,29 +137,30 @@ export interface EditorLockContext {
   underReview: boolean;
   publishedWorking: boolean;
   workingVersionFrozen: boolean;
+  lazyForkEligible: boolean;
   hasPublished: boolean;
 }
 
 export function resolveEditorLockContext(
   entry: AuthorProject,
   workingVersionId: string | null,
-  workingVersionFrozen: boolean,
+  access: {
+    workingVersionFrozen: boolean;
+    underReview: boolean;
+    hiddenPublished: boolean;
+    lazyForkEligible: boolean;
+  },
   canAuthor: boolean,
 ): EditorLockContext {
-  const submission = entry.latestSubmission;
-  const underReview = Boolean(
-    submission &&
-      (submission.status === "pending" || submission.status === "checking") &&
-      (!workingVersionId || submission.versionId === workingVersionId),
-  );
   const publishedWorking = Boolean(workingVersionId && entry.project.publishedVersionId === workingVersionId);
   return {
     canAuthor,
     archived: Boolean(entry.project.archivedAt),
-    hiddenPublished: isHiddenPublishedProject(entry.project),
-    underReview,
+    hiddenPublished: access.hiddenPublished,
+    underReview: access.underReview,
     publishedWorking,
-    workingVersionFrozen,
+    workingVersionFrozen: access.workingVersionFrozen,
+    lazyForkEligible: access.lazyForkEligible,
     hasPublished: Boolean(entry.project.publishedVersionId),
   };
 }
@@ -143,7 +173,10 @@ export function resolveReadOnlyReason(lock: EditorLockContext): string | null {
     return "作品已归档，已锁定草稿编辑与文件上传；如需继续修改，请先前往「合集、记录与管理」取消归档。";
   }
   if (lock.hiddenPublished) {
-    return "作品已设为仅自己可见，已锁定新版本编辑；请先点击上方「公开展示」，再新建版本。";
+    return "作品已设为仅自己可见，已锁定新版本编辑；请先点击上方「公开展示」，再继续修改或新建版本。";
+  }
+  if (lock.lazyForkEligible) {
+    return null;
   }
   if (lock.underReview && lock.workingVersionFrozen) {
     return "当前版本正在审核中，内容已冻结；可点击上方「撤回审核并继续修改」，或点击顶栏「新建版本」创建新草稿。";
@@ -172,10 +205,17 @@ export function resolveEditorSubtitle(input: {
     return "作品已归档 · 已锁定新版本提交，线上版本仍可正常访问与安装";
   }
   if (input.lock.hiddenPublished) {
-    return "作品已设为仅自己可见 · 公开展示后可新建版本继续更新";
+    return "作品已设为仅自己可见 · 公开展示后可继续修改或新建版本";
   }
   if (input.lock.underReview && input.lock.workingVersionFrozen) {
-    return `当前版本正在审核（${input.draftVersionLabel}） · 线上已公开版本不受影响`;
+    return input.lock.hasPublished
+      ? `当前版本正在审核（${input.draftVersionLabel}） · 线上已公开版本不受影响`
+      : `当前版本正在审核（${input.draftVersionLabel}） · 审核期间不会公开`;
+  }
+  if (input.lock.lazyForkEligible) {
+    return input.lock.hasPublished
+      ? `保存草稿或上传文件时自动创建新版本草稿，不影响已公开版本 · 当前版本 ${input.draftVersionLabel}`
+      : `保存草稿或上传文件时自动创建新版本草稿 · 当前版本 ${input.draftVersionLabel}`;
   }
   if (!input.lock.hasPublished) {
     return `草稿尚未公开 · 当前草稿 ${input.draftVersionLabel}`;
@@ -210,8 +250,13 @@ export function resolveEditorStatus(input: {
   if (input.draftDirtyCount > 0) {
     return { tone: "bg-[var(--warning)]", text: `草稿未保存（${input.draftDirtyCount} 处）` };
   }
-  if (input.livePending) return { tone: "bg-[var(--warning)]", text: "草稿已保存 · 另有待保存项" };
-  return { tone: "bg-[#79c985]", text: "草稿已保存" };
+  if (input.livePending) {
+    return {
+      tone: "bg-[var(--warning)]",
+      text: input.lock.lazyForkEligible ? "可直接修改 · 另有待保存项" : "草稿已保存 · 另有待保存项",
+    };
+  }
+  return { tone: "bg-[#79c985]", text: input.lock.lazyForkEligible ? "可直接修改" : "草稿已保存" };
 }
 
 export function useUnsavedProtection(active: boolean, onDirtyChange?: (dirty: boolean) => void): void {
