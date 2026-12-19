@@ -26,7 +26,7 @@ Standalone Creative Workshop for the card project: the SillyTavern client bundle
 
 - Integrate through a PR from the task branch; batch related code, tests, config and docs into one PR.
 - Do not open a PR for docs, comments or small config alone; fold them into the next change.
-- Any PR that changes frontend UI (`apps/worker/web/`) must attach screenshots (before/after when modifying existing views, covering affected desktop/mobile states) in the PR description. In CLI/automated workflows (where web drag-and-drop upload is unavailable), store screenshots under `pr-<number>/` on the single orphan `evidence` branch—never create per-PR `evidence/*` branches.
+- Any PR that changes frontend UI (`apps/worker/web/`) must attach screenshots covering affected desktop and mobile states in the PR description. For each existing view, state and viewport, combine matching screenshots into one labeled image (before on the left, after on the right) and embed that image directly. For a new view, attach the resulting screenshot alone. In CLI/automated workflows (where web drag-and-drop upload is unavailable), store screenshots under `pr-<number>/` on the single orphan `evidence` branch—never create per-PR `evidence/*` branches.
 - Run `pnpm check` before opening a PR. Running `pnpm e2e:local` locally before opening a PR is optional (use it when reproducing or debugging E2E issues locally); CI `e2e` always runs the full suite as a required PR check.
 - After review and successful `check`, `e2e`, and `secrets`, enqueue the approved head through the [protected main queue](docs/operations/deployment-safety.md#main-merge-queue), including for Dependabot. Do not bypass the queue or fall back to direct merge if unavailable. Delete task branches after merge.
 
