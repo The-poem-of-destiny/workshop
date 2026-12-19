@@ -51,10 +51,12 @@ export function CollectionsManager({
     (title !== (original?.title ?? "") ||
       description !== (original?.description ?? "") ||
       !sameMemberOrder(selectedIds, original?.projectIds ?? []));
+  // The write is complete once the dialog closes, even while the list refreshes.
+  const protectChanges = dirty || (saving && (editing !== null || deleting !== null));
   useEffect(() => {
-    onDirtyChange(dirty || saving);
+    onDirtyChange(protectChanges);
     return () => onDirtyChange(false);
-  }, [dirty, saving, onDirtyChange]);
+  }, [protectChanges, onDirtyChange]);
 
   function dismissEditor(open: boolean): void {
     if (open || saving) return;
