@@ -2558,4 +2558,31 @@ test("review regressions: legacy copy before native row removes only legacy, pru
   const unrelatedOk = await h3.manager.preview(characterRegexIntent(V0_REGEX_OTHER));
   await h3.manager.confirm(unrelatedOk.previewId);
   assert.equal(h3.state.regex.length, 3);
+
+  // 4. Pending record with baseline.start must not be cleared when character packs cannot be read.
+  const h4 = harness();
+  h4.state.records["pending-start-unreadable"] = {
+    pending: true,
+    instance: {
+      instanceId: "pending-start-unreadable",
+      projectId: "start-proj",
+      version: "1",
+      location: { worldbook: null, character: "avatar.png" },
+      source: "native",
+      state: "baselineUnknown",
+      entryCount: 0,
+      regexCount: 0,
+      startCount: 1,
+    },
+    baseline: { book: [], regex: [], start: JSON.parse(startPackJson("v1")) },
+  };
+  h4.state.failPacks = true;
+  const unreadStartScan = await h4.manager.scan([]);
+  assert.equal(
+    unreadStartScan.ambiguous.some((a) => a.repair?.id === "clear-pending:pending-start-unreadable"),
+    false,
+  );
+  const unreadStartRepair = await h4.manager.repairAmbiguous([], ["clear-pending:pending-start-unreadable"]);
+  assert.deepEqual(unreadStartRepair, { repaired: 0, skipped: 1 });
+  assert.ok(h4.state.records["pending-start-unreadable"]);
 });

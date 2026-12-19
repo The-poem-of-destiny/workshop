@@ -77,7 +77,7 @@ function isExecutableTarget(snapshot: Snapshot, found: Discovery, target: Repair
   }
   if (!crossCharacter) {
     const needsRegex = Boolean(group?.regex.length || (recordChar && record.baseline.regex.length));
-    const needsStart = Boolean(group?.start);
+    const needsStart = Boolean(group?.start || (recordChar && record.baseline.start));
     if (needsRegex && (!snapshot.character || hasCharacterRegexFailure(snapshot))) return false;
     if (
       needsStart &&
