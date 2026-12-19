@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type ProjectSummary } from "../../api";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { api, getSessionGeneration, type ProjectSummary, subscribeSessionChange } from "../../api";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import {
   hasUsableAuthorTokenEstimate,
@@ -23,8 +23,11 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
   const instances = context?.installationScan?.instances ?? EMPTY_INSTANCES;
   const registryKey = JSON.stringify([...new Set(instances.map((instance) => instance.projectId))].sort());
   const { begin, invalidate } = useSessionRequestGuard();
+  const sessionGeneration = useSyncExternalStore(subscribeSessionChange, getSessionGeneration);
   useEffect(() => {
     void installedReload;
+    // A session change invalidates pending responses even if the installed registry is unchanged.
+    void sessionGeneration;
     if (!context?.connected) {
       invalidate();
       setInstalledProjects({});
@@ -74,7 +77,7 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
       setInstalledLoading(false);
     });
     return invalidate;
-  }, [context?.connected, enabled, registryKey, installedReload, begin, invalidate]);
+  }, [context?.connected, enabled, registryKey, installedReload, sessionGeneration, begin, invalidate]);
   const installedItems: InstalledItem[] = useMemo(() => {
     const cache = readAuthorTokenEstimateCache();
     return instances.map((instance) => {

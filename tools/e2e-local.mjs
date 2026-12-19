@@ -15,6 +15,7 @@ import {
   runWithdrawAndDeleteCheck,
 } from "./e2e/browser-authoring.mjs";
 import { runDraftShortcutCheck } from "./e2e/browser-draft-shortcut.mjs";
+import { runInstalledSessionCheck } from "./e2e/browser-installed-session.mjs";
 import { runBrowserPublicChecks } from "./e2e/browser-public.mjs";
 import { runStartPackCheck } from "./e2e/browser-start-pack.mjs";
 import { runUploadRecoveryChecks } from "./e2e/browser-upload-recovery.mjs";
@@ -43,6 +44,7 @@ async function main() {
         await runDraftShortcutCheck(browserCtx);
         await runStartPackCheck(browserCtx);
         await runUploadRecoveryChecks(browserCtx);
+        await runInstalledSessionCheck(browserCtx, state.project.project.id);
       });
     } else if (!httpOnly) {
       throw new Error(
