@@ -655,6 +655,7 @@ async function checkAccountMenu({ browser, base, observePage, check }) {
     await page.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
     const trigger = page.getByRole("button", { name: /^账号菜单/ });
+    const inbox = page.getByRole("button", { name: /^收件箱/ });
     const logout = page.getByRole("button", { name: "退出登录" });
     await trigger.waitFor();
     assert(
@@ -670,8 +671,11 @@ async function checkAccountMenu({ browser, base, observePage, check }) {
     assert(!(await logout.isVisible()), "logout is not a top-level action");
     await trigger.press("Enter");
     await page.keyboard.press("Tab");
+    await inbox.waitFor();
+    assert(await inbox.evaluate((el) => el === document.activeElement), "first Tab reaches inbox");
+    await page.keyboard.press("Tab");
     await logout.waitFor();
-    assert(await logout.evaluate((el) => el === document.activeElement), "Tab reaches logout");
+    assert(await logout.evaluate((el) => el === document.activeElement), "second Tab reaches logout");
     await page.keyboard.press("Escape");
     assert(await trigger.evaluate((el) => el === document.activeElement), "Escape restores avatar focus");
     await trigger.click();
@@ -865,13 +869,17 @@ async function checkRecommendations(ctx, state) {
       await page.locator(".detail").getByRole("button", { name: "订阅", exact: true }).click();
       await page.locator(".detail").getByRole("button", { name: "已订阅", exact: true }).waitFor();
       await subscriptionsCount.getByText(String(beforeSubscriptions + 1), { exact: true }).waitFor();
+      const commentBox = form.getByRole("textbox", { name: "推荐语（必填）" });
+      assert(
+        (await commentBox.isEnabled()) &&
+          (await form.getByRole("button", { name: "推荐当前版本", exact: true }).isDisabled()),
+        "successful subscribe enables comment input while keeping empty recommendation blocked",
+      );
+      await commentBox.fill("member explicit current version recommendation");
       assert(
         await form.getByRole("button", { name: "推荐当前版本", exact: true }).isEnabled(),
-        "successful subscribe immediately enables explicit recommendation",
+        "filling a recommendation comment enables submission",
       );
-      await form
-        .getByRole("textbox", { name: "公开推荐说明（可选）" })
-        .fill("member explicit current version recommendation");
       await form.getByRole("button", { name: "推荐当前版本", exact: true }).click();
       await form.getByRole("status").filter({ hasText: "当前版本推荐已保存。" }).waitFor();
       const before = await api(`/api/v1/me/state?ids=${project.project.id}`, {}, tokens.member);
@@ -888,7 +896,7 @@ async function checkRecommendations(ctx, state) {
       await subscriptionsCount.getByText(String(beforeSubscriptions), { exact: true }).waitFor();
       assert(
         (await form.getByRole("button", { name: "更新当前版本推荐", exact: true }).isDisabled()) &&
-          (await form.getByRole("textbox", { name: "公开推荐说明（可选）" }).isDisabled()) &&
+          (await commentBox.isDisabled()) &&
           (await form.getByRole("button", { name: "撤回当前版本推荐", exact: true }).isEnabled()),
         "unsubscribe immediately disables create/edit while preserving own retraction",
       );
@@ -897,13 +905,12 @@ async function checkRecommendations(ctx, state) {
       await form.getByText(ineligible, { exact: true }).waitFor();
       assert(
         (await form.getByRole("button", { name: "更新当前版本推荐", exact: true }).isDisabled()) &&
-          (await form.getByRole("textbox", { name: "公开推荐说明（可选）" }).isDisabled()) &&
+          (await commentBox.isDisabled()) &&
           (await form.getByRole("button", { name: "撤回当前版本推荐", exact: true }).isEnabled()),
         "reloaded authoritative state still forbids edits and permits own retraction",
       );
       assert(
-        (await form.getByRole("textbox", { name: "公开推荐说明（可选）" }).inputValue()) ===
-          initial.recommendation.comment,
+        (await commentBox.inputValue()) === initial.recommendation.comment,
         "reloaded backend state restores the own current-version recommendation",
       );
       await page.locator(".detail").getByRole("button", { name: "订阅", exact: true }).click();
@@ -912,7 +919,7 @@ async function checkRecommendations(ctx, state) {
         await form.getByRole("button", { name: "更新当前版本推荐", exact: true }).isEnabled(),
         "resubscribe restores edits immediately",
       );
-      await form.getByRole("textbox", { name: "公开推荐说明（可选）" }).fill("member edited after resubscribe");
+      await commentBox.fill("member edited after resubscribe");
       await form.getByRole("button", { name: "更新当前版本推荐", exact: true }).click();
       await form.getByRole("status").filter({ hasText: "当前版本推荐已保存。" }).waitFor();
       await page.locator(".detail").getByRole("button", { name: "已订阅", exact: true }).click();
@@ -957,7 +964,7 @@ async function checkRecommendations(ctx, state) {
       await page.locator(".detail").getByRole("button", { name: "写推荐语", exact: true }).click();
       await form.getByText(ineligible, { exact: true }).waitFor();
       assert(
-        (await form.getByRole("textbox", { name: "公开推荐说明（可选）" }).inputValue()) === "" &&
+        (await commentBox.inputValue()) === "" &&
           (await form.getByRole("button", { name: "撤回当前版本推荐", exact: true }).count()) === 0 &&
           (await form.getByRole("button", { name: "推荐当前版本", exact: true }).isDisabled()),
         "reopening after own retraction restores an empty ineligible editor without stale retract controls",
