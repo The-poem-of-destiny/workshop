@@ -26,7 +26,10 @@ import { gzipSync } from "node:zlib";
 // Legacy migration prompt (#300), v1.0.0-rc.14 site changelog (#301), and Official Toolbox lazy chunk (#302)
 // brought JS to ~427 KiB gzip; installed token stats (#310), reviewer regex order diff (#309), and v1.0.0-rc.16
 // changelog brought JS to ~432 KiB gzip; raise JS/total ceilings modestly to keep headroom.
-const budgets = { JavaScript: 440 * 1024, CSS: 96 * 1024 };
+// Migrating 26 legacy hand-written CSS sheets into Tailwind v4 utilities (#271) cut CSS by ~20 KiB gzip
+// (~64.2 KiB CSS) while moving class-name strings into JS (~458.4 KiB JS); shift 24 KiB of ceiling from
+// CSS to JS with the 536 KiB total ceiling unchanged.
+const budgets = { JavaScript: 464 * 1024, CSS: 72 * 1024 };
 const totalBudget = 536 * 1024;
 const defaultDirectory = fileURLToPath(new URL("../apps/worker/web/dist/", import.meta.url));
 
