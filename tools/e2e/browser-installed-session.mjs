@@ -67,7 +67,7 @@ function embeddedHost(base, projectId, { longPreview = false, toolbar = false } 
     ${longPreview ? '<div aria-hidden="true" style="height: 200px"></div>' : ""}`;
 }
 
-export async function runInstalledSessionCheck({ base, browser, observePage, check }, projectId) {
+export async function runInstalledSessionCheck({ api, base, browser, observePage, check }, projectId) {
   await check("browser installed projects load after sign-out in another tab", async () => {
     const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
     const release = Promise.withResolvers();
@@ -75,7 +75,7 @@ export async function runInstalledSessionCheck({ base, browser, observePage, che
       const account = await context.newPage();
       await observePage(account);
       await account.goto(base);
-      await account.evaluate((token) => localStorage.setItem("cw_session_token", token), tokens.member);
+      await account.evaluate((token) => localStorage.setItem("cw_session_token", token), tokens.memberLogout);
       await account.reload();
       await account.getByRole("button", { name: /账号菜单/ }).waitFor();
 
@@ -107,6 +107,10 @@ export async function runInstalledSessionCheck({ base, browser, observePage, che
       await account.getByRole("button", { name: /账号菜单/ }).click();
       await account.getByRole("button", { name: "退出登录", exact: true }).click();
       await workshop.getByRole("button", { name: /登录/ }).waitFor();
+      const revoked = await api("/api/v1/me", {}, tokens.memberLogout);
+      const intact = await api("/api/v1/me", {}, tokens.member);
+      assert(revoked.response.status === 401, "real sign-out revokes its dedicated session");
+      assert(intact.response.ok, "sign-out leaves the member session used by other scenarios active");
       release.resolve();
 
       await installed.getByText("E2E Project", { exact: true }).waitFor();
@@ -189,7 +193,9 @@ async function waitUntilShown(locator) {
   });
 }
 
-export async function runInstalledDialogScrollCheck({ base, browser, observePage, check, screenshot }, projectId) {
+export async function runInstalledDialogScrollCheck({ api, base, browser, observePage, check, screenshot }, projectId) {
+  const member = await api("/api/v1/me", {}, tokens.member);
+  assert(member.response.ok, "the Tavern preview scenario starts with an active member session");
   for (const mobile of [false, true]) {
     await check(
       `browser overflow stays reachable in the ${mobile ? "touch" : "short desktop"} Tavern preview`,
