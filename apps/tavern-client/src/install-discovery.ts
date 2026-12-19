@@ -210,8 +210,6 @@ function discoverRegex(
     }
   }
   const recordRows = legacyRegexAssignments(snapshot, assigned, suspect);
-  const idCounts = new Map<string, number>();
-  for (const row of regex) if (row.id) idCounts.set(row.id, (idCounts.get(row.id) ?? 0) + 1);
   for (const row of regex) {
     if (recordRows.has(row)) continue;
     try {
@@ -219,9 +217,7 @@ function discoverRegex(
       if (id) add(row, id, { worldbook: null, character }, "regex");
     } catch (error) {
       const project =
-        error instanceof Error && error.message === REGEX_UNVERSIONED_REASON && row.id && idCounts.get(row.id) === 1
-          ? unversionedRegexProject(row)
-          : undefined;
+        error instanceof Error && error.message === REGEX_UNVERSIONED_REASON ? unversionedRegexProject(row) : undefined;
       const scriptLabel = regexRowDisplayName(row);
       const repair = makeRegexRemovalRepair(character, row, snapshot.regexRewriteWarning);
       suspect(`角色:${character} / ${row.id}`, String(error), {
@@ -505,10 +501,12 @@ function resolveInstanceId(
     if (!rememberedMismatch && !groupLocationMismatch) return id.instanceId;
   }
   if (matchingRecords.length === 1) {
-    const candidateId = matchingRecords[0]![0];
-    const existing = groups.get(candidateId);
-    const sameFormatOrEmpty = !existing || existing.book.length === 0 || existing.instance.source === source;
-    if (sameFormatOrEmpty) return candidateId;
+    const [candidateId, candidateRecord] = matchingRecords[0]!;
+    if (!(kind === "book" && candidateRecord.instance.source === "native" && source === "legacy")) {
+      const existing = groups.get(candidateId);
+      const sameFormatOrEmpty = !existing || existing.book.length === 0 || existing.bookFormat === source;
+      if (sameFormatOrEmpty) return candidateId;
+    }
   }
   const prefix = source === "native" ? "unrecorded" : "legacy";
   return `${prefix}:${encodeURIComponent(id.projectId)}:${kind}:${encodeURIComponent(location.worldbook ?? location.character ?? "")}`;
@@ -633,6 +631,7 @@ function instanceAssembler(
       });
     }
     if (kind === "book") {
+      if (group.bookFormat === undefined) group.bookFormat = source;
       old.location.worldbook = location.worldbook;
       if (location.worldbook) {
         group.seenBooks ??= new Set();
@@ -700,7 +699,6 @@ const PREVIEW_AMBIGUITY_REASONS = new Set([
   "上次安装中途中断，完成状态待核对",
   "存在未完成的角色内容安装记录",
   "作品存在多份安装记录",
-  "安装标记被复制到了其他位置",
   "安装记录、版本或条目信息存在冲突",
   "条目的身份载体相互冲突",
   "同一世界书中存在重复安装的作品",
@@ -804,14 +802,10 @@ export function discover(snapshot: Snapshot): Discovery {
   const ambiguous: InstallAmbiguousItem[] = [];
   const groups = new Map<string, Group>();
   const ambiguousBooks = new Set<string>();
-  let ambiguousCharacter = false;
   const bookProjectBlockers = new Map<string, Map<string, Set<string>>>();
   const regexProjectBlockers = new Map<string, Set<string>>();
   const startContainerReasons = new Set<string>();
   const startProjectBlockers = new Map<string, Set<string>>();
-  const bookAmbiguityReasons = new Map<string, Set<string>>();
-  const characterAmbiguityReasons = new Set<string>();
-  const unversionedRegexProjects = new Set<string>();
   const repairTargets = new Map<string, RepairTarget>();
 
   const addScopedReason = (map: Map<string, Set<string>>, key: string, reason: string) => {
@@ -823,24 +817,15 @@ export function discover(snapshot: Snapshot): Discovery {
   const suspect: Suspect = (location, reason, scope) => {
     const label = reason.replace(/^Error: /, "");
     const safeReason = PREVIEW_AMBIGUITY_REASONS.has(label) ? label : "安装记录无法识别";
-    if (scope.book !== undefined) {
-      ambiguousBooks.add(scope.book);
-      addScopedReason(bookAmbiguityReasons, scope.book, safeReason);
-    }
+    if (scope.book !== undefined) ambiguousBooks.add(scope.book);
     if (scope.bookProject) {
       const perBook = bookProjectBlockers.get(scope.bookProject.book) ?? new Map<string, Set<string>>();
       addScopedReason(perBook, scope.bookProject.projectId, safeReason);
       bookProjectBlockers.set(scope.bookProject.book, perBook);
     }
-    if (scope.character) {
-      ambiguousCharacter = true;
-      characterAmbiguityReasons.add(safeReason);
-    }
     if (scope.regexProject) addScopedReason(regexProjectBlockers, scope.regexProject.toLowerCase(), safeReason);
     if (scope.unversionedRegexProject) {
-      const normalized = scope.unversionedRegexProject.toLowerCase();
-      unversionedRegexProjects.add(normalized);
-      addScopedReason(regexProjectBlockers, normalized, safeReason);
+      addScopedReason(regexProjectBlockers, scope.unversionedRegexProject.toLowerCase(), safeReason);
     }
     if (scope.startContainer) startContainerReasons.add(safeReason);
     if (scope.startProject) addScopedReason(startProjectBlockers, scope.startProject, safeReason);
@@ -901,14 +886,10 @@ export function discover(snapshot: Snapshot): Discovery {
     clearedPending,
     groups,
     ambiguousBooks,
-    ambiguousCharacter,
     bookProjectBlockers,
     regexProjectBlockers,
     startContainerReasons,
     startProjectBlockers,
-    unversionedRegexProjects,
-    bookAmbiguityReasons,
-    characterAmbiguityReasons,
     repairTargets,
     scan: {
       instances: validGroups.map((g) => g.instance),

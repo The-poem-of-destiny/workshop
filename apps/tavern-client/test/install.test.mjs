@@ -2493,3 +2493,69 @@ test("auto-heals damaged or duplicate index on install/convert, deduplicates cop
   await h.manager.confirm(reinstallGhost.previewId);
   assert.equal(h.state.records[wbDuringCharFail.instanceId], undefined);
 });
+
+test("review regressions: legacy copy before native row removes only legacy, prune-records preserves regex when regex read fails, and duplicate unversioned regex still blocks its project", async () => {
+  // 1. Legacy duplicate placed BEFORE the healthy native entry in the book array must still remove ONLY the legacy copy.
+  const h = harness();
+  const nativeId = await install(h, "A", "2");
+  h.state.books.A.unshift({
+    uid: 700,
+    name: "[WS]前置旧副本",
+    enabled: true,
+    content: "stale legacy before native",
+    extra: { cw_project_id: "p", cw_project_version: "1", cw_entry_key: "old-k" },
+  });
+  const scanOrder = await h.manager.scan(["A"]);
+  const groupRepair = scanOrder.ambiguous.find((a) => a.repair?.kind === "remove-book-group");
+  assert.ok(groupRepair?.repair);
+  assert.ok(groupRepair.targetName?.includes("前置旧副本"));
+  await h.manager.repairAmbiguous(["A"], [groupRepair.repair.id]);
+  const afterOrder = await h.manager.scan(["A"]);
+  assert.equal(
+    h.state.books.A.some((row) => row.name === "[WS]前置旧副本"),
+    false,
+  );
+  assert.ok(afterOrder.instances.some((inst) => inst.instanceId === nativeId));
+
+  // 2. prune-records while character regex read fails must conservatively preserve regex ownership on redundant records.
+  const h2 = harness();
+  const regMod = await install(h2, "A", "1");
+  const liveRegex = clone(h2.state.regex[0]);
+  h2.state.records["dup-with-regex"] = {
+    instance: {
+      instanceId: "dup-with-regex",
+      projectId: "p",
+      version: "1",
+      location: { worldbook: "A", character: "avatar.png" },
+      source: "native",
+      state: "clean",
+      entryCount: 1,
+      regexCount: 1,
+      startCount: 0,
+    },
+    baseline: { book: [], regex: [liveRegex], start: null },
+  };
+  h2.state.failRegex = true;
+  const failScan = await h2.manager.scan(["A"]);
+  const pruneRepair = failScan.ambiguous.find((a) => a.repair?.kind === "prune-records");
+  assert.ok(pruneRepair?.repair);
+  await h2.manager.repairAmbiguous(["A"], [pruneRepair.repair.id]);
+  const prunedId = h2.state.records[regMod]?.instance.location.worldbook === null ? regMod : "dup-with-regex";
+  assert.ok(
+    h2.state.records[prunedId],
+    "redundant record with baseline.regex must not be deleted when regex is unreadable",
+  );
+  assert.equal(h2.state.records[prunedId].instance.location.worldbook, null);
+  assert.equal(h2.state.records[prunedId].baseline.regex.length, 1);
+
+  // 3. Duplicate unversioned creative_workshop:<projectId>:... regex rows must still block that project (and not unrelated projects).
+  const h3 = harness();
+  h3.state.regex = [unversionedRegexRow(), unversionedRegexRow()];
+  await assert.rejects(
+    h3.manager.preview(characterRegexIntent(V0_REGEX_PROJECT)),
+    /当前角色卡（正则缺少有效的版本或安装记录）.*待核对内容/,
+  );
+  const unrelatedOk = await h3.manager.preview(characterRegexIntent(V0_REGEX_OTHER));
+  await h3.manager.confirm(unrelatedOk.previewId);
+  assert.equal(h3.state.regex.length, 3);
+});

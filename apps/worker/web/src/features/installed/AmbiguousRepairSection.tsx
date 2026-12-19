@@ -213,8 +213,6 @@ export function AmbiguousRepairDialog({
   }, [repairs]);
 
   const selectedSet = new Set(selectedIds);
-  const selectedRepairs = repairs.filter((item) => selectedSet.has(item.id));
-  const hasDestructiveSelected = selectedRepairs.some((item) => !isNonDestructiveRepair(item.kind));
   const hasDestructiveAny = repairs.some((item) => !isNonDestructiveRepair(item.kind));
   const allSelected = repairs.length > 0 && selectedIds.length === repairs.length;
 
@@ -228,7 +226,7 @@ export function AmbiguousRepairDialog({
         <DialogHeader>
           <DialogTitle>{hasDestructiveAny ? "确认勾选并修复异常项" : "确认修复工坊索引与本地记录"}</DialogTitle>
           <DialogDescription>
-            {hasDestructiveSelected || hasDestructiveAny
+            {hasDestructiveAny
               ? "请逐项核对并勾选需要执行的修复操作。未勾选的项目不会改动；执行清理或重置前建议先备份世界书和角色卡。"
               : "以下操作仅重建索引或清理冗余本地记录，不会删除任何世界书正文、正则或开局设定。"}
           </DialogDescription>
@@ -307,7 +305,7 @@ export function AmbiguousRepairDialog({
             })}
           </ul>
         </div>
-        <div className="flex flex-wrap justify-end gap-2 border-t border-border px-5 py-3.5 max-sheet:flex-col-reverse max-sheet:[&>button]:w-full">
+        <div className="flex flex-wrap justify-end gap-2 border-t border-border px-5 py-3.5 max-sheet:flex-col-reverse max-sheet:pb-[calc(14px_+_env(safe-area-inset-bottom,0px))] max-sheet:[&>button]:w-full">
           <Button type="button" variant="ghost" disabled={repairing} onClick={onClose}>
             取消
           </Button>

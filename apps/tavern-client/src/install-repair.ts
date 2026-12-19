@@ -191,8 +191,10 @@ function hasLiveRegexForRecord(
   record: RecordSet,
   currentCharacter: string | null,
   liveRegexIds: ReadonlySet<string>,
+  regexReadable: boolean,
 ): boolean {
   if (!record.baseline.regex.length) return false;
+  if (!regexReadable) return true;
   if (record.instance.location.character && record.instance.location.character !== currentCharacter) {
     // Another character may still own those regexes; do not delete them blindly.
     return true;
@@ -204,8 +206,9 @@ function pruneBookFromRecord(
   record: RecordSet,
   currentCharacter: string | null,
   liveRegexIds: ReadonlySet<string>,
+  regexReadable: boolean,
 ): RecordSet | undefined {
-  const keepsRegex = hasLiveRegexForRecord(record, currentCharacter, liveRegexIds);
+  const keepsRegex = hasLiveRegexForRecord(record, currentCharacter, liveRegexIds, regexReadable);
   const keepsStart = Boolean(record.baseline.start);
   if (!keepsRegex && !keepsStart) return undefined;
   return {
@@ -226,9 +229,10 @@ function pruneStartFromRecord(
   record: RecordSet,
   currentCharacter: string | null,
   liveRegexIds: ReadonlySet<string>,
+  regexReadable: boolean,
 ): RecordSet | undefined {
   const keepsBook = Boolean(record.instance.location.worldbook);
-  const keepsRegex = hasLiveRegexForRecord(record, currentCharacter, liveRegexIds);
+  const keepsRegex = hasLiveRegexForRecord(record, currentCharacter, liveRegexIds, regexReadable);
   if (!keepsBook && !keepsRegex) return undefined;
   return {
     ...record,
@@ -371,11 +375,19 @@ async function applyRecordRepairs(host: InstallHost, snapshot: Snapshot, batch: 
   if (batch.pendingIdsToDelete.size === 0 && batch.bookRecordPrunes.size === 0 && batch.startRecordPrunes.size === 0) {
     return;
   }
-  const liveRegexIds = new Set(
-    (snapshot.character && !hasCharacterRegexFailure(snapshot) ? host.regex() : [])
-      .map((row) => (typeof row.id === "string" ? row.id : ""))
-      .filter(Boolean),
+  let regexReadable = Boolean(
+    snapshot.character && !hasCharacterRegexFailure(snapshot) && host.character() === snapshot.character,
   );
+  const liveRegexIds = new Set<string>();
+  if (regexReadable) {
+    try {
+      for (const row of host.regex()) {
+        if (typeof row.id === "string" && row.id) liveRegexIds.add(row.id);
+      }
+    } catch {
+      regexReadable = false;
+    }
+  }
   await host.saveRecords((latest: Record<string, RecordSet>) => {
     const next = { ...latest };
     for (const instanceId of batch.pendingIdsToDelete) {
@@ -384,14 +396,14 @@ async function applyRecordRepairs(host: InstallHost, snapshot: Snapshot, batch: 
     for (const instanceId of batch.bookRecordPrunes) {
       const existing = next[instanceId];
       if (!existing) continue;
-      const updated = pruneBookFromRecord(existing, snapshot.character, liveRegexIds);
+      const updated = pruneBookFromRecord(existing, snapshot.character, liveRegexIds, regexReadable);
       if (updated) next[instanceId] = updated;
       else delete next[instanceId];
     }
     for (const instanceId of batch.startRecordPrunes) {
       const existing = next[instanceId];
       if (!existing) continue;
-      const updated = pruneStartFromRecord(existing, snapshot.character, liveRegexIds);
+      const updated = pruneStartFromRecord(existing, snapshot.character, liveRegexIds, regexReadable);
       if (updated) next[instanceId] = updated;
       else delete next[instanceId];
     }

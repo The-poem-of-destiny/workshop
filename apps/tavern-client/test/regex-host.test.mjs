@@ -87,5 +87,21 @@ test("raw regex proof accepts TavernHelper >= 4.13.1 and warns without blocking 
   assert.equal(warn([card], "4.14.0"), null);
   assert.match(warn([card], "4.12.9") ?? "", /低于 4\.13\.1/);
   assert.match(warn([card], undefined) ?? "", /无法确认当前酒馆助手版本/);
+  assert.match(warn([card], "dev") ?? "", /无法确认当前酒馆助手版本/);
   assert.match(warn([{ ...card, json_data: JSON.stringify({ data: overwritten }) }], "4.14.0") ?? "", /特殊正则设置/);
+
+  const emptyCard = {
+    avatar: "card.png",
+    shallow: false,
+    data: { extensions: {} },
+    json_data: JSON.stringify({ data: { extensions: {} } }),
+  };
+  assert.equal(
+    canRoundTripCharacterRegex({ characterId: "0", characters: [emptyCard] }, "card.png", [], "4.14.0"),
+    true,
+  );
+  assert.equal(
+    characterRegexRewriteWarning({ characterId: "0", characters: [emptyCard] }, "card.png", [], "4.14.0"),
+    null,
+  );
 });

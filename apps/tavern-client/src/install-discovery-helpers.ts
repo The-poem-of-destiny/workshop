@@ -14,7 +14,6 @@ import { inspectExternalPackContainer, isPlainRecord } from "./pack-host.js";
 type SuspectScope = {
   book?: string;
   bookProject?: { book: string; projectId: string };
-  character?: boolean;
   regexProject?: string;
   startContainer?: boolean;
   startProject?: string;

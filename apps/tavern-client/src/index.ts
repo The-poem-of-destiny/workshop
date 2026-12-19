@@ -103,13 +103,14 @@ const installations = createInstallManager(
     book: (name) => getWorldbook(name),
     ...characterRegexHost(getTavernRegexes, updateTavernRegexesWith),
     regexRewriteWarning(character, rows) {
+      let helperVersion: string | undefined;
       try {
-        return characterRegexRewriteWarning(
-          getSillyTavernContext(),
-          character,
-          rows,
-          typeof getTavernHelperVersion === "function" ? getTavernHelperVersion() : undefined,
-        );
+        helperVersion = typeof getTavernHelperVersion === "function" ? getTavernHelperVersion() : undefined;
+      } catch {
+        helperVersion = undefined;
+      }
+      try {
+        return characterRegexRewriteWarning(getSillyTavernContext(), character, rows, helperVersion);
       } catch {
         return null;
       }

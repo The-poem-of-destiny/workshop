@@ -73,11 +73,13 @@ export function canRoundTripCharacterRegex(
     const card = cards[index];
     if (card?.avatar !== character || cards.filter((item) => item?.avatar === character).length !== 1) return false;
     if (card.shallow !== undefined && card.shallow !== false) return false;
-    const raw = card.data?.extensions?.regex_scripts;
+    const rawValue = card.data?.extensions?.regex_scripts;
+    const raw = rawValue === undefined ? [] : rawValue;
     if (!Array.isArray(raw) || raw.length !== visibleRows.length) return false;
     if (card.json_data !== undefined && card.json_data !== null && card.json_data !== "") {
       if (typeof card.json_data !== "string") return false;
-      const mirror = JSON.parse(card.json_data)?.data?.extensions?.regex_scripts;
+      const mirrorValue = JSON.parse(card.json_data)?.data?.extensions?.regex_scripts;
+      const mirror = mirrorValue === undefined ? [] : mirrorValue;
       if (!Array.isArray(mirror) || stable(mirror) !== stable(raw)) return false;
     }
     const seen = new Set<string>();
@@ -135,7 +137,7 @@ export function characterRegexRewriteWarning(
   helperVersion: string | undefined,
 ): string | null {
   const trimmedVersion = typeof helperVersion === "string" ? helperVersion.trim() : "";
-  if (!trimmedVersion) {
+  if (!trimmedVersion || !parseSemver(trimmedVersion)) {
     return `无法确认当前酒馆助手版本（建议 ${MIN_AUDITED_HELPER_VERSION} 及以上），改写角色卡正则列表时可能重置部分正则的高级设置；建议先备份角色卡。`;
   }
   if (!isTavernHelperVersionAtLeast(trimmedVersion, MIN_AUDITED_HELPER_VERSION)) {

@@ -58,6 +58,7 @@ export type Group = {
   book: Row[];
   regex: Row[];
   start: StartContentPack | null;
+  bookFormat?: "native" | "legacy";
   invalid?: boolean;
   seenBooks?: Set<string>;
 };
@@ -75,14 +76,10 @@ export type Discovery = {
   groups: Map<string, Group>;
   scan: InstallScan;
   ambiguousBooks: Set<string>;
-  ambiguousCharacter: boolean;
   bookProjectBlockers: Map<string, Map<string, Set<string>>>;
   regexProjectBlockers: Map<string, Set<string>>;
   startContainerReasons: Set<string>;
   startProjectBlockers: Map<string, Set<string>>;
-  unversionedRegexProjects: Set<string>;
-  bookAmbiguityReasons: Map<string, Set<string>>;
-  characterAmbiguityReasons: Set<string>;
   repairTargets: Map<string, RepairTarget>;
 };
 export type Plan = {
