@@ -62,11 +62,14 @@ function rejectedFields(reason: unknown, form: ProjectForm): Errors | null {
   return Object.keys(errors).length ? errors : null;
 }
 
-function locate(root: HTMLElement | null): boolean {
+function locate(root: HTMLElement | null, errorId: string): boolean {
   if (!root) return false;
-  const target = [...root.querySelectorAll<HTMLElement>('[aria-invalid="true"], [data-metadata-error]')].find(
-    (el) => !el.closest("[hidden]"),
+  const control = [...root.querySelectorAll<HTMLElement>(`[aria-describedby~="${CSS.escape(errorId)}"]`)].find(
+    (el) => !el.closest("[hidden]") && !el.matches(":disabled"),
   );
+  const message = root.querySelector<HTMLElement>(`#${CSS.escape(errorId)}`);
+  // Compound controls may expose only a focusable field-level message.
+  const target = control ?? (message && !message.closest("[hidden]") ? message : null);
   if (!target) return false;
   for (let el: HTMLElement | null = target; el; el = el.parentElement) {
     if (el instanceof HTMLDetailsElement) el.open = true;
@@ -77,12 +80,12 @@ function locate(root: HTMLElement | null): boolean {
   return true;
 }
 
-function scheduleLocateAfterTabSwitch(root: { current: HTMLElement | null }): () => void {
+function scheduleLocateAfterTabSwitch(root: { current: HTMLElement | null }, errorId: string): () => void {
   let innerFrame = 0;
   const outerFrame = requestAnimationFrame(() => {
-    if (!locate(root.current)) {
+    if (!locate(root.current, errorId)) {
       innerFrame = requestAnimationFrame(() => {
-        locate(root.current);
+        locate(root.current, errorId);
       });
     }
   });
@@ -90,6 +93,36 @@ function scheduleLocateAfterTabSwitch(root: { current: HTMLElement | null }): ()
     cancelAnimationFrame(outerFrame);
     if (innerFrame) cancelAnimationFrame(innerFrame);
   };
+}
+
+// Each group follows the visible control order inside its tab.
+const PROFILE_FIELDS = [
+  "title",
+  "projectType",
+  "summary",
+  "description",
+  "discordThreadUrl",
+  "includedTypes",
+  "tags",
+] as const;
+const VERSION_FIELDS = ["versionLabel", "schemaVersion", "changelog"] as const;
+const COVER_FIELDS = ["coverPositionX", "coverPositionY", "coverZoom"] as const;
+const ADVANCED_FIELDS = ["requirements", "variableUsage", "authorTokenEstimate"] as const;
+// Creation combines version and cover in one tab; editing keeps them separate
+// but places visuals immediately after the version tab.
+const FIELD_ORDER: readonly Field[] = [...PROFILE_FIELDS, ...VERSION_FIELDS, ...COVER_FIELDS, ...ADVANCED_FIELDS];
+
+function firstMetadataError(
+  errors: Errors,
+  relationError: string | null,
+  tokenError: string | null,
+): [Field, string] | null {
+  for (const field of FIELD_ORDER) {
+    const message =
+      errors[field] ?? (field === "requirements" ? relationError : field === "authorTokenEstimate" ? tokenError : null);
+    if (message) return [field, message];
+  }
+  return null;
 }
 
 export function useMetadataFeedback(
@@ -113,6 +146,10 @@ export function useMetadataFeedback(
   }
   const relations = requirementStatus(form.requirements);
   const tokenError = tokenEstimateError(form.authorTokenEstimate, previous);
+  if (identity !== "create") {
+    if (!form.title.trim()) errors.title = "请填写作品标题。";
+    if (!form.projectType) errors.projectType = "请选择主要分类。";
+  }
   if (countCodePoints(form.summary) > MAX_SUMMARY_LENGTH)
     errors.summary = `卡片简介最多 ${MAX_SUMMARY_LENGTH} 字，请精简后再保存。`;
   if (countCodePoints(form.changelog) > MAX_CHANGELOG_LENGTH)
@@ -125,59 +162,36 @@ export function useMetadataFeedback(
     return true;
   }
 
-  // The API's field order differs from the two forms (notably the two
-  // version fields). The footer and "去修改" must refer to the same control.
-  const firstEntry: [Field, string] | null =
-    (errors.title ? ["title", errors.title] : null) ??
-    (identity === "create"
-      ? ((errors.projectType ? ["projectType", errors.projectType] : null) ??
-        (errors.includedTypes ? ["includedTypes", errors.includedTypes] : null) ??
-        (errors.coverPositionX ? ["coverPositionX", errors.coverPositionX] : null) ??
-        (errors.coverPositionY ? ["coverPositionY", errors.coverPositionY] : null) ??
-        (errors.coverZoom ? ["coverZoom", errors.coverZoom] : null) ??
-        (errors.versionLabel ? ["versionLabel", errors.versionLabel] : null) ??
-        (errors.summary ? ["summary", errors.summary] : null) ??
-        (errors.description ? ["description", errors.description] : null) ??
-        (errors.changelog ? ["changelog", errors.changelog] : null))
-      : ((errors.versionLabel ? ["versionLabel", errors.versionLabel] : null) ??
-        (errors.summary ? ["summary", errors.summary] : null) ??
-        (errors.description ? ["description", errors.description] : null) ??
-        (errors.changelog ? ["changelog", errors.changelog] : null) ??
-        (errors.projectType ? ["projectType", errors.projectType] : null) ??
-        (errors.includedTypes ? ["includedTypes", errors.includedTypes] : null))) ??
-    (errors.tags ? ["tags", errors.tags] : null) ??
-    (errors.schemaVersion ? ["schemaVersion", errors.schemaVersion] : null) ??
-    (errors.discordThreadUrl ? ["discordThreadUrl", errors.discordThreadUrl] : null) ??
-    (errors.requirements ? ["requirements", errors.requirements] : null) ??
-    (relations.firstError ? ["requirements", relations.firstError] : null) ??
-    (errors.variableUsage ? ["variableUsage", errors.variableUsage] : null) ??
-    (errors.authorTokenEstimate ? ["authorTokenEstimate", errors.authorTokenEstimate] : null) ??
-    (tokenError ? ["authorTokenEstimate", tokenError] : null) ??
-    (errors.coverPositionX ? ["coverPositionX", errors.coverPositionX] : null) ??
-    (errors.coverPositionY ? ["coverPositionY", errors.coverPositionY] : null) ??
-    (errors.coverZoom ? ["coverZoom", errors.coverZoom] : null);
+  // The API field order differs from the visible form. The footer and
+  // "去修改" must refer to the same field.
+  const firstEntry = firstMetadataError(errors, relations.firstError, tokenError);
   const firstField = firstEntry?.[0] ?? null;
   const first = firstEntry?.[1] ?? null;
   const firstFieldRef = useRef(firstField);
   firstFieldRef.current = firstField;
 
   function locateFirst() {
-    const mode = beforeLocateRef.current?.(firstFieldRef.current);
+    const field = firstFieldRef.current;
+    if (!field) return;
+    const mode = beforeLocateRef.current?.(field);
     if (mode === "handled") return;
+    const errorId = `${id}-${field}`;
     if (mode === "switched") {
-      scheduleLocateAfterTabSwitch(root);
+      scheduleLocateAfterTabSwitch(root, errorId);
       return;
     }
-    locate(root.current);
+    locate(root.current, errorId);
   }
 
   useEffect(() => {
-    if (rejection?.identity !== identity) return;
-    const mode = beforeLocateRef.current?.(firstFieldRef.current);
+    const field = firstFieldRef.current;
+    if (rejection?.identity !== identity || !field) return;
+    const mode = beforeLocateRef.current?.(field);
     if (mode === "handled") return;
-    if (mode === "switched") return scheduleLocateAfterTabSwitch(root);
-    locate(root.current);
-  }, [identity, rejection]);
+    const errorId = `${id}-${field}`;
+    if (mode === "switched") return scheduleLocateAfterTabSwitch(root, errorId);
+    locate(root.current, errorId);
+  }, [id, identity, rejection]);
 
   function control(field: Field) {
     return errors[field] ? { className: "is-invalid", "aria-invalid": true, "aria-describedby": `${id}-${field}` } : {};

@@ -1,3 +1,4 @@
+import { clsx } from "clsx";
 import { Search, X } from "lucide-react";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, type ProjectSummary } from "../../../api";
@@ -158,32 +159,38 @@ export function ProjectTargetPicker({
 
   if (projectId.trim()) {
     return (
-      <div className="req-project-picker">
-        <span className="req-project-label">已选站内作品</span>
-        <div className="req-project-selected">
-          <div className="req-project-selected-main">
-            <strong id={`${idPrefix}-selected-project`}>{selected ? selected.title : "站内作品"}</strong>
-            <div className="req-project-selected-meta">
+      <div className="relative grid gap-1.5">
+        <span className="text-[13px] text-[var(--muted)]">已选站内作品</span>
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[7px] border border-[rgba(207,169,110,0.42)] bg-[rgba(207,169,110,0.08)] px-3 py-2">
+          <div className="grid min-w-0 gap-1">
+            <strong id={`${idPrefix}-selected-project`} className="text-sm font-semibold text-[var(--text)]">
+              {selected ? selected.title : "站内作品"}
+            </strong>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-[var(--muted)]">
               {selected ? (
                 <>
-                  <span className="req-project-badge">{selected.projectType}</span>
+                  <span className="rounded-full border border-[var(--border-strong)] px-1.5 py-px text-xs text-[var(--accent-strong)]">
+                    {selected.projectType}
+                  </span>
                   <span>作者：{selected.author.name}</span>
                 </>
               ) : (
-                <code title={projectId}>{shortProjectId(projectId)}</code>
+                <code title={projectId} className="rounded bg-white/[0.06] px-1.5 py-px text-xs text-[var(--dim)]">
+                  {shortProjectId(projectId)}
+                </code>
               )}
             </div>
           </div>
           <button
             type="button"
-            className="req-project-clear"
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2.5 text-[13px] font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-45"
             disabled={disabled}
             aria-label="清除已选作品"
             aria-describedby={`${idPrefix}-selected-project`}
             ref={clearButton}
             onClick={() => choose("")}
           >
-            <X aria-hidden="true" />
+            <X className="size-3.5" aria-hidden="true" />
             更换
           </button>
         </div>
@@ -192,15 +199,19 @@ export function ProjectTargetPicker({
   }
 
   return (
-    <div className="req-project-picker">
-      <label htmlFor={`${idPrefix}-project-search`}>
-        站内作品
-        <div className="req-project-search-wrap">
-          <Search className="req-project-search-icon" aria-hidden="true" />
+    <div className="relative grid gap-1.5">
+      <label
+        htmlFor={`${idPrefix}-project-search`}
+        className="flex flex-col gap-1.5 text-xs font-medium text-[var(--muted)]"
+      >
+        <span>站内作品</span>
+        <div className="relative flex items-center">
+          <Search className="pointer-events-none absolute left-2.5 size-4 text-[var(--dim)]" aria-hidden="true" />
           <Input
             id={`${idPrefix}-project-search`}
             ref={searchInput}
             role="combobox"
+            className="pl-8"
             aria-invalid={Boolean(errorId)}
             aria-describedby={errorId}
             aria-autocomplete="list"
@@ -234,13 +245,15 @@ export function ProjectTargetPicker({
 
       {showDropdown ? (
         <div
-          className="req-project-dropdown"
+          className="grid max-h-[260px] auto-rows-max gap-1 overflow-y-auto rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] p-1.5 shadow-[0_10px_26px_rgba(0,0,0,0.32)]"
           id={listId}
           role="listbox"
           aria-label="站内作品搜索结果"
           aria-busy={results === null}
         >
-          {results === null ? <p className="req-project-empty">正在搜索站内作品…</p> : null}
+          {results === null ? (
+            <p className="m-0 px-2.5 py-2 text-[13px] text-[var(--muted)]">正在搜索站内作品…</p>
+          ) : null}
           {options.map(({ id, project }, index) => (
             <button
               id={`${listId}-${index}`}
@@ -249,24 +262,33 @@ export function ProjectTargetPicker({
               role="option"
               tabIndex={-1}
               aria-selected={id === activeId}
-              className={project ? "req-project-option" : "req-project-option req-project-option-direct"}
+              className={clsx(
+                "grid w-full gap-0.5 rounded-md border border-transparent bg-transparent px-2.5 py-2 text-left transition-colors hover:border-[rgba(207,169,110,0.35)] hover:bg-[rgba(207,169,110,0.1)] aria-selected:bg-[rgba(207,169,110,0.14)] aria-selected:outline-2 aria-selected:outline-[var(--accent)] aria-selected:-outline-offset-2",
+                !project && "rounded border-t border-dashed border-t-[var(--border)]",
+              )}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => choose(id, project)}
             >
-              <span className="req-project-option-title">{project?.title ?? "直接使用该项目 ID"}</span>
-              <span className="req-project-option-meta">
+              <span className="text-sm font-medium text-[var(--text)]">{project?.title ?? "直接使用该项目 ID"}</span>
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--muted)]">
                 {project ? (
                   <>
-                    <span className="req-project-badge">{project.projectType}</span>
+                    <span className="rounded-full border border-[var(--border-strong)] px-1.5 py-px text-xs text-[var(--accent-strong)]">
+                      {project.projectType}
+                    </span>
                     <span>{project.author.name}</span>
                   </>
                 ) : null}
-                <code>{project ? shortProjectId(id) : id}</code>
+                <code className="rounded bg-white/[0.06] px-1.5 py-px text-xs text-[var(--dim)]">
+                  {project ? shortProjectId(id) : id}
+                </code>
               </span>
             </button>
           ))}
           {results !== null && options.length === 0 ? (
-            <p className="req-project-empty">未找到匹配作品，可更换关键词，或直接粘贴作品链接 / 项目 ID。</p>
+            <p className="m-0 px-2.5 py-2 text-[13px] text-[var(--muted)]">
+              未找到匹配作品，可更换关键词，或直接粘贴作品链接 / 项目 ID。
+            </p>
           ) : null}
         </div>
       ) : null}

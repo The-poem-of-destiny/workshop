@@ -508,12 +508,33 @@ async function checkStaleCollectionSave(page, id, api) {
       (await editor.getByRole("textbox", { name: /合集简介/ }).inputValue()) === "在另一设备修改了简介",
     "explicit discard loads the winning snapshot",
   );
-  const [updated] = await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith(path) && r.request().method() === "PATCH"),
-    save.click(),
-  ]);
-  assert(updated.ok(), "the refreshed collection can be saved");
-  await editor.waitFor({ state: "hidden" });
+  const list = "**/api/v1/me/collections";
+  const release = Promise.withResolvers();
+  await page.route(
+    list,
+    async (route) => {
+      await release.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    const [updated] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith(path) && r.request().method() === "PATCH"),
+      page.waitForRequest(list),
+      save.click(),
+    ]);
+    assert(updated.ok(), "the refreshed collection can be saved");
+    await editor.waitFor({ state: "hidden" });
+    for (const name of ["编辑", "删除"]) {
+      assert(await card.getByRole("button", { name, exact: true }).isDisabled(), "cannot reopen a stale collection");
+    }
+    // A pending list refresh must not trigger the unsaved changes prompt.
+    await page.getByRole("button", { name: /命定之诗与黄昏之歌/ }).click();
+    await page.getByRole("searchbox", { name: "搜索" }).waitFor();
+  } finally {
+    release.resolve();
+  }
 }
 
 async function checkStaleCollectionOrder(ctx) {
@@ -680,7 +701,6 @@ export async function runAuthorCollectionCheck(ctx) {
     await checkPendingMembership(page, createdCollection.id, JSON.parse(temp.body).id, api);
     await checkStaleCollectionSave(page, createdCollection.id, api);
 
-    await page.getByRole("button", { name: /命定之诗与黄昏之歌/ }).click();
     await page.getByRole("searchbox", { name: "搜索" }).fill("E2E Pending");
     await page.getByRole("searchbox", { name: "搜索" }).press("Enter");
     await page.locator(".card", { hasText: "E2E Pending" }).first().locator(".card-title").click();

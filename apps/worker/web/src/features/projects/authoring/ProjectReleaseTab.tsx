@@ -20,6 +20,7 @@ export function ProjectReleaseTab({
   metadataUnsaved,
   filesBusy,
   frozen,
+  readOnlyReason,
   dirty,
   worldbook,
   regexAssets,
@@ -54,6 +55,7 @@ export function ProjectReleaseTab({
   metadataUnsaved: boolean;
   filesBusy: boolean;
   frozen: boolean;
+  readOnlyReason?: string | null;
   dirty: boolean;
   worldbook: ReturnType<typeof useDraftAssetSelection>["worldbook"];
   regexAssets: ReturnType<typeof useDraftAssetSelection>["regexAssets"];
@@ -146,6 +148,7 @@ export function ProjectReleaseTab({
           placeholder="说明本版本新增、调整或修复的内容…"
           disabled={disabled}
           invalid={changelogTooLong || Boolean(feedback.control("changelog")["aria-invalid"])}
+          ariaDescribedBy={feedback.control("changelog")["aria-describedby"]}
           minHeightClass="min-h-[185px]"
           onChange={(next) => update("changelog", next)}
         />
@@ -159,6 +162,7 @@ export function ProjectReleaseTab({
         metadataUnsaved={metadataUnsaved}
         busy={filesBusy}
         frozen={frozen}
+        readOnlyReason={readOnlyReason}
         dirty={dirty}
         worldbook={worldbook}
         regexAssets={regexAssets}
