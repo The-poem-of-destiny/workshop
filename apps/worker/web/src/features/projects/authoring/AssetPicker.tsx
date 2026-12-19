@@ -6,6 +6,8 @@ import { FieldError } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
 import { keyedItems } from "../../../lib/keyedItems";
 import { fileKey, formatBytes, type RegexAsset, type StartAsset, type WorldbookAsset } from "./preview";
+import type { useDraftAssetSelection } from "./useDraftAssetSelection";
+import type { useDraftSubmissionActions } from "./useDraftSubmissionActions";
 
 const REGEX_PAGE_SIZE = 60;
 
@@ -44,7 +46,11 @@ function AssetRowShell({
   hasFile,
   uploaded,
   summary,
-  renderActions,
+  detailsToggle,
+  removeLabel,
+  restoreTitle = "撤销选择，恢复当前草稿原内容",
+  onRemove,
+  onSave,
   alerts,
   details,
   onFiles,
@@ -59,7 +65,11 @@ function AssetRowShell({
   hasFile: boolean;
   uploaded: boolean;
   summary: ReactNode;
-  renderActions: (openPicker: () => void) => ReactNode;
+  detailsToggle?: { expanded: boolean; label: string; toggle: () => void };
+  removeLabel: string;
+  restoreTitle?: string;
+  onRemove: () => void;
+  onSave: () => void;
   alerts?: ReactNode;
   details?: ReactNode;
   onFiles: (files: FileList) => void;
@@ -123,7 +133,40 @@ function AssetRowShell({
           </div>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2">{renderActions(openPicker)}</div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {hasFile && !uploaded ? (
+            <button type="button" onClick={onSave} disabled={disabled} className={PRIMARY_BTN_CLASS}>
+              保存{title}
+            </button>
+          ) : null}
+          {!hasFile || uploaded || multiple ? (
+            <button type="button" disabled={disabled} onClick={openPicker} className={PICKER_BTN_CLASS}>
+              {!hasFile ? `选择${title} JSON` : multiple ? (uploaded ? "追加文件" : "+ 追加") : "重新选择"}
+            </button>
+          ) : null}
+          {hasFile && detailsToggle ? (
+            <button
+              type="button"
+              aria-expanded={detailsToggle.expanded}
+              onClick={detailsToggle.toggle}
+              className={SECONDARY_BTN_CLASS}
+            >
+              {detailsToggle.label}
+            </button>
+          ) : null}
+          {hasFile ? (
+            <button
+              type="button"
+              aria-label={removeLabel}
+              title={uploaded ? "清除本地预览" : restoreTitle}
+              disabled={disabled}
+              onClick={onRemove}
+              className={GHOST_DANGER_BTN_CLASS}
+            >
+              {uploaded ? "清除" : "撤销"}
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {alerts}
@@ -207,44 +250,17 @@ function WorldbookPickerRow({
           </div>
         ) : null
       }
-      renderActions={(openPicker) =>
-        !worldbook ? (
-          <button type="button" disabled={busy} onClick={openPicker} className={PICKER_BTN_CLASS}>
-            选择世界书 JSON
-          </button>
-        ) : (
-          <>
-            {!worldbookUploaded ? (
-              <button type="button" onClick={onUploadWorldbook} disabled={busy} className={PRIMARY_BTN_CLASS}>
-                保存世界书
-              </button>
-            ) : (
-              <button type="button" disabled={busy} onClick={openPicker} className={PICKER_BTN_CLASS}>
-                重新选择
-              </button>
-            )}
-            {hasEntries ? (
-              <button
-                type="button"
-                aria-expanded={expanded}
-                onClick={() => setExpanded((value) => !value)}
-                className={SECONDARY_BTN_CLASS}
-              >
-                {expanded ? "收起明细" : `查看明细 (${worldbook.entries.length})`}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              aria-label={worldbookUploaded ? `清除 ${worldbook.file.name}` : `撤销 ${worldbook.file.name}`}
-              title={worldbookUploaded ? "清除本地预览" : "撤销选择，恢复当前草稿原内容"}
-              disabled={busy}
-              onClick={onRemoveWorldbook}
-              className={GHOST_DANGER_BTN_CLASS}
-            >
-              {worldbookUploaded ? "清除" : "撤销"}
-            </button>
-          </>
-        )
+      onSave={onUploadWorldbook}
+      onRemove={onRemoveWorldbook}
+      removeLabel={`${worldbookUploaded ? "清除" : "撤销"} ${worldbook?.file.name ?? ""}`}
+      detailsToggle={
+        worldbook && hasEntries
+          ? {
+              expanded,
+              label: expanded ? "收起明细" : `查看明细 (${worldbook.entries.length})`,
+              toggle: () => setExpanded((value) => !value),
+            }
+          : undefined
       }
       alerts={
         <>
@@ -420,42 +436,15 @@ function RegexPickerRow({
           </div>
         ) : null
       }
-      renderActions={(openPicker) =>
-        regexAssets.length === 0 ? (
-          <button type="button" disabled={busy} onClick={openPicker} className={PICKER_BTN_CLASS}>
-            选择正则 JSON
-          </button>
-        ) : (
-          <>
-            {!regexUploaded ? (
-              <button type="button" onClick={onUploadRegex} disabled={busy} className={PRIMARY_BTN_CLASS}>
-                保存正则
-              </button>
-            ) : null}
-            <button type="button" disabled={busy} onClick={openPicker} className={PICKER_BTN_CLASS}>
-              {regexUploaded ? "追加文件" : "+ 追加"}
-            </button>
-            <button
-              type="button"
-              aria-expanded={expanded}
-              onClick={() => setExpanded((value) => !value)}
-              className={SECONDARY_BTN_CLASS}
-            >
-              {expanded ? "收起清单" : `管理文件 (${regexAssets.length})`}
-            </button>
-            <button
-              type="button"
-              aria-label={regexUploaded ? "清除已选正则预览" : "清空已选正则"}
-              title={regexUploaded ? "清除本地预览" : "清空已选正则，恢复当前草稿原内容"}
-              disabled={busy}
-              onClick={onClearAllRegex}
-              className={GHOST_DANGER_BTN_CLASS}
-            >
-              {regexUploaded ? "清除" : "撤销"}
-            </button>
-          </>
-        )
-      }
+      onSave={onUploadRegex}
+      onRemove={onClearAllRegex}
+      removeLabel={regexUploaded ? "清除已选正则预览" : "清空已选正则"}
+      restoreTitle="清空已选正则，恢复当前草稿原内容"
+      detailsToggle={{
+        expanded,
+        label: expanded ? "收起清单" : `管理文件 (${regexAssets.length})`,
+        toggle: () => setExpanded((value) => !value),
+      }}
       alerts={regexError ? <FieldError role="alert">{regexError}</FieldError> : null}
       details={
         regexAssets.length > 0 && expanded ? (
@@ -620,42 +609,17 @@ function StartPickerRow({
           </div>
         ) : null
       }
-      renderActions={(openPicker) =>
-        !startAsset ? (
-          <button type="button" disabled={busy} onClick={openPicker} className={PICKER_BTN_CLASS}>
-            选择开局设定 JSON
-          </button>
-        ) : (
-          <>
-            {!startUploaded ? (
-              <button type="button" onClick={onUploadStart} disabled={busy} className={PRIMARY_BTN_CLASS}>
-                保存开局设定
-              </button>
-            ) : (
-              <button type="button" disabled={busy} onClick={openPicker} className={PICKER_BTN_CLASS}>
-                重新选择
-              </button>
-            )}
-            <button
-              type="button"
-              aria-expanded={expanded}
-              onClick={() => setExpanded((value) => !value)}
-              className={SECONDARY_BTN_CLASS}
-            >
-              {expanded ? "收起明细" : `查看明细 (${startAsset.entries.length})`}
-            </button>
-            <button
-              type="button"
-              aria-label={startUploaded ? `清除 ${startAsset.file.name}` : `撤销 ${startAsset.file.name}`}
-              title={startUploaded ? "清除本地预览" : "撤销选择，恢复当前草稿原内容"}
-              disabled={busy}
-              onClick={onRemoveStart}
-              className={GHOST_DANGER_BTN_CLASS}
-            >
-              {startUploaded ? "清除" : "撤销"}
-            </button>
-          </>
-        )
+      onSave={onUploadStart}
+      onRemove={onRemoveStart}
+      removeLabel={`${startUploaded ? "清除" : "撤销"} ${startAsset?.file.name ?? ""}`}
+      detailsToggle={
+        startAsset
+          ? {
+              expanded,
+              label: expanded ? "收起明细" : `查看明细 (${startAsset.entries.length})`,
+              toggle: () => setExpanded((value) => !value),
+            }
+          : undefined
       }
       alerts={startError ? <FieldError role="alert">{startError}</FieldError> : null}
       details={
@@ -698,88 +662,79 @@ function StartPickerRow({
   );
 }
 
-/** Pick, preview and confirm saving for worldbook, regex and start pack files. Writes only happen on explicit save/submit actions. */
+export type AssetPickerSelection = Pick<
+  ReturnType<typeof useDraftAssetSelection>,
+  | "worldbook"
+  | "regexAssets"
+  | "startAsset"
+  | "worldbookError"
+  | "regexError"
+  | "startError"
+  | "worldbookUploaded"
+  | "regexUploaded"
+  | "startUploaded"
+  | "pickWorldbook"
+  | "pickRegex"
+  | "pickStart"
+  | "removeWorldbook"
+  | "removeRegex"
+  | "clearAllRegex"
+  | "removeStart"
+>;
+
+export type AssetPickerWrites = Pick<
+  ReturnType<typeof useDraftSubmissionActions>,
+  "uploadWorldbook" | "uploadRegex" | "uploadStart"
+>;
+
+/** Pick, preview and explicitly save (never silently write) the three file kinds. */
 export function AssetPicker({
-  worldbook,
-  regexAssets,
-  startAsset,
-  worldbookError,
-  regexError,
-  startError,
-  worldbookUploaded,
-  regexUploaded,
-  startUploaded,
+  assets,
+  writes,
   projectTitle,
   projectType,
   metadataUnsaved,
   busy,
-  onPickWorldbook,
-  onPickRegex,
-  onPickStart,
-  onRemoveWorldbook,
-  onRemoveRegex,
-  onClearAllRegex,
-  onRemoveStart,
-  onUploadWorldbook,
-  onUploadRegex,
-  onUploadStart,
 }: {
-  worldbook: WorldbookAsset | null;
-  regexAssets: readonly RegexAsset[];
-  startAsset: StartAsset | null;
-  worldbookError: string | null;
-  regexError: string | null;
-  startError: string | null;
-  worldbookUploaded: boolean;
-  regexUploaded: boolean;
-  startUploaded: boolean;
+  assets: AssetPickerSelection;
+  writes: AssetPickerWrites;
   projectTitle: string;
   projectType: ProjectType | "";
   metadataUnsaved: boolean;
   busy: boolean;
-  onPickWorldbook: (files: FileList) => void;
-  onPickRegex: (files: FileList) => void;
-  onPickStart: (files: FileList) => void;
-  onRemoveWorldbook: () => void;
-  onRemoveRegex: (index: number) => void;
-  onClearAllRegex: () => void;
-  onRemoveStart: () => void;
-  onUploadWorldbook: () => void;
-  onUploadRegex: () => void;
-  onUploadStart: () => void;
 }) {
   return (
     <div className="flex flex-col gap-3">
       <WorldbookPickerRow
-        worldbook={worldbook}
-        worldbookError={worldbookError}
-        worldbookUploaded={worldbookUploaded}
+        worldbook={assets.worldbook}
+        worldbookError={assets.worldbookError}
+        worldbookUploaded={assets.worldbookUploaded}
         projectTitle={projectTitle}
         projectType={projectType}
         metadataUnsaved={metadataUnsaved}
         busy={busy}
-        onPickWorldbook={onPickWorldbook}
-        onRemoveWorldbook={onRemoveWorldbook}
-        onUploadWorldbook={onUploadWorldbook}
+        onPickWorldbook={assets.pickWorldbook}
+        onRemoveWorldbook={assets.removeWorldbook}
+        onUploadWorldbook={() => void writes.uploadWorldbook()}
       />
       <RegexPickerRow
-        regexAssets={regexAssets}
-        regexError={regexError}
-        regexUploaded={regexUploaded}
+        regexAssets={assets.regexAssets}
+        regexError={assets.regexError}
+        regexUploaded={assets.regexUploaded}
         busy={busy}
-        onPickRegex={onPickRegex}
-        onRemoveRegex={onRemoveRegex}
-        onClearAllRegex={onClearAllRegex}
-        onUploadRegex={onUploadRegex}
+        onPickRegex={assets.pickRegex}
+        onRemoveRegex={assets.removeRegex}
+        onClearAllRegex={assets.clearAllRegex}
+        onUploadRegex={() => void writes.uploadRegex()}
       />
       <StartPickerRow
-        startAsset={startAsset}
-        startError={startError}
-        startUploaded={startUploaded}
+        startAsset={assets.startAsset}
+        startError={assets.startError}
+        startUploaded={assets.startUploaded}
         busy={busy}
-        onPickStart={onPickStart}
-        onRemoveStart={onRemoveStart}
-        onUploadStart={onUploadStart}
+        onPickStart={assets.pickStart}
+        onRemoveStart={assets.removeStart}
+        onUploadStart={() => void writes.uploadStart()}
       />
     </div>
   );

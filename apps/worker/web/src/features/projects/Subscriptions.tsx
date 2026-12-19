@@ -1,22 +1,17 @@
 import { clsx } from "clsx";
 import { Image as ImageIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { api, formatUserError, type ProjectSummary } from "../../api";
+import { useEffect, useMemo, useState } from "react";
+import { formatUserError, type ProjectSummary } from "../../api";
 import { projectTypeBadgeClass } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
-import { BatchResults } from "../installed/BatchResults";
+import { BatchTaskDialog, useBatchTask } from "../installed/BatchResults";
 import type { BatchInstallTargetOptions, BatchOperationProgress, BatchOperationSummary } from "../installed/batchQueue";
 import {
-  BATCH_DIALOG_CLASS,
   BATCH_ITEM_ROW_CLASS,
   BATCH_LIST_CLASS,
-  BATCH_PROGRESS_BLOCK_CLASS,
-  INSTALL_ACTIONS_CLASS,
-  INSTALL_BODY_CLASS,
+  buildWorldbookGroups,
   INSTALL_BOUND_NOTE_CLASS,
-  INSTALL_HEADER_CLASS,
   INSTALL_LEGEND_CLASS,
   INSTALL_OPTION_CLASS,
   INSTALL_SELECT_CLASS,
@@ -25,6 +20,7 @@ import {
 import type { HostWorldbooks } from "../installed/Installed";
 import { projectCoverStyle } from "./projectCoverStyle";
 import { projectDate } from "./projectDate";
+import type { SubscriptionMutations } from "./subscriptionUpdates";
 import {
   WS_ACTIONS,
   WS_BTN,
@@ -39,28 +35,6 @@ import {
   WS_TITLE,
 } from "./workspaceStyles";
 
-function categorizeWorldbooks(worldbooks: HostWorldbooks | null | undefined) {
-  const primary = worldbooks?.primary ?? null;
-  const additional = new Set(worldbooks?.additional ?? []);
-  const chat = worldbooks?.chat ?? null;
-  const available = [...new Set(worldbooks?.available ?? [])];
-  const bound: Array<{ name: string; label: string }> = [];
-  const unbound: Array<{ name: string; label: string }> = [];
-
-  for (const name of available) {
-    const tags: string[] = [];
-    if (name === primary) tags.push("主世界书");
-    if (additional.has(name)) tags.push("附加世界书");
-    if (chat && name === chat) tags.push("聊天世界书");
-    if (tags.length > 0) {
-      bound.push({ name, label: `${name}（${tags.join(" / ")}）` });
-    } else {
-      unbound.push({ name, label: `${name}（未绑定）` });
-    }
-  }
-  return { primary, additional, bound, unbound, available };
-}
-
 function BatchInstallDialog({
   subscribedItems,
   selectedIds,
@@ -72,10 +46,7 @@ function BatchInstallDialog({
   isTargetAlreadyBound,
   effectiveBind,
   installBlock,
-  batchRunning,
-  batchProgress,
-  batchSummary,
-  batchError,
+  task,
   onTargetWorldbookChange,
   onCreateWorldbookChange,
   onBindWorldbookChange,
@@ -84,23 +55,18 @@ function BatchInstallDialog({
   onClearSelection,
   onInspect,
   onStart,
-  onStop,
-  onClose,
 }: {
   subscribedItems: ProjectSummary[];
   selectedIds: Set<string>;
   selectedCount: number;
-  bookGroups: ReturnType<typeof categorizeWorldbooks>;
+  bookGroups: ReturnType<typeof buildWorldbookGroups>;
   characterName: string | null;
   targetWorldbook: string;
   createWorldbook: boolean;
   isTargetAlreadyBound: boolean;
   effectiveBind: boolean;
   installBlock: string | null;
-  batchRunning: boolean;
-  batchProgress: BatchOperationProgress | null;
-  batchSummary: BatchOperationSummary | null;
-  batchError: string | null;
+  task: ReturnType<typeof useBatchTask>;
   onTargetWorldbookChange: (value: string) => void;
   onCreateWorldbookChange: (value: boolean) => void;
   onBindWorldbookChange: (value: boolean) => void;
@@ -109,192 +75,115 @@ function BatchInstallDialog({
   onClearSelection: () => void;
   onInspect: () => void;
   onStart: () => void;
-  onStop: () => void;
-  onClose: () => void;
 }) {
-  const pct =
-    batchProgress && batchProgress.total > 0 ? Math.round((batchProgress.current / batchProgress.total) * 100) : 0;
-
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
+    <BatchTaskDialog
+      task={task}
+      action="安装"
+      title="一键批量安装订阅项目"
+      runningDescription="正在依次下载并安装已选项目，请勿关闭酒馆或切换角色卡。"
+      prepareDescription="选择要安装的项目与目标世界书，系统将按顺序自动装入酒馆。"
+      canStart={selectedCount > 0 && !installBlock}
+      total={selectedCount}
+      onStart={onStart}
+      onInspect={onInspect}
     >
-      <DialogContent
-        mobileSheet
-        className={BATCH_DIALOG_CLASS}
-        onEscapeKeyDown={(event) => {
-          if (batchRunning) event.preventDefault();
-        }}
-        onPointerDownOutside={(event) => {
-          if (batchRunning) event.preventDefault();
-        }}
-      >
-        <DialogHeader className={INSTALL_HEADER_CLASS}>
-          <DialogTitle>一键批量安装订阅项目</DialogTitle>
-          <DialogDescription>
-            {batchRunning
-              ? "正在依次下载并安装已选项目，请勿关闭酒馆或切换角色卡。"
-              : batchSummary?.uncertain
-                ? "批量安装已暂停，不会自动继续。请在原角色卡中勾选涉及的世界书并重新扫描。"
-                : batchSummary
-                  ? "批量安装已结束，以下为执行结果汇总。"
-                  : "选择要安装的项目与目标世界书，系统将按顺序自动装入酒馆。"}
-          </DialogDescription>
-        </DialogHeader>
-        <div className={INSTALL_BODY_CLASS}>
-          {!batchRunning && !batchSummary ? (
-            <>
-              <fieldset className={INSTALL_TARGETS_CLASS}>
-                <legend className={INSTALL_LEGEND_CLASS}>目标世界书（用于包含世界书条目的项目）</legend>
-                <label className={INSTALL_OPTION_CLASS}>
-                  <input
-                    type="checkbox"
-                    checked={createWorldbook}
-                    onChange={(event) => onCreateWorldbookChange(event.target.checked)}
-                  />
-                  新建世界书（名称不能与现有世界书重复）
-                </label>
-                {createWorldbook ? (
-                  <Input
-                    aria-label="新世界书名称"
-                    value={targetWorldbook}
-                    onChange={(event) => onTargetWorldbookChange(event.target.value)}
-                    placeholder="输入新世界书名称"
-                  />
-                ) : (
-                  <select
-                    className={INSTALL_SELECT_CLASS}
-                    aria-label="目标世界书"
-                    value={targetWorldbook}
-                    onChange={(event) => onTargetWorldbookChange(event.target.value)}
-                  >
-                    <option value="">请选择世界书</option>
-                    {bookGroups.bound.length > 0 ? (
-                      <optgroup label="当前角色卡 / 聊天世界书">
-                        {bookGroups.bound.map((option) => (
-                          <option key={option.name} value={option.name}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ) : null}
-                    {bookGroups.unbound.length > 0 ? (
-                      <optgroup label="未绑定世界书">
-                        {bookGroups.unbound.map((option) => (
-                          <option key={option.name} value={option.name}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ) : null}
-                  </select>
-                )}
-                <label
-                  className={clsx(
-                    INSTALL_OPTION_CLASS,
-                    (!characterName || isTargetAlreadyBound) && "text-dim opacity-78",
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    checked={effectiveBind}
-                    disabled={!characterName || isTargetAlreadyBound}
-                    onChange={(event) => onBindWorldbookChange(event.target.checked)}
-                  />
-                  <span>
-                    将目标世界书绑定到当前角色卡
-                    {characterName ? `「${characterName}」` : "（未选择角色卡，不可绑定）"}
-                  </span>
-                </label>
-                {isTargetAlreadyBound ? (
-                  <p className={INSTALL_BOUND_NOTE_CLASS}>
-                    该世界书已绑定到当前角色卡「{characterName}」，无需重复绑定。
-                  </p>
-                ) : null}
-              </fieldset>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 text-compact">
-                <strong>
-                  选择项目（已选 {selectedCount} / {subscribedItems.length}）
-                </strong>
-                <div className="flex gap-1.5">
-                  <Button type="button" size="sm" variant="secondary" onClick={onSelectAll}>
-                    全选（{subscribedItems.length}）
-                  </Button>
-                  <Button type="button" size="sm" variant="ghost" onClick={onClearSelection}>
-                    清空
-                  </Button>
-                </div>
-              </div>
-              <ul className={BATCH_LIST_CLASS}>
-                {subscribedItems.map((project) => (
-                  <li key={project.id} className={BATCH_ITEM_ROW_CLASS}>
-                    <label className="inline-flex min-w-0 cursor-pointer items-center gap-2 [&_input]:accent-[var(--accent)]">
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.has(project.id)}
-                        onChange={() => onToggleSelection(project.id)}
-                      />
-                      <span className="font-medium text-ink [overflow-wrap:anywhere]">{project.title}</span>
-                    </label>
-                    <span className="text-xs text-dim">
-                      {project.author.name}
-                      {project.includedTypes.length ? ` · ${project.includedTypes.join("、")}` : ""}
-                    </span>
-                  </li>
+      <fieldset className={INSTALL_TARGETS_CLASS}>
+        <legend className={INSTALL_LEGEND_CLASS}>目标世界书（用于包含世界书条目的项目）</legend>
+        <label className={INSTALL_OPTION_CLASS}>
+          <input
+            type="checkbox"
+            checked={createWorldbook}
+            onChange={(event) => onCreateWorldbookChange(event.target.checked)}
+          />
+          新建世界书（名称不能与现有世界书重复）
+        </label>
+        {createWorldbook ? (
+          <Input
+            aria-label="新世界书名称"
+            value={targetWorldbook}
+            onChange={(event) => onTargetWorldbookChange(event.target.value)}
+            placeholder="输入新世界书名称"
+          />
+        ) : (
+          <select
+            className={INSTALL_SELECT_CLASS}
+            aria-label="目标世界书"
+            value={targetWorldbook}
+            onChange={(event) => onTargetWorldbookChange(event.target.value)}
+          >
+            <option value="">请选择世界书</option>
+            {bookGroups.bound.length > 0 ? (
+              <optgroup label="当前角色卡 / 聊天世界书">
+                {bookGroups.bound.map((option) => (
+                  <option key={option.name} value={option.name}>
+                    {option.label}
+                  </option>
                 ))}
-              </ul>
-            </>
-          ) : null}
-          {batchRunning && batchProgress ? (
-            <div className={BATCH_PROGRESS_BLOCK_CLASS} role="status" aria-live="polite">
-              <p className="m-0 text-compact font-medium text-ink">
-                正在安装 {batchProgress.current}/{batchProgress.total}：{batchProgress.currentTitle}
-              </p>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-white/8" aria-hidden="true">
-                <div
-                  className="h-full rounded-full bg-accent transition-[width] duration-200 motion-reduce:transition-none"
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
-            </div>
-          ) : null}
-          <BatchResults summary={batchSummary} progress={batchProgress} error={batchError} />
+              </optgroup>
+            ) : null}
+            {bookGroups.unbound.length > 0 ? (
+              <optgroup label="未绑定世界书">
+                {bookGroups.unbound.map((option) => (
+                  <option key={option.name} value={option.name}>
+                    {option.label}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
+          </select>
+        )}
+        <label
+          className={clsx(INSTALL_OPTION_CLASS, (!characterName || isTargetAlreadyBound) && "text-dim opacity-78")}
+        >
+          <input
+            type="checkbox"
+            checked={effectiveBind}
+            disabled={!characterName || isTargetAlreadyBound}
+            onChange={(event) => onBindWorldbookChange(event.target.checked)}
+          />
+          <span>
+            将目标世界书绑定到当前角色卡
+            {characterName ? `「${characterName}」` : "（未选择角色卡，不可绑定）"}
+          </span>
+        </label>
+        {isTargetAlreadyBound ? (
+          <p className={INSTALL_BOUND_NOTE_CLASS}>该世界书已绑定到当前角色卡「{characterName}」，无需重复绑定。</p>
+        ) : null}
+      </fieldset>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 text-compact">
+        <strong>
+          选择项目（已选 {selectedCount} / {subscribedItems.length}）
+        </strong>
+        <div className="flex gap-1.5">
+          <Button type="button" size="sm" variant="secondary" onClick={onSelectAll}>
+            全选（{subscribedItems.length}）
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={onClearSelection}>
+            清空
+          </Button>
         </div>
-        <div className={INSTALL_ACTIONS_CLASS}>
-          {batchRunning ? (
-            <Button type="button" variant="secondary" onClick={onStop}>
-              停止剩余任务
-            </Button>
-          ) : batchSummary?.uncertain ? (
-            <>
-              <Button variant="ghost" type="button" onClick={onClose}>
-                关闭
-              </Button>
-              <Button type="button" onClick={onInspect}>
-                前往扫描范围
-              </Button>
-            </>
-          ) : batchSummary ? (
-            <Button type="button" onClick={onClose}>
-              关闭
-            </Button>
-          ) : (
-            <>
-              <Button type="button" variant="ghost" onClick={onClose}>
-                取消
-              </Button>
-              <Button type="button" disabled={selectedCount === 0 || Boolean(installBlock)} onClick={onStart}>
-                开始安装（{selectedCount}）
-              </Button>
-            </>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
+      </div>
+      <ul className={BATCH_LIST_CLASS}>
+        {subscribedItems.map((project) => (
+          <li key={project.id} className={BATCH_ITEM_ROW_CLASS}>
+            <label className="inline-flex min-w-0 cursor-pointer items-center gap-2 [&_input]:accent-[var(--accent)]">
+              <input
+                type="checkbox"
+                checked={selectedIds.has(project.id)}
+                onChange={() => onToggleSelection(project.id)}
+              />
+              <span className="font-medium text-ink [overflow-wrap:anywhere]">{project.title}</span>
+            </label>
+            <span className="text-xs text-dim">
+              {project.author.name}
+              {project.includedTypes.length ? ` · ${project.includedTypes.join("、")}` : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </BatchTaskDialog>
   );
 }
 
@@ -306,7 +195,7 @@ export function Subscriptions({
   loadSubscriptions,
   onMarkSeen,
   onMarkAllSeen,
-  onSubscriptionChange,
+  subscriptionMutations,
   installedAvailable = false,
   installBlock = null,
   worldbooks = null,
@@ -322,7 +211,7 @@ export function Subscriptions({
   loadSubscriptions: () => Promise<ProjectSummary[]>;
   onMarkSeen?: (project: ProjectSummary) => void;
   onMarkAllSeen?: () => void;
-  onSubscriptionChange: (projectId: string, subscribed: boolean) => void;
+  subscriptionMutations: SubscriptionMutations;
   installedAvailable?: boolean;
   installBlock?: string | null;
   worldbooks?: HostWorldbooks | null;
@@ -343,25 +232,13 @@ export function Subscriptions({
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const loading = completedReload !== reload;
-  const [removed, setRemoved] = useState<Set<string>>(() => new Set());
+  const { pendingWrites, writeSubscription } = subscriptionMutations;
 
-  const [batchOpen, setBatchOpen] = useState(false);
+  const batch = useBatchTask();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [targetWorldbook, setTargetWorldbook] = useState("");
   const [createWorldbook, setCreateWorldbook] = useState(false);
   const [bindWorldbook, setBindWorldbook] = useState(false);
-  const [batchRunning, setBatchRunning] = useState(false);
-  const [batchProgress, setBatchProgress] = useState<BatchOperationProgress | null>(null);
-  const [batchSummary, setBatchSummary] = useState<BatchOperationSummary | null>(null);
-  const [batchError, setBatchError] = useState<string | null>(null);
-  const batchAbortRef = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    return () => {
-      batchAbortRef.current?.abort();
-    };
-  }, []);
-
   useEffect(() => {
     let active = true;
     setError(null);
@@ -383,8 +260,11 @@ export function Subscriptions({
   }, [reload, loadSubscriptions]);
 
   const subscribedItems = useMemo(
-    () => items.filter((project) => subscriptionOverrides[project.id] !== false && !removed.has(project.id)),
-    [items, removed, subscriptionOverrides],
+    () =>
+      items.filter(
+        (project) => subscriptionOverrides[project.id] !== false && pendingWrites.get(project.id) !== "remove-row",
+      ),
+    [items, pendingWrites, subscriptionOverrides],
   );
   const visibleItems = useMemo(() => {
     const needle = search.trim().toLocaleLowerCase();
@@ -404,7 +284,7 @@ export function Subscriptions({
     });
   }, [subscribedItems, search]);
 
-  const bookGroups = useMemo(() => categorizeWorldbooks(worldbooks), [worldbooks]);
+  const bookGroups = useMemo(() => buildWorldbookGroups(worldbooks), [worldbooks]);
   const trimmedTarget = targetWorldbook.trim();
   const isTargetAlreadyBound =
     !createWorldbook &&
@@ -422,15 +302,7 @@ export function Subscriptions({
     setTargetWorldbook(bookGroups.primary ?? bookGroups.available[0] ?? "");
     setCreateWorldbook(false);
     setBindWorldbook(false);
-    setBatchProgress(null);
-    setBatchSummary(null);
-    setBatchError(null);
-    setBatchOpen(true);
-  }
-
-  function closeBatchInstallDialog(): void {
-    if (batchRunning) return;
-    setBatchOpen(false);
+    batch.show();
   }
 
   function toggleBatchSelection(projectId: string): void {
@@ -442,53 +314,20 @@ export function Subscriptions({
     });
   }
 
-  async function startBatchInstall(): Promise<void> {
-    if (!onBatchInstall || batchRunning || selectedProjects.length === 0) return;
+  function startBatchInstall(): void {
+    if (!onBatchInstall || batch.running || selectedProjects.length === 0) return;
     if (bindWorldbook && !characterName) {
-      setBatchError("未选择角色卡，无法绑定。请取消后重新选择安装目标。");
+      batch.setError("未选择角色卡，无法绑定。请取消后重新选择安装目标。");
       return;
     }
-    const controller = new AbortController();
-    batchAbortRef.current = controller;
-    setBatchRunning(true);
-    setBatchError(null);
-    setBatchSummary(null);
-    setBatchProgress({
-      current: 0,
-      total: selectedProjects.length,
-      currentTitle: selectedProjects[0]?.title ?? "",
-      outcomes: [],
-    });
-    try {
-      const summary = await onBatchInstall(selectedProjects, {
+    void batch.start(selectedProjects.length, selectedProjects[0]?.title ?? "", (options) =>
+      onBatchInstall(selectedProjects, {
+        ...options,
         targetWorldbook: trimmedTarget,
         createWorldbook,
         bindWorldbook: effectiveBind,
-        signal: controller.signal,
-        onProgress: (progress) => setBatchProgress(progress),
-      });
-      setBatchSummary(summary);
-    } catch (reason) {
-      setBatchError(formatUserError(reason));
-    } finally {
-      batchAbortRef.current = null;
-      setBatchRunning(false);
-    }
-  }
-
-  async function unsubscribe(project: ProjectSummary): Promise<void> {
-    setRemoved((previous) => new Set(previous).add(project.id));
-    try {
-      await api.setSubscription(project.id, false);
-      onSubscriptionChange(project.id, false);
-    } catch (reason) {
-      setRemoved((previous) => {
-        const next = new Set(previous);
-        next.delete(project.id);
-        return next;
-      });
-      onError(formatUserError(reason));
-    }
+      }),
+    );
   }
 
   const unreadCount = useMemo(
@@ -526,7 +365,7 @@ export function Subscriptions({
               <button
                 type="button"
                 className={WS_PRIMARY_BTN}
-                disabled={visibleItems.length === 0 || Boolean(installBlock) || installing || batchRunning}
+                disabled={visibleItems.length === 0 || Boolean(installBlock) || installing || batch.running}
                 title={installBlock ?? undefined}
                 onClick={openBatchInstallDialog}
               >
@@ -648,7 +487,15 @@ export function Subscriptions({
                   >
                     打开详情
                   </button>
-                  <button type="button" className={WS_BTN} onClick={() => void unsubscribe(project)}>
+                  <button
+                    type="button"
+                    className={WS_BTN}
+                    onClick={() =>
+                      void writeSubscription(project, false, { hideSubscriptionRow: true }).catch((reason) =>
+                        onError(formatUserError(reason)),
+                      )
+                    }
+                  >
                     取消订阅
                   </button>
                 </div>
@@ -658,7 +505,7 @@ export function Subscriptions({
         </div>
       ) : null}
 
-      {batchOpen ? (
+      {batch.open ? (
         <BatchInstallDialog
           subscribedItems={subscribedItems}
           selectedIds={selectedIds}
@@ -670,23 +517,15 @@ export function Subscriptions({
           isTargetAlreadyBound={isTargetAlreadyBound}
           effectiveBind={effectiveBind}
           installBlock={installBlock}
-          batchRunning={batchRunning}
-          batchProgress={batchProgress}
-          batchSummary={batchSummary}
-          batchError={batchError}
+          task={batch}
           onTargetWorldbookChange={setTargetWorldbook}
           onCreateWorldbookChange={setCreateWorldbook}
           onBindWorldbookChange={setBindWorldbook}
           onToggleSelection={toggleBatchSelection}
           onSelectAll={() => setSelectedIds(new Set(subscribedItems.map((project) => project.id)))}
           onClearSelection={() => setSelectedIds(new Set())}
-          onStart={() => void startBatchInstall()}
-          onStop={() => batchAbortRef.current?.abort()}
-          onInspect={() => {
-            closeBatchInstallDialog();
-            onInspect();
-          }}
-          onClose={closeBatchInstallDialog}
+          onStart={startBatchInstall}
+          onInspect={onInspect}
         />
       ) : null}
     </section>

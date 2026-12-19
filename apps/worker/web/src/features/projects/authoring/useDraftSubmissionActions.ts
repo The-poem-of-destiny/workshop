@@ -1,69 +1,37 @@
-import type { CoverCrop } from "@workshop/contracts";
 import type { Dispatch, SetStateAction } from "react";
 import { type AuthorProject, type AuthorSubmission, api, formatUserError, getSessionGeneration } from "../../../api";
-import { metadataPayload, type ProjectForm } from "../projectMetadata";
+import { metadataPayload } from "../projectMetadata";
 import type { LocalCheck } from "./checker";
 import {
-  AmbiguousDraftUploadError,
-  type DraftFlushOptions,
-  enterAmbiguousUploadRecovery,
-  flushPendingDraftAssets,
+  captureDraftFlushScope,
+  type DraftFlushOperation,
   hasPendingDraftChanges,
-  hasRemainingDraftFilesAfter,
-  skipAfterKind,
+  runRecoverableDraftFlush,
 } from "./draftFlush";
-import {
-  type DraftCommand,
-  type EditorRefresh,
-  noteWrite,
-  outcomeUnknown,
-  type Recovery,
-  readBack,
-} from "./draftWrite";
+import { type DraftCommand, noteWrite, outcomeUnknown, readBack } from "./draftWrite";
 import type { EditableVersionTarget } from "./lazyVersionFork";
 import { mergedRegexUpload } from "./preview";
-import type { useCoverWrites } from "./useCoverWrites";
-import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 import type { MetadataFeedback } from "./useMetadataFeedback";
-import type { usePendingCover } from "./usePendingImage";
 
-interface DraftSubmissionOptions {
+interface DraftSubmissionOptions extends DraftFlushOperation {
   metadataFeedback: MetadataFeedback;
-  entry: AuthorProject;
-  form: ProjectForm;
-  savedEstimateForm: ProjectForm["authorTokenEstimate"];
   previousEstimate: AuthorProject["authorTokenEstimate"];
   workingVersionId: string | null;
   setWorkingVersionId: Dispatch<SetStateAction<string | null>>;
   rowVersion: number;
-  setRowVersion: Dispatch<SetStateAction<number>>;
-  setSavedForm: Dispatch<SetStateAction<string>>;
   busy: boolean;
-  setBusy: Dispatch<SetStateAction<boolean>>;
   readOnly: boolean;
   ensureEditableVersion: () => Promise<EditableVersionTarget | null>;
   dirty: boolean;
-  metadataDirty: boolean;
   galleryPending: boolean;
-  worldbookEstimateDirty: boolean;
-  onWorldbookEstimate: (estimate: Exclude<AuthorProject["authorTokenEstimate"], undefined>) => void;
   onEntryDeleted: (versionId: string) => void;
-  cover: ReturnType<typeof usePendingCover>;
-  assets: ReturnType<typeof useDraftAssetSelection>;
   check: LocalCheck | null;
-  uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
-  onCoverUploaded: (file: File, key: string, crop: CoverCrop) => void;
   setHistoryNonce: Dispatch<SetStateAction<number>>;
   setSubmittedVersionId: Dispatch<SetStateAction<string | null>>;
   setConfirm: Dispatch<SetStateAction<null | { kind: "warn" | "block" | "missing" | "pass" }>>;
   pendingWithdraw: AuthorSubmission | null;
   setPendingWithdraw: Dispatch<SetStateAction<AuthorSubmission | null>>;
-  saved: ProjectForm;
-  coverUrl: string | null;
-  setRecovery: (next: Recovery | null) => void;
-  onRefresh: (change?: EditorRefresh) => Promise<void>;
   onNotice: (message: string) => void;
-  onError: (message: string) => void;
 }
 
 function runDraftWrite(
@@ -353,94 +321,27 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
 
 async function flushAndSubmit(
   options: DraftSubmissionOptions,
-  workingVersionId: string,
-  initialRowVersion: number,
-  forkedBeforeFlush: boolean,
+  target: EditableVersionTarget,
   submitCommand: DraftCommand,
 ): Promise<void> {
-  const { entry, assets, setBusy, setRowVersion, setRecovery, onWorldbookEstimate, onRefresh, onError } = options;
-  const session = getSessionGeneration();
-  const generation = assets.assetGeneration.current;
-  const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
-  const selectionVer = assets.selectionVersion.current;
-
-  async function runFlushAndSubmit(startRowVersion: number, flushOptions?: DraftFlushOptions): Promise<boolean> {
-    const progress = { mutated: forkedBeforeFlush, rowVersion: startRowVersion };
-    try {
-      const result = await flushPendingDraftAssets(
-        options,
-        workingVersionId,
-        startRowVersion,
-        selectionVer,
-        isCurrent,
-        progress,
-        flushOptions,
-      );
-      if (result === null || !isCurrent()) return false;
-      await runDraftWrite(options, submitCommand, "已提交审核。", {
-        versionId: workingVersionId,
-        before: result.rowVersion,
-        skipBusyCheck: true,
-        flushedBeforeSubmit: true,
-        forkedBeforeWrite: forkedBeforeFlush,
-      });
-      return true;
-    } catch (reason) {
-      if (!isCurrent()) return false;
-      if (reason instanceof AmbiguousDraftUploadError) {
-        enterAmbiguousUploadRecovery({
-          err: reason,
-          entry,
-          workingVersionId,
-          selectionVer,
-          session,
-          isCurrent,
-          assets,
-          setBusy,
-          setRowVersion,
-          setRecovery,
-          onWorldbookEstimate,
-          onRefresh,
-          onError,
-          onConfirmedContinue: async (nextRowVersion, _confirmed, nextSavedForm) => {
-            if (!hasRemainingDraftFilesAfter(assets, reason.kind)) {
-              await runDraftWrite(options, submitCommand, "已提交审核。", {
-                versionId: workingVersionId,
-                before: nextRowVersion,
-                skipBusyCheck: true,
-                flushedBeforeSubmit: true,
-                forkedBeforeWrite: forkedBeforeFlush,
-              });
-              return;
-            }
-            await runFlushAndSubmit(nextRowVersion, {
-              ...skipAfterKind(reason.kind),
-              savedOverride: nextSavedForm,
-              coverUrlOverride: reason.coverUrl,
-            });
-          },
-        });
-        return false;
-      }
-      if (!options.metadataFeedback.reject(reason)) onError(formatUserError(reason));
-      if (outcomeUnknown(reason)) {
-        noteWrite(entry.project.id, progress.rowVersion);
-        void onRefresh().catch(() => undefined);
-      } else if (progress.mutated) {
-        void onRefresh().catch(() => {
-          noteWrite(entry.project.id, Math.max(0, progress.rowVersion - 1));
-        });
-      }
-      return false;
-    }
-  }
-
-  setBusy(true);
+  const scope = captureDraftFlushScope(options.assets);
+  options.setBusy(true);
   let submitted = false;
   try {
-    submitted = await runFlushAndSubmit(initialRowVersion);
+    submitted = await runRecoverableDraftFlush(options, scope, target, {
+      reject: options.metadataFeedback.reject,
+      onComplete: async (result) => {
+        await runDraftWrite(options, submitCommand, "已提交审核。", {
+          versionId: target.versionId,
+          before: result.rowVersion,
+          skipBusyCheck: true,
+          flushedBeforeSubmit: true,
+          forkedBeforeWrite: target.forked,
+        });
+      },
+    });
   } finally {
-    if (!submitted && session === getSessionGeneration()) setBusy(false);
+    if (!submitted && scope.session === getSessionGeneration()) options.setBusy(false);
   }
 }
 
@@ -532,7 +433,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
       if (!target || !isCurrent()) return;
       handedOff = true;
       if (needsFlush) {
-        await flushAndSubmit(options, target.versionId, target.rowVersion, target.forked, submitCommand);
+        await flushAndSubmit(options, target, submitCommand);
         return;
       }
       await runDraftWrite(options, submitCommand, "已提交审核。", {

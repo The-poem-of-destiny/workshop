@@ -44,6 +44,7 @@ import { ProjectRequirements } from "./ProjectRequirements";
 import { ProjectSourcePreview } from "./ProjectSourcePreview";
 import { ProjectVariableUsage } from "./ProjectVariableUsage";
 import { projectDate } from "./projectDate";
+import type { SubscriptionMutations } from "./subscriptionUpdates";
 import { TokenEstimateRailSection } from "./TokenEstimateRailSection";
 import { type ProjectInteractions, withInteractionCounts } from "./useProjectInteractions";
 import type { PublishedDetail } from "./usePublishedDetail";
@@ -318,7 +319,7 @@ export function ProjectDetail({
   onProjectType,
   onLogin,
   onError,
-  onSubscriptionChange,
+  subscriptionMutations,
   interactions,
   loggedIn,
   currentUser,
@@ -334,7 +335,7 @@ export function ProjectDetail({
   onProjectType: (type: ProjectType) => void;
   onLogin: () => void;
   onError: (message: string) => void;
-  onSubscriptionChange: (projectId: string, subscribed: boolean, project?: ProjectSummary) => void;
+  subscriptionMutations: SubscriptionMutations;
   interactions: ProjectInteractions;
   loggedIn: boolean;
   currentUser?: MeResponse["user"] | null;
@@ -561,7 +562,7 @@ export function ProjectDetail({
                 currentUser={currentUser}
                 onLogin={onLogin}
                 onError={onError}
-                onSubscriptionChange={onSubscriptionChange}
+                subscriptionMutations={subscriptionMutations}
                 interactions={interactions}
                 onDiscordPrompt={onDiscordPrompt}
               />

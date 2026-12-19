@@ -69,16 +69,7 @@ export function AdminAudit({
   auditCursor,
   auditLoadingMore,
   auditError,
-}: {
-  auditBusy: ReturnType<typeof useAdminAudit>["auditBusy"];
-  loadAudit: ReturnType<typeof useAdminAudit>["loadAudit"];
-  auditAction: ReturnType<typeof useAdminAudit>["auditAction"];
-  changeAuditAction: ReturnType<typeof useAdminAudit>["changeAuditAction"];
-  audit: ReturnType<typeof useAdminAudit>["audit"];
-  auditCursor: ReturnType<typeof useAdminAudit>["auditCursor"];
-  auditLoadingMore: ReturnType<typeof useAdminAudit>["auditLoadingMore"];
-  auditError: string | null;
-}) {
+}: ReturnType<typeof useAdminAudit>) {
   return (
     <Card className={ADMIN_CARD_CLASS}>
       <CardHeading>

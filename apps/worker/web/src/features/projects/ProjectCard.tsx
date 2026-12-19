@@ -1,7 +1,7 @@
 import { MAX_DISPLAY_TAGS } from "@workshop/domain";
 import { clsx } from "clsx";
 import { BookOpen, Code2, Compass, History } from "lucide-react";
-import { type MouseEvent, memo, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type PointerEvent, useEffect, useMemo, useRef } from "react";
 import { Badge, projectTypeBadgeClass } from "../../components/ui/badge";
 import { plainMarkdownExcerpt } from "../../lib/markdown";
 import {
@@ -17,43 +17,22 @@ import {
   POOL_LIST_BADGE_CLASSES,
   type ProjectCardProps,
   TITLE_BUTTON_CLASS,
-  TYPE_ACCENT_CLASS,
   UploadDateIcon,
 } from "./CardMetaParts";
-import { CardMoreMenu } from "./CardMoreMenu";
 import { ProjectCardCompact } from "./ProjectCardCompact";
 import { projectDate } from "./projectDate";
 import { ProjectTypeIcon } from "./projectTypeIcons";
+import { useProjectCardPresentation } from "./useProjectCardPresentation";
 
 export type { DiscoveryPool };
 
 const SPOTLIGHT_MEDIA_QUERY = "(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)";
 const cleanExcerpt = (text: string | null | undefined) => plainMarkdownExcerpt(text, "暂无简介");
 
-function ProjectCardStandard({
-  project,
-  onOpen,
-  onAuthor,
-  onDiscordPrompt,
-  onInstall,
-  onUpdate,
-  onUninstall,
-  onToggleSubscription,
-  onEdit,
-  onHide,
-  layout = "cards",
-  installHint,
-  subscribed = false,
-  subscribing = false,
-  installState = "notInstalled",
-  installing = false,
-  discoveryPool,
-  canEdit = false,
-  canHide = false,
-}: ProjectCardProps) {
-  const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null);
-  const hasCover = Boolean(project.coverUrl && project.coverUrl !== failedCoverUrl);
-  const [menuOpen, setMenuOpen] = useState(false);
+function ProjectCardStandard(props: ProjectCardProps) {
+  const { project, onAuthor, installHint, subscribed = false, discoveryPool } = props;
+  const { layout, installState, open, typeAccentClass, menuOpen, hasCover, onCoverError, moreMenu } =
+    useProjectCardPresentation(props);
   const spotBoundsRef = useRef<DOMRect | null>(null);
   const spotRafRef = useRef<number>(0);
   const spotEnabledRef = useRef<boolean>(false);
@@ -100,7 +79,6 @@ function ProjectCardStandard({
     event.currentTarget.style.removeProperty("--spot-y");
   }
 
-  const open = (event: MouseEvent<HTMLElement>): void => onOpen(project, event.currentTarget);
   const preview = useMemo(
     () => cleanExcerpt(project.summary?.trim() ? project.summary : project.description),
     [project.summary, project.description],
@@ -112,31 +90,7 @@ function ProjectCardStandard({
   const effectivePool: DiscoveryPool | null =
     discoveryPool !== undefined ? discoveryPool : project.editorialRecommended ? "recommended" : null;
 
-  const moreMenu = (
-    <CardMoreMenu
-      project={project}
-      layout={layout}
-      installState={installState}
-      installing={installing}
-      subscribed={subscribed}
-      subscribing={subscribing}
-      canEdit={canEdit}
-      canHide={canHide}
-      onOpen={onOpen}
-      onInstall={onInstall}
-      onUpdate={onUpdate}
-      onUninstall={onUninstall}
-      onToggleSubscription={onToggleSubscription}
-      onEdit={onEdit}
-      onHide={onHide}
-      onDiscordPrompt={onDiscordPrompt}
-      onOpenChange={setMenuOpen}
-    />
-  );
-
   const authorNode = <CardAuthorByline author={project.author} layout={layout} onAuthor={onAuthor} />;
-
-  const typeAccentClass = (project.projectType && TYPE_ACCENT_CLASS[project.projectType]) || "[--type-accent:#e8c37a]";
 
   return (
     <article
@@ -156,7 +110,7 @@ function ProjectCardStandard({
         effectivePool={effectivePool}
         moreMenu={moreMenu}
         onOpen={open}
-        onCoverError={() => setFailedCoverUrl(project.coverUrl)}
+        onCoverError={onCoverError}
       />
 
       {layout === "cards" && hasCover ? (

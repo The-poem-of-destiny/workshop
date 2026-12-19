@@ -1,8 +1,9 @@
 import type { InstallAmbiguousItem, InstallAmbiguousRepair, InstallScan } from "@workshop/contracts";
+import { clsx } from "clsx";
 import { Check, TriangleAlert } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
-import type { AmbiguousRepairReceipt } from "./useHostConnection";
+import type { AmbiguousRepairReceipt, LegacyConversionReceipt } from "./useHostConnection";
 
 function cleanReason(reason: string): string {
   return reason.replace(/^Error:\s*/i, "").trim();
@@ -50,40 +51,51 @@ export function collectUniqueRepairs(items: readonly InstallAmbiguousItem[]): In
   return repairs;
 }
 
-export function RepairReceiptBanner({
+export function ScanWriteReceipt({
   receipt,
   scope,
 }: {
-  receipt: AmbiguousRepairReceipt | null;
+  receipt: AmbiguousRepairReceipt | LegacyConversionReceipt | null;
   scope: InstallScan["scope"];
 }) {
   if (!receipt || !sameScope(receipt.scope, scope)) return null;
-  const { repaired, skipped } = receipt;
+  const { skipped } = receipt;
+  const isRepair = "repaired" in receipt;
   const Icon = skipped > 0 ? TriangleAlert : Check;
-  const summary =
-    skipped > 0
-      ? `已修复/清理 ${repaired} 项，跳过 ${skipped} 项`
-      : repaired > 0
-        ? `已修复/清理 ${repaired} 项，扫描结果已刷新`
-        : "没有需要处理的异常项";
+  const summary = isRepair
+    ? skipped > 0
+      ? `已修复/清理 ${receipt.repaired} 项，跳过 ${skipped} 项`
+      : receipt.repaired > 0
+        ? `已修复/清理 ${receipt.repaired} 项，扫描结果已刷新`
+        : "没有需要处理的异常项"
+    : skipped > 0
+      ? `已转换 ${receipt.converted} 项，跳过 ${skipped} 项`
+      : receipt.converted > 0
+        ? `已转换 ${receipt.converted} 项`
+        : "未找到需要转换的旧格式";
   return (
     <div
-      role="status"
-      className={
+      role={isRepair ? "status" : undefined}
+      className={clsx(
+        "mt-3 flex items-start gap-2 rounded-lg border px-3 py-2.5 text-ink",
         skipped > 0
-          ? "mt-3 flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/8 px-3 py-2.5 text-ink"
-          : "mt-3 flex items-start gap-2 rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-3 py-2.5 text-ink"
-      }
+          ? "border-warning/40 bg-warning/8"
+          : isRepair
+            ? "border-emerald-400/40 bg-emerald-500/10"
+            : "border-border-strong bg-surface-raised",
+      )}
     >
       <Icon
         aria-hidden="true"
-        className={
-          skipped > 0 ? "mt-0.5 size-[18px] shrink-0 text-warning" : "mt-0.5 size-[18px] shrink-0 text-[#abd5ad]"
-        }
+        className={clsx("mt-0.5 size-[18px] shrink-0", skipped > 0 ? "text-warning" : "text-[#abd5ad]")}
       />
       <div>
         <strong className="block text-sm font-semibold">{summary}</strong>
-        {skipped > 0 ? <span className="block text-muted">跳过项内容已变化，未做改动。</span> : null}
+        {skipped > 0 ? (
+          <span className="block text-muted">
+            {isRepair ? "跳过项内容已变化，未做改动。" : "跳过的内容没有改动。请检查下方扫描结果。"}
+          </span>
+        ) : null}
       </div>
     </div>
   );

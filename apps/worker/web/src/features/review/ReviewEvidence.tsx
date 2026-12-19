@@ -43,38 +43,22 @@ function formatDate(value: string): string {
 }
 
 export function ReviewEvidence({
-  selectedId,
-  loadingDetail,
-  detailError,
-  select,
-  detail,
-  checking,
-  busy,
-  routeGate,
-  report,
-  diff,
-  downloadKind,
-  download,
-  openDecision,
+  queue,
+  decision,
+  evidence,
   onError,
   onNotice,
 }: {
-  selectedId: ReturnType<typeof useReviewQueue>["selectedId"];
-  loadingDetail: ReturnType<typeof useReviewQueue>["loadingDetail"];
-  detailError: ReturnType<typeof useReviewQueue>["detailError"];
-  select: ReturnType<typeof useReviewQueue>["select"];
-  detail: ReturnType<typeof useReviewQueue>["detail"];
-  checking: ReturnType<typeof useReviewDecision>["checking"];
-  busy: ReturnType<typeof useReviewQueue>["busy"];
-  routeGate: ReturnType<typeof useReviewDecision>["routeGate"];
-  report: ReturnType<typeof useReviewDecision>["report"];
-  diff: ReturnType<typeof useReviewQueue>["diff"];
-  downloadKind: ReturnType<typeof useReviewEvidence>["downloadKind"];
-  download: ReturnType<typeof useReviewEvidence>["download"];
-  openDecision: ReturnType<typeof useReviewDecision>["openDecision"];
+  queue: ReturnType<typeof useReviewQueue>;
+  decision: ReturnType<typeof useReviewDecision>;
+  evidence: ReturnType<typeof useReviewEvidence>;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
 }) {
+  const { selectedId, loadingDetail, detailError, select, detail, diff } = queue;
+  const { checking, routeGate, report, openDecision } = decision;
+  const { downloadKind, download } = evidence;
+  const busy = queue.busy || queue.loadingQueue;
   return (
     <section className="min-w-0" aria-live="polite" aria-label="审核证据">
       {loadingDetail ? (

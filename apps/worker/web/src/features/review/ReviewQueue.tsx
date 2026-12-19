@@ -26,40 +26,29 @@ function formatDate(value: string): string {
 }
 
 export function ReviewQueue({
-  selectedId,
-  items,
-  counts,
-  query,
-  setQuery,
-  loadingQueue,
-  queueError,
+  queue,
   decisionWarning,
-  refresh,
-  visibleItems,
-  select,
-  moveSelection,
-  prefetch,
-  nextCursor,
-  loadingMore,
-  loadMore,
 }: {
-  selectedId: ReturnType<typeof useReviewQueue>["selectedId"];
-  items: ReturnType<typeof useReviewQueue>["items"];
-  counts: ReturnType<typeof useReviewQueue>["counts"];
-  query: ReturnType<typeof useReviewQueue>["query"];
-  setQuery: ReturnType<typeof useReviewQueue>["setQuery"];
-  loadingQueue: ReturnType<typeof useReviewQueue>["loadingQueue"];
-  queueError: ReturnType<typeof useReviewQueue>["queueError"];
+  queue: ReturnType<typeof useReviewQueue>;
   decisionWarning: ReactNode;
-  refresh: ReturnType<typeof useReviewQueue>["refresh"];
-  visibleItems: ReturnType<typeof useReviewQueue>["visibleItems"];
-  select: ReturnType<typeof useReviewQueue>["select"];
-  moveSelection: ReturnType<typeof useReviewQueue>["moveSelection"];
-  prefetch: ReturnType<typeof useReviewQueue>["prefetch"];
-  nextCursor: ReturnType<typeof useReviewQueue>["nextCursor"];
-  loadingMore: ReturnType<typeof useReviewQueue>["loadingMore"];
-  loadMore: ReturnType<typeof useReviewQueue>["loadMore"];
 }) {
+  const {
+    selectedId,
+    items,
+    counts,
+    query,
+    setQuery,
+    loadingQueue,
+    queueError,
+    refresh,
+    visibleItems,
+    select,
+    moveSelection,
+    prefetch,
+    nextCursor,
+    loadingMore,
+    loadMore,
+  } = queue;
   return (
     <aside
       className="sticky top-[calc(var(--header-height)_+_12px)] flex max-h-[calc(100dvh_-_var(--header-height)_-_24px)] min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface max-[1099px]:static max-[1099px]:max-h-none max-[1099px]:overflow-visible"
