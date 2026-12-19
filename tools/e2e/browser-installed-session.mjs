@@ -1,6 +1,6 @@
-import { clientAuth, tokens } from "./harness.mjs";
+import { assert, clientAuth, tokens } from "./harness.mjs";
 
-function embeddedHost(base, projectId) {
+function embeddedHost(base, projectId, { longPreview = false, toolbar = false } = {}) {
   const context = {
     connected: true,
     characterName: "E2E character",
@@ -27,20 +27,47 @@ function embeddedHost(base, projectId) {
     clientBuildToken: clientAuth.buildToken,
     installCompatibility: { state: "compatible" },
   };
+  const instance = context.installationScan.instances[0];
+  const preview = {
+    previewId: "e2e-uninstall-preview",
+    instanceId: instance.instanceId,
+    action: "uninstall",
+    instance,
+    target: instance.location,
+    playerChanges: [],
+    changes: Array.from({ length: 14 }, (_, index) => ({
+      kind: "worldbook",
+      key: `e2e-worldbook-entry-${index + 1}`,
+      before: JSON.stringify({ comment: `待移除的测试条目 ${index + 1}` }),
+      after: null,
+    })),
+  };
   return `<!doctype html>
-    <iframe title="E2E Workshop" src="/?embed=1&amp;hostOrigin=${encodeURIComponent(base)}"
-      style="width:100%;height:95vh;border:0"></iframe>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>body { margin: 0 } iframe { display: block; width: 100%; height: ${longPreview ? "100dvh" : "95vh"}; border: 0 }</style>
+    <iframe title="E2E Workshop" src="/?embed=1&amp;hostOrigin=${encodeURIComponent(base)}${toolbar ? "&amp;hostToolbar=1" : ""}"></iframe>
     <script>
       const frame = document.querySelector("iframe");
+      window.installRequests = [];
       addEventListener("message", ({ source, origin, data }) => {
-        if (source !== frame.contentWindow || origin !== location.origin ||
-            !["cw:ready", "cw:request-context"].includes(data?.type)) return;
-        source.postMessage({ type: "cw:context", requestId: data.requestId, ...${JSON.stringify(context)} }, origin);
+        if (source !== frame.contentWindow || origin !== location.origin) return;
+        if (["cw:ready", "cw:request-context"].includes(data?.type)) {
+          source.postMessage({ type: "cw:context", requestId: data.requestId, ...${JSON.stringify(context)} }, origin);
+          return;
+        }
+        if (!${JSON.stringify(longPreview)} || typeof data?.requestId !== "string") return;
+        window.installRequests.push(data.type);
+        if (data.type === "cw:preview-install" && data.intent?.action === "uninstall") {
+          source.postMessage({ type: "cw:preview-install-result", requestId: data.requestId, ok: true, result: ${JSON.stringify(preview)} }, origin);
+        } else if (data.type === "cw:cancel-install") {
+          source.postMessage({ type: "cw:cancel-install-result", requestId: data.requestId, ok: true, result: { cancelled: true } }, origin);
+        }
       });
-    </script>`;
+    </script>
+    ${longPreview ? '<div aria-hidden="true" style="height: 200px"></div>' : ""}`;
 }
 
-export async function runInstalledSessionCheck({ base, browser, observePage, check }, projectId) {
+export async function runInstalledSessionCheck({ api, base, browser, observePage, check }, projectId) {
   await check("browser installed projects load after sign-out in another tab", async () => {
     const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
     const release = Promise.withResolvers();
@@ -48,7 +75,7 @@ export async function runInstalledSessionCheck({ base, browser, observePage, che
       const account = await context.newPage();
       await observePage(account);
       await account.goto(base);
-      await account.evaluate((token) => localStorage.setItem("cw_session_token", token), tokens.member);
+      await account.evaluate((token) => localStorage.setItem("cw_session_token", token), tokens.memberLogout);
       await account.reload();
       await account.getByRole("button", { name: /账号菜单/ }).waitFor();
 
@@ -80,6 +107,10 @@ export async function runInstalledSessionCheck({ base, browser, observePage, che
       await account.getByRole("button", { name: /账号菜单/ }).click();
       await account.getByRole("button", { name: "退出登录", exact: true }).click();
       await workshop.getByRole("button", { name: /登录/ }).waitFor();
+      const revoked = await api("/api/v1/me", {}, tokens.memberLogout);
+      const intact = await api("/api/v1/me", {}, tokens.member);
+      assert(revoked.response.status === 401, "real sign-out revokes its dedicated session");
+      assert(intact.response.ok, "sign-out leaves the member session used by other scenarios active");
       release.resolve();
 
       await installed.getByText("E2E Project", { exact: true }).waitFor();
@@ -89,4 +120,203 @@ export async function runInstalledSessionCheck({ base, browser, observePage, che
       await context.close();
     }
   });
+}
+
+async function canPointAt(locator) {
+  return locator.evaluate((element) => {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  });
+}
+
+async function swipePreview(page, locator, { reverse = false } = {}) {
+  const box = await locator.boundingBox();
+  assert(box && box.height > 40, "the dialog offers usable touch reading space");
+  const client = await page.context().newCDPSession(page);
+  const x = Math.round(box.x + box.width / 2);
+  const y = (index) => Math.round(box.y + box.height * (0.85 - (0.7 * (reverse ? 6 - index : index)) / 6));
+  try {
+    await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: y(0) }] });
+    for (let index = 1; index <= 6; index += 1) {
+      await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y(index) }] });
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+    }
+    await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } finally {
+    await client.detach();
+  }
+}
+
+// Sample after native focus/viewport changes settle, not during full-page screenshots.
+async function settledViewportScroll(dialog) {
+  return dialog.evaluate(async () => {
+    const take = () => ({
+      hostTop: parent.scrollY,
+      hostMax: parent.document.documentElement.scrollHeight - parent.innerHeight,
+      frameTop: scrollY,
+      frameMax: document.documentElement.scrollHeight - innerHeight,
+    });
+    const deadline = performance.now() + 5000;
+    let previous = "";
+    let stable = 0;
+    while (performance.now() < deadline) {
+      await new Promise(requestAnimationFrame);
+      const state = take();
+      const signature = JSON.stringify(state);
+      stable = signature === previous ? stable + 1 : 0;
+      if (stable >= 5) return state;
+      previous = signature;
+    }
+    throw new Error("host and Workshop scroll positions did not settle");
+  });
+}
+
+function assertNoScrollLeak(before, after, direction) {
+  assert(
+    after.hostTop === before.hostTop &&
+      after.frameTop === before.frameTop &&
+      after.hostMax === before.hostMax &&
+      after.frameMax === before.frameMax,
+    `${direction} gesture changed the host or Workshop background scroll: ${JSON.stringify({ before, after })}`,
+  );
+}
+
+async function waitUntilShown(locator) {
+  await locator.evaluate(async (element) => {
+    const deadline = performance.now() + 5000;
+    while (performance.now() < deadline) {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      if (element.contains(document.elementFromPoint(x + width / 2, y + height / 2))) return;
+      await new Promise(requestAnimationFrame);
+    }
+    throw new Error(`Preview entry not reachable by scrolling: ${element.textContent}`);
+  });
+}
+
+export async function runInstalledDialogScrollCheck({ api, base, browser, observePage, check, screenshot }, projectId) {
+  const member = await api("/api/v1/me", {}, tokens.member);
+  assert(member.response.ok, "the Tavern preview scenario starts with an active member session");
+  for (const mobile of [false, true]) {
+    await check(
+      `browser overflow stays reachable in the ${mobile ? "touch" : "short desktop"} Tavern preview`,
+      async () => {
+        const viewport = mobile ? { width: 390, height: 480 } : { width: 980, height: 510 };
+        const page = await browser.newPage({ viewport, hasTouch: mobile, isMobile: mobile });
+        try {
+          await observePage(page);
+          await page.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.member);
+          const url = `${base}/e2e-installed-preview-host`;
+          await page.route(url, (route) =>
+            route.fulfill({
+              contentType: "text/html; charset=utf-8",
+              body: embeddedHost(base, projectId, { longPreview: true, toolbar: mobile }),
+            }),
+          );
+          await page.goto(url);
+          const workshop = page.frameLocator('iframe[title="E2E Workshop"]');
+          if (mobile) {
+            await workshop.getByRole("button", { name: "打开导航与筛选", exact: true }).click();
+            const drawer = workshop.getByRole("dialog", { name: "工坊导航与筛选" });
+            await drawer.getByRole("button", { name: "已安装", exact: true }).click();
+          } else {
+            await workshop.getByRole("banner").getByRole("button", { name: "已安装", exact: true }).click();
+          }
+          const openPreview = workshop.getByRole("button", { name: "卸载", exact: true });
+          if (mobile) await openPreview.click();
+          else await openPreview.press("Enter");
+          const dialog = workshop.getByRole("dialog", { name: /卸载/ });
+          const first = dialog.getByText("待移除的测试条目 1", { exact: true });
+          const last = dialog.getByText("待移除的测试条目 14", { exact: true });
+          const confirm = dialog.getByRole("button", { name: "确认卸载", exact: true });
+          const heading = dialog.getByRole("heading", { name: /卸载「/ });
+          await first.waitFor();
+          assert(await canPointAt(confirm), "confirm stays visible before the user scrolls the preview");
+          assert(!(await canPointAt(last)), "test data makes the last entry initially out of view");
+          if (mobile) {
+            const bounds = await dialog.boundingBox();
+            assert(
+              bounds && bounds.y >= 40 && bounds.y + bounds.height <= viewport.height + 1,
+              "mobile dialog leaves the host toolbar clear and keeps its bottom in the viewport",
+            );
+          }
+          await screenshot(page, `install-preview-${mobile ? "touch" : "short-desktop"}-initial`);
+
+          const body = dialog.getByRole("region", { name: "操作详情" });
+          if (!mobile) {
+            const bounds = await body.boundingBox();
+            assert(bounds, "preview body is available to the wheel");
+            await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+          }
+          const before = await settledViewportScroll(dialog);
+          assert(before.frameTop > 0, "the Workshop background can scroll toward its top");
+          assert(before.hostTop < before.hostMax, "the host background can scroll toward its bottom");
+          assert(await body.evaluate((node) => node.scrollTop === 0), "the preview starts at its top boundary");
+
+          // An upward input at the preview boundary could leak into the Workshop
+          // document, which has real upward scroll room in this synthetic host.
+          if (mobile) await swipePreview(page, body, { reverse: true });
+          else await page.mouse.wheel(0, -5000);
+          assertNoScrollLeak(before, await settledViewportScroll(dialog), "upward");
+
+          const atBottom = () => body.evaluate((node) => node.scrollTop + node.clientHeight >= node.scrollHeight - 1);
+          if (mobile) {
+            for (let index = 0; index < 12 && !(await atBottom()); index += 1) {
+              await swipePreview(page, body);
+            }
+          } else {
+            await page.mouse.wheel(0, 5000);
+          }
+          await waitUntilShown(last);
+          const bottom = await settledViewportScroll(dialog);
+          assert(await atBottom(), "a real input reaches the preview’s bottom boundary");
+          assertNoScrollLeak(before, bottom, "downward");
+          assert(bottom.hostTop < bottom.hostMax, "the host still has downward scroll room at the preview bottom");
+          if (mobile) await swipePreview(page, body);
+          else await page.mouse.wheel(0, 5000);
+          assertNoScrollLeak(bottom, await settledViewportScroll(dialog), "outward at bottom");
+          assert(await canPointAt(heading), "dialog title remains visible while reading the last entry");
+          assert(await canPointAt(confirm), "the footer does not scroll away with preview data");
+          await screenshot(page, `install-preview-${mobile ? "touch" : "short-desktop"}-scrolled`);
+
+          if (!mobile) {
+            const onDisclosure = () =>
+              body.evaluate(
+                (node) => node.contains(document.activeElement) && document.activeElement?.tagName === "SUMMARY",
+              );
+            for (let index = 0; index < 8 && !(await onDisclosure()); index += 1) {
+              await page.keyboard.press("Tab");
+            }
+            assert(await onDisclosure(), "Tab reaches a preview disclosure from the keyboard-opened dialog");
+            const disclosureOpen = await body.evaluate(() => document.activeElement?.closest("details")?.open);
+            await page.keyboard.press("Enter");
+            assert(
+              (await body.evaluate(() => document.activeElement?.closest("details")?.open)) !== disclosureOpen,
+              "Enter expands a disclosure instead of confirming uninstall",
+            );
+            await page.keyboard.press("Enter");
+            await page.keyboard.press("Home");
+            await waitUntilShown(first);
+            await page.keyboard.press("End");
+            await waitUntilShown(last);
+          }
+          if (!mobile) {
+            for (const width of [767, 768, 769]) {
+              await page.setViewportSize({ width, height: viewport.height });
+              await waitUntilShown(confirm);
+              assert(await canPointAt(heading), `the title remains visible at ${width}px`);
+            }
+          }
+          await confirm.click({ trial: true });
+          if (mobile) await dialog.getByRole("button", { name: "取消", exact: true }).click();
+          else await page.keyboard.press("Escape");
+          await dialog.waitFor({ state: "hidden" });
+          const messages = await page.evaluate(() => window.installRequests);
+          assert(messages.filter((message) => message === "cw:cancel-install").length === 1, "cancel releases preview");
+          assert(!messages.includes("cw:confirm-install"), "no uninstall write occurs during preview or cancel");
+        } finally {
+          await page.close();
+        }
+      },
+    );
+  }
 }

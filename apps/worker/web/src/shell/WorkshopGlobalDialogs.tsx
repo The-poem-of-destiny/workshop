@@ -326,6 +326,7 @@ export function WorkshopGlobalDialogs({
             else focusHelpButton();
           }}
           mobileSheet
+          heightLimit="detail"
           className="grid-rows-[auto_minmax(0,1fr)_auto]"
           maxWidth={policyRequiresQuiz ? "max-w-[980px]" : "max-w-[660px]"}
         >
@@ -435,7 +436,10 @@ export function WorkshopGlobalDialogs({
           <DialogContent
             ref={installContentRef}
             mobileSheet
-            className="flex max-h-[min(88dvh,820px)] w-[min(960px,calc(100vw_-_24px))] max-w-[960px] flex-col overflow-hidden p-0"
+            layout="stack"
+            heightLimit="workflow"
+            compactGutter
+            maxWidth="max-w-[960px]"
             onEscapeKeyDown={(event) => {
               if (installDialogControlRef.current.busy) event.preventDefault();
             }}

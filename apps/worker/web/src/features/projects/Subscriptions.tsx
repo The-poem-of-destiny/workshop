@@ -4,12 +4,19 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, formatUserError, type ProjectSummary } from "../../api";
 import { projectTypeBadgeClass } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
 import { BatchResults } from "../installed/BatchResults";
 import type { BatchInstallTargetOptions, BatchOperationProgress, BatchOperationSummary } from "../installed/batchQueue";
 import {
-  BATCH_DIALOG_CLASS,
   BATCH_ITEM_ROW_CLASS,
   BATCH_LIST_CLASS,
   BATCH_PROGRESS_BLOCK_CLASS,
@@ -124,7 +131,10 @@ function BatchInstallDialog({
     >
       <DialogContent
         mobileSheet
-        className={BATCH_DIALOG_CLASS}
+        layout="stack"
+        heightLimit="workflow"
+        compactGutter
+        maxWidth="max-w-[720px]"
         onEscapeKeyDown={(event) => {
           if (batchRunning) event.preventDefault();
         }}
@@ -144,7 +154,7 @@ function BatchInstallDialog({
                   : "选择要安装的项目与目标世界书，系统将按顺序自动装入酒馆。"}
           </DialogDescription>
         </DialogHeader>
-        <div className={INSTALL_BODY_CLASS}>
+        <DialogBody className={INSTALL_BODY_CLASS} role="region" aria-label="操作详情">
           {!batchRunning && !batchSummary ? (
             <>
               <fieldset className={INSTALL_TARGETS_CLASS}>
@@ -263,8 +273,8 @@ function BatchInstallDialog({
             </div>
           ) : null}
           <BatchResults summary={batchSummary} progress={batchProgress} error={batchError} />
-        </div>
-        <div className={INSTALL_ACTIONS_CLASS}>
+        </DialogBody>
+        <DialogFooter className={INSTALL_ACTIONS_CLASS}>
           {batchRunning ? (
             <Button type="button" variant="secondary" onClick={onStop}>
               停止剩余任务
@@ -292,7 +302,7 @@ function BatchInstallDialog({
               </Button>
             </>
           )}
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

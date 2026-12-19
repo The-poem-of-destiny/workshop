@@ -13,6 +13,7 @@ export const tokens = {
   author: "e2e-author-token",
   owner: "e2e-owner-token",
   member: "e2e-member-token",
+  memberLogout: "e2e-member-logout-test-token",
   unaccepted: "e2e-unaccepted-token",
 };
 
@@ -107,6 +108,7 @@ function buildSeedSql() {
     INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('${hash(tokens.author)}','e2e-author','2099-01-01T00:00:00.000Z');
     INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('${hash(tokens.owner)}','e2e-owner','2099-01-01T00:00:00.000Z');
     INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('${hash(tokens.member)}','e2e-member','2099-01-01T00:00:00.000Z');
+    INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('${hash(tokens.memberLogout)}','e2e-member','2099-01-01T00:00:00.000Z');
     INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ('${hash(tokens.unaccepted)}','e2e-unaccepted','2099-01-01T00:00:00.000Z');
   `;
 }

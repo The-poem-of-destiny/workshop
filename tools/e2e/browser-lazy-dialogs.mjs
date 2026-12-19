@@ -65,6 +65,32 @@ export async function checkLazyDialogSplitting({ base, browser, observePage, che
       await policyLink.click();
       const policyDialog = page.getByRole("dialog", { name: "创意工坊使用政策与须知", exact: true });
       await policyDialog.waitFor({ state: "visible" });
+      await page.setViewportSize({ width: 980, height: 360 });
+      const title = policyDialog.getByRole("heading", { name: "创意工坊使用政策与须知", exact: true });
+      const [footerClose, headerClose] = await policyDialog.getByRole("button", { name: "关闭", exact: true }).all();
+      const lastClause = policyDialog.getByRole("heading", { level: 4 }).last();
+      const originalTitle = await title.boundingBox();
+      const originalFooter = await footerClose.boundingBox();
+      const originalHeaderClose = await headerClose.boundingBox();
+      assert(originalTitle && originalTitle.y >= 0, "policy title fits a short viewport");
+      assert(originalFooter && originalFooter.y + originalFooter.height <= 360, "entire policy footer remains usable");
+      assert(originalHeaderClose && originalHeaderClose.y >= 0, "header close is not clipped");
+      const start = await lastClause.boundingBox();
+      assert(start && start.y >= originalFooter.y, "the final policy clause starts below the reading area");
+      await page.mouse.move(originalTitle.x + originalTitle.width / 2, (originalTitle.y + originalFooter.y) / 2);
+      await page.mouse.wheel(0, 4000);
+      await lastClause.evaluate(async (element) => {
+        for (let attempt = 0; attempt < 60; attempt++) {
+          const r = element.getBoundingClientRect();
+          if (element.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) return;
+          await new Promise((resolve) => setTimeout(resolve, 16));
+        }
+        throw new Error("wheel could not reach the final policy clause");
+      });
+      assert((await title.boundingBox())?.y === originalTitle.y, "policy title stays visible while reading");
+      assert((await footerClose.boundingBox())?.y === originalFooter.y, "policy footer stays visible while reading");
+      await footerClose.click({ trial: true });
+      await headerClose.click({ trial: true });
       await page.keyboard.press("Escape");
       await policyDialog.waitFor({ state: "hidden" });
       await policyLink.and(page.locator(":focus")).waitFor();
