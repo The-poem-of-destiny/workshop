@@ -8,6 +8,8 @@ import {
 } from "@workshop/domain";
 import { clsx } from "clsx";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Badge } from "../../../components/ui/badge";
+import { FieldError, FieldHint } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
 import {
   type AuthorTokenEstimateForm,
@@ -179,31 +181,30 @@ export function TokenEstimateEditor({
 
   return (
     <div className="flex min-w-0 flex-col gap-2.5">
-      <p className="m-0 text-[13px] leading-[1.5] text-[var(--dim)]">
+      <FieldHint>
         {hasWorldbookEntries
           ? "可按条目为常态或最高占用填写单值（仅填左侧）或范围（下限 ~ 上限）；未填写的条目自动使用系统静态估算。项目级常态按默认开启条目累加，最高按全部条目累加。"
           : "均可选填：常态和最高均可填单值（仅填左侧）或范围（下限 ~ 上限）。上传世界书后也可按单个条目分别填写并自动合并。"}
-      </p>
+      </FieldHint>
 
       {merged ? (
-        <div className="token-estimate-system-ref flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 py-2 text-xs tabular-nums text-[var(--muted)]">
+        <div className="token-estimate-system-ref flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-lg border border-border bg-surface-muted px-2.5 py-2 text-xs tabular-nums text-muted">
           <span>
             项目级合并结果{tokenError ? "（未保存）" : ""}：常态{" "}
-            <strong className="text-[var(--text)]">{formatRange(merged.constant)}</strong>（开启 {merged.enabledCount}{" "}
-            条）· 最高 <strong className="text-[var(--text)]">{formatRange(merged.peak)}</strong>（全部{" "}
-            {merged.totalCount} 条）
+            <strong className="text-ink">{formatRange(merged.constant)}</strong>（开启 {merged.enabledCount} 条）· 最高{" "}
+            <strong className="text-ink">{formatRange(merged.peak)}</strong>（全部 {merged.totalCount} 条）
           </span>
-          {merged.annotatedCount > 0 ? <span className="text-[#f0c97a]">已手填 {merged.annotatedCount} 条</span> : null}
+          {merged.annotatedCount > 0 ? <span className="text-warning">已手填 {merged.annotatedCount} 条</span> : null}
         </div>
       ) : !hasWorldbookEntries && systemEstimate && systemNormal !== null && systemPeak !== null ? (
-        <div className="token-estimate-system-ref flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 py-2 text-xs tabular-nums text-[var(--muted)]">
+        <div className="token-estimate-system-ref flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-lg border border-border bg-surface-muted px-2.5 py-2 text-xs tabular-nums text-muted">
           <span>
-            当前世界书系统估算：常态约 <strong className="text-[var(--text)]">{NUM_FMT.format(systemNormal)}</strong>
-            （开启 {systemEstimate.constantCount + systemEstimate.conditionalCount} 条）· 最高约{" "}
-            <strong className="text-[var(--text)]">{NUM_FMT.format(systemPeak)}</strong>
+            当前世界书系统估算：常态约 <strong className="text-ink">{NUM_FMT.format(systemNormal)}</strong>（开启{" "}
+            {systemEstimate.constantCount + systemEstimate.conditionalCount} 条）· 最高约{" "}
+            <strong className="text-ink">{NUM_FMT.format(systemPeak)}</strong>
           </span>
           {systemEstimate.hasEjs ? (
-            <span className="text-[#f0c97a]">含 {systemEstimate.ejsEntryCount} 条 EJS 动态脚本</span>
+            <span className="text-warning">含 {systemEstimate.ejsEntryCount} 条 EJS 动态脚本</span>
           ) : null}
         </div>
       ) : null}
@@ -212,13 +213,13 @@ export function TokenEstimateEditor({
         <details
           open={entriesOpen}
           onToggle={(event) => setEntriesOpen(event.currentTarget.open)}
-          className="rounded-lg border border-[var(--border)] bg-[var(--surface-input)]"
+          className="rounded-lg border border-border bg-surface-input"
         >
-          <summary className="cursor-pointer select-none px-3.5 py-2.5 text-xs font-medium text-[var(--muted)] hover:text-[var(--text)]">
+          <summary className="cursor-pointer select-none px-3.5 py-2.5 text-xs font-medium text-muted hover:text-ink">
             按单个世界书条目微调（共 {entries.length} 条
             {merged && merged.annotatedCount > 0 ? ` · 已手填 ${merged.annotatedCount} 条` : ""}）
           </summary>
-          <div className="flex flex-col gap-2 border-t border-[var(--border)] p-3">
+          <div className="flex flex-col gap-2 border-t border-border p-3">
             {entries.length > 8 || entrySearch.length > 0 ? (
               <Input
                 type="search"
@@ -228,7 +229,7 @@ export function TokenEstimateEditor({
                 onChange={(event) => setEntrySearch(event.target.value)}
               />
             ) : null}
-            <div className="flex max-h-[360px] flex-col gap-2 overflow-y-auto pr-1">
+            <div className="flex max-h-90 flex-col gap-2 overflow-y-auto pr-1">
               {filteredEntries.map((item, index) => {
                 const entryForm = value.entries[item.entryKey] ?? EMPTY_ENTRY_TOKEN_ESTIMATE_FORM;
                 const entryParsed = parseEntryTokenEstimateForm(entryForm);
@@ -251,34 +252,36 @@ export function TokenEstimateEditor({
                   <div
                     key={item.entryKey}
                     className={clsx(
-                      "flex flex-col gap-1.5 rounded-[6px] border px-2.5 py-2",
-                      entryParsed.value
-                        ? "border-[rgba(190,164,125,0.45)] bg-[rgba(190,164,125,0.06)]"
-                        : "border-[var(--border)] bg-[var(--surface-muted)]",
+                      "flex flex-col gap-1.5 rounded-md border px-2.5 py-2",
+                      entryParsed.value ? "border-accent-border bg-accent-soft/50" : "border-border bg-surface-muted",
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <strong className="min-w-0 truncate text-[13px] text-[var(--text)]" title={item.name}>
+                      <strong className="min-w-0 truncate text-compact text-ink" title={item.name}>
                         {item.name}
                       </strong>
-                      <span className="inline-flex shrink-0 items-center gap-1.5">
-                        <span className={`entry-tag ${item.enabled ? "is-on" : "is-off"}`}>
+                      <span className="inline-flex flex-none items-center gap-1.5">
+                        <Badge tone={item.enabled ? "success" : "muted"} size="xs">
                           {item.enabled ? "默认开" : "默认关"}
-                        </span>
-                        {item.hasEjs ? <span className="entry-tag is-ejs">EJS</span> : null}
-                        <span className="text-xs tabular-nums text-[var(--muted)]">
+                        </Badge>
+                        {item.hasEjs ? (
+                          <Badge tone="warning" size="xs">
+                            EJS
+                          </Badge>
+                        ) : null}
+                        <span className="text-xs tabular-nums text-muted">
                           {item.isPureDynamic ? "纯动态" : `静态约 ${NUM_FMT.format(item.staticTokens)}`}
                         </span>
                       </span>
                     </div>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div className="grid grid-cols-2 gap-2 max-sm:grid-cols-1">
                       <div className="flex items-center gap-1.5">
-                        <span className="shrink-0 text-xs text-[var(--muted)]">常态</span>
+                        <span className="flex-none text-xs text-muted">常态</span>
                         <Input
                           ref={bindEntryRef(item.entryKey, "constantMin")}
+                          className="min-h-8 min-w-0 flex-1 px-2 py-1 text-xs"
                           type="text"
                           inputMode="numeric"
-                          className="min-h-8 min-w-0 flex-1 px-2 py-1 text-xs"
                           placeholder={String(item.staticTokens)}
                           aria-label={`${item.name} 常态下限或单值`}
                           aria-describedby={errorId}
@@ -286,14 +289,14 @@ export function TokenEstimateEditor({
                           value={entryForm.constantMin}
                           onChange={(event) => updateEntryField(item.entryKey, "constantMin", event.target.value)}
                         />
-                        <span className="text-sm text-[var(--dim)]" aria-hidden="true">
+                        <span className="text-sm text-dim" aria-hidden="true">
                           ~
                         </span>
                         <Input
                           ref={bindEntryRef(item.entryKey, "constantMax")}
+                          className="min-h-8 min-w-0 flex-1 px-2 py-1 text-xs"
                           type="text"
                           inputMode="numeric"
-                          className="min-h-8 min-w-0 flex-1 px-2 py-1 text-xs"
                           placeholder="上限"
                           aria-label={`${item.name} 常态上限`}
                           aria-describedby={errorId}
@@ -303,12 +306,12 @@ export function TokenEstimateEditor({
                         />
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <span className="shrink-0 text-xs text-[var(--muted)]">最高</span>
+                        <span className="flex-none text-xs text-muted">最高</span>
                         <Input
                           ref={bindEntryRef(item.entryKey, "peakMin")}
+                          className="min-h-8 min-w-0 flex-1 px-2 py-1 text-xs"
                           type="text"
                           inputMode="numeric"
-                          className="min-h-8 min-w-0 flex-1 px-2 py-1 text-xs"
                           placeholder={String(item.staticTokens)}
                           aria-label={`${item.name} 最高下限或单值`}
                           aria-describedby={errorId}
@@ -316,14 +319,14 @@ export function TokenEstimateEditor({
                           value={entryForm.peakMin}
                           onChange={(event) => updateEntryField(item.entryKey, "peakMin", event.target.value)}
                         />
-                        <span className="text-sm text-[var(--dim)]" aria-hidden="true">
+                        <span className="text-sm text-dim" aria-hidden="true">
                           ~
                         </span>
                         <Input
                           ref={bindEntryRef(item.entryKey, "peakMax")}
+                          className="min-h-8 min-w-0 flex-1 px-2 py-1 text-xs"
                           type="text"
                           inputMode="numeric"
-                          className="min-h-8 min-w-0 flex-1 px-2 py-1 text-xs"
                           placeholder="上限"
                           aria-label={`${item.name} 最高上限`}
                           aria-describedby={errorId}
@@ -333,11 +336,7 @@ export function TokenEstimateEditor({
                         />
                       </div>
                     </div>
-                    {entryError ? (
-                      <span id={errorId} className="field-error">
-                        {entryError}
-                      </span>
-                    ) : null}
+                    {entryError ? <FieldError id={errorId}>{entryError}</FieldError> : null}
                   </div>
                 );
               })}
@@ -345,9 +344,9 @@ export function TokenEstimateEditor({
           </div>
         </details>
       ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
           <div className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium text-[var(--text)]">常态占用</span>
+            <span className="text-compact font-medium text-ink">常态占用</span>
             <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
               <Input
                 ref={(node) => {
@@ -362,7 +361,7 @@ export function TokenEstimateEditor({
                 value={value.constantMin}
                 onChange={(event) => updateProjectField("constantMin", event.target.value)}
               />
-              <span className="text-sm text-[var(--dim)]" aria-hidden="true">
+              <span className="text-sm text-dim" aria-hidden="true">
                 ~
               </span>
               <Input
@@ -382,7 +381,7 @@ export function TokenEstimateEditor({
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium text-[var(--text)]">最高占用</span>
+            <span className="text-compact font-medium text-ink">最高占用</span>
             <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
               <Input
                 ref={(node) => {
@@ -397,7 +396,7 @@ export function TokenEstimateEditor({
                 value={value.peakMin}
                 onChange={(event) => updateProjectField("peakMin", event.target.value)}
               />
-              <span className="text-sm text-[var(--dim)]" aria-hidden="true">
+              <span className="text-sm text-dim" aria-hidden="true">
                 ~
               </span>
               <Input
@@ -419,11 +418,11 @@ export function TokenEstimateEditor({
       )}
 
       {tokenError ? (
-        <span tabIndex={-1} data-metadata-error="" className="field-error" role="alert">
+        <FieldError tabIndex={-1} data-metadata-error="" role="alert">
           {rejectedTotals
             ? `合并后最高上限 ${NUM_FMT.format(rejectedTotals.peak.max)} 低于常态上限 ${NUM_FMT.format(rejectedTotals.constant.max)}。${entrySearch.trim() ? "清除筛选可检查全部条目。" : ""}`
             : tokenError}
-        </span>
+        </FieldError>
       ) : null}
     </div>
   );

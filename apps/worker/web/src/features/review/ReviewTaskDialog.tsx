@@ -63,26 +63,39 @@ export function ReviewTaskDialog({
   if (isDesktop) {
     if (selectedId === null) {
       return (
-        <section className="review-detail-pane review-detail-pane-empty" aria-label="审核详情">
-          <div className="review-empty-detail">
-            <span className="review-empty-mark">+</span>
-            <h2>选择一项提交</h2>
-            <p>从左侧队列点击一项查看完整证据、前后差异与检查报告。审核完成后会自动接续下一条。</p>
+        <section
+          className="review-detail-pane grid min-w-0 scroll-mt-[var(--header-height)] grid-rows-[1fr] rounded-lg border border-border bg-surface"
+          aria-label="审核详情"
+        >
+          <div className="grid min-h-[420px] place-content-center justify-items-center p-6 text-center text-muted">
+            <span className="grid size-[34px] place-items-center rounded-full border border-border-strong text-heading font-light text-accent">
+              +
+            </span>
+            <h2 className="mb-0 mt-3 text-md text-ink">选择一项提交</h2>
+            <p className="mb-0 mt-1.5 max-w-sm text-compact leading-normal">
+              从左侧队列点击一项查看完整证据、前后差异与检查报告。审核完成后会自动接续下一条。
+            </p>
           </div>
         </section>
       );
     }
 
     return (
-      <section className="review-detail-pane" role="dialog" aria-labelledby={titleId}>
-        <header className="review-detail-pane-head">
-          <div className="review-detail-pane-title">
-            <h3 id={titleId}>{titleText}</h3>
-            <p>点击左侧队列可直接切换提交，决定完成后自动接续下一条。</p>
+      <section
+        className="review-detail-pane grid min-w-0 scroll-mt-[var(--header-height)] grid-rows-[auto_minmax(0,1fr)_auto] rounded-lg border border-border bg-surface"
+        role="dialog"
+        aria-labelledby={titleId}
+      >
+        <header className="sticky top-header-height z-[4] flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-t-lg border-b border-border bg-surface-raised px-5 py-3.5">
+          <div className="min-w-0">
+            <h3 id={titleId} className="m-0 text-base leading-tight text-ink [overflow-wrap:anywhere]">
+              {titleText}
+            </h3>
+            <p className="mb-0 mt-1 text-xs text-muted">点击左侧队列可直接切换提交，决定完成后自动接续下一条。</p>
           </div>
-          {detail ? <div className="review-detail-pane-actions">{headerActions}</div> : null}
+          {detail ? <div className="flex flex-none flex-wrap items-center gap-2">{headerActions}</div> : null}
         </header>
-        <div className="review-detail-pane-body" ref={taskScroll}>
+        <div className="min-w-0 px-5 pb-5" ref={taskScroll}>
           {children}
         </div>
         {detail ? footer : null}
@@ -98,7 +111,9 @@ export function ReviewTaskDialog({
       }}
     >
       <DialogContent
-        className="review-task-dialog mobile-sheet"
+        maxWidth="max-w-[1180px]"
+        mobileSheet
+        className="h-[min(940px,calc(100dvh_-_32px))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 max-sheet:h-dvh max-sheet:w-full max-sheet:rounded-none"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           restoreQueueFocus(returnFocus);
@@ -108,16 +123,19 @@ export function ReviewTaskDialog({
         }}
         onInteractOutside={(event) => event.preventDefault()}
       >
-        <DialogHeader className="review-task-header">
-          <div className="review-task-header-row">
-            <div className="review-task-header-text">
+        <DialogHeader className="min-w-0">
+          <div className="flex flex-wrap items-start justify-between gap-x-3.5 gap-y-2.5 pr-7">
+            <div className="min-w-0">
               <DialogTitle>{titleText}</DialogTitle>
               <DialogDescription>决定完成后自动接续下一条，可随时返回队列。</DialogDescription>
             </div>
-            {detail ? <div className="review-detail-pane-actions">{headerActions}</div> : null}
+            {detail ? <div className="flex flex-none flex-wrap items-center gap-2">{headerActions}</div> : null}
           </div>
         </DialogHeader>
-        <div className="review-task-scroll" ref={taskScroll}>
+        <div
+          className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5 max-sheet:px-3 max-sheet:pb-4"
+          ref={taskScroll}
+        >
           {children}
         </div>
         {detail ? footer : null}

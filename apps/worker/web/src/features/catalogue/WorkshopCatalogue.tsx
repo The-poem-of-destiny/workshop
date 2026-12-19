@@ -1,10 +1,12 @@
-import { ArrowUp, FoldVertical, LayoutGrid, List, SlidersHorizontal, X } from "lucide-react";
+import { clsx } from "clsx";
+import { ArrowUp, ChevronDown, FoldVertical, LayoutGrid, List, SlidersHorizontal, X } from "lucide-react";
 import { type FocusEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import type { ToastInput } from "../../components/ui/toast";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
+import { CATALOGUE_HEADING_CLASS } from "../projects/CardMetaParts";
 import { CollectionAuthorBanner } from "../projects/CollectionAuthorBanner";
 import { type DiscoveryPool, ProjectCard } from "../projects/ProjectCard";
 import type { InstallState } from "../projects/ProjectDetail";
@@ -12,6 +14,9 @@ import { CatalogueLoadMoreFooter } from "./CatalogueLoadMore";
 import { CatalogueSkeletonCards } from "./CatalogueSkeleton";
 import type { CatalogueState } from "./useCatalogue";
 import { SORTS } from "./useCatalogueFilters";
+
+const ACTIVE_FILTER_CHIP_CLASS =
+  "inline-flex max-w-full min-h-7.5 items-center gap-1.25 rounded-md border border-accent/45 bg-accent/14 px-2.25 py-0.5 text-left text-compact font-medium text-[#e9d7b7] [overflow-wrap:anywhere] transition-colors hover:border-accent/72 hover:bg-accent/22 hover:text-[#f8eed9] max-sm:min-h-9.5 [&_svg]:size-3 [&_svg]:flex-none [&_svg]:opacity-70";
 
 async function findAdminProjectRowVersion(projectId: string, search: string): Promise<number | null> {
   let cursor: string | undefined;
@@ -104,16 +109,32 @@ function CatalogueBackToTop({ toolbarRef }: { toolbarRef: RefObject<HTMLDivEleme
   }
 
   return (
-    <button type="button" className="back-to-top-btn" aria-label="回到顶部" title="回到顶部" onClick={scrollToToolbar}>
-      <ArrowUp aria-hidden="true" />
+    <button
+      type="button"
+      className="back-to-top-btn fixed right-5 bottom-[max(20px,calc(env(safe-area-inset-bottom,0px)_+_12px))] z-30 inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-accent/38 bg-[#14171f]/88 px-3.5 text-compact font-medium text-ink shadow-[0_8px_24px_rgba(0,0,0,0.36)] backdrop-blur-sm transition-all duration-150 hover:-translate-y-px hover:border-accent/65 hover:bg-[#1c202b]/96 hover:text-accent-strong motion-reduce:hover:translate-y-0 max-sm:right-3 max-sm:bottom-[max(14px,calc(env(safe-area-inset-bottom,0px)_+_10px))] max-sm:px-3"
+      aria-label="回到顶部"
+      title="回到顶部"
+      onClick={scrollToToolbar}
+    >
+      <ArrowUp className="size-3.75" aria-hidden="true" />
       <span>顶部</span>
     </button>
   );
 }
 
 function catalogueGridClassName(layout: "cards" | "list", compact: boolean): string {
-  if (!compact) return `grid catalogue-grid${layout === "list" ? " catalogue-list" : ""}`;
-  return layout === "list" ? "catalogue-grid compact-catalogue-list" : "catalogue-grid compact-catalogue-grid";
+  if (compact) {
+    return clsx(
+      "catalogue-grid lg:px-[clamp(8px,2vw,40px)]",
+      layout === "list" ? "compact-catalogue-list" : "compact-catalogue-grid",
+    );
+  }
+  return clsx(
+    "catalogue-grid lg:px-[clamp(8px,2vw,40px)]",
+    layout === "list"
+      ? "catalogue-list flex flex-col gap-3.5 max-sm:gap-2.5"
+      : "grid grid-cols-[repeat(auto-fill,minmax(min(clamp(256px,14.5vw,294px),calc(50%_-_var(--catalogue-gap)_/_2)),1fr))] gap-[var(--catalogue-gap)] [--catalogue-gap:clamp(16px,1.25vw,22px)] max-sm:[--catalogue-gap:9px]",
+  );
 }
 
 function CatalogueViewActions({
@@ -134,15 +155,20 @@ function CatalogueViewActions({
   onCompactToggle: () => void;
 }) {
   return (
-    <div className="catalogue-view-actions">
+    <div className="flex items-center gap-2 max-sm:gap-1.5">
       {isMobile ? (
         <button
           type="button"
-          className={`mobile-filter-btn${hasFilters ? " is-active" : ""}`}
+          className={clsx(
+            "inline-flex min-h-[var(--toolbar-control-height)] items-center gap-1.25 whitespace-nowrap rounded-md border px-2.5 py-1 text-compact transition-colors hover:border-accent/45 hover:bg-accent/12 hover:text-accent-strong",
+            hasFilters
+              ? "border-accent/45 bg-accent/12 text-accent-strong"
+              : "border-border-strong bg-white/3 text-muted",
+          )}
           aria-label="筛选条件"
           onClick={onOpenMobileFilters}
         >
-          <SlidersHorizontal aria-hidden="true" />
+          <SlidersHorizontal className="size-3.5" aria-hidden="true" />
           <span>筛选</span>
         </button>
       ) : null}
@@ -157,7 +183,7 @@ function CatalogueViewActions({
         <FoldVertical className="size-[15px] shrink-0" aria-hidden="true" />
         <span>简约</span>
       </button>
-      <fieldset className="layout-switch" aria-label="浏览布局">
+      <fieldset className="m-0 flex items-center gap-1.5 border-0 p-0" aria-label="浏览布局">
         {(["cards", "list"] as const).map((mode) => (
           <button
             type="button"
@@ -165,6 +191,7 @@ function CatalogueViewActions({
             aria-pressed={layout === mode}
             title={mode === "cards" ? "卡片式" : "列表式"}
             aria-label={mode === "cards" ? "卡片式" : "列表式"}
+            className="grid size-[var(--toolbar-control-height)] flex-none place-items-center rounded-md border border-border bg-transparent text-muted aria-pressed:border-accent/45 aria-pressed:bg-accent/14 aria-pressed:text-accent-strong [&_svg]:size-3.75"
             onClick={() => onLayoutChange(mode)}
           >
             {mode === "cards" ? <LayoutGrid aria-hidden="true" /> : <List aria-hidden="true" />}
@@ -398,7 +425,7 @@ export function WorkshopCatalogue({
     }
   }
   return (
-    <section className="catalogue-section" aria-label="作品目录">
+    <section className="catalogue-section flex min-w-0 flex-col" aria-label="作品目录">
       <CollectionAuthorBanner
         author={author}
         collection={collection}
@@ -412,17 +439,17 @@ export function WorkshopCatalogue({
       />
 
       {hasFilters ? (
-        <section className="active-filters" aria-label="当前筛选条件">
-          <span className="active-filters-label">当前筛选</span>
+        <section className="mb-3.5 flex flex-wrap items-center gap-1.5 max-sm:mb-2.5" aria-label="当前筛选条件">
+          <span className="text-xs text-dim max-sm:hidden">当前筛选</span>
           {searchTerm ? (
             <button
               type="button"
-              className="filter-chip active search-chip"
+              className={clsx(ACTIVE_FILTER_CHIP_CLASS, "max-w-[75%] max-sm:max-w-full")}
               onClick={() => setSearch("")}
               aria-label={`移除搜索：${searchTerm}`}
               title={searchTerm}
             >
-              <span>搜索：{searchTerm}</span>
+              <span className="min-w-0 truncate">搜索：{searchTerm}</span>
               <X aria-hidden="true" />
             </button>
           ) : null}
@@ -430,7 +457,7 @@ export function WorkshopCatalogue({
             <button
               key={type}
               type="button"
-              className="filter-chip active"
+              className={ACTIVE_FILTER_CHIP_CLASS}
               onClick={() => setProjectTypes(projectTypes.filter((value) => value !== type))}
               title={`移除主要分类 ${type}`}
             >
@@ -439,7 +466,7 @@ export function WorkshopCatalogue({
             </button>
           ))}
           {includeContained ? (
-            <button type="button" className="filter-chip active" onClick={() => setIncludeContained(false)}>
+            <button type="button" className={ACTIVE_FILTER_CHIP_CLASS} onClick={() => setIncludeContained(false)}>
               同时满足多个主要分类
               <X aria-hidden="true" />
             </button>
@@ -447,7 +474,7 @@ export function WorkshopCatalogue({
           {collection ? (
             <button
               type="button"
-              className="filter-chip active"
+              className={ACTIVE_FILTER_CHIP_CLASS}
               onClick={() => setCollection(null)}
               title="退出合集筛选"
             >
@@ -456,7 +483,12 @@ export function WorkshopCatalogue({
             </button>
           ) : null}
           {author ? (
-            <button type="button" className="filter-chip active" onClick={() => setAuthor(null)} title="移除作者筛选">
+            <button
+              type="button"
+              className={ACTIVE_FILTER_CHIP_CLASS}
+              onClick={() => setAuthor(null)}
+              title="移除作者筛选"
+            >
               作者：{author.name}
               <X aria-hidden="true" />
             </button>
@@ -465,7 +497,7 @@ export function WorkshopCatalogue({
             <button
               key={tag}
               type="button"
-              className="filter-chip active"
+              className={ACTIVE_FILTER_CHIP_CLASS}
               onClick={() => removeTag(tag)}
               title={`移除标签 ${tag}`}
             >
@@ -473,24 +505,31 @@ export function WorkshopCatalogue({
               <X aria-hidden="true" />
             </button>
           ))}
-          <button type="button" className="active-filters-clear" onClick={clearFilters}>
+          <button
+            type="button"
+            className="rounded border-0 bg-transparent px-1.75 py-0.75 text-xs text-accent hover:text-accent-strong hover:underline"
+            onClick={clearFilters}
+          >
             清除全部
           </button>
         </section>
       ) : null}
 
       {tagLimitMessage ? (
-        <p className="catalogue-filter-message" role="status">
+        <p className="text-compact text-warning" role="status">
           {tagLimitMessage}
         </p>
       ) : null}
 
-      <div className="catalogue-toolbar" ref={toolbarRef}>
-        <div className="catalogue-toolbar-lead">
-          <h2 className="catalogue-heading">
+      <div
+        className="mb-5.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border pb-3.5 max-sm:mb-2.5 max-sm:gap-x-2 max-sm:gap-y-1.5 max-sm:pb-2"
+        ref={toolbarRef}
+      >
+        <div className="mr-auto flex flex-wrap items-baseline gap-x-3.5 gap-y-1.5">
+          <h2 className={CATALOGUE_HEADING_CLASS}>
             {collection ? "合集内作品" : author ? "该作者的作品" : hasFilters ? "筛选结果" : "全部作品"}
           </h2>
-          <p className="list-range" tabIndex={-1}>
+          <p className="list-range m-0 text-sm leading-[1.55] text-muted max-sm:text-xs" tabIndex={-1}>
             {listLoading ? (
               "加载中…"
             ) : loadedQuery !== queryKey ? (
@@ -501,19 +540,27 @@ export function WorkshopCatalogue({
               <>
                 共 {total} 个项目
                 {nextCursor || projects.length < total ? (
-                  <span className="list-range-detail"> · 已显示 {projects.length} 个</span>
+                  <span className="max-sm:hidden"> · 已显示 {projects.length} 个</span>
                 ) : null}
               </>
             )}
           </p>
         </div>
-        <div className="catalogue-sort-group">
-          <nav className="sorts" aria-label="排序">
+        <div className="flex items-center gap-2 max-sm:order-3 max-sm:w-full max-sm:justify-between max-sm:gap-1.5">
+          <nav
+            className="sorts m-0 flex flex-wrap items-center gap-1 border-0 bg-transparent p-0 max-sm:gap-0.5 max-sm:py-0.5"
+            aria-label="排序"
+          >
             {SORTS.map(([value, label]) => (
               <button
                 key={value}
                 type="button"
-                className={sort === value ? "active" : ""}
+                className={clsx(
+                  "inline-flex min-h-[var(--toolbar-control-height)] items-center rounded border px-2.5 py-1 text-sm transition-colors max-sm:px-2 max-sm:py-0 max-sm:text-compact",
+                  sort === value
+                    ? "border-accent/42 bg-accent/14 text-[#e8d5b5]"
+                    : "border-border bg-transparent text-muted hover:border-border-strong hover:bg-white/[0.045] hover:text-ink",
+                )}
                 onClick={() => setSort(value)}
               >
                 {label}
@@ -521,18 +568,31 @@ export function WorkshopCatalogue({
             ))}
           </nav>
           {sort === "downloads" || sort === "likes" ? (
-            <select
-              className="period-select"
-              aria-label="统计周期"
-              value={period}
-              onChange={(event) => setPeriod(event.target.value as typeof period)}
-            >
-              <option value="all">全部时间</option>
-              <option value="7d">最近 7 天</option>
-              <option value="15d">最近 15 天</option>
-              <option value="30d">最近 30 天</option>
-              <option value="90d">最近 90 天</option>
-            </select>
+            <div className="relative inline-flex items-center max-sm:ml-auto">
+              <select
+                className="min-h-[var(--toolbar-control-height)] cursor-pointer appearance-none rounded-md border border-accent/28 bg-accent/8 py-1 pr-6.5 pl-2.5 text-compact leading-tight text-[#e2d1b3] hover:border-accent/50 hover:bg-accent/14 max-sm:pr-5.5 max-sm:pl-2 max-sm:text-xs"
+                aria-label="统计周期"
+                value={period}
+                onChange={(event) => setPeriod(event.target.value as typeof period)}
+              >
+                <option value="all" className="bg-[#1b1e26] text-ink">
+                  全部时间
+                </option>
+                <option value="7d" className="bg-[#1b1e26] text-ink">
+                  最近 7 天
+                </option>
+                <option value="15d" className="bg-[#1b1e26] text-ink">
+                  最近 15 天
+                </option>
+                <option value="30d" className="bg-[#1b1e26] text-ink">
+                  最近 30 天
+                </option>
+                <option value="90d" className="bg-[#1b1e26] text-ink">
+                  最近 90 天
+                </option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2 size-3 text-accent" aria-hidden="true" />
+            </div>
           ) : null}
         </div>
         <CatalogueViewActions
@@ -547,9 +607,16 @@ export function WorkshopCatalogue({
       </div>
 
       {!listLoading && loadedQuery !== queryKey ? (
-        <div className="catalogue-load-error" role="alert">
-          <p>作品目录加载失败，请稍后重试。</p>
-          <button type="button" className="catalogue-retry-btn" onClick={() => setListRetry((value) => value + 1)}>
+        <div
+          className="mx-auto my-9 flex w-[min(420px,100%)] flex-col items-center gap-3 rounded-[10px] border border-border-strong bg-surface px-5 py-6 text-center"
+          role="alert"
+        >
+          <p className="m-0 text-sm text-muted">作品目录加载失败，请稍后重试。</p>
+          <button
+            type="button"
+            className="min-h-9 cursor-pointer rounded-lg border border-accent/45 bg-accent/14 px-4 py-1.75 text-sm text-accent-strong hover:border-accent-strong hover:bg-accent/22"
+            onClick={() => setListRetry((value) => value + 1)}
+          >
             重新加载
           </button>
         </div>
@@ -601,9 +668,9 @@ export function WorkshopCatalogue({
       </div>
 
       {!listLoading && loadedQuery === queryKey && projects.length === 0 ? (
-        <div className="catalogue-empty">
-          <p className="catalogue-empty-title">{hasFilters ? "没有符合条件的项目" : "暂无项目"}</p>
-          <p className="catalogue-empty-hint">
+        <div className="flex flex-col items-center gap-1.5 rounded-[10px] border border-dashed border-border px-5 py-14 text-center text-muted">
+          <p className="m-0 text-base text-ink">{hasFilters ? "没有符合条件的项目" : "暂无项目"}</p>
+          <p className="mb-2 mt-0 text-sm text-dim">
             {hasFilters
               ? "试试减少筛选条件，或清除后重新浏览。"
               : "稍后再来看看，或者从 SillyTavern 内打开工坊安装项目。"}

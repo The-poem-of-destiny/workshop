@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api";
 import { keyedItems } from "../../lib/keyedItems";
 import { Markdown } from "../../lib/markdown";
+import { DETAIL_SECTION_CLASS } from "./detailStyles";
 
 type Target = Requirements["dependencies"][number];
 type Recommended = NonNullable<Requirements["recommended"]>[number];
@@ -71,26 +72,26 @@ export function ProjectRequirements({ value }: { value: Requirements }) {
   return (
     <>
       {recommended.length > 0 ? (
-        <section className="detail-section detail-suggest">
-          <h3>推荐搭配</h3>
-          <ul className="detail-suggest-list">
+        <section className={`${DETAIL_SECTION_CLASS} border-sky-400/30 bg-sky-950/25`}>
+          <h3 className="m-0 text-base font-semibold text-ink">推荐搭配</h3>
+          <ul className="m-0 grid list-none gap-1.5 p-0 text-compact leading-relaxed">
             {keyedItems(recommended).map(({ item, key }: { item: Recommended; key: string }) => (
-              <li key={key}>
+              <li key={key} className="grid gap-0.5">
                 <span>{targetLabel(item.target)}</span>
-                {item.note ? <span className="detail-suggest-reason">{item.note}</span> : null}
+                {item.note ? <span className="text-xs text-muted">{item.note}</span> : null}
               </li>
             ))}
           </ul>
         </section>
       ) : null}
       {hasHard ? (
-        <section className="detail-section detail-warning">
-          <h3>安装前置与冲突说明</h3>
+        <section className={`${DETAIL_SECTION_CLASS} border-warning/30 bg-warning/10`}>
+          <h3 className="m-0 text-base font-semibold text-ink">安装前置与冲突说明</h3>
           {value.notes.trim() ? <Markdown text={value.notes} /> : null}
           {value.dependencies.length ? (
             <>
-              <h4>前置依赖</h4>
-              <ul>
+              <h4 className="m-0 text-sm font-semibold text-ink">前置依赖</h4>
+              <ul className="m-0 list-disc pl-[1.4em] text-sm leading-relaxed text-ink">
                 {keyedItems(value.dependencies).map(({ item: target, key }) => (
                   <li key={key}>{targetLabel(target)}</li>
                 ))}
@@ -99,8 +100,8 @@ export function ProjectRequirements({ value }: { value: Requirements }) {
           ) : null}
           {value.conflicts.length ? (
             <>
-              <h4>冲突与覆盖</h4>
-              <ul>
+              <h4 className="m-0 text-sm font-semibold text-ink">冲突与覆盖</h4>
+              <ul className="m-0 list-disc pl-[1.4em] text-sm leading-relaxed text-ink">
                 {keyedItems(value.conflicts).map(({ item, key }) => (
                   <li key={key}>
                     {item.mode === "override" ? "覆盖：" : "冲突："}

@@ -22,9 +22,7 @@ function sameScope(
 function repairBadge(repair: InstallAmbiguousRepair | undefined) {
   if (!repair) {
     return (
-      <span className="rounded-full border border-[var(--border-strong)] px-2 py-0.5 text-[11px] text-[var(--muted)]">
-        需手动核对
-      </span>
+      <span className="rounded-full border border-border-strong px-2 py-0.5 text-[11px] text-muted">需手动核对</span>
     );
   }
   if (repair.kind === "rebuild-index") {
@@ -73,21 +71,19 @@ export function RepairReceiptBanner({
       role="status"
       className={
         skipped > 0
-          ? "mt-3 flex items-start gap-2 rounded-lg border border-[var(--warning)]/40 bg-[var(--warning)]/8 px-3 py-2.5 text-[var(--text)]"
-          : "mt-3 flex items-start gap-2 rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-3 py-2.5 text-[var(--text)]"
+          ? "mt-3 flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/8 px-3 py-2.5 text-ink"
+          : "mt-3 flex items-start gap-2 rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-3 py-2.5 text-ink"
       }
     >
       <Icon
         aria-hidden="true"
         className={
-          skipped > 0
-            ? "mt-0.5 size-[18px] shrink-0 text-[var(--warning)]"
-            : "mt-0.5 size-[18px] shrink-0 text-[#abd5ad]"
+          skipped > 0 ? "mt-0.5 size-[18px] shrink-0 text-warning" : "mt-0.5 size-[18px] shrink-0 text-[#abd5ad]"
         }
       />
       <div>
-        <strong className="block text-[length:var(--fs-sm)] font-semibold">{summary}</strong>
-        {skipped > 0 ? <span className="block text-[var(--muted)]">跳过项内容已变化，未做改动。</span> : null}
+        <strong className="block text-sm font-semibold">{summary}</strong>
+        {skipped > 0 ? <span className="block text-muted">跳过项内容已变化，未做改动。</span> : null}
       </div>
     </div>
   );
@@ -132,13 +128,13 @@ export function AmbiguousRepairSection({
             >
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <strong className="break-words text-[length:var(--fs-xs)] font-semibold text-[var(--text)]">
+                  <strong className="break-words text-xs font-semibold text-ink">
                     {item.targetName ?? item.location}
                   </strong>
                   {repairBadge(repair)}
                 </div>
-                <p className="m-0 text-[length:var(--fs-xs)] text-amber-200/95">原因：{cleanReason(item.reason)}</p>
-                <p className="m-0 text-[length:var(--fs-xs)] text-[var(--muted)]">{item.guidance}</p>
+                <p className="m-0 text-xs text-amber-200/95">原因：{cleanReason(item.reason)}</p>
+                <p className="m-0 text-xs text-muted">{item.guidance}</p>
               </div>
               {repair ? (
                 <div className="shrink-0">
@@ -175,7 +171,7 @@ export function AmbiguousRepairDialog({
   const hasRemoval = repairs.some((item) => item.kind !== "rebuild-index");
   return (
     <Dialog open onOpenChange={(open) => !open && !repairing && onClose()}>
-      <DialogContent className="mobile-sheet max-w-lg">
+      <DialogContent mobileSheet className="max-w-lg">
         <DialogHeader>
           <DialogTitle>{hasRemoval ? "确认清理并修复异常项" : "确认重建工坊项目注册表"}</DialogTitle>
           <DialogDescription>
@@ -186,17 +182,12 @@ export function AmbiguousRepairDialog({
         </DialogHeader>
         <ul className="m-0 flex max-h-72 list-none flex-col gap-2 overflow-y-auto p-0">
           {repairs.map((repair) => (
-            <li
-              key={repair.id}
-              className="rounded-lg border border-[var(--border)] bg-[var(--surface-raised)]/60 px-3 py-2 text-[length:var(--fs-xs)]"
-            >
+            <li key={repair.id} className="rounded-lg border border-border bg-surface-raised/60 px-3 py-2 text-xs">
               <div className="flex flex-wrap items-center gap-1.5">
                 {repairBadge(repair)}
-                {repair.entryName ? (
-                  <strong className="break-words text-[var(--text)]">{repair.entryName}</strong>
-                ) : null}
+                {repair.entryName ? <strong className="break-words text-ink">{repair.entryName}</strong> : null}
               </div>
-              <p className="mt-1 mb-0 text-[var(--muted)]">{repair.summary}</p>
+              <p className="mt-1 mb-0 text-muted">{repair.summary}</p>
             </li>
           ))}
         </ul>

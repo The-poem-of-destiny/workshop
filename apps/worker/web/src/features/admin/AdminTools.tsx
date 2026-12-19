@@ -1,5 +1,9 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { Alert } from "../../components/ui/alert";
+import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
+import { FieldHint } from "../../components/ui/field";
+import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { AdminAudit } from "./AdminAudit";
 import { AdminConfirmations } from "./AdminConfirmations";
 import { AdminMembers } from "./AdminMembers";
@@ -10,7 +14,6 @@ import { useAdminAudit } from "./useAdminAudit";
 import { useAdminData } from "./useAdminData";
 import { useAdminMembers } from "./useAdminMembers";
 import { useAdminRecommendations } from "./useAdminRecommendations";
-import "./management-sections.css";
 
 const MANAGEMENT_SECTIONS = [
   { id: "site", title: "站点设置", description: "管理社区邀请链接、站点公告与扩展配置，保存后立即生效。" },
@@ -51,20 +54,15 @@ export function AdminTools({
     expectedLabel?: string;
     run: () => Promise<void>;
   } | null>(null);
-  const [writeBusy, setWriteBusy] = useState(false);
-  const writeBusyRef = useRef(false);
+  const { busy: writeBusy, run: runWrite } = useAsyncAction();
 
   async function confirmWrite(): Promise<void> {
-    if (!pendingWrite || writeBusyRef.current) return;
-    writeBusyRef.current = true;
-    setWriteBusy(true);
-    try {
-      await pendingWrite.run();
+    if (!pendingWrite) return;
+    const task = pendingWrite;
+    await runWrite(async () => {
+      await task.run();
       setPendingWrite(null);
-    } finally {
-      writeBusyRef.current = false;
-      setWriteBusy(false);
-    }
+    });
   }
 
   useEffect(() => {
@@ -105,47 +103,56 @@ export function AdminTools({
     loadInitial();
   }, []);
   return (
-    <div className="admin-tools management-sections">
+    <div className="mx-auto grid min-w-0 max-w-[1120px] grid-cols-1 gap-4">
       {section === null ? (
-        <section className="management-index" aria-labelledby="management-index-title">
-          <h2 id="management-index-title">管理工具</h2>
-          <p className="hint">站点配置、成员权限、项目索引与编辑精选管理。</p>
-          <nav className="management-index-links" aria-label="管理任务">
+        <section aria-labelledby="management-index-title">
+          <h2 id="management-index-title" className="mb-2.5 mt-0 text-heading font-semibold text-ink">
+            管理工具
+          </h2>
+          <FieldHint>站点配置、成员权限、项目索引与编辑精选管理。</FieldHint>
+          <nav className="mt-5 grid grid-cols-2 border-t border-border max-sm:grid-cols-1" aria-label="管理任务">
             {MANAGEMENT_SECTIONS.map((item) => (
               <button
                 key={item.id}
                 type="button"
+                className="grid min-w-0 gap-2 border-0 border-b border-border bg-transparent px-4 py-5 text-left text-inherit whitespace-normal transition-colors hover:bg-surface focus-visible:bg-surface max-sm:min-h-11"
                 ref={(node) => {
                   indexButtons.current[item.id] = node;
                 }}
                 onClick={() => setSection(item.id)}
               >
-                <strong>{item.title}</strong>
-                <span>{item.description}</span>
-                <span aria-hidden="true">进入 →</span>
+                <strong className="text-base font-semibold text-ink">{item.title}</strong>
+                <span className="text-compact leading-relaxed text-muted">{item.description}</span>
+                <span className="text-compact leading-relaxed text-muted" aria-hidden="true">
+                  进入 →
+                </span>
               </button>
             ))}
           </nav>
         </section>
       ) : (
-        <header className="management-task-heading">
-          <button type="button" onClick={returnToIndex}>
+        <header className="flex flex-wrap items-center gap-3 border-b border-border pb-3 max-sm:sticky max-sm:top-[var(--header-height,56px)] max-sm:z-10 max-sm:bg-surface max-sm:py-2.5">
+          <Button type="button" size="sm" className="max-sm:min-h-11" onClick={returnToIndex}>
             ← 工具索引
-          </button>
-          <h2 tabIndex={-1} ref={taskHeading}>
+          </Button>
+          <h2 tabIndex={-1} ref={taskHeading} className="m-0 text-md font-semibold text-ink">
             {sectionTitle}
           </h2>
-          <span className="hint">输入与筛选在返回后保留</span>
+          <span className="ml-auto text-compact text-dim max-sm:hidden">输入与筛选在返回后保留</span>
         </header>
       )}
-      {busy ? <p role="status">正在加载管理数据…</p> : null}
+      {busy ? (
+        <p role="status" className="m-0 text-compact text-muted">
+          正在加载管理数据…
+        </p>
+      ) : null}
       {data.loadError ? (
-        <div className="panel-error" role="alert">
-          {data.loadError}{" "}
-          <button type="button" disabled={busy} onClick={() => void refresh()}>
+        <Alert tone="danger" role="alert" className="flex flex-wrap items-center gap-2.5">
+          <span>{data.loadError}</span>
+          <Button type="button" size="sm" disabled={busy} onClick={() => void refresh()}>
             重新加载
-          </button>
-        </div>
+          </Button>
+        </Alert>
       ) : null}
       {section === "site" && !busy && !data.loadError ? (
         <AdminSite

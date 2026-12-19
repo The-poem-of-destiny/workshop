@@ -5,10 +5,16 @@ import { ReviewEvidence } from "./ReviewEvidence";
 import { ReviewQueue } from "./ReviewQueue";
 import { ReviewTaskActions } from "./ReviewTaskActions";
 import { ReviewTaskDialog } from "./ReviewTaskDialog";
+import {
+  REVIEW_BTN_DANGER,
+  REVIEW_BTN_SECONDARY,
+  REVIEW_EYEBROW_CLASS,
+  REVIEW_MUTED_CLASS,
+  REVIEW_SUMMARY_FOCUS,
+} from "./reviewStyles";
 import { useReviewDecision } from "./useReviewDecision";
 import { useReviewEvidence } from "./useReviewEvidence";
 import { useReviewQueue } from "./useReviewQueue";
-import "./review.css";
 
 function MyRecommendationsSection({
   myRecs,
@@ -22,34 +28,41 @@ function MyRecommendationsSection({
   onOpenProject?: (projectId: string) => void;
 }) {
   return (
-    <details className="review-my-recs">
-      <summary>
+    <details className="border-b border-border py-1.5">
+      <summary className={`${REVIEW_SUMMARY_FOCUS} py-2 text-compact font-semibold text-ink`}>
         我的编辑推荐（{myRecs.items.length}
         {myRecs.limit !== null ? ` / ${myRecs.limit}` : ""}）
       </summary>
-      <div className="review-my-recs-body">
-        <p className="review-muted">有效期 14 或 30 天，到期自动移出并释放名额，改评语不延长期限。</p>
+      <div className="grid gap-2.5 pb-3 pt-1">
+        <p className={REVIEW_MUTED_CLASS}>有效期 14 或 30 天，到期自动移出并释放名额，改评语不延长期限。</p>
         {myRecs.items.length === 0 ? (
-          <p className="review-muted">暂无生效中的编辑推荐。</p>
+          <p className={REVIEW_MUTED_CLASS}>暂无生效中的编辑推荐。</p>
         ) : (
-          <div className="review-my-recs-list">
+          <div className="grid gap-2.5">
             {myRecs.items.map((item) => (
-              <div key={item.id} className="review-my-rec-row">
-                <div className="review-my-rec-info">
-                  <div className="review-my-rec-title">
-                    <button type="button" className="link-button" onClick={() => onOpenProject?.(item.projectId)}>
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-x-4 gap-y-3.5 rounded-lg border border-border bg-surface px-4 py-3.5 transition-colors hover:border-border-strong hover:bg-surface-raised max-md:flex-col max-md:items-stretch"
+              >
+                <div className="grid min-w-0 gap-1">
+                  <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1.5">
+                    <button
+                      type="button"
+                      className="cursor-pointer border-0 bg-transparent p-0 font-inherit text-accent underline hover:text-accent-strong"
+                      onClick={() => onOpenProject?.(item.projectId)}
+                    >
                       {item.projectTitle}
                     </button>
-                    <span className="review-muted">
+                    <span className="text-compact text-muted">
                       剩 {Math.max(1, Math.ceil((Date.parse(item.expiresAt) - Date.now()) / 86_400_000))} 天（至{" "}
                       {item.expiresAt.slice(0, 10)}）
                     </span>
                   </div>
-                  <p className="review-muted">{item.comment}</p>
+                  <p className={REVIEW_MUTED_CLASS}>{item.comment}</p>
                 </div>
                 <button
                   type="button"
-                  className="review-button review-button-danger"
+                  className={REVIEW_BTN_DANGER}
                   disabled={withdrawingId === item.id}
                   onClick={() => onWithdraw(item)}
                 >
@@ -153,21 +166,26 @@ export function ReviewWorkbench({
   }, [hasUnsavedReason, onDirtyChange]);
 
   const conflictNotice = decisionConflict ? (
-    <p className="review-decision-conflict" role="alert">
+    <p
+      className="mb-0 mt-4 border-l-2 border-warning bg-warning/10 px-3 py-2 text-compact leading-normal text-warning [overflow-wrap:anywhere]"
+      role="alert"
+    >
       《{decisionConflict.title}》 · 第 {decisionConflict.versionNo} 版：提交状态或版本已变化，请重新核对内容后再决定。
     </p>
   ) : null;
 
   return (
-    <div className="review-workbench" data-testid="review-workbench">
-      <header className="review-header">
+    <div className="min-w-0 text-ink" data-testid="review-workbench">
+      <header className="flex items-start justify-between gap-5 border-b border-border pb-4 max-md:flex-col max-md:items-stretch max-md:gap-3">
         <div>
-          <p className="review-eyebrow">内容审核</p>
-          <h2>审核台</h2>
-          <p className="review-subtitle">核对提交内容与检查报告，确认无误后放行发布。</p>
+          <p className={REVIEW_EYEBROW_CLASS}>内容审核</p>
+          <h2 className="mb-0 mt-0.5 text-heading leading-tight tracking-normal text-ink">审核台</h2>
+          <p className="mb-0 mt-1.5 text-compact leading-normal text-muted">
+            核对提交内容与检查报告，确认无误后放行发布。
+          </p>
         </div>
         <button
-          className="review-button review-button-secondary"
+          className={`${REVIEW_BTN_SECONDARY} max-md:self-start`}
           type="button"
           onClick={() => {
             void refresh();
@@ -188,28 +206,29 @@ export function ReviewWorkbench({
         />
       ) : null}
 
-      <section className="review-counts" aria-label="提交状态计数">
+      <section
+        className="flex min-h-11 flex-wrap items-center gap-x-5 gap-y-2 border-b border-border text-compact text-muted"
+        aria-label="提交状态计数"
+      >
         {counts ? (
-          <>
-            <span>
-              <b>{counts.pending}</b> 待审核
+          (
+            [
+              [counts.pending, "待审核"],
+              [counts.checking, "检查中"],
+              [counts.approved, "已通过"],
+              [counts.rejected, "已退回"],
+            ] as const
+          ).map(([value, label]) => (
+            <span key={label} className="whitespace-nowrap">
+              <b className="mr-1.5 text-base tabular-nums text-ink">{value}</b> {label}
             </span>
-            <span>
-              <b>{counts.checking}</b> 检查中
-            </span>
-            <span>
-              <b>{counts.approved}</b> 已通过
-            </span>
-            <span>
-              <b>{counts.rejected}</b> 已退回
-            </span>
-          </>
+          ))
         ) : (
-          <span className="review-muted">状态计数加载中...</span>
+          <span className="text-compact text-muted">状态计数加载中...</span>
         )}
       </section>
 
-      <div className="review-columns">
+      <div className="mt-4 grid grid-cols-[minmax(320px,360px)_minmax(0,1fr)] items-start gap-6 max-[1099px]:mt-3.5 max-[1099px]:block">
         <ReviewQueue
           selectedId={selectedId}
           items={items}
@@ -239,7 +258,7 @@ export function ReviewWorkbench({
           headerActions={
             <>
               <button
-                className="review-button review-button-secondary"
+                className={REVIEW_BTN_SECONDARY}
                 type="button"
                 disabled={busy || checking || loadingQueue}
                 title="主动重检可选；未运行也可依据冻结内容作人工决定"
@@ -248,7 +267,7 @@ export function ReviewWorkbench({
                 重新检查
               </button>
               <button
-                className="review-button review-button-secondary"
+                className={REVIEW_BTN_SECONDARY}
                 type="button"
                 disabled={exporting}
                 onClick={() => void exportMarkdown()}

@@ -39,14 +39,14 @@ export function ProjectProfileTab({
       <section className={EDITOR_CARD_CLASS}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div className="flex flex-col gap-1">
-            <label htmlFor="title-field" className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]">
+            <label htmlFor="title-field" className="flex flex-col gap-[7px] text-compact font-medium text-ink">
               <span>
                 标题<span aria-hidden="true">（必填）</span>
               </span>
               <Input
                 {...feedback.control("title")}
                 id="title-field"
-                className={`${EDITOR_INPUT_CLASS}${feedback.control("title")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
+                className={EDITOR_INPUT_CLASS}
                 disabled={disabled}
                 value={form.title}
                 onChange={(event) => update("title", event.target.value)}
@@ -59,7 +59,7 @@ export function ProjectProfileTab({
             <PrimaryClassificationField
               idPrefix="project"
               compact
-              className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]"
+              className="flex flex-col gap-[7px] text-compact font-medium text-ink"
               projectType={form.projectType}
               includedTypes={form.includedTypes}
               disabled={disabled}
@@ -76,11 +76,11 @@ export function ProjectProfileTab({
         <ClassificationGuideDetails />
 
         <div className="flex flex-col gap-1">
-          <label htmlFor="summary-field" className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]">
+          <label htmlFor="summary-field" className="flex flex-col gap-[7px] text-compact font-medium text-ink">
             <span className="flex items-baseline justify-between gap-2">
               <span>卡片简介（选填）</span>
               <span
-                className={`font-mono text-xs ${summaryTooLong ? "font-semibold text-[var(--danger)]" : "font-normal text-[var(--dim)]"}`}
+                className={`font-mono text-xs ${summaryTooLong ? "font-semibold text-danger" : "font-normal text-dim"}`}
               >
                 {summaryCount} / {MAX_SUMMARY_LENGTH} 字
               </span>
@@ -88,7 +88,7 @@ export function ProjectProfileTab({
             <Input
               {...feedback.control("summary")}
               id="summary-field"
-              className={`${EDITOR_INPUT_CLASS}${summaryTooLong || feedback.control("summary")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
+              className={EDITOR_INPUT_CLASS}
               disabled={disabled}
               value={form.summary}
               placeholder="展示在目录卡片上的一句话亮点；不填则默认截取详细介绍开头"
@@ -117,15 +117,12 @@ export function ProjectProfileTab({
         {feedback.message("description")}
 
         <div className="flex flex-col gap-1">
-          <label
-            htmlFor="discordThreadUrl-field"
-            className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]"
-          >
+          <label htmlFor="discordThreadUrl-field" className="flex flex-col gap-[7px] text-compact font-medium text-ink">
             <span>Discord 讨论链接（鼓励填写）</span>
             <Input
               {...feedback.control("discordThreadUrl")}
               id="discordThreadUrl-field"
-              className={`${EDITOR_INPUT_CLASS}${feedback.control("discordThreadUrl")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
+              className={EDITOR_INPUT_CLASS}
               placeholder="https://discord.com/channels/..."
               disabled={disabled}
               value={form.discordThreadUrl}
@@ -133,7 +130,7 @@ export function ProjectProfileTab({
             />
           </label>
           {feedback.message("discordThreadUrl")}
-          <span className="text-xs font-normal text-[var(--muted)]">
+          <span className="text-xs font-normal text-muted">
             鼓励填写本作品在社区的讨论帖链接，注意：仅限填写本社区自有服务器的链接
           </span>
         </div>
@@ -141,8 +138,8 @@ export function ProjectProfileTab({
 
       <section className={EDITOR_CARD_CLASS}>
         <div className="flex flex-col gap-1">
-          <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">其他分类与作品标签</h4>
-          <p className="m-0 text-xs text-[var(--muted)]">帮助玩家通过目录筛选找到你的作品。</p>
+          <h4 className="m-0 text-[15px] font-semibold text-ink">其他分类与作品标签</h4>
+          <p className="m-0 text-xs text-muted">帮助玩家通过目录筛选找到你的作品。</p>
         </div>
 
         <IncludedTypesField
@@ -156,7 +153,7 @@ export function ProjectProfileTab({
         {feedback.message("includedTypes")}
 
         <div className="flex flex-col gap-1.5">
-          <span className="text-[13px] font-medium text-[var(--text)]">作品标签（选填，最多 20 个）</span>
+          <span className="text-compact font-medium text-ink">作品标签（选填，最多 20 个）</span>
           {feedback.message("tags")}
           <TagPicker
             idPrefix="project"

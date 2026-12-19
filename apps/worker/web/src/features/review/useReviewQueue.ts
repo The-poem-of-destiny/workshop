@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AdminSubmissionDetail, AdminSubmissionListItem, AdminSubmissionListResponse } from "../../api";
-import { api, formatUserError, getSessionGeneration, subscribeSessionChange } from "../../api";
+import { api, formatUserError, subscribeSessionChange } from "../../api";
+import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { useReviewPolling } from "./useReviewPolling";
 import { useReviewSelection } from "./useReviewSelection";
 
@@ -48,8 +49,8 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
   const [loadingQueue, setLoadingQueue] = useState(true);
   const [queueError, setQueueError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const queueGeneration = useRef(0);
-  const loadMoreGeneration = useRef(0);
+  const queueGuard = useSessionRequestGuard();
+  const loadMoreGuard = useSessionRequestGuard();
   const loadingMoreRef = useRef(false);
 
   function syncRow({ submission }: AdminSubmissionDetail) {
@@ -80,8 +81,8 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
   useEffect(
     () =>
       subscribeSessionChange(() => {
-        queueGeneration.current += 1;
-        loadMoreGeneration.current += 1;
+        queueGuard.invalidate();
+        loadMoreGuard.invalidate();
         loadingMoreRef.current = false;
         setItems([]);
         setCounts(null);
@@ -90,20 +91,19 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
         setLoadingQueue(false);
         setLoadingMore(false);
       }),
-    [],
+    [queueGuard, loadMoreGuard],
   );
 
   async function refresh(): Promise<void> {
-    const generation = ++queueGeneration.current;
-    loadMoreGeneration.current += 1;
+    const req = queueGuard.begin();
+    loadMoreGuard.invalidate();
     loadingMoreRef.current = false;
     setLoadingMore(false);
-    const sessionGeneration = getSessionGeneration();
     setLoadingQueue(true);
     setQueueError(null);
     try {
       const result = await api.adminSubmissions("pending");
-      if (generation !== queueGeneration.current || sessionGeneration !== getSessionGeneration()) return;
+      if (!req.isCurrent()) return;
       setItems(result.items);
       setCounts(result.counts);
       setNextCursor(result.nextCursor);
@@ -113,36 +113,33 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
       if (current && result.items.some((item) => item.id === current)) void select(current);
       else if (current) clearSelection();
     } catch (value) {
-      if (generation !== queueGeneration.current || sessionGeneration !== getSessionGeneration()) return;
+      if (!req.isCurrent()) return;
       const message = formatUserError(value);
       setQueueError(message);
       onError(message);
     } finally {
-      if (generation === queueGeneration.current && sessionGeneration === getSessionGeneration()) {
-        setLoadingQueue(false);
-      }
+      if (req.isCurrent()) setLoadingQueue(false);
     }
   }
 
   async function loadMore(): Promise<void> {
     if (!nextCursor || loadingMoreRef.current) return;
-    const generation = ++loadMoreGeneration.current;
-    const sessionGeneration = getSessionGeneration();
+    const req = loadMoreGuard.begin();
     loadingMoreRef.current = true;
     setLoadingMore(true);
     try {
       const result = await api.adminSubmissions("pending", nextCursor);
-      if (generation !== loadMoreGeneration.current || sessionGeneration !== getSessionGeneration()) return;
+      if (!req.isCurrent()) return;
       setItems((previous) => mergeUniqueQueueItems(previous, result.items));
       setCounts(result.counts);
       setNextCursor(result.nextCursor);
     } catch (value) {
-      if (generation !== loadMoreGeneration.current || sessionGeneration !== getSessionGeneration()) return;
+      if (!req.isCurrent()) return;
       onError(formatUserError(value));
     } finally {
-      if (generation === loadMoreGeneration.current) {
+      if (req.isCurrent()) {
         loadingMoreRef.current = false;
-        if (sessionGeneration === getSessionGeneration()) setLoadingMore(false);
+        setLoadingMore(false);
       }
     }
   }

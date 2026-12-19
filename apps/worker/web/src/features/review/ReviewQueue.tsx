@@ -1,4 +1,6 @@
+import { clsx } from "clsx";
 import type { ReactNode } from "react";
+import { REVIEW_BTN_SECONDARY, REVIEW_SECTION_HEAD_CLASS, reviewGateClass } from "./reviewStyles";
 import type { useReviewQueue } from "./useReviewQueue";
 
 const checkStatusLabels: Record<string, string> = {
@@ -59,59 +61,70 @@ export function ReviewQueue({
   loadMore: ReturnType<typeof useReviewQueue>["loadMore"];
 }) {
   return (
-    <aside className="review-queue" aria-label="待审核队列">
-      <div className="review-queue-head">
-        <div className="review-section-heading">
-          <div>
-            <h3>待审核队列</h3>
-            <p>{items.length ? "点击条目查看审核证据" : "当前页没有待处理提交"}</p>
+    <aside
+      className="sticky top-[calc(var(--header-height)_+_12px)] flex max-h-[calc(100dvh_-_var(--header-height)_-_24px)] min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface max-[1099px]:static max-[1099px]:max-h-none max-[1099px]:overflow-visible"
+      aria-label="待审核队列"
+    >
+      <div className="flex-none border-b border-border px-4 pb-3 pt-3.5">
+        <div className={REVIEW_SECTION_HEAD_CLASS}>
+          <div className="min-w-0 [overflow-wrap:anywhere]">
+            <h3 className="m-0 text-base tracking-normal text-ink">待审核队列</h3>
+            <p className="mb-0 mt-1.5 text-compact leading-normal text-muted">
+              {items.length ? "点击条目查看审核证据" : "当前页没有待处理提交"}
+            </p>
           </div>
-          <span className="review-queue-total" data-testid="review-queue-count">
+          <span className="flex-none text-compact tabular-nums text-muted" data-testid="review-queue-count">
             已加载 {items.length} / 待审 {counts?.pending ?? "…"}
           </span>
         </div>
         {decisionWarning}
 
-        <div className="review-search">
-          <label htmlFor="review-queue-search">搜索当前队列</label>
-          <div className="review-search-row">
+        <div className="mt-3 grid gap-1.5">
+          <label htmlFor="review-queue-search" className="text-xs font-semibold text-muted">
+            搜索当前队列
+          </label>
+          <div className="flex items-center gap-2">
             <input
               id="review-queue-search"
               type="search"
+              className="min-h-9 w-full min-w-0 flex-auto rounded-md border border-border-strong bg-surface-muted px-2.5 py-1.5 text-sm text-ink placeholder:text-dim focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent/20"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="项目名、作者或提交编号…"
               autoComplete="off"
             />
-            <span className="review-search-count">
+            <span className="flex-none text-xs tabular-nums text-muted">
               {visibleItems.length}/{items.length}
             </span>
           </div>
         </div>
       </div>
 
-      <div className="review-queue-scroll">
+      <div className="min-h-0 flex-auto overflow-y-auto overscroll-contain px-3 pb-3.5 pt-1.5 max-[1099px]:overflow-visible">
         {loadingQueue && items.length === 0 ? (
-          <p className="review-state" role="status">
+          <p className="my-5 grid gap-2 text-compact leading-normal text-muted" role="status">
             正在加载队列...
           </p>
         ) : queueError && items.length === 0 ? (
-          <div className="review-state review-state-error" role="alert">
-            <strong>队列加载失败</strong>
+          <div className="my-5 grid gap-2 text-compact leading-normal text-danger" role="alert">
+            <strong className="text-ink">队列加载失败</strong>
             <span>{queueError}</span>
-            <button className="review-button review-button-secondary" type="button" onClick={() => void refresh()}>
+            <button className={REVIEW_BTN_SECONDARY} type="button" onClick={() => void refresh()}>
               重试
             </button>
           </div>
         ) : items.length === 0 ? (
-          <p className="review-state">暂无待处理提交。</p>
+          <p className="my-5 grid gap-2 text-compact leading-normal text-muted">暂无待处理提交。</p>
         ) : visibleItems.length === 0 ? (
-          <p className="review-state">当前搜索没有匹配项。</p>
+          <p className="my-5 grid gap-2 text-compact leading-normal text-muted">当前搜索没有匹配项。</p>
         ) : (
-          <div className="review-queue-list">
+          <div className="mt-2.5 grid gap-1">
             {visibleItems.map((item) => (
               <button
-                className={`review-queue-item${item.id === selectedId ? " is-selected" : ""}`}
+                className={clsx(
+                  "flex min-h-20 w-full items-start justify-between gap-3 rounded-lg border border-transparent border-b-border bg-transparent p-3.5 text-left text-ink transition-colors hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                  item.id === selectedId && "border-accent-border bg-accent-soft",
+                )}
                 type="button"
                 aria-current={item.id === selectedId ? "true" : undefined}
                 key={item.id}
@@ -129,23 +142,26 @@ export function ReviewQueue({
                 onFocus={() => prefetch(item.id)}
                 data-testid="review-queue-item"
               >
-                <span className="review-queue-item-main">
-                  <strong>{item.projectTitle}</strong>
-                  <span>{item.author.name}</span>
-                  <small>
+                <span className="grid min-w-0 gap-1">
+                  <strong className="truncate text-sm font-semibold">{item.projectTitle}</strong>
+                  <span className="truncate text-compact text-muted">{item.author.name}</span>
+                  <small className="truncate text-xs text-dim">
                     {formatDate(item.submittedAt)} · {checkStatusLabels[item.checkStatus] ?? item.checkStatus} ·{" "}
                     {item.projectVisibility === "public" ? "公开" : "私有"}
                   </small>
                 </span>
-                <span className={`review-gate review-gate-${item.gate ?? "missing"}`}>
-                  {gateLabels[item.gate ?? "missing"] ?? item.gate}
-                </span>
+                <span className={reviewGateClass(item.gate)}>{gateLabels[item.gate ?? "missing"] ?? item.gate}</span>
               </button>
             ))}
           </div>
         )}
         {nextCursor ? (
-          <button className="review-load-more" type="button" disabled={loadingMore} onClick={() => void loadMore()}>
+          <button
+            className="mt-3 min-h-9 w-full rounded-md border border-border bg-transparent text-compact text-muted transition-colors hover:enabled:border-accent hover:enabled:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            type="button"
+            disabled={loadingMore}
+            onClick={() => void loadMore()}
+          >
             {loadingMore ? "加载中..." : "加载更多提交"}
           </button>
         ) : null}

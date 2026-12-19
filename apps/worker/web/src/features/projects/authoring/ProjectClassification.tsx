@@ -1,5 +1,4 @@
 import { PROJECT_TYPES, type ProjectType } from "@workshop/domain";
-import { clsx } from "clsx";
 import { Select } from "../../../components/ui/select";
 
 export function PrimaryClassificationField({
@@ -28,7 +27,7 @@ export function PrimaryClassificationField({
     <div className="flex flex-col gap-1.5">
       <label
         htmlFor={`${idPrefix}-project-type`}
-        className={className ?? "flex flex-col gap-1.5 text-sm font-medium text-[var(--text)]"}
+        className={className ?? "flex flex-col gap-1.5 text-sm font-medium text-ink"}
       >
         <span>主要分类（必选）</span>
         <Select
@@ -38,10 +37,7 @@ export function PrimaryClassificationField({
           disabled={disabled}
           aria-invalid={invalid || undefined}
           aria-describedby={describedBy}
-          className={clsx(
-            "rounded-[7px] border-white/[0.16] bg-[#12151c]",
-            invalid && "is-invalid border-[var(--danger)]",
-          )}
+          className="rounded-[7px] border-white/[0.16] bg-[#12151c] aria-invalid:border-danger"
           onChange={(event) => {
             const primary = event.target.value as ProjectType;
             onChange(
@@ -50,11 +46,11 @@ export function PrimaryClassificationField({
             );
           }}
         >
-          <option value="" disabled className="bg-[var(--surface)] text-[var(--muted)]">
+          <option value="" disabled className="bg-surface text-muted">
             请选择主要分类
           </option>
           {PROJECT_TYPES.map((type) => (
-            <option key={type} value={type} className="bg-[var(--surface)] text-[var(--text)]">
+            <option key={type} value={type} className="bg-surface text-ink">
               {type}
             </option>
           ))}
@@ -62,7 +58,7 @@ export function PrimaryClassificationField({
       </label>
       <p
         id={`${idPrefix}-classification-hint`}
-        className={compact ? "sr-only" : "m-0 text-[13px] leading-[1.5] text-[var(--dim)]"}
+        className={compact ? "sr-only" : "m-0 text-compact leading-[1.5] text-dim"}
       >
         请按作品核心定位选择一项主要分类，可额外勾选兼有的其他类型。
       </p>
@@ -72,8 +68,8 @@ export function PrimaryClassificationField({
 
 export function ClassificationGuideDetails() {
   return (
-    <details className="rounded-[6px] border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 py-2 text-[13px] text-[var(--muted)]">
-      <summary className="cursor-pointer font-medium text-[var(--text)]">查看六大分类边界说明</summary>
+    <details className="rounded-[6px] border border-border bg-surface-muted px-2.5 py-2 text-compact text-muted">
+      <summary className="cursor-pointer font-medium text-ink">查看六大分类边界说明</summary>
       <ul className="mt-2 mb-0 grid gap-1.5 pl-[18px] leading-[1.5]">
         <li>
           <strong>系统核心</strong>：陪伴并主持整局游戏的「命定核心」主控作品。
@@ -116,20 +112,14 @@ export function IncludedTypesField({
 }) {
   const availableTypes = PROJECT_TYPES.filter((type) => type !== "系统核心" && type !== projectType);
   const otherTypes = (
-    <fieldset
-      className="m-0 min-w-0 rounded-[6px] border border-[var(--border)] p-2.5"
-      disabled={disabled || !projectType}
-    >
-      <legend className="px-1 text-[13px] text-[var(--muted)]">包含的其他类型（可选）</legend>
+    <fieldset className="m-0 min-w-0 rounded-[6px] border border-border p-2.5" disabled={disabled || !projectType}>
+      <legend className="px-1 text-compact text-muted">包含的其他类型（可选）</legend>
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
         {availableTypes.map((type) => (
-          <label
-            key={type}
-            className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 text-sm text-[var(--text)]"
-          >
+          <label key={type} className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 text-sm text-ink">
             <input
               type="checkbox"
-              className="m-0 size-4 accent-[var(--accent)]"
+              className="m-0 size-4 accent-accent"
               checked={includedTypes.includes(type)}
               onChange={(event) =>
                 onChange(

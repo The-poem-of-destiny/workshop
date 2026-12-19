@@ -1,3 +1,4 @@
+import { clsx } from "clsx";
 import { useState } from "react";
 import { keyedItems } from "../../lib/keyedItems";
 import {
@@ -15,6 +16,15 @@ import {
   severityLabels,
   summarizeExternalLinks,
 } from "./check-report";
+import {
+  REVIEW_BTN_SECONDARY,
+  REVIEW_MUTED_CLASS,
+  REVIEW_SECTION_CLASS,
+  REVIEW_SECTION_HEAD_CLASS,
+  REVIEW_SUMMARY_FOCUS,
+  reviewGateClass,
+  reviewSeverityClass,
+} from "./reviewStyles";
 import { SourcePanel } from "./SourceView";
 import { findingSourceKind, type SourceTarget } from "./source-files";
 
@@ -29,6 +39,18 @@ const FILE_TYPE_LABELS: Record<string, string> = {
   regex: "正则",
   start: "开局设定",
 };
+
+const FINDING_BORDER: Record<string, string> = {
+  high: "border-l-danger",
+  warn: "border-l-warning",
+  hint: "border-l-accent",
+  info: "border-l-border-strong",
+};
+
+const RISK_CODE_CLASS =
+  "rounded-[3px] bg-black/25 px-1.5 py-0.5 font-mono text-xs leading-normal text-ink whitespace-pre-wrap [overflow-wrap:anywhere]";
+const REPORT_META_DT = "text-xs text-muted";
+const REPORT_META_DD = "mt-0.5 ml-0 text-compact text-ink [overflow-wrap:anywhere]";
 
 function formatReportDate(value: string): string {
   const parsed = new Date(value);
@@ -50,34 +72,34 @@ function ReadableRisk({ finding }: { finding: CheckFinding }) {
   const evidence = readableEvidence(finding);
   if (!evidence) return null;
   return (
-    <div className="review-risk">
-      <div className="review-risk-focus">
-        <strong>审核重点</strong>
-        <p>{evidence.focus}</p>
+    <div className="mt-2.5 grid gap-2 rounded-md border border-border bg-surface-muted px-3 py-2.5">
+      <div>
+        <strong className="text-xs font-bold tracking-[0.04em] text-accent">审核重点</strong>
+        <p className="mb-0 mt-1 text-compact leading-relaxed text-muted">{evidence.focus}</p>
       </div>
       {evidence.staticUrl ? (
-        <div className="review-risk-row">
+        <div className="grid gap-1 text-compact text-dim">
           <span>{evidence.targetLabel}</span>
-          <code className="review-risk-url">{evidence.staticUrl}</code>
+          <code className={RISK_CODE_CLASS}>{evidence.staticUrl}</code>
         </div>
       ) : evidence.dynamic ? (
-        <div className="review-risk-row">
+        <div className="grid gap-1 text-compact text-dim">
           <span>{evidence.targetLabel}</span>
-          <strong className="review-risk-dynamic">运行时动态生成，自动检查无法确定最终 URL</strong>
+          <strong className="text-compact leading-normal text-warning">运行时动态生成，自动检查无法确定最终 URL</strong>
         </div>
       ) : evidence.rawTarget ? (
-        <div className="review-risk-row">
+        <div className="grid gap-1 text-compact text-dim">
           <span>{evidence.targetLabel}</span>
           <code>{evidence.rawTarget}</code>
         </div>
       ) : null}
       {evidence.urls.length ? (
-        <div className="review-risk-row">
+        <div className="grid gap-1 text-compact text-dim">
           <span>
             条目中可见 URL
-            <small>仅供定位，不代表最终会加载</small>
+            <small className="block text-xs text-dim">仅供定位，不代表最终会加载</small>
           </span>
-          <div className="review-risk-urls">
+          <div className="flex flex-wrap gap-1.5">
             {evidence.urls.map((url) => (
               <code key={url}>{url}</code>
             ))}
@@ -85,9 +107,9 @@ function ReadableRisk({ finding }: { finding: CheckFinding }) {
         </div>
       ) : null}
       {evidence.code ? (
-        <div className="review-risk-row">
+        <div className="grid gap-1 text-compact text-dim">
           <span>相关代码</span>
-          <code className="review-risk-code">{evidence.code}</code>
+          <code className={RISK_CODE_CLASS}>{evidence.code}</code>
         </div>
       ) : null}
     </div>
@@ -96,21 +118,26 @@ function ReadableRisk({ finding }: { finding: CheckFinding }) {
 
 function FindingCard({ finding, onOpenSource }: { finding: CheckFinding; onOpenSource?: () => void }) {
   return (
-    <article className={`review-finding review-finding-${finding.severity}`}>
-      <header className="review-finding-head">
-        <span className={`review-severity review-severity-${finding.severity}`}>
-          {severityLabels[finding.severity]}
-        </span>
-        <code className="review-rule">{finding.ruleId}</code>
-        <strong>{finding.title || "需要检查"}</strong>
-        <span className="review-finding-location">{formatLine(finding)}</span>
+    <article
+      className={clsx(
+        "mt-3 rounded-md border border-border border-l-2 bg-surface p-3",
+        FINDING_BORDER[finding.severity],
+      )}
+    >
+      <header className="flex flex-wrap items-center gap-2">
+        <span className={reviewSeverityClass(finding.severity)}>{severityLabels[finding.severity]}</span>
+        <code className="rounded-[3px] bg-surface-hover px-1.5 py-px text-xs text-muted">{finding.ruleId}</code>
+        <strong className="text-compact leading-snug text-ink">{finding.title || "需要检查"}</strong>
+        <span className="ml-auto text-xs text-dim max-md:ml-0">{formatLine(finding)}</span>
       </header>
-      {finding.detail ? <p className="review-finding-detail">{finding.detail}</p> : null}
-      {finding.suggestion ? <p className="review-finding-suggestion">建议：{finding.suggestion}</p> : null}
+      {finding.detail ? <p className="mb-0 mt-2 text-compact leading-relaxed text-muted">{finding.detail}</p> : null}
+      {finding.suggestion ? (
+        <p className="mb-0 mt-1.5 text-compact leading-normal text-accent-strong">建议：{finding.suggestion}</p>
+      ) : null}
       <ReadableRisk finding={finding} />
       {onOpenSource ? (
-        <div className="review-finding-actions">
-          <button className="review-button review-button-secondary" type="button" onClick={onOpenSource}>
+        <div className="mt-2.5">
+          <button className={REVIEW_BTN_SECONDARY} type="button" onClick={onOpenSource}>
             查看源码
           </button>
         </div>
@@ -140,25 +167,37 @@ function FindingGroupBlock({
     null,
   );
   return (
-    <div className={`review-report-group${group.blocking ? " is-blocking" : ""}${open ? " is-open" : ""}`}>
-      <button className="review-report-group-summary" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="review-report-group-title">
+    <div
+      className={clsx(
+        "overflow-hidden rounded-md border bg-surface-muted",
+        group.blocking ? "border-danger-border" : "border-border",
+      )}
+    >
+      <button
+        className="flex w-full cursor-pointer items-center justify-between gap-3 border-0 bg-transparent px-3.5 py-2.5 text-left text-compact text-ink hover:bg-white/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-md:flex-col max-md:items-start max-md:gap-1"
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <span className="font-semibold">
           {groupLabel(group)}
-          {group.book ? <small> · {bookLabel(group.book)}</small> : null}
+          {group.book ? <small className="font-normal text-muted"> · {bookLabel(group.book)}</small> : null}
         </span>
-        <span className="review-report-group-meta">
+        <span className="inline-flex flex-none items-center gap-2 text-compact text-muted">
           {group.findings.length} 项{blocking ? ` · ${blocking} 项阻断` : ""}
-          <i aria-hidden="true">{open ? "−" : "+"}</i>
+          <i className="text-base not-italic leading-none text-accent" aria-hidden="true">
+            {open ? "−" : "+"}
+          </i>
         </span>
       </button>
       {open ? (
-        <div className="review-report-group-body">
+        <div className="border-t border-border px-3.5 pb-3">
           {keyedItems(group.findings).map(({ item: finding, key }) => {
             const sourceKey = `${group.key}:${key}`;
             const active = source?.groupKey === sourceKey;
             const targetable = Boolean(finding.entryId || finding.entry);
             return (
-              <div className="review-finding-slot" key={key}>
+              <div className="mt-2.5 first:mt-0" key={key}>
                 <FindingCard
                   finding={finding}
                   onOpenSource={
@@ -179,9 +218,9 @@ function FindingGroupBlock({
             );
           })}
           {first && (first.entryId || first.entry) ? (
-            <div className="review-report-group-actions">
+            <div className="mt-3 flex flex-wrap gap-2">
               <button
-                className="review-button review-button-secondary"
+                className={REVIEW_BTN_SECONDARY}
                 type="button"
                 onClick={() =>
                   onOpenSource(
@@ -211,37 +250,39 @@ function FindingGroupBlock({
 function ReportMetadata({ report }: { report: CheckReport }) {
   return (
     <>
-      <dl className="review-report-meta">
-        <div>
-          <dt>报告门禁</dt>
-          <dd>{(report.gate ? gateLabels[report.gate] : null) ?? report.gate ?? "未记录"}</dd>
+      <dl className="mb-0 mt-3.5 grid grid-cols-3 gap-x-4 gap-y-2.5 max-md:grid-cols-2">
+        <div className="min-w-0">
+          <dt className={REPORT_META_DT}>报告门禁</dt>
+          <dd className={REPORT_META_DD}>
+            {(report.gate ? gateLabels[report.gate] : null) ?? report.gate ?? "未记录"}
+          </dd>
         </div>
-        <div>
-          <dt>审计状态</dt>
-          <dd>{report.audit ?? "未记录"}</dd>
+        <div className="min-w-0">
+          <dt className={REPORT_META_DT}>审计状态</dt>
+          <dd className={REPORT_META_DD}>{report.audit ?? "未记录"}</dd>
         </div>
-        <div>
-          <dt>认证状态</dt>
-          <dd>{report.certification ?? "未记录"}</dd>
+        <div className="min-w-0">
+          <dt className={REPORT_META_DT}>认证状态</dt>
+          <dd className={REPORT_META_DD}>{report.certification ?? "未记录"}</dd>
         </div>
-        <div>
-          <dt>检查引擎</dt>
-          <dd>{report.engine ?? "未记录"}</dd>
+        <div className="min-w-0">
+          <dt className={REPORT_META_DT}>检查引擎</dt>
+          <dd className={REPORT_META_DD}>{report.engine ?? "未记录"}</dd>
         </div>
-        <div>
-          <dt>解析兼容</dt>
-          <dd>{report.parserCompatibility ?? "未记录"}</dd>
+        <div className="min-w-0">
+          <dt className={REPORT_META_DT}>解析兼容</dt>
+          <dd className={REPORT_META_DD}>{report.parserCompatibility ?? "未记录"}</dd>
         </div>
-        <div>
-          <dt>生成时间</dt>
-          <dd>{report.generatedAt ? formatReportDate(report.generatedAt) : "未记录"}</dd>
+        <div className="min-w-0">
+          <dt className={REPORT_META_DT}>生成时间</dt>
+          <dd className={REPORT_META_DD}>{report.generatedAt ? formatReportDate(report.generatedAt) : "未记录"}</dd>
         </div>
       </dl>
 
       {report.files.length ? (
-        <ul className="review-report-files">
+        <ul className="mb-0 mt-3.5 grid list-none gap-1.5 p-0 text-compact text-muted">
           {report.files.map((file) => (
-            <li key={file.fileName}>
+            <li key={file.fileName} className="flex flex-wrap items-baseline gap-2">
               <code>{file.fileName}</code>
               <span>
                 {FILE_TYPE_LABELS[file.type] ?? (file.type || "文件")} · {file.items ?? 0} 条
@@ -285,23 +326,25 @@ export function CheckReportSection({
   const blocking = (report?.findings ?? []).filter(isBlockingFinding).length;
 
   return (
-    <section className="review-section" aria-label="检查报告">
-      <div className="review-section-heading">
-        <div>
-          <h3>检查报告</h3>
-          <p>
+    <section className={REVIEW_SECTION_CLASS} aria-label="检查报告">
+      <div className={REVIEW_SECTION_HEAD_CLASS}>
+        <div className="min-w-0 [overflow-wrap:anywhere]">
+          <h3 className="m-0 text-base tracking-normal text-ink">检查报告</h3>
+          <p className="mb-0 mt-1.5 text-compact leading-normal text-muted">
             {checkerVersion ? `检查器 ${checkerVersion}` : "暂无检查器运行记录"}
             {checkedAt ? ` · ${checkedAt}` : ""}
           </p>
         </div>
-        <span className={`review-gate review-gate-${gate ?? "missing"}`}>
-          {gateLabels[gate ?? "missing"] ?? gate ?? "missing"}
-        </span>
+        <span className={reviewGateClass(gate)}>{gateLabels[gate ?? "missing"] ?? gate ?? "missing"}</span>
       </div>
-      {checkError ? <p className="review-error-note">{checkError}</p> : null}
+      {checkError ? (
+        <p className="mb-0 mt-4 border-l-2 border-danger bg-danger-soft px-3 py-2.5 text-compact leading-normal text-danger">
+          {checkError}
+        </p>
+      ) : null}
 
       {!report ? (
-        <p className="review-state">
+        <p className="my-5 grid gap-2 text-compact leading-normal text-muted">
           {reportCleanedAt
             ? `完整报告已清理（${formatReportDate(reportCleanedAt)}）；检查结论仍保留。`
             : checkStatus === "queued" || checkStatus === "running"
@@ -310,18 +353,18 @@ export function CheckReportSection({
         </p>
       ) : (
         <>
-          <div className="review-report-overview">
-            <div className="review-report-gate-summary">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-surface-muted px-3.5 py-2.5 max-md:flex-col max-md:items-start">
+            <div className="flex items-center gap-2.5 text-compact text-muted">
               <span>服务端门禁</span>
-              <strong className={`review-gate review-gate-${gate ?? "missing"}`}>
+              <strong className={reviewGateClass(gate, "text-compact")}>
                 {gateLabels[gate ?? "missing"] ?? gate ?? "missing"}
               </strong>
-              {blocking ? <small>{blocking} 条规则阻断自动发布</small> : null}
+              {blocking ? <small className="text-xs text-danger">{blocking} 条规则阻断自动发布</small> : null}
             </div>
-            <div className="review-severity-chips">
+            <div className="flex flex-wrap gap-1.5">
               {(["high", "warn", "hint", "info"] as const).map((level) => (
-                <span className={`review-severity review-severity-${level}`} key={level}>
-                  {severityLabels[level]} <b>{severity[level]}</b>
+                <span className={reviewSeverityClass(level)} key={level}>
+                  {severityLabels[level]} <b className="text-xs tabular-nums">{severity[level]}</b>
                 </span>
               ))}
             </div>
@@ -330,10 +373,15 @@ export function CheckReportSection({
           <ReportMetadata report={report} />
 
           {report.metadata ? (
-            <section className="review-report-group review-metadata-check" aria-label="元数据检查">
-              <h4>元数据检查 · {gateLabels[report.metadata.gate ?? "missing"] ?? report.metadata.gate ?? "missing"}</h4>
+            <section
+              className="mt-3.5 overflow-hidden rounded-md border border-border bg-surface-muted px-3.5 py-3"
+              aria-label="元数据检查"
+            >
+              <h4 className="mb-1.5 mt-0 text-compact font-semibold text-ink">
+                元数据检查 · {gateLabels[report.metadata.gate ?? "missing"] ?? report.metadata.gate ?? "missing"}
+              </h4>
               {report.metadata.findings.length ? (
-                <ul>
+                <ul className="m-0 grid list-disc gap-1 pl-[1.3em] text-compact text-ink">
                   {keyedItems(report.metadata.findings).map(({ item: finding, key }) => (
                     <li key={key}>
                       <strong>{finding.severity === "block" ? "阻断" : "提示"}</strong>
@@ -343,24 +391,32 @@ export function CheckReportSection({
                   ))}
                 </ul>
               ) : (
-                <p className="review-muted">没有元数据检查项。</p>
+                <p className={REVIEW_MUTED_CLASS}>没有元数据检查项。</p>
               )}
             </section>
           ) : null}
 
           {links.length ? (
-            <div className="review-external-links">
-              <h4>
-                报告中的外部链接 <span>{links.length}</span>
+            <div className="mt-4 rounded-md border border-dashed border-border-strong px-3.5 py-3">
+              <h4 className="m-0 text-compact text-ink">
+                报告中的外部链接 <span className="font-normal text-muted">{links.length}</span>
               </h4>
-              <ul>
+              <ul className="mb-0 mt-2 grid list-none gap-1.5 p-0">
                 {links.map((link) => (
-                  <li key={`${link.dynamic ? "dynamic" : "static"}:${link.url}`}>
-                    <span className={link.dynamic ? "review-link-kind is-dynamic" : "review-link-kind"}>
+                  <li
+                    key={`${link.dynamic ? "dynamic" : "static"}:${link.url}`}
+                    className="flex flex-wrap items-baseline gap-2 text-compact"
+                  >
+                    <span
+                      className={clsx(
+                        "rounded-[3px] px-1.5 py-px text-xs font-semibold",
+                        link.dynamic ? "bg-warning/10 text-warning" : "bg-surface-hover text-muted",
+                      )}
+                    >
                       {link.dynamic ? "动态候选" : "静态 URL"}
                     </span>
-                    <code>{link.url}</code>
-                    <small>
+                    <code className="text-ink [overflow-wrap:anywhere]">{link.url}</code>
+                    <small className="text-xs text-dim">
                       {link.rules.join(" / ")}
                       {link.count > 1 ? ` · ${link.count} 处` : ""}
                     </small>
@@ -370,7 +426,7 @@ export function CheckReportSection({
             </div>
           ) : null}
 
-          <div className="review-report-groups">
+          <div className="mt-4 grid gap-2.5">
             {groups.length ? (
               groups.map((group) => (
                 <FindingGroupBlock
@@ -382,18 +438,22 @@ export function CheckReportSection({
                 />
               ))
             ) : (
-              <p className="review-muted">当前没有自动检查项。</p>
+              <p className={REVIEW_MUTED_CLASS}>当前没有自动检查项。</p>
             )}
           </div>
 
           {report.removedFindings.length ? (
-            <details className="review-report-group">
-              <summary>
-                <span className="review-report-group-title">已移除的检查项</span>
-                <span className="review-report-group-meta">{report.removedFindings.length} 项</span>
+            <details className="mt-2.5 min-w-0 overflow-hidden rounded-md border border-border bg-surface-muted">
+              <summary
+                className={`${REVIEW_SUMMARY_FOCUS} flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-compact text-ink hover:bg-white/5`}
+              >
+                <span className="font-semibold">已移除的检查项</span>
+                <span className="inline-flex flex-none items-center gap-2 text-compact text-muted">
+                  {report.removedFindings.length} 项
+                </span>
               </summary>
-              <div className="review-report-group-body">
-                <p className="review-muted">上次存在、本次已移除，仅作历史记录。</p>
+              <div className="border-t border-border px-3.5 pb-3">
+                <p className={`${REVIEW_MUTED_CLASS} mt-2.5`}>上次存在、本次已移除，仅作历史记录。</p>
                 {keyedItems(report.removedFindings).map(({ item: finding, key }) => (
                   <FindingCard key={key} finding={finding} />
                 ))}
@@ -403,9 +463,13 @@ export function CheckReportSection({
         </>
       )}
 
-      <details className="review-report-raw">
-        <summary>原始数据</summary>
-        <pre>{raw === null || raw === undefined ? "暂无报告数据" : JSON.stringify(raw, null, 2)}</pre>
+      <details className="mt-4 min-w-0 rounded-md border border-border bg-surface-muted">
+        <summary className={`${REVIEW_SUMMARY_FOCUS} px-3 py-2.5 text-compact font-semibold text-muted`}>
+          原始数据
+        </summary>
+        <pre className="m-0 max-h-85 overflow-auto border-t border-border p-3 font-mono text-xs leading-normal text-ink whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {raw === null || raw === undefined ? "暂无报告数据" : JSON.stringify(raw, null, 2)}
+        </pre>
       </details>
     </section>
   );

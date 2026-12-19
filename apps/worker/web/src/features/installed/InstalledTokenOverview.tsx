@@ -16,8 +16,8 @@ export function TokenEstimateSourceBadge({ source, label }: { source: "author" |
     <span
       className={
         isAuthor
-          ? "inline-flex items-center gap-1 rounded-full border border-emerald-400/55 bg-emerald-500/20 px-2.5 py-0.5 text-[length:var(--fs-xs)] font-semibold text-emerald-200"
-          : "inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/18 px-2.5 py-0.5 text-[length:var(--fs-xs)] font-semibold text-amber-200"
+          ? "inline-flex items-center gap-1 rounded-full border border-emerald-400/55 bg-emerald-500/20 px-2.5 py-0.5 text-xs font-semibold text-emerald-200"
+          : "inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/18 px-2.5 py-0.5 text-xs font-semibold text-amber-200"
       }
     >
       <Icon aria-hidden="true" className="size-3.5 shrink-0" />
@@ -35,11 +35,11 @@ type MetricTileProps = {
 
 function MetricTile({ label, value, sub, breakdown }: MetricTileProps) {
   return (
-    <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-raised)]/60 px-3.5 py-3">
-      <div className="text-[length:var(--fs-xs)] text-[var(--muted)]">{label}</div>
-      <div className="mt-1 text-[length:var(--fs-base)] font-semibold text-[var(--text)] tabular-nums">{value}</div>
-      <div className="mt-0.5 text-[length:var(--fs-xs)] text-[var(--dim)]">{sub}</div>
-      {breakdown ? <div className="mt-1 text-[length:var(--fs-xs)] text-[var(--muted)]">{breakdown}</div> : null}
+    <div className="rounded-lg border border-border bg-surface-raised/60 px-3.5 py-3">
+      <div className="text-xs text-muted">{label}</div>
+      <div className="mt-1 text-base font-semibold text-ink tabular-nums">{value}</div>
+      <div className="mt-0.5 text-xs text-dim">{sub}</div>
+      {breakdown ? <div className="mt-1 text-xs text-muted">{breakdown}</div> : null}
     </div>
   );
 }
@@ -144,15 +144,15 @@ export function InstalledTokenOverview({
 
   return (
     <section
-      className="flex flex-col gap-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4"
+      className="flex flex-col gap-3 rounded-[10px] border border-border bg-surface p-4"
       aria-label="上下文占用估算"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="m-0 text-[length:var(--fs-sm)] font-semibold text-[var(--text)]">上下文占用估算</h2>
+          <h2 className="m-0 text-sm font-semibold text-ink">上下文占用估算</h2>
           <TokenEstimateSourceBadge source={hasAuthor ? "author" : "system"} label={badgeLabel} />
         </div>
-        <span className="text-[length:var(--fs-xs)] text-[var(--dim)]">
+        <span className="text-xs text-dim">
           已扫 {worldbookCount} 本世界书 · 共 {formatTokenCount(totalEntryCount)} 条
           {total.hasEjs ? ` · 含 ${formatTokenCount(total.ejsEntryCount)} 条动态脚本` : ""}
         </span>
@@ -166,7 +166,7 @@ export function InstalledTokenOverview({
 
       {hasSourceSplit && activeTotalVal > 0 ? (
         <div className="flex flex-col gap-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[length:var(--fs-xs)] text-[var(--muted)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
             <span>已启用条目构成（共 {totalActiveText} token）</span>
             <span className="tabular-nums">
               工坊模组 {installedActiveText}（{installedPct}%） · 基础及其他约 {formatTokenCount(activeOtherVal)}（
@@ -174,7 +174,7 @@ export function InstalledTokenOverview({
             </span>
           </div>
           <div
-            className="flex h-2 w-full overflow-hidden rounded-full bg-[var(--surface-raised)]"
+            className="flex h-2 w-full overflow-hidden rounded-full bg-surface-raised"
             role="img"
             aria-label={`已启用条目中工坊模组占 ${installedPct}%，基础世界书及其他占 ${otherPct}%`}
           >
@@ -183,22 +183,19 @@ export function InstalledTokenOverview({
                 className={
                   hasAuthor
                     ? "h-full bg-emerald-400 transition-[width] duration-200"
-                    : "h-full bg-[var(--accent)] transition-[width] duration-200"
+                    : "h-full bg-accent transition-[width] duration-200"
                 }
                 style={{ width: `${installedPct}%` }}
               />
             ) : null}
             {otherPct > 0 ? (
-              <div
-                className="h-full bg-[var(--dim)]/55 transition-[width] duration-200"
-                style={{ width: `${otherPct}%` }}
-              />
+              <div className="h-full bg-dim/55 transition-[width] duration-200" style={{ width: `${otherPct}%` }} />
             ) : null}
           </div>
         </div>
       ) : null}
 
-      <p className="m-0 text-[length:var(--fs-xs)] text-[var(--dim)]">
+      <p className="m-0 text-xs text-dim">
         {hasAuthor
           ? "标注「人工估算」的模组优先采用本地保存的对应版本作者估算，未标注模组及基础世界书采用本地系统估算；开局设定与正则不计入世界书占用。"
           : "按通用分词规则在本地估算，不同模型分词略有差异；含动态脚本的条目以实际发送内容为准，开局设定与正则不计入世界书占用。"}

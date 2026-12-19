@@ -1,85 +1,34 @@
 import { MAX_DISPLAY_TAGS } from "@workshop/domain";
+import { clsx } from "clsx";
 import { BookOpen, Code2, Compass, History } from "lucide-react";
 import { type MouseEvent, memo, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
-import type { ProjectSummary } from "../../api";
+import { Badge, projectTypeBadgeClass } from "../../components/ui/badge";
 import { plainMarkdownExcerpt } from "../../lib/markdown";
-import { ProjectCardCompact } from "./ProjectCardCompact";
 import {
-  AuthorByline,
-  CardInstallBadge,
+  CARD_GRID_STYLE,
+  CARD_LIST_STYLE,
+  CARD_SURFACE_CLASS,
+  CardAuthorByline,
+  CardCoverMedia,
   CardInstallHint,
-  CardMoreMenu,
   CardStatGroup,
-  CardSubscribedRibbon,
   type DiscoveryPool,
+  POOL_LABELS,
+  POOL_LIST_BADGE_CLASSES,
   type ProjectCardProps,
-} from "./ProjectCardParts";
-import { projectCoverStyle } from "./projectCoverStyle";
+  TITLE_BUTTON_CLASS,
+  TYPE_ACCENT_CLASS,
+  UploadDateIcon,
+} from "./CardMetaParts";
+import { CardMoreMenu } from "./CardMoreMenu";
+import { ProjectCardCompact } from "./ProjectCardCompact";
 import { projectDate } from "./projectDate";
 import { ProjectTypeIcon } from "./projectTypeIcons";
 
 export type { DiscoveryPool };
 
-const POOL_LABELS: Record<DiscoveryPool, string> = {
-  recommended: "编辑推荐",
-  verified: "口碑佳作",
-  hot: "近期热门",
-  new: "新鲜上架",
-  underexposed: "小众发掘",
-};
-
 const SPOTLIGHT_MEDIA_QUERY = "(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)";
-
-function UploadDateIcon() {
-  return (
-    <svg
-      className="card-date-icon"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-      <polyline points="17 8 12 3 7 8" />
-      <line x1="12" x2="12" y1="3" y2="15" />
-    </svg>
-  );
-}
-
 const cleanExcerpt = (text: string | null | undefined) => plainMarkdownExcerpt(text, "暂无简介");
-
-function CardContentCounts({ project }: { project: ProjectSummary }) {
-  const versionText = [
-    project.schemaVersion ? `适配 ${project.schemaVersion}` : "",
-    project.versionLabel ? `v${project.versionLabel.replace(/^v/i, "")}` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  return (
-    <div className="card-content-counts">
-      <span className="card-count-item card-content-kind" data-kind="worldbook">
-        <BookOpen className="card-count-icon" aria-hidden="true" />
-        世界书 {project.entries.worldbook}
-      </span>
-      {project.entries.regex > 0 ? (
-        <span className="card-count-item card-content-kind" data-kind="regex">
-          <Code2 className="card-count-icon" aria-hidden="true" />
-          正则 {project.entries.regex}
-        </span>
-      ) : null}
-      {project.entries.start > 0 ? (
-        <span className="card-count-item card-content-kind" data-kind="start">
-          <Compass className="card-count-icon" aria-hidden="true" />
-          开局 {project.entries.start}
-        </span>
-      ) : null}
-      <span className="card-version">{versionText}</span>
-    </div>
-  );
-}
 
 function ProjectCardStandard({
   project,
@@ -113,6 +62,7 @@ function ProjectCardStandard({
       if (spotRafRef.current) cancelAnimationFrame(spotRafRef.current);
     };
   }, []);
+
   function updateSpotlight(card: HTMLElement, clientX: number, clientY: number): void {
     const bounds = spotBoundsRef.current ?? card.getBoundingClientRect();
     spotBoundsRef.current = bounds;
@@ -149,6 +99,7 @@ function ProjectCardStandard({
     event.currentTarget.style.removeProperty("--spot-x");
     event.currentTarget.style.removeProperty("--spot-y");
   }
+
   const open = (event: MouseEvent<HTMLElement>): void => onOpen(project, event.currentTarget);
   const preview = useMemo(
     () => cleanExcerpt(project.summary?.trim() ? project.summary : project.description),
@@ -164,6 +115,7 @@ function ProjectCardStandard({
   const moreMenu = (
     <CardMoreMenu
       project={project}
+      layout={layout}
       installState={installState}
       installing={installing}
       subscribed={subscribed}
@@ -182,162 +134,212 @@ function ProjectCardStandard({
     />
   );
 
-  const authorNode = <AuthorByline author={project.author} onAuthor={onAuthor} />;
+  const authorNode = <CardAuthorByline author={project.author} layout={layout} onAuthor={onAuthor} />;
+
+  const typeAccentClass = (project.projectType && TYPE_ACCENT_CLASS[project.projectType]) || "[--type-accent:#e8c37a]";
 
   return (
     <article
-      className={`card project-card--${layout}${subscribed === true ? " is-subscribed" : ""}`}
+      className={clsx(CARD_SURFACE_CLASS, typeAccentClass, layout === "cards" ? CARD_GRID_STYLE : CARD_LIST_STYLE)}
       data-type={project.projectType ?? undefined}
       onPointerEnter={enterSpotlight}
       onPointerMove={moveSpotlight}
       onPointerLeave={resetSpotlight}
       onPointerCancel={resetSpotlight}
     >
-      <div className={`card-media${hasCover ? "" : " card-media-empty"}`}>
-        <button className="card-cover-button" type="button" onClick={open} aria-label={`查看 ${project.title}`}>
-          <span className={`cover${hasCover ? "" : " cover-placeholder"}`}>
-            {hasCover ? (
-              <img
-                src={project.coverUrl!}
-                alt=""
-                loading="lazy"
-                decoding="async"
-                onError={() => setFailedCoverUrl(project.coverUrl)}
-                style={projectCoverStyle(project)}
-              />
-            ) : (
-              <span className="cover-placeholder-emblem" aria-hidden="true">
-                <ProjectTypeIcon type={project.projectType} />
-              </span>
-            )}
-          </span>
-        </button>
-        <CardInstallBadge installState={installState} />
-        <CardSubscribedRibbon subscribed={subscribed} />
-        {layout === "cards" && effectivePool ? (
-          <span className="card-editorial-badge" data-pool={effectivePool}>
-            {POOL_LABELS[effectivePool]}
-          </span>
-        ) : null}
-        {layout === "cards" ? moreMenu : null}
-        {layout === "cards" ? <CardContentCounts project={project} /> : null}
-      </div>
+      <CardCoverMedia
+        project={project}
+        layout={layout}
+        hasCover={hasCover}
+        subscribed={subscribed}
+        installState={installState}
+        effectivePool={effectivePool}
+        moreMenu={moreMenu}
+        onOpen={open}
+        onCoverError={() => setFailedCoverUrl(project.coverUrl)}
+      />
+
       {layout === "cards" && hasCover ? (
-        <div className="card-tint" aria-hidden="true">
-          <img src={project.coverUrl ?? undefined} alt="" loading="lazy" decoding="async" />
+        <div
+          className="card-tint pointer-events-none absolute inset-0 -z-1 overflow-hidden rounded-[inherit] [contain:strict] after:absolute after:inset-0 after:bg-[linear-gradient(180deg,rgba(22,25,32,0.7)_0%,rgba(24,27,35,0.62)_100%)] after:content-['']"
+          aria-hidden="true"
+        >
+          <img
+            src={project.coverUrl ?? undefined}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="absolute bottom-0 left-[37.5%] h-[22%] w-[25%] origin-bottom scale-[4.8] object-cover opacity-48 blur-[5px] saturate-125"
+          />
         </div>
       ) : null}
+
       {layout === "cards" ? (
         <>
-          <div className="card-body">
-            <div className="card-title-row">
-              <h3>
-                <button className="card-title" type="button" onClick={open}>
+          <div className="flex min-h-min flex-1 flex-col gap-1.75 px-3.5 pt-3 pb-2.5 @max-[245px]/card:gap-1 @max-[245px]/card:px-2.25 @max-[245px]/card:pt-2 @max-[245px]/card:pb-1">
+            <div className="flex min-w-0 items-start gap-1.5">
+              <h3 className="m-0 min-h-[2.84em] min-w-0 flex-1 font-card-title text-base font-normal leading-[1.42] tracking-[0.01em] @max-[245px]/card:min-h-[2.64em] @max-[245px]/card:text-sm @max-[245px]/card:leading-[1.32]">
+                <button className={clsx(TITLE_BUTTON_CLASS, "line-clamp-2")} type="button" onClick={open}>
                   {project.title}
                 </button>
               </h3>
-              {project.archivedAt ? <span className="card-archived-badge">已归档</span> : null}
+              {project.archivedAt ? (
+                <Badge tone="accent" size="xs">
+                  已归档
+                </Badge>
+              ) : null}
             </div>
-            <div className="card-meta-row">{authorNode}</div>
-            <p className="card-note">{preview}</p>
-            <div className="tags" title={[project.projectType, ...project.tags].join("、")}>
+            <div className="flex min-w-0 items-center justify-between gap-2">{authorNode}</div>
+            <p className="card-note m-0 line-clamp-2 min-h-[3.08em] text-compact leading-[1.54] text-[#a6a39c] [overflow-wrap:anywhere] @max-[245px]/card:hidden">
+              {preview}
+            </p>
+            <div
+              className="tags mt-auto flex min-h-6 flex-nowrap gap-1.5 overflow-hidden pt-1 [mask-image:linear-gradient(to_right,#000_calc(100%_-_22px),transparent_100%)] @max-[245px]/card:gap-1"
+              title={[project.projectType, ...project.tags].join("、")}
+            >
               {project.projectType ? (
-                <span className="project-type-tag" data-type={project.projectType}>
-                  <ProjectTypeIcon type={project.projectType} className="project-type-icon" />
+                <span
+                  className={projectTypeBadgeClass(
+                    project.projectType,
+                    "@max-[245px]/card:min-w-8.5 @max-[245px]/card:px-1.5 @max-[245px]/card:py-px",
+                  )}
+                  data-type={project.projectType}
+                >
+                  <ProjectTypeIcon type={project.projectType} className="size-3 flex-none opacity-90" />
                   {project.projectType}
                 </span>
               ) : null}
-              {cardTags.map((tag) => (
-                <span key={tag}>{tag}</span>
+              {cardTags.map((tag, idx) => (
+                <span
+                  key={tag}
+                  className={clsx(
+                    "flex-none whitespace-nowrap rounded-[5px] bg-white/[0.065] px-2 py-[2.5px] text-xs leading-[1.45] text-[#c6c3bb] @max-[245px]/card:min-w-8.5 @max-[245px]/card:px-1.5 @max-[245px]/card:py-px",
+                    (project.projectType ? idx >= 1 : idx >= 2) && "@max-[245px]/card:hidden",
+                  )}
+                >
+                  {tag}
+                </span>
               ))}
             </div>
           </div>
-          <div className="card-footer">
-            <div className="card-signals">
-              <CardStatGroup counts={project.counts} />
+          <div className="m-0 shrink-0 rounded-b-[11px] border-t border-white/[0.055] px-3.5 pt-2 pb-2.75 @max-[245px]/card:border-white/[0.045] @max-[245px]/card:px-2.25 @max-[245px]/card:pt-1.25 @max-[245px]/card:pb-2">
+            <div className="flex w-full min-w-0 flex-nowrap items-center justify-between gap-2.5 text-compact leading-[1.3] tabular-nums text-muted @max-[245px]/card:gap-1 @max-[245px]/card:text-[11px]">
+              <CardStatGroup counts={project.counts} layout="cards" />
               <time
-                className="card-date-chip card-date-updated card-date-published"
+                className="ml-auto inline-flex flex-none items-center gap-1 whitespace-nowrap text-xs tabular-nums text-dim @max-[245px]/card:gap-0.5 @max-[245px]/card:text-[11px]"
                 dateTime={project.updatedAt}
                 title={`最近更新：${updatedDate} · 首次上传：${publishedDate}`}
               >
-                <History className="card-date-icon" aria-hidden="true" />
-                <span className="date-full">{updatedDate}</span>
-                <span className="date-short">{updatedShort}</span>
+                <History className="size-3 flex-none opacity-76 @max-[245px]/card:size-2.75" aria-hidden="true" />
+                <span className="@max-[245px]/card:hidden">{updatedDate}</span>
+                <span className="hidden @max-[245px]/card:inline">{updatedShort}</span>
               </time>
             </div>
           </div>
         </>
       ) : (
         <>
-          <div className="list-header">
-            <div className="card-title-row">
-              <h3>
-                <button className="card-title" type="button" onClick={open}>
+          <div className="col-start-2 row-start-1 flex min-w-0 flex-col gap-1.25">
+            <div className="flex min-w-0 items-start justify-between gap-2.5">
+              <h3 className="m-0 min-w-0 flex-1 font-card-title text-[17px] font-normal leading-[1.4] tracking-[0.01em] max-sm:text-base max-sm:leading-[1.28]">
+                <button
+                  className={clsx(TITLE_BUTTON_CLASS, "line-clamp-1 max-sm:line-clamp-2")}
+                  type="button"
+                  onClick={open}
+                >
                   {project.title}
                 </button>
               </h3>
               {moreMenu}
             </div>
-            <div className="list-author-row">{authorNode}</div>
-            <div className="list-badges-row" title={[project.projectType, ...project.tags].join("、")}>
+            <div className="flex min-w-0 items-center">{authorNode}</div>
+            <div
+              className="mt-0.5 flex flex-wrap items-center gap-1.5"
+              title={[project.projectType, ...project.tags].join("、")}
+            >
               {project.projectType ? (
-                <span className="project-type-tag list-inline-type" data-type={project.projectType}>
-                  <ProjectTypeIcon type={project.projectType} className="project-type-icon" />
+                <span
+                  className={projectTypeBadgeClass(project.projectType, "rounded-full px-2.25 py-0.5")}
+                  data-type={project.projectType}
+                >
+                  <ProjectTypeIcon type={project.projectType} className="size-3 flex-none opacity-90" />
                   {project.projectType}
                 </span>
               ) : null}
               {effectivePool ? (
-                <span className="list-pool-badge" data-pool={effectivePool}>
+                <span
+                  className={clsx(
+                    "flex-none whitespace-nowrap rounded-full border px-2.25 py-0.5 text-xs leading-[1.4]",
+                    POOL_LIST_BADGE_CLASSES[effectivePool],
+                  )}
+                  data-pool={effectivePool}
+                >
                   {POOL_LABELS[effectivePool]}
                 </span>
               ) : null}
-              {project.archivedAt ? <span className="card-archived-badge">已归档</span> : null}
+              {project.archivedAt ? (
+                <Badge tone="accent" size="xs">
+                  已归档
+                </Badge>
+              ) : null}
               {project.versionLabel ? (
-                <span className="list-version-pill">v{project.versionLabel.replace(/^v/i, "")}</span>
+                <span className="flex-none whitespace-nowrap rounded-full bg-white/8 px-2 py-0.5 text-xs leading-[1.4] tabular-nums text-dim max-sm:hidden">
+                  v{project.versionLabel.replace(/^v/i, "")}
+                </span>
               ) : null}
               {cardTags.map((tag) => (
-                <span className="list-tag-pill" key={tag}>
+                <span
+                  className="flex-none whitespace-nowrap rounded-full bg-white/8 px-2 py-0.5 text-xs leading-[1.4] text-[#cfccc4] max-sm:hidden"
+                  key={tag}
+                >
                   {tag}
                 </span>
               ))}
             </div>
           </div>
-          <p className="card-note list-note">{preview}</p>
-          <div className="card-footer list-footer">
-            <div className="list-stats-bar">
+
+          <p className="card-note col-start-2 m-0 mt-0.5 line-clamp-2 text-sm leading-[1.55] text-[#c8c5bd] [overflow-wrap:anywhere] max-sm:col-span-2 max-sm:col-start-1 max-sm:mt-0 max-sm:leading-[1.48]">
+            {preview}
+          </p>
+
+          <div className="col-start-2 m-0 mt-0.5 w-full p-0 max-sm:col-span-2 max-sm:col-start-1 max-sm:mt-0">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-compact leading-[1.3] tabular-nums text-muted max-sm:gap-x-3 max-sm:text-xs">
               <time
-                className="card-date-chip list-date-item"
+                className="inline-flex flex-none items-center gap-1 whitespace-nowrap text-compact tabular-nums text-muted max-sm:gap-0.75 max-sm:text-xs"
                 dateTime={project.updatedAt}
                 title={`最近更新：${updatedDate}`}
               >
-                <History className="card-date-icon" aria-hidden="true" />
-                <span className="date-full">{updatedDate}</span>
-                <span className="date-short">{updatedShort}</span>
+                <History className="size-3.5 flex-none opacity-82" aria-hidden="true" />
+                <span className="max-sm:hidden">{updatedDate}</span>
+                <span className="hidden max-sm:inline">{updatedShort}</span>
               </time>
               <time
-                className="card-date-chip list-date-item list-date-published"
+                className="inline-flex flex-none items-center gap-1 whitespace-nowrap text-compact tabular-nums text-muted max-sm:gap-0.75 max-sm:text-xs"
                 dateTime={publishedIso}
                 title={`首次上传：${publishedDate}`}
               >
                 <UploadDateIcon />
-                <span className="date-full">{publishedDate}</span>
-                <span className="date-short">{publishedShort}</span>
+                <span className="max-sm:hidden">{publishedDate}</span>
+                <span className="hidden max-sm:inline">{publishedShort}</span>
               </time>
-              <CardStatGroup counts={project.counts} />
-              <span className="list-entry-counts" title="包含条目数量">
-                <span className="card-content-kind" data-kind="worldbook">
-                  <BookOpen aria-hidden="true" />
+              <CardStatGroup counts={project.counts} layout="list" />
+              <span
+                className="inline-flex flex-wrap items-center gap-2.5 whitespace-nowrap max-[960px]:hidden"
+                title="包含条目数量"
+              >
+                <span className="inline-flex items-center gap-1 whitespace-nowrap text-compact tabular-nums text-[color-mix(in_srgb,var(--kind-worldbook)_72%,#f2f0eb)]">
+                  <BookOpen className="size-3.25 flex-none text-kind-worldbook opacity-90" aria-hidden="true" />
                   世界书 {project.entries.worldbook}
                 </span>
                 {project.entries.regex > 0 ? (
-                  <span className="card-content-kind" data-kind="regex">
-                    <Code2 aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap text-compact tabular-nums text-[color-mix(in_srgb,var(--kind-regex)_72%,#f2f0eb)]">
+                    <Code2 className="size-3.25 flex-none text-kind-regex opacity-90" aria-hidden="true" />
                     正则 {project.entries.regex}
                   </span>
                 ) : null}
                 {project.entries.start > 0 ? (
-                  <span className="card-content-kind" data-kind="start">
-                    <Compass aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap text-compact tabular-nums text-[color-mix(in_srgb,var(--kind-start)_72%,#f2f0eb)]">
+                    <Compass className="size-3.25 flex-none text-kind-start opacity-90" aria-hidden="true" />
                     开局 {project.entries.start}
                   </span>
                 ) : null}
@@ -346,7 +348,7 @@ function ProjectCardStandard({
           </div>
         </>
       )}
-      <CardInstallHint installHint={installHint} />
+      <CardInstallHint installHint={installHint} layout={layout} />
     </article>
   );
 }

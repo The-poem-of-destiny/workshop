@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type ProjectSummary } from "../../api";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { api, getSessionGeneration, type ProjectSummary, subscribeSessionChange } from "../../api";
+import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import {
   hasUsableAuthorTokenEstimate,
   readAuthorTokenEstimateCache,
@@ -10,6 +11,8 @@ import type { InstalledItem } from "./Installed";
 import type { HostContext } from "./useHostConnection";
 import { hasPublishedUpdate, isInstalledVersionCurrent } from "./version-match";
 
+const EMPTY_INSTANCES: InstalledItem["instance"][] = [];
+
 type InstalledProjectsOptions = HostContext | null;
 export function useInstalledProjects(context: InstalledProjectsOptions, enabled: boolean) {
   const [installedProjects, setInstalledProjects] = useState<Record<string, ProjectSummary | null | undefined>>({});
@@ -17,11 +20,16 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
   const [installedReload, setInstalledReload] = useState(0);
   const [installedLoading, setInstalledLoading] = useState(false);
   const checkRequested = useRef(false);
-  const instances = context?.installationScan?.instances ?? [];
+  const instances = context?.installationScan?.instances ?? EMPTY_INSTANCES;
   const registryKey = JSON.stringify([...new Set(instances.map((instance) => instance.projectId))].sort());
-  const installedRequest = useRef<{ active: boolean; generation: number } | null>(null);
+  const { begin, invalidate } = useSessionRequestGuard();
+  const sessionGeneration = useSyncExternalStore(subscribeSessionChange, getSessionGeneration);
   useEffect(() => {
+    void installedReload;
+    // A session change invalidates pending responses even if the installed registry is unchanged.
+    void sessionGeneration;
     if (!context?.connected) {
+      invalidate();
       setInstalledProjects({});
       setInstalledFailed({});
       setInstalledLoading(false);
@@ -33,14 +41,14 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
     }
     const ids = JSON.parse(registryKey) as string[];
     if (ids.length === 0) {
+      invalidate();
       setInstalledProjects({});
       setInstalledFailed({});
       setInstalledLoading(false);
       return;
     }
     checkRequested.current = false;
-    const request = { active: true, generation: installedReload };
-    installedRequest.current = request;
+    const req = begin();
     setInstalledLoading(true);
     setInstalledProjects({});
     setInstalledFailed({});
@@ -50,14 +58,14 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
       batches.map(async (batch) => {
         try {
           const result = await api.projectsByIds(batch);
-          if (!request.active || installedRequest.current !== request) return;
+          if (!req.isCurrent()) return;
           setInstalledProjects((previous) => ({
             ...previous,
             ...Object.fromEntries(result.items.map((project) => [project.id, project])),
             ...Object.fromEntries(result.missingIds.map((id) => [id, null])),
           }));
         } catch {
-          if (!request.active || installedRequest.current !== request) return;
+          if (!req.isCurrent()) return;
           setInstalledFailed((previous) => ({
             ...previous,
             ...Object.fromEntries(batch.map((id) => [id, true as const])),
@@ -65,13 +73,11 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
         }
       }),
     ).then(() => {
-      if (!request.active || installedRequest.current !== request) return;
+      if (!req.isCurrent()) return;
       setInstalledLoading(false);
     });
-    return () => {
-      request.active = false;
-    };
-  }, [context?.connected, enabled, registryKey, installedReload]);
+    return invalidate;
+  }, [context?.connected, enabled, registryKey, installedReload, sessionGeneration, begin, invalidate]);
   const installedItems: InstalledItem[] = useMemo(() => {
     const cache = readAuthorTokenEstimateCache();
     return instances.map((instance) => {

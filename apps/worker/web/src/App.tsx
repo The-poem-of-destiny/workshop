@@ -1,4 +1,5 @@
 import { PRESET_TAG_GROUPS, type ProjectType } from "@workshop/domain";
+import { clsx } from "clsx";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { ApiError, formatApiErrorMessage, formatUserError, type HomeResponse, type ProjectSummary } from "./api";
@@ -51,19 +52,19 @@ function StatusNotice({
   }, [reset]);
   const hms = reset ? new Date(864e5 - (Date.now() % 864e5)).toISOString().slice(11, 19).split(":") : null;
   return (
-    <main className="status-notice-page" role="status">
-      <section className="status-notice-card">
-        <h1>{title}</h1>
-        <p>{body}</p>
+    <main className="grid min-h-dvh place-items-center px-4 py-6" role="status">
+      <section className="grid w-[min(560px,100%)] gap-3 rounded-xl border border-border-strong bg-surface px-6.5 py-7 shadow-[0_18px_48px_rgba(0,0,0,0.35)]">
+        <h1 className="m-0 text-heading text-ink">{title}</h1>
+        <p className="m-0 text-base leading-relaxed text-muted">{body}</p>
         {hms && (
-          <p className="status-notice-countdown">
+          <p className="m-0 text-base tabular-nums text-accent-strong">
             {`距离下次额度刷新还有 ${hms[0]} 小时 ${hms[1]} 分 ${hms[2]} 秒（北京时间 08:00）`}
           </p>
         )}
         {detail && (
-          <details className="status-notice-detail">
-            <summary>错误详情</summary>
-            <code>{detail}</code>
+          <details className="mt-1 rounded-lg border border-border bg-surface-muted px-3 py-2.5 text-compact text-muted">
+            <summary className="cursor-pointer text-ink">错误详情</summary>
+            <code className="mt-2 block whitespace-pre-wrap text-danger [overflow-wrap:anywhere]">{detail}</code>
           </details>
         )}
       </section>
@@ -279,11 +280,12 @@ export function App() {
     useAppFeedback();
   const params = new URLSearchParams(location.search);
   const embedded = params.get("embed") === "1";
-  const shellClass = embedded
-    ? params.get("hostToolbar") === "1"
-      ? "shell embedded host-toolbar"
-      : "shell embedded"
-    : "shell";
+  const hostToolbar = embedded && params.get("hostToolbar") === "1";
+  const shellClass = clsx(
+    "shell min-h-screen w-full bg-transparent",
+    embedded && "embedded",
+    hostToolbar && "host-toolbar",
+  );
   const nav = useWorkshopNavigation();
   const {
     view,
@@ -327,36 +329,7 @@ export function App() {
   const { home, discoverySnapshot, site, communityInviteUrl, refresh, onPublication } = useWorkshopHome(enabled);
   const catalogue = useCatalogueWithTagPrune(useCatalogue({ enabled, setError, home, refresh }));
   const { addTags, setProjectTypes, setAuthor, setCollection, clearFilters, hasFilters } = catalogue;
-  const {
-    installationState,
-    hostOrigin,
-    context,
-    connectionStatus,
-    connectionLabel,
-    connectionTitle,
-    installBlock,
-    bridge,
-    scanning,
-    converting,
-    conversionReceipt,
-    convertLegacy,
-    repairing,
-    repairReceipt,
-    repairAmbiguous,
-    installing,
-    rescanInstalls,
-    prepareInstall,
-    requestUninstall,
-    requestUpdate,
-    install,
-    installTarget,
-    setInstallTarget,
-    instanceChoice,
-    setInstanceChoice,
-    instanceOperation,
-    completeInstall,
-    prepareInstallInspection,
-  } = useHostConnection({
+  const host = useHostConnection({
     embedded,
     me,
     login,
@@ -365,9 +338,9 @@ export function App() {
     dismissToastByKey,
     hasUnsavedChanges: nav.hasUnsavedChanges,
   });
-  const canHostOpenExternalUrl = bindHostBridge(bridge, context, hostOrigin);
+  const canHostOpenExternalUrl = bindHostBridge(host.bridge, host.context, host.hostOrigin);
   const { installedUpdateCount, installedItems, installedLoading, installedPending, reloadInstalledProjects } =
-    useInstalledProjects(context, view === "installed");
+    useInstalledProjects(host.context, view === "installed");
   const [avatarFailed, setAvatarFailed] = useAvatarFailure(me?.avatarUrl);
   const handleOpenAuthorProject = useCallback(
     (projectId: string) => {
@@ -404,8 +377,8 @@ export function App() {
     if (!setView("installed")) return;
     clearSavedScroll();
     setSelected(null);
-    setInstallTarget(null);
-    prepareInstallInspection();
+    host.setInstallTarget(null);
+    host.prepareInstallInspection();
   };
   const handleEditProject = useCallback(
     (project: ProjectSummary) => {
@@ -415,7 +388,7 @@ export function App() {
     [setView],
   );
 
-  const installedAvailable = embedded || Boolean(context?.connected);
+  const installedAvailable = embedded || Boolean(host.context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
   const { openCatalogueDetail, leaveCatalogueDetail } = useCatalogueDetailHistory({
     standalone: !embedded && window.top === window,
@@ -459,10 +432,11 @@ export function App() {
         {...nav}
         {...catalogue}
         onBrandHome={() => browseWith()}
-        connectionStatus={connectionStatus}
-        connectionLabel={connectionLabel}
-        connectionTitle={connectionTitle}
+        connectionStatus={host.connectionStatus}
+        connectionLabel={host.connectionLabel}
+        connectionTitle={host.connectionTitle}
         embedded={embedded}
+        hostToolbar={hostToolbar}
         me={me}
         pendingPolicyUser={pendingPolicyUser}
         onOpenPolicy={() => setPolicyDialogOpen(true)}
@@ -486,7 +460,7 @@ export function App() {
       {isMobile && sidebarOpen ? (
         <button
           type="button"
-          className="sidebar-scrim"
+          className="fixed inset-0 z-[55] cursor-default border-0 bg-black/55 lg:hidden"
           tabIndex={-1}
           aria-label="关闭导航与筛选"
           onClick={() => {
@@ -496,11 +470,19 @@ export function App() {
         />
       ) : null}
 
-      <div className={`shell-body${sidebarCollapsed || view !== "browse" ? " sidebar-collapsed" : ""}`}>
+      <div
+        className={clsx(
+          "min-w-0 lg:mx-auto lg:grid lg:w-full lg:max-w-[2320px] lg:items-start",
+          sidebarCollapsed || view !== "browse"
+            ? "lg:grid-cols-[minmax(0,1fr)]"
+            : "lg:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]",
+        )}
+      >
         {view === "browse" || isMobile ? (
           <WorkshopSidebar
             {...nav}
             {...catalogue}
+            collapsedDesktop={sidebarCollapsed || view !== "browse"}
             onCollapseDesktop={() => setSidebarCollapsed(true)}
             me={me}
             reviewer={reviewer}
@@ -510,7 +492,10 @@ export function App() {
           />
         ) : null}
 
-        <main className="workshop-main" inert={isMobile && sidebarOpen}>
+        <main
+          className="w-full min-w-0 [--workshop-main-pt:14px] [--workshop-main-px:14px] [--workshop-main-pb:32px] max-[820px]:[--workshop-main-pt:12px] max-[820px]:[--workshop-main-px:12px] max-[820px]:[--workshop-main-pb:28px] max-sm:[--workshop-main-pt:10px] max-sm:[--workshop-main-px:10px] max-sm:[--workshop-main-pb:28px] lg:[--workshop-main-pt:24px] lg:[--workshop-main-px:clamp(20px,1.6vw,32px)] lg:[--workshop-main-pb:56px] min-[1600px]:[--workshop-main-pt:28px] min-[1600px]:[--workshop-main-pb:64px] pt-[var(--workshop-main-pt)] px-[var(--workshop-main-px)] pb-[var(--workshop-main-pb)]"
+          inert={isMobile && sidebarOpen}
+        >
           <WorkshopMessages
             site={site}
             view={view}
@@ -529,7 +514,7 @@ export function App() {
           />
 
           {view === "browse" && !hasFilters ? (
-            <div className="discovery-stage">
+            <div className="discovery-stage mb-8 max-sm:mb-3">
               <Discovery
                 homeStatus={home.status}
                 snapshot={discoverySnapshot}
@@ -560,24 +545,24 @@ export function App() {
             reviewer={reviewer}
             installedAvailable={installedAvailable}
             installedItems={installedItems}
-            context={context}
-            installBlock={installBlock}
+            context={host.context}
+            installBlock={host.installBlock}
             installedLoading={installedLoading}
             installedPending={installedPending}
             embedded={embedded}
-            scanning={scanning}
-            converting={converting}
-            conversionReceipt={conversionReceipt}
-            convertLegacy={convertLegacy}
-            repairing={repairing}
-            repairReceipt={repairReceipt}
-            repairAmbiguous={repairAmbiguous}
-            installing={installing || installTarget !== null || converting || repairing}
+            scanning={host.scanning}
+            converting={host.converting}
+            conversionReceipt={host.conversionReceipt}
+            convertLegacy={host.convertLegacy}
+            repairing={host.repairing}
+            repairReceipt={host.repairReceipt}
+            repairAmbiguous={host.repairAmbiguous}
+            installing={host.installing || host.installTarget !== null || host.converting || host.repairing}
             inspectInstall={inspectInstall}
-            rescanInstalls={rescanInstalls}
+            rescanInstalls={host.rescanInstalls}
             reloadInstalledProjects={reloadInstalledProjects}
-            prepareInstall={prepareInstall}
-            instanceOperation={instanceOperation}
+            prepareInstall={host.prepareInstall}
+            instanceOperation={host.instanceOperation}
             onPublication={onPublication}
             onProjectsLoaded={syncAuthorProjects}
             onOpenCollection={(value) => browseWith(() => setCollection(value))}
@@ -593,12 +578,12 @@ export function App() {
               subscriptionRead={subscriptions.readStatus}
               reloadSubscriptions={subscriptions.loadSubscriptions}
               onSubscriptionChange={subscriptions.onSubscriptionChange}
-              installationState={installationState}
-              installing={installing || installTarget !== null}
-              onInstall={install}
-              installGuidance={!selected && !installedAvailable && window.top === window ? installBlock : null}
-              onUpdate={requestUpdate}
-              onUninstall={requestUninstall}
+              installationState={host.installationState}
+              installing={host.installing || host.installTarget !== null}
+              onInstall={host.install}
+              installGuidance={!selected && !installedAvailable && window.top === window ? host.installBlock : null}
+              onUpdate={host.requestUpdate}
+              onUninstall={host.requestUninstall}
               onLogin={login}
               onEditProject={handleEditProject}
               setError={setError}
@@ -615,23 +600,23 @@ export function App() {
               published={published}
               interactions={interactions}
               onClose={() => leaveCatalogueDetail()}
-              onInstall={install}
-              onUpdate={requestUpdate}
-              onUninstall={requestUninstall}
+              onInstall={host.install}
+              onUpdate={host.requestUpdate}
+              onUninstall={host.requestUninstall}
               onAuthor={(value) => browseWith(() => setAuthor(value))}
               onCollection={(value) => browseWith(() => setCollection(value))}
               onDiscordPrompt={setDiscordPrompt}
               onTag={(value) => browseWith(() => addTags([value]), "refine")}
               onProjectType={(value) => browseWith(() => setProjectTypes([value]))}
               onLogin={login}
-              installedWorldbook={formatInstalledWorldbook(context, selected.id)}
+              installedWorldbook={formatInstalledWorldbook(host.context, selected.id)}
               onError={setError}
               onSubscriptionChange={subscriptions.onSubscriptionChange}
-              installationState={installationState}
+              installationState={host.installationState}
               loggedIn={Boolean(me)}
               currentUser={me}
-              installing={installing || installTarget !== null}
-              installBlock={installBlock}
+              installing={host.installing || host.installTarget !== null}
+              installBlock={host.installBlock}
               opener={detailOpener}
             />
           ) : null}
@@ -652,18 +637,18 @@ export function App() {
         changelog={changelog}
         communityInviteUrl={communityInviteUrl}
         me={me}
-        installTarget={installTarget}
-        setInstallTarget={setInstallTarget}
-        bridge={bridge}
-        context={context}
-        installBlock={installBlock}
-        completeInstall={completeInstall}
+        installTarget={host.installTarget}
+        setInstallTarget={host.setInstallTarget}
+        bridge={host.bridge}
+        context={host.context}
+        installBlock={host.installBlock}
+        completeInstall={host.completeInstall}
         inspectInstall={inspectInstall}
-        instanceChoice={instanceChoice}
-        setInstanceChoice={setInstanceChoice}
-        installing={installing}
-        prepareInstall={prepareInstall}
-        instanceOperation={instanceOperation}
+        instanceChoice={host.instanceChoice}
+        setInstanceChoice={host.setInstanceChoice}
+        installing={host.installing}
+        prepareInstall={host.prepareInstall}
+        instanceOperation={host.instanceOperation}
         installedItems={installedItems}
       />
 

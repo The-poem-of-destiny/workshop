@@ -2,6 +2,7 @@ import type { AuthorTokenEstimateContract } from "@workshop/contracts";
 import type { WorldbookEntryTokenSummary, WorldbookTokenEstimate } from "@workshop/domain";
 import type { Dispatch, SetStateAction } from "react";
 import { useEffect, useRef, useState } from "react";
+import { Badge } from "../../../components/ui/badge";
 import type { ProjectForm, RequirementIssue, TokenEstimateIssue } from "../projectMetadata";
 import { EDITOR_CARD_CLASS, EDITOR_SCROLL_MARGIN_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
 import { focusRequirementField, RequirementsEditor } from "./RequirementsEditor";
@@ -96,19 +97,20 @@ export function ProjectAdvancedTab({
         onToggle={(event) => setReqOpen(event.currentTarget.open)}
         className="overflow-hidden rounded-[10px] border border-[rgba(207,169,110,0.34)] bg-[linear-gradient(180deg,rgba(207,169,110,0.12)_0%,rgba(207,169,110,0.04)_100%)]"
       >
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-[22px] py-4 text-[15px] font-semibold text-[var(--accent-strong)] transition-colors hover:bg-[rgba(207,169,110,0.08)]">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-[22px] py-4 text-[15px] font-semibold text-accent-strong transition-colors hover:bg-[rgba(207,169,110,0.08)]">
           <span className="flex items-center gap-2">
             <span>前置依赖、冲突与推荐搭配</span>
-            {reqCount > 0 ? <span className="variable-badge">已填 {reqCount} 条</span> : null}
+            {reqCount > 0 ? (
+              <Badge tone="neutral" size="xs">
+                已填 {reqCount} 条
+              </Badge>
+            ) : null}
           </span>
-          <span className="text-xs font-normal text-[var(--accent-strong)]/80">
+          <span className="text-xs font-normal text-accent-strong/80">
             {reqOpen ? "点击收起" : reqCount > 0 ? `已填 ${reqCount} 条 · 点击展开` : "需手动填写 · 点击展开"}
           </span>
         </summary>
-        <div
-          ref={reqContainerRef}
-          className="border-t border-[rgba(207,169,110,0.22)] bg-[var(--surface)]/85 px-5 pb-5 pt-4"
-        >
+        <div ref={reqContainerRef} className="border-t border-[rgba(207,169,110,0.22)] bg-surface/85 px-5 pb-5 pt-4">
           {feedback.message("requirements")}
           <RequirementsEditor
             value={form.requirements}
@@ -120,12 +122,16 @@ export function ProjectAdvancedTab({
 
       <section id="editor-sec-variables" tabIndex={-1} className={`${EDITOR_CARD_CLASS} ${EDITOR_SCROLL_MARGIN_CLASS}`}>
         <div className="flex flex-wrap items-center gap-2">
-          <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">变量使用声明</h4>
+          <h4 className="m-0 text-[15px] font-semibold text-ink">变量使用声明</h4>
           {form.variableUsage.entries.length > 0 ? (
-            <span className="variable-badge">已声明 {form.variableUsage.entries.length} 条</span>
+            <Badge tone="neutral" size="xs">
+              已声明 {form.variableUsage.entries.length} 条
+            </Badge>
           ) : null}
           {variablePreview?.status === "ready" && variablePreview.warnings.length > 0 ? (
-            <span className="variable-badge variable-badge-custom">待处理 {variablePreview.warnings.length} 项</span>
+            <Badge tone="accent" size="xs">
+              待处理 {variablePreview.warnings.length} 项
+            </Badge>
           ) : null}
         </div>
         {feedback.message("variableUsage")}
@@ -139,11 +145,11 @@ export function ProjectAdvancedTab({
       </section>
 
       <section className={EDITOR_CARD_CLASS}>
-        <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">Token 占用标注（选填）</h4>
+        <h4 className="m-0 text-[15px] font-semibold text-ink">Token 占用标注（选填）</h4>
         {feedback.message("authorTokenEstimate")}
         {worldbookPending ? (
           <div className="flex flex-col gap-3">
-            <p className="m-0 text-xs text-[var(--muted)]" role="status">
+            <p className="m-0 text-xs text-muted" role="status">
               请先保存所选世界书，再填写新条目的估算。要继续标注原来的内容，请撤销所选文件。
             </p>
             <div>
@@ -151,7 +157,7 @@ export function ProjectAdvancedTab({
                 ref={pendingFilesBtnRef}
                 type="button"
                 onClick={onOpenFiles}
-                className="inline-flex h-8 items-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 text-xs text-[var(--text)] hover:border-[var(--accent)]"
+                className="inline-flex h-8 items-center rounded-md border border-border-strong bg-surface-raised px-3 text-xs text-ink hover:border-accent"
               >
                 前往版本更新与文件
               </button>

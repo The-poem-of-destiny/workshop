@@ -44,13 +44,13 @@ export function InstalledListControls({
           </Button>
         ))}
       </fieldset>
-      <label className="flex items-center gap-2 text-[length:var(--fs-xs)] text-[var(--muted)]">
+      <label className="flex items-center gap-2 text-xs text-muted">
         <span className="shrink-0">排序</span>
         <select
           aria-label="已安装模组排序方式"
           value={sort}
           onChange={(event) => onSortChange(event.target.value as InstalledSortKey)}
-          className="h-8 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[length:var(--fs-xs)] text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+          className="h-8 rounded-md border border-border bg-surface px-2.5 text-xs text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <option value="default">默认（待更新优先）</option>
           {hasTokenStats ? <option value="constant-desc">常态 / 常驻占用从高到低</option> : null}

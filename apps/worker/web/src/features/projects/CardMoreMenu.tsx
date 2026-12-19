@@ -1,36 +1,9 @@
-import { Bookmark, Check, Copy, Download, MoreHorizontal, ThumbsUp } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { DiscoveryResponse, ProjectSummary } from "../../api";
+import { clsx } from "clsx";
+import { Check, Copy, MoreHorizontal } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ProjectSummary } from "../../api";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import type { InstallState } from "./ProjectDetail";
-
-export type DiscoveryPool = DiscoveryResponse["items"][number]["pool"];
-
-export interface ProjectCardProps {
-  project: ProjectSummary;
-  layout?: "cards" | "list";
-  compact?: boolean;
-  installHint?: { message: string } | null;
-  subscribed?: boolean | "loading" | "failed";
-  subscribing?: boolean;
-  installState?: InstallState;
-  installing?: boolean;
-  discoveryPool?: DiscoveryPool | null;
-  canEdit?: boolean;
-  canHide?: boolean;
-  onOpen: (p: ProjectSummary, opener: HTMLElement) => void;
-  onAuthor?: (author: { id: string; name: string }) => void;
-  onDiscordPrompt?: (target: DiscordPromptTarget) => void;
-  onInstall?: (p: ProjectSummary) => void;
-  onUpdate?: (p: ProjectSummary) => void;
-  onUninstall?: (p: ProjectSummary) => void;
-  onToggleSubscription?: (p: ProjectSummary, trigger: HTMLElement | null) => void;
-  onEdit?: (p: ProjectSummary) => void;
-  onHide?: (p: ProjectSummary) => void;
-}
-
-const FULL_NUM_FMT = new Intl.NumberFormat("zh-CN");
-const COMPACT_NUM_FMT = new Intl.NumberFormat("zh-CN", { notation: "compact", maximumFractionDigits: 1 });
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
@@ -55,136 +28,6 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-export function CardStatGroup({ counts, compact = false }: { counts: ProjectSummary["counts"]; compact?: boolean }) {
-  const iconClass = compact ? "compact-stat-icon" : "card-stat-icon";
-  const items: Array<[string, number, ReactNode]> = [
-    ["下载", counts.downloads, <Download key="d" className={iconClass} aria-hidden="true" />],
-    ["点赞", counts.likes, <ThumbsUp key="l" className={iconClass} aria-hidden="true" />],
-    ["订阅", counts.subscriptions, <Bookmark key="s" className={iconClass} aria-hidden="true" />],
-  ];
-  return (
-    <div className={compact ? "compact-stat-group" : "card-stat-group"}>
-      {items.map(([label, n, icon]) => (
-        <span key={label} className={compact ? "compact-stat" : undefined} title={`${label} ${FULL_NUM_FMT.format(n)}`}>
-          {icon}
-          <span className="sr-only">{label}</span>
-          <strong className={compact ? "compact-stat-count" : undefined}>{COMPACT_NUM_FMT.format(n)}</strong>
-        </span>
-      ))}
-    </div>
-  );
-}
-
-export function AuthorByline({
-  author,
-  onAuthor,
-  compact = false,
-}: {
-  author: ProjectSummary["author"];
-  onAuthor?: (author: { id: string; name: string }) => void;
-  compact?: boolean;
-}) {
-  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
-  const avatar =
-    author.avatarUrl && author.avatarUrl !== failedAvatarUrl ? (
-      <img
-        src={author.avatarUrl}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        onError={() => setFailedAvatarUrl(author.avatarUrl)}
-      />
-    ) : (
-      <span className="avatar-fallback">{author.name.slice(0, 1)}</span>
-    );
-  return onAuthor ? (
-    <button
-      type="button"
-      className={compact ? "byline byline-button compact-author-byline" : "byline byline-button"}
-      title={`查看 ${author.name} 的全部公开作品`}
-      onClick={() => onAuthor(author)}
-    >
-      {avatar}
-      <span>{author.name}</span>
-    </button>
-  ) : (
-    <p className="byline">
-      {avatar}
-      <span>{author.name}</span>
-    </p>
-  );
-}
-
-export function CardInstallBadge({ installState, compact = false }: { installState: InstallState; compact?: boolean }) {
-  if (installState !== "upToDate" && installState !== "updateAvailable" && installState !== "localChanged") {
-    return null;
-  }
-  return (
-    <span
-      className={`card-install-badge card-install-badge--${installState}`}
-      title={
-        installState === "updateAvailable"
-          ? "有可安装的新版本"
-          : installState === "localChanged"
-            ? "已安装（本地有修改）"
-            : "已安装到酒馆"
-      }
-    >
-      {installState === "updateAvailable" ? (
-        <>
-          <span className="card-install-dot" aria-hidden="true" />
-          <span>可更新</span>
-        </>
-      ) : installState === "localChanged" ? (
-        <>
-          <Check aria-hidden="true" />
-          {compact ? (
-            <>
-              <span className="compact-badge-wide">已安装 · 已改</span>
-              <span className="compact-badge-narrow">已改</span>
-            </>
-          ) : (
-            <span>已安装 · 已改</span>
-          )}
-        </>
-      ) : (
-        <>
-          <Check aria-hidden="true" />
-          <span>已安装</span>
-        </>
-      )}
-    </span>
-  );
-}
-
-export function CardSubscribedRibbon({ subscribed }: { subscribed: boolean | "loading" | "failed" }) {
-  if (subscribed !== true) return null;
-  return (
-    <span className="card-subscribed-ribbon" title="已订阅">
-      <svg viewBox="0 0 16 28" fill="none" aria-hidden="true">
-        <path d="M0.5 0H15.5V26L8 20.5L0.5 26V0Z" fill="#d4ae6a" />
-        <path d="M0.5 26L8 20.5L15.5 26" stroke="#755522" strokeWidth="2.6" strokeLinejoin="miter" />
-      </svg>
-      <span className="sr-only">已订阅</span>
-    </span>
-  );
-}
-
-export function CardInstallHint({ installHint }: { installHint?: { message: string } | null }) {
-  const installHintRef = useRef<HTMLParagraphElement>(null);
-  useLayoutEffect(() => {
-    if (!installHint) return;
-    installHintRef.current?.focus({ preventScroll: true });
-    installHintRef.current?.scrollIntoView({ block: "nearest" });
-  }, [installHint]);
-  if (!installHint) return null;
-  return (
-    <p className="notice card-install-guidance" ref={installHintRef} tabIndex={-1}>
-      {installHint.message}
-    </p>
-  );
 }
 
 function positionCardActions(menu: HTMLDetailsElement, actions: HTMLDivElement) {
@@ -220,8 +63,12 @@ function positionCardActions(menu: HTMLDetailsElement, actions: HTMLDivElement) 
   actions.style.maxHeight = `${Math.max(0, openAbove ? above : below)}px`;
 }
 
+const MENU_ITEM_CLASS =
+  "flex min-h-9.5 items-center gap-1.5 whitespace-nowrap rounded border-0 bg-transparent px-2.5 py-2 text-left text-compact text-inherit no-underline hover:enabled:bg-white/8 focus:outline-none disabled:cursor-not-allowed disabled:opacity-45 [&_svg]:size-3.5 [&_svg]:flex-none [&_svg]:opacity-85";
+
 export function CardMoreMenu({
   project,
+  layout,
   installState,
   installing,
   subscribed,
@@ -239,6 +86,7 @@ export function CardMoreMenu({
   onOpenChange,
 }: {
   project: ProjectSummary;
+  layout: "cards" | "list" | "compact-card";
   installState: InstallState;
   installing: boolean;
   subscribed: boolean | "loading" | "failed";
@@ -339,7 +187,14 @@ export function CardMoreMenu({
 
   return (
     <details
-      className="card-more"
+      className={clsx(
+        "card-more group/more",
+        layout === "cards"
+          ? "absolute top-1.5 right-1.5 z-2 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:opacity-45 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:transition-opacity [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:duration-150 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:group-hover/card:opacity-100 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:group-focus-within/card:opacity-100 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:open:opacity-100"
+          : layout === "compact-card"
+            ? "relative"
+            : "relative -mt-0.5 flex-none",
+      )}
       ref={menuRef}
       // Native <details> exposes its actions before the queued toggle event.
       onKeyDown={open ? undefined : dismissOnEscape}
@@ -349,12 +204,27 @@ export function CardMoreMenu({
         onOpenChange?.(nextOpen);
       }}
     >
-      <summary title="更多" aria-label={`${project.title}：更多`}>
-        <MoreHorizontal aria-hidden="true" />
+      <summary
+        title="更多"
+        aria-label={`${project.title}：更多`}
+        className={clsx(
+          "grid cursor-pointer list-none place-items-center focus:outline-none focus-visible:bg-surface-muted focus-visible:text-accent [&::-webkit-details-marker]:hidden",
+          layout === "cards"
+            ? "size-6.5 rounded-md bg-[#101218]/86 text-[#ececea] hover:bg-white/10 hover:text-ink group-open/more:bg-white/10 group-open/more:text-ink"
+            : layout === "compact-card"
+              ? "size-6.5 rounded-md bg-transparent text-[#ececea] hover:bg-white/10 hover:text-ink group-open/more:bg-white/10 group-open/more:text-ink"
+              : "size-8 rounded-full bg-white/5 text-ink hover:bg-white/13 group-open/more:bg-white/13 max-sm:size-7.5",
+        )}
+      >
+        <MoreHorizontal className="size-4" aria-hidden="true" />
       </summary>
-      <div className="card-more-actions" ref={actionsRef}>
+      <div
+        className="absolute right-0 z-4 flex min-w-37 flex-col overflow-y-auto overscroll-contain rounded-lg border border-border-strong bg-surface-raised p-1 shadow-[0_12px_28px_rgba(0,0,0,0.5)]"
+        ref={actionsRef}
+      >
         <button
           type="button"
+          className={MENU_ITEM_CLASS}
           onClick={() => {
             const menu = menuRef.current;
             if (!menu) return;
@@ -368,6 +238,7 @@ export function CardMoreMenu({
         {showInstall ? (
           <button
             type="button"
+            className={MENU_ITEM_CLASS}
             disabled={installing}
             onClick={() => {
               closeMenu();
@@ -380,6 +251,7 @@ export function CardMoreMenu({
         {showUpdate ? (
           <button
             type="button"
+            className={MENU_ITEM_CLASS}
             disabled={installing}
             onClick={() => {
               closeMenu();
@@ -392,6 +264,7 @@ export function CardMoreMenu({
         {showUninstall ? (
           <button
             type="button"
+            className={MENU_ITEM_CLASS}
             disabled={installing}
             onClick={() => {
               closeMenu();
@@ -404,6 +277,7 @@ export function CardMoreMenu({
         {onToggleSubscription ? (
           <button
             type="button"
+            className={MENU_ITEM_CLASS}
             disabled={subscribing || subscribed === "loading"}
             onClick={() => {
               const trigger = menuRef.current?.querySelector("summary") ?? null;
@@ -425,6 +299,7 @@ export function CardMoreMenu({
             href={project.discordThreadUrl}
             target="_blank"
             rel="noreferrer"
+            className="flex min-h-9.5 items-center gap-1.5 whitespace-nowrap rounded border-0 bg-transparent px-2.5 py-2 text-left text-compact text-inherit no-underline hover:bg-white/8"
             onClick={(event) => {
               if (!onDiscordPrompt || !project.discordThreadUrl) {
                 closeMenu();
@@ -438,14 +313,15 @@ export function CardMoreMenu({
             Discord 讨论帖
           </a>
         ) : null}
-        <button type="button" className={copiedId ? "card-more-copied" : undefined} onClick={handleCopyId}>
+        <button type="button" className={clsx(MENU_ITEM_CLASS, copiedId && "text-[#9be8c4]")} onClick={handleCopyId}>
           {copiedId ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
           <span>{copiedId ? "已复制 ID" : "复制项目 ID"}</span>
         </button>
-        {showManage ? <hr className="card-more-divider" /> : null}
+        {showManage ? <hr className="mx-0.5 my-1 h-px border-0 bg-border" /> : null}
         {canEdit && onEdit ? (
           <button
             type="button"
+            className={MENU_ITEM_CLASS}
             onClick={() => {
               closeMenu();
               onEdit(project);
@@ -457,7 +333,7 @@ export function CardMoreMenu({
         {canHide && onHide ? (
           <button
             type="button"
-            className="card-more-danger"
+            className={clsx(MENU_ITEM_CLASS, "text-danger hover:enabled:bg-danger-soft")}
             onClick={() => {
               closeMenu();
               onHide(project);

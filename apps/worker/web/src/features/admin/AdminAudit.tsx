@@ -1,6 +1,10 @@
 import { AUDIT_ACTIONS, type AuditAction } from "@workshop/domain";
 import type { JsonValue } from "../../api";
-
+import { Alert } from "../../components/ui/alert";
+import { Button } from "../../components/ui/button";
+import { Card, CardHeading } from "../../components/ui/card";
+import { FieldHint, FieldLabel } from "../../components/ui/field";
+import { ADMIN_CARD_CLASS, ADMIN_SECTION_TITLE_CLASS, ADMIN_SELECT_CLASS } from "./adminStyles";
 import type { useAdminAudit } from "./useAdminAudit";
 
 const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
@@ -76,16 +80,26 @@ export function AdminAudit({
   auditError: string | null;
 }) {
   return (
-    <section className="panel">
-      <div className="panel-heading">
-        <h2>审计日志</h2>
-        <button type="button" disabled={auditBusy} onClick={() => void loadAudit(auditAction)}>
+    <Card className={ADMIN_CARD_CLASS}>
+      <CardHeading>
+        <h2 className={ADMIN_SECTION_TITLE_CLASS}>审计日志</h2>
+        <Button
+          type="button"
+          size="sm"
+          className="max-sm:min-h-11"
+          disabled={auditBusy}
+          onClick={() => void loadAudit(auditAction)}
+        >
           刷新
-        </button>
-      </div>
-      <label>
+        </Button>
+      </CardHeading>
+      <FieldLabel className="gap-1.5 font-normal text-muted">
         操作类型
-        <select value={auditAction} onChange={(event) => changeAuditAction(event.target.value)}>
+        <select
+          className={ADMIN_SELECT_CLASS}
+          value={auditAction}
+          onChange={(event) => changeAuditAction(event.target.value)}
+        >
           <option value="">全部操作</option>
           {AUDIT_ACTION_OPTIONS.map((action) => (
             <option key={action} value={action}>
@@ -93,33 +107,43 @@ export function AdminAudit({
             </option>
           ))}
         </select>
-      </label>
+      </FieldLabel>
       {auditError ? (
-        <p className="panel-error" role="alert">
+        <Alert tone="danger" role="alert">
           {auditError}
-        </p>
+        </Alert>
       ) : null}
-      <div className="audit-list">
+      <div className="grid grid-cols-1 gap-2">
         {audit.length === 0 ? (
-          <p className="hint">{auditBusy ? "加载中…" : auditError ? "日志未能加载，请重试。" : "暂无审计事件。"}</p>
+          <FieldHint>{auditBusy ? "加载中…" : auditError ? "日志未能加载，请重试。" : "暂无审计事件。"}</FieldHint>
         ) : (
           audit.map((event) => {
             const reason = auditReason(event.detail);
             return (
-              <article className="audit-event" key={event.id}>
-                <div className="audit-event-heading">
-                  <strong title={event.action}>{AUDIT_ACTION_LABELS[event.action] ?? event.action}</strong>
-                  <time dateTime={event.createdAt}>{formatDateTime(event.createdAt)}</time>
+              <article className="min-w-0 rounded-md border border-border bg-surface-muted p-2.5" key={event.id}>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <strong className="block text-compact font-semibold text-ink" title={event.action}>
+                    {AUDIT_ACTION_LABELS[event.action] ?? event.action}
+                  </strong>
+                  <time className="flex-none whitespace-nowrap text-xs text-dim" dateTime={event.createdAt}>
+                    {formatDateTime(event.createdAt)}
+                  </time>
                 </div>
-                <small>
+                <small className="mt-1 block text-xs text-muted">
                   {event.actorName ?? event.actorId ?? "系统"} ·{" "}
                   {AUDIT_TARGET_TYPE_LABELS[event.targetType] ?? event.targetType}
                   {event.targetId ? ` · ${event.targetId}` : ""}
                 </small>
-                {reason ? <p className="audit-reason">原因：{reason}</p> : null}
-                <details>
-                  <summary>原始数据</summary>
-                  <pre>{JSON.stringify(event.detail, null, 2)}</pre>
+                {reason ? (
+                  <p className="mb-0 mt-1.5 text-xs leading-normal text-accent-strong [overflow-wrap:anywhere]">
+                    原因：{reason}
+                  </p>
+                ) : null}
+                <details className="mt-1.5">
+                  <summary className="cursor-pointer text-xs text-muted hover:text-accent-strong">原始数据</summary>
+                  <pre className="mb-0 mt-1.5 max-h-36 max-w-full overflow-auto text-xs text-muted">
+                    {JSON.stringify(event.detail, null, 2)}
+                  </pre>
                 </details>
               </article>
             );
@@ -127,15 +151,15 @@ export function AdminAudit({
         )}
       </div>
       {auditCursor ? (
-        <button
+        <Button
           type="button"
-          className="load-more"
+          className="w-full max-sm:min-h-11"
           disabled={auditLoadingMore}
           onClick={() => void loadAudit(auditAction, auditCursor)}
         >
           {auditLoadingMore ? "加载中…" : "加载更多审计"}
-        </button>
+        </Button>
       ) : null}
-    </section>
+    </Card>
   );
 }

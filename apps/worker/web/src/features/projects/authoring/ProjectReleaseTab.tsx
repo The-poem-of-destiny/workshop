@@ -99,15 +99,12 @@ export function ProjectReleaseTab({
 
       <section className={EDITOR_CARD_CLASS}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <label
-            htmlFor="versionLabel-field"
-            className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]"
-          >
+          <label htmlFor="versionLabel-field" className="flex flex-col gap-[7px] text-[13px] font-medium text-ink">
             <span>版本号（选填）</span>
             <Input
               {...feedback.control("versionLabel")}
               id="versionLabel-field"
-              className={`${EDITOR_INPUT_CLASS}${feedback.control("versionLabel")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
+              className={`${EDITOR_INPUT_CLASS}${feedback.control("versionLabel")["aria-invalid"] ? " border-danger" : ""}`}
               placeholder="例如 1.0.0"
               disabled={disabled}
               value={form.versionLabel}
@@ -115,15 +112,12 @@ export function ProjectReleaseTab({
             />
             {feedback.message("versionLabel")}
           </label>
-          <label
-            htmlFor="schemaVersion-field"
-            className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]"
-          >
+          <label htmlFor="schemaVersion-field" className="flex flex-col gap-[7px] text-[13px] font-medium text-ink">
             <span>适配卡版本（建议填写）</span>
             <Input
               {...feedback.control("schemaVersion")}
               id="schemaVersion-field"
-              className={`${EDITOR_INPUT_CLASS}${feedback.control("schemaVersion")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
+              className={`${EDITOR_INPUT_CLASS}${feedback.control("schemaVersion")["aria-invalid"] ? " border-danger" : ""}`}
               placeholder="例如 v4.3，方便玩家确认兼容版本"
               disabled={disabled}
               value={form.schemaVersion}
@@ -139,7 +133,7 @@ export function ProjectReleaseTab({
           hint="说明本版本新增、调整或修复的内容"
           labelMeta={
             <span
-              className={`font-mono text-xs ${changelogTooLong ? "font-semibold text-[var(--danger)]" : "font-normal text-[var(--dim)]"}`}
+              className={`font-mono text-xs ${changelogTooLong ? "font-semibold text-danger" : "font-normal text-dim"}`}
             >
               {changelogCount} / {MAX_CHANGELOG_LENGTH} 字
             </span>

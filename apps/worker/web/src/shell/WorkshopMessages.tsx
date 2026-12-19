@@ -86,24 +86,34 @@ export function WorkshopMessages({
   const portalTarget = typeof document !== "undefined" ? document.body : null;
 
   return (
-    <div className="workshop-messages">
+    <div>
       {announcement && view === "browse" ? (
-        <section className="site-announcement" aria-label="站点公告">
-          <Megaphone aria-hidden="true" />
+        <section
+          className="mb-3 flex items-center gap-2.25 rounded-lg border border-accent/30 bg-accent/10 px-3.5 py-2.25 text-sm text-accent-strong"
+          aria-label="站点公告"
+        >
+          <Megaphone className="size-4 flex-none" aria-hidden="true" />
           <span>{announcement}</span>
         </section>
       ) : null}
       {pendingPolicyUser ? (
-        <div className="notice policy-guest-banner" role="status">
-          <span className="policy-guest-banner-text">
-            <ShieldAlert aria-hidden="true" />
+        <div
+          className="mb-3 flex items-center justify-between gap-2.5 rounded-lg border border-accent/25 bg-accent/9 px-3 py-2.25 text-sm text-[#ddcfb9]"
+          role="status"
+        >
+          <span className="flex items-center gap-2">
+            <ShieldAlert className="size-4 flex-none" aria-hidden="true" />
             <span>
               当前以游客身份只读浏览（账号：{pendingPolicyUser.globalName || pendingPolicyUser.username}
               ）。完成使用政策确认与 3 道简短问答后即可点赞、订阅、安装与投稿。
             </span>
           </span>
           {onOpenPolicy ? (
-            <button type="button" className="policy-guest-banner-btn" onClick={onOpenPolicy}>
+            <button
+              type="button"
+              className="flex-none rounded-md border border-accent/45 bg-accent/18 px-3 py-1.25 text-compact font-semibold text-ink hover:bg-accent/28"
+              onClick={onOpenPolicy}
+            >
               立即完成确认
             </button>
           ) : null}
@@ -111,20 +121,27 @@ export function WorkshopMessages({
       ) : null}
       {portalTarget && hasFloating
         ? createPortal(
-            <div className="workshop-alert-layer" aria-live="polite" data-workshop-floating-layer="">
+            <div
+              className="pointer-events-none fixed bottom-[calc(20px_+_env(safe-area-inset-bottom))] left-1/2 z-[125] grid w-[min(760px,calc(100vw_-_32px))] -translate-x-1/2 grid-cols-[minmax(0,1fr)] gap-2"
+              aria-live="polite"
+              data-workshop-floating-layer=""
+            >
               {error ? (
-                <div className="error" role="alert">
-                  <div className="error-main">
+                <div
+                  className="pointer-events-auto m-0 flex items-center justify-between gap-2.5 rounded-lg border border-danger/50 bg-[#2a1111]/96 px-3 py-2.25 text-sm text-[#f1c4bf] shadow-[0_12px_36px_rgba(0,0,0,0.55)] backdrop-blur-md"
+                  role="alert"
+                >
+                  <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
                     <span>{error}</span>
                     {errorDetail ? (
                       <details>
-                        <summary>错误详情</summary>
+                        <summary className="cursor-pointer">错误详情</summary>
                         <code>{errorDetail}</code>
                       </details>
                     ) : null}
                     {authInviteHint ? (
                       <a
-                        className="error-invite-link"
+                        className="font-semibold text-accent-strong underline underline-offset-3"
                         href={communityInviteUrl}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -135,6 +152,7 @@ export function WorkshopMessages({
                   </div>
                   <button
                     type="button"
+                    className="border-0 bg-transparent text-md text-inherit"
                     onClick={() => {
                       setError(null);
                       clearAuthInviteHint?.();
@@ -146,15 +164,18 @@ export function WorkshopMessages({
                 </div>
               ) : null}
               {sessionError ? (
-                <p className="error" role="alert">
+                <p
+                  className="pointer-events-auto m-0 flex items-center justify-between gap-2.5 rounded-lg border border-danger/50 bg-[#2a1111]/96 px-3 py-2.25 text-sm text-[#f1c4bf] shadow-[0_12px_36px_rgba(0,0,0,0.55)] backdrop-blur-md"
+                  role="alert"
+                >
                   无法恢复登录状态，请检查网络后重试。
-                  <button type="button" onClick={retrySession}>
+                  <button type="button" className="border-0 bg-transparent text-md text-inherit" onClick={retrySession}>
                     重试
                   </button>
                 </p>
               ) : null}
               {loginFallback ? (
-                <div className="notice flex-wrap">
+                <div className="pointer-events-auto m-0 flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-accent/45 bg-[#1c1914]/96 px-3 py-2.25 text-sm text-[#ddcfb9] shadow-[0_12px_36px_rgba(0,0,0,0.55)] backdrop-blur-md">
                   <a
                     href={loginFallback}
                     target="_blank"
@@ -180,7 +201,7 @@ export function WorkshopMessages({
                   </a>
                   <button
                     type="button"
-                    className="flex-none cursor-pointer rounded-[6px] border border-[rgba(200,174,130,0.45)] bg-[rgba(200,174,130,0.16)] px-2.5 py-1 text-[length:var(--fs-compact)] text-[var(--text)] hover:bg-[rgba(200,174,130,0.28)]"
+                    className="flex-none cursor-pointer rounded-md border border-accent/45 bg-accent/16 px-2.5 py-1 text-compact text-ink hover:bg-accent/28"
                     onClick={() => {
                       void copyTextToClipboard(loginFallback).then((copied) => {
                         if (!copied) {

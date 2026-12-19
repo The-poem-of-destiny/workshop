@@ -1,6 +1,14 @@
 import { clsx } from "clsx";
 import type { AuthorSubmission } from "../../../api";
+import { FieldError } from "../../../components/ui/field";
 import { CHECK_STATUS_LABELS, formatDateTime, GATE_TEXT, SUBMISSION_STATUS_LABELS } from "./status";
+
+const STATUS_BORDER: Record<string, string> = {
+  rejected: "border-l-danger",
+  approved: "border-l-[#8fae74]",
+  pending: "border-l-warning",
+  checking: "border-l-warning",
+};
 
 /** Frozen submission timeline, including explicit author withdrawals. */
 export function SubmissionHistory({
@@ -15,68 +23,54 @@ export function SubmissionHistory({
   onWithdraw: (submission: AuthorSubmission) => void;
 }) {
   return (
-    <section className="grid gap-2.5">
+    <section className="grid gap-2.5 border-t border-border pt-3">
       <div>
-        <h3 className="m-0 text-[15px] font-semibold text-[var(--text)]">提交与审核记录</h3>
+        <h3 className="m-0 text-base text-ink">提交与审核记录</h3>
       </div>
-      {error ? (
-        <p className="m-0 text-[13px] leading-[1.5] text-[var(--danger)]" role="alert">
-          无法加载提交历史：{error}
-        </p>
-      ) : null}
-      {!error && items.length === 0 ? <p className="m-0 text-[13px] text-[var(--dim)]">还没有提交记录。</p> : null}
+      {error ? <FieldError role="alert">无法加载提交历史：{error}</FieldError> : null}
+      {!error && items.length === 0 ? <p className="m-0 text-compact text-dim">还没有提交记录。</p> : null}
       <ol className="m-0 grid list-none gap-2 p-0">
         {items.map((item) => (
           <li
             className={clsx(
-              "submission-item grid gap-1 rounded-[6px] border border-[var(--border)] border-l-2 bg-[var(--surface-muted)] px-3 py-2.5",
-              item.status === "rejected"
-                ? "border-l-[var(--danger)]"
-                : item.status === "approved"
-                  ? "border-l-[#8fae74]"
-                  : item.status === "pending" || item.status === "checking"
-                    ? "border-l-[var(--warning)]"
-                    : "border-l-[var(--border-strong)]",
+              "submission-item grid gap-1 rounded-md border border-border border-l-2 bg-surface-muted px-3 py-2.5",
+              STATUS_BORDER[item.status] ?? "border-l-border-strong",
             )}
             key={item.id}
           >
-            <div className="flex flex-wrap justify-between gap-2 text-[13px]">
-              <strong className="text-[var(--text)]">
-                {item.withdrawnAt ? "已撤回" : SUBMISSION_STATUS_LABELS[item.status]}
-              </strong>
-              <span className="text-[13px] text-[var(--muted)]">提交于 {formatDateTime(item.submittedAt)}</span>
+            <div className="flex flex-wrap justify-between gap-2 text-compact">
+              <strong>{item.withdrawnAt ? "已撤回" : SUBMISSION_STATUS_LABELS[item.status]}</strong>
+              <span className="text-compact text-muted">提交于 {formatDateTime(item.submittedAt)}</span>
             </div>
-            <p className="m-0 text-[13px] leading-[1.5] text-[var(--muted)]">
+            <p className="m-0 text-compact leading-normal text-muted">
               检查：{CHECK_STATUS_LABELS[item.checkStatus]}
               {item.checkedAt ? `（${formatDateTime(item.checkedAt)}）` : ""}
               {item.gate ? ` · 本地预检：${GATE_TEXT[item.gate] ?? item.gate}` : ""}
             </p>
             {item.withdrawnAt ? (
-              <p className="m-0 text-[13px] leading-[1.5] text-[var(--muted)]">
-                撤回于 {formatDateTime(item.withdrawnAt)}
-              </p>
+              <p className="m-0 text-compact leading-normal text-muted">撤回于 {formatDateTime(item.withdrawnAt)}</p>
             ) : null}
             {item.status === "pending" || item.status === "checking" ? (
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => onWithdraw(item)}
-                className="mt-0.5 inline-flex h-8 w-fit items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-45"
+                className="inline-flex h-8 w-fit items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft disabled:opacity-45"
               >
                 撤回这次提交
               </button>
             ) : null}
             {item.decision ? (
-              <p className="m-0 text-[13px] leading-[1.5] text-[var(--muted)]">
+              <p className="m-0 text-compact leading-normal text-muted">
                 审核结果：{item.decision === "approve" ? "通过" : "退回"}
                 {item.reviewedAt ? `（${formatDateTime(item.reviewedAt)}）` : ""}
               </p>
             ) : null}
             {item.reason ? (
-              <p className="m-0 break-words text-[13px] leading-[1.55] text-[var(--text)]">原因：{item.reason}</p>
+              <p className="m-0 text-compact leading-normal text-ink [overflow-wrap:anywhere]">原因：{item.reason}</p>
             ) : null}
             {item.checkError ? (
-              <p className="m-0 break-words text-[13px] leading-[1.55] text-[var(--text)]">
+              <p className="m-0 text-compact leading-normal text-ink [overflow-wrap:anywhere]">
                 检查错误：{item.checkError}
               </p>
             ) : null}

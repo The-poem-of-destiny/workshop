@@ -78,8 +78,8 @@ export function ProjectFilesSection({
       {!frozen && inventory ? (
         <section className={EDITOR_CARD_CLASS}>
           <div className="flex flex-col gap-1">
-            <h3 className="m-0 text-[15px] font-semibold text-[var(--text)]">内容文件与本地预检</h3>
-            <p className="m-0 text-xs text-[var(--muted)]">
+            <h3 className="m-0 text-[15px] font-semibold text-ink">内容文件与本地预检</h3>
+            <p className="m-0 text-xs text-muted">
               选好文件后自动本地预检，可点行内「保存」单独落盘，或点顶栏「保存草稿」一并保存；保存后仅替换当前草稿中同类文件。
             </p>
           </div>
@@ -112,8 +112,8 @@ export function ProjectFilesSection({
       ) : frozen && readOnlyReason ? (
         <section className={EDITOR_CARD_CLASS}>
           <div className="flex flex-col gap-1">
-            <h3 className="m-0 text-[15px] font-semibold text-[var(--text)]">内容文件（当前只读）</h3>
-            <p className="m-0 text-xs leading-[1.6] text-[var(--muted)]">{readOnlyReason}</p>
+            <h3 className="m-0 text-[15px] font-semibold text-ink">内容文件（当前只读）</h3>
+            <p className="m-0 text-xs leading-[1.6] text-muted">{readOnlyReason}</p>
           </div>
         </section>
       ) : null}

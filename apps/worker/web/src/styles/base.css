@@ -79,6 +79,12 @@
   --sidebar-width: 272px;
 }
 
+@media (max-width: 640px) {
+  :root {
+    --toolbar-control-height: 2.375rem;
+  }
+}
+
 @layer base {
   * {
     box-sizing: border-box;
@@ -97,6 +103,18 @@
       radial-gradient(ellipse 85% 360px at 50% -100px, rgba(207, 169, 110, 0.1), transparent 70%),
       radial-gradient(ellipse 55% 300px at 85% 0%, rgba(102, 128, 186, 0.05), transparent 65%);
     color: var(--text);
+  }
+  h1 {
+    margin: 0;
+    color: var(--text);
+    font-size: var(--fs-xl);
+    font-weight: 600;
+    line-height: 1.15;
+  }
+  h2,
+  h3 {
+    color: var(--text);
+    font-weight: 600;
   }
   button,
   input,
@@ -132,69 +150,89 @@
   }
 }
 
-.content-kind-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--muted);
-  font-size: var(--fs-xs);
-  font-weight: 550;
-  line-height: 1.4;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+/* SillyTavern embedded host-toolbar reserved band spanning header, sidebar, intro and portals. */
+@media (max-width: 768px), (pointer: coarse) {
+  html:has(.embedded.host-toolbar) {
+    --host-top: calc(41px + env(safe-area-inset-top, 0px));
+    scroll-padding-top: var(--host-top);
+  }
+  .embedded.host-toolbar {
+    padding-top: var(--host-top);
+  }
+  .embedded.host-toolbar :is(.site-header, .sidebar, .intro) {
+    top: var(--host-top);
+  }
+  .embedded.host-toolbar .account-popover {
+    top: calc(54px + var(--host-top));
+    max-height: calc(100dvh - 70px - var(--host-top));
+  }
+  html:has(.embedded.host-toolbar) .dialog-surface {
+    top: calc(50% + var(--host-top) / 2);
+    max-height: calc(100dvh - var(--host-top) - 16px);
+  }
 }
-.content-kind-badge svg {
-  width: 12px;
-  height: 12px;
-  flex: none;
+@media (min-width: 1024px) and (pointer: coarse) {
+  .embedded.host-toolbar .sidebar {
+    top: calc(var(--header-height) + var(--host-top));
+    height: calc(100dvh - var(--header-height) - var(--host-top));
+  }
 }
-.content-kind-badge[data-kind="worldbook"] {
-  border-color: var(--kind-worldbook-border);
-  background: var(--kind-worldbook-bg);
-  color: var(--kind-worldbook);
+@media (max-width: 900px) and (pointer: coarse) {
+  html:has(.embedded.host-toolbar) [role="dialog"].preview-modal {
+    top: var(--host-top);
+    height: calc(100dvh - var(--host-top));
+    max-height: calc(100dvh - var(--host-top));
+  }
 }
-.content-kind-badge[data-kind="regex"] {
-  border-color: var(--kind-regex-border);
-  background: var(--kind-regex-bg);
-  color: var(--kind-regex);
-}
-.content-kind-badge[data-kind="start"] {
-  border-color: var(--kind-start-border);
-  background: var(--kind-start-bg);
-  color: var(--kind-start);
-}
-
-.secondary-type-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 7px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.045);
-  color: #c6c3bb;
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-.secondary-type-badge.is-deleted {
-  border-color: var(--danger-border);
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-.secondary-type-badge.is-archived {
-  border-color: rgba(190, 164, 125, 0.36);
-  background: rgba(190, 164, 125, 0.12);
-  color: var(--accent-strong);
+@media (max-width: 768px) {
+  html:has(.embedded.host-toolbar) [role="dialog"]:is(.mobile-sheet, .preview-modal) {
+    top: var(--host-top);
+    height: calc(100dvh - var(--host-top));
+    max-height: calc(100dvh - var(--host-top));
+  }
 }
 
-.admin-project-types {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
+@keyframes cw-install-circle {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes cw-install-check {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes cw-install-glow {
+  0% {
+    transform: scale(0.55);
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+@keyframes cw-install-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root body *,
+  :root body *::before,
+  :root body *::after,
+  :root .sidebar {
+    scroll-behavior: auto;
+    transition-duration: 0.01ms;
+    animation-duration: 0.01ms;
+  }
 }

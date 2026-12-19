@@ -1,5 +1,7 @@
+import { clsx } from "clsx";
 import { ArrowUp, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { CATALOGUE_LOAD_MORE_BTN_CLASS } from "../projects/CardMetaParts";
 
 const TOUCH_THRESHOLD_PX = 56;
 const TOUCH_MAX_PULL_PX = 92;
@@ -147,46 +149,55 @@ export function CatalogueLoadMoreFooter({
 
   return (
     <div
-      className="catalogue-load-more"
+      className="flex flex-col items-center justify-center gap-2.5 pt-6 pb-2.5 transition-transform duration-150 ease-out max-sm:pb-16"
       style={pullPx > 0 ? { transform: `translateY(-${Math.round(pullPx * 0.28)}px)` } : undefined}
     >
       {loadMoreError ? (
-        <div className="catalogue-load-more-error" role="alert">
+        <div className="flex flex-col items-center gap-2.5 text-sm text-danger" role="alert">
           <span>{loadMoreError}</span>
-          <button type="button" className="catalogue-load-more-btn" onClick={onLoadMore}>
+          <button type="button" className={CATALOGUE_LOAD_MORE_BTN_CLASS} onClick={onLoadMore}>
             重试加载更多
           </button>
         </div>
       ) : nextCursor ? (
-        <div className="catalogue-load-more-shell">
+        <div className="flex w-[min(100%,340px)] flex-col items-center gap-2">
           {pullPx > 0 ? (
-            <p className={`catalogue-pull-hint${touchReady ? " is-ready" : ""}`} aria-live="polite">
-              <ArrowUp className={touchReady ? "is-flipped" : ""} aria-hidden="true" />
+            <p
+              className={clsx(
+                "m-0 inline-flex items-center gap-1.5 text-compact",
+                touchReady ? "font-medium text-accent-strong" : "text-muted",
+              )}
+              aria-live="polite"
+            >
+              <ArrowUp
+                className={clsx("size-3.5 transition-transform duration-150", touchReady && "rotate-180")}
+                aria-hidden="true"
+              />
               <span>{touchReady ? "松开加载更多" : "继续上拉加载更多"}</span>
             </p>
           ) : wheelProgress > 0 ? (
-            <p className="catalogue-pull-hint" aria-live="polite">
+            <p className="m-0 inline-flex items-center gap-1.5 text-compact text-muted" aria-live="polite">
               <span>继续向下滚动加载更多…</span>
             </p>
           ) : null}
           <button
             type="button"
-            className={`catalogue-load-more-btn${activeProgress > 0 ? " is-charging" : ""}`}
+            className={clsx(CATALOGUE_LOAD_MORE_BTN_CLASS, activeProgress > 0 && "border-accent/65")}
             disabled={loadingMore}
             aria-busy={loadingMore}
             onClick={onLoadMore}
           >
             {activeProgress > 0 ? (
               <span
-                className="catalogue-load-more-progress"
+                className="pointer-events-none absolute inset-0 origin-left bg-accent/24 transition-transform duration-75 ease-linear"
                 style={{ transform: `scaleX(${activeProgress.toFixed(3)})` }}
                 aria-hidden="true"
               />
             ) : null}
-            <span className="catalogue-load-more-label">
+            <span className="relative z-1 inline-flex items-center gap-2">
               {loadingMore ? (
                 <>
-                  <LoaderCircle className="catalogue-load-more-spinner" aria-hidden="true" />
+                  <LoaderCircle className="size-3.75 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                   正在加载更多…
                 </>
               ) : remaining > 0 ? (
@@ -197,11 +208,11 @@ export function CatalogueLoadMoreFooter({
             </span>
           </button>
           {!loadingMore && pullPx === 0 && wheelProgress === 0 ? (
-            <p className="catalogue-load-more-tip">点击加载，或在页面底部继续滚动 / 上拉加载更多</p>
+            <p className="m-0 text-center text-xs text-dim">点击加载，或在页面底部继续滚动 / 上拉加载更多</p>
           ) : null}
         </div>
       ) : (
-        <p className="catalogue-end-note">已显示全部 {loadedCount} 个项目</p>
+        <p className="m-0 text-sm text-muted">已显示全部 {loadedCount} 个项目</p>
       )}
     </div>
   );

@@ -69,10 +69,16 @@ function DeferredDialogFallback({
 
   return (
     <>
-      <DialogHeader className={mobileBack ? "policy-dialog-header" : undefined}>
+      <DialogHeader
+        className={mobileBack ? "flex flex-col gap-2 max-sheet:px-4 max-sheet:pt-3.5 max-sheet:pb-3" : undefined}
+      >
         {mobileBack ? (
-          <div className="detail-header-top">
-            <button type="button" className="mobile-sheet-back" onClick={mobileBack.onBack}>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <button
+              type="button"
+              className="mobile-sheet-back hidden min-h-10 flex-none items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2.5 py-1 text-sm text-ink max-sheet:inline-flex [&_svg]:size-4"
+              onClick={mobileBack.onBack}
+            >
               <ArrowLeft aria-hidden="true" />
               <span>返回</span>
             </button>
@@ -83,7 +89,7 @@ function DeferredDialogFallback({
         )}
         <DialogDescription>正在准备弹窗内容…</DialogDescription>
       </DialogHeader>
-      <div className="px-5 py-6 text-sm text-[var(--muted)]" role="status" aria-live="polite">
+      <div className="px-5 py-6 text-sm text-muted" role="status" aria-live="polite">
         正在加载{title}…
       </div>
     </>
@@ -133,10 +139,18 @@ class DeferredDialogErrorBoundary extends Component<
     if (this.state.failed) {
       return (
         <>
-          <DialogHeader className={this.props.mobileBack ? "policy-dialog-header" : undefined}>
+          <DialogHeader
+            className={
+              this.props.mobileBack ? "flex flex-col gap-2 max-sheet:px-4 max-sheet:pt-3.5 max-sheet:pb-3" : undefined
+            }
+          >
             {this.props.mobileBack ? (
-              <div className="detail-header-top">
-                <button type="button" className="mobile-sheet-back" onClick={this.props.mobileBack.onBack}>
+              <div className="flex min-w-0 items-center gap-2.5">
+                <button
+                  type="button"
+                  className="mobile-sheet-back hidden min-h-10 flex-none items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2.5 py-1 text-sm text-ink max-sheet:inline-flex [&_svg]:size-4"
+                  onClick={this.props.mobileBack.onBack}
+                >
                   <ArrowLeft aria-hidden="true" />
                   <span>返回</span>
                 </button>
@@ -147,10 +161,10 @@ class DeferredDialogErrorBoundary extends Component<
             )}
             <DialogDescription>请检查网络连接后刷新页面重试。</DialogDescription>
           </DialogHeader>
-          <div className="px-5 py-4 text-sm text-[var(--muted)]" role="alert">
+          <div className="px-5 py-4 text-sm text-muted" role="alert">
             弹窗模块加载失败，请刷新页面后重试。
           </div>
-          <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] px-5 py-3">
+          <div className="flex items-center justify-end gap-2 border-t border-border px-5 py-3">
             <Button type="button" variant="secondary" onClick={this.props.onClose}>
               关闭
             </Button>
@@ -311,9 +325,8 @@ export function WorkshopGlobalDialogs({
             if (link.isConnected) link.focus({ preventScroll: true });
             else focusHelpButton();
           }}
-          className={
-            policyRequiresQuiz ? "policy-dialog mobile-sheet policy-dialog-wide" : "policy-dialog mobile-sheet"
-          }
+          mobileSheet
+          className="grid-rows-[auto_minmax(0,1fr)_auto]"
           maxWidth={policyRequiresQuiz ? "max-w-[980px]" : "max-w-[660px]"}
         >
           {policyDialogOpen ? (
@@ -356,7 +369,8 @@ export function WorkshopGlobalDialogs({
         <Dialog open onOpenChange={setMigrationGuideOpen}>
           <DialogContent
             ref={migrationContentRef}
-            className="faq-dialog migration-guide-dialog mobile-sheet"
+            mobileSheet
+            className="grid-rows-[auto_auto_minmax(0,1fr)_auto]"
             maxWidth="max-w-[600px]"
             onCloseAutoFocus={(event) => {
               event.preventDefault();
@@ -384,7 +398,8 @@ export function WorkshopGlobalDialogs({
           <Dialog open onOpenChange={setFaqOpen}>
             <DialogContent
               ref={faqContentRef}
-              className="faq-dialog mobile-sheet"
+              mobileSheet
+              className="grid-rows-[auto_minmax(0,1fr)_auto]"
               maxWidth="max-w-[600px]"
               onCloseAutoFocus={(event) => {
                 event.preventDefault();
@@ -419,7 +434,8 @@ export function WorkshopGlobalDialogs({
         >
           <DialogContent
             ref={installContentRef}
-            className="install-dialog mobile-sheet"
+            mobileSheet
+            className="flex max-h-[min(88dvh,820px)] w-[min(960px,calc(100vw_-_24px))] max-w-[960px] flex-col overflow-hidden p-0"
             onEscapeKeyDown={(event) => {
               if (installDialogControlRef.current.busy) event.preventDefault();
             }}

@@ -1,5 +1,6 @@
 import { type ComponentProps, useState } from "react";
 import { formatUserError } from "../../../api";
+import { Alert } from "../../../components/ui/alert";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 
 import { useActionConflict } from "./useActionConflict";
@@ -47,9 +48,9 @@ export function WithdrawalDialog({
       }}
     >
       {message ? (
-        <div key={message} className="withdrawal-error" role="alert" tabIndex={-1} ref={focusFailure}>
+        <Alert key={message} tone="danger" role="alert" tabIndex={-1} ref={focusFailure}>
           {message}
-        </div>
+        </Alert>
       ) : null}
     </ConfirmDialog>
   );

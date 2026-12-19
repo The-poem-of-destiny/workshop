@@ -4,18 +4,14 @@ import { clsx } from "clsx";
 import { type ButtonHTMLAttributes, forwardRef } from "react";
 
 const buttonVariants = cva(
-  "font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)] disabled:pointer-events-none disabled:opacity-50",
+  "font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg disabled:pointer-events-none disabled:opacity-50",
   {
     variants: {
       variant: {
-        default:
-          "border-[var(--accent-strong)] bg-[var(--accent)] text-[var(--accent-ink)] hover:bg-[var(--accent-strong)]",
-        secondary:
-          "border-[var(--border)] bg-[var(--surface-interactive)] text-[var(--text)] hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)]",
-        ghost:
-          "border-transparent bg-transparent text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]",
-        destructive:
-          "border-[var(--danger-border)] bg-[var(--danger-soft)] text-[var(--danger)] hover:bg-[var(--danger-soft-hover)]",
+        default: "border-accent-strong bg-accent text-accent-ink hover:bg-accent-strong",
+        secondary: "border-border bg-surface-interactive text-ink hover:border-accent-border hover:bg-accent-soft",
+        ghost: "border-transparent bg-transparent text-muted hover:bg-surface-hover hover:text-ink",
+        destructive: "border-danger-border bg-danger-soft text-danger hover:bg-danger-soft-hover",
       },
       size: {
         default: "h-9 px-3",

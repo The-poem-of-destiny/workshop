@@ -1,0 +1,439 @@
+import type { InstallDiff, InstallIntent, InstallLocation, InstallPreview } from "@workshop/contracts";
+import { clsx } from "clsx";
+import { Badge } from "../../components/ui/badge";
+import { Input } from "../../components/ui/input";
+import { normalizeVersionLabel } from "./version-match";
+
+export type InstallDialogWorldbooks = {
+  primary?: string | null;
+  additional?: string[];
+  available?: string[];
+  chat?: string | null;
+};
+
+export const BATCH_DIALOG_CLASS =
+  "flex max-h-[min(88dvh,820px)] w-[min(720px,calc(100vw_-_24px))] max-w-[720px] flex-col overflow-hidden p-0";
+
+export const INSTALL_HEADER_CLASS = "flex-none border-b border-border px-5 pt-4 pb-3";
+
+export const INSTALL_BODY_CLASS = "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pt-4 pb-7";
+
+export const INSTALL_ACTIONS_CLASS =
+  "mt-0 flex flex-none flex-wrap justify-end gap-2 border-t border-border bg-surface px-5 pt-3 pb-[calc(12px_+_env(safe-area-inset-bottom,0px))] max-sm:flex-col-reverse max-sm:[&>button]:min-h-10.5 max-sm:[&>button]:w-full";
+
+export const INSTALL_TARGETS_CLASS =
+  "m-0 flex min-w-0 flex-col gap-3 rounded-lg border border-border p-3 max-sm:max-h-[45vh] max-sm:overflow-y-auto";
+
+export const INSTALL_LEGEND_CLASS = "float-left mb-0.5 w-full p-0 text-sm font-semibold text-ink";
+
+export const INSTALL_SELECT_CLASS = "w-full rounded-md border border-border bg-surface p-2 text-ink";
+
+export const INSTALL_OPTION_CLASS =
+  "flex items-start gap-2 text-compact text-ink [&_input]:mt-0.75 [&_input]:shrink-0 [&_input]:accent-[var(--accent)]";
+
+export const INSTALL_BOUND_NOTE_CLASS =
+  "-mt-1 mb-0 rounded-md border border-[#6ab57e]/34 bg-[#6ab57e]/8 px-2.5 py-1.5 text-xs text-[#a8d8b5]";
+
+export const INSTALL_WARNING_CLASS =
+  "m-0 rounded-lg border border-warning p-3 text-compact text-warning [overflow-wrap:anywhere]";
+
+export const INSTALLED_META_CLASS =
+  "m-0 flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-dim [overflow-wrap:anywhere] max-sm:gap-x-2.5 max-sm:gap-y-0.5 [&_code]:whitespace-normal [&_code]:[overflow-wrap:anywhere]";
+
+export const BATCH_LIST_CLASS = "m-0 flex max-h-75 list-none flex-col gap-1.5 overflow-y-auto p-0";
+
+export const BATCH_ITEM_ROW_CLASS =
+  "flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-lg border border-border bg-surface px-2.5 py-2 text-compact";
+
+export const BATCH_PROGRESS_BLOCK_CLASS = "flex flex-col gap-2 rounded-lg border border-border bg-surface p-3";
+
+const kindLabels: Record<InstallDiff["kind"], string> = {
+  worldbook: "世界书",
+  regex: "正则",
+  start: "开局设定",
+};
+
+export function formatLocationLabel(location: InstallLocation | null | undefined): string {
+  if (!location) return "以预览结果为准";
+  const parts: string[] = [];
+  if (location.worldbook) parts.push(`世界书「${location.worldbook}」`);
+  if (location.character) parts.push(`角色卡「${location.character}」`);
+  return parts.length > 0 ? parts.join(" · ") : "未指定位置";
+}
+
+export function formatTargetVersionLabel(project: InstallIntent["project"]): string {
+  if (!project) return "当前版本";
+  return project.versionLabel ? `v${project.versionLabel.replace(/^v/i, "")}` : "当前最新发布版";
+}
+
+export function formatInstalledVersionStatus(
+  installedVersion: string | undefined,
+  project: InstallIntent["project"],
+): string {
+  if (!installedVersion) return "请以预览为准";
+  if (project && installedVersion === project.version) return formatTargetVersionLabel(project);
+  const installedLabel = normalizeVersionLabel(installedVersion);
+  const currentLabel = normalizeVersionLabel(project?.versionLabel);
+  if (installedLabel && currentLabel && installedLabel === currentLabel) return formatTargetVersionLabel(project);
+  return project ? "待更新的旧版本" : "本地已装版本";
+}
+
+export function buildWorldbookGroups(worldbooks: InstallDialogWorldbooks | null | undefined) {
+  const primary = worldbooks?.primary ?? null;
+  const additional = new Set(worldbooks?.additional ?? []);
+  const chat = worldbooks?.chat ?? null;
+  const available = [...new Set(worldbooks?.available ?? [])];
+  const bound: Array<{ name: string; label: string }> = [];
+  const unbound: Array<{ name: string; label: string }> = [];
+
+  for (const name of available) {
+    const tags: string[] = [];
+    if (name === primary) tags.push("主世界书");
+    if (additional.has(name)) tags.push("附加世界书");
+    if (chat && name === chat) tags.push("聊天世界书");
+    if (tags.length > 0) {
+      bound.push({ name, label: `${name}（${tags.join(" / ")}）` });
+    } else {
+      unbound.push({ name, label: `${name}（未绑定）` });
+    }
+  }
+  return { primary, additional, bound, unbound, available };
+}
+
+function formatDiffContent(raw: string | null, fallback: string): string {
+  if (raw === null) return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    try {
+      return JSON.stringify(JSON.parse(trimmed), null, 2);
+    } catch {
+      return raw;
+    }
+  }
+  return raw;
+}
+
+function diffEntryTitle(change: InstallDiff, fallbackIndex: number): string {
+  for (const raw of [change.after, change.before]) {
+    if (!raw) continue;
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith("{")) continue;
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      for (const field of ["comment", "name", "scriptName", "title"]) {
+        const value = parsed[field];
+        if (typeof value === "string" && value.trim()) return value.trim();
+      }
+    } catch {
+      // ignore non-JSON diff snippets
+    }
+  }
+  const indexMatch = /^index:(\d+)$/.exec(change.key);
+  if (indexMatch) return `第 ${Number(indexMatch[1]) + 1} 条`;
+  if (/^(?:object|id):/i.test(change.key)) return `第 ${fallbackIndex + 1} 条`;
+  return change.key;
+}
+
+function isInternalRegistryDiff(change: InstallDiff): boolean {
+  if (/创意工坊项目注册表|注册表|workshop_index/i.test(change.key)) return true;
+  const title = diffEntryTitle(change, 0);
+  return /创意工坊项目注册表|workshop_index/i.test(title);
+}
+
+export function InstallSuccessView({ label, subtitle }: { label: string; subtitle: string }) {
+  return (
+    <div
+      className="flex flex-col items-center justify-center gap-2.5 px-4 pt-9 pb-7 text-center [animation:cw-install-fade-up_0.28s_ease-out_both] motion-reduce:animate-none"
+      role="status"
+      aria-live="polite"
+    >
+      <div className="relative mb-1 grid size-18 place-items-center" aria-hidden="true">
+        <span className="absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(106,181,126,0.36)_0%,rgba(106,181,126,0)_70%)] [animation:cw-install-glow_0.75s_ease-out_both] motion-reduce:animate-none motion-reduce:opacity-45" />
+        <svg className="relative size-16" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <circle
+            className="origin-center -rotate-90 stroke-[#79cc8e] [stroke-dasharray:176] [stroke-dashoffset:176] [animation:cw-install-circle_0.42s_cubic-bezier(0.22,1,0.36,1)_forwards] motion-reduce:animate-none motion-reduce:[stroke-dashoffset:0]"
+            cx="32"
+            cy="32"
+            r="28"
+            strokeWidth="3"
+          />
+          <path
+            className="stroke-[#a8e6b8] [stroke-dasharray:42] [stroke-dashoffset:42] [animation:cw-install-check_0.3s_cubic-bezier(0.22,1,0.36,1)_0.26s_forwards] motion-reduce:animate-none motion-reduce:[stroke-dashoffset:0]"
+            d="M20 33.5 L28.5 42 L45 24"
+            strokeWidth="3.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </div>
+      <h3 className="m-0 text-md font-semibold text-ink">{label}已完成</h3>
+      <p className="m-0 text-compact text-muted">{subtitle}</p>
+    </div>
+  );
+}
+
+export function InstallTargetStep({
+  busy,
+  installBlock,
+  create,
+  onCreateChange,
+  target,
+  onTargetChange,
+  bookGroups,
+  activeCharacter,
+  isTargetAlreadyBound,
+  effectiveBind,
+  onBindChange,
+  intent,
+}: {
+  busy: boolean;
+  installBlock: string | null;
+  create: boolean;
+  onCreateChange: (value: boolean) => void;
+  target: string;
+  onTargetChange: (value: string) => void;
+  bookGroups: ReturnType<typeof buildWorldbookGroups>;
+  activeCharacter: string | null;
+  isTargetAlreadyBound: boolean;
+  effectiveBind: boolean;
+  onBindChange: (value: boolean) => void;
+  intent: InstallIntent;
+}) {
+  const trimmedTarget = target.trim();
+  return (
+    <fieldset className={INSTALL_TARGETS_CLASS} disabled={busy || Boolean(installBlock)}>
+      <legend className={INSTALL_LEGEND_CLASS}>目标世界书</legend>
+      <label className={INSTALL_OPTION_CLASS}>
+        <input type="checkbox" checked={create} onChange={(event) => onCreateChange(event.target.checked)} />
+        新建世界书（名称不能与现有世界书重复）
+      </label>
+      {create ? (
+        <Input
+          aria-label="新世界书名称"
+          value={target}
+          onChange={(event) => onTargetChange(event.target.value)}
+          placeholder="输入新世界书名称"
+        />
+      ) : (
+        <select
+          className={INSTALL_SELECT_CLASS}
+          aria-label="目标世界书"
+          value={target}
+          onChange={(event) => onTargetChange(event.target.value)}
+        >
+          <option value="">请选择世界书</option>
+          {bookGroups.bound.length > 0 ? (
+            <optgroup label="当前角色卡 / 聊天世界书">
+              {bookGroups.bound.map((option) => (
+                <option key={option.name} value={option.name}>
+                  {option.label}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
+          {bookGroups.unbound.length > 0 ? (
+            <optgroup label="未绑定世界书">
+              {bookGroups.unbound.map((option) => (
+                <option key={option.name} value={option.name}>
+                  {option.label}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
+          {trimmedTarget && !bookGroups.available.includes(trimmedTarget) ? (
+            <option value={trimmedTarget}>{trimmedTarget}</option>
+          ) : null}
+        </select>
+      )}
+      <label
+        className={clsx(INSTALL_OPTION_CLASS, (!activeCharacter || isTargetAlreadyBound) && "text-dim opacity-78")}
+      >
+        <input
+          type="checkbox"
+          checked={effectiveBind}
+          disabled={!activeCharacter || isTargetAlreadyBound}
+          onChange={(event) => onBindChange(event.target.checked)}
+        />
+        <span>
+          将目标世界书绑定到当前角色卡
+          {activeCharacter ? `「${activeCharacter}」` : "（未选择角色卡，不可绑定）"}
+        </span>
+      </label>
+      {isTargetAlreadyBound ? (
+        <p className={INSTALL_BOUND_NOTE_CLASS}>该世界书已绑定到当前角色卡「{activeCharacter}」，无需重复绑定。</p>
+      ) : null}
+      <p className="m-0 text-sm leading-[1.55] text-muted">
+        {intent.action === "migrate"
+          ? "迁移将从原世界书移除本项目条目并写入新世界书；角色卡正则与开局设定保留在当前角色卡，不会跨角色卡迁移。"
+          : "世界书条目将写入所选世界书；如果项目包含正则或开局设定，会自动装入当前角色卡。"}
+      </p>
+    </fieldset>
+  );
+}
+
+function DiffList({ changes, empty }: { changes: InstallDiff[]; empty: string }) {
+  if (!changes.length) return <p className="m-0 text-sm leading-[1.55] text-muted">{empty}</p>;
+  const occurrences = new Map<string, number>();
+  const keyedChanges = changes
+    .map((change, index) => {
+      const identity = JSON.stringify([change.kind, change.key, change.before, change.after]);
+      const occurrence = occurrences.get(identity) ?? 0;
+      occurrences.set(identity, occurrence + 1);
+      const isOverwrite = change.before !== null;
+      return { change, index, isOverwrite, key: `${identity}:${occurrence}` };
+    })
+    .sort((a, b) => Number(b.isOverwrite) - Number(a.isOverwrite));
+
+  return (
+    <ul className="m-0 flex list-none flex-col gap-3 p-0">
+      {keyedChanges.map(({ change, index, isOverwrite, key }) => {
+        const op = change.before === null ? "add" : change.after === null ? "remove" : "overwrite";
+        const opLabel = op === "add" ? "新增" : op === "remove" ? "移除" : "覆盖";
+        return (
+          <li
+            key={key}
+            className={clsx(
+              "min-w-0 rounded-lg border p-2.5",
+              isOverwrite ? "border-warning/48 bg-warning/6" : "border-border",
+            )}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={change.kind} size="xs">
+                {kindLabels[change.kind]}
+              </Badge>
+              <span className="min-w-0 flex-1 font-medium text-ink [overflow-wrap:anywhere]">
+                {diffEntryTitle(change, index)}
+              </span>
+              <Badge tone={op === "add" ? "success" : op === "remove" ? "danger" : "warning"} size="xs">
+                {opLabel}
+              </Badge>
+            </div>
+            <details className="group/diff mt-2">
+              <summary className="cursor-pointer select-none text-xs text-muted hover:text-ink">
+                查看改动前后内容
+              </summary>
+              <div className="mt-2 grid grid-cols-2 gap-2.5 max-sm:grid-cols-1">
+                <div className="min-w-0">
+                  <strong className="text-xs text-muted">修改前</strong>
+                  <pre className="mb-0 mt-1.5 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface p-2.5 text-compact leading-normal [overflow-wrap:anywhere]">
+                    {formatDiffContent(change.before, "（无）")}
+                  </pre>
+                </div>
+                <div className="min-w-0">
+                  <strong className="text-xs text-muted">修改后</strong>
+                  <pre className="mb-0 mt-1.5 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface p-2.5 text-compact leading-normal [overflow-wrap:anywhere]">
+                    {formatDiffContent(change.after, "（移除）")}
+                  </pre>
+                </div>
+              </div>
+            </details>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function InstallPreviewStep({
+  label,
+  stale,
+  preview,
+  intent,
+  worldbookTarget,
+  create,
+  isTargetAlreadyBound,
+  effectiveBind,
+}: {
+  label: string;
+  stale: boolean;
+  preview: InstallPreview;
+  intent: InstallIntent;
+  worldbookTarget: boolean;
+  create: boolean;
+  isTargetAlreadyBound: boolean;
+  effectiveBind: boolean;
+}) {
+  const visibleChanges = preview.changes.filter((change) => !isInternalRegistryDiff(change));
+  const visiblePlayerChanges =
+    preview.instance?.state === "localChanged"
+      ? preview.playerChanges.filter((change) => !isInternalRegistryDiff(change))
+      : [];
+  const overwriteCount = visibleChanges.filter((change) => change.before !== null).length;
+  const addCount = visibleChanges.filter((change) => change.before === null).length;
+  const isUninstall = intent.action === "uninstall";
+  const bannerText = isUninstall
+    ? visibleChanges.length > 0
+      ? `本次将移除 ${visibleChanges.length} 项内容${visiblePlayerChanges.length > 0 ? `，其中 ${visiblePlayerChanges.length} 项有你的本地修改，卸载后将一并删除` : ""}`
+      : "没有需要移除的条目"
+    : overwriteCount > 0
+      ? `本次将覆盖或移除 ${overwriteCount} 项已有内容${visiblePlayerChanges.length > 0 ? `（含 ${visiblePlayerChanges.length} 项本地修改）` : ""}，请留意下方高亮项`
+      : addCount > 0
+        ? `无覆盖冲突，仅新增 ${addCount} 项内容`
+        : "无条目变更，仅核对绑定设置";
+  const bindText = isTargetAlreadyBound
+    ? "已绑定到当前角色卡"
+    : effectiveBind
+      ? "绑定到当前角色卡"
+      : "不新增角色卡绑定";
+
+  return (
+    <section className="min-w-0 text-compact [overflow-wrap:anywhere]" aria-label="变更预览">
+      <h3 className="m-0 text-base font-semibold text-ink">
+        {label}预览{stale ? "（已失效，请重新预览）" : ""}
+      </h3>
+      <div
+        className={clsx(
+          "mt-2.5 mb-3 rounded-lg border px-3 py-2.5 text-compact font-medium leading-normal",
+          overwriteCount > 0
+            ? "border-warning/48 bg-warning/12 text-warning"
+            : "border-[#6ab57e]/36 bg-[#6ab57e]/10 text-[#a8d8b5]",
+        )}
+        role="status"
+      >
+        {bannerText}
+      </div>
+      {isUninstall ? (
+        <p className={INSTALLED_META_CLASS}>
+          移除位置：{formatLocationLabel(preview.instance?.location ?? preview.target)}
+        </p>
+      ) : intent.action === "migrate" ? (
+        <p className={INSTALLED_META_CLASS}>
+          原位置：{formatLocationLabel(preview.instance?.location)} → 新位置：{formatLocationLabel(preview.target)}
+        </p>
+      ) : intent.action === "update" ? (
+        <p className={INSTALLED_META_CLASS}>
+          更新位置：{formatLocationLabel(preview.target)}
+          {preview.instance
+            ? ` · 当前版本：${formatInstalledVersionStatus(preview.instance.version, intent.project)}`
+            : ""}
+          {intent.project ? ` → ${formatTargetVersionLabel(intent.project)}` : ""}
+        </p>
+      ) : (
+        <p className={INSTALLED_META_CLASS}>
+          安装位置：{formatLocationLabel(preview.target)}
+          {intent.project ? ` · 版本：${formatTargetVersionLabel(intent.project)}` : ""}
+        </p>
+      )}
+      {worldbookTarget ? (
+        <p className={INSTALLED_META_CLASS}>
+          {create ? "新建目标世界书" : "写入现有世界书"} · {bindText}
+        </p>
+      ) : null}
+      {visiblePlayerChanges.length > 0 ? (
+        <>
+          <h4 className="mt-5 mb-2 text-sm font-semibold text-ink">
+            你本地修改过的内容（{visiblePlayerChanges.length} 项）
+          </h4>
+          <DiffList changes={visiblePlayerChanges} empty="未发现本地修改。" />
+        </>
+      ) : null}
+      <h4 className="mt-5 mb-2 text-sm font-semibold text-ink">
+        {intent.action === "uninstall"
+          ? `将移除的条目（${visibleChanges.length} 项）`
+          : `将写入的条目（${visibleChanges.length} 项）`}
+      </h4>
+      <DiffList changes={visibleChanges} empty="条目无变化，仅核对绑定设置。" />
+    </section>
+  );
+}

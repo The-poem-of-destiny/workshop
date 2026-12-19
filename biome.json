@@ -50,10 +50,6 @@
   },
   "overrides": [
     {
-      "includes": ["apps/worker/web/src/features/projects/ProjectCardCompact.css"],
-      "css": { "parser": { "tailwindDirectives": true } }
-    },
-    {
       "includes": [
         "apps/**/src/**/*.{ts,js,mjs}",
         "packages/**/src/**/*.{ts,js,mjs}",
@@ -142,6 +138,12 @@
       }
     }
   ],
+  "css": {
+    "parser": {
+      "tailwindDirectives": true,
+      "cssModules": true
+    }
+  },
   "javascript": {
     "formatter": {
       "quoteStyle": "double",

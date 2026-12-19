@@ -1,4 +1,6 @@
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
+import { FieldLabel } from "../../components/ui/field";
+import { Input } from "../../components/ui/input";
 import type { useAdminMembers } from "./useAdminMembers";
 
 import type { useAdminRecommendations } from "./useAdminRecommendations";
@@ -80,18 +82,17 @@ export function AdminConfirmations({
         onCancel={() => setPendingBan(null)}
       >
         {pendingBan?.banned ? (
-          <label className="confirm-expected-box">
-            <span className="confirm-expected-label">封禁原因（可选，最多 240 字）</span>
-            <input
+          <FieldLabel className="gap-1.5 font-normal">
+            <span className="text-compact text-muted">封禁原因（可选，最多 240 字）</span>
+            <Input
               type="text"
-              className="confirm-expected-input"
               maxLength={240}
               value={banReason}
               disabled={banBusy}
               placeholder="例如：违反社区规范"
               onChange={(event) => setBanReason(event.target.value)}
             />
-          </label>
+          </FieldLabel>
         ) : null}
       </ConfirmDialog>
 

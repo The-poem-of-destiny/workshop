@@ -235,46 +235,30 @@ export function resolveEditorStatus(input: {
   draftDirtyCount: number;
   livePending: boolean;
 }): { tone: string; text: string } {
-  if (input.recovering) return { tone: "bg-[var(--warning)]", text: "等待核对结果" };
-  if (input.anyBusy) return { tone: "bg-[var(--warning)]", text: "正在处理…" };
+  if (input.recovering) return { tone: "bg-warning", text: "等待核对结果" };
+  if (input.anyBusy) return { tone: "bg-warning", text: "正在处理…" };
   if (input.readOnly) {
-    if (input.lock.archived) return { tone: "bg-[var(--dim)]", text: "项目已归档" };
-    if (!input.lock.canAuthor) return { tone: "bg-[var(--dim)]", text: "无创作权限（只读）" };
-    if (input.lock.hiddenPublished) return { tone: "bg-[var(--warning)]", text: "仅自己可见（已锁定）" };
+    if (input.lock.archived) return { tone: "bg-dim", text: "项目已归档" };
+    if (!input.lock.canAuthor) return { tone: "bg-dim", text: "无创作权限（只读）" };
+    if (input.lock.hiddenPublished) return { tone: "bg-warning", text: "仅自己可见（已锁定）" };
     if (input.lock.underReview && input.lock.workingVersionFrozen) {
-      return { tone: "bg-[var(--warning)]", text: "审核中（版本已冻结）" };
+      return { tone: "bg-warning", text: "审核中（版本已冻结）" };
     }
     if (input.lock.publishedWorking) return { tone: "bg-[#79c985]", text: "已公开（版本已冻结）" };
-    return { tone: "bg-[var(--dim)]", text: "当前版本已冻结" };
+    return { tone: "bg-dim", text: "当前版本已冻结" };
   }
-  if (input.metadataError) return { tone: "bg-[var(--danger)]", text: input.metadataError };
-  if (input.metadataInvalid) return { tone: "bg-[var(--danger)]", text: "有待修正项" };
+  if (input.metadataError) return { tone: "bg-danger", text: input.metadataError };
+  if (input.metadataInvalid) return { tone: "bg-danger", text: "有待修正项" };
   if (input.draftDirtyCount > 0) {
-    return { tone: "bg-[var(--warning)]", text: `草稿未保存（${input.draftDirtyCount} 处）` };
+    return { tone: "bg-warning", text: `草稿未保存（${input.draftDirtyCount} 处）` };
   }
   if (input.livePending) {
     return {
-      tone: "bg-[var(--warning)]",
+      tone: "bg-warning",
       text: input.lock.lazyForkEligible ? "可直接修改 · 另有待保存项" : "草稿已保存 · 另有待保存项",
     };
   }
   return { tone: "bg-[#79c985]", text: input.lock.lazyForkEligible ? "可直接修改" : "草稿已保存" };
-}
-
-export function useUnsavedProtection(active: boolean, onDirtyChange?: (dirty: boolean) => void): void {
-  useEffect(() => {
-    onDirtyChange?.(active);
-    const protect = (event: BeforeUnloadEvent): void => {
-      if (!active) return;
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", protect);
-    return () => {
-      onDirtyChange?.(false);
-      window.removeEventListener("beforeunload", protect);
-    };
-  }, [active, onDirtyChange]);
 }
 
 export function resolvePublicStatusLabel(project: AuthorProject["project"]): string {

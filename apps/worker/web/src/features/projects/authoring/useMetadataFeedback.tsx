@@ -2,6 +2,7 @@ import type { AuthorTokenEstimateContract } from "@workshop/contracts";
 import { WORKSHOP_LIMITS } from "@workshop/domain";
 import { useEffect, useId, useRef, useState } from "react";
 import { ApiError, formatApiErrorMessage } from "../../../api";
+import { FieldError } from "../../../components/ui/field";
 import {
   countCodePoints,
   MAX_CHANGELOG_LENGTH,
@@ -194,13 +195,13 @@ export function useMetadataFeedback(
   }, [id, identity, rejection]);
 
   function control(field: Field) {
-    return errors[field] ? { className: "is-invalid", "aria-invalid": true, "aria-describedby": `${id}-${field}` } : {};
+    return errors[field] ? { "aria-invalid": true as const, "aria-describedby": `${id}-${field}` } : {};
   }
   function message(field: Field) {
     return errors[field] ? (
-      <span tabIndex={-1} data-metadata-error="" className="field-error" id={`${id}-${field}`} role="alert">
+      <FieldError tabIndex={-1} data-metadata-error="" id={`${id}-${field}`} role="alert">
         {errors[field]}
-      </span>
+      </FieldError>
     ) : null;
   }
 

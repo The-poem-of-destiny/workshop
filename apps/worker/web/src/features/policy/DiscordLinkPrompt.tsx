@@ -17,7 +17,7 @@ export function DiscordLinkPrompt({
 }) {
   return (
     <Dialog open={target !== null} onOpenChange={(next) => (next ? undefined : onClose())}>
-      <DialogContent className="discord-prompt-dialog" maxWidth="max-w-[440px]">
+      <DialogContent maxWidth="max-w-[440px]">
         <DialogHeader>
           <DialogTitle>前往作品讨论帖</DialogTitle>
           <DialogDescription>
@@ -25,20 +25,28 @@ export function DiscordLinkPrompt({
           </DialogDescription>
         </DialogHeader>
         {target ? (
-          <div className="discord-prompt-body">
+          <div className="grid gap-3.5 px-5 pt-4 pb-5">
             <a
-              className="discord-prompt-primary"
+              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#4752c4] px-4 py-2 text-sm font-semibold text-white no-underline hover:bg-[#5865f2]"
               href={target.threadUrl}
               target="_blank"
               rel="noopener noreferrer"
               onClick={onClose}
             >
-              <ExternalLink aria-hidden="true" />
+              <ExternalLink className="size-4" aria-hidden="true" />
               <span>打开 Discord 讨论帖</span>
             </a>
-            <div className="discord-prompt-subtle">
-              <p>若打开后显示「无权查看频道」或空白，说明你的账号尚未加入社区服务器或未完成频道身份验证：</p>
-              <a href={communityInviteUrl} target="_blank" rel="noopener noreferrer" onClick={onClose}>
+            <div className="rounded-lg border border-border bg-white/[0.025] px-3 py-2.5 text-xs leading-relaxed text-dim">
+              <p className="mb-1.5 mt-0">
+                若打开后显示「无权查看频道」或空白，说明你的账号尚未加入社区服务器或未完成频道身份验证：
+              </p>
+              <a
+                className="font-semibold text-accent-strong underline underline-offset-3"
+                href={communityInviteUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={onClose}
+              >
                 先加入社区服务器 →
               </a>
             </div>

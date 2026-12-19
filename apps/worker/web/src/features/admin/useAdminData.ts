@@ -1,13 +1,7 @@
 import { parseDiscordInviteUrl } from "@workshop/domain";
-import { useRef, useState } from "react";
-import {
-  type AdminProject,
-  api,
-  formatUserError,
-  getSessionGeneration,
-  type JsonValue,
-  type SiteSettings,
-} from "../../api";
+import { useState } from "react";
+import { type AdminProject, api, formatUserError, type JsonValue, type SiteSettings } from "../../api";
+import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { parseSiteContent } from "../../lib/siteContent";
 import type { useAdminMembers } from "./useAdminMembers";
 import type { useAdminRecommendations } from "./useAdminRecommendations";
@@ -110,14 +104,13 @@ export function useAdminData({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [projectBusy, setProjectBusy] = useState(false);
   const [projectError, setProjectError] = useState<string | null>(null);
-  const refreshGeneration = useRef(0);
-  const projectSearchGeneration = useRef(0);
+  const refreshGuard = useSessionRequestGuard();
+  const searchGuard = useSessionRequestGuard();
   const siteState = useAdminSiteState({ onError, onNotice });
 
   async function refresh(): Promise<void> {
-    const generation = ++refreshGeneration.current;
-    const searchGen = ++projectSearchGeneration.current;
-    const sessionGeneration = getSessionGeneration();
+    const req = refreshGuard.begin();
+    const searchReq = searchGuard.begin();
     resetMemberLoads();
     setProjectBusy(false);
     setBusy(true);
@@ -129,8 +122,8 @@ export function useAdminData({
         api.site(),
         api.recommendations(),
       ]);
-      if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) return;
-      if (searchGen === projectSearchGeneration.current) {
+      if (!req.isCurrent()) return;
+      if (searchReq.isCurrent()) {
         setProjects(projectList.items);
         setProjectError(null);
       }
@@ -141,33 +134,28 @@ export function useAdminData({
       siteState.hydrateSite(siteValue);
       setRecommendations(recommendationList.items);
     } catch (value) {
-      if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) return;
+      if (!req.isCurrent()) return;
       const msg = formatUserError(value);
       setLoadError(`管理数据加载失败：${msg}`);
       onError(msg);
     } finally {
-      if (generation === refreshGeneration.current && sessionGeneration === getSessionGeneration()) {
-        setBusy(false);
-      }
+      if (req.isCurrent()) setBusy(false);
     }
   }
 
   async function searchProjects(nextIncludeDeleted = includeDeleted): Promise<void> {
-    const generation = ++projectSearchGeneration.current;
-    const sessionGeneration = getSessionGeneration();
+    const req = searchGuard.begin();
     setProjectBusy(true);
     setProjectError(null);
     try {
       const result = await api.adminProjects(projectSearch.trim() || undefined, undefined, nextIncludeDeleted);
-      if (generation !== projectSearchGeneration.current || sessionGeneration !== getSessionGeneration()) return;
+      if (!req.isCurrent()) return;
       setProjects(result.items);
     } catch (value) {
-      if (generation !== projectSearchGeneration.current || sessionGeneration !== getSessionGeneration()) return;
+      if (!req.isCurrent()) return;
       setProjectError(`项目搜索失败：${formatUserError(value)}`);
     } finally {
-      if (generation === projectSearchGeneration.current && sessionGeneration === getSessionGeneration()) {
-        setProjectBusy(false);
-      }
+      if (req.isCurrent()) setProjectBusy(false);
     }
   }
 

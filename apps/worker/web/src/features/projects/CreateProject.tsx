@@ -1,36 +1,30 @@
 import { clsx } from "clsx";
-import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, formatUserError, getSessionGeneration } from "../../api";
-import { Input } from "../../components/ui/input";
-import { MarkdownEditor } from "../../components/ui/markdown-editor";
-import { useCreateIntent } from "./authoring/useCreateIntent";
-import "../../styles/workspaces.css";
+import { useBeforeUnload } from "../../hooks/useBeforeUnload";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
+import {
+  CREATE_TABS,
+  CreateAdvancedPanel,
+  type CreateJumpTarget,
+  CreateProfilePanel,
+  type CreateTabId,
+  CreateVersionAndCoverPanel,
+  fieldToCreateTab,
+  resolveCreateStatus,
+} from "./authoring/CreateProjectPanels";
 import {
   AuthoringDesktopTabButton,
   AuthoringHeaderFrame,
   AuthoringMobileTabButton,
-  EDITOR_CARD_CLASS,
-  EDITOR_INPUT_CLASS,
   EDITOR_PRIMARY_BTN_CLASS,
   EDITOR_SIDEBAR_STICKY_CLASS,
-  EditorSectionHeader,
   handleTabListKeyDown,
   useSyncStickyTopBarHeight,
 } from "./authoring/EditorWorkspaceChrome";
-import { useUnsavedProtection } from "./authoring/editorState";
-import { ImagePicker } from "./authoring/ImagePicker";
-import {
-  ClassificationGuideDetails,
-  IncludedTypesField,
-  PrimaryClassificationField,
-} from "./authoring/ProjectClassification";
-import { focusRequirementField, RequirementsEditor } from "./authoring/RequirementsEditor";
-import { TagPicker } from "./authoring/TagPicker";
-import { TokenEstimateEditor } from "./authoring/TokenEstimateEditor";
-import { type MetadataFeedback, type MetadataField, useMetadataFeedback } from "./authoring/useMetadataFeedback";
+import { useCreateIntent } from "./authoring/useCreateIntent";
+import { useMetadataFeedback } from "./authoring/useMetadataFeedback";
 import { usePendingImage } from "./authoring/usePendingImage";
-import { VariableUsageEditor } from "./authoring/VariableUsageEditor";
 import {
   countCodePoints,
   EMPTY_AUTHOR_TOKEN_ESTIMATE_FORM,
@@ -44,14 +38,6 @@ import {
   requirementStatus,
   type TokenEstimateIssue,
 } from "./projectMetadata";
-
-type CreateTabId = "profile" | "version" | "advanced";
-
-const CREATE_TABS: ReadonlyArray<{ id: CreateTabId; label: string; badge: string }> = [
-  { id: "profile", label: "作品资料", badge: "必填" },
-  { id: "version", label: "版本与封面", badge: "选填" },
-  { id: "advanced", label: "进阶声明", badge: "选填" },
-];
 
 const emptyForm: ProjectForm = {
   title: "",
@@ -71,502 +57,6 @@ const emptyForm: ProjectForm = {
   coverZoom: "1",
   tags: [],
 };
-
-type CreateJumpTarget =
-  | { tab: "profile"; fieldId: "create-title" | "create-project-type" | "create-summary" }
-  | { tab: "version"; fieldId: "create-changelog" | "create-cover" }
-  | { tab: "advanced"; kind: "tokenEstimate"; tokenIssue: TokenEstimateIssue }
-  | { tab: "advanced"; kind: "requirements"; requirementIssue: RequirementIssue };
-
-function fieldToCreateTab(field: MetadataField | null): CreateTabId {
-  if (!field) return "profile";
-  if (
-    field === "versionLabel" ||
-    field === "schemaVersion" ||
-    field === "changelog" ||
-    field === "coverPositionX" ||
-    field === "coverPositionY" ||
-    field === "coverZoom"
-  ) {
-    return "version";
-  }
-  if (field === "requirements" || field === "variableUsage" || field === "authorTokenEstimate") return "advanced";
-  return "profile";
-}
-
-function resolveCreateStatus(input: {
-  busy: boolean;
-  coverChecking: boolean;
-  canAuthor: boolean;
-  uncertain: boolean;
-  feedbackError: string | null;
-  summaryTooLong: boolean;
-  changelogTooLong: boolean;
-  coverError: boolean;
-  tokenIssue: TokenEstimateIssue | null;
-  requirementIssue: RequirementIssue | null;
-  requirementError: string | null;
-  hasTitle: boolean;
-  hasType: boolean;
-}): { tone: string; text: string; isError: boolean; jump?: CreateJumpTarget; useFeedbackLocate?: boolean } {
-  if (input.busy) return { tone: "bg-[var(--warning)]", text: "正在创建草稿…", isError: false };
-  if (input.coverChecking) return { tone: "bg-[var(--warning)]", text: "正在处理封面图…", isError: false };
-  if (!input.canAuthor) return { tone: "bg-[var(--dim)]", text: "暂不可创建", isError: false };
-  if (input.uncertain) return { tone: "bg-[var(--warning)]", text: "请按原资料重试", isError: false };
-  if (input.summaryTooLong) {
-    return {
-      tone: "bg-[var(--danger)]",
-      text: `卡片简介超出 ${MAX_SUMMARY_LENGTH} 字`,
-      isError: true,
-      jump: { tab: "profile", fieldId: "create-summary" },
-    };
-  }
-  if (input.changelogTooLong) {
-    return {
-      tone: "bg-[var(--danger)]",
-      text: `更新日志超出 ${MAX_CHANGELOG_LENGTH} 字`,
-      isError: true,
-      jump: { tab: "version", fieldId: "create-changelog" },
-    };
-  }
-  if (input.coverError) {
-    return {
-      tone: "bg-[var(--danger)]",
-      text: "请检查封面图格式或大小",
-      isError: true,
-      jump: { tab: "version", fieldId: "create-cover" },
-    };
-  }
-  if (input.requirementIssue) {
-    return {
-      tone: "bg-[var(--danger)]",
-      text: input.requirementError ?? "请补全前置依赖、冲突或推荐搭配",
-      isError: true,
-      jump: { tab: "advanced", kind: "requirements", requirementIssue: input.requirementIssue },
-    };
-  }
-  if (input.tokenIssue) {
-    return {
-      tone: "bg-[var(--danger)]",
-      text: input.tokenIssue.message,
-      isError: true,
-      jump: { tab: "advanced", kind: "tokenEstimate", tokenIssue: input.tokenIssue },
-    };
-  }
-  if (input.feedbackError) {
-    return {
-      tone: "bg-[var(--danger)]",
-      text: input.feedbackError,
-      isError: true,
-      useFeedbackLocate: true,
-    };
-  }
-  if (!input.hasTitle) {
-    return {
-      tone: "bg-[var(--warning)]",
-      text: "请填写标题",
-      isError: false,
-      jump: { tab: "profile", fieldId: "create-title" },
-    };
-  }
-  if (!input.hasType) {
-    return {
-      tone: "bg-[var(--warning)]",
-      text: "请选择主要分类",
-      isError: false,
-      jump: { tab: "profile", fieldId: "create-project-type" },
-    };
-  }
-  return { tone: "bg-[#79c985]", text: "可以创建草稿", isError: false };
-}
-
-function CreateProfilePanel({
-  form,
-  feedback,
-  setForm,
-  readOnly,
-  summaryCount,
-  summaryTooLong,
-}: {
-  form: ProjectForm;
-  feedback: MetadataFeedback;
-  setForm: Dispatch<SetStateAction<ProjectForm>>;
-  readOnly: boolean;
-  summaryCount: number;
-  summaryTooLong: boolean;
-}) {
-  return (
-    <div className="flex flex-col gap-5">
-      <EditorSectionHeader
-        title="作品资料"
-        scopeLabel="填完标题与主分类即可创建"
-        scopeTone="accent"
-        description="先填作品名称与分类；简介、详细介绍、标签和讨论帖可现在写，也可创建草稿后再补充。"
-      />
-
-      <section className={EDITOR_CARD_CLASS}>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="flex flex-col gap-1">
-            <label
-              htmlFor="create-title"
-              className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]"
-            >
-              <span>
-                标题<span aria-hidden="true">（必填）</span>
-              </span>
-              <Input
-                {...feedback.control("title")}
-                id="create-title"
-                className={`${EDITOR_INPUT_CLASS}${feedback.control("title")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
-                required
-                placeholder="输入作品名称"
-                value={form.title}
-                disabled={readOnly}
-                onChange={(event) => setForm((previous) => ({ ...previous, title: event.target.value }))}
-              />
-            </label>
-            {feedback.message("title")}
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <PrimaryClassificationField
-              idPrefix="create"
-              compact
-              className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]"
-              projectType={form.projectType}
-              includedTypes={form.includedTypes}
-              disabled={readOnly}
-              invalid={Boolean(feedback.control("projectType")["aria-invalid"])}
-              ariaDescribedBy={feedback.control("projectType")["aria-describedby"]}
-              onChange={(projectType, includedTypes) =>
-                setForm((previous) => ({ ...previous, projectType, includedTypes }))
-              }
-            />
-            {feedback.message("projectType")}
-          </div>
-        </div>
-
-        <ClassificationGuideDetails />
-
-        <div className="flex flex-col gap-1">
-          <label
-            htmlFor="create-summary"
-            className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]"
-          >
-            <span className="flex items-baseline justify-between gap-2">
-              <span>卡片简介（选填）</span>
-              <span
-                className={`font-mono text-xs ${summaryTooLong ? "font-semibold text-[var(--danger)]" : "font-normal text-[var(--dim)]"}`}
-              >
-                {summaryCount} / {MAX_SUMMARY_LENGTH} 字
-              </span>
-            </span>
-            <Input
-              {...feedback.control("summary")}
-              id="create-summary"
-              className={`${EDITOR_INPUT_CLASS}${summaryTooLong || feedback.control("summary")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
-              placeholder="展示在目录卡片上的一句话亮点；不填则默认截取详细介绍开头"
-              value={form.summary}
-              disabled={readOnly}
-              onChange={(event) => setForm((previous) => ({ ...previous, summary: event.target.value }))}
-            />
-          </label>
-          {feedback.message("summary")}
-        </div>
-
-        <MarkdownEditor
-          id="create-description"
-          label="作品详细介绍（支持 Markdown）"
-          hint={
-            <>
-              可点右上角<span className="hidden md:inline">「分栏」或</span>「预览」实时核对排版效果
-            </>
-          }
-          placeholder="介绍设定亮点、触发方式或游玩建议…"
-          value={form.description}
-          disabled={readOnly}
-          invalid={Boolean(feedback.control("description")["aria-invalid"])}
-          ariaDescribedBy={feedback.control("description")["aria-describedby"]}
-          minHeightClass="min-h-[360px]"
-          onChange={(next) => setForm((previous) => ({ ...previous, description: next }))}
-        />
-        {feedback.message("description")}
-
-        <label htmlFor="create-discord" className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]">
-          <span>Discord 讨论链接（鼓励填写）</span>
-          <Input
-            {...feedback.control("discordThreadUrl")}
-            id="create-discord"
-            className={`${EDITOR_INPUT_CLASS}${feedback.control("discordThreadUrl")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
-            placeholder="https://discord.com/channels/..."
-            value={form.discordThreadUrl}
-            disabled={readOnly}
-            onChange={(event) => setForm((previous) => ({ ...previous, discordThreadUrl: event.target.value }))}
-          />
-          {feedback.message("discordThreadUrl")}
-          <span className="text-xs font-normal text-[var(--muted)]">
-            鼓励填写本作品在社区的讨论帖链接，注意：仅限填写本社区自有服务器的链接
-          </span>
-        </label>
-      </section>
-
-      <section className={EDITOR_CARD_CLASS}>
-        <div className="flex flex-col gap-1">
-          <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">其他分类与作品标签</h4>
-          <p className="m-0 text-xs text-[var(--muted)]">包含的其他类型与作品标签均可按需填写。</p>
-        </div>
-
-        <IncludedTypesField
-          projectType={form.projectType}
-          includedTypes={form.includedTypes}
-          disabled={readOnly}
-          onChange={(projectType, includedTypes) =>
-            setForm((previous) => ({ ...previous, projectType, includedTypes }))
-          }
-        />
-        {feedback.message("includedTypes")}
-
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[13px] font-medium text-[var(--text)]">作品标签（选填，最多 20 个）</span>
-          {feedback.message("tags")}
-          <TagPicker
-            idPrefix="create"
-            value={form.tags}
-            projectType={form.projectType}
-            disabled={readOnly}
-            onChange={(tags) => setForm((previous) => ({ ...previous, tags }))}
-          />
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function CreateVersionAndCoverPanel({
-  form,
-  feedback,
-  setForm,
-  readOnly,
-  changelogCount,
-  changelogTooLong,
-  cover,
-}: {
-  form: ProjectForm;
-  feedback: MetadataFeedback;
-  setForm: Dispatch<SetStateAction<ProjectForm>>;
-  readOnly: boolean;
-  changelogCount: number;
-  changelogTooLong: boolean;
-  cover: ReturnType<typeof usePendingImage>;
-}) {
-  return (
-    <div className="flex flex-col gap-5">
-      <EditorSectionHeader
-        title="初始版本与封面（选填）"
-        scopeLabel="创建后也可随时修改"
-        description="提前填好版本号、初始更新日志和 16:9 封面；世界书、正则和开局设定会在点击「创建草稿」后紧接着上传。"
-      />
-
-      <section className={EDITOR_CARD_CLASS}>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <label
-            htmlFor="create-version"
-            className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]"
-          >
-            <span>版本号（选填）</span>
-            <Input
-              {...feedback.control("versionLabel")}
-              id="create-version"
-              className={`${EDITOR_INPUT_CLASS}${feedback.control("versionLabel")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
-              placeholder="例如 1.0.0"
-              value={form.versionLabel}
-              disabled={readOnly}
-              onChange={(event) => setForm((previous) => ({ ...previous, versionLabel: event.target.value }))}
-            />
-            {feedback.message("versionLabel")}
-          </label>
-          <label htmlFor="create-schema" className="flex flex-col gap-[7px] text-[13px] font-medium text-[var(--text)]">
-            <span>适配卡版本（建议填写）</span>
-            <Input
-              {...feedback.control("schemaVersion")}
-              id="create-schema"
-              className={`${EDITOR_INPUT_CLASS}${feedback.control("schemaVersion")["aria-invalid"] ? " is-invalid border-[var(--danger)]" : ""}`}
-              placeholder="例如 v4.3，方便玩家确认兼容版本"
-              value={form.schemaVersion}
-              disabled={readOnly}
-              onChange={(event) => setForm((previous) => ({ ...previous, schemaVersion: event.target.value }))}
-            />
-            {feedback.message("schemaVersion")}
-          </label>
-        </div>
-
-        <MarkdownEditor
-          id="create-changelog"
-          label="更新日志（选填，支持 Markdown）"
-          hint="说明首个版本的功能亮点或发布说明"
-          labelMeta={
-            <span
-              className={`font-mono text-xs ${changelogTooLong ? "font-semibold text-[var(--danger)]" : "font-normal text-[var(--dim)]"}`}
-            >
-              {changelogCount} / {MAX_CHANGELOG_LENGTH} 字
-            </span>
-          }
-          placeholder="说明本版本新增、调整或修复的内容…"
-          value={form.changelog}
-          disabled={readOnly}
-          invalid={changelogTooLong || Boolean(feedback.control("changelog")["aria-invalid"])}
-          ariaDescribedBy={feedback.control("changelog")["aria-describedby"]}
-          minHeightClass="min-h-[185px]"
-          onChange={(next) => setForm((previous) => ({ ...previous, changelog: next }))}
-        />
-        {feedback.message("changelog")}
-      </section>
-
-      <section className={EDITOR_CARD_CLASS}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">16:9 作品卡片封面</h4>
-          <span className="rounded-full border border-white/[0.16] bg-[var(--surface-raised)] px-[9px] py-[2px] text-[11px] text-[var(--muted)]">
-            超 1 MiB 自动压缩
-          </span>
-        </div>
-        {feedback.coverError}
-        <ImagePicker
-          id="create-cover"
-          label="选择封面图"
-          hint="支持 JPEG、PNG、WebP（≤20 MiB，超过 1 MiB 自动压缩）；选图后可拖动调整 16:9 显示焦点与缩放，点击「创建草稿」时一并上传。"
-          disabled={readOnly}
-          currentUrl={null}
-          currentAlt={form.title || "新项目封面"}
-          pending={cover.pending}
-          checking={cover.checking}
-          error={cover.error}
-          crop={{
-            posX: Number(form.coverPositionX),
-            posY: Number(form.coverPositionY),
-            zoom: Number(form.coverZoom),
-            onChange: ({ posX, posY, zoom }) =>
-              setForm((previous) => ({
-                ...previous,
-                coverPositionX: String(posX),
-                coverPositionY: String(posY),
-                coverZoom: String(zoom),
-              })),
-          }}
-          onPick={(file) => {
-            setForm((previous) => ({
-              ...previous,
-              coverPositionX: "50",
-              coverPositionY: "50",
-              coverZoom: "1",
-            }));
-            void cover.pick(file);
-          }}
-          onClear={() => {
-            cover.clear();
-            setForm((previous) => ({
-              ...previous,
-              coverPositionX: "50",
-              coverPositionY: "50",
-              coverZoom: "1",
-            }));
-          }}
-        />
-      </section>
-    </div>
-  );
-}
-
-function CreateAdvancedPanel({
-  form,
-  feedback,
-  setForm,
-  readOnly,
-  tokenFocusRequest,
-  requirementFocusRequest,
-  onTokenFocusHandled,
-  onRequirementFocusHandled,
-}: {
-  form: ProjectForm;
-  feedback: MetadataFeedback;
-  setForm: Dispatch<SetStateAction<ProjectForm>>;
-  readOnly: boolean;
-  tokenFocusRequest: { nonce: number; issue: TokenEstimateIssue } | null;
-  requirementFocusRequest: { nonce: number; issue: RequirementIssue } | null;
-  onTokenFocusHandled: (nonce: number) => void;
-  onRequirementFocusHandled: (nonce: number) => void;
-}) {
-  const [reqOpen, setReqOpen] = useState(false);
-  const reqContainerRef = useRef<HTMLDivElement | null>(null);
-  const handledReqFocusNonce = useRef<number>(0);
-
-  useEffect(() => {
-    if (!requirementFocusRequest || requirementFocusRequest.nonce === handledReqFocusNonce.current) return;
-    if (!reqOpen) {
-      setReqOpen(true);
-      return;
-    }
-    handledReqFocusNonce.current = requirementFocusRequest.nonce;
-    onRequirementFocusHandled(requirementFocusRequest.nonce);
-    focusRequirementField(reqContainerRef.current, requirementFocusRequest.issue);
-  }, [requirementFocusRequest, reqOpen, onRequirementFocusHandled]);
-
-  return (
-    <div className="flex flex-col gap-5">
-      <EditorSectionHeader
-        title="进阶声明（全部选填）"
-        scopeLabel="上传文件后可自动提取与估算"
-        description="前置依赖、冲突与推荐搭配需按需手动填写；变量声明和 Token 占用建议创建草稿上传文件后在编辑页自动提取与估算。"
-      />
-
-      <details
-        open={reqOpen}
-        onToggle={(event) => setReqOpen(event.currentTarget.open)}
-        className="overflow-hidden rounded-[10px] border border-[rgba(207,169,110,0.34)] bg-[linear-gradient(180deg,rgba(207,169,110,0.12)_0%,rgba(207,169,110,0.04)_100%)]"
-      >
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-[22px] py-4 text-[15px] font-semibold text-[var(--accent-strong)] transition-colors hover:bg-[rgba(207,169,110,0.08)]">
-          <span>前置依赖、冲突与推荐搭配</span>
-          <span className="text-xs font-normal text-[var(--accent-strong)]/80">
-            {reqOpen ? "点击收起" : "需手动填写 · 点击展开"}
-          </span>
-        </summary>
-        <div
-          ref={reqContainerRef}
-          className="border-t border-[rgba(207,169,110,0.22)] bg-[var(--surface)]/85 px-[22px] pb-5 pt-4"
-        >
-          {feedback.message("requirements")}
-          <RequirementsEditor
-            value={form.requirements}
-            disabled={readOnly}
-            onChange={(requirements) => setForm((previous) => ({ ...previous, requirements }))}
-          />
-        </div>
-      </details>
-
-      <section className={EDITOR_CARD_CLASS}>
-        <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">变量使用声明</h4>
-        {feedback.message("variableUsage")}
-        <VariableUsageEditor
-          value={form.variableUsage}
-          disabled={readOnly}
-          onChange={(variableUsage) => setForm((previous) => ({ ...previous, variableUsage }))}
-        />
-      </section>
-
-      <section className={EDITOR_CARD_CLASS}>
-        <h4 className="m-0 text-[15px] font-semibold text-[var(--text)]">Token 占用标注（选填）</h4>
-        {feedback.message("authorTokenEstimate")}
-        <TokenEstimateEditor
-          idPrefix="create"
-          value={form.authorTokenEstimate}
-          disabled={readOnly}
-          focusRequest={tokenFocusRequest}
-          onFocusHandled={onTokenFocusHandled}
-          onChange={(authorTokenEstimate) => setForm((previous) => ({ ...previous, authorTokenEstimate }))}
-        />
-      </section>
-    </div>
-  );
-}
 
 export function CreateProject({
   authorId,
@@ -605,7 +95,7 @@ export function CreateProject({
   const readOnly = busy || !canAuthor;
   const dirty = JSON.stringify(form) !== JSON.stringify(emptyForm) || Boolean(cover.pending);
 
-  useUnsavedProtection(dirty || busy, onDirtyChange);
+  useBeforeUnload(dirty || busy, onDirtyChange);
 
   function cancel(): void {
     if (busy || (dirty && !window.confirm("新项目资料尚未保存，确定放弃？"))) return;
@@ -771,8 +261,8 @@ export function CreateProject({
                 className={clsx(
                   "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs transition-colors sm:max-w-[360px]",
                   status.isError
-                    ? "border-[var(--danger)]/45 bg-[var(--danger)]/12 text-[var(--danger)] hover:border-[var(--danger)]"
-                    : "border-white/[0.16] bg-[var(--surface-raised)] text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent-strong)]",
+                    ? "border-danger/45 bg-danger/12 text-danger hover:border-danger"
+                    : "border-white/[0.16] bg-surface-raised text-ink hover:border-accent hover:text-accent-strong",
                 )}
               >
                 <span className={clsx("h-[7px] w-[7px] shrink-0 rounded-full", status.tone)} aria-hidden="true" />
@@ -783,8 +273,8 @@ export function CreateProject({
                 className={clsx(
                   "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs sm:max-w-[360px]",
                   status.isError
-                    ? "border-[var(--danger)]/45 bg-[var(--danger)]/12 text-[var(--danger)]"
-                    : "border-white/[0.16] bg-[var(--surface-raised)] text-[var(--text)]",
+                    ? "border-danger/45 bg-danger/12 text-danger"
+                    : "border-white/[0.16] bg-surface-raised text-ink",
                 )}
               >
                 <span className={clsx("h-[7px] w-[7px] shrink-0 rounded-full", status.tone)} aria-hidden="true" />
@@ -831,8 +321,8 @@ export function CreateProject({
         <aside className={EDITOR_SIDEBAR_STICKY_CLASS}>
           <nav aria-label="新建项目分页导航" className="flex flex-col gap-1">
             <div className="flex items-center justify-between px-2.5 pb-1.5 text-xs">
-              <span className="font-semibold text-[var(--text)]">新建草稿</span>
-              <span className="text-[11px] text-[var(--dim)]">不会立即公开</span>
+              <span className="font-semibold text-ink">新建草稿</span>
+              <span className="text-[11px] text-dim">不会立即公开</span>
             </div>
             <div
               role="tablist"
@@ -857,10 +347,10 @@ export function CreateProject({
             </div>
           </nav>
 
-          <div className="flex flex-col gap-2 rounded-[10px] border border-white/[0.09] bg-[var(--surface)] p-4 text-xs">
-            <div className="font-semibold text-[var(--text)]">发布流程两步走</div>
-            <p className="m-0 leading-[1.55] text-[var(--muted)]">1. 填好标题与主要分类，点击右上角「创建草稿」。</p>
-            <p className="m-0 leading-[1.55] text-[var(--muted)]">
+          <div className="flex flex-col gap-2 rounded-[10px] border border-white/[0.09] bg-surface p-4 text-xs">
+            <div className="font-semibold text-ink">发布流程两步走</div>
+            <p className="m-0 leading-[1.55] text-muted">1. 填好标题与主要分类，点击右上角「创建草稿」。</p>
+            <p className="m-0 leading-[1.55] text-muted">
               2. 自动进入「版本更新与文件」，上传世界书 / 正则 / 开局设定后核对送审。
             </p>
           </div>
@@ -871,14 +361,14 @@ export function CreateProject({
           {intent.uncertain ? (
             <div
               role="alert"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-4 py-3 text-xs text-[var(--warning)]"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-warning/40 bg-warning/10 px-4 py-3 text-xs text-warning"
             >
               <span>{intent.message}</span>
               <button
                 type="button"
                 disabled={busy}
                 onClick={intent.restart}
-                className="inline-flex h-8 shrink-0 items-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3 text-xs text-[var(--text)] hover:border-[var(--accent)] disabled:opacity-50"
+                className="inline-flex h-8 shrink-0 items-center rounded-md border border-border-strong bg-surface-raised px-3 text-xs text-ink hover:border-accent disabled:opacity-50"
               >
                 另建一份
               </button>

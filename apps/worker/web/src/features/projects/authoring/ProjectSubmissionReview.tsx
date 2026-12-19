@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
 import { useRef } from "react";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
+import { FieldError } from "../../../components/ui/field";
 import { keyedItems } from "../../../lib/keyedItems";
 import type { MetadataIssue } from "../projectMetadata";
 import type { useSavedEntries } from "./CurrentVersionEntries";
@@ -21,31 +22,31 @@ function ChecklistRow({
 }) {
   const borderClass =
     status === "error"
-      ? "border-[var(--danger)]/45 bg-[var(--danger)]/10"
+      ? "border-danger/45 bg-danger/10"
       : status === "warn"
-        ? "border-[var(--warning)]/40 bg-[var(--warning)]/10"
-        : "border-[var(--border)] bg-[var(--surface-input)]";
+        ? "border-warning/40 bg-warning/10"
+        : "border-border bg-surface-input";
 
   return (
     <div className={`flex items-start justify-between gap-3 rounded-lg border p-3 ${borderClass}`}>
       <div className="flex min-w-0 items-start gap-2.5">
         {status === "error" ? (
-          <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--danger)]" aria-hidden="true" />
+          <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
         ) : status === "warn" ? (
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" aria-hidden="true" />
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
         ) : (
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#79c985]" aria-hidden="true" />
         )}
         <div className="min-w-0">
-          <div className="font-semibold text-[var(--text)]">{title}</div>
-          <div className="mt-0.5 text-[var(--muted)]">{description}</div>
+          <div className="font-semibold text-ink">{title}</div>
+          <div className="mt-0.5 text-muted">{description}</div>
         </div>
       </div>
       {actionLabel && onAction ? (
         <button
           type="button"
           onClick={onAction}
-          className="shrink-0 rounded border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2.5 py-1 text-xs text-[var(--accent-strong)]"
+          className="shrink-0 rounded border border-border-strong bg-surface-raised px-2.5 py-1 text-xs text-accent-strong"
         >
           {actionLabel}
         </button>
@@ -267,16 +268,16 @@ export function ProjectSubmissionReview({
           />
         ) : null}
 
-        {fileError ? <p className="asset-error m-0">有新选文件读取失败，未能读取的文件不会参与本次送审。</p> : null}
+        {fileError ? <FieldError role="alert">有新选文件读取失败，未能读取的文件不会参与本次送审。</FieldError> : null}
 
         {confirm?.kind === "warn" && check && check.warnings.length > 0 ? (
-          <ul className="confirm-list m-0">
+          <ul className="m-0 grid max-h-60 gap-1.5 overflow-auto pl-4.5 text-compact leading-normal text-ink">
             {keyedItems(check.warnings).map(({ item: finding, key }) => (
               <li key={key}>
                 <strong>
                   [{finding.ruleId}] {finding.title}
                 </strong>
-                {finding.entry ? <span> · {finding.entry}</span> : null}
+                {finding.entry ? <span className="text-muted"> · {finding.entry}</span> : null}
               </li>
             ))}
           </ul>

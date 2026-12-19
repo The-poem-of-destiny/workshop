@@ -130,11 +130,11 @@ export function GallerySection({
 
   return (
     <section className="flex flex-col gap-3">
-      <p className="m-0 text-xs text-[var(--muted)]">
+      <p className="m-0 text-xs text-muted">
         展示在作品详情页轮播区（最多 2 张），支持 JPEG、PNG 或 WebP（≤20 MiB，超过 1 MiB 自动压缩），上传后立即生效。
       </p>
       {!canAuthor && disabledReason ? (
-        <p className="m-0 rounded-md border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2 text-xs leading-[1.55] text-[var(--muted)]">
+        <p className="m-0 rounded-md border border-border bg-surface-muted px-3 py-2 text-xs leading-[1.55] text-muted">
           {disabledReason}
         </p>
       ) : null}
@@ -146,14 +146,14 @@ export function GallerySection({
           return (
             <div
               key={slot}
-              className="grid min-w-0 gap-2 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3"
+              className="grid min-w-0 gap-2 overflow-hidden rounded-lg border border-border bg-surface-muted p-3"
             >
-              <div className="flex items-center justify-between gap-2 text-[13px]">
-                <strong className="text-[var(--text)]">展示图 {slot + 1}</strong>
+              <div className="flex items-center justify-between gap-2 text-compact">
+                <strong className="text-ink">展示图 {slot + 1}</strong>
                 {canAuthor && hasRemote && !picker.pending && !picker.checking ? (
                   <button
                     type="button"
-                    className="inline-flex h-7 items-center rounded border border-[var(--danger-border)] bg-[var(--danger-soft)] px-2 text-xs text-[var(--danger)] transition-colors hover:bg-[var(--danger-soft-hover)] disabled:opacity-45"
+                    className="inline-flex h-7 items-center rounded border border-danger-border bg-danger-soft px-2 text-xs text-danger transition-colors hover:bg-danger-soft-hover disabled:opacity-45"
                     disabled={busy}
                     onClick={() => setDeleteSlot(slot)}
                   >
@@ -167,12 +167,12 @@ export function GallerySection({
                 uploadLabel={hasRemote ? `替换展示图 ${slot + 1}` : `上传展示图 ${slot + 1}`}
                 hint="选择后可先预览尺寸，点击上传后立即保存。"
                 disabled={busy || !canAuthor}
-                fullWidth
                 currentUrl={currentUrl}
                 currentAlt={`当前展示图 ${slot + 1}`}
                 pending={picker.pending}
                 checking={picker.checking}
                 error={picker.error}
+                fullWidth
                 onPick={(file) => void picker.pick(file)}
                 onClear={picker.clear}
                 onUpload={() => void uploadSlot(slot)}

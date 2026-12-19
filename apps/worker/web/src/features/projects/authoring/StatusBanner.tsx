@@ -4,7 +4,7 @@ import { Button } from "../../../components/ui/button";
 import { CHECK_STATUS_LABELS, formatDateTime, SUBMISSION_STATUS_LABELS } from "./status";
 
 const BANNER_BASE_CLASS =
-  "workspace-banner flex flex-col items-stretch justify-between gap-3 rounded-[8px] border border-[var(--border-strong)] border-l-[3px] bg-[var(--surface-raised)] px-4 py-3.5 sm:flex-row sm:items-start sm:gap-4";
+  "workspace-banner flex flex-col items-stretch justify-between gap-3 rounded-[8px] border border-border-strong border-l-[3px] bg-surface-raised px-4 py-3.5 sm:flex-row sm:items-start sm:gap-4";
 
 const BANNER_ACTIONS_CLASS = "flex flex-wrap items-center gap-2 max-sm:w-full max-sm:[&>button]:w-full";
 
@@ -63,10 +63,10 @@ function HiddenPublishedBanner({
   onPublish: () => void;
 }) {
   return (
-    <div className={clsx(BANNER_BASE_CLASS, "is-warning border-l-[var(--warning)]")} role="status">
+    <div className={clsx(BANNER_BASE_CLASS, "is-warning border-l-warning")} role="status">
       <div className="min-w-0">
-        <strong className="text-[15px] font-semibold text-[var(--text)]">作品已设为私有</strong>
-        <p className="m-0 mt-1 text-[13px] leading-[1.55] text-[var(--muted)]">
+        <strong className="text-[15px] font-semibold text-ink">作品已设为私有</strong>
+        <p className="m-0 mt-1 text-compact leading-[1.55] text-muted">
           当前作品未公开展示，已锁定新版本更新；
           {canAuthor ? "如需修改或提交新版本，请先公开展示。" : "当前处于私有状态。"}
         </p>
@@ -126,18 +126,18 @@ function SubmissionStatusBanner({
       className={clsx(
         BANNER_BASE_CLASS,
         rejected
-          ? "is-danger border-l-[var(--danger)]"
+          ? "is-danger border-l-danger"
           : underReview
-            ? "is-warning border-l-[var(--warning)]"
-            : "is-info border-l-[var(--accent)]",
+            ? "is-warning border-l-warning"
+            : "is-info border-l-accent",
       )}
       role="status"
     >
       <div className="min-w-0">
-        <strong className="text-[15px] font-semibold text-[var(--text)]">{title}</strong>
-        <p className="m-0 mt-1 text-[13px] leading-[1.55] text-[var(--muted)]">{detail}</p>
+        <strong className="text-[15px] font-semibold text-ink">{title}</strong>
+        <p className="m-0 mt-1 text-compact leading-[1.55] text-muted">{detail}</p>
         {rejected && submission.reason ? (
-          <p className="m-0 mt-1.5 text-[13px] leading-[1.55] text-[var(--text)]">退回原因：{submission.reason}</p>
+          <p className="m-0 mt-1.5 text-compact leading-[1.55] text-ink">退回原因：{submission.reason}</p>
         ) : null}
       </div>
       {showWithdrawAndEdit || showWithdrawOnly ? (
@@ -185,10 +185,10 @@ export function ProjectStatusBanner({
   const hiddenPublished = Boolean(entry.project.publishedVersionId && entry.project.visibility !== "public");
   if (entry.project.archivedAt) {
     return (
-      <div className={clsx(BANNER_BASE_CLASS, "is-warning border-l-[var(--warning)]")} role="status">
+      <div className={clsx(BANNER_BASE_CLASS, "is-warning border-l-warning")} role="status">
         <div className="min-w-0">
-          <strong className="text-[15px] font-semibold text-[var(--text)]">作品已归档</strong>
-          <p className="m-0 mt-1 text-[13px] leading-[1.55] text-[var(--muted)]">
+          <strong className="text-[15px] font-semibold text-ink">作品已归档</strong>
+          <p className="m-0 mt-1 text-compact leading-[1.55] text-muted">
             归档于 {entry.project.archivedAt.slice(0, 10)}。已归档作品不会出现在「发现」推荐中，且已锁定新版本提交；
             {hiddenPublished
               ? canAuthor
@@ -222,10 +222,10 @@ export function ProjectStatusBanner({
   if (!submission) {
     if (!publishedWorking) return null;
     return (
-      <div className={clsx(BANNER_BASE_CLASS, "is-info border-l-[var(--accent)]")} role="status">
+      <div className={clsx(BANNER_BASE_CLASS, "is-info border-l-accent")} role="status">
         <div className="min-w-0">
-          <strong className="text-[15px] font-semibold text-[var(--text)]">当前版本已发布</strong>
-          <p className="m-0 mt-1 text-[13px] leading-[1.55] text-[var(--muted)]">
+          <strong className="text-[15px] font-semibold text-ink">当前版本已发布</strong>
+          <p className="m-0 mt-1 text-compact leading-[1.55] text-muted">
             {canAuthor
               ? "直接修改后点「保存草稿」或上传文件时会自动创建新版本草稿，不影响线上已发布内容。"
               : "当前版本已发布，加入社区服务器后可新建版本继续修改。"}

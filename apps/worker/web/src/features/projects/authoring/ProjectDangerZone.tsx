@@ -255,16 +255,16 @@ export function ProjectDangerZone({
       onToggle={(event) => onOpenChange?.(event.currentTarget.open)}
       className="rounded-[10px] border border-[rgba(229,138,131,0.28)] bg-[rgba(151,50,43,0.06)] px-4 py-4 sm:px-[22px] sm:py-5"
     >
-      <summary className="cursor-pointer text-sm font-semibold text-[var(--muted)] transition-colors hover:text-[var(--text)]">
+      <summary className="cursor-pointer text-sm font-semibold text-muted transition-colors hover:text-ink">
         项目可见性与危险操作
       </summary>
       <div className="mt-3.5 grid gap-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-3.5">
           <div className="min-w-0 flex-1">
-            <strong className="text-sm font-semibold text-[var(--text)]">
+            <strong className="text-sm font-semibold text-ink">
               {isPublic ? "暂时下架（设为仅自己可见）" : "公开展示设置"}
             </strong>
-            <p className="m-0 mt-1 text-[13px] leading-[1.55] text-[var(--muted)]">
+            <p className="m-0 mt-1 text-compact leading-[1.55] text-muted">
               {hasPublished
                 ? isPublic
                   ? "只想暂时隐藏作品或暂停公开下载时，设为「仅自己可见」即可，无需删除项目；随时可以恢复公开。"
@@ -279,12 +279,10 @@ export function ProjectDangerZone({
           ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-3.5">
           <div className="min-w-0 flex-1">
-            <strong className="text-sm font-semibold text-[var(--text)]">
-              {isArchived ? "取消归档" : "归档此作品"}
-            </strong>
-            <p className="m-0 mt-1 text-[13px] leading-[1.55] text-[var(--muted)]">
+            <strong className="text-sm font-semibold text-ink">{isArchived ? "取消归档" : "归档此作品"}</strong>
+            <p className="m-0 mt-1 text-compact leading-[1.55] text-muted">
               {!hasPublished
                 ? "仅已发布的作品支持归档。"
                 : isArchived
@@ -310,12 +308,12 @@ export function ProjectDangerZone({
           ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[rgba(229,138,131,0.35)] bg-[var(--surface)] p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[rgba(229,138,131,0.35)] bg-surface p-3.5">
           <div className="min-w-0 flex-1">
-            <strong className="text-sm font-semibold text-[var(--text)]">
+            <strong className="text-sm font-semibold text-ink">
               {hasPublished ? "永久删除整个项目" : "永久删除此项目"}
             </strong>
-            <p className="m-0 mt-1 text-[13px] leading-[1.55] text-[var(--muted)]">{deleteScope}</p>
+            <p className="m-0 mt-1 text-compact leading-[1.55] text-muted">{deleteScope}</p>
           </div>
           <Button
             type="button"
@@ -394,9 +392,9 @@ export function ProjectDangerZone({
             {deleteIssue}
           </div>
         ) : (
-          <label htmlFor={confirmInputId} className="grid gap-1.5 text-[13px] text-[var(--muted)]">
+          <label htmlFor={confirmInputId} className="grid gap-1.5 text-compact text-muted">
             <span>
-              请输入 <strong className="text-[var(--text)]">{entry.project.title}</strong> 以确认删除
+              请输入 <strong className="text-ink">{entry.project.title}</strong> 以确认删除
             </span>
             <Input
               id={confirmInputId}

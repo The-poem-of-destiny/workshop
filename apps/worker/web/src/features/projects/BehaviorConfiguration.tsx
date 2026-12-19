@@ -123,29 +123,37 @@ export function BehaviorConfiguration({
           : { rows: [] as [string, string | number][], summary: [] as string[] };
 
   return (
-    <section className={`reader-behavior${open ? " is-open" : ""}`} aria-label="行为配置">
-      <button type="button" className="reader-behavior-toggle" aria-expanded={open} onClick={onToggle}>
-        <span className="reader-behavior-title">行为配置</span>
+    <section
+      className="reader-behavior mb-3 mt-2.5 rounded-md border border-border bg-surface-muted text-compact"
+      aria-label="行为配置"
+    >
+      <button
+        type="button"
+        className="flex w-full items-center gap-2.5 rounded-md border-0 bg-transparent px-3 py-2 text-left text-ink hover:bg-white/5"
+        aria-expanded={open}
+        onClick={onToggle}
+      >
+        <span className="flex-none text-compact font-semibold text-ink">行为配置</span>
         {!open && view.summary.length > 0 ? (
-          <span className="reader-behavior-summary">{view.summary.join(" · ")}</span>
+          <span className="min-w-0 truncate text-compact text-muted">{view.summary.join(" · ")}</span>
         ) : null}
-        <span className="reader-behavior-action">
+        <span className="ml-auto inline-flex flex-none items-center gap-1 text-compact text-accent [&_svg]:size-3.5">
           {open ? "收起" : "展开"}
           {open ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
         </span>
       </button>
       {open ? (
         behavior ? (
-          <dl>
+          <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] gap-x-4 gap-y-1.5 border-t border-border px-3 pb-2.5 pt-2">
             {view.rows.map(([label, value]) => (
               <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
+                <dt className="text-dim">{label}</dt>
+                <dd className="ml-0 mt-0.5 whitespace-pre-wrap [overflow-wrap:anywhere]">{value}</dd>
               </div>
             ))}
           </dl>
         ) : (
-          <p className="reader-behavior-empty">此版本未提供行为配置。</p>
+          <p className="m-0 border-t border-border px-3 pb-2.5 pt-2 text-muted">此版本未提供行为配置。</p>
         )
       ) : null}
     </section>

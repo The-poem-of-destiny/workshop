@@ -1,12 +1,12 @@
-import type { AuthorTokenEstimateContract } from "@workshop/contracts";
-import type { WorldbookEntryTokenSummary, WorldbookTokenEstimate } from "@workshop/domain";
-import { type Dispatch, type ReactNode, type SetStateAction, useMemo, useRef, useState } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import type { AuthorCollection, AuthorProject, AuthorSubmission } from "../../api";
+import { useBeforeUnload } from "../../hooks/useBeforeUnload";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { useSavedEntries } from "./authoring/CurrentVersionEntries";
 import { type LocalCheck, runLocalCheck } from "./authoring/checker";
 import { hasPendingDraftFiles } from "./authoring/draftFlush";
 import type { EditorRefresh, Recovery } from "./authoring/draftWrite";
+import { EditorTabContent } from "./authoring/EditorTabContent";
 import {
   EditorSidebar,
   type EditorTabId,
@@ -29,15 +29,9 @@ import {
   resolveReadOnlyReason,
   resolveTabBadge,
   useEditorIssueFocus,
-  useUnsavedProtection,
 } from "./authoring/editorState";
-import { ProjectAdvancedTab } from "./authoring/ProjectAdvancedTab";
 import type { VisibilityRecovery } from "./authoring/ProjectDangerZone";
-import { ProjectManageTab } from "./authoring/ProjectManageTab";
-import { ProjectProfileTab } from "./authoring/ProjectProfileTab";
-import { ProjectReleaseTab } from "./authoring/ProjectReleaseTab";
 import { ProjectSubmissionReview } from "./authoring/ProjectSubmissionReview";
-import { ProjectVisualsSection } from "./authoring/ProjectVisualsSection";
 import { ProjectStatusBanner } from "./authoring/StatusBanner";
 import { replacementWarning } from "./authoring/status";
 import type { useCoverWrites } from "./authoring/useCoverWrites";
@@ -60,16 +54,8 @@ import { useLazyVersionFork } from "./authoring/useLazyVersionFork";
 import type { MetadataFeedback } from "./authoring/useMetadataFeedback";
 import { usePendingCover } from "./authoring/usePendingImage";
 import { useVariableDeclarationPreview } from "./authoring/useVariableDeclarationPreview";
-import type { VariableDeclarationPreview } from "./authoring/variableDeclarationPreview";
 import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
-import {
-  findEditorMetadataIssue,
-  type ProjectForm,
-  projectForm,
-  type RequirementIssue,
-  type TokenEstimateIssue,
-} from "./projectMetadata";
-import "../../styles/workspaces.css";
+import { findEditorMetadataIssue, type ProjectForm, projectForm } from "./projectMetadata";
 
 interface ProjectEditorProps {
   canAuthor?: boolean;
@@ -195,7 +181,7 @@ function useProjectEditorState(props: ProjectEditorProps) {
     membershipDirty,
   });
 
-  useUnsavedProtection(dirty || membershipDirty || busy, onDirtyChange);
+  useBeforeUnload(dirty || membershipDirty || busy, onDirtyChange);
   useEditorProjectSync({
     entry,
     workingVersionId,
@@ -679,269 +665,5 @@ function EditorWithdrawalDialog(props: {
       description="确定撤回本次提交吗？撤回后该版本不会发布，线上已发布版本保持不变。"
       confirmLabel="确认撤回"
     />
-  );
-}
-
-function EditorTabContent({
-  activeTab,
-  form,
-  feedback,
-  setForm,
-  anyBusy,
-  readOnly,
-  readOnlyReason,
-  archived,
-  canAuthor,
-  entry,
-  collections,
-  rowVersion,
-  workingVersionId,
-  inventory,
-  dirty,
-  assets,
-  check,
-  variablePreview,
-  onRetryVariables,
-  previousEstimate,
-  liveTokenEstimate,
-  liveWorldbookEntries,
-  tokenFocusRequest,
-  requirementFocusRequest,
-  onTokenFocusHandled,
-  onRequirementFocusHandled,
-  cover,
-  coverUrl,
-  crop,
-  checkCover,
-  readSavedCover,
-  visibilityRecovery,
-  visibilityOpen,
-  setVisibilityOpen,
-  dangerOpen,
-  setDangerOpen,
-  submissions,
-  submissionError,
-  setBusy,
-  setRowVersion,
-  setGalleryPending,
-  setMembershipDirty,
-  setPendingWithdraw,
-  actions,
-  onRefresh,
-  onReloadMemberships,
-  onNotice,
-  onError,
-  onOpenVariables,
-  onSelectTab,
-}: {
-  activeTab: EditorTabId;
-  form: ProjectForm;
-  feedback: MetadataFeedback;
-  setForm: Dispatch<SetStateAction<ProjectForm>>;
-  anyBusy: boolean;
-  readOnly: boolean;
-  readOnlyReason: string | null;
-  archived: boolean;
-  canAuthor: boolean;
-  entry: AuthorProject;
-  collections: AuthorCollection[];
-  rowVersion: number;
-  workingVersionId: string | null;
-  inventory: ReturnType<typeof useSavedEntries>;
-  dirty: boolean;
-  assets: ReturnType<typeof useDraftAssetSelection>;
-  check: LocalCheck | null;
-  variablePreview: VariableDeclarationPreview | null;
-  onRetryVariables: () => void;
-  previousEstimate: AuthorTokenEstimateContract | null;
-  liveTokenEstimate: WorldbookTokenEstimate | null;
-  liveWorldbookEntries: readonly WorldbookEntryTokenSummary[];
-  tokenFocusRequest: { nonce: number; issue: TokenEstimateIssue } | null;
-  requirementFocusRequest: { nonce: number; issue: RequirementIssue } | null;
-  onTokenFocusHandled: (nonce: number) => void;
-  onRequirementFocusHandled: (nonce: number) => void;
-  cover: ReturnType<typeof usePendingCover>;
-  coverUrl: string | null;
-  crop: { coverPositionX: number; coverPositionY: number; coverZoom: number };
-  checkCover: boolean;
-  readSavedCover: () => Promise<void>;
-  visibilityRecovery: VisibilityRecovery;
-  visibilityOpen: boolean;
-  setVisibilityOpen: (open: boolean) => void;
-  dangerOpen: boolean;
-  setDangerOpen: (open: boolean) => void;
-  submissions: AuthorSubmission[];
-  submissionError: string | null;
-  setBusy: (busy: boolean) => void;
-  setRowVersion: (version: number) => void;
-  setGalleryPending: (pending: boolean) => void;
-  setMembershipDirty: (dirty: boolean) => void;
-  setPendingWithdraw: (submission: AuthorSubmission | null) => void;
-  actions: ReturnType<typeof useDraftSubmissionActions>;
-  onRefresh: (change?: EditorRefresh) => Promise<void>;
-  onReloadMemberships: () => Promise<void>;
-  onNotice: (message: string) => void;
-  onError: (message: string) => void;
-  onOpenVariables: () => void;
-  onSelectTab: (id: EditorTabId) => void;
-}) {
-  return (
-    <>
-      <div
-        id="editor-panel-profile"
-        role="tabpanel"
-        aria-label="作品资料"
-        aria-labelledby="editor-tab-profile"
-        hidden={activeTab !== "profile"}
-      >
-        <ProjectProfileTab form={form} feedback={feedback} setForm={setForm} disabled={anyBusy || readOnly} />
-      </div>
-
-      <div
-        id="editor-panel-release"
-        role="tabpanel"
-        aria-label="版本更新与文件"
-        aria-labelledby="editor-tab-release"
-        hidden={activeTab !== "release"}
-      >
-        <ProjectReleaseTab
-          form={form}
-          feedback={feedback}
-          setForm={setForm}
-          disabled={anyBusy || readOnly}
-          inventory={workingVersionId ? inventory : null}
-          metadataUnsaved={form.title !== entry.project.title || form.projectType !== entry.project.projectType}
-          filesBusy={anyBusy || assets.parsingAssets > 0}
-          frozen={readOnly}
-          readOnlyReason={readOnlyReason}
-          dirty={dirty}
-          worldbook={assets.worldbook}
-          regexAssets={assets.regexAssets}
-          startAsset={assets.startAsset}
-          worldbookError={assets.worldbookError}
-          regexError={assets.regexError}
-          startError={assets.startError}
-          worldbookUploaded={assets.worldbookUploaded}
-          regexUploaded={assets.regexUploaded}
-          startUploaded={assets.startUploaded}
-          check={check}
-          onPickWorldbook={assets.pickWorldbook}
-          onPickRegex={assets.pickRegex}
-          onPickStart={assets.pickStart}
-          onRemoveWorldbook={assets.removeWorldbook}
-          onRemoveRegex={assets.removeRegex}
-          onClearAllRegex={assets.clearAllRegex}
-          onRemoveStart={assets.removeStart}
-          onUploadWorldbook={() => void actions.uploadWorldbook()}
-          onUploadRegex={() => void actions.uploadRegex()}
-          onUploadStart={() => void actions.uploadStart()}
-          onDelete={actions.deleteSavedEntry}
-          onOpenVariables={onOpenVariables}
-          onNotice={onNotice}
-          onError={onError}
-        />
-      </div>
-
-      <div
-        id="editor-panel-visuals"
-        role="tabpanel"
-        aria-label="封面与展示图"
-        aria-labelledby="editor-tab-visuals"
-        hidden={activeTab !== "visuals"}
-      >
-        <ProjectVisualsSection
-          onReadSavedCover={checkCover ? readSavedCover : undefined}
-          canAuthor={canAuthor}
-          projectId={entry.project.id}
-          rowVersion={rowVersion}
-          busy={anyBusy}
-          frozen={readOnly}
-          archived={archived}
-          readOnlyReason={readOnlyReason}
-          coverUrl={coverUrl}
-          cover={cover}
-          coverError={feedback.coverError}
-          posX={crop.coverPositionX}
-          posY={crop.coverPositionY}
-          zoom={crop.coverZoom}
-          onCropChange={({ posX, posY, zoom }) => {
-            if (cover.pending) {
-              cover.setCrop({ coverPositionX: posX, coverPositionY: posY, coverZoom: zoom });
-              return;
-            }
-            setForm((prev) => ({
-              ...prev,
-              coverPositionX: String(posX),
-              coverPositionY: String(posY),
-              coverZoom: String(zoom),
-            }));
-          }}
-          onUploadCover={() => void actions.uploadCover()}
-          setBusy={setBusy}
-          onRowVersionChange={setRowVersion}
-          onRefresh={onRefresh}
-          onNotice={onNotice}
-          onError={onError}
-          onPendingChange={setGalleryPending}
-        />
-      </div>
-
-      <div
-        id="editor-panel-advanced"
-        role="tabpanel"
-        aria-label="进阶声明"
-        aria-labelledby="editor-tab-advanced"
-        hidden={activeTab !== "advanced"}
-      >
-        <ProjectAdvancedTab
-          form={form}
-          feedback={feedback}
-          setForm={setForm}
-          disabled={anyBusy || readOnly}
-          variablePreview={variablePreview}
-          onRetryVariables={onRetryVariables}
-          previousEstimate={previousEstimate}
-          systemTokenEstimate={liveTokenEstimate}
-          worldbookEntries={liveWorldbookEntries}
-          worldbookPending={Boolean(assets.worldbook && !assets.worldbookUploaded)}
-          tokenFocusRequest={tokenFocusRequest}
-          requirementFocusRequest={requirementFocusRequest}
-          onTokenFocusHandled={onTokenFocusHandled}
-          onRequirementFocusHandled={onRequirementFocusHandled}
-          onOpenFiles={() => onSelectTab("release")}
-        />
-      </div>
-
-      <div
-        id="editor-panel-manage"
-        role="tabpanel"
-        aria-label="合集、记录与管理"
-        aria-labelledby="editor-tab-manage"
-        hidden={activeTab !== "manage"}
-      >
-        <ProjectManageTab
-          onMembershipDirtyChange={setMembershipDirty}
-          canAuthor={canAuthor}
-          entry={entry}
-          collections={collections}
-          rowVersion={rowVersion}
-          busy={anyBusy}
-          visibilityRecovery={visibilityRecovery}
-          visibilityOpen={visibilityOpen}
-          setVisibilityOpen={setVisibilityOpen}
-          dangerOpen={dangerOpen}
-          onDangerOpenChange={setDangerOpen}
-          submissions={submissions}
-          submissionError={submissionError}
-          setBusy={setBusy}
-          onRowVersionChange={setRowVersion}
-          onRefresh={onRefresh}
-          onReloadMemberships={onReloadMemberships}
-          onNotice={onNotice}
-          onError={onError}
-          onWithdraw={(submission) => setPendingWithdraw(submission)}
-        />
-      </div>
-    </>
   );
 }

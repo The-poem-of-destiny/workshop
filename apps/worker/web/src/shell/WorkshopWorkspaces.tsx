@@ -40,9 +40,14 @@ class DeferredView extends Component<{ title: string; children: ReactNode }, { f
   override render() {
     if (this.state.failed) {
       return (
-        <section className="panel" role="alert">
-          <h2>{this.props.title}暂时无法显示</h2>
-          <p className="hint">请检查网络连接后刷新页面重试，或通过侧栏返回其他页面。</p>
+        <section
+          className="grid justify-items-start gap-2.5 rounded-lg border border-border bg-surface p-4 shadow-md"
+          role="alert"
+        >
+          <h2 className="m-0 text-base font-semibold text-ink">{this.props.title}暂时无法显示</h2>
+          <p className="m-0 text-sm leading-[1.55] text-muted">
+            请检查网络连接后刷新页面重试，或通过侧栏返回其他页面。
+          </p>
           <Button type="button" onClick={() => window.location.reload()}>
             刷新页面
           </Button>
@@ -52,7 +57,11 @@ class DeferredView extends Component<{ title: string; children: ReactNode }, { f
     return (
       <Suspense
         fallback={
-          <section className="panel" role="status" aria-live="polite">
+          <section
+            className="rounded-lg border border-border bg-surface p-4 text-sm text-muted shadow-md"
+            role="status"
+            aria-live="polite"
+          >
             正在加载{this.props.title}…
           </section>
         }

@@ -1,15 +1,18 @@
+import { clsx } from "clsx";
 import { Bookmark, Check, History } from "lucide-react";
 import { type MouseEvent, useState } from "react";
+import { Badge, projectTypeBadgeClass } from "../../components/ui/badge";
 import {
-  AuthorByline,
-  CardInstallBadge,
+  CARD_SURFACE_CLASS,
+  CardAuthorByline,
+  CardCoverMedia,
   CardInstallHint,
-  CardMoreMenu,
   CardStatGroup,
-  CardSubscribedRibbon,
   type ProjectCardProps,
-} from "./ProjectCardParts";
-import { projectCoverStyle } from "./projectCoverStyle";
+  TITLE_BUTTON_CLASS,
+  TYPE_ACCENT_CLASS,
+} from "./CardMetaParts";
+import { CardMoreMenu } from "./CardMoreMenu";
 import { projectDate } from "./projectDate";
 import { ProjectTypeIcon } from "./projectTypeIcons";
 
@@ -36,10 +39,12 @@ export function ProjectCardCompact({
   const [failedCoverUrl, setFailedCoverUrl] = useState<string | null>(null);
   const hasCover = Boolean(project.coverUrl && project.coverUrl !== failedCoverUrl);
   const open = (event: MouseEvent<HTMLElement>): void => onOpen(project, event.currentTarget);
+  const typeAccentClass = (project.projectType && TYPE_ACCENT_CLASS[project.projectType]) || "[--type-accent:#e8c37a]";
 
   const moreMenu = (
     <CardMoreMenu
       project={project}
+      layout={layout === "list" ? "list" : "compact-card"}
       installState={installState}
       installing={installing}
       subscribed={subscribed}
@@ -65,18 +70,30 @@ export function ProjectCardCompact({
     const hasStatuses = hasInstallStatus || subscribed === true || Boolean(project.archivedAt);
 
     return (
-      <article className="card compact-list-card" data-type={project.projectType ?? undefined}>
+      <article
+        className={clsx(
+          CARD_SURFACE_CLASS,
+          typeAccentClass,
+          "compact-list-card border border-border bg-surface hover:border-[color-mix(in_srgb,var(--type-accent)_65%,rgba(255,255,255,0.14))]",
+        )}
+        data-type={project.projectType ?? undefined}
+      >
         <div className="compact-list-grid">
           <h3 className="compact-list-title">
-            <button className="card-title compact-list-title-button" type="button" onClick={open} title={project.title}>
+            <button
+              className={clsx(TITLE_BUTTON_CLASS, "compact-list-title-button line-clamp-2")}
+              type="button"
+              onClick={open}
+              title={project.title}
+            >
               {project.title}
             </button>
           </h3>
           <div className="compact-list-metadata">
             {project.projectType ? (
               <div className="compact-list-type-slot">
-                <span className="project-type-tag whitespace-nowrap" data-type={project.projectType}>
-                  <ProjectTypeIcon type={project.projectType} className="project-type-icon" />
+                <span className={projectTypeBadgeClass(project.projectType)} data-type={project.projectType}>
+                  <ProjectTypeIcon type={project.projectType} className="size-3 flex-none opacity-90" />
                   {project.projectType}
                 </span>
               </div>
@@ -105,11 +122,15 @@ export function ProjectCardCompact({
                     已订阅
                   </span>
                 ) : null}
-                {project.archivedAt ? <span className="card-archived-badge">已归档</span> : null}
+                {project.archivedAt ? (
+                  <Badge tone="accent" size="xs">
+                    已归档
+                  </Badge>
+                ) : null}
               </span>
             ) : null}
             <div className="compact-list-author">
-              <AuthorByline author={project.author} onAuthor={onAuthor} compact />
+              <CardAuthorByline author={project.author} layout="list" compact onAuthor={onAuthor} />
             </div>
             <time
               className="compact-list-updated"
@@ -123,63 +144,68 @@ export function ProjectCardCompact({
           </div>
           <div className="compact-list-menu">{moreMenu}</div>
         </div>
-        <CardInstallHint installHint={installHint} />
+        <CardInstallHint installHint={installHint} layout="list" />
       </article>
     );
   }
 
   return (
     <article
-      className={`card${subscribed === true ? " is-subscribed" : ""} group @container compact-card-frame`}
+      className={clsx(
+        CARD_SURFACE_CLASS,
+        typeAccentClass,
+        "group @container compact-card-frame flex flex-col rounded-xl border border-white/8 bg-[#1c1f27] shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_10px_24px_rgba(0,0,0,0.26)] hover:border-[color-mix(in_srgb,var(--type-accent)_68%,rgba(255,255,255,0.14))]",
+      )}
       data-type={project.projectType ?? undefined}
     >
-      <div className={`card-media${hasCover ? "" : " card-media-empty"}`}>
-        <button className="card-cover-button" type="button" onClick={open} aria-label={`查看 ${project.title}`}>
-          <span className={`cover${hasCover ? "" : " cover-placeholder"}`}>
-            {hasCover ? (
-              <img
-                src={project.coverUrl!}
-                alt=""
-                loading="lazy"
-                decoding="async"
-                onError={() => setFailedCoverUrl(project.coverUrl)}
-                style={projectCoverStyle(project)}
-              />
-            ) : (
-              <span className="cover-placeholder-emblem" aria-hidden="true">
-                <ProjectTypeIcon type={project.projectType} />
-              </span>
-            )}
-          </span>
-        </button>
-        <CardInstallBadge installState={installState} compact />
-        <CardSubscribedRibbon subscribed={subscribed} />
-        <div className="compact-card-menu">{moreMenu}</div>
-      </div>
+      <CardCoverMedia
+        project={project}
+        layout="cards"
+        compact
+        hasCover={hasCover}
+        subscribed={subscribed}
+        installState={installState}
+        effectivePool={null}
+        moreMenu={moreMenu}
+        onOpen={open}
+        onCoverError={() => setFailedCoverUrl(project.coverUrl)}
+      />
       <div className="compact-card-body">
         <div className="compact-card-title-row">
           <h3 className="compact-card-title">
-            <button className="card-title" type="button" onClick={open} title={project.title}>
+            <button
+              className={clsx(TITLE_BUTTON_CLASS, "line-clamp-2")}
+              type="button"
+              onClick={open}
+              title={project.title}
+            >
               {project.title}
             </button>
           </h3>
-          {project.archivedAt ? <span className="card-archived-badge">已归档</span> : null}
+          {project.archivedAt ? (
+            <Badge tone="accent" size="xs">
+              已归档
+            </Badge>
+          ) : null}
         </div>
         <div className="compact-card-metadata">
           {project.projectType ? (
             <div className="flex min-w-0">
-              <span className="project-type-tag compact-card-type" data-type={project.projectType}>
-                <ProjectTypeIcon type={project.projectType} className="project-type-icon" />
+              <span
+                className={projectTypeBadgeClass(project.projectType, "compact-card-type")}
+                data-type={project.projectType}
+              >
+                <ProjectTypeIcon type={project.projectType} className="size-3 flex-none opacity-90" />
                 {project.projectType}
               </span>
             </div>
           ) : null}
           <div className="compact-card-stats">
-            <CardStatGroup counts={project.counts} compact />
+            <CardStatGroup counts={project.counts} layout="compact" />
           </div>
         </div>
       </div>
-      <CardInstallHint installHint={installHint} />
+      <CardInstallHint installHint={installHint} layout="cards" />
     </article>
   );
 }

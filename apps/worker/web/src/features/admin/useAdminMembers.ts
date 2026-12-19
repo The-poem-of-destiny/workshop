@@ -1,5 +1,7 @@
 import { useCallback, useRef, useState } from "react";
-import { type AdminMember, ApiError, api, formatUserError, getSessionGeneration } from "../../api";
+import { type AdminMember, ApiError, api, formatUserError } from "../../api";
+import { useAsyncAction } from "../../hooks/useAsyncAction";
+import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 
 type Role = "member" | "reviewer" | "owner";
 
@@ -29,42 +31,39 @@ export function useAdminMembers({ onError, onNotice }: AdminMembersOptions) {
   const [memberRoleFilter, setMemberRoleFilter] = useState<"all" | Role>("all");
   const [memberError, setMemberError] = useState<string | null>(null);
   const [pendingRole, setPendingRole] = useState<{ member: AdminMember; role: Role } | null>(null);
-  const [roleBusy, setRoleBusy] = useState(false);
+  const { busy: roleBusy, run: runRole } = useAsyncAction();
   const [pendingBan, setPendingBan] = useState<{ member: AdminMember; banned: boolean } | null>(null);
   const [banReason, setBanReason] = useState("");
-  const [banBusy, setBanBusy] = useState(false);
+  const { busy: banBusy, run: runBan } = useAsyncAction();
   const memberLoadingRef = useRef(false);
-  const memberGeneration = useRef(0);
-  const roleBusyRef = useRef(false);
-  const banBusyRef = useRef(false);
+  const { begin: beginMemberLoad, invalidate: invalidateMemberLoad } = useSessionRequestGuard();
 
   const resetMemberLoads = useCallback(() => {
-    memberGeneration.current += 1;
+    invalidateMemberLoad();
     memberLoadingRef.current = false;
     setMemberLoadingMore(false);
-  }, []);
+  }, [invalidateMemberLoad]);
 
   async function loadMoreMembers(): Promise<void> {
     if (!memberCursor || memberLoadingRef.current) return;
-    const generation = ++memberGeneration.current;
-    const sessionGeneration = getSessionGeneration();
+    const req = beginMemberLoad();
     memberLoadingRef.current = true;
     setMemberLoadingMore(true);
     try {
       const result = await api.adminMembers(memberCursor);
-      if (generation !== memberGeneration.current || sessionGeneration !== getSessionGeneration()) return;
+      if (!req.isCurrent()) return;
       setMembers((previous) => {
         const seen = new Set(previous.map((item) => item.id));
         return [...previous, ...result.items.filter((item) => !seen.has(item.id))];
       });
       setMemberCursor(result.nextCursor);
     } catch (value) {
-      if (generation !== memberGeneration.current || sessionGeneration !== getSessionGeneration()) return;
+      if (!req.isCurrent()) return;
       const msg = `成员加载失败：${formatUserError(value)}`;
       onError(msg);
       setMemberError(msg);
     } finally {
-      if (generation === memberGeneration.current) {
+      if (req.isCurrent()) {
         memberLoadingRef.current = false;
         setMemberLoadingMore(false);
       }
@@ -77,23 +76,20 @@ export function useAdminMembers({ onError, onNotice }: AdminMembersOptions) {
   }
 
   async function confirmRoleChange(): Promise<void> {
-    if (!pendingRole || roleBusyRef.current) return;
+    if (!pendingRole) return;
     const { member, role } = pendingRole;
-    roleBusyRef.current = true;
-    setRoleBusy(true);
-    try {
-      await api.adminSetRole(member.id, role);
-      setMembers((previous) => previous.map((item) => (item.id === member.id ? { ...item, role } : item)));
-      setMemberError(null);
-      setPendingRole(null);
-      onNotice(`已将 ${member.globalName || member.username} 的角色改为${ROLE_LABELS[role]}。`);
-    } catch (value) {
-      setMemberError(roleErrorMessage(value));
-      setPendingRole(null);
-    } finally {
-      roleBusyRef.current = false;
-      setRoleBusy(false);
-    }
+    await runRole(async () => {
+      try {
+        await api.adminSetRole(member.id, role);
+        setMembers((previous) => previous.map((item) => (item.id === member.id ? { ...item, role } : item)));
+        setMemberError(null);
+        setPendingRole(null);
+        onNotice(`已将 ${member.globalName || member.username} 的角色改为${ROLE_LABELS[role]}。`);
+      } catch (value) {
+        setMemberError(roleErrorMessage(value));
+        setPendingRole(null);
+      }
+    });
   }
   function requestBanChange(member: AdminMember, banned: boolean): void {
     setMemberError(null);
@@ -102,30 +98,27 @@ export function useAdminMembers({ onError, onNotice }: AdminMembersOptions) {
   }
 
   async function confirmBanChange(): Promise<void> {
-    if (!pendingBan || banBusyRef.current) return;
+    if (!pendingBan) return;
     const { member, banned } = pendingBan;
     const reason = banned ? banReason.trim() || undefined : undefined;
-    banBusyRef.current = true;
-    setBanBusy(true);
-    try {
-      const result = await api.adminSetBan(member.id, { banned, ...(reason ? { reason } : {}) });
-      setMembers((previous) =>
-        previous.map((item) =>
-          item.id === member.id ? { ...item, bannedAt: result.bannedAt, banReason: result.banReason } : item,
-        ),
-      );
-      setMemberError(null);
-      setPendingBan(null);
-      setBanReason("");
-      const name = member.globalName || member.username;
-      onNotice(banned ? `已封禁成员 ${name}。` : `已解封成员 ${name}。`);
-    } catch (value) {
-      setMemberError(formatUserError(value));
-      setPendingBan(null);
-    } finally {
-      banBusyRef.current = false;
-      setBanBusy(false);
-    }
+    await runBan(async () => {
+      try {
+        const result = await api.adminSetBan(member.id, { banned, ...(reason ? { reason } : {}) });
+        setMembers((previous) =>
+          previous.map((item) =>
+            item.id === member.id ? { ...item, bannedAt: result.bannedAt, banReason: result.banReason } : item,
+          ),
+        );
+        setMemberError(null);
+        setPendingBan(null);
+        setBanReason("");
+        const name = member.globalName || member.username;
+        onNotice(banned ? `已封禁成员 ${name}。` : `已解封成员 ${name}。`);
+      } catch (value) {
+        setMemberError(formatUserError(value));
+        setPendingBan(null);
+      }
+    });
   }
 
   const visibleMembers =

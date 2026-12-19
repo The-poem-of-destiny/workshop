@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import { ImageIcon, Move, RotateCcw } from "lucide-react";
 import { type PointerEvent, useRef } from "react";
+import { FieldError, FieldHint } from "../../../components/ui/field";
 import { formatBytes } from "./preview";
 import { IMAGE_ACCEPT, type PendingImage } from "./usePendingImage";
 
@@ -18,13 +19,13 @@ export function ImagePicker({
   hint,
   uploadLabel,
   disabled,
-  fullWidth = false,
   currentUrl,
   currentAlt,
   pending,
   checking,
   error,
   crop,
+  fullWidth = false,
   onPick,
   onClear,
   onUpload,
@@ -34,19 +35,20 @@ export function ImagePicker({
   hint: string;
   uploadLabel?: string;
   disabled: boolean;
-  fullWidth?: boolean;
   currentUrl: string | null;
   currentAlt: string;
   pending: PendingImage | null;
   checking: boolean;
   error: string | null;
   crop?: CoverCropState;
+  fullWidth?: boolean;
   onPick: (file: File | undefined) => void;
   onClear: () => void;
   onUpload?: () => void;
 }) {
   const dragRef = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null);
   const displayUrl = pending?.url ?? currentUrl;
+  const maxFrameClass = fullWidth ? "max-w-full" : "max-w-[440px]";
 
   function beginDrag(event: PointerEvent<HTMLElement>): void {
     if (!crop || disabled || !displayUrl) return;
@@ -78,8 +80,6 @@ export function ImagePicker({
     dragRef.current = null;
   }
 
-  const maxWidthClass = fullWidth ? "max-w-full" : "max-w-[440px]";
-
   return (
     <div className={clsx("image-picker grid min-w-0 gap-2.5", crop && "image-picker-cover")}>
       <div className="grid min-w-0 gap-2">
@@ -87,8 +87,8 @@ export function ImagePicker({
           <figure className="m-0 grid gap-1.5">
             <div
               className={clsx(
-                "relative aspect-video w-full overflow-hidden rounded-lg border border-[var(--border-strong)] bg-[#101218]",
-                maxWidthClass,
+                "relative aspect-video w-full overflow-hidden rounded-lg border border-border-strong bg-[#101218]",
+                maxFrameClass,
                 crop && !disabled && "cursor-grab touch-none active:cursor-grabbing",
               )}
               onPointerDown={beginDrag}
@@ -112,7 +112,7 @@ export function ImagePicker({
               />
               {crop && !disabled ? (
                 <span
-                  className="pointer-events-none absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-[5px] bg-[rgba(14,16,22,0.82)] px-2 py-[3px] text-xs text-[#efeee9]"
+                  className="pointer-events-none absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-md bg-bg/85 px-2 py-0.5 text-xs text-ink"
                   aria-hidden="true"
                 >
                   <Move className="size-3" />
@@ -120,7 +120,7 @@ export function ImagePicker({
                 </span>
               ) : null}
             </div>
-            <figcaption className="text-[13px] text-[var(--muted)]">
+            <figcaption className="text-compact text-muted">
               {pending
                 ? pending.compression
                   ? `已自动压缩：${formatBytes(pending.compression.originalBytes)} (${pending.compression.originalWidth}×${pending.compression.originalHeight}) → ${formatBytes(pending.file.size)} (${pending.width}×${pending.height} · ${pending.compression.outputFormat.toUpperCase()})`
@@ -131,8 +131,8 @@ export function ImagePicker({
         ) : (
           <div
             className={clsx(
-              "flex aspect-video w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--surface-muted)] text-[13px] text-[var(--dim)]",
-              maxWidthClass,
+              "flex aspect-video w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-border-strong bg-surface-muted text-compact text-dim",
+              maxFrameClass,
             )}
           >
             <ImageIcon className="size-6 opacity-55" aria-hidden="true" />
@@ -144,20 +144,20 @@ export function ImagePicker({
       {crop && displayUrl ? (
         <div
           className={clsx(
-            "flex flex-wrap items-center gap-x-3.5 gap-y-2 rounded-[7px] border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 py-2",
-            maxWidthClass,
+            "flex flex-wrap items-end gap-x-3.5 gap-y-2.5 rounded-lg border border-border bg-surface-muted px-2.5 py-2",
+            maxFrameClass,
           )}
         >
-          <label className="flex min-w-[180px] flex-1 flex-wrap items-center gap-x-2.5 text-[13px] text-[var(--muted)]">
-            <span className="shrink-0 tabular-nums">画面缩放 {crop.zoom.toFixed(2)}×</span>
+          <label className="flex flex-[1_1_180px] flex-wrap items-center gap-x-2.5 text-compact text-muted">
+            <span className="flex-none tabular-nums">画面缩放 {crop.zoom.toFixed(2)}×</span>
             <input
               type="range"
+              className="m-0 min-h-11 min-w-0 flex-auto accent-[var(--accent)]"
               min="1"
               max="3"
               step="0.05"
               value={crop.zoom}
               disabled={disabled}
-              className="m-0 min-h-9 min-w-0 flex-1 accent-[var(--accent)]"
               onChange={(event) =>
                 crop.onChange({ posX: crop.posX, posY: crop.posY, zoom: Number(event.target.value) })
               }
@@ -165,33 +165,28 @@ export function ImagePicker({
           </label>
           <button
             type="button"
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2.5 text-xs font-medium text-[var(--text)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-45"
+            className="inline-flex min-h-11 items-center gap-1 rounded-md border border-border-strong bg-surface-raised px-2.5 py-1 text-compact font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft disabled:opacity-45 [&_svg]:size-3.5"
             disabled={disabled || (crop.posX === 50 && crop.posY === 50 && crop.zoom === 1)}
             onClick={() => crop.onChange({ posX: 50, posY: 50, zoom: 1 })}
           >
-            <RotateCcw className="size-3.5" aria-hidden="true" />
+            <RotateCcw aria-hidden="true" />
             居中重置
           </button>
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap gap-2">
         <label
-          className={clsx(
-            "relative inline-flex h-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3.5 text-xs font-medium text-[var(--text)] transition-colors focus-within:border-[var(--accent)] focus-within:ring-[3px] focus-within:ring-[var(--accent)]/16",
-            disabled
-              ? "cursor-not-allowed opacity-50"
-              : "cursor-pointer hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]",
-          )}
+          className="relative inline-flex h-9 cursor-pointer items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3.5 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft focus-within:border-accent focus-within:ring-[3px] focus-within:ring-accent/16 has-[input:disabled]:opacity-60"
           htmlFor={id}
         >
           {pending ? "重新选择" : label}
           <input
             id={id}
             type="file"
+            className="pointer-events-none absolute size-px opacity-0"
             accept={IMAGE_ACCEPT}
             disabled={disabled}
-            className="sr-only"
             onChange={(event) => {
               onPick(event.target.files?.[0]);
               event.target.value = "";
@@ -203,8 +198,8 @@ export function ImagePicker({
             type="button"
             className={
               pending
-                ? "inline-flex h-9 items-center justify-center rounded-md border border-[var(--accent)] bg-[var(--accent)] px-4 text-xs font-semibold text-[var(--accent-ink)] transition-opacity hover:opacity-90 disabled:opacity-45"
-                : "inline-flex h-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3.5 text-xs font-medium text-[var(--text)] transition-colors disabled:opacity-45"
+                ? "inline-flex h-9 items-center justify-center rounded-md border border-accent bg-accent px-4 text-xs font-semibold text-accent-ink transition-opacity hover:opacity-90 disabled:opacity-45"
+                : "inline-flex h-9 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3.5 text-xs font-medium text-ink transition-colors disabled:opacity-45"
             }
             onClick={onUpload}
             disabled={disabled || !pending}
@@ -217,23 +212,19 @@ export function ImagePicker({
             type="button"
             onClick={onClear}
             disabled={disabled}
-            className="inline-flex h-9 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3.5 text-xs font-medium text-[var(--muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)] disabled:opacity-45"
+            className="inline-flex h-9 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3.5 text-xs font-medium text-muted transition-colors hover:border-accent hover:text-ink disabled:opacity-45"
           >
             取消选择
           </button>
         ) : null}
       </div>
       {checking ? (
-        <p className="m-0 text-xs text-[var(--muted)]" role="status">
+        <p className="m-0 text-compact text-muted" role="status">
           正在读取并处理图片…
         </p>
       ) : null}
-      {error ? (
-        <p className="m-0 text-[13px] leading-[1.5] text-[var(--danger)]" role="alert">
-          {error}
-        </p>
-      ) : null}
-      <p className="m-0 text-[13px] leading-[1.5] text-[var(--dim)]">{hint}</p>
+      {error ? <FieldError role="alert">{error}</FieldError> : null}
+      <FieldHint>{hint}</FieldHint>
     </div>
   );
 }

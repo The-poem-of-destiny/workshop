@@ -144,7 +144,7 @@ export function DraftRowActions({
         <MoreHorizontal className="size-4" aria-hidden="true" />
       </button>
       {expanded ? (
-        <div className="absolute top-full right-0 z-10 mt-1 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] p-1 shadow-lg">
+        <div className="absolute top-full right-0 z-10 mt-1 rounded-lg border border-border-strong bg-surface p-1 shadow-lg">
           <button type="button" className="min-h-11! whitespace-nowrap" onClick={showDialog}>
             {needsCheck ? "核对删除状态" : "删除草稿"}
           </button>
@@ -169,7 +169,7 @@ export function DraftRowActions({
             role="alert"
             tabIndex={-1}
             ref={focusError}
-            className="rounded-md border border-[var(--border-strong)] p-3 text-sm"
+            className="rounded-md border border-border-strong p-3 text-sm"
           >
             {error}
           </div>
