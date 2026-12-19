@@ -502,7 +502,10 @@ async function checkMobileBrowseAndDetail(ctx) {
     await observePage(page);
     await page.route(/\/api\/v1\/projects\/[^/?]+$/, async (route) => {
       const response = await route.fetch();
-      await route.fulfill({ response, json: { ...(await response.json()), publishedAt: null, updatedAt: "2026-12-15" } });
+      await route.fulfill({
+        response,
+        json: { ...(await response.json()), publishedAt: null, updatedAt: "2026-12-15" },
+      });
     });
     const previous = `${base}/api/v1/health`;
     await page.goto(previous);
