@@ -540,8 +540,7 @@ export function ProjectDetail({
                   </div>
                 </dl>
                 <p className="m-0 text-xs leading-normal text-muted">
-                  更新 {updatedDate}
-                  {project.publishedAt && publishedDate !== updatedDate ? ` · 首发 ${publishedDate}` : ""}
+                  {`更新 ${updatedDate} · 首发 ${publishedDate}`}
                 </p>
               </section>
 

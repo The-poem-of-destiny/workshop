@@ -173,6 +173,13 @@ async function checkAnonymousSearchAndDetail(ctx, state) {
   await check("browser anonymous search and detail", async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     await observePage(page, { allowIntroSplash: true });
+    await page.route(`**/api/v1/projects/${fixture.id}`, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        json: { ...(await response.json()), publishedAt: "2026-12-15", updatedAt: "2026-12-15" },
+      });
+    });
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
     const skipIntro = page.getByRole("button", { name: "跳过开场动画", exact: true });
     if (await skipIntro.isVisible()) {
@@ -188,6 +195,7 @@ async function checkAnonymousSearchAndDetail(ctx, state) {
     await page.locator(".detail").waitFor({ state: "visible" });
     const detail = page.getByRole("dialog", { name: "E2E Project", exact: true });
     await detail.getByRole("heading", { name: "E2E Project", exact: true }).waitFor();
+    await detail.getByText("更新 2026-12-15 · 首发 2026-12-15", { exact: true }).waitFor();
     await checkPublishedCover(detail.locator(".media-stage"), "project detail");
     async function resizeDetail(width) {
       await page.setViewportSize({ width, height: 900 });
@@ -492,6 +500,10 @@ async function checkMobileBrowseAndDetail(ctx) {
   await check("browser mobile browse and detail", async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true });
     await observePage(page);
+    await page.route(/\/api\/v1\/projects\/[^/?]+$/, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), publishedAt: null, updatedAt: "2026-12-15" } });
+    });
     const previous = `${base}/api/v1/health`;
     await page.goto(previous);
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
@@ -502,6 +514,7 @@ async function checkMobileBrowseAndDetail(ctx) {
     const opener = page.locator(".card").first().locator(".card-title");
     await opener.click();
     await page.locator(".detail").getByLabel("项目数据").waitFor();
+    await page.locator(".detail").getByText("更新 2026-12-15 · 首发 日期未知", { exact: true }).waitFor();
     await screenshot(page, "detail-mobile");
     assert(page.url() === `${base}/`, "detail preserves the catalogue URL");
     await page.goBack();
