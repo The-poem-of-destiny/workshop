@@ -125,12 +125,12 @@ async function canPointAt(locator) {
   });
 }
 
-async function swipeUp(page, locator) {
+async function swipePreview(page, locator, { reverse = false } = {}) {
   const box = await locator.boundingBox();
   assert(box && box.height > 40, "the dialog offers usable touch reading space");
   const client = await page.context().newCDPSession(page);
   const x = Math.round(box.x + box.width / 2);
-  const y = (index) => Math.round(box.y + box.height * (0.85 - (0.7 * index) / 6));
+  const y = (index) => Math.round(box.y + box.height * (0.85 - (0.7 * (reverse ? 6 - index : index)) / 6));
   try {
     await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: y(0) }] });
     for (let index = 1; index <= 6; index += 1) {
@@ -141,6 +141,40 @@ async function swipeUp(page, locator) {
   } finally {
     await client.detach();
   }
+}
+
+// Sample after native focus/viewport changes settle, not during full-page screenshots.
+async function settledViewportScroll(dialog) {
+  return dialog.evaluate(async () => {
+    const take = () => ({
+      hostTop: parent.scrollY,
+      hostMax: parent.document.documentElement.scrollHeight - parent.innerHeight,
+      frameTop: scrollY,
+      frameMax: document.documentElement.scrollHeight - innerHeight,
+    });
+    const deadline = performance.now() + 5000;
+    let previous = "";
+    let stable = 0;
+    while (performance.now() < deadline) {
+      await new Promise(requestAnimationFrame);
+      const state = take();
+      const signature = JSON.stringify(state);
+      stable = signature === previous ? stable + 1 : 0;
+      if (stable >= 5) return state;
+      previous = signature;
+    }
+    throw new Error("host and Workshop scroll positions did not settle");
+  });
+}
+
+function assertNoScrollLeak(before, after, direction) {
+  assert(
+    after.hostTop === before.hostTop &&
+      after.frameTop === before.frameTop &&
+      after.hostMax === before.hostMax &&
+      after.frameMax === before.frameMax,
+    `${direction} gesture changed the host or Workshop background scroll: ${JSON.stringify({ before, after })}`,
+  );
 }
 
 async function waitUntilShown(locator) {
@@ -201,32 +235,42 @@ export async function runInstalledDialogScrollCheck({ base, browser, observePage
           }
           await screenshot(page, `install-preview-${mobile ? "touch" : "short-desktop"}-initial`);
 
-          const hostScrollBefore = await page.evaluate(() => window.scrollY);
-          const iframeScrollBefore = await dialog.evaluate(() => window.scrollY);
           const body = dialog.getByRole("region", { name: "操作详情" });
-          if (mobile) {
-            for (let index = 0; index < 12 && !(await canPointAt(last)); index += 1) {
-              await swipeUp(page, body);
-            }
-          } else {
+          if (!mobile) {
             const bounds = await body.boundingBox();
             assert(bounds, "preview body is available to the wheel");
             await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+          }
+          const before = await settledViewportScroll(dialog);
+          assert(before.frameTop > 0, "the Workshop background can scroll toward its top");
+          assert(before.hostTop < before.hostMax, "the host background can scroll toward its bottom");
+          assert(await body.evaluate((node) => node.scrollTop === 0), "the preview starts at its top boundary");
+
+          // An upward input at the preview boundary could leak into the Workshop
+          // document, which has real upward scroll room in this synthetic host.
+          if (mobile) await swipePreview(page, body, { reverse: true });
+          else await page.mouse.wheel(0, -5000);
+          assertNoScrollLeak(before, await settledViewportScroll(dialog), "upward");
+
+          const atBottom = () => body.evaluate((node) => node.scrollTop + node.clientHeight >= node.scrollHeight - 1);
+          if (mobile) {
+            for (let index = 0; index < 12 && !(await atBottom()); index += 1) {
+              await swipePreview(page, body);
+            }
+          } else {
             await page.mouse.wheel(0, 5000);
           }
           await waitUntilShown(last);
+          const bottom = await settledViewportScroll(dialog);
+          assert(await atBottom(), "a real input reaches the preview’s bottom boundary");
+          assertNoScrollLeak(before, bottom, "downward");
+          assert(bottom.hostTop < bottom.hostMax, "the host still has downward scroll room at the preview bottom");
+          if (mobile) await swipePreview(page, body);
+          else await page.mouse.wheel(0, 5000);
+          assertNoScrollLeak(bottom, await settledViewportScroll(dialog), "outward at bottom");
           assert(await canPointAt(heading), "dialog title remains visible while reading the last entry");
           assert(await canPointAt(confirm), "the footer does not scroll away with preview data");
           await screenshot(page, `install-preview-${mobile ? "touch" : "short-desktop"}-scrolled`);
-
-          assert(
-            (await page.evaluate(() => window.scrollY)) === hostScrollBefore,
-            "preview scrolling stays in the iframe",
-          );
-          assert(
-            (await dialog.evaluate(() => window.scrollY)) === iframeScrollBefore,
-            "preview does not scroll the Workshop background",
-          );
 
           if (!mobile) {
             const onDisclosure = () =>
