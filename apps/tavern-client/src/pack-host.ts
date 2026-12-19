@@ -20,28 +20,49 @@ function cloneJson<T>(value: T): T {
 export function inspectExternalPackContainer(
   kind: PackKind,
   rawContainer: unknown,
-): { ok: true; external: Record<string, unknown> } | { ok: false; reason: string } {
+): { ok: true; external: Record<string, unknown> } | { ok: false; reason: string; scope: "root" | "external" } {
   const slot = PACK_SLOTS[kind];
-  if (!slot) return { ok: false, reason: `未知受控槽位：${String(kind)}` };
+  if (!slot) return { ok: false, reason: `未知受控槽位：${String(kind)}`, scope: "root" };
   if (rawContainer === null || rawContainer === undefined) return { ok: true, external: {} };
   if (!isPlainRecord(rawContainer)) {
-    return { ok: false, reason: `角色变量 ${slot.containerKey} 不是有效对象` };
-  }
-  if (
-    kind === "start" &&
-    "user" in rawContainer &&
-    rawContainer.user !== null &&
-    rawContainer.user !== undefined &&
-    !isPlainRecord(rawContainer.user)
-  ) {
-    return { ok: false, reason: "角色个人开局设定（dp_content.user）结构异常" };
+    return { ok: false, reason: `角色变量 ${slot.containerKey} 不是有效对象`, scope: "root" };
   }
   const externalValue = rawContainer[slot.externalField];
   if (externalValue === undefined) return { ok: true, external: {} };
   if (!isPlainRecord(externalValue)) {
-    return { ok: false, reason: `角色外部设定列表（${slot.containerKey}.${slot.externalField}）结构损坏` };
+    return {
+      ok: false,
+      reason: `角色外部设定列表（${slot.containerKey}.${slot.externalField}）结构损坏`,
+      scope: "external",
+    };
   }
   return { ok: true, external: externalValue };
+}
+
+export function deleteExternalPackKey(kind: PackKind, rawContainer: unknown, rawKey: string): Record<string, unknown> {
+  const slot = PACK_SLOTS[kind];
+  const inspected = inspectExternalPackContainer(kind, rawContainer);
+  if (!inspected.ok) throw new Error(inspected.reason);
+  const base: Record<string, unknown> = isPlainRecord(rawContainer) ? cloneJson(rawContainer) : {};
+  if (kind === "start" && !("user" in base)) base.user = null;
+  const nextExternal: Record<string, unknown> = { ...cloneJson(inspected.external) };
+  delete nextExternal[rawKey];
+  base[slot.externalField] = nextExternal;
+  return base;
+}
+
+export function resetExternalPackContainer(kind: PackKind, rawContainer: unknown): Record<string, unknown> {
+  const slot = PACK_SLOTS[kind];
+  if (isPlainRecord(rawContainer)) {
+    const base = cloneJson(rawContainer);
+    if (kind === "start" && !("user" in base)) base.user = null;
+    base[slot.externalField] = {};
+    return base;
+  }
+  return {
+    ...(kind === "start" ? { user: null } : {}),
+    [slot.externalField]: {},
+  };
 }
 
 export function writeExternalPackSlot(

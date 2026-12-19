@@ -18,7 +18,8 @@ await build({
   outfile,
   logLevel: "silent",
 });
-const { canRoundTripCharacterRegex, characterRegexHost } = await import(pathToFileURL(outfile).href);
+const { canRoundTripCharacterRegex, characterRegexHost, characterRegexRewriteWarning, isTavernHelperVersionAtLeast } =
+  await import(pathToFileURL(outfile).href);
 after(() => rm(dir, { recursive: true, force: true }));
 test("actual TH legacy scope branch is never selected by the production adapter", async () => {
   let stored = [];
@@ -44,7 +45,7 @@ test("actual TH legacy scope branch is never selected by the production adapter"
   assert.equal(get({ scope: "character" })[0].scope, "character");
 });
 
-test("raw regex proof fails closed on unsupported host, shallow card, ambiguous selection, or differing mirror", () => {
+test("raw regex proof accepts TavernHelper >= 4.13.1 and warns without blocking on older versions or non-default fields", () => {
   const visible = regex({
     id: "uuid",
     enabled: true,
@@ -58,8 +59,20 @@ test("raw regex proof fails closed on unsupported host, shallow card, ambiguous 
   const card = { avatar: "card.png", shallow: false, data, json_data: JSON.stringify({ data }) };
   const proof = (cards, version = "4.13.1") =>
     canRoundTripCharacterRegex({ characterId: "0", characters: cards }, "card.png", [visible], version);
-  assert.equal(proof([card]), true);
-  assert.equal(proof([card], "4.13.2"), false);
+
+  assert.equal(isTavernHelperVersionAtLeast("4.13.1"), true);
+  assert.equal(isTavernHelperVersionAtLeast("4.13.2"), true);
+  assert.equal(isTavernHelperVersionAtLeast("v4.14.0"), true);
+  assert.equal(isTavernHelperVersionAtLeast("5.0.0-beta.1"), true);
+  assert.equal(isTavernHelperVersionAtLeast("4.13.1-beta.1"), false);
+  assert.equal(isTavernHelperVersionAtLeast("4.13.0"), false);
+  assert.equal(isTavernHelperVersionAtLeast("4.9.9"), false);
+  assert.equal(isTavernHelperVersionAtLeast(""), false);
+
+  assert.equal(proof([card], "4.13.1"), true);
+  assert.equal(proof([card], "4.13.2"), true);
+  assert.equal(proof([card], "4.14.0"), true);
+  assert.equal(proof([card], "4.13.0"), false);
   assert.equal(proof([card], ""), false);
   assert.equal(proof([{ ...card, shallow: true }]), false);
   assert.equal(proof([card, card]), false);
@@ -67,4 +80,12 @@ test("raw regex proof fails closed on unsupported host, shallow card, ambiguous 
   assert.equal(proof([{ ...card, json_data: "invalid json" }]), false);
   const overwritten = { extensions: { regex_scripts: [{ ...raw, substituteRegex: 1 }] } };
   assert.equal(proof([{ ...card, json_data: JSON.stringify({ data: overwritten }) }]), false);
+
+  const warn = (cards, version) =>
+    characterRegexRewriteWarning({ characterId: "0", characters: cards }, "card.png", [visible], version);
+  assert.equal(warn([card], "4.13.1"), null);
+  assert.equal(warn([card], "4.14.0"), null);
+  assert.match(warn([card], "4.12.9") ?? "", /低于 4\.13\.1/);
+  assert.match(warn([card], undefined) ?? "", /无法确认当前酒馆助手版本/);
+  assert.match(warn([{ ...card, json_data: JSON.stringify({ data: overwritten }) }], "4.14.0") ?? "", /特殊正则设置/);
 });

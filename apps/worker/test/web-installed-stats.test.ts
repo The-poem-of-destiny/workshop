@@ -22,6 +22,7 @@ import {
   resolveInstalledTokenSummary,
   sortInstalledItems,
 } from "../web/src/features/installed/installedStats";
+import { isInstallScan } from "../web/src/lib/install-bridge";
 
 function makeEstimate(partial: Partial<WorldbookTokenEstimateContract> = {}): WorldbookTokenEstimateContract {
   return {
@@ -432,5 +433,49 @@ describe("installed token stats helpers", () => {
     expect(
       sortInstalledItems([systemItem, authorItem, disabledAuthorItem], "total-desc").map((i) => i.instance.projectId),
     ).toEqual(["proj-author", "proj-disabled-author", "proj-system"]);
+  });
+
+  it("validates all ambiguous repair kinds and optional warning fields in InstallScan", () => {
+    const repairKinds = [
+      "rebuild-index",
+      "remove-book-entry",
+      "remove-book-group",
+      "remove-regex",
+      "clear-pending",
+      "prune-records",
+      "remove-start-pack",
+      "reset-start-container",
+    ] as const;
+    const scan: InstallScan = {
+      instances: [],
+      scope: {
+        worldbooks: ["A"],
+        character: "card.png",
+        regex: "current-character-only",
+        otherCharacters: "not-scanned",
+      },
+      failures: [],
+      ambiguous: repairKinds.map((kind, idx) => ({
+        location: `A / ${idx}`,
+        reason: "测试原因",
+        guidance: "测试指引",
+        targetName: `测试项 ${idx}`,
+        repair: {
+          id: `${kind}:${idx}`,
+          kind,
+          label: "清理",
+          summary: `执行 ${kind}`,
+          warning: "需要备份提醒",
+        },
+      })),
+    };
+    expect(isInstallScan(scan)).toBe(true);
+    const first = scan.ambiguous[0]!;
+    expect(
+      isInstallScan({
+        ...scan,
+        ambiguous: [{ ...first, repair: { ...first.repair!, kind: "unknown-kind" } }],
+      }),
+    ).toBe(false);
   });
 });

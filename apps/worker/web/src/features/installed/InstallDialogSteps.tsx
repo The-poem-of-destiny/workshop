@@ -393,6 +393,18 @@ export function InstallPreviewStep({
       >
         {bannerText}
       </div>
+      {preview.warnings?.length ? (
+        <div className="mb-3 flex flex-col gap-2" role="alert">
+          {preview.warnings.map((warning) => (
+            <div
+              key={warning}
+              className="rounded-lg border border-warning/48 bg-warning/12 px-3 py-2 text-xs leading-relaxed text-amber-200"
+            >
+              {warning}
+            </div>
+          ))}
+        </div>
+      ) : null}
       {isUninstall ? (
         <p className={INSTALLED_META_CLASS}>
           移除位置：{formatLocationLabel(preview.instance?.location ?? preview.target)}

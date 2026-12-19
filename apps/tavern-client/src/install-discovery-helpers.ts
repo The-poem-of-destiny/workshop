@@ -1,0 +1,356 @@
+import type { InstallAmbiguousRepair } from "@workshop/contracts/install";
+import { PACK_SLOTS, parseStartContentPack } from "@workshop/domain/start-pack";
+import {
+  copy,
+  type Group,
+  type RecordSet,
+  type RepairTarget,
+  type Row,
+  type Snapshot,
+  stable,
+} from "./install-model.js";
+import { inspectExternalPackContainer, isPlainRecord } from "./pack-host.js";
+
+type SuspectScope = {
+  book?: string;
+  bookProject?: { book: string; projectId: string };
+  character?: boolean;
+  regexProject?: string;
+  startContainer?: boolean;
+  startProject?: string;
+  unversionedRegexProject?: string;
+  targetName?: string;
+  guidance?: string;
+  repair?: {
+    descriptor: InstallAmbiguousRepair;
+    target: RepairTarget;
+  };
+};
+
+export type Suspect = (location: string, reason: string, scope: SuspectScope) => void;
+
+function sanitizeDisplayText(value: string, maxLen = 48): string {
+  const cleaned = value
+    .replace(/[\p{Cc}\p{Cf}]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const chars = Array.from(cleaned);
+  return chars.length > maxLen ? `${chars.slice(0, maxLen).join("")}…` : cleaned;
+}
+
+export function bookDisplayName(name: string): string {
+  return sanitizeDisplayText(name, 40) || "未命名世界书";
+}
+
+export function bookRowDisplayName(row: Row, fallbackIndex: number): string {
+  const raw = String(row.name ?? row.comment ?? "").trim();
+  const label = sanitizeDisplayText(raw, 48);
+  return label || `未命名条目 #${row.uid ?? fallbackIndex}`;
+}
+
+export function regexRowDisplayName(row: Row): string {
+  const raw = String(row.script_name ?? "").trim();
+  const label = sanitizeDisplayText(raw, 48);
+  return label || `未命名正则 (${sanitizeDisplayText(String(row.id ?? "无编号"), 24)})`;
+}
+
+export function fnv1aHex(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+export function groupSampleEntries(group: Group): string {
+  const names = group.book.slice(0, 2).map((row, idx) => `「${bookRowDisplayName(row, idx)}」`);
+  if (group.book.length > 2) names.push(`等 ${group.book.length} 条`);
+  return names.join("、");
+}
+
+export function combineWarnings(...parts: (string | null | undefined)[]): string | undefined {
+  const unique = [...new Set(parts.map((part) => part?.trim()).filter((part): part is string => Boolean(part)))];
+  return unique.length > 0 ? unique.join(" ") : undefined;
+}
+
+export function makeBookRemovalRepair(name: string, row: Row, index: number, summary?: string) {
+  const rowLabel = bookRowDisplayName(row, index);
+  const displayBook = bookDisplayName(name);
+  const repairId = `remove-book-entry:${name}:${row.uid ?? index}:${fnv1aHex(stable(row))}`;
+  return {
+    descriptor: {
+      id: repairId,
+      kind: "remove-book-entry" as const,
+      label: "预览并清理",
+      summary: summary ?? `移除世界书「${displayBook}」中的异常条目「${rowLabel}」，保留其他条目`,
+      worldbook: name,
+      entryName: rowLabel,
+    },
+    target: { kind: "remove-book-entry" as const, worldbook: name, row },
+  };
+}
+
+export function makeRegexRemovalRepair(
+  character: string | null,
+  row: Row,
+  rewriteWarning?: string | null,
+  summary?: string,
+) {
+  if (!character) return undefined;
+  const scriptLabel = regexRowDisplayName(row);
+  const repairId = `remove-regex:${character}:${row.id ?? ""}:${fnv1aHex(stable(row))}`;
+  const warning = combineWarnings(rewriteWarning);
+  return {
+    descriptor: {
+      id: repairId,
+      kind: "remove-regex" as const,
+      label: "预览并清理",
+      summary: summary ?? `移除当前角色卡中的异常正则「${scriptLabel}」，保留其他正则`,
+      ...(warning ? { warning } : {}),
+      character,
+      entryName: scriptLabel,
+      ...(row.id ? { regexId: String(row.id) } : {}),
+    },
+    target: { kind: "remove-regex" as const, character, row },
+  };
+}
+
+function makeRemoveStartRepair(character: string, rawKey: string, packLabel: string, pruneInstanceIds?: string[]) {
+  const repairId = `remove-start-pack:${character}:${fnv1aHex(rawKey)}`;
+  return {
+    descriptor: {
+      id: repairId,
+      kind: "remove-start-pack" as const,
+      label: "预览并清理",
+      summary: `移除当前角色卡中异常的开局设定「${packLabel}」，保留个人设定与其他开局包`,
+      character,
+      entryName: packLabel,
+    },
+    target: {
+      kind: "remove-start-pack" as const,
+      character,
+      rawKey,
+      ...(pruneInstanceIds?.length ? { pruneInstanceIds } : {}),
+    },
+  };
+}
+
+export function pickBestRecordId(
+  entries: [string, RecordSet][],
+  preferMode: "book" | "start",
+  liveRegexIds: ReadonlySet<string>,
+): string {
+  const score = ([id, record]: [string, RecordSet]) => {
+    const notPending = record.pending ? 0 : 1;
+    const ownsLiveRegex = record.baseline.regex.some((row) => typeof row.id === "string" && liveRegexIds.has(row.id))
+      ? 1
+      : 0;
+    const hasPreferredSlot =
+      preferMode === "start" ? (record.baseline.start != null ? 1 : 0) : record.baseline.book.length > 0 ? 1 : 0;
+    const isNative = record.instance.source === "native" ? 1 : 0;
+    return [notPending, ownsLiveRegex, hasPreferredSlot, isNative, id] as const;
+  };
+  const sorted = [...entries].sort((a, b) => {
+    const sa = score(a);
+    const sb = score(b);
+    for (let i = 0; i < 4; i += 1) {
+      if (sa[i] !== sb[i]) return (sb[i] as number) - (sa[i] as number);
+    }
+    return sa[4].localeCompare(sb[4]);
+  });
+  return sorted[0]![0];
+}
+
+export function rankDuplicateBookGroup([id, group]: [string, Group], records: Record<string, RecordSet>) {
+  const healthy = !group.invalid && !records[id]?.pending ? 1 : 0;
+  const isNative = group.instance.source === "native" ? 1 : 0;
+  const isRecorded = records[id] ? 1 : 0;
+  return [healthy, isNative, isRecorded, group.book.length, id] as const;
+}
+
+export function hasCharacterRegexFailure(snapshot: Snapshot): boolean {
+  if (!snapshot.character) return false;
+  const legacyLoc = `角色:${snapshot.character}`;
+  const regexLoc = `角色:${snapshot.character} / 正则`;
+  return snapshot.failures.some((f) => f.location === regexLoc || f.location === legacyLoc);
+}
+
+export function hasCharacterStartFailure(snapshot: Snapshot): boolean {
+  if (!snapshot.character) return false;
+  const legacyLoc = `角色:${snapshot.character}`;
+  const startLoc = `角色:${snapshot.character} / 开局设定`;
+  return snapshot.failures.some((f) => f.location === startLoc || f.location === legacyLoc);
+}
+
+function inspectStartPackEntry(
+  character: string,
+  key: string,
+  rawValue: unknown,
+  records: Record<string, RecordSet>,
+  groups: Map<string, Group>,
+  suspect: Suspect,
+  liveRegexIds: ReadonlySet<string>,
+) {
+  const slot = PACK_SLOTS.start;
+  const packLabel =
+    isPlainRecord(rawValue) && typeof rawValue.name === "string" && rawValue.name.trim()
+      ? sanitizeDisplayText(rawValue.name, 48)
+      : sanitizeDisplayText(key, 40);
+  if (!key.startsWith(slot.idPrefix)) {
+    if (isPlainRecord(rawValue) && typeof rawValue.id === "string" && rawValue.id.startsWith(slot.idPrefix)) {
+      const inferredProjectId = rawValue.id.slice(slot.idPrefix.length);
+      suspect(`角色:${character} / ${key}`, "工坊开局设定键名与内部标识不一致", {
+        ...(inferredProjectId ? { startProject: inferredProjectId } : {}),
+        targetName: `当前角色卡 · 开局设定「${packLabel}」`,
+        guidance:
+          "该工坊开局设定的存储键名与内部标识不一致，不影响其他模组或个人开局设定。预览确认后可一键移除，再重新安装对应模组。",
+        repair: makeRemoveStartRepair(character, key, packLabel),
+      });
+    }
+    return;
+  }
+  const projectId = key.slice(slot.idPrefix.length);
+  if (!projectId || !isPlainRecord(rawValue) || rawValue.id !== key) {
+    suspect(`角色:${character} / ${key}`, "工坊开局设定缺少有效项目标识", {
+      ...(projectId ? { startProject: projectId } : {}),
+      targetName: `当前角色卡 · 开局设定「${packLabel}」`,
+      guidance:
+        "该工坊开局设定缺少有效项目标识，不影响其他模组或个人开局设定。预览确认后可一键移除，再重新安装对应模组。",
+      repair: makeRemoveStartRepair(character, key, packLabel),
+    });
+    return;
+  }
+  const parsed = parseStartContentPack(rawValue);
+  if (!parsed.ok) {
+    suspect(`角色:${character} / ${key}`, `工坊开局设定格式损坏：${parsed.error}`, {
+      startProject: projectId,
+      targetName: `当前角色卡 · 开局设定「${packLabel}」`,
+      guidance: "该工坊开局设定内容已损坏，不影响其他模组或个人开局设定。预览确认后可一键移除，再重新安装对应模组。",
+      repair: makeRemoveStartRepair(character, key, packLabel),
+    });
+    return;
+  }
+  const recordEntries = Object.entries(records);
+  const startRecords = recordEntries.filter(
+    ([, record]) =>
+      record.instance.projectId === projectId &&
+      record.instance.location.character === character &&
+      record.baseline.start != null,
+  );
+  if (startRecords.length > 1) {
+    const keepInstanceId = pickBestRecordId(startRecords, "start", liveRegexIds);
+    const pruneInstanceIds = startRecords
+      .map(([id]) => id)
+      .filter((id) => id !== keepInstanceId)
+      .sort();
+    const repairId = `prune-records:start:${character}:${projectId}:${fnv1aHex(pruneInstanceIds.join(","))}`;
+    suspect(`角色:${character} / ${key}`, "同一角色卡存在多个开局设定安装记录", {
+      startProject: projectId,
+      targetName: `当前角色卡 · 开局设定「${packLabel}」`,
+      guidance:
+        "该开局设定在本地存在多份重复安装记录，不影响其他模组。预览确认后可一键清理冗余记录，保留开局设定内容与现有正则。",
+      repair: {
+        descriptor: {
+          id: repairId,
+          kind: "prune-records",
+          label: "清理冗余记录",
+          summary: `保留主安装记录并清理「${packLabel}」的 ${pruneInstanceIds.length} 条冗余本地记录（不删开局设定正文与正则）`,
+          character,
+          entryName: packLabel,
+        },
+        target: { kind: "prune-records", keepInstanceId, pruneInstanceIds, mode: "start" },
+      },
+    });
+    return;
+  }
+  const charRecords = recordEntries.filter(
+    ([, record]) => record.instance.projectId === projectId && record.instance.location.character === character,
+  );
+  const instanceId =
+    startRecords[0]?.[0] ??
+    (charRecords.length === 1 ? charRecords[0]![0] : undefined) ??
+    `unrecorded:start:${encodeURIComponent(projectId)}:${encodeURIComponent(character)}`;
+  let group = groups.get(instanceId);
+  if (!group) {
+    const remembered = records[instanceId]?.instance;
+    group = {
+      instance: remembered
+        ? copy(remembered)
+        : {
+            instanceId,
+            projectId,
+            version: "unknown",
+            location: { worldbook: null, character },
+            source: "native",
+            state: "baselineUnknown",
+            entryCount: 0,
+            regexCount: 0,
+            startCount: 0,
+          },
+      book: [],
+      regex: [],
+      start: null,
+    };
+    groups.set(instanceId, group);
+  }
+  if (group.instance.projectId !== projectId || group.start !== null) {
+    group.invalid = true;
+    suspect(`角色:${character} / ${key}`, "开局设定安装记录冲突", {
+      startProject: projectId,
+      targetName: `当前角色卡 · 开局设定「${packLabel}」`,
+      guidance: "该开局设定与本地安装记录存在冲突，不影响其他模组。预览确认后可一键移除该异常开局设定，再重新安装。",
+      repair: makeRemoveStartRepair(
+        character,
+        key,
+        packLabel,
+        startRecords.map(([id]) => id),
+      ),
+    });
+  }
+  group.start = parsed.value;
+  group.instance.location.character = character;
+}
+
+export function discoverStart(
+  snapshot: Snapshot,
+  groups: Map<string, Group>,
+  suspect: Suspect,
+  liveRegexIds: ReadonlySet<string>,
+) {
+  const { character, records } = snapshot;
+  if (!character) return;
+  const slot = PACK_SLOTS.start;
+  const inspected = inspectExternalPackContainer("start", snapshot.packs?.start ?? null);
+  if (!inspected.ok) {
+    const repairId = `reset-start-container:${character}:${inspected.scope}`;
+    const preservesUser = inspected.scope === "external";
+    suspect(`角色:${character} / ${slot.containerKey}`, inspected.reason, {
+      startContainer: true,
+      targetName: "当前角色卡 · 开局设定存储区",
+      guidance: preservesUser
+        ? "工坊外部开局设定列表结构已损坏，仅影响开局设定写入（不影响世界书和正则）。预览确认后可一键重置外部设定列表，不会改动你的个人开局设定。"
+        : "角色卡开局设定变量（dp_content）结构已损坏，仅影响开局设定写入（不影响世界书和正则）。预览确认后可一键重置该变量为空对象。",
+      repair: {
+        descriptor: {
+          id: repairId,
+          kind: "reset-start-container",
+          label: "预览并重置",
+          summary: preservesUser
+            ? "重置当前角色卡的工坊外部开局设定列表（保留个人开局设定 dp_content.user）"
+            : "重置当前角色卡损坏的开局设定变量 dp_content 为空存储区",
+          warning: preservesUser
+            ? "将清空当前角色卡中已损坏的外部开局设定列表（dp_content.external），你的个人开局设定（dp_content.user）会完整保留。"
+            : "当前 dp_content 根变量本身已损坏，重置会将其重建为空对象；操作前建议先备份角色卡。",
+          character,
+          entryName: `${slot.containerKey}${preservesUser ? `.${slot.externalField}` : ""}`,
+        },
+        target: { kind: "reset-start-container", character },
+      },
+    });
+    return;
+  }
+  for (const [key, rawValue] of Object.entries(inspected.external)) {
+    inspectStartPackEntry(character, key, rawValue, records, groups, suspect, liveRegexIds);
+  }
+}

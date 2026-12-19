@@ -1,5 +1,7 @@
 import type { InstallAmbiguousItem, InstallAmbiguousRepair, InstallScan } from "@workshop/contracts";
+import { clsx } from "clsx";
 import { Check, TriangleAlert } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import type { AmbiguousRepairReceipt } from "./useHostConnection";
@@ -19,6 +21,14 @@ function sameScope(
   );
 }
 
+function requiresExplicitOptIn(kind: InstallAmbiguousRepair["kind"]): boolean {
+  return kind === "remove-book-group" || kind === "reset-start-container";
+}
+
+function isNonDestructiveRepair(kind: InstallAmbiguousRepair["kind"]): boolean {
+  return kind === "rebuild-index" || kind === "prune-records";
+}
+
 function repairBadge(repair: InstallAmbiguousRepair | undefined) {
   if (!repair) {
     return (
@@ -29,6 +39,27 @@ function repairBadge(repair: InstallAmbiguousRepair | undefined) {
     return (
       <span className="rounded-full border border-emerald-400/50 bg-emerald-500/16 px-2 py-0.5 text-[11px] font-semibold text-emerald-200">
         可安全重建
+      </span>
+    );
+  }
+  if (repair.kind === "prune-records") {
+    return (
+      <span className="rounded-full border border-emerald-400/50 bg-emerald-500/16 px-2 py-0.5 text-[11px] font-semibold text-emerald-200">
+        清理本地记录
+      </span>
+    );
+  }
+  if (repair.kind === "remove-book-group") {
+    return (
+      <span className="rounded-full border border-amber-400/50 bg-amber-500/16 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
+        移除重复副本
+      </span>
+    );
+  }
+  if (repair.kind === "reset-start-container") {
+    return (
+      <span className="rounded-full border border-amber-400/50 bg-amber-500/16 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
+        重置存储区
       </span>
     );
   }
@@ -48,6 +79,13 @@ export function collectUniqueRepairs(items: readonly InstallAmbiguousItem[]): In
     repairs.push(item.repair);
   }
   return repairs;
+}
+
+function initialSelectedIds(repairs: readonly InstallAmbiguousRepair[]): string[] {
+  if (repairs.length <= 1) {
+    return repairs.map((item) => item.id);
+  }
+  return repairs.filter((item) => !requiresExplicitOptIn(item.kind)).map((item) => item.id);
 }
 
 export function RepairReceiptBanner({
@@ -141,7 +179,7 @@ export function AmbiguousRepairSection({
                   <Button
                     type="button"
                     size="sm"
-                    variant={repair.kind === "rebuild-index" ? "default" : "secondary"}
+                    variant={isNonDestructiveRepair(repair.kind) ? "default" : "secondary"}
                     disabled={disabled || repairing}
                     onClick={() => onOpenRepair([repair])}
                   >
@@ -166,37 +204,115 @@ export function AmbiguousRepairDialog({
   repairs: readonly InstallAmbiguousRepair[];
   repairing: boolean;
   onClose: () => void;
-  onConfirm: () => void;
+  onConfirm: (selectedIds: string[]) => void;
 }) {
-  const hasRemoval = repairs.some((item) => item.kind !== "rebuild-index");
+  const [selectedIds, setSelectedIds] = useState<string[]>(() => initialSelectedIds(repairs));
+
+  useEffect(() => {
+    setSelectedIds(initialSelectedIds(repairs));
+  }, [repairs]);
+
+  const selectedSet = new Set(selectedIds);
+  const selectedRepairs = repairs.filter((item) => selectedSet.has(item.id));
+  const hasDestructiveSelected = selectedRepairs.some((item) => !isNonDestructiveRepair(item.kind));
+  const hasDestructiveAny = repairs.some((item) => !isNonDestructiveRepair(item.kind));
+  const allSelected = repairs.length > 0 && selectedIds.length === repairs.length;
+
+  function toggleRepair(id: string): void {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  }
+
   return (
     <Dialog open onOpenChange={(open) => !open && !repairing && onClose()}>
-      <DialogContent mobileSheet className="max-w-lg">
+      <DialogContent mobileSheet maxWidth="max-w-[560px]">
         <DialogHeader>
-          <DialogTitle>{hasRemoval ? "确认清理并修复异常项" : "确认重建工坊项目注册表"}</DialogTitle>
+          <DialogTitle>{hasDestructiveAny ? "确认勾选并修复异常项" : "确认修复工坊索引与本地记录"}</DialogTitle>
           <DialogDescription>
-            {hasRemoval
-              ? "以下操作会移除已确认损坏或中断残留的异常条目/正则，不会改动其他正常内容；执行前建议先备份世界书和角色卡。"
-              : "项目注册表仅保存已装索引，不含正文内容；重建后不会丢失任何世界书条目。"}
+            {hasDestructiveSelected || hasDestructiveAny
+              ? "请逐项核对并勾选需要执行的修复操作。未勾选的项目不会改动；执行清理或重置前建议先备份世界书和角色卡。"
+              : "以下操作仅重建索引或清理冗余本地记录，不会删除任何世界书正文、正则或开局设定。"}
           </DialogDescription>
         </DialogHeader>
-        <ul className="m-0 flex max-h-72 list-none flex-col gap-2 overflow-y-auto p-0">
-          {repairs.map((repair) => (
-            <li key={repair.id} className="rounded-lg border border-border bg-surface-raised/60 px-3 py-2 text-xs">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {repairBadge(repair)}
-                {repair.entryName ? <strong className="break-words text-ink">{repair.entryName}</strong> : null}
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4 max-h-[min(62vh,460px)] max-sheet:max-h-none">
+          {repairs.length > 1 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+              <span>
+                已勾选 {selectedIds.length} / {repairs.length} 项
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={repairing || allSelected}
+                  onClick={() => setSelectedIds(repairs.map((item) => item.id))}
+                >
+                  全选
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={repairing || selectedIds.length === 0}
+                  onClick={() => setSelectedIds([])}
+                >
+                  全不选
+                </Button>
               </div>
-              <p className="mt-1 mb-0 text-muted">{repair.summary}</p>
-            </li>
-          ))}
-        </ul>
-        <div className="flex justify-end gap-2">
+            </div>
+          ) : null}
+          <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+            {repairs.map((repair) => {
+              const checked = selectedSet.has(repair.id);
+              const explicitOptIn = repairs.length > 1 && requiresExplicitOptIn(repair.kind);
+              return (
+                <li key={repair.id}>
+                  <label
+                    className={clsx(
+                      "flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 text-xs transition-colors",
+                      checked
+                        ? "border-amber-400/50 bg-amber-500/[0.08]"
+                        : "border-border bg-surface-raised/60 opacity-85 hover:opacity-100",
+                      repairing && "cursor-not-allowed opacity-70",
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 shrink-0 accent-accent"
+                      checked={checked}
+                      disabled={repairing}
+                      onChange={() => toggleRepair(repair.id)}
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {repairBadge(repair)}
+                        {explicitOptIn && !checked ? (
+                          <span className="rounded-full border border-border-strong px-1.5 py-px text-[10px] text-muted">
+                            需手动勾选
+                          </span>
+                        ) : null}
+                        {repair.entryName ? <strong className="break-words text-ink">{repair.entryName}</strong> : null}
+                      </div>
+                      <p className="m-0 leading-relaxed text-muted">{repair.summary}</p>
+                      {repair.warning ? (
+                        <p className="m-0 flex items-start gap-1.5 rounded-md border border-warning/35 bg-warning/10 px-2 py-1.5 text-[11px] leading-relaxed text-amber-200/95">
+                          <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-warning" />
+                          <span>{repair.warning}</span>
+                        </p>
+                      ) : null}
+                    </div>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+        <div className="flex flex-wrap justify-end gap-2 border-t border-border px-5 py-3.5 max-sheet:flex-col-reverse max-sheet:[&>button]:w-full">
           <Button type="button" variant="ghost" disabled={repairing} onClick={onClose}>
             取消
           </Button>
-          <Button type="button" disabled={repairing || repairs.length === 0} onClick={onConfirm}>
-            {repairing ? "处理中…" : `确认执行（${repairs.length} 项）`}
+          <Button type="button" disabled={repairing || selectedIds.length === 0} onClick={() => onConfirm(selectedIds)}>
+            {repairing ? "处理中…" : `确认执行（${selectedIds.length} 项）`}
           </Button>
         </div>
       </DialogContent>

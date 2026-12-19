@@ -23,6 +23,37 @@ const PLACEMENT = [
 const record = (value: unknown): value is Row => Boolean(value && typeof value === "object" && !Array.isArray(value));
 const depth = (value: unknown) => value === null || (typeof value === "number" && Number.isFinite(value));
 
+const MIN_AUDITED_HELPER_VERSION = "4.13.1";
+
+function parseSemver(
+  version: string | undefined,
+): { major: number; minor: number; patch: number; prerelease: boolean } | null {
+  if (typeof version !== "string") return null;
+  const trimmed = version.trim();
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(trimmed);
+  if (!match) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+    prerelease: Boolean(match[4]),
+  };
+}
+
+export function isTavernHelperVersionAtLeast(
+  version: string | undefined,
+  minVersion = MIN_AUDITED_HELPER_VERSION,
+): boolean {
+  const current = parseSemver(version);
+  const minimum = parseSemver(minVersion);
+  if (!current || !minimum) return false;
+  if (current.major !== minimum.major) return current.major > minimum.major;
+  if (current.minor !== minimum.minor) return current.minor > minimum.minor;
+  if (current.patch !== minimum.patch) return current.patch > minimum.patch;
+  if (current.prerelease && !minimum.prerelease) return false;
+  return true;
+}
+
 // Compare the selected card's raw persisted rows to the known TavernHelper character
 // writer (95e70517:tavern_regex.ts). getTavernRegexes alone hides raw fields such as
 // substituteRegex, which that writer resets. Never return raw card data to the caller.
@@ -33,7 +64,7 @@ export function canRoundTripCharacterRegex(
   helperVersion: string | undefined,
 ): boolean {
   try {
-    if (helperVersion !== "4.13.1") return false;
+    if (!isTavernHelperVersionAtLeast(helperVersion, MIN_AUDITED_HELPER_VERSION)) return false;
     const id = context?.characterId;
     if (!character || (typeof id !== "number" && !(typeof id === "string" && /^\d+$/.test(id)))) return false;
     const index = Number(id);
@@ -95,6 +126,25 @@ export function canRoundTripCharacterRegex(
   } catch {
     return false;
   }
+}
+
+export function characterRegexRewriteWarning(
+  context: RegexContext | undefined,
+  character: string | null,
+  visibleRows: readonly Row[],
+  helperVersion: string | undefined,
+): string | null {
+  const trimmedVersion = typeof helperVersion === "string" ? helperVersion.trim() : "";
+  if (!trimmedVersion) {
+    return `无法确认当前酒馆助手版本（建议 ${MIN_AUDITED_HELPER_VERSION} 及以上），改写角色卡正则列表时可能重置部分正则的高级设置；建议先备份角色卡。`;
+  }
+  if (!isTavernHelperVersionAtLeast(trimmedVersion, MIN_AUDITED_HELPER_VERSION)) {
+    return `当前酒馆助手版本（${trimmedVersion}）低于 ${MIN_AUDITED_HELPER_VERSION}，改写角色卡正则列表时可能重置其他正则的宏替换等高级设置；建议先备份角色卡并升级酒馆助手。`;
+  }
+  if (!canRoundTripCharacterRegex(context, character, visibleRows, trimmedVersion)) {
+    return "检测到当前角色卡包含特殊正则设置（例如启用了正则宏替换），改写正则列表时酒馆助手可能会重置这些高级字段；建议先备份角色卡。";
+  }
+  return null;
 }
 
 export function characterRegexHost(
