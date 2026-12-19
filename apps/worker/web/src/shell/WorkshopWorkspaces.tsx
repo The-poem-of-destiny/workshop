@@ -88,6 +88,9 @@ export function WorkshopWorkspaces({
   converting,
   conversionReceipt,
   convertLegacy,
+  repairing,
+  repairReceipt,
+  repairAmbiguous,
   installing,
   inspectInstall,
   rescanInstalls,
@@ -125,6 +128,9 @@ export function WorkshopWorkspaces({
   converting: boolean;
   conversionReceipt: ReturnType<typeof useHostConnection>["conversionReceipt"];
   convertLegacy: (worldbooks: string[]) => Promise<void>;
+  repairing: boolean;
+  repairReceipt: ReturnType<typeof useHostConnection>["repairReceipt"];
+  repairAmbiguous: (worldbooks: string[], repairIds: string[]) => Promise<void>;
   installing: ReturnType<typeof useHostConnection>["installing"];
   inspectInstall: () => void;
   rescanInstalls: ReturnType<typeof useHostConnection>["rescanInstalls"];
@@ -272,6 +278,9 @@ export function WorkshopWorkspaces({
       converting={converting}
       conversionReceipt={conversionReceipt}
       onConvertLegacy={convertLegacy}
+      repairing={repairing}
+      repairReceipt={repairReceipt}
+      onRepairAmbiguous={repairAmbiguous}
       mutating={installing}
       onScan={rescanInstalls}
       onRetry={() => {

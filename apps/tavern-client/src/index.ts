@@ -435,6 +435,7 @@ function onMessage(
     intent: InstallIntent;
     previewId?: string;
     worldbooks?: unknown;
+    repairIds?: unknown;
     requestId?: string;
     dirty?: unknown;
     reserved?: unknown;
@@ -516,6 +517,7 @@ function onMessage(
   const handlers: Record<string, () => unknown> = {
     "cw:scan": () => installations.scan(data.worldbooks),
     "cw:convert-legacy": () => installations.convertLegacy(data.worldbooks),
+    "cw:repair-ambiguous": () => installations.repairAmbiguous(data.worldbooks, data.repairIds),
     "cw:preview-install": () => installations.preview(data.intent),
     "cw:confirm-install": () => installations.confirm(String(data.previewId ?? "")),
     "cw:cancel-install": () => installations.cancel(String(data.previewId ?? "")),

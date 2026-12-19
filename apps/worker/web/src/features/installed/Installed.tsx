@@ -1,9 +1,10 @@
-import type { InstallScan } from "@workshop/contracts";
+import type { InstallAmbiguousRepair, InstallScan } from "@workshop/contracts";
 import { BookOpen, Check, RefreshCcw, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatUserError } from "../../api";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { AmbiguousRepairDialog, AmbiguousRepairSection, RepairReceiptBanner } from "./AmbiguousRepairSection";
 import { BatchResults } from "./BatchResults";
 import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
 import { InstalledListControls } from "./InstalledListControls";
@@ -19,7 +20,7 @@ import {
   sortInstalledItems,
 } from "./installedStats";
 import { LegacyMigrationBanner, LegacyMigrationDialog } from "./LegacyMigrationPrompt";
-import type { LegacyConversionReceipt } from "./useHostConnection";
+import type { AmbiguousRepairReceipt, LegacyConversionReceipt } from "./useHostConnection";
 import { hasPublishedUpdate } from "./version-match";
 
 function ConversionReceipt({
@@ -381,7 +382,10 @@ function InstalledScopeSummary({
   mutating,
   converting,
   conversionReceipt,
+  repairing,
+  repairReceipt,
   onOpenLegacyDialog,
+  onOpenRepairDialog,
   onReinstall,
 }: {
   scan: InstallScan;
@@ -390,10 +394,14 @@ function InstalledScopeSummary({
   mutating: boolean;
   converting: boolean;
   conversionReceipt: LegacyConversionReceipt | null;
+  repairing: boolean;
+  repairReceipt: AmbiguousRepairReceipt | null;
   onOpenLegacyDialog: (worldbooks: string[]) => void;
+  onOpenRepairDialog: (repairs: InstallAmbiguousRepair[]) => void;
   onReinstall?: () => void;
 }) {
   const warnHeading = "text-xs text-amber-600";
+  const busy = Boolean(installBlock) || scanning || mutating || converting || repairing;
   return (
     <section
       className="rounded-lg border border-border bg-card p-4 text-xs text-muted-foreground break-words"
@@ -404,11 +412,11 @@ function InstalledScopeSummary({
         世界书：{scan.scope.worldbooks.join("、") || "无"} · 当前角色卡：
         {formatCharacterCardName(scan.scope.character)}
       </p>
-      <p className="hint">转换旧格式前请先备份相关世界书。</p>
+      <p className="hint">转换旧格式或清理异常项前请先备份相关世界书。</p>
       <Button
         type="button"
         variant="secondary"
-        disabled={Boolean(installBlock) || scanning || mutating || converting || scan.scope.worldbooks.length === 0}
+        disabled={busy || scan.scope.worldbooks.length === 0}
         onClick={() => onOpenLegacyDialog([...scan.scope.worldbooks])}
       >
         {converting ? "转换中…" : "一键转换旧格式"}
@@ -416,6 +424,7 @@ function InstalledScopeSummary({
       <div role="status">
         <ConversionReceipt receipt={conversionReceipt} scope={scan.scope} />
       </div>
+      <RepairReceiptBanner receipt={repairReceipt} scope={scan.scope} />
       {scan.failures.length ? (
         <>
           <h3 className={warnHeading}>读取异常项</h3>
@@ -430,18 +439,14 @@ function InstalledScopeSummary({
       ) : null}
       {scan.ambiguous.length ? (
         <>
-          <h3 className={warnHeading}>待核对内容</h3>
-          <ul className="space-y-2">
-            {scanEntryKeys(scan.ambiguous).map(({ entry: item, key }) => (
-              <li key={key}>
-                <strong>{item.location}</strong>：{item.reason}
-                <p>{item.guidance}</p>
-              </li>
-            ))}
-          </ul>
-          <p className="hint">
-            不支持手工认领。请先备份并检查疑似内容，避免重复条目。
-            {installBlock ? null : "如需重新安装，请从项目详情选择明确的目标。"}
+          <AmbiguousRepairSection
+            items={scan.ambiguous}
+            disabled={busy}
+            repairing={repairing}
+            onOpenRepair={onOpenRepairDialog}
+          />
+          <p className="hint mt-2">
+            不支持手工认领。清理异常项或手动处理完成后，如需重新安装可从项目详情选择明确目标。
           </p>
           {onReinstall ? (
             <Button type="button" variant="secondary" onClick={onReinstall} disabled={mutating}>
@@ -465,6 +470,9 @@ export function Installed({
   converting,
   conversionReceipt,
   onConvertLegacy,
+  repairing,
+  repairReceipt,
+  onRepairAmbiguous,
   mutating,
   error,
   onScan,
@@ -487,6 +495,9 @@ export function Installed({
   converting: boolean;
   conversionReceipt: LegacyConversionReceipt | null;
   onConvertLegacy: (worldbooks: string[]) => Promise<void>;
+  repairing: boolean;
+  repairReceipt: AmbiguousRepairReceipt | null;
+  onRepairAmbiguous: (worldbooks: string[], repairIds: string[]) => Promise<void>;
   mutating: boolean;
   error?: string | null;
   onScan: (worldbooks?: string[]) => void;
@@ -514,6 +525,7 @@ export function Installed({
   const [batchSummary, setBatchSummary] = useState<BatchOperationSummary | null>(null);
   const [batchError, setBatchError] = useState<string | null>(null);
   const [legacyDialogBooks, setLegacyDialogBooks] = useState<string[] | null>(null);
+  const [repairDialogItems, setRepairDialogItems] = useState<InstallAmbiguousRepair[] | null>(null);
   const [legacyBannerDismissed, setLegacyBannerDismissed] = useState(false);
   const batchAbortRef = useRef<AbortController | null>(null);
   const availableBooks = useMemo(() => [...new Set(worldbooks?.available ?? [])].sort(), [worldbooks]);
@@ -584,6 +596,14 @@ export function Installed({
     const targets = [...legacyDialogBooks];
     setLegacyDialogBooks(null);
     void onConvertLegacy(targets);
+  }
+
+  function confirmAmbiguousRepair(): void {
+    if (!repairDialogItems || repairDialogItems.length === 0 || repairing || !scan) return;
+    const repairIds = repairDialogItems.map((item) => item.id);
+    const scopeBooks = [...scan.scope.worldbooks];
+    setRepairDialogItems(null);
+    void onRepairAmbiguous(scopeBooks, repairIds);
   }
 
   function openBatchUpdateDialog(): void {
@@ -698,7 +718,10 @@ export function Installed({
           mutating={mutating}
           converting={converting}
           conversionReceipt={conversionReceipt}
+          repairing={repairing}
+          repairReceipt={repairReceipt}
           onOpenLegacyDialog={openLegacyMigrationDialog}
+          onOpenRepairDialog={setRepairDialogItems}
           onReinstall={onReinstall}
         />
       ) : !loading ? (
@@ -753,6 +776,14 @@ export function Installed({
           converting={converting}
           onClose={() => setLegacyDialogBooks(null)}
           onConfirm={confirmLegacyMigration}
+        />
+      ) : null}
+      {repairDialogItems ? (
+        <AmbiguousRepairDialog
+          repairs={repairDialogItems}
+          repairing={repairing}
+          onClose={() => setRepairDialogItems(null)}
+          onConfirm={confirmAmbiguousRepair}
         />
       ) : null}
       {batchOpen ? (

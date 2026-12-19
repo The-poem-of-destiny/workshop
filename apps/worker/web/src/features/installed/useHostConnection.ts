@@ -28,6 +28,12 @@ export type LegacyConversionReceipt = {
   scope: Pick<InstallScan["scope"], "worldbooks" | "character">;
 };
 
+export type AmbiguousRepairReceipt = {
+  repaired: number;
+  skipped: number;
+  scope: Pick<InstallScan["scope"], "worldbooks" | "character">;
+};
+
 const MISSING_HOST_ORIGIN_ERROR = "未能识别 SillyTavern 酒馆来源，请更新工坊脚本或检查反向代理 Referrer-Policy 设置。";
 const HANDSHAKE_TIMEOUT_ERROR = "连接 SillyTavern 超时，请确认酒馆内的工坊脚本正在运行，并从酒馆重新打开工坊。";
 const HOST_ORIGIN_STORAGE_KEY = "cw_embed_host_origin";
@@ -119,6 +125,8 @@ export function useHostConnection({
   const [scanning, setScanning] = useState(false);
   const [converting, setConverting] = useState(false);
   const [conversionReceipt, setConversionReceipt] = useState<LegacyConversionReceipt | null>(null);
+  const [repairing, setRepairing] = useState(false);
+  const [repairReceipt, setRepairReceipt] = useState<AmbiguousRepairReceipt | null>(null);
   const [bridge, setBridge] = useState<InstallBridge | null>(null);
   function postToHost(payload: Record<string, unknown>): void {
     if (window.parent !== window && hostOrigin) window.parent.postMessage(payload, hostOrigin);
@@ -130,6 +138,7 @@ export function useHostConnection({
   }
   function prepareInstallInspection(): void {
     setConversionReceipt(null);
+    setRepairReceipt(null);
     // The previous scan predates a possible write. Reopen scope selection and refresh
     // available (possibly new) books without changing the saved selection or starting a scan.
     setContext((previous) => (previous ? { ...previous, installationScan: null } : previous));
@@ -158,6 +167,7 @@ export function useHostConnection({
     if (!bridge || scanning) return;
     setScanning(true);
     setConversionReceipt(null);
+    setRepairReceipt(null);
     setError(null);
     try {
       const scan = await bridge.scan(worldbooks);
@@ -169,7 +179,7 @@ export function useHostConnection({
     }
   }
   async function convertLegacy(worldbooks: string[]): Promise<void> {
-    if (!bridge || converting || scanning) return;
+    if (!bridge || converting || repairing || scanning) return;
     const blocked = getInstallBlock();
     if (blocked) {
       setError(blocked);
@@ -198,6 +208,38 @@ export function useHostConnection({
         );
       }
       setConverting(false);
+    }
+  }
+  async function repairAmbiguous(worldbooks: string[], repairIds: string[]): Promise<void> {
+    if (!bridge || repairing || converting || scanning || repairIds.length === 0) return;
+    const blocked = getInstallBlock();
+    if (blocked) {
+      setError(blocked);
+      return;
+    }
+    setRepairing(true);
+    setRepairReceipt(null);
+    setError(null);
+    dismissToastByKey("host-install-completion");
+    const rescanBooks = context?.installationScan?.scope.worldbooks ?? worldbooks;
+    const scope = { worldbooks: rescanBooks, character: context?.installationScan?.scope.character ?? null };
+    let repairError: string | null = null;
+    try {
+      const result = await bridge.repairAmbiguous(worldbooks, repairIds);
+      setRepairReceipt({ ...result, scope });
+    } catch (reason) {
+      repairError = `异常项修复失败，可能已有部分写入；请检查世界书和重新扫描结果：${formatUserError(reason)}`;
+      setError(repairError);
+    } finally {
+      try {
+        const scan = await bridge.scan(rescanBooks);
+        setContext((previous) => (previous ? { ...previous, installationScan: scan } : previous));
+      } catch (reason) {
+        setError(
+          `${repairError ? `${repairError}；` : ""}修复后重新扫描失败，请手动重新扫描并检查世界书：${formatUserError(reason)}`,
+        );
+      }
+      setRepairing(false);
     }
   }
   useEffect(() => {
@@ -319,6 +361,9 @@ export function useHostConnection({
     converting,
     conversionReceipt,
     convertLegacy,
+    repairing,
+    repairReceipt,
+    repairAmbiguous,
     rescanInstalls,
     ...mutations,
   };
