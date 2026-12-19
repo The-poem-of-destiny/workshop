@@ -1,7 +1,7 @@
 import type { AuthorCollection, AuthorProject, AuthorSubmission } from "../../../api";
 import { ProjectCollectionsField } from "../CollectionsManager";
 import type { EditorRefresh } from "./draftWrite";
-import { EDITOR_CARD_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
+import { EDITOR_CARD_CLASS, EDITOR_SCROLL_MARGIN_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
 import { ProjectDangerZone, type VisibilityRecovery } from "./ProjectDangerZone";
 import { SubmissionHistory } from "./SubmissionHistory";
 
@@ -15,6 +15,8 @@ export function ProjectManageTab({
   visibilityRecovery,
   visibilityOpen,
   setVisibilityOpen,
+  dangerOpen,
+  onDangerOpenChange,
   submissions,
   submissionError,
   setBusy,
@@ -33,6 +35,8 @@ export function ProjectManageTab({
   visibilityRecovery: VisibilityRecovery;
   visibilityOpen: boolean;
   setVisibilityOpen: (open: boolean) => void;
+  dangerOpen?: boolean;
+  onDangerOpenChange?: (open: boolean) => void;
   submissions: AuthorSubmission[];
   submissionError: string | null;
   setBusy: (busy: boolean) => void;
@@ -53,7 +57,10 @@ export function ProjectManageTab({
         description="本页属于项目级设置，与左侧草稿内容完全隔离；保存或确认后立即生效，无需走版本送审。"
       />
 
-      <div id="editor-sec-collections" className="grid grid-cols-1 gap-5 lg:grid-cols-2 items-start">
+      <div
+        id="editor-sec-collections"
+        className={`grid grid-cols-1 items-start gap-5 xl:grid-cols-2 ${EDITOR_SCROLL_MARGIN_CLASS}`}
+      >
         <div className={EDITOR_CARD_CLASS}>
           <ProjectCollectionsField
             key={entry.project.id}
@@ -75,11 +82,13 @@ export function ProjectManageTab({
         </div>
       </div>
 
-      <div id="editor-sec-danger">
+      <div id="editor-sec-danger" tabIndex={-1} className={EDITOR_SCROLL_MARGIN_CLASS}>
         <ProjectDangerZone
           visibilityRecovery={visibilityRecovery}
           visibilityOpen={visibilityOpen}
           setVisibilityOpen={setVisibilityOpen}
+          open={dangerOpen}
+          onOpenChange={onDangerOpenChange}
           canAuthor={canAuthor}
           entry={entry}
           rowVersion={rowVersion}

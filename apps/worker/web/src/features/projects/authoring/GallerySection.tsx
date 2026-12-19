@@ -34,6 +34,7 @@ function useGallerySlotPreview(remotePath: string | null, nonce: number) {
 
 export function GallerySection({
   canAuthor = true,
+  disabledReason,
   projectId,
   rowVersion,
   busy,
@@ -45,6 +46,7 @@ export function GallerySection({
   onPendingChange,
 }: {
   canAuthor?: boolean;
+  disabledReason?: string | null;
   projectId: string;
   rowVersion: number;
   busy: boolean;
@@ -131,6 +133,11 @@ export function GallerySection({
       <p className="m-0 text-xs text-muted">
         展示在作品详情页轮播区（最多 2 张），支持 JPEG、PNG 或 WebP（≤20 MiB，超过 1 MiB 自动压缩），上传后立即生效。
       </p>
+      {!canAuthor && disabledReason ? (
+        <p className="m-0 rounded-md border border-border bg-surface-muted px-3 py-2 text-xs leading-[1.55] text-muted">
+          {disabledReason}
+        </p>
+      ) : null}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] gap-3.5">
         {([0, 1] as const).map((slot) => {
           const picker = slot === 0 ? slot0 : slot1;
@@ -142,7 +149,7 @@ export function GallerySection({
               className="grid min-w-0 gap-2 overflow-hidden rounded-lg border border-border bg-surface-muted p-3"
             >
               <div className="flex items-center justify-between gap-2 text-compact">
-                <strong>展示图 {slot + 1}</strong>
+                <strong className="text-ink">展示图 {slot + 1}</strong>
                 {canAuthor && hasRemote && !picker.pending && !picker.checking ? (
                   <button
                     type="button"

@@ -3,16 +3,16 @@ import type { AuthorCollection, AuthorProject, AuthorSubmission } from "../../ap
 import { useBeforeUnload } from "../../hooks/useBeforeUnload";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import { useSavedEntries } from "./authoring/CurrentVersionEntries";
-import { runLocalCheck } from "./authoring/checker";
+import { type LocalCheck, runLocalCheck } from "./authoring/checker";
 import { hasPendingDraftFiles } from "./authoring/draftFlush";
 import type { EditorRefresh, Recovery } from "./authoring/draftWrite";
 import { EditorTabContent } from "./authoring/EditorTabContent";
 import {
-  EDITOR_SHELL_GRID_CLASS,
   EditorSidebar,
   type EditorTabId,
   EditorTopBar,
   RecoveryFooter,
+  useSyncStickyTopBarHeight,
 } from "./authoring/EditorWorkspaceChrome";
 import {
   beforeLocateEditorField,
@@ -22,8 +22,11 @@ import {
   hasAdvancedContent,
   isHiddenPublishedProject,
   resolveEditorCrop,
+  resolveEditorLockContext,
   resolveEditorStatus,
+  resolveEditorSubtitle,
   resolvePublicStatusLabel,
+  resolveReadOnlyReason,
   resolveTabBadge,
   useEditorIssueFocus,
 } from "./authoring/editorState";
@@ -38,6 +41,7 @@ import { useDraftCoverRecovery } from "./authoring/useDraftCoverRecovery";
 import { useDraftMetadataActions } from "./authoring/useDraftMetadataActions";
 import { useDraftSubmissionActions } from "./authoring/useDraftSubmissionActions";
 import {
+  applyRecoveredCover,
   applyUploadedCover,
   applyWorldbookEstimate,
   readSavedMetadata,
@@ -46,6 +50,7 @@ import {
   useInvalidateAssetsOnClose,
   useWorldbookTokenPreview,
 } from "./authoring/useEditorSync";
+import type { MetadataFeedback } from "./authoring/useMetadataFeedback";
 import { usePendingCover } from "./authoring/usePendingImage";
 import { useVariableDeclarationPreview } from "./authoring/useVariableDeclarationPreview";
 import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
@@ -75,29 +80,19 @@ interface ProjectEditorProps {
   onDirtyChange?: (dirty: boolean) => void;
 }
 
-export function ProjectEditor({
-  canAuthor = true,
-  communityInviteUrl,
-  entry,
-  initialTab = "profile",
-  badges,
-  collections = [],
-  onBack,
-  onPreview,
-  onWithdrawAndEdit,
-  onWithdrawOnly,
-  visibilityRecovery,
-  versionBusy = false,
-  acknowledgedRowVersion = null,
-  onNewVersion,
-  onRefresh,
-  uploadCoverFile,
-  checkCover,
-  onReloadMemberships,
-  onError,
-  onNotice,
-  onDirtyChange,
-}: ProjectEditorProps) {
+function useProjectEditorState(props: ProjectEditorProps) {
+  const {
+    canAuthor = true,
+    entry,
+    initialTab = "profile",
+    versionBusy = false,
+    acknowledgedRowVersion = null,
+    onRefresh,
+    uploadCoverFile,
+    onError,
+    onNotice,
+    onDirtyChange,
+  } = props;
   const [activeTab, setActiveTab] = useState<EditorTabId>(initialTab);
   const [form, setForm] = useState<ProjectForm>(() => projectForm(entry.project, entry));
   const [savedForm, setSavedForm] = useState(() => JSON.stringify(projectForm(entry.project, entry)));
@@ -107,6 +102,7 @@ export function ProjectEditor({
   const [recovery, setRecovery] = useState<Recovery | null>(null);
   const busy = writing || Boolean(recovery);
   const [visibilityOpen, setVisibilityOpen] = useState(false);
+  const [dangerOpen, setDangerOpen] = useState(false);
   const [confirm, setConfirm] = useState<null | { kind: "warn" | "block" | "missing" | "pass" }>(null);
   const [pendingWithdraw, setPendingWithdraw] = useState<AuthorSubmission | null>(null);
   const [membershipDirty, setMembershipDirty] = useState(false);
@@ -120,8 +116,10 @@ export function ProjectEditor({
       (entry.latestSubmission && entry.latestSubmission.versionId === workingVersionId) ||
       (workingVersionId && submittedVersionId === workingVersionId),
   );
-  const archived = Boolean(entry.project.archivedAt);
-  const readOnly = workingVersionFrozen || archived || isHiddenPublishedProject(entry.project) || !canAuthor;
+  const lock = resolveEditorLockContext(entry, workingVersionId, workingVersionFrozen, canAuthor);
+  const archived = lock.archived;
+  const readOnly = workingVersionFrozen || archived || lock.hiddenPublished || !canAuthor;
+  const readOnlyReason = resolveReadOnlyReason(lock);
   const assets = useDraftAssetSelection(readOnly || busy, onNotice, entry.project.id);
   const { reset: resetAssets, worldbook, regexAssets, startAsset, parsingAssets, assetGeneration } = assets;
   const hasPendingFiles = hasPendingDraftFiles({ cover, assets });
@@ -183,7 +181,6 @@ export function ProjectEditor({
   );
 
   useBeforeUnload(dirty || membershipDirty || busy, onDirtyChange);
-
   useEditorProjectSync({
     entry,
     workingVersionId,
@@ -198,7 +195,6 @@ export function ProjectEditor({
     setSavedForm,
     setWorkingVersionId,
   });
-
   useInvalidateAssetsOnClose(assetGeneration);
 
   function selectTab(id: EditorTabId): void {
@@ -206,25 +202,14 @@ export function ProjectEditor({
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  const {
-    tokenFocusRequest,
-    requirementFocusRequest,
-    clearTokenFocus,
-    clearRequirementFocus,
-    focusTabField,
-    jumpToMetadataIssue,
-  } = useEditorIssueFocus(setActiveTab, selectTab);
-
+  const issueFocus = useEditorIssueFocus(setActiveTab, selectTab);
   const onCoverUploaded = (
     file: File,
     key: string,
     crop: { coverPositionX: number; coverPositionY: number; coverZoom: number },
   ) => applyUploadedCover({ file, key, crop, openedCoverUrl, setCoverSource, setForm, setSavedForm });
-
   const worldbookEstimateDirty =
     metadataDirty && JSON.stringify(form.authorTokenEstimate) !== JSON.stringify(savedEstimateForm);
-  const handleWorldbookEstimate = (estimate: Exclude<AuthorProject["authorTokenEstimate"], undefined>) =>
-    applyWorldbookEstimate(estimate, form.authorTokenEstimate, setForm, setSavedForm);
   const sharedDraftWrite = {
     entry,
     form,
@@ -234,7 +219,8 @@ export function ProjectEditor({
     savedEstimateForm,
     previousEstimate,
     worldbookEstimateDirty,
-    onWorldbookEstimate: handleWorldbookEstimate,
+    onWorldbookEstimate: (estimate: Exclude<AuthorProject["authorTokenEstimate"], undefined>) =>
+      applyWorldbookEstimate(estimate, form.authorTokenEstimate, setForm, setSavedForm),
     workingVersionId,
     busy,
     workingVersionFrozen,
@@ -251,24 +237,12 @@ export function ProjectEditor({
     onNotice,
     onError,
   };
-
   const { save, feedback } = useDraftMetadataActions({
     ...sharedDraftWrite,
     onBeforeLocate: (field) =>
-      beforeLocateEditorField(field, activeTab, metadataIssue, setActiveTab, jumpToMetadataIssue),
+      beforeLocateEditorField(field, activeTab, metadataIssue, setActiveTab, issueFocus.jumpToMetadataIssue),
   });
-
-  const {
-    createFirstVersion,
-    deleteSavedEntry,
-    uploadWorldbook,
-    uploadRegex,
-    uploadStart,
-    uploadCover,
-    sendSubmission,
-    confirmWithdrawSubmission,
-    submit,
-  } = useDraftSubmissionActions({
+  const actions = useDraftSubmissionActions({
     ...sharedDraftWrite,
     metadataFeedback: feedback,
     setWorkingVersionId,
@@ -284,7 +258,6 @@ export function ProjectEditor({
     pendingWithdraw,
     setPendingWithdraw,
   });
-
   const readSavedCover = useDraftCoverRecovery({
     projectId: entry.project.id,
     workingVersionId,
@@ -295,157 +268,340 @@ export function ProjectEditor({
     setBusy,
     pending: Boolean(cover.pending),
     currentGeneration: () => assetGeneration.current,
-    apply: (fresh, fields) => {
-      openedCoverUrl.current = fresh.project.coverUrl;
-      setCoverSource({ url: fresh.project.coverUrl });
-      clearCover();
-      setForm((current) => ({ ...current, ...fields }));
-      setSavedForm((previous) => JSON.stringify({ ...JSON.parse(previous), ...fields }));
-      setRowVersion((current) => Math.max(current, fresh.rowVersion));
-    },
+    apply: (fresh, fields) =>
+      applyRecoveredCover(fresh, fields, {
+        openedCoverUrl,
+        clearCover,
+        setCoverSource,
+        setForm,
+        setSavedForm,
+        setRowVersion,
+      }),
     onNotice,
     onError,
   });
-
-  const crop = resolveEditorCrop(cover, form);
   const anyBusy = busy || versionBusy;
   const metadataInvalid = Boolean(feedback.first);
-  const status = resolveEditorStatus({
-    anyBusy,
-    recovering: Boolean(recovery),
-    readOnly,
-    archived,
-    metadataError: feedback.first,
-    metadataInvalid,
-    dirtyCount: dirtyTabs.size,
-  });
   const draftVersionLabel = formatVersionBadge(form.versionLabel, workingVersionId ? "编辑中" : "未建版本");
-  const advancedFilled = hasAdvancedContent(form);
-  const tabBadge = (id: EditorTabId) =>
-    resolveTabBadge(id, inventory.loading, inventory.entries.length, advancedFilled);
+  return {
+    activeTab,
+    setActiveTab,
+    selectTab,
+    form,
+    setForm,
+    workingVersionId,
+    writing,
+    busy,
+    anyBusy,
+    setBusy,
+    recovery,
+    visibilityOpen,
+    setVisibilityOpen,
+    dangerOpen,
+    setDangerOpen,
+    confirm,
+    setConfirm,
+    pendingWithdraw,
+    setPendingWithdraw,
+    setMembershipDirty,
+    galleryPending,
+    setGalleryPending,
+    cover,
+    coverUrl,
+    crop: resolveEditorCrop(cover, form),
+    lock,
+    archived,
+    readOnly,
+    readOnlyReason,
+    assets,
+    parsingAssets,
+    rowVersion,
+    setRowVersion,
+    submissions: withdrawn ? submissions.map((item) => (item.id === withdrawn.id ? withdrawn : item)) : submissions,
+    submissionError,
+    inventory,
+    check,
+    liveWorldbookEntries,
+    liveTokenEstimate,
+    metadataDirty,
+    previousEstimate,
+    variablePreview,
+    metadataIssue,
+    pendingFileLabels,
+    dirty,
+    dirtyTabs,
+    issueFocus,
+    save,
+    feedback,
+    actions,
+    readSavedCover,
+    metadataInvalid,
+    draftVersionLabel,
+    status: resolveEditorStatus({
+      anyBusy,
+      recovering: Boolean(recovery),
+      readOnly,
+      lock,
+      metadataError: feedback.first,
+      metadataInvalid,
+      draftDirtyCount: dirtyTabs.draft.size,
+      livePending: dirtyTabs.livePending,
+    }),
+    subtitle: resolveEditorSubtitle({ activeTab, lock, draftVersionLabel }),
+    tabBadge: (id: EditorTabId) =>
+      resolveTabBadge(id, inventory.loading, inventory.entries.length, hasAdvancedContent(form)),
+    saveDisabled:
+      anyBusy ||
+      Boolean(recovery) ||
+      !workingVersionId ||
+      readOnly ||
+      metadataInvalid ||
+      cover.checking ||
+      assets.parsingAssets > 0,
+  };
+}
+
+export function ProjectEditor(props: ProjectEditorProps) {
+  const {
+    canAuthor = true,
+    communityInviteUrl,
+    entry,
+    badges,
+    collections = [],
+    onBack,
+    onPreview,
+    onWithdrawAndEdit,
+    onWithdrawOnly,
+    visibilityRecovery,
+    onNewVersion,
+    onRefresh,
+    checkCover,
+    onReloadMemberships,
+    onError,
+    onNotice,
+  } = props;
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const topBarRef = useSyncStickyTopBarHeight(wrapperRef);
+  const state = useProjectEditorState(props);
+  const openArchiveManage = () => {
+    state.setDangerOpen(true);
+    state.issueFocus.focusTabField("manage", "editor-sec-danger");
+  };
 
   return (
-    <div className="flex flex-col gap-0">
+    <div ref={wrapperRef} className="flex flex-col gap-0">
       <EditorTopBar
-        title={form.title.trim() || entry.project.title}
+        headerRef={topBarRef}
+        title={state.form.title.trim() || entry.project.title}
         badges={badges}
-        statusTone={status.tone}
-        statusText={status.text}
-        hasError={metadataInvalid}
-        onLocateError={feedback.locate}
-        draftVersionLabel={draftVersionLabel}
-        activeTab={activeTab}
-        dirtyTabs={dirtyTabs}
+        statusTone={state.status.tone}
+        statusText={state.status.text}
+        hasError={state.metadataInvalid}
+        onLocateError={state.feedback.locate}
+        subtitle={state.subtitle}
+        activeTab={state.activeTab}
+        dirtyTabs={state.dirtyTabs.all}
+        tabBadge={state.tabBadge}
         canAuthor={canAuthor}
-        readOnly={readOnly}
-        workingVersionId={workingVersionId}
-        anyBusy={anyBusy}
-        saveDisabled={
-          anyBusy ||
-          Boolean(recovery) ||
-          !workingVersionId ||
-          readOnly ||
-          metadataInvalid ||
-          cover.checking ||
-          assets.parsingAssets > 0
+        readOnly={state.readOnly}
+        workingVersionId={state.workingVersionId}
+        anyBusy={state.anyBusy}
+        saveDisabled={state.saveDisabled}
+        hasUnsavedDraftChanges={
+          state.metadataDirty || Boolean(state.cover.pending) || state.pendingFileLabels.length > 0
         }
-        hasUnsavedDraftChanges={metadataDirty || Boolean(cover.pending) || pendingFileLabels.length > 0}
-        canCreateNewVersion={!archived && !isHiddenPublishedProject(entry.project) && Boolean(onNewVersion)}
-        canSubmitAction={!anyBusy && !recovery && parsingAssets === 0 && !cover.checking}
-        canCreateFirstVersion={!anyBusy && Boolean(form.projectType) && !metadataInvalid}
+        canCreateNewVersion={!state.archived && !isHiddenPublishedProject(entry.project) && Boolean(onNewVersion)}
+        canSubmitAction={!state.anyBusy && !state.recovery && state.parsingAssets === 0 && !state.cover.checking}
+        canCreateFirstVersion={!state.anyBusy && Boolean(state.form.projectType) && !state.metadataInvalid}
+        missingProjectType={!state.form.projectType}
         showPreview={Boolean(entry.project.visibility === "public" && entry.project.publishedVersionId)}
         onBack={onBack}
         onPreview={onPreview}
-        onSave={() => void save()}
+        onSave={() => void state.save()}
         onNewVersion={onNewVersion}
-        onCreateFirstVersion={() => void createFirstVersion()}
-        onSubmit={submit}
-        onSelectTab={selectTab}
+        onCreateFirstVersion={() => void state.actions.createFirstVersion()}
+        onSubmit={state.actions.submit}
+        onSelectTab={state.selectTab}
       />
 
-      <div className={EDITOR_SHELL_GRID_CLASS}>
+      <div className="mx-auto grid w-full max-w-[1220px] grid-cols-1 items-start gap-7 pb-16 pt-6 lg:grid-cols-[248px_minmax(0,1fr)]">
         <EditorSidebar
-          activeTab={activeTab}
-          dirtyTabs={dirtyTabs}
-          tabBadge={tabBadge}
+          activeTab={state.activeTab}
+          dirtyTabs={state.dirtyTabs.all}
+          tabBadge={state.tabBadge}
           publicStatusLabel={resolvePublicStatusLabel(entry.project)}
           isPublicLive={Boolean(entry.project.publishedVersionId && entry.project.visibility === "public")}
-          draftVersionLabel={draftVersionLabel}
-          onSelectTab={selectTab}
+          draftVersionLabel={state.draftVersionLabel}
+          onSelectTab={state.selectTab}
         />
-        <div ref={feedback.root} className="flex min-w-0 flex-col gap-5 pb-12">
+        <div ref={state.feedback.root} className="flex min-w-0 flex-col gap-5 pb-12">
           {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
           <ProjectStatusBanner
             entry={entry}
-            busy={anyBusy}
+            busy={state.anyBusy}
             canAuthor={canAuthor}
             visibilityStale={visibilityRecovery.stale}
             onPublish={() => {
-              setActiveTab("manage");
-              setVisibilityOpen(true);
+              state.setActiveTab("manage");
+              state.setVisibilityOpen(true);
             }}
+            onOpenArchiveManage={openArchiveManage}
             onWithdrawAndEdit={onWithdrawAndEdit}
             onWithdrawOnly={onWithdrawOnly}
           />
-
           <EditorTabContent
-            activeTab={activeTab}
-            form={form}
-            feedback={feedback}
-            setForm={setForm}
-            anyBusy={anyBusy}
-            readOnly={readOnly}
-            archived={archived}
+            activeTab={state.activeTab}
+            form={state.form}
+            feedback={state.feedback}
+            setForm={state.setForm}
+            anyBusy={state.anyBusy}
+            readOnly={state.readOnly}
+            readOnlyReason={state.readOnlyReason}
+            archived={state.archived}
             canAuthor={canAuthor}
             entry={entry}
             collections={collections}
-            rowVersion={rowVersion}
-            workingVersionId={workingVersionId}
-            inventory={inventory}
-            dirty={dirty}
-            assets={assets}
-            check={check}
-            variablePreview={variablePreview}
-            onRetryVariables={inventory.refresh}
-            previousEstimate={previousEstimate}
-            liveTokenEstimate={liveTokenEstimate}
-            liveWorldbookEntries={liveWorldbookEntries}
-            tokenFocusRequest={tokenFocusRequest}
-            requirementFocusRequest={requirementFocusRequest}
-            onTokenFocusHandled={clearTokenFocus}
-            onRequirementFocusHandled={clearRequirementFocus}
-            cover={cover}
-            coverUrl={coverUrl}
-            crop={crop}
+            rowVersion={state.rowVersion}
+            workingVersionId={state.workingVersionId}
+            inventory={state.inventory}
+            dirty={state.dirty}
+            assets={state.assets}
+            check={state.check}
+            variablePreview={state.variablePreview}
+            onRetryVariables={state.inventory.refresh}
+            previousEstimate={state.previousEstimate}
+            liveTokenEstimate={state.liveTokenEstimate}
+            liveWorldbookEntries={state.liveWorldbookEntries}
+            tokenFocusRequest={state.issueFocus.tokenFocusRequest}
+            requirementFocusRequest={state.issueFocus.requirementFocusRequest}
+            onTokenFocusHandled={state.issueFocus.clearTokenFocus}
+            onRequirementFocusHandled={state.issueFocus.clearRequirementFocus}
+            cover={state.cover}
+            coverUrl={state.coverUrl}
+            crop={state.crop}
             checkCover={checkCover}
-            readSavedCover={readSavedCover}
+            readSavedCover={state.readSavedCover}
             visibilityRecovery={visibilityRecovery}
-            visibilityOpen={visibilityOpen}
-            setVisibilityOpen={setVisibilityOpen}
-            submissions={
-              withdrawn ? submissions.map((item) => (item.id === withdrawn.id ? withdrawn : item)) : submissions
-            }
-            submissionError={submissionError}
-            setBusy={setBusy}
-            setRowVersion={setRowVersion}
-            setGalleryPending={setGalleryPending}
-            setMembershipDirty={setMembershipDirty}
-            setPendingWithdraw={setPendingWithdraw}
-            onUploadWorldbook={() => void uploadWorldbook()}
-            onUploadRegex={() => void uploadRegex()}
-            onUploadStart={() => void uploadStart()}
-            onUploadCover={() => void uploadCover()}
-            onDelete={deleteSavedEntry}
+            visibilityOpen={state.visibilityOpen}
+            setVisibilityOpen={state.setVisibilityOpen}
+            dangerOpen={state.dangerOpen}
+            setDangerOpen={state.setDangerOpen}
+            submissions={state.submissions}
+            submissionError={state.submissionError}
+            setBusy={state.setBusy}
+            setRowVersion={state.setRowVersion}
+            setGalleryPending={state.setGalleryPending}
+            setMembershipDirty={state.setMembershipDirty}
+            setPendingWithdraw={state.setPendingWithdraw}
+            actions={state.actions}
             onRefresh={onRefresh}
             onReloadMemberships={onReloadMemberships}
             onNotice={onNotice}
             onError={onError}
-            onOpenVariables={() => focusTabField("advanced", "editor-sec-variables")}
-            onSelectTab={selectTab}
+            onOpenVariables={() => state.issueFocus.focusTabField("advanced", "editor-sec-variables")}
+            onSelectTab={state.selectTab}
           />
         </div>
       </div>
 
+      <EditorOverlays
+        recovery={state.recovery}
+        writing={state.writing}
+        canAuthor={canAuthor}
+        readOnly={state.readOnly}
+        check={state.check}
+        anyBusy={state.anyBusy}
+        busy={state.busy}
+        metadataDirty={state.metadataDirty}
+        metadataInvalid={state.metadataInvalid}
+        metadataIssue={state.metadataIssue}
+        feedback={state.feedback}
+        form={state.form}
+        inventory={state.inventory}
+        checking={state.parsingAssets > 0 || state.cover.checking}
+        pendingCover={Boolean(state.cover.pending)}
+        pendingGallery={state.galleryPending}
+        pendingFileLabels={state.pendingFileLabels}
+        fileError={Boolean(state.assets.worldbookError || state.assets.regexError || state.assets.startError)}
+        hasWorkingVersion={Boolean(state.workingVersionId)}
+        replacementWarning={state.confirm ? replacementWarning(entry, state.form.versionLabel) : null}
+        confirm={state.confirm}
+        pendingWithdraw={state.pendingWithdraw}
+        visibilityReload={visibilityRecovery.reload}
+        onJumpToMetadataIssue={state.issueFocus.jumpToMetadataIssue}
+        onSelectTab={state.selectTab}
+        onConfirmSubmit={() => void state.actions.sendSubmission()}
+        onCancelConfirm={() => state.setConfirm(null)}
+        onConfirmWithdraw={state.actions.confirmWithdrawSubmission}
+        onCancelWithdraw={() => state.setPendingWithdraw(null)}
+      />
+    </div>
+  );
+}
+
+function EditorOverlays({
+  recovery,
+  writing,
+  canAuthor,
+  readOnly,
+  check,
+  anyBusy,
+  busy,
+  metadataDirty,
+  metadataInvalid,
+  metadataIssue,
+  feedback,
+  form,
+  inventory,
+  checking,
+  pendingCover,
+  pendingGallery,
+  pendingFileLabels,
+  fileError,
+  hasWorkingVersion,
+  replacementWarning: replaceNotice,
+  confirm,
+  pendingWithdraw,
+  visibilityReload,
+  onJumpToMetadataIssue,
+  onSelectTab,
+  onConfirmSubmit,
+  onCancelConfirm,
+  onConfirmWithdraw,
+  onCancelWithdraw,
+}: {
+  recovery: Recovery | null;
+  writing: boolean;
+  canAuthor: boolean;
+  readOnly: boolean;
+  check: LocalCheck | null;
+  anyBusy: boolean;
+  busy: boolean;
+  metadataDirty: boolean;
+  metadataInvalid: boolean;
+  metadataIssue: ReturnType<typeof findEditorMetadataIssue>;
+  feedback: MetadataFeedback;
+  form: ProjectForm;
+  inventory: ReturnType<typeof useSavedEntries>;
+  checking: boolean;
+  pendingCover: boolean;
+  pendingGallery: boolean;
+  pendingFileLabels: string[];
+  fileError: boolean;
+  hasWorkingVersion: boolean;
+  replacementWarning: string | null;
+  confirm: null | { kind: "warn" | "block" | "missing" | "pass" };
+  pendingWithdraw: AuthorSubmission | null;
+  visibilityReload: () => Promise<boolean>;
+  onJumpToMetadataIssue: (issue: ReturnType<typeof findEditorMetadataIssue>) => void;
+  onSelectTab: (id: EditorTabId) => void;
+  onConfirmSubmit: () => void;
+  onCancelConfirm: () => void;
+  onConfirmWithdraw: () => Promise<void>;
+  onCancelWithdraw: () => void;
+}) {
+  return (
+    <>
       {recovery ? (
         <RecoveryFooter recovery={recovery} writing={writing} retryAllowed={canAuthor && !readOnly} />
       ) : canAuthor ? (
@@ -461,20 +617,20 @@ export function ProjectEditor({
           inventory={inventory}
           projectTitle={form.title}
           versionLabel={form.versionLabel}
-          checking={parsingAssets > 0 || cover.checking}
-          pendingCover={Boolean(cover.pending)}
-          pendingGallery={galleryPending}
+          checking={checking}
+          pendingCover={pendingCover}
+          pendingGallery={pendingGallery}
           pendingFileLabels={pendingFileLabels}
-          fileError={Boolean(assets.worldbookError || assets.regexError || assets.startError)}
+          fileError={fileError}
           frozen={readOnly}
-          hasWorkingVersion={Boolean(workingVersionId)}
-          replacementWarning={confirm ? replacementWarning(entry, form.versionLabel) : null}
+          hasWorkingVersion={hasWorkingVersion}
+          replacementWarning={replaceNotice}
           confirm={confirm}
-          onJumpToMetadataIssue={jumpToMetadataIssue}
-          onJumpToFiles={() => selectTab("release")}
-          onJumpToVisuals={() => selectTab("visuals")}
-          onConfirm={() => void sendSubmission()}
-          onCancel={() => setConfirm(null)}
+          onJumpToMetadataIssue={onJumpToMetadataIssue}
+          onJumpToFiles={() => onSelectTab("release")}
+          onJumpToVisuals={() => onSelectTab("visuals")}
+          onConfirm={onConfirmSubmit}
+          onCancel={onCancelConfirm}
         />
       ) : null}
 
@@ -484,10 +640,10 @@ export function ProjectEditor({
         description="确定撤回本次提交吗？撤回后该版本不会发布，线上已发布版本保持不变。"
         confirmLabel="确认撤回"
         busy={busy}
-        onReload={visibilityRecovery.reload}
-        onConfirm={confirmWithdrawSubmission}
-        onCancel={() => setPendingWithdraw(null)}
+        onReload={visibilityReload}
+        onConfirm={onConfirmWithdraw}
+        onCancel={onCancelWithdraw}
       />
-    </div>
+    </>
   );
 }

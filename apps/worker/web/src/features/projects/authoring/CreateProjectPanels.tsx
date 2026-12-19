@@ -1,5 +1,4 @@
 import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from "react";
-import { FieldLabel } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
 import { MarkdownEditor } from "../../../components/ui/markdown-editor";
 import {
@@ -51,6 +50,7 @@ export function fieldToCreateTab(field: MetadataField | null): CreateTabId {
 
 export function resolveCreateStatus(input: {
   busy: boolean;
+  coverChecking: boolean;
   canAuthor: boolean;
   uncertain: boolean;
   feedbackError: string | null;
@@ -64,6 +64,7 @@ export function resolveCreateStatus(input: {
   hasType: boolean;
 }): { tone: string; text: string; isError: boolean; jump?: CreateJumpTarget; useFeedbackLocate?: boolean } {
   if (input.busy) return { tone: "bg-warning", text: "正在创建草稿…", isError: false };
+  if (input.coverChecking) return { tone: "bg-warning", text: "正在处理封面图…", isError: false };
   if (!input.canAuthor) return { tone: "bg-dim", text: "暂不可创建", isError: false };
   if (input.uncertain) return { tone: "bg-warning", text: "请按原资料重试", isError: false };
   if (input.summaryTooLong) {
@@ -159,31 +160,35 @@ export function CreateProfilePanel({
 
       <section className={EDITOR_CARD_CLASS}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <FieldLabel htmlFor="create-title">
-            <span>
-              标题<span aria-hidden="true">（必填）</span>
-            </span>
-            <Input
-              {...feedback.control("title")}
-              id="create-title"
-              className={`${EDITOR_INPUT_CLASS}${feedback.control("title")["aria-invalid"] ? " border-danger" : ""}`}
-              required
-              placeholder="输入作品名称"
-              value={form.title}
-              disabled={readOnly}
-              onChange={(event) => setForm((previous) => ({ ...previous, title: event.target.value }))}
-            />
+          <div className="flex flex-col gap-1">
+            <label htmlFor="create-title" className="flex flex-col gap-[7px] text-compact font-medium text-ink">
+              <span>
+                标题<span aria-hidden="true">（必填）</span>
+              </span>
+              <Input
+                {...feedback.control("title")}
+                id="create-title"
+                className={EDITOR_INPUT_CLASS}
+                required
+                placeholder="输入作品名称"
+                value={form.title}
+                disabled={readOnly}
+                onChange={(event) => setForm((previous) => ({ ...previous, title: event.target.value }))}
+              />
+            </label>
             {feedback.message("title")}
-          </FieldLabel>
+          </div>
 
           <div className="flex flex-col gap-1">
             <PrimaryClassificationField
               idPrefix="create"
               compact
-              className="flex flex-col gap-[7px] text-[13px] font-medium text-ink"
+              className="flex flex-col gap-[7px] text-compact font-medium text-ink"
               projectType={form.projectType}
               includedTypes={form.includedTypes}
               disabled={readOnly}
+              invalid={Boolean(feedback.control("projectType")["aria-invalid"])}
+              ariaDescribedBy={feedback.control("projectType")["aria-describedby"]}
               onChange={(projectType, includedTypes) =>
                 setForm((previous) => ({ ...previous, projectType, includedTypes }))
               }
@@ -194,26 +199,28 @@ export function CreateProfilePanel({
 
         <ClassificationGuideDetails />
 
-        <FieldLabel htmlFor="create-summary">
-          <span className="flex items-baseline justify-between gap-2">
-            <span>卡片简介（选填）</span>
-            <span
-              className={`font-mono text-xs ${summaryTooLong ? "font-semibold text-danger" : "font-normal text-dim"}`}
-            >
-              {summaryCount} / {MAX_SUMMARY_LENGTH} 字
+        <div className="flex flex-col gap-1">
+          <label htmlFor="create-summary" className="flex flex-col gap-[7px] text-compact font-medium text-ink">
+            <span className="flex items-baseline justify-between gap-2">
+              <span>卡片简介（选填）</span>
+              <span
+                className={`font-mono text-xs ${summaryTooLong ? "font-semibold text-danger" : "font-normal text-dim"}`}
+              >
+                {summaryCount} / {MAX_SUMMARY_LENGTH} 字
+              </span>
             </span>
-          </span>
-          <Input
-            {...feedback.control("summary")}
-            id="create-summary"
-            className={`${EDITOR_INPUT_CLASS}${summaryTooLong || feedback.control("summary")["aria-invalid"] ? " border-danger" : ""}`}
-            placeholder="展示在目录卡片上的一句话亮点；不填则默认截取详细介绍开头"
-            value={form.summary}
-            disabled={readOnly}
-            onChange={(event) => setForm((previous) => ({ ...previous, summary: event.target.value }))}
-          />
+            <Input
+              {...feedback.control("summary")}
+              id="create-summary"
+              className={EDITOR_INPUT_CLASS}
+              placeholder="展示在目录卡片上的一句话亮点；不填则默认截取详细介绍开头"
+              value={form.summary}
+              disabled={readOnly}
+              onChange={(event) => setForm((previous) => ({ ...previous, summary: event.target.value }))}
+            />
+          </label>
           {feedback.message("summary")}
-        </FieldLabel>
+        </div>
 
         <MarkdownEditor
           id="create-description"
@@ -232,12 +239,12 @@ export function CreateProfilePanel({
         />
         {feedback.message("description")}
 
-        <FieldLabel htmlFor="create-discord">
+        <label htmlFor="create-discord" className="flex flex-col gap-[7px] text-compact font-medium text-ink">
           <span>Discord 讨论链接（鼓励填写）</span>
           <Input
             {...feedback.control("discordThreadUrl")}
             id="create-discord"
-            className={`${EDITOR_INPUT_CLASS}${feedback.control("discordThreadUrl")["aria-invalid"] ? " border-danger" : ""}`}
+            className={EDITOR_INPUT_CLASS}
             placeholder="https://discord.com/channels/..."
             value={form.discordThreadUrl}
             disabled={readOnly}
@@ -247,7 +254,7 @@ export function CreateProfilePanel({
           <span className="text-xs font-normal text-muted">
             鼓励填写本作品在社区的讨论帖链接，注意：仅限填写本社区自有服务器的链接
           </span>
-        </FieldLabel>
+        </label>
       </section>
 
       <section className={EDITOR_CARD_CLASS}>
@@ -267,7 +274,7 @@ export function CreateProfilePanel({
         {feedback.message("includedTypes")}
 
         <div className="flex flex-col gap-1.5">
-          <span className="text-[13px] font-medium text-ink">作品标签（选填，最多 20 个）</span>
+          <span className="text-compact font-medium text-ink">作品标签（选填，最多 20 个）</span>
           {feedback.message("tags")}
           <TagPicker
             idPrefix="create"
@@ -309,32 +316,32 @@ export function CreateVersionAndCoverPanel({
 
       <section className={EDITOR_CARD_CLASS}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <FieldLabel htmlFor="create-version">
+          <label htmlFor="create-version" className="flex flex-col gap-[7px] text-compact font-medium text-ink">
             <span>版本号（选填）</span>
             <Input
               {...feedback.control("versionLabel")}
               id="create-version"
-              className={`${EDITOR_INPUT_CLASS}${feedback.control("versionLabel")["aria-invalid"] ? " border-danger" : ""}`}
+              className={EDITOR_INPUT_CLASS}
               placeholder="例如 1.0.0"
               value={form.versionLabel}
               disabled={readOnly}
               onChange={(event) => setForm((previous) => ({ ...previous, versionLabel: event.target.value }))}
             />
             {feedback.message("versionLabel")}
-          </FieldLabel>
-          <FieldLabel htmlFor="create-schema">
+          </label>
+          <label htmlFor="create-schema" className="flex flex-col gap-[7px] text-compact font-medium text-ink">
             <span>适配卡版本（建议填写）</span>
             <Input
               {...feedback.control("schemaVersion")}
               id="create-schema"
-              className={`${EDITOR_INPUT_CLASS}${feedback.control("schemaVersion")["aria-invalid"] ? " border-danger" : ""}`}
+              className={EDITOR_INPUT_CLASS}
               placeholder="例如 v4.3，方便玩家确认兼容版本"
               value={form.schemaVersion}
               disabled={readOnly}
               onChange={(event) => setForm((previous) => ({ ...previous, schemaVersion: event.target.value }))}
             />
             {feedback.message("schemaVersion")}
-          </FieldLabel>
+          </label>
         </div>
 
         <MarkdownEditor

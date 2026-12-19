@@ -71,10 +71,12 @@ export function CollectionsManager({
     (title !== (original?.title ?? "") ||
       description !== (original?.description ?? "") ||
       !sameMemberOrder(selectedIds, original?.projectIds ?? []));
+  // The write is complete once the dialog closes, even while the list refreshes.
+  const protectChanges = dirty || (busy && (editing !== null || deleting !== null));
   useEffect(() => {
-    onDirtyChange(dirty || busy);
+    onDirtyChange(protectChanges);
     return () => onDirtyChange(false);
-  }, [dirty, busy, onDirtyChange]);
+  }, [protectChanges, onDirtyChange]);
 
   function dismissEditor(open: boolean): void {
     if (open || busy) return;

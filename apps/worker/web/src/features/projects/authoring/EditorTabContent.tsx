@@ -14,6 +14,7 @@ import { ProjectProfileTab } from "./ProjectProfileTab";
 import { ProjectReleaseTab } from "./ProjectReleaseTab";
 import { ProjectVisualsSection } from "./ProjectVisualsSection";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
+import type { useDraftSubmissionActions } from "./useDraftSubmissionActions";
 import type { MetadataFeedback } from "./useMetadataFeedback";
 import type { usePendingCover } from "./usePendingImage";
 import type { VariableDeclarationPreview } from "./variableDeclarationPreview";
@@ -25,6 +26,7 @@ export function EditorTabContent({
   setForm,
   anyBusy,
   readOnly,
+  readOnlyReason,
   archived,
   canAuthor,
   entry,
@@ -52,6 +54,8 @@ export function EditorTabContent({
   visibilityRecovery,
   visibilityOpen,
   setVisibilityOpen,
+  dangerOpen,
+  setDangerOpen,
   submissions,
   submissionError,
   setBusy,
@@ -59,11 +63,7 @@ export function EditorTabContent({
   setGalleryPending,
   setMembershipDirty,
   setPendingWithdraw,
-  onUploadWorldbook,
-  onUploadRegex,
-  onUploadStart,
-  onUploadCover,
-  onDelete,
+  actions,
   onRefresh,
   onReloadMemberships,
   onNotice,
@@ -77,6 +77,7 @@ export function EditorTabContent({
   setForm: Dispatch<SetStateAction<ProjectForm>>;
   anyBusy: boolean;
   readOnly: boolean;
+  readOnlyReason: string | null;
   archived: boolean;
   canAuthor: boolean;
   entry: AuthorProject;
@@ -104,6 +105,8 @@ export function EditorTabContent({
   visibilityRecovery: VisibilityRecovery;
   visibilityOpen: boolean;
   setVisibilityOpen: (open: boolean) => void;
+  dangerOpen: boolean;
+  setDangerOpen: (open: boolean) => void;
   submissions: AuthorSubmission[];
   submissionError: string | null;
   setBusy: (busy: boolean) => void;
@@ -111,11 +114,7 @@ export function EditorTabContent({
   setGalleryPending: (pending: boolean) => void;
   setMembershipDirty: (dirty: boolean) => void;
   setPendingWithdraw: (submission: AuthorSubmission | null) => void;
-  onUploadWorldbook: () => void;
-  onUploadRegex: () => void;
-  onUploadStart: () => void;
-  onUploadCover: () => void;
-  onDelete: (kind: "worldbook" | "regex" | "start", key: string) => Promise<void>;
+  actions: ReturnType<typeof useDraftSubmissionActions>;
   onRefresh: (change?: EditorRefresh) => Promise<void>;
   onReloadMemberships: () => Promise<void>;
   onNotice: (message: string) => void;
@@ -151,6 +150,7 @@ export function EditorTabContent({
           metadataUnsaved={form.title !== entry.project.title || form.projectType !== entry.project.projectType}
           filesBusy={anyBusy || assets.parsingAssets > 0}
           frozen={readOnly}
+          readOnlyReason={readOnlyReason}
           dirty={dirty}
           worldbook={assets.worldbook}
           regexAssets={assets.regexAssets}
@@ -169,10 +169,10 @@ export function EditorTabContent({
           onRemoveRegex={assets.removeRegex}
           onClearAllRegex={assets.clearAllRegex}
           onRemoveStart={assets.removeStart}
-          onUploadWorldbook={onUploadWorldbook}
-          onUploadRegex={onUploadRegex}
-          onUploadStart={onUploadStart}
-          onDelete={onDelete}
+          onUploadWorldbook={() => void actions.uploadWorldbook()}
+          onUploadRegex={() => void actions.uploadRegex()}
+          onUploadStart={() => void actions.uploadStart()}
+          onDelete={actions.deleteSavedEntry}
           onOpenVariables={onOpenVariables}
           onNotice={onNotice}
           onError={onError}
@@ -194,6 +194,7 @@ export function EditorTabContent({
           busy={anyBusy}
           frozen={readOnly}
           archived={archived}
+          readOnlyReason={readOnlyReason}
           coverUrl={coverUrl}
           cover={cover}
           coverError={feedback.coverError}
@@ -212,7 +213,7 @@ export function EditorTabContent({
               coverZoom: String(zoom),
             }));
           }}
-          onUploadCover={onUploadCover}
+          onUploadCover={() => void actions.uploadCover()}
           setBusy={setBusy}
           onRowVersionChange={setRowVersion}
           onRefresh={onRefresh}
@@ -265,6 +266,8 @@ export function EditorTabContent({
           visibilityRecovery={visibilityRecovery}
           visibilityOpen={visibilityOpen}
           setVisibilityOpen={setVisibilityOpen}
+          dangerOpen={dangerOpen}
+          onDangerOpenChange={setDangerOpen}
           submissions={submissions}
           submissionError={submissionError}
           setBusy={setBusy}

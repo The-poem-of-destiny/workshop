@@ -1,8 +1,6 @@
 import { clsx } from "clsx";
-import { ArrowLeft } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, formatUserError, getSessionGeneration } from "../../api";
-import { TabButton } from "../../components/ui/tabs";
 import { useBeforeUnload } from "../../hooks/useBeforeUnload";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import {
@@ -16,14 +14,13 @@ import {
   resolveCreateStatus,
 } from "./authoring/CreateProjectPanels";
 import {
-  EDITOR_BACK_BTN_CLASS,
-  EDITOR_HEADER_CLASS,
-  EDITOR_HEADER_INNER_CLASS,
-  EDITOR_MOBILE_TABLIST_CLASS,
+  AuthoringDesktopTabButton,
+  AuthoringHeaderFrame,
+  AuthoringMobileTabButton,
   EDITOR_PRIMARY_BTN_CLASS,
-  EDITOR_SHELL_GRID_CLASS,
-  EDITOR_SIDEBAR_CLASS,
+  EDITOR_SIDEBAR_STICKY_CLASS,
   handleTabListKeyDown,
+  useSyncStickyTopBarHeight,
 } from "./authoring/EditorWorkspaceChrome";
 import { useCreateIntent } from "./authoring/useCreateIntent";
 import { useMetadataFeedback } from "./authoring/useMetadataFeedback";
@@ -83,6 +80,8 @@ export function CreateProject({
   const [activeTab, setActiveTab] = useState<CreateTabId>("profile");
   const [form, setForm] = useState<ProjectForm>(emptyForm);
   const [busy, setBusy] = useState(false);
+  const wrapperRef = useRef<HTMLElement | null>(null);
+  const topBarRef = useSyncStickyTopBarHeight(wrapperRef);
   const focusNonceRef = useRef(0);
   const handledFieldFocusNonce = useRef(0);
   const [fieldFocusRequest, setFieldFocusRequest] = useState<{ nonce: number; fieldId: string } | null>(null);
@@ -129,6 +128,7 @@ export function CreateProject({
 
   const status = resolveCreateStatus({
     busy,
+    coverChecking: cover.checking,
     canAuthor,
     uncertain: intent.uncertain,
     feedbackError: feedback.first,
@@ -235,61 +235,55 @@ export function CreateProject({
 
   return (
     <section
-      ref={feedback.root}
-      className="flex w-full flex-col gap-0 font-editor text-[14px] leading-[1.55] tracking-normal"
+      ref={(node) => {
+        wrapperRef.current = node;
+        feedback.root(node);
+      }}
+      className="flex w-full flex-col gap-0 font-[family-name:var(--font-sans-editor)] text-[14px] leading-[1.55] tracking-normal"
       aria-label="新建项目"
     >
-      <header className={EDITOR_HEADER_CLASS}>
-        <div className={EDITOR_HEADER_INNER_CLASS}>
-          <div className="flex min-w-0 items-center gap-3">
-            <button type="button" onClick={cancel} disabled={busy} className={EDITOR_BACK_BTN_CLASS}>
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>返回我的项目</span>
-            </button>
-            <span className="hidden h-[22px] w-px bg-white/[0.16] sm:block" aria-hidden="true" />
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="m-0 max-w-[360px] truncate text-base font-semibold tracking-normal text-ink">
-                  {form.title.trim() || "新建项目"}
-                </h2>
-                <span role="status" className="sr-only">
-                  {status.text}
-                </span>
-                {status.jump || status.useFeedbackLocate ? (
-                  <button
-                    type="button"
-                    onClick={() => (status.jump ? jumpToTarget(status.jump) : feedback.locate())}
-                    title="点击定位到对应填写项"
-                    className={clsx(
-                      "inline-flex max-w-[360px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs transition-colors",
-                      status.isError
-                        ? "border-danger/45 bg-danger/12 text-danger hover:border-danger"
-                        : "border-white/[0.16] bg-surface-raised text-ink hover:border-accent hover:text-accent-strong",
-                    )}
-                  >
-                    <span className={clsx("h-[7px] w-[7px] shrink-0 rounded-full", status.tone)} aria-hidden="true" />
-                    <span className="truncate">{status.text}</span>
-                  </button>
-                ) : (
-                  <span
-                    className={clsx(
-                      "inline-flex max-w-[360px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs",
-                      status.isError
-                        ? "border-danger/45 bg-danger/12 text-danger"
-                        : "border-white/[0.16] bg-surface-raised text-ink",
-                    )}
-                  >
-                    <span className={clsx("h-[7px] w-[7px] shrink-0 rounded-full", status.tone)} aria-hidden="true" />
-                    <span className="truncate">{status.text}</span>
-                  </span>
+      <AuthoringHeaderFrame
+        headerRef={topBarRef}
+        title={form.title.trim() || "新建项目"}
+        backDisabled={busy}
+        onBack={cancel}
+        subtitle="草稿不会公开 · 创建后即可上传世界书、正则与开局设定"
+        titleMeta={
+          <>
+            <span role="status" className="sr-only">
+              {status.text}
+            </span>
+            {status.jump || status.useFeedbackLocate ? (
+              <button
+                type="button"
+                onClick={() => (status.jump ? jumpToTarget(status.jump) : feedback.locate())}
+                title="点击定位到对应填写项"
+                className={clsx(
+                  "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs transition-colors sm:max-w-[360px]",
+                  status.isError
+                    ? "border-danger/45 bg-danger/12 text-danger hover:border-danger"
+                    : "border-white/[0.16] bg-surface-raised text-ink hover:border-accent hover:text-accent-strong",
                 )}
-              </div>
-              <p className="m-0 mt-0.5 hidden text-xs text-muted sm:block">
-                草稿不会公开 · 创建后即可上传世界书、正则与开局设定
-              </p>
-            </div>
-          </div>
-
+              >
+                <span className={clsx("h-[7px] w-[7px] shrink-0 rounded-full", status.tone)} aria-hidden="true" />
+                <span className="truncate">{status.text}</span>
+              </button>
+            ) : (
+              <span
+                className={clsx(
+                  "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs sm:max-w-[360px]",
+                  status.isError
+                    ? "border-danger/45 bg-danger/12 text-danger"
+                    : "border-white/[0.16] bg-surface-raised text-ink",
+                )}
+              >
+                <span className={clsx("h-[7px] w-[7px] shrink-0 rounded-full", status.tone)} aria-hidden="true" />
+                <span className="truncate">{status.text}</span>
+              </span>
+            )}
+          </>
+        }
+        actions={
           <button
             type="button"
             onClick={() => void create()}
@@ -298,29 +292,33 @@ export function CreateProject({
           >
             {busy ? "创建中…" : intent.uncertain ? "重试创建" : "创建草稿"}
           </button>
-        </div>
+        }
+        mobileTabs={
+          <div
+            role="tablist"
+            aria-label="新建项目分页"
+            className="flex items-center gap-1.5 overflow-x-auto border-t border-white/[0.09] bg-[#14171f] px-[var(--workshop-main-px)] py-1.5 lg:hidden"
+          >
+            {CREATE_TABS.map((tab) => (
+              <AuthoringMobileTabButton
+                key={tab.id}
+                id={`create-mobile-tab-${tab.id}`}
+                panelId={`create-panel-${tab.id}`}
+                label={tab.label}
+                active={activeTab === tab.id}
+                badge={tab.badge}
+                onClick={() => selectTab(tab.id)}
+                onKeyDown={(event) =>
+                  handleTabListKeyDown(event, CREATE_TABS, tab.id, selectTab, "horizontal", "create-mobile-tab")
+                }
+              />
+            ))}
+          </div>
+        }
+      />
 
-        <div role="tablist" aria-label="新建项目分页" className={EDITOR_MOBILE_TABLIST_CLASS}>
-          {CREATE_TABS.map((tab) => (
-            <TabButton
-              key={tab.id}
-              id={`create-mobile-tab-${tab.id}`}
-              panelId={`create-panel-${tab.id}`}
-              variant="pill"
-              active={activeTab === tab.id}
-              onClick={() => selectTab(tab.id)}
-              onKeyDown={(event) =>
-                handleTabListKeyDown(event, CREATE_TABS, tab.id, selectTab, "horizontal", "create-mobile-tab")
-              }
-            >
-              {tab.label}
-            </TabButton>
-          ))}
-        </div>
-      </header>
-
-      <div className={EDITOR_SHELL_GRID_CLASS}>
-        <aside className={EDITOR_SIDEBAR_CLASS}>
+      <div className="mx-auto grid w-full max-w-[1220px] grid-cols-1 items-start gap-7 pb-16 pt-6 lg:grid-cols-[248px_minmax(0,1fr)]">
+        <aside className={EDITOR_SIDEBAR_STICKY_CLASS}>
           <nav aria-label="新建项目分页导航" className="flex flex-col gap-1">
             <div className="flex items-center justify-between px-2.5 pb-1.5 text-xs">
               <span className="font-semibold text-ink">新建草稿</span>
@@ -332,32 +330,20 @@ export function CreateProject({
               aria-label="新建项目分页导航"
               className="flex flex-col gap-1"
             >
-              {CREATE_TABS.map((tab) => {
-                const active = activeTab === tab.id;
-                return (
-                  <TabButton
-                    key={tab.id}
-                    id={`create-tab-${tab.id}`}
-                    panelId={`create-panel-${tab.id}`}
-                    variant="rail"
-                    active={active}
-                    onClick={() => selectTab(tab.id)}
-                    onKeyDown={(event) =>
-                      handleTabListKeyDown(event, CREATE_TABS, tab.id, selectTab, "vertical", "create-tab")
-                    }
-                  >
-                    <span className="truncate">{tab.label}</span>
-                    <span
-                      className={clsx(
-                        "shrink-0 rounded-full px-[7px] py-[1px] text-[11px] font-normal",
-                        active ? "bg-[rgba(207,169,110,0.18)] text-accent-strong" : "bg-white/[0.06] text-muted",
-                      )}
-                    >
-                      {tab.badge}
-                    </span>
-                  </TabButton>
-                );
-              })}
+              {CREATE_TABS.map((tab) => (
+                <AuthoringDesktopTabButton
+                  key={tab.id}
+                  id={`create-tab-${tab.id}`}
+                  panelId={`create-panel-${tab.id}`}
+                  label={tab.label}
+                  active={activeTab === tab.id}
+                  badge={tab.badge}
+                  onClick={() => selectTab(tab.id)}
+                  onKeyDown={(event) =>
+                    handleTabListKeyDown(event, CREATE_TABS, tab.id, selectTab, "vertical", "create-tab")
+                  }
+                />
+              ))}
             </div>
           </nav>
 

@@ -4,7 +4,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Badge } from "../../../components/ui/badge";
 import type { ProjectForm, RequirementIssue, TokenEstimateIssue } from "../projectMetadata";
-import { EDITOR_CARD_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
+import { EDITOR_CARD_CLASS, EDITOR_SCROLL_MARGIN_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
 import { focusRequirementField, RequirementsEditor } from "./RequirementsEditor";
 import { TokenEstimateEditor } from "./TokenEstimateEditor";
 import type { MetadataFeedback } from "./useMetadataFeedback";
@@ -120,7 +120,7 @@ export function ProjectAdvancedTab({
         </div>
       </details>
 
-      <section id="editor-sec-variables" tabIndex={-1} className={EDITOR_CARD_CLASS}>
+      <section id="editor-sec-variables" tabIndex={-1} className={`${EDITOR_CARD_CLASS} ${EDITOR_SCROLL_MARGIN_CLASS}`}>
         <div className="flex flex-wrap items-center gap-2">
           <h4 className="m-0 text-[15px] font-semibold text-ink">变量使用声明</h4>
           {form.variableUsage.entries.length > 0 ? (

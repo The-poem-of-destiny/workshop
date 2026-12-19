@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { EDITOR_CARD_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
+import { EDITOR_CARD_CLASS, EDITOR_SCROLL_MARGIN_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
 import { GallerySection } from "./GallerySection";
 import { ImagePicker } from "./ImagePicker";
 import type { usePendingImage } from "./usePendingImage";
@@ -11,6 +11,7 @@ export function ProjectVisualsSection({
   busy,
   frozen,
   archived = false,
+  readOnlyReason,
   coverUrl,
   cover,
   coverError,
@@ -33,6 +34,7 @@ export function ProjectVisualsSection({
   busy: boolean;
   frozen: boolean;
   archived?: boolean;
+  readOnlyReason?: string | null;
   coverUrl: string | null;
   cover: ReturnType<typeof usePendingImage>;
   coverError?: ReactNode;
@@ -49,14 +51,20 @@ export function ProjectVisualsSection({
   onError: (message: string) => void;
   onPendingChange: (hasPending: boolean) => void;
 }) {
+  const galleryDisabledReason = archived
+    ? "作品已归档，暂不可上传或移除展示图；取消归档后可继续修改。"
+    : !canAuthor
+      ? "当前账号暂未加入社区服务器，无法上传或移除展示图。"
+      : null;
+
   return (
-    <div id="editor-sec-visuals" tabIndex={-1} className="flex flex-col gap-5">
+    <div id="editor-sec-visuals" tabIndex={-1} className={`flex flex-col gap-5 ${EDITOR_SCROLL_MARGIN_CLASS}`}>
       <EditorSectionHeader
         title="封面与详情展示图"
         description="支持直接上传最大 20 MiB 高清原图；超过 1 MiB 时自动在浏览器压缩为高清 WebP。封面随草稿保存，展示图上传后立即生效。"
       />
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12 items-start">
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
         <section className={`${EDITOR_CARD_CLASS} xl:col-span-7`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h4 className="m-0 text-[15px] font-semibold text-ink">16:9 作品卡片封面</h4>
@@ -66,10 +74,8 @@ export function ProjectVisualsSection({
           </div>
 
           {frozen ? (
-            <p className="m-0 text-xs text-muted">
-              {archived
-                ? "作品已归档，如需更换封面或调整构图，请先在「合集、记录与管理」中取消归档。"
-                : "当前版本已冻结，如需更换封面或调整构图，请先点击顶栏「新建版本」。"}
+            <p className="m-0 rounded-md border border-border bg-surface-muted px-3 py-2 text-xs leading-[1.55] text-muted">
+              {readOnlyReason ?? "当前版本已冻结，如需更换封面或调整构图，请先点击顶栏「新建版本」。"}
             </p>
           ) : null}
 
@@ -130,6 +136,7 @@ export function ProjectVisualsSection({
           <div className="min-w-0">
             <GallerySection
               canAuthor={canAuthor && !archived}
+              disabledReason={galleryDisabledReason}
               projectId={projectId}
               rowVersion={rowVersion}
               busy={busy}

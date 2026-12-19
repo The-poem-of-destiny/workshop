@@ -322,6 +322,12 @@ export function CurrentVersionEntries({
             ) : null}
           </div>
 
+          {dirty && !frozen ? (
+            <p className="m-0 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
+              检测到未保存资料或待上传文件，请先点击顶栏「保存草稿」后再删除已保存条目。
+            </p>
+          ) : null}
+
           {visibleEntries.length === 0 ? (
             <p className="m-0 rounded-lg border border-border bg-surface-input py-5 text-center text-xs text-dim">
               没有匹配当前筛选条件的已保存条目。
@@ -375,7 +381,9 @@ export function CurrentVersionEntries({
       ) : null}
 
       {!loading && !readError && entries.length === 0 ? (
-        <p className="m-0 text-xs text-dim">请在上方选择并上传世界书、正则或开局设定文件。</p>
+        <p className="m-0 text-xs text-dim">
+          {frozen ? "当前版本暂无已保存的内容文件。" : "请在上方选择并上传世界书、正则或开局设定文件。"}
+        </p>
       ) : null}
 
       <ConfirmDialog

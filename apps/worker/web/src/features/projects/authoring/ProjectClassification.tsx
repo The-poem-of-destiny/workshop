@@ -1,5 +1,4 @@
 import { PROJECT_TYPES, type ProjectType } from "@workshop/domain";
-import { FieldHint } from "../../../components/ui/field";
 import { Select } from "../../../components/ui/select";
 
 export function PrimaryClassificationField({
@@ -8,6 +7,8 @@ export function PrimaryClassificationField({
   projectType,
   includedTypes,
   disabled,
+  invalid = false,
+  ariaDescribedBy,
   className,
   onChange,
 }: {
@@ -16,9 +17,12 @@ export function PrimaryClassificationField({
   projectType: ProjectType | "";
   includedTypes: readonly ProjectType[];
   disabled: boolean;
+  invalid?: boolean;
+  ariaDescribedBy?: string;
   className?: string;
   onChange: (projectType: ProjectType | "", includedTypes: ProjectType[]) => void;
 }) {
+  const describedBy = [ariaDescribedBy, `${idPrefix}-classification-hint`].filter(Boolean).join(" ");
   return (
     <div className="flex flex-col gap-1.5">
       <label
@@ -31,8 +35,9 @@ export function PrimaryClassificationField({
           required
           value={projectType}
           disabled={disabled}
-          aria-describedby={`${idPrefix}-classification-hint`}
-          className="rounded-md border-white/[0.16] bg-[#12151c]"
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+          className="rounded-[7px] border-white/[0.16] bg-[#12151c] aria-invalid:border-danger"
           onChange={(event) => {
             const primary = event.target.value as ProjectType;
             onChange(
@@ -51,18 +56,21 @@ export function PrimaryClassificationField({
           ))}
         </Select>
       </label>
-      <FieldHint id={`${idPrefix}-classification-hint`} className={compact ? "sr-only" : undefined}>
+      <p
+        id={`${idPrefix}-classification-hint`}
+        className={compact ? "sr-only" : "m-0 text-compact leading-[1.5] text-dim"}
+      >
         请按作品核心定位选择一项主要分类，可额外勾选兼有的其他类型。
-      </FieldHint>
+      </p>
     </div>
   );
 }
 
 export function ClassificationGuideDetails() {
   return (
-    <details className="rounded-md border border-border bg-surface-muted px-2.5 py-2 text-compact text-muted">
+    <details className="rounded-[6px] border border-border bg-surface-muted px-2.5 py-2 text-compact text-muted">
       <summary className="cursor-pointer font-medium text-ink">查看六大分类边界说明</summary>
-      <ul className="mb-0 mt-2 grid gap-1 pl-4.5 leading-normal">
+      <ul className="mt-2 mb-0 grid gap-1.5 pl-[18px] leading-[1.5]">
         <li>
           <strong>系统核心</strong>：陪伴并主持整局游戏的「命定核心」主控作品。
         </li>
@@ -104,14 +112,14 @@ export function IncludedTypesField({
 }) {
   const availableTypes = PROJECT_TYPES.filter((type) => type !== "系统核心" && type !== projectType);
   const otherTypes = (
-    <fieldset className="m-0 min-w-0 rounded-md border border-border p-2.5" disabled={disabled || !projectType}>
+    <fieldset className="m-0 min-w-0 rounded-[6px] border border-border p-2.5" disabled={disabled || !projectType}>
       <legend className="px-1 text-compact text-muted">包含的其他类型（可选）</legend>
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
         {availableTypes.map((type) => (
-          <label key={type} className="inline-flex min-h-8 cursor-pointer flex-row items-center gap-2 text-sm text-ink">
+          <label key={type} className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 text-sm text-ink">
             <input
               type="checkbox"
-              className="m-0 size-4 accent-[var(--accent)]"
+              className="m-0 size-4 accent-accent"
               checked={includedTypes.includes(type)}
               onChange={(event) =>
                 onChange(
@@ -127,50 +135,11 @@ export function IncludedTypesField({
     </fieldset>
   );
   return compact ? (
-    <details>
-      <summary className="cursor-pointer text-compact text-muted">
-        包含的其他类型{includedTypes.length > 0 ? `（已选 ${includedTypes.length}）` : "（可选）"}
-      </summary>
+    <details className="create-included">
+      <summary>包含的其他类型{includedTypes.length > 0 ? `（已选 ${includedTypes.length}）` : "（可选）"}</summary>
       {otherTypes}
     </details>
   ) : (
     otherTypes
-  );
-}
-
-export function ProjectClassification({
-  idPrefix,
-  compact = false,
-  projectType,
-  includedTypes,
-  disabled,
-  onChange,
-}: {
-  idPrefix: string;
-  compact?: boolean;
-  projectType: ProjectType | "";
-  includedTypes: readonly ProjectType[];
-  disabled: boolean;
-  onChange: (projectType: ProjectType | "", includedTypes: ProjectType[]) => void;
-}) {
-  return (
-    <div className="mt-3 grid gap-2">
-      <PrimaryClassificationField
-        idPrefix={idPrefix}
-        compact={compact}
-        projectType={projectType}
-        includedTypes={includedTypes}
-        disabled={disabled}
-        onChange={onChange}
-      />
-      <ClassificationGuideDetails />
-      <IncludedTypesField
-        compact={compact}
-        projectType={projectType}
-        includedTypes={includedTypes}
-        disabled={disabled}
-        onChange={onChange}
-      />
-    </div>
   );
 }

@@ -1,10 +1,8 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ApiError, type AuthorProject, api, formatUserError, getSessionGeneration } from "../../../api";
-import { Alert } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 import { Input } from "../../../components/ui/input";
-import { WS_MUTED } from "../workspaceStyles";
 import { type EditorRefresh, noteWrite, outcomeUnknown, readDraft } from "./draftWrite";
 
 import { useActionConflict } from "./useActionConflict";
@@ -76,6 +74,8 @@ export function ProjectDangerZone({
   visibilityRecovery,
   visibilityOpen,
   setVisibilityOpen,
+  open,
+  onOpenChange,
   busy,
   setBusy,
   onRowVersionChange,
@@ -89,6 +89,8 @@ export function ProjectDangerZone({
   visibilityRecovery: VisibilityRecovery;
   visibilityOpen: boolean;
   setVisibilityOpen: (open: boolean) => void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   busy: boolean;
   setBusy: (busy: boolean) => void;
   onRowVersionChange: (version: number) => void;
@@ -110,6 +112,7 @@ export function ProjectDangerZone({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmTitle, setConfirmTitle] = useState("");
   const [deleteIssue, setDeleteIssue] = useState<string | null>(null);
+  const confirmInputId = useId();
 
   const isPublic = entry.project.visibility === "public";
   const isArchived = Boolean(entry.project.archivedAt);
@@ -240,13 +243,21 @@ export function ProjectDangerZone({
   }
 
   return (
-    <details className="grid gap-3 rounded-lg border border-danger-border bg-danger-soft/50 p-4 text-sm text-ink">
-      <summary className="cursor-pointer text-sm font-semibold text-muted">项目可见性与危险操作</summary>
-      <div className="mt-3 grid gap-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-3">
-          <div>
-            <strong>{isPublic ? "暂时下架（设为仅自己可见）" : "公开展示设置"}</strong>
-            <p className={WS_MUTED}>
+    <details
+      open={open}
+      onToggle={(event) => onOpenChange?.(event.currentTarget.open)}
+      className="rounded-[10px] border border-[rgba(229,138,131,0.28)] bg-[rgba(151,50,43,0.06)] px-4 py-4 sm:px-[22px] sm:py-5"
+    >
+      <summary className="cursor-pointer text-sm font-semibold text-muted transition-colors hover:text-ink">
+        项目可见性与危险操作
+      </summary>
+      <div className="mt-3.5 grid gap-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-3.5">
+          <div className="min-w-0 flex-1">
+            <strong className="text-sm font-semibold text-ink">
+              {isPublic ? "暂时下架（设为仅自己可见）" : "公开展示设置"}
+            </strong>
+            <p className="m-0 mt-1 text-compact leading-[1.55] text-muted">
               {hasPublished
                 ? isPublic
                   ? "只想暂时隐藏作品或暂停公开下载时，设为「仅自己可见」即可，无需删除项目；随时可以恢复公开。"
@@ -261,10 +272,10 @@ export function ProjectDangerZone({
           ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-3">
-          <div>
-            <strong>{isArchived ? "取消归档" : "归档此作品"}</strong>
-            <p className={WS_MUTED}>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-3.5">
+          <div className="min-w-0 flex-1">
+            <strong className="text-sm font-semibold text-ink">{isArchived ? "取消归档" : "归档此作品"}</strong>
+            <p className="m-0 mt-1 text-compact leading-[1.55] text-muted">
               {!hasPublished
                 ? "仅已发布的作品支持归档。"
                 : isArchived
@@ -286,10 +297,12 @@ export function ProjectDangerZone({
           ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-danger-border bg-surface p-3">
-          <div>
-            <strong>{hasPublished ? "永久删除整个项目" : "永久删除此项目"}</strong>
-            <p className={WS_MUTED}>{deleteScope}</p>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[rgba(229,138,131,0.35)] bg-surface p-3.5">
+          <div className="min-w-0 flex-1">
+            <strong className="text-sm font-semibold text-ink">
+              {hasPublished ? "永久删除整个项目" : "永久删除此项目"}
+            </strong>
+            <p className="m-0 mt-1 text-compact leading-[1.55] text-muted">{deleteScope}</p>
           </div>
           <Button
             type="button"
@@ -324,9 +337,9 @@ export function ProjectDangerZone({
         onCancel={closeVisibility}
       >
         {message ? (
-          <Alert key={message} tone="danger" role="alert" tabIndex={-1} ref={focusVisibilityError}>
+          <div key={message} className="visibility-error" role="alert" tabIndex={-1} ref={focusVisibilityError}>
             {message}
-          </Alert>
+          </div>
         ) : null}
       </ConfirmDialog>
 
@@ -339,9 +352,15 @@ export function ProjectDangerZone({
         onCancel={() => setArchiveOpen(false)}
       >
         {archiveConflict.message ? (
-          <Alert key={archiveConflict.message} tone="danger" role="alert" tabIndex={-1} ref={focusVisibilityError}>
+          <div
+            key={archiveConflict.message}
+            className="visibility-error"
+            role="alert"
+            tabIndex={-1}
+            ref={focusVisibilityError}
+          >
             {archiveConflict.message}
-          </Alert>
+          </div>
         ) : null}
       </ConfirmDialog>
 
@@ -358,16 +377,16 @@ export function ProjectDangerZone({
         }}
       >
         {deleteIssue ? (
-          <Alert key={deleteIssue} tone="danger" role="alert" tabIndex={-1} ref={focusVisibilityError}>
+          <div className="visibility-error" key={deleteIssue} role="alert" tabIndex={-1} ref={focusVisibilityError}>
             {deleteIssue}
-          </Alert>
+          </div>
         ) : (
-          <label htmlFor="danger-confirm-title" className="grid gap-1.5 text-compact text-muted">
+          <label htmlFor={confirmInputId} className="grid gap-1.5 text-compact text-muted">
             <span>
               请输入 <strong className="text-ink">{entry.project.title}</strong> 以确认删除
             </span>
             <Input
-              id="danger-confirm-title"
+              id={confirmInputId}
               type="text"
               value={confirmTitle}
               placeholder={entry.project.title}
