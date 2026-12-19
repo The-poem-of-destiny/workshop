@@ -170,7 +170,7 @@ export function PreviewReadingPane({
 }) {
   const containerClass = clsx(
     "flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-bg",
-    mobileHidden && "max-[900px]:hidden",
+    mobileHidden && "max-preview:hidden",
   );
   if (!entry) {
     return (
@@ -193,7 +193,7 @@ export function PreviewReadingPane({
 
   return (
     <article className={containerClass} key={entry.key}>
-      <div className="flex flex-none items-start justify-between gap-2 border-b border-border bg-surface px-5 pb-3 pt-3.5 max-[900px]:px-3.5 max-[900px]:py-3">
+      <div className="flex flex-none items-start justify-between gap-2 border-b border-border bg-surface px-5 pb-3 pt-3.5 max-preview:px-3.5 max-preview:py-3">
         <div>
           <h4 className="mb-0.5 mt-0 text-base text-ink [overflow-wrap:anywhere]">{heading}</h4>
           <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -207,7 +207,7 @@ export function PreviewReadingPane({
           </div>
         </div>
       </div>
-      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6 pt-3.5 max-[900px]:px-3.5 max-[900px]:pt-3 max-[900px]:pb-[calc(20px_+_env(safe-area-inset-bottom))]">
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6 pt-3.5 max-preview:px-3.5 max-preview:pt-3 max-preview:pb-[calc(20px_+_env(safe-area-inset-bottom))]">
         <BehaviorConfiguration entry={entry} open={behaviorOpen} onToggle={onToggleBehavior} />
         {previewKind === "worldbook" ? (
           <EjsHighlightedContent content={entry.content} />

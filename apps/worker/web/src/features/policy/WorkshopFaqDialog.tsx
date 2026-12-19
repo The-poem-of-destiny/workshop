@@ -13,7 +13,7 @@ const KIND_BADGE_CLASSES: Record<SiteChangelogItemKind, string> = {
 };
 
 export const FAQ_DIALOG_BODY_CLASS =
-  "grid min-h-0 flex-1 gap-3.5 max-h-[min(78dvh,720px)] overflow-y-auto px-5 pt-4 pb-4.5 max-md:max-h-none";
+  "grid min-h-0 flex-1 gap-3.5 max-h-[min(78dvh,720px)] overflow-y-auto px-5 pt-4 pb-4.5 max-sheet:max-h-none";
 export const FAQ_ITEM_CLASS = "rounded-lg border border-border bg-white/[0.02] px-3.5 py-2.5";
 export const FAQ_SUMMARY_CLASS = "cursor-pointer text-sm font-[560] text-ink";
 export const FAQ_ANSWER_CLASS =

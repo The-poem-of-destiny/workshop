@@ -113,7 +113,7 @@ export function ReviewTaskDialog({
       <DialogContent
         maxWidth="max-w-[1180px]"
         mobileSheet
-        className="h-[min(940px,calc(100dvh_-_32px))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 max-md:h-dvh max-md:w-screen max-md:rounded-none"
+        className="h-[min(940px,calc(100dvh_-_32px))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 max-sheet:h-dvh max-sheet:w-full max-sheet:rounded-none"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           restoreQueueFocus(returnFocus);
@@ -132,7 +132,10 @@ export function ReviewTaskDialog({
             {detail ? <div className="flex flex-none flex-wrap items-center gap-2">{headerActions}</div> : null}
           </div>
         </DialogHeader>
-        <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5 max-md:px-3 max-md:pb-4" ref={taskScroll}>
+        <div
+          className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5 max-sheet:px-3 max-sheet:pb-4"
+          ref={taskScroll}
+        >
           {children}
         </div>
         {detail ? footer : null}

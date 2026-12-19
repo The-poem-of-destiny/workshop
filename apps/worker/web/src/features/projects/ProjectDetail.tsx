@@ -208,7 +208,7 @@ function DetailDialog({
       <DialogContent
         maxWidth="max-w-[1320px]"
         mobileSheet
-        className="detail flex h-[min(92dvh,980px)] max-h-[92dvh] flex-col p-0 max-[900px]:h-[calc(100dvh_-_16px)] max-[900px]:max-h-[calc(100dvh_-_16px)] max-[900px]:w-[calc(100vw_-_16px)]"
+        className="detail flex h-[min(92dvh,980px)] max-h-[92dvh] flex-col p-0 min-[769px]:max-preview:h-[calc(100dvh_-_16px)] min-[769px]:max-preview:max-h-[calc(100dvh_-_16px)] min-[769px]:max-preview:w-[calc(100vw_-_16px)]"
         aria-modal="true"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
@@ -364,7 +364,7 @@ export function ProjectDetail({
         <div className="flex min-w-0 items-center gap-2.5">
           <button
             type="button"
-            className="mobile-sheet-back hidden min-h-9 flex-none items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2.5 py-1 text-sm text-ink max-md:inline-flex max-md:min-h-10 [&_svg]:size-4"
+            className="mobile-sheet-back hidden min-h-9 flex-none items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2.5 py-1 text-sm text-ink max-sheet:inline-flex max-sheet:min-h-10 [&_svg]:size-4"
             onClick={onClose}
           >
             <ArrowLeft aria-hidden="true" />

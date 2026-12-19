@@ -499,7 +499,7 @@ export function App() {
           />
 
           {view === "browse" && !hasFilters ? (
-            <div className="mb-8 max-sm:mb-3">
+            <div className="discovery-stage mb-8 max-sm:mb-3">
               <Discovery
                 homeStatus={home.status}
                 snapshot={discoverySnapshot}

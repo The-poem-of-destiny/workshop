@@ -80,11 +80,11 @@ export function PolicyGateDialog({
         className="grid-rows-[auto_minmax(0,1fr)_auto]"
         maxWidth={requiresQuiz ? "max-w-[980px]" : "max-w-[660px]"}
       >
-        <DialogHeader className="flex flex-col gap-2 max-md:px-4 max-md:pt-3.5 max-md:pb-3">
+        <DialogHeader className="flex flex-col gap-2 max-sheet:px-4 max-sheet:pt-3.5 max-sheet:pb-3">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
-              className="mobile-sheet-back hidden min-h-10 flex-none items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2.5 py-1 text-sm text-ink max-md:inline-flex [&_svg]:size-4"
+              className="mobile-sheet-back hidden min-h-10 flex-none items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2.5 py-1 text-sm text-ink max-sheet:inline-flex [&_svg]:size-4"
               disabled={submitting}
               onClick={onBack ?? (() => onOpenChange(false))}
             >
@@ -102,7 +102,7 @@ export function PolicyGateDialog({
 
         <div
           className={clsx(
-            "grid max-h-[min(78dvh,720px)] gap-3.5 overflow-y-auto px-5 pt-4 pb-4.5 max-md:max-h-none max-md:flex-1 max-md:p-3.5",
+            "grid max-h-[min(78dvh,720px)] gap-3.5 overflow-y-auto px-5 pt-4 pb-4.5 max-sheet:max-h-none max-sheet:flex-1 max-sheet:p-3.5",
             requiresQuiz &&
               "min-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] min-[900px]:items-start min-[900px]:gap-4.5",
           )}
@@ -170,7 +170,7 @@ export function PolicyGateDialog({
                           <label
                             key={option.id}
                             className={clsx(
-                              "flex cursor-pointer items-start gap-2 rounded-md border px-2.25 py-1.75 text-compact leading-normal transition-colors max-md:min-h-11 max-md:items-center max-md:px-2.75 max-md:py-2.25",
+                              "flex cursor-pointer items-start gap-2 rounded-md border px-2.25 py-1.75 text-compact leading-normal transition-colors max-sheet:min-h-11 max-sheet:items-center max-sheet:px-2.75 max-sheet:py-2.25",
                               answers[question.id] === option.id
                                 ? "border-accent/45 bg-accent/11 text-ink"
                                 : "border-transparent bg-white/[0.02] text-muted hover:bg-white/[0.045] hover:text-ink",
@@ -217,7 +217,7 @@ export function PolicyGateDialog({
           ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border bg-surface px-5 py-3 max-md:px-3.5 max-md:pt-2.5 max-md:pb-[calc(10px_+_env(safe-area-inset-bottom))]">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border bg-surface px-5 py-3 max-sheet:px-3.5 max-sheet:pt-2.5 max-sheet:pb-[calc(10px_+_env(safe-area-inset-bottom))]">
           {requiresQuiz ? (
             <>
               <button
@@ -231,7 +231,7 @@ export function PolicyGateDialog({
               >
                 退出此账号
               </button>
-              <div className="ml-auto flex gap-2 max-md:[&_button]:min-h-10.5">
+              <div className="ml-auto flex gap-2 max-sheet:[&_button]:min-h-10.5">
                 <Button type="button" variant="secondary" disabled={submitting} onClick={() => onOpenChange(false)}>
                   暂以游客身份浏览
                 </Button>
@@ -245,7 +245,7 @@ export function PolicyGateDialog({
               </div>
             </>
           ) : (
-            <div className="ml-auto flex gap-2 max-md:[&_button]:min-h-10.5">
+            <div className="ml-auto flex gap-2 max-sheet:[&_button]:min-h-10.5">
               <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
                 关闭
               </Button>

@@ -192,7 +192,7 @@ export function ProjectSourcePreview({
         {formattedVersion ? <span className={DETAIL_SECTION_BADGE_CLASS}>{formattedVersion}</span> : null}
       </div>
 
-      <div className="grid grid-cols-3 gap-2.5 max-[900px]:grid-cols-1">
+      <div className="grid grid-cols-3 gap-2.5 max-preview:grid-cols-1">
         {PREVIEW_KINDS.map((kind) => {
           const count = project.entries[kind];
           const meta = PREVIEW_KIND_META[kind];
@@ -269,7 +269,7 @@ export function ProjectSourcePreview({
         <DialogContent
           maxWidth="max-w-[1120px]"
           mobileSheet
-          className="preview-modal flex h-[min(86dvh,840px)] max-h-[86dvh] flex-col overflow-hidden bg-bg p-0 max-[900px]:inset-0 max-[900px]:left-0 max-[900px]:top-0 max-[900px]:h-dvh max-[900px]:max-h-dvh max-[900px]:w-screen max-[900px]:max-w-none max-[900px]:translate-x-0 max-[900px]:translate-y-0 max-[900px]:rounded-none max-[900px]:border-0 [&>button.close]:z-[4]"
+          className="preview-modal flex h-[min(86dvh,840px)] max-h-[86dvh] flex-col overflow-hidden bg-bg p-0 max-preview:inset-0 max-preview:left-0 max-preview:top-0 max-preview:h-dvh max-preview:max-h-dvh max-preview:w-full max-preview:max-w-none max-preview:translate-x-0 max-preview:translate-y-0 max-preview:rounded-none max-preview:border-0 [&>button.close]:z-[4]"
           aria-modal="true"
           onCloseAutoFocus={(event) => {
             event.preventDefault();
@@ -278,23 +278,23 @@ export function ProjectSourcePreview({
         >
           <DialogHeader
             className={clsx(
-              "relative z-[3] flex flex-none flex-col gap-2.5 border-b border-border-strong bg-surface pb-0 pl-5 pr-13 pt-3.5 max-[900px]:px-3.5 max-[900px]:pt-3",
-              mobileReading && "max-[900px]:pb-3",
+              "relative z-[3] flex flex-none flex-col gap-2.5 border-b border-border-strong bg-surface pb-0 pl-5 pr-13 pt-3.5 max-preview:px-3.5 max-preview:pt-3",
+              mobileReading && "max-preview:pb-3",
             )}
           >
-            <div className="flex min-h-7.5 min-w-0 items-center gap-2.5 max-[900px]:pr-11">
+            <div className="flex min-h-7.5 min-w-0 items-center gap-2.5 max-preview:pr-11">
               <button
                 type="button"
                 className={clsx(
                   "hidden min-h-9 flex-none items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-3 py-1.5 text-sm font-medium text-ink [&_svg]:size-3.5 [&_svg]:flex-none",
-                  mobileReading && "max-[900px]:inline-flex",
+                  mobileReading && "max-preview:inline-flex",
                 )}
                 onClick={() => setMobileReading(false)}
               >
                 <ArrowLeft aria-hidden="true" />
                 <span>返回条目列表</span>
               </button>
-              <div className={clsx("flex min-w-0 flex-1 items-center gap-2", mobileReading && "max-[900px]:hidden")}>
+              <div className={clsx("flex min-w-0 flex-1 items-center gap-2", mobileReading && "max-preview:hidden")}>
                 <DialogTitle className="m-0 min-w-0 truncate pr-0 font-serif text-md font-semibold text-ink">
                   {project.title} · 条目预览
                 </DialogTitle>
@@ -304,8 +304,8 @@ export function ProjectSourcePreview({
             <DialogDescription className="sr-only">浏览作品的世界书、正则与开局设定条目内容</DialogDescription>
             <div
               className={clsx(
-                "flex max-w-full gap-1 overflow-x-auto [scrollbar-width:none] max-[900px]:gap-0.5",
-                mobileReading && "max-[900px]:hidden",
+                "flex max-w-full gap-1 overflow-x-auto [scrollbar-width:none] max-preview:gap-0.5",
+                mobileReading && "max-preview:hidden",
               )}
               role="tablist"
               aria-label="内容类型"
@@ -318,7 +318,7 @@ export function ProjectSourcePreview({
                   data-kind={kind}
                   aria-selected={previewKind === kind}
                   className={clsx(
-                    "inline-flex flex-none items-center gap-1.5 whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3 py-2 text-sm text-muted hover:text-ink max-[900px]:gap-1 max-[900px]:px-2 max-[900px]:text-compact [&_svg]:size-3.5 [&_svg]:flex-none",
+                    "inline-flex flex-none items-center gap-1.5 whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3 py-2 text-sm text-muted hover:text-ink max-preview:gap-1 max-preview:px-2 max-preview:text-compact [&_svg]:size-3.5 [&_svg]:flex-none",
                     previewKind === kind && TRIGGER_KIND_STYLE[kind].tabActive,
                   )}
                   onClick={() => handleTabChange(kind)}
@@ -356,11 +356,11 @@ export function ProjectSourcePreview({
                 </div>
               </div>
             ) : previewData ? (
-              <div className="grid h-full min-h-0 min-w-0 flex-1 grid-cols-[minmax(260px,320px)_minmax(0,1fr)] items-stretch overflow-hidden max-[900px]:grid-cols-1">
+              <div className="grid h-full min-h-0 min-w-0 flex-1 grid-cols-[minmax(260px,320px)_minmax(0,1fr)] items-stretch overflow-hidden max-preview:grid-cols-1">
                 <div
                   className={clsx(
-                    "flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-r border-border bg-surface-muted max-[900px]:border-r-0",
-                    mobileReading && "max-[900px]:hidden",
+                    "flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-r border-border bg-surface-muted max-preview:border-r-0",
+                    mobileReading && "max-preview:hidden",
                   )}
                 >
                   <div className="flex flex-none flex-col gap-2 border-b border-border bg-surface p-3">

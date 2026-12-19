@@ -200,7 +200,7 @@ export function WorkshopSidebar({
     <div
       id="workshop-sidebar"
       className={clsx(
-        "sidebar fixed inset-y-0 left-0 z-60 isolate flex w-[min(86vw,320px)] flex-col gap-4.5 overflow-x-hidden overflow-y-auto overscroll-contain border-r border-border-strong bg-surface-muted px-4 pt-4 pb-[calc(20px_+_env(safe-area-inset-bottom))] [scrollbar-color:rgba(255,255,255,0.16)_transparent] [scrollbar-width:thin] transition-[transform,visibility] duration-180 ease-out",
+        "sidebar fixed inset-y-0 left-0 z-60 isolate flex w-[min(86vw,320px)] flex-col gap-4.5 overflow-x-hidden overflow-y-auto overscroll-contain border-r border-border-strong bg-surface-muted px-4 pt-4 pb-[calc(20px_+_env(safe-area-inset-bottom))] [scrollbar-color:rgba(255,255,255,0.16)_transparent] [scrollbar-width:thin] transition-[translate] duration-180 ease-out",
         sidebarOpen ? "visible translate-x-0" : "invisible -translate-x-full",
         collapsedDesktop
           ? "lg:hidden"
