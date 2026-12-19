@@ -108,6 +108,33 @@ function isInstallLocation(value: unknown): value is InstallLocation {
   );
 }
 
+function isTokenRange(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.min === "number" &&
+    Number.isInteger(value.min) &&
+    value.min >= 0 &&
+    typeof value.max === "number" &&
+    Number.isInteger(value.max) &&
+    value.max >= value.min
+  );
+}
+
+function isAuthorTokenEstimate(value: unknown): boolean {
+  if (!isRecord(value) || value.schemaVersion !== 1) return false;
+  if (value.constant !== undefined && !isTokenRange(value.constant)) return false;
+  if (value.peak !== undefined && !isTokenRange(value.peak)) return false;
+  if (value.entries !== undefined) {
+    if (!isRecord(value.entries)) return false;
+    for (const entry of Object.values(value.entries)) {
+      if (!isRecord(entry)) return false;
+      if (entry.constant !== undefined && !isTokenRange(entry.constant)) return false;
+      if (entry.peak !== undefined && !isTokenRange(entry.peak)) return false;
+    }
+  }
+  return true;
+}
+
 function isInstallInstance(value: unknown): value is InstallInstance {
   return (
     isRecord(value) &&
@@ -119,7 +146,10 @@ function isInstallInstance(value: unknown): value is InstallInstance {
     (value.state === "clean" || value.state === "localChanged" || value.state === "baselineUnknown") &&
     typeof value.entryCount === "number" &&
     typeof value.regexCount === "number" &&
-    (value.startCount === undefined || typeof value.startCount === "number")
+    (value.startCount === undefined || typeof value.startCount === "number") &&
+    (value.authorTokenEstimate === undefined ||
+      value.authorTokenEstimate === null ||
+      isAuthorTokenEstimate(value.authorTokenEstimate))
   );
 }
 

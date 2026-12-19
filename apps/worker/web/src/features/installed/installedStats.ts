@@ -1,25 +1,64 @@
 import type {
+  AuthorTokenEstimateContract,
   InstallInstance,
   InstallScan,
   InstallTokenSummary,
+  TokenRangeContract,
   WorldbookTokenEstimateContract,
 } from "@workshop/contracts";
 import type { ProjectSummary } from "../../api";
+import { hasUsableAuthorTokenEstimate } from "./authorTokenEstimateCache";
 import { hasPublishedUpdate } from "./version-match";
 
 export interface InstalledItem {
   instance: InstallInstance;
   project: ProjectSummary | null | undefined;
   failed: boolean;
+  authorTokenEstimate?: AuthorTokenEstimateContract | null;
 }
 
 export type InstalledSortKey = "default" | "constant-desc" | "total-desc" | "entries-desc";
 export type InstalledFilterKey = "all" | "updates" | "local-changed" | "legacy" | "disabled";
+export type TokenEstimateSource = "author" | "system";
+
+export interface EffectiveInstanceTokenEstimate {
+  source: TokenEstimateSource;
+  normal: TokenRangeContract;
+  peak: TokenRangeContract;
+  authorEstimate?: AuthorTokenEstimateContract;
+  systemEstimate?: WorldbookTokenEstimateContract;
+}
+
+export interface InstalledOverviewStats {
+  summary: InstallTokenSummary;
+  hasSourceSplit: boolean;
+  authorCount: number;
+  systemCount: number;
+  installedNormal: TokenRangeContract;
+  installedPeak: TokenRangeContract;
+  otherActive: number;
+  otherTotal: number;
+  totalNormal: TokenRangeContract;
+  totalPeak: TokenRangeContract;
+}
 
 const NUM_FMT = new Intl.NumberFormat("zh-CN");
 
 export function formatTokenCount(tokens: number): string {
   return NUM_FMT.format(Math.max(0, Math.round(tokens)));
+}
+
+export function formatTokenRange(range: TokenRangeContract): string {
+  if (range.min === range.max) return `约 ${formatTokenCount(range.min)}`;
+  return `${formatTokenCount(range.min)} ~ ${formatTokenCount(range.max)}`;
+}
+
+export function rangeMidpoint(range: TokenRangeContract): number {
+  return (range.min + range.max) / 2;
+}
+
+function addTokenRanges(a: TokenRangeContract, b: TokenRangeContract): TokenRangeContract {
+  return { min: a.min + b.min, max: a.max + b.max };
 }
 
 export function formatPercent(part: number, whole: number): number {
@@ -86,6 +125,31 @@ export function sumTokenEstimates(
   return acc;
 }
 
+export function resolveEffectiveTokenEstimate(item: InstalledItem): EffectiveInstanceTokenEstimate | null {
+  const author = item.authorTokenEstimate ?? item.instance.authorTokenEstimate;
+  if (hasUsableAuthorTokenEstimate(author)) {
+    const normal = author.constant ?? author.peak!;
+    const peak = author.peak ?? author.constant!;
+    return {
+      source: "author",
+      normal,
+      peak,
+      authorEstimate: author,
+      systemEstimate: item.instance.tokenEstimate,
+    };
+  }
+  const system = item.instance.tokenEstimate;
+  if (!system) return null;
+  const active = estimateActiveTokens(system);
+  const total = estimateTotalTokens(system);
+  return {
+    source: "system",
+    normal: { min: active, max: active },
+    peak: { min: total, max: total },
+    systemEstimate: system,
+  };
+}
+
 export function resolveInstalledTokenSummary(
   scan: InstallScan | null,
   items: readonly InstalledItem[],
@@ -104,27 +168,77 @@ export function resolveInstalledTokenSummary(
   };
 }
 
+export function resolveInstalledOverviewStats(
+  scan: InstallScan | null,
+  items: readonly InstalledItem[],
+): InstalledOverviewStats | null {
+  if (!scan) return null;
+  const summary = resolveInstalledTokenSummary(scan, items);
+  let authorCount = 0;
+  let systemCount = 0;
+  let installedNormal: TokenRangeContract = { min: 0, max: 0 };
+  let installedPeak: TokenRangeContract = { min: 0, max: 0 };
+
+  for (const item of items) {
+    const effective = resolveEffectiveTokenEstimate(item);
+    if (!effective) continue;
+    if (effective.source === "author") authorCount += 1;
+    else systemCount += 1;
+
+    if (!isInstanceAllDisabled(item.instance)) {
+      installedNormal = addTokenRanges(installedNormal, effective.normal);
+    }
+    installedPeak = addTokenRanges(installedPeak, effective.peak);
+  }
+
+  if (!summary && authorCount === 0) return null;
+  const resolvedSummary = summary ?? {
+    total: emptyTokenEstimate(),
+    installed: emptyTokenEstimate(),
+    other: emptyTokenEstimate(),
+  };
+  const otherActive = estimateActiveTokens(resolvedSummary.other);
+  const otherTotal = estimateTotalTokens(resolvedSummary.other);
+  const totalNormal = addTokenRanges(installedNormal, { min: otherActive, max: otherActive });
+  const totalPeak = addTokenRanges(installedPeak, { min: otherTotal, max: otherTotal });
+
+  return {
+    summary: resolvedSummary,
+    hasSourceSplit: Boolean(scan.tokenSummary),
+    authorCount,
+    systemCount,
+    installedNormal,
+    installedPeak,
+    otherActive,
+    otherTotal,
+    totalNormal,
+    totalPeak,
+  };
+}
+
 export type InstanceShareInfo = {
   percent: number;
   basis: "active" | "total";
 };
 
 export function computeInstanceShare(
-  instance: InstallInstance,
-  installedTotal: WorldbookTokenEstimateContract | null | undefined,
+  item: InstalledItem,
+  overview: Pick<InstalledOverviewStats, "installedNormal" | "installedPeak"> | null | undefined,
 ): InstanceShareInfo | null {
-  if (!instance.tokenEstimate || !installedTotal) return null;
-  const installedActive = estimateActiveTokens(installedTotal);
+  const effective = resolveEffectiveTokenEstimate(item);
+  if (!effective || !overview) return null;
+  const installedActive = rangeMidpoint(overview.installedNormal);
   if (installedActive > 0) {
+    const itemActive = isInstanceAllDisabled(item.instance) ? 0 : rangeMidpoint(effective.normal);
     return {
-      percent: formatPercent(estimateActiveTokens(instance.tokenEstimate), installedActive),
+      percent: formatPercent(itemActive, installedActive),
       basis: "active",
     };
   }
-  const installedAll = estimateTotalTokens(installedTotal);
+  const installedAll = rangeMidpoint(overview.installedPeak);
   if (installedAll > 0) {
     return {
-      percent: formatPercent(estimateTotalTokens(instance.tokenEstimate), installedAll),
+      percent: formatPercent(rangeMidpoint(effective.peak), installedAll),
       basis: "total",
     };
   }
@@ -170,6 +284,21 @@ function defaultPriority(item: InstalledItem): number {
   return 3;
 }
 
+function constantSortScore(item: InstalledItem): number {
+  const effective = resolveEffectiveTokenEstimate(item);
+  if (!effective) return -1;
+  if (effective.source === "author") {
+    return isInstanceAllDisabled(item.instance) ? 0 : effective.normal.max;
+  }
+  return item.instance.tokenEstimate?.constantTokens ?? -1;
+}
+
+function totalSortScore(item: InstalledItem): number {
+  const effective = resolveEffectiveTokenEstimate(item);
+  if (!effective) return -1;
+  return effective.peak.max;
+}
+
 export function sortInstalledItems(items: readonly InstalledItem[], sort: InstalledSortKey): InstalledItem[] {
   const indexed = items.map((item, index) => ({ item, index }));
   indexed.sort((left, right) => {
@@ -178,21 +307,15 @@ export function sortInstalledItems(items: readonly InstalledItem[], sort: Instal
       return diff !== 0 ? diff : left.index - right.index;
     }
     if (sort === "constant-desc") {
-      const diff =
-        (right.item.instance.tokenEstimate?.constantTokens ?? -1) -
-        (left.item.instance.tokenEstimate?.constantTokens ?? -1);
+      const diff = constantSortScore(right.item) - constantSortScore(left.item);
       if (diff !== 0) return diff;
-      const totalDiff =
-        estimateTotalTokens(right.item.instance.tokenEstimate) - estimateTotalTokens(left.item.instance.tokenEstimate);
+      const totalDiff = totalSortScore(right.item) - totalSortScore(left.item);
       return totalDiff !== 0 ? totalDiff : left.index - right.index;
     }
     if (sort === "total-desc") {
-      const diff =
-        estimateTotalTokens(right.item.instance.tokenEstimate) - estimateTotalTokens(left.item.instance.tokenEstimate);
+      const diff = totalSortScore(right.item) - totalSortScore(left.item);
       if (diff !== 0) return diff;
-      const constDiff =
-        (right.item.instance.tokenEstimate?.constantTokens ?? -1) -
-        (left.item.instance.tokenEstimate?.constantTokens ?? -1);
+      const constDiff = constantSortScore(right.item) - constantSortScore(left.item);
       return constDiff !== 0 ? constDiff : left.index - right.index;
     }
     const diff = right.item.instance.entryCount - left.item.instance.entryCount;

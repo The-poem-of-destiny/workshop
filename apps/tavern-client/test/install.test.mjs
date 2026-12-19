@@ -2018,3 +2018,64 @@ test("scan computes per-instance and scope token estimates reusing domain rules"
   assert.equal(summary.total.conditionalTokens, summary.installed.conditionalTokens + summary.other.conditionalTokens);
   assert.equal(summary.total.disabledTokens, summary.installed.disabledTokens + summary.other.disabledTokens);
 });
+
+test("persists version-scoped authorTokenEstimate across scan, migrate, and update", async () => {
+  const h = harness();
+  const worldbook = JSON.stringify({
+    entries: [{ uid: 1, comment: "测试条目", enabled: true, constant: true, content: "正文内容" }],
+  });
+  const v1Estimate = {
+    schemaVersion: 1,
+    constant: { min: 500, max: 800 },
+    peak: { min: 1000, max: 1500 },
+  };
+  const v2Estimate = {
+    schemaVersion: 1,
+    constant: { min: 1200, max: 1600 },
+    peak: { min: 2000, max: 2400 },
+  };
+
+  // Install v1 with authorTokenEstimate.
+  const installPreview = await h.manager.preview({
+    action: "install",
+    project: { id: "author-tok", version: "v1", title: "作者估算测试", authorTokenEstimate: v1Estimate },
+    files: { worldbook },
+    targetWorldbook: "A",
+  });
+  const installed = await h.manager.confirm(installPreview.previewId);
+  const inst1 = installed.scan.instances.find((i) => i.projectId === "author-tok");
+  assert.deepEqual(inst1?.authorTokenEstimate, v1Estimate);
+
+  // Subsequent scan preserves v1's authorTokenEstimate.
+  const rescanned = await h.manager.scan(["A", "B"]);
+  assert.deepEqual(rescanned.instances.find((i) => i.projectId === "author-tok")?.authorTokenEstimate, v1Estimate);
+
+  // Migrating worldbook preserves v1's authorTokenEstimate.
+  const migratePreview = await h.manager.preview({
+    action: "migrate",
+    instanceId: inst1.instanceId,
+    targetWorldbook: "B",
+  });
+  const migrated = await h.manager.confirm(migratePreview.previewId);
+  assert.deepEqual(migrated.scan.instances.find((i) => i.projectId === "author-tok")?.authorTokenEstimate, v1Estimate);
+
+  // Updating to v2 replaces with v2's authorTokenEstimate.
+  const updatePreview = await h.manager.preview({
+    action: "update",
+    instanceId: inst1.instanceId,
+    project: { id: "author-tok", version: "v2", title: "作者估算测试", authorTokenEstimate: v2Estimate },
+    files: { worldbook },
+  });
+  const updated = await h.manager.confirm(updatePreview.previewId);
+  assert.deepEqual(updated.scan.instances.find((i) => i.projectId === "author-tok")?.authorTokenEstimate, v2Estimate);
+
+  // Updating to v3 without authorTokenEstimate clears stale estimate.
+  const clearPreview = await h.manager.preview({
+    action: "update",
+    instanceId: inst1.instanceId,
+    project: { id: "author-tok", version: "v3", title: "作者估算测试", authorTokenEstimate: null },
+    files: { worldbook },
+  });
+  const cleared = await h.manager.confirm(clearPreview.previewId);
+  assert.equal(cleared.scan.instances.find((i) => i.projectId === "author-tok")?.authorTokenEstimate, undefined);
+});

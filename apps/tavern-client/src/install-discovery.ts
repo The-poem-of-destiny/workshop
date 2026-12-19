@@ -339,6 +339,12 @@ function finalizeGroups(
     } else {
       delete group.instance.tokenEstimate;
     }
+    const remembered = records[id]?.instance;
+    if (remembered && remembered.version === group.instance.version && remembered.authorTokenEstimate) {
+      group.instance.authorTokenEstimate = copy(remembered.authorTokenEstimate);
+    } else {
+      delete group.instance.authorTokenEstimate;
+    }
     const baseline = records[id]?.baseline;
     const crossCharacter = Boolean(
       group.instance.location.character && group.instance.location.character !== character,

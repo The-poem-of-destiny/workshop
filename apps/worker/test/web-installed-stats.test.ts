@@ -1,5 +1,15 @@
-import type { InstallInstance, InstallScan, WorldbookTokenEstimateContract } from "@workshop/contracts";
+import type {
+  AuthorTokenEstimateContract,
+  InstallInstance,
+  InstallScan,
+  WorldbookTokenEstimateContract,
+} from "@workshop/contracts";
 import { describe, expect, it } from "vitest";
+import {
+  readCachedAuthorTokenEstimate,
+  resolveInstanceAuthorTokenEstimate,
+  writeCachedAuthorTokenEstimate,
+} from "../web/src/features/installed/authorTokenEstimateCache";
 import { mergeInstallationScan } from "../web/src/features/installed/hostConnectionStatus";
 import {
   computeInstanceShare,
@@ -7,6 +17,8 @@ import {
   type InstalledItem,
   isInstanceAllDisabled,
   matchesInstalledFilter,
+  resolveEffectiveTokenEstimate,
+  resolveInstalledOverviewStats,
   resolveInstalledTokenSummary,
   sortInstalledItems,
 } from "../web/src/features/installed/installedStats";
@@ -32,6 +44,8 @@ function makeItem(
     instance?: Partial<InstallInstance>;
     publishedVersionId?: string | null;
     versionLabel?: string | null;
+    projectAuthorEstimate?: AuthorTokenEstimateContract | null;
+    authorTokenEstimate?: AuthorTokenEstimateContract | null;
     failed?: boolean;
   } = {},
 ): InstalledItem {
@@ -57,8 +71,12 @@ function makeItem(
             title: `项目 ${id}`,
             publishedVersionId: overrides.publishedVersionId,
             versionLabel: overrides.versionLabel ?? "1.0.0",
+            ...(overrides.projectAuthorEstimate !== undefined
+              ? { authorTokenEstimate: overrides.projectAuthorEstimate }
+              : {}),
           } as InstalledItem["project"]),
     failed: overrides.failed ?? false,
+    ...(overrides.authorTokenEstimate !== undefined ? { authorTokenEstimate: overrides.authorTokenEstimate } : {}),
   };
 }
 
@@ -156,14 +174,22 @@ describe("installed token stats helpers", () => {
     const a = makeItem("a", {
       instance: { tokenEstimate: makeEstimate({ constantTokens: 300, conditionalTokens: 100 }) },
     });
-    const installedTotal = makeEstimate({ constantTokens: 600, conditionalTokens: 400 });
-    expect(computeInstanceShare(a.instance, installedTotal)).toEqual({ percent: 40, basis: "active" });
+    expect(
+      computeInstanceShare(a, {
+        installedNormal: { min: 1000, max: 1000 },
+        installedPeak: { min: 1000, max: 1000 },
+      }),
+    ).toEqual({ percent: 40, basis: "active" });
 
     const allOff = makeItem("off", {
       instance: { tokenEstimate: makeEstimate({ disabledTokens: 250, disabledCount: 1 }) },
     });
-    const installedAllOff = makeEstimate({ disabledTokens: 500, disabledCount: 2 });
-    expect(computeInstanceShare(allOff.instance, installedAllOff)).toEqual({ percent: 50, basis: "total" });
+    expect(
+      computeInstanceShare(allOff, {
+        installedNormal: { min: 0, max: 0 },
+        installedPeak: { min: 500, max: 500 },
+      }),
+    ).toEqual({ percent: 50, basis: "total" });
   });
 
   it("falls back to aggregating per-instance estimates when scan.tokenSummary is absent", () => {
@@ -254,5 +280,153 @@ describe("installed token stats helpers", () => {
       "proj-legacy-disabled",
       "proj-update-light",
     ]);
+  });
+
+  it("caches author token estimates per version without leaking newer published estimates to old installs", () => {
+    const store = new Map<string, string>();
+    const storage: Pick<Storage, "getItem" | "setItem"> = {
+      getItem: (key) => store.get(key) ?? null,
+      setItem: (key, value) => {
+        store.set(key, value);
+      },
+    };
+    const v1Estimate: AuthorTokenEstimateContract = {
+      schemaVersion: 1,
+      constant: { min: 600, max: 900 },
+      peak: { min: 1200, max: 1800 },
+    };
+    const v2Estimate: AuthorTokenEstimateContract = {
+      schemaVersion: 1,
+      constant: { min: 2400, max: 3000 },
+      peak: { min: 4000, max: 5000 },
+    };
+
+    writeCachedAuthorTokenEstimate("proj-a", "v1", v1Estimate, storage);
+    expect(readCachedAuthorTokenEstimate("proj-a", "v1", storage)).toEqual(v1Estimate);
+
+    // Installed v1 should keep cached v1 estimate even when online project has moved to v2.
+    const oldInstallWithNewRemote = makeItem("a", {
+      instance: { projectId: "proj-a", version: "v1" },
+      publishedVersionId: "v2",
+      projectAuthorEstimate: v2Estimate,
+    });
+    expect(
+      resolveInstanceAuthorTokenEstimate(oldInstallWithNewRemote.instance, oldInstallWithNewRemote.project, storage),
+    ).toEqual(v1Estimate);
+
+    // Installed v1 without cache must NOT inherit v2's online author estimate.
+    const uncachedOldInstall = makeItem("b", {
+      instance: { projectId: "proj-b", version: "v1" },
+      publishedVersionId: "v2",
+      projectAuthorEstimate: v2Estimate,
+    });
+    expect(
+      resolveInstanceAuthorTokenEstimate(uncachedOldInstall.instance, uncachedOldInstall.project, storage),
+    ).toBeNull();
+
+    // Installed v2 matching published v2 can resolve online author estimate.
+    const currentInstall = makeItem("b", {
+      instance: { projectId: "proj-b", version: "v2" },
+      publishedVersionId: "v2",
+      projectAuthorEstimate: v2Estimate,
+    });
+    expect(resolveInstanceAuthorTokenEstimate(currentInstall.instance, currentInstall.project, storage)).toEqual(
+      v2Estimate,
+    );
+  });
+
+  it("prefers author estimates over system estimates in effective stats, overview totals, and sorting", () => {
+    const authorItem = makeItem("author", {
+      instance: {
+        tokenEstimate: makeEstimate({
+          constantTokens: 120,
+          conditionalTokens: 80,
+          constantCount: 1,
+          conditionalCount: 1,
+        }),
+      },
+      authorTokenEstimate: {
+        schemaVersion: 1,
+        constant: { min: 1000, max: 1400 },
+        peak: { min: 2000, max: 2600 },
+      },
+    });
+    const systemItem = makeItem("system", {
+      instance: {
+        tokenEstimate: makeEstimate({
+          constantTokens: 500,
+          conditionalTokens: 300,
+          constantCount: 2,
+          conditionalCount: 1,
+        }),
+      },
+    });
+    const disabledAuthorItem = makeItem("disabled-author", {
+      instance: {
+        tokenEstimate: makeEstimate({ disabledTokens: 400, disabledCount: 2 }),
+      },
+      authorTokenEstimate: {
+        schemaVersion: 1,
+        constant: { min: 900, max: 900 },
+        peak: { min: 1500, max: 1500 },
+      },
+    });
+
+    const effectiveAuthor = resolveEffectiveTokenEstimate(authorItem);
+    expect(effectiveAuthor?.source).toBe("author");
+    expect(effectiveAuthor?.normal).toEqual({ min: 1000, max: 1400 });
+    expect(effectiveAuthor?.peak).toEqual({ min: 2000, max: 2600 });
+
+    const effectiveSystem = resolveEffectiveTokenEstimate(systemItem);
+    expect(effectiveSystem?.source).toBe("system");
+    expect(effectiveSystem?.normal).toEqual({ min: 800, max: 800 });
+
+    const scan: InstallScan = {
+      instances: [authorItem.instance, systemItem.instance, disabledAuthorItem.instance],
+      scope: {
+        worldbooks: ["命定之诗"],
+        character: null,
+        regex: "current-character-only",
+        otherCharacters: "not-scanned",
+      },
+      failures: [],
+      ambiguous: [],
+      tokenSummary: {
+        total: makeEstimate({
+          constantTokens: 920,
+          conditionalTokens: 480,
+          disabledTokens: 400,
+          constantCount: 4,
+          conditionalCount: 3,
+          disabledCount: 2,
+        }),
+        installed: makeEstimate({
+          constantTokens: 620,
+          conditionalTokens: 380,
+          disabledTokens: 400,
+          constantCount: 3,
+          conditionalCount: 2,
+          disabledCount: 2,
+        }),
+        other: makeEstimate({ constantTokens: 300, conditionalTokens: 100, constantCount: 1, conditionalCount: 1 }),
+      },
+    };
+    const overview = resolveInstalledOverviewStats(scan, [authorItem, systemItem, disabledAuthorItem]);
+    expect(overview?.authorCount).toBe(2);
+    expect(overview?.systemCount).toBe(1);
+    // Disabled author item contributes 0 to active normal total, while still counting toward peak.
+    expect(overview?.installedNormal).toEqual({ min: 1800, max: 2200 });
+    expect(overview?.totalNormal).toEqual({ min: 2200, max: 2600 });
+    expect(overview?.installedPeak).toEqual({ min: 4300, max: 4900 });
+    expect(overview?.totalPeak).toEqual({ min: 4700, max: 5300 });
+
+    expect(
+      sortInstalledItems([systemItem, authorItem, disabledAuthorItem], "constant-desc").map(
+        (i) => i.instance.projectId,
+      ),
+    ).toEqual(["proj-author", "proj-system", "proj-disabled-author"]);
+    expect(
+      sortInstalledItems([systemItem, authorItem, disabledAuthorItem], "total-desc").map((i) => i.instance.projectId),
+    ).toEqual(["proj-author", "proj-disabled-author", "proj-system"]);
   });
 });
