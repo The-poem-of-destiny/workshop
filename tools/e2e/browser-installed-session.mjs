@@ -104,9 +104,19 @@ export async function runInstalledSessionCheck({ api, base, browser, observePage
       const loading = installed.getByRole("status").filter({ hasText: /正在读取/ });
       await loading.waitFor();
 
+      // During initial session hydration the embedded tab can still show the login button.
+      const header = workshop.getByRole("banner");
+      await header.getByRole("button", { name: /账号菜单/ }).waitFor();
       await account.getByRole("button", { name: /账号菜单/ }).click();
-      await account.getByRole("button", { name: "退出登录", exact: true }).click();
-      await workshop.getByRole("button", { name: /登录/ }).waitFor();
+      const [logout] = await Promise.all([
+        account.waitForResponse(
+          (response) =>
+            response.url() === `${base}/api/v1/sessions/current` && response.request().method() === "DELETE",
+        ),
+        account.getByRole("button", { name: "退出登录", exact: true }).click(),
+      ]);
+      assert(logout.ok(), `sign-out failed with HTTP ${logout.status()}`);
+      await header.getByRole("button", { name: /^(Discord )?登录$/ }).waitFor();
       const revoked = await api("/api/v1/me", {}, tokens.memberLogout);
       const intact = await api("/api/v1/me", {}, tokens.member);
       assert(revoked.response.status === 401, "real sign-out revokes its dedicated session");

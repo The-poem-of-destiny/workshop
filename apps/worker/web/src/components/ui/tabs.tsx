@@ -1,5 +1,6 @@
 import { clsx } from "clsx";
 import type { ButtonHTMLAttributes, KeyboardEvent } from "react";
+import { nextTabIndex } from "./tabNavigation";
 
 export function handleTabListKeyDown<T extends string>(
   event: KeyboardEvent<HTMLButtonElement>,
@@ -9,16 +10,9 @@ export function handleTabListKeyDown<T extends string>(
   orientation: "horizontal" | "vertical",
   idPrefix: string,
 ): void {
-  const prevKey = orientation === "horizontal" ? "ArrowLeft" : "ArrowUp";
-  const nextKey = orientation === "horizontal" ? "ArrowRight" : "ArrowDown";
   const index = tabs.findIndex((tab) => tab.id === currentId);
-  if (index < 0) return;
-  let nextIndex = -1;
-  if (event.key === nextKey) nextIndex = (index + 1) % tabs.length;
-  else if (event.key === prevKey) nextIndex = (index - 1 + tabs.length) % tabs.length;
-  else if (event.key === "Home") nextIndex = 0;
-  else if (event.key === "End") nextIndex = tabs.length - 1;
-  else return;
+  const nextIndex = nextTabIndex(event.key, index, tabs.length, orientation);
+  if (nextIndex === null) return;
   event.preventDefault();
   const nextTab = tabs[nextIndex];
   if (!nextTab) return;

@@ -3,9 +3,15 @@ import { BookOpen, ChevronLeft, ChevronRight, History } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { DiscoveryResponse, ProjectSummary } from "../../api";
 import { projectTypeBadgeClass } from "../../components/ui/badge";
+import { nextTabIndex } from "../../components/ui/tabNavigation";
 import { plainMarkdownExcerpt } from "../../lib/markdown";
 import type { HomeLoadState, useWorkshopHome } from "../../shell/useWorkshopHome";
-import { hasEditorialPlacement, isLiveEditorial, orderDiscoveryItems } from "./discoveryPresentation";
+import {
+  hasEditorialPlacement,
+  isLiveEditorial,
+  orderDiscoveryItems,
+  refreshDiscoveryOrder,
+} from "./discoveryPresentation";
 import { projectCoverStyle } from "./projectCoverStyle";
 import { projectDate } from "./projectDate";
 
@@ -204,18 +210,7 @@ function DiscoveryBrowser({
   onAuthor?: (author: { id: string; name: string }) => void;
 }) {
   const [orderedIds] = useState(() => orderDiscoveryItems(items, now).map((item) => item.id));
-  const orderedItems = useMemo(() => {
-    const byId = new Map(items.map((item) => [item.id, item]));
-    const mapped: DiscoveryProject[] = [];
-    for (const id of orderedIds) {
-      const item = byId.get(id);
-      if (item) {
-        mapped.push(item);
-        byId.delete(id);
-      }
-    }
-    return [...mapped, ...byId.values()];
-  }, [items, orderedIds]);
+  const orderedItems = useMemo(() => refreshDiscoveryOrder(orderedIds, items), [items, orderedIds]);
   const itemCount = orderedItems.length;
   const [selectedId, setSelectedId] = useState(() => orderedItems[0]!.id);
   const [failedAuthorAvatar, setFailedAuthorAvatar] = useState<string | null>(null);
@@ -573,16 +568,10 @@ function DiscoveryBrowser({
                 data-editorial={hasEditorialPlacement(item, now) || undefined}
                 onClick={() => select(index)}
                 onKeyDown={(event) => {
-                  const offset =
-                    event.key === "ArrowRight" || event.key === "ArrowDown"
-                      ? 1
-                      : event.key === "ArrowLeft" || event.key === "ArrowUp"
-                        ? -1
-                        : 0;
-                  if (offset || event.key === "Home" || event.key === "End") {
-                    event.preventDefault();
-                    select(event.key === "Home" ? 0 : event.key === "End" ? itemCount - 1 : index + offset, true);
-                  }
+                  const next = nextTabIndex(event.key, index, itemCount, "both");
+                  if (next === null) return;
+                  event.preventDefault();
+                  select(next, true);
                 }}
               >
                 <Cover project={item} thumb />
