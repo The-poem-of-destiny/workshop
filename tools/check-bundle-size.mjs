@@ -36,9 +36,10 @@ import { gzipSync } from "node:zlib";
 // raise JS and total ceilings by 4 KiB to restore modest feature headroom.
 // Checker whitelists, synced authoring precheck with blocking/advisory separation, review workbench Step-1 local
 // check & blocking-first view, and collapsed Project Detail external-link scan brought JS to ~484.4 KiB gzip;
-// raise JS and total ceilings by 12 KiB to restore modest feature headroom.
-const budgets = { JavaScript: 492 * 1024, CSS: 68 * 1024 };
-const totalBudget = 560 * 1024;
+// submission token dialog (#362), delivery precheck / install recovery (#363), and v1.0.0-rc.21 changelog
+// brought JS to ~492.0 KiB gzip; raise JS and total ceilings by 12 KiB to restore modest feature headroom.
+const budgets = { JavaScript: 504 * 1024, CSS: 68 * 1024 };
+const totalBudget = 572 * 1024;
 const defaultDirectory = fileURLToPath(new URL("../apps/worker/web/dist/", import.meta.url));
 
 function collectSizes(directory, sizes) {
