@@ -1,6 +1,6 @@
 import type { CheckerReport, RouteGate } from "@workshop/content";
 import type { AdminSubmissionDetail } from "../../api";
-import type { CheckReport } from "./check-report";
+import { type CheckReport, parseCheckReport } from "./check-report";
 
 export type LocalRecheckAssetKind = "worldbook" | "regex" | "start";
 
@@ -19,6 +19,7 @@ export interface LocalRecheckResult {
   tier: LocalRecheckTier;
   localGate: RouteGate;
   report: CheckerReport;
+  parsedReport: CheckReport;
   fileCount: number;
   checkedAllAssets: boolean;
   metadataGate: string | null;
@@ -40,6 +41,10 @@ export function buildLocalRecheckBinding(
   };
 }
 
+export function localRecheckBindingKey(binding: LocalRecheckBinding): string {
+  return `${binding.submissionId}:${binding.versionId}:${binding.manifestHash ?? ""}:${binding.checkReportHash ?? ""}:${binding.sessionGeneration}`;
+}
+
 export function isSameLocalRecheckBinding(a: LocalRecheckBinding | null, b: LocalRecheckBinding | null): boolean {
   if (!a || !b) return false;
   return (
@@ -52,18 +57,24 @@ export function isSameLocalRecheckBinding(a: LocalRecheckBinding | null, b: Loca
 }
 
 /**
- * Only offer local full recheck for pending submissions where the server check
- * hit CHECKER-LIMIT, failed, or ended in needs_human without a usable routeGate.
+ * Offer local browser full check as Step 1 for every pending submission.
  */
 export function shouldOfferLocalRecheck(
   detail: AdminSubmissionDetail | null,
-  serverReport: CheckReport | null,
-  serverRouteGate: string | null,
+  _serverReport?: CheckReport | null,
+  _serverRouteGate?: string | null,
 ): boolean {
-  if (!detail || detail.submission.status !== "pending") return false;
-  if (detail.submission.checkStatus === "failed") return true;
-  if (detail.submission.checkStatus === "needs_human" && serverRouteGate === null) return true;
-  return Boolean(serverReport?.findings.some((finding) => finding.ruleId === "CHECKER-LIMIT"));
+  return Boolean(detail && detail.submission.status === "pending");
+}
+
+/**
+ * Auto-run local browser check on pending submissions that have checkable content assets
+ * and are not currently running a server-side check.
+ */
+export function shouldAutoRunLocalRecheck(detail: AdminSubmissionDetail | null, checking: boolean): boolean {
+  if (!detail || detail.submission.status !== "pending" || checking) return false;
+  if (detail.submission.checkStatus === "queued" || detail.submission.checkStatus === "running") return false;
+  return extractRecheckAssetKinds(detail.assets).length > 0;
 }
 
 export function extractRecheckAssetKinds(assets: AdminSubmissionDetail["assets"]): LocalRecheckAssetKind[] {
@@ -82,6 +93,34 @@ export function extractRecheckAssetKinds(assets: AdminSubmissionDetail["assets"]
 
 function buildQuickApproveReason(report: CheckerReport, manifestHash: string | null): string {
   return `[本地完整复核通过] checker=${report.engine}/${report.policyVersion} manifest=${(manifestHash ?? "").slice(0, 8)} findings=0`;
+}
+
+function buildParsedLocalReport(
+  localReport: CheckerReport,
+  localGate: RouteGate,
+  serverReport: CheckReport | null,
+): CheckReport {
+  const parsed = parseCheckReport({
+    ...localReport,
+    routeGate: localGate,
+    metadata: serverReport?.metadata ?? null,
+  });
+  return (
+    parsed ?? {
+      gate: localReport.gate,
+      audit: localReport.audit,
+      certification: localReport.certification,
+      engine: localReport.engine,
+      parserCompatibility: localReport.parserCompatibility,
+      generatedAt: localReport.generatedAt,
+      routeGate: localGate,
+      metadata: serverReport?.metadata ?? null,
+      files: [],
+      findings: [],
+      removedFindings: [],
+      raw: localReport,
+    }
+  );
 }
 
 export function classifyLocalRecheck({
@@ -114,6 +153,7 @@ export function classifyLocalRecheck({
     tier: isClean ? "clean" : "inspect",
     localGate,
     report: localReport,
+    parsedReport: buildParsedLocalReport(localReport, localGate, serverReport),
     fileCount,
     checkedAllAssets,
     metadataGate,

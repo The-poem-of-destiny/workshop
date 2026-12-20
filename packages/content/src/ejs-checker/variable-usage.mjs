@@ -2,6 +2,24 @@ import { buildScopes, resolveBinding } from "./scope.mjs";
 
 const CORE_VARIABLE_ROOTS = new Set(["事件", "主角", "世界", "任务列表", "关系列表", "命运点数", "新闻"]);
 
+/**
+ * Official per-character UI/visual display slots in chat scope.
+ * Writes under these prefixes do not mutate gameplay save state (stat_data)
+ * and are exempt from VAR1 undeclared-write blocking.
+ */
+export const WHITELISTED_VARIABLE_WRITE_PREFIXES = Object.freeze([
+  Object.freeze({ scope: "chat", path: "char_info.profiles" }),
+  Object.freeze({ scope: "chat", path: "status.externalAvatars.partners" }),
+  Object.freeze({ scope: "chat", path: "status.externalGalleries.partners" }),
+  Object.freeze({ scope: "chat", path: "char_info_visuals" }),
+  Object.freeze({ scope: "chat", path: "char_info.visual" }),
+]);
+
+const WHITELISTED_WRITE_SEGMENTS = WHITELISTED_VARIABLE_WRITE_PREFIXES.map((entry) => ({
+  scope: entry.scope,
+  segments: parseVariablePathSegments(entry.path, entry.scope),
+}));
+
 const READ_APIS = Object.freeze({
   getvar: "chat",
   getLocalVar: "chat",
@@ -85,6 +103,21 @@ function resolveScopeAndPath(rawKey, apiDefaultScope) {
   }
   const path = normalizeVariablePath(trimmed, apiDefaultScope);
   return path ? { scope: apiDefaultScope, path } : null;
+}
+
+function isWhitelistedVariableWrite(scope, targetPath) {
+  const normalizedTarget = normalizeVariablePath(targetPath, scope);
+  if (!normalizedTarget || normalizedTarget === "*") return false;
+  const targetSegments = parseVariablePathSegments(normalizedTarget, scope);
+  if (targetSegments.length === 0) return false;
+  for (const allowed of WHITELISTED_WRITE_SEGMENTS) {
+    if (allowed.scope !== scope) continue;
+    if (allowed.segments.length === 0 || allowed.segments.length > targetSegments.length) continue;
+    if (allowed.segments.every((seg, idx) => targetSegments[idx] === seg)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function isPathCoveredByWriteDeclarations(scope, targetPath, declarations) {
@@ -542,6 +575,10 @@ export function inspectVariableUsageFindings(usages, variableUsage, { includeDec
           });
         }
       }
+      continue;
+    }
+
+    if (isWhitelistedVariableWrite(usage.scope, usage.path)) {
       continue;
     }
 

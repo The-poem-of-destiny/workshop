@@ -6,6 +6,7 @@ import {
   buildLocalRecheckBinding,
   classifyLocalRecheck,
   isSameLocalRecheckBinding,
+  shouldAutoRunLocalRecheck,
   shouldOfferLocalRecheck,
 } from "../web/src/features/review/local-recheck";
 
@@ -153,30 +154,39 @@ describe("review check-report isBlockingFinding", () => {
 });
 
 describe("review local full recheck eligibility, tiering, and binding", () => {
-  it("only offers local recheck for pending CHECKER-LIMIT, failed, or needs_human with null routeGate", () => {
+  it("offers local recheck for every pending submission and auto-runs when assets exist and not checking", () => {
     const limitReport = makeServerReport({
       findings: [makeFinding({ ruleId: "CHECKER-LIMIT", severity: "high" })],
     });
     expect(shouldOfferLocalRecheck(makeDetail(), limitReport, "block")).toBe(true);
     expect(shouldOfferLocalRecheck(makeDetail({ checkStatus: "failed", routeGate: null }), null, null)).toBe(true);
     expect(shouldOfferLocalRecheck(makeDetail({ checkStatus: "needs_human", routeGate: null }), null, null)).toBe(true);
-
-    // Not offered when already resolved, or for normal warn/block reports without CHECKER-LIMIT
-    expect(shouldOfferLocalRecheck(makeDetail({ status: "approved" }), limitReport, "block")).toBe(false);
     expect(
       shouldOfferLocalRecheck(
         makeDetail({ checkStatus: "needs_human", routeGate: "block" }),
         makeServerReport({ findings: [makeFinding({ ruleId: "M1", severity: "high" })] }),
         "block",
       ),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       shouldOfferLocalRecheck(
         makeDetail({ checkStatus: "done", routeGate: "warn" }),
         makeServerReport({ findings: [makeFinding({ ruleId: "VAR2", severity: "warn" })] }),
         "warn",
       ),
-    ).toBe(false);
+    ).toBe(true);
+
+    // Not offered when already resolved
+    expect(shouldOfferLocalRecheck(makeDetail({ status: "approved" }), limitReport, "block")).toBe(false);
+    expect(shouldOfferLocalRecheck(makeDetail({ status: "rejected" }), limitReport, "block")).toBe(false);
+
+    // Auto-run only for pending submissions with checkable assets and idle server check
+    expect(shouldAutoRunLocalRecheck(makeDetail({ checkStatus: "needs_human" }), false)).toBe(true);
+    expect(shouldAutoRunLocalRecheck(makeDetail({ checkStatus: "done" }), false)).toBe(true);
+    expect(shouldAutoRunLocalRecheck(makeDetail({ checkStatus: "queued" }), false)).toBe(false);
+    expect(shouldAutoRunLocalRecheck(makeDetail({ checkStatus: "running" }), false)).toBe(false);
+    expect(shouldAutoRunLocalRecheck(makeDetail({ checkStatus: "needs_human" }), true)).toBe(false);
+    expect(shouldAutoRunLocalRecheck(makeDetail({ status: "approved" }), false)).toBe(false);
   });
 
   it("classifies Tier 1 (clean) with structured quick-approve reason only when code and server metadata are clean", () => {

@@ -1,5 +1,6 @@
 import type { AuthorProject } from "../../../api";
 import { type ProjectForm, parseAuthorTokenEstimateForm } from "../projectMetadata";
+import type { LocalCheck } from "./checker";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 import type { usePendingCover } from "./usePendingImage";
 export type EditorTabId = "profile" | "release" | "visuals" | "advanced" | "manage";
@@ -290,8 +291,13 @@ export function resolveTabBadge(
   loading: boolean,
   entryCount: number,
   advancedFilled: boolean,
+  check?: LocalCheck | null,
 ): string | null {
-  if (id === "release") return loading ? "…" : `${entryCount} 条`;
+  if (id === "release") {
+    if (check && check.blockingFindings.length > 0) return `阻断 ${check.blockingFindings.length}`;
+    if (check && check.advisoryFindings.length > 0) return `提示 ${check.advisoryFindings.length}`;
+    return loading ? "…" : `${entryCount} 条`;
+  }
   if (id === "advanced") return advancedFilled ? "已填" : "选填";
   return null;
 }

@@ -72,6 +72,7 @@ export function ProjectFilesSection({
           worldbook={assets.worldbook}
           regexAssets={assets.regexAssets}
           startAsset={assets.startAsset}
+          savedAssets={inventory?.rawAssets ?? null}
           onOpenVariables={onOpenVariables}
           onNotice={onNotice}
           onError={onError}

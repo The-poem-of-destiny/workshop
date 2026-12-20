@@ -3,14 +3,18 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { keyedItems } from "../../../lib/keyedItems";
+import type { SavedRawAssets } from "./CurrentVersionEntries";
 import {
   buildFixPrompt,
   buildReportMarkdown,
   copyToClipboard,
   downloadTextFile,
+  type FindingGroup,
+  isUploaderBlockingFinding,
   type LocalCheck,
   SEVERITY_LABELS,
 } from "./checker";
+import { EDITOR_SCROLL_MARGIN_CLASS } from "./EditorWorkspaceChrome";
 import type { RegexAsset, StartAsset, WorldbookAsset } from "./preview";
 
 const INLINE_FILE_NAME_LIMIT = 3;
@@ -35,12 +39,128 @@ function summarizeCheckedFiles(files: LocalCheck["files"]): string {
   return `已检查 ${files.length} 个文件${parts.length > 0 ? `（${parts.join(" · ")}）` : ""}`;
 }
 
-/** Client-side checker results: severity summary, per-entry groups and AI/report hand-off actions. */
+function FindingGroupList({
+  groups,
+  defaultOpen,
+  blockingSection,
+  worldbook,
+  regexAssets,
+  startAsset,
+  savedAssets,
+  onOpenVariables,
+  onCopy,
+}: {
+  groups: readonly FindingGroup[];
+  defaultOpen: boolean;
+  blockingSection: boolean;
+  worldbook: WorldbookAsset | null;
+  regexAssets: readonly RegexAsset[];
+  startAsset: StartAsset | null;
+  savedAssets: SavedRawAssets | null;
+  onOpenVariables: () => void;
+  onCopy: (text: string, label: string) => void;
+}) {
+  return (
+    <div className="grid gap-2">
+      {groups.map((group) => (
+        <details
+          key={group.key}
+          open={defaultOpen}
+          className={clsx(
+            "rounded-md border bg-surface",
+            blockingSection ? "border-[rgba(224,120,120,0.45)]" : "border-border",
+          )}
+        >
+          <summary className="flex cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-xs">
+            <span className="font-semibold [overflow-wrap:anywhere]">{group.label}</span>
+            {group.book ? <span className="text-xs text-dim [overflow-wrap:anywhere]">{group.book}</span> : null}
+            <span
+              className={clsx(
+                "ml-auto shrink-0 whitespace-nowrap text-[11px] font-medium",
+                blockingSection ? "text-danger" : "text-warning",
+              )}
+            >
+              {blockingSection ? `阻断 ${group.findings.length} 项` : `提示 ${group.findings.length} 条`}
+            </span>
+          </summary>
+          <div className="grid gap-2 px-3 pb-3">
+            {keyedItems(group.findings).map(({ item: finding, key }) => {
+              const blocking = isUploaderBlockingFinding(finding);
+              return (
+                <div
+                  key={key}
+                  className={clsx(
+                    "grid gap-1 rounded border-l-2 bg-surface-muted px-3 py-2",
+                    blocking
+                      ? "border-l-danger"
+                      : finding.severity === "warn"
+                        ? "border-l-warning"
+                        : "border-l-border-strong",
+                  )}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <strong className="text-ink">
+                      [{finding.ruleId}] {finding.title}
+                    </strong>
+                    <span
+                      className={clsx(
+                        "shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium",
+                        blocking
+                          ? "bg-[rgba(224,120,120,0.16)] text-danger"
+                          : finding.severity === "warn"
+                            ? "bg-[rgba(214,168,90,0.16)] text-warning"
+                            : "bg-surface-hover text-muted",
+                      )}
+                    >
+                      {blocking ? "阻断自动发布" : `${SEVERITY_LABELS[finding.severity]} · 不阻断`}
+                    </span>
+                  </div>
+                  <p className="m-0 text-xs text-dim">
+                    {finding.book ? `${finding.book} · ` : ""}第 {finding.line} 行，第 {finding.column} 列
+                  </p>
+                  {finding.detail ? (
+                    <p className="m-0 text-xs leading-relaxed text-muted [overflow-wrap:anywhere]">{finding.detail}</p>
+                  ) : null}
+                  {finding.suggestion ? (
+                    <p className="m-0 text-xs leading-relaxed text-ink">
+                      <strong>建议：</strong>
+                      {finding.suggestion}
+                    </p>
+                  ) : null}
+                  {finding.ruleId === "VAR1" || finding.ruleId === "VAR3" ? (
+                    <Button type="button" size="sm" className="mt-1 justify-self-start" onClick={onOpenVariables}>
+                      到变量使用声明处理
+                    </Button>
+                  ) : null}
+                </div>
+              );
+            })}
+            <button
+              type="button"
+              className="inline-flex h-8 items-center justify-center justify-self-start rounded-md border border-border-strong bg-surface-raised px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft"
+              onClick={() =>
+                onCopy(
+                  buildFixPrompt(group.findings, worldbook, regexAssets, startAsset, savedAssets),
+                  `「${group.label}」的修复提示`,
+                )
+              }
+            >
+              复制此条目给 AI 修复
+            </button>
+          </div>
+        </details>
+      ))}
+    </div>
+  );
+}
+
+/** Client-side checker results: clearly separated blocking vs non-blocking advisories and AI/report hand-off actions. */
 export function CheckPanel({
   check,
   worldbook,
   regexAssets,
   startAsset = null,
+  savedAssets = null,
   onOpenVariables,
   onNotice,
   onError,
@@ -49,6 +169,7 @@ export function CheckPanel({
   worldbook: WorldbookAsset | null;
   regexAssets: readonly RegexAsset[];
   startAsset?: StartAsset | null;
+  savedAssets?: SavedRawAssets | null;
   onOpenVariables: () => void;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
@@ -65,12 +186,18 @@ export function CheckPanel({
     }
   }, [check.files]);
 
-  const statusText =
-    check.gate === "block"
-      ? `发现 ${check.counts.high} 个阻断问题，建议修复；也可确认后提交人工审核。`
-      : check.gate === "warn"
-        ? "有需要注意的提示，提交前需要确认。"
-        : "已通过客户端自检。";
+  const blockingCount = check.blockingFindings.length;
+  const advisoryCount = check.advisoryFindings.length;
+  const infoCount = check.infoFindings.length;
+  const hasBlocking = check.gate === "block" || blockingCount > 0;
+  const hasNonBlocking = advisoryCount + infoCount > 0;
+  const hasVariableBlocker = check.blockingFindings.some((f) => f.ruleId === "VAR1" || f.ruleId === "VAR3");
+
+  const statusText = hasBlocking
+    ? `发现 ${blockingCount} 个阻断项：会阻断自动发布，请先修复；如确有特殊需求也可提交人工审核。`
+    : advisoryCount > 0
+      ? `无阻断项，有 ${advisoryCount} 条提示（不影响自动发布，送审前核对即可）。`
+      : "已通过客户端自检（无阻断项，送审后可自动发布）。";
 
   const hasManyFiles = check.files.length > INLINE_FILE_NAME_LIMIT;
   const fileSummary = hasManyFiles
@@ -94,24 +221,50 @@ export function CheckPanel({
 
   function download(): void {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    downloadTextFile(`workshop-check-${stamp}.md`, buildReportMarkdown(check, worldbook, regexAssets, startAsset));
+    downloadTextFile(
+      `workshop-check-${stamp}.md`,
+      buildReportMarkdown(check, worldbook, regexAssets, startAsset, savedAssets),
+    );
     onNotice("检查报告已下载为 Markdown。");
   }
 
+  const copyTargets = blockingCount > 0 ? check.blockingFindings : check.warnings;
+
   return (
     <section
+      id="editor-sec-check"
+      tabIndex={-1}
+      data-testid="author-check-panel"
       className={clsx(
-        "flex flex-col gap-3 rounded-[10px] border border-border-strong border-l-[3px] bg-surface-raised px-5 py-4",
-        check.gate === "block" ? "border-l-danger" : check.gate === "warn" ? "border-l-warning" : "border-l-accent",
+        `flex flex-col gap-3.5 rounded-[10px] border border-border-strong border-l-[3px] bg-surface-raised px-5 py-4 ${EDITOR_SCROLL_MARGIN_CLASS}`,
+        hasBlocking ? "border-l-danger" : advisoryCount > 0 ? "border-l-warning" : "border-l-[#79c985]",
       )}
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1 space-y-1">
-          <h3 className="m-0 text-[15px] font-semibold text-ink">客户端自检</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="m-0 text-[15px] font-semibold text-ink">提交前本地自检</h3>
+            <span
+              className={clsx(
+                "rounded-full border px-2 py-0.5 text-[11px] font-semibold",
+                hasBlocking
+                  ? "border-[rgba(224,120,120,0.55)] bg-[rgba(224,120,120,0.14)] text-danger"
+                  : advisoryCount > 0
+                    ? "border-[rgba(214,168,90,0.5)] bg-[rgba(214,168,90,0.12)] text-warning"
+                    : "border-[rgba(121,201,133,0.45)] bg-[rgba(121,201,133,0.12)] text-[#9ad9a2]",
+              )}
+            >
+              {hasBlocking
+                ? `阻断 ${blockingCount}`
+                : advisoryCount > 0
+                  ? `提示 ${advisoryCount} · 可自动发布`
+                  : "自检通过"}
+            </span>
+          </div>
           <p
             className={clsx(
-              "m-0 text-xs",
-              check.gate === "block" ? "text-danger" : check.gate === "warn" ? "text-warning" : "text-[#b9c998]",
+              "m-0 text-xs leading-relaxed",
+              hasBlocking ? "text-danger" : advisoryCount > 0 ? "text-warning" : "text-[#b9c998]",
             )}
           >
             {statusText}
@@ -133,15 +286,23 @@ export function CheckPanel({
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
+          {hasVariableBlocker ? (
+            <Button type="button" size="sm" onClick={onOpenVariables}>
+              去处理变量声明
+            </Button>
+          ) : null}
           <button
             type="button"
             onClick={() =>
-              void copy(buildFixPrompt(check.warnings, worldbook, regexAssets, startAsset), "全部修复提示")
+              void copy(
+                buildFixPrompt(copyTargets, worldbook, regexAssets, startAsset, savedAssets),
+                blockingCount > 0 ? "阻断项修复提示" : "全部修复提示",
+              )
             }
-            disabled={check.warnings.length === 0}
+            disabled={copyTargets.length === 0}
             className="inline-flex h-8 items-center justify-center rounded-md border border-border-strong bg-surface px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft disabled:opacity-45"
           >
-            复制给 AI 修复
+            {blockingCount > 0 ? "复制阻断项给 AI 修复" : "复制给 AI 修复"}
           </button>
           <button
             type="button"
@@ -207,101 +368,81 @@ export function CheckPanel({
       ) : null}
 
       <div className="flex flex-wrap gap-1.5">
-        {(["high", "warn", "hint", "info"] as const).map((severity) => (
-          <span
-            key={severity}
-            className={clsx(
-              "rounded-full border px-2 py-0.5 text-[11px]",
-              severity === "high"
-                ? "border-[rgba(224,120,120,0.5)] text-danger"
-                : severity === "warn"
-                  ? "border-[rgba(214,168,90,0.5)] text-warning"
-                  : "border-border text-muted",
-            )}
-          >
-            {SEVERITY_LABELS[severity]} {check.counts[severity]}
+        <span
+          className={clsx(
+            "rounded-full border px-2 py-0.5 text-[11px]",
+            blockingCount > 0 ? "border-[rgba(224,120,120,0.5)] text-danger font-medium" : "border-border text-muted",
+          )}
+        >
+          阻断自动发布 {blockingCount}
+        </span>
+        <span
+          className={clsx(
+            "rounded-full border px-2 py-0.5 text-[11px]",
+            advisoryCount > 0 ? "border-[rgba(214,168,90,0.5)] text-warning" : "border-border text-muted",
+          )}
+        >
+          警告 / 提示（不阻断） {advisoryCount}
+        </span>
+        {infoCount > 0 ? (
+          <span className="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted">
+            维护信息 {infoCount}
           </span>
-        ))}
+        ) : null}
       </div>
 
-      {check.groups.length === 0 ? (
-        <p className="m-0 text-xs text-[#b9c998]">没有发现问题。</p>
+      {!hasBlocking && !hasNonBlocking ? (
+        <p className="m-0 text-xs text-[#b9c998]">没有发现任何问题。</p>
       ) : (
-        <div className="grid gap-2">
-          {check.groups.map((group) => {
-            const blockingCount = group.findings.filter((finding) => finding.severity === "high").length;
-            return (
-              <details
-                key={group.key}
-                open={group.blocking}
-                className={clsx(
-                  "rounded-md border bg-surface",
-                  group.blocking ? "border-[rgba(224,120,120,0.45)]" : "border-border",
-                )}
-              >
-                <summary className="flex cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-xs">
-                  <span className="font-semibold [overflow-wrap:anywhere]">{group.label}</span>
-                  {group.book ? <span className="text-xs text-dim [overflow-wrap:anywhere]">{group.book}</span> : null}
-                  <span className="ml-auto shrink-0 whitespace-nowrap text-[11px] text-muted">
-                    {blockingCount > 0 ? `阻断 ${blockingCount}` : `${group.findings.length} 条`}
-                  </span>
-                </summary>
-                <div className="grid gap-2 px-3 pb-3">
-                  {keyedItems(group.findings).map(({ item: finding, key }) => (
-                    <div
-                      key={key}
-                      className={clsx(
-                        "grid gap-1 rounded border-l-2 bg-surface-muted px-3 py-2",
-                        finding.severity === "high"
-                          ? "border-l-danger"
-                          : finding.severity === "warn"
-                            ? "border-l-warning"
-                            : "border-l-border-strong",
-                      )}
-                    >
-                      <div className="flex justify-between gap-2 text-xs">
-                        <strong>
-                          [{finding.ruleId}] {finding.title}
-                        </strong>
-                        <span className="shrink-0 text-[11px] text-muted">{SEVERITY_LABELS[finding.severity]}</span>
-                      </div>
-                      <p className="m-0 text-xs text-dim">
-                        {finding.book ? `${finding.book} · ` : ""}第 {finding.line} 行，第 {finding.column} 列
-                      </p>
-                      {finding.detail ? (
-                        <p className="m-0 text-xs leading-relaxed text-muted [overflow-wrap:anywhere]">
-                          {finding.detail}
-                        </p>
-                      ) : null}
-                      {finding.suggestion ? (
-                        <p className="m-0 text-xs leading-relaxed text-ink">
-                          <strong>建议：</strong>
-                          {finding.suggestion}
-                        </p>
-                      ) : null}
-                      {finding.ruleId === "VAR1" || finding.ruleId === "VAR3" ? (
-                        <Button type="button" size="sm" className="mt-1 justify-self-start" onClick={onOpenVariables}>
-                          到变量使用声明处理
-                        </Button>
-                      ) : null}
-                    </div>
-                  ))}
-                  <button
-                    type="button"
-                    className="inline-flex h-8 items-center justify-center justify-self-start rounded-md border border-border-strong bg-surface-raised px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft"
-                    onClick={() =>
-                      void copy(
-                        buildFixPrompt(group.findings, worldbook, regexAssets, startAsset),
-                        `「${group.label}」的修复提示`,
-                      )
-                    }
-                  >
-                    复制此条目给 AI 修复
-                  </button>
-                </div>
-              </details>
-            );
-          })}
+        <div className="grid gap-3">
+          {check.blockingGroups.length > 0 ? (
+            <div className="grid gap-2 rounded-lg border border-[rgba(224,120,120,0.38)] bg-[rgba(224,120,120,0.06)] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <strong className="text-xs font-semibold text-danger">
+                  阻断自动发布（{blockingCount} 项）— 建议先修复
+                </strong>
+                <span className="text-[11px] text-muted">未修复直接送审将进入人工审核队列</span>
+              </div>
+              <FindingGroupList
+                groups={check.blockingGroups}
+                defaultOpen
+                blockingSection
+                worldbook={worldbook}
+                regexAssets={regexAssets}
+                startAsset={startAsset}
+                savedAssets={savedAssets}
+                onOpenVariables={onOpenVariables}
+                onCopy={(text, label) => void copy(text, label)}
+              />
+            </div>
+          ) : null}
+
+          {check.advisoryGroups.length > 0 ? (
+            <details
+              open={!hasBlocking && advisoryCount > 0}
+              className="rounded-lg border border-border bg-surface-muted/60 p-3"
+            >
+              <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-xs font-semibold text-warning">
+                <span>警告与提示（{advisoryCount + infoCount} 条 · 不阻断自动发布）</span>
+                <span className="text-[11px] font-normal text-muted">
+                  {hasBlocking ? "点击展开参考" : "供核对优化，不影响自动过审"}
+                </span>
+              </summary>
+              <div className="mt-2.5">
+                <FindingGroupList
+                  groups={check.advisoryGroups}
+                  defaultOpen={!hasBlocking}
+                  blockingSection={false}
+                  worldbook={worldbook}
+                  regexAssets={regexAssets}
+                  startAsset={startAsset}
+                  savedAssets={savedAssets}
+                  onOpenVariables={onOpenVariables}
+                  onCopy={(text, label) => void copy(text, label)}
+                />
+              </div>
+            </details>
+          ) : null}
         </div>
       )}
 

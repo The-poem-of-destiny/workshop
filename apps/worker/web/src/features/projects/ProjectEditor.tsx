@@ -49,6 +49,8 @@ export function ProjectEditor(props: ProjectEditorProps) {
         statusText={state.status.text}
         hasError={state.metadataInvalid}
         onLocateError={state.feedback.locate}
+        check={state.check}
+        onLocateCheck={() => state.issueFocus.focusTabField("release", "editor-sec-check")}
         subtitle={state.subtitle}
         activeTab={state.activeTab}
         dirtyTabs={state.dirtyTabs.all}
@@ -133,6 +135,8 @@ function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: 
           confirm={state.confirm}
           onJumpToMetadataIssue={issueFocus.jumpToMetadataIssue}
           onJumpToFiles={() => selectTab("release")}
+          onJumpToCheck={() => issueFocus.focusTabField("release", "editor-sec-check")}
+          onJumpToVariables={() => issueFocus.focusTabField("advanced", "editor-sec-variables")}
           onJumpToVisuals={() => selectTab("visuals")}
           onConfirm={() => void actions.sendSubmission()}
           onCancel={() => state.setConfirm(null)}

@@ -257,3 +257,75 @@ test("recognizes an unresolved macro template without granting a declaration sho
   assert.equal(literal?.riskEvidence?.variableDeclarationAction, "add_write");
   assert.equal(unresolved?.riskEvidence?.variableDeclarationAction, "cannot_infer");
 });
+
+test("exempts whitelisted character display chat-variable prefixes without exempting parent overwrites or core macros", () => {
+  const charTemplate = worldbookFile(`<%# char-info-ejs-builder:start:v2 %>
+<%_
+{
+  const profile = {
+    "characterName": "哈桑",
+    "avatarUrl": "https://wsrv.nl/?url=files.catbox.moe/isagz7.png",
+    "gallery": [{ "title": "主立绘", "sources": ["https://wsrv.nl/?url=files.catbox.moe/isagz7.png"] }]
+  };
+  const npcName = profile.characterName;
+  setLocalVar(\`char_info.profiles[\${JSON.stringify(npcName)}]\`, {
+    schema_version: 2,
+    gallery: profile.gallery.map(image => ({ title: image.title, sources: image.sources })),
+  });
+  if (profile.avatarUrl) {
+    setLocalVar(\`status.externalAvatars.partners[\${JSON.stringify(npcName)}].url\`, profile.avatarUrl);
+  }
+}
+_%>
+<%# char-info-ejs-builder:end:v2 %>`);
+
+  const charReport = analyzeProjectCodeV2([charTemplate], {
+    variableUsage: { schemaVersion: 1, entries: [] },
+    enforceVariableUsage: true,
+  });
+  assert.equal(charReport.gate, "accept");
+  assert.equal(charReport.findings.length, 0, JSON.stringify(charReport.findings));
+
+  const legacyAndGallery = worldbookFile(`<% {
+    const npcName = "澪";
+    setLocalVar(\`status.externalGalleries.partners[\${JSON.stringify(npcName)}].images\`, []);
+    setLocalVar('char_info_visuals["澪"]', { avatarUrl: "https://files.catbox.moe/a.png" });
+    setLocalVar('char_info.visual["澪"]', { avatarUrl: "https://files.catbox.moe/a.png" });
+  } %>`);
+  const legacyReport = analyzeProjectCodeV2([legacyAndGallery], {
+    variableUsage: { schemaVersion: 1, entries: [] },
+    enforceVariableUsage: true,
+  });
+  assert.equal(legacyReport.gate, "accept");
+  assert.equal(
+    legacyReport.findings.filter((item) => item.ruleId.startsWith("VAR")).length,
+    0,
+    JSON.stringify(legacyReport.findings),
+  );
+
+  // Overwriting parent object or non-whitelisted core system macro must still trigger VAR1
+  const parentOverwrite = worldbookFile(`<% { setLocalVar('char_info', {}); setLocalVar('status', {}); } %>`);
+  const parentReport = analyzeProjectCodeV2([parentOverwrite], {
+    variableUsage: { schemaVersion: 1, entries: [] },
+    enforceVariableUsage: true,
+  });
+  assert.equal(parentReport.gate, "reject");
+  assert.equal(parentReport.findings.filter((item) => item.ruleId === "VAR1").length, 2);
+
+  const coreMacro = worldbookFile(`{{setvar::系统核心::测试核心}}`);
+  const coreReport = analyzeProjectCodeV2([coreMacro], {
+    variableUsage: { schemaVersion: 1, entries: [] },
+    enforceVariableUsage: true,
+  });
+  assert.equal(coreReport.gate, "reject");
+  assert.ok(coreReport.findings.some((item) => item.ruleId === "VAR1" && item.detail.includes("系统核心")));
+
+  // stat_data scope with the same name must never be whitelisted
+  const statDataCollision = worldbookFile(`<% { setMessageVar('stat_data.char_info.profiles.x', 1); } %>`);
+  const statDataReport = analyzeProjectCodeV2([statDataCollision], {
+    variableUsage: { schemaVersion: 1, entries: [] },
+    enforceVariableUsage: true,
+  });
+  assert.equal(statDataReport.gate, "reject");
+  assert.ok(statDataReport.findings.some((item) => item.ruleId === "VAR1"));
+});

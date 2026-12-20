@@ -14,6 +14,9 @@
 /** Hosts that may serve statically proven media without human review. */
 export const TRUSTED_MEDIA_HOSTS = Object.freeze(["files.catbox.moe", "i.ibb.co"]);
 
+/** Media image proxy hosts trusted only when proxying a verified TRUSTED_MEDIA_HOSTS media URL. */
+export const TRUSTED_MEDIA_PROXY_HOSTS = Object.freeze(["wsrv.nl"]);
+
 /** Discord hosts accepted for a project community thread. */
 const DISCORD_HOSTS = Object.freeze(["discord.com", "www.discord.com"]);
 
@@ -112,6 +115,49 @@ export function trimTrailingUrlPunctuation(value) {
   return candidate;
 }
 
+const DISALLOWED_PROXY_PARAMS = new Set(["default", "errorredirect"]);
+
+function classifyTrustedMediaProxyUrl(url) {
+  if (url.pathname !== "/") {
+    return { trust: LINK_TRUST.UNTRUSTED, reason: "media-proxy-unexpected-path" };
+  }
+  for (const key of url.searchParams.keys()) {
+    if (DISALLOWED_PROXY_PARAMS.has(key.toLowerCase())) {
+      return { trust: LINK_TRUST.UNTRUSTED, reason: "media-proxy-fallback-param" };
+    }
+  }
+  const targets = url.searchParams.getAll("url");
+  if (targets.length !== 1) {
+    return { trust: LINK_TRUST.UNTRUSTED, reason: "media-proxy-missing-url" };
+  }
+  let rawTarget = targets[0].trim();
+  if (!rawTarget || rawTarget.length > 4096 || /[\s#]/.test(rawTarget) || isDynamicUrlCandidate(rawTarget)) {
+    return { trust: LINK_TRUST.UNTRUSTED, reason: "media-proxy-invalid-target" };
+  }
+  if (/^ssl:/i.test(rawTarget)) {
+    rawTarget = rawTarget.slice(4);
+  }
+  if (/^https:\/\//i.test(rawTarget)) {
+    // Explicit HTTPS target.
+  } else if (/^[a-z][a-z0-9+.-]*:/i.test(rawTarget) || rawTarget.startsWith("//")) {
+    return { trust: LINK_TRUST.UNTRUSTED, reason: "media-proxy-non-https-target" };
+  } else {
+    rawTarget = `https://${rawTarget}`;
+  }
+  const inner = normalizeExternalLinkUrl(rawTarget);
+  if (!inner || inner.protocol !== "https:") {
+    return { trust: LINK_TRUST.UNTRUSTED, reason: "media-proxy-invalid-target" };
+  }
+  const innerHost = inner.hostname.toLowerCase();
+  if (!TRUSTED_MEDIA_HOSTS.includes(innerHost)) {
+    return { trust: LINK_TRUST.UNTRUSTED, reason: "media-proxy-unlisted-target-host" };
+  }
+  if (!MEDIA_EXTENSIONS.test(inner.pathname)) {
+    return { trust: LINK_TRUST.UNTRUSTED, reason: "media-proxy-target-without-media-extension" };
+  }
+  return { trust: LINK_TRUST.TRUSTED, reason: "trusted-media-proxy" };
+}
+
 /**
  * Trust decision for a single, already-normalized URL.
  *
@@ -142,6 +188,10 @@ export function classifyExternalLink(normalized, usage = LINK_USAGE.UNKNOWN) {
       return { trust: LINK_TRUST.UNTRUSTED, reason: "media-host-without-media-extension" };
     }
     return { trust: LINK_TRUST.TRUSTED, reason: "trusted-media-host" };
+  }
+
+  if (usage === LINK_USAGE.MEDIA && TRUSTED_MEDIA_PROXY_HOSTS.includes(hostname)) {
+    return classifyTrustedMediaProxyUrl(url);
   }
 
   return { trust: LINK_TRUST.UNTRUSTED, reason: "unlisted-host" };

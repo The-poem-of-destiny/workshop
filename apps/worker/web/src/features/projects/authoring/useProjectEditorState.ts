@@ -91,6 +91,26 @@ function useEditorInteractions() {
   };
 }
 
+function useDraftLocalCheck(
+  assets: ReturnType<typeof useDraftAssetSelection>,
+  inventory: ReturnType<typeof useSavedEntries>,
+  variableUsage: ProjectForm["variableUsage"],
+) {
+  const { worldbook, regexAssets, startAsset, worldbookUploaded, regexUploaded, startUploaded } = assets;
+  const effectiveWorldbook =
+    worldbook && (!worldbookUploaded || inventory.rawAssets.worldbook === undefined) ? worldbook : null;
+  const effectiveRegexAssets =
+    regexAssets.length > 0 && (!regexUploaded || inventory.rawAssets.regex === undefined) ? regexAssets : [];
+  const effectiveStartAsset =
+    startAsset && (!startUploaded || inventory.rawAssets.start === undefined) ? startAsset : null;
+  const savedAssetsForCheck = inventory.loading ? null : inventory.rawAssets;
+  return useMemo(
+    () =>
+      runLocalCheck(effectiveWorldbook, effectiveRegexAssets, effectiveStartAsset, variableUsage, savedAssetsForCheck),
+    [effectiveWorldbook, effectiveRegexAssets, effectiveStartAsset, variableUsage, savedAssetsForCheck],
+  );
+}
+
 export function useProjectEditorState(props: ProjectEditorProps) {
   const {
     canAuthor = true,
@@ -132,7 +152,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   const { readOnly, ensureEditableVersion } = access;
   const lock = resolveEditorLockContext(entry, workingVersionId, access, canAuthor);
   const assets = useDraftAssetSelection(readOnly || busy, onNotice, entry.project.id);
-  const { reset: resetAssets, worldbook, regexAssets, startAsset, parsingAssets, assetGeneration } = assets;
+  const { reset: resetAssets, worldbook, parsingAssets, assetGeneration } = assets;
   const hasPendingFiles = hasPendingDraftFiles({ cover, assets });
   const { openedCoverUrl, openedTokenEstimate } = useEditorWriteVersion(
     entry,
@@ -149,10 +169,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   );
   const withdrawn = entry.latestSubmission?.withdrawnAt ? entry.latestSubmission : null;
   const inventory = useSavedEntries(entry.project.id, workingVersionId, rowVersion, !readOnly);
-  const check = useMemo(
-    () => runLocalCheck(worldbook, regexAssets, startAsset, form.variableUsage),
-    [worldbook, regexAssets, startAsset, form.variableUsage],
-  );
+  const check = useDraftLocalCheck(assets, inventory, form.variableUsage);
   const { liveWorldbookEntries, liveTokenEstimate } = useWorldbookTokenPreview(
     worldbook?.text,
     inventory.rawAssets.worldbook,
@@ -347,7 +364,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
       livePending: dirtyTabs.livePending,
     }),
     subtitle: resolveEditorSubtitle({ activeTab, lock, draftVersionLabel }),
-    tabBadge: (id: EditorTabId) => resolveTabBadge(id, inventory.loading, inventory.entries.length, advancedFilled),
+    tabBadge: (id: EditorTabId) =>
+      resolveTabBadge(id, inventory.loading, inventory.entries.length, advancedFilled, check),
   };
 }
 export type ProjectEditorState = ReturnType<typeof useProjectEditorState>;
