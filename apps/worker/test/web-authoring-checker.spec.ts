@@ -3,25 +3,24 @@ import { runLocalCheck } from "../web/src/features/projects/authoring/checker";
 import { buildProjectExternalLinksSummary } from "../web/src/features/projects/projectExternalLinks";
 
 describe("authoring local check synchronization and blocking separation", () => {
-  const checkBook = (content: string) =>
-    runLocalCheck(
+  it("separates blocking findings from advisories and hides reviewer-only details", () => {
+    const content = `<%
+      setMessageVar("stat_data.事件.阶段", 1);
+      const k = getvar("dyn");
+      setvar(k, 2);
+      while (true) { break; }
+      await fetch("https://example.org/api");
+    %>`;
+    const { check, variablePreview } = runLocalCheck(
       [{ type: "regex", fileName: "pending.json", text: '{"scriptName":"R","replaceString":"ok"}' }],
       { schemaVersion: 1, entries: [] },
       { saved: { worldbook: { entries: [{ content }] } }, expectedCounts: { worldbook: 1, regex: 0, start: 0 } },
     );
-
-  it("separates blocking findings from advisories and hides reviewer-only details", () => {
-    const { check, variablePreview } = checkBook(`<%
-      setMessageVar("stat_data.事件.阶段", 1);
-      const k = getvar("dyn");
-      setvar(k, 2);
-      await fetch("https://example.org/api");
-    %>`);
     expect(check?.gate).toBe("block");
     expect(check?.blockingFindings.map((item) => item.ruleId)).toEqual(
       expect.arrayContaining(["VAR1", "SCRIPT-REVIEW"]),
     );
-    expect(check?.advisoryFindings.map((item) => item.ruleId)).toContain("VAR2");
+    expect(check?.advisoryFindings.map((item) => item.ruleId)).toEqual(expect.arrayContaining(["VAR2", "SCRIPT-RISK"]));
     expect(check?.report.findings.map((item) => item.ruleId)).not.toContain("U2");
     expect(variablePreview).toMatchObject({
       status: "ready",
@@ -32,13 +31,6 @@ describe("authoring local check synchronization and blocking separation", () => 
         }),
       ]),
     });
-  });
-
-  it("preserves M5 non-blocking classification even after sanitization to SCRIPT-RISK", () => {
-    const { check } = checkBook("<% { while (true) { break; } } %>");
-    expect(check?.gate).toBe("warn");
-    expect(check?.blockingFindings).toHaveLength(0);
-    expect(check?.advisoryFindings.map((item) => item.ruleId)).toContain("SCRIPT-RISK");
   });
 });
 

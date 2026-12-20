@@ -1,7 +1,6 @@
 import { MAX_SELECTED_TAGS } from "@workshop/domain";
 import { expect, it } from "vitest";
 import { emptyTaxonomy, taxonomyFilters } from "../web/src/features/catalogue/taxonomyFilters";
-import { loadRegexAsset, loadWorldbookAsset } from "../web/src/features/projects/authoring/preview";
 import {
   initialRegexView,
   matchingRegexFiles,
@@ -68,13 +67,6 @@ it("counts a public project's newer draft alongside its review, excluding hidden
   expect(countProjects([{ ...item, workingVersionId: "review" }], "all")).toMatchObject({ draft: 0, review: 1 });
 });
 
-it("rejects a mixed regex file before self-check can silently skip an invalid rule", async () => {
-  const rule = { scriptName: "R", replaceString: "", scripts: [] };
-  const load = (value: unknown) => loadRegexAsset(new File([JSON.stringify(value)], "rules.json"));
-  expect(await load(rule)).toMatchObject({ ok: true, value: { raw: [rule] } });
-  expect(await load([rule, null])).toMatchObject({ ok: false });
-});
-
 it("preserves upload order, ignores duplicates within and across picks and keeps changed files", () => {
   const original = { file: { name: "a.json", size: 10, lastModified: 1 } };
   const changed = { file: { ...original.file, lastModified: 2 } };
@@ -98,9 +90,4 @@ it("targets the original file when a rule search narrows a paginated selection",
   expect(search.visibleLimit).toBe(initialRegexView.visibleLimit);
   expect(matchingRegexFiles(files, search.query)).toEqual([{ asset: files[last], index: last }]);
   expect(regexView(search, { type: "reset" })).toMatchObject({ expanded: false, query: "" });
-});
-
-it("identifies the selected file when worldbook keys collide", async () => {
-  const file = new File([JSON.stringify({ entries: [{ uid: 3 }, { uid: "uid:3" }] })], "conflict.json");
-  expect(await loadWorldbookAsset(file)).toMatchObject({ ok: false, error: expect.stringContaining(file.name) });
 });

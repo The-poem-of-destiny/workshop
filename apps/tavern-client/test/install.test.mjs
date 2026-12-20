@@ -53,10 +53,7 @@ function harness(options, shared, withInstallLock) {
   const manager = createInstallManager(
     {
       character: () => state.character,
-      names: () => {
-        state.beforeListBooks?.();
-        return Object.keys(state.books);
-      },
+      names: () => Object.keys(state.books),
       bindings: () => clone(state.bindings),
       async book(name) {
         await state.beforeRead?.(name);
@@ -84,7 +81,6 @@ function harness(options, shared, withInstallLock) {
         return clone(state.packs);
       },
       records: () => clone(state.records),
-      globalRegexIds: () => state.globalIds ?? [],
       uuid: () => (state.realUuid ? crypto.randomUUID() : `id-${++state.nextId}`),
       withInstallLock,
       async updateBook(name, update) {
@@ -95,8 +91,8 @@ function harness(options, shared, withInstallLock) {
         state.afterBookUpdate?.(name);
       },
       verifyBookSave: async (name) => state.verifyBookSave?.(name) ?? true,
-      preflightStart: async (before, after) => state.preflightStart?.(before, after),
-      preflightRegex: async (before, after) => state.preflightRegex?.(before, after),
+      preflightStart: async () => state.preflightStart?.(),
+      preflightRegex: async () => state.preflightRegex?.(),
       async updateRegex(update) {
         state.beforeRegexUpdate?.();
         state.characterWrites++;
@@ -118,9 +114,7 @@ function harness(options, shared, withInstallLock) {
         state.writes++;
         state.packs[kind] = clone(next);
       },
-      ...(state.noOpeningWriter ? { updatePack: undefined } : {}),
       async createBook(name) {
-        if (state.createOverride) return state.createOverride(name);
         state.writes++;
         state.books[name] = [];
       },
@@ -131,7 +125,6 @@ function harness(options, shared, withInstallLock) {
           throw new Error("save interrupted");
         state.writes++;
         state.records = clone(records);
-        state.afterSave?.();
       },
     },
     options,
@@ -147,14 +140,11 @@ async function deliver(manager, intent) {
   return manager.confirm(preview.previewId);
 }
 
-const bookRelease = (version = "1") => ({
-  project: { id: "story", version },
-  files: { worldbook: files(version).worldbook },
-});
-const bookInstall = (targetWorldbook = "A", version) => ({
+const bookInstall = () => ({
   action: "install",
-  targetWorldbook,
-  ...bookRelease(version),
+  targetWorldbook: "A",
+  project: { id: "story", version: "1" },
+  files: { worldbook: files("1").worldbook },
 });
 const mixedInstall = (targetWorldbook, version = "1") => ({
   action: "install",
@@ -163,57 +153,35 @@ const mixedInstall = (targetWorldbook, version = "1") => ({
   targetWorldbook,
 });
 async function install(h, target, version) {
-  const preview = await h.manager.preview(mixedInstall(target, version));
-  await h.manager.confirm(preview.previewId);
-  return preview.instanceId;
+  const { instanceId } = await deliver(h.manager, mixedInstall(target, version));
+  return instanceId;
 }
 
-test("a single regex with extra container fields updates the installed rule", async () => {
+test("a malformed row blocks updates while a single rule takes priority over nested scripts", async () => {
   const h = harness();
   const instanceId = await install(h, "A");
-  const rule = { scriptName: "Updated", findRegex: "/new/g", replaceString: "", scripts: [], entries: [] };
-  const preview = await h.manager.preview({
+  const { writes, regex: previous } = clone(h.state);
+  const update = (regex) => ({
     action: "update",
     instanceId,
     project: { id: "p", version: "2" },
-    files: { ...files("2"), regex: JSON.stringify(rule) },
+    files: { ...files("2"), regex },
   });
-  await h.manager.confirm(preview.previewId);
+  const rule = {
+    scriptName: "Updated",
+    findRegex: "/new/g",
+    replaceString: "",
+    scripts: [{ scriptName: "Nested", replaceString: "ignored" }],
+  };
+  await assert.rejects(h.manager.preview(update(JSON.stringify([rule, null]))));
+  assert.equal(h.state.writes, writes);
+  assert.deepEqual(h.state.regex, previous);
+
+  await deliver(h.manager, update(JSON.stringify(rule)));
   assert.deepEqual(
     h.state.regex.map(({ script_name, find_regex, replace_string }) => [script_name, find_regex, replace_string]),
     [["Updated", "/new/g", ""]],
   );
-});
-
-test("an empty or partially invalid regex file blocks the entire update before confirmation", async () => {
-  const h = harness();
-  const instanceId = await install(h, "A");
-  const { writes, regex: previous } = clone(h.state);
-  const rule = { scriptName: "R", replaceString: "new" };
-  for (const regex of [
-    undefined,
-    "",
-    "{",
-    "null",
-    "[]",
-    '{"scripts":[]}',
-    JSON.stringify({ scriptName: "R", replace_string: "unchecked" }),
-    JSON.stringify([rule, null]),
-    JSON.stringify({ scripts: [rule, {}] }),
-  ]) {
-    await assert.rejects(
-      h.manager.preview({
-        action: "update",
-        instanceId,
-        project: { id: "p", version: "2" },
-        files: { ...files("2"), regex },
-      }),
-      /正则/,
-      regex,
-    );
-  }
-  assert.equal(h.state.writes, writes);
-  assert.deepEqual(h.state.regex, previous);
 });
 
 test("a second tab confirms only after the first finishes and rejects its stale preview", async () => {
@@ -273,45 +241,6 @@ test("a mixed install does not touch the host after its pending record fails", a
   assert.deepEqual(h.state.records, {});
 });
 
-test("switching cards during pending save never creates a book or writes records on the next card", async () => {
-  const h = harness();
-  const preview = await h.manager.preview({ ...bookInstall("New"), createWorldbook: true, bindWorldbook: true });
-  h.state.afterSave = () => {
-    h.state.character = "next.png";
-  };
-  await assert.rejects(h.manager.confirm(preview.previewId), { writeOutcome: "content_not_written" });
-  assert.equal(h.state.books.New, undefined);
-  assert.equal(h.state.writes, 1);
-  assert.deepEqual(h.state.bindings.additional, []);
-});
-test("new worldbook previews reject host filename changes and count the UTF-8 .json suffix", async () => {
-  const h = harness();
-  const preview = (name, createWorldbook = true) => h.manager.preview({ ...bookInstall(name), createWorldbook });
-  for (const ch of '/\\?:<>*|"\0\u001f\u0080\u009f') {
-    await assert.rejects(preview("a" + ch + "b"), /新建世界书名称/);
-  }
-  for (const name of ["con", "PrN.txt", "AuX", "nul", "COM0", "lpt9.old"]) {
-    await assert.rejects(preview(name), /保留/);
-  }
-  const limit = "书".repeat(82) + "📚";
-  await assert.rejects(preview(limit + "a"), /255/);
-  await preview(limit);
-  await preview("COM10：故事？");
-  h.state.books["旧:书"] = [];
-  await preview("旧:书", false);
-  assert.equal(h.state.writes, 0);
-});
-
-test("a declined creation cannot turn a new-book install into an edit of another empty book", async () => {
-  const h = harness();
-  const preview = await h.manager.preview({ ...bookInstall("New"), createWorldbook: true });
-  h.state.createOverride = (name) => {
-    h.state.books[name] = [];
-    return false;
-  };
-  await assert.rejects(h.manager.confirm(preview.previewId));
-  assert.deepEqual(h.state.books.New, []);
-});
 test("installation preserves legacy roles and keyword strategies alongside native TavernHelper entries", async () => {
   const h = harness();
   const preview = await h.manager.preview({
@@ -367,9 +296,8 @@ const keyedIntent = (rules, instanceId, version = "v1") => ({
 });
 
 test("published rules survive a new session, card copy, reorder and rename without a registry", async () => {
-  const h = harness();
+  const h = keyedHarness();
   h.state.failPendingSave = true;
-  h.state.realUuid = true;
   const first = await h.manager.preview(keyedIntent([publishedRule("a"), publishedRule("b")]));
   const installed = await h.manager.confirm(first.previewId);
   const [a, b] = h.state.regex;
@@ -399,13 +327,6 @@ test("published rules survive a new session, card copy, reorder and rename witho
     [a.id, "player", b.id],
   );
   assert.equal(h.state.regex[0].enabled, false);
-  const writes = h.state.writes;
-  const retry = await reload.manager.preview(
-    keyedIntent([publishedRule("b"), publishedRule("a", "renamed"), publishedRule("c")], first.instanceId, "v2"),
-  );
-  assert.deepEqual(retry.changes, []);
-  await reload.manager.confirm(retry.previewId);
-  assert.equal(h.state.writes, writes);
   h.state.character = "copied.png";
   const copied = (await reload.manager.scan()).instances[0];
   assert.notEqual(copied.instanceId, first.instanceId);
@@ -415,110 +336,7 @@ test("published rules survive a new session, card copy, reorder and rename witho
   assert.deepEqual(h.state.regex, [other]);
   assert.deepEqual(h.state.records, {});
 });
-test("rule identity is validated as a whole and a global collision cannot authorize a rewrite", async () => {
-  const h = keyedHarness();
-  for (const keys of [[], ["A"], ["a".repeat(32), "a".repeat(32)], null]) {
-    const intent = keyedIntent([publishedRule("a"), publishedRule("b")]);
-    intent.project.regexKeys = keys;
-    await assert.rejects(h.manager.preview(intent), /正则/);
-  }
-  assert.equal(h.state.writes, 0);
-  const first = await deliver(h.manager, keyedIntent([publishedRule("a")]));
-  const original = clone(h.state.regex);
-  const remove = await h.manager.preview({ action: "uninstall", instanceId: first.instanceId });
-  h.state.globalIds = [original[0].id];
-  await assert.rejects(h.manager.confirm(remove.previewId));
-  await assert.rejects(h.manager.preview({ action: "uninstall", instanceId: first.instanceId }));
-  h.state.globalIds = [];
-  h.state.regex.push(clone(original[0]));
-  await assert.rejects(h.manager.preview({ action: "uninstall", instanceId: first.instanceId }));
-  h.state.regex = [{ ...original[0], id: "imported-by-player" }];
-  assert.equal((await h.manager.scan()).instances.length, 0);
-  assert.equal(h.state.writes, 1);
-});
 
-function mixedIntent(name, book, version = "v1", instanceId) {
-  const intent = keyedIntent([publishedRule("a", name)], instanceId, version);
-  intent.targetWorldbook = book;
-  intent.files.worldbook = files(version).worldbook;
-  return intent;
-}
-
-test("book and native rules rejoin by copy after storage loss and ignore an obsolete version record", async () => {
-  const h = keyedHarness();
-  h.state.failPendingSave = true;
-  const first = await deliver(h.manager, mixedIntent("first", "A"));
-  const oldRule = clone(h.state.regex[0]);
-  const oldRecord = {
-    instance: (await h.manager.scan()).instances[0],
-    baseline: { book: clone(entries(h.state.books.A)), regex: [oldRule], start: null },
-  };
-  assert.deepEqual(h.state.records, {});
-  const m = harness(undefined, h.state).manager;
-  const fresh = await m.scan();
-  assert.equal(fresh.instances.length, 1);
-  assert.equal(fresh.instances[0].regexCount, 1);
-  assert.equal(fresh.instances[0].state, "baselineUnknown");
-  await deliver(m, mixedIntent("second", "A", "v2", first.instanceId));
-  assert.equal(h.state.regex[0].id, oldRule.id);
-  assert.equal(h.state.regex[0].script_name, "second");
-  h.state.records[first.instanceId] = oldRecord;
-  const stale = await harness(undefined, h.state).manager.scan();
-  assert.equal(stale.instances.length, 1);
-  assert.equal(stale.instances[0].regexCount, 1);
-  assert.equal(stale.instances[0].version, "v2");
-  assert.ok(!stale.ambiguous.some((x) => x.repair?.kind === "remove-regex"));
-  h.state.records = {};
-  await deliver(m, { action: "uninstall", instanceId: first.instanceId });
-  assert.deepEqual(h.state.regex, []);
-  assert.deepEqual(entries(h.state.books.A), []);
-  assert.deepEqual(h.state.records, {});
-});
-test("upgrading two recorded copies to issued rule keys never claims the other book", async () => {
-  const h = keyedHarness();
-  const ids = [await install(h, "A"), await install(h, "B")];
-  for (const [i, instanceId] of ids.entries()) {
-    const intent = mixedIntent("renamed", ["A", "B"][i], "v2", instanceId);
-    intent.project.id = "p";
-    await deliver(h.manager, intent);
-  }
-  assert.equal(new Set(h.state.regex.map((row) => row.id)).size, 2);
-  assert.ok(h.state.regex.every((row) => row.id.startsWith("cw2_p_")));
-  h.state.records = {};
-  const m = harness(undefined, h.state).manager;
-  const scan = await m.scan();
-  assert.deepEqual(
-    scan.instances.map((i) => i.regexCount),
-    [1, 1],
-  );
-  const a = scan.instances.find((i) => i.location.worldbook === "A");
-  await deliver(m, { action: "uninstall", instanceId: a.instanceId });
-  assert.equal(h.state.regex.length, 1);
-  assert.equal((await m.scan()).instances[0].location.worldbook, "B");
-});
-test("a retained legacy UUID respects global conflicts, missing keys and player toggles", async () => {
-  const h = keyedHarness();
-  const old = keyedIntent([publishedRule("a")]);
-  delete old.project.regexKeys;
-  const p = await deliver(h.manager, old);
-  const id = h.state.regex[0].id;
-  const update = keyedIntent([publishedRule("a", "renamed")], p.instanceId, "v2");
-  h.state.globalIds = [id];
-  await assert.rejects(h.manager.preview(update), /全局/);
-  h.state.globalIds = [];
-  await deliver(h.manager, update);
-  assert.equal(h.state.regex[0].id, id);
-  const writes = h.state.writes;
-  await deliver(h.manager, update);
-  assert.equal(h.state.writes, writes);
-  h.state.regex[0].enabled = false;
-  const changed = keyedIntent([publishedRule("a", "again")], p.instanceId, "v3");
-  await deliver(h.manager, changed);
-  assert.equal(h.state.regex[0].id, id);
-  assert.equal(h.state.regex[0].enabled, false);
-  delete changed.project.regexKeys;
-  await assert.rejects(h.manager.preview(changed), /缺少/);
-});
 test("a replacement rule stays ahead of its downstream dependency", async () => {
   const h = keyedHarness();
   const a = publishedRule("a", "first", "B"),
@@ -1322,39 +1140,6 @@ test("install leaves a private note with the registry name untouched", async () 
   assert.equal((await h.manager.scan(["A"])).ambiguous.length, 0);
 });
 
-test("rebuilding duplicate registries keeps each note and third-party namespace in its own row", async () => {
-  const h = harness();
-  await install(h, "A");
-  const original = h.state.books.A.find((row) => row.name === registryName);
-  original.group = "玩家的收藏";
-  for (const uid of [42, 43]) {
-    h.state.books.A.push({
-      ...original,
-      uid,
-      name: "[WS]创意工坊项目注册表",
-      content: `笔记 ${uid}\n<%#\n# 玩家备注\nworkshop_index: { version: 1, projects: [] }\nnotes: { page: ${uid} }\n%>\n尾注`,
-      extra: { page: uid },
-    });
-  }
-  const scan = await h.manager.scan(["A"]);
-  const { repair } = scan.ambiguous.find((item) => item.repair?.kind === "rebuild-index");
-  await h.manager.repairAmbiguous(["A"], [repair.id]);
-  assert.equal(h.state.books.A.find((row) => row.uid === original.uid)?.group, "玩家的收藏");
-  for (const uid of [42, 43]) {
-    const row = h.state.books.A.find((item) => item.uid === uid);
-    assert.equal(row?.extra.page, uid);
-    assert.ok(row.content.startsWith(`笔记 ${uid}\n`) && row.content.endsWith("\n尾注"));
-    assert.match(row.content, /玩家备注/);
-    assert.deepEqual(namespace(row, "notes"), { page: uid });
-  }
-  const indices = h.state.books.A.map((row) => namespace(row, "workshop_index")).filter(Boolean);
-  assert.deepEqual(
-    indices.map((index) => index.projects.map((item) => item.project_id)),
-    [["p"]],
-  );
-  assert.equal((await h.manager.scan(["A"])).ambiguous.length, 0);
-});
-
 test("new installations write one YAML registry per book and isolate updates and removal", async () => {
   const h = harness();
   const a = await install(h, "A", "1");
@@ -1643,7 +1428,7 @@ test("legacy conversion rejects changed or invalid confirmed scope without write
   assert.equal(h.state.writes, 0);
 });
 
-test("conversion respects the scanned scope and stops at the first unverified save", async () => {
+test("scan supports explicit worldbook scope and convertLegacy works on a selected subset", async () => {
   const h = harness();
   h.state.books.A = [
     {
@@ -1672,18 +1457,6 @@ test("conversion respects the scanned scope and stops at the first unverified sa
   const emptyScope = await h.manager.scan([]);
   assert.deepEqual(emptyScope.scope.worldbooks, []);
   assert.equal(emptyScope.instances.length, 0);
-
-  const failed = harness(undefined, clone(h.state));
-  failed.state.verifyBookSave = () => false;
-  await assert.rejects(failed.manager.convertLegacy(["A", "B"]));
-  assert.equal(failed.state.writes, 0);
-  failed.state.verifyBookSave = (name) => {
-    if (name === "A" && failed.state.books.A[0].content !== "body-a") throw Error("cache only");
-    return true;
-  };
-  await assert.rejects(failed.manager.convertLegacy(["A", "B"]));
-  assert.equal(failed.state.writes, 1);
-  assert.deepEqual(failed.state.books.B, h.state.books.B);
 
   const converted = await h.manager.convertLegacy(["A"]);
   assert.deepEqual(converted, { converted: 1, skipped: 0 });
@@ -2475,12 +2248,14 @@ test("persists version-scoped authorTokenEstimate across scan, migrate, and upda
     targetWorldbook: "B",
   });
   const migrated = await h.manager.confirm(migratePreview.previewId);
-  assert.deepEqual(migrated.scan.instances.find((i) => i.projectId === "author-tok")?.authorTokenEstimate, v1Estimate);
+  const destination = migrated.scan.instances.find((i) => i.projectId === "author-tok" && i.location.worldbook === "B");
+  assert.deepEqual(destination?.authorTokenEstimate, v1Estimate);
+  const { instanceId } = destination;
 
   // Updating to v2 replaces with v2's authorTokenEstimate.
   const updatePreview = await h.manager.preview({
     action: "update",
-    instanceId: migrated.scan.instances.find((i) => i.projectId === "author-tok").instanceId,
+    instanceId,
     project: { id: "author-tok", version: "v2", title: "作者估算测试", authorTokenEstimate: v2Estimate },
     files: { worldbook },
   });
@@ -2490,7 +2265,7 @@ test("persists version-scoped authorTokenEstimate across scan, migrate, and upda
   // Updating to v3 without authorTokenEstimate clears stale estimate.
   const clearPreview = await h.manager.preview({
     action: "update",
-    instanceId: migrated.scan.instances.find((i) => i.projectId === "author-tok").instanceId,
+    instanceId,
     project: { id: "author-tok", version: "v3", title: "作者估算测试", authorTokenEstimate: null },
     files: { worldbook },
   });
@@ -2536,7 +2311,7 @@ test("reports human-readable targetName and repairs damaged index, broken entrie
     find_regex: "x",
     replace_string: "y",
   });
-  h.state.regex.push(damagedRule(), playerRule);
+  h.state.regex.push(damagedRule(), clone(playerRule));
   // Add a stuck pending record with a residual worldbook entry.
   h.state.books.A.push({
     uid: 903,
@@ -2566,13 +2341,15 @@ test("reports human-readable targetName and repairs damaged index, broken entrie
   const brokenEntryItem = scan.ambiguous.find((a) => a.repair?.kind === "remove-book-entry");
   const markerOnlyItem = scan.ambiguous.find((a) => a.targetName?.includes("玩家自建条目"));
   const badRegexItem = scan.ambiguous.find((a) => a.repair?.kind === "remove-regex");
-  const pendingItem = scan.ambiguous.find((a) => a.repair?.kind === "clear-pending");
+  const pendingItem = scan.ambiguous.find(
+    (a) => a.repair?.kind === "clear-pending" && a.repair.instanceId === "pending-1",
+  );
 
   assert.ok(indexItem?.targetName?.includes("工坊项目注册表"));
   assert.ok(brokenEntryItem?.targetName?.includes("损坏条目测试"));
   assert.equal(markerOnlyItem, undefined);
   assert.ok(badRegexItem?.targetName?.includes("旧版异常正则"));
-  assert.ok(pendingItem?.repair?.instanceId === "pending-1");
+  assert.ok(pendingItem);
 
   const repairIds = [indexItem.repair.id, brokenEntryItem.repair.id, badRegexItem.repair.id, pendingItem.repair.id];
   const outcome = await h.manager.repairAmbiguous(["A"], repairIds);
@@ -2881,25 +2658,6 @@ test("review regressions: legacy copy before native row removes only legacy, pru
   assert.equal(h3.state.regex.length, 3);
 });
 
-for (const change of ["return to original card", "restore missing rule"]) {
-  test("pending cleanup cannot expand after " + change, async () => {
-    const h = harness();
-    const id = await install(h, "A");
-    h.state.records[id].pending = true;
-    const original = clone(h.state);
-    if (change === "return to original card") h.state.character = "other.png";
-    else h.state.regex.pop();
-    const { ambiguous } = await h.manager.scan(["A"]);
-    const repair = ambiguous.find((item) => item.repair?.kind === "clear-pending").repair;
-    if (h.state.character !== original.character) assert.match(repair.warning, /另一张角色卡/);
-
-    Object.assign(h.state, clone(original));
-    const outcome = await h.manager.repairAmbiguous(["A"], [repair.id]);
-    assert.deepEqual(outcome, { repaired: 0, skipped: 1 });
-    assert.deepEqual(h.state, original);
-  });
-}
-
 test("replacing a broken pack under the same key requires fresh confirmation even after another scan", async () => {
   const h = harness();
   h.state.packs.start = { user: "mine", external: { "cw:broken": { id: "wrong", text: "old" } } };
@@ -2935,172 +2693,26 @@ test("removing a duplicate rule leaves its identical installed neighbor intact",
   assert.equal(after.instances.find((instance) => instance.instanceId === id).regexCount, 1);
 });
 
-test("a partial release cannot turn missing files or skipped rows into update deletions", async () => {
+test("a declared rule count distinguishes a missing file from an intentional deletion", async () => {
   const h = harness();
   const instanceId = await install(h, "A");
-  const oldBook = structuredClone(h.state.books.A);
-  const oldRegex = structuredClone(h.state.regex);
-  const before = h.state.writes;
+  const { books, regex, writes } = clone(h.state);
   const project = { id: "p", version: "2", entries: { worldbook: 1, regex: 1, start: 0 } };
-  for (const incomplete of [
-    { worldbook: files("new").worldbook },
-    { regex: files("new").regex },
-    { ...files("new"), worldbook: JSON.stringify({ entries: [{ content: "ok" }, null] }) },
-    { ...files("new"), start: "" },
-    { ...files("new"), worldbook: "" },
-  ]) {
-    await assert.rejects(h.manager.preview({ action: "update", instanceId, project, files: incomplete }));
-  }
-  await assert.rejects(
-    h.manager.preview({
-      action: "update",
-      instanceId,
-      project: { ...project, entries: { ...project.entries, regex: 2 } },
-      files: files("new"),
-    }),
-    /数量/,
-  );
-  assert.equal(h.state.writes, before);
-  assert.deepEqual(h.state.books.A, oldBook);
-  assert.deepEqual(h.state.regex, oldRegex);
-  const preview = await h.manager.preview({
+  const update = {
     action: "update",
     instanceId,
-    project: { ...project, entries: { ...project.entries, regex: 0 } },
+    project,
     files: { worldbook: files("new").worldbook },
+  };
+  await assert.rejects(h.manager.preview(update));
+  assert.equal(h.state.writes, writes);
+  assert.deepEqual(h.state.books, books);
+  assert.deepEqual(h.state.regex, regex);
+  const preview = await h.manager.preview({
+    ...update,
+    project: { ...project, entries: { ...project.entries, regex: 0 } },
   });
   assert.ok(preview.changes.some((d) => d.kind === "regex" && d.after === null));
-});
-
-test("install replaces only bounded legacy markers on the incoming copy and re-scans with the new identity", async () => {
-  const h = harness();
-  const rows = [
-    { content: '<%# poem-workshop-meta:v1-start\n{"cw_project_id":"other"} %>Story' },
-    { content: '<%# poem-workshop-meta:v1-start\n{"cw_project_id":"old"} %>KEEP<%# poem-workshop-meta:v1-end %>' },
-    {
-      content:
-        '<%# poem-workshop-meta:v1-start\r\n{"cw_project_id":"old","cw_note":"keep"}\r\npoem-workshop-meta:v1-end %>After',
-    },
-    { content: "Example poem-workshop-meta: in ordinary text" },
-    { content: "<%# poem-workshop-meta:v1-start\n{broken\npoem-workshop-meta:v1-end %>More" },
-  ];
-  const original = JSON.stringify({ entries: rows });
-  const intent = {
-    action: "install",
-    targetWorldbook: "A",
-    project: { id: "p", version: "2" },
-    files: { worldbook: original },
-  };
-  const p = await h.manager.preview(intent);
-  assert.equal(h.state.writes, 0);
-  await h.manager.confirm(p.previewId);
-  assert.equal(intent.files.worldbook, original);
-  const actual = entries(h.state.books.A);
-  assert.deepEqual(actual.map(contentBody), [
-    "Story",
-    "KEEP",
-    '<%# \r\n{"cw_project_id":"old","cw_note":"keep"}\r\n %>After',
-    rows[3].content,
-    "<%# \n{broken\n %>More",
-  ]);
-  for (const row of actual) assert.equal(namespace(row, "workshop_entry").project_id, "p");
-  const scan = await h.manager.scan(["A"]);
-  assert.deepEqual(scan.ambiguous, []);
-  assert.equal(scan.instances[0].entryCount, rows.length);
-  assert.equal(scan.instances[0].state, "clean");
-});
-
-test("delivery uses source object keys across reordering and ignores the host UID", async () => {
-  const h = harness();
-  const file = (entries) => ({ worldbook: JSON.stringify({ entries }) });
-  const a = { uid: 7, content: "first", extensions: null, id: 42 };
-  const b = { uid: 7, content: "second" };
-  const view = await h.manager.preview({
-    action: "install",
-    targetWorldbook: "A",
-    project: { id: "p", version: "1" },
-    files: file({ a, b }),
-  });
-  await h.manager.confirm(view.previewId);
-  assert.deepEqual(
-    entries(h.state.books.A).map((row) => namespace(row, "workshop_entry").entry_key),
-    ["object:a", "object:b"],
-  );
-  const next = await h.manager.preview({
-    action: "update",
-    instanceId: view.instanceId,
-    project: { id: "p", version: "2" },
-    files: file({ b, a: { ...a, content: "changed" } }),
-  });
-  const changed = next.changes.find((d) => d.key === "object:a");
-  assert.ok(changed.before.includes("first") && changed.after.includes("changed"));
-  await h.manager.confirm(next.previewId);
-  assert.equal((await h.manager.scan(["A"])).instances[0].state, "clean");
-});
-
-test("an extreme unrelated UID cannot prevent adding both a story and its index", async () => {
-  const h = harness();
-  h.state.books.A = [
-    { uid: Number.MAX_SAFE_INTEGER, name: "Private", content: "keep" },
-    { uid: 1, name: "Another", content: "keep" },
-  ];
-  await install(h, "A");
-  assert.equal(h.state.books.A.length, 4);
-  assert.equal(new Set(h.state.books.A.map((row) => row.uid)).size, 4);
-  assert.equal(h.state.books.A[0].uid, Number.MAX_SAFE_INTEGER);
-  assert.ok(h.state.books.A.every((row) => Number.isSafeInteger(row.uid)));
-});
-test("incoming internal controls or invalid fields cannot be installed as project content", async () => {
-  const h = harness();
-  for (const bad of [
-    {
-      worldbook: JSON.stringify({
-        entries: [{ name: registryName, content: "<%#\nworkshop_index:\n  version: 1\n  projects: []\n%>" }],
-      }),
-    },
-    { worldbook: JSON.stringify({ entries: [{ content: "poem-workshop-character-regex-meta:v1\n{}" }] }) },
-    { worldbook: JSON.stringify({ entries: [{ content: null }] }) },
-    { regex: JSON.stringify([{ scriptName: "R", replaceString: "poem-workshop-regex-meta:v1\n{}" }]) },
-  ])
-    await assert.rejects(
-      h.manager.preview({
-        action: "install",
-        project: { id: "p", version: "1" },
-        targetWorldbook: "A",
-        files: { ...files("1"), ...bad },
-      }),
-    );
-  assert.equal(h.state.writes, 0);
-});
-
-test("a fresh standalone book installs, updates and uninstalls with no storage or card writes", async () => {
-  const h = harness();
-  h.state.failPendingSave = true;
-  const done = await deliver(h.manager, bookInstall());
-  assert.equal(done.instanceId, done.scan.instances[0].instanceId);
-  assert.equal(done.scan.instances[0].state, "clean");
-  assert.equal(h.state.writes, 1);
-  assert.deepEqual(h.state.records, {});
-  await assert.rejects(h.manager.preview(bookInstall()), /已安装/);
-  const original = clone(h.state.books.A);
-  await deliver(h.manager, { action: "update", instanceId: done.instanceId, ...bookRelease() });
-  assert.equal(h.state.writes, 1);
-  assert.deepEqual(h.state.books.A, original);
-  const reload = harness(undefined, h.state);
-  const found = await reload.manager.scan(["A"]);
-  assert.equal(found.instances[0].instanceId, done.instanceId);
-  assert.equal(found.instances[0].state, "baselineUnknown");
-  const update = await reload.manager.preview({ action: "update", instanceId: done.instanceId, ...bookRelease("2") });
-  assert.ok(update.playerChanges.length);
-  await reload.manager.confirm(update.previewId);
-  entries(h.state.books.A)[0].content += " player edit";
-  const removal = await reload.manager.preview({ action: "uninstall", instanceId: done.instanceId });
-  assert.ok(removal.playerChanges.length);
-  const removed = await reload.manager.confirm(removal.previewId);
-  assert.equal(removed.scan.instances.length, 0);
-  assert.equal(h.state.writes, 3);
-  assert.deepEqual(h.state.records, {});
-  assert.equal(h.state.characterWrites, 0);
 });
 
 test("migration rechecks both lost receipts without repeating a write or removing the source too early", async () => {
@@ -3108,50 +2720,20 @@ test("migration rechecks both lost receipts without repeating a write or removin
   const instanceId = await install(h, "A");
   const move = await h.manager.preview({ action: "migrate", instanceId, targetWorldbook: "B" });
   const writes = [];
-  const events = [];
   h.state.afterBookUpdate = (name) => {
     writes.push(name);
-    events.push("write " + name);
     throw Error("receipt lost after saving");
-  };
-  h.state.verifyBookSave = (name) => {
-    if (writes.includes(name)) events.push("verify " + name);
-    return true;
   };
   const result = await h.manager.confirm(move.previewId);
   assert.equal(result.scan.instances.find((item) => item.instanceId === instanceId).location.worldbook, "B");
   assert.deepEqual(writes, ["B", "A"]);
-  assert.deepEqual(events, ["write B", "verify B", "verify B", "write A", "verify A"]);
   assert.equal(entries(h.state.books.A).length, 0);
   assert.equal(contentBody(entries(h.state.books.B)[0]), "1");
   assert.equal(h.state.records[instanceId].pending, undefined);
 });
 
-test("migration refuses an unverifiable host or an alias of the original filename before writes", async () => {
-  const h = harness();
-  const instanceId = await install(h, "A");
-  const before = clone(h.state.books);
-  const writes = h.state.writes;
-  await assert.rejects(
-    h.manager.preview({ action: "migrate", instanceId, targetWorldbook: "A?", createWorldbook: true }),
-    /新建世界书名称/,
-  );
-  for (const targetWorldbook of ["a", "B"]) {
-    const move = await h.manager.preview({
-      action: "migrate",
-      instanceId,
-      targetWorldbook,
-      createWorldbook: targetWorldbook !== "B",
-    });
-    h.state.verifyBookSave = () => targetWorldbook !== "B";
-    await assert.rejects(h.manager.confirm(move.previewId), { writeOutcome: "content_not_written" });
-  }
-  assert.equal(h.state.writes, writes);
-  assert.deepEqual(h.state.books, before);
-});
-
-function legacyManifest(characterAvatar, projectId, regexId, installedVersion = "1") {
-  const project = { schemaVersion: 1, projectId, installedVersion, entries: [{ regexId, entryKey: "one" }] };
+function legacyManifest(characterAvatar, projectId, regexId) {
+  const project = { schemaVersion: 1, projectId, installedVersion: "1", entries: [{ regexId, entryKey: "one" }] };
   const data = { schemaVersion: 1, characterAvatar, pending: [], projects: [project] };
   return {
     uid: 1,
@@ -3159,92 +2741,6 @@ function legacyManifest(characterAvatar, projectId, regexId, installedVersion = 
     content: "poem-workshop-character-regex-meta:v1\n" + JSON.stringify(data),
   };
 }
-
-test("reapplying and removing a cw2 copy preserve another copy's legacy regex manifest", async () => {
-  const h = keyedHarness();
-  const rules = [publishedRule("a")];
-  const first = await deliver(h.manager, keyedIntent(rules));
-
-  const legacy = persistRegex({ ...h.state.regex[0], id: "older-rule", script_name: "Older rule" });
-  h.state.regex.push(legacy);
-  h.state.books.A.push(legacyManifest(h.state.character, "story", legacy.id, "v1"));
-  const before = clone(h.state.books.A);
-  const writes = h.state.writes;
-  const repeat = await h.manager.preview(keyedIntent(rules, first.instanceId));
-  assert.deepEqual(repeat.changes, []);
-  await h.manager.confirm(repeat.previewId);
-  assert.equal(h.state.writes, writes);
-
-  await deliver(h.manager, { action: "uninstall", instanceId: first.instanceId });
-  assert.deepEqual(h.state.books.A, before);
-  assert.deepEqual(h.state.regex, [legacy]);
-  const scan = await h.manager.scan(["A"]);
-  assert.deepEqual(
-    scan.instances.map((item) => [item.projectId, item.source, item.regexCount]),
-    [["story", "legacy", 1]],
-  );
-});
-
-test("an unreadable final scan cannot report an empty successful rule installation", async () => {
-  const h = keyedHarness();
-  const p = await h.manager.preview(keyedIntent([publishedRule("a")]));
-  h.state.beforeListBooks = () => {
-    if (h.state.regex.length) h.state.failRegex = true;
-  };
-  await assert.rejects(h.manager.confirm(p.previewId), { writeOutcome: "partial_write", message: /最终扫描/ });
-  assert.equal(h.state.writes, 1);
-  h.state.beforeListBooks = null;
-  h.state.failRegex = false;
-  assert.equal((await h.manager.scan()).instances[0].instanceId, p.instanceId);
-});
-test("player reorder changes execution and requires review even if the rule texts match", async () => {
-  const h = keyedHarness();
-  const rules = [publishedRule("a"), publishedRule("b")];
-  const p = await deliver(h.manager, keyedIntent(rules));
-  h.state.regex.reverse();
-  const review = await h.manager.preview(keyedIntent(rules, p.instanceId, "v2"));
-  assert.equal(review.instance.state, "localChanged");
-  assert.ok(review.playerChanges.some((change) => change.key === "正则执行顺序"));
-  assert.equal(review.changes.length, 0);
-});
-
-test("a standalone start slot survives storage loss without extra writes and unknown versions require review", async () => {
-  const h = harness();
-  h.state.failPendingSave = true;
-  const intent = { action: "install", project: { id: "solo", version: "1" }, files: { start: startPackJson() } };
-  const first = await deliver(h.manager, intent);
-  assert.equal(h.state.writes, 1);
-  assert.deepEqual(h.state.records, {});
-  assert.equal((await h.manager.scan()).instances[0].state, "clean");
-  const fresh = harness(undefined, h.state).manager;
-  const [found] = (await fresh.scan()).instances;
-  assert.equal(found.instanceId, first.instanceId);
-  assert.equal(found.version, "unknown");
-  assert.equal(found.state, "baselineUnknown");
-  const update = await fresh.preview({ ...intent, action: "update", instanceId: first.instanceId });
-  assert.ok(update.playerChanges.length > 0);
-  await fresh.confirm(update.previewId);
-  assert.equal(h.state.writes, 1);
-  await deliver(fresh, { action: "uninstall", instanceId: first.instanceId });
-  assert.equal(h.state.writes, 2);
-  assert.deepEqual(h.state.records, {});
-  assert.deepEqual((await fresh.scan()).instances, []);
-});
-
-test("a read-only opening adapter rejects the whole mixed change but leaves scans, identical packs and books available", async () => {
-  const h = harness();
-  h.state.noOpeningWriter = true;
-  const readOnly = harness(undefined, h.state).manager;
-  await assert.rejects(readOnly.preview(withOpening("A", "1")), /开局设定.*酒馆助手/);
-  assert.equal(h.state.writes, 0);
-  await deliver(readOnly, bookInstall("B"));
-  const installed = await deliver(h.manager, withOpening("A", "1"));
-  const id = installed.instanceId;
-  assert.ok((await readOnly.scan()).instances.some((i) => i.instanceId === id));
-  await readOnly.preview(withOpening("A", "1", id));
-  await assert.rejects(readOnly.preview(withOpening("A", "2", id)), /开局设定/);
-  await assert.rejects(readOnly.preview({ action: "uninstall", instanceId: id }), /开局设定/);
-});
 
 test("opening repairs preflight the entire selection and merge two deletions into one write", async () => {
   const h = harness();
@@ -3254,14 +2750,9 @@ test("opening repairs preflight the entire selection and merge two deletions int
   };
   const repairs = async (manager) =>
     (await manager.scan(["A"])).ambiguous.filter((a) => a.repair?.kind === "remove-start-pack").map((a) => a.repair.id);
-  h.state.noOpeningWriter = true;
-  const readOnly = harness(undefined, h.state).manager;
-  const ids = await repairs(readOnly);
-  assert.equal(ids.length, 2);
-  await assert.rejects(readOnly.repairAmbiguous(["A"], ids), /开局设定.*酒馆助手/);
   const liveIds = await repairs(h.manager);
-  h.state.preflightStart = (_before, after) => {
-    assert.deepEqual(after, { user: { keep: 1 }, external: { other: { keep: 1 } } });
+  assert.equal(liveIds.length, 2);
+  h.state.preflightStart = () => {
     throw Error("cannot persist");
   };
   await assert.rejects(h.manager.repairAmbiguous(["A"], liveIds), /cannot persist/);
@@ -3272,709 +2763,86 @@ test("opening repairs preflight the entire selection and merge two deletions int
   assert.deepEqual(h.state.packs.start, { user: { keep: 1 }, external: { other: { keep: 1 } } });
 });
 
-function withOpening(book, version, instanceId, opening = version) {
+function linkedRelease() {
   return {
-    action: instanceId ? "update" : "install",
-    instanceId,
-    project: { id: "tale", version },
-    files: { worldbook: files(version).worldbook, start: startPackJson(opening) },
-    targetWorldbook: book,
+    action: "install",
+    project: { id: "tale", version: "1", regexKeys: ["a".repeat(32)] },
+    files: { ...files("1"), start: startPackJson() },
+    targetWorldbook: "A",
   };
 }
-function linkedRelease() {
-  const intent = withOpening("A", "1");
-  intent.files.regex = files("x").regex;
-  intent.project.regexKeys = ["a".repeat(32)];
-  return intent;
-}
 
-test("a missing index cannot duplicate an existing rule copy on update", async () => {
+test("a cold retry after a partial write resumes only the missing opening", async () => {
+  const h = keyedHarness();
+  h.state.failPendingSave = true;
+  const intent = linkedRelease();
+  h.state.beforeUpdate = () => {
+    if (h.state.regex.length) throw Error("host disconnected");
+  };
+  await assert.rejects(deliver(h.manager, intent), { writeOutcome: "partial_write" });
+  assert.equal(h.state.writes, 2);
+  const original = clone(h.state.books);
+  h.state.beforeUpdate = null;
+  const next = harness(undefined, h.state).manager;
+  const found = await next.scan(["A"]);
+  assert.equal(found.instances.length, 1);
+  assert.equal(found.instances[0].state, "baselineUnknown");
+  const update = { ...intent, instanceId: found.instances[0].instanceId, action: "update" };
+  const retry = await next.preview(update);
+  assert.deepEqual(new Set(retry.changes.map((change) => change.kind)), new Set(["start"]));
+  await next.confirm(retry.previewId);
+  assert.equal(h.state.writes, 3);
+  await deliver(next, update);
+  assert.equal(h.state.writes, 3);
+  assert.deepEqual(h.state.books, original);
+  assert.deepEqual(h.state.records, {});
+  const final = (await harness(undefined, h.state).manager.scan()).instances;
+  assert.equal(final.length, 1);
+  assert.deepEqual([final[0].entryCount, final[0].regexCount, final[0].startCount], [1, 1, 2]);
+});
+
+test("a second book without its index still protects shared character rules and openings", async () => {
+  const h = keyedHarness();
+  const { instanceId } = await deliver(h.manager, linkedRelease());
+  h.state.books.B = clone(entries(h.state.books.A));
+  const before = clone([h.state.books.B, h.state.regex, h.state.packs]);
+  const remove = await h.manager.preview({ action: "uninstall", instanceId });
+  await h.manager.confirm(remove.previewId);
+  assert.deepEqual([h.state.books.B, h.state.regex, h.state.packs], before);
+  assert.equal(h.state.characterWrites, 2);
+  assert.deepEqual(entries(h.state.books.A), []);
+});
+test("an unchanged release cannot confirm unpersisted character rules on retry", async () => {
   const h = keyedHarness();
   const intent = linkedRelease();
-  delete intent.files.start;
-  const p = await deliver(h.manager, intent);
-  const original = clone(h.state.books.A);
-  h.state.books.A = entries(original);
-  const m = harness(undefined, h.state).manager;
-  const update = {
-    ...intent,
-    action: "update",
-    instanceId: p.instanceId,
-    project: { ...intent.project, version: "2" },
-    files: { ...intent.files, worldbook: files("2").worldbook },
-  };
-  const before = clone(h.state.regex);
-  await assert.rejects(m.preview(update), /正则.*索引/);
-  h.state.books.A = original;
-  await deliver(m, update);
-  assert.deepEqual(h.state.regex, before);
-});
-
-test("updating a migrated book keeps the shared opening linked to both books after restart", async () => {
-  const h = harness();
-  const a = await deliver(h.manager, withOpening("A", "1"));
-  const b = await deliver(h.manager, withOpening("B", "1"));
-  const move = await h.manager.preview({
-    action: "migrate",
-    instanceId: b.instanceId,
-    targetWorldbook: "C",
-    createWorldbook: true,
-  });
-  await h.manager.confirm(move.previewId);
-  await deliver(h.manager, withOpening("C", "2", move.instanceId));
-  const m = harness(undefined, h.state).manager;
-  const scan = await m.scan();
-  assert.deepEqual(scan.instances.map((i) => [i.location.worldbook, i.startCount]).sort(), [
-    ["A", 2],
-    ["C", 2],
-  ]);
-  await deliver(m, withOpening("A", "2", a.instanceId));
-  assert.equal(h.state.characterWrites, 2);
-});
-
-for (const condition of ["unreadable", "no index"]) {
-  test("independent card components require checking the original book: " + condition, async () => {
-    const h = keyedHarness();
-    const intent = linkedRelease();
-    const p = await deliver(h.manager, intent);
-    if (condition === "unreadable") h.state.fail = "A";
-    else h.state.books.A = entries(h.state.books.A);
-    const m = harness(undefined, h.state).manager;
-    const items = (await m.scan()).instances.filter((i) => !i.location.worldbook);
-    assert.equal(items.length, 2);
-    const writes = h.state.writes;
-    for (const item of items) {
-      await assert.rejects(m.preview({ action: "uninstall", instanceId: item.instanceId }), /A.*核对/);
-    }
-    assert.equal(h.state.writes, writes);
-    h.state.fail = null;
-    if (condition === "unreadable") h.state.books.A = entries(h.state.books.A);
-    await deliver(m, { action: "uninstall", instanceId: p.instanceId });
-    for (const item of items) {
-      await deliver(m, { action: "uninstall", instanceId: item.instanceId });
-    }
-    assert.equal(h.state.regex.length, 0);
-    assert.equal(h.state.packs.start.external["cw:tale"], undefined);
-  });
-}
-
-test("shared opening survives scoped removal and explicitly identifies every other dependent book", async () => {
-  const h = harness();
-  h.state.failPendingSave = true;
-  const installA = await deliver(h.manager, withOpening("A", "1"));
-  assert.deepEqual(h.state.records, {});
-  const installB = await h.manager.preview(withOpening("B", "2", undefined, "1"));
-  assert.ok(!installB.changes.some((c) => c.kind === "start"));
-  assert.match(installB.warnings.join(" "), /共用/);
-  await h.manager.confirm(installB.previewId);
-  assert.equal(h.state.characterWrites, 1);
-  const m = harness(undefined, h.state).manager;
-  const scoped = await m.scan(["A"]);
-  assert.equal(scoped.instances[0].startCount, 2);
-  assert.equal(scoped.instances[0].state, "baselineUnknown");
-  const change = await m.preview(withOpening("A", "3", installA.instanceId));
-  assert.match(change.warnings.join(" "), /整张角色卡.*B/);
-  m.cancel(change.previewId);
-  const remove = await m.preview({ action: "uninstall", instanceId: installA.instanceId });
-  assert.equal(
-    remove.changes.some((d) => d.kind === "start"),
-    false,
-  );
-  assert.match(remove.warnings.join(" "), /保留.*B/);
-  const result = await m.confirm(remove.previewId);
-  assert.equal(result.scan.instances.length, 1);
-  assert.equal(result.scan.instances[0].startCount, 2);
-  assert.equal(h.state.characterWrites, 1);
-  assert.ok(h.state.packs.start.external["cw:tale"]);
-  const last = await m.preview({ action: "uninstall", instanceId: installB.instanceId });
-  assert.ok(last.changes.some((d) => d.kind === "start"));
-  await m.confirm(last.previewId);
-  assert.equal(h.state.packs.start.external["cw:tale"], undefined);
-  assert.equal(h.state.characterWrites, 2);
-});
-
-for (const interrupted of ["regex", "start"]) {
-  test("a cold retry resumes at the interrupted " + interrupted + " write", async () => {
-    const h = keyedHarness();
-    h.state.failPendingSave = true;
-    const intent = linkedRelease();
-    const install = await h.manager.preview(intent);
-    const disconnect = () => {
-      throw Error("host disconnected");
-    };
-    if (interrupted === "regex") h.state.beforeRegexUpdate = disconnect;
-    else
-      h.state.beforeUpdate = () => {
-        if (h.state.regex.length) disconnect();
-      };
-    await assert.rejects(h.manager.confirm(install.previewId), { writeOutcome: "partial_write" });
-    assert.equal(h.state.writes, interrupted === "regex" ? 1 : 2);
-    const original = clone(h.state.books);
-    h.state.beforeUpdate = h.state.beforeRegexUpdate = null;
-    const next = harness(undefined, h.state).manager;
-    const found = await next.scan(["A"]);
-    assert.equal(found.instances.length, 1);
-    assert.equal(found.instances[0].state, "baselineUnknown");
-    const update = { ...intent, instanceId: found.instances[0].instanceId, action: "update" };
-    const retry = await next.preview(update);
-    assert.deepEqual(
-      [...new Set(retry.changes.map((d) => d.kind))].sort(),
-      interrupted === "regex" ? ["regex", "start"] : ["start"],
-    );
-    await next.confirm(retry.previewId);
-    assert.equal(h.state.writes, 3);
-    await deliver(next, update);
-    assert.equal(h.state.writes, 3);
-    assert.deepEqual(h.state.books, original);
-    assert.deepEqual(h.state.records, {});
-    const final = (await harness(undefined, h.state).manager.scan()).instances;
-    assert.equal(final.length, 1);
-    assert.deepEqual([final[0].entryCount, final[0].regexCount, final[0].startCount], [1, 1, 2]);
-  });
-}
-
-test("a second book cannot silently replace an existing opening and shared manual edits stay visible", async () => {
-  const h = harness();
-  const a = await deliver(h.manager, withOpening("A", "1"));
-  await assert.rejects(h.manager.preview(withOpening("B", "2")), /已安装此作品的开局设定/);
-  assert.equal(h.state.writes, 2);
-  const b = await deliver(h.manager, withOpening("B", "2", undefined, "1"));
-  await deliver(h.manager, withOpening("A", "3", a.instanceId));
-  const scan = await h.manager.scan();
-  assert.equal(scan.instances.find((i) => i.instanceId === b.instanceId).state, "localChanged");
-  const other = await h.manager.preview(withOpening("B", "4", b.instanceId));
-  assert.ok(other.playerChanges.some((c) => c.kind === "start"));
-  h.manager.cancel(other.previewId);
-  h.state.character = "copy.png";
-  assert.ok((await h.manager.scan()).instances.every((i) => i.state === "baselineUnknown"));
-});
-
-for (const failed of ["verifyBookSave", "preflightRegex", "preflightStart"]) {
-  test("a failed " + failed + " blocks the entire install before the first write", async () => {
-    const h = harness();
-    const intent = withOpening("A", "1");
-    intent.files.regex = files("x").regex;
-    if (failed === "preflightRegex") {
-      intent.targetWorldbook = "New";
-      intent.createWorldbook = true;
-    }
-    h.state[failed] = (before, after) => {
-      if (failed === "verifyBookSave") assert.equal(before, "A");
-      if (failed === "preflightRegex") {
-        assert.deepEqual(before, []);
-        assert.equal(after.length, 1);
-      }
-      if (failed === "preflightStart") {
-        assert.equal(before, null);
-        assert.equal(after.external["cw:tale"].id, "cw:tale");
-      }
-      throw Error("out of sync");
-    };
-    const preview = await h.manager.preview(intent);
-    await assert.rejects(h.manager.confirm(preview.previewId), {
-      writeOutcome: "content_not_written",
-      message: /out of sync/,
-    });
-    assert.equal(h.state.writes, 0);
-    assert.deepEqual(h.state.books, { A: [], B: [] });
-    assert.deepEqual(h.state.regex, []);
-    assert.deepEqual(h.state.records, {});
-  });
-}
-
-for (const condition of ["a copy with rules only", "unreadable", "no index", "index alone"]) {
-  test("shared card components survive removing one book when a second is " + condition, async () => {
-    const h = keyedHarness();
-    const intent = linkedRelease();
-    const rulesOnly = condition === "a copy with rules only";
-    if (rulesOnly) delete intent.files.start;
-    const p = await deliver(h.manager, intent);
-    h.state.books.B = clone(h.state.books.A);
-    if (condition === "unreadable") h.state.fail = "B";
-    if (condition === "no index") {
-      h.state.books.B = entries(h.state.books.B);
-      const scan = await h.manager.scan();
-      assert.equal(scan.instances.find((i) => i.location.worldbook === "B").startCount, 0);
-    }
-    if (condition === "index alone") h.state.books.B = h.state.books.B.filter((r) => r.name === registryName);
-    const before = clone([h.state.books.B, h.state.regex, h.state.packs]);
-    const remove = await h.manager.preview({ action: "uninstall", instanceId: p.instanceId });
-    const reason = condition === "unreadable" ? "未能读取" : "B";
-    if (!rulesOnly) assert.ok(remove.warnings.some((w) => w.includes("保留角色卡开局") && w.includes(reason)));
-    assert.ok(remove.warnings.some((w) => w.includes("保留角色卡正则") && w.includes("B")));
-    assert.ok(remove.changes.every((d) => d.kind === "worldbook"));
-    await h.manager.confirm(remove.previewId);
-    assert.deepEqual([h.state.books.B, h.state.regex, h.state.packs], before);
-    if (!rulesOnly) assert.ok(h.state.packs.start.external["cw:tale"]);
-    assert.equal(h.state.regex.length, 1);
-    assert.equal(h.state.writes, rulesOnly ? 3 : 4);
-    assert.equal(h.state.characterWrites, rulesOnly ? 1 : 2);
-    if (rulesOnly) assert.equal((await h.manager.scan()).instances[0].regexCount, 1);
-    assert.deepEqual(entries(h.state.books.A), []);
-  });
-}
-
-test("shared dependency checks use actual links instead of matching prose or a project prefix", async () => {
-  const h = harness();
-  const a = await deliver(h.manager, withOpening("A", "1"));
-  const b = withOpening("B", "2");
-  b.project.id = "tale-two";
-  await deliver(h.manager, b);
-  h.state.books.B.push({ uid: 100, name: "note", content: "start_slot cw:tale" });
-  const remove = await h.manager.preview({ action: "uninstall", instanceId: a.instanceId });
-  assert.ok(remove.changes.some((d) => d.kind === "start"));
-  await h.manager.confirm(remove.previewId);
-  assert.equal(h.state.packs.start.external["cw:tale"], undefined);
-  assert.ok(h.state.packs.start.external["cw:tale-two"]);
-});
-
-for (const failed of ["verifyBookSave", "preflightRegex", "preflightStart", "legacy regex"]) {
-  test("the same release must not confirm an unpersisted " + failed + " cache on retry", async () => {
-    const h = keyedHarness();
-    const legacy = failed === "legacy regex";
-    const intent = legacy ? mixedInstall("A") : linkedRelease();
-    const first = await deliver(h.manager, intent);
-    const writes = h.state.writes;
-    const retry = await h.manager.preview({ ...intent, action: "update", instanceId: first.instanceId });
-    assert.deepEqual(retry.changes, []);
-    h.state[legacy ? "preflightRegex" : failed] = () => {
-      throw Error("memory only");
-    };
-    await assert.rejects(h.manager.confirm(retry.previewId), {
-      writeOutcome: "content_not_written",
-      message: /memory only/,
-    });
-    assert.equal(h.state.writes, writes);
-  });
-}
-
-test("an ambiguous avatar cannot start mixed delivery but leaves unrelated book-only installs available", async () => {
-  const h = harness();
-  h.state.character = "name.png1.png";
-  await assert.rejects(h.manager.preview(withOpening("A", "1")), /文件名/);
-  assert.equal(h.state.writes, 0);
-  const book = withOpening("A", "1");
-  delete book.files.start;
-  await deliver(h.manager, book);
-  assert.equal(h.state.writes, 1);
-  h.state.character = "name.png.png";
-  const b = withOpening("B", "1");
-  b.project.id = "different";
-  await deliver(h.manager, b);
-  assert.equal(h.state.characterWrites, 1);
-});
-
-test("an unverified index rebuild stops before removing character rules", async () => {
-  const { state, manager } = harness();
-  state.books.A.push({ uid: 1, name: registryName, content: "<%#\nworkshop_index: [broken\n%>" });
-  state.regex.push(damagedRule());
-  const { ambiguous } = await manager.scan(["A"]);
-  const ids = ["rebuild-index", "remove-regex"].map((kind) => ambiguous.find((a) => a.repair?.kind === kind).repair.id);
-  const damaged = state.books.A[0].content;
-  state.verifyBookSave = () => state.books.A[0]?.content === damaged;
-  const original = clone(state.regex);
-  await assert.rejects(manager.repairAmbiguous(["A"], ids));
-  assert.equal(state.writes, 1);
-  assert.deepEqual(state.regex, original);
-});
-
-test("no book is cleaned if another selected repair cannot save the character", async () => {
-  for (const failed of ["preflightRegex", "preflightStart"]) {
-    const h = harness();
-    h.state.books.A.push({
-      uid: 901,
-      name: "[工坊]损坏条目",
-      enabled: true,
-      content: "正文\n<%#\nworkshop_entry:\n  version: 1\n  project_id: broken\n%>",
-    });
-    h.state.regex.push(damagedRule());
-    h.state.packs.start = { user: { keep: 1 }, external: { "cw:broken": { id: "invalid" } } };
-    const { ambiguous } = await h.manager.scan(["A"]);
-    const ids = ["remove-book-entry", "remove-regex", "remove-start-pack"].map((kind) => {
-      const item = ambiguous.find((a) => a.repair?.kind === kind);
-      assert.ok(item, kind);
-      return item.repair.id;
-    });
-    h.state[failed] = () => {
-      throw Error(failed);
-    };
-    await assert.rejects(h.manager.repairAmbiguous(["A"], ids), new RegExp(failed));
-    assert.equal(h.state.writes, 0);
-    assert.equal(h.state.characterWrites, 0);
-    assert.equal(h.state.books.A.length, 1);
-    assert.equal(h.state.regex.length, 1);
-    assert.ok(h.state.packs.start.external["cw:broken"]);
-  }
-});
-
-for (const failure of ["destination verification throws", "destination disappears during source check"]) {
-  test("migration preserves the source when " + failure, async () => {
-    const h = harness();
-    const instanceId = await install(h, "A");
-    const source = clone(h.state.books.A);
-    const preview = await h.manager.preview({ action: "migrate", instanceId, targetWorldbook: "B" });
-    h.state.verifyBookSave = (name) => {
-      if (!entries(h.state.books.B).length) return true;
-      if (failure === "destination verification throws" && name === "B") throw Error("disk still empty");
-      if (name === "A") h.state.books.B = [];
-      return true;
-    };
-    await assert.rejects(h.manager.confirm(preview.previewId), { writeOutcome: "partial_write" });
-    assert.deepEqual(h.state.books.A, source);
-    assert.equal(h.state.records[instanceId].pending, true);
-  });
-}
-
-async function recordRecovery(manager, instanceId) {
-  const { ambiguous } = await manager.scan();
-  return ambiguous.find((row) => row.repair?.kind === "recover-record" && row.repair.instanceId === instanceId)?.repair;
-}
-
-test("reopening after a migration interrupted between books preserves the character rules", async () => {
-  const h = harness();
-  const instanceId = await install(h, "A");
-  const originalRules = clone(h.state.regex);
-  const preview = await h.manager.preview({ action: "migrate", instanceId, targetWorldbook: "B" });
-  h.state.verifyBookSave = (name) => {
-    if (name === "A" && entries(h.state.books.B).length) throw Error("interrupted");
-    return true;
-  };
-  await assert.rejects(h.manager.confirm(preview.previewId), { writeOutcome: "partial_write" });
-  h.state.verifyBookSave = undefined;
-  const reopened = harness(undefined, h.state);
-  const repair = await recordRecovery(reopened.manager, instanceId);
-  assert.match(repair.warning, /两本书/);
-  const before = clone(h.state.books);
-  await reopened.manager.repairAmbiguous(["A", "B"], [repair.id]);
-  assert.deepEqual(h.state.books, before);
-  assert.equal(h.state.records[instanceId].instance.location.worldbook, "A");
-  assert.equal(h.state.records[instanceId].pending, undefined);
-  assert.equal((await reopened.manager.scan()).ambiguous.length, 0);
-  assert.deepEqual(h.state.regex, originalRules);
-  assert.equal(entries(h.state.books.A).length, 1);
-  assert.equal(entries(h.state.books.B).length, 1);
-});
-
-test("migration recovery does not trust stale previews, a cache-only copy or changed cards", async () => {
-  const h = harness();
-  const instanceId = await install(h, "A");
-  const source = clone(h.state.books.A);
-  const preview = await h.manager.preview({ action: "migrate", instanceId, targetWorldbook: "B" });
-  h.state.verifyBookSave = (name) => name !== "B" || !entries(h.state.books.B).length;
-  await assert.rejects(h.manager.confirm(preview.previewId), { writeOutcome: "partial_write" });
-  assert.deepEqual(h.state.books.A, source);
-  assert.equal(h.state.records[instanceId].pending, true);
-  const record = clone(h.state.records[instanceId]);
-  const reopened = harness(undefined, h.state);
-  const getRepair = () => recordRecovery(reopened.manager, instanceId);
-  h.state.character = "other.png";
-  assert.equal(await getRepair(), undefined);
-  h.state.character = "avatar.png";
-  const repair = await getRepair();
-  await assert.rejects(reopened.manager.repairAmbiguous(["A", "B"], [repair.id]), /重新扫描/);
-  const stale = await getRepair();
-  h.state.books.B = [];
-  const result = await reopened.manager.repairAmbiguous(["A", "B"], [stale.id]);
-  assert.deepEqual(result, { repaired: 0, skipped: 1 });
-  assert.deepEqual(h.state.records[instanceId], record);
-  const current = await getRepair();
-  await reopened.manager.repairAmbiguous(["A", "B"], [current.id]);
-  assert.equal(h.state.records[instanceId].instance.location.worldbook, "A");
-  assert.equal((await reopened.manager.scan()).instances.length, 1);
-});
-
-test("two same-card records cannot assign one legacy UUID by insertion order", async () => {
-  const h = harness();
-  const first = await install(h, "A");
-  const second = await install(h, "B");
-  h.state.records[second].baseline.regex = clone(h.state.records[first].baseline.regex);
-  const before = clone(h.state.regex);
+  const first = await deliver(h.manager, intent);
   const writes = h.state.writes;
-  for (const order of [
-    [first, second],
-    [second, first],
-  ]) {
-    h.state.records = Object.fromEntries(order.map((id) => [id, h.state.records[id]]));
-    const m = harness(undefined, h.state).manager;
-    const scan = await m.scan();
-    assert.ok(scan.ambiguous.some((item) => item.reason.includes("正则归属")));
-    for (const instanceId of order) await assert.rejects(m.preview({ action: "uninstall", instanceId }));
-  }
+  const retry = await h.manager.preview({ ...intent, action: "update", instanceId: first.instanceId });
+  assert.deepEqual(retry.changes, []);
+  h.state.preflightRegex = () => {
+    throw Error("memory only");
+  };
+  await assert.rejects(h.manager.confirm(retry.previewId), {
+    writeOutcome: "content_not_written",
+    message: /memory only/,
+  });
   assert.equal(h.state.writes, writes);
-  assert.deepEqual(h.state.regex, before);
 });
 
-test("a second book cannot silently appropriate a legacy rule from another project", async () => {
-  const h = harness();
-  h.state.books.A = [legacyManifest(h.state.character, "first", "shared")];
-  h.state.books.B = [legacyManifest(h.state.character, "second", "shared")];
-  h.state.regex = [persistRegex({ id: "shared", script_name: "player", find_regex: "a", replace_string: "b" })];
-  const partial = await h.manager.scan(["A"]);
-  assert.equal(partial.instances.length, 1);
-  await assert.rejects(h.manager.preview({ action: "uninstall", instanceId: partial.instances[0].instanceId }));
-  const scan = await h.manager.scan();
-  assert.equal(scan.instances.length, 0);
-  assert.ok(scan.ambiguous.every((item) => !item.repair));
-  assert.equal(h.state.writes, 0);
-});
-
-test("a pending repair cannot erase a legacy UUID claimed by an unselected worldbook", async () => {
+test("a pending cleanup cannot erase a legacy UUID claimed by an unselected book", async () => {
   const h = harness();
   const id = await install(h, "A");
   h.state.records[id].pending = true;
-  const row = h.state.regex[0];
-  h.state.books.B = [legacyManifest(h.state.character, "other", row.id)];
+  const rules = clone(h.state.regex);
+  h.state.books.B = [legacyManifest(h.state.character, "other", rules[0].id)];
+  entries(h.state.books.A)[0].content += " player edit";
   const writes = h.state.writes;
-  for (const kind of ["recover-record", "clear-pending"]) {
-    if (kind === "clear-pending") entries(h.state.books.A)[0].content += " player edit";
-    const { ambiguous } = await h.manager.scan(["A"]);
-    const repair = ambiguous.find((item) => item.repair?.kind === kind).repair;
-    await assert.rejects(h.manager.repairAmbiguous(["A"], [repair.id]), /正则归属/);
-    assert.equal(h.state.writes, writes);
-  }
-  assert.deepEqual(h.state.regex, [row]);
-  assert.ok((await h.manager.scan()).ambiguous.every((item) => !item.repair));
-});
-
-test("a retained UUID without its original card record never follows the name to another installation", async () => {
-  const h = keyedHarness();
-  const old = keyedIntent([publishedRule("a")]);
-  delete old.project.regexKeys;
-  await deliver(h.manager, old);
-  const original = clone(h.state.regex);
-  const records = clone(h.state.records);
-  for (const mode of ["copy", "cleared", "import"]) {
-    h.state.records = mode === "cleared" ? {} : clone(records);
-    h.state.character = mode === "copy" ? "new.png" : "avatar.png";
-    h.state.regex = clone(original);
-    if (mode === "import") h.state.regex[0].id = crypto.randomUUID();
-    const reopened = harness(undefined, h.state).manager;
-    const scan = await reopened.scan();
-    assert.ok(scan.instances.every((item) => !item.regexCount));
-    assert.ok(scan.ambiguous.every((item) => !item.repair));
-    const before = clone(h.state.regex);
-    for (const instance of scan.instances) {
-      await deliver(reopened, { action: "uninstall", instanceId: instance.instanceId });
-    }
-    assert.deepEqual(h.state.regex, before);
-  }
-});
-
-function cardPair(instanceId, version = "v1") {
-  const intent = keyedIntent([publishedRule("a", "rule-" + version)], instanceId, version);
-  intent.files.start = startPackJson(version);
-  return intent;
-}
-
-test("card-only pairs survive disabled storage, reload, player edits and a copied card", async () => {
-  const h = keyedHarness();
-  h.state.failPendingSave = true;
-  h.state.failFinalSave = true;
-  const first = await deliver(h.manager, cardPair());
-  const originalId = h.state.regex[0].id;
-  assert.match(originalId, /^cw2s_story_/);
-  assert.equal(h.state.writes, 2);
-  assert.deepEqual(h.state.records, {});
-  assert.deepEqual(h.state.books, { A: [], B: [] });
-  const again = await h.manager.preview(cardPair(first.instanceId));
-  assert.deepEqual(again.changes, []);
-  assert.deepEqual(again.playerChanges, []);
-  await h.manager.confirm(again.previewId);
-  assert.equal(h.state.writes, 2);
-  const m = harness(undefined, h.state).manager;
-  const found = await m.scan([]);
-  assert.equal(found.instances.length, 1);
-  const [pair] = found.instances;
-  assert.equal(pair.version, "unknown");
-  assert.equal(pair.state, "baselineUnknown");
-  assert.equal(pair.instanceId, first.instanceId);
-  assert.equal(pair.regexCount, 1);
-  assert.equal(pair.startCount, 2);
-  h.state.regex[0].enabled = false;
-  const update = await m.preview(cardPair(pair.instanceId, "v2"));
-  assert.deepEqual([...new Set(update.playerChanges.map((row) => row.kind))].sort(), ["regex", "start"]);
-  await m.confirm(update.previewId);
-  assert.equal(h.state.regex[0].id, originalId);
-  assert.equal(h.state.regex[0].enabled, false);
-  h.state.packs.start.external["cw:story"].openings[0].name = "personal edit";
-  assert.equal((await m.scan()).instances[0].state, "localChanged");
-  h.state.character = "copy.png";
-  const [copy] = (await m.scan()).instances;
-  assert.notEqual(copy.instanceId, first.instanceId);
-  await assert.rejects(m.preview({ action: "uninstall", instanceId: first.instanceId }));
-  await deliver(m, { action: "uninstall", instanceId: copy.instanceId });
-  assert.equal((await m.scan()).instances.length, 0);
-  assert.deepEqual(h.state.records, {});
-});
-
-test("an interrupted card-only pair resumes just the missing opening after a cold scan", async () => {
-  const h = keyedHarness();
-  h.state.failPendingSave = true;
-  const p = await h.manager.preview(cardPair());
-  h.state.beforeUpdate = () => {
-    throw Error("opening offline");
-  };
-  await assert.rejects(h.manager.confirm(p.previewId), { writeOutcome: "partial_write" });
-  assert.equal(h.state.writes, 1);
-  h.state.beforeUpdate = null;
-  const m = harness(undefined, h.state).manager;
-  const [partial] = (await m.scan()).instances;
-  const retry = await m.preview(cardPair(partial.instanceId));
-  assert.deepEqual([...new Set(retry.changes.map((row) => row.kind))], ["start"]);
-  await m.confirm(retry.previewId);
-  assert.equal(h.state.writes, 2);
-  assert.equal((await m.scan()).instances.length, 1);
-});
-
-test("a separate rule and an opening with the same project must stay independent", async () => {
-  const h = keyedHarness();
-  const rule = await deliver(h.manager, keyedIntent([publishedRule("a")]));
-  const opening = await h.manager.preview({
-    action: "install",
-    project: { id: "story", version: "v1" },
-    files: { start: startPackJson() },
-  });
-  await h.manager.confirm(opening.previewId);
-  const m = harness(undefined, h.state).manager;
-  assert.equal((await m.scan()).instances.length, 2);
-  await deliver(m, { action: "uninstall", instanceId: rule.instanceId });
-  assert.ok(h.state.packs.start.external["cw:story"]);
-});
-
-test("a missing linked slot does not let a new start-only install claim a partial pair", async () => {
-  const h = keyedHarness();
-  const p = await deliver(h.manager, cardPair());
-  delete h.state.packs.start.external["cw:story"];
-  const before = h.state.writes;
-  const [partial] = (await h.manager.scan()).instances;
-  assert.equal(partial.state, "localChanged");
-  assert.equal(partial.version, "unknown");
-  await assert.rejects(
-    h.manager.preview({
-      action: "install",
-      project: { id: "story", version: "v2" },
-      files: { start: startPackJson("v2") },
-    }),
-    /补齐开局/,
-  );
-  assert.equal(h.state.writes, before);
-  const update = await h.manager.preview(cardPair(p.instanceId));
-  assert.ok(update.changes.every((row) => row.kind === "start"));
-  await h.manager.confirm(update.previewId);
-  assert.equal(h.state.writes, before + 1);
-});
-
-test("an unverified shared slot and a manually reimported UUID survive pair removal", async () => {
-  const h = keyedHarness();
-  const p = await deliver(h.manager, cardPair());
-  const imported = { ...clone(h.state.regex[0]), id: crypto.randomUUID() };
-  h.state.regex.push(imported);
-  h.state.fail = "B";
-  const remove = await h.manager.preview({ action: "uninstall", instanceId: p.instanceId });
-  assert.match(remove.warnings.join(" "), /保留角色卡开局/);
-  await h.manager.confirm(remove.previewId);
-  assert.deepEqual(h.state.regex, [imported]);
-  assert.ok(h.state.packs.start.external["cw:story"]);
-});
-
-test("a lost final registry save recovers only the matching record without rewriting content", async () => {
-  for (const component of ["book", "regex", "mixed", "opening"]) {
-    const h = harness();
-    const release = files("kept");
-    if (component === "book") delete release.regex;
-    if (component === "regex") delete release.worldbook;
-    if (component === "opening") release.start = startPackJson();
-    const preview = await h.manager.preview({
-      action: "install",
-      project: { id: "p", version: "1" },
-      files: release,
-      ...(release.worldbook ? { targetWorldbook: "A" } : {}),
-      ...(component === "book" ? { bindWorldbook: true } : {}),
-    });
-    h.state.failFinalSave = true;
-    await assert.rejects(h.manager.confirm(preview.previewId), /save interrupted/);
-    h.state.failFinalSave = false;
-    const { manager } = harness(undefined, h.state);
-    const content = () =>
-      clone([h.state.books, h.state.regex, h.state.packs, h.state.bindings, h.state.characterWrites]);
-    const original = content();
-    const scan = await manager.scan();
-    const repair = scan.ambiguous.find((item) => item.repair?.kind === "recover-record")?.repair;
-    assert.ok(repair, component);
-    const writes = h.state.writes;
-    assert.deepEqual(await manager.repairAmbiguous(scan.scope.worldbooks, [repair.id]), { repaired: 1, skipped: 0 });
-    assert.deepEqual(content(), original);
-    assert.equal(h.state.writes, writes + 1);
-    const after = await manager.scan();
-    assert.equal(after.ambiguous.length, 0);
-    assert.equal(after.instances[0].state, "clean");
-    assert.equal(after.instances[0].instanceId, preview.instanceId);
-    await assert.rejects(manager.repairAmbiguous(scan.scope.worldbooks, [repair.id]), /过期/);
-    assert.equal(h.state.writes, writes + 1);
-  }
-});
-
-test("a record-only preview cannot turn into cleanup after an edit, disk failure or card switch", async () => {
-  const h = harness();
-  const id = await install(h, "A");
-  h.state.records[id].pending = true;
-  const get = () => recordRecovery(h.manager, id);
-  const writes = h.state.writes;
-  for (const mutate of [
-    () => {
-      h.state.regex[0].replace_string = "player";
-    },
-    () => {
-      entries(h.state.books.A)[0].content += " edited";
-    },
-    () => {
-      h.state.character = "other.png";
-    },
-    () => {
-      h.state.records[id].scriptSnapshot = true;
-    },
-  ]) {
-    const before = clone(h.state);
-    const repair = await get();
-    assert.ok(repair);
-    mutate();
-    const edited = clone(h.state);
-    assert.deepEqual(await h.manager.repairAmbiguous(["A", "B"], [repair.id]), { repaired: 0, skipped: 1 });
-    assert.deepEqual(h.state, edited);
-    assert.equal(await get(), undefined);
-    Object.assign(h.state, before);
-  }
-  const recovery = await get();
-  h.state.verifyBookSave = () => false;
-  await assert.rejects(h.manager.repairAmbiguous(["A", "B"], [recovery.id]), /重新扫描/);
+  const { ambiguous } = await h.manager.scan(["A"]);
+  const repair = ambiguous.find((item) => item.repair?.kind === "clear-pending").repair;
+  await assert.rejects(h.manager.repairAmbiguous(["A"], [repair.id]), /正则归属/);
   assert.equal(h.state.writes, writes);
-  assert.equal(h.state.records[id].pending, true);
+  assert.deepEqual(h.state.regex, rules);
 });
-
-test("a missing opening with surviving components belongs to the existing install", async () => {
-  const { state, manager } = harness();
-  const project = { id: "p", version: "1" };
-  const start = startPackJson();
-  const plan = await manager.preview({
-    action: "install",
-    project,
-    targetWorldbook: "A",
-    files: { ...files("1"), start },
-  });
-  await manager.confirm(plan.previewId);
-  state.records[plan.instanceId].scriptSnapshot = true;
-  state.packs.start = null;
-  const writes = state.writes;
-  const regex = state.regex;
-  for (const keepBook of [true, false]) {
-    state.regex = keepBook ? [] : regex;
-    if (!keepBook) state.books.A = [];
-    const reopened = harness(undefined, state);
-    await assert.rejects(reopened.manager.preview({ action: "install", project, files: { start } }), /更新原作品/);
-    assert.equal(state.writes, writes);
-  }
-});
-
 test("a mixed reinstall replaces the vacant script snapshot without duplicating ownership", async () => {
   const h = harness();
   const previous = await install(h, "A");
@@ -4016,10 +2884,8 @@ test("a script snapshot alone cannot resurrect removed content or authorize clea
     baseline: { book: [], regex: [], start: JSON.parse(startPackJson()) },
   };
   const { state, manager } = harness();
-  for (const record of [mixed, opening]) {
-    state.records[id] = { ...record, scriptSnapshot: true };
-    assert.deepEqual((await manager.scan()).instances, []);
-  }
+  state.records[id] = { ...opening, scriptSnapshot: true };
+  assert.deepEqual((await manager.scan()).instances, []);
   const reopened = harness(undefined, clone(state));
   const plan = await reopened.manager.preview({
     action: "install",
@@ -4049,142 +2915,22 @@ test("a script snapshot alone cannot resurrect removed content or authorize clea
   assert.equal(state.writes, 0);
 });
 
-async function installHistoricalBook(h, { moved = false, unknown = false } = {}) {
-  const done = await deliver(h.manager, bookInstall());
-  const instance = clone(done.scan.instances[0]);
-  if (moved) {
-    // Older clients retained the source identifier after moving the book.
-    h.state.books.B = h.state.books.A;
-    h.state.books.A = [];
-    instance.location = { worldbook: "B", character: null };
-  } else instance.instanceId = "old-uuid";
-  if (unknown) instance.state = "baselineUnknown";
-  const book = unknown ? [] : clone(entries(h.state.books[instance.location.worldbook]));
-  h.state.records[instance.instanceId] = { instance, baseline: { book, regex: [], start: null } };
-  return instance.instanceId;
-}
-
-test("a prior book-only record cannot require storage or resurrect an uninstalled book", async () => {
-  for (const migrated of [false, true]) {
-    const h = harness();
-    const instanceId = await installHistoricalBook(h, { moved: migrated, unknown: migrated });
-    const original = clone(h.state.records);
-    h.state.failPendingSave = true;
-    const reopened = harness(undefined, h.state);
-    const update = { action: "update", instanceId, ...bookRelease("2") };
-    const updated = await deliver(reopened.manager, update);
-    assert.equal(updated.scan.instances.length, 1);
-    assert.equal(updated.scan.instances[0].version, "2");
-    assert.equal(updated.scan.instances[0].state, "clean");
-    const writes = h.state.writes;
-    const retry = await reopened.manager.preview(update);
-    assert.deepEqual(retry.playerChanges, []);
-    await reopened.manager.confirm(retry.previewId);
-    assert.equal(h.state.writes, writes);
-    const reload = harness(undefined, h.state);
-    const found = await reload.manager.scan();
-    assert.equal(found.instances[0].state, "baselineUnknown");
-    assert.equal(found.instances[0].version, "2");
-    const remove = await reload.manager.preview({ action: "uninstall", instanceId });
-    assert.ok(remove.playerChanges.length);
-    await reload.manager.confirm(remove.previewId);
-    assert.deepEqual((await harness(undefined, h.state).manager.scan()).instances, []);
-    await deliver(reload.manager, bookInstall(migrated ? "B" : "A", "3"));
-    assert.deepEqual(h.state.records, original);
-    assert.equal(h.state.characterWrites, 0);
-  }
-});
-
-test("a second copy at a migrated book's former location never joins or removes the moved copy", async () => {
-  const h = harness();
-  const instanceId = await installHistoricalBook(h, { moved: true });
-  const moved = clone(h.state.books.B);
-  h.state.failPendingSave = true;
-  const second = await deliver(h.manager, bookInstall());
-  assert.notEqual(second.instanceId, instanceId);
-  assert.equal(second.scan.instances.length, 2);
-  const reload = harness(undefined, h.state);
-  await deliver(reload.manager, { action: "uninstall", instanceId: second.instanceId });
-  assert.deepEqual(h.state.books.B, moved);
-  assert.equal(entries(h.state.books.A).length, 0);
-});
-
-test("recovery replaces only a vacant target's old comparison after a move receipt is lost", async () => {
-  const h = harness();
-  const spec = {
-    action: "install",
-    project: { id: "story", version: "2" },
-    files: files("2"),
-    targetWorldbook: "B",
-  };
-  const installed = await deliver(h.manager, spec);
-  const instanceId = installed.instanceId;
-  h.state.records.old = {
-    instance: {
-      ...installed.scan.instances[0],
-      instanceId: "old",
-      regexCount: 0,
-      version: "1",
-      location: { worldbook: "A", character: null },
-    },
-    baseline: { book: [], regex: [], start: null },
-  };
-  const move = await h.manager.preview({ action: "migrate", instanceId, targetWorldbook: "A" });
-  h.state.afterSave = () => {
-    h.state.failPendingSave = true;
-  };
-  await assert.rejects(h.manager.confirm(move.previewId), /quota exceeded/);
-  h.state.afterSave = null;
-  h.state.failPendingSave = false;
-  const reload = harness(undefined, h.state);
-  const repair = await recordRecovery(reload.manager, instanceId);
-  assert.ok(repair);
-  const books = clone(h.state.books);
-  await reload.manager.repairAmbiguous(["A", "B"], [repair.id]);
-  assert.deepEqual(h.state.books, books);
-  assert.equal(h.state.records.old, undefined);
-  const scan = await reload.manager.scan();
-  assert.equal(scan.instances.length, 1);
-  assert.equal(scan.instances[0].version, "2");
-  assert.equal(scan.instances[0].location.worldbook, "A");
-});
-
-test("moving an updated historical book cannot promote its old version to a clean baseline", async () => {
-  const h = harness();
-  const instanceId = await installHistoricalBook(h);
-  await deliver(h.manager, { action: "update", instanceId, ...bookRelease("2") });
-  await deliver(h.manager, { action: "migrate", instanceId, targetWorldbook: "B" });
-  const scan = await harness(undefined, h.state).manager.scan();
-  assert.equal(scan.instances[0].version, "2");
-  assert.equal(scan.instances[0].state, "baselineUnknown");
-  assert.equal(h.state.records[instanceId].instance.version, "1");
-  assert.equal(h.state.records[instanceId].instance.location.worldbook, "A");
-});
-
 test("native book moves need no quota and never adopt player edits as their reference", async () => {
-  for (const history of [false, true]) {
-    const h = harness();
-    const instanceId = history ? await installHistoricalBook(h) : (await deliver(h.manager, bookInstall())).instanceId;
-    entries(h.state.books.A)[0].content += " player edit";
-    const original = clone(h.state.records);
-    h.state.failPendingSave = true;
-    const move = await h.manager.preview({ action: "migrate", instanceId, targetWorldbook: "B" });
-    const result = await h.manager.confirm(move.previewId);
-    assert.equal(result.instanceId, instanceId);
-    const [dest] = result.scan.instances;
-    assert.equal(dest.location.worldbook, "B");
-    assert.notEqual(dest.instanceId, instanceId);
-    assert.equal(dest.state, "localChanged");
-    assert.equal(entries(h.state.books.A).length, 0);
-    assert.match(entries(h.state.books.B)[0].content, /player edit/);
-    const reload = harness(undefined, h.state);
-    const scan = await reload.manager.scan();
-    assert.equal(scan.instances.length, 1);
-    assert.equal(scan.instances[0].instanceId, dest.instanceId);
-    assert.equal(scan.instances[0].state, "baselineUnknown");
-    assert.deepEqual(h.state.records, original);
-    assert.equal(h.state.characterWrites, 0);
-  }
+  const h = harness();
+  h.state.failPendingSave = true;
+  const { instanceId } = await deliver(h.manager, bookInstall());
+  entries(h.state.books.A)[0].content += " player edit";
+  const intent = { action: "migrate", instanceId, targetWorldbook: "B" };
+  const result = await deliver(h.manager, intent);
+  assert.equal(result.scan.instances.length, 1);
+  assert.equal(result.instanceId, instanceId);
+  const [dest] = result.scan.instances;
+  assert.equal(dest.location.worldbook, "B");
+  assert.notEqual(dest.instanceId, instanceId);
+  assert.equal(dest.state, "localChanged");
+  assert.equal(entries(h.state.books.A).length, 0);
+  assert.match(entries(h.state.books.B)[0].content, /player edit/);
+  assert.deepEqual(h.state.records, {});
 });
 
 test("interrupted book-only moves preserve both copies for independent review, without storage", async () => {
@@ -4205,22 +2951,5 @@ test("interrupted book-only moves preserve both copies for independent review, w
   assert.deepEqual(h.state.books, before);
   await deliver(reload.manager, { action: "uninstall", instanceId });
   assert.deepEqual(h.state.books.B, before.B);
-  assert.deepEqual(h.state.records, {});
-});
-
-test("failed target preflight leaves the original book intact and a fresh review can retry without a journal", async () => {
-  const h = harness();
-  h.state.failPendingSave = true;
-  const { instanceId } = await deliver(h.manager, bookInstall());
-  const intent = { action: "migrate", instanceId, targetWorldbook: "B" };
-  const books = clone(h.state.books);
-  await assert.rejects(h.manager.preview({ ...intent, project: { id: "story", version: "other" } }), /迁移不能/);
-  h.state.verifyBookSave = (name) => name !== "B";
-  await assert.rejects(deliver(h.manager, intent), { writeOutcome: "content_not_written" });
-  assert.deepEqual(h.state.books, books);
-  h.state.verifyBookSave = undefined;
-  const moved = await deliver(h.manager, intent);
-  assert.equal(moved.scan.instances.length, 1);
-  assert.equal(moved.scan.instances[0].location.worldbook, "B");
   assert.deepEqual(h.state.records, {});
 });

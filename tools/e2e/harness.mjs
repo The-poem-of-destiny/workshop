@@ -18,6 +18,7 @@ export const tokens = {
 };
 
 export const clientAuth = {
+  writeProtocol: "workshop-release-v1",
   version: JSON.parse(readFileSync(path.join(root, "apps/tavern-client/package.json"), "utf8")).version,
   channel: "stable",
   buildToken: "e2e_client_build_token_123456",

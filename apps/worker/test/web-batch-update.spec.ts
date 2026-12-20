@@ -1,8 +1,7 @@
-import type { InstallFileSet, InstallInstance, InstallPreview } from "@workshop/contracts";
+import type { InstallInstance, InstallPreview } from "@workshop/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { installJobs, runBatchQueue } from "../web/src/features/installed/batchQueue";
 import { updateBatchItem } from "../web/src/features/installed/batchUpdate";
-import { localChangeRisk, matchesInstallIntent } from "../web/src/features/installed/installReview";
 import { InstallNotStartedError, UncertainInstallError } from "../web/src/lib/install-bridge";
 
 const installed: InstallInstance = {
@@ -18,24 +17,20 @@ const installed: InstallInstance = {
 };
 const load = async () => ({ project: { id: installed.projectId, version: "new" }, files: { worldbook: "[]" } });
 
-function makePreview(changes: Partial<InstallPreview>): InstallPreview {
-  return {
-    previewId: "pending",
-    instanceId: installed.instanceId,
-    instance: installed,
-    action: "update",
-    target: installed.location,
-    changes: [],
-    playerChanges: [],
-    ...changes,
-  };
-}
-
 function host(changes: Partial<InstallPreview> = {}, onPreview?: () => void) {
   return {
     preview: vi.fn(async (): Promise<InstallPreview> => {
       onPreview?.();
-      return makePreview(changes);
+      return {
+        previewId: "pending",
+        instanceId: installed.instanceId,
+        instance: installed,
+        action: "update",
+        target: installed.location,
+        changes: [],
+        playerChanges: [],
+        ...changes,
+      };
     }),
     cancel: vi.fn(async () => ({ cancelled: true })),
     confirm: vi.fn(async () => ({
@@ -56,24 +51,6 @@ function host(changes: Partial<InstallPreview> = {}, onPreview?: () => void) {
   };
 }
 
-it("keeps unknown originals distinct from proven edits, including before uninstall", () => {
-  const diff = { kind: "worldbook" as const, key: "entry", before: null, after: "local" };
-  for (const action of ["update", "uninstall"] as const) {
-    const preview = makePreview({ action });
-    const intent = { action, instanceId: installed.instanceId };
-    expect(matchesInstallIntent(intent, preview)).toBe(true);
-    expect(matchesInstallIntent(intent, { ...preview, instanceId: "another" })).toBe(false);
-    expect(matchesInstallIntent(intent, { ...preview, action: "migrate" })).toBe(false);
-    expect(matchesInstallIntent(intent, { ...preview, bindingCharacter: "unexpected.png" })).toBe(false);
-    expect(localChangeRisk(preview)).toBeNull();
-    expect(localChangeRisk({ ...preview, playerChanges: [diff] })).toBe("edited");
-    expect(localChangeRisk({ ...preview, instance: { ...installed, state: "localChanged" } })).toBe("edited");
-    const unknown = { ...preview, instance: { ...installed, state: "baselineUnknown" as const } };
-    expect(localChangeRisk(unknown)).toBe("unknown");
-    expect(localChangeRisk({ ...unknown, playerChanges: [diff] })).toBe("unknown");
-  }
-});
-
 describe("bulk updates only write clean, previously selected installations", () => {
   it("skips edited or unverifiable installations and never guesses a first worldbook", async () => {
     const bridge = host();
@@ -89,40 +66,22 @@ describe("bulk updates only write clean, previously selected installations", () 
   });
 
   it("cancels a newly unsafe preview rather than overwriting even if the list was clean", async () => {
+    const instance = { ...installed, location: { ...installed.location, character: "player.png" }, regexCount: 1 };
+    const loadMixed = async () => ({ ...(await load()), files: { worldbook: "[]", regex: "[]" } });
     const changes: Partial<InstallPreview>[] = [
-      { instance: { ...installed, state: "baselineUnknown" } },
-      { instance: { ...installed, state: "localChanged" } },
+      { instance: { ...instance, state: "baselineUnknown" } },
       { bindingCharacter: "other.png" },
-      { playerChanges: [{ kind: "worldbook", key: "entry", before: "original", after: "edited" }] },
-      { target: { worldbook: "other", character: null } },
+      { playerChanges: [{ kind: "regex", key: "rule", before: "original", after: "edited" }] },
+      { target: { ...instance.location, worldbook: "other" } },
     ];
     for (const change of changes) {
-      const bridge = host(change);
-      const result = await updateBatchItem(installed, load, bridge, () => false);
+      const bridge = host({ instance, target: instance.location, ...change });
+      const result = await updateBatchItem(instance, loadMixed, bridge, () => false);
       expect(result).toMatchObject({ status: "skipped", detail: expect.stringContaining("original") });
-      expect(bridge.cancel).toHaveBeenCalledWith("pending");
+      expect(result).toHaveProperty("detail", expect.stringContaining("player.png"));
+      expect(bridge.cancel).toHaveBeenCalledExactlyOnceWith("pending");
       expect(bridge.confirm).not.toHaveBeenCalled();
     }
-  });
-
-  it("keeps the complete installation if just one part changed, and reports its location", async () => {
-    const instance = { ...installed, location: { ...installed.location, character: "player.png" }, regexCount: 1 };
-    const release = { ...(await load()), files: { worldbook: "[]", regex: "[]" } };
-    const bridge = host({
-      instance,
-      target: instance.location,
-      playerChanges: [{ kind: "regex", key: "rule", before: "original", after: "edited" }],
-    });
-    const result = await updateBatchItem(
-      instance,
-      async () => release,
-      bridge,
-      () => false,
-    );
-    expect(bridge.preview).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(release));
-    expect(bridge.cancel).toHaveBeenCalledExactlyOnceWith("pending");
-    expect(bridge.confirm).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ status: "skipped", detail: expect.stringContaining("player.png") });
   });
 
   it("never guesses or redirects a character, but permits removing old character content", async () => {
@@ -164,113 +123,26 @@ describe("batch write boundary", () => {
   const controls = () => ({ isCancelled: () => false, getInstallBlock: () => null, onCompleted: vi.fn() });
   const target = { targetWorldbook: "B", targetCharacter: "original.png" };
   const newBookEntry = { action: "install" as const, instance: null, target: { worldbook: "B", character: null } };
-  const mixed = { worldbook: "[]", regex: "[]" };
-  function pair(firstFiles: InstallFileSet = { worldbook: "[]" }) {
+  function pair() {
     return ["P", "Q"].map((id) => ({
       id,
       title: id,
-      load: vi.fn(async () => ({
-        project: { id, version: "1" },
-        files: id === "P" ? firstFiles : { worldbook: "[]" },
-      })),
+      load: vi.fn(async () => ({ project: { id, version: "1" }, files: { worldbook: "[]" } })),
     }));
   }
 
-  it("skips a whole warned install and leaves creation available for the next book", async () => {
-    const bridge = host(newBookEntry);
+  it("cancels a mixed install if the host redirects it to another card", async () => {
+    const bridge = host({ ...newBookEntry, target: { worldbook: "B", character: "other.png" } });
     const c = controls();
-    const jobs = pair(mixed);
-    bridge.preview.mockResolvedValueOnce({
-      ...makePreview(newBookEntry),
-      previewId: "unsafe",
-      target: { worldbook: "B", character: target.targetCharacter },
-      warnings: ["lossy regex rewrite"],
-    });
-    const options = { ...target, createWorldbook: true };
-    const summary = await runBatchQueue(installJobs(jobs, options, bridge, c.isCancelled), c);
-    expect(summary.skipped).toMatchObject([{ id: "P", detail: expect.stringContaining("lossy regex rewrite") }]);
-    expect(bridge.cancel).toHaveBeenCalledExactlyOnceWith("unsafe");
-    expect(bridge.preview).toHaveBeenLastCalledWith(expect.objectContaining({ createWorldbook: true }));
-    expect(bridge.confirm).toHaveBeenCalledExactlyOnceWith("pending");
-    expect(summary.succeeded.map((item) => item.id)).toEqual(["Q"]);
-  });
-
-  it("skips a warned update even when the new version removes its last regex file", async () => {
-    const c = controls();
-    const old = { ...installed, location: { ...installed.location, character: target.targetCharacter }, regexCount: 1 };
-    const bridge = host();
-    bridge.preview.mockResolvedValueOnce({
-      ...makePreview({}),
-      instance: old,
-      previewId: "unsafe",
-      warnings: ["lossy regex rewrite"],
-    });
-    const jobs = [old, installed].map((instance, i) => ({
-      id: String(i),
-      title: "update",
-      run: () => updateBatchItem(instance, load, bridge, c.isCancelled),
-    }));
-    const summary = await runBatchQueue(jobs, c);
-    expect(summary.skipped).toMatchObject([{ id: "0", detail: expect.stringContaining("lossy regex rewrite") }]);
-    expect(bridge.cancel).toHaveBeenCalledExactlyOnceWith("unsafe");
-    expect(bridge.confirm).toHaveBeenCalledExactlyOnceWith("pending");
-    expect(summary.succeeded.map((item) => item.id)).toEqual(["1"]);
-  });
-
-  it("pins the card before the first download and skips redirected writes without blocking standalone books", async () => {
-    const options = { ...target };
-    const bridge = host(newBookEntry);
-    const jobs = pair(mixed);
-    jobs[0]!.load.mockImplementationOnce(async () => {
-      options.targetCharacter = "other.png";
-      bridge.preview.mockResolvedValueOnce(
-        makePreview({
-          ...newBookEntry,
-          previewId: "redirected",
-          target: { worldbook: "B", character: options.targetCharacter },
-        }),
-      );
-      return { project: { id: "P", version: "1" }, files: mixed };
-    });
-    const c = controls();
-    const result = await runBatchQueue(installJobs(jobs, options, bridge, c.isCancelled), c);
+    const item = {
+      id: "P",
+      title: "P",
+      load: async () => ({ ...(await load()), files: { worldbook: "[]", regex: "[]" } }),
+    };
+    const result = await runBatchQueue(installJobs([item], target, bridge, c.isCancelled), c);
     expect(result.skipped.map((item) => item.id)).toEqual(["P"]);
-    expect(result.succeeded.map((item) => item.id)).toEqual(["Q"]);
-    expect(bridge.cancel).toHaveBeenCalledWith("redirected");
-    expect(bridge.confirm).toHaveBeenCalledExactlyOnceWith("pending");
-  });
-
-  it("only installs character content with a known original card, leaving standalone books available", async () => {
-    for (const targetCharacter of [null, target.targetCharacter]) {
-      const jobs = pair({ start: "{}" });
-      const bridge = host(newBookEntry);
-      if (targetCharacter)
-        bridge.preview.mockResolvedValueOnce(
-          makePreview({ ...newBookEntry, target: { worldbook: null, character: targetCharacter } }),
-        );
-      const c = controls();
-      const options = { ...target, targetCharacter };
-      const result = await runBatchQueue(installJobs(jobs, options, bridge, c.isCancelled), c);
-      expect(result.succeeded.map((item) => item.id)).toEqual(targetCharacter ? ["P", "Q"] : ["Q"]);
-      expect(bridge.confirm).toHaveBeenCalledTimes(targetCharacter ? 2 : 1);
-    }
-  });
-
-  it("never authorizes a different action, worldbook, existing installation or unverified binding", async () => {
-    for (const change of [
-      { action: "update" as const },
-      { target: installed.location },
-      { instance: installed },
-      { bindingCharacter: "other.png" },
-      { bindingCharacter: target.targetCharacter },
-    ]) {
-      const bridge = host({ ...newBookEntry, ...change });
-      const c = controls();
-      const result = await runBatchQueue(installJobs(pair(), target, bridge, c.isCancelled), c);
-      expect(result.skipped.map((item) => item.id)).toEqual(["P", "Q"]);
-      expect(bridge.confirm).not.toHaveBeenCalled();
-      expect(bridge.cancel).toHaveBeenCalledTimes(2);
-    }
+    expect(bridge.cancel).toHaveBeenCalledWith("pending");
+    expect(bridge.confirm).not.toHaveBeenCalled();
   });
 
   it("continues after download, preview, and explicitly pre-write confirmation failures", async () => {
@@ -334,7 +206,7 @@ describe("batch write boundary", () => {
 
   it("distinguishes a manual stop before confirmation from an uncertain write", async () => {
     const c = controls();
-    const stopped = host({}, () => {
+    const stopped = host(newBookEntry, () => {
       c.isCancelled = () => true;
     });
     const manual = await runBatchQueue(

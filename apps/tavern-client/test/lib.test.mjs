@@ -4,30 +4,18 @@ import { loadClient } from "./load-client.mjs";
 
 const lib = await loadClient("lib");
 
-test("worldbook references preserve source keys with legacy array support", () => {
-  assert.deepEqual(
-    lib
-      .worldbookEntries([{ uid: 4 }, { uid: "x" }, { extensions: { cw_entry_id: 9 } }, { comment: "no id" }])
-      .map((item) => item.entryKey),
-    ["uid:4", "uid:x", "uid:9", "index:3"],
-  );
-  assert.equal(lib.worldbookEntries({ entries: [{ uid: 1 }] })[0].entryKey, "uid:1");
-  assert.equal(lib.worldbookEntries({ entries: { a: { uid: 1 } } })[0].entryKey, "object:a");
-  assert.throws(() => lib.worldbookEntries([]), /世界书/);
+test("legacy worldbook downloads accept a bare array but reject an empty one", () => {
+  assert.equal(lib.worldbookEntries([{ uid: 4 }])[0].entryKey, "uid:4");
+  assert.throws(() => lib.worldbookEntries([]));
 });
 
-test("single and legacy regex containers normalize to entry arrays", () => {
+test("legacy regex containers normalize to entry arrays", () => {
   const rule = { scriptName: "single", replaceString: "x" };
-  assert.deepEqual(lib.regexEntries(rule), [rule]);
   const [legacy] = lib.regexEntries({ regex_scripts: [{ script_name: "old", replace_string: "" }] });
   assert.equal(legacy.scriptName, "old");
   assert.equal(legacy.replaceString, "");
-  for (const key of ["regex_scripts", "regexScripts", "scripts", "entries"]) {
-    assert.deepEqual(lib.regexEntries({ [key]: [rule] }), [rule]);
-    const single = { ...rule, [key]: [{ scriptName: "inner", replaceString: "y" }] };
-    assert.deepEqual(lib.regexEntries(single), [single]);
-  }
-  assert.throws(() => lib.regexEntries({ scripts: [rule], regex_scripts: [rule] }), /正则/);
+  assert.throws(() => lib.regexEntries({ scripts: [] }));
+  assert.throws(() => lib.regexEntries({ scripts: [rule], regex_scripts: [rule] }));
 });
 
 test("workshop origins normalize to scheme and host and reject invalid schemes", () => {

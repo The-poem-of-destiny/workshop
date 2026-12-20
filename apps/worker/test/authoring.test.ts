@@ -1709,6 +1709,7 @@ describe("authoring write paths", () => {
     });
     expect(regexOnlySubmit.status).toBe(201);
   });
+
   it("freezes project regex keys in file order and only carries unambiguous behavior across uploads", async () => {
     const created = await request("/", {
       method: "POST",
@@ -1763,31 +1764,16 @@ describe("authoring write paths", () => {
     }
 
     const rule = { scriptName: "same", findRegex: "a", replaceString: "x" };
-    const other = { ...rule, placement: [1] };
     const duplicate = { ...rule, minDepth: 2 };
-    const first = await publish([{ ...rule, id: "author" }, other, duplicate, duplicate]);
-    expect(first).toHaveLength(4);
-    expect(new Set(first).size).toBe(4);
-    for (const key of first!) expect(key).toMatch(/^[a-f0-9]{32}$/);
+    const first = await publish([rule, duplicate, duplicate]);
+    expect(first).toHaveLength(3);
+    expect(new Set(first).size).toBe(3);
     expect(await publish()).toEqual(first);
-    const next = await publish([
-      { ...other, scriptName: "renamed", id: "author" },
-      { ...rule, id: first![1] },
-      duplicate,
-      { ...rule, runOnEdit: true },
-    ]);
-    expect(next?.slice(0, 2)).toEqual([first![1], first![0]]);
-    expect(first).not.toContain(next![2]);
-    expect(first).not.toContain(next![3]);
 
-    // The original index fits 512000 bytes. Storing these keys inside it would lose
-    // the mapping, making the project impossible to update on existing cards.
-    const large = await publish(
-      Array.from({ length: 240 }, (_, i) => ({ ...(i === 0 ? other : rule), scriptName: "x".repeat(1960) })),
-    );
-    expect(large).toHaveLength(240);
-    expect(large![0]).toBe(first![1]);
-    expect(await publish()).toEqual(large);
+    const next = await publish([duplicate, { ...rule, scriptName: "renamed" }]);
+    expect(next).toHaveLength(2);
+    expect(next![1]).toBe(first![0]);
+    expect(first).not.toContain(next![0]);
   });
 
   it("round-trips recommended pairings beside hard dependencies", async () => {

@@ -283,6 +283,7 @@ async function checkNotesAndRepublish(ctx, state) {
     );
     assert(created.response.status === 201, `sort create ${created.response.status}: ${created.body}`);
     const second = JSON.parse(created.body);
+    state.mixedProject = second.project;
     // The browser installs this published pair through the real acquisition API.
     for (const [kind, content] of [
       ["worldbook", { entries: [{ uid: 1, key: ["sort"], content: "sort body" }] }],
@@ -459,6 +460,7 @@ async function checkSubscriptionsAndManualSubmissions(ctx, state) {
 export async function runHttpChecks(ctx) {
   const state = {
     project: null,
+    mixedProject: null,
     experienceVersionId: "",
     pendingId: "",
     approveProjectId: "",

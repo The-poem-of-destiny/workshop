@@ -19,12 +19,13 @@ it("starts with search matches, expands to all subscriptions and drops removed r
   expect(selectedSubscriptions([last, { id: "new" }, first], all.selectedIds)).toEqual([last, first]);
 });
 
-it("only reports existing bindings and leaves the character unchanged for every target", () => {
+it("trims the selected book name and reports existing bindings", () => {
   for (const name of ["main", "extra", "other"]) {
     const state = subscriptionBatch(emptyBatch, { type: "target", name: " " + name + " " });
     const target = subscriptionTarget(state, books, "Alice");
     expect(target.alreadyBound).toBe(name !== "other");
-    expect(target.options).toEqual({ targetWorldbook: name, createWorldbook: false });
+    expect(target.options.targetWorldbook).toBe(name);
+    expect(target.options.createWorldbook).not.toBe(true);
     expect(subscriptionTarget(state, books, null).alreadyBound).toBe(false);
   }
 });

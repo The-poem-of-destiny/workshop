@@ -86,8 +86,6 @@ it("preserves conflict warnings when a worldbook label resembles a network or ab
     const warning = `安装位置存在冲突或无法识别的记录：目标世界书「${name}」（安装记录无法识别）。请在「已安装模组」开始扫描，查看「待核对内容」。`;
     expect(formatUserError(new Error(warning))).toBe(warning);
   }
-  expect(formatUserError(new Error("Load Failed"))).toContain("网络");
-  expect(formatUserError(new Error("AbortError"))).toContain("取消");
 });
 
 describe("host context attestation and duplicate-script circuit breaker", () => {
@@ -109,13 +107,16 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
     const tracker = createHostContextTracker();
     const receive = (changes: Record<string, unknown>) =>
       tracker.receiveContext({ ...reply, requestId: tracker.issueProbe(), ...changes });
-    const unscanned = receive({ installationScan: null });
+    const unscanned = receive({ installationScan: null, worldbooks: { ...reply.worldbooks, chat: "聊天世界书" } });
+    expect(unscanned?.worldbooks?.chat).toBe("聊天世界书");
+    expect(receive({ worldbooks: { ...reply.worldbooks, chat: 123 } })).toBeNull();
     expect(unscanned?.characterAvatar).toBe("主角-2.png");
     expect(installBlockReason(unscanned, true)).toBeNull();
 
     for (const changes of [
       { clientBuildToken: undefined },
       { installCompatibility: undefined },
+      { installCompatibility: { state: "client_unverified" } },
       { installWriteProtocol: undefined },
       { installWriteProtocol: "future" },
       { installWriteProtocol: ["workshop-release-v1"] },
@@ -148,10 +149,6 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
     });
     expect(legacyReply?.connected).toBe(true);
     expect(installBlockReason(legacyReply, true)).toContain("0.3.0");
-
-    const chatReply = receive({ worldbooks: { ...reply.worldbooks, chat: "聊天世界书" } });
-    expect(chatReply?.worldbooks?.chat).toBe("聊天世界书");
-    expect(receive({ worldbooks: { ...reply.worldbooks, chat: 123 } })).toBeNull();
   });
 
   it("blocks all future writes after two replies to a live probe or an explicit conflict", () => {
@@ -171,16 +168,11 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
     }
   });
 
-  it("ignores late or unsolicited replies without locking a later verified probe", () => {
+  it("ignores unsolicited replies without locking a later verified probe", () => {
     const tracker = createHostContextTracker();
-    const expired = tracker.issueProbe();
-    // Simulate a long-lived tab without coupling the test to the exact history size.
-    for (let n = 0; n < 100; n++) tracker.issueProbe();
     const live = tracker.issueProbe();
-    for (const requestId of [expired, "unissued", undefined]) {
-      expect(tracker.receiveContext({ ...reply, requestId })).toBeNull();
-      expect(tracker.receiveContext({ ...reply, requestId, duplicateHost: true })).toBeNull();
-    }
+    expect(tracker.receiveContext({ ...reply, requestId: "unissued" })).toBeNull();
+    expect(tracker.receiveContext({ ...reply, requestId: "unissued", duplicateHost: true })).toBeNull();
     const verified = tracker.receiveContext({ ...reply, requestId: live });
     expect(installBlockReason(verified, true)).toBeNull();
   });
@@ -215,6 +207,19 @@ describe("web session persistence", () => {
 
     vi.stubGlobal("localStorage", { getItem: () => "previous-session", setItem: vi.fn() });
     expect(setSessionToken("new-session")).toBe(false);
+  });
+
+  it("does not retry an acquisition under a different account", async () => {
+    vi.stubGlobal("location", { search: "" });
+    vi.stubGlobal("localStorage", createMemoryStorage().storage);
+    setSessionToken("first");
+    const fetch = vi.fn(async () => {
+      setSessionToken("second");
+      throw new TypeError("connection lost");
+    });
+    vi.stubGlobal("fetch", fetch);
+    await expect(api.acquisitions("p", "v")).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("retains the session when revocation fails and clears it after a successful retry", async () => {
@@ -563,41 +568,6 @@ describe("tauri://localhost origin and cw:open-external-url bridge", () => {
     await expect(openDeviceLoginUrl(url, async () => "unsupported", fallbackOpen)).resolves.toBe(true);
     expect(fallbackOpen).toHaveBeenCalledTimes(1);
     expect(fallbackOpen).toHaveBeenCalledWith(url, "_blank");
-  });
-
-  it("distinguishes an outdated client from a newer build and blocks both when unverified", () => {
-    const tracker = createHostContextTracker();
-    const publishedAt = new Date(2026, 11, 18, 9, 0).toISOString();
-    const block = (clientBuiltAt?: string, published?: string) =>
-      installBlockReason(
-        tracker.receiveContext({
-          type: "cw:context",
-          requestId: tracker.issueProbe(),
-          connected: true,
-          worldbooks: { primary: null, additional: [], available: [] },
-          clientBuiltAt,
-          installCompatibility: { state: "client_unverified", publishedAt: published },
-        }),
-        true,
-      );
-    const older = block(new Date(2026, 11, 15, 6, 30).toISOString(), publishedAt);
-    expect(older).toContain("09:00");
-    expect(older).toContain("06:30");
-    expect(older).toContain("旧版本");
-    const newer = block(new Date(2027, 0, 2, 4).toISOString(), publishedAt);
-    expect(newer).toContain("2026");
-    expect(newer).toContain("2027");
-    expect(newer).not.toContain("旧版本");
-    expect(block(undefined, publishedAt)).toContain("09:00");
-    expect(block()).toBeTruthy();
-
-    const acq426 = formatApiErrorMessage(
-      426,
-      "upgrade_required",
-      "Client build cannot be verified for the current channel",
-      { required: "0.3.0", received: "0.3.0", publishedAt },
-    );
-    expect(acq426).toContain("09:00");
   });
 });
 

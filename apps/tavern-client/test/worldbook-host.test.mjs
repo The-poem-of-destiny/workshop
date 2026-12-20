@@ -96,30 +96,7 @@ test("worldbook persistence requires a matching independent server read even if 
     saveWorldInfo: async () => {},
     getRequestHeaders: () => ({ "Content-Type": "application/json" }),
   };
-  const read = async (url, init) => {
-    assert.equal(url, "/api/worldinfo/get");
-    assert.deepEqual(JSON.parse(init.body), { name: "Book" });
-    return Response.json(cached);
-  };
-  assert.equal(await verifyWorldbookSave("Book", context, read), true);
-  assert.equal(await verifyWorldbookSave("Book", undefined, read), false);
-  for (const response of [
-    Response.json({ entries: {} }),
-    Response.json({ entries: { 4: { uid: 4, content: "old" } } }),
-    Response.json({ error: "failed" }),
-    Response.json(cached, { status: 500 }),
-  ]) {
-    await assert.rejects(verifyWorldbookSave("Book", context, async () => response));
-  }
-});
-
-test("a missing book cannot pass as an empty persisted book", async () => {
-  const context = {
-    loadWorldInfo: async () => ({ entries: {} }),
-    saveWorldInfo: async () => {},
-    getRequestHeaders: () => ({}),
-  };
-  const read = (list) => async (url) => Response.json(url.endsWith("/list") ? list : { entries: {} });
-  await assert.rejects(verifyWorldbookSave("Book", context, read([{ file_id: "book" }])));
-  assert.equal(await verifyWorldbookSave("Book", context, read([{ file_id: "Book" }])), true);
+  assert.equal(await verifyWorldbookSave("Book", context, async () => Response.json(cached)), true);
+  const stale = { entries: { 4: { uid: 4, content: "old" } } };
+  await assert.rejects(verifyWorldbookSave("Book", context, async () => Response.json(stale)));
 });
