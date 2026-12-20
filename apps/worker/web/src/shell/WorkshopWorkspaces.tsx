@@ -80,6 +80,10 @@ export function WorkshopWorkspaces({
   communityInviteUrl,
   initialProjectSelection,
   setInitialProjectSelection,
+  initialToolSelection,
+  onClearInitialToolSelection,
+  onOpenAgentSkill,
+  onOpenSubmissionToken,
   setView,
   setError,
   setNotice,
@@ -120,6 +124,10 @@ export function WorkshopWorkspaces({
   communityInviteUrl?: string | null;
   initialProjectSelection: { id: string; tab: EditorTabId; nonce: number } | null;
   setInitialProjectSelection: (selection: { id: string; tab: EditorTabId; nonce: number } | null) => void;
+  initialToolSelection: { id: string; nonce: number } | null;
+  onClearInitialToolSelection: () => void;
+  onOpenAgentSkill: () => void;
+  onOpenSubmissionToken: () => void;
   setView: ReturnType<typeof useWorkshopNavigation>["setView"];
   setError: (message: string | null) => void;
   setNotice: (message: string | null) => void;
@@ -163,34 +171,47 @@ export function WorkshopWorkspaces({
       })
       .catch((reason) => setError(formatUserError(reason)));
   };
+  const canManageSubmissionToken = Boolean(me && !me.banned);
   if (view === "toolbox") {
     return (
       <DeferredView title="官方工具">
-        <OfficialToolbox />
+        <OfficialToolbox
+          initialToolId={initialToolSelection?.id ?? null}
+          initialToolNonce={initialToolSelection?.nonce ?? 0}
+          onInitialToolConsumed={onClearInitialToolSelection}
+          canManageToken={canManageSubmissionToken}
+          onOpenSubmissionToken={canManageSubmissionToken ? onOpenSubmissionToken : undefined}
+        />
       </DeferredView>
     );
   }
-  return view === "collections" ? (
-    <CollectionsDirectory onOpenCollection={onOpenCollection} onOpenAuthor={onOpenAuthor} onError={setError} />
-  ) : view === "create" && me ? (
-    <DeferredView key="create" title="新建项目">
-      <CreateProject
-        key={me.id}
-        authorId={me.id}
-        canAuthor={canAuthor}
-        communityInviteUrl={communityInviteUrl}
-        onDirtyChange={onDirtyChange}
-        onCreated={(projectId) => {
-          onDirtyChange(false);
-          setInitialProjectSelection({ id: projectId, tab: "release", nonce: Date.now() });
-          setView("projects");
-        }}
-        onCancel={() => setView("projects")}
-        onError={setError}
-        onNotice={setNotice}
-      />
-    </DeferredView>
-  ) : view === "projects" && me ? (
+  if (view === "collections") {
+    return <CollectionsDirectory onOpenCollection={onOpenCollection} onOpenAuthor={onOpenAuthor} onError={setError} />;
+  }
+  if (view === "create" && me) {
+    return (
+      <DeferredView key="create" title="新建项目">
+        <CreateProject
+          key={me.id}
+          authorId={me.id}
+          canAuthor={canAuthor}
+          communityInviteUrl={communityInviteUrl}
+          onDirtyChange={onDirtyChange}
+          onCreated={(projectId) => {
+            onDirtyChange(false);
+            setInitialProjectSelection({ id: projectId, tab: "release", nonce: Date.now() });
+            setView("projects");
+          }}
+          onCancel={() => setView("projects")}
+          onOpenAgentSkill={onOpenAgentSkill}
+          onOpenSubmissionToken={canManageSubmissionToken ? onOpenSubmissionToken : undefined}
+          onError={setError}
+          onNotice={setNotice}
+        />
+      </DeferredView>
+    );
+  }
+  return view === "projects" && me ? (
     <DeferredView key="projects" title="我的项目">
       <MyProjects
         coverWrites={coverWrites}
@@ -204,6 +225,7 @@ export function WorkshopWorkspaces({
         onPublication={onPublication}
         onPendingSubmissionResolved={onPendingSubmissionResolved}
         onCreate={() => setView("create")}
+        onOpenAgentSkill={onOpenAgentSkill}
         onPreview={(project, opener) => {
           detailOpener.current = opener;
           setSelected(project);

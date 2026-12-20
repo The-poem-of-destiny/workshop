@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { Plus, RefreshCcw } from "lucide-react";
+import { Bot, Plus, RefreshCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type AuthorProject, api, formatUserError, type ProjectSummary } from "../../api";
 import { AuthorProjectRow, PROGRESS_LABELS, ProjectBadges, usePrivateCoverUrls } from "./AuthorProjectRow";
@@ -29,6 +29,7 @@ export function MyProjects({
   canAuthor = true,
   communityInviteUrl,
   onCreate,
+  onOpenAgentSkill,
   onPreview,
   onError,
   onNotice,
@@ -44,6 +45,7 @@ export function MyProjects({
   canAuthor?: boolean;
   communityInviteUrl?: string | null;
   onCreate: () => void;
+  onOpenAgentSkill?: () => void;
   onPreview?: (project: ProjectSummary, opener: HTMLElement) => void;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
@@ -267,6 +269,12 @@ export function MyProjects({
                   <button type="button" onClick={onCreate} className={WS_PRIMARY_BTN}>
                     <Plus aria-hidden="true" />
                     新建项目
+                  </button>
+                ) : null}
+                {onOpenAgentSkill ? (
+                  <button type="button" className={WS_BTN} onClick={onOpenAgentSkill}>
+                    <Bot aria-hidden="true" />
+                    AI 创作助手
                   </button>
                 ) : null}
                 <button type="button" className={WS_BTN} onClick={() => void refresh()} disabled={loading}>

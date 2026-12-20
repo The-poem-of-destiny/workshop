@@ -445,6 +445,64 @@ function useInboxNavigation({
   };
 }
 
+function useAgentToolControls(
+  me: ReturnType<typeof useWorkshopSession>["me"],
+  view: ReturnType<typeof useWorkshopNavigation>["view"],
+  setView: ReturnType<typeof useWorkshopNavigation>["setView"],
+) {
+  const [initialToolSelection, setInitialToolSelection] = useState<{ id: string; nonce: number } | null>(null);
+  const toolNonceRef = useRef(0);
+  const [tokenDialogState, setTokenDialogState] = useState<{
+    open: boolean;
+    userId: string | null;
+    returnFocusSelector?: string;
+  }>({ open: false, userId: null });
+  const currentUserId = me?.id ?? null;
+  const isBanned = Boolean(me?.banned);
+
+  useEffect(() => {
+    void currentUserId;
+    void isBanned;
+    setTokenDialogState({ open: false, userId: null });
+  }, [currentUserId, isBanned]);
+
+  useEffect(() => {
+    if (view !== "toolbox") setInitialToolSelection(null);
+  }, [view]);
+
+  const openSubmissionTokenDialog = useCallback(
+    (returnFocusSelector?: string) => {
+      if (!currentUserId || isBanned) return;
+      setTokenDialogState({ open: true, userId: currentUserId, returnFocusSelector });
+    },
+    [currentUserId, isBanned],
+  );
+  const closeSubmissionTokenDialog = useCallback(() => {
+    setTokenDialogState({ open: false, userId: null });
+  }, []);
+  const clearInitialToolSelection = useCallback(() => {
+    setInitialToolSelection(null);
+  }, []);
+  const openAgentSkillTool = useCallback(() => {
+    if (!setView("toolbox")) return;
+    toolNonceRef.current += 1;
+    setInitialToolSelection({ id: "agent-skill", nonce: toolNonceRef.current });
+  }, [setView]);
+
+  const tokenDialogOpen =
+    tokenDialogState.open && Boolean(currentUserId) && !isBanned && tokenDialogState.userId === currentUserId;
+
+  return {
+    initialToolSelection,
+    clearInitialToolSelection,
+    tokenDialogOpen,
+    tokenDialogReturnFocusSelector: tokenDialogState.returnFocusSelector,
+    openSubmissionTokenDialog,
+    closeSubmissionTokenDialog,
+    openAgentSkillTool,
+  };
+}
+
 export function App() {
   const [initialProjectSelection, setInitialProjectSelection] = useState<{
     id: string;
@@ -507,6 +565,7 @@ export function App() {
     openExternalUrl,
   });
   const isBanned = Boolean(me?.banned);
+  const agentTools = useAgentToolControls(me, view, setView);
   const enabled = view === "browse" && !isBanned;
   const { home, discoverySnapshot, site, communityInviteUrl, refresh, onPublication } = useWorkshopHome(enabled);
   const catalogue = useCatalogueWithTagPrune(useCatalogue({ enabled, setError, home, refresh }));
@@ -618,6 +677,10 @@ export function App() {
         me={me}
         unreadNotificationsCount={inbox.unreadCount}
         onOpenInbox={() => setInboxOpen(true)}
+        tokenDialogOpen={agentTools.tokenDialogOpen}
+        tokenDialogReturnFocusSelector={agentTools.tokenDialogReturnFocusSelector}
+        onOpenSubmissionToken={agentTools.openSubmissionTokenDialog}
+        onCloseSubmissionToken={agentTools.closeSubmissionTokenDialog}
         pendingPolicyUser={pendingPolicyUser}
         onOpenPolicy={() => setPolicyDialogOpen(true)}
         onOpenHelpDialog={setHelpDialog}
@@ -716,6 +779,10 @@ export function App() {
             communityInviteUrl={communityInviteUrl}
             initialProjectSelection={initialProjectSelection}
             setInitialProjectSelection={setInitialProjectSelection}
+            initialToolSelection={agentTools.initialToolSelection}
+            onClearInitialToolSelection={agentTools.clearInitialToolSelection}
+            onOpenAgentSkill={agentTools.openAgentSkillTool}
+            onOpenSubmissionToken={() => agentTools.openSubmissionTokenDialog()}
             setView={setView}
             setError={setError}
             setNotice={setNotice}
