@@ -1,6 +1,6 @@
 import type { InstallIntent } from "@workshop/contracts/install";
 import type { Group, Identity, InstallHost, RecordSet, Row, Snapshot } from "./install-model.js";
-import { stable } from "./install-model.js";
+import { identity, stable } from "./install-model.js";
 
 // The helper retains a rule's ID but drops custom fields. Keep changing version
 // information out of the ID so presets keep referring to the same rule.
@@ -73,6 +73,19 @@ export function planRuleIds(
   const keys = intent.project?.regexKeys;
   const previous = old?.regex ?? [];
   const record = old ? snapshot.records[old.instance.instanceId] : undefined;
+  // A surviving entry can veto a duplicate, but cannot authorize editing the card by itself.
+  if (rows.length && old?.book.length && !previous.length) {
+    const copies = new Set(old.book.map((row) => identity(row)?.regexCopy));
+    if (
+      snapshot.regex.some((row) => {
+        const id = ruleIdentity(row.id, "");
+        return id?.projectId === old.instance.projectId && id.regexCopy && copies.has(id.regexCopy);
+      })
+    )
+      throw new Error(
+        "正文引用的正则仍在角色卡上，但无法核实世界书索引。请从备份恢复索引后重新扫描，或先卸载书中这份作品，再核对独立正则后重装。",
+      );
+  }
   if (keys === undefined) {
     if (rows.length && (record?.regexRuleKeys || previous.some((row) => ruleIdentity(row.id, ""))))
       throw new Error("缺少工坊正则编号，请刷新工坊后重新获取作品");

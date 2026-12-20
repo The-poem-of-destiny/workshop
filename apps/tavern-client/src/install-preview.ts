@@ -727,8 +727,10 @@ export async function preparePlan(
   const movedBookId =
     intent.action === "migrate" && !intent.bindWorldbook ? independentMove(snapshot, old, target) : undefined;
   const standaloneBook = standaloneBookTarget(snapshot, intent, old, target);
-  const opening = planOpening(intent, snapshot, found, old, start, !!standaloneBook);
-  if (intent.action !== "migrate") book = linkBook(book, regex, standaloneBook ? start : null);
+  // A migration journal changes persistence, not an already verified book-to-opening link.
+  const linkedOpening = Boolean(standaloneBook || (target.worldbook && start && old?.startSlot === start.id));
+  const opening = planOpening(intent, snapshot, found, old, start, linkedOpening);
+  if (intent.action !== "migrate") book = linkBook(book, regex, linkedOpening ? start : null);
   const standalone =
     standaloneBook ??
     standaloneRegexTarget(snapshot, intent, old, regex) ??

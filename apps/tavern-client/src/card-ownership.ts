@@ -1,6 +1,7 @@
 import type { InstallIntent } from "@workshop/contracts/install";
 import type { StartContentPack } from "@workshop/domain/start-pack";
 import { type Discovery, type Group, type Snapshot, stable } from "./install-model.js";
+import { ruleIdentity } from "./regex-identity.js";
 import { entryIdentity, isIndex, readIndex } from "./workshop-yaml.js";
 
 // Weak evidence can preserve a dependency, never authorize deleting it.
@@ -38,6 +39,20 @@ export function planRuleRemoval(
   changed: boolean,
 ) {
   const warnings: string[] = [];
+  if (old && !old.instance.location.worldbook && intent.action === "uninstall") {
+    // cw2s rules explicitly belong to a card-only pair, even if a book is unreadable.
+    const copies = new Set(
+      old.regex
+        .map((row) => ruleIdentity(row.id, ""))
+        .filter((id) => !id?.startSlot)
+        .map((id) => id?.regexCopy),
+    );
+    for (const copy of copies) {
+      if (!copy) continue;
+      const owners = possibleOwners(snapshot, old, "regex_copy", copy);
+      if (owners.length) throw new Error("无法排除世界书「" + owners.join("、") + "」仍引用此正则，请核对后再卸载");
+    }
+  }
   if (old?.regexCopy && intent.action !== "migrate") {
     const peers = possibleOwners(snapshot, old, "regex_copy", old.regexCopy);
     if (peers.length) {
@@ -87,7 +102,11 @@ export function planOpening(
   const unreadable = possibleOwners(snapshot, old, "start_slot", start?.id ?? old!.start!.id).filter(
     (name) => !peers.some((g) => g.instance.location.worldbook === name),
   );
-  if (!start && (old?.instance.location.worldbook || old?.startSlot) && (peers.length || unreadable.length)) {
+  if (!start && (peers.length || unreadable.length)) {
+    if (!old?.instance.location.worldbook && !old?.startSlot) {
+      const owners = [books, ...unreadable].filter(Boolean).join("、");
+      throw new Error("无法排除世界书「" + owners + "」仍引用此开局设定，请核对后再卸载");
+    }
     warnings.push(
       "将保留角色卡开局设定。" +
         (books ? "「" + books + "」仍在使用。" : "") +

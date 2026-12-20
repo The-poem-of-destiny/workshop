@@ -3482,6 +3482,91 @@ function withOpening(book, version, instanceId, opening = version) {
     targetWorldbook: book,
   };
 }
+test("a missing index cannot duplicate an existing rule copy on update", async () => {
+  const h = harness();
+  h.state.realUuid = true;
+  const intent = withOpening("A", "1");
+  delete intent.files.start;
+  intent.files.regex = files("x").regex;
+  intent.project.regexKeys = ["a".repeat(32)];
+  const p = await h.manager.preview(intent);
+  await h.manager.confirm(p.previewId);
+  const original = clone(h.state.books.A);
+  h.state.books.A = entries(original);
+  const m = harness(undefined, h.state).manager;
+  const update = {
+    ...intent,
+    action: "update",
+    instanceId: p.instanceId,
+    project: { ...intent.project, version: "2" },
+    files: { ...intent.files, worldbook: files("2").worldbook },
+  };
+  const before = clone(h.state.regex);
+  await assert.rejects(m.preview(update), /正则.*索引/);
+  h.state.books.A = original;
+  const retry = await m.preview(update);
+  await m.confirm(retry.previewId);
+  assert.deepEqual(h.state.regex, before);
+});
+
+test("updating a migrated book keeps the shared opening linked to both books after restart", async () => {
+  const h = harness();
+  const a = await h.manager.preview(withOpening("A", "1"));
+  await h.manager.confirm(a.previewId);
+  const b = await h.manager.preview(withOpening("B", "1"));
+  await h.manager.confirm(b.previewId);
+  const move = await h.manager.preview({
+    action: "migrate",
+    instanceId: b.instanceId,
+    targetWorldbook: "C",
+    createWorldbook: true,
+  });
+  await h.manager.confirm(move.previewId);
+  const c = await h.manager.preview(withOpening("C", "2", move.instanceId));
+  await h.manager.confirm(c.previewId);
+  const m = harness(undefined, h.state).manager;
+  const scan = await m.scan();
+  assert.deepEqual(scan.instances.map((i) => [i.location.worldbook, i.startCount]).sort(), [
+    ["A", 2],
+    ["C", 2],
+  ]);
+  const update = await m.preview(withOpening("A", "2", a.instanceId));
+  await m.confirm(update.previewId);
+  assert.equal(h.state.characterWrites, 2);
+});
+
+for (const condition of ["unreadable", "no index"]) {
+  test("independent card components require checking the original book: " + condition, async () => {
+    const h = harness();
+    h.state.realUuid = true;
+    const intent = withOpening("A", "1");
+    intent.files.regex = files("x").regex;
+    intent.project.regexKeys = ["f".repeat(32)];
+    const p = await h.manager.preview(intent);
+    await h.manager.confirm(p.previewId);
+    if (condition === "unreadable") h.state.fail = "A";
+    else h.state.books.A = entries(h.state.books.A);
+    const m = harness(undefined, h.state).manager;
+    const items = (await m.scan()).instances.filter((i) => !i.location.worldbook);
+    assert.equal(items.length, 2);
+    const writes = h.state.writes;
+    for (const item of items) {
+      await assert.rejects(m.preview({ action: "uninstall", instanceId: item.instanceId }), /A.*核对/);
+    }
+    assert.equal(h.state.writes, writes);
+    h.state.fail = null;
+    if (condition === "unreadable") h.state.books.A = entries(h.state.books.A);
+    const book = await m.preview({ action: "uninstall", instanceId: p.instanceId });
+    await m.confirm(book.previewId);
+    for (const item of items) {
+      const remove = await m.preview({ action: "uninstall", instanceId: item.instanceId });
+      await m.confirm(remove.previewId);
+    }
+    assert.equal(h.state.regex.length, 0);
+    assert.equal(h.state.packs.start.external["cw:tale"], undefined);
+  });
+}
+
 test("shared opening survives scoped removal and explicitly identifies every other dependent book", async () => {
   const h = harness();
   h.state.failPendingSave = true;
