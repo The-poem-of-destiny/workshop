@@ -1,6 +1,7 @@
 import { Check, Copy } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { keyedItems } from "./keyedItems";
+import { WorkshopLink } from "./WorkshopLink";
 import "./markdown.css";
 
 /**
@@ -71,13 +72,13 @@ function trimBareUrl(value: string): string {
 
 function ExternalAnchor({ href, children }: { href: string; children: ReactNode }): ReactNode {
   return (
-    <a className="md-link" href={href} target="_blank" rel="noopener noreferrer">
+    <WorkshopLink className="md-link" href={href}>
       {children}
       <span className="md-external-mark" aria-hidden="true">
         ↗
       </span>
       <span className="sr-only">（外部链接）</span>
-    </a>
+    </WorkshopLink>
   );
 }
 

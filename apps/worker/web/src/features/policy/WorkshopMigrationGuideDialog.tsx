@@ -2,6 +2,7 @@ import { clsx } from "clsx";
 import { useId, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { WorkshopLink } from "../../lib/WorkshopLink";
 import { FAQ_ANSWER_CLASS, FAQ_DIALOG_BODY_CLASS, FAQ_ITEM_CLASS, FAQ_SUMMARY_CLASS } from "./WorkshopFaqDialog";
 
 type GuideAudience = "player" | "author";
@@ -85,9 +86,7 @@ export function WorkshopMigrationGuideDialogContent({
             <div className={FAQ_ANSWER_CLASS}>
               <p>
                 用旧工坊同一个 Discord 账号登录并完成 3 道准入题（满足「鸽子窝成员」或「类脑已验证身份组」其一即可，
-                <a href={communityInviteUrl} target="_blank" rel="noopener noreferrer">
-                  社区入口
-                </a>
+                <WorkshopLink href={communityInviteUrl}>社区入口</WorkshopLink>
                 ）。
               </p>
               <p>

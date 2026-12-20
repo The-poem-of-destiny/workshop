@@ -2,6 +2,7 @@ import { clsx } from "clsx";
 import { useEffect, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { WorkshopLink } from "../../lib/WorkshopLink";
 import { SITE_CHANGELOG, SITE_CHANGELOG_KIND_LABELS, type SiteChangelogItemKind } from "./siteChangelog";
 
 type HelpTab = "faq" | "changelog";
@@ -108,10 +109,7 @@ export function WorkshopFaqDialogContent({
                 账号是否已加入社区服务器并完成基础验证。
               </p>
               <p>
-                若尚未加入，可通过{" "}
-                <a href={communityInviteUrl} target="_blank" rel="noopener noreferrer">
-                  Discord 社区邀请入口
-                </a>{" "}
+                若尚未加入，可通过 <WorkshopLink href={communityInviteUrl}>Discord 社区邀请入口</WorkshopLink>{" "}
                 加入服务器并按指引领取身份组后再回到工坊重试登录。
               </p>
             </div>
@@ -122,10 +120,7 @@ export function WorkshopFaqDialogContent({
             <div className={FAQ_ANSWER_CLASS}>
               <p>
                 作品讨论帖位于社区服务器内部频道。请先确认当前浏览器或客户端登录的 Discord 账号已加入{" "}
-                <a href={communityInviteUrl} target="_blank" rel="noopener noreferrer">
-                  社区服务器
-                </a>{" "}
-                并拥有对应频道浏览权限。
+                <WorkshopLink href={communityInviteUrl}>社区服务器</WorkshopLink> 并拥有对应频道浏览权限。
               </p>
             </div>
           </details>
