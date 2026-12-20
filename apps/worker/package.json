@@ -14,7 +14,7 @@
     "test:watch": "vitest --config vitest.config.ts",
     "web:build": "vite build --config web/vite.config.ts",
     "web:dev": "vite --config web/vite.config.ts",
-    "check:wrangler": "pnpm web:build && wrangler deploy --dry-run --config wrangler.jsonc --env staging",
+    "check:wrangler": "pnpm web:build && node tools/check-wrangler-release.mjs",
     "cf-typegen": "wrangler types --config wrangler.jsonc --include-runtime=false --env-interface=WorkerBindings"
   },
   "dependencies": {
