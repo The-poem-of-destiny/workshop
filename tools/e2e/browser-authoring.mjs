@@ -766,9 +766,11 @@ export async function runAuthorCollectionCheck(ctx) {
 
 async function checkWithdrawalWithExistingDraft(page, editor) {
   const button = (name) => page.getByRole("button", { name, exact: true });
-  // Submit the saved successor without a new local check so it remains in manual review.
+  // Saved draft assets now run local check automatically; wait for the blocking finding to surface
+  // so submitting routes to manual review instead of auto-publishing.
+  await editor.getByRole("button", { name: /^自检阻断 / }).waitFor();
   await button("核对送审").click();
-  await button("提交审核").click();
+  await button("忽略阻断，提交人工审核").click();
   const [created] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith("/versions") && r.request().method() === "POST"),
     button("新建版本").click(),
@@ -779,8 +781,9 @@ async function checkWithdrawalWithExistingDraft(page, editor) {
   await openEditorTab(editor, "合集、记录与管理");
   const pending = editor.locator(".submission-item").first();
   const submittedAt = await pending.getByText(/^提交于 /).textContent();
+  await editor.getByRole("button", { name: /^自检阻断 / }).waitFor();
   await button("核对送审").click();
-  const replace = page.getByRole("dialog").filter({ has: button("替换并送审") });
+  const replace = page.getByRole("dialog").filter({ has: button("忽略阻断并替换送审") });
   await replace.waitFor();
   assert(
     (await replace.textContent()).includes(submittedAt.replace(/^提交于 /, "")),
@@ -854,7 +857,9 @@ export async function runWithdrawAndDeleteCheck(ctx) {
     const mineRes = await api("/api/v1/me/projects", {}, tokens.author);
     const draftEntry = JSON.parse(mineRes.body).items.find((item) => item.project.title === "E2E Taxonomy Draft");
     assert(draftEntry, "E2E Taxonomy Draft exists");
-    const wbBody = JSON.stringify({ entries: [{ uid: 1, key: ["withdraw-test"], content: "withdraw" }] });
+    const wbBody = JSON.stringify({
+      entries: [{ uid: 1, key: ["withdraw-test"], content: "<%_ var withdrawTestHold = 1; _%>" }],
+    });
     const wbRes = await api(
       `/api/v1/projects/${draftEntry.project.id}/versions/${draftEntry.workingVersionId}/files/worldbook`,
       {

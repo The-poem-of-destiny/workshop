@@ -1,8 +1,11 @@
-export const CHECK_POLICY_VERSION = "PW-CODE-POLICY-2026-10-10.1";
+export const CHECK_POLICY_VERSION = "PW-CODE-POLICY-2026-12-20.1";
 
 import { isTrustedStaticMediaUrl } from "../external-links/policy.mjs";
 
-export { TRUSTED_MEDIA_HOSTS as trustedAssetHosts } from "../external-links/policy.mjs";
+export {
+  TRUSTED_MEDIA_HOSTS as trustedAssetHosts,
+  TRUSTED_MEDIA_PROXY_HOSTS as trustedMediaProxyHosts,
+} from "../external-links/policy.mjs";
 
 const CHARINFO_MANAGED_BLOCK_START = "<%# char-info-ejs-builder:start:v2 %>";
 const CHARINFO_MANAGED_BLOCK_END = "<%# char-info-ejs-builder:end:v2 %>";
@@ -87,8 +90,7 @@ function managedBlockLooksLikeCharInfoV2(block) {
     block.includes("const npcName = profile.characterName;") &&
     block.includes("setLocalVar(`char_info.profiles[") &&
     block.includes("gallery: profile.gallery.map(image =>") &&
-    block.includes("status.externalAvatars.partners") &&
-    block.includes("status.externalGalleries.partners")
+    (block.includes("status.externalAvatars.partners") || block.includes("status.externalGalleries.partners"))
   );
 }
 

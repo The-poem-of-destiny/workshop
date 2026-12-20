@@ -7,6 +7,8 @@ import type { MetadataIssue } from "../projectMetadata";
 import type { useSavedEntries } from "./CurrentVersionEntries";
 import type { LocalCheck } from "./checker";
 
+const MAX_INLINE_FINDINGS = 8;
+
 function ChecklistRow({
   status,
   title,
@@ -46,7 +48,7 @@ function ChecklistRow({
         <button
           type="button"
           onClick={onAction}
-          className="shrink-0 rounded border border-border-strong bg-surface-raised px-2.5 py-1 text-xs text-accent-strong"
+          className="shrink-0 rounded border border-border-strong bg-surface-raised px-2.5 py-1 text-xs text-accent-strong hover:border-accent"
         >
           {actionLabel}
         </button>
@@ -62,10 +64,15 @@ function resolveConfirmLabel(input: {
   kind?: "warn" | "block" | "missing" | "pass";
 }): string {
   if (!input.canConfirm) return "请先处理上述未完成项";
+  if (input.kind === "block") {
+    if (input.replacementWarning) {
+      return input.needsAutoSave ? "自动保存并替换送审（人工）" : "忽略阻断并替换送审";
+    }
+    return input.needsAutoSave ? "自动保存并提交人工审核" : "忽略阻断，提交人工审核";
+  }
   if (input.replacementWarning) return input.needsAutoSave ? "自动保存并替换送审" : "替换并送审";
   if (input.needsAutoSave) return "自动保存并提交审核";
   if (input.kind === "warn") return "确认并提交";
-  if (input.kind === "block") return "继续提交";
   return "提交审核";
 }
 
@@ -74,13 +81,23 @@ function resolveFilesDescription(input: {
   hasAnyContent: boolean;
   check: LocalCheck | null;
 }): string {
-  if (input.inventory.loading) return "正在读取已保存内容，请稍候…";
+  if (input.inventory.loading) return "正在读取已保存内容并运行本地自检，请稍候…";
   if (input.inventory.error) return `读取已保存内容失败：${input.inventory.error}`;
   if (!input.hasAnyContent) return "还没有内容文件，请至少上传一种（世界书 / 正则 / 开局设定）";
-  if (input.check?.gate === "block") return `本地预检发现 ${input.check.counts.high} 个需处理项`;
-  if (input.check?.gate === "warn") return `本地预检有 ${input.check.warnings.length} 条提示`;
-  if (input.check) return "本地预检通过";
-  return "将直接提交当前草稿已保存内容，由服务器与审核员复核";
+  if (input.check?.gate === "block") {
+    return `本地自检发现 ${input.check.blockingFindings.length} 个阻断项，无法自动发布；请优先修复后再送审`;
+  }
+  if (input.check?.gate === "warn") {
+    return `无阻断项，有 ${input.check.advisoryFindings.length} 条提示（不影响自动发布）`;
+  }
+  if (input.check) return "本地自检通过（无阻断项，送审后可自动发布）";
+  return "未能完成本地自检；若直接提交将转人工审核";
+}
+
+function resolveFilesRowStatus(input: { filesBlocked: boolean; check: LocalCheck | null }): "ok" | "warn" | "error" {
+  if (input.filesBlocked || input.check?.gate === "block") return "error";
+  if (!input.check || input.check.gate === "warn") return "warn";
+  return "ok";
 }
 
 function resolveProfileTitle(input: {
@@ -131,6 +148,8 @@ export function ProjectSubmissionReview({
   confirm,
   onJumpToMetadataIssue,
   onJumpToFiles,
+  onJumpToCheck,
+  onJumpToVariables,
   onJumpToVisuals,
   onConfirm,
   onCancel,
@@ -158,6 +177,8 @@ export function ProjectSubmissionReview({
   confirm: { kind: "warn" | "block" | "missing" | "pass" } | null;
   onJumpToMetadataIssue: (issue: MetadataIssue | null) => void;
   onJumpToFiles: () => void;
+  onJumpToCheck?: () => void;
+  onJumpToVariables?: () => void;
   onJumpToVisuals: () => void;
   onConfirm: () => void;
   onCancel: () => void;
@@ -172,13 +193,19 @@ export function ProjectSubmissionReview({
   const canConfirm =
     !busy && !frozen && hasWorkingVersion && !checking && !profileBlocked && !filesBlocked && !pendingGallery;
 
+  const isCheckBlocked = check?.gate === "block";
+  const blockingFindings = check?.blockingFindings ?? [];
+  const advisoryFindings = check?.advisoryFindings ?? [];
+  const hasVariableBlocker = blockingFindings.some((item) => item.ruleId === "VAR1" || item.ruleId === "VAR3");
+  const effectiveKind = check ? check.gate : confirm?.kind;
+
   const pendingAutoSaveSummary = [
     metadataDirty ? "未保存的草稿资料" : null,
     pendingCover ? "待上传的新封面" : null,
     ...pendingFileLabels.map((label) => `待上传的${label}`),
   ].filter(Boolean);
 
-  const confirmLabel = resolveConfirmLabel({ canConfirm, replacementWarning, needsAutoSave, kind: confirm?.kind });
+  const confirmLabel = resolveConfirmLabel({ canConfirm, replacementWarning, needsAutoSave, kind: effectiveKind });
   const versionSuffix = versionLabel ? ` · v${versionLabel.replace(/^v/i, "")}` : "";
   const pendingFileSuffix = pendingFileLabels.length > 0 ? ` · 待传 ${pendingFileLabels.join("、")}` : "";
 
@@ -187,10 +214,12 @@ export function ProjectSubmissionReview({
     onCancel();
   }
 
+  const jumpToCheck = onJumpToCheck ?? onJumpToFiles;
+
   return (
     <ConfirmDialog
       open={confirm !== null}
-      title={confirm?.kind === "block" ? "发现需处理问题，仍提交人工复核？" : "核对发版清单并送审"}
+      title={isCheckBlocked ? "发现阻断项，仍提交人工审核？" : "核对发版清单并送审"}
       description={
         <>
           {replacementWarning ? (
@@ -199,8 +228,8 @@ export function ProjectSubmissionReview({
               <br />
             </>
           ) : null}
-          {confirm?.kind === "block"
-            ? "建议先按检查报告修改后再提交；若确有特殊原因，也可继续提交由审核员人工复核。"
+          {isCheckBlocked
+            ? "当前内容存在阻断自动发布的问题，建议先按自检报告修改后再送审；若确有特殊需求，也可强行提交转人工审核。"
             : "提交后当前草稿版本将进入审核队列并冻结，线上已公开版本不受影响。"}
           {isFirstPublication ? (
             <>
@@ -211,6 +240,7 @@ export function ProjectSubmissionReview({
         </>
       }
       confirmLabel={confirmLabel}
+      danger={isCheckBlocked}
       confirmDisabled={!canConfirm}
       busy={busy}
       onConfirm={onConfirm}
@@ -243,12 +273,81 @@ export function ProjectSubmissionReview({
         />
 
         <ChecklistRow
-          status={filesBlocked ? "error" : "ok"}
-          title={`草稿内容文件（已保存 ${saved} 条${pendingFileSuffix}）`}
+          status={resolveFilesRowStatus({ filesBlocked, check })}
+          title={`草稿内容文件与本地自检（已保存 ${saved} 条${pendingFileSuffix}）`}
           description={resolveFilesDescription({ inventory, hasAnyContent, check })}
-          actionLabel={filesBlocked ? "去上传文件" : undefined}
-          onAction={filesBlocked ? () => go(onJumpToFiles) : undefined}
+          actionLabel={filesBlocked ? "去上传文件" : isCheckBlocked ? "查看阻断项" : undefined}
+          onAction={filesBlocked ? () => go(onJumpToFiles) : isCheckBlocked ? () => go(jumpToCheck) : undefined}
         />
+
+        {isCheckBlocked && blockingFindings.length > 0 ? (
+          <div className="grid gap-2 rounded-lg border border-danger/40 bg-danger/10 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className="text-xs font-semibold text-danger">
+                阻断自动发布的问题（共 {blockingFindings.length} 项）
+              </strong>
+              <div className="flex flex-wrap gap-1.5">
+                {hasVariableBlocker && onJumpToVariables ? (
+                  <button
+                    type="button"
+                    onClick={() => go(onJumpToVariables)}
+                    className="rounded border border-accent-border bg-surface-raised px-2 py-0.5 text-[11px] font-medium text-accent-strong hover:border-accent"
+                  >
+                    去补变量声明
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => go(jumpToCheck)}
+                  className="rounded border border-border-strong bg-surface-raised px-2 py-0.5 text-[11px] font-medium text-ink hover:border-accent"
+                >
+                  查看完整报告
+                </button>
+              </div>
+            </div>
+            <ul className="m-0 grid max-h-48 list-none gap-1.5 overflow-auto p-0 text-xs text-ink">
+              {keyedItems(blockingFindings.slice(0, MAX_INLINE_FINDINGS)).map(({ item: finding, key }) => (
+                <li key={key} className="rounded border border-danger/25 bg-surface px-2.5 py-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="rounded bg-[rgba(224,120,120,0.18)] px-1.5 py-px text-[10px] font-semibold text-danger">
+                      阻断
+                    </span>
+                    <code className="text-[11px] text-accent-strong">{finding.ruleId}</code>
+                    <strong className="font-medium text-ink">{finding.title}</strong>
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-muted">
+                    {[finding.book, finding.entry, Number.isFinite(finding.line) ? `第 ${finding.line} 行` : ""]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {blockingFindings.length > MAX_INLINE_FINDINGS ? (
+              <p className="m-0 text-[11px] text-muted">
+                另有 {blockingFindings.length - MAX_INLINE_FINDINGS} 项阻断，请点击「查看完整报告」逐项处理。
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {!isCheckBlocked && advisoryFindings.length > 0 ? (
+          <div className="grid gap-1.5 rounded-lg border border-warning/35 bg-warning/10 p-3">
+            <strong className="text-xs font-semibold text-warning">
+              提示项（共 {advisoryFindings.length} 条 · 不阻断自动发布）
+            </strong>
+            <ul className="m-0 grid max-h-40 gap-1.5 overflow-auto pl-4 text-xs leading-normal text-ink">
+              {keyedItems(advisoryFindings.slice(0, MAX_INLINE_FINDINGS)).map(({ item: finding, key }) => (
+                <li key={key}>
+                  <strong>
+                    [{finding.ruleId}] {finding.title}
+                  </strong>
+                  {finding.entry ? <span className="text-muted"> · {finding.entry}</span> : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
 
         {pendingAutoSaveSummary.length > 0 ? (
           <ChecklistRow
@@ -269,19 +368,6 @@ export function ProjectSubmissionReview({
         ) : null}
 
         {fileError ? <FieldError role="alert">有新选文件读取失败，未能读取的文件不会参与本次送审。</FieldError> : null}
-
-        {confirm?.kind === "warn" && check && check.warnings.length > 0 ? (
-          <ul className="m-0 grid max-h-60 gap-1.5 overflow-auto pl-4.5 text-compact leading-normal text-ink">
-            {keyedItems(check.warnings).map(({ item: finding, key }) => (
-              <li key={key}>
-                <strong>
-                  [{finding.ruleId}] {finding.title}
-                </strong>
-                {finding.entry ? <span className="text-muted"> · {finding.entry}</span> : null}
-              </li>
-            ))}
-          </ul>
-        ) : null}
       </div>
     </ConfirmDialog>
   );

@@ -2,6 +2,7 @@ import { clsx } from "clsx";
 import { ArrowLeft, Eye } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { handleTabListKeyDown, TabButton } from "../../../components/ui/tabs";
+import type { LocalCheck } from "./checker";
 import type { Recovery } from "./draftWrite";
 import type { EditorActions, EditorTabId } from "./editorState";
 
@@ -268,6 +269,8 @@ export function EditorTopBar({
   statusText,
   hasError = false,
   onLocateError,
+  check = null,
+  onLocateCheck,
   subtitle,
   activeTab,
   dirtyTabs,
@@ -292,6 +295,8 @@ export function EditorTopBar({
   statusText: string;
   hasError?: boolean;
   onLocateError?: () => void;
+  check?: LocalCheck | null;
+  onLocateCheck?: () => void;
   subtitle: string;
   activeTab: EditorTabId;
   dirtyTabs: ReadonlySet<EditorTabId>;
@@ -333,6 +338,27 @@ export function EditorTopBar({
               className="inline-flex h-6 items-center rounded-full border border-danger/45 bg-danger/10 px-2.5 text-xs font-medium text-danger transition-colors hover:border-danger hover:bg-danger/20 disabled:opacity-50"
             >
               去修改
+            </button>
+          ) : null}
+          {!readOnly && check && onLocateCheck ? (
+            <button
+              type="button"
+              disabled={anyBusy}
+              onClick={onLocateCheck}
+              className={clsx(
+                "inline-flex h-6 items-center rounded-full border px-2.5 text-xs font-medium transition-colors disabled:opacity-50",
+                check.blockingFindings.length > 0
+                  ? "border-danger/50 bg-danger/12 text-danger hover:border-danger hover:bg-danger/20"
+                  : check.advisoryFindings.length > 0
+                    ? "border-warning/45 bg-warning/10 text-warning hover:border-warning hover:bg-warning/20"
+                    : "border-[rgba(121,201,133,0.4)] bg-[rgba(121,201,133,0.1)] text-[#9ad9a2] hover:border-[#79c985]",
+              )}
+            >
+              {check.blockingFindings.length > 0
+                ? `自检阻断 ${check.blockingFindings.length}`
+                : check.advisoryFindings.length > 0
+                  ? `自检提示 ${check.advisoryFindings.length}`
+                  : "自检通过"}
             </button>
           ) : null}
         </>

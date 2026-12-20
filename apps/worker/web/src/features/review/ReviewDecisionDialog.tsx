@@ -77,7 +77,7 @@ export function ReviewDecisionDialog({
           {decision === "reject"
             ? "拒绝理由（必填）"
             : manualApproval
-              ? "人工批准说明（至少 8 个字符）"
+              ? "人工批准说明（必填，至少 1 个字符）"
               : "审核说明（可选）"}
         </span>
         <textarea

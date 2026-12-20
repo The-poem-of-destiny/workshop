@@ -349,3 +349,29 @@ test("start content packs pass green when clean and surface untrusted links or H
   ]);
   assert.ok(collected.every((item) => item.sources.includes("start")));
 });
+
+test("trusts wsrv.nl media proxy URLs only when proxying verified trusted media hosts safely", () => {
+  for (const trustedImg of [
+    '<img src="https://wsrv.nl/?url=files.catbox.moe/isagz7.png">',
+    '<img src="https://wsrv.nl/?url=https://files.catbox.moe/isagz7.webp&w=400&output=webp">',
+    '<img src="https://wsrv.nl/?url=ssl:i.ibb.co/demo/pic.jpg">',
+  ]) {
+    const res = report(trustedImg);
+    assert.equal(has(res, "U2"), false, `should trust ${trustedImg}: ${JSON.stringify(res.findings)}`);
+    assert.equal(res.audit, "green");
+  }
+
+  for (const untrusted of [
+    '<img src="https://wsrv.nl/?url=evil.example/a.png">',
+    '<img src="https://wsrv.nl/?url=http://files.catbox.moe/a.png">',
+    '<img src="https://wsrv.nl/?url=files.catbox.moe/not-an-image.html">',
+    '<img src="https://wsrv.nl/?url=files.catbox.moe/a.png&default=https://evil.example/track.png">',
+    '<img src="https://wsrv.nl/?url=files.catbox.moe/a.png&errorredirect=https://evil.example/r">',
+    '<img src="https://wsrv.nl/?url=wsrv.nl/?url=files.catbox.moe/a.png">',
+    '<a href="https://wsrv.nl/?url=files.catbox.moe/a.png">link</a>',
+    '<img src="https://l.urusai.cc/WFjf8.png">',
+  ]) {
+    const res = report(untrusted);
+    assert.equal(has(res, "U2"), true, `must flag U2 for ${untrusted}: ${JSON.stringify(res.findings)}`);
+  }
+});

@@ -95,7 +95,7 @@ export function useReviewDecision({
     (decision === "reject"
       ? trimmedReason.length === 0
       : decision === "approve" && manualApproval
-        ? trimmedReason.length < 8
+        ? trimmedReason.length === 0
         : false);
   function openDecision(kind: "approve" | "reject", prefillReason?: string): void {
     if (!canDecide) return;
@@ -117,8 +117,8 @@ export function useReviewDecision({
       onError("拒绝审核必须填写理由。");
       return;
     }
-    if (currentDecision === "approve" && manualApproval && trimmedReason.length < 8) {
-      onError("人工批准需要至少 8 个字符的说明。");
+    if (currentDecision === "approve" && manualApproval && trimmedReason.length === 0) {
+      onError("人工批准需要填写说明（至少 1 个字符）。");
       return;
     }
     setBusy(true);

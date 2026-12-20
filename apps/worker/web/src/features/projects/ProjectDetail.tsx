@@ -40,6 +40,7 @@ import {
 } from "./detailStyles";
 import { ProjectCommunity } from "./ProjectCommunity";
 import { ProjectExperienceNotes } from "./ProjectExperienceNotes";
+import { ProjectExternalLinks } from "./ProjectExternalLinks";
 import { ProjectMedia } from "./ProjectMedia";
 import { ProjectRequirements } from "./ProjectRequirements";
 import { ProjectSourcePreview } from "./ProjectSourcePreview";
@@ -597,6 +598,11 @@ export function ProjectDetail({
               <DetailChangelogSection changelog={changelog} versionLabel={versionLabel} />
               {detail.requirements ? <ProjectRequirements value={detail.requirements} /> : null}
               <ProjectVariableUsage value={detail.variableUsage} />
+              <ProjectExternalLinks
+                key={`links:${detail.id}:${detail.publishedVersionId ?? ""}`}
+                detail={detail}
+                loggedIn={loggedIn}
+              />
               <ProjectSourcePreview
                 key={`${detail.id}:${detail.publishedVersionId ?? ""}`}
                 project={detail}
