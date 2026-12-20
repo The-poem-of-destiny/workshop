@@ -2,8 +2,10 @@ import { ArrowLeft } from "lucide-react";
 import {
   Activity,
   Component,
+  type Dispatch,
   lazy,
   type ReactNode,
+  type SetStateAction,
   Suspense,
   useEffect,
   useLayoutEffect,
@@ -248,7 +250,7 @@ export function WorkshopGlobalDialogs({
   completePolicy: ReturnType<typeof useWorkshopSession>["completePolicy"];
   logout: ReturnType<typeof useWorkshopSession>["logout"];
   discordPrompt: DiscordPromptTarget | null;
-  setDiscordPrompt: (target: DiscordPromptTarget | null) => void;
+  setDiscordPrompt: Dispatch<SetStateAction<DiscordPromptTarget | null>>;
   helpDialog: "faq" | "migration" | null;
   setHelpDialog: (dialog: "faq" | "migration" | null) => void;
   inboxOpen: boolean;
@@ -383,7 +385,7 @@ export function WorkshopGlobalDialogs({
       <DiscordLinkPrompt
         target={discordPrompt}
         communityInviteUrl={communityInviteUrl}
-        onClose={() => setDiscordPrompt(null)}
+        onClose={() => setDiscordPrompt((current) => (current === discordPrompt ? null : current))}
       />
 
       {migrationGuideOpen ? (
