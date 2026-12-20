@@ -12,7 +12,7 @@ This application contains the backend and its React site. The Web build is serve
 | Content validation and submission processing | [`src/content-service.ts`](src/content-service.ts), [`src/content-checker.ts`](src/content-checker.ts), [`src/storage/content-reviews.ts`](src/storage/content-reviews.ts); checker implementation belongs to [`packages/content`](../../packages/content/) |
 | Database structure and runtime bindings | Numbered SQL in [`migrations/`](migrations/); bindings and asset routing in [`wrangler.jsonc`](wrangler.jsonc), binding types in [`src/env.ts`](src/env.ts) |
 | Client bundle distribution rather than host installation logic | [`src/http/routes/client-api.ts`](src/http/routes/client-api.ts) |
-| Author submission token scope and self-updating AI Skill assets | [`src/http/submission-token.ts`](src/http/submission-token.ts), [`src/http/routes/agent-submission.ts`](src/http/routes/agent-submission.ts), [`agent-submission/`](agent-submission/) (`SKILL.md`, `submit.mjs`, `refs/*.md`) |
+| Author submission token scope and self-updating AI Skill assets | [`src/http/submission-token.ts`](src/http/submission-token.ts), [`src/http/routes/agent-submission.ts`](src/http/routes/agent-submission.ts), [`agent-submission/`](agent-submission/) (`SKILL.md`, `submit.mjs`, `pack.mjs`, `refs/*.md`, `schemas/*.schema.json`) |
 
 Shared request/response schemas belong to [`packages/contracts`](../../packages/contracts/), and reusable domain rules to [`packages/domain`](../../packages/domain/). Current HTTP behavior is documented in the [Worker API reference](../../docs/reference/worker-api.md); bindings, authentication configuration and caching are covered by the [runtime reference](../../docs/reference/runtime-configuration.md).
 

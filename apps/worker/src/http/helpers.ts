@@ -67,6 +67,7 @@ export function isReadOnlyRequest(method: string, pathname: string): boolean {
     case "/api/v1/agent/submission/manifest":
     case "/api/v1/agent/submission/skill.md":
     case "/api/v1/agent/submission/submit.mjs":
+    case "/api/v1/agent/submission/pack.mjs":
     case "/api/v1/agent/submission/meta.json":
     case "/client/stable/index.js":
     case "/client/staging/index.js":
@@ -81,8 +82,9 @@ export function isReadOnlyRequest(method: string, pathname: string): boolean {
   // Companion metadata validates its segments and only reads site settings.
   if (/^\/api\/v1\/companion-scripts\/[^/%]+(?:\/versions\/[^/%]+)?$/.test(pathname)) return true;
 
-  // Agent submission reference docs are pure in-memory static Markdown.
+  // Agent submission reference docs and JSON schemas are pure in-memory static payloads.
   if (/^\/api\/v1\/agent\/submission\/refs\/[a-z0-9-]+(?:\.md)?$/.test(pathname)) return true;
+  if (/^\/api\/v1\/agent\/submission\/schemas\/[a-z0-9-]+(?:\.schema\.json|\.json)?$/.test(pathname)) return true;
 
   return false;
 }

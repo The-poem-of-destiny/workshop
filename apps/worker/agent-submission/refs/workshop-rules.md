@@ -1,6 +1,6 @@
 ---
 id: workshop-rules
-title: 工坊投稿与过检手册：分类边界、世界书命名、外链白名单与最小模板
+title: 工坊投稿与过检手册：分类边界、世界书命名与外链白名单
 targetCardVersion: "命定之诗与黄昏之歌 v4.3.4"
 hostBaseline: "SillyTavern 1.19.0 / 酒馆助手 4.11.3 / EJS 1.17.9"
 updatedAt: "2026-12-20"
@@ -9,7 +9,7 @@ updatedAt: "2026-12-20"
 # 工坊投稿与过检手册
 
 > 适用本体卡版本：**《命定之诗与黄昏之歌》v4.3.4**（宿主基线：SillyTavern 1.19.0 / 酒馆助手 4.11.3 / EJS 1.17.9）。
-> 机械格式校验（字数、标签上限、图片魔数/体积、EJS/外链检查）已内建在 `submit.mjs` 与 `browser-checker.js` 中，本页聚焦语义边界与可直接照抄的世界书骨架。
+> 元数据完整结构见 `node submit.mjs schema project-metadata`；世界书与正则打包/解包请直接使用 `pack.mjs`；固定格式校验已内建在 `submit.mjs` 与 `browser-checker.js` 中。
 
 ## 1. 六大主分类边界
 
@@ -24,11 +24,7 @@ updatedAt: "2026-12-20"
 
 ## 2. 世界书 DLC 命名、分组与关系标记
 
-标准格式：
-
-```text
-[DLC][类别][组名]描述内容(作者-附加信息)
-```
+标准格式：`[DLC][类别][组名]描述内容(作者-附加信息)`
 
 - **工坊自动规范化**：上传保存时工坊自动规范为 `[工坊][DLC][类别][组名]...`（供「创意工坊」Tab 按组开关）；含 `[命定系统]` 的核心条目仅加 `[工坊]` 前缀；`开局设定` 配套世界书默认归入 `[其他]`。
 - **同组打包**：`[DLC][类别][组名]` 三段完全相同的条目自动归为一组，一键启用/禁用。
@@ -47,49 +43,3 @@ updatedAt: "2026-12-20"
   - `https://files.catbox.moe/...`
   - `https://i.ibb.co/...`（必须是 `i.ibb.co` 直链，**不要**填 `ibb.co/...` 网页地址）
   - `https://wsrv.nl/...`（仅代理上述受信任直链时免告警）
-
-## 4. 可直接照抄的模板
-
-### 模板 A：最小合规世界书 JSON（带 `[DLC]` 命名与安全 EJS 块）
-
-```json
-{
-  "entries": {
-    "0": {
-      "uid": 0,
-      "comment": "[DLC][世界与事件][示例模组]核心设定(作者名)",
-      "key": ["触发关键词A", "触发关键词B"],
-      "keysecondary": [],
-      "selective": true,
-      "selectiveLogic": 0,
-      "constant": false,
-      "disable": false,
-      "position": 1,
-      "order": 600,
-      "depth": 4,
-      "role": 0,
-      "excludeRecursion": true,
-      "preventRecursion": true,
-      "content": "<%_ {\n  const lv = getMessageVar('stat_data.主角.等级', { defaults: 1 });\n  if (lv >= 5) { _%>\n这里是达到 5 级后生效的设定正文。\n<%_ } } _%>"
-    }
-  }
-}
-```
-
-### 模板 B：项目元数据中的 `variableUsage` 声明示例（写入 `stat_data` 时使用）
-
-```json
-{
-  "variableUsage": {
-    "schemaVersion": 1,
-    "entries": [
-      {
-        "scope": "stat_data",
-        "path": "事件.示例模组",
-        "access": "write",
-        "purpose": "记录示例模组当前剧情进度"
-      }
-    ]
-  }
-}
-```

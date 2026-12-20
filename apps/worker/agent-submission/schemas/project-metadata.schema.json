@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Workshop Project Metadata Schema",
+  "description": "创意工坊 create-project（要求 title 与 projectType）与 patch-project（全部字段可选）的严格请求体定义。",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "summary": { "type": ["string", "null"], "maxLength": 50 },
+    "changelog": { "type": ["string", "null"], "maxLength": 50000 },
+    "description": { "type": ["string", "null"], "maxLength": 100000 },
+    "projectType": {
+      "type": "string",
+      "enum": ["系统核心", "角色", "世界与事件", "玩法机制", "美化与优化", "开局设定"]
+    },
+    "includedTypes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["角色", "世界与事件", "玩法机制", "美化与优化", "开局设定"]
+      },
+      "description": "不得包含主分类自身或「系统核心」。"
+    },
+    "schemaVersion": { "type": ["string", "null"], "maxLength": 32 },
+    "versionLabel": { "type": ["string", "null"], "maxLength": 80 },
+    "tags": {
+      "type": "array",
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+    },
+    "discordThreadUrl": { "type": ["string", "null"] },
+    "coverPositionX": { "type": "number", "minimum": 0, "maximum": 100 },
+    "coverPositionY": { "type": "number", "minimum": 0, "maximum": 100 },
+    "coverZoom": { "type": "number", "minimum": 1, "maximum": 3 },
+    "requirements": {
+      "type": ["object", "null"],
+      "properties": {
+        "recommended": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "properties": {
+              "projectId": { "type": "string" },
+              "note": { "type": ["string", "null"], "maxLength": 300 }
+            }
+          }
+        }
+      }
+    },
+    "variableUsage": {
+      "type": ["object", "null"],
+      "required": ["schemaVersion", "entries"],
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["scope", "path", "access"],
+            "properties": {
+              "scope": { "enum": ["stat_data", "chat", "global", "message"] },
+              "path": { "type": "string", "minLength": 1 },
+              "access": { "enum": ["read", "write", "read_write"] },
+              "purpose": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "authorTokenEstimate": {
+      "type": ["object", "null"],
+      "description": "项目级或条目级 Token 常态/峰值估算，最高上限不得小于常态上限。"
+    }
+  }
+}

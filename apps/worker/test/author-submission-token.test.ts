@@ -536,7 +536,9 @@ describe("author submission token API and manifest", () => {
         ).status,
       ).toBe(200);
       expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/manifest`)).status).toBe(200);
+      expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/pack.mjs`)).status).toBe(200);
       expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/refs/start-pack.md`)).status).toBe(200);
+      expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/schemas/start-pack.schema.json`)).status).toBe(200);
       expect(
         (
           await SELF.fetch(`${ORIGIN}/api/v1/me/projects`, {
@@ -579,6 +581,7 @@ describe("author submission token API and manifest", () => {
       files: {
         skill: { url: string; sha256: string };
         script: { url: string; sha256: string };
+        pack: { url: string; sha256: string };
         meta: { url: string; sha256: string };
         checker: { url: string; sha256: string; revision: string };
       };
@@ -589,30 +592,43 @@ describe("author submission token API and manifest", () => {
         targetCardVersion: string;
         bytes: number;
       }>;
+      schemas: Array<{
+        id: string;
+        url: string;
+        sha256: string;
+        targetCardVersion: string;
+        bytes: number;
+      }>;
     };
     expect(manifest.apiBaseUrl).toBe("https://workshop.canonical.example");
     expect(manifest.cardCompatibility.version).toBe("4.3.4");
     expect(manifest.references.length).toBe(8);
+    expect(manifest.schemas.length).toBe(3);
     expect(manifest.files.skill.url).toBe("https://workshop.canonical.example/api/v1/agent/submission/skill.md");
+    expect(manifest.files.pack.url).toBe("https://workshop.canonical.example/api/v1/agent/submission/pack.mjs");
     expect(manifest.files.checker.url).toBe(
       `https://workshop.canonical.example/client/checker/v/${manifest.files.checker.revision}/browser-checker.js`,
     );
 
     const skillRes = await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/skill.md`);
     const scriptRes = await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/submit.mjs`);
+    const packRes = await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/pack.mjs`);
     const metaRes = await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/meta.json`);
     expect(skillRes.headers.get("cache-control")).toBe("no-store");
     expect(scriptRes.headers.get("cache-control")).toBe("no-store");
+    expect(packRes.headers.get("cache-control")).toBe("no-store");
     expect(metaRes.headers.get("cache-control")).toBe("no-store");
 
     const skillText = await skillRes.text();
     const scriptText = await scriptRes.text();
+    const packText = await packRes.text();
     const metaText = await metaRes.text();
 
     expect(skillText).toContain("https://workshop.canonical.example/api/v1/agent/submission/manifest");
     expect(skillText).not.toContain("<API_BASE_URL>");
     expect((await sha256Text(skillText)).sha256).toBe(manifest.files.skill.sha256);
     expect((await sha256Text(scriptText)).sha256).toBe(manifest.files.script.sha256);
+    expect((await sha256Text(packText)).sha256).toBe(manifest.files.pack.sha256);
     expect((await sha256Text(metaText)).sha256).toBe(manifest.files.meta.sha256);
 
     // Every advertised reference doc is reachable with matching sha256 and no-store
@@ -626,8 +642,23 @@ describe("author submission token API and manifest", () => {
       expect(refText).toContain("v4.3.4");
     }
 
-    // Unknown or traversal ref IDs return 404
+    // Every advertised JSON Schema is valid JSON with matching sha256 and no-store
+    for (const schema of manifest.schemas) {
+      expect(schema.url).toBe(
+        `https://workshop.canonical.example/api/v1/agent/submission/schemas/${schema.id}.schema.json`,
+      );
+      const schemaRes = await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/schemas/${schema.id}.schema.json`);
+      expect(schemaRes.status).toBe(200);
+      expect(schemaRes.headers.get("cache-control")).toBe("no-store");
+      const schemaText = await schemaRes.text();
+      expect((await sha256Text(schemaText)).sha256).toBe(schema.sha256);
+      const parsedSchema = JSON.parse(schemaText) as { $schema?: string };
+      expect(parsedSchema.$schema).toContain("json-schema.org");
+    }
+
+    // Unknown or traversal IDs return 404
     expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/refs/nonexistent.md`)).status).toBe(404);
     expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/refs/..%2FSKILL.md`)).status).toBe(404);
+    expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/schemas/nonexistent.schema.json`)).status).toBe(404);
   });
 });

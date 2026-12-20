@@ -5,7 +5,12 @@
   "rules": [
     {
       "type": "Text",
-      "globs": ["**/agent-submission/SKILL.md", "**/agent-submission/refs/*.md", "**/agent-submission/submit.mjs"],
+      "globs": [
+        "**/agent-submission/SKILL.md",
+        "**/agent-submission/refs/*.md",
+        "**/agent-submission/submit.mjs",
+        "**/agent-submission/pack.mjs"
+      ],
       "fallthrough": false
     }
   ],

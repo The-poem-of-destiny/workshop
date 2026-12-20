@@ -481,6 +481,45 @@ async function runRef(args) {
   return null;
 }
 
+async function runSchemas() {
+  const manifest = await fetchManifest();
+  const schemas = Array.isArray(manifest.schemas) ? manifest.schemas : [];
+  return {
+    skillVersion: manifest.skillVersion,
+    cardCompatibility: manifest.cardCompatibility ?? null,
+    schemas: schemas.map((item) => ({
+      id: item.id,
+      title: item.title,
+      description: item.description,
+      targetCardVersion: item.targetCardVersion,
+      bytes: item.bytes,
+    })),
+  };
+}
+
+async function runSchema(args) {
+  const outPath = parseFlag(args, "--out");
+  const [id] = args;
+  if (!id) fail("用法: schema <id> [--out <file.schema.json>]");
+  const manifest = await fetchManifest();
+  const schemas = Array.isArray(manifest.schemas) ? manifest.schemas : [];
+  const target = schemas.find((item) => item.id === id);
+  if (!target) {
+    fail(`未找到 JSON Schema "${id}"`, { availableIds: schemas.map((item) => item.id) });
+  }
+  const content = await fetchPublicText(target.url);
+  const actualSha = sha256Hex(Buffer.from(content, "utf8"));
+  if (actualSha !== target.sha256) {
+    fail("Schema SHA-256 校验失败，已中止使用", { id, expected: target.sha256, actual: actualSha });
+  }
+  if (outPath) {
+    await writeFile(outPath, content, "utf8");
+    return { id, writtenTo: outPath, sha256: actualSha, targetCardVersion: target.targetCardVersion };
+  }
+  process.stdout.write(content);
+  return null;
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const cmd = args.shift();
@@ -491,6 +530,8 @@ async function main() {
         "公开只读 / 本地预检命令（无需 Token）:",
         "  refs [--type <主分类>]                              列出可用的创作参考资料及对应本体版本",
         "  ref <id> [--out <file.md>]                          按需拉取并校验指定参考文档",
+        "  schemas                                             列出可用的 JSON Schema 定义",
+        "  schema <id> [--out <file.schema.json>]              按需拉取并校验指定 JSON Schema",
         "  validate-metadata --mode create|patch --file <f>    离线校验项目元数据 JSON",
         "  check [--worldbook f] [--regex f] [--start f] [--out submit-body.json]",
         "                                                      执行文件预检并拉取官方检查器生成送审体",
@@ -522,6 +563,15 @@ async function main() {
       const refResult = await runRef(args);
       if (refResult === null) return;
       result = refResult;
+      break;
+    }
+    case "schemas":
+      result = await runSchemas();
+      break;
+    case "schema": {
+      const schemaResult = await runSchema(args);
+      if (schemaResult === null) return;
+      result = schemaResult;
       break;
     }
     case "validate-metadata": {

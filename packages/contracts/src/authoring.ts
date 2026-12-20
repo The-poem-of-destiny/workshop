@@ -331,6 +331,19 @@ export const agentSubmissionReferenceEntrySchema = z
   })
   .strict();
 
+export const agentSubmissionSchemaEntrySchema = z
+  .object({
+    id: z.string().regex(/^[a-z0-9-]+$/),
+    title: z.string().min(1).max(160),
+    description: z.string().min(1).max(240),
+    targetCardVersion: z.string().min(1).max(80),
+    url: z.string().min(1),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    contentType: z.literal("application/schema+json; charset=utf-8"),
+    bytes: z.number().int().nonnegative(),
+  })
+  .strict();
+
 export const agentSubmissionManifestSchema = z
   .object({
     skillVersion: z.string().min(1).max(64),
@@ -361,6 +374,7 @@ export const agentSubmissionManifestSchema = z
       .object({
         skill: agentSubmissionFileEntrySchema,
         script: agentSubmissionFileEntrySchema,
+        pack: agentSubmissionFileEntrySchema,
         meta: agentSubmissionFileEntrySchema,
         checker: z
           .object({
@@ -373,5 +387,6 @@ export const agentSubmissionManifestSchema = z
       })
       .strict(),
     references: z.array(agentSubmissionReferenceEntrySchema),
+    schemas: z.array(agentSubmissionSchemaEntrySchema),
   })
   .strict();

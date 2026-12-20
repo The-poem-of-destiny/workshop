@@ -1,120 +1,78 @@
 ---
 id: events
-title: 剧情事件开发指南：信号事件与主线事件完整模板
+title: 剧情事件状态设计：事件.信号 与 stat_data.事件 自定义路径
 targetCardVersion: "命定之诗与黄昏之歌 v4.3.4"
 hostBaseline: "SillyTavern 1.19.0 / 酒馆助手 4.11.3 / EJS 1.17.9"
 updatedAt: "2026-12-20"
 ---
 
-# 剧情事件开发指南（信号事件 / 主线事件）
+# 剧情事件状态设计（`事件.信号` 与 `stat_data.事件` 自定义路径）
 
 > 适用本体卡版本：**《命定之诗与黄昏之歌》v4.3.4**（宿主基线：SillyTavern 1.19.0 / 酒馆助手 4.11.3 / EJS 1.17.9）。
 > 动手前请先向作者确认目标版本是否为 v4.3.4。
 
-## 1. 三种事件写法选型
+## 1. 两种状态管理方式（推荐使用 `事件.信号`）
 
-| 写法 | 状态存储位置 | 能否并行 | 适用场景 |
-| --- | --- | --- | --- |
-| **信号事件（DLC 首选）** | `stat_data.事件.信号` 数组（只追加不删除） | **能** | 支线、角色个人剧情、分阶段奖励、可与主线并存的剧情 |
-| **主线事件** | 全局槽位 `事件.开启 / 结束 / 标题 / 阶段 / 已完成事件` | 否（全卡同时仅 1 个） | 多章节、需要独占叙事的长线大剧情 |
-| **世界事件** | `stat_data.事件.<专属命名空间>.*` | **能** | 按等级或世界时间推进的后台大事件 |
+> **前提认知**：`stat_data.事件` 整块对大模型默认不可见（状态输出会省略 `事件`）。模型只能按本轮 `<event>` 提示写入 `<UpdateVariable>`，因此务必在提示中注明“事件下属变量已完成初始化，即便不可见也不允许重新初始化”。
 
-> **关键须知**：`stat_data.事件` 整块对模型不可见。模型只能根据本轮 `<event>` 中的指令写入 `<UpdateVariable>`，因此务必在提示中注明“事件下属所有变量已完成初始化，即便不可见，也不允许重新初始化”。
+| 方式 | 状态位置 | 适用场景与特点 |
+| --- | --- | --- |
+| **`stat_data.事件.信号`（推荐）** | `stat_data.事件.信号` 字符串数组 | 通过往数组追加唯一信号字符串标记触发、分支与里程碑；多个事件天然并行互不冲突；模型只需执行单条 `insert /事件/信号/-`，稳定可靠。 |
+| **`stat_data.事件.<自定义路径>`** | `stat_data.事件.<专属命名空间>.*` | 适合需要结构化细粒度状态（如房间号、计数器、多维进度对象、赛程表）或由 EJS 自行读写的复杂事件；常与 `事件.信号` 配合使用。 |
 
----
+## 2. 编写要点与完成后清理建议
 
-## 2. 可直接照抄的「信号事件」模板（DLC 支线推荐）
+1. **命名唯一性**：无论使用信号还是自定义路径，都必须带**全卡唯一的事件专属前缀**（例如 `某模组_` + 语义 + 短随机后缀），防止不同 DLC 之间撞名或被模型猜测编造。
+2. **事件完成后务必清理多余状态**：
+   - 使用 `事件.信号` 时：注意模型侧受命令保护只能追加信号，但事件结束后**建议在 EJS 脚本中清理掉本事件产生的多余中间过程信号**（只保留必要的最终完结/结局标记，避免存档信号数组无限膨胀）。
+   - 使用 `stat_data.事件.<自定义路径>` 时：**同样建议在事件完成后清理掉多余的中间字段或临时状态对象**，仅保留必要的完成标记。
+3. **声明变量写入**：凡在 EJS 中直接调用 `setMessageVar` 写入 `stat_data.事件.信号` 或 `stat_data.事件.<自定义路径>`，都应在项目元数据 `variableUsage` 中如实声明，避免触发 `VAR1`。
+4. **不要使用旧的全局单槽位写法**：不推荐依赖全局独占槽位来管理新 DLC 事件，以免与其他事件互相阻塞。
 
-- 蓝灯条目（`constant: true`），指定深度 `depth: 1`、`role: 0`（系统）、`order: 114514`。
-- 信号名使用 **全卡唯一前缀 + 语义 + 随机短后缀**（如 `雾松支线_st82`），避免模型猜测编造。
-- `/事件/信号` 受命令保护：**只允许 `insert` 到 `/事件/信号/-`**，删除或覆盖会被丢弃；状态推进一律追加新信号。
+## 3. 可参考的本体事件（请在本体世界书中直接查阅）
+
+写复杂事件或信号事件链前，强烈建议直接翻看本体世界书中的以下既有事件作为范例：
+
+- **信号与分支事件链**：`斯芬克斯猜猜迷`、`神选者`、`春日探索团`、`幽影`
+- **长线多幕与混合状态事件**：`瓷化密室`、`冰之歌`、`厨王争霸赛`、`雾人的新女王`
+- **无状态按世界历流转事件**：`巡回马戏团`
+
+## 4. 信号事件最小 EJS 骨架
+
+蓝灯条目放 `指定深度`（`depth: 1`、`role: 0`、`order: 114514`），用 `{ ... }` 包裹：
 
 ```ejs
 <%_ {
-  if (!Array.isArray(getMessageVar('stat_data.事件.信号'))) {
+  const rawSignals = getMessageVar('stat_data.事件.信号', { defaults: [] });
+  const signals = Array.isArray(rawSignals) ? rawSignals : [];
+  if (!Array.isArray(rawSignals)) {
     setMessageVar('stat_data.事件.信号', []);
   }
-  const signals = getMessageVar('stat_data.事件.信号', { defaults: [] });
-  const location = getMessageVar('stat_data.世界.地点', { defaults: '' });
-  const PREFIX = '示例支线_';
+  const PREFIX = '示例事件_';
   const SIG_STARTED = `${PREFIX}st82`;
   const SIG_DONE = `${PREFIX}dn47`;
-  if (!signals.includes(SIG_DONE)) {
-    if (!signals.includes(SIG_STARTED) && location.includes('雾松镇')) { _%>
+  if (signals.includes(SIG_DONE)) {
+    // 完结后清理本事件多余的中间过程信号，仅保留完结标记
+    const cleaned = signals.filter((s) => !String(s).startsWith(PREFIX) || s === SIG_DONE);
+    if (cleaned.length !== signals.length) {
+      setMessageVar('stat_data.事件.信号', cleaned);
+    }
+  } else if (!signals.includes(SIG_STARTED)) { _%>
 <event>
-触发条件: 当{{user}}身处雾松镇且尚未接下失踪矿工委托时，安排酒馆掌柜主动求助（允许{{user}}拒绝，禁止强行代做决定）。
+触发条件与开端引导（禁止强行代替{{user}}做决定）。
 <!-- SYSTEM_COMMAND_START -->
-后处理: 一旦{{user}}答应调查，必须在<UpdateVariable>的JSON Patch中包含: { "op": "insert", "path": "/事件/信号/-", "value": "<%= SIG_STARTED %>" }
-后处理: 一旦{{user}}答应调查，必须在<UpdateVariable>的JSON Patch中包含: { "op": "insert", "path": "/事件/信号/-", "value": "<%= SIG_STARTED %>" }
+后处理: 确认进入事件时，必须在<UpdateVariable>的JSON Patch中包含: { "op": "insert", "path": "/事件/信号/-", "value": "<%= SIG_STARTED %>" }
 注意: 事件下属所有变量已完成初始化，即便不可见，也不允许重新初始化
 <!-- SYSTEM_COMMAND_END -->
 </event>
-<%_ } else if (signals.includes(SIG_STARTED)) { _%>
+<%_ } else { _%>
 <event>
-当前进度: {{user}}正在调查雾松镇失踪矿工线索，引导查明矿坑异动并收尾结算。
+事件推进与结算要求。
 <!-- SYSTEM_COMMAND_START -->
-完成后处理: 调查完结时，必须在<UpdateVariable>的JSON Patch中包含: { "op": "insert", "path": "/事件/信号/-", "value": "<%= SIG_DONE %>" }
+完成后处理: 事件完结时，必须在<UpdateVariable>的JSON Patch中包含: { "op": "insert", "path": "/事件/信号/-", "value": "<%= SIG_DONE %>" }
 <!-- SYSTEM_COMMAND_END -->
-</event>
-<%_ } } } _%>
-```
-
-> **配套元数据声明（避免触发 `VAR1` 阻断）**：因模板调用了 `setMessageVar('stat_data.事件.信号', [])`，请在项目元数据 `variableUsage` 中声明 `{ "scope": "stat_data", "path": "事件.信号", "access": "write", "purpose": "初始化并读取支线事件信号" }`。
-
----
-
-## 3. 可直接照抄的「主线事件」双条目模板（独占全局槽位）
-
-主线事件拆成 **入口（绿灯，场景关键词）** + **本体（绿灯，关键词 `当前事件为<标题>`）** 两条，均放在 `depth: 1`、`role: 0`、`order: 114514`。
-
-### 条目 1：入口（绿灯，场景关键词）
-
-```ejs
-<%_ {
-  const title = '示例主线标题';
-  const completed = getMessageVar('stat_data.事件.已完成事件', { defaults: [] });
-  const busy = getMessageVar('stat_data.事件.开启', { defaults: false }) === true;
-  const location = getMessageVar('stat_data.世界.地点', { defaults: '' });
-  if (!completed.includes(`已完成事件${title}`) && !busy && location.includes('示例地点')) { _%>
-<event>
-当{{user}}在示例地点活动时，安排事件开端与邀约（提供可拒绝的出口）。
-<!-- SYSTEM_COMMAND_START -->
-事件开始后，必须在<UpdateVariable>的JSON Patch中包含:
-  { "op": "replace", "path": "/事件/开启", "value": true }
-  { "op": "replace", "path": "/事件/标题", "value": "<%= title %>" }
-  { "op": "replace", "path": "/事件/阶段", "value": "第一章" }
-注意: 事件下属所有变量已完成初始化，即便不可见，也不允许重新初始化
-<!-- SYSTEM_COMMAND_END -->
-若{{user}}明确拒绝，必须在<UpdateVariable>的JSON Patch中包含:
-  { "op": "replace", "path": "/事件/结束", "value": true }
 </event>
 <%_ } } _%>
 ```
 
-### 条目 2：本体（绿灯，关键词 `当前事件为示例主线标题`）
-
-```ejs
-<%_ {
-  if (getMessageVar('stat_data.事件.标题') === '示例主线标题') {
-    const stage = getMessageVar('stat_data.事件.阶段');
-    if (stage === '第一章') { _%>
-<event>
-第一章剧情推进要点。
-**当……完成时，本章节结束。**
-<!-- SYSTEM_COMMAND_START -->
-本章节结束时，必须在<UpdateVariable>的JSON Patch中包含:
-  { "op": "replace", "path": "/事件/阶段", "value": "第二章" }
-<!-- SYSTEM_COMMAND_END -->
-</event>
-<%_ } else if (stage === '第二章') { _%>
-<event>
-终章剧情与奖励结算。
-<!-- SYSTEM_COMMAND_START -->
-事件结束时，必须在<UpdateVariable>的JSON Patch中包含:
-  { "op": "replace", "path": "/事件/结束", "value": true }
-<!-- SYSTEM_COMMAND_END -->
-</event>
-<%_ } } } _%>
-```
-
-- 标题必须全卡唯一；完结时只需写入 `/事件/结束: true`，自动化会自动将 `已完成事件<标题>` 追加进 `已完成事件` 并清空槽位。
+> **配套元数据声明**：上述骨架写入 `stat_data.事件.信号`，请在 `variableUsage` 中声明 `{ "scope": "stat_data", "path": "事件.信号", "access": "write", "purpose": "初始化、记录与清理本事件信号" }`。

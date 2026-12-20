@@ -1,37 +1,44 @@
 ---
 id: character-and-artwork
-title: 角色 DLC 与立绘/画廊接入（char_info v2 完整模板）
+title: 角色 DLC 激活策略与立绘/画廊接入（char_info v2 模板）
 targetCardVersion: "命定之诗与黄昏之歌 v4.3.4"
 hostBaseline: "SillyTavern 1.19.0 / 酒馆助手 4.11.3 / EJS 1.17.9"
 updatedAt: "2026-12-20"
 ---
 
-# 角色 DLC 与立绘/画廊接入（`char_info` v2 完整模板）
+# 角色 DLC 激活策略与立绘/画廊接入
 
 > 适用本体卡版本：**《命定之诗与黄昏之歌》v4.3.4**（宿主基线：SillyTavern 1.19.0 / 酒馆助手 4.11.3 / EJS 1.17.9）。
 > 动手前请先向作者确认目标版本是否为 v4.3.4。
 
-## 1. 角色立绘与画廊接入机制
+## 1. 推荐的角色激活方式（地点 + 场景 + 角色名双键绿灯）
 
-角色头像、立绘与画廊**不要写入 `stat_data` 游戏存档**，而是通过聊天作用域（`chat`）的官方白名单展示槽位注入：
+角色条目推荐采用本体角色广泛验证的 **绿灯双键激活策略**，而不是蓝灯常驻或只写单个角色名：
 
-- `char_info.profiles`（完整角色立绘资料、封面、配色、登场台词与画廊）
-- `status.externalAvatars.partners`（状态栏/关系列表头像 URL）
-- `status.externalGalleries.partners`（兼容旧版外部画廊槽位）
-- `char_info_visuals` / `char_info.visual`
+- **激活类型**：绿灯（`constant: false`，不占常驻 Token）
+- **插入位置**：`角色定义之后`（`position: 1`），顺序 `601`（600–700 角色段）
+- **递归设置**：`excludeRecursion: true`、`preventRecursion: true`（双向禁递归）
+- **主关键词（`key`）**：填写 **角色名 / 称号 / 别名** + **角色常出没的场所或事件词**（例如：`酒馆`、`冒险者公会`、`学院`、`档案馆`、`茶铺`、`特定店铺名`）
+- **次关键词（`keysecondary`，逻辑选 `与任意` / `selectiveLogic: 0`）**：填写 **角色名本身** + **常驻城市或区域名**（请核对本体世界书里的准确地名，如 `艾瑟嘉德`、`银帆城`、`白曜城`、`雾晶学院`、`诺斯加德`）
 
-以上前缀已纳入工坊检查器白名单，按下方 `char-info-ejs-builder:start:v2` 托管块规范书写时**不会触发 `VAR1` 未声明变量写入阻断**，且无需在 `variableUsage` 里重复声明。
+**为什么这样最可靠**：
+1. **初次邂逅**：本体自动化会自动把 `stat_data.世界.地点` 注入扫描文本。玩家到达该城市/区域（命中次关键词）并前往对应场所（命中主关键词）时，角色自然触发登场；在其他城市进酒馆不会误亮。
+2. **认识同行后**：因为角色名同时写在主关键词和次关键词中，离开原城市后只要对话提到角色名依然会稳定触发。
+3. **简介写清遭遇方式**：**强烈建议在工坊作品简介（`summary` / `description`）中明确写清“去哪个城市/地点、什么场景可以遇到该角色”**，方便玩家安装后顺利触发邂逅。
 
-### 关键对齐规则
-1. **`profile.characterName` 必须与 `stat_data.关系列表.<角色名>` 的键名完全一致**，否则状态栏与人物卡无法匹配到头像和画廊。
-2. 所有 `avatarUrl` / `coverUrl` / `gallery[].sources[]` 必须使用工坊受信任静态图床直链（`https://files.catbox.moe/...`、`https://i.ibb.co/...` 或 `https://wsrv.nl/?url=files.catbox.moe/...`），否则会触发 `U2` 外链告警。
-3. 保持托管块首尾标记 `<%# char-info-ejs-builder:start:v2 %>` 与 `<%# char-info-ejs-builder:end:v2 %>` 完整，且代码被 `{ ... }` 包裹（符合 `L1–L3`）。
+## 2. 角色立绘与画廊接入（`char_info` v2 白名单）
 
----
+角色头像、立绘与画廊**不要写入 `stat_data` 存档**，而是写入聊天作用域（`chat`）的官方白名单展示槽位：
+- `char_info.profiles`、`status.externalAvatars.partners`、`status.externalGalleries.partners`、`char_info_visuals`、`char_info.visual`
 
-## 2. 可直接照抄的 `char_info` v2 立绘/画廊托管块模板（零告警过检）
+按下方 `char-info-ejs-builder:start:v2` 托管块规范书写时：
+- **免触发 `VAR1` 阻断**（无需在 `variableUsage` 重复声明）；
+- **`profile.characterName` 必须与 `stat_data.关系列表.<角色名>` 的键名完全一致**；
+- 所有图片链接务必使用工坊受信任图床直链（`https://files.catbox.moe/...`、`https://i.ibb.co/...` 或 `https://wsrv.nl/?url=files.catbox.moe/...`）。
 
-把以下模板放在角色世界书条目的正文最顶部（紧接 `---` 和角色设定 YAML 之前），只需替换 `profile` JSON 中的值即可：
+### 可直接照抄的 `char_info` v2 立绘/画廊托管块模板（零告警过检）
+
+将本段放在角色世界书条目正文最顶部（若制作纯立绘包归类为 `美化与优化`，正文只放本段即可，不要夹带角色设定正文）：
 
 ```ejs
 <%# char-info-ejs-builder:start:v2 %>
@@ -89,30 +96,6 @@ updatedAt: "2026-12-20"
 }
 _%>
 <%# char-info-ejs-builder:end:v2 %>
----
-示例角色名:
-  基础信息:
-    种族: 人类
-    身份: 冒险者公会调查员
-    生命层级: 第三层级_精英 (Lv.10)
-    常驻地点: 东境-奥古斯提姆帝国-王都
-  外貌与气质:
-    外貌: 短黑发，琥珀色眼眸，左肩有旧伤疤。
-    着装: 灰褐色旅行斗篷配轻型护甲。
-    性格: 冷静务实，嘴硬心软。
-  背景与互动:
-    背景故事: 曾任边境斥候，因调查旧遗迹失踪案加入公会。
-    初次邂逅引导: 当{{user}}在王都冒险者公会查看委托板时可能相遇。
 ```
 
-### 纯立绘映射包（`美化与优化` 分类）
-如果只给已有本体角色或他人角色补充立绘/画廊，而不修改角色设定正文：
-- 项目主分类选 `美化与优化`；
-- 世界书条目正文**只放上面的 `char-info-ejs-builder:start:v2` 托管块**（不附带角色设定 YAML，避免与原角色条目冲突）；
-- `profile.characterName` 填目标角色的精确名称，条目设为绿灯（关键词填角色名）或蓝灯按需触发。
-
-## 3. 角色条目推荐配置（世界书 JSON 片段）
-
-- **插入位置**：`角色定义之后`（`position: 1`），顺序段 `600 ~ 700`；
-- **激活方式**：绿灯（`constant: false`），主关键词填角色名、称呼与常见别名；
-- **命名格式**：`[DLC][角色][角色名]核心设定(作者名)`（若附带个人支线事件条目，同用 `[DLC][角色][角色名]` 前缀归为同一组，方便玩家一键开关）。
+> 建议使用 `pack.mjs` 将角色条目按「文件夹 + Markdown」方式维护再打包成世界书 JSON，命名遵循 `[DLC][角色][角色名]核心设定(作者名)`。
