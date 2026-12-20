@@ -13,6 +13,7 @@ import type { DataEnv } from "../src/data/storage-guard";
 import { listAuthorProjects } from "../src/storage/authoring";
 import { upsertStreamedAsset } from "../src/storage/authoring-assets";
 import { loadStartAsset, loadWorldbookAsset } from "../web/src/features/projects/authoring/preview";
+import { seedClientChannel } from "./support/client-channel";
 import { applySchema } from "./support/schema";
 
 const bindings = env as unknown as DataEnv;
@@ -1713,17 +1714,13 @@ describe("authoring write paths", () => {
       method: "POST",
       body: JSON.stringify({ title: "Regex identity", projectType: "角色" }),
     });
-    const draft = await created.json<{ project: { id: string }; workingVersionId: string }>();
+    const draft = authoringProjectResponseSchema.parse(await created.json());
     const projectId = draft.project.id;
-    const token = "test_build_token_12345";
-    const stable = { version: "1", revision: "r", buildTokenHash: await tokenHash(token) };
-    await bindings.DB.prepare("INSERT INTO site_settings (key, value, updated_at) VALUES ('client_channels', ?, ?)")
-      .bind(JSON.stringify({ stable }), now)
-      .run();
-    let rowVersion = 1;
+    const client = await seedClientChannel(bindings.DB, now);
+    let rowVersion = draft.rowVersion;
     async function publish(rules?: unknown[]) {
       let versionId = draft.workingVersionId;
-      if (rowVersion !== 1) {
+      if (rowVersion !== draft.rowVersion) {
         const next = await request(`/${projectId}/versions`, {
           method: "POST",
           headers: { "if-match": String(rowVersion) },
@@ -1759,12 +1756,7 @@ describe("authoring write paths", () => {
         .run();
       const acquired = await request(`/${projectId}/acquisitions`, {
         method: "POST",
-        headers: {
-          "Idempotency-Key": crypto.randomUUID(),
-          "x-client-version": stable.version,
-          "x-client-channel": "stable",
-          "x-client-build-token": token,
-        },
+        headers: { ...client, "Idempotency-Key": crypto.randomUUID() },
       });
       expect(acquired.status).toBe(201);
       return (await acquired.json<{ release: { regexKeys?: string[] } }>()).release.regexKeys;

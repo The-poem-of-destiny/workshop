@@ -1,22 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
-import test, { after } from "node:test";
-import { pathToFileURL } from "node:url";
-import { build } from "esbuild";
+import test from "node:test";
+import { loadClient } from "./load-client.mjs";
 
-const dir = await mkdtemp(path.join(os.tmpdir(), "cw-client-lib-"));
-const outfile = path.join(dir, "lib.mjs");
-await build({
-  entryPoints: [path.resolve("src/lib.ts")],
-  bundle: true,
-  format: "esm",
-  platform: "node",
-  outfile,
-  logLevel: "silent",
-});
-const lib = await import(pathToFileURL(outfile).href);
+const lib = await loadClient("lib");
 
 test("worldbook references preserve source keys with legacy array support", () => {
   assert.deepEqual(
@@ -107,10 +93,6 @@ test("script runtime derives staging origin and channel while preserving product
     channel: "stable",
     defaultOrigin: prod,
   });
-});
-
-after(async () => {
-  await rm(dir, { recursive: true, force: true });
 });
 
 test("close decisions protect pending edits, keep a cancelled overlay and ignore late replies", (t) => {

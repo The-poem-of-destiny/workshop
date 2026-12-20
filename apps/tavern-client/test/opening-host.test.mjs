@@ -1,24 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
-import test, { after } from "node:test";
-import { pathToFileURL } from "node:url";
-import { build } from "esbuild";
+import test from "node:test";
+import { loadClient } from "./load-client.mjs";
 
-const dir = await mkdtemp(path.join(os.tmpdir(), "cw-opening-host-"));
-const outfile = path.join(dir, "host.mjs");
-await build({
-  entryPoints: [path.resolve("src/opening-host.ts")],
-  bundle: true,
-  format: "esm",
-  platform: "node",
-  banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
-  outfile,
-  logLevel: "silent",
-});
-const { nativeOpening, supportsOpeningSync } = await import(pathToFileURL(outfile).href);
-after(() => rm(dir, { recursive: true, force: true }));
+const { nativeOpening, supportsOpeningSync } = await loadClient("opening-host");
 
 function fixture() {
   const original = {

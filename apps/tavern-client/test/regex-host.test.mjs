@@ -1,26 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
-import test, { after } from "node:test";
-import { pathToFileURL } from "node:url";
-import { build } from "esbuild";
+import test from "node:test";
 import { rawRegex, regex } from "./host-fixture.mjs";
+import { loadClient } from "./load-client.mjs";
 
-const dir = await mkdtemp(path.join(os.tmpdir(), "cw-regex-host-"));
-const outfile = path.join(dir, "host.mjs");
-await build({
-  entryPoints: [path.resolve("src/regex-host.ts")],
-  bundle: true,
-  format: "esm",
-  platform: "node",
-  banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
-  outfile,
-  logLevel: "silent",
-});
 const { canRoundTripCharacterRegex, characterRegexHost, characterRegexRewriteWarning, isTavernHelperVersionAtLeast } =
-  await import(pathToFileURL(outfile).href);
-after(() => rm(dir, { recursive: true, force: true }));
+  await loadClient("regex-host");
+
 test("actual TH legacy scope branch is never selected by the production adapter", async () => {
   let stored = [];
   const get = (options) => {
@@ -176,25 +161,25 @@ test("native preflight verifies the complete planned change without saving or au
   assert.equal(state.fallback, 0);
 });
 
-test("native preflight rejects changed rules, card switches, stale disk and ambiguous IDs with zero writes", async () => {
-  for (const fault of ["visible", "switch", "stale", "duplicate", "empty"]) {
-    const { host, state } = nativeHost();
-    const before = structuredClone(state.visible);
-    const after = [{ ...before[0], script_name: "renamed" }];
-    if (fault === "visible")
-      state.onRead = () => {
-        state.visible[0].enabled = false;
-      };
-    if (fault === "switch")
-      state.onRead = () => {
-        state.avatar = "B.png";
-      };
-    if (fault === "stale") state.disk.extensions.regex_scripts[0].external.custom = 15;
-    if (fault === "duplicate") after.push(before[0]);
-    if (fault === "empty") state.avatar = "";
-    await assert.rejects(host.preflightRegex(before, after), fault);
-    assert.equal(state.writes.length, 0, fault);
-    assert.equal(state.fallback, 0, fault);
+test("changed rules, switched cards, stale disk and ambiguous IDs block native writes", async () => {
+  for (const [fault, mutate] of Object.entries({
+    visible: (state) => (state.onRead = () => (state.visible[0].enabled = false)),
+    switch: (state) => (state.onRead = () => (state.avatar = "B.png")),
+    stale: (state) => (state.disk.extensions.regex_scripts[0].external.custom = 15),
+    duplicate: (state, after) => after.push(state.visible[0]),
+    empty: (state) => (state.avatar = ""),
+  })) {
+    // Only preflight receives a prior snapshot of the visible helper rows.
+    for (const phase of fault === "visible" ? ["preflight"] : ["preflight", "write"]) {
+      const { host, state } = nativeHost();
+      const before = structuredClone(state.visible);
+      const after = [{ ...before[0], script_name: "renamed" }];
+      mutate(state, after);
+      const operation = phase === "preflight" ? host.preflightRegex(before, after) : host.updateRegex(() => after);
+      await assert.rejects(operation, `${phase}: ${fault}`);
+      assert.equal(state.writes.length, 0, fault);
+      assert.equal(state.fallback, 0, fault);
+    }
   }
 });
 
@@ -242,29 +227,18 @@ test("unrelated duplicate IDs stay untouched and an ambiguous rename cannot tran
   assert.deepEqual(state.disk.extensions.regex_scripts, [rawRegex(added), special, duplicate]);
 });
 
-test("native read-back verifies the original intent even when the host mutates the submitted rows", async () => {
-  const { host, state } = nativeHost();
-  state.onRead = () => {
-    if (state.writes.length) delete state.raw.extensions.regex_scripts[0].external;
-  };
-  await assert.rejects(host.updateRegex(([row]) => [{ ...row, script_name: "renamed" }]));
-  assert.equal(state.writes.length, 1);
-  assert.equal(state.fallback, 0);
-});
-
-test("a false successful native regex response, stale disk or switched card cannot trigger a whole-card retry", async () => {
-  for (const fault of ["drop", "stale", "switch", "empty"]) {
+test("native read-back rejects a lost disk write or mutated submission without retrying", async () => {
+  for (const fault of ["drop", "mutate"]) {
     const { host, state } = nativeHost();
     if (fault === "drop") state.drop = true;
-    if (fault === "stale") state.disk.extensions.regex_scripts[0].external.custom = 15;
-    if (fault === "switch")
+    else
       state.onRead = () => {
-        state.avatar = "B.png";
+        if (state.writes.length) delete state.raw.extensions.regex_scripts[0].external;
       };
-    if (fault === "empty") state.avatar = "";
-    await assert.rejects(host.updateRegex(() => []));
-    assert.equal(state.writes.length, fault === "drop" ? 1 : 0);
-    assert.equal(state.fallback, 0);
+    const update = fault === "drop" ? () => [] : ([row]) => [{ ...row, script_name: "renamed" }];
+    await assert.rejects(host.updateRegex(update), fault);
+    assert.equal(state.writes.length, 1, fault);
+    assert.equal(state.fallback, 0, fault);
   }
 });
 
@@ -283,18 +257,20 @@ test("non-round-tripping character filenames never reach native regex or whole-c
   }
 });
 
-test("a legacy whole-card regex change requires both prompts to be known empty", async () => {
-  let writes = 0;
-  const blank = { system_prompt: "", post_history_instructions: "" };
-  const card = { avatar: "A.png", data: { ...blank } };
-  const context = { characterId: 0, characters: [card] };
+function legacyHost(rows = []) {
+  const card = { avatar: "A.png", data: { system_prompt: "", post_history_instructions: "" } };
+  const writes = [];
   const host = characterRegexHost(
-    () => [],
-    async () => {
-      writes++;
-    },
-    { context: () => context, request: () => assert.fail() },
+    () => rows,
+    async (apply) => writes.push(apply(rows)),
+    { context: () => ({ characterId: 0, characters: [card] }), request: () => assert.fail() },
   );
+  return { host, card, writes };
+}
+
+test("a legacy whole-card regex change requires both prompts to be known empty", async () => {
+  const { host, card, writes } = legacyHost();
+  const blank = card.data;
   const desired = [regex({ id: "new", script_name: "R", find_regex: "x" })];
   await host.preflightRegex([], desired);
   for (const data of [
@@ -311,10 +287,10 @@ test("a legacy whole-card regex change requires both prompts to be known empty",
   card.data = { ...blank };
   card.shallow = true;
   await assert.rejects(host.preflightRegex([], desired), /提示词/);
-  assert.equal(writes, 0);
+  assert.deepEqual(writes, []);
   card.shallow = false;
   await host.updateRegex(() => desired);
-  assert.equal(writes, 1);
+  assert.deepEqual(writes, [desired]);
 });
 
 test("native source edits preserve placement flags the helper cannot represent", async () => {
@@ -339,17 +315,9 @@ test("legacy writes protect retained raw options without blocking an explicit re
   });
   const fresh = { ...row, id: "added" };
   const raw = rawRegex(row);
-  const data = { system_prompt: "", post_history_instructions: "", extensions: { regex_scripts: [raw] } };
-  const context = { characterId: 0, characters: [{ avatar: "A.png", data }] };
-  let writes = 0;
-  const host = characterRegexHost(
-    () => [row],
-    async (apply) => {
-      apply([row]);
-      writes++;
-    },
-    { context: () => context, request: () => assert.fail() },
-  );
+  const { host, card, writes } = legacyHost([row]);
+  const data = card.data;
+  data.extensions = { regex_scripts: [raw] };
   for (const extra of [{ substituteRegex: 2 }, { custom: { keep: true } }, { placement: [1, 6, 89] }]) {
     data.extensions.regex_scripts = [{ ...raw, ...extra }];
     await host.preflightRegex([row], [row]);
@@ -357,14 +325,14 @@ test("legacy writes protect retained raw options without blocking an explicit re
     await assert.rejects(async () => host.updateRegex((rows) => [...rows, fresh]), /高级/);
     await host.preflightRegex([row], []);
   }
-  assert.equal(writes, 0);
+  assert.deepEqual(writes, []);
   const simple = { ...raw, placement: [6, 1] };
   delete simple.minDepth;
   data.extensions.regex_scripts = [simple];
   await host.preflightRegex([row], [row, fresh]);
   data.extensions.regex_scripts[0].substituteRegex = 1;
   await assert.rejects(async () => host.updateRegex((rows) => [...rows, fresh]), /高级/);
-  assert.equal(writes, 0);
+  assert.deepEqual(writes, []);
   await host.updateRegex(() => []);
-  assert.equal(writes, 1);
+  assert.deepEqual(writes, [[]]);
 });

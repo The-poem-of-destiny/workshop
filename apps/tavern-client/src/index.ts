@@ -7,7 +7,6 @@ import type { RecordSet } from "./install-model.js";
 import { readInstallRecords, saveInstallRecords, withInstallLock } from "./install-registry.js";
 import { InstallWriteError } from "./installation.js";
 import { createCloseGuard, hasNativeExternalOpener, openExternalUrlInHost, resolveHostOriginParam } from "./lib.js";
-import { mountLocalManager } from "./local-manager.js";
 import { nativeOpening, supportsOpeningSync } from "./opening-host.js";
 import { createOriginSettings, SCRIPT_RUNTIME } from "./origin-settings.js";
 import { readCharacterPacks } from "./pack-host.js";
@@ -44,7 +43,7 @@ let closeGuard: ReturnType<typeof createCloseGuard> | null = null;
 let verifiedFrame: HTMLIFrameElement | null = null;
 let activeFrame: HTMLIFrameElement | null = null;
 let cleanupOverlayListeners: (() => void) | null = null;
-let removeLocalManager: (() => void) | undefined;
+let removeMenuActions: (() => void) | undefined;
 
 const SCRIPT_CHANNEL = SCRIPT_RUNTIME.channel;
 
@@ -266,7 +265,7 @@ function closeOverlay() {
 }
 
 function teardownHost() {
-  removeLocalManager?.();
+  removeMenuActions?.();
   closeOverlay();
   try {
     hostInstanceMap().delete(INSTANCE_ID);
@@ -620,7 +619,6 @@ function onMessage(
 }
 
 async function openWithAgreement(): Promise<void> {
-  if (hostWindow().document.querySelector("#cw-local-manager[open]")) return;
   let acceptedBefore = false;
   try {
     acceptedBefore = localStorage.getItem(AGREEMENT_KEY) === "true";
@@ -667,6 +665,33 @@ function bindScriptActions() {
   return actions;
 }
 
+function mountMissingActions(doc: Document) {
+  const buttons = bindScriptActions().map(({ name, run }) => {
+    const button = doc.createElement("button");
+    button.type = "button";
+    button.className = "list-group-item flex-container flexGap5";
+    button.style.cssText = "background:transparent;border:0;color:inherit;font:inherit;padding:5px;cursor:pointer";
+    button.textContent = name;
+    button.onclick = run;
+    return button;
+  });
+  if (!buttons.length) return;
+  // SillyTavern can create the extensions menu after the script starts.
+  const observer = new MutationObserver(attach);
+  function attach() {
+    const menu = doc.getElementById("extensionsMenu");
+    if (!menu) return;
+    observer.disconnect();
+    menu.append(...buttons);
+  }
+  observer.observe(doc.body, { childList: true });
+  attach();
+  return () => {
+    observer.disconnect();
+    for (const button of buttons) button.remove();
+  };
+}
+
 function installButton() {
   const ready = typeof $ === "function" ? $ : hostJQuery();
   ready(() => {
@@ -679,23 +704,7 @@ function installButton() {
       host.addEventListener("message", onMessage);
       window.addEventListener("pagehide", teardownHost);
       window.addEventListener("unload", teardownHost);
-      removeLocalManager = mountLocalManager(
-        host.document,
-        {
-          scan: installations.scan,
-          recover: (worldbooks, id) => installations.repairAmbiguous(worldbooks, [id]),
-          previewRemoval: (instanceId) => installations.preview({ action: "uninstall", instanceId }),
-          cancel: installations.cancel,
-          confirm: installations.confirm,
-          check(character) {
-            if (!isScriptAlive() || activeFrame?.isConnected) throw new Error("请关闭工坊网站后重新扫描。");
-            if (liveOfficialInstanceCount() > 1) throw new Error(DUPLICATE_CLIENT_ERROR);
-            if ((selectedCharacter(getSillyTavernContext())?.avatar ?? null) !== character)
-              throw new Error("角色卡已改变，请重新扫描。");
-          },
-        },
-        bindScriptActions(),
-      );
+      removeMenuActions = mountMissingActions(host.document);
     });
   });
 }

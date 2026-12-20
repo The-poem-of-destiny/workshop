@@ -1,24 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
-import test, { after } from "node:test";
-import { pathToFileURL } from "node:url";
-import { build } from "esbuild";
+import test from "node:test";
+import { loadClient } from "./load-client.mjs";
 
-const dir = await mkdtemp(path.join(os.tmpdir(), "cw-legacy-install-"));
-const outfile = path.join(dir, "install.mjs");
-await build({
-  entryPoints: [path.resolve("src/install.ts")],
-  bundle: true,
-  format: "esm",
-  platform: "node",
-  banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
-  outfile,
-  logLevel: "silent",
-});
-const { createInstallManager } = await import(pathToFileURL(outfile).href);
-after(() => rm(dir, { recursive: true, force: true }));
+const { createInstallManager } = await loadClient("install");
 test("reliable old encoded regex identities remain a distinct character instance and delete wholly", async () => {
   let regex = [
     { id: "creative_workshop:p:v1:key%3A1:2", find_regex: "edited", script_name: "old" },

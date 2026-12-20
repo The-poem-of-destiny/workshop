@@ -294,6 +294,19 @@ describe("project entry identity and validation", () => {
   });
 
   it("validates, normalizes, extracts, and edits destiny-start-content packs", () => {
+    const equipment = {
+      source: "inline",
+      kind: "equipment",
+      data: {
+        name: "制式长剑",
+        type: "单手剑",
+        tag: ["金属"],
+        rarity: "uncommon",
+        effect: { 锋利: "造成稳定挥砍伤害" },
+        description: "边境巡逻队标配长剑。",
+        position: "主手",
+      },
+    };
     const validPack = {
       format: "destiny-start-content",
       schemaVersion: 1,
@@ -304,19 +317,7 @@ describe("project entry identity and validation", () => {
         {
           id: "eq-1",
           category: "初始武器",
-          content: {
-            source: "inline",
-            kind: "equipment",
-            data: {
-              name: "制式长剑",
-              type: "单手剑",
-              tag: ["金属"],
-              rarity: "uncommon",
-              effect: { 锋利: "造成稳定挥砍伤害" },
-              description: "边境巡逻队标配长剑。",
-              position: "主手",
-            },
-          },
+          content: equipment,
         },
       ],
       openings: [
@@ -330,6 +331,7 @@ describe("project entry identity and validation", () => {
             "basePoints.力量": { value: 5, mode: "required" },
           },
           selections: [
+            { content: equipment, mode: "required", placement: "inventory" },
             {
               content: { source: "official", kind: "item", name: "干粮" },
               mode: "recommended",
@@ -373,21 +375,12 @@ describe("project entry identity and validation", () => {
     ]);
 
     // Choices are embedded or use the official catalogue, never pointers into contents[].
-    const withChoices = structuredClone(validPack);
-    const opening = {
-      ...withChoices.openings[0]!,
-      selections: [
-        ...withChoices.openings[0]!.selections,
-        { content: withChoices.contents[0]!.content, mode: "required", placement: "inventory" },
-      ],
-    };
-    const uploaded = normalizeStartContentPack({ ...withChoices, openings: [opening] }, "proj-42");
-    const withoutLibrary = removeStartPackEntry(uploaded, "content:eq-1");
+    const withoutLibrary = removeStartPackEntry(normalized, "content:eq-1");
     expect(withoutLibrary.remaining).toBe(1);
     const remaining = normalizeStartContentPack(JSON.parse(withoutLibrary.serialized), "proj-42");
     expect(remaining.contents).toEqual([]);
     expect(remaining.officialContentVersion).toBe(validPack.officialContentVersion);
-    expect(remaining.openings).toEqual([opening]);
+    expect(remaining.openings).toEqual(validPack.openings);
 
     const afterRemoveOpening = removeStartPackEntry(normalized, "opening:op-1");
     expect(afterRemoveOpening.found).toBe(true);

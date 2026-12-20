@@ -1,4 +1,4 @@
-import type { InstallInstance, InstallPreview } from "@workshop/contracts";
+import type { InstallFileSet, InstallInstance, InstallPreview } from "@workshop/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { installJobs, runBatchQueue } from "../web/src/features/installed/batchQueue";
 import { updateBatchItem } from "../web/src/features/installed/batchUpdate";
@@ -18,20 +18,24 @@ const installed: InstallInstance = {
 };
 const load = async () => ({ project: { id: installed.projectId, version: "new" }, files: { worldbook: "[]" } });
 
+function makePreview(changes: Partial<InstallPreview>): InstallPreview {
+  return {
+    previewId: "pending",
+    instanceId: installed.instanceId,
+    instance: installed,
+    action: "update",
+    target: installed.location,
+    changes: [],
+    playerChanges: [],
+    ...changes,
+  };
+}
+
 function host(changes: Partial<InstallPreview> = {}, onPreview?: () => void) {
   return {
     preview: vi.fn(async (): Promise<InstallPreview> => {
       onPreview?.();
-      return {
-        previewId: "pending",
-        instanceId: installed.instanceId,
-        instance: installed,
-        action: "update",
-        target: installed.location,
-        changes: [],
-        playerChanges: [],
-        ...changes,
-      };
+      return makePreview(changes);
     }),
     cancel: vi.fn(async () => ({ cancelled: true })),
     confirm: vi.fn(async () => ({
@@ -52,10 +56,10 @@ function host(changes: Partial<InstallPreview> = {}, onPreview?: () => void) {
   };
 }
 
-it("keeps unknown originals distinct from proven edits, including before uninstall", async () => {
+it("keeps unknown originals distinct from proven edits, including before uninstall", () => {
   const diff = { kind: "worldbook" as const, key: "entry", before: null, after: "local" };
   for (const action of ["update", "uninstall"] as const) {
-    const preview = await host({ action }).preview();
+    const preview = makePreview({ action });
     const intent = { action, instanceId: installed.instanceId };
     expect(matchesInstallIntent(intent, preview)).toBe(true);
     expect(matchesInstallIntent(intent, { ...preview, instanceId: "another" })).toBe(false);
@@ -160,22 +164,24 @@ describe("batch write boundary", () => {
   const controls = () => ({ isCancelled: () => false, getInstallBlock: () => null, onCompleted: vi.fn() });
   const target = { targetWorldbook: "B", targetCharacter: "original.png" };
   const newBookEntry = { action: "install" as const, instance: null, target: { worldbook: "B", character: null } };
-  function pair() {
+  const mixed = { worldbook: "[]", regex: "[]" };
+  function pair(firstFiles: InstallFileSet = { worldbook: "[]" }) {
     return ["P", "Q"].map((id) => ({
       id,
       title: id,
-      load: vi.fn(async () => ({ project: { id, version: "1" }, files: { worldbook: "[]" } })),
+      load: vi.fn(async () => ({
+        project: { id, version: "1" },
+        files: id === "P" ? firstFiles : { worldbook: "[]" },
+      })),
     }));
   }
 
   it("skips a whole warned install and leaves creation available for the next book", async () => {
     const bridge = host(newBookEntry);
     const c = controls();
-    const jobs = pair();
-    const mixed = { project: { id: "P", version: "1" }, files: { worldbook: "[]", regex: "[]" } };
-    jobs[0]!.load.mockResolvedValueOnce(mixed);
+    const jobs = pair(mixed);
     bridge.preview.mockResolvedValueOnce({
-      ...(await host(newBookEntry).preview()),
+      ...makePreview(newBookEntry),
       previewId: "unsafe",
       target: { worldbook: "B", character: target.targetCharacter },
       warnings: ["lossy regex rewrite"],
@@ -194,7 +200,7 @@ describe("batch write boundary", () => {
     const old = { ...installed, location: { ...installed.location, character: target.targetCharacter }, regexCount: 1 };
     const bridge = host();
     bridge.preview.mockResolvedValueOnce({
-      ...(await host().preview()),
+      ...makePreview({}),
       instance: old,
       previewId: "unsafe",
       warnings: ["lossy regex rewrite"],
@@ -214,45 +220,33 @@ describe("batch write boundary", () => {
   it("pins the card before the first download and skips redirected writes without blocking standalone books", async () => {
     const options = { ...target };
     const bridge = host(newBookEntry);
-    const jobs = [
-      {
-        id: "P",
-        title: "P",
-        load: async () => {
-          options.targetCharacter = "other.png";
-          bridge.preview.mockResolvedValueOnce({
-            ...(await host(newBookEntry).preview()),
-            previewId: "redirected",
-            target: { worldbook: "B", character: options.targetCharacter },
-          });
-          return { project: { id: "P", version: "1" }, files: { worldbook: "[]", regex: "[]" } };
-        },
-      },
-      pair()[1]!,
-    ];
+    const jobs = pair(mixed);
+    jobs[0]!.load.mockImplementationOnce(async () => {
+      options.targetCharacter = "other.png";
+      bridge.preview.mockResolvedValueOnce(
+        makePreview({
+          ...newBookEntry,
+          previewId: "redirected",
+          target: { worldbook: "B", character: options.targetCharacter },
+        }),
+      );
+      return { project: { id: "P", version: "1" }, files: mixed };
+    });
     const c = controls();
     const result = await runBatchQueue(installJobs(jobs, options, bridge, c.isCancelled), c);
     expect(result.skipped.map((item) => item.id)).toEqual(["P"]);
     expect(result.succeeded.map((item) => item.id)).toEqual(["Q"]);
     expect(bridge.cancel).toHaveBeenCalledWith("redirected");
-    expect(bridge.confirm).toHaveBeenCalledTimes(1);
-    expect(bridge.confirm).toHaveBeenCalledWith("pending");
+    expect(bridge.confirm).toHaveBeenCalledExactlyOnceWith("pending");
   });
 
   it("only installs character content with a known original card, leaving standalone books available", async () => {
-    const jobs = [
-      {
-        id: "P",
-        title: "P",
-        load: async () => ({ project: { id: "P", version: "1" }, files: { start: "{}" } }),
-      },
-      pair()[1]!,
-    ];
     for (const targetCharacter of [null, target.targetCharacter]) {
+      const jobs = pair({ start: "{}" });
       const bridge = host(newBookEntry);
       if (targetCharacter)
         bridge.preview.mockResolvedValueOnce(
-          await host({ ...newBookEntry, target: { worldbook: null, character: targetCharacter } }).preview(),
+          makePreview({ ...newBookEntry, target: { worldbook: null, character: targetCharacter } }),
         );
       const c = controls();
       const options = { ...target, targetCharacter };
