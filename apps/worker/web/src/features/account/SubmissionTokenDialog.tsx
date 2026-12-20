@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../../components/ui/dialog";
+import { copyToClipboard } from "../../lib/clipboard";
 
 const DURATION_OPTIONS = [7, 30, 60, 90] as const;
 
@@ -28,15 +29,6 @@ function formatDateTime(iso: string | null): string {
     hour: "2-digit",
     minute: "2-digit",
   });
-}
-
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export function SubmissionTokenDialog({
@@ -110,7 +102,7 @@ export function SubmissionTokenDialog({
   };
 
   const handleCopy = async (key: "token" | "manifest" | "skill", value: string) => {
-    const ok = await copyText(value);
+    const ok = await copyToClipboard(value);
     if (!ok) {
       setActionError("复制失败，请手动选中文本复制。");
       return;

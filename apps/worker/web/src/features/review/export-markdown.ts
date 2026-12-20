@@ -247,20 +247,3 @@ export function reviewMarkdownFileName(detail: AdminSubmissionDetail): string {
   const safe = detail.version.title.replace(/[\\/:*?"<>|\s]+/g, "_").slice(0, 60) || "review";
   return `${safe}-r${detail.version.versionNo}-复核.md`;
 }
-
-/** Downloads the Markdown and copies it to the clipboard; returns whether the copy succeeded. */
-export async function saveReviewMarkdown(markdown: string, fileName: string): Promise<boolean> {
-  const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  try {
-    await navigator.clipboard.writeText(markdown);
-    return true;
-  } catch {
-    return false;
-  }
-}
