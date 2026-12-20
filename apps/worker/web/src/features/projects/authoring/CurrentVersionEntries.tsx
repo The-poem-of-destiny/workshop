@@ -10,7 +10,6 @@ import { ApiError, api, formatUserError, getSessionGeneration, subscribeSessionC
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 import { FieldError } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
-import type { SavedVariableFiles } from "./variableDeclarationPreview";
 
 type Entry = { kind: ProjectEntryKind; key: string; name: string; detail: string };
 export type SavedRawAssets = Partial<Record<ProjectEntryKind, unknown>>;
@@ -29,27 +28,26 @@ function describeEntry(item: ReturnType<typeof extractProjectEntries>[number], k
   return { kind, key: entryKey, name, detail };
 }
 
-type VariableProvenance = "checking" | "confirmed" | "changed" | "unavailable" | null;
+type DraftProvenance = "checking" | "confirmed" | "changed" | "unavailable" | null;
 
-/** One revision-scoped read backs saved inventory, raw assets (for token estimation) and verified variable files. */
+/** One revision-scoped read backs saved inventory, raw assets (for token estimation) and verified checker inputs. */
 export function useSavedEntries(
   projectId: string,
   versionId: string | null,
   rowVersion: number,
-  verifyVariables = false,
+  verifyRevision = false,
 ) {
   const [reload, setReload] = useState(0);
   const session = useSyncExternalStore(subscribeSessionChange, getSessionGeneration);
   const request = useMemo(
-    () => ({ projectId, versionId, rowVersion, generation: reload, session, verifyVariables }),
-    [projectId, versionId, rowVersion, reload, session, verifyVariables],
+    () => ({ projectId, versionId, rowVersion, generation: reload, session, verifyRevision }),
+    [projectId, versionId, rowVersion, reload, session, verifyRevision],
   );
   const [result, setResult] = useState<{
     request: typeof request;
     entries: Entry[];
     rawAssets: SavedRawAssets;
-    variableFiles: SavedVariableFiles | null;
-    variableProvenance: VariableProvenance;
+    provenance: DraftProvenance;
     error: string | null;
   } | null>(null);
   useEffect(() => {
@@ -57,24 +55,14 @@ export function useSavedEntries(
     if (!versionId) return;
     const controller = new AbortController();
     const isCurrent = () => !controller.signal.aborted && getSessionGeneration() === request.session;
-    const variableFiles: SavedVariableFiles = {};
-    function finishProof(provenance: VariableProvenance): void {
+    function finishProof(provenance: DraftProvenance): void {
       if (!isCurrent()) return;
-      setResult((current) =>
-        current?.request === request
-          ? {
-              ...current,
-              variableFiles: provenance === "confirmed" ? variableFiles : null,
-              variableProvenance: provenance,
-            }
-          : current,
-      );
+      setResult((current) => (current?.request === request ? { ...current, provenance } : current));
     }
     void Promise.all(
       CONTENT_CARRIER_KINDS.map(async (kind) => {
         try {
           const raw = await api.authorAsset(projectId, versionId, kind);
-          if (kind === "worldbook" || kind === "start") variableFiles[kind] = raw;
           return {
             kind,
             raw,
@@ -98,11 +86,10 @@ export function useSavedEntries(
           request,
           entries: assets.flatMap((asset) => asset.entries),
           rawAssets,
-          variableFiles: null,
-          variableProvenance: request.verifyVariables ? "checking" : null,
+          provenance: request.verifyRevision ? "checking" : null,
           error: null,
         });
-        if (!request.verifyVariables) return;
+        if (!request.verifyRevision) return;
         // File URLs identify a working version, which is mutable. Check the row *after*
         // all file requests finish so a same-count replacement cannot look current.
         void api.authorDraftIdentity(projectId, controller.signal).then(
@@ -123,8 +110,7 @@ export function useSavedEntries(
             request,
             entries: [],
             rawAssets: {},
-            variableFiles: null,
-            variableProvenance: "unavailable",
+            provenance: "unavailable",
             error: formatUserError(reason),
           });
         }
@@ -136,10 +122,11 @@ export function useSavedEntries(
   return {
     entries: current?.entries ?? [],
     rawAssets: current?.rawAssets ?? {},
-    variableFiles: current?.variableFiles ?? null,
-    variableProvenance: current?.variableProvenance ?? null,
+    verifiedFiles: current?.provenance === "confirmed" ? current.rawAssets : null,
+    provenance: current?.provenance ?? null,
     error: current?.error ?? null,
-    loading: Boolean(versionId && !current),
+    // The check panel above the list can still change height until the revision is verified.
+    loading: Boolean(versionId && !current) || current?.provenance === "checking",
     refresh: () => setReload((value) => value + 1),
   };
 }

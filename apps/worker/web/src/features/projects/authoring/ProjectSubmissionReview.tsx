@@ -82,6 +82,7 @@ function resolveFilesDescription(input: {
   check: LocalCheck | null;
 }): string {
   if (input.inventory.loading) return "正在读取已保存内容并运行本地自检，请稍候…";
+  if (input.inventory.provenance === "changed") return "草稿已更新，请保留未保存的修改并重新打开核对。";
   if (input.inventory.error) return `读取已保存内容失败：${input.inventory.error}`;
   if (!input.hasAnyContent) return "还没有内容文件，请至少上传一种（世界书 / 正则 / 开局设定）";
   if (input.check?.gate === "block") {
@@ -174,7 +175,7 @@ export function ProjectSubmissionReview({
   frozen: boolean;
   hasWorkingVersion: boolean;
   replacementWarning: string | null;
-  confirm: { kind: "warn" | "block" | "missing" | "pass" } | null;
+  confirm: boolean;
   onJumpToMetadataIssue: (issue: MetadataIssue | null) => void;
   onJumpToFiles: () => void;
   onJumpToCheck?: () => void;
@@ -188,7 +189,8 @@ export function ProjectSubmissionReview({
   const hasAnyContent = saved > 0 || pendingFileLabels.length > 0;
   const titleMissing = !projectTitle.trim();
   const profileBlocked = titleMissing || projectTypeMissing || metadataInvalid || Boolean(metadataIssue);
-  const filesBlocked = inventory.loading || Boolean(inventory.error) || !hasAnyContent;
+  const filesBlocked =
+    inventory.loading || inventory.provenance === "changed" || Boolean(inventory.error) || !hasAnyContent;
   const needsAutoSave = metadataDirty || pendingCover || pendingFileLabels.length > 0;
   const canConfirm =
     !busy && !frozen && hasWorkingVersion && !checking && !profileBlocked && !filesBlocked && !pendingGallery;
@@ -197,7 +199,7 @@ export function ProjectSubmissionReview({
   const blockingFindings = check?.blockingFindings ?? [];
   const advisoryFindings = check?.advisoryFindings ?? [];
   const hasVariableBlocker = blockingFindings.some((item) => item.ruleId === "VAR1" || item.ruleId === "VAR3");
-  const effectiveKind = check ? check.gate : confirm?.kind;
+  const effectiveKind = check?.gate;
 
   const pendingAutoSaveSummary = [
     metadataDirty ? "未保存的草稿资料" : null,
@@ -218,7 +220,7 @@ export function ProjectSubmissionReview({
 
   return (
     <ConfirmDialog
-      open={confirm !== null}
+      open={confirm}
       title={isCheckBlocked ? "发现阻断项，仍提交人工审核？" : "核对发版清单并送审"}
       description={
         <>

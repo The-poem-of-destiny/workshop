@@ -1,36 +1,21 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
-import test, { after } from "node:test";
-import { pathToFileURL } from "node:url";
-import { build } from "esbuild";
+import test from "node:test";
+import { loadClient } from "./load-client.mjs";
 
-const dir = await mkdtemp(path.join(os.tmpdir(), "cw-client-lib-"));
-const outfile = path.join(dir, "lib.mjs");
-await build({
-  entryPoints: [path.resolve("src/lib.ts")],
-  bundle: true,
-  format: "esm",
-  platform: "node",
-  outfile,
-  logLevel: "silent",
-});
-const lib = await import(pathToFileURL(outfile).href);
+const lib = await loadClient("lib");
 
-test("entry keys prefer explicit project keys, then uid, then index", () => {
-  assert.equal(lib.entryKey({ uid: 4, extensions: { cw_entry_key: "uid:4" } }, 0), "uid:4");
-  assert.equal(lib.entryKey({ uid: "x" }, 0), "uid:x");
-  assert.equal(lib.entryKey({ extensions: { cw_entry_id: 9 } }, 0), "uid:9");
-  assert.equal(lib.entryKey({ comment: "no id" }, 7), "index:7");
+test("legacy worldbook downloads accept a bare array but reject an empty one", () => {
+  assert.equal(lib.worldbookEntries([{ uid: 4 }])[0].entryKey, "uid:4");
+  assert.throws(() => lib.worldbookEntries([]));
 });
 
-test("worldbook and regex containers normalize to entry arrays", () => {
-  assert.equal(lib.worldbookEntries({ entries: [{ uid: 1 }] }).length, 1);
-  assert.equal(lib.worldbookEntries({ entries: { a: { uid: 1 }, b: { uid: 2 } } }).length, 2);
-  assert.equal(lib.worldbookEntries([]).length, 0);
-  assert.equal(lib.regexEntries({ regex_scripts: [{ scriptName: "x" }] }).length, 1);
-  assert.equal(lib.regexEntries({ scriptName: "single" }).length, 1);
+test("legacy regex containers normalize to entry arrays", () => {
+  const rule = { scriptName: "single", replaceString: "x" };
+  const [legacy] = lib.regexEntries({ regex_scripts: [{ script_name: "old", replace_string: "" }] });
+  assert.equal(legacy.scriptName, "old");
+  assert.equal(legacy.replaceString, "");
+  assert.throws(() => lib.regexEntries({ scripts: [] }));
+  assert.throws(() => lib.regexEntries({ scripts: [rule], regex_scripts: [rule] }));
 });
 
 test("workshop origins normalize to scheme and host and reject invalid schemes", () => {
@@ -96,10 +81,6 @@ test("script runtime derives staging origin and channel while preserving product
     channel: "stable",
     defaultOrigin: prod,
   });
-});
-
-after(async () => {
-  await rm(dir, { recursive: true, force: true });
 });
 
 test("close decisions protect pending edits, keep a cancelled overlay and ignore late replies", (t) => {

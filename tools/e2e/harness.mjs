@@ -18,7 +18,8 @@ export const tokens = {
 };
 
 export const clientAuth = {
-  version: "1.0.0",
+  writeProtocol: "workshop-release-v1",
+  version: JSON.parse(readFileSync(path.join(root, "apps/tavern-client/package.json"), "utf8")).version,
   channel: "stable",
   buildToken: "e2e_client_build_token_123456",
 };
@@ -259,7 +260,7 @@ export function createHarness() {
       );
     }
     try {
-      await fn({ ...harness, browser, observePage });
+      await fn({ ...harness, browser, observePage, clientOutput: path.join(tmp, "client") });
     } catch (error) {
       console.error(browserDiagnostics.join("\n"));
       for (const context of browser.contexts()) {

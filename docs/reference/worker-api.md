@@ -81,13 +81,17 @@
 | GET `/projects/:id` | 已发布项目详情（含该项目所属的公开合集徽标 `collections`）；不存在或不可公开访问 404。 |
 | GET `/projects/:id/entries` | 已发布项目条目索引；不存在 404。 |
 | GET `/projects/:id/preview/:kind` | Bearer；kind 为 `worldbook`、`regex` 或 `start`，返回预览；无会话 401，启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`，kind 无效 400，不存在 404。 |
-| POST `/projects/:id/acquisitions` | Bearer、`Idempotency-Key` UUID v4，头 `X-Client-Version`、`X-Client-Channel: stable\|staging` 与非公开构建令牌头 `X-Client-Build-Token` 必须同时匹配当前频道；201 返回 project、release、downloads。启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`；版本或构建令牌缺失、不匹配均返回 426 且不计获取次数，发布版不可访问 404。 |
+| POST `/projects/:id/acquisitions` | Bearer、`Idempotency-Key` UUID v4，头 `X-Client-Version`、`X-Client-Channel: stable\|staging` 与非公开构建令牌头 `X-Client-Build-Token` 必须同时匹配当前频道；201 返回 project、release、downloads。新版网页用查询参数 `versionId` 指定选中的发布版。若已有其他发布版取代它，返回 409 且不计入获取次数。旧请求省略时取当前发布版。网页核对清单并按原始字节校验每个文件的大小和 SHA-256。启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`；版本或构建令牌缺失、不匹配均返回 426 且不计获取次数，发布版不可访问 404。 |
 | GET `/turnstile/config` | 公开；返回 `{enabled, siteKey}`，仅在服务端同时配置 `TURNSTILE_SITE_KEY` 与 `TURNSTILE_SECRET_KEY` 时 `enabled` 为 `true`。 |
 | GET `/downloads/:projectId/:versionId/:kind` | Bearer；直接实时验证登录、可见性、当前发布版和文件关联，返回文件流；无登录 401，启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`，不可访问／文件缺失 404。读取可重复，不签发或消费授权票据。 |
 | GET `/recommendations` | `{items}` 推荐列表；按更新时间倒序取最多 20 项，不适用下述 discovery 专有的 90 天、非作者、非空评语条件。 |
 | GET `/site` | 站点内容（`siteContent`）。 |
 
-一次逻辑获取由客户端生成一个 UUID v4；网络重试必须复用同一键，独立获取使用新键。POST 按用户、版本、UTC 日汇总，重复键不递增；世界书和正则 GET 不额外计数。每用户每版本每日最多 128 次不同逻辑获取，以有界 JSON 保存当天幂等键，达到上限返回 429，既有键重试仍成功。项目累计和日汇总计逻辑获取次数，不宣称字节传输完成。旧项目日指标保留为历史权威，不补造旧用户／版本下载记录。URL 本身不授予权限；每次 GET 都需有效 Bearer，并在打开对象后重查授权和发布指针。
+含正则的新提交在送审事务中将工坊编号冻结到 `project_versions.regex_keys`。获取接口随 `release.regexKeys` 返回按文件顺序排列的编号。文件哈希相同可完整沿用上一发布版的编号。重传后，仅在同项目上一发布版与本版都能唯一匹配规则行为时沿用。匹配忽略名称、备注和作者 ID，保留行为选项、数组顺序和未知字段。歧义或行为改变时发新号。原始文件和旧版索引格式不变，旧版没有映射时省略此字段。
+
+网页遇到获取请求传输失败、成功响应 JSON 损坏，或无业务码的 502、503、504 时，沿用同一请求号重试一次。重试前检查会话，不重用一次性验证码。登录变化、业务冲突和限流不自动重发。此重试不执行酒馆写入。
+
+一次逻辑获取由客户端生成一个 UUID v4，网络重试必须复用同一键，独立获取使用新键。POST 按用户、版本、UTC 日汇总，重复键不递增；世界书和正则 GET 不额外计数。每用户每版本每日最多 128 次不同逻辑获取，以有界 JSON 保存当天幂等键，达到上限返回 429，既有键重试仍成功。项目累计和日汇总计逻辑获取次数，不宣称字节传输完成。旧项目日指标保留为历史权威，不补造旧用户／版本下载记录。URL 本身不授予权限；每次 GET 都需有效 Bearer，并在打开对象后重查授权和发布指针。
 
 幂等键按用户与项目范围生效。重试只返回原来获取的发布版，不重新计数；当前取件规则仅允许仍可访问的当前发布版，因此新版替代、撤回或权限变化使原版不可取时，返回 409 `conflict`，不发取件链接。刷新后用新键明确发起新获取；没有历史获取且发布版不可访问时仍为 404。
 
@@ -149,6 +153,10 @@ CURSOR=$(jq -r '.nextCursor // empty' /tmp/workshop-page.json)
 - `project_experience_notes` 以 `(user_id, project_version_id)` 唯一，以同项目的 `(project_id, project_version_id)` 外键约束版本归属。发布新版本不会复制、覆盖或迁移旧体验；界面默认显示当前版本，使用“查看版本备忘”切回自己的历史记录。
 
 ## 作者写入和并发
+
+世界书对象条目按对象键定位为 `object:<键>`。数组条目按 `uid`、`extensions.cw_entry_id`、`extensions.cw_entry_key` 的顺序选取非空标识，已有 `uid:` 前缀不重复拼接，无有效标识时回退到 `index:<下标>`。普通 `id` 不参与世界书定位。上传和安装共用定位规则，历史发布文件保持原样。
+
+同一文件中计算出的条目标识不得重复。世界书的正文、名称和备注若提供须为字符串，`extra` 和 `extensions` 可为空值或对象。导入应移除工坊内部注册表和旧正则清单。仅名称相同的私人笔记不会被视为注册表。
 
 下表均在 `/api/v1/projects` 下，需要 Bearer 和相应项目作者或 owner 权限。请求 JSON schema 见 [authoring.ts](../../packages/contracts/src/authoring.ts)。配置 `DISCORD_AUTHOR_GUILD_ID` 后，普通 `member` 若未加入该自有社区服务器（`users.in_home_guild = 0`），所有创建、编辑、上传、改可见性、提交与合集写入接口（`POST /projects`、`PATCH /projects/:id`、`PATCH /projects/:id/visibility`、`POST /projects/:id/versions`、`PUT /projects/:id/versions/:versionId/files/:kind`、`DELETE /projects/:id/versions/:versionId/entries/:kind/:entryKey`、`PUT/DELETE /projects/:id/gallery/:slot`、`POST /projects/:id/versions/:versionId/submit`、`PUT /projects/:id/collections`、`POST/PATCH /collections`）均返回 403 `forbidden`（`details.reason="author_guild_required"`）；但读取已有草稿／文件、撤回待审提交、删除旧项目（`DELETE /projects/:id`）与删除旧合集（`DELETE /collections/:id`）仍保持放行，`reviewer`/`owner` 不受此限制。项目 `discordThreadUrl` 仅允许 `DISCORD_AUTHOR_GUILD_ID` 对应服务器（未配置时回退至 `DISCORD_ALLOWED_GUILD_IDS`）。所有需要版本的操作发送 `If-Match: <rowVersion>`，接受正整数或加引号的正整数；先读取草稿或使用上次写入响应中的新 `rowVersion`。缺少、格式错误或版本过期通常返回 412；部分版本冲突的 `details` 含 `resource`、`expectedVersion`、`currentVersion`。刷新草稿并重新协调变更，不要盲目覆盖。提交冻结的版本不可编辑；元数据更新和新版本创建可能返回 429。
 

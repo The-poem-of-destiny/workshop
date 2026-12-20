@@ -30,6 +30,8 @@ export type Row = {
   entries?: { regexId: string; entryKey: string; installedVersion?: string }[];
 };
 export type Identity = {
+  startSlot?: string;
+  regexCopy?: string;
   projectId: string;
   version: string;
   key: string;
@@ -40,7 +42,46 @@ export type RecordSet = {
   instance: InstallInstance;
   baseline: { book: Row[]; regex: Row[]; start?: StartContentPack | null };
   pending?: boolean;
+  scriptSnapshot?: boolean;
+  move?: { source: string; keys: string[] };
+  regexRuleKeys?: Record<string, string>;
 };
+// Completed native book-only records are comparison hints. Pending moves and
+// card components still need their durable ownership and recovery information.
+export function isBookHistory(record: RecordSet | undefined): boolean {
+  if (!record || record.pending || record.move || record.regexRuleKeys) return false;
+  const { instance, baseline } = record;
+  return (
+    instance.source === "native" &&
+    !!instance.location.worldbook &&
+    !instance.location.character &&
+    instance.entryCount > 0 &&
+    !instance.regexCount &&
+    !instance.startCount &&
+    !baseline.regex.length &&
+    !baseline.start
+  );
+}
+
+// Book-only updates can bypass storage, leaving an older version in the registry.
+export function recordedBaseline(record: RecordSet | undefined, version: string) {
+  if (!record || record.pending || record.instance.state === "baselineUnknown") return;
+  if (isBookHistory(record) && record.instance.version !== version) return;
+  return record.baseline;
+}
+
+// Supersede a stale comparison only on a confirmed durable replacement at
+// this exact project and book. Never discard pending or card-linked claims.
+export function supersededBookHistory(records: Snapshot["records"], next: InstallInstance) {
+  return Object.entries(records).filter(
+    ([id, record]) =>
+      id !== next.instanceId &&
+      isBookHistory(record) &&
+      record.instance.projectId === next.projectId &&
+      record.instance.location.worldbook === next.location.worldbook,
+  );
+}
+
 export type Snapshot = {
   names: string[];
   availableNames?: string[];
@@ -52,8 +93,12 @@ export type Snapshot = {
   bindings: { primary: string | null; additional: string[] };
   records: Record<string, RecordSet>;
   regexRewriteWarning?: string | null;
+  globalRegexIds: string[] | null;
 };
 export type Group = {
+  comparison?: { baseline: RecordSet["baseline"]; changes: InstallDiff[] };
+  startSlot?: string;
+  regexCopy?: string;
   instance: InstallInstance;
   book: Row[];
   regex: Row[];
@@ -67,12 +112,14 @@ export type RepairTarget =
   | { kind: "remove-book-entry"; worldbook: string; row: Row }
   | { kind: "remove-book-group"; worldbook: string; rows: Row[]; instanceId?: string }
   | { kind: "remove-regex"; character: string; row: Row }
+  | { kind: "recover-move"; instanceId: string; source: string; destination: string; keep: string }
+  | { kind: "recover-record"; instanceId: string }
   | { kind: "clear-pending"; instanceId: string }
   | { kind: "prune-records"; keepInstanceId: string | null; pruneInstanceIds: string[]; mode: "book" | "start" }
   | { kind: "remove-start-pack"; character: string; rawKey: string; pruneInstanceIds?: string[] }
   | { kind: "reset-start-container"; character: string };
 export type Discovery = {
-  clearedPending: string[];
+  vacantRecords: string[];
   groups: Map<string, Group>;
   scan: InstallScan;
   ambiguousBooks: Set<string>;
@@ -82,7 +129,21 @@ export type Discovery = {
   startProjectBlockers: Map<string, Set<string>>;
   repairTargets: Map<string, RepairTarget>;
 };
+export type SessionComparison = {
+  character: string | null;
+  start: StartContentPack | null;
+  regex: Row[];
+  version: string;
+  book: Row[];
+  authorTokenEstimate?: InstallInstance["authorTokenEstimate"];
+};
 export type Plan = {
+  keepStart: boolean;
+  keepRegex: boolean;
+  journalFree: boolean;
+  // A move receipt identifies the reviewed source. The scan identifies the new location.
+  movedBookId?: string;
+  regexRuleKeys?: Record<string, string>;
   snapshot: Snapshot;
   scopeWorldbooks: string[];
   old: Group | null | undefined;
@@ -111,19 +172,32 @@ export interface InstallHost {
   names(): string[];
   bindings(): { primary: string | null; additional: string[] };
   book(name: string): Promise<Row[]>;
+  // True only when the raw cache agrees with a fresh server read. Unsupported hosts return false.
+  verifyBookSave?(name: string): Promise<boolean>;
   regex(): Row[];
+  preflightRegex?(before: Row[], after: Row[]): Promise<void>;
+  globalRegexIds?(): string[];
   regexRewriteWarning?(character: string | null, rows: readonly Row[]): string | null;
   packs?(): Partial<Record<PackKind, unknown>>;
   updateBook(name: string, update: (rows: Row[]) => Row[]): Promise<unknown>;
   updateRegex(update: (rows: Row[]) => Row[]): Promise<unknown>;
+  preflightStart?(before: unknown, after: unknown): Promise<void>;
   updatePack?(kind: PackKind, update: (current: unknown) => unknown): Promise<unknown>;
   createBook(name: string): Promise<unknown>;
-  bind(name: string): Promise<unknown>;
   records(): Record<string, RecordSet>;
   saveRecords(update: (latest: Record<string, RecordSet>) => Record<string, RecordSet>): Promise<unknown>;
   withInstallLock?<T>(operation: () => Promise<T>): Promise<T>;
   uuid(): string;
 }
+export function requireOpeningWriter(
+  host: InstallHost,
+): asserts host is InstallHost & Required<Pick<InstallHost, "packs" | "updatePack">> {
+  if (!host.packs || !host.updatePack)
+    throw new Error(
+      "当前环境无法单独保存开局设定，整卡保存可能清空提示词。请用酒馆助手 4.13.1 和 SillyTavern 1.19.1 重新打开后再试。",
+    );
+}
+
 export const MANIFEST = "poem-workshop-character-regex-meta:v1\n";
 export const REGEX_RECORD = "poem-workshop-regex-meta:v1\n";
 export const guidance = "请先备份相关世界书或角色卡，再按提示预览确认清理，或核对后重新安装。";
@@ -159,7 +233,8 @@ export function identity(row: Row): Identity | null {
       )
         throw new Error("正文与原生身份冲突");
     }
-    if (content.includes("poem-workshop-meta:")) {
+    // A prose example of the prefix is not a competing legacy identity.
+    if (/<%#\s*poem-workshop-meta:|poem-workshop-meta:v1-end\s*%>/.test(content)) {
       const legacy = identity({
         ...row,
         content: content.replace(/<%#[\s\S]*?%>/g, (block) => (block.includes("workshop_entry") ? "" : block)),
@@ -296,7 +371,14 @@ export function differences(kind: InstallDiff["kind"], before: Row[], after: Row
       : String(yamlKey(row) ?? row.extensions?.cw_entry_key ?? row.extra?.cw_entry_key ?? row.uid ?? index);
   const a = new Map(before.map((row, index) => [key(row, index), stable(payload(row))]));
   const b = new Map(after.map((row, index) => [key(row, index), stable(payload(row))]));
-  return [...new Set([...a.keys(), ...b.keys()])]
+  const changes = [...new Set([...a.keys(), ...b.keys()])]
     .filter((k) => a.get(k) !== b.get(k))
     .map((k) => ({ kind, key: k, before: a.get(k) ?? null, after: b.get(k) ?? null }));
+  if (kind === "regex") {
+    const first = Array.from(a.keys()).filter((id) => b.has(id));
+    const last = Array.from(b.keys()).filter((id) => a.has(id));
+    if (stable(first) !== stable(last))
+      changes.push({ kind, key: "正则执行顺序", before: stable(first), after: stable(last) });
+  }
+  return changes;
 }

@@ -4,6 +4,7 @@ import {
   extractProjectEntries,
   inspectProjectMetadata,
   type ProjectEntryKind,
+  serializeRegexBehavior,
   validateProjectContentPresence,
   validateProjectContentText,
   type WorldbookTokenEstimate,
@@ -22,10 +23,9 @@ async function sha256(value: string): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function buildEntryIndex(
-  files: ReadonlyArray<{ kind: ProjectEntryKind; text: string | null }>,
-): Promise<ProjectEntryIndex["entries"]> {
+async function buildEntryIndex(files: ReadonlyArray<{ kind: ProjectEntryKind; text: string | null }>) {
   const entries: ProjectEntryIndex["entries"] = [];
+  const regexBehaviorHashes: string[] = [];
   for (const file of files) {
     if (file.text === null) throw new Error(`Content index asset is missing: ${file.kind}`);
     let raw: unknown;
@@ -35,6 +35,7 @@ async function buildEntryIndex(
       throw new Error(`Content index asset is not valid JSON: ${file.kind}`);
     }
     for (const ref of extractProjectEntries(raw, file.kind)) {
+      if (file.kind === "regex") regexBehaviorHashes.push(await sha256(serializeRegexBehavior(ref.entry)));
       const content =
         typeof ref.entry.content === "string"
           ? ref.entry.content
@@ -53,7 +54,7 @@ async function buildEntryIndex(
       });
     }
   }
-  return entries;
+  return { entries, regexBehaviorHashes };
 }
 
 export class ContentService implements DurableObject {
@@ -274,7 +275,7 @@ export class ContentService implements DurableObject {
       const validation = validateProjectContentPresence(presence);
       if (!validation.valid) error = validation.error;
     }
-    const entries = error ? [] : await buildEntryIndex(files);
-    return Response.json({ presence, counts, hashes, error, entries, tokenEstimate: error ? null : tokenEstimate });
+    const index = error ? { entries: [] } : await buildEntryIndex(files);
+    return Response.json({ presence, counts, hashes, error, ...index, tokenEstimate: error ? null : tokenEstimate });
   }
 }

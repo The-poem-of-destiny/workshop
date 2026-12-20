@@ -1,5 +1,7 @@
+import { CharacterWriteConflict } from "./character-target.js";
 import { projectRegex } from "./host-projection.js";
 import { stable } from "./install-model.js";
+import { type RegexPersistence, rawRule, runNativeRules } from "./regex-persistence.js";
 
 type Row = Record<string, unknown>;
 type RegexContext = {
@@ -11,14 +13,6 @@ type RegexContext = {
     data?: { extensions?: { regex_scripts?: unknown } };
   }[];
 };
-
-const PLACEMENT = [
-  ["user_input", 1],
-  ["ai_output", 2],
-  ["slash_command", 3],
-  ["world_info", 5],
-  ["reasoning", 6],
-] as const;
 
 const record = (value: unknown): value is Row => Boolean(value && typeof value === "object" && !Array.isArray(value));
 const depth = (value: unknown) => value === null || (typeof value === "number" && Number.isFinite(value));
@@ -107,23 +101,7 @@ export function canRoundTripCharacterRegex(
       )
         return false;
       seen.add(row.id);
-      const placement = row.source;
-      const expected = {
-        id: row.id,
-        scriptName: row.script_name,
-        disabled: !row.enabled,
-        runOnEdit: row.run_on_edit,
-        findRegex: row.find_regex,
-        trimStrings: row.trim_strings,
-        replaceString: row.replace_string,
-        placement: PLACEMENT.filter(([key]) => placement[key] === true).map(([, value]) => value),
-        substituteRegex: 0,
-        minDepth: row.min_depth,
-        maxDepth: row.max_depth,
-        markdownOnly: row.destination.display,
-        promptOnly: row.destination.prompt,
-      };
-      return stable(source) === stable(expected);
+      return stable(source) === stable(rawRule(row));
     });
   } catch {
     return false;
@@ -149,12 +127,87 @@ export function characterRegexRewriteWarning(
   return null;
 }
 
+export function legacyPromptWarning(context: ReturnType<RegexPersistence["context"]>) {
+  const id = context?.characterId;
+  const card = id != null && String(id).trim() ? context?.characters?.[Number(id)] : undefined;
+  return card?.shallow || card?.data?.system_prompt !== "" || card.data.post_history_instructions !== ""
+    ? "当前酒馆只能整卡保存正则，可能清空系统提示词和历史后指令。请更新酒馆后重新打开。"
+    : null;
+}
+
+// A legacy helper reserializes every remaining rule. Compare against the
+// original projection, so intended edits and removal of a rule remain possible.
+function protectRetainedOptions(context: ReturnType<RegexPersistence["context"]>, before: Row[], after: Row[]) {
+  const raw = context?.characters?.[Number(context.characterId)]?.data?.extensions?.regex_scripts;
+  if (raw === undefined) return;
+  const conflict = new CharacterWriteConflict("当前酒馆保存正则会丢失已有规则的高级设置。请升级酒馆后重试。");
+  if (!Array.isArray(raw) || raw.length !== before.length) throw conflict;
+  const retained = new Set(after.map((rule) => rule.id));
+  for (const [i, source] of raw.entries()) {
+    const row = before[i]!;
+    if (!record(source) || source.id !== row.id) throw conflict;
+    if (!retained.has(row.id)) continue;
+    const projected: Row = rawRule(row);
+    for (const [key, value] of Object.entries(source)) {
+      const visible = projected[key];
+      if (
+        key === "placement" &&
+        Array.isArray(value) &&
+        Array.isArray(visible) &&
+        stable([...value].sort()) === stable([...visible].sort())
+      )
+        continue;
+      if (!Object.hasOwn(projected, key) || stable(value) !== stable(visible)) throw conflict;
+    }
+  }
+}
+
 export function characterRegexHost(
-  get: (options: { type: "character"; enable_state: "all" }) => Row[],
+  get: (options: { type: "character" | "global"; enable_state: "all" }) => Row[],
   update: (updater: (rows: Row[]) => Row[], options: { type: "character" }) => Promise<unknown>,
+  io?: RegexPersistence,
 ) {
+  const read = () => get({ type: "character", enable_state: "all" });
+  const checkFallback = (context: ReturnType<RegexPersistence["context"]>) => {
+    const message = io && legacyPromptWarning(context);
+    if (message) throw new CharacterWriteConflict(message);
+  };
   return {
-    regex: () => get({ type: "character", enable_state: "all" }),
-    updateRegex: (updater: (rows: Row[]) => Row[]) => update(updater, { type: "character" }),
+    globalRegexIds: () =>
+      get({ type: "global", enable_state: "all" }).flatMap((row) =>
+        typeof row.id === "string" && row.id.length ? [row.id] : [],
+      ),
+    regex: read,
+    async preflightRegex(before: Row[], after: Row[]): Promise<void> {
+      const expected = stable(before);
+      const verify = (current: Row[]) => {
+        if (stable(current) !== expected) throw Error("当前角色卡的正则已变化，请重新检查");
+        return after;
+      };
+      const context = io?.context();
+      if (io && context?.writeExtensionFieldBulk && context.getRequestHeaders)
+        return runNativeRules(io, context, read, verify, "preflight");
+      verify(read());
+      if (expected !== stable(after)) {
+        checkFallback(context);
+        protectRetainedOptions(context, before, after);
+      }
+    },
+    updateRegex: (updater: (rows: Row[]) => Row[]) => {
+      const context = io?.context();
+      if (io && context?.writeExtensionFieldBulk && context.getRequestHeaders)
+        return runNativeRules(io, context, read, updater, "write");
+      checkFallback(context);
+      return update(
+        (rows) => {
+          const next = updater(structuredClone(rows));
+          const current = io?.context();
+          checkFallback(current);
+          protectRetainedOptions(current, rows, next);
+          return next;
+        },
+        { type: "character" },
+      );
+    },
   };
 }

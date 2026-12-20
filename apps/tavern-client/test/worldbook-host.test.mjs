@@ -1,23 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
-import test, { after } from "node:test";
-import { pathToFileURL } from "node:url";
-import { build } from "esbuild";
+import test from "node:test";
+import { loadClient } from "./load-client.mjs";
 
-const dir = await mkdtemp(path.join(os.tmpdir(), "cw-worldbook-host-"));
-const outfile = path.join(dir, "worldbook-host.mjs");
-await build({
-  entryPoints: [path.resolve("src/worldbook-host.ts")],
-  bundle: true,
-  format: "esm",
-  platform: "node",
-  outfile,
-  logLevel: "silent",
-});
-const { createWorldbookUpdater } = await import(pathToFileURL(outfile).href);
-after(() => rm(dir, { recursive: true, force: true }));
+const { createWorldbookUpdater, verifyWorldbookSave } = await loadClient("worldbook-host");
 
 test("flushes each worldbook immediately so consecutive cross-worldbook writes are not dropped by SillyTavern's global debounce", async () => {
   // Model SillyTavern's worldInfoCache + single global debounced save timer.
@@ -102,4 +87,16 @@ test("skips saveWorldInfo when loadWorldInfo returns null and propagates saveWor
     }),
   );
   await assert.rejects(() => updateWhenSaveFails("book-err", (rows) => rows), /network failure/);
+});
+
+test("worldbook persistence requires a matching independent server read even if the cache looks saved", async () => {
+  const cached = { entries: { 4: { uid: 4, content: "saved", extra: undefined } } };
+  const context = {
+    loadWorldInfo: async () => cached,
+    saveWorldInfo: async () => {},
+    getRequestHeaders: () => ({ "Content-Type": "application/json" }),
+  };
+  assert.equal(await verifyWorldbookSave("Book", context, async () => Response.json(cached)), true);
+  const stale = { entries: { 4: { uid: 4, content: "old" } } };
+  await assert.rejects(verifyWorldbookSave("Book", context, async () => Response.json(stale)));
 });

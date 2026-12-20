@@ -20,7 +20,7 @@
 
 `staging` 与 `production` 在 `wrangler.jsonc` 中均配置 `workers_dev: false`、`preview_urls: false`，仅通过各自应用自定义域访问；迁移控制 CLI 也使用受保护自定义域。两个应用自定义域共用同一条 Free zone 边缘速率限制规则：对 `/api/v1/home` 和 `/api/v1/projects`（含尾部 `/`，不区分方法与查询参数），按同一来源 IP、同一 Cloudflare 机房合并计数 **60 请求／10 秒**，超限返回边缘 429 并阻断 10 秒（两应用域共享计数，其他子域经 Custom Rule 跳过 `http_ratelimit`，不充当全局应用配额或鉴权；任何未关闭的绕过该 zone 的替代入口不受此规则覆盖）。上线与实测记录见[边缘上线计划](../plans/refactor-2026-10/edge-cache-rollout.md#2-waf-与速率限制)。
 
-Tavern 客户端构建默认打开 `https://workshop.poem-of-destiny.3378469.xyz`。构建时可用 `CW_DEFAULT_ORIGIN` 覆盖默认值；用户已保存的 `cw_worker_origin` 设置继续优先，不会随新构建改写。
+Tavern 客户端构建默认打开 `https://workshop.poem-of-destiny.3378469.xyz`。构建时可用 `CW_DEFAULT_ORIGIN` 覆盖默认值。优先使用当前酒馆账号按脚本 ID、频道和默认地址保存的设置。没有账号偏好时兼容读取旧脚本变量 `cw_worker_origin`。留空恢复默认地址，覆盖旧设置。
 
 ### 本体前端联调
 
@@ -31,7 +31,7 @@ Tavern 客户端构建默认打开 `https://workshop.poem-of-destiny.3378469.xyz
 | Workshop API origin | `https://workshop-staging.poem-of-destiny.3378469.xyz` |
 | 客户端脚本 | `https://assets-staging.poem-of-destiny.3378469.xyz/client/staging/index.js` |
 
-脚本使用 `staging` 频道，不用 `stable`。在独立的 SillyTavern 测试配置中确认已保存的 `cw_worker_origin` 也指向 staging。先检查目录 `GET /api/v1/projects?limit=1` 与脚本均返回 `200`；登录、订阅和安装使用测试账号及测试项目，不修改导入的真实作品。
+脚本使用 `staging` 频道，不用 `stable`。在独立的 SillyTavern 测试配置中确认「工坊设置」显示的实际地址也指向 staging。先检查目录 `GET /api/v1/projects?limit=1` 与脚本均返回 `200`；登录、订阅和安装使用测试账号及测试项目，不修改导入的真实作品。
 
 顶层配置声明 `ASSETS` 静态资源绑定，目录为 `./web/dist`，`run_worker_first` 仅包含 `["/", "/index.html"]`（用于在配置有效 HTTPS `PUBLIC_ASSETS_BASE_URL` 时将对应公开资源源追加进 HTML 的 `Content-Security-Policy` `img-src`；`/assets/*` 带一年 `immutable` 与 `nosniff` 响应头，`/api/*` 与 `/client/*` 无静态文件命中故直接进入 Worker）；`CONTENT_SERVICE` 是 `ContentService` Durable Object，使用 SQLite 类迁移 `v1`；`WRITE_BARRIER` 是 `WriteBarrier` Durable Object，使用 SQLite 类迁移 `v2`，各环境均声明绑定。`PUBLIC_COVERS` 与 `PUBLIC_ASSETS_BASE_URL` 同时配置时启用公开封面、画廊与横幅的独立 R2 副本分发，未配置时回退至 Worker 受控资源路径。D1 迁移目录为 `./migrations`，定时触发为每分钟。具体环境的资源、部署配置和最终绑定应在授权部署时核实，不能仅凭表中仓库值推断线上状态。
 

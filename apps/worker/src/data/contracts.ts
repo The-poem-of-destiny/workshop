@@ -16,6 +16,7 @@ export interface PrevalidatedContent {
   hashes: Partial<Record<ProjectEntryKind, string>>;
   error: string | null;
   entries: ProjectEntryIndex["entries"];
+  regexBehaviorHashes?: string[];
   tokenEstimate?: WorldbookTokenEstimateContract | null;
 }
 

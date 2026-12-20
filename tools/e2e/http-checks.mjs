@@ -283,22 +283,24 @@ async function checkNotesAndRepublish(ctx, state) {
     );
     assert(created.response.status === 201, `sort create ${created.response.status}: ${created.body}`);
     const second = JSON.parse(created.body);
-    const worldbook = '{"entries":[{"uid":1,"key":["sort"],"content":"sort body"}]}';
-    const upload = await api(
-      `/api/v1/projects/${second.project.id}/versions/${second.workingVersionId}/files/worldbook`,
-      {
-        method: "PUT",
-        headers: {
-          "content-type": "application/json",
-          "content-length": String(Buffer.byteLength(worldbook)),
-          "if-match": String(second.rowVersion),
+    state.mixedProject = second.project;
+    // The browser installs this published pair through the real acquisition API.
+    for (const [kind, content] of [
+      ["worldbook", { entries: [{ uid: 1, key: ["sort"], content: "sort body" }] }],
+      ["regex", [{ scriptName: "Sort", findRegex: "sort", replaceString: "sorted" }]],
+    ]) {
+      const upload = await api(
+        `/api/v1/projects/${second.project.id}/versions/${second.workingVersionId}/files/${kind}`,
+        {
+          method: "PUT",
+          headers: { "content-type": "application/json", "if-match": String(second.rowVersion) },
+          body: JSON.stringify(content),
         },
-        body: worldbook,
-      },
-      tokens.author,
-    );
-    assert(upload.response.status === 200, `sort upload ${upload.response.status}: ${upload.body}`);
-    second.rowVersion = JSON.parse(upload.body).rowVersion;
+        tokens.author,
+      );
+      assert(upload.response.status === 200, `sort ${kind} upload ${upload.response.status}: ${upload.body}`);
+      second.rowVersion = JSON.parse(upload.body).rowVersion;
+    }
     const visibility = await api(
       `/api/v1/projects/${second.project.id}/visibility`,
       {
@@ -458,6 +460,7 @@ async function checkSubscriptionsAndManualSubmissions(ctx, state) {
 export async function runHttpChecks(ctx) {
   const state = {
     project: null,
+    mixedProject: null,
     experienceVersionId: "",
     pendingId: "",
     approveProjectId: "",

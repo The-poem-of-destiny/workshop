@@ -1,15 +1,12 @@
-import type { InstallDiff, InstallIntent, InstallLocation, InstallPreview } from "@workshop/contracts";
+import type { InstallDiff, InstallIntent, InstallPreview } from "@workshop/contracts";
 import { clsx } from "clsx";
 import { Badge } from "../../components/ui/badge";
 import { Input } from "../../components/ui/input";
+import { formatLocationLabel, type localChangeRisk } from "./installReview";
+import type { HostWorldbooks } from "./scanScope";
 import { normalizeVersionLabel } from "./version-match";
 
-export type InstallDialogWorldbooks = {
-  primary?: string | null;
-  additional?: string[];
-  available?: string[];
-  chat?: string | null;
-};
+export type InstallDialogWorldbooks = HostWorldbooks;
 
 export const INSTALL_HEADER_CLASS = "flex-none border-b border-border px-5 pt-4 pb-3";
 
@@ -47,14 +44,6 @@ const kindLabels: Record<InstallDiff["kind"], string> = {
   regex: "正则",
   start: "开局设定",
 };
-
-export function formatLocationLabel(location: InstallLocation | null | undefined): string {
-  if (!location) return "以预览结果为准";
-  const parts: string[] = [];
-  if (location.worldbook) parts.push(`世界书「${location.worldbook}」`);
-  if (location.character) parts.push(`角色卡「${location.character}」`);
-  return parts.length > 0 ? parts.join(" · ") : "未指定位置";
-}
 
 export function formatTargetVersionLabel(project: InstallIntent["project"]): string {
   if (!project) return "当前版本";
@@ -131,9 +120,7 @@ function diffEntryTitle(change: InstallDiff, fallbackIndex: number): string {
 }
 
 function isInternalRegistryDiff(change: InstallDiff): boolean {
-  if (/创意工坊项目注册表|注册表|workshop_index/i.test(change.key)) return true;
-  const title = diffEntryTitle(change, 0);
-  return /创意工坊项目注册表|workshop_index/i.test(title);
+  return change.kind === "worldbook" && change.key.includes(" / 注册表 / ");
 }
 
 export function InstallSuccessView({ label, subtitle }: { label: string; subtitle: string }) {
@@ -178,8 +165,6 @@ export function InstallTargetStep({
   bookGroups,
   activeCharacter,
   isTargetAlreadyBound,
-  effectiveBind,
-  onBindChange,
   intent,
 }: {
   busy: boolean;
@@ -191,8 +176,6 @@ export function InstallTargetStep({
   bookGroups: ReturnType<typeof buildWorldbookGroups>;
   activeCharacter: string | null;
   isTargetAlreadyBound: boolean;
-  effectiveBind: boolean;
-  onBindChange: (value: boolean) => void;
   intent: InstallIntent;
 }) {
   const trimmedTarget = target.trim();
@@ -241,23 +224,13 @@ export function InstallTargetStep({
           ) : null}
         </select>
       )}
-      <label
-        className={clsx(INSTALL_OPTION_CLASS, (!activeCharacter || isTargetAlreadyBound) && "text-dim opacity-78")}
-      >
-        <input
-          type="checkbox"
-          checked={effectiveBind}
-          disabled={!activeCharacter || isTargetAlreadyBound}
-          onChange={(event) => onBindChange(event.target.checked)}
-        />
-        <span>
-          将目标世界书绑定到当前角色卡
-          {activeCharacter ? `「${activeCharacter}」` : "（未选择角色卡，不可绑定）"}
-        </span>
-      </label>
       {isTargetAlreadyBound ? (
         <p className={INSTALL_BOUND_NOTE_CLASS}>该世界书已绑定到当前角色卡「{activeCharacter}」，无需重复绑定。</p>
-      ) : null}
+      ) : (
+        <p className={INSTALL_BOUND_NOTE_CLASS}>
+          如需绑定，安装后请在酒馆角色管理的「更多 → 链接到世界书」中附加目标书。
+        </p>
+      )}
       <p className="m-0 text-sm leading-[1.55] text-muted">
         {intent.action === "migrate"
           ? "迁移将从原世界书移除本项目条目并写入新世界书；角色卡正则与开局设定保留在当前角色卡，不会跨角色卡迁移。"
@@ -334,43 +307,37 @@ export function InstallPreviewStep({
   label,
   stale,
   preview,
+  risk,
   intent,
   worldbookTarget,
   create,
   isTargetAlreadyBound,
-  effectiveBind,
 }: {
   label: string;
   stale: boolean;
   preview: InstallPreview;
+  risk: ReturnType<typeof localChangeRisk>;
   intent: InstallIntent;
   worldbookTarget: boolean;
   create: boolean;
   isTargetAlreadyBound: boolean;
-  effectiveBind: boolean;
 }) {
   const visibleChanges = preview.changes.filter((change) => !isInternalRegistryDiff(change));
-  const visiblePlayerChanges =
-    preview.instance?.state === "localChanged"
-      ? preview.playerChanges.filter((change) => !isInternalRegistryDiff(change))
-      : [];
+  const visiblePlayerChanges = preview.instance?.state === "baselineUnknown" ? [] : preview.playerChanges;
   const overwriteCount = visibleChanges.filter((change) => change.before !== null).length;
   const addCount = visibleChanges.filter((change) => change.before === null).length;
   const isUninstall = intent.action === "uninstall";
-  const bannerText = isUninstall
-    ? visibleChanges.length > 0
-      ? `本次将移除 ${visibleChanges.length} 项内容${visiblePlayerChanges.length > 0 ? `，其中 ${visiblePlayerChanges.length} 项有你的本地修改，卸载后将一并删除` : ""}`
-      : "没有需要移除的条目"
-    : overwriteCount > 0
-      ? `本次将覆盖或移除 ${overwriteCount} 项已有内容${visiblePlayerChanges.length > 0 ? `（含 ${visiblePlayerChanges.length} 项本地修改）` : ""}，请留意下方高亮项`
-      : addCount > 0
-        ? `无覆盖冲突，仅新增 ${addCount} 项内容`
-        : "无条目变更，仅核对绑定设置";
-  const bindText = isTargetAlreadyBound
-    ? "已绑定到当前角色卡"
-    : effectiveBind
-      ? "绑定到当前角色卡"
-      : "不新增角色卡绑定";
+  const bannerText = risk
+    ? (risk === "unknown" ? "无法核对原始内容，可能有本地修改。" : "检测到本地修改。") +
+      (isUninstall ? "卸载会删除此处的作品内容和修改。" : "更新会按新版本覆盖或移除旧内容，不会合并修改。")
+    : isUninstall
+      ? `将移除 ${visibleChanges.length} 项内容`
+      : overwriteCount
+        ? `将覆盖或移除 ${overwriteCount} 项已有内容`
+        : addCount
+          ? `仅新增 ${addCount} 项内容`
+          : "无条目变更";
+  const bindText = isTargetAlreadyBound ? "已绑定到当前角色卡" : "不新增角色卡绑定";
 
   return (
     <section className="min-w-0 text-compact [overflow-wrap:anywhere]" aria-label="变更预览">
@@ -380,13 +347,14 @@ export function InstallPreviewStep({
       <div
         className={clsx(
           "mt-2.5 mb-3 rounded-lg border px-3 py-2.5 text-compact font-medium leading-normal",
-          overwriteCount > 0
+          risk || overwriteCount > 0
             ? "border-warning/48 bg-warning/12 text-warning"
             : "border-[#6ab57e]/36 bg-[#6ab57e]/10 text-[#a8d8b5]",
         )}
         role="status"
       >
         {bannerText}
+        {visibleChanges.some((change) => change.kind === "start") ? " 开局设定的变更会影响整张角色卡。" : null}
       </div>
       {preview.warnings?.length ? (
         <div className="mb-3 flex flex-col gap-2" role="alert">
@@ -438,7 +406,7 @@ export function InstallPreviewStep({
       <h4 className="mt-5 mb-2 text-sm font-semibold text-ink">
         {intent.action === "uninstall"
           ? `将移除的条目（${visibleChanges.length} 项）`
-          : `将写入的条目（${visibleChanges.length} 项）`}
+          : `将变更的条目（${visibleChanges.length} 项）`}
       </h4>
       <DiffList changes={visibleChanges} empty="条目无变化，仅核对绑定设置。" />
     </section>

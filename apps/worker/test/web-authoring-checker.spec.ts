@@ -1,90 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { isUploaderBlockingFinding, runLocalCheck } from "../web/src/features/projects/authoring/checker";
+import { runLocalCheck } from "../web/src/features/projects/authoring/checker";
 import { buildProjectExternalLinksSummary } from "../web/src/features/projects/projectExternalLinks";
 
 describe("authoring local check synchronization and blocking separation", () => {
-  it("runs against already-saved draft assets and separates blocking findings from advisories", () => {
-    const savedWorldbook = {
-      entries: {
-        0: {
-          uid: 0,
-          comment: "测试条目",
-          content: [
-            "<%",
-            '  setMessageVar("stat_data.事件.测试.状态", 1);',
-            '  const k = getvar("dyn");',
-            "  setvar(k, 2);",
-            '  await fetch("https://example.org/api");',
-            "%>",
-          ].join("\n"),
-        },
-      },
-    };
-
-    const result = runLocalCheck(null, [], null, { schemaVersion: 1, entries: [] }, { worldbook: savedWorldbook });
-    expect(result).not.toBeNull();
-    expect(result?.gate).toBe("block");
-    expect(result?.files).toHaveLength(1);
-    expect(result?.files[0]?.fileName).toBe("已保存的世界书");
-
-    // VAR1 and M4 (-> SCRIPT-REVIEW) block auto-publish; VAR2 is advisory only; reviewer-only U2 stays hidden.
-    const blockingRules = result?.blockingFindings.map((item) => item.ruleId) ?? [];
-    const advisoryRules = result?.advisoryFindings.map((item) => item.ruleId) ?? [];
-    expect(blockingRules).toContain("VAR1");
-    expect(blockingRules).toContain("SCRIPT-REVIEW");
-    expect(advisoryRules).toContain("VAR2");
-    expect(result?.report.findings.some((item) => item.ruleId === "U2")).toBe(false);
-    expect(isUploaderBlockingFinding({ ruleId: "SCRIPT-RISK", severity: "high" })).toBe(true);
-    expect(isUploaderBlockingFinding({ ruleId: "SCRIPT-REVIEW", severity: "warn" })).toBe(true);
-    expect(isUploaderBlockingFinding({ ruleId: "VAR2", severity: "warn" })).toBe(false);
-  });
-
-  it("passes clean for whitelisted character template variables and wsrv.nl catbox proxy", () => {
-    const savedWorldbook = {
-      entries: {
-        0: {
-          uid: 0,
-          comment: "哈桑",
-          content: [
-            "<%# char-info-ejs-builder:start:v2 %>",
-            "<%_",
-            "{",
-            '  const profile = { "characterName": "哈桑", "avatarUrl": "https://wsrv.nl/?url=files.catbox.moe/isagz7.png", "gallery": [{ "title": "主立绘", "sources": ["https://wsrv.nl/?url=files.catbox.moe/isagz7.png"] }] };',
-            "  const npcName = profile.characterName;",
-            `  setLocalVar(\`char_info.profiles[\${JSON.stringify(npcName)}]\`, { schema_version: 2, gallery: profile.gallery.map(image => ({ title: image.title, sources: image.sources })) });`,
-            `  setLocalVar(\`status.externalAvatars.partners[\${JSON.stringify(npcName)}].url\`, profile.avatarUrl);`,
-            "}",
-            "_%>",
-            "<%# char-info-ejs-builder:end:v2 %>",
-          ].join("\n"),
-        },
-      },
-    };
-
-    const result = runLocalCheck(null, [], null, { schemaVersion: 1, entries: [] }, { worldbook: savedWorldbook });
-    expect(result).not.toBeNull();
-    expect(result?.gate).toBe("pass");
-    expect(result?.blockingFindings).toHaveLength(0);
-    expect(result?.advisoryFindings).toHaveLength(0);
-  });
-
-  it("preserves M5 non-blocking classification even after sanitization to SCRIPT-RISK", () => {
-    const savedWorldbook = {
-      entries: {
-        0: {
-          uid: 0,
-          comment: "循环提示测试",
-          content: "<% { while (true) { break; } } %>",
-        },
-      },
-    };
-
-    const result = runLocalCheck(null, [], null, { schemaVersion: 1, entries: [] }, { worldbook: savedWorldbook });
-    expect(result).not.toBeNull();
-    expect(result?.gate).toBe("warn");
-    expect(result?.blockingFindings).toHaveLength(0);
-    expect(result?.advisoryFindings.some((item) => item.ruleId === "SCRIPT-RISK")).toBe(true);
-    expect(result?.advisoryFindings.every((item) => !isUploaderBlockingFinding(item))).toBe(true);
+  it("separates blocking findings from advisories and hides reviewer-only details", () => {
+    const content = `<%
+      setMessageVar("stat_data.事件.阶段", 1);
+      const k = getvar("dyn");
+      setvar(k, 2);
+      while (true) { break; }
+      await fetch("https://example.org/api");
+    %>`;
+    const { check, variablePreview } = runLocalCheck(
+      [{ type: "regex", fileName: "pending.json", text: '{"scriptName":"R","replaceString":"ok"}' }],
+      { schemaVersion: 1, entries: [] },
+      { saved: { worldbook: { entries: [{ content }] } }, expectedCounts: { worldbook: 1, regex: 0, start: 0 } },
+    );
+    expect(check?.gate).toBe("block");
+    expect(check?.blockingFindings.map((item) => item.ruleId)).toEqual(
+      expect.arrayContaining(["VAR1", "SCRIPT-REVIEW"]),
+    );
+    expect(check?.advisoryFindings.map((item) => item.ruleId)).toEqual(expect.arrayContaining(["VAR2", "SCRIPT-RISK"]));
+    expect(check?.report.findings.map((item) => item.ruleId)).not.toContain("U2");
+    expect(variablePreview).toMatchObject({
+      status: "ready",
+      fileCount: 1,
+      warnings: expect.arrayContaining([
+        expect.objectContaining({
+          candidate: expect.objectContaining({ scope: "stat_data", path: "事件.阶段", access: "write" }),
+        }),
+      ]),
+    });
   });
 });
 

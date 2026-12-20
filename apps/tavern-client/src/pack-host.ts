@@ -87,34 +87,12 @@ export function writeExternalPackSlot(
   return base;
 }
 
-export function characterPackHost(
-  get: (options: { type: "character" }) => VariableTable,
-  update: (updater: (variables: VariableTable) => VariableTable, options: { type: "character" }) => unknown,
-) {
-  return {
-    packs(): Record<PackKind, unknown> {
-      const variables = get({ type: "character" }) ?? {};
-      const result = {} as Record<PackKind, unknown>;
-      for (const kind of PACK_KINDS) {
-        const slot = PACK_SLOTS[kind];
-        const raw = variables[slot.containerKey];
-        result[kind] = raw === undefined ? null : cloneJson(raw);
-      }
-      return result;
-    },
-    async updatePack(kind: PackKind, updater: (current: unknown) => unknown): Promise<void> {
-      const slot = PACK_SLOTS[kind];
-      if (!slot) throw new Error(`未知受控槽位：${String(kind)}`);
-      await update(
-        (variables) => {
-          const raw = variables[slot.containerKey];
-          const current = raw === undefined ? null : cloneJson(raw);
-          const next = updater(current);
-          variables[slot.containerKey] = next === undefined ? null : cloneJson(next);
-          return variables;
-        },
-        { type: "character" },
-      );
-    },
-  };
+export function readCharacterPacks(get: (options: { type: "character" }) => VariableTable): Record<PackKind, unknown> {
+  const variables = get({ type: "character" }) ?? {};
+  const result = {} as Record<PackKind, unknown>;
+  for (const kind of PACK_KINDS) {
+    const raw = variables[PACK_SLOTS[kind].containerKey];
+    result[kind] = raw === undefined ? null : cloneJson(raw);
+  }
+  return result;
 }

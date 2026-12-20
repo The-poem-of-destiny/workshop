@@ -83,6 +83,20 @@ class CutoverDeltaTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
+    def test_upgrade_preserves_legacy_index_and_checks_regex_key_count(self):
+        with closing(sqlite3.connect(":memory:")) as db:
+            for mig in sorted(MIGRATIONS.glob("000[1-4]_*.sql")):
+                db.executescript(mig.read_text(encoding="utf-8"))
+            seed_base_project(db)
+            index = json.dumps({"schemaVersion": 1, "entries": [{"kind": "regex", "entryKey": "id:old"}]})
+            db.execute("UPDATE project_versions SET regex_count=1, entry_index=? WHERE id='v1'", (index,))
+            db.executescript((MIGRATIONS / "0005_project_regex_keys.sql").read_text(encoding="utf-8"))
+            keys = json.dumps([f"{i:032x}" for i in range(2000)], separators=(",", ":"))
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("UPDATE project_versions SET regex_keys=? WHERE id='v1'", (keys,))
+            self.assertEqual(db.execute("SELECT entry_index, regex_keys FROM project_versions WHERE id='v1'").fetchone(),
+                             (index, None))
+
     def apply_batches_and_assert(self, from_db: Path, to_db: Path, delta_dir: Path, manifest: dict):
         self.assertLessEqual(manifest["bytes"], 10_000_000)
         replayed = self.root / f"replayed-{delta_dir.name}.sqlite"
@@ -184,6 +198,7 @@ class CutoverDeltaTest(unittest.TestCase):
         self.assertGreater(len(large_index.encode("utf-8")), 450_000)
         self.assertLessEqual(len(large_index.encode("utf-8")), 512_000)
 
+        keys = json.dumps([f"{i:032x}" for i in range(2000)], separators=(",", ":"))
         nul_comment = "before-nul\x00middle\r\nafter-'quote'-nul\x00end"
         with closing(sqlite3.connect(phase1)) as src, closing(sqlite3.connect(phase2)) as dst:
             src.backup(dst)
@@ -193,6 +208,7 @@ class CutoverDeltaTest(unittest.TestCase):
                 "UPDATE project_versions SET entry_index = ?, description = ?, cover_zoom = 1.25 WHERE id = 'v1'",
                 (large_index, nul_comment),
             )
+            dst.execute("UPDATE project_versions SET regex_count=2000, regex_keys=? WHERE id='v1'", (keys,))
             # Also insert brand-new v3 with ~490 KB entry_index and experience note containing NUL
             dst.execute(
                 """INSERT INTO project_versions

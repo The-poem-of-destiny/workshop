@@ -67,7 +67,7 @@ import {
   requestBlob,
   requestJson,
   requestJsonWithHeaders,
-  requestText,
+  requestReleaseFile,
   setSessionToken,
   subscribeSessionChange,
 } from "./lib/api-client";
@@ -487,6 +487,7 @@ export const api = {
     ),
   acquisitions: (
     projectId: string,
+    versionId: string,
     client?: { version?: string; channel?: "stable" | "staging" | "compatibility"; buildToken?: string },
   ) => {
     const params = new URLSearchParams(location.search);
@@ -497,14 +498,34 @@ export const api = {
     if (channel === "stable" || channel === "staging" || channel === "compatibility")
       headers["x-client-channel"] = channel;
     if (client?.buildToken) headers["x-client-build-token"] = client.buildToken;
-    return withTurnstileHeader((turnstileHeaders) =>
-      requestJson<AcquisitionPayload>(`/api/v1/projects/${encode(projectId)}/acquisitions`, {
-        method: "POST",
-        headers: { ...headers, ...turnstileHeaders },
-      }),
-    );
+    const generation = getSessionGeneration();
+    const send = (turnstileHeaders: Record<string, string>) => {
+      if (generation !== getSessionGeneration()) throw new Error("登录状态已变化，请重新获取。");
+      return requestJson<AcquisitionPayload>(
+        `/api/v1/projects/${encode(projectId)}/acquisitions?versionId=${encode(versionId)}`,
+        {
+          method: "POST",
+          headers: { ...headers, ...turnstileHeaders },
+        },
+      );
+    };
+    // Replay only the acquisition POST. Challenges share its UUID and one network retry.
+    let retried = false;
+    return withTurnstileHeader(async (challenge) => {
+      try {
+        return await send(challenge);
+      } catch (error) {
+        const transient =
+          error instanceof TypeError ||
+          error instanceof SyntaxError ||
+          (error instanceof ApiError && !error.code && [502, 503, 504].includes(error.status));
+        if (!transient || retried) throw error;
+        retried = true;
+        return send({});
+      }
+    });
   },
-  downloadText: (url: string) => withTurnstileHeader((turnstileHeaders) => requestText(url, turnstileHeaders)),
+  downloadFile: (url: string) => withTurnstileHeader((headers) => requestReleaseFile(url, headers)),
   adminProjects: (search?: string, cursor?: string, includeDeleted?: boolean) =>
     requestJson<AdminProjectList>(
       `/api/v1/admin/projects?limit=50${search ? `&search=${encode(search)}` : ""}${cursor ? `&cursor=${encode(cursor)}` : ""}${includeDeleted ? "&includeDeleted=true" : ""}`,

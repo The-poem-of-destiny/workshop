@@ -18,6 +18,7 @@ import { runDraftShortcutCheck } from "./e2e/browser-draft-shortcut.mjs";
 import { runInstalledDialogScrollCheck, runInstalledSessionCheck } from "./e2e/browser-installed-session.mjs";
 import { runBrowserPublicChecks } from "./e2e/browser-public.mjs";
 import { runStartPackCheck } from "./e2e/browser-start-pack.mjs";
+import { runTavernClientCheck } from "./e2e/browser-tavern-client.mjs";
 import { runUploadRecoveryChecks } from "./e2e/browser-upload-recovery.mjs";
 import { runWorldbookEstimateReceiptCheck } from "./e2e/browser-worldbook-estimate.mjs";
 import { chromiumExecutable, createHarness } from "./e2e/harness.mjs";
@@ -33,7 +34,9 @@ async function main() {
     const executablePath = httpOnly ? null : chromiumExecutable();
     if (!httpOnly && executablePath) {
       await harness.runWithBrowser(executablePath, async (browserCtx) => {
+        // Schedule discovery before the embedded site can cache an empty home response.
         await runBrowserPublicChecks(browserCtx, state);
+        await runTavernClientCheck(browserCtx, state.mixedProject);
         await runAuthoringDraftCheck(browserCtx);
         await runWorldbookEstimateReceiptCheck(browserCtx);
         await runAdminReviewChecks(browserCtx, state);

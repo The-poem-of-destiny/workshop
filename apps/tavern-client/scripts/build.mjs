@@ -6,7 +6,7 @@ import { build } from "esbuild";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const packageJson = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
-const out = path.join(root, "dist");
+const out = process.argv[2] === "--outdir" ? path.resolve(process.argv[3]) : path.join(root, "dist");
 await mkdir(out, { recursive: true });
 
 const buildToken = process.env.CW_CLIENT_BUILD_TOKEN?.trim() || randomBytes(24).toString("base64url");

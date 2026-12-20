@@ -1,24 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
-import test, { after } from "node:test";
-import { pathToFileURL } from "node:url";
-import { build } from "esbuild";
+import test from "node:test";
+import { loadClient } from "./load-client.mjs";
 
-const dir = await mkdtemp(path.join(os.tmpdir(), "cw-legacy-install-"));
-const outfile = path.join(dir, "install.mjs");
-await build({
-  entryPoints: [path.resolve("src/install.ts")],
-  bundle: true,
-  format: "esm",
-  platform: "node",
-  banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
-  outfile,
-  logLevel: "silent",
-});
-const { createInstallManager } = await import(pathToFileURL(outfile).href);
-after(() => rm(dir, { recursive: true, force: true }));
+const { createInstallManager } = await loadClient("install");
 test("reliable old encoded regex identities remain a distinct character instance and delete wholly", async () => {
   let regex = [
     { id: "creative_workshop:p:v1:key%3A1:2", find_regex: "edited", script_name: "old" },
@@ -27,7 +11,7 @@ test("reliable old encoded regex identities remain a distinct character instance
   let records = {};
   let writes = 0;
   const manager = createInstallManager({
-    character: () => "avatar",
+    character: () => "avatar.png",
     names: () => [],
     bindings: () => ({ primary: null, additional: [] }),
     book: async () => [],
@@ -43,9 +27,6 @@ test("reliable old encoded regex identities remain a distinct character instance
     },
     createBook: async () => {
       throw new Error("unexpected create");
-    },
-    bind: async () => {
-      throw new Error("unexpected bind");
     },
     saveRecords: async (update) => {
       records = update(structuredClone(records));
@@ -141,9 +122,6 @@ test("uninstalling legacy character regex cleans its project from the disabled m
     createBook: async () => {
       throw new Error("unexpected create");
     },
-    bind: async () => {
-      throw new Error("unexpected bind");
-    },
     saveRecords: async (update) => {
       records = update(structuredClone(records));
     },
@@ -228,9 +206,6 @@ test("failed regex deletion during legacy uninstall preserves the disabled manif
     createBook: async () => {
       throw new Error("unexpected create");
     },
-    bind: async () => {
-      throw new Error("unexpected bind");
-    },
     saveRecords: async () => {},
   });
 
@@ -240,4 +215,34 @@ test("failed regex deletion during legacy uninstall preserves the disabled manif
   await assert.rejects(() => manager.confirm(preview.previewId), /regex write failed/);
   assert.equal(bookWrites, 0);
   assert.deepEqual(books.get("主世界书"), [manifestRow]);
+});
+
+test("a rejected legacy manifest cannot assign even the rules decoded before its error", async () => {
+  const project = (projectId, entries) => ({ schemaVersion: 1, projectId, installedVersion: "1", entries });
+  const manifest = {
+    schemaVersion: 1,
+    characterAvatar: "avatar",
+    pending: [],
+    projects: [
+      project("one", [{ regexId: "a", entryKey: "1" }]),
+      project("two", [
+        { regexId: "b", entryKey: "2" },
+        { regexId: "c", entryKey: "2" },
+      ]),
+    ],
+  };
+  const manager = createInstallManager({
+    character: () => "avatar",
+    names: () => ["Book"],
+    uuid: () => "preview",
+    bindings: () => ({ primary: null, additional: [] }),
+    book: async () => [
+      { uid: 1, enabled: false, content: "poem-workshop-character-regex-meta:v1\n" + JSON.stringify(manifest) },
+    ],
+    regex: () => ["a", "b", "c"].map((id) => ({ id, script_name: id, find_regex: "a", replace_string: "b" })),
+    records: () => ({}),
+  });
+  const scan = await manager.scan();
+  assert.equal(scan.ambiguous.length, 1);
+  assert.deepEqual(scan.instances, []);
 });

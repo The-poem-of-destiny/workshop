@@ -103,6 +103,7 @@ SOURCE_COLUMNS = {
         "manifest_hash", "worldbook_count", "regex_count", "start_count", "schema_version", "discord_thread_url",
         "created_by", "created_at", "version_label", "cover_position_x", "cover_position_y", "cover_zoom",
         "entry_index", "requirements", "variable_usage", "token_estimate", "author_token_estimate", "summary", "changelog",
+        "regex_keys",
     ),
     "assets": ("id", "project_id", "version_id", "kind", "r2_key", "sha256", "bytes", "mime", "created_at"),
 }
@@ -124,6 +125,7 @@ def source_metadata(row, classification):
         "variable_usage": None,
         "token_estimate": None,
         "author_token_estimate": None,
+        "regex_keys": None,
         "summary": None,
         "changelog": None,
         "cover_position_x": row.get("cover_position_x"), "cover_position_y": row.get("cover_position_y"),

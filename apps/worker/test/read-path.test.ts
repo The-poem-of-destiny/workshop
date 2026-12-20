@@ -12,6 +12,7 @@ import type { DataEnv } from "../src/data/storage-guard";
 import { getProjectEntryIndex } from "../src/storage/content-index";
 import { listPublishedProjects } from "../src/storage/projects";
 import { hashSessionToken } from "../src/storage/sessions";
+import { seedClientChannel } from "./support/client-channel";
 import { applySchema } from "./support/schema";
 
 const bindings = env as unknown as DataEnv;
@@ -152,23 +153,6 @@ async function seed(title = "命定之诗测试项目") {
   `)
     .bind(JSON.stringify({ announcement: "欢迎来到工坊" }), now)
     .run();
-}
-
-async function seedClientChannel() {
-  const clientBuildToken = "valid_build_token_123456";
-  const clientBuildHash = [
-    ...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(clientBuildToken))),
-  ]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-  await bindings.DB.prepare("INSERT INTO site_settings (key, value, updated_at) VALUES ('client_channels', ?, ?)")
-    .bind(JSON.stringify({ stable: { revision: "r1", version: "1.0.0", buildTokenHash: clientBuildHash } }), now)
-    .run();
-  return {
-    "x-client-version": "1.0.0",
-    "x-client-channel": "stable",
-    "x-client-build-token": clientBuildToken,
-  };
 }
 
 describe("public read path", () => {
@@ -731,7 +715,7 @@ describe("public read path", () => {
 
   it("counts logical acquisitions once across retries and file reads", async () => {
     await seed();
-    const clientHeaders = await seedClientChannel();
+    const clientHeaders = await seedClientChannel(bindings.DB, now);
     const url = "https://workshop.test/api/v1/projects/p1/acquisitions";
     expect((await SELF.fetch(url, { method: "POST" })).status).toBe(401);
     const authorDownload = await SELF.fetch(url, {
@@ -795,6 +779,11 @@ describe("public read path", () => {
       SELECT 'r3-worldbook', project_id, 'r3', kind, r2_key, sha256, bytes, mime, created_at
       FROM assets WHERE version_id = 'r1' AND kind = 'worldbook'`).run();
     await bindings.DB.prepare("UPDATE projects SET published_version_id = 'r3' WHERE id = 'p1'").run();
+    const staleSelection = await SELF.fetch(`${url}?versionId=r1`, {
+      method: "POST",
+      headers: { ...headers, "Idempotency-Key": crypto.randomUUID() },
+    });
+    expect(staleSelection.status).toBe(409);
     const replaced = await SELF.fetch(url, { method: "POST", headers });
     expect(replaced.status).toBe(409);
     await expect(replaced.json()).resolves.toMatchObject({ error: { code: "conflict" } });
@@ -965,80 +954,32 @@ describe("public read path", () => {
 
   it("returns authorized downloads only after client version and channel checks", async () => {
     await seed();
-    expect(
-      (
-        await SELF.fetch(new URL("/api/v1/projects/p1/acquisitions", "https://workshop.test").toString(), {
-          method: "POST",
-        })
-      ).status,
-    ).toBe(401);
-    const clientBuildToken = "valid_build_token_123456";
-    const clientBuildHash = [
-      ...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(clientBuildToken))),
-    ]
-      .map((byte) => byte.toString(16).padStart(2, "0"))
-      .join("");
-    await bindings.DB.prepare("INSERT INTO site_settings (key, value, updated_at) VALUES ('client_channels', ?, ?)")
-      .bind(
-        JSON.stringify({
-          stable: { revision: "r1", version: "1.0.0", buildTokenHash: clientBuildHash, publishedAt: now },
-        }),
-        now,
-      )
-      .run();
-    const rejectedHeaders = { authorization: "Bearer test-token", "Idempotency-Key": crypto.randomUUID() };
-    const missingChannel = await SELF.fetch(
-      new URL("/api/v1/projects/p1/acquisitions", "https://workshop.test").toString(),
-      {
+    const url = "https://workshop.test/api/v1/projects/p1/acquisitions";
+    const client = await seedClientChannel(bindings.DB, now, now);
+    const acquire = (headers: Record<string, string>, key = crypto.randomUUID()) =>
+      SELF.fetch(url, {
         method: "POST",
-        headers: {
-          ...rejectedHeaders,
-          "x-client-version": "1.0.0",
-          "x-client-build-token": clientBuildToken,
-        },
+        headers: { authorization: "Bearer test-token", "Idempotency-Key": key, ...headers },
+      });
+    const rejectedKey = crypto.randomUUID();
+    const missingChannel = await acquire(
+      {
+        "x-client-version": client["x-client-version"],
+        "x-client-build-token": client["x-client-build-token"],
       },
+      rejectedKey,
     );
     expect(missingChannel.status).toBe(426);
-    const unavailableChannel = await SELF.fetch(
-      new URL("/api/v1/projects/p1/acquisitions", "https://workshop.test").toString(),
-      {
-        method: "POST",
-        headers: {
-          ...rejectedHeaders,
-          "x-client-version": "1.0.0",
-          "x-client-channel": "staging",
-          "x-client-build-token": clientBuildToken,
-        },
-      },
-    );
+    const unavailableChannel = await acquire({ ...client, "x-client-channel": "staging" }, rejectedKey);
     expect(unavailableChannel.status).toBe(426);
-    const wrongVersion = await SELF.fetch(
-      new URL("/api/v1/projects/p1/acquisitions", "https://workshop.test").toString(),
-      {
-        method: "POST",
-        headers: {
-          ...rejectedHeaders,
-          "x-client-version": "0.9.0",
-          "x-client-channel": "stable",
-          "x-client-build-token": clientBuildToken,
-        },
-      },
-    );
+    const wrongVersion = await acquire({ ...client, "x-client-version": "0.9.0" }, rejectedKey);
     expect(wrongVersion.status).toBe(426);
     for (const badToken of [undefined, "forged_build_token_999999"]) {
-      const unverifiedBuild = await SELF.fetch(
-        new URL("/api/v1/projects/p1/acquisitions", "https://workshop.test").toString(),
-        {
-          method: "POST",
-          headers: {
-            ...rejectedHeaders,
-            "Idempotency-Key": crypto.randomUUID(),
-            "x-client-version": "1.0.0",
-            "x-client-channel": "stable",
-            ...(badToken ? { "x-client-build-token": badToken } : {}),
-          },
-        },
-      );
+      const unverifiedBuild = await acquire({
+        "x-client-version": client["x-client-version"],
+        "x-client-channel": client["x-client-channel"],
+        ...(badToken ? { "x-client-build-token": badToken } : {}),
+      });
       expect(unverifiedBuild.status).toBe(426);
       await expect(unverifiedBuild.json()).resolves.toMatchObject({
         error: {
@@ -1051,16 +992,7 @@ describe("public read path", () => {
       await bindings.DB.prepare("SELECT count FROM download_daily_stats WHERE project_id = 'p1'").first(),
     ).toBeNull();
     const acquisitionId = crypto.randomUUID();
-    const response = await SELF.fetch(new URL("/api/v1/projects/p1/acquisitions", "https://workshop.test").toString(), {
-      method: "POST",
-      headers: {
-        authorization: "Bearer test-token",
-        "x-client-version": "1.0.0",
-        "x-client-channel": "stable",
-        "x-client-build-token": clientBuildToken,
-        "Idempotency-Key": acquisitionId,
-      },
-    });
+    const response = await acquire(client, acquisitionId);
     expect(response.status).toBe(201);
     const acquisition = (await response.json()) as {
       project: { id: string; version: string };
@@ -1075,17 +1007,7 @@ describe("public read path", () => {
     });
     expect(file.status).toBe(200);
     await expect(file.text()).resolves.toBe('{"entries":[]}');
-    const replay = () =>
-      SELF.fetch("https://workshop.test/api/v1/projects/p1/acquisitions", {
-        method: "POST",
-        headers: {
-          authorization: "Bearer test-token",
-          "x-client-version": "1.0.0",
-          "x-client-channel": "stable",
-          "x-client-build-token": clientBuildToken,
-          "Idempotency-Key": acquisitionId,
-        },
-      });
+    const replay = () => acquire(client, acquisitionId);
     const retry = await replay();
     expect(retry.status).toBe(201);
     await expect(retry.json()).resolves.toEqual(acquisition);
@@ -1202,7 +1124,7 @@ describe("public read path", () => {
       itemKind: "opening",
     });
 
-    const clientHeaders = await seedClientChannel();
+    const clientHeaders = await seedClientChannel(bindings.DB, now);
     const dlIssue = await SELF.fetch("https://workshop.test/api/v1/projects/p1/acquisitions", {
       method: "POST",
       headers: { ...clientHeaders, authorization: "Bearer other-token", "Idempotency-Key": crypto.randomUUID() },

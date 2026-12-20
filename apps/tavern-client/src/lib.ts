@@ -1,35 +1,39 @@
-export function worldbookEntries(raw: unknown): Record<string, unknown>[] {
-  if (Array.isArray(raw)) return raw.filter((item) => item && typeof item === "object") as Record<string, unknown>[];
-  if (!raw || typeof raw !== "object") return [];
-  const record = raw as Record<string, unknown>;
-  if (Array.isArray(record.entries))
-    return record.entries.filter((item) => item && typeof item === "object") as Record<string, unknown>[];
-  if (record.entries && typeof record.entries === "object") {
-    return Object.values(record.entries as Record<string, unknown>).filter(
-      (item) => item && typeof item === "object",
-    ) as Record<string, unknown>[];
-  }
-  return [];
+import { extractProjectEntries, isProjectRegexEntry, validateProjectContent } from "@workshop/domain";
+
+export function worldbookEntries(raw: unknown) {
+  // Legacy downloads may have a bare array. New uploads require the entries envelope.
+  const book = Array.isArray(raw) ? { entries: raw } : raw;
+  const validation = validateProjectContent(book, "worldbook");
+  if (!validation.valid) throw new Error(validation.error);
+  return extractProjectEntries(book, "worldbook");
 }
 
-export function regexEntries(raw: unknown): Record<string, unknown>[] {
-  if (Array.isArray(raw)) return raw.filter((item) => item && typeof item === "object") as Record<string, unknown>[];
-  if (!raw || typeof raw !== "object") return [];
-  for (const key of ["regex_scripts", "regexScripts", "scripts", "entries"]) {
-    const value = (raw as Record<string, unknown>)[key];
-    if (Array.isArray(value))
-      return value.filter((item) => item && typeof item === "object") as Record<string, unknown>[];
-  }
-  return [raw as Record<string, unknown>];
+function regexValues(raw: unknown): unknown[] {
+  if (Array.isArray(raw)) return raw;
+  if (!raw || typeof raw !== "object") throw new Error("正则文件格式不正确");
+  // Never reinterpret a single rule's metadata as a legacy container, even if the rule is incomplete.
+  if ("scriptName" in raw || "script_name" in raw || "replaceString" in raw || "replace_string" in raw) return [raw];
+  const containers = ["regex_scripts", "regexScripts", "scripts", "entries"]
+    .map((key) => (raw as Record<string, unknown>)[key])
+    .filter(Array.isArray);
+  if (containers.length !== 1) throw new Error("无法确定正则文件中的规则列表");
+  return containers[0]!;
 }
 
-export function entryKey(entry: { uid?: unknown; extensions?: unknown }, index: number): string {
-  const extension =
-    entry.extensions && typeof entry.extensions === "object" ? (entry.extensions as Record<string, unknown>) : {};
-  const marker = extension.cw_entry_key ?? entry.uid ?? extension.cw_entry_id;
-  if (marker === undefined || marker === null) return `index:${index}`;
-  const value = String(marker);
-  return value.startsWith("uid:") ? value : `uid:${value}`;
+export function regexEntries(raw: unknown) {
+  const rows = regexValues(raw).map((value) => {
+    if (isProjectRegexEntry(value)) return value;
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("正则条目格式不正确");
+    const row = value as Record<string, unknown>;
+    if (!("scriptName" in row || "replaceString" in row)) {
+      const legacy = { ...row, scriptName: row.script_name, replaceString: row.replace_string };
+      if (isProjectRegexEntry(legacy)) return legacy;
+    }
+    throw new Error("正则条目缺少有效的名称或替换内容");
+  });
+  const validation = validateProjectContent(rows, "regex");
+  if (!validation.valid) throw new Error(validation.error);
+  return rows;
 }
 
 export function normalizeWorkshopOrigin(value: unknown, fallback: string): string {

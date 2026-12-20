@@ -3,7 +3,6 @@ import type { AuthorCollection, AuthorProject, AuthorSubmission } from "../../..
 import { useBeforeUnload } from "../../../hooks/useBeforeUnload";
 import { findEditorMetadataIssue, type ProjectForm, projectForm } from "../projectMetadata";
 import { useSavedEntries } from "./CurrentVersionEntries";
-import { runLocalCheck } from "./checker";
 import { hasPendingDraftFiles } from "./draftFlush";
 import type { EditorRefresh, Recovery } from "./draftWrite";
 import type { EditorTabId } from "./editorState";
@@ -21,9 +20,9 @@ import {
   resolveTabBadge,
 } from "./editorState";
 import type { VisibilityRecovery } from "./ProjectDangerZone";
-import type { RegexAsset } from "./preview";
 import type { useCoverWrites } from "./useCoverWrites";
 import { useDraftAssetSelection } from "./useDraftAssetSelection";
+import { useDraftChecks } from "./useDraftChecks";
 import { useDraftCoverAndHistory } from "./useDraftCoverAndHistory";
 import { useDraftCoverRecovery } from "./useDraftCoverRecovery";
 import { useDraftMetadataActions } from "./useDraftMetadataActions";
@@ -41,7 +40,6 @@ import {
 } from "./useEditorSync";
 import { useLazyVersionFork } from "./useLazyVersionFork";
 import { usePendingCover } from "./usePendingImage";
-import { useVariableDeclarationPreview } from "./useVariableDeclarationPreview";
 
 export interface ProjectEditorProps {
   canAuthor?: boolean;
@@ -72,7 +70,7 @@ export interface ProjectEditorProps {
 function useEditorInteractions() {
   const [visibilityOpen, setVisibilityOpen] = useState(false);
   const [dangerOpen, setDangerOpen] = useState(false);
-  const [confirm, setConfirm] = useState<null | { kind: "warn" | "block" | "missing" | "pass" }>(null);
+  const [confirm, setConfirm] = useState(false);
   const [pendingWithdraw, setPendingWithdraw] = useState<AuthorSubmission | null>(null);
   const [membershipDirty, setMembershipDirty] = useState(false);
   const [galleryPending, setGalleryPending] = useState(false);
@@ -90,30 +88,6 @@ function useEditorInteractions() {
     galleryPending,
     setGalleryPending,
   };
-}
-
-const EMPTY_REGEX_ASSETS: readonly RegexAsset[] = [];
-
-function useDraftLocalCheck(
-  assets: ReturnType<typeof useDraftAssetSelection>,
-  inventory: ReturnType<typeof useSavedEntries>,
-  variableUsage: ProjectForm["variableUsage"],
-) {
-  const { worldbook, regexAssets, startAsset, worldbookUploaded, regexUploaded, startUploaded } = assets;
-  const effectiveWorldbook =
-    worldbook && (!worldbookUploaded || inventory.rawAssets.worldbook === undefined) ? worldbook : null;
-  const effectiveRegexAssets =
-    regexAssets.length > 0 && (!regexUploaded || inventory.rawAssets.regex === undefined)
-      ? regexAssets
-      : EMPTY_REGEX_ASSETS;
-  const effectiveStartAsset =
-    startAsset && (!startUploaded || inventory.rawAssets.start === undefined) ? startAsset : null;
-  const savedAssetsForCheck = inventory.loading ? null : inventory.rawAssets;
-  return useMemo(
-    () =>
-      runLocalCheck(effectiveWorldbook, effectiveRegexAssets, effectiveStartAsset, variableUsage, savedAssetsForCheck),
-    [effectiveWorldbook, effectiveRegexAssets, effectiveStartAsset, variableUsage, savedAssetsForCheck],
-  );
 }
 
 export function useProjectEditorState(props: ProjectEditorProps) {
@@ -174,7 +148,6 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   );
   const withdrawn = entry.latestSubmission?.withdrawnAt ? entry.latestSubmission : null;
   const inventory = useSavedEntries(entry.project.id, workingVersionId, rowVersion, !readOnly);
-  const check = useDraftLocalCheck(assets, inventory, form.variableUsage);
   const { liveWorldbookEntries, liveTokenEstimate } = useWorldbookTokenPreview(
     worldbook?.text,
     inventory.rawAssets.worldbook,
@@ -185,7 +158,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     () => readSavedMetadata(savedForm),
     [savedForm],
   );
-  const variablePreview = useVariableDeclarationPreview(
+  const { check, variablePreview } = useDraftChecks(
     entry,
     { workingVersionId, rowVersion, readOnly },
     assets,

@@ -10,8 +10,10 @@ import {
   groupSampleEntries,
   hasCharacterRegexFailure,
   hasCharacterStartFailure,
+  includeRecordedGroups,
   makeBookRemovalRepair,
   makeRegexRemovalRepair,
+  matchingBookRecords,
   pickBestRecordId,
   rankDuplicateBookGroup,
   regexRowDisplayName,
@@ -27,6 +29,7 @@ import {
   type Identity,
   type InstallHost,
   identity,
+  isBookHistory,
   isRow,
   MANIFEST,
   REGEX_RECORD,
@@ -34,12 +37,18 @@ import {
   type RecordSet,
   type RepairTarget,
   type Row,
+  recordedBaseline,
   regexIdentity,
+  type SessionComparison,
   type Snapshot,
   stable,
   startDifferences,
   unversionedRegexProject,
 } from "./install-model.js";
+import { reportMove } from "./move-recovery.js";
+import { reportMatchingRecord } from "./record-recovery.js";
+import { collectRuleClaims } from "./regex-claims.js";
+import { globalRuleIds, ruleIdentity } from "./regex-identity.js";
 import { isIndex, readIndex, stripEntryIdentity } from "./workshop-yaml.js";
 
 export { hasCharacterRegexFailure, hasCharacterStartFailure };
@@ -55,7 +64,11 @@ export function selectedCharacter(context: ReturnType<NonNullable<typeof SillyTa
   return { avatar: card.avatar, name: card.name?.trim() || card.avatar };
 }
 
-export async function capture(host: InstallHost, selectedWorldbooks?: string[]): Promise<Snapshot> {
+export async function capture(
+  host: InstallHost,
+  selectedWorldbooks?: string[],
+  expandingPreview?: Snapshot,
+): Promise<Snapshot> {
   const allNames = [...host.names()].sort();
   const names =
     selectedWorldbooks === undefined
@@ -65,11 +78,13 @@ export async function capture(host: InstallHost, selectedWorldbooks?: string[]):
           return [...new Set(selectedWorldbooks.filter((name) => available.has(name)))].sort();
         })();
   const character = host.character();
+  if (expandingPreview && character !== expandingPreview.character) throw new Error("扫描期间角色已改变，请重新扫描");
   const books = new Map<string, Row[]>();
   const failures: InstallScan["failures"] = [];
   for (const name of names) {
     try {
-      books.set(name, copy(await host.book(name)));
+      // Reuse only within a single preview. Confirmation reads every book independently.
+      books.set(name, expandingPreview?.books.get(name) ?? copy(await host.book(name)));
     } catch (error) {
       failures.push({ location: name, reason: String(error) });
     }
@@ -101,12 +116,13 @@ export async function capture(host: InstallHost, selectedWorldbooks?: string[]):
     bindings: copy(host.bindings()),
     records: copy(host.records()),
     regexRewriteWarning,
+    globalRegexIds: character ? globalRuleIds(host) : [],
   };
 }
 
-function legacyRegexAssignments(snapshot: Snapshot, assigned: Map<string, Identity>, suspect: Suspect) {
+function legacyRegexAssignments(snapshot: Snapshot, assigned: ReturnType<typeof collectRuleClaims>, suspect: Suspect) {
   const { books, character, regex } = snapshot;
-  const parseRecord = (input: unknown) => {
+  const parseRecord = (input: unknown, staged: Map<string, Identity>) => {
     if (!isRow(input)) throw new Error("正则记录格式错误");
     const record = input;
     if (
@@ -120,16 +136,32 @@ function legacyRegexAssignments(snapshot: Snapshot, assigned: Map<string, Identi
       throw new Error("正则记录缺少可靠身份或版本");
     const keys = new Set<string>();
     for (const entry of record.entries) {
-      if (!entry.regexId || !entry.entryKey || keys.has(entry.entryKey) || assigned.has(entry.regexId))
+      if (
+        typeof entry?.regexId !== "string" ||
+        !entry.regexId.trim() ||
+        ruleIdentity(entry.regexId, character ?? "") ||
+        typeof entry.entryKey !== "string" ||
+        !entry.entryKey.trim() ||
+        (entry.installedVersion != null &&
+          (typeof entry.installedVersion !== "string" || !entry.installedVersion.trim())) ||
+        keys.has(entry.entryKey) ||
+        staged.has(entry.regexId)
+      )
         throw new Error("正则记录存在重复身份");
       keys.add(entry.entryKey);
-      assigned.set(entry.regexId, {
+      staged.set(entry.regexId, {
         projectId: record.projectId,
         version: entry.installedVersion ?? record.installedVersion,
         key: entry.entryKey,
         format: "legacy",
       });
     }
+  };
+  // A rejected manifest must not grant ownership of any earlier entries.
+  const assignManifest = (projects: unknown[]) => {
+    const staged = new Map<string, Identity>();
+    for (const record of projects) parseRecord(record, staged);
+    for (const [key, identity] of staged) assigned.add(key, identity);
   };
   for (const [name, rows] of books)
     for (const [index, row] of rows.entries()) {
@@ -146,7 +178,7 @@ function legacyRegexAssignments(snapshot: Snapshot, assigned: Map<string, Identi
           !Array.isArray(manifest.projects)
         )
           throw new Error("角色卡正则记录异常或写入未完成");
-        for (const record of manifest.projects) parseRecord(record);
+        assignManifest(manifest.projects);
       } catch (error) {
         const displayBook = bookDisplayName(name);
         suspect(`${name} / ${row.uid ?? index}`, String(error), {
@@ -169,7 +201,7 @@ function legacyRegexAssignments(snapshot: Snapshot, assigned: Map<string, Identi
         const record: unknown = JSON.parse(String(row.replace_string).slice(REGEX_RECORD.length));
         if (!isRow(record) || row.enabled !== false || row.id !== record.projectId)
           throw new Error("正则记录启用或身份不一致");
-        parseRecord(record);
+        assignManifest([record]);
         recordRows.add(row);
       } catch (error) {
         const scriptLabel = regexRowDisplayName(row);
@@ -189,31 +221,64 @@ function legacyRegexAssignments(snapshot: Snapshot, assigned: Map<string, Identi
   return recordRows;
 }
 
+// A matching index alone cannot authorize touching a rule on this card.
+// Require the same copy in every live entry, the book index and the actual rule ID.
+function linkedRules(snapshot: Snapshot, groups: Map<string, Group>) {
+  const links = new Map<string, Group | null>();
+  const indices = new Map<string, ReturnType<typeof readIndex>>();
+  for (const group of groups.values()) {
+    const { location, projectId, version } = group.instance;
+    if (!location.worldbook || group.invalid || !group.book.length) continue;
+    try {
+      const items = indices.get(location.worldbook) ?? readIndex(snapshot.books.get(location.worldbook) ?? []);
+      indices.set(location.worldbook, items);
+      const indexed = items.find((entry) => entry.project_id === projectId && entry.version_id === version);
+      const slot = indexed?.start_slot;
+      if (slot && group.book.every((row) => identity(row)?.startSlot === slot)) group.startSlot = slot;
+      const copy = indexed?.regex_copy;
+      if (!copy || !group.book.every((row) => identity(row)?.regexCopy === copy)) continue;
+      group.regexCopy = copy;
+      const key = projectId + ":" + copy;
+      links.set(key, links.has(key) ? null : group);
+    } catch {
+      // Invalid indices are diagnosed by the book scan. Do not infer a link.
+    }
+  }
+  return links;
+}
+
 function discoverRegex(
   snapshot: Snapshot,
+  groups: Map<string, Group>,
   add: (row: Row, id: Identity, location: InstallLocation, kind: "book" | "regex") => void,
   suspect: Suspect,
 ) {
-  const { character, regex, records } = snapshot;
-  const assigned = new Map<string, Identity>();
-  for (const [instanceId, record] of Object.entries(records)) {
-    if (record.instance.location.character !== character) continue;
-    for (const [index, row] of record.baseline.regex.entries()) {
-      if (row.id)
-        assigned.set(row.id, {
-          instanceId,
-          projectId: record.instance.projectId,
-          version: record.instance.version,
-          key: String(row.extensions?.cw_entry_key ?? index),
-          format: record.instance.source,
-        });
-    }
-  }
+  const { character, regex } = snapshot;
+  const assigned = collectRuleClaims(snapshot);
+  const links = linkedRules(snapshot, groups);
   const recordRows = legacyRegexAssignments(snapshot, assigned, suspect);
   for (const row of regex) {
     if (recordRows.has(row)) continue;
     try {
-      const id = assigned.get(String(row.id)) ?? regexIdentity(row);
+      const mapped = assigned.resolve(String(row.id), suspect);
+      if (mapped === null) continue;
+      const native = character ? ruleIdentity(row.id, character) : undefined;
+      if (native && mapped && mapped.projectId !== native.projectId) {
+        for (const project of [native.projectId, mapped.projectId])
+          suspect(`角色:${character} / ${row.id}`, "正则编号与旧记录的项目冲突", { regexProject: project });
+        continue;
+      }
+      const linked = native && links.get(native.projectId + ":" + native.regexCopy);
+      if (native && linked === null) {
+        suspect(`角色:${character} / ${row.id}`, "多本世界书使用同一正则副本，请核对世界书", {
+          regexProject: native.projectId,
+        });
+        continue;
+      }
+      const id =
+        native && linked
+          ? { ...native, instanceId: linked.instance.instanceId, version: linked.instance.version }
+          : (mapped ?? native ?? regexIdentity(row));
       if (id) add(row, id, { worldbook: null, character }, "regex");
     } catch (error) {
       const project =
@@ -229,12 +294,24 @@ function discoverRegex(
       });
     }
   }
+  return assigned.conflicted;
 }
 
-function collectClearedPending(
+function linkCardOpenings(snapshot: Snapshot, groups: Map<string, Group>) {
+  const { character } = snapshot;
+  for (const group of groups.values()) {
+    const { instanceId, projectId, location } = group.instance;
+    if (!character || location.worldbook || snapshot.records[instanceId] || !group.regex.length) continue;
+    const slot = "cw:" + projectId;
+    if (group.regex.every((row) => ruleIdentity(row.id, character)?.startSlot === slot)) group.startSlot = slot;
+  }
+}
+
+function collectVacantRecords(
   snapshot: Snapshot,
   groups: Map<string, Group>,
   health: {
+    conflicted: Set<string>;
     bookProjectBlockers: Map<string, Map<string, Set<string>>>;
     regexProjectBlockers: Map<string, Set<string>>;
     startContainerReasons: Set<string>;
@@ -242,12 +319,12 @@ function collectClearedPending(
   },
 ): string[] {
   const { records, character } = snapshot;
-  const clearedPending: string[] = [];
+  const vacantRecords: string[] = [];
   const regexReadOk = Boolean(character) && !hasCharacterRegexFailure(snapshot);
   const startReadOk =
     Boolean(character) && !hasCharacterStartFailure(snapshot) && health.startContainerReasons.size === 0;
   for (const [id, record] of Object.entries(records)) {
-    if (!record.pending) continue;
+    if ((!record.pending && !record.scriptSnapshot) || record.move || health.conflicted.has(id)) continue;
     if (record.instance.location.character && record.instance.location.character !== character) continue;
     const projectId = record.instance.projectId;
     const wb = record.instance.location.worldbook;
@@ -263,11 +340,11 @@ function collectClearedPending(
     if (!wbHealthy || !regexHealthy || !startHealthy) continue;
     const group = groups.get(id);
     if (!group?.book.length && !group?.regex.length && !group?.start) {
-      clearedPending.push(id);
+      vacantRecords.push(id);
       groups.delete(id);
     }
   }
-  return clearedPending;
+  return vacantRecords;
 }
 
 function estimateRows(rows: Iterable<Row>) {
@@ -342,6 +419,7 @@ function reportPendingGroup(
 ) {
   const { character, records } = snapshot;
   const record = records[id];
+  if (record?.move) return reportMove(id, record, snapshot, suspect);
   const recordChar = group.instance.location.character;
   const projectId = group.instance.projectId;
   const { canRepair, crossCharacter, missingBooks } = canRepairPendingInSnapshot(
@@ -350,6 +428,14 @@ function reportPendingGroup(
     record,
     startContainerReasons,
   );
+  if (
+    record &&
+    canRepair &&
+    !crossCharacter &&
+    !missingBooks.length &&
+    reportMatchingRecord(id, record, group, snapshot, suspect)
+  )
+    return;
   const repairId = `clear-pending:${id}`;
   const warning = combineWarnings(
     crossCharacter
@@ -406,10 +492,54 @@ function reportPendingGroup(
   }
 }
 
+export function installedDifferences(group: Group, baseline?: RecordSet["baseline"], bookOnly = false) {
+  const changes = differences("worldbook", baseline?.book ?? [], group.book);
+  if (!bookOnly)
+    changes.push(
+      ...differences("regex", baseline?.regex ?? [], group.regex),
+      ...startDifferences(baseline?.start, group.start),
+    );
+  return changes;
+}
+
+// A session can explain edits only after the host has established ownership.
+function compareGroup(group: Group, snapshot: Snapshot, session: SessionComparison | undefined) {
+  const { instance, book, regex, start } = group;
+  const record = snapshot.records[instance.instanceId];
+  const remembered = record?.instance;
+  let baseline = recordedBaseline(record, instance.version);
+  if (remembered?.version === instance.version && remembered.authorTokenEstimate)
+    instance.authorTokenEstimate = copy(remembered.authorTokenEstimate);
+  else delete instance.authorTokenEstimate;
+  if (session && session.character === instance.location.character && (!record || isBookHistory(record))) {
+    if (!book.length && !session.book.length && (regex.length || start)) {
+      if (Boolean(session.start) === Boolean(start) && Boolean(session.regex.length) === Boolean(regex.length))
+        instance.version = session.version;
+      baseline = session;
+    } else if (book.length && session.version === instance.version) {
+      baseline = session;
+      if (session.authorTokenEstimate) instance.authorTokenEstimate = copy(session.authorTokenEstimate);
+    }
+  }
+  instance.state = "baselineUnknown";
+  if (baseline) {
+    const crossCharacter = Boolean(instance.location.character && instance.location.character !== snapshot.character);
+    const changes = installedDifferences(group, baseline, crossCharacter);
+    group.comparison = { baseline, changes };
+    if (changes.length) instance.state = "localChanged";
+    else if (!crossCharacter) instance.state = "clean";
+  }
+  if (record?.scriptSnapshot && !instance.location.worldbook && regex.length && instance.state !== "clean") {
+    instance.version = "unknown";
+    delete instance.authorTokenEstimate;
+  }
+}
+
 function finalizeGroups(
   snapshot: Snapshot,
   groups: Map<string, Group>,
   health: {
+    conflicted: Set<string>;
     bookProjectBlockers: Map<string, Map<string, Set<string>>>;
     regexProjectBlockers: Map<string, Set<string>>;
     startContainerReasons: Set<string>;
@@ -417,24 +547,17 @@ function finalizeGroups(
     suspect: Suspect;
   },
 ) {
-  const { records, books, character } = snapshot;
-  const availableSet = new Set(snapshot.availableNames ?? snapshot.names);
-  for (const [id, record] of Object.entries(records)) {
-    const recordChar = record.instance.location.character;
-    const recordBook = record.instance.location.worldbook;
-    const sameCharOrNone = !recordChar || recordChar === character;
-    const bookVisibleOrDeleted =
-      !recordBook || books.has(recordBook) || (Boolean(record.pending) && !availableSet.has(recordBook));
-    const crossCharVisiblePending = Boolean(record.pending && recordBook && books.has(recordBook));
-    if (!sameCharOrNone && !crossCharVisiblePending) continue;
-    if (!groups.has(id) && (bookVisibleOrDeleted || crossCharVisiblePending))
-      groups.set(id, { instance: { ...copy(record.instance), startCount: 0 }, book: [], regex: [], start: null });
-  }
-  const clearedPending = collectClearedPending(snapshot, groups, health);
+  const { records } = snapshot;
+  includeRecordedGroups(snapshot, groups);
+  const vacantRecords = collectVacantRecords(snapshot, groups, health);
   for (const [id, group] of groups) {
-    if (records[id]?.pending) {
+    if (health.conflicted.has(id)) {
       group.invalid = true;
+      continue;
+    }
+    if (records[id]?.pending) {
       reportPendingGroup(id, group, snapshot, health.startContainerReasons, health.suspect);
+      group.invalid = true;
     }
     group.instance.entryCount = group.book.length;
     group.instance.regexCount = group.regex.length;
@@ -445,30 +568,8 @@ function finalizeGroups(
     } else {
       delete group.instance.tokenEstimate;
     }
-    const remembered = records[id]?.instance;
-    if (remembered && remembered.version === group.instance.version && remembered.authorTokenEstimate) {
-      group.instance.authorTokenEstimate = copy(remembered.authorTokenEstimate);
-    } else {
-      delete group.instance.authorTokenEstimate;
-    }
-    const baseline = records[id]?.baseline;
-    const crossCharacter = Boolean(
-      group.instance.location.character && group.instance.location.character !== character,
-    );
-    // A moved, previously unrecorded instance has a location but no trusted comparison.
-    if (baseline && records[id]?.instance.state !== "baselineUnknown") {
-      group.instance.state = crossCharacter
-        ? differences("worldbook", baseline.book, group.book).length
-          ? "localChanged"
-          : "baselineUnknown"
-        : differences("worldbook", baseline.book, group.book).length ||
-            differences("regex", baseline.regex, group.regex).length ||
-            startDifferences(baseline.start ?? null, group.start).length
-          ? "localChanged"
-          : "clean";
-    }
   }
-  return clearedPending;
+  return vacantRecords;
 }
 
 function resolveInstanceId(
@@ -508,6 +609,8 @@ function resolveInstanceId(
       if (sameFormatOrEmpty) return candidateId;
     }
   }
+  if (source === "native" && kind === "book" && location.worldbook)
+    return bookInstanceId(id.projectId, location.worldbook, records);
   const prefix = source === "native" ? "unrecorded" : "legacy";
   return `${prefix}:${encodeURIComponent(id.projectId)}:${kind}:${encodeURIComponent(location.worldbook ?? location.character ?? "")}`;
 }
@@ -528,17 +631,14 @@ function instanceAssembler(
   const { character, records } = snapshot;
   const seenKeys = new Map<string, Set<string>>();
   const reportedMultiRecords = new Set<string>();
-  function add(row: Row, id: Identity, location: InstallLocation, kind: "book" | "regex") {
-    const matchingRecords = Object.entries(records).filter(
-      ([, record]) =>
-        kind === "book" &&
-        record.instance.projectId === id.projectId &&
-        record.instance.location.worldbook === location.worldbook,
-    );
-    const targetName = rowTargetName(row, location, kind);
-    const source: "native" | "legacy" = id.format ?? (id.instanceId ? "native" : "legacy");
-    const instanceId = resolveInstanceId(id, source, kind, location, matchingRecords, records, groups, character);
-    if (kind === "book" && location.worldbook && !records[instanceId] && matchingRecords.length > 1) {
+  function reportDuplicates(
+    row: Row,
+    id: Identity,
+    location: InstallLocation,
+    instanceId: string,
+    matchingRecords: [string, RecordSet][],
+  ) {
+    if (location.worldbook && !records[instanceId] && matchingRecords.length > 1) {
       const multiKey = `${location.worldbook}\0${id.projectId}`;
       if (!reportedMultiRecords.has(multiKey)) {
         reportedMultiRecords.add(multiKey);
@@ -569,6 +669,13 @@ function instanceAssembler(
         });
       }
     }
+  }
+  function add(row: Row, id: Identity, location: InstallLocation, kind: "book" | "regex") {
+    const matchingRecords = kind === "book" ? matchingBookRecords(records, id.projectId, location.worldbook) : [];
+    const targetName = rowTargetName(row, location, kind);
+    const source: "native" | "legacy" = id.format ?? (id.instanceId ? "native" : "legacy");
+    const instanceId = resolveInstanceId(id, source, kind, location, matchingRecords, records, groups, character);
+    reportDuplicates(row, id, location, instanceId, matchingRecords);
     let group = groups.get(instanceId);
     if (!group) {
       group = {
@@ -797,7 +904,17 @@ function reportDuplicateBookProjects(groups: Map<string, Group>, records: Record
   }
 }
 
-export function discover(snapshot: Snapshot): Discovery {
+export function bookInstanceId(projectId: string, name: string, records: Snapshot["records"]) {
+  // A migrated book can retain the source's former ID. Do not join the two
+  // copies when the player installs again at the original location.
+  const base = `unrecorded:${encodeURIComponent(projectId)}:book:${encodeURIComponent(name)}`;
+  let id = base;
+  for (let n = 1; records[id] && records[id]!.instance.location.worldbook !== name; n++)
+    id = base.replace("unrecorded:", `unrecorded${n}:`);
+  return id;
+}
+
+export function discover(snapshot: Snapshot, comparisons?: ReadonlyMap<string, SessionComparison>): Discovery {
   const { books, character, records } = snapshot;
   const ambiguous: InstallAmbiguousItem[] = [];
   const groups = new Map<string, Group>();
@@ -870,11 +987,13 @@ export function discover(snapshot: Snapshot): Discovery {
       inspectWorldbookEntry(name, row, index, add, suspect);
     }
   }
-  discoverRegex(snapshot, add, suspect);
+  const conflicted = discoverRegex(snapshot, groups, add, suspect);
+  linkCardOpenings(snapshot, groups);
   discoverStart(snapshot, groups, suspect, liveRegexIds);
   reportDuplicateBookProjects(groups, records, suspect);
 
-  const clearedPending = finalizeGroups(snapshot, groups, {
+  const vacantRecords = finalizeGroups(snapshot, groups, {
+    conflicted,
     bookProjectBlockers,
     regexProjectBlockers,
     startContainerReasons,
@@ -882,8 +1001,9 @@ export function discover(snapshot: Snapshot): Discovery {
     suspect,
   });
   const validGroups = [...groups.values()].filter((g) => !g.invalid);
+  for (const group of validGroups) compareGroup(group, snapshot, comparisons?.get(group.instance.instanceId));
   return {
-    clearedPending,
+    vacantRecords,
     groups,
     ambiguousBooks,
     bookProjectBlockers,

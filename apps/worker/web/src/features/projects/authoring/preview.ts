@@ -1,5 +1,6 @@
 import {
   type ExtractedStartEntry,
+  extractProjectEntries,
   extractStartPackEntries,
   markWorldbookNames,
   normalizeStartContentPack,
@@ -85,17 +86,6 @@ function stringItems(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
-function worldbookEntryValues(root: unknown): unknown[] | null {
-  if (Array.isArray(root)) return root;
-  const record = asRecord(root);
-  if (!record) return null;
-  const entries = record.entries;
-  if (Array.isArray(entries)) return entries;
-  const entryRecord = asRecord(entries);
-  if (entryRecord) return Object.values(entryRecord);
-  return null;
-}
-
 function normalizeWorldbookEntry(value: unknown, index: number, rawNameOverride?: string): WorldbookEntryPreview {
   const entry = asRecord(value) ?? {};
   const position = asRecord(entry.position);
@@ -150,9 +140,14 @@ function parseWorldbookText(text: string, rawNames?: readonly string[]): ParseRe
     const message = reason instanceof Error ? reason.message : String(reason);
     return { ok: false, error: `不是有效的 JSON：${message}` };
   }
-  const values = worldbookEntryValues(root);
-  if (!values || values.length === 0) return { ok: false, error: "没有可上传的世界书条目，请检查文件。" };
-  return { ok: true, value: values.map((entry, index) => normalizeWorldbookEntry(entry, index, rawNames?.[index])) };
+  const validation = validateProjectContent(root, "worldbook");
+  if (!validation.valid) return { ok: false, error: validation.error };
+  return {
+    ok: true,
+    value: extractProjectEntries(root, "worldbook").map(({ entry, index }) =>
+      normalizeWorldbookEntry(entry, index, rawNames?.[index]),
+    ),
+  };
 }
 
 function parseRegexText(text: string): ParseResult<{ raw: unknown[]; entries: RegexEntryPreview[] }> {
@@ -163,8 +158,9 @@ function parseRegexText(text: string): ParseResult<{ raw: unknown[]; entries: Re
     const message = reason instanceof Error ? reason.message : String(reason);
     return { ok: false, error: `不是有效的 JSON：${message}` };
   }
-  const raw = Array.isArray(root) ? root : asRecord(root) ? [root] : null;
-  if (!raw || raw.length === 0) return { ok: false, error: "正则 JSON 必须是对象或非空对象数组。" };
+  const validation = validateProjectContent(root, "regex");
+  if (!validation.valid) return { ok: false, error: validation.error };
+  const raw = Array.isArray(root) ? root : [root];
   return { ok: true, value: { raw, entries: raw.map((entry, index) => normalizeRegexEntry(entry, index)) } };
 }
 

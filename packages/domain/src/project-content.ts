@@ -6,6 +6,7 @@ import {
 } from "./start-pack-entries.ts";
 import {
   formatWorldbookEntryName,
+  isInternalWorldbookEntry,
   reformatWorldbookEntryName,
   type WorldbookFormatContext,
 } from "./worldbook-format.ts";
@@ -71,8 +72,9 @@ export function getProjectEntryKey(
 
   if (kind === "worldbook") {
     const extensions = asRecord(entry.extensions);
-    const id = primitiveId(entry.uid) ?? primitiveId(extensions?.cw_entry_id);
-    return id !== null ? `uid:${id}` : `index:${index}`;
+    const id = primitiveId(entry.uid) ?? primitiveId(extensions?.cw_entry_id) ?? primitiveId(extensions?.cw_entry_key);
+    if (!id || id === "uid:") return `index:${index}`;
+    return id.startsWith("uid:") ? id : `uid:${id}`;
   }
 
   const id = primitiveId(entry.id);
@@ -101,8 +103,10 @@ export function extractProjectEntries(raw: unknown, kind: ProjectEntryKind): Ent
   const record = asRecord(raw);
   if (!record) return [];
 
-  if (Array.isArray(record.entries)) {
-    return record.entries
+  // A single exported rule may include unrelated metadata named "entries".
+  const entries = kind === "regex" && isProjectRegexEntry(record) ? null : record.entries;
+  if (Array.isArray(entries)) {
+    return entries
       .map((value, index) => ({ value: asRecord(value), index }))
       .filter((item): item is { value: Record<string, unknown>; index: number } => item.value !== null)
       .map(({ value, index }) => ({
@@ -112,7 +116,7 @@ export function extractProjectEntries(raw: unknown, kind: ProjectEntryKind): Ent
       }));
   }
 
-  const entriesObject = asRecord(record.entries);
+  const entriesObject = asRecord(entries);
   if (entriesObject) {
     return Object.entries(entriesObject)
       .map(([objectKey, value], index) => ({ objectKey, value: asRecord(value), index }))
@@ -198,16 +202,51 @@ function isSillyTavernWorldbookJson(raw: unknown): boolean {
   return values !== null && values.length > 0 && values.every((value) => asRecord(value) !== null);
 }
 
+export function isProjectRegexEntry(
+  value: unknown,
+): value is Record<string, unknown> & { scriptName: string; replaceString: string } {
+  const record = asRecord(value);
+  return record !== null && isNonEmptyString(record.scriptName) && typeof record.replaceString === "string";
+}
+
+// Ignore author identity and labels only. Unknown options may affect execution, so
+// keep them and the order of arrays (for example trimStrings) in the comparison.
+export function serializeRegexBehavior(entry: Record<string, unknown>): string {
+  const behavior = { ...entry };
+  for (const key of ["id", "scriptName", "script_name", "name", "comment"]) delete behavior[key];
+  return JSON.stringify(behavior, (_, value: unknown) => {
+    const object = asRecord(value);
+    return object
+      ? Object.fromEntries(
+          Object.keys(object)
+            .sort()
+            .map((key) => [key, object[key]]),
+        )
+      : value;
+  });
+}
+
+export function matchRegexKeys(
+  hashes: readonly string[],
+  previous: readonly string[],
+  keys: readonly string[],
+): (string | null)[] {
+  const unique = (values: readonly string[]) => {
+    const positions = new Map<string, number | null>();
+    for (const [index, hash] of values.entries()) positions.set(hash, positions.has(hash) ? null : index);
+    return positions;
+  };
+  const before = unique(previous);
+  const after = unique(hashes);
+  return hashes.map((hash) => {
+    const index = before.get(hash);
+    return index == null || after.get(hash) == null ? null : (keys[index] ?? null);
+  });
+}
+
 function isSillyTavernRegexJson(raw: unknown): boolean {
   const values = getRegexImportValues(raw);
-  return (
-    values !== null &&
-    values.length > 0 &&
-    values.every((value) => {
-      const record = asRecord(value);
-      return Boolean(record && isNonEmptyString(record.scriptName) && typeof record.replaceString === "string");
-    })
-  );
+  return values !== null && values.length > 0 && values.every(isProjectRegexEntry);
 }
 
 export function validateProjectContentText(
@@ -236,6 +275,28 @@ function validateExtractedEntries(
   const label = CONTENT_CARRIER_LABELS[kind];
   const seenKeys = new Set<string>();
   for (const ref of refs) {
+    const row = ref.entry;
+    if (kind === "worldbook") {
+      // An open comment would consume the client's appended identity tag.
+      if (typeof row.content === "string" && row.content.lastIndexOf("<%#") > row.content.lastIndexOf("%>"))
+        return { valid: false, entryCount: 0, error: `世界书第 ${ref.index + 1} 条有未闭合的 EJS 注释，请补上 %>` };
+      if (
+        ["content", "name", "comment"].some((key) => row[key] !== undefined && typeof row[key] !== "string") ||
+        ["extra", "extensions"].some((key) => row[key] != null && !asRecord(row[key]))
+      )
+        return { valid: false, entryCount: 0, error: `世界书第 ${ref.index + 1} 条的正文、名称或扩展字段格式不正确` };
+    }
+    if (
+      (kind === "worldbook" && isInternalWorldbookEntry(row)) ||
+      (kind === "regex" &&
+        typeof row.replaceString === "string" &&
+        row.replaceString.startsWith("poem-workshop-regex-meta:v1\n"))
+    )
+      return {
+        valid: false,
+        entryCount: 0,
+        error: `${label}第 ${ref.index + 1} 条含工坊内部安装记录，请移除记录后重新导入`,
+      };
     if (ref.entryKey.length > MAX_PROJECT_ENTRY_KEY_LENGTH) {
       return { valid: false, entryCount: 0, error: `${label}条目标识不能超过 2000 个字符` };
     }
@@ -335,14 +396,14 @@ export function validateProjectContent(
         ? "检测到世界书 JSON，请上传到世界书文件"
         : isStartContentPackCandidate(raw)
           ? "检测到开局设定包 JSON，请上传到开局设定文件"
-          : "正则 JSON 格式不正确：每个正则必须包含非空 scriptName",
+          : "正则文件格式不正确，每条正则都需要填写名称",
     };
   }
-  if (!values.every((value) => typeof asRecord(value)?.replaceString === "string")) {
+  if (!values.every(isProjectRegexEntry)) {
     return {
       valid: false,
       entryCount: 0,
-      error: "正则 JSON 格式不正确：每个正则必须包含字符串类型的 replaceString",
+      error: "每条正则都需要提供文本格式的替换内容，可以留空",
     };
   }
 

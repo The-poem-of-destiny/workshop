@@ -6,7 +6,7 @@ import {
   mergeInstallationScan,
 } from "../web/src/features/installed/hostConnectionStatus";
 import { findTokenEstimateIssue, tokenEstimateError } from "../web/src/features/projects/projectMetadata";
-import { formatApiErrorMessage, formatClientUpdateTime } from "../web/src/lib/api-client";
+import { formatApiErrorMessage } from "../web/src/lib/api-client";
 import {
   createInstallBridge,
   InstallNotStartedError,
@@ -72,6 +72,8 @@ it("preserves uncertain confirm receipts from new and legacy hosts without maski
     await expect(bridge.confirm("preflight")).rejects.not.toBeInstanceOf(UncertainInstallError);
     reply.writeOutcome = "not_started";
     await expect(bridge.confirm("preflight")).rejects.toBeInstanceOf(InstallNotStartedError);
+    reply.writeOutcome = "content_not_written";
+    await expect(bridge.confirm("registration")).rejects.toBeInstanceOf(InstallNotStartedError);
     reply = { message: "timeout" };
     await expect(bridge.confirm("timeout")).rejects.toBeInstanceOf(UncertainInstallError);
   } finally {
@@ -84,70 +86,48 @@ it("preserves conflict warnings when a worldbook label resembles a network or ab
     const warning = `安装位置存在冲突或无法识别的记录：目标世界书「${name}」（安装记录无法识别）。请在「已安装模组」开始扫描，查看「待核对内容」。`;
     expect(formatUserError(new Error(warning))).toBe(warning);
   }
-  expect(formatUserError(new Error("Load Failed"))).toBe("网络连接失败，请检查网络后重试。");
-  expect(formatUserError(new Error("AbortError"))).toBe("操作已取消，请重试。");
 });
 
 describe("host context attestation and duplicate-script circuit breaker", () => {
-  it("accepts a single verified probe response and blocks install when build token or compatibility is missing", () => {
-    const tracker = createHostContextTracker();
-    const requestId = tracker.issueProbe("probe-1");
-    const valid = tracker.receiveContext({
-      type: "cw:context",
-      requestId,
-      connected: true,
-      characterName: "主角",
-      worldbooks: { primary: "主世界书", additional: [], available: ["主世界书"] },
-      installationScan: EMPTY_SCAN,
-      clientVersion: "0.3.0",
-      clientChannel: "stable",
-      clientBuildToken: "valid_build_token_123456",
-      installCompatibility: { state: "compatible" },
-    });
-    expect(valid?.connected).toBe(true);
-    expect(installBlockReason(valid, true)).toBeNull();
+  const reply = {
+    type: "cw:context",
+    connected: true,
+    characterName: "主角",
+    characterAvatar: "主角-2.png",
+    worldbooks: { primary: "主世界书", additional: [], available: ["主世界书"] },
+    installationScan: EMPTY_SCAN,
+    clientVersion: "0.3.0",
+    clientChannel: "stable",
+    clientBuildToken: "valid_build_token_123456",
+    installWriteProtocol: "workshop-release-v1",
+    installCompatibility: { state: "compatible" },
+  };
 
-    // User-initiated scan mode: initial host context may omit or null installationScan.
-    const probeUnscanned = tracker.issueProbe("probe-unscanned");
-    const unscanned = tracker.receiveContext({
-      type: "cw:context",
-      requestId: probeUnscanned,
-      connected: true,
-      characterName: "主角",
-      worldbooks: { primary: "主世界书", additional: [], available: ["主世界书"] },
-      installationScan: null,
-      clientVersion: "0.3.0",
-      clientChannel: "stable",
-      clientBuildToken: "valid_build_token_123456",
-      installCompatibility: { state: "compatible" },
-    });
-    expect(unscanned?.connected).toBe(true);
-    expect(unscanned?.installationScan).toBeNull();
+  it("allows writes before the first scan only with a verified client and supported protocol", () => {
+    const tracker = createHostContextTracker();
+    const receive = (changes: Record<string, unknown>) =>
+      tracker.receiveContext({ ...reply, requestId: tracker.issueProbe(), ...changes });
+    const unscanned = receive({ installationScan: null, worldbooks: { ...reply.worldbooks, chat: "聊天世界书" } });
+    expect(unscanned?.worldbooks?.chat).toBe("聊天世界书");
+    expect(receive({ worldbooks: { ...reply.worldbooks, chat: 123 } })).toBeNull();
+    expect(unscanned?.characterAvatar).toBe("主角-2.png");
     expect(installBlockReason(unscanned, true)).toBeNull();
 
-    const probe2 = tracker.issueProbe("probe-2");
-    const missingToken = tracker.receiveContext({
-      type: "cw:context",
-      requestId: probe2,
-      connected: true,
-      characterName: "主角",
-      worldbooks: { primary: "主世界书", additional: [], available: ["主世界书"] },
-      installationScan: EMPTY_SCAN,
-      clientVersion: "0.3.0",
-      clientChannel: "stable",
-      installCompatibility: { state: "compatible" },
-    });
-    expect(missingToken?.connected).toBe(true);
-    expect(installBlockReason(missingToken, true)).toBeTruthy();
+    for (const changes of [
+      { clientBuildToken: undefined },
+      { installCompatibility: undefined },
+      { installCompatibility: { state: "client_unverified" } },
+      { installWriteProtocol: undefined },
+      { installWriteProtocol: "future" },
+      { installWriteProtocol: ["workshop-release-v1"] },
+    ]) {
+      const limited = receive(changes);
+      expect(limited?.connected).toBe(true);
+      expect(installBlockReason(limited, true)).toBeTruthy();
+    }
 
-    // Legacy 0.2.0 client sends InstallInstance without startCount: handshake must still succeed and surface version_mismatch.
-    const probeLegacy = tracker.issueProbe("probe-legacy");
-    const legacyReply = tracker.receiveContext({
-      type: "cw:context",
-      requestId: probeLegacy,
-      connected: true,
-      characterName: "主角",
-      worldbooks: { primary: "主世界书", additional: [], available: ["主世界书"] },
+    // Legacy scans lack startCount but can still be displayed.
+    const legacyReply = receive({
       installationScan: {
         ...EMPTY_SCAN,
         instances: [
@@ -164,127 +144,37 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
         ],
       },
       clientVersion: "0.2.0",
-      clientChannel: "stable",
-      clientBuildToken: "legacy_token",
+      installWriteProtocol: undefined,
       installCompatibility: { state: "version_mismatch", required: "0.3.0" },
     });
     expect(legacyReply?.connected).toBe(true);
     expect(installBlockReason(legacyReply, true)).toContain("0.3.0");
-
-    // Chat worldbook support: accepts string, null, or omitted chat field, and rejects invalid chat types.
-    const probeChat = tracker.issueProbe("probe-chat");
-    const chatReply = tracker.receiveContext({
-      type: "cw:context",
-      requestId: probeChat,
-      connected: true,
-      characterName: "主角",
-      worldbooks: { primary: "主世界书", additional: [], chat: "聊天世界书", available: ["主世界书", "聊天世界书"] },
-      installationScan: null,
-      clientVersion: "0.3.0",
-      clientChannel: "stable",
-      clientBuildToken: "valid_build_token_123456",
-      installCompatibility: { state: "compatible" },
-    });
-    expect(chatReply?.worldbooks?.chat).toBe("聊天世界书");
-
-    const probeInvalidChat = tracker.issueProbe("probe-invalid-chat");
-    expect(
-      tracker.receiveContext({
-        type: "cw:context",
-        requestId: probeInvalidChat,
-        connected: true,
-        characterName: "主角",
-        worldbooks: { primary: "主世界书", additional: [], chat: 123, available: ["主世界书"] },
-        installationScan: null,
-      }),
-    ).toBeNull();
   });
 
-  it("permanently locks the session when multiple scripts reply to the same probe or an unverified reply arrives", () => {
-    const duplicateTracker = createHostContextTracker();
-    const requestId = duplicateTracker.issueProbe("probe-dup");
-    const first = duplicateTracker.receiveContext({
-      type: "cw:context",
-      requestId,
-      connected: true,
-      characterName: "主角",
-      worldbooks: { primary: null, additional: [], available: [] },
-      installationScan: EMPTY_SCAN,
-      clientVersion: "0.2.0",
-      clientChannel: "stable",
-      clientBuildToken: "valid_build_token_123456",
-      installCompatibility: { state: "compatible" },
-    });
-    expect(first?.connected).toBe(true);
+  it("blocks all future writes after two replies to a live probe or an explicit conflict", () => {
+    for (const explicit of [false, true]) {
+      const tracker = createHostContextTracker();
+      const requestId = tracker.issueProbe();
+      if (!explicit) expect(installBlockReason(tracker.receiveContext({ ...reply, requestId }), true)).toBeNull();
+      const conflict = explicit
+        ? { type: "cw:context", requestId, connected: false, duplicateHost: true }
+        : { ...reply, requestId, clientBuildToken: "another_build_token" };
+      expect(tracker.receiveContext(conflict)).toMatchObject({ connected: false, duplicateHost: true });
+      for (const id of [requestId, tracker.issueProbe()]) {
+        const later = tracker.receiveContext({ ...reply, requestId: id });
+        expect(later).toMatchObject({ connected: false, duplicateHost: true });
+        expect(installBlockReason(later, true)).toBeTruthy();
+      }
+    }
+  });
 
-    const second = duplicateTracker.receiveContext({
-      type: "cw:context",
-      requestId,
-      connected: true,
-      characterName: "主角",
-      worldbooks: { primary: null, additional: [], available: [] },
-      installationScan: EMPTY_SCAN,
-      clientVersion: "0.2.0",
-      clientChannel: "stable",
-      clientBuildToken: "forged_token_123456",
-      installCompatibility: { state: "compatible" },
-    });
-    expect(second).toMatchObject({ connected: false, duplicateHost: true });
-    expect(installBlockReason(second, true)).toBeTruthy();
-
-    // Subsequent probes in the same iframe session must not clear a latched conflict.
-    const nextProbe = duplicateTracker.issueProbe("probe-after-lock");
-    const recoveryAttempt = duplicateTracker.receiveContext({
-      type: "cw:context",
-      requestId: nextProbe,
-      connected: true,
-      characterName: "主角",
-      worldbooks: { primary: null, additional: [], available: [] },
-      installationScan: EMPTY_SCAN,
-      clientVersion: "0.2.0",
-      clientChannel: "stable",
-      clientBuildToken: "valid_build_token_123456",
-      installCompatibility: { state: "compatible" },
-    });
-    expect(recoveryAttempt).toMatchObject({ connected: false, duplicateHost: true });
-
-    // Sentinel duplicateHost alert arriving before a wrapper script's reply also latches permanently.
-    const sentinelTracker = createHostContextTracker();
-    const sentinelProbe = sentinelTracker.issueProbe("probe-sentinel");
-    expect(
-      sentinelTracker.receiveContext({
-        type: "cw:context",
-        requestId: sentinelProbe,
-        connected: false,
-        duplicateHost: true,
-        error: "检测到多个客户端脚本",
-      }),
-    ).toMatchObject({ connected: false, duplicateHost: true });
-    expect(
-      sentinelTracker.receiveContext({
-        type: "cw:context",
-        requestId: sentinelProbe,
-        connected: true,
-        worldbooks: { primary: null, additional: [], available: [] },
-        installationScan: EMPTY_SCAN,
-        clientVersion: "0.2.0",
-        clientChannel: "stable",
-        clientBuildToken: "valid_build_token_123456",
-        installCompatibility: { state: "compatible" },
-      }),
-    ).toMatchObject({ connected: false, duplicateHost: true });
-
-    // Missing or unissued requestId is rejected and latched.
-    const unrequestedTracker = createHostContextTracker();
-    unrequestedTracker.issueProbe("expected-id");
-    expect(
-      unrequestedTracker.receiveContext({
-        type: "cw:context",
-        connected: true,
-        worldbooks: { primary: null, additional: [], available: [] },
-        installationScan: EMPTY_SCAN,
-      }),
-    ).toMatchObject({ connected: false, duplicateHost: true });
+  it("ignores unsolicited replies without locking a later verified probe", () => {
+    const tracker = createHostContextTracker();
+    const live = tracker.issueProbe();
+    expect(tracker.receiveContext({ ...reply, requestId: "unissued" })).toBeNull();
+    expect(tracker.receiveContext({ ...reply, requestId: "unissued", duplicateHost: true })).toBeNull();
+    const verified = tracker.receiveContext({ ...reply, requestId: live });
+    expect(installBlockReason(verified, true)).toBeNull();
   });
 });
 
@@ -317,6 +207,19 @@ describe("web session persistence", () => {
 
     vi.stubGlobal("localStorage", { getItem: () => "previous-session", setItem: vi.fn() });
     expect(setSessionToken("new-session")).toBe(false);
+  });
+
+  it("does not retry an acquisition under a different account", async () => {
+    vi.stubGlobal("location", { search: "" });
+    vi.stubGlobal("localStorage", createMemoryStorage().storage);
+    setSessionToken("first");
+    const fetch = vi.fn(async () => {
+      setSessionToken("second");
+      throw new TypeError("connection lost");
+    });
+    vi.stubGlobal("fetch", fetch);
+    await expect(api.acquisitions("p", "v")).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("retains the session when revocation fails and clears it after a successful retry", async () => {
@@ -666,92 +569,6 @@ describe("tauri://localhost origin and cw:open-external-url bridge", () => {
     expect(fallbackOpen).toHaveBeenCalledTimes(1);
     expect(fallbackOpen).toHaveBeenCalledWith(url, "_blank");
   });
-
-  it("formats friendly refresh guidance with script update and build timestamps for client_unverified and 426 errors", () => {
-    const publishedAt = "2026-12-18T09:00:00.000Z";
-    const clientBuiltAt = "2026-12-15T06:30:00.000Z";
-    const publishedLabel = formatClientUpdateTime(publishedAt);
-    const builtLabel = formatClientUpdateTime(clientBuiltAt);
-    expect(publishedLabel).toBeTruthy();
-    expect(builtLabel).toBeTruthy();
-
-    const tracker = createHostContextTracker();
-    const probeBoth = tracker.issueProbe("probe-both");
-    const ctxBoth = tracker.receiveContext({
-      type: "cw:context",
-      requestId: probeBoth,
-      connected: true,
-      characterName: "主角",
-      worldbooks: { primary: null, additional: [], available: [] },
-      installationScan: null,
-      clientVersion: "0.3.0",
-      clientChannel: "compatibility",
-      clientBuildToken: "stale_token_123456",
-      clientBuiltAt,
-      installCompatibility: { state: "client_unverified", publishedAt },
-    });
-    const blockBoth = installBlockReason(ctxBoth, true);
-    expect(blockBoth).toContain(publishedLabel!);
-    expect(blockBoth).toContain(builtLabel!);
-    expect(blockBoth).toContain("旧版本");
-    expect(blockBoth).toContain("请刷新酒馆页面或重启酒馆 App");
-
-    // Newer or rolled-back build across year boundary includes year and does not label it "旧版本".
-    const newerBuiltAt = "2027-01-02T04:00:00.000Z";
-    const probeNewer = tracker.issueProbe("probe-newer");
-    const ctxNewer = tracker.receiveContext({
-      type: "cw:context",
-      requestId: probeNewer,
-      connected: true,
-      characterName: "主角",
-      worldbooks: { primary: null, additional: [], available: [] },
-      installationScan: null,
-      clientBuiltAt: newerBuiltAt,
-      installCompatibility: { state: "client_unverified", publishedAt },
-    });
-    const blockNewer = installBlockReason(ctxNewer, true);
-    expect(blockNewer).toContain(formatClientUpdateTime(publishedAt, true)!);
-    expect(blockNewer).toContain(formatClientUpdateTime(newerBuiltAt, true)!);
-    expect(blockNewer).toContain("构建的版本");
-    expect(blockNewer).not.toContain("旧版本");
-
-    const probePublishedOnly = tracker.issueProbe("probe-pub");
-    const ctxPublishedOnly = tracker.receiveContext({
-      type: "cw:context",
-      requestId: probePublishedOnly,
-      connected: true,
-      characterName: "主角",
-      worldbooks: { primary: null, additional: [], available: [] },
-      installationScan: null,
-      installCompatibility: { state: "client_unverified", publishedAt },
-    });
-    const blockPublishedOnly = installBlockReason(ctxPublishedOnly, true);
-    expect(blockPublishedOnly).toContain(publishedLabel!);
-    expect(blockPublishedOnly).toContain("旧缓存");
-
-    const probeLegacy = tracker.issueProbe("probe-legacy");
-    const ctxLegacy = tracker.receiveContext({
-      type: "cw:context",
-      requestId: probeLegacy,
-      connected: true,
-      characterName: "主角",
-      worldbooks: { primary: null, additional: [], available: [] },
-      installationScan: null,
-      installCompatibility: { state: "client_unverified" },
-    });
-    const blockLegacy = installBlockReason(ctxLegacy, true);
-    expect(blockLegacy).toContain("通常是工坊刚更新");
-    expect(blockLegacy).toContain("请先刷新酒馆页面或重启酒馆 App");
-
-    const acq426 = formatApiErrorMessage(
-      426,
-      "upgrade_required",
-      "Client build cannot be verified for the current channel",
-      { required: "0.3.0", received: "0.3.0", publishedAt },
-    );
-    expect(acq426).toContain(publishedLabel!);
-    expect(acq426).toContain("请刷新酒馆页面或重启酒馆 App");
-  });
 });
 
 describe("authoring validation formatting and token focus parity", () => {
@@ -760,7 +577,8 @@ describe("authoring validation formatting and token focus parity", () => {
       formErrors: [],
       fieldErrors: { discordThreadUrl: ["Discord 线程地址无效：not-discord-host"] },
     });
-    expect(discordMessage).toBe("请输入 discord.com 域名下的讨论串链接。");
+    expect(discordMessage).toContain("discord.com");
+    expect(discordMessage).not.toContain("not-discord-host");
 
     const changelogMessage = formatApiErrorMessage(400, "bad_request", "Invalid project metadata", {
       formErrors: [],

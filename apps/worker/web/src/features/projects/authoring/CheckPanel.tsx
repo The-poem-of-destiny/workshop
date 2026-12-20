@@ -3,19 +3,18 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
 import { keyedItems } from "../../../lib/keyedItems";
-import type { SavedRawAssets } from "./CurrentVersionEntries";
 import {
   buildFixPrompt,
   buildReportMarkdown,
   copyToClipboard,
   downloadTextFile,
   type FindingGroup,
+  isCodeFinding,
   isUploaderBlockingFinding,
   type LocalCheck,
   SEVERITY_LABELS,
 } from "./checker";
 import { EDITOR_SCROLL_MARGIN_CLASS } from "./EditorWorkspaceChrome";
-import type { RegexAsset, StartAsset, WorldbookAsset } from "./preview";
 
 const INLINE_FILE_NAME_LIMIT = 3;
 const CHECK_FILE_PAGE_SIZE = 60;
@@ -41,22 +40,16 @@ function summarizeCheckedFiles(files: LocalCheck["files"]): string {
 
 function FindingGroupList({
   groups,
+  files,
   defaultOpen,
   blockingSection,
-  worldbook,
-  regexAssets,
-  startAsset,
-  savedAssets,
   onOpenVariables,
   onCopy,
 }: {
   groups: readonly FindingGroup[];
+  files: LocalCheck["files"];
   defaultOpen: boolean;
   blockingSection: boolean;
-  worldbook: WorldbookAsset | null;
-  regexAssets: readonly RegexAsset[];
-  startAsset: StartAsset | null;
-  savedAssets: SavedRawAssets | null;
   onOpenVariables: () => void;
   onCopy: (text: string, label: string) => void;
 }) {
@@ -137,13 +130,9 @@ function FindingGroupList({
             })}
             <button
               type="button"
+              disabled={!group.findings.some(isCodeFinding)}
               className="inline-flex h-8 items-center justify-center justify-self-start rounded-md border border-border-strong bg-surface-raised px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft"
-              onClick={() =>
-                onCopy(
-                  buildFixPrompt(group.findings, worldbook, regexAssets, startAsset, savedAssets),
-                  `「${group.label}」的修复提示`,
-                )
-              }
+              onClick={() => onCopy(buildFixPrompt(group.findings, files), `「${group.label}」的修复提示`)}
             >
               复制此条目给 AI 修复
             </button>
@@ -157,19 +146,11 @@ function FindingGroupList({
 /** Client-side checker results: clearly separated blocking vs non-blocking advisories and AI/report hand-off actions. */
 export function CheckPanel({
   check,
-  worldbook,
-  regexAssets,
-  startAsset = null,
-  savedAssets = null,
   onOpenVariables,
   onNotice,
   onError,
 }: {
   check: LocalCheck;
-  worldbook: WorldbookAsset | null;
-  regexAssets: readonly RegexAsset[];
-  startAsset?: StartAsset | null;
-  savedAssets?: SavedRawAssets | null;
   onOpenVariables: () => void;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
@@ -221,14 +202,11 @@ export function CheckPanel({
 
   function download(): void {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    downloadTextFile(
-      `workshop-check-${stamp}.md`,
-      buildReportMarkdown(check, worldbook, regexAssets, startAsset, savedAssets),
-    );
+    downloadTextFile(`workshop-check-${stamp}.md`, buildReportMarkdown(check));
     onNotice("检查报告已下载为 Markdown。");
   }
 
-  const copyTargets = blockingCount > 0 ? check.blockingFindings : check.warnings;
+  const copyTargets = (blockingCount > 0 ? check.blockingFindings : check.warnings).filter(isCodeFinding);
 
   return (
     <section
@@ -294,10 +272,7 @@ export function CheckPanel({
           <button
             type="button"
             onClick={() =>
-              void copy(
-                buildFixPrompt(copyTargets, worldbook, regexAssets, startAsset, savedAssets),
-                blockingCount > 0 ? "阻断项修复提示" : "全部修复提示",
-              )
+              void copy(buildFixPrompt(copyTargets, check.files), blockingCount > 0 ? "阻断项修复提示" : "全部修复提示")
             }
             disabled={copyTargets.length === 0}
             className="inline-flex h-8 items-center justify-center rounded-md border border-border-strong bg-surface px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft disabled:opacity-45"
@@ -407,10 +382,7 @@ export function CheckPanel({
                 groups={check.blockingGroups}
                 defaultOpen
                 blockingSection
-                worldbook={worldbook}
-                regexAssets={regexAssets}
-                startAsset={startAsset}
-                savedAssets={savedAssets}
+                files={check.files}
                 onOpenVariables={onOpenVariables}
                 onCopy={(text, label) => void copy(text, label)}
               />
@@ -433,10 +405,7 @@ export function CheckPanel({
                   groups={check.advisoryGroups}
                   defaultOpen={!hasBlocking}
                   blockingSection={false}
-                  worldbook={worldbook}
-                  regexAssets={regexAssets}
-                  startAsset={startAsset}
-                  savedAssets={savedAssets}
+                  files={check.files}
                   onOpenVariables={onOpenVariables}
                   onCopy={(text, label) => void copy(text, label)}
                 />

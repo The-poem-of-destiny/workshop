@@ -139,7 +139,7 @@ function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: 
           onJumpToVariables={() => issueFocus.focusTabField("advanced", "editor-sec-variables")}
           onJumpToVisuals={() => selectTab("visuals")}
           onConfirm={() => void actions.sendSubmission()}
-          onCancel={() => state.setConfirm(null)}
+          onCancel={() => state.setConfirm(false)}
         />
       ) : null}
 

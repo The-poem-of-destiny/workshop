@@ -1,18 +1,28 @@
-import type { InstallInstance, InstallWriteOutcome } from "@workshop/contracts/install";
+import type { InstallInstance, InstallScan, InstallWriteOutcome } from "@workshop/contracts/install";
+import { CharacterWriteConflict } from "./character-target.js";
 import { projectRegex, projectWorldbook } from "./host-projection.js";
 import { capture, discover } from "./install-discovery.js";
 import {
   copy,
   countStartEntries,
   type InstallHost,
+  identity,
+  isBookHistory,
   type Plan,
   type RecordSet,
   type Row,
+  recordedBaseline,
+  requireOpeningWriter,
+  type SessionComparison,
   type Snapshot,
   stable,
+  supersededBookHistory,
 } from "./install-model.js";
 import { hasLegacyRegexManifestCleanup, plannedBookRows, touchedBookNames } from "./install-preview.js";
+import { InstallStorageError } from "./install-storage-error.js";
 import { writeExternalPackSlot } from "./pack-host.js";
+import { mergeRules, verifyRuleScope } from "./regex-identity.js";
+import { worldbookFilenameError } from "./worldbook-filename.js";
 
 interface RecordChange {
   id: string;
@@ -66,11 +76,26 @@ function resolvedAuthorTokenEstimate(intent: Plan["intent"], old: Plan["old"]) {
 
 // A move changes location, not the installed version or its comparison baseline.
 function migrationRecord(plan: Plan, current: RecordSet | undefined, pending: boolean): RecordSet {
+  // Even when comparison is unavailable, a card-linked record can still own UUIDs.
+  const baseline = isBookHistory(current) ? recordedBaseline(current, plan.old!.instance.version) : current?.baseline;
   return {
-    ...(pending ? { pending: true } : {}),
-    instance: { ...plan.old!.instance, location: plan.result.target },
+    ...(pending
+      ? {
+          pending: true,
+          move: {
+            source: plan.old!.instance.location.worldbook!,
+            keys: plan.book.map((row) => identity(row)!.key).sort(),
+          },
+        }
+      : {}),
+    instance: {
+      ...plan.old!.instance,
+      location: plan.result.target,
+      ...(!baseline ? { state: "baselineUnknown" as const } : {}),
+    },
     // Keep missing regex UUIDs as evidence of locally removed rows.
-    baseline: current?.baseline ?? { book: [], regex: [], start: null },
+    ...(current?.regexRuleKeys ? { regexRuleKeys: current.regexRuleKeys } : {}),
+    baseline: baseline ?? { book: [], regex: [], start: null },
   };
 }
 
@@ -88,6 +113,7 @@ async function persistPending(host: InstallHost, plan: Plan, fresh: Snapshot): P
     const authorTokenEstimate = resolvedAuthorTokenEstimate(intent, old);
     after = {
       pending: true,
+      ...(plan.regexRuleKeys ? { regexRuleKeys: plan.regexRuleKeys } : {}),
       instance: {
         instanceId: id,
         projectId: intent.project?.id ?? old!.instance.projectId,
@@ -119,7 +145,7 @@ async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot, b
   const id = result.instanceId;
   let after: RecordSet | undefined;
   if (intent.action === "migrate") {
-    after = migrationRecord(plan, before, false);
+    after = migrationRecord(plan, fresh.records[id], false);
   } else if (intent.action !== "uninstall") {
     const authorTokenEstimate = resolvedAuthorTokenEstimate(intent, old);
     const instance: InstallInstance = {
@@ -134,15 +160,23 @@ async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot, b
       startCount: countStartEntries(start),
       ...(authorTokenEstimate ? { authorTokenEstimate } : {}),
     };
-    after = { instance, baseline: { book, regex, start } };
+    after = {
+      instance,
+      baseline: { book, regex, start },
+      ...(plan.regexRuleKeys ? { regexRuleKeys: plan.regexRuleKeys } : {}),
+    };
   }
   const changes: RecordChange[] = [{ id, before, after }];
+  if (after && (intent.action === "install" || intent.action === "migrate")) {
+    for (const [key, previous] of supersededBookHistory(fresh.records, after.instance))
+      changes.push({ id: key, before: previous });
+  }
   if (intent.action === "install") {
     const discovered = discover(fresh);
     const seenIds = new Set<string>([id]);
-    for (const pendingId of discovered.clearedPending) {
+    for (const pendingId of discovered.vacantRecords) {
       const record = fresh.records[pendingId];
-      if (!seenIds.has(pendingId) && record?.instance.projectId === intent.project?.id) {
+      if (record?.pending && !seenIds.has(pendingId) && record.instance.projectId === intent.project?.id) {
         seenIds.add(pendingId);
         changes.push({ id: pendingId, before: record });
       }
@@ -179,22 +213,212 @@ export class InstallWriteError extends Error {
     cause: unknown,
   ) {
     const receipt =
-      writeOutcome === "worldbook_written_binding_unconfirmed"
-        ? "世界书已写入，但无法确认是否绑定到原角色卡。请先重新扫描并核对绑定，不要重复安装。"
-        : "写入中途出错，部分条目可能已修改，请重新扫描检查。";
+      writeOutcome === "content_not_written"
+        ? "作品内容尚未写入，请核对角色卡、安装位置和记录后重新预览。"
+        : writeOutcome === "worldbook_written_binding_unconfirmed"
+          ? "世界书已写入，但无法确认是否绑定到原角色卡。请在原角色的「更多 → 链接到世界书」中核对或附加目标书，无需重装。"
+          : "写入中途出错，部分条目可能已修改，请重新扫描检查。";
     super(`${receipt}${String(cause)}`, { cause });
-    this.receipt = receipt;
+    this.receipt =
+      writeOutcome === "content_not_written" &&
+      (cause instanceof CharacterWriteConflict || cause instanceof InstallStorageError)
+        ? "作品内容尚未写入。" + cause.message
+        : receipt;
   }
 }
 
-export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: () => void) {
-  const fresh = await capture(host, plan.scopeWorldbooks);
-  const signature = (s: Snapshot) => stable({ ...s, books: [...s.books] });
-  if (signature(fresh) !== signature(plan.snapshot)) throw new Error("预览后内容或角色状态已改变，请重新查看 diff");
+function updateSessionComparison(plan: Plan, comparisons: Map<string, SessionComparison>, checkCancelled: () => void) {
+  const { result, book, intent, old } = plan;
+  comparisons.delete(result.instanceId);
+  if (plan.movedBookId && old) {
+    comparisons.delete(plan.movedBookId);
+    checkCancelled();
+    // Moving a player's edited book does not turn it into the author's original.
+    const original = old.comparison?.baseline;
+    if (original)
+      comparisons.set(plan.movedBookId, {
+        character: null,
+        version: old.instance.version,
+        book: original.book,
+        regex: [],
+        start: null,
+        authorTokenEstimate: old.instance.authorTokenEstimate,
+      });
+    return;
+  }
+  if (plan.journalFree && intent.action !== "uninstall") {
+    checkCancelled();
+    comparisons.set(result.instanceId, {
+      character: result.target.character,
+      version: intent.project!.version,
+      book,
+      regex: plan.regex,
+      start: plan.start,
+      authorTokenEstimate: resolvedAuthorTokenEstimate(intent, old),
+    });
+  }
+}
+
+async function verifyBookMove(host: InstallHost, plan: Plan, fresh: Snapshot) {
+  const source = plan.old?.instance.location.worldbook;
+  const target = plan.result.target.worldbook;
+  if (!source || !target || source === target || !plan.book.length) return null;
+  // The server sanitizes and truncates filenames. Do not write through an alias of the source.
+  if (
+    worldbookFilenameError(source) ||
+    worldbookFilenameError(target) ||
+    source.normalize().toLowerCase() === target.normalize().toLowerCase()
+  ) {
+    throw new Error("无法区分来源和目标世界书的文件名，请换一个名称");
+  }
+  if (!(await host.verifyBookSave?.(source)) || (fresh.books.has(target) && !(await host.verifyBookSave?.(target)))) {
+    throw new Error("当前酒馆无法核实世界书是否已保存，无法安全迁移");
+  }
+  return { source, target };
+}
+
+// Both the cache and disk may change while the source is being verified.
+async function recheckMove(host: InstallHost, move: { source: string; target: string }, expected: string | undefined) {
+  if (
+    !expected ||
+    !(await host.verifyBookSave?.(move.source)) ||
+    stable((await host.book(move.target)).map(projectWorldbook)) !== expected ||
+    !(await host.verifyBookSave?.(move.target))
+  ) {
+    throw new Error("无法核实迁移内容，已保留来源世界书");
+  }
+}
+
+function unchangedBookUpdate(plan: Plan, name: string) {
+  if (
+    plan.intent.action !== "update" ||
+    name !== plan.old?.instance.location.worldbook ||
+    name !== plan.result.target.worldbook ||
+    plan.result.changes.some((change) => change.kind === "worldbook")
+  )
+    return false;
+  // The preview allocates fresh UIDs even for a repeat of an already completed update.
+  const contents = (rows: Row[]) => stable(rows.map(({ uid: _uid, ...rest }) => rest));
+  return contents(plan.old.book) === contents(plan.book);
+}
+
+// Only fail the receipt for the resources involved in this operation. An
+// unrelated unreadable book must not turn a verified install into a retry.
+function verifyCompletion(plan: Plan, scan: InstallScan) {
+  const { old, result, intent, regex, start, book, snapshot } = plan;
+  const location = old?.instance.location;
+  const avatar = snapshot.character;
+  const affected = new Set([location?.worldbook, result.target.worldbook]);
+  if (intent.action !== "migrate" && (regex.length || old?.regex.length)) affected.add(`角色:${avatar} / 正则`);
+  if (intent.action !== "migrate" && (start || old?.start)) affected.add(`角色:${avatar} / 开局设定`);
+  // After deleting a recorded installation, a surviving legacy book copy may
+  // expose the same embedded ID. Only a book-only copy elsewhere is unrelated.
+  const item = scan.instances.find(
+    (i) =>
+      i.instanceId === (plan.movedBookId ?? result.instanceId) &&
+      !(
+        intent.action === "uninstall" &&
+        location?.worldbook &&
+        i.location.worldbook &&
+        i.location.worldbook !== location.worldbook &&
+        !i.regexCount &&
+        !i.startCount
+      ),
+  );
+  const failed = scan.failures.some((f) => affected.has(f.location));
+  if (
+    plan.movedBookId &&
+    (item?.location.worldbook !== result.target.worldbook ||
+      item?.projectId !== old?.instance.projectId ||
+      item?.version !== old?.instance.version ||
+      scan.instances.some(
+        (i) => i.projectId === old?.instance.projectId && i.location.worldbook === location?.worldbook,
+      ))
+  )
+    throw Error("无法核实迁移后的两本世界书，请重新扫描");
+  const mismatch =
+    intent.action === "uninstall"
+      ? Boolean(item)
+      : !item ||
+        item.entryCount !== book.length ||
+        (intent.action !== "migrate" &&
+          (item.regexCount !== regex.length || item.startCount !== countStartEntries(start)));
+  if (failed || mismatch) throw Error("最终扫描未能核实本次操作，请重新扫描并核对，勿重复安装");
+}
+
+function alreadyApplied(plan: Plan, fresh: Snapshot) {
+  const { intent, result, old } = plan;
+  const current = fresh.records[result.instanceId];
+  return (
+    intent.action === "update" &&
+    !!current &&
+    !current.pending &&
+    !intent.bindWorldbook &&
+    !intent.createWorldbook &&
+    result.changes.length === 0 &&
+    old?.instance.state === "clean" &&
+    old.instance.version === intent.project?.version &&
+    stable(old.instance.location) === stable(result.target) &&
+    stable(current.regexRuleKeys) === stable(plan.regexRuleKeys)
+  );
+}
+
+function changesOpening(plan: Plan) {
+  return !plan.keepStart && plan.intent.action !== "migrate" && stable(plan.old?.start ?? null) !== stable(plan.start);
+}
+
+// Finish all available read-only checks before creating a book or persisting
+// any intent. The host callbacks still need their own last-moment checks.
+async function preflightChanges(host: InstallHost, plan: Plan, fresh: Snapshot) {
+  const { intent, old, result, book, regex } = plan;
+  if (changesOpening(plan)) {
+    requireOpeningWriter(host);
+    const desired = writeExternalPackSlot(
+      "start",
+      fresh.packs?.start ?? null,
+      intent.project?.id ?? old!.instance.projectId,
+      plan.start,
+    );
+    await host.preflightStart?.(fresh.packs?.start, desired);
+  } else if (plan.start && intent.action !== "migrate") {
+    await host.preflightStart?.(fresh.packs?.start, fresh.packs?.start);
+  }
+  const moving = await verifyBookMove(host, plan, fresh);
+  const touched = touchedBookNames(fresh, old, intent, result.target.worldbook, book);
+  for (const name of touched) {
+    if (name === moving?.source || name === moving?.target || !fresh.books.has(name)) continue;
+    await host.verifyBookSave?.(name);
+  }
+  if (!plan.keepRegex && intent.action !== "migrate" && (old?.regex.length || regex.length)) {
+    const desired = mergeRules(fresh.regex, old?.regex ?? [], regex);
+    await host.preflightRegex?.(fresh.regex, desired);
+  }
+  return { touched, moving };
+}
+
+async function confirmSnapshot(host: InstallHost, plan: Plan) {
+  try {
+    const fresh = await capture(host, plan.scopeWorldbooks);
+    if (plan.intent.action !== "migrate") verifyRuleScope(host, plan.old?.regex ?? [], plan.regex, fresh);
+    const signature = (s: Snapshot) => stable({ ...s, globalRegexIds: undefined, books: [...s.books] });
+    if (signature(fresh) !== signature(plan.snapshot)) throw new Error("预览后内容或角色状态已改变，请重新查看 diff");
+    return fresh;
+  } catch (error) {
+    throw new InstallWriteError("content_not_written", error);
+  }
+}
+
+export async function applyPlan(
+  host: InstallHost,
+  plan: Plan,
+  checkCancelled: () => void,
+  scan: (worldbooks: string[]) => Promise<InstallScan>,
+  comparisons: Map<string, SessionComparison>,
+) {
+  const fresh = await confirmSnapshot(host, plan);
   const { old, intent, result, book, regex } = plan;
   const target = result.target.worldbook;
-  const expected = new Map(fresh.books);
-  const oldRegex = new Set((old?.regex ?? []).map((r: Row) => stable(r)));
+
   const checkContext = (reject?: (message: string) => never) => {
     if (host.character() !== fresh.character || stable(host.bindings()) !== stable(fresh.bindings)) {
       const message = "角色或绑定已改变，请重新预览";
@@ -202,8 +426,6 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       throw new Error(message);
     }
   };
-  checkContext();
-  checkCancelled();
   let writeOutcome: InstallWriteOutcome = "partial_write";
   let recordBeforeCompletion: RecordSet | undefined;
   let hostMayHaveWritten = false;
@@ -232,46 +454,76 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
     }
   };
   try {
-    recordBeforeCompletion = await persistPending(host, plan, fresh);
-    if (target && !fresh.names.includes(target)) {
-      await writeHost(() => host.createBook(target));
-      expected.set(target, []);
+    checkContext();
+    checkCancelled();
+    // An unchanged cache is not proof of a prior successful disk write.
+    const { moving, touched } = await preflightChanges(host, plan, fresh);
+    checkContext();
+    checkCancelled();
+    if (alreadyApplied(plan, fresh)) {
+      const finalScan = await scan(plan.scopeWorldbooks);
+      verifyCompletion(plan, finalScan);
+      return { instanceId: result.instanceId, action: intent.action, scan: finalScan };
     }
-    const touched = touchedBookNames(fresh, old, intent, target, book);
+    if (!plan.journalFree) recordBeforeCompletion = await persistPending(host, plan, fresh);
+    checkContext();
+    checkCancelled();
+    if (target && !fresh.names.includes(target)) {
+      if (host.names().includes(target)) throw new Error("新建世界书名称已存在，请重新预览");
+      await writeHost(async () => {
+        if ((await host.createBook(target)) === false) throw new Error("新建世界书失败，请重新核对位置");
+      });
+    }
+
     // Best-effort comparison of the snapshot TH supplies to the updater, not atomic CAS.
     // TH performs GET -> updater -> unconditional replace; external edits after the
     // updater and before persistence cannot be prevented by this API. Re-read detects
     // divergent saved results but cannot recover an already overwritten external edit.
     const applyBooks = async () => {
+      let savedDestination: string | undefined;
       for (const name of touched) {
+        if (name === moving?.source) {
+          await recheckMove(host, moving, savedDestination);
+        }
         checkContext();
-        await writeHost(() =>
-          host.updateBook(name, (rows) => {
-            checkContext(rejectComparison);
-            if (stable(rows) !== stable(expected.get(name))) rejectComparison("世界书已改变，请重新预览");
-            const next = plannedBookRows(fresh, old, intent, target, book, name, rows);
-            expected.set(name, next);
-            return propose(next);
-          }),
-        );
+        checkCancelled();
+        const before = fresh.books.get(name) ?? [];
+        const desired = plannedBookRows(fresh, old, intent, target, book, name, before);
+        if (unchangedBookUpdate(plan, name) || stable(before) === stable(desired)) continue;
+        let lostReceipt = false;
+        try {
+          await writeHost(() =>
+            host.updateBook(name, (rows) => {
+              checkContext(rejectComparison);
+              if (stable(rows) !== stable(before)) rejectComparison("世界书已改变，请重新预览");
+              return propose(copy(desired));
+            }),
+          );
+        } catch (error) {
+          if (!replacementProposed) throw error;
+          lostReceipt = true;
+        }
+        // Never repeat an uncertain write. Cache-only reads cannot authorize deleting the source.
+        const verified = await host.verifyBookSave?.(name);
+        if (!verified && (moving || lostReceipt)) throw new Error("无法核实世界书是否已保存，请重新扫描");
         const actual = await host.book(name);
-        const desired = expected.get(name) ?? [];
-        // TavernHelper's replaceWorldbook runs every entry (including pre-existing untouched
-        // SillyTavern entries) through fromWorldbookEntry -> toWorldbookEntry, backfilling
-        // implicit defaults such as characterFilter/triggers/selectiveLogic. Compare projected
-        // shapes so legacy worldbooks do not trigger false read-back mismatches.
-        if (stable(actual.map(projectWorldbook)) !== stable(desired.map(projectWorldbook)))
+        // TH backfills defaults on untouched entries. Compare the same projection on both sides.
+        if (stable(actual.map(projectWorldbook)) !== stable(desired.map(projectWorldbook))) {
           throw new Error("状态未知：世界书写入后重读不一致，请重新扫描");
+        }
+        if (name === moving?.target) savedDestination = stable(actual.map(projectWorldbook));
       }
     };
     const applyRegex = async () => {
-      if (!((old?.regex.length ?? 0) || regex.length)) return;
+      if (plan.keepRegex || !((old?.regex.length ?? 0) || regex.length)) return;
       checkContext();
-      const desiredRegex = [...fresh.regex.filter((row) => !oldRegex.has(stable(row))), ...regex];
+      const desiredRegex = mergeRules(fresh.regex, old?.regex ?? [], regex);
+      if (stable(desiredRegex) === stable(fresh.regex)) return;
       await writeHost(() =>
         host.updateRegex((rows) => {
           checkContext(rejectComparison);
           if (stable(rows) !== stable(fresh.regex)) rejectComparison("当前角色卡的正则已变化，请重新检查");
+          verifyRuleScope(host, old?.regex ?? [], regex);
           return propose(desiredRegex);
         }),
       );
@@ -292,7 +544,7 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       await applyBooks();
       await applyRegex();
     }
-    if (intent.action !== "migrate" && stable(old?.start ?? null) !== stable(plan.start)) {
+    if (changesOpening(plan)) {
       const { updatePack, packs } = host;
       if (!updatePack || !packs) throw new Error("当前客户端宿主不支持开局设定槽位写入");
       const expectedBefore = fresh.packs?.start ?? null;
@@ -310,44 +562,43 @@ export async function applyPlan(host: InstallHost, plan: Plan, checkCancelled: (
       if (stable(packs.call(host).start ?? null) !== stable(desiredAfter))
         throw new Error("状态未知：角色开局设定写入后重读不一致，请重新扫描");
     }
-    if (intent.bindWorldbook && target) {
-      // Only claim a completed book write after applyBooks has checked its read-back.
-      if (touched.includes(target)) writeOutcome = "worldbook_written_binding_unconfirmed";
-      checkContext();
-      await writeHost(() => host.bind(target));
-      const bindings = host.bindings();
-      if (
-        host.character() !== fresh.character ||
-        (bindings.primary !== target && !bindings.additional.includes(target))
-      ) {
-        throw new Error("角色或世界书绑定与预期不符");
-      }
-      writeOutcome = "partial_write";
-    }
-    await persistComplete(host, plan, fresh, recordBeforeCompletion);
+    if (host.character() !== fresh.character) throw new Error("角色已改变，请重新扫描");
+    if (!plan.journalFree) await persistComplete(host, plan, fresh, recordBeforeCompletion);
+    updateSessionComparison(plan, comparisons, checkCancelled);
     const finalScopeWorldbooks = [
       ...new Set([...plan.scopeWorldbooks, ...(target ? [target] : []), ...touched]),
     ].sort();
-    return {
-      instanceId: result.instanceId,
-      action: intent.action,
-      scan: discover(await capture(host, finalScopeWorldbooks)).scan,
-    };
-  } catch (error) {
-    if (recordBeforeCompletion && !hostMayHaveWritten) {
-      try {
-        await changeRecords(host, [
-          { id: result.instanceId, before: recordBeforeCompletion, after: fresh.records[result.instanceId] },
-        ]);
-      } catch (restoreError) {
-        // A full store or a competing change must not fall back to an invisible restore.
-        throw new InstallWriteError(
-          writeOutcome,
-          new AggregateError([error, restoreError], "无法恢复安装记录，请重新扫描"),
-        );
-      }
-      throw error;
+    const finalScan = await scan(finalScopeWorldbooks);
+    verifyCompletion(plan, finalScan);
+    if (intent.bindWorldbook && target) {
+      // Older sites requested attachment. Preserve their receipt without rewriting the card.
+      writeOutcome = "worldbook_written_binding_unconfirmed";
+      hostMayHaveWritten = true;
+      throw new Error("请在酒馆角色管理中手动附加世界书");
     }
-    throw new InstallWriteError(writeOutcome, error);
+    return { instanceId: result.instanceId, action: intent.action, scan: finalScan };
+  } catch (error) {
+    if (hostMayHaveWritten) throw new InstallWriteError(writeOutcome, error);
+    return restoreBeforeContentWrite(host, fresh, result.instanceId, recordBeforeCompletion, error);
   }
+}
+
+// Pending metadata may exist. Never restore a script record on a newly selected card.
+async function restoreBeforeContentWrite(
+  host: InstallHost,
+  fresh: Snapshot,
+  id: string,
+  pending: RecordSet | undefined,
+  error: unknown,
+): Promise<never> {
+  if (!pending || host.character() !== fresh.character) throw new InstallWriteError("content_not_written", error);
+  try {
+    await changeRecords(host, [{ id, before: pending, after: fresh.records[id] }]);
+  } catch (restoreError) {
+    throw new InstallWriteError(
+      "content_not_written",
+      new AggregateError([error, restoreError], "无法恢复安装记录，请重新扫描"),
+    );
+  }
+  throw new InstallWriteError("content_not_written", error);
 }

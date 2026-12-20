@@ -1,26 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
-import test, { after } from "node:test";
-import { pathToFileURL } from "node:url";
-import { build } from "esbuild";
+import test from "node:test";
 import { rawRegex, regex } from "./host-fixture.mjs";
+import { loadClient } from "./load-client.mjs";
 
-const dir = await mkdtemp(path.join(os.tmpdir(), "cw-regex-host-"));
-const outfile = path.join(dir, "host.mjs");
-await build({
-  entryPoints: [path.resolve("src/regex-host.ts")],
-  bundle: true,
-  format: "esm",
-  platform: "node",
-  banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
-  outfile,
-  logLevel: "silent",
-});
 const { canRoundTripCharacterRegex, characterRegexHost, characterRegexRewriteWarning, isTavernHelperVersionAtLeast } =
-  await import(pathToFileURL(outfile).href);
-after(() => rm(dir, { recursive: true, force: true }));
+  await loadClient("regex-host");
+
 test("actual TH legacy scope branch is never selected by the production adapter", async () => {
   let stored = [];
   const get = (options) => {
@@ -104,4 +89,108 @@ test("raw regex proof accepts TavernHelper >= 4.13.1 and warns without blocking 
     characterRegexRewriteWarning({ characterId: "0", characters: [emptyCard] }, "card.png", [], "4.14.0"),
     null,
   );
+});
+
+function nativeHost() {
+  const existing = regex({
+    id: "player",
+    script_name: "custom",
+    enabled: true,
+    find_regex: "/a/",
+    replace_string: "b",
+  });
+  const special = { ...rawRegex(existing), substituteRegex: 2, external: { custom: 42 } };
+  const data = {
+    extensions: { regex_scripts: [special] },
+    system_prompt: "keep",
+    post_history_instructions: "keep-too",
+  };
+  const state = {
+    visible: [existing],
+    raw: structuredClone(data),
+    disk: structuredClone(data),
+    writes: [],
+    fallback: 0,
+  };
+  const context = () => ({
+    characterId: 0,
+    characters: [{ avatar: "A.png", data: state.raw }],
+    getRequestHeaders: () => ({ "X-CSRF-Token": "test" }),
+    async writeExtensionFieldBulk(avatars, field, rows) {
+      state.writes.push({ avatars, field, rows });
+      state.raw.extensions.regex_scripts = rows;
+      if (!state.drop) state.disk.extensions.regex_scripts = structuredClone(rows);
+      if (state.lost) throw Error("receipt lost");
+      return { updated: avatars, failed: [], skipped: [] };
+    },
+  });
+  const request = async (path, init) => {
+    assert.equal(path, "/api/characters/get");
+    assert.equal(init.mode, "same-origin");
+    assert.deepEqual(JSON.parse(init.body), { avatar_url: "A.png" });
+    return Response.json({ avatar: "A.png", data: state.disk });
+  };
+  const host = characterRegexHost(
+    () => state.visible,
+    async () => {
+      state.fallback++;
+      throw Error("unexpected whole card save");
+    },
+    { context, request },
+  );
+  return { host, state, special };
+}
+
+test("native preflight verifies the complete planned change without saving or authorizing a later stale write", async () => {
+  const { host, state, special } = nativeHost();
+  const before = structuredClone(state.visible);
+  const after = [{ ...before[0], script_name: "renamed" }];
+  await host.preflightRegex(before, after);
+  assert.deepEqual(state.disk.extensions.regex_scripts, [special]);
+  assert.deepEqual(state.raw.extensions.regex_scripts, [special]);
+  state.disk.extensions.regex_scripts[0].external.custom = 15;
+  await assert.rejects(host.updateRegex(() => after));
+  assert.equal(state.writes.length, 0);
+  assert.equal(state.fallback, 0);
+});
+
+test("native regex save uses exactly one selected avatar, carries untouched raw options and reconciles a lost receipt", async () => {
+  const { host, state, special } = nativeHost();
+  const added = regex({
+    id: "new",
+    script_name: "new",
+    find_regex: "/x/g",
+    replace_string: "y",
+    enabled: true,
+    source: { user_input: true },
+  });
+  state.lost = true;
+  await host.updateRegex((current) => [...current, added]);
+  assert.deepEqual(state.writes, [{ avatars: ["A.png"], field: "regex_scripts", rows: [special, rawRegex(added)] }]);
+  assert.equal(state.fallback, 0);
+  assert.equal(state.disk.system_prompt, "keep");
+  assert.equal(state.disk.post_history_instructions, "keep-too");
+});
+
+test("a dropped disk write cannot be acknowledged or retried as a whole-card save", async () => {
+  const { host, state, special } = nativeHost();
+  state.drop = true;
+  await assert.rejects(host.updateRegex(() => []));
+  assert.equal(state.writes.length, 1);
+  assert.deepEqual(state.disk.extensions.regex_scripts, [special]);
+  assert.equal(state.fallback, 0);
+});
+
+test("legacy whole-card regex changes stop before overwriting a player prompt", async () => {
+  const card = { avatar: "A.png", data: { system_prompt: "keep", post_history_instructions: "" } };
+  const writes = [];
+  const host = characterRegexHost(
+    () => [],
+    async (apply) => writes.push(apply([])),
+    { context: () => ({ characterId: 0, characters: [card] }), request: () => assert.fail() },
+  );
+  const desired = [regex({ id: "new", script_name: "R", find_regex: "x" })];
+  await assert.rejects(host.preflightRegex([], desired));
+  await assert.rejects(async () => host.updateRegex(() => desired));
+  assert.deepEqual(writes, []);
 });

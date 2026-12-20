@@ -252,6 +252,11 @@ describe("project entry identity and validation", () => {
     ).toEqual({ valid: true, entryCount: 2 });
   });
 
+  it("rejects an open EJS comment that would swallow the appended installation identity", () => {
+    const entries = [{ content: "<%# first %> next <%#" }];
+    expect(validateProjectContent({ entries }, "worldbook").valid).toBe(false);
+  });
+
   it("validates, normalizes, extracts, and edits destiny-start-content packs", () => {
     const validPack = {
       format: "destiny-start-content",
