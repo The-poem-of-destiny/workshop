@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type HomeResponse } from "../api";
 import { parseSiteContent } from "../lib/siteContent";
-import { canRefreshDiscoveryOnReturn, discoveryFreshUntil, needsFreshDiscovery } from "./discoveryReturnRefresh";
+import {
+  canRefreshDiscoveryOnReturn,
+  canRefreshDiscoveryPeriodically,
+  discoveryFreshUntil,
+  discoveryNextPeriodicRefreshAt,
+  needsFreshDiscovery,
+} from "./discoveryReturnRefresh";
 
 export type HomeLoadState =
   { status: "loading" } | { status: "ready"; data: HomeResponse } | { status: "error"; error: unknown };
@@ -51,11 +57,12 @@ function unconfirmedDiscovery(discovery: HomeResponse["discovery"] | undefined) 
 }
 
 export function useWorkshopHome(browsing: boolean) {
-  const [{ home, discoveryOnReturn, discoveryReadDeadline }, setSnapshot] = useState<{
+  const [{ home, discoveryOnReturn, discoveryReadDeadline, discoveryPeriodicRefreshAt }, setSnapshot] = useState<{
     home: HomeLoadState;
     discoveryOnReturn?: HomeResponse["discovery"];
     discoveryReadDeadline: number;
-  }>({ home: { status: "loading" }, discoveryReadDeadline: Infinity });
+    discoveryPeriodicRefreshAt: number;
+  }>({ home: { status: "loading" }, discoveryReadDeadline: Infinity, discoveryPeriodicRefreshAt: Infinity });
   const { refresh, onPublication } = usePublicationRefresh(browsing);
   const latestRead = useRef<{
     refresh: PublicRefresh;
@@ -64,6 +71,7 @@ export function useWorkshopHome(browsing: boolean) {
     returnReadRequested: boolean;
     publicationRead: boolean;
     freshUntil: number;
+    nextPeriodicRefreshAt: number;
     pending: boolean;
   } | null>(null);
   const [returnRead, setReturnRead] = useState(0);
@@ -73,6 +81,13 @@ export function useWorkshopHome(browsing: boolean) {
     const current = latestRead.current;
     if (!current || !canRefreshDiscoveryOnReturn(current, Date.now(), document.visibilityState)) return;
     // Focus and visibilitychange can both fire before React starts the read.
+    current.pending = true;
+    setReturnRead((count) => count + 1);
+  }, []);
+
+  const requestPeriodicDiscoveryRefresh = useCallback(() => {
+    const current = latestRead.current;
+    if (!current || !canRefreshDiscoveryPeriodically(current, Date.now(), document.visibilityState)) return;
     current.pending = true;
     setReturnRead((count) => count + 1);
   }, []);
@@ -87,6 +102,18 @@ export function useWorkshopHome(browsing: boolean) {
       document.removeEventListener("visibilitychange", requestDiscoveryRefresh);
     };
   }, [browsing, requestDiscoveryRefresh]);
+
+  useEffect(() => {
+    if (!browsing || !Number.isFinite(discoveryPeriodicRefreshAt)) return;
+    let timer: number | undefined;
+    function schedule() {
+      const remaining = discoveryPeriodicRefreshAt - Date.now();
+      if (remaining <= 0) requestPeriodicDiscoveryRefresh();
+      else timer = window.setTimeout(schedule, Math.min(2_147_483_647, remaining));
+    }
+    schedule();
+    return () => window.clearTimeout(timer);
+  }, [browsing, discoveryPeriodicRefreshAt, requestPeriodicDiscoveryRefresh]);
 
   useEffect(() => {
     let active = true;
@@ -116,12 +143,15 @@ export function useWorkshopHome(browsing: boolean) {
         returnReadRequested: confirmDiscovery,
         publicationRead,
         freshUntil: Infinity,
+        nextPeriodicRefreshAt: Infinity,
         pending: true,
       };
       latestRead.current = read;
       const settle = () => {
         window.clearTimeout(timer);
-        read.freshUntil = discoveryFreshUntil(Date.now(), reportedDeadline);
+        const settledAt = Date.now();
+        read.freshUntil = discoveryFreshUntil(settledAt, reportedDeadline);
+        read.nextPeriodicRefreshAt = discoveryNextPeriodicRefreshAt(settledAt, read.freshUntil);
         read.pending = false;
       };
       void request.then(settle, settle);
@@ -134,16 +164,23 @@ export function useWorkshopHome(browsing: boolean) {
         setSnapshot((previous) => {
           // Keep the original home reference so catalog requests and state are unaffected.
           const discoveryReadDeadline = read.freshUntil;
+          const discoveryPeriodicRefreshAt = read.nextPeriodicRefreshAt;
           const cachedDiscovery =
             previous.discoveryOnReturn ?? (previous.home.status === "ready" ? previous.home.data.discovery : undefined);
           const fallback =
             read.returnReadRequested && !data.discovery.ok ? unconfirmedDiscovery(cachedDiscovery) : undefined;
           if (!read.discoveryOnly || previous.home.status !== "ready") {
-            return { home: { status: "ready", data }, discoveryReadDeadline, discoveryOnReturn: fallback };
+            return {
+              home: { status: "ready", data },
+              discoveryReadDeadline,
+              discoveryPeriodicRefreshAt,
+              discoveryOnReturn: fallback,
+            };
           }
           return {
             ...previous,
             discoveryReadDeadline,
+            discoveryPeriodicRefreshAt,
             discoveryOnReturn: data.discovery.ok ? data.discovery : (fallback ?? data.discovery),
           };
         });
@@ -154,10 +191,14 @@ export function useWorkshopHome(browsing: boolean) {
         if (read.publicationRead) read.refresh?.(Date.now());
         setSnapshot((previous) => {
           const discoveryReadDeadline = read.freshUntil;
-          if (previous.home.status !== "ready") return { home: { status: "error", error }, discoveryReadDeadline };
+          const discoveryPeriodicRefreshAt = read.nextPeriodicRefreshAt;
+          if (previous.home.status !== "ready") {
+            return { home: { status: "error", error }, discoveryReadDeadline, discoveryPeriodicRefreshAt };
+          }
           return {
             ...previous,
             discoveryReadDeadline,
+            discoveryPeriodicRefreshAt,
             discoveryOnReturn: read.returnReadRequested
               ? unconfirmedDiscovery(previous.discoveryOnReturn ?? previous.home.data.discovery)
               : previous.discoveryOnReturn,

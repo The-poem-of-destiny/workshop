@@ -29,7 +29,20 @@ export async function checkDiscoveryEndorsementReturn({ browser, observePage, ba
               ]
             : [],
       };
-      home.discovery.data.items = [editorial, { ...fixture, id: "other-discovery-editorial", title: "Other work" }];
+      if (reads >= 3) {
+        home.discovery.data.batchId = "batch-next-hour";
+        home.discovery.data.items = [
+          {
+            ...fixture,
+            id: "next-batch-work",
+            title: "Next Batch Discovery Work",
+            pool: "new",
+            recommendations: [],
+          },
+        ];
+      } else {
+        home.discovery.data.items = [editorial, { ...fixture, id: "other-discovery-editorial", title: "Other work" }];
+      }
       await route.fulfill({
         response,
         headers: { ...response.headers(), "cache-control": "public, max-age=60" },
@@ -66,6 +79,10 @@ export async function checkDiscoveryEndorsementReturn({ browser, observePage, ba
     }));
     assert(after.focus && after.selected === "true", "refresh should leave the same card focused and selected");
     assert(JSON.stringify(after.order) === JSON.stringify(before), "refresh should leave the open directory in place");
+
+    await page.clock.fastForward(3_600_000);
+    await panel.getByRole("button", { name: "Next Batch Discovery Work", exact: true }).waitFor();
+    assert(reads === 3, "staying on a visible Browse tab for an hour should trigger one discovery refresh");
     await page.close();
   });
 }
