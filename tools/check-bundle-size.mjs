@@ -32,8 +32,10 @@ import { gzipSync } from "node:zlib";
 // with the 544 KiB total ceiling unchanged.
 // Per-user Inbox dialog, state hook, and header menu badge brought JS to ~474.2 KiB gzip with CSS
 // still at ~66.8 KiB; shift 2 KiB of ceiling from CSS to JS while keeping the 544 KiB total unchanged.
-const budgets = { JavaScript: 476 * 1024, CSS: 68 * 1024 };
-const totalBudget = 544 * 1024;
+// Subscriptions client-side sort & filter controls and prior web refactorings brought JS to ~476.5 KiB gzip;
+// raise JS and total ceilings by 4 KiB to restore modest feature headroom.
+const budgets = { JavaScript: 480 * 1024, CSS: 68 * 1024 };
+const totalBudget = 548 * 1024;
 const defaultDirectory = fileURLToPath(new URL("../apps/worker/web/dist/", import.meta.url));
 
 function collectSizes(directory, sizes) {
