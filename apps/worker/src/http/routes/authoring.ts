@@ -25,8 +25,11 @@ export function authorGuildRequired(c: Context<{ Bindings: Env }>) {
   return jsonError(c, "forbidden", AUTHOR_GUILD_REQUIRED_MESSAGE, { reason: "author_guild_required" });
 }
 
-export async function sessionOrError(c: Context<{ Bindings: Env }>, options?: { allowBanned?: boolean }) {
-  const session = await requireSession(c);
+export async function sessionOrError(
+  c: Context<{ Bindings: Env }>,
+  options?: { allowBanned?: boolean; allowSubmissionToken?: boolean },
+) {
+  const session = await requireSession(c, { allowSubmissionToken: options?.allowSubmissionToken === true });
   if (!session) return { response: jsonError(c, "unauthorized", "Login required") };
   if (session.banned) {
     if (!options?.allowBanned) {
@@ -91,7 +94,7 @@ function normalizeThreadUrl(
 }
 
 authoringRoutes.post("/", async (c) => {
-  const auth = await sessionOrError(c);
+  const auth = await sessionOrError(c, { allowSubmissionToken: true });
   if (!auth.session) return auth.response;
   const key = c.req.header("Idempotency-Key")?.toLowerCase();
   if (key !== undefined && !z.uuidv4().safeParse(key).success)
@@ -131,7 +134,7 @@ authoringRoutes.post("/", async (c) => {
 });
 
 authoringRoutes.get("/:id/draft", async (c) => {
-  const auth = await sessionOrError(c);
+  const auth = await sessionOrError(c, { allowSubmissionToken: true });
   if (!auth.session) return auth.response;
   const result = await dataClient(c.executionCtx).authorAdminGetDraft(c.req.header("authorization"), c.req.param("id"));
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
@@ -164,7 +167,7 @@ authoringRoutes.put("/:id/collections", async (c) => {
 });
 
 authoringRoutes.patch("/:id", async (c) => {
-  const auth = await sessionOrError(c);
+  const auth = await sessionOrError(c, { allowSubmissionToken: true });
   if (!auth.session) return auth.response;
   const expectedVersion = ifMatchVersion(c.req.header("if-match"));
   const parsed = patchProjectSchema.safeParse(await bodyJson(c));
@@ -198,7 +201,7 @@ authoringRoutes.patch("/:id", async (c) => {
   return c.json(result.data);
 });
 authoringRoutes.get("/:id/gallery", async (c) => {
-  const auth = await sessionOrError(c);
+  const auth = await sessionOrError(c, { allowSubmissionToken: true });
   if (!auth.session) return auth.response;
   const response = await dataClient(c.executionCtx).authorAdminGetGallery(
     c.req.header("authorization"),
@@ -215,7 +218,7 @@ authoringRoutes.get("/:id/gallery", async (c) => {
 authoringRoutes.put("/:id/gallery/:slot", (c) => dataClient(c.executionCtx).fetch(c.req.raw));
 
 authoringRoutes.delete("/:id/gallery/:slot", async (c) => {
-  const auth = await sessionOrError(c);
+  const auth = await sessionOrError(c, { allowSubmissionToken: true });
   if (!auth.session) return auth.response;
   const expectedVersion = ifMatchVersion(c.req.header("if-match"));
   const response = await dataClient(c.executionCtx).authorAdminDeleteGallery(
@@ -238,7 +241,7 @@ authoringRoutes.delete("/:id/gallery/:slot", async (c) => {
 });
 
 authoringRoutes.delete("/:id/versions/:versionId/entries/:kind/:entryKey", async (c) => {
-  const auth = await sessionOrError(c);
+  const auth = await sessionOrError(c, { allowSubmissionToken: true });
   if (!auth.session) return auth.response;
   const kind = c.req.param("kind");
   if (kind !== "worldbook" && kind !== "regex" && kind !== "start")
@@ -353,7 +356,7 @@ authoringRoutes.patch("/:id/archive", async (c) => {
 });
 
 authoringRoutes.post("/:id/versions", async (c) => {
-  const auth = await sessionOrError(c);
+  const auth = await sessionOrError(c, { allowSubmissionToken: true });
   if (!auth.session) return auth.response;
   const expectedVersion = ifMatchVersion(c.req.header("if-match"));
   const parsed = patchProjectSchema.safeParse(await bodyJson(c));
@@ -392,7 +395,7 @@ authoringRoutes.get("/:id/versions/:versionId/files/:kind", (c) => dataClient(c.
 authoringRoutes.put("/:id/versions/:versionId/files/:kind", (c) => dataClient(c.executionCtx).fetch(c.req.raw));
 
 authoringRoutes.post("/:id/versions/:versionId/submit", async (c) => {
-  const auth = await sessionOrError(c);
+  const auth = await sessionOrError(c, { allowSubmissionToken: true });
   if (!auth.session) return auth.response;
   const expectedVersion = ifMatchVersion(c.req.header("if-match"));
   if (expectedVersion === null) return jsonError(c, "precondition_failed", "If-Match is required");
@@ -462,7 +465,7 @@ authoringRoutes.post("/:id/versions/:versionId/submit", async (c) => {
 });
 
 authoringRoutes.post("/:id/submissions/:submissionId/withdraw", async (c) => {
-  const auth = await sessionOrError(c);
+  const auth = await sessionOrError(c, { allowSubmissionToken: true });
   if (!auth.session) return auth.response;
   const expectedVersion = ifMatchVersion(c.req.header("if-match"));
   if (expectedVersion === null) return jsonError(c, "precondition_failed", "If-Match is required");

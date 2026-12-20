@@ -656,6 +656,7 @@ async function checkAccountMenu({ browser, base, observePage, check }) {
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
     const trigger = page.getByRole("button", { name: /^账号菜单/ });
     const inbox = page.getByRole("button", { name: /^收件箱/ });
+    const submissionToken = page.getByRole("button", { name: "投稿令牌" });
     const logout = page.getByRole("button", { name: "退出登录" });
     await trigger.waitFor();
     assert(
@@ -674,8 +675,14 @@ async function checkAccountMenu({ browser, base, observePage, check }) {
     await inbox.waitFor();
     assert(await inbox.evaluate((el) => el === document.activeElement), "first Tab reaches inbox");
     await page.keyboard.press("Tab");
+    await submissionToken.waitFor();
+    assert(
+      await submissionToken.evaluate((el) => el === document.activeElement),
+      "second Tab reaches submission token",
+    );
+    await page.keyboard.press("Tab");
     await logout.waitFor();
-    assert(await logout.evaluate((el) => el === document.activeElement), "second Tab reaches logout");
+    assert(await logout.evaluate((el) => el === document.activeElement), "third Tab reaches logout");
     await page.keyboard.press("Escape");
     assert(await trigger.evaluate((el) => el === document.activeElement), "Escape restores avatar focus");
     await trigger.click();

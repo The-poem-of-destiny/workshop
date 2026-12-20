@@ -38,6 +38,7 @@ const expectedTables = [
   "automated_reviews",
   "project_change_signals",
   "user_notifications",
+  "author_submission_tokens",
 ];
 
 const tables = new Set(

@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Workshop Project Metadata Schema",
+  "description": "创意工坊 create-project（必填 title 与 projectType）与 patch-project（全部字段可选）的严格请求体定义。",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "summary": { "type": ["string", "null"], "maxLength": 50 },
+    "changelog": { "type": ["string", "null"], "maxLength": 50000 },
+    "description": { "type": ["string", "null"], "maxLength": 100000 },
+    "projectType": {
+      "type": "string",
+      "enum": ["系统核心", "角色", "世界与事件", "玩法机制", "美化与优化", "开局设定"]
+    },
+    "includedTypes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["角色", "世界与事件", "玩法机制", "美化与优化", "开局设定"]
+      },
+      "description": "不得包含主分类自身或「系统核心」。"
+    },
+    "schemaVersion": { "type": ["string", "null"], "maxLength": 32 },
+    "versionLabel": { "type": ["string", "null"], "maxLength": 80 },
+    "tags": {
+      "type": "array",
+      "maxItems": 20,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+    },
+    "discordThreadUrl": { "type": ["string", "null"], "maxLength": 500 },
+    "coverPositionX": { "type": "number", "minimum": 0, "maximum": 100 },
+    "coverPositionY": { "type": "number", "minimum": 0, "maximum": 100 },
+    "coverZoom": { "type": "number", "minimum": 1, "maximum": 3 },
+    "requirements": {
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/Requirements" }]
+    },
+    "variableUsage": {
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/VariableUsage" }]
+    },
+    "authorTokenEstimate": {
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/AuthorTokenEstimate" }]
+    }
+  },
+  "$defs": {
+    "RequirementTarget": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "projectId"],
+          "properties": {
+            "kind": { "const": "project" },
+            "projectId": { "type": "string", "minLength": 1, "maxLength": 80 },
+            "versionConstraint": { "type": "string", "maxLength": 200 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "entryKind", "key"],
+          "properties": {
+            "kind": { "const": "original-entry" },
+            "entryKind": { "enum": ["worldbook", "regex"] },
+            "key": { "type": "string", "minLength": 1, "maxLength": 1000 },
+            "name": { "type": "string", "maxLength": 500 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "text"],
+          "properties": {
+            "kind": { "const": "external" },
+            "text": { "type": "string", "minLength": 1, "maxLength": 2000 }
+          }
+        }
+      ]
+    },
+    "Requirements": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "dependencies", "conflicts", "notes"],
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "dependencies": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "$ref": "#/$defs/RequirementTarget" }
+        },
+        "conflicts": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["target", "mode"],
+            "properties": {
+              "target": { "$ref": "#/$defs/RequirementTarget" },
+              "mode": { "enum": ["conflict", "override"] }
+            }
+          }
+        },
+        "recommended": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["target"],
+            "properties": {
+              "target": { "$ref": "#/$defs/RequirementTarget" },
+              "note": { "type": "string", "maxLength": 300 }
+            }
+          }
+        },
+        "notes": { "type": "string", "maxLength": 2000 }
+      }
+    },
+    "VariableUsageEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "access"],
+      "properties": {
+        "scope": { "enum": ["stat_data", "chat", "global", "message"], "default": "stat_data" },
+        "path": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "access": { "enum": ["read", "write"] },
+        "source": { "enum": ["auto", "manual"], "default": "manual" },
+        "note": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "VariableUsage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "entries"],
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "entries": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/VariableUsageEntry" }
+        }
+      }
+    },
+    "TokenRange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min", "max"],
+      "properties": {
+        "min": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+        "max": { "type": "integer", "minimum": 0, "maximum": 1000000 }
+      },
+      "description": "min 不得大于 max；同层级同时提供 constant 与 peak 时，peak.max 不得小于 constant.max。"
+    },
+    "EntryAuthorTokenEstimate": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "constant": { "$ref": "#/$defs/TokenRange" },
+        "peak": { "$ref": "#/$defs/TokenRange" }
+      }
+    },
+    "AuthorTokenEstimate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion"],
+      "anyOf": [
+        { "required": ["constant"] },
+        { "required": ["peak"] },
+        { "required": ["entries"], "properties": { "entries": { "minProperties": 1 } } }
+      ],
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "constant": { "$ref": "#/$defs/TokenRange" },
+        "peak": { "$ref": "#/$defs/TokenRange" },
+        "entries": {
+          "type": "object",
+          "maxProperties": 2000,
+          "propertyNames": { "minLength": 1, "maxLength": 200 },
+          "additionalProperties": { "$ref": "#/$defs/EntryAuthorTokenEstimate" }
+        }
+      }
+    }
+  }
+}

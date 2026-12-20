@@ -1,0 +1,429 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Destiny Start Content Pack (v1)",
+  "description": "开局设定包（destiny-start-content v1）严格结构定义。严禁包含 EJS（<%）或可执行 HTML。",
+  "x-target-card-version": "命定之诗与黄昏之歌 v4.3.4",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "schemaVersion", "id", "name", "officialContentVersion", "contents", "openings"],
+  "properties": {
+    "format": { "const": "destiny-start-content" },
+    "schemaVersion": { "const": 1 },
+    "id": { "type": "string", "minLength": 1, "description": "工坊保存时自动规范化为 cw:<projectId>" },
+    "name": { "type": "string", "minLength": 1, "description": "工坊保存时自动规范化为 [工坊] <包名>" },
+    "officialContentVersion": { "type": "string", "minLength": 1 },
+    "contents": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/StartLibraryContent" }
+    },
+    "openings": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/StartOpening" }
+    }
+  },
+  "$defs": {
+    "StartRarity": {
+      "type": "string",
+      "enum": ["common", "uncommon", "rare", "epic", "legendary", "mythic", "only"]
+    },
+    "StartBindingMode": {
+      "type": "string",
+      "enum": ["required", "recommended"]
+    },
+    "StartItemKind": {
+      "type": "string",
+      "enum": ["equipment", "item", "asset", "skill", "partner"]
+    },
+    "StartEquipmentData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "rarity", "effect", "description"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "type": { "type": "string", "minLength": 1 },
+        "tag": { "type": "array", "items": { "type": "string" } },
+        "rarity": { "$ref": "#/$defs/StartRarity" },
+        "effect": { "type": "object", "minProperties": 1, "additionalProperties": { "type": "string" } },
+        "description": { "type": "string" },
+        "position": { "type": "string" }
+      }
+    },
+    "StartItemData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "rarity", "effect", "description"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "type": { "type": "string", "minLength": 1 },
+        "tag": { "type": "array", "items": { "type": "string" } },
+        "rarity": { "$ref": "#/$defs/StartRarity" },
+        "effect": { "type": "object", "minProperties": 1, "additionalProperties": { "type": "string" } },
+        "description": { "type": "string" },
+        "quantity": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "StartSkillData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "rarity", "effect", "description"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "type": { "type": "string", "minLength": 1 },
+        "tag": { "type": "array", "items": { "type": "string" } },
+        "rarity": { "$ref": "#/$defs/StartRarity" },
+        "effect": { "type": "object", "minProperties": 1, "additionalProperties": { "type": "string" } },
+        "description": { "type": "string" },
+        "consume": { "type": "string" }
+      }
+    },
+    "StartPartnerEquipmentData": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "type": { "type": "string" },
+        "tag": { "type": "array", "items": { "type": "string" } },
+        "rarity": { "$ref": "#/$defs/StartRarity" },
+        "effect": { "type": "object", "additionalProperties": { "type": "string" } },
+        "description": { "type": "string" },
+        "position": { "type": "string" }
+      }
+    },
+    "StartPartnerSkillData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "rarity", "effect", "description"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "type": { "type": "string", "minLength": 1 },
+        "tag": { "type": "array", "items": { "type": "string" } },
+        "rarity": { "$ref": "#/$defs/StartRarity" },
+        "effect": { "type": "object", "additionalProperties": { "type": "string" } },
+        "description": { "type": "string" },
+        "consume": { "type": "string" }
+      }
+    },
+    "StartInternalAssetData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["品质", "标签", "数量", "效果", "描述", "总占用空间"],
+      "properties": {
+        "品质": { "type": "string", "minLength": 1 },
+        "标签": { "type": "array", "items": { "type": "string" } },
+        "数量": { "type": "integer", "minimum": 1 },
+        "效果": { "type": "object", "additionalProperties": { "type": "string" } },
+        "描述": { "type": "string" },
+        "总占用空间": { "type": "string" }
+      }
+    },
+    "StartAssetData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "rarity", "类型", "标签", "总空间", "结算", "描述", "位置", "内部资产", "_隐藏"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "rarity": { "$ref": "#/$defs/StartRarity" },
+        "类型": { "type": "string", "minLength": 1 },
+        "标签": { "type": "array", "items": { "type": "string" } },
+        "总空间": { "type": "string" },
+        "结算": { "type": "string" },
+        "描述": { "type": "string" },
+        "位置": { "type": "string" },
+        "内部资产": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/StartInternalAssetData" }
+        },
+        "_隐藏": { "type": "boolean" }
+      }
+    },
+    "StartPartnerData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "lifeLevel",
+        "level",
+        "race",
+        "identity",
+        "career",
+        "personality",
+        "like",
+        "app",
+        "cloth",
+        "equip",
+        "attributes",
+        "stairway",
+        "isContract",
+        "affinity",
+        "comment",
+        "backgroundInfo",
+        "skills"
+      ],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "lifeLevel": { "type": "string" },
+        "level": { "type": "integer", "minimum": 1, "maximum": 25 },
+        "race": { "type": "string", "minLength": 1 },
+        "identity": { "type": "array", "items": { "type": "string" } },
+        "career": { "type": "array", "items": { "type": "string" } },
+        "personality": { "type": "string" },
+        "like": { "type": "string" },
+        "app": { "type": "string" },
+        "cloth": { "type": "string" },
+        "equip": { "type": "array", "items": { "$ref": "#/$defs/StartPartnerEquipmentData" } },
+        "attributes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["strength", "dexterity", "constitution", "intelligence", "mind"],
+          "properties": {
+            "strength": { "type": "integer", "minimum": 0 },
+            "dexterity": { "type": "integer", "minimum": 0 },
+            "constitution": { "type": "integer", "minimum": 0 },
+            "intelligence": { "type": "integer", "minimum": 0 },
+            "mind": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "stairway": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["isOpen", "elements", "powers", "laws", "godlyRank", "godKingdom"],
+          "properties": {
+            "isOpen": { "type": "boolean" },
+            "elements": {
+              "type": "object",
+              "additionalProperties": { "type": "object", "additionalProperties": { "type": "string" } }
+            },
+            "powers": {
+              "type": "object",
+              "additionalProperties": { "type": "object", "additionalProperties": { "type": "string" } }
+            },
+            "laws": {
+              "type": "object",
+              "additionalProperties": { "type": "object", "additionalProperties": { "type": "string" } }
+            },
+            "godlyRank": { "type": "string" },
+            "godKingdom": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "description"],
+              "properties": {
+                "name": { "type": "string" },
+                "description": { "type": "string" }
+              }
+            }
+          }
+        },
+        "isContract": { "type": "boolean" },
+        "affinity": { "type": "number", "minimum": -100, "maximum": 100 },
+        "comment": { "type": "string" },
+        "backgroundInfo": { "type": "string" },
+        "skills": { "type": "array", "items": { "$ref": "#/$defs/StartPartnerSkillData" } }
+      }
+    },
+    "StartInlineContent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source", "kind", "data"],
+          "properties": {
+            "source": { "const": "inline" },
+            "kind": { "const": "equipment" },
+            "data": { "$ref": "#/$defs/StartEquipmentData" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source", "kind", "data"],
+          "properties": {
+            "source": { "const": "inline" },
+            "kind": { "const": "item" },
+            "data": { "$ref": "#/$defs/StartItemData" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source", "kind", "data"],
+          "properties": {
+            "source": { "const": "inline" },
+            "kind": { "const": "skill" },
+            "data": { "$ref": "#/$defs/StartSkillData" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source", "kind", "data"],
+          "properties": {
+            "source": { "const": "inline" },
+            "kind": { "const": "asset" },
+            "data": { "$ref": "#/$defs/StartAssetData" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source", "kind", "data"],
+          "properties": {
+            "source": { "const": "inline" },
+            "kind": { "const": "partner" },
+            "data": { "$ref": "#/$defs/StartPartnerData" }
+          }
+        }
+      ]
+    },
+    "StartContentChoice": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source", "kind", "name"],
+          "properties": {
+            "source": { "const": "official" },
+            "kind": { "$ref": "#/$defs/StartItemKind" },
+            "name": { "type": "string", "minLength": 1 }
+          }
+        },
+        { "$ref": "#/$defs/StartInlineContent" }
+      ]
+    },
+    "StartLibraryContent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "category", "content"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "category": { "type": "string", "minLength": 1 },
+        "content": { "$ref": "#/$defs/StartInlineContent" }
+      }
+    },
+    "StartNonEmptyStringBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "mode"],
+      "properties": {
+        "value": { "type": "string", "minLength": 1 },
+        "mode": { "$ref": "#/$defs/StartBindingMode" }
+      }
+    },
+    "StartLocationBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "mode", "match"],
+      "properties": {
+        "value": { "type": "string", "minLength": 1 },
+        "mode": { "$ref": "#/$defs/StartBindingMode" },
+        "match": { "enum": ["exact", "subtree"] }
+      }
+    },
+    "StartNonNegativeIntBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "mode"],
+      "properties": {
+        "value": { "type": "integer", "minimum": 0 },
+        "mode": { "$ref": "#/$defs/StartBindingMode" }
+      }
+    },
+    "StartLevelBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "mode"],
+      "properties": {
+        "value": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "mode": { "$ref": "#/$defs/StartBindingMode" }
+      }
+    },
+    "StartBasePointBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "mode"],
+      "properties": {
+        "value": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "mode": { "$ref": "#/$defs/StartBindingMode" }
+      }
+    },
+    "StartSelectionBinding": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["content", "mode"],
+          "properties": {
+            "content": {
+              "allOf": [
+                { "$ref": "#/$defs/StartContentChoice" },
+                { "properties": { "kind": { "const": "equipment" } } }
+              ]
+            },
+            "placement": { "enum": ["equipped", "inventory"] },
+            "mode": { "$ref": "#/$defs/StartBindingMode" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["content", "mode"],
+          "properties": {
+            "content": {
+              "allOf": [
+                { "$ref": "#/$defs/StartContentChoice" },
+                { "properties": { "kind": { "enum": ["item", "asset", "skill", "partner"] } } }
+              ]
+            },
+            "mode": { "$ref": "#/$defs/StartBindingMode" }
+          }
+        }
+      ]
+    },
+    "StartOpening": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "text", "character", "selections"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "text": { "$ref": "#/$defs/StartNonEmptyStringBinding" },
+        "character": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "gender": { "$ref": "#/$defs/StartNonEmptyStringBinding" },
+            "race": { "$ref": "#/$defs/StartNonEmptyStringBinding" },
+            "identity": { "$ref": "#/$defs/StartNonEmptyStringBinding" },
+            "startLocation": { "$ref": "#/$defs/StartLocationBinding" },
+            "talentLevel": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["value", "mode"],
+              "properties": {
+                "value": { "enum": ["平庸", "普通", "出众", "卓越", "天纵奇才"] },
+                "mode": { "$ref": "#/$defs/StartBindingMode" }
+              }
+            },
+            "age": { "$ref": "#/$defs/StartNonNegativeIntBinding" },
+            "level": { "$ref": "#/$defs/StartLevelBinding" },
+            "money": { "$ref": "#/$defs/StartNonNegativeIntBinding" },
+            "destinyPoints": { "$ref": "#/$defs/StartNonNegativeIntBinding" },
+            "basePoints.力量": { "$ref": "#/$defs/StartBasePointBinding" },
+            "basePoints.敏捷": { "$ref": "#/$defs/StartBasePointBinding" },
+            "basePoints.体质": { "$ref": "#/$defs/StartBasePointBinding" },
+            "basePoints.智力": { "$ref": "#/$defs/StartBasePointBinding" },
+            "basePoints.精神": { "$ref": "#/$defs/StartBasePointBinding" },
+            "attributePoints.力量": { "$ref": "#/$defs/StartNonNegativeIntBinding" },
+            "attributePoints.敏捷": { "$ref": "#/$defs/StartNonNegativeIntBinding" },
+            "attributePoints.体质": { "$ref": "#/$defs/StartNonNegativeIntBinding" },
+            "attributePoints.智力": { "$ref": "#/$defs/StartNonNegativeIntBinding" },
+            "attributePoints.精神": { "$ref": "#/$defs/StartNonNegativeIntBinding" }
+          }
+        },
+        "selections": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/StartSelectionBinding" }
+        }
+      }
+    }
+  }
+}
