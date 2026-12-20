@@ -12,6 +12,11 @@ export const WORKSHOP_LIMITS = {
   projectBatchMaxIdLength: 80,
 } as const;
 
+export const SUBMISSION_TOKEN_PREFIX = "cw_sub_";
+export const SUBMISSION_TOKEN_DEFAULT_DAYS = 30;
+export const SUBMISSION_TOKEN_MIN_DAYS = 1;
+export const SUBMISSION_TOKEN_MAX_DAYS = 90;
+
 export function normalizeProjectBatchIds(ids: readonly string[]): string[] {
   if (ids.length === 0) return [];
   if (ids.length > WORKSHOP_LIMITS.projectBatchMaxIds || ids.some((id) => id.includes(","))) {

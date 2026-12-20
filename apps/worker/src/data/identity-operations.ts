@@ -12,7 +12,14 @@ import * as interactions from "../storage/interactions.js";
 import * as notifications from "../storage/notifications.js";
 import type { NewOAuthFlow } from "../storage/oauth.js";
 import * as oauth from "../storage/oauth.js";
-import { consumeTurnstilePass, getSessionByToken, grantTurnstilePass } from "../storage/sessions.js";
+import {
+  consumeTurnstilePass,
+  getSessionByToken,
+  getSubmissionTokenStatus,
+  grantTurnstilePass,
+  revokeSubmissionToken,
+  rotateSubmissionToken,
+} from "../storage/sessions.js";
 import type { DataEnv } from "./storage-guard";
 
 export async function identityCreateFlow(env: DataEnv, flow: NewOAuthFlow) {
@@ -173,6 +180,41 @@ export async function identityConsumeTurnstilePass(env: DataEnv, token: string):
 
 export async function identityGrantTurnstilePass(env: DataEnv, token: string): Promise<void> {
   await grantTurnstilePass(env.DB, token, env.SESSION_HASH_SECRET);
+}
+
+export async function identitySubmissionTokenGet(env: DataEnv, token: string) {
+  if (!token) return { ok: false as const, error: "unauthorized" as const };
+  const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET, { allowRenew: false });
+  if (!session) return { ok: false as const, error: "unauthorized" as const };
+  if (session.authKind === "submission_token") return { ok: false as const, error: "submission_token_scope" as const };
+  if (session.banned) return { ok: false as const, error: "account_banned" as const };
+  if (!session.policyAccepted) return { ok: false as const, error: "policy_required" as const };
+  return { ok: true as const, data: { token: await getSubmissionTokenStatus(env.DB, session.userId) } };
+}
+
+export async function identitySubmissionTokenRotate(env: DataEnv, token: string, expiresInDays: number) {
+  if (!token) return { ok: false as const, error: "unauthorized" as const };
+  const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET, { allowRenew: false });
+  if (!session) return { ok: false as const, error: "unauthorized" as const };
+  if (session.authKind === "submission_token") return { ok: false as const, error: "submission_token_scope" as const };
+  if (session.banned) return { ok: false as const, error: "account_banned" as const };
+  if (!session.policyAccepted) return { ok: false as const, error: "policy_required" as const };
+  const authorGuildId = (env.DISCORD_AUTHOR_GUILD_ID ?? "").trim();
+  if (authorGuildId && session.role === "member" && !session.inHomeGuild) {
+    return { ok: false as const, error: "author_guild_required" as const };
+  }
+  const rotated = await rotateSubmissionToken(env.DB, session.userId, expiresInDays, env.SESSION_HASH_SECRET);
+  return { ok: true as const, data: rotated };
+}
+
+export async function identitySubmissionTokenRevoke(env: DataEnv, token: string) {
+  if (!token) return { ok: false as const, error: "unauthorized" as const };
+  const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET, { allowRenew: false });
+  if (!session) return { ok: false as const, error: "unauthorized" as const };
+  if (session.authKind === "submission_token") return { ok: false as const, error: "submission_token_scope" as const };
+  if (session.banned) return { ok: false as const, error: "account_banned" as const };
+  await revokeSubmissionToken(env.DB, session.userId);
+  return { ok: true as const };
 }
 
 export async function identityRevoke(env: DataEnv, token: string) {

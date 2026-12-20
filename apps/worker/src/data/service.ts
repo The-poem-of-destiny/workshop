@@ -134,6 +134,18 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
     return identity.identitySession(this.guardedEnv, ...args);
   }
 
+  identitySubmissionTokenGet(...args: OperationArgs<Parameters<typeof identity.identitySubmissionTokenGet>>) {
+    return identity.identitySubmissionTokenGet(this.guardedEnv, ...args);
+  }
+
+  identitySubmissionTokenRotate(...args: OperationArgs<Parameters<typeof identity.identitySubmissionTokenRotate>>) {
+    return identity.identitySubmissionTokenRotate(this.guardedEnv, ...args);
+  }
+
+  identitySubmissionTokenRevoke(...args: OperationArgs<Parameters<typeof identity.identitySubmissionTokenRevoke>>) {
+    return identity.identitySubmissionTokenRevoke(this.guardedEnv, ...args);
+  }
+
   identityRevoke(...args: OperationArgs<Parameters<typeof identity.identityRevoke>>) {
     return identity.identityRevoke(this.guardedEnv, ...args);
   }

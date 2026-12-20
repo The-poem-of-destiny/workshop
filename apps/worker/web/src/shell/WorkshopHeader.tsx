@@ -5,6 +5,7 @@ import {
   ChevronDown,
   CircleHelp,
   Inbox,
+  KeyRound,
   Link2,
   Link2Off,
   LogOut,
@@ -21,6 +22,7 @@ import { Input } from "../components/ui/input";
 import type { useCatalogue } from "../features/catalogue/useCatalogue";
 import type { useHostConnection } from "../features/installed/useHostConnection";
 import { formatUnreadBadge } from "../features/notifications/notificationModel";
+import { SubmissionTokenDialog } from "../features/projects/authoring/SubmissionTokenDialog";
 import type { useWorkshopNavigation, WorkshopView } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
 
@@ -142,6 +144,7 @@ function HeaderAccountControls({
   logout: () => void;
   login: () => void;
 }) {
+  const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
   if (me) {
     const displayName = me.globalName || me.username;
     const unreadBadge = formatUnreadBadge(unreadNotificationsCount);
@@ -223,12 +226,24 @@ function HeaderAccountControls({
             className="min-h-11 w-full justify-start"
             popoverTarget={accountId}
             popoverTargetAction="hide"
+            onClick={() => setTokenDialogOpen(true)}
+          >
+            <KeyRound aria-hidden="true" />
+            <span>投稿令牌</span>
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-11 w-full justify-start"
+            popoverTarget={accountId}
+            popoverTargetAction="hide"
             onClick={logout}
           >
             <LogOut aria-hidden="true" />
             退出登录
           </Button>
         </div>
+        <SubmissionTokenDialog open={tokenDialogOpen} onOpenChange={setTokenDialogOpen} />
       </fieldset>
     );
   }

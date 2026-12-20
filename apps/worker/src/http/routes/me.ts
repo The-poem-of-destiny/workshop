@@ -14,11 +14,15 @@ import {
   notificationsUnreadResponseSchema,
   policyAcceptanceInputSchema,
   policyAcceptanceResponseSchema,
+  rotateSubmissionTokenInputSchema,
+  rotateSubmissionTokenResponseSchema,
+  submissionTokenStatusResponseSchema,
 } from "@workshop/contracts";
 import { Hono } from "hono";
 import { dataClient } from "../../data-client.js";
 import type { Env } from "../../env";
 import { ACCOUNT_BANNED_MESSAGE, jsonError, sessionToken } from "../helpers.js";
+import { SUBMISSION_TOKEN_SCOPE_MESSAGE } from "../submission-token.js";
 
 const POLICY_REQUIRED_MESSAGE = "请先阅读并同意工坊使用政策并完成准入问答";
 
@@ -64,6 +68,65 @@ meRoutes.get("/collections", async (c) => {
   if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   return c.json(authorCollectionListResponseSchema.parse(result.data));
+});
+
+meRoutes.get("/submission-token", async (c) => {
+  const result = await dataClient(c.executionCtx).identitySubmissionTokenGet(sessionToken(c));
+  if (!result.ok) {
+    if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+    if (result.error === "submission_token_scope") {
+      return jsonError(c, "forbidden", SUBMISSION_TOKEN_SCOPE_MESSAGE, { reason: "submission_token_scope" });
+    }
+    if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
+    return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
+  }
+  return c.json(submissionTokenStatusResponseSchema.parse(result.data));
+});
+
+meRoutes.put("/submission-token", async (c) => {
+  let body: unknown = {};
+  const rawText = await c.req.text();
+  if (rawText.trim()) {
+    try {
+      body = JSON.parse(rawText);
+    } catch {
+      return jsonError(c, "bad_request", "请求内容不是有效的 JSON");
+    }
+  }
+  const parsed = rotateSubmissionTokenInputSchema.safeParse(body);
+  if (!parsed.success) {
+    return jsonError(c, "bad_request", "有效期须为 1 至 90 天的整数", parsed.error.flatten());
+  }
+  const result = await dataClient(c.executionCtx).identitySubmissionTokenRotate(
+    sessionToken(c),
+    parsed.data.expiresInDays,
+  );
+  if (!result.ok) {
+    if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+    if (result.error === "submission_token_scope") {
+      return jsonError(c, "forbidden", SUBMISSION_TOKEN_SCOPE_MESSAGE, { reason: "submission_token_scope" });
+    }
+    if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
+    if (result.error === "author_guild_required") {
+      return jsonError(c, "forbidden", "需要加入自有 Discord 社区服务器后才能生成投稿令牌。", {
+        reason: "author_guild_required",
+      });
+    }
+    return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
+  }
+  return c.json(rotateSubmissionTokenResponseSchema.parse(result.data));
+});
+
+meRoutes.delete("/submission-token", async (c) => {
+  const result = await dataClient(c.executionCtx).identitySubmissionTokenRevoke(sessionToken(c));
+  if (!result.ok) {
+    if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+    if (result.error === "submission_token_scope") {
+      return jsonError(c, "forbidden", SUBMISSION_TOKEN_SCOPE_MESSAGE, { reason: "submission_token_scope" });
+    }
+    if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
+  }
+  return c.body(null, 204);
 });
 
 meRoutes.get("/projects", async (c) => {

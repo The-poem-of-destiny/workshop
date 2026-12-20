@@ -46,8 +46,11 @@ import type {
   ProjectPreviewKind,
   ProjectSummary,
   Recommendation,
+  RotateSubmissionTokenResponse,
   SiteSettings,
   SubmissionDiff,
+  SubmissionTokenMetadata,
+  SubmissionTokenStatusResponse,
   SubmitResponse,
   UploadResponse,
   UserPolicyState,
@@ -106,8 +109,10 @@ export type {
   ProjectPreviewKind,
   ProjectSummary,
   Recommendation,
+  RotateSubmissionTokenResponse,
   SiteSettings,
   SubmissionDiff,
+  SubmissionTokenMetadata,
   UserPolicyState,
   Visibility,
 };
@@ -553,6 +558,10 @@ export const api = {
     requestJson<void>(`/api/v1/admin/recommendations/${encode(projectId)}${id ? `?id=${encode(id)}` : ""}`, {
       method: "DELETE",
     }),
+  submissionToken: () => requestJson<SubmissionTokenStatusResponse>("/api/v1/me/submission-token"),
+  rotateSubmissionToken: (expiresInDays: number) =>
+    jsonRequest<RotateSubmissionTokenResponse>("/api/v1/me/submission-token", "PUT", { expiresInDays }),
+  revokeSubmissionToken: () => requestJson<void>("/api/v1/me/submission-token", { method: "DELETE" }),
   logout: async () => {
     const generation = getSessionGeneration();
     await requestJson<void>("/api/v1/sessions/current", { method: "DELETE" });

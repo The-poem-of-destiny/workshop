@@ -63,6 +63,11 @@ export function isReadOnlyRequest(method: string, pathname: string): boolean {
     case "/api/v1/me/recommendations":
     case "/api/v1/me/notifications":
     case "/api/v1/me/notifications/unread":
+    case "/api/v1/me/submission-token":
+    case "/api/v1/agent/submission/manifest":
+    case "/api/v1/agent/submission/skill.md":
+    case "/api/v1/agent/submission/submit.mjs":
+    case "/api/v1/agent/submission/meta.json":
     case "/client/stable/index.js":
     case "/client/staging/index.js":
     case "/client/compatibility/index.js":
