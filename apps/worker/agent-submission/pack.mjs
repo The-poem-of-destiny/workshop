@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 aoo
+// Source: https://github.com/The-poem-of-destiny/workshop
 /**
  * 命定之诗创意工坊 · 零依赖世界书与正则打包 / 解包脚本
  *
