@@ -1,16 +1,44 @@
 import { ArrowLeft, Wrench } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "../../components/ui/button";
+import { AgentSkillToolPanel } from "./AgentSkillToolPanel";
 import { FormatMigratorPanel } from "./FormatMigratorPanel";
 import { OFFICIAL_TOOLS, type OfficialToolDefinition } from "./registry";
 
-function renderToolPanel(toolId: string) {
+function renderToolPanel(toolId: string, options: { canManageToken: boolean; onOpenSubmissionToken?: () => void }) {
+  if (toolId === "agent-skill") {
+    return (
+      <AgentSkillToolPanel
+        canManageToken={options.canManageToken}
+        onOpenSubmissionToken={options.onOpenSubmissionToken}
+      />
+    );
+  }
   if (toolId === "format-migrator") return <FormatMigratorPanel />;
   return null;
 }
 
-export function OfficialToolbox() {
-  const [activeToolId, setActiveToolId] = useState<string | null>(null);
+export function OfficialToolbox({
+  initialToolId = null,
+  initialToolNonce = 0,
+  onInitialToolConsumed,
+  canManageToken = false,
+  onOpenSubmissionToken,
+}: {
+  initialToolId?: string | null;
+  initialToolNonce?: number;
+  onInitialToolConsumed?: () => void;
+  canManageToken?: boolean;
+  onOpenSubmissionToken?: () => void;
+}) {
+  const [activeToolId, setActiveToolId] = useState<string | null>(initialToolId);
+
+  useEffect(() => {
+    if (!initialToolId || !initialToolNonce) return;
+    setActiveToolId(initialToolId);
+    onInitialToolConsumed?.();
+  }, [initialToolId, initialToolNonce, onInitialToolConsumed]);
+
   const activeTool: OfficialToolDefinition | null = OFFICIAL_TOOLS.find((tool) => tool.id === activeToolId) ?? null;
 
   if (activeTool) {
@@ -30,7 +58,7 @@ export function OfficialToolbox() {
           </h1>
           <p className="text-sm text-muted-foreground">{activeTool.summary}</p>
         </header>
-        {renderToolPanel(activeTool.id)}
+        {renderToolPanel(activeTool.id, { canManageToken, onOpenSubmissionToken })}
       </section>
     );
   }
