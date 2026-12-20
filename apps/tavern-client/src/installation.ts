@@ -21,6 +21,7 @@ import { hasLegacyRegexManifestCleanup, plannedBookRows, touchedBookNames } from
 import { InstallStorageError } from "./install-storage-error.js";
 import { writeExternalPackSlot } from "./pack-host.js";
 import { mergeRules, verifyRuleScope } from "./regex-identity.js";
+import { worldbookFilenameError } from "./worldbook-filename.js";
 
 interface RecordChange {
   id: string;
@@ -271,15 +272,11 @@ async function verifyBookMove(host: InstallHost, plan: Plan, fresh: Snapshot) {
   const target = plan.result.target.worldbook;
   if (!source || !target || source === target || !plan.book.length) return null;
   // The server sanitizes and truncates filenames. Do not write through an alias of the source.
-  const invalid = (name: string) =>
-    /[\\/?:<>*|"]/u.test(name) ||
-    /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(name) ||
-    Array.from(name).some((ch) => {
-      const code = ch.charCodeAt(0);
-      return code < 32 || (code >= 128 && code <= 159);
-    }) ||
-    new TextEncoder().encode(`${name}.json`).length > 255;
-  if (invalid(source) || invalid(target) || source.normalize().toLowerCase() === target.normalize().toLowerCase()) {
+  if (
+    worldbookFilenameError(source) ||
+    worldbookFilenameError(target) ||
+    source.normalize().toLowerCase() === target.normalize().toLowerCase()
+  ) {
     throw new Error("无法区分来源和目标世界书的文件名，请换一个名称");
   }
   if (!(await host.verifyBookSave?.(source)) || (fresh.books.has(target) && !(await host.verifyBookSave?.(target)))) {

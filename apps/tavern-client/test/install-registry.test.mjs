@@ -19,6 +19,7 @@ const { outputFiles } = await build({
 function loadRegistry(host) {
   return vm.runInNewContext(`${outputFiles[0].text}\nregistry`, {
     structuredClone,
+    TextEncoder,
     getScriptId: () => "workshop",
     ...host,
   });

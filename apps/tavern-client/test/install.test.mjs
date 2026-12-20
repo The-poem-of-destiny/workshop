@@ -305,6 +305,31 @@ test("switching cards during pending save never creates a book or writes records
   assert.equal(h.state.writes, 1);
   assert.deepEqual(h.state.bindings.additional, []);
 });
+test("new worldbook previews reject host filename changes and count the UTF-8 .json suffix", async () => {
+  const h = harness();
+  const preview = (targetWorldbook, createWorldbook = true) =>
+    h.manager.preview({
+      action: "install",
+      project: { id: "p", version: "1" },
+      files: { worldbook: files("story").worldbook },
+      targetWorldbook,
+      createWorldbook,
+    });
+  for (const ch of '/\\?:<>*|"\0\u001f\u0080\u009f') {
+    await assert.rejects(preview("a" + ch + "b"), /新建世界书名称/);
+  }
+  for (const name of ["con", "PrN.txt", "AuX", "nul", "COM0", "lpt9.old"]) {
+    await assert.rejects(preview(name), /保留/);
+  }
+  const limit = "书".repeat(82) + "📚";
+  await assert.rejects(preview(limit + "a"), /255/);
+  await preview(limit);
+  await preview("COM10：故事？");
+  h.state.books["旧:书"] = [];
+  await preview("旧:书", false);
+  assert.equal(h.state.writes, 0);
+});
+
 test("a declined creation cannot turn a new-book install into an edit of another empty book", async () => {
   const h = harness();
   const preview = await h.manager.preview({
@@ -3249,7 +3274,11 @@ test("migration refuses an unverifiable host or an alias of the original filenam
   const instanceId = await install(h, "A");
   const before = clone(h.state.books);
   const writes = h.state.writes;
-  for (const targetWorldbook of ["a", "A?", "B"]) {
+  await assert.rejects(
+    h.manager.preview({ action: "migrate", instanceId, targetWorldbook: "A?", createWorldbook: true }),
+    /新建世界书名称/,
+  );
+  for (const targetWorldbook of ["a", "B"]) {
     const move = await h.manager.preview({
       action: "migrate",
       instanceId,

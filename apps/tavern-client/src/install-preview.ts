@@ -43,6 +43,7 @@ import {
   worldbookUidAllocator,
   writeEntry,
 } from "./workshop-yaml.js";
+import { worldbookFilenameError } from "./worldbook-filename.js";
 
 const COMPAT_DLC_ENTRY = /^\[工坊\]\[DLC\]\[([^!><[\]]+)\]\[([^!><[\]][^\]]*)\](.*)$/;
 const RAW_EVENT_CATEGORY = /^(?:(?:\[工坊\]|\[WS\])\s*)*\[DLC\]\s*(?:(?:\[工坊\]|\[WS\])\s*)*\[事件\]/;
@@ -208,8 +209,13 @@ function validateIntent(intent: InstallIntent, snapshot: Snapshot, old: Group | 
     (intent.targetWorldbook || intent.createWorldbook || intent.bindWorldbook || intent.files || intent.project)
   )
     throw new Error("卸载不能变更目标或绑定");
-  if (intent.createWorldbook && intent.targetWorldbook && snapshot.names.includes(intent.targetWorldbook))
-    throw new Error("新建世界书名称已存在，请选择现有世界书");
+  if (intent.createWorldbook) {
+    const name = intent.targetWorldbook;
+    if (typeof name !== "string") throw new Error("请输入新建世界书名称");
+    const error = worldbookFilenameError(name);
+    if (error) throw new Error(error);
+    if (snapshot.names.includes(name)) throw new Error("新建世界书名称已存在，请选择现有世界书");
+  }
   return project;
 }
 
