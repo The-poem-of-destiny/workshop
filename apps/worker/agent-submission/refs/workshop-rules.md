@@ -8,8 +8,7 @@ updatedAt: "2026-12-20"
 
 # 工坊投稿与过检手册
 
-> 适用本体卡版本：**《命定之诗与黄昏之歌》v4.3.4**（宿主基线：SillyTavern 1.19.0 / 酒馆助手 4.11.3 / EJS 1.17.9）。
-> 元数据完整结构见 `node submit.mjs schema project-metadata`；世界书与正则打包/解包请直接使用 `pack.mjs`；固定格式校验已内建在 `submit.mjs` 与 `browser-checker.js` 中。
+> 元数据完整字段结构见 `node submit.mjs schema project-metadata`。
 
 ## 1. 六大主分类边界
 
@@ -43,3 +42,4 @@ updatedAt: "2026-12-20"
   - `https://files.catbox.moe/...`
   - `https://i.ibb.co/...`（必须是 `i.ibb.co` 直链，**不要**填 `ibb.co/...` 网页地址）
   - `https://wsrv.nl/...`（仅代理上述受信任直链时免告警）
+  - 如需将其他常用静态图床加入信任白名单，欢迎向开发组反馈。

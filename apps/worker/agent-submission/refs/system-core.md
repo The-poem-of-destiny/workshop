@@ -8,9 +8,6 @@ updatedAt: "2026-12-20"
 
 # 「系统核心」（`[命定系统]`）设计规范与模板
 
-> 适用本体卡版本：**《命定之诗与黄昏之歌》v4.3.4**（宿主基线：SillyTavern 1.19.0 / 酒馆助手 4.11.3 / EJS 1.17.9）。
-> 动手前请先向作者确认目标版本是否为 v4.3.4。
-
 ## 1. 定位与命名规则
 
 - **职责**：系统核心是主持整局游戏的主控伙伴/系统人格与专属玩法总纲（不是整张角色卡的替换）。
@@ -35,7 +32,7 @@ updatedAt: "2026-12-20"
   setLocalVar('系统核心', '示例核心');
   const fp = getMessageVar('stat_data.命运点数', { defaults: 0 });
   const level = getMessageVar('stat_data.主角.等级', { defaults: 1 });
-  const triggeredOrder = matchChatMessages(/【示例指令】/, { last: 1 });
+  const triggeredOrder = matchChatMessages(/【示例指令】/, { start: -1, role: 'user' });
 _%>
 <system_core name="示例核心">
 身份: 绑定于{{user}}的命定核心伙伴「示例核心」。
@@ -56,14 +53,20 @@ _%>
 <%_ } _%>
 ```
 
-> **配套元数据声明（避免触发 `VAR1` 阻断）**：上述模板调用了 `setLocalVar('系统核心', ...)`，提交项目元数据时需在 `variableUsage` 中如实声明：
-> ```json
-> {
->   "variableUsage": {
->     "schemaVersion": 1,
->     "entries": [
->       { "scope": "chat", "path": "系统核心", "access": "write", "purpose": "声明当前启用的命定系统核心名称" }
->     ]
->   }
-> }
-> ```
+**配套元数据声明（避免触发 `VAR1` 阻断）**：
+
+```json
+{
+  "variableUsage": {
+    "schemaVersion": 1,
+    "entries": [
+      {
+        "scope": "chat",
+        "path": "系统核心",
+        "access": "write",
+        "note": "声明当前启用的命定系统核心名称"
+      }
+    ]
+  }
+}
+```

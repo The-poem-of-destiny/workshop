@@ -8,8 +8,7 @@ updatedAt: "2026-12-20"
 
 # 变量树（`stat_data`）、MVU Patch 与本体公共函数
 
-> 适用本体卡版本：**《命定之诗与黄昏之歌》v4.3.4**（宿主基线：SillyTavern 1.19.0 / 酒馆助手 4.11.3 / EJS 1.17.9）。
-> 完整 `stat_data` 结构定义请直接拉取 JSON Schema：`node submit.mjs schema stat-data`（对应 `stat-data.schema.json`）。
+> 完整 `stat_data` 字段结构见 `node submit.mjs schema stat-data`。
 
 ## 1. MVU JSON Patch 避坑规则
 

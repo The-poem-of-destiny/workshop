@@ -28,8 +28,8 @@ import submitScriptSource from "../../../agent-submission/submit.mjs";
 import type { Env } from "../../env";
 import { jsonError } from "../helpers.js";
 
-export const AGENT_SUBMISSION_SKILL_VERSION = "2026-12-20.4";
-const AGENT_SUBMISSION_UPDATED_AT = "2026-12-20T13:50:00.000Z";
+export const AGENT_SUBMISSION_SKILL_VERSION = "2026-12-20.5";
+const AGENT_SUBMISSION_UPDATED_AT = "2026-12-20T14:30:00.000Z";
 
 const CARD_COMPATIBILITY = {
   cardName: "命定之诗与黄昏之歌",
@@ -190,24 +190,22 @@ export async function sha256Text(value: string): Promise<{ sha256: string; bytes
   return { sha256, bytes: encoded.byteLength };
 }
 
-let cachedReferenceDigests: Promise<Map<string, { sha256: string; bytes: number }>> | null = null;
-let cachedSchemaDigests: Promise<Map<string, { sha256: string; bytes: number }>> | null = null;
+let cachedReferenceDigests: Map<string, { sha256: string; bytes: number }> | null = null;
+let cachedSchemaDigests: Map<string, { sha256: string; bytes: number }> | null = null;
 
-function getReferenceDigests(): Promise<Map<string, { sha256: string; bytes: number }>> {
-  if (!cachedReferenceDigests) {
-    cachedReferenceDigests = Promise.all(
-      AGENT_REFERENCES.map(async (item) => [item.id, await sha256Text(item.content)] as const),
-    ).then((entries) => new Map(entries));
-  }
+async function getReferenceDigests(): Promise<Map<string, { sha256: string; bytes: number }>> {
+  if (cachedReferenceDigests) return cachedReferenceDigests;
+  const entries = await Promise.all(
+    AGENT_REFERENCES.map(async (item) => [item.id, await sha256Text(item.content)] as const),
+  );
+  cachedReferenceDigests = new Map(entries);
   return cachedReferenceDigests;
 }
 
-function getSchemaDigests(): Promise<Map<string, { sha256: string; bytes: number }>> {
-  if (!cachedSchemaDigests) {
-    cachedSchemaDigests = Promise.all(
-      AGENT_SCHEMAS.map(async (item) => [item.id, await sha256Text(item.text)] as const),
-    ).then((entries) => new Map(entries));
-  }
+async function getSchemaDigests(): Promise<Map<string, { sha256: string; bytes: number }>> {
+  if (cachedSchemaDigests) return cachedSchemaDigests;
+  const entries = await Promise.all(AGENT_SCHEMAS.map(async (item) => [item.id, await sha256Text(item.text)] as const));
+  cachedSchemaDigests = new Map(entries);
   return cachedSchemaDigests;
 }
 

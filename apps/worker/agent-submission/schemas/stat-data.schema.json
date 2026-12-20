@@ -14,7 +14,7 @@
         "信号": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "受命令保护，仅允许追加新信号或由脚本在完成后清理冗余信号。"
+          "description": "模型侧受命令保护仅允许追加；建议在事件完成后由 EJS 清理多余中间过程信号。"
         }
       },
       "additionalProperties": true
@@ -23,7 +23,10 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "时间": { "type": "string", "description": "30天历法格式：纪元名纪元Y年-M月-D日-星期X-HH:mm" },
+        "时间": {
+          "type": "string",
+          "description": "格式：纪元名纪元Y年-M月-D日-星期X-HH:mm（v4.3.4 为公历含闰年，v4.4+ 改为固定每月30天历法）"
+        },
         "地点": { "type": "string", "description": "4~8 层连字符路径：大陆+方位-势力/区域-子级势力-聚落-区位-详细位置" }
       }
     },
@@ -147,8 +150,21 @@
         "_隐藏": { "type": "boolean" }
       }
     },
+    "InternalAsset": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "品质": { "type": "string" },
+        "标签": { "type": "array", "items": { "type": "string" } },
+        "数量": { "type": "number" },
+        "效果": { "type": "object", "additionalProperties": { "type": "string" } },
+        "描述": { "type": "string" },
+        "总占用空间": { "type": "string" }
+      }
+    },
     "Asset": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "品质": { "type": "string" },
         "类型": { "type": "string" },
@@ -157,8 +173,36 @@
         "结算": { "type": "string" },
         "描述": { "type": "string" },
         "位置": { "type": "string" },
-        "内部资产": { "type": "object", "additionalProperties": { "type": "object" } },
+        "内部资产": { "type": "object", "additionalProperties": { "$ref": "#/$defs/InternalAsset" } },
         "_隐藏": { "type": "boolean" }
+      }
+    },
+    "Ascension": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "是否开启": { "type": "boolean" },
+        "要素": {
+          "type": "object",
+          "additionalProperties": { "type": "object", "additionalProperties": { "type": "string" } }
+        },
+        "权能": {
+          "type": "object",
+          "additionalProperties": { "type": "object", "additionalProperties": { "type": "string" } }
+        },
+        "法则": {
+          "type": "object",
+          "additionalProperties": { "type": "object", "additionalProperties": { "type": "string" } }
+        },
+        "神位": { "type": "string" },
+        "神国": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "名称": { "type": "string" },
+            "描述": { "type": "string" }
+          }
+        }
       }
     },
     "Attributes": {
@@ -192,7 +236,7 @@
         "资产": { "type": "object", "additionalProperties": { "$ref": "#/$defs/Asset" } },
         "装备": { "type": "object", "additionalProperties": { "$ref": "#/$defs/Equipment" } },
         "技能": { "type": "object", "additionalProperties": { "$ref": "#/$defs/Skill" } },
-        "登神长阶": { "type": "object" }
+        "登神长阶": { "$ref": "#/$defs/Ascension" }
       }
     },
     "Partner": {
@@ -219,7 +263,7 @@
         "资产": { "type": "object", "additionalProperties": { "$ref": "#/$defs/Asset" } },
         "装备": { "type": "object", "additionalProperties": { "$ref": "#/$defs/Equipment" } },
         "技能": { "type": "object", "additionalProperties": { "$ref": "#/$defs/Skill" } },
-        "登神长阶": { "type": "object" },
+        "登神长阶": { "$ref": "#/$defs/Ascension" },
         "命定契约": { "type": "boolean" },
         "好感度": { "type": "number", "minimum": -100, "maximum": 100 },
         "心里话": { "type": "string" },

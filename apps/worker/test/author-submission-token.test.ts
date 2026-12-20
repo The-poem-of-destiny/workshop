@@ -1,4 +1,6 @@
 import { env, SELF } from "cloudflare:test";
+import { analyzeProjectCodeV2, routeGate } from "@workshop/content";
+import { variableUsageSchema } from "@workshop/contracts";
 import { CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sha256Text } from "../src/http/routes/agent-submission.js";
@@ -660,5 +662,44 @@ describe("author submission token API and manifest", () => {
     expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/refs/nonexistent.md`)).status).toBe(404);
     expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/refs/..%2FSKILL.md`)).status).toBe(404);
     expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/schemas/nonexistent.schema.json`)).status).toBe(404);
+
+    // Reference doc EJS templates & variableUsage snippets stay aligned with official validators
+    const extractBlocks = (md: string, lang: string): string[] =>
+      [...md.matchAll(new RegExp(`\`\`\`${lang}\\r?\\n([\\s\\S]*?)\\r?\\n\`\`\``, "g"))]
+        .map((m) => m[1])
+        .filter((block): block is string => typeof block === "string");
+
+    const charMd = await (await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/refs/character-and-artwork.md`)).text();
+    for (const ejs of extractBlocks(charMd, "ejs")) {
+      const report = analyzeProjectCodeV2(
+        [{ fileName: "char.json", type: "worldbook", text: JSON.stringify({ entries: { "0": { content: ejs } } }) }],
+        { enforceVariableUsage: true, variableUsage: null },
+      );
+      expect(routeGate(report)).toBe("pass");
+      expect(report.findings).toEqual([]);
+    }
+
+    for (const refId of ["events", "system-core"]) {
+      const md = await (await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/refs/${refId}.md`)).text();
+      const ejsBlocks = extractBlocks(md, "ejs");
+      const jsonBlocks = extractBlocks(md, "json");
+      expect(ejsBlocks).toHaveLength(1);
+      expect(jsonBlocks).toHaveLength(1);
+      const parsedUsage = variableUsageSchema.parse(
+        (JSON.parse(jsonBlocks[0]!) as { variableUsage: unknown }).variableUsage,
+      );
+      const report = analyzeProjectCodeV2(
+        [
+          {
+            fileName: `${refId}.json`,
+            type: "worldbook",
+            text: JSON.stringify({ entries: { "0": { content: ejsBlocks[0]! } } }),
+          },
+        ],
+        { enforceVariableUsage: true, variableUsage: parsedUsage },
+      );
+      expect(routeGate(report)).toBe("pass");
+      expect(report.findings).toEqual([]);
+    }
   });
 });

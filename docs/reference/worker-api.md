@@ -215,7 +215,7 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "If-Match: $VERSION" -H '
 | --- | --- |
 | GET `/manifest` | 返回 `skillVersion`、`updatedAt`、`apiBaseUrl`（优先取 `PUBLIC_ORIGIN`）、`cardCompatibility`（明确标注适用本体卡版本与宿主基线）、令牌策略、`skill.md`/`submit.mjs`/`pack.mjs`/`meta.json`/版本化 `browser-checker.js` 以及 `references[]`、`schemas[]` 按需索引（含 URL 与 SHA-256）。 |
 | GET `/skill.md` | 作者投稿 Skill 文档（响应时自动注入当前环境 `PUBLIC_ORIGIN`，要求 AI 每次调用前先检查 `/manifest` 更新、创作前与作者确认目标本体卡版本、送审前确认已在酒馆实测）。 |
-| GET `/submit.mjs` | 零依赖 Node.js 18+ 投稿辅助脚本（内建元数据/JSON/图片魔数本地预检、`refs`/`ref`/`schemas`/`schema` 按需拉取、`check` 本地调用 `browser-checker.js` 生成送审体，以及完整草稿/上传/删条目/送审/撤回命令）。 |
+| GET `/submit.mjs` | 零依赖 Node.js 18+ 投稿辅助脚本（提供 JSON 语法/体积/图片魔数基础校验、`refs`/`ref`/`schemas`/`schema` 按需拉取、`check` 调用工坊官方 `browser-checker.js` 含变量声明检查并生成送审体，以及完整草稿/上传/删条目/送审/撤回命令）。 |
 | GET `/pack.mjs` | 零依赖 Node.js 18+ 世界书与正则打包/解包脚本（`unpack-worldbook`/`pack-worldbook`/`unpack-regex`/`pack-regex`，支持文件夹 + Markdown YAML frontmatter 双向无损转换）。 |
 | GET `/meta.json` | 由 `@workshop/domain` 实时导出的主分类、预设标签组、大小上限与检查器元数据。 |
 | GET `/refs/:id` | 按需读取指定创作者参考文档 Markdown（支持 `/:id` 或 `/:id.md`，严格白名单匹配 `manifest.references[]` 中的 `id`，未知返回 404）。 |

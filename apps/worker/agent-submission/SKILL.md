@@ -1,8 +1,8 @@
 ---
 name: workshop-author-submission
-version: "2026-12-20.4"
+version: "2026-12-20.5"
 targetCardVersion: "命定之诗与黄昏之歌 v4.3.4"
-description: 使用工坊「作者投稿专用令牌」查阅参考资料与 JSON Schema、打包/解包世界书与正则、执行本地预检、创建草稿、上传文件并送审。
+description: 使用工坊「作者投稿专用令牌」查阅参考资料与 JSON Schema、打包/解包世界书与正则、运行官方检查器、创建草稿、上传文件并送审。
 ---
 
 # 命定之诗创意工坊 · 作者投稿 Skill
@@ -14,9 +14,9 @@ description: 使用工坊「作者投稿专用令牌」查阅参考资料与 JSO
 `<API_BASE_URL>/api/v1/agent/submission/manifest`
 
 对比返回的清单：
-1. 若 `skillVersion` 与你当前使用的版本（`2026-12-20.4`）不同，或任一文件的 `sha256` 与本地缓存不一致：
+1. 若 `skillVersion` 与你当前使用的版本（`2026-12-20.5`）不同，或任一文件的 `sha256` 与本地缓存不一致：
    - 立即按清单中的 `files.skill.url`、`files.script.url`（`submit.mjs`）、`files.pack.url`（`pack.mjs`）、`files.meta.url` 下载最新文件（**禁止携带 Token**）。
-   - 执行本地内容预检时，`submit.mjs check` 会自动按 `files.checker.url` 下载并校验 `browser-checker.js`（**同样禁止携带 Token**，不要自行修改检查器代码）。
+   - 执行本地内容检查时，`submit.mjs check` 会自动按 `files.checker.url` 下载并校验工坊官方 `browser-checker.js`（**同样禁止携带 Token**，不要自行修改检查器代码）。
    - 每个下载的文件必须先计算 SHA-256 并与清单中的 `sha256` 比对，校验一致后再使用。
    - 改用最新版本的 Skill 说明继续本次任务。
 
@@ -38,9 +38,9 @@ description: 使用工坊「作者投稿专用令牌」查阅参考资料与 JSO
   - 禁止：访问或修改他人作品（即使账号是管理员）、删除项目、改公开/私有、下载他人作品、合集/互动/审核/管理接口、管理令牌自身。
 - 严禁把完整 Token 写入仓库文件、日志、聊天回复或提交记录；统一通过环境变量 `WORKSHOP_SUBMISSION_TOKEN` 传入。
 
-## 3. 配套零依赖脚本（`submit.mjs` 与 `pack.mjs`）
+## 3. 投稿脚本用法（`submit.mjs`）
 
-两份脚本均只需 Node.js 18+、零第三方依赖。固定的机械校验（元数据 `.strict()` 字段、分类互斥、字数/标签上限、图片魔数与体积、开局包结构与禁 EJS/HTML、官方代码/外链检查器）已内建在代码中。
+需 Node.js 18+、零第三方依赖。元数据与内容结构以服务端校验及工坊官方 `browser-checker.js` 为准，`submit.mjs` 仅在本地做基础格式预检（JSON 语法、体积上限、图片魔数）并调用官方检查器。
 
 ```bash
 export WORKSHOP_BASE_URL="<API_BASE_URL>"
@@ -51,46 +51,62 @@ node submit.mjs refs --type 角色
 node submit.mjs ref workshop-rules
 node submit.mjs ref character-and-artwork
 node submit.mjs schemas
+node submit.mjs schema project-metadata
 node submit.mjs schema start-pack
 node submit.mjs schema stat-data
-node submit.mjs schema project-metadata
 
-# 2) 用文件夹 + Markdown 维护世界书与正则（解包编辑 / 重新打包为标准 JSON）
-node pack.mjs unpack-worldbook ./worldbook.json ./wb-src
-node pack.mjs pack-worldbook   ./wb-src ./worldbook.json
-node pack.mjs unpack-regex     ./regex.json ./rx-src
-node pack.mjs pack-regex       ./rx-src ./regex.json
-
-# 3) 查看本人项目与草稿状态
+# 2) 查看本人项目与草稿状态
 node submit.mjs me
 node submit.mjs projects
 node submit.mjs draft <projectId>
 node submit.mjs status <projectId>
 
-# 4) 离线预检元数据与内容（check 自动拉取校验 browser-checker.js 并生成 submit-body.json）
-node submit.mjs validate-metadata --mode create --file payload.json
-node submit.mjs check --worldbook ./worldbook.json [--regex ./regex.json] [--start ./start.json] --out ./submit-body.json
+# 3) 运行工坊官方检查器（含变量声明检查；传入 --metadata 读取 variableUsage）并生成送审体
+node submit.mjs check --worldbook ./worldbook.json [--regex ./regex.json] [--start ./start.json] [--metadata ./payload.json] --out ./submit-body.json
 
-# 5) 创建/更新草稿、上传文件与画廊（自动执行本地预检并带 Idempotency-Key / If-Match）
+# 4) 创建/更新草稿、上传文件与画廊（自动带 Idempotency-Key / If-Match）
 node submit.mjs create-project --file payload.json
 node submit.mjs patch-project <projectId> --file patch.json
 node submit.mjs create-version <projectId> [--file patch.json]
-node submit.mjs upload <projectId> <versionId> <kind> <filePath>
+node submit.mjs upload <projectId> <versionId> <kind> <filePath>        # kind: worldbook|regex|start|cover
 node submit.mjs delete-entry <projectId> <versionId> <kind> <entryKey>
-node submit.mjs upload-gallery <projectId> <slot> <imagePath>
+node submit.mjs upload-gallery <projectId> <slot> <imagePath>          # slot: 0|1
 node submit.mjs delete-gallery <projectId> <slot>
 
-# 6) 确认已在酒馆实测后，直接提交送审或撤回
+# 5) 确认已在酒馆实测后，直接提交送审或撤回
 node submit.mjs submit <projectId> <versionId> --file ./submit-body.json
 node submit.mjs withdraw <projectId> <submissionId> [--row-version <rowVersion>]
 ```
 
-## 4. 送审门禁、警告提醒与错误处理
+## 4. 世界书与正则打包/解包（`pack.mjs`）
 
-1. **送审门禁与警告提醒**：送审前务必运行 `node submit.mjs check`：
+编写或修改世界书与正则时，推荐用 `pack.mjs`（同样只需 Node.js 18+、零依赖）将 JSON 与「文件夹 + Markdown（YAML frontmatter）」双向转换，避免手写长 JSON 转义出错：
+
+```bash
+# 世界书：解包为 <outDir>/entries/*.md，编辑后再打包回标准世界书 JSON
+node pack.mjs unpack-worldbook ./worldbook.json ./wb-src [--force]
+node pack.mjs pack-worldbook   ./wb-src ./worldbook.json
+
+# 正则：解包为 <outDir>/*.md（正文即 replaceString），编辑后再打包回标准正则数组 JSON
+node pack.mjs unpack-regex     ./regex.json ./rx-src [--force]
+node pack.mjs pack-regex       ./rx-src ./regex.json
+```
+
+**使用注意**：
+- 为防止旧文件残留混入下次打包，若目标解包目录已有 `.md` 文件，默认会拒绝覆盖；确认清空旧 `.md` 文件时传入 `--force`。
+- Frontmatter 支持标量、字符串列表（`key:` 下缩进 `- item`）与单行 JSON 对象（如 `extra: {"k": 1}`），不支持嵌套或多行 YAML 块标量；`pack-worldbook` 会检查重复 `uid`，`pack-regex` 会检查空或重复 `id`。
+- 打包完成后直接将生成的 JSON 交给 `submit.mjs check` 与 `submit.mjs upload`。
+
+## 5. 送审门禁、警告提醒与错误处理
+
+1. **送审门禁与警告提醒**：送审前务必运行 `node submit.mjs check`（涉及变量写入时同时传 `--metadata ./payload.json`，并核对返回的 `extractedVariables`）：
    - 若结果为 `gate: "block"`（阻断项），必须先修复并复检通过后再送审。
    - 若结果为 `gate: "warn"` 或检出警告/提示项（`warningCount > 0` / `findings` 非空），虽然不阻断送审，但**应在送审前或向作者汇报时简要列出主要警告项与对应条目**，提醒作者核对是否需要调整。
    - 未提供检查结果时服务端会记为 `gate: missing` 并转入人工队列。
 2. 若返回 `412 precondition_failed`，说明草稿已被其他操作修改，必须重新执行 `draft` 获取最新 `rowVersion`，不要盲目覆盖。
 3. 若返回 `403` 且 `details.reason === "author_guild_required"`，说明作者账号尚未加入工坊自有 Discord 社区服务器，请提示作者加入后再试。
 4. 若返回 `403` 且 `details.reason === "submission_token_scope"`，说明调用了超出投稿权限的接口；请改用支持的操作或提醒作者在网页端手动完成。
+
+## 6. 反馈与贡献
+
+如对本 Skill、配套脚本或参考文档有想法、改进建议或发现问题，欢迎向开发组反馈，或直接到 [workshop 仓库](https://github.com/The-poem-of-destiny/workshop) 提交 PR。

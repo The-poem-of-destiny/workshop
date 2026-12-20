@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Workshop Project Metadata Schema",
-  "description": "创意工坊 create-project（要求 title 与 projectType）与 patch-project（全部字段可选）的严格请求体定义。",
+  "description": "创意工坊 create-project（必填 title 与 projectType）与 patch-project（全部字段可选）的严格请求体定义。",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -35,44 +35,148 @@
     "coverPositionY": { "type": "number", "minimum": 0, "maximum": 100 },
     "coverZoom": { "type": "number", "minimum": 1, "maximum": 3 },
     "requirements": {
-      "type": ["object", "null"],
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/Requirements" }]
+    },
+    "variableUsage": {
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/VariableUsage" }]
+    },
+    "authorTokenEstimate": {
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/AuthorTokenEstimate" }]
+    }
+  },
+  "$defs": {
+    "RequirementTarget": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "projectId"],
+          "properties": {
+            "kind": { "const": "project" },
+            "projectId": { "type": "string", "minLength": 1, "maxLength": 80 },
+            "versionConstraint": { "type": "string", "maxLength": 200 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "entryKind", "key"],
+          "properties": {
+            "kind": { "const": "original-entry" },
+            "entryKind": { "enum": ["worldbook", "regex"] },
+            "key": { "type": "string", "minLength": 1, "maxLength": 1000 },
+            "name": { "type": "string", "maxLength": 500 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "text"],
+          "properties": {
+            "kind": { "const": "external" },
+            "text": { "type": "string", "minLength": 1, "maxLength": 2000 }
+          }
+        }
+      ]
+    },
+    "Requirements": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "dependencies", "conflicts", "notes"],
       "properties": {
+        "schemaVersion": { "const": 1 },
+        "dependencies": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "$ref": "#/$defs/RequirementTarget" }
+        },
+        "conflicts": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["target", "mode"],
+            "properties": {
+              "target": { "$ref": "#/$defs/RequirementTarget" },
+              "mode": { "enum": ["conflict", "override"] }
+            }
+          }
+        },
         "recommended": {
           "type": "array",
           "maxItems": 50,
           "items": {
             "type": "object",
+            "additionalProperties": false,
+            "required": ["target"],
             "properties": {
-              "projectId": { "type": "string" },
-              "note": { "type": ["string", "null"], "maxLength": 300 }
+              "target": { "$ref": "#/$defs/RequirementTarget" },
+              "note": { "type": "string", "maxLength": 300 }
             }
           }
-        }
+        },
+        "notes": { "type": "string", "maxLength": 2000 }
       }
     },
-    "variableUsage": {
-      "type": ["object", "null"],
+    "VariableUsageEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "access"],
+      "properties": {
+        "scope": { "enum": ["stat_data", "chat", "global", "message"], "default": "stat_data" },
+        "path": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "access": { "enum": ["read", "write"] },
+        "source": { "enum": ["auto", "manual"], "default": "manual" },
+        "note": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "VariableUsage": {
+      "type": "object",
+      "additionalProperties": false,
       "required": ["schemaVersion", "entries"],
       "properties": {
         "schemaVersion": { "const": 1 },
         "entries": {
           "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["scope", "path", "access"],
-            "properties": {
-              "scope": { "enum": ["stat_data", "chat", "global", "message"] },
-              "path": { "type": "string", "minLength": 1 },
-              "access": { "enum": ["read", "write", "read_write"] },
-              "purpose": { "type": "string" }
-            }
-          }
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/VariableUsageEntry" }
         }
       }
     },
-    "authorTokenEstimate": {
-      "type": ["object", "null"],
-      "description": "项目级或条目级 Token 常态/峰值估算，最高上限不得小于常态上限。"
+    "TokenRange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min", "max"],
+      "properties": {
+        "min": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+        "max": { "type": "integer", "minimum": 0, "maximum": 1000000 }
+      },
+      "description": "min 不得大于 max；同层级同时提供 constant 与 peak 时，peak.max 不得小于 constant.max。"
+    },
+    "EntryAuthorTokenEstimate": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "constant": { "$ref": "#/$defs/TokenRange" },
+        "peak": { "$ref": "#/$defs/TokenRange" }
+      }
+    },
+    "AuthorTokenEstimate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion"],
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "constant": { "$ref": "#/$defs/TokenRange" },
+        "peak": { "$ref": "#/$defs/TokenRange" },
+        "entries": {
+          "type": "object",
+          "maxProperties": 2000,
+          "additionalProperties": { "$ref": "#/$defs/EntryAuthorTokenEstimate" }
+        }
+      }
     }
   }
 }

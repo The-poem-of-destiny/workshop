@@ -8,8 +8,7 @@ updatedAt: "2026-12-20"
 
 # 显示正则编写规范
 
-> 适用本体卡版本：**《命定之诗与黄昏之歌》v4.3.4**（宿主基线：SillyTavern 1.19.0 / 酒馆助手 4.11.3 / EJS 1.17.9）。
-> 上传 `kind` 为 `regex`；推荐使用 `pack.mjs unpack-regex` / `pack-regex` 以 Markdown 文件管理正则替换模板并打包为标准 JSON。
+> 上传 `kind` 为 `regex`。
 
 ## 编写硬规范
 

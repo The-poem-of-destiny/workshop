@@ -3,7 +3,7 @@
  * 命定之诗创意工坊 · 零依赖作者投稿辅助脚本
  * 环境变量：
  *   WORKSHOP_BASE_URL          工坊站点地址（不含末尾斜杠，非本地须 https://）
- *   WORKSHOP_SUBMISSION_TOKEN  投稿专用令牌（cw_sub_...；check/refs/ref/validate-metadata 可省略）
+ *   WORKSHOP_SUBMISSION_TOKEN  投稿专用令牌（cw_sub_...；check/refs/ref/schemas/schema 可省略）
  */
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
@@ -11,30 +11,8 @@ import path from "node:path";
 import vm from "node:vm";
 
 const TOKEN_PREFIX = "cw_sub_";
-const PROJECT_TYPES = ["系统核心", "角色", "世界与事件", "玩法机制", "美化与优化", "开局设定"];
-const ALLOWED_METADATA_KEYS = new Set([
-  "title",
-  "summary",
-  "changelog",
-  "description",
-  "projectType",
-  "includedTypes",
-  "schemaVersion",
-  "versionLabel",
-  "requirements",
-  "variableUsage",
-  "authorTokenEstimate",
-  "coverPositionX",
-  "coverPositionY",
-  "coverZoom",
-  "discordThreadUrl",
-  "tags",
-]);
 const MAX_TEXT_UPLOAD_BYTES = 10 * 1024 * 1024;
 const MAX_IMAGE_UPLOAD_BYTES = 1 * 1024 * 1024;
-const MAX_TITLE_LENGTH = 200;
-const MAX_SUMMARY_CODE_POINTS = 50;
-const MAX_TAGS = 20;
 
 const baseUrl = (process.env.WORKSHOP_BASE_URL || "").replace(/\/+$/, "");
 const token = (process.env.WORKSHOP_SUBMISSION_TOKEN || "").trim();
@@ -134,93 +112,6 @@ function guessContentType(kind, filePath, bytes) {
   return "text/plain; charset=utf-8";
 }
 
-function validateMetadataPayload(payload, mode) {
-  const errors = [];
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-    fail("元数据 JSON 必须是对象");
-  }
-  for (const key of Object.keys(payload)) {
-    if (!ALLOWED_METADATA_KEYS.has(key)) {
-      errors.push(`未知字段 "${key}"（服务端严格校验不接受未知键）`);
-    }
-  }
-  if (mode === "create") {
-    if (typeof payload.title !== "string" || !payload.title.trim()) {
-      errors.push("create-project 必填 title（非空字符串）");
-    }
-    if (typeof payload.projectType !== "string" || !PROJECT_TYPES.includes(payload.projectType)) {
-      errors.push(`create-project 必填合法 projectType，可选值：${PROJECT_TYPES.join(" / ")}`);
-    }
-  }
-  if (payload.title !== undefined) {
-    if (typeof payload.title !== "string" || !payload.title.trim() || payload.title.trim().length > MAX_TITLE_LENGTH) {
-      errors.push(`title 去除首尾空白后须为 1–${MAX_TITLE_LENGTH} 字符`);
-    }
-  }
-  if (payload.summary !== undefined && payload.summary !== null) {
-    if (typeof payload.summary !== "string") {
-      errors.push("summary 必须是字符串或 null");
-    } else if (Array.from(payload.summary.trim()).length > MAX_SUMMARY_CODE_POINTS) {
-      errors.push(`summary 不能超过 ${MAX_SUMMARY_CODE_POINTS} 个字符`);
-    }
-  }
-  if (payload.projectType !== undefined && !PROJECT_TYPES.includes(payload.projectType)) {
-    errors.push(`projectType "${payload.projectType}" 非法，可选值：${PROJECT_TYPES.join(" / ")}`);
-  }
-  if (payload.includedTypes !== undefined) {
-    if (!Array.isArray(payload.includedTypes)) {
-      errors.push("includedTypes 必须是数组");
-    } else {
-      const seen = new Set();
-      for (const item of payload.includedTypes) {
-        if (!PROJECT_TYPES.includes(item)) errors.push(`includedTypes 包含非法分类 "${item}"`);
-        if (item === "系统核心") errors.push("includedTypes 不得包含「系统核心」");
-        if (payload.projectType && item === payload.projectType) {
-          errors.push("includedTypes 不得包含主分类自身");
-        }
-        if (seen.has(item)) errors.push(`includedTypes 包含重复分类 "${item}"`);
-        seen.add(item);
-      }
-    }
-  }
-  if (payload.tags !== undefined) {
-    if (!Array.isArray(payload.tags)) {
-      errors.push("tags 必须是字符串数组");
-    } else {
-      if (payload.tags.length > MAX_TAGS) errors.push(`tags 最多 ${MAX_TAGS} 个`);
-      const seen = new Set();
-      for (const rawTag of payload.tags) {
-        if (typeof rawTag !== "string" || !rawTag.trim()) {
-          errors.push("tags 中存在空标签");
-          continue;
-        }
-        const tag = rawTag.trim();
-        if (Array.from(tag).length > 100) errors.push(`标签 "${tag.slice(0, 20)}..." 超过 100 字符`);
-        if (seen.has(tag)) errors.push(`tags 中存在重复标签 "${tag}"`);
-        seen.add(tag);
-      }
-    }
-  }
-  const est = payload.authorTokenEstimate;
-  if (est && typeof est === "object") {
-    const checkPair = (label, item) => {
-      if (!item || typeof item !== "object") return;
-      const cMax = item.constantMax ?? item.constant;
-      const pMax = item.peakMax ?? item.peak;
-      if (typeof cMax === "number" && typeof pMax === "number" && pMax < cMax) {
-        errors.push(`${label} 的最高 Token 上限（${pMax}）不得小于常态上限（${cMax}）`);
-      }
-    };
-    checkPair("project authorTokenEstimate", est.project ?? est);
-    if (est.entries && typeof est.entries === "object") {
-      for (const [k, v] of Object.entries(est.entries)) checkPair(`entry[${k}]`, v);
-    }
-  }
-  if (errors.length > 0) {
-    fail("本地元数据预检未通过（未发送网络请求）", errors);
-  }
-}
-
 function validateUploadPreflight(kind, bytes, filePath) {
   if (bytes.byteLength === 0) fail(`文件为空：${filePath}`);
   if (kind === "cover" || kind === "gallery") {
@@ -235,51 +126,10 @@ function validateUploadPreflight(kind, bytes, filePath) {
   if (bytes.byteLength > MAX_TEXT_UPLOAD_BYTES) {
     fail(`文件超过 10 MiB 上限（当前 ${(bytes.byteLength / 1024 / 1024).toFixed(2)} MiB）：${filePath}`);
   }
-  const text = bytes.toString("utf8");
-  let parsed;
   try {
-    parsed = JSON.parse(text);
+    JSON.parse(bytes.toString("utf8"));
   } catch (err) {
     fail(`${kind} 文件不是合法 JSON：${filePath}`, String(err));
-  }
-  if (kind === "worldbook") {
-    const entries =
-      parsed?.entries ??
-      parsed?.data?.entries ??
-      parsed?.world_info?.entries ??
-      parsed?.character_book?.entries ??
-      parsed?.data?.character_book?.entries ??
-      parsed?.characterBook?.entries ??
-      parsed?.data?.characterBook?.entries;
-    if (!entries || typeof entries !== "object") {
-      fail("世界书 JSON 缺少 entries 对象或数组");
-    }
-  } else if (kind === "regex") {
-    const isScript = (v) => Boolean(v && typeof v === "object" && typeof v.replaceString === "string");
-    const valid =
-      isScript(parsed) ||
-      (Array.isArray(parsed) && parsed.every(isScript)) ||
-      (parsed &&
-        typeof parsed === "object" &&
-        ["regex_scripts", "regexScripts", "scripts"].some((k) => Array.isArray(parsed[k])));
-    if (!valid) {
-      fail("正则 JSON 必须是正则脚本对象、正则数组或含 regex_scripts/regexScripts/scripts 的对象");
-    }
-  } else if (kind === "start") {
-    if (
-      !parsed ||
-      typeof parsed !== "object" ||
-      parsed.format !== "destiny-start-content" ||
-      parsed.schemaVersion !== 1
-    ) {
-      fail('开局设定包必须包含 format: "destiny-start-content" 与 schemaVersion: 1');
-    }
-    if (text.includes("<%")) {
-      fail("开局设定包禁止包含 EJS 模板标签（<%）");
-    }
-    if (/<[a-z!/][^>]*>/i.test(text)) {
-      fail("开局设定包禁止包含 HTML 标签");
-    }
   }
   return guessContentType(kind, filePath, bytes);
 }
@@ -288,10 +138,30 @@ function sha256Hex(textOrBuffer) {
   return createHash("sha256").update(textOrBuffer).digest("hex");
 }
 
+function assertSameOriginUrl(rawUrl, rootUrl) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    fail(`公开资源地址非法：${rawUrl}`);
+  }
+  const expectedOrigin = new URL(rootUrl).origin;
+  if (parsed.origin !== expectedOrigin) {
+    fail("公开资源地址与 WORKSHOP_BASE_URL 不同源，已拒绝请求", {
+      expectedOrigin,
+      actualOrigin: parsed.origin,
+      url: rawUrl,
+    });
+  }
+  return parsed.toString();
+}
+
 async function fetchPublicText(url) {
-  const res = await fetch(url, { method: "GET", redirect: "error" });
+  const root = requireBaseUrl();
+  const safeUrl = assertSameOriginUrl(url, root);
+  const res = await fetch(safeUrl, { method: "GET", redirect: "error" });
   const text = await res.text();
-  if (!res.ok) fail(`公开资源请求失败 HTTP ${res.status}: ${url}`, text);
+  if (!res.ok) fail(`公开资源请求失败 HTTP ${res.status}: ${safeUrl}`, text);
   return text;
 }
 
@@ -364,6 +234,7 @@ async function runLocalCheck(args) {
   const worldbookPath = parseFlag(args, "--worldbook");
   const regexPath = parseFlag(args, "--regex");
   const startPath = parseFlag(args, "--start");
+  const metadataPath = parseFlag(args, "--metadata");
   const outPath = parseFlag(args, "--out");
   const localCheckerPath = parseFlag(args, "--checker-file");
 
@@ -385,6 +256,18 @@ async function runLocalCheck(args) {
   }
   if (files.length === 0) {
     fail("check 命令至少需要指定 --worldbook、--regex 或 --start 之一");
+  }
+
+  let variableUsage = null;
+  if (metadataPath) {
+    const metaJson = await readJsonFile(metadataPath);
+    if (metaJson && typeof metaJson === "object" && !Array.isArray(metaJson)) {
+      if (metaJson.variableUsage && typeof metaJson.variableUsage === "object") {
+        variableUsage = metaJson.variableUsage;
+      } else if (Array.isArray(metaJson.entries)) {
+        variableUsage = metaJson;
+      }
+    }
   }
 
   let checkerCode;
@@ -409,8 +292,14 @@ async function runLocalCheck(args) {
     fail("检查器缺少 PoemEjsChecker.analyzeProjectCode 入口");
   }
 
-  const report = sandbox.PoemEjsChecker.analyzeProjectCode(files);
-  const gate = computeRouteGate(report);
+  const report = sandbox.PoemEjsChecker.analyzeProjectCode(files, {
+    enforceVariableUsage: true,
+    variableUsage,
+  });
+  const gate =
+    typeof sandbox.PoemEjsChecker.routeGate === "function"
+      ? sandbox.PoemEjsChecker.routeGate(report)
+      : computeRouteGate(report);
   const findings = Array.isArray(report.findings) ? report.findings : [];
   const warningCount = findings.filter((f) => f.severity === "warn" || f.severity === "high").length;
   const checkerVersion =
@@ -432,6 +321,7 @@ async function runLocalCheck(args) {
     warningCount,
     findingCount: findings.length,
     findings: findings.slice(0, 50),
+    extractedVariables: report.extractedVariables ?? null,
     submitBody,
     ...(outPath ? { writtenTo: outPath } : {}),
   };
@@ -532,20 +422,19 @@ async function main() {
         "  ref <id> [--out <file.md>]                          按需拉取并校验指定参考文档",
         "  schemas                                             列出可用的 JSON Schema 定义",
         "  schema <id> [--out <file.schema.json>]              按需拉取并校验指定 JSON Schema",
-        "  validate-metadata --mode create|patch --file <f>    离线校验项目元数据 JSON",
-        "  check [--worldbook f] [--regex f] [--start f] [--out submit-body.json]",
-        "                                                      执行文件预检并拉取官方检查器生成送审体",
+        "  check [--worldbook f] [--regex f] [--start f] [--metadata payload.json] [--out submit-body.json]",
+        "                                                      调用工坊官方检查器（含变量声明检查）生成送审体",
         "投稿命令（需要 WORKSHOP_SUBMISSION_TOKEN）:",
         "  me                                                  查看当前令牌对应作者信息",
         "  projects                                            查看本人项目列表",
         "  draft <projectId>                                   查看项目草稿与最新 rowVersion",
         "  status <projectId>                                  查看项目投稿历史",
-        "  create-project --file <payload.json>                预检并新建项目草稿",
-        "  patch-project <projectId> --file <patch.json>       预检并修改草稿元数据（自动带 If-Match）",
+        "  create-project --file <payload.json>                新建项目草稿",
+        "  patch-project <projectId> --file <patch.json>       修改草稿元数据（自动带 If-Match）",
         "  create-version <projectId> [--file <patch.json>]    基于已发布项目新建工作版本",
-        "  upload <projectId> <versionId> <kind> <file>        预检并上传 worldbook|regex|start|cover",
+        "  upload <projectId> <versionId> <kind> <file>        上传 worldbook|regex|start|cover",
         "  delete-entry <projectId> <versionId> <kind> <key>   删除草稿中的单条内容条目",
-        "  upload-gallery <projectId> <slot> <image>           预检并上传画廊图（slot: 0|1）",
+        "  upload-gallery <projectId> <slot> <image>           上传画廊图（slot: 0|1）",
         "  delete-gallery <projectId> <slot>                   删除画廊图（slot: 0|1）",
         "  submit <projectId> <versionId> [--file <body.json>] 直接提交送审",
         "  withdraw <projectId> <submissionId> [--row-version <n>] 撤回待审提交",
@@ -574,16 +463,6 @@ async function main() {
       result = schemaResult;
       break;
     }
-    case "validate-metadata": {
-      const mode = parseFlag(args, "--mode") || "create";
-      const filePath = parseFlag(args, "--file");
-      if (!filePath) fail("用法: validate-metadata --mode create|patch --file <payload.json>");
-      if (mode !== "create" && mode !== "patch") fail("--mode 仅支持 create 或 patch");
-      const payload = await readJsonFile(filePath);
-      validateMetadataPayload(payload, mode);
-      result = { valid: true, mode, filePath };
-      break;
-    }
     case "check":
       result = await runLocalCheck(args);
       break;
@@ -609,7 +488,6 @@ async function main() {
       const filePath = parseFlag(args, "--file");
       if (!filePath) fail("缺少 --file <payload.json>");
       const payload = await readJsonFile(filePath);
-      validateMetadataPayload(payload, "create");
       result = await request("POST", "/api/v1/projects", {
         headers: {
           "Content-Type": "application/json",
@@ -625,7 +503,6 @@ async function main() {
       const [projectId] = args;
       if (!projectId || !filePath) fail("用法: patch-project <projectId> --file <patch.json>");
       const payload = await readJsonFile(filePath);
-      validateMetadataPayload(payload, "patch");
       const rowVersion = explicitVersion ?? String((await getDraft(projectId)).rowVersion);
       result = await request("PATCH", `/api/v1/projects/${encodeURIComponent(projectId)}`, {
         headers: {
@@ -642,7 +519,6 @@ async function main() {
       const [projectId] = args;
       if (!projectId) fail("缺少 projectId");
       const payload = filePath ? await readJsonFile(filePath) : {};
-      if (filePath) validateMetadataPayload(payload, "patch");
       const rowVersion = explicitVersion ?? String((await getDraft(projectId)).rowVersion);
       result = await request("POST", `/api/v1/projects/${encodeURIComponent(projectId)}/versions`, {
         headers: {
@@ -658,6 +534,12 @@ async function main() {
       const [projectId, versionId, kind, filePath] = args;
       if (!projectId || !versionId || !kind || !filePath) {
         fail("用法: upload <projectId> <versionId> <kind> <filePath>");
+      }
+      if (kind === "gallery") {
+        fail("画廊图请使用专用命令：upload-gallery <projectId> <slot> <imagePath>（slot 为 0 或 1）");
+      }
+      if (kind !== "worldbook" && kind !== "regex" && kind !== "start" && kind !== "cover") {
+        fail(`不支持的文件类型 kind="${kind}"，允许：worldbook | regex | start | cover`);
       }
       const bytes = await readFile(filePath);
       const contentType = validateUploadPreflight(kind, bytes, filePath);
