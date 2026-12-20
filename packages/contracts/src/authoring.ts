@@ -314,11 +314,41 @@ export const agentSubmissionFileEntrySchema = z
   })
   .strict();
 
+export const agentSubmissionReferenceEntrySchema = z
+  .object({
+    id: z.string().regex(/^[a-z0-9-]+$/),
+    title: z.string().min(1).max(160),
+    layer: z.enum(["workshop-spec", "card-authoring"]),
+    projectTypes: z.array(projectTypeSchema),
+    topics: z.array(z.string().min(1).max(40)),
+    whenToRead: z.string().min(1).max(240),
+    targetCardVersion: z.string().min(1).max(80),
+    updatedAt: z.string().min(1).max(40),
+    url: z.string().min(1),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    contentType: z.literal("text/markdown; charset=utf-8"),
+    bytes: z.number().int().nonnegative(),
+  })
+  .strict();
+
 export const agentSubmissionManifestSchema = z
   .object({
     skillVersion: z.string().min(1).max(64),
     updatedAt: z.iso.datetime(),
     apiBaseUrl: z.string().min(1),
+    cardCompatibility: z
+      .object({
+        cardName: z.string().min(1).max(120),
+        version: z.string().min(1).max(40),
+        hostBaseline: z
+          .object({
+            sillyTavern: z.string().min(1).max(40),
+            tavernHelper: z.string().min(1).max(40),
+            ejs: z.string().min(1).max(40),
+          })
+          .strict(),
+      })
+      .strict(),
     tokenPolicy: z
       .object({
         prefix: z.literal(SUBMISSION_TOKEN_PREFIX),
@@ -342,5 +372,6 @@ export const agentSubmissionManifestSchema = z
           .strict(),
       })
       .strict(),
+    references: z.array(agentSubmissionReferenceEntrySchema),
   })
   .strict();

@@ -536,6 +536,7 @@ describe("author submission token API and manifest", () => {
         ).status,
       ).toBe(200);
       expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/manifest`)).status).toBe(200);
+      expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/refs/start-pack-guide.md`)).status).toBe(200);
       expect(
         (
           await SELF.fetch(`${ORIGIN}/api/v1/me/projects`, {
@@ -570,14 +571,28 @@ describe("author submission token API and manifest", () => {
     const manifest = (await manifestRes.json()) as {
       skillVersion: string;
       apiBaseUrl: string;
+      cardCompatibility: {
+        cardName: string;
+        version: string;
+        hostBaseline: { sillyTavern: string; tavernHelper: string; ejs: string };
+      };
       files: {
         skill: { url: string; sha256: string };
         script: { url: string; sha256: string };
         meta: { url: string; sha256: string };
         checker: { url: string; sha256: string; revision: string };
       };
+      references: Array<{
+        id: string;
+        url: string;
+        sha256: string;
+        targetCardVersion: string;
+        bytes: number;
+      }>;
     };
     expect(manifest.apiBaseUrl).toBe("https://workshop.canonical.example");
+    expect(manifest.cardCompatibility.version).toBe("4.3.4");
+    expect(manifest.references.length).toBe(6);
     expect(manifest.files.skill.url).toBe("https://workshop.canonical.example/api/v1/agent/submission/skill.md");
     expect(manifest.files.checker.url).toBe(
       `https://workshop.canonical.example/client/checker/v/${manifest.files.checker.revision}/browser-checker.js`,
@@ -599,5 +614,20 @@ describe("author submission token API and manifest", () => {
     expect((await sha256Text(skillText)).sha256).toBe(manifest.files.skill.sha256);
     expect((await sha256Text(scriptText)).sha256).toBe(manifest.files.script.sha256);
     expect((await sha256Text(metaText)).sha256).toBe(manifest.files.meta.sha256);
+
+    // Every advertised reference doc is reachable with matching sha256 and no-store
+    for (const ref of manifest.references) {
+      expect(ref.url).toBe(`https://workshop.canonical.example/api/v1/agent/submission/refs/${ref.id}.md`);
+      const refRes = await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/refs/${ref.id}.md`);
+      expect(refRes.status).toBe(200);
+      expect(refRes.headers.get("cache-control")).toBe("no-store");
+      const refText = await refRes.text();
+      expect((await sha256Text(refText)).sha256).toBe(ref.sha256);
+      expect(refText).toContain("v4.3.4");
+    }
+
+    // Unknown or traversal ref IDs return 404
+    expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/refs/nonexistent.md`)).status).toBe(404);
+    expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/refs/..%2FSKILL.md`)).status).toBe(404);
   });
 });

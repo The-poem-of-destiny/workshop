@@ -81,5 +81,8 @@ export function isReadOnlyRequest(method: string, pathname: string): boolean {
   // Companion metadata validates its segments and only reads site settings.
   if (/^\/api\/v1\/companion-scripts\/[^/%]+(?:\/versions\/[^/%]+)?$/.test(pathname)) return true;
 
+  // Agent submission reference docs are pure in-memory static Markdown.
+  if (/^\/api\/v1\/agent\/submission\/refs\/[a-z0-9-]+(?:\.md)?$/.test(pathname)) return true;
+
   return false;
 }
