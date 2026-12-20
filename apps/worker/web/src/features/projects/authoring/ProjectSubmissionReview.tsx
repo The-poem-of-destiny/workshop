@@ -65,6 +65,9 @@ function resolveConfirmLabel(input: {
 }): string {
   if (!input.canConfirm) return "请先处理上述未完成项";
   if (input.kind === "block") {
+    if (input.replacementWarning) {
+      return input.needsAutoSave ? "自动保存并替换送审（人工）" : "忽略阻断并替换送审";
+    }
     return input.needsAutoSave ? "自动保存并提交人工审核" : "忽略阻断，提交人工审核";
   }
   if (input.replacementWarning) return input.needsAutoSave ? "自动保存并替换送审" : "替换并送审";
