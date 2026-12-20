@@ -109,20 +109,24 @@ async function getSubmissionTokenPrincipal(
     (!row.last_used_at || !Number.isFinite(lastUsedMs) || now - lastUsedMs >= SUBMISSION_TOKEN_TOUCH_INTERVAL_MS)
   ) {
     const nowIso = new Date(now).toISOString();
-    await db
+    const touched = await db
       .prepare(`UPDATE author_submission_tokens SET last_used_at = ? WHERE token_hash = ? AND expires_at > ?`)
       .bind(nowIso, tokenHash, nowIso)
       .run();
+    if (!touched.meta.changes) return null;
   }
 
+  // Always clamp submission tokens to non-privileged `member` so owner/reviewer
+  // tokens can never access or mutate other authors' projects, while preserving
+  // staff eligibility to submit their own projects even if in_home_guild is 0.
   return {
     tokenHash,
     userId: row.user_id,
-    role: row.role,
+    role: "member",
     sessionVersion: 1,
     expiresAt: row.expires_at,
     policyAccepted: hasAcceptedCurrentPolicy(row.policy_accepted_version),
-    inHomeGuild: Boolean(row.in_home_guild),
+    inHomeGuild: Boolean(row.in_home_guild) || row.role !== "member",
     banned: Boolean(row.banned_at),
     banReason: row.ban_reason ?? null,
     authKind: "submission_token",
@@ -133,9 +137,10 @@ export async function getSessionByToken(
   db: D1Database,
   token: string,
   secret?: string,
-  options?: { allowRenew?: boolean },
+  options?: { allowRenew?: boolean; allowSubmissionToken?: boolean },
 ): Promise<AuthenticatedSession | null> {
   if (token.startsWith(SUBMISSION_TOKEN_PREFIX)) {
+    if (!options?.allowSubmissionToken) return null;
     return getSubmissionTokenPrincipal(db, token, secret, options);
   }
   const tokenHash = await hashSessionToken(token, secret);
@@ -221,7 +226,7 @@ export async function rotateSubmissionToken(
   const nowIso = new Date(now).toISOString();
   const expiresAt = new Date(now + expiresInDays * DAY_MS).toISOString();
 
-  await db
+  const row = await db
     .prepare(
       `INSERT INTO author_submission_tokens (user_id, token_hash, token_prefix, expires_at, created_at, updated_at, last_used_at)
        VALUES (?, ?, ?, ?, ?, ?, NULL)
@@ -230,18 +235,10 @@ export async function rotateSubmissionToken(
          token_prefix = excluded.token_prefix,
          expires_at = excluded.expires_at,
          updated_at = excluded.updated_at,
-         last_used_at = NULL`,
+         last_used_at = NULL
+       RETURNING token_prefix, expires_at, created_at, updated_at, last_used_at`,
     )
     .bind(userId, tokenHash, tokenPrefix, expiresAt, nowIso, nowIso)
-    .run();
-
-  const row = await db
-    .prepare(
-      `SELECT token_prefix, expires_at, created_at, updated_at, last_used_at
-       FROM author_submission_tokens
-       WHERE user_id = ?`,
-    )
-    .bind(userId)
     .first<SubmissionTokenRow>();
   if (!row) throw new Error("Failed to persist submission token");
   return { token, status: mapSubmissionTokenRow(row) };

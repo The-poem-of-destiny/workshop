@@ -168,7 +168,7 @@ export type IdentityMeOperation =
     };
 
 export async function identitySession(env: DataEnv, token: string) {
-  const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET);
+  const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET, { allowSubmissionToken: true });
   if (!session) return null;
   const { tokenHash: _tokenHash, ...publicSession } = session;
   return publicSession;
@@ -234,6 +234,8 @@ const READ_ONLY_ME_OPERATIONS = new Set<IdentityMeOperation["kind"]>([
   "experience_notes",
 ]);
 
+const SUBMISSION_TOKEN_ME_OPERATIONS = new Set<IdentityMeOperation["kind"]>(["me", "projects", "submissions"]);
+
 export async function identityMe(env: DataEnv, token: string, operation: IdentityMeOperation) {
   if (!token) return { ok: false as const, error: "unauthorized" as const };
   const conditionalNote =
@@ -243,6 +245,7 @@ export async function identityMe(env: DataEnv, token: string, operation: Identit
   const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET, {
     // A rejected conditional write must not touch the session or the note.
     allowRenew: !READ_ONLY_ME_OPERATIONS.has(operation.kind) && !conditionalNote,
+    allowSubmissionToken: SUBMISSION_TOKEN_ME_OPERATIONS.has(operation.kind),
   });
   if (!session) return { ok: false as const, error: "unauthorized" as const };
   if (operation.kind === "me") {

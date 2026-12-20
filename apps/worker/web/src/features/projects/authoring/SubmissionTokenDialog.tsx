@@ -3,7 +3,14 @@ import { Check, Copy, KeyRound, RefreshCcw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, formatUserError, type SubmissionTokenMetadata } from "../../../api";
 import { Button } from "../../../components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "../../../components/ui/dialog";
 
 const DURATION_OPTIONS = [7, 30, 60, 90] as const;
 
@@ -164,19 +171,29 @@ export function SubmissionTokenDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="w-[min(560px,calc(100vw-24px))] max-h-[min(86dvh,760px)] overflow-y-auto border border-border-strong bg-surface-raised p-5 text-ink shadow-[0_20px_50px_#0008] max-sm:p-4">
-        <DialogHeader className="space-y-1.5 border-b border-border pb-3">
-          <DialogTitle className="flex items-center gap-2 text-base font-semibold text-ink">
+      <DialogContent
+        layout="stack"
+        heightLimit="workflow"
+        maxWidth="max-w-[560px]"
+        compactGutter
+        mobileSheet
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          document.querySelector<HTMLElement>('[data-account-trigger="true"]')?.focus();
+        }}
+      >
+        <DialogHeader className="space-y-1.5">
+          <DialogTitle className="flex items-center gap-2">
             <KeyRound aria-hidden="true" className="size-4.5 text-accent-strong" />
             <span>作者投稿令牌</span>
           </DialogTitle>
-          <DialogDescription className="text-sm leading-relaxed text-muted">
+          <DialogDescription className="leading-relaxed">
             此令牌<strong className="font-medium text-ink">仅限作者投稿使用</strong>
             （可创建/编辑草稿、上传文件、查看投稿状态、直接送审与撤回），不可用于删除作品、修改公开/私有、下载他人作品或任何其他账号操作。
           </DialogDescription>
         </DialogHeader>
 
-        <div className="mt-4 space-y-4 text-sm">
+        <DialogBody className="space-y-4 p-5 text-sm max-sm:p-4">
           <div className="rounded-lg border border-warning/35 bg-warning/10 px-3 py-2.5 text-xs leading-relaxed text-ink">
             每个账号同时仅保留 <strong>1 个</strong>有效投稿令牌；刷新会立即让旧令牌失效。默认有效期{" "}
             {SUBMISSION_TOKEN_DEFAULT_DAYS} 天，最长可设为 {SUBMISSION_TOKEN_MAX_DAYS} 天。
@@ -194,7 +211,7 @@ export function SubmissionTokenDialog({
                 新令牌已生成（仅本次显示，关闭弹窗后无法再次查看）：
               </p>
               <div className="flex items-center gap-2">
-                <code className="min-w-0 flex-1 overflow-x-auto rounded border border-border bg-surface px-2.5 py-2 font-mono text-xs text-ink select-all">
+                <code className="min-w-0 flex-1 overflow-x-auto rounded border border-border bg-surface-raised px-2.5 py-2 font-mono text-xs text-ink select-all">
                   {revealedToken}
                 </code>
                 <Button
@@ -215,7 +232,7 @@ export function SubmissionTokenDialog({
             </div>
           ) : null}
 
-          <div className="rounded-lg border border-border bg-surface p-3.5">
+          <div className="rounded-lg border border-border bg-surface-raised p-3.5">
             {loading ? (
               <p className="text-xs text-muted">正在加载令牌状态…</p>
             ) : status ? (
@@ -245,7 +262,7 @@ export function SubmissionTokenDialog({
             )}
           </div>
 
-          <div className="space-y-2.5 rounded-lg border border-border bg-surface p-3.5">
+          <div className="space-y-2.5 rounded-lg border border-border bg-surface-raised p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-ink">有效期</span>
               <fieldset className="m-0 flex flex-wrap gap-1.5 border-0 p-0" aria-label="有效期">
@@ -259,7 +276,7 @@ export function SubmissionTokenDialog({
                     className={
                       expiresInDays === days
                         ? "rounded-md border border-accent bg-accent/18 px-2.5 py-1 text-xs font-medium text-accent-strong"
-                        : "rounded-md border border-border bg-surface-raised px-2.5 py-1 text-xs text-muted hover:border-border-strong hover:text-ink"
+                        : "rounded-md border border-border bg-surface px-2.5 py-1 text-xs text-muted hover:border-border-strong hover:text-ink"
                     }
                   >
                     {days} 天
@@ -301,12 +318,12 @@ export function SubmissionTokenDialog({
             </div>
           </div>
 
-          <div className="space-y-2 rounded-lg border border-border bg-surface p-3.5">
+          <div className="space-y-2 rounded-lg border border-border bg-surface-raised p-3.5">
             <p className="text-xs font-medium text-ink">给 AI Agent 的接入地址（无需登录，自动检查更新）</p>
             <div className="space-y-2">
               <div className="flex items-center gap-2">
                 <span className="w-16 shrink-0 text-[11px] text-muted">Skill</span>
-                <code className="min-w-0 flex-1 truncate rounded border border-border bg-surface-raised px-2 py-1 font-mono text-[11px] text-ink">
+                <code className="min-w-0 flex-1 truncate rounded border border-border bg-surface px-2 py-1 font-mono text-[11px] text-ink">
                   {skillUrl}
                 </code>
                 <Button
@@ -321,7 +338,7 @@ export function SubmissionTokenDialog({
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-16 shrink-0 text-[11px] text-muted">Manifest</span>
-                <code className="min-w-0 flex-1 truncate rounded border border-border bg-surface-raised px-2 py-1 font-mono text-[11px] text-ink">
+                <code className="min-w-0 flex-1 truncate rounded border border-border bg-surface px-2 py-1 font-mono text-[11px] text-ink">
                   {manifestUrl}
                 </code>
                 <Button
@@ -336,7 +353,7 @@ export function SubmissionTokenDialog({
               </div>
             </div>
           </div>
-        </div>
+        </DialogBody>
       </DialogContent>
     </Dialog>
   );

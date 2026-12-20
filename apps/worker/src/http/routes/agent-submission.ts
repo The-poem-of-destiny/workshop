@@ -14,8 +14,14 @@ import type { Env } from "../../env";
 
 export const agentSubmissionRoutes = new Hono<{ Bindings: Env }>();
 
+function resolvePublicOrigin(env: Env, requestUrl: string): string {
+  const configured = env.PUBLIC_ORIGIN?.trim();
+  const base = configured || new URL(requestUrl).origin;
+  return base.replace(/\/+$/, "");
+}
+
 agentSubmissionRoutes.get("/manifest", async (c) => {
-  const origin = new URL(c.req.url).origin;
+  const origin = resolvePublicOrigin(c.env, c.req.url);
   const metaJson = buildAgentSubmissionMetaJson();
   const [skillHash, scriptHash, metaHash] = await Promise.all([
     sha256Text(AGENT_SUBMISSION_SKILL_MD),
@@ -23,7 +29,7 @@ agentSubmissionRoutes.get("/manifest", async (c) => {
     sha256Text(metaJson),
   ]);
   const checkerRevision = bundleManifest.revision;
-  const checkerSha256 = bundleManifest.files["upload-checker.mjs"];
+  const checkerSha256 = bundleManifest.files["browser-checker.js"];
 
   const manifest = agentSubmissionManifestSchema.parse({
     skillVersion: AGENT_SUBMISSION_SKILL_VERSION,
@@ -56,7 +62,7 @@ agentSubmissionRoutes.get("/manifest", async (c) => {
       },
       checker: {
         revision: checkerRevision,
-        url: `${origin}/client/checker/v/${checkerRevision}/upload-checker.mjs`,
+        url: `${origin}/client/checker/v/${checkerRevision}/browser-checker.js`,
         sha256: checkerSha256,
         contentType: "text/javascript; charset=utf-8",
       },
@@ -70,21 +76,21 @@ agentSubmissionRoutes.get("/manifest", async (c) => {
 
 agentSubmissionRoutes.get("/skill.md", (c) => {
   c.header("content-type", "text/markdown; charset=utf-8");
-  c.header("cache-control", "public, max-age=300");
+  c.header("cache-control", "no-store");
   c.header("access-control-allow-origin", "*");
   return c.body(AGENT_SUBMISSION_SKILL_MD, 200);
 });
 
 agentSubmissionRoutes.get("/submit.mjs", (c) => {
   c.header("content-type", "text/javascript; charset=utf-8");
-  c.header("cache-control", "public, max-age=300");
+  c.header("cache-control", "no-store");
   c.header("access-control-allow-origin", "*");
   return c.body(AGENT_SUBMISSION_SCRIPT_MJS, 200);
 });
 
 agentSubmissionRoutes.get("/meta.json", (c) => {
   c.header("content-type", "application/json; charset=utf-8");
-  c.header("cache-control", "public, max-age=300");
+  c.header("cache-control", "no-store");
   c.header("access-control-allow-origin", "*");
   return c.body(buildAgentSubmissionMetaJson(), 200);
 });

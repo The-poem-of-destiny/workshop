@@ -145,6 +145,15 @@ function HeaderAccountControls({
   login: () => void;
 }) {
   const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
+  const currentUserId = me?.id ?? null;
+  const currentUserBanned = Boolean(me?.banned);
+
+  useEffect(() => {
+    void currentUserId;
+    void currentUserBanned;
+    setTokenDialogOpen(false);
+  }, [currentUserId, currentUserBanned]);
+
   if (me) {
     const displayName = me.globalName || me.username;
     const unreadBadge = formatUnreadBadge(unreadNotificationsCount);
@@ -220,17 +229,19 @@ function HeaderAccountControls({
               </span>
             ) : null}
           </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            className="min-h-11 w-full justify-start"
-            popoverTarget={accountId}
-            popoverTargetAction="hide"
-            onClick={() => setTokenDialogOpen(true)}
-          >
-            <KeyRound aria-hidden="true" />
-            <span>投稿令牌</span>
-          </Button>
+          {!me.banned ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="min-h-11 w-full justify-start"
+              popoverTarget={accountId}
+              popoverTargetAction="hide"
+              onClick={() => setTokenDialogOpen(true)}
+            >
+              <KeyRound aria-hidden="true" />
+              <span>投稿令牌</span>
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="ghost"
@@ -243,7 +254,7 @@ function HeaderAccountControls({
             退出登录
           </Button>
         </div>
-        <SubmissionTokenDialog open={tokenDialogOpen} onOpenChange={setTokenDialogOpen} />
+        {!me.banned ? <SubmissionTokenDialog open={tokenDialogOpen} onOpenChange={setTokenDialogOpen} /> : null}
       </fieldset>
     );
   }
