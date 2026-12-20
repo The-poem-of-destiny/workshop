@@ -93,7 +93,10 @@ node submit.mjs withdraw <projectId> <submissionId> [--row-version <rowVersion>]
 
 1. 先拉取 `meta.json` 了解最新主分类（`projectTypes`）、预设标签组（`presetTagGroups`）与文件大小限制（`limits`）。
 2. `worldbook` / `regex` / `start` 上限为 10 MiB（`application/json` 或 `text/plain`）；`cover` / `gallery` 上限为 1 MiB（PNG / JPEG / WebP，最高 4096×4096）。
-3. **送审门禁**：请先运行 `node submit.mjs check`，确认无阻断项（`gate !== "block"`）再送审；未提供检查结果时服务端会记为 `gate: missing` 并转入人工队列。
+3. **送审门禁与警告提醒**：请先运行 `node submit.mjs check`：
+   - 若结果为 `gate: "block"`（存在阻断项），必须先修复问题并复检通过后再送审。
+   - 若结果为 `gate: "warn"` 或检出警告/提示项（`warningCount > 0` / `findings` 非空），虽然不阻断送审，但**应在送审前或向作者汇报时简要列出主要警告项与对应条目**，提醒作者核对是否需要调整。
+   - 未提供检查结果时服务端会记为 `gate: missing` 并转入人工队列。
 4. 若返回 `412 precondition_failed`，说明草稿已被其他操作修改，必须重新执行 `draft` 获取最新 `rowVersion`，不要盲目覆盖。
 5. 若返回 `403` 且 `details.reason === "author_guild_required"`，说明作者账号尚未加入工坊自有 Discord 社区服务器，请提示作者加入后再试。
 6. 若返回 `403` 且 `details.reason === "submission_token_scope"`，说明调用了超出投稿权限的接口；请改用支持的操作或提醒作者在网页端手动完成。
