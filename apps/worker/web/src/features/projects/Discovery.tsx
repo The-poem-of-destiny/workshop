@@ -634,7 +634,15 @@ export function Discovery({
     );
   if (homeStatus === "error" || !discovery?.ok || !discovery.data.items.length) return null;
   const items = discovery.data.items;
-  // Keep existing controls and selected card mounted when only an endorsement changes.
-  // A new visit draws from the current eligibility; an open view keeps its order.
-  return <DiscoveryBrowser items={items} now={now} onOpen={onOpen} onAuthor={onAuthor} />;
+  // Keep existing controls and selected card mounted while the batch stays the same.
+  // A new batch or a new visit draws fresh order from the current eligibility.
+  return (
+    <DiscoveryBrowser
+      key={discovery.data.batchId ?? "none"}
+      items={items}
+      now={now}
+      onOpen={onOpen}
+      onAuthor={onAuthor}
+    />
+  );
 }
