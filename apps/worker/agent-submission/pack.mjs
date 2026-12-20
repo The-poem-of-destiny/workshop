@@ -16,7 +16,7 @@ import path from "node:path";
 
 const FRONTMATTER_RE = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n)?/;
 const DANGEROUS_KEYS = new Set(["__proto__", "prototype", "constructor"]);
-const STRING_FRONTMATTER_KEYS = new Set(["comment", "findRegex", "id", "scriptName"]);
+const STRING_FRONTMATTER_KEYS = new Set(["entryKey", "comment", "findRegex", "id", "scriptName"]);
 const MULTILINE_SCALAR_RE = /^[|>][+-]?\d*$/;
 
 function fail(message, details) {
@@ -230,7 +230,13 @@ async function prepareUnpackDir(targetDir, force) {
   }
 }
 
-function extractWorldbookEntries(json) {
+function extractWorldbookSource(json) {
+  if (Array.isArray(json)) {
+    return {
+      container: "root-array",
+      items: json.map((entry) => ({ entry })),
+    };
+  }
   const raw =
     json?.entries ??
     json?.data?.entries ??
@@ -242,23 +248,34 @@ function extractWorldbookEntries(json) {
   if (!raw || typeof raw !== "object") {
     fail("世界书 JSON 缺少 entries 对象或数组");
   }
-  return Array.isArray(raw) ? raw : Object.values(raw);
+  if (Array.isArray(raw)) {
+    return {
+      container: "entries-array",
+      items: raw.map((entry) => ({ entry })),
+    };
+  }
+  return {
+    container: "entries-object",
+    items: Object.entries(raw).map(([objectKey, entry]) => ({ objectKey, entry })),
+  };
 }
 
 async function unpackWorldbook(inputPath, outDir, { force = false } = {}) {
   const raw = JSON.parse(await readFile(inputPath, "utf8"));
-  const list = extractWorldbookEntries(raw);
+  const { container, items } = extractWorldbookSource(raw);
   const entriesDir = path.join(outDir, "entries");
   await prepareUnpackDir(entriesDir, force);
+  await writeFile(path.join(outDir, "worldbook.meta.json"), `${JSON.stringify({ container }, null, 2)}\n`, "utf8");
 
-  const padWidth = Math.max(3, String(list.length).length);
+  const padWidth = Math.max(3, String(items.length).length);
   const written = [];
-  for (let i = 0; i < list.length; i += 1) {
-    const entry = list[i];
+  for (let i = 0; i < items.length; i += 1) {
+    const { objectKey, entry } = items[i];
     if (!entry || typeof entry !== "object") continue;
     const { content, ...rest } = entry;
     const bodyText = content == null ? "" : String(content);
     const meta = {
+      ...(objectKey !== undefined ? { entryKey: String(objectKey) } : {}),
       uid: rest.uid ?? i,
       comment: rest.comment ?? rest.name ?? `entry-${i}`,
       disable: Boolean(rest.disable),
@@ -294,29 +311,52 @@ async function unpackWorldbook(inputPath, outDir, { force = false } = {}) {
     written.push(path.relative(outDir, filePath));
   }
 
-  return { inputPath, outDir, entryCount: written.length, files: written };
+  return { inputPath, outDir, container, entryCount: written.length, files: written };
 }
 
 async function resolveWorldbookSourceDir(srcDir) {
   const candidateEntriesDir = path.join(srcDir, "entries");
   try {
     const info = await stat(candidateEntriesDir);
-    if (info.isDirectory()) return candidateEntriesDir;
+    if (info.isDirectory()) return { effectiveDir: candidateEntriesDir, metaDir: srcDir };
   } catch (err) {
     if (err && err.code !== "ENOENT") {
       fail(`无法读取目录 ${candidateEntriesDir}`, String(err));
     }
   }
-  return srcDir;
+  return { effectiveDir: srcDir, metaDir: path.dirname(path.resolve(srcDir)) };
+}
+
+async function readWorldbookContainerMeta(srcDir, metaDir) {
+  for (const candidateDir of [srcDir, metaDir]) {
+    try {
+      const text = await readFile(path.join(candidateDir, "worldbook.meta.json"), "utf8");
+      const parsed = JSON.parse(text);
+      if (
+        parsed?.container === "root-array" ||
+        parsed?.container === "entries-array" ||
+        parsed?.container === "entries-object"
+      ) {
+        return parsed.container;
+      }
+    } catch (err) {
+      if (err && err.code !== "ENOENT") {
+        fail(`无法解析 worldbook.meta.json（${candidateDir}）`, String(err));
+      }
+    }
+  }
+  return "entries-object";
 }
 
 async function packWorldbook(srcDir, outputPath) {
-  const effectiveDir = await resolveWorldbookSourceDir(srcDir);
+  const { effectiveDir, metaDir } = await resolveWorldbookSourceDir(srcDir);
+  const container = await readWorldbookContainerMeta(srcDir, metaDir);
   const files = await listMarkdownFiles(effectiveDir);
   if (files.length === 0) fail(`未在 ${effectiveDir} 下找到任何 .md 条目文件`);
 
   const parsedFiles = [];
   const usedUids = new Set();
+  const usedEntryKeys = new Set();
   for (const filePath of files) {
     const { meta, body } = parseFrontmatter(await readFile(filePath, "utf8"), filePath);
     let explicitUid;
@@ -330,7 +370,19 @@ async function packWorldbook(srcDir, outputPath) {
       usedUids.add(meta.uid);
       explicitUid = meta.uid;
     }
-    parsedFiles.push({ filePath, meta, body, explicitUid });
+    let explicitEntryKey;
+    if (meta.entryKey !== undefined && meta.entryKey !== null) {
+      const normalizedKey = String(meta.entryKey);
+      if (!normalizedKey || DANGEROUS_KEYS.has(normalizedKey)) {
+        fail(`世界书条目 entryKey 非法（${filePath}）：${JSON.stringify(meta.entryKey)}`);
+      }
+      if (usedEntryKeys.has(normalizedKey)) {
+        fail(`检测到重复的世界书条目 entryKey="${normalizedKey}"（${filePath}）`);
+      }
+      usedEntryKeys.add(normalizedKey);
+      explicitEntryKey = normalizedKey;
+    }
+    parsedFiles.push({ filePath, meta, body, explicitUid, explicitEntryKey });
   }
 
   let nextAutoUid = 0;
@@ -340,9 +392,18 @@ async function packWorldbook(srcDir, outputPath) {
     return nextAutoUid;
   };
 
-  const entries = {};
+  let nextAutoKey = 0;
+  const allocateEntryKey = () => {
+    while (usedEntryKeys.has(String(nextAutoKey))) nextAutoKey += 1;
+    const key = String(nextAutoKey);
+    usedEntryKeys.add(key);
+    return key;
+  };
+
+  const builtEntries = [];
+  const entriesObject = {};
   for (let i = 0; i < parsedFiles.length; i += 1) {
-    const { filePath, meta, body, explicitUid } = parsedFiles[i];
+    const { filePath, meta, body, explicitUid, explicitEntryKey } = parsedFiles[i];
     const extra = sanitizeExtra(meta.extra);
     if ("comment" in meta && "name" in extra) {
       delete extra.name;
@@ -375,12 +436,23 @@ async function packWorldbook(srcDir, outputPath) {
       cooldown: typeof meta.cooldown === "number" ? meta.cooldown : 0,
       delay: typeof meta.delay === "number" ? meta.delay : 0,
     };
-    entries[String(i)] = entry;
+    builtEntries.push(entry);
+    if (container === "entries-object") {
+      const objectKey = explicitEntryKey ?? allocateEntryKey();
+      entriesObject[objectKey] = entry;
+    }
   }
 
+  const outputPayload =
+    container === "root-array"
+      ? builtEntries
+      : container === "entries-array"
+        ? { entries: builtEntries }
+        : { entries: entriesObject };
+
   await mkdir(path.dirname(path.resolve(outputPath)), { recursive: true });
-  await writeFile(outputPath, `${JSON.stringify({ entries }, null, 2)}\n`, "utf8");
-  return { srcDir: effectiveDir, outputPath, entryCount: parsedFiles.length };
+  await writeFile(outputPath, `${JSON.stringify(outputPayload, null, 2)}\n`, "utf8");
+  return { srcDir: effectiveDir, outputPath, container, entryCount: parsedFiles.length };
 }
 
 function extractRegexList(json) {

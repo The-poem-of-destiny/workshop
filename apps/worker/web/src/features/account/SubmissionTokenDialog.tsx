@@ -14,6 +14,9 @@ import {
 
 const DURATION_OPTIONS = [7, 30, 60, 90] as const;
 
+type TokenLoadState =
+  { kind: "loading" } | { kind: "ready"; token: SubmissionTokenMetadata | null } | { kind: "error"; message: string };
+
 function formatDateTime(iso: string | null): string {
   if (!iso) return "未使用";
   const date = new Date(iso);
@@ -43,10 +46,9 @@ export function SubmissionTokenDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const [status, setStatus] = useState<SubmissionTokenMetadata | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loadState, setLoadState] = useState<TokenLoadState>({ kind: "loading" });
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [expiresInDays, setExpiresInDays] = useState<number>(SUBMISSION_TOKEN_DEFAULT_DAYS);
   const [revealedToken, setRevealedToken] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<"token" | "manifest" | "skill" | null>(null);
@@ -66,21 +68,23 @@ export function SubmissionTokenDialog({
     }
   }, []);
 
-  const loadStatus = useCallback(async () => {
+  const loadStatus = useCallback(async (options?: { preserveActionError?: boolean }) => {
     const seq = ++loadSeqRef.current;
-    setLoading(true);
-    setError(null);
+    setLoadState({ kind: "loading" });
+    setConfirmAction(null);
+    if (!options?.preserveActionError) {
+      setActionError(null);
+    }
     try {
       const response = await api.submissionToken();
       if (seq !== loadSeqRef.current) return;
-      setStatus(response.token);
+      setLoadState({ kind: "ready", token: response.token });
     } catch (err) {
       if (seq !== loadSeqRef.current) return;
-      setError(formatUserError(err) || "读取投稿令牌状态失败，请稍后重试。");
-    } finally {
-      if (seq === loadSeqRef.current) {
-        setLoading(false);
-      }
+      setLoadState({
+        kind: "error",
+        message: formatUserError(err) || "读取投稿令牌状态失败，请稍后重试。",
+      });
     }
   }, []);
 
@@ -91,6 +95,7 @@ export function SubmissionTokenDialog({
       setRevealedToken(null);
       setCopiedKey(null);
       setConfirmAction(null);
+      setActionError(null);
       return;
     }
     void loadStatus();
@@ -107,7 +112,7 @@ export function SubmissionTokenDialog({
   const handleCopy = async (key: "token" | "manifest" | "skill", value: string) => {
     const ok = await copyText(value);
     if (!ok) {
-      setError("复制失败，请手动选中文本复制。");
+      setActionError("复制失败，请手动选中文本复制。");
       return;
     }
     clearCopyTimer();
@@ -118,42 +123,49 @@ export function SubmissionTokenDialog({
     }, 2000);
   };
 
+  const status = loadState.kind === "ready" ? loadState.token : null;
+  const isReady = loadState.kind === "ready";
+  const hasActiveToken = Boolean(status && !status.expired);
+
   const performRotate = async () => {
+    if (!isReady) return;
     loadSeqRef.current += 1;
     setBusy(true);
-    setError(null);
+    setActionError(null);
     setConfirmAction(null);
     try {
       const result = await api.rotateSubmissionToken(expiresInDays);
-      setStatus(result.status);
+      setLoadState({ kind: "ready", token: result.status });
       setRevealedToken(result.token);
       setCopiedKey(null);
     } catch (err) {
-      setError(formatUserError(err) || "生成或刷新投稿令牌失败，请稍后重试。");
+      setActionError(formatUserError(err) || "生成或刷新投稿令牌失败，请先核对当前状态后重试。");
+      await loadStatus({ preserveActionError: true });
     } finally {
       setBusy(false);
     }
   };
 
   const performRevoke = async () => {
+    if (!isReady) return;
     loadSeqRef.current += 1;
     setBusy(true);
-    setError(null);
+    setActionError(null);
     setConfirmAction(null);
     try {
       await api.revokeSubmissionToken();
-      setStatus(null);
+      setLoadState({ kind: "ready", token: null });
       setRevealedToken(null);
     } catch (err) {
-      setError(formatUserError(err) || "吊销投稿令牌失败，请稍后重试。");
+      setActionError(formatUserError(err) || "吊销投稿令牌失败，请先核对当前状态后重试。");
+      await loadStatus({ preserveActionError: true });
     } finally {
       setBusy(false);
     }
   };
 
-  const hasActiveToken = Boolean(status && !status.expired);
-
   const handleRotateClick = () => {
+    if (!isReady || busy) return;
     if (hasActiveToken && confirmAction !== "rotate") {
       setConfirmAction("rotate");
       return;
@@ -162,12 +174,15 @@ export function SubmissionTokenDialog({
   };
 
   const handleRevokeClick = () => {
+    if (!isReady || busy) return;
     if (hasActiveToken && confirmAction !== "revoke") {
       setConfirmAction("revoke");
       return;
     }
     void performRevoke();
   };
+
+  const bannerError = actionError ?? (loadState.kind === "error" ? loadState.message : null);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -199,9 +214,9 @@ export function SubmissionTokenDialog({
             {SUBMISSION_TOKEN_DEFAULT_DAYS} 天，最长可设为 {SUBMISSION_TOKEN_MAX_DAYS} 天。
           </div>
 
-          {error ? (
+          {bannerError ? (
             <div className="rounded-lg border border-danger/45 bg-danger/12 px-3 py-2 text-xs text-danger" role="alert">
-              {error}
+              {bannerError}
             </div>
           ) : null}
 
@@ -233,8 +248,16 @@ export function SubmissionTokenDialog({
           ) : null}
 
           <div className="rounded-lg border border-border bg-surface-raised p-3.5">
-            {loading ? (
+            {loadState.kind === "loading" ? (
               <p className="text-xs text-muted">正在加载令牌状态…</p>
+            ) : loadState.kind === "error" ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <p className="text-muted">未能确认当前令牌状态，为避免误作废已有令牌已暂停变更操作。</p>
+                <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => void loadStatus()}>
+                  <RefreshCcw aria-hidden="true" className="size-3.5" />
+                  <span>重新读取</span>
+                </Button>
+              </div>
             ) : status ? (
               <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs">
                 <dt className="text-muted">当前令牌</dt>
@@ -270,7 +293,7 @@ export function SubmissionTokenDialog({
                   <button
                     key={days}
                     type="button"
-                    disabled={busy}
+                    disabled={busy || !isReady}
                     aria-pressed={expiresInDays === days}
                     onClick={() => setExpiresInDays(days)}
                     className={
@@ -302,14 +325,14 @@ export function SubmissionTokenDialog({
                   type="button"
                   size="sm"
                   variant={confirmAction === "revoke" ? "destructive" : "ghost"}
-                  disabled={busy || loading}
+                  disabled={busy || !isReady}
                   onClick={handleRevokeClick}
                 >
                   <Trash2 aria-hidden="true" className="size-3.5" />
                   <span>{confirmAction === "revoke" ? "确认吊销" : "吊销令牌"}</span>
                 </Button>
               ) : null}
-              <Button type="button" size="sm" disabled={busy || loading} onClick={handleRotateClick}>
+              <Button type="button" size="sm" disabled={busy || !isReady} onClick={handleRotateClick}>
                 <RefreshCcw aria-hidden="true" className="size-3.5" />
                 <span>
                   {confirmAction === "rotate" ? "确认刷新" : status ? "刷新令牌（作废旧令牌）" : "生成投稿令牌"}

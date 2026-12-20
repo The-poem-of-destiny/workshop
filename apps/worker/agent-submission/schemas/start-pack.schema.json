@@ -37,7 +37,7 @@
     "StartEquipmentData": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "type", "tag", "rarity", "effect", "description"],
+      "required": ["name", "type", "rarity", "effect", "description"],
       "properties": {
         "name": { "type": "string", "minLength": 1 },
         "type": { "type": "string", "minLength": 1 },
@@ -51,7 +51,7 @@
     "StartItemData": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "type", "tag", "rarity", "effect", "description"],
+      "required": ["name", "type", "rarity", "effect", "description"],
       "properties": {
         "name": { "type": "string", "minLength": 1 },
         "type": { "type": "string", "minLength": 1 },
@@ -65,7 +65,7 @@
     "StartSkillData": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "type", "tag", "rarity", "effect", "description"],
+      "required": ["name", "type", "rarity", "effect", "description"],
       "properties": {
         "name": { "type": "string", "minLength": 1 },
         "type": { "type": "string", "minLength": 1 },
@@ -79,9 +79,8 @@
     "StartPartnerEquipmentData": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name"],
       "properties": {
-        "name": { "type": "string", "minLength": 1 },
+        "name": { "type": "string" },
         "type": { "type": "string" },
         "tag": { "type": "array", "items": { "type": "string" } },
         "rarity": { "$ref": "#/$defs/StartRarity" },
@@ -93,10 +92,10 @@
     "StartPartnerSkillData": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name"],
+      "required": ["name", "type", "rarity", "effect", "description"],
       "properties": {
         "name": { "type": "string", "minLength": 1 },
-        "type": { "type": "string" },
+        "type": { "type": "string", "minLength": 1 },
         "tag": { "type": "array", "items": { "type": "string" } },
         "rarity": { "$ref": "#/$defs/StartRarity" },
         "effect": { "type": "object", "additionalProperties": { "type": "string" } },

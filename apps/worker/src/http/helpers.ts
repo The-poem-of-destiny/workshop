@@ -32,10 +32,10 @@ export function sessionToken(c: Context<{ Bindings: Env }>): string {
   return header?.startsWith("Bearer ") ? header.slice("Bearer ".length) : "";
 }
 
-export async function requireSession(c: Context<{ Bindings: Env }>) {
+export async function requireSession(c: Context<{ Bindings: Env }>, options?: { allowSubmissionToken?: boolean }) {
   const token = sessionToken(c);
   if (!token) return null;
-  return dataClient(c.executionCtx).identitySession(token);
+  return dataClient(c.executionCtx).identitySession(token, options);
 }
 
 export function shouldSampleRequest(status: number, rate: number, random: number): boolean {

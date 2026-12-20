@@ -63,7 +63,7 @@ meRoutes.post("/policy-acceptance", async (c) => {
 });
 
 meRoutes.get("/collections", async (c) => {
-  const result = await dataClient(c.executionCtx).authorListCollections(sessionToken(c));
+  const result = await dataClient(c.executionCtx).authorListCollections(c.req.header("authorization"));
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
   if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);

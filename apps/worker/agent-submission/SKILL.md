@@ -1,6 +1,6 @@
 ---
 name: workshop-author-submission
-version: "2026-12-20.6"
+version: "2026-12-20.7"
 targetCardVersion: "命定之诗与黄昏之歌 v4.3.4"
 description: 使用工坊「作者投稿专用令牌」查阅参考资料与 JSON Schema、打包/解包世界书与正则、运行官方检查器、创建草稿、上传文件并送审。
 ---
@@ -14,7 +14,7 @@ description: 使用工坊「作者投稿专用令牌」查阅参考资料与 JSO
 `<API_BASE_URL>/api/v1/agent/submission/manifest`
 
 对比返回的清单：
-1. 若 `skillVersion` 与你当前使用的版本（`2026-12-20.6`）不同，或任一文件的 `sha256` 与本地缓存不一致：
+1. 若 `skillVersion` 与你当前使用的版本（`2026-12-20.7`）不同，或任一文件的 `sha256` 与本地缓存不一致：
    - 立即按清单中的 `files.skill.url`、`files.script.url`（`submit.mjs`）、`files.pack.url`（`pack.mjs`）、`files.meta.url` 下载最新文件（**禁止携带 Token**）。
    - 执行本地内容检查时，`submit.mjs check` 会自动按 `files.checker.url` 下载并校验工坊官方 `browser-checker.js`（**同样禁止携带 Token**，不要自行修改检查器代码）。
    - 每个下载的文件必须先计算 SHA-256 并与清单中的 `sha256` 比对，校验一致后再使用。
@@ -64,18 +64,21 @@ node submit.mjs status <projectId>
 # 3) 运行工坊官方检查器（含变量声明检查；传入 --metadata 读取 variableUsage）并生成送审体
 node submit.mjs check --worldbook ./worldbook.json [--regex ./regex.json] [--start ./start.json] [--metadata ./payload.json] --out ./submit-body.json
 
-# 4) 创建/更新草稿、上传文件与画廊（自动带 Idempotency-Key / If-Match）
-node submit.mjs create-project --file payload.json
-node submit.mjs patch-project <projectId> --file patch.json
-node submit.mjs create-version <projectId> [--file patch.json]
-node submit.mjs upload <projectId> <versionId> <kind> <filePath>        # kind: worldbook|regex|start|cover
-node submit.mjs delete-entry <projectId> <versionId> <kind> <entryKey>
-node submit.mjs upload-gallery <projectId> <slot> <imagePath>          # slot: 0|1
-node submit.mjs delete-gallery <projectId> <slot>
+# 4) 新建项目草稿（先生成并保存 UUID v4 幂等键，断网/超时重试同一意图时务必复用同一个键，避免建出无法删除的多余草稿）
+IDEM_KEY=$(node -e "console.log(crypto.randomUUID())")
+node submit.mjs create-project --idempotency-key "$IDEM_KEY" --file payload.json
 
-# 5) 确认已在酒馆实测后，直接提交送审或撤回
-node submit.mjs submit <projectId> <versionId> --file ./submit-body.json
-node submit.mjs withdraw <projectId> <submissionId> [--row-version <rowVersion>]
+# 5) 更新草稿、上传文件与画廊（所有变更命令必须显式传上次 draft 或写入回执返回的 --row-version，严禁跳过版本校验）
+node submit.mjs patch-project <projectId> --row-version <rowVersion> --file patch.json
+node submit.mjs create-version <projectId> --row-version <rowVersion> [--file patch.json]
+node submit.mjs upload <projectId> <versionId> <kind> <filePath> --row-version <rowVersion>  # kind: worldbook|regex|start|cover
+node submit.mjs delete-entry <projectId> <versionId> <kind> <entryKey> --row-version <rowVersion>
+node submit.mjs upload-gallery <projectId> <slot> <imagePath> --row-version <rowVersion>    # slot: 0|1
+node submit.mjs delete-gallery <projectId> <slot> --row-version <rowVersion>
+
+# 6) 确认已在酒馆实测后，使用最后一次上传/核对对应的 rowVersion 提交送审或撤回
+node submit.mjs submit <projectId> <versionId> --row-version <rowVersion> --file ./submit-body.json
+node submit.mjs withdraw <projectId> <submissionId> --row-version <rowVersion>
 ```
 
 > **图片上传提示**：封面（`cover`）与画廊（`upload-gallery`）仅支持 PNG / JPEG / WebP（不支持 GIF），硬性上限为 **≤ 1 MiB 且最长边 ≤ 4096 px**。网页端会用浏览器 Canvas 自动压缩，但零依赖的 `submit.mjs` **不做自动压缩**；若原图超限，请先用本地工具（如 `ffmpeg`、`sips`、Pillow 等）压缩或转为 WebP/JPEG 后再上传。
@@ -96,7 +99,8 @@ node pack.mjs pack-regex       ./rx-src ./regex.json
 
 **使用注意**：
 - 为防止旧文件残留混入下次打包，若目标解包目录已有 `.md` 文件，默认会拒绝覆盖；确认清空旧 `.md` 文件时传入 `--force`。
-- Frontmatter 支持标量、字符串列表（`key:` 下缩进 `- item`）与单行 JSON 对象（如 `extra: {"k": 1}`），不支持嵌套或多行 YAML 块标量；`pack-worldbook` 会检查重复 `uid`，`pack-regex` 会检查空或重复 `id`。
+- `unpack-worldbook` 会保存 `worldbook.meta.json`（记录原容器是对象还是数组）并在 frontmatter 保留原 `entryKey`，回包时原样恢复，避免无修改往返导致工坊 diff 误判条目删增；新增条目留空 `entryKey` 即可自动分配不冲突的新键。
+- Frontmatter 支持标量、字符串列表（`key:` 下缩进 `- item`）与单行 JSON 对象（如 `extra: {"k": 1}`），不支持嵌套或多行 YAML 块标量；`pack-worldbook` 会检查重复 `uid`/`entryKey`，`pack-regex` 会检查空或重复 `id`。
 - 打包完成后直接将生成的 JSON 交给 `submit.mjs check` 与 `submit.mjs upload`。
 
 ## 5. 送审门禁、警告提醒与错误处理
@@ -105,7 +109,7 @@ node pack.mjs pack-regex       ./rx-src ./regex.json
    - 若结果为 `gate: "block"`（阻断项），必须先修复并复检通过后再送审。
    - 若结果为 `gate: "warn"` 或检出警告/提示项（`warningCount > 0` / `findings` 非空），虽然不阻断送审，但**应在送审前或向作者汇报时简要列出主要警告项与对应条目**，提醒作者核对是否需要调整。
    - 未提供检查结果时服务端会记为 `gate: missing` 并转入人工队列。
-2. 若返回 `412 precondition_failed`，说明草稿已被其他操作修改，必须重新执行 `draft` 获取最新 `rowVersion`，不要盲目覆盖。
+2. 若返回 `412 precondition_failed`，说明草稿已被其他操作修改，必须重新执行 `draft` 核对当前变更内容（若内容有变动须重新运行 `check`），确认无误后再用新 `rowVersion` 重试，不要盲目覆盖或沿用旧检查结果送审。
 3. 若返回 `403` 且 `details.reason === "author_guild_required"`，说明作者账号尚未加入工坊自有 Discord 社区服务器，请提示作者加入后再试。
 4. 若返回 `403` 且 `details.reason === "submission_token_scope"`，说明调用了超出投稿权限的接口；请改用支持的操作或提醒作者在网页端手动完成。
 

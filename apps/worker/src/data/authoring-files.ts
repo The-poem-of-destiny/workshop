@@ -456,19 +456,19 @@ export async function authoringFilesFetch(request: Request, env: DataEnv): Promi
     const versionId = decodeParam(versionMatch[2]!);
     const kind = decodeParam(versionMatch[3]!);
     if (request.method === "GET" || request.method === "HEAD") {
-      const auth = await requirePolicySession(env, authorization);
+      const auth = await requirePolicySession(env, authorization, { allowSubmissionToken: true });
       if (auth.kind !== "ok") return authGuardError(auth);
       return handleGetVersionFile(env, auth.session, projectId, versionId, kind, request.method === "HEAD");
     }
     if (request.method === "PUT") {
-      const auth = await requireAuthorWriteSession(env, authorization);
+      const auth = await requireAuthorWriteSession(env, authorization, { allowSubmissionToken: true });
       if (auth.kind !== "ok") return authGuardError(auth);
       return handlePutVersionFile(request, env, auth.session, projectId, versionId, kind);
     }
   }
   const galleryMatch = /^\/api\/v1\/projects\/([^/]+)\/gallery\/([^/]+)$/.exec(pathname);
   if (galleryMatch && request.method === "PUT") {
-    const auth = await requireAuthorWriteSession(env, authorization);
+    const auth = await requireAuthorWriteSession(env, authorization, { allowSubmissionToken: true });
     if (auth.kind !== "ok") return authGuardError(auth);
     return handlePutGalleryImage(
       request,

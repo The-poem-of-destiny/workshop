@@ -1,8 +1,20 @@
 import { env, SELF } from "cloudflare:test";
 import { analyzeProjectCodeV2, routeGate } from "@workshop/content";
 import { variableUsageSchema } from "@workshop/contracts";
-import { CURRENT_POLICY_VERSION } from "@workshop/domain";
+import { CURRENT_POLICY_VERSION, parseStartContentPack } from "@workshop/domain";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  authorCreateCollection,
+  authorDeleteProject,
+  authorDeleteUnsubmittedDraft,
+  authorGetDraft,
+  authorListCollections,
+  authorSetProjectCollections,
+  authorUpdateArchive,
+  authorUpdateVisibility,
+} from "../src/data/authoring-operations.js";
+import { identitySession } from "../src/data/identity-operations.js";
+import type { DataEnv } from "../src/data/storage-guard.js";
 import { sha256Text } from "../src/http/routes/agent-submission.js";
 import { isSubmissionTokenRouteAllowed } from "../src/http/submission-token.js";
 import { hashSessionToken } from "../src/storage/sessions.js";
@@ -701,5 +713,116 @@ describe("author submission token API and manifest", () => {
       expect(routeGate(report)).toBe("pass");
       expect(report.findings).toEqual([]);
     }
+
+    // Start-pack schema aligns partner skills with parseStartContentPack
+    const startSchema = (await (
+      await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/schemas/start-pack.schema.json`)
+    ).json()) as {
+      $defs: { StartPartnerSkillData: { required: string[] } };
+    };
+    expect(startSchema.$defs.StartPartnerSkillData.required).toEqual(
+      expect.arrayContaining(["name", "type", "rarity", "effect", "description"]),
+    );
+    const makePartnerPack = (skills: unknown[]) => ({
+      format: "destiny-start-content",
+      schemaVersion: 1,
+      id: "pack-partner-test",
+      name: "测试开局",
+      officialContentVersion: "4.3.4",
+      contents: [
+        {
+          id: "c-partner",
+          category: "伙伴",
+          content: {
+            source: "inline",
+            kind: "partner",
+            data: {
+              name: "示例伙伴",
+              lifeLevel: "第一层级·普通",
+              level: 1,
+              race: "人类",
+              identity: ["冒险者"],
+              career: ["剑士"],
+              personality: "冷静",
+              like: "茶",
+              app: "短发",
+              cloth: "风衣",
+              equip: [{ name: "铁剑" }],
+              attributes: { strength: 5, dexterity: 5, constitution: 5, intelligence: 5, mind: 5 },
+              stairway: { isOpen: false },
+              isContract: false,
+              affinity: 0,
+              skills,
+            },
+          },
+        },
+      ],
+      openings: [],
+    });
+    expect(parseStartContentPack(makePartnerPack([{ name: "X" }])).ok).toBe(false);
+    expect(
+      parseStartContentPack(
+        makePartnerPack([
+          { name: "X", type: "主动", rarity: "common", effect: { 伤害: "10" }, description: "基础技能" },
+        ]),
+      ).ok,
+    ).toBe(true);
+  });
+
+  it("denies submission tokens by default in direct data-layer operations (collections, delete, visibility, archive)", async () => {
+    await seedAuthorWithSession("u-data-guard", "sess-data-guard");
+    const tokRes = await SELF.fetch(`${ORIGIN}/api/v1/me/submission-token`, {
+      method: "PUT",
+      headers: { Authorization: "Bearer sess-data-guard", "Content-Type": "application/json" },
+      body: JSON.stringify({ expiresInDays: 30 }),
+    });
+    const { token: subToken } = (await tokRes.json()) as { token: string };
+    const created = (await (
+      await SELF.fetch(`${ORIGIN}/api/v1/projects`, {
+        method: "POST",
+        headers: { Authorization: "Bearer sess-data-guard", "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "数据层守卫测试", projectType: "角色" }),
+      })
+    ).json()) as { project: { id: string }; rowVersion: number; workingVersionId: string };
+
+    const dataEnv = env as unknown as DataEnv;
+    const subBearer = `Bearer ${subToken}`;
+
+    // Non-submission operations MUST reject submission tokens directly at the data layer
+    expect(await identitySession(dataEnv, subToken)).toBeNull();
+    expect((await authorListCollections(dataEnv, subBearer)).kind).toBe("unauthorized");
+    expect(
+      (await authorCreateCollection(dataEnv, subBearer, { title: "测试合集", description: "", projectIds: [] })).kind,
+    ).toBe("unauthorized");
+    expect((await authorSetProjectCollections(dataEnv, subBearer, created.project.id, [])).kind).toBe("unauthorized");
+    expect((await authorDeleteProject(dataEnv, subBearer, created.project.id, created.rowVersion)).kind).toBe(
+      "unauthorized",
+    );
+    expect(
+      (
+        await authorDeleteUnsubmittedDraft(
+          dataEnv,
+          subBearer,
+          created.project.id,
+          created.workingVersionId,
+          created.rowVersion,
+        )
+      ).kind,
+    ).toBe("unauthorized");
+    expect(
+      (
+        await authorUpdateVisibility(dataEnv, subBearer, created.project.id, created.rowVersion, {
+          visibility: "private",
+        })
+      ).kind,
+    ).toBe("unauthorized");
+    expect(
+      (await authorUpdateArchive(dataEnv, subBearer, created.project.id, created.rowVersion, { archived: true })).kind,
+    ).toBe("unauthorized");
+
+    // Allowlisted submission operation explicitly opts in and succeeds
+    expect((await authorGetDraft(dataEnv, subBearer, created.project.id)).kind).toBe("ok");
+    // Normal login session still works on non-submission operations
+    expect((await authorListCollections(dataEnv, "Bearer sess-data-guard")).kind).toBe("ok");
   });
 });

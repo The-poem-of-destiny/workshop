@@ -11,6 +11,7 @@ import path from "node:path";
 import vm from "node:vm";
 
 const TOKEN_PREFIX = "cw_sub_";
+const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_TEXT_UPLOAD_BYTES = 10 * 1024 * 1024;
 const MAX_IMAGE_UPLOAD_BYTES = 1 * 1024 * 1024;
 
@@ -51,6 +52,16 @@ function parseFlag(args, name) {
   const value = args[idx + 1];
   if (value === undefined) fail(`参数 ${name} 缺少值`);
   args.splice(idx, 2);
+  return value;
+}
+
+function requireRowVersion(args, cmdName) {
+  const value = parseFlag(args, "--row-version");
+  if (!value || !/^[1-9]\d*$/.test(value)) {
+    fail(
+      `${cmdName} 必须显式传入 --row-version <正整数>（使用上次 draft 或写入回执中的 rowVersion，避免覆盖并发修改或携带旧检查结果送审）`,
+    );
+  }
   return value;
 }
 
@@ -429,15 +440,22 @@ async function main() {
         "  projects                                            查看本人项目列表",
         "  draft <projectId>                                   查看项目草稿与最新 rowVersion",
         "  status <projectId>                                  查看项目投稿历史",
-        "  create-project --file <payload.json>                新建项目草稿",
-        "  patch-project <projectId> --file <patch.json>       修改草稿元数据（自动带 If-Match）",
-        "  create-version <projectId> [--file <patch.json>]    基于已发布项目新建工作版本",
-        "  upload <projectId> <versionId> <kind> <file>        上传 worldbook|regex|start|cover",
-        "  delete-entry <projectId> <versionId> <kind> <key>   删除草稿中的单条内容条目",
-        "  upload-gallery <projectId> <slot> <image>           上传画廊图（slot: 0|1）",
-        "  delete-gallery <projectId> <slot>                   删除画廊图（slot: 0|1）",
-        "  submit <projectId> <versionId> [--file <body.json>] 直接提交送审",
-        "  withdraw <projectId> <submissionId> [--row-version <n>] 撤回待审提交",
+        "  create-project --file <payload.json> [--idempotency-key <uuid>]",
+        "                                                      新建项目草稿（建议先生成并保存 UUID v4 幂等键以便重试）",
+        "  patch-project <projectId> --row-version <n> --file <patch.json>",
+        "                                                      修改草稿元数据（须传已确认的 rowVersion）",
+        "  create-version <projectId> --row-version <n> [--file <patch.json>]",
+        "                                                      基于已发布项目新建工作版本",
+        "  upload <projectId> <versionId> <kind> <file> --row-version <n>",
+        "                                                      上传 worldbook|regex|start|cover",
+        "  delete-entry <projectId> <versionId> <kind> <key> --row-version <n>",
+        "                                                      删除草稿中的单条内容条目",
+        "  upload-gallery <projectId> <slot> <image> --row-version <n>",
+        "                                                      上传画廊图（slot: 0|1）",
+        "  delete-gallery <projectId> <slot> --row-version <n> 删除画廊图（slot: 0|1）",
+        "  submit <projectId> <versionId> --row-version <n> [--file <body.json>]",
+        "                                                      直接提交送审（须传检查对应的 rowVersion）",
+        "  withdraw <projectId> <submissionId> --row-version <n> 撤回待审提交",
       ].join("\n"),
     );
     return;
@@ -486,24 +504,34 @@ async function main() {
     }
     case "create-project": {
       const filePath = parseFlag(args, "--file");
+      const explicitKey = parseFlag(args, "--idempotency-key");
       if (!filePath) fail("缺少 --file <payload.json>");
+      let idempotencyKey;
+      if (explicitKey !== undefined) {
+        if (!UUID_V4_RE.test(explicitKey)) {
+          fail(`--idempotency-key 必须是合法的 UUID v4，当前为 "${explicitKey}"`);
+        }
+        idempotencyKey = explicitKey;
+      } else {
+        idempotencyKey = randomUUID();
+      }
       const payload = await readJsonFile(filePath);
       result = await request("POST", "/api/v1/projects", {
         headers: {
           "Content-Type": "application/json",
-          "Idempotency-Key": randomUUID(),
+          "Idempotency-Key": idempotencyKey,
         },
         body: JSON.stringify(payload),
       });
+      result = { ...result, idempotencyKey };
       break;
     }
     case "patch-project": {
       const filePath = parseFlag(args, "--file");
-      const explicitVersion = parseFlag(args, "--row-version");
+      const rowVersion = requireRowVersion(args, "patch-project");
       const [projectId] = args;
-      if (!projectId || !filePath) fail("用法: patch-project <projectId> --file <patch.json>");
+      if (!projectId || !filePath) fail("用法: patch-project <projectId> --row-version <n> --file <patch.json>");
       const payload = await readJsonFile(filePath);
-      const rowVersion = explicitVersion ?? String((await getDraft(projectId)).rowVersion);
       result = await request("PATCH", `/api/v1/projects/${encodeURIComponent(projectId)}`, {
         headers: {
           "Content-Type": "application/json",
@@ -515,11 +543,10 @@ async function main() {
     }
     case "create-version": {
       const filePath = parseFlag(args, "--file");
-      const explicitVersion = parseFlag(args, "--row-version");
+      const rowVersion = requireRowVersion(args, "create-version");
       const [projectId] = args;
-      if (!projectId) fail("缺少 projectId");
+      if (!projectId) fail("用法: create-version <projectId> --row-version <n> [--file <patch.json>]");
       const payload = filePath ? await readJsonFile(filePath) : {};
-      const rowVersion = explicitVersion ?? String((await getDraft(projectId)).rowVersion);
       result = await request("POST", `/api/v1/projects/${encodeURIComponent(projectId)}/versions`, {
         headers: {
           "Content-Type": "application/json",
@@ -530,20 +557,19 @@ async function main() {
       break;
     }
     case "upload": {
-      const explicitVersion = parseFlag(args, "--row-version");
+      const rowVersion = requireRowVersion(args, "upload");
       const [projectId, versionId, kind, filePath] = args;
       if (!projectId || !versionId || !kind || !filePath) {
-        fail("用法: upload <projectId> <versionId> <kind> <filePath>");
+        fail("用法: upload <projectId> <versionId> <kind> <filePath> --row-version <n>");
       }
       if (kind === "gallery") {
-        fail("画廊图请使用专用命令：upload-gallery <projectId> <slot> <imagePath>（slot 为 0 或 1）");
+        fail("画廊图请使用专用命令：upload-gallery <projectId> <slot> <imagePath> --row-version <n>（slot 为 0 或 1）");
       }
       if (kind !== "worldbook" && kind !== "regex" && kind !== "start" && kind !== "cover") {
         fail(`不支持的文件类型 kind="${kind}"，允许：worldbook | regex | start | cover`);
       }
       const bytes = await readFile(filePath);
       const contentType = validateUploadPreflight(kind, bytes, filePath);
-      const rowVersion = explicitVersion ?? String((await getDraft(projectId)).rowVersion);
       result = await request(
         "PUT",
         `/api/v1/projects/${encodeURIComponent(projectId)}/versions/${encodeURIComponent(versionId)}/files/${encodeURIComponent(kind)}`,
@@ -559,15 +585,14 @@ async function main() {
       break;
     }
     case "delete-entry": {
-      const explicitVersion = parseFlag(args, "--row-version");
+      const rowVersion = requireRowVersion(args, "delete-entry");
       const [projectId, versionId, kind, entryKey] = args;
       if (!projectId || !versionId || !kind || !entryKey) {
-        fail("用法: delete-entry <projectId> <versionId> <kind> <entryKey>");
+        fail("用法: delete-entry <projectId> <versionId> <kind> <entryKey> --row-version <n>");
       }
       if (kind !== "worldbook" && kind !== "regex" && kind !== "start") {
         fail(`delete-entry 仅支持 kind=worldbook|regex|start，当前为 "${kind}"`);
       }
-      const rowVersion = explicitVersion ?? String((await getDraft(projectId)).rowVersion);
       result = await request(
         "DELETE",
         `/api/v1/projects/${encodeURIComponent(projectId)}/versions/${encodeURIComponent(versionId)}/entries/${encodeURIComponent(kind)}/${encodeURIComponent(entryKey)}`,
@@ -576,13 +601,14 @@ async function main() {
       break;
     }
     case "upload-gallery": {
-      const explicitVersion = parseFlag(args, "--row-version");
+      const rowVersion = requireRowVersion(args, "upload-gallery");
       const [projectId, slot, filePath] = args;
-      if (!projectId || !slot || !filePath) fail("用法: upload-gallery <projectId> <slot> <imagePath>");
+      if (!projectId || !slot || !filePath) {
+        fail("用法: upload-gallery <projectId> <slot> <imagePath> --row-version <n>");
+      }
       if (slot !== "0" && slot !== "1") fail(`画廊槽位 slot 仅支持 0 或 1，当前为 "${slot}"`);
       const bytes = await readFile(filePath);
       const contentType = validateUploadPreflight("gallery", bytes, filePath);
-      const rowVersion = explicitVersion ?? String((await getDraft(projectId)).rowVersion);
       result = await request(
         "PUT",
         `/api/v1/projects/${encodeURIComponent(projectId)}/gallery/${encodeURIComponent(slot)}`,
@@ -598,11 +624,10 @@ async function main() {
       break;
     }
     case "delete-gallery": {
-      const explicitVersion = parseFlag(args, "--row-version");
+      const rowVersion = requireRowVersion(args, "delete-gallery");
       const [projectId, slot] = args;
-      if (!projectId || !slot) fail("用法: delete-gallery <projectId> <slot>");
+      if (!projectId || !slot) fail("用法: delete-gallery <projectId> <slot> --row-version <n>");
       if (slot !== "0" && slot !== "1") fail(`画廊槽位 slot 仅支持 0 或 1，当前为 "${slot}"`);
-      const rowVersion = explicitVersion ?? String((await getDraft(projectId)).rowVersion);
       result = await request(
         "DELETE",
         `/api/v1/projects/${encodeURIComponent(projectId)}/gallery/${encodeURIComponent(slot)}`,
@@ -614,10 +639,9 @@ async function main() {
     }
     case "submit": {
       const filePath = parseFlag(args, "--file");
-      const explicitVersion = parseFlag(args, "--row-version");
+      const rowVersion = requireRowVersion(args, "submit");
       const [projectId, versionId] = args;
-      if (!projectId || !versionId) fail("用法: submit <projectId> <versionId> [--file <body.json>]");
-      const rowVersion = explicitVersion ?? String((await getDraft(projectId)).rowVersion);
+      if (!projectId || !versionId) fail("用法: submit <projectId> <versionId> --row-version <n> [--file <body.json>]");
       const payload = filePath ? await readJsonFile(filePath) : {};
       result = await request(
         "POST",
@@ -633,10 +657,9 @@ async function main() {
       break;
     }
     case "withdraw": {
-      const explicitVersion = parseFlag(args, "--row-version");
+      const rowVersion = requireRowVersion(args, "withdraw");
       const [projectId, submissionId] = args;
-      if (!projectId || !submissionId) fail("用法: withdraw <projectId> <submissionId>");
-      const rowVersion = explicitVersion ?? String((await getDraft(projectId)).rowVersion);
+      if (!projectId || !submissionId) fail("用法: withdraw <projectId> <submissionId> --row-version <n>");
       result = await request(
         "POST",
         `/api/v1/projects/${encodeURIComponent(projectId)}/submissions/${encodeURIComponent(submissionId)}/withdraw`,
