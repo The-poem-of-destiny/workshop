@@ -38,6 +38,7 @@ async function reviewer(env: DataEnv, authorization: string | undefined, owner =
     ? await getSessionByToken(env.DB, authorization.slice(7), env.SESSION_HASH_SECRET)
     : null;
   if (!session) return { kind: "unauthorized" as const };
+  if (session.authKind === "submission_token") return { kind: "forbidden" as const };
   if (session.banned) return { kind: "banned" as const };
   if (!session.policyAccepted) return { kind: "forbidden" as const };
   if (owner ? session.role !== "owner" : session.role !== "reviewer" && session.role !== "owner") {

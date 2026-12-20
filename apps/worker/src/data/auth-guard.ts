@@ -1,3 +1,4 @@
+import { SUBMISSION_TOKEN_PREFIX } from "@workshop/domain";
 import { type AuthenticatedSession, getSessionByToken } from "../storage/sessions.js";
 import type { DataEnv } from "./storage-guard.js";
 
@@ -12,7 +13,11 @@ export const AUTHOR_GUILD_REQUIRED_MESSAGE =
   "需要加入自有 Discord 社区服务器后才能创建或编辑作品；已有旧作仍可查看、撤回审核或删除。";
 
 function extractToken(tokenOrAuth: string | undefined): string {
-  return tokenOrAuth?.startsWith("Bearer ") ? tokenOrAuth.slice(7) : (tokenOrAuth ?? "");
+  if (!tokenOrAuth) return "";
+  if (tokenOrAuth.startsWith("Bearer ")) return tokenOrAuth.slice(7);
+  // Submission tokens must always arrive via standard Bearer auth so the gateway allowlist applies.
+  if (tokenOrAuth.startsWith(SUBMISSION_TOKEN_PREFIX)) return "";
+  return tokenOrAuth;
 }
 
 export async function requirePolicySession(

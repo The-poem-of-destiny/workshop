@@ -10,7 +10,7 @@ import {
 } from "@workshop/domain";
 
 export const AGENT_SUBMISSION_SKILL_VERSION = "2026-12-20.1";
-export const AGENT_SUBMISSION_UPDATED_AT = "2026-12-20T19:30:00.000Z";
+export const AGENT_SUBMISSION_UPDATED_AT = "2026-12-20T11:30:00.000Z";
 
 export const AGENT_SUBMISSION_SKILL_MD = `---
 name: workshop-author-submission
@@ -51,7 +51,8 @@ description: 使用工坊「作者投稿专用令牌」创建草稿、校验内�
 export WORKSHOP_BASE_URL="<API_BASE_URL>"
 export WORKSHOP_SUBMISSION_TOKEN="cw_sub_..."
 
-# 查看本人项目与草稿状态
+# 查看当前令牌对应作者信息、本人项目与草稿状态
+node submit.mjs me
 node submit.mjs projects
 node submit.mjs draft <projectId>
 node submit.mjs status <projectId>
@@ -72,7 +73,8 @@ node submit.mjs upload <projectId> <versionId> <kind> <filePath>
 node submit.mjs upload-gallery <projectId> <slot> <imagePath>
 node submit.mjs delete-gallery <projectId> <slot>
 
-# 直接提交送审（建议附带 --checker-report 或确认门禁结果）
+# 直接提交送审（推荐通过 --file 传入客户端检查结果，避免退回人工队列）
+# submit-body.json 示例：{ "gate": "pass", "checkerVersion": "<checker.revision>", "warningCount": 0, "acknowledged": true }
 node submit.mjs submit <projectId> <versionId> [--file submit-body.json]
 
 # 撤回待审提交
@@ -109,6 +111,16 @@ function fail(message, details) {
 }
 
 if (!baseUrl) fail("缺少环境变量 WORKSHOP_BASE_URL");
+let parsedBaseUrl;
+try {
+  parsedBaseUrl = new URL(baseUrl);
+} catch {
+  fail("WORKSHOP_BASE_URL 不是合法的 URL");
+}
+const isLocalHost = parsedBaseUrl.hostname === "localhost" || parsedBaseUrl.hostname === "127.0.0.1";
+if (parsedBaseUrl.protocol !== "https:" && !(parsedBaseUrl.protocol === "http:" && isLocalHost)) {
+  fail("WORKSHOP_BASE_URL 必须使用 https://（仅本地 localhost/127.0.0.1 允许 http://）");
+}
 if (!token) fail("缺少环境变量 WORKSHOP_SUBMISSION_TOKEN");
 if (!token.startsWith("${SUBMISSION_TOKEN_PREFIX}")) {
   fail("WORKSHOP_SUBMISSION_TOKEN 必须是投稿专用令牌（前缀 ${SUBMISSION_TOKEN_PREFIX}）");
@@ -145,6 +157,7 @@ async function request(method, pathname, { body, headers = {}, raw = false } = {
     method,
     headers: reqHeaders,
     body,
+    redirect: "error",
   });
   const text = await res.text();
   let json = null;

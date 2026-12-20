@@ -60,6 +60,12 @@ describe("author submission token scope allowlist", () => {
     expect(isSubmissionTokenRouteAllowed("GET", "/api/v1/downloads/p1/v1/worldbook")).toBe(false);
     expect(isSubmissionTokenRouteAllowed("GET", "/api/v1/admin/submissions")).toBe(false);
     expect(isSubmissionTokenRouteAllowed("POST", "/api/v1/admin/submissions/s1/review")).toBe(false);
+    // Edge cases
+    expect(isSubmissionTokenRouteAllowed("HEAD", "/api/v1/me/projects")).toBe(true);
+    expect(isSubmissionTokenRouteAllowed("OPTIONS", "/api/v1/projects/p1")).toBe(true);
+    expect(isSubmissionTokenRouteAllowed("GET", "/api/v1/me/projects/")).toBe(true);
+    expect(isSubmissionTokenRouteAllowed("GET", "/api/v1/projects//draft")).toBe(false);
+    expect(isSubmissionTokenRouteAllowed("GET", "/api/v1/projects/p1%2Fdraft")).toBe(false);
   });
 });
 
@@ -152,6 +158,89 @@ describe("author submission token API and manifest", () => {
       headers: { Authorization: `Bearer ${rotated.token}` },
     });
     expect(afterRevoke.status).toBe(401);
+  });
+
+  it("enforces banned, policy acceptance, expired token, and home guild checks", async () => {
+    const now = new Date().toISOString();
+    const past = "2020-01-01T00:00:00.000Z";
+
+    // Banned user cannot view or rotate token
+    await seedAuthorWithSession("u-banned", "sess-banned");
+    await bindings.DB.prepare("UPDATE users SET banned_at = ?, ban_reason = 'test' WHERE id = 'u-banned'")
+      .bind(now)
+      .run();
+    expect(
+      (
+        await SELF.fetch(`${ORIGIN}/api/v1/me/submission-token`, {
+          headers: { Authorization: "Bearer sess-banned" },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await SELF.fetch(`${ORIGIN}/api/v1/me/submission-token`, {
+          method: "PUT",
+          headers: { Authorization: "Bearer sess-banned", "Content-Type": "application/json" },
+          body: JSON.stringify({ expiresInDays: 30 }),
+        })
+      ).status,
+    ).toBe(403);
+
+    // Unaccepted policy user cannot view or rotate token, but can still revoke
+    await seedAuthorWithSession("u-nopolicy", "sess-nopolicy");
+    await bindings.DB.prepare(
+      "UPDATE users SET policy_accepted_version = NULL, policy_accepted_at = NULL WHERE id = 'u-nopolicy'",
+    ).run();
+    expect(
+      (
+        await SELF.fetch(`${ORIGIN}/api/v1/me/submission-token`, {
+          headers: { Authorization: "Bearer sess-nopolicy" },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await SELF.fetch(`${ORIGIN}/api/v1/me/submission-token`, {
+          method: "PUT",
+          headers: { Authorization: "Bearer sess-nopolicy", "Content-Type": "application/json" },
+          body: JSON.stringify({ expiresInDays: 30 }),
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await SELF.fetch(`${ORIGIN}/api/v1/me/submission-token`, {
+          method: "DELETE",
+          headers: { Authorization: "Bearer sess-nopolicy" },
+        })
+      ).status,
+    ).toBe(204);
+
+    // Expired token reports expired: true and returns 401 when used
+    await seedAuthorWithSession("u-expired", "sess-expired");
+    const created = (await (
+      await SELF.fetch(`${ORIGIN}/api/v1/me/submission-token`, {
+        method: "PUT",
+        headers: { Authorization: "Bearer sess-expired", "Content-Type": "application/json" },
+        body: JSON.stringify({ expiresInDays: 7 }),
+      })
+    ).json()) as { token: string };
+    await bindings.DB.prepare("UPDATE author_submission_tokens SET expires_at = ? WHERE user_id = 'u-expired'")
+      .bind(past)
+      .run();
+    const expiredStatus = (await (
+      await SELF.fetch(`${ORIGIN}/api/v1/me/submission-token`, {
+        headers: { Authorization: "Bearer sess-expired" },
+      })
+    ).json()) as { token: { expired: boolean } };
+    expect(expiredStatus.token.expired).toBe(true);
+    expect(
+      (
+        await SELF.fetch(`${ORIGIN}/api/v1/me/projects`, {
+          headers: { Authorization: `Bearer ${created.token}` },
+        })
+      ).status,
+    ).toBe(401);
   });
 
   it("serves public agent submission manifest with matching sha256 hashes", async () => {

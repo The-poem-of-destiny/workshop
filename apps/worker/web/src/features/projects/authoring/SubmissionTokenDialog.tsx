@@ -1,6 +1,6 @@
 import { SUBMISSION_TOKEN_DEFAULT_DAYS, SUBMISSION_TOKEN_MAX_DAYS } from "@workshop/domain";
 import { Check, Copy, KeyRound, RefreshCcw, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, formatUserError, type SubmissionTokenMetadata } from "../../../api";
 import { Button } from "../../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
@@ -43,45 +43,79 @@ export function SubmissionTokenDialog({
   const [expiresInDays, setExpiresInDays] = useState<number>(SUBMISSION_TOKEN_DEFAULT_DAYS);
   const [revealedToken, setRevealedToken] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<"token" | "manifest" | "skill" | null>(null);
+  const [confirmAction, setConfirmAction] = useState<"rotate" | "revoke" | null>(null);
+
+  const loadSeqRef = useRef(0);
+  const copyTimerRef = useRef<number | null>(null);
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const manifestUrl = `${origin}/api/v1/agent/submission/manifest`;
   const skillUrl = `${origin}/api/v1/agent/submission/skill.md`;
 
+  const clearCopyTimer = useCallback(() => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  }, []);
+
   const loadStatus = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
     try {
       const response = await api.submissionToken();
+      if (seq !== loadSeqRef.current) return;
       setStatus(response.token);
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setError(formatUserError(err) || "读取投稿令牌状态失败，请稍后重试。");
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     if (!open) {
+      loadSeqRef.current += 1;
+      clearCopyTimer();
       setRevealedToken(null);
       setCopiedKey(null);
+      setConfirmAction(null);
       return;
     }
     void loadStatus();
-  }, [open, loadStatus]);
+  }, [open, loadStatus, clearCopyTimer]);
 
-  const handleCopy = async (key: "token" | "manifest" | "skill", value: string) => {
-    if (await copyText(value)) {
-      setCopiedKey(key);
-      window.setTimeout(() => {
-        setCopiedKey((current) => (current === key ? null : current));
-      }, 2000);
-    }
+  useEffect(() => () => clearCopyTimer(), [clearCopyTimer]);
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    // Prevent losing a newly rotated token if the dialog closes mid-request.
+    if (!nextOpen && busy) return;
+    onOpenChange(nextOpen);
   };
 
-  const handleRotate = async () => {
+  const handleCopy = async (key: "token" | "manifest" | "skill", value: string) => {
+    const ok = await copyText(value);
+    if (!ok) {
+      setError("复制失败，请手动选中文本复制。");
+      return;
+    }
+    clearCopyTimer();
+    setCopiedKey(key);
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedKey((current) => (current === key ? null : current));
+      copyTimerRef.current = null;
+    }, 2000);
+  };
+
+  const performRotate = async () => {
+    loadSeqRef.current += 1;
     setBusy(true);
     setError(null);
+    setConfirmAction(null);
     try {
       const result = await api.rotateSubmissionToken(expiresInDays);
       setStatus(result.status);
@@ -94,9 +128,11 @@ export function SubmissionTokenDialog({
     }
   };
 
-  const handleRevoke = async () => {
+  const performRevoke = async () => {
+    loadSeqRef.current += 1;
     setBusy(true);
     setError(null);
+    setConfirmAction(null);
     try {
       await api.revokeSubmissionToken();
       setStatus(null);
@@ -108,8 +144,26 @@ export function SubmissionTokenDialog({
     }
   };
 
+  const hasActiveToken = Boolean(status && !status.expired);
+
+  const handleRotateClick = () => {
+    if (hasActiveToken && confirmAction !== "rotate") {
+      setConfirmAction("rotate");
+      return;
+    }
+    void performRotate();
+  };
+
+  const handleRevokeClick = () => {
+    if (hasActiveToken && confirmAction !== "revoke") {
+      setConfirmAction("revoke");
+      return;
+    }
+    void performRevoke();
+  };
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="w-[min(560px,calc(100vw-24px))] max-h-[min(86dvh,760px)] overflow-y-auto border border-border-strong bg-surface-raised p-5 text-ink shadow-[0_20px_50px_#0008] max-sm:p-4">
         <DialogHeader className="space-y-1.5 border-b border-border pb-3">
           <DialogTitle className="flex items-center gap-2 text-base font-semibold text-ink">
@@ -194,12 +248,13 @@ export function SubmissionTokenDialog({
           <div className="space-y-2.5 rounded-lg border border-border bg-surface p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-ink">有效期</span>
-              <div className="flex flex-wrap gap-1.5">
+              <fieldset className="m-0 flex flex-wrap gap-1.5 border-0 p-0" aria-label="有效期">
                 {DURATION_OPTIONS.map((days) => (
                   <button
                     key={days}
                     type="button"
                     disabled={busy}
+                    aria-pressed={expiresInDays === days}
                     onClick={() => setExpiresInDays(days)}
                     className={
                       expiresInDays === days
@@ -210,24 +265,38 @@ export function SubmissionTokenDialog({
                     {days} 天
                   </button>
                 ))}
-              </div>
+              </fieldset>
             </div>
+            {confirmAction ? (
+              <div className="rounded-md border border-warning/40 bg-warning/10 px-2.5 py-2 text-xs text-ink">
+                {confirmAction === "rotate"
+                  ? "确认刷新？当前有效令牌将立即失效，正在使用它的 AI Agent 需要更新配置。"
+                  : "确认吊销？当前有效令牌将立即失效。"}
+              </div>
+            ) : null}
             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              {confirmAction ? (
+                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmAction(null)}>
+                  取消
+                </Button>
+              ) : null}
               {status ? (
                 <Button
                   type="button"
                   size="sm"
-                  variant="ghost"
+                  variant={confirmAction === "revoke" ? "destructive" : "ghost"}
                   disabled={busy || loading}
-                  onClick={() => void handleRevoke()}
+                  onClick={handleRevokeClick}
                 >
                   <Trash2 aria-hidden="true" className="size-3.5" />
-                  <span>吊销令牌</span>
+                  <span>{confirmAction === "revoke" ? "确认吊销" : "吊销令牌"}</span>
                 </Button>
               ) : null}
-              <Button type="button" size="sm" disabled={busy || loading} onClick={() => void handleRotate()}>
+              <Button type="button" size="sm" disabled={busy || loading} onClick={handleRotateClick}>
                 <RefreshCcw aria-hidden="true" className="size-3.5" />
-                <span>{status ? "刷新令牌（作废旧令牌）" : "生成投稿令牌"}</span>
+                <span>
+                  {confirmAction === "rotate" ? "确认刷新" : status ? "刷新令牌（作废旧令牌）" : "生成投稿令牌"}
+                </span>
               </Button>
             </div>
           </div>
