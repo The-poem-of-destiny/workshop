@@ -298,25 +298,25 @@ describe("pack.mjs worldbook and regex round-trip", () => {
 });
 
 describe("submit.mjs local check, optimistic locking, and idempotency", () => {
+  it("rejects misplaced regex arrays and oversized books before normalizing uploads", () => {
+    const file = path.join(createTempDir(), "book.json");
+    const check = () =>
+      runNodeScript(SUBMIT_SCRIPT, ["check", "--worldbook", file, "--checker-file", BROWSER_CHECKER_PATH]);
+    writeFileSync(file, JSON.stringify([{ findRegex: "a", replaceString: "b" }]));
+    assert.match(check().stderr, /正则/);
+    writeFileSync(file, JSON.stringify({ entries: Array.from({ length: 2001 }, (_, uid) => ({ uid, content: "x" })) }));
+    assert.match(check().stderr, /2000/);
+  });
+
   it("enforces variableUsage via official browser-checker.js and supports --metadata", () => {
     const dir = createTempDir();
     const wbPath = path.join(dir, "wb.json");
     const metaPath = path.join(dir, "meta.json");
     const outPath = path.join(dir, "submit-body.json");
 
-    writeFileSync(
-      wbPath,
-      JSON.stringify({
-        entries: {
-          0: {
-            uid: 0,
-            comment: "测试事件",
-            content: "<%_ { setMessageVar('stat_data.事件.信号', ['ev_1']); } _%>",
-          },
-        },
-      }),
-      "utf8",
-    );
+    // A legacy array from pack.mjs, with a script over the Worker's first-pass budget.
+    const content = `<%_ { /*${"a".repeat(210_000)}*/ setMessageVar('stat_data.事件.信号', ['ev_1']); } _%>`;
+    writeFileSync(wbPath, JSON.stringify([{ uid: 0, comment: "测试事件", content }]), "utf8");
 
     const withoutMeta = runNodeScript(SUBMIT_SCRIPT, [
       "check",
