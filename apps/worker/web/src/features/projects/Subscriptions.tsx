@@ -28,6 +28,13 @@ import {
   subscriptionBatch,
   subscriptionTarget,
 } from "./subscriptionBatch";
+import {
+  filterAndSortSubscriptions,
+  SUBSCRIPTION_SORT_OPTIONS,
+  type SubscriptionSortKey,
+  sortSubscriptions,
+  summarizeSubscriptionTypes,
+} from "./subscriptionList";
 import type { SubscriptionMutations } from "./subscriptionUpdates";
 import {
   WS_ACTIONS,
@@ -224,6 +231,9 @@ export function Subscriptions({
 }) {
   const [items, setItems] = useState<ProjectSummary[]>([]);
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<SubscriptionSortKey>("updated");
+  const [selectedType, setSelectedType] = useState<string | null>(null);
+  const [onlyUpdated, setOnlyUpdated] = useState(false);
   const [completedReload, setCompletedReload] = useState(-1);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -259,29 +269,36 @@ export function Subscriptions({
       ),
     [items, pendingWrites, subscriptionOverrides],
   );
-  const visibleItems = useMemo(() => {
-    const needle = search.trim().toLocaleLowerCase();
-    return subscribedItems.filter((project) => {
-      if (!needle) return true;
-      return [
-        project.title,
-        project.description ?? "",
-        project.author.name,
-        project.projectType,
-        ...project.includedTypes,
-        ...project.tags,
-      ]
-        .join(" ")
-        .toLocaleLowerCase()
-        .includes(needle);
-    });
-  }, [subscribedItems, search]);
+  const sortedSubscribedItems = useMemo(() => sortSubscriptions(subscribedItems, sort), [subscribedItems, sort]);
+  const typeOptions = useMemo(() => summarizeSubscriptionTypes(subscribedItems), [subscribedItems]);
+  const visibleTypeOptions = useMemo(() => {
+    if (!selectedType || typeOptions.some((option) => option.type === selectedType)) return typeOptions;
+    return [...typeOptions, { type: selectedType, count: 0 }];
+  }, [selectedType, typeOptions]);
+  const visibleItems = useMemo(
+    () =>
+      filterAndSortSubscriptions(subscribedItems, {
+        search,
+        projectType: selectedType,
+        onlyUpdated,
+        sort,
+        updatedIds,
+      }),
+    [subscribedItems, search, selectedType, onlyUpdated, sort, updatedIds],
+  );
+  const hasActiveFilter = search.trim().length > 0 || selectedType !== null || onlyUpdated;
+
+  function resetFilters(): void {
+    setSearch("");
+    setSelectedType(null);
+    setOnlyUpdated(false);
+  }
 
   const bookGroups = useMemo(() => buildWorldbookGroups(worldbooks), [worldbooks]);
   const target = subscriptionTarget(form, bookGroups, characterName);
   const selectedProjects = useMemo(
-    () => selectedSubscriptions(subscribedItems, form.selectedIds),
-    [subscribedItems, form.selectedIds],
+    () => selectedSubscriptions(sortedSubscribedItems, form.selectedIds),
+    [sortedSubscribedItems, form.selectedIds],
   );
 
   function openBatchInstallDialog(): void {
@@ -307,6 +324,9 @@ export function Subscriptions({
     () => (updatedIds ? subscribedItems.filter((project) => updatedIds.has(project.id)).length : 0),
     [subscribedItems, updatedIds],
   );
+  const showTypeFilters = typeOptions.length > 1 || selectedType !== null;
+  const showUpdatedFilter = unreadCount > 0 || onlyUpdated;
+  const showQuickFilters = showTypeFilters || showUpdatedFilter;
 
   function openProject(project: ProjectSummary, opener: HTMLElement): void {
     onMarkSeen?.(project);
@@ -348,18 +368,95 @@ export function Subscriptions({
           </div>
         ) : null}
       </div>
-      {subscribedItems.length > 0 || search.trim().length > 0 ? (
-        <label className={`${WS_FIELD_LABEL} mb-4.5 max-w-[480px]`} htmlFor="subscription-search">
-          <span>搜索订阅</span>
-          <input
-            id="subscription-search"
-            type="search"
-            className={WS_INPUT}
-            value={search}
-            placeholder="标题、作者、标签或类型"
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        </label>
+      {subscribedItems.length > 0 || hasActiveFilter ? (
+        <section className="mb-4.5 grid gap-2.5" aria-label="订阅筛选与排序">
+          <div className="flex flex-wrap items-end gap-2.5">
+            <label className={`${WS_FIELD_LABEL} min-w-[220px] flex-1 max-w-[480px]`} htmlFor="subscription-search">
+              <span>搜索订阅</span>
+              <input
+                id="subscription-search"
+                type="search"
+                className={WS_INPUT}
+                value={search}
+                placeholder="标题、作者、标签或类型"
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </label>
+            <label className={`${WS_FIELD_LABEL} flex-none max-[560px]:w-full`} htmlFor="subscription-sort">
+              <span>排序方式</span>
+              <select
+                id="subscription-sort"
+                className={`${WS_INPUT} min-w-[136px] cursor-pointer pr-7`}
+                value={sort}
+                onChange={(event) => setSort(event.target.value as SubscriptionSortKey)}
+              >
+                {SUBSCRIPTION_SORT_OPTIONS.map((option) => (
+                  <option key={option.key} value={option.key}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {showQuickFilters || hasActiveFilter ? (
+            <fieldset className="m-0 flex flex-wrap items-center gap-1.5 border-0 p-0" aria-label="快捷筛选">
+              {showTypeFilters ? (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={selectedType === null ? "default" : "secondary"}
+                    aria-pressed={selectedType === null}
+                    onClick={() => setSelectedType(null)}
+                  >
+                    全部（{subscribedItems.length}）
+                  </Button>
+                  {visibleTypeOptions.map(({ type, count }) => (
+                    <Button
+                      key={type}
+                      type="button"
+                      size="sm"
+                      variant={selectedType === type ? "default" : "secondary"}
+                      aria-pressed={selectedType === type}
+                      onClick={() => setSelectedType((current) => (current === type ? null : type))}
+                    >
+                      {type}（{count}）
+                    </Button>
+                  ))}
+                </>
+              ) : null}
+              {showUpdatedFilter ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={onlyUpdated ? "default" : "secondary"}
+                  aria-pressed={onlyUpdated}
+                  onClick={() => setOnlyUpdated((current) => !current)}
+                >
+                  <i
+                    className={clsx("block size-1.5 shrink-0 rounded-full", onlyUpdated ? "bg-current" : "bg-accent")}
+                    aria-hidden="true"
+                  />
+                  仅看有更新（{unreadCount}）
+                </Button>
+              ) : null}
+              {hasActiveFilter ? (
+                <div className="ml-auto flex items-center gap-2 text-xs text-muted max-[560px]:ml-0">
+                  <span className="tabular-nums">
+                    显示 {visibleItems.length} / {subscribedItems.length}
+                  </span>
+                  <button
+                    type="button"
+                    className="cursor-pointer border-0 bg-transparent p-0 text-xs text-accent-strong underline-offset-2 hover:underline"
+                    onClick={resetFilters}
+                  >
+                    重置筛选
+                  </button>
+                </div>
+              ) : null}
+            </fieldset>
+          ) : null}
+        </section>
       ) : null}
       {loading ? (
         <p className={WS_STATE} role="status">
@@ -376,7 +473,14 @@ export function Subscriptions({
       ) : null}
       {!loading && !error && subscribedItems.length === 0 ? <p className={WS_EMPTY}>还没有订阅项目。</p> : null}
       {!loading && !error && subscribedItems.length > 0 && visibleItems.length === 0 ? (
-        <p className={WS_STATE}>没有符合搜索条件的订阅项目。</p>
+        <div className={`${WS_STATE} flex flex-wrap items-center gap-3`}>
+          <span>没有符合筛选条件的订阅项目。</span>
+          {hasActiveFilter ? (
+            <button type="button" className={WS_BTN} onClick={resetFilters}>
+              清空筛选
+            </button>
+          ) : null}
+        </div>
       ) : null}
       {!loading && !error && visibleItems.length > 0 ? (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-0 border-t border-border">
@@ -480,7 +584,7 @@ export function Subscriptions({
 
       {batch.open ? (
         <BatchInstallDialog
-          subscribedItems={subscribedItems}
+          subscribedItems={sortedSubscribedItems}
           form={form}
           dispatch={dispatch}
           selectedCount={selectedProjects.length}
