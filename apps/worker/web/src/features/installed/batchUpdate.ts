@@ -34,7 +34,6 @@ export async function updateBatchItem(
     cancelled ||
     risk ||
     !matchesInstallIntent(intent, preview) ||
-    preview.bindingCharacter !== undefined ||
     !preview.instance ||
     preview.instance.projectId !== instance.projectId ||
     preview.instance.version !== instance.version ||

@@ -11,6 +11,7 @@ import {
   type Plan,
   type RecordSet,
   type Row,
+  recordedBaseline,
   requireOpeningWriter,
   type SessionComparison,
   type Snapshot,
@@ -75,10 +76,8 @@ function resolvedAuthorTokenEstimate(intent: Plan["intent"], old: Plan["old"]) {
 
 // A move changes location, not the installed version or its comparison baseline.
 function migrationRecord(plan: Plan, current: RecordSet | undefined, pending: boolean): RecordSet {
-  const stale =
-    !current ||
-    (isBookHistory(current) &&
-      (current.instance.version !== plan.old!.instance.version || current.instance.state === "baselineUnknown"));
+  // Even when comparison is unavailable, a card-linked record can still own UUIDs.
+  const baseline = isBookHistory(current) ? recordedBaseline(current, plan.old!.instance.version) : current?.baseline;
   return {
     ...(pending
       ? {
@@ -92,11 +91,11 @@ function migrationRecord(plan: Plan, current: RecordSet | undefined, pending: bo
     instance: {
       ...plan.old!.instance,
       location: plan.result.target,
-      ...(stale ? { state: "baselineUnknown" as const } : {}),
+      ...(!baseline ? { state: "baselineUnknown" as const } : {}),
     },
     // Keep missing regex UUIDs as evidence of locally removed rows.
     ...(current?.regexRuleKeys ? { regexRuleKeys: current.regexRuleKeys } : {}),
-    baseline: !stale && current ? current.baseline : { book: [], regex: [], start: null },
+    baseline: baseline ?? { book: [], regex: [], start: null },
   };
 }
 
@@ -175,9 +174,9 @@ async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot, b
   if (intent.action === "install") {
     const discovered = discover(fresh);
     const seenIds = new Set<string>([id]);
-    for (const pendingId of discovered.clearedPending) {
+    for (const pendingId of discovered.vacantRecords) {
       const record = fresh.records[pendingId];
-      if (!seenIds.has(pendingId) && record?.instance.projectId === intent.project?.id) {
+      if (record?.pending && !seenIds.has(pendingId) && record.instance.projectId === intent.project?.id) {
         seenIds.add(pendingId);
         changes.push({ id: pendingId, before: record });
       }
@@ -230,19 +229,12 @@ export class InstallWriteError extends Error {
 
 function updateSessionComparison(plan: Plan, comparisons: Map<string, SessionComparison>, checkCancelled: () => void) {
   const { result, book, intent, old } = plan;
-  const previous = comparisons.get(result.instanceId);
   comparisons.delete(result.instanceId);
   if (plan.movedBookId && old) {
     comparisons.delete(plan.movedBookId);
     checkCancelled();
     // Moving a player's edited book does not turn it into the author's original.
-    const record = plan.snapshot.records[result.instanceId];
-    const original =
-      previous?.version === old.instance.version
-        ? previous
-        : record?.instance.version === old.instance.version && record.instance.state !== "baselineUnknown"
-          ? record.baseline
-          : null;
+    const original = old.comparison?.baseline;
     if (original)
       comparisons.set(plan.movedBookId, {
         character: null,
@@ -579,20 +571,10 @@ export async function applyPlan(
     const finalScan = await scan(finalScopeWorldbooks);
     verifyCompletion(plan, finalScan);
     if (intent.bindWorldbook && target) {
-      // Attachment is a character preference. Never roll a verified installation back to pending.
+      // Older sites requested attachment. Preserve their receipt without rewriting the card.
       writeOutcome = "worldbook_written_binding_unconfirmed";
       hostMayHaveWritten = true;
-      checkCancelled();
-      checkContext();
-      if (!host.bind) throw new Error("请在酒馆角色管理中手动附加世界书");
-      await host.bind(target);
-      const bindings = host.bindings();
-      if (
-        host.character() !== fresh.character ||
-        (bindings.primary !== target && !bindings.additional.includes(target))
-      ) {
-        throw new Error("角色或世界书绑定与预期不符");
-      }
+      throw new Error("请在酒馆角色管理中手动附加世界书");
     }
     return { instanceId: result.instanceId, action: intent.action, scan: finalScan };
   } catch (error) {

@@ -37,6 +37,7 @@ import {
   type RecordSet,
   type RepairTarget,
   type Row,
+  recordedBaseline,
   regexIdentity,
   type SessionComparison,
   type Snapshot,
@@ -63,7 +64,11 @@ export function selectedCharacter(context: ReturnType<NonNullable<typeof SillyTa
   return { avatar: card.avatar, name: card.name?.trim() || card.avatar };
 }
 
-export async function capture(host: InstallHost, selectedWorldbooks?: string[]): Promise<Snapshot> {
+export async function capture(
+  host: InstallHost,
+  selectedWorldbooks?: string[],
+  expandingPreview?: Snapshot,
+): Promise<Snapshot> {
   const allNames = [...host.names()].sort();
   const names =
     selectedWorldbooks === undefined
@@ -73,11 +78,13 @@ export async function capture(host: InstallHost, selectedWorldbooks?: string[]):
           return [...new Set(selectedWorldbooks.filter((name) => available.has(name)))].sort();
         })();
   const character = host.character();
+  if (expandingPreview && character !== expandingPreview.character) throw new Error("扫描期间角色已改变，请重新扫描");
   const books = new Map<string, Row[]>();
   const failures: InstallScan["failures"] = [];
   for (const name of names) {
     try {
-      books.set(name, copy(await host.book(name)));
+      // Reuse only within a single preview. Confirmation reads every book independently.
+      books.set(name, expandingPreview?.books.get(name) ?? copy(await host.book(name)));
     } catch (error) {
       failures.push({ location: name, reason: String(error) });
     }
@@ -300,7 +307,7 @@ function linkCardOpenings(snapshot: Snapshot, groups: Map<string, Group>) {
   }
 }
 
-function collectClearedPending(
+function collectVacantRecords(
   snapshot: Snapshot,
   groups: Map<string, Group>,
   health: {
@@ -312,12 +319,12 @@ function collectClearedPending(
   },
 ): string[] {
   const { records, character } = snapshot;
-  const clearedPending: string[] = [];
+  const vacantRecords: string[] = [];
   const regexReadOk = Boolean(character) && !hasCharacterRegexFailure(snapshot);
   const startReadOk =
     Boolean(character) && !hasCharacterStartFailure(snapshot) && health.startContainerReasons.size === 0;
   for (const [id, record] of Object.entries(records)) {
-    if (!record.pending || record.move || health.conflicted.has(id)) continue;
+    if ((!record.pending && !record.scriptSnapshot) || record.move || health.conflicted.has(id)) continue;
     if (record.instance.location.character && record.instance.location.character !== character) continue;
     const projectId = record.instance.projectId;
     const wb = record.instance.location.worldbook;
@@ -333,11 +340,11 @@ function collectClearedPending(
     if (!wbHealthy || !regexHealthy || !startHealthy) continue;
     const group = groups.get(id);
     if (!group?.book.length && !group?.regex.length && !group?.start) {
-      clearedPending.push(id);
+      vacantRecords.push(id);
       groups.delete(id);
     }
   }
-  return clearedPending;
+  return vacantRecords;
 }
 
 function estimateRows(rows: Iterable<Row>) {
@@ -485,6 +492,49 @@ function reportPendingGroup(
   }
 }
 
+export function installedDifferences(group: Group, baseline?: RecordSet["baseline"], bookOnly = false) {
+  const changes = differences("worldbook", baseline?.book ?? [], group.book);
+  if (!bookOnly)
+    changes.push(
+      ...differences("regex", baseline?.regex ?? [], group.regex),
+      ...startDifferences(baseline?.start, group.start),
+    );
+  return changes;
+}
+
+// A session can explain edits only after the host has established ownership.
+function compareGroup(group: Group, snapshot: Snapshot, session: SessionComparison | undefined) {
+  const { instance, book, regex, start } = group;
+  const record = snapshot.records[instance.instanceId];
+  const remembered = record?.instance;
+  let baseline = recordedBaseline(record, instance.version);
+  if (remembered?.version === instance.version && remembered.authorTokenEstimate)
+    instance.authorTokenEstimate = copy(remembered.authorTokenEstimate);
+  else delete instance.authorTokenEstimate;
+  if (session && session.character === instance.location.character && (!record || isBookHistory(record))) {
+    if (!book.length && !session.book.length && (regex.length || start)) {
+      if (Boolean(session.start) === Boolean(start) && Boolean(session.regex.length) === Boolean(regex.length))
+        instance.version = session.version;
+      baseline = session;
+    } else if (book.length && session.version === instance.version) {
+      baseline = session;
+      if (session.authorTokenEstimate) instance.authorTokenEstimate = copy(session.authorTokenEstimate);
+    }
+  }
+  instance.state = "baselineUnknown";
+  if (baseline) {
+    const crossCharacter = Boolean(instance.location.character && instance.location.character !== snapshot.character);
+    const changes = installedDifferences(group, baseline, crossCharacter);
+    group.comparison = { baseline, changes };
+    if (changes.length) instance.state = "localChanged";
+    else if (!crossCharacter) instance.state = "clean";
+  }
+  if (record?.scriptSnapshot && !instance.location.worldbook && regex.length && instance.state !== "clean") {
+    instance.version = "unknown";
+    delete instance.authorTokenEstimate;
+  }
+}
+
 function finalizeGroups(
   snapshot: Snapshot,
   groups: Map<string, Group>,
@@ -497,9 +547,9 @@ function finalizeGroups(
     suspect: Suspect;
   },
 ) {
-  const { records, character } = snapshot;
+  const { records } = snapshot;
   includeRecordedGroups(snapshot, groups);
-  const clearedPending = collectClearedPending(snapshot, groups, health);
+  const vacantRecords = collectVacantRecords(snapshot, groups, health);
   for (const [id, group] of groups) {
     if (health.conflicted.has(id)) {
       group.invalid = true;
@@ -518,40 +568,8 @@ function finalizeGroups(
     } else {
       delete group.instance.tokenEstimate;
     }
-    const remembered = records[id]?.instance;
-    if (remembered && remembered.version === group.instance.version && remembered.authorTokenEstimate) {
-      group.instance.authorTokenEstimate = copy(remembered.authorTokenEstimate);
-    } else {
-      delete group.instance.authorTokenEstimate;
-    }
-    const baseline =
-      isBookHistory(records[id]) && remembered?.version !== group.instance.version ? undefined : records[id]?.baseline;
-    const crossCharacter = Boolean(
-      group.instance.location.character && group.instance.location.character !== character,
-    );
-    // A moved, previously unrecorded instance has a location but no trusted comparison.
-    if (baseline && records[id]?.instance.state !== "baselineUnknown") {
-      group.instance.state = crossCharacter
-        ? differences("worldbook", baseline.book, group.book).length
-          ? "localChanged"
-          : "baselineUnknown"
-        : differences("worldbook", baseline.book, group.book).length ||
-            differences("regex", baseline.regex, group.regex).length ||
-            startDifferences(baseline.start ?? null, group.start).length
-          ? "localChanged"
-          : "clean";
-    }
-    if (
-      records[id]?.scriptSnapshot &&
-      !group.instance.location.worldbook &&
-      group.regex.length &&
-      group.instance.state !== "clean"
-    ) {
-      group.instance.version = "unknown";
-      delete group.instance.authorTokenEstimate;
-    }
   }
-  return clearedPending;
+  return vacantRecords;
 }
 
 function resolveInstanceId(
@@ -974,7 +992,7 @@ export function discover(snapshot: Snapshot, comparisons?: ReadonlyMap<string, S
   discoverStart(snapshot, groups, suspect, liveRegexIds);
   reportDuplicateBookProjects(groups, records, suspect);
 
-  const clearedPending = finalizeGroups(snapshot, groups, {
+  const vacantRecords = finalizeGroups(snapshot, groups, {
     conflicted,
     bookProjectBlockers,
     regexProjectBlockers,
@@ -983,35 +1001,9 @@ export function discover(snapshot: Snapshot, comparisons?: ReadonlyMap<string, S
     suspect,
   });
   const validGroups = [...groups.values()].filter((g) => !g.invalid);
-  // A comparison may explain player edits, but must never create or redirect an instance.
-  for (const { instance, book, regex, start } of validGroups) {
-    const comparison = comparisons?.get(instance.instanceId);
-    if (
-      !comparison ||
-      comparison.character !== instance.location.character ||
-      (records[instance.instanceId] && !isBookHistory(records[instance.instanceId]))
-    )
-      continue;
-    if (!book.length && !comparison.book.length && (regex.length || start)) {
-      if (Boolean(comparison.start) === Boolean(start) && Boolean(comparison.regex.length) === Boolean(regex.length))
-        instance.version = comparison.version;
-      instance.state =
-        differences("regex", comparison.regex, regex).length || startDifferences(comparison.start, start).length
-          ? "localChanged"
-          : "clean";
-      continue;
-    }
-    if (comparison.version !== instance.version || !book.length) continue;
-    instance.state =
-      differences("worldbook", comparison.book, book).length ||
-      differences("regex", comparison.regex, regex).length ||
-      startDifferences(comparison.start, start).length
-        ? "localChanged"
-        : "clean";
-    if (comparison.authorTokenEstimate) instance.authorTokenEstimate = copy(comparison.authorTokenEstimate);
-  }
+  for (const group of validGroups) compareGroup(group, snapshot, comparisons?.get(group.instance.instanceId));
   return {
-    clearedPending,
+    vacantRecords,
     groups,
     ambiguousBooks,
     bookProjectBlockers,

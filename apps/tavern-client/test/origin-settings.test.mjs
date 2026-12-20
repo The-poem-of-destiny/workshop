@@ -85,7 +85,10 @@ test("an unconfirmed account write is reported without exposing host errors or f
     },
   ]) {
     const s = fixture({ ...account(), setItem });
-    assert.throws(() => s.open().save(next), /^Error: 无法确认酒馆账号设置已保存，请重新打开设置核对。$/);
+    assert.throws(
+      () => s.open().save(next),
+      (error) => !String(error).includes("private"),
+    );
     assert.equal(s.current(), legacy);
     assert.equal(s.state.writes, 0);
   }

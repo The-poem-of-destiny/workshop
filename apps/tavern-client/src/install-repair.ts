@@ -22,15 +22,19 @@ import {
 import { verifyRecordContents } from "./record-recovery.js";
 import { isIndex, rebuildBookIndexRows } from "./workshop-yaml.js";
 
-function normalizeRepairScope(worldbooks: unknown): string[] {
-  if (!Array.isArray(worldbooks) || worldbooks.some((name) => typeof name !== "string" || !name)) {
-    throw new Error("修复范围无效，请重新扫描并确认");
-  }
+export async function captureConfirmedScope(host: InstallHost, worldbooks: unknown, action: "修复" | "转换") {
+  if (
+    !Array.isArray(worldbooks) ||
+    (action === "转换" && !worldbooks.length) ||
+    worldbooks.some((name) => typeof name !== "string" || !name) ||
+    new Set(worldbooks).size !== worldbooks.length
+  )
+    throw new Error(action + "范围无效，请重新扫描并确认");
   const confirmed = [...worldbooks].sort();
-  if (new Set(confirmed).size !== confirmed.length) {
-    throw new Error("修复范围无效，请重新扫描并确认");
-  }
-  return confirmed;
+  const snapshot = await capture(host, confirmed);
+  if (stable(snapshot.names) !== stable(confirmed)) throw new Error("世界书扫描范围已改变，请重新扫描并确认");
+  checkRepairScope(host, confirmed, snapshot.character);
+  return snapshot;
 }
 
 function normalizeRepairIds(repairIds: unknown): string[] {
@@ -100,7 +104,7 @@ function isExecutableTarget(snapshot: Snapshot, found: Discovery, target: Repair
   return true;
 }
 
-async function applyBookUpdate(
+export async function applyBookUpdate(
   host: InstallHost,
   bookName: string,
   expectedRows: Row[],
@@ -108,12 +112,19 @@ async function applyBookUpdate(
   confirmed: string[],
   expectedCharacter: string | null,
 ): Promise<void> {
+  // Both repair and legacy conversion can otherwise report a cache-only write as durable.
+  const verify = async () => {
+    if (!(await host.verifyBookSave?.(bookName))) throw new Error("无法核实世界书是否已保存，请重新扫描");
+    checkRepairScope(host, confirmed, expectedCharacter);
+  };
   checkRepairScope(host, confirmed, expectedCharacter);
+  await verify();
   await host.updateBook(bookName, (current) => {
     checkRepairScope(host, confirmed, expectedCharacter);
     if (stable(current) !== stable(expectedRows)) throw new Error("世界书已改变，请重新扫描");
     return nextRows;
   });
+  await verify();
   const actual = await host.book(bookName);
   if (stable(actual.map(projectWorldbook)) !== stable(nextRows.map(projectWorldbook))) {
     throw new Error("世界书写入后重读不一致，请重新扫描检查");
@@ -468,13 +479,9 @@ export async function executeAmbiguousRepairs(
   repairIds: unknown,
   previews: Map<string, RepairPreview>,
 ): Promise<{ repaired: number; skipped: number }> {
-  const confirmed = normalizeRepairScope(worldbooks);
   const requestedIds = normalizeRepairIds(repairIds);
-  const snapshot = await capture(host, confirmed);
-  if (stable(snapshot.names) !== stable(confirmed)) {
-    throw new Error("世界书扫描范围已改变，请重新扫描并确认");
-  }
-  checkRepairScope(host, confirmed, snapshot.character);
+  const snapshot = await captureConfirmedScope(host, worldbooks, "修复");
+  const confirmed = snapshot.names;
   const byId = new Map([...previews].map(([key, preview]) => [preview.id, key]));
   if (requestedIds.some((id) => id.startsWith("repair:") && !byId.has(id))) {
     throw new Error("清理预览已过期，请重新扫描并确认");

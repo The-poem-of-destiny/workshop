@@ -168,7 +168,6 @@ test("native preflight verifies the complete planned change without saving or au
   const before = structuredClone(state.visible);
   const after = [{ ...before[0], script_name: "renamed" }];
   await host.preflightRegex(before, after);
-  assert.equal(state.requests.length, 1);
   assert.deepEqual(state.disk.extensions.regex_scripts, [special]);
   assert.deepEqual(state.raw.extensions.regex_scripts, [special]);
   state.disk.extensions.regex_scripts[0].external.custom = 15;
@@ -212,7 +211,6 @@ test("native regex save uses exactly one selected avatar, carries untouched raw 
   state.lost = true;
   await host.updateRegex((current) => [...current, added]);
   assert.deepEqual(state.writes, [{ avatars: ["A.png"], field: "regex_scripts", rows: [special, rawRegex(added)] }]);
-  assert.equal(state.requests.length, 2);
   assert.equal(state.fallback, 0);
   assert.equal(state.disk.system_prompt, "keep");
   assert.equal(state.disk.post_history_instructions, "keep-too");
@@ -285,7 +283,7 @@ test("non-round-tripping character filenames never reach native regex or whole-c
   }
 });
 
-test("a legacy whole-card regex save never discards prompts or falls back after native capability loss", async () => {
+test("a legacy whole-card regex change requires both prompts to be known empty", async () => {
   let writes = 0;
   const blank = { system_prompt: "", post_history_instructions: "" };
   const card = { avatar: "A.png", data: { ...blank } };

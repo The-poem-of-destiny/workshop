@@ -64,7 +64,6 @@ export function subscriptionTarget(state: SubscriptionBatch, books: Books, chara
     options: {
       targetWorldbook,
       createWorldbook: state.createWorldbook,
-      bindWorldbook: false,
     },
   };
 }

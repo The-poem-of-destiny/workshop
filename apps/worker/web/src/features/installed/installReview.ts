@@ -1,8 +1,8 @@
 import type { InstallIntent, InstallLocation, InstallPreview } from "@workshop/contracts";
 
 export function matchesInstallIntent(intent: InstallIntent, preview: InstallPreview): boolean {
-  if (intent.action !== preview.action) return false;
-  if (intent.action === "install") return !preview.instance && !preview.playerChanges.length;
+  if (preview.bindingCharacter !== undefined || intent.action !== preview.action) return false;
+  if (intent.action === "install") return preview.instance === null && preview.playerChanges.length === 0;
   return (
     preview.instanceId === intent.instanceId &&
     preview.instance?.instanceId === intent.instanceId &&

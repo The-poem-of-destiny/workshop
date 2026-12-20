@@ -24,7 +24,7 @@ it("only reports existing bindings and leaves the character unchanged for every 
     const state = subscriptionBatch(emptyBatch, { type: "target", name: " " + name + " " });
     const target = subscriptionTarget(state, books, "Alice");
     expect(target.alreadyBound).toBe(name !== "other");
-    expect(target.options).toEqual({ targetWorldbook: name, bindWorldbook: false, createWorldbook: false });
+    expect(target.options).toEqual({ targetWorldbook: name, createWorldbook: false });
     expect(subscriptionTarget(state, books, null).alreadyBound).toBe(false);
   }
 });

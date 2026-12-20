@@ -379,16 +379,9 @@ export function includeRecordedGroups(snapshot: Snapshot, groups: Map<string, Gr
       !recordBook || books.has(recordBook) || (Boolean(record.pending) && !availableSet.has(recordBook));
     const crossCharVisiblePending = Boolean(record.pending && recordBook && books.has(recordBook));
     if (!sameCharOrNone && !crossCharVisiblePending) continue;
-    // A legacy script snapshot alone cannot resurrect an uninstalled rule set.
-    if (
-      record.scriptSnapshot &&
-      !record.pending &&
-      !recordBook &&
-      record.baseline.regex.length &&
-      !record.baseline.start &&
-      !groups.has(id)
-    )
-      continue;
+    // Clearing browser storage can reveal a script snapshot from before uninstall.
+    // Live components were already grouped. Only a pending operation can stand alone.
+    if (record.scriptSnapshot && !record.pending) continue;
     if (!groups.has(id) && (bookVisibleOrDeleted || crossCharVisiblePending))
       groups.set(id, { instance: { ...copy(record.instance), startCount: 0 }, book: [], regex: [], start: null });
   }

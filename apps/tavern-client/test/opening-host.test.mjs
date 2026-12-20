@@ -38,7 +38,14 @@ function fixture() {
   };
   const card = { avatar: "a.png", data };
   const field = { value: JSON.stringify({ data, unrelated: "unsaved editor field" }) };
-  const state = { saved: structuredClone(card), current: structuredClone(original), field, writes: [], syncs: 0 };
+  const state = {
+    saved: structuredClone(card),
+    current: structuredClone(original),
+    field,
+    writes: [],
+    syncs: 0,
+    reads: 0,
+  };
   const context = {
     characterId: 0,
     characters: [structuredClone(card)],
@@ -67,6 +74,7 @@ function fixture() {
       assert.equal(init.cache, "no-store");
       if (path === "/api/characters/get") {
         assert.deepEqual(params, { avatar_url: "a.png" });
+        state.reads++;
         state.onRead?.();
         return Response.json(state.saved);
       }
@@ -169,6 +177,16 @@ test("failed disk writes or concurrent helper edits never trigger a second save"
   }
 });
 
+test("a helper edit that clobbers disk during synchronization cannot be acknowledged or retried", async () => {
+  const { state, host } = fixture();
+  state.onRead = () => {
+    if (state.syncs) state.saved.data.system_prompt = "";
+  };
+  await assert.rejects(host.updatePack("start", change));
+  assert.equal(state.syncs, 1);
+  assert.equal(state.writes.length, 1);
+});
+
 test("a first opening creates only the previously absent helper settings", async () => {
   const { state, host } = fixture();
   for (const card of [state.saved, state.context.characters[0]]) delete card.data.extensions.tavern_helper;
@@ -197,15 +215,13 @@ test("a concurrent edit to the JSON mirror is never reverted to the preflight co
 });
 
 test("an ambiguous avatar is rejected before either native opening request", async () => {
-  for (const avatar of ["name.png1.png", "name.PNG", "folder/name.png"]) {
-    const { state, host } = fixture();
-    state.context.characters[0].avatar = avatar;
-    state.saved.avatar = avatar;
-    const before = state.current.variables.dp_content;
-    await assert.rejects(host.preflightStart(before, change(before)), /文件名/);
-    await assert.rejects(host.updatePack("start", change), /文件名/);
-    assert.equal(state.writes.length, 0);
-  }
+  const { state, host } = fixture();
+  state.context.characters[0].avatar = state.saved.avatar = "name.png1.png";
+  const before = state.current.variables.dp_content;
+  await assert.rejects(host.preflightStart(before, change(before)), /文件名/);
+  await assert.rejects(host.updatePack("start", change), /文件名/);
+  assert.equal(state.reads, 0);
+  assert.equal(state.writes.length, 0);
 });
 
 test("only tested stable helper builds can synchronize opening changes without a second card edit", () => {

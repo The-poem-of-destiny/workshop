@@ -1,5 +1,4 @@
 import type { InstallIntent, InstallPreview } from "@workshop/contracts/install";
-import { projectWorldbook } from "./host-projection.js";
 import { capture, discover } from "./install-discovery.js";
 import {
   copy,
@@ -12,7 +11,13 @@ import {
   stable,
 } from "./install-model.js";
 import { type InstallPlanOptions, preparePlan } from "./install-preview.js";
-import { executeAmbiguousRepairs, previewRepairs, type RepairPreview } from "./install-repair.js";
+import {
+  applyBookUpdate,
+  captureConfirmedScope,
+  executeAmbiguousRepairs,
+  previewRepairs,
+  type RepairPreview,
+} from "./install-repair.js";
 import { applyPlan } from "./installation.js";
 import { entryIdentity, indexProject, readIndex, updateIndexAutoHeal, writeEntry } from "./workshop-yaml.js";
 
@@ -54,18 +59,6 @@ function convertBookGroups(rows: Row[], groups: Group[], blockedProjectIds?: Rea
     }
   }
   return { next, converted, skipped };
-}
-
-function confirmedScope(worldbooks: unknown): string[] {
-  if (!Array.isArray(worldbooks) || !worldbooks.length || worldbooks.some((name) => typeof name !== "string" || !name))
-    throw new Error("转换范围无效，请重新扫描并确认");
-  const confirmed = [...worldbooks].sort();
-  if (new Set(confirmed).size !== confirmed.length) throw new Error("转换范围无效，请重新扫描并确认");
-  return confirmed;
-}
-function checkScope(host: InstallHost, confirmed: string[]) {
-  const available = new Set(host.names());
-  if (confirmed.some((name) => !available.has(name))) throw new Error("世界书扫描范围已改变，请重新扫描并确认");
 }
 
 function normalizeScanWorldbooks(worldbooks: unknown): string[] | undefined {
@@ -144,11 +137,7 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
     let converted = 0,
       skipped = 0;
     try {
-      const confirmed = confirmedScope(worldbooks);
-      checkScope(host, confirmed);
-      const snapshot = await capture(host, confirmed);
-      if (stable(snapshot.names) !== stable(confirmed)) throw new Error("世界书扫描范围已改变，请重新扫描并确认");
-      checkScope(host, confirmed);
+      const snapshot = await captureConfirmedScope(host, worldbooks, "转换");
       const found = discover(snapshot);
       for (const [name, rows] of snapshot.books) {
         const groups = [...found.groups.values()].filter(
@@ -157,18 +146,8 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
         const batch = convertBookGroups(rows, groups, found.bookProjectBlockers.get(name));
         skipped += batch.skipped;
         if (!batch.converted) continue;
-        const next = batch.next;
-        const count = batch.converted;
-        checkScope(host, confirmed);
-        if (host.character() !== snapshot.character) throw new Error("角色已改变");
-        await host.updateBook(name, (current) => {
-          checkScope(host, confirmed);
-          if (stable(current) !== stable(rows)) throw new Error("世界书已改变，请重新扫描");
-          return next;
-        });
-        if (stable((await host.book(name)).map(projectWorldbook)) !== stable(next.map(projectWorldbook)))
-          throw new Error("世界书写入后重读不一致");
-        converted += count;
+        await applyBookUpdate(host, name, rows, batch.next, snapshot.names, snapshot.character);
+        converted += batch.converted;
       }
       return { converted, skipped };
     } catch (error) {

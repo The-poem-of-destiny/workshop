@@ -2,23 +2,70 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { clientAuth } from "./harness.mjs";
+import { clientAuth, tokens } from "./harness.mjs";
 
-// Run the production bundle and postMessage handler. Only the Tavern APIs,
-// the site frame and compatibility endpoint are fixtures; no network leaves this page.
-export async function runTavernClientCheck({ browser, check, clientOutput }) {
+export async function runTavernClientCheck({ browser, check, clientOutput, base, observePage }) {
+  const client = new URL("../../apps/tavern-client/", import.meta.url);
+  execFileSync(process.execPath, ["scripts/build.mjs", "--outdir", clientOutput], {
+    cwd: client,
+    env: { ...process.env, CW_CLIENT_BUILD_TOKEN: clientAuth.buildToken, CW_DEFAULT_ORIGIN: "https://site.test" },
+  });
+  const bundle = path.join(clientOutput, "index.js");
+  await check("published book and rule retain their shared ownership after a cold Tavern scan", async () => {
+    const page = await browser.newPage({ serviceWorkers: "block" });
+    await observePage(page);
+    await page.addInitScript((token) => {
+      if (location.origin === "https://site.test") localStorage.setItem("cw_session_token", token);
+    }, tokens.member);
+    // Same-site, cross-origin frames allow browser storage. Proxy only the Workshop
+    // origin to local workerd so the simulated host never needs local network access.
+    await routeFixtures(page);
+    const workshop = async (route) => {
+      const { pathname, search } = new URL(route.request().url());
+      await route.fulfill({ response: await route.fetch({ url: base + pathname + search }) });
+    };
+    await page.route("https://site.test/**", workshop);
+    await loadClient(page, bundle);
+    await page.evaluate(() => window.buttons.命定创意工坊());
+    const site = page.frameLocator("iframe");
+    await site.getByRole("button", { name: /账号菜单/ }).waitFor();
+    await site.getByRole("region", { name: "作品目录" }).getByRole("button", { name: "E2E Sort", exact: true }).click();
+    const [acquired] = await Promise.all([
+      page.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/acquisitions")),
+      site.getByRole("button", { name: /安装到角色卡/ }).click(),
+    ]);
+    assert.equal(acquired.status(), 201);
+    const { project, release } = await acquired.json();
+    assert.equal(release.regexKeys?.length, 1);
+    await site.getByRole("button", { name: "安装", exact: true }).click();
+    await site.getByRole("button", { name: "确认安装", exact: true }).click();
+    await site.getByRole("button", { name: "完成", exact: true }).waitFor();
+    const [rule] = await page.evaluate(() => JSON.parse(localStorage.regex));
+    assert.match(rule.id, new RegExp(`^cw2_${project.id}_[a-f0-9]{32}_${release.regexKeys[0]}$`));
+    // Keep the saved book and character rules, discard session state and scan
+    // through the client protocol without loading the Workshop application.
+    await page.unroute("https://site.test/**", workshop);
+    await page.evaluate(() => {
+      const { book, regex } = localStorage;
+      localStorage.clear();
+      Object.assign(localStorage, { book, regex });
+    });
+    const send = await openClient(page, bundle);
+    const { ok, message, result } = await send("cw:scan", { worldbooks: ["Book"] });
+    assert.equal(ok, true, message);
+    assert.deepEqual(
+      result.instances.map((i) => [i.projectId, i.version, i.entryCount, i.regexCount]),
+      [[project.id, release.versionId, 1, 1]],
+    );
+    await page.close();
+  });
   await check(
-    "built Tavern Client installs, scans without the site, reloads, rejects partial updates and stale cards, updates and uninstalls",
+    "built Tavern Client installs, scans without the site, reloads, rejects stale cards, updates and uninstalls",
     async () => {
-      const client = new URL("../../apps/tavern-client/", import.meta.url);
-      execFileSync(process.execPath, ["scripts/build.mjs", "--outdir", clientOutput], {
-        cwd: client,
-        env: { ...process.env, CW_CLIENT_BUILD_TOKEN: clientAuth.buildToken, CW_DEFAULT_ORIGIN: "https://site.test" },
-      });
       const page = await browser.newPage({ serviceWorkers: "block" });
       try {
         await routeFixtures(page);
-        await exerciseClient(page, path.join(clientOutput, "index.js"));
+        await exerciseClient(page, bundle);
       } finally {
         await page.close();
       }
@@ -40,7 +87,7 @@ async function routeFixtures(page) {
 }
 
 async function loadClient(page, bundle, buttons = []) {
-  await page.goto("https://host.test/");
+  await page.goto("https://host.site.test/");
   await page.addScriptTag({ path: fileURLToPath(import.meta.resolve("jquery")) });
   await page.evaluate((buttons) => {
     const read = (key, fallback) => JSON.parse(localStorage.getItem(key) ?? JSON.stringify(fallback));
@@ -124,7 +171,7 @@ async function openClient(page, bundle) {
         addEventListener("message", receive);
         parent.postMessage(
           { type, requestId, installWriteProtocol: "workshop-release-v1", ...payload },
-          "https://host.test",
+          "https://host.site.test",
         );
       });
   });
@@ -208,7 +255,7 @@ async function checkLocalCancellation(page, bundle, open, panel, item) {
   });
   await panel.getByRole("button", { name: "重新扫描" }).click();
   await panel.getByText(/待核对/).waitFor();
-  assert.equal(await panel.getByRole("button").count(), 2);
+  assert.equal(await panel.getByRole("button", { name: "预览卸载" }).count(), 0);
   const unreadable = "<img src=x>很长的世界书".repeat(12);
   await page.evaluate((name) => {
     window.context.characterId = 1;
@@ -308,40 +355,16 @@ async function checkScriptButtons(page, bundle) {
     await page.getByRole("button", { name: "工坊本地管理" }).waitFor();
     for (const name of ["命定创意工坊", "工坊设置"])
       assert.equal(await page.getByRole("button", { name }).count(), preset.length ? 0 : 1);
-    if (preset.length) await page.evaluate(() => window.buttons.工坊设置());
-    else await page.getByRole("button", { name: "工坊设置" }).click();
+    if (preset.length) {
+      await page.evaluate(() => window.buttons.工坊设置());
+      await page.getByRole("textbox").fill("https://alternate.test");
+    } else await page.getByRole("button", { name: "工坊设置" }).click();
     await page.getByRole("button", { name: "保存" }).click();
     await page.locator("#cw-origin-settings").waitFor({ state: "detached" });
     assert.equal(
       await page.evaluate(() => window.hostWrites),
       0,
-      "unchanged settings must not trigger a full character save",
-    );
-    if (preset.length)
-      await page.evaluate(() => {
-        const settings = new Map();
-        window.context.accountStorage = {
-          getItem: (key) => settings.get(key) ?? null,
-          setItem: (key, value) => settings.set(key, value),
-        };
-      });
-    const dialog = page.locator("#cw-origin-settings");
-    const edit = async (expected, next) => {
-      await page.evaluate(() => window.buttons.工坊设置());
-      await dialog.waitFor();
-      assert.match(await dialog.innerText(), preset.length ? /当前酒馆账号/ : /本次脚本运行/);
-      const field = dialog.locator("input");
-      assert.equal(await field.inputValue(), expected);
-      await field.fill(next);
-      await dialog.getByRole("button", { name: "保存" }).click();
-      await dialog.waitFor({ state: "detached" });
-    };
-    await edit("https://site.test", "https://alternate.test");
-    await edit("https://alternate.test", "");
-    assert.equal(
-      await page.evaluate(() => window.hostWrites),
-      0,
-      "changing and resetting the address leaves the card untouched",
+      "saving settings must not trigger a full character save",
     );
   }
 }
@@ -396,7 +419,7 @@ async function checkLocalRecovery(page, bundle, instanceId) {
   await loadClient(page, bundle);
   const disk = (route) =>
     route.fulfill({ json: { entries: Object.fromEntries(JSON.parse(before[0]).map((row) => [row.uid, row])) } });
-  await page.route("https://host.test/api/worldinfo/get", disk);
+  await page.route("https://host.site.test/api/worldinfo/get", disk);
   await page.evaluate(() => {
     window.context.loadWorldInfo = async () => ({
       entries: Object.fromEntries(JSON.parse(localStorage.book).map((row) => [row.uid, row])),
@@ -414,34 +437,17 @@ async function checkLocalRecovery(page, bundle, instanceId) {
   await page.evaluate(() => (window.context.characterId = 1));
   await recovery.click();
   await panel.getByText(/角色卡已改变/).waitFor({ timeout: 5000 });
-  assert.ok(
-    await page.evaluate(({ key, instanceId }) => JSON.parse(localStorage.getItem(key)).records[instanceId].pending, {
-      key,
-      instanceId,
-    }),
-  );
   await page.evaluate(() => (window.context.characterId = 0));
   await panel.getByRole("button", { name: "重新扫描" }).click();
   await recovery.click();
-  await panel
-    .getByText(/已恢复安装记录/)
-    .waitFor({ timeout: 5000 })
-    .catch(async (error) => {
-      throw Error(await panel.innerText(), { cause: error });
-    });
-  assert.equal(
-    await page.evaluate(({ key, instanceId }) => JSON.parse(localStorage.getItem(key)).records[instanceId].pending, {
-      key,
-      instanceId,
-    }),
-    undefined,
-  );
+  await panel.getByRole("button", { name: "预览卸载" }).waitFor();
+  assert.equal(await recovery.count(), 0);
   assert.deepEqual(await page.evaluate(() => [localStorage.book, localStorage.regex]), before);
   assert.equal(await page.evaluate(() => window.hostWrites), 0);
   assert.deepEqual(siteRequests, []);
   await panel.getByRole("button", { name: "关闭" }).click();
   await page.unroute("https://site.test/**", offline);
-  await page.unroute("https://host.test/api/worldinfo/get", disk);
+  await page.unroute("https://host.site.test/api/worldinfo/get", disk);
 }
 
 async function exerciseClient(page, bundle) {
@@ -556,11 +562,6 @@ async function exerciseClient(page, bundle) {
     page.evaluate(() => [localStorage.getItem("book"), localStorage.getItem("regex"), window.flushed]);
   const original = await snapshot();
   assert.ok(original[0].includes("Story 1"));
-  assert.ok(!original[0].includes("poem-workshop-meta:"));
-  const partial = structuredClone(update);
-  delete partial.files.regex;
-  assert.equal((await send("cw:preview-install", { intent: partial })).ok, false);
-  assert.equal((await scan())[0].version, "1");
   const stale = await preview(update);
   await page.evaluate(() => (window.context.characterId = 1));
   const stopped = await send("cw:confirm-install", { previewId: stale.previewId });

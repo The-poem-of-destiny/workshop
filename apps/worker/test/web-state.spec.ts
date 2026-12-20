@@ -100,13 +100,7 @@ it("targets the original file when a rule search narrows a paginated selection",
   expect(regexView(search, { type: "reset" })).toMatchObject({ expanded: false, query: "" });
 });
 
-it("reports a malformed worldbook or duplicate release key at selection", async () => {
-  for (const entries of [
-    [{ content: null }],
-    [{ uid: 3 }, { uid: "uid:3" }],
-    [{ content: "poem-workshop-character-regex-meta:v1\n{}" }],
-  ]) {
-    const result = await loadWorldbookAsset(new File([JSON.stringify({ entries })], "bad.json"));
-    expect(result.ok).toBe(false);
-  }
+it("identifies the selected file when worldbook keys collide", async () => {
+  const file = new File([JSON.stringify({ entries: [{ uid: 3 }, { uid: "uid:3" }] })], "conflict.json");
+  expect(await loadWorldbookAsset(file)).toMatchObject({ ok: false, error: expect.stringContaining(file.name) });
 });

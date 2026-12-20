@@ -85,9 +85,16 @@ export function planOpening(
   if (
     start &&
     !old?.start &&
-    otherCopies.some((g) => g.startSlot === start.id && !g.start && !g.instance.location.worldbook)
+    otherCopies.some((g) => {
+      if (g.start) return false;
+      const claim = snapshot.records[g.instance.instanceId];
+      return (
+        (g.startSlot === start.id && !g.instance.location.worldbook) ||
+        (claim?.instance.location.character === snapshot.character && !!claim?.baseline.start)
+      );
+    })
   )
-    throw new Error("当前角色已有此作品的正则，请在已安装中更新原作品以补齐开局设定");
+    throw new Error("当前角色已有此作品的其他内容，请在已安装中更新原作品以补齐开局设定");
   const peers = otherCopies.filter((g) => g.start);
   const books = peers
     .map((g) => g.instance.location.worldbook ?? "当前角色的另一份安装")

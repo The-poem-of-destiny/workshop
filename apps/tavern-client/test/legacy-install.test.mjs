@@ -44,9 +44,6 @@ test("reliable old encoded regex identities remain a distinct character instance
     createBook: async () => {
       throw new Error("unexpected create");
     },
-    bind: async () => {
-      throw new Error("unexpected bind");
-    },
     saveRecords: async (update) => {
       records = update(structuredClone(records));
       writes++;
@@ -141,9 +138,6 @@ test("uninstalling legacy character regex cleans its project from the disabled m
     createBook: async () => {
       throw new Error("unexpected create");
     },
-    bind: async () => {
-      throw new Error("unexpected bind");
-    },
     saveRecords: async (update) => {
       records = update(structuredClone(records));
     },
@@ -227,9 +221,6 @@ test("failed regex deletion during legacy uninstall preserves the disabled manif
     },
     createBook: async () => {
       throw new Error("unexpected create");
-    },
-    bind: async () => {
-      throw new Error("unexpected bind");
     },
     saveRecords: async () => {},
   });

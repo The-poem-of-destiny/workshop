@@ -10,6 +10,7 @@ import {
   discover,
   hasCharacterRegexFailure,
   hasCharacterStartFailure,
+  installedDifferences,
 } from "./install-discovery.js";
 import { startInstanceId } from "./install-discovery-helpers.js";
 import {
@@ -582,6 +583,36 @@ function independentMove(snapshot: Snapshot, old: Group | null | undefined, targ
   return targets.length === 1 && isBookHistory(record) ? id : undefined;
 }
 
+// Saving a new pending record also copies script snapshots into shared storage.
+// Replace a vacant claim in place so an interrupted write has only one owner.
+function vacantScriptTarget(
+  snapshot: Snapshot,
+  found: Discovery,
+  intent: InstallIntent,
+  target: InstallPreview["target"],
+) {
+  if (intent.action !== "install") return;
+  let replacement: string | undefined;
+  for (const [id, record] of Object.entries(snapshot.records)) {
+    if (
+      !record.scriptSnapshot ||
+      record.pending ||
+      isBookHistory(record) ||
+      record.instance.projectId !== intent.project?.id ||
+      found.groups.has(id)
+    )
+      continue;
+    const { worldbook, character } = record.instance.location;
+    const sameBook = worldbook && worldbook === target.worldbook;
+    const sameSlot = intent.files?.start && record.baseline.start && character === target.character;
+    if (!sameBook && !sameSlot) continue;
+    if (replacement || worldbook !== target.worldbook || !found.vacantRecords.includes(id))
+      throw new Error("无法核实旧安装记录，请在原角色卡重新扫描并核对世界书和开局设定");
+    replacement = id;
+  }
+  return replacement;
+}
+
 function standaloneBookTarget(
   snapshot: Snapshot,
   intent: InstallIntent,
@@ -657,51 +688,18 @@ async function inspectTargets(
   extraWorldbooks: readonly string[],
   comparisons?: ReadonlyMap<string, SessionComparison>,
 ) {
-  const inspect = async (scopeWorldbooks: string[]) => {
-    const snapshot = await capture(host, scopeWorldbooks);
+  const inspect = (snapshot: Snapshot) => {
     const found = discover(snapshot, comparisons);
     const old = intent.instanceId ? found.groups.get(intent.instanceId) : null;
-    return { snapshot, found, old, scopeWorldbooks };
+    return { snapshot, found, old, scopeWorldbooks: snapshot.names };
   };
-  const scope = scopeWorldbooksForIntent(host, intent, extraWorldbooks);
-  const initial = await inspect(scope);
   // A scoped scan cannot prove a card-wide slot or rule copy has no other owners.
-  const cardLinks = initial.old?.regexCopy || initial.old?.regex.length;
-  if (intent.action === "migrate" || (!intent.files?.start && !initial.old?.start && !cardLinks)) return initial;
-  const all = initial.snapshot.availableNames ?? [];
-  if (all.every((name) => scope.includes(name))) return initial;
-  const complete = await inspect(all);
-  if (complete.snapshot.character !== initial.snapshot.character) throw new Error("扫描期间角色已改变，请重新扫描");
-  return complete;
-}
-
-function compareInstalledContent(
-  snapshot: Snapshot,
-  old: Group | null | undefined,
-  instanceId: string,
-  comparisons?: ReadonlyMap<string, SessionComparison>,
-) {
-  if (!old) return [];
-  const comparison = comparisons?.get(instanceId);
-  const record = snapshot.records[instanceId];
-  const current =
-    comparison &&
-    comparison.character === old.instance.location.character &&
-    comparison.version === old.instance.version
-      ? comparison
-      : undefined;
-  const baseline = isBookHistory(record)
-    ? (current ??
-      (record?.instance.version === old.instance.version && record.instance.state !== "baselineUnknown"
-        ? record.baseline
-        : undefined))
-    : (record?.baseline ?? current);
-  // Without a reference, show all owned content so the player can decide.
-  return [
-    ...differences("worldbook", baseline?.book ?? [], old.book),
-    ...differences("regex", baseline?.regex ?? [], old.regex),
-    ...startDifferences(baseline?.start ?? null, old.start),
-  ];
+  if (intent.files?.start) return inspect(await capture(host));
+  const initial = inspect(await capture(host, scopeWorldbooksForIntent(host, intent, extraWorldbooks)));
+  const { old, snapshot } = initial;
+  if (intent.action === "migrate" || !(old?.start || old?.regexCopy || old?.regex.length)) return initial;
+  if (snapshot.availableNames?.length === snapshot.names.length) return initial;
+  return inspect(await capture(host, undefined, snapshot));
 }
 
 export async function preparePlan(
@@ -726,16 +724,18 @@ export async function preparePlan(
   if (intent.action !== "migrate") verifyRuleScope(host, old?.regex ?? [], regex, snapshot);
   const movedBookId =
     intent.action === "migrate" && !intent.bindWorldbook ? independentMove(snapshot, old, target) : undefined;
+  const replacement = vacantScriptTarget(snapshot, found, intent, target);
   const standaloneBook = standaloneBookTarget(snapshot, intent, old, target);
   // A migration journal changes persistence, not an already verified book-to-opening link.
   const linkedOpening = Boolean(standaloneBook || (target.worldbook && start && old?.startSlot === start.id));
   const opening = planOpening(intent, snapshot, found, old, start, linkedOpening);
   if (intent.action !== "migrate") book = linkBook(book, regex, linkedOpening ? start : null);
-  const standalone =
-    standaloneBook ??
-    standaloneRegexTarget(snapshot, intent, old, regex) ??
-    standaloneStartTarget(snapshot, intent, old);
-  const instanceId = standalone ?? old?.instance.instanceId ?? host.uuid();
+  const standalone = replacement
+    ? null
+    : (standaloneBook ??
+      standaloneRegexTarget(snapshot, intent, old, regex) ??
+      standaloneStartTarget(snapshot, intent, old));
+  const instanceId = standalone ?? old?.instance.instanceId ?? replacement ?? host.uuid();
   const bookKeys = book.map((row) => identity(row)?.key);
   if (bookKeys.some((key) => !key)) throw new Error("世界书条目缺少有效身份");
   if (new Set(bookKeys).size !== book.length) throw new Error("世界书条目身份重复");
@@ -766,7 +766,8 @@ export async function preparePlan(
     const nextUid = worldbookUidAllocator(targetRows);
     book = book.map((row) => ({ ...row, uid: nextUid() }));
   }
-  const playerChanges = compareInstalledContent(snapshot, old, instanceId, comparisons);
+  // Without a reference, show all owned content so the player can decide.
+  const playerChanges = old ? (old.comparison?.changes ?? installedDifferences(old)) : [];
   const touched = touchedBookNames(snapshot, old, intent, target.worldbook, book);
   const registryChanges = touched.flatMap((name) => {
     const rows = snapshot.books.get(name) ?? [];

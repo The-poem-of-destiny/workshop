@@ -6,6 +6,7 @@ import {
   InstallNotStartedError,
   UncertainInstallError,
 } from "../../lib/install-bridge";
+import { matchesInstallIntent } from "./installReview";
 
 type Item = { id: string; title: string };
 type Outcome = Item & { status: "succeeded" | "skipped" | "failed" | "uncertain" | "notRun"; detail?: string };
@@ -27,7 +28,6 @@ export type BatchOperationSummary = {
 export type BatchInstallTargetOptions = {
   targetWorldbook: string;
   createWorldbook?: boolean;
-  bindWorldbook?: boolean;
 };
 export type BatchInstallTarget = BatchInstallTargetOptions & { targetCharacter: string | null };
 export type BatchStep =
@@ -120,15 +120,12 @@ export async function runBatchQueue(
 function matchesBatchInstall(
   preview: InstallPreview,
   files: InstallFileSet,
-  { targetWorldbook, targetCharacter, bindWorldbook }: BatchInstallTarget,
+  { targetWorldbook, targetCharacter }: BatchInstallTarget,
 ) {
   return (
-    preview.action === "install" &&
-    preview.instance === null &&
+    matchesInstallIntent({ action: "install" }, preview) &&
     preview.target.worldbook === (files.worldbook ? targetWorldbook : null) &&
     preview.target.character === (files.regex || files.start ? targetCharacter : null) &&
-    preview.bindingCharacter === (bindWorldbook ? targetCharacter : undefined) &&
-    preview.playerChanges.length === 0 &&
     preview.changes.every(({ kind }) => Boolean(files[kind]))
   );
 }
@@ -140,8 +137,7 @@ export function installJobs(
   isCancelled: () => boolean,
 ): Job[] {
   let worldbookCreated = false;
-  let worldbookBound = false;
-  const { targetCharacter, createWorldbook: create, bindWorldbook: bind } = options;
+  const { targetCharacter, createWorldbook: create } = options;
   const targetWorldbook = options.targetWorldbook.trim();
   return projects.map(({ id, title, load }) => ({
     id,
@@ -153,27 +149,23 @@ export function installJobs(
       if (hasWorldbook && !targetWorldbook)
         return { status: "skipped", detail: "该项目包含世界书条目，未指定目标世界书，已跳过。" };
       const createWorldbook = hasWorldbook && Boolean(create) && !worldbookCreated;
-      const bindWorldbook = hasWorldbook && Boolean(bind) && !worldbookBound;
-      if ((files.regex || files.start || bindWorldbook) && !targetCharacter)
+      if ((files.regex || files.start) && !targetCharacter)
         return { status: "skipped", detail: "无法核对目标角色卡，请在原角色卡中单独确认安装。" };
       const preview = await bridge.preview({
         action: "install",
         project,
         files,
-        ...(hasWorldbook ? { targetWorldbook, createWorldbook, bindWorldbook } : {}),
+        ...(hasWorldbook ? { targetWorldbook, createWorldbook } : {}),
       });
       const cancelled = isCancelled();
-      if (cancelled || !matchesBatchInstall(preview, files, { targetWorldbook, targetCharacter, bindWorldbook })) {
+      if (cancelled || !matchesBatchInstall(preview, files, { targetWorldbook, targetCharacter })) {
         await bridge.cancel(preview.previewId).catch(() => undefined);
         return cancelled
           ? { status: "cancelled" }
           : { status: "skipped", detail: "安装目标或内容已变化，请核对角色卡和世界书后单独安装。" };
       }
       const step = await confirmBatchPreview(bridge, preview);
-      if (step.status === "succeeded") {
-        if (createWorldbook) worldbookCreated = true;
-        if (bindWorldbook) worldbookBound = true;
-      }
+      if (step.status === "succeeded" && createWorldbook) worldbookCreated = true;
       return step;
     },
   }));

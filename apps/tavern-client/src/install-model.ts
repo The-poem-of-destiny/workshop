@@ -63,6 +63,13 @@ export function isBookHistory(record: RecordSet | undefined): boolean {
   );
 }
 
+// Book-only updates can bypass storage, leaving an older version in the registry.
+export function recordedBaseline(record: RecordSet | undefined, version: string) {
+  if (!record || record.pending || record.instance.state === "baselineUnknown") return;
+  if (isBookHistory(record) && record.instance.version !== version) return;
+  return record.baseline;
+}
+
 // Supersede a stale comparison only on a confirmed durable replacement at
 // this exact project and book. Never discard pending or card-linked claims.
 export function supersededBookHistory(records: Snapshot["records"], next: InstallInstance) {
@@ -89,6 +96,7 @@ export type Snapshot = {
   globalRegexIds: string[] | null;
 };
 export type Group = {
+  comparison?: { baseline: RecordSet["baseline"]; changes: InstallDiff[] };
   startSlot?: string;
   regexCopy?: string;
   instance: InstallInstance;
@@ -111,7 +119,7 @@ export type RepairTarget =
   | { kind: "remove-start-pack"; character: string; rawKey: string; pruneInstanceIds?: string[] }
   | { kind: "reset-start-container"; character: string };
 export type Discovery = {
-  clearedPending: string[];
+  vacantRecords: string[];
   groups: Map<string, Group>;
   scan: InstallScan;
   ambiguousBooks: Set<string>;
@@ -176,7 +184,6 @@ export interface InstallHost {
   preflightStart?(before: unknown, after: unknown): Promise<void>;
   updatePack?(kind: PackKind, update: (current: unknown) => unknown): Promise<unknown>;
   createBook(name: string): Promise<unknown>;
-  bind?(name: string): Promise<unknown>;
   records(): Record<string, RecordSet>;
   saveRecords(update: (latest: Record<string, RecordSet>) => Record<string, RecordSet>): Promise<unknown>;
   withInstallLock?<T>(operation: () => Promise<T>): Promise<T>;
