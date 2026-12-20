@@ -11,19 +11,21 @@ export const ACCOUNT_BANNED_MESSAGE = "您的账号已被封禁，仅可查看�
 export const AUTHOR_GUILD_REQUIRED_MESSAGE =
   "需要加入自有 Discord 社区服务器后才能创建或编辑作品；已有旧作仍可查看、撤回审核或删除。";
 
-function extractToken(tokenOrAuth: string | undefined): string {
-  return tokenOrAuth?.startsWith("Bearer ") ? tokenOrAuth.slice(7) : (tokenOrAuth ?? "");
+function extractBearerToken(authorization: string | undefined): string {
+  if (!authorization || !authorization.startsWith("Bearer ")) return "";
+  return authorization.slice("Bearer ".length);
 }
 
 export async function requirePolicySession(
   env: DataEnv,
-  tokenOrAuth: string | undefined,
-  options?: { allowBanned?: boolean; allowRenew?: boolean },
+  authorization: string | undefined,
+  options?: { allowBanned?: boolean; allowRenew?: boolean; allowSubmissionToken?: boolean },
 ): Promise<PolicySessionGuard> {
-  const token = extractToken(tokenOrAuth);
+  const token = extractBearerToken(authorization);
   if (!token) return { kind: "unauthorized" };
   const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET, {
     allowRenew: options?.allowRenew,
+    allowSubmissionToken: options?.allowSubmissionToken === true,
   });
   if (!session) return { kind: "unauthorized" };
   if (session.banned) {
@@ -36,9 +38,12 @@ export async function requirePolicySession(
 
 export async function requireAuthorWriteSession(
   env: DataEnv,
-  tokenOrAuth: string | undefined,
+  authorization: string | undefined,
+  options?: { allowSubmissionToken?: boolean },
 ): Promise<AuthorWriteSessionGuard> {
-  const auth = await requirePolicySession(env, tokenOrAuth);
+  const auth = await requirePolicySession(env, authorization, {
+    allowSubmissionToken: options?.allowSubmissionToken === true,
+  });
   if (auth.kind !== "ok") return auth;
   const authorGuildId = (env.DISCORD_AUTHOR_GUILD_ID ?? "").trim();
   if (authorGuildId && auth.session.role === "member" && !auth.session.inHomeGuild) {

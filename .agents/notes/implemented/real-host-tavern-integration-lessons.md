@@ -13,7 +13,7 @@
 
 ---
 
-> 本文记录当时的实现。决策 2 已停用，整卡保存可能重置提示词。现由 [opening-host.ts](../../../apps/tavern-client/src/opening-host.ts) 局部保存开局，[origin-settings.ts](../../../apps/tavern-client/src/origin-settings.ts) 处理账号设置，见[设置回归测试](../../../apps/tavern-client/test/origin-settings.test.mjs)。
+> 本文记录当时的实现。决策 2 已停用，整卡保存可能重置提示词。现由 [opening-host.ts](../../../apps/tavern-client/src/opening-host.ts) 局部保存开局，[origin-settings.ts](../../../apps/tavern-client/src/origin-settings.ts) 处理账号设置。
 
 ## 背景与问题
 

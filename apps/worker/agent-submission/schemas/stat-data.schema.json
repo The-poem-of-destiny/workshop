@@ -1,0 +1,274 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Destined Poem stat_data Schema (v4.3.4)",
+  "description": "《命定之诗与黄昏之歌》v4.3.4 本体游戏状态（stat_data）结构定义；MVU JSON Patch 路径相对此对象根起算（不含 /stat_data 前缀）。",
+  "x-target-card-version": "命定之诗与黄昏之歌 v4.3.4",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["事件", "世界", "任务列表", "主角", "命运点数", "关系列表", "新闻"],
+  "properties": {
+    "事件": {
+      "type": "object",
+      "description": "对模型默认不可见；推荐通过 信号 数组或自定义命名空间键维护事件状态。",
+      "properties": {
+        "信号": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "模型侧受命令保护仅允许追加；建议在事件完成后由 EJS 清理多余中间过程信号。"
+        }
+      },
+      "additionalProperties": true
+    },
+    "世界": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "时间": {
+          "type": "string",
+          "description": "格式：纪元名纪元Y年-M月-D日-星期X-HH:mm（v4.3.4 为公历含闰年，v4.4+ 改为固定每月30天历法）"
+        },
+        "地点": { "type": "string", "description": "4~8 层连字符路径：大陆+方位-势力/区域-子级势力-聚落-区位-详细位置" }
+      }
+    },
+    "任务列表": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/Task" }
+    },
+    "主角": { "$ref": "#/$defs/Player" },
+    "命运点数": { "type": "integer", "minimum": 0 },
+    "关系列表": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/Partner" }
+    },
+    "新闻": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "阿斯塔利亚快讯": {
+          "type": "object",
+          "properties": {
+            "势力要闻": { "type": "string" },
+            "尊位行迹": { "type": "string" },
+            "军事行动": { "type": "string" },
+            "经济动脉": { "type": "string" },
+            "灾害预警": { "type": "string" }
+          }
+        },
+        "酒馆留言板": {
+          "type": "object",
+          "properties": {
+            "高额悬赏": { "type": "string" },
+            "冒险发现": { "type": "string" },
+            "怪物异动": { "type": "string" },
+            "通缉要犯": { "type": "string" },
+            "宝物传闻": { "type": "string" }
+          }
+        },
+        "午后茶会": {
+          "type": "object",
+          "properties": {
+            "社交逸闻": { "type": "string" },
+            "千里远望": { "type": "string" },
+            "命运涟漪": { "type": "string" },
+            "邂逅预兆": { "type": "string" }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "Resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "当前": { "type": "number", "minimum": 0 },
+        "上限": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "_基础": { "type": "number", "readOnly": true },
+            "额外": { "type": "number" }
+          }
+        }
+      }
+    },
+    "Task": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "状态": { "type": "string" },
+        "关注度": { "enum": ["低", "中", "高"] },
+        "进展": { "type": "string" },
+        "详情": { "type": "string" },
+        "目标": { "type": "string" },
+        "奖励": { "type": "string" }
+      }
+    },
+    "StatusEffect": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "类型": { "enum": ["增益", "减益", "特殊"] },
+        "效果": { "type": "string" },
+        "层数": { "type": "number" },
+        "剩余时间": { "type": "string" },
+        "来源": { "type": "string" }
+      }
+    },
+    "InventoryItem": {
+      "type": "object",
+      "properties": {
+        "品质": { "type": "string" },
+        "类型": { "type": "string" },
+        "数量": { "type": "number", "description": "数量 <= 0 会自动移除" },
+        "标签": { "type": "array", "items": { "type": "string" } },
+        "效果": { "type": "object", "additionalProperties": { "type": "string" } },
+        "描述": { "type": "string" },
+        "_隐藏": { "type": "boolean" }
+      }
+    },
+    "Equipment": {
+      "type": "object",
+      "properties": {
+        "品质": { "type": "string" },
+        "类型": { "type": "string" },
+        "位置": { "type": "string" },
+        "标签": { "type": "array", "items": { "type": "string" } },
+        "效果": { "type": "object", "additionalProperties": { "type": "string" } },
+        "描述": { "type": "string" }
+      }
+    },
+    "Skill": {
+      "type": "object",
+      "properties": {
+        "品质": { "type": "string" },
+        "类型": { "type": "string" },
+        "消耗": { "type": "string" },
+        "标签": { "type": "array", "items": { "type": "string" } },
+        "效果": { "type": "object", "additionalProperties": { "type": "string" } },
+        "描述": { "type": "string" },
+        "_隐藏": { "type": "boolean" }
+      }
+    },
+    "InternalAsset": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "品质": { "type": "string" },
+        "标签": { "type": "array", "items": { "type": "string" } },
+        "数量": { "type": "number" },
+        "效果": { "type": "object", "additionalProperties": { "type": "string" } },
+        "描述": { "type": "string" },
+        "总占用空间": { "type": "string" }
+      }
+    },
+    "Asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "品质": { "type": "string" },
+        "类型": { "type": "string" },
+        "标签": { "type": "array", "items": { "type": "string" } },
+        "总空间": { "type": "string" },
+        "结算": { "type": "string" },
+        "描述": { "type": "string" },
+        "位置": { "type": "string" },
+        "内部资产": { "type": "object", "additionalProperties": { "$ref": "#/$defs/InternalAsset" } },
+        "_隐藏": { "type": "boolean" }
+      }
+    },
+    "Ascension": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "是否开启": { "type": "boolean" },
+        "要素": {
+          "type": "object",
+          "additionalProperties": { "type": "object", "additionalProperties": { "type": "string" } }
+        },
+        "权能": {
+          "type": "object",
+          "additionalProperties": { "type": "object", "additionalProperties": { "type": "string" } }
+        },
+        "法则": {
+          "type": "object",
+          "additionalProperties": { "type": "object", "additionalProperties": { "type": "string" } }
+        },
+        "神位": { "type": "string" },
+        "神国": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "名称": { "type": "string" },
+            "描述": { "type": "string" }
+          }
+        }
+      }
+    },
+    "Attributes": {
+      "type": "object",
+      "properties": {
+        "力量": { "type": "number" },
+        "敏捷": { "type": "number" },
+        "体质": { "type": "number" },
+        "智力": { "type": "number" },
+        "精神": { "type": "number" }
+      }
+    },
+    "Player": {
+      "type": "object",
+      "properties": {
+        "种族": { "type": "string" },
+        "身份": { "type": "array", "items": { "type": "string" } },
+        "职业": { "type": "array", "items": { "type": "string" } },
+        "生命层级": { "type": "string" },
+        "等级": { "type": "integer", "minimum": 1, "maximum": 25 },
+        "累计经验值": { "type": "number" },
+        "升级所需经验": { "oneOf": [{ "type": "number" }, { "const": "MAX" }] },
+        "属性点": { "type": "integer" },
+        "属性": { "$ref": "#/$defs/Attributes" },
+        "生命值": { "$ref": "#/$defs/Resource" },
+        "法力值": { "$ref": "#/$defs/Resource" },
+        "体力值": { "$ref": "#/$defs/Resource" },
+        "状态效果": { "type": "object", "additionalProperties": { "$ref": "#/$defs/StatusEffect" } },
+        "金钱": { "type": "integer" },
+        "背包": { "type": "object", "additionalProperties": { "$ref": "#/$defs/InventoryItem" } },
+        "资产": { "type": "object", "additionalProperties": { "$ref": "#/$defs/Asset" } },
+        "装备": { "type": "object", "additionalProperties": { "$ref": "#/$defs/Equipment" } },
+        "技能": { "type": "object", "additionalProperties": { "$ref": "#/$defs/Skill" } },
+        "登神长阶": { "$ref": "#/$defs/Ascension" }
+      }
+    },
+    "Partner": {
+      "type": "object",
+      "properties": {
+        "在场": { "type": "boolean" },
+        "_隐藏": { "type": "boolean" },
+        "标签": { "type": "array", "items": { "type": "string" } },
+        "种族": { "type": "string" },
+        "身份": { "type": "array", "items": { "type": "string" } },
+        "职业": { "type": "array", "items": { "type": "string" } },
+        "生命层级": { "type": "string" },
+        "性格": { "type": "string" },
+        "喜爱": { "type": "string" },
+        "外貌": { "type": "string" },
+        "着装": { "type": "string" },
+        "等级": { "type": "integer", "minimum": 1, "maximum": 25 },
+        "生命值": { "$ref": "#/$defs/Resource" },
+        "法力值": { "$ref": "#/$defs/Resource" },
+        "体力值": { "$ref": "#/$defs/Resource" },
+        "属性": { "$ref": "#/$defs/Attributes" },
+        "状态效果": { "type": "object", "additionalProperties": { "$ref": "#/$defs/StatusEffect" } },
+        "背包": { "type": "object", "additionalProperties": { "$ref": "#/$defs/InventoryItem" } },
+        "资产": { "type": "object", "additionalProperties": { "$ref": "#/$defs/Asset" } },
+        "装备": { "type": "object", "additionalProperties": { "$ref": "#/$defs/Equipment" } },
+        "技能": { "type": "object", "additionalProperties": { "$ref": "#/$defs/Skill" } },
+        "登神长阶": { "$ref": "#/$defs/Ascension" },
+        "命定契约": { "type": "boolean" },
+        "好感度": { "type": "number", "minimum": -100, "maximum": 100 },
+        "心里话": { "type": "string" },
+        "背景故事": { "type": "string" }
+      }
+    }
+  }
+}

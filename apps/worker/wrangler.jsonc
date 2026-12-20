@@ -2,6 +2,18 @@
   "name": "workshop",
   "main": "src/index.ts",
   "compatibility_date": "2026-10-20",
+  "rules": [
+    {
+      "type": "Text",
+      "globs": [
+        "**/agent-submission/SKILL.md",
+        "**/agent-submission/refs/*.md",
+        "**/agent-submission/submit.mjs",
+        "**/agent-submission/pack.mjs"
+      ],
+      "fallthrough": false
+    }
+  ],
   "workers_dev": true,
   "version_metadata": { "binding": "VERSION_METADATA" },
   "observability": {

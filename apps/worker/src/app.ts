@@ -2,8 +2,9 @@ import { healthResponseSchema } from "@workshop/contracts";
 import { Hono } from "hono";
 import { dataClient } from "./data-client";
 import type { Env } from "./env";
-import { jsonError, shouldSampleRequest } from "./http/helpers";
+import { jsonError, sessionToken, shouldSampleRequest } from "./http/helpers";
 import { adminRoutes } from "./http/routes/admin";
+import { agentSubmissionRoutes } from "./http/routes/agent-submission";
 import { authRoutes, sessionRoutes } from "./http/routes/auth";
 import { authoringRoutes } from "./http/routes/authoring";
 import { clientApiRoutes, clientRoutes, companionRoutes, siteRoutes } from "./http/routes/client-api";
@@ -11,6 +12,11 @@ import { collectionsRoutes } from "./http/routes/collections";
 import { meRoutes } from "./http/routes/me";
 import { downloadRoutes, projectsRoutes } from "./http/routes/projects";
 import { recommendationRoutes } from "./http/routes/recommendations";
+import {
+  isSubmissionToken,
+  isSubmissionTokenRouteAllowed,
+  SUBMISSION_TOKEN_SCOPE_MESSAGE,
+} from "./http/submission-token";
 import { turnstilePublicConfig } from "./http/turnstile";
 import { isStorageQuotaError, quotaErrorDetail, quotaExceededMessage } from "./quota-error";
 import {
@@ -81,8 +87,20 @@ app.use("/api/*", async (c, next) => {
   }
 });
 
+app.use("/api/*", async (c, next) => {
+  const token = sessionToken(c);
+  if (token && isSubmissionToken(token)) {
+    const pathname = new URL(c.req.url).pathname;
+    if (!isSubmissionTokenRouteAllowed(c.req.method, pathname)) {
+      return jsonError(c, "forbidden", SUBMISSION_TOKEN_SCOPE_MESSAGE, { reason: "submission_token_scope" });
+    }
+  }
+  await next();
+});
+
 app.route("/client", clientRoutes);
 app.route("/api/v1/client", clientApiRoutes);
+app.route("/api/v1/agent/submission", agentSubmissionRoutes);
 app.route("/api/v1/auth", authRoutes);
 app.route("/api/v1/sessions", sessionRoutes);
 app.post("/api/v1/maintenance/public-images", async (c) => {

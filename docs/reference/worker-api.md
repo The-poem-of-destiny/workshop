@@ -127,6 +127,9 @@ CURSOR=$(jq -r '.nextCursor // empty' /tmp/workshop-page.json)
 | --- | --- |
 | GET `/` | 当前用户、角色、使用政策确认状态（`policy.currentVersion`、`acceptedVersion`、`acceptedAt`、`accepted`）、创作权限标记 `canAuthor` 与未读收件箱计数 `unreadNotificationsCount`（上限 100；未签政策或封禁态为 0），见 `meResponseSchema`。未完成政策确认时仍返回 200 供客户端拉起确认流程。 |
 | POST `/policy-acceptance` | JSON `policyAcceptanceInputSchema`（`agreed: true`、`version` 为当前要求版本、`answers` 为 3 道单选题选项 ID）；全部答对记录同意版本与时间并写审计事件 `member.policy_accept`，返回 `policyAcceptanceResponseSchema`（`{ policy }`）；版本不匹配或任一题答错返回 400（`details.incorrectQuestionIds`）。 |
+| GET `/submission-token` | 只读路由（绕过 `WriteBarrier`）；需真实 Discord 会话（拒绝 `cw_sub_*`）、未封禁且已同意当前政策；返回当前账号唯一投稿令牌的元数据（`{ token: { tokenPrefix, expiresAt, createdAt, updatedAt, lastUsedAt, expired } \| null }`），不回显明文。 |
+| PUT `/submission-token` | 需真实 Discord 会话（拒绝 `cw_sub_*`）、未封禁、已同意当前政策，且满足自有 Discord 社区成员资格（配置 `DISCORD_AUTHOR_GUILD_ID` 时）；JSON `{ expiresInDays?: 1..90 }`（默认 30）；原子生成或刷新本账号唯一投稿令牌（旧令牌立即作废），仅本次响应返回明文 `token` 与 `status`。 |
+| DELETE `/submission-token` | 需真实 Discord 会话（拒绝 `cw_sub_*`）且未封禁（允许未签新政策用户吊销旧令牌）；立即删除当前账号的投稿令牌，返回 204。 |
 | GET `/collections` | 当前作者名下全部合集列表（含项目 ID 顺序与公开项目数）。 |
 | GET `/projects` | 当前用户可管理的作者项目列表（每项含 `collectionIds`）。 |
 | GET `/projects/:id/submissions` | 项目投稿历史，无权或不存在 404。 |
@@ -210,6 +213,22 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "If-Match: $VERSION" -H '
 
 当前工作版本一旦成为已发布版本，即使历史导入没有重建提交／审核记录，也视为冻结：不能原地修改元数据、替换文件、删除条目或重复提交。先创建后继工作版本；新版本号按该项目全部历史版本的最大编号加一分配，并以项目行版本 CAS 阻止并发创建两个后继。未提交且未发布的草稿仍可原地修改元数据。
 
+### 作者投稿专用令牌与 AI Agent 自更新清单
+
+- **投稿专用令牌（`cw_sub_*`）**：每账号同时最多保留 1 个有效令牌（默认 30 天、最长 90 天，仅存 HMAC-SHA256 哈希；不自动续期）。通过 `Authorization: Bearer cw_sub_...` 调用时，网关 `/api/*` 中间件与底层会话查询双重执行严格白名单：仅放行 `GET /api/v1/me`、`GET /api/v1/me/projects`、`GET /api/v1/me/projects/:id/submissions`、`POST /api/v1/projects`、`GET /api/v1/projects/:id/draft`、`PATCH /api/v1/projects/:id`、`POST /api/v1/projects/:id/versions`、版本文件与画廊读写删、草稿条目删除、`POST /api/v1/projects/:id/versions/:versionId/submit`、`GET /api/v1/projects/:id/versions/:versionId/change-evidence` 及 `POST /api/v1/projects/:id/submissions/:submissionId/withdraw`；其余所有接口（含删除项目/草稿、改可见性/归档、合集、互动、下载、审核与管理、管理令牌自身）一律返回 403 `forbidden`（`details.reason="submission_token_scope"`）。
+- 投稿令牌鉴权始终将有效角色降级为普通 `member`（即使由 `reviewer`/`owner` 签发，也不能访问或修改他人作品；同时保留管理员投稿本人作品的社区资格），且实时校验封禁状态、最新政策同意与自有社区成员资格。
+- **AI Agent 公开只读自更新入口**（均绕过 `WriteBarrier`、`Cache-Control: no-store`、CORS `*`，严禁携带令牌访问）：
+
+| 方法和路径（`/api/v1/agent/submission` 下） | 说明 |
+| --- | --- |
+| GET `/manifest` | 返回 `skillVersion`、`updatedAt`、`apiBaseUrl`（优先取 `PUBLIC_ORIGIN`）、`cardCompatibility`（明确标注适用本体卡版本与宿主基线）、令牌策略、`skill.md`/`submit.mjs`/`pack.mjs`/`meta.json`/版本化 `browser-checker.js` 以及 `references[]`、`schemas[]` 按需索引（含 URL 与 SHA-256）。 |
+| GET `/skill.md` | 作者投稿 Skill 文档（响应时自动注入当前环境 `PUBLIC_ORIGIN`，要求 AI 每次调用前先检查 `/manifest` 更新、创作前与作者确认目标本体卡版本、送审前确认已在酒馆实测）。 |
+| GET `/submit.mjs` | 零依赖 Node.js 18+ 投稿辅助脚本（提供 JSON 语法/体积/图片魔数基础校验、`refs`/`ref`/`schemas`/`schema` 按需拉取、`check` 调用工坊官方 `browser-checker.js` 含变量声明检查并生成送审体，以及完整草稿/上传/删条目/送审/撤回命令）。 |
+| GET `/pack.mjs` | 零依赖 Node.js 18+ 世界书与正则打包/解包脚本（`unpack-worldbook`/`pack-worldbook`/`unpack-regex`/`pack-regex`，支持文件夹 + Markdown YAML frontmatter 双向无损转换）。 |
+| GET `/meta.json` | 由 `@workshop/domain` 实时导出的主分类、预设标签组、大小上限与检查器元数据。 |
+| GET `/refs/:id` | 按需读取指定创作者参考文档 Markdown（支持 `/:id` 或 `/:id.md`，严格白名单匹配 `manifest.references[]` 中的 `id`，未知返回 404）。 |
+| GET `/schemas/:id` | 按需读取标准 JSON Schema（支持 `/:id`、`/:id.json` 或 `/:id.schema.json`，涵盖 `project-metadata`、`start-pack`、`stat-data`，未知返回 404）。 |
+
 ## 审核和管理
 
 路径前缀 `/api/v1/admin`。除标注 owner 的操作外，均需 reviewer 或 owner；未登录 401、角色不足 403。JSON 输入与响应见 [admin.ts](../../packages/contracts/src/admin.ts)。
@@ -256,7 +275,7 @@ staging 可单独获准重建不授权清理 legacy、production、备份或用�
 | 资产与 R2 key | assets 是关联权威，版本可共享同一对象；报告及客户端分发等各自 key 也须纳入完整引用清单 | 不以某版本或前缀无引用断言对象孤儿；失败上传和替换旧图先只读列候选 |
 | 自动报告 | checked_at、report_r2_key、report_hash、report_cleaned_at；共享 key 的所有引用均须检查 | 期限及仍待人工审核是否豁免待定；结构化结论和 hash 保留，禁止先删仍依赖原文的报告 |
 | recommendation_batches、project_change_signals | 批次可能正在展示或用于机会衰减，change signals 参与内容变化评分 | 先确定算法完整历史窗口及审计要求后定期限；已移除的曝光／点击 signals 不恢复 |
-| sessions、OAuth flows | session 关联用户；flow 的状态、有效期和兑换是安全边界 | 过期／撤销后仍须确定安全追溯与秘密最小化期限，分别审批，不记录 secret、授权码或令牌 |
+| sessions、OAuth flows、author_submission_tokens | session 与 `author_submission_tokens` 均按 `user_id` 关联用户（用户删除时 `ON DELETE CASCADE`）；flow 的状态、有效期和兑换是安全边界 | 过期／撤销后仍须确定安全追溯与秘密最小化期限，分别审批，不记录 secret、授权码或令牌 |
 | 下载日记录、互动日汇总、审计 | 日记录可能承担幂等、限额、周期排序及累计统计；audit actor 和 manual review 是证据 | 先证明聚合／归档后的计数、窗口、幂等与追责不变；默认保留审计，不因软删除抹除 |
 | 本地备份、冻结计划、临时文件、工作树 | 独立于线上资源；核验唯一恢复副本、输入指纹和未合并工作 | 保留根工作区归档和 legacy 原始备份；单独盘点审批，禁止将 staging 重建许可当成本地删除许可 |
 

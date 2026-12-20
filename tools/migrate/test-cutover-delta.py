@@ -85,12 +85,12 @@ class CutoverDeltaTest(unittest.TestCase):
 
     def test_upgrade_preserves_legacy_index_and_checks_regex_key_count(self):
         with closing(sqlite3.connect(":memory:")) as db:
-            for mig in sorted(MIGRATIONS.glob("000[1-3]_*.sql")):
+            for mig in sorted(MIGRATIONS.glob("000[1-4]_*.sql")):
                 db.executescript(mig.read_text(encoding="utf-8"))
             seed_base_project(db)
             index = json.dumps({"schemaVersion": 1, "entries": [{"kind": "regex", "entryKey": "id:old"}]})
             db.execute("UPDATE project_versions SET regex_count=1, entry_index=? WHERE id='v1'", (index,))
-            db.executescript((MIGRATIONS / "0004_project_regex_keys.sql").read_text(encoding="utf-8"))
+            db.executescript((MIGRATIONS / "0005_project_regex_keys.sql").read_text(encoding="utf-8"))
             keys = json.dumps([f"{i:032x}" for i in range(2000)], separators=(",", ":"))
             with self.assertRaises(sqlite3.IntegrityError):
                 db.execute("UPDATE project_versions SET regex_keys=? WHERE id='v1'", (keys,))

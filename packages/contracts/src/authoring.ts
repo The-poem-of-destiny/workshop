@@ -1,4 +1,12 @@
-import { COLLECTION_LIMITS, MAX_CHANGELOG_LENGTH, parseDiscordThreadUrl } from "@workshop/domain";
+import {
+  COLLECTION_LIMITS,
+  MAX_CHANGELOG_LENGTH,
+  parseDiscordThreadUrl,
+  SUBMISSION_TOKEN_DEFAULT_DAYS,
+  SUBMISSION_TOKEN_MAX_DAYS,
+  SUBMISSION_TOKEN_MIN_DAYS,
+  SUBMISSION_TOKEN_PREFIX,
+} from "@workshop/domain";
 import { z } from "zod";
 import {
   authorTokenEstimateSchema,
@@ -256,5 +264,129 @@ export const projectCollectionsUpdateSchema = z
   .object({
     collectionIds: collectionIdsSchema,
     expectedCollectionIds: collectionIdsSchema.optional(),
+  })
+  .strict();
+
+export const submissionTokenMetadataSchema = z
+  .object({
+    tokenPrefix: z.string().min(1).max(40),
+    expiresAt: z.iso.datetime(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+    lastUsedAt: z.iso.datetime().nullable(),
+    expired: z.boolean(),
+  })
+  .strict();
+export type SubmissionTokenMetadata = z.infer<typeof submissionTokenMetadataSchema>;
+
+export const submissionTokenStatusResponseSchema = z
+  .object({
+    token: submissionTokenMetadataSchema.nullable(),
+  })
+  .strict();
+export type SubmissionTokenStatusResponse = z.infer<typeof submissionTokenStatusResponseSchema>;
+
+export const rotateSubmissionTokenInputSchema = z
+  .object({
+    expiresInDays: z
+      .number()
+      .int()
+      .min(SUBMISSION_TOKEN_MIN_DAYS)
+      .max(SUBMISSION_TOKEN_MAX_DAYS)
+      .default(SUBMISSION_TOKEN_DEFAULT_DAYS),
+  })
+  .strict();
+
+export const rotateSubmissionTokenResponseSchema = z
+  .object({
+    token: z.string().startsWith(SUBMISSION_TOKEN_PREFIX),
+    status: submissionTokenMetadataSchema,
+  })
+  .strict();
+export type RotateSubmissionTokenResponse = z.infer<typeof rotateSubmissionTokenResponseSchema>;
+
+export const agentSubmissionFileEntrySchema = z
+  .object({
+    url: z.string().min(1),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    contentType: z.string().min(1),
+    bytes: z.number().int().nonnegative().optional(),
+  })
+  .strict();
+
+export const agentSubmissionReferenceEntrySchema = z
+  .object({
+    id: z.string().regex(/^[a-z0-9-]+$/),
+    title: z.string().min(1).max(160),
+    layer: z.enum(["workshop-spec", "card-authoring"]),
+    projectTypes: z.array(projectTypeSchema),
+    topics: z.array(z.string().min(1).max(40)),
+    whenToRead: z.string().min(1).max(240),
+    targetCardVersion: z.string().min(1).max(80),
+    updatedAt: z.string().min(1).max(40),
+    url: z.string().min(1),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    contentType: z.literal("text/markdown; charset=utf-8"),
+    bytes: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const agentSubmissionSchemaEntrySchema = z
+  .object({
+    id: z.string().regex(/^[a-z0-9-]+$/),
+    title: z.string().min(1).max(160),
+    description: z.string().min(1).max(240),
+    targetCardVersion: z.string().min(1).max(80),
+    url: z.string().min(1),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    contentType: z.literal("application/schema+json; charset=utf-8"),
+    bytes: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const agentSubmissionManifestSchema = z
+  .object({
+    skillVersion: z.string().min(1).max(64),
+    updatedAt: z.iso.datetime(),
+    apiBaseUrl: z.string().min(1),
+    cardCompatibility: z
+      .object({
+        cardName: z.string().min(1).max(120),
+        version: z.string().min(1).max(40),
+        hostBaseline: z
+          .object({
+            sillyTavern: z.string().min(1).max(40),
+            tavernHelper: z.string().min(1).max(40),
+            ejs: z.string().min(1).max(40),
+          })
+          .strict(),
+      })
+      .strict(),
+    tokenPolicy: z
+      .object({
+        prefix: z.literal(SUBMISSION_TOKEN_PREFIX),
+        defaultDays: z.number().int().positive(),
+        maxDays: z.number().int().positive(),
+        scope: z.literal("author:submit"),
+      })
+      .strict(),
+    files: z
+      .object({
+        skill: agentSubmissionFileEntrySchema,
+        script: agentSubmissionFileEntrySchema,
+        pack: agentSubmissionFileEntrySchema,
+        meta: agentSubmissionFileEntrySchema,
+        checker: z
+          .object({
+            revision: z.string().min(1),
+            url: z.string().min(1),
+            sha256: z.string().regex(/^[a-f0-9]{64}$/),
+            contentType: z.string().min(1),
+          })
+          .strict(),
+      })
+      .strict(),
+    references: z.array(agentSubmissionReferenceEntrySchema),
+    schemas: z.array(agentSubmissionSchemaEntrySchema),
   })
   .strict();
