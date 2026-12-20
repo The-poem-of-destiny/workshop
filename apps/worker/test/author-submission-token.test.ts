@@ -594,6 +594,8 @@ describe("author submission token API and manifest", () => {
     const scriptText = await scriptRes.text();
     const metaText = await metaRes.text();
 
+    expect(skillText).toContain("https://workshop.canonical.example/api/v1/agent/submission/manifest");
+    expect(skillText).not.toContain("<API_BASE_URL>");
     expect((await sha256Text(skillText)).sha256).toBe(manifest.files.skill.sha256);
     expect((await sha256Text(scriptText)).sha256).toBe(manifest.files.script.sha256);
     expect((await sha256Text(metaText)).sha256).toBe(manifest.files.meta.sha256);

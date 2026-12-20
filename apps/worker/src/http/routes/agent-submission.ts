@@ -128,13 +128,18 @@ function resolvePublicOrigin(env: Env, requestUrl: string): string {
   return base.replace(/\/+$/, "");
 }
 
+function renderSkillMarkdown(origin: string): string {
+  return skillMarkdown.replaceAll("<API_BASE_URL>", origin);
+}
+
 export const agentSubmissionRoutes = new Hono<{ Bindings: Env }>();
 
 agentSubmissionRoutes.get("/manifest", async (c) => {
   const origin = resolvePublicOrigin(c.env, c.req.url);
+  const renderedSkill = renderSkillMarkdown(origin);
   const metaJson = buildAgentSubmissionMetaJson();
   const [skillHash, scriptHash, metaHash] = await Promise.all([
-    sha256Text(skillMarkdown),
+    sha256Text(renderedSkill),
     sha256Text(submitScriptSource),
     sha256Text(metaJson),
   ]);
@@ -185,10 +190,11 @@ agentSubmissionRoutes.get("/manifest", async (c) => {
 });
 
 agentSubmissionRoutes.get("/skill.md", (c) => {
+  const origin = resolvePublicOrigin(c.env, c.req.url);
   c.header("content-type", "text/markdown; charset=utf-8");
   c.header("cache-control", "no-store");
   c.header("access-control-allow-origin", "*");
-  return c.body(skillMarkdown, 200);
+  return c.body(renderSkillMarkdown(origin), 200);
 });
 
 agentSubmissionRoutes.get("/submit.mjs", (c) => {
