@@ -1,18 +1,126 @@
 import bundleManifest from "@workshop/content/bundle-manifest";
 import { agentSubmissionManifestSchema } from "@workshop/contracts";
-import { SUBMISSION_TOKEN_DEFAULT_DAYS, SUBMISSION_TOKEN_MAX_DAYS, SUBMISSION_TOKEN_PREFIX } from "@workshop/domain";
-import { Hono } from "hono";
 import {
-  AGENT_SUBMISSION_SCRIPT_MJS,
-  AGENT_SUBMISSION_SKILL_MD,
-  AGENT_SUBMISSION_SKILL_VERSION,
-  AGENT_SUBMISSION_UPDATED_AT,
-  buildAgentSubmissionMetaJson,
-  sha256Text,
-} from "../../agent-submission-assets.js";
+  MAX_CUSTOM_TAGS,
+  PRESET_TAG_GROUPS,
+  PROJECT_TYPES,
+  SUBMISSION_TOKEN_DEFAULT_DAYS,
+  SUBMISSION_TOKEN_MAX_DAYS,
+  SUBMISSION_TOKEN_PREFIX,
+  WORKSHOP_LIMITS,
+} from "@workshop/domain";
+import { Hono } from "hono";
+import skillMarkdown from "../../../agent-submission/SKILL.md";
+import submitScriptSource from "../../../agent-submission/submit.mjs";
 import type { Env } from "../../env";
 
-export const agentSubmissionRoutes = new Hono<{ Bindings: Env }>();
+export const AGENT_SUBMISSION_SKILL_VERSION = "2026-12-20.2";
+const AGENT_SUBMISSION_UPDATED_AT = "2026-12-20T12:00:00.000Z";
+
+const textEncoder = new TextEncoder();
+
+export async function sha256Text(value: string): Promise<{ sha256: string; bytes: number }> {
+  const encoded = textEncoder.encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", encoded);
+  const sha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return { sha256, bytes: encoded.byteLength };
+}
+
+function buildAgentSubmissionMetaJson(): string {
+  return JSON.stringify(
+    {
+      skillVersion: AGENT_SUBMISSION_SKILL_VERSION,
+      updatedAt: AGENT_SUBMISSION_UPDATED_AT,
+      projectTypes: PROJECT_TYPES,
+      maxCustomTags: MAX_CUSTOM_TAGS,
+      presetTagGroups: PRESET_TAG_GROUPS,
+      limits: {
+        projectTitleMaxLength: WORKSHOP_LIMITS.projectTitleMaxLength,
+        projectUploadBytes: WORKSHOP_LIMITS.projectUploadBytes,
+        projectUploadLabel: WORKSHOP_LIMITS.projectUploadLabel,
+        projectImageUploadBytes: WORKSHOP_LIMITS.projectImageUploadBytes,
+        projectImageUploadLabel: WORKSHOP_LIMITS.projectImageUploadLabel,
+        coverMaxDimension: WORKSHOP_LIMITS.coverMaxDimension,
+      },
+      fileKinds: {
+        versionFiles: ["worldbook", "regex", "start", "cover"],
+        entryKinds: ["worldbook", "regex", "start"],
+        gallerySlots: [0, 1],
+      },
+      schemas: {
+        createProject: {
+          strict: true,
+          required: ["title", "projectType"],
+          optional: [
+            "includedTypes",
+            "summary",
+            "description",
+            "changelog",
+            "tags",
+            "versionLabel",
+            "schemaVersion",
+            "discordThreadUrl",
+            "requirements",
+            "variableUsage",
+            "authorTokenEstimate",
+            "coverPositionX",
+            "coverPositionY",
+            "coverZoom",
+          ],
+          example: {
+            title: "作品标题",
+            projectType: "角色",
+            includedTypes: [],
+            summary: "一句话简介",
+            description: "详细介绍",
+            versionLabel: "v1.0.0",
+            tags: ["人类", "温柔"],
+          },
+        },
+        patchProject: {
+          strict: true,
+          optional: [
+            "title",
+            "projectType",
+            "includedTypes",
+            "summary",
+            "description",
+            "changelog",
+            "tags",
+            "versionLabel",
+            "schemaVersion",
+            "discordThreadUrl",
+            "requirements",
+            "variableUsage",
+            "authorTokenEstimate",
+            "coverPositionX",
+            "coverPositionY",
+            "coverZoom",
+          ],
+        },
+        submit: {
+          optional: ["gate", "checkerVersion", "warningCount", "acknowledged"],
+          gateValues: ["pass", "warn", "block", "missing"],
+        },
+      },
+      tokenPolicy: {
+        prefix: SUBMISSION_TOKEN_PREFIX,
+        defaultDays: SUBMISSION_TOKEN_DEFAULT_DAYS,
+        maxDays: SUBMISSION_TOKEN_MAX_DAYS,
+        maxActivePerAccount: 1,
+        scope: "author:submit",
+      },
+      checker: {
+        revision: bundleManifest.revision,
+        file: "browser-checker.js",
+        path: `/client/checker/v/${bundleManifest.revision}/browser-checker.js`,
+        sha256: bundleManifest.files["browser-checker.js"],
+      },
+    },
+    null,
+    2,
+  );
+}
 
 function resolvePublicOrigin(env: Env, requestUrl: string): string {
   const configured = env.PUBLIC_ORIGIN?.trim();
@@ -20,12 +128,14 @@ function resolvePublicOrigin(env: Env, requestUrl: string): string {
   return base.replace(/\/+$/, "");
 }
 
+export const agentSubmissionRoutes = new Hono<{ Bindings: Env }>();
+
 agentSubmissionRoutes.get("/manifest", async (c) => {
   const origin = resolvePublicOrigin(c.env, c.req.url);
   const metaJson = buildAgentSubmissionMetaJson();
   const [skillHash, scriptHash, metaHash] = await Promise.all([
-    sha256Text(AGENT_SUBMISSION_SKILL_MD),
-    sha256Text(AGENT_SUBMISSION_SCRIPT_MJS),
+    sha256Text(skillMarkdown),
+    sha256Text(submitScriptSource),
     sha256Text(metaJson),
   ]);
   const checkerRevision = bundleManifest.revision;
@@ -78,14 +188,14 @@ agentSubmissionRoutes.get("/skill.md", (c) => {
   c.header("content-type", "text/markdown; charset=utf-8");
   c.header("cache-control", "no-store");
   c.header("access-control-allow-origin", "*");
-  return c.body(AGENT_SUBMISSION_SKILL_MD, 200);
+  return c.body(skillMarkdown, 200);
 });
 
 agentSubmissionRoutes.get("/submit.mjs", (c) => {
   c.header("content-type", "text/javascript; charset=utf-8");
   c.header("cache-control", "no-store");
   c.header("access-control-allow-origin", "*");
-  return c.body(AGENT_SUBMISSION_SCRIPT_MJS, 200);
+  return c.body(submitScriptSource, 200);
 });
 
 agentSubmissionRoutes.get("/meta.json", (c) => {

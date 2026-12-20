@@ -15,16 +15,21 @@ import {
   ShieldAlert,
   X,
 } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import type { useCatalogue } from "../features/catalogue/useCatalogue";
 import type { useHostConnection } from "../features/installed/useHostConnection";
 import { formatUnreadBadge } from "../features/notifications/notificationModel";
-import { SubmissionTokenDialog } from "../features/projects/authoring/SubmissionTokenDialog";
 import type { useWorkshopNavigation, WorkshopView } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
+
+const SubmissionTokenDialog = lazy(() =>
+  import("../features/account/SubmissionTokenDialog").then((module) => ({
+    default: module.SubmissionTokenDialog,
+  })),
+);
 
 import { WorkshopRouteLinks } from "./WorkshopRouteLinks";
 
@@ -254,7 +259,11 @@ function HeaderAccountControls({
             退出登录
           </Button>
         </div>
-        {!me.banned ? <SubmissionTokenDialog open={tokenDialogOpen} onOpenChange={setTokenDialogOpen} /> : null}
+        {!me.banned && tokenDialogOpen ? (
+          <Suspense fallback={null}>
+            <SubmissionTokenDialog open={tokenDialogOpen} onOpenChange={setTokenDialogOpen} />
+          </Suspense>
+        ) : null}
       </fieldset>
     );
   }

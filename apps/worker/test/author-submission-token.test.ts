@@ -1,7 +1,7 @@
 import { env, SELF } from "cloudflare:test";
 import { CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { sha256Text } from "../src/agent-submission-assets.js";
+import { sha256Text } from "../src/http/routes/agent-submission.js";
 import { isSubmissionTokenRouteAllowed } from "../src/http/submission-token.js";
 import { hashSessionToken } from "../src/storage/sessions.js";
 import { applySchema } from "./support/schema";

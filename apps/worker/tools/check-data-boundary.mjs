@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript-api";
@@ -46,7 +47,13 @@ function report(node, message, remediation) {
 
 function moduleTarget(specifier, source) {
   const resolved = ts.resolveModuleName(specifier, source.fileName, config.options, moduleHost).resolvedModule;
-  return resolved && normalize(resolved.resolvedFileName);
+  if (resolved) return normalize(resolved.resolvedFileName);
+  // Wrangler Text rules (e.g., .md / .txt assets) exist on disk outside TS module resolution.
+  if (specifier.startsWith(".") && /\.(?:md|txt)$/i.test(specifier)) {
+    const literal = normalize(path.resolve(path.dirname(source.fileName), specifier));
+    if (existsSync(literal)) return literal;
+  }
+  return undefined;
 }
 
 function typeOnlyImport(node) {

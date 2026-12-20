@@ -1,8 +1,8 @@
 import { SUBMISSION_TOKEN_DEFAULT_DAYS, SUBMISSION_TOKEN_MAX_DAYS } from "@workshop/domain";
 import { Check, Copy, KeyRound, RefreshCcw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, formatUserError, type SubmissionTokenMetadata } from "../../../api";
-import { Button } from "../../../components/ui/button";
+import { api, formatUserError, type SubmissionTokenMetadata } from "../../api";
+import { Button } from "../../components/ui/button";
 import {
   Dialog,
   DialogBody,
@@ -10,7 +10,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from "../../../components/ui/dialog";
+} from "../../components/ui/dialog";
 
 const DURATION_OPTIONS = [7, 30, 60, 90] as const;
 
