@@ -8,13 +8,17 @@ import type {
   InstallWriteOutcome,
 } from "@workshop/contracts";
 
+import type { INSTALL_WRITE_PROTOCOL as HostWriteProtocol } from "@workshop/contracts/install";
+
+export const INSTALL_WRITE_PROTOCOL: typeof HostWriteProtocol = "workshop-release-v1";
+
 export class InstallNotStartedError extends Error {}
 
 export class UncertainInstallError extends Error {
-  constructor(readonly writeOutcome: InstallWriteOutcome) {
+  constructor(readonly writeOutcome: Exclude<InstallWriteOutcome, "content_not_written">) {
     super(
       writeOutcome === "worldbook_written_binding_unconfirmed"
-        ? "世界书已写入，但无法确认是否绑定到原角色卡。请先重新扫描并核对绑定，不要重复安装。"
+        ? "世界书已写入，但无法确认是否绑定到原角色卡。请在原角色的「更多 → 链接到世界书」中核对或附加目标书，无需重装。"
         : "部分内容可能已写入。请先重新扫描，核对实际内容后再操作。",
     );
   }
@@ -171,6 +175,7 @@ const VALID_AMBIGUOUS_REPAIR_KINDS = new Set([
   "remove-book-entry",
   "remove-book-group",
   "remove-regex",
+  "recover-record",
   "clear-pending",
   "prune-records",
   "remove-start-pack",
@@ -245,6 +250,7 @@ function isValidBridgeResult(type: string, result: unknown): boolean {
         isInstallAction(result.action) &&
         (result.instance === null || isInstallInstance(result.instance)) &&
         isInstallLocation(result.target) &&
+        (result.bindingCharacter === undefined || typeof result.bindingCharacter === "string") &&
         Array.isArray(result.playerChanges) &&
         result.playerChanges.every(isInstallDiff) &&
         Array.isArray(result.changes) &&
@@ -330,7 +336,8 @@ export function createInstallBridge({
         request.reject(new UncertainInstallError("partial_write"));
       } else {
         request.reject(
-          request.type === "cw:confirm-install" && data.writeOutcome === "not_started"
+          request.type === "cw:confirm-install" &&
+            (data.writeOutcome === "not_started" || data.writeOutcome === "content_not_written")
             ? new InstallNotStartedError(message)
             : new Error(message),
         );
@@ -370,7 +377,7 @@ export function createInstallBridge({
     const blocked = getInstallBlock();
     if (blocked)
       return Promise.reject(type === "cw:confirm-install" ? new InstallNotStartedError(blocked) : new Error(blocked));
-    return request<T>(type, payload);
+    return request<T>(type, { ...payload, installWriteProtocol: INSTALL_WRITE_PROTOCOL });
   }
   return {
     scan: (worldbooks) => request<InstallScan>("cw:scan", worldbooks !== undefined ? { worldbooks } : {}),

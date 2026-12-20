@@ -839,8 +839,10 @@ async function checkWithdrawalWithExistingDraft(page, editor) {
   const inventory = editor.getByRole("region", { name: "当前版本已保存条目" });
   await inventory.getByRole("button", { name: /草稿条目/ }).click();
   await button("确认删除条目").click();
-  const next = inventory.getByRole("button", { name: /保留条目/ });
-  await next.and(page.locator(":focus")).waitFor();
+  const next = inventory.getByRole("button", { name: /保留条目/ }).and(page.locator(":focus"));
+  await next.waitFor();
+  // The report above the inventory can push a previously visible button below the viewport.
+  await editor.getByRole("heading", { name: "提交前本地自检", exact: true }).waitFor();
   assert(
     await next.evaluate((el) => {
       const { left, top, width, height } = el.getBoundingClientRect();

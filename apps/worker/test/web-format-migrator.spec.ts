@@ -163,3 +163,17 @@ describe("official toolbox format migrator", () => {
     ).toThrow(/无法识别世界书 JSON 结构/);
   });
 });
+
+it("preserves namesake private notes and text between separate comments", () => {
+  const input = {
+    entries: [
+      { name: "[工坊]创意工坊项目注册表", content: "my note" },
+      { name: "B", content: "<%# poem-workshop-meta:v1-start\n{} %>KEEP\n<%# note\npoem-workshop-meta:v1-end %>" },
+    ],
+  };
+  const out = migrateLocalJson(JSON.stringify(input), { kind: "worldbook", direction: "to-new", prefixMode: "strip" });
+  expect(out.removedInternalEntries).toEqual([]);
+  const entries = JSON.parse(out.outputJson).entries;
+  expect(entries[0].content).toBe("my note");
+  expect(entries[1].content).toContain("KEEP");
+});

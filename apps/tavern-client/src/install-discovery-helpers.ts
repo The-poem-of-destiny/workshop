@@ -3,6 +3,7 @@ import { PACK_SLOTS, parseStartContentPack } from "@workshop/domain/start-pack";
 import {
   copy,
   type Group,
+  isBookHistory,
   type RecordSet,
   type RepairTarget,
   type Row,
@@ -10,6 +11,10 @@ import {
   stable,
 } from "./install-model.js";
 import { inspectExternalPackContainer, isPlainRecord } from "./pack-host.js";
+
+export function startInstanceId(projectId: string, character: string) {
+  return `unrecorded:start:${encodeURIComponent(projectId)}:${encodeURIComponent(character)}`;
+}
 
 type SuspectScope = {
   book?: string;
@@ -263,13 +268,21 @@ function inspectStartPackEntry(
     });
     return;
   }
-  const charRecords = recordEntries.filter(
-    ([, record]) => record.instance.projectId === projectId && record.instance.location.character === character,
+  const linked = [...groups.values()].filter(
+    (g) =>
+      !g.invalid &&
+      g.startSlot === key &&
+      g.instance.projectId === projectId &&
+      (!g.instance.location.character || g.instance.location.character === character),
   );
-  const instanceId =
-    startRecords[0]?.[0] ??
-    (charRecords.length === 1 ? charRecords[0]![0] : undefined) ??
-    `unrecorded:start:${encodeURIComponent(projectId)}:${encodeURIComponent(character)}`;
+  if (linked.length && (!startRecords.length || linked.some((g) => g.instance.instanceId === startRecords[0]![0]))) {
+    for (const group of linked) {
+      group.start = parsed.value;
+      group.instance.location.character = character;
+    }
+    return;
+  }
+  const instanceId = startRecords[0]?.[0] ?? startInstanceId(projectId, character);
   let group = groups.get(instanceId);
   if (!group) {
     const remembered = records[instanceId]?.instance;
@@ -352,4 +365,42 @@ export function discoverStart(
   for (const [key, rawValue] of Object.entries(inspected.external)) {
     inspectStartPackEntry(character, key, rawValue, records, groups, suspect, liveRegexIds);
   }
+}
+
+export function includeRecordedGroups(snapshot: Snapshot, groups: Map<string, Group>) {
+  const { records, books, character } = snapshot;
+  const availableSet = new Set(snapshot.availableNames ?? snapshot.names);
+  for (const [id, record] of Object.entries(records)) {
+    if (isBookHistory(record)) continue;
+    const recordChar = record.instance.location.character;
+    const recordBook = record.instance.location.worldbook;
+    const sameCharOrNone = !recordChar || recordChar === character;
+    const bookVisibleOrDeleted =
+      !recordBook || books.has(recordBook) || (Boolean(record.pending) && !availableSet.has(recordBook));
+    const crossCharVisiblePending = Boolean(record.pending && recordBook && books.has(recordBook));
+    if (!sameCharOrNone && !crossCharVisiblePending) continue;
+    // A legacy script snapshot alone cannot resurrect an uninstalled rule set.
+    if (
+      record.scriptSnapshot &&
+      !record.pending &&
+      !recordBook &&
+      record.baseline.regex.length &&
+      !record.baseline.start &&
+      !groups.has(id)
+    )
+      continue;
+    if (!groups.has(id) && (bookVisibleOrDeleted || crossCharVisiblePending))
+      groups.set(id, { instance: { ...copy(record.instance), startCount: 0 }, book: [], regex: [], start: null });
+  }
+}
+
+export function matchingBookRecords(records: Snapshot["records"], projectId: string, name: string | null) {
+  const matches = Object.entries(records).filter(
+    ([, record]) => record.instance.projectId === projectId && record.instance.location.worldbook === name,
+  );
+  // A confirmed move or install may have been interrupted before replacing
+  // a vacant target's old comparison. Only the pending operation is live.
+  return matches.some(([, record]) => record.pending)
+    ? matches.filter(([, record]) => !isBookHistory(record))
+    : matches;
 }

@@ -72,6 +72,8 @@ it("preserves uncertain confirm receipts from new and legacy hosts without maski
     await expect(bridge.confirm("preflight")).rejects.not.toBeInstanceOf(UncertainInstallError);
     reply.writeOutcome = "not_started";
     await expect(bridge.confirm("preflight")).rejects.toBeInstanceOf(InstallNotStartedError);
+    reply.writeOutcome = "content_not_written";
+    await expect(bridge.confirm("registration")).rejects.toBeInstanceOf(InstallNotStartedError);
     reply = { message: "timeout" };
     await expect(bridge.confirm("timeout")).rejects.toBeInstanceOf(UncertainInstallError);
   } finally {
@@ -102,10 +104,21 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
       clientVersion: "0.3.0",
       clientChannel: "stable",
       clientBuildToken: "valid_build_token_123456",
+      installWriteProtocol: "workshop-release-v1",
       installCompatibility: { state: "compatible" },
     });
     expect(valid?.connected).toBe(true);
     expect(installBlockReason(valid, true)).toBeNull();
+    for (const protocol of [undefined, "future", ["workshop-release-v1"]]) {
+      const legacy = tracker.receiveContext({
+        ...valid,
+        type: "cw:context",
+        requestId: tracker.issueProbe(),
+        installWriteProtocol: protocol,
+      });
+      expect(legacy?.connected).toBe(true);
+      expect(installBlockReason(legacy, true)).toContain("仍可浏览和扫描");
+    }
 
     // User-initiated scan mode: initial host context may omit or null installationScan.
     const probeUnscanned = tracker.issueProbe("probe-unscanned");
@@ -114,14 +127,17 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
       requestId: probeUnscanned,
       connected: true,
       characterName: "主角",
+      characterAvatar: "主角-2.png",
       worldbooks: { primary: "主世界书", additional: [], available: ["主世界书"] },
       installationScan: null,
       clientVersion: "0.3.0",
       clientChannel: "stable",
       clientBuildToken: "valid_build_token_123456",
+      installWriteProtocol: "workshop-release-v1",
       installCompatibility: { state: "compatible" },
     });
     expect(unscanned?.connected).toBe(true);
+    expect(unscanned?.characterAvatar).toBe("主角-2.png");
     expect(unscanned?.installationScan).toBeNull();
     expect(installBlockReason(unscanned, true)).toBeNull();
 
@@ -183,6 +199,7 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
       clientVersion: "0.3.0",
       clientChannel: "stable",
       clientBuildToken: "valid_build_token_123456",
+      installWriteProtocol: "workshop-release-v1",
       installCompatibility: { state: "compatible" },
     });
     expect(chatReply?.worldbooks?.chat).toBe("聊天世界书");
@@ -200,7 +217,7 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
     ).toBeNull();
   });
 
-  it("permanently locks the session when multiple scripts reply to the same probe or an unverified reply arrives", () => {
+  it("permanently locks the session when multiple scripts reply to the same live probe", () => {
     const duplicateTracker = createHostContextTracker();
     const requestId = duplicateTracker.issueProbe("probe-dup");
     const first = duplicateTracker.receiveContext({
@@ -213,6 +230,7 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
       clientVersion: "0.2.0",
       clientChannel: "stable",
       clientBuildToken: "valid_build_token_123456",
+      installWriteProtocol: "workshop-release-v1",
       installCompatibility: { state: "compatible" },
     });
     expect(first?.connected).toBe(true);
@@ -244,6 +262,7 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
       clientVersion: "0.2.0",
       clientChannel: "stable",
       clientBuildToken: "valid_build_token_123456",
+      installWriteProtocol: "workshop-release-v1",
       installCompatibility: { state: "compatible" },
     });
     expect(recoveryAttempt).toMatchObject({ connected: false, duplicateHost: true });
@@ -273,18 +292,28 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
         installCompatibility: { state: "compatible" },
       }),
     ).toMatchObject({ connected: false, duplicateHost: true });
+  });
 
-    // Missing or unissued requestId is rejected and latched.
-    const unrequestedTracker = createHostContextTracker();
-    unrequestedTracker.issueProbe("expected-id");
-    expect(
-      unrequestedTracker.receiveContext({
-        type: "cw:context",
-        connected: true,
-        worldbooks: { primary: null, additional: [], available: [] },
-        installationScan: EMPTY_SCAN,
-      }),
-    ).toMatchObject({ connected: false, duplicateHost: true });
+  it("ignores stale and unknown replies without granting access or locking a later verified probe", () => {
+    const tracker = createHostContextTracker();
+    const expired = tracker.issueProbe("expired");
+    for (let n = 0; n < 32; n++) tracker.issueProbe("next-" + n);
+    const reply = {
+      type: "cw:context",
+      connected: true,
+      worldbooks: { primary: null, additional: [], available: [] },
+      clientVersion: "0.3.0",
+      clientChannel: "stable",
+      clientBuildToken: "valid_build_token_123456",
+      installWriteProtocol: "workshop-release-v1",
+      installCompatibility: { state: "compatible" },
+    };
+    for (const requestId of [expired, "unissued", undefined]) {
+      expect(tracker.receiveContext({ ...reply, requestId })).toBeNull();
+      expect(tracker.receiveContext({ ...reply, requestId, duplicateHost: true })).toBeNull();
+    }
+    const verified = tracker.receiveContext({ ...reply, requestId: "next-31" });
+    expect(installBlockReason(verified, true)).toBeNull();
   });
 });
 

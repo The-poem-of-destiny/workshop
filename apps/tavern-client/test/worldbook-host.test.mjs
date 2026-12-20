@@ -13,10 +13,11 @@ await build({
   bundle: true,
   format: "esm",
   platform: "node",
+  banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
   outfile,
   logLevel: "silent",
 });
-const { createWorldbookUpdater } = await import(pathToFileURL(outfile).href);
+const { createWorldbookUpdater, verifyWorldbookSave } = await import(pathToFileURL(outfile).href);
 after(() => rm(dir, { recursive: true, force: true }));
 
 test("flushes each worldbook immediately so consecutive cross-worldbook writes are not dropped by SillyTavern's global debounce", async () => {
@@ -102,4 +103,39 @@ test("skips saveWorldInfo when loadWorldInfo returns null and propagates saveWor
     }),
   );
   await assert.rejects(() => updateWhenSaveFails("book-err", (rows) => rows), /network failure/);
+});
+
+test("worldbook persistence requires a matching independent server read even if the cache looks saved", async () => {
+  const cached = { entries: { 4: { uid: 4, content: "saved", extra: undefined } } };
+  const context = {
+    loadWorldInfo: async () => cached,
+    saveWorldInfo: async () => {},
+    getRequestHeaders: () => ({ "Content-Type": "application/json" }),
+  };
+  const read = async (url, init) => {
+    assert.equal(url, "/api/worldinfo/get");
+    assert.deepEqual(JSON.parse(init.body), { name: "Book" });
+    return Response.json(cached);
+  };
+  assert.equal(await verifyWorldbookSave("Book", context, read), true);
+  assert.equal(await verifyWorldbookSave("Book", undefined, read), false);
+  for (const response of [
+    Response.json({ entries: {} }),
+    Response.json({ entries: { 4: { uid: 4, content: "old" } } }),
+    Response.json({ error: "failed" }),
+    Response.json(cached, { status: 500 }),
+  ]) {
+    await assert.rejects(verifyWorldbookSave("Book", context, async () => response));
+  }
+});
+
+test("a missing book cannot pass as an empty persisted book", async () => {
+  const context = {
+    loadWorldInfo: async () => ({ entries: {} }),
+    saveWorldInfo: async () => {},
+    getRequestHeaders: () => ({}),
+  };
+  const read = (list) => async (url) => Response.json(url.endsWith("/list") ? list : { entries: {} });
+  await assert.rejects(verifyWorldbookSave("Book", context, read([{ file_id: "book" }])));
+  assert.equal(await verifyWorldbookSave("Book", context, read([{ file_id: "Book" }])), true);
 });

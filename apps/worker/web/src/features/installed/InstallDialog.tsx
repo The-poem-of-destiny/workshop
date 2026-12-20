@@ -7,7 +7,6 @@ import { type InstallBridge, type InstallCompletion, UncertainInstallError } fro
 import {
   buildWorldbookGroups,
   formatInstalledVersionStatus,
-  formatLocationLabel,
   INSTALL_ACTIONS_CLASS,
   INSTALL_BODY_CLASS,
   INSTALL_HEADER_CLASS,
@@ -18,6 +17,7 @@ import {
   InstallSuccessView,
   InstallTargetStep,
 } from "./InstallDialogSteps";
+import { formatLocationLabel, localChangeRisk, matchesInstallIntent } from "./installReview";
 
 interface InstallDialogContentProps {
   projectTitle: string;
@@ -43,22 +43,9 @@ const actionLabels: Record<InstallIntent["action"], string> = {
 const actionSubtitles: Record<InstallIntent["action"], string> = {
   install: "选择要放入的位置并核对改动清单，确认后生效。",
   update: "核对本次更新变动后即可更新。",
-  uninstall: "确认从以下位置移除本项目条目，不会影响其他项目。",
+  uninstall: "请核对要卸载的位置和将删除的内容。",
   migrate: "选择新的目标世界书并核对变动后执行迁移。",
 };
-
-function formatSuccessSubtitle(action: InstallIntent["action"], projectTitle: string): string {
-  switch (action) {
-    case "uninstall":
-      return `「${projectTitle}」已从 SillyTavern 移除。`;
-    case "update":
-      return `「${projectTitle}」已更新到 SillyTavern。`;
-    case "migrate":
-      return `「${projectTitle}」已迁移到新世界书。`;
-    case "install":
-      return `「${projectTitle}」已安装到 SillyTavern。`;
-  }
-}
 
 export function InstallDialogContent(props: InstallDialogContentProps) {
   return (
@@ -67,6 +54,23 @@ export function InstallDialogContent(props: InstallDialogContentProps) {
       {...props}
     />
   );
+}
+
+function reviewActions(action: InstallIntent["action"], risk: ReturnType<typeof localChangeRisk>) {
+  if (!risk)
+    return {
+      keep: "取消",
+      confirm: `确认${actionLabels[action]}`,
+      keepStyle: "ghost",
+      confirmStyle: "secondary",
+    } as const;
+  const removing = action === "uninstall";
+  return {
+    keep: removing ? "不卸载，保留内容" : "不覆盖，保留本地内容",
+    confirm: removing ? "卸载并删除" : "覆盖并更新",
+    keepStyle: "secondary",
+    confirmStyle: "destructive",
+  } as const;
 }
 
 function InstallSession({
@@ -94,7 +98,6 @@ function InstallSession({
     intent.targetWorldbook ?? instance?.location.worldbook ?? bookGroups.primary ?? bookGroups.available[0] ?? "",
   );
   const [create, setCreate] = useState(intent.createWorldbook ?? false);
-  const [bind, setBind] = useState(intent.bindWorldbook ?? false);
   const [preview, setPreview] = useState<InstallPreview | null>(null);
   const [completed, setCompleted] = useState<InstallCompletion | null>(null);
   const [busy, setBusy] = useState(false);
@@ -106,6 +109,8 @@ function InstallSession({
   const previewId = useRef<string | null>(null);
   const completedDispatched = useRef(false);
   const label = actionLabels[intent.action];
+  const risk = preview && !stale ? localChangeRisk(preview) : null;
+  const decision = reviewActions(intent.action, risk);
 
   const trimmedTarget = target.trim();
   const isTargetAlreadyBound =
@@ -113,7 +118,6 @@ function InstallSession({
     Boolean(trimmedTarget) &&
     Boolean(activeCharacter) &&
     (trimmedTarget === bookGroups.primary || bookGroups.additional.has(trimmedTarget));
-  const effectiveBind = Boolean(activeCharacter) && !isTargetAlreadyBound && bind;
 
   const finishCompleted = useCallback(
     (result: InstallCompletion) => {
@@ -147,10 +151,6 @@ function InstallSession({
 
   async function prepare() {
     if (lock.current || installBlock) return;
-    if (worldbookTarget && bind && !activeCharacter) {
-      setError("未选择角色卡，无法绑定。请取消后重新选择安装目标。");
-      return;
-    }
     lock.current = true;
     setBusy(true);
     setError(null);
@@ -166,12 +166,13 @@ function InstallSession({
               ...intent,
               targetWorldbook: trimmedTarget,
               createWorldbook: create,
-              bindWorldbook: effectiveBind,
+              bindWorldbook: false,
             }
           : intent,
       );
-      if (!active.current) {
+      if (!active.current || !matchesInstallIntent(intent, next)) {
         await bridge.cancel(next.previewId);
+        if (active.current) setError("预览与所选操作不符，请重新扫描。");
         return;
       }
       previewId.current = next.previewId;
@@ -304,7 +305,52 @@ function InstallSession({
     );
   }
 
-  const successSubtitle = formatSuccessSubtitle(intent.action, projectTitle);
+  const step = !preview ? (
+    worldbookTarget ? (
+      <InstallTargetStep
+        busy={busy}
+        installBlock={installBlock}
+        create={create}
+        onCreateChange={setCreate}
+        target={target}
+        onTargetChange={setTarget}
+        bookGroups={bookGroups}
+        activeCharacter={activeCharacter}
+        isTargetAlreadyBound={isTargetAlreadyBound}
+        intent={intent}
+      />
+    ) : null
+  ) : (
+    <InstallPreviewStep
+      label={label}
+      stale={stale}
+      preview={preview}
+      risk={risk}
+      intent={intent}
+      worldbookTarget={worldbookTarget}
+      create={create}
+      isTargetAlreadyBound={isTargetAlreadyBound}
+    />
+  );
+  const reviewButton = risk ? null : preview ? (
+    <Button
+      type="button"
+      variant="secondary"
+      disabled={busy || (stale && Boolean(installBlock))}
+      onClick={() => void revise()}
+    >
+      {stale ? "重新预览当前状态" : worldbookTarget ? "返回修改目标" : "重新核对"}
+    </Button>
+  ) : worldbookTarget || error ? (
+    <Button
+      type="button"
+      disabled={busy || Boolean(installBlock) || (worldbookTarget && !trimmedTarget)}
+      onClick={() => void prepare()}
+    >
+      {worldbookTarget ? label : "重试"}
+    </Button>
+  ) : null;
+  const successSubtitle = `「${projectTitle}」已${label}。`;
 
   return (
     <>
@@ -323,35 +369,7 @@ function InstallSession({
                 {formatInstalledVersionStatus(instance?.version, intent.project)}
               </p>
             ) : null}
-            {!preview ? (
-              worldbookTarget ? (
-                <InstallTargetStep
-                  busy={busy}
-                  installBlock={installBlock}
-                  create={create}
-                  onCreateChange={setCreate}
-                  target={target}
-                  onTargetChange={setTarget}
-                  bookGroups={bookGroups}
-                  activeCharacter={activeCharacter}
-                  isTargetAlreadyBound={isTargetAlreadyBound}
-                  effectiveBind={effectiveBind}
-                  onBindChange={setBind}
-                  intent={intent}
-                />
-              ) : null
-            ) : (
-              <InstallPreviewStep
-                label={label}
-                stale={stale}
-                preview={preview}
-                intent={intent}
-                worldbookTarget={worldbookTarget}
-                create={create}
-                isTargetAlreadyBound={isTargetAlreadyBound}
-                effectiveBind={effectiveBind}
-              />
-            )}
+            {step}
             {installBlock ? (
               <p className={INSTALL_WARNING_CLASS} role="status">
                 {installBlock}
@@ -373,30 +391,18 @@ function InstallSession({
           </Button>
         ) : (
           <>
-            <Button type="button" variant="ghost" disabled={busy} onClick={() => void close()}>
-              取消
+            <Button type="button" variant={decision.keepStyle} disabled={busy} onClick={() => void close()}>
+              {decision.keep}
             </Button>
+            {reviewButton}
             {preview ? (
               <Button
                 type="button"
-                variant="secondary"
-                disabled={busy || (stale && Boolean(installBlock))}
-                onClick={() => void revise()}
+                variant={decision.confirmStyle}
+                disabled={busy || stale || Boolean(installBlock)}
+                onClick={() => void confirm()}
               >
-                {stale ? "重新预览当前状态" : worldbookTarget ? "返回修改目标" : "重新核对"}
-              </Button>
-            ) : worldbookTarget || error ? (
-              <Button
-                type="button"
-                disabled={busy || Boolean(installBlock) || (worldbookTarget && !trimmedTarget)}
-                onClick={() => void prepare()}
-              >
-                {worldbookTarget ? label : "重试"}
-              </Button>
-            ) : null}
-            {preview ? (
-              <Button type="button" disabled={busy || stale || Boolean(installBlock)} onClick={() => void confirm()}>
-                确认{label}
+                {decision.confirm}
               </Button>
             ) : null}
           </>

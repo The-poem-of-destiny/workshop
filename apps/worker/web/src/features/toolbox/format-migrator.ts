@@ -1,4 +1,4 @@
-import { formatWorldbookEntryName, type WorldbookDlcCategory } from "@workshop/domain";
+import { formatWorldbookEntryName, isInternalWorldbookEntry, type WorldbookDlcCategory } from "@workshop/domain";
 
 export type MigrationKind = "worldbook" | "regex";
 export type MigrationDirection = "to-new" | "to-legacy";
@@ -36,12 +36,10 @@ export interface MigrationResult {
 type JsonRecord = Record<string, unknown>;
 
 const LEGACY_META_BLOCK =
-  /<%#[ \t]*poem-workshop-meta:v1-start[ \t]*\r?\n[\s\S]*?\r?\n[ \t]*poem-workshop-meta:v1-end[ \t]*%>(?:\r?\n){0,2}/g;
+  /<%#[ \t]*poem-workshop-meta:v1-start[ \t]*\r?\n(?:(?!%>)[\s\S])*?\r?\n[ \t]*poem-workshop-meta:v1-end[ \t]*%>(?:\r?\n){0,2}/g;
 const EJS_COMMENT_BLOCK = /(\r?\n)?<%#([\s\S]*?)%>/g;
 const WORKSHOP_BLOCK_KEY = /^(?:workshop_entry|"workshop_entry"|'workshop_entry')[ \t]*:/;
 const WORKSHOP_FLOW_KEY = /(?:^|[{,\s])(?:workshop_entry|"workshop_entry"|'workshop_entry')[ \t]*:/;
-const REGISTRY_ENTRY_NAMES = new Set(["[工坊]创意工坊项目注册表", "[WS]创意工坊项目注册表"]);
-const MANIFEST_PREFIX = "poem-workshop-character-regex-meta:v1\n";
 const REGEX_RECORD_PREFIX = "poem-workshop-regex-meta:v1\n";
 const CW_META_KEYS = [
   "cw_project_id",
@@ -209,13 +207,6 @@ function formatWorldbookNameForDirection(rawName: string, options: MigrationOpti
   return formattedNew;
 }
 
-function isInternalWorldbookEntry(entry: JsonRecord): boolean {
-  const name = readWorldbookName(entry);
-  if (REGISTRY_ENTRY_NAMES.has(name)) return true;
-  if (typeof entry.content === "string" && entry.content.startsWith(MANIFEST_PREFIX)) return true;
-  return false;
-}
-
 function buildSuggestedFileName(
   fileName: string | undefined,
   kind: MigrationKind,
@@ -261,6 +252,9 @@ function migrateWorldbook(parsed: unknown, options: MigrationOptions): Migration
   entriesWithKeys.forEach((item, index) => {
     const beforeName = readWorldbookName(item.row) || `条目 #${index + 1}`;
     if (isInternalWorldbookEntry(item.row)) {
+      const content = String(item.row.content ?? "").trim();
+      if (content.includes("workshop_index") && !/^<%#\s*workshop_index:\s*(?:(?!%>)[\s\S])*%>$/.test(content))
+        throw new Error("安装记录中还有其他内容，请先分离并保留笔记。");
       removedInternalEntries.push(beforeName);
       return;
     }

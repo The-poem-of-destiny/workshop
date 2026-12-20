@@ -482,6 +482,12 @@ export const projectBatchResponseSchema = z.object({
 
 export type ProjectBatchResponse = z.infer<typeof projectBatchResponseSchema>;
 
+export const regexKeysSchema = z
+  .array(z.string().regex(/^[0-9a-f]{32}$/))
+  .min(1)
+  .max(2000)
+  .refine((keys) => new Set(keys).size === keys.length, "Duplicate regex key");
+
 export const projectEntryIndexDocumentSchema = z
   .object({
     schemaVersion: z.literal(1),
@@ -572,6 +578,7 @@ export const releaseManifestSchema = z.object({
   versionId: z.string(),
   manifestHash: z.string().nullable(),
   files: z.array(releaseFileSchema),
+  regexKeys: regexKeysSchema.optional(),
 });
 
 export const downloadFileSchema = z.object({

@@ -24,6 +24,16 @@ const LEGACY_CATEGORY_SET = new Set<string>([
   "机制",
 ]);
 const REGISTRY_ENTRY_NAMES = new Set<string>(["[工坊]创意工坊项目注册表", "[WS]创意工坊项目注册表"]);
+
+export function isInternalWorldbookEntry(row: Record<string, unknown>): boolean {
+  const text = row.content;
+  return (
+    typeof text === "string" &&
+    (text.startsWith("poem-workshop-character-regex-meta:v1\n") ||
+      (REGISTRY_ENTRY_NAMES.has(readRawWorldbookEntryName(row)) &&
+        /<%#(?:(?!%>)[\s\S])*?\bworkshop_index\b["']?\s*:/.test(text)))
+  );
+}
 const PRIMARY_TO_DLC_CATEGORY: Readonly<Record<string, WorldbookDlcCategory>> = {
   系统核心: "系统核心",
   角色: "角色",

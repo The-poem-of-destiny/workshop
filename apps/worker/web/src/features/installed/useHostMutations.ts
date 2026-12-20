@@ -5,7 +5,7 @@ import type { ToastInput } from "../../components/ui/toast";
 import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge";
 import { writeCachedAuthorTokenEstimate } from "./authorTokenEstimateCache";
 import {
-  type BatchInstallTargetOptions,
+  type BatchInstallTarget,
   type BatchOperationProgress,
   type BatchOperationSummary,
   installJobs,
@@ -13,6 +13,7 @@ import {
 } from "./batchQueue";
 import { updateBatchItem } from "./batchUpdate";
 import type { InstalledItem } from "./Installed";
+import { downloadRelease } from "./releaseFiles";
 
 type HostMutationOptions = {
   getInstallBlock: () => string | null;
@@ -56,22 +57,22 @@ async function fetchProjectFiles(
   project: ProjectSummary,
   clientAuth: { version: string; channel: "stable" | "staging" | "compatibility"; buildToken: string },
 ) {
-  const payload = await api.acquisitions(project.id, clientAuth);
-  const files: { worldbook?: string; regex?: string; start?: string } = {};
-  for (const file of payload.downloads) files[file.kind] = await api.downloadText(file.url);
+  if (!project.publishedVersionId) throw new Error("未找到所选版本，请刷新后重试。");
+  const payload = await api.acquisitions(project.id, project.publishedVersionId, clientAuth);
+  const files = await downloadRelease(project, payload, api.downloadFile);
   const authorTokenEstimate =
-    payload.project.authorTokenEstimate !== undefined
-      ? payload.project.authorTokenEstimate
-      : project.publishedVersionId === payload.project.version
-        ? (project.authorTokenEstimate ?? null)
-        : null;
+    payload.project.authorTokenEstimate === undefined
+      ? (project.authorTokenEstimate ?? null)
+      : payload.project.authorTokenEstimate;
   writeCachedAuthorTokenEstimate(payload.project.id, payload.project.version, authorTokenEstimate);
   return {
     project: {
       ...payload.project,
-      description: project.publishedVersionId === payload.project.version ? (project.description ?? null) : null,
+      entries: project.entries,
+      regexKeys: payload.release.regexKeys,
+      description: project.description ?? null,
       author: { id: project.author.id, name: project.author.name },
-      versionLabel: project.publishedVersionId === payload.project.version ? (project.versionLabel ?? null) : null,
+      versionLabel: project.versionLabel ?? null,
       authorTokenEstimate,
     },
     files,
@@ -158,7 +159,7 @@ export function runBatchUpdate(items: InstalledItem[], options: BatchOptions = {
   );
 }
 
-export function runBatchInstall(projects: ProjectSummary[], options: BatchInstallTargetOptions & BatchOptions) {
+export function runBatchInstall(projects: ProjectSummary[], options: BatchInstallTarget & BatchOptions) {
   return withBatchRunner("批量安装", options, (runner, bridge, isCancelled) =>
     installJobs(
       projects.map((project) => ({

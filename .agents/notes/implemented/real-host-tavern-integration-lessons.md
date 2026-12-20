@@ -5,13 +5,15 @@
 - 决策负责人：项目所有者；实现与维护负责人：Tavern Client 与 Worker 维护者。
 - 关联代码与文档：
   - [`worldbook-host.ts`](../../../apps/tavern-client/src/worldbook-host.ts) — 世界书写入后立即落盘适配器
-  - [`character-variables-host.ts`](../../../apps/tavern-client/src/character-variables-host.ts) — 角色变量与脚本变量串行直写落盘适配器
+  - `character-variables-host.ts`（已退役） — 角色变量与脚本变量串行直写落盘适配器
   - [`index.ts`](../../../apps/tavern-client/src/index.ts) — 酒馆客户端宿主桥接入口
   - [`lib.ts`](../../../apps/tavern-client/src/lib.ts) — 客户端运行时频道与来源推断
   - [`install-preview.ts`](../../../apps/tavern-client/src/install-preview.ts) / [`installation.ts`](../../../apps/tavern-client/src/installation.ts) — 旧版角色正则禁用清单清理
   - [`app.ts`](../../../apps/worker/src/app.ts) — 旧导入路径垫片频道路由
 
 ---
+
+> 本文记录当时的实现。决策 2 已停用，整卡保存可能重置提示词。现由 [opening-host.ts](../../../apps/tavern-client/src/opening-host.ts) 局部保存开局，[origin-settings.ts](../../../apps/tavern-client/src/origin-settings.ts) 处理账号设置，见[设置回归测试](../../../apps/tavern-client/test/origin-settings.test.mjs)。
 
 ## 背景与问题
 
@@ -28,7 +30,7 @@
 ## 决策
 
 1. **每次世界书写入后显式立即落盘**：在 [`worldbook-host.ts`](../../../apps/tavern-client/src/worldbook-host.ts) 中包装 `updateWorldbookWith`，每次写入完成后通过 `SillyTavern.getContext()` 读取刚写入缓存的世界书数据并调用 `saveWorldInfo(name, data, true)`，取消全局防抖并等待 `POST /api/worldinfo/edit` 完成；宿主上下文缺少该接口时安全降级跳过。
-2. **角色变量与脚本变量通过 `replaceCharacter` 串行整包落盘**：在 [`character-variables-host.ts`](../../../apps/tavern-client/src/character-variables-host.ts) 中通过内存队列串行化角色卡 `tavern_helper` 写入，优先使用 TavernHelper 原生 `getCharacter("current")` + `replaceCharacter("current", { extensions: { tavern_helper } }, { render: "none" })` 直接等待 `POST /api/characters/edit`、`getOneCharacter` 与 `store.forceReload()`（后者在 `ignoreUpdates` 内刷新内存 store，不触发后台未等待的 Vue watcher，且整包替换能正确删除卸载键）。读取最新内存变量合并写入以避免覆盖其他脚本尚未落盘的修改；非角色脚本或缺少该接口的宿主/单测环境自动回退 `updateVariablesWith`。
+2. **角色变量与脚本变量通过 `replaceCharacter` 串行整包落盘**：在 `character-variables-host.ts`（已退役） 中通过内存队列串行化角色卡 `tavern_helper` 写入，优先使用 TavernHelper 原生 `getCharacter("current")` + `replaceCharacter("current", { extensions: { tavern_helper } }, { render: "none" })` 直接等待 `POST /api/characters/edit`、`getOneCharacter` 与 `store.forceReload()`（后者在 `ignoreUpdates` 内刷新内存 store，不触发后台未等待的 Vue watcher，且整包替换能正确删除卸载键）。读取最新内存变量合并写入以避免覆盖其他脚本尚未落盘的修改；非角色脚本或缺少该接口的宿主/单测环境自动回退 `updateVariablesWith`。
 3. **旧路径垫片按环境来源匹配频道**：[`app.ts`](../../../apps/worker/src/app.ts) 中 `GET /test-dist/CreativeWorkshop/index.js` 根据 `PUBLIC_ORIGIN`（缺省为请求来源）解析 `staging` / `stable` 频道并指向对应 `${origin}/client/${channel}/index.js`，保证垫片转发与客户端频道/来源推断一致。
 4. **边缘发布后必须做真实边缘 CSP 与脚本加载核验**：对 `staging` 或生产环境的改动，除本地 `workerd` 外，需在真实边缘域名上检查响应头 CSP、控制台报错及是否存在边缘自动注入脚本冲突。
 5. **使用独立 `--dataRoot` 跑真实 SillyTavern + TavernHelper 集成验证**：在临时目录启动隔离 SillyTavern 实例（`--dataRoot <tmp>`），在切流前使用真实浏览器加载角色卡内固定 CDN 加载器脚本，验证无人工等待下的跨世界书与角色/脚本变量持久化及重载一致性。
@@ -53,6 +55,6 @@
 
 ## 验收与验证要求
 
-- 单元测试：[`worldbook-host.test.mjs`](../../../apps/tavern-client/test/worldbook-host.test.mjs) 模拟 SillyTavern 单一全局防抖槽，验证连续跨书写入在无等待重载下全部落盘；[`character-variables-host.test.mjs`](../../../apps/tavern-client/test/character-variables-host.test.mjs) 验证角色变量与脚本变量串行直写落盘、新旧版本 TavernHelper 目标兼容、无角色回退与错误传播；[`client-assets.test.ts`](../../../apps/worker/test/client-assets.test.ts) 验证 `stable` 与 `staging` 来源的垫片均指向匹配频道。
+- 单元测试：[`worldbook-host.test.mjs`](../../../apps/tavern-client/test/worldbook-host.test.mjs) 模拟 SillyTavern 单一全局防抖槽，验证连续跨书写入在无等待重载下全部落盘；旧测试 `character-variables-host.test.mjs` 验证角色变量与脚本变量串行直写落盘、新旧版本 TavernHelper 目标兼容、无角色回退与错误传播；[`client-assets.test.ts`](../../../apps/worker/test/client-assets.test.ts) 验证 `stable` 与 `staging` 来源的垫片均指向匹配频道。
 - 真实宿主验证：在独立 `--dataRoot` 的 SillyTavern + TavernHelper 实例中，构建最新 `apps/tavern-client` bundle，对两本世界书执行连续 `cw:convert-legacy` 与跨书卸载且**不加任何人为等待**，刷新页面后确认两本世界书 100% 落盘且无复活条目。
 - 边缘验证：在真实 `staging` 域名核验 `/test-dist/CreativeWorkshop/index.js`、CSP 及控制台无未预期拦截。

@@ -584,7 +584,7 @@ export function Installed({
           action="更新"
           title="一键更新全部"
           runningDescription="正在依次下载最新版本并装入 SillyTavern，请勿关闭酒馆或切换角色卡。"
-          prepareDescription={`将依次检查 ${updateItems.length} 个模组。已在本地修改、无法核对原始内容或需要选择世界书、角色卡的模组会跳过，请单独更新。`}
+          prepareDescription={`将依次检查 ${updateItems.length} 个模组。有本地修改、无法核对原始内容或需要指定位置时，会保留整件作品并列出原因。开局设定的变更会影响整张角色卡。`}
           canStart={updateItems.length > 0}
           total={updateItems.length}
           onStart={startBatchUpdate}

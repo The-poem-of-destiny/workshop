@@ -1,8 +1,13 @@
 import type { AuthorTokenEstimateContract, WorldbookTokenEstimateContract } from "./catalog.js";
 
-export type InstallWriteOutcome = "partial_write" | "worldbook_written_binding_unconfirmed";
+// Negotiated independently of the published build token. Read-only requests stay compatible.
+export const INSTALL_WRITE_PROTOCOL = "workshop-release-v1";
+
+export type InstallWriteOutcome = "content_not_written" | "partial_write" | "worldbook_written_binding_unconfirmed";
 export type InstallFileSet = { worldbook?: string; regex?: string; start?: string };
 export type InstallProject = {
+  regexKeys?: string[];
+  entries?: Record<keyof InstallFileSet, number>;
   id: string;
   title?: string;
   projectType?: string;
@@ -37,6 +42,7 @@ export type InstallAmbiguousRepairKind =
   | "remove-book-entry"
   | "remove-book-group"
   | "remove-regex"
+  | "recover-record"
   | "clear-pending"
   | "prune-records"
   | "remove-start-pack"
@@ -93,6 +99,7 @@ export type InstallPreview = {
   action: InstallIntent["action"];
   instance: InstallInstance | null;
   target: InstallLocation;
+  bindingCharacter?: string;
   playerChanges: InstallDiff[];
   changes: InstallDiff[];
   warnings?: string[];

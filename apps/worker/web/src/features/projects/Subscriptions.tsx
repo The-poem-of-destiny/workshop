@@ -133,21 +133,13 @@ function BatchInstallDialog({
             ) : null}
           </select>
         )}
-        <label className={clsx(INSTALL_OPTION_CLASS, (!characterName || target.alreadyBound) && "text-dim opacity-78")}>
-          <input
-            type="checkbox"
-            checked={target.options.bindWorldbook}
-            disabled={!characterName || target.alreadyBound}
-            onChange={(event) => dispatch({ type: "bind", checked: event.target.checked })}
-          />
-          <span>
-            将目标世界书绑定到当前角色卡
-            {characterName ? `「${characterName}」` : "（未选择角色卡，不可绑定）"}
-          </span>
-        </label>
         {target.alreadyBound ? (
           <p className={INSTALL_BOUND_NOTE_CLASS}>该世界书已绑定到当前角色卡「{characterName}」，无需重复绑定。</p>
-        ) : null}
+        ) : (
+          <p className={INSTALL_BOUND_NOTE_CLASS}>
+            如需绑定，安装后请在酒馆角色管理的「更多 → 链接到世界书」中附加目标书。
+          </p>
+        )}
       </fieldset>
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-compact">
@@ -308,10 +300,6 @@ export function Subscriptions({
 
   function startBatchInstall(): void {
     if (!onBatchInstall || batch.running || selectedProjects.length === 0) return;
-    if (target.missingCharacter) {
-      batch.setError("未选择角色卡，无法绑定。请取消后重新选择安装目标。");
-      return;
-    }
     void batch.start(selectedProjects.length, selectedProjects[0]?.title ?? "", (options) =>
       onBatchInstall(selectedProjects, {
         ...options,

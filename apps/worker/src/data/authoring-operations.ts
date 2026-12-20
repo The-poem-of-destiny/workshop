@@ -417,6 +417,7 @@ export async function authorSubmit(
     project.published_version_id,
     input,
     prevalidated,
+    env.R2,
   );
   if (!result.ok) {
     if (result.code === "conflict") {

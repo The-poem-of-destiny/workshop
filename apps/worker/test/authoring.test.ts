@@ -104,6 +104,8 @@ beforeEach(async () => {
     DELETE FROM collections;
     DELETE FROM manual_reviews;
     DELETE FROM automated_reviews;
+    DELETE FROM download_daily_stats;
+    DELETE FROM site_settings WHERE key = 'client_channels';
     DELETE FROM project_change_signals;
     DELETE FROM project_likes;
     DELETE FROM project_subscriptions;
@@ -1706,6 +1708,96 @@ describe("authoring write paths", () => {
     });
     expect(regexOnlySubmit.status).toBe(201);
   });
+  it("freezes project regex keys in file order and only carries unambiguous behavior across uploads", async () => {
+    const created = await request("/", {
+      method: "POST",
+      body: JSON.stringify({ title: "Regex identity", projectType: "角色" }),
+    });
+    const draft = await created.json<{ project: { id: string }; workingVersionId: string }>();
+    const projectId = draft.project.id;
+    const token = "test_build_token_12345";
+    const stable = { version: "1", revision: "r", buildTokenHash: await tokenHash(token) };
+    await bindings.DB.prepare("INSERT INTO site_settings (key, value, updated_at) VALUES ('client_channels', ?, ?)")
+      .bind(JSON.stringify({ stable }), now)
+      .run();
+    let rowVersion = 1;
+    async function publish(rules?: unknown[]) {
+      let versionId = draft.workingVersionId;
+      if (rowVersion !== 1) {
+        const next = await request(`/${projectId}/versions`, {
+          method: "POST",
+          headers: { "if-match": String(rowVersion) },
+          body: JSON.stringify({ title: "Regex identity" }),
+        });
+        expect(next.status).toBe(201);
+        ({ versionId, rowVersion } = await next.json<{ versionId: string; rowVersion: number }>());
+      }
+      const path = `/${projectId}/versions/${versionId}`;
+      if (rules) {
+        const body = JSON.stringify(rules);
+        const upload = await request(path + "/files/regex", {
+          method: "PUT",
+          headers: {
+            "if-match": String(rowVersion),
+            "content-type": "application/json",
+            "content-length": String(new TextEncoder().encode(body).length),
+          },
+          body,
+        });
+        expect(upload.status).toBe(200);
+        rowVersion = (await upload.json<{ rowVersion: number }>()).rowVersion;
+      }
+      const submitted = await request(path + "/submit", {
+        method: "POST",
+        headers: { "if-match": String(rowVersion) },
+        body: JSON.stringify({ gate: "missing" }),
+      });
+      expect(submitted.status).toBe(201);
+      rowVersion = (await submitted.json<{ rowVersion: number }>()).rowVersion;
+      await bindings.DB.prepare("UPDATE projects SET published_version_id = ?, visibility = 'public' WHERE id = ?")
+        .bind(versionId, projectId)
+        .run();
+      const acquired = await request(`/${projectId}/acquisitions`, {
+        method: "POST",
+        headers: {
+          "Idempotency-Key": crypto.randomUUID(),
+          "x-client-version": stable.version,
+          "x-client-channel": "stable",
+          "x-client-build-token": token,
+        },
+      });
+      expect(acquired.status).toBe(201);
+      return (await acquired.json<{ release: { regexKeys?: string[] } }>()).release.regexKeys;
+    }
+
+    const rule = { scriptName: "same", findRegex: "a", replaceString: "x" };
+    const other = { ...rule, placement: [1] };
+    const duplicate = { ...rule, minDepth: 2 };
+    const first = await publish([{ ...rule, id: "author" }, other, duplicate, duplicate]);
+    expect(first).toHaveLength(4);
+    expect(new Set(first).size).toBe(4);
+    for (const key of first!) expect(key).toMatch(/^[a-f0-9]{32}$/);
+    expect(await publish()).toEqual(first);
+    const next = await publish([
+      { ...other, scriptName: "renamed", id: "author" },
+      { ...rule, id: first![1] },
+      duplicate,
+      { ...rule, runOnEdit: true },
+    ]);
+    expect(next?.slice(0, 2)).toEqual([first![1], first![0]]);
+    expect(first).not.toContain(next![2]);
+    expect(first).not.toContain(next![3]);
+
+    // The original index fits 512000 bytes. Storing these keys inside it would lose
+    // the mapping, making the project impossible to update on existing cards.
+    const large = await publish(
+      Array.from({ length: 240 }, (_, i) => ({ ...(i === 0 ? other : rule), scriptName: "x".repeat(1960) })),
+    );
+    expect(large).toHaveLength(240);
+    expect(large![0]).toBe(first![1]);
+    expect(await publish()).toEqual(large);
+  });
+
   it("round-trips recommended pairings beside hard dependencies", async () => {
     const requirements = {
       schemaVersion: 1,

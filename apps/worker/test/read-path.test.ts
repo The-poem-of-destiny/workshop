@@ -729,6 +729,37 @@ describe("public read path", () => {
     expect(hidden.status).toBe(404);
   });
 
+  it("rejects malformed or duplicate frozen regex keys before counting the acquisition", async () => {
+    await seed();
+    const client = await seedClientChannel();
+    await bindings.DB.prepare(`INSERT INTO assets (id, project_id, version_id, kind, r2_key, sha256, bytes, mime)
+      VALUES ('regex1','p1','r1','regex','regex.json',?,10,'application/json')`)
+      .bind("a".repeat(64))
+      .run();
+    const key = "1".repeat(32);
+    for (const regexKeys of [
+      [key, key],
+      [key, "malformed"],
+    ]) {
+      await bindings.DB.prepare("UPDATE project_versions SET regex_keys = ?, regex_count = 2 WHERE id = 'r1'")
+        .bind(JSON.stringify(regexKeys))
+        .run();
+      const response = await SELF.fetch("https://workshop.test/api/v1/projects/p1/acquisitions", {
+        method: "POST",
+        headers: { ...client, authorization: "Bearer other-token", "Idempotency-Key": crypto.randomUUID() },
+      });
+      expect(response.status).toBe(409);
+    }
+    expect(await bindings.DB.prepare("SELECT 1 FROM download_daily_stats WHERE project_id = 'p1'").first()).toBeNull();
+    await bindings.DB.prepare("UPDATE project_versions SET regex_keys = NULL WHERE id = 'r1'").run();
+    const legacy = await SELF.fetch("https://workshop.test/api/v1/projects/p1/acquisitions", {
+      method: "POST",
+      headers: { ...client, authorization: "Bearer other-token", "Idempotency-Key": crypto.randomUUID() },
+    });
+    expect(legacy.status).toBe(201);
+    expect((await legacy.json<{ release: unknown }>()).release).not.toHaveProperty("regexKeys");
+  });
+
   it("counts logical acquisitions once across retries and file reads", async () => {
     await seed();
     const clientHeaders = await seedClientChannel();
@@ -795,6 +826,11 @@ describe("public read path", () => {
       SELECT 'r3-worldbook', project_id, 'r3', kind, r2_key, sha256, bytes, mime, created_at
       FROM assets WHERE version_id = 'r1' AND kind = 'worldbook'`).run();
     await bindings.DB.prepare("UPDATE projects SET published_version_id = 'r3' WHERE id = 'p1'").run();
+    const staleSelection = await SELF.fetch(`${url}?versionId=r1`, {
+      method: "POST",
+      headers: { ...headers, "Idempotency-Key": crypto.randomUUID() },
+    });
+    expect(staleSelection.status).toBe(409);
     const replaced = await SELF.fetch(url, { method: "POST", headers });
     expect(replaced.status).toBe(409);
     await expect(replaced.json()).resolves.toMatchObject({ error: { code: "conflict" } });

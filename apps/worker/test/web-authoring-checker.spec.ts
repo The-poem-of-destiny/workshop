@@ -21,7 +21,11 @@ describe("authoring local check synchronization and blocking separation", () => 
       },
     };
 
-    const result = runLocalCheck(null, [], null, { schemaVersion: 1, entries: [] }, { worldbook: savedWorldbook });
+    const result = runLocalCheck(
+      [],
+      { schemaVersion: 1, entries: [] },
+      { saved: { worldbook: savedWorldbook }, expectedCounts: { worldbook: 1, regex: 0, start: 0 } },
+    ).check;
     expect(result).not.toBeNull();
     expect(result?.gate).toBe("block");
     expect(result?.files).toHaveLength(1);
@@ -61,7 +65,11 @@ describe("authoring local check synchronization and blocking separation", () => 
       },
     };
 
-    const result = runLocalCheck(null, [], null, { schemaVersion: 1, entries: [] }, { worldbook: savedWorldbook });
+    const result = runLocalCheck(
+      [],
+      { schemaVersion: 1, entries: [] },
+      { saved: { worldbook: savedWorldbook }, expectedCounts: { worldbook: 1, regex: 0, start: 0 } },
+    ).check;
     expect(result).not.toBeNull();
     expect(result?.gate).toBe("pass");
     expect(result?.blockingFindings).toHaveLength(0);
@@ -79,7 +87,11 @@ describe("authoring local check synchronization and blocking separation", () => 
       },
     };
 
-    const result = runLocalCheck(null, [], null, { schemaVersion: 1, entries: [] }, { worldbook: savedWorldbook });
+    const result = runLocalCheck(
+      [],
+      { schemaVersion: 1, entries: [] },
+      { saved: { worldbook: savedWorldbook }, expectedCounts: { worldbook: 1, regex: 0, start: 0 } },
+    ).check;
     expect(result).not.toBeNull();
     expect(result?.gate).toBe("warn");
     expect(result?.blockingFindings).toHaveLength(0);

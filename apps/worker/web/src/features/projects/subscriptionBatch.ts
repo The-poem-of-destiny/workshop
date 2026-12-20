@@ -1,11 +1,14 @@
 type Project = { id: string };
-type Books = { primary: string | null; additional: ReadonlySet<string>; available: readonly string[] };
+type Books = {
+  primary: string | null;
+  additional: ReadonlySet<string>;
+  available: readonly string[];
+};
 
 export type SubscriptionBatch = {
   selectedIds: ReadonlySet<string>;
   targetWorldbook: string;
   createWorldbook: boolean;
-  bindWorldbook: boolean;
 };
 
 export type BatchAction =
@@ -14,14 +17,12 @@ export type BatchAction =
   | { type: "clear" }
   | { type: "toggle"; id: string }
   | { type: "target"; name: string }
-  | { type: "create"; checked: boolean }
-  | { type: "bind"; checked: boolean };
+  | { type: "create"; checked: boolean };
 
 export const emptyBatch: SubscriptionBatch = {
   selectedIds: new Set(),
   targetWorldbook: "",
   createWorldbook: false,
-  bindWorldbook: false,
 };
 
 export function subscriptionBatch(state: SubscriptionBatch, action: BatchAction): SubscriptionBatch {
@@ -45,8 +46,6 @@ export function subscriptionBatch(state: SubscriptionBatch, action: BatchAction)
       return { ...state, targetWorldbook: action.name };
     case "create":
       return { ...state, createWorldbook: action.checked };
-    case "bind":
-      return { ...state, bindWorldbook: action.checked };
   }
 }
 
@@ -60,14 +59,12 @@ export function subscriptionTarget(state: SubscriptionBatch, books: Books, chara
     !state.createWorldbook &&
     Boolean(targetWorldbook && characterName) &&
     (targetWorldbook === books.primary || books.additional.has(targetWorldbook));
-  // Keep the user's request even when the current host cannot offer binding.
   return {
     alreadyBound,
-    missingCharacter: state.bindWorldbook && !characterName,
     options: {
       targetWorldbook,
       createWorldbook: state.createWorldbook,
-      bindWorldbook: Boolean(characterName) && !alreadyBound && state.bindWorldbook,
+      bindWorldbook: false,
     },
   };
 }

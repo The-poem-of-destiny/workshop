@@ -22,11 +22,11 @@ function sameScope(
 }
 
 function requiresExplicitOptIn(kind: InstallAmbiguousRepair["kind"]): boolean {
-  return kind === "remove-book-group" || kind === "reset-start-container";
+  return !isNonDestructiveRepair(kind);
 }
 
 function isNonDestructiveRepair(kind: InstallAmbiguousRepair["kind"]): boolean {
-  return kind === "rebuild-index" || kind === "prune-records";
+  return kind === "rebuild-index" || kind === "prune-records" || kind === "recover-record";
 }
 
 function repairBadge(repair: InstallAmbiguousRepair | undefined) {
@@ -42,10 +42,10 @@ function repairBadge(repair: InstallAmbiguousRepair | undefined) {
       </span>
     );
   }
-  if (repair.kind === "prune-records") {
+  if (repair.kind === "prune-records" || repair.kind === "recover-record") {
     return (
       <span className="rounded-full border border-emerald-400/50 bg-emerald-500/16 px-2 py-0.5 text-[11px] font-semibold text-emerald-200">
-        清理本地记录
+        {repair.kind === "recover-record" ? "只恢复记录" : "清理本地记录"}
       </span>
     );
   }
@@ -65,7 +65,7 @@ function repairBadge(repair: InstallAmbiguousRepair | undefined) {
   }
   return (
     <span className="rounded-full border border-amber-400/50 bg-amber-500/16 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
-      可预览清理
+      可预览处理
     </span>
   );
 }
@@ -82,9 +82,6 @@ export function collectUniqueRepairs(items: readonly InstallAmbiguousItem[]): In
 }
 
 function initialSelectedIds(repairs: readonly InstallAmbiguousRepair[]): string[] {
-  if (repairs.length <= 1) {
-    return repairs.map((item) => item.id);
-  }
   return repairs.filter((item) => !requiresExplicitOptIn(item.kind)).map((item) => item.id);
 }
 
@@ -149,7 +146,7 @@ export function AmbiguousRepairSection({
   repairing: boolean;
   onOpenRepair: (repairs: InstallAmbiguousRepair[]) => void;
 }) {
-  const allRepairs = collectUniqueRepairs(items);
+  const allRepairs = collectUniqueRepairs(items).filter((item) => item.kind !== "recover-record");
   const occurrences = new Map<string, number>();
 
   return (
@@ -239,7 +236,7 @@ export function AmbiguousRepairDialog({
           <DialogDescription>
             {hasDestructiveAny
               ? "请逐项核对并勾选需要执行的修复操作。未勾选的项目不会改动；执行清理或重置前建议先备份世界书和角色卡。"
-              : "以下操作仅重建索引或清理冗余本地记录，不会删除任何世界书正文、正则或开局设定。"}
+              : "以下操作仅更新索引或安装记录，不会删除任何世界书正文、正则或开局设定。"}
           </DialogDescription>
         </DialogHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4 max-h-[min(62vh,460px)] max-sheet:max-h-none">
@@ -273,7 +270,7 @@ export function AmbiguousRepairDialog({
           <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
             {repairs.map((repair) => {
               const checked = selectedSet.has(repair.id);
-              const explicitOptIn = repairs.length > 1 && requiresExplicitOptIn(repair.kind);
+              const explicitOptIn = requiresExplicitOptIn(repair.kind);
               return (
                 <li key={repair.id}>
                   <label

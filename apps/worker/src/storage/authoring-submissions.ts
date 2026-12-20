@@ -1,13 +1,21 @@
 import bundleManifest from "@workshop/content/bundle-manifest";
 import {
   projectEntryIndexDocumentSchema,
+  regexKeysSchema,
   type Session,
   type SubmitProject,
   worldbookTokenEstimateSchema,
 } from "@workshop/contracts";
-import { type ProjectEntryKind, validateProjectContentPresence } from "@workshop/domain";
+import {
+  extractProjectEntries,
+  matchRegexKeys,
+  type ProjectEntryKind,
+  serializeRegexBehavior,
+  validateProjectContentPresence,
+} from "@workshop/domain";
 import type { PrevalidatedContent } from "../data/contracts.js";
 import { getWorkingVersion } from "./authoring-model.js";
+import { sha256Hex } from "./authoring-versions.js";
 
 const REVIEW_CHECKER_VERSION = bundleManifest.revision;
 
@@ -80,6 +88,43 @@ function validateSubmissionContent(assets: readonly VersionAssetRow[], prevalida
   return { counts, validationError };
 }
 
+async function freezeRegexKeys(
+  db: D1Database,
+  r2: R2Bucket,
+  projectId: string,
+  baseVersionId: string | null,
+  sha256: string,
+  hashes: string[],
+): Promise<string[] | null> {
+  const freshKey = () => crypto.randomUUID().replaceAll("-", "");
+  if (!baseVersionId) return hashes.map(freshKey);
+  const base = await db
+    .prepare(`SELECT v.regex_keys, v.regex_count, a.r2_key, a.sha256
+      FROM project_versions v LEFT JOIN assets a ON a.version_id = v.id AND a.project_id = v.project_id AND a.kind = 'regex'
+      WHERE v.project_id = ? AND v.id = ?`)
+    .bind(projectId, baseVersionId)
+    .first<{ regex_keys: string | null; regex_count: number; r2_key: string | null; sha256: string | null }>();
+  if (!base) return null;
+  if (base.regex_keys === null) return hashes.map(freshKey);
+  if (!base.r2_key || !base.sha256) return null;
+  const parsed = regexKeysSchema.safeParse(JSON.parse(base.regex_keys));
+  if (!parsed.success || parsed.data.length !== base.regex_count) return null;
+  const previous = parsed.data;
+  if (base.sha256 === sha256) return previous.length === hashes.length ? previous : null;
+
+  // The public index's contentHash only covers the replacement text. Compare
+  // against the immutable published file instead of reusing a partial match.
+  const bytes = await (await r2.get(base.r2_key))?.arrayBuffer();
+  if (!bytes || (await sha256Hex(bytes)) !== base.sha256) return null;
+  const entries = extractProjectEntries(JSON.parse(new TextDecoder().decode(bytes)), "regex");
+  if (entries.length !== previous.length) return null;
+  const before: string[] = [];
+  for (const { entry } of entries) {
+    before.push(await sha256Hex(new TextEncoder().encode(serializeRegexBehavior(entry)).buffer));
+  }
+  return matchRegexKeys(hashes, before, previous).map((key) => key ?? freshKey());
+}
+
 export async function submitVersion(
   db: D1Database,
   session: Session,
@@ -89,6 +134,7 @@ export async function submitVersion(
   basePublishedVersionId: string | null,
   input: SubmitProject,
   prevalidated: PrevalidatedContent,
+  r2: R2Bucket,
 ): Promise<SubmitVersionResult> {
   const current = await getWorkingVersion(db, projectId, session);
   if (!current || current.working_version_id !== versionId) {
@@ -113,6 +159,19 @@ export async function submitVersion(
   if (!parsedIndex.success)
     return { ok: false, code: "invalid_content", message: "Entry index is invalid or exceeds 512000 bytes" };
   const index = JSON.stringify(parsedIndex.data);
+  let regexKeys: string | null = null;
+  if (counts.regex) {
+    const hashes = prevalidated.regexBehaviorHashes;
+    if (!hashes || hashes.length !== counts.regex || hashes.some((hash) => !/^[a-f0-9]{64}$/.test(hash))) {
+      return { ok: false, code: "invalid_content", message: "正则校验结果不完整，请重新提交" };
+    }
+    const keys = await freezeRegexKeys(db, r2, projectId, basePublishedVersionId, prevalidated.hashes.regex!, hashes);
+    const parsedKeys = regexKeysSchema.safeParse(keys);
+    if (!parsedKeys.success || parsedKeys.data.length !== counts.regex) {
+      return { ok: false, code: "invalid_content", message: "无法核对上一版正则，请稍后再试" };
+    }
+    regexKeys = JSON.stringify(parsedKeys.data);
+  }
   const parsedTokenEstimate =
     prevalidated.tokenEstimate != null ? worldbookTokenEstimateSchema.safeParse(prevalidated.tokenEstimate) : null;
   if (parsedTokenEstimate && !parsedTokenEstimate.success) {
@@ -167,9 +226,19 @@ export async function submitVersion(
       .bind(checkStatus, clientGate, input.checkerVersion ?? null, REVIEW_CHECKER_VERSION, submissionId),
     db
       .prepare(`UPDATE project_versions
-        SET manifest_hash = ?, worldbook_count = ?, regex_count = ?, start_count = ?, entry_index = ?, token_estimate = ?
+        SET manifest_hash = ?, worldbook_count = ?, regex_count = ?, start_count = ?, entry_index = ?, regex_keys = ?, token_estimate = ?
         WHERE id = ? AND EXISTS (SELECT 1 FROM submissions WHERE id = ? AND status = 'superseded')`)
-      .bind(manifestHash, counts.worldbook, counts.regex, counts.start, index, tokenEstimate, versionId, submissionId),
+      .bind(
+        manifestHash,
+        counts.worldbook,
+        counts.regex,
+        counts.start,
+        index,
+        regexKeys,
+        tokenEstimate,
+        versionId,
+        submissionId,
+      ),
   ];
   statements.push(
     db

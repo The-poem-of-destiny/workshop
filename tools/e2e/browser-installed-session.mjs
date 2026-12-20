@@ -8,7 +8,32 @@ function embeddedHost(base, projectId, { longPreview = false, toolbar = false } 
     installationScan: {
       scope: { character: "E2E character", worldbooks: ["E2E worldbook"] },
       failures: [],
-      ambiguous: [],
+      ambiguous: longPreview
+        ? [
+            {
+              location: "E2E worldbook",
+              reason: "内容与中断前的记录一致",
+              guidance: "保留现有内容，无需重装。",
+              repair: {
+                id: "recover",
+                kind: "recover-record",
+                label: "恢复安装记录",
+                summary: "恢复原版本记录，不修改世界书或角色卡。",
+              },
+            },
+            {
+              location: "E2E worldbook",
+              reason: "上次安装中途中断",
+              guidance: "核对后再清理。",
+              repair: {
+                id: "cleanup",
+                kind: "clear-pending",
+                label: "预览并清理残留",
+                summary: "清理中断记录及一条世界书残留。",
+              },
+            },
+          ]
+        : [],
       instances: [
         {
           instanceId: "e2e-install-session",
@@ -25,6 +50,7 @@ function embeddedHost(base, projectId, { longPreview = false, toolbar = false } 
     clientVersion: clientAuth.version,
     clientChannel: clientAuth.channel,
     clientBuildToken: clientAuth.buildToken,
+    installWriteProtocol: "workshop-release-v1",
     installCompatibility: { state: "compatible" },
   };
   const instance = context.installationScan.instances[0];
@@ -56,6 +82,7 @@ function embeddedHost(base, projectId, { longPreview = false, toolbar = false } 
           return;
         }
         if (!${JSON.stringify(longPreview)} || typeof data?.requestId !== "string") return;
+        if (data.type === "cw:preview-install" && data.installWriteProtocol !== "workshop-release-v1") return;
         window.installRequests.push(data.type);
         if (data.type === "cw:preview-install" && data.intent?.action === "uninstall") {
           source.postMessage({ type: "cw:preview-install-result", requestId: data.requestId, ok: true, result: ${JSON.stringify(preview)} }, origin);
@@ -231,6 +258,28 @@ export async function runInstalledDialogScrollCheck({ api, base, browser, observ
           } else {
             await workshop.getByRole("banner").getByRole("button", { name: "已安装", exact: true }).click();
           }
+          await workshop.getByRole("button", { name: "一键预览并修复（1）" }).click();
+          const cleanup = workshop.getByRole("dialog", { name: "确认勾选并修复异常项" });
+          await cleanup.waitFor();
+          assert((await cleanup.getByRole("checkbox").count()) === 1, "recovery is separate");
+          assert(!(await cleanup.getByRole("checkbox").isChecked()), "deletion is not preselected");
+          assert(
+            await cleanup.getByRole("button", { name: /确认执行/ }).isDisabled(),
+            "cleanup requires an explicit choice",
+          );
+          await screenshot(page, `repair-cleanup-${mobile ? "touch" : "desktop"}`);
+          await cleanup.getByRole("button", { name: "取消" }).click();
+          await workshop.getByRole("button", { name: "恢复安装记录" }).click();
+          const recovery = workshop.getByRole("dialog", { name: "确认修复工坊索引与本地记录" });
+          await recovery.waitFor();
+          assert((await recovery.getByRole("checkbox").count()) === 1, "recovery is a single action");
+          assert(await recovery.getByRole("checkbox").isChecked(), "only the record is selected");
+          await screenshot(page, `repair-record-${mobile ? "touch" : "desktop"}`);
+          await recovery.getByRole("button", { name: "取消" }).click();
+          assert(
+            !(await page.evaluate(() => window.installRequests.includes("cw:repair-ambiguous"))),
+            "cancel cannot change records",
+          );
           const openPreview = workshop.getByRole("button", { name: "卸载", exact: true });
           if (mobile) await openPreview.click();
           else await openPreview.press("Enter");

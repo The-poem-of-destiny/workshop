@@ -1,6 +1,6 @@
 import type { InstallScan, WorldbookTokenEstimateContract } from "@workshop/contracts";
 import { formatUnverifiedClientMessage } from "../../lib/api-client";
-import { isInstallScan } from "../../lib/install-bridge";
+import { INSTALL_WRITE_PROTOCOL, isInstallScan } from "../../lib/install-bridge";
 import { newId } from "../../lib/newId";
 import { sumTokenEstimates } from "./installedStats";
 import type { ParsedHostWorldbooks } from "./scanScope";
@@ -8,8 +8,10 @@ import type { ParsedHostWorldbooks } from "./scanScope";
 export interface HostContext {
   connected: boolean;
   characterName?: string | null;
+  characterAvatar?: string | null;
   worldbooks?: ParsedHostWorldbooks | null;
   installationScan?: InstallScan | null;
+  installWriteProtocol?: string;
   clientVersion?: string;
   clientChannel?: "stable" | "staging" | "compatibility";
   clientBuildToken?: string;
@@ -90,6 +92,7 @@ function isOptionalString(value: unknown, allowNull = false): boolean {
 function parseSharedContextFields(data: Record<string, unknown>) {
   if (
     !isOptionalString(data.characterName, true) ||
+    (data.characterAvatar != null && (typeof data.characterAvatar !== "string" || !data.characterAvatar.trim())) ||
     !isOptionalString(data.clientVersion) ||
     !isOptionalString(data.clientBuildToken) ||
     !isOptionalString(data.clientBuiltAt) ||
@@ -103,6 +106,8 @@ function parseSharedContextFields(data: Record<string, unknown>) {
   if (clientChannel === false || installCompatibility === false) return null;
   return {
     characterName: typeof data.characterName === "string" ? data.characterName : null,
+    characterAvatar: data.characterAvatar,
+    installWriteProtocol: typeof data.installWriteProtocol === "string" ? data.installWriteProtocol : undefined,
     clientVersion: typeof data.clientVersion === "string" ? data.clientVersion : undefined,
     clientChannel,
     clientBuildToken: typeof data.clientBuildToken === "string" ? data.clientBuildToken.trim() : undefined,
@@ -174,14 +179,13 @@ export function createHostContextTracker(): HostContextTracker {
       if (lockedError) {
         return { connected: false, duplicateHost: true, error: lockedError };
       }
+      const requestId = typeof data.requestId === "string" ? data.requestId.trim() : "";
+      // Late replies for an evicted probe must neither authorize nor lock a live connection.
+      if (!requestId || !probes.has(requestId)) return null;
       if (data.duplicateHost === true) {
         const message =
           typeof data.error === "string" && data.error.trim() ? data.error.trim() : DUPLICATE_HOST_SCRIPT_ERROR;
         return lock(message);
-      }
-      const requestId = typeof data.requestId === "string" ? data.requestId.trim() : "";
-      if (!requestId || !probes.has(requestId)) {
-        return lock(UNVERIFIED_CLIENT_SCRIPT_ERROR);
       }
       const previousReplies = probes.get(requestId) ?? 0;
       probes.set(requestId, previousReplies + 1);
@@ -206,6 +210,8 @@ export function installBlockReason(context: HostContext | null, embedded: boolea
       if (!context.clientVersion || !context.clientChannel || !context.clientBuildToken) {
         return `${UNVERIFIED_CLIENT_SCRIPT_ERROR}仍可浏览和扫描。`;
       }
+      if (context.installWriteProtocol !== INSTALL_WRITE_PROTOCOL)
+        return "当前脚本与网页的写入协议不匹配。请更新脚本并重新打开工坊。仍可浏览和扫描。";
       return null;
     case "client_unverified":
       return formatUnverifiedClientMessage({

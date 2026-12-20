@@ -174,8 +174,19 @@ export function useHostConnection({
   }
   async function repairAmbiguous(worldbooks: string[], repairIds: string[]): Promise<void> {
     if (repairIds.length === 0) return;
-    await writeAndRescan(worldbooks, "修复", "异常项修复", setRepairing, setRepairReceipt, (host) =>
-      host.repairAmbiguous(worldbooks, repairIds),
+    const recordOnly =
+      repairIds.length === 1 &&
+      context?.installationScan?.ambiguous.some(
+        (item) => item.repair?.kind === "recover-record" && item.repair.id === repairIds[0],
+      );
+    await writeAndRescan(
+      worldbooks,
+      "修复",
+      "异常项修复",
+      setRepairing,
+      setRepairReceipt,
+      (host) => host.repairAmbiguous(worldbooks, repairIds),
+      recordOnly,
     );
   }
   async function writeAndRescan<T>(
@@ -185,6 +196,7 @@ export function useHostConnection({
     setBusy: (busy: boolean) => void,
     setReceipt: (receipt: (T & { scope: LegacyConversionReceipt["scope"] }) | null) => void,
     write: (host: InstallBridge) => Promise<T>,
+    recordOnly = false,
   ): Promise<void> {
     if (!bridge || converting || repairing || scanning) return;
     const blocked = getInstallBlock();
@@ -202,7 +214,9 @@ export function useHostConnection({
     try {
       setReceipt({ ...(await write(bridge)), scope });
     } catch (reason) {
-      writeError = `${failureLabel}失败，可能已有部分写入；请检查世界书和重新扫描结果：${formatUserError(reason)}`;
+      writeError = recordOnly
+        ? `请重新扫描确认安装记录。恢复操作不改动作品内容。${formatUserError(reason)}`
+        : `${failureLabel}失败，可能已有部分写入；请检查世界书和重新扫描结果：${formatUserError(reason)}`;
       setError(writeError);
     } finally {
       try {
@@ -258,7 +272,9 @@ export function useHostConnection({
           next.installationScan === null &&
           previous?.connected &&
           previous.installationScan &&
-          previous.characterName === next.characterName
+          (next.characterAvatar === undefined
+            ? previous.characterName === next.characterName
+            : previous.installationScan.scope.character === next.characterAvatar)
             ? { ...next, installationScan: previous.installationScan }
             : next;
         latestHostContext.current = merged;

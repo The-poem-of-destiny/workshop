@@ -473,6 +473,7 @@ describe("installed token stats helpers", () => {
       "remove-book-entry",
       "remove-book-group",
       "remove-regex",
+      "recover-record",
       "clear-pending",
       "prune-records",
       "remove-start-pack",

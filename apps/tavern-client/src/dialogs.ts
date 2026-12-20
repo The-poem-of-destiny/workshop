@@ -1,7 +1,4 @@
-import { saveScriptVariables, workshopOrigin } from "./install-registry.js";
-import { normalizeWorkshopOrigin } from "./lib.js";
-
-const ORIGIN_VARIABLE = "cw_worker_origin";
+import type { OriginSettings } from "./origin-settings.js";
 
 const MODAL_OVERLAY_STYLE = {
   position: "fixed",
@@ -99,7 +96,7 @@ export function showAgreement(): Promise<boolean> {
   });
 }
 
-export function showOriginSettings(defaultOrigin: string): Promise<void> {
+export function showOriginSettings({ original, defaultOrigin, persistent, save }: OriginSettings): Promise<void> {
   return new Promise((resolve) => {
     const host$ = hostJQuery();
     host$("#cw-origin-settings").remove();
@@ -115,12 +112,19 @@ export function showOriginSettings(defaultOrigin: string): Promise<void> {
       background: "#0f1012",
       color: "#e5e7eb",
     });
-    $input.val(workshopOrigin());
+    $input.val(original);
     $card.append($input);
     const $hint = host$("<p>")
       .css({ color: "#9ca3af", fontSize: "12px", margin: "8px 0 0" })
       .text("留空恢复默认：" + defaultOrigin);
     $card.append($hint);
+    $card.append(
+      host$("<p>").text(
+        persistent
+          ? "仅填写可信地址。更改保存在当前酒馆账号中，不会写入角色卡。"
+          : "仅填写可信地址。当前酒馆不支持账号设置，地址只在本次脚本运行期间有效。",
+      ),
+    );
     const $actions = host$("<div>").css({
       display: "flex",
       gap: "10px",
@@ -138,11 +142,12 @@ export function showOriginSettings(defaultOrigin: string): Promise<void> {
     };
     $cancel.on("click", finish);
     $save.on("click", () => {
-      const next = normalizeWorkshopOrigin($input.val(), defaultOrigin);
-      void saveScriptVariables((variables) => {
-        if (next === defaultOrigin) delete variables[ORIGIN_VARIABLE];
-        else variables[ORIGIN_VARIABLE] = next;
-      }).finally(finish);
+      try {
+        save($input.val());
+        finish();
+      } catch (error) {
+        $hint.text(error instanceof Error ? error.message : "保存失败，请重新打开设置。");
+      }
     });
     $overlay.on("click", (event: Event) => {
       if (event.target === $overlay[0]) finish();

@@ -49,6 +49,8 @@ Before mutating production, the job verifies the live target schema and records 
 
 [`0001_initial.sql`](../../apps/worker/migrations/0001_initial.sql) is the frozen baseline for empty databases, including the public image replica tables. Existing staging and production databases with the equivalent schema must never replay it. All subsequent schema changes must be added as ordered incremental migration files (`0002_*.sql` onward) without rewriting already-applied files, applied separately with explicit authorization to staging and `workshop-prod` D1, and verified with `verify-release-schema.py`.
 
+[`0004_project_regex_keys.sql`](../../apps/worker/migrations/0004_project_regex_keys.sql) adds nullable rule identities to published versions without rewriting old entry indexes. Apply and verify this migration before running the new Worker. Historical rows may remain null. On a Worker rollback keep the column and pause affected submissions and install writes until the Worker can issue and serve the same keys. Older Workers omit this field.
+
 Both workflows compare the target D1's actual tables, indexes, views and triggers with the exact migration chain from the selected commit. They never apply migrations or change bindings to work around a mismatch. If schema differs, inspect the reported objects and target binding, apply the authorized data change separately, then retry. The schema check does not reconcile data or prove a snapshot is safe to switch to.
 
 A routine code-only release on compatible data does not require stopping writes. Use the following steps for a real data or binding cutover, not as a release freeze:

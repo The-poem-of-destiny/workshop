@@ -83,6 +83,26 @@ class CutoverDeltaTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
+    def test_upgrade_and_backup_keep_legacy_index_and_frozen_regex_keys(self):
+        with closing(sqlite3.connect(":memory:")) as db, closing(sqlite3.connect(":memory:")) as restored:
+            for mig in sorted(MIGRATIONS.glob("000[1-3]_*.sql")):
+                db.executescript(mig.read_text(encoding="utf-8"))
+            seed_base_project(db)
+            index = json.dumps({"schemaVersion": 1, "entries": [{"kind": "regex", "entryKey": "id:old"}]})
+            db.execute("UPDATE project_versions SET regex_count=1, entry_index=? WHERE id='v1'", (index,))
+            db.executescript((MIGRATIONS / "0004_project_regex_keys.sql").read_text(encoding="utf-8"))
+            keys = json.dumps([f"{i:032x}" for i in range(2000)], separators=(",", ":"))
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("UPDATE project_versions SET regex_keys=? WHERE id='v1'", (keys,))
+            db.execute("UPDATE project_versions SET regex_count=2000, regex_keys=? WHERE id='v2'", (keys,))
+            db.commit()
+            db.backup(restored)
+            self.assertEqual(restored.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+            self.assertEqual(restored.execute("PRAGMA foreign_key_check").fetchall(), [])
+            self.assertEqual(restored.execute("SELECT entry_index, regex_keys FROM project_versions WHERE id='v1'").fetchone(),
+                             (index, None))
+            self.assertEqual(restored.execute("SELECT regex_keys FROM project_versions WHERE id='v2'").fetchone(), (keys,))
+
     def apply_batches_and_assert(self, from_db: Path, to_db: Path, delta_dir: Path, manifest: dict):
         self.assertLessEqual(manifest["bytes"], 10_000_000)
         replayed = self.root / f"replayed-{delta_dir.name}.sqlite"

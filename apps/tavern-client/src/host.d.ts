@@ -39,6 +39,7 @@ declare const $: WorkshopJQuery | undefined;
 declare const SillyTavern: {
   getCurrentCharacterName?: () => string | null | undefined;
   getContext?: () => {
+    accountStorage?: Pick<Storage, "getItem" | "setItem">;
     characterId?: number | string;
     name2?: string | null;
     characters?: {
@@ -46,37 +47,40 @@ declare const SillyTavern: {
       avatar?: string;
       shallow?: unknown;
       json_data?: unknown;
-      data?: { extensions?: { regex_scripts?: unknown } };
+      data?: {
+        system_prompt?: unknown;
+        post_history_instructions?: unknown;
+        extensions?: { regex_scripts?: unknown; tavern_helper?: unknown };
+      };
     }[];
     chatMetadata?: { world_info?: unknown };
+    writeExtensionFieldBulk?: (avatars: [string], key: "regex_scripts", rows: WorkshopHostRow[]) => Promise<unknown>;
+    getOneCharacter?: (avatar: string) => Promise<void>;
+    getRequestHeaders?: () => HeadersInit;
     loadWorldInfo?: (name: string) => Promise<unknown>;
     saveWorldInfo?: (name: string, data: unknown, immediately?: boolean) => Promise<unknown>;
   };
 };
 declare const getCurrentCharacterName: (() => string | null | undefined) | undefined;
+declare const getScriptTrees: ((option: { type: "character" }) => unknown[]) | undefined;
+declare const replaceVariables:
+  | ((variables: Record<string, unknown>, option: { type: "character" }) => void)
+  | undefined;
 declare function getScriptId(): string;
 declare function getVariables(
   options: { type: "script"; script_id: string } | { type: "character" },
 ): Record<string, unknown>;
-declare function updateVariablesWith(
-  updater: (variables: Record<string, unknown>) => Record<string, unknown>,
-  options: { type: "script"; script_id: string } | { type: "character" },
-): Record<string, unknown> | Promise<Record<string, unknown> | undefined>;
 declare function getCharWorldbookNames(scope: "current"): { primary: string | null; additional: string[] };
 declare const getChatWorldbookName: ((scope: "current") => string | null | undefined) | undefined;
 declare function getWorldbookNames(): string[];
 declare function getWorldbook(name: string): Promise<WorkshopHostRow[]>;
-declare function createWorldbook(name: string, entries: WorkshopHostRow[]): Promise<void>;
-declare function rebindCharWorldbooks(
-  scope: "current",
-  bindings: { primary: string | null; additional: string[] },
-): Promise<void>;
+declare function createWorldbook(name: string, entries: WorkshopHostRow[]): Promise<undefined | boolean>;
 declare function updateWorldbookWith(
   name: string,
   updater: (entries: WorkshopHostRow[]) => WorkshopHostRow[],
 ): Promise<WorkshopHostRow[]>;
 declare const getTavernHelperVersion: (() => string) | undefined;
-declare function getTavernRegexes(options: { type: "character"; enable_state: "all" }): WorkshopHostRow[];
+declare function getTavernRegexes(options: { type: "character" | "global"; enable_state: "all" }): WorkshopHostRow[];
 declare function updateTavernRegexesWith(
   updater: (regexes: WorkshopHostRow[]) => WorkshopHostRow[],
   options: { type: "character" },
@@ -84,7 +88,6 @@ declare function updateTavernRegexesWith(
 declare const getButtonEvent: ((buttonName: string) => string) | undefined;
 declare const eventOn: ((eventName: string, listener: () => void) => void) | undefined;
 declare const getScriptButtons: (() => { name: string; visible: boolean }[]) | undefined;
-declare const replaceScriptButtons: ((buttons: { name: string; visible: boolean }[]) => void) | undefined;
 
 declare const __CW_CLIENT_VERSION__: string;
 declare const __CW_CLIENT_BUILD_TOKEN__: string;

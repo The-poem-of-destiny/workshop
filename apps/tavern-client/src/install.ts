@@ -1,9 +1,18 @@
 import type { InstallIntent, InstallPreview } from "@workshop/contracts/install";
 import { projectWorldbook } from "./host-projection.js";
 import { capture, discover } from "./install-discovery.js";
-import { copy, type Group, type InstallHost, identity, type Plan, type Row, stable } from "./install-model.js";
+import {
+  copy,
+  type Group,
+  type InstallHost,
+  identity,
+  type Plan,
+  type Row,
+  type SessionComparison,
+  stable,
+} from "./install-model.js";
 import { type InstallPlanOptions, preparePlan } from "./install-preview.js";
-import { executeAmbiguousRepairs } from "./install-repair.js";
+import { executeAmbiguousRepairs, previewRepairs, type RepairPreview } from "./install-repair.js";
 import { applyPlan } from "./installation.js";
 import { entryIdentity, indexProject, readIndex, updateIndexAutoHeal, writeEntry } from "./workshop-yaml.js";
 
@@ -69,11 +78,18 @@ function normalizeScanWorldbooks(worldbooks: unknown): string[] | undefined {
 
 export function createInstallManager(host: InstallHost, options: InstallPlanOptions = {}) {
   const pending = new Map<string, Plan>();
+  const comparisons = new Map<string, SessionComparison>();
+  const repairs = new Map<string, RepairPreview>();
+  let repairSequence = 0;
   const observedInstanceBooks = new Map<string, Set<string>>();
   let busy = false;
   let generation = 0;
   async function scan(worldbooks?: unknown) {
-    const found = discover(await capture(host, normalizeScanWorldbooks(worldbooks)));
+    const current = generation;
+    const snapshot = await capture(host, normalizeScanWorldbooks(worldbooks));
+    if (current !== generation) throw new Error("扫描已取消，请重新扫描");
+    const found = discover(snapshot, comparisons);
+    previewRepairs(snapshot, found, repairs, () => `${++repairSequence}:${host.uuid()}`);
     for (const [instanceId, group] of found.groups) {
       if (group.seenBooks?.size) {
         const existing = observedInstanceBooks.get(instanceId) ?? new Set<string>();
@@ -86,7 +102,7 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
   async function preview(intent: InstallIntent): Promise<InstallPreview> {
     const current = generation;
     const extraWorldbooks = intent.instanceId ? [...(observedInstanceBooks.get(intent.instanceId) ?? [])] : [];
-    const plan = await preparePlan(host, intent, extraWorldbooks, options);
+    const plan = await preparePlan(host, intent, extraWorldbooks, options, comparisons);
     if (current !== generation) throw new Error("预览已取消，请重新预览");
     pending.set(plan.result.previewId, plan);
     return copy(plan.result);
@@ -94,9 +110,14 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
   function cancel(previewId: string) {
     return { cancelled: pending.delete(previewId) };
   }
-  function cancelAll() {
+  function cancelPreviews() {
     generation++;
     pending.clear();
+  }
+  function cancelAll() {
+    cancelPreviews();
+    repairs.clear();
+    comparisons.clear();
   }
   async function runMutation<T>(operation: () => Promise<T>): Promise<T> {
     if (busy) throw new Error("另一个安装操作正在执行");
@@ -115,8 +136,8 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
   }
   async function repairAmbiguous(worldbooks: unknown, repairIds: unknown) {
     return runMutation(async () => {
-      cancelAll();
-      return executeAmbiguousRepairs(host, worldbooks, repairIds);
+      cancelPreviews();
+      return executeAmbiguousRepairs(host, worldbooks, repairIds, repairs);
     });
   }
   async function convertConfirmed(worldbooks: unknown) {
@@ -165,8 +186,11 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
     };
     return runMutation(() => {
       checkCancelled();
-      return applyPlan(host, plan, checkCancelled);
+      return applyPlan(host, plan, checkCancelled, scan, comparisons);
     });
   }
-  return { scan, preview, confirm, cancel, cancelAll, convertLegacy, repairAmbiguous };
+  function previewAction(previewId: string) {
+    return pending.get(previewId)?.intent.action;
+  }
+  return { scan, preview, previewAction, confirm, cancel, cancelAll, convertLegacy, repairAmbiguous };
 }

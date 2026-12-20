@@ -1,54 +1,52 @@
 import type { InstallFileSet, InstallInstance, InstallProject } from "@workshop/contracts";
-import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge";
-import { confirmBatchPreview } from "./batchQueue";
-
-type BatchUpdateResult =
-  { status: "succeeded"; result: InstallCompletion } | { status: "skipped"; detail: string } | { status: "cancelled" };
+import type { InstallBridge } from "../../lib/install-bridge";
+import { type BatchStep, confirmBatchPreview } from "./batchQueue";
+import { formatLocationLabel, localChangeRisk, matchesInstallIntent } from "./installReview";
 
 export async function updateBatchItem(
   instance: InstallInstance,
   load: () => Promise<{ project: InstallProject; files: InstallFileSet }>,
   bridge: Pick<InstallBridge, "preview" | "cancel" | "confirm">,
   isCancelled: () => boolean,
-): Promise<BatchUpdateResult> {
-  if (instance.state !== "clean") {
-    return {
-      status: "skipped",
-      detail: instance.state === "localChanged" ? "有本地修改，请单独核对后更新。" : "无法核对原始内容，请单独更新。",
-    };
-  }
+): Promise<BatchStep> {
+  const skip = (reason: string) => ({
+    status: "skipped" as const,
+    detail: `${formatLocationLabel(instance.location)}：${reason}，请单独更新。`,
+  });
+  if (instance.state !== "clean") return skip(instance.state === "localChanged" ? "有本地修改" : "无法核对原始内容");
   const { project, files } = await load();
   if (isCancelled()) return { status: "cancelled" };
   if (files.worldbook && !instance.location.worldbook) {
-    return { status: "skipped", detail: "新版本需要选择世界书，请单独更新。" };
+    return skip("新版本需要选择世界书");
   }
 
   const usesCharacter = Boolean(files.regex || files.start);
   if (usesCharacter && !instance.location.character) {
-    return { status: "skipped", detail: "新版本需要指定角色卡，请在目标角色卡中单独更新。" };
+    return skip("新版本需要指定角色卡");
   }
 
   // The host rescans during preview. Never rely on the earlier list alone to authorize a write.
-  const preview = await bridge.preview({ action: "update", instanceId: instance.instanceId, project, files });
+  const intent = { action: "update" as const, instanceId: instance.instanceId, project, files };
+  const preview = await bridge.preview(intent);
   const cancelled = isCancelled();
+  const risk = localChangeRisk(preview);
   if (
     cancelled ||
-    preview.action !== "update" ||
-    preview.instanceId !== instance.instanceId ||
-    preview.instance?.state !== "clean" ||
-    preview.instance.instanceId !== instance.instanceId ||
+    risk ||
+    !matchesInstallIntent(intent, preview) ||
+    preview.bindingCharacter !== undefined ||
+    !preview.instance ||
     preview.instance.projectId !== instance.projectId ||
     preview.instance.version !== instance.version ||
     preview.instance.location.worldbook !== instance.location.worldbook ||
     preview.instance.location.character !== instance.location.character ||
-    (files.worldbook && preview.target.worldbook !== instance.location.worldbook) ||
-    (usesCharacter && preview.target.character !== instance.location.character) ||
-    preview.playerChanges.length > 0
+    preview.target.worldbook !== (files.worldbook ? instance.location.worldbook : null) ||
+    preview.target.character !== (usesCharacter ? instance.location.character : null)
   ) {
     await bridge.cancel(preview.previewId).catch(() => undefined);
     return cancelled
       ? { status: "cancelled" }
-      : { status: "skipped", detail: "安装状态已变化或有本地修改，请单独核对后更新。" };
+      : skip(risk === "unknown" ? "无法核对原始内容" : risk ? "有本地修改" : "安装状态已变化");
   }
-  return { status: "succeeded", result: await confirmBatchPreview(bridge, preview) };
+  return confirmBatchPreview(bridge, preview);
 }

@@ -9,6 +9,7 @@ import {
   extractProjectEntries,
   extractWorldbookEntryTokenSummaries,
   getProjectEntryKey,
+  isProjectRegexEntry,
   mergeWorldbookEntryTokenEstimates,
   type ProjectEntryKind,
   removeStartPackEntry,
@@ -117,7 +118,7 @@ function removeSerializedEntry(
   const array = z.array(z.record(z.string(), z.unknown())).safeParse(raw);
   if (array.success) {
     const next = array.data.filter((value, index) => getProjectEntryKey(kind, value, index) !== entryKey);
-    if (next.length === array.data.length) return null;
+    if (next.length !== array.data.length - 1) return null;
     return { text: JSON.stringify(next), entryCount: extractProjectEntries(next, kind).length };
   }
 
@@ -130,10 +131,10 @@ function removeSerializedEntry(
     })
     .passthrough()
     .safeParse(raw);
-  if (container.success) {
+  if (container.success && !(kind === "regex" && isProjectRegexEntry(raw))) {
     if (Array.isArray(container.data.entries)) {
       const next = container.data.entries.filter((value, index) => getProjectEntryKey(kind, value, index) !== entryKey);
-      if (next.length === container.data.entries.length) return null;
+      if (next.length !== container.data.entries.length - 1) return null;
       const updated = { ...container.data, entries: next };
       return {
         text: JSON.stringify(updated),

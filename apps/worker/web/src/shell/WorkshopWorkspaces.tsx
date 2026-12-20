@@ -231,7 +231,12 @@ export function WorkshopWorkspaces({
       characterName={context?.characterName ?? null}
       installing={installing}
       onInspect={inspectInstall}
-      onBatchInstall={runBatchInstall}
+      onBatchInstall={(projects, options) =>
+        runBatchInstall(projects, {
+          ...options,
+          targetCharacter: context?.characterName ? (context.characterAvatar ?? null) : null,
+        })
+      }
       onOpen={(project, opener) => {
         detailOpener.current = opener;
         setSelected(project);

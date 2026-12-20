@@ -1,25 +1,13 @@
-import { analyzeLocalProjectCode, type CheckerFile, type CheckerFinding } from "@workshop/content";
+import type { CheckerFile, CheckerFinding, CheckerReport } from "@workshop/content";
 import {
-  CONTENT_CARRIER_LABELS,
   isWideScopeVariableWrite,
   MAX_VARIABLE_PATH_LENGTH,
   normalizeVariablePath,
   VARIABLE_SCOPES,
-  type VariableUsage,
   type VariableUsageEntry,
-  validateProjectContent,
-  validateProjectContentText,
   variableEntryKey,
 } from "@workshop/domain";
 
-const VARIABLE_CARRIERS = ["worldbook", "start"] as const;
-type VariableCarrier = (typeof VARIABLE_CARRIERS)[number];
-export type SavedVariableFiles = Partial<Record<VariableCarrier, unknown>>;
-type Sources = {
-  saved: SavedVariableFiles;
-  expectedCounts: Record<VariableCarrier, number>;
-  selected: Partial<Record<VariableCarrier, CheckerFile>>;
-};
 type VariableWarning = {
   key: string;
   detail: string;
@@ -67,63 +55,27 @@ function addWarnings(findings: CheckerFinding[]): VariableWarning[] {
   return [...warnings.values()];
 }
 
-function previewFiles(sources: Sources): CheckerFile[] | Extract<VariableDeclarationPreview, { status: "incomplete" }> {
-  const files: CheckerFile[] = [];
-  for (const kind of VARIABLE_CARRIERS) {
-    const selected = sources.selected[kind];
-    if (selected) {
-      const validation = validateProjectContentText(selected.text, kind);
-      if (!validation.valid) {
-        return { status: "incomplete", message: validation.error ?? "选中的文件无法完整检查，请重新选择。" };
-      }
-      files.push(selected);
-      continue;
-    }
-    const expected = sources.expectedCounts[kind];
-    if (!Object.hasOwn(sources.saved, kind)) {
-      if (expected > 0) {
-        return {
-          status: "incomplete",
-          message: "无法读到已保存的" + CONTENT_CARRIER_LABELS[kind] + "。",
-          retryable: true,
-        };
-      }
-      continue;
-    }
-    const raw = sources.saved[kind];
-    const validation = validateProjectContent(raw, kind);
-    if (!validation.valid || validation.entryCount !== expected) {
-      return {
-        status: "incomplete",
-        message: "已保存的" + CONTENT_CARRIER_LABELS[kind] + "未能完整读取，请重新检查。",
-        retryable: true,
-      };
-    }
-    files.push({ fileName: "已保存的" + CONTENT_CARRIER_LABELS[kind], type: kind, text: JSON.stringify(raw) });
-  }
-  return files;
-}
-
-export function previewVariableDeclarations(sources: Sources, usage: VariableUsage): VariableDeclarationPreview {
-  const files = previewFiles(sources);
-  if (!Array.isArray(files)) return files;
-  if (files.length === 0) return { status: "ready", warnings: [], fileCount: 0 };
-  const report = analyzeLocalProjectCode(files, {
-    variableUsage: usage,
-    enforceVariableUsage: true,
-    includeDeclarationActions: true,
-  });
+export function previewVariableDeclarations(files: CheckerFile[], report: CheckerReport): VariableDeclarationPreview {
   if (report.findings.some(({ ruleId, bookOrder }) => ruleId === "L7" && files[bookOrder]?.type === "start")) {
     return {
       status: "incomplete",
       message: "开局设定不能使用 EJS 模板或可执行脚本。请移除这些内容；EJS 逻辑可放到世界书中，补声明无法解决。",
     };
   }
-  if (report.findings.some(({ ruleId }) => INCOMPLETE_RULES.has(ruleId))) {
+  if (
+    report.findings.some(
+      ({ ruleId, bookOrder }) =>
+        INCOMPLETE_RULES.has(ruleId) && (ruleId === "CHECKER-LIMIT" || files[bookOrder]?.type !== "regex"),
+    )
+  ) {
     return {
       status: "incomplete",
       message: "有文件无法完成检查。请在「版本更新与文件」查看提示，修正后重新检查；原有声明仍保留。",
     };
   }
-  return { status: "ready", warnings: addWarnings(report.findings), fileCount: files.length };
+  return {
+    status: "ready",
+    warnings: addWarnings(report.findings),
+    fileCount: files.filter((file) => file.type !== "regex").length,
+  };
 }

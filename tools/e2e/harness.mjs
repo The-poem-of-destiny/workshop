@@ -259,7 +259,7 @@ export function createHarness() {
       );
     }
     try {
-      await fn({ ...harness, browser, observePage });
+      await fn({ ...harness, browser, observePage, clientOutput: path.join(tmp, "client") });
     } catch (error) {
       console.error(browserDiagnostics.join("\n"));
       for (const context of browser.contexts()) {

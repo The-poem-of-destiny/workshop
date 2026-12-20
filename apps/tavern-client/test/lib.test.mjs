@@ -18,19 +18,30 @@ await build({
 });
 const lib = await import(pathToFileURL(outfile).href);
 
-test("entry keys prefer explicit project keys, then uid, then index", () => {
-  assert.equal(lib.entryKey({ uid: 4, extensions: { cw_entry_key: "uid:4" } }, 0), "uid:4");
-  assert.equal(lib.entryKey({ uid: "x" }, 0), "uid:x");
-  assert.equal(lib.entryKey({ extensions: { cw_entry_id: 9 } }, 0), "uid:9");
-  assert.equal(lib.entryKey({ comment: "no id" }, 7), "index:7");
+test("worldbook references preserve source keys with legacy array support", () => {
+  assert.deepEqual(
+    lib
+      .worldbookEntries([{ uid: 4 }, { uid: "x" }, { extensions: { cw_entry_id: 9 } }, { comment: "no id" }])
+      .map((item) => item.entryKey),
+    ["uid:4", "uid:x", "uid:9", "index:3"],
+  );
+  assert.equal(lib.worldbookEntries({ entries: [{ uid: 1 }] })[0].entryKey, "uid:1");
+  assert.equal(lib.worldbookEntries({ entries: { a: { uid: 1 } } })[0].entryKey, "object:a");
+  assert.throws(() => lib.worldbookEntries([]), /世界书/);
 });
 
-test("worldbook and regex containers normalize to entry arrays", () => {
-  assert.equal(lib.worldbookEntries({ entries: [{ uid: 1 }] }).length, 1);
-  assert.equal(lib.worldbookEntries({ entries: { a: { uid: 1 }, b: { uid: 2 } } }).length, 2);
-  assert.equal(lib.worldbookEntries([]).length, 0);
-  assert.equal(lib.regexEntries({ regex_scripts: [{ scriptName: "x" }] }).length, 1);
-  assert.equal(lib.regexEntries({ scriptName: "single" }).length, 1);
+test("single and legacy regex containers normalize to entry arrays", () => {
+  const rule = { scriptName: "single", replaceString: "x" };
+  assert.deepEqual(lib.regexEntries(rule), [rule]);
+  const [legacy] = lib.regexEntries({ regex_scripts: [{ script_name: "old", replace_string: "" }] });
+  assert.equal(legacy.scriptName, "old");
+  assert.equal(legacy.replaceString, "");
+  for (const key of ["regex_scripts", "regexScripts", "scripts", "entries"]) {
+    assert.deepEqual(lib.regexEntries({ [key]: [rule] }), [rule]);
+    const single = { ...rule, [key]: [{ scriptName: "inner", replaceString: "y" }] };
+    assert.deepEqual(lib.regexEntries(single), [single]);
+  }
+  assert.throws(() => lib.regexEntries({ scripts: [rule], regex_scripts: [rule] }), /正则/);
 });
 
 test("workshop origins normalize to scheme and host and reject invalid schemes", () => {

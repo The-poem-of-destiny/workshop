@@ -28,7 +28,7 @@ interface DraftSubmissionOptions extends DraftFlushOperation {
   check: LocalCheck | null;
   setHistoryNonce: Dispatch<SetStateAction<number>>;
   setSubmittedVersionId: Dispatch<SetStateAction<string | null>>;
-  setConfirm: Dispatch<SetStateAction<null | { kind: "warn" | "block" | "missing" | "pass" }>>;
+  setConfirm: Dispatch<SetStateAction<boolean>>;
   pendingWithdraw: AuthorSubmission | null;
   setPendingWithdraw: Dispatch<SetStateAction<AuthorSubmission | null>>;
   onNotice: (message: string) => void;
@@ -392,16 +392,16 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
 
   async function sendSubmission(): Promise<void> {
     if (busy || !workingVersionId || readOnly || galleryPending || assets.parsingAssets > 0 || cover.checking) {
-      setConfirm(null);
+      setConfirm(false);
       return;
     }
     if (!form.projectType) {
-      setConfirm(null);
+      setConfirm(false);
       onError("请选择主要分类后再提交审核。");
       return;
     }
     if (options.metadataFeedback.first) {
-      setConfirm(null);
+      setConfirm(false);
       options.metadataFeedback.locate();
       return;
     }
@@ -415,7 +415,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     }
 
     const needsFlush = hasPendingDraftChanges(options);
-    setConfirm(null);
+    setConfirm(false);
     const submitCommand: DraftCommand = {
       kind: "submit",
       body: {
@@ -474,10 +474,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
   function submit(): void {
     if (busy || assets.parsingAssets > 0 || cover.checking || !workingVersionId || readOnly) return;
     assets.setSubmitNotice(null);
-    if (!check) setConfirm({ kind: "missing" });
-    else if (check.gate === "block") setConfirm({ kind: "block" });
-    else if (check.gate === "warn" || check.warnings.length > 0) setConfirm({ kind: "warn" });
-    else setConfirm({ kind: "pass" });
+    setConfirm(true);
   }
 
   return { ...uploads, createFirstVersion, sendSubmission, confirmWithdrawSubmission, submit };

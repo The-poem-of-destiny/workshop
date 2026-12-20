@@ -9,9 +9,45 @@ const BLOCK = /<%#([\s\S]*?)%>/g;
 export const LEGACY_META_START = /<%#[ \t]*poem-workshop-meta:v1-start[ \t]*\r?\n/g;
 export const LEGACY_META_END = /\r?\n[ \t]*poem-workshop-meta:v1-end[ \t]*%>/g;
 export const LEGACY_META_BLOCK =
-  /<%#[ \t]*poem-workshop-meta:v1-start[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*poem-workshop-meta:v1-end[ \t]*%>/g;
+  /<%#[ \t]*poem-workshop-meta:v1-start[ \t]*\r?\n((?:(?!%>)[\s\S])*?)\r?\n[ \t]*poem-workshop-meta:v1-end[ \t]*%>/g;
+
+// A downloaded file cannot assert ownership of this installation. Only remove
+// v1 delimiters at the edges of a single, closed EJS comment. Never span body text.
+const legacyFields = new Set([
+  "cw_project_id",
+  "cw_project_version",
+  "cw_entry_key",
+  "cw_project_name_display",
+  "cw_name_format_version",
+  "cw_instance_id",
+]);
+const legacyStart = /^(\s*)poem-workshop-meta:v1-start(?=\s|$)/;
+const legacyEnd = /(^|\s)poem-workshop-meta:v1-end(\s*)$/;
+export function cleanIncomingLegacy(content: string) {
+  if (!content.includes("poem-workshop-meta:")) return content;
+  return content.replace(BLOCK, (block, raw: string) => {
+    const rest = raw.replace(legacyStart, "$1").replace(legacyEnd, "$1$2");
+    if (rest === raw) return block;
+    if (!rest.trim()) return "";
+    try {
+      const value: unknown = JSON.parse(rest);
+      if (
+        value &&
+        typeof value === "object" &&
+        !Array.isArray(value) &&
+        Object.keys(value).every((key) => legacyFields.has(key))
+      )
+        return "";
+    } catch {
+      // Keep damaged payloads and unrelated notes inside their original comment.
+    }
+    return "<%#" + rest + "%>";
+  });
+}
 
 type IndexProject = {
+  start_slot?: string;
+  regex_copy?: string;
   project_id: string;
   version_id: string;
   title: string | null;
@@ -44,9 +80,26 @@ function encode(doc: Document) {
   });
   return `<%#\n${doc.toString().replace(/%>/g, "%\\u003e")}%>`;
 }
+function detachIndex(doc: Document) {
+  if (!isMap(doc.contents)) return;
+  const pair = doc.contents.items.find((item) => isScalar(item.key) && item.key.value === "workshop_index");
+  if (!pair) return;
+  // YAML may attach player comments to the key or to any child of its value.
+  const comments: (string | null | undefined)[] = [doc.commentBefore];
+  for (const part of [pair.key, pair.value]) {
+    if (!isNode(part)) continue;
+    visit(part, (_key, node) => {
+      if (isNode(node)) comments.push(node.commentBefore, node.comment);
+    });
+  }
+  doc.commentBefore = comments.filter(Boolean).join("\n") || null;
+  doc.delete("workshop_index");
+  doc.toJS(); // Reject dangling aliases to the removed namespace.
+}
 function setNamespace(content: string, namespace: string, value: unknown) {
   const existing = documentFor(content, namespace);
   const doc = existing?.doc ?? parseDocument("{}");
+  if (existing && namespace === "workshop_index") detachIndex(doc);
   doc.set(namespace, doc.createNode(value));
   const block = encode(doc);
   const prefix = existing ? content.slice(0, existing.start) : content ? `${content}\n` : "";
@@ -78,7 +131,15 @@ export function entryIdentity(content: string): Identity | null {
     !value.version_id
   )
     throw new Error("workshop_entry 身份字段不完整");
-  return { projectId: value.project_id, key: value.entry_key, version: value.version_id };
+  return {
+    projectId: value.project_id,
+    key: value.entry_key,
+    version: value.version_id,
+    ...(value.start_slot === "cw:" + value.project_id ? { startSlot: value.start_slot as string } : {}),
+    ...(typeof value.regex_copy === "string" && /^[0-9a-f]{32}$/.test(value.regex_copy)
+      ? { regexCopy: value.regex_copy }
+      : {}),
+  };
 }
 export function stripEntryIdentity(content: string): string {
   const withoutLegacy = content.replace(LEGACY_META_BLOCK, "");
@@ -102,6 +163,8 @@ export function writeEntry(row: Row, id: Identity): Row {
     project_id: id.projectId,
     entry_key: id.key,
     version_id: id.version,
+    ...(id.startSlot ? { start_slot: id.startSlot } : {}),
+    ...(id.regexCopy ? { regex_copy: id.regexCopy } : {}),
   });
   for (const field of [result.extra, result.extensions])
     if (field)
@@ -110,7 +173,13 @@ export function writeEntry(row: Row, id: Identity): Row {
 }
 export function isIndex(row: Row) {
   const name = String(row.name ?? row.comment ?? "");
-  return name === INDEX_NAME || name === LEGACY_INDEX_NAME;
+  if (name !== INDEX_NAME && name !== LEGACY_INDEX_NAME) return false;
+  try {
+    return documentFor(String(row.content ?? ""), "workshop_index") !== null;
+  } catch {
+    // Damaged candidates still need diagnostics. Rebuilding checks ownership before removal.
+    return true;
+  }
 }
 export function readIndex(rows: Row[]): IndexProject[] {
   const indices = rows.filter(isIndex);
@@ -137,6 +206,25 @@ export function readIndex(rows: Row[]): IndexProject[] {
   }
   return index.projects as IndexProject[];
 }
+// Keep the existing append order, then use gaps if a host row already reached the safe limit.
+export function worldbookUidAllocator(rows: Row[]) {
+  const occupied = new Set<number>();
+  let last = 0;
+  for (const row of rows) {
+    const uid = Number(row.uid);
+    if (!Number.isSafeInteger(uid) || uid < 0) continue;
+    occupied.add(uid);
+    last = Math.max(last, uid);
+  }
+  return () => {
+    do {
+      last = last === Number.MAX_SAFE_INTEGER ? 1 : last + 1;
+    } while (occupied.has(last));
+    occupied.add(last);
+    return last;
+  };
+}
+
 export function updateIndex(rows: Row[], remove: string | null, project: IndexProject | null): Row[] {
   const projects = readIndex(rows).filter(
     (item) => item.project_id !== remove && item.project_id !== project?.project_id,
@@ -144,15 +232,9 @@ export function updateIndex(rows: Row[], remove: string | null, project: IndexPr
   if (project) projects.push(project);
   const old = rows.find(isIndex);
   if (!old && !project) return rows;
-  const maxUid = Math.max(
-    0,
-    ...rows.map((row) => (typeof row.uid === "number" && Number.isSafeInteger(row.uid) && row.uid >= 0 ? row.uid : 0)),
-  );
-  if (!old && !Number.isSafeInteger(maxUid + 1)) throw new Error("目标世界书条目编号已耗尽");
-  const uid = maxUid + 1;
   const row: Row = old
     ? structuredClone(old)
-    : projectWorldbook({ uid, name: INDEX_NAME, enabled: false, content: "" });
+    : projectWorldbook({ uid: worldbookUidAllocator(rows)(), name: INDEX_NAME, enabled: false, content: "" });
   row.name = INDEX_NAME;
   if ("comment" in row) row.comment = INDEX_NAME;
   row.content = setNamespace(String(row.content ?? ""), "workshop_index", { version: 1, projects });
@@ -189,9 +271,33 @@ function harvestIndexMetadata(rows: Row[]): Map<string, IndexProject> {
   return harvested;
 }
 
+function withoutIndex(row: Row): Row[] {
+  if (!isIndex(row)) return [row];
+  const content = String(row.content ?? "").replace(BLOCK, (block, raw: string) => {
+    const doc = parseDocument(raw);
+    if (!isMap(doc.contents) || !doc.has("workshop_index")) return block;
+    if (doc.errors.length) {
+      // The parser may have swallowed other fields into a malformed value.
+      if (/^workshop_index:[^\r\n#:]*$/.test(raw.trim())) return "";
+      throw new Error("工坊安装记录损坏，无法安全保留其他内容，请先备份并手动核对");
+    }
+    detachIndex(doc);
+    if (!doc.contents.items.length && !doc.comment && !doc.commentBefore) return "";
+    return encode(doc);
+  });
+  const remainder = { ...row, content };
+  if (isIndex(remainder)) throw new Error("无法安全识别工坊安装记录，请先备份并手动核对");
+  // Discard only an empty row with the standard settings of a generated index.
+  const defaults = projectWorldbook({ uid: row.uid, name: row.name, enabled: false, content: "" });
+  const customized = Object.entries(remainder).some(
+    ([key, value]) => JSON.stringify(value) !== JSON.stringify(defaults[key]),
+  );
+  return customized ? [remainder] : [];
+}
+
 export function rebuildBookIndexRows(rows: Row[]): Row[] {
   const harvested = harvestIndexMetadata(rows);
-  let next = rows.filter((row) => !isIndex(row));
+  let next = rows.flatMap(withoutIndex);
   const projects = new Map<string, string>();
   for (const row of next) {
     try {

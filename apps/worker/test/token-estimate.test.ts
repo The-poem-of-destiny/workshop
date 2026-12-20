@@ -266,6 +266,7 @@ describe("project token estimates", () => {
         ],
         tokenEstimate: computedEstimate,
       },
+      bindings.R2,
     );
     expect(submitted.ok).toBe(true);
     if (!submitted.ok) return;

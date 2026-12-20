@@ -3,6 +3,7 @@ import {
   extractProjectEntries,
   formatWorldbookEntryName,
   markWorldbookNames,
+  matchRegexKeys,
   normalizeStartContentPack,
   normalizeUploadedProjectContent,
   orderedPresetTagGroups,
@@ -12,6 +13,7 @@ import {
   presetTagGroup,
   reformatWorldbookEntryName,
   removeStartPackEntry,
+  serializeRegexBehavior,
   validateProjectContent,
   validateProjectContentPresence,
   WORLDBOOK_DLC_CATEGORIES,
@@ -196,6 +198,45 @@ describe("worldbook DLC name formatting", () => {
 });
 
 describe("project entry identity and validation", () => {
+  it("only matches a unique regex with the same behavior, irrespective of author labels and object order", () => {
+    const rule = {
+      scriptName: "A",
+      id: "author",
+      findRegex: "a",
+      replaceString: "x",
+      source: { user_input: true, ai_output: false },
+    };
+    const before = serializeRegexBehavior(rule);
+    const renamed = serializeRegexBehavior({
+      ...rule,
+      id: "new",
+      scriptName: "B",
+      source: { ai_output: false, user_input: true },
+    });
+    expect(matchRegexKeys([renamed], [before], ["key"])).toEqual(["key"]);
+    expect(matchRegexKeys([before, renamed], [before], ["key"])).toEqual([null, null]);
+    for (const change of [
+      { findRegex: "b" },
+      { replaceString: "y" },
+      { source: { user_input: false, ai_output: true } },
+      { destination: { prompt: true } },
+      { trimStrings: ["x"] },
+      { disabled: true },
+      { substituteRegex: 1 },
+      { minDepth: 1 },
+      { maxDepth: 3 },
+      { futureOption: true },
+    ]) {
+      expect(serializeRegexBehavior({ ...rule, ...change }), JSON.stringify(change)).not.toBe(before);
+    }
+  });
+
+  it("indexes the validated single regex even when it has unrelated entries", () => {
+    const rule = { id: "real", scriptName: "R", replaceString: "", entries: [{ id: "other" }] };
+    expect(validateProjectContent(rule, "regex")).toEqual({ valid: true, entryCount: 1 });
+    expect(extractProjectEntries(rule, "regex").map((ref) => ref.entryKey)).toEqual(["id:real"]);
+  });
+
   it("falls back to positional keys when primitive ids are blank or non-finite", () => {
     const refs = extractProjectEntries(
       [
@@ -331,6 +372,23 @@ describe("project entry identity and validation", () => {
       "[工坊] 边境骑士团 · 装备：制式长剑",
     ]);
 
+    // Choices are embedded or use the official catalogue, never pointers into contents[].
+    const withChoices = structuredClone(validPack);
+    const opening = {
+      ...withChoices.openings[0]!,
+      selections: [
+        ...withChoices.openings[0]!.selections,
+        { content: withChoices.contents[0]!.content, mode: "required", placement: "inventory" },
+      ],
+    };
+    const uploaded = normalizeStartContentPack({ ...withChoices, openings: [opening] }, "proj-42");
+    const withoutLibrary = removeStartPackEntry(uploaded, "content:eq-1");
+    expect(withoutLibrary.remaining).toBe(1);
+    const remaining = normalizeStartContentPack(JSON.parse(withoutLibrary.serialized), "proj-42");
+    expect(remaining.contents).toEqual([]);
+    expect(remaining.officialContentVersion).toBe(validPack.officialContentVersion);
+    expect(remaining.openings).toEqual([opening]);
+
     const afterRemoveOpening = removeStartPackEntry(normalized, "opening:op-1");
     expect(afterRemoveOpening.found).toBe(true);
     expect(afterRemoveOpening.remaining).toBe(1);
@@ -421,4 +479,63 @@ describe("project entry identity and validation", () => {
       ).valid,
     ).toBe(false);
   });
+});
+
+describe("worldbook delivery", () => {
+  it("resolves object keys and array identifiers before host UID allocation", () => {
+    const raw = {
+      entries: [
+        { uid: "uid:42" },
+        { uid: 0 },
+        { uid: "", extensions: { cw_entry_key: " " } },
+        { extensions: { cw_entry_id: "uid:7" } },
+        { extensions: { cw_entry_key: "word" } },
+      ],
+    };
+    expect(extractProjectEntries(raw, "worldbook").map((row) => row.entryKey)).toEqual([
+      "uid:42",
+      "uid:0",
+      "index:2",
+      "uid:7",
+      "uid:word",
+    ]);
+    expect(
+      extractProjectEntries({ entries: { a: { uid: 3 }, b: { uid: 3 } } }, "worldbook").map((row) => row.entryKey),
+    ).toEqual(["object:a", "object:b"]);
+    for (const key of ["cw_entry_id", "cw_entry_key"]) {
+      const entries = ["42", "uid:42"].map((id) => ({ extensions: { [key]: id } }));
+      expect(validateProjectContent({ entries }, "worldbook").valid).toBe(false);
+    }
+  });
+  it("keeps ordinary notes and rejects malformed text and internal control records", () => {
+    const name = "[工坊]创意工坊项目注册表";
+    for (const entry of [
+      { name, content: "<%#\nworkshop_index:\n  version: 1\n  projects: []\n%>" },
+      { content: "poem-workshop-character-regex-meta:v1\n{}" },
+      { content: null },
+      { content: 1 },
+      { extra: "bad" },
+    ]) {
+      expect(validateProjectContent({ entries: [entry] }, "worldbook").valid).toBe(false);
+    }
+    expect(
+      validateProjectContent({ entries: [{ name, content: "personal", id: 7, extensions: null }] }, "worldbook").valid,
+    ).toBe(true);
+    expect(
+      validateProjectContent([{ scriptName: "R", replaceString: "poem-workshop-regex-meta:v1\n{}" }], "regex").valid,
+    ).toBe(false);
+  });
+});
+
+it("rejects an unfinished EJS comment that would consume installation metadata, without gating unrelated syntax", () => {
+  const validate = (content: string) =>
+    validateProjectContent({ entries: [{ content: "ordinary" }, { content }] }, "worldbook");
+  for (const content of ["<%# unclosed", "<%# first %> next <%#", "%> text <%#\n"]) {
+    expect(validate(content)).toMatchObject({
+      valid: false,
+      error: expect.stringMatching(/第 2 条.*未闭合的 EJS 注释/),
+    });
+  }
+  for (const content of ["<%# old %>", "<% if (%>", "<%# one <%# two %>", "story %>"])
+    expect(validate(content).valid).toBe(true);
 });

@@ -1,5 +1,5 @@
 import type { ProjectPreviewKind } from "@workshop/contracts";
-import { acquisitionResponseSchema } from "@workshop/contracts";
+import { acquisitionResponseSchema, regexKeysSchema } from "@workshop/contracts";
 import { deleteAdminRecommendation, updateAdminRecommendation } from "../storage/admin-recommendations.js";
 import { parseAuthorTokenEstimate, summarizeAuthorTokenEstimate } from "../storage/authoring-model.js";
 import { getProjectEntryIndex, resolveProjectPreviewTarget } from "../storage/content-index.js";
@@ -77,6 +77,7 @@ export async function projectAcquisition(
   clientChannel: string | undefined,
   clientBuildToken: string | undefined,
   acquisitionId: string,
+  selectedVersionId?: string,
 ) {
   const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET);
   if (!session) return { ok: false as const, error: "unauthorized" as const };
@@ -125,10 +126,13 @@ export async function projectAcquisition(
     const recorded = await recordAcquisition(env.DB, session, projectId, null, acquisitionId);
     return { ok: false as const, error: recorded === "conflict" ? ("conflict" as const) : ("not_found" as const) };
   }
+  if (selectedVersionId !== undefined && selectedVersionId !== release.versionId) {
+    return { ok: false as const, error: "conflict" as const };
+  }
   const project = await env.DB.prepare(`
     SELECT p.id, r.title, r.project_type, r.included_types,
            COALESCE(p.published_updated_at, p.published_at, r.created_at) AS updated_at, r.tags,
-           r.author_token_estimate
+           r.author_token_estimate, r.regex_count, r.regex_keys
     FROM projects p JOIN project_versions r ON r.project_id = p.id
     WHERE p.id = ? AND r.id = ?
   `)
@@ -141,8 +145,18 @@ export async function projectAcquisition(
       updated_at: string;
       tags: string;
       author_token_estimate: string | null;
+      regex_count: number;
+      regex_keys: string | null;
     }>();
   if (!project) return { ok: false as const, error: "not_found" as const };
+  let regexKeys: string[] | undefined;
+  if (project.regex_keys !== null) {
+    const keys = regexKeysSchema.safeParse(JSON.parse(project.regex_keys));
+    if (!keys.success || keys.data.length !== project.regex_count || !release.files.some((f) => f.kind === "regex")) {
+      return { ok: false as const, error: "conflict" as const };
+    }
+    regexKeys = keys.data;
+  }
   const recorded = await recordAcquisition(env.DB, session, projectId, release.versionId, acquisitionId);
   if (recorded !== "ok") return { ok: false as const, error: recorded };
   return {
@@ -162,6 +176,7 @@ export async function projectAcquisition(
       release: {
         versionId: release.versionId,
         manifestHash: release.manifestHash,
+        ...(regexKeys && { regexKeys }),
         files: release.files.map(({ kind, sha256, bytes, mime }) => ({ kind, sha256, bytes, mime })),
       },
       downloads: releaseDownloads(projectId, release.versionId, release.files),

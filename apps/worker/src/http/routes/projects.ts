@@ -48,6 +48,7 @@ projectsRoutes.post("/:id/acquisitions", async (c) => {
     c.req.header("x-client-channel")?.trim(),
     c.req.header("x-client-build-token")?.trim(),
     c.req.header("Idempotency-Key") ?? "",
+    c.req.query("versionId"),
   );
   if (!result.ok) {
     if (result.error === "bad_request") return jsonError(c, "bad_request", "Idempotency-Key must be a UUID v4");

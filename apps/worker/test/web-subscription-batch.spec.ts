@@ -19,17 +19,12 @@ it("starts with search matches, expands to all subscriptions and drops removed r
   expect(selectedSubscriptions([last, { id: "new" }, first], all.selectedIds)).toEqual([last, first]);
 });
 
-it("suppresses duplicate binding without silently dropping a binding request when the character disappears", () => {
-  const requested = subscriptionBatch(emptyBatch, { type: "bind", checked: true });
-  const other = subscriptionBatch(requested, { type: "target", name: " other " });
-  expect(subscriptionTarget(other, books, "Alice").options).toEqual({
-    targetWorldbook: "other",
-    bindWorldbook: true,
-    createWorldbook: false,
-  });
-  const extra = subscriptionBatch(other, { type: "target", name: "extra" });
-  expect(subscriptionTarget(extra, books, "Alice").options.bindWorldbook).toBe(false);
-  expect(subscriptionTarget(extra, books, null).missingCharacter).toBe(true);
-  const reopened = subscriptionBatch(extra, { type: "open", visible: [], books });
-  expect(subscriptionTarget(reopened, books, null).missingCharacter).toBe(false);
+it("only reports existing bindings and leaves the character unchanged for every target", () => {
+  for (const name of ["main", "extra", "other"]) {
+    const state = subscriptionBatch(emptyBatch, { type: "target", name: " " + name + " " });
+    const target = subscriptionTarget(state, books, "Alice");
+    expect(target.alreadyBound).toBe(name !== "other");
+    expect(target.options).toEqual({ targetWorldbook: name, bindWorldbook: false, createWorldbook: false });
+    expect(subscriptionTarget(state, books, null).alreadyBound).toBe(false);
+  }
 });

@@ -1,27 +1,24 @@
 /* SillyTavern script: Creative Workshop host, installer and bridge. */
-import type { InstallIntent } from "@workshop/contracts/install";
+import { INSTALL_WRITE_PROTOCOL, type InstallIntent } from "@workshop/contracts/install";
 import { hostJQuery, hostWindow, showAgreement, showCloseDialog, showOriginSettings } from "./dialogs.js";
 import { createInstallManager } from "./install.js";
 import { selectedCharacter } from "./install-discovery.js";
 import type { RecordSet } from "./install-model.js";
-import {
-  readInstallRecords,
-  SCRIPT_RUNTIME,
-  saveCharacterVariables,
-  saveInstallRecords,
-  withInstallLock,
-  workshopOrigin,
-} from "./install-registry.js";
+import { readInstallRecords, saveInstallRecords, withInstallLock } from "./install-registry.js";
 import { InstallWriteError } from "./installation.js";
 import { createCloseGuard, hasNativeExternalOpener, openExternalUrlInHost, resolveHostOriginParam } from "./lib.js";
-import { characterPackHost } from "./pack-host.js";
-import { characterRegexHost, characterRegexRewriteWarning } from "./regex-host.js";
-import { createWorldbookUpdater } from "./worldbook-host.js";
+import { mountLocalManager } from "./local-manager.js";
+import { nativeOpening, supportsOpeningSync } from "./opening-host.js";
+import { createOriginSettings, SCRIPT_RUNTIME } from "./origin-settings.js";
+import { readCharacterPacks } from "./pack-host.js";
+import { characterRegexHost, characterRegexRewriteWarning, legacyPromptWarning } from "./regex-host.js";
+import { createWorldbookUpdater, verifyWorldbookSave } from "./worldbook-host.js";
 
 const CLIENT_VERSION = __CW_CLIENT_VERSION__;
 const CLIENT_BUILD_TOKEN = __CW_CLIENT_BUILD_TOKEN__;
 const CLIENT_BUILT_AT = __CW_CLIENT_BUILT_AT__;
-const DEFAULT_ORIGIN = SCRIPT_RUNTIME.defaultOrigin;
+const originSettings = createOriginSettings(() => getSillyTavernContext()?.accountStorage);
+const workshopOrigin = originSettings.current;
 function randomUuid(): string {
   if (typeof globalThis.crypto?.randomUUID === "function") return globalThis.crypto.randomUUID();
   const bytes = new Uint8Array(16);
@@ -44,8 +41,10 @@ const AGREEMENT_KEY = "cw_agreement_accepted";
 
 let setToolbarSpace: ((reserved: boolean) => void) | null = null;
 let closeGuard: ReturnType<typeof createCloseGuard> | null = null;
+let verifiedFrame: HTMLIFrameElement | null = null;
 let activeFrame: HTMLIFrameElement | null = null;
 let cleanupOverlayListeners: (() => void) | null = null;
+let removeLocalManager: (() => void) | undefined;
 
 const SCRIPT_CHANNEL = SCRIPT_RUNTIME.channel;
 
@@ -61,7 +60,8 @@ function isScriptAlive(): boolean {
 
 function hostInstanceMap(): Map<string, () => boolean> {
   const host = hostWindow() as Window & { [HOST_INSTANCES_KEY]?: Map<string, () => boolean> };
-  if (!(host[HOST_INSTANCES_KEY] instanceof Map)) {
+  // Each TavernHelper script iframe has its own Map constructor.
+  if (!host[HOST_INSTANCES_KEY]) {
     host[HOST_INSTANCES_KEY] = new Map<string, () => boolean>();
   }
   return host[HOST_INSTANCES_KEY]!;
@@ -93,6 +93,36 @@ function getSillyTavernContext() {
   }
 }
 
+function helperVersion() {
+  try {
+    return typeof getTavernHelperVersion === "function" ? getTavernHelperVersion() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function openingAdapter() {
+  const scripts = typeof getScriptTrees === "function" ? getScriptTrees : undefined;
+  const sync = typeof replaceVariables === "function" ? replaceVariables : undefined;
+  const ctx = getSillyTavernContext();
+  if (
+    !scripts ||
+    !sync ||
+    !ctx?.getOneCharacter ||
+    !ctx.writeExtensionFieldBulk ||
+    !ctx.getRequestHeaders ||
+    !supportsOpeningSync(helperVersion())
+  )
+    return null;
+  return nativeOpening({
+    context: getSillyTavernContext,
+    editor: () => hostWindow().document.querySelector<HTMLInputElement>("#character_json_data"),
+    request: (url, init) => hostWindow().fetch(url, init),
+    read: () => ({ scripts: scripts({ type: "character" }), variables: getVariables({ type: "character" }) }),
+    replace: (variables) => sync(variables, { type: "character" }),
+  });
+}
+const opening = openingAdapter();
 const installations = createInstallManager(
   {
     character() {
@@ -101,38 +131,35 @@ const installations = createInstallManager(
     names: () => getWorldbookNames(),
     bindings: () => getCharWorldbookNames("current"),
     book: (name) => getWorldbook(name),
-    ...characterRegexHost(getTavernRegexes, updateTavernRegexesWith),
+    verifyBookSave: (name) =>
+      verifyWorldbookSave(name, getSillyTavernContext(), (url, init) => hostWindow().fetch(url, init)),
+    ...characterRegexHost(getTavernRegexes, updateTavernRegexesWith, {
+      context: getSillyTavernContext,
+      request: (url, init) => hostWindow().fetch(url, init),
+    }),
     regexRewriteWarning(character, rows) {
-      let helperVersion: string | undefined;
       try {
-        helperVersion = typeof getTavernHelperVersion === "function" ? getTavernHelperVersion() : undefined;
-      } catch {
-        helperVersion = undefined;
-      }
-      try {
-        return characterRegexRewriteWarning(getSillyTavernContext(), character, rows, helperVersion);
+        const ctx = getSillyTavernContext();
+        if (ctx?.writeExtensionFieldBulk && ctx.getRequestHeaders) return null;
+        return legacyPromptWarning(ctx) ?? characterRegexRewriteWarning(ctx, character, rows, helperVersion());
       } catch {
         return null;
       }
     },
-    ...characterPackHost(getVariables, (updater) => saveCharacterVariables(updater)),
+    packs: () => readCharacterPacks(getVariables),
+    ...opening,
     updateBook: createWorldbookUpdater(
       (name, update) => updateWorldbookWith(name, update),
       () => getSillyTavernContext(),
     ),
     createBook: (name) => createWorldbook(name, []),
-    async bind(name) {
-      const bindings = getCharWorldbookNames("current");
-      if (bindings.primary !== name && !bindings.additional.includes(name)) {
-        await rebindCharWorldbooks("current", {
-          primary: bindings.primary,
-          additional: [...bindings.additional, name],
-        });
-      }
-    },
     records: () => readInstallRecords() as Record<string, RecordSet>,
     saveRecords: saveInstallRecords,
-    withInstallLock,
+    withInstallLock: (operation) =>
+      withInstallLock(() => {
+        if (liveOfficialInstanceCount() > 1) throw new Error(DUPLICATE_CLIENT_ERROR);
+        return operation();
+      }),
     uuid: () => randomUuid(),
   },
   { compatibilityMode: SCRIPT_CHANNEL === "compatibility" },
@@ -199,9 +226,11 @@ function resolveChatWorldbookName(): string | null {
 
 async function contextPayload() {
   const bindings = getCharWorldbookNames("current");
+  const character = selectedCharacter(getSillyTavernContext());
   return {
     connected: true,
-    characterName: selectedCharacter(getSillyTavernContext())?.name ?? null,
+    characterName: character?.name ?? null,
+    characterAvatar: character?.avatar ?? null,
     worldbooks: {
       primary: bindings.primary,
       additional: bindings.additional || [],
@@ -209,6 +238,7 @@ async function contextPayload() {
       available: getWorldbookNames(),
     },
     installationScan: null,
+    installWriteProtocol: INSTALL_WRITE_PROTOCOL,
     clientVersion: CLIENT_VERSION,
     clientChannel: SCRIPT_CHANNEL,
     clientBuildToken: CLIENT_BUILD_TOKEN,
@@ -221,6 +251,7 @@ function closeOverlay() {
   installations.cancelAll();
   const closingFrame = activeFrame;
   activeFrame = null;
+  verifiedFrame = null;
   cleanupOverlayListeners?.();
   closeGuard = null;
   setToolbarSpace = null;
@@ -235,6 +266,7 @@ function closeOverlay() {
 }
 
 function teardownHost() {
+  removeLocalManager?.();
   closeOverlay();
   try {
     hostInstanceMap().delete(INSTANCE_ID);
@@ -430,10 +462,20 @@ function showOverlay() {
   $frame.attr("src", target.toString());
 }
 
+async function verifyFrame(frame: HTMLIFrameElement) {
+  const result = await checkInstallCompatibility();
+  if (frame === activeFrame) {
+    if (result.state === "compatible") verifiedFrame = frame;
+    else if (result.state !== "unverified") verifiedFrame = null;
+  }
+  return result;
+}
+
 function onMessage(
   event: MessageEvent<{
     type?: string;
     intent: InstallIntent;
+    installWriteProtocol?: unknown;
     previewId?: string;
     worldbooks?: unknown;
     repairIds?: unknown;
@@ -483,7 +525,7 @@ function onMessage(
       });
       return;
     }
-    void Promise.all([contextPayload(), checkInstallCompatibility()])
+    void Promise.all([contextPayload(), verifyFrame(frame)])
       .then(([payload, installCompatibility]) =>
         send(frame, {
           type: "cw:context",
@@ -532,11 +574,29 @@ function onMessage(
         if (
           data.type === "cw:preview-install" ||
           data.type === "cw:confirm-install" ||
+          data.type === "cw:repair-ambiguous" ||
           data.type === "cw:convert-legacy"
         ) {
           if (liveOfficialInstanceCount() > 1) throw new Error(DUPLICATE_CLIENT_ERROR);
-          const compatibility = await checkInstallCompatibility();
-          if (compatibility.state !== "compatible")
+          if (data.installWriteProtocol !== INSTALL_WRITE_PROTOCOL)
+            throw new Error("网页与工坊脚本的写入协议不匹配，请刷新网页并更新脚本。仍可浏览和扫描。");
+          if (
+            data.type === "cw:preview-install" &&
+            (data.intent?.action === "install" || data.intent?.action === "update") &&
+            !data.intent?.project?.entries
+          )
+            throw new Error("缺少所选版本的条目数量，请重新获取整个版本。");
+          // Confirmation must use the stored plan, never a second action supplied by the frame.
+          const action =
+            data.type === "cw:confirm-install"
+              ? installations.previewAction(String(data.previewId ?? ""))
+              : data.intent?.action;
+          const local =
+            data.type === "cw:repair-ambiguous" ||
+            data.type === "cw:convert-legacy" ||
+            action === "uninstall" ||
+            action === "migrate";
+          if (!(local && verifiedFrame === frame) && (await verifyFrame(frame)).state !== "compatible")
             throw new Error("无法确认当前客户端可安装。请检查网络或更新工坊脚本后重开工坊。");
         }
         if (activeFrame !== frame || workshopOrigin() !== origin) throw new Error("会话已关闭");
@@ -560,12 +620,51 @@ function onMessage(
 }
 
 async function openWithAgreement(): Promise<void> {
-  if (localStorage.getItem(AGREEMENT_KEY) !== "true") {
+  if (hostWindow().document.querySelector("#cw-local-manager[open]")) return;
+  let acceptedBefore = false;
+  try {
+    acceptedBefore = localStorage.getItem(AGREEMENT_KEY) === "true";
+  } catch {
+    // Storage can be disabled in embedded browsers. Always ask in that case.
+  }
+  if (!acceptedBefore) {
     const accepted = await showAgreement();
     if (!accepted) return;
-    localStorage.setItem(AGREEMENT_KEY, "true");
+    try {
+      localStorage.setItem(AGREEMENT_KEY, "true");
+    } catch {
+      // The current acceptance still applies. The next open will ask again.
+    }
   }
   showOverlay();
+}
+
+// Changing a character script's button list can trigger a full character
+// save just by selecting the card. Only listen to existing script events.
+function bindScriptActions() {
+  const actions = [
+    {
+      name: OPEN_BUTTON_NAME,
+      run: () => void openWithAgreement().catch((error) => console.error("[CreativeWorkshop] open failed", error)),
+    },
+    {
+      name: SETTINGS_BUTTON_NAME,
+      run: () =>
+        void showOriginSettings(originSettings.open()).catch((error) =>
+          console.error("[CreativeWorkshop] settings failed", error),
+        ),
+    },
+  ];
+  try {
+    if (typeof eventOn === "function" && typeof getButtonEvent === "function") {
+      for (const action of actions) eventOn(getButtonEvent(action.name), action.run);
+      const existing = typeof getScriptButtons === "function" ? getScriptButtons() : [];
+      return actions.filter((action) => !existing.some((button) => button.name === action.name));
+    }
+  } catch (error) {
+    console.error("[CreativeWorkshop] script button bind failed", error);
+  }
+  return actions;
 }
 
 function installButton() {
@@ -580,34 +679,23 @@ function installButton() {
       host.addEventListener("message", onMessage);
       window.addEventListener("pagehide", teardownHost);
       window.addEventListener("unload", teardownHost);
-      try {
-        if (typeof replaceScriptButtons === "function") {
-          const existing = typeof getScriptButtons === "function" ? getScriptButtons() : [];
-          const buttons = Array.isArray(existing) ? [...existing] : [];
-          let changed = false;
-          if (!buttons.some((item) => item?.name === OPEN_BUTTON_NAME)) {
-            buttons.push({ name: OPEN_BUTTON_NAME, visible: true });
-            changed = true;
-          }
-          if (!buttons.some((item) => item?.name === SETTINGS_BUTTON_NAME)) {
-            buttons.push({ name: SETTINGS_BUTTON_NAME, visible: false });
-            changed = true;
-          }
-          if (changed) replaceScriptButtons(buttons);
-        }
-        if (typeof eventOn === "function" && typeof getButtonEvent === "function") {
-          eventOn(getButtonEvent(OPEN_BUTTON_NAME), () => {
-            void openWithAgreement().catch((error) => console.error("[CreativeWorkshop] open failed", error));
-          });
-          eventOn(getButtonEvent(SETTINGS_BUTTON_NAME), () => {
-            void showOriginSettings(DEFAULT_ORIGIN).catch((error) =>
-              console.error("[CreativeWorkshop] settings failed", error),
-            );
-          });
-        }
-      } catch (error) {
-        console.error("[CreativeWorkshop] script button bind failed", error);
-      }
+      removeLocalManager = mountLocalManager(
+        host.document,
+        {
+          scan: installations.scan,
+          recover: (worldbooks, id) => installations.repairAmbiguous(worldbooks, [id]),
+          previewRemoval: (instanceId) => installations.preview({ action: "uninstall", instanceId }),
+          cancel: installations.cancel,
+          confirm: installations.confirm,
+          check(character) {
+            if (!isScriptAlive() || activeFrame?.isConnected) throw new Error("请关闭工坊网站后重新扫描。");
+            if (liveOfficialInstanceCount() > 1) throw new Error(DUPLICATE_CLIENT_ERROR);
+            if ((selectedCharacter(getSillyTavernContext())?.avatar ?? null) !== character)
+              throw new Error("角色卡已改变，请重新扫描。");
+          },
+        },
+        bindScriptActions(),
+      );
     });
   });
 }
