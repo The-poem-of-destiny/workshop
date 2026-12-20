@@ -679,7 +679,7 @@ describe("author submission token API and manifest", () => {
       expect(report.findings).toEqual([]);
     }
 
-    for (const refId of ["events", "system-core"]) {
+    for (const refId of ["custom-state-and-events", "system-core"]) {
       const md = await (await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/refs/${refId}.md`)).text();
       const ejsBlocks = extractBlocks(md, "ejs");
       const jsonBlocks = extractBlocks(md, "json");

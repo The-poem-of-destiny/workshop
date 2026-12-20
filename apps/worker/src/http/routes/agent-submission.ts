@@ -13,7 +13,7 @@ import {
 import { Hono } from "hono";
 import packScriptSource from "../../../agent-submission/pack.mjs";
 import refCharacterAndArtwork from "../../../agent-submission/refs/character-and-artwork.md";
-import refEvents from "../../../agent-submission/refs/events.md";
+import refCustomStateAndEvents from "../../../agent-submission/refs/custom-state-and-events.md";
 import refLoreAndWorldbookTree from "../../../agent-submission/refs/lore-and-worldbook-tree.md";
 import refRegexDisplay from "../../../agent-submission/refs/regex-display.md";
 import refStartPack from "../../../agent-submission/refs/start-pack.md";
@@ -28,8 +28,8 @@ import submitScriptSource from "../../../agent-submission/submit.mjs";
 import type { Env } from "../../env";
 import { jsonError } from "../helpers.js";
 
-export const AGENT_SUBMISSION_SKILL_VERSION = "2026-12-20.5";
-const AGENT_SUBMISSION_UPDATED_AT = "2026-12-20T14:30:00.000Z";
+export const AGENT_SUBMISSION_SKILL_VERSION = "2026-12-20.6";
+const AGENT_SUBMISSION_UPDATED_AT = "2026-12-20T14:40:00.000Z";
 
 const CARD_COMPATIBILITY = {
   cardName: "命定之诗与黄昏之歌",
@@ -109,15 +109,16 @@ const AGENT_REFERENCES: readonly AgentReferenceDefinition[] = [
     content: refCharacterAndArtwork,
   },
   {
-    id: "events",
-    title: "剧情事件状态设计：事件.信号 与 stat_data.事件 自定义路径",
+    id: "custom-state-and-events",
+    title: "自定义持久状态与剧情事件：stat_data.事件 注册、可见性与安全清理",
     layer: "card-authoring",
-    projectTypes: ["角色", "世界与事件", "玩法机制"],
-    topics: ["events", "event-signals", "cleanup"],
-    whenToRead: "编写剧情事件（优先使用 事件.信号 与完成后清理多余状态）前必读。",
+    projectTypes: ["系统核心", "角色", "世界与事件", "玩法机制"],
+    topics: ["custom-state", "events", "event-signals", "staged-character", "cleanup"],
+    whenToRead:
+      "任何需要在 stat_data.事件 下自注册持久状态（分阶段人设、事件链、独立机制进度等）或清理自有冗余状态前必读。",
     targetCardVersion: TARGET_CARD_VERSION_LABEL,
     updatedAt: "2026-12-20",
-    content: refEvents,
+    content: refCustomStateAndEvents,
   },
   {
     id: "start-pack",
@@ -136,7 +137,7 @@ const AGENT_REFERENCES: readonly AgentReferenceDefinition[] = [
     layer: "card-authoring",
     projectTypes: ["美化与优化", "系统核心", "玩法机制"],
     topics: ["regex", "display", "html-css"],
-    whenToRead: "编写静态显示正则（配合 pack.mjs 打包/解包）前必读。",
+    whenToRead: "编写静态显示正则前必读。",
     targetCardVersion: TARGET_CARD_VERSION_LABEL,
     updatedAt: "2026-12-20",
     content: refRegexDisplay,

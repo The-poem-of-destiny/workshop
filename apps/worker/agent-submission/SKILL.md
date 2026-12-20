@@ -1,6 +1,6 @@
 ---
 name: workshop-author-submission
-version: "2026-12-20.5"
+version: "2026-12-20.6"
 targetCardVersion: "命定之诗与黄昏之歌 v4.3.4"
 description: 使用工坊「作者投稿专用令牌」查阅参考资料与 JSON Schema、打包/解包世界书与正则、运行官方检查器、创建草稿、上传文件并送审。
 ---
@@ -14,7 +14,7 @@ description: 使用工坊「作者投稿专用令牌」查阅参考资料与 JSO
 `<API_BASE_URL>/api/v1/agent/submission/manifest`
 
 对比返回的清单：
-1. 若 `skillVersion` 与你当前使用的版本（`2026-12-20.5`）不同，或任一文件的 `sha256` 与本地缓存不一致：
+1. 若 `skillVersion` 与你当前使用的版本（`2026-12-20.6`）不同，或任一文件的 `sha256` 与本地缓存不一致：
    - 立即按清单中的 `files.skill.url`、`files.script.url`（`submit.mjs`）、`files.pack.url`（`pack.mjs`）、`files.meta.url` 下载最新文件（**禁止携带 Token**）。
    - 执行本地内容检查时，`submit.mjs check` 会自动按 `files.checker.url` 下载并校验工坊官方 `browser-checker.js`（**同样禁止携带 Token**，不要自行修改检查器代码）。
    - 每个下载的文件必须先计算 SHA-256 并与清单中的 `sha256` 比对，校验一致后再使用。
@@ -77,6 +77,8 @@ node submit.mjs delete-gallery <projectId> <slot>
 node submit.mjs submit <projectId> <versionId> --file ./submit-body.json
 node submit.mjs withdraw <projectId> <submissionId> [--row-version <rowVersion>]
 ```
+
+> **图片上传提示**：封面（`cover`）与画廊（`upload-gallery`）仅支持 PNG / JPEG / WebP（不支持 GIF），硬性上限为 **≤ 1 MiB 且最长边 ≤ 4096 px**。网页端会用浏览器 Canvas 自动压缩，但零依赖的 `submit.mjs` **不做自动压缩**；若原图超限，请先用本地工具（如 `ffmpeg`、`sips`、Pillow 等）压缩或转为 WebP/JPEG 后再上传。
 
 ## 4. 世界书与正则打包/解包（`pack.mjs`）
 
