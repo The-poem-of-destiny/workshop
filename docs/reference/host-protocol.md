@@ -32,7 +32,7 @@
 
 确认失败回复可附带 `writeOutcome`：`not_started` 仅用于尚未进入确认处理的拒绝。`content_not_written` 表示尚未调用作品内容写入、建书或绑定，但可能留有登记信息，可重新预览。`partial_write` 表示可能已部分写入；`worldbook_written_binding_unconfirmed` 表示已重读核对目标世界书，但无法确认原角色卡的绑定。后两者都应先在「已安装」选择涉及的世界书并重新扫描，回到原角色卡核对绑定，不自动重试或回滚。旧客户端仅返回写入中断消息时按可能已部分写入处理。批量任务在发出确认后遇到无法判定是否已写入的错误（含旧客户端无明确结果、超时、断连）时暂停余项，不根据错误文案推断未写入。
 
-网页请求预览、确认、转换和清理时，客户端检查多脚本冲突和写入协议。安装或更新在预览和确认前均重新联网检查兼容性，无法核实则不写。卸载、迁移、旧格式转换和待核对清理可复用当前窗口已通过的兼容检查，关闭窗口或明确收到版本、频道、构建不符时失效。确认按客户端保存的预览判定动作，忽略网页补传的动作。扫描、取消、`cw:open-external-url` 和关闭不要求兼容性检查。`cw:open-external-url` 仅接受无内嵌凭据、长度不超过 4096 的 `https:` 链接或同源/`localhost`/`127.0.0.1` 的 `http:` 链接；优先调用 Tauri `plugin:opener|open_url` 打开系统浏览器，失败或无该接口时退回无特性参数的 `window.open(url, "_blank")`；在 TauriTavern 宿主下调用失败时，页面不再从 iframe 回退 `window.open`，仅保留可复制登录链接。服务端获取另有独立版本校验。
+网页请求预览、确认、转换和清理时，客户端检查多脚本冲突和写入协议。安装或更新在预览和确认前均重新联网检查兼容性，无法核实则不写。卸载、迁移、旧格式转换和待核对清理可复用当前窗口已通过的兼容检查，关闭窗口或明确收到版本、频道、构建不符时失效。确认按客户端保存的预览判定动作，忽略网页补传的动作。扫描、取消、`cw:open-external-url` 和关闭不要求兼容性检查。`cw:open-external-url` 仅接受无内嵌凭据、长度不超过 4096 的 `https:` 链接或同源/`localhost`/`127.0.0.1` 的 `http:` 链接；优先调用 Tauri `plugin:opener|open_url` 打开系统浏览器，失败或无该接口时退回无特性参数的 `window.open(url, "_blank")`；在 TauriTavern 宿主下调用失败时，页面不再从 iframe 回退 `window.open`，提示用户手动复制链接。登录、讨论帖、社区邀请、Markdown 和作品外链均使用该能力，普通浏览器保留链接原生跳转。服务端获取另有独立版本校验。
 
 `InstallIntent.action` 为 `install`、`update`、`uninstall` 或 `migrate`。`instanceId` 指定已有实例；安装和更新提供 `project`（`InstallProject`：`id`、`version`，可选 `title`、`description`、`author`、`versionLabel`）及 `files`（可选 `worldbook`、`regex`、`start` JSON 文本）。目标选择使用 `targetWorldbook`、`createWorldbook` 和 `bindWorldbook`。新安装不能指定已有实例；其他操作须指定有效实例；卸载不能携带项目、文件或变更目标和绑定。具体校验还包括角色匹配、来源和目标可读、目标身份无歧义及不能在同一目标重复安装同一项目（含同一角色下不能重复安装同一项目的 `start` 开局设定槽位）。
 

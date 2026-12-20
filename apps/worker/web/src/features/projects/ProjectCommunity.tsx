@@ -3,6 +3,7 @@ import { clsx } from "clsx";
 import { Bookmark, ExternalLink, Heart, MessageSquarePlus, RefreshCcw } from "lucide-react";
 import { useRef, useState } from "react";
 import { ApiError, api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
+import { WorkshopLink } from "../../lib/WorkshopLink";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import {
   DETAIL_ACTION_BTN_CLASS,
@@ -155,11 +156,9 @@ export function ProjectCommunity({
       data-detail-dirty={recommendationComment !== (interaction?.recommendation?.comment ?? "") || undefined}
     >
       {discordThreadUrl ? (
-        <a
+        <WorkshopLink
           className="flex min-h-13 items-center gap-2.5 rounded-lg border border-indigo-400/40 bg-[#181b2a] px-3 py-2 text-indigo-50 no-underline transition-colors hover:border-indigo-400/70 hover:bg-[#202541]"
           href={discordThreadUrl}
-          target="_blank"
-          rel="noopener noreferrer"
           onClick={(event) => {
             if (!onDiscordPrompt) return;
             event.preventDefault();
@@ -179,7 +178,7 @@ export function ProjectCommunity({
             </small>
           </span>
           <ExternalLink className="size-3.5 flex-none text-indigo-200" aria-hidden="true" />
-        </a>
+        </WorkshopLink>
       ) : null}
       <div className="grid grid-cols-3 gap-2 max-sm:gap-1.5">
         <button

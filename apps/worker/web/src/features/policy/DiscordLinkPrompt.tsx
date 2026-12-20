@@ -1,5 +1,6 @@
 import { ExternalLink } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { WorkshopLink } from "../../lib/WorkshopLink";
 
 export interface DiscordPromptTarget {
   projectTitle: string;
@@ -26,29 +27,25 @@ export function DiscordLinkPrompt({
         </DialogHeader>
         {target ? (
           <div className="grid gap-3.5 px-5 pt-4 pb-5">
-            <a
+            <WorkshopLink
               className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[#4752c4] px-4 py-2 text-sm font-semibold text-white no-underline hover:bg-[#5865f2]"
               href={target.threadUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={onClose}
+              onOpened={onClose}
             >
               <ExternalLink className="size-4" aria-hidden="true" />
               <span>打开 Discord 讨论帖</span>
-            </a>
+            </WorkshopLink>
             <div className="rounded-lg border border-border bg-white/[0.025] px-3 py-2.5 text-xs leading-relaxed text-dim">
               <p className="mb-1.5 mt-0">
                 若打开后显示「无权查看频道」或空白，说明你的账号尚未加入社区服务器或未完成频道身份验证：
               </p>
-              <a
+              <WorkshopLink
                 className="font-semibold text-accent-strong underline underline-offset-3"
                 href={communityInviteUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={onClose}
+                onOpened={onClose}
               >
                 先加入社区服务器 →
-              </a>
+              </WorkshopLink>
             </div>
           </div>
         ) : null}

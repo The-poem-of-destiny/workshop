@@ -1,3 +1,4 @@
+import { WorkshopLink } from "../../../lib/WorkshopLink";
 import { WS_PRIMARY_BTN } from "../workspaceStyles";
 
 export function AuthorGuildNotice({ communityInviteUrl }: { communityInviteUrl?: string | null }) {
@@ -14,14 +15,9 @@ export function AuthorGuildNotice({ communityInviteUrl }: { communityInviteUrl?:
       </div>
       {communityInviteUrl ? (
         <div className="flex flex-wrap items-center gap-2">
-          <a
-            href={communityInviteUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`${WS_PRIMARY_BTN} min-h-9 px-3.5 no-underline`}
-          >
+          <WorkshopLink href={communityInviteUrl} className={`${WS_PRIMARY_BTN} min-h-9 px-3.5 no-underline`}>
             前往社区 Discord 服务器
-          </a>
+          </WorkshopLink>
         </div>
       ) : null}
     </div>

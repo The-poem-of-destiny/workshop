@@ -2,6 +2,7 @@ import { ChevronRight, Link2, RefreshCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api, formatUserError, getSessionGeneration, type ProjectDetail, subscribeSessionChange } from "../../api";
 import { Badge } from "../../components/ui/badge";
+import { WorkshopLink } from "../../lib/WorkshopLink";
 import { DETAIL_SECTION_CLASS, DETAIL_SUBTLE_BTN_CLASS } from "./detailStyles";
 import type { PreviewLinkEntry, ProjectExternalLinksSummary } from "./projectExternalLinks";
 import { type PreviewKind, VERSION_DRIFT_ERROR } from "./worldbookPreview";
@@ -204,14 +205,12 @@ export function ProjectExternalLinks({ detail, loggedIn }: { detail: ProjectDeta
                           key={link.url}
                           className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/60 pt-1.5 text-xs first:border-t-0 first:pt-0"
                         >
-                          <a
+                          <WorkshopLink
                             href={link.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
                             className="break-all font-mono text-accent-strong underline-offset-2 hover:underline"
                           >
                             {link.url}
-                          </a>
+                          </WorkshopLink>
                           <div className="flex flex-wrap items-center gap-1">
                             {link.sources.map((src) => (
                               <Badge key={src} tone="muted" size="xs">
