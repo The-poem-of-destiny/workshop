@@ -2,6 +2,7 @@ import { clsx } from "clsx";
 import { Check, Copy, MoreHorizontal } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ProjectSummary } from "../../api";
+import { WorkshopLink } from "../../lib/WorkshopLink";
 import type { InstallState } from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 
@@ -295,10 +296,8 @@ export function CardMoreMenu({
           </button>
         ) : null}
         {project.discordThreadUrl ? (
-          <a
+          <WorkshopLink
             href={project.discordThreadUrl}
-            target="_blank"
-            rel="noreferrer"
             className="flex min-h-9.5 items-center gap-1.5 whitespace-nowrap rounded border-0 bg-transparent px-2.5 py-2 text-left text-compact text-inherit no-underline hover:bg-white/8"
             onClick={(event) => {
               if (!onDiscordPrompt || !project.discordThreadUrl) {
@@ -311,7 +310,7 @@ export function CardMoreMenu({
             }}
           >
             Discord 讨论帖
-          </a>
+          </WorkshopLink>
         ) : null}
         <button type="button" className={clsx(MENU_ITEM_CLASS, copiedId && "text-[#9be8c4]")} onClick={handleCopyId}>
           {copiedId ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}

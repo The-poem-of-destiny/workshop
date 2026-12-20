@@ -2,8 +2,8 @@ import { Megaphone, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { MeResponse, SiteSettings } from "../api";
-import type { ExternalUrlOpenResult } from "../lib/install-bridge";
 import { parseSiteContent } from "../lib/siteContent";
+import { WorkshopLink } from "../lib/WorkshopLink";
 import type { useWorkshopNavigation } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
 
@@ -47,7 +47,6 @@ export function WorkshopMessages({
   sessionError,
   retrySession,
   loginFallback,
-  onOpenLoginFallback,
   setNotice,
 }: {
   site: SiteSettings | null;
@@ -62,7 +61,6 @@ export function WorkshopMessages({
   sessionError: boolean;
   retrySession: () => void;
   loginFallback: ReturnType<typeof useWorkshopSession>["loginFallback"];
-  onOpenLoginFallback?: (url: string) => Promise<ExternalUrlOpenResult>;
   setNotice: (message: string | null) => void;
 }) {
   const { communityInviteUrl, announcement } = parseSiteContent(home);
@@ -140,14 +138,12 @@ export function WorkshopMessages({
                       </details>
                     ) : null}
                     {authInviteHint ? (
-                      <a
+                      <WorkshopLink
                         className="font-semibold text-accent-strong underline underline-offset-3"
                         href={communityInviteUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
                       >
                         尚未加入社区服务器？前往 Discord 社区服务器 →
-                      </a>
+                      </WorkshopLink>
                     ) : null}
                   </div>
                   <button
@@ -176,29 +172,7 @@ export function WorkshopMessages({
               ) : null}
               {loginFallback ? (
                 <div className="pointer-events-auto m-0 flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-accent/45 bg-[#1c1914]/96 px-3 py-2.25 text-sm text-[#ddcfb9] shadow-[0_12px_36px_rgba(0,0,0,0.55)] backdrop-blur-md">
-                  <a
-                    href={loginFallback}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={
-                      onOpenLoginFallback
-                        ? (event) => {
-                            event.preventDefault();
-                            void onOpenLoginFallback(loginFallback)
-                              .catch(() => "failed" as const)
-                              .then((result) => {
-                                if (result === "unsupported") {
-                                  window.open(loginFallback, "_blank");
-                                } else if (result === "failed") {
-                                  setNotice("无法自动打开系统浏览器，请点击「复制链接」后在系统浏览器中打开完成登录。");
-                                }
-                              });
-                          }
-                        : undefined
-                    }
-                  >
-                    打开 Discord 登录页
-                  </a>
+                  <WorkshopLink href={loginFallback}>打开 Discord 登录页</WorkshopLink>
                   <button
                     type="button"
                     className="flex-none cursor-pointer rounded-md border border-accent/45 bg-accent/16 px-2.5 py-1 text-compact text-ink hover:bg-accent/28"

@@ -1,7 +1,6 @@
 import { PRESET_TAG_GROUPS, type ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-
 import {
   ApiError,
   api,
@@ -33,6 +32,7 @@ import { useDiscoveryPresentationTime } from "./features/projects/useDiscoveryPr
 import { useProjectInteractions } from "./features/projects/useProjectInteractions";
 import { usePublishedDetail } from "./features/projects/usePublishedDetail";
 import { type ExternalUrlOpenResult, type InstallBridge, isTauriHostOrigin } from "./lib/install-bridge";
+import { ExternalUrlContext } from "./lib/WorkshopLink";
 import { useCatalogueDetailHistory } from "./shell/useCatalogueDetailHistory";
 import { type HomeLoadState, useWorkshopHome } from "./shell/useWorkshopHome";
 import { useWorkshopNavigation } from "./shell/useWorkshopNavigation";
@@ -604,7 +604,7 @@ export function App() {
     );
   }
 
-  return (
+  const shell = (
     <div className={`${shellClass}${me ? " authenticated" : ""}`}>
       <WorkshopHeader
         {...nav}
@@ -689,7 +689,6 @@ export function App() {
             sessionError={sessionError}
             retrySession={() => void refreshMe()}
             loginFallback={loginFallback}
-            onOpenLoginFallback={canHostOpenExternalUrl ? openExternalUrl : undefined}
             setNotice={setNotice}
           />
 
@@ -841,5 +840,14 @@ export function App() {
       <IntroSplash blocked={policyDialogOpen} />
       <TurnstileDialog />
     </div>
+  );
+
+  async function openLink(url: string) {
+    const result = await openExternalUrl(url);
+    if (result !== "opened") setNotice("无法打开外部链接，请长按或右键复制链接后在浏览器中打开。");
+    return result;
+  }
+  return (
+    <ExternalUrlContext.Provider value={canHostOpenExternalUrl ? openLink : null}>{shell}</ExternalUrlContext.Provider>
   );
 }
