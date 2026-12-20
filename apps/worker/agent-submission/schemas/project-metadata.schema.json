@@ -30,7 +30,7 @@
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1, "maxLength": 100 }
     },
-    "discordThreadUrl": { "type": ["string", "null"] },
+    "discordThreadUrl": { "type": ["string", "null"], "maxLength": 500 },
     "coverPositionX": { "type": "number", "minimum": 0, "maximum": 100 },
     "coverPositionY": { "type": "number", "minimum": 0, "maximum": 100 },
     "coverZoom": { "type": "number", "minimum": 1, "maximum": 3 },
@@ -167,6 +167,11 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["schemaVersion"],
+      "anyOf": [
+        { "required": ["constant"] },
+        { "required": ["peak"] },
+        { "required": ["entries"], "properties": { "entries": { "minProperties": 1 } } }
+      ],
       "properties": {
         "schemaVersion": { "const": 1 },
         "constant": { "$ref": "#/$defs/TokenRange" },
@@ -174,6 +179,7 @@
         "entries": {
           "type": "object",
           "maxProperties": 2000,
+          "propertyNames": { "minLength": 1, "maxLength": 200 },
           "additionalProperties": { "$ref": "#/$defs/EntryAuthorTokenEstimate" }
         }
       }

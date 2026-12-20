@@ -133,6 +133,8 @@ export function SubmissionTokenDialog({
     setBusy(true);
     setActionError(null);
     setConfirmAction(null);
+    setRevealedToken(null);
+    setCopiedKey(null);
     try {
       const result = await api.rotateSubmissionToken(expiresInDays);
       setLoadState({ kind: "ready", token: result.status });
@@ -152,6 +154,8 @@ export function SubmissionTokenDialog({
     setBusy(true);
     setActionError(null);
     setConfirmAction(null);
+    setRevealedToken(null);
+    setCopiedKey(null);
     try {
       await api.revokeSubmissionToken();
       setLoadState({ kind: "ready", token: null });

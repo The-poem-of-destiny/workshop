@@ -271,6 +271,29 @@ describe("pack.mjs worldbook and regex round-trip", () => {
     const yamlRes = runNodeScript(PACK_SCRIPT, ["pack-worldbook", yamlDir, outPath]);
     assert.equal(yamlRes.ok, false);
     assert.match(yamlRes.stderr, /多行 YAML/);
+
+    // Unquoted YAML flow syntax for key/extra and non-integer placement fail loudly instead of silently wiping
+    const badKeyDir = createTempDir();
+    writeFileSync(path.join(badKeyDir, "001_k.md"), "---\ncomment: k\nkey: [艾瑟嘉德, 酒馆]\n---\nhi", "utf8");
+    const badKeyRes = runNodeScript(PACK_SCRIPT, ["pack-worldbook", badKeyDir, outPath]);
+    assert.equal(badKeyRes.ok, false);
+    assert.match(JSON.parse(badKeyRes.stderr).error, /"key"/);
+
+    const badExtraDir = createTempDir();
+    writeFileSync(path.join(badExtraDir, "001_e.md"), "---\ncomment: e\nextra: { foo: bar }\n---\nhi", "utf8");
+    const badExtraRes = runNodeScript(PACK_SCRIPT, ["pack-worldbook", badExtraDir, outPath]);
+    assert.equal(badExtraRes.ok, false);
+    assert.match(JSON.parse(badExtraRes.stderr).error, /"extra"/);
+
+    const badPlacementDir = createTempDir();
+    writeFileSync(
+      path.join(badPlacementDir, "001_r.md"),
+      '---\nid: r1\nscriptName: r\nfindRegex: /a/\nplacement: ["abc"]\n---\nok',
+      "utf8",
+    );
+    const badPlacementRes = runNodeScript(PACK_SCRIPT, ["pack-regex", badPlacementDir, outPath]);
+    assert.equal(badPlacementRes.ok, false);
+    assert.match(JSON.parse(badPlacementRes.stderr).error, /"placement"/);
   });
 });
 

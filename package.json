@@ -17,7 +17,7 @@
     "check:bundle": "node tools/check-bundle-size.mjs",
     "test:web": "pnpm --filter @workshop/worker test:web",
     "test:fast": "pnpm --filter @workshop/worker test:web",
-    "test:agent-submission": "node --test apps/worker/agent-submission/scripts.test.mjs",
+    "test:agent-submission": "pnpm --filter @workshop/content build && node --test apps/worker/agent-submission/scripts.test.mjs",
     "worker:test": "pnpm --filter @workshop/worker test",
     "e2e:local": "node tools/e2e-local.mjs",
     "e2e:collection-search": "node tools/e2e/collection-search.mjs",

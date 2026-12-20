@@ -42,11 +42,39 @@ function sanitizeJsonValue(value) {
   return value;
 }
 
-function sanitizeExtra(raw) {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+function parseExtraField(raw, filePath) {
+  if (raw === undefined || raw === null) {
     return Object.create(null);
   }
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    fail(
+      `frontmatter 字段 "extra" 须为合法单行 JSON 对象（如 extra: {"k": 1}），当前解析为 ${typeof raw}（${filePath}）`,
+    );
+  }
   return sanitizeJsonValue(raw);
+}
+
+function parseStringArrayField(raw, fieldName, filePath) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    fail(
+      `frontmatter 字段 "${fieldName}" 须为数组；请使用 YAML 缩进列表（- "值"）或合法 JSON 数组（["值"]）（${filePath}）`,
+    );
+  }
+  return raw.map(String);
+}
+
+function parseIntegerArrayField(raw, fieldName, fallback, filePath) {
+  if (raw === undefined || raw === null) return fallback;
+  if (!Array.isArray(raw)) {
+    fail(`frontmatter 字段 "${fieldName}" 须为整数数组（如 [2]）（${filePath}）`);
+  }
+  return raw.map((item) => {
+    if (typeof item !== "number" || !Number.isInteger(item)) {
+      fail(`frontmatter 字段 "${fieldName}" 包含非整数项 ${JSON.stringify(item)}（${filePath}）`);
+    }
+    return item;
+  });
 }
 
 function sanitizeFileName(raw, fallback) {
@@ -407,7 +435,7 @@ async function packWorldbook(srcDir, outputPath) {
   const entriesObject = {};
   for (let i = 0; i < parsedFiles.length; i += 1) {
     const { filePath, meta, body, explicitUid, explicitEntryKey } = parsedFiles[i];
-    const extra = sanitizeExtra(meta.extra);
+    const extra = parseExtraField(meta.extra, filePath);
     if ("comment" in meta && "name" in extra) {
       delete extra.name;
     }
@@ -415,8 +443,8 @@ async function packWorldbook(srcDir, outputPath) {
     const entry = {
       ...extra,
       uid,
-      key: Array.isArray(meta.key) ? meta.key.map(String) : [],
-      keysecondary: Array.isArray(meta.keysecondary) ? meta.keysecondary.map(String) : [],
+      key: parseStringArrayField(meta.key, "key", filePath),
+      keysecondary: parseStringArrayField(meta.keysecondary, "keysecondary", filePath),
       comment: String(meta.comment ?? path.basename(filePath, ".md")),
       content: body,
       constant: Boolean(meta.constant),
@@ -519,7 +547,7 @@ async function packRegex(srcDir, outputPath) {
   const seenIds = new Set();
   for (const filePath of files) {
     const { meta, body } = parseFrontmatter(await readFile(filePath, "utf8"), filePath);
-    const extra = sanitizeExtra(meta.extra);
+    const extra = parseExtraField(meta.extra, filePath);
     let id;
     if (meta.id === undefined || meta.id === null) {
       id = randomUUID();
@@ -540,9 +568,9 @@ async function packRegex(srcDir, outputPath) {
       disabled: Boolean(meta.disabled),
       runOnEdit: Boolean(meta.runOnEdit),
       findRegex: String(meta.findRegex ?? ""),
-      trimStrings: Array.isArray(meta.trimStrings) ? meta.trimStrings.map(String) : [],
+      trimStrings: parseStringArrayField(meta.trimStrings, "trimStrings", filePath),
       replaceString: body,
-      placement: Array.isArray(meta.placement) ? meta.placement.map(Number) : [2],
+      placement: parseIntegerArrayField(meta.placement, "placement", [2], filePath),
       substituteRegex: typeof meta.substituteRegex === "number" ? meta.substituteRegex : 0,
       minDepth: meta.minDepth === null || typeof meta.minDepth === "number" ? meta.minDepth : null,
       maxDepth: meta.maxDepth === null || typeof meta.maxDepth === "number" ? meta.maxDepth : 999,
