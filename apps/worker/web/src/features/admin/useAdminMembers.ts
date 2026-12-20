@@ -1,7 +1,8 @@
-import { useCallback, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { type AdminMember, ApiError, api, formatUserError } from "../../api";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
+import { useAdminLoad } from "./useAdminLoad";
 
 type Role = "member" | "reviewer" | "owner";
 
@@ -36,13 +37,14 @@ export function useAdminMembers({ onError, onNotice }: AdminMembersOptions) {
   const [banReason, setBanReason] = useState("");
   const { busy: banBusy, run: runBan } = useAsyncAction();
   const memberLoadingRef = useRef(false);
-  const { begin: beginMemberLoad, invalidate: invalidateMemberLoad } = useSessionRequestGuard();
-
-  const resetMemberLoads = useCallback(() => {
-    invalidateMemberLoad();
-    memberLoadingRef.current = false;
-    setMemberLoadingMore(false);
-  }, [invalidateMemberLoad]);
+  const { begin: beginMemberLoad } = useSessionRequestGuard();
+  const load = useAdminLoad(
+    () => api.adminMembers(),
+    (list) => {
+      setMembers(list.items);
+      setMemberCursor(list.nextCursor);
+    },
+  );
 
   async function loadMoreMembers(): Promise<void> {
     if (!memberCursor || memberLoadingRef.current) return;
@@ -143,9 +145,6 @@ export function useAdminMembers({ onError, onNotice }: AdminMembersOptions) {
     banBusy,
     confirmBanChange,
     setPendingBan,
-    setMembers,
-    setMemberCursor,
-    setMemberError,
-    resetMemberLoads,
+    load,
   };
 }

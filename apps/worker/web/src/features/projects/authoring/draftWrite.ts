@@ -6,6 +6,7 @@ export type EditorRefresh =
   | "publication"
   | { deleted: string; publication: boolean }
   | { confirmed: AuthorProject }
+  | { membership: string; collectionIds: string[] }
   | { written: string; id: string; versionId: string; rowVersion: number };
 export type DraftCommand =
   | { kind: "submit"; body: Parameters<typeof api.submitProject>[3] }

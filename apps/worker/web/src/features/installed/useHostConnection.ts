@@ -1,6 +1,6 @@
 import type { InstallScan } from "@workshop/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
+import { api, formatUserError, type MeResponse } from "../../api";
 import type { ToastInput } from "../../components/ui/toast";
 import {
   createInstallBridge,
@@ -8,7 +8,6 @@ import {
   type InstallCompletion,
   parseHostOrigin,
 } from "../../lib/install-bridge";
-import type { InstallState } from "../projects/ProjectDetail";
 import {
   createHostContextTracker,
   type HostContext,
@@ -16,9 +15,9 @@ import {
   installBlockReason,
   mergeInstallationScan,
 } from "./hostConnectionStatus";
+import { createInstallationStateLookup } from "./projectInstallState";
 import { useHostMessages } from "./useHostMessages";
 import { useHostMutations } from "./useHostMutations";
-import { hasPublishedUpdate } from "./version-match";
 
 export type { HostContext } from "./hostConnectionStatus";
 
@@ -73,16 +72,6 @@ function resolveHostOrigin(): string | null {
     return fromReferrer;
   }
   return fromStorage ?? fromReferrer;
-}
-
-function projectInstallationState(context: HostContext | null, project: ProjectSummary): InstallState {
-  const instances = context?.installationScan?.instances.filter((instance) => instance.projectId === project.id) ?? [];
-  if (!instances.length) return "notInstalled";
-  if (instances.some((instance) => hasPublishedUpdate(instance, project))) return "updateAvailable";
-  if (instances.some((instance) => instance.state === "localChanged")) return "localChanged";
-  if (instances.some((instance) => instance.state === "baselineUnknown") || context?.installationScan?.failures.length)
-    return "scanIncomplete";
-  return "upToDate";
 }
 
 function extractClientAuth(current: HostContext | null) {
@@ -318,7 +307,8 @@ export function useHostConnection({
       });
     return () => controller.abort();
   }, [unverifiedChannel]);
-  const installationState = (project: ProjectSummary): InstallState => projectInstallationState(context, project);
+  const scan = context?.installationScan;
+  const installationState = useMemo(() => createInstallationStateLookup(scan), [scan]);
   // Older hosts may report a chat speaker even though the scan explicitly found no character.
   const displayContext = useMemo(
     () =>

@@ -1,11 +1,18 @@
-import { WORKSHOP_LIMITS } from "@workshop/domain";
+import { fitsProjectImageDimensions, PROJECT_IMAGE_FORMATS, WORKSHOP_LIMITS } from "@workshop/domain";
 
-export const MAX_RAW_IMAGE_BYTES = 20 * 1024 * 1024;
-export const MAX_UPLOAD_IMAGE_BYTES = WORKSHOP_LIMITS.projectImageUploadBytes;
-export const MAX_IMAGE_EDGE = WORKSHOP_LIMITS.coverMaxDimension;
-export const IMAGE_ACCEPT = "image/png,image/jpeg,image/webp";
+const MiB = 1024 * 1024;
+const MAX_RAW_IMAGE_BYTES = 20 * MiB;
+const MAX_UPLOAD_IMAGE_BYTES = WORKSHOP_LIMITS.projectImageUploadBytes;
+export const IMAGE_ACCEPT = PROJECT_IMAGE_FORMATS.map(({ mime }) => mime).join(",");
+const formats = PROJECT_IMAGE_FORMATS.map(({ label }) => label).join("、");
+const rawLimit = `${MAX_RAW_IMAGE_BYTES / MiB} MiB`;
+const uploadLimit = `${MAX_UPLOAD_IMAGE_BYTES / MiB} MiB`;
+export const IMAGE_HINT = `支持 ${formats}，原图最大 ${rawLimit}。超过 ${uploadLimit} 或最长边超过 ${WORKSHOP_LIMITS.coverMaxDimension} 像素时，浏览器会自动压缩。`;
 
-const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+export function needsImageCompression(bytes: number, width: number, height: number): boolean {
+  return bytes > MAX_UPLOAD_IMAGE_BYTES || !fitsProjectImageDimensions(width, height);
+}
+
 const COMPRESS_INITIAL_MAX_EDGE = 2048;
 const COMPRESS_MIN_EDGE = 640;
 const QUALITY_STEPS = [0.88, 0.8, 0.72, 0.62, 0.52] as const;
@@ -140,28 +147,27 @@ async function tryEncodeRound(
   return { blob: null, mime };
 }
 
-/**
- * Validates and, when needed, automatically downscales/compresses images over 1 MiB
- * or 4096px into a <= 1 MiB WebP (falling back to JPEG if WebP encoding is unsupported).
- */
+export function projectImageInputError(file: Pick<File, "size" | "type">): string | null {
+  if (!PROJECT_IMAGE_FORMATS.some(({ mime }) => mime === file.type)) return `请选择以下格式的图片：${formats}。`;
+  if (file.size > MAX_RAW_IMAGE_BYTES) return `原图不能超过 ${rawLimit}，请先裁剪或压缩后再选择。`;
+  return null;
+}
+
+/** Preserve compliant originals. Prefer WebP for compression and fall back to JPEG. */
 export async function prepareProjectImage(file: File): Promise<PreparedImageResult> {
-  if (!IMAGE_TYPES.has(file.type)) {
-    return { ok: false, error: "图片必须是 JPEG、PNG 或 WebP。" };
-  }
-  if (file.size > MAX_RAW_IMAGE_BYTES) {
-    return { ok: false, error: "原图不能超过 20 MiB，请先裁剪或压缩后再选择。" };
-  }
+  const error = projectImageInputError(file);
+  if (error) return { ok: false, error };
 
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file);
   } catch {
-    return { ok: false, error: "无法读取这张图片，请选择有效的 JPEG、PNG 或 WebP 文件。" };
+    return { ok: false, error: `无法读取图片，请重新导出为以下格式之一：${formats}。` };
   }
 
   try {
     const { width: originalWidth, height: originalHeight } = bitmap;
-    if (file.size <= MAX_UPLOAD_IMAGE_BYTES && originalWidth <= MAX_IMAGE_EDGE && originalHeight <= MAX_IMAGE_EDGE) {
+    if (!needsImageCompression(file.size, originalWidth, originalHeight)) {
       return { ok: true, file, width: originalWidth, height: originalHeight, compression: null };
     }
 
@@ -172,7 +178,7 @@ export async function prepareProjectImage(file: File): Promise<PreparedImageResu
     for (let round = 0; round < 5; round += 1) {
       const outWidth = Math.max(1, Math.round(originalWidth * scale));
       const outHeight = Math.max(1, Math.round(originalHeight * scale));
-      if (outWidth <= MAX_IMAGE_EDGE && outHeight <= MAX_IMAGE_EDGE) {
+      if (fitsProjectImageDimensions(outWidth, outHeight)) {
         const attempt = await tryEncodeRound(bitmap, outWidth, outHeight, targetMime);
         targetMime = attempt.mime;
         if (attempt.blob) {
@@ -193,7 +199,7 @@ export async function prepareProjectImage(file: File): Promise<PreparedImageResu
 
     return {
       ok: false,
-      error: "图片细节过多，自动压缩后仍超过 1 MiB，请先适当裁剪尺寸后再上传。",
+      error: `未能生成 ${uploadLimit} 以内的图片，请先裁剪或压缩后再上传。`,
     };
   } finally {
     bitmap.close();

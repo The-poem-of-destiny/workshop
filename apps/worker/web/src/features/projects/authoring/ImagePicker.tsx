@@ -2,8 +2,9 @@ import { clsx } from "clsx";
 import { ImageIcon, Move, RotateCcw } from "lucide-react";
 import { type PointerEvent, useRef } from "react";
 import { FieldError, FieldHint } from "../../../components/ui/field";
+import { IMAGE_ACCEPT } from "./imageCompression";
 import { formatBytes } from "./preview";
-import { IMAGE_ACCEPT, type PendingImage } from "./usePendingImage";
+import type { PendingImage } from "./usePendingImage";
 
 export interface CoverCropState {
   posX: number;
@@ -21,6 +22,7 @@ export function ImagePicker({
   disabled,
   currentUrl,
   currentAlt,
+  emptyLabel = "暂未上传图片",
   pending,
   checking,
   error,
@@ -37,6 +39,7 @@ export function ImagePicker({
   disabled: boolean;
   currentUrl: string | null;
   currentAlt: string;
+  emptyLabel?: string;
   pending: PendingImage | null;
   checking: boolean;
   error: string | null;
@@ -123,8 +126,8 @@ export function ImagePicker({
             <figcaption className="text-compact text-muted">
               {pending
                 ? pending.compression
-                  ? `已自动压缩：${formatBytes(pending.compression.originalBytes)} (${pending.compression.originalWidth}×${pending.compression.originalHeight}) → ${formatBytes(pending.file.size)} (${pending.width}×${pending.height} · ${pending.compression.outputFormat.toUpperCase()})`
-                  : `待上传：${pending.file.name}（${pending.width}×${pending.height} · ${formatBytes(pending.file.size)}）`
+                  ? `已自动压缩：${formatBytes(pending.compression.originalBytes, "iec")} (${pending.compression.originalWidth}×${pending.compression.originalHeight}) → ${formatBytes(pending.file.size, "iec")} (${pending.width}×${pending.height} · ${pending.compression.outputFormat.toUpperCase()})`
+                  : `待上传：${pending.file.name}（${pending.width}×${pending.height} · ${formatBytes(pending.file.size, "iec")}）`
                 : "当前已保存图片"}
             </figcaption>
           </figure>
@@ -136,7 +139,7 @@ export function ImagePicker({
             )}
           >
             <ImageIcon className="size-6 opacity-55" aria-hidden="true" />
-            <span>暂未上传图片</span>
+            <span>{emptyLabel}</span>
           </div>
         )}
       </div>

@@ -22,6 +22,7 @@ import {
   resolveInstalledTokenSummary,
   sortInstalledItems,
 } from "../web/src/features/installed/installedStats";
+import { createInstallationStateLookup } from "../web/src/features/installed/projectInstallState";
 import { isInstallScan } from "../web/src/lib/install-bridge";
 
 function makeEstimate(partial: Partial<WorldbookTokenEstimateContract> = {}): WorldbookTokenEstimateContract {
@@ -80,6 +81,37 @@ function makeItem(
     ...(overrides.authorTokenEstimate !== undefined ? { authorTokenEstimate: overrides.authorTokenEstimate } : {}),
   };
 }
+
+describe("project installation state", () => {
+  const project = { id: "proj-a", publishedVersionId: "v1" };
+  const clean = makeItem("a").instance;
+  const changed = makeItem("b", { instance: { projectId: project.id, state: "localChanged" } }).instance;
+  const unknown = makeItem("c", { instance: { projectId: project.id, state: "baselineUnknown" } }).instance;
+  const failures = [{ location: "other", reason: "unavailable" }];
+
+  it("keeps unrelated installations separate and checks the latest publication on each lookup", () => {
+    const lookup = createInstallationStateLookup({
+      instances: [clean, makeItem("other", { instance: { version: "old" } }).instance],
+      failures: [],
+    });
+    expect(lookup(project)).toBe("upToDate");
+    expect(lookup({ ...project, publishedVersionId: "v2" })).toBe("updateAvailable");
+    expect(lookup({ ...project, id: "missing" })).toBe("notInstalled");
+    expect(createInstallationStateLookup(null)(project)).toBe("notInstalled");
+  });
+
+  it("prioritizes updates over local edits and incomplete scans across copies", () => {
+    const instances = [unknown, changed, { ...clean, version: "old" }];
+    expect(createInstallationStateLookup({ instances, failures })(project)).toBe("updateAvailable");
+    expect(createInstallationStateLookup({ instances: [unknown, changed], failures })(project)).toBe("localChanged");
+  });
+
+  it("reports incomplete scans only for matched installations", () => {
+    expect(createInstallationStateLookup({ instances: [unknown], failures: [] })(project)).toBe("scanIncomplete");
+    expect(createInstallationStateLookup({ instances: [clean], failures })(project)).toBe("scanIncomplete");
+    expect(createInstallationStateLookup({ instances: [], failures })(project)).toBe("notInstalled");
+  });
+});
 
 describe("installed token stats helpers", () => {
   it("detects all-disabled installations only when no regex or start pack remains active", () => {

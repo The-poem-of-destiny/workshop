@@ -25,6 +25,7 @@ import { projectTypeBadgeClass } from "../../components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Markdown } from "../../lib/markdown";
 import { prefetchTurnstileToken } from "../../lib/turnstile";
+import type { InstallState } from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import {
   contentKindBadgeClass,
@@ -50,7 +51,6 @@ import { TokenEstimateRailSection } from "./TokenEstimateRailSection";
 import { type ProjectInteractions, withInteractionCounts } from "./useProjectInteractions";
 import type { PublishedDetail } from "./usePublishedDetail";
 
-export type InstallState = "notInstalled" | "upToDate" | "updateAvailable" | "localChanged" | "scanIncomplete";
 const installLabels: Record<InstallState, string> = {
   notInstalled: "安装",
   upToDate: "已是最新",
@@ -345,7 +345,6 @@ export function ProjectDetail({
   opener: RefObject<HTMLElement | null>;
 }) {
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
-  const [selectedMedia, setSelectedMedia] = useState(0);
   const [railCollapsed, setRailCollapsed] = useState(false);
 
   useEffect(() => {
@@ -450,12 +449,7 @@ export function ProjectDetail({
               railCollapsed ? "grid-cols-1" : "grid-cols-[minmax(0,1.85fr)_minmax(300px,360px)] grid-rows-[auto_1fr]",
             )}
           >
-            <ProjectMedia
-              project={project}
-              gallery={detail.gallery}
-              selectedMedia={selectedMedia}
-              setSelectedMedia={setSelectedMedia}
-            />
+            <ProjectMedia key={project.id} project={project} gallery={detail.gallery} />
             <aside
               id="detail-summary-rail"
               className={clsx(

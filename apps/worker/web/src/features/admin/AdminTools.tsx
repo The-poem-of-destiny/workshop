@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
@@ -11,9 +11,10 @@ import { AdminProjects } from "./AdminProjects";
 import { AdminRecommendations } from "./AdminRecommendations";
 import { AdminSite } from "./AdminSite";
 import { useAdminAudit } from "./useAdminAudit";
-import { useAdminData } from "./useAdminData";
 import { useAdminMembers } from "./useAdminMembers";
+import { useAdminProjects } from "./useAdminProjects";
 import { useAdminRecommendations } from "./useAdminRecommendations";
+import { useAdminSite } from "./useAdminSite";
 
 const MANAGEMENT_SECTIONS = [
   { id: "site", title: "站点设置", description: "管理社区邀请链接、站点公告与扩展配置，保存后立即生效。" },
@@ -78,18 +79,19 @@ export function AdminTools({
   }
   const members = useAdminMembers({ onError, onNotice });
   const recommendationsState = useAdminRecommendations({ onError, onNotice });
-  const data = useAdminData({ ...members, ...recommendationsState, onError, onNotice });
-  const auditState = useAdminAudit({ onError });
+  const projects = useAdminProjects({ onError, onNotice });
+  const site = useAdminSite({ onError, onNotice });
+  const auditState = useAdminAudit();
   const { saveRecommendation } = recommendationsState;
-  const { busy, refresh, saveSite } = data;
-  const { loadAudit } = auditState;
-  const loadInitial = useEffectEvent(() => {
-    void refresh();
-    void loadAudit("");
-  });
-  useEffect(() => {
-    loadInitial();
-  }, []);
+  const loads = {
+    site: site.load,
+    projects: projects.load,
+    members: members.load,
+    recommendations: recommendationsState.load,
+    audit: null,
+  };
+  const load = section && loads[section];
+  const ready = !load?.busy && !load?.error;
   return (
     <div className="mx-auto grid min-w-0 max-w-[1120px] grid-cols-1 gap-4">
       {section === null ? (
@@ -129,41 +131,43 @@ export function AdminTools({
           <span className="ml-auto text-compact text-dim max-sm:hidden">输入与筛选在返回后保留</span>
         </header>
       )}
-      {busy ? (
+      {load?.busy ? (
         <p role="status" className="m-0 text-compact text-muted">
-          正在加载管理数据…
+          正在加载{sectionTitle}…
         </p>
       ) : null}
-      {data.loadError ? (
+      {load?.error ? (
         <Alert tone="danger" role="alert" className="flex flex-wrap items-center gap-2.5">
-          <span>{data.loadError}</span>
-          <Button type="button" size="sm" disabled={busy} onClick={() => void refresh()}>
+          <span>
+            {sectionTitle}加载失败：{load.error}
+          </span>
+          <Button type="button" size="sm" onClick={() => void load.reload()}>
             重新加载
           </Button>
         </Alert>
       ) : null}
-      {section === "site" && !busy && !data.loadError ? (
+      {section === "site" && ready ? (
         <AdminSite
-          {...data}
+          {...site}
           saveSite={async () => {
             setPendingWrite({
               title: "保存站点设置",
               description: "社区邀请链接与顶部公告将立即生效。请确认输入内容。",
-              run: saveSite,
+              run: site.saveSite,
             });
           }}
         />
       ) : null}
-      {section === "projects" && !busy && !data.loadError ? (
+      {section === "projects" && ready ? (
         <AdminProjects
-          {...data}
+          {...projects}
           onOpenProject={onOpenProject}
           onToggleVisibility={(project) => {
             const nextLabel = project.visibility === "public" ? "设为私有（从公开列表下架）" : "恢复公开展示";
             setPendingWrite({
               title: nextLabel,
               description: `确定将《${project.title}》${nextLabel}吗？`,
-              run: () => data.toggleProjectVisibility(project),
+              run: () => projects.toggleProjectVisibility(project),
             });
           }}
           onToggleArchive={(project) => {
@@ -173,7 +177,7 @@ export function AdminTools({
               description: project.archivedAt
                 ? `确定取消《${project.title}》的归档状态吗？`
                 : `确定将《${project.title}》归档吗？归档后不会出现在「发现」推荐中，且无法提交新版本。`,
-              run: () => data.toggleProjectArchive(project),
+              run: () => projects.toggleProjectArchive(project),
             });
           }}
           onDeleteProject={(project) => {
@@ -184,7 +188,7 @@ export function AdminTools({
               danger: true,
               expectedInput: project.title,
               expectedLabel: "请复制并输入以下项目名称以确认删除：",
-              run: () => data.removeAdminProject(project),
+              run: () => projects.removeAdminProject(project),
             });
           }}
           onRestoreProject={(project) => {
@@ -192,12 +196,12 @@ export function AdminTools({
               title: "恢复项目",
               description: `确定恢复已删除项目《${project.title}》（作者：${project.author.name}）吗？恢复后项目默认处于私有状态，确认内容无误后再决定是否恢复公开。`,
               confirmLabel: "确认恢复",
-              run: () => data.restoreAdminProject(project),
+              run: () => projects.restoreAdminProject(project),
             });
           }}
         />
       ) : null}
-      {section === "members" && !busy && !data.loadError ? (
+      {section === "members" && ready ? (
         <AdminMembers
           {...members}
           canManageRoles={canManageRoles}
@@ -205,7 +209,7 @@ export function AdminTools({
           currentUserRole={currentUserRole}
         />
       ) : null}
-      {section === "recommendations" && !busy && !data.loadError ? (
+      {section === "recommendations" && ready ? (
         <AdminRecommendations
           {...recommendationsState}
           saveRecommendation={async (days) => {

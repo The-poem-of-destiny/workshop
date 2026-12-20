@@ -1,9 +1,11 @@
+const imageUploadMiB = 1;
+
 export const WORKSHOP_LIMITS = {
   projectTitleMaxLength: 200,
   projectUploadBytes: 10 * 1024 * 1024,
   projectUploadLabel: "10MB",
-  projectImageUploadBytes: 1024 * 1024,
-  projectImageUploadLabel: "1MiB",
+  projectImageUploadBytes: imageUploadMiB * 1024 * 1024,
+  projectImageUploadLabel: `${imageUploadMiB}MiB`,
   coverRequestOverheadBytes: 1024 * 1024,
   coverMaxDimension: 4096,
   projectBatchMaxIds: 50,

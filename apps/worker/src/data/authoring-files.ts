@@ -1,5 +1,12 @@
 import { coverCropSchema, ERROR_STATUS, type ErrorCode, uploadKindSchema } from "@workshop/contracts";
-import { ifMatchVersion, type ProjectContentValidation, WORKSHOP_LIMITS } from "@workshop/domain";
+import {
+  fitsProjectImageDimensions,
+  ifMatchVersion,
+  PROJECT_IMAGE_ERRORS,
+  PROJECT_IMAGE_FORMATS,
+  type ProjectContentValidation,
+  WORKSHOP_LIMITS,
+} from "@workshop/domain";
 import { getVersionAsset, type UploadResult, upsertStreamedAsset } from "../storage/authoring-assets.js";
 import { getAuthoringProject } from "../storage/authoring-model.js";
 import { getVersionForProject } from "../storage/authoring-versions.js";
@@ -58,7 +65,7 @@ const ALLOWED_MIME: Record<string, readonly string[]> = {
   worldbook: ["application/json", "text/plain"],
   regex: ["application/json", "text/plain"],
   start: ["application/json", "text/plain"],
-  cover: ["image/png", "image/jpeg", "image/webp"],
+  cover: PROJECT_IMAGE_FORMATS.map(({ mime }) => mime),
 };
 
 function errorResponse(code: ErrorCode, message: string, details?: unknown): Response {
@@ -269,8 +276,8 @@ async function stageCoverUpload(
     const { sha256, dimensions } = await image.result;
     if (!dimensions || dimensions.mime !== mime)
       return errorResponse("bad_request", "Image format does not match content type");
-    if (dimensions.width > WORKSHOP_LIMITS.coverMaxDimension || dimensions.height > WORKSHOP_LIMITS.coverMaxDimension)
-      return errorResponse("payload_too_large", "封面尺寸不能超过 4096×4096");
+    if (!fitsProjectImageDimensions(dimensions.width, dimensions.height))
+      return errorResponse("payload_too_large", PROJECT_IMAGE_ERRORS.coverDimensions);
     return await upsertStreamedAsset(
       env.DB,
       env.R2,
@@ -317,7 +324,7 @@ async function handlePutVersionFile(
     return errorResponse("bad_request", "Content-Length required");
   const maxBytes =
     parsedKind.data === "cover" ? WORKSHOP_LIMITS.projectImageUploadBytes : WORKSHOP_LIMITS.projectUploadBytes;
-  const sizeError = parsedKind.data === "cover" ? "File exceeds 1MiB limit" : "File exceeds 10 MiB limit";
+  const sizeError = parsedKind.data === "cover" ? PROJECT_IMAGE_ERRORS.coverBytes : "File exceeds 10 MiB limit";
   if (declaredLength > maxBytes) return errorResponse("payload_too_large", sizeError);
   const mime = (request.headers.get("content-type") ?? "").split(";", 1)[0]!.trim().toLowerCase();
   if (!ALLOWED_MIME[parsedKind.data]?.includes(mime))
@@ -377,7 +384,7 @@ async function handlePutGalleryImage(
   if (!Number.isFinite(declaredLength) || declaredLength <= 0)
     return errorResponse("bad_request", "Content-Length required");
   if (declaredLength > WORKSHOP_LIMITS.projectImageUploadBytes)
-    return errorResponse("payload_too_large", "Gallery image exceeds 1MiB limit");
+    return errorResponse("payload_too_large", PROJECT_IMAGE_ERRORS.galleryBytes);
   const mime = (request.headers.get("content-type") ?? "").split(";", 1)[0]!.trim().toLowerCase();
   if (!ALLOWED_MIME.cover!.includes(mime)) return errorResponse("unsupported_media_type", "Unsupported content type");
 
@@ -390,7 +397,7 @@ async function handlePutGalleryImage(
       error instanceof UploadLimitError ||
       (error instanceof RangeError && error.message === "Upload exceeds staging size")
     )
-      return errorResponse("payload_too_large", "Gallery image exceeds 1MiB limit");
+      return errorResponse("payload_too_large", PROJECT_IMAGE_ERRORS.galleryBytes);
     if (error instanceof UploadStreamReadError) return errorResponse("bad_request", "预览图上传读取中断，请重试");
     throw error;
   }

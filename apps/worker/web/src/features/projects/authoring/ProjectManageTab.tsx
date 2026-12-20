@@ -71,7 +71,7 @@ export function ProjectManageTab({
             collections={collections}
             busy={busy}
             setBusy={setBusy}
-            onSaved={onRefresh}
+            onSaved={(collectionIds) => onRefresh({ membership: entry.project.id, collectionIds })}
             onReloadMemberships={onReloadMemberships}
             onNotice={onNotice}
             onError={onError}

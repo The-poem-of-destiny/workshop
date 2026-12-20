@@ -17,7 +17,7 @@ import {
   INSTALL_SELECT_CLASS,
   INSTALL_TARGETS_CLASS,
 } from "../installed/InstallDialogSteps";
-import type { HostWorldbooks } from "../installed/Installed";
+import type { HostWorldbooks } from "../installed/scanScope";
 import { projectCoverStyle } from "./projectCoverStyle";
 import { projectDate } from "./projectDate";
 import {

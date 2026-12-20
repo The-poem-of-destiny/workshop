@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { EDITOR_CARD_CLASS, EDITOR_SCROLL_MARGIN_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
 import { GallerySection } from "./GallerySection";
 import { ImagePicker } from "./ImagePicker";
+import { IMAGE_HINT } from "./imageCompression";
 import type { usePendingImage } from "./usePendingImage";
 
 export function ProjectVisualsSection({
@@ -59,10 +60,7 @@ export function ProjectVisualsSection({
 
   return (
     <div id="editor-sec-visuals" tabIndex={-1} className={`flex flex-col gap-5 ${EDITOR_SCROLL_MARGIN_CLASS}`}>
-      <EditorSectionHeader
-        title="封面与详情展示图"
-        description="支持直接上传最大 20 MiB 高清原图；超过 1 MiB 时自动在浏览器压缩为高清 WebP。封面随草稿保存，展示图上传后立即生效。"
-      />
+      <EditorSectionHeader title="封面与详情展示图" description={IMAGE_HINT} />
 
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
         <section className={`${EDITOR_CARD_CLASS} xl:col-span-7`}>
@@ -87,10 +85,10 @@ export function ProjectVisualsSection({
             uploadLabel={coverUrl ? "更新封面" : "上传封面"}
             hint={
               frozen
-                ? "支持 JPEG / PNG / WebP（≤20 MiB，超过 1 MiB 自动压缩）。"
+                ? "当前封面只读。"
                 : cover.pending
                   ? "可直接点击「更新封面/上传封面」立即保存，或点顶栏「保存草稿」随资料一起保存。"
-                  : "支持 JPEG / PNG / WebP（≤20 MiB，超过 1 MiB 自动压缩）。拖动调整构图后点顶栏「保存草稿」生效。"
+                  : "拖动调整构图后，点击顶栏「保存草稿」生效。"
             }
             disabled={busy || frozen}
             currentUrl={coverUrl}

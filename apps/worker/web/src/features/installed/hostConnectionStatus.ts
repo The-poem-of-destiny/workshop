@@ -3,11 +3,12 @@ import { formatUnverifiedClientMessage } from "../../lib/api-client";
 import { isInstallScan } from "../../lib/install-bridge";
 import { newId } from "../../lib/newId";
 import { sumTokenEstimates } from "./installedStats";
+import type { ParsedHostWorldbooks } from "./scanScope";
 
 export interface HostContext {
   connected: boolean;
   characterName?: string | null;
-  worldbooks?: { primary: string | null; additional: string[]; chat?: string | null; available: string[] } | null;
+  worldbooks?: ParsedHostWorldbooks | null;
   installationScan?: InstallScan | null;
   clientVersion?: string;
   clientChannel?: "stable" | "staging" | "compatibility";
@@ -40,9 +41,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function parseWorldbooks(
-  value: unknown,
-): { primary: string | null; additional: string[]; chat?: string | null; available: string[] } | null {
+function parseWorldbooks(value: unknown): ParsedHostWorldbooks | null {
   if (!isRecord(value)) return null;
   if (typeof value.primary !== "string" && value.primary !== null && value.primary !== undefined) return null;
   if (typeof value.chat !== "string" && value.chat !== null && value.chat !== undefined) return null;

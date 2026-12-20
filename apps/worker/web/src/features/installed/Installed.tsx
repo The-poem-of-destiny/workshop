@@ -26,8 +26,6 @@ import { hasPublishedUpdate } from "./version-match";
 
 const SCAN_SCOPE_STORAGE_KEY = "cw_scan_worldbooks_v1";
 
-export type { HostWorldbooks } from "./scanScope";
-
 function readStoredScanScope(): string[] | null {
   try {
     const raw = localStorage.getItem(SCAN_SCOPE_STORAGE_KEY);

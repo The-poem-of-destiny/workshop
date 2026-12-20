@@ -1,3 +1,25 @@
+import { WORKSHOP_LIMITS } from "./limits.js";
+
+// Header detection also supports GIF, but project covers and gallery uploads do not.
+export const PROJECT_IMAGE_FORMATS = [
+  { mime: "image/jpeg", extension: "jpg", label: "JPEG" },
+  { mime: "image/png", extension: "png", label: "PNG" },
+  { mime: "image/webp", extension: "webp", label: "WebP" },
+] as const;
+
+// Keep the existing Worker messages stable for clients that localize upload failures.
+const edge = WORKSHOP_LIMITS.coverMaxDimension;
+export const PROJECT_IMAGE_ERRORS = {
+  coverBytes: `File exceeds ${WORKSHOP_LIMITS.projectImageUploadLabel} limit`,
+  galleryBytes: `Gallery image exceeds ${WORKSHOP_LIMITS.projectImageUploadLabel} limit`,
+  coverDimensions: `封面尺寸不能超过 ${edge}×${edge}`,
+  galleryDimensions: `Image dimensions cannot exceed ${edge}×${edge}`,
+} as const;
+
+export function fitsProjectImageDimensions(width: number, height: number): boolean {
+  return Math.max(width, height) <= edge;
+}
+
 export interface ImageDimensions {
   width: number;
   height: number;

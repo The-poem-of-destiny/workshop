@@ -1,6 +1,6 @@
 import { clsx } from "clsx";
 import { ChevronLeft, ChevronRight, RefreshCcw } from "lucide-react";
-import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ProjectDetail, ProjectSummary } from "../../api";
 import { DETAIL_SUBTLE_BTN_CLASS } from "./detailStyles";
 import { projectCoverStyle } from "./projectCoverStyle";
@@ -14,14 +14,11 @@ const MEDIA_NAV_CLASS =
 export function ProjectMedia({
   project,
   gallery,
-  selectedMedia,
-  setSelectedMedia,
 }: {
   project: ProjectSummary;
   gallery: ProjectDetail["gallery"] | undefined;
-  selectedMedia: number;
-  setSelectedMedia: Dispatch<SetStateAction<number>>;
 }) {
+  const [selectedMedia, setSelectedMedia] = useState(0);
   const [imageStatus, setImageStatus] = useState<"loading" | "loaded" | "failed">("loading");
   const [imageRetry, setImageRetry] = useState(0);
   const [failedThumbs, setFailedThumbs] = useState<Set<string>>(() => new Set());
@@ -36,7 +33,7 @@ export function ProjectMedia({
   const activeMedia = mediaItems[selectedMedia];
   useEffect(() => {
     if (selectedMedia >= mediaItems.length) setSelectedMedia(Math.max(0, mediaItems.length - 1));
-  }, [mediaItems.length, selectedMedia, setSelectedMedia]);
+  }, [mediaItems.length, selectedMedia]);
   const activeMediaUrl = activeMedia?.url;
   useEffect(() => {
     setImageStatus(activeMediaUrl ? "loading" : "loaded");

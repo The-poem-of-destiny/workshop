@@ -29,6 +29,7 @@ export async function checkImageReplacement(page, editor) {
     assert((await picker.getByText(/first\.png/).count()) === 0, `${id}: stale preview was removed`);
   }
 
+  await checkGalleryRecovery(page, editor);
   const cover = editor.locator(".image-picker-cover");
   const pick = async (name) => {
     await cover.locator("input[type=file]").setInputFiles({ name, mimeType: "image/png", buffer: png });
@@ -125,4 +126,44 @@ async function checkUncertainCover(page, editor, row, cover, zoom, pick) {
   await openTab(editor, "封面与展示图");
   assert(Number(await zoom.inputValue()) === newZoom, "opening the draft re-reads the late committed crop");
   return newZoom;
+}
+
+async function checkGalleryRecovery(page, editor) {
+  const writes = [];
+  const recordWrite = (request) => {
+    if (new URL(request.url()).pathname.endsWith("/gallery/0")) writes.push(request.method());
+  };
+  page.on("request", recordWrite);
+  try {
+    // A narrow PNG stays below the byte limit but still needs resizing before the Worker accepts it.
+    const png = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 4097;
+      canvas.height = 16;
+      return canvas.toDataURL("image/png").split(",")[1];
+    });
+    await editor
+      .locator("#gallery-file-0")
+      .setInputFiles({ name: "gallery.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+    await editor.getByText(/已自动压缩.*4097×16/).waitFor();
+    await page.route(
+      "**/gallery",
+      (route) => route.fulfill({ status: 503, json: { error: { code: "internal", message: "Unavailable" } } }),
+      { times: 1 },
+    );
+    await editor.getByRole("button", { name: "上传展示图 1" }).click();
+    const retry = editor.getByRole("button", { name: "重新加载展示图" });
+    await retry.waitFor();
+    assert(await editor.locator("#gallery-file-0").isDisabled(), "unknown gallery state blocks replacement");
+    assert((await editor.getByText("展示图状态未知").count()) === 2, "failed gallery reads never report empty slots");
+    await retry.click();
+    await editor.getByAltText("当前展示图 1").waitFor();
+    await editor.getByRole("button", { name: "移除当前图片" }).click();
+    await page.getByRole("button", { name: "确认移除", exact: true }).click();
+    await editor.locator("#gallery-file-0:enabled").waitFor({ state: "attached" });
+    await editor.getByAltText("当前展示图 1").waitFor({ state: "hidden" });
+    assert(writes.join(",") === "PUT,DELETE", "gallery recovery must not repeat a write");
+  } finally {
+    page.off("request", recordWrite);
+  }
 }

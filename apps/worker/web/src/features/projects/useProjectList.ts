@@ -255,7 +255,7 @@ function confirmWrite(
 
 function handleRefreshFailure(scope: RefreshScope | undefined, reason: unknown, report: (message: string) => void) {
   // Collection writes already invalidated the list. Its retry action only performs reads.
-  if (scope === "collectionWrite") return;
+  if (scope === "collectionWrite" || (typeof scope === "object" && "membership" in scope)) return;
   if (scope === "collection" || scope === "visibility") throw reason;
   if (typeof scope === "object" && !("confirmed" in scope)) {
     if ("written" in scope) noteWrite(scope.id, scope.rowVersion);
@@ -344,7 +344,15 @@ export function useProjectList({
       const sessionGeneration = getSessionGeneration();
       const isCurrent = () => generation === refreshGeneration.current && sessionGeneration === getSessionGeneration();
       // Invalidate before reading so a superseding refresh must also obtain a fresh list.
-      if (scope === "collectionWrite") setCollectionsStale(true);
+      if (typeof scope === "object" && "membership" in scope) {
+        // The PUT receipt confirms membership even if either follow-up read fails.
+        setItems((current) =>
+          current.map((item) =>
+            item.project.id === scope.membership ? { ...item, collectionIds: scope.collectionIds } : item,
+          ),
+        );
+        setCollectionsStale(true);
+      } else if (scope === "collectionWrite") setCollectionsStale(true);
       setLoading(true);
       try {
         const [projectResult, collectionResult] = await Promise.all([
