@@ -503,6 +503,30 @@ function useAgentToolControls(
   };
 }
 
+function renderUnavailableNotice(home: HomeLoadState, installedAvailable: boolean) {
+  if (home.status !== "error" || !(home.error instanceof ApiError) || home.error.status !== 503) return null;
+  if (home.error.code === "maintenance") {
+    return <StatusNotice title="工坊维护中" body="请稍后刷新页面再试。" />;
+  }
+  if (home.error.code === "quota_exceeded" && !installedAvailable) {
+    const quotaDetail = typeof home.error.details === "string" ? home.error.details : null;
+    return <StatusNotice title="今日云端额度已用完" body={home.error.message} detail={quotaDetail} reset />;
+  }
+  return null;
+}
+
+function MobileSidebarBackdrop({ onClose }: { onClose: () => void }) {
+  return (
+    <button
+      type="button"
+      className="fixed inset-0 z-[55] cursor-default border-0 bg-black/55 lg:hidden"
+      tabIndex={-1}
+      aria-label="关闭导航与筛选"
+      onClick={onClose}
+    />
+  );
+}
+
 export function App() {
   const [initialProjectSelection, setInitialProjectSelection] = useState<{
     id: string;
@@ -645,15 +669,8 @@ export function App() {
       openCatalogueDetail,
     });
 
-  if (home.status === "error" && home.error instanceof ApiError && home.error.status === 503) {
-    if (home.error.code === "maintenance") {
-      return <StatusNotice title="工坊维护中" body="请稍后刷新页面再试。" />;
-    }
-    if (home.error.code === "quota_exceeded" && !installedAvailable) {
-      const quotaDetail = typeof home.error.details === "string" ? home.error.details : null;
-      return <StatusNotice title="今日云端额度已用完" body={home.error.message} detail={quotaDetail} reset />;
-    }
-  }
+  const unavailableNotice = renderUnavailableNotice(home, installedAvailable);
+  if (unavailableNotice) return unavailableNotice;
 
   if (me?.banned) {
     return (
@@ -701,12 +718,8 @@ export function App() {
       />
 
       {isMobile && sidebarOpen ? (
-        <button
-          type="button"
-          className="fixed inset-0 z-[55] cursor-default border-0 bg-black/55 lg:hidden"
-          tabIndex={-1}
-          aria-label="关闭导航与筛选"
-          onClick={() => {
+        <MobileSidebarBackdrop
+          onClose={() => {
             setSidebarOpen(false);
             drawerToggle.current?.focus();
           }}

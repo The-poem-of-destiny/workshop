@@ -1,6 +1,7 @@
 import { Check, Copy, ExternalLink } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
+import { WorkshopLink } from "../../lib/WorkshopLink";
 
 function getAgentSubmissionUrls(origin: string) {
   const base = origin.replace(/\/+$/, "");
@@ -55,15 +56,13 @@ export function CopyableCodeBlock({
           <span className="min-w-0 text-xs font-medium text-muted">{label}</span>
           <div className="flex shrink-0 items-center gap-1.5">
             {openHref ? (
-              <a
+              <WorkshopLink
                 href={openHref}
-                target="_blank"
-                rel="noopener noreferrer"
                 className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-border bg-surface px-2 text-xs text-muted transition-colors hover:border-border-strong hover:text-ink"
               >
                 <ExternalLink aria-hidden="true" className="size-3 shrink-0" />
                 <span>打开</span>
-              </a>
+              </WorkshopLink>
             ) : null}
             <Button
               type="button"
