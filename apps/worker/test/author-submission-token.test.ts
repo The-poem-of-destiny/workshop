@@ -536,7 +536,7 @@ describe("author submission token API and manifest", () => {
         ).status,
       ).toBe(200);
       expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/manifest`)).status).toBe(200);
-      expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/refs/start-pack-guide.md`)).status).toBe(200);
+      expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/refs/start-pack.md`)).status).toBe(200);
       expect(
         (
           await SELF.fetch(`${ORIGIN}/api/v1/me/projects`, {
@@ -592,7 +592,7 @@ describe("author submission token API and manifest", () => {
     };
     expect(manifest.apiBaseUrl).toBe("https://workshop.canonical.example");
     expect(manifest.cardCompatibility.version).toBe("4.3.4");
-    expect(manifest.references.length).toBe(6);
+    expect(manifest.references.length).toBe(8);
     expect(manifest.files.skill.url).toBe("https://workshop.canonical.example/api/v1/agent/submission/skill.md");
     expect(manifest.files.checker.url).toBe(
       `https://workshop.canonical.example/client/checker/v/${manifest.files.checker.revision}/browser-checker.js`,

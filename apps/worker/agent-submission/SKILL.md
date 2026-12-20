@@ -50,8 +50,8 @@ export WORKSHOP_SUBMISSION_TOKEN="cw_sub_..."
 
 # 1) 按作品主分类按需查看并拉取参考文档（公开只读，无需 Token，自动校验 SHA-256）
 node submit.mjs refs --type 角色
-node submit.mjs ref workshop-authoring-essentials
-node submit.mjs ref card-stat-data-and-mvu
+node submit.mjs ref workshop-rules
+node submit.mjs ref character-and-artwork
 
 # 2) 查看当前令牌对应作者信息、本人项目与草稿状态
 node submit.mjs me

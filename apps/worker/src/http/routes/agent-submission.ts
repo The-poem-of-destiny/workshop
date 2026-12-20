@@ -11,12 +11,14 @@ import {
   WORKSHOP_LIMITS,
 } from "@workshop/domain";
 import { Hono } from "hono";
-import refCardCharacterArtworkAndUi from "../../../agent-submission/refs/card-character-artwork-and-ui.md";
-import refCardRuntimeAndEvents from "../../../agent-submission/refs/card-runtime-and-events.md";
-import refCardStatDataAndMvu from "../../../agent-submission/refs/card-stat-data-and-mvu.md";
-import refCardWorldbookAndLoreAnchors from "../../../agent-submission/refs/card-worldbook-and-lore-anchors.md";
-import refStartPackGuide from "../../../agent-submission/refs/start-pack-guide.md";
-import refWorkshopAuthoringEssentials from "../../../agent-submission/refs/workshop-authoring-essentials.md";
+import refCharacterAndArtwork from "../../../agent-submission/refs/character-and-artwork.md";
+import refEvents from "../../../agent-submission/refs/events.md";
+import refLoreAndWorldbookTree from "../../../agent-submission/refs/lore-and-worldbook-tree.md";
+import refRegexDisplay from "../../../agent-submission/refs/regex-display.md";
+import refStartPack from "../../../agent-submission/refs/start-pack.md";
+import refStatDataAndMvu from "../../../agent-submission/refs/stat-data-and-mvu.md";
+import refSystemCore from "../../../agent-submission/refs/system-core.md";
+import refWorkshopRules from "../../../agent-submission/refs/workshop-rules.md";
 import skillMarkdown from "../../../agent-submission/SKILL.md";
 import submitScriptSource from "../../../agent-submission/submit.mjs";
 import type { Env } from "../../env";
@@ -51,70 +53,92 @@ interface AgentReferenceDefinition {
 
 const AGENT_REFERENCES: readonly AgentReferenceDefinition[] = [
   {
-    id: "workshop-authoring-essentials",
-    title: "工坊创作规范：世界书命名、分类边界、外链白名单与过检要点",
+    id: "workshop-rules",
+    title: "工坊投稿与过检手册：分类边界、世界书命名、外链白名单与最小模板",
     layer: "workshop-spec",
     projectTypes: ["系统核心", "角色", "世界与事件", "玩法机制", "美化与优化", "开局设定"],
     topics: ["taxonomy", "worldbook-naming", "ejs-check", "external-links"],
-    whenToRead: "首次投稿或涉及世界书命名、外链图床、EJS/变量声明过检前阅读。",
+    whenToRead: "首次投稿或核对分类边界、世界书命名、过检红线与图床白名单时阅读。",
     targetCardVersion: TARGET_CARD_VERSION_LABEL,
     updatedAt: "2026-12-20",
-    content: refWorkshopAuthoringEssentials,
+    content: refWorkshopRules,
   },
   {
-    id: "start-pack-guide",
-    title: "开局设定包（destiny-start-content v1）结构与定价规范",
-    layer: "workshop-spec",
-    projectTypes: ["开局设定"],
-    topics: ["start-pack", "json-schema", "talent-points", "rarity"],
-    whenToRead: "编写或修改开局设定包（kind=start 的 destiny-start-content JSON）前必读。",
-    targetCardVersion: TARGET_CARD_VERSION_LABEL,
-    updatedAt: "2026-12-20",
-    content: refStartPackGuide,
-  },
-  {
-    id: "card-stat-data-and-mvu",
-    title: "本体变量树（stat_data）与 MVU JSON Patch 编写规范",
+    id: "stat-data-and-mvu",
+    title: "变量树（stat_data）、MVU JSON Patch 与本体公共函数（destiny*）",
     layer: "card-authoring",
     projectTypes: ["系统核心", "角色", "世界与事件", "玩法机制"],
-    topics: ["stat-data", "mvu", "json-patch", "variables"],
-    whenToRead: "编写读取或修改游戏存档状态（stat_data）的 EJS 或 MVU 指令前必读。",
+    topics: ["stat-data", "mvu", "json-patch", "shared-functions", "calendar"],
+    whenToRead: "编写读取/修改 stat_data 的 EJS、MVU Patch 或调用 destiny* 公共函数前必读。",
     targetCardVersion: TARGET_CARD_VERSION_LABEL,
     updatedAt: "2026-12-20",
-    content: refCardStatDataAndMvu,
+    content: refStatDataAndMvu,
   },
   {
-    id: "card-runtime-and-events",
-    title: "本体公共函数（时间/状态/配置）与事件链、事件信号开发指南",
-    layer: "card-authoring",
-    projectTypes: ["角色", "世界与事件", "玩法机制"],
-    topics: ["shared-functions", "calendar", "event-chain", "event-signals"],
-    whenToRead: "调用 destiny* 公共时间/状态函数，或编写主线/支线信号事件前必读。",
-    targetCardVersion: TARGET_CARD_VERSION_LABEL,
-    updatedAt: "2026-12-20",
-    content: refCardRuntimeAndEvents,
-  },
-  {
-    id: "card-worldbook-and-lore-anchors",
-    title: "世界书树状挂靠规则与核心世界观速查（生命层级、势力、组织、地点路径）",
+    id: "lore-and-worldbook-tree",
+    title: "世界观锚点（7阶生命层级/势力/组织/历法）与地点树挂靠模板",
     layer: "card-authoring",
     projectTypes: ["系统核心", "角色", "世界与事件", "开局设定"],
-    topics: ["worldbook-tree", "lore", "life-tiers", "factions", "organizations"],
+    topics: ["lore", "life-tiers", "factions", "organizations", "worldbook-tree"],
     whenToRead: "编写涉及世界观势力/组织/生命层级，或新增地区/区位世界书条目前必读。",
     targetCardVersion: TARGET_CARD_VERSION_LABEL,
     updatedAt: "2026-12-20",
-    content: refCardWorldbookAndLoreAnchors,
+    content: refLoreAndWorldbookTree,
   },
   {
-    id: "card-character-artwork-and-ui",
-    title: "角色立绘接入（char_info v2）、显示正则与「系统核心」要点",
+    id: "character-and-artwork",
+    title: "角色 DLC 与立绘/画廊接入（char_info v2 完整模板）",
     layer: "card-authoring",
-    projectTypes: ["系统核心", "角色", "美化与优化"],
-    topics: ["char-info", "artwork", "regex", "system-core"],
-    whenToRead: "编写角色立绘/画廊托管块、显示正则或「系统核心」模组前必读。",
+    projectTypes: ["角色", "美化与优化"],
+    topics: ["character", "char-info", "artwork", "gallery"],
+    whenToRead: "制作角色 DLC 或接入 char_info v2 立绘/画廊托管块前必读（含完整可复制模板）。",
     targetCardVersion: TARGET_CARD_VERSION_LABEL,
     updatedAt: "2026-12-20",
-    content: refCardCharacterArtworkAndUi,
+    content: refCharacterAndArtwork,
+  },
+  {
+    id: "events",
+    title: "剧情事件开发指南：信号事件与主线事件完整模板",
+    layer: "card-authoring",
+    projectTypes: ["角色", "世界与事件", "玩法机制"],
+    topics: ["events", "event-chain", "event-signals"],
+    whenToRead: "编写支线信号事件或主线多章节事件前必读（含完整可复制模板）。",
+    targetCardVersion: TARGET_CARD_VERSION_LABEL,
+    updatedAt: "2026-12-20",
+    content: refEvents,
+  },
+  {
+    id: "start-pack",
+    title: "开局设定包（destiny-start-content v1）完整模板与定价规范",
+    layer: "workshop-spec",
+    projectTypes: ["开局设定"],
+    topics: ["start-pack", "json-schema", "talent-points", "rarity"],
+    whenToRead: "编写或修改开局设定包（kind=start）前必读（含 5 种内联结构完整模板）。",
+    targetCardVersion: TARGET_CARD_VERSION_LABEL,
+    updatedAt: "2026-12-20",
+    content: refStartPack,
+  },
+  {
+    id: "regex-display",
+    title: "显示正则编写规范与 SillyTavern 正则 JSON 模板",
+    layer: "card-authoring",
+    projectTypes: ["美化与优化", "系统核心", "玩法机制"],
+    topics: ["regex", "display", "html-css"],
+    whenToRead: "编写静态显示正则（kind=regex）前必读（含完整可复制 JSON 模板）。",
+    targetCardVersion: TARGET_CARD_VERSION_LABEL,
+    updatedAt: "2026-12-20",
+    content: refRegexDisplay,
+  },
+  {
+    id: "system-core",
+    title: "「系统核心」（[命定系统]）架构规范与 EJS 骨架模板",
+    layer: "card-authoring",
+    projectTypes: ["系统核心"],
+    topics: ["system-core", "ejs", "prompt-style"],
+    whenToRead: "制作或改写「系统核心」（[命定系统]）模组前必读（含完整 EJS 骨架模板）。",
+    targetCardVersion: TARGET_CARD_VERSION_LABEL,
+    updatedAt: "2026-12-20",
+    content: refSystemCore,
   },
 ];
 
