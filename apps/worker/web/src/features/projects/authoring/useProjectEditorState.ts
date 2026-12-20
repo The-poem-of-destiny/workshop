@@ -21,6 +21,7 @@ import {
   resolveTabBadge,
 } from "./editorState";
 import type { VisibilityRecovery } from "./ProjectDangerZone";
+import type { RegexAsset } from "./preview";
 import type { useCoverWrites } from "./useCoverWrites";
 import { useDraftAssetSelection } from "./useDraftAssetSelection";
 import { useDraftCoverAndHistory } from "./useDraftCoverAndHistory";
@@ -91,6 +92,8 @@ function useEditorInteractions() {
   };
 }
 
+const EMPTY_REGEX_ASSETS: readonly RegexAsset[] = [];
+
 function useDraftLocalCheck(
   assets: ReturnType<typeof useDraftAssetSelection>,
   inventory: ReturnType<typeof useSavedEntries>,
@@ -100,7 +103,9 @@ function useDraftLocalCheck(
   const effectiveWorldbook =
     worldbook && (!worldbookUploaded || inventory.rawAssets.worldbook === undefined) ? worldbook : null;
   const effectiveRegexAssets =
-    regexAssets.length > 0 && (!regexUploaded || inventory.rawAssets.regex === undefined) ? regexAssets : [];
+    regexAssets.length > 0 && (!regexUploaded || inventory.rawAssets.regex === undefined)
+      ? regexAssets
+      : EMPTY_REGEX_ASSETS;
   const effectiveStartAsset =
     startAsset && (!startUploaded || inventory.rawAssets.start === undefined) ? startAsset : null;
   const savedAssetsForCheck = inventory.loading ? null : inventory.rawAssets;

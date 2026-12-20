@@ -15,13 +15,14 @@ type SavedRawAssets = Partial<Record<"worldbook" | "regex" | "start", unknown>>;
 
 type LocalGate = "pass" | "warn" | "block";
 export type FindingSeverity = CheckerFinding["severity"];
+type LocalCheckerFinding = CheckerFinding & { blocksAutoPublish?: boolean };
 
 export interface FindingGroup {
   key: string;
   book: string;
   entry: string;
   label: string;
-  findings: CheckerFinding[];
+  findings: LocalCheckerFinding[];
   blocking: boolean;
 }
 
@@ -30,10 +31,10 @@ export interface LocalCheck {
   report: CheckerReport;
   gate: LocalGate;
   counts: Record<FindingSeverity, number>;
-  blockingFindings: CheckerFinding[];
-  advisoryFindings: CheckerFinding[];
-  infoFindings: CheckerFinding[];
-  warnings: CheckerFinding[];
+  blockingFindings: LocalCheckerFinding[];
+  advisoryFindings: LocalCheckerFinding[];
+  infoFindings: LocalCheckerFinding[];
+  warnings: LocalCheckerFinding[];
   blockingGroups: FindingGroup[];
   advisoryGroups: FindingGroup[];
   groups: FindingGroup[];
@@ -53,6 +54,7 @@ const GATE_LABELS: Record<LocalGate | "missing", string> = {
   missing: "未在本地检查",
 };
 
+const RAW_BLOCKING_ANY_SEVERITY_RULES = new Set(["FILE", "CHECKER-LIMIT", "CHECKER-INTERNAL"]);
 const UPLOADER_BLOCKING_ANY_SEVERITY_RULES = new Set([
   "SCRIPT-RISK",
   "SCRIPT-REVIEW",
@@ -62,13 +64,26 @@ const UPLOADER_BLOCKING_ANY_SEVERITY_RULES = new Set([
 ]);
 const UPLOADER_BLOCKING_HIGH_RULES = new Set(["VAR1", "VAR3"]);
 
+function isRawBlockingFinding(finding: Pick<CheckerFinding, "ruleId" | "severity">): boolean {
+  if (RAW_BLOCKING_ANY_SEVERITY_RULES.has(finding.ruleId)) return true;
+  if (/^M[1-4]$/.test(finding.ruleId)) return true;
+  return (
+    finding.severity === "high" && (/^L[1-7]$/.test(finding.ruleId) || UPLOADER_BLOCKING_HIGH_RULES.has(finding.ruleId))
+  );
+}
+
 /**
  * Mirrors server `routeGate` for sanitized uploader findings:
  * - L1-L7, VAR1, VAR3 (high) block auto-publish
  * - FILE / CHECKER-LIMIT / CHECKER-INTERNAL block auto-publish
- * - SCRIPT-RISK (M1/M2/M5) and SCRIPT-REVIEW (M3/M4) require manual review and block auto-publish
+ * - M1/M2 (SCRIPT-RISK) and M3/M4 (SCRIPT-REVIEW) block auto-publish, whereas M5
+ *   (also mapped to SCRIPT-RISK by `toUploaderCodeCheck`) is non-blocking and preserved
+ *   via `blocksAutoPublish` computed from the unsanitized finding before sanitization.
  */
-export function isUploaderBlockingFinding(finding: Pick<CheckerFinding, "ruleId" | "severity">): boolean {
+export function isUploaderBlockingFinding(
+  finding: Pick<LocalCheckerFinding, "ruleId" | "severity" | "blocksAutoPublish">,
+): boolean {
+  if (typeof finding.blocksAutoPublish === "boolean") return finding.blocksAutoPublish;
   if (UPLOADER_BLOCKING_ANY_SEVERITY_RULES.has(finding.ruleId)) return true;
   if (/^M[1-4]$/.test(finding.ruleId)) return true;
   return (
@@ -104,7 +119,7 @@ function collectCheckerFiles(
   return files;
 }
 
-function groupFindings(findings: readonly CheckerFinding[]): FindingGroup[] {
+function groupFindings(findings: readonly LocalCheckerFinding[]): FindingGroup[] {
   const groups: FindingGroup[] = [];
   const byKey = new Map<string, FindingGroup>();
   for (const finding of findings) {
@@ -138,20 +153,30 @@ export function runLocalCheck(
     enforceVariableUsage: true,
     limits: LOCAL_CHECKER_LIMITS,
   });
-  // Compute routeGate against the unsanitized report so the gate matches the server 1:1,
-  // then sanitize findings for the author view to keep reviewer-only rule internals hidden.
+  // Compute routeGate and per-finding blocking classification against the unsanitized report
+  // so M5 (non-blocking under routeGate, but mapped to SCRIPT-RISK by toUploaderCodeCheck)
+  // keeps its non-blocking classification while reviewer-only internals stay hidden.
   const gate: LocalGate = routeGate(rawReport);
   const uploader = toUploaderCodeCheck(rawReport);
-  const visibleFindings = uploader.findings;
+  const rawVisible = rawReport.findings.filter(
+    (finding) => finding.visibility !== "reviewer_only" || finding.ruleId === "M3" || finding.ruleId === "M4",
+  );
+  const visibleFindings: LocalCheckerFinding[] = uploader.findings.map((finding, index) => {
+    const rawFinding = rawVisible.length === uploader.findings.length ? rawVisible[index] : undefined;
+    return {
+      ...finding,
+      blocksAutoPublish: rawFinding ? isRawBlockingFinding(rawFinding) : isUploaderBlockingFinding(finding),
+    };
+  });
   const report: CheckerReport = {
     ...rawReport,
     gate: uploader.gate,
     findings: visibleFindings,
   };
   const counts: Record<FindingSeverity, number> = { high: 0, warn: 0, hint: 0, info: 0 };
-  const blockingFindings: CheckerFinding[] = [];
-  const advisoryFindings: CheckerFinding[] = [];
-  const infoFindings: CheckerFinding[] = [];
+  const blockingFindings: LocalCheckerFinding[] = [];
+  const advisoryFindings: LocalCheckerFinding[] = [];
+  const infoFindings: LocalCheckerFinding[] = [];
   for (const finding of visibleFindings) {
     counts[finding.severity] += 1;
     if (isUploaderBlockingFinding(finding)) {

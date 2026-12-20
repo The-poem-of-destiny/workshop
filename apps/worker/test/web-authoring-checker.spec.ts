@@ -67,6 +67,25 @@ describe("authoring local check synchronization and blocking separation", () => 
     expect(result?.blockingFindings).toHaveLength(0);
     expect(result?.advisoryFindings).toHaveLength(0);
   });
+
+  it("preserves M5 non-blocking classification even after sanitization to SCRIPT-RISK", () => {
+    const savedWorldbook = {
+      entries: {
+        0: {
+          uid: 0,
+          comment: "循环提示测试",
+          content: "<% { while (true) { break; } } %>",
+        },
+      },
+    };
+
+    const result = runLocalCheck(null, [], null, { schemaVersion: 1, entries: [] }, { worldbook: savedWorldbook });
+    expect(result).not.toBeNull();
+    expect(result?.gate).toBe("warn");
+    expect(result?.blockingFindings).toHaveLength(0);
+    expect(result?.advisoryFindings.some((item) => item.ruleId === "SCRIPT-RISK")).toBe(true);
+    expect(result?.advisoryFindings.every((item) => !isUploaderBlockingFinding(item))).toBe(true);
+  });
 });
 
 describe("project detail external links summary", () => {

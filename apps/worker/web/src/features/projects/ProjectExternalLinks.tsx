@@ -4,7 +4,7 @@ import { api, formatUserError, getSessionGeneration, type ProjectDetail, subscri
 import { Badge } from "../../components/ui/badge";
 import { DETAIL_SECTION_CLASS, DETAIL_SUBTLE_BTN_CLASS } from "./detailStyles";
 import type { PreviewLinkEntry, ProjectExternalLinksSummary } from "./projectExternalLinks";
-import type { PreviewKind } from "./worldbookPreview";
+import { type PreviewKind, VERSION_DRIFT_ERROR } from "./worldbookPreview";
 
 const SOURCE_LABELS: Record<string, string> = {
   description: "作品介绍",
@@ -53,14 +53,28 @@ export function ProjectExternalLinks({ detail, loggedIn }: { detail: ProjectDeta
         import("./projectExternalLinks"),
         loggedIn && contentKinds.length > 0
           ? Promise.all(
-              contentKinds.map(async (kind) => ({
-                kind,
-                entries: (await api.projectPreview(detail.id, kind)).entries as PreviewLinkEntry[],
-              })),
+              contentKinds.map(async (kind) => {
+                const preview = await api.projectPreview(detail.id, kind);
+                if (detail.publishedVersionId && preview.versionId !== detail.publishedVersionId) {
+                  throw new Error(VERSION_DRIFT_ERROR);
+                }
+                return {
+                  kind,
+                  versionId: preview.versionId,
+                  entries: preview.entries as PreviewLinkEntry[],
+                };
+              }),
             )
-              .then((items) => ({ items, error: null as string | null }))
+              .then((items) => {
+                const versionIds = new Set(items.map((item) => item.versionId).filter(Boolean));
+                if (versionIds.size > 1) throw new Error(VERSION_DRIFT_ERROR);
+                return { items, error: null as string | null };
+              })
               .catch((reason: unknown) => ({ items: null, error: formatUserError(reason) }))
-          : Promise.resolve({ items: [] as Array<{ kind: PreviewKind; entries: PreviewLinkEntry[] }>, error: null }),
+          : Promise.resolve({
+              items: [] as Array<{ kind: PreviewKind; versionId: string; entries: PreviewLinkEntry[] }>,
+              error: null,
+            }),
       ]);
       if (cancelled || activeKeyRef.current !== expectedKey) return;
 
@@ -99,6 +113,7 @@ export function ProjectExternalLinks({ detail, loggedIn }: { detail: ProjectDeta
     loggedIn,
     contentKinds,
     detail.id,
+    detail.publishedVersionId,
     detail.description,
     detail.requirements,
     detail.discordThreadUrl,
