@@ -403,8 +403,9 @@ function showOverlay() {
     font: "clamp(9px, 2.8vw, 11px)/16px system-ui",
     whiteSpace: "nowrap",
   });
+  const $buildCode = host$("<span>").text(buildCode).css({ fontFamily: "ui-monospace, monospace" });
   const showBuild = (revision?: string) => {
-    $buildStamp.text(`网页 ${revision?.slice(0, 8) ?? "未知"} · 脚本 ${CLIENT_VERSION} ${channel}${buildCode}`);
+    $buildStamp.text(`网页 ${revision?.slice(0, 8) ?? "未知"} · 脚本 ${CLIENT_VERSION} ${channel}`).append($buildCode);
     $buildStamp.attr("title", `网页 ${revision ?? "未知"} · 脚本 ${CLIENT_VERSION} ${channel} · ${CLIENT_BUILT_AT}`);
   };
   showBuild();

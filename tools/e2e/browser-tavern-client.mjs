@@ -282,11 +282,21 @@ async function checkScreenshotBuild({ browser, check, base, observePage }, bundl
       );
       assert(
         await toolbarVersion.evaluate((element) => {
-          const actual = element.textContent;
-          element.textContent = "网页 88888888 · 脚本 0.3.0 稳定 #mmmmmm";
-          const fits = element.scrollWidth <= element.clientWidth;
-          element.textContent = actual;
-          return fits;
+          const label = element.firstChild;
+          const code = element.lastElementChild;
+          if (!(label instanceof Text) || !code) return false;
+          const actualLabel = label.data;
+          const actualCode = code.textContent;
+          const actualFont = element.style.fontFamily;
+          label.data = "网页 88888888 · 脚本 0.3.0 稳定";
+          code.textContent = " #mmmmmm";
+          const fitsSystem = element.scrollWidth <= element.clientWidth;
+          element.style.fontFamily = "DejaVu Sans, sans-serif";
+          const fitsFallback = element.scrollWidth <= element.clientWidth;
+          element.style.fontFamily = actualFont;
+          label.data = actualLabel;
+          code.textContent = actualCode;
+          return fitsSystem && fitsFallback;
         }),
         "wide but valid build identifiers also fit the 320px toolbar",
       );
