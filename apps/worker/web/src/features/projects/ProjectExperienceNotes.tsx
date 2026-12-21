@@ -14,6 +14,7 @@ import {
   DETAIL_TEXTAREA_CLASS,
   RAIL_SECTION_CLASS,
 } from "./detailStyles";
+import { type ReportDetailExitState, useReportDetailExitState } from "./useDetailExitState";
 
 type WriteNote = (request: () => Promise<null>, done: () => void, failed: (reason: unknown) => void) => void;
 type NoteRead = { review?: string };
@@ -50,10 +51,12 @@ export function ProjectExperienceNotes({
   projectId,
   loggedIn,
   onLogin,
+  reportDetailExitState,
 }: {
   projectId: string;
   loggedIn: boolean;
   onLogin: () => void;
+  reportDetailExitState: ReportDetailExitState;
 }) {
   const [{ seq, review, data }, setRead] = useState<NoteRead & { seq: number; data?: ExperienceNotesResponse | null }>({
     seq: 0,
@@ -129,8 +132,9 @@ export function ProjectExperienceNotes({
   const selected =
     reviewing?.version ?? options.find((version) => version.projectVersionId === selectedVersionId) ?? options[0];
   const dirty = [...edits.values()].some(isDirty);
+  useReportDetailExitState(reportDetailExitState, "rating", dirty, saving);
   return (
-    <section className={RAIL_SECTION_CLASS} aria-label="我的评分" data-detail-dirty={dirty || undefined}>
+    <section className={RAIL_SECTION_CLASS} aria-label="我的评分">
       <h4 className="m-0 text-compact font-semibold text-ink">我的评分</h4>
       <p className={DETAIL_HINT_CLASS}>仅自己可见的游玩笔记，按版本独立保存。</p>
       {!loggedIn ? (
@@ -268,11 +272,7 @@ function VersionNoteEditor({
 
   return (
     <>
-      <fieldset
-        className="m-0 flex min-w-0 gap-0.5 border-0 p-0"
-        disabled={saving || blocked}
-        data-detail-saving={saving || undefined}
-      >
+      <fieldset className="m-0 flex min-w-0 gap-0.5 border-0 p-0" disabled={saving || blocked}>
         <legend className="sr-only">本版体验评分</legend>
         {[1, 2, 3, 4, 5].map((value) => (
           <button
