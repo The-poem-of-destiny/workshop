@@ -14,7 +14,7 @@
         "信号": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "模型侧受命令保护仅允许追加；建议在事件完成后由 EJS 清理多余中间过程信号。"
+          "description": "模型侧受命令保护，只用 /事件/信号/- 追加；如需收尾，由 EJS 精确清理本模组自己的中间信号，不覆盖整个数组。"
         }
       },
       "additionalProperties": true
@@ -31,12 +31,17 @@
       }
     },
     "任务列表": {
+      "description": "按任务键存放卡内任务；更新目标、进展等单项时写具体任务及其字段，不整体覆写列表。",
       "type": "object",
       "additionalProperties": { "$ref": "#/$defs/Task" }
     },
-    "主角": { "$ref": "#/$defs/Player" },
-    "命运点数": { "type": "integer", "minimum": 0 },
+    "主角": {
+      "description": "玩家角色状态。金钱、背包、技能等在此对象下，而不是 stat_data 根字段。",
+      "$ref": "#/$defs/Player"
+    },
+    "命运点数": { "description": "本体命运点数余额，独立于主角.金钱。", "type": "integer", "minimum": 0 },
     "关系列表": {
+      "description": "关系人物和伙伴的状态，按人物键索引；不要另建 stat_data.角色，也不要把在场与否等同于是否已签契约。",
       "type": "object",
       "additionalProperties": { "$ref": "#/$defs/Partner" }
     },
@@ -81,13 +86,17 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "当前": { "type": "number", "minimum": 0 },
+        "当前": { "description": "当前资源值；不要把它与可恢复到的上限混用。", "type": "number", "minimum": 0 },
         "上限": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "_基础": { "type": "number", "readOnly": true },
-            "额外": { "type": "number" }
+            "_基础": {
+              "description": "本体维护的只读基础上限；调整加成应写额外，不覆写此值。",
+              "type": "number",
+              "readOnly": true
+            },
+            "额外": { "description": "对资源上限的额外修正，不是当前资源值或基础上限。", "type": "number" }
           }
         }
       }
@@ -124,7 +133,10 @@
         "标签": { "type": "array", "items": { "type": "string" } },
         "效果": { "type": "object", "additionalProperties": { "type": "string" } },
         "描述": { "type": "string" },
-        "_隐藏": { "type": "boolean" }
+        "_隐藏": {
+          "description": "为 true 时按本体可见性规则从模型的可见状态中裁去，不是删除存档条目。",
+          "type": "boolean"
+        }
       }
     },
     "Equipment": {
@@ -147,7 +159,10 @@
         "标签": { "type": "array", "items": { "type": "string" } },
         "效果": { "type": "object", "additionalProperties": { "type": "string" } },
         "描述": { "type": "string" },
-        "_隐藏": { "type": "boolean" }
+        "_隐藏": {
+          "description": "为 true 时按本体可见性规则从模型的可见状态中裁去，不是删除存档条目。",
+          "type": "boolean"
+        }
       }
     },
     "InternalAsset": {
@@ -174,7 +189,10 @@
         "描述": { "type": "string" },
         "位置": { "type": "string" },
         "内部资产": { "type": "object", "additionalProperties": { "$ref": "#/$defs/InternalAsset" } },
-        "_隐藏": { "type": "boolean" }
+        "_隐藏": {
+          "description": "为 true 时按本体可见性规则从模型的可见状态中裁去，不是删除存档条目。",
+          "type": "boolean"
+        }
       }
     },
     "Ascension": {
@@ -224,7 +242,10 @@
         "生命层级": { "type": "string" },
         "等级": { "type": "integer", "minimum": 1, "maximum": 25 },
         "累计经验值": { "type": "number" },
-        "升级所需经验": { "oneOf": [{ "type": "number" }, { "const": "MAX" }] },
+        "升级所需经验": {
+          "description": "未满级时是数字；Lv.25 为字符串 MAX，读取前先判断类型。",
+          "oneOf": [{ "type": "number" }, { "const": "MAX" }]
+        },
         "属性点": { "type": "integer" },
         "属性": { "$ref": "#/$defs/Attributes" },
         "生命值": { "$ref": "#/$defs/Resource" },
@@ -242,8 +263,11 @@
     "Partner": {
       "type": "object",
       "properties": {
-        "在场": { "type": "boolean" },
-        "_隐藏": { "type": "boolean" },
+        "在场": { "description": "人物当前是否在场，不代表契约关系；契约另见命定契约。", "type": "boolean" },
+        "_隐藏": {
+          "description": "为 true 时按本体可见性规则从模型的可见状态中裁去，不是移除人物。",
+          "type": "boolean"
+        },
         "标签": { "type": "array", "items": { "type": "string" } },
         "种族": { "type": "string" },
         "身份": { "type": "array", "items": { "type": "string" } },

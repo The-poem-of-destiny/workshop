@@ -6,10 +6,23 @@
   "additionalProperties": false,
   "properties": {
     "title": { "type": "string", "minLength": 1, "maxLength": 200 },
-    "summary": { "type": ["string", "null"], "maxLength": 50 },
-    "changelog": { "type": ["string", "null"], "maxLength": 50000 },
-    "description": { "type": ["string", "null"], "maxLength": 100000 },
+    "summary": {
+      "description": "列表卡片展示的短简介，写玩家一眼能看懂的用途；完整用法放在 description。",
+      "type": ["string", "null"],
+      "maxLength": 50
+    },
+    "changelog": {
+      "description": "当前版本的更新说明，不是整个项目的长期介绍。",
+      "type": ["string", "null"],
+      "maxLength": 50000
+    },
+    "description": {
+      "description": "详情页的完整项目介绍，可说明用法、适配条件和限制。",
+      "type": ["string", "null"],
+      "maxLength": 100000
+    },
     "projectType": {
+      "description": "作品的主分类。按作品的主要用途选一项；其他确有涉及的内容放在 includedTypes。",
       "type": "string",
       "enum": ["系统核心", "角色", "世界与事件", "玩法机制", "美化与优化", "开局设定"]
     },
@@ -22,30 +35,62 @@
       },
       "description": "不得包含主分类自身或「系统核心」。"
     },
-    "schemaVersion": { "type": ["string", "null"], "maxLength": 32 },
-    "versionLabel": { "type": ["string", "null"], "maxLength": 80 },
+    "schemaVersion": {
+      "description": "适配的本体角色卡版本（不是本作品的 versionLabel，也不是各子对象的数字 schemaVersion）。",
+      "type": ["string", "null"],
+      "maxLength": 32
+    },
+    "versionLabel": {
+      "description": "展示给玩家的作品版本标签；不要与本体适配版本或 JSON 结构版本混用。",
+      "type": ["string", "null"],
+      "maxLength": 80
+    },
     "tags": {
+      "description": "供玩家筛选的普通标签，优先使用工坊预设词，必要时可补充自定义词。不要用标签代替主分类或「还包含」分类。",
       "type": "array",
       "maxItems": 20,
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1, "maxLength": 100 }
     },
-    "discordThreadUrl": { "type": ["string", "null"], "maxLength": 500 },
-    "coverPositionX": { "type": "number", "minimum": 0, "maximum": 100 },
-    "coverPositionY": { "type": "number", "minimum": 0, "maximum": 100 },
-    "coverZoom": { "type": "number", "minimum": 1, "maximum": 3 },
+    "discordThreadUrl": {
+      "description": "工坊社区内的作品讨论串链接；服务端会校验 Discord 服务器归属。",
+      "type": ["string", "null"],
+      "maxLength": 500
+    },
+    "coverPositionX": {
+      "description": "封面裁切的水平对齐位置，单位为百分比（0 左、50 中、100 右）。",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "coverPositionY": {
+      "description": "封面裁切的垂直对齐位置，单位为百分比（0 上、50 中、100 下）。",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "coverZoom": {
+      "description": "封面裁切的缩放倍数；1 表示不额外放大。",
+      "type": "number",
+      "minimum": 1,
+      "maximum": 3
+    },
     "requirements": {
+      "description": "给玩家看的作者安装说明：列出必需依赖、冲突、覆盖和可选搭配。仅用于展示，不会自动安装依赖、阻止安装或替换内容。修改草稿时省略则保留，明确传 null 才清除。",
       "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/Requirements" }]
     },
     "variableUsage": {
+      "description": "给玩家看的变量影响说明。普通访问由工坊自动提取；只在官方检查器提示需要手动确认时，填写准确的路径和影响。修改草稿时省略则保留，传 null 清除手填声明。",
       "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/VariableUsage" }]
     },
     "authorTokenEstimate": {
+      "description": "作品详情给玩家看的可选 Token 占用标注。没有作者标注时，有可分析的世界书就显示系统静态估算。系统只估算静态文本，不执行 EJS、不模拟单轮触发：它会计入该轮未触发的条目，也可能漏算脚本展开，结果可偏高或偏低。只用实际测量的结果；没测量就不要填猜测值或把系统值抄成作者标注。修改草稿时省略会保留旧标注；null 会清除；传对象会整体替换。",
       "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/AuthorTokenEstimate" }]
     }
   },
   "$defs": {
     "RequirementTarget": {
+      "description": "站内作品用 project（填写 projectId），本体里的世界书或正则用 original-entry（填写 entryKind 及条目名称或关键词），其他内容用 external（文字说明）。",
       "oneOf": [
         {
           "type": "object",
@@ -54,7 +99,11 @@
           "properties": {
             "kind": { "const": "project" },
             "projectId": { "type": "string", "minLength": 1, "maxLength": 80 },
-            "versionConstraint": { "type": "string", "maxLength": 200 }
+            "versionConstraint": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "给玩家看的适用版本说明（例如「需 v1.2 及以上」），工坊不自动执行版本比较。"
+            }
           }
         },
         {
@@ -64,7 +113,12 @@
           "properties": {
             "kind": { "const": "original-entry" },
             "entryKind": { "enum": ["worldbook", "regex"] },
-            "key": { "type": "string", "minLength": 1, "maxLength": 1000 },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000,
+              "description": "原卡条目名称或能识别它的关键词，不是 Token 标注中的 entryKey。"
+            },
             "name": { "type": "string", "maxLength": 500 }
           }
         },
@@ -86,6 +140,7 @@
       "properties": {
         "schemaVersion": { "const": 1 },
         "dependencies": {
+          "description": "作品正常使用所需的前置内容；好用但非必需的搭配应放在 recommended。",
           "type": "array",
           "maxItems": 100,
           "items": { "$ref": "#/$defs/RequirementTarget" }
@@ -99,11 +154,15 @@
             "required": ["target", "mode"],
             "properties": {
               "target": { "$ref": "#/$defs/RequirementTarget" },
-              "mode": { "enum": ["conflict", "override"] }
+              "mode": {
+                "description": "conflict 表示两者不兼容，不建议同时使用；override 表示本作品会替代目标的内容或行为。此处只声明关系。",
+                "enum": ["conflict", "override"]
+              }
             }
           }
         },
         "recommended": {
+          "description": "作者建议搭配安装的内容，不是运行所需依赖，也不会影响工坊编辑推荐或发现排序；可用 note 写推荐原因。",
           "type": "array",
           "maxItems": 50,
           "items": {
@@ -125,11 +184,23 @@
       "required": ["path", "access"],
       "properties": {
         "scope": { "enum": ["stat_data", "chat", "global", "message"], "default": "stat_data" },
-        "path": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "path": {
+          "description": "与检查器对应的变量路径；使用提示中的精确路径，不要把单个叶子路径扩大成整个容器。",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
         "access": { "enum": ["read", "write"] },
-        "source": { "enum": ["auto", "manual"], "default": "manual" },
+        "source": {
+          "description": "投稿者确认的写 manual；auto 是系统分析产生的来源，不用于伪装手填确认。",
+          "enum": ["auto", "manual"],
+          "default": "manual"
+        },
         "note": { "type": "string", "maxLength": 200 },
-        "clearContainer": { "type": "boolean" }
+        "clearContainer": {
+          "description": "仅在明确确认整个目标容器会被清空时使用，路径要精确；不会让本来不允许的宽范围写入通过。",
+          "type": "boolean"
+        }
       }
     },
     "VariableUsage": {
@@ -153,18 +224,19 @@
         "min": { "type": "integer", "minimum": 0, "maximum": 1000000 },
         "max": { "type": "integer", "minimum": 0, "maximum": 1000000 }
       },
-      "description": "min 不得大于 max；同层级同时提供 constant 与 peak 时，peak.max 不得小于 constant.max。"
+      "description": "单位是 Token 个数，不是字符或字节。单个实测值用相同的 min 和 max；没有依据的边界不要编造。min 不得大于 max；同层级同时提供 constant 与 peak 时，peak.max 不得小于 constant.max。"
     },
     "EntryAuthorTokenEstimate": {
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
       "properties": {
-        "constant": { "$ref": "#/$defs/TokenRange" },
-        "peak": { "$ref": "#/$defs/TokenRange" }
+        "constant": { "description": "单个条目在常态使用时的实测 Token 区间。", "$ref": "#/$defs/TokenRange" },
+        "peak": { "description": "单个条目在已验证高占用情形下的实测 Token 区间。", "$ref": "#/$defs/TokenRange" }
       }
     },
     "AuthorTokenEstimate": {
+      "description": "逐条标注可在首次上传世界书前或后提交。首次上传会核对已有 entries，只保留能唯一对应到实际上传条目的标注。全部匹配时保留已填总量，未提供任何总量时按条目合计；部分匹配时按保留项和静态值重算，完全不匹配则清除该份逐条标注及其总量。重算结果不符合总量校验时，只保留有效的条目标注，不显示作者总量。未使用 entries 的整包标注不受影响。以后替换世界书时还会核对条目内容，不因键相同就沿用旧标注。",
       "type": "object",
       "additionalProperties": false,
       "required": ["schemaVersion"],
@@ -175,9 +247,16 @@
       ],
       "properties": {
         "schemaVersion": { "const": 1 },
-        "constant": { "$ref": "#/$defs/TokenRange" },
-        "peak": { "$ref": "#/$defs/TokenRange" },
+        "constant": {
+          "description": "整部作品的常态占用区间。系统参考以默认启用的世界书条目合计（含条件触发条目），不等于单轮平均。测量时使用同一模型和明确的常态设置。",
+          "$ref": "#/$defs/TokenRange"
+        },
+        "peak": {
+          "description": "整部作品高占用情形下的 Token 区间，以实际测量为依据。系统参考以全部条目合计（含默认关闭条目），不代表所有条目会同时触发。",
+          "$ref": "#/$defs/TokenRange"
+        },
         "entries": {
+          "description": "键是上传世界书的 entryKey，不是显示名称：对象型用 object:<原键>，数组型通常用 uid:<UID>，无稳定标识才用 index:<从 0 起的序号>。只填有实测的条目。合计常态时仅累加默认启用条目，依次采用 constant、静态值；合计最高时累加全部条目，依次采用 peak、constant、静态值。若在上传后通过 PATCH 写入 entries，系统不会替这次 PATCH 合计作者总量；要在详情展示总量，请同时写入合计后的 constant 和/或 peak。",
           "type": "object",
           "maxProperties": 2000,
           "propertyNames": { "minLength": 1, "maxLength": 200 },
