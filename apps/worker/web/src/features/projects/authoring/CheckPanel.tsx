@@ -1,7 +1,16 @@
 import { clsx } from "clsx";
 import { ChevronRight } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../../components/ui/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../../../components/ui/dialog";
 import { Input } from "../../../components/ui/input";
 import { copyToClipboard } from "../../../lib/clipboard";
 import { downloadMarkdown } from "../../../lib/download";
@@ -39,20 +48,140 @@ function summarizeCheckedFiles(files: LocalCheck["files"]): string {
   return `已检查 ${files.length} 个文件${parts.length > 0 ? `（${parts.join(" · ")}）` : ""}`;
 }
 
+interface FixPromptModalState {
+  label: string;
+  text: string;
+  copyFailed: boolean;
+}
+
+function FixPromptDialog({
+  prompt,
+  onClose,
+  onRetryCopy,
+  onDownload,
+}: {
+  prompt: FixPromptModalState | null;
+  onClose: () => void;
+  onRetryCopy: (text: string, label: string) => Promise<boolean>;
+  onDownload: (text: string, label: string) => void;
+}) {
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [selectHint, setSelectHint] = useState<string | null>(null);
+  const [retryFailed, setRetryFailed] = useState(false);
+
+  const promptKey = prompt ? `${prompt.label}\0${prompt.text}` : null;
+
+  useEffect(() => {
+    setSelectHint(null);
+    setRetryFailed(false);
+    if (!promptKey) return;
+    const frame = window.requestAnimationFrame(() => {
+      const area = textareaRef.current;
+      if (!area) return;
+      area.focus({ preventScroll: true });
+      area.select();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [promptKey]);
+
+  function selectAll(): void {
+    const area = textareaRef.current;
+    if (!area) return;
+    area.focus();
+    area.select();
+    area.setSelectionRange(0, area.value.length);
+    setSelectHint("已全选，请按 Ctrl+C / ⌘+C 或长按选择「复制」。");
+  }
+
+  return (
+    <Dialog open={prompt !== null} onOpenChange={(open) => (!open ? onClose() : undefined)}>
+      <DialogContent maxWidth="max-w-[720px]" layout="stack" heightLimit="workflow">
+        <DialogHeader>
+          <DialogTitle>{prompt ? `${prompt.label}（手动复制备份）` : "AI 修复提示"}</DialogTitle>
+          <DialogDescription>
+            {prompt?.copyFailed
+              ? "当前浏览器或酒馆内嵌窗口禁止自动写入剪贴板。可直接全选复制下方内容，或下载为 Markdown 文件发给 AI。"
+              : "可直接全选复制下方内容，或下载为 Markdown 文件发给 AI 修复。"}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody className="flex flex-col gap-2.5 px-5 py-4">
+          {prompt?.copyFailed || retryFailed ? (
+            <p
+              role="status"
+              className="m-0 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning"
+            >
+              自动复制未生效：已为你自动选中全部提示词，按 Ctrl+C / ⌘+C（移动端长按文本框 → 复制）即可复制。
+            </p>
+          ) : null}
+          {selectHint ? (
+            <p role="status" className="m-0 text-xs text-[#9ad9a2]">
+              {selectHint}
+            </p>
+          ) : null}
+          <textarea
+            ref={textareaRef}
+            readOnly
+            value={prompt?.text ?? ""}
+            aria-label="给 AI 的修复提示原文"
+            onFocus={(event) => event.currentTarget.select()}
+            className="min-h-[280px] w-full flex-1 resize-y rounded-md border border-border-strong bg-surface-input p-3 font-mono text-xs leading-relaxed text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          />
+        </DialogBody>
+        <DialogFooter>
+          <Button type="button" variant="secondary" size="sm" onClick={selectAll}>
+            一键全选
+          </Button>
+          {prompt ? (
+            <>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={async () => {
+                  const ok = await onRetryCopy(prompt.text, prompt.label);
+                  if (ok) {
+                    setRetryFailed(false);
+                    setSelectHint("已复制到剪贴板，可以直接贴给 AI。");
+                  } else {
+                    setRetryFailed(true);
+                    selectAll();
+                  }
+                }}
+              >
+                重试复制
+              </Button>
+              <Button type="button" variant="secondary" size="sm" onClick={() => onDownload(prompt.text, prompt.label)}>
+                下载提示词 (.md)
+              </Button>
+            </>
+          ) : null}
+          <Button type="button" size="sm" onClick={onClose}>
+            关闭
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function FindingGroupList({
   groups,
   files,
   defaultOpen,
   blockingSection,
+  copiedKey,
   onOpenVariables,
   onCopy,
+  onViewPrompt,
 }: {
   groups: readonly FindingGroup[];
   files: LocalCheck["files"];
   defaultOpen: boolean;
   blockingSection: boolean;
+  copiedKey: string | null;
   onOpenVariables: () => void;
-  onCopy: (text: string, label: string) => void;
+  onCopy: (text: string, label: string, key: string) => void;
+  onViewPrompt: (text: string, label: string) => void;
 }) {
   return (
     <div className="grid gap-2">
@@ -135,14 +264,26 @@ function FindingGroupList({
                 </div>
               );
             })}
-            <button
-              type="button"
-              disabled={!group.findings.some(isCodeFinding)}
-              className="inline-flex h-8 items-center justify-center justify-self-start rounded-md border border-border-strong bg-surface-raised px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft"
-              onClick={() => onCopy(buildFixPrompt(group.findings, files), `「${group.label}」的修复提示`)}
-            >
-              复制此条目给 AI 修复
-            </button>
+            {group.findings.some(isCodeFinding) ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className="inline-flex h-8 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft"
+                  onClick={() =>
+                    onCopy(buildFixPrompt(group.findings, files), `「${group.label}」的修复提示`, `group:${group.key}`)
+                  }
+                >
+                  {copiedKey === `group:${group.key}` ? "已复制修复提示" : "复制此条目给 AI 修复"}
+                </button>
+                <button
+                  type="button"
+                  className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-surface px-2.5 text-xs text-muted transition-colors hover:border-border-strong hover:text-ink"
+                  onClick={() => onViewPrompt(buildFixPrompt(group.findings, files), `「${group.label}」的修复提示`)}
+                >
+                  查看 / 手动复制
+                </button>
+              </div>
+            ) : null}
           </div>
         </details>
       ))}
@@ -156,25 +297,34 @@ export function CheckPanel({
   onOpenVariables,
   onOpenReadiness,
   onNotice,
-  onError,
 }: {
   check: LocalCheck;
   onOpenVariables: () => void;
   onOpenReadiness?: () => void;
   onNotice: (message: string) => void;
-  onError: (message: string) => void;
 }) {
   const [filesExpanded, setFilesExpanded] = useState(false);
   const [fileQuery, setFileQuery] = useState("");
   const [fileLimit, setFileLimit] = useState(CHECK_FILE_PAGE_SIZE);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [fallbackPrompt, setFallbackPrompt] = useState<FixPromptModalState | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setFileQuery("");
     setFileLimit(CHECK_FILE_PAGE_SIZE);
+    setCopiedKey(null);
     if (check.files.length <= INLINE_FILE_NAME_LIMIT) {
       setFilesExpanded(false);
     }
   }, [check.files]);
+
+  useEffect(
+    () => () => {
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+    },
+    [],
+  );
 
   const blockingCount = check.blockingFindings.length;
   const advisoryCount = check.advisoryFindings.length;
@@ -207,9 +357,32 @@ export function CheckPanel({
 
   const visibleFiles = filteredFiles.slice(0, fileLimit);
 
-  async function copy(text: string, label: string): Promise<void> {
-    if (await copyToClipboard(text)) onNotice(`${label}已复制，可以直接贴给 AI。`);
-    else onError("浏览器禁止自动复制，请改用「下载检查报告」。");
+  async function copy(text: string, label: string, key?: string): Promise<boolean> {
+    if (await copyToClipboard(text)) {
+      if (key) {
+        setCopiedKey(key);
+        if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = window.setTimeout(() => setCopiedKey(null), 2000);
+      }
+      onNotice(`${label}已复制，可以直接贴给 AI。`);
+      return true;
+    }
+    setFallbackPrompt({ label, text, copyFailed: true });
+    return false;
+  }
+
+  async function retryCopy(text: string, label: string): Promise<boolean> {
+    if (await copyToClipboard(text)) {
+      setFallbackPrompt((prev) => (prev ? { ...prev, copyFailed: false } : null));
+      onNotice(`${label}已复制，可以直接贴给 AI。`);
+      return true;
+    }
+    return false;
+  }
+  function downloadPrompt(text: string, label: string): void {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    downloadMarkdown(`workshop-fix-prompt-${stamp}.md`, text);
+    onNotice(`${label}已下载为 Markdown。`);
   }
 
   function download(): void {
@@ -219,6 +392,7 @@ export function CheckPanel({
   }
 
   const copyTargets = (blockingCount > 0 ? check.blockingFindings : check.warnings).filter(isCodeFinding);
+  const topPromptLabel = blockingCount > 0 ? "阻断项修复提示" : "全部修复提示";
 
   return (
     <section
@@ -290,16 +464,30 @@ export function CheckPanel({
               {hasConfirmableVariableBlocker ? "去确认宽范围写入" : "查看变量影响"}
             </Button>
           ) : null}
-          <button
-            type="button"
-            onClick={() =>
-              void copy(buildFixPrompt(copyTargets, check.files), blockingCount > 0 ? "阻断项修复提示" : "全部修复提示")
-            }
-            disabled={copyTargets.length === 0}
-            className="inline-flex h-8 items-center justify-center rounded-md border border-border-strong bg-surface px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft disabled:opacity-45"
-          >
-            {blockingCount > 0 ? "复制阻断项给 AI 修复" : "复制给 AI 修复"}
-          </button>
+          {copyTargets.length > 0 ? (
+            <>
+              <button
+                type="button"
+                onClick={() => void copy(buildFixPrompt(copyTargets, check.files), topPromptLabel, "top")}
+                className="inline-flex h-8 items-center justify-center rounded-md border border-border-strong bg-surface px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft"
+              >
+                {copiedKey === "top" ? "已复制修复提示" : blockingCount > 0 ? "复制阻断项给 AI 修复" : "复制给 AI 修复"}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setFallbackPrompt({
+                    label: topPromptLabel,
+                    text: buildFixPrompt(copyTargets, check.files),
+                    copyFailed: false,
+                  })
+                }
+                className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-surface px-2.5 text-xs text-muted transition-colors hover:border-border-strong hover:text-ink"
+              >
+                查看 / 手动复制
+              </button>
+            </>
+          ) : null}
           <button
             type="button"
             onClick={download}
@@ -403,9 +591,11 @@ export function CheckPanel({
                 groups={check.blockingGroups}
                 defaultOpen
                 blockingSection
+                copiedKey={copiedKey}
                 files={check.files}
                 onOpenVariables={onOpenVariables}
-                onCopy={(text, label) => void copy(text, label)}
+                onCopy={(text, label, key) => void copy(text, label, key)}
+                onViewPrompt={(text, label) => setFallbackPrompt({ label, text, copyFailed: false })}
               />
             </div>
           ) : null}
@@ -427,9 +617,11 @@ export function CheckPanel({
                   groups={check.advisoryGroups}
                   defaultOpen={false}
                   blockingSection={false}
+                  copiedKey={copiedKey}
                   files={check.files}
                   onOpenVariables={onOpenVariables}
-                  onCopy={(text, label) => void copy(text, label)}
+                  onCopy={(text, label, key) => void copy(text, label, key)}
+                  onViewPrompt={(text, label) => setFallbackPrompt({ label, text, copyFailed: false })}
                 />
               </div>
             </details>
@@ -452,9 +644,11 @@ export function CheckPanel({
                   groups={check.infoGroups}
                   defaultOpen={false}
                   blockingSection={false}
+                  copiedKey={copiedKey}
                   files={check.files}
                   onOpenVariables={onOpenVariables}
-                  onCopy={(text, label) => void copy(text, label)}
+                  onCopy={(text, label, key) => void copy(text, label, key)}
+                  onViewPrompt={(text, label) => setFallbackPrompt({ label, text, copyFailed: false })}
                 />
               </div>
             </details>
@@ -465,6 +659,13 @@ export function CheckPanel({
       <p className="m-0 text-xs text-dim">
         检查策略 {check.report.policyVersion} · 语法检查依据 {check.report.parserCompatibility}
       </p>
+
+      <FixPromptDialog
+        prompt={fallbackPrompt}
+        onClose={() => setFallbackPrompt(null)}
+        onRetryCopy={(text, label) => retryCopy(text, label)}
+        onDownload={downloadPrompt}
+      />
     </section>
   );
 }

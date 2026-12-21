@@ -21,7 +21,6 @@ export function ProjectFilesSection({
   onOpenVariables,
   onOpenReadiness,
   onNotice,
-  onError,
 }: {
   inventory: ReturnType<typeof useSavedEntries> | null;
   projectTitle: string;
@@ -38,7 +37,6 @@ export function ProjectFilesSection({
   onOpenVariables: () => void;
   onOpenReadiness?: () => void;
   onNotice: (message: string) => void;
-  onError: (message: string) => void;
 }) {
   return (
     <div id="editor-sec-files" tabIndex={-1} className={`flex flex-col gap-5 ${EDITOR_SCROLL_MARGIN_CLASS}`}>
@@ -72,7 +70,6 @@ export function ProjectFilesSection({
           onOpenVariables={onOpenVariables}
           onOpenReadiness={onOpenReadiness}
           onNotice={onNotice}
-          onError={onError}
         />
       ) : null}
 

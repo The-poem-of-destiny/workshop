@@ -23,6 +23,7 @@ import { Input } from "../components/ui/input";
 import type { useCatalogue } from "../features/catalogue/useCatalogue";
 import type { useHostConnection } from "../features/installed/useHostConnection";
 import { formatUnreadBadge } from "../features/notifications/notificationModel";
+import { webBuildLabel } from "../lib/web-build";
 import type { useWorkshopNavigation, WorkshopView } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
 
@@ -400,6 +401,7 @@ export function WorkshopHeader({
   connectionTitle,
   embedded,
   hostToolbar = false,
+  hostBuildStamp = false,
   me,
   unreadNotificationsCount,
   onOpenInbox,
@@ -440,6 +442,7 @@ export function WorkshopHeader({
   connectionTitle: ReturnType<typeof useHostConnection>["connectionTitle"];
   embedded: boolean;
   hostToolbar?: boolean;
+  hostBuildStamp?: boolean;
   me: ReturnType<typeof useWorkshopSession>["me"];
   unreadNotificationsCount: number;
   onOpenInbox: () => void;
@@ -738,6 +741,11 @@ export function WorkshopHeader({
           login={login}
         />
       </div>
+      {!hostBuildStamp ? (
+        <span className="pointer-events-none absolute right-3.25 bottom-0 whitespace-nowrap text-[9px]/[9px] text-muted">
+          网页 {webBuildLabel}
+        </span>
+      ) : null}
     </header>
   );
 }

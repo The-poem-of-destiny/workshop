@@ -87,11 +87,24 @@ const OVERLAY_STYLE = `
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   margin: 0;
-  padding: 0 env(safe-area-inset-right, 0px) 0 0;
+  padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
   background: #111318;
   border-bottom: 1px solid rgba(200, 174, 130, 0.2);
+}
+.cw-build-stamp {
+  box-sizing: border-box;
+  margin: 0 4px 0 14px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #9a958d;
+  font: clamp(9px, 2.8vw, 11px)/16px system-ui, -apple-system, sans-serif;
+  white-space: nowrap;
+}
+.cw-build-code {
+  font-family: ui-monospace, monospace;
 }
 .cw-close {
   box-sizing: border-box;
@@ -159,6 +172,8 @@ dialog::backdrop {
 }
 `;
 
+type WebBuildMessage = { type: string; requestId?: string; revision?: unknown; documentId?: unknown };
+let acceptWebBuild: ((message: WebBuildMessage, detached?: boolean) => void) | null = null;
 let closeGuard: ReturnType<typeof createCloseGuard> | null = null;
 let verifiedFrame: HTMLIFrameElement | null = null;
 let activeFrame: HTMLIFrameElement | null = null;
@@ -373,6 +388,7 @@ function closeOverlay() {
   verifiedFrame = null;
   cleanupOverlayListeners?.();
   closeGuard = null;
+  acceptWebBuild = null;
   cleanupOverlayListeners = null;
   if (closingFrame) {
     try {
@@ -429,6 +445,7 @@ function showOverlay() {
   frame.className = "cw-frame";
   frame.title = "创意工坊";
   frame.setAttribute("frameborder", "0");
+  frame.setAttribute("allow", "clipboard-write");
 
   closeGuard = createCloseGuard({
     nextId: randomUuid,
@@ -442,6 +459,68 @@ function showOverlay() {
   const bar = hostDocument.createElement("div");
   bar.className = "cw-bar";
 
+  const channel = { stable: "稳定", staging: "预览", compatibility: "兼容" }[SCRIPT_CHANNEL];
+  const builtAt = Date.parse(CLIENT_BUILT_AT);
+  const buildCode = Number.isFinite(builtAt) ? ` #${Math.floor(builtAt / 1000).toString(36)}` : "";
+  const buildStamp = hostDocument.createElement("span");
+  buildStamp.className = "cw-build-stamp";
+  const buildCodeEl = hostDocument.createElement("span");
+  buildCodeEl.className = "cw-build-code";
+  buildCodeEl.textContent = buildCode;
+  const showBuild = (revision?: string) => {
+    buildStamp.replaceChildren(
+      hostDocument.createTextNode(`网页 ${revision?.slice(0, 8) ?? "未知"} · 脚本 ${CLIENT_VERSION} ${channel}`),
+      buildCodeEl,
+    );
+    buildStamp.title = `网页 ${revision ?? "未知"} · 脚本 ${CLIENT_VERSION} ${channel} · ${CLIENT_BUILT_AT}`;
+  };
+  showBuild();
+  // Bind responses to both a fresh challenge and one document, not the WindowProxy
+  // retained across navigations. The load fallback also handles pages that never announce.
+  let pendingBuild: { requestId: string; documentId?: string } | undefined;
+  let visibleDocument: string | undefined;
+  const hiddenDocuments = new Set<string>();
+  const requestBuild = (documentId?: string) => {
+    visibleDocument = undefined;
+    showBuild();
+    pendingBuild = { requestId: randomUuid(), ...(documentId ? { documentId } : {}) };
+    send(frame, { type: "cw:request-web-build", ...pendingBuild });
+  };
+  acceptWebBuild = ({ type, requestId, revision, documentId }, detached = false) => {
+    if (typeof documentId !== "string" || !/^[a-f0-9]{32}$/.test(documentId)) return;
+    if (type === "cw:web-build-hidden") {
+      const matches = documentId === visibleDocument || documentId === pendingBuild?.documentId;
+      if (detached && !matches) return;
+      hiddenDocuments.add(documentId);
+      if (matches) {
+        pendingBuild = undefined;
+        visibleDocument = undefined;
+        showBuild();
+      }
+      return;
+    }
+    if (hiddenDocuments.has(documentId)) return;
+    if (type === "cw:web-build-ready") {
+      requestBuild(documentId);
+      return;
+    }
+    if (
+      !pendingBuild ||
+      requestId !== pendingBuild.requestId ||
+      (pendingBuild.documentId && pendingBuild.documentId !== documentId) ||
+      typeof revision !== "string" ||
+      !/^[a-f0-9]{40}$/.test(revision)
+    )
+      return;
+    pendingBuild = undefined;
+    visibleDocument = documentId;
+    showBuild(revision);
+  };
+  const requestWebBuild = () => {
+    if (activeFrame === frame) requestBuild();
+  };
+  frame.addEventListener("load", requestWebBuild);
+
   const closeButton = hostDocument.createElement("button");
   closeButton.type = "button";
   closeButton.className = "cw-close";
@@ -453,7 +532,7 @@ function showOverlay() {
     close();
   });
 
-  bar.append(closeButton);
+  bar.append(buildStamp, closeButton);
   card.append(bar, frame);
   backdrop.append(card);
   shadow.append(style, backdrop);
@@ -476,6 +555,7 @@ function showOverlay() {
   };
   host.addEventListener("keydown", onKeyDown, true);
   cleanupOverlayListeners = () => {
+    frame.removeEventListener("load", requestWebBuild);
     closeGuard?.dispose();
     host.removeEventListener("keydown", onKeyDown, true);
     if (previousFocus?.isConnected && "focus" in previousFocus) (previousFocus as HTMLElement).focus();
@@ -489,6 +569,7 @@ function showOverlay() {
   const target = new URL("/", origin);
   target.searchParams.set("embed", "1");
   target.searchParams.set("hostToolbar", "1");
+  target.searchParams.set("hostBuildStamp", "1");
   target.searchParams.set("clientVersion", CLIENT_VERSION);
   target.searchParams.set("clientChannel", SCRIPT_CHANNEL);
   const hostOriginParam = resolveHostOriginParam(host.location);
@@ -518,6 +599,8 @@ function onMessage(
     repairIds?: unknown;
     requestId?: string;
     dirty?: unknown;
+    revision?: unknown;
+    documentId?: unknown;
     url?: unknown;
   } | null>,
 ) {
@@ -532,6 +615,13 @@ function onMessage(
   const isContextProbe = data.type === "cw:ready" || data.type === "cw:request-context";
 
   if (!activeFrame || event.source !== activeFrame.contentWindow) {
+    // A pagehide can arrive after Chromium has detached the sending document.
+    // This exact-origin exception can only clear the matching active document ID;
+    // version assertions and all other protocol messages still require frame identity.
+    if (event.source === null && activeFrame?.isConnected && data.type === "cw:web-build-hidden") {
+      acceptWebBuild?.({ type: data.type, documentId: data.documentId }, true);
+      return;
+    }
     if (isContextProbe && event.source && typeof (event.source as Window).postMessage === "function") {
       (event.source as Window).postMessage(
         {
@@ -578,6 +668,10 @@ function onMessage(
           error: String(error?.message ?? error),
         }),
       );
+    return;
+  }
+  if (data.type === "cw:web-build" || data.type === "cw:web-build-ready" || data.type === "cw:web-build-hidden") {
+    acceptWebBuild?.({ type: data.type, requestId, revision: data.revision, documentId: data.documentId });
     return;
   }
   if (data.type === "cw:toolbar-space") return;
