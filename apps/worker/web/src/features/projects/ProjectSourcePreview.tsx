@@ -1,7 +1,7 @@
 import type { AuthorTokenEstimateContract } from "@workshop/contracts";
 import { estimateWorldbookEntryTokens, type ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
-import { ArrowLeft, Layers, Link2, Maximize2, RefreshCcw } from "lucide-react";
+import { ArrowLeft, Layers, Link2, Maximize2, RefreshCcw, Variable } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectDetail } from "../../api";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
@@ -19,7 +19,8 @@ import {
   PreviewReadingPane,
   WorldbookEntryList,
 } from "./ProjectSourcePreviewParts";
-import { type PreviewTab, useProjectPreview } from "./useProjectPreview";
+import { ProjectVariableUsage } from "./ProjectVariableUsage";
+import { useProjectPreview } from "./useProjectPreview";
 import {
   buildWorldbookGroups,
   defaultPreviewKind,
@@ -30,27 +31,14 @@ import {
   VERSION_DRIFT_ERROR,
 } from "./worldbookPreview";
 
-const TRIGGER_KIND_STYLE: Record<PreviewKind, { hover: string; icon: string; action: string; tabActive: string }> = {
-  worldbook: {
-    hover: "hover:enabled:border-kind-worldbook-border hover:enabled:bg-kind-worldbook-bg",
-    icon: "border border-kind-worldbook-border bg-kind-worldbook-bg text-kind-worldbook",
-    action: "text-kind-worldbook",
-    tabActive: "border-b-kind-worldbook text-kind-worldbook",
-  },
-  regex: {
-    hover: "hover:enabled:border-kind-regex-border hover:enabled:bg-kind-regex-bg",
-    icon: "border border-kind-regex-border bg-kind-regex-bg text-kind-regex",
-    action: "text-kind-regex",
-    tabActive: "border-b-kind-regex text-kind-regex",
-  },
-  start: {
-    hover: "hover:enabled:border-kind-start-border hover:enabled:bg-kind-start-bg",
-    icon: "border border-kind-start-border bg-kind-start-bg text-kind-start",
-    action: "text-kind-start",
-    tabActive: "border-b-kind-start text-kind-start",
-  },
+type PreviewTab = PreviewKind | "links" | "variables";
+const TAB_ACTIVE: Record<PreviewTab, string> = {
+  worldbook: "border-b-kind-worldbook text-kind-worldbook",
+  regex: "border-b-kind-regex text-kind-regex",
+  start: "border-b-kind-start text-kind-start",
+  links: "border-b-accent text-accent-strong",
+  variables: "border-b-accent text-accent-strong",
 };
-
 export function ProjectSourcePreview({
   project,
   projectType,
@@ -75,11 +63,12 @@ export function ProjectSourcePreview({
   const [modalOpen, setModalOpen] = useState(false);
   const previewOpener = useRef<HTMLButtonElement | null>(null);
   const [tab, setTab] = useState<PreviewTab>(() => (loggedIn ? defaultPreviewKind(project.entries) : "links"));
-  const selectedTab = loggedIn ? tab : "links";
-  const previewKind = selectedTab === "links" ? defaultPreviewKind(project.entries) : selectedTab;
+  const selectedTab = loggedIn || tab === "variables" ? tab : "links";
+  const previewKind =
+    selectedTab === "links" || selectedTab === "variables" ? defaultPreviewKind(project.entries) : selectedTab;
   const { previewData, previewLoading, previewError, summary, retry } = useProjectPreview(
     project,
-    selectedTab,
+    selectedTab === "variables" ? null : selectedTab,
     loggedIn,
     modalOpen,
   );
@@ -95,15 +84,7 @@ export function ProjectSourcePreview({
     setMobileReading(false);
   }, [selectedTab, loggedIn, modalOpen]);
 
-  const totalEntries = project.entries.worldbook + project.entries.regex + project.entries.start;
   const formattedVersion = versionLabel ? `v${versionLabel.replace(/^v/i, "")}` : null;
-
-  const openPreview = (kind: PreviewTab, opener: HTMLButtonElement) => {
-    previewOpener.current = opener;
-    setTab(kind);
-    setMobileReading(false);
-    setModalOpen(true);
-  };
 
   const handleTabChange = (kind: PreviewTab) => {
     setTab(kind);
@@ -156,74 +137,28 @@ export function ProjectSourcePreview({
         {formattedVersion ? <span className={DETAIL_SECTION_BADGE_CLASS}>{formattedVersion}</span> : null}
       </div>
 
-      <div className="grid grid-cols-3 gap-2.5 max-preview:grid-cols-1">
-        {PREVIEW_KINDS.map((kind) => {
-          const count = project.entries[kind];
-          const meta = PREVIEW_KIND_META[kind];
-          const styles = TRIGGER_KIND_STYLE[kind];
-          const inner = (
-            <>
-              <span className={`grid size-8 flex-none place-items-center rounded-md [&_svg]:size-4 ${styles.icon}`}>
-                <PreviewKindIcon kind={kind} />
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <strong className="text-sm font-semibold leading-tight text-ink">{meta.label}</strong>
-                <span className="text-xs leading-tight tabular-nums text-muted">
-                  {count > 0 ? `${count} ${meta.unit}` : "暂无"}
-                </span>
-              </span>
-            </>
-          );
-          if (!loggedIn) {
-            return (
-              <div
-                key={kind}
-                data-kind={kind}
-                className={clsx(
-                  "flex min-w-0 items-center gap-2.5 rounded-lg border border-border bg-surface-muted px-3 py-2.5 text-left text-ink",
-                  count === 0 && "opacity-50",
-                )}
-              >
-                {inner}
-              </div>
-            );
-          }
-          return (
-            <button
-              key={kind}
-              type="button"
-              data-kind={kind}
-              className={clsx(
-                "flex min-w-0 items-center gap-2.5 rounded-lg border border-border-strong bg-surface-raised px-3 py-2.5 text-left text-ink transition-colors disabled:cursor-default disabled:opacity-50",
-                styles.hover,
-              )}
-              disabled={count === 0}
-              onClick={(event) => openPreview(kind, event.currentTarget)}
-            >
-              {inner}
-              {count > 0 ? <span className={`flex-none text-xs font-medium ${styles.action}`}>查看</span> : null}
-            </button>
-          );
-        })}
-      </div>
-
-      {!loggedIn ? (
-        <p className="m-0 text-compact text-muted">登录后可在线翻阅世界书、正则与开局设定条目。</p>
-      ) : totalEntries === 0 ? (
-        <p className="m-0 text-compact text-muted">当前版本暂无可预览条目。</p>
-      ) : null}
-      <div className="flex items-center">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="grid gap-1.5">
+          <p className="m-0 text-sm text-ink">
+            {PREVIEW_KINDS.map(
+              (kind) => `${PREVIEW_KIND_META[kind].label} ${project.entries[kind]} ${PREVIEW_KIND_META[kind].unit}`,
+            ).join(" · ")}
+          </p>
+          <p className="m-0 text-compact text-muted">安装前请核对条目内容、外部链接和变量影响。</p>
+          {!loggedIn && (
+            <p className="m-0 text-xs text-muted">访客可查看公开说明中的链接和变量影响，登录后可阅读条目。</p>
+          )}
+        </div>
         <button
           type="button"
-          className="inline-flex min-h-9.5 items-center justify-center gap-2 rounded-md border border-accent/45 bg-accent/15 px-4 py-1.5 text-sm font-medium text-accent-strong transition-colors hover:border-accent hover:bg-accent/20 [&_svg]:size-3.5 [&_svg]:flex-none"
-          onClick={(event) =>
-            openPreview(
-              selectedTab === "links" || project.entries[selectedTab]
-                ? selectedTab
-                : defaultPreviewKind(project.entries),
-              event.currentTarget,
-            )
-          }
+          className="inline-flex max-preview:w-full min-h-9.5 items-center justify-center gap-2 rounded-md border border-accent/45 bg-accent/15 px-4 py-1.5 text-sm font-medium text-accent-strong transition-colors hover:border-accent hover:bg-accent/20 [&_svg]:size-3.5 [&_svg]:flex-none"
+          ref={previewOpener}
+          aria-haspopup="dialog"
+          onClick={() => {
+            if (selectedTab !== "links" && selectedTab !== "variables" && !project.entries[selectedTab])
+              setTab(defaultPreviewKind(project.entries));
+            setModalOpen(true);
+          }}
         >
           <Maximize2 aria-hidden="true" />
           <span>打开内容预览窗口</span>
@@ -267,7 +202,9 @@ export function ProjectSourcePreview({
                 {formattedVersion ? <span className={DETAIL_SECTION_BADGE_CLASS}>{formattedVersion}</span> : null}
               </div>
             </div>
-            <DialogDescription className="sr-only">浏览作品的世界书、正则、开局设定与外部链接</DialogDescription>
+            <DialogDescription className="sr-only">
+              浏览作品的世界书、正则、开局设定、外部链接与变量影响
+            </DialogDescription>
             <PreviewTabs
               entries={project.entries}
               loggedIn={loggedIn}
@@ -278,6 +215,7 @@ export function ProjectSourcePreview({
           </DialogHeader>
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            {selectedTab === "variables" && <ProjectVariableUsage value={project.variableUsage} />}
             {previewLoading ? (
               <div className="grid flex-1 place-items-center p-6">
                 <p className="m-0 text-compact text-muted">
@@ -413,7 +351,7 @@ function PreviewTabs({
   mobileReading: boolean;
   handleTabChange: (tab: PreviewTab) => void;
 }) {
-  const tabs: PreviewTab[] = loggedIn ? [...PREVIEW_KINDS, "links"] : ["links"];
+  const tabs: PreviewTab[] = [...(loggedIn ? PREVIEW_KINDS : []), "links", "variables"];
   return (
     <div
       className={clsx(
@@ -431,13 +369,17 @@ function PreviewTabs({
           data-kind={kind}
           aria-selected={selectedTab === kind}
           className={clsx(
-            "inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3 py-2 text-sm text-muted hover:text-ink max-preview:flex-1 max-preview:px-0 max-preview:text-compact [&_svg]:size-3.5 max-preview:[&_svg]:hidden",
-            selectedTab === kind &&
-              (kind === "links" ? "border-b-accent text-accent-strong" : TRIGGER_KIND_STYLE[kind].tabActive),
+            "inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3 py-2 text-sm text-muted hover:text-ink whitespace-nowrap max-preview:flex-auto max-preview:px-0 max-[360px]:text-xs max-preview:text-compact [&_svg]:size-3.5 max-preview:[&_svg]:hidden",
+            selectedTab === kind && TAB_ACTIVE[kind],
           )}
           onClick={() => handleTabChange(kind)}
         >
-          {kind === "links" ? (
+          {kind === "variables" ? (
+            <>
+              <Variable aria-hidden="true" />
+              变量影响
+            </>
+          ) : kind === "links" ? (
             <>
               <Link2 aria-hidden="true" />
               外部链接

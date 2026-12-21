@@ -3,19 +3,19 @@ import { api, formatUserError, getSessionGeneration, type ProjectDetail, subscri
 import type { ProjectExternalLinksSummary } from "./projectExternalLinks";
 import { type PreviewData, type PreviewKind, VERSION_DRIFT_ERROR } from "./worldbookPreview";
 
-export type PreviewTab = PreviewKind | "links";
+type RemotePreviewTab = PreviewKind | "links";
 type Result = { data?: PreviewData; summary?: ProjectExternalLinksSummary; error?: string };
 
 // A single detail view shares in-flight and completed reads across tabs, including the link scan.
 function createPreviewReader(project: ProjectDetail, loggedIn: boolean, generation: number) {
-  const cache = new Map<PreviewTab, Promise<Result>>();
+  const cache = new Map<RemotePreviewTab, Promise<Result>>();
   const { id, publishedVersionId, entries, description, requirements, discordThreadUrl } = project;
   async function readEntries(kind: PreviewKind) {
     const { data, error } = await read(kind);
     if (error) throw new Error(error);
     return data?.entries;
   }
-  async function load(tab: PreviewTab): Promise<Result> {
+  async function load(tab: RemotePreviewTab): Promise<Result> {
     if (tab !== "links") {
       if (!loggedIn || generation !== getSessionGeneration()) return {};
       if (!entries[tab]) return { data: { kind: tab, versionId: publishedVersionId ?? "", entries: [] } };
@@ -41,7 +41,7 @@ function createPreviewReader(project: ProjectDetail, loggedIn: boolean, generati
     });
     return { summary, error };
   }
-  function read(tab: PreviewTab): Promise<Result> {
+  function read(tab: RemotePreviewTab): Promise<Result> {
     const cached = cache.get(tab);
     if (cached) return cached;
     const pending = load(tab)
@@ -56,16 +56,24 @@ function createPreviewReader(project: ProjectDetail, loggedIn: boolean, generati
   return read;
 }
 
-export function useProjectPreview(project: ProjectDetail, tab: PreviewTab, loggedIn: boolean, open: boolean) {
+export function useProjectPreview(
+  project: ProjectDetail,
+  tab: RemotePreviewTab | null,
+  loggedIn: boolean,
+  open: boolean,
+) {
   const generation = useSyncExternalStore(subscribeSessionChange, getSessionGeneration);
   // The detail component is keyed by project and publication. A new session must discard its reads.
   const read = useMemo(() => createPreviewReader(project, loggedIn, generation), [project, loggedIn, generation]);
   const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<{ read: typeof read; tab: PreviewTab; attempt: number; value: Result } | null>(
-    null,
-  );
+  const [result, setResult] = useState<{
+    read: typeof read;
+    tab: RemotePreviewTab;
+    attempt: number;
+    value: Result;
+  } | null>(null);
   useEffect(() => {
-    if (!open) return;
+    if (!open || !tab) return;
     let active = true;
     void read(tab).then((value) => {
       if (active && generation === getSessionGeneration()) setResult({ read, tab, attempt, value });
@@ -80,7 +88,7 @@ export function useProjectPreview(project: ProjectDetail, tab: PreviewTab, logge
     previewData: visible?.data,
     previewError: visible?.error,
     summary: visible?.summary,
-    previewLoading: open && !visible,
+    previewLoading: !!tab && open && !visible,
     retry: () => {
       setAttempt((value) => value + 1);
     },
