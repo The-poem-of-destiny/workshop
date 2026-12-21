@@ -1,64 +1,93 @@
 #!/usr/bin/env node
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { extname, join, resolve } from "node:path";
+import { extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-// Conservative upper bound, NOT a precise first-screen measurement: count every
-// emitted JS/CSS resource, including dynamically imported, non-initial chunks.
-// Splitting a chunk must not make its bytes disappear from the budget.
-// The existing local feature build measured 254,878 B JS / 21,393 B CSS gzip;
-// 320 / 32 KiB leave ~29% / ~53% feature headroom, without lifting Vite warnings.
-// These are explicit ceilings, not an automatically rebased size snapshot.
-// The editorial intro moved ~4.5 KiB gzip from a WebGL shader (JS) to ~2.3 KiB of CSS
-// animation, so 1 KiB of ceiling moved from JS to CSS; the total ceiling is unchanged.
-// Recommendation v2 added 5-pool Discovery badges, editorial quota/expiry UI, and the
-// reviewer workbench panel (~326.6 KiB JS / ~33.8 KiB CSS gzip); ceilings raised to keep headroom.
-// Self-hosted Noto Serif SC (weight 600, 101 unicode-range slices) added ~32.5 KiB gzip of
-// @font-face declarations (~66.3 KiB CSS / ~386.8 KiB total gzip); CSS and total ceilings raised.
-// Catalogue auto-load + back-to-top (#148) and member ban/unban + soft-delete restore UI (#149)
-// brought JS to ~324.4 KiB gzip; JS and total ceilings raised to keep modest feature headroom.
-// Pre-launch UX polish added searchable collections directory, enhanced GFM Markdown renderer,
-// standalone source preview modal, damped load-more, and Nexus-style skeleton cards (~330 KiB JS / ~69 KiB CSS gzip);
-// batch install/update UX (#188) and worldbook token estimation + grouped entry preview (#187)
-// brought the build to ~349.3 KiB JS / ~76.6 KiB CSS gzip (~425.9 KiB total); ceilings raised modestly.
-// Pre-launch bugfix/feature headroom (to be tightened during post-launch slimming).
-// Legacy migration prompt (#300), v1.0.0-rc.14 site changelog (#301), and Official Toolbox lazy chunk (#302)
-// brought JS to ~427 KiB gzip; installed token stats (#310), reviewer regex order diff (#309), and v1.0.0-rc.16
-// changelog brought JS to ~432 KiB gzip; version-scoped installed author token estimates & source badges brought
-// JS to ~441 KiB gzip; raise JS/total ceilings modestly to keep headroom.
-// Migrating legacy hand-written CSS sheets into Tailwind v4 utilities (#271) cut CSS to ~66.8 KiB gzip
-// while moving class-name strings into JS (~470.1 KiB JS); shift 26 KiB of ceiling from CSS to JS
-// with the 544 KiB total ceiling unchanged.
-// Per-user Inbox dialog, state hook, and header menu badge brought JS to ~474.2 KiB gzip with CSS
-// still at ~66.8 KiB; shift 2 KiB of ceiling from CSS to JS while keeping the 544 KiB total unchanged.
-// Subscriptions client-side sort & filter controls and prior web refactorings brought JS to ~476.5 KiB gzip;
-// raise JS and total ceilings by 4 KiB to restore modest feature headroom.
-// Checker whitelists, synced authoring precheck with blocking/advisory separation, review workbench Step-1 local
-// check & blocking-first view, and collapsed Project Detail external-link scan brought JS to ~484.4 KiB gzip;
-// submission token dialog (#362), delivery precheck / install recovery (#363), and v1.0.0-rc.21 changelog
-// brought JS to ~492.0 KiB gzip; authoring UX polish, readiness dialog, and 4-tier variable governance / wildcard
-// editor (#371) brought JS to ~507.0 KiB gzip; raise JS and total ceilings by 8 KiB to restore modest headroom.
-const budgets = { JavaScript: 512 * 1024, CSS: 68 * 1024 };
-const totalBudget = 580 * 1024;
+// Separate initial first-screen assets (referenced from dist/index.html) from
+// lazy-loaded dynamic chunks so first-screen regressions are caught directly
+// while keeping total lazy payload and single-chunk size bounded.
+const initialTotalBudget = 300 * 1024;
+const lazyTotalBudget = 350 * 1024;
+const maxLazyChunkBudget = 120 * 1024;
 const defaultDirectory = fileURLToPath(new URL("../apps/worker/web/dist/", import.meta.url));
 
-function collectSizes(directory, sizes) {
+function getAssetKind(filePath) {
+  const extension = extname(filePath).toLowerCase();
+  if (extension === ".css") return "CSS";
+  if ([".js", ".mjs", ".cjs"].includes(extension)) return "JavaScript";
+  return undefined;
+}
+
+function readAttr(tagAttrs, name) {
+  const match = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tagAttrs);
+  return match ? (match[1] ?? match[2] ?? match[3] ?? "") : null;
+}
+
+function parseInitialAssetPaths(indexHtml, directory) {
+  const html = indexHtml.replace(/<!--[\s\S]*?-->/g, "");
+  const refs = new Set();
+
+  for (const match of html.matchAll(/<script\b([^>]*)>/gi)) {
+    const src = readAttr(match[1], "src");
+    if (src) refs.add(src);
+  }
+
+  for (const match of html.matchAll(/<link\b([^>]*)>/gi)) {
+    const rel = readAttr(match[1], "rel");
+    const href = readAttr(match[1], "href");
+    if (!rel || !href) continue;
+    const relTokens = rel.toLowerCase().split(/\s+/);
+    if (relTokens.includes("stylesheet") || relTokens.includes("modulepreload")) {
+      refs.add(href);
+    }
+  }
+
+  const initialPaths = new Set();
+  for (const rawRef of refs) {
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(rawRef)) continue;
+    const cleanRef = rawRef.split(/[?#]/, 1)[0];
+    if (!cleanRef) continue;
+    const fullPath = resolve(directory, cleanRef.replace(/^\/+/, ""));
+    const relPath = relative(directory, fullPath);
+    if (relPath.startsWith("..") || relPath === "") {
+      throw new Error(`Initial asset escapes build directory: ${rawRef}`);
+    }
+    let stats;
+    try {
+      stats = statSync(fullPath);
+    } catch {
+      throw new Error(`Missing initial asset referenced in index.html: ${rawRef}`);
+    }
+    if (!stats.isFile() || stats.size === 0) {
+      throw new Error(`Empty or invalid initial asset referenced in index.html: ${rawRef}`);
+    }
+    if (getAssetKind(fullPath)) {
+      initialPaths.add(fullPath);
+    }
+  }
+
+  return initialPaths;
+}
+
+function collectAssets(directory, assets) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isSymbolicLink()) throw new Error(`Symlinks are not supported in build output: ${path}`);
+    const fullPath = resolve(directory, entry.name);
+    if (entry.isSymbolicLink()) throw new Error(`Symlinks are not supported in build output: ${fullPath}`);
     if (entry.isDirectory()) {
-      collectSizes(path, sizes);
+      collectAssets(fullPath, assets);
       continue;
     }
-    const extension = extname(entry.name).toLowerCase();
-    const kind = extension === ".css" ? "CSS" : [".js", ".mjs", ".cjs"].includes(extension) ? "JavaScript" : undefined;
+    const kind = getAssetKind(fullPath);
     if (!kind) continue;
-    if (!entry.isFile()) throw new Error(`Expected a regular build asset: ${path}`);
-    const content = readFileSync(path);
-    if (content.byteLength === 0) throw new Error(`Empty build asset: ${path}`);
-    sizes[kind].bytes += gzipSync(content).byteLength;
-    sizes[kind].files += 1;
+    if (!entry.isFile()) throw new Error(`Expected a regular build asset: ${fullPath}`);
+    const content = readFileSync(fullPath);
+    if (content.byteLength === 0) throw new Error(`Empty build asset: ${fullPath}`);
+    assets.push({
+      path: fullPath,
+      kind,
+      gzipBytes: gzipSync(content).byteLength,
+    });
   }
 }
 
@@ -67,33 +96,70 @@ function main() {
     throw new Error("Usage: node tools/check-bundle-size.mjs [dist-directory]");
   }
   const directory = process.argv[2] ? resolve(process.argv[2]) : defaultDirectory;
-  const entry = statSync(join(directory, "index.html"));
+  const indexPath = join(directory, "index.html");
+  const entry = statSync(indexPath);
   if (!entry.isFile() || entry.size === 0) {
-    throw new Error(`Missing frontend entry: ${join(directory, "index.html")}`);
+    throw new Error(`Missing frontend entry: ${indexPath}`);
   }
-  const sizes = { JavaScript: { bytes: 0, files: 0 }, CSS: { bytes: 0, files: 0 } };
-  collectSizes(directory, sizes);
+
+  const indexHtml = readFileSync(indexPath, "utf8");
+  const initialPaths = parseInitialAssetPaths(indexHtml, directory);
+
+  const assets = [];
+  collectAssets(directory, assets);
+
+  const initialJs = { bytes: 0, files: 0 };
+  const initialCss = { bytes: 0, files: 0 };
+  const lazyTotal = { bytes: 0, files: 0 };
+  let largestLazy = { file: null, bytes: 0 };
+
+  for (const asset of assets) {
+    if (initialPaths.has(asset.path)) {
+      const bucket = asset.kind === "CSS" ? initialCss : initialJs;
+      bucket.bytes += asset.gzipBytes;
+      bucket.files += 1;
+    } else {
+      lazyTotal.bytes += asset.gzipBytes;
+      lazyTotal.files += 1;
+      if (asset.gzipBytes > largestLazy.bytes) {
+        largestLazy = { file: relative(directory, asset.path), bytes: asset.gzipBytes };
+      }
+    }
+  }
+
+  const initialTotal = initialJs.bytes + initialCss.bytes;
 
   console.log(`Bundle gzip budget: ${directory}`);
-  console.log("Scope: all emitted JS/CSS, including non-initial dynamic chunks; each resource gzipped separately.");
+  console.log("Scope: initial assets from index.html vs lazy dynamic chunks; each resource gzipped separately.");
+  console.log(`Initial JS: ${initialJs.bytes} bytes gzip (${initialJs.files} files)`);
+  console.log(`Initial CSS: ${initialCss.bytes} bytes gzip (${initialCss.files} files)`);
+  console.log(`Initial Total: ${initialTotal} / ${initialTotalBudget} bytes gzip`);
+  console.log(`Lazy Total: ${lazyTotal.bytes} / ${lazyTotalBudget} bytes gzip (${lazyTotal.files} files)`);
+  console.log(
+    `Largest Lazy Chunk: ${largestLazy.bytes} / ${maxLazyChunkBudget} bytes gzip (${largestLazy.file ?? "none"})`,
+  );
+
   let failed = false;
-  let total = 0;
-  for (const [kind, budget] of Object.entries(budgets)) {
-    const { bytes, files } = sizes[kind];
-    total += bytes;
-    console.log(`${kind}: ${bytes} / ${budget} bytes gzip (${files} files)`);
-    if (files === 0) {
-      console.error(`Missing ${kind} build assets; build the frontend before checking its size.`);
-      failed = true;
-    }
-    if (bytes > budget) {
-      console.error(`${kind} gzip budget exceeded by ${bytes - budget} bytes.`);
-      failed = true;
-    }
+  if (initialJs.files === 0) {
+    console.error("Missing initial JavaScript assets in index.html; build the frontend before checking its size.");
+    failed = true;
   }
-  console.log(`Total: ${total} / ${totalBudget} bytes gzip`);
-  if (total > totalBudget) {
-    console.error(`Total gzip budget exceeded by ${total - totalBudget} bytes.`);
+  if (initialCss.files === 0) {
+    console.error("Missing initial CSS assets in index.html; build the frontend before checking its size.");
+    failed = true;
+  }
+  if (initialTotal > initialTotalBudget) {
+    console.error(`Initial Total gzip budget exceeded by ${initialTotal - initialTotalBudget} bytes.`);
+    failed = true;
+  }
+  if (lazyTotal.bytes > lazyTotalBudget) {
+    console.error(`Lazy Total gzip budget exceeded by ${lazyTotal.bytes - lazyTotalBudget} bytes.`);
+    failed = true;
+  }
+  if (largestLazy.bytes > maxLazyChunkBudget) {
+    console.error(
+      `Largest Lazy Chunk gzip budget exceeded by ${largestLazy.bytes - maxLazyChunkBudget} bytes (${largestLazy.file}).`,
+    );
     failed = true;
   }
   if (failed) process.exitCode = 1;
