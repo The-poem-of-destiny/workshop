@@ -266,6 +266,7 @@ export function useHostMutations({
   ): Promise<void> {
     const user = operationUser();
     if (!user) return;
+    const activeBridge = bridge;
     hostMutationPending.current = true;
     setInstalling(true);
     setError(null);
@@ -276,7 +277,7 @@ export function useHostMutations({
         return;
       }
       const { project: projectMeta, files } = await fetchProjectFiles(project, clientAuth);
-      if (currentUser.current?.id !== user.id) return;
+      if (currentUser.current?.id !== user.id || currentBridge.current !== activeBridge) return;
       const blocked = getInstallBlock();
       if (blocked) {
         setError(blocked);
@@ -293,7 +294,9 @@ export function useHostMutations({
         },
       });
     } catch (reason) {
-      setError(formatUserError(reason));
+      if (currentUser.current?.id === user.id && currentBridge.current === activeBridge) {
+        setError(formatUserError(reason));
+      }
     } finally {
       hostMutationPending.current = false;
       setInstalling(false);

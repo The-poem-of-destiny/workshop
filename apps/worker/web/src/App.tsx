@@ -704,10 +704,7 @@ export function App() {
         me={me}
         unreadNotificationsCount={inbox.unreadCount}
         onOpenInbox={() => setInboxOpen(true)}
-        tokenDialogOpen={agentTools.tokenDialogOpen}
-        tokenDialogReturnFocusSelector={agentTools.tokenDialogReturnFocusSelector}
         onOpenSubmissionToken={agentTools.openSubmissionTokenDialog}
-        onCloseSubmissionToken={agentTools.closeSubmissionTokenDialog}
         pendingPolicyUser={pendingPolicyUser}
         onOpenPolicy={() => setPolicyDialogOpen(true)}
         onOpenHelpDialog={setHelpDialog}
@@ -908,6 +905,9 @@ export function App() {
         inboxOpen={inboxOpen}
         setInboxOpen={setInboxOpen}
         inbox={inbox}
+        tokenDialogOpen={agentTools.tokenDialogOpen}
+        tokenDialogReturnFocusSelector={agentTools.tokenDialogReturnFocusSelector}
+        onCloseSubmissionToken={agentTools.closeSubmissionTokenDialog}
         isReviewer={reviewer}
         onInboxNavigate={handleInboxNavigate}
         changelog={changelog}
