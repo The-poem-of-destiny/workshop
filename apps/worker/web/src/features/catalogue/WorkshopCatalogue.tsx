@@ -13,6 +13,7 @@ import { type DiscoveryPool, ProjectCard } from "../projects/ProjectCard";
 import type { SubscriptionMutations } from "../projects/subscriptionUpdates";
 import { CatalogueLoadMoreFooter } from "./CatalogueLoadMore";
 import { CatalogueSkeletonCards } from "./CatalogueSkeleton";
+import { type CatalogueAnchor, captureCatalogueAnchor, restoreCatalogueAnchor } from "./catalogueViewport";
 import { canHideProject } from "./hideProject";
 import type { CatalogueState } from "./useCatalogue";
 import { SORTS } from "./useCatalogueFilters";
@@ -260,6 +261,10 @@ export function WorkshopCatalogue({
     setListRetry,
     loadMore,
     nextCursor,
+    toolbarRef,
+    gridRef,
+    hasUpdate,
+    applyUpdate,
   } = catalogue;
   const searchTerm = search.trim();
   const installHintScope = JSON.stringify([queryKey, layout, compact, installGuidance]);
@@ -281,7 +286,8 @@ export function WorkshopCatalogue({
     setListRetry((value) => value + 1);
     pushToast({ tone: "success", message: `已将「${project.title}」设为私有并从公开目录隐藏。` });
   });
-  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const refreshAnchor = useRef<CatalogueAnchor | null>(null);
   const pendingViewAnchorRef = useRef<{ viewKey: string; top: number } | null>(null);
   const viewKey = `${layout}:${compact ? "1" : "0"}`;
 
@@ -292,7 +298,7 @@ export function WorkshopCatalogue({
       const toolbarTop = toolbarRef.current?.getBoundingClientRect().top ?? null;
       if (toolbarTop !== null) pendingViewAnchorRef.current = { viewKey: nextKey, top: toolbarTop };
     },
-    [viewKey],
+    [viewKey, toolbarRef],
   );
 
   const handleLayoutChange = useCallback(
@@ -320,7 +326,16 @@ export function WorkshopCatalogue({
     if (Math.abs(delta) > 1) {
       window.scrollBy({ top: delta, behavior: "instant" as ScrollBehavior });
     }
-  }, [viewKey]);
+  }, [viewKey, toolbarRef]);
+
+  useLayoutEffect(() => {
+    const anchor = refreshAnchor.current;
+    const toolbar = toolbarRef.current;
+    if (hasUpdate || !anchor || !toolbar) return;
+    refreshAnchor.current = null;
+    restoreCatalogueAnchor(toolbar, gridRef.current, anchor);
+    headingRef.current?.focus({ preventScroll: true });
+  }, [hasUpdate, toolbarRef, gridRef]);
 
   const handleOpenProject = useCallback(
     (item: ProjectSummary, opener: HTMLElement) => {
@@ -463,7 +478,7 @@ export function WorkshopCatalogue({
         ref={toolbarRef}
       >
         <div className="mr-auto flex flex-wrap items-baseline gap-x-3.5 gap-y-1.5">
-          <h2 className={CATALOGUE_HEADING_CLASS}>
+          <h2 ref={headingRef} tabIndex={-1} className={CATALOGUE_HEADING_CLASS}>
             {collection ? "合集内作品" : author ? "该作者的作品" : hasFilters ? "筛选结果" : "全部作品"}
           </h2>
           <p className="list-range m-0 text-sm leading-[1.55] text-muted max-sm:text-xs" tabIndex={-1}>
@@ -561,6 +576,7 @@ export function WorkshopCatalogue({
 
       <div
         className={catalogueGridClassName(layout, compact)}
+        ref={gridRef}
         aria-busy={listLoading || refreshingPublications}
         onFocusCapture={revealCardFocus}
       >
@@ -630,6 +646,26 @@ export function WorkshopCatalogue({
         onLoadMore={loadMore}
       />
 
+      {hasUpdate ? (
+        <div className="fixed bottom-[max(20px,calc(env(safe-area-inset-bottom,0px)_+_12px))] left-5 z-30 inline-flex items-center gap-2 rounded-full border border-accent/38 bg-[#14171f]/96 p-1 pl-3 text-compact text-ink shadow-lg max-sm:left-3 max-sm:bottom-[max(14px,calc(env(safe-area-inset-bottom,0px)_+_10px))]">
+          <span role="status">目录有更新</span>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="rounded-full"
+            disabled={loadingMore}
+            onClick={() =>
+              applyUpdate((ids) => {
+                const toolbar = toolbarRef.current;
+                if (toolbar) refreshAnchor.current = captureCatalogueAnchor(toolbar, gridRef.current, ids);
+              })
+            }
+          >
+            查看更新
+          </Button>
+        </div>
+      ) : null}
       <CatalogueBackToTop toolbarRef={toolbarRef} />
       <ConfirmDialog
         open={hide.target !== null}

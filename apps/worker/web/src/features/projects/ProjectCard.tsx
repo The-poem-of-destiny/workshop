@@ -96,6 +96,7 @@ function ProjectCardStandard(props: ProjectCardProps) {
     <article
       className={clsx(CARD_SURFACE_CLASS, typeAccentClass, layout === "cards" ? CARD_GRID_STYLE : CARD_LIST_STYLE)}
       data-type={project.projectType ?? undefined}
+      data-project-id={project.id}
       onPointerEnter={enterSpotlight}
       onPointerMove={moveSpotlight}
       onPointerLeave={resetSpotlight}
