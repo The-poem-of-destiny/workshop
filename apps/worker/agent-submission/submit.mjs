@@ -250,25 +250,6 @@ async function getDraft(projectId) {
   return request("GET", `/api/v1/projects/${encodeURIComponent(projectId)}/draft`);
 }
 
-function computeRouteGate(report) {
-  if (report.gate === "reject") return "block";
-  const findings = Array.isArray(report.findings) ? report.findings : [];
-  if (
-    findings.some(
-      (f) =>
-        /^M[1-4]$/.test(f.ruleId) ||
-        f.ruleId === "FILE" ||
-        f.ruleId === "CHECKER-LIMIT" ||
-        f.ruleId === "CHECKER-INTERNAL",
-    )
-  ) {
-    return "block";
-  }
-  if (report.certification === "fail" || report.certification === "review") return "warn";
-  if (report.audit === "yellow") return "warn";
-  return "pass";
-}
-
 async function runLocalCheck(args) {
   const worldbookPath = parseFlag(args, "--worldbook");
   const regexPath = parseFlag(args, "--regex");
@@ -319,21 +300,30 @@ async function runLocalCheck(args) {
     }
   }
 
-  const sandbox = { URL, TextEncoder, TextDecoder, console };
+  const sandbox = { URL, TextEncoder, TextDecoder, structuredClone, console };
   vm.runInNewContext(checkerCode, sandbox);
-  if (typeof sandbox.PoemEjsChecker?.analyzeProjectCode !== "function") {
-    fail("检查器缺少 PoemEjsChecker.analyzeProjectCode 入口");
+  const checker = sandbox.PoemEjsChecker;
+  if (
+    typeof checker?.validateProjectContentText !== "function" ||
+    typeof checker.analyzeProjectCode !== "function" ||
+    typeof checker.routeGate !== "function" ||
+    !checker.LOCAL_CHECKER_LIMITS
+  ) {
+    fail("检查器版本不匹配，请从工坊清单下载与投稿脚本匹配的 browser-checker.js");
   }
 
-  const report = sandbox.PoemEjsChecker.analyzeProjectCode(files, {
-    limits: sandbox.PoemEjsChecker.LOCAL_CHECKER_LIMITS,
+  // An analysis pass is meaningful only after the same carrier validation as Web.
+  for (const { fileName, type, text } of files) {
+    const validation = checker.validateProjectContentText(text, type);
+    if (!validation.valid) fail(`${fileName}：${validation.error}`);
+  }
+
+  const report = checker.analyzeProjectCode(files, {
+    limits: checker.LOCAL_CHECKER_LIMITS,
     enforceVariableUsage: true,
     variableUsage,
   });
-  const gate =
-    typeof sandbox.PoemEjsChecker.routeGate === "function"
-      ? sandbox.PoemEjsChecker.routeGate(report)
-      : computeRouteGate(report);
+  const gate = checker.routeGate(report);
   const findings = Array.isArray(report.findings) ? report.findings : [];
   const warningCount = findings.filter((f) => f.severity === "warn" || f.severity === "high").length;
   const checkerVersion =

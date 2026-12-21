@@ -31,7 +31,7 @@ await build({
 });
 await build({
   ...common,
-  entryPoints: [path.join(root, "src/ejs-checker/browser.mjs")],
+  entryPoints: [path.join(root, "../../tools/checker-browser-entry.mjs")],
   outfile: path.join(out, "browser-checker.js"),
   format: "iife",
   globalName: "PoemEjsChecker",
