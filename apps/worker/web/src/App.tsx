@@ -552,11 +552,7 @@ export function App() {
   const params = new URLSearchParams(location.search);
   const embedded = params.get("embed") === "1";
   const hostToolbar = embedded && params.get("hostToolbar") === "1";
-  const shellClass = clsx(
-    "shell min-h-screen w-full bg-transparent",
-    embedded && "embedded",
-    hostToolbar && "host-toolbar",
-  );
+  const shellClass = "shell min-h-screen w-full bg-transparent";
   const nav = useWorkshopNavigation();
   const { readDetailExitState, reportDetailExitState } = useDetailExitState();
   const {

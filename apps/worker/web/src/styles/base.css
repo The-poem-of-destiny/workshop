@@ -136,48 +136,6 @@
   }
 }
 
-/* SillyTavern embedded host-toolbar reserved band spanning header, sidebar, intro and portals. */
-@media (max-width: 768px), (pointer: coarse) {
-  html:has(.embedded.host-toolbar) {
-    --host-top: calc(41px + env(safe-area-inset-top, 0px));
-    scroll-padding-top: var(--host-top);
-  }
-  .embedded.host-toolbar {
-    padding-top: var(--host-top);
-  }
-  .embedded.host-toolbar :is(.site-header, .sidebar, .intro) {
-    top: var(--host-top);
-  }
-  .embedded.host-toolbar .account-popover {
-    top: calc(54px + var(--host-top));
-    max-height: calc(100dvh - 70px - var(--host-top));
-  }
-  html:has(.embedded.host-toolbar) .dialog-surface {
-    top: calc(50% + var(--host-top) / 2);
-    max-height: calc(100dvh - var(--host-top) - 16px);
-  }
-}
-@media (min-width: 1024px) and (pointer: coarse) {
-  .embedded.host-toolbar .sidebar {
-    top: calc(var(--header-height) + var(--host-top));
-    height: calc(100dvh - var(--header-height) - var(--host-top));
-  }
-}
-@media (max-width: 900px) and (pointer: coarse) {
-  html:has(.embedded.host-toolbar) [role="dialog"].preview-modal {
-    top: var(--host-top);
-    height: calc(100dvh - var(--host-top));
-    max-height: calc(100dvh - var(--host-top));
-  }
-}
-@media (max-width: 768px) {
-  html:has(.embedded.host-toolbar) [role="dialog"]:is(.mobile-sheet, .preview-modal) {
-    top: var(--host-top);
-    height: calc(100dvh - var(--host-top));
-    max-height: calc(100dvh - var(--host-top));
-  }
-}
-
 @keyframes cw-install-circle {
   to {
     stroke-dashoffset: 0;
