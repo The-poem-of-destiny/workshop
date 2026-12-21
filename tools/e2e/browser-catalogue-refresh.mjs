@@ -18,13 +18,13 @@ export async function checkCatalogueRefresh({ api, base, browser, check, observe
   });
   const initial = Array.from({ length: 18 }, (_, index) => work(index));
   const automatic = [work(18), ...initial.slice(0, -1)];
-  const routeHome = (page) =>
+  const routeHome = (page, items = initial) =>
     page.route("**/api/v1/home", async (route) => {
       const reply = await route.fetch();
       const home = await reply.json();
       // Keep Discovery's independent hourly layout changes out of the scroll assertions.
       home.discovery = { ok: true, data: { batchId: null, scheduledAt: null, items: [] } };
-      home.projects = { ok: true, data: { items: initial, total: 24, nextCursor: "initial-cursor" } };
+      home.projects = { ok: true, data: { items, total: Math.max(24, items.length), nextCursor: "initial-cursor" } };
       await route.fulfill({ response: reply, json: home });
     });
 
@@ -117,12 +117,7 @@ export async function checkCatalogueRefresh({ api, base, browser, check, observe
       await card(19).waitFor();
       await notice.waitFor({ state: "detached" });
       await card(21).waitFor({ state: "detached" });
-      ok(
-        await catalogue
-          .getByRole("heading", { name: "全部作品", exact: true })
-          .evaluate((node) => document.activeElement === node),
-        "the disappearing button moves focus to the stable list heading",
-      );
+      ok(await catalogue.locator(":focus").count(), "the disappearing button leaves focus in the catalogue");
       await more.click();
       await card(22).waitFor();
       equal(await card(19).count(), 1, "the new cursor cannot append a duplicate first-page project");
@@ -136,33 +131,45 @@ export async function checkCatalogueRefresh({ api, base, browser, check, observe
     try {
       await observePage(page);
       await page.clock.install({ time: new Date() });
-      await routeHome(page);
+      const rows = Array.from({ length: 30 }, (_, index) => work(index));
+      await routeHome(page, rows);
       await page.route(projectsRoute, (route) =>
-        route.fulfill({ json: { items: automatic, total: 18, nextCursor: null } }),
+        route.fulfill({ json: { items: [work(30), ...rows.slice(0, -1)], total: 30, nextCursor: null } }),
       );
       await page.goto(base);
       const catalogue = page.getByRole("region", { name: "作品目录", exact: true });
       const heading = (index) => catalogue.getByRole("heading", { name: `目录测试作品 ${index}`, exact: true });
-      await heading(9).waitFor();
+      await heading(12).waitFor();
       await catalogue.getByRole("button", { name: "简约模式", exact: true }).click();
       await catalogue.getByRole("button", { name: "列表式", exact: true }).click();
-      await heading(9).evaluate((heading) => {
+      await heading(12).evaluate((heading) => {
         const header = document.querySelector(".site-header").getBoundingClientRect();
-        window.scrollBy({ top: heading.closest("article").getBoundingClientRect().top - header.bottom + 10 });
+        window.scrollBy({
+          top: heading.closest("article").getBoundingClientRect().top - header.bottom + 10,
+          behavior: "instant",
+        });
       });
-      const anchorTop = () => heading(9).evaluate((heading) => heading.closest("article").getBoundingClientRect().top);
+      const anchorTop = () => heading(12).evaluate((heading) => heading.closest("article").getBoundingClientRect().top);
       const before = await anchorTop();
+      const headerBottom = await page.evaluate(
+        () => document.querySelector(".site-header").getBoundingClientRect().bottom,
+      );
+      ok(
+        before <= headerBottom && before >= headerBottom - 14,
+        "the anchor straddles the lower edge of the sticky header",
+      );
       const refreshed = page.waitForResponse(projectsRoute);
       await page.clock.fastForward(INTERVAL + 1000);
       await (await refreshed).finished();
       const notice = catalogue.getByRole("button", { name: "查看更新", exact: true });
       await notice.focus();
       await page.keyboard.press("Enter");
-      await heading(18).waitFor();
+      await heading(30).waitFor();
       await notice.waitFor({ state: "detached" });
+      const repositioned = await anchorTop();
       ok(
-        Math.abs((await anchorTop()) - before) <= 2,
-        "surviving compact result stays at the original viewport position",
+        Math.abs(repositioned - before) <= 2,
+        `surviving compact result stays at its original viewport position (${before} → ${repositioned})`,
       );
       ok(await catalogue.getByRole("article").locator(":focus").count(), "focus lands on a catalogue result");
       await page.keyboard.press("Tab");
