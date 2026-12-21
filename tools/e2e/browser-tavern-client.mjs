@@ -14,6 +14,55 @@ export async function runTavernClientCheck(
     env: { ...process.env, CW_CLIENT_BUILD_TOKEN: clientAuth.buildToken, CW_DEFAULT_ORIGIN: "https://site.test" },
   });
   const bundle = path.join(clientOutput, "index.js");
+  await check("Workshop screenshots identify the loaded Web build and the actual Tavern script", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 320, height: 780 },
+      isMobile: true,
+      hasTouch: true,
+      serviceWorkers: "block",
+    });
+    try {
+      await observePage(page);
+      await page.route("https://host.site.test/", (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: '<meta name="viewport" content="width=device-width, initial-scale=1"><body></body>',
+        }),
+      );
+      await page.route("https://site.test/**", async (route) => {
+        const { pathname, search } = new URL(route.request().url());
+        if (pathname === "/legacy.html") return route.fulfill({ contentType: "text/html", body: "legacy Web" });
+        await route.fulfill({ response: await route.fetch({ url: base + pathname + search }) });
+      });
+
+      await page.goto("https://site.test/");
+      const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim().slice(0, 8);
+      const text = `网页 ${revision}`;
+      await page.getByRole("banner").getByText(text, { exact: true }).waitFor();
+      await loadClient(page, bundle);
+      const frame = page.frameLocator("iframe");
+      const toolbarVersion = page.getByText(new RegExp(`^${text} · 脚本 `));
+      await toolbarVersion.waitFor();
+      await frame.getByRole("banner").waitFor();
+      assert.equal(await frame.getByText(text, { exact: true }).count(), 0, "no duplicate iframe badge");
+      const [stamp, close] = await Promise.all([
+        toolbarVersion.boundingBox(),
+        page.getByRole("button", { name: "关闭创意工坊", exact: true }).boundingBox(),
+      ]);
+      assert(stamp && close && stamp.x + stamp.width <= close.x, "both fit on one row at 320px");
+      assert.equal(close.height, 40);
+
+      const iframe = page.locator("iframe");
+      await iframe.evaluate((element) => {
+        element.src = "https://site.test/legacy.html";
+      });
+      await frame.getByText("legacy Web").waitFor();
+      await page.getByText(/^网页 未知 · 脚本 /).waitFor();
+      assert.equal(await toolbarVersion.count(), 0, "never reuse the previous frame's version");
+    } finally {
+      await page.close();
+    }
+  });
   await check("published book and rule retain their shared ownership after a cold Tavern scan", async () => {
     const page = await browser.newPage({ serviceWorkers: "block" });
     await observePage(page);

@@ -39,6 +39,7 @@ const OVERLAY_ID = "cw-overlay";
 const AGREEMENT_KEY = "cw_agreement_accepted";
 
 let setToolbarSpace: ((reserved: boolean) => void) | null = null;
+let acceptWebBuild: ((requestId: string | undefined, revision: unknown) => void) | null = null;
 let closeGuard: ReturnType<typeof createCloseGuard> | null = null;
 let verifiedFrame: HTMLIFrameElement | null = null;
 let activeFrame: HTMLIFrameElement | null = null;
@@ -254,6 +255,7 @@ function closeOverlay() {
   cleanupOverlayListeners?.();
   closeGuard = null;
   setToolbarSpace = null;
+  acceptWebBuild = null;
   cleanupOverlayListeners = null;
   if (closingFrame) {
     try {
@@ -347,7 +349,8 @@ function showOverlay() {
   const $bar = host$("<div>").css({
     display: "flex",
     flexShrink: "0",
-    justifyContent: "flex-end",
+    alignItems: "center",
+    justifyContent: "space-between",
     background: "#111318",
     top: "0",
     left: "0",
@@ -362,6 +365,7 @@ function showOverlay() {
     .text("关闭工坊  ×")
     .css({
       minHeight: "40px",
+      flexShrink: "0",
       border: "0",
       background: "transparent",
       color: "rgba(244, 240, 232, 0.92)",
@@ -385,7 +389,45 @@ function showOverlay() {
       event.stopPropagation();
       close();
     });
-  $bar.append($closeButton);
+  const channel = { stable: "稳定", staging: "预览", compatibility: "兼容" }[SCRIPT_CHANNEL];
+  const $buildStamp = host$("<span>").css({
+    marginLeft: "calc(14px + env(safe-area-inset-left, 0px))",
+    minWidth: "0",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    color: "#9a958d",
+    font: "11px/16px system-ui",
+    pointerEvents: "none",
+    whiteSpace: "nowrap",
+  });
+  const showBuild = (revision?: string) => {
+    $buildStamp.text(`网页 ${revision?.slice(0, 8) ?? "未知"} · 脚本 ${CLIENT_VERSION} ${channel}`);
+    $buildStamp.attr("title", `网页 ${revision ?? "未知"} · 脚本 ${CLIENT_VERSION} ${channel} · ${CLIENT_BUILT_AT}`);
+  };
+  showBuild();
+  // A load may bring a different or legacy document at the same origin.
+  // Reset before requesting a fresh response; never infer a version from the URL.
+  let webBuildRequestId: string | undefined;
+  acceptWebBuild = (requestId, revision) => {
+    if (
+      !requestId ||
+      requestId !== webBuildRequestId ||
+      typeof revision !== "string" ||
+      !/^[a-f0-9]{40}$/.test(revision)
+    ) {
+      return;
+    }
+    webBuildRequestId = undefined;
+    showBuild(revision);
+  };
+  const requestWebBuild = () => {
+    if (activeFrame !== frame) return;
+    showBuild();
+    webBuildRequestId = randomUuid();
+    send(frame, { type: "cw:request-web-build", requestId: webBuildRequestId });
+  };
+  frame.addEventListener("load", requestWebBuild);
+  $bar.append($buildStamp, $closeButton);
   $card.append($bar, $frame);
   $overlay.append($card).appendTo(hostDocument.body);
   applyResponsiveShell($overlay[0], $card[0]);
@@ -436,6 +478,7 @@ function showOverlay() {
   host.addEventListener("resize", onResize);
   host.addEventListener("keydown", onKeyDown, true);
   cleanupOverlayListeners = () => {
+    frame.removeEventListener("load", requestWebBuild);
     closeGuard?.dispose();
     flush.removeEventListener("change", onResize);
     host.removeEventListener("resize", onResize);
@@ -451,6 +494,7 @@ function showOverlay() {
   const target = new URL("/", origin);
   target.searchParams.set("embed", "1");
   target.searchParams.set("hostToolbar", "1");
+  target.searchParams.set("hostBuildStamp", "1");
   target.searchParams.set("clientVersion", CLIENT_VERSION);
   target.searchParams.set("clientChannel", SCRIPT_CHANNEL);
   const hostOriginParam = resolveHostOriginParam(host.location);
@@ -481,6 +525,7 @@ function onMessage(
     requestId?: string;
     dirty?: unknown;
     reserved?: unknown;
+    revision?: unknown;
     url?: unknown;
   } | null>,
 ) {
@@ -541,6 +586,10 @@ function onMessage(
           error: String(error?.message ?? error),
         }),
       );
+    return;
+  }
+  if (data.type === "cw:web-build") {
+    acceptWebBuild?.(requestId, data.revision);
     return;
   }
   if (data.type === "cw:toolbar-space") {

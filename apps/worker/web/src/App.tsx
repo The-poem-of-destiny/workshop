@@ -703,6 +703,7 @@ export function App() {
         connectionTitle={host.connectionTitle}
         embedded={embedded}
         hostToolbar={hostToolbar}
+        hostBuildStamp={hostToolbar && params.get("hostBuildStamp") === "1"}
         me={me}
         unreadNotificationsCount={inbox.unreadCount}
         onOpenInbox={() => setInboxOpen(true)}
