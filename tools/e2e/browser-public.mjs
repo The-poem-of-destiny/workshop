@@ -764,10 +764,18 @@ async function checkDetailInteractions(ctx, state) {
     await like.waitFor();
     await likes.getByText(String(beforeLikes), { exact: true }).waitFor();
     const previewOpener = detail.getByRole("button", { name: "打开内容预览窗口" });
+    const previews = [];
+    page.on("request", (req) => {
+      if (new URL(req.url()).pathname.startsWith(`/api/v1/projects/${project.project.id}/preview/`))
+        previews.push(req.url());
+    });
     await previewOpener.click();
     const previewModal = page.locator(".preview-modal");
     await previewModal.waitFor({ state: "visible" });
     await previewModal.getByText("按插入位置与顺序排列", { exact: true }).waitFor();
+    await previewModal.getByRole("tab", { name: "外部链接" }).click();
+    await previewModal.getByTestId("project-external-links").waitFor();
+    assert(previews.length === 1 && previews[0].endsWith("/worldbook"), "links reuse the only published preview");
     await previewModal.getByRole("tab", { name: /^正则/ }).click();
     await previewModal.getByRole("listbox").getByText("暂无条目。", { exact: true }).waitFor();
     await previewModal.getByRole("tab", { name: /^世界书/ }).click();

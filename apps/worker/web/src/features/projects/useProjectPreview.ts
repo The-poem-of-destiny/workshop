@@ -1,55 +1,82 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { api, formatUserError, getSessionGeneration, type ProjectSummary, subscribeSessionChange } from "../../api";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { api, formatUserError, getSessionGeneration, type ProjectDetail, subscribeSessionChange } from "../../api";
+import type { ProjectExternalLinksSummary } from "./projectExternalLinks";
 import { type PreviewData, type PreviewKind, VERSION_DRIFT_ERROR } from "./worldbookPreview";
 
-type Result = { key: string; data: PreviewData } | { key: string; error: string };
+export type PreviewTab = PreviewKind | "links";
+type Result = { data?: PreviewData; summary?: ProjectExternalLinksSummary; error?: string };
 
-// Each mounted preview belongs to a single publication. Never reuse a response across sessions.
-export function useProjectPreview(
-  { id, publishedVersionId }: ProjectSummary,
-  kind: PreviewKind,
-  loggedIn: boolean,
-  open: boolean,
-) {
-  const cache = useRef(new Map<string, Promise<PreviewData>>());
-  const [result, setResult] = useState<Result | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const generation = useSyncExternalStore(subscribeSessionChange, getSessionGeneration);
-  const cacheKey = JSON.stringify([id, publishedVersionId, kind, generation]);
-  const key = JSON.stringify([cacheKey, attempt]);
-  useEffect(() => {
-    setResult(null);
-    if (!loggedIn) cache.current.clear();
-    if (!loggedIn || !open) return;
-    let active = true;
-    let pending = cache.current.get(cacheKey);
-    if (!pending) {
-      pending = api.projectPreview(id, kind).then((value) => {
-        if (publishedVersionId && value.versionId !== publishedVersionId) throw new Error(VERSION_DRIFT_ERROR);
-        return value;
-      });
-      cache.current.set(cacheKey, pending);
+// A single detail view shares in-flight and completed reads across tabs, including the link scan.
+function createPreviewReader(project: ProjectDetail, loggedIn: boolean, generation: number) {
+  const cache = new Map<PreviewTab, Promise<Result>>();
+  const { id, publishedVersionId, entries, description, requirements, discordThreadUrl } = project;
+  async function load(tab: PreviewTab): Promise<Result> {
+    if (tab !== "links") {
+      if (!loggedIn || generation !== getSessionGeneration()) return {};
+      if (!entries[tab]) return { data: { kind: tab, versionId: publishedVersionId ?? "", entries: [] } };
+      const data = await api.projectPreview(id, tab);
+      if (publishedVersionId && data.versionId !== publishedVersionId) throw new Error(VERSION_DRIFT_ERROR);
+      return { data };
     }
-    const current = () => active && generation === getSessionGeneration();
-    void pending.then(
-      (data) => {
-        if (current()) setResult({ key, data });
-      },
-      (reason) => {
-        if (cache.current.get(cacheKey) === pending) cache.current.delete(cacheKey);
-        if (current()) setResult({ key, error: formatUserError(reason) });
-      },
-    );
+    const [{ buildProjectExternalLinksSummary }, content] = await Promise.all([
+      import("./projectExternalLinks"),
+      Promise.all([read("worldbook"), read("regex"), read("start")]),
+    ]);
+    const [book, regex, start] = content.map((result) => result.data);
+    const versions = new Set(content.map((result) => result.data?.versionId).filter(Boolean));
+    const error = versions.size > 1 ? VERSION_DRIFT_ERROR : content.find((result) => result.error)?.error;
+    const summary = buildProjectExternalLinksSummary({
+      description,
+      requirements,
+      discordThreadUrl,
+      worldbookEntries: error ? undefined : book?.entries,
+      regexEntries: error ? undefined : regex?.entries,
+      startEntries: error ? undefined : start?.entries,
+    });
+    return { summary, error };
+  }
+  function read(tab: PreviewTab): Promise<Result> {
+    const cached = cache.get(tab);
+    if (cached) return cached;
+    const pending = load(tab)
+      .catch((reason): Result => ({ error: formatUserError(reason) }))
+      .then((result) => {
+        if (result.error) cache.delete(tab);
+        return result;
+      });
+    cache.set(tab, pending);
+    return pending;
+  }
+  return read;
+}
+
+export function useProjectPreview(project: ProjectDetail, tab: PreviewTab, loggedIn: boolean, open: boolean) {
+  const generation = useSyncExternalStore(subscribeSessionChange, getSessionGeneration);
+  // The detail component is keyed by project and publication. A new session must discard its reads.
+  const read = useMemo(() => createPreviewReader(project, loggedIn, generation), [project, loggedIn, generation]);
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{ read: typeof read; tab: PreviewTab; attempt: number; value: Result } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    void read(tab).then((value) => {
+      if (active && generation === getSessionGeneration()) setResult({ read, tab, attempt, value });
+    });
     return () => {
       active = false;
     };
-  }, [key, id, kind, publishedVersionId, loggedIn, open, generation, cacheKey]);
-
-  const visible = loggedIn && open && result?.key === key ? result : null;
+  }, [open, tab, read, generation, attempt]);
+  const visible =
+    open && result?.read === read && result.tab === tab && result.attempt === attempt ? result.value : null;
   return {
-    previewData: visible && "data" in visible ? visible.data : null,
-    previewError: visible && "error" in visible ? visible.error : null,
-    previewLoading: loggedIn && open && !visible,
-    retry: () => setAttempt((value) => value + 1),
+    previewData: visible?.data,
+    previewError: visible?.error,
+    summary: visible?.summary,
+    previewLoading: open && !visible,
+    retry: () => {
+      setAttempt((value) => value + 1);
+    },
   };
 }
