@@ -131,6 +131,50 @@ export async function checkCatalogueRefresh({ api, base, browser, check, observe
       await page.close();
     }
   });
+  await check("keyboard refresh keeps a surviving compact result and the next Tab in the catalogue", async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+    try {
+      await observePage(page);
+      await page.clock.install({ time: new Date() });
+      await routeHome(page);
+      await page.route(projectsRoute, (route) =>
+        route.fulfill({ json: { items: automatic, total: 18, nextCursor: null } }),
+      );
+      await page.goto(base);
+      const catalogue = page.getByRole("region", { name: "作品目录", exact: true });
+      const heading = (index) => catalogue.getByRole("heading", { name: `目录测试作品 ${index}`, exact: true });
+      await heading(9).waitFor();
+      await catalogue.getByRole("button", { name: "简约模式", exact: true }).click();
+      await catalogue.getByRole("button", { name: "列表式", exact: true }).click();
+      await heading(9).evaluate((heading) => {
+        const header = document.querySelector(".site-header").getBoundingClientRect();
+        window.scrollBy({ top: heading.closest("article").getBoundingClientRect().top - header.bottom + 10 });
+      });
+      const anchorTop = () => heading(9).evaluate((heading) => heading.closest("article").getBoundingClientRect().top);
+      const before = await anchorTop();
+      const refreshed = page.waitForResponse(projectsRoute);
+      await page.clock.fastForward(INTERVAL + 1000);
+      await (await refreshed).finished();
+      const notice = catalogue.getByRole("button", { name: "查看更新", exact: true });
+      await notice.focus();
+      await page.keyboard.press("Enter");
+      await heading(18).waitFor();
+      await notice.waitFor({ state: "detached" });
+      ok(
+        Math.abs((await anchorTop()) - before) <= 2,
+        "surviving compact result stays at the original viewport position",
+      );
+      ok(await catalogue.getByRole("article").locator(":focus").count(), "focus lands on a catalogue result");
+      await page.keyboard.press("Tab");
+      ok(
+        await catalogue.getByRole("article").locator(":focus").count(),
+        "next Tab continues through the result controls",
+      );
+      ok(Math.abs((await anchorTop()) - before) < 80, "next Tab does not jump back to the toolbar");
+    } finally {
+      await page.close();
+    }
+  });
   await check(
     "Tavern mobile sticky header protects the reading position and does not cover fallback focus",
     async () => {

@@ -36,6 +36,7 @@ export function ProjectCardCompact(props: ProjectCardProps) {
         )}
         data-type={project.projectType ?? undefined}
         data-project-id={project.id}
+        tabIndex={-1}
       >
         <div className="compact-list-grid">
           <h3 className="compact-list-title">
@@ -117,6 +118,7 @@ export function ProjectCardCompact(props: ProjectCardProps) {
       )}
       data-type={project.projectType ?? undefined}
       data-project-id={project.id}
+      tabIndex={-1}
     >
       <CardCoverMedia
         project={project}

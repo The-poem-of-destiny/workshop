@@ -16,6 +16,7 @@ import { CatalogueSkeletonCards } from "./CatalogueSkeleton";
 import {
   type CatalogueAnchor,
   captureCatalogueAnchor,
+  catalogueCardFocusTarget,
   catalogueHeaderBottom,
   restoreCatalogueAnchor,
 } from "./catalogueViewport";
@@ -42,7 +43,7 @@ function CatalogueUpdateNotice({
 }: {
   available: boolean;
   loadingMore: boolean;
-  onUpdate: () => void;
+  onUpdate: (trigger: HTMLButtonElement) => void;
 }) {
   const [focused, setFocused] = useState(false);
   // If the update is withdrawn while its button has keyboard focus, keep that focus until it moves.
@@ -60,8 +61,8 @@ function CatalogueUpdateNotice({
         tabIndex={available ? undefined : -1}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
-        onClick={() => {
-          if (!inactive) onUpdate();
+        onClick={(event) => {
+          if (!inactive) onUpdate(event.currentTarget);
         }}
       >
         查看更新
@@ -321,7 +322,7 @@ export function WorkshopCatalogue({
     pushToast({ tone: "success", message: `已将「${project.title}」设为私有并从公开目录隐藏。` });
   });
   const headingRef = useRef<HTMLHeadingElement | null>(null);
-  const refreshAnchor = useRef<CatalogueAnchor | null>(null);
+  const refreshAnchor = useRef<{ anchor: CatalogueAnchor; focusTrigger: HTMLButtonElement | null } | null>(null);
   const pendingViewAnchorRef = useRef<{ viewKey: string; top: number } | null>(null);
   const viewKey = `${layout}:${compact ? "1" : "0"}`;
 
@@ -363,12 +364,17 @@ export function WorkshopCatalogue({
   }, [viewKey, toolbarRef]);
 
   useLayoutEffect(() => {
-    const anchor = refreshAnchor.current;
+    const pending = refreshAnchor.current;
     const toolbar = toolbarRef.current;
-    if (hasUpdate || !anchor || !toolbar) return;
+    if (hasUpdate || !pending || !toolbar) return;
     refreshAnchor.current = null;
-    restoreCatalogueAnchor(toolbar, gridRef.current, anchor);
-    headingRef.current?.focus({ preventScroll: true });
+    const grid = gridRef.current;
+    const card = restoreCatalogueAnchor(toolbar, grid, pending.anchor);
+    const { activeElement, body } = toolbar.ownerDocument;
+    const trigger = pending.focusTrigger;
+    if (!trigger || (activeElement !== trigger && (trigger.isConnected || activeElement !== body))) return;
+    const target = card ? catalogueCardFocusTarget(toolbar, grid, card) : headingRef.current;
+    target?.focus({ preventScroll: true });
   }, [hasUpdate, toolbarRef, gridRef]);
 
   const handleOpenProject = useCallback(
@@ -684,10 +690,15 @@ export function WorkshopCatalogue({
         key={queryKey}
         available={hasUpdate}
         loadingMore={loadingMore}
-        onUpdate={() =>
+        onUpdate={(trigger) =>
           applyUpdate((ids) => {
             const toolbar = toolbarRef.current;
-            if (toolbar) refreshAnchor.current = captureCatalogueAnchor(toolbar, gridRef.current, ids);
+            if (toolbar) {
+              refreshAnchor.current = {
+                anchor: captureCatalogueAnchor(toolbar, gridRef.current, ids),
+                focusTrigger: trigger.ownerDocument.activeElement === trigger ? trigger : null,
+              };
+            }
           })
         }
       />
