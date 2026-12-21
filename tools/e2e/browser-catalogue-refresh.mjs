@@ -234,7 +234,12 @@ export async function checkCatalogueRefresh({ api, base, browser, check, observe
           window.scrollBy({ top: heading.getBoundingClientRect().top - header.bottom + 24, behavior: "instant" });
         });
         const before = await getPosition();
-        ok(before.headerTop > 0, "mobile Tavern has a reserved band above the sticky header");
+        equal(
+          Math.round(before.headerTop),
+          0,
+          "mobile Tavern sticky header sits at the top of the iframe without an extra reserved band",
+        );
+        ok(before.headerBottom > before.headerTop, "mobile Tavern sticky header occupies the top edge");
         ok(before.headingTop < before.headerBottom, "the reader has scrolled the directory heading under the header");
 
         const refreshed = page.waitForResponse(projectsRoute);

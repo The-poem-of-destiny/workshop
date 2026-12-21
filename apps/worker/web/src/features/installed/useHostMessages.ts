@@ -61,11 +61,8 @@ export function useHostMessages({
       new URLSearchParams(location.search).get("hostToolbar") !== "1"
     )
       return;
-    const flush = window.matchMedia("(max-width: 768px), (pointer: coarse)");
-    const sync = () => window.parent.postMessage({ type: "cw:toolbar-space", reserved: flush.matches }, hostOrigin);
-    sync();
-    flush.addEventListener("change", sync);
-    return () => flush.removeEventListener("change", sync);
+    // Tell older clients (PR #223) to place the close bar in normal flow above the iframe.
+    window.parent.postMessage({ type: "cw:toolbar-space", reserved: false }, hostOrigin);
   }, [embedded, hostOrigin]);
   useEffect(() => {
     if (!embedded || !hostOrigin || hasContext) return;

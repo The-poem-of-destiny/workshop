@@ -84,7 +84,14 @@ export async function runTavernClientCheck(
           await page.route("https://host.site.test/", (route) =>
             route.fulfill({
               contentType: "text/html",
-              body: '<meta name="viewport" content="width=device-width, initial-scale=1"><body></body>',
+              body: `<meta name="viewport" content="width=device-width, initial-scale=1">
+                <style>
+                  html { font-size: 26px !important; }
+                  div { height: 100% !important; padding: 60px !important; }
+                  button { width: 100% !important; min-height: 240px !important; font-size: 40px !important; margin: 40px !important; }
+                  iframe { height: 100px !important; }
+                </style>
+                <body></body>`,
             }),
           );
           const writes = [];
@@ -100,6 +107,27 @@ export async function runTavernClientCheck(
           const closeDetail = detail.getByRole("button", { name: isMobile ? "返回" : "关闭", exact: true });
           const closeHost = page.getByRole("button", { name: "关闭创意工坊", exact: true });
           const confirmHost = page.getByRole("dialog", { name: "关闭创意工坊？", exact: true });
+          const frameBox = await page.locator("iframe").boundingBox();
+          const closeBox = await closeHost.boundingBox();
+          const viewport = page.viewportSize();
+          assert.ok(frameBox && closeBox && viewport, "host toolbar and iframe have measurable bounds");
+          assert.ok(
+            closeBox.height >= 36 && closeBox.height <= 48,
+            `host close button resists hostile host CSS (got ${closeBox.height}px)`,
+          );
+          assert.ok(
+            closeBox.y + closeBox.height <= frameBox.y + 1,
+            `host close bar stays above iframe without overlapping (${closeBox.y}+${closeBox.height} vs ${frameBox.y})`,
+          );
+          assert.ok(
+            isMobile
+              ? frameBox.width >= viewport.width - 1 && frameBox.y + frameBox.height >= viewport.height - 1
+              : frameBox.width >= viewport.width - 30 && frameBox.y + frameBox.height >= viewport.height - 26,
+            "iframe fills the remaining viewport below the host close bar",
+          );
+          // Clicking empty space on the close bar must not retarget to the backdrop and close the overlay.
+          await page.mouse.click(frameBox.x + 12, closeBox.y + closeBox.height / 2);
+          assert.equal(await page.locator("iframe").count(), 1, "clicking empty close bar space keeps Workshop open");
           const openDetail = () =>
             site
               .getByRole("region", { name: "作品目录" })

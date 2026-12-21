@@ -1,7 +1,7 @@
 export type CatalogueAnchor = { kind: "keep" | "toolbar" } | { kind: "card"; id: string; top: number };
 
 export function catalogueHeaderBottom(catalogue: HTMLElement): number {
-  // Unlike --header-height, the viewport edge includes Tavern's reserved band above the sticky header.
+  // Measure the live sticky header bottom so wrapped headers and embedded layouts stay accurate.
   return catalogue.ownerDocument.querySelector(".site-header")?.getBoundingClientRect().bottom ?? 0;
 }
 

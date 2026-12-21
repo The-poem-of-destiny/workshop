@@ -75,8 +75,13 @@ function embeddedHost(base, projectId, { longPreview = false, toolbar = false } 
     <script>
       const frame = document.querySelector("iframe");
       window.installRequests = [];
+      window.toolbarSpaces = [];
       addEventListener("message", ({ source, origin, data }) => {
         if (source !== frame.contentWindow || origin !== location.origin) return;
+        if (data?.type === "cw:toolbar-space") {
+          window.toolbarSpaces.push(data.reserved);
+          return;
+        }
         if (["cw:ready", "cw:request-context"].includes(data?.type)) {
           source.postMessage({ type: "cw:context", requestId: data.requestId, ...${JSON.stringify(context)} }, origin);
           return;
@@ -288,10 +293,15 @@ export async function runInstalledDialogScrollCheck({ api, base, browser, observ
           assert(await canPointAt(confirm), "confirm stays visible before the user scrolls the preview");
           assert(!(await canPointAt(last)), "test data makes the last entry initially out of view");
           if (mobile) {
+            const toolbarSpaces = await page.evaluate(() => window.toolbarSpaces);
+            assert(
+              toolbarSpaces.length > 0 && toolbarSpaces.every((reserved) => reserved === false),
+              "embedded page tells older hosts to keep the toolbar in normal flow above the iframe",
+            );
             const bounds = await dialog.boundingBox();
             assert(
-              bounds && bounds.y >= 40 && bounds.y + bounds.height <= viewport.height + 1,
-              "mobile dialog leaves the host toolbar clear and keeps its bottom in the viewport",
+              bounds && bounds.y >= 0 && bounds.y + bounds.height <= viewport.height + 1,
+              "mobile dialog stays within the iframe viewport without clipping",
             );
           }
           await screenshot(page, `install-preview-${mobile ? "touch" : "short-desktop"}-initial`);
