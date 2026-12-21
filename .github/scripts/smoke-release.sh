@@ -4,6 +4,7 @@ set -euo pipefail
 base="${1%/}"
 channel="$2"
 client_dist=apps/tavern-client/dist
+checker_dist=packages/content/dist
 probe="$(mktemp -d)"
 trap 'rm -r -- "$probe"' EXIT
 
@@ -44,10 +45,34 @@ check_client_version() {
       "$probe/client-version.json" >/dev/null
 }
 
+check_agent_submission_manifest() {
+  curl -fsS --max-time 20 "$base/api/v1/agent/submission/manifest" -o "$probe/agent-manifest.json" &&
+    jq -e --slurpfile checker "$checker_dist/manifest.json" '
+      .files.checker.revision == $checker[0].revision and
+      .files.checker.sha256 == $checker[0].files["browser-checker.js"] and
+      (.files.checker.url | type == "string" and length > 0) and
+      (.files.skill.url | type == "string" and length > 0)
+    ' "$probe/agent-manifest.json" >/dev/null &&
+    checker_url="$(jq -er '.files.checker.url' "$probe/agent-manifest.json")" &&
+    skill_url="$(jq -er '.files.skill.url' "$probe/agent-manifest.json")" &&
+    curl -fsS --max-time 20 "$checker_url" -o "$probe/browser-checker.js" &&
+    cmp "$probe/browser-checker.js" "$checker_dist/browser-checker.js" &&
+    curl -fsS --max-time 20 "$skill_url" -o "$probe/skill.md" &&
+    test -s "$probe/skill.md"
+}
+
+check_robots() {
+  curl -fsS --max-time 20 "$base/robots.txt" -o "$probe/robots.txt" &&
+    grep -Fq "Allow: /api/v1/agent/submission/" "$probe/robots.txt" &&
+    grep -Fq "Allow: /client/checker/v/" "$probe/robots.txt"
+}
+
 retry_check check_health
 curl -fsS --max-time 20 "$base/api/v1/projects" -o "$probe/projects.json"
 jq -e '.items | type == "array"' "$probe/projects.json" >/dev/null
 retry_check check_index
+retry_check check_robots
 retry_check check_client_bundle
 retry_check check_client_version
+retry_check check_agent_submission_manifest
 test "$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' "$base/api/v1/me")" = 401
