@@ -58,6 +58,20 @@ type DialogSurfaceOptions = {
   mobileSheet?: boolean;
 };
 
+function useDismissableLayerSync(active = true) {
+  useEffect(() => {
+    if (!active) return;
+    const timer = window.setTimeout(() => {
+      document.dispatchEvent(new CustomEvent("dismissableLayer.update"));
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [active]);
+}
+
+function isFloatingLayerTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("[data-workshop-floating-layer]") !== null;
+}
+
 const DialogContent = forwardRef<
   ElementRef<typeof DialogPrimitive.Content>,
   ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & DialogSurfaceOptions
@@ -77,14 +91,7 @@ const DialogContent = forwardRef<
   },
   ref,
 ) {
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      document.dispatchEvent(new CustomEvent("dismissableLayer.update"));
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, []);
-  const isFloatingMessageTarget = (target: EventTarget | null): boolean =>
-    target instanceof Element && target.closest("[data-workshop-floating-layer]") !== null;
+  useDismissableLayerSync();
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -101,21 +108,21 @@ const DialogContent = forwardRef<
           maxWidth,
         )}
         onPointerDownOutside={(event) => {
-          if (isFloatingMessageTarget(event.target)) {
+          if (isFloatingLayerTarget(event.target)) {
             event.preventDefault();
             return;
           }
           onPointerDownOutside?.(event);
         }}
         onFocusOutside={(event) => {
-          if (isFloatingMessageTarget(event.target)) {
+          if (isFloatingLayerTarget(event.target)) {
             event.preventDefault();
             return;
           }
           onFocusOutside?.(event);
         }}
         onInteractOutside={(event) => {
-          if (isFloatingMessageTarget(event.target)) {
+          if (isFloatingLayerTarget(event.target)) {
             event.preventDefault();
             return;
           }
@@ -171,4 +178,14 @@ function DialogDescription({ className, ...props }: ComponentPropsWithoutRef<typ
   return <DialogPrimitive.Description className={clsx("text-sm text-muted", className)} {...props} />;
 }
 
-export { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle };
+export {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  isFloatingLayerTarget,
+  useDismissableLayerSync,
+};
