@@ -10,28 +10,34 @@ type Result = { data?: PreviewData; summary?: ProjectExternalLinksSummary; error
 function createPreviewReader(project: ProjectDetail, loggedIn: boolean, generation: number) {
   const cache = new Map<PreviewTab, Promise<Result>>();
   const { id, publishedVersionId, entries, description, requirements, discordThreadUrl } = project;
+  async function readEntries(kind: PreviewKind) {
+    const { data, error } = await read(kind);
+    if (error) throw new Error(error);
+    return data?.entries;
+  }
   async function load(tab: PreviewTab): Promise<Result> {
     if (tab !== "links") {
       if (!loggedIn || generation !== getSessionGeneration()) return {};
       if (!entries[tab]) return { data: { kind: tab, versionId: publishedVersionId ?? "", entries: [] } };
       const data = await api.projectPreview(id, tab);
-      if (publishedVersionId && data.versionId !== publishedVersionId) throw new Error(VERSION_DRIFT_ERROR);
+      if (!publishedVersionId || data.versionId !== publishedVersionId) throw new Error(VERSION_DRIFT_ERROR);
       return { data };
     }
     const [{ buildProjectExternalLinksSummary }, content] = await Promise.all([
       import("./projectExternalLinks"),
-      Promise.all([read("worldbook"), read("regex"), read("start")]),
+      Promise.all([readEntries("worldbook"), readEntries("regex"), readEntries("start")]).catch((reason: unknown) =>
+        formatUserError(reason),
+      ),
     ]);
-    const [book, regex, start] = content.map((result) => result.data);
-    const versions = new Set(content.map((result) => result.data?.versionId).filter(Boolean));
-    const error = versions.size > 1 ? VERSION_DRIFT_ERROR : content.find((result) => result.error)?.error;
+    const error = typeof content === "string" ? content : undefined;
+    const [worldbookEntries, regexEntries, startEntries] = Array.isArray(content) ? content : [];
     const summary = buildProjectExternalLinksSummary({
       description,
       requirements,
       discordThreadUrl,
-      worldbookEntries: error ? undefined : book?.entries,
-      regexEntries: error ? undefined : regex?.entries,
-      startEntries: error ? undefined : start?.entries,
+      worldbookEntries,
+      regexEntries,
+      startEntries,
     });
     return { summary, error };
   }

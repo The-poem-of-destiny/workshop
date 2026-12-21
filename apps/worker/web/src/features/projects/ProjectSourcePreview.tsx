@@ -216,7 +216,14 @@ export function ProjectSourcePreview({
         <button
           type="button"
           className="inline-flex min-h-9.5 items-center justify-center gap-2 rounded-md border border-accent/45 bg-accent/15 px-4 py-1.5 text-sm font-medium text-accent-strong transition-colors hover:border-accent hover:bg-accent/20 [&_svg]:size-3.5 [&_svg]:flex-none"
-          onClick={(event) => openPreview(totalEntries ? selectedTab : "links", event.currentTarget)}
+          onClick={(event) =>
+            openPreview(
+              selectedTab === "links" || project.entries[selectedTab]
+                ? selectedTab
+                : defaultPreviewKind(project.entries),
+              event.currentTarget,
+            )
+          }
         >
           <Maximize2 aria-hidden="true" />
           <span>打开内容预览窗口</span>
