@@ -4,34 +4,37 @@ const INTERVAL = 30 * 60_000;
 const projectsRoute = /\/api\/v1\/projects(?:\?.*)?$/;
 
 export async function checkCatalogueRefresh({ api, base, browser, check, observePage, screenshot }) {
-  await check("catalogue refresh respects the reading position and switches pagination only on request", async () => {
-    const response = await api("/api/v1/projects");
-    const source = JSON.parse(response.body).items[0];
-    ok(source, "public project fixture is available");
-    const work = (index) => ({
-      ...source,
-      id: `catalogue-refresh-${index}`,
-      title: `目录测试作品 ${index}`,
-      publishedVersionId: `fixture-version-${index}`,
-      coverUrl: null,
-      gallery: [],
-      author: { ...source.author, avatarUrl: null },
+  const response = await api("/api/v1/projects");
+  const source = JSON.parse(response.body).items[0];
+  ok(source, "public project fixture is available");
+  const work = (index) => ({
+    ...source,
+    id: `catalogue-refresh-${index}`,
+    title: `目录测试作品 ${index}`,
+    publishedVersionId: `fixture-version-${index}`,
+    coverUrl: null,
+    gallery: [],
+    author: { ...source.author, avatarUrl: null },
+  });
+  const initial = Array.from({ length: 18 }, (_, index) => work(index));
+  const automatic = [work(18), ...initial.slice(0, -1)];
+  const routeHome = (page) =>
+    page.route("**/api/v1/home", async (route) => {
+      const reply = await route.fetch();
+      const home = await reply.json();
+      // Keep Discovery's independent hourly layout changes out of the scroll assertions.
+      home.discovery = { ok: true, data: { batchId: null, scheduledAt: null, items: [] } };
+      home.projects = { ok: true, data: { items: initial, total: 24, nextCursor: "initial-cursor" } };
+      await route.fulfill({ response: reply, json: home });
     });
-    const initial = Array.from({ length: 18 }, (_, index) => work(index));
-    const automatic = [work(18), ...initial.slice(0, -1)];
+
+  await check("catalogue refresh respects the reading position and switches pagination only on request", async () => {
     const deferred = [work(19), ...automatic.slice(0, -1)];
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
     try {
       await observePage(page);
       await page.clock.install({ time: new Date() });
-      await page.route("**/api/v1/home", async (route) => {
-        const reply = await route.fetch();
-        const home = await reply.json();
-        // Keep Discovery's independent hourly layout changes out of this scroll assertion.
-        home.discovery = { ok: true, data: { batchId: null, scheduledAt: null, items: [] } };
-        home.projects = { ok: true, data: { items: initial, total: 24, nextCursor: "initial-cursor" } };
-        await route.fulfill({ response: reply, json: home });
-      });
+      await routeHome(page);
       const reads = [];
       let first = { items: initial, total: 24, nextCursor: "uninvolved-cursor" };
       await page.route(projectsRoute, async (route) => {
@@ -96,6 +99,20 @@ export async function checkCatalogueRefresh({ api, base, browser, check, observe
       equal(await card(19).count(), 0, "new first page is not substituted while reading loaded pages");
       equal(await page.evaluate(() => window.scrollY), oldScroll, "the waiting notice does not scroll");
       await screenshot(page, "catalogue-refresh-after");
+
+      await notice.focus();
+      first = { items: automatic, total: 25, nextCursor: "current-cursor" };
+      await tick();
+      await catalogue.getByRole("status").filter({ hasText: "当前没有待查看的更新" }).waitFor();
+      ok(await notice.evaluate((button) => button === document.activeElement), "withdrawal retains keyboard focus");
+      equal(await notice.getAttribute("aria-disabled"), "true");
+      await page.keyboard.press("Enter");
+      await card(21).waitFor();
+      await page.keyboard.press("Tab");
+      await notice.waitFor({ state: "detached" });
+
+      first = { items: deferred, total: 26, nextCursor: "next-cursor" };
+      await tick();
       await notice.click();
       await card(19).waitFor();
       await notice.waitFor({ state: "detached" });
@@ -109,9 +126,76 @@ export async function checkCatalogueRefresh({ api, base, browser, check, observe
       await more.click();
       await card(22).waitFor();
       equal(await card(19).count(), 1, "the new cursor cannot append a duplicate first-page project");
-      deepStrictEqual(reads, [null, null, "current-cursor", null, "next-cursor"]);
+      deepStrictEqual(reads, [null, null, "current-cursor", null, null, null, "next-cursor"]);
     } finally {
       await page.close();
     }
   });
+  await check(
+    "Tavern mobile sticky header protects the reading position and does not cover fallback focus",
+    async () => {
+      const page = await browser.newPage({
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true,
+        reducedMotion: "reduce",
+      });
+      const host = `${base}/e2e-catalogue-refresh-host`;
+      const url = `/?embed=1&amp;hostOrigin=${encodeURIComponent(base)}&amp;hostToolbar=1`;
+      try {
+        await observePage(page);
+        await page.clock.install({ time: new Date() });
+        await routeHome(page);
+        await page.route(host, (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>body { margin: 0 } iframe { display: block; width: 100%; height: 100dvh; border: 0 }</style>
+            <iframe title="Tavern Workshop" src="${url}"></iframe>`,
+          }),
+        );
+        await page.route(projectsRoute, (route) =>
+          route.fulfill({ json: { items: initial.map((_, i) => work(i + 30)), total: 18, nextCursor: null } }),
+        );
+        await page.goto(host);
+        const catalogue = page.frameLocator("iframe").getByRole("region", { name: "作品目录", exact: true });
+        const heading = catalogue.getByRole("heading", { name: "全部作品", exact: true });
+        const oldCard = catalogue.getByRole("heading", { name: "目录测试作品 0", exact: true });
+        const updatedCard = catalogue.getByRole("heading", { name: "目录测试作品 30", exact: true });
+        const notice = catalogue.getByRole("button", { name: "查看更新", exact: true });
+        await oldCard.waitFor();
+        const getPosition = () =>
+          heading.evaluate((heading) => {
+            const header = document.querySelector(".site-header").getBoundingClientRect();
+            return {
+              headerTop: header.top,
+              headerBottom: header.bottom,
+              headingTop: heading.getBoundingClientRect().top,
+            };
+          });
+        await heading.evaluate((heading) => {
+          const header = document.querySelector(".site-header").getBoundingClientRect();
+          window.scrollBy({ top: heading.getBoundingClientRect().top - header.bottom + 24, behavior: "instant" });
+        });
+        const before = await getPosition();
+        ok(before.headerTop > 0, "mobile Tavern has a reserved band above the sticky header");
+        ok(before.headingTop < before.headerBottom, "the reader has scrolled the directory heading under the header");
+
+        const refreshed = page.waitForResponse(projectsRoute);
+        await page.clock.fastForward(INTERVAL + 1000);
+        await (await refreshed).finished();
+        await Promise.race([notice.waitFor(), updatedCard.waitFor()]);
+        equal(await notice.count(), 1, "a covered heading prevents quiet replacement even on page one");
+        await oldCard.waitFor();
+        deepStrictEqual(await getPosition(), before, "the prompt does not move the covered heading");
+        await notice.click();
+        await updatedCard.waitFor();
+        const after = await getPosition();
+        ok(after.headingTop >= after.headerBottom, "fallback brings the heading into view above the list");
+        ok(await heading.evaluate((node) => node === document.activeElement), "fallback focuses the visible heading");
+      } finally {
+        await page.close();
+      }
+    },
+  );
 }

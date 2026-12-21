@@ -1,11 +1,8 @@
 export type CatalogueAnchor = { kind: "keep" | "toolbar" } | { kind: "card"; id: string; top: number };
 
-export function catalogueHeaderBottom(toolbar: HTMLElement): number {
-  return (
-    Number.parseFloat(getComputedStyle(toolbar).getPropertyValue("--header-height")) ||
-    document.querySelector<HTMLElement>(".workshop-header")?.getBoundingClientRect().bottom ||
-    0
-  );
+export function catalogueHeaderBottom(catalogue: HTMLElement): number {
+  // Unlike --header-height, the viewport edge includes Tavern's reserved band above the sticky header.
+  return catalogue.ownerDocument.querySelector(".site-header")?.getBoundingClientRect().bottom ?? 0;
 }
 
 function cardsIn(grid: HTMLElement | null) {
@@ -18,7 +15,7 @@ export function captureCatalogueAnchor(
   incomingIds: readonly string[],
 ): CatalogueAnchor {
   const headerBottom = catalogueHeaderBottom(toolbar);
-  if (toolbar.getBoundingClientRect().bottom >= headerBottom) return { kind: "keep" };
+  if (toolbar.getBoundingClientRect().top >= headerBottom) return { kind: "keep" };
   const surviving = new Set(incomingIds);
   for (const card of cardsIn(grid)) {
     const id = card.dataset.projectId;

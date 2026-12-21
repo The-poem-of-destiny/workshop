@@ -242,7 +242,7 @@ function useCatalogueProjects({
       if (!toolbar || hasMorePagesRef.current || toolbar.closest("[inert]")) return false;
       if (gridRef.current?.contains(document.activeElement)) return false;
       if (document.querySelector('[aria-modal="true"], dialog[open], .card-more[open]')) return false;
-      return toolbar.getBoundingClientRect().top >= catalogueHeaderBottom(toolbar) - 12;
+      return toolbar.getBoundingClientRect().top >= catalogueHeaderBottom(toolbar);
     },
     apply: ({ result, checkedAt, freshUntil }) =>
       accept({ queryKey, retry: listRetry, refresh }, result, checkedAt, freshUntil),

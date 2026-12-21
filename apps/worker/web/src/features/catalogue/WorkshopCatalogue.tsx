@@ -13,7 +13,12 @@ import { type DiscoveryPool, ProjectCard } from "../projects/ProjectCard";
 import type { SubscriptionMutations } from "../projects/subscriptionUpdates";
 import { CatalogueLoadMoreFooter } from "./CatalogueLoadMore";
 import { CatalogueSkeletonCards } from "./CatalogueSkeleton";
-import { type CatalogueAnchor, captureCatalogueAnchor, restoreCatalogueAnchor } from "./catalogueViewport";
+import {
+  type CatalogueAnchor,
+  captureCatalogueAnchor,
+  catalogueHeaderBottom,
+  restoreCatalogueAnchor,
+} from "./catalogueViewport";
 import { canHideProject } from "./hideProject";
 import type { CatalogueState } from "./useCatalogue";
 import { SORTS } from "./useCatalogueFilters";
@@ -26,10 +31,43 @@ function revealCardFocus({ currentTarget, relatedTarget, target }: FocusEvent<HT
   // Only adjust keyboard moves within the grid, not focus restored from a dialog or browser Back.
   if (!currentTarget.contains(relatedTarget) || !target.matches(":focus-visible")) return;
   if (target.closest(".card-more[open]")) return;
-  const header = document.querySelector(".site-header");
-  if (!header) return;
-  const delta = target.getBoundingClientRect().top - header.getBoundingClientRect().bottom - 8;
+  const delta = target.getBoundingClientRect().top - catalogueHeaderBottom(currentTarget) - 8;
   if (delta < 0) window.scrollBy({ top: Math.floor(delta), behavior: "instant" });
+}
+
+function CatalogueUpdateNotice({
+  available,
+  loadingMore,
+  onUpdate,
+}: {
+  available: boolean;
+  loadingMore: boolean;
+  onUpdate: () => void;
+}) {
+  const [focused, setFocused] = useState(false);
+  // If the update is withdrawn while its button has keyboard focus, keep that focus until it moves.
+  if (!available && !focused) return null;
+  const inactive = !available || loadingMore;
+  return (
+    <div className="fixed bottom-[max(20px,calc(env(safe-area-inset-bottom,0px)_+_12px))] left-5 z-30 inline-flex items-center gap-2 rounded-full border border-accent/38 bg-[#14171f]/96 p-1 pl-3 text-compact text-ink shadow-lg max-sm:left-3 max-sm:bottom-[max(14px,calc(env(safe-area-inset-bottom,0px)_+_10px))]">
+      <span role="status">{available ? "目录有更新" : "当前没有待查看的更新"}</span>
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        className="rounded-full aria-disabled:cursor-default aria-disabled:opacity-60"
+        aria-disabled={inactive}
+        tabIndex={available ? undefined : -1}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onClick={() => {
+          if (!inactive) onUpdate();
+        }}
+      >
+        查看更新
+      </Button>
+    </div>
+  );
 }
 
 function CatalogueBackToTop({ toolbarRef }: { toolbarRef: RefObject<HTMLDivElement | null> }) {
@@ -40,11 +78,7 @@ function CatalogueBackToTop({ toolbarRef }: { toolbarRef: RefObject<HTMLDivEleme
     if (scrollY <= Math.max(480, innerHeight * 0.8)) return null;
     const toolbar = toolbarRef.current;
     if (!toolbar) return 0;
-    const headerHeight =
-      Number.parseFloat(getComputedStyle(toolbar).getPropertyValue("--header-height")) ||
-      document.querySelector<HTMLElement>(".workshop-header")?.getBoundingClientRect().height ||
-      0;
-    const top = Math.max(0, scrollY + toolbar.getBoundingClientRect().top - headerHeight - 12);
+    const top = Math.max(0, scrollY + toolbar.getBoundingClientRect().top - catalogueHeaderBottom(toolbar) - 12);
     // The toolbar can sit below the fold. Allow for fractional pixels when scrolling settles.
     return scrollY - top > 1 ? top : null;
   }, [toolbarRef]);
@@ -54,7 +88,7 @@ function CatalogueBackToTop({ toolbarRef }: { toolbarRef: RefObject<HTMLDivEleme
       setVisible(getScrollTarget() !== null);
     }
     updateVisibility();
-    // Discovery can move the toolbar without a scroll. Read after the header's resize observer updates its height.
+    // Discovery, header wrapping and host toolbar insets can move the target without a scroll.
     let frame = 0;
     function scheduleUpdate(): void {
       cancelAnimationFrame(frame);
@@ -646,26 +680,17 @@ export function WorkshopCatalogue({
         onLoadMore={loadMore}
       />
 
-      {hasUpdate ? (
-        <div className="fixed bottom-[max(20px,calc(env(safe-area-inset-bottom,0px)_+_12px))] left-5 z-30 inline-flex items-center gap-2 rounded-full border border-accent/38 bg-[#14171f]/96 p-1 pl-3 text-compact text-ink shadow-lg max-sm:left-3 max-sm:bottom-[max(14px,calc(env(safe-area-inset-bottom,0px)_+_10px))]">
-          <span role="status">目录有更新</span>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            className="rounded-full"
-            disabled={loadingMore}
-            onClick={() =>
-              applyUpdate((ids) => {
-                const toolbar = toolbarRef.current;
-                if (toolbar) refreshAnchor.current = captureCatalogueAnchor(toolbar, gridRef.current, ids);
-              })
-            }
-          >
-            查看更新
-          </Button>
-        </div>
-      ) : null}
+      <CatalogueUpdateNotice
+        key={queryKey}
+        available={hasUpdate}
+        loadingMore={loadingMore}
+        onUpdate={() =>
+          applyUpdate((ids) => {
+            const toolbar = toolbarRef.current;
+            if (toolbar) refreshAnchor.current = captureCatalogueAnchor(toolbar, gridRef.current, ids);
+          })
+        }
+      />
       <CatalogueBackToTop toolbarRef={toolbarRef} />
       <ConfirmDialog
         open={hide.target !== null}
