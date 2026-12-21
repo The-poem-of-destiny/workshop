@@ -2,7 +2,14 @@ import type { CoverCrop } from "@workshop/contracts";
 import type { Dispatch, SetStateAction } from "react";
 import { type AuthorProject, api, formatUserError, getSessionGeneration } from "../../../api";
 import { authorTokenEstimateToForm, metadataPayload, type ProjectForm } from "../projectMetadata";
-import { type EditorRefresh, noteWrite, outcomeUnknown, type Recovery, readBack } from "./draftWrite";
+import {
+  type DraftCommand,
+  type EditorRefresh,
+  noteWrite,
+  outcomeUnknown,
+  type Recovery,
+  readBack,
+} from "./draftWrite";
 import { mergedRegexUpload } from "./preview";
 import { coverAssetUrl, type useCoverWrites } from "./useCoverWrites";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
@@ -34,12 +41,26 @@ export interface DraftFlushResult {
   savedWorldbook: boolean;
   savedRegex: boolean;
   savedStart: boolean;
-  unmatchedTokenEntries?: number;
+  tokenNotice?: string;
 }
 
 export function unmatchedTokenNotice(receipt: { rowVersion: number; unmatchedTokenEntries?: number }): string {
   const count = receipt.unmatchedTokenEntries;
-  return count ? `有 ${count} 条 Token 标注未匹配到世界书条目，未计入估算。` : "";
+  return count ? `有 ${count} 条 Token 标注未匹配到唯一的世界书条目，未保存这些标注。` : "";
+}
+
+export function readbackTokenNotice(
+  kind: DraftCommand["kind"],
+  previous: ProjectForm["authorTokenEstimate"],
+  confirmed: Pick<AuthorProject, "authorTokenEstimate">,
+): string {
+  const keys = Object.keys(previous.entries);
+  if (kind !== "worldbook" || keys.length === 0) return "";
+  if (confirmed.authorTokenEstimate === undefined) return "未能核对逐条 Token 标注，请查看当前草稿的逐条标注。";
+  const entries = confirmed.authorTokenEstimate?.entries ?? {};
+  return keys.some((key) => !Object.hasOwn(entries, key))
+    ? "有些逐条 Token 标注未保留，请检查当前草稿的逐条标注。"
+    : "";
 }
 
 interface DraftFlushOptions {
@@ -127,6 +148,7 @@ function skipAfterKind(afterKind: DraftAssetKind): DraftFlushOptions {
 
 function mergeFlushResults(base: DraftFlushResult | undefined, next: DraftFlushResult): DraftFlushResult {
   if (!base) return next;
+  const tokenNotice = next.tokenNotice || base.tokenNotice;
   return {
     rowVersion: Math.max(base.rowVersion, next.rowVersion),
     savedCover: base.savedCover || next.savedCover,
@@ -134,6 +156,7 @@ function mergeFlushResults(base: DraftFlushResult | undefined, next: DraftFlushR
     savedWorldbook: base.savedWorldbook || next.savedWorldbook,
     savedRegex: base.savedRegex || next.savedRegex,
     savedStart: base.savedStart || next.savedStart,
+    ...(tokenNotice ? { tokenNotice } : {}),
   };
 }
 
@@ -227,7 +250,7 @@ async function flushPendingDraftAssets(
   let savedWorldbook = false;
   let savedRegex = false;
   let savedStart = false;
-  let unmatchedTokenEntries: number | undefined;
+  let tokenNotice = "";
 
   const snapshotPartial = (rowVersion: number): DraftFlushResult => ({
     rowVersion,
@@ -236,7 +259,7 @@ async function flushPendingDraftAssets(
     savedWorldbook,
     savedRegex,
     savedStart,
-    ...(unmatchedTokenEntries ? { unmatchedTokenEntries } : {}),
+    ...(tokenNotice ? { tokenNotice } : {}),
   });
 
   if (!flushOptions?.skipCover && cover.pending) {
@@ -304,7 +327,8 @@ async function flushPendingDraftAssets(
     setRowVersion(currentRowVersion);
     if (item.kind === "worldbook") {
       savedWorldbook = true;
-      unmatchedTokenEntries = uploadResult.unmatchedTokenEntries;
+      tokenNotice = unmatchedTokenNotice(uploadResult);
+      assets.setSubmitNotice(tokenNotice || null);
       if (uploadResult.authorTokenEstimate !== undefined) {
         onWorldbookEstimate(uploadResult.authorTokenEstimate);
         currentSavedForm = {
@@ -343,6 +367,7 @@ function enterAmbiguousUploadRecovery(params: {
     nextRowVersion: number,
     confirmed: AuthorProject | undefined,
     nextSavedForm: ProjectForm,
+    tokenNotice: string,
   ) => Promise<void>;
 }): void {
   const {
@@ -365,11 +390,12 @@ function enterAmbiguousUploadRecovery(params: {
   onError("");
   let running = false;
 
-  function markUploaded(estimate: AuthorProject["authorTokenEstimate"]) {
+  function markUploaded(estimate: AuthorProject["authorTokenEstimate"], tokenNotice: string) {
     if (selectionVer !== assets.selectionVersion.current) return;
     if (err.kind === "worldbook") {
       assets.setWorldbookUploaded(true);
       if (estimate !== undefined) onWorldbookEstimate(estimate);
+      assets.setSubmitNotice(tokenNotice || null);
     } else if (err.kind === "regex") {
       assets.setRegexUploaded(true);
     } else {
@@ -397,13 +423,14 @@ function enterAmbiguousUploadRecovery(params: {
       clearMarker();
       setRecovery(null);
       setRowVersion((n) => Math.max(n, result.rowVersion));
-      markUploaded(result.authorTokenEstimate);
-      assets.setSubmitNotice(null);
+      const tokenNotice =
+        unmatchedTokenNotice(result) || readbackTokenNotice(err.kind, err.savedForm.authorTokenEstimate, result);
+      markUploaded(result.authorTokenEstimate, tokenNotice);
       const nextSavedForm =
         err.kind === "worldbook" && result.authorTokenEstimate !== undefined
           ? { ...err.savedForm, authorTokenEstimate: authorTokenEstimateToForm(result.authorTokenEstimate) }
           : err.savedForm;
-      await onConfirmedContinue(result.rowVersion, undefined, nextSavedForm);
+      await onConfirmedContinue(result.rowVersion, undefined, nextSavedForm, tokenNotice);
     } finally {
       running = false;
       if (session === getSessionGeneration()) setBusy(false);
@@ -452,15 +479,15 @@ function enterAmbiguousUploadRecovery(params: {
         clearMarker();
         setRecovery(null);
         setRowVersion((n) => Math.max(n, result.rowVersion));
-        markUploaded(result.authorTokenEstimate);
-        assets.setSubmitNotice(null);
+        const tokenNotice = readbackTokenNotice(err.kind, err.savedForm.authorTokenEstimate, result);
+        markUploaded(result.authorTokenEstimate, tokenNotice);
         const nextSavedForm =
           err.kind === "worldbook" && result.authorTokenEstimate !== undefined
             ? { ...err.savedForm, authorTokenEstimate: authorTokenEstimateToForm(result.authorTokenEstimate) }
             : err.savedForm;
         await onRefresh({ confirmed: result }).catch(() => undefined);
         if (!isCurrent()) return;
-        await onConfirmedContinue(result.rowVersion, result, nextSavedForm);
+        await onConfirmedContinue(result.rowVersion, result, nextSavedForm, tokenNotice);
       }
     } finally {
       running = false;
@@ -547,8 +574,9 @@ export async function runRecoverableDraftFlush(
           ...scope,
           err: error,
           workingVersionId: target.versionId,
-          onConfirmedContinue: async (confirmedRowVersion, readback, savedForm) => {
+          onConfirmedContinue: async (confirmedRowVersion, readback, savedForm, tokenNotice) => {
             const afterKind = markPartialKindSaved(saved, error.kind, confirmedRowVersion);
+            if (tokenNotice) afterKind.tokenNotice = tokenNotice;
             if (!hasRemainingDraftFilesAfter(assets, error.kind)) {
               await onComplete(afterKind, readback);
               return;

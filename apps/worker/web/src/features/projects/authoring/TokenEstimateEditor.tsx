@@ -245,7 +245,7 @@ export function TokenEstimateEditor({
           {tokenError ? <FieldError role="alert">{tokenError}</FieldError> : null}
         </div>
       ) : null}
-      {hasWholeEstimate && hasWorldbookEntries ? (
+      {hasWholeEstimate && hasWorldbookEntries && !wholeTarget ? (
         <div className="col-span-full">
           <FieldHint>要改为逐条微调，请先清空整包实测值。</FieldHint>
         </div>

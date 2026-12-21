@@ -1,12 +1,12 @@
 import { assert, tokens } from "./harness.mjs";
 
-async function createDraftProject(api, title) {
+async function createDraftProject(api, title, authorTokenEstimate) {
   const res = await api(
     "/api/v1/projects",
     {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title, projectType: "角色" }),
+      body: JSON.stringify({ title, projectType: "角色", authorTokenEstimate }),
     },
     tokens.author,
   );
@@ -122,64 +122,82 @@ export async function runUploadRecoveryChecks(ctx) {
     }
   });
 
-  await check("pre-submit flush lost receipt verifies without duplicate upload and completes submit", async () => {
-    const title = "E2E 上传核对 · 送审前保存";
-    const created = await createDraftProject(api, title);
-    const { project, workingVersionId } = created;
-    const { context, page, editor } = await openDraftReleaseTab(browser, base, observePage, title);
-    try {
-      await editor.locator("#worldbook-file").setInputFiles({
-        name: "submit-book.json",
-        mimeType: "application/json",
-        buffer: Buffer.from(makeWorldbookJson("送审核对条目", "送审前失联测试正文"), "utf8"),
+  for (const receipt of ["normal", "lost", "retry"]) {
+    await check(`pre-submit flush reports unmatched Token annotations after ${receipt} upload receipt`, async () => {
+      const title = `E2E 上传核对 · 送审前保存 · ${receipt}`;
+      const created = await createDraftProject(api, title, {
+        schemaVersion: 1,
+        entries: { "uid:absent": { constant: { min: 100, max: 100 }, peak: { min: 200, max: 200 } } },
       });
+      const { project, workingVersionId } = created;
+      const { context, page, editor } = await openDraftReleaseTab(browser, base, observePage, title);
+      try {
+        await editor.locator("#worldbook-file").setInputFiles({
+          name: "submit-book.json",
+          mimeType: "application/json",
+          buffer: Buffer.from(makeWorldbookJson("送审核对条目", "送审前失联测试正文"), "utf8"),
+        });
 
-      let worldbookPuts = 0;
-      let submitPosts = 0;
-      await page.route(`**/projects/${project.id}/versions/${workingVersionId}/files/worldbook`, async (route) => {
-        if (route.request().method() !== "PUT") return route.continue();
-        worldbookPuts += 1;
-        if (worldbookPuts === 1) {
-          const committed = await route.fetch();
-          assert(committed.status() === 200, `pre-submit worldbook committed ${committed.status()}`);
+        let worldbookPuts = 0;
+        let submitPosts = 0;
+        await page.route(`**/projects/${project.id}/versions/${workingVersionId}/files/worldbook`, async (route) => {
+          if (route.request().method() !== "PUT") return route.continue();
+          worldbookPuts += 1;
+          if (receipt === "normal" || worldbookPuts > 1) return route.continue();
+          if (receipt === "lost") {
+            const committed = await route.fetch();
+            assert(committed.status() === 200, `pre-submit worldbook committed ${committed.status()}`);
+          }
           await route.fulfill({ status: 503, body: "synthetic lost receipt" });
-          return;
+        });
+        await page.route(`**/projects/${project.id}/versions/${workingVersionId}/submit`, async (route) => {
+          if (route.request().method() === "POST") submitPosts += 1;
+          await route.continue();
+        });
+
+        await editor.getByRole("button", { name: "核对送审", exact: true }).click();
+        const submitResponse = page.waitForResponse(
+          (res) => res.url().endsWith("/submit") && res.request().method() === "POST",
+        );
+        const [upload] = await Promise.all([
+          page.waitForResponse((res) => res.url().endsWith("/files/worldbook") && res.request().method() === "PUT"),
+          page.getByRole("button", { name: "自动保存并提交审核", exact: true }).click(),
+        ]);
+        assert(
+          upload.status() === (receipt === "normal" ? 200 : 503),
+          `unexpected first upload status ${upload.status()}`,
+        );
+
+        if (receipt !== "normal") {
+          const verifyBtn = page.getByRole("button", { name: "核对上传结果", exact: true });
+          await verifyBtn.waitFor();
+          assert(worldbookPuts === 1 && submitPosts === 0, "do not submit before an uncertain upload is verified");
+          assert(
+            await editor.getByRole("button", { name: "保存草稿", exact: true }).isDisabled(),
+            "top-bar save must be disabled during pre-submit upload recovery",
+          );
+          await verifyBtn.click();
+          if (receipt === "retry") await page.getByRole("button", { name: "重试上传", exact: true }).click();
+          await verifyBtn.waitFor({ state: "hidden" });
         }
-        await route.continue();
-      });
-      await page.route(`**/projects/${project.id}/versions/${workingVersionId}/submit`, async (route) => {
-        if (route.request().method() === "POST") submitPosts += 1;
-        await route.continue();
-      });
 
-      await editor.getByRole("button", { name: "核对送审", exact: true }).click();
-      const [lostRes] = await Promise.all([
-        page.waitForResponse((res) => res.url().endsWith("/files/worldbook") && res.request().method() === "PUT"),
-        page.getByRole("button", { name: "自动保存并提交审核", exact: true }).click(),
-      ]);
-      assert(lostRes.status() === 503, `expected synthetic 503, got ${lostRes.status()}`);
-
-      const verifyBtn = page.getByRole("button", { name: "核对上传结果", exact: true });
-      await verifyBtn.waitFor({ state: "visible" });
-      assert(worldbookPuts === 1, `expected 1 worldbook PUT, got ${worldbookPuts}`);
-      assert(submitPosts === 0, `submit must not fire before upload is verified, got ${submitPosts}`);
-      assert(
-        await editor.getByRole("button", { name: "保存草稿", exact: true }).isDisabled(),
-        "top-bar save must be disabled during pre-submit upload recovery",
-      );
-
-      const [submitRes] = await Promise.all([
-        page.waitForResponse((res) => res.url().endsWith("/submit") && res.request().method() === "POST"),
-        verifyBtn.click(),
-      ]);
-      assert(submitRes.status() === 201, `post-verify submit ${submitRes.status()}`);
-      await verifyBtn.waitFor({ state: "hidden" });
-      assert(worldbookPuts === 1, `pre-submit verify must not duplicate worldbook upload, got ${worldbookPuts}`);
-      assert(submitPosts === 1, `expected 1 submit POST, got ${submitPosts}`);
-    } finally {
-      await context.close();
-    }
-  });
+        const submitted = await submitResponse;
+        assert(submitted.status() === 201, `submit after upload status ${submitted.status()}`);
+        const notice =
+          receipt === "lost"
+            ? /已提交审核。.*有些逐条 Token 标注未保留/
+            : /已提交审核。.*有 1 条 Token 标注未匹配到唯一的世界书条目，未保存这些标注/;
+        await page.getByText(notice).waitFor({ state: "visible" });
+        assert(
+          worldbookPuts === (receipt === "retry" ? 2 : 1),
+          "only resend uploads that the row version did not commit",
+        );
+        assert(submitPosts === 1, `expected 1 submit POST, got ${submitPosts}`);
+      } finally {
+        await context.close();
+      }
+    });
+  }
 
   await check(
     "other window saving a different worldbook blocks overwrite on both save and pre-submit flush",

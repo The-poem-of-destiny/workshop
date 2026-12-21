@@ -228,6 +228,11 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   await editor.locator("summary").filter({ hasText: "补充整包 Token 实测" }).click();
   const wholeNormal = (region) => region.getByRole("textbox", { name: "常态占用下限或单值", exact: true });
   await wholeNormal(editor).fill("321");
+  await editor.getByText("如需逐条标注，请先清空整包实测值。", { exact: true }).waitFor();
+  assert(
+    (await editor.getByRole("button", { name: "查看逐条 Token 标注", exact: true }).count()) === 0,
+    "do not offer a trip to entry editing while the whole-work mode is active",
+  );
   await openEditorTab(editor, "作品资料");
   await editor.getByRole("textbox", { name: "标题", exact: true }).fill("E2E 联动[新]");
   await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("世界与事件");

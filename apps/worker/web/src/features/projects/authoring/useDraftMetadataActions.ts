@@ -6,7 +6,6 @@ import {
   type DraftFlushResult,
   hasPendingDraftFiles,
   runRecoverableDraftFlush,
-  unmatchedTokenNotice,
 } from "./draftFlush";
 import { type EditorRefresh, noteWrite, outcomeUnknown } from "./draftWrite";
 import type { EditableVersionTarget } from "./lazyVersionFork";
@@ -120,11 +119,10 @@ export function useDraftMetadataActions(
         onNoResult: () => void onRefresh().catch(() => undefined),
         onComplete: async (result, finalReadback) => {
           if (finalReadback) {
-            onNotice("服务器已保存相同内容，无需重新上传。");
+            onNotice("服务器已保存相同内容，无需重新上传。" + (result.tokenNotice ?? ""));
             return;
           }
-          assets.setSubmitNotice(null);
-          const notice = saveSuccessNotice(result) + unmatchedTokenNotice(result);
+          const notice = saveSuccessNotice(result) + (result.tokenNotice ?? "");
           onNotice(target.forked ? `已创建新版本，${notice}` : notice);
           await refreshSafely(onRefresh, isCurrent, onError);
         },

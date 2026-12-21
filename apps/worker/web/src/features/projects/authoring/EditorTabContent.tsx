@@ -60,6 +60,9 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
   const [inlineWholeEstimate, setInlineWholeEstimate] = useState<HTMLDivElement | null>(null);
   const pendingWorldbook = Boolean(assets.worldbook && !assets.worldbookUploaded);
   const hasEntryAnnotations = Object.keys(form.authorTokenEstimate.entries).length > 0;
+  const hasWholeEstimate =
+    !hasEntryAnnotations &&
+    Object.values(form.authorTokenEstimate).some((value) => typeof value === "string" && value.trim());
   return (
     <>
       <div
@@ -100,6 +103,11 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
               tokenPreview={
                 <div className="flex flex-col gap-2">
                   <SystemTokenEstimate estimate={liveTokenEstimate} />
+                  {assets.submitNotice ? (
+                    <p role="status" className="m-0 text-xs text-warning">
+                      {assets.submitNotice}
+                    </p>
+                  ) : null}
                   {pendingWorldbook ? (
                     <p id="editor-token-save-files-hint" tabIndex={-1} className="m-0 text-xs text-muted">
                       保存文件后可以补充实测值。
@@ -112,7 +120,9 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
                       <div ref={setInlineWholeEstimate} className="border-t border-border p-3" />
                     </details>
                   ) : null}
-                  {!pendingWorldbook && liveWorldbookEntries.length > 0 ? (
+                  {hasWholeEstimate && liveWorldbookEntries.length > 0 ? (
+                    <p className="m-0 text-xs text-muted">如需逐条标注，请先清空整包实测值。</p>
+                  ) : !pendingWorldbook && liveWorldbookEntries.length > 0 ? (
                     <button
                       type="button"
                       className="self-start rounded-md border border-border bg-surface-raised px-2.5 py-2 text-xs text-ink hover:border-accent"
