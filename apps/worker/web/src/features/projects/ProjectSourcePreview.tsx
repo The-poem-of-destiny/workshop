@@ -1,9 +1,9 @@
 import type { AuthorTokenEstimateContract } from "@workshop/contracts";
 import { estimateWorldbookEntryTokens, type ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
-import { ArrowLeft, Layers, Maximize2, RefreshCcw } from "lucide-react";
+import { ArrowLeft, Layers, Link2, Maximize2, RefreshCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ProjectSummary } from "../../api";
+import type { ProjectDetail } from "../../api";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import {
   DETAIL_SECTION_BADGE_CLASS,
@@ -12,13 +12,14 @@ import {
   DETAIL_STATE_ERROR_CLASS,
   DETAIL_SUBTLE_BTN_CLASS,
 } from "./detailStyles";
+import { ProjectExternalLinks } from "./ProjectExternalLinks";
 import {
   PREVIEW_ENTRY_BTN_BASE,
   PreviewKindIcon,
   PreviewReadingPane,
   WorldbookEntryList,
 } from "./ProjectSourcePreviewParts";
-import { useProjectPreview } from "./useProjectPreview";
+import { type PreviewTab, useProjectPreview } from "./useProjectPreview";
 import {
   buildWorldbookGroups,
   defaultPreviewKind,
@@ -58,7 +59,7 @@ export function ProjectSourcePreview({
   loggedIn,
   authorTokenEstimate,
 }: {
-  project: ProjectSummary;
+  project: ProjectDetail;
   projectType?: ProjectType;
   projectTitle?: string;
   versionLabel: string | null;
@@ -73,10 +74,12 @@ export function ProjectSourcePreview({
   );
   const [modalOpen, setModalOpen] = useState(false);
   const previewOpener = useRef<HTMLButtonElement | null>(null);
-  const [previewKind, setPreviewKind] = useState<PreviewKind>(() => defaultPreviewKind(project.entries));
-  const { previewData, previewLoading, previewError, retry } = useProjectPreview(
+  const [tab, setTab] = useState<PreviewTab>(() => (loggedIn ? defaultPreviewKind(project.entries) : "links"));
+  const selectedTab = loggedIn ? tab : "links";
+  const previewKind = selectedTab === "links" ? defaultPreviewKind(project.entries) : selectedTab;
+  const { previewData, previewLoading, previewError, summary, retry } = useProjectPreview(
     project,
-    previewKind,
+    selectedTab,
     loggedIn,
     modalOpen,
   );
@@ -90,20 +93,20 @@ export function ProjectSourcePreview({
     setPreviewSearch("");
     setPreviewEntryKey(null);
     setMobileReading(false);
-  }, [previewKind, loggedIn, modalOpen]);
+  }, [selectedTab, loggedIn, modalOpen]);
 
   const totalEntries = project.entries.worldbook + project.entries.regex + project.entries.start;
   const formattedVersion = versionLabel ? `v${versionLabel.replace(/^v/i, "")}` : null;
 
-  const openPreview = (kind: PreviewKind, opener: HTMLButtonElement) => {
+  const openPreview = (kind: PreviewTab, opener: HTMLButtonElement) => {
     previewOpener.current = opener;
-    setPreviewKind(kind);
+    setTab(kind);
     setMobileReading(false);
     setModalOpen(true);
   };
 
-  const handleTabChange = (kind: PreviewKind) => {
-    setPreviewKind(kind);
+  const handleTabChange = (kind: PreviewTab) => {
+    setTab(kind);
     setMobileReading(false);
   };
 
@@ -208,24 +211,24 @@ export function ProjectSourcePreview({
         <p className="m-0 text-compact text-muted">登录后可在线翻阅世界书、正则与开局设定条目。</p>
       ) : totalEntries === 0 ? (
         <p className="m-0 text-compact text-muted">当前版本暂无可预览条目。</p>
-      ) : (
-        <div className="flex items-center">
-          <button
-            type="button"
-            className="inline-flex min-h-9.5 items-center justify-center gap-2 rounded-md border border-accent/45 bg-accent/15 px-4 py-1.5 text-sm font-medium text-accent-strong transition-colors hover:border-accent hover:bg-accent/20 [&_svg]:size-3.5 [&_svg]:flex-none"
-            onClick={(event) =>
-              openPreview(
-                project.entries[previewKind] > 0 ? previewKind : defaultPreviewKind(project.entries),
-                event.currentTarget,
-              )
-            }
-          >
-            <Maximize2 aria-hidden="true" />
-            <span>打开内容预览窗口</span>
-          </button>
-        </div>
-      )}
-
+      ) : null}
+      <div className="flex items-center">
+        <button
+          type="button"
+          className="inline-flex min-h-9.5 items-center justify-center gap-2 rounded-md border border-accent/45 bg-accent/15 px-4 py-1.5 text-sm font-medium text-accent-strong transition-colors hover:border-accent hover:bg-accent/20 [&_svg]:size-3.5 [&_svg]:flex-none"
+          onClick={(event) =>
+            openPreview(
+              selectedTab === "links" || project.entries[selectedTab]
+                ? selectedTab
+                : defaultPreviewKind(project.entries),
+              event.currentTarget,
+            )
+          }
+        >
+          <Maximize2 aria-hidden="true" />
+          <span>打开内容预览窗口</span>
+        </button>
+      </div>
       <Dialog open={modalOpen} onOpenChange={handleOpenChange}>
         <DialogContent
           maxWidth="max-w-[1120px]"
@@ -264,40 +267,28 @@ export function ProjectSourcePreview({
                 {formattedVersion ? <span className={DETAIL_SECTION_BADGE_CLASS}>{formattedVersion}</span> : null}
               </div>
             </div>
-            <DialogDescription className="sr-only">浏览作品的世界书、正则与开局设定条目内容</DialogDescription>
-            <div
-              className={clsx(
-                "flex max-w-full gap-1 overflow-x-auto [scrollbar-width:none] max-preview:gap-0.5",
-                mobileReading && "max-preview:hidden",
-              )}
-              role="tablist"
-              aria-label="内容类型"
-            >
-              {PREVIEW_KINDS.map((kind) => (
-                <button
-                  key={kind}
-                  type="button"
-                  role="tab"
-                  data-kind={kind}
-                  aria-selected={previewKind === kind}
-                  className={clsx(
-                    "inline-flex flex-none items-center gap-1.5 whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3 py-2 text-sm text-muted hover:text-ink max-preview:gap-1 max-preview:px-2 max-preview:text-compact [&_svg]:size-3.5 [&_svg]:flex-none",
-                    previewKind === kind && TRIGGER_KIND_STYLE[kind].tabActive,
-                  )}
-                  onClick={() => handleTabChange(kind)}
-                >
-                  <PreviewKindIcon kind={kind} />
-                  <span>{`${PREVIEW_KIND_META[kind].label}（${project.entries[kind]}）`}</span>
-                </button>
-              ))}
-            </div>
+            <DialogDescription className="sr-only">浏览作品的世界书、正则、开局设定与外部链接</DialogDescription>
+            <PreviewTabs
+              entries={project.entries}
+              loggedIn={loggedIn}
+              selectedTab={selectedTab}
+              mobileReading={mobileReading}
+              handleTabChange={handleTabChange}
+            />
           </DialogHeader>
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             {previewLoading ? (
               <div className="grid flex-1 place-items-center p-6">
-                <p className="m-0 text-compact text-muted">正在读取{PREVIEW_KIND_META[previewKind].label}条目…</p>
+                <p className="m-0 text-compact text-muted">
+                  {selectedTab === "links"
+                    ? "正在汇总外部链接…"
+                    : `正在读取${PREVIEW_KIND_META[previewKind].label}条目…`}
+                </p>
               </div>
+            ) : null}
+            {summary ? (
+              <ProjectExternalLinks summary={summary} loggedIn={loggedIn} error={previewError} retry={retry} />
             ) : previewError ? (
               <div className="grid flex-1 place-items-center p-6">
                 <div className={DETAIL_STATE_ERROR_CLASS} role="alert">
@@ -314,7 +305,8 @@ export function ProjectSourcePreview({
                   )}
                 </div>
               </div>
-            ) : previewData ? (
+            ) : null}
+            {previewData ? (
               <div className="grid h-full min-h-0 min-w-0 flex-1 grid-cols-[minmax(260px,320px)_minmax(0,1fr)] items-stretch overflow-hidden max-preview:grid-cols-1">
                 <div
                   className={clsx(
@@ -405,5 +397,62 @@ export function ProjectSourcePreview({
         </DialogContent>
       </Dialog>
     </section>
+  );
+}
+
+function PreviewTabs({
+  entries,
+  loggedIn,
+  selectedTab,
+  mobileReading,
+  handleTabChange,
+}: {
+  entries: ProjectDetail["entries"];
+  loggedIn: boolean;
+  selectedTab: PreviewTab;
+  mobileReading: boolean;
+  handleTabChange: (tab: PreviewTab) => void;
+}) {
+  const tabs: PreviewTab[] = loggedIn ? [...PREVIEW_KINDS, "links"] : ["links"];
+  return (
+    <div
+      className={clsx(
+        "flex max-w-full gap-1 overflow-x-auto [scrollbar-width:none] max-preview:gap-0.5",
+        mobileReading && "max-preview:hidden",
+      )}
+      role="tablist"
+      aria-label="内容类型"
+    >
+      {tabs.map((kind) => (
+        <button
+          key={kind}
+          type="button"
+          role="tab"
+          data-kind={kind}
+          aria-selected={selectedTab === kind}
+          className={clsx(
+            "inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3 py-2 text-sm text-muted hover:text-ink max-preview:flex-1 max-preview:px-0 max-preview:text-compact [&_svg]:size-3.5 max-preview:[&_svg]:hidden",
+            selectedTab === kind &&
+              (kind === "links" ? "border-b-accent text-accent-strong" : TRIGGER_KIND_STYLE[kind].tabActive),
+          )}
+          onClick={() => handleTabChange(kind)}
+        >
+          {kind === "links" ? (
+            <>
+              <Link2 aria-hidden="true" />
+              外部链接
+            </>
+          ) : (
+            <>
+              <PreviewKindIcon kind={kind} />
+              <span>
+                {PREVIEW_KIND_META[kind].label}
+                <span className="max-preview:hidden">（{entries[kind]}）</span>
+              </span>
+            </>
+          )}
+        </button>
+      ))}
+    </div>
   );
 }

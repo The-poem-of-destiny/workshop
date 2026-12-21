@@ -308,6 +308,25 @@ describe("submit.mjs local check, optimistic locking, and idempotency", () => {
     assert.match(check().stderr, /2000/);
   });
 
+  it("passes ordinary scripted worldbooks beyond the Worker first-pass budget in local preflight", () => {
+    const file = path.join(createTempDir(), "book.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        entries: Array.from({ length: 550 }, (_, uid) => ({
+          uid,
+          comment: `条目 ${uid}`,
+          content: "今天天气：<%= 1 %>",
+        })),
+      }),
+    );
+    const result = runNodeScript(SUBMIT_SCRIPT, ["check", "--worldbook", file, "--checker-file", BROWSER_CHECKER_PATH]);
+    assert.equal(result.ok, true, result.stderr);
+    const { data } = JSON.parse(result.stdout);
+    assert.equal(data.gate, "pass");
+    assert.equal(data.findingCount, 0);
+  });
+
   it("enforces variableUsage via official browser-checker.js and supports --metadata", () => {
     const dir = createTempDir();
     const wbPath = path.join(dir, "wb.json");

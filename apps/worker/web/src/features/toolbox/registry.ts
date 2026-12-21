@@ -1,4 +1,4 @@
-import { ArrowLeftRight } from "lucide-react";
+import { ArrowLeftRight, Bot } from "lucide-react";
 import type { ComponentType } from "react";
 
 export interface OfficialToolDefinition {
@@ -11,6 +11,15 @@ export interface OfficialToolDefinition {
 }
 
 export const OFFICIAL_TOOLS: readonly OfficialToolDefinition[] = [
+  {
+    id: "agent-skill",
+    title: "AI 创作与投稿助手（Skill）",
+    summary:
+      "获取公开的工坊 Skill、Manifest 清单与本地打包/自检脚本，直接配合 AI 工具编写世界书与正则，按需搭配投稿令牌一键送审。",
+    tags: ["Skill", "本地创作", "免登录可用"],
+    badge: "官方维护",
+    icon: Bot,
+  },
   {
     id: "format-migrator",
     title: "新旧格式双向迁移",

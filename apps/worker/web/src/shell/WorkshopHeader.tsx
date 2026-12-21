@@ -33,7 +33,7 @@ const SubmissionTokenDialog = lazy(() =>
 );
 
 class SubmissionTokenDialogErrorBoundary extends Component<
-  { onClose: () => void; children: ReactNode },
+  { onClose: () => void; returnFocusSelector?: string; children: ReactNode },
   { failed: boolean }
 > {
   override state = { failed: false };
@@ -52,12 +52,16 @@ class SubmissionTokenDialogErrorBoundary extends Component<
             heightLimit="workflow"
             compactGutter
             maxWidth="max-w-[560px]"
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              document.querySelector<HTMLButtonElement>('[data-account-trigger="true"]')?.focus({
-                preventScroll: true,
-              });
-            }}
+            onCloseAutoFocus={
+              this.props.returnFocusSelector
+                ? (event) => {
+                    event.preventDefault();
+                    document.querySelector<HTMLElement>(this.props.returnFocusSelector ?? "")?.focus({
+                      preventScroll: true,
+                    });
+                  }
+                : undefined
+            }
           >
             <DialogHeader>
               <DialogTitle>投稿令牌暂时无法显示</DialogTitle>
@@ -194,6 +198,10 @@ function HeaderAccountControls({
   me,
   unreadNotificationsCount,
   onOpenInbox,
+  tokenDialogOpen,
+  tokenDialogReturnFocusSelector,
+  onOpenSubmissionToken,
+  onCloseSubmissionToken,
   pendingPolicyUser,
   avatarFailed,
   setAvatarFailed,
@@ -207,6 +215,10 @@ function HeaderAccountControls({
   me: ReturnType<typeof useWorkshopSession>["me"];
   unreadNotificationsCount: number;
   onOpenInbox: () => void;
+  tokenDialogOpen: boolean;
+  tokenDialogReturnFocusSelector?: string;
+  onOpenSubmissionToken: (returnFocusSelector?: string) => void;
+  onCloseSubmissionToken: () => void;
   pendingPolicyUser: ReturnType<typeof useWorkshopSession>["pendingPolicyUser"];
   avatarFailed: boolean;
   setAvatarFailed: (failed: boolean) => void;
@@ -216,16 +228,6 @@ function HeaderAccountControls({
   logout: () => void;
   login: () => void;
 }) {
-  const [tokenDialogOpen, setTokenDialogOpen] = useState(false);
-  const currentUserId = me?.id ?? null;
-  const currentUserBanned = Boolean(me?.banned);
-
-  useEffect(() => {
-    void currentUserId;
-    void currentUserBanned;
-    setTokenDialogOpen(false);
-  }, [currentUserId, currentUserBanned]);
-
   if (me) {
     const displayName = me.globalName || me.username;
     const unreadBadge = formatUnreadBadge(unreadNotificationsCount);
@@ -308,7 +310,7 @@ function HeaderAccountControls({
               className="min-h-11 w-full justify-start"
               popoverTarget={accountId}
               popoverTargetAction="hide"
-              onClick={() => setTokenDialogOpen(true)}
+              onClick={() => onOpenSubmissionToken('[data-account-trigger="true"]')}
             >
               <KeyRound aria-hidden="true" />
               <span>投稿令牌</span>
@@ -327,9 +329,19 @@ function HeaderAccountControls({
           </Button>
         </div>
         {!me.banned && tokenDialogOpen ? (
-          <SubmissionTokenDialogErrorBoundary onClose={() => setTokenDialogOpen(false)}>
-            <Suspense fallback={<SubmissionTokenDialogFallback onClose={() => setTokenDialogOpen(false)} />}>
-              <SubmissionTokenDialog open={tokenDialogOpen} onOpenChange={setTokenDialogOpen} />
+          <SubmissionTokenDialogErrorBoundary
+            key={me.id}
+            onClose={onCloseSubmissionToken}
+            returnFocusSelector={tokenDialogReturnFocusSelector}
+          >
+            <Suspense fallback={<SubmissionTokenDialogFallback onClose={onCloseSubmissionToken} />}>
+              <SubmissionTokenDialog
+                open={tokenDialogOpen}
+                onOpenChange={(nextOpen) => {
+                  if (!nextOpen) onCloseSubmissionToken();
+                }}
+                returnFocusSelector={tokenDialogReturnFocusSelector}
+              />
             </Suspense>
           </SubmissionTokenDialogErrorBoundary>
         ) : null}
@@ -391,6 +403,10 @@ export function WorkshopHeader({
   me,
   unreadNotificationsCount,
   onOpenInbox,
+  tokenDialogOpen,
+  tokenDialogReturnFocusSelector,
+  onOpenSubmissionToken,
+  onCloseSubmissionToken,
   pendingPolicyUser,
   onOpenPolicy,
   onOpenHelpDialog,
@@ -427,6 +443,10 @@ export function WorkshopHeader({
   me: ReturnType<typeof useWorkshopSession>["me"];
   unreadNotificationsCount: number;
   onOpenInbox: () => void;
+  tokenDialogOpen: boolean;
+  tokenDialogReturnFocusSelector?: string;
+  onOpenSubmissionToken: (returnFocusSelector?: string) => void;
+  onCloseSubmissionToken: () => void;
   pendingPolicyUser: ReturnType<typeof useWorkshopSession>["pendingPolicyUser"];
   onOpenPolicy: () => void;
   onOpenHelpDialog: (dialog: "faq" | "migration") => void;
@@ -704,6 +724,10 @@ export function WorkshopHeader({
           me={me}
           unreadNotificationsCount={unreadNotificationsCount}
           onOpenInbox={onOpenInbox}
+          tokenDialogOpen={tokenDialogOpen}
+          tokenDialogReturnFocusSelector={tokenDialogReturnFocusSelector}
+          onOpenSubmissionToken={onOpenSubmissionToken}
+          onCloseSubmissionToken={onCloseSubmissionToken}
           pendingPolicyUser={pendingPolicyUser}
           avatarFailed={avatarFailed}
           setAvatarFailed={setAvatarFailed}

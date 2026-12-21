@@ -1,5 +1,5 @@
 import { SUBMISSION_TOKEN_DEFAULT_DAYS, SUBMISSION_TOKEN_MAX_DAYS } from "@workshop/domain";
-import { Check, Copy, KeyRound, RefreshCcw, Trash2 } from "lucide-react";
+import { KeyRound, RefreshCcw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, formatUserError, type SubmissionTokenMetadata } from "../../api";
 import { Button } from "../../components/ui/button";
@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "../../components/ui/dialog";
 import { copyToClipboard } from "../../lib/clipboard";
+import { AgentSubmissionLinks, CopyableCodeBlock } from "./AgentSubmissionLinks";
 
 const DURATION_OPTIONS = [7, 30, 60, 90] as const;
 
@@ -34,24 +35,24 @@ function formatDateTime(iso: string | null): string {
 export function SubmissionTokenDialog({
   open,
   onOpenChange,
+  returnFocusSelector,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  returnFocusSelector?: string;
 }) {
   const [loadState, setLoadState] = useState<TokenLoadState>({ kind: "loading" });
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [expiresInDays, setExpiresInDays] = useState<number>(SUBMISSION_TOKEN_DEFAULT_DAYS);
   const [revealedToken, setRevealedToken] = useState<string | null>(null);
-  const [copiedKey, setCopiedKey] = useState<"token" | "manifest" | "skill" | null>(null);
+  const [tokenCopied, setTokenCopied] = useState(false);
   const [confirmAction, setConfirmAction] = useState<"rotate" | "revoke" | null>(null);
 
   const loadSeqRef = useRef(0);
   const copyTimerRef = useRef<number | null>(null);
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const manifestUrl = `${origin}/api/v1/agent/submission/manifest`;
-  const skillUrl = `${origin}/api/v1/agent/submission/skill.md`;
 
   const clearCopyTimer = useCallback(() => {
     if (copyTimerRef.current !== null) {
@@ -85,7 +86,7 @@ export function SubmissionTokenDialog({
       loadSeqRef.current += 1;
       clearCopyTimer();
       setRevealedToken(null);
-      setCopiedKey(null);
+      setTokenCopied(false);
       setConfirmAction(null);
       setActionError(null);
       return;
@@ -101,16 +102,17 @@ export function SubmissionTokenDialog({
     onOpenChange(nextOpen);
   };
 
-  const handleCopy = async (key: "token" | "manifest" | "skill", value: string) => {
+  const handleCopyToken = async (value: string) => {
+    setActionError(null);
     const ok = await copyToClipboard(value);
     if (!ok) {
-      setActionError("复制失败，请手动选中文本复制。");
+      setActionError("复制失败，请直接拖动选中下方完整令牌复制。");
       return;
     }
     clearCopyTimer();
-    setCopiedKey(key);
+    setTokenCopied(true);
     copyTimerRef.current = window.setTimeout(() => {
-      setCopiedKey((current) => (current === key ? null : current));
+      setTokenCopied(false);
       copyTimerRef.current = null;
     }, 2000);
   };
@@ -122,16 +124,17 @@ export function SubmissionTokenDialog({
   const performRotate = async () => {
     if (!isReady) return;
     loadSeqRef.current += 1;
+    clearCopyTimer();
     setBusy(true);
     setActionError(null);
     setConfirmAction(null);
     setRevealedToken(null);
-    setCopiedKey(null);
+    setTokenCopied(false);
     try {
       const result = await api.rotateSubmissionToken(expiresInDays);
       setLoadState({ kind: "ready", token: result.status });
       setRevealedToken(result.token);
-      setCopiedKey(null);
+      setTokenCopied(false);
     } catch (err) {
       setActionError(formatUserError(err) || "生成或刷新投稿令牌失败，请先核对当前状态后重试。");
       await loadStatus({ preserveActionError: true });
@@ -143,11 +146,12 @@ export function SubmissionTokenDialog({
   const performRevoke = async () => {
     if (!isReady) return;
     loadSeqRef.current += 1;
+    clearCopyTimer();
     setBusy(true);
     setActionError(null);
     setConfirmAction(null);
     setRevealedToken(null);
-    setCopiedKey(null);
+    setTokenCopied(false);
     try {
       await api.revokeSubmissionToken();
       setLoadState({ kind: "ready", token: null });
@@ -188,10 +192,14 @@ export function SubmissionTokenDialog({
         maxWidth="max-w-[560px]"
         compactGutter
         mobileSheet
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          document.querySelector<HTMLElement>('[data-account-trigger="true"]')?.focus();
-        }}
+        onCloseAutoFocus={
+          returnFocusSelector
+            ? (event) => {
+                event.preventDefault();
+                document.querySelector<HTMLElement>(returnFocusSelector)?.focus();
+              }
+            : undefined
+        }
       >
         <DialogHeader className="space-y-1.5">
           <DialogTitle className="flex items-center gap-2">
@@ -221,25 +229,12 @@ export function SubmissionTokenDialog({
               <p className="text-xs font-medium text-accent-strong">
                 新令牌已生成（仅本次显示，关闭弹窗后无法再次查看）：
               </p>
-              <div className="flex items-center gap-2">
-                <code className="min-w-0 flex-1 overflow-x-auto rounded border border-border bg-surface-raised px-2.5 py-2 font-mono text-xs text-ink select-all">
-                  {revealedToken}
-                </code>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  className="shrink-0"
-                  onClick={() => void handleCopy("token", revealedToken)}
-                >
-                  {copiedKey === "token" ? (
-                    <Check aria-hidden="true" className="size-3.5" />
-                  ) : (
-                    <Copy aria-hidden="true" className="size-3.5" />
-                  )}
-                  <span>{copiedKey === "token" ? "已复制" : "复制"}</span>
-                </Button>
-              </div>
+              <CopyableCodeBlock
+                value={revealedToken}
+                copied={tokenCopied}
+                onCopy={() => void handleCopyToken(revealedToken)}
+                highlight
+              />
             </div>
           ) : null}
 
@@ -337,40 +332,9 @@ export function SubmissionTokenDialog({
             </div>
           </div>
 
-          <div className="space-y-2 rounded-lg border border-border bg-surface-raised p-3.5">
+          <div className="space-y-2.5 rounded-lg border border-border bg-surface-raised p-3.5">
             <p className="text-xs font-medium text-ink">给 AI Agent 的接入地址（无需登录，自动检查更新）</p>
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <span className="w-16 shrink-0 text-[11px] text-muted">Skill</span>
-                <code className="min-w-0 flex-1 truncate rounded border border-border bg-surface px-2 py-1 font-mono text-[11px] text-ink">
-                  {skillUrl}
-                </code>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  className="h-7 shrink-0 px-2 text-xs"
-                  onClick={() => void handleCopy("skill", skillUrl)}
-                >
-                  {copiedKey === "skill" ? "已复制" : "复制"}
-                </Button>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="w-16 shrink-0 text-[11px] text-muted">Manifest</span>
-                <code className="min-w-0 flex-1 truncate rounded border border-border bg-surface px-2 py-1 font-mono text-[11px] text-ink">
-                  {manifestUrl}
-                </code>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  className="h-7 shrink-0 px-2 text-xs"
-                  onClick={() => void handleCopy("manifest", manifestUrl)}
-                >
-                  {copiedKey === "manifest" ? "已复制" : "复制"}
-                </Button>
-              </div>
-            </div>
+            <AgentSubmissionLinks origin={origin} onCopyError={setActionError} />
           </div>
         </DialogBody>
       </DialogContent>
