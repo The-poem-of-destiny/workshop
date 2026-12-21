@@ -173,7 +173,8 @@ async function checkReviewRecheckSelection({ base, browser, observePage, check }
     });
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "审核台", exact: true }).click();
-    const queue = page.getByTestId("review-queue-item");
+    const queueAside = page.getByRole("complementary", { name: "待审核队列", exact: true });
+    const queue = queueAside.getByRole("button");
     const first = queue.filter({ hasText: "E2E Pending" });
     await first.click();
     await Promise.all([
@@ -185,13 +186,15 @@ async function checkReviewRecheckSelection({ base, browser, observePage, check }
     ]);
     await queue.filter({ hasText: "E2E Approve" }).click();
     const task = page.getByRole("dialog", { name: /^审核 · E2E Approve ·/ });
+    const approveButton = task.getByRole("button", { name: /^(人工)?批准$/ });
+    const rejectButton = task.getByRole("button", { name: "拒绝", exact: true });
     const baseline = task.locator(".review-baseline");
     const original = await baseline.textContent();
-    const counts = page.getByTestId("review-queue-count");
+    const counts = queueAside.getByText(/^已加载 \d+ \/ 待审 /);
     const beforeRecheck = await counts.textContent();
     release.resolve();
     await first.getByText(/排队中/).waitFor();
-    assert(await task.getByTestId("review-approve").isEnabled(), "a different submission remains reviewable");
+    assert(await approveButton.isEnabled(), "a different submission remains reviewable");
     assert((await baseline.textContent()) === original, "a different submission retains its comparison");
 
     const recheck = task.getByRole("button", { name: "重新检查" });
@@ -219,8 +222,8 @@ async function checkReviewRecheckSelection({ base, browser, observePage, check }
     await page.clock.install();
     await recheck.click();
     await baseline.waitFor({ state: "hidden" });
-    assert(await task.getByTestId("review-approve").isDisabled(), "the selected recheck blocks approval");
-    assert(await task.getByTestId("review-reject").isDisabled(), "the selected recheck blocks rejection");
+    assert(await approveButton.isDisabled(), "the selected recheck blocks approval");
+    assert(await rejectButton.isDisabled(), "the selected recheck blocks rejection");
     assert((await counts.textContent()) === beforeRecheck, "rechecks do not remove pending submissions");
 
     // A late comparison must not settle a newer recheck on the same submission.
@@ -230,13 +233,13 @@ async function checkReviewRecheckSelection({ base, browser, observePage, check }
       .getByText(/排队中/)
       .waitFor({ state: "hidden" });
     assert(await recheck.isDisabled(), "a second recheck waits for the first comparison");
-    assert(await task.getByTestId("review-reject").isDisabled(), "no decision with a partial result");
+    assert(await rejectButton.isDisabled(), "no decision with a partial result");
     comparison.resolve();
     await baseline.waitFor();
     assert(await recheck.isEnabled(), "recheck available after the comparison settles");
-    assert(await task.getByTestId("review-approve").isEnabled(), "review available after the comparison settles");
+    assert(await approveButton.isEnabled(), "review available after the comparison settles");
     assert((await counts.textContent()) === beforeRecheck, "poll completion does not add another pending submission");
-    await task.getByTestId("review-approve").click();
+    await approveButton.click();
     const manual = page.getByRole("dialog", { name: "确认人工批准？", exact: true });
     await manual.getByText("本地预检：缺少检查", { exact: true }).waitFor();
     await manual.getByText("服务端门禁：通过", { exact: true }).waitFor();
@@ -259,11 +262,13 @@ async function checkAdminApproves(ctx, state) {
     await observePage(page);
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "审核台", exact: true }).click();
-    await page.getByTestId("review-queue-item").filter({ hasText: "E2E Pending" }).click();
-    await page.getByTestId("review-action-bar").waitFor();
+    const queue = page.getByRole("complementary", { name: "待审核队列", exact: true }).getByRole("button");
+    const actionReject = page.getByRole("button", { name: "拒绝", exact: true });
+    await queue.filter({ hasText: "E2E Pending" }).click();
+    await actionReject.waitFor();
     await page.getByRole("searchbox", { name: "搜索当前队列", exact: true }).fill("E2E Approve");
-    await page.getByTestId("review-action-bar").waitFor({ state: "hidden" });
-    const item = page.getByTestId("review-queue-item").filter({ hasText: "E2E Approve" }).first();
+    await actionReject.waitFor({ state: "hidden" });
+    const item = queue.filter({ hasText: "E2E Approve" }).first();
     await item.waitFor({ state: "visible", timeout: 15_000 });
     await item.focus();
     const opener = await item.elementHandle();
@@ -283,7 +288,7 @@ async function checkAdminApproves(ctx, state) {
       "review retains full ordinary tags and stored abbreviations",
     );
     await screenshot(page, "review-detail");
-    await task.getByTestId("review-approve").click();
+    await task.getByRole("button", { name: /^(人工)?批准$/ }).click();
     const confirmation = page.getByRole("dialog", { name: /确认.*批准/ });
     await confirmation.getByText(/E2E Approve.*第 1 版/).waitFor();
     await page.locator(".review-reason textarea").fill("e2e approval reason");
@@ -297,10 +302,7 @@ async function checkAdminApproves(ctx, state) {
       page.getByRole("button", { name: /^确认(人工)?批准$/ }).click(),
     ]);
     assert(review.ok(), `approve ${review.status()}: ${await review.text()}`);
-    await page
-      .getByTestId("review-queue-item")
-      .filter({ hasText: "E2E Approve" })
-      .waitFor({ state: "hidden", timeout: 10_000 });
+    await queue.filter({ hasText: "E2E Approve" }).waitFor({ state: "hidden", timeout: 10_000 });
     await task.waitFor({ state: "hidden" });
     await page.waitForFunction(() => document.activeElement?.id === "review-queue-search");
     let detail;
@@ -325,16 +327,17 @@ async function checkAdminRejects(ctx, state) {
     await observePage(page);
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "审核台", exact: true }).click();
-    const item = page.getByTestId("review-queue-item").filter({ hasText: "E2E Pending" }).first();
+    const queue = page.getByRole("complementary", { name: "待审核队列", exact: true }).getByRole("button");
+    const item = queue.filter({ hasText: "E2E Pending" }).first();
     await item.waitFor({ state: "visible", timeout: 15_000 });
     await item.click();
     const task = page.getByRole("dialog", { name: /^审核 · E2E Pending ·/ });
-    await task.getByTestId("review-reject").click();
+    const rejectButton = task.getByRole("button", { name: "拒绝", exact: true });
+    await rejectButton.click();
     const rejectConfirm = page.getByRole("button", { name: /^确认拒绝$/ });
     await rejectConfirm.waitFor({ state: "visible", timeout: 10_000 });
     assert(
-      (await rejectConfirm.isDisabled()) &&
-        (await page.getByTestId("review-queue-item").filter({ hasText: "E2E Pending" }).count()) > 0,
+      (await rejectConfirm.isDisabled()) && (await queue.filter({ hasText: "E2E Pending" }).count()) > 0,
       "reject without a reason keeps the submission queued",
     );
     const reason = page.getByRole("textbox", { name: /拒绝理由/ });
@@ -355,7 +358,7 @@ async function checkAdminRejects(ctx, state) {
     await discard.accept();
     await cancel;
     await rejectConfirm.waitFor({ state: "hidden" });
-    await task.getByTestId("review-reject").click();
+    await rejectButton.click();
     assert((await reason.inputValue()) === "" && (await rejectConfirm.isDisabled()), "discard clears the reason");
     await reason.fill("e2e rejection reason");
 
@@ -374,9 +377,12 @@ async function checkAdminRejects(ctx, state) {
     await page.locator(".review-detail-pane").getByRole("alert").filter({ hasText: "提交状态或版本已变化" }).waitFor();
     const retry = page.getByRole("button", { name: "重试", exact: true });
     await retry.waitFor();
-    assert(!(await page.getByTestId("review-action-bar").isVisible()), "stale evidence cannot be decided");
+    assert(
+      !(await page.getByRole("button", { name: "拒绝", exact: true }).isVisible()),
+      "stale evidence cannot be decided",
+    );
     await retry.click();
-    await task.getByTestId("review-reject").click();
+    await rejectButton.click();
     assert(
       (await page.locator(".review-reason textarea").inputValue()) === "e2e rejection reason",
       "the same submission and decision recover the draft reason",
@@ -392,10 +398,7 @@ async function checkAdminRejects(ctx, state) {
       rejectConfirm.click(),
     ]);
     assert(review.ok(), `reject ${review.status()}: ${await review.text()}`);
-    await page
-      .getByTestId("review-queue-item")
-      .filter({ hasText: "E2E Pending" })
-      .waitFor({ state: "hidden", timeout: 10_000 });
+    await queue.filter({ hasText: "E2E Pending" }).waitFor({ state: "hidden", timeout: 10_000 });
     let entry;
     for (let attempt = 0; attempt < 40; attempt += 1) {
       const mine = await api("/api/v1/me/projects", {}, tokens.author);

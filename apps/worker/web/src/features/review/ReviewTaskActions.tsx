@@ -36,7 +36,7 @@ export function ReviewTaskActions({
       >
         返回队列
       </button>
-      <div className="flex flex-1 items-center gap-2 max-md:flex-wrap max-md:gap-1.5" data-testid="review-action-bar">
+      <div className="flex flex-1 items-center gap-2 max-md:flex-wrap max-md:gap-1.5">
         <button
           className={`${REVIEW_BTN_SECONDARY} ${ACTION_BTN_MOBILE}`}
           type="button"
@@ -72,7 +72,6 @@ export function ReviewTaskActions({
           disabled={busy || checking}
           title={checking ? "检查完成前不能批准" : "主动重新检查可选"}
           onClick={() => openDecision("approve")}
-          data-testid="review-approve"
         >
           {manualApproval ? "人工批准" : "批准"}
         </button>
@@ -82,7 +81,6 @@ export function ReviewTaskActions({
           disabled={busy || checking}
           title={checking ? "检查完成前不能拒绝" : undefined}
           onClick={() => openDecision("reject")}
-          data-testid="review-reject"
         >
           拒绝
         </button>
