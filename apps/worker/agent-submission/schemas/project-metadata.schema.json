@@ -76,7 +76,7 @@
       "maximum": 3
     },
     "requirements": {
-      "description": "给玩家看的必需依赖、冲突、覆盖和可选搭配。修改草稿时省略则保留，明确传 null 才清除。",
+      "description": "给玩家看的作者安装说明：列出必需依赖、冲突、覆盖和可选搭配。仅用于展示，不会自动安装依赖、阻止安装或替换内容。修改草稿时省略则保留，明确传 null 才清除。",
       "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/Requirements" }]
     },
     "variableUsage": {
@@ -155,14 +155,14 @@
             "properties": {
               "target": { "$ref": "#/$defs/RequirementTarget" },
               "mode": {
-                "description": "conflict 表示不宜共用；override 表示本作品会覆盖指定内容。",
+                "description": "conflict 表示两者不兼容，不建议同时使用；override 表示本作品会替代目标的内容或行为。此处只声明关系。",
                 "enum": ["conflict", "override"]
               }
             }
           }
         },
         "recommended": {
-          "description": "非必需的推荐搭配；可用 note 写推荐原因。",
+          "description": "作者建议搭配安装的内容，不是运行所需依赖，也不会影响工坊编辑推荐或发现排序；可用 note 写推荐原因。",
           "type": "array",
           "maxItems": 50,
           "items": {
