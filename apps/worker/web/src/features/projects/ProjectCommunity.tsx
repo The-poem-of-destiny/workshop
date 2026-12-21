@@ -89,12 +89,16 @@ export function ProjectCommunity({
   const recommendationPending = useRef(false);
   const [editedComment, setEditedComment] = useState<string | null>(null);
   const recommendationComment = editedComment ?? interaction?.recommendation?.comment ?? "";
-  const [durationDays, setDurationDays] = useState<14 | 30>(30);
+  const defaultDurationDays = 30;
+  const [durationDays, setDurationDays] = useState<14 | 30>(defaultDurationDays);
   const [recommendationSaving, setRecommendationSaving] = useState(false);
   const [recommendationStatus, setRecommendationStatus] = useState<string | null>(null);
   const [recommendationError, setRecommendationError] = useState<string | null>(null);
   const [recommendationOpen, setRecommendationOpen] = useState(false);
-  const recommendationDirty = recommendationComment !== (interaction?.recommendation?.comment ?? "");
+  const needsDuration = isStaff && canRecommend && !interaction?.recommendation?.expiresAt;
+  const recommendationDirty =
+    recommendationComment !== (interaction?.recommendation?.comment ?? "") ||
+    (needsDuration && durationDays !== defaultDurationDays);
   useReportDetailExitState(reportDetailExitState, "recommendation", recommendationDirty, recommendationSaving);
   const saveRecommendation = (remove: boolean): void => {
     const projectVersionId = remove ? interaction?.recommendation?.projectVersionId : project.publishedVersionId;
@@ -109,7 +113,6 @@ export function ProjectCommunity({
     setRecommendationSaving(true);
     setRecommendationStatus(null);
     setRecommendationError(null);
-    const needsDuration = isStaff && (!interaction.recommendation || !interaction.recommendation.expiresAt);
     void api
       .playerRecommendation(
         project.id,
@@ -131,6 +134,7 @@ export function ProjectCommunity({
               },
         }));
         setEditedComment(remove ? "" : comment);
+        setDurationDays(defaultDurationDays);
         setRecommendationStatus(remove ? "当前版本推荐已撤回。" : "当前版本推荐已保存。");
       })
       .catch((reason) => {
@@ -290,7 +294,7 @@ export function ProjectCommunity({
         <section className="flex flex-col gap-2.5 border-t border-dashed border-border pt-2.5" aria-label="版本推荐">
           <h4 className="m-0 text-compact font-semibold text-ink">{isStaff ? "编辑推荐" : "推荐当前版本"}</h4>
           {hint ? <p className={DETAIL_HINT_CLASS}>{hint}</p> : null}
-          {isStaff && (!interaction?.recommendation || !interaction.recommendation.expiresAt) && canRecommend ? (
+          {needsDuration ? (
             <label className="m-0 flex flex-col gap-1.5">
               <span className="text-compact leading-snug text-muted">有效期</span>
               <select
