@@ -212,7 +212,7 @@ async function checkAnonymousSearchAndDetail(ctx, state) {
     await detail.getByRole("heading", { name: "E2E Project", exact: true }).waitFor();
     await checkDetailDates(detail, "2026-12-15", "2026-12-15");
     await checkPublishedCover(detail.locator(".media-stage"), "project detail");
-    const mediaTrigger = detail.locator(".media-stage").getByRole("button", { name: /^查看大图：/ });
+    const mediaTrigger = detail.locator(".media-stage").getByRole("button", { name: /^查看大图：/, disabled: false });
     await mediaTrigger.click();
     const lightbox = page.getByRole("dialog", { name: "封面", exact: true });
     await lightbox.waitFor({ state: "visible" });

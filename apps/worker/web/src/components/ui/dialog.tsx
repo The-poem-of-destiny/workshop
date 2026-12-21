@@ -68,8 +68,16 @@ function useDismissableLayerSync(active = true) {
   }, [active]);
 }
 
-function isFloatingLayerTarget(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest("[data-workshop-floating-layer]") !== null;
+function guardFloatingLayer<E extends { target: EventTarget | null; preventDefault: () => void }>(
+  handler?: (event: E) => void,
+) {
+  return (event: E) => {
+    if (event.target instanceof Element && event.target.closest("[data-workshop-floating-layer]") !== null) {
+      event.preventDefault();
+      return;
+    }
+    handler?.(event);
+  };
 }
 
 const DialogContent = forwardRef<
@@ -107,27 +115,9 @@ const DialogContent = forwardRef<
           className,
           maxWidth,
         )}
-        onPointerDownOutside={(event) => {
-          if (isFloatingLayerTarget(event.target)) {
-            event.preventDefault();
-            return;
-          }
-          onPointerDownOutside?.(event);
-        }}
-        onFocusOutside={(event) => {
-          if (isFloatingLayerTarget(event.target)) {
-            event.preventDefault();
-            return;
-          }
-          onFocusOutside?.(event);
-        }}
-        onInteractOutside={(event) => {
-          if (isFloatingLayerTarget(event.target)) {
-            event.preventDefault();
-            return;
-          }
-          onInteractOutside?.(event);
-        }}
+        onPointerDownOutside={guardFloatingLayer(onPointerDownOutside)}
+        onFocusOutside={guardFloatingLayer(onFocusOutside)}
+        onInteractOutside={guardFloatingLayer(onInteractOutside)}
         {...props}
       >
         {children}
@@ -186,6 +176,6 @@ export {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  isFloatingLayerTarget,
+  guardFloatingLayer,
   useDismissableLayerSync,
 };

@@ -1,8 +1,9 @@
 import { clsx } from "clsx";
-import { ChevronLeft, ChevronRight, Expand, RefreshCcw } from "lucide-react";
+import { ChevronLeft, ChevronRight, RefreshCcw } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ProjectDetail, ProjectSummary } from "../../api";
 import { ImageLightbox, type ImageLightboxItem } from "../../components/ui/image-lightbox";
+import { useHorizontalSwipe } from "../../components/ui/use-horizontal-swipe";
 import { DETAIL_SUBTLE_BTN_CLASS } from "./detailStyles";
 import { projectCoverStyle } from "./projectCoverStyle";
 import { ProjectTypeIcon } from "./projectTypeIcons";
@@ -10,7 +11,7 @@ import { ProjectTypeIcon } from "./projectTypeIcons";
 type MediaItem = { slot: number; url: string; cover: boolean };
 
 const MEDIA_NAV_CLASS =
-  "absolute top-1/2 z-[2] grid size-8.5 -translate-y-1/2 place-items-center rounded-full border border-border-strong bg-black/50 text-ink hover:bg-black/75 [&_svg]:size-4.5";
+  "pointer-events-none absolute top-1/2 z-[2] grid size-8.5 -translate-y-1/2 place-items-center rounded-full border border-border-strong bg-black/50 text-ink opacity-0 transition duration-150 group-hover/stage:pointer-events-auto group-hover/stage:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 hover:bg-black/75 [@media(hover:none),(pointer:coarse)]:hidden [&_svg]:size-4.5";
 
 function mediaLabel(item: MediaItem): string {
   return item.cover ? "封面" : `项目图片 ${item.slot + 1}`;
@@ -27,7 +28,7 @@ export function ProjectMedia({
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [retryState, setRetryState] = useState<{ url: string; count: number }>({ url: "", count: 0 });
   const [loadState, setLoadState] = useState<{ key: string; status: "loaded" | "failed" } | null>(null);
-  const [failedThumbs, setFailedThumbs] = useState<Set<string>>(() => new Set());
+  const [failedThumbs, setFailedThumbs] = useState<Record<string, true>>({});
   const stageRef = useRef<HTMLDivElement | null>(null);
   const stageImgRef = useRef<HTMLImageElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -68,7 +69,7 @@ export function ProjectMedia({
 
   useLayoutEffect(() => {
     const img = stageImgRef.current;
-    if (!stageImageKey || !img || !img.complete || img.naturalWidth <= 0) return;
+    if (!stageImageKey || !img || !img.isConnected || !img.complete || img.naturalWidth <= 0) return;
     setLoadState((current) =>
       current?.key === stageImageKey && current.status === "loaded"
         ? current
@@ -81,13 +82,24 @@ export function ProjectMedia({
     setSelectedMedia((current) => (current + offset + mediaItems.length) % mediaItems.length);
   };
 
+  const swipe = useHorizontalSwipe({
+    enabled: mediaItems.length > 1,
+    onPrev: () => changeMedia(-1),
+    onNext: () => changeMedia(1),
+  });
+
   const activeMediaLabel = activeMedia ? mediaLabel(activeMedia) : "";
 
   return (
     <section className="col-start-1 row-start-1 flex min-w-0 flex-col gap-2.5" aria-label="项目封面与图片">
       <div
         ref={stageRef}
-        className="media-stage relative grid aspect-video min-h-0 min-w-0 grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded-lg border border-border bg-bg"
+        className={clsx(
+          "media-stage group/stage relative grid aspect-video min-h-0 min-w-0 select-none grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded-lg border border-border bg-bg",
+          mediaItems.length > 1 && "touch-pan-y",
+          swipe.dragging && "cursor-grabbing",
+        )}
+        {...swipe.handlers}
       >
         {activeMedia ? (
           <>
@@ -95,12 +107,15 @@ export function ProjectMedia({
               ref={triggerRef}
               type="button"
               className={clsx(
-                "group relative block size-full min-h-0 min-w-0 overflow-hidden border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-strong",
-                imageStatus === "loaded" ? "cursor-zoom-in" : "cursor-default",
+                "relative block size-full min-h-0 min-w-0 overflow-hidden border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-strong disabled:cursor-default",
+                swipe.dragging ? "cursor-grabbing" : imageStatus === "loaded" ? "cursor-zoom-in" : "cursor-default",
               )}
+              style={swipe.dragOffset !== 0 ? { transform: `translateX(${swipe.dragOffset}px)` } : undefined}
+              disabled={imageStatus === "failed"}
               aria-label={`查看大图：${activeMediaLabel}`}
-              aria-disabled={imageStatus !== "loaded" || undefined}
+              aria-disabled={imageStatus === "loading" || undefined}
               onClick={() => {
+                if (swipe.consumeSuppressedClick()) return;
                 if (imageStatus === "loaded") setLightboxOpen(true);
               }}
             >
@@ -109,23 +124,15 @@ export function ProjectMedia({
                 key={stageImageKey}
                 src={activeMedia.url}
                 alt={`${project.title}${activeMedia.cover ? " 封面" : " 项目图片"}`}
+                draggable={false}
                 className={clsx(
-                  "block size-full object-contain transition-opacity duration-150",
+                  "block size-full select-none object-contain transition-opacity duration-150",
                   imageStatus === "loaded" ? "opacity-100" : "opacity-0",
                 )}
                 style={activeMedia.cover ? projectCoverStyle(project) : undefined}
                 onLoad={() => setLoadState({ key: stageImageKey, status: "loaded" })}
                 onError={() => setLoadState({ key: stageImageKey, status: "failed" })}
               />
-              {imageStatus === "loaded" ? (
-                <span
-                  className="pointer-events-none absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/60 px-2.5 py-1 text-xs font-medium text-ink/90 backdrop-blur-xs transition-colors group-hover:border-accent/55 group-hover:bg-black/80 group-hover:text-accent-strong"
-                  aria-hidden="true"
-                >
-                  <Expand className="size-3.5 flex-none" />
-                  <span>查看大图</span>
-                </span>
-              ) : null}
             </button>
             {imageStatus === "loading" ? (
               <p className="pointer-events-none absolute inset-0 m-0 grid place-items-center p-5 text-center text-sm leading-relaxed text-muted">
@@ -140,6 +147,7 @@ export function ProjectMedia({
                 <p className="m-0">图片加载失败</p>
                 <button
                   type="button"
+                  data-swipe-ignore
                   className={DETAIL_SUBTLE_BTN_CLASS}
                   onClick={() => setRetryState({ url: activeMedia.url, count: imageRetry + 1 })}
                 >
@@ -173,6 +181,7 @@ export function ProjectMedia({
             <button
               className={`${MEDIA_NAV_CLASS} left-3`}
               type="button"
+              data-swipe-ignore
               aria-label="上一张图片"
               onClick={() => changeMedia(-1)}
             >
@@ -181,6 +190,7 @@ export function ProjectMedia({
             <button
               className={`${MEDIA_NAV_CLASS} right-3`}
               type="button"
+              data-swipe-ignore
               aria-label="下一张图片"
               onClick={() => changeMedia(1)}
             >
@@ -203,21 +213,16 @@ export function ProjectMedia({
               aria-pressed={index === selectedMedia}
               onClick={() => setSelectedMedia(index)}
             >
-              {failedThumbs.has(item.url) ? (
+              {failedThumbs[item.url] ? (
                 <span className="text-xs text-muted">图片</span>
               ) : (
                 <img
                   src={item.url}
                   alt=""
+                  draggable={false}
                   className="size-full object-cover"
                   style={item.cover ? projectCoverStyle(project) : undefined}
-                  onError={() =>
-                    setFailedThumbs((current) => {
-                      const next = new Set(current);
-                      next.add(item.url);
-                      return next;
-                    })
-                  }
+                  onError={() => setFailedThumbs((current) => ({ ...current, [item.url]: true }))}
                 />
               )}
             </button>
@@ -231,12 +236,13 @@ export function ProjectMedia({
         onIndexChange={setSelectedMedia}
         onOpenChange={setLightboxOpen}
         onCloseAutoFocus={(event) => {
-          event.preventDefault();
           const target =
             triggerRef.current?.isConnected && !triggerRef.current.disabled
               ? triggerRef.current
               : stageRef.current?.querySelector<HTMLElement>("button:not(:disabled)");
-          target?.focus({ preventScroll: true });
+          if (!target) return;
+          event.preventDefault();
+          target.focus({ preventScroll: true });
         }}
       />
     </section>
