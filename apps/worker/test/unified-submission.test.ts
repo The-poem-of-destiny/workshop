@@ -179,6 +179,14 @@ async function run(id: string) {
   expect(response.status).toBe(200);
   return response.json();
 }
+async function variablePreview(id: string) {
+  const url = `https://workshop.test/api/v1/projects/${id}/preview/variables`;
+  expect((await SELF.fetch(url)).status).toBe(401);
+  const response = await SELF.fetch(url, { headers: { authorization: "Bearer author-token" } });
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toContain("no-store");
+  return response.json() as Promise<{ versionId: string; variableUsage: unknown }>;
+}
 async function publicProject(id: string) {
   const response = await SELF.fetch(new URL(`/api/v1/projects/${id}`, "https://workshop.test").toString(), undefined);
   expect(response.status).toBe(200);
@@ -723,7 +731,7 @@ describe("unified frozen submissions", () => {
   );
 
   it("auto-extracts ordinary EJS variable writes without blocking and auto-publishes wide-scope writes once confirmed", async () => {
-    // 1. Ordinary variable write: no manual variableUsage needed -> auto-publishes & populates detail variableUsage
+    // 1. Ordinary variable write: no manual variableUsage needed -> auto-publishes & populates the protected variable preview
     const ordinaryDraft = await create();
     const ordinaryBook = JSON.stringify({
       entries: [
@@ -747,7 +755,10 @@ describe("unified frozen submissions", () => {
     expect(ordinaryDetail.submission.checkReport?.routeGate).toBe("pass");
     expect(ordinaryDetail.submission.checkReport?.findings).toEqual([]);
     const ordinaryPublic = await publicProject(ordinaryDraft.id);
-    expect(ordinaryPublic.variableUsage).toEqual({
+    expect(ordinaryPublic).not.toHaveProperty("variableUsage");
+    const preview = await variablePreview(ordinaryDraft.id);
+    expect(preview.versionId).toBe(ordinaryPublic.publishedVersionId);
+    expect(preview.variableUsage).toEqual({
       schemaVersion: 1,
       entries: [
         { scope: "stat_data", path: "事件.测试任务.阶段", access: "write", source: "auto" },
@@ -815,10 +826,11 @@ describe("unified frozen submissions", () => {
     expect(clearedDetail.submission.checkReport?.routeGate).toBe("pass");
     expect(clearedDetail.submission.checkReport?.findings).toEqual([]);
 
-    // Verify GET /api/v1/projects/:id exposes both clearContainer: true on 主角.背包 and auto-extracted ordinary path.
+    // Verify the authenticated variable preview exposes both clearContainer: true on 主角.背包 and auto-extracted ordinary path.
     const publishedDetail = await publicProject(draft.id);
     expect(publishedDetail.publishedVersionId).toBe(draft.versionId);
-    expect(publishedDetail.variableUsage).toEqual({
+    expect(publishedDetail).not.toHaveProperty("variableUsage");
+    expect((await variablePreview(draft.id)).variableUsage).toEqual({
       schemaVersion: 1,
       entries: [
         { scope: "stat_data", path: "主角.背包", access: "write", source: "manual", clearContainer: true },

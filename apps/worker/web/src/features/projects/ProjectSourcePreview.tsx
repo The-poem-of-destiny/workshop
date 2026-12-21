@@ -20,18 +20,16 @@ import {
   WorldbookEntryList,
 } from "./ProjectSourcePreviewParts";
 import { ProjectVariableUsage } from "./ProjectVariableUsage";
-import { useProjectPreview } from "./useProjectPreview";
+import { type PreviewTab, useProjectPreview } from "./useProjectPreview";
 import {
   buildWorldbookGroups,
   defaultPreviewKind,
   formatPreviewEntryName,
   PREVIEW_KIND_META,
   PREVIEW_KINDS,
-  type PreviewKind,
   VERSION_DRIFT_ERROR,
 } from "./worldbookPreview";
 
-type PreviewTab = PreviewKind | "links" | "variables";
 const TAB_ACTIVE: Record<PreviewTab, string> = {
   worldbook: "border-b-kind-worldbook text-kind-worldbook",
   regex: "border-b-kind-regex text-kind-regex",
@@ -39,21 +37,20 @@ const TAB_ACTIVE: Record<PreviewTab, string> = {
   links: "border-b-accent text-accent-strong",
   variables: "border-b-accent text-accent-strong",
 };
-export function ProjectSourcePreview({
-  project,
-  projectType,
-  projectTitle,
-  versionLabel,
-  loggedIn,
-  authorTokenEstimate,
-}: {
+type PreviewProps = {
   project: ProjectDetail;
   projectType?: ProjectType;
   projectTitle?: string;
   versionLabel: string | null;
-  loggedIn: boolean;
   authorTokenEstimate?: AuthorTokenEstimateContract | null;
-}) {
+};
+
+export function ProjectSourcePreview({ loggedIn, ...props }: PreviewProps & { loggedIn: boolean }) {
+  if (!loggedIn) return <p className="m-0 text-compact text-muted">登录后可查看条目内容预览。</p>;
+  return <MemberPreview {...props} />;
+}
+
+function MemberPreview({ project, projectType, projectTitle, versionLabel, authorTokenEstimate }: PreviewProps) {
   const resolvedProjectType = projectType ?? project.projectType;
   const resolvedProjectTitle = projectTitle ?? project.title;
   const formatContext = useMemo(
@@ -62,14 +59,12 @@ export function ProjectSourcePreview({
   );
   const [modalOpen, setModalOpen] = useState(false);
   const previewOpener = useRef<HTMLButtonElement | null>(null);
-  const [tab, setTab] = useState<PreviewTab>(() => (loggedIn ? defaultPreviewKind(project.entries) : "links"));
-  const selectedTab = loggedIn || tab === "variables" ? tab : "links";
+  const [selectedTab, setTab] = useState<PreviewTab>(() => defaultPreviewKind(project.entries));
   const previewKind =
     selectedTab === "links" || selectedTab === "variables" ? defaultPreviewKind(project.entries) : selectedTab;
-  const { previewData, previewLoading, previewError, summary, retry } = useProjectPreview(
+  const { previewData, previewLoading, previewError, summary, variables, retry } = useProjectPreview(
     project,
-    selectedTab === "variables" ? null : selectedTab,
-    loggedIn,
+    selectedTab,
     modalOpen,
   );
   const [previewSearch, setPreviewSearch] = useState("");
@@ -77,12 +72,12 @@ export function ProjectSourcePreview({
   const [mobileReading, setMobileReading] = useState(false);
   const [behaviorOpen, setBehaviorOpen] = useState(false);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each tab, session or dialog transition starts a fresh reading position.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each tab or dialog transition starts a fresh reading position.
   useEffect(() => {
     setPreviewSearch("");
     setPreviewEntryKey(null);
     setMobileReading(false);
-  }, [selectedTab, loggedIn, modalOpen]);
+  }, [selectedTab, modalOpen]);
 
   const formattedVersion = versionLabel ? `v${versionLabel.replace(/^v/i, "")}` : null;
 
@@ -145,9 +140,6 @@ export function ProjectSourcePreview({
             ).join(" · ")}
           </p>
           <p className="m-0 text-compact text-muted">安装前请核对条目内容、外部链接和变量影响。</p>
-          {!loggedIn && (
-            <p className="m-0 text-xs text-muted">访客可查看公开说明中的链接和变量影响，登录后可阅读条目。</p>
-          )}
         </div>
         <button
           type="button"
@@ -207,7 +199,6 @@ export function ProjectSourcePreview({
             </DialogDescription>
             <PreviewTabs
               entries={project.entries}
-              loggedIn={loggedIn}
               selectedTab={selectedTab}
               mobileReading={mobileReading}
               handleTabChange={handleTabChange}
@@ -215,18 +206,20 @@ export function ProjectSourcePreview({
           </DialogHeader>
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            {selectedTab === "variables" && <ProjectVariableUsage value={project.variableUsage} />}
+            {variables && <ProjectVariableUsage value={variables.variableUsage} />}
             {previewLoading ? (
               <div className="grid flex-1 place-items-center p-6">
                 <p className="m-0 text-compact text-muted">
                   {selectedTab === "links"
                     ? "正在汇总外部链接…"
-                    : `正在读取${PREVIEW_KIND_META[previewKind].label}条目…`}
+                    : selectedTab === "variables"
+                      ? "正在读取变量影响…"
+                      : `正在读取${PREVIEW_KIND_META[previewKind].label}条目…`}
                 </p>
               </div>
             ) : null}
             {summary ? (
-              <ProjectExternalLinks summary={summary} loggedIn={loggedIn} error={previewError} retry={retry} />
+              <ProjectExternalLinks summary={summary} error={previewError} retry={retry} />
             ) : previewError ? (
               <div className="grid flex-1 place-items-center p-6">
                 <div className={DETAIL_STATE_ERROR_CLASS} role="alert">
@@ -340,18 +333,16 @@ export function ProjectSourcePreview({
 
 function PreviewTabs({
   entries,
-  loggedIn,
   selectedTab,
   mobileReading,
   handleTabChange,
 }: {
   entries: ProjectDetail["entries"];
-  loggedIn: boolean;
   selectedTab: PreviewTab;
   mobileReading: boolean;
   handleTabChange: (tab: PreviewTab) => void;
 }) {
-  const tabs: PreviewTab[] = [...(loggedIn ? PREVIEW_KINDS : []), "links", "variables"];
+  const tabs: PreviewTab[] = [...PREVIEW_KINDS, "links", "variables"];
   return (
     <div
       className={clsx(

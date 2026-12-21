@@ -17,12 +17,10 @@ const SOURCE_LABELS: Record<string, string> = {
 
 export function ProjectExternalLinks({
   summary,
-  loggedIn,
   error,
   retry,
 }: {
   summary: ProjectExternalLinksSummary;
-  loggedIn: boolean;
   error?: string;
   retry: () => void;
 }) {
@@ -33,7 +31,6 @@ export function ProjectExternalLinks({
     >
       <p className="m-0 text-compact text-muted">
         {summary.hostGroups.length} 个域名 · {summary.totalLinks} 条链接
-        {!loggedIn && " · 仅显示公开说明中的链接，登录后可查看内容文件中的链接。"}
       </p>
       {summary.totalLinks > 0 && (
         <p className="m-0 text-xs text-muted">

@@ -45,6 +45,7 @@ import type {
   ProjectPreview,
   ProjectPreviewKind,
   ProjectSummary,
+  ProjectVariablePreview,
   Recommendation,
   RotateSubmissionTokenResponse,
   SiteSettings,
@@ -236,6 +237,10 @@ export const api = {
     return raw;
   },
   project: (id: string) => requestJson<ProjectDetail>(`/api/v1/projects/${encode(id)}`, {}, true),
+  projectVariablePreview: (id: string) =>
+    withTurnstileHeader((headers) =>
+      requestJson<ProjectVariablePreview>(`/api/v1/projects/${encode(id)}/preview/variables`, { headers }),
+    ),
   projectPreview: (id: string, kind: ProjectPreviewKind) =>
     withTurnstileHeader((turnstileHeaders) =>
       requestJson<ProjectPreview>(`/api/v1/projects/${encode(id)}/preview/${encode(kind)}`, {

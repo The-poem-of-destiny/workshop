@@ -361,7 +361,6 @@ export type ProjectSummary = z.infer<typeof projectSummarySchema>;
 
 export const projectDetailSchema = projectSummarySchema.extend({
   requirements: requirementsSchema.nullable().optional(),
-  variableUsage: variableUsageSchema.nullable().optional(),
   tokenEstimate: worldbookTokenEstimateSchema.nullable().optional(),
   authorTokenEstimate: authorTokenEstimateSchema.nullable().optional(),
   discordThreadUrl: z.string().nullable(),
@@ -369,6 +368,12 @@ export const projectDetailSchema = projectSummarySchema.extend({
 });
 
 export type ProjectDetail = z.infer<typeof projectDetailSchema>;
+
+export const projectVariablePreviewSchema = z.object({
+  versionId: z.string(),
+  variableUsage: variableUsageSchema.nullable(),
+});
+export type ProjectVariablePreview = z.infer<typeof projectVariablePreviewSchema>;
 
 export const projectPreviewKindSchema = z.enum(["worldbook", "regex", "start"]);
 export type ProjectPreviewKind = z.infer<typeof projectPreviewKindSchema>;
