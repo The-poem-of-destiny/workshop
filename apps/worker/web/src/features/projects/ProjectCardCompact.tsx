@@ -35,6 +35,7 @@ export function ProjectCardCompact(props: ProjectCardProps) {
           "compact-list-card border border-border bg-surface hover:border-[color-mix(in_srgb,var(--type-accent)_65%,rgba(255,255,255,0.14))]",
         )}
         data-type={project.projectType ?? undefined}
+        data-project-id={project.id}
       >
         <div className="compact-list-grid">
           <h3 className="compact-list-title">
@@ -115,6 +116,7 @@ export function ProjectCardCompact(props: ProjectCardProps) {
         "group @container compact-card-frame flex flex-col rounded-xl border border-white/8 bg-[#1c1f27] shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_10px_24px_rgba(0,0,0,0.26)] hover:border-[color-mix(in_srgb,var(--type-accent)_68%,rgba(255,255,255,0.14))]",
       )}
       data-type={project.projectType ?? undefined}
+      data-project-id={project.id}
     >
       <CardCoverMedia
         project={project}
