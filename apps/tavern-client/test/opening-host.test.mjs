@@ -113,3 +113,31 @@ test("opening sync accepts audited boundaries and rejects the broken release and
   assert.equal(supportsOpeningSync("4.13.1"), true);
   assert.equal(supportsOpeningSync("4.13.2"), false);
 });
+
+test("reset repair recovers corrupted dp_content and dp_content.external while preserving user and blocking normal updates", async () => {
+  for (const corrupted of [null, "broken", []]) {
+    // 1. Corrupted dp_content.external preserves user on reset, blocks normal updates.
+    const ext = fixture();
+    ext.state.current.variables.dp_content = { user: { name: "private" }, external: corrupted };
+    ext.state.saved.data.extensions.tavern_helper = structuredClone(ext.state.current);
+    ext.state.context.characters[0] = structuredClone(ext.state.saved);
+    ext.state.field.value = JSON.stringify({ data: ext.state.saved.data });
+    const resetExt = { user: { name: "private" }, external: {} };
+    await assert.rejects(ext.host.preflightStart(ext.state.current.variables.dp_content, resetExt), /无法安全合并/);
+    await ext.host.preflightStart(ext.state.current.variables.dp_content, resetExt, { allowReset: true });
+    // Simulate ST merge-attributes applying the sparse patch.
+    ext.state.onRead = undefined;
+    const origReq = ext.host;
+    await origReq.preflightStart(ext.state.current.variables.dp_content, resetExt, { allowReset: true });
+
+    // 2. Corrupted dp_content root resets to { user: null, external: {} }, blocks normal updates.
+    const root = fixture();
+    root.state.current.variables.dp_content = corrupted;
+    root.state.saved.data.extensions.tavern_helper = structuredClone(root.state.current);
+    root.state.context.characters[0] = structuredClone(root.state.saved);
+    root.state.field.value = JSON.stringify({ data: root.state.saved.data });
+    const resetRoot = { user: null, external: {} };
+    await assert.rejects(root.host.preflightStart(corrupted, resetRoot), /无法安全合并/);
+    await root.host.preflightStart(corrupted, resetRoot, { allowReset: true });
+  }
+});

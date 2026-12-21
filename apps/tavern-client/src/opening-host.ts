@@ -48,19 +48,25 @@ const changed = "角色卡、脚本或开局设定与已保存内容不同。请
 const unconfirmed = "无法确认角色卡保存结果，请重新加载角色卡后核对";
 const unset = "__@@UNSET@@__";
 const container = PACK_SLOTS.start.containerKey;
+const externalField = PACK_SLOTS.start.externalField;
 function equal(a: unknown, b: unknown) {
   return a === b || (a !== undefined && b !== undefined && stable(a) === stable(b));
 }
 
 // ST's merge-attributes replaces arrays but recursively merges objects.
 // Never send untouched scripts, variables, player packs or other extensions.
-function delta(before: unknown, after: unknown): unknown {
+function delta(before: unknown, after: unknown, allowReset = false, path: readonly string[] = []): unknown {
   if (after === undefined) return unset;
   if (after === unset) throw new CharacterWriteConflict("开局设定含酒馆保留的删除标记");
   if (!isPlainRecord(after)) return after;
-  if (before !== undefined && !isPlainRecord(before))
+  const replaceCorrupted =
+    allowReset &&
+    path[0] === "variables" &&
+    path[1] === container &&
+    (path.length === 2 || (path.length === 3 && path[2] === externalField));
+  if (before !== undefined && !isPlainRecord(before) && !replaceCorrupted)
     throw new CharacterWriteConflict("当前开局设定字段类型无法安全合并，请核对角色卡");
-  const old = before ?? {};
+  const old = isPlainRecord(before) ? before : {};
   const patch: Record<string, unknown> = {};
   for (const key of new Set([...Object.keys(after), ...Object.keys(old)])) {
     const from = Object.hasOwn(old, key) ? old[key] : undefined;
@@ -68,7 +74,7 @@ function delta(before: unknown, after: unknown): unknown {
     if (equal(from, to)) continue;
     if (key in Object.prototype || (to === undefined && /[.[\]]/.test(key)))
       throw new CharacterWriteConflict("开局设定含无法安全合并的字段名称");
-    patch[key] = delta(from, to);
+    patch[key] = delta(from, to, allowReset, [...path, key]);
   }
   return patch;
 }
@@ -133,7 +139,7 @@ function checkSource(io: OpeningIO, avatar: string, data: unknown, settings: Set
   return active.ctx;
 }
 
-async function persist(io: OpeningIO, update: (current: unknown) => unknown, dryRun: boolean) {
+async function persist(io: OpeningIO, update: (current: unknown) => unknown, dryRun: boolean, allowReset = false) {
   const active = selected(io);
   const { avatar } = active;
   const initial = structuredClone(active.data);
@@ -150,7 +156,7 @@ async function persist(io: OpeningIO, update: (current: unknown) => unknown, dry
   const change = update(structuredClone(raw ?? null));
   if (equal(raw, change)) return;
   const next = { scripts: before.scripts, variables: { ...before.variables, [container]: change } };
-  const patch = delta(original, next);
+  const patch = delta(original, next, allowReset);
   if (dryRun) return;
   // Same bulk protocol as writeExtensionFieldBulk. A sparse patch cannot be
   // passed to that wrapper: it replaces the entire in-memory field with it.
@@ -178,7 +184,7 @@ async function persist(io: OpeningIO, update: (current: unknown) => unknown, dry
 
 export function nativeOpening(io: OpeningIO) {
   return {
-    preflightStart: (before: unknown, after: unknown) =>
+    preflightStart: (before: unknown, after: unknown, options?: { allowReset?: boolean }) =>
       persist(
         io,
         (current) => {
@@ -186,10 +192,11 @@ export function nativeOpening(io: OpeningIO) {
           return after;
         },
         true,
+        Boolean(options?.allowReset),
       ),
-    updatePack: (kind: PackKind, update: (current: unknown) => unknown) => {
+    updatePack: (kind: PackKind, update: (current: unknown) => unknown, options?: { allowReset?: boolean }) => {
       if (kind !== "start") throw Error("未知开局设定槽位");
-      return persist(io, update, false);
+      return persist(io, update, false, Boolean(options?.allowReset));
     },
   };
 }

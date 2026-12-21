@@ -181,8 +181,12 @@ export interface InstallHost {
   packs?(): Partial<Record<PackKind, unknown>>;
   updateBook(name: string, update: (rows: Row[]) => Row[]): Promise<unknown>;
   updateRegex(update: (rows: Row[]) => Row[]): Promise<unknown>;
-  preflightStart?(before: unknown, after: unknown): Promise<void>;
-  updatePack?(kind: PackKind, update: (current: unknown) => unknown): Promise<unknown>;
+  preflightStart?(before: unknown, after: unknown, options?: { allowReset?: boolean }): Promise<void>;
+  updatePack?(
+    kind: PackKind,
+    update: (current: unknown) => unknown,
+    options?: { allowReset?: boolean },
+  ): Promise<unknown>;
   createBook(name: string): Promise<unknown>;
   records(): Record<string, RecordSet>;
   saveRecords(update: (latest: Record<string, RecordSet>) => Record<string, RecordSet>): Promise<unknown>;
