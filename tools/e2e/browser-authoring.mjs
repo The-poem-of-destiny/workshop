@@ -220,9 +220,6 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
 
   await review.waitFor();
   await checkMixedTokenEstimate(editor);
-  await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
-  await editor.waitFor({ state: "hidden" });
-  await page.locator(".workspace-project-row").filter({ hasText: "E2E Taxonomy Draft" }).click();
   await openEditorTab(editor, "版本更新与文件");
   await editor
     .getByRole("tabpanel", { name: /^版本更新与文件/ })
@@ -258,8 +255,16 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
     .getByText("[工坊][DLC][世界与事件][E2E 联动【新】]测试世界书条目")
     .waitFor({ state: "visible" });
 
-  await openEditorTab(editor, "进阶声明");
-  assert((await wholeNormal(editor).inputValue()) === "321", "the whole estimate survives saving");
+  await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
+  await editor.waitFor({ state: "hidden" });
+  await page.locator(".workspace-project-row").filter({ hasText: "E2E 联动[新]" }).click();
+  await openEditorTab(editor, "版本更新与文件");
+  await editor
+    .getByRole("tabpanel", { name: /^版本更新与文件/ })
+    .getByText(/系统估算：常态约/)
+    .waitFor();
+  await editor.getByRole("button", { name: /查看或补充 Token 标注/ }).click();
+  assert((await wholeNormal(editor).inputValue()) === "321", "the whole estimate survives reopening");
   await wholeNormal(editor).fill("");
   await openEditorTab(editor, "作品资料");
   await editor.getByRole("textbox", { name: "标题", exact: true }).fill("E2E Taxonomy Draft");
