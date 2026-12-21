@@ -34,6 +34,7 @@ import { useProjectInteractions } from "./features/projects/useProjectInteractio
 import { usePublishedDetail } from "./features/projects/usePublishedDetail";
 import { type ExternalUrlOpenResult, type InstallBridge, isTauriHostOrigin } from "./lib/install-bridge";
 import { ExternalUrlContext } from "./lib/WorkshopLink";
+import { webBuildHostOrigin } from "./lib/web-build";
 import { useCatalogueDetailHistory } from "./shell/useCatalogueDetailHistory";
 import { type HomeLoadState, useWorkshopHome } from "./shell/useWorkshopHome";
 import { useWorkshopNavigation } from "./shell/useWorkshopNavigation";
@@ -703,7 +704,7 @@ export function App() {
         connectionTitle={host.connectionTitle}
         embedded={embedded}
         hostToolbar={hostToolbar}
-        hostBuildStamp={hostToolbar && params.get("hostBuildStamp") === "1"}
+        hostBuildStamp={Boolean(webBuildHostOrigin())}
         me={me}
         unreadNotificationsCount={inbox.unreadCount}
         onOpenInbox={() => setInboxOpen(true)}

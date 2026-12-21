@@ -39,7 +39,8 @@ const OVERLAY_ID = "cw-overlay";
 const AGREEMENT_KEY = "cw_agreement_accepted";
 
 let setToolbarSpace: ((reserved: boolean) => void) | null = null;
-let acceptWebBuild: ((requestId: string | undefined, revision: unknown) => void) | null = null;
+type WebBuildMessage = { type: string; requestId?: string; revision?: unknown; documentId?: unknown };
+let acceptWebBuild: ((message: WebBuildMessage) => void) | null = null;
 let closeGuard: ReturnType<typeof createCloseGuard> | null = null;
 let verifiedFrame: HTMLIFrameElement | null = null;
 let activeFrame: HTMLIFrameElement | null = null;
@@ -390,6 +391,8 @@ function showOverlay() {
       close();
     });
   const channel = { stable: "稳定", staging: "预览", compatibility: "兼容" }[SCRIPT_CHANNEL];
+  const builtAt = Date.parse(CLIENT_BUILT_AT);
+  const buildCode = Number.isFinite(builtAt) ? ` #${Math.floor(builtAt / 1000).toString(36)}` : "";
   const $buildStamp = host$("<span>").css({
     marginLeft: "calc(14px + env(safe-area-inset-left, 0px))",
     minWidth: "0",
@@ -397,34 +400,54 @@ function showOverlay() {
     textOverflow: "ellipsis",
     color: "#9a958d",
     font: "11px/16px system-ui",
-    pointerEvents: "none",
     whiteSpace: "nowrap",
   });
   const showBuild = (revision?: string) => {
-    $buildStamp.text(`网页 ${revision?.slice(0, 8) ?? "未知"} · 脚本 ${CLIENT_VERSION} ${channel}`);
+    $buildStamp.text(`网页 ${revision?.slice(0, 8) ?? "未知"} · 脚本 ${CLIENT_VERSION} ${channel}${buildCode}`);
     $buildStamp.attr("title", `网页 ${revision ?? "未知"} · 脚本 ${CLIENT_VERSION} ${channel} · ${CLIENT_BUILT_AT}`);
   };
   showBuild();
-  // A load may bring a different or legacy document at the same origin.
-  // Reset before requesting a fresh response; never infer a version from the URL.
-  let webBuildRequestId: string | undefined;
-  acceptWebBuild = (requestId, revision) => {
-    if (
-      !requestId ||
-      requestId !== webBuildRequestId ||
-      typeof revision !== "string" ||
-      !/^[a-f0-9]{40}$/.test(revision)
-    ) {
+  // Bind responses to both a fresh challenge and one document, not the WindowProxy
+  // retained across navigations. The load fallback also handles pages that never announce.
+  let pendingBuild: { requestId: string; documentId?: string } | undefined;
+  let visibleDocument: string | undefined;
+  const hiddenDocuments = new Set<string>();
+  const requestBuild = (documentId?: string) => {
+    visibleDocument = undefined;
+    showBuild();
+    pendingBuild = { requestId: randomUuid(), ...(documentId ? { documentId } : {}) };
+    send(frame, { type: "cw:request-web-build", ...pendingBuild });
+  };
+  acceptWebBuild = ({ type, requestId, revision, documentId }) => {
+    if (typeof documentId !== "string" || !/^[a-f0-9]{32}$/.test(documentId)) return;
+    if (type === "cw:web-build-hidden") {
+      hiddenDocuments.add(documentId);
+      if (documentId === visibleDocument || documentId === pendingBuild?.documentId) {
+        pendingBuild = undefined;
+        visibleDocument = undefined;
+        showBuild();
+      }
       return;
     }
-    webBuildRequestId = undefined;
+    if (hiddenDocuments.has(documentId)) return;
+    if (type === "cw:web-build-ready") {
+      requestBuild(documentId);
+      return;
+    }
+    if (
+      !pendingBuild ||
+      requestId !== pendingBuild.requestId ||
+      (pendingBuild.documentId && pendingBuild.documentId !== documentId) ||
+      typeof revision !== "string" ||
+      !/^[a-f0-9]{40}$/.test(revision)
+    )
+      return;
+    pendingBuild = undefined;
+    visibleDocument = documentId;
     showBuild(revision);
   };
   const requestWebBuild = () => {
-    if (activeFrame !== frame) return;
-    showBuild();
-    webBuildRequestId = randomUuid();
-    send(frame, { type: "cw:request-web-build", requestId: webBuildRequestId });
+    if (activeFrame === frame) requestBuild();
   };
   frame.addEventListener("load", requestWebBuild);
   $bar.append($buildStamp, $closeButton);
@@ -526,6 +549,7 @@ function onMessage(
     dirty?: unknown;
     reserved?: unknown;
     revision?: unknown;
+    documentId?: unknown;
     url?: unknown;
   } | null>,
 ) {
@@ -588,8 +612,8 @@ function onMessage(
       );
     return;
   }
-  if (data.type === "cw:web-build") {
-    acceptWebBuild?.(requestId, data.revision);
+  if (data.type === "cw:web-build" || data.type === "cw:web-build-ready" || data.type === "cw:web-build-hidden") {
+    acceptWebBuild?.(data);
     return;
   }
   if (data.type === "cw:toolbar-space") {

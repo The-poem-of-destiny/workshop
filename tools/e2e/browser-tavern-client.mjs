@@ -21,6 +21,10 @@ export async function runTavernClientCheck(
       hasTouch: true,
       serviceWorkers: "block",
     });
+    let releaseImage;
+    const imageHold = new Promise((resolve) => {
+      releaseImage = resolve;
+    });
     try {
       await observePage(page);
       await page.route("https://host.site.test/", (route) =>
@@ -31,17 +35,29 @@ export async function runTavernClientCheck(
       );
       await page.route("https://site.test/**", async (route) => {
         const { pathname, search } = new URL(route.request().url());
-        if (pathname === "/legacy.html") return route.fulfill({ contentType: "text/html", body: "legacy Web" });
-        await route.fulfill({ response: await route.fetch({ url: base + pathname + search }) });
+        if (pathname === "/legacy.html") {
+          return route.fulfill({ contentType: "text/html", body: '<p>legacy Web</p><img src="/held.png">' });
+        }
+        if (pathname === "/held.png") {
+          await imageHold;
+          return route.fulfill({ status: 204 });
+        }
+        const response = await route.fetch({ url: base + pathname + search });
+        if (pathname === "/" && new URLSearchParams(search).has("holdLoad")) {
+          return route.fulfill({ response, body: (await response.text()) + '<img src="/held.png">' });
+        }
+        await route.fulfill({ response });
       });
 
       await page.goto("https://site.test/");
       const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim().slice(0, 8);
       const text = `网页 ${revision}`;
       await page.getByRole("banner").getByText(text, { exact: true }).waitFor();
+      await page.goto("https://site.test/?embed=1&hostToolbar=1&hostBuildStamp=1");
+      await page.getByRole("banner").getByText(text, { exact: true }).waitFor();
       await loadClient(page, bundle);
       const frame = page.frameLocator("iframe");
-      const toolbarVersion = page.getByText(new RegExp(`^${text} · 脚本 `));
+      const toolbarVersion = page.getByText(new RegExp(`^${text} · 脚本 .* #[a-z0-9]+$`));
       await toolbarVersion.waitFor();
       await frame.getByRole("banner").waitFor();
       assert.equal(await frame.getByText(text, { exact: true }).count(), 0, "no duplicate iframe badge");
@@ -51,15 +67,41 @@ export async function runTavernClientCheck(
       ]);
       assert(stamp && close && stamp.x + stamp.width <= close.x, "both fit on one row at 320px");
       assert.equal(close.height, 40);
+      assert(
+        await toolbarVersion.evaluate((element) => element.scrollWidth <= element.clientWidth),
+        "build label is not truncated",
+      );
+      assert.match((await toolbarVersion.getAttribute("title")) ?? "", /\d{4}-\d{2}-\d{2}T/);
 
       const iframe = page.locator("iframe");
+      const source = await iframe.getAttribute("src");
+      assert(source);
+      await Promise.all([
+        page.waitForRequest("https://site.test/held.png"),
+        iframe.evaluate((element, url) => {
+          element.src = url + "&holdLoad=1";
+        }, source),
+      ]);
+      await frame.getByRole("banner").waitFor();
+      await toolbarVersion.waitFor();
+      assert.notEqual(
+        await frame.locator("body").evaluate((element) => element.ownerDocument.readyState),
+        "complete",
+        "report the new document before its iframe load event, even with an unfinished image",
+      );
       await iframe.evaluate((element) => {
         element.src = "https://site.test/legacy.html";
       });
       await frame.getByText("legacy Web").waitFor();
       await page.getByText(/^网页 未知 · 脚本 /).waitFor();
       assert.equal(await toolbarVersion.count(), 0, "never reuse the previous frame's version");
+      assert.notEqual(
+        await frame.locator("body").evaluate((element) => element.ownerDocument.readyState),
+        "complete",
+        "hide the old Web version even when the next document paints before its iframe load event",
+      );
     } finally {
+      releaseImage();
       await page.close();
     }
   });
