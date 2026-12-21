@@ -1,16 +1,17 @@
+import type { UserFacingError } from "../../api";
 import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
 
 type BatchTask =
   | { phase: "closed" }
   | { phase: "ready" }
   | { phase: "running"; progress: BatchOperationProgress }
-  | { phase: "failed"; progress: BatchOperationProgress | null; error: string }
+  | { phase: "failed"; progress: BatchOperationProgress | null; error: UserFacingError }
   | { phase: "finished"; summary: BatchOperationSummary };
 
 type Event =
   | { type: "show" | "close" }
   | { type: "start" | "progress"; progress: BatchOperationProgress }
-  | { type: "error"; error: string }
+  | { type: "error"; error: UserFacingError }
   | { type: "finish"; summary: BatchOperationSummary };
 
 // Stop signals the queue. Only its final receipt can tell us which writes completed.

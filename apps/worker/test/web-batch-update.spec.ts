@@ -1,5 +1,6 @@
 import type { InstallInstance, InstallPreview } from "@workshop/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { DiagnosticError } from "../web/src/api";
 import { installJobs, runBatchQueue } from "../web/src/features/installed/batchQueue";
 import { updateBatchItem } from "../web/src/features/installed/batchUpdate";
 import { InstallNotStartedError, UncertainInstallError } from "../web/src/lib/install-bridge";
@@ -162,7 +163,10 @@ describe("batch write boundary", () => {
   });
 
   it("retains earlier successes and pauses updates after a missing or unknown confirmation", async () => {
-    for (const error of [new UncertainInstallError("partial_write"), new Error("503")]) {
+    for (const [error, expectedDiag] of [
+      [new UncertainInstallError("partial_write", "世界书「original」写入被拒绝"), "世界书「original」写入被拒绝"],
+      [new Error("503"), "503"],
+    ] as const) {
       const bridge = host(),
         c = controls();
       bridge.confirm.mockResolvedValueOnce(await host().confirm()).mockRejectedValueOnce(error);
@@ -174,10 +178,33 @@ describe("batch write boundary", () => {
       const result = await runBatchQueue(jobs, c);
       expect(result.succeeded.map((x) => x.id)).toEqual(["A"]);
       expect(result.uncertain?.id).toBe("P");
+      expect(result.uncertain?.detail).toContain("部分内容可能已写入");
+      expect(result.uncertain?.detail).not.toContain(expectedDiag);
+      expect(result.uncertain?.diagnostic).toBe(expectedDiag);
       expect(result.notRun.map((x) => x.id)).toEqual(["Q"]);
       expect(bridge.preview).toHaveBeenCalledTimes(2);
       expect(c.onCompleted).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it("preserves clean Chinese detail and structured diagnostic on failed batch items", async () => {
+    const items = pair();
+    const bridge = host(newBookEntry);
+    const c = controls();
+    items[0]!.load.mockRejectedValueOnce(
+      new DiagnosticError("世界书文件校验未通过，请重新获取整个版本。", "worldbook 文件 SHA-256 校验失败"),
+    );
+    const result = await runBatchQueue(installJobs(items, target, bridge, c.isCancelled), c);
+    expect(result.failed).toEqual([
+      {
+        id: "P",
+        title: "P",
+        status: "failed",
+        detail: "世界书文件校验未通过，请重新获取整个版本。",
+        diagnostic: "worldbook 文件 SHA-256 校验失败",
+      },
+    ]);
+    expect(result.succeeded.map((x) => x.id)).toEqual(["Q"]);
   });
 
   it("does not advance after a success receipt for a different instance", async () => {

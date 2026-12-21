@@ -2,6 +2,7 @@ import type { InstallInstance, InstallScan, InstallWriteOutcome } from "@worksho
 import { CharacterWriteConflict } from "./character-target.js";
 import { projectRegex, projectWorldbook } from "./host-projection.js";
 import { capture, discover } from "./install-discovery.js";
+import { extractDiagnostic, InstallDiagnosticError, isPlainChineseCause } from "./install-error.js";
 import {
   copy,
   countStartEntries,
@@ -204,29 +205,60 @@ async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot, b
   await changeRecords(host, changes);
 }
 
-// Keep host diagnostics out of the player-facing receipt (including nested network/abort text).
-export class InstallWriteError extends Error {
-  readonly receipt: string;
-
+// Keep host diagnostics out of the primary player-facing receipt while preserving them in `diagnostic`.
+export class InstallWriteError extends InstallDiagnosticError {
   constructor(
     readonly writeOutcome: InstallWriteOutcome,
     cause: unknown,
     customReceipt?: string,
   ) {
-    const receipt =
-      customReceipt ??
-      (writeOutcome === "content_not_written"
+    const defaultReceipt =
+      writeOutcome === "content_not_written"
         ? "作品内容尚未写入，请核对角色卡、安装位置和记录后重新预览。"
         : writeOutcome === "worldbook_written_binding_unconfirmed"
           ? "世界书已写入，但无法确认是否绑定到原角色卡。请在原角色的「更多 → 链接到世界书」中核对或附加目标书，无需重装。"
-          : "写入中途出错，部分条目可能已修改，请重新扫描检查。");
-    super(`${receipt}${String(cause)}`, { cause });
-    this.receipt =
-      customReceipt ??
-      (writeOutcome === "content_not_written" &&
-      (cause instanceof CharacterWriteConflict || cause instanceof InstallStorageError)
-        ? "作品内容尚未写入。" + cause.message
-        : receipt);
+          : "写入中途出错，部分条目可能已修改，请重新扫描检查。";
+    const rawDiagnostic = extractDiagnostic(cause);
+    let resolvedReceipt: string;
+    let resolvedDiagnostic: string | undefined;
+
+    if (customReceipt !== undefined) {
+      resolvedReceipt = customReceipt;
+      resolvedDiagnostic = rawDiagnostic && rawDiagnostic !== customReceipt ? rawDiagnostic : undefined;
+    } else if (writeOutcome === "content_not_written") {
+      if (cause instanceof CharacterWriteConflict || cause instanceof InstallStorageError) {
+        resolvedReceipt = `作品内容尚未写入。${cause.message}`;
+        resolvedDiagnostic = undefined;
+      } else if (cause instanceof InstallDiagnosticError) {
+        resolvedReceipt = cause.receipt.startsWith("作品内容尚未写入")
+          ? cause.receipt
+          : `作品内容尚未写入。${cause.receipt}`;
+        resolvedDiagnostic = cause.diagnostic;
+      } else if (cause instanceof AggregateError) {
+        const own = cause.message
+          .trim()
+          .replace(/^Error:\s*/i, "")
+          .trim();
+        resolvedReceipt = isPlainChineseCause(own) ? `作品内容尚未写入。${own}` : defaultReceipt;
+        resolvedDiagnostic = rawDiagnostic;
+      } else if (isPlainChineseCause(rawDiagnostic)) {
+        resolvedReceipt = rawDiagnostic.startsWith("作品内容尚未写入")
+          ? rawDiagnostic
+          : `作品内容尚未写入。${rawDiagnostic}`;
+        resolvedDiagnostic = undefined;
+      } else {
+        resolvedReceipt = defaultReceipt;
+        resolvedDiagnostic = rawDiagnostic;
+      }
+    } else {
+      resolvedReceipt = defaultReceipt;
+      resolvedDiagnostic = rawDiagnostic;
+    }
+
+    super(resolvedReceipt, resolvedDiagnostic, {
+      cause,
+      message: resolvedDiagnostic ? `${resolvedReceipt}（${resolvedDiagnostic}）` : resolvedReceipt,
+    });
   }
 }
 

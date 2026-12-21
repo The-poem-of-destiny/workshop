@@ -1,6 +1,14 @@
 import { ApiError } from "./api-errors";
 
-export { ApiError, formatApiErrorMessage, formatUnverifiedClientMessage, formatUserError } from "./api-errors";
+export {
+  ApiError,
+  DiagnosticError,
+  formatApiErrorMessage,
+  formatUnverifiedClientMessage,
+  formatUserError,
+  formatUserErrorDetail,
+  type UserFacingError,
+} from "./api-errors";
 
 const TOKEN_KEY = "cw_session_token";
 let sessionGeneration = 0;

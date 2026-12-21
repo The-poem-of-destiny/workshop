@@ -1,6 +1,7 @@
 import { PACK_SLOTS } from "@workshop/domain/start-pack";
 import { projectRegex, projectWorldbook } from "./host-projection.js";
 import { capture, discover, hasCharacterRegexFailure, hasCharacterStartFailure } from "./install-discovery.js";
+import { extractDiagnostic, InstallDiagnosticError } from "./install-error.js";
 import {
   type Discovery,
   type Group,
@@ -584,6 +585,8 @@ export async function executeAmbiguousRepairs(
 
     return { repaired: matched.length, skipped };
   } catch (error) {
-    throw new Error(`修复中途出错，部分条目可能已修改，请重新扫描检查。${String(error)}`);
+    throw new InstallDiagnosticError("修复中途出错，部分条目可能已修改，请重新扫描检查。", extractDiagnostic(error), {
+      cause: error,
+    });
   }
 }

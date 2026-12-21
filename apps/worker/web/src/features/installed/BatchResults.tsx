@@ -1,8 +1,9 @@
 import { clsx } from "clsx";
 import { type ReactNode, useEffect, useReducer, useRef } from "react";
-import { formatUserError } from "../../api";
+import { formatUserErrorDetail, type UserFacingError } from "../../api";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
+import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import {
   Dialog,
   DialogBody,
@@ -32,7 +33,7 @@ function BatchResults({
 }: {
   summary: BatchOperationSummary | null;
   progress: BatchOperationProgress | null;
-  error: string | null;
+  error: UserFacingError | null;
 }) {
   const outcomes = summary
     ? [
@@ -63,9 +64,10 @@ function BatchResults({
         </div>
       ) : null}
       {error ? (
-        <p className={INSTALL_WARNING_CLASS} role="alert">
-          {error}
-        </p>
+        <div className={INSTALL_WARNING_CLASS} role="alert">
+          <p className="m-0">{error.message}</p>
+          <DiagnosticDetails detail={error.detail} tone="warning" />
+        </div>
       ) : null}
       {outcomes.length > 0 ? (
         <ul className={BATCH_LIST_CLASS}>
@@ -92,11 +94,16 @@ function BatchResults({
               >
                 {labels[outcome.status]}
               </Badge>
-              <div className="flex min-w-0 flex-col gap-0.5">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="font-medium text-ink [overflow-wrap:anywhere]">{outcome.title}</span>
                 {outcome.detail ? (
                   <span className="text-xs text-muted [overflow-wrap:anywhere]">{outcome.detail}</span>
                 ) : null}
+                <DiagnosticDetails
+                  detail={outcome.diagnostic}
+                  tone={outcome.status === "failed" ? "danger" : "subtle"}
+                  className="mt-1.5"
+                />
               </div>
             </li>
           ))}
@@ -139,7 +146,7 @@ export function useBatchTask() {
       });
       if (abortRef.current === controller) dispatch({ type: "finish", summary });
     } catch (reason) {
-      if (abortRef.current === controller) dispatch({ type: "error", error: formatUserError(reason) });
+      if (abortRef.current === controller) dispatch({ type: "error", error: formatUserErrorDetail(reason) });
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
     }
@@ -151,7 +158,8 @@ export function useBatchTask() {
     progress: "progress" in state ? state.progress : null,
     summary: state.phase === "finished" ? state.summary : null,
     error: state.phase === "failed" ? state.error : null,
-    setError: (error: string) => dispatch({ type: "error", error }),
+    setError: (error: string | UserFacingError) =>
+      dispatch({ type: "error", error: typeof error === "string" ? { message: error, detail: null } : error }),
     show: () => dispatch({ type: "show" }),
     close: () => dispatch({ type: "close" }),
     start,

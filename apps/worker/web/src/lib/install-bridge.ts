@@ -15,19 +15,53 @@ import type {
   MANUAL_ASSOCIATION_PROTOCOL as HostManualProtocol,
   INSTALL_WRITE_PROTOCOL as HostWriteProtocol,
 } from "@workshop/contracts/install";
+import { DiagnosticError } from "./api-errors";
 
 export const INSTALL_WRITE_PROTOCOL: typeof HostWriteProtocol = "workshop-release-v1";
 export const MANUAL_ASSOCIATION_PROTOCOL: typeof HostManualProtocol = "workshop-manual-association-v1";
 
-export class InstallNotStartedError extends Error {}
+export class InstallNotStartedError extends DiagnosticError {}
 
-export class UncertainInstallError extends Error {
-  constructor(readonly writeOutcome: Exclude<InstallWriteOutcome, "content_not_written">) {
-    super(
-      writeOutcome === "worldbook_written_binding_unconfirmed"
-        ? "世界书已写入，但无法确认是否绑定到原角色卡。请在原角色的「更多 → 链接到世界书」中核对或附加目标书，无需重装。"
-        : "部分内容可能已写入。请先重新扫描，核对实际内容后再操作。",
-    );
+const UNCERTAIN_DEFAULT_MESSAGES: Record<Exclude<InstallWriteOutcome, "content_not_written">, string> = {
+  worldbook_written_binding_unconfirmed:
+    "世界书已写入，但无法确认是否绑定到原角色卡。请在原角色的「更多 → 链接到世界书」中核对或附加目标书，无需重装。",
+  partial_write: "部分内容可能已写入。请先重新扫描，核对实际内容后再操作。",
+};
+
+const LEGACY_UNCERTAIN_PREFIXES = [
+  "写入中途出错，部分条目可能已修改，请重新扫描检查。",
+  "写入中途出错，部分条目可能已修改，请重新扫描检查",
+  "写入中途出错，部分条目可能已修改。",
+  "写入中途出错，部分条目可能已修改",
+  "世界书已写入，但无法确认是否绑定到原角色卡。请在原角色的「更多 → 链接到世界书」中核对或附加目标书，无需重装。",
+  "世界书已写入，但无法确认是否绑定到原角色卡。",
+  "部分内容可能已写入。请先重新扫描，核对实际内容后再操作。",
+];
+
+function extractUncertainDiagnostic(diagnostic?: string | null, legacyMessage?: string | null): string | null {
+  const direct = diagnostic?.trim();
+  if (direct) return direct;
+  let trimmed = legacyMessage?.trim() ?? "";
+  if (!trimmed) return null;
+  for (const prefix of LEGACY_UNCERTAIN_PREFIXES) {
+    if (trimmed.startsWith(prefix)) {
+      trimmed = trimmed
+        .slice(prefix.length)
+        .replace(/^[，。：:\s]+/, "")
+        .trim();
+      break;
+    }
+  }
+  return trimmed || null;
+}
+
+export class UncertainInstallError extends DiagnosticError {
+  constructor(
+    readonly writeOutcome: Exclude<InstallWriteOutcome, "content_not_written">,
+    diagnostic?: string | null,
+    legacyMessage?: string | null,
+  ) {
+    super(UNCERTAIN_DEFAULT_MESSAGES[writeOutcome], extractUncertainDiagnostic(diagnostic, legacyMessage));
   }
 }
 
@@ -343,6 +377,25 @@ function isValidBridgeResult(type: string, result: unknown): boolean {
   }
 }
 
+function buildBridgeFailure(requestType: string, data: Record<string, unknown>): Error {
+  const rawMessage = typeof data.message === "string" ? data.message : undefined;
+  const message = rawMessage ?? "酒馆操作失败";
+  const diagnostic = typeof data.diagnostic === "string" ? data.diagnostic.trim() || null : null;
+  // Older hosts only send a message; detect the write warning before any generic network translation.
+  if (requestType === "cw:confirm-install") {
+    if (data.writeOutcome === "worldbook_written_binding_unconfirmed") {
+      return new UncertainInstallError(data.writeOutcome, diagnostic, rawMessage);
+    }
+    if (data.writeOutcome === "partial_write" || message.startsWith("写入中途出错，部分条目可能已修改")) {
+      return new UncertainInstallError("partial_write", diagnostic, rawMessage);
+    }
+    if (data.writeOutcome === "not_started" || data.writeOutcome === "content_not_written") {
+      return new InstallNotStartedError(message, diagnostic);
+    }
+  }
+  return diagnostic ? new DiagnosticError(message, diagnostic) : new Error(message);
+}
+
 /** One bridge per host connection. The caller supplies the trusted, exact host origin. */
 export function createInstallBridge({
   origin,
@@ -389,29 +442,13 @@ export function createInstallBridge({
       } else {
         request.reject(
           request.type === "cw:confirm-install"
-            ? new UncertainInstallError("partial_write")
+            ? new UncertainInstallError("partial_write", "酒馆返回的安装确认结果格式无效")
             : new Error("酒馆返回的数据格式无效，请更新工坊脚本后重试。"),
         );
       }
-    } else {
-      const message = typeof data.message === "string" ? data.message : "酒馆操作失败";
-      // Older hosts only send a message; detect the write warning before any generic network translation.
-      if (request.type === "cw:confirm-install" && data.writeOutcome === "worldbook_written_binding_unconfirmed") {
-        request.reject(new UncertainInstallError(data.writeOutcome));
-      } else if (
-        request.type === "cw:confirm-install" &&
-        (data.writeOutcome === "partial_write" || message.startsWith("写入中途出错，部分条目可能已修改"))
-      ) {
-        request.reject(new UncertainInstallError("partial_write"));
-      } else {
-        request.reject(
-          request.type === "cw:confirm-install" &&
-            (data.writeOutcome === "not_started" || data.writeOutcome === "content_not_written")
-            ? new InstallNotStartedError(message)
-            : new Error(message),
-        );
-      }
+      return;
     }
+    request.reject(buildBridgeFailure(request.type, data));
   }
   window.addEventListener("message", onMessage);
   function request<T>(type: string, payload: Record<string, unknown> = {}): Promise<T> {
@@ -423,7 +460,8 @@ export function createInstallBridge({
     return new Promise<T>((resolve, reject) => {
       const timer = window.setTimeout(() => {
         pending.delete(requestId);
-        if (type === "cw:confirm-install") return reject(new UncertainInstallError("partial_write"));
+        if (type === "cw:confirm-install")
+          return reject(new UncertainInstallError("partial_write", "等待酒馆确认写入结果超时"));
         reject(
           new Error(
             type === "cw:convert-legacy" || type === "cw:repair-ambiguous"
@@ -473,7 +511,7 @@ export function createInstallBridge({
         clearTimeout(entry.timer);
         entry.reject(
           entry.type === "cw:confirm-install"
-            ? new UncertainInstallError("partial_write")
+            ? new UncertainInstallError("partial_write", "安装连接在确认完成前已关闭")
             : new Error("安装连接已关闭"),
         );
       }

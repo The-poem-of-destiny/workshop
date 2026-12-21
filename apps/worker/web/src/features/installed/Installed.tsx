@@ -3,6 +3,7 @@ import { clsx } from "clsx";
 import { BookOpen, RefreshCcw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "../../components/ui/button";
+import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { AmbiguousRepairDialog, AmbiguousRepairSection, ScanWriteReceipt } from "./AmbiguousRepairSection";
 import { BatchTaskDialog, useBatchTask } from "./BatchResults";
 import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
@@ -315,6 +316,7 @@ export function Installed({
   onRepairAmbiguous,
   mutating,
   error,
+  errorDetail,
   onScan,
   onRetry,
   onOpen,
@@ -340,6 +342,7 @@ export function Installed({
   onRepairAmbiguous: (worldbooks: string[], repairIds: string[]) => Promise<void>;
   mutating: boolean;
   error?: string | null;
+  errorDetail?: string | null;
   onScan: (worldbooks?: string[]) => void;
   onRetry: () => void;
   onOpen: (item: InstalledItem) => void;
@@ -471,9 +474,10 @@ export function Installed({
         </div>
       </header>
       {error || installBlock ? (
-        <p role={error ? "alert" : "status"} className={INSTALL_WARNING_CLASS}>
-          {error ?? installBlock}
-        </p>
+        <div role={error ? "alert" : "status"} className={INSTALL_WARNING_CLASS}>
+          <p className="m-0">{error ?? installBlock}</p>
+          {error ? <DiagnosticDetails detail={errorDetail} tone="warning" /> : null}
+        </div>
       ) : null}
       {scan && legacyBookItems.length > 0 && !legacyBannerDismissed ? (
         <LegacyMigrationBanner

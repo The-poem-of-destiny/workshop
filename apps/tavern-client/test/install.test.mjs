@@ -3037,3 +3037,63 @@ test("repairAmbiguous removes regex before updating worldbook so regex failure l
   assert.deepEqual(order, ["regex"]);
   assert.deepEqual(h.state.books[bookName], bookBefore);
 });
+
+test("InstallWriteError separates plain Chinese primary receipt from structured diagnostic detail", async () => {
+  const { InstallWriteError } = await loadClient("installation");
+  const specific = new InstallWriteError("content_not_written", new Error("当前角色卡已切换，请重新预览"));
+  assert.equal(specific.receipt, "作品内容尚未写入。当前角色卡已切换，请重新预览");
+  assert.equal(specific.diagnostic, undefined);
+
+  const noisy = new InstallWriteError("content_not_written", new TypeError("Failed to fetch"));
+  assert.equal(noisy.receipt, "作品内容尚未写入，请核对角色卡、安装位置和记录后重新预览。");
+  assert.equal(noisy.diagnostic, "TypeError: Failed to fetch");
+
+  const mixed = new InstallWriteError(
+    "content_not_written",
+    new Error("世界书「A」写入失败：TypeError: Cannot read properties of undefined"),
+  );
+  assert.equal(mixed.receipt, "作品内容尚未写入，请核对角色卡、安装位置和记录后重新预览。");
+  assert.equal(mixed.diagnostic, "世界书「A」写入失败：TypeError: Cannot read properties of undefined");
+
+  const partial = new InstallWriteError("partial_write", new Error("世界书「A」写入被拒绝"));
+  assert.equal(partial.receipt, "写入中途出错，部分条目可能已修改，请重新扫描检查。");
+  assert.equal(partial.diagnostic, "世界书「A」写入被拒绝");
+
+  const partialEnglish = new InstallWriteError("partial_write", new TypeError("Failed to fetch"));
+  assert.equal(partialEnglish.receipt, "写入中途出错，部分条目可能已修改，请重新扫描检查。");
+  assert.equal(partialEnglish.diagnostic, "TypeError: Failed to fetch");
+
+  const unconfirmed = new InstallWriteError("worldbook_written_binding_unconfirmed", new Error("绑定接口返回超时"));
+  assert.equal(
+    unconfirmed.receipt,
+    "世界书已写入，但无法确认是否绑定到原角色卡。请在原角色的「更多 → 链接到世界书」中核对或附加目标书，无需重装。",
+  );
+  assert.equal(unconfirmed.diagnostic, "绑定接口返回超时");
+});
+
+test("preview, convertLegacy, and repairAmbiguous separate plain receipt from diagnostic detail without Error: prefix", async () => {
+  const h = harness();
+  await assert.rejects(
+    h.manager.preview({
+      action: "install",
+      targetWorldbook: "A",
+      project: { id: "p", version: "1", entries: { worldbook: 1, regex: 0, start: 0 } },
+      files: { worldbook: "{bad-json" },
+    }),
+    (err) => {
+      assert.equal(err.receipt, "无法读取世界书文件，内容格式有误，请重新获取整个版本。");
+      assert.match(err.diagnostic, /^世界书 JSON 解析失败：/);
+      assert.ok(!err.receipt.includes("SyntaxError"));
+      return true;
+    },
+  );
+
+  await assert.rejects(
+    h.manager.convertLegacy(null),
+    (err) =>
+      err instanceof Error &&
+      err.receipt === "转换中途出错，部分条目可能已修改，请重新扫描检查。" &&
+      err.diagnostic === "转换范围无效，请重新扫描并确认" &&
+      !err.message.includes("Error:"),
+  );
+});

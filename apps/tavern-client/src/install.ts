@@ -1,5 +1,6 @@
 import type { InstallIntent, InstallPreview } from "@workshop/contracts/install";
 import { capture, discover } from "./install-discovery.js";
+import { extractDiagnostic, InstallDiagnosticError } from "./install-error.js";
 import {
   copy,
   type Group,
@@ -151,7 +152,9 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
       }
       return { converted, skipped };
     } catch (error) {
-      throw new Error(`转换中途出错，部分条目可能已修改，请重新扫描检查。${String(error)}`);
+      throw new InstallDiagnosticError("转换中途出错，部分条目可能已修改，请重新扫描检查。", extractDiagnostic(error), {
+        cause: error,
+      });
     }
   }
   async function confirm(previewId: string) {
@@ -182,7 +185,7 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
       });
     } catch (error) {
       if (!enteredApply && !(error instanceof InstallWriteError)) {
-        throw new InstallWriteError("content_not_written", error, String((error as Error)?.message ?? error));
+        throw new InstallWriteError("content_not_written", error);
       }
       throw error;
     }

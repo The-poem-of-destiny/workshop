@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, formatUserError, getSessionGeneration, setSessionToken, subscribeSessionChange } from "../web/src/api";
+import {
+  api,
+  DiagnosticError,
+  formatUserError,
+  formatUserErrorDetail,
+  getSessionGeneration,
+  setSessionToken,
+  subscribeSessionChange,
+} from "../web/src/api";
 import {
   createHostContextTracker,
   installBlockReason,
@@ -42,7 +50,7 @@ it("preserves uncertain confirm receipts from new and legacy hosts without maski
     removeEventListener: vi.fn(),
     setTimeout,
   });
-  let reply: { message: string; writeOutcome?: string };
+  let reply: { message: string; writeOutcome?: string; diagnostic?: string };
   const source = {
     postMessage({ requestId, type }: { requestId: string; type: string }) {
       if (reply.message === "timeout") return;
@@ -61,21 +69,56 @@ it("preserves uncertain confirm receipts from new and legacy hosts without maski
       const legacy = await bridge.confirm("old").catch((reason) => reason);
       expect(legacy).toBeInstanceOf(UncertainInstallError);
       expect(legacy.writeOutcome).toBe("partial_write");
+      expect(legacy.message).toBe("部分内容可能已写入。请先重新扫描，核对实际内容后再操作。");
+      expect(legacy.diagnostic).toBe(raw);
       expect(formatUserError(legacy)).toMatch(/重新扫描/);
-      expect(formatUserError(legacy)).not.toMatch(/取消|重试/);
+      expect(formatUserError(legacy)).not.toMatch(/取消|重试|TypeError|Failed to fetch|AbortError/);
       reply = { message: raw, writeOutcome: "worldbook_written_binding_unconfirmed" };
-      await expect(bridge.confirm("new")).rejects.toMatchObject({ writeOutcome: reply.writeOutcome });
+      const unconfirmed = await bridge.confirm("new").catch((reason) => reason);
+      expect(unconfirmed).toBeInstanceOf(UncertainInstallError);
+      expect(unconfirmed.writeOutcome).toBe("worldbook_written_binding_unconfirmed");
+      expect(unconfirmed.message).toMatch(/^世界书已写入，但无法确认是否绑定到原角色卡。/);
+      expect(unconfirmed.message).not.toContain(raw);
+      expect(unconfirmed.diagnostic).toBe(raw);
     }
+    reply = {
+      message: "写入中途出错，部分条目可能已修改，请重新扫描检查。",
+      writeOutcome: "partial_write",
+      diagnostic: "世界书条目「A」（第 1 条）：缺少必要字段",
+    };
+    const partialStructured = await bridge.confirm("partial-detail").catch((reason) => reason);
+    expect(partialStructured).toBeInstanceOf(UncertainInstallError);
+    expect(partialStructured.message).toBe("部分内容可能已写入。请先重新扫描，核对实际内容后再操作。");
+    expect(partialStructured.diagnostic).toBe("世界书条目「A」（第 1 条）：缺少必要字段");
+
+    reply = {
+      message: "世界书已写入，但无法确认是否绑定到原角色卡。目标角色卡已切换",
+      writeOutcome: "worldbook_written_binding_unconfirmed",
+    };
+    const bindingLegacy = await bridge.confirm("binding-detail").catch((reason) => reason);
+    expect(bindingLegacy).toBeInstanceOf(UncertainInstallError);
+    expect(bindingLegacy.message).toMatch(/更多 → 链接到世界书/);
+    expect(bindingLegacy.message).not.toContain("目标角色卡已切换");
+    expect(bindingLegacy.diagnostic).toBe("目标角色卡已切换");
+
     reply = { message: "503 Service Unavailable" };
     await expect(bridge.confirm("preflight")).rejects.toThrow(reply.message);
     await expect(bridge.confirm("legacy")).rejects.not.toBeInstanceOf(InstallNotStartedError);
     await expect(bridge.confirm("preflight")).rejects.not.toBeInstanceOf(UncertainInstallError);
     reply.writeOutcome = "not_started";
     await expect(bridge.confirm("preflight")).rejects.toBeInstanceOf(InstallNotStartedError);
-    reply.writeOutcome = "content_not_written";
-    await expect(bridge.confirm("registration")).rejects.toBeInstanceOf(InstallNotStartedError);
+    reply = {
+      message: "作品内容尚未写入，请核对角色卡、安装位置和记录后重新预览。",
+      writeOutcome: "content_not_written",
+      diagnostic: "TypeError: storage unavailable",
+    };
+    const preflightDiag = await bridge.confirm("registration").catch((reason) => reason);
+    expect(preflightDiag).toBeInstanceOf(InstallNotStartedError);
+    expect(preflightDiag.diagnostic).toBe("TypeError: storage unavailable");
     reply = { message: "timeout" };
-    await expect(bridge.confirm("timeout")).rejects.toBeInstanceOf(UncertainInstallError);
+    const timedOut = await bridge.confirm("timeout").catch((reason) => reason);
+    expect(timedOut).toBeInstanceOf(UncertainInstallError);
+    expect(timedOut.diagnostic).toMatch(/超时/);
   } finally {
     bridge.dispose();
   }
@@ -85,7 +128,43 @@ it("preserves conflict warnings when a worldbook label resembles a network or ab
   for (const name of ["Load Failed", "Aborted Futures"]) {
     const warning = `安装位置存在冲突或无法识别的记录：目标世界书「${name}」（安装记录无法识别）。请在「已安装模组」开始扫描，查看「待核对内容」。`;
     expect(formatUserError(new Error(warning))).toBe(warning);
+    expect(formatUserErrorDetail(new Error(warning))).toEqual({ message: warning, detail: null });
   }
+});
+
+it("maps only JSON-like SyntaxError to JSON format guidance and separates diagnostic details cleanly", () => {
+  const jsonSyntax = new SyntaxError("Unexpected token } in JSON at position 12");
+  expect(formatUserError(jsonSyntax)).toBe("JSON 格式有误，请检查括号、引号与逗号后重试。");
+  expect(formatUserErrorDetail(jsonSyntax)).toEqual({
+    message: "JSON 格式有误，请检查括号、引号与逗号后重试。",
+    detail: "SyntaxError: Unexpected token } in JSON at position 12",
+  });
+  expect(formatUserErrorDetail(new SyntaxError("正则语法无效：未闭合的括号"))).toEqual({
+    message: "正则语法无效：未闭合的括号",
+    detail: null,
+  });
+  expect(formatUserErrorDetail(new TypeError("Failed to fetch"))).toEqual({
+    message: "网络连接失败，请检查网络后重试。",
+    detail: "TypeError: Failed to fetch",
+  });
+  expect(
+    formatUserErrorDetail(new Error("世界书「A」写入失败：TypeError: Cannot read properties of undefined")),
+  ).toEqual({
+    message: "操作未完成，请稍后重试。",
+    detail: "世界书「A」写入失败：TypeError: Cannot read properties of undefined",
+  });
+  expect(
+    formatUserErrorDetail(
+      new DiagnosticError("世界书文件校验未通过，请重新获取整个版本。", "worldbook sha256 mismatch"),
+    ),
+  ).toEqual({
+    message: "世界书文件校验未通过，请重新获取整个版本。",
+    detail: "worldbook sha256 mismatch",
+  });
+  expect(formatUserErrorDetail(new Error("当前角色卡已切换，请重新预览"))).toEqual({
+    message: "当前角色卡已切换，请重新预览",
+    detail: null,
+  });
 });
 
 describe("host context attestation and duplicate-script circuit breaker", () => {

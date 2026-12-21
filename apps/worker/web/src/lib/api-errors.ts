@@ -205,9 +205,31 @@ export function formatApiErrorMessage(
   return fallbackByStatusOrCode(status, code);
 }
 
+export type UserFacingError = {
+  message: string;
+  detail: string | null;
+};
+
+export class DiagnosticError extends Error {
+  readonly diagnostic: string | null;
+
+  constructor(message: string, diagnostic?: string | null, options?: ErrorOptions) {
+    super(message, options);
+    const cleaned = diagnostic?.trim() || null;
+    this.diagnostic = cleaned && cleaned !== message.trim() ? cleaned : null;
+  }
+}
+
+const EMBEDDED_JS_ERROR = /\b(?:TypeError|SyntaxError|ReferenceError|RangeError|DOMException|QuotaExceededError):/i;
+
 export function formatUserError(reason: unknown): string {
   if (reason instanceof ApiError) return reason.message;
-  if (reason instanceof SyntaxError) return "JSON 格式有误，请检查括号、引号与逗号后重试。";
+  if (
+    reason instanceof SyntaxError &&
+    /json|unexpected token|unexpected end|expected|position \d+/i.test(reason.message)
+  ) {
+    return "JSON 格式有误，请检查括号、引号与逗号后重试。";
+  }
   const raw =
     reason instanceof Error ? reason.message : typeof reason === "string" ? reason : reason ? String(reason) : "";
   const cleaned = raw
@@ -229,8 +251,72 @@ export function formatUserError(reason: unknown): string {
   if (/aborted|aborterror/i.test(cleaned)) {
     return "操作已取消，请重试。";
   }
+  if (EMBEDDED_JS_ERROR.test(cleaned)) {
+    return "操作未完成，请稍后重试。";
+  }
   if (/[\u4e00-\u9fff]/.test(cleaned)) return cleaned;
   return "操作未完成，请稍后重试。";
+}
+
+function rawDiagnosticFromUnknown(reason: unknown): string | null {
+  if (reason instanceof Error) {
+    const cleaned = reason.message
+      .trim()
+      .replace(/^Error:\s*/i, "")
+      .trim();
+    if (
+      reason.name &&
+      reason.name !== "Error" &&
+      cleaned &&
+      !cleaned.toLowerCase().startsWith(`${reason.name.toLowerCase()}:`)
+    ) {
+      return `${reason.name}: ${cleaned}`;
+    }
+    return cleaned || reason.name || null;
+  }
+  if (typeof reason === "string") {
+    const cleaned = reason
+      .trim()
+      .replace(/^Error:\s*/i, "")
+      .trim();
+    return cleaned || null;
+  }
+  if (reason == null) return null;
+  const text = String(reason)
+    .trim()
+    .replace(/^Error:\s*/i, "")
+    .trim();
+  return text || null;
+}
+
+export function formatUserErrorDetail(reason: unknown): UserFacingError {
+  if (reason instanceof DiagnosticError) {
+    const message = formatUserError(reason.message);
+    const fallback = reason.message.trim();
+    const detail =
+      reason.diagnostic ??
+      (fallback && fallback !== message && !EXACT_ERROR_MESSAGES[fallback] && !translateDiscordThreadMessage(fallback)
+        ? fallback
+        : null);
+    return { message, detail: detail && detail !== message ? detail : null };
+  }
+  if (reason instanceof ApiError) {
+    const detail =
+      typeof reason.details === "string" && reason.details.trim() && reason.details.trim() !== reason.message
+        ? reason.details.trim()
+        : null;
+    return { message: reason.message, detail };
+  }
+  const message = formatUserError(reason);
+  const raw = rawDiagnosticFromUnknown(reason);
+  if (!raw) return { message, detail: null };
+  const cleaned = raw
+    .replace(/^(?:ApiError|TypeError|SyntaxError|Error):\s*/i, "")
+    .replace(/^\d{3}\s+[a-z_]+:\s*/i, "")
+    .trim();
+  if (!cleaned || cleaned === message || raw === message) return { message, detail: null };
+  if (translateDiscordThreadMessage(cleaned) || EXACT_ERROR_MESSAGES[cleaned]) return { message, detail: null };
+  return { message, detail: raw };
 }
 
 export class ApiError extends Error {

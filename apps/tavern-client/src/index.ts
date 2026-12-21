@@ -3,6 +3,7 @@ import { INSTALL_WRITE_PROTOCOL, type InstallIntent, MANUAL_ASSOCIATION_PROTOCOL
 import { hostJQuery, hostWindow, showAgreement, showCloseDialog, showOriginSettings } from "./dialogs.js";
 import { createInstallManager } from "./install.js";
 import { selectedCharacter } from "./install-discovery.js";
+import { extractDiagnostic, InstallDiagnosticError } from "./install-error.js";
 import type { InstallHost, RecordSet } from "./install-model.js";
 import { readInstallRecords, saveInstallRecords, withInstallLock } from "./install-registry.js";
 import { InstallWriteError } from "./installation.js";
@@ -796,17 +797,33 @@ function onMessage(
         return handler();
       })
       .then((result) => send(frame, { type: `${data.type}-result`, requestId: data.requestId, ok: true, result }))
-      .catch((error) =>
+      .catch((error) => {
+        const diagnostic = extractDiagnostic(error);
+        const rawMessage = String(error?.message ?? error);
+        const payload =
+          error instanceof InstallWriteError
+            ? {
+                writeOutcome: error.writeOutcome,
+                message: error.receipt,
+                ...(error.diagnostic ? { diagnostic: error.diagnostic } : {}),
+              }
+            : error instanceof InstallDiagnosticError
+              ? {
+                  message: error.receipt,
+                  ...(error.diagnostic ? { diagnostic: error.diagnostic } : {}),
+                }
+              : {
+                  message: rawMessage,
+                  ...(diagnostic && diagnostic !== rawMessage ? { diagnostic } : {}),
+                };
         send(frame, {
           type: `${data.type}-result`,
           requestId: data.requestId,
           ok: false,
           ...(notStarted ? { writeOutcome: "not_started" } : {}),
-          ...(error instanceof InstallWriteError
-            ? { writeOutcome: error.writeOutcome, message: error.receipt }
-            : { message: String(error?.message ?? error) }),
-        }),
-      );
+          ...payload,
+        });
+      });
   }
 }
 
