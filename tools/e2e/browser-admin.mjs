@@ -327,7 +327,9 @@ async function checkAdminRejects(ctx, state) {
     await observePage(page);
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "审核台", exact: true }).click();
-    const queue = page.getByRole("complementary", { name: "待审核队列", exact: true }).getByRole("button");
+    const queue = page
+      .getByRole("complementary", { name: "待审核队列", exact: true, includeHidden: true })
+      .getByRole("button", { includeHidden: true });
     const item = queue.filter({ hasText: "E2E Pending" }).first();
     await item.waitFor({ state: "visible", timeout: 15_000 });
     await item.click();
