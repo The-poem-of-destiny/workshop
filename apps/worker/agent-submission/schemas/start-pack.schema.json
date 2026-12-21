@@ -11,12 +11,18 @@
     "schemaVersion": { "const": 1 },
     "id": { "type": "string", "minLength": 1, "description": "工坊保存时自动规范化为 cw:<projectId>" },
     "name": { "type": "string", "minLength": 1, "description": "工坊保存时自动规范化为 [工坊] <包名>" },
-    "officialContentVersion": { "type": "string", "minLength": 1 },
+    "officialContentVersion": {
+      "description": "本体官方开局内容库的版本；优先保留角色卡「分享导出」中的值，与被引用的本体资源对应，不填工坊作品的发布版本。",
+      "type": "string",
+      "minLength": 1
+    },
     "contents": {
+      "description": "本包提供的自定义内容库；只放内联项。开局选项中也可以单独引用本体官方库。",
       "type": "array",
       "items": { "$ref": "#/$defs/StartLibraryContent" }
     },
     "openings": {
+      "description": "玩家可选择的开局；包内开局 ID 不得重复。需要整局持续生效的设定或规则放在世界书。",
       "type": "array",
       "items": { "$ref": "#/$defs/StartOpening" }
     }
@@ -27,6 +33,7 @@
       "enum": ["common", "uncommon", "rare", "epic", "legendary", "mythic", "only"]
     },
     "StartBindingMode": {
+      "description": "required 表示开局要求采用该值或选项，recommended 表示仅建议采用，玩家可调整。",
       "type": "string",
       "enum": ["required", "recommended"]
     },
@@ -275,6 +282,7 @@
       ]
     },
     "StartContentChoice": {
+      "description": "official 按准确的 kind 和名称引用当前本体官方库；inline 在 data 中提供完整自定义内容。先核对本体版本和实际名称。",
       "oneOf": [
         {
           "type": "object",
@@ -294,7 +302,11 @@
       "additionalProperties": false,
       "required": ["id", "category", "content"],
       "properties": {
-        "id": { "type": "string", "minLength": 1 },
+        "id": {
+          "description": "本包内容库中的条目标识，contents 内不可重复；修改原条目时保留该 ID。",
+          "type": "string",
+          "minLength": 1
+        },
         "category": { "type": "string", "minLength": 1 },
         "content": { "$ref": "#/$defs/StartInlineContent" }
       }
@@ -315,7 +327,10 @@
       "properties": {
         "value": { "type": "string", "minLength": 1 },
         "mode": { "$ref": "#/$defs/StartBindingMode" },
-        "match": { "enum": ["exact", "subtree"] }
+        "match": {
+          "description": "exact 匹配指定地点本身；subtree 同时覆盖下级地点。仅 startLocation 有此字段。",
+          "enum": ["exact", "subtree"]
+        }
       }
     },
     "StartNonNegativeIntBinding": {
@@ -346,6 +361,7 @@
       }
     },
     "StartSelectionBinding": {
+      "description": "把装备、物品、资产、技能或伙伴绑定到某个开局。placement 只用于装备：equipped 为已装备，inventory 为放入背包。",
       "oneOf": [
         {
           "type": "object",
@@ -383,10 +399,14 @@
       "additionalProperties": false,
       "required": ["id", "name", "text", "character", "selections"],
       "properties": {
-        "id": { "type": "string", "minLength": 1 },
+        "id": { "description": "包内稳定的开局标识；改显示名称时无需更换 ID。", "type": "string", "minLength": 1 },
         "name": { "type": "string", "minLength": 1 },
-        "text": { "$ref": "#/$defs/StartNonEmptyStringBinding" },
+        "text": {
+          "description": "开局剧本文本，使用纯文本；不放 EJS、HTML 或需要整局生效的世界书内容。",
+          "$ref": "#/$defs/StartNonEmptyStringBinding"
+        },
         "character": {
+          "description": "可选字段都是角色创建时的绑定值，不是存档 stat_data 或 MVU Patch。角色塑造可仅绑定相关路径，不必把所有属性都填满。",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -395,6 +415,7 @@
             "identity": { "$ref": "#/$defs/StartNonEmptyStringBinding" },
             "startLocation": { "$ref": "#/$defs/StartLocationBinding" },
             "talentLevel": {
+              "description": "天赋决定基础点数总预算：平庸 20、普通 22、出众 25、卓越 28、天纵奇才 30；检查 basePoints.* 的合计。",
               "type": "object",
               "additionalProperties": false,
               "required": ["value", "mode"],
