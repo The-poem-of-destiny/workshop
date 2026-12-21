@@ -65,59 +65,66 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
     setComment("");
   }
 
-  async function reloadRecommendationsList(): Promise<void> {
+  async function reloadRecommendationsList(isCurrent: () => boolean): Promise<void> {
     try {
       const list = await api.recommendations();
+      if (!isCurrent()) return;
       setRecommendations(list.items);
       setRecRefreshError(null);
     } catch (value) {
+      if (!isCurrent()) return;
       setRecRefreshError(`精选列表刷新失败：${formatUserError(value)}`);
     }
   }
 
   async function refreshRecommendations(): Promise<void> {
-    await runRec(reloadRecommendationsList);
+    await runRec((isCurrent) => reloadRecommendationsList(isCurrent));
   }
 
   async function saveRecommendation(durationDays: 14 | 30 = 30): Promise<void> {
     const projectId = editingId ?? selectedProject?.id;
     if (!projectId) return;
-    await runRec(async () => {
+    await runRec(async (isCurrent) => {
       try {
         const project = await api.project(projectId);
+        if (!isCurrent()) return;
         if (!project.publishedVersionId) throw new Error("项目没有公开版本");
         await api.updateRecommendation(projectId, {
           comment,
           projectVersionId: project.publishedVersionId,
           ...(editingId ? {} : { durationDays }),
         });
+        if (!isCurrent()) return;
         clearRecommendationForm();
         setRecSearch("");
         setRecResults([]);
         setRecSearched(false);
         onNotice("编辑精选已保存。");
       } catch (value) {
+        if (!isCurrent()) return;
         onError(`精选保存失败：${formatUserError(value)}`);
         return;
       }
-      await reloadRecommendationsList();
+      await reloadRecommendationsList(isCurrent);
     });
   }
 
   async function confirmRemoveRecommendation(): Promise<void> {
     if (!removeTarget) return;
     const target = removeTarget;
-    await runRec(async () => {
+    await runRec(async (isCurrent) => {
       try {
         await api.deleteRecommendation(target.project.id, target.id);
+        if (!isCurrent()) return;
         setRemoveTarget(null);
         if ((editingId ?? selectedProject?.id) === target.project.id) clearRecommendationForm();
         onNotice("编辑精选已移除。");
       } catch (value) {
+        if (!isCurrent()) return;
         onError(`精选移除失败：${formatUserError(value)}`);
         return;
       }
-      await reloadRecommendationsList();
+      await reloadRecommendationsList(isCurrent);
     });
   }
   return {

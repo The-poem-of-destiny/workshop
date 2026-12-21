@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { type AdminMember, ApiError, api, formatUserError } from "../../api";
+import { useEffect, useRef, useState } from "react";
+import { type AdminMember, ApiError, api, formatUserError, subscribeSessionChange } from "../../api";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { useAdminLoad } from "./useAdminLoad";
@@ -37,9 +37,23 @@ export function useAdminMembers({ onError, onNotice }: AdminMembersOptions) {
   const [banReason, setBanReason] = useState("");
   const { busy: banBusy, run: runBan } = useAsyncAction();
   const memberLoadingRef = useRef(false);
-  const { begin: beginMemberLoad } = useSessionRequestGuard();
+  const { begin: beginMemberLoad, invalidate: invalidateMemberLoad } = useSessionRequestGuard();
+
+  useEffect(() => {
+    return subscribeSessionChange(() => {
+      invalidateMemberLoad();
+      memberLoadingRef.current = false;
+      setMemberLoadingMore(false);
+    });
+  }, [invalidateMemberLoad]);
+
   const load = useAdminLoad(
-    () => api.adminMembers(),
+    () => {
+      invalidateMemberLoad();
+      memberLoadingRef.current = false;
+      setMemberLoadingMore(false);
+      return api.adminMembers();
+    },
     (list) => {
       setMembers(list.items);
       setMemberCursor(list.nextCursor);
@@ -80,14 +94,16 @@ export function useAdminMembers({ onError, onNotice }: AdminMembersOptions) {
   async function confirmRoleChange(): Promise<void> {
     if (!pendingRole) return;
     const { member, role } = pendingRole;
-    await runRole(async () => {
+    await runRole(async (isCurrent) => {
       try {
         await api.adminSetRole(member.id, role);
+        if (!isCurrent()) return;
         setMembers((previous) => previous.map((item) => (item.id === member.id ? { ...item, role } : item)));
         setMemberError(null);
         setPendingRole(null);
         onNotice(`已将 ${member.globalName || member.username} 的角色改为${ROLE_LABELS[role]}。`);
       } catch (value) {
+        if (!isCurrent()) return;
         setMemberError(roleErrorMessage(value));
         setPendingRole(null);
       }
@@ -103,9 +119,10 @@ export function useAdminMembers({ onError, onNotice }: AdminMembersOptions) {
     if (!pendingBan) return;
     const { member, banned } = pendingBan;
     const reason = banned ? banReason.trim() || undefined : undefined;
-    await runBan(async () => {
+    await runBan(async (isCurrent) => {
       try {
         const result = await api.adminSetBan(member.id, { banned, ...(reason ? { reason } : {}) });
+        if (!isCurrent()) return;
         setMembers((previous) =>
           previous.map((item) =>
             item.id === member.id ? { ...item, bannedAt: result.bannedAt, banReason: result.banReason } : item,
@@ -117,6 +134,7 @@ export function useAdminMembers({ onError, onNotice }: AdminMembersOptions) {
         const name = member.globalName || member.username;
         onNotice(banned ? `已封禁成员 ${name}。` : `已解封成员 ${name}。`);
       } catch (value) {
+        if (!isCurrent()) return;
         setMemberError(formatUserError(value));
         setPendingBan(null);
       }
