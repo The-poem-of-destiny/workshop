@@ -755,14 +755,14 @@ describe("unified frozen submissions", () => {
       ],
     });
 
-    // 2. Wide-scope core-root write: blocks until author confirms, then auto-publishes cleanly without manual review
+    // 2. High-Yellow clear_container write: blocks until author confirms, then auto-publishes with clearContainer badge
     const draft = await create();
     const wideBook = JSON.stringify({
       entries: [
         {
           uid: 1,
           name: "Wide EJS writer",
-          content: "<% { setMessageVar('stat_data.关系列表', {}); setMessageVar('stat_data.事件.普通子项', 1); } %>",
+          content: "<% { setMessageVar('stat_data.主角.背包', {}); setMessageVar('stat_data.事件.普通子项', 1); } %>",
         },
       ],
     });
@@ -781,13 +781,13 @@ describe("unified frozen submissions", () => {
       expect.arrayContaining([
         expect.objectContaining({
           ruleId: "VAR1",
-          detail: expect.stringContaining("关系列表"),
+          detail: expect.stringContaining("主角.背包"),
         }),
       ]),
     );
     expect(await getPublishedProject(bindings.DB, draft.id)).toBeNull();
 
-    // Withdraw blocked submission, create successor revision, confirm wide-scope write, and resubmit.
+    // Withdraw blocked submission, create successor revision, confirm High-Yellow clear_container write, and resubmit.
     const withdrawResponse = await author(
       `/${draft.id}/submissions/${blocked.submissionId}/withdraw`,
       json("POST", {}, draft.rowVersion),
@@ -795,10 +795,10 @@ describe("unified frozen submissions", () => {
     expect(withdrawResponse.status).toBe(200);
     draft.rowVersion = ((await withdrawResponse.json()) as { rowVersion: number }).rowVersion;
 
-    await nextVersion(draft, "Confirmed wide-scope variable write");
+    await nextVersion(draft, "Confirmed High-Yellow container clear");
     const confirmedUsage = {
       schemaVersion: 1,
-      entries: [{ scope: "stat_data", path: "关系列表", access: "write", source: "manual" }],
+      entries: [{ scope: "stat_data", path: "主角.背包", access: "write", source: "manual" }],
     };
     const patched = await author(`/${draft.id}`, json("PATCH", { variableUsage: confirmedUsage }, draft.rowVersion));
     expect(patched.status).toBe(200);
@@ -815,16 +815,47 @@ describe("unified frozen submissions", () => {
     expect(clearedDetail.submission.checkReport?.routeGate).toBe("pass");
     expect(clearedDetail.submission.checkReport?.findings).toEqual([]);
 
-    // Verify GET /api/v1/projects/:id exposes both the confirmed wide-scope write and auto-extracted ordinary path.
+    // Verify GET /api/v1/projects/:id exposes both clearContainer: true on 主角.背包 and auto-extracted ordinary path.
     const publishedDetail = await publicProject(draft.id);
     expect(publishedDetail.publishedVersionId).toBe(draft.versionId);
     expect(publishedDetail.variableUsage).toEqual({
       schemaVersion: 1,
       entries: [
-        { scope: "stat_data", path: "关系列表", access: "write", source: "manual" },
+        { scope: "stat_data", path: "主角.背包", access: "write", source: "manual", clearContainer: true },
         { scope: "stat_data", path: "事件.普通子项", access: "write", source: "auto" },
       ],
     });
+
+    // 2b. Red core top-level domain write ALWAYS routes to human review even if manually declared
+    const redDraft = await create();
+    await upload(
+      redDraft,
+      "worldbook",
+      JSON.stringify({
+        entries: [{ uid: 1, name: "Red writer", content: "<% { setMessageVar('stat_data.关系列表', {}); } %>" }],
+      }),
+    );
+    const redPatched = await author(
+      `/${redDraft.id}`,
+      json(
+        "PATCH",
+        {
+          variableUsage: {
+            schemaVersion: 1,
+            entries: [{ scope: "stat_data", path: "关系列表", access: "write", source: "manual" }],
+          },
+        },
+        redDraft.rowVersion,
+      ),
+    );
+    expect(redPatched.status).toBe(200);
+    redDraft.rowVersion = ((await redPatched.json()) as { rowVersion: number }).rowVersion;
+    const redQueued = await submitQueued(redDraft);
+    await run(redQueued.submissionId);
+    const redDetail = await detail(redQueued.submissionId);
+    expect(redDetail.submission).toMatchObject({ status: "pending", checkStatus: "needs_human" });
+    expect(redDetail.submission.checkReport?.routeGate).toBe("block");
+    expect(await getPublishedProject(bindings.DB, redDraft.id)).toBeNull();
 
     // 3. Syntax errors (EJS-PARSE) produce an incomplete variable scan and must NOT overwrite existing variableUsage
     const brokenDraft = await create();

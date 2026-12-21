@@ -57,13 +57,14 @@ describe("authoring local check synchronization and blocking separation", () => 
       status: "ready",
       fileCount: 1,
       dynamicWriteCount: 1,
-      wideScopeConfirmations: [
+      redWideScopeWarnings: [
         expect.objectContaining({
           path: "关系列表",
-          kind: "core_domain",
-          confirmEntry: { scope: "stat_data", path: "关系列表", access: "write", source: "manual" },
+          risk: { tier: "red", kind: "core_domain" },
         }),
       ],
+      highYellowConfirmations: [],
+      yellowConfirmations: [],
       extractedEntries: expect.arrayContaining([
         expect.objectContaining({ scope: "stat_data", path: "事件.阶段", access: "write" }),
         expect.objectContaining({ scope: "stat_data", path: "关系列表", access: "write" }),
@@ -71,11 +72,14 @@ describe("authoring local check synchronization and blocking separation", () => 
     });
   });
 
-  it("auto-extracts ordinary writes without blocking and clears wide-scope blockers immediately after confirmation", () => {
+  it("separates Red (non-confirmable) from High-Yellow & Yellow confirmations and clears Yellow/High-Yellow after confirmation", () => {
     const content = `<% {
-      setMessageVar("stat_data.关系列表", {});
-      setMessageVar("stat_data", {});
+      setMessageVar("stat_data.主角.背包", {});
+      setMessageVar("stat_data.关系列表.艾莉亚", { 好感度: 50 });
+      const npc = getvar("npc");
+      setMessageVar(\`stat_data.关系列表.\${npc}._隐藏\`, true);
       setMessageVar("stat_data.事件.支线.状态", "进行中");
+      setMessageVar("stat_data.命运点数", 2);
     } %>`;
     const unconfirmed = runLocalCheck(
       [],
@@ -85,12 +89,16 @@ describe("authoring local check synchronization and blocking separation", () => 
     expect(unconfirmed.check?.gate).toBe("block");
     expect(unconfirmed.variablePreview.status).toBe("ready");
     if (unconfirmed.variablePreview.status !== "ready") return;
-    expect(unconfirmed.variablePreview.wideScopeConfirmations.map((item) => [item.path, item.kind])).toEqual([
-      ["关系列表", "core_domain"],
-      ["*", "root"],
+    expect(unconfirmed.variablePreview.redWideScopeWarnings).toEqual([]);
+    expect(unconfirmed.variablePreview.highYellowConfirmations.map((item) => [item.path, item.risk])).toEqual([
+      ["主角.背包", { tier: "high_yellow", kind: "clear_container" }],
+    ]);
+    expect(unconfirmed.variablePreview.yellowConfirmations.map((item) => [item.path, item.risk])).toEqual([
+      ["关系列表.艾莉亚", { tier: "yellow", kind: "partner_object" }],
+      ["关系列表.*._隐藏", { tier: "yellow", kind: "shared_wildcard" }],
     ]);
     expect(unconfirmed.variablePreview.extractedEntries.map((item) => item.path)).toEqual(
-      expect.arrayContaining(["事件.支线.状态", "关系列表", "*"]),
+      expect.arrayContaining(["事件.支线.状态", "命运点数", "主角.背包", "关系列表.艾莉亚", "关系列表.*._隐藏"]),
     );
 
     const confirmed = runLocalCheck(
@@ -98,8 +106,9 @@ describe("authoring local check synchronization and blocking separation", () => 
       {
         schemaVersion: 1,
         entries: [
-          { scope: "stat_data", path: "关系列表", access: "write", source: "manual" },
-          { scope: "stat_data", path: "*", access: "write", source: "manual" },
+          { scope: "stat_data", path: "主角.背包", access: "write", source: "manual", clearContainer: true },
+          { scope: "stat_data", path: "关系列表.艾莉亚", access: "write", source: "manual" },
+          { scope: "stat_data", path: "关系列表.*._隐藏", access: "write", source: "manual" },
         ],
       },
       { saved: { worldbook: { entries: [{ content }] } }, expectedCounts: { worldbook: 1, regex: 0, start: 0 } },
@@ -107,8 +116,55 @@ describe("authoring local check synchronization and blocking separation", () => 
     expect(confirmed.check?.gate).toBe("pass");
     expect(confirmed.check?.blockingFindings).toEqual([]);
     expect(
-      confirmed.variablePreview.status === "ready" ? confirmed.variablePreview.wideScopeConfirmations : null,
-    ).toEqual([]);
+      confirmed.variablePreview.status === "ready"
+        ? [
+            confirmed.variablePreview.redWideScopeWarnings,
+            confirmed.variablePreview.highYellowConfirmations,
+            confirmed.variablePreview.yellowConfirmations,
+          ]
+        : null,
+    ).toEqual([[], [], []]);
+
+    // Red-tier writes remain blocked even when listed manually
+    const redContent = `<% { setMessageVar("stat_data", {}); setMessageVar("stat_data.关系列表", {}); } %>`;
+    const redResult = runLocalCheck(
+      [],
+      {
+        schemaVersion: 1,
+        entries: [
+          { scope: "stat_data", path: "*", access: "write", source: "manual" },
+          { scope: "stat_data", path: "关系列表", access: "write", source: "manual" },
+        ],
+      },
+      {
+        saved: { worldbook: { entries: [{ content: redContent }] } },
+        expectedCounts: { worldbook: 1, regex: 0, start: 0 },
+      },
+    );
+    expect(redResult.check?.gate).toBe("block");
+    expect(redResult.variablePreview.status).toBe("ready");
+    if (redResult.variablePreview.status !== "ready") return;
+    expect(redResult.variablePreview.redWideScopeWarnings.map((item) => [item.path, item.risk.kind])).toEqual([
+      ["关系列表", "core_domain"],
+      ["*", "root"],
+    ]);
+  });
+
+  it("retains valid variable previews alongside partialParseWarning when another entry has a parse error", () => {
+    const validEntry = { content: `<% { setMessageVar("stat_data.主角.背包", {}); } %>` };
+    const brokenEntry = { content: `<% if ( { %>` };
+    const { variablePreview } = runLocalCheck(
+      [],
+      { schemaVersion: 1, entries: [] },
+      {
+        saved: { worldbook: { entries: [validEntry, brokenEntry] } },
+        expectedCounts: { worldbook: 2, regex: 0, start: 0 },
+      },
+    );
+    expect(variablePreview.status).toBe("ready");
+    if (variablePreview.status !== "ready") return;
+    expect(variablePreview.partialParseWarning).toBeTruthy();
+    expect(variablePreview.highYellowConfirmations.map((item) => item.path)).toEqual(["主角.背包"]);
   });
 });
 
@@ -149,6 +205,7 @@ describe("submission readiness preview", () => {
 
   it("reports manual review with specific fixable vs policy requirements when blocking findings exist", () => {
     const content = `<%
+      setMessageVar("stat_data.主角.背包", {});
       setMessageVar("stat_data.关系列表", {});
       await fetch("https://example.org/api");
     %>`;
@@ -179,6 +236,7 @@ describe("submission readiness preview", () => {
     expect(readiness.outcome).toBe("manual_review");
     expect(readiness.requirements.map((item) => [item.id, item.kind, item.action])).toEqual([
       ["variable-blockers", "manual_fixable", "variables"],
+      ["variable-red-blockers", "manual_policy", "variables"],
       ["script-review-blockers", "manual_policy", "check"],
     ]);
   });

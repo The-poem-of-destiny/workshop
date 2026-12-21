@@ -342,7 +342,7 @@ describe("submit.mjs local check, optimistic locking, and idempotency", () => {
           0: {
             uid: 0,
             comment: "宽范围写入",
-            content: "<%_ { setMessageVar('stat_data.关系列表', {}); } _%>",
+            content: "<%_ { setMessageVar('stat_data.主角.背包', {}); } _%>",
           },
         },
       }),
@@ -369,7 +369,7 @@ describe("submit.mjs local check, optimistic locking, and idempotency", () => {
       JSON.stringify({
         variableUsage: {
           schemaVersion: 1,
-          entries: [{ scope: "stat_data", path: "关系列表", access: "write", source: "manual" }],
+          entries: [{ scope: "stat_data", path: "主角.背包", access: "write", source: "manual" }],
         },
       }),
       "utf8",

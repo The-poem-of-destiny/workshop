@@ -146,9 +146,16 @@ export function ProjectAdvancedTab({
               自动识别 {variablePreview.extractedEntries.length} 项
             </Badge>
           ) : null}
-          {variablePreview?.status === "ready" && variablePreview.wideScopeConfirmations.length > 0 ? (
+          {variablePreview?.status === "ready" && variablePreview.redWideScopeWarnings.length > 0 ? (
+            <Badge tone="danger" size="xs">
+              需人工审核 {variablePreview.redWideScopeWarnings.length} 项
+            </Badge>
+          ) : null}
+          {variablePreview?.status === "ready" &&
+          variablePreview.highYellowConfirmations.length + variablePreview.yellowConfirmations.length > 0 ? (
             <Badge tone="warning" size="xs">
-              待确认宽范围 {variablePreview.wideScopeConfirmations.length} 项
+              待确认宽范围 {variablePreview.highYellowConfirmations.length + variablePreview.yellowConfirmations.length}{" "}
+              项
             </Badge>
           ) : null}
         </div>

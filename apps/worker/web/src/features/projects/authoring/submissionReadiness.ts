@@ -176,6 +176,12 @@ function collectAutoPublishBlockers(check: LocalCheck | null, hasSubmitBlocker: 
 
   const blockingFindings = check.blockingFindings;
   const variableBlockers = blockingFindings.filter((item) => item.ruleId === "VAR1" || item.ruleId === "VAR3");
+  const redVariableBlockers = variableBlockers.filter(
+    (item) => item.ruleId === "VAR3" || item.riskEvidence?.wideScopeTier === "red",
+  );
+  const confirmableVariableBlockers = variableBlockers.filter(
+    (item) => item.ruleId !== "VAR3" && item.riskEvidence?.wideScopeTier !== "red",
+  );
   const policyReviewBlockers = blockingFindings.filter(
     (item) => item.ruleId === "SCRIPT-RISK" || item.ruleId === "SCRIPT-REVIEW",
   );
@@ -187,15 +193,27 @@ function collectAutoPublishBlockers(check: LocalCheck | null, hasSubmitBlocker: 
       item.ruleId !== "SCRIPT-REVIEW",
   );
 
-  if (variableBlockers.length > 0) {
+  if (confirmableVariableBlockers.length > 0) {
     requirements.push({
       id: "variable-blockers",
       kind: "manual_fixable",
-      title: `确认 ${variableBlockers.length} 处宽范围变量写入`,
+      title: `确认 ${confirmableVariableBlockers.length} 处宽范围变量写入`,
       detail:
-        "检测到核心顶层域或整树 stat_data 写入。建议优先改为具体子路径；如确需使用，一键确认后阻断立即解除并可直接自动过审。",
+        "检测到共享容器、复合状态块、批量动态路径或单个角色完整对象写入（清空主角核心容器需逐项单独确认）。确认后阻断立即解除并可直接自动过审。",
       action: "variables",
-      actionLabel: "去一键确认",
+      actionLabel: "去确认宽范围写入",
+    });
+  }
+
+  if (redVariableBlockers.length > 0) {
+    requirements.push({
+      id: "variable-red-blockers",
+      kind: "manual_policy",
+      title: `含 ${redVariableBlockers.length} 处过宽变量写入（固定转人工审核）`,
+      detail:
+        "写入全部游戏状态、核心顶层域或主角动态顶层字段无法通过自行确认自动过审。建议优先在代码中缩小到具体子路径；如确需使用，可直接提交交由人工审核。",
+      action: "variables",
+      actionLabel: "查看变量影响",
     });
   }
 

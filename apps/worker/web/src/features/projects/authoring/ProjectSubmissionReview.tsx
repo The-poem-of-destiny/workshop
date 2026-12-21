@@ -209,6 +209,9 @@ export function ProjectSubmissionReview({
   const isCheckBlocked = check?.gate === "block";
   const blockingFindings = check?.blockingFindings ?? [];
   const advisoryFindings = check?.advisoryFindings ?? [];
+  const hasConfirmableVariableBlocker = blockingFindings.some(
+    (item) => item.ruleId === "VAR1" && item.riskEvidence?.wideScopeTier !== "red",
+  );
   const hasVariableBlocker = blockingFindings.some((item) => item.ruleId === "VAR1" || item.ruleId === "VAR3");
   const effectiveKind = check?.gate;
 
@@ -316,7 +319,7 @@ export function ProjectSubmissionReview({
                     onClick={() => go(onJumpToVariables)}
                     className="rounded border border-accent-border bg-surface-raised px-2 py-0.5 text-[11px] font-medium text-accent-strong hover:border-accent"
                   >
-                    去确认宽范围写入
+                    {hasConfirmableVariableBlocker ? "去确认宽范围写入" : "查看变量影响"}
                   </button>
                 ) : null}
                 <button

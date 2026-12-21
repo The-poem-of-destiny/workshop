@@ -2,6 +2,13 @@ export const CORE_VARIABLE_ROOTS = ["事件", "主角", "世界", "任务列表"
 
 export type CoreVariableRoot = (typeof CORE_VARIABLE_ROOTS)[number];
 
+const CORE_OBJECT_VARIABLE_ROOTS = new Set<string>(["事件", "主角", "世界", "任务列表", "关系列表", "新闻"]);
+const PLAYER_SHARED_CONTAINERS = new Set<string>(["背包", "技能", "装备", "状态效果", "资产", "身份", "职业"]);
+const PLAYER_COMPOSITE_CONTAINERS = new Set<string>(["属性", "生命值", "法力值", "体力值", "登神长阶"]);
+const PLAYER_RESOURCE_CONTAINERS = new Set<string>(["生命值", "法力值", "体力值"]);
+const PLAYER_ASCENSION_MAPS = new Set<string>(["要素", "权能", "法则"]);
+const NEWS_BOARDS = new Set<string>(["阿斯塔利亚快讯", "酒馆留言板", "午后茶会"]);
+
 export const VARIABLE_SCOPES = ["stat_data", "message", "chat", "global"] as const;
 export type VariableScope = (typeof VARIABLE_SCOPES)[number];
 
@@ -21,6 +28,7 @@ export interface VariableUsageEntry {
   access: VariableAccess;
   source: VariableSource;
   note?: string;
+  clearContainer?: boolean;
 }
 
 export interface VariableUsage {
@@ -28,7 +36,23 @@ export interface VariableUsage {
   entries: VariableUsageEntry[];
 }
 
-export type VariableWriteRisk = "root" | "core_domain" | null;
+export type VariableWriteRiskTier = "red" | "high_yellow" | "yellow";
+
+export type VariableWriteRiskKind =
+  | "root"
+  | "core_domain"
+  | "core_wildcard"
+  | "clear_container"
+  | "shared_container"
+  | "composite_container"
+  | "shared_wildcard"
+  | "partner_object"
+  | "news_board";
+
+export interface VariableWriteRisk {
+  tier: VariableWriteRiskTier;
+  kind: VariableWriteRiskKind;
+}
 
 export interface VariableUsageGroup {
   id: string;
@@ -112,23 +136,87 @@ export function normalizeVariablePath(rawPath: string, scope: VariableScope = "s
   return formatVariablePathSegments(segments);
 }
 
+export function hasInvalidVariableWildcard(rawPath: string, scope: VariableScope = "stat_data"): boolean {
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed === "*") return false;
+  const segments = parseVariablePathSegments(trimmed, scope);
+  return segments.some((segment) => segment.includes("*") && segment !== "*");
+}
+
 export function isCoreVariableRoot(root: string): root is CoreVariableRoot {
   return CORE_ROOT_INDEX.has(root);
 }
 
-export function isWideScopeVariableWrite(
-  entry: Pick<VariableUsageEntry, "scope" | "path" | "access">,
-): VariableWriteRisk {
-  if (entry.access !== "write") return null;
-  const normalized = normalizeVariablePath(entry.path, entry.scope);
-  if (normalized === "*") return "root";
-  if (entry.scope === "stat_data") {
-    const segments = parseVariablePathSegments(normalized, "stat_data");
-    if (segments.length === 1 && isCoreVariableRoot(segments[0]!)) {
-      return "core_domain";
+function isPlayerSharedContainerPath(scope: VariableScope, rawPath: string): boolean {
+  if (scope !== "stat_data") return false;
+  const segments = parseVariablePathSegments(rawPath, "stat_data");
+  return segments.length === 2 && segments[0] === "主角" && PLAYER_SHARED_CONTAINERS.has(segments[1]!);
+}
+
+export function isEventSignalBusPath(entry: Pick<VariableUsageEntry, "scope" | "path">): boolean {
+  if (entry.scope !== "stat_data") return false;
+  return normalizeVariablePath(entry.path, "stat_data") === "事件.信号";
+}
+
+function classifyPlayerWriteRisk(segments: readonly string[], clearContainer?: boolean): VariableWriteRisk | null {
+  const [, s1, s2] = segments;
+  if (s1 === "*") return { tier: "red", kind: "core_wildcard" };
+  if (PLAYER_SHARED_CONTAINERS.has(s1!)) {
+    if (segments.length === 2) {
+      return clearContainer === true
+        ? { tier: "high_yellow", kind: "clear_container" }
+        : { tier: "yellow", kind: "shared_container" };
     }
+    return segments.slice(2).includes("*") ? { tier: "yellow", kind: "shared_wildcard" } : null;
+  }
+  if (!PLAYER_COMPOSITE_CONTAINERS.has(s1!)) return null;
+  if (segments.length === 2) return { tier: "yellow", kind: "composite_container" };
+  if (PLAYER_RESOURCE_CONTAINERS.has(s1!) && s2 === "上限" && segments.length === 3) {
+    return { tier: "yellow", kind: "composite_container" };
+  }
+  if (s1 === "登神长阶" && PLAYER_ASCENSION_MAPS.has(s2!) && segments.length === 3) {
+    return { tier: "yellow", kind: "composite_container" };
+  }
+  return segments.slice(2).includes("*") ? { tier: "yellow", kind: "shared_wildcard" } : null;
+}
+
+function classifyNonPlayerStatDataRisk(segments: readonly string[]): VariableWriteRisk | null {
+  const [s0, s1] = segments;
+  if (s0 === "关系列表") {
+    if (s1 === "*") return { tier: "yellow", kind: "shared_wildcard" };
+    if (segments.length === 2) return { tier: "yellow", kind: "partner_object" };
+    return segments.slice(2).includes("*") ? { tier: "yellow", kind: "shared_wildcard" } : null;
+  }
+  if (s0 === "任务列表" || s0 === "事件" || s0 === "世界") {
+    return s1 === "*" ? { tier: "yellow", kind: "shared_wildcard" } : null;
+  }
+  if (s0 === "新闻") {
+    if (s1 === "*") return { tier: "yellow", kind: "shared_wildcard" };
+    if (NEWS_BOARDS.has(s1!) && segments.length === 2) return { tier: "yellow", kind: "news_board" };
+    if (NEWS_BOARDS.has(s1!) && segments.slice(2).includes("*")) return { tier: "yellow", kind: "shared_wildcard" };
   }
   return null;
+}
+
+export function classifyVariableWriteRisk(
+  entry: Pick<VariableUsageEntry, "scope" | "path" | "access" | "clearContainer">,
+): VariableWriteRisk | null {
+  if (entry.access !== "write") return null;
+  const normalized = normalizeVariablePath(entry.path, entry.scope);
+  if (!normalized) return null;
+  if (normalized === "*") return { tier: "red", kind: "root" };
+
+  const segments = parseVariablePathSegments(normalized, entry.scope);
+  if (segments.length === 0 || segments[0] === "*") return { tier: "red", kind: "root" };
+  if (entry.scope !== "stat_data") return null;
+
+  if (segments.length === 1) {
+    return CORE_OBJECT_VARIABLE_ROOTS.has(segments[0]!) ? { tier: "red", kind: "core_domain" } : null;
+  }
+  if (segments[0] === "主角") {
+    return classifyPlayerWriteRisk(segments, entry.clearContainer);
+  }
+  return classifyNonPlayerStatDataRisk(segments);
 }
 
 function compareEntries(left: VariableUsageEntry, right: VariableUsageEntry): number {
@@ -150,7 +238,10 @@ export function groupVariableUsage(entries: readonly VariableUsageEntry[]): Vari
       id = `scope:${normalizedEntry.scope}`;
       kind = "scope";
       label = SCOPE_LABELS[normalizedEntry.scope];
-    } else if (normalizedEntry.path === "*") {
+    } else if (
+      normalizedEntry.path === "*" ||
+      parseVariablePathSegments(normalizedEntry.path, "stat_data")[0] === "*"
+    ) {
       id = "root:*";
       kind = "root";
       label = "全部游戏状态";
@@ -228,7 +319,10 @@ function indexExtractedEntries(extracted: readonly VariableUsageEntry[]): Map<st
     }
     const path = normalizeVariablePath(item.path, item.scope);
     if (!path || path.length > MAX_VARIABLE_PATH_LENGTH || CONTROL_CHAR_RE.test(path)) continue;
+    if (hasInvalidVariableWildcard(path, item.scope)) continue;
     const key = `${item.scope}:${path}`;
+    const clearContainer =
+      item.access === "write" && item.clearContainer === true && isPlayerSharedContainerPath(item.scope, path);
     const prev = map.get(key);
     if (!prev) {
       map.set(key, {
@@ -237,9 +331,12 @@ function indexExtractedEntries(extracted: readonly VariableUsageEntry[]): Map<st
         access: item.access,
         source: "auto",
         ...(item.note ? { note: item.note } : {}),
+        ...(clearContainer ? { clearContainer: true } : {}),
       });
     } else if (item.access === "write" && prev.access !== "write") {
-      map.set(key, { ...prev, access: "write" });
+      map.set(key, { ...prev, access: "write", ...(clearContainer ? { clearContainer: true } : {}) });
+    } else if (clearContainer && !prev.clearContainer) {
+      map.set(key, { ...prev, clearContainer: true });
     }
   }
   return map;
@@ -298,23 +395,32 @@ export function syncExtractedVariableUsage(
     const autoMatch = extractedByKey.get(key);
     const upgradedToWrite = rawEntry.access === "read" && autoMatch?.access === "write";
     const nextAccess = upgradedToWrite ? "write" : rawEntry.access;
+    const clearContainer =
+      nextAccess === "write" &&
+      isPlayerSharedContainerPath(rawEntry.scope, normalizedPath) &&
+      (autoMatch ? autoMatch.clearContainer === true : rawEntry.clearContainer === true);
+    const nextRisk = classifyVariableWriteRisk({
+      scope: rawEntry.scope,
+      path: normalizedPath,
+      access: nextAccess,
+      clearContainer,
+    });
     // Never turn a legacy read-only declaration into an explicit manual wide-scope write confirmation.
-    const nextSource =
-      upgradedToWrite && isWideScopeVariableWrite({ ...rawEntry, path: normalizedPath, access: "write" }) !== null
-        ? "auto"
-        : rawEntry.source;
+    const nextSource = upgradedToWrite && nextRisk !== null ? "auto" : rawEntry.source;
+    const { clearContainer: _ignoredClear, ...baseEntry } = rawEntry;
     preserved.push({
-      ...rawEntry,
+      ...baseEntry,
       path: normalizedPath,
       access: nextAccess,
       source: nextSource,
+      ...(clearContainer ? { clearContainer: true } : {}),
     });
   }
 
   // Keep explicit wide-scope confirmations ahead of ordinary preserved entries if capped at MAX_VARIABLE_USAGE_ENTRIES.
   preserved.sort((left, right) => {
-    const leftWide = left.source === "manual" && isWideScopeVariableWrite(left) !== null ? 0 : 1;
-    const rightWide = right.source === "manual" && isWideScopeVariableWrite(right) !== null ? 0 : 1;
+    const leftWide = left.source === "manual" && classifyVariableWriteRisk(left) !== null ? 0 : 1;
+    const rightWide = right.source === "manual" && classifyVariableWriteRisk(right) !== null ? 0 : 1;
     return leftWide - rightWide;
   });
 

@@ -1,10 +1,17 @@
 import type { VariableUsageContract } from "@workshop/contracts";
-import { groupVariableUsage, isWideScopeVariableWrite, type VariableScope, variableEntryKey } from "@workshop/domain";
+import {
+  classifyVariableWriteRisk,
+  groupVariableUsage,
+  isEventSignalBusPath,
+  type VariableScope,
+  variableEntryKey,
+} from "@workshop/domain";
 import { clsx } from "clsx";
 import { ChevronRight } from "lucide-react";
 import { useId, useState } from "react";
 import { Badge } from "../../components/ui/badge";
 import { DETAIL_SECTION_CLASS } from "./detailStyles";
+import { variableRiskBadgeLabel, variableRiskBadgeTone } from "./variableRiskLabels";
 
 const SCOPE_BADGE_LABELS: Record<VariableScope, string> = {
   stat_data: "角色状态变量",
@@ -21,8 +28,13 @@ export function ProjectVariableUsage({ value }: { value: VariableUsageContract |
   const groups = groupVariableUsage(value.entries);
   const writeCount = value.entries.filter((entry) => entry.access === "write").length;
   const readCount = value.entries.length - writeCount;
-  const hasRootWrite = value.entries.some((entry) => isWideScopeVariableWrite(entry) === "root");
-  const hasCoreDomainWrite = value.entries.some((entry) => isWideScopeVariableWrite(entry) === "core_domain");
+  const risks = value.entries
+    .map((entry) => classifyVariableWriteRisk(entry))
+    .filter((risk): risk is NonNullable<typeof risk> => risk !== null);
+  const hasRootWrite = risks.some((risk) => risk.kind === "root");
+  const hasCoreDomainOrWildcard = risks.some((risk) => risk.kind === "core_domain" || risk.kind === "core_wildcard");
+  const hasClearContainer = risks.some((risk) => risk.tier === "high_yellow");
+  const hasYellowWideWrite = risks.some((risk) => risk.tier === "yellow");
 
   return (
     <section className={DETAIL_SECTION_CLASS}>
@@ -50,12 +62,22 @@ export function ProjectVariableUsage({ value }: { value: VariableUsageContract |
           ) : null}
           {hasRootWrite ? (
             <Badge tone="danger" size="pill">
-              整树写入
+              整树覆写
             </Badge>
           ) : null}
-          {hasCoreDomainWrite ? (
+          {hasCoreDomainOrWildcard ? (
             <Badge tone="danger" size="pill">
-              核心域宽范围写入
+              核心域整体覆写
+            </Badge>
+          ) : null}
+          {hasClearContainer ? (
+            <Badge tone="danger" size="pill">
+              清空容器
+            </Badge>
+          ) : null}
+          {hasYellowWideWrite ? (
+            <Badge tone="warning" size="pill">
+              含宽范围写入
             </Badge>
           ) : null}
         </div>
@@ -68,7 +90,7 @@ export function ProjectVariableUsage({ value }: { value: VariableUsageContract |
       {expanded ? (
         <div id={panelId} className="grid gap-3 pt-1">
           <p className="m-0 text-compact leading-normal text-muted">
-            由系统自动提取（并兼容作者补充说明），展示本作品在运行过程中会读取或修改的变量路径，方便玩家判断是否会影响现有存档状态。
+            由系统自动提取（并包含作者补充说明），展示本作品在运行过程中会读取或修改的变量路径，方便玩家判断是否会影响现有存档状态。
           </p>
           <div className="grid gap-2.5">
             {groups.map((group) => (
@@ -89,22 +111,28 @@ export function ProjectVariableUsage({ value }: { value: VariableUsageContract |
                 </div>
                 <ul className="m-0 grid list-none gap-2 p-0">
                   {group.entries.map((entry) => {
-                    const risk = isWideScopeVariableWrite(entry);
+                    const risk = classifyVariableWriteRisk(entry);
+                    const isSignalBus = isEventSignalBusPath(entry);
                     return (
                       <li key={variableEntryKey(entry)} className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
                         <Badge tone={entry.access === "write" ? "warning" : "neutral"} size="pill">
                           {entry.access === "write" ? "会修改" : "只读"}
                         </Badge>
                         <code className="rounded bg-surface-muted px-1.5 py-0.5 text-compact text-ink [overflow-wrap:anywhere]">
-                          {entry.path === "*" ? "全部游戏状态（*）" : entry.path}
+                          {entry.path === "*"
+                            ? entry.scope === "stat_data"
+                              ? "全部游戏状态（*）"
+                              : `${SCOPE_BADGE_LABELS[entry.scope]}（*）`
+                            : entry.path}
                         </code>
-                        {risk === "root" ? (
-                          <Badge tone="danger" size="pill">
-                            整树写入
+                        {risk ? (
+                          <Badge tone={variableRiskBadgeTone(risk)} size="pill">
+                            {variableRiskBadgeLabel(risk)}
                           </Badge>
-                        ) : risk === "core_domain" ? (
-                          <Badge tone="danger" size="pill">
-                            核心域宽范围写入
+                        ) : null}
+                        {isSignalBus ? (
+                          <Badge tone="neutral" size="pill">
+                            共享信号总线
                           </Badge>
                         ) : null}
                         {entry.note ? <span className="text-xs text-muted">{entry.note}</span> : null}

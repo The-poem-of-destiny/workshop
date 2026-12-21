@@ -1,6 +1,11 @@
 import { buildScopes, resolveBinding } from "./scope.mjs";
 
-const CORE_VARIABLE_ROOTS = new Set(["事件", "主角", "世界", "任务列表", "关系列表", "命运点数", "新闻"]);
+const CORE_OBJECT_VARIABLE_ROOTS = new Set(["事件", "主角", "世界", "任务列表", "关系列表", "新闻"]);
+const PLAYER_SHARED_CONTAINERS = new Set(["背包", "技能", "装备", "状态效果", "资产", "身份", "职业"]);
+const PLAYER_COMPOSITE_CONTAINERS = new Set(["属性", "生命值", "法力值", "体力值", "登神长阶"]);
+const PLAYER_RESOURCE_CONTAINERS = new Set(["生命值", "法力值", "体力值"]);
+const PLAYER_ASCENSION_MAPS = new Set(["要素", "权能", "法则"]);
+const NEWS_BOARDS = new Set(["阿斯塔利亚快讯", "酒馆留言板", "午后茶会"]);
 
 /**
  * Official per-character UI/visual display slots in chat scope.
@@ -94,6 +99,78 @@ export function normalizeVariablePath(rawPath, scope = "stat_data") {
   return formatVariablePathSegments(segments);
 }
 
+function hasInvalidWildcardSegment(rawPath, scope = "stat_data") {
+  const trimmed = String(rawPath ?? "").trim();
+  if (!trimmed || trimmed === "*") return false;
+  const segments = parseVariablePathSegments(trimmed, scope);
+  return segments.some((segment) => segment.includes("*") && segment !== "*");
+}
+
+function isPlayerSharedContainerPath(scope, rawPath) {
+  if (scope !== "stat_data") return false;
+  const segments = parseVariablePathSegments(rawPath, "stat_data");
+  return segments.length === 2 && segments[0] === "主角" && PLAYER_SHARED_CONTAINERS.has(segments[1]);
+}
+
+function classifyPlayerWriteRisk(segments, clearContainer) {
+  const [, s1, s2] = segments;
+  if (s1 === "*") return { tier: "red", kind: "core_wildcard" };
+  if (PLAYER_SHARED_CONTAINERS.has(s1)) {
+    if (segments.length === 2) {
+      return clearContainer === true
+        ? { tier: "high_yellow", kind: "clear_container" }
+        : { tier: "yellow", kind: "shared_container" };
+    }
+    return segments.slice(2).includes("*") ? { tier: "yellow", kind: "shared_wildcard" } : null;
+  }
+  if (!PLAYER_COMPOSITE_CONTAINERS.has(s1)) return null;
+  if (segments.length === 2) return { tier: "yellow", kind: "composite_container" };
+  if (PLAYER_RESOURCE_CONTAINERS.has(s1) && s2 === "上限" && segments.length === 3) {
+    return { tier: "yellow", kind: "composite_container" };
+  }
+  if (s1 === "登神长阶" && PLAYER_ASCENSION_MAPS.has(s2) && segments.length === 3) {
+    return { tier: "yellow", kind: "composite_container" };
+  }
+  return segments.slice(2).includes("*") ? { tier: "yellow", kind: "shared_wildcard" } : null;
+}
+
+function classifyNonPlayerStatDataRisk(segments) {
+  const [s0, s1] = segments;
+  if (s0 === "关系列表") {
+    if (s1 === "*") return { tier: "yellow", kind: "shared_wildcard" };
+    if (segments.length === 2) return { tier: "yellow", kind: "partner_object" };
+    return segments.slice(2).includes("*") ? { tier: "yellow", kind: "shared_wildcard" } : null;
+  }
+  if (s0 === "任务列表" || s0 === "事件" || s0 === "世界") {
+    return s1 === "*" ? { tier: "yellow", kind: "shared_wildcard" } : null;
+  }
+  if (s0 === "新闻") {
+    if (s1 === "*") return { tier: "yellow", kind: "shared_wildcard" };
+    if (NEWS_BOARDS.has(s1) && segments.length === 2) return { tier: "yellow", kind: "news_board" };
+    if (NEWS_BOARDS.has(s1) && segments.slice(2).includes("*")) return { tier: "yellow", kind: "shared_wildcard" };
+  }
+  return null;
+}
+
+function classifyUsageWriteRisk(usage) {
+  if (usage.access !== "write") return null;
+  const normalized = normalizeVariablePath(usage.path, usage.scope);
+  if (!normalized) return null;
+  if (normalized === "*") return { tier: "red", kind: "root" };
+
+  const segments = parseVariablePathSegments(normalized, usage.scope);
+  if (segments.length === 0 || segments[0] === "*") return { tier: "red", kind: "root" };
+  if (usage.scope !== "stat_data") return null;
+
+  if (segments.length === 1) {
+    return CORE_OBJECT_VARIABLE_ROOTS.has(segments[0]) ? { tier: "red", kind: "core_domain" } : null;
+  }
+  if (segments[0] === "主角") {
+    return classifyPlayerWriteRisk(segments, usage.clearContainer);
+  }
+  return classifyNonPlayerStatDataRisk(segments);
+}
+
 function resolveScopeAndPath(rawKey, apiDefaultScope) {
   const trimmed = String(rawKey ?? "").trim();
   if (!trimmed) return null;
@@ -124,7 +201,7 @@ export function isPathCoveredByWriteDeclarations(
   scope,
   targetPath,
   declarations,
-  { requireExplicitConfirmation = false } = {},
+  { requireExplicitConfirmation = false, exactOnly = false } = {},
 ) {
   const normalizedTarget = normalizeVariablePath(targetPath, scope);
   if (!normalizedTarget) return false;
@@ -134,13 +211,20 @@ export function isPathCoveredByWriteDeclarations(
   for (const decl of declarations) {
     if (!decl || decl.access !== "write" || decl.scope !== scope) continue;
     if (requireExplicitConfirmation && decl.source === "auto") continue;
+    if (hasInvalidWildcardSegment(decl.path, decl.scope)) continue;
     const normalizedDecl = normalizeVariablePath(decl.path, decl.scope);
     if (!normalizedDecl) continue;
+    if (exactOnly) {
+      if (normalizedDecl === normalizedTarget) return true;
+      continue;
+    }
     if (normalizedDecl === "*") return true;
     if (targetIsRoot) continue;
     const declSegments = parseVariablePathSegments(normalizedDecl, decl.scope);
     if (declSegments.length === 0 || declSegments.length > targetSegments.length) continue;
-    if (declSegments.every((seg, idx) => targetSegments[idx] === seg)) {
+    // Segment-by-segment wildcard matching: '*' in a declaration matches any single segment
+    // (including '*' in the target), whereas a concrete declaration segment never covers '*'.
+    if (declSegments.every((seg, idx) => seg === "*" || seg === targetSegments[idx])) {
       return true;
     }
   }
@@ -150,64 +234,126 @@ export function isPathCoveredByWriteDeclarations(
 const MAX_KEY_EXTRACT_STEPS = 64;
 const MAX_KEY_EXTRACT_DEPTH = 12;
 const MAX_KEY_EXTRACT_LENGTH = 512;
+const DYNAMIC_SENTINEL = "\uE000PW_DYN\uE000";
 
-function prefixResult(raw) {
-  const cleaned = raw.replace(/[.[\s]+$/, "");
-  return cleaned ? { kind: "prefix", raw: cleaned } : { kind: "dynamic" };
-}
-
-function extractConstBindingKey(node, scopes, scope, visited, depth, state) {
-  const binding = resolveBinding(scope, node.name)?.[0];
-  if (binding?.kind !== "const") return { kind: "dynamic" };
-  const declaration = scopes.declaratorById.get(binding.node);
-  if (!declaration?.node.init) return { kind: "dynamic" };
-  const nextVisited = new Set(visited);
-  nextVisited.add(node);
-  const resolved = extractKeyArgument(declaration.node.init, scopes, declaration.scope, nextVisited, depth + 1, state);
-  return resolved.kind !== "dynamic" && resolved.raw.length > MAX_KEY_EXTRACT_LENGTH ? { kind: "dynamic" } : resolved;
-}
-
-function extractTemplateKeyArgument(node, scopes, scope, visited, depth, state) {
-  if (node.expressions.length === 0) {
-    return { kind: "exact", raw: node.quasis[0]?.value?.cooked ?? "" };
+function appendKeyParts(target, parts, state) {
+  for (const part of parts) {
+    if (part.type === "literal") {
+      if (!part.value) continue;
+      const last = target[target.length - 1];
+      if (last && last.type === "literal") {
+        last.value += part.value;
+      } else {
+        target.push({ type: "literal", value: part.value });
+      }
+      state.literalLength += part.value.length;
+      if (state.literalLength > MAX_KEY_EXTRACT_LENGTH) return false;
+    } else {
+      const last = target[target.length - 1];
+      if (!last || last.type !== "dynamic") {
+        target.push({ type: "dynamic" });
+      }
+    }
   }
-  let combined = node.quasis[0]?.value?.cooked ?? "";
-  for (let i = 0; i < node.expressions.length; i++) {
-    const part = extractKeyArgument(node.expressions[i], scopes, scope, visited, depth + 1, state);
-    if (part.kind !== "exact") return prefixResult(part.kind === "prefix" ? combined + part.raw : combined);
-    combined += part.raw + (node.quasis[i + 1]?.value?.cooked ?? "");
-    if (combined.length > MAX_KEY_EXTRACT_LENGTH) return { kind: "dynamic" };
-  }
-  return { kind: "exact", raw: combined };
+  return true;
 }
 
-function extractKeyArgument(node, scopes = null, scope = null, visited = new Set(), depth = 0, state = { steps: 0 }) {
+function extractKeyParts(node, scopes, scope, visited, depth, state) {
   if (!node || visited.has(node) || depth > MAX_KEY_EXTRACT_DEPTH || ++state.steps > MAX_KEY_EXTRACT_STEPS) {
-    return { kind: "dynamic" };
+    return [{ type: "dynamic" }];
   }
   if (node.type === "Literal" && typeof node.value === "string") {
-    return { kind: "exact", raw: node.value };
+    if (node.value.length > MAX_KEY_EXTRACT_LENGTH || node.value.includes("\uE000")) {
+      return [{ type: "dynamic" }];
+    }
+    return [{ type: "literal", value: node.value }];
   }
   if (node.type === "Identifier" && scopes && scope) {
-    return extractConstBindingKey(node, scopes, scope, visited, depth, state);
+    const binding = resolveBinding(scope, node.name)?.[0];
+    if (binding?.kind !== "const") return [{ type: "dynamic" }];
+    const declaration = scopes.declaratorById.get(binding.node);
+    if (!declaration?.node.init) return [{ type: "dynamic" }];
+    const nextVisited = new Set(visited);
+    nextVisited.add(node);
+    return extractKeyParts(declaration.node.init, scopes, declaration.scope, nextVisited, depth + 1, state);
   }
   if (node.type === "TemplateLiteral") {
-    return extractTemplateKeyArgument(node, scopes, scope, visited, depth, state);
+    const parts = [];
+    const first = node.quasis[0]?.value?.cooked ?? "";
+    if (first.includes("\uE000")) return [{ type: "dynamic" }];
+    if (!appendKeyParts(parts, [{ type: "literal", value: first }], state)) return [{ type: "dynamic" }];
+    for (let i = 0; i < node.expressions.length; i += 1) {
+      const exprParts = extractKeyParts(node.expressions[i], scopes, scope, visited, depth + 1, state);
+      if (!appendKeyParts(parts, exprParts, state)) return [{ type: "dynamic" }];
+      const next = node.quasis[i + 1]?.value?.cooked ?? "";
+      if (next.includes("\uE000")) return [{ type: "dynamic" }];
+      if (!appendKeyParts(parts, [{ type: "literal", value: next }], state)) return [{ type: "dynamic" }];
+    }
+    return parts.length > 0 ? parts : [{ type: "literal", value: "" }];
   }
   if (node.type === "BinaryExpression" && node.operator === "+") {
-    const left = extractKeyArgument(node.left, scopes, scope, visited, depth + 1, state);
-    if (left.kind === "exact") {
-      const right = extractKeyArgument(node.right, scopes, scope, visited, depth + 1, state);
-      if (right.kind === "exact") {
-        return left.raw.length + right.raw.length > MAX_KEY_EXTRACT_LENGTH
-          ? { kind: "dynamic" }
-          : { kind: "exact", raw: left.raw + right.raw };
-      }
-      return prefixResult(left.raw);
-    }
-    if (left.kind === "prefix") return left;
+    const parts = [];
+    const left = extractKeyParts(node.left, scopes, scope, visited, depth + 1, state);
+    if (!appendKeyParts(parts, left, state)) return [{ type: "dynamic" }];
+    const right = extractKeyParts(node.right, scopes, scope, visited, depth + 1, state);
+    if (!appendKeyParts(parts, right, state)) return [{ type: "dynamic" }];
+    return parts;
   }
-  return { kind: "dynamic" };
+  return [{ type: "dynamic" }];
+}
+
+function extractKeyArgument(node, scopes = null, scope = null) {
+  const state = { steps: 0, literalLength: 0 };
+  const parts = extractKeyParts(node, scopes, scope, new Set(), 0, state);
+  const hasDynamic = parts.some((part) => part.type === "dynamic");
+  const hasLiteral = parts.some((part) => part.type === "literal" && part.value.length > 0);
+  if (!hasDynamic) {
+    const raw = parts.map((part) => (part.type === "literal" ? part.value : "")).join("");
+    return { kind: "exact", raw };
+  }
+  if (!hasLiteral) {
+    return { kind: "dynamic" };
+  }
+
+  const combined = parts
+    .map((part) => (part.type === "literal" ? part.value : DYNAMIC_SENTINEL))
+    .join("")
+    .trim();
+  if (!combined) return { kind: "dynamic" };
+
+  // Parse using a non-stat_data scope first so we can inspect the true leading segment.
+  const rawSegments = parseVariablePathSegments(combined, "chat");
+  if (rawSegments.length === 0) return { kind: "dynamic" };
+
+  const firstRaw = rawSegments[0];
+  if (firstRaw === "stat_data") {
+    const rest = rawSegments.slice(1).map((seg) => (seg.includes(DYNAMIC_SENTINEL) ? "*" : seg));
+    if (rest.length === 0 || (rest.length === 1 && rest[0] === "*")) {
+      return { kind: "wildcard", raw: "stat_data.*" };
+    }
+    const formatted = formatVariablePathSegments(rest);
+    return { kind: "wildcard", raw: formatted.startsWith("[") ? `stat_data${formatted}` : `stat_data.${formatted}` };
+  }
+
+  if (firstRaw.startsWith(`stat_data${DYNAMIC_SENTINEL}`)) {
+    return { kind: "wildcard", raw: "stat_data.*" };
+  }
+
+  // If the very first segment is dynamic (e.g. `${k}.foo` or `my_mod_${id}`),
+  // we cannot safely infer a top-level scope/path; fall back to dynamic (VAR2).
+  if (firstRaw.includes(DYNAMIC_SENTINEL)) {
+    return { kind: "dynamic" };
+  }
+
+  const mapped = rawSegments.map((seg) => (seg.includes(DYNAMIC_SENTINEL) ? "*" : seg));
+  return { kind: "wildcard", raw: formatVariablePathSegments(mapped) };
+}
+
+function isEmptyContainerLiteral(node) {
+  if (!node) return false;
+  if (node.type === "ArrayExpression") return node.elements.length === 0;
+  if (node.type === "ObjectExpression") return node.properties.length === 0;
+  return false;
 }
 
 function staticMemberSegment(memberNode) {
@@ -257,11 +403,14 @@ function extractMacroUsages(entry) {
   const text = typeof entry.content === "string" ? entry.content : "";
   if (!text.includes("{{")) return usages;
 
-  const macroPattern = /\{\{(getvar|getglobalvar|setvar|setglobalvar|addvar|incvar|decvar)::([^}]+)\}\}/gi;
+  const macroPattern =
+    /\{\{(getvar|getglobalvar|setvar|setglobalvar|addvar|incvar|decvar)::((?:[^{}]|\{\}|\{(?!\{))+)\}\}/gi;
   for (const match of text.matchAll(macroPattern)) {
     const macro = match[1].toLowerCase();
     const rawRest = match[2];
-    const keyPart = rawRest.split("::")[0]?.trim() ?? "";
+    const parts = rawRest.split("::");
+    const keyPart = parts[0]?.trim() ?? "";
+    const valuePart = parts.slice(1).join("::").trim();
     const isWrite = macro !== "getvar" && macro !== "getglobalvar";
     const defaultScope = macro.includes("global") ? "global" : "chat";
     const index = match.index ?? 0;
@@ -283,6 +432,11 @@ function extractMacroUsages(entry) {
 
     const resolved = resolveScopeAndPath(keyPart, defaultScope);
     if (!resolved) continue;
+    const clearContainer =
+      isWrite &&
+      (macro === "setvar" || macro === "setglobalvar") &&
+      (valuePart === "[]" || valuePart === "{}") &&
+      isPlayerSharedContainerPath(resolved.scope, resolved.path);
     usages.push({
       entry,
       index,
@@ -291,7 +445,7 @@ function extractMacroUsages(entry) {
       scope: resolved.scope,
       path: resolved.path,
       dynamic: false,
-      prefixOnly: false,
+      clearContainer,
       // Keep the existing finding, but never offer to declare an unexpanded template as a literal.
       unresolvedTemplate: /[{}]|<%|%>/.test(keyPart),
     });
@@ -321,6 +475,7 @@ function extractMvuPromptUsages(entry) {
       scope: "stat_data",
       path,
       dynamic: false,
+      clearContainer: false,
     });
   }
 
@@ -339,6 +494,7 @@ function extractMvuPromptUsages(entry) {
       scope: "stat_data",
       path,
       dynamic: false,
+      clearContainer: false,
     });
   }
 
@@ -381,21 +537,7 @@ function inspectEjsVariableCall(entry, unit, node, scope, scopes, parents, usage
     pushDynamicWrite(defaultScope);
     return;
   }
-  if (extractedKey.kind === "prefix" && resolved.scope === "stat_data" && resolved.path === "*") {
-    usages.push({
-      entry,
-      index,
-      channel: "ejs",
-      access: isWrite ? "write" : "read",
-      scope: "stat_data",
-      path: "*",
-      dynamic: false,
-      prefixOnly: true,
-      apiName: name,
-    });
-    return;
-  }
-  if (isRead && resolved.scope === "stat_data" && resolved.path === "*") {
+  if (isRead && extractedKey.kind === "exact" && resolved.scope === "stat_data" && resolved.path === "*") {
     const parent = parents.get(node);
     const bindingScope =
       parent?.type === "VariableDeclarator" && parent.id?.type === "Identifier"
@@ -412,12 +554,15 @@ function inspectEjsVariableCall(entry, unit, node, scope, scopes, parents, usage
           scope: "stat_data",
           path: subPath,
           dynamic: false,
+          clearContainer: false,
           apiName: name,
         });
       }
       return;
     }
   }
+  const clearContainer =
+    isWrite && isEmptyContainerLiteral(node.arguments[1]) && isPlayerSharedContainerPath(resolved.scope, resolved.path);
   usages.push({
     entry,
     index,
@@ -426,7 +571,7 @@ function inspectEjsVariableCall(entry, unit, node, scope, scopes, parents, usage
     scope: resolved.scope,
     path: resolved.path,
     dynamic: false,
-    prefixOnly: extractedKey.kind === "prefix",
+    clearContainer,
     apiName: name,
   });
 }
@@ -456,8 +601,9 @@ export function summarizeExtractedVariableUsage(usages) {
       if (usage.access === "write") dynamicWriteCount += 1;
       continue;
     }
-    if (!usage.path) continue;
+    if (!usage.path || hasInvalidWildcardSegment(usage.path, usage.scope)) continue;
     const key = `${usage.scope}:${usage.path}`;
+    const clearContainer = usage.access === "write" && usage.clearContainer === true;
     const existing = byKey.get(key);
     if (!existing) {
       byKey.set(key, {
@@ -465,9 +611,12 @@ export function summarizeExtractedVariableUsage(usages) {
         path: usage.path,
         access: usage.access,
         source: "auto",
+        ...(clearContainer ? { clearContainer: true } : {}),
       });
     } else if (usage.access === "write" && existing.access !== "write") {
-      byKey.set(key, { ...existing, access: "write" });
+      byKey.set(key, { ...existing, access: "write", ...(clearContainer ? { clearContainer: true } : {}) });
+    } else if (clearContainer && !existing.clearContainer) {
+      byKey.set(key, { ...existing, clearContainer: true });
     }
   }
 
@@ -480,17 +629,122 @@ export function summarizeExtractedVariableUsage(usages) {
   return { entries, dynamicWriteCount };
 }
 
-function isCoreRootUsage(usage) {
-  if (usage.scope !== "stat_data" || !usage.path || usage.path === "*") return false;
-  const segments = parseVariablePathSegments(usage.path, usage.scope);
-  return segments.length === 1 && CORE_VARIABLE_ROOTS.has(segments[0]);
+function buildWideScopeRecord(usage, risk) {
+  const { tier, kind } = risk;
+  const riskEvidence = {
+    variableScope: usage.scope,
+    variablePath: usage.path,
+    wideScopeKind: kind,
+    wideScopeTier: tier,
+    ...(usage.clearContainer ? { clearContainer: true } : {}),
+  };
+
+  if (tier === "red") {
+    if (kind === "root") {
+      const targetLabel =
+        usage.scope === "stat_data"
+          ? usage.path === "*"
+            ? "stat_data 根对象（*）"
+            : `stat_data 动态根路径「${usage.path}」`
+          : `${usage.scope} 根对象（*）`;
+      return {
+        entry: usage.entry,
+        ruleId: "VAR3",
+        severity: "high",
+        title: "整体覆写根变量对象（需人工审核）",
+        index: usage.index,
+        detail: `代码直接写入 ${targetLabel}，影响范围覆盖全部状态，可能破坏其他扩展与玩家存档，无法通过自行确认自动过审。`,
+        suggestion:
+          "建议优先改为只写入具体子路径（如 stat_data.事件.<扩展名>.xxx）；如确需整体覆写，请补充用途说明后直接提交，交由人工审核确认。",
+        extra: { riskEvidence },
+      };
+    }
+    if (kind === "core_wildcard") {
+      return {
+        entry: usage.entry,
+        ruleId: "VAR1",
+        severity: "high",
+        title: "动态写入主角核心顶层字段（需人工审核）",
+        index: usage.index,
+        detail: `代码通过动态键写入主角顶层路径「${usage.path}」，可能覆写主角核心属性、背包或身份等共享数据，无法通过自行确认自动过审。`,
+        suggestion:
+          "建议改为明确的子路径（如 stat_data.主角.金钱 或 stat_data.主角.背包.<物品名>）；如确需动态写入，请补充用途说明后提交人工审核。",
+        extra: { riskEvidence },
+      };
+    }
+    return {
+      entry: usage.entry,
+      ruleId: "VAR1",
+      severity: "high",
+      title: "直接覆写核心游戏状态顶层域（需人工审核）",
+      index: usage.index,
+      detail: `代码直接整体写入核心游戏状态顶层域「${usage.path}」，会覆盖该域下全部现有数据，影响范围过广，无法通过自行确认自动过审。`,
+      suggestion: `建议优先缩小到具体子路径（如 ${usage.path}.具体项）；如确需整体写入该核心域，请补充用途说明后提交，由人工审核确认。`,
+      extra: { riskEvidence },
+    };
+  }
+
+  if (tier === "high_yellow") {
+    return {
+      entry: usage.entry,
+      ruleId: "VAR1",
+      severity: "high",
+      title: "清空主角核心容器需要单独确认",
+      index: usage.index,
+      detail: `代码将「${usage.path}」直接写为空容器（[] 或 {}），会清空玩家当前已有的全部同类数据。`,
+      suggestion:
+        "如非刻意重置玩家数据，请改为只增删单个条目；如确属玩法需要，请逐项单独确认（建议补充用途说明），确认后可自动过审，且作品详情页会标注「清空容器」。",
+      extra: { riskEvidence },
+    };
+  }
+
+  // tier === "yellow"
+  const yellowCopy = {
+    shared_container: {
+      title: "整体写入主角共享容器需要确认",
+      detail: `代码整体写回了主角共享容器「${usage.path}」，若未先读取合并原有数据，可能覆盖玩家已有条目。`,
+      suggestion: "如仅增删单个具体物品或条目，建议优先写具体子路径；若已先读取并合并后写回，点击确认后即可自动过审。",
+    },
+    composite_container: {
+      title: "整体写入主角复合状态块需要确认",
+      detail: `代码整体写回了主角复合状态「${usage.path}」，可能一并覆盖其他子字段（如基础上限等只读项）。`,
+      suggestion:
+        "建议优先写入具体叶子字段（如 主角.生命值.当前 或 主角.属性.力量）；如确需整体写回，确认后即可自动过审。",
+    },
+    shared_wildcard: {
+      title: "批量动态写入共享列表路径需要确认",
+      detail: `代码通过动态键批量写入共享路径「${usage.path}」，可能同时修改多位角色、多个物品或多项共享状态。`,
+      suggestion: "如确属玩法需要（例如批量调整关系或物品字段），点击确认后即可自动过审。",
+    },
+    partner_object: {
+      title: "整体覆写单个角色关系对象需要确认",
+      detail: `代码整体写回了「${usage.path}」的完整角色对象，可能覆盖该角色由其他扩展维护的字段。`,
+      suggestion: `如仅调整少量字段，建议改为写入具体字段（如 ${usage.path}.好感度）；如确需整体写入，确认后即可自动过审。`,
+    },
+    news_board: {
+      title: "整体覆写新闻版块需要确认",
+      detail: `代码整体写回了新闻版块「${usage.path}」，会覆盖该版块下的全部栏目内容。`,
+      suggestion: `建议优先只写入具体栏目（如 ${usage.path}.头条）；如确需整体覆写版块，确认后即可自动过审。`,
+    },
+  }[kind];
+
+  return {
+    entry: usage.entry,
+    ruleId: "VAR1",
+    severity: "high",
+    title: yellowCopy.title,
+    index: usage.index,
+    detail: yellowCopy.detail,
+    suggestion: yellowCopy.suggestion,
+    extra: { riskEvidence },
+  };
 }
 
 function addDeclarationActions(records) {
   for (const record of records) {
     if (record.ruleId !== "VAR1" && record.ruleId !== "VAR3") continue;
     const evidence = record.extra?.riskEvidence;
-    if (!evidence) continue;
+    if (!evidence || evidence.wideScopeTier === "red") continue;
     evidence.variableDeclarationAction = "confirm_wide_scope";
   }
   return records;
@@ -499,7 +753,8 @@ function addDeclarationActions(records) {
 export function inspectVariableUsageFindings(usages, variableUsage, { includeDeclarationActions = false } = {}) {
   const declarations = Array.isArray(variableUsage?.entries) ? variableUsage.entries : [];
   const records = [];
-  const reportedUndeclared = new Set();
+  const reportedByKey = new Map();
+
   for (const usage of usages) {
     if (usage.access !== "write") continue;
     // Only EJS scripts and ST macros trigger hard enforcement; MVU prompts are soft-extracted only.
@@ -513,31 +768,8 @@ export function inspectVariableUsageFindings(usages, variableUsage, { includeDec
         title: "存在无法确认路径的动态变量写入",
         index: usage.index,
         detail: `${usage.apiName || "变量写入"} 使用了运行时动态变量名，自动检查无法确认其具体写入路径。`,
-        suggestion: "建议在可行时改用明确字面量或固定前缀路径；该提示不会阻断自动发布。",
+        suggestion: "建议在可行时改用明确字面量或固定前缀路径，或在变量说明中手动补充；该提示不会阻断自动发布。",
       });
-      continue;
-    }
-
-    if (usage.scope === "stat_data" && usage.path === "*") {
-      if (!isPathCoveredByWriteDeclarations("stat_data", "*", declarations, { requireExplicitConfirmation: true })) {
-        const dedupeKey = `${usage.entry.id}:VAR3`;
-        if (!reportedUndeclared.has(dedupeKey)) {
-          reportedUndeclared.add(dedupeKey);
-          records.push({
-            entry: usage.entry,
-            ruleId: "VAR3",
-            severity: "high",
-            title: "整体覆写游戏状态根对象需要确认",
-            index: usage.index,
-            detail: "代码直接整体写回 stat_data 根对象（*），影响范围覆盖全部游戏状态，可能影响其他扩展与存档数据。",
-            suggestion:
-              "建议优先改为只写入具体子路径（如 stat_data.事件.xxx）；如确需整体覆写，请点击「确认使用宽范围写入」后即可正常自动过审。",
-            extra: {
-              riskEvidence: { variableScope: "stat_data", variablePath: "*", wideScopeKind: "root" },
-            },
-          });
-        }
-      }
       continue;
     }
 
@@ -545,31 +777,32 @@ export function inspectVariableUsageFindings(usages, variableUsage, { includeDec
       continue;
     }
 
-    // Ordinary variable writes are auto-extracted without blocking. Only wide-scope writes
-    // to the 7 core stat_data top-level domains require one-click author confirmation.
-    if (!isCoreRootUsage(usage)) {
+    const risk = classifyUsageWriteRisk(usage);
+    if (!risk) {
       continue;
     }
 
-    if (
-      !isPathCoveredByWriteDeclarations("stat_data", usage.path, declarations, { requireExplicitConfirmation: true })
-    ) {
-      const dedupeKey = `${usage.entry.id}:stat_data:${usage.path}`;
-      if (!reportedUndeclared.has(dedupeKey)) {
-        reportedUndeclared.add(dedupeKey);
-        records.push({
-          entry: usage.entry,
-          ruleId: "VAR1",
-          severity: "high",
-          title: "写入核心游戏状态顶层域需要确认",
-          index: usage.index,
-          detail: `代码直接写入了游戏状态核心顶层域「${usage.path}」，影响范围较广，可能影响其他角色或存档数据。`,
-          suggestion: `建议优先缩小到具体子路径（如 ${usage.path}.子项）；如确需使用该宽范围写入，请点击「确认使用宽范围写入」后即可正常自动过审。`,
-          extra: {
-            riskEvidence: { variableScope: "stat_data", variablePath: usage.path, wideScopeKind: "core_domain" },
-          },
-        });
-      }
+    // Red-tier writes (root '*', 6 core top-level object domains, and '主角.*') ALWAYS require
+    // human review and cannot be bypassed by manual self-confirmation.
+    if (risk.tier !== "red") {
+      const covered = isPathCoveredByWriteDeclarations(usage.scope, usage.path, declarations, {
+        requireExplicitConfirmation: true,
+        exactOnly: risk.tier === "high_yellow",
+      });
+      if (covered) continue;
+    }
+
+    const dedupeKey = `${usage.entry.id}:${usage.scope}:${usage.path}`;
+    const existingIndex = reportedByKey.get(dedupeKey);
+    const nextRecord = buildWideScopeRecord(usage, risk);
+
+    if (existingIndex === undefined) {
+      reportedByKey.set(dedupeKey, records.length);
+      records.push(nextRecord);
+    } else if (risk.tier === "high_yellow" && records[existingIndex]?.extra?.riskEvidence?.wideScopeTier === "yellow") {
+      // If the same entry writes both a normal update and a literal clear to the same container,
+      // keep the elevated High-Yellow warning rather than letting order shadow it.
+      records[existingIndex] = nextRecord;
     }
   }
 

@@ -189,7 +189,9 @@ export function runLocalCheck(
       variablePreview: {
         status: "ready",
         fileCount: 0,
-        wideScopeConfirmations: [],
+        redWideScopeWarnings: [],
+        highYellowConfirmations: [],
+        yellowConfirmations: [],
         extractedEntries: [],
         dynamicWriteCount: 0,
       },
@@ -264,7 +266,7 @@ export function buildFixPrompt(findings: readonly CheckerFinding[], files: Check
   if (findings.length === 0) return "本次本地检查没有发现需要修复的问题。";
   const code = findings.filter(isCodeFinding);
   if (!code.length) {
-    return "请在网页「进阶声明 → 变量影响与宽范围确认」一键确认宽范围写入，或改为更具体的子路径，无需手动申报普通变量。";
+    return "请在网页「进阶声明 → 变量影响与宽范围确认」逐项确认共享容器/批量动态写入，或将整域/核心顶层写入改为更具体的子路径（无需手动申报普通变量）。";
   }
   const issues = code
     .map((finding) => {

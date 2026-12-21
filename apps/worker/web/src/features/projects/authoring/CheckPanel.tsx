@@ -127,7 +127,9 @@ function FindingGroupList({
                   ) : null}
                   {finding.ruleId === "VAR1" || finding.ruleId === "VAR3" ? (
                     <Button type="button" size="sm" className="mt-1 justify-self-start" onClick={onOpenVariables}>
-                      去确认宽范围写入
+                      {finding.ruleId === "VAR3" || finding.riskEvidence?.wideScopeTier === "red"
+                        ? "查看变量影响"
+                        : "去确认宽范围写入"}
                     </Button>
                   ) : null}
                 </div>
@@ -179,7 +181,10 @@ export function CheckPanel({
   const infoCount = check.infoFindings.length;
   const hasBlocking = check.gate === "block" || blockingCount > 0;
   const hasNonBlocking = advisoryCount + infoCount > 0;
-  const hasVariableBlocker = check.blockingFindings.some((f) => f.ruleId === "VAR1" || f.ruleId === "VAR3");
+  const hasConfirmableVariableBlocker = check.blockingFindings.some(
+    (f) => f.ruleId === "VAR1" && f.riskEvidence?.wideScopeTier !== "red",
+  );
+  const hasAnyVariableBlocker = check.blockingFindings.some((f) => f.ruleId === "VAR1" || f.ruleId === "VAR3");
 
   const statusText = hasBlocking
     ? `发现 ${blockingCount} 个阻断项：会阻断自动发布，请先修复；如确有特殊需求也可提交人工审核。`
@@ -280,9 +285,9 @@ export function CheckPanel({
               过审预判
             </button>
           ) : null}
-          {hasVariableBlocker ? (
+          {hasAnyVariableBlocker ? (
             <Button type="button" size="sm" onClick={onOpenVariables}>
-              去确认宽范围写入
+              {hasConfirmableVariableBlocker ? "去确认宽范围写入" : "查看变量影响"}
             </Button>
           ) : null}
           <button

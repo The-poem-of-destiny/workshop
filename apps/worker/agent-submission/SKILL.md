@@ -105,7 +105,7 @@ node pack.mjs pack-regex       ./rx-src ./regex.json
 
 ## 5. 送审门禁、警告提醒与错误处理
 
-1. **送审门禁、变量自动提取与警告提醒**：送审前务必运行 `node submit.mjs check`（普通变量写入由系统自动提取且不阻断过审，**无需手填 `variableUsage`**；仅在写入 7 个核心顶层域或整体覆写 `stat_data`（`*`）触发 `VAR1`/`VAR3` 时，才需在 `payload.json` 的 `variableUsage` 中添加 `source: "manual"` 的确认项并传入 `--metadata ./payload.json` 复检，确认后即可直接自动过审）：
+1. **送审门禁、变量自动提取与分级提醒**：送审前务必运行 `node submit.mjs check`（普通变量读写由系统自动提取并放行，**无需手填 `variableUsage`**；共享容器/复合状态块/批量动态 `*` 路径/单个角色整对象/整新闻版块触发黄灯 `VAR1` 时，可在 `payload.json` 的 `variableUsage` 中添加 `source: "manual"` 的确认项并传入 `--metadata ./payload.json` 复检，其中清空主角核心容器的字面量 `[]`/`{}` 写入须精确路径单独确认且详情页会标注「清空容器」；直接覆写 `stat_data` 根（`*`）、6 个核心对象顶层域（`事件`/`主角`/`世界`/`任务列表`/`关系列表`/`新闻`，不含标量 `命运点数`）或 `主角.*` 属于红灯过宽写入，无法自行确认跳过，建议缩小到子路径或直接提交人工审核）：
    - 若结果为 `gate: "block"`（阻断项），必须先修复并复检通过后再送审。
    - 若结果为 `gate: "warn"` 或检出警告/提示项（`warningCount > 0` / `findings` 非空），虽然不阻断送审，但**应在送审前或向作者汇报时简要列出主要警告项与对应条目**，提醒作者核对是否需要调整。
    - 未提供检查结果时服务端会记为 `gate: missing` 并转入人工队列。
