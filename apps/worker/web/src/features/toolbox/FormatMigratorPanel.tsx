@@ -3,6 +3,7 @@ import { ArrowLeftRight, CheckCircle2, Download, FileJson, TriangleAlert, Upload
 import { useMemo, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
+import { downloadFile } from "../../lib/download";
 import {
   type MigrationDirection,
   type MigrationKind,
@@ -15,14 +16,7 @@ const MAX_PREVIEW_ROWS = 80;
 
 function downloadJsonFile(content: string, fileName: string): void {
   const blob = new Blob([content], { type: "application/json;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+  downloadFile(fileName, blob);
 }
 
 function MigrationResultPreview({ result }: { result: MigrationResult }) {

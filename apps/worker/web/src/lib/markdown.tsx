@@ -1,5 +1,6 @@
 import { Check, Copy } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { copyToClipboard } from "./clipboard";
 import { keyedItems } from "./keyedItems";
 import { WorkshopLink } from "./WorkshopLink";
 import "./markdown.css";
@@ -489,17 +490,11 @@ function CodeBlock({ language, text }: { language: string; text: string }) {
     };
   }, []);
 
-  const handleCopy = () => {
-    const clipboard = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
-    if (!clipboard?.writeText) return;
-    void clipboard
-      .writeText(text)
-      .then(() => {
-        setCopied(true);
-        if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-        timerRef.current = window.setTimeout(() => setCopied(false), 1800);
-      })
-      .catch(() => undefined);
+  const handleCopy = async () => {
+    if (!(await copyToClipboard(text))) return;
+    setCopied(true);
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => setCopied(false), 1800);
   };
 
   return (

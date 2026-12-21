@@ -2,37 +2,11 @@ import { Megaphone, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { MeResponse, SiteSettings } from "../api";
+import { copyToClipboard } from "../lib/clipboard";
 import { parseSiteContent } from "../lib/siteContent";
 import { WorkshopLink } from "../lib/WorkshopLink";
 import type { useWorkshopNavigation } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
-
-async function copyTextToClipboard(text: string): Promise<boolean> {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // Fall back to execCommand for restricted WebViews.
-    }
-  }
-  try {
-    const textarea = document.createElement("textarea");
-    textarea.value = text;
-    textarea.setAttribute("readonly", "");
-    textarea.style.position = "fixed";
-    textarea.style.opacity = "0";
-    textarea.style.pointerEvents = "none";
-    document.body.appendChild(textarea);
-    textarea.select();
-    textarea.setSelectionRange(0, text.length);
-    const copied = document.execCommand("copy");
-    document.body.removeChild(textarea);
-    return copied;
-  } catch {
-    return false;
-  }
-}
 
 export function WorkshopMessages({
   site: home,
@@ -177,7 +151,7 @@ export function WorkshopMessages({
                     type="button"
                     className="flex-none cursor-pointer rounded-md border border-accent/45 bg-accent/16 px-2.5 py-1 text-compact text-ink hover:bg-accent/28"
                     onClick={() => {
-                      void copyTextToClipboard(loginFallback).then((copied) => {
+                      void copyToClipboard(loginFallback).then((copied) => {
                         if (!copied) {
                           setNotice("自动复制失败，请长按或右键「打开 Discord 登录页」手动复制链接。");
                           return;

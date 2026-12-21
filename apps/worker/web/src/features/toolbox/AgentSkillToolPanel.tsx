@@ -1,12 +1,8 @@
 import { KeyRound } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
-import {
-  AgentSubmissionLinks,
-  buildAgentStarterPrompt,
-  CopyableCodeBlock,
-  copyPlainText,
-} from "../account/AgentSubmissionLinks";
+import { copyToClipboard } from "../../lib/clipboard";
+import { AgentSubmissionLinks, buildAgentStarterPrompt, CopyableCodeBlock } from "../account/AgentSubmissionLinks";
 
 export function AgentSkillToolPanel({
   canManageToken = false,
@@ -33,7 +29,7 @@ export function AgentSkillToolPanel({
 
   const handleCopyPrompt = async () => {
     setCopyError(null);
-    const ok = await copyPlainText(starterPrompt);
+    const ok = await copyToClipboard(starterPrompt);
     if (!ok) {
       setCopyError("复制失败，请直接拖动选中下方文本复制。");
       return;

@@ -11,7 +11,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../../components/ui/dialog";
-import { AgentSubmissionLinks, CopyableCodeBlock, copyPlainText } from "./AgentSubmissionLinks";
+import { copyToClipboard } from "../../lib/clipboard";
+import { AgentSubmissionLinks, CopyableCodeBlock } from "./AgentSubmissionLinks";
 
 const DURATION_OPTIONS = [7, 30, 60, 90] as const;
 
@@ -103,7 +104,7 @@ export function SubmissionTokenDialog({
 
   const handleCopyToken = async (value: string) => {
     setActionError(null);
-    const ok = await copyPlainText(value);
+    const ok = await copyToClipboard(value);
     if (!ok) {
       setActionError("复制失败，请直接拖动选中下方完整令牌复制。");
       return;
