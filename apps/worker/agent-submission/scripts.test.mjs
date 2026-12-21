@@ -125,6 +125,30 @@ describe("pack.mjs worldbook and regex round-trip", () => {
     assert.equal(objWithNew.entries["91"].comment, "条目九一");
     assert.equal(objWithNew.entries["0"].comment, "新增条目");
 
+    // 1b) Mixed explicit and missing UIDs do not collide during unpack -> pack round-trip
+    const mixedIn = path.join(dir, "mixed-uid-in.json");
+    const mixedUnpacked = path.join(dir, "mixed-uid-src");
+    const mixedOut = path.join(dir, "mixed-uid-out.json");
+    writeFileSync(
+      mixedIn,
+      JSON.stringify({
+        entries: [
+          { comment: "缺省UID首条", content: "正文A" },
+          { uid: 0, comment: "显式UID零", content: "正文B" },
+          { comment: "缺省UID第三条", content: "正文C" },
+          { uid: 2, comment: "显式UID二", content: "正文D" },
+        ],
+      }),
+      "utf8",
+    );
+    assert.equal(runNodeScript(PACK_SCRIPT, ["unpack-worldbook", mixedIn, mixedUnpacked]).ok, true);
+    const mixedPackRes = runNodeScript(PACK_SCRIPT, ["pack-worldbook", mixedUnpacked, mixedOut]);
+    assert.equal(mixedPackRes.ok, true, mixedPackRes.stderr);
+    const mixedPacked = JSON.parse(readFileSync(mixedOut, "utf8"));
+    const mixedUids = mixedPacked.entries.map((entry) => entry.uid);
+    assert.equal(new Set(mixedUids).size, 4);
+    assert.deepEqual(mixedUids, [1, 0, 3, 2]);
+
     // 2) entries-array container preserved as array
     const arrIn = path.join(dir, "arr-in.json");
     const arrUnpacked = path.join(dir, "arr-src");
@@ -453,7 +477,7 @@ describe("submit.mjs local check, optimistic locking, and idempotency", () => {
       JSON.stringify({
         variableUsage: {
           schemaVersion: 1,
-          entries: [{ scope: "stat_data", path: "主角.背包", access: "write", source: "manual" }],
+          entries: [{ scope: "stat_data", path: "主角.背包", access: "write", source: "manual", clearContainer: true }],
         },
       }),
       "utf8",

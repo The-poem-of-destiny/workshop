@@ -809,7 +809,7 @@ describe("unified frozen submissions", () => {
     await nextVersion(draft, "Confirmed High-Yellow container clear");
     const confirmedUsage = {
       schemaVersion: 1,
-      entries: [{ scope: "stat_data", path: "主角.背包", access: "write", source: "manual" }],
+      entries: [{ scope: "stat_data", path: "主角.背包", access: "write", source: "manual", clearContainer: true }],
     };
     const patched = await author(`/${draft.id}`, json("PATCH", { variableUsage: confirmedUsage }, draft.rowVersion));
     expect(patched.status).toBe(200);

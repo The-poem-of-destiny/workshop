@@ -225,7 +225,7 @@ export const adminAuditEventListQuerySchema = z.object({
 });
 
 export const adminSiteUpdateSchema = z.object({
-  siteContent: z.unknown().optional(),
+  siteContent: jsonValueSchema.optional(),
 });
 
 export const adminRecommendationUpdateSchema = z.object({

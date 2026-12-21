@@ -12,7 +12,7 @@ import {
   requeueContentReview,
 } from "../storage/content-reviews";
 import { pruneExpiredNotifications } from "../storage/notifications";
-import { refreshProjectPeriodMetrics } from "../storage/projects";
+import { refreshProjectPeriodMetrics } from "../storage/project-metrics";
 import { observeCleanupCandidates, runRecommendationSchedule } from "../storage/recommendation-batches";
 import { FIXED_TRAFFIC_PROFILE } from "../traffic-profile";
 import * as admin from "./admin-operations";
