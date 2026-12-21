@@ -4,7 +4,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { clientAuth, tokens } from "./harness.mjs";
 
-export async function runTavernClientCheck({ browser, check, clientOutput, base, observePage }, mixedProject) {
+export async function runTavernClientCheck(
+  { browser, check, clientOutput, base, observePage, screenshot, api },
+  mixedProject,
+) {
   const client = new URL("../../apps/tavern-client/", import.meta.url);
   execFileSync(process.execPath, ["scripts/build.mjs", "--outdir", clientOutput], {
     cwd: client,
@@ -60,6 +63,161 @@ export async function runTavernClientCheck({ browser, check, clientOutput, base,
     assert.match(await row.innerText(), /\b1 条世界书.*\b(?:1\/)?1 条正则/);
     assert.equal(await page.evaluate(() => window.hostWrites), 0);
     await page.close();
+  });
+  await check("Tavern embed preserves private and public drafts across both close controls", async () => {
+    const subscribed = await api(`/api/v1/me/subscriptions/${mixedProject.id}`, { method: "PUT" }, tokens.member);
+    assert.equal(subscribed.response.status, 204);
+    try {
+      for (const isMobile of [false, true]) {
+        const page = await browser.newPage({
+          serviceWorkers: "block",
+          viewport: { width: isMobile ? 390 : 1280, height: 844 },
+          isMobile,
+          hasTouch: isMobile,
+        });
+        try {
+          await observePage(page);
+          await page.addInitScript((token) => {
+            if (location.origin === "https://site.test") localStorage.setItem("cw_session_token", token);
+          }, tokens.member);
+          await page.route("https://host.site.test/", (route) =>
+            route.fulfill({
+              contentType: "text/html",
+              body: '<meta name="viewport" content="width=device-width, initial-scale=1"><body></body>',
+            }),
+          );
+          const writes = [];
+          await page.route("https://site.test/**", async (route) => {
+            const { pathname, search } = new URL(route.request().url());
+            if (pathname.startsWith("/api/") && route.request().method() !== "GET") writes.push(pathname);
+            await route.fulfill({ response: await route.fetch({ url: base + pathname + search }) });
+          });
+          await loadClient(page, bundle);
+          const site = page.frameLocator("iframe");
+          const detail = site.getByRole("dialog", { name: mixedProject.title, exact: true });
+          const confirmExit = site.getByRole("dialog", { name: "放弃未保存的内容？", exact: true });
+          const closeDetail = detail.getByRole("button", { name: isMobile ? "返回" : "关闭", exact: true });
+          const closeHost = page.getByRole("button", { name: "关闭创意工坊", exact: true });
+          const confirmHost = page.getByRole("dialog", { name: "关闭创意工坊？", exact: true });
+          const openDetail = () =>
+            site
+              .getByRole("region", { name: "作品目录" })
+              .getByRole("button", { name: mixedProject.title, exact: true })
+              .click();
+
+          await openDetail();
+          const note = detail.getByRole("textbox", { name: "本版体验文字", exact: true });
+          const star = detail.getByRole("button", { name: "4 星", exact: true });
+          const original = await note.inputValue();
+          await star.click();
+          await note.fill("未提交的测试游玩笔记");
+          await closeDetail.click();
+          await confirmExit.waitFor();
+          await screenshot(page, isMobile ? "detail-exit-mobile" : "detail-exit-desktop");
+          await confirmExit.getByRole("button", { name: "取消", exact: true }).click();
+          assert.equal(await note.inputValue(), "未提交的测试游玩笔记");
+          assert.equal(await star.getAttribute("aria-pressed"), "true");
+
+          await closeHost.click();
+          await confirmHost.waitFor();
+          await confirmHost.getByText("还有修改未保存或文件未上传。", { exact: false }).waitFor();
+          await screenshot(page, isMobile ? "host-detail-exit-mobile" : "host-detail-exit-desktop");
+          await confirmHost.getByRole("button", { name: "留在工坊", exact: true }).click();
+          assert.equal(await note.inputValue(), "未提交的测试游玩笔记");
+
+          await closeDetail.click();
+          await confirmExit.getByRole("button", { name: "放弃并返回", exact: true }).click();
+          await detail.waitFor({ state: "hidden" });
+          await openDetail();
+          assert.equal(await note.inputValue(), original);
+
+          await detail.getByRole("button", { name: "写推荐语", exact: true }).click();
+          const recommendation = detail.getByRole("textbox", { name: "推荐语（必填）", exact: true });
+          await recommendation.fill("未提交的测试推荐语");
+          await closeHost.click();
+          await confirmHost.getByText("还有修改未保存或文件未上传。", { exact: false }).waitFor();
+          await confirmHost.getByRole("button", { name: "留在工坊", exact: true }).click();
+          assert.equal(await recommendation.inputValue(), "未提交的测试推荐语");
+          await closeHost.click();
+          await confirmHost.getByRole("button", { name: "放弃并关闭", exact: true }).click();
+          await page.locator("iframe").waitFor({ state: "detached" });
+
+          await page.evaluate(() => window.buttons.命定创意工坊());
+          await openDetail();
+          await detail.getByRole("button", { name: "写推荐语", exact: true }).click();
+          assert.equal(await recommendation.inputValue(), "");
+          await closeHost.click();
+          await page.locator("iframe").waitFor({ state: "detached" });
+          assert.equal(await page.evaluate(() => window.hostWrites), 0);
+          assert.deepEqual(writes, [], "closing or abandoning a draft never writes to Workshop");
+        } finally {
+          await page.close();
+        }
+      }
+    } finally {
+      await api(`/api/v1/me/subscriptions/${mixedProject.id}`, { method: "DELETE" }, tokens.member);
+    }
+  });
+  await check("Tavern embed protects a duration-only edit to a legacy editorial recommendation", async () => {
+    const fixture = await api(`/api/v1/projects/${mixedProject.id}`);
+    assert.equal(fixture.response.status, 200);
+    const { publishedVersionId } = JSON.parse(fixture.body);
+    assert.ok(publishedVersionId);
+    const page = await browser.newPage({ serviceWorkers: "block" });
+    try {
+      await observePage(page);
+      await page.addInitScript((token) => {
+        if (location.origin === "https://site.test") localStorage.setItem("cw_session_token", token);
+      }, tokens.owner);
+      await page.route("https://host.site.test/", (route) =>
+        route.fulfill({ contentType: "text/html", body: "<body></body>" }),
+      );
+      await page.route("https://site.test/**", async (route) => {
+        const { pathname, search } = new URL(route.request().url());
+        const response = await route.fetch({ url: base + pathname + search });
+        if (pathname !== "/api/v1/me/state") {
+          await route.fulfill({ response });
+          return;
+        }
+        const state = await response.json();
+        for (const item of state.items) {
+          if (item.projectId !== mixedProject.id) continue;
+          item.recommendation = { projectVersionId: publishedVersionId, comment: "已有的测试推荐", expiresAt: null };
+        }
+        await route.fulfill({ response, json: state });
+      });
+      await loadClient(page, bundle);
+      const site = page.frameLocator("iframe");
+      await site
+        .getByRole("region", { name: "作品目录" })
+        .getByRole("button", { name: mixedProject.title, exact: true })
+        .click();
+      const detail = site.getByRole("dialog", { name: mixedProject.title, exact: true });
+      await detail.getByRole("button", { name: "编辑推荐语", exact: true }).click();
+      const duration = detail.getByRole("combobox", { name: "有效期", exact: true });
+      assert.equal(await duration.inputValue(), "30");
+      const closeHost = page.getByRole("button", { name: "关闭创意工坊", exact: true });
+      const confirmHost = page.getByRole("dialog", { name: "关闭创意工坊？", exact: true });
+      await duration.selectOption("14");
+      await detail.getByRole("button", { name: "关闭", exact: true }).click();
+      await site
+        .getByRole("dialog", { name: "放弃未保存的内容？", exact: true })
+        .getByRole("button", { name: "取消", exact: true })
+        .click();
+      assert.equal(await duration.inputValue(), "14");
+      assert.equal(await detail.getByRole("textbox", { name: "推荐语（必填）" }).inputValue(), "已有的测试推荐");
+
+      await closeHost.click();
+      await confirmHost.getByText("还有修改未保存或文件未上传。", { exact: false }).waitFor();
+      await confirmHost.getByRole("button", { name: "留在工坊", exact: true }).click();
+      assert.equal(await duration.inputValue(), "14");
+
+      await duration.selectOption("30");
+      await closeHost.click();
+      await page.locator("iframe").waitFor({ state: "detached" });
+    } finally {
+      await page.close();
+    }
   });
 }
 

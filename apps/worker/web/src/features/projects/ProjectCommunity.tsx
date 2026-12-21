@@ -16,6 +16,7 @@ import {
   RAIL_SECTION_CLASS,
 } from "./detailStyles";
 import type { SubscriptionMutations } from "./subscriptionUpdates";
+import { type ReportDetailExitState, useReportDetailExitState } from "./useDetailExitState";
 import type { ProjectInteractions } from "./useProjectInteractions";
 
 type Interaction = InteractionStateItem;
@@ -65,6 +66,7 @@ export function ProjectCommunity({
   subscriptionMutations,
   interactions,
   onDiscordPrompt,
+  reportDetailExitState,
 }: {
   project: ProjectSummary;
   discordThreadUrl: string | null | undefined;
@@ -75,6 +77,7 @@ export function ProjectCommunity({
   subscriptionMutations: SubscriptionMutations;
   interactions: ProjectInteractions;
   onDiscordPrompt?: (target: DiscordPromptTarget) => void;
+  reportDetailExitState: ReportDetailExitState;
 }) {
   const isAuthor = Boolean(currentUser && currentUser.id === project.author.id);
   const isStaff = currentUser?.role === "reviewer" || currentUser?.role === "owner";
@@ -86,11 +89,17 @@ export function ProjectCommunity({
   const recommendationPending = useRef(false);
   const [editedComment, setEditedComment] = useState<string | null>(null);
   const recommendationComment = editedComment ?? interaction?.recommendation?.comment ?? "";
-  const [durationDays, setDurationDays] = useState<14 | 30>(30);
+  const defaultDurationDays = 30;
+  const [durationDays, setDurationDays] = useState<14 | 30>(defaultDurationDays);
   const [recommendationSaving, setRecommendationSaving] = useState(false);
   const [recommendationStatus, setRecommendationStatus] = useState<string | null>(null);
   const [recommendationError, setRecommendationError] = useState<string | null>(null);
   const [recommendationOpen, setRecommendationOpen] = useState(false);
+  const needsDuration = isStaff && canRecommend && !interaction?.recommendation?.expiresAt;
+  const recommendationDirty =
+    recommendationComment !== (interaction?.recommendation?.comment ?? "") ||
+    (needsDuration && durationDays !== defaultDurationDays);
+  useReportDetailExitState(reportDetailExitState, "recommendation", recommendationDirty, recommendationSaving);
   const saveRecommendation = (remove: boolean): void => {
     const projectVersionId = remove ? interaction?.recommendation?.projectVersionId : project.publishedVersionId;
     if (!loggedIn || !interaction || !projectVersionId || recommendationPending.current) return;
@@ -104,7 +113,6 @@ export function ProjectCommunity({
     setRecommendationSaving(true);
     setRecommendationStatus(null);
     setRecommendationError(null);
-    const needsDuration = isStaff && (!interaction.recommendation || !interaction.recommendation.expiresAt);
     void api
       .playerRecommendation(
         project.id,
@@ -126,6 +134,7 @@ export function ProjectCommunity({
               },
         }));
         setEditedComment(remove ? "" : comment);
+        setDurationDays(defaultDurationDays);
         setRecommendationStatus(remove ? "当前版本推荐已撤回。" : "当前版本推荐已保存。");
       })
       .catch((reason) => {
@@ -149,12 +158,7 @@ export function ProjectCommunity({
       });
   };
   return (
-    <section
-      className={RAIL_SECTION_CLASS}
-      aria-label="社区互动"
-      data-detail-saving={recommendationSaving || undefined}
-      data-detail-dirty={recommendationComment !== (interaction?.recommendation?.comment ?? "") || undefined}
-    >
+    <section className={RAIL_SECTION_CLASS} aria-label="社区互动">
       {discordThreadUrl ? (
         <WorkshopLink
           className="flex min-h-13 items-center gap-2.5 rounded-lg border border-indigo-400/40 bg-[#181b2a] px-3 py-2 text-indigo-50 no-underline transition-colors hover:border-indigo-400/70 hover:bg-[#202541]"
@@ -290,7 +294,7 @@ export function ProjectCommunity({
         <section className="flex flex-col gap-2.5 border-t border-dashed border-border pt-2.5" aria-label="版本推荐">
           <h4 className="m-0 text-compact font-semibold text-ink">{isStaff ? "编辑推荐" : "推荐当前版本"}</h4>
           {hint ? <p className={DETAIL_HINT_CLASS}>{hint}</p> : null}
-          {isStaff && (!interaction?.recommendation || !interaction.recommendation.expiresAt) && canRecommend ? (
+          {needsDuration ? (
             <label className="m-0 flex flex-col gap-1.5">
               <span className="text-compact leading-snug text-muted">有效期</span>
               <select
