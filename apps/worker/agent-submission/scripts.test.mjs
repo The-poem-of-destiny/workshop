@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -70,7 +71,7 @@ async function withMockServer(handler, fn) {
       requests.push(record);
       const reply = handler(record);
       res.writeHead(reply.status ?? 200, { "Content-Type": "application/json", ...(reply.headers ?? {}) });
-      res.end(JSON.stringify(reply.json ?? {}));
+      res.end(reply.body ?? JSON.stringify(reply.json ?? {}));
     });
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -298,6 +299,99 @@ describe("pack.mjs worldbook and regex round-trip", () => {
 });
 
 describe("submit.mjs local check, optimistic locking, and idempotency", () => {
+  it("rejects misplaced regex arrays and oversized books before normalizing uploads", () => {
+    const file = path.join(createTempDir(), "book.json");
+    const check = () =>
+      runNodeScript(SUBMIT_SCRIPT, ["check", "--worldbook", file, "--checker-file", BROWSER_CHECKER_PATH]);
+    writeFileSync(file, JSON.stringify([{ findRegex: "a", replaceString: "b" }]));
+    assert.match(check().stderr, /正则/);
+    writeFileSync(file, JSON.stringify({ entries: Array.from({ length: 2001 }, (_, uid) => ({ uid, content: "x" })) }));
+    assert.match(check().stderr, /2000/);
+  });
+
+  it("passes ordinary scripted worldbooks beyond the Worker first-pass budget in local preflight", () => {
+    const file = path.join(createTempDir(), "book.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        entries: Array.from({ length: 550 }, (_, uid) => ({
+          uid,
+          comment: `条目 ${uid}`,
+          content: "今天天气：<%= 1 %>",
+        })),
+      }),
+    );
+    const result = runNodeScript(SUBMIT_SCRIPT, ["check", "--worldbook", file, "--checker-file", BROWSER_CHECKER_PATH]);
+    assert.equal(result.ok, true, result.stderr);
+    const { data } = JSON.parse(result.stdout);
+    assert.equal(data.gate, "pass");
+    assert.equal(data.findingCount, 0);
+  });
+
+  it("rejects invalid carrier structure with the checker served by the public manifest", async () => {
+    const dir = createTempDir();
+    const out = path.join(dir, "submit-body.json");
+    const checker = readFileSync(BROWSER_CHECKER_PATH, "utf8");
+    const checkerSha = createHash("sha256").update(checker).digest("hex");
+    let baseUrl;
+    await withMockServer(
+      (req) => {
+        if (req.url === "/api/v1/agent/submission/manifest") {
+          return { json: { files: { checker: { url: `${baseUrl}/browser-checker.js`, sha256: checkerSha } } } };
+        }
+        if (req.url === "/browser-checker.js") return { body: checker };
+        return { status: 404 };
+      },
+      async ({ baseUrl: origin, requests }) => {
+        baseUrl = origin;
+        for (const [kind, value, expected] of [
+          [
+            "worldbook",
+            {
+              entries: [
+                { uid: 1, content: "甲" },
+                { uid: 1, content: "乙" },
+              ],
+            },
+            /重复的条目标识/,
+          ],
+          ["regex", [{ findRegex: "a", replaceString: "b" }], /每条正则都需要填写名称/],
+        ]) {
+          const file = path.join(dir, `${kind}.json`);
+          writeFileSync(file, JSON.stringify(value), "utf8");
+          const result = await runNodeScriptAsync(SUBMIT_SCRIPT, ["check", `--${kind}`, file, "--out", out], {
+            WORKSHOP_BASE_URL: origin,
+            WORKSHOP_SUBMISSION_TOKEN: "",
+          });
+          assert.equal(result.ok, false);
+          assert.equal(result.stdout, "");
+          assert.match(JSON.parse(result.stderr).error, expected);
+          assert.throws(() => readFileSync(out), { code: "ENOENT" });
+        }
+        assert.deepEqual(
+          requests.map(({ method, url }) => [method, url]),
+          [
+            ["GET", "/api/v1/agent/submission/manifest"],
+            ["GET", "/browser-checker.js"],
+            ["GET", "/api/v1/agent/submission/manifest"],
+            ["GET", "/browser-checker.js"],
+          ],
+        );
+      },
+    );
+  });
+
+  it("tells offline users to replace a checker that cannot validate carrier structure", () => {
+    const dir = createTempDir();
+    const file = path.join(dir, "book.json");
+    const oldChecker = path.join(dir, "old-checker.js");
+    writeFileSync(file, JSON.stringify({ entries: [{ uid: 0, content: "正文" }] }));
+    writeFileSync(oldChecker, "var PoemEjsChecker = { analyzeProjectCode() { return {gate: 'accept'}; } };");
+    const result = runNodeScript(SUBMIT_SCRIPT, ["check", "--worldbook", file, "--checker-file", oldChecker]);
+    assert.equal(result.ok, false);
+    assert.match(JSON.parse(result.stderr).error, /检查器版本不匹配/);
+  });
+
   it("auto-extracts ordinary writes without --metadata and requires confirmation only for wide-scope writes", () => {
     const dir = createTempDir();
     const ordinaryWbPath = path.join(dir, "ordinary.json");
@@ -305,19 +399,9 @@ describe("submit.mjs local check, optimistic locking, and idempotency", () => {
     const metaPath = path.join(dir, "meta.json");
     const outPath = path.join(dir, "submit-body.json");
 
-    writeFileSync(
-      ordinaryWbPath,
-      JSON.stringify({
-        entries: {
-          0: {
-            uid: 0,
-            comment: "普通事件",
-            content: "<%_ { setMessageVar('stat_data.事件.信号', ['ev_1']); } _%>",
-          },
-        },
-      }),
-      "utf8",
-    );
+    // A legacy array from pack.mjs, with a script over the Worker's first-pass budget.
+    const content = `<%_ { /*${"a".repeat(210_000)}*/ setMessageVar('stat_data.事件.信号', ['ev_1']); } _%>`;
+    writeFileSync(ordinaryWbPath, JSON.stringify([{ uid: 0, comment: "普通事件", content }]), "utf8");
 
     const ordinaryRes = runNodeScript(SUBMIT_SCRIPT, [
       "check",

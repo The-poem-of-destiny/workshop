@@ -28,6 +28,7 @@ import { hasEditorialPlacement } from "./features/projects/discoveryPresentation
 import type { DiscoveryPool } from "./features/projects/ProjectCard";
 import { ProjectDetail } from "./features/projects/ProjectDetail";
 import { useSubscribedProjects } from "./features/projects/subscriptionUpdates";
+import { type DetailExitState, useDetailExitState } from "./features/projects/useDetailExitState";
 import { useDiscoveryPresentationTime } from "./features/projects/useDiscoveryPresentationTime";
 import { useProjectInteractions } from "./features/projects/useProjectInteractions";
 import { usePublishedDetail } from "./features/projects/usePublishedDetail";
@@ -172,7 +173,7 @@ function formatInstalledWorldbook(context: HostContext | null, projectId: string
   );
 }
 
-function useExternalUrlOpener() {
+function useExternalUrlOpener(setNotice: (message: string) => void) {
   const openerRef = useRef<((url: string) => Promise<ExternalUrlOpenResult>) | null>(null);
   const openExternalUrl = useCallback(
     async (url: string): Promise<ExternalUrlOpenResult> => (await openerRef.current?.(url)) ?? "unsupported",
@@ -201,7 +202,12 @@ function useExternalUrlOpener() {
     }
     return nativeSupported || tauriHost;
   };
-  return { openExternalUrl, bindHostBridge };
+  async function openLink(url: string) {
+    const result = await openExternalUrl(url);
+    if (result !== "opened") setNotice("无法打开外部链接，请长按或右键复制链接后在浏览器中打开。");
+    return result;
+  }
+  return { openExternalUrl, bindHostBridge, openLink };
 }
 
 function useHomeErrorSync(home: HomeLoadState, setError: (message: string | null, detail?: string | null) => void) {
@@ -289,6 +295,7 @@ function useInboxNavigation({
   setError,
   leaveCatalogueDetail,
   openCatalogueDetail,
+  readDetailExitState,
 }: {
   me: ReturnType<typeof useWorkshopSession>["me"];
   unreadNotificationsCount: number;
@@ -303,6 +310,7 @@ function useInboxNavigation({
   setError: (message: string | null) => void;
   leaveCatalogueDetail: (finish?: () => void) => void;
   openCatalogueDetail: (project: ProjectSummary | null) => void;
+  readDetailExitState: () => DetailExitState;
 }) {
   const [inboxOpen, setInboxOpen] = useState(false);
   const [policyCompletedSeq, setPolicyCompletedSeq] = useState(0);
@@ -359,11 +367,14 @@ function useInboxNavigation({
     [setInitialProjectSelection, setView],
   );
 
+  const detailSaving = () => {
+    if (!selected || readDetailExitState() !== "saving") return false;
+    setNotice("请等待当前项目详情保存完成后再跳转。");
+    return true;
+  };
+
   const transitionFromInbox = (apply: () => void): void => {
-    if (selected && document.querySelector(".detail [data-detail-saving]")) {
-      setNotice("请等待当前项目详情保存完成后再跳转。");
-      return;
-    }
+    if (detailSaving()) return;
     if (!selected) {
       apply();
       return;
@@ -406,10 +417,7 @@ function useInboxNavigation({
       });
       return;
     }
-    if (selected && document.querySelector(".detail [data-detail-saving]")) {
-      setNotice("请等待当前项目详情保存完成后再跳转。");
-      return;
-    }
+    if (detailSaving()) return;
     const seq = ++projectLookupSeqRef.current;
     const session = getSessionGeneration();
     void api
@@ -550,6 +558,7 @@ export function App() {
     hostToolbar && "host-toolbar",
   );
   const nav = useWorkshopNavigation();
+  const { readDetailExitState, reportDetailExitState } = useDetailExitState();
   const {
     view,
     onDirtyChange,
@@ -563,7 +572,7 @@ export function App() {
     setSidebarCollapsed,
     drawerToggle,
   } = nav;
-  const { openExternalUrl, bindHostBridge } = useExternalUrlOpener();
+  const { openExternalUrl, bindHostBridge, openLink } = useExternalUrlOpener(setNotice);
   const {
     me,
     canAuthor,
@@ -601,7 +610,7 @@ export function App() {
     setError,
     pushToast,
     dismissToastByKey,
-    hasUnsavedChanges: nav.hasUnsavedChanges,
+    hasUnsavedChanges: () => nav.hasUnsavedChanges() || readDetailExitState() !== "clean",
   });
   const canHostOpenExternalUrl = bindHostBridge(host.bridge, host.context, host.hostOrigin);
   const { installedUpdateCount, installedItems, installedLoading, installedPending, reloadInstalledProjects } =
@@ -635,9 +644,11 @@ export function App() {
 
   const installedAvailable = embedded || Boolean(host.context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
-  const { openCatalogueDetail, leaveCatalogueDetail } = useCatalogueDetailHistory({
+  const { openCatalogueDetail, leaveCatalogueDetail, exitConfirmation } = useCatalogueDetailHistory({
     standalone: !embedded && window.top === window,
-    guardDirectClose: view === "subs" && selected !== null,
+    detailId: selected?.id ?? null,
+    readDetailExitState,
+    onSaving: () => setNotice("正在保存评分或推荐，请稍等。"),
     scope: JSON.stringify([view, catalogue.queryKey, me?.id, me?.role, isBanned]),
     opener: detailOpener,
     open: openProjectDetail,
@@ -667,6 +678,7 @@ export function App() {
       setError,
       leaveCatalogueDetail,
       openCatalogueDetail,
+      readDetailExitState,
     });
 
   const unavailableNotice = renderUnavailableNotice(home, installedAvailable);
@@ -859,6 +871,8 @@ export function App() {
               published={published}
               interactions={interactions}
               onClose={() => leaveCatalogueDetail()}
+              reportDetailExitState={reportDetailExitState}
+              exitConfirmation={exitConfirmation}
               onInstall={host.install}
               onUpdate={host.requestUpdate}
               onUninstall={host.requestUninstall}
@@ -922,11 +936,6 @@ export function App() {
     </div>
   );
 
-  async function openLink(url: string) {
-    const result = await openExternalUrl(url);
-    if (result !== "opened") setNotice("无法打开外部链接，请长按或右键复制链接后在浏览器中打开。");
-    return result;
-  }
   return (
     <ExternalUrlContext.Provider value={canHostOpenExternalUrl ? openLink : null}>{shell}</ExternalUrlContext.Provider>
   );

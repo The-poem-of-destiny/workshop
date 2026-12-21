@@ -131,6 +131,8 @@ jobs:
           path: production-recovery.json
           if-no-files-found: error
           retention-days: 90
+      - name: Publish production checker
+        run: pnpm --filter @workshop/content publish:checker --env production --allow-production
       - name: Deploy production Worker
         env:
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/production-wrangler.jsonl

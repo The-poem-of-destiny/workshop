@@ -3,14 +3,41 @@ import { ApiError, api } from "../../../api";
 import { newId } from "../../../lib/newId";
 import { outcomeUnknown } from "./draftWrite";
 
-const retryHint = "上次创建结果尚未确认。请先到「我的项目」核对，或用原资料重试，不会重复创建。";
+const retryHint =
+  "上次创建结果尚未确认。可在当前页面用原资料重试。刷新或重新打开后，请先到「我的项目」核对，以免重复创建。";
 
-// Keep just the random key, never the author's text or file. Retain it even
-// across leaving the editor while a response is still in flight.
+// Keep only the per-author random key. Storage may be unavailable in an
+// embedded WebView, but retries must still reuse it after leaving the editor.
+const pending = new Map<string, string | null>();
+
+function readIntent(name: string) {
+  if (pending.has(name)) return pending.get(name);
+  try {
+    const saved = sessionStorage.getItem(name);
+    if (saved) pending.set(name, saved);
+    return saved;
+  } catch {
+    return null;
+  }
+}
+
+function saveIntent(name: string, key: string | null) {
+  pending.set(name, key);
+  try {
+    if (key) sessionStorage.setItem(name, key);
+    else {
+      sessionStorage.removeItem(name);
+      pending.delete(name);
+    }
+  } catch {
+    // A failed removal must not restore a stale key during this page's lifetime.
+  }
+}
+
 export function useCreateIntent(authorId: string) {
   const storageKey = "cw:create-intent:" + authorId;
   const active = useRef(false);
-  const [uncertain, setUncertain] = useState(() => !!sessionStorage.getItem(storageKey));
+  const [uncertain, setUncertain] = useState(() => !!readIntent(storageKey));
   const [message, setMessage] = useState(retryHint);
   useEffect(() => {
     active.current = true;
@@ -20,20 +47,20 @@ export function useCreateIntent(authorId: string) {
   }, []);
   function restart() {
     if (!window.confirm("上次的草稿可能已创建。确定要再建一份独立草稿吗？")) return;
-    sessionStorage.removeItem(storageKey);
+    saveIntent(storageKey, null);
     setUncertain(false);
     setMessage(retryHint);
   }
   async function create(payload: Record<string, unknown>) {
-    const previous = sessionStorage.getItem(storageKey);
+    const previous = readIntent(storageKey);
     const key = previous || newId();
-    sessionStorage.setItem(storageKey, key);
-    const current = () => active.current && sessionStorage.getItem(storageKey) === key;
+    saveIntent(storageKey, key);
+    const current = () => active.current && readIntent(storageKey) === key;
     try {
       const result = await api.createProject(payload, key);
       if (!current()) return;
       if (!result?.project?.id || !result.workingVersionId || result.rowVersion !== 1) throw new Error();
-      sessionStorage.removeItem(storageKey);
+      saveIntent(storageKey, null);
       setUncertain(false);
       return result;
     } catch (reason) {
@@ -47,7 +74,7 @@ export function useCreateIntent(authorId: string) {
         );
         return;
       }
-      if (!previous) sessionStorage.removeItem(storageKey);
+      if (!previous) saveIntent(storageKey, null);
       throw reason;
     }
   }

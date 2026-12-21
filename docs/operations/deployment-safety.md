@@ -39,11 +39,11 @@ Keep native Dependabot alerts and security updates enabled in repository setting
 
 Select an exact commit on `main` with a successful staging deployment. `main` can keep moving while production approval is pending; the tag pins the release. Before creating the authorized tag, review the target bindings, runtime configuration (including the production Discord application ID and guilds in [`wrangler.jsonc`](../../apps/worker/wrangler.jsonc)), migration compatibility, recovery owner and acceptance window. Configure the dedicated CI token and Worker runtime secrets separately; neither release rotates secrets. Production checks the required runtime secret names but cannot verify their values or the Discord journey.
 
-Staging retains Worker, Web and client files, `artifact.sha256` and `artifact-manifest.json` as `release-<source SHA>` for **30 days**. Successful deployment, client publication, smoke and verification of 100% Worker traffic produce `staging-evidence-<source SHA>-<attempt>` for **90 days**. `artifactHash` is the SHA-256 of the checksum manifest file, not a hash of the artifact archive.
+Staging retains Worker, Web, client and checker files, `artifact.sha256` and `artifact-manifest.json` as `release-<source SHA>` for **30 days**. Successful deployment, checker and client publication, smoke and verification of 100% Worker traffic produce `staging-evidence-<source SHA>-<attempt>` for **90 days**. `artifactHash` is the SHA-256 of the checksum manifest file, not a hash of the artifact archive.
 
 Production resolves the tag against the source recorded by the successful staging deploy job, not the staging workflow's own `head_sha`. It verifies the retained files against the checksum manifest and the staging acceptance record. A green CI run, a skipped deployment or an expired artifact is not sufficient. If the selected artifact is unavailable, accept a fresh current-`main` artifact in staging before tagging that revision.
 
-Before mutating production, the job verifies the live target schema and records the current D1 Time Travel bookmark, Worker traffic allocation and client channel records in a 90-day `production-recovery-<attempt>` artifact. The bookmark still expires under D1's own retention period; this is not an R2 backup. The job then deploys the accepted bundle, publishes both the `stable` and `compatibility` clients, runs smoke checks for both channels and records the active production version. A failure after deployment or publication can leave the release partially live: inspect the recorded recovery point and actual state before retrying.
+Before mutating production, the job verifies the live target schema and records the current D1 Time Travel bookmark, Worker traffic allocation and client channel records in a 90-day `production-recovery-<attempt>` artifact. The bookmark still expires under D1's own retention period; this is not an R2 backup. The job then publishes the content-addressed checker bundles to private R2, deploys the accepted Worker bundle, publishes both the `stable` and `compatibility` clients, runs smoke checks for both channels and records the active production version. A failure after deployment or publication can leave the release partially live: inspect the recorded recovery point and actual state before retrying.
 
 ## Schema Evolution And Production Cutover
 
@@ -117,7 +117,7 @@ Objects are accessed through the **R2 S3 endpoint** (SigV4); give the dedicated 
 
 Download a response before asserting on it (`curl -o file` then `grep`). Piping `curl` into `grep -q` lets `grep` exit early, which surfaces as `curl: (23)` and fails the step under `set -o pipefail`.
 
-Both environments check health, the public catalog, anonymous `/me` rejection and exact served Web entrypoint and client bytes. They separately compare `/api/v1/client/version` against the expected channel and build manifest. The publish step checks both aliases; public smoke does not prove OAuth or authorized writes.
+Both environments check health, the public catalog, anonymous `/me` rejection, exact served Web entrypoint, `/robots.txt` allowances, `/api/v1/agent/submission/manifest` + exact `browser-checker.js` bytes, and exact client bytes. They separately compare `/api/v1/client/version` against the expected channel and build manifest. The publish step checks both aliases; public smoke does not prove OAuth or authorized writes.
 
 ## Backup verification
 

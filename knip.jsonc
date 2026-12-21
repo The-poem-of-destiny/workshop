@@ -7,7 +7,7 @@
     // Cloudflare Worker / Durable Object / WorkerEntrypoint runtime exports.
     "apps/worker/src/index.ts": ["exports"],
     // Standalone esbuild IIFE bundle entry (`window.PoemEjsChecker`).
-    "packages/content/src/ejs-checker/browser.mjs": ["exports"],
+    "tools/checker-browser-entry.mjs": ["exports"],
     // Handwritten ambient declarations mirroring packages/content/src/index.mjs.
     "packages/content/src/index.d.ts": ["exports"]
   },
@@ -15,6 +15,7 @@
     ".": {
       "entry": [
         "tools/backup/test.mjs",
+        "tools/checker-browser-entry.mjs",
         "tools/push-companion-version.test.mjs",
         "tools/remote-checker/server.test.mjs",
         "tools/remote-checker/worker.mjs",
@@ -41,12 +42,11 @@
       "project": ["src/**/*.ts", "scripts/*.mjs", "test/*.mjs"]
     },
     "packages/content": {
-      // Package exports are discovered from package.json. These three extra
-      // browser/Worker entries are built dynamically by scripts/build.mjs.
+      // Package exports are discovered from package.json. These extra
+      // Worker entries are built dynamically by scripts/build.mjs.
       "entry": [
         "src/ejs-checker/upload-worker.mjs",
         "src/ejs-checker/review-worker.mjs",
-        "src/ejs-checker/browser.mjs",
         "scripts/*.mjs",
         "test/*.test.mjs"
       ],

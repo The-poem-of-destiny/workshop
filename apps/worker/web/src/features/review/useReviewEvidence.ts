@@ -1,8 +1,9 @@
 import { useState } from "react";
-
 import { api, formatUserError, getSessionGeneration } from "../../api";
+import { copyToClipboard } from "../../lib/clipboard";
+import { downloadFile, downloadMarkdown } from "../../lib/download";
 
-import { buildReviewMarkdown, reviewMarkdownFileName, saveReviewMarkdown } from "./export-markdown";
+import { buildReviewMarkdown, reviewMarkdownFileName } from "./export-markdown";
 import { loadSubmissionSource } from "./source-files";
 import type { useReviewDecision } from "./useReviewDecision";
 import type { useReviewQueue } from "./useReviewQueue";
@@ -35,7 +36,8 @@ export function useReviewEvidence({
       const sources = await Promise.all(sourceKinds.map((kind) => loadSubmissionSource(selectedId, kind)));
       if (sessionGeneration !== getSessionGeneration()) return;
       const markdown = buildReviewMarkdown({ detail, report, diff, sources, reason: trimmedReason });
-      const copied = await saveReviewMarkdown(markdown, reviewMarkdownFileName(detail));
+      downloadMarkdown(reviewMarkdownFileName(detail), markdown);
+      const copied = await copyToClipboard(markdown);
       onNotice(
         copied
           ? "已下载复核 Markdown，并复制到剪贴板。"
@@ -55,14 +57,7 @@ export function useReviewEvidence({
     try {
       const blob = await api.adminFile(selectedId, kind);
       if (sessionGeneration !== getSessionGeneration()) return;
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${selectedId}-${kind}`;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadFile(`${selectedId}-${kind}`, blob);
     } catch (value) {
       onError(formatUserError(value));
     } finally {

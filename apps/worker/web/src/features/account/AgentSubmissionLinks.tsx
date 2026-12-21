@@ -1,6 +1,7 @@
 import { Check, Copy, ExternalLink } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
+import { copyToClipboard } from "../../lib/clipboard";
 import { WorkshopLink } from "../../lib/WorkshopLink";
 
 function getAgentSubmissionUrls(origin: string) {
@@ -21,15 +22,6 @@ export function buildAgentStarterPrompt(origin: string): string {
     `- Manifest：${manifestUrl}`,
     "注意：不要把任何投稿令牌发送给上述公开地址或第三方域名。",
   ].join("\n");
-}
-
-export async function copyPlainText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export function CopyableCodeBlock({
@@ -138,7 +130,7 @@ export function AgentSubmissionLinks({
 
   const handleCopy = async (key: "skill" | "manifest" | "pack" | "submit", value: string) => {
     onCopyError?.(null);
-    const ok = await copyPlainText(value);
+    const ok = await copyToClipboard(value);
     if (!ok) {
       onCopyError?.("复制失败，请直接拖动选中下方完整地址复制。");
       return;

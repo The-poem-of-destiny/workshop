@@ -374,23 +374,3 @@ export function buildReportMarkdown(check: LocalCheck): string {
   const promptTargets = check.blockingFindings.length > 0 ? check.blockingFindings : check.warnings;
   return [...header, ...body, "## 给 AI 的修复提示", "", buildFixPrompt(promptTargets, check.files), ""].join("\n");
 }
-
-export function downloadTextFile(fileName: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-export async function copyToClipboard(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
-}

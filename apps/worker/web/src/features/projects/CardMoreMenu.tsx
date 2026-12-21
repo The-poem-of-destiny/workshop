@@ -2,34 +2,10 @@ import { clsx } from "clsx";
 import { Check, Copy, MoreHorizontal } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ProjectSummary } from "../../api";
+import { copyToClipboard } from "../../lib/clipboard";
 import { WorkshopLink } from "../../lib/WorkshopLink";
 import type { InstallState } from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
-
-async function copyTextToClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fallback below when clipboard permission is unavailable.
-  }
-  try {
-    const input = document.createElement("textarea");
-    input.value = text;
-    input.setAttribute("readonly", "");
-    input.style.position = "fixed";
-    input.style.opacity = "0";
-    document.body.appendChild(input);
-    input.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(input);
-    return ok;
-  } catch {
-    return false;
-  }
-}
 
 function positionCardActions(menu: HTMLDetailsElement, actions: HTMLDivElement) {
   const trigger = menu.getBoundingClientRect();
@@ -170,7 +146,7 @@ export function CardMoreMenu({
   }
 
   function handleCopyId(): void {
-    void copyTextToClipboard(project.id).then((ok) => {
+    void copyToClipboard(project.id).then((ok) => {
       if (!ok) return;
       setCopiedId(true);
       if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);

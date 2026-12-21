@@ -101,11 +101,12 @@ node pack.mjs pack-regex       ./rx-src ./regex.json
 - 为防止旧文件残留混入下次打包，若目标解包目录已有 `.md` 文件，默认会拒绝覆盖；确认清空旧 `.md` 文件时传入 `--force`。
 - `unpack-worldbook` 会保存 `worldbook.meta.json`（记录原容器是对象还是数组）并在 frontmatter 保留原 `entryKey`，回包时原样恢复，避免无修改往返导致工坊 diff 误判条目删增；新增条目留空 `entryKey` 即可自动分配不冲突的新键。
 - Frontmatter 支持标量、字符串列表（`key:` 下缩进 `- item`）与单行 JSON 对象（如 `extra: {"k": 1}`），不支持嵌套或多行 YAML 块标量；`pack-worldbook` 会检查重复 `uid`/`entryKey`，`pack-regex` 会检查空或重复 `id`。
-- 打包完成后直接将生成的 JSON 交给 `submit.mjs check` 与 `submit.mjs upload`。
+- 打包完成后直接将生成的 JSON 交给 `submit.mjs check` 与 `submit.mjs upload`。两者都会给旧版根数组世界书补上顶层 `entries`，不会改写原文件。
 
 ## 5. 送审门禁、警告提醒与错误处理
 
 1. **送审门禁、变量自动提取与分级提醒**：送审前务必运行 `node submit.mjs check`（普通变量读写由系统自动提取并放行，**无需手填 `variableUsage`**；共享容器/复合状态块/批量动态 `*` 路径/单个角色整对象/整新闻版块触发黄灯 `VAR1` 时，可在 `payload.json` 的 `variableUsage` 中添加 `source: "manual"` 的确认项并传入 `--metadata ./payload.json` 复检，其中清空主角核心容器的字面量 `[]`/`{}` 写入须精确路径单独确认且详情页会标注「清空容器」；直接覆写 `stat_data` 根（`*`）、6 个核心对象顶层域（`事件`/`主角`/`世界`/`任务列表`/`关系列表`/`新闻`，不含标量 `命运点数`）或 `主角.*` 属于红灯过宽写入，无法自行确认跳过，建议缩小到子路径或直接提交人工审核）：
+   - 本地检查与网页自检使用相同的作品文件结构校验与分析预算。离线使用 `--checker-file` 时，请使用配套版本的检查器。本地通过不保证自动发布。服务端初检超限且远程复检不可用时，作品会转人工审核。
    - 若结果为 `gate: "block"`（阻断项），必须先修复并复检通过后再送审。
    - 若结果为 `gate: "warn"` 或检出警告/提示项（`warningCount > 0` / `findings` 非空），虽然不阻断送审，但**应在送审前或向作者汇报时简要列出主要警告项与对应条目**，提醒作者核对是否需要调整。
    - 未提供检查结果时服务端会记为 `gate: missing` 并转入人工队列。

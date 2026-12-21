@@ -3,12 +3,12 @@ import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
+import { copyToClipboard } from "../../../lib/clipboard";
+import { downloadMarkdown } from "../../../lib/download";
 import { keyedItems } from "../../../lib/keyedItems";
 import {
   buildFixPrompt,
   buildReportMarkdown,
-  copyToClipboard,
-  downloadTextFile,
   type FindingGroup,
   isCodeFinding,
   isUploaderBlockingFinding,
@@ -214,7 +214,7 @@ export function CheckPanel({
 
   function download(): void {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    downloadTextFile(`workshop-check-${stamp}.md`, buildReportMarkdown(check));
+    downloadMarkdown(`workshop-check-${stamp}.md`, buildReportMarkdown(check));
     onNotice("检查报告已下载为 Markdown。");
   }
 

@@ -15,6 +15,7 @@ import vm from "node:vm";
 
 const TOKEN_PREFIX = "cw_sub_";
 const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MAX_PROJECT_ENTRIES = 2000;
 const MAX_TEXT_UPLOAD_BYTES = 10 * 1024 * 1024;
 const MAX_IMAGE_UPLOAD_BYTES = 1 * 1024 * 1024;
 
@@ -126,13 +127,14 @@ function guessContentType(kind, filePath, bytes) {
   return "text/plain; charset=utf-8";
 }
 
-function validateUploadPreflight(kind, bytes, filePath) {
+async function readUpload(kind, filePath) {
+  let bytes = await readFile(filePath);
   if (bytes.byteLength === 0) fail(`文件为空：${filePath}`);
   if (kind === "cover" || kind === "gallery") {
     if (bytes.byteLength > MAX_IMAGE_UPLOAD_BYTES) {
       fail(`图片超过 1 MiB 上限（当前 ${(bytes.byteLength / 1024 / 1024).toFixed(2)} MiB）：${filePath}`);
     }
-    return guessContentType(kind, filePath, bytes);
+    return { bytes, contentType: guessContentType(kind, filePath, bytes) };
   }
   if (kind !== "worldbook" && kind !== "regex" && kind !== "start") {
     fail(`不支持的文件类型 kind="${kind}"，允许：worldbook | regex | start | cover`);
@@ -140,12 +142,35 @@ function validateUploadPreflight(kind, bytes, filePath) {
   if (bytes.byteLength > MAX_TEXT_UPLOAD_BYTES) {
     fail(`文件超过 10 MiB 上限（当前 ${(bytes.byteLength / 1024 / 1024).toFixed(2)} MiB）：${filePath}`);
   }
+  let value;
   try {
-    JSON.parse(bytes.toString("utf8"));
+    value = JSON.parse(bytes.toString("utf8"));
   } catch (err) {
     fail(`${kind} 文件不是合法 JSON：${filePath}`, String(err));
   }
-  return guessContentType(kind, filePath, bytes);
+  // Only normalize legacy worldbook rows, never a misplaced array of regex scripts.
+  if (kind === "worldbook" && Array.isArray(value)) {
+    if (
+      !value.length ||
+      value.some((row) => typeof row?.content !== "string" || "findRegex" in row || "replaceString" in row)
+    ) {
+      fail("旧版世界书数组必须包含正文条目，不能混入正则脚本");
+    }
+    bytes = Buffer.concat([Buffer.from('{"entries":'), bytes, Buffer.from("}")]);
+    if (bytes.byteLength > MAX_TEXT_UPLOAD_BYTES) fail(`补齐 entries 后文件超过 10 MiB 上限：${filePath}`);
+    value = { entries: value };
+  }
+  // The checker budget spans all files. The upload limit applies to each file separately.
+  const count =
+    kind === "worldbook"
+      ? Object.keys(value?.entries ?? {}).length
+      : kind === "start"
+        ? (value?.openings?.length ?? 0) + (value?.contents?.length ?? 0)
+        : Array.isArray(value)
+          ? value.length
+          : 1;
+  if (count > MAX_PROJECT_ENTRIES) fail(`单文件条目不能超过 ${MAX_PROJECT_ENTRIES} 条：${filePath}`);
+  return { bytes, contentType: guessContentType(kind, filePath, bytes) };
 }
 
 function sha256Hex(textOrBuffer) {
@@ -225,25 +250,6 @@ async function getDraft(projectId) {
   return request("GET", `/api/v1/projects/${encodeURIComponent(projectId)}/draft`);
 }
 
-function computeRouteGate(report) {
-  if (report.gate === "reject") return "block";
-  const findings = Array.isArray(report.findings) ? report.findings : [];
-  if (
-    findings.some(
-      (f) =>
-        /^M[1-4]$/.test(f.ruleId) ||
-        f.ruleId === "FILE" ||
-        f.ruleId === "CHECKER-LIMIT" ||
-        f.ruleId === "CHECKER-INTERNAL",
-    )
-  ) {
-    return "block";
-  }
-  if (report.certification === "fail" || report.certification === "review") return "warn";
-  if (report.audit === "yellow") return "warn";
-  return "pass";
-}
-
 async function runLocalCheck(args) {
   const worldbookPath = parseFlag(args, "--worldbook");
   const regexPath = parseFlag(args, "--regex");
@@ -253,20 +259,14 @@ async function runLocalCheck(args) {
   const localCheckerPath = parseFlag(args, "--checker-file");
 
   const files = [];
-  if (worldbookPath) {
-    const bytes = await readFile(worldbookPath);
-    validateUploadPreflight("worldbook", bytes, worldbookPath);
-    files.push({ fileName: path.basename(worldbookPath), type: "worldbook", text: bytes.toString("utf8") });
-  }
-  if (regexPath) {
-    const bytes = await readFile(regexPath);
-    validateUploadPreflight("regex", bytes, regexPath);
-    files.push({ fileName: path.basename(regexPath), type: "regex", text: bytes.toString("utf8") });
-  }
-  if (startPath) {
-    const bytes = await readFile(startPath);
-    validateUploadPreflight("start", bytes, startPath);
-    files.push({ fileName: path.basename(startPath), type: "start", text: bytes.toString("utf8") });
+  for (const [type, filePath] of [
+    ["worldbook", worldbookPath],
+    ["regex", regexPath],
+    ["start", startPath],
+  ]) {
+    if (!filePath) continue;
+    const { bytes } = await readUpload(type, filePath);
+    files.push({ fileName: path.basename(filePath), type, text: bytes.toString("utf8") });
   }
   if (files.length === 0) {
     fail("check 命令至少需要指定 --worldbook、--regex 或 --start 之一");
@@ -300,20 +300,30 @@ async function runLocalCheck(args) {
     }
   }
 
-  const sandbox = { URL, TextEncoder, TextDecoder, console };
+  const sandbox = { URL, TextEncoder, TextDecoder, structuredClone, console };
   vm.runInNewContext(checkerCode, sandbox);
-  if (typeof sandbox.PoemEjsChecker?.analyzeProjectCode !== "function") {
-    fail("检查器缺少 PoemEjsChecker.analyzeProjectCode 入口");
+  const checker = sandbox.PoemEjsChecker;
+  if (
+    typeof checker?.validateProjectContentText !== "function" ||
+    typeof checker.analyzeProjectCode !== "function" ||
+    typeof checker.routeGate !== "function" ||
+    !checker.LOCAL_CHECKER_LIMITS
+  ) {
+    fail("检查器版本不匹配，请从工坊清单下载与投稿脚本匹配的 browser-checker.js");
   }
 
-  const report = sandbox.PoemEjsChecker.analyzeProjectCode(files, {
+  // An analysis pass is meaningful only after the same carrier validation as Web.
+  for (const { fileName, type, text } of files) {
+    const validation = checker.validateProjectContentText(text, type);
+    if (!validation.valid) fail(`${fileName}：${validation.error}`);
+  }
+
+  const report = checker.analyzeProjectCode(files, {
+    limits: checker.LOCAL_CHECKER_LIMITS,
     enforceVariableUsage: true,
     variableUsage,
   });
-  const gate =
-    typeof sandbox.PoemEjsChecker.routeGate === "function"
-      ? sandbox.PoemEjsChecker.routeGate(report)
-      : computeRouteGate(report);
+  const gate = checker.routeGate(report);
   const findings = Array.isArray(report.findings) ? report.findings : [];
   const warningCount = findings.filter((f) => f.severity === "warn" || f.severity === "high").length;
   const checkerVersion =
@@ -571,8 +581,7 @@ async function main() {
       if (kind !== "worldbook" && kind !== "regex" && kind !== "start" && kind !== "cover") {
         fail(`不支持的文件类型 kind="${kind}"，允许：worldbook | regex | start | cover`);
       }
-      const bytes = await readFile(filePath);
-      const contentType = validateUploadPreflight(kind, bytes, filePath);
+      const { bytes, contentType } = await readUpload(kind, filePath);
       result = await request(
         "PUT",
         `/api/v1/projects/${encodeURIComponent(projectId)}/versions/${encodeURIComponent(versionId)}/files/${encodeURIComponent(kind)}`,
@@ -610,8 +619,7 @@ async function main() {
         fail("用法: upload-gallery <projectId> <slot> <imagePath> --row-version <n>");
       }
       if (slot !== "0" && slot !== "1") fail(`画廊槽位 slot 仅支持 0 或 1，当前为 "${slot}"`);
-      const bytes = await readFile(filePath);
-      const contentType = validateUploadPreflight("gallery", bytes, filePath);
+      const { bytes, contentType } = await readUpload("gallery", filePath);
       result = await request(
         "PUT",
         `/api/v1/projects/${encodeURIComponent(projectId)}/gallery/${encodeURIComponent(slot)}`,
