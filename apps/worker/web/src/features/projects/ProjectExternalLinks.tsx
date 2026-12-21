@@ -17,12 +17,10 @@ const SOURCE_LABELS: Record<string, string> = {
 
 export function ProjectExternalLinks({
   summary,
-  loggedIn,
   error,
   retry,
 }: {
   summary: ProjectExternalLinksSummary;
-  loggedIn: boolean;
   error?: string;
   retry: () => void;
 }) {
@@ -33,8 +31,12 @@ export function ProjectExternalLinks({
     >
       <p className="m-0 text-compact text-muted">
         {summary.hostGroups.length} 个域名 · {summary.totalLinks} 条链接
-        {!loggedIn && " · 仅显示公开说明中的链接，登录后可查看内容文件中的链接。"}
       </p>
+      {summary.totalLinks > 0 && (
+        <p className="m-0 text-xs text-muted">
+          打开链接或加载远程资源时，第三方网站可能收到你的 IP 地址。请核对域名和来源。
+        </p>
+      )}
       {error && (
         <div
           role="alert"
@@ -49,7 +51,7 @@ export function ProjectExternalLinks({
       )}
       {summary.hostGroups.length === 0 ? (
         error ? null : (
-          <p className="m-0 text-compact text-muted">未检测到外部链接。</p>
+          <p className="m-0 text-compact text-muted">在已检查的内容中未检测到外部链接。</p>
         )
       ) : (
         <div className="grid gap-2.5">

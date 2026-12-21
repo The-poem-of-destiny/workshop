@@ -44,7 +44,6 @@ interface ProjectRow {
   schema_version: string | null;
   version_label: string | null;
   requirements: string | null;
-  variable_usage: string | null;
   token_estimate: string | null;
   author_token_estimate: string | null;
   cover_position_x: number;
@@ -73,7 +72,7 @@ const SELECT_PROJECT = `
     u.avatar AS author_avatar,
     r.tags, r.worldbook_count, r.regex_count, r.start_count,
     r.schema_version,
-    r.version_label, r.requirements, r.variable_usage, r.token_estimate, r.author_token_estimate,
+    r.version_label, r.requirements, r.token_estimate, r.author_token_estimate,
     r.cover_position_x, r.cover_position_y, r.cover_zoom,
     r.discord_thread_url,
     COALESCE(
@@ -219,7 +218,6 @@ function toDetail(
   return {
     ...toSummary(row, publicAssetsBaseUrl),
     requirements: parseRequirements(row.requirements),
-    variableUsage: parseVariableUsage(row.variable_usage),
     tokenEstimate: parseTokenEstimate(row.token_estimate),
     authorTokenEstimate: fullAuthorTokenEstimate,
     discordThreadUrl: row.discord_thread_url,
@@ -798,6 +796,16 @@ export async function listPublishedProjects(
         ? encodeCursor({ scope, asOf, value: sortValue(last, query.sort, periodic), id: last.id, total })
         : null,
   });
+}
+
+export async function getPublishedVariablePreview(db: D1Database, id: string) {
+  const row = await db
+    .prepare(`SELECT p.published_version_id, r.variable_usage
+    FROM projects p JOIN project_versions r ON r.id = p.published_version_id AND r.project_id = p.id
+    WHERE p.id = ? AND ${PUBLIC_PROJECT}`)
+    .bind(id)
+    .first<{ published_version_id: string; variable_usage: string | null }>();
+  return row ? { versionId: row.published_version_id, variableUsage: parseVariableUsage(row.variable_usage) } : null;
 }
 
 export async function getPublishedProject(db: D1Database, id: string, publicAssetsBaseUrl?: string) {

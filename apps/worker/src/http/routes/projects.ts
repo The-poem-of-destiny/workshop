@@ -1,5 +1,6 @@
-import { projectPreviewKindSchema, projectPreviewSchema } from "@workshop/contracts";
+import { projectPreviewKindSchema, projectPreviewSchema, projectVariablePreviewSchema } from "@workshop/contracts";
 import { Hono } from "hono";
+import { z } from "zod";
 import { dataClient, fetchProjectPreview } from "../../data-client.js";
 import type { Env } from "../../env";
 import { ACCOUNT_BANNED_MESSAGE, jsonError, sessionToken } from "../helpers.js";
@@ -13,7 +14,7 @@ projectsRoutes.get("/:id/preview/:kind", async (c) => {
   if (!token) return jsonError(c, "unauthorized", "Login required");
   const verified = await verifyTurnstileRequest(c, token);
   if (!verified.ok) return jsonError(c, "turnstile_required", TURNSTILE_REQUIRED_MESSAGE);
-  const kind = projectPreviewKindSchema.safeParse(c.req.param("kind"));
+  const kind = projectPreviewKindSchema.or(z.literal("variables")).safeParse(c.req.param("kind"));
   // Authentication takes precedence over kind validation, as in the original route.
   const result = await dataClient(c.executionCtx).projectPreviewTarget(
     token,
@@ -26,6 +27,7 @@ projectsRoutes.get("/:id/preview/:kind", async (c) => {
     return jsonError(c, "forbidden", "请先阅读并同意工坊使用政策并完成准入问答");
   if (!kind.success) return jsonError(c, "bad_request", "Unknown preview kind");
   if (!result.ok) return jsonError(c, "not_found", "Project preview not found");
+  if (result.variables) return c.json(projectVariablePreviewSchema.parse(result.variables));
   if (!result.target.r2Key)
     return c.json(
       projectPreviewSchema.parse({ versionId: result.target.versionId, kind: result.target.kind, entries: [] }),
