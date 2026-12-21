@@ -230,7 +230,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   const { liveWorldbookEntries, liveTokenEstimate } = useWorldbookTokenPreview(
     worldbook?.text,
     inventory.rawAssets.worldbook,
-    entry.tokenEstimate,
+    inventory.verifiedFiles?.worldbook,
+    readOnly && workingVersionId === entry.workingVersionId ? entry.tokenEstimate : null,
   );
   const metadataDirty = JSON.stringify(form) !== savedForm;
   const { savedFormObj, savedEstimateForm, previousEstimate } = useMemo(

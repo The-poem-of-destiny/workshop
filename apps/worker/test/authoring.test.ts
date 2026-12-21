@@ -723,12 +723,16 @@ describe("authoring write paths", () => {
     await expect(submittedRegex.json()).resolves.toMatchObject({ status: "pending", checkStatus: "needs_human" });
   });
 
-  async function createEstimatedWorldbook(entries: object[], initial: object) {
+  async function createEstimatedWorldbook(entries: object[], initial: object, preannotated = false) {
     const draft = authoringProjectResponseSchema.parse(
       await (
         await request("/", {
           method: "POST",
-          body: JSON.stringify({ title: "Estimate continuity", projectType: "角色" }),
+          body: JSON.stringify({
+            title: "Estimate continuity",
+            projectType: "角色",
+            ...(preannotated ? { authorTokenEstimate: initial } : {}),
+          }),
         })
       ).json(),
     );
@@ -747,17 +751,77 @@ describe("authoring write paths", () => {
     };
     const version = draft.workingVersionId;
     const uploaded = uploadResponseSchema.parse(await (await upload(version, draft.rowVersion, entries)).json());
-    const saved = authoringVersionResponseSchema.parse(
-      await (
-        await request(path, {
-          method: "PATCH",
-          body: JSON.stringify({ authorTokenEstimate: initial }),
-          headers: { "if-match": String(uploaded.rowVersion) },
-        })
-      ).json(),
-    );
-    return { draft, path, version, upload, saved };
+    const saved = preannotated
+      ? uploaded
+      : authoringVersionResponseSchema.parse(
+          await (
+            await request(path, {
+              method: "PATCH",
+              body: JSON.stringify({ authorTokenEstimate: initial }),
+              headers: { "if-match": String(uploaded.rowVersion) },
+            })
+          ).json(),
+        );
+    return { draft, path, version, upload, uploaded, saved };
   }
+
+  it.each(["supplied", "derived"])("retains first-upload entries with %s aggregate values", async (mode) => {
+    const book = [{ uid: 1, name: "Moon", content: "明月" }];
+    const ranges = { constant: { min: 17, max: 19 }, peak: { min: 31, max: 32 } };
+    const aggregate = { constant: { min: 90, max: 91 }, peak: { min: 100, max: 105 } };
+    const initial = { schemaVersion: 1, ...(mode === "supplied" ? aggregate : {}), entries: { "uid:1": ranges } };
+    const { draft, uploaded } = await createEstimatedWorldbook(book, initial, true);
+    const expected = { ...initial, ...(mode === "supplied" ? aggregate : ranges) };
+    expect(uploaded.authorTokenEstimate).toEqual(expected);
+    expect(uploaded.unmatchedTokenEntries).toBeUndefined();
+    const current = await SELF.fetch("https://workshop.test/api/v1/me/projects", {
+      headers: { authorization: "Bearer author-token" },
+    });
+    const { items } = await current.json<{ items: { project: { id: string }; authorTokenEstimate: unknown }[] }>();
+    expect(items.find(({ project }) => project.id === draft.project.id)?.authorTokenEstimate).toEqual(expected);
+  });
+
+  it("retains individual first-upload annotations even when the combined total cannot be stored", async () => {
+    const book = [
+      { uid: 1, content: "明月" },
+      { uid: 2, content: "潮汐" },
+    ];
+    const ranges = { constant: { min: 600_000, max: 600_000 }, peak: { min: 700_000, max: 700_000 } };
+    const initial = { schemaVersion: 1, entries: { "uid:1": ranges, "uid:2": ranges } };
+    const { uploaded } = await createEstimatedWorldbook(book, initial, true);
+    expect(uploaded.authorTokenEstimate).toEqual(initial);
+    expect(uploaded.unmatchedTokenEntries).toBeUndefined();
+  });
+
+  it("does not carry preannotated aggregate values when no keys match the first worldbook", async () => {
+    const book = [{ uid: 1, name: "Moon", content: "明月" }];
+    const ranges = { constant: { min: 17, max: 19 }, peak: { min: 31, max: 32 } };
+    const initial = { schemaVersion: 1, ...ranges, entries: { "uid:absent": ranges } };
+    const { uploaded } = await createEstimatedWorldbook(book, initial, true);
+    expect(uploaded).toMatchObject({ authorTokenEstimate: null, unmatchedTokenEntries: 1 });
+  });
+
+  it("keeps only matching unambiguous estimates from preannotated metadata on first upload", async () => {
+    const note = { name: "Wind", content: "海风" };
+    const matched = { constant: { min: 20, max: 20 }, peak: { min: 30, max: 30 } };
+    const stale = { constant: { min: 400, max: 400 }, peak: { min: 500, max: 500 } };
+    const initial = {
+      schemaVersion: 1,
+      ...stale,
+      entries: { "index:0": stale, "index:1": stale, "uid:absent": stale, "uid:3": matched },
+    };
+    const { uploaded } = await createEstimatedWorldbook([note, note, { uid: 3, ...note }], initial, true);
+    expect(uploaded).toMatchObject({
+      unmatchedTokenEntries: 3,
+      authorTokenEstimate: {
+        schemaVersion: 1,
+        constant: { min: 24, max: 24 },
+        peak: { min: 34, max: 34 },
+        entries: { "uid:3": matched },
+      },
+    });
+    expect(Object.keys(uploaded.authorTokenEstimate?.entries ?? {})).toEqual(["uid:3"]);
+  });
 
   it("reconciles saved entry estimates with replacement and deletion without carrying a reused UID", async () => {
     const range = (value: number) => ({ min: value, max: value });

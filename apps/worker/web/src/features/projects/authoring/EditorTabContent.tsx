@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { ProjectAdvancedTab } from "./ProjectAdvancedTab";
 import { ProjectFilesSection } from "./ProjectFilesSection";
 import { ProjectManageTab } from "./ProjectManageTab";
 import { ProjectProfileTab } from "./ProjectProfileTab";
 import { ProjectReleaseTab } from "./ProjectReleaseTab";
 import { ProjectVisualsSection } from "./ProjectVisualsSection";
+import { SystemTokenEstimate } from "./TokenEstimateEditor";
 import type { ProjectEditorProps, ProjectEditorState } from "./useProjectEditorState";
 
 export function EditorTabContent({ state, inputs }: { state: ProjectEditorState; inputs: ProjectEditorProps }) {
@@ -55,6 +57,12 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
     setMembershipDirty,
     setPendingWithdraw,
   } = state;
+  const [inlineWholeEstimate, setInlineWholeEstimate] = useState<HTMLDivElement | null>(null);
+  const pendingWorldbook = Boolean(assets.worldbook && !assets.worldbookUploaded);
+  const hasEntryAnnotations = Object.keys(form.authorTokenEstimate.entries).length > 0;
+  const hasWholeEstimate =
+    !hasEntryAnnotations &&
+    Object.values(form.authorTokenEstimate).some((value) => typeof value === "string" && value.trim());
   return (
     <>
       <div
@@ -92,6 +100,39 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
               assets={assets}
               writes={actions}
               check={check}
+              tokenPreview={
+                <div className="flex flex-col gap-2">
+                  <SystemTokenEstimate estimate={liveTokenEstimate} />
+                  {assets.submitNotice ? (
+                    <p role="status" className="m-0 text-xs text-warning">
+                      {assets.submitNotice}
+                    </p>
+                  ) : null}
+                  {pendingWorldbook ? (
+                    <p id="editor-token-save-files-hint" tabIndex={-1} className="m-0 text-xs text-muted">
+                      保存文件后可以补充实测值。
+                    </p>
+                  ) : !hasEntryAnnotations ? (
+                    <details className="rounded-lg border border-border bg-surface-input">
+                      <summary className="cursor-pointer select-none px-3 py-2.5 text-xs text-ink">
+                        补充整包 Token 实测（选填）
+                      </summary>
+                      <div ref={setInlineWholeEstimate} className="border-t border-border p-3" />
+                    </details>
+                  ) : null}
+                  {hasWholeEstimate && liveWorldbookEntries.length > 0 ? (
+                    <p className="m-0 text-xs text-muted">如需逐条标注，请先清空整包实测值。</p>
+                  ) : !pendingWorldbook && liveWorldbookEntries.length > 0 ? (
+                    <button
+                      type="button"
+                      className="self-start rounded-md border border-border bg-surface-raised px-2.5 py-2 text-xs text-ink hover:border-accent"
+                      onClick={() => issueFocus.focusTabField("advanced", "editor-sec-token-estimate")}
+                    >
+                      查看逐条 Token 标注
+                    </button>
+                  ) : null}
+                </div>
+              }
               onDelete={actions.deleteSavedEntry}
               onOpenVariables={() => issueFocus.focusTabField("advanced", "editor-sec-variables")}
               onOpenReadiness={() => state.setReadinessOpen(true)}
@@ -162,7 +203,8 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
           previousEstimate={previousEstimate}
           systemTokenEstimate={liveTokenEstimate}
           worldbookEntries={liveWorldbookEntries}
-          worldbookPending={Boolean(assets.worldbook && !assets.worldbookUploaded)}
+          worldbookPending={pendingWorldbook}
+          inlineWholeEstimate={inlineWholeEstimate}
           tokenFocusRequest={issueFocus.tokenFocusRequest}
           requirementFocusRequest={issueFocus.requirementFocusRequest}
           onTokenFocusHandled={issueFocus.clearTokenFocus}

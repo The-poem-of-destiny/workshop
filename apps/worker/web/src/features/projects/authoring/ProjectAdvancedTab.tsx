@@ -24,6 +24,7 @@ export function ProjectAdvancedTab({
   systemTokenEstimate,
   worldbookEntries,
   worldbookPending,
+  inlineWholeEstimate,
   tokenFocusRequest,
   requirementFocusRequest,
   onTokenFocusHandled,
@@ -41,6 +42,7 @@ export function ProjectAdvancedTab({
   systemTokenEstimate?: WorldbookTokenEstimate | null;
   worldbookEntries?: readonly WorldbookEntryTokenSummary[];
   worldbookPending?: boolean;
+  inlineWholeEstimate?: HTMLDivElement | null;
   tokenFocusRequest?: { nonce: number; issue: TokenEstimateIssue } | null;
   requirementFocusRequest?: { nonce: number; issue: RequirementIssue } | null;
   onTokenFocusHandled?: (nonce: number) => void;
@@ -70,7 +72,10 @@ export function ProjectAdvancedTab({
     if (!worldbookPending || !tokenFocusRequest || tokenFocusRequest.nonce === handledPendingTokenNonce.current) return;
     handledPendingTokenNonce.current = tokenFocusRequest.nonce;
     onTokenFocusHandled?.(tokenFocusRequest.nonce);
-    const btn = pendingFilesBtnRef.current;
+    const btn =
+      tokenFocusRequest.issue.scope === "project"
+        ? (document.getElementById("editor-token-save-files-hint") ?? pendingFilesBtnRef.current)
+        : pendingFilesBtnRef.current;
     if (btn) {
       btn.scrollIntoView({ behavior: "smooth", block: "center" });
       btn.focus();
@@ -166,7 +171,11 @@ export function ProjectAdvancedTab({
         />
       </section>
 
-      <section className={EDITOR_CARD_CLASS}>
+      <section
+        id={creating ? "create-sec-token-estimate" : "editor-sec-token-estimate"}
+        tabIndex={-1}
+        className={`${EDITOR_CARD_CLASS} ${EDITOR_SCROLL_MARGIN_CLASS}`}
+      >
         <h4 className="m-0 text-[15px] font-semibold text-ink">Token 占用标注（选填）</h4>
         {feedback.message("authorTokenEstimate")}
         {worldbookPending ? (
@@ -193,6 +202,7 @@ export function ProjectAdvancedTab({
             previousEstimate={previousEstimate}
             systemEstimate={systemTokenEstimate}
             worldbookEntries={worldbookEntries}
+            wholeTarget={inlineWholeEstimate}
             focusRequest={tokenFocusRequest}
             onFocusHandled={onTokenFocusHandled}
             onChange={(authorTokenEstimate) => setForm((previous) => ({ ...previous, authorTokenEstimate }))}

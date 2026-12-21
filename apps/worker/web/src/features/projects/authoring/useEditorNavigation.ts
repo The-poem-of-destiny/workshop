@@ -85,7 +85,11 @@ function useEditorIssueFocus(
     }
     focusNonceRef.current += 1;
     const nonce = focusNonceRef.current;
-    setActiveTab(issue.tab);
+    setActiveTab(
+      issue.tab === "advanced" && issue.kind === "tokenEstimate" && issue.tokenIssue.scope === "project"
+        ? "release"
+        : issue.tab,
+    );
     if (issue.tab === "advanced") {
       if (issue.kind === "tokenEstimate") {
         setTokenFocusRequest({ nonce, issue: issue.tokenIssue });

@@ -6,7 +6,9 @@ import {
   captureDraftFlushScope,
   type DraftFlushOperation,
   hasPendingDraftChanges,
+  readbackTokenNotice,
   runRecoverableDraftFlush,
+  unmatchedTokenNotice,
 } from "./draftFlush";
 import { type DraftCommand, noteWrite, outcomeUnknown, readBack } from "./draftWrite";
 import type { EditableVersionTarget } from "./lazyVersionFork";
@@ -44,6 +46,7 @@ function runDraftWrite(
     skipBusyCheck?: boolean;
     flushedBeforeSubmit?: boolean;
     forkedBeforeWrite?: boolean;
+    tokenNotice?: string;
   },
 ) {
   const { entry, setBusy, setRecovery, assets, onRefresh, onNotice, onError } = options;
@@ -65,8 +68,9 @@ function runDraftWrite(
   const active = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
   const clearMarker = noteWrite(id, before);
   const submit = command.kind === "submit";
+  const carriedNotice = writeOpts?.tokenNotice ?? "";
   let running = false;
-  function apply(rowVersion: number, estimate: AuthorProject["authorTokenEstimate"]) {
+  function apply(rowVersion: number, estimate: AuthorProject["authorTokenEstimate"], tokenNotice: string) {
     clearMarker();
     setRecovery(null);
     options.setRowVersion((n) => Math.max(n, rowVersion));
@@ -77,10 +81,10 @@ function runDraftWrite(
       if (command.kind === "worldbook") {
         assets.setWorldbookUploaded(true);
         if (estimate !== undefined) options.onWorldbookEstimate(estimate);
+        assets.setSubmitNotice(tokenNotice || null);
       } else if (command.kind === "regex") assets.setRegexUploaded(true);
       else assets.setStartUploaded(true);
     }
-    assets.setSubmitNotice(null);
   }
 
   async function verify() {
@@ -107,10 +111,15 @@ function runDraftWrite(
         // Never adopt the newer version or its write lock in this editor.
         setRecovery({ submit, message: result.history, verify });
       } else {
-        apply(result.rowVersion, result.authorTokenEstimate);
+        const tokenNotice = readbackTokenNotice(command.kind, options.saved.authorTokenEstimate, result);
+        apply(result.rowVersion, result.authorTokenEstimate, tokenNotice);
         await onRefresh({ confirmed: result });
         if (active())
-          onNotice(submit ? "已查到本版的送审记录，无需重复提交。" : "服务器已保存相同内容，无需重新上传。");
+          onNotice(
+            (submit ? "已查到本版的送审记录，无需重复提交。" : "服务器已保存相同内容，无需重新上传。") +
+              carriedNotice +
+              tokenNotice,
+          );
       }
     } catch {
       if (active())
@@ -132,15 +141,17 @@ function runDraftWrite(
           : await api.uploadFile(id, versionId, before, command.kind, command.file);
       if (!active()) return;
       if (!result || result.rowVersion !== before + 1) throw new Error();
-      apply(result.rowVersion, "authorTokenEstimate" in result ? result.authorTokenEstimate : undefined);
+      const tokenNotice = unmatchedTokenNotice(result);
+      apply(result.rowVersion, "authorTokenEstimate" in result ? result.authorTokenEstimate : undefined, tokenNotice);
       if (submit) void api.reportProjectChange(id, versionId).catch(() => undefined);
-      onNotice(success);
-      await onRefresh({ written: success, id, versionId, rowVersion: result.rowVersion });
+      const notice = success + carriedNotice + tokenNotice;
+      onNotice(notice);
+      await onRefresh({ written: notice, id, versionId, rowVersion: result.rowVersion });
     } catch (reason) {
       if (!active()) return;
       if (!retry && !outcomeUnknown(reason)) {
         clearMarker();
-        onError(formatUserError(reason));
+        onError(formatUserError(reason) + carriedNotice);
         if (writeOpts?.flushedBeforeSubmit || writeOpts?.forkedBeforeWrite) {
           void onRefresh().catch(() => {
             noteWrite(id, Math.max(0, before - 1));
@@ -340,6 +351,7 @@ async function flushAndSubmit(
           skipBusyCheck: true,
           flushedBeforeSubmit: true,
           forkedBeforeWrite: target.forked,
+          ...(result.tokenNotice ? { tokenNotice: result.tokenNotice } : {}),
         });
       },
     });
