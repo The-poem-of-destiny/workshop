@@ -3,7 +3,6 @@ import { FolderOpen, History, LoaderCircle, Search, UserRound, X } from "lucide-
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type CollectionSummary, formatUserError } from "../../api";
 import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
 import { CATALOGUE_HEADING_CLASS, CATALOGUE_LOAD_MORE_BTN_CLASS, SKELETON_BAR_CLASS } from "./CardMetaParts";
 
 const SKELETON_SLOTS = ["c1", "c2", "c3", "c4", "c5", "c6"] as const;
@@ -201,7 +200,7 @@ export function CollectionsDirectory({
           </p>
         </div>
         <form
-          className="flex min-h-[var(--header-control-height)] w-[min(100%,360px)] items-center gap-1.5 rounded-lg border border-border-strong bg-surface pr-2 pl-1.5 text-muted focus-within:border-accent focus-within:shadow-[0_0_0_2px_rgba(200,174,130,0.22)]"
+          className="flex min-h-[var(--header-control-height)] w-[min(100%,360px)] items-center gap-1.5 rounded-lg border border-border-strong bg-surface pr-2 pl-1.5 text-muted transition-[border-color,box-shadow] focus-within:border-accent focus-within:shadow-[0_0_0_2px_rgba(200,174,130,0.22)]"
           onSubmit={(event) => {
             event.preventDefault();
             setSubmittedSearch(searchDraft.trim());
@@ -209,15 +208,15 @@ export function CollectionsDirectory({
         >
           <button
             type="submit"
-            className="grid size-6 flex-none cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted hover:bg-white/8 hover:text-ink"
+            className="grid size-6 flex-none cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted transition-colors hover:bg-white/8 hover:text-ink"
             aria-label="执行合集搜索"
             title="搜索合集"
           >
             <Search className="size-3.75" aria-hidden="true" />
           </button>
-          <Input
+          <input
             type="search"
-            className="min-h-[var(--header-control-height)] min-w-0 flex-1 border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0 [&::-webkit-search-cancel-button]:hidden"
+            className="min-h-[calc(var(--header-control-height)_-_2px)] min-w-0 flex-1 border-0 bg-transparent p-0 text-sm text-ink outline-none placeholder:text-dim [&::-webkit-search-cancel-button]:hidden"
             value={searchDraft}
             onChange={(event) => {
               const next = event.target.value;
@@ -232,7 +231,7 @@ export function CollectionsDirectory({
           {searchDraft ? (
             <button
               type="button"
-              className="grid size-6 flex-none cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted hover:bg-white/8 hover:text-ink"
+              className="grid size-6 flex-none cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted transition-colors hover:bg-white/8 hover:text-ink"
               aria-label="清空合集搜索"
               onClick={() => {
                 setSearchDraft("");
