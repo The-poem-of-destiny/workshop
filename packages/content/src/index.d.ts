@@ -32,6 +32,7 @@ export interface CheckerVariableUsageEntry {
   access: "read" | "write";
   source: "auto" | "manual";
   note?: string;
+  clearContainer?: boolean;
 }
 
 export interface CheckerVariableUsage {

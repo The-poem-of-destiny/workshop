@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from "react";
+import { type Dispatch, type SetStateAction, useState } from "react";
 import { type AuthorProject, type AuthorSubmission, api, formatUserError, getSessionGeneration } from "../../../api";
 import { metadataPayload } from "../projectMetadata";
 import type { LocalCheck } from "./checker";
@@ -180,12 +180,14 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
   } = options;
   const { assets, setWorkingVersionId, uploadCoverFile, onCoverUploaded, onRefresh, onNotice, onError } = options;
   const { worldbookEstimateDirty, onWorldbookEstimate, onEntryDeleted } = options;
+  const [savingAsset, setSavingAsset] = useState<"worldbook" | "regex" | "start" | null>(null);
 
   async function runAssetUpload(command: Exclude<DraftCommand, { kind: "submit" }>, success: string): Promise<void> {
     if (!workingVersionId || busy || readOnly || assets.parsingAssets > 0) return;
     const session = getSessionGeneration();
     const generation = assets.assetGeneration.current;
     const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
+    setSavingAsset(command.kind);
     setBusy(true);
     let handedOff = false;
     try {
@@ -206,6 +208,7 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
         void onRefresh().catch(() => undefined);
       }
     } finally {
+      if (session === getSessionGeneration()) setSavingAsset(null);
       if (!handedOff && session === getSessionGeneration()) setBusy(false);
     }
   }
@@ -316,7 +319,7 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
           ? { label: "开局设定", run: uploadStart }
           : null;
 
-  return { pendingUpload, deleteSavedEntry, uploadWorldbook, uploadRegex, uploadStart, uploadCover };
+  return { savingAsset, pendingUpload, deleteSavedEntry, uploadWorldbook, uploadRegex, uploadStart, uploadCover };
 }
 
 async function flushAndSubmit(

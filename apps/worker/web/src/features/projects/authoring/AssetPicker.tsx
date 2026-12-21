@@ -42,6 +42,7 @@ function AssetRowShell({
   accept,
   multiple = false,
   disabled,
+  saving = false,
   hasFile,
   uploaded,
   summary,
@@ -61,6 +62,7 @@ function AssetRowShell({
   accept: string;
   multiple?: boolean;
   disabled: boolean;
+  saving?: boolean;
   hasFile: boolean;
   uploaded: boolean;
   summary: ReactNode;
@@ -135,7 +137,7 @@ function AssetRowShell({
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {hasFile && !uploaded ? (
             <button type="button" onClick={onSave} disabled={disabled} className={PRIMARY_BTN_CLASS}>
-              保存{title}
+              {saving ? "保存中…" : `保存${title}`}
             </button>
           ) : null}
           {!hasFile || uploaded || multiple ? (
@@ -183,6 +185,7 @@ function WorldbookPickerRow({
   projectType,
   metadataUnsaved,
   busy,
+  saving,
   onPickWorldbook,
   onRemoveWorldbook,
   onUploadWorldbook,
@@ -194,6 +197,7 @@ function WorldbookPickerRow({
   projectType: ProjectType | "";
   metadataUnsaved: boolean;
   busy: boolean;
+  saving: boolean;
   onPickWorldbook: (files: FileList) => void;
   onRemoveWorldbook: () => void;
   onUploadWorldbook: () => void;
@@ -224,6 +228,7 @@ function WorldbookPickerRow({
       hint="点击选择或将文件拖到此处 · 自动规范为 [工坊][DLC][分类][组名]"
       accept=".json,application/json,text/plain"
       disabled={busy}
+      saving={saving}
       hasFile={Boolean(worldbook)}
       uploaded={worldbookUploaded}
       onFiles={onPickWorldbook}
@@ -351,6 +356,7 @@ function RegexPickerRow({
   regexError,
   regexUploaded,
   busy,
+  saving,
   onPickRegex,
   onRemoveRegex,
   onClearAllRegex,
@@ -360,6 +366,7 @@ function RegexPickerRow({
   regexError: string | null;
   regexUploaded: boolean;
   busy: boolean;
+  saving: boolean;
   onPickRegex: (files: FileList) => void;
   onRemoveRegex: (index: number) => void;
   onClearAllRegex: () => void;
@@ -389,6 +396,7 @@ function RegexPickerRow({
       accept=".json,application/json,text/plain"
       multiple
       disabled={busy}
+      saving={saving}
       hasFile={regexAssets.length > 0}
       uploaded={regexUploaded}
       onFiles={onPickRegex}
@@ -535,6 +543,7 @@ function StartPickerRow({
   startError,
   startUploaded,
   busy,
+  saving,
   onPickStart,
   onRemoveStart,
   onUploadStart,
@@ -543,6 +552,7 @@ function StartPickerRow({
   startError: string | null;
   startUploaded: boolean;
   busy: boolean;
+  saving: boolean;
   onPickStart: (files: FileList) => void;
   onRemoveStart: () => void;
   onUploadStart: () => void;
@@ -559,6 +569,7 @@ function StartPickerRow({
       hint="点击选择或将开局包拖到此处 · 自动附上 [工坊] 包名前缀并绑定项目标识"
       accept=".json,application/json,text/plain"
       disabled={busy}
+      saving={saving}
       hasFile={Boolean(startAsset)}
       uploaded={startUploaded}
       onFiles={onPickStart}
@@ -654,7 +665,7 @@ export type AssetPickerSelection = Pick<
 
 export type AssetPickerWrites = Pick<
   ReturnType<typeof useDraftSubmissionActions>,
-  "uploadWorldbook" | "uploadRegex" | "uploadStart"
+  "savingAsset" | "uploadWorldbook" | "uploadRegex" | "uploadStart"
 >;
 
 /** Pick, preview and explicitly save (never silently write) the three file kinds. */
@@ -683,6 +694,7 @@ export function AssetPicker({
         projectType={projectType}
         metadataUnsaved={metadataUnsaved}
         busy={busy}
+        saving={writes.savingAsset === "worldbook"}
         onPickWorldbook={assets.pickWorldbook}
         onRemoveWorldbook={assets.removeWorldbook}
         onUploadWorldbook={() => void writes.uploadWorldbook()}
@@ -692,6 +704,7 @@ export function AssetPicker({
         regexError={assets.regexError}
         regexUploaded={assets.regexUploaded}
         busy={busy}
+        saving={writes.savingAsset === "regex"}
         onPickRegex={assets.pickRegex}
         onRemoveRegex={assets.removeRegex}
         onClearAllRegex={assets.clearAllRegex}
@@ -702,6 +715,7 @@ export function AssetPicker({
         startError={assets.startError}
         startUploaded={assets.startUploaded}
         busy={busy}
+        saving={writes.savingAsset === "start"}
         onPickStart={assets.pickStart}
         onRemoveStart={assets.removeStart}
         onUploadStart={() => void writes.uploadStart()}

@@ -44,6 +44,7 @@ export interface LocalCheck {
   warnings: LocalCheckerFinding[];
   blockingGroups: FindingGroup[];
   advisoryGroups: FindingGroup[];
+  infoGroups: FindingGroup[];
   groups: FindingGroup[];
 }
 
@@ -182,7 +183,20 @@ export function runLocalCheck(
 ): { check: LocalCheck | null; variablePreview: VariableDeclarationPreview } {
   const files = previewFiles(draft, pending);
   if (!Array.isArray(files)) return { check: null, variablePreview: files };
-  if (!files.length) return { check: null, variablePreview: { status: "ready", fileCount: 0, warnings: [] } };
+  if (!files.length) {
+    return {
+      check: null,
+      variablePreview: {
+        status: "ready",
+        fileCount: 0,
+        redWideScopeWarnings: [],
+        highYellowConfirmations: [],
+        yellowConfirmations: [],
+        extractedEntries: [],
+        dynamicWriteCount: 0,
+      },
+    };
+  }
   const options = { variableUsage, enforceVariableUsage: true, limits: LOCAL_CHECKER_LIMITS };
   const rawReport = analyzeProjectCodeV2(files, options);
   // Only the local engine supplies interactive declaration actions. Use exactly
@@ -229,7 +243,6 @@ function authorReport(files: CheckerFile[], rawReport: CheckerReport): LocalChec
       advisoryFindings.push(finding);
     }
   }
-  const nonBlockingFindings = [...advisoryFindings, ...infoFindings];
   return {
     files,
     report,
@@ -240,7 +253,8 @@ function authorReport(files: CheckerFile[], rawReport: CheckerReport): LocalChec
     infoFindings,
     warnings: [...blockingFindings, ...advisoryFindings],
     blockingGroups: groupFindings(blockingFindings),
-    advisoryGroups: groupFindings(nonBlockingFindings),
+    advisoryGroups: groupFindings(advisoryFindings),
+    infoGroups: groupFindings(infoFindings),
     groups: groupFindings(visibleFindings),
   };
 }
@@ -251,7 +265,9 @@ export function isCodeFinding(f: CheckerFinding) {
 export function buildFixPrompt(findings: readonly CheckerFinding[], files: CheckerFile[]): string {
   if (findings.length === 0) return "本次本地检查没有发现需要修复的问题。";
   const code = findings.filter(isCodeFinding);
-  if (!code.length) return "请在网页核对「变量使用声明」，无需让 AI 改写条目。";
+  if (!code.length) {
+    return "请在网页「进阶声明 → 变量影响与宽范围确认」逐项确认共享容器/批量动态写入，或将整域/核心顶层写入改为更具体的子路径（无需手动申报普通变量）。";
+  }
   const issues = code
     .map((finding) => {
       const location =
@@ -350,6 +366,9 @@ export function buildReportMarkdown(check: LocalCheck): string {
             : []),
           ...(check.advisoryGroups.length > 0
             ? ["## 警告与提示（不阻断自动发布）", "", ...formatGroupLines(check.advisoryGroups)]
+            : []),
+          ...(check.infoGroups.length > 0
+            ? ["## 维护信息（不阻断自动发布）", "", ...formatGroupLines(check.infoGroups)]
             : []),
         ];
   const promptTargets = check.blockingFindings.length > 0 ? check.blockingFindings : check.warnings;

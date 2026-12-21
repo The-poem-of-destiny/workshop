@@ -1,4 +1,5 @@
 import {
+  hasInvalidVariableWildcard,
   MAX_AUTHOR_TOKEN_ESTIMATE,
   MAX_CUSTOM_TAGS,
   MAX_SELECTED_TAGS,
@@ -83,18 +84,28 @@ export const variableUsageEntrySchema = z
       .max(MAX_VARIABLE_NOTE_LENGTH, `变量说明不能超过 ${MAX_VARIABLE_NOTE_LENGTH} 个字符`)
       .refine((value) => !CONTROL_CHARACTERS.test(value), "变量说明包含无效字符")
       .optional(),
+    clearContainer: z.boolean().optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
     const normalized = normalizeVariablePath(value.path, value.scope);
     if (!normalized) {
       ctx.addIssue({ code: "custom", path: ["path"], message: "变量路径无效" });
+      return;
+    }
+    if (hasInvalidVariableWildcard(value.path, value.scope)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["path"],
+        message: "通配符仅支持单独占一整段的 *（例如 关系列表.*.好感度），不支持 ** 或局部通配",
+      });
     }
   })
-  .transform(({ note, ...rest }) => ({
+  .transform(({ note, clearContainer, ...rest }) => ({
     ...rest,
     path: normalizeVariablePath(rest.path, rest.scope),
     ...(note && note.length > 0 ? { note } : {}),
+    ...(clearContainer === true ? { clearContainer: true } : {}),
   }));
 
 export const variableUsageSchema = z

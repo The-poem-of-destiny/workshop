@@ -40,52 +40,316 @@ test("extracts EJS reads/writes, stat_data member narrowing, macros, and MVU pro
   );
 });
 
-test("enforces VAR1 on undeclared EJS writes, respects segment prefixes, and ignores MVU prompts for hard gate", () => {
-  const file = worldbookFile(`
-    <% setMessageVar('stat_data.事件.任务2.阶段', 'done'); %>
+test("auto-extracts ordinary green writes (including 命运点数, 事件.信号, scalars, and concrete fields) with zero blocking", () => {
+  const ordinaryFile = worldbookFile(`
+    <%
+      setMessageVar('stat_data.命运点数', 3);
+      setMessageVar('stat_data.世界.时间', '次日清晨');
+      setMessageVar('stat_data.主角.金钱', 500);
+      setMessageVar('stat_data.主角.背包.治愈药水', { 数量: 1 });
+      setMessageVar('stat_data.主角.背包.旧钥匙', undefined);
+      setMessageVar('stat_data.主角.生命值.当前', 80);
+      setMessageVar('stat_data.主角.生命值.上限.额外', 20);
+      setMessageVar('stat_data.关系列表.艾莉亚.好感度', 75);
+      setMessageVar('stat_data.任务列表.寻找遗物', { 状态: '进行中' });
+      setMessageVar('stat_data.事件.任务2.阶段', 'done');
+      setMessageVar('stat_data.事件.信号', ['my_signal']);
+      setMessageVar('stat_data.新闻.阿斯塔利亚快讯.头条', '王都盛会');
+      setLocalVar('char_info', {});
+      setGlobalVar('custom_flag', 1);
+      setMessageVar('foo["bar.baz"]', 1);
+    %>
+    {{setvar::系统核心::测试核心}}
+    {{incvar::workshop_count}}
     { "op": "replace", "path": "/主角/金钱", "value": 999 }
   `);
 
-  // Undeclared write triggers VAR1
-  const undeclared = analyzeProjectCodeV2([file], { variableUsage: null, enforceVariableUsage: true });
-  assert.equal(undeclared.gate, "reject");
-  assert.ok(undeclared.findings.some((f) => f.ruleId === "VAR1" && f.detail.includes("事件.任务2.阶段")));
-
-  // Sibling prefix must NOT cover 任务2
-  const siblingPrefix = analyzeProjectCodeV2([file], {
-    variableUsage: {
-      schemaVersion: 1,
-      entries: [{ scope: "stat_data", path: "事件.任务", access: "write", source: "manual" }],
-    },
+  const ordinaryReport = analyzeProjectCodeV2([ordinaryFile], {
+    variableUsage: null,
     enforceVariableUsage: true,
   });
-  assert.equal(siblingPrefix.gate, "reject");
-  assert.ok(siblingPrefix.findings.some((f) => f.ruleId === "VAR1"));
-
-  // Read-only declaration must NOT cover a write
-  const readOnly = analyzeProjectCodeV2([file], {
-    variableUsage: {
-      schemaVersion: 1,
-      entries: [{ scope: "stat_data", path: "事件.任务2.阶段", access: "read", source: "manual" }],
-    },
-    enforceVariableUsage: true,
-  });
-  assert.equal(readOnly.gate, "reject");
-  assert.ok(readOnly.findings.some((f) => f.ruleId === "VAR1"));
-
-  // Matching parent prefix clears VAR1; MVU prompt write to 主角.金钱 does NOT trigger VAR1
-  const covered = analyzeProjectCodeV2([file], {
-    variableUsage: {
-      schemaVersion: 1,
-      entries: [{ scope: "stat_data", path: "事件.任务2", access: "write", source: "auto" }],
-    },
-    enforceVariableUsage: true,
-  });
-  assert.equal(covered.gate, "accept");
-  assert.equal(covered.findings.filter((f) => f.ruleId.startsWith("VAR")).length, 0);
+  assert.equal(ordinaryReport.gate, "accept");
+  assert.equal(ordinaryReport.audit, "green");
+  assert.equal(ordinaryReport.certification, "pass");
+  assert.equal(ordinaryReport.findings.filter((f) => f.ruleId.startsWith("VAR")).length, 0);
+  assert.ok(ordinaryReport.extractedVariables.entries.some((e) => e.scope === "stat_data" && e.path === "命运点数"));
+  assert.ok(ordinaryReport.extractedVariables.entries.some((e) => e.scope === "stat_data" && e.path === "事件.信号"));
+  assert.ok(ordinaryReport.extractedVariables.entries.some((e) => e.scope === "chat" && e.path === "系统核心"));
 });
 
-test("flags dynamic write keys (VAR2 as warn), root stat_data overwrites (VAR3), and wide-scope declarations (VAR4)", () => {
+test("routes Red wide-scope writes (*, 6 core object roots, 主角.*) to human review even with manual declarations", () => {
+  const redCases = [
+    {
+      name: "root stat_data",
+      code: `<% setMessageVar('stat_data', {}); %>`,
+      ruleId: "VAR3",
+      kind: "root",
+      path: "*",
+    },
+    {
+      name: "dynamic stat_data root",
+      code: `<% { const k = getvar('slot'); setMessageVar(\`stat_data.\${k}\`, {}); } %>`,
+      ruleId: "VAR3",
+      kind: "root",
+      path: "*",
+    },
+    {
+      name: "core object domain 关系列表",
+      code: `<% setMessageVar('stat_data.关系列表', {}); %>`,
+      ruleId: "VAR1",
+      kind: "core_domain",
+      path: "关系列表",
+    },
+    {
+      name: "dynamic player top-level key 主角.*",
+      code: `<% { const k = getvar('k'); setMessageVar(\`stat_data.主角.\${k}\`, 1); } %>`,
+      ruleId: "VAR1",
+      kind: "core_wildcard",
+      path: "主角.*",
+    },
+  ];
+
+  for (const item of redCases) {
+    const file = worldbookFile(item.code, item.name);
+    const report = analyzeProjectCodeV2([file], {
+      variableUsage: {
+        schemaVersion: 1,
+        entries: [
+          { scope: "stat_data", path: "*", access: "write", source: "manual" },
+          { scope: "stat_data", path: item.path, access: "write", source: "manual" },
+        ],
+      },
+      enforceVariableUsage: true,
+    });
+    assert.equal(report.gate, "reject", `${item.name} must always reject for human review`);
+    const found = report.findings.find((f) => f.ruleId === item.ruleId);
+    assert.ok(found, `${item.name} should emit ${item.ruleId}`);
+    assert.equal(found.riskEvidence?.wideScopeTier, "red");
+    assert.equal(found.riskEvidence?.wideScopeKind, item.kind);
+    assert.equal(found.riskEvidence?.variablePath, item.path);
+  }
+});
+
+test("classifies literal empty container clears as High-Yellow requiring exact confirmation and preserving clearContainer", () => {
+  const clearFile = worldbookFile(`
+    <%
+      setMessageVar('stat_data.主角.身份', []);
+      setMessageVar('stat_data.主角.背包', {});
+    %>
+  `);
+
+  const unconfirmed = analyzeProjectCodeV2([clearFile], {
+    variableUsage: null,
+    enforceVariableUsage: true,
+  });
+  assert.equal(unconfirmed.gate, "reject");
+  const highYellowFindings = unconfirmed.findings.filter((f) => f.ruleId === "VAR1");
+  assert.equal(highYellowFindings.length, 2);
+  for (const finding of highYellowFindings) {
+    assert.equal(finding.riskEvidence?.wideScopeTier, "high_yellow");
+    assert.equal(finding.riskEvidence?.wideScopeKind, "clear_container");
+    assert.equal(finding.riskEvidence?.clearContainer, true);
+  }
+  assert.deepEqual(
+    unconfirmed.extractedVariables.entries.map((e) => [e.path, e.clearContainer]),
+    [
+      ["主角.背包", true],
+      ["主角.身份", true],
+    ],
+  );
+
+  // Wildcard or parent declaration must NOT bypass High-Yellow exact confirmation
+  const wildcardBypassAttempt = analyzeProjectCodeV2([clearFile], {
+    variableUsage: {
+      schemaVersion: 1,
+      entries: [
+        { scope: "stat_data", path: "主角.*", access: "write", source: "manual" },
+        { scope: "stat_data", path: "主角.背包.圣剑", access: "write", source: "manual" },
+      ],
+    },
+    enforceVariableUsage: true,
+  });
+  assert.equal(wildcardBypassAttempt.gate, "reject");
+  assert.equal(wildcardBypassAttempt.findings.filter((f) => f.ruleId === "VAR1").length, 2);
+
+  // Exact manual confirmations clear High-Yellow and allow auto-publish
+  const confirmed = analyzeProjectCodeV2([clearFile], {
+    variableUsage: {
+      schemaVersion: 1,
+      entries: [
+        { scope: "stat_data", path: "主角.身份", access: "write", source: "manual", clearContainer: true },
+        { scope: "stat_data", path: "主角.背包", access: "write", source: "manual", clearContainer: true },
+      ],
+    },
+    enforceVariableUsage: true,
+  });
+  assert.equal(confirmed.gate, "accept");
+  assert.equal(confirmed.audit, "green");
+  assert.equal(confirmed.findings.filter((f) => f.ruleId.startsWith("VAR")).length, 0);
+
+  // Non-empty read-modify-write container update is Normal Yellow (NOT High-Yellow)
+  const updateListFile = worldbookFile(`
+    <% {
+      const ids = getMessageVar('stat_data.主角.身份') ?? [];
+      ids.push('骑士');
+      setMessageVar('stat_data.主角.身份', ids);
+      const jobs = getMessageVar('stat_data.主角.职业') ?? [];
+      jobs.push('剑士');
+      setMessageVar('stat_data.主角.职业', jobs);
+    } %>
+  `);
+  const updateReport = analyzeProjectCodeV2([updateListFile], {
+    variableUsage: null,
+    enforceVariableUsage: true,
+  });
+  assert.equal(updateReport.gate, "reject");
+  assert.deepEqual(
+    updateReport.findings
+      .filter((f) => f.ruleId === "VAR1")
+      .map((f) => [f.riskEvidence?.variablePath, f.riskEvidence?.wideScopeTier, f.riskEvidence?.wideScopeKind]),
+    [
+      ["主角.身份", "yellow", "shared_container"],
+      ["主角.职业", "yellow", "shared_container"],
+    ],
+  );
+
+  // ST macro literal empty container clears (`{}` and `[]`) must also be detected as High-Yellow
+  const macroClearFile = worldbookFile(`
+    {{setvar::stat_data.主角.背包::{}}}
+    {{setvar::stat_data.主角.身份::[]}}
+  `);
+  const macroClearReport = analyzeProjectCodeV2([macroClearFile], {
+    variableUsage: null,
+    enforceVariableUsage: true,
+  });
+  assert.equal(macroClearReport.gate, "reject");
+  assert.deepEqual(
+    macroClearReport.findings
+      .filter((f) => f.ruleId === "VAR1")
+      .map((f) => [f.riskEvidence?.variablePath, f.riskEvidence?.wideScopeTier, f.riskEvidence?.clearContainer]),
+    [
+      ["主角.背包", "high_yellow", true],
+      ["主角.身份", "high_yellow", true],
+    ],
+  );
+
+  // Dynamic chat variables prefixed with "stat_data_" must emit advisory VAR2, NOT Red VAR3
+  const prefixedChatVarFile = worldbookFile(
+    `<% { const id = getvar('id'); setLocalVar(\`stat_data_cache_\${id}\`, 1); } %>`,
+  );
+  const prefixedChatReport = analyzeProjectCodeV2([prefixedChatVarFile], {
+    variableUsage: null,
+    enforceVariableUsage: true,
+  });
+  assert.equal(prefixedChatReport.gate, "accept");
+  assert.equal(
+    prefixedChatReport.findings.some((f) => f.ruleId === "VAR3"),
+    false,
+  );
+  assert.equal(
+    prefixedChatReport.findings.some((f) => f.ruleId === "VAR2"),
+    true,
+  );
+
+  // Non-stat_data root wildcard `*.foo` is Red VAR3; literal partial wildcards are excluded from extracted entries
+  const chatWildcardRootFile = worldbookFile(`{{setvar::*.foo::1}}<% setMessageVar('stat_data.主角.背*', 1); %>`);
+  const chatWildcardRootReport = analyzeProjectCodeV2([chatWildcardRootFile], {
+    variableUsage: null,
+    enforceVariableUsage: true,
+  });
+  assert.equal(chatWildcardRootReport.gate, "reject");
+  assert.equal(
+    chatWildcardRootReport.findings.some((f) => f.ruleId === "VAR3" && f.riskEvidence?.variableScope === "chat"),
+    true,
+  );
+  assert.equal(
+    chatWildcardRootReport.extractedVariables.entries.some((e) => e.path.includes("背*")),
+    false,
+  );
+});
+
+test("extracts single-segment * wildcards from templates and + concatenation and enforces non-bypassable coverage", () => {
+  const wildcardFile = worldbookFile(`
+    <% {
+      const npc = getvar('npc');
+      const item = getvar('item');
+      const field = getvar('field');
+      setMessageVar(\`stat_data.关系列表.\${npc}._隐藏\`, true);
+      setMessageVar('stat_data.主角.背包.' + item + '.数量', 2);
+      setMessageVar('stat_data.关系列表.艾莉亚', { 好感度: 80 });
+      setMessageVar(\`stat_data.关系列表.艾莉亚.\${field}\`, 1);
+      setMessageVar('stat_data.新闻.阿斯塔利亚快讯', { 头条: '新消息' });
+      const MOD = "my_mod";
+      const step = getvar("step");
+      setMessageVar(\`stat_data.事件.\${MOD}.\${step}\`, 1);
+    } %>
+  `);
+
+  const unconfirmed = analyzeProjectCodeV2([wildcardFile], {
+    variableUsage: null,
+    enforceVariableUsage: true,
+  });
+  assert.equal(unconfirmed.gate, "reject");
+  assert.deepEqual(
+    unconfirmed.extractedVariables.entries
+      .filter((item) => item.access === "write")
+      .map((item) => item.path)
+      .sort(),
+    [
+      "事件.my_mod.*",
+      "主角.背包.*.数量",
+      "关系列表.*._隐藏",
+      "关系列表.艾莉亚",
+      "关系列表.艾莉亚.*",
+      "新闻.阿斯塔利亚快讯",
+    ].sort(),
+  );
+
+  // All 5 shared writes are Yellow (NOT Red), and 事件.my_mod.* is Green (no finding)
+  const var1Targets = unconfirmed.findings
+    .filter((f) => f.ruleId === "VAR1")
+    .map((f) => [f.riskEvidence?.variablePath, f.riskEvidence?.wideScopeTier, f.riskEvidence?.wideScopeKind]);
+  assert.deepEqual(var1Targets, [
+    ["关系列表.*._隐藏", "yellow", "shared_wildcard"],
+    ["主角.背包.*.数量", "yellow", "shared_wildcard"],
+    ["关系列表.艾莉亚", "yellow", "partner_object"],
+    ["关系列表.艾莉亚.*", "yellow", "shared_wildcard"],
+    ["新闻.阿斯塔利亚快讯", "yellow", "news_board"],
+  ]);
+
+  // Narrow concrete declarations must NOT cover wildcard targets
+  const narrowAttempt = analyzeProjectCodeV2([wildcardFile], {
+    variableUsage: {
+      schemaVersion: 1,
+      entries: [
+        { scope: "stat_data", path: "关系列表.艾莉亚._隐藏", access: "write", source: "manual" },
+        { scope: "stat_data", path: "主角.背包.药水.数量", access: "write", source: "manual" },
+      ],
+    },
+    enforceVariableUsage: true,
+  });
+  assert.equal(narrowAttempt.gate, "reject");
+  assert.equal(narrowAttempt.findings.filter((f) => f.ruleId === "VAR1").length, 5);
+
+  // Confirming matching wildcards / paths clears all Yellow findings cleanly
+  const confirmed = analyzeProjectCodeV2([wildcardFile], {
+    variableUsage: {
+      schemaVersion: 1,
+      entries: [
+        { scope: "stat_data", path: "关系列表.*._隐藏", access: "write", source: "manual" },
+        { scope: "stat_data", path: "主角.背包.*.数量", access: "write", source: "manual" },
+        { scope: "stat_data", path: "关系列表.艾莉亚", access: "write", source: "manual" },
+        { scope: "stat_data", path: "新闻.阿斯塔利亚快讯", access: "write", source: "manual" },
+      ],
+    },
+    enforceVariableUsage: true,
+  });
+  assert.equal(confirmed.gate, "accept");
+  assert.equal(confirmed.audit, "green");
+  assert.equal(confirmed.findings.filter((f) => f.ruleId.startsWith("VAR")).length, 0);
+});
+
+test("flags dynamic write keys (VAR2 as warn) and keeps const/shadowing/DAG extraction bounded", () => {
   const dynamicFile = worldbookFile(`<% { let k = getvar('src'); setvar(k, 1); } %>`);
   const dynamicReport = analyzeProjectCodeV2([dynamicFile], {
     variableUsage: { schemaVersion: 1, entries: [] },
@@ -100,10 +364,7 @@ test("flags dynamic write keys (VAR2 as warn), root stat_data overwrites (VAR3),
 
   const staticConstFile = worldbookFile(`<% { const K = "my_var"; setvar(K, 1); } %>`);
   const staticConstExtracted = analyzeProjectCodeV2([staticConstFile], {
-    variableUsage: {
-      schemaVersion: 1,
-      entries: [{ scope: "chat", path: "my_var", access: "write", source: "manual" }],
-    },
+    variableUsage: null,
     enforceVariableUsage: true,
   });
   assert.equal(staticConstExtracted.gate, "accept");
@@ -119,10 +380,7 @@ test("flags dynamic write keys (VAR2 as warn), root stat_data overwrites (VAR3),
   // with (...) shadowing must stop static const key resolution and report VAR2
   const withShadowedFile = worldbookFile(`<% { const K = "declared"; with (obj) { setvar(K, 1); } } %>`);
   const withShadowedReport = analyzeProjectCodeV2([withShadowedFile], {
-    variableUsage: {
-      schemaVersion: 1,
-      entries: [{ scope: "chat", path: "declared", access: "write", source: "manual" }],
-    },
+    variableUsage: null,
     enforceVariableUsage: true,
   });
   assert.equal(
@@ -144,89 +402,40 @@ test("flags dynamic write keys (VAR2 as warn), root stat_data overwrites (VAR3),
     dagReport.findings.some((f) => f.ruleId === "VAR2"),
     true,
   );
-
-  const rootWriteFile = worldbookFile(`<% setMessageVar('stat_data', {}); %>`);
-  const blockedRoot = analyzeProjectCodeV2([rootWriteFile], {
-    variableUsage: {
-      schemaVersion: 1,
-      entries: [{ scope: "stat_data", path: "事件.信号", access: "write", source: "manual" }],
-    },
-    enforceVariableUsage: true,
-  });
-  assert.equal(blockedRoot.gate, "reject");
-  const var3 = blockedRoot.findings.find((f) => f.ruleId === "VAR3");
-  assert.ok(var3);
-  assert.equal(var3.visibility, "uploader_detailed");
-
-  const declaredRoot = analyzeProjectCodeV2([rootWriteFile], {
-    variableUsage: {
-      schemaVersion: 1,
-      entries: [{ scope: "stat_data", path: "*", access: "write", source: "manual" }],
-    },
-    enforceVariableUsage: true,
-  });
-  assert.equal(declaredRoot.gate, "accept");
-  const var4 = declaredRoot.findings.find((f) => f.ruleId === "VAR4" && f.severity === "warn");
-  assert.ok(var4);
-  assert.equal(var4.visibility, "reviewer_only");
 });
 
-test("preserves bracket-quoted path segments containing dots during normalization and VAR1 checks", () => {
-  const file = worldbookFile(`<% setMessageVar('foo["bar.baz"]', 1); %>`);
-  const extracted = analyzeProjectCodeV2([file]).extractedVariables;
-  assert.deepEqual(
-    extracted.entries.map((item) => `${item.scope}:${item.path}:${item.access}`),
-    ['message:foo["bar.baz"]:write'],
-  );
-
-  const partial = analyzeProjectCodeV2([file], {
-    variableUsage: {
-      schemaVersion: 1,
-      entries: [{ scope: "message", path: "foo.bar", access: "write", source: "manual" }],
-    },
-    enforceVariableUsage: true,
-  });
-  assert.equal(partial.gate, "reject");
-  assert.ok(partial.findings.some((f) => f.ruleId === "VAR1"));
-
-  const exact = analyzeProjectCodeV2([file], {
-    variableUsage: {
-      schemaVersion: 1,
-      entries: [{ scope: "message", path: 'foo["bar.baz"]', access: "write", source: "manual" }],
-    },
-    enforceVariableUsage: true,
-  });
-  assert.equal(exact.gate, "accept");
-});
-
-test("offers declaration actions only for explicit write paths without broad or ambiguous scope", () => {
+test("offers confirm_wide_scope actions only in local mode and only for Yellow/High-Yellow (never Red)", () => {
   const file = worldbookFile(
     [
       "<%",
       "setMessageVar('stat_data.事件.支线.阶段', '进行中');",
       "setMessageVar('stat_data.事件', {});",
       "setMessageVar('stat_data', {});",
+      "setMessageVar('stat_data.主角.背包', {});",
+      "setMessageVar('stat_data.关系列表.艾莉亚', { 好感度: 50 });",
       "setvar('quests', {});",
-      "setvar('quests.steps.' + currentStep, 1);",
       "setvar(currentKey, 1);",
-      "setvar('other[\"name.with.dots\"]', 1);",
       "getvar('only_read');",
       "%>",
-      "{{incvar::workshop_count}}",
-      '{ "op": "replace", "path": "/事件/信号", "value": "开始" }',
     ].join("\n"),
   );
   const normal = analyzeLocalProjectCode([file], { variableUsage: null });
   const local = analyzeLocalProjectCode([file], { variableUsage: null, includeDeclarationActions: true });
   const server = analyzeProjectCodeV2([file], { variableUsage: null, includeDeclarationActions: true });
 
-  const candidates = local.findings.filter((record) => record.riskEvidence?.variableDeclarationAction === "add_write");
+  const confirmable = local.findings.filter(
+    (record) => record.riskEvidence?.variableDeclarationAction === "confirm_wide_scope",
+  );
   assert.deepEqual(
-    candidates.map(({ riskEvidence }) => [riskEvidence.variableScope, riskEvidence.variablePath]).sort(),
+    confirmable.map(({ ruleId, riskEvidence }) => [
+      ruleId,
+      riskEvidence.wideScopeTier,
+      riskEvidence.variableScope,
+      riskEvidence.variablePath,
+    ]),
     [
-      ["chat", 'other["name.with.dots"]'],
-      ["chat", "workshop_count"],
-      ["stat_data", "事件.支线.阶段"],
+      ["VAR1", "high_yellow", "stat_data", "主角.背包"],
+      ["VAR1", "yellow", "stat_data", "关系列表.艾莉亚"],
     ],
   );
   assert.deepEqual(
@@ -239,26 +448,7 @@ test("offers declaration actions only for explicit write paths without broad or 
   assert.ok(server.findings.every((record) => !record.riskEvidence?.variableDeclarationAction));
 });
 
-test("recognizes an unresolved macro template without granting a declaration shortcut or changing the warning", () => {
-  const file = worldbookFile(
-    "<% const district = 'west'; %> {{setvar::route_<%= district %>::open}} {{setvar::route_name::night}}",
-  );
-  const options = { variableUsage: { schemaVersion: 1, entries: [] } };
-  const baseline = analyzeLocalProjectCode([file], options);
-  const interactive = analyzeLocalProjectCode([file], { ...options, includeDeclarationActions: true });
-  const warnings = interactive.findings.filter((item) => item.ruleId === "VAR1");
-  assert.equal(interactive.gate, baseline.gate);
-  assert.deepEqual(
-    warnings.map((item) => [item.ruleId, item.severity, item.detail]),
-    baseline.findings.filter((item) => item.ruleId === "VAR1").map((item) => [item.ruleId, item.severity, item.detail]),
-  );
-  const literal = warnings.find((item) => item.riskEvidence?.variablePath === "route_name");
-  const unresolved = warnings.find((item) => item.riskEvidence?.variablePath.includes("<%"));
-  assert.equal(literal?.riskEvidence?.variableDeclarationAction, "add_write");
-  assert.equal(unresolved?.riskEvidence?.variableDeclarationAction, "cannot_infer");
-});
-
-test("exempts whitelisted character display chat-variable prefixes without exempting parent overwrites or core macros", () => {
+test("keeps whitelisted character display chat-variable templates passing with zero variable findings", () => {
   const charTemplate = worldbookFile(`<%# char-info-ejs-builder:start:v2 %>
 <%_
 {
@@ -285,47 +475,4 @@ _%>
   });
   assert.equal(charReport.gate, "accept");
   assert.equal(charReport.findings.length, 0, JSON.stringify(charReport.findings));
-
-  const legacyAndGallery = worldbookFile(`<% {
-    const npcName = "澪";
-    setLocalVar(\`status.externalGalleries.partners[\${JSON.stringify(npcName)}].images\`, []);
-    setLocalVar('char_info_visuals["澪"]', { avatarUrl: "https://files.catbox.moe/a.png" });
-    setLocalVar('char_info.visual["澪"]', { avatarUrl: "https://files.catbox.moe/a.png" });
-  } %>`);
-  const legacyReport = analyzeProjectCodeV2([legacyAndGallery], {
-    variableUsage: { schemaVersion: 1, entries: [] },
-    enforceVariableUsage: true,
-  });
-  assert.equal(legacyReport.gate, "accept");
-  assert.equal(
-    legacyReport.findings.filter((item) => item.ruleId.startsWith("VAR")).length,
-    0,
-    JSON.stringify(legacyReport.findings),
-  );
-
-  // Overwriting parent object or non-whitelisted core system macro must still trigger VAR1
-  const parentOverwrite = worldbookFile(`<% { setLocalVar('char_info', {}); setLocalVar('status', {}); } %>`);
-  const parentReport = analyzeProjectCodeV2([parentOverwrite], {
-    variableUsage: { schemaVersion: 1, entries: [] },
-    enforceVariableUsage: true,
-  });
-  assert.equal(parentReport.gate, "reject");
-  assert.equal(parentReport.findings.filter((item) => item.ruleId === "VAR1").length, 2);
-
-  const coreMacro = worldbookFile(`{{setvar::系统核心::测试核心}}`);
-  const coreReport = analyzeProjectCodeV2([coreMacro], {
-    variableUsage: { schemaVersion: 1, entries: [] },
-    enforceVariableUsage: true,
-  });
-  assert.equal(coreReport.gate, "reject");
-  assert.ok(coreReport.findings.some((item) => item.ruleId === "VAR1" && item.detail.includes("系统核心")));
-
-  // stat_data scope with the same name must never be whitelisted
-  const statDataCollision = worldbookFile(`<% { setMessageVar('stat_data.char_info.profiles.x', 1); } %>`);
-  const statDataReport = analyzeProjectCodeV2([statDataCollision], {
-    variableUsage: { schemaVersion: 1, entries: [] },
-    enforceVariableUsage: true,
-  });
-  assert.equal(statDataReport.gate, "reject");
-  assert.ok(statDataReport.findings.some((item) => item.ruleId === "VAR1"));
 });

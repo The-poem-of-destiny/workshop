@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { AuthorCollection, AuthorProject, AuthorSubmission } from "../../../api";
 import { useBeforeUnload } from "../../../hooks/useBeforeUnload";
 import { findEditorMetadataIssue, type ProjectForm, projectForm } from "../projectMetadata";
@@ -20,6 +20,7 @@ import {
   resolveTabBadge,
 } from "./editorState";
 import type { VisibilityRecovery } from "./ProjectDangerZone";
+import { evaluateSubmissionReadiness } from "./submissionReadiness";
 import type { useCoverWrites } from "./useCoverWrites";
 import { useDraftAssetSelection } from "./useDraftAssetSelection";
 import { useDraftChecks } from "./useDraftChecks";
@@ -71,6 +72,7 @@ function useEditorInteractions() {
   const [visibilityOpen, setVisibilityOpen] = useState(false);
   const [dangerOpen, setDangerOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [readinessOpen, setReadinessOpen] = useState(false);
   const [pendingWithdraw, setPendingWithdraw] = useState<AuthorSubmission | null>(null);
   const [membershipDirty, setMembershipDirty] = useState(false);
   const [galleryPending, setGalleryPending] = useState(false);
@@ -81,12 +83,89 @@ function useEditorInteractions() {
     setDangerOpen,
     confirm,
     setConfirm,
+    readinessOpen,
+    setReadinessOpen,
     pendingWithdraw,
     setPendingWithdraw,
     membershipDirty,
     setMembershipDirty,
     galleryPending,
     setGalleryPending,
+  };
+}
+
+function buildEditorPresentation(input: {
+  activeTab: EditorTabId;
+  lock: ReturnType<typeof resolveEditorLockContext>;
+  readOnly: boolean;
+  allowNewVersion: boolean;
+  workingVersionId: string | null;
+  form: ProjectForm;
+  anyBusy: boolean;
+  checkingFiles: boolean;
+  recovering: boolean;
+  metadataDirty: boolean;
+  metadataInvalid: boolean;
+  metadataError: string | null;
+  metadataIssue: ReturnType<typeof findEditorMetadataIssue>;
+  dirtyTabs: ReturnType<typeof resolveEditorDirtyState>["dirtyTabs"];
+  inventory: ReturnType<typeof useSavedEntries>;
+  assets: ReturnType<typeof useDraftAssetSelection>;
+  coverPending: boolean;
+  galleryPending: boolean;
+  pendingFileLabels: readonly string[];
+  check: ReturnType<typeof useDraftChecks>["check"];
+}) {
+  const advancedFilled = hasAdvancedContent(input.form);
+  const draftVersionLabel = formatVersionBadge(input.form.versionLabel, input.workingVersionId ? "编辑中" : "未建版本");
+  const readiness =
+    !input.readOnly && input.workingVersionId
+      ? evaluateSubmissionReadiness({
+          hasWorkingVersion: true,
+          frozen: input.readOnly,
+          checkingFiles: input.checkingFiles,
+          inventoryLoading: input.inventory.loading,
+          inventoryError: input.inventory.error,
+          inventoryProvenance: input.inventory.provenance,
+          savedEntryCount: input.inventory.entries.length,
+          pendingFileLabels: input.pendingFileLabels,
+          fileError: Boolean(input.assets.worldbookError || input.assets.regexError || input.assets.startError),
+          pendingCover: input.coverPending,
+          pendingGallery: input.galleryPending,
+          metadataDirty: input.metadataDirty,
+          metadataInvalid: input.metadataInvalid,
+          metadataError: input.metadataError,
+          metadataIssue: input.metadataIssue,
+          form: input.form,
+          check: input.check,
+        })
+      : null;
+  return {
+    draftVersionLabel,
+    readiness,
+    topActions: editorActions({
+      lock: input.lock,
+      readOnly: input.readOnly,
+      allowNewVersion: input.allowNewVersion,
+      workingVersionId: input.workingVersionId,
+      hasProjectType: Boolean(input.form.projectType),
+      busy: input.anyBusy,
+      checkingFiles: input.checkingFiles,
+      metadataInvalid: input.metadataInvalid,
+    }),
+    status: resolveEditorStatus({
+      anyBusy: input.anyBusy,
+      recovering: input.recovering,
+      readOnly: input.readOnly,
+      lock: input.lock,
+      metadataError: input.metadataError,
+      metadataInvalid: input.metadataInvalid,
+      draftDirtyCount: input.dirtyTabs.draft.size,
+      livePending: input.dirtyTabs.livePending,
+    }),
+    subtitle: resolveEditorSubtitle({ activeTab: input.activeTab, lock: input.lock, draftVersionLabel }),
+    tabBadge: (id: EditorTabId) =>
+      resolveTabBadge(id, input.inventory.loading, input.inventory.entries.length, advancedFilled, input.check),
   };
 }
 
@@ -194,6 +273,10 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     setSavedForm,
     setWorkingVersionId,
   });
+  const { setReadinessOpen } = interactions;
+  useEffect(() => {
+    if (readOnly || !workingVersionId || recovery) setReadinessOpen(false);
+  }, [readOnly, workingVersionId, recovery, setReadinessOpen]);
   useInvalidateAssetsOnClose(assetGeneration);
 
   const onCoverUploaded = (
@@ -276,9 +359,29 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   });
   const anyBusy = busy || Boolean(props.versionBusy);
   const checkingFiles = parsingAssets > 0 || cover.checking;
-  const advancedFilled = hasAdvancedContent(form);
   const metadataInvalid = Boolean(feedback.first);
-  const draftVersionLabel = formatVersionBadge(form.versionLabel, workingVersionId ? "编辑中" : "未建版本");
+  const presentation = buildEditorPresentation({
+    activeTab,
+    lock,
+    readOnly,
+    allowNewVersion: Boolean(props.onNewVersion),
+    workingVersionId,
+    form,
+    anyBusy,
+    checkingFiles,
+    recovering: Boolean(recovery),
+    metadataDirty,
+    metadataInvalid,
+    metadataError: feedback.first,
+    metadataIssue,
+    dirtyTabs,
+    inventory,
+    assets,
+    coverPending: Boolean(cover.pending),
+    galleryPending: interactions.galleryPending,
+    pendingFileLabels,
+    check,
+  });
   return {
     ...navigation,
     form,
@@ -318,32 +421,9 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     actions,
     readSavedCover,
     metadataInvalid,
-    draftVersionLabel,
     checkingFiles,
     hasUnsavedDraftChanges: metadataDirty || hasPendingFiles,
-    topActions: editorActions({
-      lock,
-      readOnly,
-      allowNewVersion: Boolean(props.onNewVersion),
-      workingVersionId,
-      hasProjectType: Boolean(form.projectType),
-      busy: anyBusy,
-      checkingFiles,
-      metadataInvalid,
-    }),
-    status: resolveEditorStatus({
-      anyBusy,
-      recovering: Boolean(recovery),
-      readOnly,
-      lock,
-      metadataError: feedback.first,
-      metadataInvalid,
-      draftDirtyCount: dirtyTabs.draft.size,
-      livePending: dirtyTabs.livePending,
-    }),
-    subtitle: resolveEditorSubtitle({ activeTab, lock, draftVersionLabel }),
-    tabBadge: (id: EditorTabId) =>
-      resolveTabBadge(id, inventory.loading, inventory.entries.length, advancedFilled, check),
+    ...presentation,
   };
 }
 export type ProjectEditorState = ReturnType<typeof useProjectEditorState>;

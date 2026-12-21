@@ -33,7 +33,7 @@ function buildReviewPolicyVersion(checkerVersion) {
     parserCompatibility: checkerVersion.parserCompatibility,
     standard: "PW-CODE-CHECK-v1",
     rules:
-      "EJS:L1-L7; COMMON:M1-M5,U2-U5; API:API1-API2; VAR:VAR1-VAR4; HINTS:AH1-AH4; EJS-PARSE,JS-PARSE,CHECKER-INTERNAL,CHECKER-LIMIT",
+      "EJS:L1-L7; COMMON:M1-M5,U2-U5; API:API1-API2; VAR:VAR1-VAR3; HINTS:AH1-AH4; EJS-PARSE,JS-PARSE,CHECKER-INTERNAL,CHECKER-LIMIT",
     trustedAssetHosts,
     trustedMediaProxyHosts,
     whitelistedVariableWrites: WHITELISTED_VARIABLE_WRITE_PREFIXES,

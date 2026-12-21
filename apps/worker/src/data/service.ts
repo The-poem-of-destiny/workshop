@@ -339,6 +339,7 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
     hash: string,
     durationMs: number,
     checkedAt: string,
+    syncedVariableUsage?: string | null,
   ) {
     const env = this.guardedEnv;
     return recordContentReviewRun(
@@ -352,6 +353,7 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
       hash,
       durationMs,
       checkedAt,
+      syncedVariableUsage,
     );
   }
 

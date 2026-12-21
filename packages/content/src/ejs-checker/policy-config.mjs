@@ -1,4 +1,4 @@
-export const CHECK_POLICY_VERSION = "PW-CODE-POLICY-2026-12-20.1";
+export const CHECK_POLICY_VERSION = "PW-CODE-POLICY-2026-12-21.1";
 
 import { isTrustedStaticMediaUrl } from "../external-links/policy.mjs";
 

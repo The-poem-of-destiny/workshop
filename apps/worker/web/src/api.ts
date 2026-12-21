@@ -385,11 +385,17 @@ export const api = {
       kind === "cover" && crop
         ? `?coverPositionX=${crop.coverPositionX}&coverPositionY=${crop.coverPositionY}&coverZoom=${crop.coverZoom}`
         : "";
+    const contentType =
+      kind === "cover"
+        ? file.type || "application/octet-stream"
+        : file.type && /^(?:application\/json|text\/plain)(?:;|$)/i.test(file.type)
+          ? file.type
+          : "application/json";
     return requestJson<UploadResponse>(
       `/api/v1/projects/${encode(id)}/versions/${encode(versionId)}/files/${kind}${query}`,
       {
         method: "PUT",
-        headers: { "content-type": file.type || "application/octet-stream", "if-match": String(rowVersion) },
+        headers: { "content-type": contentType, "if-match": String(rowVersion) },
         body: file,
       },
     );

@@ -6,6 +6,7 @@ import { keyedItems } from "../../../lib/keyedItems";
 import type { MetadataIssue } from "../projectMetadata";
 import type { useSavedEntries } from "./CurrentVersionEntries";
 import type { LocalCheck } from "./checker";
+import type { SubmissionReadiness } from "./submissionReadiness";
 
 const MAX_INLINE_FINDINGS = 8;
 
@@ -128,6 +129,7 @@ function resolveProfileDescription(input: {
 export function ProjectSubmissionReview({
   isFirstPublication,
   check,
+  readiness = null,
   busy,
   metadataDirty,
   metadataInvalid = false,
@@ -157,6 +159,7 @@ export function ProjectSubmissionReview({
 }: {
   isFirstPublication: boolean;
   check: LocalCheck | null;
+  readiness?: SubmissionReadiness | null;
   busy: boolean;
   metadataDirty: boolean;
   metadataInvalid?: boolean;
@@ -193,11 +196,22 @@ export function ProjectSubmissionReview({
     inventory.loading || inventory.provenance === "changed" || Boolean(inventory.error) || !hasAnyContent;
   const needsAutoSave = metadataDirty || pendingCover || pendingFileLabels.length > 0;
   const canConfirm =
-    !busy && !frozen && hasWorkingVersion && !checking && !profileBlocked && !filesBlocked && !pendingGallery;
+    !busy &&
+    !frozen &&
+    hasWorkingVersion &&
+    !checking &&
+    !profileBlocked &&
+    !filesBlocked &&
+    !pendingGallery &&
+    !fileError &&
+    readiness?.outcome !== "cannot_submit";
 
   const isCheckBlocked = check?.gate === "block";
   const blockingFindings = check?.blockingFindings ?? [];
   const advisoryFindings = check?.advisoryFindings ?? [];
+  const hasConfirmableVariableBlocker = blockingFindings.some(
+    (item) => item.ruleId === "VAR1" && item.riskEvidence?.wideScopeTier !== "red",
+  );
   const hasVariableBlocker = blockingFindings.some((item) => item.ruleId === "VAR1" || item.ruleId === "VAR3");
   const effectiveKind = check?.gate;
 
@@ -256,6 +270,16 @@ export function ProjectSubmissionReview({
       }}
     >
       <div className="flex flex-col gap-2.5 text-xs">
+        {readiness ? (
+          <ChecklistRow
+            status={
+              readiness.outcome === "auto_publish" ? "ok" : readiness.outcome === "cannot_submit" ? "error" : "warn"
+            }
+            title={readiness.headline}
+            description={readiness.summary}
+          />
+        ) : null}
+
         <ChecklistRow
           status={profileBlocked ? "error" : "ok"}
           title={resolveProfileTitle({ metadataIssue, projectTitle, versionSuffix })}
@@ -295,7 +319,7 @@ export function ProjectSubmissionReview({
                     onClick={() => go(onJumpToVariables)}
                     className="rounded border border-accent-border bg-surface-raised px-2 py-0.5 text-[11px] font-medium text-accent-strong hover:border-accent"
                   >
-                    去补变量声明
+                    {hasConfirmableVariableBlocker ? "去确认宽范围写入" : "查看变量影响"}
                   </button>
                 ) : null}
                 <button
@@ -369,7 +393,7 @@ export function ProjectSubmissionReview({
           />
         ) : null}
 
-        {fileError ? <FieldError role="alert">有新选文件读取失败，未能读取的文件不会参与本次送审。</FieldError> : null}
+        {fileError ? <FieldError role="alert">有新选文件读取失败，请先撤销或重新选择后再送审。</FieldError> : null}
       </div>
     </ConfirmDialog>
   );

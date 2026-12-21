@@ -93,16 +93,28 @@ export async function recordContentReviewRun(
   hash: string,
   durationMs: number,
   checkedAt: string,
+  syncedVariableUsage?: string | null,
 ): Promise<boolean> {
   const key = `reports/${submissionId}/${hash}.json`;
   await r2.put(key, report, { httpMetadata: { contentType: "application/json" } });
-  const result = await db
+  const updateRun = db
     .prepare(`UPDATE automated_reviews SET checker_version = ?, route_gate = ?, report_r2_key = ?,
     report_hash = ?, report_cleaned_at = NULL, duration_ms = ?, checked_at = ? WHERE submission_id = ? AND status = 'running' AND lease_token = ?
     AND EXISTS(SELECT 1 FROM submissions s WHERE s.id = submission_id AND s.status IN ('checking','pending'))`)
-    .bind(checkerVersion, route, key, hash, durationMs, checkedAt, submissionId, leaseToken)
-    .run();
-  return result.meta.changes !== 0;
+    .bind(checkerVersion, route, key, hash, durationMs, checkedAt, submissionId, leaseToken);
+  if (syncedVariableUsage === undefined) {
+    const result = await updateRun.run();
+    return result.meta.changes !== 0;
+  }
+  const results = await db.batch([
+    updateRun,
+    db
+      .prepare(`UPDATE project_versions SET variable_usage = ?
+      WHERE id = (SELECT version_id FROM submissions WHERE id = ? AND status IN ('checking','pending'))
+        AND EXISTS(SELECT 1 FROM automated_reviews a WHERE a.submission_id = ? AND a.status = 'running' AND a.lease_token = ?)`)
+      .bind(syncedVariableUsage, submissionId, submissionId, leaseToken),
+  ]);
+  return (results[0]?.meta.changes ?? 0) !== 0;
 }
 
 export async function markContentReviewNeedsHuman(

@@ -1,6 +1,5 @@
 import { env, SELF } from "cloudflare:test";
 import { analyzeProjectCodeV2, routeGate } from "@workshop/content";
-import { variableUsageSchema } from "@workshop/contracts";
 import { CURRENT_POLICY_VERSION, parseStartContentPack } from "@workshop/domain";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -694,12 +693,8 @@ describe("author submission token API and manifest", () => {
     for (const refId of ["custom-state-and-events", "system-core"]) {
       const md = await (await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/refs/${refId}.md`)).text();
       const ejsBlocks = extractBlocks(md, "ejs");
-      const jsonBlocks = extractBlocks(md, "json");
       expect(ejsBlocks).toHaveLength(1);
-      expect(jsonBlocks).toHaveLength(1);
-      const parsedUsage = variableUsageSchema.parse(
-        (JSON.parse(jsonBlocks[0]!) as { variableUsage: unknown }).variableUsage,
-      );
+      expect(extractBlocks(md, "json")).toHaveLength(0);
       const report = analyzeProjectCodeV2(
         [
           {
@@ -708,7 +703,7 @@ describe("author submission token API and manifest", () => {
             text: JSON.stringify({ entries: { "0": { content: ejsBlocks[0]! } } }),
           },
         ],
-        { enforceVariableUsage: true, variableUsage: parsedUsage },
+        { enforceVariableUsage: true, variableUsage: null },
       );
       expect(routeGate(report)).toBe("pass");
       expect(report.findings).toEqual([]);

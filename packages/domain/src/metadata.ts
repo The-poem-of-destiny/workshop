@@ -1,9 +1,11 @@
 import { WORKSHOP_LIMITS } from "./limits.js";
 import { MAX_CUSTOM_TAGS } from "./taxonomy.js";
 import {
+  hasInvalidVariableWildcard,
   MAX_VARIABLE_NOTE_LENGTH,
   MAX_VARIABLE_PATH_LENGTH,
   MAX_VARIABLE_USAGE_ENTRIES,
+  normalizeVariablePath,
   type VariableUsage,
   variableEntryKey,
 } from "./variable-usage.js";
@@ -62,8 +64,17 @@ function inspectVariableUsageMetadata(variableUsage: VariableUsage | null | unde
   }
   const seen = new Set<string>();
   for (const entry of entries) {
-    if (!entry.path.trim() || entry.path.length > MAX_VARIABLE_PATH_LENGTH || CONTROL_CHARACTERS.test(entry.path)) {
+    if (
+      !entry.path.trim() ||
+      entry.path.length > MAX_VARIABLE_PATH_LENGTH ||
+      CONTROL_CHARACTERS.test(entry.path) ||
+      !normalizeVariablePath(entry.path, entry.scope)
+    ) {
       add(findings, "variableUsage", "block", "变量路径无效或包含控制字符");
+      return;
+    }
+    if (hasInvalidVariableWildcard(entry.path, entry.scope)) {
+      add(findings, "variableUsage", "block", "通配符仅支持单独占一整段的 *，不支持 ** 或局部通配");
       return;
     }
     if (
