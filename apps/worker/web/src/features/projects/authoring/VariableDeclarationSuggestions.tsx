@@ -66,7 +66,7 @@ export function VariableDeclarationSuggestions({
         {confirmations.length > 1 ? (
           <Button
             type="button"
-            variant="primary"
+            variant="default"
             size="sm"
             disabled={disabled}
             onClick={(event) =>
@@ -101,7 +101,7 @@ export function VariableDeclarationSuggestions({
             </div>
             <Button
               type="button"
-              variant="primary"
+              variant="default"
               size="sm"
               disabled={disabled}
               className="shrink-0"
