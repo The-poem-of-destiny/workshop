@@ -213,6 +213,34 @@ async function checkAnonymousSearchAndDetail(ctx, state) {
     await detail.getByRole("heading", { name: "E2E Project", exact: true }).waitFor();
     await checkDetailDates(detail, "2026-12-15", "2026-12-15");
     await checkPublishedCover(detail.locator(".media-stage"), "project detail");
+    const mediaTrigger = detail.locator(".media-stage").getByRole("button", { name: /^查看大图：/, disabled: false });
+    await mediaTrigger.click();
+    const lightbox = page.getByRole("dialog", { name: "封面", exact: true });
+    await lightbox.waitFor({ state: "visible" });
+    const lightboxImg = await lightbox
+      .locator("img")
+      .first()
+      .evaluate(async (img) => {
+        await img.decode();
+        const style = getComputedStyle(img);
+        return {
+          complete: img.complete,
+          naturalWidth: img.naturalWidth,
+          fit: style.objectFit,
+          transform: style.transform,
+        };
+      });
+    assert(
+      lightboxImg.complete &&
+        lightboxImg.naturalWidth > 0 &&
+        lightboxImg.fit === "contain" &&
+        lightboxImg.transform === "none",
+      `lightbox must display the uncropped image: ${JSON.stringify(lightboxImg)}`,
+    );
+    await page.keyboard.press("Escape");
+    await lightbox.waitFor({ state: "hidden" });
+    assert(await detail.isVisible(), "closing lightbox with Escape keeps project detail open");
+    await mediaTrigger.and(page.locator(":focus")).waitFor();
     async function resizeDetail(width) {
       await page.setViewportSize({ width, height: 900 });
       // Allow the new media queries to paint before measuring the sheet.
