@@ -3,6 +3,7 @@ import {
   MAX_VARIABLE_USAGE_ENTRIES,
   mergeExtractedVariableUsage,
   normalizeVariablePath,
+  syncExtractedVariableUsage,
   type VariableUsage,
 } from "../src/variable-usage.js";
 
@@ -70,6 +71,59 @@ describe("variable-usage domain helpers", () => {
       path: "manual_key_001",
       access: "write",
       source: "manual",
+    });
+  });
+
+  it("refreshes stale auto entries while preserving manual confirmations and legacy notes in syncExtractedVariableUsage", () => {
+    const existing: VariableUsage = {
+      schemaVersion: 1,
+      entries: [
+        { scope: "stat_data", path: "关系列表", access: "write", source: "manual" },
+        { scope: "stat_data", path: "事件.老自动", access: "write", source: "auto" },
+        { scope: "stat_data", path: "事件.老说明", access: "read", source: "auto", note: "老项目手写说明" },
+      ],
+    };
+    const extracted: VariableUsage["entries"] = [
+      { scope: "stat_data", path: "事件.老说明", access: "write", source: "auto" },
+      { scope: "stat_data", path: "事件.新任务.阶段", access: "write", source: "auto" },
+      { scope: "stat_data", path: "主角.金钱", access: "read", source: "auto" },
+    ];
+
+    expect(syncExtractedVariableUsage(existing, extracted)).toEqual({
+      schemaVersion: 1,
+      entries: [
+        { scope: "stat_data", path: "关系列表", access: "write", source: "manual" },
+        { scope: "stat_data", path: "事件.老说明", access: "write", source: "auto", note: "老项目手写说明" },
+        { scope: "stat_data", path: "事件.新任务.阶段", access: "write", source: "auto" },
+        { scope: "stat_data", path: "主角.金钱", access: "read", source: "auto" },
+      ],
+    });
+    expect(syncExtractedVariableUsage(null, [])).toBeNull();
+
+    // A legacy read-only declaration on a wide-scope core root upgraded to write must NOT become a manual confirmation
+    const legacyReadWide: VariableUsage = {
+      schemaVersion: 1,
+      entries: [{ scope: "stat_data", path: "关系列表", access: "read", source: "manual", note: "仅读取关系" }],
+    };
+    const syncedWide = syncExtractedVariableUsage(legacyReadWide, [
+      { scope: "stat_data", path: "关系列表", access: "write", source: "auto" },
+    ]);
+    expect(syncedWide).toEqual({
+      schemaVersion: 1,
+      entries: [{ scope: "stat_data", path: "关系列表", access: "write", source: "auto", note: "仅读取关系" }],
+    });
+
+    // Malformed extracted entries from remote checker must be ignored safely without throwing
+    const malformed = [
+      null,
+      { scope: "stat_data", path: 123, access: "write", source: "auto" },
+      { scope: "unknown", path: "事件.坏作用域", access: "write", source: "auto" },
+      { scope: "stat_data", path: "事件.含控制符\u0007", access: "write", source: "auto" },
+      { scope: "stat_data", path: "事件.正常项", access: "write", source: "auto" },
+    ] as unknown as VariableUsage["entries"];
+    expect(syncExtractedVariableUsage(null, malformed)).toEqual({
+      schemaVersion: 1,
+      entries: [{ scope: "stat_data", path: "事件.正常项", access: "write", source: "auto" }],
     });
   });
 });

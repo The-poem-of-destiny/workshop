@@ -10,7 +10,9 @@ import {
 import { resolvePublicStatusLabel } from "./authoring/editorState";
 import { ProjectSubmissionReview } from "./authoring/ProjectSubmissionReview";
 import { ProjectStatusBanner } from "./authoring/StatusBanner";
+import { SubmissionReadinessDialog } from "./authoring/SubmissionReadinessDialog";
 import { replacementWarning } from "./authoring/status";
+import type { ReadinessAction } from "./authoring/submissionReadiness";
 import {
   type ProjectEditorProps,
   type ProjectEditorState,
@@ -49,8 +51,8 @@ export function ProjectEditor(props: ProjectEditorProps) {
         statusText={state.status.text}
         hasError={state.metadataInvalid}
         onLocateError={state.feedback.locate}
-        check={state.check}
-        onLocateCheck={() => state.issueFocus.focusTabField("release", "editor-sec-check")}
+        readiness={state.readiness}
+        onOpenReadiness={() => state.setReadinessOpen(true)}
         subtitle={state.subtitle}
         activeTab={state.activeTab}
         dirtyTabs={state.dirtyTabs.all}
@@ -106,41 +108,81 @@ export function ProjectEditor(props: ProjectEditorProps) {
 function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: ProjectEditorProps }) {
   const { canAuthor = true, entry, visibilityRecovery } = inputs;
   const { actions, assets, feedback, form, issueFocus, selectTab } = state;
+
+  function handleReadinessAction(action: ReadinessAction): void {
+    if (action === "metadata") {
+      if (state.metadataIssue || !feedback.locate) issueFocus.jumpToMetadataIssue(state.metadataIssue);
+      else feedback.locate();
+      return;
+    }
+    if (action === "files") {
+      selectTab("release");
+      return;
+    }
+    if (action === "check") {
+      issueFocus.focusTabField("release", "editor-sec-check");
+      return;
+    }
+    if (action === "variables") {
+      issueFocus.focusTabField("advanced", "editor-sec-variables");
+      return;
+    }
+    if (action === "visuals") {
+      selectTab("visuals");
+      return;
+    }
+    state.inventory.refresh();
+  }
+
   return (
     <>
       {state.recovery ? (
         <RecoveryFooter recovery={state.recovery} writing={state.writing} retryAllowed={canAuthor && !state.readOnly} />
       ) : canAuthor ? (
-        <ProjectSubmissionReview
-          isFirstPublication={!entry.project.publishedVersionId}
-          check={state.check}
-          busy={state.anyBusy}
-          metadataDirty={state.metadataDirty}
-          metadataInvalid={state.metadataInvalid}
-          metadataIssue={state.metadataIssue}
-          metadataError={feedback.first}
-          onLocate={feedback.locate}
-          projectTypeMissing={!form.projectType}
-          inventory={state.inventory}
-          projectTitle={form.title}
-          versionLabel={form.versionLabel}
-          checking={state.checkingFiles}
-          pendingCover={Boolean(state.cover.pending)}
-          pendingGallery={state.galleryPending}
-          pendingFileLabels={state.pendingFileLabels}
-          fileError={Boolean(assets.worldbookError || assets.regexError || assets.startError)}
-          frozen={state.readOnly}
-          hasWorkingVersion={Boolean(state.workingVersionId)}
-          replacementWarning={state.confirm ? replacementWarning(entry, form.versionLabel) : null}
-          confirm={state.confirm}
-          onJumpToMetadataIssue={issueFocus.jumpToMetadataIssue}
-          onJumpToFiles={() => selectTab("release")}
-          onJumpToCheck={() => issueFocus.focusTabField("release", "editor-sec-check")}
-          onJumpToVariables={() => issueFocus.focusTabField("advanced", "editor-sec-variables")}
-          onJumpToVisuals={() => selectTab("visuals")}
-          onConfirm={() => void actions.sendSubmission()}
-          onCancel={() => state.setConfirm(false)}
-        />
+        <>
+          {state.readiness ? (
+            <SubmissionReadinessDialog
+              open={state.readinessOpen}
+              readiness={state.readiness}
+              busy={state.anyBusy}
+              onAction={handleReadinessAction}
+              onRefreshCheck={() => state.inventory.refresh()}
+              onOpenSubmit={actions.submit}
+              onClose={() => state.setReadinessOpen(false)}
+            />
+          ) : null}
+          <ProjectSubmissionReview
+            isFirstPublication={!entry.project.publishedVersionId}
+            check={state.check}
+            readiness={state.readiness}
+            busy={state.anyBusy}
+            metadataDirty={state.metadataDirty}
+            metadataInvalid={state.metadataInvalid}
+            metadataIssue={state.metadataIssue}
+            metadataError={feedback.first}
+            onLocate={feedback.locate}
+            projectTypeMissing={!form.projectType}
+            inventory={state.inventory}
+            projectTitle={form.title}
+            versionLabel={form.versionLabel}
+            checking={state.checkingFiles}
+            pendingCover={Boolean(state.cover.pending)}
+            pendingGallery={state.galleryPending}
+            pendingFileLabels={state.pendingFileLabels}
+            fileError={Boolean(assets.worldbookError || assets.regexError || assets.startError)}
+            frozen={state.readOnly}
+            hasWorkingVersion={Boolean(state.workingVersionId)}
+            replacementWarning={state.confirm ? replacementWarning(entry, form.versionLabel) : null}
+            confirm={state.confirm}
+            onJumpToMetadataIssue={issueFocus.jumpToMetadataIssue}
+            onJumpToFiles={() => selectTab("release")}
+            onJumpToCheck={() => issueFocus.focusTabField("release", "editor-sec-check")}
+            onJumpToVariables={() => issueFocus.focusTabField("advanced", "editor-sec-variables")}
+            onJumpToVisuals={() => selectTab("visuals")}
+            onConfirm={() => void actions.sendSubmission()}
+            onCancel={() => state.setConfirm(false)}
+          />
+        </>
       ) : null}
 
       <EditorWithdrawalDialog

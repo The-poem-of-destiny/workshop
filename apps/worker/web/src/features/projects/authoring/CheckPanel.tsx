@@ -1,4 +1,5 @@
 import { clsx } from "clsx";
+import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "../../../components/ui/button";
 import { Input } from "../../../components/ui/input";
@@ -64,7 +65,11 @@ function FindingGroupList({
             blockingSection ? "border-[rgba(224,120,120,0.45)]" : "border-border",
           )}
         >
-          <summary className="flex cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-xs">
+          <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 text-xs [&::-webkit-details-marker]:hidden">
+            <ChevronRight
+              className="h-3.5 w-3.5 shrink-0 text-dim transition-transform [[open]>&]:rotate-90"
+              aria-hidden="true"
+            />
             <span className="font-semibold [overflow-wrap:anywhere]">{group.label}</span>
             {group.book ? <span className="text-xs text-dim [overflow-wrap:anywhere]">{group.book}</span> : null}
             <span
@@ -122,7 +127,7 @@ function FindingGroupList({
                   ) : null}
                   {finding.ruleId === "VAR1" || finding.ruleId === "VAR3" ? (
                     <Button type="button" size="sm" className="mt-1 justify-self-start" onClick={onOpenVariables}>
-                      到变量使用声明处理
+                      去确认宽范围写入
                     </Button>
                   ) : null}
                 </div>
@@ -147,11 +152,13 @@ function FindingGroupList({
 export function CheckPanel({
   check,
   onOpenVariables,
+  onOpenReadiness,
   onNotice,
   onError,
 }: {
   check: LocalCheck;
   onOpenVariables: () => void;
+  onOpenReadiness?: () => void;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
@@ -264,9 +271,18 @@ export function CheckPanel({
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
+          {onOpenReadiness ? (
+            <button
+              type="button"
+              onClick={onOpenReadiness}
+              className="inline-flex h-8 items-center justify-center rounded-md border border-accent-border bg-accent-soft px-3 text-xs font-medium text-accent-strong transition-colors hover:border-accent"
+            >
+              过审预判
+            </button>
+          ) : null}
           {hasVariableBlocker ? (
             <Button type="button" size="sm" onClick={onOpenVariables}>
-              去处理变量声明
+              去确认宽范围写入
             </Button>
           ) : null}
           <button
@@ -390,20 +406,46 @@ export function CheckPanel({
           ) : null}
 
           {check.advisoryGroups.length > 0 ? (
-            <details
-              open={!hasBlocking && advisoryCount > 0}
-              className="rounded-lg border border-border bg-surface-muted/60 p-3"
-            >
-              <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-xs font-semibold text-warning">
-                <span>警告与提示（{advisoryCount + infoCount} 条 · 不阻断自动发布）</span>
-                <span className="text-[11px] font-normal text-muted">
-                  {hasBlocking ? "点击展开参考" : "供核对优化，不影响自动过审"}
+            <details className="group/adv rounded-lg border border-border bg-surface-muted/60 p-3">
+              <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-xs font-semibold text-warning [&::-webkit-details-marker]:hidden">
+                <span className="flex items-center gap-1.5">
+                  <ChevronRight
+                    className="h-3.5 w-3.5 shrink-0 text-warning/80 transition-transform group-open/adv:rotate-90"
+                    aria-hidden="true"
+                  />
+                  <span>警告与提示（{advisoryCount} 条 · 不阻断自动发布）</span>
                 </span>
+                <span className="text-[11px] font-normal text-muted">点击展开核对，不影响自动过审</span>
               </summary>
               <div className="mt-2.5">
                 <FindingGroupList
                   groups={check.advisoryGroups}
-                  defaultOpen={!hasBlocking}
+                  defaultOpen={false}
+                  blockingSection={false}
+                  files={check.files}
+                  onOpenVariables={onOpenVariables}
+                  onCopy={(text, label) => void copy(text, label)}
+                />
+              </div>
+            </details>
+          ) : null}
+
+          {check.infoGroups.length > 0 ? (
+            <details className="group/info rounded-lg border border-border bg-surface-muted/40 p-3">
+              <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-xs font-medium text-muted [&::-webkit-details-marker]:hidden">
+                <span className="flex items-center gap-1.5">
+                  <ChevronRight
+                    className="h-3.5 w-3.5 shrink-0 text-dim transition-transform group-open/info:rotate-90"
+                    aria-hidden="true"
+                  />
+                  <span>维护信息（{infoCount} 条 · 不阻断自动发布）</span>
+                </span>
+                <span className="text-[11px] font-normal text-dim">点击展开参考</span>
+              </summary>
+              <div className="mt-2.5">
+                <FindingGroupList
+                  groups={check.infoGroups}
+                  defaultOpen={false}
                   blockingSection={false}
                   files={check.files}
                   onOpenVariables={onOpenVariables}

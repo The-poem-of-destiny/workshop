@@ -120,7 +120,12 @@ function isWhitelistedVariableWrite(scope, targetPath) {
   return false;
 }
 
-export function isPathCoveredByWriteDeclarations(scope, targetPath, declarations) {
+export function isPathCoveredByWriteDeclarations(
+  scope,
+  targetPath,
+  declarations,
+  { requireExplicitConfirmation = false } = {},
+) {
   const normalizedTarget = normalizeVariablePath(targetPath, scope);
   if (!normalizedTarget) return false;
   const targetIsRoot = normalizedTarget === "*";
@@ -128,6 +133,7 @@ export function isPathCoveredByWriteDeclarations(scope, targetPath, declarations
 
   for (const decl of declarations) {
     if (!decl || decl.access !== "write" || decl.scope !== scope) continue;
+    if (requireExplicitConfirmation && decl.source === "auto") continue;
     const normalizedDecl = normalizeVariablePath(decl.path, decl.scope);
     if (!normalizedDecl) continue;
     if (normalizedDecl === "*") return true;
@@ -168,7 +174,7 @@ function extractTemplateKeyArgument(node, scopes, scope, visited, depth, state) 
   let combined = node.quasis[0]?.value?.cooked ?? "";
   for (let i = 0; i < node.expressions.length; i++) {
     const part = extractKeyArgument(node.expressions[i], scopes, scope, visited, depth + 1, state);
-    if (part.kind !== "exact") return prefixResult(node.quasis[0]?.value?.cooked ?? "");
+    if (part.kind !== "exact") return prefixResult(part.kind === "prefix" ? combined + part.raw : combined);
     combined += part.raw + (node.quasis[i + 1]?.value?.cooked ?? "");
     if (combined.length > MAX_KEY_EXTRACT_LENGTH) return { kind: "dynamic" };
   }
@@ -376,20 +382,17 @@ function inspectEjsVariableCall(entry, unit, node, scope, scopes, parents, usage
     return;
   }
   if (extractedKey.kind === "prefix" && resolved.scope === "stat_data" && resolved.path === "*") {
-    if (isWrite) {
-      pushDynamicWrite("stat_data");
-    } else {
-      usages.push({
-        entry,
-        index,
-        channel: "ejs",
-        access: "read",
-        scope: "stat_data",
-        path: "*",
-        dynamic: false,
-        apiName: name,
-      });
-    }
+    usages.push({
+      entry,
+      index,
+      channel: "ejs",
+      access: isWrite ? "write" : "read",
+      scope: "stat_data",
+      path: "*",
+      dynamic: false,
+      prefixOnly: true,
+      apiName: name,
+    });
     return;
   }
   if (isRead && resolved.scope === "stat_data" && resolved.path === "*") {
@@ -477,60 +480,18 @@ export function summarizeExtractedVariableUsage(usages) {
   return { entries, dynamicWriteCount };
 }
 
-function formatScopeLabel(scope) {
-  if (scope === "stat_data") return "游戏状态";
-  if (scope === "chat") return "聊天变量";
-  if (scope === "global") return "全局变量";
-  return "消息变量";
-}
-
-function hasKeyStartingWith(sortedKeys, prefix) {
-  let low = 0;
-  let high = sortedKeys.length;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if (sortedKeys[middle] < prefix) low = middle + 1;
-    else high = middle;
-  }
-  return sortedKeys[low]?.startsWith(prefix) ?? false;
-}
-
-function canSuggestDeclaration(usage, uncertainKeys, uncertainKeySet) {
-  if (usage.unresolvedTemplate || usage.prefixOnly !== false || !usage.path || usage.path === "*") return false;
+function isCoreRootUsage(usage) {
+  if (usage.scope !== "stat_data" || !usage.path || usage.path === "*") return false;
   const segments = parseVariablePathSegments(usage.path, usage.scope);
-  if (segments.length === 0 || segments.includes("*")) return false;
-  if (usage.scope === "stat_data" && segments.length === 1 && CORE_VARIABLE_ROOTS.has(segments[0])) {
-    return false;
-  }
-  // A declaration also covers descendant paths, including checks for variable-name templates.
-  const key = usage.scope + ":" + usage.path;
-  return (
-    !uncertainKeySet.has(key) &&
-    !hasKeyStartingWith(uncertainKeys, key + ".") &&
-    !hasKeyStartingWith(uncertainKeys, key + "[")
-  );
+  return segments.length === 1 && CORE_VARIABLE_ROOTS.has(segments[0]);
 }
 
-function addDeclarationActions(records, usages) {
-  const uncertainWrites = usages.filter(
-    (usage) => usage.access === "write" && (usage.prefixOnly || usage.unresolvedTemplate) && usage.path,
-  );
-  const uncertainKeys = uncertainWrites.map((usage) => usage.scope + ":" + usage.path).sort();
-  const unresolvedKeys = new Set(
-    uncertainWrites.filter((usage) => usage.unresolvedTemplate).map((usage) => usage.scope + ":" + usage.path),
-  );
-  const uncertainKeySet = new Set(uncertainKeys);
-  const eligible = new Set(
-    usages
-      .filter((usage) => usage.access === "write" && canSuggestDeclaration(usage, uncertainKeys, uncertainKeySet))
-      .map((usage) => usage.scope + ":" + usage.path),
-  );
+function addDeclarationActions(records) {
   for (const record of records) {
-    if (record.ruleId !== "VAR1") continue;
-    const evidence = record.extra.riskEvidence;
-    const key = evidence.variableScope + ":" + evidence.variablePath;
-    if (unresolvedKeys.has(key)) evidence.variableDeclarationAction = "cannot_infer";
-    else if (eligible.has(key)) evidence.variableDeclarationAction = "add_write";
+    if (record.ruleId !== "VAR1" && record.ruleId !== "VAR3") continue;
+    const evidence = record.extra?.riskEvidence;
+    if (!evidence) continue;
+    evidence.variableDeclarationAction = "confirm_wide_scope";
   }
   return records;
 }
@@ -551,14 +512,14 @@ export function inspectVariableUsageFindings(usages, variableUsage, { includeDec
         severity: "warn",
         title: "存在无法确认路径的动态变量写入",
         index: usage.index,
-        detail: `${usage.apiName || "变量写入"} 使用了运行时动态变量名，自动检查无法确认其是否落在已声明的变量范围内。`,
+        detail: `${usage.apiName || "变量写入"} 使用了运行时动态变量名，自动检查无法确认其具体写入路径。`,
         suggestion: "建议在可行时改用明确字面量或固定前缀路径；该提示不会阻断自动发布。",
       });
       continue;
     }
 
     if (usage.scope === "stat_data" && usage.path === "*") {
-      if (!isPathCoveredByWriteDeclarations("stat_data", "*", declarations)) {
+      if (!isPathCoveredByWriteDeclarations("stat_data", "*", declarations, { requireExplicitConfirmation: true })) {
         const dedupeKey = `${usage.entry.id}:VAR3`;
         if (!reportedUndeclared.has(dedupeKey)) {
           reportedUndeclared.add(dedupeKey);
@@ -566,12 +527,14 @@ export function inspectVariableUsageFindings(usages, variableUsage, { includeDec
             entry: usage.entry,
             ruleId: "VAR3",
             severity: "high",
-            title: "直接整体覆写游戏状态根变量未声明",
+            title: "整体覆写游戏状态根对象需要确认",
             index: usage.index,
-            detail: "代码直接整体写回 stat_data 根对象，但变量使用声明中未声明全部游戏状态（*）的写入权限。",
+            detail: "代码直接整体写回 stat_data 根对象（*），影响范围覆盖全部游戏状态，可能影响其他扩展与存档数据。",
             suggestion:
-              "建议改为只写入具体子路径（如 stat_data.事件.xxx）；若确需整体覆写，请在变量声明中显式声明并提交人工审核。",
-            extra: { riskEvidence: { variableScope: "stat_data", variablePath: "*" } },
+              "建议优先改为只写入具体子路径（如 stat_data.事件.xxx）；如确需整体覆写，请点击「确认使用宽范围写入」后即可正常自动过审。",
+            extra: {
+              riskEvidence: { variableScope: "stat_data", variablePath: "*", wideScopeKind: "root" },
+            },
           });
         }
       }
@@ -582,54 +545,33 @@ export function inspectVariableUsageFindings(usages, variableUsage, { includeDec
       continue;
     }
 
-    if (!isPathCoveredByWriteDeclarations(usage.scope, usage.path, declarations)) {
-      const dedupeKey = `${usage.entry.id}:${usage.scope}:${usage.path}`;
+    // Ordinary variable writes are auto-extracted without blocking. Only wide-scope writes
+    // to the 7 core stat_data top-level domains require one-click author confirmation.
+    if (!isCoreRootUsage(usage)) {
+      continue;
+    }
+
+    if (
+      !isPathCoveredByWriteDeclarations("stat_data", usage.path, declarations, { requireExplicitConfirmation: true })
+    ) {
+      const dedupeKey = `${usage.entry.id}:stat_data:${usage.path}`;
       if (!reportedUndeclared.has(dedupeKey)) {
         reportedUndeclared.add(dedupeKey);
         records.push({
           entry: usage.entry,
           ruleId: "VAR1",
           severity: "high",
-          title: "写入了未声明的变量",
+          title: "写入核心游戏状态顶层域需要确认",
           index: usage.index,
-          detail: `代码向${formatScopeLabel(usage.scope)}「${usage.path}」写入了内容，但该路径未在项目的变量使用声明中标注为“会修改”。`,
-          suggestion: `请在变量使用声明中补充「${usage.path}」（权限设为“会修改”），或移除该写入操作；如有特殊情况可确认后提交人工审核。`,
-          extra: { riskEvidence: { variableScope: usage.scope, variablePath: usage.path } },
+          detail: `代码直接写入了游戏状态核心顶层域「${usage.path}」，影响范围较广，可能影响其他角色或存档数据。`,
+          suggestion: `建议优先缩小到具体子路径（如 ${usage.path}.子项）；如确需使用该宽范围写入，请点击「确认使用宽范围写入」后即可正常自动过审。`,
+          extra: {
+            riskEvidence: { variableScope: "stat_data", variablePath: usage.path, wideScopeKind: "core_domain" },
+          },
         });
       }
     }
   }
 
-  for (const decl of declarations) {
-    if (!decl || decl.access !== "write") continue;
-    const normalized = normalizeVariablePath(decl.path, decl.scope);
-    if (normalized === "*") {
-      records.push({
-        entry: null,
-        ruleId: "VAR4",
-        severity: "warn",
-        visibility: "reviewer_only",
-        title: "声明了全部游戏状态的写入权限",
-        index: 0,
-        detail: `项目在变量使用声明中声明了对${formatScopeLabel(decl.scope)}根路径（*）的写入权限，覆盖范围极广。`,
-        suggestion: "审核时请核对项目是否确有必要整体写入，并确认不会意外影响其他核心状态。",
-      });
-    } else if (decl.scope === "stat_data") {
-      const segments = parseVariablePathSegments(normalized, "stat_data");
-      if (segments.length === 1 && CORE_VARIABLE_ROOTS.has(segments[0])) {
-        records.push({
-          entry: null,
-          ruleId: "VAR4",
-          severity: "warn",
-          visibility: "reviewer_only",
-          title: "声明了核心变量域的整域写入权限",
-          index: 0,
-          detail: `项目声明了整个核心域「${segments[0]}」的写入权限，而非更细的子路径。`,
-          suggestion: "审核时请确认写入范围是否合理，建议作者尽量缩小到具体子路径。",
-        });
-      }
-    }
-  }
-
-  return includeDeclarationActions ? addDeclarationActions(records, usages) : records;
+  return includeDeclarationActions ? addDeclarationActions(records) : records;
 }

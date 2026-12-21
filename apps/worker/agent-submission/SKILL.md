@@ -1,6 +1,6 @@
 ---
 name: workshop-author-submission
-version: "2026-12-20.7"
+version: "2026-12-21.1"
 targetCardVersion: "命定之诗与黄昏之歌 v4.3.4"
 description: 使用工坊「作者投稿专用令牌」查阅参考资料与 JSON Schema、打包/解包世界书与正则、运行官方检查器、创建草稿、上传文件并送审。
 ---
@@ -14,7 +14,7 @@ description: 使用工坊「作者投稿专用令牌」查阅参考资料与 JSO
 `<API_BASE_URL>/api/v1/agent/submission/manifest`
 
 对比返回的清单：
-1. 若 `skillVersion` 与你当前使用的版本（`2026-12-20.7`）不同，或任一文件的 `sha256` 与本地缓存不一致：
+1. 若 `skillVersion` 与你当前使用的版本（`2026-12-21.1`）不同，或任一文件的 `sha256` 与本地缓存不一致：
    - 立即按清单中的 `files.skill.url`、`files.script.url`（`submit.mjs`）、`files.pack.url`（`pack.mjs`）、`files.meta.url` 下载最新文件（**禁止携带 Token**）。
    - 执行本地内容检查时，`submit.mjs check` 会自动按 `files.checker.url` 下载并校验工坊官方 `browser-checker.js`（**同样禁止携带 Token**，不要自行修改检查器代码）。
    - 每个下载的文件必须先计算 SHA-256 并与清单中的 `sha256` 比对，校验一致后再使用。
@@ -61,7 +61,7 @@ node submit.mjs projects
 node submit.mjs draft <projectId>
 node submit.mjs status <projectId>
 
-# 3) 运行工坊官方检查器（含变量声明检查；传入 --metadata 读取 variableUsage）并生成送审体
+# 3) 运行工坊官方检查器（普通变量写入由系统自动提取免手填；仅触发宽范围写入确认时传 --metadata）并生成送审体
 node submit.mjs check --worldbook ./worldbook.json [--regex ./regex.json] [--start ./start.json] [--metadata ./payload.json] --out ./submit-body.json
 
 # 4) 新建项目草稿（先生成并保存 UUID v4 幂等键，断网/超时重试同一意图时务必复用同一个键，避免建出无法删除的多余草稿）
@@ -105,7 +105,7 @@ node pack.mjs pack-regex       ./rx-src ./regex.json
 
 ## 5. 送审门禁、警告提醒与错误处理
 
-1. **送审门禁与警告提醒**：送审前务必运行 `node submit.mjs check`（涉及变量写入时同时传 `--metadata ./payload.json`，并核对返回的 `extractedVariables`）：
+1. **送审门禁、变量自动提取与警告提醒**：送审前务必运行 `node submit.mjs check`（普通变量写入由系统自动提取且不阻断过审，**无需手填 `variableUsage`**；仅在写入 7 个核心顶层域或整体覆写 `stat_data`（`*`）触发 `VAR1`/`VAR3` 时，才需在 `payload.json` 的 `variableUsage` 中添加 `source: "manual"` 的确认项并传入 `--metadata ./payload.json` 复检，确认后即可直接自动过审）：
    - 若结果为 `gate: "block"`（阻断项），必须先修复并复检通过后再送审。
    - 若结果为 `gate: "warn"` 或检出警告/提示项（`warningCount > 0` / `findings` 非空），虽然不阻断送审，但**应在送审前或向作者汇报时简要列出主要警告项与对应条目**，提醒作者核对是否需要调整。
    - 未提供检查结果时服务端会记为 `gate: missing` 并转入人工队列。

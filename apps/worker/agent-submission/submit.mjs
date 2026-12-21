@@ -437,7 +437,7 @@ async function main() {
         "  schemas                                             列出可用的 JSON Schema 定义",
         "  schema <id> [--out <file.schema.json>]              按需拉取并校验指定 JSON Schema",
         "  check [--worldbook f] [--regex f] [--start f] [--metadata payload.json] [--out submit-body.json]",
-        "                                                      调用工坊官方检查器（含变量声明检查）生成送审体",
+        "                                                      调用工坊官方检查器（自动提取变量；宽范围写入时传 --metadata）生成送审体",
         "投稿命令（需要 WORKSHOP_SUBMISSION_TOKEN）:",
         "  me                                                  查看当前令牌对应作者信息",
         "  projects                                            查看本人项目列表",

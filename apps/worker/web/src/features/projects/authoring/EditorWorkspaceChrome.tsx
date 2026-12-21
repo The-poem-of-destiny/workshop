@@ -1,10 +1,10 @@
 import { clsx } from "clsx";
-import { ArrowLeft, Eye } from "lucide-react";
+import { ArrowLeft, Eye, ShieldCheck } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { handleTabListKeyDown, TabButton } from "../../../components/ui/tabs";
-import type { LocalCheck } from "./checker";
 import type { Recovery } from "./draftWrite";
 import type { EditorActions, EditorTabId } from "./editorState";
+import type { SubmissionReadiness } from "./submissionReadiness";
 
 const DRAFT_TABS: ReadonlyArray<{ id: EditorTabId; label: string }> = [
   { id: "profile", label: "作品资料" },
@@ -114,7 +114,7 @@ export function AuthoringHeaderFrame({
             type="button"
             disabled={backDisabled}
             onClick={onBack}
-            className="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-[7px] border border-white/[0.09] bg-transparent px-2.5 text-xs font-medium text-muted transition-colors hover:border-white/[0.16] hover:bg-white/[0.055] hover:text-ink disabled:opacity-50 sm:px-[11px]"
+            className="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-[7px] border border-[#f0c76e]/70 bg-[#f0c76e]/16 px-2.5 text-xs font-semibold text-[#ffd97d] transition-colors hover:border-[#ffd97d] hover:bg-[#f0c76e]/26 hover:text-[#ffebb5] disabled:opacity-50 sm:px-[11px]"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             <span>返回我的项目</span>
@@ -269,8 +269,8 @@ export function EditorTopBar({
   statusText,
   hasError = false,
   onLocateError,
-  check = null,
-  onLocateCheck,
+  readiness = null,
+  onOpenReadiness,
   subtitle,
   activeTab,
   dirtyTabs,
@@ -295,8 +295,8 @@ export function EditorTopBar({
   statusText: string;
   hasError?: boolean;
   onLocateError?: () => void;
-  check?: LocalCheck | null;
-  onLocateCheck?: () => void;
+  readiness?: SubmissionReadiness | null;
+  onOpenReadiness?: () => void;
   subtitle: string;
   activeTab: EditorTabId;
   dirtyTabs: ReadonlySet<EditorTabId>;
@@ -340,25 +340,25 @@ export function EditorTopBar({
               去修改
             </button>
           ) : null}
-          {!readOnly && check && onLocateCheck ? (
+          {!readOnly && readiness && onOpenReadiness ? (
             <button
               type="button"
               disabled={anyBusy}
-              onClick={onLocateCheck}
+              onClick={onOpenReadiness}
+              title="查看过审预判与待处理项（不会提交审核）"
               className={clsx(
-                "inline-flex h-6 items-center rounded-full border px-2.5 text-xs font-medium transition-colors disabled:opacity-50",
-                check.blockingFindings.length > 0
+                "inline-flex h-6 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors disabled:opacity-50",
+                readiness.outcome === "cannot_submit"
                   ? "border-danger/50 bg-danger/12 text-danger hover:border-danger hover:bg-danger/20"
-                  : check.advisoryFindings.length > 0
-                    ? "border-warning/45 bg-warning/10 text-warning hover:border-warning hover:bg-warning/20"
-                    : "border-[rgba(121,201,133,0.4)] bg-[rgba(121,201,133,0.1)] text-[#9ad9a2] hover:border-[#79c985]",
+                  : readiness.outcome === "manual_review"
+                    ? "border-warning/50 bg-warning/12 text-warning hover:border-warning hover:bg-warning/20"
+                    : readiness.outcome === "auto_publish"
+                      ? "border-[rgba(121,201,133,0.45)] bg-[rgba(121,201,133,0.12)] text-[#9ad9a2] hover:border-[#79c985]"
+                      : "border-white/[0.16] bg-surface-raised text-muted hover:border-accent hover:text-ink",
               )}
             >
-              {check.blockingFindings.length > 0
-                ? `自检阻断 ${check.blockingFindings.length}`
-                : check.advisoryFindings.length > 0
-                  ? `自检提示 ${check.advisoryFindings.length}`
-                  : "自检通过"}
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{readiness.pillLabel}</span>
             </button>
           ) : null}
         </>

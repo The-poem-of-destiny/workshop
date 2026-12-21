@@ -29,7 +29,7 @@ updatedAt: "2026-12-20"
 - `char_info.profiles`、`status.externalAvatars.partners`、`status.externalGalleries.partners`、`char_info_visuals`、`char_info.visual`
 
 按下方 `char-info-ejs-builder:start:v2` 托管块规范书写时：
-- **免触发 `VAR1` 阻断**（无需在 `variableUsage` 重复声明）；
+- **自动提取免手填**（普通路径与立绘展示槽位均无需手填 `variableUsage`）；
 - **`profile.characterName` 必须与 `stat_data.关系列表.<角色名>` 的键名完全一致**；
 - 所有图片链接务必使用工坊受信任图床直链（`https://files.catbox.moe/...`、`https://i.ibb.co/...` 或 `https://wsrv.nl/?url=files.catbox.moe/...`）。
 

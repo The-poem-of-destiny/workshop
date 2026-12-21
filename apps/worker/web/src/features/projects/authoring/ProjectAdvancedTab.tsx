@@ -92,11 +92,11 @@ export function ProjectAdvancedTab({
     <div className="flex flex-col gap-5">
       <EditorSectionHeader
         title="进阶声明（全部选填）"
-        scopeLabel={creating ? "上传文件后可自动提取与估算" : "草稿 · 送审后生效"}
+        scopeLabel={creating ? "上传文件后自动识别与估算" : "草稿 · 送审后生效"}
         description={
           creating
-            ? "前置依赖、冲突与推荐搭配需按需手动填写；变量声明和 Token 占用建议创建草稿上传文件后在编辑页自动提取与估算。"
-            : "前置依赖、冲突与推荐搭配需按需手动填写；下方的变量声明与 Token 占用可在上传文件后自动提取与估算。"
+            ? "前置依赖、冲突与推荐搭配需按需手动填写；变量影响与 Token 占用会在上传文件后自动识别与估算。"
+            : "前置依赖、冲突与推荐搭配需按需手动填写；变量影响由系统自动识别（仅宽范围写入需一键确认），Token 占用可按需调整。"
         }
       />
 
@@ -140,15 +140,15 @@ export function ProjectAdvancedTab({
         className={clsx(EDITOR_CARD_CLASS, !creating && EDITOR_SCROLL_MARGIN_CLASS)}
       >
         <div className={creating ? "contents" : "flex flex-wrap items-center gap-2"}>
-          <h4 className="m-0 text-[15px] font-semibold text-ink">变量使用声明</h4>
-          {!creating && form.variableUsage.entries.length > 0 ? (
+          <h4 className="m-0 text-[15px] font-semibold text-ink">变量影响与宽范围确认</h4>
+          {!creating && variablePreview?.status === "ready" && variablePreview.extractedEntries.length > 0 ? (
             <Badge tone="neutral" size="xs">
-              已声明 {form.variableUsage.entries.length} 条
+              自动识别 {variablePreview.extractedEntries.length} 项
             </Badge>
           ) : null}
-          {variablePreview?.status === "ready" && variablePreview.warnings.length > 0 ? (
-            <Badge tone="accent" size="xs">
-              待处理 {variablePreview.warnings.length} 项
+          {variablePreview?.status === "ready" && variablePreview.wideScopeConfirmations.length > 0 ? (
+            <Badge tone="warning" size="xs">
+              待确认宽范围 {variablePreview.wideScopeConfirmations.length} 项
             </Badge>
           ) : null}
         </div>

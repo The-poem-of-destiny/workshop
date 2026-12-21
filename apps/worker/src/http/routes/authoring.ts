@@ -263,8 +263,17 @@ authoringRoutes.delete("/:id/versions/:versionId/entries/:kind/:entryKey", async
   if (response.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   if (response.kind === "author_guild_required") return authorGuildRequired(c);
   const result = response.data;
-  if (!result) return jsonError(c, "conflict", "Entry cannot be deleted from this revision");
-  return c.json(result);
+  if (!result.ok) {
+    const messages = {
+      cannot_empty: "这是当前版本仅剩的最后一条内容，不能直接删空；如需替换，请先在上方上传新文件。",
+      ambiguous_key: "文件中存在多个相同标识的条目，无法安全单独删除；请修改原文件后重新上传替换。",
+      not_found: "未找到对应条目，当前草稿内容可能已变化，请刷新当前内容后再试。",
+      frozen: "当前版本已冻结或已锁定，无法删除条目；如需修改请先新建版本或解除锁定。",
+      version_conflict: "草稿版本已在其他地方更新，请刷新当前内容后再试。",
+    } as const;
+    return jsonError(c, "conflict", messages[result.reason], { reason: result.reason });
+  }
+  return c.json(result.data);
 });
 
 authoringRoutes.delete("/:id/drafts/:workingVersionId", async (c) => {

@@ -154,11 +154,13 @@ export function CurrentVersionEntries({
 }) {
   const { entries, loading, error: readError, refresh } = inventory;
   const [error, setError] = useState<string | null>(null);
+  const [dialogError, setDialogError] = useState<{ message: string; nonRetryable: boolean } | null>(null);
   const [selected, setSelected] = useState<Entry | null>(null);
   const [pending, setPending] = useState(false);
   const [kindFilter, setKindFilter] = useState<"all" | ProjectEntryKind>("all");
   const [query, setQuery] = useState("");
   const current = selected && entries.includes(selected) ? selected : null;
+  const isLastEntry = !loading && !readError && entries.length === 1;
   const panel = useRef<HTMLElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const refreshButton = useRef<HTMLButtonElement>(null);
@@ -205,19 +207,38 @@ export function CurrentVersionEntries({
     return () => cancelAnimationFrame(frame);
   }, [selected, pending, busy, loading, visibleEntries]);
 
+  function parseDeleteError(reason: unknown): { message: string; nonRetryable: boolean } {
+    if (reason instanceof ApiError) {
+      const detailReason =
+        typeof reason.details === "object" && reason.details !== null && "reason" in reason.details
+          ? (reason.details as { reason?: unknown }).reason
+          : null;
+      if (detailReason === "cannot_empty" || detailReason === "ambiguous_key" || detailReason === "frozen") {
+        return { message: formatUserError(reason), nonRetryable: true };
+      }
+      if (reason.status === 409 || reason.status === 412) {
+        const formatted = formatUserError(reason);
+        return {
+          message: formatted || "删除未生效：草稿版本可能已变化或已冻结，请关闭弹窗并刷新当前内容后重试。",
+          nonRetryable: true,
+        };
+      }
+    }
+    return { message: `删除未完成：${formatUserError(reason)}`, nonRetryable: false };
+  }
+
   async function remove(): Promise<void> {
-    if (!current || busy || pending || dirty || frozen || loading) return;
+    if (!current || busy || pending || dirty || frozen || loading || isLastEntry) return;
     setPending(true);
     setError(null);
+    setDialogError(null);
     try {
       await onDelete(current.kind, current.key);
       setSelected(null);
     } catch (reason) {
-      setError(
-        reason instanceof ApiError && (reason.status === 409 || reason.status === 412)
-          ? "删除未生效：版本可能已变化、已冻结，或删除后不满足必需内容。请刷新当前内容后重试；必要时先上传替代内容或新建版本。"
-          : `删除未完成：${formatUserError(reason)}`,
-      );
+      const parsed = parseDeleteError(reason);
+      setError(parsed.message);
+      setDialogError(parsed);
     } finally {
       setPending(false);
     }
@@ -315,6 +336,12 @@ export function CurrentVersionEntries({
             </p>
           ) : null}
 
+          {isLastEntry && !frozen ? (
+            <p className="m-0 rounded-md border border-border bg-surface-muted px-3 py-2 text-xs text-muted">
+              当前版本仅剩最后 1 条内容，不能直接删空；如需更换，请先在上方上传新文件后再删除旧条目。
+            </p>
+          ) : null}
+
           {visibleEntries.length === 0 ? (
             <p className="m-0 rounded-lg border border-border bg-surface-input py-5 text-center text-xs text-dim">
               没有匹配当前筛选条件的已保存条目。
@@ -344,10 +371,17 @@ export function CurrentVersionEntries({
                   </div>
                   <button
                     type="button"
-                    disabled={busy || pending || dirty || frozen || loading}
-                    title={dirty ? "请先保存未保存的资料或上传待传文件后再删除条目" : undefined}
+                    disabled={busy || pending || dirty || frozen || loading || isLastEntry}
+                    title={
+                      isLastEntry
+                        ? "这是当前版本仅剩的最后 1 条内容，不能直接删空；如需替换请先上传新文件"
+                        : dirty
+                          ? "请先保存未保存的资料或上传待传文件后再删除条目"
+                          : undefined
+                    }
                     onClick={() => {
                       setError(null);
+                      setDialogError(null);
                       restore.current = {
                         index,
                         top: panel.current?.getBoundingClientRect().top ?? 0,
@@ -382,11 +416,17 @@ export function CurrentVersionEntries({
             : undefined
         }
         confirmLabel="确认删除条目"
+        confirmDisabled={Boolean(dialogError?.nonRetryable)}
         danger
         busy={pending || busy}
         onConfirm={() => void remove()}
-        onCancel={() => setSelected(null)}
-      />
+        onCancel={() => {
+          setDialogError(null);
+          setSelected(null);
+        }}
+      >
+        {dialogError ? <FieldError role="alert">{dialogError.message}</FieldError> : null}
+      </ConfirmDialog>
     </section>
   );
 }

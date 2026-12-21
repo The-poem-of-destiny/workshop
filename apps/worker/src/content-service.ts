@@ -5,6 +5,7 @@ import {
   inspectProjectMetadata,
   type ProjectEntryKind,
   serializeRegexBehavior,
+  syncExtractedVariableUsage,
   validateProjectContentPresence,
   validateProjectContentText,
   type WorldbookTokenEstimate,
@@ -210,6 +211,26 @@ export class ContentService implements DurableObject {
     });
     const reportHash = await sha256(storedReport);
     const checkedAt = new Date().toISOString();
+    const extractionComplete =
+      Array.isArray(report.extractedVariables?.entries) &&
+      !hasCheckerLimitFinding(report) &&
+      !report.findings.some(
+        (item) =>
+          item.ruleId === "FILE" ||
+          item.ruleId === "CHECKER-INTERNAL" ||
+          item.ruleId === "EJS-PARSE" ||
+          item.ruleId === "JS-PARSE",
+      );
+    let syncedVariableUsageJson: string | null | undefined;
+    if (extractionComplete && report.extractedVariables) {
+      const synced = syncExtractedVariableUsage(parsedVariableUsage, report.extractedVariables.entries);
+      if (synced === null) {
+        syncedVariableUsageJson = null;
+      } else {
+        const validated = variableUsageSchema.safeParse(synced);
+        if (validated.success) syncedVariableUsageJson = JSON.stringify(validated.data);
+      }
+    }
     if (
       !(await data.contentRecordRun(
         submissionId,
@@ -219,6 +240,7 @@ export class ContentService implements DurableObject {
         reportHash,
         Date.now() - startedAt,
         checkedAt,
+        syncedVariableUsageJson,
       ))
     ) {
       return Response.json({ skipped: "lease_replaced" });

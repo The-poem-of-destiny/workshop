@@ -19,6 +19,7 @@ export function ProjectFilesSection({
   check,
   onDelete,
   onOpenVariables,
+  onOpenReadiness,
   onNotice,
   onError,
 }: {
@@ -35,6 +36,7 @@ export function ProjectFilesSection({
   check: LocalCheck | null;
   onDelete: (kind: "worldbook" | "regex" | "start", key: string) => Promise<void>;
   onOpenVariables: () => void;
+  onOpenReadiness?: () => void;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
@@ -65,7 +67,13 @@ export function ProjectFilesSection({
       ) : null}
 
       {check ? (
-        <CheckPanel check={check} onOpenVariables={onOpenVariables} onNotice={onNotice} onError={onError} />
+        <CheckPanel
+          check={check}
+          onOpenVariables={onOpenVariables}
+          onOpenReadiness={onOpenReadiness}
+          onNotice={onNotice}
+          onError={onError}
+        />
       ) : null}
 
       {inventory ? (

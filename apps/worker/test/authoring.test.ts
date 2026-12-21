@@ -931,12 +931,48 @@ describe("authoring write paths", () => {
     expect(Object.keys(remainingWb.entries)).toEqual(["1"]);
     expect(remainingWb.entries["1"]?.content).toBe("second");
 
-    // Deleting the sole remaining entry on a worldbook-only project fails with 409
+    // Deleting the sole remaining entry on a worldbook-only project fails with 409 and specific reason
     const deleteLast = await request(
       `/${wbOnly.project.id}/versions/${afterFirst.versionId}/entries/worldbook/${encodeURIComponent("object:1")}`,
       { method: "DELETE", headers: { "if-match": String(afterFirst.rowVersion) } },
     );
     expect(deleteLast.status).toBe(409);
+    await expect(deleteLast.json()).resolves.toMatchObject({
+      error: { code: "conflict", details: { reason: "cannot_empty" } },
+    });
+
+    // Duplicate UIDs in legacy/migrated array worldbooks refuse ambiguous single-entry deletion without mutating content
+    const dupRes = await request("/", {
+      method: "POST",
+      body: JSON.stringify({ title: "Duplicate UID worldbook", projectType: "角色" }),
+    });
+    const dupDraft = (await dupRes.json()) as { project: { id: string }; workingVersionId: string };
+    const dupBook = JSON.stringify({
+      entries: [
+        { uid: 7, name: "Dup A", content: "first" },
+        { uid: 7, name: "Dup B", content: "second" },
+      ],
+    });
+    const dupUploaded = await upsertAsset(
+      bindings.DB,
+      bindings.R2,
+      dupDraft.project.id,
+      dupDraft.workingVersionId,
+      1,
+      "worldbook",
+      new TextEncoder().encode(dupBook).buffer,
+      "application/json",
+      2,
+    );
+    expect(dupUploaded).not.toBeNull();
+    const deleteDup = await request(
+      `/${dupDraft.project.id}/versions/${dupDraft.workingVersionId}/entries/worldbook/${encodeURIComponent("uid:7")}`,
+      { method: "DELETE", headers: { "if-match": String(dupUploaded?.rowVersion ?? 2) } },
+    );
+    expect(deleteDup.status).toBe(409);
+    await expect(deleteDup.json()).resolves.toMatchObject({
+      error: { code: "conflict", details: { reason: "ambiguous_key" } },
+    });
 
     // 2. Hybrid (worldbook + regex) project
     const hybridRes = await request("/", {

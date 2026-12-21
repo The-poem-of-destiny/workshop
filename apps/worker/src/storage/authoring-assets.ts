@@ -100,26 +100,33 @@ function estimateAfterDeletion(raw: unknown, removedKey: string, next: unknown, 
   return mergedWorldbookEstimate(next, annotations);
 }
 
-function removeSerializedEntry(
-  raw: unknown,
-  kind: ProjectEntryKind,
-  entryKey: string,
-): { text: string; entryCount: number } | null {
+export type DeleteProjectEntryFailureReason =
+  "version_conflict" | "frozen" | "not_found" | "ambiguous_key" | "cannot_empty";
+
+export type DeleteProjectEntryResult =
+  { ok: true; data: DeleteProjectEntryResponse } | { ok: false; reason: DeleteProjectEntryFailureReason };
+
+type RemoveSerializedEntryResult =
+  { ok: true; text: string; entryCount: number } | { ok: false; reason: "not_found" | "ambiguous_key" };
+
+function removeSerializedEntry(raw: unknown, kind: ProjectEntryKind, entryKey: string): RemoveSerializedEntryResult {
   if (kind === "start") {
     try {
       const removed = removeStartPackEntry(raw, entryKey);
-      if (!removed.found) return null;
-      return { text: removed.serialized, entryCount: removed.remaining };
+      if (!removed.found) return { ok: false, reason: "not_found" };
+      return { ok: true, text: removed.serialized, entryCount: removed.remaining };
     } catch {
-      return null;
+      return { ok: false, reason: "not_found" };
     }
   }
 
   const array = z.array(z.record(z.string(), z.unknown())).safeParse(raw);
   if (array.success) {
     const next = array.data.filter((value, index) => getProjectEntryKey(kind, value, index) !== entryKey);
-    if (next.length !== array.data.length - 1) return null;
-    return { text: JSON.stringify(next), entryCount: extractProjectEntries(next, kind).length };
+    const removedCount = array.data.length - next.length;
+    if (removedCount === 0) return { ok: false, reason: "not_found" };
+    if (removedCount > 1) return { ok: false, reason: "ambiguous_key" };
+    return { ok: true, text: JSON.stringify(next), entryCount: extractProjectEntries(next, kind).length };
   }
 
   const container = z
@@ -134,31 +141,38 @@ function removeSerializedEntry(
   if (container.success && !(kind === "regex" && isProjectRegexEntry(raw))) {
     if (Array.isArray(container.data.entries)) {
       const next = container.data.entries.filter((value, index) => getProjectEntryKey(kind, value, index) !== entryKey);
-      if (next.length !== container.data.entries.length - 1) return null;
+      const removedCount = container.data.entries.length - next.length;
+      if (removedCount === 0) return { ok: false, reason: "not_found" };
+      if (removedCount > 1) return { ok: false, reason: "ambiguous_key" };
       const updated = { ...container.data, entries: next };
       return {
+        ok: true,
         text: JSON.stringify(updated),
         entryCount: extractProjectEntries(updated, kind).length,
       };
     }
     const next = { ...container.data.entries };
-    let removed = false;
+    let removedCount = 0;
     for (const [key, value] of Object.entries(next)) {
       if (getProjectEntryKey(kind, value, 0, key) !== entryKey) continue;
       delete next[key];
-      removed = true;
+      removedCount += 1;
     }
-    if (!removed) return null;
+    if (removedCount === 0) return { ok: false, reason: "not_found" };
+    if (removedCount > 1) return { ok: false, reason: "ambiguous_key" };
     const updated = { ...container.data, entries: next };
     return {
+      ok: true,
       text: JSON.stringify(updated),
       entryCount: extractProjectEntries(updated, kind).length,
     };
   }
 
   const single = z.record(z.string(), z.unknown()).safeParse(raw);
-  if (!single.success || kind !== "regex" || getProjectEntryKey(kind, single.data, 0) !== entryKey) return null;
-  return { text: "[]", entryCount: 0 };
+  if (!single.success || kind !== "regex" || getProjectEntryKey(kind, single.data, 0) !== entryKey) {
+    return { ok: false, reason: "not_found" };
+  }
+  return { ok: true, text: "[]", entryCount: 0 };
 }
 
 export async function deleteProjectEntry(
@@ -170,38 +184,41 @@ export async function deleteProjectEntry(
   kind: ProjectEntryKind,
   entryKey: string,
   expectedVersion: number,
-): Promise<DeleteProjectEntryResponse | null> {
+): Promise<DeleteProjectEntryResult> {
   const current = await getWorkingVersion(db, projectId, session);
-  if (!current || current.row_version !== expectedVersion || current.working_version_id !== versionId) return null;
+  if (!current || current.row_version !== expectedVersion || current.working_version_id !== versionId) {
+    return { ok: false, reason: "version_conflict" };
+  }
   if (
     current.working_version_frozen ||
     current.archived_at !== null ||
     (current.published_version_id !== null && current.visibility !== "public")
-  )
-    return null;
+  ) {
+    return { ok: false, reason: "frozen" };
+  }
   const asset = await db
     .prepare(`
     SELECT r2_key, mime FROM assets WHERE version_id = ? AND kind = ?
   `)
     .bind(versionId, kind)
     .first<{ r2_key: string; mime: string }>();
-  if (!asset) return null;
+  if (!asset) return { ok: false, reason: "not_found" };
   const object = await r2.get(asset.r2_key);
-  if (!object) return null;
+  if (!object) return { ok: false, reason: "not_found" };
   let raw: unknown;
   try {
     raw = JSON.parse(await object.text());
   } catch {
-    return null;
+    return { ok: false, reason: "not_found" };
   }
   const removed = removeSerializedEntry(raw, kind, entryKey);
-  if (!removed) return null;
+  if (!removed.ok) return { ok: false, reason: removed.reason };
 
   const sourceCounts = await db
     .prepare("SELECT worldbook_count, regex_count, start_count FROM project_versions WHERE id = ?")
     .bind(versionId)
     .first<{ worldbook_count: number; regex_count: number; start_count: number }>();
-  if (!sourceCounts) return null;
+  if (!sourceCounts) return { ok: false, reason: "version_conflict" };
   const retained = await db
     .prepare(`
     SELECT kind, r2_key, sha256, bytes, mime FROM assets
@@ -222,7 +239,7 @@ export async function deleteProjectEntry(
       regex: nextCounts.regex > 0,
       start: nextCounts.start > 0,
     });
-    if (!content.valid) return null;
+    if (!content.valid) return { ok: false, reason: "cannot_empty" };
   }
 
   const nextVersionId = crypto.randomUUID();
@@ -263,11 +280,14 @@ export async function deleteProjectEntry(
     assets,
   });
   // Failed CAS leaves an immutable orphan; never delete a key another version may share.
-  if (!revision) return null;
+  if (!revision) return { ok: false, reason: "version_conflict" };
   return {
-    ...revision,
-    entryCount: removed.entryCount,
-    ...(authorTokenEstimate === undefined ? {} : { authorTokenEstimate }),
+    ok: true,
+    data: {
+      ...revision,
+      entryCount: removed.entryCount,
+      ...(authorTokenEstimate === undefined ? {} : { authorTokenEstimate }),
+    },
   };
 }
 

@@ -768,7 +768,7 @@ async function checkWithdrawalWithExistingDraft(page, editor) {
   const button = (name) => page.getByRole("button", { name, exact: true });
   // Saved draft assets now run local check automatically; wait for the blocking finding to surface
   // so submitting routes to manual review instead of auto-publishing.
-  await editor.getByRole("button", { name: /^自检阻断 / }).waitFor();
+  await editor.getByRole("button", { name: /^预计转人工 / }).waitFor();
   await button("核对送审").click();
   await button("忽略阻断，提交人工审核").click();
   const [created] = await Promise.all([
@@ -781,7 +781,7 @@ async function checkWithdrawalWithExistingDraft(page, editor) {
   await openEditorTab(editor, "合集、记录与管理");
   const pending = editor.locator(".submission-item").first();
   const submittedAt = await pending.getByText(/^提交于 /).textContent();
-  await editor.getByRole("button", { name: /^自检阻断 / }).waitFor();
+  await editor.getByRole("button", { name: /^预计转人工 / }).waitFor();
   await button("核对送审").click();
   const replace = page.getByRole("dialog").filter({ has: button("忽略阻断并替换送审") });
   await replace.waitFor();
@@ -803,6 +803,7 @@ async function checkWithdrawalWithExistingDraft(page, editor) {
         entries: [
           { uid: 2, comment: "草稿条目", content: "正文" },
           { uid: 3, comment: "保留条目", content: "正文" },
+          { uid: 4, comment: "备用条目", content: "正文" },
         ],
       }),
     ),

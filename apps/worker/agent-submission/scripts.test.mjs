@@ -298,20 +298,51 @@ describe("pack.mjs worldbook and regex round-trip", () => {
 });
 
 describe("submit.mjs local check, optimistic locking, and idempotency", () => {
-  it("enforces variableUsage via official browser-checker.js and supports --metadata", () => {
+  it("auto-extracts ordinary writes without --metadata and requires confirmation only for wide-scope writes", () => {
     const dir = createTempDir();
-    const wbPath = path.join(dir, "wb.json");
+    const ordinaryWbPath = path.join(dir, "ordinary.json");
+    const wideWbPath = path.join(dir, "wide.json");
     const metaPath = path.join(dir, "meta.json");
     const outPath = path.join(dir, "submit-body.json");
 
     writeFileSync(
-      wbPath,
+      ordinaryWbPath,
       JSON.stringify({
         entries: {
           0: {
             uid: 0,
-            comment: "测试事件",
+            comment: "普通事件",
             content: "<%_ { setMessageVar('stat_data.事件.信号', ['ev_1']); } _%>",
+          },
+        },
+      }),
+      "utf8",
+    );
+
+    const ordinaryRes = runNodeScript(SUBMIT_SCRIPT, [
+      "check",
+      "--worldbook",
+      ordinaryWbPath,
+      "--checker-file",
+      BROWSER_CHECKER_PATH,
+    ]);
+    assert.equal(ordinaryRes.ok, true);
+    const ordinaryReport = JSON.parse(ordinaryRes.stdout);
+    assert.equal(ordinaryReport.data.gate, "pass");
+    assert.equal(ordinaryReport.data.findingCount, 0);
+    assert.equal(
+      ordinaryReport.data.extractedVariables?.entries.some((v) => v.path === "事件.信号"),
+      true,
+    );
+
+    writeFileSync(
+      wideWbPath,
+      JSON.stringify({
+        entries: {
+          0: {
+            uid: 0,
+            comment: "宽范围写入",
+            content: "<%_ { setMessageVar('stat_data.关系列表', {}); } _%>",
           },
         },
       }),
@@ -321,7 +352,7 @@ describe("submit.mjs local check, optimistic locking, and idempotency", () => {
     const withoutMeta = runNodeScript(SUBMIT_SCRIPT, [
       "check",
       "--worldbook",
-      wbPath,
+      wideWbPath,
       "--checker-file",
       BROWSER_CHECKER_PATH,
     ]);
@@ -332,17 +363,13 @@ describe("submit.mjs local check, optimistic locking, and idempotency", () => {
       reportWithout.data.findings.some((f) => f.ruleId === "VAR1"),
       true,
     );
-    assert.equal(
-      reportWithout.data.extractedVariables?.entries.some((v) => v.path === "事件.信号"),
-      true,
-    );
 
     writeFileSync(
       metaPath,
       JSON.stringify({
         variableUsage: {
           schemaVersion: 1,
-          entries: [{ scope: "stat_data", path: "事件.信号", access: "write", note: "测试信号" }],
+          entries: [{ scope: "stat_data", path: "关系列表", access: "write", source: "manual" }],
         },
       }),
       "utf8",
@@ -350,7 +377,7 @@ describe("submit.mjs local check, optimistic locking, and idempotency", () => {
     const withMeta = runNodeScript(SUBMIT_SCRIPT, [
       "check",
       "--worldbook",
-      wbPath,
+      wideWbPath,
       "--metadata",
       metaPath,
       "--checker-file",

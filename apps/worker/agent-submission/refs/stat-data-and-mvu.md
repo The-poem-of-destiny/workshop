@@ -24,7 +24,7 @@ updatedAt: "2026-12-20"
 | 覆盖/删除 `/事件/信号` | 仅追加 `/事件/信号/-`（如需清理，仅允许在 EJS 中精准移除本模组自有中间信号，严禁误伤他人数据，详见 `custom-state-and-events`） |
 
 - `stat_data.事件` 对模型默认不可见；`背包` 数量 ≤ 0 会自动移除；`主角.升级所需经验` 在 Lv.25 为 `"MAX"`。
-- 在 EJS 中通过 `setMessageVar` 写入 `stat_data.*` 时，需在项目元数据 `variableUsage` 中如实声明。
+- 在 EJS 中通过 `setMessageVar` 写入具体子路径（如 `stat_data.事件.xxx`）时，系统会自动提取并在详情页展示，无需手填 `variableUsage`；仅直接覆写 7 个核心顶层域或 `stat_data` 根对象时才需要显式确认。
 
 ## 2. 本体世界书公共函数（注意 4.3.4 与 4.4+ 版本差异！）
 

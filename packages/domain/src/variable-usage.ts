@@ -210,11 +210,24 @@ export interface MergeExtractedVariableUsageResult {
   overflowCount: number;
 }
 
+const CONTROL_CHAR_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+const VALID_SCOPES = new Set<string>(VARIABLE_SCOPES);
+const VALID_ACCESS = new Set<string>(VARIABLE_ACCESS_MODES);
+
 function indexExtractedEntries(extracted: readonly VariableUsageEntry[]): Map<string, VariableUsageEntry> {
   const map = new Map<string, VariableUsageEntry>();
   for (const item of extracted) {
+    if (
+      !item ||
+      typeof item !== "object" ||
+      typeof item.path !== "string" ||
+      !VALID_SCOPES.has(item.scope) ||
+      !VALID_ACCESS.has(item.access)
+    ) {
+      continue;
+    }
     const path = normalizeVariablePath(item.path, item.scope);
-    if (!path) continue;
+    if (!path || path.length > MAX_VARIABLE_PATH_LENGTH || CONTROL_CHAR_RE.test(path)) continue;
     const key = `${item.scope}:${path}`;
     const prev = map.get(key);
     if (!prev) {
@@ -259,4 +272,63 @@ export function mergeExtractedVariableUsage(
     usage: { schemaVersion: 1, entries: [...entries, ...accepted] },
     overflowCount: newEntries.length - accepted.length,
   };
+}
+
+/**
+ * Refresh automatically extracted entries against the current code while preserving
+ * all explicit author confirmations (`source === "manual"`) and any entries carrying
+ * custom notes from existing/legacy projects.
+ */
+export function syncExtractedVariableUsage(
+  existing: VariableUsage | null | undefined,
+  extracted: readonly VariableUsageEntry[],
+): VariableUsage | null {
+  const extractedByKey = indexExtractedEntries(extracted);
+  const preserved: VariableUsageEntry[] = [];
+  const preservedKeys = new Set<string>();
+
+  for (const rawEntry of existing?.entries ?? []) {
+    const normalizedPath = normalizeVariablePath(rawEntry.path, rawEntry.scope);
+    if (!normalizedPath) continue;
+    const hasNote = typeof rawEntry.note === "string" && rawEntry.note.trim().length > 0;
+    if (rawEntry.source !== "manual" && !hasNote) continue;
+    const key = `${rawEntry.scope}:${normalizedPath}`;
+    if (preservedKeys.has(key)) continue;
+    preservedKeys.add(key);
+    const autoMatch = extractedByKey.get(key);
+    const upgradedToWrite = rawEntry.access === "read" && autoMatch?.access === "write";
+    const nextAccess = upgradedToWrite ? "write" : rawEntry.access;
+    // Never turn a legacy read-only declaration into an explicit manual wide-scope write confirmation.
+    const nextSource =
+      upgradedToWrite && isWideScopeVariableWrite({ ...rawEntry, path: normalizedPath, access: "write" }) !== null
+        ? "auto"
+        : rawEntry.source;
+    preserved.push({
+      ...rawEntry,
+      path: normalizedPath,
+      access: nextAccess,
+      source: nextSource,
+    });
+  }
+
+  // Keep explicit wide-scope confirmations ahead of ordinary preserved entries if capped at MAX_VARIABLE_USAGE_ENTRIES.
+  preserved.sort((left, right) => {
+    const leftWide = left.source === "manual" && isWideScopeVariableWrite(left) !== null ? 0 : 1;
+    const rightWide = right.source === "manual" && isWideScopeVariableWrite(right) !== null ? 0 : 1;
+    return leftWide - rightWide;
+  });
+
+  const autoAdditions = [...extractedByKey.entries()]
+    .filter(([key]) => !preservedKeys.has(key))
+    .map(([, entry]) => entry)
+    .sort((left, right) => {
+      if (left.access !== right.access) return left.access === "write" ? -1 : 1;
+      if (left.scope !== right.scope) return left.scope.localeCompare(right.scope);
+      return left.path.localeCompare(right.path, "zh-CN");
+    });
+
+  const keptPreserved = preserved.slice(0, MAX_VARIABLE_USAGE_ENTRIES);
+  const remainingSlots = Math.max(0, MAX_VARIABLE_USAGE_ENTRIES - keptPreserved.length);
+  const entries = [...keptPreserved, ...autoAdditions.slice(0, remainingSlots)];
+  return entries.length > 0 ? { schemaVersion: 1, entries } : null;
 }
