@@ -344,7 +344,7 @@ export function WorkshopWorkspaces({
         onInspect={inspectInstall}
         onBatchUpdate={runBatchUpdate}
       />
-      <ManualContentWorkspace />
+      {import.meta.env.VITE_WORKSHOP_MANUAL_ASSOCIATION === "1" ? <ManualContentWorkspace /> : null}
     </>
   ) : (
     children

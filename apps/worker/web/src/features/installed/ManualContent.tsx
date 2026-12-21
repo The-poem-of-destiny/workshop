@@ -9,7 +9,6 @@ import type { HostContext } from "./hostConnectionStatus";
 type Project = { id: string; title: string };
 type Connection = { bridge: InstallBridge; context: HostContext };
 type Mode = { project: Project; scope?: ManualContentScope };
-const enabled = import.meta.env.VITE_WORKSHOP_MANUAL_ASSOCIATION === "1";
 const scopeName = (scope: ManualContentScope) =>
   scope.kind === "worldbook" ? `世界书：${scope.name}` : "当前角色卡正则";
 const safeError = (reason: unknown) =>
@@ -19,10 +18,7 @@ const pageSize = 40;
 const maxSelection = 200;
 
 function canUseManualContent(bridge: InstallBridge | null, context: HostContext | null): boolean {
-  return (
-    enabled &&
-    Boolean(bridge && context?.connected && context.manualAssociationProtocol === MANUAL_ASSOCIATION_PROTOCOL)
-  );
+  return Boolean(bridge && context?.connected && context.manualAssociationProtocol === MANUAL_ASSOCIATION_PROTOCOL);
 }
 
 function Editor({
@@ -401,7 +397,7 @@ function ManualContentList({ bridge, context }: Connection) {
   );
 }
 
-const ManualConnection = createContext<Connection | "unsupported" | null>(null);
+const ManualConnection = /* @__PURE__ */ createContext<Connection | "unsupported" | null>(null);
 
 export function ManualContentProvider({
   bridge,
@@ -417,7 +413,7 @@ export function ManualContentProvider({
       value={
         bridge && context && canUseManualContent(bridge, context)
           ? { bridge, context }
-          : enabled && context?.connected
+          : context?.connected
             ? "unsupported"
             : null
       }

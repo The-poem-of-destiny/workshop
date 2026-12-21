@@ -302,7 +302,9 @@ function DetailInstallCard({
           >
             {installState === "notInstalled" ? "安装到角色卡 / 世界书" : "安装到新位置"}
           </button>
-          <ManualContentProjectEntry project={project} disabled={installing} />
+          {import.meta.env.VITE_WORKSHOP_MANUAL_ASSOCIATION === "1" ? (
+            <ManualContentProjectEntry project={project} disabled={installing} />
+          ) : null}
           {installState !== "notInstalled" ? (
             <button
               type="button"

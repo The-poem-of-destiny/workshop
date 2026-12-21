@@ -1,6 +1,6 @@
 import { PRESET_TAG_GROUPS, type ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   api,
@@ -536,6 +536,19 @@ function MobileSidebarBackdrop({ onClose }: { onClose: () => void }) {
   );
 }
 
+function withManualContent(
+  host: Pick<ReturnType<typeof useHostConnection>, "bridge" | "context">,
+  children: ReactNode,
+) {
+  return import.meta.env.VITE_WORKSHOP_MANUAL_ASSOCIATION === "1" ? (
+    <ManualContentProvider bridge={host.bridge} context={host.context}>
+      {children}
+    </ManualContentProvider>
+  ) : (
+    children
+  );
+}
+
 export function App() {
   const [initialProjectSelection, setInitialProjectSelection] = useState<{
     id: string;
@@ -937,11 +950,8 @@ export function App() {
     </div>
   );
 
-  return (
-    <ManualContentProvider bridge={host.bridge} context={host.context}>
-      <ExternalUrlContext.Provider value={canHostOpenExternalUrl ? openLink : null}>
-        {shell}
-      </ExternalUrlContext.Provider>
-    </ManualContentProvider>
+  return withManualContent(
+    host,
+    <ExternalUrlContext.Provider value={canHostOpenExternalUrl ? openLink : null}>{shell}</ExternalUrlContext.Provider>,
   );
 }
