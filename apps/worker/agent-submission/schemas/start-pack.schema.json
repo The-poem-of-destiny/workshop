@@ -361,7 +361,7 @@
       }
     },
     "StartSelectionBinding": {
-      "description": "把装备、物品、资产、技能或伙伴绑定到某个开局。placement 只用于装备：equipped 为已装备，inventory 为放入背包。",
+      "description": "把装备、物品、资产、技能或伙伴绑定到某个开局。placement 只用于装备：equipped 为已装备（省略时的默认行为），inventory 为放入背包。",
       "oneOf": [
         {
           "type": "object",
@@ -406,7 +406,7 @@
           "$ref": "#/$defs/StartNonEmptyStringBinding"
         },
         "character": {
-          "description": "可选字段都是角色创建时的绑定值，不是存档 stat_data 或 MVU Patch。角色塑造可仅绑定相关路径，不必把所有属性都填满。",
+          "description": "可选字段都是角色创建时的绑定值，不是存档 stat_data 或 MVU Patch。只绑定需要的路径。非零 basePoints.* 要同时绑定 talentLevel，基础点合计不能超过该档预算；非零 attributePoints.* 要同时绑定 level，额外点合计不能超过等级减 1。",
           "type": "object",
           "additionalProperties": false,
           "properties": {

@@ -46,7 +46,7 @@
       "maxLength": 80
     },
     "tags": {
-      "description": "供玩家筛选的预设标签；使用工坊词表中的现有标签及组合，不自造词。",
+      "description": "供玩家筛选的普通标签，优先使用工坊预设词，必要时可补充自定义词。不要用标签代替主分类或「还包含」分类。",
       "type": "array",
       "maxItems": 20,
       "uniqueItems": true,
@@ -90,7 +90,7 @@
   },
   "$defs": {
     "RequirementTarget": {
-      "description": "工坊作品用 project（projectId）；本体里的世界书或正则条目用 original-entry（entryKind 和条目键）；无法用这两类标识的外部项目用 external（文字说明）。",
+      "description": "站内作品用 project（填写 projectId），本体里的世界书或正则用 original-entry（填写 entryKind 及条目名称或关键词），其他内容用 external（文字说明）。",
       "oneOf": [
         {
           "type": "object",
@@ -99,7 +99,11 @@
           "properties": {
             "kind": { "const": "project" },
             "projectId": { "type": "string", "minLength": 1, "maxLength": 80 },
-            "versionConstraint": { "type": "string", "maxLength": 200 }
+            "versionConstraint": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "给玩家看的适用版本说明（例如「需 v1.2 及以上」），工坊不自动执行版本比较。"
+            }
           }
         },
         {
@@ -109,7 +113,12 @@
           "properties": {
             "kind": { "const": "original-entry" },
             "entryKind": { "enum": ["worldbook", "regex"] },
-            "key": { "type": "string", "minLength": 1, "maxLength": 1000 },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000,
+              "description": "原卡条目名称或能识别它的关键词，不是 Token 标注中的 entryKey。"
+            },
             "name": { "type": "string", "maxLength": 500 }
           }
         },
@@ -227,6 +236,7 @@
       }
     },
     "AuthorTokenEstimate": {
+      "description": "逐条标注要先上传最终版世界书，再用上传回执里的最新 rowVersion 保存标注。第一次上传前若先写了 entries，没有旧世界书可比对，上传会清掉这份标注（含总量）。之后替换世界书也可能删去无法确认的条目标注，并用保留的标注重算总量；请重新核对。",
       "type": "object",
       "additionalProperties": false,
       "required": ["schemaVersion"],
@@ -246,7 +256,7 @@
           "$ref": "#/$defs/TokenRange"
         },
         "entries": {
-          "description": "键是上传世界书的 entryKey，不是显示名称：对象型用 object:<原键>，数组型通常用 uid:<UID>，无稳定标识才用 index:<从 0 起的序号>。只填有实测的条目；其余可用静态值参与合计。仅提交 entries 不会自动生成首次详情的作者总量；要展示总量请同时提交合计后的 constant 和/或 peak。",
+          "description": "键是上传世界书的 entryKey，不是显示名称：对象型用 object:<原键>，数组型通常用 uid:<UID>，无稳定标识才用 index:<从 0 起的序号>。只填有实测的条目。合计常态时仅累加默认启用条目，依次采用 constant、静态值；合计最高时累加全部条目，依次采用 peak、constant、静态值。仅提交 entries 不会自动生成详情的作者总量；要展示总量请同时提交合计后的 constant 和/或 peak。",
           "type": "object",
           "maxProperties": 2000,
           "propertyNames": { "minLength": 1, "maxLength": 200 },
