@@ -323,6 +323,46 @@ export function createManualAssociations(
     if (store.storage.getItem(store.key) !== value) throw new Error("无法确认关联记录已保存；请重新打开后核对。");
   }
 
+  async function prepareLinkRows(candidates: Candidate[], tokens: string[], elsewhere: Set<string>, previous?: Link) {
+    const currentTargets = new Map(candidates.map((item) => [item.public.token, item]));
+    const expected = new Map<string, string>();
+    const chosen: LinkRow[] = [];
+    for (const token of tokens) {
+      const candidate = currentTargets.get(token);
+      if (!candidate || elsewhere.has(candidate.public.locator))
+        throw new Error("选中的条目已变化或已经关联，请重新查找。");
+      expected.set(candidate.public.locator, stable(candidate.row));
+      chosen.push({ locator: candidate.public.locator, digest: await fingerprint(candidate.row) });
+    }
+    const previousRows = new Map(candidates.map((item) => [item.public.locator, item]));
+    const previouslyMatched = new Map<string, string>();
+    for (const item of previous?.rows ?? []) {
+      const candidate = previousRows.get(item.locator);
+      if (candidate && (await fingerprint(candidate.row)) === item.digest)
+        previouslyMatched.set(item.locator, stable(candidate.row));
+    }
+    return { chosen, expected, previouslyMatched };
+  }
+
+  function finishLinkRows(
+    { chosen, expected, previouslyMatched }: Awaited<ReturnType<typeof prepareLinkRows>>,
+    latest: ReadonlyMap<string, Row>,
+    previous?: Link,
+  ) {
+    for (const [locator, content] of expected) {
+      const row = latest.get(locator);
+      if (!row || stable(row) !== content) throw new Error("选中的条目已变化或已经关联，请重新查找。");
+    }
+    // A new association must not silently drop previously stale selections.
+    for (const item of previous?.rows ?? []) {
+      if (expected.has(item.locator)) continue;
+      const row = latest.get(item.locator);
+      if (!row || stable(row) !== previouslyMatched.get(item.locator)) chosen.push(item);
+    }
+    if (chosen.length > MAX_ITEMS) throw new Error("关联条目过多，请解除旧关联后再选择。");
+    return chosen;
+  }
+
   async function associate(input: unknown) {
     if (
       !isRow(input) ||
@@ -342,7 +382,6 @@ export function createManualAssociations(
       checked(scanId);
       const { raw, links } = read(current.storage);
       if (raw !== current.raw) throw new Error("关联记录已变化，请重新查找。");
-      const currentTargets = new Map(current.candidates.map((item) => [item.public.token, item]));
       const previous = links.find(
         (item) => sameScope(item.scope, current.scope) && item.projectId === current.projectId,
       );
@@ -351,34 +390,15 @@ export function createManualAssociations(
           .filter((item) => item !== previous && sameScope(item.scope, current.scope))
           .flatMap((item) => item.rows.map((row) => row.locator)),
       );
-      const latest = new Map((await source(current.scope)).map((item) => [item.public.locator, item]));
-      const chosen: LinkRow[] = [];
-      for (const token of tokens) {
-        const candidate = currentTargets.get(token);
-        const value = candidate && latest.get(candidate.public.locator);
-        if (
-          !candidate ||
-          !value ||
-          elsewhere.has(candidate.public.locator) ||
-          stable(candidate.row) !== stable(value.row)
-        )
-          throw new Error("选中的条目已变化或已经关联，请重新查找。");
-        chosen.push({ locator: candidate.public.locator, digest: await fingerprint(value.row) });
-      }
-      // A new association must not silently drop previously stale selections.
-      for (const item of previous?.rows ?? []) {
-        const candidate = latest.get(item.locator);
-        if (
-          (!candidate || (await fingerprint(candidate.row)) !== item.digest) &&
-          !chosen.some((row) => row.locator === item.locator)
-        )
-          chosen.push(item);
-      }
-      if (chosen.length > MAX_ITEMS) throw new Error("关联条目过多，请解除旧关联后再选择。");
-      // The active Tavern account can change while candidates are being read.
-      // Revalidate inside the lock, immediately before persisting the scoped link.
+      const choice = await prepareLinkRows(current.candidates, tokens, elsewhere, previous);
+      // Revalidate the account after digest work, then read the actual rows.
+      // No async work after the final row comparison and before the local write.
+      // The verified browser-account key is fixed; host edits/auth have no joint CAS.
       if (!sameStore(current.storage, await storage())) throw new Error("酒馆账号已更换，请重新查找。");
       checked(scanId);
+      const latest = new Map((await source(current.scope)).map((item) => [item.public.locator, item.row]));
+      checked(scanId);
+      const chosen = finishLinkRows(choice, latest, previous);
       if (current.scope.kind === "regex" && current.scope.name !== host.character())
         throw new Error("当前角色卡已更换。");
       const next: Link = {

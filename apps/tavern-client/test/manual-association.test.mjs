@@ -258,3 +258,15 @@ test("switch or sign out at the write's second identity check leaves both namesp
     await assert.rejects(service.associate({ scanId: page.scanId, tokens: [page.candidates[0].token] }), /账号|酒馆/);
   }
 });
+
+test("reusing a selected UID during the second account request invalidates the association", async () => {
+  const h = fixture();
+  const service = h.service();
+  const page = await h.open(service);
+  let checks = 0;
+  h.onAuthorization(() => {
+    if (++checks === 2) h.books.A[0] = { ...h.books.A[0], content: "同一个物理编号，现在已是另一条内容" };
+  });
+  await assert.rejects(service.associate({ scanId: page.scanId, tokens: [page.candidates[0].token] }), /条目已变化/);
+  assert.deepEqual((await service.list()).associations, []);
+});
