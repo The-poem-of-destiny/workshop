@@ -236,7 +236,7 @@
       }
     },
     "AuthorTokenEstimate": {
-      "description": "逐条标注要先上传最终版世界书，再用上传回执里的最新 rowVersion 保存标注。第一次上传前若先写了 entries，没有旧世界书可比对，上传会清掉这份标注（含总量）。之后替换世界书也可能删去无法确认的条目标注，并用保留的标注重算总量；请重新核对。",
+      "description": "逐条标注可在首次上传世界书前或后提交。首次上传会核对已有 entries，只保留能唯一对应到实际上传条目的标注。全部匹配时保留已填总量，未提供任何总量时按条目合计；部分匹配时按保留项和静态值重算，完全不匹配则清除该份逐条标注及其总量。未使用 entries 的整包标注不受影响。以后替换世界书时还会核对条目内容，不因键相同就沿用旧标注。",
       "type": "object",
       "additionalProperties": false,
       "required": ["schemaVersion"],
@@ -256,7 +256,7 @@
           "$ref": "#/$defs/TokenRange"
         },
         "entries": {
-          "description": "键是上传世界书的 entryKey，不是显示名称：对象型用 object:<原键>，数组型通常用 uid:<UID>，无稳定标识才用 index:<从 0 起的序号>。只填有实测的条目。合计常态时仅累加默认启用条目，依次采用 constant、静态值；合计最高时累加全部条目，依次采用 peak、constant、静态值。仅提交 entries 不会自动生成详情的作者总量；要展示总量请同时提交合计后的 constant 和/或 peak。",
+          "description": "键是上传世界书的 entryKey，不是显示名称：对象型用 object:<原键>，数组型通常用 uid:<UID>，无稳定标识才用 index:<从 0 起的序号>。只填有实测的条目。合计常态时仅累加默认启用条目，依次采用 constant、静态值；合计最高时累加全部条目，依次采用 peak、constant、静态值。若在上传后通过 PATCH 写入 entries，系统不会替这次 PATCH 合计作者总量；要在详情展示总量，请同时写入合计后的 constant 和/或 peak。",
           "type": "object",
           "maxProperties": 2000,
           "propertyNames": { "minLength": 1, "maxLength": 200 },
