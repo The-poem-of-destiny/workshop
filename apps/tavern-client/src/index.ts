@@ -613,7 +613,7 @@ function onMessage(
     return;
   }
   if (data.type === "cw:web-build" || data.type === "cw:web-build-ready" || data.type === "cw:web-build-hidden") {
-    acceptWebBuild?.(data);
+    acceptWebBuild?.({ type: data.type, requestId, revision: data.revision, documentId: data.documentId });
     return;
   }
   if (data.type === "cw:toolbar-space") {
