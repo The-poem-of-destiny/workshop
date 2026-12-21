@@ -8,6 +8,7 @@ import {
 } from "@workshop/domain";
 import { clsx } from "clsx";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Badge } from "../../../components/ui/badge";
 import { FieldError, FieldHint } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
@@ -53,6 +54,7 @@ export function TokenEstimateEditor({
   systemEstimate,
   previousEstimate,
   worldbookEntries,
+  wholeTarget,
   focusRequest,
   onFocusHandled,
   onChange,
@@ -63,6 +65,7 @@ export function TokenEstimateEditor({
   systemEstimate?: WorldbookTokenEstimate | null;
   previousEstimate?: AuthorTokenEstimateContract | null;
   worldbookEntries?: readonly WorldbookEntryTokenSummary[];
+  wholeTarget?: HTMLDivElement | null;
   focusRequest?: { nonce: number; issue: TokenEstimateIssue } | null;
   onFocusHandled?: (nonce: number) => void;
   onChange: (next: AuthorTokenEstimateForm) => void;
@@ -125,6 +128,8 @@ export function TokenEstimateEditor({
     if (!hasEntryValues && issue.scope === "project") {
       const target = projectInputRefs.current[issue.field];
       if (target) {
+        const details = target.closest("details");
+        if (details) details.open = true;
         target.scrollIntoView({ behavior: "smooth", block: "center" });
         target.focus();
       }
@@ -191,12 +196,73 @@ export function TokenEstimateEditor({
     });
   }
 
+  const wholeFields = !hasEntryValues ? (
+    <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
+      {(
+        [
+          ["常态占用", "constantMin", "constantMax", "800"],
+          ["最高占用", "peakMin", "peakMax", "2500"],
+        ] as const
+      ).map(([label, min, max, example]) => (
+        <div key={min} className="flex flex-col gap-1.5">
+          <span className="text-compact font-medium text-ink">{label}</span>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
+            <Input
+              ref={(node) => {
+                projectInputRefs.current[min] = node;
+              }}
+              id={`${idPrefix}-token-${min === "constantMin" ? "constant" : "peak"}-min`}
+              type="text"
+              inputMode="numeric"
+              placeholder={`如 ${example}`}
+              aria-label={`${label}下限或单值`}
+              disabled={disabled}
+              value={value[min]}
+              onChange={(event) => updateProjectField(min, event.target.value)}
+            />
+            <span className="text-sm text-dim" aria-hidden="true">
+              ~
+            </span>
+            <Input
+              ref={(node) => {
+                projectInputRefs.current[max] = node;
+              }}
+              id={`${idPrefix}-token-${max === "constantMax" ? "constant" : "peak"}-max`}
+              type="text"
+              inputMode="numeric"
+              placeholder="上限（可留空）"
+              aria-label={`${label}上限`}
+              disabled={disabled}
+              value={value[max]}
+              onChange={(event) => updateProjectField(max, event.target.value)}
+            />
+          </div>
+        </div>
+      ))}
+      {wholeTarget ? (
+        <div className="col-span-full">
+          <FieldHint>两项都不填就用系统估算；只填左边可记录单值。</FieldHint>
+          {tokenError ? <FieldError role="alert">{tokenError}</FieldError> : null}
+        </div>
+      ) : null}
+      {hasWholeEstimate && hasWorldbookEntries ? (
+        <div className="col-span-full">
+          <FieldHint>要改为逐条微调，请先清空整包实测值。</FieldHint>
+        </div>
+      ) : null}
+    </div>
+  ) : null;
+
   return (
     <div className="flex min-w-0 flex-col gap-2.5">
       {hasEntryValues ? (
         <FieldHint>已按条目标注，未填写的条目使用系统估算。清空条目标注后可填写整包实测值。</FieldHint>
       ) : (
-        <FieldHint>整包实测值可填一个数字或范围。两项都不填就使用系统估算：常态计默认开启的条目，最高计全部条目。</FieldHint>
+        <FieldHint>
+          {wholeTarget
+            ? "整包实测值可在版本更新与文件填写。"
+            : "整包实测值可填一个数字或范围。两项都不填就使用系统估算：常态计默认开启的条目，最高计全部条目。"}
+        </FieldHint>
       )}
       {merged && hasEntryValues ? (
         <div className="token-estimate-system-ref flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-lg border border-border bg-surface-muted px-2.5 py-2 text-xs tabular-nums text-muted">
@@ -211,56 +277,7 @@ export function TokenEstimateEditor({
         <SystemTokenEstimate estimate={systemEstimate} />
       )}
 
-      {!hasEntryValues ? (
-        <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
-          {(
-            [
-              ["常态占用", "constantMin", "constantMax", "800"],
-              ["最高占用", "peakMin", "peakMax", "2500"],
-            ] as const
-          ).map(([label, min, max, example]) => (
-            <div key={min} className="flex flex-col gap-1.5">
-              <span className="text-compact font-medium text-ink">{label}</span>
-              <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
-                <Input
-                  ref={(node) => {
-                    projectInputRefs.current[min] = node;
-                  }}
-                  id={`${idPrefix}-token-${min === "constantMin" ? "constant" : "peak"}-min`}
-                  type="text"
-                  inputMode="numeric"
-                  placeholder={`如 ${example}`}
-                  aria-label={`${label}下限或单值`}
-                  disabled={disabled}
-                  value={value[min]}
-                  onChange={(event) => updateProjectField(min, event.target.value)}
-                />
-                <span className="text-sm text-dim" aria-hidden="true">
-                  ~
-                </span>
-                <Input
-                  ref={(node) => {
-                    projectInputRefs.current[max] = node;
-                  }}
-                  id={`${idPrefix}-token-${max === "constantMax" ? "constant" : "peak"}-max`}
-                  type="text"
-                  inputMode="numeric"
-                  placeholder="上限（可留空）"
-                  aria-label={`${label}上限`}
-                  disabled={disabled}
-                  value={value[max]}
-                  onChange={(event) => updateProjectField(max, event.target.value)}
-                />
-              </div>
-            </div>
-          ))}
-          {hasWholeEstimate && hasWorldbookEntries ? (
-            <div className="col-span-full">
-              <FieldHint>要改为逐条微调，请先清空整包实测值。</FieldHint>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+      {wholeTarget && wholeFields ? createPortal(wholeFields, wholeTarget) : wholeFields}
 
       {hasWorldbookEntries && !hasWholeEstimate ? (
         <details
@@ -398,7 +415,7 @@ export function TokenEstimateEditor({
         </details>
       ) : null}
 
-      {tokenError ? (
+      {tokenError && (!wholeTarget || hasEntryValues) ? (
         <FieldError tabIndex={-1} data-metadata-error="" role="alert">
           {rejectedTotals
             ? `合并后最高上限 ${NUM_FMT.format(rejectedTotals.peak.max)} 低于常态上限 ${NUM_FMT.format(rejectedTotals.constant.max)}。${entrySearch.trim() ? "清除筛选可检查全部条目。" : ""}`

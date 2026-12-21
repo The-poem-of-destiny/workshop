@@ -6,6 +6,7 @@ import {
   type DraftFlushResult,
   hasPendingDraftFiles,
   runRecoverableDraftFlush,
+  unmatchedTokenNotice,
 } from "./draftFlush";
 import { type EditorRefresh, noteWrite, outcomeUnknown } from "./draftWrite";
 import type { EditableVersionTarget } from "./lazyVersionFork";
@@ -123,7 +124,7 @@ export function useDraftMetadataActions(
             return;
           }
           assets.setSubmitNotice(null);
-          const notice = saveSuccessNotice(result);
+          const notice = saveSuccessNotice(result) + unmatchedTokenNotice(result);
           onNotice(target.forked ? `已创建新版本，${notice}` : notice);
           await refreshSafely(onRefresh, isCurrent, onError);
         },

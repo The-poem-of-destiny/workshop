@@ -7,6 +7,7 @@ import {
   type DraftFlushOperation,
   hasPendingDraftChanges,
   runRecoverableDraftFlush,
+  unmatchedTokenNotice,
 } from "./draftFlush";
 import { type DraftCommand, noteWrite, outcomeUnknown, readBack } from "./draftWrite";
 import type { EditableVersionTarget } from "./lazyVersionFork";
@@ -134,8 +135,9 @@ function runDraftWrite(
       if (!result || result.rowVersion !== before + 1) throw new Error();
       apply(result.rowVersion, "authorTokenEstimate" in result ? result.authorTokenEstimate : undefined);
       if (submit) void api.reportProjectChange(id, versionId).catch(() => undefined);
-      onNotice(success);
-      await onRefresh({ written: success, id, versionId, rowVersion: result.rowVersion });
+      const notice = success + unmatchedTokenNotice(result);
+      onNotice(notice);
+      await onRefresh({ written: notice, id, versionId, rowVersion: result.rowVersion });
     } catch (reason) {
       if (!active()) return;
       if (!retry && !outcomeUnknown(reason)) {

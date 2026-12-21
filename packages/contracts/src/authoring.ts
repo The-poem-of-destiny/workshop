@@ -148,6 +148,7 @@ export const uploadResponseSchema = z.object({
   coverCrop: coverCropSchema.optional(),
   rowVersion: z.number().int().positive(),
   authorTokenEstimate: authorTokenEstimateSchema.nullable().optional(),
+  unmatchedTokenEntries: z.number().int().positive().optional(),
 });
 export type UploadResponse = z.infer<typeof uploadResponseSchema>;
 

@@ -34,6 +34,12 @@ export interface DraftFlushResult {
   savedWorldbook: boolean;
   savedRegex: boolean;
   savedStart: boolean;
+  unmatchedTokenEntries?: number;
+}
+
+export function unmatchedTokenNotice(receipt: { rowVersion: number; unmatchedTokenEntries?: number }): string {
+  const count = receipt.unmatchedTokenEntries;
+  return count ? `有 ${count} 条 Token 标注未匹配到世界书条目，未计入估算。` : "";
 }
 
 interface DraftFlushOptions {
@@ -221,6 +227,7 @@ async function flushPendingDraftAssets(
   let savedWorldbook = false;
   let savedRegex = false;
   let savedStart = false;
+  let unmatchedTokenEntries: number | undefined;
 
   const snapshotPartial = (rowVersion: number): DraftFlushResult => ({
     rowVersion,
@@ -229,6 +236,7 @@ async function flushPendingDraftAssets(
     savedWorldbook,
     savedRegex,
     savedStart,
+    ...(unmatchedTokenEntries ? { unmatchedTokenEntries } : {}),
   });
 
   if (!flushOptions?.skipCover && cover.pending) {
@@ -296,6 +304,7 @@ async function flushPendingDraftAssets(
     setRowVersion(currentRowVersion);
     if (item.kind === "worldbook") {
       savedWorldbook = true;
+      unmatchedTokenEntries = uploadResult.unmatchedTokenEntries;
       if (uploadResult.authorTokenEstimate !== undefined) {
         onWorldbookEstimate(uploadResult.authorTokenEstimate);
         currentSavedForm = {

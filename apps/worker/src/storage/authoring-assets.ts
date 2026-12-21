@@ -27,10 +27,12 @@ export interface UploadResult {
   r2Key: string;
   rowVersion: number;
   authorTokenEstimate?: AuthorTokenEstimateContract | null;
+  unmatchedTokenEntries?: number;
   coverCrop?: CoverCrop;
 }
 
 type EntryEstimates = NonNullable<AuthorTokenEstimateContract["entries"]>;
+type ReconciledEstimate = { estimate: AuthorTokenEstimateContract | null; unmatchedTokenEntries?: number };
 
 async function annotatedWorldbookFingerprints(raw: unknown, entries: EntryEstimates) {
   const fingerprints = new Map<string, string | null>();
@@ -348,15 +350,28 @@ async function reconcileUploadedWorldbook(
   r2: R2Bucket,
   previous: { author_token_estimate: string | null; r2_key: string | null },
   key: string,
-): Promise<AuthorTokenEstimateContract | null> {
+): Promise<ReconciledEstimate> {
   const estimate = parseAuthorTokenEstimate(previous.author_token_estimate);
-  if (!estimate?.entries || Object.keys(estimate.entries).length === 0 || previous.r2_key === key) return estimate;
-  // Finish reading and fingerprinting the previous book before loading the new one.
-  const before = await readWorldbookFingerprints(r2, previous.r2_key, estimate.entries);
-  if (!before) return null;
+  if (!estimate?.entries || Object.keys(estimate.entries).length === 0 || previous.r2_key === key) return { estimate };
+  // A failed read of a prior book does not make this a first upload.
+  const before = previous.r2_key ? await readWorldbookFingerprints(r2, previous.r2_key, estimate.entries) : null;
+  if (previous.r2_key && !before) return { estimate: null };
   const nextObject = await r2.get(key);
   if (!nextObject) throw new Error("Validated worldbook upload was not stored");
-  return reconcileWorldbookEstimate(estimate.entries, before, await nextObject.json());
+  const next: unknown = await nextObject.json();
+  if (before) return { estimate: await reconcileWorldbookEstimate(estimate.entries, before, next) };
+
+  // A preannotated draft has no prior book to compare. Bind only exact, unambiguous
+  // keys to the first book; keep the strict fingerprint rule for replacements.
+  const fingerprints = await annotatedWorldbookFingerprints(next, estimate.entries);
+  const requested = Object.entries(estimate.entries);
+  const retained = requested.filter(([entryKey]) => fingerprints.get(entryKey) != null);
+  const unmatchedTokenEntries = requested.length - retained.length;
+  if (!unmatchedTokenEntries && (estimate.constant || estimate.peak)) return { estimate };
+  return {
+    estimate: mergedWorldbookEstimate(next, Object.fromEntries(retained)),
+    ...(unmatchedTokenEntries ? { unmatchedTokenEntries } : {}),
+  };
 }
 
 async function readWorldbookFingerprints(r2: R2Bucket, key: string | null, entries: EntryEstimates) {
@@ -383,13 +398,14 @@ async function registerAsset(
   bytes: number,
   mime: string,
   entryCount?: number,
-  estimate?: AuthorTokenEstimateContract | null,
+  reconciled?: ReconciledEstimate,
   coverCrop?: CoverCrop,
 ): Promise<UploadResult | null> {
   if (kind !== "cover" && (!Number.isInteger(entryCount) || (entryCount ?? 0) < 0)) {
     throw new Error("Validated entry count is required for content uploads");
   }
 
+  const { estimate, unmatchedTokenEntries } = reconciled ?? {};
   const assetId = crypto.randomUUID();
   const now = new Date().toISOString();
   const statements = [
@@ -472,6 +488,7 @@ async function registerAsset(
     r2Key,
     rowVersion: expectedVersion + 1,
     ...(estimate !== undefined ? { authorTokenEstimate: estimate } : {}),
+    ...(unmatchedTokenEntries ? { unmatchedTokenEntries } : {}),
     ...(kind === "cover" && coverCrop ? { coverCrop } : {}),
   };
 }

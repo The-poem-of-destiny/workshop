@@ -37,7 +37,8 @@ export async function checkMarkdownToolbarAndUndo(page, editor) {
 }
 
 export async function checkSubmissionTokenJump(page, editor, openTab, review) {
-  await openTab(editor, "进阶声明");
+  await openTab(editor, "版本更新与文件");
+  await editor.locator("summary").filter({ hasText: "补充整包 Token 实测" }).click();
   const constantMin = editor.getByRole("textbox", { name: "常态占用下限或单值", exact: true });
   const constantMax = editor.getByRole("textbox", { name: "常态占用上限", exact: true });
   const peakMin = editor.getByRole("textbox", { name: "最高占用下限或单值", exact: true });
