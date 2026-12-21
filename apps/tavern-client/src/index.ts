@@ -40,7 +40,7 @@ const AGREEMENT_KEY = "cw_agreement_accepted";
 
 let setToolbarSpace: ((reserved: boolean) => void) | null = null;
 type WebBuildMessage = { type: string; requestId?: string; revision?: unknown; documentId?: unknown };
-let acceptWebBuild: ((message: WebBuildMessage) => void) | null = null;
+let acceptWebBuild: ((message: WebBuildMessage, detached?: boolean) => void) | null = null;
 let closeGuard: ReturnType<typeof createCloseGuard> | null = null;
 let verifiedFrame: HTMLIFrameElement | null = null;
 let activeFrame: HTMLIFrameElement | null = null;
@@ -418,11 +418,13 @@ function showOverlay() {
     pendingBuild = { requestId: randomUuid(), ...(documentId ? { documentId } : {}) };
     send(frame, { type: "cw:request-web-build", ...pendingBuild });
   };
-  acceptWebBuild = ({ type, requestId, revision, documentId }) => {
+  acceptWebBuild = ({ type, requestId, revision, documentId }, detached = false) => {
     if (typeof documentId !== "string" || !/^[a-f0-9]{32}$/.test(documentId)) return;
     if (type === "cw:web-build-hidden") {
+      const matches = documentId === visibleDocument || documentId === pendingBuild?.documentId;
+      if (detached && !matches) return;
       hiddenDocuments.add(documentId);
-      if (documentId === visibleDocument || documentId === pendingBuild?.documentId) {
+      if (matches) {
         pendingBuild = undefined;
         visibleDocument = undefined;
         showBuild();
@@ -564,6 +566,13 @@ function onMessage(
   const isContextProbe = data.type === "cw:ready" || data.type === "cw:request-context";
 
   if (!activeFrame || event.source !== activeFrame.contentWindow) {
+    // A pagehide can arrive after Chromium has detached the sending document.
+    // This exact-origin exception can only clear the matching active document ID;
+    // version assertions and all other protocol messages still require frame identity.
+    if (event.source === null && activeFrame?.isConnected && data.type === "cw:web-build-hidden") {
+      acceptWebBuild?.({ type: data.type, documentId: data.documentId }, true);
+      return;
+    }
     if (isContextProbe && event.source && typeof (event.source as Window).postMessage === "function") {
       (event.source as Window).postMessage(
         {
