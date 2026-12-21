@@ -112,6 +112,7 @@ function handleGatewayRead(request: Request, incoming: URL, env: Env, ctx: Execu
     (request.method === "GET" || request.method === "HEAD") &&
     (pathname === "/" ||
       pathname === "/index.html" ||
+      pathname === "/robots.txt" ||
       pathname === "/favicon.svg" ||
       pathname === "/brand-icon.svg" ||
       pathname === "/discord.svg")

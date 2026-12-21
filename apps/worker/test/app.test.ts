@@ -43,4 +43,16 @@ describe("worker skeleton", () => {
     expect(response.status).toBe(404);
     expect(response.headers.get("content-type")).toContain("text/plain");
   });
+
+  it("serves static robots.txt with public agent submission and checker allowances", async () => {
+    const response = await SELF.fetch("https://workshop.test/robots.txt");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/plain");
+    const text = await response.text();
+    expect(text).toContain("Allow: /api/v1/agent/submission/");
+    expect(text).toContain("Allow: /client/checker/v/");
+
+    const head = await SELF.fetch("https://workshop.test/robots.txt", { method: "HEAD" });
+    expect(head.status).toBe(200);
+  });
 });
