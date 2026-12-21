@@ -4,6 +4,7 @@ import { api, formatUserError, type ProjectSummary } from "../api";
 import { Button } from "../components/ui/button";
 import type { InstalledItem } from "../features/installed/Installed";
 import { Installed } from "../features/installed/Installed";
+import { ManualContentWorkspace } from "../features/installed/ManualContent";
 import type { useHostConnection } from "../features/installed/useHostConnection";
 import { runBatchInstall, runBatchUpdate } from "../features/installed/useHostMutations";
 import type { useInstalledProjects } from "../features/installed/useInstalledProjects";
@@ -298,50 +299,53 @@ export function WorkshopWorkspaces({
       />
     </DeferredView>
   ) : view === "installed" && installedAvailable ? (
-    <Installed
-      items={installedItems}
-      scan={context?.installationScan ?? null}
-      worldbooks={context?.worldbooks ?? null}
-      characterName={context?.characterName ?? null}
-      installBlock={installBlock}
-      error={
-        context?.error
-          ? /[\u4e00-\u9fff]/.test(context.error)
-            ? context.error
-            : "无法连接 SillyTavern，请确认酒馆内的工坊脚本正在运行并重新打开工坊。"
-          : null
-      }
-      loading={installedLoading || installedPending || (embedded && context === null)}
-      scanning={scanning}
-      converting={converting}
-      conversionReceipt={conversionReceipt}
-      onConvertLegacy={convertLegacy}
-      repairing={repairing}
-      repairReceipt={repairReceipt}
-      onRepairAmbiguous={repairAmbiguous}
-      mutating={installing}
-      onScan={rescanInstalls}
-      onRetry={() => {
-        reloadInstalledProjects();
-        if (context?.installationScan) {
-          void rescanInstalls(context.installationScan.scope.worldbooks);
+    <>
+      <Installed
+        items={installedItems}
+        scan={context?.installationScan ?? null}
+        worldbooks={context?.worldbooks ?? null}
+        characterName={context?.characterName ?? null}
+        installBlock={installBlock}
+        error={
+          context?.error
+            ? /[\u4e00-\u9fff]/.test(context.error)
+              ? context.error
+              : "无法连接 SillyTavern，请确认酒馆内的工坊脚本正在运行并重新打开工坊。"
+            : null
         }
-      }}
-      onOpen={(item) => {
-        if (!item.project) return;
-        detailOpener.current = null;
-        setSelected(item.project);
-      }}
-      onUpdate={(item) => {
-        if (!item.project) return;
-        void prepareInstall(item.project, "update", item.instance.instanceId);
-      }}
-      onUninstall={(item) => instanceOperation(item, "uninstall")}
-      onMigrate={(item) => instanceOperation(item, "migrate")}
-      onReinstall={() => setView("browse")}
-      onInspect={inspectInstall}
-      onBatchUpdate={runBatchUpdate}
-    />
+        loading={installedLoading || installedPending || (embedded && context === null)}
+        scanning={scanning}
+        converting={converting}
+        conversionReceipt={conversionReceipt}
+        onConvertLegacy={convertLegacy}
+        repairing={repairing}
+        repairReceipt={repairReceipt}
+        onRepairAmbiguous={repairAmbiguous}
+        mutating={installing}
+        onScan={rescanInstalls}
+        onRetry={() => {
+          reloadInstalledProjects();
+          if (context?.installationScan) {
+            void rescanInstalls(context.installationScan.scope.worldbooks);
+          }
+        }}
+        onOpen={(item) => {
+          if (!item.project) return;
+          detailOpener.current = null;
+          setSelected(item.project);
+        }}
+        onUpdate={(item) => {
+          if (!item.project) return;
+          void prepareInstall(item.project, "update", item.instance.instanceId);
+        }}
+        onUninstall={(item) => instanceOperation(item, "uninstall")}
+        onMigrate={(item) => instanceOperation(item, "migrate")}
+        onReinstall={() => setView("browse")}
+        onInspect={inspectInstall}
+        onBatchUpdate={runBatchUpdate}
+      />
+      <ManualContentWorkspace />
+    </>
   ) : (
     children
   );

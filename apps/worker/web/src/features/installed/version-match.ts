@@ -15,11 +15,16 @@ export function normalizeVersionLabel(value: string | null | undefined): string 
   return trimmed || null;
 }
 
+export function isInstalledVersionUnknown(instance: InstalledVersionRef): boolean {
+  const version = normalizeVersionLabel(instance.version);
+  return !version || version === "unknown";
+}
+
 export function isInstalledVersionCurrent(
   instance: InstalledVersionRef,
   project: RemoteVersionRef | null | undefined,
 ): boolean {
-  if (!project) return false;
+  if (!project || isInstalledVersionUnknown(instance)) return false;
   const targetVersionId = project.publishedVersionId ?? project.version ?? null;
   if (targetVersionId && instance.version === targetVersionId) return true;
   const installedLabel = normalizeVersionLabel(instance.version);
@@ -33,6 +38,6 @@ export function hasPublishedUpdate(
   project: RemoteVersionRef | null | undefined,
 ): boolean {
   const targetVersionId = project?.publishedVersionId ?? project?.version ?? null;
-  if (!targetVersionId) return false;
+  if (!targetVersionId || isInstalledVersionUnknown(instance)) return false;
   return !isInstalledVersionCurrent(instance, project);
 }

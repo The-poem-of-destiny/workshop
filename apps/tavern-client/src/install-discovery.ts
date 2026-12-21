@@ -221,6 +221,19 @@ function legacyRegexAssignments(snapshot: Snapshot, assigned: ReturnType<typeof 
   return recordRows;
 }
 
+/** Read-only ownership evidence for manual association. Conflicts never grant ownership. */
+export function manualRegexClaims(snapshot: Snapshot): Set<string> {
+  const assigned = collectRuleClaims(snapshot);
+  let unreadable = false;
+  legacyRegexAssignments(snapshot, assigned, () => {
+    unreadable = true;
+  });
+  if (unreadable) throw new Error("当前角色有无法核对的旧版正则记录，请先在已安装模组中检查。");
+  return new Set(
+    snapshot.regex.flatMap((row) => (row.id && assigned.resolve(row.id, () => {}) !== undefined ? [row.id] : [])),
+  );
+}
+
 // A matching index alone cannot authorize touching a rule on this card.
 // Require the same copy in every live entry, the book index and the actual rule ID.
 function linkedRules(snapshot: Snapshot, groups: Map<string, Group>) {

@@ -15,6 +15,7 @@ import { TurnstileDialog } from "./components/TurnstileDialog";
 import { ToastViewport, useToastQueue } from "./components/ui/toast";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
+import { ManualContentProvider } from "./features/installed/ManualContent";
 import { type HostContext, useHostConnection } from "./features/installed/useHostConnection";
 import { useInstalledProjects } from "./features/installed/useInstalledProjects";
 import type { NotificationAction } from "./features/notifications/notificationModel";
@@ -937,6 +938,10 @@ export function App() {
   );
 
   return (
-    <ExternalUrlContext.Provider value={canHostOpenExternalUrl ? openLink : null}>{shell}</ExternalUrlContext.Provider>
+    <ManualContentProvider bridge={host.bridge} context={host.context}>
+      <ExternalUrlContext.Provider value={canHostOpenExternalUrl ? openLink : null}>
+        {shell}
+      </ExternalUrlContext.Provider>
+    </ManualContentProvider>
   );
 }
