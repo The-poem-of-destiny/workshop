@@ -273,6 +273,7 @@ export const api = {
       tags?: readonly string[];
     },
     reportFreshUntil?: (time: number) => void,
+    options?: { revalidate?: boolean; signal?: AbortSignal },
   ) => {
     const tags = [...new Set((params.tags ?? []).map((tag) => tag.trim()).filter(Boolean))].sort();
     if (tags.length > MAX_SELECTED_TAGS) {
@@ -296,7 +297,12 @@ export const api = {
     for (const tag of tags) query.append("tag", tag);
     query.sort();
     const search = query.toString();
-    return readPublicSnapshot<ProjectListResponse>(`/api/v1/projects${search ? `?${search}` : ""}`, reportFreshUntil);
+    return readPublicSnapshot<ProjectListResponse>(
+      `/api/v1/projects${search ? `?${search}` : ""}`,
+      reportFreshUntil,
+      options?.revalidate,
+      options?.signal,
+    );
   },
   myProjects: () => requestJson<AuthorProjectListResponse>("/api/v1/me/projects"),
   authorDraftIdentity: (id: string, signal?: AbortSignal) =>
