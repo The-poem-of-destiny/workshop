@@ -280,6 +280,16 @@ async function checkScreenshotBuild({ browser, check, base, observePage }, bundl
         await toolbarVersion.evaluate((element) => element.scrollWidth <= element.clientWidth),
         "build label is not truncated",
       );
+      assert(
+        await toolbarVersion.evaluate((element) => {
+          const actual = element.textContent;
+          element.textContent = "网页 88888888 · 脚本 0.3.0 稳定 #mmmmmm";
+          const fits = element.scrollWidth <= element.clientWidth;
+          element.textContent = actual;
+          return fits;
+        }),
+        "wide but valid build identifiers also fit the 320px toolbar",
+      );
       assert.match((await toolbarVersion.getAttribute("title")) ?? "", /\d{4}-\d{2}-\d{2}T/);
 
       const iframe = page.locator("iframe");

@@ -395,11 +395,12 @@ function showOverlay() {
   const buildCode = Number.isFinite(builtAt) ? ` #${Math.floor(builtAt / 1000).toString(36)}` : "";
   const $buildStamp = host$("<span>").css({
     marginLeft: "calc(14px + env(safe-area-inset-left, 0px))",
+    marginRight: "4px",
     minWidth: "0",
     overflow: "hidden",
     textOverflow: "ellipsis",
     color: "#9a958d",
-    font: "11px/16px system-ui",
+    font: "clamp(9px, 2.8vw, 11px)/16px system-ui",
     whiteSpace: "nowrap",
   });
   const showBuild = (revision?: string) => {
