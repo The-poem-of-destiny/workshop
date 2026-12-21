@@ -65,3 +65,31 @@ test("unclosed EJS comments cannot swallow appended workshop metadata", () => {
     assert.throws(() => writeEntry({ content }, id), /未闭合的 EJS 注释/);
   }
 });
+
+test("multiline metadata with colon-newline round-trips in new and existing flow-style blocks", () => {
+  const description = "角色列表:\n- 角色A\n- 角色B\n包含内容:\n4个角色与4条事件";
+  const incoming = indexProject("proj-1", "v1", {
+    title: "测试扩展",
+    description,
+    author: { id: "u1", name: "测试作者" },
+    versionLabel: "1.0.0",
+  });
+
+  // 1. Fresh registry entry
+  const created = updateIndex([], null, incoming);
+  assert.deepEqual(readIndex(created), [incoming]);
+
+  // 2. Existing flow-style registry entry (as written by earlier client versions)
+  const legacyFlow = [
+    {
+      uid: 1,
+      name: INDEX_NAME,
+      enabled: false,
+      content: block("{ custom_meta: { keep: true }, workshop_index: { version: 1, projects: [] } }"),
+    },
+  ];
+  const updated = updateIndex(legacyFlow, null, incoming);
+  assert.deepEqual(readIndex(updated), [incoming]);
+  const parsed = parseYaml([...updated[0].content.matchAll(/<%#([\s\S]*?)%>/g)][0][1]);
+  assert.deepEqual(parsed.custom_meta, { keep: true });
+});
