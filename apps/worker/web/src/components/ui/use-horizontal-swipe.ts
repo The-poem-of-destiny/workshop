@@ -59,27 +59,28 @@ export function useHorizontalSwipe({
       onPointerMove(event: PointerEvent<HTMLElement>) {
         const active = session.current;
         if (!active || active.id !== event.pointerId) return;
+        if (event.pointerType === "mouse" && !(event.buttons & 1)) {
+          finish(event, true);
+          return;
+        }
         const dx = event.clientX - active.x;
         const dy = event.clientY - active.y;
         if (active.axis === 0) {
           if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-          if (Math.abs(dx) > Math.abs(dy) * 1.15) {
-            active.axis = 1;
-            setDragging(true);
-            try {
-              event.currentTarget.setPointerCapture(event.pointerId);
-            } catch {
-              // Synthetic pointers cannot be captured.
-            }
-          } else {
-            active.axis = 2;
-            return;
+          active.axis = Math.abs(dx) > Math.abs(dy) * 1.15 ? 1 : 2;
+          if (active.axis === 2) return;
+          setDragging(true);
+          try {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          } catch {
+            // Synthetic pointers cannot be captured.
           }
         }
         if (active.axis === 1) setDragOffset(Math.max(-96, Math.min(96, dx)));
       },
       onPointerUp: (event: PointerEvent<HTMLElement>) => finish(event, false),
       onPointerCancel: (event: PointerEvent<HTMLElement>) => finish(event, true),
+      onLostPointerCapture: (event: PointerEvent<HTMLElement>) => finish(event, true),
     },
   };
 }

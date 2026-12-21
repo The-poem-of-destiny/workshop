@@ -1,17 +1,14 @@
 import { clsx } from "clsx";
-import { ChevronLeft, ChevronRight, RefreshCcw } from "lucide-react";
+import { RefreshCcw } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ProjectDetail, ProjectSummary } from "../../api";
-import { ImageLightbox, type ImageLightboxItem } from "../../components/ui/image-lightbox";
+import { ImageLightbox, type ImageLightboxItem, MediaNavArrows } from "../../components/ui/image-lightbox";
 import { useHorizontalSwipe } from "../../components/ui/use-horizontal-swipe";
 import { DETAIL_SUBTLE_BTN_CLASS } from "./detailStyles";
 import { projectCoverStyle } from "./projectCoverStyle";
 import { ProjectTypeIcon } from "./projectTypeIcons";
 
 type MediaItem = { slot: number; url: string; cover: boolean };
-
-const MEDIA_NAV_CLASS =
-  "pointer-events-none absolute top-1/2 z-[2] grid size-8.5 -translate-y-1/2 place-items-center rounded-full border border-border-strong bg-black/50 text-ink opacity-0 transition duration-150 group-hover/stage:pointer-events-auto group-hover/stage:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 hover:bg-black/75 [@media(hover:none),(pointer:coarse)]:hidden [&_svg]:size-4.5";
 
 function mediaLabel(item: MediaItem): string {
   return item.cover ? "封面" : `项目图片 ${item.slot + 1}`;
@@ -177,26 +174,11 @@ export function ProjectMedia({
           </div>
         )}
         {mediaItems.length > 1 ? (
-          <>
-            <button
-              className={`${MEDIA_NAV_CLASS} left-3`}
-              type="button"
-              data-swipe-ignore
-              aria-label="上一张图片"
-              onClick={() => changeMedia(-1)}
-            >
-              <ChevronLeft aria-hidden="true" />
-            </button>
-            <button
-              className={`${MEDIA_NAV_CLASS} right-3`}
-              type="button"
-              data-swipe-ignore
-              aria-label="下一张图片"
-              onClick={() => changeMedia(1)}
-            >
-              <ChevronRight aria-hidden="true" />
-            </button>
-          </>
+          <MediaNavArrows
+            className="size-8.5 border-border-strong bg-black/50 hover:bg-black/75 [&_svg]:size-4.5"
+            onPrev={() => changeMedia(-1)}
+            onNext={() => changeMedia(1)}
+          />
         ) : null}
       </div>
       {mediaItems.length > 1 ? (

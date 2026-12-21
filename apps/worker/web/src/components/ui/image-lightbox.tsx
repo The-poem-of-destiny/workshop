@@ -16,11 +16,45 @@ import { useHorizontalSwipe } from "./use-horizontal-swipe";
 export type ImageLightboxItem = { id: string; url: string; alt: string; label: string };
 type LoadState = { key: string; status: "loaded"; width: number; height: number } | { key: string; status: "failed" };
 
-const NAV_BTN_CLASS =
-  "pointer-events-none absolute top-1/2 z-[2] grid size-10 -translate-y-1/2 place-items-center rounded-full border border-white/15 bg-black/60 text-ink opacity-0 backdrop-blur-xs transition duration-150 group-hover/stage:pointer-events-auto group-hover/stage:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 hover:border-accent/55 hover:bg-black/80 hover:text-accent-strong [@media(hover:none),(pointer:coarse)]:hidden [&_svg]:size-5";
+const NAV_BTN_BASE =
+  "pointer-events-none absolute top-1/2 z-[2] grid -translate-y-1/2 place-items-center rounded-full border text-ink opacity-0 transition duration-150 group-hover/stage:pointer-events-auto group-hover/stage:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 [@media(hover:none),(pointer:coarse)]:hidden";
 
 const BAR_BTN_CLASS =
   "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md border border-white/15 bg-white/8 px-2.5 text-compact text-ink transition-colors hover:not-aria-disabled:border-accent/55 hover:not-aria-disabled:bg-white/15 hover:not-aria-disabled:text-accent-strong aria-disabled:cursor-not-allowed aria-disabled:opacity-45 max-sm:min-h-10 [&_svg]:size-4 [&_svg]:flex-none";
+
+/** Hover-only desktop prev/next arrows (hidden on touch/non-hover devices). */
+export function MediaNavArrows({
+  onPrev,
+  onNext,
+  className,
+}: {
+  onPrev: () => void;
+  onNext: () => void;
+  className: string;
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        data-swipe-ignore
+        className={`${NAV_BTN_BASE} ${className} left-3`}
+        aria-label="上一张图片"
+        onClick={onPrev}
+      >
+        <ChevronLeft aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        data-swipe-ignore
+        className={`${NAV_BTN_BASE} ${className} right-3`}
+        aria-label="下一张图片"
+        onClick={onNext}
+      >
+        <ChevronRight aria-hidden="true" />
+      </button>
+    </>
+  );
+}
 
 function insideViewport(node: HTMLElement, x: number, y: number): boolean {
   const r = node.getBoundingClientRect();
@@ -225,13 +259,11 @@ function ImageLightboxBody({ open, items, index, onIndexChange, onOpenChange, on
             className={clsx(
               "flex min-h-0 flex-1 select-none p-4 sm:px-16 sm:py-5 max-sm:px-3",
               zoomed ? "touch-auto overflow-auto" : "overflow-hidden",
-              !zoomed && items.length > 1 && "touch-pan-y",
+              !zoomed && items.length > 1 && "[touch-action:pan-y_pinch-zoom]",
               swipe.dragging && "cursor-grabbing",
             )}
+            {...swipe.handlers}
             onPointerDown={onStagePointerDown}
-            onPointerMove={swipe.handlers.onPointerMove}
-            onPointerUp={swipe.handlers.onPointerUp}
-            onPointerCancel={swipe.handlers.onPointerCancel}
             onClick={onStageClick}
           >
             <button
@@ -241,13 +273,13 @@ function ImageLightboxBody({ open, items, index, onIndexChange, onOpenChange, on
                 !zoomed && "max-h-full max-w-full",
                 swipe.dragging
                   ? "cursor-grabbing"
-                  : status === "loaded"
-                    ? zoomed
+                  : status !== "loaded"
+                    ? "cursor-default"
+                    : zoomed
                       ? "cursor-zoom-out"
                       : canZoom
                         ? "cursor-zoom-in"
-                        : "cursor-default"
-                    : "cursor-default",
+                        : "cursor-default",
               )}
               style={swipe.dragOffset ? { transform: `translateX(${swipe.dragOffset}px)` } : undefined}
               aria-disabled={zoomDisabled || undefined}
@@ -310,26 +342,11 @@ function ImageLightboxBody({ open, items, index, onIndexChange, onOpenChange, on
           ) : null}
 
           {items.length > 1 ? (
-            <>
-              <button
-                type="button"
-                data-swipe-ignore
-                className={`${NAV_BTN_CLASS} left-3`}
-                aria-label="上一张图片"
-                onClick={() => step(-1)}
-              >
-                <ChevronLeft aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                data-swipe-ignore
-                className={`${NAV_BTN_CLASS} right-3`}
-                aria-label="下一张图片"
-                onClick={() => step(1)}
-              >
-                <ChevronRight aria-hidden="true" />
-              </button>
-            </>
+            <MediaNavArrows
+              className="size-10 border-white/15 bg-black/60 backdrop-blur-xs hover:border-accent/55 hover:bg-black/80 hover:text-accent-strong [&_svg]:size-5"
+              onPrev={() => step(-1)}
+              onNext={() => step(1)}
+            />
           ) : null}
         </div>
 
