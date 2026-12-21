@@ -163,11 +163,9 @@ function CollapsibleCard({
           <ChevronRight className={clsx("h-4 w-4 transition-transform", open && "rotate-90")} aria-hidden="true" />
         </span>
       </button>
-      {open ? (
-        <div id={panelId} className="grid gap-2.5 pt-1">
-          {children}
-        </div>
-      ) : null}
+      <div id={panelId} hidden={!open} className={open ? "grid gap-2.5 pt-1" : undefined}>
+        {children}
+      </div>
     </div>
   );
 }
