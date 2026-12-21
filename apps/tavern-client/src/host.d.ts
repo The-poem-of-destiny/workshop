@@ -9,7 +9,7 @@ interface WorkshopJQueryCollection<ElementType extends Element = HTMLElement> {
   appendTo(target: Element): this;
   on(event: "click" | "mouseenter" | "mouseleave" | "focus" | "blur", handler: (event: Event) => void): this;
   text(value: string): this;
-  attr(name: "src" | "referrerpolicy" | "aria-label" | "title" | "type", value: string): this;
+  attr(name: "src" | "referrerpolicy" | "aria-label" | "title" | "type" | "allow", value: string): this;
   val(): string | number | string[] | undefined;
   val(value: string): this;
 }

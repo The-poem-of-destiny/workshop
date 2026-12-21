@@ -335,6 +335,7 @@ function showOverlay() {
     background: "#111318",
   });
   $frame.attr("title", "创意工坊");
+  $frame.attr("allow", "clipboard-write");
   const frame = $frame[0];
   closeGuard = createCloseGuard({
     nextId: randomUuid,
