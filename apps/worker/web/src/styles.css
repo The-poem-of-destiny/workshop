@@ -1,12 +1,12 @@
 @import "tailwindcss";
 
-/* Global foundational sheets: fonts, tokens/reset/host-band, and intro splash animation. */
+/* Global foundational sheets: fonts, tokens/reset, and intro splash animation. */
 @import "./styles/noto-serif-sc.css";
 @import "./styles/base.css";
 @import "./styles/intro.css";
 @import "./features/projects/ProjectCardCompact.css";
 
-/* Inclusive breakpoint variants matching base.css @media (max-width: 768px / 900px) host-toolbar rules. */
+/* Inclusive viewport breakpoints shared by mobile sheets (<=768px) and source previews (<=900px). */
 @custom-variant max-sheet (@media (max-width: 768px));
 @custom-variant max-preview (@media (max-width: 900px));
 

@@ -14,6 +14,7 @@ export async function runTavernClientCheck(
     env: { ...process.env, CW_CLIENT_BUILD_TOKEN: clientAuth.buildToken, CW_DEFAULT_ORIGIN: "https://site.test" },
   });
   const bundle = path.join(clientOutput, "index.js");
+  await checkScreenshotBuild({ browser, check, base, observePage }, bundle);
   await check("published book and rule retain their shared ownership after a cold Tavern scan", async () => {
     const page = await browser.newPage({ serviceWorkers: "block" });
     await observePage(page);
@@ -83,7 +84,14 @@ export async function runTavernClientCheck(
           await page.route("https://host.site.test/", (route) =>
             route.fulfill({
               contentType: "text/html",
-              body: '<meta name="viewport" content="width=device-width, initial-scale=1"><body></body>',
+              body: `<meta name="viewport" content="width=device-width, initial-scale=1">
+                <style>
+                  html { font-size: 26px !important; }
+                  div { height: 100% !important; padding: 60px !important; }
+                  button { width: 100% !important; min-height: 240px !important; font-size: 40px !important; margin: 40px !important; }
+                  iframe { height: 100px !important; }
+                </style>
+                <body></body>`,
             }),
           );
           const writes = [];
@@ -99,6 +107,27 @@ export async function runTavernClientCheck(
           const closeDetail = detail.getByRole("button", { name: isMobile ? "返回" : "关闭", exact: true });
           const closeHost = page.getByRole("button", { name: "关闭创意工坊", exact: true });
           const confirmHost = page.getByRole("dialog", { name: "关闭创意工坊？", exact: true });
+          const frameBox = await page.locator("iframe").boundingBox();
+          const closeBox = await closeHost.boundingBox();
+          const viewport = page.viewportSize();
+          assert.ok(frameBox && closeBox && viewport, "host toolbar and iframe have measurable bounds");
+          assert.ok(
+            closeBox.height >= 36 && closeBox.height <= 48,
+            `host close button resists hostile host CSS (got ${closeBox.height}px)`,
+          );
+          assert.ok(
+            closeBox.y + closeBox.height <= frameBox.y + 1,
+            `host close bar stays above iframe without overlapping (${closeBox.y}+${closeBox.height} vs ${frameBox.y})`,
+          );
+          assert.ok(
+            isMobile
+              ? frameBox.width >= viewport.width - 1 && frameBox.y + frameBox.height >= viewport.height - 1
+              : frameBox.width >= viewport.width - 30 && frameBox.y + frameBox.height >= viewport.height - 26,
+            "iframe fills the remaining viewport below the host close bar",
+          );
+          // Clicking empty space on the close bar must not retarget to the backdrop and close the overlay.
+          await page.mouse.click(frameBox.x + 12, closeBox.y + closeBox.height / 2);
+          assert.equal(await page.locator("iframe").count(), 1, "clicking empty close bar space keeps Workshop open");
           const openDetail = () =>
             site
               .getByRole("region", { name: "作品目录" })
@@ -216,6 +245,120 @@ export async function runTavernClientCheck(
       await closeHost.click();
       await page.locator("iframe").waitFor({ state: "detached" });
     } finally {
+      await page.close();
+    }
+  });
+}
+
+async function checkScreenshotBuild({ browser, check, base, observePage }, bundle) {
+  await check("Workshop screenshots identify the loaded Web build and the actual Tavern script", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 320, height: 780 },
+      isMobile: true,
+      hasTouch: true,
+      serviceWorkers: "block",
+    });
+    let releaseImage;
+    const imageHold = new Promise((resolve) => {
+      releaseImage = resolve;
+    });
+    try {
+      await observePage(page);
+      await page.route("https://host.site.test/", (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: '<meta name="viewport" content="width=device-width, initial-scale=1"><body></body>',
+        }),
+      );
+      await page.route("https://site.test/**", async (route) => {
+        const { pathname, search } = new URL(route.request().url());
+        if (pathname === "/legacy.html") {
+          return route.fulfill({ contentType: "text/html", body: '<p>legacy Web</p><img src="/held.png">' });
+        }
+        if (pathname === "/held.png") {
+          await imageHold;
+          return route.fulfill({ status: 204 });
+        }
+        const response = await route.fetch({ url: base + pathname + search });
+        if (pathname === "/" && new URLSearchParams(search).has("holdLoad")) {
+          return route.fulfill({ response, body: (await response.text()) + '<img src="/held.png">' });
+        }
+        await route.fulfill({ response });
+      });
+
+      await page.goto("https://site.test/");
+      const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim().slice(0, 8);
+      const text = `网页 ${revision}`;
+      await page.getByRole("banner").getByText(text, { exact: true }).waitFor();
+      await page.goto("https://site.test/?embed=1&hostToolbar=1&hostBuildStamp=1");
+      await page.getByRole("banner").getByText(text, { exact: true }).waitFor();
+      await loadClient(page, bundle);
+      const frame = page.frameLocator("iframe");
+      const toolbarVersion = page.getByText(new RegExp(`^${text} · 脚本 .* #[a-z0-9]+$`));
+      await toolbarVersion.waitFor();
+      await frame.getByRole("banner").waitFor();
+      assert.equal(await frame.getByText(text, { exact: true }).count(), 0, "no duplicate iframe badge");
+      const [stamp, close] = await Promise.all([
+        toolbarVersion.boundingBox(),
+        page.getByRole("button", { name: "关闭创意工坊", exact: true }).boundingBox(),
+      ]);
+      assert(stamp && close && stamp.x + stamp.width <= close.x, "both fit on one row at 320px");
+      assert.equal(close.height, 40);
+      assert(
+        await toolbarVersion.evaluate((element) => element.scrollWidth <= element.clientWidth),
+        "build label is not truncated",
+      );
+      assert(
+        await toolbarVersion.evaluate((element) => {
+          const label = element.firstChild;
+          const code = element.lastElementChild;
+          if (!(label instanceof Text) || !code) return false;
+          const actualLabel = label.data;
+          const actualCode = code.textContent;
+          const actualFont = element.style.fontFamily;
+          label.data = "网页 88888888 · 脚本 0.3.0 稳定";
+          code.textContent = " #mmmmmm";
+          const fitsSystem = element.scrollWidth <= element.clientWidth;
+          element.style.fontFamily = "DejaVu Sans, sans-serif";
+          const fitsFallback = element.scrollWidth <= element.clientWidth;
+          element.style.fontFamily = actualFont;
+          label.data = actualLabel;
+          code.textContent = actualCode;
+          return fitsSystem && fitsFallback;
+        }),
+        "wide but valid build identifiers also fit the 320px toolbar",
+      );
+      assert.match((await toolbarVersion.getAttribute("title")) ?? "", /\d{4}-\d{2}-\d{2}T/);
+
+      const iframe = page.locator("iframe");
+      const source = await iframe.getAttribute("src");
+      assert(source);
+      await Promise.all([
+        page.waitForRequest("https://site.test/held.png"),
+        iframe.evaluate((element, url) => {
+          element.src = url + "&holdLoad=1";
+        }, source),
+      ]);
+      await frame.getByRole("banner").waitFor();
+      await toolbarVersion.waitFor();
+      assert.notEqual(
+        await frame.locator("body").evaluate((element) => element.ownerDocument.readyState),
+        "complete",
+        "report the new document before its iframe load event, even with an unfinished image",
+      );
+      await iframe.evaluate((element) => {
+        element.src = "https://site.test/legacy.html";
+      });
+      await frame.getByText("legacy Web").waitFor();
+      await page.getByText(/^网页 未知 · 脚本 /).waitFor();
+      assert.equal(await toolbarVersion.count(), 0, "never reuse the previous frame's version");
+      assert.notEqual(
+        await frame.locator("body").evaluate((element) => element.ownerDocument.readyState),
+        "complete",
+        "hide the old Web version even when the next document paints before its iframe load event",
+      );
+    } finally {
+      releaseImage();
       await page.close();
     }
   });

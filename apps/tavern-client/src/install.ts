@@ -18,7 +18,7 @@ import {
   previewRepairs,
   type RepairPreview,
 } from "./install-repair.js";
-import { applyPlan } from "./installation.js";
+import { applyPlan, InstallWriteError } from "./installation.js";
 import { entryIdentity, indexProject, readIndex, updateIndexAutoHeal, writeEntry } from "./workshop-yaml.js";
 
 function safeReadIndex(rows: Row[]) {
@@ -155,18 +155,37 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
     }
   }
   async function confirm(previewId: string) {
-    if (busy) throw new Error("另一个安装操作正在执行");
+    if (busy) {
+      throw new InstallWriteError("content_not_written", "另一个安装操作正在执行", "另一个安装操作正在执行");
+    }
     const plan = pending.get(previewId);
-    if (!plan) throw new Error("预览不存在或已取消，请重新预览");
+    if (!plan) {
+      throw new InstallWriteError(
+        "content_not_written",
+        "预览不存在或已取消，请重新预览",
+        "预览不存在或已取消，请重新预览",
+      );
+    }
     pending.delete(previewId);
     const current = generation;
     const checkCancelled = () => {
       if (current !== generation) throw new Error("预览已取消，请重新预览");
     };
-    return runMutation(() => {
-      checkCancelled();
-      return applyPlan(host, plan, checkCancelled, scan, comparisons);
-    });
+    let enteredApply = false;
+    try {
+      return await runMutation(() => {
+        if (current !== generation) {
+          throw new InstallWriteError("content_not_written", "预览已取消，请重新预览", "预览已取消，请重新预览");
+        }
+        enteredApply = true;
+        return applyPlan(host, plan, checkCancelled, scan, comparisons);
+      });
+    } catch (error) {
+      if (!enteredApply && !(error instanceof InstallWriteError)) {
+        throw new InstallWriteError("content_not_written", error, String((error as Error)?.message ?? error));
+      }
+      throw error;
+    }
   }
   function previewAction(previewId: string) {
     return pending.get(previewId)?.intent.action;

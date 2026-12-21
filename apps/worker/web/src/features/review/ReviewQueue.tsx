@@ -62,7 +62,7 @@ export function ReviewQueue({
               {items.length ? "点击条目查看审核证据" : "当前页没有待处理提交"}
             </p>
           </div>
-          <span className="flex-none text-compact tabular-nums text-muted" data-testid="review-queue-count">
+          <span className="flex-none text-compact tabular-nums text-muted">
             已加载 {items.length} / 待审 {counts?.pending ?? "…"}
           </span>
         </div>
@@ -129,7 +129,6 @@ export function ReviewQueue({
                 }}
                 onMouseEnter={() => prefetch(item.id)}
                 onFocus={() => prefetch(item.id)}
-                data-testid="review-queue-item"
               >
                 <span className="grid min-w-0 gap-1">
                   <strong className="truncate text-sm font-semibold">{item.projectTitle}</strong>

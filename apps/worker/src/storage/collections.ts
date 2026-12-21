@@ -439,11 +439,15 @@ export async function listAuthorCollectionIdsByProjects(
   return map;
 }
 
-export async function listPublicCollectionsForProject(
-  db: D1Database,
-  projectId: string,
-): Promise<ProjectCollectionBadge[]> {
-  const rows = await db
+export interface PublicCollectionBadgeRow {
+  id: string;
+  title: string;
+  description: string;
+  project_count: number;
+}
+
+export function preparePublicCollectionsForProject(db: D1Database, projectId: string): D1PreparedStatement {
+  return db
     .prepare(`
       SELECT c.id, c.title, c.description,
              (
@@ -457,10 +461,11 @@ export async function listPublicCollectionsForProject(
       WHERE cp.project_id = ? AND c.deleted_at IS NULL
       ORDER BY c.updated_at DESC, c.id DESC
     `)
-    .bind(projectId)
-    .all<{ id: string; title: string; description: string; project_count: number }>();
+    .bind(projectId);
+}
 
-  return rows.results
+export function mapPublicCollectionBadges(rows: PublicCollectionBadgeRow[]): ProjectCollectionBadge[] {
+  return rows
     .filter((row) => row.project_count > 0)
     .map((row) =>
       projectCollectionBadgeSchema.parse({
@@ -514,32 +519,42 @@ export async function getPublicCollection(db: D1Database, collectionId: string):
 }
 
 export async function getPublicAuthorProfile(db: D1Database, authorId: string): Promise<AuthorProfileResponse | null> {
-  const authorRow = await db
-    .prepare(`
-      SELECT u.id, COALESCE(u.global_name, u.username) AS name, u.avatar,
-             (SELECT COUNT(*) FROM projects p WHERE p.author_id = u.id AND ${PUBLIC_PROJECT_SQL}) AS project_count
-      FROM users u
-      WHERE u.id = ?
-    `)
-    .bind(authorId)
-    .first<{ id: string; name: string; avatar: string | null; project_count: number }>();
+  const [authorResult, collectionResult] = await db.batch([
+    db
+      .prepare(`
+        SELECT u.id, COALESCE(u.global_name, u.username) AS name, u.avatar,
+               (SELECT COUNT(*) FROM projects p WHERE p.author_id = u.id AND ${PUBLIC_PROJECT_SQL}) AS project_count
+        FROM users u
+        WHERE u.id = ?
+      `)
+      .bind(authorId),
+    db
+      .prepare(`
+        SELECT c.id, c.title, c.description, c.updated_at,
+               (
+                 SELECT COUNT(*)
+                 FROM collection_projects cp
+                 JOIN projects p ON p.id = cp.project_id
+                 WHERE cp.collection_id = c.id AND ${PUBLIC_PROJECT_SQL}
+               ) AS project_count
+        FROM collections c
+        WHERE c.author_id = ? AND c.deleted_at IS NULL
+        ORDER BY c.updated_at DESC, c.id DESC
+      `)
+      .bind(authorId),
+  ]);
+  const authorRow = authorResult?.results[0] as
+    | { id: string; name: string; avatar: string | null; project_count: number }
+    | undefined;
   if (!authorRow || authorRow.project_count <= 0) return null;
 
-  const collectionRows = await db
-    .prepare(`
-      SELECT c.id, c.title, c.description, c.updated_at,
-             (
-               SELECT COUNT(*)
-               FROM collection_projects cp
-               JOIN projects p ON p.id = cp.project_id
-               WHERE cp.collection_id = c.id AND ${PUBLIC_PROJECT_SQL}
-             ) AS project_count
-      FROM collections c
-      WHERE c.author_id = ? AND c.deleted_at IS NULL
-      ORDER BY c.updated_at DESC, c.id DESC
-    `)
-    .bind(authorId)
-    .all<{ id: string; title: string; description: string; updated_at: string; project_count: number }>();
+  const collectionRows = (collectionResult?.results ?? []) as Array<{
+    id: string;
+    title: string;
+    description: string;
+    updated_at: string;
+    project_count: number;
+  }>;
 
   const author = {
     id: authorRow.id,
@@ -550,7 +565,7 @@ export async function getPublicAuthorProfile(db: D1Database, authorId: string): 
   return authorProfileResponseSchema.parse({
     author,
     projectCount: authorRow.project_count,
-    collections: collectionRows.results
+    collections: collectionRows
       .filter((row) => row.project_count > 0)
       .map((row) => ({
         id: row.id,
@@ -589,14 +604,7 @@ export async function listPublicCollections(
   query: CollectionListQuery,
 ): Promise<{ ok: true; data: CollectionListResponse } | { ok: false; error: "invalid_cursor" }> {
   const limit = query.limit ?? 24;
-  const where: string[] = [
-    "c.deleted_at IS NULL",
-    `EXISTS (
-      SELECT 1 FROM collection_projects cp
-      JOIN projects p ON p.id = cp.project_id
-      WHERE cp.collection_id = c.id AND ${PUBLIC_PROJECT_SQL}
-    )`,
-  ];
+  const where: string[] = ["c.deleted_at IS NULL"];
   const binds: unknown[] = [];
 
   const search = query.search?.trim();
@@ -621,15 +629,13 @@ export async function listPublicCollections(
     .prepare(`
       SELECT c.id, c.title, c.description, c.updated_at,
              u.id AS author_id, COALESCE(u.global_name, u.username) AS author_name, u.avatar AS author_avatar,
-             (
-               SELECT COUNT(*)
-               FROM collection_projects cp
-               JOIN projects p ON p.id = cp.project_id
-               WHERE cp.collection_id = c.id AND ${PUBLIC_PROJECT_SQL}
-             ) AS project_count
+             COUNT(p.id) AS project_count
       FROM collections c
       JOIN users u ON u.id = c.author_id
+      JOIN collection_projects cp ON cp.collection_id = c.id
+      JOIN projects p ON p.id = cp.project_id AND ${PUBLIC_PROJECT_SQL}
       WHERE ${where.join(" AND ")}
+      GROUP BY c.id, c.title, c.description, c.updated_at, u.id, u.global_name, u.username, u.avatar
       ORDER BY c.updated_at DESC, c.id DESC
       LIMIT ?
     `)

@@ -41,6 +41,11 @@ const InstallDialogContent = lazy(() =>
 const InboxDialogContent = lazy(() =>
   import("./WorkshopDeferredDialogs").then((module) => ({ default: module.InboxDialogContent })),
 );
+const SubmissionTokenDialog = lazy(() =>
+  import("../features/account/SubmissionTokenDialog").then((module) => ({
+    default: module.SubmissionTokenDialog,
+  })),
+);
 
 const EMPTY_POLICY_DRAFT: PolicyQuizDraft = {
   agreed: false,
@@ -132,6 +137,8 @@ class DeferredDialogErrorBoundary extends Component<
     title: string;
     onClose: () => void;
     mobileBack?: { onBack: () => void };
+    wrapInDialog?: boolean;
+    returnFocusSelector?: string;
     children: ReactNode;
   },
   { failed: boolean }
@@ -144,7 +151,7 @@ class DeferredDialogErrorBoundary extends Component<
 
   override render() {
     if (this.state.failed) {
-      return (
+      const content = (
         <>
           <DialogHeader
             className={
@@ -181,6 +188,32 @@ class DeferredDialogErrorBoundary extends Component<
           </div>
         </>
       );
+      if (this.props.wrapInDialog) {
+        return (
+          <Dialog open onOpenChange={(open) => !open && this.props.onClose()}>
+            <DialogContent
+              mobileSheet
+              layout="stack"
+              heightLimit="workflow"
+              compactGutter
+              maxWidth="max-w-[560px]"
+              onCloseAutoFocus={
+                this.props.returnFocusSelector
+                  ? (event) => {
+                      event.preventDefault();
+                      document.querySelector<HTMLElement>(this.props.returnFocusSelector ?? "")?.focus({
+                        preventScroll: true,
+                      });
+                    }
+                  : undefined
+              }
+            >
+              {content}
+            </DialogContent>
+          </Dialog>
+        );
+      }
+      return content;
     }
     return this.props.children;
   }
@@ -224,6 +257,9 @@ export function WorkshopGlobalDialogs({
   inboxOpen,
   setInboxOpen,
   inbox,
+  tokenDialogOpen,
+  tokenDialogReturnFocusSelector,
+  onCloseSubmissionToken,
   isReviewer,
   onInboxNavigate,
   changelog,
@@ -255,6 +291,9 @@ export function WorkshopGlobalDialogs({
   setHelpDialog: (dialog: "faq" | "migration" | null) => void;
   inboxOpen: boolean;
   setInboxOpen: (open: boolean) => void;
+  tokenDialogOpen: boolean;
+  tokenDialogReturnFocusSelector?: string;
+  onCloseSubmissionToken: () => void;
   inbox: ReturnType<typeof useInboxNotifications>;
   isReviewer: boolean;
   onInboxNavigate: (action: NotificationAction) => void;
@@ -528,6 +567,39 @@ export function WorkshopGlobalDialogs({
             </DeferredDialogBody>
           </DialogContent>
         </Dialog>
+      ) : null}
+      {me && !me.banned && tokenDialogOpen ? (
+        <DeferredDialogErrorBoundary
+          key={me.id}
+          title="投稿令牌"
+          onClose={onCloseSubmissionToken}
+          wrapInDialog
+          returnFocusSelector={tokenDialogReturnFocusSelector}
+        >
+          <Suspense
+            fallback={
+              <Dialog open onOpenChange={(open) => !open && onCloseSubmissionToken()}>
+                <DialogContent mobileSheet layout="stack" heightLimit="workflow" compactGutter maxWidth="max-w-[560px]">
+                  <DialogHeader>
+                    <DialogTitle>投稿令牌</DialogTitle>
+                    <DialogDescription>正在准备弹窗内容…</DialogDescription>
+                  </DialogHeader>
+                  <div className="px-5 py-6 text-sm text-muted" role="status" aria-live="polite">
+                    正在加载投稿令牌…
+                  </div>
+                </DialogContent>
+              </Dialog>
+            }
+          >
+            <SubmissionTokenDialog
+              open={tokenDialogOpen}
+              onOpenChange={(nextOpen) => {
+                if (!nextOpen) onCloseSubmissionToken();
+              }}
+              returnFocusSelector={tokenDialogReturnFocusSelector}
+            />
+          </Suspense>
+        </DeferredDialogErrorBoundary>
       ) : null}
       <InstallInstanceChoice
         instanceChoice={me ? instanceChoice : null}

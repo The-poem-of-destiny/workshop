@@ -147,7 +147,7 @@ export function ReviewWorkbench({
   ) : null;
 
   return (
-    <div className="min-w-0 text-ink" data-testid="review-workbench">
+    <div className="min-w-0 text-ink">
       <header className="flex items-start justify-between gap-5 border-b border-border pb-4 max-md:flex-col max-md:items-stretch max-md:gap-3">
         <div>
           <p className={REVIEW_EYEBROW_CLASS}>内容审核</p>

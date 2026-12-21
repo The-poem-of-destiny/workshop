@@ -211,19 +211,22 @@ export class InstallWriteError extends Error {
   constructor(
     readonly writeOutcome: InstallWriteOutcome,
     cause: unknown,
+    customReceipt?: string,
   ) {
     const receipt =
-      writeOutcome === "content_not_written"
+      customReceipt ??
+      (writeOutcome === "content_not_written"
         ? "作品内容尚未写入，请核对角色卡、安装位置和记录后重新预览。"
         : writeOutcome === "worldbook_written_binding_unconfirmed"
           ? "世界书已写入，但无法确认是否绑定到原角色卡。请在原角色的「更多 → 链接到世界书」中核对或附加目标书，无需重装。"
-          : "写入中途出错，部分条目可能已修改，请重新扫描检查。";
+          : "写入中途出错，部分条目可能已修改，请重新扫描检查。");
     super(`${receipt}${String(cause)}`, { cause });
     this.receipt =
-      writeOutcome === "content_not_written" &&
+      customReceipt ??
+      (writeOutcome === "content_not_written" &&
       (cause instanceof CharacterWriteConflict || cause instanceof InstallStorageError)
         ? "作品内容尚未写入。" + cause.message
-        : receipt;
+        : receipt);
   }
 }
 

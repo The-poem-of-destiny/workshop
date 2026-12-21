@@ -172,6 +172,20 @@ test("classifies literal empty container clears as High-Yellow requiring exact c
   assert.equal(wildcardBypassAttempt.gate, "reject");
   assert.equal(wildcardBypassAttempt.findings.filter((f) => f.ruleId === "VAR1").length, 2);
 
+  // Exact manual write declarations WITHOUT clearContainer: true must NOT satisfy High-Yellow clearing
+  const missingClearContainerFlag = analyzeProjectCodeV2([clearFile], {
+    variableUsage: {
+      schemaVersion: 1,
+      entries: [
+        { scope: "stat_data", path: "主角.身份", access: "write", source: "manual" },
+        { scope: "stat_data", path: "主角.背包", access: "write", source: "manual", clearContainer: false },
+      ],
+    },
+    enforceVariableUsage: true,
+  });
+  assert.equal(missingClearContainerFlag.gate, "reject");
+  assert.equal(missingClearContainerFlag.findings.filter((f) => f.ruleId === "VAR1").length, 2);
+
   // Exact manual confirmations clear High-Yellow and allow auto-publish
   const confirmed = analyzeProjectCodeV2([clearFile], {
     variableUsage: {

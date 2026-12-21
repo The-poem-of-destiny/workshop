@@ -45,7 +45,6 @@ import { ProjectExperienceNotes } from "./ProjectExperienceNotes";
 import { ProjectMedia } from "./ProjectMedia";
 import { ProjectRequirements } from "./ProjectRequirements";
 import { ProjectSourcePreview } from "./ProjectSourcePreview";
-import { ProjectVariableUsage } from "./ProjectVariableUsage";
 import { projectDate } from "./projectDate";
 import { UploadDateIcon } from "./projectDateIcons";
 import type { SubscriptionMutations } from "./subscriptionUpdates";
@@ -621,7 +620,6 @@ export function ProjectDetail({
               </section>
               <DetailChangelogSection changelog={changelog} versionLabel={versionLabel} />
               {detail.requirements ? <ProjectRequirements value={detail.requirements} /> : null}
-              <ProjectVariableUsage value={detail.variableUsage} />
               <ProjectSourcePreview
                 key={`${detail.id}:${detail.publishedVersionId ?? ""}`}
                 project={detail}

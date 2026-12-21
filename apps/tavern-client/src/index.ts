@@ -39,8 +39,143 @@ const OPEN_BUTTON_NAME = "命定创意工坊";
 const SETTINGS_BUTTON_NAME = "工坊设置";
 const OVERLAY_ID = "cw-overlay";
 const AGREEMENT_KEY = "cw_agreement_accepted";
+const OVERLAY_STYLE = `
+:host {
+  all: initial !important;
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 2147483600 !important;
+  display: block !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  overflow: hidden !important;
+  color-scheme: dark !important;
+  font-family: system-ui, -apple-system, sans-serif !important;
+  font-size: 14px !important;
+  line-height: 1.4 !important;
+  color: #f4f0e8 !important;
+  -webkit-text-size-adjust: 100% !important;
+}
+.cw-backdrop {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 12px;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  background: rgba(6, 7, 10, 0.76);
+  backdrop-filter: blur(6px);
+}
+.cw-card {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(1720px, 100%);
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: #111318;
+  border: 1px solid rgba(200, 174, 130, 0.2);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 24px 72px rgba(0, 0, 0, 0.55);
+}
+.cw-bar {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+  background: #111318;
+  border-bottom: 1px solid rgba(200, 174, 130, 0.2);
+}
+.cw-build-stamp {
+  box-sizing: border-box;
+  margin: 0 4px 0 14px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #9a958d;
+  font: clamp(9px, 2.8vw, 11px)/16px system-ui, -apple-system, sans-serif;
+  white-space: nowrap;
+}
+.cw-build-code {
+  font-family: ui-monospace, monospace;
+}
+.cw-close {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  min-height: 40px;
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: rgba(244, 240, 232, 0.92);
+  font: 14px/1.2 system-ui, -apple-system, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  touch-action: manipulation;
+}
+@media (hover: hover) {
+  .cw-close:hover {
+    background: rgba(40, 44, 56, 0.92);
+    color: #ffffff;
+  }
+}
+.cw-close:focus-visible {
+  outline: 2px solid #e8cb99;
+  outline-offset: -2px;
+}
+.cw-frame {
+  box-sizing: border-box;
+  display: block;
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: #111318;
+}
+dialog::backdrop {
+  background: rgba(0, 0, 0, 0.72);
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .cw-backdrop {
+    padding: 0;
+    background: #111318;
+    backdrop-filter: none;
+  }
+  .cw-card {
+    width: 100%;
+    height: 100%;
+    padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .cw-bar {
+    padding: env(safe-area-inset-top, 0px) 0 0 0;
+  }
+}
+`;
 
-let setToolbarSpace: ((reserved: boolean) => void) | null = null;
+type WebBuildMessage = { type: string; requestId?: string; revision?: unknown; documentId?: unknown };
+let acceptWebBuild: ((message: WebBuildMessage, detached?: boolean) => void) | null = null;
 let closeGuard: ReturnType<typeof createCloseGuard> | null = null;
 let verifiedFrame: HTMLIFrameElement | null = null;
 let activeFrame: HTMLIFrameElement | null = null;
@@ -306,11 +441,11 @@ function closeOverlay() {
   verifiedFrame = null;
   cleanupOverlayListeners?.();
   closeGuard = null;
-  setToolbarSpace = null;
+  acceptWebBuild = null;
   cleanupOverlayListeners = null;
   if (closingFrame) {
     try {
-      hostJQuery()(`#${OVERLAY_ID}`).remove();
+      hostWindow().document.getElementById(OVERLAY_ID)?.remove();
     } catch {
       // Host DOM may already be tearing down.
     }
@@ -335,7 +470,6 @@ function send(frame: HTMLIFrameElement, payload: Record<string, unknown>) {
 function showOverlay() {
   const host = hostWindow();
   const hostDocument = host.document;
-  const host$ = hostJQuery();
 
   if (activeFrame?.isConnected) {
     activeFrame.focus();
@@ -343,137 +477,124 @@ function showOverlay() {
   }
   closeOverlay();
   const previousFocus = hostDocument.activeElement;
-  const flush = host.matchMedia("(max-width: 768px), (pointer: coarse)");
-  const applyResponsiveShell = (overlayEl: HTMLElement | undefined, cardEl: HTMLElement | undefined) => {
-    if (!overlayEl || !cardEl) return;
-    const narrow = flush.matches;
-    overlayEl.style.padding = narrow ? "0" : "12px";
-    cardEl.style.width = narrow ? "100vw" : "min(1720px, calc(100vw - 24px))";
-    cardEl.style.height = narrow ? "100dvh" : "100%";
-    cardEl.style.borderRadius = narrow ? "0" : "14px";
-    cardEl.style.border = narrow ? "0" : "1px solid rgba(200, 174, 130, 0.2)";
-  };
+  hostDocument.getElementById(OVERLAY_ID)?.remove();
 
-  const $overlay = host$(`<div id="${OVERLAY_ID}">`).css({
-    position: "fixed",
-    top: "0",
-    left: "0",
-    width: "100vw",
-    height: "100dvh",
-    zIndex: 2147483600,
-    background: "rgba(6, 7, 10, .76)",
-    display: "flex",
-    alignItems: "stretch",
-    justifyContent: "center",
-    padding: "12px",
-    boxSizing: "border-box",
-    backdropFilter: "blur(6px)",
-  });
-  const $card = host$("<div>").css({
-    position: "relative",
-    display: "flex",
-    flexDirection: "column",
-    width: "min(1720px, calc(100vw - 24px))",
-    height: "100%",
-    background: "#111318",
-    borderRadius: "14px",
-    overflow: "hidden",
-    boxShadow: "0 24px 72px rgba(0,0,0,.55)",
-  });
-  const $frame = host$("<iframe frameborder='0'>").css({
-    flex: "1 1 0",
-    minHeight: "0",
-    width: "100%",
-    border: "0",
-    background: "#111318",
-  });
-  $frame.attr("title", "创意工坊");
-  const frame = $frame[0];
+  // Open Shadow DOM isolates the close bar, iframe shell and close dialog from
+  // SillyTavern host/theme CSS while keeping the close bar in normal flex flow above the iframe.
+  const overlay = hostDocument.createElement("div");
+  overlay.id = OVERLAY_ID;
+  const shadow = overlay.attachShadow({ mode: "open" });
+
+  const style = hostDocument.createElement("style");
+  style.textContent = OVERLAY_STYLE;
+
+  const backdrop = hostDocument.createElement("div");
+  backdrop.className = "cw-backdrop";
+
+  const card = hostDocument.createElement("div");
+  card.className = "cw-card";
+
+  const frame = hostDocument.createElement("iframe");
+  frame.className = "cw-frame";
+  frame.title = "创意工坊";
+  frame.setAttribute("frameborder", "0");
+  frame.setAttribute("allow", "clipboard-write");
+
   closeGuard = createCloseGuard({
     nextId: randomUuid,
     ask: (requestId) => send(frame, { type: "cw:request-close-state", requestId }),
-    confirm: (unknown, choose) => showCloseDialog($overlay[0], unknown, choose),
+    confirm: (unknown, choose) => showCloseDialog(backdrop, unknown, choose),
     resume: () => frame.focus(),
     close: closeOverlay,
   });
   const close = closeGuard.request;
-  const $bar = host$("<div>").css({
-    display: "flex",
-    flexShrink: "0",
-    justifyContent: "flex-end",
-    background: "#111318",
-    top: "0",
-    left: "0",
-    right: "0",
-    zIndex: 1,
-    paddingRight: "env(safe-area-inset-right, 0px)",
-    borderBottom: "1px solid rgba(200, 174, 130, .2)",
-  });
-  const $closeButton = host$("<button type='button'>")
-    .attr("aria-label", "关闭创意工坊")
-    .attr("title", "关闭创意工坊 (Esc)")
-    .text("关闭工坊  ×")
-    .css({
-      minHeight: "40px",
-      border: "0",
-      background: "transparent",
-      color: "rgba(244, 240, 232, 0.92)",
-      font: "14px/1.2 system-ui",
-      padding: "0 16px",
-      cursor: "pointer",
-    })
-    .on("mouseenter", () => {
-      $closeButton.css({
-        background: "rgba(40, 44, 56, 0.92)",
-        color: "#ffffff",
-      });
-    })
-    .on("mouseleave", () => {
-      $closeButton.css({
-        background: "transparent",
-        color: "rgba(244, 240, 232, 0.92)",
-      });
-    })
-    .on("click", (event: Event) => {
-      event.stopPropagation();
-      close();
-    });
-  $bar.append($closeButton);
-  $card.append($bar, $frame);
-  $overlay.append($card).appendTo(hostDocument.body);
-  applyResponsiveShell($overlay[0], $card[0]);
-  // Keep the touch iframe at (0,0). Until the page reserves its own top band,
-  // put the bar after the iframe so even an older page stays usable.
-  let reserved: boolean | null = null;
-  const placeToolbar = () => {
-    const bottom = reserved === null && flush.matches;
-    $bar.css({
-      position: reserved ? "absolute" : "static",
-      order: bottom ? "1" : "0",
-      paddingTop: bottom ? "0" : "env(safe-area-inset-top, 0px)",
-      paddingBottom: bottom ? "env(safe-area-inset-bottom, 0px)" : "0",
-    });
-  };
-  setToolbarSpace = (next) => {
-    if (reserved === next) return;
-    reserved = next;
-    placeToolbar();
-  };
-  placeToolbar();
-  activeFrame = frame;
-  $closeButton[0].focus();
 
-  const onResize = () => {
-    if (!$overlay[0]?.isConnected) {
-      cleanupOverlayListeners?.();
-      cleanupOverlayListeners = null;
+  const bar = hostDocument.createElement("div");
+  bar.className = "cw-bar";
+
+  const channel = { stable: "稳定", staging: "预览", compatibility: "兼容" }[SCRIPT_CHANNEL];
+  const builtAt = Date.parse(CLIENT_BUILT_AT);
+  const buildCode = Number.isFinite(builtAt) ? ` #${Math.floor(builtAt / 1000).toString(36)}` : "";
+  const buildStamp = hostDocument.createElement("span");
+  buildStamp.className = "cw-build-stamp";
+  const buildCodeEl = hostDocument.createElement("span");
+  buildCodeEl.className = "cw-build-code";
+  buildCodeEl.textContent = buildCode;
+  const showBuild = (revision?: string) => {
+    buildStamp.replaceChildren(
+      hostDocument.createTextNode(`网页 ${revision?.slice(0, 8) ?? "未知"} · 脚本 ${CLIENT_VERSION} ${channel}`),
+      buildCodeEl,
+    );
+    buildStamp.title = `网页 ${revision ?? "未知"} · 脚本 ${CLIENT_VERSION} ${channel} · ${CLIENT_BUILT_AT}`;
+  };
+  showBuild();
+  // Bind responses to both a fresh challenge and one document, not the WindowProxy
+  // retained across navigations. The load fallback also handles pages that never announce.
+  let pendingBuild: { requestId: string; documentId?: string } | undefined;
+  let visibleDocument: string | undefined;
+  const hiddenDocuments = new Set<string>();
+  const requestBuild = (documentId?: string) => {
+    visibleDocument = undefined;
+    showBuild();
+    pendingBuild = { requestId: randomUuid(), ...(documentId ? { documentId } : {}) };
+    send(frame, { type: "cw:request-web-build", ...pendingBuild });
+  };
+  acceptWebBuild = ({ type, requestId, revision, documentId }, detached = false) => {
+    if (typeof documentId !== "string" || !/^[a-f0-9]{32}$/.test(documentId)) return;
+    if (type === "cw:web-build-hidden") {
+      const matches = documentId === visibleDocument || documentId === pendingBuild?.documentId;
+      if (detached && !matches) return;
+      hiddenDocuments.add(documentId);
+      if (matches) {
+        pendingBuild = undefined;
+        visibleDocument = undefined;
+        showBuild();
+      }
       return;
     }
-    applyResponsiveShell($overlay[0], $card[0]);
-    if (reserved === null) placeToolbar();
+    if (hiddenDocuments.has(documentId)) return;
+    if (type === "cw:web-build-ready") {
+      requestBuild(documentId);
+      return;
+    }
+    if (
+      !pendingBuild ||
+      requestId !== pendingBuild.requestId ||
+      (pendingBuild.documentId && pendingBuild.documentId !== documentId) ||
+      typeof revision !== "string" ||
+      !/^[a-f0-9]{40}$/.test(revision)
+    )
+      return;
+    pendingBuild = undefined;
+    visibleDocument = documentId;
+    showBuild(revision);
   };
+  const requestWebBuild = () => {
+    if (activeFrame === frame) requestBuild();
+  };
+  frame.addEventListener("load", requestWebBuild);
+
+  const closeButton = hostDocument.createElement("button");
+  closeButton.type = "button";
+  closeButton.className = "cw-close";
+  closeButton.setAttribute("aria-label", "关闭创意工坊");
+  closeButton.title = "关闭创意工坊 (Esc)";
+  closeButton.textContent = "关闭工坊  ×";
+  closeButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    close();
+  });
+
+  bar.append(buildStamp, closeButton);
+  card.append(bar, frame);
+  backdrop.append(card);
+  shadow.append(style, backdrop);
+  hostDocument.body.append(overlay);
+  activeFrame = frame;
+  closeButton.focus();
+
   const onKeyDown = (event: KeyboardEvent) => {
-    if (!$overlay[0]?.isConnected) {
+    if (!overlay.isConnected) {
       cleanupOverlayListeners?.();
       cleanupOverlayListeners = null;
       return;
@@ -481,37 +602,35 @@ function showOverlay() {
     if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
     // Let Escape dismiss the confirmation first; do not affect a chat behind the overlay.
     event.stopPropagation();
-    if ($overlay[0].querySelector("dialog[open]")) return;
+    if (backdrop.querySelector("dialog[open]")) return;
     event.preventDefault();
     if (!event.repeat) close();
   };
-  flush.addEventListener("change", onResize);
-  host.addEventListener("resize", onResize);
   host.addEventListener("keydown", onKeyDown, true);
   cleanupOverlayListeners = () => {
+    frame.removeEventListener("load", requestWebBuild);
     closeGuard?.dispose();
-    flush.removeEventListener("change", onResize);
-    host.removeEventListener("resize", onResize);
     host.removeEventListener("keydown", onKeyDown, true);
     if (previousFocus?.isConnected && "focus" in previousFocus) (previousFocus as HTMLElement).focus();
   };
 
-  $overlay.on("click", (event: Event) => {
-    if (event.target === $overlay[0]) close();
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === backdrop) close();
   });
 
   const origin = workshopOrigin();
   const target = new URL("/", origin);
   target.searchParams.set("embed", "1");
   target.searchParams.set("hostToolbar", "1");
+  target.searchParams.set("hostBuildStamp", "1");
   target.searchParams.set("clientVersion", CLIENT_VERSION);
   target.searchParams.set("clientChannel", SCRIPT_CHANNEL);
   const hostOriginParam = resolveHostOriginParam(host.location);
   if (hostOriginParam) {
     target.searchParams.set("hostOrigin", hostOriginParam);
   }
-  $frame.attr("referrerpolicy", "origin");
-  $frame.attr("src", target.toString());
+  frame.setAttribute("referrerpolicy", "origin");
+  frame.src = target.toString();
 }
 
 async function verifyFrame(frame: HTMLIFrameElement) {
@@ -535,7 +654,8 @@ function onMessage(
     repairIds?: unknown;
     requestId?: string;
     dirty?: unknown;
-    reserved?: unknown;
+    revision?: unknown;
+    documentId?: unknown;
     url?: unknown;
   } | null>,
 ) {
@@ -550,6 +670,13 @@ function onMessage(
   const isContextProbe = data.type === "cw:ready" || data.type === "cw:request-context";
 
   if (!activeFrame || event.source !== activeFrame.contentWindow) {
+    // A pagehide can arrive after Chromium has detached the sending document.
+    // This exact-origin exception can only clear the matching active document ID;
+    // version assertions and all other protocol messages still require frame identity.
+    if (event.source === null && activeFrame?.isConnected && data.type === "cw:web-build-hidden") {
+      acceptWebBuild?.({ type: data.type, documentId: data.documentId }, true);
+      return;
+    }
     if (isContextProbe && event.source && typeof (event.source as Window).postMessage === "function") {
       (event.source as Window).postMessage(
         {
@@ -598,11 +725,11 @@ function onMessage(
       );
     return;
   }
-  if (data.type === "cw:toolbar-space") {
-    if (!Array.isArray(data) && Object.keys(data).length === 2 && typeof data.reserved === "boolean")
-      setToolbarSpace?.(data.reserved);
+  if (data.type === "cw:web-build" || data.type === "cw:web-build-ready" || data.type === "cw:web-build-hidden") {
+    acceptWebBuild?.({ type: data.type, requestId, revision: data.revision, documentId: data.documentId });
     return;
   }
+  if (data.type === "cw:toolbar-space") return;
   if (data.type === "cw:close-state") {
     closeGuard?.receive(data);
     return;

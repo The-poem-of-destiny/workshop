@@ -2953,3 +2953,87 @@ test("interrupted book-only moves preserve both copies for independent review, w
   assert.deepEqual(h.state.books.B, before.B);
   assert.deepEqual(h.state.records, {});
 });
+
+test("confirm preserves content_not_written when rejected before applyPlan (missing preview or busy)", async () => {
+  let releaseLock;
+  const lockBlocked = new Promise((resolve) => {
+    releaseLock = resolve;
+  });
+  let lockEntered;
+  const entered = new Promise((resolve) => {
+    lockEntered = resolve;
+  });
+  const h = harness(undefined, undefined, async (op) => {
+    lockEntered();
+    await lockBlocked;
+    return op();
+  });
+  await assert.rejects(h.manager.confirm("missing-preview-id"), (error) => {
+    assert.equal(error.writeOutcome, "content_not_written");
+    assert.match(error.receipt, /预览不存在或已取消/);
+    return true;
+  });
+
+  const p1 = await h.manager.preview(bookInstall());
+  const p2 = await h.manager.preview(bookInstall());
+  const first = h.manager.confirm(p1.previewId);
+  await entered;
+  await assert.rejects(h.manager.confirm(p2.previewId), (error) => {
+    assert.equal(error.writeOutcome, "content_not_written");
+    assert.match(error.receipt, /另一个安装操作正在执行/);
+    return true;
+  });
+  releaseLock();
+  await first;
+});
+
+test("repairAmbiguous removes regex before updating worldbook so regex failure leaves worldbook untouched", async () => {
+  const h = harness();
+  const uuid = "4c748ef9-cdc8-4cfb-b47e-dc7bd4cdd49e";
+  const rule = {
+    id: uuid,
+    script_name: "旧正则",
+    enabled: true,
+    find_regex: "a",
+    replace_string: "b",
+  };
+  h.state.regex = [rule];
+  const bookName = "A";
+  const row = {
+    uid: 1,
+    name: "[工坊][DLC][其他][测试]条目",
+    content: "body",
+  };
+  h.state.books[bookName] = [row];
+  const instanceId = "pending-1";
+  h.state.records[instanceId] = {
+    pending: true,
+    instance: {
+      instanceId,
+      projectId: "proj-1",
+      version: "1",
+      source: "native",
+      state: "broken",
+      location: { character: h.state.character, worldbook: bookName },
+      entryCount: 1,
+      regexCount: 1,
+      startCount: 0,
+    },
+    baseline: { book: [row], regex: [rule], start: null },
+  };
+  const scan = await h.manager.scan([bookName]);
+  const repair = scan.ambiguous.find((item) => item.repair?.id)?.repair;
+  assert.ok(repair, "expected a repairable pending ambiguous item");
+  const order = [];
+  h.state.beforeRegexUpdate = () => {
+    order.push("regex");
+    throw new Error("regex write failed");
+  };
+  h.state.beforeUpdate = () => {
+    order.push("book");
+  };
+  const bookBefore = clone(h.state.books[bookName]);
+  await assert.rejects(h.manager.repairAmbiguous([bookName], [repair.id]), /regex write failed/);
+  assert.deepEqual(order, ["regex"]);
+  assert.deepEqual(h.state.books[bookName], bookBefore);
+});

@@ -1,8 +1,28 @@
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
 import { defineConfig } from "vite";
+
+function webBuildRevision(): string {
+  const checkout = fileURLToPath(new URL(".", import.meta.url));
+  let revision: string;
+  try {
+    revision = execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: checkout,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    revision = "";
+  }
+  // Staging checks out the completed CI commit, not the workflow's outer GITHUB_SHA.
+  if (process.env.HEAD_SHA && revision !== process.env.HEAD_SHA) {
+    throw new Error("Web build checkout does not match the Staging source SHA");
+  }
+  return /^[a-f0-9]{40}$/.test(revision) ? revision : "";
+}
 
 export default defineConfig(({ command, mode }) => {
   const localPreview = command === "serve" && mode === "local-preview";
@@ -12,6 +32,7 @@ export default defineConfig(({ command, mode }) => {
   }
   return {
     root: fileURLToPath(new URL(".", import.meta.url)),
+    define: { __CW_WEB_BUILD_REVISION__: JSON.stringify(command === "build" ? webBuildRevision() : "") },
     plugins: [
       react(),
       tailwindcss(),

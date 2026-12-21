@@ -216,8 +216,10 @@ export async function authorDeleteProject(
       !(await softDeleteProject(env.DB, auth.session, project.id, expectedVersion, {
         onlyAuthor: auth.session.banned,
       }))
-    )
+    ) {
+      await refreshPublicProjectImages(env, project.id);
       return { kind: "version_conflict" as const, actual: project.row_version };
+    }
   } catch (error) {
     if (isPublicImageWithdrawalPending(error)) return { kind: "withdrawal_pending" as const };
     throw error;
@@ -252,7 +254,10 @@ export async function authorUpdateVisibility(
     if (isPublicImageWithdrawalPending(error)) return { kind: "withdrawal_pending" as const };
     throw error;
   }
-  if (!rowVersion) return { kind: "version_conflict" as const, actual: project.row_version };
+  if (!rowVersion) {
+    if (input.visibility !== "public") await refreshPublicProjectImages(env, project.id);
+    return { kind: "version_conflict" as const, actual: project.row_version };
+  }
   if (input.visibility === "public") await refreshPublicProjectImages(env, project.id);
   return { kind: "ok" as const, rowVersion };
 }
