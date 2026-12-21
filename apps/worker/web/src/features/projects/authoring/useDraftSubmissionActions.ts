@@ -299,7 +299,7 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
       onCoverUploaded(pending.file, result.r2Key, result.coverCrop);
       cover.clear();
       onNotice(forked ? "已创建新版本，封面和构图已保存。" : "封面和构图已保存。");
-      if (forked) await onRefresh().catch(() => undefined);
+      await onRefresh().catch(() => undefined);
     } catch (reason) {
       if (isCurrent()) {
         onError(formatUserError(reason));

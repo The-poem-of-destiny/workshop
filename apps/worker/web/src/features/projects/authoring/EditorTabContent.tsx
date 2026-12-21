@@ -96,7 +96,6 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
               onOpenVariables={() => issueFocus.focusTabField("advanced", "editor-sec-variables")}
               onOpenReadiness={() => state.setReadinessOpen(true)}
               onNotice={onNotice}
-              onError={onError}
             />
           }
         />
