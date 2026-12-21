@@ -1,6 +1,6 @@
 import { PRESET_TAG_GROUPS, type ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   api,
@@ -15,6 +15,7 @@ import { TurnstileDialog } from "./components/TurnstileDialog";
 import { ToastViewport, useToastQueue } from "./components/ui/toast";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
+import { ManualContentProvider } from "./features/installed/ManualContent";
 import { type HostContext, useHostConnection } from "./features/installed/useHostConnection";
 import { useInstalledProjects } from "./features/installed/useInstalledProjects";
 import type { NotificationAction } from "./features/notifications/notificationModel";
@@ -26,7 +27,6 @@ import type { EditorTabId } from "./features/projects/authoring/editorState";
 import { Discovery } from "./features/projects/Discovery";
 import { hasEditorialPlacement } from "./features/projects/discoveryPresentation";
 import type { DiscoveryPool } from "./features/projects/ProjectCard";
-import { ProjectDetail } from "./features/projects/ProjectDetail";
 import { useSubscribedProjects } from "./features/projects/subscriptionUpdates";
 import { type DetailExitState, useDetailExitState } from "./features/projects/useDetailExitState";
 import { useDiscoveryPresentationTime } from "./features/projects/useDiscoveryPresentationTime";
@@ -43,7 +43,11 @@ import { WorkshopGlobalDialogs } from "./shell/WorkshopGlobalDialogs";
 import { WorkshopHeader } from "./shell/WorkshopHeader";
 import { WorkshopMessages } from "./shell/WorkshopMessages";
 import { WorkshopSidebar } from "./shell/WorkshopSidebar";
-import { WorkshopWorkspaces } from "./shell/WorkshopWorkspaces";
+import { DeferredView, WorkshopWorkspaces } from "./shell/WorkshopWorkspaces";
+
+const ProjectDetail = lazy(() =>
+  import("./features/projects/ProjectDetail").then((module) => ({ default: module.ProjectDetail })),
+);
 
 function StatusNotice({
   title,
@@ -536,6 +540,19 @@ function MobileSidebarBackdrop({ onClose }: { onClose: () => void }) {
   );
 }
 
+function withManualContent(
+  host: Pick<ReturnType<typeof useHostConnection>, "bridge" | "context">,
+  children: ReactNode,
+) {
+  return import.meta.env.VITE_WORKSHOP_MANUAL_ASSOCIATION === "1" ? (
+    <ManualContentProvider bridge={host.bridge} context={host.context}>
+      {children}
+    </ManualContentProvider>
+  ) : (
+    children
+  );
+}
+
 export function App() {
   const [initialProjectSelection, setInitialProjectSelection] = useState<{
     id: string;
@@ -553,11 +570,7 @@ export function App() {
   const params = new URLSearchParams(location.search);
   const embedded = params.get("embed") === "1";
   const hostToolbar = embedded && params.get("hostToolbar") === "1";
-  const shellClass = clsx(
-    "shell min-h-screen w-full bg-transparent",
-    embedded && "embedded",
-    hostToolbar && "host-toolbar",
-  );
+  const shellClass = "shell min-h-screen w-full bg-transparent";
   const nav = useWorkshopNavigation();
   const { readDetailExitState, reportDetailExitState } = useDetailExitState();
   const {
@@ -708,10 +721,7 @@ export function App() {
         me={me}
         unreadNotificationsCount={inbox.unreadCount}
         onOpenInbox={() => setInboxOpen(true)}
-        tokenDialogOpen={agentTools.tokenDialogOpen}
-        tokenDialogReturnFocusSelector={agentTools.tokenDialogReturnFocusSelector}
         onOpenSubmissionToken={agentTools.openSubmissionTokenDialog}
-        onCloseSubmissionToken={agentTools.closeSubmissionTokenDialog}
         pendingPolicyUser={pendingPolicyUser}
         onOpenPolicy={() => setPolicyDialogOpen(true)}
         onOpenHelpDialog={setHelpDialog}
@@ -868,32 +878,34 @@ export function App() {
           </WorkshopWorkspaces>
 
           {selected ? (
-            <ProjectDetail
-              key={`${selected.id}:${me?.id ?? "anonymous"}:${me?.role ?? ""}`}
-              published={published}
-              interactions={interactions}
-              onClose={() => leaveCatalogueDetail()}
-              reportDetailExitState={reportDetailExitState}
-              exitConfirmation={exitConfirmation}
-              onInstall={host.install}
-              onUpdate={host.requestUpdate}
-              onUninstall={host.requestUninstall}
-              onAuthor={(value) => browseWith(() => setAuthor(value))}
-              onCollection={(value) => browseWith(() => setCollection(value))}
-              onDiscordPrompt={setDiscordPrompt}
-              onTag={(value) => browseWith(() => addTags([value]), "refine")}
-              onProjectType={(value) => browseWith(() => setProjectTypes([value]))}
-              onLogin={login}
-              installedWorldbook={formatInstalledWorldbook(host.context, selected.id)}
-              onError={setError}
-              subscriptionMutations={subscriptions}
-              installationState={host.installationState}
-              loggedIn={Boolean(me)}
-              currentUser={me}
-              installing={host.installing || host.installTarget !== null}
-              installBlock={host.installBlock}
-              opener={detailOpener}
-            />
+            <DeferredView key="project-detail" title="项目详情">
+              <ProjectDetail
+                key={`${selected.id}:${me?.id ?? "anonymous"}:${me?.role ?? ""}`}
+                published={published}
+                interactions={interactions}
+                onClose={() => leaveCatalogueDetail()}
+                reportDetailExitState={reportDetailExitState}
+                exitConfirmation={exitConfirmation}
+                onInstall={host.install}
+                onUpdate={host.requestUpdate}
+                onUninstall={host.requestUninstall}
+                onAuthor={(value) => browseWith(() => setAuthor(value))}
+                onCollection={(value) => browseWith(() => setCollection(value))}
+                onDiscordPrompt={setDiscordPrompt}
+                onTag={(value) => browseWith(() => addTags([value]), "refine")}
+                onProjectType={(value) => browseWith(() => setProjectTypes([value]))}
+                onLogin={login}
+                installedWorldbook={formatInstalledWorldbook(host.context, selected.id)}
+                onError={setError}
+                subscriptionMutations={subscriptions}
+                installationState={host.installationState}
+                loggedIn={Boolean(me)}
+                currentUser={me}
+                installing={host.installing || host.installTarget !== null}
+                installBlock={host.installBlock}
+                opener={detailOpener}
+              />
+            </DeferredView>
           ) : null}
         </main>
       </div>
@@ -912,6 +924,9 @@ export function App() {
         inboxOpen={inboxOpen}
         setInboxOpen={setInboxOpen}
         inbox={inbox}
+        tokenDialogOpen={agentTools.tokenDialogOpen}
+        tokenDialogReturnFocusSelector={agentTools.tokenDialogReturnFocusSelector}
+        onCloseSubmissionToken={agentTools.closeSubmissionTokenDialog}
         isReviewer={reviewer}
         onInboxNavigate={handleInboxNavigate}
         changelog={changelog}
@@ -938,7 +953,8 @@ export function App() {
     </div>
   );
 
-  return (
-    <ExternalUrlContext.Provider value={canHostOpenExternalUrl ? openLink : null}>{shell}</ExternalUrlContext.Provider>
+  return withManualContent(
+    host,
+    <ExternalUrlContext.Provider value={canHostOpenExternalUrl ? openLink : null}>{shell}</ExternalUrlContext.Provider>,
   );
 }

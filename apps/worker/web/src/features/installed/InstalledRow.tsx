@@ -13,7 +13,7 @@ import {
   isInstanceAllDisabled,
   resolveEffectiveTokenEstimate,
 } from "./installedStats";
-import { hasPublishedUpdate, isInstalledVersionCurrent } from "./version-match";
+import { hasPublishedUpdate, isInstalledVersionCurrent, isInstalledVersionUnknown } from "./version-match";
 
 const BADGE_BASE = "rounded-full border border-border px-2 py-0.5 text-xs";
 
@@ -113,14 +113,18 @@ export function InstalledRow({
   onMigrate,
 }: InstalledRowProps) {
   const instance = item.instance;
-  const removed = !item.failed && item.project === null;
+  const unavailable = !item.failed && item.project === null;
   const update = hasPublishedUpdate(instance, item.project);
+  const versionUnknown = isInstalledVersionUnknown(instance);
+  const applyCurrent = versionUnknown && Boolean(item.project?.publishedVersionId);
   const currentVersionText = item.project?.versionLabel ? `v${item.project.versionLabel}` : "当前线上版本";
   const installedVersionText = isInstalledVersionCurrent(instance, item.project)
     ? currentVersionText
     : update
       ? "已装旧版本"
-      : "本地记录版本";
+      : versionUnknown
+        ? "版本未知"
+        : "本地记录版本";
   const effective = resolveEffectiveTokenEstimate(item);
   const allDisabled = isInstanceAllDisabled(instance);
   const share = computeInstanceShare(item, overviewStats);
@@ -133,7 +137,7 @@ export function InstalledRow({
     <li className="flex flex-col items-stretch justify-between gap-3 rounded-[10px] border border-border bg-surface p-4 transition-colors duration-150 hover:border-border-strong md:flex-row md:items-center md:gap-4">
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <h2 className="m-0 break-words text-base font-semibold text-ink">
-          {item.project?.title ?? (removed ? "项目已下架" : "未知工坊项目")}
+          {item.project?.title ?? (unavailable ? "线上作品暂不可用" : "未知工坊项目")}
         </h2>
         <p className="m-0 flex flex-wrap gap-x-3.5 gap-y-1 break-words text-xs text-dim">
           {instance.location.worldbook ? <span>世界书：{instance.location.worldbook}</span> : null}
@@ -182,7 +186,9 @@ export function InstalledRow({
             {item.project?.publishedVersionId ? <span>最新版本编号：{item.project.publishedVersionId}</span> : null}
           </p>
         </details>
-        {removed ? <p className="m-0 text-sm leading-[1.55] text-muted">项目已下架，无法获取更新。</p> : null}
+        {unavailable ? (
+          <p className="m-0 text-sm leading-[1.55] text-muted">暂无法获取线上版本，本地内容仍在。</p>
+        ) : null}
         {item.failed ? (
           <p className="m-0 text-sm leading-[1.55] text-muted">网络失败不代表下架；本地已安装模组不受影响。</p>
         ) : null}
@@ -197,9 +203,9 @@ export function InstalledRow({
         <Button type="button" size="sm" variant="secondary" disabled={!item.project} onClick={() => onOpen(item)}>
           项目详情
         </Button>
-        {update ? (
+        {update || applyCurrent ? (
           <Button type="button" size="sm" disabled={mutating || !item.project} onClick={() => onUpdate(item)}>
-            更新
+            {applyCurrent ? "预览应用当前版" : "更新"}
           </Button>
         ) : null}
         {instance.location.worldbook ? (

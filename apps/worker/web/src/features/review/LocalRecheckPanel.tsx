@@ -184,7 +184,6 @@ export function LocalRecheckPanel({
   return (
     <section
       aria-label="第 1 步 · 本地浏览器完整检查"
-      data-testid="review-primary-check"
       className="mt-4 flex flex-col gap-3.5 rounded-lg border border-border-strong bg-surface-raised p-4"
     >
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">

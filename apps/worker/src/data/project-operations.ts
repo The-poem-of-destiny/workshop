@@ -11,7 +11,12 @@ import {
   verifyClientBuildToken,
 } from "../storage/distribution.js";
 import { recordProjectChange } from "../storage/project-change-signals.js";
-import { getPublishedProject, isValidProjectListCursor, listPublishedProjects } from "../storage/projects.js";
+import {
+  getPublishedProject,
+  getPublishedVariablePreview,
+  isValidProjectListCursor,
+  listPublishedProjects,
+} from "../storage/projects.js";
 import { getSessionByToken } from "../storage/sessions.js";
 import type { DataEnv } from "./storage-guard";
 
@@ -58,13 +63,17 @@ export async function projectPreviewTarget(
   env: DataEnv,
   token: string,
   projectId: string,
-  kind: ProjectPreviewKind | null,
+  kind: ProjectPreviewKind | "variables" | null,
 ) {
   const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET);
   if (!session) return { ok: false as const, error: "unauthorized" as const };
   if (session.banned) return { ok: false as const, error: "account_banned" as const };
   if (!session.policyAccepted) return { ok: false as const, error: "forbidden" as const };
   if (!kind) return { ok: false as const, error: "invalid_kind" as const };
+  if (kind === "variables") {
+    const variables = await getPublishedVariablePreview(env.DB, projectId);
+    return variables ? { ok: true as const, variables } : { ok: false as const, error: "not_found" as const };
+  }
   const target = await resolveProjectPreviewTarget(env.DB, projectId, kind);
   return target ? { ok: true as const, target } : { ok: false as const, error: "not_found" as const };
 }

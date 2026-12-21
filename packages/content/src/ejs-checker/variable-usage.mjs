@@ -201,7 +201,7 @@ export function isPathCoveredByWriteDeclarations(
   scope,
   targetPath,
   declarations,
-  { requireExplicitConfirmation = false, exactOnly = false } = {},
+  { requireExplicitConfirmation = false, exactOnly = false, requireClearContainer = false } = {},
 ) {
   const normalizedTarget = normalizeVariablePath(targetPath, scope);
   if (!normalizedTarget) return false;
@@ -211,6 +211,7 @@ export function isPathCoveredByWriteDeclarations(
   for (const decl of declarations) {
     if (!decl || decl.access !== "write" || decl.scope !== scope) continue;
     if (requireExplicitConfirmation && decl.source === "auto") continue;
+    if (requireClearContainer && (decl.source !== "manual" || decl.clearContainer !== true)) continue;
     if (hasInvalidWildcardSegment(decl.path, decl.scope)) continue;
     const normalizedDecl = normalizeVariablePath(decl.path, decl.scope);
     if (!normalizedDecl) continue;
@@ -788,6 +789,7 @@ export function inspectVariableUsageFindings(usages, variableUsage, { includeDec
       const covered = isPathCoveredByWriteDeclarations(usage.scope, usage.path, declarations, {
         requireExplicitConfirmation: true,
         exactOnly: risk.tier === "high_yellow",
+        requireClearContainer: risk.tier === "high_yellow",
       });
       if (covered) continue;
     }

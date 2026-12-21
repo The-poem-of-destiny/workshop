@@ -2,7 +2,7 @@ import type { ProjectSummary } from "../../api";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import type { InstalledItem } from "./Installed";
-import { hasPublishedUpdate, isInstalledVersionCurrent } from "./version-match";
+import { hasPublishedUpdate, isInstalledVersionCurrent, isInstalledVersionUnknown } from "./version-match";
 
 function describeInstanceChoice(item: InstalledItem): string {
   const parts: string[] = [];
@@ -14,7 +14,9 @@ function describeInstanceChoice(item: InstalledItem): string {
     ? currentLabel
     : hasPublishedUpdate(item.instance, item.project)
       ? `待更新（线上最新 ${currentLabel}）`
-      : "本地已装版本";
+      : isInstalledVersionUnknown(item.instance)
+        ? "本地版本未知"
+        : "本地已装版本";
   return `${locationText} · ${versionText}`;
 }
 
@@ -61,7 +63,12 @@ export function InstallInstanceChoice({
                 else void prepareInstall(instanceChoice.project, "update", item.instance.instanceId);
               }}
             >
-              {instanceChoice?.action === "uninstall" ? "卸载" : "更新"}：{describeInstanceChoice(item)}
+              {instanceChoice?.action === "uninstall"
+                ? "卸载"
+                : isInstalledVersionUnknown(item.instance)
+                  ? "应用当前版"
+                  : "更新"}
+              ：{describeInstanceChoice(item)}
             </Button>
           ))}
         <Button variant="ghost" disabled={installing} onClick={() => setInstanceChoice(null)}>

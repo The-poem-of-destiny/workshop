@@ -3,14 +3,12 @@ import { Component, lazy, Suspense } from "react";
 import { api, formatUserError, type ProjectSummary } from "../api";
 import { Button } from "../components/ui/button";
 import type { InstalledItem } from "../features/installed/Installed";
-import { Installed } from "../features/installed/Installed";
+import { ManualContentWorkspace } from "../features/installed/ManualContent";
 import type { useHostConnection } from "../features/installed/useHostConnection";
 import { runBatchInstall, runBatchUpdate } from "../features/installed/useHostMutations";
 import type { useInstalledProjects } from "../features/installed/useInstalledProjects";
 import type { EditorTabId } from "../features/projects/authoring/editorState";
 import { useCoverWrites } from "../features/projects/authoring/useCoverWrites";
-import { CollectionsDirectory } from "../features/projects/CollectionsDirectory";
-import { Subscriptions } from "../features/projects/Subscriptions";
 import type { useSubscribedProjects } from "../features/projects/subscriptionUpdates";
 import type { useWorkshopNavigation } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
@@ -30,8 +28,17 @@ const AdminTools = lazy(() =>
 const OfficialToolbox = lazy(() =>
   import("../features/toolbox/OfficialToolbox").then((module) => ({ default: module.OfficialToolbox })),
 );
+const Installed = lazy(() =>
+  import("../features/installed/Installed").then((module) => ({ default: module.Installed })),
+);
+const Subscriptions = lazy(() =>
+  import("../features/projects/Subscriptions").then((module) => ({ default: module.Subscriptions })),
+);
+const CollectionsDirectory = lazy(() =>
+  import("../features/projects/CollectionsDirectory").then((module) => ({ default: module.CollectionsDirectory })),
+);
 
-class DeferredView extends Component<{ title: string; children: ReactNode }, { failed: boolean }> {
+export class DeferredView extends Component<{ title: string; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
 
   static getDerivedStateFromError() {
@@ -186,7 +193,11 @@ export function WorkshopWorkspaces({
     );
   }
   if (view === "collections") {
-    return <CollectionsDirectory onOpenCollection={onOpenCollection} onOpenAuthor={onOpenAuthor} onError={setError} />;
+    return (
+      <DeferredView key="collections" title="合集目录">
+        <CollectionsDirectory onOpenCollection={onOpenCollection} onOpenAuthor={onOpenAuthor} onError={setError} />
+      </DeferredView>
+    );
   }
   if (view === "create" && me) {
     return (
@@ -240,33 +251,35 @@ export function WorkshopWorkspaces({
       />
     </DeferredView>
   ) : view === "subs" && me ? (
-    <Subscriptions
-      subscriptionOverrides={subscriptions.subscriptionOverrides}
-      updatedIds={subscriptions.updatedSubscriptionIds}
-      loadSubscriptions={subscriptions.loadSubscriptions}
-      onMarkSeen={subscriptions.markSubscriptionSeen}
-      onMarkAllSeen={subscriptions.markAllSubscriptionsSeen}
-      subscriptionMutations={subscriptions}
-      installedAvailable={installedAvailable}
-      installBlock={installBlock}
-      worldbooks={context?.worldbooks ?? null}
-      characterName={context?.characterName ?? null}
-      installing={installing}
-      onInspect={inspectInstall}
-      onBatchInstall={(projects, options) =>
-        runBatchInstall(projects, {
-          ...options,
-          targetCharacter: context?.characterName ? (context.characterAvatar ?? null) : null,
-        })
-      }
-      onOpen={(project, opener) => {
-        detailOpener.current = opener;
-        setSelected(project);
-      }}
-      onError={(message) => {
-        setError(message);
-      }}
-    />
+    <DeferredView key="subs" title="我的订阅">
+      <Subscriptions
+        subscriptionOverrides={subscriptions.subscriptionOverrides}
+        updatedIds={subscriptions.updatedSubscriptionIds}
+        loadSubscriptions={subscriptions.loadSubscriptions}
+        onMarkSeen={subscriptions.markSubscriptionSeen}
+        onMarkAllSeen={subscriptions.markAllSubscriptionsSeen}
+        subscriptionMutations={subscriptions}
+        installedAvailable={installedAvailable}
+        installBlock={installBlock}
+        worldbooks={context?.worldbooks ?? null}
+        characterName={context?.characterName ?? null}
+        installing={installing}
+        onInspect={inspectInstall}
+        onBatchInstall={(projects, options) =>
+          runBatchInstall(projects, {
+            ...options,
+            targetCharacter: context?.characterName ? (context.characterAvatar ?? null) : null,
+          })
+        }
+        onOpen={(project, opener) => {
+          detailOpener.current = opener;
+          setSelected(project);
+        }}
+        onError={(message) => {
+          setError(message);
+        }}
+      />
+    </DeferredView>
   ) : view === "admin" && reviewer ? (
     <DeferredView key="admin" title="审核面板">
       <ReviewWorkbench
@@ -298,50 +311,53 @@ export function WorkshopWorkspaces({
       />
     </DeferredView>
   ) : view === "installed" && installedAvailable ? (
-    <Installed
-      items={installedItems}
-      scan={context?.installationScan ?? null}
-      worldbooks={context?.worldbooks ?? null}
-      characterName={context?.characterName ?? null}
-      installBlock={installBlock}
-      error={
-        context?.error
-          ? /[\u4e00-\u9fff]/.test(context.error)
-            ? context.error
-            : "无法连接 SillyTavern，请确认酒馆内的工坊脚本正在运行并重新打开工坊。"
-          : null
-      }
-      loading={installedLoading || installedPending || (embedded && context === null)}
-      scanning={scanning}
-      converting={converting}
-      conversionReceipt={conversionReceipt}
-      onConvertLegacy={convertLegacy}
-      repairing={repairing}
-      repairReceipt={repairReceipt}
-      onRepairAmbiguous={repairAmbiguous}
-      mutating={installing}
-      onScan={rescanInstalls}
-      onRetry={() => {
-        reloadInstalledProjects();
-        if (context?.installationScan) {
-          void rescanInstalls(context.installationScan.scope.worldbooks);
+    <DeferredView key="installed" title="已安装">
+      <Installed
+        items={installedItems}
+        scan={context?.installationScan ?? null}
+        worldbooks={context?.worldbooks ?? null}
+        characterName={context?.characterName ?? null}
+        installBlock={installBlock}
+        error={
+          context?.error
+            ? /[\u4e00-\u9fff]/.test(context.error)
+              ? context.error
+              : "无法连接 SillyTavern，请确认酒馆内的工坊脚本正在运行并重新打开工坊。"
+            : null
         }
-      }}
-      onOpen={(item) => {
-        if (!item.project) return;
-        detailOpener.current = null;
-        setSelected(item.project);
-      }}
-      onUpdate={(item) => {
-        if (!item.project) return;
-        void prepareInstall(item.project, "update", item.instance.instanceId);
-      }}
-      onUninstall={(item) => instanceOperation(item, "uninstall")}
-      onMigrate={(item) => instanceOperation(item, "migrate")}
-      onReinstall={() => setView("browse")}
-      onInspect={inspectInstall}
-      onBatchUpdate={runBatchUpdate}
-    />
+        loading={installedLoading || installedPending || (embedded && context === null)}
+        scanning={scanning}
+        converting={converting}
+        conversionReceipt={conversionReceipt}
+        onConvertLegacy={convertLegacy}
+        repairing={repairing}
+        repairReceipt={repairReceipt}
+        onRepairAmbiguous={repairAmbiguous}
+        mutating={installing}
+        onScan={rescanInstalls}
+        onRetry={() => {
+          reloadInstalledProjects();
+          if (context?.installationScan) {
+            void rescanInstalls(context.installationScan.scope.worldbooks);
+          }
+        }}
+        onOpen={(item) => {
+          if (!item.project) return;
+          detailOpener.current = null;
+          setSelected(item.project);
+        }}
+        onUpdate={(item) => {
+          if (!item.project) return;
+          void prepareInstall(item.project, "update", item.instance.instanceId);
+        }}
+        onUninstall={(item) => instanceOperation(item, "uninstall")}
+        onMigrate={(item) => instanceOperation(item, "migrate")}
+        onReinstall={() => setView("browse")}
+        onInspect={inspectInstall}
+        onBatchUpdate={runBatchUpdate}
+      />
+      {import.meta.env.VITE_WORKSHOP_MANUAL_ASSOCIATION === "1" ? <ManualContentWorkspace /> : null}
+    </DeferredView>
   ) : (
     children
   );

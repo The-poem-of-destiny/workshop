@@ -298,6 +298,19 @@ async function unpackWorldbook(inputPath, outDir, { force = false } = {}) {
   await prepareUnpackDir(entriesDir, force);
   await writeFile(path.join(outDir, "worldbook.meta.json"), `${JSON.stringify({ container }, null, 2)}\n`, "utf8");
 
+  const usedUids = new Set();
+  for (const { entry } of items) {
+    if (entry && typeof entry === "object" && entry.uid !== undefined && entry.uid !== null) {
+      usedUids.add(entry.uid);
+    }
+  }
+  let nextAutoUid = 0;
+  const allocateUid = () => {
+    while (usedUids.has(nextAutoUid)) nextAutoUid += 1;
+    usedUids.add(nextAutoUid);
+    return nextAutoUid;
+  };
+
   const padWidth = Math.max(3, String(items.length).length);
   const written = [];
   for (let i = 0; i < items.length; i += 1) {
@@ -307,7 +320,7 @@ async function unpackWorldbook(inputPath, outDir, { force = false } = {}) {
     const bodyText = content == null ? "" : String(content);
     const meta = {
       ...(objectKey !== undefined ? { entryKey: String(objectKey) } : {}),
-      uid: rest.uid ?? i,
+      uid: rest.uid ?? allocateUid(),
       comment: rest.comment ?? rest.name ?? `entry-${i}`,
       disable: Boolean(rest.disable),
       constant: Boolean(rest.constant),

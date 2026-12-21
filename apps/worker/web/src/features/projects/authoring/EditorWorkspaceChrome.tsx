@@ -26,10 +26,10 @@ export const EDITOR_PRIMARY_BTN_CLASS =
   "inline-flex h-8 sm:h-9 shrink-0 items-center justify-center rounded-[7px] border border-[#e4c791] bg-[linear-gradient(180deg,#dcba80_0%,#c69d5f_100%)] px-3 sm:px-3.5 text-compact font-semibold text-[#151619] transition-colors hover:border-[#f0d7a8] hover:bg-[linear-gradient(180deg,#e5c68f_0%,#cfa76a_100%)] disabled:opacity-50";
 
 export const EDITOR_SCROLL_MARGIN_CLASS =
-  "scroll-mt-[calc(var(--header-height)_+_var(--host-top,0px)_+_var(--author-topbar-height,76px)_+_20px)]";
+  "scroll-mt-[calc(var(--header-height)_+_var(--author-topbar-height,76px)_+_20px)]";
 
 export const EDITOR_SIDEBAR_STICKY_CLASS =
-  "sticky top-[calc(var(--header-height)_+_var(--host-top,0px)_+_var(--author-topbar-height,76px)_+_16px)] hidden flex-col gap-5 lg:flex";
+  "sticky top-[calc(var(--header-height)_+_var(--author-topbar-height,76px)_+_16px)] hidden flex-col gap-5 lg:flex";
 
 export function useSyncStickyTopBarHeight(wrapperRef: RefObject<HTMLElement | null>) {
   const topBarRef = useRef<HTMLElement | null>(null);
@@ -106,7 +106,7 @@ export function AuthoringHeaderFrame({
   return (
     <header
       ref={headerRef}
-      className="sticky top-[calc(var(--header-height)_+_var(--host-top,0px))] z-20 -mx-[var(--workshop-main-px)] -mt-[var(--workshop-main-pt)] border-b border-white/[0.16] bg-[#14171e]/94 backdrop-blur-[10px]"
+      className="sticky top-[var(--header-height)] z-20 -mx-[var(--workshop-main-px)] -mt-[var(--workshop-main-pt)] border-b border-white/[0.16] bg-[#14171e]/94 backdrop-blur-[10px]"
     >
       <div className="mx-auto flex w-full max-w-[calc(1220px_+_2_*_var(--workshop-main-px))] flex-wrap items-center justify-between gap-x-3 gap-y-2 px-[var(--workshop-main-px)] py-2 sm:py-2.5 lg:gap-4 lg:py-3">
         <div className="flex min-w-0 flex-1 items-start gap-2.5 max-sm:basis-full sm:items-center sm:gap-3">

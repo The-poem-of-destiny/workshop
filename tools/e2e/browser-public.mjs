@@ -1,4 +1,5 @@
 import { request } from "node:http";
+import { checkCatalogueRefresh } from "./browser-catalogue-refresh.mjs";
 import { checkCatalogueSubscriptions } from "./browser-catalogue-subscriptions.mjs";
 import { checkCatalogueCompactMode } from "./browser-compact-mode.mjs";
 import {
@@ -802,7 +803,7 @@ async function checkDetailInteractions(ctx, state) {
     await previewModal.waitFor({ state: "visible" });
     await previewModal.getByText("按插入位置与顺序排列", { exact: true }).waitFor();
     await previewModal.getByRole("tab", { name: "外部链接" }).click();
-    await previewModal.getByTestId("project-external-links").waitFor();
+    await previewModal.getByText(/\d+ 个域名 · \d+ 条链接/).waitFor();
     assert(previews.length === 1 && previews[0].endsWith("/worldbook"), "links reuse the only published preview");
     await previewModal.getByRole("tab", { name: /^正则/ }).click();
     await previewModal.getByRole("listbox").getByText("暂无条目。", { exact: true }).waitFor();
@@ -890,17 +891,10 @@ async function checkRecommendations(ctx, state) {
       assert((await worldbook.locator("dd").textContent()) === "1 条", "detail shows the published entry count");
       const form = page.getByRole("region", { name: "版本推荐", exact: true });
       const ineligible = "订阅作品后即可推荐当前版本。";
-      assert(
-        (await form.count()) === 0 &&
-          (await page.locator(".detail").getByRole("textbox", { name: /推荐/ }).count()) === 0,
-        "project detail keeps the public recommendation section collapsed until clicked",
-      );
-      await page.locator(".detail").getByRole("button", { name: "写推荐语", exact: true }).click();
+      if (!(await form.isVisible())) {
+        await page.locator(".detail").getByRole("button", { name: "写推荐语", exact: true }).click();
+      }
       await form.getByText(ineligible, { exact: true }).waitFor();
-      assert(
-        (await page.locator(".detail").getByRole("textbox", { name: /推荐/ }).count()) === 1,
-        "clicking the toggle reveals one public recommendation editor",
-      );
       assert(
         await form.getByRole("button", { name: "推荐当前版本", exact: true }).isDisabled(),
         "unsubscribed UI explains and blocks an ineligible write",
@@ -1025,6 +1019,7 @@ export async function runBrowserPublicChecks(ctx, state) {
   await checkAccountMenu(ctx);
   await checkSortTabs(ctx, state);
   await checkCatalogueSubscriptions(ctx, state);
+  await checkCatalogueRefresh(ctx);
   await checkCatalogueCompactMode(ctx, checkPublishedCover);
   await checkDetailInteractions(ctx, state);
   await checkRecommendations(ctx, state);

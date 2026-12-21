@@ -15,10 +15,9 @@ import {
   ShieldAlert,
   X,
 } from "lucide-react";
-import { Component, lazy, type ReactNode, Suspense, useEffect, useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { Button } from "../components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import type { useCatalogue } from "../features/catalogue/useCatalogue";
 import type { useHostConnection } from "../features/installed/useHostConnection";
@@ -26,83 +25,6 @@ import { formatUnreadBadge } from "../features/notifications/notificationModel";
 import { webBuildLabel } from "../lib/web-build";
 import type { useWorkshopNavigation, WorkshopView } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
-
-const SubmissionTokenDialog = lazy(() =>
-  import("../features/account/SubmissionTokenDialog").then((module) => ({
-    default: module.SubmissionTokenDialog,
-  })),
-);
-
-class SubmissionTokenDialogErrorBoundary extends Component<
-  { onClose: () => void; returnFocusSelector?: string; children: ReactNode },
-  { failed: boolean }
-> {
-  override state = { failed: false };
-
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-
-  override render() {
-    if (this.state.failed) {
-      return (
-        <Dialog open onOpenChange={(open) => !open && this.props.onClose()}>
-          <DialogContent
-            mobileSheet
-            layout="stack"
-            heightLimit="workflow"
-            compactGutter
-            maxWidth="max-w-[560px]"
-            onCloseAutoFocus={
-              this.props.returnFocusSelector
-                ? (event) => {
-                    event.preventDefault();
-                    document.querySelector<HTMLElement>(this.props.returnFocusSelector ?? "")?.focus({
-                      preventScroll: true,
-                    });
-                  }
-                : undefined
-            }
-          >
-            <DialogHeader>
-              <DialogTitle>投稿令牌暂时无法显示</DialogTitle>
-              <DialogDescription>请检查网络连接后刷新页面重试。</DialogDescription>
-            </DialogHeader>
-            <div className="px-5 py-4 text-sm text-muted" role="alert">
-              弹窗模块加载失败，请刷新页面后重试。
-            </div>
-            <div className="flex items-center justify-end gap-2 border-t border-border px-5 py-3">
-              <Button type="button" variant="secondary" onClick={this.props.onClose}>
-                关闭
-              </Button>
-              <Button type="button" onClick={() => window.location.reload()}>
-                刷新页面
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-      );
-    }
-    return this.props.children;
-  }
-}
-
-function SubmissionTokenDialogFallback({ onClose }: { onClose: () => void }) {
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent mobileSheet layout="stack" heightLimit="workflow" compactGutter maxWidth="max-w-[560px]">
-        <DialogHeader>
-          <DialogTitle>投稿令牌</DialogTitle>
-          <DialogDescription>正在准备弹窗内容…</DialogDescription>
-        </DialogHeader>
-        <div className="px-5 py-6 text-sm text-muted" role="status" aria-live="polite">
-          正在加载投稿令牌…
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 import { WorkshopRouteLinks } from "./WorkshopRouteLinks";
 
 const HEADER_TWO_ROW_GRID = {
@@ -199,10 +121,7 @@ function HeaderAccountControls({
   me,
   unreadNotificationsCount,
   onOpenInbox,
-  tokenDialogOpen,
-  tokenDialogReturnFocusSelector,
   onOpenSubmissionToken,
-  onCloseSubmissionToken,
   pendingPolicyUser,
   avatarFailed,
   setAvatarFailed,
@@ -216,10 +135,7 @@ function HeaderAccountControls({
   me: ReturnType<typeof useWorkshopSession>["me"];
   unreadNotificationsCount: number;
   onOpenInbox: () => void;
-  tokenDialogOpen: boolean;
-  tokenDialogReturnFocusSelector?: string;
   onOpenSubmissionToken: (returnFocusSelector?: string) => void;
-  onCloseSubmissionToken: () => void;
   pendingPolicyUser: ReturnType<typeof useWorkshopSession>["pendingPolicyUser"];
   avatarFailed: boolean;
   setAvatarFailed: (failed: boolean) => void;
@@ -329,23 +245,6 @@ function HeaderAccountControls({
             退出登录
           </Button>
         </div>
-        {!me.banned && tokenDialogOpen ? (
-          <SubmissionTokenDialogErrorBoundary
-            key={me.id}
-            onClose={onCloseSubmissionToken}
-            returnFocusSelector={tokenDialogReturnFocusSelector}
-          >
-            <Suspense fallback={<SubmissionTokenDialogFallback onClose={onCloseSubmissionToken} />}>
-              <SubmissionTokenDialog
-                open={tokenDialogOpen}
-                onOpenChange={(nextOpen) => {
-                  if (!nextOpen) onCloseSubmissionToken();
-                }}
-                returnFocusSelector={tokenDialogReturnFocusSelector}
-              />
-            </Suspense>
-          </SubmissionTokenDialogErrorBoundary>
-        ) : null}
       </fieldset>
     );
   }
@@ -405,10 +304,7 @@ export function WorkshopHeader({
   me,
   unreadNotificationsCount,
   onOpenInbox,
-  tokenDialogOpen,
-  tokenDialogReturnFocusSelector,
   onOpenSubmissionToken,
-  onCloseSubmissionToken,
   pendingPolicyUser,
   onOpenPolicy,
   onOpenHelpDialog,
@@ -446,10 +342,7 @@ export function WorkshopHeader({
   me: ReturnType<typeof useWorkshopSession>["me"];
   unreadNotificationsCount: number;
   onOpenInbox: () => void;
-  tokenDialogOpen: boolean;
-  tokenDialogReturnFocusSelector?: string;
   onOpenSubmissionToken: (returnFocusSelector?: string) => void;
-  onCloseSubmissionToken: () => void;
   pendingPolicyUser: ReturnType<typeof useWorkshopSession>["pendingPolicyUser"];
   onOpenPolicy: () => void;
   onOpenHelpDialog: (dialog: "faq" | "migration") => void;
@@ -727,10 +620,7 @@ export function WorkshopHeader({
           me={me}
           unreadNotificationsCount={unreadNotificationsCount}
           onOpenInbox={onOpenInbox}
-          tokenDialogOpen={tokenDialogOpen}
-          tokenDialogReturnFocusSelector={tokenDialogReturnFocusSelector}
           onOpenSubmissionToken={onOpenSubmissionToken}
-          onCloseSubmissionToken={onCloseSubmissionToken}
           pendingPolicyUser={pendingPolicyUser}
           avatarFailed={avatarFailed}
           setAvatarFailed={setAvatarFailed}

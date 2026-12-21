@@ -4,7 +4,7 @@
 
 ## 连接与信任边界
 
-客户端 `showOverlay` 在 SillyTavern 中直接打开工坊 iframe，URL 带 `embed=1`、`hostToolbar=1`（关闭按钮独占一行，不遮挡页内控件）、`clientVersion`、`clientChannel`（宿主协议为 HTTP(S) 或精确 origin 为 `tauri://localhost` 时同时附带 `hostOrigin`），并为 iframe 设置 `referrerpolicy="origin"`，不等待版本探测。服务地址可在宿主设置中修改，仅应使用可信工坊；地址归一化为 HTTP(S) origin，无效值回退到构建时默认值。
+客户端 `showOverlay` 在 SillyTavern 中通过开放 Shadow DOM 隔离样式后打开工坊 iframe，URL 带 `embed=1`、`hostToolbar=1`（关闭栏独占一行并始终在常规流中位于 iframe 上方，不遮挡页内控件）、`clientVersion`、`clientChannel`（宿主协议为 HTTP(S) 或精确 origin 为 `tauri://localhost` 时同时附带 `hostOrigin`），并为 iframe 设置 `referrerpolicy="origin"`，不等待版本探测。服务地址可在宿主设置中修改，仅应使用可信工坊；地址归一化为 HTTP(S) origin，无效值回退到构建时默认值。
 
 页面优先从 `hostOrigin` 查询参数、否则从 `document.referrer` 或会话存储取得允许的宿主 origin（HTTP(S) origin 或精确 `tauri://localhost`）；无有效 origin 或没有父窗口时不创建安装桥。桥要求精确 origin，不接受 `*`、`null` 或其他非允许协议 URL。页面每次向 `window.parent`（目标 origin 为 `hostOrigin`）发送 `cw:ready` 或 `cw:request-context` 均附带一次性 `requestId`，宿主回显同一 `requestId` 返回 `cw:context`；`cw:close` 请求关闭 iframe。宿主对非自身活动 iframe 发来的工坊上下文探测会返回 `duplicateHost: true` 冲突告警，自身实例检查到同一宿主窗口存在多个存活客户端实例时也会拒绝并返回冲突告警；页面只跟踪最近 32 次探测。缺失、未知或已淘汰的请求号不更新连接，也不触发冲突。仍在跟踪的请求收到 `duplicateHost: true` 或多份应答时，当前会话停止写入，移除重复脚本后重新打开。宿主安装请求只接受当前活动 iframe 的 `source` 和配置工坊 origin 均匹配的消息，回复也发送到该 origin。页面仅当 `event.origin === hostOrigin` 且 `event.source` 为 `window.parent` 或 `window.parent` 的同源子 frame（如 TavernHelper 脚本运行所在的 iframe，即 `event.source.parent === window.parent`）时接受宿主上下文与桥接回复；安装响应还必须匹配请求 ID、响应类型和布尔 `ok`。这些校验用于拦截重复或野生套壳脚本并限制通信对象，并不替代对工坊地址的信任或服务端权限检查（因客户端脚本运行在本地浏览器环境，无法从密码学上阻止蓄意逆向提取构建令牌）。
 
@@ -64,7 +64,7 @@
 
 预览保存在宿主内存；取消只删除对应待确认预览，`cancelled: false` 表示没有删除到预览，并不撤销已开始的写入。确认会消费预览，不能重复确认；宿主同一时间只执行一个确认。确认前重新采集快照，检测到变化则要求重新预览；世界书写入前比较并在写入后重读，但宿主更新并非原子比较交换，不能防止外部并发编辑被覆盖。写入可能部分成功，失败不自动回滚，应重新扫描并核对实际内容。
 
-支持独立关闭栏的页面在加载及布局模式变化时发送 `{ type: "cw:toolbar-space", reserved: boolean }`。窄屏或以触摸为主的页面（含横屏）为宿主在顶部预留位置，保持 iframe 与屏幕左上角对齐，避免触摸偏移；未收到信号时，此类宿主把关闭栏放在 iframe 下方。宽屏鼠标设备的关闭栏在 iframe 上方。
+新版宿主在所有视口下均把关闭栏固定在 iframe 上方的常规 Flex 流中（由宿主自身处理安全区与样式隔离），不再悬浮覆盖 iframe 顶部。页面在 `hostToolbar=1` 时仍发送 `{ type: "cw:toolbar-space", reserved: false }`，仅用于通知尚未更新的旧版宿主切回顶部常规流；新版宿主忽略该消息。
 
 用户点击宿主的“关闭工坊”、按宿主窗口的 Esc、点击遮罩或页面发送 `cw:close` 时，宿主先发送 `{ type: "cw:request-close-state", requestId }`。页面按上述来源规则校验，向父窗口返回 `{ type: "cw:close-state", requestId, dirty: boolean }`，不传草稿内容。宿主只接受当前工坊 iframe、准确来源、匹配本次请求的回复。无待保存内容则直接关闭；有未保存修改或待上传文件，或 1.5 秒内未收到有效回复（如旧版页面），由宿主询问是否关闭，选择留下会保留原页面。关闭不是退出登录。旧版宿主会直接移除 iframe，须更新酒馆脚本才有关闭保护。
 
@@ -103,3 +103,12 @@
 扫描读取所有可用世界书、当前角色绑定及当前角色正则、受控角色变量槽位（`dp_content.external`）和客户端安装记录；不扫描其他角色正则或变量。世界书内容写入所选目标，正则与开局设定仅写入当前角色；可选择新建世界书。新版网页的单件和订阅批量安装均不请求自动绑定。酒馆助手的绑定接口会重新提交整张角色卡，可能覆盖其他编辑。需要附加时由玩家在酒馆角色管理中完成。兼容执行器收到显式绑定请求时，先核实整件内容并完成登记，再报告 `worldbook_written_binding_unconfirmed`。手动附加后重新扫描即可，无须再次安装。更新整体替换实例拥有的内容，卸载删除其拥有内容，迁移移动实例的世界书内容（当前角色正则与开局设定保持不动）；玩家修改不会自动合并或恢复。身份存疑、读取失败或角色变化可能阻止操作。应先备份角色卡及相关世界书，再确认完整差异。
 
 同意使用说明是宿主本地操作，并非服务端授权；从工坊网页发起的安装、更新、迁移和卸载均要求登录，审核等服务端操作还受账号角色权限限制。协议不提供绕过权限的安装地址或其他角色扫描能力。
+
+## 手动关联（实验）
+
+手动关联使用独立的 `manualAssociationProtocol: workshop-manual-association-v1`，首版网页须以 `VITE_WORKSHOP_MANUAL_ASSOCIATION=1` 编译。只在主动打开手动操作时，宿主以同源 `GET /api/users/me` 从当前酒馆会话核对账号；没有可靠账号、浏览器本地存储、写入锁或宿主摘要能力时无法保存。不改变已有安装、卸载和重新安装。
+
+- `cw:manual-find` 接受明确的作品和单个本地位置；后续页只接受这次查找的 `scanId` 和文字筛选。按名称提示候选，不验证历史版本，不读取发行下载，不请求整站扫描。只返回短期候选、名称与定位摘要。正则候选只来自当前角色卡；为排除由未绑定世界书里的旧清单管理的 UUID，仅在用户主动查找正则时检查可用世界书的旧清单。读不到或无法验证旧记录时提示核对后重试；普通扫描与手动世界书入口不增加扫描范围。
+- `cw:manual-associate` 仅接受同一次查找中的确切选择。保存关联前重读选定内容，在锁内重验当前酒馆账号，并检查所有权冲突。失效、改写或重复编号不自动切换到同名条目。
+- `cw:manual-list` 和 `cw:manual-unlink` 只读／移除此浏览器中当前酒馆账号的关联。账号键只留在酒馆来源下；不使用兼容账号回退，也不使用每标签缓冲、延迟保存的 Tavern 设置存储。关联不进入安装日志、自动更新、卸载或迁移，不改写角色卡、正则或世界书，不把账号键、本地名称或摘要上传到工坊服务器。清除浏览器站点数据只会清掉关联。存储失败时先重开核对，不自动重试。
+- 世界书沿用既有命名。新手工正则可采用 `[工坊][组名]规则名`，组名只是查找线索；不批量重命名、无前缀的规则也可以手选。宿主不需要支持真实可折叠分组。

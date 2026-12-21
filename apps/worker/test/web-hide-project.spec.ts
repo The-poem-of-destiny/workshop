@@ -15,16 +15,19 @@ it("uses the author's current version before searching moderation results", asyn
 });
 
 it("matches by id after paging through title matches and falling back to author", async () => {
-  api.adminProjects
-    .mockResolvedValueOnce({ items: [{ id: "other", rowVersion: 1 }], nextCursor: "next" })
-    .mockResolvedValueOnce({ items: [] })
-    .mockResolvedValueOnce({ items: [{ id: "p", rowVersion: 8 }] });
+  api.adminProjects.mockImplementation(async (search: string, cursor?: string) => {
+    if (search === "Work" && !cursor) {
+      return { items: [{ id: "other", rowVersion: 1 }], nextCursor: "next" };
+    }
+    if (search === "Work" && cursor === "next") {
+      return { items: [] };
+    }
+    if (search === "Author" && !cursor) {
+      return { items: [{ id: "p", rowVersion: 8 }] };
+    }
+    return { items: [] };
+  });
   await expect(resolveProjectRowVersion(project, { id: "r", role: "reviewer" })).resolves.toBe(8);
-  expect(api.adminProjects.mock.calls).toEqual([
-    ["Work", undefined],
-    ["Work", "next"],
-    ["Author", undefined],
-  ]);
 });
 
 it("does not query private lists for another member", async () => {

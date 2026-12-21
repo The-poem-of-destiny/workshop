@@ -401,14 +401,19 @@ async function prepareStartRepair(host: InstallHost, snapshot: Snapshot, batch: 
     for (const key of batch.startPackRawKeys) after = deleteExternalPackKey("start", after, key);
     for (const id of batch.startPackProjectIds) after = writeExternalPackSlot("start", after, id, null);
   }
-  await host.preflightStart?.(before, after);
+  const startOptions = batch.resetStartContainer ? { allowReset: true } : undefined;
+  await host.preflightStart?.(before, after, startOptions);
   return async () => {
     checkRepairScope(host, confirmed, snapshot.character);
-    await host.updatePack("start", (current) => {
-      checkRepairScope(host, confirmed, snapshot.character);
-      if (stable(current ?? null) !== stable(before)) throw new Error("角色开局设定已改变，请重新扫描");
-      return after;
-    });
+    await host.updatePack(
+      "start",
+      (current) => {
+        checkRepairScope(host, confirmed, snapshot.character);
+        if (stable(current ?? null) !== stable(before)) throw new Error("角色开局设定已改变，请重新扫描");
+        return after;
+      },
+      startOptions,
+    );
     if (stable(host.packs().start ?? null) !== stable(after))
       throw new Error("角色开局设定写入后重读不一致，请重新扫描检查");
   };
@@ -557,6 +562,10 @@ export async function executeAmbiguousRepairs(
   checkRepairScope(host, confirmed, snapshot.character);
 
   try {
+    if (batch.regexRemovals.length > 0) {
+      await applyRegexRemoval(host, snapshot.regex, batch.regexRemovals, confirmed, snapshot.character);
+    }
+
     const touchedBooks = new Set<string>([...batch.rebuildBooks, ...batch.bookRemovals.keys()]);
     for (const bookName of touchedBooks) {
       const currentRows = snapshot.books.get(bookName)!;
@@ -568,10 +577,6 @@ export async function executeAmbiguousRepairs(
       if (stable(nextRows) !== stable(currentRows)) {
         await applyBookUpdate(host, bookName, currentRows, nextRows, confirmed, snapshot.character);
       }
-    }
-
-    if (batch.regexRemovals.length > 0) {
-      await applyRegexRemoval(host, snapshot.regex, batch.regexRemovals, confirmed, snapshot.character);
     }
 
     await applyStart?.();

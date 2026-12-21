@@ -618,7 +618,7 @@ export function Discovery({
 }) {
   const [opened, setOpened] = useState(false);
   const { discovery, deadline, refresh: requestDiscoveryRefresh } = snapshot;
-  const waitingForFirstDraw = !opened && now >= deadline;
+  const waitingForFirstDraw = !opened && now >= deadline && Boolean(discovery?.ok && discovery.data.items.length);
   useEffect(() => {
     if (waitingForFirstDraw) requestDiscoveryRefresh();
     else if (!opened && discovery?.ok && discovery.data.items.length) setOpened(true);
