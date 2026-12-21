@@ -220,6 +220,9 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
 
   await review.waitFor();
   await checkMixedTokenEstimate(editor);
+  await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
+  await editor.waitFor({ state: "hidden" });
+  await page.locator(".workspace-project-row").filter({ hasText: "E2E Taxonomy Draft" }).click();
   await openEditorTab(editor, "版本更新与文件");
   await editor
     .getByRole("tabpanel", { name: /^版本更新与文件/ })

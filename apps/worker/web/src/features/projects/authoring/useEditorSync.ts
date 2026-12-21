@@ -157,25 +157,27 @@ export function readSavedMetadata(savedForm: string) {
 export function useWorldbookTokenPreview(
   pendingText: string | undefined,
   savedWorldbookRaw: unknown,
-  fallbackEstimate: AuthorProject["tokenEstimate"],
+  verifiedWorldbookRaw: unknown,
+  readOnlyEstimate: AuthorProject["tokenEstimate"],
 ) {
-  const liveWorldbookEntries = useMemo<WorldbookEntryTokenSummary[]>(() => {
+  const pendingWorldbook = useMemo((): unknown => {
     try {
-      if (pendingText) return extractWorldbookEntryTokenSummaries(JSON.parse(pendingText));
-      if (savedWorldbookRaw) return extractWorldbookEntryTokenSummaries(savedWorldbookRaw);
+      return pendingText ? JSON.parse(pendingText) : undefined;
     } catch {
-      return [];
+      return undefined;
     }
-    return [];
-  }, [pendingText, savedWorldbookRaw]);
-  const liveTokenEstimate = useMemo(() => {
-    if (!pendingText) return fallbackEstimate ?? null;
-    try {
-      return estimateWorldbookTokens(JSON.parse(pendingText));
-    } catch {
-      return fallbackEstimate ?? null;
-    }
-  }, [pendingText, fallbackEstimate]);
+  }, [pendingText]);
+  const rawForEntries = pendingText ? pendingWorldbook : savedWorldbookRaw;
+  const liveWorldbookEntries = useMemo<WorldbookEntryTokenSummary[]>(
+    () => (rawForEntries ? extractWorldbookEntryTokenSummaries(rawForEntries) : []),
+    [rawForEntries],
+  );
+  // Never label the last submitted estimate as the mutable draft's current file.
+  const rawForEstimate = pendingText ? pendingWorldbook : verifiedWorldbookRaw;
+  const liveTokenEstimate = useMemo(
+    () => (rawForEstimate ? estimateWorldbookTokens(rawForEstimate) : (readOnlyEstimate ?? null)),
+    [rawForEstimate, readOnlyEstimate],
+  );
   return { liveWorldbookEntries, liveTokenEstimate };
 }
 

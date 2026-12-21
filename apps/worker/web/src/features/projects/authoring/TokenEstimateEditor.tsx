@@ -196,7 +196,7 @@ export function TokenEstimateEditor({
       {hasEntryValues ? (
         <FieldHint>已按条目标注，未填写的条目使用系统估算。清空条目标注后可填写整包实测值。</FieldHint>
       ) : (
-        <FieldHint>整包实测值可填一个数字或范围。留空即用系统估算：常态计默认开启的条目，最高计全部条目。</FieldHint>
+        <FieldHint>整包实测值可填一个数字或范围。两项都不填就使用系统估算：常态计默认开启的条目，最高计全部条目。</FieldHint>
       )}
       {merged && hasEntryValues ? (
         <div className="token-estimate-system-ref flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-lg border border-border bg-surface-muted px-2.5 py-2 text-xs tabular-nums text-muted">
