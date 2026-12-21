@@ -142,20 +142,17 @@ export function ProjectAdvancedTab({
         <div className={creating ? "contents" : "flex flex-wrap items-center gap-2"}>
           <h4 className="m-0 text-[15px] font-semibold text-ink">变量影响与宽范围确认</h4>
           {!creating && variablePreview?.status === "ready" && variablePreview.extractedEntries.length > 0 ? (
-            <Badge tone="neutral" size="xs">
-              自动识别 {variablePreview.extractedEntries.length} 项
-            </Badge>
+            <span className="text-xs text-muted">已识别 {variablePreview.extractedEntries.length} 项</span>
           ) : null}
           {variablePreview?.status === "ready" && variablePreview.redWideScopeWarnings.length > 0 ? (
             <Badge tone="danger" size="xs">
-              需人工审核 {variablePreview.redWideScopeWarnings.length} 项
+              需人工审核 {variablePreview.redWideScopeWarnings.length}
             </Badge>
           ) : null}
           {variablePreview?.status === "ready" &&
           variablePreview.highYellowConfirmations.length + variablePreview.yellowConfirmations.length > 0 ? (
             <Badge tone="warning" size="xs">
-              待确认宽范围 {variablePreview.highYellowConfirmations.length + variablePreview.yellowConfirmations.length}{" "}
-              项
+              待确认 {variablePreview.highYellowConfirmations.length + variablePreview.yellowConfirmations.length}
             </Badge>
           ) : null}
         </div>

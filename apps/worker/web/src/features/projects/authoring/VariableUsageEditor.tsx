@@ -136,10 +136,15 @@ function AutoDetectedEntryRow({
     <li className="grid gap-1.5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <Badge tone={effectiveAccess === "write" ? "warning" : "neutral"} size="xs">
-            {effectiveAccess === "write" ? "会修改" : "只读"}
-          </Badge>
-          <code className="rounded bg-surface-muted px-1.5 py-0.5 text-compact text-ink [overflow-wrap:anywhere]">
+          <span
+            className={clsx(
+              "w-7 shrink-0 text-[11px] font-medium",
+              effectiveAccess === "write" ? "text-warning" : "text-dim",
+            )}
+          >
+            {effectiveAccess === "write" ? "修改" : "读取"}
+          </span>
+          <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs text-ink [overflow-wrap:anywhere]">
             {formatDisplayPath(entry)}
           </code>
           {risk ? (
@@ -147,21 +152,13 @@ function AutoDetectedEntryRow({
               {variableRiskBadgeLabel(risk)}
             </Badge>
           ) : null}
-          {risk?.tier === "red" ? (
-            <Badge tone="danger" size="xs">
-              需人工审核
-            </Badge>
-          ) : null}
+          {risk?.tier === "red" ? <span className="text-[11px] text-danger">转人工审核</span> : null}
           {isConfirmed ? (
             <Badge tone="accent" size="xs">
               已确认
             </Badge>
           ) : null}
-          {isSignalBus ? (
-            <Badge tone="neutral" size="xs">
-              共享信号总线 · 仅清理自身信号
-            </Badge>
-          ) : null}
+          {isSignalBus ? <span className="text-[11px] text-dim">共享信号总线</span> : null}
           {!isEditingNote && currentNote ? <span className="text-muted">{currentNote}</span> : null}
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
@@ -236,8 +233,19 @@ function AutoDetectedVariableSection({
   const extractedWriteCount = extractedEntries.filter((entry) => entry.access === "write").length;
   const extractedReadCount = extractedEntries.length - extractedWriteCount;
 
+  const summaryText =
+    extractedGroups.length > 0
+      ? [
+          `${extractedEntries.length} 项`,
+          extractedWriteCount > 0 ? `${extractedWriteCount} 修改` : null,
+          extractedReadCount > 0 ? `${extractedReadCount} 读取` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "暂未识别到变量";
+
   return (
-    <div className="grid gap-2.5 rounded-lg border border-border bg-surface-muted p-4">
+    <div className="grid gap-2.5 rounded-lg border border-border bg-surface-muted/60 px-4 py-3">
       <button
         type="button"
         aria-expanded={open}
@@ -249,21 +257,7 @@ function AutoDetectedVariableSection({
           <h4 ref={headingRef} tabIndex={-1} className="m-0 text-sm font-semibold text-ink">
             系统自动识别的变量
           </h4>
-          <Badge tone="neutral" size="xs">
-            {extractedGroups.length > 0
-              ? `${extractedGroups.length} 组 · ${extractedEntries.length} 项`
-              : "暂未识别到变量"}
-          </Badge>
-          {extractedWriteCount > 0 ? (
-            <Badge tone="warning" size="xs">
-              会修改 {extractedWriteCount}
-            </Badge>
-          ) : null}
-          {extractedReadCount > 0 ? (
-            <Badge tone="neutral" size="xs">
-              只读 {extractedReadCount}
-            </Badge>
-          ) : null}
+          <span className="text-xs text-muted">{summaryText}</span>
           {dynamicWriteCount > 0 ? (
             <Badge tone="warning" size="xs">
               动态变量名 {dynamicWriteCount} 处
@@ -281,26 +275,18 @@ function AutoDetectedVariableSection({
           {extractedGroups.length > 0 ? (
             <>
               <FieldHint className="m-0">
-                自动识别项会在送审后同步到作品详情页；可为任意项补充说明或将「只读」升级为「会修改」，不可删除或降级已识别的写入项。
+                自动识别项会在送审后同步到作品详情页；可补充说明或将「读取」升级为「修改」，不可删除或降级已识别的写入项。
               </FieldHint>
-              <div className="grid gap-2.5">
+              <div className="divide-y divide-border/70 overflow-hidden rounded-lg border border-border bg-surface">
                 {extractedGroups.map((group) => (
-                  <div key={group.id} className="grid gap-2 rounded-lg border border-border bg-surface p-3.5">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm">
-                      <strong className="text-ink">{group.label}</strong>
-                      <Badge tone="worldbook" size="xs">
-                        {SCOPE_BADGE_LABELS[group.scope]}
-                      </Badge>
+                  <div key={group.id} className="grid gap-2 px-3.5 py-3">
+                    <div className="flex items-baseline gap-2">
+                      <strong className="text-xs font-semibold text-ink">{group.label}</strong>
                       {group.kind === "custom" ? (
-                        <Badge tone="accent" size="xs">
-                          扩展新增
-                        </Badge>
+                        <span className="text-[11px] text-accent-strong">扩展新增</span>
                       ) : null}
-                      <Badge tone={group.hasWrite ? "warning" : "neutral"} size="xs">
-                        {group.hasWrite ? "含修改" : "仅读取"}
-                      </Badge>
                     </div>
-                    <ul className="m-0 grid list-none gap-2 p-0">
+                    <ul className="m-0 grid list-none gap-1.5 p-0">
                       {group.entries.map((entry) => {
                         const key = variableEntryKey(entry);
                         return (
@@ -368,7 +354,7 @@ function ManualSupplementSection({
   }
 
   return (
-    <div className="grid gap-2.5 rounded-lg border border-border bg-surface-muted p-4">
+    <div className="grid gap-2.5 rounded-lg border border-border bg-surface-muted/60 px-4 py-3">
       <button
         type="button"
         aria-expanded={open}
