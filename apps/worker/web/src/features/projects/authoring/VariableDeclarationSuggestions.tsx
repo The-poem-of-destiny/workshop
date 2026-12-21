@@ -31,9 +31,9 @@ export function VariableDeclarationSuggestions({
         <h4 ref={heading} tabIndex={-1} className="text-sm font-semibold">
           当前文件的变量检查
         </h4>
-        {suggested.length > 1 ? (
+        {suggested.length > 0 ? (
           <Button type="button" size="sm" disabled={disabled} onClick={(event) => add(event, suggested)}>
-            加入全部可确认声明（{suggested.length}）
+            {suggested.length > 1 ? `一键加入全部声明（${suggested.length}）` : "一键加入声明（1）"}
           </Button>
         ) : null}
       </div>
@@ -57,28 +57,35 @@ export function VariableDeclarationSuggestions({
             : "选择或上传世界书、开局设定后，会自动检查变量写入。"}
         </FieldHint>
       ) : (
-        <ul className="mt-2 grid gap-2">
-          {warnings.map(({ key, detail, location, suggestion, candidate }) => (
-            <li key={key} className="min-w-0 rounded-md border border-border bg-bg p-2.5">
-              <p className="m-0 break-words text-sm text-ink">{detail}</p>
-              <FieldHint className="break-words">{location}</FieldHint>
-              {candidate ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={disabled}
-                  className="mt-2"
-                  aria-label={"加入声明：会修改 " + candidate.path}
-                  onClick={(event) => add(event, [candidate])}
-                >
-                  加入声明：会修改
-                </Button>
-              ) : (
-                <FieldHint className="mt-1 break-words">{suggestion}</FieldHint>
-              )}
-            </li>
-          ))}
-        </ul>
+        <>
+          {preview.partialParseWarning ? (
+            <FieldHint role="status" className="mt-1 text-warning">
+              {preview.partialParseWarning}
+            </FieldHint>
+          ) : null}
+          <ul className="mt-2 grid gap-2">
+            {warnings.map(({ key, detail, location, suggestion, candidate }) => (
+              <li key={key} className="min-w-0 rounded-md border border-border bg-bg p-2.5">
+                <p className="m-0 break-words text-sm text-ink">{detail}</p>
+                <FieldHint className="break-words">{location}</FieldHint>
+                {candidate ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={disabled}
+                    className="mt-2"
+                    aria-label={"加入声明：会修改 " + candidate.path}
+                    onClick={(event) => add(event, [candidate])}
+                  >
+                    加入声明：会修改
+                  </Button>
+                ) : (
+                  <FieldHint className="mt-1 break-words">{suggestion}</FieldHint>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </div>
   );

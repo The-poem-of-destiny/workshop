@@ -17,6 +17,7 @@ import {
   validateProjectContent,
   validateProjectContentText,
 } from "@workshop/domain";
+import { copyTextToClipboard } from "../../../lib/clipboard";
 import type { RegexAsset, StartAsset, WorldbookAsset } from "./preview";
 import { previewVariableDeclarations, type VariableDeclarationPreview } from "./variableDeclarationPreview";
 
@@ -179,11 +180,17 @@ export function runLocalCheck(
   pending: CheckerFile[],
   variableUsage: CheckerVariableUsage | null,
   draft: DraftFiles,
+  projectType: string | null = null,
 ): { check: LocalCheck | null; variablePreview: VariableDeclarationPreview } {
   const files = previewFiles(draft, pending);
   if (!Array.isArray(files)) return { check: null, variablePreview: files };
   if (!files.length) return { check: null, variablePreview: { status: "ready", fileCount: 0, warnings: [] } };
-  const options = { variableUsage, enforceVariableUsage: true, limits: LOCAL_CHECKER_LIMITS };
+  const options = {
+    variableUsage,
+    enforceVariableUsage: true,
+    projectType,
+    limits: LOCAL_CHECKER_LIMITS,
+  };
   const rawReport = analyzeProjectCodeV2(files, options);
   // Only the local engine supplies interactive declaration actions. Use exactly
   // the same validated files and never expose the raw server findings in the panel.
@@ -367,11 +374,6 @@ export function downloadTextFile(fileName: string, text: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export async function copyToClipboard(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
+export function copyToClipboard(text: string): Promise<boolean> {
+  return copyTextToClipboard(text);
 }

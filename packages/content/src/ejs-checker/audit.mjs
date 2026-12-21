@@ -4,7 +4,7 @@ import { createParseBudget, SERVER_CHECKER_LIMITS } from "./limits.mjs";
 import { CHECK_POLICY_VERSION, trustedAssetHosts, trustedMediaProxyHosts } from "./policy-config.mjs";
 import { certificationStatus, gateStatus, parseCodeCheckInput } from "./report.mjs";
 import { parseEjs, parseRegex } from "./syntax.mjs";
-import { WHITELISTED_VARIABLE_WRITE_PREFIXES } from "./variable-usage.mjs";
+import { SYSTEM_CORE_WHITELISTED_VARIABLE_WRITES, WHITELISTED_VARIABLE_WRITE_PREFIXES } from "./variable-usage.mjs";
 
 const OMIT_AST = new Set(["start", "end", "loc", "range", "raw"]);
 const MAX_AUDIT_DEPTH = 64;
@@ -37,6 +37,7 @@ function buildReviewPolicyVersion(checkerVersion) {
     trustedAssetHosts,
     trustedMediaProxyHosts,
     whitelistedVariableWrites: WHITELISTED_VARIABLE_WRITE_PREFIXES,
+    systemCoreWhitelistedVariableWrites: SYSTEM_CORE_WHITELISTED_VARIABLE_WRITES,
   });
 }
 async function digest(value) {
@@ -194,6 +195,7 @@ export async function buildAuditSnapshot(inputs, report, options = {}) {
           trustedAssetHosts,
           trustedMediaProxyHosts,
           whitelistedVariableWrites: WHITELISTED_VARIABLE_WRITE_PREFIXES,
+          systemCoreWhitelistedVariableWrites: SYSTEM_CORE_WHITELISTED_VARIABLE_WRITES,
         });
   const filesHash = await digest(
     inputs.map((input) => ({

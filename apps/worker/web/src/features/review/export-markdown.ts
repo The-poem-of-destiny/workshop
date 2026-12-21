@@ -1,4 +1,5 @@
 import type { AdminSubmissionDetail, SubmissionDiff } from "../../api";
+import { copyTextToClipboard } from "../../lib/clipboard";
 import {
   bookLabel,
   type CheckFinding,
@@ -257,10 +258,5 @@ export async function saveReviewMarkdown(markdown: string, fileName: string): Pr
   link.download = fileName;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  try {
-    await navigator.clipboard.writeText(markdown);
-    return true;
-  } catch {
-    return false;
-  }
+  return copyTextToClipboard(markdown);
 }

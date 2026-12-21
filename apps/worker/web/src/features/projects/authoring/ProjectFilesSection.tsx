@@ -20,7 +20,6 @@ export function ProjectFilesSection({
   onDelete,
   onOpenVariables,
   onNotice,
-  onError,
 }: {
   inventory: ReturnType<typeof useSavedEntries> | null;
   projectTitle: string;
@@ -36,7 +35,6 @@ export function ProjectFilesSection({
   onDelete: (kind: "worldbook" | "regex" | "start", key: string) => Promise<void>;
   onOpenVariables: () => void;
   onNotice: (message: string) => void;
-  onError: (message: string) => void;
 }) {
   return (
     <div id="editor-sec-files" tabIndex={-1} className={`flex flex-col gap-5 ${EDITOR_SCROLL_MARGIN_CLASS}`}>
@@ -64,9 +62,7 @@ export function ProjectFilesSection({
         </section>
       ) : null}
 
-      {check ? (
-        <CheckPanel check={check} onOpenVariables={onOpenVariables} onNotice={onNotice} onError={onError} />
-      ) : null}
+      {check ? <CheckPanel check={check} onOpenVariables={onOpenVariables} onNotice={onNotice} /> : null}
 
       {inventory ? (
         <CurrentVersionEntries

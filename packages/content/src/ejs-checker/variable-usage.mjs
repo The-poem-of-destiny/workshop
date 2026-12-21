@@ -20,6 +20,31 @@ const WHITELISTED_WRITE_SEGMENTS = WHITELISTED_VARIABLE_WRITE_PREFIXES.map((entr
   segments: parseVariablePathSegments(entry.path, entry.scope),
 }));
 
+/**
+ * Official system-core ([命定系统]) configuration variables in chat scope.
+ * Every system core writes these keys for host `destinyWiVar(...)` lookup;
+ * exact-key writes here are exempt from VAR1 when `projectType === "系统核心"`.
+ */
+const SYSTEM_CORE_PROJECT_TYPE = "系统核心";
+
+export const SYSTEM_CORE_WHITELISTED_VARIABLE_WRITES = Object.freeze([
+  Object.freeze({ scope: "chat", path: "系统名" }),
+  Object.freeze({ scope: "chat", path: "系统核心名" }),
+  Object.freeze({ scope: "chat", path: "系统核心" }),
+  Object.freeze({ scope: "chat", path: "fp定义" }),
+  Object.freeze({ scope: "chat", path: "爆料风格" }),
+  Object.freeze({ scope: "chat", path: "登神长阶系统优势" }),
+  Object.freeze({ scope: "chat", path: "生命层级成长系统优势" }),
+  Object.freeze({ scope: "chat", path: "技能获取系统优势" }),
+  Object.freeze({ scope: "chat", path: "经验值获取系统优势" }),
+  Object.freeze({ scope: "chat", path: "复活机制" }),
+]);
+
+const SYSTEM_CORE_WHITELISTED_WRITE_SEGMENTS = SYSTEM_CORE_WHITELISTED_VARIABLE_WRITES.map((entry) => ({
+  scope: entry.scope,
+  segments: parseVariablePathSegments(entry.path, entry.scope),
+}));
+
 const READ_APIS = Object.freeze({
   getvar: "chat",
   getLocalVar: "chat",
@@ -105,7 +130,7 @@ function resolveScopeAndPath(rawKey, apiDefaultScope) {
   return path ? { scope: apiDefaultScope, path } : null;
 }
 
-function isWhitelistedVariableWrite(scope, targetPath) {
+function isWhitelistedVariableWrite(scope, targetPath, projectType = null) {
   const normalizedTarget = normalizeVariablePath(targetPath, scope);
   if (!normalizedTarget || normalizedTarget === "*") return false;
   const targetSegments = parseVariablePathSegments(normalizedTarget, scope);
@@ -115,6 +140,15 @@ function isWhitelistedVariableWrite(scope, targetPath) {
     if (allowed.segments.length === 0 || allowed.segments.length > targetSegments.length) continue;
     if (allowed.segments.every((seg, idx) => targetSegments[idx] === seg)) {
       return true;
+    }
+  }
+  if (projectType === SYSTEM_CORE_PROJECT_TYPE) {
+    for (const allowed of SYSTEM_CORE_WHITELISTED_WRITE_SEGMENTS) {
+      if (allowed.scope !== scope) continue;
+      if (allowed.segments.length === 0 || allowed.segments.length !== targetSegments.length) continue;
+      if (allowed.segments.every((seg, idx) => targetSegments[idx] === seg)) {
+        return true;
+      }
     }
   }
   return false;
@@ -535,7 +569,11 @@ function addDeclarationActions(records, usages) {
   return records;
 }
 
-export function inspectVariableUsageFindings(usages, variableUsage, { includeDeclarationActions = false } = {}) {
+export function inspectVariableUsageFindings(
+  usages,
+  variableUsage,
+  { includeDeclarationActions = false, projectType = null } = {},
+) {
   const declarations = Array.isArray(variableUsage?.entries) ? variableUsage.entries : [];
   const records = [];
   const reportedUndeclared = new Set();
@@ -578,7 +616,7 @@ export function inspectVariableUsageFindings(usages, variableUsage, { includeDec
       continue;
     }
 
-    if (isWhitelistedVariableWrite(usage.scope, usage.path)) {
+    if (isWhitelistedVariableWrite(usage.scope, usage.path, projectType)) {
       continue;
     }
 

@@ -8,7 +8,7 @@ import type { VariableDeclarationPreview } from "./variableDeclarationPreview";
 
 export function useDraftChecks(
   entry: AuthorProject,
-  context: { workingVersionId: string | null; rowVersion: number; readOnly: boolean },
+  context: { workingVersionId: string | null; rowVersion: number; readOnly: boolean; projectType: string | null },
   assets: ReturnType<typeof useDraftAssetSelection>,
   inventory: ReturnType<typeof useSavedEntries>,
   usage: VariableUsage,
@@ -44,6 +44,20 @@ export function useDraftChecks(
     }
     const draft = { saved, expectedCounts: { worldbook: books, start: starts, regex: rules } };
     const pending = collectCheckerFiles(worldbook, regex ?? [], start);
-    return runLocalCheck(pending, usage, draft);
-  }, [editable, changed, loading, fileError, saved, books, starts, rules, worldbook, regex, start, usage]);
+    return runLocalCheck(pending, usage, draft, context.projectType);
+  }, [
+    editable,
+    changed,
+    loading,
+    fileError,
+    saved,
+    books,
+    starts,
+    rules,
+    worldbook,
+    regex,
+    start,
+    usage,
+    context.projectType,
+  ]);
 }

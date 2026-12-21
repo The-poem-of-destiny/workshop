@@ -336,6 +336,7 @@ export function createRemoteCheckerServer(options = {}) {
           files: parsed.files,
           variableUsage: parsed.meta.variableUsage ?? null,
           enforceVariableUsage: parsed.meta.enforceVariableUsage !== false,
+          projectType: typeof parsed.meta.projectType === "string" ? parsed.meta.projectType : null,
         },
         timeoutMs,
       );

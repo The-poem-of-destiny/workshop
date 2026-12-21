@@ -249,6 +249,7 @@ async function runLocalCheck(args) {
   const regexPath = parseFlag(args, "--regex");
   const startPath = parseFlag(args, "--start");
   const metadataPath = parseFlag(args, "--metadata");
+  const projectTypeFlag = parseFlag(args, "--project-type");
   const outPath = parseFlag(args, "--out");
   const localCheckerPath = parseFlag(args, "--checker-file");
 
@@ -273,6 +274,7 @@ async function runLocalCheck(args) {
   }
 
   let variableUsage = null;
+  let projectType = projectTypeFlag || null;
   if (metadataPath) {
     const metaJson = await readJsonFile(metadataPath);
     if (metaJson && typeof metaJson === "object" && !Array.isArray(metaJson)) {
@@ -280,6 +282,9 @@ async function runLocalCheck(args) {
         variableUsage = metaJson.variableUsage;
       } else if (Array.isArray(metaJson.entries)) {
         variableUsage = metaJson;
+      }
+      if (!projectType && typeof metaJson.projectType === "string" && metaJson.projectType.trim()) {
+        projectType = metaJson.projectType.trim();
       }
     }
   }
@@ -309,6 +314,7 @@ async function runLocalCheck(args) {
   const report = sandbox.PoemEjsChecker.analyzeProjectCode(files, {
     enforceVariableUsage: true,
     variableUsage,
+    ...(projectType ? { projectType } : {}),
   });
   const gate =
     typeof sandbox.PoemEjsChecker.routeGate === "function"

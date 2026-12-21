@@ -59,6 +59,7 @@ export interface AnalyzeCodeOptions {
   variableUsage?: CheckerVariableUsage | null;
   enforceVariableUsage?: boolean;
   includeDeclarationActions?: boolean;
+  projectType?: string | null;
   limits?: CheckerLimits;
 }
 

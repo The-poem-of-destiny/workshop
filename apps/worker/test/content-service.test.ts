@@ -437,4 +437,39 @@ describe("ContentService", () => {
     ).first();
     expect(ejsRow).toEqual({ status: "pending", check_status: "needs_human", published_version_id: null });
   });
+
+  it("exempts official system-core chat variables only when submission project_type is 系统核心", async () => {
+    const coreWorldbook = JSON.stringify({
+      entries: {
+        "0": {
+          uid: 0,
+          comment: "[命定系统]测试核心",
+          content: [
+            "{{setvar::系统名::命定之诗}}",
+            "{{setvar::系统核心名::命定之灵}}",
+            "{{setvar::系统核心::测试核心}}",
+            "{{setvar::fp定义::核心资源}}",
+            "{{setvar::爆料风格::独家爆料}}",
+            "{{setvar::登神长阶系统优势::加护}}",
+            "{{setvar::生命层级成长系统优势::}}",
+            "{{setvar::技能获取系统优势::加护}}",
+            "{{setvar::经验值获取系统优势::}}",
+            "{{setvar::复活机制::复活}}",
+          ].join("\n"),
+        },
+      },
+    });
+
+    await seedProject("core-allowed", coreWorldbook, "worldbook", "系统核心");
+    await seedSubmission("sub-core-allowed", "core-allowed", "pass");
+    const coreRes = await run("sub-core-allowed");
+    expect(coreRes.status).toBe(200);
+    await expect(coreRes.json()).resolves.toMatchObject({ routeGate: "pass", published: true });
+
+    await seedProject("role-blocked", coreWorldbook, "worldbook", "角色");
+    await seedSubmission("sub-role-blocked", "role-blocked", "pass");
+    const roleRes = await run("sub-role-blocked");
+    expect(roleRes.status).toBe(200);
+    await expect(roleRes.json()).resolves.toMatchObject({ routeGate: "block" });
+  });
 });

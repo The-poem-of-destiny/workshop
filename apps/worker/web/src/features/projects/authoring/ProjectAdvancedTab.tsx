@@ -92,11 +92,11 @@ export function ProjectAdvancedTab({
     <div className="flex flex-col gap-5">
       <EditorSectionHeader
         title="进阶声明（全部选填）"
-        scopeLabel={creating ? "上传文件后可自动提取与估算" : "草稿 · 送审后生效"}
+        scopeLabel={creating ? "上传文件后自动检查变量并估算 Token" : "草稿 · 送审后生效"}
         description={
           creating
-            ? "前置依赖、冲突与推荐搭配需按需手动填写；变量声明和 Token 占用建议创建草稿上传文件后在编辑页自动提取与估算。"
-            : "前置依赖、冲突与推荐搭配需按需手动填写；下方的变量声明与 Token 占用可在上传文件后自动提取与估算。"
+            ? "前置依赖、冲突与推荐搭配需按需手动填写；变量写入声明与 Token 占用建议创建草稿上传文件后在编辑页自动检查并一键补齐。"
+            : "前置依赖、冲突与推荐搭配需按需手动填写；下方的变量写入声明与 Token 占用会在选好或上传文件后自动检查与估算。"
         }
       />
 

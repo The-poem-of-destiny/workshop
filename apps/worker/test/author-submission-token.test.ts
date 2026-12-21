@@ -691,28 +691,46 @@ describe("author submission token API and manifest", () => {
       expect(report.findings).toEqual([]);
     }
 
-    for (const refId of ["custom-state-and-events", "system-core"]) {
-      const md = await (await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/refs/${refId}.md`)).text();
-      const ejsBlocks = extractBlocks(md, "ejs");
-      const jsonBlocks = extractBlocks(md, "json");
-      expect(ejsBlocks).toHaveLength(1);
-      expect(jsonBlocks).toHaveLength(1);
-      const parsedUsage = variableUsageSchema.parse(
-        (JSON.parse(jsonBlocks[0]!) as { variableUsage: unknown }).variableUsage,
-      );
+    const systemCoreMd = await (await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/refs/system-core.md`)).text();
+    const systemCoreEjsBlocks = extractBlocks(systemCoreMd, "ejs");
+    expect(systemCoreEjsBlocks).toHaveLength(1);
+    for (const ejs of systemCoreEjsBlocks) {
       const report = analyzeProjectCodeV2(
         [
           {
-            fileName: `${refId}.json`,
+            fileName: "system-core.json",
             type: "worldbook",
-            text: JSON.stringify({ entries: { "0": { content: ejsBlocks[0]! } } }),
+            text: JSON.stringify({ entries: { "0": { content: ejs } } }),
           },
         ],
-        { enforceVariableUsage: true, variableUsage: parsedUsage },
+        { enforceVariableUsage: true, variableUsage: null, projectType: "系统核心" },
       );
       expect(routeGate(report)).toBe("pass");
       expect(report.findings).toEqual([]);
     }
+
+    const customEventsMd = await (
+      await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/refs/custom-state-and-events.md`)
+    ).text();
+    const ejsBlocks = extractBlocks(customEventsMd, "ejs");
+    const jsonBlocks = extractBlocks(customEventsMd, "json");
+    expect(ejsBlocks).toHaveLength(1);
+    expect(jsonBlocks).toHaveLength(1);
+    const parsedUsage = variableUsageSchema.parse(
+      (JSON.parse(jsonBlocks[0]!) as { variableUsage: unknown }).variableUsage,
+    );
+    const customEventsReport = analyzeProjectCodeV2(
+      [
+        {
+          fileName: "custom-state-and-events.json",
+          type: "worldbook",
+          text: JSON.stringify({ entries: { "0": { content: ejsBlocks[0]! } } }),
+        },
+      ],
+      { enforceVariableUsage: true, variableUsage: parsedUsage },
+    );
+    expect(routeGate(customEventsReport)).toBe("pass");
+    expect(customEventsReport.findings).toEqual([]);
 
     // Start-pack schema aligns partner skills with parseStartContentPack
     const startSchema = (await (

@@ -1,6 +1,7 @@
 import { Check, Copy, ExternalLink } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
+import { copyTextToClipboard } from "../../lib/clipboard";
 import { WorkshopLink } from "../../lib/WorkshopLink";
 
 function getAgentSubmissionUrls(origin: string) {
@@ -23,13 +24,8 @@ export function buildAgentStarterPrompt(origin: string): string {
   ].join("\n");
 }
 
-export async function copyPlainText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
+export function copyPlainText(text: string): Promise<boolean> {
+  return copyTextToClipboard(text);
 }
 
 export function CopyableCodeBlock({

@@ -18,9 +18,10 @@ type VariableWarning = {
 export type VariableDeclarationPreview =
   | { status: "loading" }
   | { status: "incomplete"; message: string; retryable?: boolean }
-  | { status: "ready"; warnings: VariableWarning[]; fileCount: number };
+  | { status: "ready"; warnings: VariableWarning[]; fileCount: number; partialParseWarning?: string };
 
-const INCOMPLETE_RULES = new Set(["FILE", "CHECKER-LIMIT", "CHECKER-INTERNAL", "EJS-PARSE", "JS-PARSE"]);
+const HARD_INCOMPLETE_RULES = new Set(["FILE", "CHECKER-LIMIT", "CHECKER-INTERNAL"]);
+const PARSE_INCOMPLETE_RULES = new Set(["EJS-PARSE", "JS-PARSE"]);
 
 function makeCandidate({ riskEvidence }: CheckerFinding): VariableUsageEntry | null {
   if (riskEvidence?.variableDeclarationAction !== "add_write") return null;
@@ -65,7 +66,7 @@ export function previewVariableDeclarations(files: CheckerFile[], report: Checke
   if (
     report.findings.some(
       ({ ruleId, bookOrder }) =>
-        INCOMPLETE_RULES.has(ruleId) && (ruleId === "CHECKER-LIMIT" || files[bookOrder]?.type !== "regex"),
+        HARD_INCOMPLETE_RULES.has(ruleId) && (ruleId === "CHECKER-LIMIT" || files[bookOrder]?.type !== "regex"),
     )
   ) {
     return {
@@ -73,9 +74,26 @@ export function previewVariableDeclarations(files: CheckerFile[], report: Checke
       message: "有文件无法完成检查。请在「版本更新与文件」查看提示，修正后重新检查；原有声明仍保留。",
     };
   }
+  const hasParseError = report.findings.some(
+    ({ ruleId, bookOrder }) => PARSE_INCOMPLETE_RULES.has(ruleId) && files[bookOrder]?.type !== "regex",
+  );
+  const warnings = addWarnings(report.findings);
+  if (hasParseError && warnings.length === 0) {
+    return {
+      status: "incomplete",
+      message:
+        "有文件存在语法解析错误，无法确认是否遗漏变量声明。请在「版本更新与文件」修正后重新检查；原有声明仍保留。",
+    };
+  }
   return {
     status: "ready",
-    warnings: addWarnings(report.findings),
+    warnings,
     fileCount: files.filter((file) => file.type !== "regex").length,
+    ...(hasParseError
+      ? {
+          partialParseWarning:
+            "部分代码片段存在语法解析错误，下方仅列出已成功解析部分的变量写入；修正语法后请再次核对是否有遗漏。",
+        }
+      : {}),
   };
 }

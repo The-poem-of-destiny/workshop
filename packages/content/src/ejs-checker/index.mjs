@@ -97,6 +97,7 @@ function analyze(inputs, serverRunner, options = {}) {
   if (admitted && enforceVariableUsage) {
     for (const record of inspectVariableUsageFindings(variableUsages, options?.variableUsage ?? null, {
       includeDeclarationActions: !server && options?.includeDeclarationActions === true,
+      projectType: typeof options?.projectType === "string" ? options.projectType : null,
     })) {
       add(record.entry ?? null, record);
     }

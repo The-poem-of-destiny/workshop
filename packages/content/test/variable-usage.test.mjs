@@ -312,13 +312,62 @@ _%>
   assert.equal(parentReport.gate, "reject");
   assert.equal(parentReport.findings.filter((item) => item.ruleId === "VAR1").length, 2);
 
-  const coreMacro = worldbookFile(`{{setvar::系统核心::测试核心}}`);
-  const coreReport = analyzeProjectCodeV2([coreMacro], {
+  const coreMacro = worldbookFile(`
+    {{setvar::系统名::命定之诗}}
+    {{setvar::系统核心名::命定之灵}}
+    {{setvar::系统核心::测试核心}}
+    {{setvar::fp定义::驱动命定之诗的核心资源}}
+    {{setvar::爆料风格::独家爆料}}
+    {{setvar::登神长阶系统优势::加护}}
+    {{setvar::生命层级成长系统优势::}}
+    {{setvar::技能获取系统优势::加护}}
+    {{setvar::经验值获取系统优势::}}
+    {{setvar::复活机制::复活}}
+  `);
+  // Non-system-core or unspecified projectType must still trigger VAR1 for system-core macros
+  const nonCoreReport = analyzeProjectCodeV2([coreMacro], {
+    variableUsage: { schemaVersion: 1, entries: [] },
+    enforceVariableUsage: true,
+    projectType: "角色",
+  });
+  assert.equal(nonCoreReport.gate, "reject");
+  assert.ok(nonCoreReport.findings.some((item) => item.ruleId === "VAR1" && item.detail.includes("系统核心")));
+
+  const unspecifiedTypeReport = analyzeProjectCodeV2([coreMacro], {
     variableUsage: { schemaVersion: 1, entries: [] },
     enforceVariableUsage: true,
   });
-  assert.equal(coreReport.gate, "reject");
-  assert.ok(coreReport.findings.some((item) => item.ruleId === "VAR1" && item.detail.includes("系统核心")));
+  assert.equal(unspecifiedTypeReport.gate, "reject");
+  assert.ok(unspecifiedTypeReport.findings.some((item) => item.ruleId === "VAR1" && item.detail.includes("系统核心")));
+
+  // System-core projectType exempts the 10 official chat-scope protocol keys, but not unrelated or stat_data keys
+  const systemCoreReport = analyzeProjectCodeV2([coreMacro], {
+    variableUsage: { schemaVersion: 1, entries: [] },
+    enforceVariableUsage: true,
+    projectType: "系统核心",
+  });
+  assert.equal(systemCoreReport.gate, "accept");
+  assert.equal(systemCoreReport.findings.filter((item) => item.ruleId.startsWith("VAR")).length, 0);
+
+  const systemCoreExtraWrites = worldbookFile(`<% {
+    setLocalVar('系统核心', '示例核心');
+    setLocalVar('系统核心.子字段', 'extra');
+    setLocalVar('custom_core_flag', 1);
+    setMessageVar('stat_data.系统核心', 'bad');
+  } %>`);
+  const systemCoreExtraReport = analyzeProjectCodeV2([systemCoreExtraWrites], {
+    variableUsage: { schemaVersion: 1, entries: [] },
+    enforceVariableUsage: true,
+    projectType: "系统核心",
+  });
+  assert.equal(systemCoreExtraReport.gate, "reject");
+  assert.deepEqual(
+    systemCoreExtraReport.findings
+      .filter((item) => item.ruleId === "VAR1")
+      .map((item) => `${item.riskEvidence?.variableScope}:${item.riskEvidence?.variablePath}`)
+      .sort(),
+    ["chat:custom_core_flag", "chat:系统核心.子字段", "stat_data:系统核心"],
+  );
 
   // stat_data scope with the same name must never be whitelisted
   const statDataCollision = worldbookFile(`<% { setMessageVar('stat_data.char_info.profiles.x', 1); } %>`);

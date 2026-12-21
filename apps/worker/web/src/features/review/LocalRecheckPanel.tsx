@@ -120,6 +120,7 @@ export function LocalRecheckPanel({
         const localReport = analyzeProjectCodeV2(checkerFiles, {
           variableUsage: detail.version.variableUsage ?? null,
           enforceVariableUsage: true,
+          projectType: detail.version.projectType,
           limits: LOCAL_CHECKER_LIMITS,
         });
         const elapsedMs = Math.max(1, Math.round(performance.now() - startedAt));

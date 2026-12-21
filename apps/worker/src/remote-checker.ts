@@ -123,8 +123,10 @@ export async function tryRemoteCheck(
   env: Pick<Env, "REMOTE_CHECKER_URL" | "REMOTE_CHECKER_TOKEN">,
   files: CheckerFile[],
   variableUsage: CheckerVariableUsage | null,
-  fetcher: typeof fetch = fetch,
+  options?: { projectType?: string | null; fetcher?: typeof fetch },
 ): Promise<CheckerReport | null> {
+  const fetcher = options?.fetcher ?? fetch;
+  const projectType = typeof options?.projectType === "string" ? options.projectType : null;
   const config = resolveRemoteCheckerConfig(env);
   if (!config) return null;
 
@@ -145,6 +147,7 @@ export async function tryRemoteCheck(
       checkerVersion: REVIEW_CHECKER_VERSION,
       variableUsage,
       enforceVariableUsage: true,
+      ...(projectType ? { projectType } : {}),
     }),
   );
   for (const file of files) {

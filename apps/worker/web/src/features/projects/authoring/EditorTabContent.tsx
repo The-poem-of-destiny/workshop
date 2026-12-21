@@ -95,7 +95,6 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
               onDelete={actions.deleteSavedEntry}
               onOpenVariables={() => issueFocus.focusTabField("advanced", "editor-sec-variables")}
               onNotice={onNotice}
-              onError={onError}
             />
           }
         />

@@ -160,7 +160,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   );
   const { check, variablePreview } = useDraftChecks(
     entry,
-    { workingVersionId, rowVersion, readOnly },
+    { workingVersionId, rowVersion, readOnly, projectType: form.projectType || null },
     assets,
     inventory,
     form.variableUsage,

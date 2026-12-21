@@ -175,9 +175,12 @@ export class ContentService implements DurableObject {
     let report = analyzeFiles(files, {
       variableUsage: parsedVariableUsage,
       enforceVariableUsage: true,
+      projectType: metadata.project_type,
     });
     if (hasCheckerLimitFinding(report)) {
-      const remoteReport = await tryRemoteCheck(this.env, files, parsedVariableUsage);
+      const remoteReport = await tryRemoteCheck(this.env, files, parsedVariableUsage, {
+        projectType: metadata.project_type,
+      });
       if (remoteReport) {
         report = remoteReport;
       }
