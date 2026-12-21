@@ -4,6 +4,7 @@ import { ProjectManageTab } from "./ProjectManageTab";
 import { ProjectProfileTab } from "./ProjectProfileTab";
 import { ProjectReleaseTab } from "./ProjectReleaseTab";
 import { ProjectVisualsSection } from "./ProjectVisualsSection";
+import { SystemTokenEstimate } from "./TokenEstimateEditor";
 import type { ProjectEditorProps, ProjectEditorState } from "./useProjectEditorState";
 
 export function EditorTabContent({ state, inputs }: { state: ProjectEditorState; inputs: ProjectEditorProps }) {
@@ -92,6 +93,24 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
               assets={assets}
               writes={actions}
               check={check}
+              tokenPreview={
+                liveTokenEstimate ? (
+                  <div className="flex flex-col items-start gap-2">
+                    <SystemTokenEstimate estimate={liveTokenEstimate} />
+                    {assets.worldbook && !assets.worldbookUploaded ? (
+                      <p className="m-0 text-xs text-muted">保存文件后可以补充实测值。</p>
+                    ) : (
+                      <button
+                        type="button"
+                        className="inline-flex min-h-8 items-center rounded-md border border-border bg-surface-raised px-2.5 text-xs text-ink hover:border-accent"
+                        onClick={() => issueFocus.focusTabField("advanced", "editor-sec-token-estimate")}
+                      >
+                        查看或补充 Token 标注（选填）
+                      </button>
+                    )}
+                  </div>
+                ) : null
+              }
               onDelete={actions.deleteSavedEntry}
               onOpenVariables={() => issueFocus.focusTabField("advanced", "editor-sec-variables")}
               onOpenReadiness={() => state.setReadinessOpen(true)}

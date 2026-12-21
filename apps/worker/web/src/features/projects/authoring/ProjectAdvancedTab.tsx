@@ -166,7 +166,11 @@ export function ProjectAdvancedTab({
         />
       </section>
 
-      <section className={EDITOR_CARD_CLASS}>
+      <section
+        id={creating ? "create-sec-token-estimate" : "editor-sec-token-estimate"}
+        tabIndex={-1}
+        className={`${EDITOR_CARD_CLASS} ${EDITOR_SCROLL_MARGIN_CLASS}`}
+      >
         <h4 className="m-0 text-[15px] font-semibold text-ink">Token 占用标注（选填）</h4>
         {feedback.message("authorTokenEstimate")}
         {worldbookPending ? (

@@ -220,6 +220,14 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
 
   await review.waitFor();
   await checkMixedTokenEstimate(editor);
+  await openEditorTab(editor, "版本更新与文件");
+  await editor
+    .getByRole("tabpanel", { name: /^版本更新与文件/ })
+    .getByText(/系统估算：常态约/)
+    .waitFor();
+  await editor.getByRole("button", { name: /查看或补充 Token 标注/ }).click();
+  const wholeNormal = (region) => region.getByRole("textbox", { name: "常态占用下限或单值", exact: true });
+  await wholeNormal(editor).fill("321");
   await openEditorTab(editor, "作品资料");
   await editor.getByRole("textbox", { name: "标题", exact: true }).fill("E2E 联动[新]");
   await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("世界与事件");
@@ -236,12 +244,20 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
     "a later title save cannot persist a cancelled crop",
   );
   assert(syncSaveRes.ok(), `e2e worldbook sync save ${syncSaveRes.status()}`);
+  const wholeEstimate = syncSaveRes.request().postDataJSON().authorTokenEstimate;
+  assert(
+    wholeEstimate?.constant?.min === 321 && wholeEstimate.constant.max === 321 && !wholeEstimate.entries,
+    "a parsed worldbook can be saved with a project-wide estimate and no entry overrides",
+  );
   editor = page.getByRole("region", { name: "E2E 联动[新] · 编辑项目", exact: true });
   await editor
     .locator(".saved-entries-panel")
     .getByText("[工坊][DLC][世界与事件][E2E 联动【新】]测试世界书条目")
     .waitFor({ state: "visible" });
 
+  await openEditorTab(editor, "进阶声明");
+  assert((await wholeNormal(editor).inputValue()) === "321", "the whole estimate survives saving");
+  await wholeNormal(editor).fill("");
   await openEditorTab(editor, "作品资料");
   await editor.getByRole("textbox", { name: "标题", exact: true }).fill("E2E Taxonomy Draft");
   const [restoreSaveRes] = await Promise.all([

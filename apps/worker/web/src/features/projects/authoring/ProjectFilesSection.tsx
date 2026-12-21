@@ -1,4 +1,5 @@
 import type { ProjectType } from "@workshop/domain";
+import type { ReactNode } from "react";
 import { AssetPicker, type AssetPickerSelection, type AssetPickerWrites } from "./AssetPicker";
 import { CheckPanel } from "./CheckPanel";
 import { CurrentVersionEntries, type useSavedEntries } from "./CurrentVersionEntries";
@@ -17,6 +18,7 @@ export function ProjectFilesSection({
   assets,
   writes,
   check,
+  tokenPreview,
   onDelete,
   onOpenVariables,
   onOpenReadiness,
@@ -33,6 +35,7 @@ export function ProjectFilesSection({
   assets: AssetPickerSelection;
   writes: AssetPickerWrites;
   check: LocalCheck | null;
+  tokenPreview?: ReactNode;
   onDelete: (kind: "worldbook" | "regex" | "start", key: string) => Promise<void>;
   onOpenVariables: () => void;
   onOpenReadiness?: () => void;
@@ -54,6 +57,7 @@ export function ProjectFilesSection({
             metadataUnsaved={metadataUnsaved}
             busy={busy || frozen}
           />
+          {tokenPreview}
         </section>
       ) : frozen && readOnlyReason ? (
         <section className={EDITOR_CARD_CLASS}>
