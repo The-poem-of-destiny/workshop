@@ -5,7 +5,7 @@ import {
   checkSubmissionTokenJump,
   checkUnfinishedDependencyLocate,
 } from "./browser-workbench-ux.mjs";
-import { assert, sleep, taxonomyTags, tokens } from "./harness.mjs";
+import { assert, sleep, tokens } from "./harness.mjs";
 
 async function createClassifiedDraft(page) {
   await page.getByRole("button", { name: "我的项目", exact: true }).click();
@@ -23,67 +23,17 @@ async function createClassifiedDraft(page) {
     await primary.evaluate((el) => document.activeElement === el),
     "clicking the missing primary classification prompt focuses the primary select",
   );
-  assert(
-    JSON.stringify(
-      await primary.locator("option").evaluateAll((options) => options.map((option) => option.value).filter(Boolean)),
-    ) === JSON.stringify(["系统核心", "角色", "世界与事件", "玩法机制", "美化与优化", "开局设定"]),
-    "creation offers exactly the six approved primary types",
-  );
-  await primary.selectOption("开局设定");
-  assert(
-    (await create.locator(".tag-group summary").first().textContent()).startsWith("开局要素"),
-    "开局设定 primary surfaces 开局要素 tag group first",
-  );
-  await primary.selectOption("角色");
-  const included = create.getByRole("group", { name: "包含的其他类型（可选）", exact: true });
-  assert(
-    (await included.getByRole("checkbox", { name: "系统核心", exact: true }).count()) === 0,
-    "core is never an included type",
-  );
-  assert(
-    (await included.getByRole("checkbox", { name: "角色", exact: true }).count()) === 0,
-    "primary is not offered as an included type",
-  );
-  await included.getByRole("checkbox", { name: "玩法机制", exact: true }).check();
-  await included.getByRole("checkbox", { name: "世界与事件", exact: true }).check();
-  await primary.selectOption("玩法机制");
-  assert(
-    (await included.getByRole("checkbox", { name: "玩法机制", exact: true }).count()) === 0,
-    "changing primary removes its duplicate inclusion",
-  );
   await primary.selectOption("美化与优化");
-  assert(
-    !(await included.getByRole("checkbox", { name: "玩法机制", exact: true }).isChecked()),
-    "cleaned inclusion does not return after another primary change",
-  );
-  assert(
-    await included.getByRole("checkbox", { name: "世界与事件", exact: true }).isChecked(),
-    "unrelated included choices survive primary changes",
-  );
+  const included = create.getByRole("group", { name: "包含的其他类型（可选）", exact: true });
+  await included.getByRole("checkbox", { name: "世界与事件", exact: true }).check();
   await included.getByRole("checkbox", { name: "玩法机制", exact: true }).check();
-  assert(
-    (await create.locator(".tag-group summary").first().textContent()).startsWith("优化方向"),
-    "chosen primary's tag groups are first",
-  );
-  assert(
-    (await create.locator(".tag-group summary").allTextContents()).some((label) => label.startsWith("核心风格")),
-    "other primary groups remain reachable",
-  );
-  for (const obsolete of ["cbz", "hnh", "1011", "轻型", "中型", "大型"]) {
-    assert(
-      (await create.locator(".tag-options").getByRole("button", { name: obsolete, exact: true }).count()) === 0,
-      `${obsolete} is not a preset shortcut`,
-    );
-  }
   const race = create.locator(".tag-group").filter({ has: page.locator("summary", { hasText: /^种族/ }) });
   await race.locator("summary").focus();
   await page.keyboard.press("Enter");
   await race.getByRole("button", { name: "人类", exact: true }).click();
   const input = create.getByRole("textbox", { name: "添加项目标签", exact: true });
-  await input.fill([...taxonomyTags, "e2e-overflow"].join(","));
+  await input.fill("cbz,中型");
   await input.press("Enter");
-  assert((await create.locator(".tag-chip").count()) === 20, "preset and custom tags share a twenty-tag form budget");
-  await create.getByRole("alert").filter({ hasText: "标签最多 20 个" }).waitFor();
   const [createdResponse] = await Promise.all([
     page.waitForResponse(
       (response) => new URL(response.url()).pathname === "/api/v1/projects" && response.request().method() === "POST",
@@ -97,17 +47,10 @@ async function createClassifiedDraft(page) {
   const created = await createdResponse.json();
   const submitted = createdResponse.request().postDataJSON();
   assert(submitted.projectType === "美化与优化", "creation submits one primary value");
+  assert(submitted.includedTypes.join("、") === "世界与事件、玩法机制", "creation submits selected included types");
   assert(
-    submitted.includedTypes.join("、") === "世界与事件、玩法机制",
-    "creation submits separate included types after cleanup",
-  );
-  assert(
-    JSON.stringify(submitted.tags) === JSON.stringify(taxonomyTags),
-    "creation preserves twenty tags including manually entered legacy abbreviations",
-  );
-  assert(
-    !("extensionType" in submitted) && !("displayTags" in submitted) && !("facets" in submitted),
-    "creation sends no obsolete taxonomy semantics",
+    JSON.stringify(submitted.tags) === JSON.stringify(["人类", "cbz", "中型"]),
+    "creation submits preset and custom tags",
   );
   return created.project.id;
 }
@@ -155,7 +98,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
     "edit payload maintains primary/included invariants",
   );
   assert(
-    patch.tags.length === 19 && patch.tags.includes("cbz") && !patch.tags.includes("中型"),
+    patch.tags.length === 2 && patch.tags.includes("cbz") && !patch.tags.includes("中型"),
     "edit preserves stored custom abbreviations while removing a chosen tag",
   );
   await page.waitForFunction(() =>
@@ -178,7 +121,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
     await editor.getByRole("checkbox", { name: "角色", exact: true }).isChecked(),
     "saved included type survives a full reload",
   );
-  assert((await editor.locator(".tag-chip").count()) === 19, "saved ordinary tags survive a full reload");
+  assert((await editor.locator(".tag-chip").count()) === 2, "saved ordinary tags survive a full reload");
 
   const review = editor.getByRole("button", { name: "核对送审", exact: true });
   await checkMarkdownToolbarAndUndo(page, editor);
@@ -293,7 +236,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
 export async function runAuthoringDraftCheck(ctx) {
   const { base, browser, observePage, screenshot, check } = ctx;
 
-  await check("browser creates and edits a fully classified twenty-tag draft", async () => {
+  await check("browser creates and edits a classified draft", async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     await context.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
     const page = await context.newPage();

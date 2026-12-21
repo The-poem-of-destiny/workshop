@@ -398,7 +398,6 @@ export function CheckPanel({
     <section
       id="editor-sec-check"
       tabIndex={-1}
-      data-testid="author-check-panel"
       className={clsx(
         `flex flex-col gap-3.5 rounded-[10px] border border-border-strong border-l-[3px] bg-surface-raised px-5 py-4 ${EDITOR_SCROLL_MARGIN_CLASS}`,
         hasBlocking ? "border-l-danger" : advisoryCount > 0 ? "border-l-warning" : "border-l-[#79c985]",

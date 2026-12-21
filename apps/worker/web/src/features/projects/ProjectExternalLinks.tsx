@@ -25,10 +25,7 @@ export function ProjectExternalLinks({
   retry: () => void;
 }) {
   return (
-    <div
-      data-testid="project-external-links"
-      className="grid min-h-0 content-start gap-3 overflow-y-auto overscroll-contain p-4"
-    >
+    <div className="grid min-h-0 content-start gap-3 overflow-y-auto overscroll-contain p-4">
       <p className="m-0 text-compact text-muted">
         {summary.hostGroups.length} 个域名 · {summary.totalLinks} 条链接
       </p>
