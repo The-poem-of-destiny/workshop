@@ -12,6 +12,7 @@ export interface HostContext {
   worldbooks?: ParsedHostWorldbooks | null;
   installationScan?: InstallScan | null;
   installWriteProtocol?: string;
+  manualAssociationProtocol?: string;
   clientVersion?: string;
   clientChannel?: "stable" | "staging" | "compatibility";
   clientBuildToken?: string;
@@ -108,6 +109,8 @@ function parseSharedContextFields(data: Record<string, unknown>) {
     characterName: typeof data.characterName === "string" ? data.characterName : null,
     characterAvatar: data.characterAvatar,
     installWriteProtocol: typeof data.installWriteProtocol === "string" ? data.installWriteProtocol : undefined,
+    manualAssociationProtocol:
+      typeof data.manualAssociationProtocol === "string" ? data.manualAssociationProtocol : undefined,
     clientVersion: typeof data.clientVersion === "string" ? data.clientVersion : undefined,
     clientChannel,
     clientBuildToken: typeof data.clientBuildToken === "string" ? data.clientBuildToken.trim() : undefined,

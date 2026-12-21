@@ -1,6 +1,6 @@
 import { PRESET_TAG_GROUPS, type ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
-import { lazy, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   api,
@@ -15,6 +15,7 @@ import { TurnstileDialog } from "./components/TurnstileDialog";
 import { ToastViewport, useToastQueue } from "./components/ui/toast";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
+import { ManualContentProvider } from "./features/installed/ManualContent";
 import { type HostContext, useHostConnection } from "./features/installed/useHostConnection";
 import { useInstalledProjects } from "./features/installed/useInstalledProjects";
 import type { NotificationAction } from "./features/notifications/notificationModel";
@@ -539,6 +540,19 @@ function MobileSidebarBackdrop({ onClose }: { onClose: () => void }) {
   );
 }
 
+function withManualContent(
+  host: Pick<ReturnType<typeof useHostConnection>, "bridge" | "context">,
+  children: ReactNode,
+) {
+  return import.meta.env.VITE_WORKSHOP_MANUAL_ASSOCIATION === "1" ? (
+    <ManualContentProvider bridge={host.bridge} context={host.context}>
+      {children}
+    </ManualContentProvider>
+  ) : (
+    children
+  );
+}
+
 export function App() {
   const [initialProjectSelection, setInitialProjectSelection] = useState<{
     id: string;
@@ -939,7 +953,8 @@ export function App() {
     </div>
   );
 
-  return (
-    <ExternalUrlContext.Provider value={canHostOpenExternalUrl ? openLink : null}>{shell}</ExternalUrlContext.Provider>
+  return withManualContent(
+    host,
+    <ExternalUrlContext.Provider value={canHostOpenExternalUrl ? openLink : null}>{shell}</ExternalUrlContext.Provider>,
   );
 }

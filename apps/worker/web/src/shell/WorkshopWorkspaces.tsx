@@ -3,6 +3,7 @@ import { Component, lazy, Suspense } from "react";
 import { api, formatUserError, type ProjectSummary } from "../api";
 import { Button } from "../components/ui/button";
 import type { InstalledItem } from "../features/installed/Installed";
+import { ManualContentWorkspace } from "../features/installed/ManualContent";
 import type { useHostConnection } from "../features/installed/useHostConnection";
 import { runBatchInstall, runBatchUpdate } from "../features/installed/useHostMutations";
 import type { useInstalledProjects } from "../features/installed/useInstalledProjects";
@@ -355,6 +356,7 @@ export function WorkshopWorkspaces({
         onInspect={inspectInstall}
         onBatchUpdate={runBatchUpdate}
       />
+      {import.meta.env.VITE_WORKSHOP_MANUAL_ASSOCIATION === "1" ? <ManualContentWorkspace /> : null}
     </DeferredView>
   ) : (
     children

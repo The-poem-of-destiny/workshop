@@ -1,12 +1,14 @@
 /* SillyTavern script: Creative Workshop host, installer and bridge. */
-import { INSTALL_WRITE_PROTOCOL, type InstallIntent } from "@workshop/contracts/install";
+import { INSTALL_WRITE_PROTOCOL, type InstallIntent, MANUAL_ASSOCIATION_PROTOCOL } from "@workshop/contracts/install";
 import { hostJQuery, hostWindow, showAgreement, showCloseDialog, showOriginSettings } from "./dialogs.js";
 import { createInstallManager } from "./install.js";
 import { selectedCharacter } from "./install-discovery.js";
-import type { RecordSet } from "./install-model.js";
+import type { InstallHost, RecordSet } from "./install-model.js";
 import { readInstallRecords, saveInstallRecords, withInstallLock } from "./install-registry.js";
 import { InstallWriteError } from "./installation.js";
 import { createCloseGuard, hasNativeExternalOpener, openExternalUrlInHost, resolveHostOriginParam } from "./lib.js";
+import { manualAccountIdentity } from "./manual-account-identity.js";
+import { createManualAssociations } from "./manual-association.js";
 import { nativeOpening, supportsOpeningSync } from "./opening-host.js";
 import { createOriginSettings, SCRIPT_RUNTIME } from "./origin-settings.js";
 import { readCharacterPacks } from "./pack-host.js";
@@ -257,47 +259,96 @@ function openingAdapter() {
   });
 }
 const opening = openingAdapter();
-const installations = createInstallManager(
-  {
-    character() {
-      return selectedCharacter(getSillyTavernContext())?.avatar ?? null;
-    },
-    names: () => getWorldbookNames(),
-    bindings: () => getCharWorldbookNames("current"),
-    book: (name) => getWorldbook(name),
-    verifyBookSave: (name) =>
-      verifyWorldbookSave(name, getSillyTavernContext(), (url, init) => hostWindow().fetch(url, init)),
-    ...characterRegexHost(getTavernRegexes, updateTavernRegexesWith, {
-      context: getSillyTavernContext,
-      request: (url, init) => hostWindow().fetch(url, init),
-    }),
-    regexRewriteWarning(character, rows) {
-      try {
-        const ctx = getSillyTavernContext();
-        if (ctx?.writeExtensionFieldBulk && ctx.getRequestHeaders) return null;
-        return legacyPromptWarning(ctx) ?? characterRegexRewriteWarning(ctx, character, rows, helperVersion());
-      } catch {
-        return null;
-      }
-    },
-    packs: () => readCharacterPacks(getVariables),
-    ...opening,
-    updateBook: createWorldbookUpdater(
-      (name, update) => updateWorldbookWith(name, update),
-      () => getSillyTavernContext(),
-    ),
-    createBook: (name) => createWorldbook(name, []),
-    records: () => readInstallRecords() as Record<string, RecordSet>,
-    saveRecords: saveInstallRecords,
-    withInstallLock: (operation) =>
-      withInstallLock(() => {
-        if (liveOfficialInstanceCount() > 1) throw new Error(DUPLICATE_CLIENT_ERROR);
-        return operation();
-      }),
-    uuid: () => randomUuid(),
+const installationHost: InstallHost = {
+  character() {
+    return selectedCharacter(getSillyTavernContext())?.avatar ?? null;
   },
-  { compatibilityMode: SCRIPT_CHANNEL === "compatibility" },
-);
+  names: () => getWorldbookNames(),
+  bindings: () => getCharWorldbookNames("current"),
+  book: (name) => getWorldbook(name),
+  verifyBookSave: (name) =>
+    verifyWorldbookSave(name, getSillyTavernContext(), (url, init) => hostWindow().fetch(url, init)),
+  ...characterRegexHost(getTavernRegexes, updateTavernRegexesWith, {
+    context: getSillyTavernContext,
+    request: (url, init) => hostWindow().fetch(url, init),
+  }),
+  regexRewriteWarning(character, rows) {
+    try {
+      const ctx = getSillyTavernContext();
+      if (ctx?.writeExtensionFieldBulk && ctx.getRequestHeaders) return null;
+      return legacyPromptWarning(ctx) ?? characterRegexRewriteWarning(ctx, character, rows, helperVersion());
+    } catch {
+      return null;
+    }
+  },
+  packs: () => readCharacterPacks(getVariables),
+  ...opening,
+  updateBook: createWorldbookUpdater(
+    (name, update) => updateWorldbookWith(name, update),
+    () => getSillyTavernContext(),
+  ),
+  createBook: (name) => createWorldbook(name, []),
+  records: () => readInstallRecords() as Record<string, RecordSet>,
+  saveRecords: saveInstallRecords,
+  withInstallLock: (operation) =>
+    withInstallLock(() => {
+      if (liveOfficialInstanceCount() > 1) throw new Error(DUPLICATE_CLIENT_ERROR);
+      return operation();
+    }),
+  uuid: () => randomUuid(),
+};
+const installations = createInstallManager(installationHost, { compatibilityMode: SCRIPT_CHANNEL === "compatibility" });
+function manualBrowserStorage() {
+  try {
+    const id = getScriptId()?.trim();
+    const host = hostWindow();
+    const requestHeaders = getSillyTavernContext()?.getRequestHeaders;
+    if (
+      !id ||
+      !requestHeaders ||
+      !window.navigator.locks ||
+      !globalThis.crypto?.subtle ||
+      host.location.origin === "null"
+    )
+      return null;
+    const storage = host.localStorage;
+    // Accessing storage may throw in a restricted browser; don't announce support then.
+    void storage.length;
+    return { id, host, storage, requestHeaders };
+  } catch {
+    return null;
+  }
+}
+
+async function manualStorage() {
+  const browser = manualBrowserStorage();
+  if (!browser) return null;
+  const { id, host, storage, requestHeaders } = browser;
+  const endpoint = new URL("/api/users/me", host.location.href);
+  if (endpoint.origin !== host.location.origin || endpoint.origin === "null") return null;
+  // The upstream Tavern endpoint derives the identity from the authenticated
+  // session. Never infer it from a display name, character, cached accountStorage
+  // handle, browser cookie, or the Workshop iframe.
+  const origin = workshopOrigin();
+  const response = await host.fetch(endpoint, {
+    method: "GET",
+    headers: requestHeaders(),
+    credentials: "same-origin",
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(4000),
+  });
+  if (!response.ok) return null;
+  const account = manualAccountIdentity(await response.json());
+  if (!account || origin !== workshopOrigin() || id !== getScriptId()?.trim()) return null;
+  // Both the identity and this browser-local key are confined to the Tavern origin.
+  return {
+    storage,
+    key: JSON.stringify(["cw-manual-local-v1", host.location.pathname, origin, SCRIPT_CHANNEL, id, ...account]),
+  };
+}
+
+const manualAssociations = createManualAssociations(installationHost, manualStorage);
 
 async function checkInstallCompatibility(): Promise<{
   state: "compatible" | "version_mismatch" | "client_unverified" | "channel_unavailable" | "unverified";
@@ -373,6 +424,7 @@ async function contextPayload() {
     },
     installationScan: null,
     installWriteProtocol: INSTALL_WRITE_PROTOCOL,
+    ...(manualBrowserStorage() ? { manualAssociationProtocol: MANUAL_ASSOCIATION_PROTOCOL } : {}),
     clientVersion: CLIENT_VERSION,
     clientChannel: SCRIPT_CHANNEL,
     clientBuildToken: CLIENT_BUILD_TOKEN,
@@ -383,6 +435,7 @@ async function contextPayload() {
 
 function closeOverlay() {
   installations.cancelAll();
+  manualAssociations.reset();
   const closingFrame = activeFrame;
   activeFrame = null;
   verifiedFrame = null;
@@ -594,6 +647,8 @@ function onMessage(
     type?: string;
     intent: InstallIntent;
     installWriteProtocol?: unknown;
+    manualAssociationProtocol?: unknown;
+    manual?: unknown;
     previewId?: string;
     worldbooks?: unknown;
     repairIds?: unknown;
@@ -683,7 +738,17 @@ function onMessage(
     if (Object.keys(data).length === 1) closeGuard?.request();
     return;
   }
+  function localManual<T>(operation: () => T) {
+    if (data?.manualAssociationProtocol !== MANUAL_ASSOCIATION_PROTOCOL || !manualBrowserStorage())
+      throw new Error("该酒馆暂不支持手动关联。");
+    if (liveOfficialInstanceCount() > 1) throw new Error(DUPLICATE_CLIENT_ERROR);
+    return operation();
+  }
   const handlers: Record<string, () => unknown> = {
+    "cw:manual-find": () => localManual(() => manualAssociations.find(data.manual)),
+    "cw:manual-list": () => localManual(() => manualAssociations.list()),
+    "cw:manual-associate": () => localManual(() => manualAssociations.associate(data.manual)),
+    "cw:manual-unlink": () => localManual(() => manualAssociations.unlink(data.manual)),
     "cw:scan": () => installations.scan(data.worldbooks),
     "cw:convert-legacy": () => installations.convertLegacy(data.worldbooks),
     "cw:repair-ambiguous": () => installations.repairAmbiguous(data.worldbooks, data.repairIds),

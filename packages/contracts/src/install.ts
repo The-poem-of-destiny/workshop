@@ -104,3 +104,32 @@ export type InstallPreview = {
   changes: InstallDiff[];
   warnings?: string[];
 };
+
+/** Experimental, separate from the content-write installation protocol. */
+export const MANUAL_ASSOCIATION_PROTOCOL = "workshop-manual-association-v1";
+
+export type ManualContentScope = { kind: "worldbook"; name: string } | { kind: "regex"; name: string };
+export type ManualAssociation = {
+  id: string;
+  projectId: string;
+  title: string;
+  scope: ManualContentScope;
+  count: number;
+};
+export type ManualCandidate = {
+  token: string;
+  label: string;
+  locator: string;
+  group?: string;
+  suggested: boolean;
+  selected: boolean;
+};
+export type ManualCandidatePage = {
+  scanId: string;
+  candidates: ManualCandidate[];
+  total: number;
+  offset: number;
+  association: ManualAssociation | null;
+  needsReview: number;
+  selectedTokens: string[];
+};

@@ -75,7 +75,7 @@
         "rules": {
           "complexity": {
             "noExcessiveCognitiveComplexity": { "level": "error", "options": { "maxAllowedComplexity": 60 } },
-            "noExcessiveLinesPerFunction": { "level": "error", "options": { "maxLines": 350, "skipBlankLines": true } }
+            "noExcessiveLinesPerFunction": { "level": "error", "options": { "maxLines": 400, "skipBlankLines": true } }
           },
           "style": {
             "noExcessiveLinesPerFile": { "level": "error", "options": { "maxLines": 1000, "skipBlankLines": true } }

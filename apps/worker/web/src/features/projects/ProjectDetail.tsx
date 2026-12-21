@@ -26,6 +26,7 @@ import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Markdown } from "../../lib/markdown";
 import { prefetchTurnstileToken } from "../../lib/turnstile";
+import { ManualContentProjectEntry } from "../installed/ManualContent";
 import type { InstallState } from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import {
@@ -58,6 +59,7 @@ const installLabels: Record<InstallState, string> = {
   updateAvailable: "更新",
   localChanged: "更新（覆盖本地修改）",
   scanIncomplete: "修复安装",
+  versionUnknown: "预览应用当前版",
 };
 
 const DESCRIPTION_COLLAPSE_HEIGHT = 380;
@@ -264,6 +266,8 @@ function DetailInstallCard({
         <p className={INSTALLED_STATUS_CLASS}>有新版本可更新</p>
       ) : installState === "localChanged" ? (
         <p className={INSTALLED_STATUS_CLASS}>本地条目有改动，预览后可选择替换更新</p>
+      ) : installState === "versionUnknown" ? (
+        <p className={INSTALLED_STATUS_CLASS}>已安装，本地版本未知</p>
       ) : installState === "scanIncomplete" ? (
         <p className={INSTALLED_STATUS_CLASS}>已安装（需重新核对内容）</p>
       ) : null}
@@ -297,6 +301,9 @@ function DetailInstallCard({
           >
             {installState === "notInstalled" ? "安装到角色卡 / 世界书" : "安装到新位置"}
           </button>
+          {import.meta.env.VITE_WORKSHOP_MANUAL_ASSOCIATION === "1" ? (
+            <ManualContentProjectEntry project={project} disabled={installing} />
+          ) : null}
           {installState !== "notInstalled" ? (
             <button
               type="button"

@@ -6,11 +6,18 @@ import type {
   InstallPreview,
   InstallScan,
   InstallWriteOutcome,
+  ManualAssociation,
+  ManualCandidatePage,
+  ManualContentScope,
 } from "@workshop/contracts";
 
-import type { INSTALL_WRITE_PROTOCOL as HostWriteProtocol } from "@workshop/contracts/install";
+import type {
+  MANUAL_ASSOCIATION_PROTOCOL as HostManualProtocol,
+  INSTALL_WRITE_PROTOCOL as HostWriteProtocol,
+} from "@workshop/contracts/install";
 
 export const INSTALL_WRITE_PROTOCOL: typeof HostWriteProtocol = "workshop-release-v1";
+export const MANUAL_ASSOCIATION_PROTOCOL: typeof HostManualProtocol = "workshop-manual-association-v1";
 
 export class InstallNotStartedError extends Error {}
 
@@ -27,6 +34,14 @@ export class UncertainInstallError extends Error {
 export type InstallCompletion = { instanceId: string; action: InstallIntent["action"]; scan: InstallScan };
 export interface InstallBridge {
   scan(worldbooks?: string[]): Promise<InstallScan>;
+  findManual(
+    input:
+      | { projectId: string; title: string; scope: ManualContentScope }
+      | { scanId: string; query?: string; offset?: number },
+  ): Promise<ManualCandidatePage>;
+  listManual(): Promise<{ associations: ManualAssociation[] }>;
+  associateManual(scanId: string, tokens: string[]): Promise<{ association: ManualAssociation }>;
+  unlinkManual(id: string): Promise<{ removed: boolean }>;
   convertLegacy(worldbooks: string[]): Promise<{ converted: number; skipped: number }>;
   repairAmbiguous(worldbooks: string[], repairIds: string[]): Promise<{ repaired: number; skipped: number }>;
   preview(intent: InstallIntent): Promise<InstallPreview>;
@@ -234,6 +249,47 @@ function isInstallDiff(value: unknown): value is InstallDiff {
   );
 }
 
+function isManualAssociation(value: unknown): value is ManualAssociation {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.projectId === "string" &&
+    typeof value.title === "string" &&
+    isRecord(value.scope) &&
+    typeof value.scope.name === "string" &&
+    (value.scope.kind === "regex" || value.scope.kind === "worldbook") &&
+    typeof value.count === "number" &&
+    Number.isSafeInteger(value.count) &&
+    value.count > 0 &&
+    value.count <= 200
+  );
+}
+function isManualPage(value: unknown): value is ManualCandidatePage {
+  return (
+    isRecord(value) &&
+    typeof value.scanId === "string" &&
+    Array.isArray(value.candidates) &&
+    value.candidates.length <= 40 &&
+    value.candidates.every(
+      (item) =>
+        isRecord(item) &&
+        typeof item.token === "string" &&
+        typeof item.label === "string" &&
+        typeof item.locator === "string" &&
+        (item.group === undefined || typeof item.group === "string") &&
+        typeof item.suggested === "boolean" &&
+        typeof item.selected === "boolean",
+    ) &&
+    [value.total, value.offset, value.needsReview].every(
+      (number) => typeof number === "number" && Number.isSafeInteger(number) && number >= 0,
+    ) &&
+    Array.isArray(value.selectedTokens) &&
+    value.selectedTokens.length <= 200 &&
+    value.selectedTokens.every((token) => typeof token === "string") &&
+    (value.association === null || isManualAssociation(value.association))
+  );
+}
+
 function isValidBridgeResult(type: string, result: unknown): boolean {
   switch (type) {
     case "cw:scan":
@@ -265,6 +321,19 @@ function isValidBridgeResult(type: string, result: unknown): boolean {
         isInstallAction(result.action) &&
         isInstallScan(result.scan)
       );
+    case "cw:manual-find":
+      return isManualPage(result);
+    case "cw:manual-list":
+      return (
+        isRecord(result) &&
+        Array.isArray(result.associations) &&
+        result.associations.length <= 60 &&
+        result.associations.every(isManualAssociation)
+      );
+    case "cw:manual-associate":
+      return isRecord(result) && isManualAssociation(result.association);
+    case "cw:manual-unlink":
+      return isRecord(result) && result.removed === true;
     case "cw:cancel-install":
       return isRecord(result) && typeof result.cancelled === "boolean";
     case "cw:open-external-url":
@@ -379,7 +448,15 @@ export function createInstallBridge({
       return Promise.reject(type === "cw:confirm-install" ? new InstallNotStartedError(blocked) : new Error(blocked));
     return request<T>(type, { ...payload, installWriteProtocol: INSTALL_WRITE_PROTOCOL });
   }
+  function manualRequest<T>(type: string, manual?: unknown) {
+    return request<T>(type, { manualAssociationProtocol: MANUAL_ASSOCIATION_PROTOCOL, manual });
+  }
   return {
+    findManual: (input) => manualRequest<ManualCandidatePage>("cw:manual-find", input),
+    listManual: () => manualRequest<{ associations: ManualAssociation[] }>("cw:manual-list"),
+    associateManual: (scanId, tokens) =>
+      manualRequest<{ association: ManualAssociation }>("cw:manual-associate", { scanId, tokens }),
+    unlinkManual: (id) => manualRequest<{ removed: boolean }>("cw:manual-unlink", id),
     scan: (worldbooks) => request<InstallScan>("cw:scan", worldbooks !== undefined ? { worldbooks } : {}),
     convertLegacy: (worldbooks) =>
       protectedRequest<{ converted: number; skipped: number }>("cw:convert-legacy", { worldbooks }),

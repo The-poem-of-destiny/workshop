@@ -1,7 +1,8 @@
 import type { InstallInstance, InstallScan, ProjectSummary } from "@workshop/contracts";
-import { hasPublishedUpdate } from "./version-match";
+import { hasPublishedUpdate, isInstalledVersionUnknown } from "./version-match";
 
-export type InstallState = "notInstalled" | "upToDate" | "updateAvailable" | "localChanged" | "scanIncomplete";
+export type InstallState =
+  "notInstalled" | "upToDate" | "updateAvailable" | "localChanged" | "scanIncomplete" | "versionUnknown";
 
 type ProjectVersion = Pick<ProjectSummary, "id" | "publishedVersionId" | "versionLabel">;
 
@@ -19,6 +20,7 @@ export function createInstallationStateLookup(scan: Pick<InstallScan, "instances
     if (!instances) return "notInstalled";
     if (instances.some((instance) => hasPublishedUpdate(instance, project))) return "updateAvailable";
     if (instances.some((instance) => instance.state === "localChanged")) return "localChanged";
+    if (instances.some(isInstalledVersionUnknown)) return "versionUnknown";
     if (incomplete || instances.some((instance) => instance.state === "baselineUnknown")) return "scanIncomplete";
     return "upToDate";
   };
