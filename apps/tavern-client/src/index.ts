@@ -7,6 +7,7 @@ import type { InstallHost, RecordSet } from "./install-model.js";
 import { readInstallRecords, saveInstallRecords, withInstallLock } from "./install-registry.js";
 import { InstallWriteError } from "./installation.js";
 import { createCloseGuard, hasNativeExternalOpener, openExternalUrlInHost, resolveHostOriginParam } from "./lib.js";
+import { manualAccountIdentity } from "./manual-account-identity.js";
 import { createManualAssociations } from "./manual-association.js";
 import { nativeOpening, supportsOpeningSync } from "./opening-host.js";
 import { createOriginSettings, SCRIPT_RUNTIME } from "./origin-settings.js";
@@ -162,16 +163,56 @@ const installationHost: InstallHost = {
   uuid: () => randomUuid(),
 };
 const installations = createInstallManager(installationHost, { compatibilityMode: SCRIPT_CHANNEL === "compatibility" });
-function manualStorage() {
+function manualBrowserStorage() {
   try {
     const id = getScriptId()?.trim();
-    const storage = getSillyTavernContext()?.accountStorage;
-    if (!id || !storage || !window.navigator.locks || !globalThis.crypto?.subtle) return null;
-    return { storage, key: JSON.stringify(["cw-manual-associations-v1", workshopOrigin(), SCRIPT_CHANNEL, id]) };
+    const host = hostWindow();
+    const requestHeaders = getSillyTavernContext()?.getRequestHeaders;
+    if (
+      !id ||
+      !requestHeaders ||
+      !window.navigator.locks ||
+      !globalThis.crypto?.subtle ||
+      host.location.origin === "null"
+    )
+      return null;
+    const storage = host.localStorage;
+    // Accessing storage may throw in a restricted browser; don't announce support then.
+    void storage.length;
+    return { id, host, storage, requestHeaders };
   } catch {
     return null;
   }
 }
+
+async function manualStorage() {
+  const browser = manualBrowserStorage();
+  if (!browser) return null;
+  const { id, host, storage, requestHeaders } = browser;
+  const endpoint = new URL("/api/users/me", host.location.href);
+  if (endpoint.origin !== host.location.origin || endpoint.origin === "null") return null;
+  // The upstream Tavern endpoint derives the identity from the authenticated
+  // session. Never infer it from a display name, character, cached accountStorage
+  // handle, browser cookie, or the Workshop iframe.
+  const origin = workshopOrigin();
+  const response = await host.fetch(endpoint, {
+    method: "GET",
+    headers: requestHeaders(),
+    credentials: "same-origin",
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(4000),
+  });
+  if (!response.ok) return null;
+  const account = manualAccountIdentity(await response.json());
+  if (!account || origin !== workshopOrigin() || id !== getScriptId()?.trim()) return null;
+  // Both the identity and this browser-local key are confined to the Tavern origin.
+  return {
+    storage,
+    key: JSON.stringify(["cw-manual-local-v1", host.location.pathname, origin, SCRIPT_CHANNEL, id, ...account]),
+  };
+}
+
 const manualAssociations = createManualAssociations(installationHost, manualStorage);
 
 async function checkInstallCompatibility(): Promise<{
@@ -248,7 +289,7 @@ async function contextPayload() {
     },
     installationScan: null,
     installWriteProtocol: INSTALL_WRITE_PROTOCOL,
-    ...(manualStorage() ? { manualAssociationProtocol: MANUAL_ASSOCIATION_PROTOCOL } : {}),
+    ...(manualBrowserStorage() ? { manualAssociationProtocol: MANUAL_ASSOCIATION_PROTOCOL } : {}),
     clientVersion: CLIENT_VERSION,
     clientChannel: SCRIPT_CHANNEL,
     clientBuildToken: CLIENT_BUILD_TOKEN,
@@ -571,7 +612,7 @@ function onMessage(
     return;
   }
   function localManual<T>(operation: () => T) {
-    if (data?.manualAssociationProtocol !== MANUAL_ASSOCIATION_PROTOCOL || !manualStorage())
+    if (data?.manualAssociationProtocol !== MANUAL_ASSOCIATION_PROTOCOL || !manualBrowserStorage())
       throw new Error("该酒馆暂不支持手动关联。");
     if (liveOfficialInstanceCount() > 1) throw new Error(DUPLICATE_CLIENT_ERROR);
     return operation();

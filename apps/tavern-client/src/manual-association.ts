@@ -132,12 +132,18 @@ function workshopBookMarker(value: Row) {
   );
 }
 
-export function createManualAssociations(host: Source, getStorage: () => StorageKey | null, now = Date.now) {
+export function createManualAssociations(
+  host: Source,
+  getStorage: () => StorageKey | null | Promise<StorageKey | null>,
+  now = Date.now,
+) {
   let scan: Scan | null = null;
   let generation = 0;
 
-  function storage() {
-    const result = getStorage();
+  async function storage() {
+    const result = await Promise.resolve()
+      .then(getStorage)
+      .catch(() => null);
     if (!result || !host.withInstallLock || !globalThis.crypto?.subtle)
       throw new Error("当前酒馆无法核对并保存手动关联。");
     return result;
@@ -157,11 +163,22 @@ export function createManualAssociations(host: Source, getStorage: () => Storage
   }
   async function readRegex(avatar: string) {
     if (host.character() !== avatar) throw new Error("当前角色卡已变更，请重新选择。");
-    const bindings = host.bindings();
-    const bound = [...new Set([bindings.primary, ...(bindings.additional ?? [])].filter((n): n is string => !!n))];
-    const snapshot = await capture(host, bound);
-    if (hasCharacterRegexFailure(snapshot) || bound.some((name) => !snapshot.books.has(name)))
-      throw new Error("角色正则或相关世界书未能完整读取。");
+    // Older installations can keep their UUID-to-rule manifest in an unbound
+    // worldbook. Without evidence from every readable book, plain UUIDs are not
+    // safely classifiable. This only runs for explicit current-card lookup.
+    const snapshot = await capture({
+      ...host,
+      book: async (name) => (await host.book(name)).filter((row) => String(row.content ?? "").startsWith(MANIFEST)),
+      globalRegexIds: undefined,
+      packs: undefined,
+      regexRewriteWarning: undefined,
+    });
+    if (
+      hasCharacterRegexFailure(snapshot) ||
+      snapshot.names.some((name) => !snapshot.books.has(name)) ||
+      stable(snapshot.names) !== stable([...host.names()].sort())
+    )
+      throw new Error("角色正则或世界书里的旧安装记录未能完整核对。");
     const blocked = manualRegexClaims(snapshot);
     for (const record of Object.values(snapshot.records)) {
       if (record.instance?.location.character !== avatar) continue;
@@ -219,7 +236,7 @@ export function createManualAssociations(host: Source, getStorage: () => Storage
 
   function checked(id: unknown) {
     const current = scan;
-    if (!current || current.id !== id || current.expires <= now() || !sameStore(current.storage, getStorage()))
+    if (!current || current.id !== id || current.expires <= now())
       throw new Error("此处的内容或酒馆账号已变更，请重新查找。");
     return current;
   }
@@ -236,6 +253,7 @@ export function createManualAssociations(host: Source, getStorage: () => Storage
         if (candidate && item.digest === (await fingerprint(candidate.row))) selected.add(candidate.public.token);
       }
     }
+    if (!sameStore(current.storage, await storage())) throw new Error("酒馆账号已更换，请重新查找。");
     checked(current.id);
     const elsewhere = new Set(
       links
@@ -280,25 +298,28 @@ export function createManualAssociations(host: Source, getStorage: () => Storage
       throw new Error("请选择作品和一个本地位置。");
     const token = ++generation;
     const target = { projectId: input.projectId, title: label(input.title), scope: input.scope };
-    const store = storage();
+    const store = await storage();
     const { raw } = read(store);
     const candidates = await source(target.scope);
-    if (token !== generation || !sameStore(store, getStorage())) throw new Error("位置或账号已改变，请重新查找。");
+    if (token !== generation) throw new Error("位置或账号已改变，请重新查找。");
     scan = { ...target, storage: store, raw, candidates, id: host.uuid(), expires: now() + TTL_MS };
     return page(scan, query, offset);
   }
 
-  function list() {
-    return { associations: read(storage()).links.map(describe) };
+  async function list() {
+    return { associations: read(await storage()).links.map(describe) };
   }
 
   function save(store: StorageKey, raw: string | null, links: Link[]) {
-    if (!sameStore(store, getStorage()) || store.storage.getItem(store.key) !== raw)
-      throw new Error("关联记录发生变化，请重新查找。");
+    if (store.storage.getItem(store.key) !== raw) throw new Error("关联记录发生变化，请重新查找。");
     const value = JSON.stringify({ version: 1, links });
     if (links.length > MAX_LINKS || value.length > MAX_STORE_SIZE)
       throw new Error("手动关联记录已满，请先解除不用的关联。");
-    store.storage.setItem(store.key, value);
+    try {
+      store.storage.setItem(store.key, value);
+    } catch {
+      throw new Error("无法写入浏览器关联存储，可能已超出可用配额；请先重新打开核对。");
+    }
     if (store.storage.getItem(store.key) !== value) throw new Error("无法确认关联记录已保存；请重新打开后核对。");
   }
 
@@ -317,6 +338,8 @@ export function createManualAssociations(host: Source, getStorage: () => Storage
     if (!host.withInstallLock) throw new Error("当前酒馆无法保护关联记录。");
     return host.withInstallLock(async () => {
       const current = checked(scanId);
+      if (!sameStore(current.storage, await storage())) throw new Error("酒馆账号已更换，请重新查找。");
+      checked(scanId);
       const { raw, links } = read(current.storage);
       if (raw !== current.raw) throw new Error("关联记录已变化，请重新查找。");
       const currentTargets = new Map(current.candidates.map((item) => [item.public.token, item]));
@@ -352,6 +375,9 @@ export function createManualAssociations(host: Source, getStorage: () => Storage
           chosen.push(item);
       }
       if (chosen.length > MAX_ITEMS) throw new Error("关联条目过多，请解除旧关联后再选择。");
+      // The active Tavern account can change while candidates are being read.
+      // Revalidate inside the lock, immediately before persisting the scoped link.
+      if (!sameStore(current.storage, await storage())) throw new Error("酒馆账号已更换，请重新查找。");
       checked(scanId);
       if (current.scope.kind === "regex" && current.scope.name !== host.character())
         throw new Error("当前角色卡已更换。");
@@ -370,9 +396,9 @@ export function createManualAssociations(host: Source, getStorage: () => Storage
 
   async function unlink(id: unknown) {
     if (!boundedText(id, 64) || !host.withInstallLock) throw new Error("未找到有效的手动关联。");
-    const store = storage();
+    const store = await storage();
     return host.withInstallLock(async () => {
-      if (!sameStore(store, getStorage())) throw new Error("酒馆账号已更换。");
+      if (!sameStore(store, await storage())) throw new Error("酒馆账号已更换。");
       const { raw, links } = read(store);
       if (links.some((item) => item.id === id))
         save(

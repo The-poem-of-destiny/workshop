@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadClient } from "./load-client.mjs";
 
-const { createManualAssociations } = await loadClient("manual-association");
+const { createManualAssociations, manualAccountIdentity } = await loadClient(
+  "manual-association",
+  "manual-account-identity",
+);
 
 function fixture() {
   const books = {
@@ -20,15 +23,26 @@ function fixture() {
   ];
   const account = () => {
     const values = new Map();
-    return { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+    return {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => {
+        if (quotaFull) throw new Error("quota");
+        values.set(key, value);
+      },
+    };
   };
   let storage = account();
+  let permitted = true;
+  let quotaFull = false;
+  let authorize = null;
   let uuid = 0;
   const reads = [];
+  const unreadable = new Set();
   const host = {
     names: () => Object.keys(books),
     book: async (name) => {
       reads.push(name);
+      if (unreadable.has(name)) throw new Error("worldbook unreadable");
       return books[name];
     },
     character: () => "tester.png",
@@ -41,7 +55,11 @@ function fixture() {
     updateRegex: () => assert.fail("manual association must not write a character card"),
     saveRecords: () => assert.fail("manual association must not write the normal install registry"),
   };
-  const service = () => createManualAssociations(host, () => ({ storage, key: "associations" }));
+  const service = () =>
+    createManualAssociations(host, async () => {
+      await authorize?.();
+      return permitted ? { storage, key: "associations" } : null;
+    });
   const open = (service, projectId = "sample", scope = { kind: "worldbook", name: "A" }) =>
     service.find({ projectId, title: "示例", scope });
   return {
@@ -50,6 +68,16 @@ function fixture() {
     service,
     open,
     reads,
+    unreadable,
+    denyStorage: () => {
+      permitted = false;
+    },
+    fillQuota: () => {
+      quotaFull = true;
+    },
+    onAuthorization: (fn) => {
+      authorize = fn;
+    },
     switchAccount: () => {
       storage = account();
     },
@@ -81,7 +109,7 @@ test("manually imported identical entries keep separate identities; restart and 
     false,
   );
   await reopened.unlink(association.id);
-  assert.deepEqual(reopened.list().associations, []);
+  assert.deepEqual((await reopened.list()).associations, []);
   assert.deepEqual(h.books, baseline);
 });
 
@@ -92,7 +120,7 @@ test("refuses changed snapshots, orphaned row handles, and account changes rathe
   const request = () => ({ scanId: page.scanId, tokens: [page.candidates[0].token] });
   h.books.A[0].content = "复用原来编号的其他内容";
   await assert.rejects(service.associate(request()), /变化/);
-  assert.deepEqual(service.list().associations, []);
+  assert.deepEqual((await service.list()).associations, []);
   page = await h.open(service);
   await service.associate(request());
   h.books.A.splice(0, 1);
@@ -101,7 +129,7 @@ test("refuses changed snapshots, orphaned row handles, and account changes rathe
   assert.deepEqual(page.selectedTokens, []);
   h.switchAccount();
   await assert.rejects(service.associate(request()), /账号/);
-  assert.deepEqual(service.list().associations, []);
+  assert.deepEqual((await service.list()).associations, []);
 });
 
 test("can keep a no-prefix manual regex, but never lists legacy ownership markers or sends rule bodies", async () => {
@@ -132,4 +160,101 @@ test("can keep a no-prefix manual regex, but never lists legacy ownership marker
   const { association } = await service.associate({ scanId: page.scanId, tokens: [page.candidates[0].token] });
   assert.equal(association.scope.kind, "regex");
   assert.equal(h.regex.length, 4);
+});
+
+test("an unbound legacy manifest excludes its plain UUID from manual regex choices and missing reads fail closed", async () => {
+  const h = fixture();
+  const service = h.service();
+  const scope = { kind: "regex", name: "tester.png" };
+  h.regex.push({ id: "claimed-elsewhere", script_name: "规则无归属前缀", replace_string: "已由一份旧清单认领" });
+  const before = await h.open(service, "sample", scope);
+  const item = before.candidates.find((candidate) => candidate.locator === "claimed-elsewhere");
+  assert.ok(item, "the row is eligible without the legacy claim");
+  h.books.B.push({
+    uid: 5,
+    enabled: false,
+    content:
+      "poem-workshop-character-regex-meta:v1\n" +
+      JSON.stringify({
+        schemaVersion: 1,
+        characterAvatar: "tester.png",
+        pending: [],
+        projects: [
+          {
+            schemaVersion: 1,
+            projectId: "old-mixed",
+            installedVersion: "1",
+            entries: [{ regexId: "claimed-elsewhere", entryKey: "key1" }],
+          },
+        ],
+      }),
+  });
+  await assert.rejects(service.associate({ scanId: before.scanId, tokens: [item.token] }), /变化或已经关联/);
+  assert.deepEqual(
+    (await h.open(service, "sample", scope)).candidates.map((candidate) => candidate.locator),
+    ["personal-rule"],
+  );
+  h.unreadable.add("B");
+  await assert.rejects(h.open(service, "sample", scope), /未能完整核对/);
+  // Reading a selected, unrelated worldbook does not gain a cross-book dependency.
+  h.reads.length = 0;
+  await h.open(service);
+  assert.deepEqual(h.reads, ["A"]);
+});
+
+test("only the server-provided default account uses a stable reserved namespace", () => {
+  const first = manualAccountIdentity({ handle: "default-user", created: 100 });
+  const restarted = manualAccountIdentity({ handle: "default-user", created: 200 });
+  assert.deepEqual(first, restarted);
+  assert.notDeepEqual(
+    manualAccountIdentity({ handle: "alice", created: 100 }),
+    manualAccountIdentity({ handle: "alice", created: 200 }),
+  );
+  assert.notDeepEqual(
+    manualAccountIdentity({ handle: "alice", created: 100 }),
+    manualAccountIdentity({ handle: "bob", created: 100 }),
+  );
+  assert.equal(manualAccountIdentity({ name: "default-user", created: 100 }), null);
+  assert.equal(manualAccountIdentity({ handle: "default-user" }), null);
+});
+
+test("two views of one persisted account don't overwrite stale associations", async () => {
+  const h = fixture();
+  const first = h.service();
+  const second = h.service();
+  const a = await h.open(first);
+  const b = await h.open(second, "other");
+  await first.associate({ scanId: a.scanId, tokens: [a.candidates[0].token] });
+  await assert.rejects(second.associate({ scanId: b.scanId, tokens: [b.candidates[1].token] }), /变化/);
+  const fresh = await h.open(second, "other");
+  await second.associate({ scanId: fresh.scanId, tokens: [fresh.candidates[0].token] });
+  const reopened = h.service();
+  assert.deepEqual(
+    (await reopened.list()).associations.map((item) => item.projectId),
+    ["sample", "other"],
+  );
+});
+
+test("failed account verification or browser quota never acknowledges a save", async () => {
+  const h = fixture();
+  const service = h.service();
+  const page = await h.open(service);
+  h.fillQuota();
+  await assert.rejects(service.associate({ scanId: page.scanId, tokens: [page.candidates[0].token] }), /配额|存储/);
+  assert.deepEqual((await service.list()).associations, []);
+  h.denyStorage();
+  await assert.rejects(service.list(), /账号|酒馆/);
+});
+
+test("switch or sign out at the write's second identity check leaves both namespaces unchanged", async () => {
+  for (const action of ["switchAccount", "denyStorage"]) {
+    const h = fixture();
+    const service = h.service();
+    const page = await h.open(service);
+    let checks = 0;
+    h.onAuthorization(() => {
+      if (++checks === 2) h[action]();
+    });
+    await assert.rejects(service.associate({ scanId: page.scanId, tokens: [page.candidates[0].token] }), /账号|酒馆/);
+  }
 });

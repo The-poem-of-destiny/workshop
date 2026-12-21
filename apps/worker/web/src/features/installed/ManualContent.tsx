@@ -134,7 +134,9 @@ function Editor({
         </Button>
       </form>
       {scope?.kind === "regex" ? (
-        <p className="m-0 text-xs text-muted">仅查当前角色卡的正则，不查全局正则或预设。</p>
+        <p className="m-0 text-xs text-muted">
+          仅列出当前角色卡的正则，不查全局或预设。只读核对各世界书的旧安装记录，排除已归属的规则。
+        </p>
       ) : null}
       {error ? (
         <p className="m-0 text-sm text-danger" role="alert">
@@ -323,7 +325,9 @@ function ManualContentList({ bridge, context }: Connection) {
           <h2 id="manual-associations-heading" className="m-0 text-base font-semibold">
             手动接入的内容
           </h2>
-          <p className="m-0 text-sm text-muted">可从作品详情接入。关联保存在当前酒馆账号；不等于工坊安装。</p>
+          <p className="m-0 text-sm text-muted">
+            可从作品详情接入。关联仅保存在此浏览器中的当前酒馆账号；清除站点数据不会删除本地条目。
+          </p>
         </div>
         <Button type="button" variant="secondary" disabled={working} onClick={() => void refresh()}>
           {links ? "刷新关联" : "查看关联"}
