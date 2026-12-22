@@ -18,7 +18,6 @@ import {
 import { useEffect, useId, useState } from "react";
 
 import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
 import type { useCatalogue } from "../features/catalogue/useCatalogue";
 import type { useHostConnection } from "../features/installed/useHostConnection";
 import { formatUnreadBadge } from "../features/notifications/notificationModel";
@@ -491,7 +490,10 @@ export function WorkshopHeader({
         {showSearch ? (
           <form
             className={clsx(
-              "flex min-h-[var(--header-control-height)] w-full flex-wrap items-center gap-x-1.5 rounded-lg border border-border-strong bg-[#0c0e12]/80 pr-2 pl-1.5 text-muted focus-within:border-accent focus-within:shadow-[0_0_0_2px_rgba(200,174,130,0.22)]",
+              "flex min-h-[var(--header-control-height)] w-full flex-wrap items-center gap-x-1.5 rounded-lg border bg-[#0c0e12]/80 pr-2 pl-1.5 text-muted transition-[border-color,box-shadow]",
+              searchTooLong
+                ? "border-danger focus-within:border-danger focus-within:shadow-[0_0_0_2px_rgba(232,137,130,0.22)]"
+                : "border-border-strong focus-within:border-accent focus-within:shadow-[0_0_0_2px_rgba(200,174,130,0.22)]",
               me ? "min-w-32.5 max-w-65 flex-[1_1_170px]" : "min-w-40 max-w-105 flex-[0_1_380px]",
               SEARCH_TWO_ROW[layoutTier],
               "max-[820px]:h-auto max-[820px]:w-full max-[820px]:max-w-none max-[820px]:min-w-0 max-[820px]:flex-none",
@@ -507,15 +509,15 @@ export function WorkshopHeader({
           >
             <button
               type="submit"
-              className="grid size-6.5 flex-none cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted hover:bg-white/8 hover:text-ink"
+              className="grid size-6.5 flex-none cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted transition-colors hover:bg-white/8 hover:text-ink"
               aria-label="执行搜索"
               title="搜索"
             >
               <Search className="size-4 flex-none" aria-hidden="true" />
             </button>
-            <Input
+            <input
               type="search"
-              className="min-h-[var(--header-control-height)] min-w-0 flex-1 rounded-none border-0 bg-transparent py-0 pr-1 pl-0 text-sm shadow-none focus-visible:ring-0 aria-invalid:min-h-6.5 aria-invalid:py-0 [&::-webkit-search-cancel-button]:hidden"
+              className="min-h-[calc(var(--header-control-height)_-_2px)] min-w-0 flex-1 border-0 bg-transparent py-0 pr-1 pl-0 text-sm text-ink outline-none placeholder:text-dim aria-invalid:min-h-6.5 aria-invalid:py-0 [&::-webkit-search-cancel-button]:hidden"
               value={searchDraft}
               onChange={(event) => {
                 const next = event.target.value;
@@ -533,7 +535,7 @@ export function WorkshopHeader({
             {searchDraft ? (
               <button
                 type="button"
-                className="grid size-6.5 flex-none cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted hover:bg-white/8 hover:text-ink"
+                className="grid size-6.5 flex-none cursor-pointer place-items-center rounded border-0 bg-transparent p-0 text-muted transition-colors hover:bg-white/8 hover:text-ink"
                 aria-label="清空搜索"
                 onClick={() => {
                   setSearchDraft("");
@@ -545,7 +547,7 @@ export function WorkshopHeader({
             ) : null}
             {searchTooLong ? (
               <span
-                className="basis-full text-center text-xs leading-tight text-danger"
+                className="basis-full pb-1 text-center text-xs leading-tight text-danger"
                 role="alert"
                 id={searchErrorId}
               >
