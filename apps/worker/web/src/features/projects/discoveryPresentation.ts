@@ -2,7 +2,7 @@ import type { DiscoveryResponse } from "../../api";
 
 type DiscoveryProject = DiscoveryResponse["items"][number];
 type Recommendation = DiscoveryProject["recommendations"][number];
-type EditorialCandidate = Pick<DiscoveryProject, "pool" | "publishedVersionId" | "recommendations">;
+type EditorialCandidate = Pick<DiscoveryProject, "pool" | "recommendations">;
 
 function editorialExpiry(recommendation: Recommendation): number {
   return recommendation.tier === "editorial" && recommendation.expiresAt
@@ -15,13 +15,10 @@ export function isLiveEditorial(recommendation: Recommendation, now: number): bo
 }
 
 export function hasEditorialPlacement(item: EditorialCandidate, now: number): boolean {
-  // Pool membership is fixed at selection, but its presentation still requires a current endorsement.
+  // Pool membership and snapshot-version recommendation binding come from readRecommendationBatch;
+  // mid-slot version updates retain editorial presentation until the next batch.
   return (
-    item.pool === "recommended" &&
-    item.recommendations.some(
-      (recommendation) =>
-        recommendation.projectVersionId === item.publishedVersionId && isLiveEditorial(recommendation, now),
-    )
+    item.pool === "recommended" && item.recommendations.some((recommendation) => isLiveEditorial(recommendation, now))
   );
 }
 
@@ -29,7 +26,6 @@ export function nextEditorialExpiry(items: ReadonlyArray<EditorialCandidate>, no
   let next = Number.POSITIVE_INFINITY;
   for (const item of items) {
     for (const recommendation of item.recommendations) {
-      if (recommendation.projectVersionId !== item.publishedVersionId) continue;
       const expiry = editorialExpiry(recommendation);
       if (expiry > now && expiry < next) next = expiry;
     }

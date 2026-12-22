@@ -18,7 +18,7 @@ beforeEach(async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date(now));
   await bindings.DB.exec(
-    "DELETE FROM audit_events; DELETE FROM download_daily_stats; DELETE FROM recommendations; DELETE FROM recommendation_batches; UPDATE projects SET working_version_id=NULL, published_version_id=NULL, published_cover_asset_id=NULL; DELETE FROM project_versions; DELETE FROM projects; DELETE FROM sessions; DELETE FROM users;",
+    "DELETE FROM audit_events; DELETE FROM download_daily_stats; DELETE FROM recommendations; DELETE FROM recommendation_batches; DELETE FROM submissions; UPDATE projects SET working_version_id=NULL, published_version_id=NULL, published_cover_asset_id=NULL; DELETE FROM project_versions; DELETE FROM projects; DELETE FROM sessions; DELETE FROM users;",
   );
   for (const id of ["author", "player", "player-two"]) {
     await bindings.DB.prepare(
@@ -373,7 +373,7 @@ it("projects all live curators and edits without changing frozen ranking through
   expect(await readRecommendationBatch(bindings.DB)).toMatchObject(frozenAccounting);
 });
 
-it("does not carry old endorsements into a new publication or display a deleted project", async () => {
+it("keeps mid-slot discovery display on version update, smooths prior-version strength next batch, and hides deleted projects", async () => {
   expect((await subscription("player", true)).status).toBe(204);
   expect((await subscription("player", false)).status).toBe(204);
   await seedRecommendation("old-rec", "player", "previous version comment");
@@ -391,16 +391,38 @@ it("does not carry old endorsements into a new publication or display a deleted 
     .bind(now)
     .run();
   await bindings.DB.prepare("UPDATE projects SET published_version_id='v2' WHERE id='p'").run();
-  expect((await discovery()).items).toEqual([]);
+  // Mid-slot version update stays displayed with live project metadata and batch snapshot version recommendations.
+  expect((await discovery()).items).toMatchObject([
+    {
+      id: "p",
+      publishedVersionId: "v2",
+      recommendations: [{ id: "old-rec", comment: "previous version comment", projectVersionId: "v1" }],
+    },
+  ]);
   expect(await state("player")).toMatchObject({
     items: [{ subscribed: false, recommendationEligible: false, recommendation: null }],
   });
   expect((await request("player", "v1", "stale comment")).status).toBe(404);
 
+  // Without an approved submission linking v2 -> v1, next batch starts with 0 endorsement strength.
   vi.setSystemTime(nowMs + hourMs);
   await buildBatch();
   expect((await discovery()).items).toMatchObject([{ id: "p", publishedVersionId: "v2", recommendations: [] }]);
   expect((await readRecommendationBatch(bindings.DB))?.items[0]?.contributions.endorsements).toBe(0);
+
+  // With an approved submission linking v2 -> base_published_version_id='v1', next batch smooths v1 strength while keeping current-version attribution empty.
+  await bindings.DB.prepare(
+    "INSERT INTO submissions(id,project_id,version_id,base_published_version_id,status,submitted_by,submitted_at,resolved_at) VALUES('sub-v2','p','v2','v1','approved','author',?,?)",
+  )
+    .bind(now, now)
+    .run();
+  vi.setSystemTime(nowMs + 2 * hourMs);
+  await buildBatch();
+  const smoothedBatch = await readRecommendationBatch(bindings.DB);
+  expect(smoothedBatch?.items[0]?.contributions.endorsements).toBeGreaterThan(0);
+  expect(smoothedBatch?.items[0]?.recommendations).toEqual([]);
+  expect((await discovery()).items).toMatchObject([{ id: "p", publishedVersionId: "v2", recommendations: [] }]);
+
   expect((await request("player", "v2", "not currently subscribed")).status).toBe(403);
   expect((await subscription("player", true)).status).toBe(204);
   expect((await request("player", "v2", "current version comment")).status).toBe(200);

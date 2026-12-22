@@ -84,15 +84,23 @@ TTL 以秒为单位集中配置，必须是十进制非负整数且不超过 315
 
 ## 推荐批次配置
 
-`RECOMMENDATION_POLICY` 是可选的严格 JSON 对象。字段：`temperature`（0.1–4，默认 0.7）、`authorCap`（1–24，默认 2）、`discoveryLimit`（1–24，默认 12）和 `budget`（必须完整提供 verified/hot/new/underexposed 四个非负有限预算，总和大于零；默认 0.30/0.25/0.20/0.25）。无效配置使批次失败，不静默回退；这些默认值不是实际分布验证后的最优值。
+`RECOMMENDATION_POLICY` 是可选的严格 JSON 对象。字段：
 
-`recommendation_batches.result` 保存四池选取、分项贡献及版本绑定的玩家推荐来源。时段使用固定的 legacy 月度请求估计，不再持续调整：[`apps/worker/src/recommendation-traffic-config.ts`](../../apps/worker/src/recommendation-traffic-config.ts) 记录来源区间、统计天数和 24 个 UTC 小时总量；修改此文件并重新部署即可调整，不需要 D1 配置或运行时 Analytics secret。
+- `poolTemperature`（可选对象，按池指定 0.1–4，默认 `{ recommended: 0.45, verified: 0.45, hot: 0.45, new: 0.7, underexposed: 0.7 }`）
+- `temperature`（可选标量 0.1–4，向后兼容；若仅设置标量则作为未指定池的回退温度）
+- `newWindowDays`（1–90，默认 7；同时控制 `new` 池准入窗口与新鲜度衰减半衰尺度）
+- `authorCap`（1–24，默认 2）、`discoveryLimit`（1–24，默认 15）
+- `budget`（非负有限预算，总和大于零；默认 `{ recommended: 4, verified: 3, hot: 3, new: 2, underexposed: 3 }`）
 
-discovery 的展示读取从当前已提交记录投影完整有效玩家推荐及当前推荐者名称、头像，不重算批次冻结的选取分数或贡献；具体 90 天窗口、版本绑定、顺序与空数组合同见 [API 参考](worker-api.md#发现项目和下载)。撤回或更新会影响后续源投影读取，但版本化公共缓存的 TTL 内可能仍显示旧内容，不能解释为所有 HTTP 响应立即更新。
+无效配置使批次失败，不静默回退。
+
+`recommendation_batches.result` 保存五池选取（`five-pool-v2`）、分项贡献及当前版本归因的玩家推荐来源。近期与前期下载窗口使用完整 UTC 日区间（`[today - 7d, today)` 与 `[today - 14d, today - 7d)`），曝光机会窗口使用滚动 168 小时（`[reference - 7d, reference)`）。时段使用固定的 legacy 月度请求估计，不再持续调整：[`apps/worker/src/recommendation-traffic-config.ts`](../../apps/worker/src/recommendation-traffic-config.ts) 记录来源区间、统计天数和 24 个 UTC 小时总量；修改此文件并重新部署即可调整，不需要 D1 配置或运行时 Analytics secret。
+
+discovery 的展示读取按批次快照记录的 `(project_id, project_version_id)` 投影实时有效推荐与当前推荐者名称、头像，不重算批次冻结的选取分数或贡献；具体 90 天窗口、顺序与空数组合同见 [API 参考](worker-api.md#发现项目和下载)。作品在时段内发布新版本时继续完成当前展示时段，不会中途撤出；撤回、隐藏、归档或删除仍会即时结束展示资格。版本化公共缓存的 TTL 内可能仍显示旧内容，不能解释为所有 HTTP 响应立即更新。
 
 流量分布基线取自 legacy Worker `poemofdestinycreativeworkshop` 的 Cloudflare `workersOverviewRequestsAdaptiveGroups.count`（2026-10-03 00:00 UTC 至 2026-11-03 00:00 UTC，左闭右开，31 天，共 1,957,820 请求、737 个非空小时；缺失小时按零计）。每小时总量除以 31 得到平均日内分布，划为六个 1–8 小时的整点时段，最小化各时段预计请求占比偏差。请求数包括 API 等 Worker 请求，既非全站访问人数也非推荐位真实曝光；不新增用户行为采集，不把估算称为实际曝光。
 
-批次按实际激活、替代、失效边界及作品下架／版本变更计算机会，部分小时按比例计入。每次激活仅保存不可变小时估计快照作为历史核算证据，避免未来配置修改重算旧机会；这不是另一套可变 D1 配置。历史证据不足则机会未知而不是零。缓存 TTL 仍可能令旧公开响应继续存在。同一时段最多三次生成尝试；提前生成与边界激活由 Worker Cron 完成，无本机常驻服务。
+批次按实际激活、替代、失效边界及作品下架／隐藏／归档／删除计算机会，部分小时按比例计入。每次激活仅保存不可变小时估计快照作为历史核算证据，避免未来配置修改重算旧机会；这不是另一套可变 D1 配置。历史证据不足则机会未知而不是零。缓存 TTL 仍可能令旧公开响应继续存在。同一时段最多三次生成尝试；提前生成与边界激活由 Worker Cron 完成，无本机常驻服务。
 
 ## 建库与审核报告
 

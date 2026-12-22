@@ -324,6 +324,33 @@ db.prepare(
 db.prepare(
   "INSERT INTO recommendation_batch_eligibility (batch_id, project_id, project_version_id) VALUES ('b-cancel', 'p1', 'r1')",
 ).run();
+// Updating published_version_id to another live version keeps eligibility intact (0006),
+// while clearing published_version_id ends it.
+db.prepare(
+  "INSERT INTO project_versions (id, project_id, version_no, title, project_type, created_by, created_at) VALUES ('r1-v2', 'p1', 2, '命定之诗测试项目 v2', '系统核心', 'u1', ?)",
+).run(now);
+db.prepare("UPDATE projects SET published_version_id = 'r1-v2' WHERE id = 'p1'").run();
+if (
+  db
+    .prepare("SELECT ended_at FROM recommendation_batch_eligibility WHERE batch_id = 'b-cancel' AND project_id = 'p1'")
+    .get().ended_at !== null
+) {
+  throw new Error("version update unexpectedly ended recommendation eligibility");
+}
+db.prepare("UPDATE projects SET published_version_id = 'r1' WHERE id = 'p1'").run();
+db.prepare("DELETE FROM project_versions WHERE id = 'r1-v2'").run();
+db.prepare("UPDATE projects SET published_version_id = NULL WHERE id = 'p1'").run();
+if (
+  db
+    .prepare("SELECT ended_at FROM recommendation_batch_eligibility WHERE batch_id = 'b-cancel' AND project_id = 'p1'")
+    .get().ended_at === null
+) {
+  throw new Error("clearing published_version_id did not end recommendation eligibility");
+}
+db.prepare("UPDATE projects SET published_version_id = 'r1' WHERE id = 'p1'").run();
+db.prepare(
+  "UPDATE recommendation_batch_eligibility SET ended_at = NULL WHERE batch_id = 'b-cancel' AND project_id = 'p1'",
+).run();
 db.prepare(
   "UPDATE recommendation_batch_eligibility SET ended_at = '2026-10-21T12:00:00.000Z' WHERE batch_id = 'b-cancel' AND project_id = 'p1'",
 ).run();

@@ -101,7 +101,7 @@
 
 发现每批仅对当前公开、未归档且有当前发布版本的作品评分；若超过 5,000 个，按首次公开时间倒序取最近 5,000 个（无日期排末、同一时间按项目 ID 倒序）。发现响应包含 `batchId`、`scheduledAt` 和项目条目（`five-pool-v2`，五池：`recommended` 编辑推荐、`verified` 口碑佳作、`hot` 近期热门、`new` 新鲜上架、`underexposed` 小众发掘，默认每批 15 项；若批次中含编辑推荐则第 1 位优先展示编辑推荐）。仅 discovery 的 `items[].recommendations` 使用以下投影合同（也适用于 `/home` 中的 discovery 段），不应推广到独立 `GET /recommendations`：
 
-- 完整返回当前仍公开且未删除项目、对应当前发布版本的有效推荐：推荐者不是项目作者，记录创建于最近 90 天内，且 `comment.trim()` 非空；编辑评语不刷新创建时间窗口或到期时间。
+- 完整返回当前仍公开、未归档且未删除项目、对应批次快照 `(project_id, project_version_id)` 的有效推荐：推荐者不是项目作者，记录创建于最近 90 天内，且 `comment.trim()` 非空；编辑评语不刷新创建时间窗口或到期时间。作品在时段内发布新版本时继续完成当前展示时段，并沿用批次快照版本的实时有效推荐投影，下一批次再切换至新版本。
 - 每条为 `{id,curator:{id,name,avatarUrl},comment,projectVersionId,tier,expiresAt?}`（`tier` 为 `editorial` / `creator` / `player`），使用推荐者当前名称与头像，按层优先级（生效编辑推荐 > 90 天内已到期编辑推荐 > 认证创作者 > 普通玩家）再按 `created_at DESC, id ASC` 排序；没有符合者时为 `[]`。同一存续记录编辑保留 ID，删除后重建不保证复用原 ID。
 - 展示读取不重算批次冻结的选取分数或贡献。撤回、评语、推荐者资料或版本变化在后续源投影读取时使用当前已提交记录；公共缓存 TTL 内仍可能短暂显示旧内容。默认公开 TTL 为 60 秒且可配置，不保证 HTTP 立即可见或全球同步撤回，见[运行配置](runtime-configuration.md#失效与撤回)。
 
