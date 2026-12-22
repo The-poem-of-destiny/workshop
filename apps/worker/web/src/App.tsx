@@ -1,6 +1,6 @@
 import { PRESET_TAG_GROUPS, type ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
-import { lazy, type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   api,
@@ -612,15 +612,16 @@ function WorkshopApp() {
     setPolicyDialogOpen,
     completePolicy,
     authInviteHint,
-    clearAuthInviteHint,
+    loginError,
+    dismissLoginError,
     logout,
     login,
     loginFallback,
+    cancelLogin,
     refreshMe,
     sessionError,
   } = useWorkshopSession({
     embedded,
-    setError,
     setNotice,
     setView,
     resetAuthView,
@@ -657,11 +658,7 @@ function WorkshopApp() {
     interactions.refresh,
     selected ? (published.detail?.id === selected.id ? published.detail : selected) : null,
   );
-  const refreshSession = useEffectEvent(() => void refreshMe());
   useHomeErrorSync(home, setError);
-  useEffect(() => {
-    refreshSession();
-  }, []);
   const { discoveryPoolById, discoveryNow } = useDiscoveryPoolById(discoverySnapshot.discovery);
   const inspectInstall = () => {
     void setView("installed").then((moved) => {
@@ -802,15 +799,15 @@ function WorkshopApp() {
           <WorkshopMessages
             site={site}
             view={view}
-            error={error}
-            errorDetail={errorDetail}
-            setError={setError}
-            authInviteHint={authInviteHint}
-            clearAuthInviteHint={clearAuthInviteHint}
+            error={loginError ?? error}
+            errorDetail={loginError ? null : errorDetail}
+            dismissError={loginError ? dismissLoginError : () => setError(null)}
+            authInviteHint={Boolean(loginError && authInviteHint)}
             pendingPolicyUser={pendingPolicyUser}
             onOpenPolicy={() => setPolicyDialogOpen(true)}
             sessionError={sessionError}
             retrySession={() => void refreshMe()}
+            cancelLogin={cancelLogin}
             loginFallback={loginFallback}
             setNotice={setNotice}
           />

@@ -14,6 +14,7 @@ import {
   runAuthorReviseRejectedCheck,
   runWithdrawAndDeleteCheck,
 } from "./e2e/browser-authoring.mjs";
+import { runDeviceLoginCheck } from "./e2e/browser-device-login.mjs";
 import { runDraftShortcutCheck } from "./e2e/browser-draft-shortcut.mjs";
 import { runInstalledDialogScrollCheck, runInstalledSessionCheck } from "./e2e/browser-installed-session.mjs";
 import { runBrowserPublicChecks } from "./e2e/browser-public.mjs";
@@ -37,6 +38,7 @@ async function main() {
         // Schedule discovery before the embedded site can cache an empty home response.
         await runBrowserPublicChecks(browserCtx, state);
         await runTavernClientCheck(browserCtx, state.mixedProject);
+        await runDeviceLoginCheck(browserCtx);
         await runAuthoringDraftCheck(browserCtx);
         await runWorldbookEstimateReceiptCheck(browserCtx);
         await runAdminReviewChecks(browserCtx, state);

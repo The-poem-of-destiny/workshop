@@ -14,27 +14,27 @@ export function WorkshopMessages({
   view,
   error,
   errorDetail,
-  setError,
+  dismissError,
   authInviteHint,
-  clearAuthInviteHint,
   pendingPolicyUser,
   onOpenPolicy,
   sessionError,
   retrySession,
   loginFallback,
+  cancelLogin,
   setNotice,
 }: {
   site: SiteSettings | null;
   view: ReturnType<typeof useWorkshopNavigation>["view"];
   error: string | null;
   errorDetail?: string | null;
-  setError: (message: string | null) => void;
+  dismissError: () => void;
   authInviteHint?: boolean;
-  clearAuthInviteHint?: () => void;
   pendingPolicyUser?: MeResponse["user"] | null;
   onOpenPolicy?: () => void;
   sessionError: boolean;
   retrySession: () => void;
+  cancelLogin: () => void;
   loginFallback: ReturnType<typeof useWorkshopSession>["loginFallback"];
   setNotice: (message: string | null) => void;
 }) {
@@ -55,7 +55,7 @@ export function WorkshopMessages({
     },
     [],
   );
-  const hasFloating = Boolean(error || sessionError || loginFallback);
+  const hasFloating = Boolean(error || sessionError || loginFallback !== null);
   const portalTarget = typeof document !== "undefined" ? document.body : null;
 
   return (
@@ -121,10 +121,7 @@ export function WorkshopMessages({
                   <button
                     type="button"
                     className="flex-none border-0 bg-transparent text-md leading-none text-inherit"
-                    onClick={() => {
-                      setError(null);
-                      clearAuthInviteHint?.();
-                    }}
+                    onClick={dismissError}
                     aria-label="关闭提示"
                   >
                     ×
@@ -142,28 +139,37 @@ export function WorkshopMessages({
                   </button>
                 </p>
               ) : null}
-              {loginFallback ? (
+              {loginFallback !== null ? (
                 <div className="pointer-events-auto m-0 flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-accent/45 bg-[#1c1914]/96 px-3 py-2.25 text-sm text-[#ddcfb9] shadow-[0_12px_36px_rgba(0,0,0,0.55)] backdrop-blur-md">
-                  <WorkshopLink href={loginFallback}>打开 Discord 登录页</WorkshopLink>
-                  <button
-                    type="button"
-                    className="flex-none cursor-pointer rounded-md border border-accent/45 bg-accent/16 px-2.5 py-1 text-compact text-ink hover:bg-accent/28"
-                    onClick={() => {
-                      void copyToClipboard(loginFallback).then((copied) => {
-                        if (!copied) {
-                          setNotice("自动复制失败，请长按或右键「打开 Discord 登录页」手动复制链接。");
-                          return;
-                        }
-                        setCopiedLoginFallback(true);
-                        if (copyResetTimer.current !== null) window.clearTimeout(copyResetTimer.current);
-                        copyResetTimer.current = window.setTimeout(() => {
-                          copyResetTimer.current = null;
-                          setCopiedLoginFallback(false);
-                        }, 2000);
-                      });
-                    }}
-                  >
-                    {copiedLoginFallback ? "已复制" : "复制链接"}
+                  {loginFallback ? (
+                    <>
+                      <WorkshopLink href={loginFallback}>打开 Discord 登录页</WorkshopLink>
+                      <button
+                        type="button"
+                        className="flex-none cursor-pointer rounded-md border border-accent/45 bg-accent/16 px-2.5 py-1 text-compact text-ink hover:bg-accent/28"
+                        onClick={() => {
+                          void copyToClipboard(loginFallback).then((copied) => {
+                            if (!copied) {
+                              setNotice("自动复制失败，请长按或右键「打开 Discord 登录页」手动复制链接。");
+                              return;
+                            }
+                            setCopiedLoginFallback(true);
+                            if (copyResetTimer.current !== null) window.clearTimeout(copyResetTimer.current);
+                            copyResetTimer.current = window.setTimeout(() => {
+                              copyResetTimer.current = null;
+                              setCopiedLoginFallback(false);
+                            }, 2000);
+                          });
+                        }}
+                      >
+                        {copiedLoginFallback ? "已复制" : "复制链接"}
+                      </button>
+                    </>
+                  ) : (
+                    <span>正在等待 Discord 登录结果…</span>
+                  )}
+                  <button type="button" onClick={cancelLogin}>
+                    取消本次登录
                   </button>
                 </div>
               ) : null}
