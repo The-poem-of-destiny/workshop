@@ -6,7 +6,7 @@ import {
   projectDetailSchema,
   projectListResponseSchema,
 } from "@workshop/contracts";
-import { discordAvatarUrl, presetTagGroup } from "@workshop/domain";
+import { discordAvatarUrl, presetTagGroup, summarizeVariableUsage } from "@workshop/domain";
 import {
   parseAuthorTokenEstimate,
   parseIncludedTypes,
@@ -48,6 +48,7 @@ interface ProjectRow {
   schema_version: string | null;
   version_label: string | null;
   requirements: string | null;
+  variable_usage?: string | null;
   token_estimate: string | null;
   author_token_estimate: string | null;
   cover_position_x: number;
@@ -131,6 +132,9 @@ const SELECT_PROJECT = `
         AND trim(rc.comment) <> ''
         AND rc.created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
     ) AS recommendations_count`;
+
+const SELECT_PROJECT_DETAIL = `${SELECT_PROJECT},
+    r.variable_usage`;
 
 const PROJECT_SOURCE = "projects p";
 const PROJECT_JOINS = `
@@ -224,6 +228,7 @@ function toDetail(
     requirements: parseRequirements(row.requirements),
     tokenEstimate: parseTokenEstimate(row.token_estimate),
     authorTokenEstimate: fullAuthorTokenEstimate,
+    variableSummary: summarizeVariableUsage(parseVariableUsage(row.variable_usage ?? null)),
     discordThreadUrl: row.discord_thread_url,
     collections,
   };
@@ -691,7 +696,7 @@ export async function getPublishedVariablePreview(db: D1Database, id: string) {
 export async function getPublishedProject(db: D1Database, id: string, publicAssetsBaseUrl?: string) {
   const [projectResult, collectionResult] = await db.batch([
     db
-      .prepare(`${SELECT_PROJECT} FROM ${PROJECT_SOURCE} ${PROJECT_JOINS} WHERE p.id = ? AND ${PUBLIC_PROJECT}`)
+      .prepare(`${SELECT_PROJECT_DETAIL} FROM ${PROJECT_SOURCE} ${PROJECT_JOINS} WHERE p.id = ? AND ${PUBLIC_PROJECT}`)
       .bind(id),
     preparePublicCollectionsForProject(db, id),
   ]);

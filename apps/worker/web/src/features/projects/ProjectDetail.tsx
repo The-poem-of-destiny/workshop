@@ -63,10 +63,27 @@ const installLabels: Record<InstallState, string> = {
 };
 
 const DESCRIPTION_COLLAPSE_HEIGHT = 380;
+const CHANGELOG_COLLAPSE_HEIGHT = 240;
 const INSTALLED_STATUS_CLASS =
   "m-0 border-l-2 border-l-accent bg-accent-soft px-2.5 py-2 text-compact leading-normal text-[#ddcfb9]";
 
-function CollapsibleDescription({ text }: { text: string }) {
+function CollapsibleMarkdown({
+  text,
+  maxHeight,
+  maxHeightClass,
+  fadeHeightClass,
+  markdownClassName,
+  expandLabel,
+  collapseLabel,
+}: {
+  text: string;
+  maxHeight: number;
+  maxHeightClass: string;
+  fadeHeightClass: string;
+  markdownClassName: string;
+  expandLabel: string;
+  collapseLabel: string;
+}) {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [collapsible, setCollapsible] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -75,27 +92,27 @@ function CollapsibleDescription({ text }: { text: string }) {
     const node = contentRef.current;
     if (!node) return;
     const measure = () => {
-      setCollapsible(node.scrollHeight > DESCRIPTION_COLLAPSE_HEIGHT + 24);
+      setCollapsible(node.scrollHeight > maxHeight + 24);
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [maxHeight]);
 
   const collapsed = collapsible && !expanded;
 
   return (
     <div className="flex flex-col gap-2.5">
-      <div ref={contentRef} className={clsx("relative", collapsed && "max-h-[380px] overflow-hidden")}>
-        <Markdown
-          text={text}
-          className="m-0 text-base leading-[1.75] text-ink [&_blockquote]:text-[inherit] [&_li]:text-[inherit] [&_p]:text-[inherit]"
-        />
+      <div ref={contentRef} className={clsx("relative", collapsed && maxHeightClass, collapsed && "overflow-hidden")}>
+        <Markdown text={text} className={markdownClassName} />
         {collapsed ? (
           <div
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-[linear-gradient(to_bottom,transparent,var(--surface)_88%)]"
+            className={clsx(
+              "pointer-events-none absolute inset-x-0 bottom-0 bg-[linear-gradient(to_bottom,transparent,var(--surface)_88%)]",
+              fadeHeightClass,
+            )}
             aria-hidden="true"
           />
         ) : null}
@@ -108,10 +125,24 @@ function CollapsibleDescription({ text }: { text: string }) {
           onClick={() => setExpanded((value) => !value)}
         >
           {expanded ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
-          <span>{expanded ? "收起简介" : "展开全部简介"}</span>
+          <span>{expanded ? collapseLabel : expandLabel}</span>
         </button>
       ) : null}
     </div>
+  );
+}
+
+function CollapsibleDescription({ text }: { text: string }) {
+  return (
+    <CollapsibleMarkdown
+      text={text}
+      maxHeight={DESCRIPTION_COLLAPSE_HEIGHT}
+      maxHeightClass="max-h-[380px]"
+      fadeHeightClass="h-24"
+      markdownClassName="m-0 text-base leading-[1.75] text-ink [&_blockquote]:text-[inherit] [&_li]:text-[inherit] [&_p]:text-[inherit]"
+      expandLabel="展开全部简介"
+      collapseLabel="收起简介"
+    />
   );
 }
 
@@ -129,7 +160,15 @@ function DetailChangelogSection({ changelog, versionLabel }: { changelog: string
         </h3>
         {versionLabel ? <span className={DETAIL_SECTION_BADGE_CLASS}>v{versionLabel.replace(/^v/i, "")}</span> : null}
       </div>
-      <Markdown text={changelog} className="text-sm text-ink" />
+      <CollapsibleMarkdown
+        text={changelog}
+        maxHeight={CHANGELOG_COLLAPSE_HEIGHT}
+        maxHeightClass="max-h-[240px]"
+        fadeHeightClass="h-20"
+        markdownClassName="text-sm text-ink"
+        expandLabel="展开全部更新日志"
+        collapseLabel="收起更新日志"
+      />
     </section>
   );
 }
@@ -613,12 +652,16 @@ export function ProjectDetail({
                   </h3>
                 </div>
                 {description ? (
-                  <CollapsibleDescription key={project.id} text={description} />
+                  <CollapsibleDescription key={`${detail.id}:${detail.publishedVersionId ?? ""}`} text={description} />
                 ) : (
                   <p className="m-0 text-sm leading-[1.75] text-muted">暂无作品介绍。</p>
                 )}
               </section>
-              <DetailChangelogSection changelog={changelog} versionLabel={versionLabel} />
+              <DetailChangelogSection
+                key={`${detail.id}:${detail.publishedVersionId ?? ""}`}
+                changelog={changelog}
+                versionLabel={versionLabel}
+              />
               {detail.requirements ? <ProjectRequirements value={detail.requirements} /> : null}
               <ProjectSourcePreview
                 key={`${detail.id}:${detail.publishedVersionId ?? ""}`}

@@ -5,6 +5,8 @@ import type { ProjectExternalLinksSummary } from "./project-external-links";
 import { type PreviewData, type PreviewKind, VERSION_DRIFT_ERROR } from "./worldbookPreview";
 
 export type PreviewTab = PreviewKind | "links" | "variables";
+type PreloadablePreviewTab = Exclude<PreviewTab, "links">;
+
 type Result = {
   variables?: ProjectVariablePreview;
   data?: PreviewData;
@@ -12,9 +14,38 @@ type Result = {
   error?: string;
 };
 
+export interface PreviewLoaderDeps {
+  projectPreview: (projectId: string, kind: PreviewKind) => Promise<PreviewData>;
+  projectVariablePreview: (projectId: string) => Promise<ProjectVariablePreview>;
+  getSessionGeneration: () => number;
+  formatUserError: (reason: unknown) => string;
+}
+
+const DEFAULT_PREVIEW_DEPS: PreviewLoaderDeps = {
+  projectPreview: (projectId, kind) => api.projectPreview(projectId, kind),
+  projectVariablePreview: (projectId) => api.projectVariablePreview(projectId),
+  getSessionGeneration,
+  formatUserError,
+};
+
+const PRELOAD_TABS: readonly PreloadablePreviewTab[] = ["worldbook", "regex", "start", "variables"];
+
+export function previewPreloadOrder(entries: ProjectDetail["entries"], activeTab: PreviewTab): PreloadablePreviewTab[] {
+  return PRELOAD_TABS.filter((tab) => {
+    if (tab === activeTab) return false;
+    if (tab === "variables") return true;
+    return entries[tab] > 0;
+  });
+}
+
 // A single detail view shares in-flight and completed reads across tabs, including the link scan.
-function createPreviewReader(project: ProjectDetail, generation: number) {
+export function createPreviewReader(
+  project: ProjectDetail,
+  generation: number,
+  deps: PreviewLoaderDeps = DEFAULT_PREVIEW_DEPS,
+) {
   const cache = new Map<PreviewTab, Promise<Result>>();
+  const preloadFailed = new Set<PreloadablePreviewTab>();
   const { id, publishedVersionId, entries, description, requirements, discordThreadUrl } = project;
   async function readEntries(kind: PreviewKind) {
     const { data, error } = await read(kind);
@@ -22,22 +53,22 @@ function createPreviewReader(project: ProjectDetail, generation: number) {
     return data?.entries;
   }
   async function load(tab: PreviewTab): Promise<Result> {
-    if (generation !== getSessionGeneration()) return {};
+    if (generation !== deps.getSessionGeneration()) return {};
     if (tab === "variables") {
-      const variables = await api.projectVariablePreview(id);
+      const variables = await deps.projectVariablePreview(id);
       if (!publishedVersionId || variables.versionId !== publishedVersionId) throw new Error(VERSION_DRIFT_ERROR);
       return { variables };
     }
     if (tab !== "links") {
       if (!entries[tab]) return { data: { kind: tab, versionId: publishedVersionId ?? "", entries: [] } };
-      const data = await api.projectPreview(id, tab);
+      const data = await deps.projectPreview(id, tab);
       if (!publishedVersionId || data.versionId !== publishedVersionId) throw new Error(VERSION_DRIFT_ERROR);
       return { data };
     }
     const [{ buildProjectExternalLinksSummary }, content] = await Promise.all([
       import("./project-external-links"),
       Promise.all([readEntries("worldbook"), readEntries("regex"), readEntries("start")]).catch((reason: unknown) =>
-        formatUserError(reason),
+        deps.formatUserError(reason),
       ),
     ]);
     const error = typeof content === "string" ? content : undefined;
@@ -56,24 +87,39 @@ function createPreviewReader(project: ProjectDetail, generation: number) {
     const cached = cache.get(tab);
     if (cached) return cached;
     const pending = load(tab)
-      .catch((reason): Result => ({ error: formatUserError(reason) }))
+      .catch((reason): Result => ({ error: deps.formatUserError(reason) }))
       .then((result) => {
-        if (result.error) cache.delete(tab);
+        if (result.error) {
+          cache.delete(tab);
+        } else if (tab !== "links") {
+          preloadFailed.delete(tab);
+        }
         return result;
       });
     cache.set(tab, pending);
     return pending;
   }
-  return read;
+  async function preloadRemaining(activeTab: PreviewTab, shouldContinue: () => boolean): Promise<void> {
+    for (const nextTab of previewPreloadOrder(entries, activeTab)) {
+      if (!shouldContinue() || generation !== deps.getSessionGeneration()) return;
+      if (cache.has(nextTab) || preloadFailed.has(nextTab)) continue;
+      const result = await read(nextTab);
+      if (result.error) {
+        preloadFailed.add(nextTab);
+        if (result.error === VERSION_DRIFT_ERROR) return;
+      }
+    }
+  }
+  return { read, preloadRemaining };
 }
 
 export function useProjectPreview(project: ProjectDetail, tab: PreviewTab, open: boolean) {
   const generation = useSyncExternalStore(subscribeSessionChange, getSessionGeneration);
   // The detail component is keyed by project and publication. A new session must discard its reads.
-  const read = useMemo(() => createPreviewReader(project, generation), [project, generation]);
+  const reader = useMemo(() => createPreviewReader(project, generation), [project, generation]);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{
-    read: typeof read;
+    reader: typeof reader;
     tab: PreviewTab;
     attempt: number;
     value: Result;
@@ -81,15 +127,20 @@ export function useProjectPreview(project: ProjectDetail, tab: PreviewTab, open:
   useEffect(() => {
     if (!open) return;
     let active = true;
-    void read(tab).then((value) => {
-      if (active && generation === getSessionGeneration()) setResult({ read, tab, attempt, value });
-    });
+    const shouldContinue = () => active && generation === getSessionGeneration();
+    void (async () => {
+      const value = await reader.read(tab);
+      if (!shouldContinue()) return;
+      setResult({ reader, tab, attempt, value });
+      if (value.error) return;
+      await reader.preloadRemaining(tab, shouldContinue);
+    })();
     return () => {
       active = false;
     };
-  }, [open, tab, read, generation, attempt]);
+  }, [open, tab, reader, generation, attempt]);
   const visible =
-    open && result?.read === read && result.tab === tab && result.attempt === attempt ? result.value : null;
+    open && result?.reader === reader && result.tab === tab && result.attempt === attempt ? result.value : null;
   return {
     previewData: visible?.data,
     previewError: visible?.error,

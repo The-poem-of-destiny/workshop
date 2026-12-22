@@ -700,13 +700,56 @@ describe("public read path", () => {
     expect(page2.nextCursor).toBeNull();
   });
 
-  it("returns project detail and hides private projects", async () => {
+  it("returns project detail with variableSummary and hides private projects", async () => {
     await seed();
     const detail = await SELF.fetch(new URL("/api/v1/projects/p1", "https://workshop.test").toString(), undefined);
     expect(detail.status).toBe(200);
     await expect(detail.json()).resolves.toMatchObject({
       id: "p1",
       discordThreadUrl: "https://discord.com/channels/1/2",
+      variableSummary: null,
+    });
+
+    await bindings.DB.prepare(`
+      INSERT INTO projects (id, author_id, visibility, published_at, updated_at)
+      VALUES ('p-vars', 'u1', 'public', ?, ?)
+    `)
+      .bind(now, now)
+      .run();
+    await bindings.DB.prepare(`
+      INSERT INTO project_versions
+        (id, project_id, version_no, title, project_type, variable_usage, created_by, created_at)
+      VALUES ('r-vars', 'p-vars', 1, '带变量项目', '玩法机制', ?, 'u1', ?)
+    `)
+      .bind(
+        JSON.stringify({
+          schemaVersion: 1,
+          entries: [
+            { scope: "stat_data", path: "主角.背包", access: "write", source: "auto", clearContainer: true },
+            { scope: "stat_data", path: "事件.星陨.阶段", access: "write", source: "auto" },
+            { scope: "stat_data", path: "世界.时间", access: "read", source: "auto" },
+          ],
+        }),
+        now,
+      )
+      .run();
+    await bindings.DB.prepare(
+      "UPDATE projects SET working_version_id = 'r-vars', published_version_id = 'r-vars' WHERE id = 'p-vars'",
+    ).run();
+
+    const detailWithVars = await SELF.fetch(
+      new URL("/api/v1/projects/p-vars", "https://workshop.test").toString(),
+      undefined,
+    );
+    expect(detailWithVars.status).toBe(200);
+    await expect(detailWithVars.json()).resolves.toMatchObject({
+      id: "p-vars",
+      variableSummary: {
+        total: 3,
+        writeCount: 2,
+        readCount: 1,
+        highestRisk: "high_yellow",
+      },
     });
 
     const hidden = await SELF.fetch(new URL("/api/v1/projects/p2", "https://workshop.test").toString(), undefined);
