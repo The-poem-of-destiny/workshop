@@ -20,6 +20,7 @@ const STATIC_TASKS = [
 const ALL_TASKS = [
   ...STATIC_TASKS,
   { name: "typecheck", cmd: ["pnpm", "-r", "--if-present", "typecheck"] },
+  { name: "check:content-manifest", cmd: ["node", "packages/content/scripts/build.mjs", "--check"] },
   { name: "workspace:test", cmd: ["pnpm", "-r", "--if-present", "test"] },
   { name: "check:schema", cmd: ["pnpm", "check:schema"] },
   { name: "migrate:cutover-delta", cmd: ["python3", "tools/migrate/test-cutover-delta.py"] },
