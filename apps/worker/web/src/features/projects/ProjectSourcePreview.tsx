@@ -1,9 +1,15 @@
 import type { AuthorTokenEstimateContract } from "@workshop/contracts";
-import { estimateWorldbookEntryTokens, type ProjectType } from "@workshop/domain";
+import {
+  estimateWorldbookEntryTokens,
+  type ProjectType,
+  summarizeVariableUsage,
+  type VariableUsageSummary,
+} from "@workshop/domain";
 import { clsx } from "clsx";
 import { ArrowLeft, Layers, Link2, Maximize2, RefreshCcw, Variable } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectDetail } from "../../api";
+import { Badge } from "../../components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import {
   DETAIL_SECTION_BADGE_CLASS,
@@ -21,6 +27,7 @@ import {
 } from "./ProjectSourcePreviewParts";
 import { ProjectVariableUsage } from "./ProjectVariableUsage";
 import { type PreviewTab, useProjectPreview } from "./useProjectPreview";
+import { variableHighestRiskBadge } from "./variableRiskLabels";
 import {
   buildWorldbookGroups,
   defaultPreviewKind,
@@ -121,6 +128,12 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
       previewKind === "worldbook" && selectedPreview ? estimateWorldbookEntryTokens(selectedPreview.content) : null,
     [previewKind, selectedPreview],
   );
+  const variableSummary = useMemo(
+    () =>
+      variables !== undefined ? summarizeVariableUsage(variables.variableUsage) : (project.variableSummary ?? null),
+    [variables, project.variableSummary],
+  );
+  const variableRiskBadge = variableSummary ? variableHighestRiskBadge(variableSummary.highestRisk) : null;
 
   return (
     <section className={DETAIL_SECTION_CLASS}>
@@ -134,11 +147,23 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="grid gap-1.5">
-          <p className="m-0 text-sm text-ink">
-            {PREVIEW_KINDS.map(
-              (kind) => `${PREVIEW_KIND_META[kind].label} ${project.entries[kind]} ${PREVIEW_KIND_META[kind].unit}`,
-            ).join(" · ")}
-          </p>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <p className="m-0 text-sm text-ink">
+              {[
+                ...PREVIEW_KINDS.map(
+                  (kind) => `${PREVIEW_KIND_META[kind].label} ${project.entries[kind]} ${PREVIEW_KIND_META[kind].unit}`,
+                ),
+                variableSummary ? `变量影响 ${variableSummary.total} 项` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+            {variableRiskBadge ? (
+              <Badge tone={variableRiskBadge.tone} size="xs" title={variableRiskBadge.description}>
+                变量写入{variableRiskBadge.label}
+              </Badge>
+            ) : null}
+          </div>
           <p className="m-0 text-compact text-muted">安装前请核对条目内容、外部链接和变量影响。</p>
         </div>
         <button
@@ -199,6 +224,7 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
             </DialogDescription>
             <PreviewTabs
               entries={project.entries}
+              variableSummary={variableSummary}
               selectedTab={selectedTab}
               mobileReading={mobileReading}
               handleTabChange={handleTabChange}
@@ -333,16 +359,22 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
 
 function PreviewTabs({
   entries,
+  variableSummary,
   selectedTab,
   mobileReading,
   handleTabChange,
 }: {
   entries: ProjectDetail["entries"];
+  variableSummary: VariableUsageSummary | null;
   selectedTab: PreviewTab;
   mobileReading: boolean;
   handleTabChange: (tab: PreviewTab) => void;
 }) {
   const tabs: PreviewTab[] = [...PREVIEW_KINDS, "links", "variables"];
+  const variableRiskBadge = variableSummary ? variableHighestRiskBadge(variableSummary.highestRisk) : null;
+  const variableTabTitle = variableSummary
+    ? `变量影响：共 ${variableSummary.total} 项（${variableSummary.writeCount} 项修改，${variableSummary.readCount} 项读取）${variableRiskBadge ? ` · ${variableRiskBadge.description}` : ""}`
+    : undefined;
   return (
     <div
       className={clsx(
@@ -359,8 +391,9 @@ function PreviewTabs({
           role="tab"
           data-kind={kind}
           aria-selected={selectedTab === kind}
+          title={kind === "variables" ? variableTabTitle : undefined}
           className={clsx(
-            "inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3 py-2 text-sm text-muted hover:text-ink whitespace-nowrap max-preview:flex-auto max-preview:px-0 max-[360px]:text-xs max-preview:text-compact [&_svg]:size-3.5 max-preview:[&_svg]:hidden",
+            "inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3 py-2 text-sm text-muted hover:text-ink max-preview:flex-auto max-preview:px-0 max-[360px]:text-xs max-preview:text-compact [&_svg]:size-3.5 max-preview:[&_svg]:hidden",
             selectedTab === kind && TAB_ACTIVE[kind],
           )}
           onClick={() => handleTabChange(kind)}
@@ -368,7 +401,19 @@ function PreviewTabs({
           {kind === "variables" ? (
             <>
               <Variable aria-hidden="true" />
-              变量影响
+              <span>
+                变量影响
+                {variableSummary ? <span className="max-preview:hidden">（{variableSummary.total}）</span> : null}
+              </span>
+              {variableRiskBadge ? (
+                <Badge
+                  tone={variableRiskBadge.tone}
+                  size="xs"
+                  className="max-preview:px-1.5 max-preview:py-0 max-preview:text-[10px]"
+                >
+                  {variableRiskBadge.label}
+                </Badge>
+              ) : null}
             </>
           ) : kind === "links" ? (
             <>

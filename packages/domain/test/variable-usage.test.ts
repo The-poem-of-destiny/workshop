@@ -6,6 +6,7 @@ import {
   MAX_VARIABLE_USAGE_ENTRIES,
   mergeExtractedVariableUsage,
   normalizeVariablePath,
+  summarizeVariableUsage,
   syncExtractedVariableUsage,
   type VariableUsage,
 } from "../src/variable-usage.js";
@@ -231,6 +232,80 @@ describe("variable-usage domain helpers", () => {
     expect(syncExtractedVariableUsage(null, malformed)).toEqual({
       schemaVersion: 1,
       entries: [{ scope: "stat_data", path: "事件.正常项", access: "write", source: "auto" }],
+    });
+  });
+
+  it("summarizes entry counts and highest write risk severity without inflating read-only paths", () => {
+    expect(summarizeVariableUsage(null)).toBeNull();
+    expect(summarizeVariableUsage(undefined)).toBeNull();
+    expect(summarizeVariableUsage({ schemaVersion: 1, entries: [] })).toBeNull();
+
+    // Ordinary writes and core-domain reads must stay at highestRisk: "none"
+    expect(
+      summarizeVariableUsage({
+        schemaVersion: 1,
+        entries: [
+          { scope: "stat_data", path: "事件.星陨.阶段", access: "write", source: "auto" },
+          { scope: "stat_data", path: "关系列表", access: "read", source: "auto" },
+          { scope: "stat_data", path: "主角.金钱", access: "read", source: "manual" },
+        ],
+      }),
+    ).toEqual({
+      total: 3,
+      writeCount: 1,
+      readCount: 2,
+      highestRisk: "none",
+    });
+
+    // Yellow wide write
+    expect(
+      summarizeVariableUsage({
+        schemaVersion: 1,
+        entries: [
+          { scope: "stat_data", path: "事件.星陨.阶段", access: "write", source: "auto" },
+          { scope: "stat_data", path: "主角.背包", access: "write", source: "auto" },
+        ],
+      }),
+    ).toEqual({
+      total: 2,
+      writeCount: 2,
+      readCount: 0,
+      highestRisk: "yellow",
+    });
+
+    // High-yellow outranks yellow
+    expect(
+      summarizeVariableUsage({
+        schemaVersion: 1,
+        entries: [
+          { scope: "stat_data", path: "关系列表.艾莉亚", access: "write", source: "auto" },
+          { scope: "stat_data", path: "主角.背包", access: "write", source: "auto", clearContainer: true },
+          { scope: "stat_data", path: "主角.金钱", access: "read", source: "auto" },
+        ],
+      }),
+    ).toEqual({
+      total: 3,
+      writeCount: 2,
+      readCount: 1,
+      highestRisk: "high_yellow",
+    });
+
+    // Red outranks high_yellow and yellow regardless of entry order
+    expect(
+      summarizeVariableUsage({
+        schemaVersion: 1,
+        entries: [
+          { scope: "stat_data", path: "主角.背包", access: "write", source: "auto", clearContainer: true },
+          { scope: "stat_data", path: "关系列表", access: "write", source: "manual" },
+          { scope: "stat_data", path: "关系列表.艾莉亚", access: "write", source: "auto" },
+          { scope: "stat_data", path: "世界.时间", access: "read", source: "auto" },
+        ],
+      }),
+    ).toEqual({
+      total: 4,
+      writeCount: 3,
+      readCount: 1,
+      highestRisk: "red",
     });
   });
 });

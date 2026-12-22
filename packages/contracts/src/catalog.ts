@@ -132,6 +132,15 @@ export const variableUsageSchema = z
 
 export type VariableUsageContract = z.infer<typeof variableUsageSchema>;
 
+const variableUsageSummarySchema = z
+  .object({
+    total: z.number().int().nonnegative(),
+    writeCount: z.number().int().nonnegative(),
+    readCount: z.number().int().nonnegative(),
+    highestRisk: z.enum(["red", "high_yellow", "yellow", "none"]),
+  })
+  .strict();
+
 export const tokenRangeSchema = z
   .object({
     min: z.number().int().min(0).max(MAX_AUTHOR_TOKEN_ESTIMATE),
@@ -363,6 +372,7 @@ export const projectDetailSchema = projectSummarySchema.extend({
   requirements: requirementsSchema.nullable().optional(),
   tokenEstimate: worldbookTokenEstimateSchema.nullable().optional(),
   authorTokenEstimate: authorTokenEstimateSchema.nullable().optional(),
+  variableSummary: variableUsageSummarySchema.nullable().optional(),
   discordThreadUrl: z.string().nullable(),
   collections: z.array(projectCollectionBadgeSchema).default([]),
 });

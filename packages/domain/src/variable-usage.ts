@@ -38,6 +38,22 @@ export interface VariableUsage {
 
 export type VariableWriteRiskTier = "red" | "high_yellow" | "yellow";
 
+export type VariableHighestRisk = VariableWriteRiskTier | "none";
+
+export interface VariableUsageSummary {
+  total: number;
+  writeCount: number;
+  readCount: number;
+  highestRisk: VariableHighestRisk;
+}
+
+const RISK_TIER_SEVERITY: Record<VariableHighestRisk, number> = {
+  none: 0,
+  yellow: 1,
+  high_yellow: 2,
+  red: 3,
+};
+
 export type VariableWriteRiskKind =
   | "root"
   | "core_domain"
@@ -217,6 +233,30 @@ export function classifyVariableWriteRisk(
     return classifyPlayerWriteRisk(segments, entry.clearContainer);
   }
   return classifyNonPlayerStatDataRisk(segments);
+}
+
+export function summarizeVariableUsage(usage: VariableUsage | null | undefined): VariableUsageSummary | null {
+  if (!usage || usage.entries.length === 0) return null;
+  let writeCount = 0;
+  let readCount = 0;
+  let highestRisk: VariableHighestRisk = "none";
+  for (const entry of usage.entries) {
+    if (entry.access === "write") {
+      writeCount += 1;
+      const risk = classifyVariableWriteRisk(entry);
+      if (risk && RISK_TIER_SEVERITY[risk.tier] > RISK_TIER_SEVERITY[highestRisk]) {
+        highestRisk = risk.tier;
+      }
+    } else {
+      readCount += 1;
+    }
+  }
+  return {
+    total: usage.entries.length,
+    writeCount,
+    readCount,
+    highestRisk,
+  };
 }
 
 function compareEntries(left: VariableUsageEntry, right: VariableUsageEntry): number {
