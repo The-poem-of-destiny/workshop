@@ -15,8 +15,15 @@ const acorn = requireFromContent("acorn");
 
 const BANNED_JS_APIS = [
   { name: "Element.replaceChildren (Chrome 86+)", pattern: /\.replaceChildren\s*\(/ },
+  { name: "String.prototype.replaceAll (Chrome 85+)", pattern: /\.replaceAll\s*\(/ },
   { name: "AbortSignal.timeout (Chrome 103+)", pattern: /\bAbortSignal\.timeout\s*\(/ },
+  { name: "AbortSignal.any (Chrome 116+)", pattern: /\bAbortSignal\.any\s*\(/ },
   { name: "Object.hasOwn (Chrome 93+)", pattern: /\bObject\.hasOwn\s*\(/ },
+  { name: "Object.groupBy (Chrome 117+)", pattern: /\bObject\.groupBy\s*\(/ },
+  { name: "Map.groupBy (Chrome 117+)", pattern: /\bMap\.groupBy\s*\(/ },
+  { name: "Promise.any (Chrome 85+)", pattern: /\bPromise\.any\s*\(/ },
+  { name: "Promise.withResolvers (Chrome 119+)", pattern: /\bPromise\.withResolvers\s*\(/ },
+  { name: "URL.canParse (Chrome 120+)", pattern: /\bURL\.canParse\s*\(/ },
   { name: 'ScrollBehavior "instant" (Chrome 105+)', pattern: /\bbehavior\s*:\s*["'`]instant["'`]/ },
   { name: "HTML Popover API (Chrome 114+)", pattern: /\b(?:popoverTarget|hidePopover|showPopover|togglePopover)\b/ },
   { name: "CSS :popover-open selector in JS (Chrome 114+)", pattern: /:popover-open\b/ },
@@ -27,10 +34,94 @@ const BANNED_JS_APIS = [
 // Unguarded `structuredClone(...)` (not preceded by `globalThis.` or `typeof` feature check).
 const UNGUARDED_STRUCTURED_CLONE_RE = /(?<![.\w$])structuredClone\s*\(/g;
 
+const BANNED_CSS_RULES = [
+  { name: "@layer cascade layers (Chrome 99+)", pattern: /@layer\b/i },
+  { name: "@media range syntax (Chrome 104+)", pattern: /@media[^{]*(?:width|height)\s*[<>]=?/i },
+  {
+    name: "bare logical inset property (Chrome 87+)",
+    pattern: /(?:^|[;{]\s*)inset(?:-(?:inline|block)(?:-(?:start|end))?)?\s*:/i,
+  },
+  {
+    name: "logical padding/margin property (Chrome 87+)",
+    pattern: /(?:^|[;{]\s*)(?:padding|margin)-(?:inline|block)(?:-(?:start|end))?\s*:/i,
+  },
+  {
+    name: "logical border property (Chrome 87+)",
+    pattern: /(?:^|[;{]\s*)border-(?:inline|block)(?:-(?:start|end|width|style|color))?\s*:/i,
+  },
+  { name: ":where() selector (Chrome 88+)", pattern: /:where\(/i },
+  { name: ":is() selector (Chrome 88+)", pattern: /:is\(/i },
+  { name: "Safari/Firefox-only --tw-* fallback guard (breaks Chrome 83-84)", pattern: /-webkit-hyphens\s*:\s*none/i },
+];
+
+const STATIC_ROOT_COLOR_VARS = new Set([
+  "--accent",
+  "--accent-strong",
+  "--accent-soft",
+  "--accent-border",
+  "--danger",
+  "--danger-soft",
+  "--danger-soft-hover",
+  "--danger-border",
+  "--warning",
+  "--bg",
+  "--surface",
+  "--surface-raised",
+  "--surface-muted",
+  "--text",
+  "--muted",
+  "--dim",
+  "--border",
+  "--border-strong",
+  "--kind-worldbook",
+  "--kind-regex",
+  "--kind-start",
+]);
+
 function snippetAt(text, index) {
   const start = Math.max(0, index - 35);
   const end = Math.min(text.length, index + 45);
   return text.slice(start, end).replace(/\s+/g, " ");
+}
+
+function findMatchingBrace(text, openIdx) {
+  let depth = 1;
+  let i = openIdx + 1;
+  while (i < text.length && depth > 0) {
+    const ch = text[i];
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === "{") depth += 1;
+    else if (ch === "}") depth -= 1;
+    i += 1;
+  }
+  return i - 1;
+}
+
+function splitTopLevelCommas(text) {
+  const out = [];
+  let parens = 0;
+  let brackets = 0;
+  let start = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === "\\") {
+      i += 1;
+      continue;
+    }
+    if (ch === "(") parens += 1;
+    else if (ch === ")" && parens > 0) parens -= 1;
+    else if (ch === "[") brackets += 1;
+    else if (ch === "]" && brackets > 0) brackets -= 1;
+    else if (ch === "," && parens === 0 && brackets === 0) {
+      out.push(text.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  out.push(text.slice(start).trim());
+  return out.filter(Boolean);
 }
 
 export function checkJsBundle(code, { file, sourceType = "module", checkEmbeddedCss = false }) {
@@ -71,29 +162,8 @@ export function checkJsBundle(code, { file, sourceType = "module", checkEmbedded
   return failures;
 }
 
-const BANNED_CSS_RULES = [
-  { name: "@layer cascade layers (Chrome 99+)", pattern: /@layer\b/i },
-  { name: "@media range syntax (Chrome 104+)", pattern: /@media[^{]*(?:width|height)\s*[<>]=?/i },
-  {
-    name: "bare logical inset property (Chrome 87+)",
-    pattern: /(?:^|[;{]\s*)inset(?:-(?:inline|block)(?:-(?:start|end))?)?\s*:/i,
-  },
-  {
-    name: "logical padding/margin property (Chrome 87+)",
-    pattern: /(?:^|[;{]\s*)(?:padding|margin)-(?:inline|block)(?:-(?:start|end))?\s*:/i,
-  },
-  {
-    name: "logical border property (Chrome 87+)",
-    pattern: /(?:^|[;{]\s*)border-(?:inline|block)(?:-(?:start|end|width|style|color))?\s*:/i,
-  },
-  { name: ":where() selector (Chrome 88+)", pattern: /:where\(/i },
-  { name: ":is() selector (Chrome 88+)", pattern: /:is\(/i },
-  { name: "Safari/Firefox-only --tw-* fallback guard (breaks Chrome 83-84)", pattern: /-webkit-hyphens\s*:\s*none/i },
-];
-
 function findBareDvhViolations(css) {
   const issues = [];
-  // Inspect each rule declaration block `{ ... }` (leaf blocks without nested `{`).
   const leafBlockRe = /\{([^{}]+)\}/g;
   for (const match of css.matchAll(leafBlockRe)) {
     const decls = match[1]
@@ -115,6 +185,50 @@ function findBareDvhViolations(css) {
         if (issues.length >= 3) return issues;
       }
     }
+  }
+  return issues;
+}
+
+function findUnpatchedColorMixFallbacks(css) {
+  const issues = [];
+  let pos = 0;
+  while (pos < css.length) {
+    const idx = css.indexOf("@supports (color:color-mix", pos);
+    if (idx === -1) break;
+    const open = css.indexOf("{", idx);
+    if (open === -1) break;
+    const close = findMatchingBrace(css, open);
+    const innerCss = css.slice(open + 1, close);
+
+    // Inspect the immediately preceding style rule before this `@supports` block.
+    const prevClose = css.lastIndexOf("}", idx - 1);
+    const prevOpen = prevClose >= 0 ? css.lastIndexOf("{", prevClose) : -1;
+    if (prevOpen >= 0) {
+      const prevStart = Math.max(css.lastIndexOf("}", prevOpen), css.lastIndexOf("{", prevOpen - 1)) + 1;
+      const prevSelectors = new Set(splitTopLevelCommas(css.slice(prevStart, prevOpen)));
+      const prevBody = css.slice(prevOpen + 1, prevClose);
+
+      for (const match of innerCss.matchAll(/([^{}]+)\{([^{}]+)\}/g)) {
+        const innerSelectors = splitTopLevelCommas(match[1]);
+        if (!innerSelectors.some((sel) => prevSelectors.has(sel))) continue;
+        const innerBody = match[2];
+        const mixMatch = /color-mix\(\s*in\s+[\w-]+\s*,\s*var\((--[a-z0-9_-]+)\)\s+(\d+(?:\.\d+)?)%/i.exec(innerBody);
+        if (!mixMatch) continue;
+        const varName = mixMatch[1];
+        const pct = Number.parseFloat(mixMatch[2]);
+        const hasOpaqueVarFallback = new RegExp(`var\\(${varName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\)`).test(
+          prevBody,
+        );
+        if (!hasOpaqueVarFallback) continue;
+        if (STATIC_ROOT_COLOR_VARS.has(varName) || pct <= 50) {
+          issues.push(
+            `unpatched opaque var(${varName}) fallback (${pct}% mix) before @supports color-mix for "${innerSelectors[0]}"`,
+          );
+          if (issues.length >= 5) return issues;
+        }
+      }
+    }
+    pos = close + 1;
   }
   return issues;
 }
@@ -144,8 +258,20 @@ export function checkCssBundle(css, { file }) {
     failures.push(`${file}: ${issue}`);
   }
 
-  if (/(?:^|[;{]\s*)translate\s*:/i.test(css) && !/@supports\s+not\s*\(\s*translate\s*:\s*0\s*\)/i.test(css)) {
-    failures.push(`${file}: standalone translate: property lacks @supports not (translate:0) transform fallback`);
+  for (const issue of findUnpatchedColorMixFallbacks(css)) {
+    failures.push(`${file}: ${issue}`);
+  }
+
+  const transformChecks = [
+    { prop: "translate", guard: /@supports\s+not\s*\([^)]*translate\s*:\s*0/i, label: "@supports not (translate:0)" },
+    { prop: "scale", guard: /@supports\s+not\s*\([^)]*scale\s*:\s*1/i, label: "@supports not (scale:1)" },
+    { prop: "rotate", guard: /@supports\s+not\s*\([^)]*rotate\s*:\s*0deg/i, label: "@supports not (rotate:0deg)" },
+  ];
+  for (const item of transformChecks) {
+    const propRe = new RegExp(`(?:^|[;{]\\s*)${item.prop}\\s*:(?!\\s*none\\b)`, "i");
+    if (propRe.test(css) && !item.guard.test(css)) {
+      failures.push(`${file}: standalone ${item.prop}: property lacks ${item.label} transform fallback`);
+    }
   }
 
   return failures;

@@ -8,7 +8,7 @@ import vm from "node:vm";
 import { sanitizeWorldbookGroupName } from "@workshop/domain/worldbook-format";
 import { loadClient } from "./load-client.mjs";
 
-const client = await loadClient("install-model", "install-error", "installation");
+const client = await loadClient("install-model", "install-error", "installation", "dialogs");
 
 function makeLegacyDom() {
   class FakeNode {
@@ -298,5 +298,95 @@ test("copy, aggregate diagnostics, and worldbook group formatting work without s
       configurable: true,
       writable: true,
     });
+  }
+});
+
+test("showCloseDialog legacy fallback sets display:block and dismisses on Escape and backdrop click", () => {
+  const { FakeNode, doc } = makeLegacyDom();
+  const keyListeners = new Map();
+  const fakeWindow = {
+    document: doc,
+    $: (selector) => {
+      const node = typeof selector === "string" ? new FakeNode("el") : selector;
+      const api = {
+        0: node,
+        css() {
+          return api;
+        },
+        text() {
+          return api;
+        },
+        append() {
+          return api;
+        },
+        on() {
+          return api;
+        },
+      };
+      return api;
+    },
+    addEventListener(type, fn, capture) {
+      keyListeners.set(`${type}:${Boolean(capture)}`, fn);
+    },
+    removeEventListener(type, fn, capture) {
+      const k = `${type}:${Boolean(capture)}`;
+      if (keyListeners.get(k) === fn) keyListeners.delete(k);
+    },
+  };
+  fakeWindow.parent = fakeWindow;
+  fakeWindow.window = fakeWindow;
+  doc.defaultView = fakeWindow;
+
+  const prevWindow = globalThis.window;
+  globalThis.window = fakeWindow;
+  try {
+    // Case 1: Escape key dismisses with discard=false and cleans up listener
+    const container1 = new FakeNode("div");
+    container1.ownerDocument = doc;
+    let choice1 = null;
+    client.showCloseDialog(container1, false, (discard) => {
+      choice1 = discard;
+    });
+    const overlay1 = container1.children[0];
+    const dialog1 = overlay1.children[0];
+    assert.equal(dialog1.style.display, "block");
+    assert.equal(dialog1.attributes.get("open"), "");
+    assert.equal(keyListeners.has("keydown:true"), true);
+
+    let prevented = false;
+    let stopped = false;
+    keyListeners.get("keydown:true")({
+      key: "Escape",
+      preventDefault: () => {
+        prevented = true;
+      },
+      stopPropagation: () => {
+        stopped = true;
+      },
+    });
+    assert.equal(prevented, true);
+    assert.equal(stopped, true);
+    assert.equal(choice1, false);
+    assert.equal(keyListeners.has("keydown:true"), false);
+
+    // Case 2: Backdrop click dismisses with discard=false
+    const container2 = new FakeNode("div");
+    container2.ownerDocument = doc;
+    let choice2 = null;
+    client.showCloseDialog(container2, true, (discard) => {
+      choice2 = discard;
+    });
+    const overlay2 = container2.children[0];
+    const clickHandlers = overlay2.listeners.get("click") ?? [];
+    assert.equal(clickHandlers.length, 1);
+    // Click on inner dialog does not dismiss
+    clickHandlers[0]({ target: overlay2.children[0] });
+    assert.equal(choice2, null);
+    // Click on overlay backdrop dismisses
+    clickHandlers[0]({ target: overlay2 });
+    assert.equal(choice2, false);
+    assert.equal(keyListeners.has("keydown:true"), false);
+  } finally {
+    globalThis.window = prevWindow;
   }
 });

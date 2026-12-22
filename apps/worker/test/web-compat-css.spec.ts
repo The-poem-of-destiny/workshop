@@ -67,8 +67,64 @@ describe("transformCompatCss (Chromium 83+ / Safari 14+ CSS downleveling)", () =
     expect(out).not.toContain(":is(");
     expect(out).toContain("[hidden]:not([hidden=until-found]){display:none!important}");
     expect(out).toContain(".group[open] .group-open\\:rotate-90{rotate:90deg}");
+    expect(out).toContain("@supports not (rotate:0deg){.group[open] .group-open\\:rotate-90{transform:rotate(90deg)}}");
     expect(out).toContain(
       ".group:popover-open .group-open\\:rotate-90,.group:open .group-open\\:rotate-90{rotate:90deg}",
     );
+  });
+
+  it("patches @supports-wrapped dynamic color-mix() rules so sidebar chips retain legible fg/bg contrast", () => {
+    const input = [
+      ".chip-bg{background-color:var(--chip-hue)}",
+      "@supports (color:color-mix(in lab, red, red)){.chip-bg{background-color:color-mix(in srgb,var(--chip-hue) 8%,#ffffff09)}}",
+      ".chip-text{color:var(--chip-hue)}",
+      "@supports (color:color-mix(in lab, red, red)){.chip-text{color:color-mix(in srgb,var(--chip-hue) 22%,#e6eaf2)}}",
+      ".chip-border{border-color:var(--chip-hue)}",
+      "@supports (color:color-mix(in lab, red, red)){.chip-border{border-color:color-mix(in srgb,var(--chip-hue) 34%,#ffffff24)}}",
+    ].join("");
+    const out = transformCompatCss(input);
+    expect(out).toContain(".chip-bg{background-color:rgba(255,255,255,0.035)}");
+    expect(out).toContain(".chip-text{color:rgb(230,234,242)}");
+    expect(out).toContain(".chip-border{border-color:rgba(255,255,255,0.141)}");
+  });
+
+  it("splits LightningCSS-merged selector lists ahead of @supports color-mix without altering the base selector", () => {
+    const input = [
+      ":root{--warning:#e2ba68;--accent-soft:rgba(207,169,110,0.1)}",
+      ".bg-warning,.bg-warning\\/6{background-color:var(--warning)}",
+      "@supports (color:color-mix(in lab, red, red)){.bg-warning\\/6{background-color:color-mix(in oklab, var(--warning) 6%, transparent)}}",
+      ".bg-accent-soft,.bg-accent-soft\\/50{background-color:var(--accent-soft)}",
+      "@supports (color:color-mix(in lab, red, red)){.bg-accent-soft\\/50{background-color:color-mix(in oklab, var(--accent-soft) 50%, transparent)}}",
+    ].join("");
+    const out = transformCompatCss(input);
+    expect(out).toContain(
+      ".bg-warning{background-color:var(--warning)}.bg-warning\\/6{background-color:rgba(226,186,104,0.06)}",
+    );
+    expect(out).toContain(
+      ".bg-accent-soft{background-color:var(--accent-soft)}.bg-accent-soft\\/50{background-color:rgba(207,169,110,0.05)}",
+    );
+  });
+
+  it("emits @supports not (...) transform fallbacks for standalone scale, rotate, and combined transforms", () => {
+    const input = [
+      ".zoom{scale:4.4}",
+      ".spin{rotate:180deg}",
+      ".combo{translate:10px 20px;rotate:45deg;scale:1.2}",
+    ].join("");
+    const out = transformCompatCss(input);
+    expect(out).toContain("@supports not (scale:1){.zoom{transform:scale(4.4)}}");
+    expect(out).toContain("@supports not (rotate:0deg){.spin{transform:rotate(180deg)}}");
+    expect(out).toContain(
+      "@supports not ((translate:0) and (rotate:0deg) and (scale:1)){.combo{transform:translate(10px,20px) rotate(45deg) scale(1.2)}}",
+    );
+  });
+
+  it("honors declared @layer order statements when unwrapping out-of-order @layer blocks", () => {
+    const input = ["@layer base, utilities;", "@layer utilities{.a{color:red}}", "@layer base{.a{color:blue}}"].join(
+      "",
+    );
+    const out = transformCompatCss(input);
+    expect(out).not.toContain("@layer");
+    expect(out.indexOf(".a{color:blue}")).toBeLessThan(out.indexOf(".a{color:red}"));
   });
 });

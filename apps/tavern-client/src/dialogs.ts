@@ -204,14 +204,27 @@ export function showCloseDialog(container: HTMLElement, unknown: boolean, onChoi
     position: "absolute",
     zIndex: "10",
   });
+  dialog.style.display = "block";
   dialog.setAttribute("open", "");
+  const keyTarget = container.ownerDocument.defaultView ?? hostWindow();
   let settled = false;
   const finish = (discard: boolean) => {
     if (settled) return;
     settled = true;
+    keyTarget.removeEventListener("keydown", onKeyDown, true);
     fallbackOverlay.remove();
     onChoice(discard);
   };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    finish(false);
+  };
+  keyTarget.addEventListener("keydown", onKeyDown, true);
+  fallbackOverlay.addEventListener("click", (event) => {
+    if (event.target === fallbackOverlay) finish(false);
+  });
   $stay.on("click", () => finish(false));
   $leave.on("click", () => finish(true));
   $actions.append($stay, $leave);

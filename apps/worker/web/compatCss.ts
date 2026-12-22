@@ -25,6 +25,7 @@ const NAMED_COLORS: Record<string, Rgba> = {
 const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const RGB_COMMA_RE = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+%?))?\s*\)$/i;
 const RGB_SPACE_RE = /^rgba?\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+%?))?\s*\)$/i;
+const LAB_RE = /^lab\(\s*([\d.]+)%?\s+([+-]?[\d.]+)\s+([+-]?[\d.]+)(?:\s*\/\s*([\d.]+%?))?\s*\)$/i;
 const VAR_RE = /^var\(\s*(--[a-z0-9_-]+)\s*(?:,\s*(.+))?\)$/i;
 const DVH_RE = /\b(\d+(?:\.\d+)?)[dsl]vh\b/g;
 const UNKNOWN_LEGACY_PSEUDO_RE = /:(?:popover-open|open|has|modal|user-valid|user-invalid)\b/;
@@ -239,7 +240,41 @@ function parseColorLiteral(raw: string): Rgba | null {
       a: parseAlpha(rgb[4]),
     };
   }
+  const lab = LAB_RE.exec(value);
+  if (lab) {
+    return labToRgba(
+      Number.parseFloat(lab[1]!),
+      Number.parseFloat(lab[2]!),
+      Number.parseFloat(lab[3]!),
+      parseAlpha(lab[4]),
+    );
+  }
   return null;
+}
+
+function labToRgba(L: number, a: number, b: number, alpha: number): Rgba {
+  // CSS Color 4 CIE Lab (D50) -> D50 XYZ -> Bradford D65 XYZ -> linear sRGB -> gamma sRGB
+  const fy = (L + 16) / 116;
+  const fx = a / 500 + fy;
+  const fz = fy - b / 200;
+  const e = 216 / 24389;
+  const k = 24389 / 27;
+  const x50 = (fx ** 3 > e ? fx ** 3 : (116 * fx - 16) / k) * 0.96422;
+  const y50 = L > k * e ? fy ** 3 : L / k;
+  const z50 = (fz ** 3 > e ? fz ** 3 : (116 * fz - 16) / k) * 0.82521;
+  const x65 = 0.9554734527 * x50 - 0.0230985369 * y50 + 0.0632593087 * z50;
+  const y65 = -0.0283697069 * x50 + 1.009995458 * y50 + 0.0210413989 * z50;
+  const z65 = 0.0123140017 * x50 - 0.0205076964 * y50 + 1.3303659366 * z50;
+  const toSrgb = (c: number) => {
+    const clamped = Math.max(0, Math.min(1, c));
+    return (clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * clamped ** (1 / 2.4) - 0.055) * 255;
+  };
+  return {
+    r: toSrgb(3.2404542 * x65 - 1.5371385 * y65 - 0.4985314 * z65),
+    g: toSrgb(-0.969266 * x65 + 1.8760108 * y65 + 0.041556 * z65),
+    b: toSrgb(0.0556434 * x65 - 0.2040259 * y65 + 1.0572252 * z65),
+    a: alpha,
+  };
 }
 
 function formatRgba(color: Rgba): string {
@@ -565,21 +600,82 @@ function translateToTransform(value: string): string | null {
   return null;
 }
 
+function scaleToTransform(value: string): string | null {
+  const tokens = splitCssValueTokens(value.trim());
+  if (tokens.length === 1 && tokens[0] !== "none") {
+    return `scale(${tokens[0]})`;
+  }
+  if (tokens.length === 2) {
+    return `scale(${tokens[0]},${tokens[1]})`;
+  }
+  return null;
+}
+
+function rotateToTransform(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === "none") return null;
+  return `rotate(${trimmed})`;
+}
+
+interface IndividualTransformFallback {
+  guard: string;
+  value: string;
+}
+
+function buildIndividualTransformFallback(
+  parts: { translate?: string; rotate?: string; scale?: string },
+  important: boolean,
+): IndividualTransformFallback | null {
+  const fns: string[] = [];
+  const guards: string[] = [];
+  if (parts.translate) {
+    fns.push(parts.translate);
+    guards.push("(translate:0)");
+  }
+  if (parts.rotate) {
+    fns.push(parts.rotate);
+    guards.push("(rotate:0deg)");
+  }
+  if (parts.scale) {
+    fns.push(parts.scale);
+    guards.push("(scale:1)");
+  }
+  if (fns.length === 0) return null;
+  const guard = guards.length === 1 ? `not ${guards[0]!}` : `not (${guards.join(" and ")})`;
+  return { guard, value: `${fns.join(" ")}${important ? "!important" : ""}` };
+}
+
 function transformRuleBody(
   body: string,
   vars: Map<string, string>,
   inColorMixSupports: boolean,
-): { body: string; translateFallback: string | null } {
+): { body: string; transformFallback: IndividualTransformFallback | null } {
   const decls = parseDeclarations(body);
   const out: ParsedDecl[] = [];
-  let translateFallback: string | null = null;
+  const transformParts: { translate?: string; rotate?: string; scale?: string } = {};
+  let transformImportant = false;
   for (const decl of decls) {
     const expanded = expandLogicalDeclaration(decl);
     const items = expanded ?? [decl];
     for (const item of items) {
       if (item.prop === "translate") {
         const tf = translateToTransform(item.value);
-        if (tf) translateFallback = `${tf}${item.important ? "!important" : ""}`;
+        if (tf) {
+          transformParts.translate = tf;
+          if (item.important) transformImportant = true;
+        }
+      } else if (item.prop === "rotate") {
+        const rf = rotateToTransform(item.value);
+        if (rf) {
+          transformParts.rotate = rf;
+          if (item.important) transformImportant = true;
+        }
+      } else if (item.prop === "scale") {
+        const sf = scaleToTransform(item.value);
+        if (sf) {
+          transformParts.scale = sf;
+          if (item.important) transformImportant = true;
+        }
       }
       if (DVH_RE.test(item.value)) {
         DVH_RE.lastIndex = 0;
@@ -598,39 +694,138 @@ function transformRuleBody(
   }
   return {
     body: out.map(formatDecl).join(";"),
-    translateFallback,
+    transformFallback: buildIndividualTransformFallback(transformParts, transformImportant),
   };
 }
 
-function patchOpaqueColorMixFallback(prevNode: CssNode, supportsBody: string, vars: Map<string, string>): void {
-  if (prevNode.type !== "rule" || prevNode.body === null) return;
-  const innerNodes = parseTopLevel(supportsBody);
-  const replacements = new Map<string, string>();
-  for (const inner of innerNodes) {
-    if (inner.type !== "rule" || inner.body === null) continue;
-    if (inner.header.trim() !== prevNode.header.trim()) continue;
-    for (const decl of parseDeclarations(inner.body)) {
-      if (!decl.value.includes("color-mix(")) continue;
-      const computed = resolveColorMixInValue(decl.value, vars, false);
-      if (computed) replacements.set(decl.prop, computed);
+function patchOpaqueColorMixFallbacks(nodes: CssNode[], vars: Map<string, string>): CssNode[] {
+  const out: CssNode[] = [];
+  // Track the preceding unpatched style rule across consecutive `@supports (color:color-mix(...))` blocks,
+  // because LightningCSS can merge e.g. `.bg-warning,.bg-warning\/6{background-color:var(--warning)}`
+  // ahead of one or more `@supports` overrides.
+  let baseRule: CssNode | null = null;
+
+  for (const node of nodes) {
+    const isColorMixSupports =
+      node.type === "atrule" &&
+      node.body !== null &&
+      /^@supports\b/i.test(node.header) &&
+      node.header.includes("color-mix(");
+
+    if (!isColorMixSupports) {
+      baseRule = node.type === "rule" && node.body !== null ? node : null;
+      out.push(node);
+      continue;
+    }
+
+    if (baseRule && baseRule.body !== null) {
+      const prevSelectors = splitTopLevel(baseRule.header, ",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const prevDecls = parseDeclarations(baseRule.body);
+      const innerNodes = parseTopLevel(node.body!);
+      const remainingSelectors = new Set(prevSelectors);
+      const splitRules: CssNode[] = [];
+
+      for (const inner of innerNodes) {
+        if (inner.type !== "rule" || inner.body === null) continue;
+        const innerSelectors = splitTopLevel(inner.header, ",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const matched = innerSelectors.filter((sel) => remainingSelectors.has(sel));
+        if (matched.length === 0) continue;
+
+        const replacements = new Map<string, string>();
+        for (const decl of parseDeclarations(inner.body)) {
+          if (!decl.value.includes("color-mix(")) continue;
+          const computed = resolveColorMixInValue(decl.value, vars, true);
+          if (computed) replacements.set(decl.prop, computed);
+        }
+        if (replacements.size === 0) continue;
+
+        const patchedBody = prevDecls
+          .map((decl) => {
+            const replacement = replacements.get(decl.prop);
+            return replacement ? { ...decl, value: replacement } : decl;
+          })
+          .map(formatDecl)
+          .join(";");
+
+        for (const sel of matched) remainingSelectors.delete(sel);
+        splitRules.push({ type: "rule", header: matched.join(","), body: patchedBody });
+      }
+
+      if (splitRules.length > 0) {
+        if (remainingSelectors.size === 0 && splitRules.length === 1) {
+          baseRule.header = splitRules[0]!.header;
+          baseRule.body = splitRules[0]!.body;
+        } else {
+          if (remainingSelectors.size === 0) {
+            const idx = out.lastIndexOf(baseRule);
+            if (idx !== -1) out.splice(idx, 1);
+            baseRule = null;
+          } else {
+            baseRule.header = Array.from(remainingSelectors).join(",");
+          }
+          for (const rule of splitRules) out.push(rule);
+        }
+      }
+    }
+
+    out.push(node);
+  }
+  return out;
+}
+
+function reorderDeclaredLayers(nodes: CssNode[]): CssNode[] {
+  const declaredOrder: string[] = [];
+  for (const node of nodes) {
+    if (node.type === "atrule" && node.body === null && /^@layer\b/i.test(node.header)) {
+      const names = node.header
+        .replace(/^@layer\b/i, "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      for (const name of names) {
+        if (!declaredOrder.includes(name)) declaredOrder.push(name);
+      }
     }
   }
-  if (replacements.size === 0) return;
-  const updated = parseDeclarations(prevNode.body).map((decl) => {
-    const replacement = replacements.get(decl.prop);
-    return replacement ? { ...decl, value: replacement } : decl;
-  });
-  prevNode.body = updated.map(formatDecl).join(";");
+  if (declaredOrder.length <= 1) return nodes;
+
+  const byLayer = new Map<string, CssNode[]>();
+  let firstLayerIndex = -1;
+  const nonLayerNodes: CssNode[] = [];
+  for (const node of nodes) {
+    if (node.type === "atrule" && node.body !== null && /^@layer\b/i.test(node.header)) {
+      const name = node.header.replace(/^@layer\b/i, "").trim();
+      if (firstLayerIndex === -1) firstLayerIndex = nonLayerNodes.length;
+      if (!declaredOrder.includes(name)) declaredOrder.push(name);
+      const list = byLayer.get(name) ?? [];
+      list.push(node);
+      byLayer.set(name, list);
+      continue;
+    }
+    nonLayerNodes.push(node);
+  }
+  if (firstLayerIndex === -1) return nodes;
+
+  const orderedLayers: CssNode[] = [];
+  for (const name of declaredOrder) {
+    const list = byLayer.get(name);
+    if (list) orderedLayers.push(...list);
+  }
+  return [...nonLayerNodes.slice(0, firstLayerIndex), ...orderedLayers, ...nonLayerNodes.slice(firstLayerIndex)];
 }
 
 function emitStyleRule(header: string, body: string, vars: Map<string, string>, inColorMixSupports: boolean): string {
-  const { body: nextBody, translateFallback } = transformRuleBody(body, vars, inColorMixSupports);
+  const { body: nextBody, transformFallback } = transformRuleBody(body, vars, inColorMixSupports);
   const { legacy, modern } = downlevelSelectorList(header);
   const chunks: string[] = [];
   if (legacy) {
     chunks.push(`${legacy}{${nextBody}}`);
-    if (translateFallback) {
-      chunks.push(`@supports not (translate:0){${legacy}{transform:${translateFallback}}}`);
+    if (transformFallback) {
+      chunks.push(`@supports ${transformFallback.guard}{${legacy}{transform:${transformFallback.value}}}`);
     }
   }
   if (modern) {
@@ -639,19 +834,9 @@ function emitStyleRule(header: string, body: string, vars: Map<string, string>, 
   return chunks.join("");
 }
 
-function transformNodes(nodes: CssNode[], vars: Map<string, string>, inColorMixSupports: boolean): string {
-  // First pass: patch Tailwind v4 opaque fallback rules immediately preceding `@supports (color:color-mix(...))`.
-  for (let i = 1; i < nodes.length; i += 1) {
-    const current = nodes[i]!;
-    if (
-      current.type === "atrule" &&
-      current.body !== null &&
-      /^@supports\b/i.test(current.header) &&
-      current.header.includes("color-mix(")
-    ) {
-      patchOpaqueColorMixFallback(nodes[i - 1]!, current.body, vars);
-    }
-  }
+function transformNodes(rawNodes: CssNode[], vars: Map<string, string>, inColorMixSupports: boolean): string {
+  const ordered = reorderDeclaredLayers(rawNodes);
+  const nodes = patchOpaqueColorMixFallbacks(ordered, vars);
 
   const output: string[] = [];
   for (const node of nodes) {
