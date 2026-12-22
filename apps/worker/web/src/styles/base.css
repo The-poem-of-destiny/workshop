@@ -49,7 +49,7 @@
   --text: #f0efe9;
   --muted: #b8b5ad;
   --dim: #a4a199;
-  --accent: #cfa96e;
+  --accent: var(--color-accent);
   --accent-strong: #e8cb99;
   --accent-ink: #151619;
   --accent-soft: rgba(207, 169, 110, 0.1);

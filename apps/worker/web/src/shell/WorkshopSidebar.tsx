@@ -34,12 +34,19 @@ const TAG_TONE_HUES = [
   "[--tag-hue:#eb9486]",
 ] as const;
 
-const TAG_PILL_BTN =
-  "rounded-md border border-[color-mix(in_srgb,var(--tag-hue)_34%,rgba(255,255,255,0.14))] bg-[color-mix(in_srgb,var(--tag-hue)_9%,rgba(255,255,255,0.035))] px-2.25 py-1 text-xs text-[color-mix(in_srgb,var(--tag-hue)_24%,#e6eaf2)] transition-colors hover:enabled:border-[color-mix(in_srgb,var(--tag-hue)_62%,transparent)] hover:enabled:bg-[color-mix(in_srgb,var(--tag-hue)_15%,transparent)] hover:enabled:text-[#f6f4ee] aria-pressed:border-transparent aria-pressed:bg-[var(--tag-hue)] aria-pressed:font-semibold aria-pressed:text-[#12141a] aria-pressed:hover:enabled:bg-[color-mix(in_srgb,var(--tag-hue)_90%,#fff)]";
+// Without color-mix, generated fallback colors can use the same hue for text and fill.
+const CHIP_CONTRAST =
+  "not-supports-[color:color-mix(in_srgb,red,blue)]:aria-[pressed=false]:bg-[#ffffff09]! not-supports-[color:color-mix(in_srgb,red,blue)]:aria-[pressed=false]:text-[#e6eaf2]!";
+
+const TAG_PILL_BTN = clsx(
+  CHIP_CONTRAST,
+  "rounded-md border border-[color-mix(in_srgb,var(--tag-hue)_34%,rgba(255,255,255,0.14))] bg-[color-mix(in_srgb,var(--tag-hue)_9%,rgba(255,255,255,0.035))] px-2.25 py-1 text-xs text-[color-mix(in_srgb,var(--tag-hue)_24%,#e6eaf2)] transition-colors hover:enabled:border-[color-mix(in_srgb,var(--tag-hue)_62%,transparent)] hover:enabled:bg-[color-mix(in_srgb,var(--tag-hue)_15%,transparent)] hover:enabled:text-[#f6f4ee] aria-pressed:border-transparent aria-pressed:bg-[var(--tag-hue)] aria-pressed:font-semibold aria-pressed:text-[#12141a] aria-pressed:hover:enabled:bg-[color-mix(in_srgb,var(--tag-hue)_90%,#fff)]",
+);
 
 function filterChipClass(active: boolean, hueClass = "[--chip-hue:#cfa96e]"): string {
   return clsx(
     hueClass,
+    CHIP_CONTRAST,
     "inline-flex min-h-8.5 w-full min-w-0 items-center justify-start gap-1.5 whitespace-nowrap rounded-md border px-2.5 py-1.25 text-compact transition-colors max-sm:min-h-9.5",
     active
       ? "border-transparent bg-[var(--chip-hue)] font-semibold text-[#12141a] hover:bg-[color-mix(in_srgb,var(--chip-hue)_90%,#fff)]"

@@ -4,7 +4,9 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
 import { defineConfig } from "vite";
-import { transformCompatCss } from "./compatCss.ts";
+
+// Paired Android WebView and iOS WebKit targets for Tailwind v4.
+const webTargets = ["chrome111", "safari16.4"];
 
 function webBuildRevision(): string {
   const checkout = fileURLToPath(new URL(".", import.meta.url));
@@ -37,19 +39,6 @@ export default defineConfig(({ command, mode }) => {
     plugins: [
       react(),
       tailwindcss(),
-      {
-        name: "workshop-compat-css",
-        enforce: "post",
-        generateBundle(_options, bundle) {
-          for (const asset of Object.values(bundle)) {
-            if (asset.type === "asset" && asset.fileName.endsWith(".css")) {
-              const source =
-                typeof asset.source === "string" ? asset.source : Buffer.from(asset.source).toString("utf8");
-              asset.source = transformCompatCss(source);
-            }
-          }
-        },
-      } satisfies Plugin,
       ...(localPreview
         ? [
             {
@@ -78,7 +67,7 @@ export default defineConfig(({ command, mode }) => {
       rolldownOptions: {
         output: {
           minify: {
-            compress: { target: ["es2020", "chrome83", "safari14"] },
+            compress: { target: webTargets },
             mangle: true,
           },
         },
@@ -88,8 +77,8 @@ export default defineConfig(({ command, mode }) => {
       outDir: "dist",
       emptyOutDir: true,
       manifest: true,
-      target: ["chrome83", "safari14"],
-      cssTarget: ["chrome83", "safari14"],
+      target: webTargets,
+      cssTarget: webTargets,
       minify: "terser",
       terserOptions: {
         ecma: 2020,
@@ -101,7 +90,7 @@ export default defineConfig(({ command, mode }) => {
       rolldownOptions: {
         output: {
           minify: {
-            compress: { target: ["es2020", "chrome83", "safari14"] },
+            compress: { target: webTargets },
             mangle: true,
           },
         },

@@ -154,6 +154,10 @@ const OVERLAY_STYLE = `
   outline: 2px solid #e8cb99;
   outline-offset: -2px;
 }
+/* Probe the actual cascade used by the embedded page before loading it. */
+@layer cw-probe {
+  .cw-frame { --cw-has-layers: 1; }
+}
 .cw-frame {
   box-sizing: border-box;
   display: block;
@@ -578,7 +582,13 @@ function showOverlay() {
       if (retry) openWindow();
     },
   });
-  const close = closeGuard.request;
+  const requestClose = closeGuard.request;
+  function close() {
+    // No document was opened on an unsupported engine, so there is nothing to discard.
+    if (!unsupported) return requestClose();
+    closeOverlay();
+    return true;
+  }
 
   const bar = hostDocument.createElement("div");
   bar.className = "cw-bar";
@@ -675,8 +685,14 @@ function showOverlay() {
   hostDocument.body.append(overlay);
   const { width, height } = frame.getBoundingClientRect();
   if (!frame.isConnected || !(width > 0 && height > 0)) throw new WindowSizeError();
+  const unsupported =
+    typeof host.getComputedStyle === "function" &&
+    host.getComputedStyle(frame).getPropertyValue("--cw-has-layers").trim() !== "1";
   startup = monitorStartup(card, frame, () => {
-    if (close()) retry = true;
+    if (unsupported) {
+      closeOverlay();
+      openWindow();
+    } else if (requestClose()) retry = true;
   });
   closeButton.focus();
 
@@ -705,6 +721,10 @@ function showOverlay() {
     if (event.target === backdrop) close();
   });
 
+  if (unsupported) {
+    startup.unsupportedLayout();
+    return;
+  }
   const origin = workshopOrigin();
   const target = new URL("/", origin);
   target.searchParams.set("embed", "1");

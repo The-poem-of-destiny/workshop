@@ -218,6 +218,33 @@ export async function checkTavernStartup({ browser, check, base, screenshot, obs
             /private-sentinel|private\.test|https?:\/\/|\[object Object\]|e2e_client_build_token/,
           );
         }
+        // Discard unsupported layer blocks before layout, as a pre-@layer engine would.
+        await page.evaluate(() => {
+          const append = ShadowRoot.prototype.append;
+          ShadowRoot.prototype.append = function (...nodes) {
+            for (const node of nodes) {
+              if (!(node instanceof HTMLStyleElement)) continue;
+              const sheet = new CSSStyleSheet();
+              sheet.replaceSync(node.textContent);
+              node.textContent = Array.from(sheet.cssRules, (rule) => rule.cssText)
+                .filter((text) => !text.startsWith("@layer "))
+                .join("\n");
+            }
+            return append.apply(this, nodes);
+          };
+        });
+        await open();
+        await failure.getByText(/WebView 111/).waitFor();
+        assert.equal(await frame.getAttribute("src"), null);
+        await screenshot(page, `tt-unsupported-${device}`);
+        await failure.getByRole("button", { name: "重试" }).click();
+        await page.clock.fastForward(16_000);
+        await failure.getByText(/WebView 111/).waitFor();
+        const layoutLogs = (await logs()).slice(entries.length).filter(({ level }) => level === "error");
+        assert.equal(layoutLogs.length, 2);
+        for (const entry of layoutLogs) assert.match(entry.text, /CW-LAYOUT/);
+        await close.click();
+        await frame.waitFor({ state: "detached" });
         assert.equal(await script.evaluate(() => window.hostWrites), 0);
       } finally {
         await page.close();

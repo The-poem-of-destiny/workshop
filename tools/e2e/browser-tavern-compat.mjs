@@ -65,6 +65,88 @@ async function mockDeviceAuthorization(context, base) {
   return authorized.resolve;
 }
 
+async function assertReadableText(control, label) {
+  await control.waitFor();
+  const { ratio, colors } = await control.evaluate((element) => {
+    // Let the browser convert CSS colors to sRGB and composite translucent backgrounds.
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const pixel = canvas.getContext("2d", { willReadFrequently: true });
+    const backgrounds = [];
+    for (let node = element; node; node = node.parentElement) {
+      backgrounds.push(getComputedStyle(node).backgroundColor);
+    }
+    const paint = (color) => {
+      pixel.fillStyle = color;
+      pixel.fillRect(0, 0, 1, 1);
+    };
+    const luminance = () =>
+      Array.from(pixel.getImageData(0, 0, 1, 1).data, (value) => {
+        const s = value / 255;
+        return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      }).reduce((sum, value, i) => sum + value * [0.2126, 0.7152, 0.0722, 0][i], 0);
+    paint(getComputedStyle(document.documentElement).colorScheme.includes("dark") ? "#000" : "#fff");
+    for (const background of backgrounds.reverse()) paint(background);
+    const bg = luminance();
+    const textColor = getComputedStyle(element).color;
+    paint(textColor);
+    const fg = luminance();
+    return {
+      ratio: (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05),
+      colors: [textColor, pixel.fillStyle, ...backgrounds],
+    };
+  });
+  assert.ok(
+    ratio >= 4.5,
+    `${label} text contrast is ${ratio.toFixed(2)}:1, expected at least 4.5:1 (${colors.join(" / ")})`,
+  );
+}
+
+async function checkCatalogueLayout(site, card, isMobile, projectType) {
+  await card.waitFor();
+  const cardFits = await card.evaluate((element) => {
+    const { left, right } = element.getBoundingClientRect();
+    return left >= 0 && right <= document.documentElement.clientWidth + 1;
+  });
+  assert.ok(cardFits, "published work fits the catalogue without horizontal scrolling");
+  if (isMobile) await site.getByRole("button", { name: "打开导航与筛选" }).click();
+  const sidebar = site.getByRole(isMobile ? "dialog" : "complementary", { name: "工坊导航与筛选" });
+  await sidebar.waitFor();
+  if (!isMobile) {
+    const sidebarBox = await sidebar.boundingBox();
+    const cardBox = await card.boundingBox();
+    assert.ok(
+      sidebarBox && cardBox && sidebarBox.x + sidebarBox.width <= cardBox.x + 1,
+      "filters and catalogue sit side by side",
+    );
+  }
+  await assertReadableText(sidebar.getByRole("button", { name: projectType, exact: true }), "inactive category");
+  await assertReadableText(sidebar.getByRole("button", { name: "全部分类", exact: true }), "active category");
+  if (isMobile) await sidebar.getByRole("button", { name: "关闭导航与筛选" }).click();
+}
+
+async function checkDetailLayout(detail, login, isMobile) {
+  await login.waitFor();
+  const layout = await detail.evaluate((element) => {
+    const { left, top, right, bottom } = element.getBoundingClientRect();
+    return { left, top, right, bottom, width: document.documentElement.clientWidth, height: innerHeight };
+  });
+  const { left, top, right, bottom, width, height } = layout;
+  assert.ok(left >= -1 && top >= -1 && right <= width + 1 && bottom <= height + 1, "detail stays inside the iframe");
+  if (isMobile) {
+    assert.ok(left <= 1 && top <= 1 && right >= width - 1 && bottom >= height - 1, "mobile detail fills its viewport");
+    await detail.getByRole("button", { name: "返回", exact: true }).waitFor();
+  } else {
+    // A reserved scrollbar gutter can offset the dialog's visual midpoint.
+    assert.ok(
+      left > 0 && right < width && top > 0 && Math.abs(left + right - width) <= 24,
+      `desktop detail is centered with gutters (${left.toFixed(1)}px and ${(width - right).toFixed(1)}px)`,
+    );
+    await detail.getByRole("button", { name: "关闭", exact: true }).waitFor();
+  }
+  await assertReadableText(login, "detail login action");
+}
+
 export async function checkTavernCompatibility({ browser, base, check, observePage, screenshot }, bundle, project) {
   for (const isMobile of [false, true]) {
     for (const limited of [false, true]) {
@@ -92,12 +174,16 @@ export async function checkTavernCompatibility({ browser, base, check, observePa
           const frameElement = page.locator("iframe.cw-frame");
           const site = frameElement.contentFrame();
           const catalogue = site.getByRole("region", { name: "作品目录" });
-          await catalogue.getByRole("button", { name: project.title, exact: true }).click();
+          const card = catalogue.getByRole("button", { name: project.title, exact: true });
+          if (!limited) await checkCatalogueLayout(site, card, isMobile, project.projectType);
+          await card.click();
           assert.equal(new URL(await frameElement.getAttribute("src")).origin, siteOrigin);
           assert.notEqual(siteOrigin, new URL(page.url()).origin);
           const detail = site.getByRole("dialog", { name: project.title, exact: true });
+          const login = detail.getByRole("button", { name: "使用 Discord 登录后安装" });
+          if (!limited) await checkDetailLayout(detail, login, isMobile);
           const popupReady = context.waitForEvent("page");
-          await detail.getByRole("button", { name: "使用 Discord 登录后安装" }).click();
+          await login.click();
           const popup = await popupReady;
           await popup.getByText("Fixture provider authorized").waitFor();
           await popup.close();
