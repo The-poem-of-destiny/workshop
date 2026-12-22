@@ -26,7 +26,10 @@ it("keeps completed outcomes on failure and clears them when retrying", () => {
     currentTitle: "B",
     outcomes: [{ id: "a", title: "A", status: "succeeded" as const }],
   };
-  const failed = batchTask({ phase: "running", progress }, { type: "error", error: "offline" });
+  const failed = batchTask(
+    { phase: "running", progress },
+    { type: "error", error: { message: "网络连接失败，请检查网络后重试。", detail: "offline" } },
+  );
   expect(failed).toMatchObject({ phase: "failed", progress });
   const next = { ...progress, current: 0, currentTitle: "A", outcomes: [] };
   expect(batchTask(failed, { type: "start", progress: next })).toEqual({ phase: "running", progress: next });

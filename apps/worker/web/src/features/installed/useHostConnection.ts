@@ -1,6 +1,6 @@
 import type { InstallScan } from "@workshop/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, formatUserError, type MeResponse } from "../../api";
+import { api, formatUserErrorDetail, type MeResponse } from "../../api";
 import type { ToastInput } from "../../components/ui/toast";
 import {
   createInstallBridge,
@@ -38,7 +38,7 @@ const HANDSHAKE_TIMEOUT_ERROR = "连接 SillyTavern 超时，请确认酒馆内�
 const HOST_ORIGIN_STORAGE_KEY = "cw_embed_host_origin";
 
 type Feedback = {
-  setError: (message: string | null) => void;
+  setError: (message: string | null, detail?: string | null) => void;
   pushToast: (input: ToastInput) => void;
   dismissToastByKey: (dedupeKey: string) => void;
 };
@@ -162,7 +162,8 @@ export function useHostConnection({
       const scan = await bridge.scan(worldbooks);
       setContext((previous) => (previous ? { ...previous, installationScan: scan } : previous));
     } catch (reason) {
-      setError(`扫描失败：${formatUserError(reason)}`);
+      const formatted = formatUserErrorDetail(reason);
+      setError(`扫描失败：${formatted.message}`, formatted.detail);
     } finally {
       setScanning(false);
     }
@@ -210,22 +211,27 @@ export function useHostConnection({
     dismissToastByKey("host-install-completion");
     const rescanBooks = context?.installationScan?.scope.worldbooks ?? worldbooks;
     const scope = { worldbooks: rescanBooks, character: context?.installationScan?.scope.character ?? null };
-    let writeError: string | null = null;
+    let writeError: { message: string; detail: string | null } | null = null;
     try {
       setReceipt({ ...(await write(bridge)), scope });
     } catch (reason) {
-      writeError = recordOnly
-        ? `请重新扫描确认安装记录。恢复操作不改动作品内容。${formatUserError(reason)}`
-        : `${failureLabel}失败，可能已有部分写入；请检查世界书和重新扫描结果：${formatUserError(reason)}`;
-      setError(writeError);
+      const formatted = formatUserErrorDetail(reason);
+      const primary = recordOnly
+        ? `请重新扫描确认安装记录。恢复操作不改动作品内容。${formatted.message}`
+        : /^(?:转换中途出错|修复中途出错)/.test(formatted.message)
+          ? formatted.message
+          : `${failureLabel}失败，可能已有部分写入；请检查世界书和重新扫描结果：${formatted.message}`;
+      writeError = { message: primary, detail: formatted.detail };
+      setError(primary, formatted.detail);
     } finally {
       try {
         const scan = await bridge.scan(rescanBooks);
         setContext((previous) => (previous ? { ...previous, installationScan: scan } : previous));
       } catch (reason) {
-        setError(
-          `${writeError ? `${writeError}；` : ""}${label}后重新扫描失败，请手动重新扫描并检查世界书：${formatUserError(reason)}`,
-        );
+        const rescanError = formatUserErrorDetail(reason);
+        const prefix = writeError ? `${writeError.message.replace(/[。；]+$/, "")}；` : "";
+        const combinedDetail = [writeError?.detail, rescanError.detail].filter(Boolean).join("\n") || null;
+        setError(`${prefix}${label}后重新扫描失败，请手动重新扫描并检查世界书：${rescanError.message}`, combinedDetail);
       }
       setBusy(false);
     }

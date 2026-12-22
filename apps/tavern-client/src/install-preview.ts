@@ -13,6 +13,7 @@ import {
   installedDifferences,
 } from "./install-discovery.js";
 import { startInstanceId } from "./install-discovery-helpers.js";
+import { extractDiagnostic, InstallDiagnosticError } from "./install-error.js";
 import {
   copy,
   countStartEntries,
@@ -89,25 +90,51 @@ function incomingWorldbook(intent: InstallIntent, compatibilityMode: boolean) {
   const text = intent.files!.worldbook;
   if (typeof text !== "string" || !text.trim()) throw new Error("世界书文件为空或格式不正确");
   const project = intent.project!;
-  return worldbookEntries(JSON.parse(text)).map(({ entry, entryKey }) => {
-    // Source identifiers locate the entry in a release. Neither is a host row ID.
-    const item = copy(entry);
-    delete item.uid;
-    delete item.id;
-    if (item.extensions == null) delete item.extensions;
-    if (item.extra == null) delete item.extra;
-    if (!isRow(item)) throw new Error("世界书条目字段格式错误");
-    const formatContext = {
-      projectType: intent.project?.projectType,
-      projectTitle: intent.project?.title,
-    };
-    const formattedName = compatibilityMode
-      ? formatCompatibilityWorldbookEntryName(item, formatContext)
-      : formatWorldbookEntryName(item, formatContext);
-    item.name = formattedName;
-    if ("comment" in item) item.comment = formattedName;
-    if (typeof item.content === "string") item.content = cleanIncomingLegacy(item.content);
-    return writeEntry(item, { projectId: project.id, version: project.version, key: entryKey });
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    throw new InstallDiagnosticError(
+      "无法读取世界书文件，内容格式有误，请重新获取整个版本。",
+      `世界书 JSON 解析失败：${extractDiagnostic(error) ?? "未知错误"}`,
+      { cause: error },
+    );
+  }
+  return worldbookEntries(parsed).map(({ entry, entryKey }, index) => {
+    const rawName =
+      entry && typeof entry === "object"
+        ? String(
+            (entry as Record<string, unknown>).comment || (entry as Record<string, unknown>).name || entryKey || "",
+          ).trim()
+        : String(entryKey || "").trim();
+    let displayName = rawName || "未命名条目";
+    try {
+      // Source identifiers locate the entry in a release. Neither is a host row ID.
+      const item = copy(entry);
+      delete item.uid;
+      delete item.id;
+      if (item.extensions == null) delete item.extensions;
+      if (item.extra == null) delete item.extra;
+      if (!isRow(item)) throw new Error("世界书条目字段格式错误");
+      const formatContext = {
+        projectType: intent.project?.projectType,
+        projectTitle: intent.project?.title,
+      };
+      const formattedName = compatibilityMode
+        ? formatCompatibilityWorldbookEntryName(item, formatContext)
+        : formatWorldbookEntryName(item, formatContext);
+      if (formattedName) displayName = formattedName;
+      item.name = formattedName;
+      if ("comment" in item) item.comment = formattedName;
+      if (typeof item.content === "string") item.content = cleanIncomingLegacy(item.content);
+      return writeEntry(item, { projectId: project.id, version: project.version, key: entryKey });
+    } catch (error) {
+      throw new InstallDiagnosticError(
+        `世界书条目「${displayName}」（第 ${index + 1} 条）格式有误，无法生成预览，请联系作者检查或重新获取版本。`,
+        `世界书条目「${displayName}」（第 ${index + 1} 条）：${extractDiagnostic(error) ?? "未知错误"}`,
+        { cause: error },
+      );
+    }
   });
 }
 
@@ -118,28 +145,39 @@ function incomingRegex(intent: InstallIntent) {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
-  } catch {
-    throw new Error("无法读取正则文件，请检查文件格式");
+  } catch (error) {
+    throw new InstallDiagnosticError(
+      "无法读取正则文件，请检查文件格式或重新获取整个版本。",
+      `正则 JSON 解析失败：${extractDiagnostic(error) ?? "未知错误"}`,
+      { cause: error },
+    );
   }
-  const regex: Row[] = regexEntries(raw).map((row) => ({
-    script_name: row.scriptName,
-    enabled: row.disabled !== true && row.disable !== true && row.enabled !== false,
-    find_regex: String(row.findRegex ?? row.find_regex ?? ""),
-    replace_string: row.replaceString,
-    trim_strings: row.trimStrings ?? row.trim_strings ?? [],
-    source: row.source ?? {
-      user_input: Array.isArray(row.placement) && row.placement.includes(1),
-      ai_output: Array.isArray(row.placement) && row.placement.includes(2),
-      slash_command: Array.isArray(row.placement) && row.placement.includes(3),
-      world_info: Array.isArray(row.placement) && row.placement.includes(5),
-      reasoning: Array.isArray(row.placement) && row.placement.includes(6),
-    },
-    destination: row.destination ?? { display: Boolean(row.markdownOnly), prompt: Boolean(row.promptOnly) },
-    run_on_edit: Boolean(row.runOnEdit ?? row.run_on_edit),
-    min_depth: row.minDepth ?? row.min_depth ?? null,
-    max_depth: row.maxDepth ?? row.max_depth ?? null,
-  }));
-  return regex;
+  try {
+    return regexEntries(raw).map((row) => ({
+      script_name: row.scriptName,
+      enabled: row.disabled !== true && row.disable !== true && row.enabled !== false,
+      find_regex: String(row.findRegex ?? row.find_regex ?? ""),
+      replace_string: row.replaceString,
+      trim_strings: row.trimStrings ?? row.trim_strings ?? [],
+      source: row.source ?? {
+        user_input: Array.isArray(row.placement) && row.placement.includes(1),
+        ai_output: Array.isArray(row.placement) && row.placement.includes(2),
+        slash_command: Array.isArray(row.placement) && row.placement.includes(3),
+        world_info: Array.isArray(row.placement) && row.placement.includes(5),
+        reasoning: Array.isArray(row.placement) && row.placement.includes(6),
+      },
+      destination: row.destination ?? { display: Boolean(row.markdownOnly), prompt: Boolean(row.promptOnly) },
+      run_on_edit: Boolean(row.runOnEdit ?? row.run_on_edit),
+      min_depth: row.minDepth ?? row.min_depth ?? null,
+      max_depth: row.maxDepth ?? row.max_depth ?? null,
+    }));
+  } catch (error) {
+    throw new InstallDiagnosticError(
+      "正则文件格式有误，无法解析，请重新获取整个版本。",
+      `正则文件解析失败：${extractDiagnostic(error) ?? "未知错误"}`,
+      { cause: error },
+    );
+  }
 }
 
 function incomingStart(intent: InstallIntent, compatibilityMode: boolean): StartContentPack | null {
@@ -149,8 +187,26 @@ function incomingStart(intent: InstallIntent, compatibilityMode: boolean): Start
   if (compatibilityMode) {
     throw new Error("当前角色卡兼容版本不支持开局设定包，请升级至 v4.4 及以上版本角色卡后安装");
   }
-  const raw: unknown = JSON.parse(intent.files.start);
-  const normalized = normalizeStartContentPack(raw, intent.project!.id);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(intent.files.start);
+  } catch (error) {
+    throw new InstallDiagnosticError(
+      "无法读取开局设定包，内容格式有误，请重新获取整个版本。",
+      `开局设定包 JSON 解析失败：${extractDiagnostic(error) ?? "未知错误"}`,
+      { cause: error },
+    );
+  }
+  let normalized: StartContentPack;
+  try {
+    normalized = normalizeStartContentPack(raw, intent.project!.id);
+  } catch (error) {
+    throw new InstallDiagnosticError(
+      "开局设定包格式有误，无法解析，请重新获取整个版本。",
+      `开局设定包解析失败：${extractDiagnostic(error) ?? "未知错误"}`,
+      { cause: error },
+    );
+  }
   if (normalized.openings.length + normalized.contents.length === 0) {
     throw new Error("开局设定包没有有效条目");
   }
@@ -445,6 +501,23 @@ function safeReadIndex(rows: Row[]) {
   }
 }
 
+function updateBookIndexWithContext(
+  rows: Row[],
+  name: string,
+  removeProjectId: string | null,
+  details: ReturnType<typeof indexProject> | null,
+): Row[] {
+  try {
+    return updateIndexAutoHeal(rows, removeProjectId, details);
+  } catch (error) {
+    throw new InstallDiagnosticError(
+      `世界书「${name}」的安装记录索引异常，请先在「已安装模组」扫描并修复后重试。`,
+      `世界书「${name}」：${extractDiagnostic(error) ?? "未知错误"}`,
+      { cause: error },
+    );
+  }
+}
+
 export function plannedBookRows(
   snapshot: Snapshot,
   old: Group | null | undefined,
@@ -485,7 +558,7 @@ export function plannedBookRows(
         // Uninstalling a valid mod must not be blocked by an unrelated damaged index entry.
       }
     } else {
-      next = updateIndexAutoHeal(next, name === source ? projectId : null, adding ? details : null);
+      next = updateBookIndexWithContext(next, name, name === source ? projectId : null, adding ? details : null);
     }
   }
   if (shouldCleanLegacyRegexManifest(old, intent)) {
@@ -679,7 +752,18 @@ function linkBook(book: Row[], regex: Row[], start: StartContentPack | null) {
   const copyId = ruleIdentity(regex[0]?.id, "")?.regexCopy;
   const regexCopy = copyId && regex.every((row) => ruleIdentity(row.id, "")?.regexCopy === copyId) ? copyId : undefined;
   if (!regexCopy && !start) return book;
-  return book.map((row) => writeEntry(row, { ...identity(row)!, regexCopy, startSlot: start?.id }));
+  return book.map((row, index) => {
+    try {
+      return writeEntry(row, { ...identity(row)!, regexCopy, startSlot: start?.id });
+    } catch (error) {
+      const entryName = String(row.comment || row.name || "").trim() || "未命名条目";
+      throw new InstallDiagnosticError(
+        `世界书条目「${entryName}」（第 ${index + 1} 条）格式异常，无法完成关联，请联系作者检查或重新获取版本。`,
+        `世界书条目「${entryName}」（第 ${index + 1} 条）：${extractDiagnostic(error) ?? "未知错误"}`,
+        { cause: error },
+      );
+    }
+  });
 }
 
 async function inspectTargets(

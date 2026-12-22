@@ -1,5 +1,5 @@
 import type { InstallFileSet, InstallPreview, InstallProject } from "@workshop/contracts";
-import { formatUserError } from "../../api";
+import { DiagnosticError, formatUserErrorDetail } from "../../api";
 import {
   type InstallBridge,
   type InstallCompletion,
@@ -9,7 +9,11 @@ import {
 import { matchesInstallIntent } from "./installReview";
 
 type Item = { id: string; title: string };
-type Outcome = Item & { status: "succeeded" | "skipped" | "failed" | "uncertain" | "notRun"; detail?: string };
+type Outcome = Item & {
+  status: "succeeded" | "skipped" | "failed" | "uncertain" | "notRun";
+  detail?: string;
+  diagnostic?: string;
+};
 export type BatchOperationProgress = {
   current: number;
   total: number;
@@ -37,7 +41,7 @@ type BatchBridge = Pick<InstallBridge, "preview" | "cancel" | "confirm">;
 
 // Once confirm is dispatched an unclassified rejection (including older hosts)
 // is not proof of a clean failure. Never run the next job on that assumption.
-class BatchPauseError extends Error {}
+class BatchPauseError extends DiagnosticError {}
 
 export async function confirmBatchPreview(bridge: BatchBridge, preview: InstallPreview): Promise<BatchStep> {
   // Legacy hosts report lossy regex rewrites as free text, including when removing old rules.
@@ -48,15 +52,20 @@ export async function confirmBatchPreview(bridge: BatchBridge, preview: InstallP
   try {
     const result = await bridge.confirm(preview.previewId);
     if (result.instanceId !== preview.instanceId || result.action !== preview.action) {
-      throw new UncertainInstallError("partial_write");
+      throw new UncertainInstallError("partial_write", "酒馆返回的安装确认实例与预览不一致");
     }
     return { status: "succeeded", result };
   } catch (reason) {
     if (reason instanceof InstallNotStartedError) throw reason;
-    const warning =
-      reason instanceof UncertainInstallError ? reason.message : new UncertainInstallError("partial_write").message;
+    const uncertain = reason instanceof UncertainInstallError ? reason : new UncertainInstallError("partial_write");
+    const fallback = reason instanceof UncertainInstallError ? null : formatUserErrorDetail(reason);
+    const diagnostic =
+      uncertain.diagnostic ??
+      fallback?.detail ??
+      (fallback?.message && fallback.message !== "操作未完成，请稍后重试。" ? fallback.message : null);
     const book = preview.target.worldbook;
-    throw new BatchPauseError(book ? `${warning} 扫描时请勾选「${book}」。` : warning, { cause: reason });
+    const warning = book ? `${uncertain.message} 扫描时请勾选「${book}」。` : uncertain.message;
+    throw new BatchPauseError(warning, diagnostic, { cause: reason });
   }
 }
 
@@ -97,10 +106,23 @@ export async function runBatchQueue(
       outcomes.push({ id, title, status: "succeeded" });
     } catch (reason) {
       if (reason instanceof BatchPauseError) {
-        outcomes.push({ id, title, status: "uncertain", detail: reason.message });
+        outcomes.push({
+          id,
+          title,
+          status: "uncertain",
+          detail: reason.message,
+          ...(reason.diagnostic ? { diagnostic: reason.diagnostic } : {}),
+        });
         break;
       }
-      outcomes.push({ id, title, status: "failed", detail: formatUserError(reason) });
+      const formatted = formatUserErrorDetail(reason);
+      outcomes.push({
+        id,
+        title,
+        status: "failed",
+        detail: formatted.message,
+        ...(formatted.detail ? { diagnostic: formatted.detail } : {}),
+      });
     }
   }
   const current = outcomes.length;

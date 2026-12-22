@@ -79,6 +79,15 @@ export class DeferredView extends Component<{ title: string; children: ReactNode
     );
   }
 }
+function formatHostContextError(rawError: string | undefined): { message: string | null; detail: string | null } {
+  if (!rawError) return { message: null, detail: null };
+  if (/[\u4e00-\u9fff]/.test(rawError)) return { message: rawError, detail: null };
+  return {
+    message: "无法连接 SillyTavern，请确认酒馆内的工坊脚本正在运行并重新打开工坊。",
+    detail: rawError,
+  };
+}
+
 export function WorkshopWorkspaces({
   view,
   onDirtyChange,
@@ -178,6 +187,7 @@ export function WorkshopWorkspaces({
       })
       .catch((reason) => setError(formatUserError(reason)));
   };
+  const hostContextError = formatHostContextError(context?.error);
   const canManageSubmissionToken = Boolean(me && !me.banned);
   if (view === "toolbox") {
     return (
@@ -318,13 +328,8 @@ export function WorkshopWorkspaces({
         worldbooks={context?.worldbooks ?? null}
         characterName={context?.characterName ?? null}
         installBlock={installBlock}
-        error={
-          context?.error
-            ? /[\u4e00-\u9fff]/.test(context.error)
-              ? context.error
-              : "无法连接 SillyTavern，请确认酒馆内的工坊脚本正在运行并重新打开工坊。"
-            : null
-        }
+        error={hostContextError.message}
+        errorDetail={hostContextError.detail}
         loading={installedLoading || installedPending || (embedded && context === null)}
         scanning={scanning}
         converting={converting}

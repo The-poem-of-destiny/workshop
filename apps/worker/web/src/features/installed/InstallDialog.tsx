@@ -1,7 +1,8 @@
 import type { InstallIntent, InstallPreview, InstallScan } from "@workshop/contracts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { formatUserError } from "../../api";
+import { formatUserErrorDetail, type UserFacingError } from "../../api";
 import { Button } from "../../components/ui/button";
+import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { type InstallBridge, type InstallCompletion, UncertainInstallError } from "../../lib/install-bridge";
 import {
@@ -101,7 +102,7 @@ function InstallSession({
   const [preview, setPreview] = useState<InstallPreview | null>(null);
   const [completed, setCompleted] = useState<InstallCompletion | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<UserFacingError | null>(null);
   const [stale, setStale] = useState(false);
   const [uncertain, setUncertain] = useState<UncertainInstallError | null>(null);
   const active = useRef(true);
@@ -172,14 +173,14 @@ function InstallSession({
       );
       if (!active.current || !matchesInstallIntent(intent, next)) {
         await bridge.cancel(next.previewId);
-        if (active.current) setError("预览与所选操作不符，请重新扫描。");
+        if (active.current) setError({ message: "预览与所选操作不符，请重新扫描。", detail: null });
         return;
       }
       previewId.current = next.previewId;
       setPreview(next);
       setStale(false);
     } catch (reason) {
-      if (active.current) setError(formatUserError(reason));
+      if (active.current) setError(formatUserErrorDetail(reason));
     } finally {
       lock.current = false;
       if (active.current) setBusy(false);
@@ -199,7 +200,10 @@ function InstallSession({
       previewId.current = null;
       onClose();
     } catch (reason) {
-      if (active.current) setError(`取消失败，本地内容尚未改动：${formatUserError(reason)}`);
+      if (active.current) {
+        const formatted = formatUserErrorDetail(reason);
+        setError({ message: `取消失败，本地内容尚未改动：${formatted.message}`, detail: formatted.detail });
+      }
     } finally {
       lock.current = false;
       if (active.current) setBusy(false);
@@ -223,7 +227,12 @@ function InstallSession({
           return;
         }
         setStale(true);
-        setError(`${formatUserError(reason)}。此预览不可再次确认；请重新预览并核对当前状态。`);
+        const formatted = formatUserErrorDetail(reason);
+        const sep = /[。！？]$/.test(formatted.message) ? "" : "。";
+        setError({
+          message: `${formatted.message}${sep}此预览不可再次确认；请重新预览并核对当前状态。`,
+          detail: formatted.detail,
+        });
       }
     } finally {
       lock.current = false;
@@ -244,7 +253,7 @@ function InstallSession({
       setPreview(null);
       setError(null);
     } catch (reason) {
-      if (active.current) setError(formatUserError(reason));
+      if (active.current) setError(formatUserErrorDetail(reason));
     } finally {
       lock.current = false;
       if (active.current) setBusy(false);
@@ -284,9 +293,10 @@ function InstallSession({
           <DialogDescription>「{projectTitle}」</DialogDescription>
         </DialogHeader>
         <DialogBody className={INSTALL_BODY_CLASS} role="region" aria-label="操作详情">
-          <p role="alert" className={INSTALL_WARNING_CLASS}>
-            {uncertain.message}
-          </p>
+          <div role="alert" className={INSTALL_WARNING_CLASS}>
+            <p className="m-0">{uncertain.message}</p>
+            <DiagnosticDetails detail={uncertain.diagnostic} tone="warning" />
+          </div>
           <p className={INSTALLED_META_CLASS}>
             {books.length
               ? `在「已安装」勾选世界书「${books.join("」、「")}」后扫描。未绑定的书可能没有默认勾选。`
@@ -376,9 +386,10 @@ function InstallSession({
               </p>
             ) : null}
             {error ? (
-              <p className={INSTALL_WARNING_CLASS} role="alert">
-                {error}
-              </p>
+              <div className={INSTALL_WARNING_CLASS} role="alert">
+                <p className="m-0">{error.message}</p>
+                <DiagnosticDetails detail={error.detail} tone="warning" />
+              </div>
             ) : null}
             {busy ? <p role="status">正在处理中，请勿关闭酒馆或切换角色卡…</p> : null}
           </>

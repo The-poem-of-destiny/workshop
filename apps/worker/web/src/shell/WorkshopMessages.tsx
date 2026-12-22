@@ -2,6 +2,7 @@ import { Megaphone, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { MeResponse, SiteSettings } from "../api";
+import { DiagnosticDetails } from "../components/ui/diagnostic-details";
 import { copyToClipboard } from "../lib/clipboard";
 import { parseSiteContent } from "../lib/siteContent";
 import { WorkshopLink } from "../lib/WorkshopLink";
@@ -100,29 +101,26 @@ export function WorkshopMessages({
             >
               {error ? (
                 <div
-                  className="pointer-events-auto m-0 flex items-center justify-between gap-2.5 rounded-lg border border-danger/50 bg-[#2a1111]/96 px-3 py-2.25 text-sm text-[#f1c4bf] shadow-[0_12px_36px_rgba(0,0,0,0.55)] backdrop-blur-md"
+                  className="pointer-events-auto m-0 flex items-start justify-between gap-2.5 rounded-lg border border-danger/50 bg-[#2a1111]/96 px-3 py-2.25 text-sm text-[#f1c4bf] shadow-[0_12px_36px_rgba(0,0,0,0.55)] backdrop-blur-md"
                   role="alert"
                 >
-                  <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
-                    <span>{error}</span>
-                    {errorDetail ? (
-                      <details>
-                        <summary className="cursor-pointer">错误详情</summary>
-                        <code>{errorDetail}</code>
-                      </details>
-                    ) : null}
-                    {authInviteHint ? (
-                      <WorkshopLink
-                        className="font-semibold text-accent-strong underline underline-offset-3"
-                        href={communityInviteUrl}
-                      >
-                        尚未加入社区服务器？前往 Discord 社区服务器 →
-                      </WorkshopLink>
-                    ) : null}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
+                      <span className="[overflow-wrap:anywhere]">{error}</span>
+                      {authInviteHint ? (
+                        <WorkshopLink
+                          className="font-semibold text-accent-strong underline underline-offset-3"
+                          href={communityInviteUrl}
+                        >
+                          尚未加入社区服务器？前往 Discord 社区服务器 →
+                        </WorkshopLink>
+                      ) : null}
+                    </div>
+                    <DiagnosticDetails detail={errorDetail} tone="danger" />
                   </div>
                   <button
                     type="button"
-                    className="border-0 bg-transparent text-md text-inherit"
+                    className="flex-none border-0 bg-transparent text-md leading-none text-inherit"
                     onClick={() => {
                       setError(null);
                       clearAuthInviteHint?.();

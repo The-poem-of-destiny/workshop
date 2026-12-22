@@ -1,6 +1,6 @@
 import type { InstallIntent } from "@workshop/contracts";
 import { useEffect, useRef, useState } from "react";
-import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
+import { api, formatUserErrorDetail, type MeResponse, type ProjectSummary } from "../../api";
 import type { ToastInput } from "../../components/ui/toast";
 import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge";
 import { writeCachedAuthorTokenEstimate } from "./authorTokenEstimateCache";
@@ -21,7 +21,7 @@ type HostMutationOptions = {
   bridge: InstallBridge | null;
   me: MeResponse["user"] | null;
   login: () => void;
-  setError: (message: string | null) => void;
+  setError: (message: string | null, detail?: string | null) => void;
   pushToast: (input: ToastInput) => void;
   dismissToastByKey: (dedupeKey: string) => void;
   requestHostContext: (type?: "cw:ready" | "cw:request-context") => void;
@@ -34,7 +34,7 @@ type ActiveHostRunner = {
   getBridge: () => InstallBridge | null;
   getUser: () => MeResponse["user"] | null;
   login: () => void;
-  setError: (message: string | null) => void;
+  setError: (message: string | null, detail?: string | null) => void;
   pushToast: (input: ToastInput) => void;
   requestHostContext: (type?: "cw:ready" | "cw:request-context") => void;
   onCompleted: (result: InstallCompletion) => void;
@@ -224,7 +224,7 @@ export function useHostMutations({
       getBridge: () => runnerRef.current?.getBridge() ?? null,
       getUser: () => runnerRef.current?.getUser() ?? null,
       login: () => runnerRef.current?.login(),
-      setError: (message) => runnerRef.current?.setError(message),
+      setError: (message, detail) => runnerRef.current?.setError(message, detail),
       pushToast: (input) => runnerRef.current?.pushToast(input),
       requestHostContext: (type) => runnerRef.current?.requestHostContext(type),
       onCompleted: (result) => runnerRef.current?.onCompleted(result),
@@ -295,7 +295,8 @@ export function useHostMutations({
       });
     } catch (reason) {
       if (currentUser.current?.id === user.id && currentBridge.current === activeBridge) {
-        setError(formatUserError(reason));
+        const formatted = formatUserErrorDetail(reason);
+        setError(formatted.message, formatted.detail);
       }
     } finally {
       hostMutationPending.current = false;

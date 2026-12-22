@@ -60,8 +60,10 @@ import type {
 import { MAX_SELECTED_TAGS, normalizeProjectBatchIds, PROJECT_TYPES, type ProjectType } from "@workshop/domain";
 import {
   ApiError,
+  DiagnosticError,
   formatApiErrorMessage,
   formatUserError,
+  formatUserErrorDetail,
   getSessionGeneration,
   hasSessionToken,
   jsonRequest,
@@ -71,6 +73,7 @@ import {
   requestReleaseFile,
   setSessionToken,
   subscribeSessionChange,
+  type UserFacingError,
 } from "./lib/api-client";
 import { newId } from "./lib/newId";
 import { acquireTurnstileToken } from "./lib/turnstile";
@@ -114,13 +117,16 @@ export type {
   SiteSettings,
   SubmissionDiff,
   SubmissionTokenMetadata,
+  UserFacingError,
   UserPolicyState,
   Visibility,
 };
 export {
   ApiError,
+  DiagnosticError,
   formatApiErrorMessage,
   formatUserError,
+  formatUserErrorDetail,
   getSessionGeneration,
   setSessionToken,
   subscribeSessionChange,
