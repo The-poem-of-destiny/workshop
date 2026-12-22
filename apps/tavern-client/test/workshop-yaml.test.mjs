@@ -93,3 +93,42 @@ test("multiline metadata with colon-newline round-trips in new and existing flow
   const parsed = parseYaml([...updated[0].content.matchAll(/<%#([\s\S]*?)%>/g)][0][1]);
   assert.deepEqual(parsed.custom_meta, { keep: true });
 });
+
+test("error details surface single-line YAML errors, duplicate blocks, missing fields, and duplicate project_id", () => {
+  assert.throws(
+    () => entryIdentity(block("workshop_entry: [broken")),
+    (error) => {
+      assert.match(error.message, /workshop_entry YAML 损坏或重复（.+）/);
+      assert.ok(!error.message.includes("\n"), `expected single-line error, got: ${error.message}`);
+      return true;
+    },
+  );
+  const valid = block("workshop_entry: {version: 1, project_id: project, entry_key: entry, version_id: v1}");
+  assert.throws(() => entryIdentity(`${valid}\n${valid}`), /存在多个 workshop_entry 块/);
+  assert.throws(
+    () => entryIdentity(block("workshop_entry: {version: 2, project_id: p}")),
+    /version、entry_key、version_id/,
+  );
+  assert.throws(
+    () =>
+      readIndex([
+        {
+          name: INDEX_NAME,
+          content: block(
+            "workshop_index:\n  version: 1\n  projects:\n    - {project_id: dup-p, version_id: v1}\n    - {project_id: dup-p, version_id: v2}",
+          ),
+        },
+      ]),
+    /重复的 project_id：dup-p/,
+  );
+  assert.throws(
+    () =>
+      readIndex([
+        {
+          name: INDEX_NAME,
+          content: block("workshop_index:\n  version: 1\n  projects:\n    - {project_id: p-only}"),
+        },
+      ]),
+    /缺少有效的 project_id 或 version_id/,
+  );
+});

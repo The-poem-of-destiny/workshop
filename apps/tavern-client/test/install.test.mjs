@@ -34,6 +34,8 @@ function harness(options, shared, withInstallLock) {
     rawRegex: undefined,
     helperVersion: "4.13.1",
     failRegex: false,
+    failGlobalRegex: false,
+    globalRegexIds: [],
     failPacks: false,
     beforeRegexUpdate: null,
     wrapRegexRejection: false,
@@ -63,6 +65,10 @@ function harness(options, shared, withInstallLock) {
       regex: () => {
         if (state.failRegex) throw new Error("regex read failed");
         return clone(state.regex.map(persistRegex));
+      },
+      globalRegexIds: () => {
+        if (state.failGlobalRegex) throw new Error("global regex read failed");
+        return clone(state.globalRegexIds ?? []);
       },
       regexRewriteWarning(character, rows) {
         const rawScripts = state.rawRegex === undefined ? rows.map(rawRegex) : state.rawRegex;
@@ -3096,4 +3102,79 @@ test("preview, convertLegacy, and repairAmbiguous separate plain receipt from di
       err.diagnostic === "转换范围无效，请重新扫描并确认" &&
       !err.message.includes("Error:"),
   );
+});
+
+test("failing globalRegexIds does not block keyed regex install/update/uninstall, while real global collisions still block", async () => {
+  const h = harness();
+  h.state.realUuid = true;
+  h.state.failGlobalRegex = true;
+  const key = "a".repeat(32);
+
+  // (a) Install, update, and uninstall with keyed native regex IDs succeed when host.globalRegexIds() throws.
+  const installed = await deliver(h.manager, {
+    action: "install",
+    project: { id: "proj-g", version: "1", regexKeys: [key] },
+    files: { regex: files("1").regex },
+  });
+  assert.equal(h.state.regex.length, 1);
+  assert.match(h.state.regex[0].id, /^cw2_proj-g_[0-9a-f]{32}_a{32}$/);
+
+  const updated = await deliver(h.manager, {
+    action: "update",
+    instanceId: installed.instanceId,
+    project: { id: "proj-g", version: "2", regexKeys: [key] },
+    files: { regex: files("2").regex },
+  });
+  assert.equal(h.state.regex[0].replace_string, "2");
+
+  await deliver(h.manager, {
+    action: "uninstall",
+    instanceId: updated.instanceId,
+  });
+  assert.deepEqual(h.state.regex, []);
+
+  // (b) When host.globalRegexIds() succeeds and reports a colliding ID, preview and confirm both block.
+  h.state.failGlobalRegex = false;
+  const reinstall = await deliver(h.manager, {
+    action: "install",
+    project: { id: "proj-g", version: "1", regexKeys: [key] },
+    files: { regex: files("1").regex },
+  });
+  const liveId = h.state.regex[0].id;
+  const beforeWrites = h.state.writes;
+  const beforeRegex = clone(h.state.regex);
+
+  // Collision already present at preview time blocks update and uninstall.
+  h.state.globalRegexIds = [liveId];
+  await assert.rejects(
+    h.manager.preview({
+      action: "update",
+      instanceId: reinstall.instanceId,
+      project: { id: "proj-g", version: "2", regexKeys: [key] },
+      files: { regex: files("2").regex },
+    }),
+    /角色正则与全局正则编号重复/,
+  );
+  await assert.rejects(
+    h.manager.preview({
+      action: "uninstall",
+      instanceId: reinstall.instanceId,
+    }),
+    /角色正则与全局正则编号重复/,
+  );
+  assert.equal(h.state.writes, beforeWrites);
+  assert.deepEqual(h.state.regex, beforeRegex);
+
+  // Collision introduced after preview still blocks confirm before writing.
+  h.state.globalRegexIds = [];
+  const updatePreview = await h.manager.preview({
+    action: "update",
+    instanceId: reinstall.instanceId,
+    project: { id: "proj-g", version: "2", regexKeys: [key] },
+    files: { regex: files("2").regex },
+  });
+  h.state.globalRegexIds = [liveId];
+  await assert.rejects(h.manager.confirm(updatePreview.previewId), /角色正则与全局正则编号重复/);
+  assert.equal(h.state.writes, beforeWrites);
+  assert.deepEqual(h.state.regex, beforeRegex);
 });
