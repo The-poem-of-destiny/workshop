@@ -58,8 +58,9 @@ export async function checkImageReplacement(page, editor) {
   const row = page.locator(".workspace-project-row").filter({ hasText: "E2E Taxonomy Draft" });
   try {
     await committed.promise;
-    page.once("dialog", (dialog) => dialog.accept());
     await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
+    const confirmBack = page.getByRole("dialog", { name: "放弃未保存的修改？", exact: true });
+    await confirmBack.getByRole("button", { name: "放弃并返回", exact: true }).click();
     await editor.waitFor({ state: "hidden" });
     assert(await row.isDisabled(), "do not reopen the old draft while its cover receipt is pending");
   } finally {
@@ -107,8 +108,9 @@ async function checkUncertainCover(page, editor, row, cover, zoom, pick) {
   await cover.getByRole("button", { name: "更新封面" }).click();
   const request = await received.promise;
   assert((await firstRead).ok(), "the first list read can succeed before the timed-out upload commits");
-  page.once("dialog", (dialog) => dialog.accept());
   await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
+  const confirmBack = page.getByRole("dialog", { name: "放弃未保存的修改？", exact: true });
+  await confirmBack.getByRole("button", { name: "放弃并返回", exact: true }).click();
   await row.getByText("核对封面状态并打开").waitFor();
   const { url, method, headers, body } = request;
   const committed = await fetch(url, {

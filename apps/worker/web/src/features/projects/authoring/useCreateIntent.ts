@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../../../api";
+import { useConfirm } from "../../../components/ui/confirm-dialog";
 import { newId } from "../../../lib/newId";
 import { outcomeUnknown } from "./draftWrite";
 
@@ -35,6 +36,7 @@ function saveIntent(name: string, key: string | null) {
 }
 
 export function useCreateIntent(authorId: string) {
+  const confirm = useConfirm();
   const storageKey = "cw:create-intent:" + authorId;
   const active = useRef(false);
   const [uncertain, setUncertain] = useState(() => !!readIntent(storageKey));
@@ -45,8 +47,14 @@ export function useCreateIntent(authorId: string) {
       active.current = false;
     };
   }, []);
-  function restart() {
-    if (!window.confirm("上次的草稿可能已创建。确定要再建一份独立草稿吗？")) return;
+  async function restart(): Promise<void> {
+    const ok = await confirm({
+      title: "再建一份独立草稿？",
+      description: "上次的草稿可能已创建，继续操作会新建一份独立草稿。",
+      confirmLabel: "确认另建",
+      dedupeKey: "create-intent-restart",
+    });
+    if (!ok || !active.current) return;
     saveIntent(storageKey, null);
     setUncertain(false);
     setMessage(retryHint);

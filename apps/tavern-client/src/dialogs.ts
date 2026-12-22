@@ -232,3 +232,121 @@ export function showCloseDialog(container: HTMLElement, unknown: boolean, onChoi
   fallbackOverlay.append(dialog);
   container.append(fallbackOverlay);
 }
+
+const HOST_TOAST_STACK_ID = "cw-host-toast-stack";
+
+/**
+ * Non-blocking DOM toast notification fallback when `toastr` is unavailable.
+ * Uses pure DOM APIs and physical positioning (top/right, no inset/gap/replaceChildren)
+ * so it remains compatible with Chromium 83+ and works even if jQuery is missing.
+ */
+export function showHostToast(
+  message: string,
+  title = "命定创意工坊",
+  options?: { durationMs?: number },
+): (() => void) | null {
+  const host = hostWindow();
+  const doc = host.document;
+  if (!doc?.body) return null;
+
+  let stack = doc.getElementById(HOST_TOAST_STACK_ID);
+  if (!stack) {
+    stack = doc.createElement("div");
+    stack.id = HOST_TOAST_STACK_ID;
+    stack.setAttribute("aria-live", "assertive");
+    Object.assign(stack.style, {
+      position: "fixed",
+      top: "16px",
+      right: "16px",
+      zIndex: "2147483602",
+      width: "360px",
+      maxWidth: "calc(100vw - 32px)",
+      pointerEvents: "none",
+      boxSizing: "border-box",
+    });
+    doc.body.append(stack);
+  }
+
+  const toast = doc.createElement("div");
+  toast.setAttribute("role", "alert");
+  Object.assign(toast.style, {
+    pointerEvents: "auto",
+    display: "flex",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    marginBottom: "8px",
+    padding: "12px 14px",
+    borderRadius: "10px",
+    background: "#2a1414",
+    color: "#f5e9dc",
+    border: "1px solid #8a3d3d",
+    boxShadow: "0 12px 32px rgba(0,0,0,.5)",
+    font: "13px/1.55 system-ui",
+    boxSizing: "border-box",
+  });
+
+  const body = doc.createElement("div");
+  Object.assign(body.style, {
+    flex: "1",
+    minWidth: "0",
+    wordBreak: "break-word",
+  });
+
+  if (title) {
+    const heading = doc.createElement("strong");
+    heading.textContent = title;
+    Object.assign(heading.style, {
+      display: "block",
+      marginBottom: "2px",
+      fontSize: "13px",
+      color: "#f8b4b4",
+    });
+    body.append(heading);
+  }
+
+  const text = doc.createElement("div");
+  text.textContent = message;
+  body.append(text);
+
+  const close = doc.createElement("button");
+  close.type = "button";
+  close.textContent = "×";
+  close.setAttribute("aria-label", "关闭通知");
+  Object.assign(close.style, {
+    marginLeft: "10px",
+    background: "transparent",
+    border: "0",
+    color: "#e8dfcf",
+    cursor: "pointer",
+    fontSize: "18px",
+    lineHeight: "1",
+    padding: "2px 6px",
+    flexShrink: "0",
+  });
+
+  let dismissed = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const dismiss = () => {
+    if (dismissed) return;
+    dismissed = true;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    toast.remove();
+    if (stack && stack.children.length === 0) {
+      stack.remove();
+    }
+  };
+
+  close.addEventListener("click", dismiss);
+  toast.append(body, close);
+  stack.append(toast);
+
+  const durationMs = options?.durationMs ?? 6000;
+  if (durationMs > 0) {
+    timer = setTimeout(dismiss, durationMs);
+  }
+
+  return dismiss;
+}

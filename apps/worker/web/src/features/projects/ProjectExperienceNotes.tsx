@@ -4,6 +4,7 @@ import { RefreshCcw, Star } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api, formatUserError } from "../../api";
 import { Alert } from "../../components/ui/alert";
+import { useConfirm } from "../../components/ui/confirm-dialog";
 import {
   DETAIL_ACTION_BTN_CLASS,
   DETAIL_HINT_CLASS,
@@ -228,6 +229,7 @@ function VersionNoteEditor({
   onSaved: () => void;
   onReadLatest: () => void;
 }) {
+  const confirm = useConfirm();
   const unavailable = version.unavailable;
   const blocked = Boolean(unavailable || latestRead) || edit?.conflict !== undefined;
   // Keep the original server snapshot even when another version's save refreshes this note.
@@ -264,8 +266,17 @@ function VersionNoteEditor({
   const reviewed = !latestRead && (unavailable || edit?.conflict);
   const readLabel = latestRead === "loading" ? "正在读取最新评分…" : latestRead === "failed" ? "重试" : "读取最新评分";
   const dirty = isDirty(local);
-  function adopt() {
-    if (dirty && !window.confirm("确定放弃这一版未保存的修改？")) return;
+  async function adopt() {
+    if (dirty) {
+      const ok = await confirm({
+        title: "采用最新评分？",
+        description: "采用最新评分会放弃这一版未保存的修改。",
+        confirmLabel: "放弃并采用",
+        tone: "danger",
+        dedupeKey: `experience-note-adopt:${version.projectVersionId}`,
+      });
+      if (!ok) return;
+    }
     onEdit();
     setInput(noteEdit(version));
   }
@@ -329,7 +340,7 @@ function VersionNoteEditor({
             type="button"
             className={DETAIL_SUBTLE_BTN_CLASS}
             disabled={latestRead === "loading"}
-            onClick={reviewed ? adopt : onReadLatest}
+            onClick={reviewed ? () => void adopt() : onReadLatest}
           >
             {unavailable ? "关闭提示" : reviewed ? "采用最新评分" : readLabel}
           </button>

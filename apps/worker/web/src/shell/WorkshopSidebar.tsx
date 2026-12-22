@@ -90,7 +90,7 @@ export function WorkshopSidebar({
   drawerToggle: RefObject<HTMLButtonElement | null>;
   view: WorkshopView;
   projectTypes: CatalogueState["projectTypes"];
-  setView: (view: WorkshopView) => boolean;
+  setView: (view: WorkshopView) => Promise<boolean>;
   setProjectTypes: CatalogueState["setProjectTypes"];
   includeContained: CatalogueState["includeContained"];
   setIncludeContained: CatalogueState["setIncludeContained"];
@@ -163,7 +163,9 @@ export function WorkshopSidebar({
               aria-pressed={tags.includes(value)}
               disabled={atTagLimit && !tags.includes(value)}
               onClick={() => {
-                if (setView("browse")) toggleTag(value);
+                void setView("browse").then((moved) => {
+                  if (moved) toggleTag(value);
+                });
               }}
             >
               {value}
@@ -175,9 +177,13 @@ export function WorkshopSidebar({
   }
 
   function commitTagDraft(): void {
-    if (!tagDraft.trim() || !setView("browse")) return;
-    addTags(tagDraft.split(/[,，\n]+/));
-    setTagDraft("");
+    const draft = tagDraft.trim();
+    if (!draft) return;
+    void setView("browse").then((moved) => {
+      if (!moved) return;
+      addTags(draft.split(/[,，\n]+/));
+      setTagDraft("");
+    });
   }
 
   return (
@@ -233,12 +239,14 @@ export function WorkshopSidebar({
           subscriptionUpdateCount={subscriptionUpdateCount}
           hasFilters={hasFilters}
           onNavigate={(target) => {
-            if (!setView(target)) return;
-            if (target === "browse") {
-              clearFilters();
-              setTagDraft("");
-            }
-            setSidebarOpen(false);
+            void setView(target).then((moved) => {
+              if (!moved) return;
+              if (target === "browse") {
+                clearFilters();
+                setTagDraft("");
+              }
+              setSidebarOpen(false);
+            });
           }}
         />
       </nav>
@@ -268,7 +276,9 @@ export function WorkshopSidebar({
               className={clsx(filterChipClass(projectTypes.length === 0), "col-span-full")}
               aria-pressed={projectTypes.length === 0}
               onClick={() => {
-                if (setView("browse")) setProjectTypes([]);
+                void setView("browse").then((moved) => {
+                  if (moved) setProjectTypes([]);
+                });
               }}
             >
               全部分类
@@ -281,16 +291,18 @@ export function WorkshopSidebar({
                 className={filterChipClass(projectTypes.includes(value), TYPE_CHIP_HUE[value])}
                 aria-pressed={projectTypes.includes(value)}
                 onClick={() => {
-                  if (!setView("browse")) return;
-                  if (includeContained) {
-                    setProjectTypes(
-                      projectTypes.includes(value)
-                        ? projectTypes.filter((type) => type !== value)
-                        : [...projectTypes, value],
-                    );
-                  } else {
-                    setProjectTypes(projectTypes.length === 1 && projectTypes[0] === value ? [] : [value]);
-                  }
+                  void setView("browse").then((moved) => {
+                    if (!moved) return;
+                    if (includeContained) {
+                      setProjectTypes(
+                        projectTypes.includes(value)
+                          ? projectTypes.filter((type) => type !== value)
+                          : [...projectTypes, value],
+                      );
+                    } else {
+                      setProjectTypes(projectTypes.length === 1 && projectTypes[0] === value ? [] : [value]);
+                    }
+                  });
                 }}
               >
                 <ProjectTypeIcon type={value} className="size-3 flex-none opacity-90" />
@@ -304,7 +316,10 @@ export function WorkshopSidebar({
               className="mt-0.75"
               checked={includeContained}
               onChange={(event) => {
-                if (setView("browse")) setIncludeContained(event.target.checked);
+                const checked = event.target.checked;
+                void setView("browse").then((moved) => {
+                  if (moved) setIncludeContained(checked);
+                });
               }}
             />
             多选主要分类
@@ -400,7 +415,9 @@ export function WorkshopSidebar({
                         aria-pressed={tags.includes(value)}
                         disabled={atTagLimit && !tags.includes(value)}
                         onClick={() => {
-                          if (setView("browse")) toggleTag(value);
+                          void setView("browse").then((moved) => {
+                            if (moved) toggleTag(value);
+                          });
                         }}
                       >
                         {value}

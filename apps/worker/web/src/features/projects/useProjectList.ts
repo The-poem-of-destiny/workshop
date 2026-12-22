@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { type AuthorCollection, type AuthorProject, api, formatUserError, getSessionGeneration } from "../../api";
+import { useConfirm } from "../../components/ui/confirm-dialog";
 import { type EditorRefresh, needsDraftRead, noteWrite, readDraft } from "./authoring/draftWrite";
 import type { EditorTabId } from "./authoring/editorState";
 import { useArchiveReload } from "./authoring/useArchiveReload";
@@ -16,6 +17,7 @@ function useProjectCoverRows(
   onError: (message: string) => void,
   onRead: (draft: AuthorProject) => void,
 ) {
+  const confirm = useConfirm();
   const [selection, select] = useState<{ id: string; tab: EditorTabId; nonce: number } | null>(null);
   const selectedId = selection?.id ?? null;
   const clearSelection = useCallback((keep?: (id: string) => boolean) => {
@@ -65,14 +67,27 @@ function useProjectCoverRows(
     const write = writes.get(item.project.id);
     if ((write?.session === session && coverRowStatus(item, write)) || needsDraftRead(item)) return;
     initialSelection.current = null;
+    const targetTab = initialSelectionTab.current;
     if (selectedIdRef.current && selectedIdRef.current !== item.project.id && dirtyRef.current) {
-      if (!window.confirm("还有未保存的修改或未上传的文件，确定放弃并切换项目？")) return;
-      setDirty(false);
+      const request = ++openingRequest.current;
+      void confirm({
+        title: "放弃未保存的修改并切换项目？",
+        description: "当前项目还有未保存的修改或未上传的文件，切换后这些内容会丢失。",
+        confirmLabel: "放弃并切换",
+        tone: "danger",
+        dedupeKey: `switch-project:${item.project.id}`,
+      }).then((ok) => {
+        if (!ok || openingRequest.current !== request || session !== getSessionGeneration()) return;
+        setDirty(false);
+        selectionNonceRef.current += 1;
+        select({ id: item.project.id, tab: targetTab, nonce: selectionNonceRef.current });
+      });
+      return;
     }
     openingRequest.current += 1;
     selectionNonceRef.current += 1;
-    select({ id: item.project.id, tab: initialSelectionTab.current, nonce: selectionNonceRef.current });
-  }, [initialSelectedId, initialSelectedTab, initialSelectedNonce, items, session, writes]);
+    select({ id: item.project.id, tab: targetTab, nonce: selectionNonceRef.current });
+  }, [confirm, initialSelectedId, initialSelectedTab, initialSelectedNonce, items, session, writes]);
   function controls(item: AuthorProject) {
     const id = item.project.id;
     const candidate = writes.get(id);

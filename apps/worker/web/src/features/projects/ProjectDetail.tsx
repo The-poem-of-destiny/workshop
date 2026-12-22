@@ -22,7 +22,6 @@ import {
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import type { MeResponse, ProjectDetail as ProjectDetailResponse, ProjectSummary } from "../../api";
 import { projectTypeBadgeClass } from "../../components/ui/badge";
-import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Markdown } from "../../lib/markdown";
 import { prefetchTurnstileToken } from "../../lib/turnstile";
@@ -375,7 +374,6 @@ export function ProjectDetail({
   currentUser,
   opener,
   reportDetailExitState,
-  exitConfirmation,
   ...installation
 }: DetailInstallation & {
   published: PublishedDetail;
@@ -393,7 +391,6 @@ export function ProjectDetail({
   currentUser?: MeResponse["user"] | null;
   opener: RefObject<HTMLElement | null>;
   reportDetailExitState: ReportDetailExitState;
-  exitConfirmation: { open: boolean; confirm: () => void; cancel: () => void; restoreFocus: (event: Event) => void };
 }) {
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const [railCollapsed, setRailCollapsed] = useState(false);
@@ -443,16 +440,6 @@ export function ProjectDetail({
         </div>
         <DialogDescription className="sr-only">项目详情</DialogDescription>
       </DialogHeader>
-      <ConfirmDialog
-        open={exitConfirmation.open}
-        title="放弃未保存的内容？"
-        description="还有评分、笔记或推荐未保存。取消会保留你输入的内容。"
-        confirmLabel="放弃并返回"
-        danger
-        onConfirm={exitConfirmation.confirm}
-        onCancel={exitConfirmation.cancel}
-        onCloseAutoFocus={exitConfirmation.restoreFocus}
-      />
       {detail && project ? (
         <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-6 pb-7 pt-5 max-[900px]:p-3 max-sm:overflow-x-hidden max-sm:px-3.5 max-sm:pb-6 max-sm:pt-3">
           <div className="m-0 flex flex-col gap-1.5">

@@ -15,7 +15,7 @@ import type { WorkshopView } from "./useWorkshopNavigation";
 type Feedback = { setError: (message: string | null) => void; setNotice: (message: string | null) => void };
 type WorkshopSessionOptions = Feedback & {
   embedded: boolean;
-  setView: (view: WorkshopView) => void;
+  setView: (view: WorkshopView) => Promise<boolean>;
   resetAuthView: () => void;
   openExternalUrl?: (url: string) => Promise<ExternalUrlOpenResult>;
 };
@@ -392,7 +392,7 @@ export function useWorkshopSession({
         if (generation !== getSessionGeneration() && api.hasSession()) return;
         setAccount(null);
         setSessionError(false);
-        setView("browse");
+        void setView("browse");
       })
       .catch(() => {
         if (generation === getSessionGeneration()) {

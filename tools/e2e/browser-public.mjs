@@ -726,30 +726,38 @@ async function checkSubscriptionDiscard(page, row, detail) {
   const open = row.getByRole("button", { name: "打开详情", exact: true });
   const comment = detail.getByRole("textbox", { name: "本版体验文字", exact: true });
   const star = detail.getByRole("button", { name: "4 星", exact: true });
+  const confirmExit = page.getByRole("dialog", { name: "放弃未保存的内容？", exact: true });
   await open.click();
   const original = await comment.inputValue();
   await star.click();
   await comment.fill("Unsaved subscription note");
 
-  let prompts = 0;
-  const onDialog = (dialog) => (++prompts === 1 ? dialog.dismiss() : dialog.accept());
+  let nativeDialogs = 0;
+  const onDialog = (dialog) => {
+    nativeDialogs += 1;
+    return dialog.dismiss();
+  };
   page.on("dialog", onDialog);
-  await page.keyboard.press("Escape");
-  assert(
-    prompts === 1 &&
+  try {
+    await page.keyboard.press("Escape");
+    await confirmExit.getByRole("button", { name: "取消", exact: true }).click();
+    await confirmExit.waitFor({ state: "hidden" });
+    assert(
       (await comment.inputValue()) === "Unsaved subscription note" &&
-      (await star.getAttribute("aria-pressed")) === "true",
-    "cancelling a subscription detail exit keeps the rating and comment",
-  );
-  await detail.getByRole("button", { name: "关闭", exact: true }).click();
-  await detail.waitFor({ state: "hidden" });
-  assert(prompts === 2, "discarding an unsaved subscription note requires confirmation");
-  await open.click();
-  assert((await comment.inputValue()) === original, "confirmed discard never saves the draft");
-  await page.keyboard.press("Escape");
-  await detail.waitFor({ state: "hidden" });
-  page.off("dialog", onDialog);
-  assert(prompts === 2, "clean subscription detail closes without another prompt");
+        (await star.getAttribute("aria-pressed")) === "true",
+      "cancelling a subscription detail exit keeps the rating and comment",
+    );
+    await detail.getByRole("button", { name: "关闭", exact: true }).click();
+    await confirmExit.getByRole("button", { name: "放弃并返回", exact: true }).click();
+    await detail.waitFor({ state: "hidden" });
+    await open.click();
+    assert((await comment.inputValue()) === original, "confirmed discard never saves the draft");
+    await page.keyboard.press("Escape");
+    await detail.waitFor({ state: "hidden" });
+    assert((await confirmExit.count()) === 0 && nativeDialogs === 0, "clean close uses no prompt or native confirm()");
+  } finally {
+    page.off("dialog", onDialog);
+  }
 }
 
 async function checkDetailInteractions(ctx, state) {

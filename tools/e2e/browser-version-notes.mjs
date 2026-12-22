@@ -90,24 +90,26 @@ async function checkConcurrentVersionNotes(ctx, desktop, projectId, versionId, p
         await retry.waitFor();
         await expectCopyableDraft();
       }
-      const stay = desktop.waitForEvent("dialog").then((dialog) => dialog.dismiss());
       await desktop.getByRole("dialog").getByRole("button", { name: "关闭", exact: true }).click();
-      await stay;
+      const confirmExit = desktop.getByRole("dialog", { name: "放弃未保存的内容？", exact: true });
+      await confirmExit.getByRole("button", { name: "取消", exact: true }).click();
+      await confirmExit.waitFor({ state: "hidden" });
       await expectCopyableDraft();
       await Promise.all([desktop.waitForResponse(match("GET", getPath)), retry.click()]);
       await latest.getByText(firstUpdate, { exact: true }).waitFor();
       assert((await text.inputValue()) === previousComment && writes === 1, "reading latest never applies the draft");
       await screenshot(desktop, "version-note-stale-draft");
-      const declined = desktop.waitForEvent("dialog").then((dialog) => dialog.dismiss());
+      const confirmAdopt = desktop.getByRole("dialog", { name: "采用最新评分？", exact: true });
       await adopt.click();
-      await declined;
+      await confirmAdopt.getByRole("button", { name: "取消", exact: true }).click();
+      await confirmAdopt.waitFor({ state: "hidden" });
       assert(
         (await text.inputValue()) === previousComment && (await save.isDisabled()),
         "declining adoption keeps the draft",
       );
-      const accepted = desktop.waitForEvent("dialog").then((dialog) => dialog.accept());
       await adopt.click();
-      await accepted;
+      await confirmAdopt.getByRole("button", { name: "放弃并采用", exact: true }).click();
+      await confirmAdopt.waitFor({ state: "hidden" });
       assert(
         (await text.inputValue()) === firstUpdate && (await save.isDisabled()) && writes === 1,
         "adopt without a PUT",

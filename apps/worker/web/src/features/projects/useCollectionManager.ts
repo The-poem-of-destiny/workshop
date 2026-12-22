@@ -1,6 +1,7 @@
 import { COLLECTION_LIMITS } from "@workshop/domain";
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { ApiError, type AuthorCollection, api, formatUserError } from "../../api";
+import { useConfirm } from "../../components/ui/confirm-dialog";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { closedEditor, collectionEditor, hasCollectionEdits } from "./collectionEditor";
 
@@ -25,11 +26,16 @@ export function useCollectionManager({
   onNotice,
   onError,
 }: CollectionManagerOptions) {
+  const confirm = useConfirm();
   const [draft, dispatch] = useReducer(collectionEditor, closedEditor);
   const { editing, title, description, selectedIds, conflict } = draft;
   const [saving, setSaving] = useState(false);
   const deleteAction = useAsyncAction(onError);
   const busy = saving || deleteAction.busy;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const savingRef = useRef(saving);
+  savingRef.current = saving;
   const [deleting, setDeleting] = useState<AuthorCollection | null>(null);
 
   const original = editing === "create" ? null : editing;
@@ -44,7 +50,19 @@ export function useCollectionManager({
 
   function dismissEditor(open: boolean): void {
     if (open || busy) return;
-    if (!dirty || window.confirm("合集修改尚未保存，确定放弃并关闭？")) dispatch({ type: "close" });
+    if (!dirty) {
+      dispatch({ type: "close" });
+      return;
+    }
+    void confirm({
+      title: "放弃合集修改？",
+      description: "合集修改尚未保存，关闭后这些修改会丢失。",
+      confirmLabel: "放弃并关闭",
+      tone: "danger",
+      dedupeKey: "collection-editor-dismiss",
+    }).then((ok) => {
+      if (ok && !busyRef.current) dispatch({ type: "close" });
+    });
   }
 
   const collectionsFull = collections.length >= COLLECTION_LIMITS.maxCollectionsPerAuthor;
@@ -81,8 +99,20 @@ export function useCollectionManager({
 
   function loadLatest(): void {
     if (!latest || saving) return;
-    if (dirty && !window.confirm("载入最新版会放弃当前未保存的修改，确定继续吗？")) return;
-    openEdit(latest);
+    const target = latest;
+    if (!dirty) {
+      openEdit(target);
+      return;
+    }
+    void confirm({
+      title: "载入最新版并放弃当前修改？",
+      description: "载入最新版会放弃当前未保存的修改，确定继续吗？",
+      confirmLabel: "载入最新版",
+      tone: "danger",
+      dedupeKey: "collection-editor-load-latest",
+    }).then((ok) => {
+      if (ok && !savingRef.current) openEdit(target);
+    });
   }
 
   function toggleProject(projectId: string): void {

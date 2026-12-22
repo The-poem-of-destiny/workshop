@@ -2,6 +2,7 @@ import { clsx } from "clsx";
 import { Bot, Plus, RefreshCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type AuthorProject, api, formatUserError, type ProjectSummary } from "../../api";
+import { useConfirm } from "../../components/ui/confirm-dialog";
 import { AuthorProjectRow, PROGRESS_LABELS, ProjectBadges, usePrivateCoverUrls } from "./AuthorProjectRow";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import type { EditorTabId } from "./authoring/editorState";
@@ -57,6 +58,7 @@ export function MyProjects({
   onInitialSelectionConsumed?: () => void;
   onPendingSubmissionResolved?: () => void;
 }) {
+  const confirm = useConfirm();
   const {
     items,
     selected,
@@ -97,6 +99,8 @@ export function MyProjects({
   const [visibilityFilter, setVisibilityFilter] = useState<"all" | Visibility>("all");
   const [collectionDirty, setCollectionDirty] = useState(false);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
   const [failedCovers, setFailedCovers] = useState<Record<string, boolean>>({});
   const privateCoverUrls = usePrivateCoverUrls(items);
   const [withdrawPrompt, setWithdrawPrompt] = useState<{
@@ -114,8 +118,17 @@ export function MyProjects({
     return () => onDirtyChange?.(false);
   }, [dirty, collectionDirty, onDirtyChange]);
 
-  function closeEditor(): void {
-    if (dirty && !window.confirm("还有未保存的修改或未上传的文件，确定放弃并返回项目列表？")) return;
+  async function closeEditor(): Promise<void> {
+    if (dirty) {
+      const ok = await confirm({
+        title: "放弃未保存的修改？",
+        description: "还有未保存的修改或未上传的文件，返回项目列表后这些内容会丢失。",
+        confirmLabel: "放弃并返回",
+        tone: "danger",
+        dedupeKey: "projects-close-editor",
+      });
+      if (!ok) return;
+    }
     if (selected && !visibleItems.includes(selected)) {
       setStatusFilter("all");
       setVisibilityFilter("all");
@@ -126,7 +139,16 @@ export function MyProjects({
 
   async function createVersion(entry: AuthorProject): Promise<void> {
     if (busy) return;
-    if (dirty && !window.confirm("有尚未保存的资料或未上传的文件，确定放弃并新建版本？")) return;
+    if (dirty) {
+      const ok = await confirm({
+        title: "放弃未保存的内容并新建版本？",
+        description: "有尚未保存的资料或未上传的文件，新建版本后这些内容不会保留。",
+        confirmLabel: "放弃并新建版本",
+        tone: "danger",
+        dedupeKey: "projects-create-version",
+      });
+      if (!ok || busyRef.current) return;
+    }
     setBusy(true);
     try {
       await api.createVersion(entry.project.id, entry.rowVersion, metadataPayload(projectForm(entry.project, entry)));
@@ -224,7 +246,7 @@ export function MyProjects({
             initialTabNonce={initialTabNonce}
             badges={<ProjectBadges entry={selected} />}
             collections={collections}
-            onBack={closeEditor}
+            onBack={() => void closeEditor()}
             onPreview={onPreview ? (opener) => onPreview(selected.project, opener) : undefined}
             onWithdrawAndEdit={
               canAuthor
@@ -325,11 +347,21 @@ export function MyProjects({
                     ...baseCover,
                     activate: () => {
                       if (baseCover.uploading) return;
-                      if (collectionDirty && !window.confirm("合集有尚未保存的修改，确定放弃并打开项目编辑？")) {
+                      if (!collectionDirty) {
+                        baseCover.activate();
                         return;
                       }
-                      if (collectionDirty) setCollectionDirty(false);
-                      baseCover.activate();
+                      void confirm({
+                        title: "放弃合集未保存的修改？",
+                        description: "合集有尚未保存的修改，打开项目编辑后这些修改会丢失。",
+                        confirmLabel: "放弃并打开",
+                        tone: "danger",
+                        dedupeKey: "projects-discard-collection-open",
+                      }).then((ok) => {
+                        if (!ok) return;
+                        setCollectionDirty(false);
+                        baseCover.activate();
+                      });
                     },
                   };
                   const resolvedCoverUrl = p.coverUrl ? privateCoverUrls[p.coverUrl] : null;

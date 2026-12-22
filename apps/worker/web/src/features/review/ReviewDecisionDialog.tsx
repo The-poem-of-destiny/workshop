@@ -1,4 +1,5 @@
-import { ConfirmDialog } from "../../components/ui/confirm-dialog";
+import { useRef } from "react";
+import { ConfirmDialog, useConfirm } from "../../components/ui/confirm-dialog";
 import { keyedItems } from "../../lib/keyedItems";
 import { bookLabel, gateLabels, isBlockingFinding } from "./check-report";
 import { canSplitReviewDecisionBaselineBlocking } from "./local-recheck";
@@ -12,7 +13,10 @@ export function ReviewDecisionDialog({
   queue: ReturnType<typeof useReviewQueue>;
   state: ReturnType<typeof useReviewDecision>;
 }) {
+  const confirm = useConfirm();
   const { detail, diff, decision, busy, setDecision, setReason, reason } = queue;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
   const { manualApproval, confirmDisabled, submitDecision, routeGate, checkFailed, blockingFindings, trimmedReason } =
     state;
   const clientGate = detail?.submission.clientGate ?? null;
@@ -40,9 +44,23 @@ export function ReviewDecisionDialog({
       confirmDisabled={confirmDisabled}
       onConfirm={() => void submitDecision()}
       onCancel={() => {
-        if (busy || (trimmedReason && !window.confirm("审核理由尚未提交，确定放弃并关闭？"))) return;
-        setDecision(null);
-        setReason("");
+        if (busy) return;
+        if (!trimmedReason) {
+          setDecision(null);
+          setReason("");
+          return;
+        }
+        void confirm({
+          title: "放弃未提交的审核理由？",
+          description: "已填写的审核理由尚未提交，关闭后不会保留。",
+          confirmLabel: "放弃并关闭",
+          tone: "danger",
+          dedupeKey: "review-decision-discard",
+        }).then((ok) => {
+          if (!ok || busyRef.current) return;
+          setDecision(null);
+          setReason("");
+        });
       }}
     >
       {detail ? (

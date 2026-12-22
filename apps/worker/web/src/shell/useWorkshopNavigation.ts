@@ -1,4 +1,6 @@
 import { type SetStateAction, useCallback, useEffect, useRef, useState } from "react";
+import { getSessionGeneration } from "../api";
+import { useConfirm } from "../components/ui/confirm-dialog";
 
 export type WorkshopView =
   "browse" | "collections" | "projects" | "create" | "subs" | "admin" | "tools" | "toolbox" | "installed";
@@ -19,6 +21,7 @@ function useIsMobile(): boolean {
   return isMobile;
 }
 export function useWorkshopNavigation() {
+  const confirm = useConfirm();
   const [view, updateView] = useState<WorkshopView>(() => {
     const requested = import.meta.env.DEV ? new URLSearchParams(location.search).get("debug-view") : null;
     return requested === "collections" ||
@@ -32,25 +35,55 @@ export function useWorkshopNavigation() {
       ? requested
       : "browse";
   });
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const dirty = useRef(false);
+  const leavingRef = useRef(false);
   const onDirtyChange = useCallback((value: boolean) => {
     dirty.current = value;
   }, []);
-  function confirmLeave(): boolean {
-    if (dirty.current && !window.confirm("有未保存的修改，确定放弃并离开？")) return false;
-    dirty.current = false;
-    return true;
-  }
-  function setView(next: SetStateAction<WorkshopView>): boolean {
-    const target = typeof next === "function" ? next(view) : next;
-    if (target !== view && !confirmLeave()) return false;
-    updateView(target);
-    return true;
-  }
+  const confirmLeave = useCallback(async (): Promise<boolean> => {
+    if (!dirty.current) return true;
+    if (leavingRef.current) return false;
+    leavingRef.current = true;
+    const session = getSessionGeneration();
+    try {
+      const confirmed = await confirm({
+        title: "放弃未保存的修改？",
+        description: "当前页面还有未保存的修改，离开后这些修改会丢失。",
+        confirmLabel: "放弃并离开",
+        tone: "danger",
+        dedupeKey: "workshop-leave",
+      });
+      if (!confirmed || session !== getSessionGeneration()) return false;
+      dirty.current = false;
+      return true;
+    } finally {
+      leavingRef.current = false;
+    }
+  }, [confirm]);
+  const setView = useCallback(
+    async (next: SetStateAction<WorkshopView>): Promise<boolean> => {
+      const current = viewRef.current;
+      const target = typeof next === "function" ? next(current) : next;
+      if (target === current) return true;
+      if (!dirty.current) {
+        viewRef.current = target;
+        updateView(target);
+        return true;
+      }
+      if (!(await confirmLeave())) return false;
+      viewRef.current = target;
+      updateView(target);
+      return true;
+    },
+    [confirmLeave],
+  );
   const resetAuthView = useCallback(() => {
     updateView((current) => {
       if (!AUTH_ONLY_VIEWS.has(current)) return current;
       dirty.current = false;
+      viewRef.current = "browse";
       return "browse";
     });
   }, []);
