@@ -18,6 +18,7 @@ import {
   DETAIL_STATE_ERROR_CLASS,
   DETAIL_SUBTLE_BTN_CLASS,
 } from "./detailStyles";
+import { externalLinkHighestRiskBadge } from "./externalLinkRiskLabels";
 import { ProjectExternalLinks } from "./ProjectExternalLinks";
 import {
   PREVIEW_ENTRY_BTN_BASE,
@@ -26,6 +27,7 @@ import {
   WorldbookEntryList,
 } from "./ProjectSourcePreviewParts";
 import { ProjectVariableUsage } from "./ProjectVariableUsage";
+import type { ProjectExternalLinksSummary } from "./project-external-links";
 import { type PreviewTab, useProjectPreview } from "./useProjectPreview";
 import { variableHighestRiskBadge } from "./variableRiskLabels";
 import {
@@ -69,11 +71,8 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
   const [selectedTab, setTab] = useState<PreviewTab>(() => defaultPreviewKind(project.entries));
   const previewKind =
     selectedTab === "links" || selectedTab === "variables" ? defaultPreviewKind(project.entries) : selectedTab;
-  const { previewData, previewLoading, previewError, summary, variables, retry } = useProjectPreview(
-    project,
-    selectedTab,
-    modalOpen,
-  );
+  const { previewData, previewLoading, previewError, summary, linksSummary, linksScanning, variables, retry } =
+    useProjectPreview(project, selectedTab, modalOpen);
   const [previewSearch, setPreviewSearch] = useState("");
   const [previewEntryKey, setPreviewEntryKey] = useState<string | null>(null);
   const [mobileReading, setMobileReading] = useState(false);
@@ -225,6 +224,8 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
             <PreviewTabs
               entries={project.entries}
               variableSummary={variableSummary}
+              linksSummary={linksSummary}
+              linksScanning={linksScanning}
               selectedTab={selectedTab}
               mobileReading={mobileReading}
               handleTabChange={handleTabChange}
@@ -237,7 +238,7 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
               <div className="grid flex-1 place-items-center p-6">
                 <p className="m-0 text-compact text-muted">
                   {selectedTab === "links"
-                    ? "正在汇总外部链接…"
+                    ? "正在异步汇总外部链接…"
                     : selectedTab === "variables"
                       ? "正在读取变量影响…"
                       : `正在读取${PREVIEW_KIND_META[previewKind].label}条目…`}
@@ -360,25 +361,35 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
 function PreviewTabs({
   entries,
   variableSummary,
+  linksSummary,
+  linksScanning,
   selectedTab,
   mobileReading,
   handleTabChange,
 }: {
   entries: ProjectDetail["entries"];
   variableSummary: VariableUsageSummary | null;
+  linksSummary: ProjectExternalLinksSummary | null;
+  linksScanning: boolean;
   selectedTab: PreviewTab;
   mobileReading: boolean;
   handleTabChange: (tab: PreviewTab) => void;
 }) {
   const tabs: PreviewTab[] = [...PREVIEW_KINDS, "links", "variables"];
   const variableRiskBadge = variableSummary ? variableHighestRiskBadge(variableSummary.highestRisk) : null;
+  const linksRiskBadge = linksSummary ? externalLinkHighestRiskBadge(linksSummary.highestRisk) : null;
   const variableTabTitle = variableSummary
     ? `变量影响：共 ${variableSummary.total} 项（${variableSummary.writeCount} 项修改，${variableSummary.readCount} 项读取）${variableRiskBadge ? ` · ${variableRiskBadge.description}` : ""}`
     : undefined;
+  const linksTabTitle = linksSummary
+    ? `外部链接：共 ${linksSummary.totalLinks} 条（${linksSummary.hostCount} 个域名${linksSummary.untrustedCount > 0 ? `，${linksSummary.untrustedCount} 条非可信` : ""}）${linksRiskBadge ? ` · ${linksRiskBadge.description}` : ""}`
+    : linksScanning
+      ? "正在异步汇总外部链接…"
+      : undefined;
   return (
     <div
       className={clsx(
-        "flex max-w-full gap-1 overflow-x-auto [scrollbar-width:none] max-preview:gap-0.5",
+        "flex max-w-full gap-1 overflow-x-auto [scrollbar-width:none] max-preview:gap-1.5",
         mobileReading && "max-preview:hidden",
       )}
       role="tablist"
@@ -391,9 +402,9 @@ function PreviewTabs({
           role="tab"
           data-kind={kind}
           aria-selected={selectedTab === kind}
-          title={kind === "variables" ? variableTabTitle : undefined}
+          title={kind === "variables" ? variableTabTitle : kind === "links" ? linksTabTitle : undefined}
           className={clsx(
-            "inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3 py-2 text-sm text-muted hover:text-ink max-preview:flex-auto max-preview:px-0 max-[360px]:text-xs max-preview:text-compact [&_svg]:size-3.5 max-preview:[&_svg]:hidden",
+            "inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3 py-2 text-sm text-muted hover:text-ink max-preview:flex-auto max-preview:gap-1 max-preview:px-1 max-[360px]:text-xs max-preview:text-compact [&_svg]:size-3.5 max-preview:[&_svg]:hidden",
             selectedTab === kind && TAB_ACTIVE[kind],
           )}
           onClick={() => handleTabChange(kind)}
@@ -418,7 +429,20 @@ function PreviewTabs({
           ) : kind === "links" ? (
             <>
               <Link2 aria-hidden="true" />
-              外部链接
+              <span>
+                外部链接
+                {linksSummary ? <span className="max-preview:hidden">（{linksSummary.totalLinks}）</span> : null}
+              </span>
+              {linksRiskBadge ? (
+                <Badge
+                  tone={linksRiskBadge.tone}
+                  size="xs"
+                  className="max-preview:px-1.5 max-preview:py-0 max-preview:text-[10px]"
+                >
+                  <span className="max-preview:hidden">{linksRiskBadge.label}</span>
+                  <span className="hidden max-preview:inline">{linksRiskBadge.compactLabel}</span>
+                </Badge>
+              ) : null}
             </>
           ) : (
             <>
