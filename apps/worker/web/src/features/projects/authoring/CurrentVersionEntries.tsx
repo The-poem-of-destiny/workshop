@@ -172,6 +172,7 @@ export function CurrentVersionEntries({
   inventory,
   metadataUnsaved = false,
   busy,
+  checkPending = false,
   frozen,
   dirty,
   onDelete,
@@ -179,6 +180,7 @@ export function CurrentVersionEntries({
   inventory: ReturnType<typeof useSavedEntries>;
   metadataUnsaved?: boolean;
   busy: boolean;
+  checkPending?: boolean;
   frozen: boolean;
   dirty: boolean;
   onDelete: (kind: Entry["kind"], key: string) => Promise<void>;
@@ -224,7 +226,7 @@ export function CurrentVersionEntries({
 
   useLayoutEffect(() => {
     const anchor = restore.current;
-    if (!anchor || !panel.current || selected || pending || busy || loading) return;
+    if (!anchor || !panel.current || selected || pending || busy || loading || checkPending) return;
     restore.current = null;
     const editor = panel.current.closest('[data-editor-workspace="true"]');
     if (editor && editor !== document.activeElement && editor.contains(document.activeElement)) return;
@@ -236,7 +238,7 @@ export function CurrentVersionEntries({
       target?.scrollIntoView({ block: "nearest", inline: "nearest" });
     });
     return () => cancelAnimationFrame(frame);
-  }, [selected, pending, busy, loading, visibleEntries]);
+  }, [selected, pending, busy, loading, checkPending, visibleEntries]);
 
   function parseDeleteError(reason: unknown): { message: string; nonRetryable: boolean } {
     if (reason instanceof ApiError) {

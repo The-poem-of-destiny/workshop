@@ -186,6 +186,7 @@ function useEditorChecksAndBaseline(
   form: ProjectForm,
 ) {
   const { check, variablePreview } = useDraftChecks(entry, ctx, assets, inventory, form.variableUsage);
+  const checkPending = variablePreview?.status === "loading";
   const publishedBaseline = inventory.publishedBaseline ?? entry.publishedBaseline ?? null;
   const remoteCheckerEnabled =
     inventory.provenance === "confirmed" ? inventory.remoteCheckerEnabled : Boolean(entry.remoteCheckerEnabled);
@@ -201,7 +202,7 @@ function useEditorChecksAndBaseline(
     publishedBaseline,
     remoteCheckerEnabled,
     form,
-    check,
+    check: checkPending ? null : check,
     hasPendingContentFiles,
   });
   const refreshCheck = () => {
@@ -211,7 +212,7 @@ function useEditorChecksAndBaseline(
   return {
     check,
     variablePreview,
-    checkPending: variablePreview?.status === "loading",
+    checkPending,
     remoteCheckerEnabled,
     baseline,
     refreshCheck,
