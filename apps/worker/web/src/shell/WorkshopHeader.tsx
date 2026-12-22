@@ -192,7 +192,6 @@ function HeaderAccountControls({
             unreadBadge ? `账号菜单：${displayName}（有 ${unreadBadge} 条未读消息）` : `账号菜单：${displayName}`
           }
           aria-expanded={menuOpen}
-          aria-haspopup="menu"
           aria-controls={menuOpen ? accountId : undefined}
           onClick={() => setMenuOpen((open) => !open)}
         >
@@ -227,14 +226,11 @@ function HeaderAccountControls({
         {menuOpen ? (
           <div
             id={accountId}
-            role="menu"
-            aria-label="账号菜单"
             className="account-popover fixed top-15.5 right-[max(12px,calc((100vw_-_2320px)_/_2_+_20px))] bottom-auto left-auto z-50 m-0 max-h-[calc(100dvh_-_70px)] w-[min(224px,90vw)] overflow-y-auto rounded-xl border border-border-strong bg-surface-raised p-1.5 text-ink shadow-[0_12px_32px_#0006] max-[820px]:top-13.5"
           >
             <strong className="block border-b border-border px-3 py-2 [overflow-wrap:anywhere]">{displayName}</strong>
             <Button
               type="button"
-              role="menuitem"
               variant="ghost"
               className="min-h-11 w-full justify-start"
               onClick={() => {
@@ -253,7 +249,6 @@ function HeaderAccountControls({
             {!me.banned ? (
               <Button
                 type="button"
-                role="menuitem"
                 variant="ghost"
                 className="min-h-11 w-full justify-start"
                 onClick={() => {
@@ -267,7 +262,6 @@ function HeaderAccountControls({
             ) : null}
             <Button
               type="button"
-              role="menuitem"
               variant="ghost"
               className="min-h-11 w-full justify-start"
               onClick={() => {

@@ -29,7 +29,7 @@ Raise the verified compatibility floor for all browser-executed artifacts (Taver
    - Replace `:host { inset: 0 }` and modal `100dvh` with physical `top/right/bottom/left: 0` and `calc(100vh - 40px)`; use `marginLeft` on secondary modal buttons; add `<dialog>.showModal` fallback; replace `AbortSignal.timeout()` with `AbortController` + `setTimeout` + `finally` cleanup; guard `AggregateError` with `isAggregateErrorLike` / `createAggregateError`.
    - Build target: `["chrome83", "es2020"]`.
 3. **Web JS & `@workshop/content`**:
-   - Replace `WorkshopHeader` HTML Popover API with controlled React dropdown state (`pointerdown` outside click, `Escape` focus return, `onBlur`, `aria-expanded` / `aria-haspopup="menu"` / `role="menu"`).
+   - Replace `WorkshopHeader` HTML Popover API with controlled React dropdown disclosure state (`pointerdown` outside click, `Escape` focus return, `onBlur`, `aria-expanded` / `aria-controls`).
    - Replace `behavior: "instant"` with `behavior: "auto"`, remove `main.tsx` top-level `await`, replace `.at(-1)` / `.findLast` / `.replaceAll` / `??=` / `Object.hasOwn` / `structuredClone`.
    - Configure `apps/worker/web/vite.config.ts` with `target: ["chrome83", "safari14"]`, `cssTarget: ["chrome83", "safari14"]`, Oxc `compress.target: ["es2020", "chrome83", "safari14"]`, and Terser `ecma: 2020`. Lower `packages/content` build target to `es2020`.
 4. **Web CSS downleveling (`apps/worker/web/compatCss.ts`)**:
