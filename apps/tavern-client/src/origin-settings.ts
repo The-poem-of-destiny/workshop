@@ -2,12 +2,13 @@ import { scriptVariables } from "./install-registry.js";
 import { detectCurrentScriptUrl, normalizeWorkshopOrigin, resolveScriptRuntime } from "./lib.js";
 
 export const SCRIPT_RUNTIME = (() => {
+  const pinnedChannel = typeof __CW_CLIENT_CHANNEL__ === "string" ? __CW_CLIENT_CHANNEL__ : "";
   try {
     const script = typeof document !== "undefined" ? document.currentScript : null;
     const src = script instanceof HTMLScriptElement ? script.src : null;
-    return resolveScriptRuntime(detectCurrentScriptUrl(src, new Error().stack), __CW_DEFAULT_ORIGIN__);
+    return resolveScriptRuntime(detectCurrentScriptUrl(src, new Error().stack), __CW_DEFAULT_ORIGIN__, pinnedChannel);
   } catch {
-    return { channel: "stable" as const, defaultOrigin: __CW_DEFAULT_ORIGIN__ };
+    return resolveScriptRuntime(null, __CW_DEFAULT_ORIGIN__, pinnedChannel);
   }
 })();
 

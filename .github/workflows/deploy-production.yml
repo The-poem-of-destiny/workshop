@@ -77,11 +77,13 @@ jobs:
           jq -e --arg sha "$RELEASE_SHA" --arg run "$STAGING_RUN" --arg attempt "$STAGING_ATTEMPT" \
             --arg hash "$(sha256sum artifact.sha256 | cut -d' ' -f1)" \
             --arg client "$(sha256sum apps/tavern-client/dist/index.js | cut -d' ' -f1)" \
+            --arg compatClient "$(sha256sum apps/tavern-client/dist/compatibility/index.js | cut -d' ' -f1)" \
             --slurpfile build artifact-manifest.json '
               .sourceSha == $sha and .workflowRunId == $run and .deploymentAttempt == $attempt
-              and .artifactHash == $hash and .clientSha256 == $client and .smoke == "passed"
+              and .artifactHash == $hash and .clientSha256 == $client
+              and .compatibilityClientSha256 == $compatClient and .smoke == "passed"
               and (.workerVersionId | type == "string" and length > 0)
-              and $build == [del(.deploymentAttempt, .workerVersionId, .clientSha256, .smoke)]
+              and $build == [del(.deploymentAttempt, .workerVersionId, .clientSha256, .compatibilityClientSha256, .smoke)]
             ' staging-acceptance.json
       - uses: pnpm/action-setup@v6
         with:

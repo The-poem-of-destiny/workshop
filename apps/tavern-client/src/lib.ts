@@ -168,7 +168,9 @@ export function detectCurrentScriptUrl(currentScriptSrc?: string | null, stack?:
 export function resolveScriptRuntime(
   scriptUrl: string | null | undefined,
   fallbackOrigin: string,
+  pinnedChannel?: string | null,
 ): { channel: ClientChannel; defaultOrigin: string } {
+  const pinned = pinnedChannel === "compatibility" ? "compatibility" : null;
   if (typeof scriptUrl === "string" && scriptUrl.trim()) {
     try {
       const url = new URL(scriptUrl.trim());
@@ -177,7 +179,7 @@ export function resolveScriptRuntime(
           const defaultOrigin = url.hostname.startsWith("assets-staging.")
             ? `${url.protocol}//workshop-staging.${url.host.slice("assets-staging.".length)}`
             : url.origin;
-          return { channel: "staging", defaultOrigin };
+          return { channel: pinned ?? "staging", defaultOrigin };
         }
         if (/\/client\/compatibility\/index\.js$/.test(url.pathname)) {
           const defaultOrigin = url.hostname.startsWith("assets-staging.")
@@ -188,14 +190,14 @@ export function resolveScriptRuntime(
           return { channel: "compatibility", defaultOrigin };
         }
         if (/\/staging\//.test(url.pathname)) {
-          return { channel: "staging", defaultOrigin: fallbackOrigin };
+          return { channel: pinned ?? "staging", defaultOrigin: fallbackOrigin };
         }
       }
     } catch {
       // Ignore malformed script URLs and fall back to build defaults.
     }
   }
-  return { channel: "stable", defaultOrigin: fallbackOrigin };
+  return { channel: pinned ?? "stable", defaultOrigin: fallbackOrigin };
 }
 
 // One close decision per overlay. A missing reply must never silently discard work.

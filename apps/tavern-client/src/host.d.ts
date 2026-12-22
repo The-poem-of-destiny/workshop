@@ -93,3 +93,4 @@ declare const __CW_CLIENT_VERSION__: string;
 declare const __CW_CLIENT_BUILD_TOKEN__: string;
 declare const __CW_CLIENT_BUILT_AT__: string;
 declare const __CW_DEFAULT_ORIGIN__: string;
+declare const __CW_CLIENT_CHANNEL__: string;

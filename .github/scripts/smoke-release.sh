@@ -3,7 +3,18 @@ set -euo pipefail
 
 base="${1%/}"
 channel="$2"
-client_dist=apps/tavern-client/dist
+case "$channel" in
+  stable|staging)
+    client_dist=apps/tavern-client/dist
+    ;;
+  compatibility)
+    client_dist=apps/tavern-client/dist/compatibility
+    ;;
+  *)
+    echo "Unsupported client channel: $channel" >&2
+    exit 1
+    ;;
+esac
 checker_dist=packages/content/dist
 probe="$(mktemp -d)"
 trap 'rm -r -- "$probe"' EXIT
