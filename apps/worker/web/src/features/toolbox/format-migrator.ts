@@ -1,4 +1,9 @@
-import { formatWorldbookEntryName, isInternalWorldbookEntry, type WorldbookDlcCategory } from "@workshop/domain";
+import {
+  cloneValue,
+  formatWorldbookEntryName,
+  isInternalWorldbookEntry,
+  type WorldbookDlcCategory,
+} from "@workshop/domain";
 
 export type MigrationKind = "worldbook" | "regex";
 export type MigrationDirection = "to-new" | "to-legacy";
@@ -226,19 +231,19 @@ function migrateWorldbook(parsed: unknown, options: MigrationOptions): Migration
 
   if (Array.isArray(parsed)) {
     containerKind = "array";
-    entriesWithKeys = parsed.filter(isRecord).map((row) => ({ key: null, row: structuredClone(row) }));
+    entriesWithKeys = parsed.filter(isRecord).map((row) => ({ key: null, row: cloneValue(row) }));
   } else if (isRecord(parsed) && Array.isArray(parsed.entries)) {
     containerKind = "arrayProp";
     const { entries: _ignored, ...rest } = parsed;
-    rootRest = structuredClone(rest);
-    entriesWithKeys = parsed.entries.filter(isRecord).map((row) => ({ key: null, row: structuredClone(row) }));
+    rootRest = cloneValue(rest);
+    entriesWithKeys = parsed.entries.filter(isRecord).map((row) => ({ key: null, row: cloneValue(row) }));
   } else if (isRecord(parsed) && isRecord(parsed.entries)) {
     containerKind = "map";
     const { entries: _ignored, ...rest } = parsed;
-    rootRest = structuredClone(rest);
+    rootRest = cloneValue(rest);
     entriesWithKeys = Object.entries(parsed.entries)
       .filter((entry): entry is [string, JsonRecord] => isRecord(entry[1]))
-      .map(([key, row]) => ({ key, row: structuredClone(row) }));
+      .map(([key, row]) => ({ key, row: cloneValue(row) }));
   } else {
     throw new Error("无法识别世界书 JSON 结构：需要包含 entries 对象/数组，或为条目数组。");
   }
@@ -354,7 +359,7 @@ function migrateRegex(parsed: unknown, options: MigrationOptions): MigrationResu
   let changedEntries = 0;
 
   rawList.forEach((source, index) => {
-    const entry = structuredClone(source);
+    const entry = cloneValue(source);
     const beforeName = readRegexName(entry) || `正则 #${index + 1}`;
     if (isInternalRegexEntry(entry)) {
       removedInternalEntries.push(beforeName);

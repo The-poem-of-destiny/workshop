@@ -118,7 +118,7 @@ export function useWorkshopNavigation() {
           ),
         ).filter((element) => element.getClientRects().length > 0);
         const first = controls[0];
-        const last = controls.at(-1);
+        const last = controls[controls.length - 1];
         if (!document.getElementById("workshop-sidebar")?.contains(document.activeElement)) {
           event.preventDefault();
           first?.focus();

@@ -15,6 +15,7 @@ import {
 import {
   CONTENT_CARRIER_KINDS,
   CONTENT_CARRIER_LABELS,
+  hasOwn,
   type ProjectEntryKind,
   validateProjectContent,
   validateProjectContentText,
@@ -152,7 +153,7 @@ function previewFiles(
       continue;
     }
     const expected = sources.expectedCounts[kind];
-    if (!Object.hasOwn(sources.saved, kind)) {
+    if (!hasOwn(sources.saved, kind)) {
       if (expected > 0) {
         return {
           status: "incomplete",

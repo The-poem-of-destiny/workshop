@@ -278,7 +278,7 @@ function useSelectedProjectDetail(discordPrompt: DiscordPromptTarget | null) {
     if (savedY !== null) {
       requestAnimationFrame(() => {
         if (Math.abs(window.scrollY - savedY) > 2) {
-          window.scrollTo({ top: savedY, behavior: "instant" as ScrollBehavior });
+          window.scrollTo({ top: savedY, behavior: "auto" });
         }
       });
     }

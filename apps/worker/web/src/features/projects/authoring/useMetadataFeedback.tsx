@@ -1,5 +1,5 @@
 import type { AuthorTokenEstimateContract } from "@workshop/contracts";
-import { WORKSHOP_LIMITS } from "@workshop/domain";
+import { hasOwn, WORKSHOP_LIMITS } from "@workshop/domain";
 import { useEffect, useId, useRef, useState } from "react";
 import { ApiError, formatApiErrorMessage } from "../../../api";
 import { FieldError } from "../../../components/ui/field";
@@ -48,11 +48,7 @@ function rejectedFields(reason: unknown, form: ProjectForm): Errors | null {
   };
   const errors: Errors = {};
   for (const [name, messages] of Object.entries(fields)) {
-    if (
-      !Object.hasOwn(hints, name) ||
-      !Array.isArray(messages) ||
-      !messages.some((m) => typeof m === "string" && m.trim())
-    )
+    if (!hasOwn(hints, name) || !Array.isArray(messages) || !messages.some((m) => typeof m === "string" && m.trim()))
       continue;
     const field = name as Field;
     const discord =

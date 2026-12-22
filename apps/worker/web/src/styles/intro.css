@@ -6,8 +6,8 @@
   --intro-alt: #6fcec8;
   --intro-stripe: #ffd43b;
   --intro-blend: screen;
-  --intro-dim: color-mix(in srgb, var(--intro-ink) 46%, transparent);
-  --intro-line: color-mix(in srgb, var(--intro-ink) 8%, transparent);
+  --intro-dim: rgba(236, 233, 226, 0.46);
+  --intro-line: rgba(236, 233, 226, 0.08);
   --intro-pad: clamp(16px, 3.2vw, 44px);
   --intro-edge: calc(var(--intro-pad) + 14px);
   --intro-title: clamp(64px, 13.2vw, 216px);
@@ -15,7 +15,10 @@
   --intro-display: "WorkshopDisplay", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
 
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 250;
   overflow: hidden;
   color: var(--intro-ink);
@@ -58,14 +61,20 @@
 }
 
 .intro-flash {
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 2;
   background: var(--intro-accent);
   opacity: 0;
 }
 
 .intro-content {
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 3;
   pointer-events: none;
 }
@@ -83,7 +92,10 @@
 /* Symbol field, tickers, side label, invert sweep */
 
 .intro-field {
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   width: 100%;
   height: 100%;
 }
@@ -304,7 +316,10 @@
 
 .intro-title-ghost {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   mix-blend-mode: var(--intro-blend);
   color: var(--intro-alt);
   animation:
@@ -355,7 +370,11 @@
   transform: translateY(-50%);
 }
 
-.intro-skip:hover,
+.intro-skip:hover {
+  color: var(--intro-ink);
+  border-color: currentColor;
+}
+
 .intro-skip:focus-visible {
   color: var(--intro-ink);
   border-color: currentColor;

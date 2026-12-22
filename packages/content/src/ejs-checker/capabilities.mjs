@@ -96,14 +96,20 @@ function xhrRequest(node, analysis, scope) {
     builtin(declaration.node.init.callee, XML_HTTP_REQUEST, declaration.scope) !== "XMLHttpRequest"
   )
     return null;
-  const open = analysis.nodes.findLast(
-    (item) =>
+  let open = null;
+  for (let i = analysis.nodes.length - 1; i >= 0; i -= 1) {
+    const item = analysis.nodes[i];
+    if (
       item.node.type === "CallExpression" &&
       memberName(item.node.callee) === "open" &&
       item.node.callee.object?.type === "Identifier" &&
       resolveBinding(item.scope, item.node.callee.object.name)?.[0] === binding &&
-      item.node.start < node.start,
-  );
+      item.node.start < node.start
+    ) {
+      open = item;
+      break;
+    }
+  }
   return {
     method: literalString(open?.node.arguments[0]) ?? "dynamic",
     target: open ? staticStringValues(open.node.arguments[1], analysis, open.scope) : null,
@@ -145,7 +151,7 @@ function infiniteHeaderTokens(unit) {
 function isInfiniteLoopHeader(label, header) {
   if (label === "while") {
     let inner = header;
-    while (inner[0]?.type.label === "(" && inner.at(-1)?.type.label === ")") inner = inner.slice(1, -1);
+    while (inner[0]?.type.label === "(" && inner[inner.length - 1]?.type.label === ")") inner = inner.slice(1, -1);
     return (
       inner.length === 1 && (inner[0].type.label === "true" || (inner[0].type.label === "num" && inner[0].value === 1))
     );

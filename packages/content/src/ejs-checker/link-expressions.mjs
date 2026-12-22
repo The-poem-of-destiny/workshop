@@ -217,7 +217,7 @@ export function mediaContext(node, scope, parentByNode, analysis) {
     ) {
       const path = parent.arguments[0];
       const prefix = path?.type === "TemplateLiteral" ? path.quasis[0]?.value.cooked : path?.value;
-      const suffix = path?.type === "TemplateLiteral" ? path.quasis.at(-1)?.value.cooked : path?.value;
+      const suffix = path?.type === "TemplateLiteral" ? path.quasis[path.quasis.length - 1]?.value.cooked : path?.value;
       if (typeof prefix === "string" && prefix.startsWith("status.externalAvatars.") && suffix?.endsWith(".url"))
         return true;
     }

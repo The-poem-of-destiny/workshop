@@ -502,12 +502,14 @@ function extractMvuPromptUsages(entry) {
   return usages;
 }
 
+const objectHasOwn = Object.prototype.hasOwnProperty;
+
 function inspectEjsVariableCall(entry, unit, node, scope, scopes, parents, usages) {
   if (node.type !== "CallExpression" || node.callee.type !== "Identifier") return;
   if (!unit.sourceMap.isOriginal(node.callee.start)) return;
   const name = node.callee.name;
-  const isRead = Object.hasOwn(READ_APIS, name);
-  const isWrite = Object.hasOwn(WRITE_APIS, name);
+  const isRead = objectHasOwn.call(READ_APIS, name);
+  const isWrite = objectHasOwn.call(WRITE_APIS, name);
   if ((!isRead && !isWrite) || resolveBinding(scope, name, { stopAtWith: false })) return;
 
   const defaultScope = isWrite ? WRITE_APIS[name] : READ_APIS[name];
