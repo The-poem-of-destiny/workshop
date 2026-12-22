@@ -40,6 +40,7 @@ import {
   setProjectCollections,
   softDeleteAuthorCollection,
 } from "../storage/collections.js";
+import { loadBaselineReviewMeta } from "../storage/content-reviews.js";
 import { deleteGalleryImage, getAuthorGallery } from "../storage/project-gallery.js";
 import { requireAuthorWriteSession, requirePolicySession } from "./auth-guard.js";
 import {
@@ -81,10 +82,22 @@ export async function authorGetDraft(env: DataEnv, authorization: string | undef
   if (!project) return { kind: "not_found" as const };
   const summary = await getProjectSummary(env.DB, project.id);
   if (!summary) return { kind: "not_found" as const };
-  const [latestSubmission, collectionMap] = await Promise.all([
+  const [latestSubmission, collectionMap, baselineMeta] = await Promise.all([
     getLatestProjectSubmission(env.DB, project.id),
     listAuthorCollectionIdsByProjects(env.DB, [project.id]),
+    project.published_version_id && project.visibility === "public"
+      ? loadBaselineReviewMeta(env.DB, project.id, project.published_version_id)
+      : Promise.resolve(null),
   ]);
+  const publishedBaseline = baselineMeta
+    ? {
+        versionId: baselineMeta.versionId,
+        title: baselineMeta.title,
+        projectType: baselineMeta.projectType,
+        variableUsage: parseVariableUsage(baselineMeta.variableUsage),
+        contentHashes: baselineMeta.assetHashes,
+      }
+    : null;
   return {
     kind: "ok" as const,
     data: {
@@ -95,6 +108,7 @@ export async function authorGetDraft(env: DataEnv, authorization: string | undef
       requirements: parseRequirements(project.requirements),
       variableUsage: parseVariableUsage(project.variable_usage),
       collectionIds: collectionMap.get(project.id) ?? [],
+      publishedBaseline,
     },
   };
 }

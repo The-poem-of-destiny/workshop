@@ -29,7 +29,33 @@ function internalError(error) {
   return { kind: "internal", message: "代码检查暂时无法完成，请稍后重试。", cause: String(error?.message ?? error) };
 }
 
-function parseUnit(unit, budget) {
+function measureAstDepth(root) {
+  if (!root || typeof root !== "object") return 0;
+  let maxDepth = 0;
+  const stack = [[root, 1]];
+  while (stack.length > 0) {
+    const [node, depth] = stack.pop();
+    if (depth > maxDepth) maxDepth = depth;
+    for (const key of Object.keys(node)) {
+      if (key === "type" || key === "start" || key === "end" || key === "loc" || key === "raw") continue;
+      const value = node[key];
+      if (!value || typeof value !== "object") continue;
+      if (Array.isArray(value)) {
+        for (let i = value.length - 1; i >= 0; i -= 1) {
+          const item = value[i];
+          if (item && typeof item === "object" && typeof item.type === "string") {
+            stack.push([item, depth + 1]);
+          }
+        }
+      } else if (typeof value.type === "string") {
+        stack.push([value, depth + 1]);
+      }
+    }
+  }
+  return maxDepth;
+}
+
+function parseUnit(unit, budget, entryName = null) {
   const limits = budget?.limits ?? SERVER_CHECKER_LIMITS;
   const options = { ...ACORN_OPTIONS, sourceType: unit.sourceType };
   unit.ast = null;
@@ -37,6 +63,10 @@ function parseUnit(unit, budget) {
   unit._scopeAnalysis = null;
   unit.tokens = [];
   try {
+    if (budget && unit.code.length > (budget.maxJavaScriptCharacters ?? 0)) {
+      budget.maxJavaScriptCharacters = unit.code.length;
+      budget.maxJavaScriptCharactersEntry = entryName;
+    }
     if (unit.code.length > limits.javaScriptCharacters)
       throw new CheckerLimitError(`单段脚本超过 ${limits.javaScriptCharacters} 个字符，超出自动检查上限。`);
     if (++budget.units > limits.codeUnits)
@@ -47,7 +77,13 @@ function parseUnit(unit, budget) {
     }
     let nodes = 0;
     const countNode = () => {
-      if (++nodes > limits.astNodesPerUnit || ++budget.nodes > limits.astNodes) {
+      nodes += 1;
+      budget.nodes += 1;
+      if (nodes > (budget.maxAstNodesPerUnit ?? 0)) {
+        budget.maxAstNodesPerUnit = nodes;
+        budget.maxAstNodesPerUnitEntry = entryName;
+      }
+      if (nodes > limits.astNodesPerUnit || budget.nodes > limits.astNodes) {
         throw new CheckerLimitError(
           `脚本包含过多代码步骤（单段上限 ${limits.astNodesPerUnit} / 总上限 ${limits.astNodes}），超出自动检查上限。`,
         );
@@ -59,6 +95,11 @@ function parseUnit(unit, budget) {
       unit.ast = BoundedParser.parse(unit.code, options);
     } finally {
       activeCountNode = prevCountNode;
+    }
+    const depth = measureAstDepth(unit.ast);
+    if (budget && depth > (budget.maxAstDepth ?? 0)) {
+      budget.maxAstDepth = depth;
+      budget.maxAstDepthEntry = entryName;
     }
     if (unit.wrapped) unit.wrapperFunction = unit.ast.body[0].expression;
     return null;
@@ -93,10 +134,10 @@ function parseUnit(unit, budget) {
   }
 }
 
-function parseUnits(units, budget = createParseBudget()) {
+function parseUnits(units, budget = createParseBudget(), entryName = null) {
   const result = { units, errors: [], internalErrors: [] };
   for (const unit of units) {
-    const error = parseUnit(unit, budget);
+    const error = parseUnit(unit, budget, entryName);
     if (error?.kind === "syntax") result.errors.push(error);
     else if (error) {
       result.internalErrors.push(error);
@@ -108,7 +149,7 @@ function parseUnits(units, budget = createParseBudget()) {
 
 export function parseEjs(rawContent, options = {}) {
   try {
-    return parseUnits([buildEjsUnit(rawContent, options)], options.budget);
+    return parseUnits([buildEjsUnit(rawContent, options)], options.budget, options.entryName ?? null);
   } catch (error) {
     if (error instanceof TemplateSyntaxError)
       return {
@@ -122,9 +163,9 @@ export function parseEjs(rawContent, options = {}) {
   }
 }
 
-export function parseRegex(rawContent, budget) {
+export function parseRegex(rawContent, budget, entryName = null) {
   try {
-    return parseUnits(buildRegexUnits(rawContent), budget);
+    return parseUnits(buildRegexUnits(rawContent), budget, entryName);
   } catch (error) {
     return { units: [], errors: [], internalErrors: [internalError(error)] };
   }
@@ -146,7 +187,7 @@ export function parseWorldbookHtml(entry, parsed, budget) {
   if (cursor < source.length) parts.push(source.slice(cursor));
   const maskedHtml = parts.join("");
   if (!maskedHtml.includes("<")) return { units: [], errors: [], internalErrors: [], dynamicHtmlUnits: [] };
-  const html = parseRegex(maskedHtml, budget);
+  const html = parseRegex(maskedHtml, budget, entry.name ?? null);
   const units = [];
   const errors = [];
   const dynamicHtmlUnits = [];

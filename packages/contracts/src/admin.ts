@@ -287,6 +287,10 @@ export const submissionDiffSchema = z.object({
     versionId: z.string().nullable(),
     submissionId: z.string().nullable(),
     available: z.boolean(),
+    source: z.enum(["stored", "unavailable"]).optional(),
+    checkerVersionMatches: z.boolean().optional(),
+    reason: z.enum(["no_baseline", "missing_report", "report_cleaned", "version_mismatch", "checker_limit"]).optional(),
+    baselineFingerprints: z.array(z.string()).optional(),
   }),
   metadata: z.object({
     before: z.record(z.string(), jsonValueSchema).nullable(),

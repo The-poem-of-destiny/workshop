@@ -72,7 +72,8 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
     setPolling,
     onError,
   });
-  const { selectedRef, clearSelection, select, selectedId, setDetail, setDiff, invalidateDetail } = selection;
+  const { selectedRef, clearSelection, select, selectedId, setDetail, setDiff, setDiffError, invalidateDetail } =
+    selection;
   const position = selectedId ? visibleItems.findIndex((item) => item.id === selectedId) + 1 : 0;
   const clearHiddenSelection = useEffectEvent(clearSelection);
   useLayoutEffect(() => {
@@ -158,6 +159,7 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
     selectedRef,
     setDetail,
     setDiff,
+    setDiffError,
     invalidateDetail,
     syncRow,
     clearSelection,

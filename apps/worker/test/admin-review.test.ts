@@ -417,7 +417,9 @@ describe("admin review and publishing", () => {
     ]);
     const oldHash = await tokenHash(oldReport);
     await bindings.R2.put(`reports/s0/${oldHash}.json`, oldReport);
-    await bindings.DB.prepare(`UPDATE automated_reviews SET report_r2_key=?,report_hash=? WHERE submission_id='s0'`)
+    await bindings.DB.prepare(
+      `UPDATE automated_reviews SET report_r2_key=?,report_hash=?,checker_version='rev-1' WHERE submission_id='s0'`,
+    )
       .bind(`reports/s0/${oldHash}.json`, oldHash)
       .run();
     const newReport = report([
@@ -463,7 +465,9 @@ describe("admin review and publishing", () => {
     ]);
     const newHash = await tokenHash(newReport);
     await bindings.R2.put(`reports/s1/${newHash}.json`, newReport);
-    await bindings.DB.prepare(`UPDATE automated_reviews SET report_r2_key=?,report_hash=? WHERE submission_id='s1'`)
+    await bindings.DB.prepare(
+      `UPDATE automated_reviews SET report_r2_key=?,report_hash=?,checker_version='rev-1' WHERE submission_id='s1'`,
+    )
       .bind(`reports/s1/${newHash}.json`, newHash)
       .run();
     const diff = await request("/submissions/s1/diff");

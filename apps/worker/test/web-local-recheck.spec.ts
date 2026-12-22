@@ -1,11 +1,22 @@
-import type { CheckerReport } from "@workshop/content";
+import { analyzeProjectCodeV2, type CheckerReport, LOCAL_CHECKER_LIMITS } from "@workshop/content";
+import { collectReportFindingFingerprints, indexProjectContent } from "@workshop/domain";
 import { describe, expect, it } from "vitest";
 import type { AdminSubmissionDetail } from "../web/src/api";
-import { type CheckFinding, type CheckReport, isBlockingFinding } from "../web/src/features/review/check-report";
+import {
+  type CheckFinding,
+  type CheckReport,
+  isBlockingFinding,
+  parseCheckReport,
+} from "../web/src/features/review/check-report";
 import {
   buildLocalRecheckBinding,
+  canReuseServerBaselineFingerprints,
   classifyLocalRecheck,
+  hasRegexSequenceChangedInDiff,
+  inferBaselineAssetKinds,
   isSameLocalRecheckBinding,
+  LOCAL_CHECKER_REVISION,
+  partitionIncrementalFindings,
   shouldAutoRunLocalRecheck,
   shouldOfferLocalRecheck,
 } from "../web/src/features/review/local-recheck";
@@ -24,6 +35,7 @@ function makeFinding(overrides: Partial<CheckFinding>): CheckFinding {
     uid: 0,
     line: 1,
     column: 1,
+    index: null,
     riskEvidence: null,
     ...overrides,
   };
@@ -36,6 +48,7 @@ function makeDetail(overrides?: {
   versionId?: string;
   manifestHash?: string | null;
   checkReportHash?: string | null;
+  checkerVersion?: string | null;
 }): AdminSubmissionDetail {
   return {
     submission: {
@@ -57,7 +70,7 @@ function makeDetail(overrides?: {
       routeGate: overrides?.routeGate !== undefined ? overrides.routeGate : "block",
       durationMs: 12,
       checkedAt: "2026-12-17T00:00:01.000Z",
-      checkerVersion: "rev-1",
+      checkerVersion: overrides?.checkerVersion !== undefined ? overrides.checkerVersion : "rev-1",
       autoPublishedAt: null,
     },
     project: {
@@ -308,5 +321,216 @@ describe("review local full recheck eligibility, tiering, and binding", () => {
     expect(
       isSameLocalRecheckBinding(base, buildLocalRecheckBinding(makeDetail({ checkReportHash: "rep-hash-2" }), 1)),
     ).toBe(false);
+  });
+
+  it("partitions incremental vs baseline findings accurately and fails open on unmapped findings", () => {
+    const baseText = JSON.stringify({
+      entries: [
+        { uid: 1, comment: "OldBlock", content: "<% function exposedOld(){} %>" },
+        { uid: 2, comment: "Clean", content: "plain" },
+      ],
+    });
+    const currText = JSON.stringify({
+      entries: [
+        { uid: 1, comment: "OldBlock", content: "<% function exposedOld(){} %>" },
+        { uid: 2, comment: "Clean", content: "<% eval('newRisk') %>" },
+      ],
+    });
+    const baseReport = analyzeProjectCodeV2([{ fileName: "worldbook.json", type: "worldbook", text: baseText }], {
+      limits: LOCAL_CHECKER_LIMITS,
+    });
+    const currReport = analyzeProjectCodeV2([{ fileName: "worldbook.json", type: "worldbook", text: currText }], {
+      limits: LOCAL_CHECKER_LIMITS,
+    });
+    const baseIndex = indexProjectContent([{ kind: "worldbook", text: baseText }]);
+    const currIndex = indexProjectContent([{ kind: "worldbook", text: currText }]);
+    expect(baseIndex).not.toBeNull();
+    expect(currIndex).not.toBeNull();
+    if (!baseIndex || !currIndex) return;
+
+    const baselineFingerprints = new Set(collectReportFindingFingerprints(baseReport, baseIndex).fingerprints);
+    const parsedCurr = parseCheckReport(currReport);
+    expect(parsedCurr).not.toBeNull();
+    if (!parsedCurr) return;
+
+    const partition = partitionIncrementalFindings({
+      parsedFindings: parsedCurr.findings,
+      rawFindings: currReport.findings,
+      contentIndex: currIndex,
+      baselineFingerprints,
+    });
+    expect(partition.baselineFindings.some((f) => f.ruleId === "L3")).toBe(true);
+    expect(partition.incrementalFindings.some((f) => f.ruleId === "M1")).toBe(true);
+    expect(partition.incrementalFindings.some((f) => f.ruleId === "L3")).toBe(false);
+    expect(partition.incrementalBlockingCount).toBeGreaterThanOrEqual(1);
+    expect(partition.baselineBlockingCount).toBeGreaterThanOrEqual(1);
+
+    // Fail-open: when contentIndex is null, every finding stays in incrementalFindings
+    const failOpen = partitionIncrementalFindings({
+      parsedFindings: parsedCurr.findings,
+      rawFindings: currReport.findings,
+      contentIndex: null,
+      baselineFingerprints,
+    });
+    expect(failOpen.baselineFindings).toHaveLength(0);
+    expect(failOpen.incrementalFindings).toHaveLength(parsedCurr.findings.length);
+    expect(failOpen.unmappedCount).toBe(parsedCurr.findings.length);
+
+    // Regex reorder / index-fallback regex findings must stay in incrementalFindings (fail-open)
+    const noIdRegexText = JSON.stringify([
+      { scriptName: "NoId", findRegex: "/a/", replaceString: "<script>eval('1')</script>" },
+    ]);
+    const regexReport = analyzeProjectCodeV2([{ fileName: "regex.json", type: "regex", text: noIdRegexText }], {
+      limits: LOCAL_CHECKER_LIMITS,
+    });
+    const regexIndex = indexProjectContent([{ kind: "regex", text: noIdRegexText }]);
+    const parsedRegex = parseCheckReport(regexReport);
+    expect(regexIndex).not.toBeNull();
+    expect(parsedRegex).not.toBeNull();
+    if (regexIndex && parsedRegex) {
+      const regexFingerprints = new Set(collectReportFindingFingerprints(regexReport, regexIndex).fingerprints);
+      const regexPartition = partitionIncrementalFindings({
+        parsedFindings: parsedRegex.findings,
+        rawFindings: regexReport.findings,
+        contentIndex: regexIndex,
+        baselineFingerprints: regexFingerprints,
+        regexSequenceChanged: false,
+      });
+      expect(regexPartition.baselineFindings).toHaveLength(0);
+      expect(regexPartition.incrementalFindings.length).toBe(parsedRegex.findings.length);
+    }
+
+    // Regex addition/deletion (even without reorder) must keep ID-keyed regex findings in incrementalFindings (fail-open)
+    const idRegexText = JSON.stringify([
+      { id: "rx-1", scriptName: "WithId", findRegex: "/a/", replaceString: "<script>eval('1')</script>" },
+    ]);
+    const idRegexReport = analyzeProjectCodeV2([{ fileName: "regex.json", type: "regex", text: idRegexText }], {
+      limits: LOCAL_CHECKER_LIMITS,
+    });
+    const idRegexIndex = indexProjectContent([{ kind: "regex", text: idRegexText }]);
+    const parsedIdRegex = parseCheckReport(idRegexReport);
+    expect(idRegexIndex).not.toBeNull();
+    expect(parsedIdRegex).not.toBeNull();
+    if (idRegexIndex && parsedIdRegex) {
+      const idRegexFingerprints = new Set(collectReportFindingFingerprints(idRegexReport, idRegexIndex).fingerprints);
+      const addedRegexDiff = {
+        versionId: "v2",
+        previousVersionId: "v1",
+        versionNo: 2,
+        previousVersionNo: 1,
+        findingBaseline: { versionId: "v1", submissionId: "s1", available: true },
+        metadata: { before: null, after: {} },
+        worldbook: { added: [], modified: [], deleted: [], unchanged: 0, entries: [] },
+        regex: {
+          added: [{ entryKey: "id:rx-2", name: "Added", before: null, after: {} }],
+          modified: [],
+          deleted: [],
+          reordered: [],
+          unchanged: 1,
+          entries: [],
+        },
+        start: { added: [], modified: [], deleted: [], unchanged: 0, entries: [] },
+        cover: { changed: false, beforeSha256: null, afterSha256: null },
+        findings: null,
+      };
+      expect(hasRegexSequenceChangedInDiff(addedRegexDiff)).toBe(true);
+      const seqChangedPartition = partitionIncrementalFindings({
+        parsedFindings: parsedIdRegex.findings,
+        rawFindings: idRegexReport.findings,
+        contentIndex: idRegexIndex,
+        baselineFingerprints: idRegexFingerprints,
+        regexSequenceChanged: hasRegexSequenceChangedInDiff(addedRegexDiff),
+      });
+      expect(seqChangedPartition.baselineFindings).toHaveLength(0);
+      expect(seqChangedPartition.incrementalFindings.length).toBe(parsedIdRegex.findings.length);
+    }
+
+    // canReuseServerBaselineFingerprints requires exact checker revision match and rejects drift or diffError
+    const serverDetail = makeDetail({ checkerVersion: LOCAL_CHECKER_REVISION });
+    const activeResult = classifyLocalRecheck({
+      binding: buildLocalRecheckBinding(serverDetail, 1),
+      localReport: currReport,
+      localGate: "block",
+      checkerFiles: [{ fileName: "worldbook.json", type: "worldbook", text: currText }],
+      fileCount: 1,
+      checkedAllAssets: true,
+      serverReport: makeServerReport({ engine: "v2" }),
+      elapsedMs: 10,
+    });
+    const validDiff = {
+      versionId: "v2",
+      previousVersionId: "v1",
+      versionNo: 2,
+      previousVersionNo: 1,
+      findingBaseline: {
+        versionId: "v1",
+        submissionId: "s1",
+        available: true,
+        source: "stored" as const,
+        checkerVersionMatches: true,
+        baselineFingerprints: [...baselineFingerprints],
+      },
+      metadata: { before: null, after: {} },
+      worldbook: { added: [], modified: [], deleted: [], unchanged: 1, entries: [] },
+      regex: { added: [], modified: [], deleted: [], reordered: [], unchanged: 0, entries: [] },
+      start: { added: [], modified: [], deleted: [], unchanged: 0, entries: [] },
+      cover: { changed: false, beforeSha256: null, afterSha256: null },
+      findings: null,
+    };
+    expect(
+      canReuseServerBaselineFingerprints({
+        detail: serverDetail,
+        diff: validDiff,
+        diffError: null,
+        serverReport: makeServerReport({ engine: "v2" }),
+        activeResult,
+      }),
+    ).toBe(true);
+    expect(
+      canReuseServerBaselineFingerprints({
+        detail: makeDetail({ checkerVersion: "stale-checker-revision" }),
+        diff: validDiff,
+        diffError: null,
+        serverReport: makeServerReport({ engine: "v2" }),
+        activeResult,
+      }),
+    ).toBe(false);
+    expect(
+      canReuseServerBaselineFingerprints({
+        detail: serverDetail,
+        diff: validDiff,
+        diffError: "network error",
+        serverReport: makeServerReport({ engine: "v2" }),
+        activeResult,
+      }),
+    ).toBe(false);
+
+    expect(
+      inferBaselineAssetKinds({
+        versionId: "v2",
+        previousVersionId: "v1",
+        versionNo: 2,
+        previousVersionNo: 1,
+        findingBaseline: { versionId: "v1", submissionId: "s1", available: true },
+        metadata: { before: null, after: {} },
+        worldbook: { added: [], modified: [], deleted: [], unchanged: 2, entries: [] },
+        regex: {
+          added: [{ entryKey: "r1", name: "R1", before: null, after: {} }],
+          modified: [],
+          deleted: [],
+          unchanged: 0,
+          entries: [],
+        },
+        start: {
+          added: [],
+          modified: [],
+          deleted: [{ entryKey: "opening:1", name: "O1", before: {}, after: null }],
+          unchanged: 0,
+          entries: [],
+        },
+        cover: { changed: false, beforeSha256: null, afterSha256: null },
+        findings: null,
+      }),
+    ).toEqual(["worldbook", "start"]);
   });
 });

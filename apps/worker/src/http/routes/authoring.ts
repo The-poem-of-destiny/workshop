@@ -13,6 +13,7 @@ import { z } from "zod";
 import type { PrevalidatedContent } from "../../data/contracts.js";
 import { dataClient } from "../../data-client.js";
 import type { Env } from "../../env";
+import { isRemoteCheckerConfigured } from "../../remote-checker.js";
 import { enqueueSubmission } from "../../scheduler.js";
 import { isMaintenanceUnavailableError } from "../../write-barrier.js";
 import { ACCOUNT_BANNED_MESSAGE, jsonError, requireSession, versionConflict } from "../helpers.js";
@@ -141,7 +142,10 @@ authoringRoutes.get("/:id/draft", async (c) => {
   if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   if (result.kind === "not_found") return jsonError(c, "not_found", "Project not found");
-  return c.json(result.data);
+  return c.json({
+    ...result.data,
+    remoteCheckerEnabled: isRemoteCheckerConfigured(c.env),
+  });
 });
 
 authoringRoutes.put("/:id/collections", async (c) => {

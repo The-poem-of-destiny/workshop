@@ -21,17 +21,28 @@ const findingGroupLabels: Record<"changed" | "added" | "removed" | "accepted", s
   accepted: "与基线一致的发现（不代表已认可）",
 };
 
-export function ReviewDiff({ diff }: { diff: ReturnType<typeof useReviewQueue>["diff"] }) {
+export function ReviewDiff({
+  diff,
+  diffError,
+}: {
+  diff: ReturnType<typeof useReviewQueue>["diff"];
+  diffError?: string | null;
+}) {
   const findings = diff?.findings;
   const findingDiffTotal = findings ? findings.added.length + findings.changed.length + findings.removed.length : 0;
+  const isIncremental = Boolean(diff && diff.previousVersionId !== null);
 
   return (
     <section className={REVIEW_SECTION_CLASS}>
       <div className={REVIEW_SECTION_HEAD_CLASS}>
         <div className="min-w-0 [overflow-wrap:anywhere]">
-          <h3 className="m-0 text-base tracking-normal text-ink">变更摘要与内容对比</h3>
+          <h3 className="m-0 text-base tracking-normal text-ink">
+            {isIncremental ? "增量变更与条目对比" : "变更摘要与内容对比"}
+          </h3>
           <p className="mb-0 mt-1.5 text-compact leading-normal text-muted">
-            与本次提交冻结的公开基线比较；默认仅展开有变更的字段与条目。
+            {isIncremental
+              ? "默认仅展示本次有变更的资料、封面与条目；未变内容与完整条目已收进下方折叠区。"
+              : "与本次提交冻结的公开基线比较；默认仅展开有变更的字段与条目。"}
           </p>
         </div>
         {findings ? (
@@ -51,77 +62,69 @@ export function ReviewDiff({ diff }: { diff: ReturnType<typeof useReviewQueue>["
             检查结果基线：
             {diff.findingBaseline.available
               ? `${diff.findingBaseline.versionId} · 审核提交 ${diff.findingBaseline.submissionId}`
-              : "无可用基线报告；以下新增仅表示本次报告包含，不表示新引入问题"}
+              : diff.findingBaseline.reason === "version_mismatch"
+                ? "基线报告由旧版检查器生成（上方浏览器复核将按同引擎自动重算基线比对）"
+                : diff.findingBaseline.reason === "checker_limit"
+                  ? "基线服务端报告曾触发大小上限（上方浏览器复核将按同引擎自动重算基线比对）"
+                  : diff.findingBaseline.reason === "report_cleaned"
+                    ? "基线服务端报告已清理（上方浏览器复核将按同引擎自动重算基线比对）"
+                    : "无可用基线报告；以下新增仅表示本次报告包含，不表示新引入问题"}
           </p>
-
-          {findings ? (
-            <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-compact text-muted">
-              {(
-                [
-                  ["变更", findings.changed.length],
-                  ["新增", findings.added.length],
-                  ["移除", findings.removed.length],
-                  ["未变", findings.accepted.length],
-                ] as const
-              ).map(([label, count]) => (
-                <span key={label}>
-                  {label} <b className="tabular-nums text-ink">{count}</b>
-                </span>
-              ))}
-            </div>
-          ) : (
-            <p className={REVIEW_MUTED_CLASS}>当前完整报告不可用，无法比较检查项。</p>
-          )}
 
           <ContentComparison diff={diff} />
 
-          <div className="mt-2.5 grid grid-cols-[auto_auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 rounded-lg border border-border px-4 py-3.5 text-compact text-ink">
-            <strong>封面</strong>
-            <span className={diff.cover.changed ? "text-warning" : "text-muted"}>
-              {diff.cover.changed ? "已变更" : "未变更"}
-            </span>
-            <small className="text-xs text-muted [overflow-wrap:anywhere]">
-              上一版本 {diff.cover.beforeSha256 ?? "无"} · 当前版本 {diff.cover.afterSha256 ?? "无"}
-            </small>
-          </div>
-
           {findings ? (
-            <div className="mt-4 grid gap-1.5">
-              {(["changed", "added", "removed", "accepted"] as const).map((group) => (
-                <details
-                  key={group}
-                  className="min-w-0 border-t border-border"
-                  open={group !== "accepted" && findings[group].length > 0}
-                >
-                  <summary className={`${REVIEW_SUMMARY_FOCUS} px-3 py-2.5 text-compact font-semibold text-muted`}>
-                    {findingGroupLabels[group]} ({findings[group].length})
-                  </summary>
-                  {findings[group].length ? (
-                    <ul className="mb-0 mt-3 grid list-none gap-2 px-3 pb-3">
-                      {keyedItems(findings[group]).map(({ item: finding, key }) => (
-                        <li
-                          key={key}
-                          className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-1 py-2 text-compact leading-snug text-ink"
-                        >
-                          <strong className="text-xs uppercase text-warning">
-                            {findingSeverityLabels[finding.severity] ?? finding.severity}
-                          </strong>
-                          <span className="[overflow-wrap:anywhere]">{finding.message}</span>
-                          <small className="col-start-2 text-xs text-muted">
-                            {finding.file ?? "未标记文件"}
-                            {finding.line === null ? "" : ` · 第 ${finding.line} 行`}
-                          </small>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className={`${REVIEW_MUTED_CLASS} px-3 pb-3`}>没有记录。</p>
-                  )}
-                </details>
-              ))}
-            </div>
-          ) : null}
+            <details className="mt-4 min-w-0 rounded-lg border border-border bg-surface-muted px-3.5 py-2.5">
+              <summary
+                className={`${REVIEW_SUMMARY_FOCUS} flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-muted`}
+              >
+                <span>
+                  服务端检查项差异明细（变更 {findings.changed.length} · 新增 {findings.added.length} · 移除{" "}
+                  {findings.removed.length} · 未变 {findings.accepted.length}）
+                </span>
+                <span className="font-normal text-dim">默认收起 · 点击展开</span>
+              </summary>
+              <div className="mt-3 grid gap-1.5 border-t border-border pt-2">
+                {(["changed", "added", "removed", "accepted"] as const).map((group) => (
+                  <details
+                    key={group}
+                    className="min-w-0 border-t border-border first:border-t-0"
+                    open={group !== "accepted" && findings[group].length > 0}
+                  >
+                    <summary className={`${REVIEW_SUMMARY_FOCUS} px-2 py-2 text-compact font-semibold text-muted`}>
+                      {findingGroupLabels[group]} ({findings[group].length})
+                    </summary>
+                    {findings[group].length ? (
+                      <ul className="mb-0 mt-2 grid list-none gap-2 px-2 pb-2.5">
+                        {keyedItems(findings[group]).map(({ item: finding, key }) => (
+                          <li
+                            key={key}
+                            className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-1 py-1.5 text-compact leading-snug text-ink"
+                          >
+                            <strong className="text-xs uppercase text-warning">
+                              {findingSeverityLabels[finding.severity] ?? finding.severity}
+                            </strong>
+                            <span className="[overflow-wrap:anywhere]">{finding.message}</span>
+                            <small className="col-start-2 text-xs text-muted">
+                              {finding.file ?? "未标记文件"}
+                              {finding.line === null ? "" : ` · 第 ${finding.line} 行`}
+                            </small>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className={`${REVIEW_MUTED_CLASS} px-2 pb-2.5`}>没有记录。</p>
+                    )}
+                  </details>
+                ))}
+              </div>
+            </details>
+          ) : (
+            <p className={REVIEW_MUTED_CLASS}>当前完整报告不可用，无法比较服务端检查项。</p>
+          )}
         </>
+      ) : diffError ? (
+        <p className="mb-0 mt-3 text-compact text-warning">变更对比未能加载（{diffError}），已保留完整检查展示。</p>
       ) : (
         <p className={REVIEW_MUTED_CLASS}>差异加载中或暂无差异。</p>
       )}

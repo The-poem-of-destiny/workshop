@@ -1,9 +1,14 @@
+import type { CheckerReport } from "@workshop/content";
 import { type ProjectEntryIndex, requirementsSchema, variableUsageSchema } from "@workshop/contracts";
 import {
+  type BaselineExemptionResult,
+  type ContentFileSnapshot,
   estimateWorldbookTokens,
+  evaluateBaselineBlockingExemption,
   extractProjectEntries,
   inspectProjectMetadata,
   type ProjectEntryKind,
+  type ProjectType,
   serializeRegexBehavior,
   syncExtractedVariableUsage,
   validateProjectContentPresence,
@@ -16,6 +21,55 @@ import type { Env } from "./env";
 import { hasCheckerLimitFinding, tryRemoteCheck } from "./remote-checker";
 import { validateContentStream } from "./streaming-content";
 import { isMaintenanceUnavailableError, maintenanceUnavailable, withWriteBarrier } from "./write-barrier";
+
+type BaselineMetaSnapshot = NonNullable<
+  Awaited<ReturnType<Cloudflare.Exports["DataService"]["contentLoadBaselineMeta"]>>
+>;
+
+function buildStoredReviewReport(
+  report: CheckerReport,
+  metadataReport: ReturnType<typeof inspectProjectMetadata>,
+  route: "pass" | "warn" | "block",
+  target: RunTarget,
+  baselineExemption: BaselineExemptionResult | null,
+): string {
+  return JSON.stringify({
+    ...report,
+    metadata: metadataReport,
+    routeGate: route,
+    checkerVersion: REVIEW_CHECKER_VERSION,
+    ...(baselineExemption
+      ? {
+          baselineExemption: {
+            applied: baselineExemption.eligible,
+            tier: baselineExemption.tier,
+            reason: baselineExemption.reason,
+            baseVersionId: target.base_published_version_id,
+            matchedCount: baselineExemption.matchedFingerprints.length,
+          },
+        }
+      : {}),
+  });
+}
+
+function inspectSubmissionMetadata(
+  metadata: NonNullable<Awaited<ReturnType<Cloudflare.Exports["DataService"]["contentLoadSubmission"]>>["metadata"]>,
+  parsedVariableUsage: ReturnType<typeof variableUsageSchema.parse> | null,
+) {
+  return inspectProjectMetadata({
+    title: metadata.title,
+    summary: metadata.summary,
+    changelog: metadata.changelog,
+    description: metadata.description,
+    requirements: metadata.requirements === null ? null : requirementsSchema.parse(JSON.parse(metadata.requirements)),
+    variableUsage: parsedVariableUsage,
+    versionLabel: metadata.version_label,
+    tags: JSON.parse(metadata.tags),
+    coverPositionX: metadata.cover_position_x,
+    coverPositionY: metadata.cover_position_y,
+    coverZoom: metadata.cover_zoom,
+  });
+}
 
 const MAX_ATTEMPTS = 3;
 
@@ -159,58 +213,116 @@ export class ContentService implements DurableObject {
     }
   }
 
-  private async checkSubmission(target: RunTarget, submissionId: string, leaseToken: string): Promise<Response> {
+  private async evaluateTier0Exemption(ctx: {
+    metadataGate: string;
+    currentSnapshots: ContentFileSnapshot[];
+    currentHashes: Record<ProjectEntryKind, string | null>;
+    currentWorldbookContext: { projectType: ProjectType; projectTitle: string };
+    parsedVariableUsage: ReturnType<typeof variableUsageSchema.parse> | null;
+    report: CheckerReport;
+    baselineMeta: BaselineMetaSnapshot;
+    baselineVariableUsage: ReturnType<typeof variableUsageSchema.parse> | null;
+    loadBaselineFiles: () => Promise<ContentFileSnapshot[] | null>;
+  }): Promise<BaselineExemptionResult | null> {
+    const baselineWorldbookContext = {
+      projectType: ctx.baselineMeta.projectType,
+      projectTitle: ctx.baselineMeta.title,
+    };
+    const rawHashesMatch = (["worldbook", "regex", "start"] as const).every(
+      (kind) => ctx.currentHashes[kind] === ctx.baselineMeta.assetHashes[kind],
+    );
+    if (rawHashesMatch) {
+      return evaluateBaselineBlockingExemption({
+        hasBaseline: true,
+        metadataGate: ctx.metadataGate,
+        currentFiles: ctx.currentSnapshots,
+        baselineFiles: [],
+        currentHashes: ctx.currentHashes,
+        baselineHashes: ctx.baselineMeta.assetHashes,
+        currentWorldbookContext: ctx.currentWorldbookContext,
+        baselineWorldbookContext,
+        currentVariableUsage: ctx.parsedVariableUsage,
+        baselineVariableUsage: ctx.baselineVariableUsage,
+        currentReport: ctx.report,
+      });
+    }
+    const onlyWorldbookHashDiffers =
+      ctx.currentHashes.regex === ctx.baselineMeta.assetHashes.regex &&
+      ctx.currentHashes.start === ctx.baselineMeta.assetHashes.start &&
+      ctx.currentHashes.worldbook !== null &&
+      ctx.baselineMeta.assetHashes.worldbook !== null;
+    if (!onlyWorldbookHashDiffers) return null;
+
+    const baselineFiles = await ctx.loadBaselineFiles();
+    if (!baselineFiles) return null;
+    const candidate = evaluateBaselineBlockingExemption({
+      hasBaseline: true,
+      metadataGate: ctx.metadataGate,
+      currentFiles: ctx.currentSnapshots,
+      baselineFiles,
+      currentHashes: ctx.currentHashes,
+      baselineHashes: ctx.baselineMeta.assetHashes,
+      currentWorldbookContext: ctx.currentWorldbookContext,
+      baselineWorldbookContext,
+      currentVariableUsage: ctx.parsedVariableUsage,
+      baselineVariableUsage: ctx.baselineVariableUsage,
+      currentReport: ctx.report,
+    });
+    return candidate.eligible && candidate.tier === "tier0_content_identical" ? candidate : null;
+  }
+
+  private async resolveBaselineReportForTier1(
+    baselineMeta: BaselineMetaSnapshot,
+    baselineFiles: ContentFileSnapshot[],
+    baselineVariableUsage: ReturnType<typeof variableUsageSchema.parse> | null,
+    currentReport: CheckerReport,
+  ): Promise<CheckerReport | null> {
     const data = this.state.exports.DataService;
-    const startedAt = Date.now();
-    const { files: inputFiles, metadata } = await data.contentLoadSubmission(target.version_id);
-    if (inputFiles.length === 0) throw new Error("冻结内容没有世界书、正则或开局设定文件");
-    const files = inputFiles.map((file) => {
-      if (file.text === null) throw new Error(`冻结文件缺失：${file.kind}`);
-      const validation = validateProjectContentText(file.text, file.kind);
-      if (!validation.valid) throw new Error(`冻结文件无效：${file.kind}：${validation.error}`);
-      return { fileName: `${file.kind}.json`, type: file.kind, text: file.text };
-    });
-    if (!metadata) throw new Error("冻结资料缺失");
-    const parsedVariableUsage =
-      metadata.variable_usage === null ? null : variableUsageSchema.parse(JSON.parse(metadata.variable_usage));
-    let report = analyzeFiles(files, {
-      variableUsage: parsedVariableUsage,
-      enforceVariableUsage: true,
-    });
-    if (hasCheckerLimitFinding(report)) {
-      const remoteReport = await tryRemoteCheck(this.env, files, parsedVariableUsage);
-      if (remoteReport) {
-        report = remoteReport;
+    const approved = baselineMeta.approvedSubmission;
+    if (
+      approved &&
+      approved.checkerVersion === REVIEW_CHECKER_VERSION &&
+      approved.reportCleanedAt === null &&
+      approved.reportR2Key &&
+      approved.reportHash
+    ) {
+      const rawStored = await data.contentLoadBaselineReport(
+        approved.reportR2Key,
+        approved.reportHash,
+        approved.reportCleanedAt,
+      );
+      if (rawStored) {
+        try {
+          const parsed = JSON.parse(rawStored) as CheckerReport;
+          if (parsed && Array.isArray(parsed.findings) && !hasCheckerLimitFinding(parsed)) {
+            return parsed;
+          }
+        } catch {
+          // Fall through to recompute cleanly.
+        }
       }
     }
-    const metadataReport = inspectProjectMetadata({
-      title: metadata.title,
-      summary: metadata.summary,
-      changelog: metadata.changelog,
-      description: metadata.description,
-      requirements: metadata.requirements === null ? null : requirementsSchema.parse(JSON.parse(metadata.requirements)),
-      variableUsage: parsedVariableUsage,
-      versionLabel: metadata.version_label,
-      tags: JSON.parse(metadata.tags),
-      coverPositionX: metadata.cover_position_x,
-      coverPositionY: metadata.cover_position_y,
-      coverZoom: metadata.cover_zoom,
+    if (hasCheckerLimitFinding(currentReport)) return null;
+    const checkerBaselineFiles = baselineFiles.map((file) => ({
+      fileName: `${file.kind}.json`,
+      type: file.kind,
+      text: file.text,
+    }));
+    let recomputed = analyzeFiles(checkerBaselineFiles, {
+      variableUsage: baselineVariableUsage,
+      enforceVariableUsage: true,
     });
-    const contentRoute = routeGate(report);
-    const route =
-      contentRoute === "block" || metadataReport.gate === "block"
-        ? "block"
-        : contentRoute === "warn" || metadataReport.gate === "warn"
-          ? "warn"
-          : "pass";
-    const storedReport = JSON.stringify({
-      ...report,
-      metadata: metadataReport,
-      routeGate: route,
-      checkerVersion: REVIEW_CHECKER_VERSION,
-    });
-    const reportHash = await sha256(storedReport);
-    const checkedAt = new Date().toISOString();
+    if (hasCheckerLimitFinding(recomputed)) {
+      const remoteBaseline = await tryRemoteCheck(this.env, checkerBaselineFiles, baselineVariableUsage);
+      if (remoteBaseline) recomputed = remoteBaseline;
+    }
+    return recomputed;
+  }
+
+  private buildSyncedVariableUsageJson(
+    report: CheckerReport,
+    parsedVariableUsage: ReturnType<typeof variableUsageSchema.parse> | null,
+  ): string | null | undefined {
     const extractionComplete =
       Array.isArray(report.extractedVariables?.entries) &&
       !hasCheckerLimitFinding(report) &&
@@ -221,16 +333,133 @@ export class ContentService implements DurableObject {
           item.ruleId === "EJS-PARSE" ||
           item.ruleId === "JS-PARSE",
       );
-    let syncedVariableUsageJson: string | null | undefined;
-    if (extractionComplete && report.extractedVariables) {
-      const synced = syncExtractedVariableUsage(parsedVariableUsage, report.extractedVariables.entries);
-      if (synced === null) {
-        syncedVariableUsageJson = null;
-      } else {
-        const validated = variableUsageSchema.safeParse(synced);
-        if (validated.success) syncedVariableUsageJson = JSON.stringify(validated.data);
+    if (!extractionComplete || !report.extractedVariables) return undefined;
+    const synced = syncExtractedVariableUsage(parsedVariableUsage, report.extractedVariables.entries);
+    if (synced === null) return null;
+    const validated = variableUsageSchema.safeParse(synced);
+    return validated.success ? JSON.stringify(validated.data) : undefined;
+  }
+
+  private async checkSubmission(target: RunTarget, submissionId: string, leaseToken: string): Promise<Response> {
+    const data = this.state.exports.DataService;
+    const startedAt = Date.now();
+    const { files: inputFiles, metadata } = await data.contentLoadSubmission(target.version_id);
+    if (inputFiles.length === 0) throw new Error("冻结内容没有世界书、正则或开局设定文件");
+    const files = inputFiles.map((file) => {
+      if (file.text === null) throw new Error(`冻结文件缺失：${file.kind}`);
+      const validation = validateProjectContentText(file.text, file.kind);
+      if (!validation.valid) throw new Error(`冻结文件无效：${file.kind}：${validation.error}`);
+      return { fileName: `${file.kind}.json`, type: file.kind, text: file.text, sha256: file.sha256 };
+    });
+    if (!metadata) throw new Error("冻结资料缺失");
+    const parsedVariableUsage =
+      metadata.variable_usage === null ? null : variableUsageSchema.parse(JSON.parse(metadata.variable_usage));
+    let report = analyzeFiles(files, { variableUsage: parsedVariableUsage, enforceVariableUsage: true });
+    const metadataReport = inspectSubmissionMetadata(metadata, parsedVariableUsage);
+
+    const currentHashes: Record<ProjectEntryKind, string | null> = { worldbook: null, regex: null, start: null };
+    const currentSnapshots: ContentFileSnapshot[] = files.map((file) => {
+      currentHashes[file.type] = file.sha256;
+      return { kind: file.type, text: file.text, sha256: file.sha256 };
+    });
+    const currentWorldbookContext = { projectType: metadata.project_type as ProjectType, projectTitle: metadata.title };
+
+    const canEvaluateBaseline =
+      target.status === "checking" &&
+      target.client_gate !== "missing" &&
+      target.base_published_version_id !== null &&
+      metadataReport.gate !== "block";
+
+    let baselineExemption: BaselineExemptionResult | null = null;
+    let baselineMeta: Awaited<ReturnType<typeof data.contentLoadBaselineMeta>> = null;
+    let baselineFilesLoaded: ContentFileSnapshot[] | null = null;
+    let baselineVariableUsageParsed: ReturnType<typeof variableUsageSchema.parse> | null = null;
+
+    const loadBaselineMetaOnce = async () => {
+      if (baselineMeta !== null || !target.base_published_version_id) return baselineMeta;
+      const loadedMeta = await data.contentLoadBaselineMeta(target.project_id, target.base_published_version_id);
+      if (!loadedMeta) return null;
+      try {
+        baselineVariableUsageParsed =
+          loadedMeta.variableUsage === null ? null : variableUsageSchema.parse(JSON.parse(loadedMeta.variableUsage));
+      } catch {
+        baselineMeta = null;
+        baselineVariableUsageParsed = null;
+        return null;
+      }
+      baselineMeta = loadedMeta;
+      return baselineMeta;
+    };
+    const loadBaselineFilesOnce = async (): Promise<ContentFileSnapshot[] | null> => {
+      if (baselineFilesLoaded !== null) return baselineFilesLoaded;
+      if (!target.base_published_version_id) return null;
+      const loaded = await data.contentLoadVersion(target.base_published_version_id, target.project_id);
+      if (loaded.length === 0 || loaded.some((item) => item.text === null)) return null;
+      baselineFilesLoaded = loaded.map((item) => ({ kind: item.kind, text: item.text as string, sha256: item.sha256 }));
+      return baselineFilesLoaded;
+    };
+
+    if (canEvaluateBaseline && (routeGate(report) === "block" || target.client_gate === "block")) {
+      const meta = await loadBaselineMetaOnce();
+      if (meta) {
+        baselineExemption = await this.evaluateTier0Exemption({
+          metadataGate: metadataReport.gate,
+          currentSnapshots,
+          currentHashes,
+          currentWorldbookContext,
+          parsedVariableUsage,
+          report,
+          baselineMeta: meta,
+          baselineVariableUsage: baselineVariableUsageParsed,
+          loadBaselineFiles: loadBaselineFilesOnce,
+        });
       }
     }
+
+    if (!baselineExemption?.eligible && hasCheckerLimitFinding(report)) {
+      const remoteReport = await tryRemoteCheck(this.env, files, parsedVariableUsage);
+      if (remoteReport) report = remoteReport;
+    }
+
+    const contentRoute = routeGate(report);
+    const route =
+      contentRoute === "block" || metadataReport.gate === "block"
+        ? "block"
+        : contentRoute === "warn" || metadataReport.gate === "warn"
+          ? "warn"
+          : "pass";
+
+    if (canEvaluateBaseline && !baselineExemption?.eligible && (route === "block" || target.client_gate === "block")) {
+      const meta = await loadBaselineMetaOnce();
+      const baselineFiles = meta ? await loadBaselineFilesOnce() : null;
+      if (meta && baselineFiles) {
+        const baselineReport = await this.resolveBaselineReportForTier1(
+          meta,
+          baselineFiles,
+          baselineVariableUsageParsed,
+          report,
+        );
+        baselineExemption = evaluateBaselineBlockingExemption({
+          hasBaseline: true,
+          metadataGate: metadataReport.gate,
+          currentFiles: currentSnapshots,
+          baselineFiles,
+          currentHashes,
+          baselineHashes: meta.assetHashes,
+          currentWorldbookContext,
+          baselineWorldbookContext: { projectType: meta.projectType, projectTitle: meta.title },
+          currentVariableUsage: parsedVariableUsage,
+          baselineVariableUsage: baselineVariableUsageParsed,
+          currentReport: report,
+          baselineReport,
+        });
+      }
+    }
+
+    const storedReport = buildStoredReviewReport(report, metadataReport, route, target, baselineExemption);
+    const reportHash = await sha256(storedReport);
+    const checkedAt = new Date().toISOString();
+    const syncedVariableUsageJson = this.buildSyncedVariableUsageJson(report, parsedVariableUsage);
     if (
       !(await data.contentRecordRun(
         submissionId,
@@ -246,23 +475,39 @@ export class ContentService implements DurableObject {
       return Response.json({ skipped: "lease_replaced" });
     }
 
-    if (route === "block") {
-      await data.contentNeedsHuman(submissionId, "自动检查要求人工审核。", leaseToken);
-      return Response.json({ ok: true, routeGate: route, revision: REVIEW_CHECKER_VERSION });
-    }
-    if (target.status === "pending" || target.client_gate === "block" || target.client_gate === "missing") {
-      await data.contentNeedsHuman(
-        submissionId,
-        target.status === "pending" ? "人工重检完成，等待审核决定。" : "客户端检查未通过或缺失，转人工审核。",
-        leaseToken,
-      );
+    if (target.status === "pending") {
+      await data.contentNeedsHuman(submissionId, "人工重检完成，等待审核决定。", leaseToken);
       return Response.json({ ok: true, routeGate: route, revision: REVIEW_CHECKER_VERSION, manual: true });
+    }
+    if (target.client_gate === "missing") {
+      await data.contentNeedsHuman(submissionId, "客户端检查未通过或缺失，转人工审核。", leaseToken);
+      return Response.json({ ok: true, routeGate: route, revision: REVIEW_CHECKER_VERSION, manual: true });
+    }
+
+    const canAutoPublish =
+      metadataReport.gate !== "block" &&
+      ((route !== "block" && target.client_gate !== "block") || Boolean(baselineExemption?.eligible));
+    if (!canAutoPublish) {
+      const reason = route === "block" ? "自动检查要求人工审核。" : "客户端检查未通过或缺失，转人工审核。";
+      await data.contentNeedsHuman(submissionId, reason, leaseToken);
+      return Response.json({
+        ok: true,
+        routeGate: route,
+        revision: REVIEW_CHECKER_VERSION,
+        ...(route !== "block" ? { manual: true } : {}),
+      });
     }
 
     if (!(await data.contentAutoPublish(target, leaseToken))) {
       return Response.json({ skipped: "superseded" });
     }
-    return Response.json({ ok: true, routeGate: route, revision: REVIEW_CHECKER_VERSION, published: true });
+    return Response.json({
+      ok: true,
+      routeGate: route,
+      revision: REVIEW_CHECKER_VERSION,
+      published: true,
+      ...(baselineExemption?.eligible ? { baselineExemptionTier: baselineExemption.tier } : {}),
+    });
   }
 
   private async validateVersion(validateVersion: string, validateProjectId: string): Promise<Response> {

@@ -1,4 +1,13 @@
-import { extractProjectEntries, type ProjectEntryKind } from "@workshop/domain";
+import {
+  type CheckerFindingLike,
+  computeFindingFingerprint,
+  extractProjectEntries,
+  type IndexedProjectContent,
+  indexProjectContent,
+  mapFindingToDomainEntryKey,
+  type ProjectEntryKind,
+  type ProjectType,
+} from "@workshop/domain";
 import { readFrozenReviewReport } from "./content-reviews.js";
 
 interface EntryChange {
@@ -38,7 +47,15 @@ interface SubmissionDiff {
   previousVersionId: string | null;
   versionNo: number;
   previousVersionNo: number | null;
-  findingBaseline: { versionId: string | null; submissionId: string | null; available: boolean };
+  findingBaseline: {
+    versionId: string | null;
+    submissionId: string | null;
+    available: boolean;
+    source: "stored" | "unavailable";
+    checkerVersionMatches: boolean;
+    reason?: "no_baseline" | "missing_report" | "report_cleaned" | "version_mismatch" | "checker_limit";
+    baselineFingerprints?: string[];
+  };
   metadata: { before: Record<string, unknown> | null; after: Record<string, unknown> };
   worldbook: KindDiff;
   regex: KindDiff;
@@ -174,11 +191,14 @@ function findingKey(item: Record<string, unknown>, ruleId: string, file: string 
 }
 
 interface FindingEntry {
-  key: string;
+  /** Location/identity key without severity so severity upgrades/downgrades show up under diff.changed. */
+  matchKey: string;
+  /** Full severity-sensitive fingerprint used by baseline exemption and incremental review filtering. */
+  fingerprint: string;
   ref: FindingRef;
 }
 
-function findingEntries(report: unknown): FindingEntry[] {
+function findingEntries(report: unknown, contentIndex: IndexedProjectContent | null): FindingEntry[] {
   if (!report || typeof report !== "object") return [];
   const findings = Reflect.get(report, "findings");
   if (!Array.isArray(findings)) return [];
@@ -192,11 +212,21 @@ function findingEntries(report: unknown): FindingEntry[] {
     const rawLine = Reflect.get(record, "line");
     const line = typeof rawLine === "number" && Number.isFinite(rawLine) ? rawLine : null;
     const file = findingFile(record);
+    const findingLike = record as unknown as CheckerFindingLike;
+    const resolved = contentIndex ? mapFindingToDomainEntryKey(findingLike, contentIndex) : null;
+    const fingerprint = contentIndex
+      ? computeFindingFingerprint(findingLike, resolved)
+      : findingKey(record, ruleId, file, line);
+    const matchKey = resolved
+      ? computeFindingFingerprint({ ...findingLike, severity: "*" }, resolved)
+      : findingKey(record, ruleId, file, line);
+    const severityStr = typeof severity === "string" ? severity : "info";
     entries.push({
-      key: findingKey(record, ruleId, file, line),
+      matchKey,
+      fingerprint,
       ref: {
         ruleId,
-        severity: typeof severity === "string" ? severity : "info",
+        severity: severityStr,
         message: findingText(record),
         file,
         line,
@@ -206,9 +236,26 @@ function findingEntries(report: unknown): FindingEntry[] {
   return entries;
 }
 
-function diffFindings(currentReport: unknown, previousReport: unknown): FindingDiff {
-  const current = new Map(findingEntries(currentReport).map((entry) => [entry.key, entry.ref]));
-  const previous = new Map(findingEntries(previousReport).map((entry) => [entry.key, entry.ref]));
+function reportHasCheckerLimit(report: unknown): boolean {
+  if (!report || typeof report !== "object") return false;
+  const findings = Reflect.get(report, "findings");
+  if (!Array.isArray(findings)) return false;
+  return findings.some(
+    (item) =>
+      item && typeof item === "object" && Reflect.get(item as Record<string, unknown>, "ruleId") === "CHECKER-LIMIT",
+  );
+}
+
+function diffFindings(
+  currentReport: unknown,
+  previousReport: unknown,
+  currentIndex: IndexedProjectContent | null,
+  previousIndex: IndexedProjectContent | null,
+): { diff: FindingDiff; baselineFingerprints: string[] } {
+  const currentEntries = findingEntries(currentReport, currentIndex);
+  const previousEntries = findingEntries(previousReport, previousIndex);
+  const current = new Map(currentEntries.map((entry) => [entry.matchKey, entry.ref]));
+  const previous = new Map(previousEntries.map((entry) => [entry.matchKey, entry.ref]));
   const diff: FindingDiff = { accepted: [], changed: [], added: [], removed: [] };
   for (const [key, ref] of current) {
     const old = previous.get(key);
@@ -219,7 +266,48 @@ function diffFindings(currentReport: unknown, previousReport: unknown): FindingD
   for (const [key, ref] of previous) {
     if (!current.has(key)) diff.removed.push(ref);
   }
-  return diff;
+  return {
+    diff,
+    baselineFingerprints: [...new Set(previousEntries.map((entry) => entry.fingerprint))],
+  };
+}
+
+function extractWorldbookContext(
+  row: Record<string, unknown> | null,
+): { projectTitle: string; projectType: ProjectType } | null {
+  if (!row || typeof row.title !== "string" || typeof row.project_type !== "string") return null;
+  return { projectTitle: row.title, projectType: row.project_type as ProjectType };
+}
+
+function resolveFindingBaselineStatus({
+  previousId,
+  previousSubmission,
+  targetCheckerVersion,
+  previousReport,
+}: {
+  previousId: string | null;
+  previousSubmission: { report_cleaned_at: string | null; checker_version: string | null } | null;
+  targetCheckerVersion: string | null;
+  previousReport: unknown;
+}): {
+  available: boolean;
+  checkerVersionMatches: boolean;
+  reason?: SubmissionDiff["findingBaseline"]["reason"];
+} {
+  const checkerVersionMatches = Boolean(
+    previousSubmission &&
+      targetCheckerVersion &&
+      previousSubmission.checker_version &&
+      targetCheckerVersion === previousSubmission.checker_version,
+  );
+  let reason: SubmissionDiff["findingBaseline"]["reason"];
+  if (!previousId) reason = "no_baseline";
+  else if (!previousSubmission) reason = "missing_report";
+  else if (previousSubmission.report_cleaned_at !== null) reason = "report_cleaned";
+  else if (previousReport === null) reason = "missing_report";
+  else if (!checkerVersionMatches) reason = "version_mismatch";
+  else if (reportHasCheckerLimit(previousReport)) reason = "checker_limit";
+  return { available: reason === undefined, checkerVersionMatches, reason };
 }
 
 export async function getSubmissionDiff(
@@ -229,7 +317,8 @@ export async function getSubmissionDiff(
 ): Promise<SubmissionDiff | null> {
   const target = await db
     .prepare(`
-    SELECT s.version_id, s.project_id, ar.report_r2_key, ar.report_hash, ar.report_cleaned_at, s.base_published_version_id
+    SELECT s.version_id, s.project_id, ar.report_r2_key, ar.report_hash, ar.report_cleaned_at,
+           ar.checker_version, s.base_published_version_id
     FROM submissions s JOIN automated_reviews ar ON ar.submission_id = s.id WHERE s.id = ?
   `)
     .bind(submissionId)
@@ -239,6 +328,7 @@ export async function getSubmissionDiff(
       report_r2_key: string | null;
       report_hash: string | null;
       report_cleaned_at: string | null;
+      checker_version: string | null;
       base_published_version_id: string | null;
     }>();
   if (!target) return null;
@@ -246,7 +336,7 @@ export async function getSubmissionDiff(
   const previousSubmission = previousId
     ? await db
         .prepare(`
-    SELECT s.id, s.version_id, ar.report_r2_key, ar.report_hash, ar.report_cleaned_at FROM submissions s
+    SELECT s.id, s.version_id, ar.report_r2_key, ar.report_hash, ar.report_cleaned_at, ar.checker_version FROM submissions s
     JOIN automated_reviews ar ON ar.submission_id = s.id
     WHERE s.project_id = ? AND s.version_id = ? AND s.status = 'approved'
     ORDER BY s.submitted_at DESC, s.id DESC LIMIT 1
@@ -258,6 +348,7 @@ export async function getSubmissionDiff(
           report_r2_key: string | null;
           report_hash: string | null;
           report_cleaned_at: string | null;
+          checker_version: string | null;
         }>()
     : null;
   const versions = await db
@@ -339,8 +430,47 @@ export async function getSubmissionDiff(
     text(current.get("start")),
   ]);
 
-  const coverBefore = previous.get("cover")?.sha256 ?? null;
-  const coverAfter = current.get("cover")?.sha256 ?? null;
+  const currentContentIndex = indexProjectContent([
+    { kind: "worldbook", text: worldbookAfter },
+    { kind: "regex", text: regexAfter },
+    { kind: "start", text: startAfter },
+  ]);
+  const previousContentIndex = previousId
+    ? indexProjectContent(
+        [
+          { kind: "worldbook", text: worldbookBefore },
+          { kind: "regex", text: regexBefore },
+          { kind: "start", text: startBefore },
+        ],
+        {
+          normalizeWorldbookTo: extractWorldbookContext(currentVersion),
+          normalizeWorldbookFrom: extractWorldbookContext(previousVersion),
+        },
+      )
+    : null;
+
+  const baselineStatus = resolveFindingBaselineStatus({
+    previousId,
+    previousSubmission,
+    targetCheckerVersion: target.checker_version,
+    previousReport,
+  });
+  const findingDiffResult =
+    currentReport === null
+      ? null
+      : diffFindings(
+          currentReport,
+          baselineStatus.available ? previousReport : null,
+          currentContentIndex,
+          previousContentIndex,
+        );
+  const storedBaselineFingerprints =
+    baselineStatus.available && previousReport !== null
+      ? (findingDiffResult?.baselineFingerprints ?? [
+          ...new Set(findingEntries(previousReport, previousContentIndex).map((entry) => entry.fingerprint)),
+        ])
+      : undefined;
+
   return {
     versionId: target.version_id,
     previousVersionId: previousId,
@@ -349,17 +479,21 @@ export async function getSubmissionDiff(
     findingBaseline: {
       versionId: previousId,
       submissionId: previousSubmission?.id ?? null,
-      available: previousReport !== null,
+      available: baselineStatus.available,
+      source: baselineStatus.available ? "stored" : "unavailable",
+      checkerVersionMatches: baselineStatus.checkerVersionMatches,
+      ...(baselineStatus.reason ? { reason: baselineStatus.reason } : {}),
+      ...(storedBaselineFingerprints ? { baselineFingerprints: storedBaselineFingerprints } : {}),
     },
     metadata: { before: previousMetadata, after: currentMetadata },
     worldbook: diffKind(worldbookAfter, worldbookBefore, "worldbook"),
     regex: diffKind(regexAfter, regexBefore, "regex"),
     start: diffKind(startAfter, startBefore, "start"),
     cover: {
-      changed: coverBefore !== coverAfter,
-      beforeSha256: coverBefore,
-      afterSha256: coverAfter,
+      changed: (previous.get("cover")?.sha256 ?? null) !== (current.get("cover")?.sha256 ?? null),
+      beforeSha256: previous.get("cover")?.sha256 ?? null,
+      afterSha256: current.get("cover")?.sha256 ?? null,
     },
-    findings: currentReport === null ? null : diffFindings(currentReport, previousReport),
+    findings: findingDiffResult?.diff ?? null,
   };
 }

@@ -144,7 +144,7 @@ async function submit(draft: Draft, gate?: "pass" | "warn" | "block"): Promise<S
   return result;
 }
 async function submitQueued(draft: Draft): Promise<Submitted> {
-  const submitted = await submit(draft, "block");
+  const submitted = await submit(draft, undefined);
   await bindings.DB.prepare(`
     UPDATE automated_reviews SET client_gate = 'pass', status = 'queued'
     WHERE submission_id = ?
@@ -302,7 +302,7 @@ describe("unified frozen submissions", () => {
     expect(await getPublishedProject(bindings.DB, draft.id)).toMatchObject(original);
 
     // No content upload: the new revision must remain a complete usable release.
-    const submission = await submit(draft, "block");
+    const submission = await submit(draft, undefined);
     const frozen = await detail(submission.submissionId);
     expect(frozen.version).toMatchObject({ id: draft.versionId, title: "Reviewed successor" });
     const content = await admin(`/submissions/${submission.submissionId}/files/worldbook`);
@@ -411,14 +411,14 @@ describe("unified frozen submissions", () => {
     },
   );
 
-  it.each(["block", "pass"] as const)(
+  it.each(["missing", "pass"] as const)(
     "withdraws pending/checking gate %s with CAS and durable history",
     async (gate) => {
       const draft = await published();
       const original = await publicProject(draft.id);
       await nextVersion(draft);
       // Keep the checker unstarted until after withdrawal.
-      const submitted = gate === "pass" ? await submitQueued(draft) : await submit(draft, "block");
+      const submitted = gate === "pass" ? await submitQueued(draft) : await submit(draft, undefined);
       const path = `/${draft.id}/submissions/${submitted.submissionId}/withdraw`;
       expect((await author(path, { method: "POST" })).status).toBe(412);
       expect((await author(path, json("POST", {}, draft.rowVersion - 1))).status).toBe(412);
@@ -462,7 +462,7 @@ describe("unified frozen submissions", () => {
         expect(response.status).toBe(200);
       } else {
         await nextVersion(draft, "Replacement candidate");
-        successor = await submit(draft, "block");
+        successor = await submit(draft, undefined);
       }
     });
     const obsolete = await detail(submitted.submissionId);
@@ -494,7 +494,7 @@ describe("unified frozen submissions", () => {
     const draft = await published();
     const original = await publicProject(draft.id);
     await nextVersion(draft);
-    const submitted = await submit(draft, "block");
+    const submitted = await submit(draft, undefined);
     expect(
       await workerExports.DataService.authorAdminRecheck("Bearer reviewer-token", submitted.submissionId),
     ).toMatchObject({ kind: "ok" });
@@ -637,7 +637,7 @@ describe("unified frozen submissions", () => {
     const draft = await published();
     const original = await publicProject(draft.id);
     await nextVersion(draft);
-    const submitted = await submit(draft, "block");
+    const submitted = await submit(draft, undefined);
     const frozen = await detail(submitted.submissionId);
     let intercepted = false;
     // Pause the storage transaction after it has read the target, so a real
@@ -699,7 +699,7 @@ describe("unified frozen submissions", () => {
       const draft = await published();
       const original = await publicProject(draft.id);
       await nextVersion(draft);
-      const submitted = await submit(draft, "block");
+      const submitted = await submit(draft, undefined);
       const frozen = await detail(submitted.submissionId);
       const evidence = {
         decision,

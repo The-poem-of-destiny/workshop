@@ -301,6 +301,8 @@ export function inspectSymbolCollisions(entries) {
         entry: list.map((item) => item.entry.name).join(" ↔ "),
         uid: list.map((item) => String(item.entry.uid)).join(" ↔ "),
         relatedEntryIds: [...new Set(list.map((item) => item.entry.id))],
+        relatedRawKeys: [...new Map(list.map((item) => [item.entry.id, item.entry.rawKey])).values()].filter(Boolean),
+        collisionSymbol: name,
       },
     });
   }

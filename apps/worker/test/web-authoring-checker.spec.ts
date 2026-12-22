@@ -1,3 +1,4 @@
+import { evaluateBaselineBlockingExemption } from "@workshop/domain";
 import { describe, expect, it } from "vitest";
 import { runLocalCheck } from "../web/src/features/projects/authoring/checker";
 import { evaluateSubmissionReadiness } from "../web/src/features/projects/authoring/submissionReadiness";
@@ -285,6 +286,298 @@ describe("submission readiness preview", () => {
     });
     expect(missingCheck.outcome).toBe("manual_review");
     expect(missingCheck.requirements.map((item) => item.id)).toEqual(["missing-local-check"]);
+  });
+
+  it("predicts manual review for >200k JS scripts when remote checker is disabled, and auto-publish via Tier 0 when identical to published baseline", () => {
+    const bigContent = `<% { const payload = "${"a".repeat(210_000)}"; void payload; } %>`;
+    const bigFileText = JSON.stringify({ entries: [{ uid: 1, comment: "Big", content: bigContent }] });
+    const { check } = runLocalCheck(
+      [],
+      { schemaVersion: 1, entries: [] },
+      { saved: { worldbook: JSON.parse(bigFileText) }, expectedCounts: { worldbook: 1, regex: 0, start: 0 } },
+    );
+    expect(check).not.toBeNull();
+    if (!check) return;
+    expect(check.gate).toBe("pass");
+
+    // Without baseline and without remote checker -> must NOT falsely claim auto_publish
+    const noRemote = evaluateSubmissionReadiness({
+      hasWorkingVersion: true,
+      frozen: false,
+      checkingFiles: false,
+      inventoryLoading: false,
+      inventoryError: null,
+      inventoryProvenance: "confirmed",
+      savedEntryCount: 1,
+      pendingFileLabels: [],
+      fileError: false,
+      pendingCover: false,
+      pendingGallery: false,
+      metadataDirty: false,
+      metadataInvalid: false,
+      metadataError: null,
+      metadataIssue: null,
+      form: sampleForm(),
+      check,
+      remoteCheckerEnabled: false,
+    });
+    expect(noRemote.outcome).toBe("manual_review");
+    expect(noRemote.requirements.map((r) => r.id)).toContain("server-checker-limit");
+
+    // With remote checker enabled (<6 MiB) -> server can fall back to remote checker and auto-publish
+    const withRemote = evaluateSubmissionReadiness({
+      hasWorkingVersion: true,
+      frozen: false,
+      checkingFiles: false,
+      inventoryLoading: false,
+      inventoryError: null,
+      inventoryProvenance: "confirmed",
+      savedEntryCount: 1,
+      pendingFileLabels: [],
+      fileError: false,
+      pendingCover: false,
+      pendingGallery: false,
+      metadataDirty: false,
+      metadataInvalid: false,
+      metadataError: null,
+      metadataIssue: null,
+      form: sampleForm(),
+      check,
+      remoteCheckerEnabled: true,
+    });
+    expect(withRemote.outcome).toBe("auto_publish");
+
+    // Even without remote checker, Tier 0 identical published baseline exempts >200k unchanged content
+    // even when the browser's 1M local check produces 0 blocking findings in check.rawReport.
+    const tier0Exemption = evaluateBaselineBlockingExemption({
+      hasBaseline: true,
+      metadataGate: "pass",
+      currentFiles: [{ kind: "worldbook", text: bigFileText, sha256: "same" }],
+      baselineFiles: [{ kind: "worldbook", text: bigFileText, sha256: "same" }],
+      currentHashes: { worldbook: "same" },
+      baselineHashes: { worldbook: "same" },
+      currentReport: check.rawReport,
+      baselineReport: check.rawReport,
+    });
+    expect(tier0Exemption.eligible).toBe(true);
+    expect(tier0Exemption.tier).toBe("tier0_content_identical");
+    const tier0Exempt = evaluateSubmissionReadiness({
+      hasWorkingVersion: true,
+      frozen: false,
+      checkingFiles: false,
+      inventoryLoading: false,
+      inventoryError: null,
+      inventoryProvenance: "confirmed",
+      savedEntryCount: 1,
+      pendingFileLabels: [],
+      fileError: false,
+      pendingCover: false,
+      pendingGallery: false,
+      metadataDirty: false,
+      metadataInvalid: false,
+      metadataError: null,
+      metadataIssue: null,
+      form: sampleForm(),
+      check,
+      remoteCheckerEnabled: false,
+      baselineExemption: tier0Exemption,
+    });
+    expect(tier0Exempt.outcome).toBe("auto_publish");
+    expect(tier0Exempt.baselineExemptionTier).toBe("tier0_content_identical");
+
+    // If the >200k script actually changed, Tier 0 must NOT apply and readiness stays manual_review.
+    const changedBigText = JSON.stringify({
+      entries: [{ uid: 1, comment: "BigScript", content: `<% { const s = "${"b".repeat(210_000)}"; void s; } %>` }],
+    });
+    const tier0Changed = evaluateBaselineBlockingExemption({
+      hasBaseline: true,
+      metadataGate: "pass",
+      currentFiles: [{ kind: "worldbook", text: changedBigText, sha256: "changed" }],
+      baselineFiles: [{ kind: "worldbook", text: bigFileText, sha256: "same" }],
+      currentHashes: { worldbook: "changed" },
+      baselineHashes: { worldbook: "same" },
+      currentReport: check.rawReport,
+      baselineReport: check.rawReport,
+    });
+    expect(tier0Changed.eligible).toBe(false);
+    const changedReadiness = evaluateSubmissionReadiness({
+      hasWorkingVersion: true,
+      frozen: false,
+      checkingFiles: false,
+      inventoryLoading: false,
+      inventoryError: null,
+      inventoryProvenance: "confirmed",
+      savedEntryCount: 1,
+      pendingFileLabels: [],
+      fileError: false,
+      pendingCover: false,
+      pendingGallery: false,
+      metadataDirty: false,
+      metadataInvalid: false,
+      metadataError: null,
+      metadataIssue: null,
+      form: sampleForm(),
+      check,
+      remoteCheckerEnabled: false,
+      baselineExemption: tier0Changed,
+    });
+    expect(changedReadiness.outcome).toBe("manual_review");
+  });
+
+  it("predicts Tier 1 baseline exemption for unchanged L-rule blockers and rejects M1 when another entry changes", () => {
+    const baseText = JSON.stringify({
+      entries: [
+        { uid: 1, comment: "Block", content: "<% function exposed(){} %>" },
+        { uid: 2, comment: "Safe", content: "v1" },
+      ],
+    });
+    const currText = JSON.stringify({
+      entries: [
+        { uid: 1, comment: "Block", content: "<% function exposed(){} %>" },
+        { uid: 2, comment: "Safe", content: "v2" },
+      ],
+    });
+    const baseCheck = runLocalCheck(
+      [],
+      { schemaVersion: 1, entries: [] },
+      { saved: { worldbook: JSON.parse(baseText) }, expectedCounts: { worldbook: 2, regex: 0, start: 0 } },
+    ).check;
+    const currCheck = runLocalCheck(
+      [],
+      { schemaVersion: 1, entries: [] },
+      { saved: { worldbook: JSON.parse(currText) }, expectedCounts: { worldbook: 2, regex: 0, start: 0 } },
+    ).check;
+    const tier1Exemption = evaluateBaselineBlockingExemption({
+      hasBaseline: true,
+      metadataGate: "pass",
+      currentFiles: [{ kind: "worldbook", text: currText }],
+      baselineFiles: [{ kind: "worldbook", text: baseText }],
+      currentReport: currCheck?.rawReport ?? null,
+      baselineReport: baseCheck?.rawReport ?? null,
+    });
+
+    const exempted = evaluateSubmissionReadiness({
+      hasWorkingVersion: true,
+      frozen: false,
+      checkingFiles: false,
+      inventoryLoading: false,
+      inventoryError: null,
+      inventoryProvenance: "confirmed",
+      savedEntryCount: 2,
+      pendingFileLabels: [],
+      fileError: false,
+      pendingCover: false,
+      pendingGallery: false,
+      metadataDirty: false,
+      metadataInvalid: false,
+      metadataError: null,
+      metadataIssue: null,
+      form: sampleForm(),
+      check: currCheck,
+      baselineExemption: tier1Exemption,
+    });
+    expect(exempted.outcome).toBe("auto_publish");
+    expect(exempted.baselineExemptionTier).toBe("tier1_blocking_unchanged");
+
+    // Tier 1 + >200k script without remote checker must NOT claim auto_publish
+    const currHugeText = JSON.stringify({
+      entries: [
+        { uid: 1, comment: "Block", content: "<% function exposed(){} %>" },
+        { uid: 2, comment: "HugeSafe", content: `<% { const s = "${"a".repeat(210_000)}"; void s; } %>` },
+      ],
+    });
+    const currHugeCheck = runLocalCheck(
+      [],
+      { schemaVersion: 1, entries: [] },
+      { saved: { worldbook: JSON.parse(currHugeText) }, expectedCounts: { worldbook: 2, regex: 0, start: 0 } },
+    ).check;
+    const tier1HugeExemption = evaluateBaselineBlockingExemption({
+      hasBaseline: true,
+      metadataGate: "pass",
+      currentFiles: [{ kind: "worldbook", text: currHugeText }],
+      baselineFiles: [{ kind: "worldbook", text: baseText }],
+      currentReport: currHugeCheck?.rawReport ?? null,
+      baselineReport: baseCheck?.rawReport ?? null,
+    });
+    expect(tier1HugeExemption.tier).toBe("tier1_blocking_unchanged");
+    const tier1HugeReadiness = evaluateSubmissionReadiness({
+      hasWorkingVersion: true,
+      frozen: false,
+      checkingFiles: false,
+      inventoryLoading: false,
+      inventoryError: null,
+      inventoryProvenance: "confirmed",
+      savedEntryCount: 2,
+      pendingFileLabels: [],
+      fileError: false,
+      pendingCover: false,
+      pendingGallery: false,
+      metadataDirty: false,
+      metadataInvalid: false,
+      metadataError: null,
+      metadataIssue: null,
+      form: sampleForm(),
+      check: currHugeCheck,
+      remoteCheckerEnabled: false,
+      baselineExemption: tier1HugeExemption,
+    });
+    expect(tier1HugeReadiness.outcome).toBe("manual_review");
+    expect(tier1HugeReadiness.requirements.map((r) => r.id)).toContain("server-checker-limit");
+
+    // M1 in modified project must stay manual_review
+    const baseM1 = JSON.stringify({
+      entries: [
+        { uid: 1, comment: "Eval", content: "<% eval('1') %>" },
+        { uid: 2, comment: "Safe", content: "v1" },
+      ],
+    });
+    const currM1 = JSON.stringify({
+      entries: [
+        { uid: 1, comment: "Eval", content: "<% eval('1') %>" },
+        { uid: 2, comment: "Safe", content: "v2" },
+      ],
+    });
+    const baseM1Check = runLocalCheck(
+      [],
+      { schemaVersion: 1, entries: [] },
+      { saved: { worldbook: JSON.parse(baseM1) }, expectedCounts: { worldbook: 2, regex: 0, start: 0 } },
+    ).check;
+    const currM1Check = runLocalCheck(
+      [],
+      { schemaVersion: 1, entries: [] },
+      { saved: { worldbook: JSON.parse(currM1) }, expectedCounts: { worldbook: 2, regex: 0, start: 0 } },
+    ).check;
+    const m1Exemption = evaluateBaselineBlockingExemption({
+      hasBaseline: true,
+      metadataGate: "pass",
+      currentFiles: [{ kind: "worldbook", text: currM1 }],
+      baselineFiles: [{ kind: "worldbook", text: baseM1 }],
+      currentReport: currM1Check?.rawReport ?? null,
+      baselineReport: baseM1Check?.rawReport ?? null,
+    });
+
+    const notExempted = evaluateSubmissionReadiness({
+      hasWorkingVersion: true,
+      frozen: false,
+      checkingFiles: false,
+      inventoryLoading: false,
+      inventoryError: null,
+      inventoryProvenance: "confirmed",
+      savedEntryCount: 2,
+      pendingFileLabels: [],
+      fileError: false,
+      pendingCover: false,
+      pendingGallery: false,
+      metadataDirty: false,
+      metadataInvalid: false,
+      metadataError: null,
+      metadataIssue: null,
+      form: sampleForm(),
+      check: currM1Check,
+      baselineExemption: m1Exemption,
+    });
+    expect(notExempted.outcome).toBe("manual_review");
+    expect(notExempted.baselineExemptionTier).toBeNull();
   });
 });
 

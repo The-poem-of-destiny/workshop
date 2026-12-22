@@ -131,7 +131,7 @@ function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: 
       selectTab("visuals");
       return;
     }
-    state.inventory.refresh();
+    state.refreshCheck();
   }
 
   return (
@@ -146,7 +146,7 @@ function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: 
               readiness={state.readiness}
               busy={state.anyBusy}
               onAction={handleReadinessAction}
-              onRefreshCheck={() => state.inventory.refresh()}
+              onRefreshCheck={() => state.refreshCheck()}
               onOpenSubmit={actions.submit}
               onClose={() => state.setReadinessOpen(false)}
             />

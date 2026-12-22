@@ -178,6 +178,19 @@ export const authorSubmissionSchema = z.object({
 });
 export type AuthorSubmission = z.infer<typeof authorSubmissionSchema>;
 
+export const publishedBaselineSchema = z.object({
+  versionId: z.string(),
+  title: z.string(),
+  projectType: projectTypeSchema,
+  variableUsage: variableUsageSchema.nullable(),
+  contentHashes: z.object({
+    worldbook: z.string().nullable(),
+    regex: z.string().nullable(),
+    start: z.string().nullable(),
+  }),
+});
+export type PublishedBaseline = z.infer<typeof publishedBaselineSchema>;
+
 export const authorProjectSchema = z.object({
   project: projectSummarySchema,
   rowVersion: z.number().int().positive(),
@@ -189,6 +202,8 @@ export const authorProjectSchema = z.object({
   tokenEstimate: worldbookTokenEstimateSchema.nullable().optional(),
   authorTokenEstimate: authorTokenEstimateSchema.nullable().optional(),
   collectionIds: z.array(z.string()).default([]),
+  publishedBaseline: publishedBaselineSchema.nullable().optional(),
+  remoteCheckerEnabled: z.boolean().optional(),
 });
 export type AuthorProject = z.infer<typeof authorProjectSchema>;
 

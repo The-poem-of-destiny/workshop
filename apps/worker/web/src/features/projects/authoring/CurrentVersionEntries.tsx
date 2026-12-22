@@ -6,7 +6,14 @@ import {
 } from "@workshop/domain";
 import { clsx } from "clsx";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ApiError, api, formatUserError, getSessionGeneration, subscribeSessionChange } from "../../../api";
+import {
+  ApiError,
+  api,
+  formatUserError,
+  getSessionGeneration,
+  type PublishedBaseline,
+  subscribeSessionChange,
+} from "../../../api";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 import { FieldError } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
@@ -48,6 +55,8 @@ export function useSavedEntries(
     entries: Entry[];
     rawAssets: SavedRawAssets;
     provenance: DraftProvenance;
+    publishedBaseline: PublishedBaseline | null;
+    remoteCheckerEnabled: boolean;
     error: string | null;
   } | null>(null);
   useEffect(() => {
@@ -55,9 +64,21 @@ export function useSavedEntries(
     if (!versionId) return;
     const controller = new AbortController();
     const isCurrent = () => !controller.signal.aborted && getSessionGeneration() === request.session;
-    function finishProof(provenance: DraftProvenance): void {
+    function finishProof(
+      provenance: DraftProvenance,
+      meta?: { publishedBaseline?: PublishedBaseline | null; remoteCheckerEnabled?: boolean },
+    ): void {
       if (!isCurrent()) return;
-      setResult((current) => (current?.request === request ? { ...current, provenance } : current));
+      setResult((current) =>
+        current?.request === request
+          ? {
+              ...current,
+              provenance,
+              ...(meta?.publishedBaseline !== undefined ? { publishedBaseline: meta.publishedBaseline } : {}),
+              ...(meta?.remoteCheckerEnabled !== undefined ? { remoteCheckerEnabled: meta.remoteCheckerEnabled } : {}),
+            }
+          : current,
+      );
     }
     void Promise.all(
       CONTENT_CARRIER_KINDS.map(async (kind) => {
@@ -87,6 +108,8 @@ export function useSavedEntries(
           entries: assets.flatMap((asset) => asset.entries),
           rawAssets,
           provenance: request.verifyRevision ? "checking" : null,
+          publishedBaseline: null,
+          remoteCheckerEnabled: false,
           error: null,
         });
         if (!request.verifyRevision) return;
@@ -100,6 +123,10 @@ export function useSavedEntries(
                 fresh.rowVersion === request.rowVersion
                 ? "confirmed"
                 : "changed",
+              {
+                publishedBaseline: fresh?.publishedBaseline ?? null,
+                remoteCheckerEnabled: Boolean(fresh?.remoteCheckerEnabled),
+              },
             ),
           () => finishProof("unavailable"),
         );
@@ -111,6 +138,8 @@ export function useSavedEntries(
             entries: [],
             rawAssets: {},
             provenance: "unavailable",
+            publishedBaseline: null,
+            remoteCheckerEnabled: false,
             error: formatUserError(reason),
           });
         }
@@ -124,6 +153,8 @@ export function useSavedEntries(
     rawAssets: current?.rawAssets ?? {},
     verifiedFiles: current?.provenance === "confirmed" ? current.rawAssets : null,
     provenance: current?.provenance ?? null,
+    publishedBaseline: current?.publishedBaseline ?? null,
+    remoteCheckerEnabled: current?.remoteCheckerEnabled ?? false,
     error: current?.error ?? null,
     // The check panel above the list can still change height until the revision is verified.
     loading: Boolean(versionId && !current) || current?.provenance === "checking",

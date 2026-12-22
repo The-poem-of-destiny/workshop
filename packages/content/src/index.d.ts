@@ -6,6 +6,12 @@ export interface CheckerFile {
   text: string;
 }
 
+export type CheckerRawKey =
+  | { kind: "worldbook"; container: "array"; index: number }
+  | { kind: "worldbook"; container: "object"; objectKey: string }
+  | { kind: "regex"; index: number; singleObject: boolean }
+  | { kind: "start"; section: "opening" | "content"; index: number };
+
 export interface CheckerFinding {
   ruleId: string;
   severity: "high" | "warn" | "hint" | "info";
@@ -22,8 +28,42 @@ export interface CheckerFinding {
   index: number;
   bookOrder: number;
   entryOrder: number;
+  carrierKind?: CheckerFileType;
+  rawKey?: CheckerRawKey;
   relatedEntryIds?: string[];
+  relatedRawKeys?: CheckerRawKey[];
+  collisionSymbol?: string;
   riskEvidence?: Record<string, unknown>;
+}
+
+export interface CheckerBudgetUsage {
+  entries: number;
+  codeUnits: number;
+  maxJavaScriptCharacters: number;
+  maxJavaScriptCharactersEntry: string | null;
+  maxAstNodesPerUnit: number;
+  maxAstNodesPerUnitEntry: string | null;
+  astNodes: number;
+  maxAstDepth: number;
+  maxAstDepthEntry: string | null;
+}
+
+export interface ServerBudgetBreach {
+  metric: "entries" | "codeUnits" | "javaScriptCharacters" | "astNodesPerUnit" | "astNodes";
+  actual: number;
+  limit: number;
+  entry: string | null;
+}
+
+export interface ServerBudgetEvaluation {
+  exceedsServerLimits: boolean;
+  exceedsLocalLimits: boolean;
+  exceedsRemotePayloadCap: boolean;
+  canUseRemoteFallback: boolean;
+  requiresManualReview: boolean;
+  deepNestingAdvisory: boolean;
+  serverBreaches: ServerBudgetBreach[];
+  totalBytes: number;
 }
 
 export interface CheckerVariableUsageEntry {
@@ -77,6 +117,7 @@ export interface CheckerReport {
   rules: string;
   files: Array<Record<string, unknown>>;
   extractedVariables?: ExtractedVariableUsageSummary;
+  budgetUsage?: CheckerBudgetUsage;
   findings: CheckerFinding[];
 }
 
@@ -157,6 +198,14 @@ export interface CollectProjectExternalLinksInput {
 
 export const SERVER_CHECKER_LIMITS: CheckerLimits;
 export const LOCAL_CHECKER_LIMITS: CheckerLimits;
+export const REMOTE_CHECKER_MAX_REQUEST_BYTES: number;
+export const SERVER_AST_DEPTH_ADVISORY: number;
+
+export function evaluateServerBudgetUsage(
+  budgetUsage: CheckerBudgetUsage | null | undefined,
+  options?: { totalBytes?: number; remoteCheckerEnabled?: boolean },
+): ServerBudgetEvaluation;
+export function isBlockingFinding(finding: Pick<CheckerFinding, "ruleId" | "severity">): boolean;
 
 export const CHECKER_VERSION: {
   engine: string;

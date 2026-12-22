@@ -16,6 +16,7 @@ type ReviewDecisionOptions = Pick<
   | "setBusy"
   | "invalidateDetail"
   | "setDiff"
+  | "setDiffError"
   | "setCounts"
   | "advance"
   | "select"
@@ -45,6 +46,7 @@ export function useReviewDecision({
   setBusy,
   invalidateDetail,
   setDiff,
+  setDiffError,
   setCounts,
   advance,
   select,
@@ -173,6 +175,7 @@ export function useReviewDecision({
     setBusy,
     invalidateDetail,
     setDiff,
+    setDiffError,
     setDetail,
     setItems,
     setPolling,

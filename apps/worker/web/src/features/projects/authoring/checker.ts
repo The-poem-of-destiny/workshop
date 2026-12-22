@@ -1,10 +1,12 @@
 import {
   analyzeLocalProjectCode,
   analyzeProjectCodeV2,
+  type CheckerBudgetUsage,
   type CheckerFile,
   type CheckerFinding,
   type CheckerReport,
   type CheckerVariableUsage,
+  isBlockingFinding,
   LOCAL_CHECKER_LIMITS,
   parseCodeCheckInput,
   routeGate,
@@ -36,6 +38,10 @@ export interface FindingGroup {
 export interface LocalCheck {
   files: CheckerFile[];
   report: CheckerReport;
+  /** Unsanitized checker report kept strictly internal for same-source baseline exemption matching. */
+  rawReport: CheckerReport;
+  budgetUsage?: CheckerBudgetUsage;
+  totalBytes: number;
   gate: LocalGate;
   counts: Record<FindingSeverity, number>;
   blockingFindings: LocalCheckerFinding[];
@@ -62,7 +68,6 @@ const GATE_LABELS: Record<LocalGate | "missing", string> = {
   missing: "未在本地检查",
 };
 
-const RAW_BLOCKING_ANY_SEVERITY_RULES = new Set(["FILE", "CHECKER-LIMIT", "CHECKER-INTERNAL"]);
 const UPLOADER_BLOCKING_ANY_SEVERITY_RULES = new Set([
   "SCRIPT-RISK",
   "SCRIPT-REVIEW",
@@ -73,11 +78,7 @@ const UPLOADER_BLOCKING_ANY_SEVERITY_RULES = new Set([
 const UPLOADER_BLOCKING_HIGH_RULES = new Set(["VAR1", "VAR3"]);
 
 function isRawBlockingFinding(finding: Pick<CheckerFinding, "ruleId" | "severity">): boolean {
-  if (RAW_BLOCKING_ANY_SEVERITY_RULES.has(finding.ruleId)) return true;
-  if (/^M[1-4]$/.test(finding.ruleId)) return true;
-  return (
-    finding.severity === "high" && (/^L[1-7]$/.test(finding.ruleId) || UPLOADER_BLOCKING_HIGH_RULES.has(finding.ruleId))
-  );
+  return isBlockingFinding(finding);
 }
 
 /**
@@ -243,9 +244,14 @@ function authorReport(files: CheckerFile[], rawReport: CheckerReport): LocalChec
       advisoryFindings.push(finding);
     }
   }
+  const encoder = new TextEncoder();
+  const totalBytes = files.reduce((sum, file) => sum + encoder.encode(file.text).byteLength, 0);
   return {
     files,
     report,
+    rawReport,
+    budgetUsage: rawReport.budgetUsage,
+    totalBytes,
     gate,
     counts,
     blockingFindings,
