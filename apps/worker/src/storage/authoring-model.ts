@@ -1,6 +1,8 @@
 import {
   type AuthorTokenEstimateContract,
   authorTokenEstimateSchema,
+  type ExternalLinksSummary,
+  externalLinksSummarySchema,
   includedTypesSchema,
   type PatchProject,
   type ProjectType,
@@ -216,6 +218,10 @@ export function parseRequirements(value: string | null): Requirements | null {
 
 export function parseVariableUsage(value: string | null): VariableUsageContract | null {
   return value === null ? null : variableUsageSchema.parse(JSON.parse(value));
+}
+
+export function parseExternalLinksSummary(value: string | null): ExternalLinksSummary | null {
+  return value === null ? null : externalLinksSummarySchema.parse(JSON.parse(value));
 }
 
 export function parseTokenEstimate(value: string | null): WorldbookTokenEstimateContract | null {

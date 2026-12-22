@@ -116,6 +116,38 @@ app.post("/api/v1/maintenance/public-images", async (c) => {
   const result = await dataClient(c.executionCtx).backfillPublicImages(projectId);
   return result ? c.json(result) : c.body(null, 503);
 });
+app.post("/api/v1/maintenance/external-links", async (c) => {
+  if (!(await hasMaintenanceBearer(c.req.raw, c.env))) return c.body(null, 401);
+  const raw = await c.req.text();
+  let input: Record<string, unknown> = {};
+  if (raw.trim()) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return c.body(null, 400);
+      input = parsed as Record<string, unknown>;
+    } catch {
+      return c.body(null, 400);
+    }
+  }
+  const limit = input.limit;
+  if (limit !== undefined && (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 25)) {
+    return c.body(null, 400);
+  }
+  const projectId = input.projectId;
+  if (projectId !== undefined && (typeof projectId !== "string" || !projectId || projectId.length > 128)) {
+    return c.body(null, 400);
+  }
+  const onlyPublished = input.onlyPublished;
+  if (onlyPublished !== undefined && typeof onlyPublished !== "boolean") {
+    return c.body(null, 400);
+  }
+  const result = await dataClient(c.executionCtx).backfillExternalLinks({
+    limit,
+    projectId,
+    onlyPublished,
+  });
+  return c.json(result);
+});
 app.route("/api/v1/me", meRoutes);
 app.route("/api/v1/admin", adminRoutes);
 app.route("/api/v1/projects", authoringRoutes);

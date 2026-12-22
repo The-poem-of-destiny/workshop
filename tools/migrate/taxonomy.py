@@ -364,7 +364,7 @@ def dropped_columns(table, source_columns, target_columns):
     if extra - permitted:
         raise ValueError("unaccounted source columns in " + table + ": " + ",".join(sorted(extra - permitted)))
     added = set(target_columns) - set(source_columns)
-    permitted_added = ({"project_type", "included_types", "start_count", "variable_usage", "summary", "changelog", "token_estimate", "author_token_estimate", "regex_keys"} if table == "project_versions"
+    permitted_added = ({"project_type", "included_types", "start_count", "variable_usage", "summary", "changelog", "token_estimate", "author_token_estimate", "regex_keys", "external_links_summary"} if table == "project_versions"
                        else {"policy_accepted_version", "policy_accepted_at", "is_featured_creator", "in_home_guild", "banned_at", "ban_reason", "banned_by"} if table == "users"
                        else {"turnstile_pass_expires_at", "turnstile_pass_remaining"} if table == "sessions"
                        else {"expires_at"} if table == "recommendations"

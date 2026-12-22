@@ -12,6 +12,7 @@ import {
 } from "../storage/distribution.js";
 import { recordProjectChange } from "../storage/project-change-signals.js";
 import {
+  getPublishedExternalLinksPreview,
   getPublishedProject,
   getPublishedVariablePreview,
   isValidProjectListCursor,
@@ -63,7 +64,7 @@ export async function projectPreviewTarget(
   env: DataEnv,
   token: string,
   projectId: string,
-  kind: ProjectPreviewKind | "variables" | null,
+  kind: ProjectPreviewKind | "variables" | "external-links" | null,
 ) {
   const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET);
   if (!session) return { ok: false as const, error: "unauthorized" as const };
@@ -73,6 +74,10 @@ export async function projectPreviewTarget(
   if (kind === "variables") {
     const variables = await getPublishedVariablePreview(env.DB, projectId);
     return variables ? { ok: true as const, variables } : { ok: false as const, error: "not_found" as const };
+  }
+  if (kind === "external-links") {
+    const externalLinks = await getPublishedExternalLinksPreview(env.DB, projectId);
+    return externalLinks ? { ok: true as const, externalLinks } : { ok: false as const, error: "not_found" as const };
   }
   const target = await resolveProjectPreviewTarget(env.DB, projectId, kind);
   return target ? { ok: true as const, target } : { ok: false as const, error: "not_found" as const };

@@ -141,6 +141,51 @@ const variableUsageSummarySchema = z
   })
   .strict();
 
+const externalLinksHighestRiskSchema = z.enum(["high", "medium", "none"]);
+export type ExternalLinksHighestRisk = z.infer<typeof externalLinksHighestRiskSchema>;
+
+const externalLinkItemSchema = z
+  .object({
+    url: z.string().min(1).max(4096),
+    sources: z.array(z.string().min(1).max(40)).max(20),
+    trusted: z.boolean(),
+  })
+  .strict();
+
+const externalLinkHostGroupSchema = z
+  .object({
+    hostname: z.string().min(1).max(512),
+    trustedOnly: z.boolean(),
+    hasScriptLinks: z.boolean(),
+    links: z.array(externalLinkItemSchema).max(200),
+  })
+  .strict();
+
+export const externalLinksSummarySchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    totalLinks: z.number().int().nonnegative(),
+    hostCount: z.number().int().nonnegative(),
+    untrustedCount: z.number().int().nonnegative(),
+    hasScriptLinks: z.boolean(),
+    highestRisk: externalLinksHighestRiskSchema,
+    truncated: z.boolean().optional(),
+    hostGroups: z.array(externalLinkHostGroupSchema).max(200),
+  })
+  .strict();
+export type ExternalLinksSummary = z.infer<typeof externalLinksSummarySchema>;
+
+const externalLinksOverviewSchema = z
+  .object({
+    totalLinks: z.number().int().nonnegative(),
+    hostCount: z.number().int().nonnegative(),
+    untrustedCount: z.number().int().nonnegative(),
+    hasScriptLinks: z.boolean(),
+    highestRisk: externalLinksHighestRiskSchema,
+  })
+  .strict();
+export type ExternalLinksOverview = z.infer<typeof externalLinksOverviewSchema>;
+
 export const tokenRangeSchema = z
   .object({
     min: z.number().int().min(0).max(MAX_AUTHOR_TOKEN_ESTIMATE),
@@ -373,6 +418,7 @@ export const projectDetailSchema = projectSummarySchema.extend({
   tokenEstimate: worldbookTokenEstimateSchema.nullable().optional(),
   authorTokenEstimate: authorTokenEstimateSchema.nullable().optional(),
   variableSummary: variableUsageSummarySchema.nullable().optional(),
+  externalLinksSummary: externalLinksOverviewSchema.nullable().optional(),
   discordThreadUrl: z.string().nullable(),
   collections: z.array(projectCollectionBadgeSchema).default([]),
 });
@@ -384,6 +430,12 @@ export const projectVariablePreviewSchema = z.object({
   variableUsage: variableUsageSchema.nullable(),
 });
 export type ProjectVariablePreview = z.infer<typeof projectVariablePreviewSchema>;
+
+export const projectExternalLinksPreviewSchema = z.object({
+  versionId: z.string(),
+  summary: externalLinksSummarySchema.nullable(),
+});
+export type ProjectExternalLinksPreview = z.infer<typeof projectExternalLinksPreviewSchema>;
 
 export const projectPreviewKindSchema = z.enum(["worldbook", "regex", "start"]);
 export type ProjectPreviewKind = z.infer<typeof projectPreviewKindSchema>;

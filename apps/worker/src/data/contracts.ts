@@ -1,4 +1,9 @@
-import type { ProjectEntryIndex, ProjectPreviewKind, WorldbookTokenEstimateContract } from "@workshop/contracts";
+import type {
+  ExternalLinksSummary,
+  ProjectEntryIndex,
+  ProjectPreviewKind,
+  WorldbookTokenEstimateContract,
+} from "@workshop/contracts";
 import type { ProjectEntryKind } from "@workshop/domain";
 
 export interface ProjectPreviewTarget {
@@ -18,6 +23,7 @@ export interface PrevalidatedContent {
   entries: ProjectEntryIndex["entries"];
   regexBehaviorHashes?: string[];
   tokenEstimate?: WorldbookTokenEstimateContract | null;
+  externalLinksSummary?: ExternalLinksSummary | null;
 }
 
 export interface RunTarget {

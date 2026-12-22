@@ -2,6 +2,7 @@ export * from "./audit.js";
 export * from "./baseline-exemption.js";
 export * from "./collections.js";
 export * from "./discord.js";
+export * from "./external-links-summary.js";
 export * from "./image.js";
 export * from "./limits.js";
 export * from "./metadata.js";

@@ -1,17 +1,25 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { REVIEW_CHECKER_VERSION } from "../content-checker";
+import { externalLinksSummarySchema, requirementsSchema } from "@workshop/contracts";
+import {
+  allowedDiscordThreadGuildIds,
+  computeProjectExternalLinksSummary,
+  REVIEW_CHECKER_VERSION,
+} from "../content-checker";
 import {
   autoPublishContentReview,
   claimContentReview,
   findDueContentSubmissions,
   getContentReviewTarget,
+  listBackfillExternalLinksTargets,
   loadBaselineReviewMeta,
   loadBaselineStoredReport,
   loadSubmissionContent,
   loadVersionContent,
+  loadVersionLinkMetadata,
   markContentReviewNeedsHuman,
   recordContentReviewRun,
   requeueContentReview,
+  saveBackfilledExternalLinksSummary,
 } from "../storage/content-reviews";
 import { pruneExpiredNotifications } from "../storage/notifications";
 import { refreshProjectPeriodMetrics } from "../storage/project-metrics";
@@ -50,6 +58,82 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
       .bind(projectId)
       .all<{ kind: string; phase: string }>();
     return { cover, gallery: gallery.results };
+  }
+
+  async backfillExternalLinks(options?: { limit?: number; projectId?: string; onlyPublished?: boolean }) {
+    const env = this.guardedEnv;
+    const limit = Math.min(25, Math.max(1, Math.floor(options?.limit ?? 10)));
+    const onlyPublished = options?.onlyPublished ?? true;
+    const projectId = options?.projectId;
+    const { targets, totalMissing } = await listBackfillExternalLinksTargets(env.DB, {
+      limit,
+      projectId,
+      onlyPublished,
+    });
+    const allowedGuildIds = allowedDiscordThreadGuildIds(env);
+    let updated = 0;
+    let skipped = 0;
+    const results: Array<{
+      projectId: string;
+      versionId: string;
+      status: "updated" | "already_set" | "missing_asset";
+      totalLinks?: number;
+      highestRisk?: "high" | "medium" | "none";
+    }> = [];
+
+    for (const target of targets) {
+      const files = await loadVersionContent(env.DB, env.R2, target.id, target.project_id);
+      if (files.some((file) => file.text === null)) {
+        skipped += 1;
+        results.push({ projectId: target.project_id, versionId: target.id, status: "missing_asset" });
+        continue;
+      }
+      let parsedRequirements: { notes?: string | null } | null = null;
+      if (target.requirements !== null) {
+        try {
+          parsedRequirements = requirementsSchema.parse(JSON.parse(target.requirements));
+        } catch {
+          parsedRequirements = null;
+        }
+      }
+      const summary = externalLinksSummarySchema.parse(
+        computeProjectExternalLinksSummary({
+          description: target.description,
+          requirements: parsedRequirements,
+          discordThreadUrl: target.discord_thread_url,
+          allowedGuildIds,
+          files,
+        }),
+      );
+      const changed = await saveBackfilledExternalLinksSummary(env.DB, target.id, JSON.stringify(summary));
+      if (changed) {
+        updated += 1;
+        results.push({
+          projectId: target.project_id,
+          versionId: target.id,
+          status: "updated",
+          totalLinks: summary.totalLinks,
+          highestRisk: summary.highestRisk,
+        });
+      } else {
+        skipped += 1;
+        results.push({
+          projectId: target.project_id,
+          versionId: target.id,
+          status: "already_set",
+          totalLinks: summary.totalLinks,
+          highestRisk: summary.highestRisk,
+        });
+      }
+    }
+
+    return {
+      processed: targets.length,
+      updated,
+      skipped,
+      remaining: Math.max(0, totalMissing - updated),
+      results,
+    };
   }
 
   projectRecommendation(...args: OperationArgs<Parameters<typeof projects.projectRecommendation>>) {
@@ -350,6 +434,7 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
     durationMs: number,
     checkedAt: string,
     syncedVariableUsage?: string | null,
+    externalLinksSummary?: string | null,
   ) {
     const env = this.guardedEnv;
     return recordContentReviewRun(
@@ -364,6 +449,7 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
       durationMs,
       checkedAt,
       syncedVariableUsage,
+      externalLinksSummary,
     );
   }
 
@@ -386,6 +472,10 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
   contentLoadVersion(versionId: string, projectId: string) {
     const env = this.guardedEnv;
     return loadVersionContent(env.DB, env.R2, versionId, projectId);
+  }
+
+  contentLoadVersionLinkMetadata(versionId: string, projectId: string) {
+    return loadVersionLinkMetadata(this.guardedEnv.DB, versionId, projectId);
   }
 
   async refreshProjectPeriodMetrics(scheduledTime: number) {

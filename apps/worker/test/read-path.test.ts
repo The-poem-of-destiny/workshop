@@ -750,6 +750,81 @@ describe("public read path", () => {
         readCount: 1,
         highestRisk: "high_yellow",
       },
+      externalLinksSummary: null,
+    });
+
+    // Verify precomputed externalLinksSummary on detail and zero-R2 /preview/external-links
+    const precomputedLinks = {
+      schemaVersion: 1,
+      totalLinks: 2,
+      hostCount: 2,
+      untrustedCount: 1,
+      hasScriptLinks: true,
+      highestRisk: "high",
+      hostGroups: [
+        {
+          hostname: "evil.example",
+          trustedOnly: false,
+          hasScriptLinks: true,
+          links: [{ url: "https://evil.example/api", sources: ["worldbook", "ejs"], trusted: false }],
+        },
+        {
+          hostname: "files.catbox.moe",
+          trustedOnly: true,
+          hasScriptLinks: false,
+          links: [{ url: "https://files.catbox.moe/pic.png", sources: ["worldbook"], trusted: true }],
+        },
+      ],
+    };
+    await bindings.DB.prepare(`
+      INSERT INTO projects (id, author_id, visibility, published_at, updated_at)
+      VALUES ('p-links', 'u1', 'public', ?, ?)
+    `)
+      .bind(now, now)
+      .run();
+    await bindings.DB.prepare(`
+      INSERT INTO project_versions
+        (id, project_id, version_no, title, project_type, external_links_summary, created_by, created_at)
+      VALUES ('r-links', 'p-links', 1, '带外链项目', '玩法机制', ?, 'u1', ?)
+    `)
+      .bind(JSON.stringify(precomputedLinks), now)
+      .run();
+    await bindings.DB.prepare(
+      "UPDATE projects SET working_version_id = 'r-links', published_version_id = 'r-links' WHERE id = 'p-links'",
+    ).run();
+
+    const detailWithLinks = await SELF.fetch("https://workshop.test/api/v1/projects/p-links");
+    expect(detailWithLinks.status).toBe(200);
+    await expect(detailWithLinks.json()).resolves.toMatchObject({
+      id: "p-links",
+      externalLinksSummary: {
+        totalLinks: 2,
+        hostCount: 2,
+        untrustedCount: 1,
+        hasScriptLinks: true,
+        highestRisk: "high",
+      },
+    });
+
+    // Requires authentication
+    expect((await SELF.fetch("https://workshop.test/api/v1/projects/p-links/preview/external-links")).status).toBe(401);
+    // Serves directly from D1 with zero R2 objects present
+    const linksPreview = await SELF.fetch("https://workshop.test/api/v1/projects/p-links/preview/external-links", {
+      headers: { authorization: "Bearer test-token" },
+    });
+    expect(linksPreview.status).toBe(200);
+    await expect(linksPreview.json()).resolves.toEqual({
+      versionId: "r-links",
+      summary: precomputedLinks,
+    });
+    // Legacy pre-0006 row returns summary: null gracefully
+    const legacyLinksPreview = await SELF.fetch("https://workshop.test/api/v1/projects/p1/preview/external-links", {
+      headers: { authorization: "Bearer test-token" },
+    });
+    expect(legacyLinksPreview.status).toBe(200);
+    await expect(legacyLinksPreview.json()).resolves.toEqual({
+      versionId: "r1",
+      summary: null,
     });
 
     const hidden = await SELF.fetch(new URL("/api/v1/projects/p2", "https://workshop.test").toString(), undefined);

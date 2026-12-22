@@ -293,6 +293,44 @@ rejects(
   "UPDATE automated_reviews SET report_r2_key='report.json' WHERE submission_id='s1'",
   "cleaned report kept live object pointer",
 );
+
+// Verify project_versions.external_links_summary CHECK constraint (0006).
+db.prepare("UPDATE project_versions SET external_links_summary = ? WHERE id = 'r2'").run(
+  JSON.stringify({
+    schemaVersion: 1,
+    totalLinks: 1,
+    hostCount: 1,
+    untrustedCount: 1,
+    hasScriptLinks: false,
+    highestRisk: "medium",
+    truncated: true,
+    hostGroups: [
+      {
+        hostname: "example.com",
+        trustedOnly: false,
+        hasScriptLinks: false,
+        links: [{ url: "https://example.com/a", sources: ["description"], trusted: false }],
+      },
+    ],
+  }),
+);
+db.prepare("UPDATE project_versions SET external_links_summary = NULL WHERE id = 'r2'").run();
+for (const invalid of [
+  "'not-json'",
+  "'{}'",
+  '\'{"schemaVersion":2,"totalLinks":0,"hostCount":0,"untrustedCount":0,"hasScriptLinks":false,"highestRisk":"none","hostGroups":[]}\'',
+  '\'{"schemaVersion":1,"totalLinks":-1,"hostCount":0,"untrustedCount":0,"hasScriptLinks":false,"highestRisk":"none","hostGroups":[]}\'',
+  '\'{"schemaVersion":1,"totalLinks":0,"hostCount":0,"untrustedCount":0,"hasScriptLinks":false,"highestRisk":"critical","hostGroups":[]}\'',
+  '\'{"schemaVersion":1,"totalLinks":0,"hostCount":0,"untrustedCount":0,"hasScriptLinks":"no","highestRisk":"none","hostGroups":[]}\'',
+  '\'{"schemaVersion":1,"totalLinks":0,"hostCount":0,"untrustedCount":0,"hasScriptLinks":false,"highestRisk":"none","truncated":"yes","hostGroups":[]}\'',
+  '\'{"schemaVersion":1,"totalLinks":0,"hostCount":0,"untrustedCount":0,"hasScriptLinks":false,"highestRisk":"none","hostGroups":{}}\'',
+]) {
+  rejects(
+    `UPDATE project_versions SET external_links_summary=${invalid} WHERE id='r2'`,
+    `invalid external_links_summary ${invalid} accepted`,
+  );
+}
+
 db.prepare("DELETE FROM project_versions WHERE id='r2'").run();
 db.prepare("DELETE FROM projects WHERE id='p2'").run();
 

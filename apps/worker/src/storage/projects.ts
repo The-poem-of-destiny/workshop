@@ -6,9 +6,10 @@ import {
   projectDetailSchema,
   projectListResponseSchema,
 } from "@workshop/contracts";
-import { discordAvatarUrl, presetTagGroup, summarizeVariableUsage } from "@workshop/domain";
+import { discordAvatarUrl, presetTagGroup, summarizeVariableUsage, toExternalLinksOverview } from "@workshop/domain";
 import {
   parseAuthorTokenEstimate,
+  parseExternalLinksSummary,
   parseIncludedTypes,
   parseRequirements,
   parseTags,
@@ -49,6 +50,7 @@ interface ProjectRow {
   version_label: string | null;
   requirements: string | null;
   variable_usage?: string | null;
+  external_links_summary?: string | null;
   token_estimate: string | null;
   author_token_estimate: string | null;
   cover_position_x: number;
@@ -134,7 +136,8 @@ const SELECT_PROJECT = `
     ) AS recommendations_count`;
 
 const SELECT_PROJECT_DETAIL = `${SELECT_PROJECT},
-    r.variable_usage`;
+    r.variable_usage,
+    r.external_links_summary`;
 
 const PROJECT_SOURCE = "projects p";
 const PROJECT_JOINS = `
@@ -229,6 +232,7 @@ function toDetail(
     tokenEstimate: parseTokenEstimate(row.token_estimate),
     authorTokenEstimate: fullAuthorTokenEstimate,
     variableSummary: summarizeVariableUsage(parseVariableUsage(row.variable_usage ?? null)),
+    externalLinksSummary: toExternalLinksOverview(parseExternalLinksSummary(row.external_links_summary ?? null)),
     discordThreadUrl: row.discord_thread_url,
     collections,
   };
@@ -691,6 +695,18 @@ export async function getPublishedVariablePreview(db: D1Database, id: string) {
     .bind(id)
     .first<{ published_version_id: string; variable_usage: string | null }>();
   return row ? { versionId: row.published_version_id, variableUsage: parseVariableUsage(row.variable_usage) } : null;
+}
+
+export async function getPublishedExternalLinksPreview(db: D1Database, id: string) {
+  const row = await db
+    .prepare(`SELECT p.published_version_id, r.external_links_summary
+    FROM projects p JOIN project_versions r ON r.id = p.published_version_id AND r.project_id = p.id
+    WHERE p.id = ? AND ${PUBLIC_PROJECT}`)
+    .bind(id)
+    .first<{ published_version_id: string; external_links_summary: string | null }>();
+  return row
+    ? { versionId: row.published_version_id, summary: parseExternalLinksSummary(row.external_links_summary) }
+    : null;
 }
 
 export async function getPublishedProject(db: D1Database, id: string, publicAssetsBaseUrl?: string) {

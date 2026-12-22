@@ -3,9 +3,17 @@ import periodPopularityAndIndexes from "../../migrations/0002_d1_period_populari
 import userNotifications from "../../migrations/0003_user_notifications.sql?raw";
 import authorSubmissionTokens from "../../migrations/0004_author_submission_tokens.sql?raw";
 import projectRegexKeys from "../../migrations/0005_project_regex_keys.sql?raw";
+import projectExternalLinks from "../../migrations/0006_project_external_links.sql?raw";
 import { splitSql } from "./sql";
 
-const migrations = [initial, periodPopularityAndIndexes, userNotifications, authorSubmissionTokens, projectRegexKeys];
+const migrations = [
+  initial,
+  periodPopularityAndIndexes,
+  userNotifications,
+  authorSubmissionTokens,
+  projectRegexKeys,
+  projectExternalLinks,
+];
 
 export async function applySchema(db: D1Database): Promise<void> {
   for (const raw of migrations) {

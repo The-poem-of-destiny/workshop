@@ -40,6 +40,7 @@ import type {
   PolicyAcceptanceResponse,
   ProjectBatchResponse,
   ProjectDetail,
+  ProjectExternalLinksPreview,
   ProjectGalleryResponse,
   ProjectListResponse,
   ProjectPeriod,
@@ -110,6 +111,7 @@ export type {
   PolicyAcceptanceResponse,
   ProjectBatchResponse,
   ProjectDetail,
+  ProjectExternalLinksPreview,
   ProjectGalleryResponse,
   ProjectListResponse,
   ProjectPeriod,
@@ -255,6 +257,10 @@ export const api = {
   projectVariablePreview: (id: string) =>
     withTurnstileHeader((headers) =>
       requestJson<ProjectVariablePreview>(`/api/v1/projects/${encode(id)}/preview/variables`, { headers }),
+    ),
+  projectExternalLinksPreview: (id: string) =>
+    withTurnstileHeader((headers) =>
+      requestJson<ProjectExternalLinksPreview>(`/api/v1/projects/${encode(id)}/preview/external-links`, { headers }),
     ),
   projectPreview: (id: string, kind: ProjectPreviewKind) =>
     withTurnstileHeader((turnstileHeaders) =>

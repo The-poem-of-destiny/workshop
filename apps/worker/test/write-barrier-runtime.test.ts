@@ -514,4 +514,48 @@ describe("maintenance runtime boundaries", () => {
     await control(bindings, "open");
     await bindings.DB.exec(`DROP TABLE ${table}`);
   });
+
+  it("enforces maintenance bearer auth and input bounds on /api/v1/maintenance/external-links", async () => {
+    const bindings = isolatedEnv();
+    const calls: unknown[] = [];
+    const { ctx } = context({
+      DataService: {
+        async backfillExternalLinks(options: unknown) {
+          calls.push(options);
+          return { processed: 0, updated: 0, skipped: 0, remaining: 0, results: [] };
+        },
+      },
+    });
+
+    const unauth = await app.fetch(
+      new Request("https://example.test/api/v1/maintenance/external-links", { method: "POST" }),
+      bindings,
+      ctx,
+    );
+    expect(unauth.status).toBe(401);
+
+    const badLimit = await app.fetch(
+      new Request("https://example.test/api/v1/maintenance/external-links", {
+        method: "POST",
+        headers: { authorization: "Bearer test-operator-secret", "content-type": "application/json" },
+        body: JSON.stringify({ limit: 999 }),
+      }),
+      bindings,
+      ctx,
+    );
+    expect(badLimit.status).toBe(400);
+
+    const ok = await app.fetch(
+      new Request("https://example.test/api/v1/maintenance/external-links", {
+        method: "POST",
+        headers: { authorization: "Bearer test-operator-secret", "content-type": "application/json" },
+        body: JSON.stringify({ limit: 5, projectId: "p-1" }),
+      }),
+      bindings,
+      ctx,
+    );
+    expect(ok.status).toBe(200);
+    await expect(ok.json()).resolves.toEqual({ processed: 0, updated: 0, skipped: 0, remaining: 0, results: [] });
+    expect(calls).toEqual([{ limit: 5, projectId: "p-1", onlyPublished: undefined }]);
+  });
 });

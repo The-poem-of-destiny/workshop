@@ -1,5 +1,10 @@
 import type { CheckerReport } from "@workshop/content";
-import { type ProjectEntryIndex, requirementsSchema, variableUsageSchema } from "@workshop/contracts";
+import {
+  externalLinksSummarySchema,
+  type ProjectEntryIndex,
+  requirementsSchema,
+  variableUsageSchema,
+} from "@workshop/contracts";
 import {
   type BaselineExemptionResult,
   type ContentFileSnapshot,
@@ -15,7 +20,13 @@ import {
   validateProjectContentText,
   type WorldbookTokenEstimate,
 } from "@workshop/domain";
-import { analyzeFiles, REVIEW_CHECKER_VERSION, routeGate } from "./content-checker";
+import {
+  allowedDiscordThreadGuildIds,
+  analyzeFiles,
+  computeProjectExternalLinksSummary,
+  REVIEW_CHECKER_VERSION,
+  routeGate,
+} from "./content-checker";
 import type { RunTarget } from "./data/contracts";
 import type { Env } from "./env";
 import { hasCheckerLimitFinding, tryRemoteCheck } from "./remote-checker";
@@ -468,6 +479,19 @@ export class ContentService implements DurableObject {
     const reportHash = await sha256(storedReport);
     const checkedAt = new Date().toISOString();
     const syncedVariableUsageJson = this.buildSyncedVariableUsageJson(report, parsedVariableUsage);
+    const parsedRequirements =
+      metadata.requirements === null ? null : requirementsSchema.parse(JSON.parse(metadata.requirements));
+    const externalLinksSummaryJson = JSON.stringify(
+      externalLinksSummarySchema.parse(
+        computeProjectExternalLinksSummary({
+          description: metadata.description,
+          requirements: parsedRequirements,
+          discordThreadUrl: metadata.discord_thread_url,
+          allowedGuildIds: allowedDiscordThreadGuildIds(this.env),
+          files: currentSnapshots,
+        }),
+      ),
+    );
     if (
       !(await data.contentRecordRun(
         submissionId,
@@ -478,6 +502,7 @@ export class ContentService implements DurableObject {
         Date.now() - startedAt,
         checkedAt,
         syncedVariableUsageJson,
+        externalLinksSummaryJson,
       ))
     ) {
       return Response.json({ skipped: "lease_replaced" });
@@ -521,7 +546,10 @@ export class ContentService implements DurableObject {
   private async validateVersion(validateVersion: string, validateProjectId: string): Promise<Response> {
     if (!validateProjectId) return Response.json({ error: "bad_request" }, { status: 400 });
     const data = this.state.exports.DataService;
-    const files = await data.contentLoadVersion(validateVersion, validateProjectId);
+    const [files, linkMeta] = await Promise.all([
+      data.contentLoadVersion(validateVersion, validateProjectId),
+      data.contentLoadVersionLinkMetadata(validateVersion, validateProjectId),
+    ]);
     const presence: Record<ProjectEntryKind, boolean> = { worldbook: false, regex: false, start: false };
     const counts: Record<ProjectEntryKind, number> = { worldbook: 0, regex: 0, start: 0 };
     const hashes: Partial<Record<ProjectEntryKind, string>> = {};
@@ -551,6 +579,34 @@ export class ContentService implements DurableObject {
       if (!validation.valid) error = validation.error;
     }
     const index = error ? { entries: [] } : await buildEntryIndex(files);
-    return Response.json({ presence, counts, hashes, error, ...index, tokenEstimate: error ? null : tokenEstimate });
+    let externalLinksSummary = null;
+    if (!error && linkMeta) {
+      let parsedRequirements: { notes?: string | null } | null = null;
+      if (linkMeta.requirements !== null) {
+        try {
+          parsedRequirements = requirementsSchema.parse(JSON.parse(linkMeta.requirements));
+        } catch {
+          parsedRequirements = null;
+        }
+      }
+      externalLinksSummary = externalLinksSummarySchema.parse(
+        computeProjectExternalLinksSummary({
+          description: linkMeta.description,
+          requirements: parsedRequirements,
+          discordThreadUrl: linkMeta.discord_thread_url,
+          allowedGuildIds: allowedDiscordThreadGuildIds(this.env),
+          files,
+        }),
+      );
+    }
+    return Response.json({
+      presence,
+      counts,
+      hashes,
+      error,
+      ...index,
+      tokenEstimate: error ? null : tokenEstimate,
+      externalLinksSummary,
+    });
   }
 }

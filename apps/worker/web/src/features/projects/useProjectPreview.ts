@@ -1,22 +1,21 @@
-import type { ProjectVariablePreview } from "@workshop/contracts";
+import type { ExternalLinksSummary, ProjectExternalLinksPreview, ProjectVariablePreview } from "@workshop/contracts";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { api, formatUserError, getSessionGeneration, type ProjectDetail, subscribeSessionChange } from "../../api";
-import type { ProjectExternalLinksSummary } from "./project-external-links";
 import { type PreviewData, type PreviewKind, VERSION_DRIFT_ERROR } from "./worldbookPreview";
 
 export type PreviewTab = PreviewKind | "links" | "variables";
-type PreloadablePreviewTab = Exclude<PreviewTab, "links">;
 
 type Result = {
   variables?: ProjectVariablePreview;
   data?: PreviewData;
-  summary?: ProjectExternalLinksSummary;
+  summary?: ExternalLinksSummary;
   error?: string;
 };
 
 export interface PreviewLoaderDeps {
   projectPreview: (projectId: string, kind: PreviewKind) => Promise<PreviewData>;
   projectVariablePreview: (projectId: string) => Promise<ProjectVariablePreview>;
+  projectExternalLinksPreview: (projectId: string) => Promise<ProjectExternalLinksPreview>;
   getSessionGeneration: () => number;
   formatUserError: (reason: unknown) => string;
 }
@@ -24,33 +23,45 @@ export interface PreviewLoaderDeps {
 const DEFAULT_PREVIEW_DEPS: PreviewLoaderDeps = {
   projectPreview: (projectId, kind) => api.projectPreview(projectId, kind),
   projectVariablePreview: (projectId) => api.projectVariablePreview(projectId),
+  projectExternalLinksPreview: (projectId) => api.projectExternalLinksPreview(projectId),
   getSessionGeneration,
   formatUserError,
 };
 
-const PRELOAD_TABS: readonly PreloadablePreviewTab[] = ["worldbook", "regex", "start", "variables"];
+const PRELOAD_TABS: readonly PreviewTab[] = ["worldbook", "regex", "start", "links", "variables"];
 
 export function previewPreloadOrder(
   entries: ProjectDetail["entries"],
   activeTab: PreviewTab,
   variableSummary?: ProjectDetail["variableSummary"],
-): PreloadablePreviewTab[] {
+  externalLinksSummary?: ProjectDetail["externalLinksSummary"],
+): PreviewTab[] {
   return PRELOAD_TABS.filter((tab) => {
     if (tab === activeTab) return false;
     if (tab === "variables") return variableSummary !== null && variableSummary?.total !== 0;
+    if (tab === "links") return externalLinksSummary != null && externalLinksSummary.totalLinks > 0;
     return entries[tab] > 0;
   });
 }
 
-// A single detail view shares in-flight and completed reads across tabs, including the link scan.
+// A single detail view shares in-flight and completed reads across tabs.
 export function createPreviewReader(
   project: ProjectDetail,
   generation: number,
   deps: PreviewLoaderDeps = DEFAULT_PREVIEW_DEPS,
 ) {
   const cache = new Map<PreviewTab, Promise<Result>>();
-  const preloadFailed = new Set<PreloadablePreviewTab>();
-  const { id, publishedVersionId, entries, description, requirements, discordThreadUrl, variableSummary } = project;
+  const preloadFailed = new Set<PreviewTab>();
+  const {
+    id,
+    publishedVersionId,
+    entries,
+    description,
+    requirements,
+    discordThreadUrl,
+    variableSummary,
+    externalLinksSummary,
+  } = project;
   async function readEntries(kind: PreviewKind) {
     const { data, error } = await read(kind);
     if (error) throw new Error(error);
@@ -69,6 +80,12 @@ export function createPreviewReader(
       if (!publishedVersionId || data.versionId !== publishedVersionId) throw new Error(VERSION_DRIFT_ERROR);
       return { data };
     }
+    const precomputed = await deps.projectExternalLinksPreview(id);
+    if (!publishedVersionId || precomputed.versionId !== publishedVersionId) throw new Error(VERSION_DRIFT_ERROR);
+    if (precomputed.summary !== null) {
+      return { summary: precomputed.summary };
+    }
+    // Legacy fallback for historical versions without a precomputed D1 summary.
     const [{ buildProjectExternalLinksSummary }, content] = await Promise.all([
       import("./project-external-links"),
       Promise.all([readEntries("worldbook"), readEntries("regex"), readEntries("start")]).catch((reason: unknown) =>
@@ -95,7 +112,7 @@ export function createPreviewReader(
       .then((result) => {
         if (result.error) {
           cache.delete(tab);
-        } else if (tab !== "links") {
+        } else {
           preloadFailed.delete(tab);
         }
         return result;
@@ -104,7 +121,7 @@ export function createPreviewReader(
     return pending;
   }
   async function preloadRemaining(activeTab: PreviewTab, shouldContinue: () => boolean): Promise<void> {
-    for (const nextTab of previewPreloadOrder(entries, activeTab, variableSummary)) {
+    for (const nextTab of previewPreloadOrder(entries, activeTab, variableSummary, externalLinksSummary)) {
       if (!shouldContinue() || generation !== deps.getSessionGeneration()) return;
       if (cache.has(nextTab) || preloadFailed.has(nextTab)) continue;
       const result = await read(nextTab);

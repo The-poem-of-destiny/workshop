@@ -802,9 +802,12 @@ async function checkDetailInteractions(ctx, state) {
     const previewModal = page.locator(".preview-modal");
     await previewModal.waitFor({ state: "visible" });
     await previewModal.getByText("按插入位置与顺序排列", { exact: true }).waitFor();
-    await previewModal.getByRole("tab", { name: "外部链接" }).click();
+    await previewModal.getByRole("tab", { name: /^外部链接/ }).click();
     await previewModal.getByText(/\d+ 个域名 · \d+ 条链接/).waitFor();
-    assert(previews.length === 1 && previews[0].endsWith("/worldbook"), "links reuse the only published preview");
+    assert(
+      previews.length === 2 && previews[0].endsWith("/worldbook") && previews[1].endsWith("/external-links"),
+      "links tab reads precomputed external links from D1 without fetching empty kinds",
+    );
     await previewModal.getByRole("tab", { name: /^正则/ }).click();
     await previewModal.getByRole("listbox").getByText("暂无条目。", { exact: true }).waitFor();
     await previewModal.getByRole("tab", { name: /^世界书/ }).click();

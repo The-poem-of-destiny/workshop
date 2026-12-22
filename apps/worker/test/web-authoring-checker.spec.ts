@@ -1,4 +1,5 @@
-import { evaluateBaselineBlockingExemption } from "@workshop/domain";
+import { externalLinksSummarySchema } from "@workshop/contracts";
+import { evaluateBaselineBlockingExemption, summarizeExternalLinkRecords } from "@workshop/domain";
 import { describe, expect, it } from "vitest";
 import { runLocalCheck } from "../web/src/features/projects/authoring/checker";
 import { evaluateSubmissionReadiness } from "../web/src/features/projects/authoring/submissionReadiness";
@@ -598,5 +599,26 @@ describe("project detail external links summary", () => {
     expect(byHost.get("wsrv.nl")?.trustedOnly).toBe(true);
     expect(byHost.get("docs.example.org")?.trustedOnly).toBe(false);
     expect(byHost.get("wiki.example.net")?.trustedOnly).toBe(false);
+  });
+
+  it("clamps oversized percent-encoded CJK URLs and >512-char hostnames to satisfy externalLinksSummarySchema", () => {
+    const longCjkUrl = `https://zh.moegirl.org.cn/${"命定之诗".repeat(130)}`;
+    const fromCollector = buildProjectExternalLinksSummary({
+      description: `条目参考 ${longCjkUrl}`,
+    });
+    expect(fromCollector.truncated).toBe(true);
+    expect(() => externalLinksSummarySchema.parse(fromCollector)).not.toThrow();
+
+    const longHost = `${"sub.".repeat(140)}example.org`;
+    const withLongHost = summarizeExternalLinkRecords([
+      {
+        url: `https://${longHost}/page`,
+        hostname: longHost,
+        sources: ["description"],
+        observations: [{ source: "description", usage: "unknown", trust: "untrusted" }],
+      },
+    ]);
+    expect(withLongHost.truncated).toBe(true);
+    expect(() => externalLinksSummarySchema.parse(withLongHost)).not.toThrow();
   });
 });

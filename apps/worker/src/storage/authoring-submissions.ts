@@ -1,5 +1,6 @@
 import bundleManifest from "@workshop/content/bundle-manifest";
 import {
+  externalLinksSummarySchema,
   projectEntryIndexDocumentSchema,
   regexKeysSchema,
   type Session,
@@ -178,6 +179,14 @@ export async function submitVersion(
     return { ok: false, code: "invalid_content", message: "Token estimate payload is invalid" };
   }
   const tokenEstimate = parsedTokenEstimate ? JSON.stringify(parsedTokenEstimate.data) : null;
+  const parsedExternalLinksSummary =
+    prevalidated.externalLinksSummary != null
+      ? externalLinksSummarySchema.safeParse(prevalidated.externalLinksSummary)
+      : null;
+  if (parsedExternalLinksSummary && !parsedExternalLinksSummary.success) {
+    return { ok: false, code: "invalid_content", message: "External links summary payload is invalid" };
+  }
+  const externalLinksSummary = parsedExternalLinksSummary ? JSON.stringify(parsedExternalLinksSummary.data) : null;
 
   const manifest = assets.results.map((asset) => `${asset.kind}:${asset.sha256}`).join("\n");
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(manifest));
@@ -229,7 +238,7 @@ export async function submitVersion(
       .bind(checkStatus, clientGate, input.checkerVersion ?? null, REVIEW_CHECKER_VERSION, submissionId),
     db
       .prepare(`UPDATE project_versions
-        SET manifest_hash = ?, worldbook_count = ?, regex_count = ?, start_count = ?, entry_index = ?, regex_keys = ?, token_estimate = ?
+        SET manifest_hash = ?, worldbook_count = ?, regex_count = ?, start_count = ?, entry_index = ?, regex_keys = ?, token_estimate = ?, external_links_summary = ?
         WHERE id = ? AND EXISTS (SELECT 1 FROM submissions WHERE id = ? AND status = 'superseded')`)
       .bind(
         manifestHash,
@@ -239,6 +248,7 @@ export async function submitVersion(
         index,
         regexKeys,
         tokenEstimate,
+        externalLinksSummary,
         versionId,
         submissionId,
       ),

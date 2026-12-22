@@ -15,12 +15,21 @@ interface SubmissionMetadataRow {
   changelog: string | null;
   description: string | null;
   requirements: string | null;
+  discord_thread_url: string | null;
   variable_usage: string | null;
   version_label: string | null;
   tags: string;
   cover_position_x: number;
   cover_position_y: number;
   cover_zoom: number;
+}
+
+interface VersionLinkMetadataRow {
+  id: string;
+  project_id: string;
+  description: string | null;
+  requirements: string | null;
+  discord_thread_url: string | null;
 }
 
 export interface BaselineReviewMeta {
@@ -83,11 +92,86 @@ export async function loadSubmissionContent(db: D1Database, r2: R2Bucket, versio
     .all<ContentAsset>();
   const files = await readContentFiles(r2, assets.results);
   const metadata = await db
-    .prepare(`SELECT title, project_type, summary, changelog, description, requirements, variable_usage, version_label, tags,
+    .prepare(`SELECT title, project_type, summary, changelog, description, requirements, discord_thread_url, variable_usage, version_label, tags,
     cover_position_x, cover_position_y, cover_zoom FROM project_versions WHERE id = ?`)
     .bind(versionId)
     .first<SubmissionMetadataRow>();
   return { files, metadata };
+}
+
+export async function loadVersionLinkMetadata(
+  db: D1Database,
+  versionId: string,
+  projectId: string,
+): Promise<VersionLinkMetadataRow | null> {
+  return db
+    .prepare(`SELECT id, project_id, description, requirements, discord_thread_url
+      FROM project_versions WHERE id = ? AND project_id = ?`)
+    .bind(versionId, projectId)
+    .first<VersionLinkMetadataRow>();
+}
+
+export async function listBackfillExternalLinksTargets(
+  db: D1Database,
+  options: { limit: number; projectId?: string; onlyPublished: boolean },
+): Promise<{ targets: VersionLinkMetadataRow[]; totalMissing: number }> {
+  if (options.projectId) {
+    const query = options.onlyPublished
+      ? `SELECT r.id, r.project_id, r.description, r.requirements, r.discord_thread_url
+         FROM projects p
+         JOIN project_versions r ON r.id = p.published_version_id AND r.project_id = p.id
+         WHERE p.id = ? AND p.deleted_at IS NULL AND r.external_links_summary IS NULL
+         LIMIT ?`
+      : `SELECT r.id, r.project_id, r.description, r.requirements, r.discord_thread_url
+         FROM project_versions r
+         WHERE r.project_id = ? AND r.external_links_summary IS NULL
+         ORDER BY r.id ASC
+         LIMIT ?`;
+    const rows = await db.prepare(query).bind(options.projectId, options.limit).all<VersionLinkMetadataRow>();
+    const countQuery = options.onlyPublished
+      ? `SELECT COUNT(*) AS n FROM projects p
+         JOIN project_versions r ON r.id = p.published_version_id AND r.project_id = p.id
+         WHERE p.id = ? AND p.deleted_at IS NULL AND r.external_links_summary IS NULL`
+      : `SELECT COUNT(*) AS n FROM project_versions r
+         WHERE r.project_id = ? AND r.external_links_summary IS NULL`;
+    const count = await db.prepare(countQuery).bind(options.projectId).first<{ n: number }>();
+    return { targets: rows.results, totalMissing: count?.n ?? 0 };
+  }
+  const query = options.onlyPublished
+    ? `SELECT r.id, r.project_id, r.description, r.requirements, r.discord_thread_url
+       FROM projects p
+       JOIN project_versions r ON r.id = p.published_version_id AND r.project_id = p.id
+       WHERE p.deleted_at IS NULL AND r.external_links_summary IS NULL
+       ORDER BY r.id ASC
+       LIMIT ?`
+    : `SELECT r.id, r.project_id, r.description, r.requirements, r.discord_thread_url
+       FROM project_versions r
+       WHERE r.external_links_summary IS NULL
+       ORDER BY r.id ASC
+       LIMIT ?`;
+  const countQuery = options.onlyPublished
+    ? `SELECT COUNT(*) AS n FROM projects p
+       JOIN project_versions r ON r.id = p.published_version_id AND r.project_id = p.id
+       WHERE p.deleted_at IS NULL AND r.external_links_summary IS NULL`
+    : `SELECT COUNT(*) AS n FROM project_versions r
+       WHERE r.external_links_summary IS NULL`;
+  const [rows, count] = await db.batch([db.prepare(query).bind(options.limit), db.prepare(countQuery)]);
+  return {
+    targets: (rows?.results ?? []) as unknown as VersionLinkMetadataRow[],
+    totalMissing: (count?.results[0] as { n?: number } | undefined)?.n ?? 0,
+  };
+}
+
+export async function saveBackfilledExternalLinksSummary(
+  db: D1Database,
+  versionId: string,
+  summaryJson: string,
+): Promise<boolean> {
+  const result = await db
+    .prepare("UPDATE project_versions SET external_links_summary = ? WHERE id = ? AND external_links_summary IS NULL")
+    .bind(summaryJson, versionId)
+    .run();
+  return (result.meta.changes ?? 0) > 0;
 }
 
 export async function loadVersionContent(db: D1Database, r2: R2Bucket, versionId: string, projectId: string) {
@@ -177,6 +261,7 @@ export async function recordContentReviewRun(
   durationMs: number,
   checkedAt: string,
   syncedVariableUsage?: string | null,
+  externalLinksSummary?: string | null,
 ): Promise<boolean> {
   const key = `reports/${submissionId}/${hash}.json`;
   await r2.put(key, report, { httpMetadata: { contentType: "application/json" } });
@@ -185,17 +270,27 @@ export async function recordContentReviewRun(
     report_hash = ?, report_cleaned_at = NULL, duration_ms = ?, checked_at = ? WHERE submission_id = ? AND status = 'running' AND lease_token = ?
     AND EXISTS(SELECT 1 FROM submissions s WHERE s.id = submission_id AND s.status IN ('checking','pending'))`)
     .bind(checkerVersion, route, key, hash, durationMs, checkedAt, submissionId, leaseToken);
-  if (syncedVariableUsage === undefined) {
+  const versionSetClauses: string[] = [];
+  const versionBindings: unknown[] = [];
+  if (syncedVariableUsage !== undefined) {
+    versionSetClauses.push("variable_usage = ?");
+    versionBindings.push(syncedVariableUsage);
+  }
+  if (externalLinksSummary !== undefined) {
+    versionSetClauses.push("external_links_summary = ?");
+    versionBindings.push(externalLinksSummary);
+  }
+  if (versionSetClauses.length === 0) {
     const result = await updateRun.run();
     return result.meta.changes !== 0;
   }
   const results = await db.batch([
     updateRun,
     db
-      .prepare(`UPDATE project_versions SET variable_usage = ?
+      .prepare(`UPDATE project_versions SET ${versionSetClauses.join(", ")}
       WHERE id = (SELECT version_id FROM submissions WHERE id = ? AND status IN ('checking','pending'))
         AND EXISTS(SELECT 1 FROM automated_reviews a WHERE a.submission_id = ? AND a.status = 'running' AND a.lease_token = ?)`)
-      .bind(syncedVariableUsage, submissionId, submissionId, leaseToken),
+      .bind(...versionBindings, submissionId, submissionId, leaseToken),
   ]);
   return (results[0]?.meta.changes ?? 0) !== 0;
 }

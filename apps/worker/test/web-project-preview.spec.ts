@@ -1,4 +1,11 @@
-import type { ProjectDetail, ProjectPreview, ProjectPreviewKind, ProjectVariablePreview } from "@workshop/contracts";
+import type {
+  ExternalLinksSummary,
+  ProjectDetail,
+  ProjectExternalLinksPreview,
+  ProjectPreview,
+  ProjectPreviewKind,
+  ProjectVariablePreview,
+} from "@workshop/contracts";
 import { describe, expect, it } from "vitest";
 import {
   createPreviewReader,
@@ -14,9 +21,49 @@ const NON_EMPTY_VARIABLE_SUMMARY: NonNullable<ProjectDetail["variableSummary"]> 
   highestRisk: "none",
 };
 
+const NON_EMPTY_LINKS_OVERVIEW: NonNullable<ProjectDetail["externalLinksSummary"]> = {
+  totalLinks: 2,
+  hostCount: 2,
+  untrustedCount: 1,
+  hasScriptLinks: false,
+  highestRisk: "medium",
+};
+
+const EMPTY_LINKS_OVERVIEW: NonNullable<ProjectDetail["externalLinksSummary"]> = {
+  totalLinks: 0,
+  hostCount: 0,
+  untrustedCount: 0,
+  hasScriptLinks: false,
+  highestRisk: "none",
+};
+
+const PRECOMPUTED_LINKS_SUMMARY: ExternalLinksSummary = {
+  schemaVersion: 1,
+  totalLinks: 2,
+  hostCount: 2,
+  untrustedCount: 1,
+  hasScriptLinks: false,
+  highestRisk: "medium",
+  hostGroups: [
+    {
+      hostname: "example.com",
+      trustedOnly: false,
+      hasScriptLinks: false,
+      links: [{ url: "https://example.com/guide", sources: ["description"], trusted: false }],
+    },
+    {
+      hostname: "files.catbox.moe",
+      trustedOnly: true,
+      hasScriptLinks: false,
+      links: [{ url: "https://files.catbox.moe/art.png", sources: ["worldbook"], trusted: true }],
+    },
+  ],
+};
+
 function makeProject(
   entries: ProjectDetail["entries"],
   variableSummary: ProjectDetail["variableSummary"] = NON_EMPTY_VARIABLE_SUMMARY,
+  externalLinksSummary: ProjectDetail["externalLinksSummary"] = EMPTY_LINKS_OVERVIEW,
 ): ProjectDetail {
   return {
     id: "proj-1",
@@ -43,6 +90,7 @@ function makeProject(
     collections: [],
     requirements: null,
     variableSummary,
+    externalLinksSummary,
   };
 }
 
@@ -61,38 +109,60 @@ function flushMicrotasks() {
 }
 
 describe("project preview sequential preloading", () => {
-  it("computes sequential preload order skipping active tab, empty kinds, absent variables, and links", () => {
-    expect(previewPreloadOrder({ worldbook: 5, regex: 3, start: 2 }, "worldbook", NON_EMPTY_VARIABLE_SUMMARY)).toEqual([
-      "regex",
-      "start",
-      "variables",
-    ]);
-    expect(previewPreloadOrder({ worldbook: 5, regex: 3, start: 2 }, "worldbook", null)).toEqual(["regex", "start"]);
+  it("computes sequential preload order skipping active tab, empty kinds, absent variables, and zero/null external links", () => {
     expect(
-      previewPreloadOrder({ worldbook: 5, regex: 3, start: 2 }, "worldbook", {
-        total: 0,
-        writeCount: 0,
-        readCount: 0,
-        highestRisk: "none",
-      }),
-    ).toEqual(["regex", "start"]);
-    // Undefined variableSummary (legacy backend) preserves variables preloading
-    expect(previewPreloadOrder({ worldbook: 0, regex: 3, start: 0 }, "regex", undefined)).toEqual(["variables"]);
-    expect(previewPreloadOrder({ worldbook: 0, regex: 3, start: 0 }, "regex", null)).toEqual([]);
-    expect(previewPreloadOrder({ worldbook: 5, regex: 0, start: 2 }, "variables", NON_EMPTY_VARIABLE_SUMMARY)).toEqual([
-      "worldbook",
-      "start",
-    ]);
-    expect(previewPreloadOrder({ worldbook: 5, regex: 3, start: 2 }, "links", NON_EMPTY_VARIABLE_SUMMARY)).toEqual([
-      "worldbook",
+      previewPreloadOrder(
+        { worldbook: 5, regex: 3, start: 2 },
+        "worldbook",
+        NON_EMPTY_VARIABLE_SUMMARY,
+        NON_EMPTY_LINKS_OVERVIEW,
+      ),
+    ).toEqual(["regex", "start", "links", "variables"]);
+    expect(
+      previewPreloadOrder(
+        { worldbook: 5, regex: 3, start: 2 },
+        "worldbook",
+        NON_EMPTY_VARIABLE_SUMMARY,
+        EMPTY_LINKS_OVERVIEW,
+      ),
+    ).toEqual(["regex", "start", "variables"]);
+    expect(previewPreloadOrder({ worldbook: 5, regex: 3, start: 2 }, "worldbook", null, null)).toEqual([
       "regex",
       "start",
+    ]);
+    expect(
+      previewPreloadOrder(
+        { worldbook: 5, regex: 3, start: 2 },
+        "worldbook",
+        { total: 0, writeCount: 0, readCount: 0, highestRisk: "none" },
+        undefined,
+      ),
+    ).toEqual(["regex", "start"]);
+    // Undefined variableSummary (legacy backend) preserves variables preloading, while undefined links skips preload
+    expect(previewPreloadOrder({ worldbook: 0, regex: 3, start: 0 }, "regex", undefined, undefined)).toEqual([
       "variables",
     ]);
+    expect(previewPreloadOrder({ worldbook: 0, regex: 3, start: 0 }, "regex", null, null)).toEqual([]);
+    expect(
+      previewPreloadOrder(
+        { worldbook: 5, regex: 0, start: 2 },
+        "variables",
+        NON_EMPTY_VARIABLE_SUMMARY,
+        NON_EMPTY_LINKS_OVERVIEW,
+      ),
+    ).toEqual(["worldbook", "start", "links"]);
+    expect(
+      previewPreloadOrder(
+        { worldbook: 5, regex: 3, start: 2 },
+        "links",
+        NON_EMPTY_VARIABLE_SUMMARY,
+        NON_EMPTY_LINKS_OVERVIEW,
+      ),
+    ).toEqual(["worldbook", "regex", "start", "variables"]);
   });
 
-  it("skips preloading variables when variableSummary is null while still loading variables on explicit tab selection", async () => {
-    const project = makeProject({ worldbook: 3, regex: 0, start: 0 }, null);
+  it("reads precomputed external links directly from D1 without downloading worldbook/regex/start assets", async () => {
+    const project = makeProject({ worldbook: 3, regex: 2, start: 1 }, null, NON_EMPTY_LINKS_OVERVIEW);
     const started: string[] = [];
 
     const deps: PreviewLoaderDeps = {
@@ -104,6 +174,89 @@ describe("project preview sequential preloading", () => {
         started.push("variables");
         return { versionId: "ver-1", variableUsage: null };
       },
+      projectExternalLinksPreview: async () => {
+        started.push("external-links");
+        return { versionId: "ver-1", summary: PRECOMPUTED_LINKS_SUMMARY };
+      },
+      getSessionGeneration: () => 1,
+      formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
+    };
+
+    const reader = createPreviewReader(project, 1, deps);
+    const result = await reader.read("links");
+    expect(result.error).toBeUndefined();
+    expect(result.summary).toEqual(PRECOMPUTED_LINKS_SUMMARY);
+    // Zero R2 entry downloads triggered!
+    expect(started).toEqual(["external-links"]);
+  });
+
+  it("falls back to client-side scanning only when /preview/external-links returns summary: null (pre-0006 legacy row)", async () => {
+    const project = makeProject({ worldbook: 1, regex: 0, start: 0 }, null, null);
+    const started: string[] = [];
+
+    const deps: PreviewLoaderDeps = {
+      projectPreview: async (_id, kind) => {
+        started.push(kind);
+        return {
+          versionId: "ver-1",
+          kind,
+          entries: [
+            {
+              key: "uid:1",
+              name: "Entry",
+              content: '<img src="https://files.catbox.moe/legacy.png">',
+            },
+          ],
+        };
+      },
+      projectVariablePreview: async () => {
+        started.push("variables");
+        return { versionId: "ver-1", variableUsage: null };
+      },
+      projectExternalLinksPreview: async () => {
+        started.push("external-links");
+        return { versionId: "ver-1", summary: null };
+      },
+      getSessionGeneration: () => 1,
+      formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
+    };
+
+    const reader = createPreviewReader(project, 1, deps);
+    const result = await reader.read("links");
+    expect(result.error).toBeUndefined();
+    expect(result.summary?.totalLinks).toBe(2);
+    expect(result.summary?.highestRisk).toBe("medium");
+    expect(started).toEqual(["external-links", "worldbook"]);
+  });
+
+  it("skips preloading variables and links when absent while still loading them on explicit tab selection", async () => {
+    const project = makeProject({ worldbook: 3, regex: 0, start: 0 }, null, EMPTY_LINKS_OVERVIEW);
+    const started: string[] = [];
+
+    const deps: PreviewLoaderDeps = {
+      projectPreview: async (_id, kind) => {
+        started.push(kind);
+        return { versionId: "ver-1", kind, entries: [] };
+      },
+      projectVariablePreview: async () => {
+        started.push("variables");
+        return { versionId: "ver-1", variableUsage: null };
+      },
+      projectExternalLinksPreview: async () => {
+        started.push("external-links");
+        return {
+          versionId: "ver-1",
+          summary: {
+            schemaVersion: 1,
+            totalLinks: 0,
+            hostCount: 0,
+            untrustedCount: 0,
+            hasScriptLinks: false,
+            highestRisk: "none",
+            hostGroups: [],
+          },
+        };
+      },
       getSessionGeneration: () => 1,
       formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
     };
@@ -112,17 +265,23 @@ describe("project preview sequential preloading", () => {
     await reader.read("worldbook");
     await reader.preloadRemaining("worldbook", () => true);
 
-    // Must not fire /preview/variables when project has no declared variable usage
+    // Must not fire /preview/variables or /preview/external-links during background preload
     expect(started).toEqual(["worldbook"]);
 
-    // Explicit click on the variables tab still reads normally
+    // Explicit click on variables and links still reads normally
     const explicitVars = await reader.read("variables");
     expect(explicitVars.variables).toEqual({ versionId: "ver-1", variableUsage: null });
-    expect(started).toEqual(["worldbook", "variables"]);
+    const explicitLinks = await reader.read("links");
+    expect(explicitLinks.summary?.totalLinks).toBe(0);
+    expect(started).toEqual(["worldbook", "variables", "external-links"]);
   });
 
-  it("loads the active tab first and sequentially preloads remaining non-empty tabs one by one without scanning links", async () => {
-    const project = makeProject({ worldbook: 3, regex: 2, start: 1 });
+  it("loads the active tab first and sequentially preloads remaining non-empty tabs including precomputed links", async () => {
+    const project = makeProject(
+      { worldbook: 3, regex: 2, start: 1 },
+      NON_EMPTY_VARIABLE_SUMMARY,
+      NON_EMPTY_LINKS_OVERVIEW,
+    );
     const started: string[] = [];
     let inFlight = 0;
     let maxInFlight = 0;
@@ -130,6 +289,7 @@ describe("project preview sequential preloading", () => {
       worldbook: deferred<ProjectPreview>(),
       regex: deferred<ProjectPreview>(),
       start: deferred<ProjectPreview>(),
+      links: deferred<ProjectExternalLinksPreview>(),
       variables: deferred<ProjectVariablePreview>(),
     };
 
@@ -154,23 +314,30 @@ describe("project preview sequential preloading", () => {
           inFlight -= 1;
         }
       },
+      projectExternalLinksPreview: async () => {
+        started.push("external-links");
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        try {
+          return await gates.links.promise;
+        } finally {
+          inFlight -= 1;
+        }
+      },
       getSessionGeneration: () => 1,
       formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
     };
 
     const reader = createPreviewReader(project, 1, deps);
 
-    // Active tab loads first
     const activePromise = reader.read("worldbook");
     expect(started).toEqual(["worldbook"]);
     gates.worldbook.resolve({ versionId: "ver-1", kind: "worldbook", entries: [] });
     const activeResult = await activePromise;
     expect(activeResult.data?.kind).toBe("worldbook");
 
-    // Start sequential preload for remaining tabs
     const preloadPromise = reader.preloadRemaining("worldbook", () => true);
     await flushMicrotasks();
-    // Only regex should have started so far (strictly sequential, not parallel)
     expect(started).toEqual(["worldbook", "regex"]);
 
     gates.regex.resolve({ versionId: "ver-1", kind: "regex", entries: [] });
@@ -179,24 +346,24 @@ describe("project preview sequential preloading", () => {
 
     gates.start.resolve({ versionId: "ver-1", kind: "start", entries: [] });
     await flushMicrotasks();
-    expect(started).toEqual(["worldbook", "regex", "start", "variables"]);
+    expect(started).toEqual(["worldbook", "regex", "start", "external-links"]);
+
+    gates.links.resolve({ versionId: "ver-1", summary: PRECOMPUTED_LINKS_SUMMARY });
+    await flushMicrotasks();
+    expect(started).toEqual(["worldbook", "regex", "start", "external-links", "variables"]);
 
     gates.variables.resolve({ versionId: "ver-1", variableUsage: null });
     await preloadPromise;
 
     expect(maxInFlight).toBe(1);
-    expect(started).toEqual(["worldbook", "regex", "start", "variables"]);
+    expect(started).toEqual(["worldbook", "regex", "start", "external-links", "variables"]);
 
     // Subsequent reads of preloaded tabs hit cache with zero extra requests
     expect((await reader.read("regex")).data?.kind).toBe("regex");
     expect((await reader.read("start")).data?.kind).toBe("start");
+    expect((await reader.read("links")).summary).toEqual(PRECOMPUTED_LINKS_SUMMARY);
     expect((await reader.read("variables")).variables?.versionId).toBe("ver-1");
-    expect(started).toEqual(["worldbook", "regex", "start", "variables"]);
-
-    // Links was never preloaded; reading it now reuses cached entries without re-fetching
-    const linksResult = await reader.read("links");
-    expect(linksResult.summary).toBeDefined();
-    expect(started).toEqual(["worldbook", "regex", "start", "variables"]);
+    expect(started).toEqual(["worldbook", "regex", "start", "external-links", "variables"]);
   });
 
   it("stops sequential preloading immediately when cancelled (e.g., modal closed or session changed)", async () => {
@@ -215,6 +382,10 @@ describe("project preview sequential preloading", () => {
         started.push("variables");
         return { versionId: "ver-1", variableUsage: null };
       },
+      projectExternalLinksPreview: async () => {
+        started.push("external-links");
+        return { versionId: "ver-1", summary: PRECOMPUTED_LINKS_SUMMARY };
+      },
       getSessionGeneration: () => 1,
       formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
     };
@@ -226,12 +397,10 @@ describe("project preview sequential preloading", () => {
     await flushMicrotasks();
     expect(started).toEqual(["worldbook", "regex"]);
 
-    // Close modal while regex is in flight
     open = false;
     regexGate.resolve({ versionId: "ver-1", kind: "regex", entries: [] });
     await preloadPromise;
 
-    // Must NOT start "start" or "variables" after close
     expect(started).toEqual(["worldbook", "regex"]);
   });
 
@@ -253,6 +422,10 @@ describe("project preview sequential preloading", () => {
         started.push("variables");
         return { versionId: "ver-1", variableUsage: null };
       },
+      projectExternalLinksPreview: async () => {
+        started.push("external-links");
+        return { versionId: "ver-1", summary: PRECOMPUTED_LINKS_SUMMARY };
+      },
       getSessionGeneration: () => 1,
       formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
     };
@@ -261,18 +434,14 @@ describe("project preview sequential preloading", () => {
     const active = await reader.read("worldbook");
     expect(active.error).toBeUndefined();
 
-    // Background preload: regex fails, start and variables still succeed
     await reader.preloadRemaining("worldbook", () => true);
     expect(started).toEqual(["worldbook", "regex", "start", "variables"]);
 
-    // Active tab remains cached and healthy
     expect((await reader.read("worldbook")).error).toBeUndefined();
 
-    // Switching to another cached tab does not re-spam background preload for failed regex
     await reader.preloadRemaining("start", () => true);
     expect(started).toEqual(["worldbook", "regex", "start", "variables"]);
 
-    // Explicitly opening the failed regex tab retries cleanly and succeeds
     const retried = await reader.read("regex");
     expect(retried.error).toBeUndefined();
     expect(retried.data?.kind).toBe("regex");
@@ -292,6 +461,10 @@ describe("project preview sequential preloading", () => {
         started.push("variables");
         return { versionId: "ver-1", variableUsage: null };
       },
+      projectExternalLinksPreview: async () => {
+        started.push("external-links");
+        return { versionId: "ver-1", summary: PRECOMPUTED_LINKS_SUMMARY };
+      },
       getSessionGeneration: () => 1,
       formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
     };
@@ -301,7 +474,6 @@ describe("project preview sequential preloading", () => {
     await reader.preloadRemaining("worldbook", () => true);
 
     expect(started).toEqual(["worldbook", "regex"]);
-    // Confirm explicit read surfaces version drift
     expect((await reader.read("regex")).error).toBe(VERSION_DRIFT_ERROR);
   });
 });

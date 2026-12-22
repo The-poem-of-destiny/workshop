@@ -1,8 +1,9 @@
-import type { AuthorTokenEstimateContract } from "@workshop/contracts";
+import type { AuthorTokenEstimateContract, ExternalLinksOverview } from "@workshop/contracts";
 import {
   estimateWorldbookEntryTokens,
   type ProjectType,
   summarizeVariableUsage,
+  toExternalLinksOverview,
   type VariableUsageSummary,
 } from "@workshop/domain";
 import { clsx } from "clsx";
@@ -18,6 +19,7 @@ import {
   DETAIL_STATE_ERROR_CLASS,
   DETAIL_SUBTLE_BTN_CLASS,
 } from "./detailStyles";
+import { externalLinksHighestRiskBadge } from "./externalLinkRiskLabels";
 import { ProjectExternalLinks } from "./ProjectExternalLinks";
 import {
   PREVIEW_ENTRY_BTN_BASE,
@@ -134,6 +136,13 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
     [variables, project.variableSummary],
   );
   const variableRiskBadge = variableSummary ? variableHighestRiskBadge(variableSummary.highestRisk) : null;
+  const externalLinksOverview = useMemo(
+    () => (summary !== undefined ? toExternalLinksOverview(summary) : (project.externalLinksSummary ?? null)),
+    [summary, project.externalLinksSummary],
+  );
+  const externalLinksRiskBadge = externalLinksOverview
+    ? externalLinksHighestRiskBadge(externalLinksOverview.highestRisk)
+    : null;
 
   return (
     <section className={DETAIL_SECTION_CLASS}>
@@ -153,11 +162,19 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
                 ...PREVIEW_KINDS.map(
                   (kind) => `${PREVIEW_KIND_META[kind].label} ${project.entries[kind]} ${PREVIEW_KIND_META[kind].unit}`,
                 ),
+                externalLinksOverview && externalLinksOverview.totalLinks > 0
+                  ? `外部链接 ${externalLinksOverview.totalLinks} 条`
+                  : null,
                 variableSummary ? `变量影响 ${variableSummary.total} 项` : null,
               ]
                 .filter(Boolean)
                 .join(" · ")}
             </p>
+            {externalLinksRiskBadge ? (
+              <Badge tone={externalLinksRiskBadge.tone} size="xs" title={externalLinksRiskBadge.description}>
+                {externalLinksRiskBadge.tone === "danger" ? "外链含脚本" : `外链${externalLinksRiskBadge.label}`}
+              </Badge>
+            ) : null}
             {variableRiskBadge ? (
               <Badge tone={variableRiskBadge.tone} size="xs" title={variableRiskBadge.description}>
                 变量写入{variableRiskBadge.label}
@@ -224,6 +241,7 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
             </DialogDescription>
             <PreviewTabs
               entries={project.entries}
+              externalLinksOverview={externalLinksOverview}
               variableSummary={variableSummary}
               selectedTab={selectedTab}
               mobileReading={mobileReading}
@@ -237,7 +255,7 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
               <div className="grid flex-1 place-items-center p-6">
                 <p className="m-0 text-compact text-muted">
                   {selectedTab === "links"
-                    ? "正在汇总外部链接…"
+                    ? "正在读取外部链接…"
                     : selectedTab === "variables"
                       ? "正在读取变量影响…"
                       : `正在读取${PREVIEW_KIND_META[previewKind].label}条目…`}
@@ -359,18 +377,26 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
 
 function PreviewTabs({
   entries,
+  externalLinksOverview,
   variableSummary,
   selectedTab,
   mobileReading,
   handleTabChange,
 }: {
   entries: ProjectDetail["entries"];
+  externalLinksOverview: ExternalLinksOverview | null;
   variableSummary: VariableUsageSummary | null;
   selectedTab: PreviewTab;
   mobileReading: boolean;
   handleTabChange: (tab: PreviewTab) => void;
 }) {
   const tabs: PreviewTab[] = [...PREVIEW_KINDS, "links", "variables"];
+  const externalLinksRiskBadge = externalLinksOverview
+    ? externalLinksHighestRiskBadge(externalLinksOverview.highestRisk)
+    : null;
+  const externalLinksTabTitle = externalLinksOverview
+    ? `外部链接：共 ${externalLinksOverview.totalLinks} 条（${externalLinksOverview.hostCount} 个域名，${externalLinksOverview.untrustedCount} 条非可信）${externalLinksRiskBadge ? ` · ${externalLinksRiskBadge.description}` : ""}`
+    : undefined;
   const variableRiskBadge = variableSummary ? variableHighestRiskBadge(variableSummary.highestRisk) : null;
   const variableTabTitle = variableSummary
     ? `变量影响：共 ${variableSummary.total} 项（${variableSummary.writeCount} 项修改，${variableSummary.readCount} 项读取）${variableRiskBadge ? ` · ${variableRiskBadge.description}` : ""}`
@@ -391,7 +417,7 @@ function PreviewTabs({
           role="tab"
           data-kind={kind}
           aria-selected={selectedTab === kind}
-          title={kind === "variables" ? variableTabTitle : undefined}
+          title={kind === "variables" ? variableTabTitle : kind === "links" ? externalLinksTabTitle : undefined}
           className={clsx(
             "inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3 py-2 text-sm text-muted hover:text-ink max-preview:flex-auto max-preview:px-0 max-[360px]:text-xs max-preview:text-compact [&_svg]:size-3.5 max-preview:[&_svg]:hidden",
             selectedTab === kind && TAB_ACTIVE[kind],
@@ -418,7 +444,22 @@ function PreviewTabs({
           ) : kind === "links" ? (
             <>
               <Link2 aria-hidden="true" />
-              外部链接
+              <span>
+                外部链接
+                {externalLinksOverview ? (
+                  <span className="max-preview:hidden">（{externalLinksOverview.totalLinks}）</span>
+                ) : null}
+              </span>
+              {externalLinksRiskBadge ? (
+                <Badge
+                  tone={externalLinksRiskBadge.tone}
+                  size="xs"
+                  className="max-preview:px-1.5 max-preview:py-0 max-preview:text-[10px]"
+                >
+                  <span className="max-preview:hidden">{externalLinksRiskBadge.label}</span>
+                  <span className="hidden max-preview:inline">{externalLinksRiskBadge.shortLabel}</span>
+                </Badge>
+              ) : null}
             </>
           ) : (
             <>
