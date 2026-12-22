@@ -141,7 +141,9 @@ export function launchHtml(flowId: string): string {
 }
 
 export function callbackHtml(payload: Record<string, unknown>, requiresOpener = false): string {
-  return `<!doctype html><meta charset="utf-8"><title>创意工坊登录</title>
+  const viewport =
+    payload.type === "oauth-authorized" ? '<meta name="viewport" content="width=device-width,initial-scale=1">' : "";
+  return `<!doctype html><meta charset="utf-8">${viewport}<title>创意工坊登录</title>
 <body style="font:14px system-ui;background:#111;color:#ddd;padding:24px">
 <p id="status">正在完成登录…</p>
 <script>
@@ -152,8 +154,12 @@ try {
     document.getElementById("status").textContent = "未检测到原创意工坊页面，请返回创意工坊重新发起登录。";
   } else {
     if (window.opener && payload.targetOrigin) window.opener.postMessage(payload, payload.targetOrigin);
-    document.getElementById("status").textContent = "登录结果已发送，可以关闭此页面。";
-    setTimeout(() => window.close(), 400);
+    if (payload.type === "oauth-authorized") {
+      document.getElementById("status").textContent = "Discord 已授权。请返回原来打开的创意工坊（酒馆内请切回酒馆）完成登录。";
+    } else {
+      document.getElementById("status").textContent = "登录结果已发送，可以关闭此页面。";
+      setTimeout(() => window.close(), 400);
+    }
   }
 } catch (error) {
   document.getElementById("status").textContent = "登录结果发送失败，请回到创意工坊重试。";

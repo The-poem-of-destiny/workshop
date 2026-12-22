@@ -10,6 +10,13 @@ import {
   type UserPolicyState,
 } from "../api";
 import { type ExternalUrlOpenResult, openDeviceLoginUrl } from "../lib/install-bridge";
+import {
+  beginDeviceLogin,
+  type DeviceLogin,
+  finishDeviceLogin,
+  forgetDeviceLogin,
+  resumeDeviceLogin,
+} from "./deviceLogin";
 import type { WorkshopView } from "./useWorkshopNavigation";
 
 type Feedback = { setError: (message: string | null) => void; setNotice: (message: string | null) => void };
@@ -26,131 +33,12 @@ function isGuildAdmissionError(message: string): boolean {
   return message.includes("不在允许的 Discord 服务器中") || message.includes("缺少允许的 Discord 身份组");
 }
 
-function waitForDevicePoll(signal: AbortSignal, delay: number): Promise<void> {
-  return new Promise<void>((resolve) => {
-    let timer: number | undefined;
-    const finish = (): void => {
-      clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onVisibility);
-      signal.removeEventListener("abort", finish);
-      resolve();
-    };
-    const onVisibility = (): void => {
-      clearTimeout(timer);
-      if (!document.hidden) finish();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    signal.addEventListener("abort", finish, { once: true });
-    if (signal.aborted) finish();
-    else if (!document.hidden) timer = window.setTimeout(finish, delay);
-  });
-}
-
-async function pollDeviceFlow(
-  id: string,
-  deviceCode: string,
-  binding: string | null,
-  signal: AbortSignal,
-  startedAt: number,
-  deadline: number,
-  previous: Promise<void> | null,
-  onAuthorized: (token: string) => Promise<void>,
-  onError: (message: string) => void,
-): Promise<void> {
-  await previous;
-  while (!signal.aborted && Date.now() < deadline) {
-    await waitForDevicePoll(signal, Date.now() - startedAt < 15_000 ? 3000 : 10_000);
-    if (signal.aborted) return;
-    if (Date.now() >= deadline) {
-      onError("等待登录超时，请重新发起。");
-      return;
-    }
-    const status = await api.authFlowStatus(id, deviceCode, binding);
-    if (signal.aborted) return;
-    if (status.error) {
-      onError(formatUserError(status.error));
-      return;
-    }
-    if (status.status === "authorized") {
-      const session = await api.redeemFlow(id, deviceCode, binding);
-      if (!signal.aborted) await onAuthorized(session.token);
-      return;
-    }
-    if (status.status === "expired") {
-      onError("登录已过期，请重新发起。");
-      return;
-    }
-    if (status.status === "redeemed") {
-      onError("登录凭据已被使用，请重新发起。");
-      return;
-    }
-  }
-}
-
-async function runDeviceFlowPolling({
-  flowId,
-  deviceCode,
-  binding,
-  controller,
-  loginController,
-  devicePoll,
-  onSuccess,
-  onFailure,
-}: {
-  flowId: string;
-  deviceCode: string;
-  binding: string | null;
-  controller: AbortController;
-  loginController: MutableRefObject<AbortController | null>;
-  devicePoll: MutableRefObject<Promise<void> | null>;
-  onSuccess: (token: string, notify: boolean) => Promise<void>;
-  onFailure: (message: string, hasExplicitInvite?: boolean) => void;
-}): Promise<void> {
-  const startedAt = Date.now();
-  const deadline = startedAt + 3 * 60 * 1000;
-  const timeout = setTimeout(() => {
-    if (!controller.signal.aborted) {
-      controller.abort();
-      onFailure("等待登录超时，请重新发起。");
-    }
-  }, deadline - Date.now());
-  const clearDeadline = (): void => clearTimeout(timeout);
-  controller.signal.addEventListener("abort", clearDeadline, { once: true });
-  const polling = pollDeviceFlow(
-    flowId,
-    deviceCode,
-    binding,
-    controller.signal,
-    startedAt,
-    deadline,
-    devicePoll.current,
-    (token) => {
-      clearDeadline();
-      return onSuccess(token, true);
-    },
-    (message) => {
-      controller.abort();
-      onFailure(message);
-    },
-  ).catch((reason) => {
-    if (!controller.signal.aborted) onFailure(formatUserError(reason));
-  });
-  devicePoll.current = polling;
-  try {
-    await polling;
-  } finally {
-    clearTimeout(timeout);
-    controller.signal.removeEventListener("abort", clearDeadline);
-    if (devicePoll.current === polling) devicePoll.current = null;
-    if (loginController.current === controller) loginController.current = null;
-  }
-}
-
 async function executeOAuthFlow({
   mode,
   controller,
   loginController,
-  devicePoll,
+  deviceLogin,
+  resumed,
   openExternalUrl,
   setLoginFallback,
   setNotice,
@@ -160,7 +48,8 @@ async function executeOAuthFlow({
   mode: "browser" | "device";
   controller: AbortController;
   loginController: MutableRefObject<AbortController | null>;
-  devicePoll: MutableRefObject<Promise<void> | null>;
+  deviceLogin: MutableRefObject<DeviceLogin | null>;
+  resumed?: DeviceLogin | null;
   openExternalUrl?: (url: string) => Promise<ExternalUrlOpenResult>;
   setLoginFallback: (url: string | null) => void;
   setNotice: Feedback["setNotice"];
@@ -195,44 +84,42 @@ async function executeOAuthFlow({
     if (popup) return;
     browserListener.abort();
     controller.signal.removeEventListener("abort", abortBrowserListener);
-
-    const { flow: deviceFlow, binding: deviceBinding } = await api.createAuthFlow("device");
-    if (controller.signal.aborted || !deviceFlow.deviceCode) return;
-    setLoginFallback(deviceFlow.url);
-    setNotice("请点击下方链接前往 Discord 授权登录，本页会自动继续。");
-    await runDeviceFlowPolling({
-      flowId: deviceFlow.id,
-      deviceCode: deviceFlow.deviceCode,
-      binding: deviceBinding,
-      controller,
-      loginController,
-      devicePoll,
-      onSuccess,
-      onFailure,
-    });
-    return;
   }
 
-  const { flow, binding } = await api.createAuthFlow("device");
-  if (controller.signal.aborted || !flow.deviceCode) return;
-  setLoginFallback(flow.url);
-  const opened = await openDeviceLoginUrl(flow.url, openExternalUrl);
-  if (controller.signal.aborted) return;
-  if (opened) {
-    setNotice("请在打开的 Discord 页面完成授权，本页会自动登录。");
+  let login = resumed;
+  if (!login) {
+    const { flow, binding } = await api.createAuthFlow("device");
+    if (controller.signal.aborted || api.hasSession()) return;
+    if (!flow.deviceCode) throw new Error("未收到登录凭据，请重新登录。");
+    login = beginDeviceLogin(
+      { id: flow.id, deviceCode: flow.deviceCode, binding, expiresAt: Date.parse(flow.expiresAt) },
+      mode === "device",
+    );
+    deviceLogin.current = login;
+    if (login.flow.id === flow.id) {
+      setLoginFallback(flow.url);
+      const warn = mode === "device" && !login.saved ? " 当前无法保留登录进度，请勿关闭工坊。" : "";
+      setNotice("请前往 Discord 授权，然后返回此页。" + warn);
+      // The host opener can suspend on mobile. Start waiting for the receipt independently.
+      if (mode === "device") void openDeviceLoginUrl(flow.url, openExternalUrl).catch(() => false);
+    } else setLoginFallback("");
   } else {
-    setNotice("请点击下方链接前往 Discord 授权登录，或复制链接到系统浏览器打开。");
+    deviceLogin.current = login;
+    setLoginFallback("");
+    setNotice("正在接续上一次 Discord 登录。");
   }
-  await runDeviceFlowPolling({
-    flowId: flow.id,
-    deviceCode: flow.deviceCode,
-    binding,
-    controller,
-    loginController,
-    devicePoll,
-    onSuccess,
-    onFailure,
-  });
+  try {
+    await finishDeviceLogin(login, controller, (token) => onSuccess(token, true));
+  } catch (reason) {
+    if (loginController.current === controller) onFailure(formatUserError(reason));
+  } finally {
+    if (loginController.current === controller) {
+      forgetDeviceLogin(login);
+      deviceLogin.current = null;
+      loginController.current = null;
+      setLoginFallback(null);
+    }
+  }
 }
 
 export function useWorkshopSession({
@@ -249,11 +136,18 @@ export function useWorkshopSession({
   const [loginFallback, setLoginFallback] = useState<string | null>(null);
   const [sessionError, setSessionError] = useState(false);
   const loginController = useRef<AbortController | null>(null);
-  const devicePoll = useRef<Promise<void> | null>(null);
+  const deviceLogin = useRef<DeviceLogin | null>(null);
   const promptedGeneration = useRef<number>(-1);
   const internalSessionChange = useRef(false);
 
-  useEffect(() => () => loginController.current?.abort(), []);
+  useEffect(
+    () => () => {
+      const active = loginController.current;
+      loginController.current = null;
+      active?.abort(); // detach this observer; a new iframe may resume the receipt
+    },
+    [],
+  );
 
   const me = account && (account.policy.accepted || account.user.banned) ? account.user : null;
   const canAuthor = Boolean(account?.policy.accepted && account.canAuthor && !account.user.banned);
@@ -302,6 +196,8 @@ export function useWorkshopSession({
 
   const onSessionChange = useEffectEvent(() => {
     if (internalSessionChange.current) return;
+    forgetDeviceLogin(deviceLogin.current);
+    deviceLogin.current = null;
     const activeLogin = loginController.current;
     if (activeLogin) {
       loginController.current = null;
@@ -323,12 +219,19 @@ export function useWorkshopSession({
 
   useEffect(() => subscribeSessionChange(() => onSessionChange()), []);
 
-  function login(): void {
+  function startLogin(resumed?: DeviceLogin | null): void {
     if (pendingPolicyUser) {
       setPolicyDialogOpen(true);
       return;
     }
-    loginController.current?.abort();
+    if (api.hasSession()) {
+      void refreshMe();
+      return;
+    }
+    if (loginController.current && !loginController.current.signal.aborted) {
+      if (embedded || deviceLogin.current) return;
+      loginController.current.abort(); // a closed standalone popup can be reopened
+    }
     const controller = new AbortController();
     loginController.current = controller;
     setError(null);
@@ -340,11 +243,13 @@ export function useWorkshopSession({
       mode: embedded ? "device" : "browser",
       controller,
       loginController,
-      devicePoll,
+      deviceLogin,
+      resumed,
       openExternalUrl,
       setLoginFallback,
       setNotice,
       onSuccess: async (token, notify) => {
+        if (controller.signal.aborted || api.hasSession()) return;
         setNotice(null);
         setLoginFallback(null);
         setAuthInviteHint(false);
@@ -368,8 +273,37 @@ export function useWorkshopSession({
         setAuthInviteHint(hasExplicitInvite || isGuildAdmissionError(message));
       },
     }).catch((reason) => {
-      if (!controller.signal.aborted) setError(formatUserError(reason));
+      if (loginController.current !== controller) return;
+      loginController.current = null;
+      setError(formatUserError(reason));
     });
+  }
+
+  const boot = useEffectEvent(async (signal: AbortSignal) => {
+    await refreshMe();
+    if (signal.aborted || !embedded) return;
+    const pending = resumeDeviceLogin();
+    if (api.hasSession()) {
+      forgetDeviceLogin(pending);
+      return;
+    }
+    if (pending) startLogin(pending);
+  });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void boot(controller.signal);
+    return () => controller.abort();
+  }, []);
+
+  function cancelLogin(): void {
+    const active = loginController.current;
+    loginController.current = null;
+    active?.abort();
+    forgetDeviceLogin(deviceLogin.current);
+    deviceLogin.current = null;
+    setLoginFallback(null);
+    setNotice(null);
   }
 
   function completePolicy(nextPolicy: UserPolicyState): void {
@@ -379,9 +313,7 @@ export function useWorkshopSession({
   }
 
   function logout(): void {
-    loginController.current?.abort();
-    setNotice(null);
-    setLoginFallback(null);
+    cancelLogin();
     setAuthInviteHint(false);
     setPolicyDialogOpen(false);
     const generation = getSessionGeneration();
@@ -414,7 +346,8 @@ export function useWorkshopSession({
     authInviteHint,
     clearAuthInviteHint: () => setAuthInviteHint(false),
     logout,
-    login,
+    login: () => startLogin(embedded ? resumeDeviceLogin() : null),
+    cancelLogin,
     loginFallback,
     refreshMe,
     sessionError,
