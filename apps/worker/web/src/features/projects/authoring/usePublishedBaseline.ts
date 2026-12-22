@@ -179,7 +179,7 @@ export function usePublishedBaseline(input: {
       projectTitle: publishedBaseline.title,
     };
 
-    const currentReportForExemption = check.gate === "block" ? check.rawReport : null;
+    const extractionComplete = serverBudget?.requiresManualReview ? false : undefined;
 
     if (isUnforkedSameFiles) {
       return evaluateBaselineBlockingExemption({
@@ -191,8 +191,9 @@ export function usePublishedBaseline(input: {
         baselineWorldbookContext,
         currentVariableUsage: form.variableUsage,
         baselineVariableUsage: publishedBaseline.variableUsage,
-        currentReport: currentReportForExemption,
+        currentReport: check.rawReport,
         baselineReport: check.rawReport,
+        extractionComplete,
       });
     }
 
@@ -206,10 +207,11 @@ export function usePublishedBaseline(input: {
       baselineWorldbookContext,
       currentVariableUsage: form.variableUsage,
       baselineVariableUsage: publishedBaseline.variableUsage,
-      currentReport: currentReportForExemption,
+      currentReport: check.rawReport,
       baselineReport: cachedEntry.report,
+      extractionComplete,
     });
-  }, [needsExemptionCheck, publishedBaseline, check, form, isUnforkedSameFiles, cachedEntry]);
+  }, [needsExemptionCheck, publishedBaseline, check, form, isUnforkedSameFiles, cachedEntry, serverBudget]);
 
   return {
     loading,

@@ -1,7 +1,7 @@
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { keyedItems } from "../../lib/keyedItems";
 import { bookLabel, gateLabels, isBlockingFinding } from "./check-report";
-import { hasRegexSequenceChangedInDiff } from "./local-recheck";
+import { canSplitReviewDecisionBaselineBlocking } from "./local-recheck";
 import type { useReviewDecision } from "./useReviewDecision";
 import type { useReviewQueue } from "./useReviewQueue";
 
@@ -16,13 +16,7 @@ export function ReviewDecisionDialog({
   const { manualApproval, confirmDisabled, submitDecision, routeGate, checkFailed, blockingFindings, trimmedReason } =
     state;
   const clientGate = detail?.submission.clientGate ?? null;
-  const canSplitBaselineBlocking = Boolean(
-    diff?.previousVersionId &&
-      diff.findings &&
-      diff.findingBaseline.available &&
-      diff.findingBaseline.checkerVersionMatches &&
-      !hasRegexSequenceChangedInDiff(diff),
-  );
+  const canSplitBaselineBlocking = canSplitReviewDecisionBaselineBlocking(diff, state.report);
   const newOrChangedBlockingRefs = canSplitBaselineBlocking
     ? [...(diff?.findings?.added ?? []), ...(diff?.findings?.changed ?? [])].filter((item) => isBlockingFinding(item))
     : [];

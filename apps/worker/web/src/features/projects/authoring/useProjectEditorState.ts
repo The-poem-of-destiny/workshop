@@ -185,7 +185,8 @@ function useEditorChecksAndBaseline(
 ) {
   const { check, variablePreview } = useDraftChecks(entry, ctx, assets, inventory, form.variableUsage);
   const publishedBaseline = inventory.publishedBaseline ?? entry.publishedBaseline ?? null;
-  const remoteCheckerEnabled = inventory.remoteCheckerEnabled || Boolean(entry.remoteCheckerEnabled);
+  const remoteCheckerEnabled =
+    inventory.provenance === "confirmed" ? inventory.remoteCheckerEnabled : Boolean(entry.remoteCheckerEnabled);
   const hasPendingContentFiles = Boolean(
     (assets.worldbook && !assets.worldbookUploaded) ||
       (assets.regexAssets.length > 0 && !assets.regexUploaded) ||

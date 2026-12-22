@@ -710,5 +710,48 @@ describe("ContentService", () => {
     expect(await bindings.DB.prepare("SELECT status FROM submissions WHERE id = 's-cbv-v2'").first()).toEqual({
       status: "pending",
     });
+
+    // 9. Tier 0 >200k (CHECKER-LIMIT, extractionComplete=false): author cannot erase baseline auto write disclosures via PATCH
+    const autoRedWriteUsage = JSON.stringify({
+      schemaVersion: 1,
+      entries: [{ scope: "stat_data", path: "关系列表", access: "write", source: "auto" }],
+    });
+    await seedPublishedBaseline("tier0-huge-var", "HugeVar", hugeBase);
+    await bindings.DB.prepare("UPDATE project_versions SET variable_usage = ? WHERE id = 'r-tier0-huge-var'")
+      .bind(autoRedWriteUsage)
+      .run();
+    await seedNextSubmission("tier0-huge-var", "r-thv-v2", 2, "HugeVar", "s-thv-v2", hugeBase, "block");
+    await bindings.DB.prepare("UPDATE project_versions SET variable_usage = ? WHERE id = 'r-thv-v2'")
+      .bind(regressedVarUsage)
+      .run();
+    const thvBlockedRes = await run("s-thv-v2");
+    expect(thvBlockedRes.status).toBe(200);
+    await expect(thvBlockedRes.json()).resolves.toMatchObject({ ok: true, routeGate: "block" });
+    expect(await bindings.DB.prepare("SELECT status FROM submissions WHERE id = 's-thv-v2'").first()).toEqual({
+      status: "pending",
+    });
+    expect(
+      await bindings.DB.prepare("SELECT published_version_id FROM projects WHERE id = 'tier0-huge-var'").first(),
+    ).toEqual({ published_version_id: "r-tier0-huge-var" });
+
+    // Preserving the baseline auto write disclosure still allows Tier 0 auto-publish for >200k identical content
+    await seedPublishedBaseline("tier0-huge-var-ok", "HugeVarOk", hugeBase);
+    await bindings.DB.prepare("UPDATE project_versions SET variable_usage = ? WHERE id = 'r-tier0-huge-var-ok'")
+      .bind(autoRedWriteUsage)
+      .run();
+    await seedNextSubmission("tier0-huge-var-ok", "r-thvo-v2", 2, "HugeVarOk", "s-thvo-v2", hugeBase, "block");
+    await bindings.DB.prepare("UPDATE project_versions SET variable_usage = ? WHERE id = 'r-thvo-v2'")
+      .bind(autoRedWriteUsage)
+      .run();
+    const thvAllowedRes = await run("s-thvo-v2");
+    expect(thvAllowedRes.status).toBe(200);
+    await expect(thvAllowedRes.json()).resolves.toMatchObject({
+      ok: true,
+      published: true,
+      baselineExemptionTier: "tier0_content_identical",
+    });
+    expect(
+      await bindings.DB.prepare("SELECT published_version_id FROM projects WHERE id = 'tier0-huge-var-ok'").first(),
+    ).toEqual({ published_version_id: "r-thvo-v2" });
   });
 });

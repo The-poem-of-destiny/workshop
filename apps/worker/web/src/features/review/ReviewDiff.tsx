@@ -65,7 +65,7 @@ export function ReviewDiff({
               : diff.findingBaseline.reason === "version_mismatch"
                 ? "基线报告由旧版检查器生成（上方浏览器复核将按同引擎自动重算基线比对）"
                 : diff.findingBaseline.reason === "checker_limit"
-                  ? "基线服务端报告曾触发大小上限（上方浏览器复核将按同引擎自动重算基线比对）"
+                  ? "基线或当前服务端报告曾触发大小上限（上方浏览器复核将按同引擎自动重算基线比对）"
                   : diff.findingBaseline.reason === "report_cleaned"
                     ? "基线服务端报告已清理（上方浏览器复核将按同引擎自动重算基线比对）"
                     : "无可用基线报告；以下新增仅表示本次报告包含，不表示新引入问题"}

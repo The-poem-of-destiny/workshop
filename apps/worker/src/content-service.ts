@@ -26,6 +26,20 @@ type BaselineMetaSnapshot = NonNullable<
   Awaited<ReturnType<Cloudflare.Exports["DataService"]["contentLoadBaselineMeta"]>>
 >;
 
+function isVariableExtractionComplete(report: CheckerReport): boolean {
+  return (
+    Array.isArray(report.extractedVariables?.entries) &&
+    !hasCheckerLimitFinding(report) &&
+    !report.findings.some(
+      (item) =>
+        item.ruleId === "FILE" ||
+        item.ruleId === "CHECKER-INTERNAL" ||
+        item.ruleId === "EJS-PARSE" ||
+        item.ruleId === "JS-PARSE",
+    )
+  );
+}
+
 function buildStoredReviewReport(
   report: CheckerReport,
   metadataReport: ReturnType<typeof inspectProjectMetadata>,
@@ -228,6 +242,7 @@ export class ContentService implements DurableObject {
       projectType: ctx.baselineMeta.projectType,
       projectTitle: ctx.baselineMeta.title,
     };
+    const extractionComplete = isVariableExtractionComplete(ctx.report);
     const rawHashesMatch = (["worldbook", "regex", "start"] as const).every(
       (kind) => ctx.currentHashes[kind] === ctx.baselineMeta.assetHashes[kind],
     );
@@ -244,6 +259,7 @@ export class ContentService implements DurableObject {
         currentVariableUsage: ctx.parsedVariableUsage,
         baselineVariableUsage: ctx.baselineVariableUsage,
         currentReport: ctx.report,
+        extractionComplete,
       });
     }
     const onlyWorldbookHashDiffers =
@@ -267,6 +283,7 @@ export class ContentService implements DurableObject {
       currentVariableUsage: ctx.parsedVariableUsage,
       baselineVariableUsage: ctx.baselineVariableUsage,
       currentReport: ctx.report,
+      extractionComplete,
     });
     return candidate.eligible && candidate.tier === "tier0_content_identical" ? candidate : null;
   }
@@ -323,17 +340,7 @@ export class ContentService implements DurableObject {
     report: CheckerReport,
     parsedVariableUsage: ReturnType<typeof variableUsageSchema.parse> | null,
   ): string | null | undefined {
-    const extractionComplete =
-      Array.isArray(report.extractedVariables?.entries) &&
-      !hasCheckerLimitFinding(report) &&
-      !report.findings.some(
-        (item) =>
-          item.ruleId === "FILE" ||
-          item.ruleId === "CHECKER-INTERNAL" ||
-          item.ruleId === "EJS-PARSE" ||
-          item.ruleId === "JS-PARSE",
-      );
-    if (!extractionComplete || !report.extractedVariables) return undefined;
+    if (!isVariableExtractionComplete(report) || !report.extractedVariables) return undefined;
     const synced = syncExtractedVariableUsage(parsedVariableUsage, report.extractedVariables.entries);
     if (synced === null) return null;
     const validated = variableUsageSchema.safeParse(synced);
@@ -452,6 +459,7 @@ export class ContentService implements DurableObject {
           baselineVariableUsage: baselineVariableUsageParsed,
           currentReport: report,
           baselineReport,
+          extractionComplete: isVariableExtractionComplete(report),
         });
       }
     }

@@ -2,11 +2,15 @@ import {
   type CheckerFindingLike,
   computeFindingFingerprint,
   extractProjectEntries,
+  hasStartPackHeaderChanged,
   type IndexedProjectContent,
   indexProjectContent,
+  isDynamicExecOrIoFinding,
+  isRedVariableFinding,
   mapFindingToDomainEntryKey,
   type ProjectEntryKind,
   type ProjectType,
+  type ResolvedFindingTarget,
 } from "@workshop/domain";
 import { readFrozenReviewReport } from "./content-reviews.js";
 
@@ -23,6 +27,7 @@ interface KindDiff {
   modified: EntryChange[];
   deleted: EntryChange[];
   reordered?: Array<{ entryKey: string; name: string; beforeRank: number; afterRank: number }>;
+  headerChanged?: boolean;
   unchanged: number;
   entries: Array<{ entryKey: string; name: string; value: Record<string, unknown> }>;
 }
@@ -91,9 +96,18 @@ function comparable(entry: Record<string, unknown>): Record<string, unknown> {
   return copy;
 }
 
+function parseEntriesSafe(text: string | null, kind: ProjectEntryKind) {
+  if (!text) return [];
+  try {
+    return extractProjectEntries(JSON.parse(text), kind);
+  } catch {
+    return [];
+  }
+}
+
 function diffKind(currentText: string | null, previousText: string | null, kind: ProjectEntryKind): KindDiff {
-  const current = currentText ? extractProjectEntries(JSON.parse(currentText), kind) : [];
-  const previous = previousText ? extractProjectEntries(JSON.parse(previousText), kind) : [];
+  const current = parseEntriesSafe(currentText, kind);
+  const previous = parseEntriesSafe(previousText, kind);
   const before = new Map(previous.map((ref) => [ref.entryKey, ref]));
   const after = new Map(current.map((ref) => [ref.entryKey, ref]));
   const added: EntryChange[] = [];
@@ -195,6 +209,8 @@ interface FindingEntry {
   matchKey: string;
   /** Full severity-sensitive fingerprint used by baseline exemption and incremental review filtering. */
   fingerprint: string;
+  resolved: ResolvedFindingTarget | null;
+  findingLike: CheckerFindingLike;
   ref: FindingRef;
 }
 
@@ -224,6 +240,8 @@ function findingEntries(report: unknown, contentIndex: IndexedProjectContent | n
     entries.push({
       matchKey,
       fingerprint,
+      resolved,
+      findingLike,
       ref: {
         ruleId,
         severity: severityStr,
@@ -246,22 +264,59 @@ function reportHasCheckerLimit(report: unknown): boolean {
   );
 }
 
+function findingTouchesChangedEntry(
+  resolved: ResolvedFindingTarget | null,
+  changedEntryKeys: ReadonlySet<string>,
+  startHeaderChanged: boolean,
+  regexSequenceChanged: boolean,
+): boolean {
+  if (!resolved) return false;
+  if (changedEntryKeys.has(`${resolved.carrierKind}:${resolved.entryKey}`)) return true;
+  if (resolved.relatedEntryKeys?.some((relKey) => changedEntryKeys.has(`${resolved.carrierKind}:${relKey}`))) {
+    return true;
+  }
+  if (resolved.carrierKind === "start" && startHeaderChanged) return true;
+  if (resolved.carrierKind === "regex" && (regexSequenceChanged || resolved.entryKey.startsWith("index:"))) {
+    return true;
+  }
+  return false;
+}
+
 function diffFindings(
   currentReport: unknown,
   previousReport: unknown,
   currentIndex: IndexedProjectContent | null,
   previousIndex: IndexedProjectContent | null,
+  context: {
+    changedEntryKeys: ReadonlySet<string>;
+    startHeaderChanged: boolean;
+    regexSequenceChanged: boolean;
+  },
 ): { diff: FindingDiff; baselineFingerprints: string[] } {
   const currentEntries = findingEntries(currentReport, currentIndex);
   const previousEntries = findingEntries(previousReport, previousIndex);
-  const current = new Map(currentEntries.map((entry) => [entry.matchKey, entry.ref]));
+  const current = new Map(currentEntries.map((entry) => [entry.matchKey, entry]));
   const previous = new Map(previousEntries.map((entry) => [entry.matchKey, entry.ref]));
   const diff: FindingDiff = { accepted: [], changed: [], added: [], removed: [] };
-  for (const [key, ref] of current) {
+  for (const [key, entry] of current) {
     const old = previous.get(key);
-    if (!old) diff.added.push(ref);
-    else if (old.severity !== ref.severity || old.message !== ref.message) diff.changed.push(ref);
-    else diff.accepted.push(ref);
+    if (!old) {
+      diff.added.push(entry.ref);
+      continue;
+    }
+    const mustSurfaceInChanged =
+      old.severity !== entry.ref.severity ||
+      old.message !== entry.ref.message ||
+      isDynamicExecOrIoFinding(entry.findingLike) ||
+      isRedVariableFinding(entry.findingLike) ||
+      findingTouchesChangedEntry(
+        entry.resolved,
+        context.changedEntryKeys,
+        context.startHeaderChanged,
+        context.regexSequenceChanged,
+      );
+    if (mustSurfaceInChanged) diff.changed.push(entry.ref);
+    else diff.accepted.push(entry.ref);
   }
   for (const [key, ref] of previous) {
     if (!current.has(key)) diff.removed.push(ref);
@@ -283,12 +338,16 @@ function resolveFindingBaselineStatus({
   previousId,
   previousSubmission,
   targetCheckerVersion,
+  currentReport,
   previousReport,
+  previousContentIndex,
 }: {
   previousId: string | null;
   previousSubmission: { report_cleaned_at: string | null; checker_version: string | null } | null;
   targetCheckerVersion: string | null;
+  currentReport: unknown;
   previousReport: unknown;
+  previousContentIndex: IndexedProjectContent | null;
 }): {
   available: boolean;
   checkerVersionMatches: boolean;
@@ -304,10 +363,60 @@ function resolveFindingBaselineStatus({
   if (!previousId) reason = "no_baseline";
   else if (!previousSubmission) reason = "missing_report";
   else if (previousSubmission.report_cleaned_at !== null) reason = "report_cleaned";
-  else if (previousReport === null) reason = "missing_report";
+  else if (previousReport === null || previousContentIndex === null) reason = "missing_report";
   else if (!checkerVersionMatches) reason = "version_mismatch";
-  else if (reportHasCheckerLimit(previousReport)) reason = "checker_limit";
+  else if (reportHasCheckerLimit(previousReport) || reportHasCheckerLimit(currentReport)) reason = "checker_limit";
   return { available: reason === undefined, checkerVersionMatches, reason };
+}
+
+function buildMetadataSnapshot(
+  currentVersion: Record<string, unknown>,
+  previousVersion: Record<string, unknown> | null,
+): { before: Record<string, unknown> | null; after: Record<string, unknown> } {
+  const after: Record<string, unknown> = {};
+  const before: Record<string, unknown> | null = previousVersion ? {} : null;
+  for (const key of [
+    "title",
+    "summary",
+    "changelog",
+    "description",
+    "project_type",
+    "included_types",
+    "tags",
+    "schema_version",
+    "version_label",
+    "requirements",
+    "variable_usage",
+    "author_token_estimate",
+    "cover_position_x",
+    "cover_position_y",
+    "cover_zoom",
+    "discord_thread_url",
+  ]) {
+    after[key] = currentVersion[key] ?? null;
+    if (before && previousVersion) before[key] = previousVersion[key] ?? null;
+  }
+  return { before, after };
+}
+
+function buildDiffFindingContext(
+  worldbookDiff: KindDiff,
+  regexDiff: KindDiff,
+  startDiff: KindDiff,
+  startHeaderChanged: boolean,
+): { changedEntryKeys: Set<string>; startHeaderChanged: boolean; regexSequenceChanged: boolean } {
+  const changedEntryKeys = new Set<string>();
+  for (const [kind, group] of [
+    ["worldbook", worldbookDiff],
+    ["regex", regexDiff],
+    ["start", startDiff],
+  ] as const) {
+    for (const item of group.added) changedEntryKeys.add(`${kind}:${item.entryKey}`);
+    for (const item of group.modified) changedEntryKeys.add(`${kind}:${item.entryKey}`);
+  }
+  const regexSequenceChanged =
+    regexDiff.added.length > 0 || regexDiff.deleted.length > 0 || (regexDiff.reordered?.length ?? 0) > 0;
+  return { changedEntryKeys, startHeaderChanged, regexSequenceChanged };
 }
 
 export async function getSubmissionDiff(
@@ -359,29 +468,7 @@ export async function getSubmissionDiff(
   if (!currentVersion) return null;
   const previousVersion = versions.results.find((row) => row.id === previousId) ?? null;
   if (previousId && !previousVersion) throw new Error(`Frozen review baseline unavailable: ${previousId}`);
-  const currentMetadata: Record<string, unknown> = {};
-  const previousMetadata: Record<string, unknown> | null = previousVersion ? {} : null;
-  for (const key of [
-    "title",
-    "summary",
-    "changelog",
-    "description",
-    "project_type",
-    "included_types",
-    "tags",
-    "schema_version",
-    "version_label",
-    "requirements",
-    "variable_usage",
-    "author_token_estimate",
-    "cover_position_x",
-    "cover_position_y",
-    "cover_zoom",
-    "discord_thread_url",
-  ]) {
-    currentMetadata[key] = currentVersion[key] ?? null;
-    if (previousMetadata && previousVersion) previousMetadata[key] = previousVersion[key] ?? null;
-  }
+  const metadata = buildMetadataSnapshot(currentVersion, previousVersion);
   const readReport = async (key: string | null, hash: string | null, cleanedAt: string | null): Promise<unknown> => {
     const text = await readFrozenReviewReport(r2, key, hash, cleanedAt);
     return text === null ? null : JSON.parse(text);
@@ -449,11 +536,25 @@ export async function getSubmissionDiff(
       )
     : null;
 
+  const worldbookDiff = diffKind(worldbookAfter, worldbookBefore, "worldbook");
+  const regexDiff = diffKind(regexAfter, regexBefore, "regex");
+  const startHeaderChanged =
+    previousId !== null &&
+    hasStartPackHeaderChanged(currentContentIndex?.parsedByKind.start, previousContentIndex?.parsedByKind.start);
+  const startDiff: KindDiff = {
+    ...diffKind(startAfter, startBefore, "start"),
+    ...(startHeaderChanged ? { headerChanged: true } : {}),
+  };
+
+  const findingContext = buildDiffFindingContext(worldbookDiff, regexDiff, startDiff, startHeaderChanged);
+
   const baselineStatus = resolveFindingBaselineStatus({
     previousId,
     previousSubmission,
     targetCheckerVersion: target.checker_version,
+    currentReport,
     previousReport,
+    previousContentIndex,
   });
   const findingDiffResult =
     currentReport === null
@@ -463,6 +564,7 @@ export async function getSubmissionDiff(
           baselineStatus.available ? previousReport : null,
           currentContentIndex,
           previousContentIndex,
+          findingContext,
         );
   const storedBaselineFingerprints =
     baselineStatus.available && previousReport !== null
@@ -485,10 +587,10 @@ export async function getSubmissionDiff(
       ...(baselineStatus.reason ? { reason: baselineStatus.reason } : {}),
       ...(storedBaselineFingerprints ? { baselineFingerprints: storedBaselineFingerprints } : {}),
     },
-    metadata: { before: previousMetadata, after: currentMetadata },
-    worldbook: diffKind(worldbookAfter, worldbookBefore, "worldbook"),
-    regex: diffKind(regexAfter, regexBefore, "regex"),
-    start: diffKind(startAfter, startBefore, "start"),
+    metadata,
+    worldbook: worldbookDiff,
+    regex: regexDiff,
+    start: startDiff,
     cover: {
       changed: (previous.get("cover")?.sha256 ?? null) !== (current.get("cover")?.sha256 ?? null),
       beforeSha256: previous.get("cover")?.sha256 ?? null,

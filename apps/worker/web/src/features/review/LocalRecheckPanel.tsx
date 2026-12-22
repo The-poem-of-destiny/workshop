@@ -21,8 +21,10 @@ import {
   buildLocalRecheckBinding,
   canReuseServerBaselineFingerprints,
   classifyLocalRecheck,
+  collectChangedEntryKeysFromDiff,
   extractRecheckAssetKinds,
   hasRegexSequenceChangedInDiff,
+  hasStartPackHeaderChangedInDiff,
   inferBaselineAssetKinds,
   isSameLocalRecheckBinding,
   type LocalRecheckAssetKind,
@@ -278,11 +280,11 @@ function RecheckStatusBanner({
   if (partition) {
     const headline =
       partition.incrementalBlockingCount > 0
-        ? `第 2 步：本次新增/变化 ${partition.incrementalBlockingCount} 项阻断，请重点核对下方增量阻断与源码后再决定`
+        ? `第 2 步：需重点核对 ${partition.incrementalBlockingCount} 项阻断（含本次新增/变化、改动条目及高危能力），请结合源码后再决定`
         : partition.incrementalFindings.length > 0
-          ? `第 2 步：本次无新增阻断，有 ${partition.incrementalFindings.length} 条新增/变化提示可供核对`
+          ? `第 2 步：本次无新增阻断，有 ${partition.incrementalFindings.length} 条需核对提示`
           : partition.baselineBlockingCount > 0
-            ? `第 2 步：本次无新增或变化的检查发现（下方已收起 ${partition.baselineBlockingCount} 项与公开基线一致的既往阻断）`
+            ? `第 2 步：本次无新增、改动条目或高危阻断（下方已收起 ${partition.baselineBlockingCount} 项未变动条目的既往阻断）`
             : "第 2 步：本次无新增或变化的检查发现";
     return (
       <div
@@ -532,6 +534,9 @@ export function LocalRecheckPanel({
     sessionGeneration,
   });
 
+  const changedEntryKeys = useMemo(() => collectChangedEntryKeysFromDiff(diff), [diff]);
+  const startPackHeaderChanged = hasStartPackHeaderChangedInDiff(diff);
+
   const partition = useMemo(() => {
     if (
       !isIncremental ||
@@ -548,8 +553,10 @@ export function LocalRecheckPanel({
       contentIndex: activeResult.contentIndex,
       baselineFingerprints: localBaselineState.fingerprints,
       regexSequenceChanged: hasRegexSequenceChangedInDiff(diff),
+      changedEntryKeys,
+      startPackHeaderChanged,
     });
-  }, [isIncremental, diffError, activeResult, localBaselineState, diff]);
+  }, [isIncremental, diffError, activeResult, localBaselineState, diff, changedEntryKeys, startPackHeaderChanged]);
 
   const incrementalReport = useMemo<CheckReport | null>(
     () => (displayReport && partition ? { ...displayReport, findings: partition.incrementalFindings } : null),
@@ -603,7 +610,7 @@ export function LocalRecheckPanel({
           </div>
           <p className="m-0 text-xs leading-relaxed text-muted">
             {activeResult && partition
-              ? `已完整检查 ${activeResult.fileCount} 个内容文件（耗时 ${activeResult.elapsedMs} ms）· 本次新增/变化：阻断 ${partition.incrementalBlockingCount} · 警告与提示 ${incrementalAdvisoryCount}（另收起 ${partition.baselineFindings.length} 项既往发现）`
+              ? `已完整检查 ${activeResult.fileCount} 个内容文件（耗时 ${activeResult.elapsedMs} ms）· 需重点核对：阻断 ${partition.incrementalBlockingCount} · 警告与提示 ${incrementalAdvisoryCount}（另收起 ${partition.baselineFindings.length} 项未变动既往发现）`
               : activeResult
                 ? `已完整检查 ${activeResult.fileCount} 个内容文件（耗时 ${activeResult.elapsedMs} ms）· 阻断 ${blockingCount} · 警告与提示 ${advisoryCount}`
                 : running

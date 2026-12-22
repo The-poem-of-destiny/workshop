@@ -5,6 +5,8 @@ import {
   computeFindingFingerprint,
   type IndexedProjectContent,
   indexProjectContent,
+  isDynamicExecOrIoFinding,
+  isRedVariableFinding,
   mapFindingToDomainEntryKey,
   type ProjectEntryKind,
 } from "@workshop/domain";
@@ -224,6 +226,52 @@ export function hasRegexSequenceChangedInDiff(diff: SubmissionDiff | null | unde
 }
 
 /**
+ * Collect composite `${kind}:${entryKey}` keys for every entry added or modified in `diff`.
+ */
+export function collectChangedEntryKeysFromDiff(diff: SubmissionDiff | null | undefined): ReadonlySet<string> {
+  const keys = new Set<string>();
+  if (!diff) return keys;
+  for (const kind of ["worldbook", "regex", "start"] as const) {
+    for (const item of diff[kind].added) keys.add(`${kind}:${item.entryKey}`);
+    for (const item of diff[kind].modified) keys.add(`${kind}:${item.entryKey}`);
+  }
+  return keys;
+}
+
+export function hasStartPackHeaderChangedInDiff(diff: SubmissionDiff | null | undefined): boolean {
+  return Boolean(diff?.start.headerChanged);
+}
+
+function hasIndexFallbackRegexInDiff(diff: SubmissionDiff | null | undefined): boolean {
+  if (!diff) return false;
+  return (
+    diff.regex.entries.some((entry) => entry.entryKey.startsWith("index:")) ||
+    diff.regex.added.some((entry) => entry.entryKey.startsWith("index:")) ||
+    diff.regex.modified.some((entry) => entry.entryKey.startsWith("index:")) ||
+    diff.regex.deleted.some((entry) => entry.entryKey.startsWith("index:"))
+  );
+}
+
+/**
+ * Whether ReviewDecisionDialog may split blocking findings into "new/changed" vs "carried over from baseline".
+ * Excludes regex sequence changes, `index:` fallback regex scripts, and CHECKER-LIMIT reports (fail-open).
+ */
+export function canSplitReviewDecisionBaselineBlocking(
+  diff: SubmissionDiff | null | undefined,
+  serverReport?: { findings: ReadonlyArray<{ ruleId: string }> } | null,
+): boolean {
+  return Boolean(
+    diff?.previousVersionId &&
+      diff.findings &&
+      diff.findingBaseline.available &&
+      diff.findingBaseline.checkerVersionMatches &&
+      !hasRegexSequenceChangedInDiff(diff) &&
+      !hasIndexFallbackRegexInDiff(diff) &&
+      !reportHasCheckerLimit(serverReport),
+  );
+}
+
+/**
  * Reuse server-computed baseline fingerprints only when the server baseline report, the current
  * submission's server report, and the browser's bundled checker all ran the exact same revision
  * and neither report hit checker limits.
@@ -260,9 +308,12 @@ export function canReuseServerBaselineFingerprints({
 }
 
 /**
- * Partition parsed findings into incremental (new/changed/unmapped) vs baseline-identical findings
- * using the domain finding fingerprint single source of truth.
- * Fail-open: findings that cannot be mapped to a domain entry key stay in incrementalFindings.
+ * Partition parsed findings into incremental (new/changed/unmapped/modified-entry/high-risk)
+ * vs baseline-identical low-risk findings on unmodified entries.
+ * Fail-open:
+ * - findings that cannot be mapped to a domain entry key stay in incrementalFindings
+ * - findings whose primary entryKey or any relatedEntryKeys is in changedEntryKeys (or start when start header changed) stay in incrementalFindings
+ * - high-risk capability findings (M1-M4, red-tier VAR1/VAR3) NEVER fold into baselineFindings even on unmodified entries
  */
 export function partitionIncrementalFindings({
   parsedFindings,
@@ -270,6 +321,8 @@ export function partitionIncrementalFindings({
   contentIndex,
   baselineFingerprints,
   regexSequenceChanged = false,
+  changedEntryKeys,
+  startPackHeaderChanged = false,
 }: {
   parsedFindings: readonly CheckFinding[];
   rawFindings?: readonly CheckerFindingLike[] | null;
@@ -277,6 +330,10 @@ export function partitionIncrementalFindings({
   baselineFingerprints: ReadonlySet<string>;
   /** When regex scripts were added, deleted, or reordered, keep regex findings in incremental view (fail-open). */
   regexSequenceChanged?: boolean;
+  /** Composite `${kind}:${entryKey}` keys for entries added or modified in diff. */
+  changedEntryKeys?: ReadonlySet<string>;
+  /** When the start pack header changed, keep all start findings in incremental view. */
+  startPackHeaderChanged?: boolean;
 }): IncrementalFindingsPartition {
   const incrementalFindings: CheckFinding[] = [];
   const baselineFindings: CheckFinding[] = [];
@@ -297,10 +354,23 @@ export function partitionIncrementalFindings({
       if (isBlockingFinding(parsed)) incrementalBlockingCount += 1;
       continue;
     }
+    const isHighRiskCapability = isDynamicExecOrIoFinding(raw) || isRedVariableFinding(raw);
+    const touchesChangedEntry = Boolean(
+      changedEntryKeys &&
+        (changedEntryKeys.has(`${resolved.carrierKind}:${resolved.entryKey}`) ||
+          resolved.relatedEntryKeys?.some((relKey) => changedEntryKeys.has(`${resolved.carrierKind}:${relKey}`))),
+    );
+    const startHeaderAffected = resolved.carrierKind === "start" && startPackHeaderChanged;
     const unsafeRegexCarry =
       resolved.carrierKind === "regex" && (regexSequenceChanged || resolved.entryKey.startsWith("index:"));
     const fingerprint = computeFindingFingerprint(raw, resolved);
-    if (!unsafeRegexCarry && baselineFingerprints.has(fingerprint)) {
+    if (
+      !isHighRiskCapability &&
+      !touchesChangedEntry &&
+      !startHeaderAffected &&
+      !unsafeRegexCarry &&
+      baselineFingerprints.has(fingerprint)
+    ) {
       baselineFindings.push(parsed);
       if (isBlockingFinding(parsed)) baselineBlockingCount += 1;
     } else {

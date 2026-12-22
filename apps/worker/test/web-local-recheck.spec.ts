@@ -11,8 +11,11 @@ import {
 import {
   buildLocalRecheckBinding,
   canReuseServerBaselineFingerprints,
+  canSplitReviewDecisionBaselineBlocking,
   classifyLocalRecheck,
+  collectChangedEntryKeysFromDiff,
   hasRegexSequenceChangedInDiff,
+  hasStartPackHeaderChangedInDiff,
   inferBaselineAssetKinds,
   isSameLocalRecheckBinding,
   LOCAL_CHECKER_REVISION,
@@ -532,5 +535,136 @@ describe("review local full recheck eligibility, tiering, and binding", () => {
         findings: null,
       }),
     ).toEqual(["worldbook", "start"]);
+  });
+
+  it("never folds modified-entry findings (even at same offset) or unmodified M1-M4/red VAR1 capabilities", () => {
+    const baseText = JSON.stringify({
+      entries: [
+        {
+          uid: 1,
+          comment: "ModifiedEntry",
+          content: "<% function exposed(){} const c = document.cookie; %>\nold tail",
+        },
+        { uid: 2, comment: "UnmodifiedHighRisk", content: "<% eval('1'); setMessageVar('stat_data.关系列表', {}); %>" },
+        { uid: 3, comment: "UnmodifiedLowRisk", content: "<% function oldLow(){} %>" },
+      ],
+    });
+    const currText = JSON.stringify({
+      entries: [
+        {
+          uid: 1,
+          comment: "ModifiedEntry",
+          content: "<% function exposed(){} const c = document.cookie; %>\nnew tail added",
+        },
+        { uid: 2, comment: "UnmodifiedHighRisk", content: "<% eval('1'); setMessageVar('stat_data.关系列表', {}); %>" },
+        { uid: 3, comment: "UnmodifiedLowRisk", content: "<% function oldLow(){} %>" },
+      ],
+    });
+    const baseReport = analyzeProjectCodeV2([{ fileName: "worldbook.json", type: "worldbook", text: baseText }], {
+      limits: LOCAL_CHECKER_LIMITS,
+      variableUsage: null,
+      enforceVariableUsage: true,
+    });
+    const currReport = analyzeProjectCodeV2([{ fileName: "worldbook.json", type: "worldbook", text: currText }], {
+      limits: LOCAL_CHECKER_LIMITS,
+      variableUsage: null,
+      enforceVariableUsage: true,
+    });
+    const baseIndex = indexProjectContent([{ kind: "worldbook", text: baseText }]);
+    const currIndex = indexProjectContent([{ kind: "worldbook", text: currText }]);
+    const parsedCurr = parseCheckReport(currReport);
+    expect(baseIndex).not.toBeNull();
+    expect(currIndex).not.toBeNull();
+    expect(parsedCurr).not.toBeNull();
+    if (!baseIndex || !currIndex || !parsedCurr) return;
+
+    const baselineFingerprints = new Set(collectReportFindingFingerprints(baseReport, baseIndex).fingerprints);
+    const diffWithModified = {
+      versionId: "v2",
+      previousVersionId: "v1",
+      versionNo: 2,
+      previousVersionNo: 1,
+      findingBaseline: { versionId: "v1", submissionId: "s1", available: true },
+      metadata: { before: null, after: {} },
+      worldbook: {
+        added: [],
+        modified: [{ entryKey: "uid:1", name: "ModifiedEntry", before: {}, after: {} }],
+        deleted: [],
+        unchanged: 2,
+        entries: [],
+      },
+      regex: { added: [], modified: [], deleted: [], reordered: [], unchanged: 0, entries: [] },
+      start: { added: [], modified: [], deleted: [], unchanged: 0, entries: [] },
+      cover: { changed: false, beforeSha256: null, afterSha256: null },
+      findings: null,
+    };
+
+    const partition = partitionIncrementalFindings({
+      parsedFindings: parsedCurr.findings,
+      rawFindings: currReport.findings,
+      contentIndex: currIndex,
+      baselineFingerprints,
+      changedEntryKeys: collectChangedEntryKeysFromDiff(diffWithModified),
+      startPackHeaderChanged: hasStartPackHeaderChangedInDiff(diffWithModified),
+    });
+
+    // Entry 1 (modified, same-offset L3 + M3) stays unfolded in incrementalFindings.
+    expect(partition.incrementalFindings.some((f) => f.entry === "ModifiedEntry" && f.ruleId === "L3")).toBe(true);
+    expect(partition.incrementalFindings.some((f) => f.entry === "ModifiedEntry" && f.ruleId === "M3")).toBe(true);
+    expect(partition.baselineFindings.some((f) => f.entry === "ModifiedEntry")).toBe(false);
+
+    // Entry 2 (unmodified, M1 + red-tier VAR1) NEVER folds into baselineFindings.
+    expect(partition.incrementalFindings.some((f) => f.entry === "UnmodifiedHighRisk" && f.ruleId === "M1")).toBe(true);
+    expect(
+      partition.incrementalFindings.some(
+        (f) => f.entry === "UnmodifiedHighRisk" && f.ruleId === "VAR1" && f.riskEvidence?.wideScopeTier === "red",
+      ),
+    ).toBe(true);
+    expect(partition.baselineFindings.some((f) => f.entry === "UnmodifiedHighRisk")).toBe(false);
+
+    // Entry 3 (unmodified, L3) folds into baselineFindings.
+    expect(partition.baselineFindings.some((f) => f.entry === "UnmodifiedLowRisk" && f.ruleId === "L3")).toBe(true);
+    expect(partition.incrementalFindings.some((f) => f.entry === "UnmodifiedLowRisk")).toBe(false);
+  });
+
+  it("blocks ReviewDecisionDialog baseline splitting on index: fallback regex entries or CHECKER-LIMIT reports", () => {
+    const baseDiff = {
+      versionId: "v2",
+      previousVersionId: "v1",
+      versionNo: 2,
+      previousVersionNo: 1,
+      findingBaseline: {
+        versionId: "v1",
+        submissionId: "s1",
+        available: true,
+        source: "stored" as const,
+        checkerVersionMatches: true,
+      },
+      metadata: { before: null, after: {} },
+      worldbook: { added: [], modified: [], deleted: [], unchanged: 1, entries: [] },
+      regex: { added: [], modified: [], deleted: [], reordered: [], unchanged: 0, entries: [] },
+      start: { added: [], modified: [], deleted: [], unchanged: 0, entries: [] },
+      cover: { changed: false, beforeSha256: null, afterSha256: null },
+      findings: { accepted: [], changed: [], added: [], removed: [] },
+    };
+
+    expect(canSplitReviewDecisionBaselineBlocking(baseDiff, makeServerReport())).toBe(true);
+
+    // index: fallback regex entry must disable splitting
+    const indexRegexDiff = {
+      ...baseDiff,
+      regex: {
+        ...baseDiff.regex,
+        unchanged: 1,
+        entries: [{ entryKey: "index:0", name: "NoId", value: {} }],
+      },
+    };
+    expect(canSplitReviewDecisionBaselineBlocking(indexRegexDiff, makeServerReport())).toBe(false);
+
+    // Current report with CHECKER-LIMIT must disable splitting
+    const limitServerReport = makeServerReport({
+      findings: [makeFinding({ ruleId: "CHECKER-LIMIT", severity: "high" })],
+    });
+    expect(canSplitReviewDecisionBaselineBlocking(baseDiff, limitServerReport)).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import {
   type CheckerFindingLike,
   computeFindingFingerprint,
   evaluateBaselineBlockingExemption,
+  hasVariableUsageConfirmationsRegressed,
   indexProjectContent,
   isBlockingCheckerFinding,
   mapFindingToDomainEntryKey,
@@ -521,5 +522,138 @@ describe("baseline-exemption domain rules", () => {
     });
     expect(changedClean.eligible).toBe(false);
     expect(changedClean.reason).toBe("no_blocking_findings");
+  });
+
+  it("Tier 0 blocks erasing or downgrading baseline auto write disclosures when extraction is incomplete (>200k CHECKER-LIMIT)", () => {
+    const fileText = worldbookJson([{ uid: 1, comment: "Huge", content: "<% /* >200k */ %>" }]);
+    const baselineUsage = {
+      schemaVersion: 1 as const,
+      entries: [
+        { scope: "stat_data" as const, path: "关系列表", access: "write" as const, source: "auto" as const },
+        { scope: "stat_data" as const, path: "事件.阶段", access: "write" as const, source: "auto" as const },
+        {
+          scope: "stat_data" as const,
+          path: "主角.背包",
+          access: "write" as const,
+          source: "auto" as const,
+          clearContainer: true,
+        },
+        { scope: "stat_data" as const, path: "世界.天气", access: "read" as const, source: "auto" as const },
+      ],
+    };
+    const limitReport = {
+      gate: "reject",
+      findings: [{ ruleId: "CHECKER-LIMIT", severity: "high", title: "limit" }],
+    };
+
+    // Erasing a red-tier auto write must reject Tier 0 when CHECKER-LIMIT prevents server re-extraction.
+    const erased = evaluateBaselineBlockingExemption({
+      hasBaseline: true,
+      metadataGate: "pass",
+      currentFiles: [{ kind: "worldbook", text: fileText, sha256: "same" }],
+      baselineFiles: [{ kind: "worldbook", text: fileText, sha256: "same" }],
+      currentHashes: { worldbook: "same" },
+      baselineHashes: { worldbook: "same" },
+      baselineVariableUsage: baselineUsage,
+      currentVariableUsage: { schemaVersion: 1, entries: [] },
+      currentReport: limitReport,
+      extractionComplete: false,
+    });
+    expect(erased.eligible).toBe(false);
+    expect(erased.reason).toBe("variable_usage_regressed");
+
+    // Downgrading write -> read or dropping clearContainer on an auto write must also reject Tier 0.
+    const downgraded = evaluateBaselineBlockingExemption({
+      hasBaseline: true,
+      metadataGate: "pass",
+      currentFiles: [{ kind: "worldbook", text: fileText, sha256: "same" }],
+      baselineFiles: [{ kind: "worldbook", text: fileText, sha256: "same" }],
+      currentHashes: { worldbook: "same" },
+      baselineHashes: { worldbook: "same" },
+      baselineVariableUsage: baselineUsage,
+      currentVariableUsage: {
+        schemaVersion: 1,
+        entries: [
+          { scope: "stat_data", path: "关系列表", access: "read", source: "auto" },
+          { scope: "stat_data", path: "事件.阶段", access: "write", source: "auto" },
+          { scope: "stat_data", path: "主角.背包", access: "write", source: "auto" },
+        ],
+      },
+      currentReport: limitReport,
+      extractionComplete: false,
+    });
+    expect(downgraded.eligible).toBe(false);
+    expect(downgraded.reason).toBe("variable_usage_regressed");
+
+    // Preserving all baseline write disclosures (reads are optional) still allows Tier 0 exemption.
+    const preserved = evaluateBaselineBlockingExemption({
+      hasBaseline: true,
+      metadataGate: "pass",
+      currentFiles: [{ kind: "worldbook", text: fileText, sha256: "same" }],
+      baselineFiles: [{ kind: "worldbook", text: fileText, sha256: "same" }],
+      currentHashes: { worldbook: "same" },
+      baselineHashes: { worldbook: "same" },
+      baselineVariableUsage: baselineUsage,
+      currentVariableUsage: {
+        schemaVersion: 1,
+        entries: [
+          { scope: "stat_data", path: "关系列表", access: "write", source: "auto" },
+          { scope: "stat_data", path: "事件.阶段", access: "write", source: "manual" },
+          { scope: "stat_data", path: "主角.背包", access: "write", source: "auto", clearContainer: true },
+        ],
+      },
+      currentReport: limitReport,
+      extractionComplete: false,
+    });
+    expect(preserved.eligible).toBe(true);
+    expect(preserved.tier).toBe("tier0_content_identical");
+  });
+
+  it("merges duplicate scope:path entries independently in hasVariableUsageConfirmationsRegressed", () => {
+    const baseline = {
+      schemaVersion: 1 as const,
+      entries: [
+        {
+          scope: "stat_data" as const,
+          path: "主角.背包",
+          access: "write" as const,
+          source: "manual" as const,
+          clearContainer: true,
+        },
+      ],
+    };
+
+    // Later auto entry with clearContainer must NOT clobber earlier manual source.
+    expect(
+      hasVariableUsageConfirmationsRegressed(baseline, {
+        schemaVersion: 1,
+        entries: [
+          { scope: "stat_data", path: "主角.背包", access: "write", source: "manual" },
+          { scope: "stat_data", path: "主角.背包", access: "write", source: "auto", clearContainer: true },
+        ],
+      }),
+    ).toBe(false);
+
+    // Reverse order also preserves both manual and clearContainer.
+    expect(
+      hasVariableUsageConfirmationsRegressed(baseline, {
+        schemaVersion: 1,
+        entries: [
+          { scope: "stat_data", path: "主角.背包", access: "write", source: "auto", clearContainer: true },
+          { scope: "stat_data", path: "主角.背包", access: "write", source: "manual" },
+        ],
+      }),
+    ).toBe(false);
+
+    // A manual read paired with an auto write must NOT satisfy a manual write confirmation.
+    expect(
+      hasVariableUsageConfirmationsRegressed(baseline, {
+        schemaVersion: 1,
+        entries: [
+          { scope: "stat_data", path: "主角.背包", access: "read", source: "manual" },
+          { scope: "stat_data", path: "主角.背包", access: "write", source: "auto", clearContainer: true },
+        ],
+      }),
+    ).toBe(true);
   });
 });

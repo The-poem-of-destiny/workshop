@@ -92,6 +92,13 @@ export interface BaselineExemptionInput {
   baselineVariableUsage?: VariableUsage | null;
   currentReport?: CheckerReportLike | null;
   baselineReport?: CheckerReportLike | null;
+  /**
+   * Whether the server/checker can complete full variable extraction on the current submission.
+   * When false (e.g. >200k script hitting CHECKER-LIMIT without remote extraction), removing or
+   * downgrading any baseline write disclosure (including source="auto" and red-tier writes)
+   * counts as a variable_usage regression so authors cannot erase disclosures via PATCH.
+   */
+  extractionComplete?: boolean;
 }
 
 export interface BaselineExemptionResult {
@@ -490,32 +497,43 @@ export function collectReportFindingFingerprints(
 export function hasVariableUsageConfirmationsRegressed(
   baselineUsage: VariableUsage | null | undefined,
   currentUsage: VariableUsage | null | undefined,
+  options?: { includeAutoWrites?: boolean },
 ): boolean {
   const baselineEntries = baselineUsage?.entries ?? [];
   if (baselineEntries.length === 0) return false;
-  const currentByKey = new Map<string, VariableUsage["entries"][number]>();
+  const includeAutoWrites = options?.includeAutoWrites === true;
+
+  const currentByKey = new Map<
+    string,
+    { hasWrite: boolean; hasManualWrite: boolean; hasClearContainerWrite: boolean }
+  >();
   for (const entry of currentUsage?.entries ?? []) {
     const normalizedPath = normalizeVariablePath(entry.path, entry.scope);
     if (!normalizedPath) continue;
     const key = `${entry.scope}:${normalizedPath}`;
-    const existing = currentByKey.get(key);
-    if (
-      !existing ||
-      (entry.source === "manual" && existing.source !== "manual") ||
-      (entry.access === "write" && existing.access !== "write") ||
-      (entry.clearContainer === true && existing.clearContainer !== true)
-    ) {
-      currentByKey.set(key, { ...entry, path: normalizedPath });
+    const existing = currentByKey.get(key) ?? {
+      hasWrite: false,
+      hasManualWrite: false,
+      hasClearContainerWrite: false,
+    };
+    if (entry.access === "write") {
+      existing.hasWrite = true;
+      if (entry.source === "manual") existing.hasManualWrite = true;
+      if (entry.clearContainer === true) existing.hasClearContainerWrite = true;
     }
+    currentByKey.set(key, existing);
   }
+
   for (const base of baselineEntries) {
-    if (base.source !== "manual" || base.access !== "write") continue;
-    if (classifyVariableWriteRisk(base) === null) continue;
+    if (base.access !== "write") continue;
+    const isManualWideWrite = base.source === "manual" && classifyVariableWriteRisk(base) !== null;
+    if (!isManualWideWrite && !includeAutoWrites) continue;
     const normalizedPath = normalizeVariablePath(base.path, base.scope);
     if (!normalizedPath) continue;
     const curr = currentByKey.get(`${base.scope}:${normalizedPath}`);
-    if (!curr || curr.source !== "manual" || curr.access !== "write") return true;
-    if (base.clearContainer === true && curr.clearContainer !== true) return true;
+    if (!curr || !curr.hasWrite) return true;
+    if (isManualWideWrite && !curr.hasManualWrite) return true;
+    if (base.clearContainer === true && !curr.hasClearContainerWrite) return true;
   }
   return false;
 }
@@ -548,6 +566,14 @@ function startPackHeader(raw: unknown): { id: unknown; name: unknown; officialCo
     name: record.name ?? null,
     officialContentVersion: record.officialContentVersion ?? null,
   };
+}
+
+export function hasStartPackHeaderChanged(currentRaw: unknown, baselineRaw: unknown): boolean {
+  if (!currentRaw && !baselineRaw) return false;
+  const currHeader = startPackHeader(currentRaw);
+  const baseHeader = startPackHeader(baselineRaw);
+  if (!currHeader || !baseHeader) return true;
+  return canonicalJson(currHeader) !== canonicalJson(baseHeader);
 }
 
 export function areContentFilesIdentical(input: {
@@ -733,9 +759,7 @@ function evaluateTier1BlockingExemption(
     }
   }
   if (hasStartBlocker) {
-    const currHeader = startPackHeader(currentIndex.parsedByKind.start);
-    const baseHeader = startPackHeader(baselineIndex.parsedByKind.start);
-    if (!currHeader || !baseHeader || canonicalJson(currHeader) !== canonicalJson(baseHeader)) {
+    if (hasStartPackHeaderChanged(currentIndex.parsedByKind.start, baselineIndex.parsedByKind.start)) {
       return emptyExemptionResult("start_pack_header_modified", { matchedFingerprints });
     }
   }
@@ -749,11 +773,18 @@ export function evaluateBaselineBlockingExemption(
 ): BaselineExemptionResult {
   if (!input.hasBaseline) return emptyExemptionResult("no_baseline");
   if (input.metadataGate === "block") return emptyExemptionResult("metadata_blocked");
-  if (hasVariableUsageConfirmationsRegressed(input.baselineVariableUsage, input.currentVariableUsage)) {
+
+  const currentReport = input.currentReport;
+  const extractionComplete =
+    input.extractionComplete ?? Boolean(currentReport && !hasIncompleteCheckerFinding(currentReport));
+  if (
+    hasVariableUsageConfirmationsRegressed(input.baselineVariableUsage, input.currentVariableUsage, {
+      includeAutoWrites: !extractionComplete,
+    })
+  ) {
     return emptyExemptionResult("variable_usage_regressed");
   }
 
-  const currentReport = input.currentReport;
   const currentBlocking = (currentReport?.findings ?? []).filter(isBlockingCheckerFinding);
 
   // Tier 0: all content files are 100% identical (after worldbook prefix normalization when title/type changed).
