@@ -267,10 +267,47 @@ function checkSkills() {
   }
 }
 
+function checkCaseInsensitiveCollisions() {
+  const moduleExt = /\.(?:[cm]?[jt]s|[jt]sx)$/;
+  const declExt = /\.d\.[cm]?ts$/;
+  const files = [];
+  for (const tree of ["apps", "packages", "tools", "docs", ".agents", ".github"]) {
+    walkFiles(tree, () => true, files);
+  }
+  const byLowerPath = new Map();
+  const byLowerStem = new Map();
+  for (const relPath of files) {
+    const lowerPath = relPath.toLowerCase();
+    const pathGroup = byLowerPath.get(lowerPath) ?? [];
+    pathGroup.push(relPath);
+    byLowerPath.set(lowerPath, pathGroup);
+
+    if (moduleExt.test(relPath) && !declExt.test(relPath)) {
+      const lowerStem = relPath.replace(moduleExt, "").toLowerCase();
+      const stemGroup = byLowerStem.get(lowerStem) ?? [];
+      stemGroup.push(relPath);
+      byLowerStem.set(lowerStem, stemGroup);
+    }
+  }
+  for (const group of byLowerPath.values()) {
+    if (group.length > 1) {
+      failures.push(`case-insensitive file path collision (breaks Windows/macOS checkouts): ${group.join(", ")}`);
+    }
+  }
+  for (const group of byLowerStem.values()) {
+    if (group.length > 1) {
+      failures.push(
+        `case-insensitive module stem collision (breaks Windows/macOS extensionless imports): ${group.join(", ")}`,
+      );
+    }
+  }
+}
+
 checkWorkspacePackages(discoverWorkspaces());
 checkToolTestsWired(rootPackage.scripts?.check ?? "");
 checkMarkdownRelativeLinks();
 checkSkills();
+checkCaseInsensitiveCollisions();
 
 const gitignore = read(".gitignore");
 if (!gitignore.includes("data_backup/")) {

@@ -1,7 +1,7 @@
 import type { ProjectVariablePreview } from "@workshop/contracts";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { api, formatUserError, getSessionGeneration, type ProjectDetail, subscribeSessionChange } from "../../api";
-import type { ProjectExternalLinksSummary } from "./projectExternalLinks";
+import type { ProjectExternalLinksSummary } from "./project-external-links";
 import { type PreviewData, type PreviewKind, VERSION_DRIFT_ERROR } from "./worldbookPreview";
 
 export type PreviewTab = PreviewKind | "links" | "variables";
@@ -35,7 +35,7 @@ function createPreviewReader(project: ProjectDetail, generation: number) {
       return { data };
     }
     const [{ buildProjectExternalLinksSummary }, content] = await Promise.all([
-      import("./projectExternalLinks"),
+      import("./project-external-links"),
       Promise.all([readEntries("worldbook"), readEntries("regex"), readEntries("start")]).catch((reason: unknown) =>
         formatUserError(reason),
       ),
