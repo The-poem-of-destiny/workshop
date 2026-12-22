@@ -282,11 +282,11 @@ export function useWorkshopSession({
   const boot = useEffectEvent(async (signal: AbortSignal) => {
     await refreshMe();
     if (signal.aborted || !embedded) return;
-    const pending = resumeDeviceLogin();
     if (api.hasSession()) {
-      forgetDeviceLogin(pending);
+      forgetDeviceLogin(resumeDeviceLogin());
       return;
     }
+    const pending = resumeDeviceLogin(setError);
     if (pending) startLogin(pending);
   });
 

@@ -4,9 +4,14 @@ import { tokens } from "./harness.mjs";
 // The OAuth provider is external; control the moment of authorization and the one-time receipt.
 // The page, storage partition, nested browsing context, and final /me verification are real.
 export async function runDeviceLoginCheck({ browser, base, observePage, check, screenshot }) {
-  for (const lost of [false, true]) {
+  for (const state of ["resumed", "lost", "expired"]) {
+    const lost = state === "lost";
     await check(
-      lost ? "embed reports a lost login receipt without replay" : "reopened embed resumes the same login",
+      {
+        resumed: "reopened embed resumes the same login",
+        lost: "embed reports a lost login receipt without replay",
+        expired: "reopened embed explains an expired login once",
+      }[state],
       async () => {
         const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
         const release = Promise.withResolvers();
@@ -64,6 +69,24 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
           await login.press("Enter");
           assert.equal(creates, 1);
           await screenshot(page, "device-login-pending-mobile");
+          if (state === "expired") {
+            const src = await page.locator("iframe").getAttribute("src");
+            await page.locator("iframe").evaluate((el) => el.remove());
+            // Only advance the clock after the old document has been destroyed.
+            await page.clock.install({ time: new Date(Date.now() + 180_000) });
+            await page.evaluate((url) => {
+              const iframe = document.createElement("iframe");
+              iframe.src = url;
+              document.body.append(iframe);
+            }, src);
+            await frame.getByRole("alert").filter({ hasText: "已过期" }).waitFor();
+            await page.locator("iframe").evaluate((el) => el.replaceWith(el.cloneNode()));
+            await login.waitFor();
+            assert.equal(await frame.getByRole("alert").filter({ hasText: "已过期" }).count(), 0);
+            assert.equal(creates, 1);
+            assert.equal(redeems, 0);
+            return;
+          }
           status = "authorized";
           if (lost) {
             await Promise.all([
@@ -85,6 +108,7 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
           assert.equal(redeems, 1);
         } finally {
           release.resolve();
+          await page.unrouteAll({ behavior: "wait" });
           await page.close();
         }
       },

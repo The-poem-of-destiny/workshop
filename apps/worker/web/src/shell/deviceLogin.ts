@@ -17,7 +17,7 @@ const MAX_AGE = 180_000;
 
 type Handoff = { id: string; deviceCode: string; binding: string | null; expiresAt: number; redeeming?: true };
 
-function peek(): Handoff | null {
+function peek(onExpired?: (message: string) => void): Handoff | null {
   try {
     const data = JSON.parse(sessionStorage.getItem(recordKey()) ?? "null");
     if (
@@ -26,11 +26,14 @@ function peek(): Handoff | null {
       typeof data.deviceCode === "string" &&
       (typeof data.binding === "string" || data.binding === null) &&
       Number.isFinite(data.expiresAt) &&
-      data.expiresAt > Date.now() &&
       data.expiresAt <= Date.now() + MAX_AGE &&
       (data.redeeming === true || data.redeeming === undefined)
-    )
-      return data;
+    ) {
+      if (data.expiresAt > Date.now()) return data;
+      sessionStorage.removeItem(recordKey());
+      onExpired?.(data.redeeming ? NO_RECEIPT : EXPIRED);
+      return null;
+    }
     if (data) sessionStorage.removeItem(recordKey());
   } catch {
     /* optional; not all embed contexts can write to storage */
@@ -50,8 +53,8 @@ function write(value: Handoff): boolean {
 
 export type DeviceLogin = { flow: Handoff; saved: boolean };
 
-export function resumeDeviceLogin(): DeviceLogin | null {
-  const flow = peek();
+export function resumeDeviceLogin(onExpired?: (message: string) => void): DeviceLogin | null {
+  const flow = peek(onExpired);
   return flow ? { flow, saved: true } : null;
 }
 
