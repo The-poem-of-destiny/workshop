@@ -220,17 +220,16 @@ export async function checkTavernStartup({ browser, check, base, screenshot, obs
         }
         // Discard unsupported layer blocks before layout, as a pre-@layer engine would.
         await page.evaluate(() => {
-          const append = ShadowRoot.prototype.append;
-          ShadowRoot.prototype.append = function (...nodes) {
+          const append = Element.prototype.append;
+          Element.prototype.append = function (...nodes) {
+            append.apply(this, nodes);
             for (const node of nodes) {
-              if (!(node instanceof HTMLStyleElement)) continue;
-              const sheet = new CSSStyleSheet();
-              sheet.replaceSync(node.textContent);
-              node.textContent = Array.from(sheet.cssRules, (rule) => rule.cssText)
-                .filter((text) => !text.startsWith("@layer "))
-                .join("\n");
+              const sheet = node.shadowRoot?.querySelector("style")?.sheet;
+              if (!sheet) continue;
+              for (let i = sheet.cssRules.length - 1; i >= 0; i--) {
+                if (sheet.cssRules[i] instanceof CSSLayerBlockRule) sheet.deleteRule(i);
+              }
             }
-            return append.apply(this, nodes);
           };
         });
         await open();
