@@ -100,6 +100,7 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
               assets={assets}
               writes={actions}
               check={check}
+              checkPending={state.checkPending}
               tokenPreview={
                 <div className="flex flex-col gap-2">
                   <SystemTokenEstimate estimate={liveTokenEstimate} />

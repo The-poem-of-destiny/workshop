@@ -31,12 +31,17 @@ export function useDraftChecks(
   const start = assets.startUploaded ? null : assets.startAsset;
   const { worldbook: books, start: starts, regex: rules } = entry.project.entries;
 
+  const versionKey = `${entry.project.id}:${context.workingVersionId ?? ""}`;
   const job = useMemo(() => {
     if (!editable || loading || changed || fileError || !saved) return null;
     return { saved, books, starts, rules, worldbook, regex, start, usage };
   }, [editable, loading, changed, fileError, saved, books, starts, rules, worldbook, regex, start, usage]);
 
-  const [computed, setComputed] = useState<{ job: NonNullable<typeof job>; result: DraftCheckOutcome } | null>(null);
+  const [computed, setComputed] = useState<{
+    versionKey: string;
+    job: NonNullable<typeof job>;
+    result: DraftCheckOutcome;
+  } | null>(null);
 
   useEffect(() => {
     if (!job) return;
@@ -46,17 +51,18 @@ export function useDraftChecks(
       const draft = { saved: job.saved, expectedCounts: { worldbook: job.books, start: job.starts, regex: job.rules } };
       const pending = collectCheckerFiles(job.worldbook, job.regex ?? [], job.start);
       const result = runLocalCheck(pending, job.usage, draft);
-      if (!cancelled) setComputed({ job, result });
+      if (!cancelled) setComputed({ versionKey, job, result });
     }, 0);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [job]);
+  }, [versionKey, job]);
 
   return useMemo((): DraftCheckOutcome => {
     if (!editable) return { check: null, variablePreview: null };
-    if (loading) return { check: null, variablePreview: { status: "loading" } };
+    const staleCheck = computed && computed.versionKey === versionKey ? computed.result.check : null;
+    if (loading) return { check: staleCheck, variablePreview: { status: "loading" } };
     if (changed || fileError || !saved) {
       return {
         check: null,
@@ -72,6 +78,6 @@ export function useDraftChecks(
       };
     }
     if (computed && computed.job === job) return computed.result;
-    return { check: null, variablePreview: { status: "loading" } };
-  }, [editable, loading, changed, fileError, saved, computed, job]);
+    return { check: staleCheck, variablePreview: { status: "loading" } };
+  }, [editable, versionKey, loading, changed, fileError, saved, computed, job]);
 }

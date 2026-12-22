@@ -18,6 +18,7 @@ export function ProjectFilesSection({
   assets,
   writes,
   check,
+  checkPending = false,
   tokenPreview,
   onDelete,
   onOpenVariables,
@@ -35,6 +36,7 @@ export function ProjectFilesSection({
   assets: AssetPickerSelection;
   writes: AssetPickerWrites;
   check: LocalCheck | null;
+  checkPending?: boolean;
   tokenPreview?: ReactNode;
   onDelete: (kind: "worldbook" | "regex" | "start", key: string) => Promise<void>;
   onOpenVariables: () => void;
@@ -82,6 +84,7 @@ export function ProjectFilesSection({
           inventory={inventory}
           metadataUnsaved={metadataUnsaved}
           busy={busy}
+          checkPending={checkPending}
           frozen={frozen}
           dirty={dirty}
           onDelete={onDelete}
