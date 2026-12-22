@@ -2,7 +2,7 @@ import { RefreshCcw } from "lucide-react";
 import { Badge } from "../../components/ui/badge";
 import { WorkshopLink } from "../../lib/WorkshopLink";
 import { DETAIL_SUBTLE_BTN_CLASS } from "./detailStyles";
-import type { ProjectExternalLinksSummary } from "./projectExternalLinks";
+import type { ProjectExternalLinksSummary } from "./project-external-links";
 
 const SOURCE_LABELS: Record<string, string> = {
   description: "作品介绍",

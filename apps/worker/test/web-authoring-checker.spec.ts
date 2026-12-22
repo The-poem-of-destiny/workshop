@@ -2,7 +2,7 @@ import { evaluateBaselineBlockingExemption } from "@workshop/domain";
 import { describe, expect, it } from "vitest";
 import { runLocalCheck } from "../web/src/features/projects/authoring/checker";
 import { evaluateSubmissionReadiness } from "../web/src/features/projects/authoring/submissionReadiness";
-import { buildProjectExternalLinksSummary } from "../web/src/features/projects/projectExternalLinks";
+import { buildProjectExternalLinksSummary } from "../web/src/features/projects/project-external-links";
 import type { ProjectForm } from "../web/src/features/projects/projectMetadata";
 
 function sampleForm(overrides: Partial<ProjectForm> = {}): ProjectForm {
