@@ -14,6 +14,7 @@ export async function runTavernClientCheck(
     env: { ...process.env, CW_CLIENT_BUILD_TOKEN: clientAuth.buildToken, CW_DEFAULT_ORIGIN: "https://site.test" },
   });
   const bundle = path.join(clientOutput, "index.js");
+  await checkMenuRecovery({ browser, check, observePage }, bundle);
   await checkScreenshotBuild({ browser, check, base, observePage }, bundle);
   await check("published book and rule retain their shared ownership after a cold Tavern scan", async () => {
     const page = await browser.newPage({ serviceWorkers: "block" });
@@ -248,6 +249,84 @@ export async function runTavernClientCheck(
       await page.close();
     }
   });
+}
+
+async function checkMenuRecovery({ browser, check, observePage }, bundle) {
+  await check(
+    "Tavern fallback action survives delayed and rebuilt menus without replacing native actions",
+    async () => {
+      const page = await browser.newPage({ serviceWorkers: "block", viewport: { width: 390, height: 844 } });
+      try {
+        await observePage(page);
+        await page.route("https://host.site.test/", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: '<body><div id="menu-wrapper"></div><iframe id="script-frame" hidden></iframe></body>',
+          }),
+        );
+        await page.route("https://site.test/**", (route) =>
+          route.fulfill({ contentType: "text/html", body: "<p>Workshop iframe</p>" }),
+        );
+        await page.goto("https://host.site.test/");
+        await page.addScriptTag({ path: fileURLToPath(import.meta.resolve("jquery")) });
+        const script = await page.locator("#script-frame").elementHandle();
+        const scriptFrame = await script.contentFrame();
+        await scriptFrame.evaluate(() => {
+          localStorage.setItem("cw_agreement_accepted", "true");
+          const unexpectedWrite = () => {
+            window.hostWrites++;
+            throw new Error("Menu mounting must not write host data");
+          };
+          Object.assign(window, {
+            hostWrites: 0,
+            boundActions: new Map(),
+            eventOn: (name, run) => window.boundActions.set(name, run),
+            getButtonEvent: (name) => name,
+            getScriptButtons: () => [{ name: "工坊设置" }],
+            replaceScriptButtons: unexpectedWrite,
+            getTavernRegexes: () => [],
+            updateTavernRegexesWith: unexpectedWrite,
+            getVariables: () => ({}),
+            updateVariablesWith: unexpectedWrite,
+            getScriptId: () => "menu-fixture",
+          });
+        });
+        await scriptFrame.addScriptTag({ path: bundle });
+        await scriptFrame.waitForFunction(() => window.boundActions.size === 2);
+        const entry = page.getByRole("button", { name: "命定创意工坊", exact: true });
+        const native = page.getByRole("button", { name: "工坊设置", exact: true });
+        await page.evaluate(() => {
+          document.querySelector("#menu-wrapper").innerHTML =
+            '<div id="extensionsMenu"><button>工坊设置</button></div>';
+        });
+        await entry.waitFor();
+        assert.equal(await native.count(), 1, "native action must not be duplicated");
+        await page.evaluate(() => {
+          const wrapper = document.createElement("div");
+          wrapper.id = "menu-wrapper";
+          wrapper.innerHTML = '<div id="extensions_menu"><button>工坊设置</button></div>';
+          document.querySelector("#menu-wrapper").replaceWith(wrapper);
+        });
+        await entry.waitFor();
+        assert.equal(await entry.count(), 1, "menu reconstruction restores exactly one action");
+        assert.equal(await native.count(), 1);
+        await entry.click();
+        await page.frameLocator("iframe.cw-frame").getByText("Workshop iframe").waitFor();
+        // The script lifecycle, not the menu's, owns the temporary action.
+        await scriptFrame.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+        await entry.waitFor({ state: "detached" });
+        await page.evaluate(() => {
+          document.querySelector("#menu-wrapper").innerHTML =
+            '<div id="extensionsMenu"><button>工坊设置</button></div>';
+        });
+        await native.waitFor();
+        assert.equal(await entry.count(), 0, "teardown disconnects menu recovery");
+        assert.equal(await scriptFrame.evaluate(() => window.hostWrites), 0);
+      } finally {
+        await page.close();
+      }
+    },
+  );
 }
 
 async function checkScreenshotBuild({ browser, check, base, observePage }, bundle) {

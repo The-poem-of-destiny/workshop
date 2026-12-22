@@ -936,15 +936,25 @@ function mountMissingActions(doc: Document) {
     return button;
   });
   if (!buttons.length) return;
-  // SillyTavern can create the extensions menu after the script starts.
+  // Hosts can insert the menu inside a wrapper or replace it after startup.
+  // Once found, observe only the menu and its ancestor chain, not chat content.
   const observer = new MutationObserver(attach);
   function attach() {
-    const menu = doc.getElementById("extensionsMenu");
-    if (!menu) return;
     observer.disconnect();
-    menu.append(...buttons);
+    const menu = doc.getElementById("extensionsMenu") ?? doc.getElementById("extensions_menu");
+    if (!menu) {
+      observer.observe(doc.documentElement, { childList: true, subtree: true });
+      return;
+    }
+    for (const button of buttons) {
+      if (button.parentElement !== menu) menu.append(button);
+    }
+    // Watching each ancestor itself detects both menu replacement and removal
+    // of its containing wrapper without watching unrelated descendants.
+    for (let current: HTMLElement | null = menu; current; current = current.parentElement) {
+      observer.observe(current, { childList: true });
+    }
   }
-  observer.observe(doc.body, { childList: true });
   attach();
   return () => {
     observer.disconnect();
