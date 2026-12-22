@@ -7,8 +7,12 @@ import { gzipSync } from "node:zlib";
 // Separate initial first-screen assets (referenced from dist/index.html) from
 // lazy-loaded dynamic chunks so first-screen regressions are caught directly
 // while keeping total lazy payload and single-chunk size bounded.
+// Baseline-exemption shared domain chunk, >200k readiness preview, and review
+// workbench incremental focus brought lazy total to ~356.5 KiB gzip while
+// keeping initial (~248.3 KiB) and largest lazy chunk (~114.5 KiB) unchanged;
+// raise lazy ceiling modestly to keep feature headroom.
 const initialTotalBudget = 300 * 1024;
-const lazyTotalBudget = 350 * 1024;
+const lazyTotalBudget = 368 * 1024;
 const maxLazyChunkBudget = 120 * 1024;
 const defaultDirectory = fileURLToPath(new URL("../apps/worker/web/dist/", import.meta.url));
 
