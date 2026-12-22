@@ -35,6 +35,6 @@ The [host protocol reference](../../docs/reference/host-protocol.md) covers mess
 
 ## Source and output
 
-[`scripts/build.mjs`](scripts/build.mjs) bundles `src/index.ts` into generated `dist/index.js` and writes `dist/manifest.json`. The package version and build-time origin are inputs to that script, not values maintained in this README.
+[`scripts/build.mjs`](scripts/build.mjs) bundles `src/index.ts` into two generated targets: the primary bundle (`dist/index.js` + `dist/manifest.json`, which detects `staging` vs `stable` from the script URL and defaults to `stable`) and the compile-time pinned compatibility bundle (`dist/compatibility/index.js` + `dist/compatibility/manifest.json`, pinned to channel `compatibility` with its own build token). The package version and build-time origin are inputs to that script, not values maintained in this README.
 
 Scripts are listed in [`package.json`](package.json); existing tests live in [`test/`](test/). Release workflow context remains in the [root deployment overview](../../README.md#部署).

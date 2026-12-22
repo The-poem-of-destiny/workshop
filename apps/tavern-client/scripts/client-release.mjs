@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
+import { resolve } from "node:path";
 
 export const releaseMarker = "d1-pointer-v1";
 export const artifactFormat = "sha256-v1";
 export const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const hashPattern = /^[a-f0-9]{64}$/;
 const versionPattern = /^[0-9A-Za-z._+-]+$/;
+const validChannels = ["stable", "staging", "compatibility"];
 
-export function isBuild(build) {
+function isBuild(build) {
   return (
     build &&
     typeof build.revision === "string" &&
@@ -16,6 +18,23 @@ export function isBuild(build) {
     typeof build.buildTokenHash === "string" &&
     hashPattern.test(build.buildTokenHash)
   );
+}
+
+export function channelBuildPaths(distRoot, channel) {
+  if (!validChannels.includes(channel)) throw new Error("Invalid channel");
+  const dir = channel === "compatibility" ? resolve(distRoot, "compatibility") : resolve(distRoot);
+  return {
+    bundlePath: resolve(dir, "index.js"),
+    manifestPath: resolve(dir, "manifest.json"),
+    label: channel === "compatibility" ? "dist/compatibility/index.js" : "dist/index.js",
+  };
+}
+
+export function isBuildForChannel(build, channel) {
+  if (!validChannels.includes(channel)) throw new Error("Invalid channel");
+  if (!isBuild(build)) return false;
+  if (channel === "compatibility") return build.pinnedChannel === "compatibility";
+  return build.pinnedChannel === undefined || build.pinnedChannel === null || build.pinnedChannel === "";
 }
 
 export function artifactKey(revision) {

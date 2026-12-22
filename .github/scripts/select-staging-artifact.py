@@ -37,7 +37,8 @@ def select(repo, sha):
             continue
         steps = {step["name"]: step["conclusion"] for step in deploys[0]["steps"]}
         if any(steps.get(name) != "success" for name in (
-            "Deploy staging worker", "Publish staging client", "Smoke test", "Record staging acceptance",
+            "Deploy staging worker", "Publish staging client", "Publish compatibility client",
+            "Smoke test", "Smoke test (compatibility)", "Record staging acceptance",
             "Upload staging acceptance evidence",
         )):
             continue

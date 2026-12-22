@@ -20,17 +20,16 @@ import { resolve } from "node:path";
 import {
   artifactKey,
   changeChannelRelease,
+  channelBuildPaths,
   channelSourceSql,
   channelSwitchSql,
   checkChannelAliases,
   digest,
   inspectChannelRelease,
-  isBuild,
+  isBuildForChannel,
 } from "./client-release.mjs";
 
 const root = resolve(import.meta.dirname, "..", "..", "..");
-const dist = resolve(import.meta.dirname, "..", "dist", "index.js");
-const manifestPath = resolve(import.meta.dirname, "..", "dist", "manifest.json");
 const args = process.argv.slice(2);
 const value = (name) => {
   const index = args.indexOf(`--${name}`);
@@ -38,6 +37,7 @@ const value = (name) => {
 };
 const env = value("env") ?? "staging";
 const channel = value("channel") ?? "staging";
+const distDir = value("dist-dir") ? resolve(value("dist-dir")) : resolve(import.meta.dirname, "..", "dist");
 const dryRun = args.includes("--dry-run");
 const rollback = args.includes("--rollback");
 const verifyOnly = args.includes("--verify-only");
@@ -55,10 +55,11 @@ if ((dryRun && rollback) || (verifyOnly && (dryRun || rollback))) {
 if (rollback && !/^[a-f0-9]{64}$/.test(expectedRevision ?? "")) {
   throw new Error("--rollback requires --expected-revision set to the currently selected client revision");
 }
-const body = rollback || verifyOnly ? null : readFileSync(dist);
-const manifest = rollback || verifyOnly ? null : JSON.parse(readFileSync(manifestPath, "utf8"));
-if (manifest && (!isBuild(manifest) || digest(body) !== manifest.revision)) {
-  throw new Error("Built client manifest does not match dist/index.js");
+const buildPaths = channelBuildPaths(distDir, channel);
+const body = rollback || verifyOnly ? null : readFileSync(buildPaths.bundlePath);
+const manifest = rollback || verifyOnly ? null : JSON.parse(readFileSync(buildPaths.manifestPath, "utf8"));
+if (manifest && (!isBuildForChannel(manifest, channel) || digest(body) !== manifest.revision)) {
+  throw new Error(`Built client manifest does not match ${buildPaths.label} for channel ${channel}`);
 }
 const bucket = env === "staging" ? "workshop-client-staging" : "workshop-client-prod";
 const database = "DB";
@@ -135,7 +136,7 @@ function signedRequest({ accessKeyId, secretAccessKey }, method, key, bytes) {
 
 if (dryRun) {
   console.log(
-    `[dry-run] Verify bare and query aliases at both hosts and stage ${bucket}/${artifactKey(manifest.revision)} before the conditional D1 switch`,
+    `[dry-run] Verify bare and query aliases at both hosts and stage ${bucket}/${artifactKey(manifest.revision)} from ${buildPaths.label} before the conditional D1 switch`,
   );
   process.exit(0);
 }

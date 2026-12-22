@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import vm from "node:vm";
+import { build } from "esbuild";
 import { loadClient } from "./load-client.mjs";
 
 const lib = await loadClient("lib");
@@ -78,6 +80,89 @@ test("script runtime derives staging origin and channel while preserving product
     },
   );
   assert.deepEqual(lib.resolveScriptRuntime("https://cdn.example/assets/1.0.0/workshop.js", prod), {
+    channel: "stable",
+    defaultOrigin: prod,
+  });
+});
+
+test("pinned compatibility channel never falls back to stable when script URL is missing, blob, eval, or proxied", async () => {
+  const prod = "https://workshop.poem-of-destiny.3378469.xyz";
+  const staging = "https://workshop-staging.poem-of-destiny.3378469.xyz";
+  const evalUrl = lib.detectCurrentScriptUrl(null, "Error\n    at eval (<anonymous>:1:1)");
+  for (const scriptUrl of [
+    null,
+    undefined,
+    "",
+    evalUrl,
+    "blob:https://tavern.example/550e8400-e29b-41d4-a716-446655440000",
+    "https://cdn.example/custom-proxy/workshop.js",
+  ]) {
+    assert.deepEqual(lib.resolveScriptRuntime(scriptUrl, prod, "compatibility"), {
+      channel: "compatibility",
+      defaultOrigin: prod,
+    });
+  }
+  assert.deepEqual(
+    lib.resolveScriptRuntime(
+      "https://assets-staging.poem-of-destiny.3378469.xyz/client/compatibility/index.js",
+      prod,
+      "compatibility",
+    ),
+    { channel: "compatibility", defaultOrigin: staging },
+  );
+  assert.deepEqual(
+    lib.resolveScriptRuntime(
+      "https://workshop-staging.poem-of-destiny.3378469.xyz/client/compatibility/index.js?v=2",
+      prod,
+      "compatibility",
+    ),
+    { channel: "compatibility", defaultOrigin: staging },
+  );
+  assert.deepEqual(
+    lib.resolveScriptRuntime(
+      "https://assets-staging.poem-of-destiny.3378469.xyz/client/staging/index.js",
+      prod,
+      "compatibility",
+    ),
+    { channel: "compatibility", defaultOrigin: staging },
+  );
+  assert.deepEqual(
+    lib.resolveScriptRuntime(
+      "https://assets.poem-of-destiny.3378469.xyz/client/compatibility/index.js",
+      prod,
+      "compatibility",
+    ),
+    { channel: "compatibility", defaultOrigin: prod },
+  );
+
+  // Verify origin-settings honors __CW_CLIENT_CHANNEL__ even when document.currentScript throws.
+  const bundleOriginSettings = async (pinnedChannel) => {
+    const { outputFiles } = await build({
+      entryPoints: ["./src/origin-settings.ts"],
+      bundle: true,
+      format: "iife",
+      globalName: "originSettings",
+      define: {
+        __CW_DEFAULT_ORIGIN__: JSON.stringify(prod),
+        __CW_CLIENT_CHANNEL__: JSON.stringify(pinnedChannel),
+      },
+      write: false,
+    });
+    return {
+      ...vm.runInNewContext(`${outputFiles[0].text}\noriginSettings.SCRIPT_RUNTIME`, {
+        document: {
+          get currentScript() {
+            throw new Error("sandboxed host");
+          },
+        },
+      }),
+    };
+  };
+  assert.deepEqual(await bundleOriginSettings("compatibility"), {
+    channel: "compatibility",
+    defaultOrigin: prod,
+  });
+  assert.deepEqual(await bundleOriginSettings(""), {
     channel: "stable",
     defaultOrigin: prod,
   });

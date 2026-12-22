@@ -210,7 +210,8 @@ jobs:
           ' "$RUNNER_TEMP/staging-deployment.json"
           jq --arg version "$version" --arg attempt "$GITHUB_RUN_ATTEMPT" \
             --arg clientSha "$(sha256sum apps/tavern-client/dist/index.js | cut -d' ' -f1)" \
-            '. + {deploymentAttempt: $attempt, workerVersionId: $version, clientSha256: $clientSha, smoke: "passed"}' \
+            --arg compatClientSha "$(sha256sum apps/tavern-client/dist/compatibility/index.js | cut -d' ' -f1)" \
+            '. + {deploymentAttempt: $attempt, workerVersionId: $version, clientSha256: $clientSha, compatibilityClientSha256: $compatClientSha, smoke: "passed"}' \
             artifact-manifest.json > staging-acceptance.json
       - name: Upload staging acceptance evidence
         if: steps.ready.outputs.fresh == 'true'
