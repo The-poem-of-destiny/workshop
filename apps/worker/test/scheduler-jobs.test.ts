@@ -200,6 +200,17 @@ describe("scheduled jobs", () => {
     expect(item.contributions.contentChange).toBeCloseTo(0.03);
     // Rolling 168h exposure captures b-167h (4h * 100 = 400 = 1.0 * slotAvgOpportunity -> exposurePressure = 0.5).
     expect(item.contributions.exposurePressure).toBeCloseTo(0.5);
+
+    // Legacy scalar temperature policy remains backward-compatible.
+    const nextSlotStart = refMs + 3_600_000;
+    await buildRecommendationBatch(
+      bindings.DB,
+      refMs,
+      JSON.stringify({ temperature: 0.9 }),
+      { start: nextSlotStart, end: nextSlotStart + 3_600_000 },
+      { start: "2026-10-01T00:00:00.000Z", end: "2026-10-02T00:00:00.000Z", hourlyMean: Array(24).fill(100) },
+    );
+    expect((await readRecommendationBatch(bindings.DB, nextSlotStart))?.items).toHaveLength(1);
   });
 
   it("reports old and recent deletion candidates without imposing retention or deleting rows", async () => {

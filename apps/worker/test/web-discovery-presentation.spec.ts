@@ -22,50 +22,59 @@ function recommendation(overrides: Partial<Recommendation> = {}): Recommendation
   };
 }
 
-const project = (id: string, pool: Candidate["pool"], recommendations: Recommendation[] = []) => ({
+const project = (
+  id: string,
+  pool: Candidate["pool"],
+  recommendations: Recommendation[] = [],
+  publishedVersionId = "v1",
+) => ({
   id,
   pool,
-  publishedVersionId: "v1",
+  publishedVersionId,
   recommendations,
 });
 
 describe("Discovery editorial presentation", () => {
-  it("requires an unexpired endorsement for the current version, not just the saved pool", () => {
-    const live = recommendation();
+  it("requires an unexpired editorial endorsement and preserves mid-slot version updates", () => {
+    const live = recommendation({ projectVersionId: "v1" });
+    const midSlotUpdated = project("mid-slot", "recommended", [live], "v2");
     expect(hasEditorialPlacement(project("live", "recommended", [live]), now)).toBe(true);
+    expect(hasEditorialPlacement(midSlotUpdated, now)).toBe(true);
     expect(hasEditorialPlacement(project("revoked", "recommended"), now)).toBe(false);
-    expect(
-      hasEditorialPlacement(project("old", "recommended", [recommendation({ projectVersionId: "old" })]), now),
-    ).toBe(false);
     expect(hasEditorialPlacement(project("new", "new", [live]), now)).toBe(false);
     expect(isLiveEditorial(live, now + 1)).toBe(false);
     expect(isLiveEditorial(recommendation({ expiresAt: null }), now)).toBe(false);
     expect(isLiveEditorial(recommendation({ expiresAt: "not-a-date" }), now)).toBe(false);
     expect(isLiveEditorial(recommendation({ tier: "creator" }), now)).toBe(false);
-    expect(nextEditorialExpiry([project("live", "recommended", [live])], now)).toBe(now + 1);
-    expect(nextEditorialExpiry([project("live", "recommended", [live])], now + 1)).toBe(Infinity);
+    expect(nextEditorialExpiry([midSlotUpdated], now)).toBe(now + 1);
+    expect(nextEditorialExpiry([midSlotUpdated], now + 1)).toBe(Infinity);
   });
 
-  it("shuffles without promotion for withdrawn or expired endorsements and retains random top-two placement for live ones", () => {
+  it("shuffles without promotion for withdrawn or expired endorsements and retains random top-two placement for live mid-slot updates", () => {
     const withdrawn = project("withdrawn", "recommended");
-    const formerlyEditorial = project("expired", "recommended", [recommendation()]);
+    const midSlotEditorial = project(
+      "mid-slot-editorial",
+      "recommended",
+      [recommendation({ projectVersionId: "v1" })],
+      "v2",
+    );
     const ordinaryA = project("a", "hot");
     const ordinaryB = project("b", "verified");
-    const items = [withdrawn, formerlyEditorial, ordinaryA, ordinaryB];
+    const items = [withdrawn, midSlotEditorial, ordinaryA, ordinaryB];
     expect(orderDiscoveryItems(items, now + 1, () => 0).map((item) => item.id)).toEqual([
-      "expired",
+      "mid-slot-editorial",
       "a",
       "b",
       "withdrawn",
     ]);
     expect(orderDiscoveryItems(items, now + 1, () => 0.99).map((item) => item.id)).toEqual([
       "withdrawn",
-      "expired",
+      "mid-slot-editorial",
       "a",
       "b",
     ]);
-    expect(orderDiscoveryItems(items, now, () => 0)[0]?.id).toBe("expired");
-    expect(orderDiscoveryItems(items, now, () => 0.99)[1]?.id).toBe("expired");
+    expect(orderDiscoveryItems(items, now, () => 0)[0]?.id).toBe("mid-slot-editorial");
+    expect(orderDiscoveryItems(items, now, () => 0.99)[1]?.id).toBe("mid-slot-editorial");
     expect(items[0]?.id).toBe("withdrawn");
   });
 });

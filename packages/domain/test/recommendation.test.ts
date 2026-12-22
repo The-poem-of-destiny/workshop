@@ -235,7 +235,13 @@ describe("bounded recommendation selection", () => {
     expect(fourteenDayResult.contributions.freshness).toBeCloseTo(Math.exp(-8 / 14));
   });
 
-  it("smooths previous-version endorsements into strength without inheriting editorial pool eligibility", () => {
+  it("smooths previous-version endorsements into strength without inheriting editorial pool eligibility or double-counting editors", () => {
+    const decay = Math.exp(-1 / 45);
+    const nonRecContrib = (strength: number, rank: number) =>
+      0.18 * (0.55 * rank + 0.45 * Math.min(1, Math.log1p(strength) / Math.log1p(10))) * (strength / (strength + 1.2));
+
+    // 1. Prior active editorial rec on v1 + unrelated older v0 rec: v2 does NOT enter recommended pool,
+    //    v0 does NOT leak into prevWeight, and strength is exactly 0.3 * (3 * decay).
     const prevOnly = {
       ...candidate(0),
       projectVersionId: "v2",
@@ -257,6 +263,31 @@ describe("bounded recommendation selection", () => {
         },
       ],
     };
+    const prevOnlySingle = selectRecommendations([prevOnly], { ...options, limit: 1 })[0]!;
+    expect(prevOnlySingle.pool).toBe("underexposed");
+    expect(prevOnlySingle.contributions.endorsements).toBeCloseTo(nonRecContrib(0.3 * 3 * decay, 1), 10);
+
+    // 2. Non-zero blend where 0.3 * prevWeight + 0.7 * currWeight > currWeight:
+    //    prevWeight = 3 * decay, currWeight = 1 * decay -> strength = 1.6 * decay.
+    const blended = {
+      ...candidate(1),
+      projectVersionId: "v2-blend",
+      previousPublishedVersionId: "v1-blend",
+      publishedAt: "2026-08-01T00:00:00Z",
+      endorsements: [
+        {
+          userId: "rev-prev",
+          projectVersionId: "v1-blend",
+          updatedAt: "2026-11-01T00:00:00Z",
+          curatorRole: "reviewer" as const,
+        },
+        { userId: "m-curr", projectVersionId: "v2-blend", updatedAt: "2026-11-01T00:00:00Z" },
+      ],
+    };
+    const blendedSingle = selectRecommendations([blended], { ...options, limit: 1 })[0]!;
+    expect(blendedSingle.contributions.endorsements).toBeCloseTo(nonRecContrib((0.3 * 3 + 0.7 * 1) * decay, 1), 10);
+
+    // 3. Stronger current version is never dragged down by a weaker previous version.
     const currStronger = {
       ...candidate(3),
       projectVersionId: "v2-b",
@@ -278,17 +309,59 @@ describe("bounded recommendation selection", () => {
         { userId: "m-curr-2", projectVersionId: "v2-c", updatedAt: "2026-11-01T00:00:00Z" },
       ],
     };
+    const compareResults = selectRecommendations([currStronger, noPrev], { ...options, limit: 2 });
+    const currStrongerRes = compareResults.find((item) => item.projectId === "p3")!;
+    const noPrevRes = compareResults.find((item) => item.projectId === "p6")!;
+    expect(currStrongerRes.contributions.endorsements).toBeCloseTo(noPrevRes.contributions.endorsements, 10);
 
-    const results = selectRecommendations([prevOnly, currStronger, noPrev], { ...options, limit: 3 });
-    const prevOnlyRes = results.find((item) => item.projectId === "p0")!;
-    const currStrongerRes = results.find((item) => item.projectId === "p3")!;
-    const noPrevRes = results.find((item) => item.projectId === "p6")!;
-
-    // Prior active editorial rec does NOT put v2 into recommended pool, but contributes 0.3 * 3 * exp(-1/45) to strength.
-    expect(prevOnlyRes.pool).toBe("underexposed");
-    expect(prevOnlyRes.contributions.endorsements).toBeGreaterThan(0);
-    // Stronger current version is never dragged down by a weaker previous version.
-    expect(currStrongerRes.contributions.endorsements).toBeCloseTo(noPrevRes.contributions.endorsements);
+    // 4. Recommended pool: same curator endorsing both v1 and v2 is not double-counted in otherStrength,
+    //    while a distinct prior-version curator still contributes 0.3 * weight.
+    const sameEditorBothVersions = {
+      ...candidate(9),
+      projectVersionId: "v2-ed",
+      previousPublishedVersionId: "v1-ed",
+      publishedAt: "2026-08-01T00:00:00Z",
+      endorsements: [
+        {
+          userId: "rev-same",
+          projectVersionId: "v1-ed",
+          updatedAt: "2026-11-01T00:00:00Z",
+          curatorRole: "reviewer" as const,
+          expiresAt: "2026-11-20T00:00:00Z",
+        },
+        {
+          userId: "rev-same",
+          projectVersionId: "v2-ed",
+          updatedAt: "2026-11-01T00:00:00Z",
+          curatorRole: "reviewer" as const,
+          expiresAt: "2026-11-20T00:00:00Z",
+        },
+      ],
+    };
+    const withDistinctPriorPlayer = {
+      ...sameEditorBothVersions,
+      projectId: "p12",
+      projectVersionId: "v2-ed2",
+      previousPublishedVersionId: "v1-ed2",
+      endorsements: [
+        ...sameEditorBothVersions.endorsements.map((e) => ({
+          ...e,
+          projectVersionId: e.projectVersionId === "v1-ed" ? "v1-ed2" : "v2-ed2",
+        })),
+        { userId: "player-prev", projectVersionId: "v1-ed2", updatedAt: "2026-11-01T00:00:00Z" },
+      ],
+    };
+    const edOnlyExpected = 0.18 + 0.22 * (1 - Math.exp(-decay));
+    const edWithPrevPlayerExpected = edOnlyExpected + Math.min(0.12, Math.log1p(0.3 * decay) * 0.06);
+    const edResults = selectRecommendations([sameEditorBothVersions, withDistinctPriorPlayer], {
+      ...options,
+      limit: 2,
+    });
+    const sameEditorRes = edResults.find((item) => item.projectId === "p9")!;
+    const withPrevPlayerRes = edResults.find((item) => item.projectId === "p12")!;
+    expect(sameEditorRes.pool).toBe("recommended");
+    expect(sameEditorRes.contributions.endorsements).toBeCloseTo(edOnlyExpected, 10);
+    expect(withPrevPlayerRes.contributions.endorsements).toBeCloseTo(edWithPrevPlayerExpected, 10);
   });
 
   it("applies flat low-download base and uncapped normalized exposure cooldown with capped underexposed base", () => {
