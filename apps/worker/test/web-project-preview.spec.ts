@@ -7,7 +7,17 @@ import {
 } from "../web/src/features/projects/useProjectPreview";
 import { VERSION_DRIFT_ERROR } from "../web/src/features/projects/worldbookPreview";
 
-function makeProject(entries: ProjectDetail["entries"]): ProjectDetail {
+const NON_EMPTY_VARIABLE_SUMMARY: NonNullable<ProjectDetail["variableSummary"]> = {
+  total: 2,
+  writeCount: 1,
+  readCount: 1,
+  highestRisk: "none",
+};
+
+function makeProject(
+  entries: ProjectDetail["entries"],
+  variableSummary: ProjectDetail["variableSummary"] = NON_EMPTY_VARIABLE_SUMMARY,
+): ProjectDetail {
   return {
     id: "proj-1",
     title: "测试作品",
@@ -32,7 +42,7 @@ function makeProject(entries: ProjectDetail["entries"]): ProjectDetail {
     publishedVersionId: "ver-1",
     collections: [],
     requirements: null,
-    variableSummary: null,
+    variableSummary,
   };
 }
 
@@ -51,20 +61,64 @@ function flushMicrotasks() {
 }
 
 describe("project preview sequential preloading", () => {
-  it("computes sequential preload order skipping active tab, empty kinds, and links", () => {
-    expect(previewPreloadOrder({ worldbook: 5, regex: 3, start: 2 }, "worldbook")).toEqual([
+  it("computes sequential preload order skipping active tab, empty kinds, absent variables, and links", () => {
+    expect(previewPreloadOrder({ worldbook: 5, regex: 3, start: 2 }, "worldbook", NON_EMPTY_VARIABLE_SUMMARY)).toEqual([
       "regex",
       "start",
       "variables",
     ]);
-    expect(previewPreloadOrder({ worldbook: 0, regex: 3, start: 0 }, "regex")).toEqual(["variables"]);
-    expect(previewPreloadOrder({ worldbook: 5, regex: 0, start: 2 }, "variables")).toEqual(["worldbook", "start"]);
-    expect(previewPreloadOrder({ worldbook: 5, regex: 3, start: 2 }, "links")).toEqual([
+    expect(previewPreloadOrder({ worldbook: 5, regex: 3, start: 2 }, "worldbook", null)).toEqual(["regex", "start"]);
+    expect(
+      previewPreloadOrder({ worldbook: 5, regex: 3, start: 2 }, "worldbook", {
+        total: 0,
+        writeCount: 0,
+        readCount: 0,
+        highestRisk: "none",
+      }),
+    ).toEqual(["regex", "start"]);
+    // Undefined variableSummary (legacy backend) preserves variables preloading
+    expect(previewPreloadOrder({ worldbook: 0, regex: 3, start: 0 }, "regex", undefined)).toEqual(["variables"]);
+    expect(previewPreloadOrder({ worldbook: 0, regex: 3, start: 0 }, "regex", null)).toEqual([]);
+    expect(previewPreloadOrder({ worldbook: 5, regex: 0, start: 2 }, "variables", NON_EMPTY_VARIABLE_SUMMARY)).toEqual([
+      "worldbook",
+      "start",
+    ]);
+    expect(previewPreloadOrder({ worldbook: 5, regex: 3, start: 2 }, "links", NON_EMPTY_VARIABLE_SUMMARY)).toEqual([
       "worldbook",
       "regex",
       "start",
       "variables",
     ]);
+  });
+
+  it("skips preloading variables when variableSummary is null while still loading variables on explicit tab selection", async () => {
+    const project = makeProject({ worldbook: 3, regex: 0, start: 0 }, null);
+    const started: string[] = [];
+
+    const deps: PreviewLoaderDeps = {
+      projectPreview: async (_id, kind) => {
+        started.push(kind);
+        return { versionId: "ver-1", kind, entries: [] };
+      },
+      projectVariablePreview: async () => {
+        started.push("variables");
+        return { versionId: "ver-1", variableUsage: null };
+      },
+      getSessionGeneration: () => 1,
+      formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
+    };
+
+    const reader = createPreviewReader(project, 1, deps);
+    await reader.read("worldbook");
+    await reader.preloadRemaining("worldbook", () => true);
+
+    // Must not fire /preview/variables when project has no declared variable usage
+    expect(started).toEqual(["worldbook"]);
+
+    // Explicit click on the variables tab still reads normally
+    const explicitVars = await reader.read("variables");
+    expect(explicitVars.variables).toEqual({ versionId: "ver-1", variableUsage: null });
+    expect(started).toEqual(["worldbook", "variables"]);
   });
 
   it("loads the active tab first and sequentially preloads remaining non-empty tabs one by one without scanning links", async () => {

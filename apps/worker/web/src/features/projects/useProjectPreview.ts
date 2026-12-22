@@ -30,10 +30,14 @@ const DEFAULT_PREVIEW_DEPS: PreviewLoaderDeps = {
 
 const PRELOAD_TABS: readonly PreloadablePreviewTab[] = ["worldbook", "regex", "start", "variables"];
 
-export function previewPreloadOrder(entries: ProjectDetail["entries"], activeTab: PreviewTab): PreloadablePreviewTab[] {
+export function previewPreloadOrder(
+  entries: ProjectDetail["entries"],
+  activeTab: PreviewTab,
+  variableSummary?: ProjectDetail["variableSummary"],
+): PreloadablePreviewTab[] {
   return PRELOAD_TABS.filter((tab) => {
     if (tab === activeTab) return false;
-    if (tab === "variables") return true;
+    if (tab === "variables") return variableSummary !== null && variableSummary?.total !== 0;
     return entries[tab] > 0;
   });
 }
@@ -46,7 +50,7 @@ export function createPreviewReader(
 ) {
   const cache = new Map<PreviewTab, Promise<Result>>();
   const preloadFailed = new Set<PreloadablePreviewTab>();
-  const { id, publishedVersionId, entries, description, requirements, discordThreadUrl } = project;
+  const { id, publishedVersionId, entries, description, requirements, discordThreadUrl, variableSummary } = project;
   async function readEntries(kind: PreviewKind) {
     const { data, error } = await read(kind);
     if (error) throw new Error(error);
@@ -100,7 +104,7 @@ export function createPreviewReader(
     return pending;
   }
   async function preloadRemaining(activeTab: PreviewTab, shouldContinue: () => boolean): Promise<void> {
-    for (const nextTab of previewPreloadOrder(entries, activeTab)) {
+    for (const nextTab of previewPreloadOrder(entries, activeTab, variableSummary)) {
       if (!shouldContinue() || generation !== deps.getSessionGeneration()) return;
       if (cache.has(nextTab) || preloadFailed.has(nextTab)) continue;
       const result = await read(nextTab);
