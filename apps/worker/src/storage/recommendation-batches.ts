@@ -4,10 +4,13 @@ import {
   recommendationBatchResultSchema,
 } from "@workshop/contracts";
 import {
+  DEFAULT_NEW_WINDOW_DAYS,
+  DEFAULT_POOL_TEMPERATURES,
   deriveOpportunityWindows,
   discordAvatarUrl,
   MAX_RECOMMENDATION_CANDIDATES,
   type RecommendationCandidate,
+  type RecommendationPool,
   selectRecommendations,
   type TrafficProfile,
 } from "@workshop/domain";
@@ -29,18 +32,55 @@ const budgetSchema = z
     const sum = Object.values(value).reduce((a, b) => a + b, 0);
     return Number.isFinite(sum) && sum > 0;
   });
+
+const temperatureValueSchema = z.number().min(0.1).max(4);
+const poolTemperatureSchema = z
+  .object({
+    recommended: temperatureValueSchema.optional(),
+    verified: temperatureValueSchema.optional(),
+    hot: temperatureValueSchema.optional(),
+    new: temperatureValueSchema.optional(),
+    underexposed: temperatureValueSchema.optional(),
+  })
+  .strict();
+
 const policySchema = z
   .object({
-    temperature: z.number().min(0.1).max(4).default(0.7),
+    temperature: temperatureValueSchema.optional(),
+    poolTemperature: poolTemperatureSchema.optional(),
+    newWindowDays: z.number().min(1).max(90).default(DEFAULT_NEW_WINDOW_DAYS),
     authorCap: z.number().int().min(1).max(24).default(2),
     discoveryLimit: z.number().int().min(1).max(24).default(15),
     budget: budgetSchema.default({ recommended: 4, verified: 3, hot: 3, new: 2, underexposed: 3 }),
   })
   .strict();
 
+type RecommendationPolicy = z.infer<typeof policySchema>;
+
 /** Invalid operator configuration fails the batch instead of silently changing scoring. */
-function recommendationPolicy(raw?: string) {
+function recommendationPolicy(raw?: string): RecommendationPolicy {
   return policySchema.parse(raw ? JSON.parse(raw) : {});
+}
+
+function resolveEffectivePoolTemperatures(policy: RecommendationPolicy): Record<RecommendationPool, number> {
+  const base: Record<RecommendationPool, number> =
+    policy.temperature !== undefined
+      ? {
+          recommended: policy.temperature,
+          verified: policy.temperature,
+          hot: policy.temperature,
+          new: policy.temperature,
+          underexposed: policy.temperature,
+        }
+      : { ...DEFAULT_POOL_TEMPERATURES };
+  if (!policy.poolTemperature) return base;
+  return {
+    recommended: policy.poolTemperature.recommended ?? base.recommended,
+    verified: policy.poolTemperature.verified ?? base.verified,
+    hot: policy.poolTemperature.hot ?? base.hot,
+    new: policy.poolTemperature.new ?? base.new,
+    underexposed: policy.poolTemperature.underexposed ?? base.underexposed,
+  };
 }
 
 const HOUR = 3_600_000;
@@ -53,6 +93,7 @@ const DAY_MS = 86_400_000;
 interface CandidateRow {
   project_id: string;
   project_version_id: string;
+  previous_project_version_id: string | null;
   author_id: string;
   project_type: string;
   published_at: string | null;
@@ -109,18 +150,37 @@ function endorsementAttributionWeight(row: EndorsementRow, now: number): number 
   return roleWeight * Math.exp(-ageDays / 45);
 }
 
-async function endorsementSnapshot(db: D1Database, now: number, projectIds: readonly string[]) {
-  if (projectIds.length === 0) return new Map<string, EndorsementRow[]>();
+async function endorsementSnapshotForVersions(
+  db: D1Database,
+  now: number,
+  targets: readonly (readonly [projectId: string, versionId: string])[],
+) {
+  if (targets.length === 0) return new Map<string, EndorsementRow[]>();
+  const uniquePairs: Array<readonly [string, string]> = [];
+  const seen = new Set<string>();
+  for (const [projectId, versionId] of targets) {
+    if (!projectId || !versionId) continue;
+    const key = `${projectId}\0${versionId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    uniquePairs.push([projectId, versionId]);
+  }
+  if (uniquePairs.length === 0) return new Map<string, EndorsementRow[]>();
   const rows = await db
     .prepare(`SELECT rec.id,rec.project_id,rec.project_version_id,rec.curator_id,rec.comment,rec.created_at AS updated_at,
     COALESCE(u.global_name,u.username) AS curator_name,u.avatar AS curator_avatar,
     u.role AS curator_role,u.is_featured_creator,rec.expires_at
-    FROM recommendations rec JOIN users u ON u.id=rec.curator_id
-    JOIN projects p ON p.id=rec.project_id AND p.published_version_id=rec.project_version_id
-    WHERE p.visibility='public' AND p.deleted_at IS NULL AND p.archived_at IS NULL AND rec.curator_id<>p.author_id AND rec.created_at>=?
-        AND rec.project_id IN (SELECT value FROM json_each(?))
+    FROM recommendations rec
+    JOIN users u ON u.id=rec.curator_id
+    JOIN projects p ON p.id=rec.project_id
+    JOIN (
+      SELECT json_extract(value, '$[0]') AS project_id, json_extract(value, '$[1]') AS project_version_id
+      FROM json_each(?)
+    ) target ON target.project_id=rec.project_id AND target.project_version_id=rec.project_version_id
+    WHERE p.visibility='public' AND p.deleted_at IS NULL AND p.archived_at IS NULL
+      AND rec.curator_id<>p.author_id AND rec.created_at>=?
     ORDER BY rec.created_at DESC, rec.id ASC LIMIT 50001`)
-    .bind(new Date(now - 90 * DAY_MS).toISOString(), JSON.stringify(projectIds))
+    .bind(JSON.stringify(uniquePairs), new Date(now - 90 * DAY_MS).toISOString())
     .all<EndorsementRow>();
   if (rows.results.length > 50000) throw new Error("Recommendation endorsement snapshot exceeds 50000 rows");
   const byProject = new Map<string, EndorsementRow[]>();
@@ -149,6 +209,17 @@ async function candidateSnapshot(db: D1Database, start: string, end: string, pre
     COALESCE(SUM(CASE WHEN m.day_key < ? THEN m.downloads ELSE 0 END),0) AS previous_downloads
     FROM (
       SELECT p.id AS project_id,p.published_version_id AS project_version_id,
+      (
+        SELECT s.base_published_version_id
+        FROM submissions s
+        WHERE s.project_id=p.id
+          AND s.version_id=p.published_version_id
+          AND s.status='approved'
+          AND s.base_published_version_id IS NOT NULL
+          AND s.base_published_version_id<>p.published_version_id
+        ORDER BY COALESCE(s.resolved_at, s.auto_published_at, s.submitted_at) DESC, s.id DESC
+        LIMIT 1
+      ) AS previous_project_version_id,
       p.author_id,r.project_type,p.published_at,r.created_at AS updated_at,
       p.downloads_count AS total_downloads,p.likes_count AS total_likes
       FROM projects p JOIN project_versions r ON r.id=p.published_version_id AND r.project_id=p.id
@@ -163,6 +234,7 @@ async function candidateSnapshot(db: D1Database, start: string, end: string, pre
     (row): RecommendationCandidate => ({
       projectId: row.project_id,
       projectVersionId: row.project_version_id,
+      previousPublishedVersionId: row.previous_project_version_id,
       authorId: row.author_id,
       projectType: row.project_type,
       publishedAt: row.published_at ?? "",
@@ -186,16 +258,20 @@ export async function buildRecommendationBatch(
   trafficProfile: TrafficProfile,
 ): Promise<void> {
   const policy = recommendationPolicy(configuration);
+  const windows = deriveOpportunityWindows(trafficProfile);
+  const slotAvgOpportunity = trafficProfile.hourlyMean.reduce((sum, value) => sum + value, 0) / windows.length;
   const reference = new Date(referenceTime);
   const referenceIso = reference.toISOString();
   const scheduledAt = new Date(slot.start).toISOString();
   const displayEnd = new Date(slot.end).toISOString();
   const today = new Date(`${referenceIso.slice(0, 10)}T00:00:00.000Z`).getTime();
   const days = 7;
-  const start = new Date(today - (days - 1) * DAY_MS).toISOString();
-  const end = new Date(today + DAY_MS).toISOString();
+  // Use 7 complete UTC days [today - 7d, today) and prior 7 complete UTC days [today - 14d, today - 7d).
+  const start = new Date(today - days * DAY_MS).toISOString();
+  const end = new Date(today).toISOString();
+  const previous = new Date(today - 2 * days * DAY_MS).toISOString();
   const changeStart = new Date(today - (30 - 1) * DAY_MS).toISOString();
-  const previous = new Date(Date.parse(start) - days * DAY_MS).toISOString();
+  const changeEnd = new Date(today + DAY_MS).toISOString();
   const batchId = crypto.randomUUID();
   const admitted = await db
     .prepare(`INSERT INTO recommendation_batches(id,kind,status,scheduled_at,display_start_at,display_end_at,source_start_at,source_end_at,started_at)
@@ -209,7 +285,7 @@ export async function buildRecommendationBatch(
     const candidates = await candidateSnapshot(db, start.slice(0, 10), end.slice(0, 10), previous.slice(0, 10));
     const projectIds = candidates.map((candidate) => candidate.projectId);
     const opportunities = await loadEstimatedOpportunities(db, projectIds, {
-      start: Date.parse(start),
+      start: reference.getTime() - days * DAY_MS,
       end: reference.getTime(),
     });
     const changeRows = await db
@@ -217,7 +293,7 @@ export async function buildRecommendationBatch(
         `SELECT project_version_id,changed_entries,total_entries,reported_at FROM project_change_signals
         WHERE reported_at>=? AND reported_at<? AND project_version_id IN (SELECT value FROM json_each(?))`,
       )
-      .bind(changeStart, end, JSON.stringify(candidates.map((candidate) => candidate.projectVersionId)))
+      .bind(changeStart, changeEnd, JSON.stringify(candidates.map((candidate) => candidate.projectVersionId)))
       .all<{ project_version_id: string; changed_entries: number; total_entries: number; reported_at: string }>();
     const changes = new Map(changeRows.results.map((row) => [row.project_version_id, row]));
     for (const candidate of candidates) {
@@ -231,7 +307,14 @@ export async function buildRecommendationBatch(
           }
         : null;
     }
-    const endorsements = await endorsementSnapshot(db, reference.getTime(), projectIds);
+    const endorsementTargets: Array<readonly [string, string]> = [];
+    for (const candidate of candidates) {
+      endorsementTargets.push([candidate.projectId, candidate.projectVersionId]);
+      if (candidate.previousPublishedVersionId && candidate.previousPublishedVersionId !== candidate.projectVersionId) {
+        endorsementTargets.push([candidate.projectId, candidate.previousPublishedVersionId]);
+      }
+    }
+    const endorsements = await endorsementSnapshotForVersions(db, reference.getTime(), endorsementTargets);
     for (const candidate of candidates)
       candidate.endorsements = (endorsements.get(candidate.projectId) ?? []).map((row) => ({
         userId: row.curator_id,
@@ -246,14 +329,18 @@ export async function buildRecommendationBatch(
       random: Math.random,
       limit: policy.discoveryLimit,
       authorCap: policy.authorCap,
-      temperature: policy.temperature,
+      temperature: resolveEffectivePoolTemperatures(policy),
       budget: policy.budget,
+      newWindowDays: policy.newWindowDays,
+      slotAvgOpportunity,
     });
     const result = recommendationBatchResultSchema.parse({
       schemaVersion: 1,
       scoringVersion: "five-pool-v2",
       items: selected.map((item) => {
-        const rows = endorsements.get(item.projectId) ?? [];
+        const rows = (endorsements.get(item.projectId) ?? []).filter(
+          (row) => row.project_version_id === item.projectVersionId,
+        );
         const weights = rows.map((row) => endorsementAttributionWeight(row, reference.getTime()));
         const totalWeight = weights.reduce((sum, w) => sum + w, 0);
         return {
@@ -277,9 +364,9 @@ export async function buildRecommendationBatch(
     // This is the effective display start, not a claim that any impression occurred.
     // A prebuilt result becomes eligible at the boundary; a late result starts on completion.
     const activatedAt = new Date(Math.max(Date.parse(completedAt), slot.start)).toISOString();
-    // Reconcile the scored snapshot with the live versions inside the activation
-    // transaction. An item rejected here never had an exposure interval, so it
-    // must not appear in the result without evidence (which means unknown).
+    // Reconcile the scored snapshot with live publication visibility inside the
+    // activation transaction. Mid-slot version updates remain eligible so authors
+    // are not evicted from discovery; unpublished/deleted/archived works are dropped.
     await db.batch([
       db
         .prepare(`UPDATE recommendation_batches SET status='complete',result=(
@@ -287,7 +374,7 @@ export async function buildRecommendationBatch(
           FROM (
             SELECT item.value AS candidate, ROW_NUMBER() OVER (ORDER BY item.key) AS rank
             FROM json_each(?1,'$.items') item JOIN projects p ON p.id=json_extract(item.value,'$.project_id')
-            WHERE p.published_version_id=json_extract(item.value,'$.project_version_id')
+            WHERE p.published_version_id IS NOT NULL
               AND p.visibility='public' AND p.deleted_at IS NULL AND p.archived_at IS NULL
           )
         ),error=NULL WHERE id=?2 AND status='building'`)
@@ -338,10 +425,10 @@ export async function readRecommendationBatch(db: D1Database, now = Date.now(), 
     result.items.map((item) => item.project_id),
     publicAssetsBaseUrl,
   );
-  const currentEndorsements = await endorsementSnapshot(
+  const snapshotEndorsements = await endorsementSnapshotForVersions(
     db,
     now,
-    result.items.map((item) => item.project_id),
+    result.items.map((item) => [item.project_id, item.project_version_id] as const),
   );
   return {
     batchId: row.id,
@@ -353,11 +440,11 @@ export async function readRecommendationBatch(db: D1Database, now = Date.now(), 
       if (
         !project ||
         project.archivedAt ||
-        project.publishedVersionId !== item.project_version_id ||
+        !project.publishedVersionId ||
         eligibleVersions.get(item.project_id) !== item.project_version_id
       )
         return [];
-      const recommendations = (currentEndorsements.get(item.project_id) ?? []).flatMap(
+      const recommendations = (snapshotEndorsements.get(item.project_id) ?? []).flatMap(
         (rec): RecommendationMetadata[] =>
           rec.project_version_id === item.project_version_id && rec.comment.trim()
             ? [
