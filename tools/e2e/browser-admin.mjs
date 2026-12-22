@@ -345,20 +345,18 @@ async function checkAdminRejects(ctx, state) {
     const reason = page.getByRole("textbox", { name: /拒绝理由/ });
     await reason.fill("e2e rejection reason");
     assert(await rejectConfirm.isEnabled(), "reject reason enables confirmation");
-    const dismissal = page.waitForEvent("dialog");
-    const pressEscape = reason.press("Escape");
-    const keep = await dismissal;
-    await keep.dismiss();
-    await pressEscape;
+    const confirmDiscard = page.getByRole("dialog", { name: "放弃未提交的审核理由？", exact: true });
+    await reason.press("Escape");
+    await confirmDiscard.getByRole("button", { name: "取消", exact: true }).click();
+    await confirmDiscard.waitFor({ state: "hidden" });
     assert(
-      keep.type() === "confirm" && (await reason.inputValue()) === "e2e rejection reason",
+      (await reason.inputValue()) === "e2e rejection reason",
       "declining to discard keeps the rejection reason and decision open",
     );
-    const discardPrompt = page.waitForEvent("dialog");
-    const cancel = page.getByRole("button", { name: "取消", exact: true }).click();
-    const discard = await discardPrompt;
-    await discard.accept();
-    await cancel;
+    const decisionDialog = page.getByRole("dialog", { name: "确认拒绝这条提交？", exact: true });
+    await decisionDialog.getByRole("button", { name: "取消", exact: true }).click();
+    await confirmDiscard.getByRole("button", { name: "放弃并关闭", exact: true }).click();
+    await confirmDiscard.waitFor({ state: "hidden" });
     await rejectConfirm.waitFor({ state: "hidden" });
     await rejectButton.click();
     assert((await reason.inputValue()) === "" && (await rejectConfirm.isDisabled()), "discard clears the reason");

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef } from "react";
 import type { ProjectSummary } from "../api";
+import { useConfirm } from "../components/ui/confirm-dialog";
 import type { DetailExitState } from "../features/projects/useDetailExitState";
 
 type Entry = {
@@ -50,22 +51,11 @@ export function useCatalogueDetailHistory({
   open: (project: ProjectSummary | null) => void;
   close: () => void;
 }) {
+  const confirm = useConfirm();
   const closeScope = detailId ? JSON.stringify([scope, detailId]) : null;
-  const [confirmation, setConfirmation] = useState<{ scope: string; finish: () => void } | null>(null);
-  const returnFocus = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    setConfirmation((current) => (current?.scope === closeScope ? current : null));
-  }, [closeScope]);
-
-  function canDismissStandalone() {
-    const state = readDetailExitState();
-    if (detailExitBlocked()) return false;
-    if (state === "saving") {
-      onSaving();
-      return false;
-    }
-    return state === "clean" || window.confirm("有未保存的评分或推荐，确定放弃并返回？");
-  }
+  const closeScopeRef = useRef(closeScope);
+  closeScopeRef.current = closeScope;
+  const confirmingRef = useRef(false);
 
   // Only the marker goes in history. Forward requires the same live list and account.
   const entry = useRef<Entry | null>(null);
@@ -91,6 +81,47 @@ export function useCatalogueDetailHistory({
     [open, scope, standalone],
   );
 
+  function executeDetailExit(finish: () => void) {
+    const current = entry.current;
+    if (!current?.active) {
+      finish();
+      return;
+    }
+    if (current.pending) return;
+    if (history.state?.cwCatalogueDetail !== current.key) {
+      entry.current = null;
+      finish();
+      return;
+    }
+    // Let the same popstate handle Escape, the close buttons and native Back.
+    current.pending = finish;
+    history.back();
+  }
+
+  function promptDetailExit(finish: () => void) {
+    const scopeAtPrompt = closeScopeRef.current;
+    if (!scopeAtPrompt || confirmingRef.current) return;
+    confirmingRef.current = true;
+    void confirm({
+      title: "放弃未保存的内容？",
+      description: "还有评分、笔记或推荐未保存。取消会保留你输入的内容。",
+      confirmLabel: "放弃并返回",
+      tone: "danger",
+      dedupeKey: "catalogue-detail-exit",
+    })
+      .then((confirmed) => {
+        if (!confirmed || closeScopeRef.current !== scopeAtPrompt) return;
+        if (readDetailExitState() === "saving") {
+          onSaving();
+          return;
+        }
+        executeDetailExit(finish);
+      })
+      .finally(() => {
+        confirmingRef.current = false;
+      });
+  }
+
   const onTraversal = useEffectEvent((event: PopStateEvent) => {
     const current = entry.current;
     if (!current) return;
@@ -105,14 +136,30 @@ export function useCatalogueDetailHistory({
       return;
     }
     if (!current.active) return;
-    if (!current.pending && !canDismissStandalone()) {
+    if (current.pending) {
+      current.active = false;
+      const finish = current.pending;
+      current.pending = null;
+      finish();
+      return;
+    }
+    if (detailExitBlocked() || confirmingRef.current) {
       history.forward();
       return;
     }
+    const state = readDetailExitState();
+    if (state === "saving") {
+      onSaving();
+      history.forward();
+      return;
+    }
+    if (state === "dirty") {
+      history.forward();
+      promptDetailExit(close);
+      return;
+    }
     current.active = false;
-    const finish = current.pending ?? close;
-    current.pending = null;
-    finish();
+    close();
   });
 
   const checkedReload = useRef(false);
@@ -127,61 +174,25 @@ export function useCatalogueDetailHistory({
   }, [standalone]);
 
   function leaveCatalogueDetail(finish: () => void = close) {
-    const current = entry.current;
-    if (!current?.active) {
-      if (!closeScope) {
-        finish();
-        return;
-      }
-      // Subscriptions and embedded details do not add a history entry.
-      if (standalone) {
-        if (canDismissStandalone()) finish();
-        return;
-      }
-      if (detailExitBlocked() || confirmation?.scope === closeScope) return;
-      const state = readDetailExitState();
-      if (state === "saving") onSaving();
-      else if (state === "clean") finish();
-      else {
-        // Browsers can suppress window.confirm in a cross-origin Tavern frame.
-        returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        setConfirmation({ scope: closeScope, finish });
-      }
-      return;
-    }
-    if (current.pending || !canDismissStandalone()) return;
-    if (history.state?.cwCatalogueDetail !== current.key) {
-      entry.current = null;
+    if (!closeScope) {
       finish();
       return;
     }
-    // Let the same popstate handle Escape, the close buttons and native Back.
-    current.pending = finish;
-    history.back();
+    if (detailExitBlocked() || confirmingRef.current || entry.current?.pending) return;
+    const state = readDetailExitState();
+    if (state === "saving") {
+      onSaving();
+      return;
+    }
+    if (state === "clean") {
+      executeDetailExit(finish);
+      return;
+    }
+    promptDetailExit(finish);
   }
 
-  const pendingConfirmation = confirmation?.scope === closeScope ? confirmation : null;
   return {
     openCatalogueDetail,
     leaveCatalogueDetail,
-    exitConfirmation: {
-      open: Boolean(pendingConfirmation),
-      cancel: () => setConfirmation(null),
-      confirm: () => {
-        if (!pendingConfirmation) return;
-        setConfirmation(null);
-        if (readDetailExitState() === "saving") {
-          onSaving();
-          return;
-        }
-        pendingConfirmation.finish();
-      },
-      restoreFocus: (event: Event) => {
-        event.preventDefault();
-        const target = returnFocus.current;
-        returnFocus.current = null;
-        if (target?.isConnected) target.focus({ preventScroll: true });
-      },
-    },
   };
 }

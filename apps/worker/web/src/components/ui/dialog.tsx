@@ -56,6 +56,7 @@ type DialogSurfaceOptions = {
   maxWidth?: DialogMaxWidth;
   compactGutter?: boolean;
   mobileSheet?: boolean;
+  overlayClassName?: string;
 };
 
 function useDismissableLayerSync(active = true) {
@@ -91,6 +92,7 @@ const DialogContent = forwardRef<
     heightLimit,
     compactGutter,
     mobileSheet,
+    overlayClassName,
     children,
     onPointerDownOutside,
     onFocusOutside,
@@ -102,7 +104,7 @@ const DialogContent = forwardRef<
   useDismissableLayerSync();
   return (
     <DialogPortal>
-      <DialogOverlay />
+      <DialogOverlay className={overlayClassName} />
       <DialogPrimitive.Content
         ref={ref}
         className={clsx(

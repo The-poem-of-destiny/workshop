@@ -1,5 +1,6 @@
 import { type Dispatch, type SetStateAction, useState } from "react";
 import { type AuthorProject, type AuthorSubmission, api, formatUserError, getSessionGeneration } from "../../../api";
+import { useConfirm } from "../../../components/ui/confirm-dialog";
 import { metadataPayload } from "../projectMetadata";
 import type { LocalCheck } from "./checker";
 import {
@@ -191,6 +192,7 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
   } = options;
   const { assets, setWorkingVersionId, uploadCoverFile, onCoverUploaded, onRefresh, onNotice, onError } = options;
   const { worldbookEstimateDirty, onWorldbookEstimate, onEntryDeleted } = options;
+  const confirm = useConfirm();
   const [savingAsset, setSavingAsset] = useState<"worldbook" | "regex" | "start" | null>(null);
 
   async function runAssetUpload(command: Exclude<DraftCommand, { kind: "submit" }>, success: string): Promise<void> {
@@ -261,11 +263,17 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
 
   async function uploadWorldbook(): Promise<void> {
     if (!assets.worldbook || !workingVersionId || busy || readOnly) return;
-    if (
-      worldbookEstimateDirty &&
-      !window.confirm("保存新世界书后将以已保存的估算和新文件为准。确定放弃未保存的估算？")
-    ) {
-      return;
+    const session = getSessionGeneration();
+    const generation = assets.assetGeneration.current;
+    if (worldbookEstimateDirty) {
+      const ok = await confirm({
+        title: "放弃未保存的估算并上传世界书？",
+        description: "保存新世界书后将以已保存的估算和新文件为准。",
+        confirmLabel: "继续上传",
+        tone: "danger",
+        dedupeKey: "draft-upload-worldbook-estimate",
+      });
+      if (!ok || session !== getSessionGeneration() || generation !== assets.assetGeneration.current) return;
     }
     await runAssetUpload({ kind: "worldbook", file: assets.worldbook.file }, "世界书已保存到当前草稿版本。");
   }
@@ -361,6 +369,7 @@ async function flushAndSubmit(
 }
 
 export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
+  const confirm = useConfirm();
   const uploads = useDraftUploadActions(options);
   const {
     entry,
@@ -420,13 +429,17 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
       options.metadataFeedback.locate();
       return;
     }
-    if (
-      assets.worldbook &&
-      !assets.worldbookUploaded &&
-      worldbookEstimateDirty &&
-      !window.confirm("保存新世界书后将以已保存的估算和新文件为准。确定继续并提交审核？")
-    ) {
-      return;
+    const session = getSessionGeneration();
+    const generation = assets.assetGeneration.current;
+    const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
+    if (assets.worldbook && !assets.worldbookUploaded && worldbookEstimateDirty) {
+      const ok = await confirm({
+        title: "继续提交审核？",
+        description: "保存新世界书后将以已保存的估算和新文件为准。",
+        confirmLabel: "继续并提交",
+        dedupeKey: "draft-submit-worldbook-estimate",
+      });
+      if (!ok || !isCurrent()) return;
     }
 
     const needsFlush = hasPendingDraftChanges(options);
@@ -438,9 +451,6 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
         checkerVersion: check ? `${check.report.engine}/${check.report.policyVersion}` : undefined,
       },
     };
-    const session = getSessionGeneration();
-    const generation = assets.assetGeneration.current;
-    const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
     setBusy(true);
     let handedOff = false;
     try {

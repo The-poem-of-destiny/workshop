@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { after, test } from "node:test";
 import vm from "node:vm";
 import { sanitizeWorldbookGroupName } from "@workshop/domain/worldbook-format";
 import { loadClient } from "./load-client.mjs";
@@ -23,6 +23,7 @@ function makeLegacyDom() {
       this.title = "";
       this.src = "";
       this.type = "";
+      this.parentNode = null;
       this.isConnected = false;
       this._textContent = "";
     }
@@ -35,12 +36,19 @@ function makeLegacyDom() {
     }
     append(...nodes) {
       for (const node of nodes) {
-        if (node && typeof node === "object") node.isConnected = true;
+        if (node && typeof node === "object") {
+          node.parentNode = this;
+          node.isConnected = true;
+        }
         this.children.push(node);
       }
     }
     remove() {
       this.isConnected = false;
+      if (this.parentNode) {
+        this.parentNode.children = this.parentNode.children.filter((child) => child !== this);
+        this.parentNode = null;
+      }
     }
     setAttribute(name, value) {
       this.attributes.set(name, String(value));
@@ -89,170 +97,209 @@ function makeLegacyDom() {
   return { FakeNode, body, doc };
 }
 
-test("built tavern-client opens overlay and verifies compatibility on Chromium 83 (no replaceChildren / AbortSignal.timeout)", async () => {
-  const outDir = await mkdtemp(path.join(os.tmpdir(), "cw-chrome83-"));
-  try {
-    execFileSync(process.execPath, ["scripts/build.mjs", "--outdir", outDir], {
-      cwd: process.cwd(),
-      env: { ...process.env, CW_DEFAULT_ORIGIN: "https://workshop.example" },
-    });
-    const code = await readFile(path.join(outDir, "index.js"), "utf8");
-    const { doc, body } = makeLegacyDom();
+function collectText(node) {
+  if (!node || typeof node !== "object") return "";
+  if (node.nodeType === 3) return node.textContent;
+  return node.children.length > 0 ? node.children.map(collectText).join(" ") : node.textContent;
+}
 
-    const storage = new Map();
-    const buttonHandlers = new Map();
-    const messageListeners = [];
-    const postedToFrame = [];
-    const toastrErrors = [];
-    let fetchCalledWithAbortSignal = false;
-
-    const fakeJQuery = (selector) => {
-      if (typeof selector === "function") {
-        selector();
-        return fakeJQuery;
-      }
-      const el = {
-        0: doc.createElement("div"),
-        css() {
-          return el;
-        },
-        text() {
-          return el;
-        },
-        append() {
-          return el;
-        },
-        appendTo() {
-          return el;
-        },
-        remove() {
-          return el;
-        },
-        on(event, handler) {
-          if (event === "click" && typeof selector === "string" && selector.includes("同意并继续")) {
-            // Immediately trigger user acceptance click on next microtask
-            queueMicrotask(() => handler());
-          }
-          return el;
-        },
-      };
-      return el;
-    };
-
-    const hostWin = {
-      document: doc,
-      $: fakeJQuery,
-      location: { href: "http://127.0.0.1:8000/", origin: "http://127.0.0.1:8000", pathname: "/" },
-      toastr: { error: (msg) => toastrErrors.push(msg) },
-      addEventListener(type, fn) {
-        if (type === "message") messageListeners.push(fn);
-      },
-      removeEventListener() {},
-    };
-    hostWin.parent = hostWin;
-    hostWin.window = hostWin;
-    hostWin.navigator = {};
-
-    const sandbox = {
-      ...hostWin,
-      console,
-      URL,
-      Set,
-      Map,
-      Promise,
-      Date,
-      Math,
-      JSON,
-      RegExp,
-      Error,
-      TypeError,
-      Uint8Array,
-      Symbol,
-      setTimeout,
-      clearTimeout,
-      AbortController,
-      // Explicitly omit AbortSignal.timeout, structuredClone, AggregateError
-      AbortSignal: {},
-      localStorage: {
-        getItem: (k) => (storage.has(k) ? storage.get(k) : null),
-        setItem: (k, v) => storage.set(k, String(v)),
-      },
-      crypto: {
-        getRandomValues: (arr) => {
-          for (let i = 0; i < arr.length; i += 1) arr[i] = (i * 17 + 3) & 0xff;
-          return arr;
-        },
-      },
-      MutationObserver: class {
-        observe() {}
-        disconnect() {}
-      },
-      eventOn(name, fn) {
-        buttonHandlers.set(name, fn);
-      },
-      getButtonEvent(name) {
-        return `btn:${name}`;
-      },
-      getScriptButtons() {
-        return [{ name: "命定创意工坊" }, { name: "工坊设置" }];
-      },
-      getCharWorldbookNames: () => ({ primary: "main-book", additional: [] }),
-      getWorldbookNames: () => ["main-book"],
-      getTavernRegexes: () => [],
-      updateTavernRegexesWith: async () => {},
-      getVariables: () => ({}),
-      getWorldbook: async () => [],
-      updateWorldbookWith: async () => {},
-      createWorldbook: async () => {},
-      getScriptId: () => "script-1",
-      fetch: async (url, init) => {
-        fetchCalledWithAbortSignal = Boolean(init?.signal && typeof init.signal.aborted === "boolean");
-        const parsed = new URL(String(url));
-        return {
-          ok: true,
-          json: async () => ({
-            channel: parsed.searchParams.get("channel"),
-            compatible: true,
-            required: parsed.searchParams.get("version"),
-          }),
-        };
-      },
-    };
-    sandbox.globalThis = sandbox;
-
-    vm.runInNewContext(code, sandbox);
-
-    const openHandler = buttonHandlers.get("btn:命定创意工坊");
-    assert.equal(typeof openHandler, "function");
-    openHandler();
-    await new Promise((r) => setTimeout(r, 20));
-
-    assert.equal(toastrErrors.length, 0);
-    assert.equal(storage.get("cw_agreement_accepted"), "true");
-    const overlay = body.children.find((node) => node.id === "cw-overlay");
-    assert.ok(overlay, "overlay must mount without Element.prototype.replaceChildren");
-    const backdrop = overlay.shadowRoot.children.find((node) => node.className === "cw-backdrop");
-    const card = backdrop.children[0];
-    const bar = card.children[0];
-    const frame = card.children[1];
-    assert.equal(bar.children[0].children.length, 2, "buildStamp must render text node + buildCodeEl");
-
-    // Simulate iframe cw:ready handshake and verify checkInstallCompatibility works without AbortSignal.timeout
-    frame.contentWindow = { postMessage: (payload) => postedToFrame.push(payload) };
-    for (const listener of messageListeners) {
-      listener({
-        origin: "https://workshop.example",
-        source: frame.contentWindow,
-        data: { type: "cw:ready", requestId: "r1" },
-      });
-    }
-    await new Promise((r) => setTimeout(r, 20));
-    assert.equal(fetchCalledWithAbortSignal, true);
-    const contextMsg = postedToFrame.find((m) => m.type === "cw:context");
-    assert.equal(contextMsg?.installCompatibility?.state, "compatible");
-  } finally {
-    await rm(outDir, { recursive: true, force: true });
+function findNode(node, predicate) {
+  if (!node || typeof node !== "object") return null;
+  if (predicate(node)) return node;
+  for (const child of node.children ?? []) {
+    const found = findNode(child, predicate);
+    if (found) return found;
   }
+  return null;
+}
+
+let builtBundlePromise = null;
+let builtBundleDir = null;
+
+async function getBuiltClientBundle() {
+  if (!builtBundlePromise) {
+    builtBundlePromise = (async () => {
+      builtBundleDir = await mkdtemp(path.join(os.tmpdir(), "cw-chrome83-"));
+      execFileSync(process.execPath, ["scripts/build.mjs", "--outdir", builtBundleDir], {
+        cwd: process.cwd(),
+        env: { ...process.env, CW_DEFAULT_ORIGIN: "https://workshop.example" },
+      });
+      return readFile(path.join(builtBundleDir, "index.js"), "utf8");
+    })();
+  }
+  return builtBundlePromise;
+}
+
+after(async () => {
+  if (builtBundleDir) await rm(builtBundleDir, { recursive: true, force: true });
+});
+
+function createChrome83Sandbox({ doc, hostWin, storage, buttonHandlers, consoleImpl = console, fetchImpl }) {
+  hostWin.parent = hostWin;
+  hostWin.window = hostWin;
+  hostWin.navigator = {};
+  const sandbox = {
+    ...hostWin,
+    console: consoleImpl,
+    URL,
+    Set,
+    Map,
+    Promise,
+    Date,
+    Math,
+    JSON,
+    RegExp,
+    Error,
+    TypeError,
+    Uint8Array,
+    Symbol,
+    setTimeout,
+    clearTimeout,
+    AbortController,
+    // Explicitly omit AbortSignal.timeout, structuredClone, AggregateError
+    AbortSignal: {},
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+    },
+    crypto: {
+      getRandomValues: (arr) => {
+        for (let i = 0; i < arr.length; i += 1) arr[i] = (i * 17 + 3) & 0xff;
+        return arr;
+      },
+    },
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    eventOn(name, fn) {
+      buttonHandlers.set(name, fn);
+    },
+    getButtonEvent(name) {
+      return `btn:${name}`;
+    },
+    getScriptButtons() {
+      return [{ name: "命定创意工坊" }, { name: "工坊设置" }];
+    },
+    getCharWorldbookNames: () => ({ primary: "main-book", additional: [] }),
+    getWorldbookNames: () => ["main-book"],
+    getTavernRegexes: () => [],
+    updateTavernRegexesWith: async () => {},
+    getVariables: () => ({}),
+    getWorldbook: async () => [],
+    updateWorldbookWith: async () => {},
+    createWorldbook: async () => {},
+    getScriptId: () => "script-1",
+    ...(fetchImpl ? { fetch: fetchImpl } : {}),
+  };
+  sandbox.document = doc;
+  sandbox.globalThis = sandbox;
+  return sandbox;
+}
+
+test("built tavern-client opens overlay and verifies compatibility on Chromium 83 (no replaceChildren / AbortSignal.timeout)", async () => {
+  const code = await getBuiltClientBundle();
+  const { doc, body } = makeLegacyDom();
+
+  const storage = new Map();
+  const buttonHandlers = new Map();
+  const messageListeners = [];
+  const postedToFrame = [];
+  const toastrErrors = [];
+  let fetchCalledWithAbortSignal = false;
+
+  const fakeJQuery = (selector) => {
+    if (typeof selector === "function") {
+      selector();
+      return fakeJQuery;
+    }
+    const el = {
+      0: doc.createElement("div"),
+      css() {
+        return el;
+      },
+      text() {
+        return el;
+      },
+      append() {
+        return el;
+      },
+      appendTo() {
+        return el;
+      },
+      remove() {
+        return el;
+      },
+      on(event, handler) {
+        if (event === "click" && typeof selector === "string" && selector.includes("同意并继续")) {
+          // Immediately trigger user acceptance click on next microtask
+          queueMicrotask(() => handler());
+        }
+        return el;
+      },
+    };
+    return el;
+  };
+
+  const hostWin = {
+    document: doc,
+    $: fakeJQuery,
+    location: { href: "http://127.0.0.1:8000/", origin: "http://127.0.0.1:8000", pathname: "/" },
+    toastr: { error: (msg) => toastrErrors.push(msg) },
+    addEventListener(type, fn) {
+      if (type === "message") messageListeners.push(fn);
+    },
+    removeEventListener() {},
+  };
+  const sandbox = createChrome83Sandbox({
+    doc,
+    hostWin,
+    storage,
+    buttonHandlers,
+    fetchImpl: async (url, init) => {
+      fetchCalledWithAbortSignal = Boolean(init?.signal && typeof init.signal.aborted === "boolean");
+      const parsed = new URL(String(url));
+      return {
+        ok: true,
+        json: async () => ({
+          channel: parsed.searchParams.get("channel"),
+          compatible: true,
+          required: parsed.searchParams.get("version"),
+        }),
+      };
+    },
+  });
+
+  vm.runInNewContext(code, sandbox);
+
+  const openHandler = buttonHandlers.get("btn:命定创意工坊");
+  assert.equal(typeof openHandler, "function");
+  openHandler();
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(toastrErrors.length, 0);
+  assert.equal(storage.get("cw_agreement_accepted"), "true");
+  const overlay = body.children.find((node) => node.id === "cw-overlay");
+  assert.ok(overlay, "overlay must mount without Element.prototype.replaceChildren");
+  const backdrop = overlay.shadowRoot.children.find((node) => node.className === "cw-backdrop");
+  const card = backdrop.children[0];
+  const bar = card.children[0];
+  const frame = card.children[1];
+  assert.equal(bar.children[0].children.length, 2, "buildStamp must render text node + buildCodeEl");
+
+  // Simulate iframe cw:ready handshake and verify checkInstallCompatibility works without AbortSignal.timeout
+  frame.contentWindow = { postMessage: (payload) => postedToFrame.push(payload) };
+  for (const listener of messageListeners) {
+    listener({
+      origin: "https://workshop.example",
+      source: frame.contentWindow,
+      data: { type: "cw:ready", requestId: "r1" },
+    });
+  }
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(fetchCalledWithAbortSignal, true);
+  const contextMsg = postedToFrame.find((m) => m.type === "cw:context");
+  assert.equal(contextMsg?.installCompatibility?.state, "compatible");
 });
 
 test("copy, aggregate diagnostics, and worldbook group formatting work without structuredClone, AggregateError, or replaceAll", () => {
@@ -389,4 +436,97 @@ test("showCloseDialog legacy fallback sets display:block and dismisses on Escape
   } finally {
     globalThis.window = prevWindow;
   }
+});
+
+test("showHostToast renders Chromium-83-safe non-blocking banner with manual close and auto-dismiss", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { doc } = makeLegacyDom();
+  const fakeWindow = { document: doc };
+  fakeWindow.parent = fakeWindow;
+  fakeWindow.window = fakeWindow;
+
+  const prevWindow = globalThis.window;
+  globalThis.window = fakeWindow;
+  try {
+    const dismiss1 = client.showHostToast("无法打开创意工坊窗口", "命定创意工坊", { durationMs: 0 });
+    assert.equal(typeof dismiss1, "function");
+    const stack = doc.getElementById("cw-host-toast-stack");
+    assert.ok(stack, "toast stack must mount on host body");
+    assert.equal(stack.style.position, "fixed");
+    assert.ok(stack.style.top && stack.style.right, "must use physical top/right positioning");
+    assert.equal(stack.style.inset, undefined);
+    assert.equal(stack.style.gap, undefined);
+    assert.equal(stack.children.length, 1);
+
+    const toast1 = stack.children[0];
+    assert.equal(toast1.attributes.get("role"), "alert");
+    const closeBtn = findNode(toast1, (node) => node.tag === "button");
+    assert.ok(closeBtn, "toast must include a manual close button");
+
+    // Second toast shares the same stack and auto-dismisses deterministically via mocked timer
+    client.showHostToast("第二条错误", "命定创意工坊", { durationMs: 5000 });
+    assert.equal(stack.children.length, 2);
+
+    // Clicking manual close dismisses the first toast while keeping the stack for the second
+    const clickHandlers = closeBtn.listeners.get("click") ?? [];
+    assert.equal(clickHandlers.length, 1);
+    clickHandlers[0]();
+    assert.equal(stack.children.length, 1);
+    assert.equal(doc.getElementById("cw-host-toast-stack"), stack);
+
+    t.mock.timers.tick(5000);
+    assert.equal(doc.getElementById("cw-host-toast-stack"), null);
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test("built tavern-client falls back to non-blocking DOM toast (never host.alert) when toastr is missing", async () => {
+  const code = await getBuiltClientBundle();
+  const { doc } = makeLegacyDom();
+  const buttonHandlers = new Map();
+  let alertCalls = 0;
+
+  const hostWin = {
+    document: doc,
+    // Provide jQuery during script bootstrap, then remove it before invoking the button to trigger notifyHostError
+    $: (fn) => {
+      if (typeof fn === "function") fn();
+      return { remove() {}, appendTo() {}, on() {} };
+    },
+    // Deliberately omit `toastr` to exercise the non-blocking DOM toast fallback
+    location: { href: "http://127.0.0.1:8000/", origin: "http://127.0.0.1:8000", pathname: "/" },
+    alert: () => {
+      alertCalls += 1;
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const sandbox = createChrome83Sandbox({
+    doc,
+    hostWin,
+    storage: new Map(),
+    buttonHandlers,
+    consoleImpl: { error() {}, warn() {}, log() {} },
+  });
+
+  vm.runInNewContext(code, sandbox);
+
+  // Drop host jQuery so opening the agreement dialog fails and calls notifyHostError
+  hostWin.$ = undefined;
+  const openHandler = buttonHandlers.get("btn:命定创意工坊");
+  assert.equal(typeof openHandler, "function");
+  openHandler();
+  await new Promise((r) => setImmediate(r));
+
+  assert.equal(alertCalls, 0, "must never call blocking host.alert()");
+  const stack = doc.getElementById("cw-host-toast-stack");
+  const toast = stack && findNode(stack, (node) => node.attributes?.get("role") === "alert");
+  assert.ok(toast, "must render non-blocking fallback toast with role=alert");
+  const toastText = collectText(toast);
+  assert.ok(toastText.includes("无法打开创意工坊窗口"), `unexpected toast text: ${toastText}`);
+  const closeBtn = findNode(toast, (node) => node.tag === "button");
+  assert.ok(closeBtn, "fallback toast must include a close button");
+  closeBtn.listeners.get("click")[0]();
+  assert.equal(doc.getElementById("cw-host-toast-stack"), null);
 });

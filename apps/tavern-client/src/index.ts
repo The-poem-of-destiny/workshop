@@ -1,6 +1,13 @@
 /* SillyTavern script: Creative Workshop host, installer and bridge. */
 import { INSTALL_WRITE_PROTOCOL, type InstallIntent, MANUAL_ASSOCIATION_PROTOCOL } from "@workshop/contracts/install";
-import { hostJQuery, hostWindow, showAgreement, showCloseDialog, showOriginSettings } from "./dialogs.js";
+import {
+  hostJQuery,
+  hostWindow,
+  showAgreement,
+  showCloseDialog,
+  showHostToast,
+  showOriginSettings,
+} from "./dialogs.js";
 import { createInstallManager } from "./install.js";
 import { selectedCharacter } from "./install-discovery.js";
 import { extractDiagnostic, InstallDiagnosticError } from "./install-error.js";
@@ -865,9 +872,7 @@ function notifyHostError(prefix: string, error: unknown): void {
       host.toastr.error(message, "命定创意工坊");
       return;
     }
-    if (typeof host.alert === "function") {
-      host.alert(message);
-    }
+    showHostToast(message, "命定创意工坊");
   } catch {
     // Ignore secondary notification errors when host UI is unavailable.
   }

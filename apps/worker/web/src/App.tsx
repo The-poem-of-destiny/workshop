@@ -12,6 +12,7 @@ import {
 } from "./api";
 import { IntroSplash } from "./components/IntroSplash";
 import { TurnstileDialog } from "./components/TurnstileDialog";
+import { ConfirmProvider } from "./components/ui/confirm-dialog";
 import { ToastViewport, useToastQueue } from "./components/ui/toast";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
@@ -357,8 +358,8 @@ function useInboxNavigation({
   );
 
   const openAuthorProject = useCallback(
-    (projectId: string, tab: EditorTabId = "release"): boolean => {
-      if (!setView("projects")) return false;
+    async (projectId: string, tab: EditorTabId = "release"): Promise<boolean> => {
+      if (!(await setView("projects"))) return false;
       selectionNonceRef.current += 1;
       setInitialProjectSelection({ id: projectId, tab, nonce: selectionNonceRef.current });
       return true;
@@ -368,9 +369,11 @@ function useInboxNavigation({
 
   const editProject = useCallback(
     (project: ProjectSummary) => {
-      selectionNonceRef.current += 1;
-      setInitialProjectSelection({ id: project.id, tab: "profile", nonce: selectionNonceRef.current });
-      setView("projects");
+      void setView("projects").then((moved) => {
+        if (!moved) return;
+        selectionNonceRef.current += 1;
+        setInitialProjectSelection({ id: project.id, tab: "profile", nonce: selectionNonceRef.current });
+      });
     },
     [setInitialProjectSelection, setView],
   );
@@ -399,29 +402,35 @@ function useInboxNavigation({
   const handleInboxNavigate = (action: NotificationAction): void => {
     if (action.kind === "author_project") {
       transitionFromInbox(() => {
-        if (openAuthorProject(action.projectId, action.tab)) {
-          setSelected(null);
-          setInboxOpen(false);
-        }
+        void openAuthorProject(action.projectId, action.tab).then((moved) => {
+          if (moved) {
+            setSelected(null);
+            setInboxOpen(false);
+          }
+        });
       });
       return;
     }
     if (action.kind === "author_projects") {
       transitionFromInbox(() => {
-        if (setView("projects")) {
-          setSelected(null);
-          setInboxOpen(false);
-        }
+        void setView("projects").then((moved) => {
+          if (moved) {
+            setSelected(null);
+            setInboxOpen(false);
+          }
+        });
       });
       return;
     }
     if (action.kind === "review_workbench") {
       if (!reviewer) return;
       transitionFromInbox(() => {
-        if (setView("admin")) {
-          setSelected(null);
-          setInboxOpen(false);
-        }
+        void setView("admin").then((moved) => {
+          if (moved) {
+            setSelected(null);
+            setInboxOpen(false);
+          }
+        });
       });
       return;
     }
@@ -500,9 +509,11 @@ function useAgentToolControls(
     setInitialToolSelection(null);
   }, []);
   const openAgentSkillTool = useCallback(() => {
-    if (!setView("toolbox")) return;
-    toolNonceRef.current += 1;
-    setInitialToolSelection({ id: "agent-skill", nonce: toolNonceRef.current });
+    void setView("toolbox").then((moved) => {
+      if (!moved) return;
+      toolNonceRef.current += 1;
+      setInitialToolSelection({ id: "agent-skill", nonce: toolNonceRef.current });
+    });
   }, [setView]);
 
   const tokenDialogOpen =
@@ -556,7 +567,7 @@ function withManualContent(
   );
 }
 
-export function App() {
+function WorkshopApp() {
   const [initialProjectSelection, setInitialProjectSelection] = useState<{
     id: string;
     tab: EditorTabId;
@@ -653,16 +664,18 @@ export function App() {
   }, []);
   const { discoveryPoolById, discoveryNow } = useDiscoveryPoolById(discoverySnapshot.discovery);
   const inspectInstall = () => {
-    if (!setView("installed")) return;
-    clearSavedScroll();
-    setSelected(null);
-    host.setInstallTarget(null);
-    host.prepareInstallInspection();
+    void setView("installed").then((moved) => {
+      if (!moved) return;
+      clearSavedScroll();
+      setSelected(null);
+      host.setInstallTarget(null);
+      host.prepareInstallInspection();
+    });
   };
 
   const installedAvailable = embedded || Boolean(host.context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
-  const { openCatalogueDetail, leaveCatalogueDetail, exitConfirmation } = useCatalogueDetailHistory({
+  const { openCatalogueDetail, leaveCatalogueDetail } = useCatalogueDetailHistory({
     standalone: !embedded && window.top === window,
     detailId: selected?.id ?? null,
     readDetailExitState,
@@ -674,11 +687,14 @@ export function App() {
   });
   const browseWith = (apply?: () => void, mode: "replace" | "refine" = "replace"): void => {
     leaveCatalogueDetail(() => {
-      if (!setView("browse")) return;
-      clearSavedScroll();
-      if (mode === "replace" || view !== "browse") clearFilters();
-      apply?.();
-      setSelected(null);
+      const leavingView = view;
+      void setView("browse").then((moved) => {
+        if (!moved) return;
+        clearSavedScroll();
+        if (mode === "replace" || leavingView !== "browse") clearFilters();
+        apply?.();
+        setSelected(null);
+      });
     });
   };
   const { inboxOpen, setInboxOpen, inbox, handleCompletePolicy, handleEditProject, handleInboxNavigate } =
@@ -734,7 +750,9 @@ export function App() {
         avatarFailed={avatarFailed}
         setAvatarFailed={setAvatarFailed}
         logout={() => {
-          if (confirmLeave()) logout();
+          void confirmLeave().then((ok) => {
+            if (ok) logout();
+          });
         }}
         login={login}
         reviewer={reviewer}
@@ -890,7 +908,6 @@ export function App() {
                 interactions={interactions}
                 onClose={() => leaveCatalogueDetail()}
                 reportDetailExitState={reportDetailExitState}
-                exitConfirmation={exitConfirmation}
                 onInstall={host.install}
                 onUpdate={host.requestUpdate}
                 onUninstall={host.requestUninstall}
@@ -961,5 +978,13 @@ export function App() {
   return withManualContent(
     host,
     <ExternalUrlContext.Provider value={canHostOpenExternalUrl ? openLink : null}>{shell}</ExternalUrlContext.Provider>,
+  );
+}
+
+export function App() {
+  return (
+    <ConfirmProvider>
+      <WorkshopApp />
+    </ConfirmProvider>
   );
 }

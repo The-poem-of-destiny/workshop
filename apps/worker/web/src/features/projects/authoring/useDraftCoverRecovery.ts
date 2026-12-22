@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 import { type AuthorProject, api, formatUserError, getSessionGeneration } from "../../../api";
+import { useConfirm } from "../../../components/ui/confirm-dialog";
 import { type ProjectForm, projectForm } from "../projectMetadata";
 
 function coverAndRest(form: ProjectForm) {
@@ -34,18 +35,24 @@ export function useDraftCoverRecovery({
   onNotice: (message: string) => void;
   onError: (message: string) => void;
 }) {
+  const confirm = useConfirm();
   return async function readSavedCover() {
     if (busy || !workingVersionId) return;
     const previous = coverAndRest(JSON.parse(savedForm) as ProjectForm);
     const hasUnsavedFraming = JSON.stringify(previous.fields) !== JSON.stringify(coverAndRest(form).fields);
-    if (
-      (pending || hasUnsavedFraming) &&
-      !window.confirm("读取已保存的封面将放弃此处未保存的选图或构图，其他资料会保留。继续吗？")
-    )
-      return;
     const session = getSessionGeneration();
     const generation = currentGeneration();
     const active = () => session === getSessionGeneration() && generation === currentGeneration();
+    if (pending || hasUnsavedFraming) {
+      const ok = await confirm({
+        title: "读取已保存的封面？",
+        description: "读取已保存的封面将放弃此处未保存的选图或构图，其他资料会保留。",
+        confirmLabel: "继续读取",
+        tone: "danger",
+        dedupeKey: "draft-cover-recovery",
+      });
+      if (!ok || !active()) return;
+    }
     setBusy(true);
     try {
       const { items } = await api.myProjects();

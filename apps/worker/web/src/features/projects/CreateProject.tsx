@@ -1,6 +1,7 @@
 import { Bot, KeyRound } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, formatUserError, getSessionGeneration } from "../../api";
+import { useConfirm } from "../../components/ui/confirm-dialog";
 import { useBeforeUnload } from "../../hooks/useBeforeUnload";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import {
@@ -81,9 +82,12 @@ export function CreateProject({
   onNotice: (message: string) => void;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
+  const confirm = useConfirm();
   const [activeTab, setActiveTab] = useState<CreateTabId>("profile");
   const [form, setForm] = useState<ProjectForm>(emptyForm);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
   const wrapperRef = useRef<HTMLElement | null>(null);
   const topBarRef = useSyncStickyTopBarHeight(wrapperRef);
   const focusNonceRef = useRef(0);
@@ -101,8 +105,18 @@ export function CreateProject({
 
   useBeforeUnload(dirty || busy, onDirtyChange);
 
-  function cancel(): void {
-    if (busy || (dirty && !window.confirm("新项目资料尚未保存，确定放弃？"))) return;
+  async function cancel(): Promise<void> {
+    if (busy) return;
+    if (dirty) {
+      const ok = await confirm({
+        title: "放弃新建项目？",
+        description: "新项目资料尚未保存，离开后已填写的内容会丢失。",
+        confirmLabel: "放弃并返回",
+        tone: "danger",
+        dedupeKey: "create-project-cancel",
+      });
+      if (!ok || busyRef.current) return;
+    }
     onDirtyChange?.(false);
     onCancel();
   }
@@ -250,7 +264,7 @@ export function CreateProject({
         headerRef={topBarRef}
         title={form.title.trim() || "新建项目"}
         backDisabled={busy}
-        onBack={cancel}
+        onBack={() => void cancel()}
         subtitle="草稿不会公开 · 创建后即可上传世界书、正则与开局设定"
         titleMeta={
           <>
@@ -385,7 +399,7 @@ export function CreateProject({
               <button
                 type="button"
                 disabled={busy}
-                onClick={intent.restart}
+                onClick={() => void intent.restart()}
                 className="inline-flex h-8 shrink-0 items-center rounded-md border border-border-strong bg-surface-raised px-3 text-xs text-ink hover:border-accent disabled:opacity-50"
               >
                 另建一份

@@ -221,9 +221,9 @@ export function WorkshopWorkspaces({
           onCreated={(projectId) => {
             onDirtyChange(false);
             setInitialProjectSelection({ id: projectId, tab: "release", nonce: Date.now() });
-            setView("projects");
+            void setView("projects");
           }}
-          onCancel={() => setView("projects")}
+          onCancel={() => void setView("projects")}
           onOpenAgentSkill={onOpenAgentSkill}
           onOpenSubmissionToken={canManageSubmissionToken ? onOpenSubmissionToken : undefined}
           onError={setError}
@@ -245,7 +245,7 @@ export function WorkshopWorkspaces({
         onInitialSelectionConsumed={() => setInitialProjectSelection(null)}
         onPublication={onPublication}
         onPendingSubmissionResolved={onPendingSubmissionResolved}
-        onCreate={() => setView("create")}
+        onCreate={() => void setView("create")}
         onOpenAgentSkill={onOpenAgentSkill}
         onPreview={(project, opener) => {
           detailOpener.current = opener;
@@ -357,7 +357,7 @@ export function WorkshopWorkspaces({
         }}
         onUninstall={(item) => instanceOperation(item, "uninstall")}
         onMigrate={(item) => instanceOperation(item, "migrate")}
-        onReinstall={() => setView("browse")}
+        onReinstall={() => void setView("browse")}
         onInspect={inspectInstall}
         onBatchUpdate={runBatchUpdate}
       />

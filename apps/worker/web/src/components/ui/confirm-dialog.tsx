@@ -1,5 +1,6 @@
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { Button } from "./button";
+import { type ConfirmEntry, type ConfirmOptions, createConfirmController } from "./confirm-queue";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./dialog";
 import { Input } from "./input";
 
@@ -9,6 +10,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
+  cancelLabel = "取消",
   danger = false,
   busy = false,
   confirmDisabled = false,
@@ -23,6 +25,7 @@ export function ConfirmDialog({
   title: string;
   description?: ReactNode;
   confirmLabel: string;
+  cancelLabel?: string;
   danger?: boolean;
   busy?: boolean;
   confirmDisabled?: boolean;
@@ -49,7 +52,8 @@ export function ConfirmDialog({
   return (
     <Dialog open={open} onOpenChange={(next) => (next || busy ? undefined : onCancel())}>
       <DialogContent
-        className="confirm-dialog max-h-[calc(100dvh-32px)] overflow-y-auto"
+        className="confirm-dialog z-[80] max-h-[calc(100dvh-32px)] overflow-y-auto"
+        overlayClassName="z-[80]"
         maxWidth="max-w-[480px]"
         onCloseAutoFocus={onCloseAutoFocus}
       >
@@ -84,7 +88,7 @@ export function ConfirmDialog({
         ) : null}
         <div className="flex justify-end gap-2 px-5 py-4">
           <Button type="button" variant="secondary" onClick={onCancel} disabled={busy}>
-            取消
+            {cancelLabel}
           </Button>
           <Button
             type="button"
@@ -99,4 +103,77 @@ export function ConfirmDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+type ConfirmFn = (options: ConfirmOptions) => Promise<boolean>;
+
+const ConfirmContext = createContext<ConfirmFn | null>(null);
+
+function focusIfReachable(target: HTMLElement | null): void {
+  if (target?.isConnected && !target.closest("[inert]")) {
+    target.focus({ preventScroll: true });
+  }
+}
+
+export function ConfirmProvider({ children }: { children: ReactNode }) {
+  const [active, setActive] = useState<ConfirmEntry | null>(null);
+  const controllerRef = useRef<ReturnType<typeof createConfirmController> | null>(null);
+  if (!controllerRef.current) {
+    controllerRef.current = createConfirmController(setActive);
+  }
+  const lastClosedRef = useRef<{ returnFocus: HTMLElement | null; confirmed: boolean } | null>(null);
+
+  useEffect(() => () => controllerRef.current?.cancelAll(), []);
+
+  const confirm = useCallback<ConfirmFn>((options) => {
+    const returnFocus =
+      typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return controllerRef.current!.request(options, returnFocus);
+  }, []);
+
+  const settle = useCallback((confirmed: boolean) => {
+    const settled = controllerRef.current?.settle(confirmed) ?? null;
+    if (settled) {
+      lastClosedRef.current = { returnFocus: settled.returnFocus, confirmed };
+    }
+  }, []);
+
+  const handleCloseAutoFocus = useCallback((event: Event) => {
+    const closed = lastClosedRef.current;
+    lastClosedRef.current = null;
+    if (!closed) return;
+    event.preventDefault();
+    if (!closed.confirmed) {
+      focusIfReachable(closed.returnFocus);
+      return;
+    }
+    queueMicrotask(() => {
+      if (document.activeElement === document.body || document.activeElement === null) {
+        focusIfReachable(closed.returnFocus);
+      }
+    });
+  }, []);
+
+  return (
+    <ConfirmContext.Provider value={confirm}>
+      {children}
+      <ConfirmDialog
+        open={active !== null}
+        title={active?.options.title ?? ""}
+        description={active?.options.description}
+        confirmLabel={active?.options.confirmLabel ?? "确认"}
+        cancelLabel={active?.options.cancelLabel ?? "取消"}
+        danger={active?.options.tone === "danger"}
+        onConfirm={() => settle(true)}
+        onCancel={() => settle(false)}
+        onCloseAutoFocus={handleCloseAutoFocus}
+      />
+    </ConfirmContext.Provider>
+  );
+}
+
+export function useConfirm(): ConfirmFn {
+  const confirm = useContext(ConfirmContext);
+  if (!confirm) throw new Error("useConfirm must be used within ConfirmProvider");
+  return confirm;
 }

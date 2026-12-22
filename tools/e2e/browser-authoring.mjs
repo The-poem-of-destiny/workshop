@@ -421,14 +421,11 @@ async function checkPendingMembership(page, collectionId, deletedId, api) {
   await obsolete.waitFor({ state: "detached" });
   await editor.getByText(/有勾选的合集已不可用/).waitFor();
   const back = editor.getByRole("button", { name: "返回我的项目" });
-  const [dialog] = await Promise.all([
-    page.waitForEvent("dialog").then(async (prompt) => {
-      await prompt.dismiss();
-      return prompt;
-    }),
-    back.click(),
-  ]);
-  assert(dialog.type() === "confirm" && (await membership.isChecked()), "pending membership survives refresh and stay");
+  const confirmLeave = page.getByRole("dialog", { name: "放弃未保存的修改？", exact: true });
+  await back.click();
+  await confirmLeave.getByRole("button", { name: "取消", exact: true }).click();
+  await confirmLeave.waitFor({ state: "hidden" });
+  assert(await membership.isChecked(), "pending membership survives refresh and stay");
   let writes = 0;
   const countWrites = (req) => {
     if (req.method() === "PUT" && req.url().endsWith("/collections")) writes++;
@@ -489,9 +486,14 @@ async function checkStaleCollectionSave(page, id, api) {
     !(await save.count()) && (await title.inputValue()) === "E2E 本地改名",
     "conflict keeps the draft without offering a stale retry",
   );
-  await Promise.all([page.waitForEvent("dialog").then((d) => d.dismiss()), reload.click()]);
+  const confirmReload = page.getByRole("dialog", { name: "载入最新版并放弃当前修改？", exact: true });
+  await reload.click();
+  await confirmReload.getByRole("button", { name: "取消", exact: true }).click();
+  await confirmReload.waitFor({ state: "hidden" });
   assert((await title.inputValue()) === "E2E 本地改名", "cancelled reload keeps the draft");
-  await Promise.all([page.waitForEvent("dialog").then((d) => d.accept()), reload.click()]);
+  await reload.click();
+  await confirmReload.getByRole("button", { name: "载入最新版", exact: true }).click();
+  await confirmReload.waitFor({ state: "hidden" });
   await save.waitFor();
   assert(
     (await title.inputValue()) === "E2E 系列合集" &&
@@ -595,29 +597,29 @@ async function checkStaleCollectionOrder(ctx) {
           );
           const reload = editor.getByRole("button", { name: "载入最新版" });
           const description = editor.getByRole("textbox", { name: /合集简介/ });
-          const prompts = [];
-          let accept = false;
+          const confirmReload = page.getByRole("dialog", { name: "载入最新版并放弃当前修改？", exact: true });
+          let nativeDialogs = 0;
           const onDialog = async (dialog) => {
-            prompts.push(dialog.message());
-            if (accept) await dialog.accept();
-            else await dialog.dismiss();
+            nativeDialogs += 1;
+            await dialog.dismiss();
           };
           page.on("dialog", onDialog);
           try {
             await reload.click();
             if (changedOrder) {
-              assert(
-                prompts.length === 1 &&
-                  prompts[0].includes("放弃当前未保存的修改") &&
-                  (await description.inputValue()) === "",
-                "stay keeps the order-only draft and the stale editor",
-              );
-              accept = true;
+              await confirmReload.waitFor();
+              await confirmReload.getByText("放弃当前未保存的修改", { exact: false }).waitFor();
+              await confirmReload.getByRole("button", { name: "取消", exact: true }).click();
+              await confirmReload.waitFor({ state: "hidden" });
+              assert((await description.inputValue()) === "", "stay keeps the order-only draft and the stale editor");
               await reload.click();
-              assert(prompts.length === 2, "unchanged form fields do not mask a preserved order-only draft");
+              await confirmReload.waitFor();
+              await confirmReload.getByRole("button", { name: "载入最新版", exact: true }).click();
+              await confirmReload.waitFor({ state: "hidden" });
             } else {
-              assert(prompts.length === 0, "untouched order recovers without a discard prompt");
+              assert((await confirmReload.count()) === 0, "untouched order recovers without a discard prompt");
             }
+            assert(nativeDialogs === 0, "collection reload never triggers native browser confirm()");
             await save.waitFor();
             assert((await description.inputValue()) === latest.description, "latest description loaded explicitly");
             const current = await submit();
@@ -666,17 +668,11 @@ export async function runAuthorCollectionCheck(ctx) {
     await collectionEditor.getByRole("textbox", { name: "合集名称（必填）", exact: true }).fill("E2E 系列合集");
     await collectionEditor.getByRole("checkbox", { name: /E2E Pending/ }).check();
     await collectionEditor.getByRole("checkbox", { name: /E2E Project/ }).check();
-    const [dismissal] = await Promise.all([
-      page.waitForEvent("dialog").then(async (prompt) => {
-        await prompt.dismiss();
-        return prompt;
-      }),
-      page.keyboard.press("Escape"),
-    ]);
-    assert(
-      dismissal.type() === "confirm" && (await collectionEditor.isVisible()),
-      "Escape preserves collection on stay",
-    );
+    const confirmDismiss = page.getByRole("dialog", { name: "放弃合集修改？", exact: true });
+    await page.keyboard.press("Escape");
+    await confirmDismiss.getByRole("button", { name: "取消", exact: true }).click();
+    await confirmDismiss.waitFor({ state: "hidden" });
+    assert(await collectionEditor.isVisible(), "Escape preserves collection on stay");
     // The POST commits, but the follow-up read fails. Recovery must never replay the write.
     let creates = 0;
     page.on("request", (request) => {

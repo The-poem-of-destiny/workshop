@@ -89,7 +89,7 @@ function HeaderDesktopNav({
 }: {
   layoutTier: HeaderLayoutTier;
   view: WorkshopView;
-  setView: (view: WorkshopView) => boolean;
+  setView: (view: WorkshopView) => Promise<boolean>;
   me: ReturnType<typeof useWorkshopSession>["me"];
   reviewer: boolean;
   installedAvailable: boolean;
@@ -110,7 +110,7 @@ function HeaderDesktopNav({
         installedAvailable={installedAvailable}
         installedUpdateCount={installedUpdateCount}
         subscriptionUpdateCount={subscriptionUpdateCount}
-        onNavigate={setView}
+        onNavigate={(target) => void setView(target)}
       />
     </nav>
   );
@@ -360,7 +360,7 @@ export function WorkshopHeader({
   search: ReturnType<typeof useCatalogue>["search"];
   setSearch: ReturnType<typeof useCatalogue>["setSearch"];
   setListRetry: ReturnType<typeof useCatalogue>["setListRetry"];
-  setView: (view: WorkshopView) => boolean;
+  setView: (view: WorkshopView) => Promise<boolean>;
   onBrandHome: () => void;
   connectionStatus: ReturnType<typeof useHostConnection>["connectionStatus"];
   connectionLabel: ReturnType<typeof useHostConnection>["connectionLabel"];
@@ -531,10 +531,12 @@ export function WorkshopHeader({
             onSubmit={(event) => {
               event.preventDefault();
               if (searchTooLong) return;
-              if (!setView("browse")) return;
               const next = searchDraft.trim();
-              if (next && next === search) setListRetry((value) => value + 1);
-              else setSearch(next);
+              void setView("browse").then((moved) => {
+                if (!moved) return;
+                if (next && next === search) setListRetry((value) => value + 1);
+                else setSearch(next);
+              });
             }}
           >
             <button
@@ -553,8 +555,9 @@ export function WorkshopHeader({
                 const next = event.target.value;
                 setSearchDraft(next);
                 if (!next.trim() && search) {
-                  if (!setView("browse")) return;
-                  setSearch("");
+                  void setView("browse").then((moved) => {
+                    if (moved) setSearch("");
+                  });
                 }
               }}
               placeholder="搜索作品、作者、标签或 ID…"
@@ -569,7 +572,11 @@ export function WorkshopHeader({
                 aria-label="清空搜索"
                 onClick={() => {
                   setSearchDraft("");
-                  if (search && setView("browse")) setSearch("");
+                  if (search) {
+                    void setView("browse").then((moved) => {
+                      if (moved) setSearch("");
+                    });
+                  }
                 }}
               >
                 <X className="size-3.5 flex-none" aria-hidden="true" />

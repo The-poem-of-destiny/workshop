@@ -1,5 +1,6 @@
 import type { AuthorProject } from "../../../api";
 import { formatUserError, getSessionGeneration } from "../../../api";
+import { useConfirm } from "../../../components/ui/confirm-dialog";
 import {
   captureDraftFlushScope,
   type DraftFlushOperation,
@@ -68,6 +69,7 @@ export function useDraftMetadataActions(
     onNotice,
     onError,
   } = options;
+  const confirm = useConfirm();
   const feedback = useMetadataFeedback(
     form,
     `${entry.project.id}:${workingVersionId}`,
@@ -81,16 +83,17 @@ export function useDraftMetadataActions(
       return;
     }
     if (feedback.first) return feedback.locate();
-    if (
-      assets.worldbook &&
-      !assets.worldbookUploaded &&
-      worldbookEstimateDirty &&
-      !window.confirm("保存新世界书后将以已保存的估算和新文件为准。确定继续并保存？")
-    ) {
-      return;
-    }
     const scope = captureDraftFlushScope(assets);
     const { session, isCurrent } = scope;
+    if (assets.worldbook && !assets.worldbookUploaded && worldbookEstimateDirty) {
+      const ok = await confirm({
+        title: "继续保存草稿？",
+        description: "保存新世界书后将以已保存的估算和新文件为准。",
+        confirmLabel: "继续并保存",
+        dedupeKey: "draft-save-worldbook-estimate",
+      });
+      if (!ok || !isCurrent()) return;
+    }
 
     setBusy(true);
     try {

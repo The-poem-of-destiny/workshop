@@ -1,5 +1,6 @@
 import { type Dispatch, type RefObject, type SetStateAction, useState } from "react";
 import { type AuthorProject, api, getSessionGeneration } from "../../../api";
+import { useConfirm } from "../../../components/ui/confirm-dialog";
 
 export function useArchiveReload(
   { selectedId, checkCover, dirty }: { selectedId: string | null; checkCover: boolean; dirty: boolean },
@@ -15,10 +16,21 @@ export function useArchiveReload(
     refresh: (scope: "visibility") => Promise<void>;
   },
 ) {
+  const confirm = useConfirm();
   const [reloadedEditor, setReloadedEditor] = useState<{ projectId: string; serial: number } | null>(null);
 
   async function reloadProject() {
-    if (dirty && !window.confirm("刷新项目可能会丢失未保存的修改和未上传的文件，确定刷新吗？")) return false;
+    const session = getSessionGeneration();
+    if (dirty) {
+      const ok = await confirm({
+        title: "确定刷新项目？",
+        description: "刷新项目可能会丢失未保存的修改和未上传的文件。",
+        confirmLabel: "确认刷新",
+        tone: "danger",
+        dedupeKey: "archive-reload-project",
+      });
+      if (!ok || session !== getSessionGeneration()) return false;
+    }
     await refresh("visibility");
     return true;
   }
@@ -26,9 +38,18 @@ export function useArchiveReload(
   async function reloadArchiveProject(minimumVersion: number): Promise<boolean> {
     if (!selectedId) return false;
     if (checkCover) throw new Error("请先取消并核对上次保存的封面，再刷新项目。");
-    if (dirty && !window.confirm("刷新会放弃此编辑页里未保存的修改和未上传的文件，确定刷新吗？")) return false;
-    const generation = ++refreshGeneration.current;
     const session = getSessionGeneration();
+    if (dirty) {
+      const ok = await confirm({
+        title: "确定刷新并放弃当前修改？",
+        description: "刷新会放弃此编辑页里未保存的修改和未上传的文件。",
+        confirmLabel: "放弃并刷新",
+        tone: "danger",
+        dedupeKey: "archive-reload-editor",
+      });
+      if (!ok || session !== getSessionGeneration()) return false;
+    }
+    const generation = ++refreshGeneration.current;
     setLoading(true);
     try {
       const { items } = await api.myProjects();
