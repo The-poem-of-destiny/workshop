@@ -65,6 +65,9 @@ function makeLegacyDom() {
         list.filter((item) => item !== fn),
       );
     }
+    getBoundingClientRect() {
+      return { width: 390, height: 804 };
+    }
     focus() {}
     querySelector() {
       return null;
@@ -82,7 +85,7 @@ function makeLegacyDom() {
     body,
     activeElement: null,
     createElement(tag) {
-      return new FakeNode(tag);
+      return Object.assign(new FakeNode(tag), { ownerDocument: doc });
     },
     createTextNode(text) {
       return { nodeType: 3, textContent: String(text) };
@@ -524,7 +527,10 @@ test("built tavern-client falls back to non-blocking DOM toast (never host.alert
   const toast = stack && findNode(stack, (node) => node.attributes?.get("role") === "alert");
   assert.ok(toast, "must render non-blocking fallback toast with role=alert");
   const toastText = collectText(toast);
-  assert.ok(toastText.includes("无法打开创意工坊窗口"), `unexpected toast text: ${toastText}`);
+  assert.ok(
+    toastText.includes("协议") && toastText.includes("重试") && toastText.includes("日志查看器"),
+    `unexpected toast text: ${toastText}`,
+  );
   const closeBtn = findNode(toast, (node) => node.tag === "button");
   assert.ok(closeBtn, "fallback toast must include a close button");
   closeBtn.listeners.get("click")[0]();

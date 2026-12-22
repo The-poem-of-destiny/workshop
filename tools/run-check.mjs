@@ -80,6 +80,8 @@ async function runTask(task) {
     for (const cmd of task.chain) {
       const result = await runCommand(cmd);
       outputs.push(result.output);
+      // The successful compatibility pass can still report advisory risks.
+      if (result.code === 0 && cmd[1] === "check:compat") process.stdout.write(result.output);
       if (result.code !== 0) {
         return { name: task.name, code: result.code, ms: Date.now() - start, output: outputs.join("") };
       }

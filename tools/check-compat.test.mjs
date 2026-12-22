@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import test from "node:test";
-import { checkCssBundle, checkJsBundle } from "./check-compat.mjs";
+import { checkCssBundle, checkJsBundle, runCompatChecks } from "./check-compat.mjs";
 
 test("checkJsBundle rejects ES2021+ syntax and banned post-Chrome-83 APIs", () => {
   assert.deepEqual(
@@ -58,7 +61,7 @@ test("checkJsBundle rejects ES2021+ syntax and banned post-Chrome-83 APIs", () =
   assert.equal(embedded.length, 2);
 });
 
-test("checkCssBundle rejects unsupported modern CSS, unpatched color-mix fallbacks, and unguarded scale/rotate", () => {
+test("checkCssBundle blocks layout and contrast risks and warns about missing decorative fallbacks", () => {
   const okCss = [
     ".box{top:0;right:0;bottom:0;left:0;padding-left:8px;padding-right:8px;height:100vh;height:100dvh}",
     ".dialog{translate:var(--tw-translate-x) var(--tw-translate-y)}",
@@ -68,7 +71,9 @@ test("checkCssBundle rejects unsupported modern CSS, unpatched color-mix fallbac
     "@media (min-width:48rem){.box{background-color:rgba(207,169,110,0.1)}}",
     "@supports (color:color-mix(in lab, red, red)){.box{background-color:color-mix(in oklab, var(--accent) 10%, transparent)}}",
   ].join("");
-  assert.deepEqual(checkCssBundle(okCss, { file: "ok.css" }), []);
+  const warnings = [];
+  assert.deepEqual(checkCssBundle(okCss, { file: "ok.css", warnings }), []);
+  assert.deepEqual(warnings, []);
 
   const badCss = [
     "@layer utilities{.a{inset:0;padding-inline:8px;height:100dvh;translate:0 0;scale:2;rotate:45deg;color:oklab(0.5 0.1 0.1)}}",
@@ -77,7 +82,7 @@ test("checkCssBundle rejects unsupported modern CSS, unpatched color-mix fallbac
     ".bg-warning,.bg-warning\\/6{background-color:var(--warning)}@supports (color:color-mix(in lab, red, red)){.bg-warning\\/6{background-color:color-mix(in oklab, var(--warning) 6%, transparent)}}",
     ".chip-bg{background-color:var(--chip-hue)}@supports (color:color-mix(in lab, red, red)){.chip-bg{background-color:color-mix(in srgb, var(--chip-hue) 8%, #ffffff09)}}",
   ].join("");
-  const failures = checkCssBundle(badCss, { file: "bad.css" });
+  const failures = checkCssBundle(badCss, { file: "bad.css", warnings });
   assert.ok(failures.some((f) => f.includes("@layer")));
   assert.ok(failures.some((f) => f.includes("@media range")));
   assert.ok(failures.some((f) => f.includes("inset")));
@@ -87,8 +92,49 @@ test("checkCssBundle rejects unsupported modern CSS, unpatched color-mix fallbac
   assert.ok(failures.some((f) => f.includes("oklab()/oklch()")));
   assert.ok(failures.some((f) => f.includes("vh fallback")));
   assert.ok(failures.some((f) => f.includes("@supports not (translate:0)")));
-  assert.ok(failures.some((f) => f.includes("@supports not (scale:1)")));
-  assert.ok(failures.some((f) => f.includes("@supports not (rotate:0deg)")));
+  assert.ok(warnings.some((f) => f.includes("@supports not (scale:1)")));
+  assert.ok(warnings.some((f) => f.includes("@supports not (rotate:0deg)")));
   assert.ok(failures.some((f) => f.includes("var(--warning)")));
   assert.ok(failures.some((f) => f.includes("var(--chip-hue)")));
+});
+
+test("only isolated checker APIs and decoration may degrade, never entry APIs, syntax or placement", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "workshop-compat-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  function put(path, text) {
+    const file = join(root, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  }
+
+  const web = "apps/worker/web/dist";
+  const worker = "assets/checker.worker-build.js";
+  const client = "apps/tavern-client/dist/index.js";
+  put(client, "document.body.appendChild(node)");
+  put("apps/tavern-client/dist/compatibility/index.js", "void 0");
+  put("packages/content/dist/browser-checker.js", "void 0");
+  put(
+    `${web}/.vite/manifest.json`,
+    JSON.stringify({
+      checker: { isWorkerEntry: true, src: "src/lib/checker.worker.ts", file: worker },
+    }),
+  );
+  put(`${web}/assets/index.js`, "void 0");
+  put(`${web}/${worker}`, "items.toSorted()");
+  put(`${web}/assets/index.css`, ".cover{scale:4.8}.arrow{rotate:90deg}");
+  const optional = runCompatChecks(root);
+  assert.deepEqual(optional.failures, []);
+  assert.equal(optional.warnings.length, 3);
+  assert.ok(optional.warnings.some((w) => w.includes("toSorted")));
+
+  put(client, "el.replaceChildren(node)");
+  put(`${web}/assets/checker.worker-client.js`, "items.toSorted()");
+  put(`${web}/assets/index.js`, "el.replaceChildren(node)");
+  put(`${web}/${worker}`, "a ||= b");
+  put(`${web}/assets/index.css`, ".dialog{translate:-50% -50%}");
+  const { failures } = runCompatChecks(root);
+  assert.equal(failures.filter((f) => f.includes("replaceChildren")).length, 2);
+  assert.ok(failures.some((f) => f.includes("checker.worker-client.js") && f.includes("toSorted")));
+  assert.ok(failures.some((f) => f.includes("ES2020 syntax violation")));
+  assert.ok(failures.some((f) => f.includes("translate:0")));
 });
