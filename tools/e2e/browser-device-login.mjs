@@ -15,6 +15,8 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
       async () => {
         const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
         const release = Promise.withResolvers();
+        const resumeHome = Promise.withResolvers();
+        let holdHome = false;
         try {
           await observePage(page);
           let creates = 0,
@@ -31,6 +33,7 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
           );
           await page.route(siteOrigin + "/**", async (route) => {
             const { pathname, search } = new URL(route.request().url());
+            if (holdHome && pathname === "/api/v1/home") await resumeHome.promise;
             if (pathname === "/api/v1/auth/flows") {
               creates++;
               return route.fulfill({
@@ -72,6 +75,7 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
           if (state === "expired") {
             const src = await page.locator("iframe").getAttribute("src");
             await page.locator("iframe").evaluate((el) => el.remove());
+            holdHome = true;
             // Only advance the clock after the old document has been destroyed.
             await page.clock.install({ time: new Date(Date.now() + 180_000) });
             await page.evaluate((url) => {
@@ -79,9 +83,25 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
               iframe.src = url;
               document.body.append(iframe);
             }, src);
-            await frame.getByRole("alert").filter({ hasText: "已过期" }).waitFor();
+            const expired = frame.getByRole("alert").filter({ hasText: "已过期" });
+            const catalogueReady = frame
+              .locator("[data-project-id]")
+              .or(frame.getByText("暂无项目", { exact: true }))
+              .first();
+            await expired.waitFor();
+            // The catalogue's own successful first load must not dismiss session feedback.
+            const homeReady = page.waitForResponse(
+              (response) => new URL(response.url()).pathname === "/api/v1/home" && response.ok(),
+            );
+            resumeHome.resolve();
+            await homeReady;
+            await catalogueReady.waitFor({ state: "attached" });
+            assert.equal(await expired.isVisible(), true);
+            await expired.getByRole("button", { name: "关闭提示" }).click();
+            await expired.waitFor({ state: "detached" });
             await page.locator("iframe").evaluate((el) => el.replaceWith(el.cloneNode()));
             await login.waitFor();
+            await catalogueReady.waitFor({ state: "attached" });
             assert.equal(await frame.getByRole("alert").filter({ hasText: "已过期" }).count(), 0);
             assert.equal(creates, 1);
             assert.equal(redeems, 0);
@@ -107,6 +127,7 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
           assert.equal(creates, 1);
           assert.equal(redeems, 1);
         } finally {
+          resumeHome.resolve();
           release.resolve();
           await page.unrouteAll({ behavior: "wait" });
           await page.close();

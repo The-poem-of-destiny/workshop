@@ -14,9 +14,8 @@ export function WorkshopMessages({
   view,
   error,
   errorDetail,
-  setError,
+  dismissError,
   authInviteHint,
-  clearAuthInviteHint,
   pendingPolicyUser,
   onOpenPolicy,
   sessionError,
@@ -29,9 +28,8 @@ export function WorkshopMessages({
   view: ReturnType<typeof useWorkshopNavigation>["view"];
   error: string | null;
   errorDetail?: string | null;
-  setError: (message: string | null) => void;
+  dismissError: () => void;
   authInviteHint?: boolean;
-  clearAuthInviteHint?: () => void;
   pendingPolicyUser?: MeResponse["user"] | null;
   onOpenPolicy?: () => void;
   sessionError: boolean;
@@ -123,10 +121,7 @@ export function WorkshopMessages({
                   <button
                     type="button"
                     className="flex-none border-0 bg-transparent text-md leading-none text-inherit"
-                    onClick={() => {
-                      setError(null);
-                      clearAuthInviteHint?.();
-                    }}
+                    onClick={dismissError}
                     aria-label="关闭提示"
                   >
                     ×

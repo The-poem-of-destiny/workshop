@@ -601,7 +601,8 @@ export function App() {
     setPolicyDialogOpen,
     completePolicy,
     authInviteHint,
-    clearAuthInviteHint,
+    loginError,
+    dismissLoginError,
     logout,
     login,
     loginFallback,
@@ -610,7 +611,6 @@ export function App() {
     sessionError,
   } = useWorkshopSession({
     embedded,
-    setError,
     setNotice,
     setView,
     resetAuthView,
@@ -781,11 +781,10 @@ export function App() {
           <WorkshopMessages
             site={site}
             view={view}
-            error={error}
-            errorDetail={errorDetail}
-            setError={setError}
-            authInviteHint={authInviteHint}
-            clearAuthInviteHint={clearAuthInviteHint}
+            error={loginError ?? error}
+            errorDetail={loginError ? null : errorDetail}
+            dismissError={loginError ? dismissLoginError : () => setError(null)}
+            authInviteHint={Boolean(loginError && authInviteHint)}
             pendingPolicyUser={pendingPolicyUser}
             onOpenPolicy={() => setPolicyDialogOpen(true)}
             sessionError={sessionError}
