@@ -236,12 +236,14 @@ export async function checkTavernStartup({ browser, check, base, screenshot, obs
         await open();
         await failure.getByText(/WebView 111/).waitFor();
         assert.equal(await frame.getAttribute("src"), null);
+        const unsupportedFrame = await frame.elementHandle();
         await screenshot(page, `tt-unsupported-${device}`);
         await failure.getByRole("button", { name: "重试" }).click();
         await page.clock.fastForward(16_000);
         await failure.getByText(/WebView 111/).waitFor();
         const layoutLogs = (await logs()).slice(entries.length).filter(({ level }) => level === "error");
-        assert.equal(layoutLogs.length, 2);
+        assert.equal(await unsupportedFrame.evaluate((node) => node.isConnected), false);
+        assert.equal(layoutLogs.length, 1, "immediate retry deduplicates layout failures and cancels the timeout");
         for (const entry of layoutLogs) assert.match(entry.text, /CW-LAYOUT/);
         await close.click();
         await frame.waitFor({ state: "detached" });
