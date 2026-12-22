@@ -30,8 +30,6 @@ export type PublicRead = {
 const JAVASCRIPT_CONTENT_TYPE = "text/javascript; charset=utf-8";
 const CHECKER_CONTENT_TYPES: Record<string, string> = {
   "browser-checker.js": JAVASCRIPT_CONTENT_TYPE,
-  "upload-checker.mjs": JAVASCRIPT_CONTENT_TYPE,
-  "review-checker.mjs": JAVASCRIPT_CONTENT_TYPE,
   "manifest.json": "application/json; charset=utf-8",
   "NOTICES.txt": "text/plain; charset=utf-8",
 };

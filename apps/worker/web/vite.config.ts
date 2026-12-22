@@ -73,6 +73,17 @@ export default defineConfig(({ command, mode }) => {
       proxy: localPreview && apiOrigin ? { "/api": apiOrigin, "/assets": apiOrigin, "/client": apiOrigin } : undefined,
     },
     publicDir: "public",
+    worker: {
+      format: "iife",
+      rolldownOptions: {
+        output: {
+          minify: {
+            compress: { target: ["es2020", "chrome83", "safari14"] },
+            mangle: true,
+          },
+        },
+      },
+    },
     build: {
       outDir: "dist",
       emptyOutDir: true,

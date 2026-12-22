@@ -8,8 +8,9 @@
     "apps/worker/src/index.ts": ["exports"],
     // Standalone esbuild IIFE bundle entry (`window.PoemEjsChecker`).
     "tools/checker-browser-entry.mjs": ["exports"],
-    // Handwritten ambient declarations mirroring packages/content/src/index.mjs.
-    "packages/content/src/index.d.ts": ["exports"]
+    // Handwritten ambient declarations mirroring packages/content/src/index.mjs & policy-utils.mjs.
+    "packages/content/src/index.d.ts": ["exports"],
+    "packages/content/src/policy-utils.d.ts": ["exports"]
   },
   "workspaces": {
     ".": {
@@ -43,14 +44,8 @@
       "project": ["src/**/*.ts", "scripts/*.mjs", "test/*.mjs"]
     },
     "packages/content": {
-      // Package exports are discovered from package.json. These extra
-      // Worker entries are built dynamically by scripts/build.mjs.
-      "entry": [
-        "src/ejs-checker/upload-worker.mjs",
-        "src/ejs-checker/review-worker.mjs",
-        "scripts/*.mjs",
-        "test/*.test.mjs"
-      ],
+      // Package exports are discovered from package.json.
+      "entry": ["scripts/*.mjs", "test/*.test.mjs"],
       "project": ["src/**/*.mjs", "scripts/*.mjs", "test/*.mjs"]
     },
     "packages/contracts": {

@@ -1,10 +1,5 @@
-import {
-  analyzeProjectCodeV2,
-  type CheckerFile,
-  type CheckerReport,
-  evaluateServerBudgetUsage,
-  LOCAL_CHECKER_LIMITS,
-} from "@workshop/content";
+import type { CheckerFile, CheckerReport } from "@workshop/content";
+import { evaluateServerBudgetUsage } from "@workshop/content/policy-utils";
 import {
   type BaselineExemptionResult,
   CONTENT_CARRIER_KINDS,
@@ -27,6 +22,7 @@ import {
   type PublishedBaseline,
   subscribeSessionChange,
 } from "../../../api";
+import { analyzeProjectCodeInWorker, isCheckerAbortError } from "../../../lib/checkerWorkerClient";
 import type { ProjectForm } from "../projectMetadata";
 import type { LocalCheck } from "./checker";
 
@@ -227,55 +223,49 @@ export function usePublishedBaseline(input: {
 
   useEffect(() => {
     if (!shouldFetchBaseline || !publishedBaseline || !cacheKey) return;
-    let cancelled = false;
-    let yieldTimer: ReturnType<typeof setTimeout> | null = null;
+    const controller = new AbortController();
     const expectedSession = session;
+    const isStale = () => controller.signal.aborted || getSessionGeneration() !== expectedSession;
     const kindsToLoad = CONTENT_CARRIER_KINDS.filter((kind) => publishedBaseline.contentHashes[kind] !== null);
-    void Promise.all(
-      kindsToLoad.map(async (kind): Promise<ContentFileSnapshot | null> => {
-        try {
-          const raw = await api.authorAsset(projectId, publishedBaseline.versionId, kind);
-          return { kind, text: JSON.stringify(raw), sha256: publishedBaseline.contentHashes[kind] };
-        } catch (reason) {
-          if (reason instanceof ApiError && reason.status === 404) return null;
-          throw reason;
-        }
-      }),
-    )
-      .then((results) => {
-        if (cancelled || getSessionGeneration() !== expectedSession) return;
+    void (async () => {
+      try {
+        const results = await Promise.all(
+          kindsToLoad.map(async (kind): Promise<ContentFileSnapshot | null> => {
+            try {
+              const raw = await api.authorAsset(projectId, publishedBaseline.versionId, kind);
+              return { kind, text: JSON.stringify(raw), sha256: publishedBaseline.contentHashes[kind] };
+            } catch (reason) {
+              if (reason instanceof ApiError && reason.status === 404) return null;
+              throw reason;
+            }
+          }),
+        );
+        if (isStale()) return;
         const files = results.filter((item): item is ContentFileSnapshot => item !== null);
-        // Yield a macrotask before heavy synchronous baseline AST analysis so UI stays responsive.
-        yieldTimer = setTimeout(() => {
-          yieldTimer = null;
-          if (cancelled || getSessionGeneration() !== expectedSession) return;
-          try {
-            const checkerFiles: CheckerFile[] = files.map((file) => ({
-              fileName: `${file.kind}.json`,
-              type: file.kind,
-              text: file.text,
-            }));
-            const report = analyzeProjectCodeV2(checkerFiles, {
-              variableUsage: publishedBaseline.variableUsage ?? null,
-              enforceVariableUsage: true,
-              limits: LOCAL_CHECKER_LIMITS,
-            });
-            const entry: BaselineCacheEntry = { files, report, cachedIndex: null };
-            baselineCache.set(cacheKey, entry);
-            setLoaded({ key: cacheKey, nonce: reloadNonce, entry, error: null });
-          } catch (reason: unknown) {
-            if (cancelled || getSessionGeneration() !== expectedSession) return;
-            setLoaded({ key: cacheKey, nonce: reloadNonce, entry: null, error: formatUserError(reason) });
-          }
-        }, 0);
-      })
-      .catch((reason: unknown) => {
-        if (cancelled || getSessionGeneration() !== expectedSession) return;
+        const checkerFiles: CheckerFile[] = files.map((file) => ({
+          fileName: `${file.kind}.json`,
+          type: file.kind,
+          text: file.text,
+        }));
+        const report = await analyzeProjectCodeInWorker(
+          checkerFiles,
+          {
+            variableUsage: publishedBaseline.variableUsage ?? null,
+            enforceVariableUsage: true,
+          },
+          controller.signal,
+        );
+        if (isStale()) return;
+        const entry: BaselineCacheEntry = { files, report, cachedIndex: null };
+        baselineCache.set(cacheKey, entry);
+        setLoaded({ key: cacheKey, nonce: reloadNonce, entry, error: null });
+      } catch (reason: unknown) {
+        if (isStale() || isCheckerAbortError(reason)) return;
         setLoaded({ key: cacheKey, nonce: reloadNonce, entry: null, error: formatUserError(reason) });
-      });
+      }
+    })();
     return () => {
-      cancelled = true;
-      if (yieldTimer !== null) clearTimeout(yieldTimer);
+      controller.abort();
     };
   }, [shouldFetchBaseline, publishedBaseline, cacheKey, projectId, session, reloadNonce]);
 

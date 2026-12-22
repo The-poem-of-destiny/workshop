@@ -2,11 +2,6 @@ export const CHECK_POLICY_VERSION = "PW-CODE-POLICY-2026-12-21.1";
 
 import { isTrustedStaticMediaUrl } from "../external-links/policy.mjs";
 
-export {
-  TRUSTED_MEDIA_HOSTS as trustedAssetHosts,
-  TRUSTED_MEDIA_PROXY_HOSTS as trustedMediaProxyHosts,
-} from "../external-links/policy.mjs";
-
 const CHARINFO_MANAGED_BLOCK_START = "<%# char-info-ejs-builder:start:v2 %>";
 const CHARINFO_MANAGED_BLOCK_END = "<%# char-info-ejs-builder:end:v2 %>";
 

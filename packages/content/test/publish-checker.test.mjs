@@ -17,8 +17,6 @@ function makeFixtureDir() {
   const distDir = join(dir, "dist");
   const committedPath = join(dir, "bundle-manifest.json");
   const files = {
-    "upload-checker.mjs": "export const upload = 1;\n",
-    "review-checker.mjs": "export const review = 2;\n",
     "browser-checker.js": "globalThis.PoemEjsChecker = {};\n",
     "NOTICES.txt": "MIT\n",
   };

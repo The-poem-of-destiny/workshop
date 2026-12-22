@@ -11,6 +11,10 @@
     },
     "./checker": "./src/ejs-checker/index.mjs",
     "./external-links": "./src/external-links/collect.mjs",
+    "./policy-utils": {
+      "types": "./src/policy-utils.d.ts",
+      "import": "./src/policy-utils.mjs"
+    },
     "./bundle-manifest": "./src/bundle-manifest.json"
   },
   "scripts": {

@@ -73,7 +73,7 @@ function flushMicrotasks() {
 }
 
 describe("buildProjectExternalLinksSummaryAsync", () => {
-  it("yields across multiple batches and produces merged results identical to single-pass scanning", async () => {
+  it("merges external links across description, requirements, and all content carriers in a single pass", async () => {
     const input = {
       description: "说明见 https://docs.example.org/guide",
       requirements: { notes: "更多 https://docs.example.org/guide 与 https://wiki.example.net/faq" },
@@ -96,53 +96,24 @@ describe("buildProjectExternalLinksSummaryAsync", () => {
       ],
     };
 
-    let macrotaskRan = false;
-    setTimeout(() => {
-      macrotaskRan = true;
-    }, 0);
-    const slicedSummary = await buildProjectExternalLinksSummaryAsync(input, {
-      timeSliceMs: 0,
-      batchSize: 2,
-    });
-    const singleBatchSummary = await buildProjectExternalLinksSummaryAsync(input, {
-      timeSliceMs: Number.POSITIVE_INFINITY,
-      batchSize: 100,
-    });
+    const summary = await buildProjectExternalLinksSummaryAsync(input);
 
-    expect(macrotaskRan).toBe(true);
-    expect(slicedSummary).toEqual(singleBatchSummary);
-    expect(slicedSummary.totalLinks).toBe(11);
-    expect(slicedSummary.hasScriptLinks).toBe(true);
-    expect(slicedSummary.highestRisk).toBe("high");
+    expect(summary.totalLinks).toBe(11);
+    expect(summary.hasScriptLinks).toBe(true);
+    expect(summary.highestRisk).toBe("high");
 
-    // Cross-batch merging keeps all sources for the same URL.
-    const docsLink = slicedSummary.hostGroups
+    // Cross-source merging keeps all sources for the same URL.
+    const docsLink = summary.hostGroups
       .find((group) => group.hostname === "docs.example.org")
       ?.links.find((link) => link.url === "https://docs.example.org/guide");
     expect(docsLink?.sources).toEqual(["description", "requirements", "worldbook"]);
   });
 
-  it("honors AbortSignal immediately before and during time-sliced scanning", async () => {
+  it("rejects immediately when passed an already-aborted AbortSignal", async () => {
     const preAborted = new AbortController();
     preAborted.abort();
     await expect(
-      buildProjectExternalLinksSummaryAsync(
-        { description: "https://example.com/a" },
-        { signal: preAborted.signal, timeSliceMs: 0, batchSize: 1 },
-      ),
-    ).rejects.toMatchObject({ name: "AbortError" });
-
-    const midController = new AbortController();
-    const entries = Array.from({ length: 12 }, (_, idx) => ({
-      content: `https://chunk-${idx}.example.test/page`,
-    }));
-
-    setTimeout(() => midController.abort(), 0);
-    await expect(
-      buildProjectExternalLinksSummaryAsync(
-        { worldbookEntries: entries },
-        { signal: midController.signal, timeSliceMs: 0, batchSize: 1 },
-      ),
+      buildProjectExternalLinksSummaryAsync({ description: "https://example.com/a" }, { signal: preAborted.signal }),
     ).rejects.toMatchObject({ name: "AbortError" });
   });
 

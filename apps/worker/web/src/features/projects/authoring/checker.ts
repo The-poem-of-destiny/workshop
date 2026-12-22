@@ -1,16 +1,11 @@
-import {
-  analyzeProjectCodeV2,
-  type CheckerBudgetUsage,
-  type CheckerFile,
-  type CheckerFinding,
-  type CheckerReport,
-  type CheckerVariableUsage,
-  isBlockingFinding,
-  LOCAL_CHECKER_LIMITS,
-  parseCodeCheckInput,
-  routeGate,
-  toUploaderCodeCheck,
+import type {
+  CheckerBudgetUsage,
+  CheckerFile,
+  CheckerFinding,
+  CheckerReport,
+  CheckerVariableUsage,
 } from "@workshop/content";
+import { isBlockingFinding, parseCodeCheckInput, routeGate, toUploaderCodeCheck } from "@workshop/content/policy-utils";
 import {
   CONTENT_CARRIER_KINDS,
   CONTENT_CARRIER_LABELS,
@@ -19,6 +14,7 @@ import {
   validateProjectContent,
   validateProjectContentText,
 } from "@workshop/domain";
+import { analyzeProjectCodeInWorker } from "../../../lib/checkerWorkerClient";
 import type { RegexAsset, StartAsset, WorldbookAsset } from "./preview";
 import { previewVariableDeclarations, type VariableDeclarationPreview } from "./variableDeclarationPreview";
 
@@ -194,11 +190,12 @@ function withLocalDeclarationActions(report: CheckerReport): CheckerReport {
   return changed ? { ...report, findings } : report;
 }
 
-export function runLocalCheck(
+export async function runLocalCheck(
   pending: CheckerFile[],
   variableUsage: CheckerVariableUsage | null,
   draft: DraftFiles,
-): { check: LocalCheck | null; variablePreview: VariableDeclarationPreview } {
+  signal?: AbortSignal,
+): Promise<{ check: LocalCheck | null; variablePreview: VariableDeclarationPreview }> {
   const files = previewFiles(draft, pending);
   if (!Array.isArray(files)) return { check: null, variablePreview: files };
   if (!files.length) {
@@ -215,11 +212,14 @@ export function runLocalCheck(
       },
     };
   }
-  const rawReport = analyzeProjectCodeV2(files, {
-    variableUsage,
-    enforceVariableUsage: true,
-    limits: LOCAL_CHECKER_LIMITS,
-  });
+  const rawReport = await analyzeProjectCodeInWorker(
+    files,
+    {
+      variableUsage,
+      enforceVariableUsage: true,
+    },
+    signal,
+  );
   // Derive interactive declaration actions from the single full AST pass without mutating rawReport.
   const declarations = withLocalDeclarationActions(rawReport);
   return { variablePreview: previewVariableDeclarations(files, declarations), check: authorReport(files, rawReport) };

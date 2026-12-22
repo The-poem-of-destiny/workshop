@@ -12,10 +12,10 @@
 // stays environment-independent and safe to bundle for the browser.
 
 /** Hosts that may serve statically proven media without human review. */
-export const TRUSTED_MEDIA_HOSTS = Object.freeze(["files.catbox.moe", "i.ibb.co"]);
+const TRUSTED_MEDIA_HOSTS = Object.freeze(["files.catbox.moe", "i.ibb.co"]);
 
 /** Media image proxy hosts trusted only when proxying a verified TRUSTED_MEDIA_HOSTS media URL. */
-export const TRUSTED_MEDIA_PROXY_HOSTS = Object.freeze(["wsrv.nl"]);
+const TRUSTED_MEDIA_PROXY_HOSTS = Object.freeze(["wsrv.nl"]);
 
 /** Discord hosts accepted for a project community thread. */
 const DISCORD_HOSTS = Object.freeze(["discord.com", "www.discord.com"]);
@@ -52,6 +52,34 @@ export const LINK_SOURCE = Object.freeze({
   CHARINFO_MEDIA: "charInfoMedia",
   EJS: "ejs",
 });
+
+/** Actions emitted by link-ast / link-expressions / link-source that execute or trigger active script/network/navigation behavior. */
+const SCRIPT_LINK_ACTIONS = new Set([
+  "fetch",
+  "WebSocket",
+  "EventSource",
+  "import",
+  "script.src",
+  "iframe.src",
+  "embed.src",
+  "object.data",
+  "open",
+  "window.open",
+  "location.assign",
+  "location.replace",
+  "navigation.href",
+  "navigation.setAttribute",
+]);
+
+/** True when an external-link observation comes from EJS, network usage, or an active script/embed/navigation action. */
+export function isScriptLinkObservation(observation) {
+  if (!observation || typeof observation !== "object") return false;
+  return (
+    observation.source === LINK_SOURCE.EJS ||
+    observation.usage === LINK_USAGE.NETWORK ||
+    (typeof observation.action === "string" && SCRIPT_LINK_ACTIONS.has(observation.action))
+  );
+}
 
 const DYNAMIC_URL_PATTERN = /\$\d+|\$<[^>]+>|\$\{|\$[&`']|<%/;
 

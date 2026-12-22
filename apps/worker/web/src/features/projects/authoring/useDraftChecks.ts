@@ -1,6 +1,7 @@
 import type { VariableUsage } from "@workshop/domain";
 import { useEffect, useMemo, useState } from "react";
-import type { AuthorProject } from "../../../api";
+import { type AuthorProject, formatUserError } from "../../../api";
+import { isCheckerAbortError } from "../../../lib/checkerWorkerClient";
 import type { useSavedEntries } from "./CurrentVersionEntries";
 import { collectCheckerFiles, type LocalCheck, runLocalCheck } from "./checker";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
@@ -34,8 +35,8 @@ export function useDraftChecks(
   const versionKey = `${entry.project.id}:${context.workingVersionId ?? ""}`;
   const job = useMemo(() => {
     if (!editable || loading || changed || fileError || !saved) return null;
-    return { saved, books, starts, rules, worldbook, regex, start, usage };
-  }, [editable, loading, changed, fileError, saved, books, starts, rules, worldbook, regex, start, usage]);
+    return { versionKey, saved, books, starts, rules, worldbook, regex, start, usage };
+  }, [editable, versionKey, loading, changed, fileError, saved, books, starts, rules, worldbook, regex, start, usage]);
 
   const [computed, setComputed] = useState<{
     versionKey: string;
@@ -45,19 +46,35 @@ export function useDraftChecks(
 
   useEffect(() => {
     if (!job) return;
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      if (cancelled) return;
-      const draft = { saved: job.saved, expectedCounts: { worldbook: job.books, start: job.starts, regex: job.rules } };
-      const pending = collectCheckerFiles(job.worldbook, job.regex ?? [], job.start);
-      const result = runLocalCheck(pending, job.usage, draft);
-      if (!cancelled) setComputed({ versionKey, job, result });
-    }, 0);
+    const controller = new AbortController();
+    const draft = { saved: job.saved, expectedCounts: { worldbook: job.books, start: job.starts, regex: job.rules } };
+    const pending = collectCheckerFiles(job.worldbook, job.regex ?? [], job.start);
+    void runLocalCheck(pending, job.usage, draft, controller.signal).then(
+      (result) => {
+        if (!controller.signal.aborted) {
+          setComputed({ versionKey: job.versionKey, job, result });
+        }
+      },
+      (reason: unknown) => {
+        if (controller.signal.aborted || isCheckerAbortError(reason)) return;
+        setComputed({
+          versionKey: job.versionKey,
+          job,
+          result: {
+            check: null,
+            variablePreview: {
+              status: "incomplete",
+              message: formatUserError(reason),
+              retryable: true,
+            },
+          },
+        });
+      },
+    );
     return () => {
-      cancelled = true;
-      clearTimeout(timer);
+      controller.abort();
     };
-  }, [versionKey, job]);
+  }, [job]);
 
   return useMemo((): DraftCheckOutcome => {
     if (!editable) return { check: null, variablePreview: null };
