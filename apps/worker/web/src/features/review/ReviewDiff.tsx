@@ -1,6 +1,8 @@
+import { memo } from "react";
 import { keyedItems } from "../../lib/keyedItems";
 import { ContentComparison } from "./ContentComparison";
 import { severityLabels } from "./check-report";
+import { LazyDetails } from "./LazyDetails";
 import {
   REVIEW_MUTED_CLASS,
   REVIEW_SECTION_CLASS,
@@ -21,7 +23,7 @@ const findingGroupLabels: Record<"changed" | "added" | "removed" | "accepted", s
   accepted: "与基线一致的发现（不代表已认可）",
 };
 
-export function ReviewDiff({
+export const ReviewDiff = memo(function ReviewDiff({
   diff,
   diffError,
 }: {
@@ -71,54 +73,65 @@ export function ReviewDiff({
                     : "无可用基线报告；以下新增仅表示本次报告包含，不表示新引入问题"}
           </p>
 
-          <ContentComparison diff={diff} />
+          <ContentComparison key={`${diff.versionId}:${diff.previousVersionId ?? "initial"}`} diff={diff} />
 
           {findings ? (
-            <details className="mt-4 min-w-0 rounded-lg border border-border bg-surface-muted px-3.5 py-2.5">
-              <summary
-                className={`${REVIEW_SUMMARY_FOCUS} flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-muted`}
-              >
-                <span>
-                  服务端检查项差异明细（变更 {findings.changed.length} · 新增 {findings.added.length} · 移除{" "}
-                  {findings.removed.length} · 未变 {findings.accepted.length}）
-                </span>
-                <span className="font-normal text-dim">默认收起 · 点击展开</span>
-              </summary>
-              <div className="mt-3 grid gap-1.5 border-t border-border pt-2">
-                {(["changed", "added", "removed", "accepted"] as const).map((group) => (
-                  <details
-                    key={group}
-                    className="min-w-0 border-t border-border first:border-t-0"
-                    open={group !== "accepted" && findings[group].length > 0}
-                  >
-                    <summary className={`${REVIEW_SUMMARY_FOCUS} px-2 py-2 text-compact font-semibold text-muted`}>
-                      {findingGroupLabels[group]} ({findings[group].length})
-                    </summary>
-                    {findings[group].length ? (
-                      <ul className="mb-0 mt-2 grid list-none gap-2 px-2 pb-2.5">
-                        {keyedItems(findings[group]).map(({ item: finding, key }) => (
-                          <li
-                            key={key}
-                            className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-1 py-1.5 text-compact leading-snug text-ink"
-                          >
-                            <strong className="text-xs uppercase text-warning">
-                              {findingSeverityLabels[finding.severity] ?? finding.severity}
-                            </strong>
-                            <span className="[overflow-wrap:anywhere]">{finding.message}</span>
-                            <small className="col-start-2 text-xs text-muted">
-                              {finding.file ?? "未标记文件"}
-                              {finding.line === null ? "" : ` · 第 ${finding.line} 行`}
-                            </small>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className={`${REVIEW_MUTED_CLASS} px-2 pb-2.5`}>没有记录。</p>
-                    )}
-                  </details>
-                ))}
-              </div>
-            </details>
+            <LazyDetails
+              key={`findings-diff:${diff.versionId}`}
+              className="mt-4 min-w-0 rounded-lg border border-border bg-surface-muted px-3.5 py-2.5"
+              summaryClassName={`${REVIEW_SUMMARY_FOCUS} flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-muted`}
+              summary={
+                <>
+                  <span>
+                    服务端检查项差异明细（变更 {findings.changed.length} · 新增 {findings.added.length} · 移除{" "}
+                    {findings.removed.length} · 未变 {findings.accepted.length}）
+                  </span>
+                  <span className="font-normal text-dim">默认收起 · 点击展开</span>
+                </>
+              }
+            >
+              {() => (
+                <div className="mt-3 grid gap-1.5 border-t border-border pt-2">
+                  {(["changed", "added", "removed", "accepted"] as const).map((group) => (
+                    <LazyDetails
+                      key={group}
+                      className="min-w-0 border-t border-border first:border-t-0"
+                      defaultOpen={group !== "accepted" && findings[group].length > 0}
+                      summaryClassName={`${REVIEW_SUMMARY_FOCUS} px-2 py-2 text-compact font-semibold text-muted`}
+                      summary={
+                        <>
+                          {findingGroupLabels[group]} ({findings[group].length})
+                        </>
+                      }
+                    >
+                      {() =>
+                        findings[group].length ? (
+                          <ul className="mb-0 mt-2 grid list-none gap-2 px-2 pb-2.5">
+                            {keyedItems(findings[group]).map(({ item: finding, key }) => (
+                              <li
+                                key={key}
+                                className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-1 py-1.5 text-compact leading-snug text-ink"
+                              >
+                                <strong className="text-xs uppercase text-warning">
+                                  {findingSeverityLabels[finding.severity] ?? finding.severity}
+                                </strong>
+                                <span className="[overflow-wrap:anywhere]">{finding.message}</span>
+                                <small className="col-start-2 text-xs text-muted">
+                                  {finding.file ?? "未标记文件"}
+                                  {finding.line === null ? "" : ` · 第 ${finding.line} 行`}
+                                </small>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className={`${REVIEW_MUTED_CLASS} px-2 pb-2.5`}>没有记录。</p>
+                        )
+                      }
+                    </LazyDetails>
+                  ))}
+                </div>
+              )}
+            </LazyDetails>
           ) : (
             <p className={REVIEW_MUTED_CLASS}>当前完整报告不可用，无法比较服务端检查项。</p>
           )}
@@ -130,4 +143,4 @@ export function ReviewDiff({
       )}
     </section>
   );
-}
+});

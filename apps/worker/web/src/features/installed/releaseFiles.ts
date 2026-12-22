@@ -4,11 +4,41 @@ import type { InstallFileSet } from "@workshop/contracts";
 import { type AcquisitionPayload, DiagnosticError, type ProjectSummary } from "../../api";
 
 const kinds = ["worldbook", "regex", "start"] as const;
+const SHA256_FALLBACK_CHUNK_BYTES = 256 * 1024;
 const plainKindLabels: Record<(typeof kinds)[number], string> = {
   worldbook: "世界书",
   regex: "正则",
   start: "开局设定包",
 };
+
+function yieldMacrotask(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
+export async function sha256HexAsync(
+  bytes: ArrayBuffer,
+  options?: { subtle?: Pick<SubtleCrypto, "digest"> | null; chunkSize?: number },
+): Promise<string> {
+  const subtle = options && "subtle" in options ? options.subtle : globalThis.crypto?.subtle;
+  if (subtle && typeof subtle.digest === "function") {
+    try {
+      const digest = await subtle.digest("SHA-256", bytes);
+      return bytesToHex(new Uint8Array(digest));
+    } catch {
+      // Fall back to chunked pure-JS SHA-256 when Web Crypto rejects in a restricted WebView.
+    }
+  }
+  const chunkSize = Math.max(1, options?.chunkSize ?? SHA256_FALLBACK_CHUNK_BYTES);
+  const view = new Uint8Array(bytes);
+  const hasher = sha256.create();
+  for (let offset = 0; offset < view.byteLength; offset += chunkSize) {
+    if (offset > 0) await yieldMacrotask();
+    hasher.update(view.subarray(offset, Math.min(offset + chunkSize, view.byteLength)));
+  }
+  return bytesToHex(hasher.digest());
+}
 
 // A missing file in an update means removal to the installer. Never forward a subset.
 export async function downloadRelease(
@@ -80,7 +110,7 @@ export async function downloadRelease(
         `${label}文件下载不完整，请重新获取整个版本。`,
         `${file.kind} 文件大小与清单不符（预期 ${file.bytes} 字节，实际 ${bytes.byteLength} 字节）`,
       );
-    const actualSha256 = bytesToHex(sha256(new Uint8Array(bytes)));
+    const actualSha256 = await sha256HexAsync(bytes);
     if (actualSha256 !== file.sha256)
       throw new DiagnosticError(
         `${label}文件校验未通过，请重新获取整个版本。`,

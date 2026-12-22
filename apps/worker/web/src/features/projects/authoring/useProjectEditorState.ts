@@ -116,6 +116,7 @@ function buildEditorPresentation(input: {
   galleryPending: boolean;
   pendingFileLabels: readonly string[];
   check: ReturnType<typeof useDraftChecks>["check"];
+  checkPending: boolean;
   remoteCheckerEnabled: boolean;
   baseline: ReturnType<typeof usePublishedBaseline>;
 }) {
@@ -126,7 +127,7 @@ function buildEditorPresentation(input: {
       ? evaluateSubmissionReadiness({
           hasWorkingVersion: true,
           frozen: input.readOnly,
-          checkingFiles: input.checkingFiles,
+          checkingFiles: input.checkingFiles || input.checkPending,
           inventoryLoading: input.inventory.loading,
           inventoryError: input.inventory.error,
           inventoryProvenance: input.inventory.provenance,
@@ -158,6 +159,7 @@ function buildEditorPresentation(input: {
       hasProjectType: Boolean(input.form.projectType),
       busy: input.anyBusy,
       checkingFiles: input.checkingFiles,
+      checkPending: input.checkPending,
       metadataInvalid: input.metadataInvalid,
     }),
     status: resolveEditorStatus({
@@ -206,7 +208,14 @@ function useEditorChecksAndBaseline(
     inventory.refresh();
     baseline.retry();
   };
-  return { check, variablePreview, remoteCheckerEnabled, baseline, refreshCheck };
+  return {
+    check,
+    variablePreview,
+    checkPending: variablePreview?.status === "loading",
+    remoteCheckerEnabled,
+    baseline,
+    refreshCheck,
+  };
 }
 
 function useCloseReadinessWhenLocked(locked: boolean, setReadinessOpen: (open: boolean) => void) {
@@ -216,16 +225,7 @@ function useCloseReadinessWhenLocked(locked: boolean, setReadinessOpen: (open: b
 }
 
 export function useProjectEditorState(props: ProjectEditorProps) {
-  const {
-    canAuthor = true,
-    entry,
-
-    onRefresh,
-    uploadCoverFile,
-    onError,
-    onNotice,
-    onDirtyChange,
-  } = props;
+  const { canAuthor = true, entry, onRefresh, uploadCoverFile, onError, onNotice, onDirtyChange } = props;
   const navigation = useEditorNavigation(props.initialTab, props.initialTabNonce);
   const { activeTab, setActiveTab, issueFocus } = navigation;
   const [form, setForm] = useState<ProjectForm>(() => projectForm(entry.project, entry));
@@ -274,7 +274,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   const withdrawn = entry.latestSubmission?.withdrawnAt ? entry.latestSubmission : null;
   const inventory = useSavedEntries(entry.project.id, workingVersionId, rowVersion, !readOnly);
   const { liveWorldbookEntries, liveTokenEstimate } = useWorldbookTokenPreview(
-    worldbook?.text,
+    worldbook?.raw,
     inventory.rawAssets.worldbook,
     inventory.verifiedFiles?.worldbook,
     readOnly && workingVersionId === entry.workingVersionId ? entry.tokenEstimate : null,
@@ -284,13 +284,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     () => readSavedMetadata(savedForm),
     [savedForm],
   );
-  const { check, variablePreview, remoteCheckerEnabled, baseline, refreshCheck } = useEditorChecksAndBaseline(
-    entry,
-    { workingVersionId, rowVersion, readOnly },
-    assets,
-    inventory,
-    form,
-  );
+  const { check, variablePreview, checkPending, remoteCheckerEnabled, baseline, refreshCheck } =
+    useEditorChecksAndBaseline(entry, { workingVersionId, rowVersion, readOnly }, assets, inventory, form);
   const metadataIssue = findEditorMetadataIssue(form, previousEstimate, liveWorldbookEntries);
   const pendingFileLabels = collectPendingFileLabels(assets);
   const { dirty, dirtyTabs } = resolveEditorDirtyState({
@@ -373,6 +368,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
       localDeletion.current = versionId;
     },
     check,
+    checkPending,
     setHistoryNonce,
     setSubmittedVersionId,
     setConfirm: interactions.setConfirm,
@@ -425,6 +421,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     galleryPending: interactions.galleryPending,
     pendingFileLabels,
     check,
+    checkPending,
     remoteCheckerEnabled,
     baseline,
   });
@@ -467,6 +464,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     feedback,
     actions,
     readSavedCover,
+    checkPending,
     metadataInvalid,
     checkingFiles,
     hasUnsavedDraftChanges: metadataDirty || hasPendingFiles,

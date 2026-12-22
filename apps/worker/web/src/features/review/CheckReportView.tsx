@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { keyedItems } from "../../lib/keyedItems";
 import {
   bookLabel,
@@ -16,6 +16,7 @@ import {
   severityLabels,
   summarizeExternalLinks,
 } from "./check-report";
+import { LazyDetails } from "./LazyDetails";
 import {
   REVIEW_BTN_SECONDARY,
   REVIEW_MUTED_CLASS,
@@ -351,36 +352,41 @@ export function ReviewFindingsPanel({ submissionId, report }: { submissionId: st
       )}
 
       {links.length > 0 ? (
-        <details className="min-w-0 rounded-md border border-dashed border-border-strong bg-surface/50 px-3.5 py-2.5">
-          <summary
-            className={`${REVIEW_SUMMARY_FOCUS} flex items-center justify-between gap-2 text-xs font-semibold text-muted`}
-          >
-            <span>报告中提取的外部链接（{links.length}）</span>
-            <span className="font-normal text-dim">默认收起 · 点击展开</span>
-          </summary>
-          <ul className="mb-0 mt-2.5 grid list-none gap-1.5 p-0">
-            {links.map((link) => (
-              <li
-                key={`${link.dynamic ? "dynamic" : "static"}:${link.url}`}
-                className="flex flex-wrap items-baseline gap-2 text-compact"
-              >
-                <span
-                  className={clsx(
-                    "rounded-[3px] px-1.5 py-px text-xs font-semibold",
-                    link.dynamic ? "bg-warning/10 text-warning" : "bg-surface-hover text-muted",
-                  )}
+        <LazyDetails
+          className="min-w-0 rounded-md border border-dashed border-border-strong bg-surface/50 px-3.5 py-2.5"
+          summaryClassName={`${REVIEW_SUMMARY_FOCUS} flex items-center justify-between gap-2 text-xs font-semibold text-muted`}
+          summary={
+            <>
+              <span>报告中提取的外部链接（{links.length}）</span>
+              <span className="font-normal text-dim">默认收起 · 点击展开</span>
+            </>
+          }
+        >
+          {() => (
+            <ul className="mb-0 mt-2.5 grid list-none gap-1.5 p-0">
+              {links.map((link) => (
+                <li
+                  key={`${link.dynamic ? "dynamic" : "static"}:${link.url}`}
+                  className="flex flex-wrap items-baseline gap-2 text-compact"
                 >
-                  {link.dynamic ? "动态候选" : "静态 URL"}
-                </span>
-                <code className="text-ink [overflow-wrap:anywhere]">{link.url}</code>
-                <small className="text-xs text-dim">
-                  {link.rules.join(" / ")}
-                  {link.count > 1 ? ` · ${link.count} 处` : ""}
-                </small>
-              </li>
-            ))}
-          </ul>
-        </details>
+                  <span
+                    className={clsx(
+                      "rounded-[3px] px-1.5 py-px text-xs font-semibold",
+                      link.dynamic ? "bg-warning/10 text-warning" : "bg-surface-hover text-muted",
+                    )}
+                  >
+                    {link.dynamic ? "动态候选" : "静态 URL"}
+                  </span>
+                  <code className="text-ink [overflow-wrap:anywhere]">{link.url}</code>
+                  <small className="text-xs text-dim">
+                    {link.rules.join(" / ")}
+                    {link.count > 1 ? ` · ${link.count} 处` : ""}
+                  </small>
+                </li>
+              ))}
+            </ul>
+          )}
+        </LazyDetails>
       ) : null}
     </div>
   );
@@ -436,7 +442,7 @@ function ReportMetadata({ report }: { report: CheckReport }) {
   );
 }
 
-export function CheckReportSection({
+export const CheckReportSection = memo(function CheckReportSection({
   submissionId,
   report,
   raw,
@@ -534,34 +540,42 @@ export function CheckReportSection({
           <ReviewFindingsPanel key={`server:${submissionId}`} submissionId={submissionId} report={report} />
 
           {report.removedFindings.length ? (
-            <details className="min-w-0 overflow-hidden rounded-md border border-border bg-surface-muted">
-              <summary
-                className={`${REVIEW_SUMMARY_FOCUS} flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-compact text-ink hover:bg-white/5`}
-              >
-                <span className="font-semibold">已移除的检查项</span>
-                <span className="inline-flex flex-none items-center gap-2 text-compact text-muted">
-                  {report.removedFindings.length} 项
-                </span>
-              </summary>
-              <div className="border-t border-border px-3.5 pb-3">
-                <p className={`${REVIEW_MUTED_CLASS} mt-2.5`}>上次存在、本次已移除，仅作历史记录。</p>
-                {keyedItems(report.removedFindings).map(({ item: finding, key }) => (
-                  <FindingCard key={key} finding={finding} />
-                ))}
-              </div>
-            </details>
+            <LazyDetails
+              className="min-w-0 overflow-hidden rounded-md border border-border bg-surface-muted"
+              summaryClassName={`${REVIEW_SUMMARY_FOCUS} flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-compact text-ink hover:bg-white/5`}
+              summary={
+                <>
+                  <span className="font-semibold">已移除的检查项</span>
+                  <span className="inline-flex flex-none items-center gap-2 text-compact text-muted">
+                    {report.removedFindings.length} 项
+                  </span>
+                </>
+              }
+            >
+              {() => (
+                <div className="border-t border-border px-3.5 pb-3">
+                  <p className={`${REVIEW_MUTED_CLASS} mt-2.5`}>上次存在、本次已移除，仅作历史记录。</p>
+                  {keyedItems(report.removedFindings).map(({ item: finding, key }) => (
+                    <FindingCard key={key} finding={finding} />
+                  ))}
+                </div>
+              )}
+            </LazyDetails>
           ) : null}
         </>
       )}
 
-      <details className="min-w-0 rounded-md border border-border bg-surface-muted">
-        <summary className={`${REVIEW_SUMMARY_FOCUS} px-3 py-2 text-xs font-semibold text-muted`}>
-          原始报告 JSON
-        </summary>
-        <pre className="m-0 max-h-85 overflow-auto border-t border-border p-3 font-mono text-xs leading-normal text-ink whitespace-pre-wrap [overflow-wrap:anywhere]">
-          {raw === null || raw === undefined ? "暂无报告数据" : JSON.stringify(raw, null, 2)}
-        </pre>
-      </details>
+      <LazyDetails
+        className="min-w-0 rounded-md border border-border bg-surface-muted"
+        summaryClassName={`${REVIEW_SUMMARY_FOCUS} px-3 py-2 text-xs font-semibold text-muted`}
+        summary="原始报告 JSON"
+      >
+        {() => (
+          <pre className="m-0 max-h-85 overflow-auto border-t border-border p-3 font-mono text-xs leading-normal text-ink whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {raw === null || raw === undefined ? "暂无报告数据" : JSON.stringify(raw, null, 2)}
+          </pre>
+        )}
+      </LazyDetails>
     </section>
   );
-}
+});

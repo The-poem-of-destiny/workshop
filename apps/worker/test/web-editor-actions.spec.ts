@@ -26,6 +26,11 @@ it("blocks draft writes during recovery or file checks but permits reviewing inv
     saveDisabled: true,
     reviewDisabled: false,
   });
+  expect(editorActions({ ...draft, checkPending: true })).toEqual({
+    kind: "draft",
+    saveDisabled: false,
+    reviewDisabled: true,
+  });
 });
 
 it("does not offer a new version to non-authors, archived or hidden published projects", () => {

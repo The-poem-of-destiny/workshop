@@ -1,15 +1,14 @@
+import { memo } from "react";
 import type { AdminSubmissionDetail, SubmissionDiff } from "../../api";
 import { keyedItems } from "../../lib/keyedItems";
 import { Markdown } from "../../lib/markdown";
 import { CheckReportSection } from "./CheckReportView";
 import { countChangedFields } from "./ContentComparison";
-import { gateLabels } from "./check-report";
+import { type CheckReport, gateLabels } from "./check-report";
+import { LazyDetails } from "./LazyDetails";
 import { LocalRecheckPanel } from "./LocalRecheckPanel";
 import { ReviewDiff } from "./ReviewDiff";
 import { REVIEW_BTN_SECONDARY, REVIEW_SUMMARY_FOCUS, reviewGateClass } from "./reviewStyles";
-import type { useReviewDecision } from "./useReviewDecision";
-import type { useReviewEvidence } from "./useReviewEvidence";
-import type { useReviewQueue } from "./useReviewQueue";
 
 type EvidenceKind = "worldbook" | "regex" | "start" | "cover";
 
@@ -212,23 +211,43 @@ function buildIncrementalChangeChips(diff: SubmissionDiff): string[] {
   return chips;
 }
 
-export function ReviewEvidence({
-  queue,
-  decision,
-  evidence,
+export const ReviewEvidence = memo(function ReviewEvidence({
+  selectedId,
+  loadingDetail,
+  detailError,
+  diffError,
+  detail,
+  diff,
+  busy,
+  checking,
+  routeGate,
+  report,
+  downloadKind,
+  onSelect,
+  onReloadDiff,
+  onOpenDecision,
+  onDownload,
   onError,
   onNotice,
 }: {
-  queue: ReturnType<typeof useReviewQueue>;
-  decision: ReturnType<typeof useReviewDecision>;
-  evidence: ReturnType<typeof useReviewEvidence>;
+  selectedId: string | null;
+  loadingDetail: boolean;
+  detailError: string | null;
+  diffError: string | null;
+  detail: AdminSubmissionDetail | null;
+  diff: SubmissionDiff | null;
+  busy: boolean;
+  checking: boolean;
+  routeGate: string | null;
+  report: CheckReport | null;
+  downloadKind: EvidenceKind | null;
+  onSelect: (id: string) => Promise<void>;
+  onReloadDiff: () => Promise<void>;
+  onOpenDecision: (kind: "approve" | "reject", prefillReason?: string) => void;
+  onDownload: (kind: EvidenceKind) => Promise<void>;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
 }) {
-  const { selectedId, loadingDetail, detailError, diffError, reloadDiff, select, detail, diff } = queue;
-  const { checking, routeGate, report, openDecision } = decision;
-  const { downloadKind, download } = evidence;
-  const busy = queue.busy || queue.loadingQueue;
   const metadataFindings = report?.metadata?.findings ?? [];
   const isIncremental = Boolean(diff && diff.previousVersionId !== null);
   const changeChips = diff && isIncremental ? buildIncrementalChangeChips(diff) : [];
@@ -256,7 +275,7 @@ export function ReviewEvidence({
           <strong className="text-ink">证据加载失败</strong>
           <span>{detailError}</span>
           {selectedId ? (
-            <button className={REVIEW_BTN_SECONDARY} type="button" onClick={() => void select(selectedId)}>
+            <button className={REVIEW_BTN_SECONDARY} type="button" onClick={() => void onSelect(selectedId)}>
               重试
             </button>
           ) : null}
@@ -346,7 +365,7 @@ export function ReviewEvidence({
         >
           <span>变更对比加载失败（已自动退回全量展示）：{diffError}</span>
           {selectedId ? (
-            <button className={REVIEW_BTN_SECONDARY} type="button" onClick={() => void reloadDiff()}>
+            <button className={REVIEW_BTN_SECONDARY} type="button" onClick={() => void onReloadDiff()}>
               重新加载对比
             </button>
           ) : null}
@@ -385,7 +404,7 @@ export function ReviewEvidence({
         serverRouteGate={routeGate}
         checking={checking}
         busy={busy}
-        onOpenDecision={openDecision}
+        onOpenDecision={onOpenDecision}
         onError={onError}
         onNotice={onNotice}
       />
@@ -395,31 +414,37 @@ export function ReviewEvidence({
       <div className="mt-4 grid gap-2.5">
         <SubmissionMetadataDetails detail={detail} routeGate={routeGate} />
 
-        <details className="min-w-0 rounded-lg border border-border bg-surface-muted px-4 py-3">
-          <summary
-            className={`${REVIEW_SUMMARY_FOCUS} flex items-center justify-between gap-3 text-compact font-semibold text-ink`}
-          >
-            <span>
-              服务端检查记录（{checkStatusLabels[detail.submission.checkStatus] ?? detail.submission.checkStatus}）
-            </span>
-            <span className="text-xs font-normal text-muted">默认收起 · 含原始 JSON</span>
-          </summary>
-          <CheckReportSection
-            key={detail.submission.id}
-            submissionId={detail.submission.id}
-            report={report}
-            raw={detail.submission.checkReport}
-            checkStatus={detail.submission.checkStatus}
-            routeGate={routeGate}
-            checkError={detail.submission.checkError}
-            reportCleanedAt={detail.submission.reportCleanedAt}
-            checkedAt={detail.submission.checkedAt ? formatDate(detail.submission.checkedAt) : null}
-            checkerVersion={detail.submission.checkerVersion}
-          />
-        </details>
+        <LazyDetails
+          key={`server-report:${detail.submission.id}`}
+          className="min-w-0 rounded-lg border border-border bg-surface-muted px-4 py-3"
+          summaryClassName={`${REVIEW_SUMMARY_FOCUS} flex items-center justify-between gap-3 text-compact font-semibold text-ink`}
+          summary={
+            <>
+              <span>
+                服务端检查记录（{checkStatusLabels[detail.submission.checkStatus] ?? detail.submission.checkStatus}）
+              </span>
+              <span className="text-xs font-normal text-muted">默认收起 · 含原始 JSON</span>
+            </>
+          }
+        >
+          {() => (
+            <CheckReportSection
+              key={detail.submission.id}
+              submissionId={detail.submission.id}
+              report={report}
+              raw={detail.submission.checkReport}
+              checkStatus={detail.submission.checkStatus}
+              routeGate={routeGate}
+              checkError={detail.submission.checkError}
+              reportCleanedAt={detail.submission.reportCleanedAt}
+              checkedAt={detail.submission.checkedAt ? formatDate(detail.submission.checkedAt) : null}
+              checkerVersion={detail.submission.checkerVersion}
+            />
+          )}
+        </LazyDetails>
 
-        <SubmissionFilesDetails detail={detail} downloadKind={downloadKind} download={download} />
+        <SubmissionFilesDetails detail={detail} downloadKind={downloadKind} download={onDownload} />
       </div>
     </section>
   );
-}
+});

@@ -93,6 +93,9 @@ export interface BaselineExemptionInput {
   baselineVariableUsage?: VariableUsage | null;
   currentReport?: CheckerReportLike | null;
   baselineReport?: CheckerReportLike | null;
+  /** Optional pre-indexed content snapshots to avoid redundant JSON.parse & indexing across renders. */
+  currentIndex?: IndexedProjectContent | null;
+  baselineIndex?: IndexedProjectContent | null;
   /**
    * Whether the server/checker can complete full variable extraction on the current submission.
    * When false (e.g. >200k script hitting CHECKER-LIMIT without remote extraction), removing or
@@ -584,6 +587,8 @@ export function areContentFilesIdentical(input: {
   baselineHashes?: Partial<Record<ProjectEntryKind, string | null>> | null;
   currentWorldbookContext?: WorldbookFormatContext | null;
   baselineWorldbookContext?: WorldbookFormatContext | null;
+  currentIndex?: IndexedProjectContent | null;
+  baselineIndex?: IndexedProjectContent | null;
 }): boolean {
   const currentByKind = new Map(input.currentFiles.map((file) => [file.kind, file]));
   const baselineByKind = new Map(input.baselineFiles.map((file) => [file.kind, file]));
@@ -606,14 +611,27 @@ export function areContentFilesIdentical(input: {
     if (!currFile || !baseFile) return false;
     if (currFile.text === baseFile.text) continue;
 
-    const currParsed = parseJsonSafe(currFile.text);
-    const baseParsed = parseJsonSafe(baseFile.text);
-    if (!currParsed.ok || !baseParsed.ok) return false;
+    const currCached = input.currentIndex?.parsedByKind[kind];
+    const currParsed =
+      currCached !== undefined ? { ok: true as const, value: currCached } : parseJsonSafe(currFile.text);
+    if (!currParsed.ok) return false;
 
-    const normalizedBase =
-      kind === "worldbook"
-        ? normalizeBaselineWorldbookRaw(baseParsed.value, input.currentWorldbookContext, input.baselineWorldbookContext)
-        : baseParsed.value;
+    const baseCached = input.baselineIndex?.parsedByKind[kind];
+    let normalizedBase: unknown;
+    if (baseCached !== undefined) {
+      normalizedBase = baseCached;
+    } else {
+      const baseParsed = parseJsonSafe(baseFile.text);
+      if (!baseParsed.ok) return false;
+      normalizedBase =
+        kind === "worldbook"
+          ? normalizeBaselineWorldbookRaw(
+              baseParsed.value,
+              input.currentWorldbookContext,
+              input.baselineWorldbookContext,
+            )
+          : baseParsed.value;
+    }
     let normalizedCurr = currParsed.value;
     if (kind === "worldbook" && worldbookPrefixDiffers(input.currentWorldbookContext, input.baselineWorldbookContext)) {
       const currClone = cloneValue(currParsed.value);
@@ -715,11 +733,14 @@ function evaluateTier1BlockingExemption(
     return emptyExemptionResult("red_variable_requires_identical_content");
   }
 
-  const currentIndex = indexProjectContent(input.currentFiles);
-  const baselineIndex = indexProjectContent(input.baselineFiles, {
-    normalizeWorldbookTo: input.currentWorldbookContext,
-    normalizeWorldbookFrom: input.baselineWorldbookContext,
-  });
+  const currentIndex = input.currentIndex !== undefined ? input.currentIndex : indexProjectContent(input.currentFiles);
+  const baselineIndex =
+    input.baselineIndex !== undefined
+      ? input.baselineIndex
+      : indexProjectContent(input.baselineFiles, {
+          normalizeWorldbookTo: input.currentWorldbookContext,
+          normalizeWorldbookFrom: input.baselineWorldbookContext,
+        });
   if (!currentIndex || !baselineIndex) return emptyExemptionResult("checker_incomplete");
 
   const baselineBlockingSet = collectBlockingFingerprintSet(baselineReport, baselineIndex);
@@ -797,6 +818,8 @@ export function evaluateBaselineBlockingExemption(
       baselineHashes: input.baselineHashes,
       currentWorldbookContext: input.currentWorldbookContext,
       baselineWorldbookContext: input.baselineWorldbookContext,
+      currentIndex: input.currentIndex,
+      baselineIndex: input.baselineIndex,
     })
   ) {
     return {

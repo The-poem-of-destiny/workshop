@@ -26,7 +26,7 @@ export interface MigrationEntryDiff {
   notes: string[];
 }
 
-export interface MigrationResult {
+export interface MigrationPreviewResult {
   kind: MigrationKind;
   direction: MigrationDirection;
   totalEntries: number;
@@ -34,8 +34,12 @@ export interface MigrationResult {
   removedInternalEntries: string[];
   warnings: string[];
   diffs: MigrationEntryDiff[];
-  outputJson: string;
+  output: unknown;
   suggestedFileName: string;
+}
+
+export interface MigrationResult extends MigrationPreviewResult {
+  outputJson: string;
 }
 
 type JsonRecord = Record<string, unknown>;
@@ -224,7 +228,7 @@ function buildSuggestedFileName(
   return `${base}${suffix}.json`;
 }
 
-function migrateWorldbook(parsed: unknown, options: MigrationOptions): MigrationResult {
+function migrateWorldbook(parsed: unknown, options: MigrationOptions): MigrationPreviewResult {
   let containerKind: "map" | "arrayProp" | "array";
   let entriesWithKeys: Array<{ key: string | null; row: JsonRecord }> = [];
   let rootRest: JsonRecord = {};
@@ -311,7 +315,7 @@ function migrateWorldbook(parsed: unknown, options: MigrationOptions): Migration
     removedInternalEntries,
     warnings,
     diffs,
-    outputJson: `${JSON.stringify(output, null, 2)}\n`,
+    output,
     suggestedFileName: buildSuggestedFileName(options.fileName, "worldbook", options.direction),
   };
 }
@@ -345,7 +349,7 @@ function isInternalRegexEntry(entry: JsonRecord): boolean {
   return replace.startsWith(REGEX_RECORD_PREFIX);
 }
 
-function migrateRegex(parsed: unknown, options: MigrationOptions): MigrationResult {
+function migrateRegex(parsed: unknown, options: MigrationOptions): MigrationPreviewResult {
   const isSingle = isRecord(parsed);
   const rawList = isSingle ? [parsed] : Array.isArray(parsed) ? parsed.filter(isRecord) : null;
   if (!rawList || rawList.length === 0) {
@@ -400,17 +404,28 @@ function migrateRegex(parsed: unknown, options: MigrationOptions): MigrationResu
     removedInternalEntries,
     warnings,
     diffs,
-    outputJson: `${JSON.stringify(output, null, 2)}\n`,
+    output,
     suggestedFileName: buildSuggestedFileName(options.fileName, "regex", options.direction),
   };
 }
 
-export function migrateLocalJson(rawText: string, options: MigrationOptions): MigrationResult {
-  let parsed: unknown;
+export function parseMigrationSource(rawText: string): unknown {
   try {
-    parsed = JSON.parse(rawText);
+    return JSON.parse(rawText);
   } catch (error) {
     throw new Error(`JSON 解析失败：${error instanceof Error ? error.message : String(error)}`);
   }
+}
+
+export function serializeMigrationOutput(output: unknown): string {
+  return `${JSON.stringify(output, null, 2)}\n`;
+}
+
+export function migrateParsedJson(parsed: unknown, options: MigrationOptions): MigrationPreviewResult {
   return options.kind === "worldbook" ? migrateWorldbook(parsed, options) : migrateRegex(parsed, options);
+}
+
+export function migrateLocalJson(rawText: string, options: MigrationOptions): MigrationResult {
+  const preview = migrateParsedJson(parseMigrationSource(rawText), options);
+  return { ...preview, outputJson: serializeMigrationOutput(preview.output) };
 }

@@ -1,6 +1,7 @@
 import { evaluateBaselineBlockingExemption } from "@workshop/domain";
 import { describe, expect, it } from "vitest";
 import { runLocalCheck } from "../web/src/features/projects/authoring/checker";
+import { loadWorldbookAsset } from "../web/src/features/projects/authoring/preview";
 import { evaluateSubmissionReadiness } from "../web/src/features/projects/authoring/submissionReadiness";
 import { buildProjectExternalLinksSummaryAsync } from "../web/src/features/projects/project-external-links";
 import type { ProjectForm } from "../web/src/features/projects/projectMetadata";
@@ -88,6 +89,11 @@ describe("authoring local check synchronization and blocking separation", () => 
       { saved: { worldbook: { entries: [{ content }] } }, expectedCounts: { worldbook: 1, regex: 0, start: 0 } },
     );
     expect(unconfirmed.check?.gate).toBe("block");
+    expect(
+      unconfirmed.check?.rawReport.findings.every(
+        (finding) => finding.riskEvidence?.variableDeclarationAction === undefined,
+      ),
+    ).toBe(true);
     expect(unconfirmed.variablePreview.status).toBe("ready");
     if (unconfirmed.variablePreview.status !== "ready") return;
     expect(unconfirmed.variablePreview.redWideScopeWarnings).toEqual([]);
@@ -599,4 +605,16 @@ describe("project detail external links summary", () => {
     expect(byHost.get("docs.example.org")?.trustedOnly).toBe(false);
     expect(byHost.get("wiki.example.net")?.trustedOnly).toBe(false);
   });
+});
+
+it("counts astral code points accurately on worldbook load and preserves rawName", async () => {
+  const raw = { entries: [{ uid: 0, comment: "入口", content: "冒险🌟记录", constant: true, enabled: true }] };
+  const loaded = await loadWorldbookAsset(new File([JSON.stringify(raw)], "book.json", { type: "application/json" }), {
+    projectType: "玩法机制",
+    projectTitle: "星海",
+  });
+  expect(loaded.ok).toBe(true);
+  if (!loaded.ok) return;
+  expect(loaded.value.entries[0]?.contentChars).toBe(5);
+  expect(loaded.value.entries[0]?.rawName).toBe("入口");
 });

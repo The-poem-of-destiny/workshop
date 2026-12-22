@@ -29,6 +29,7 @@ interface DraftSubmissionOptions extends DraftFlushOperation {
   galleryPending: boolean;
   onEntryDeleted: (versionId: string) => void;
   check: LocalCheck | null;
+  checkPending?: boolean;
   setHistoryNonce: Dispatch<SetStateAction<number>>;
   setSubmittedVersionId: Dispatch<SetStateAction<string | null>>;
   setConfirm: Dispatch<SetStateAction<boolean>>;
@@ -387,6 +388,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     cover,
     assets,
     check,
+    checkPending,
     setHistoryNonce,
     setConfirm,
     pendingWithdraw,
@@ -415,7 +417,15 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
   }
 
   async function sendSubmission(): Promise<void> {
-    if (busy || !workingVersionId || readOnly || galleryPending || assets.parsingAssets > 0 || cover.checking) {
+    if (
+      busy ||
+      !workingVersionId ||
+      readOnly ||
+      galleryPending ||
+      assets.parsingAssets > 0 ||
+      cover.checking ||
+      checkPending
+    ) {
       setConfirm(false);
       return;
     }
@@ -497,7 +507,7 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
   }
 
   function submit(): void {
-    if (busy || assets.parsingAssets > 0 || cover.checking || !workingVersionId || readOnly) return;
+    if (busy || assets.parsingAssets > 0 || cover.checking || checkPending || !workingVersionId || readOnly) return;
     assets.setSubmitNotice(null);
     setConfirm(true);
   }
