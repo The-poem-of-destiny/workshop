@@ -490,9 +490,9 @@ export function WorkshopGlobalDialogs({
           <DialogContent
             ref={inboxContentRef}
             mobileSheet
+            layout="stack"
             heightLimit="workflow"
-            className="grid-rows-[auto_auto_minmax(0,1fr)_auto]"
-            maxWidth="max-w-[560px]"
+            maxWidth="max-w-[600px]"
             onCloseAutoFocus={(event) => {
               event.preventDefault();
               focusAccountButton();
@@ -507,8 +507,14 @@ export function WorkshopGlobalDialogs({
               <InboxDialogContent
                 items={inbox.items}
                 unreadCount={inbox.unreadCount}
+                unreadByKind={inbox.unreadByKind}
+                mutedDotCategories={inbox.mutedDotCategories}
                 filter={inbox.filter}
+                category={inbox.category}
                 onFilterChange={inbox.setFilter}
+                onCategoryChange={inbox.setCategory}
+                onToggleMutedDotCategory={inbox.toggleMutedDotCategory}
+                onResetMutedDotCategories={inbox.resetMutedDotCategories}
                 loading={inbox.loading}
                 loadingMore={inbox.loadingMore}
                 markingAll={inbox.markingAll}
@@ -518,6 +524,7 @@ export function WorkshopGlobalDialogs({
                 onReload={inbox.reload}
                 onLoadMore={inbox.loadMore}
                 onMarkRead={(id) => void inbox.markRead(id)}
+                onMarkManyRead={(ids) => void inbox.markManyRead(ids)}
                 onMarkAllRead={() => void inbox.markAllRead()}
                 onNavigate={onInboxNavigate}
                 onClose={() => setInboxOpen(false)}

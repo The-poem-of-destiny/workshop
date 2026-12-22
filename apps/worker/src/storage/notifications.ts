@@ -1,11 +1,15 @@
 import {
   type NotificationItem,
+  type NotificationKind,
   type NotificationsListResponse,
   type NotificationsReadRequest,
   type NotificationsReadResponse,
+  type NotificationsUnreadResponse,
   notificationItemSchema,
+  notificationKindSchema,
   type Role,
   UNREAD_NOTIFICATION_CAP,
+  type UnreadNotificationsByKind,
   type Visibility,
 } from "@workshop/contracts";
 
@@ -345,32 +349,59 @@ export function memberUnbannedNotificationStatement(
 // Read, mark-read & scheduled retention cleanup
 // ---------------------------------------------------------------------------
 
-function unreadCountStatement(db: D1Database, userId: string, nowIso: string): D1PreparedStatement {
+interface UnreadKindRow {
+  kind: string;
+  count: number;
+}
+
+function unreadSummaryStatement(db: D1Database, userId: string, nowIso: string): D1PreparedStatement {
   return db
     .prepare(`
-      SELECT COUNT(*) AS count
+      SELECT kind, COUNT(*) AS count
       FROM (
-        SELECT 1 FROM user_notifications
+        SELECT kind FROM user_notifications
         WHERE user_id = ? AND read_at IS NULL AND created_at <= ?
+        ORDER BY created_at DESC, id DESC
         LIMIT ?
       )
+      GROUP BY kind
     `)
     .bind(userId, nowIso, UNREAD_NOTIFICATION_CAP);
 }
 
-export async function countUnreadNotifications(
+function summarizeUnreadRows(rows: readonly UnreadKindRow[]): NotificationsUnreadResponse {
+  let unreadCount = 0;
+  const unreadByKind: UnreadNotificationsByKind = {};
+  for (const row of rows) {
+    const count = Number(row.count ?? 0);
+    if (count <= 0) continue;
+    const parsed = notificationKindSchema.safeParse(row.kind);
+    if (!parsed.success) continue;
+    unreadByKind[parsed.data] = count;
+    unreadCount += count;
+  }
+  return { unreadCount, unreadByKind };
+}
+
+export async function getUnreadNotificationSummary(
   db: D1Database,
   userId: string,
   nowIso: string = new Date().toISOString(),
-): Promise<number> {
-  const row = await unreadCountStatement(db, userId, nowIso).first<{ count: number }>();
-  return Number(row?.count ?? 0);
+): Promise<NotificationsUnreadResponse> {
+  const result = await unreadSummaryStatement(db, userId, nowIso).all<UnreadKindRow>();
+  return summarizeUnreadRows(result.results ?? []);
 }
 
 export async function listUserNotifications(
   db: D1Database,
   userId: string,
-  options: { limit: number; cursor?: string; unreadOnly?: boolean; nowIso?: string },
+  options: {
+    limit: number;
+    cursor?: string;
+    unreadOnly?: boolean;
+    kinds?: readonly NotificationKind[];
+    nowIso?: string;
+  },
 ): Promise<{ ok: true; data: NotificationsListResponse } | { ok: false; error: "invalid_cursor" }> {
   const nowIso = options.nowIso ?? new Date().toISOString();
   const limit = Math.min(50, Math.max(1, Math.floor(options.limit)));
@@ -379,6 +410,12 @@ export async function listUserNotifications(
 
   if (options.unreadOnly) {
     conditions.push("read_at IS NULL");
+  }
+  const uniqueKinds = options.kinds?.length ? [...new Set(options.kinds)] : [];
+  if (uniqueKinds.length > 0) {
+    const placeholders = uniqueKinds.map(() => "?").join(",");
+    conditions.push(`kind IN (${placeholders})`);
+    bindings.push(...uniqueKinds);
   }
   if (options.cursor !== undefined && options.cursor !== "") {
     const decoded = decodeNotificationCursor(options.cursor);
@@ -397,20 +434,21 @@ export async function listUserNotifications(
         LIMIT ?
       `)
       .bind(...bindings, limit + 1),
-    unreadCountStatement(db, userId, nowIso),
+    unreadSummaryStatement(db, userId, nowIso),
   ]);
 
   const rows = (listResult?.results ?? []) as NotificationRow[];
   const page = rows.slice(0, limit);
   const last = page.at(-1);
-  const unreadRow = (unreadResult?.results?.[0] ?? null) as { count?: number } | null;
+  const unreadSummary = summarizeUnreadRows((unreadResult?.results ?? []) as UnreadKindRow[]);
 
   return {
     ok: true,
     data: {
       items: page.map(parseNotificationRow),
       nextCursor: rows.length > limit && last ? encodeNotificationCursor(last) : null,
-      unreadCount: Number(unreadRow?.count ?? 0),
+      unreadCount: unreadSummary.unreadCount,
+      unreadByKind: unreadSummary.unreadByKind,
     },
   };
 }
@@ -430,13 +468,25 @@ export async function markUserNotificationsRead(
       if (Number.isFinite(parsed)) cutoffMs = Math.min(parsed, nowMs);
     }
     const cutoffIso = new Date(cutoffMs).toISOString();
-    updateStmt = db
-      .prepare(`
-        UPDATE user_notifications
-        SET read_at = ?
-        WHERE user_id = ? AND read_at IS NULL AND created_at <= ?
-      `)
-      .bind(nowIso, userId, cutoffIso);
+    const uniqueKinds = input.kinds?.length ? [...new Set(input.kinds)] : [];
+    if (uniqueKinds.length > 0) {
+      const placeholders = uniqueKinds.map(() => "?").join(",");
+      updateStmt = db
+        .prepare(`
+          UPDATE user_notifications
+          SET read_at = ?
+          WHERE user_id = ? AND read_at IS NULL AND created_at <= ? AND kind IN (${placeholders})
+        `)
+        .bind(nowIso, userId, cutoffIso, ...uniqueKinds);
+    } else {
+      updateStmt = db
+        .prepare(`
+          UPDATE user_notifications
+          SET read_at = ?
+          WHERE user_id = ? AND read_at IS NULL AND created_at <= ?
+        `)
+        .bind(nowIso, userId, cutoffIso);
+    }
   } else {
     const uniqueIds = [...new Set(input.ids)];
     const placeholders = uniqueIds.map(() => "?").join(",");
@@ -449,11 +499,12 @@ export async function markUserNotificationsRead(
       .bind(nowIso, userId, nowIso, ...uniqueIds);
   }
 
-  const [updateResult, unreadResult] = await db.batch([updateStmt, unreadCountStatement(db, userId, nowIso)]);
-  const unreadRow = (unreadResult?.results?.[0] ?? null) as { count?: number } | null;
+  const [updateResult, unreadResult] = await db.batch([updateStmt, unreadSummaryStatement(db, userId, nowIso)]);
+  const unreadSummary = summarizeUnreadRows((unreadResult?.results ?? []) as UnreadKindRow[]);
   return {
     updated: Number(updateResult?.meta.changes ?? 0),
-    unreadCount: Number(unreadRow?.count ?? 0),
+    unreadCount: unreadSummary.unreadCount,
+    unreadByKind: unreadSummary.unreadByKind,
   };
 }
 

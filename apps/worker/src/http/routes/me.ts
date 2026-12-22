@@ -8,6 +8,9 @@ import {
   meResponseSchema,
   meStateResponseSchema,
   myRecommendationsResponseSchema,
+  NOTIFICATION_KINDS,
+  type NotificationKind,
+  notificationKindSchema,
   notificationsListResponseSchema,
   notificationsReadRequestSchema,
   notificationsReadResponseSchema,
@@ -190,12 +193,33 @@ meRoutes.get("/notifications", async (c) => {
   if (rawUnread !== undefined && rawUnread !== "" && !unreadOnly && rawUnread !== "0" && rawUnread !== "false") {
     return jsonError(c, "bad_request", "Invalid unreadOnly flag");
   }
+  const rawKinds = c.req.query("kinds");
+  let kinds: NotificationKind[] | undefined;
+  if (rawKinds !== undefined && rawKinds !== "") {
+    const parts = rawKinds
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (parts.length === 0 || parts.length > NOTIFICATION_KINDS.length) {
+      return jsonError(c, "bad_request", "Invalid kinds filter");
+    }
+    const parsedKinds: NotificationKind[] = [];
+    for (const part of parts) {
+      const parsedKind = notificationKindSchema.safeParse(part);
+      if (!parsedKind.success) {
+        return jsonError(c, "bad_request", "Invalid kinds filter");
+      }
+      parsedKinds.push(parsedKind.data);
+    }
+    kinds = [...new Set(parsedKinds)];
+  }
   const cursor = c.req.query("cursor");
   const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), {
     kind: "notifications",
     limit,
     cursor: cursor || undefined,
     unreadOnly,
+    kinds,
   });
   if (!result.ok) {
     if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);

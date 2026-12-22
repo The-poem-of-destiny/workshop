@@ -642,8 +642,12 @@ describe("user inbox notifications", () => {
         method: "POST",
         body: JSON.stringify({ ids: ["n-other", "n2"] }),
       })
-    ).json()) as { updated: number; unreadCount: number };
-    expect(crossRead).toEqual({ updated: 1, unreadCount: 2 });
+    ).json()) as { updated: number; unreadCount: number; unreadByKind: Record<string, number> };
+    expect(crossRead).toEqual({
+      updated: 1,
+      unreadCount: 2,
+      unreadByKind: { member_unbanned: 2 },
+    });
 
     // unreadOnly filter excludes n2
     const unreadOnly = (await (await apiFetch("/api/v1/me/notifications?unreadOnly=1", "author-token")).json()) as {
@@ -656,5 +660,160 @@ describe("user inbox notifications", () => {
     expect(pruned.deleted).toBe(1);
     const remaining = await bindings.DB.prepare("SELECT id FROM user_notifications ORDER BY id").all<{ id: string }>();
     expect(remaining.results.map((r) => r.id)).toEqual(["n-other", "n1", "n2"]);
+  });
+
+  it("returns unreadByKind across endpoints, filters list by kinds, and marks read scoped by kinds", async () => {
+    const nowMs = Date.now();
+    const seeded = [
+      [
+        "k-disc-1",
+        "discovery_featured",
+        new Date(nowMs - 5 * 60_000).toISOString(),
+        JSON.stringify({
+          projectId: "p1",
+          projectTitle: "测试作品",
+          projectVersionId: "v1",
+          pool: "hot",
+          batchId: "b1",
+          displayStartAt: new Date(nowMs - 5 * 60_000).toISOString(),
+          displayEndAt: new Date(nowMs + 3 * 3_600_000).toISOString(),
+        }),
+      ],
+      [
+        "k-disc-2",
+        "discovery_featured",
+        new Date(nowMs - 4 * 60_000).toISOString(),
+        JSON.stringify({
+          projectId: "p1",
+          projectTitle: "测试作品",
+          projectVersionId: "v1",
+          pool: "verified",
+          batchId: "b2",
+          displayStartAt: new Date(nowMs - 4 * 60_000).toISOString(),
+          displayEndAt: new Date(nowMs + 3 * 3_600_000).toISOString(),
+        }),
+      ],
+      [
+        "k-app-1",
+        "submission_approved",
+        new Date(nowMs - 3 * 60_000).toISOString(),
+        JSON.stringify({
+          projectId: "p1",
+          projectTitle: "测试作品",
+          versionId: "v1",
+          versionNo: 1,
+          versionLabel: "1.0",
+          submissionId: "s-app-1",
+          mode: "auto",
+        }),
+      ],
+      [
+        "k-rec-1",
+        "project_recommended",
+        new Date(nowMs - 2 * 60_000).toISOString(),
+        JSON.stringify({
+          projectId: "p1",
+          projectTitle: "测试作品",
+          projectVersionId: "v1",
+          tier: "player",
+          curatorName: "玩家乙",
+          commentPreview: "非常好玩",
+          expiresAt: null,
+        }),
+      ],
+    ] as const;
+
+    for (const [id, kind, createdAt, payload] of seeded) {
+      await bindings.DB.prepare(
+        "INSERT INTO user_notifications (id, user_id, kind, dedupe_key, project_id, payload, created_at) VALUES (?, 'author', ?, ?, 'p1', ?, ?)",
+      )
+        .bind(id, kind, `dedupe:${id}`, payload, createdAt)
+        .run();
+    }
+
+    const meRes = (await (await apiFetch("/api/v1/me", "author-token")).json()) as {
+      unreadNotificationsCount: number;
+      unreadNotificationsByKind: Record<string, number>;
+    };
+    expect(meRes.unreadNotificationsCount).toBe(4);
+    expect(meRes.unreadNotificationsByKind).toEqual({
+      discovery_featured: 2,
+      submission_approved: 1,
+      project_recommended: 1,
+    });
+
+    const unreadRes = (await (await apiFetch("/api/v1/me/notifications/unread", "author-token")).json()) as {
+      unreadCount: number;
+      unreadByKind: Record<string, number>;
+    };
+    expect(unreadRes).toEqual({
+      unreadCount: 4,
+      unreadByKind: {
+        discovery_featured: 2,
+        submission_approved: 1,
+        project_recommended: 1,
+      },
+    });
+
+    // Reject invalid kinds parameter
+    expect((await apiFetch("/api/v1/me/notifications?kinds=not_a_kind", "author-token")).status).toBe(400);
+    expect((await apiFetch("/api/v1/me/notifications?kinds=,,,", "author-token")).status).toBe(400);
+
+    // Filtered list returns only requested kinds with accurate pagination, while unreadByKind stays global
+    const discPage1 = (await (
+      await apiFetch("/api/v1/me/notifications?kinds=discovery_featured&limit=1", "author-token")
+    ).json()) as {
+      items: Array<{ id: string; kind: string }>;
+      nextCursor: string | null;
+      unreadCount: number;
+      unreadByKind: Record<string, number>;
+    };
+    expect(discPage1.items.map((item) => item.id)).toEqual(["k-disc-2"]);
+    expect(discPage1.nextCursor).not.toBeNull();
+    expect(discPage1.unreadCount).toBe(4);
+    expect(discPage1.unreadByKind.submission_approved).toBe(1);
+
+    const discPage2 = (await (
+      await apiFetch(
+        `/api/v1/me/notifications?kinds=discovery_featured&limit=1&cursor=${encodeURIComponent(discPage1.nextCursor!)}`,
+        "author-token",
+      )
+    ).json()) as {
+      items: Array<{ id: string }>;
+      nextCursor: string | null;
+    };
+    expect(discPage2.items.map((item) => item.id)).toEqual(["k-disc-1"]);
+    expect(discPage2.nextCursor).toBeNull();
+
+    // Scoped mark-all-read only marks discovery_featured read
+    const readDiscovery = (await (
+      await apiFetch("/api/v1/me/notifications/read", "author-token", {
+        method: "POST",
+        body: JSON.stringify({ all: true, kinds: ["discovery_featured"] }),
+      })
+    ).json()) as {
+      updated: number;
+      unreadCount: number;
+      unreadByKind: Record<string, number>;
+    };
+    expect(readDiscovery).toEqual({
+      updated: 2,
+      unreadCount: 2,
+      unreadByKind: {
+        submission_approved: 1,
+        project_recommended: 1,
+      },
+    });
+
+    // Multi-kind query returns both remaining unread kinds
+    const multiKind = (await (
+      await apiFetch(
+        "/api/v1/me/notifications?kinds=submission_approved,project_recommended&unreadOnly=1",
+        "author-token",
+      )
+    ).json()) as {
+      items: Array<{ id: string }>;
+    };
+    expect(multiKind.items.map((item) => item.id)).toEqual(["k-rec-1", "k-app-1"]);
   });
 });

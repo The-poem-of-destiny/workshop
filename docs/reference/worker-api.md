@@ -125,7 +125,7 @@ CURSOR=$(jq -r '.nextCursor // empty' /tmp/workshop-page.json)
 
 | 方法和路径（`/api/v1/me` 下） | 输入与结果 |
 | --- | --- |
-| GET `/` | 当前用户、角色、使用政策确认状态（`policy.currentVersion`、`acceptedVersion`、`acceptedAt`、`accepted`）、创作权限标记 `canAuthor` 与未读收件箱计数 `unreadNotificationsCount`（上限 100；未签政策或封禁态为 0），见 `meResponseSchema`。未完成政策确认时仍返回 200 供客户端拉起确认流程。 |
+| GET `/` | 当前用户、角色、使用政策确认状态（`policy.currentVersion`、`acceptedVersion`、`acceptedAt`、`accepted`）、创作权限标记 `canAuthor`、未读收件箱计数 `unreadNotificationsCount` 与按类型拆分的 `unreadNotificationsByKind`（上限 100；未签政策或封禁态为 0 / `{}`），见 `meResponseSchema`。未完成政策确认时仍返回 200 供客户端拉起确认流程。 |
 | POST `/policy-acceptance` | JSON `policyAcceptanceInputSchema`（`agreed: true`、`version` 为当前要求版本、`answers` 为 3 道单选题选项 ID）；全部答对记录同意版本与时间并写审计事件 `member.policy_accept`，返回 `policyAcceptanceResponseSchema`（`{ policy }`）；版本不匹配或任一题答错返回 400（`details.incorrectQuestionIds`）。 |
 | GET `/submission-token` | 只读路由（绕过 `WriteBarrier`）；需真实 Discord 会话（拒绝 `cw_sub_*`）、未封禁且已同意当前政策；返回当前账号唯一投稿令牌的元数据（`{ token: { tokenPrefix, expiresAt, createdAt, updatedAt, lastUsedAt, expired } \| null }`），不回显明文。 |
 | PUT `/submission-token` | 需真实 Discord 会话（拒绝 `cw_sub_*`）、未封禁、已同意当前政策，且满足自有 Discord 社区成员资格（配置 `DISCORD_AUTHOR_GUILD_ID` 时）；JSON `{ expiresInDays?: 1..90 }`（默认 30）；原子生成或刷新本账号唯一投稿令牌（旧令牌立即作废），仅本次响应返回明文 `token` 与 `status`。 |
@@ -135,9 +135,9 @@ CURSOR=$(jq -r '.nextCursor // empty' /tmp/workshop-page.json)
 | GET `/projects/:id/submissions` | 项目投稿历史，无权或不存在 404。 |
 | GET `/subscriptions` | 当前仍订阅且可公开访问的项目 `{items}`。 |
 | GET `/recommendations` | 当前用户生效中的编辑推荐列表 `{limit,items}`（`reviewer` `limit=5`，`owner` `limit=null`，按 `expiresAt` 升序；普通成员返回空列表）。 |
-| GET `/notifications` | 只读路由（绕过 `WriteBarrier`）；查询当前用户已生效的站内收件箱消息（`created_at <= now`），参数 `limit`（1–50，默认 20）、`cursor`（畸形返回 400）、`unreadOnly`（`1`/`true`），返回 `{items,nextCursor,unreadCount}`（`unreadCount` 上限 100）。 |
-| GET `/notifications/unread` | 只读路由（绕过 `WriteBarrier`）；返回 `{unreadCount}`（上限 100），供前端长间隔刷新未读红点。 |
-| POST `/notifications/read` | `notificationsReadRequestSchema`（`{all:true,before?:ISO}` 或 `{ids:string[]}`，最多 50 条）；`before` 规范化并与当前时间取小，不提前已读未来预构建通知；返回 `{updated,unreadCount}`。 |
+| GET `/notifications` | 只读路由（绕过 `WriteBarrier`）；查询当前用户已生效的站内收件箱消息（`created_at <= now`），参数 `limit`（1–50，默认 20）、`cursor`（畸形返回 400）、`unreadOnly`（`1`/`true`）、`kinds`（逗号分隔的有效消息类型，非法值返回 400），返回 `{items,nextCursor,unreadCount,unreadByKind}`（`unreadCount` 与 `unreadByKind` 均在上限 100 的最新未读集合上统计）。 |
+| GET `/notifications/unread` | 只读路由（绕过 `WriteBarrier`）；返回 `{unreadCount,unreadByKind}`（上限 100），供前端长间隔刷新未读提示点。 |
+| POST `/notifications/read` | `notificationsReadRequestSchema`（`{all:true,before?:ISO,kinds?:NotificationKind[]}` 或 `{ids:string[]}`，最多 50 条）；`before` 规范化并与当前时间取小，不提前已读未来预构建通知；传入 `kinds` 时仅标读对应类型；返回 `{updated,unreadCount,unreadByKind}`。 |
 | GET `/state` | `ids` 为逗号分隔项目 ID，最多 50 个；仅返回可公开访问的项目，含本人互动状态和同次读取的项目总数 `counts.likes`、`counts.subscriptions`（旧版响应可能没有 `counts`），不返回评分或体验文字。`subscribed` 为当前订阅状态，已归档项目返回 `archivedAt`；`recommendationEligible` 为 `!archivedAt && !isAuthor && (isStaff || subscribed)`；`recommendation` 为本人对当前发布版的 `{projectVersionId,comment,expiresAt?}` 或 `null`，取消订阅后仍返回已有记录供撤回。不会返回他人的推荐草稿。 |
 | PUT、DELETE `/likes/:id` | 添加或取消点赞，204。 |
 | PUT、DELETE `/subscriptions/:id` | 添加或取消当前订阅，204；重复操作幂等。普通玩家订阅未归档的他人作品后获得推荐写入资格，取消订阅立即撤销新增／编辑资格，但不删除已有推荐；本人仍可撤回。 |

@@ -30,6 +30,7 @@ import type {
   MeStateResponse,
   MyRecommendationsResponse,
   NotificationItem,
+  NotificationKind,
   NotificationsListResponse,
   NotificationsReadRequest,
   NotificationsReadResponse,
@@ -54,6 +55,7 @@ import type {
   SubmissionTokenMetadata,
   SubmissionTokenStatusResponse,
   SubmitResponse,
+  UnreadNotificationsByKind,
   UploadResponse,
   UserPolicyState,
   Visibility,
@@ -103,6 +105,7 @@ export type {
   MeResponse,
   MyRecommendationsResponse,
   NotificationItem,
+  NotificationKind,
   PolicyAcceptanceInput,
   PolicyAcceptanceResponse,
   ProjectBatchResponse,
@@ -119,6 +122,7 @@ export type {
   SiteSettings,
   SubmissionDiff,
   SubmissionTokenMetadata,
+  UnreadNotificationsByKind,
   UserFacingError,
   UserPolicyState,
   Visibility,
@@ -182,11 +186,14 @@ async function readPublicSnapshot<T>(
 export const api = {
   hasSession: hasSessionToken,
   me: (signal?: AbortSignal) => requestJson<MeResponse>("/api/v1/me", { signal }),
-  notifications: (params: { limit?: number; cursor?: string | null; unreadOnly?: boolean } = {}) => {
+  notifications: (
+    params: { limit?: number; cursor?: string | null; unreadOnly?: boolean; kinds?: readonly NotificationKind[] } = {},
+  ) => {
     const query = new URLSearchParams();
     if (params.limit !== undefined) query.set("limit", String(params.limit));
     if (params.cursor) query.set("cursor", params.cursor);
     if (params.unreadOnly) query.set("unreadOnly", "1");
+    if (params.kinds && params.kinds.length > 0) query.set("kinds", params.kinds.join(","));
     const qs = query.toString();
     return requestJson<NotificationsListResponse>(`/api/v1/me/notifications${qs ? `?${qs}` : ""}`);
   },
