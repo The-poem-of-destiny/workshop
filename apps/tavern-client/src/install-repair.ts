@@ -470,7 +470,7 @@ async function checkPendingOwners(host: InstallHost, snapshot: Snapshot, matched
   const pending = matched.filter((target) => target.kind === "clear-pending" || target.kind === "recover-record");
   if (!pending.length || snapshot.availableNames?.length === snapshot.names.length) return;
   const all = await capture(host);
-  const found = discover(all);
+  const found = await discover(all);
   if (
     all.character !== snapshot.character ||
     stable(all.regex) !== stable(snapshot.regex) ||
@@ -500,7 +500,7 @@ export async function executeAmbiguousRepairs(
     })
   )
     throw new Error("请单独恢复安装记录，再重新扫描");
-  const found = discover(snapshot);
+  const found = await discover(snapshot);
   const matched: RepairTarget[] = [];
   let skipped = 0;
   for (const id of requestedIds) {

@@ -202,3 +202,113 @@ test("coordinated tabs never acknowledge an invisible save when readable storage
   assert.equal(a.readInstallRecords().a.pending, true);
   assert.equal(a.readInstallRecords().b.pending, false);
 });
+
+test("saveInstallRecords and readInstallRecords serialize RegExp in one pass without redundant JSON clones", async () => {
+  const localStorage = sharedStorage();
+  let parseCalls = 0;
+  let stringifyCalls = 0;
+  const trackedJson = {
+    parse(...args) {
+      parseCalls += 1;
+      return JSON.parse(...args);
+    },
+    stringify(...args) {
+      stringifyCalls += 1;
+      return JSON.stringify(...args);
+    },
+  };
+  const registry = loadRegistry({
+    localStorage,
+    JSON: trackedJson,
+    Date: { now: () => 500 },
+  });
+
+  // Initial save into empty storage: 0 parses, 1 stringify (with RegExp replacer directly into envelope).
+  await registry.saveInstallRecords((latest) => ({
+    ...latest,
+    mod1: {
+      pattern: /hero-\d+/gi,
+      nested: [/alpha/m],
+      instance: { projectId: "p1", version: "1", location: { worldbook: "Main", character: null } },
+    },
+  }));
+  assert.equal(parseCalls, 0);
+  assert.equal(stringifyCalls, 1);
+
+  const rawEnvelope = JSON.parse(localStorage.raw);
+  assert.equal(rawEnvelope.updatedAt, 500);
+  assert.deepEqual(rawEnvelope.records.mod1.pattern, { $regexp: "hero-\\d+", flags: "gi" });
+  assert.deepEqual(rawEnvelope.records.mod1.nested, [{ $regexp: "alpha", flags: "m" }]);
+
+  // Reading from localStorage: 1 parse, 0 stringify; consecutive reads return independent object graphs.
+  parseCalls = 0;
+  stringifyCalls = 0;
+  const firstRead = registry.readInstallRecords();
+  assert.equal(parseCalls, 1);
+  assert.equal(stringifyCalls, 0);
+  firstRead.mod1.instance.location.worldbook = "MUTATED";
+
+  const secondRead = registry.readInstallRecords();
+  assert.equal(secondRead.mod1.instance.location.worldbook, "Main");
+
+  // Updating existing localStorage table: 1 parse (read current), 1 stringify (write envelope), monotonic updatedAt.
+  parseCalls = 0;
+  stringifyCalls = 0;
+  await registry.saveInstallRecords((latest) => ({
+    ...latest,
+    mod2: { pattern: /next/i },
+  }));
+  assert.equal(parseCalls, 1);
+  assert.equal(stringifyCalls, 1);
+
+  const updatedEnvelope = JSON.parse(localStorage.raw);
+  assert.equal(updatedEnvelope.updatedAt, 501);
+  assert.deepEqual(updatedEnvelope.records.mod2.pattern, { $regexp: "next", flags: "i" });
+  assert.equal(updatedEnvelope.records.mod1.instance.location.worldbook, "Main");
+});
+
+test("scriptVariables fallback isolates host objects from caller mutation, marks scriptSnapshot, and blocks writes on corrupt storage", async () => {
+  const localStorage = sharedStorage();
+  const live = {
+    cw_install_instances: {
+      legacy: {
+        instance: { projectId: "p1", version: "1", location: { worldbook: "BookA", character: "a.png" } },
+        baseline: { book: [{ uid: 1, content: "orig" }], regex: [], start: null },
+      },
+    },
+    cw_install_instances_updated_at: 200,
+  };
+  const originalLive = structuredClone(live);
+  const registry = loadRegistry({
+    localStorage,
+    getVariables: () => live,
+    Date: { now: () => 200 },
+  });
+
+  // Read clones script snapshot so caller mutations cannot touch host scriptVariables.
+  const read = registry.readInstallRecords();
+  assert.equal(read.legacy.scriptSnapshot, true);
+  read.legacy.instance.location.worldbook = "HACKED";
+  read.legacy.baseline.book.push({ uid: 2, content: "injected" });
+  assert.deepEqual(live, originalLive);
+
+  // Corrupt localStorage: read falls back to scriptVariables, write rejects without overwriting.
+  localStorage.raw = "{corrupt-json";
+  const fallbackRead = registry.readInstallRecords();
+  assert.equal(fallbackRead.legacy.scriptSnapshot, true);
+  assert.equal(fallbackRead.legacy.instance.location.worldbook, "BookA");
+  await assert.rejects(registry.saveInstallRecords((latest) => latest));
+  assert.equal(localStorage.raw, "{corrupt-json");
+
+  // Clear corrupt storage and verify save carries scriptSnapshot provenance without mutating live scriptVariables.
+  localStorage.raw = undefined;
+  await registry.saveInstallRecords((latest) => {
+    latest.legacy.instance.version = "2";
+    return latest;
+  });
+  assert.deepEqual(live, originalLive);
+  const persisted = JSON.parse(localStorage.raw);
+  assert.equal(persisted.updatedAt, 201);
+  assert.equal(persisted.records.legacy.scriptSnapshot, true);
+  assert.equal(persisted.records.legacy.instance.version, "2");
+});

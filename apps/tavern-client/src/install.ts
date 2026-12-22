@@ -82,7 +82,8 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
     const current = generation;
     const snapshot = await capture(host, normalizeScanWorldbooks(worldbooks));
     if (current !== generation) throw new Error("扫描已取消，请重新扫描");
-    const found = discover(snapshot, comparisons);
+    const found = await discover(snapshot, comparisons);
+    if (current !== generation) throw new Error("扫描已取消，请重新扫描");
     previewRepairs(snapshot, found, repairs, () => `${++repairSequence}:${host.uuid()}`);
     for (const [instanceId, group] of found.groups) {
       if (group.seenBooks?.size) {
@@ -139,7 +140,7 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
       skipped = 0;
     try {
       const snapshot = await captureConfirmedScope(host, worldbooks, "转换");
-      const found = discover(snapshot);
+      const found = await discover(snapshot);
       for (const [name, rows] of snapshot.books) {
         const groups = [...found.groups.values()].filter(
           (group) => group.instance.location.worldbook === name && group.book.length,

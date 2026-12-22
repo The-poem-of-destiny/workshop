@@ -179,7 +179,7 @@ async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot, b
       changes.push({ id: key, before: previous });
   }
   if (intent.action === "install") {
-    const discovered = discover(fresh);
+    const discovered = await discover(fresh);
     const seenIds = new Set<string>([id]);
     for (const pendingId of discovered.vacantRecords) {
       const record = fresh.records[pendingId];
