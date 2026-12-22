@@ -58,11 +58,13 @@ interface MarkdownExport {
 function MarkdownExportDialog({
   prompt,
   onClose,
+  onRestoreFocus,
   onRetryCopy,
   onDownload,
 }: {
   prompt: MarkdownExport | null;
   onClose: () => void;
+  onRestoreFocus: (event: Event) => void;
   onRetryCopy: (text: string, label: string) => Promise<boolean>;
   onDownload: (data: MarkdownExport) => void;
 }) {
@@ -97,7 +99,7 @@ function MarkdownExportDialog({
 
   return (
     <Dialog open={prompt !== null} onOpenChange={(open) => (!open ? onClose() : undefined)}>
-      <DialogContent maxWidth="max-w-[720px]" layout="stack" heightLimit="workflow">
+      <DialogContent maxWidth="max-w-[720px]" layout="stack" heightLimit="workflow" onCloseAutoFocus={onRestoreFocus}>
         <DialogHeader>
           <DialogTitle>{prompt ? `${prompt.label}（手动复制备份）` : "导出 Markdown"}</DialogTitle>
           <DialogDescription>
@@ -182,8 +184,8 @@ function FindingGroupList({
   blockingSection: boolean;
   copiedKey: string | null;
   onOpenVariables: () => void;
-  onCopy: (text: string, label: string, key: string) => void;
-  onViewPrompt: (text: string, label: string) => void;
+  onCopy: (text: string, label: string, key: string, opener: HTMLElement) => void;
+  onViewPrompt: (text: string, label: string, opener: HTMLElement) => void;
 }) {
   return (
     <div className="grid gap-2">
@@ -271,8 +273,13 @@ function FindingGroupList({
                 <button
                   type="button"
                   className="inline-flex h-8 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft"
-                  onClick={() =>
-                    onCopy(buildFixPrompt(group.findings, files), `「${group.label}」的修复提示`, `group:${group.key}`)
+                  onClick={(event) =>
+                    onCopy(
+                      buildFixPrompt(group.findings, files),
+                      `「${group.label}」的修复提示`,
+                      `group:${group.key}`,
+                      event.currentTarget,
+                    )
                   }
                 >
                   {copiedKey === `group:${group.key}` ? "已复制修复提示" : "复制此条目给 AI 修复"}
@@ -280,7 +287,13 @@ function FindingGroupList({
                 <button
                   type="button"
                   className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-surface px-2.5 text-xs text-muted transition-colors hover:border-border-strong hover:text-ink"
-                  onClick={() => onViewPrompt(buildFixPrompt(group.findings, files), `「${group.label}」的修复提示`)}
+                  onClick={(event) =>
+                    onViewPrompt(
+                      buildFixPrompt(group.findings, files),
+                      `「${group.label}」的修复提示`,
+                      event.currentTarget,
+                    )
+                  }
                 >
                   查看 / 手动复制
                 </button>
@@ -311,6 +324,8 @@ export function CheckPanel({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [fallbackPrompt, setFallbackPrompt] = useState<MarkdownExport | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
+  const panelRef = useRef<HTMLElement | null>(null);
+  const exportOpenerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     setFileQuery("");
@@ -359,7 +374,23 @@ export function CheckPanel({
 
   const visibleFiles = filteredFiles.slice(0, fileLimit);
 
-  async function copy(text: string, label: string, key?: string): Promise<boolean> {
+  function showExport(data: MarkdownExport, opener: HTMLElement): void {
+    exportOpenerRef.current = opener;
+    setFallbackPrompt(data);
+  }
+
+  function restoreExportFocus(event: Event): void {
+    event.preventDefault();
+    const opener = exportOpenerRef.current;
+    exportOpenerRef.current = null;
+    if (opener?.isConnected) {
+      opener.focus({ preventScroll: true });
+      if (document.activeElement === opener) return;
+    }
+    panelRef.current?.focus({ preventScroll: true });
+  }
+
+  async function copy(text: string, label: string, key: string, opener: HTMLElement): Promise<boolean> {
     if (await copyToClipboard(text)) {
       if (key) {
         setCopiedKey(key);
@@ -369,7 +400,7 @@ export function CheckPanel({
       onNotice(`${label}已复制，可以直接贴给 AI。`);
       return true;
     }
-    setFallbackPrompt({ kind: "prompt", label, text, copyFailed: true });
+    showExport({ kind: "prompt", label, text, copyFailed: true }, opener);
     return false;
   }
 
@@ -381,14 +412,14 @@ export function CheckPanel({
     }
     return false;
   }
-  function downloadExport(data: MarkdownExport): void {
+  function downloadExport(data: MarkdownExport, opener?: HTMLElement): void {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     const prefix = data.kind === "report" ? "workshop-check" : "workshop-fix-prompt";
     try {
       downloadMarkdown(`${prefix}-${stamp}.md`, data.text);
       onNotice(`${data.label}下载已发起，请检查是否保存成功。`);
     } catch {
-      setFallbackPrompt(data);
+      if (opener) showExport(data, opener);
       onNotice("无法发起下载，请复制原文保存。");
     }
   }
@@ -403,6 +434,7 @@ export function CheckPanel({
   return (
     <section
       id="editor-sec-check"
+      ref={panelRef}
       tabIndex={-1}
       className={clsx(
         `flex flex-col gap-3.5 rounded-[10px] border border-border-strong border-l-[3px] bg-surface-raised px-5 py-4 ${EDITOR_SCROLL_MARGIN_CLASS}`,
@@ -473,20 +505,25 @@ export function CheckPanel({
             <>
               <button
                 type="button"
-                onClick={() => void copy(buildFixPrompt(copyTargets, check.files), topPromptLabel, "top")}
+                onClick={(event) =>
+                  void copy(buildFixPrompt(copyTargets, check.files), topPromptLabel, "top", event.currentTarget)
+                }
                 className="inline-flex h-8 items-center justify-center rounded-md border border-border-strong bg-surface px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft"
               >
                 {copiedKey === "top" ? "已复制修复提示" : blockingCount > 0 ? "复制阻断项给 AI 修复" : "复制给 AI 修复"}
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  setFallbackPrompt({
-                    kind: "prompt",
-                    label: topPromptLabel,
-                    text: buildFixPrompt(copyTargets, check.files),
-                    copyFailed: false,
-                  })
+                onClick={(event) =>
+                  showExport(
+                    {
+                      kind: "prompt",
+                      label: topPromptLabel,
+                      text: buildFixPrompt(copyTargets, check.files),
+                      copyFailed: false,
+                    },
+                    event.currentTarget,
+                  )
                 }
                 className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-surface px-2.5 text-xs text-muted transition-colors hover:border-border-strong hover:text-ink"
               >
@@ -496,14 +533,14 @@ export function CheckPanel({
           ) : null}
           <button
             type="button"
-            onClick={() => downloadExport(reportExport())}
+            onClick={(event) => downloadExport(reportExport(), event.currentTarget)}
             className="inline-flex h-8 items-center justify-center rounded-md border border-border-strong bg-surface px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft"
           >
             下载检查报告
           </button>
           <button
             type="button"
-            onClick={() => setFallbackPrompt(reportExport())}
+            onClick={(event) => showExport(reportExport(), event.currentTarget)}
             className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-surface px-2.5 text-xs text-muted transition-colors hover:border-border-strong hover:text-ink"
           >
             查看 / 复制报告
@@ -607,8 +644,10 @@ export function CheckPanel({
                 copiedKey={copiedKey}
                 files={check.files}
                 onOpenVariables={onOpenVariables}
-                onCopy={(text, label, key) => void copy(text, label, key)}
-                onViewPrompt={(text, label) => setFallbackPrompt({ kind: "prompt", label, text, copyFailed: false })}
+                onCopy={(text, label, key, opener) => void copy(text, label, key, opener)}
+                onViewPrompt={(text, label, opener) =>
+                  showExport({ kind: "prompt", label, text, copyFailed: false }, opener)
+                }
               />
             </div>
           ) : null}
@@ -633,8 +672,10 @@ export function CheckPanel({
                   copiedKey={copiedKey}
                   files={check.files}
                   onOpenVariables={onOpenVariables}
-                  onCopy={(text, label, key) => void copy(text, label, key)}
-                  onViewPrompt={(text, label) => setFallbackPrompt({ kind: "prompt", label, text, copyFailed: false })}
+                  onCopy={(text, label, key, opener) => void copy(text, label, key, opener)}
+                  onViewPrompt={(text, label, opener) =>
+                    showExport({ kind: "prompt", label, text, copyFailed: false }, opener)
+                  }
                 />
               </div>
             </details>
@@ -660,8 +701,10 @@ export function CheckPanel({
                   copiedKey={copiedKey}
                   files={check.files}
                   onOpenVariables={onOpenVariables}
-                  onCopy={(text, label, key) => void copy(text, label, key)}
-                  onViewPrompt={(text, label) => setFallbackPrompt({ kind: "prompt", label, text, copyFailed: false })}
+                  onCopy={(text, label, key, opener) => void copy(text, label, key, opener)}
+                  onViewPrompt={(text, label, opener) =>
+                    showExport({ kind: "prompt", label, text, copyFailed: false }, opener)
+                  }
                 />
               </div>
             </details>
@@ -676,6 +719,7 @@ export function CheckPanel({
       <MarkdownExportDialog
         prompt={fallbackPrompt}
         onClose={() => setFallbackPrompt(null)}
+        onRestoreFocus={restoreExportFocus}
         onRetryCopy={(text, label) => retryCopy(text, label)}
         onDownload={downloadExport}
       />
