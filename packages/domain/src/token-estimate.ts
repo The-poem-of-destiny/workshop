@@ -270,51 +270,71 @@ export function resolveWorldbookEntryStrategy(entry: Record<string, unknown>): "
   return "selective";
 }
 
-export function estimateWorldbookRowsTokens(rows: Iterable<Record<string, unknown>>): WorldbookTokenEstimate {
-  let constantTokens = 0;
-  let conditionalTokens = 0;
-  let disabledTokens = 0;
-  let constantCount = 0;
-  let conditionalCount = 0;
-  let disabledCount = 0;
-  let ejsEntryCount = 0;
+export interface WorldbookRowTokenContribution {
+  tokens: number;
+  bucket: "constant" | "conditional" | "disabled";
+  hasEjs: boolean;
+}
 
-  for (const entry of rows) {
-    const content = typeof entry.content === "string" ? entry.content : "";
-    const { tokens, hasEjs } = estimateWorldbookEntryTokens(content);
-    const enabled = resolveWorldbookEntryEnabled(entry);
-
-    if (!enabled) {
-      disabledTokens += tokens;
-      disabledCount += 1;
-      continue;
-    }
-
-    if (hasEjs) {
-      ejsEntryCount += 1;
-    }
-
-    const strategy = resolveWorldbookEntryStrategy(entry);
-    if (strategy === "constant") {
-      constantTokens += tokens;
-      constantCount += 1;
-    } else {
-      conditionalTokens += tokens;
-      conditionalCount += 1;
-    }
-  }
-
+export function createWorldbookTokenEstimate(): WorldbookTokenEstimate {
   return {
     schemaVersion: 1,
-    constantTokens,
-    conditionalTokens,
-    disabledTokens,
-    constantCount,
-    conditionalCount,
-    disabledCount,
-    hasEjs: ejsEntryCount > 0,
-    ejsEntryCount,
+    constantTokens: 0,
+    conditionalTokens: 0,
+    disabledTokens: 0,
+    constantCount: 0,
+    conditionalCount: 0,
+    disabledCount: 0,
+    hasEjs: false,
+    ejsEntryCount: 0,
   };
+}
+
+export function estimateWorldbookRowTokenContribution(
+  entry: Record<string, unknown>,
+  contentOverride?: string,
+): WorldbookRowTokenContribution {
+  const content = contentOverride ?? (typeof entry.content === "string" ? entry.content : "");
+  const { tokens, hasEjs } = estimateWorldbookEntryTokens(content);
+  if (!resolveWorldbookEntryEnabled(entry)) {
+    return { tokens, bucket: "disabled", hasEjs: false };
+  }
+  const strategy = resolveWorldbookEntryStrategy(entry);
+  return {
+    tokens,
+    bucket: strategy === "constant" ? "constant" : "conditional",
+    hasEjs,
+  };
+}
+
+export function addWorldbookRowTokenContribution(
+  target: WorldbookTokenEstimate,
+  contribution: WorldbookRowTokenContribution,
+): void {
+  if (contribution.bucket === "disabled") {
+    target.disabledTokens += contribution.tokens;
+    target.disabledCount += 1;
+    return;
+  }
+  if (contribution.hasEjs) {
+    target.ejsEntryCount += 1;
+    target.hasEjs = true;
+  }
+  if (contribution.bucket === "constant") {
+    target.constantTokens += contribution.tokens;
+    target.constantCount += 1;
+  } else {
+    target.conditionalTokens += contribution.tokens;
+    target.conditionalCount += 1;
+  }
+}
+
+export function estimateWorldbookRowsTokens(rows: Iterable<Record<string, unknown>>): WorldbookTokenEstimate {
+  const estimate = createWorldbookTokenEstimate();
+  for (const entry of rows) {
+    addWorldbookRowTokenContribution(estimate, estimateWorldbookRowTokenContribution(entry));
+  }
+  return estimate;
 }
 
 export function estimateWorldbookTokens(raw: unknown): WorldbookTokenEstimate {

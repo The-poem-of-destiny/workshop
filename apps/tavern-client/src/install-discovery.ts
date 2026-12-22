@@ -1,4 +1,5 @@
 import type { InstallAmbiguousItem, InstallLocation, InstallScan } from "@workshop/contracts/install";
+import type { WorldbookRowTokenContribution } from "@workshop/domain";
 import type { PackKind } from "@workshop/domain/start-pack";
 import {
   bookDisplayName,
@@ -18,7 +19,6 @@ import {
   makeRegexRemovalRepair,
   matchingBookRecords,
   pickBestRecordId,
-  type RowTokenContribution,
   rankDuplicateBookGroup,
   regexRowDisplayName,
   type Suspect,
@@ -557,7 +557,7 @@ async function finalizeGroups(
     startProjectBlockers: Map<string, Set<string>>;
     suspect: Suspect;
   },
-  getRowContribution: (row: Row) => RowTokenContribution,
+  getRowContribution: (row: Row) => WorldbookRowTokenContribution,
   maybeYield: () => Promise<void>,
 ) {
   const { records } = snapshot;
@@ -914,7 +914,7 @@ export async function discover(
 ): Promise<Discovery> {
   const { books, character, records } = snapshot;
   const maybeYield = createTimeSlicer(options);
-  const getRowContribution = createRowTokenEstimator(options);
+  const getRowContribution = createRowTokenEstimator();
   const ambiguous: InstallAmbiguousItem[] = [];
   const groups = new Map<string, Group>();
   const ambiguousBooks = new Set<string>();

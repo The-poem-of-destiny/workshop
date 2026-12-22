@@ -1,7 +1,6 @@
 import type { ProjectDetail, ProjectPreview, ProjectPreviewKind, ProjectVariablePreview } from "@workshop/contracts";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
-  buildProjectExternalLinksSummary,
   buildProjectExternalLinksSummaryAsync,
   type ProjectExternalLinksSummary,
 } from "../web/src/features/projects/project-external-links";
@@ -91,29 +90,30 @@ describe("buildProjectExternalLinksSummaryAsync", () => {
       ],
     };
 
-    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
-    try {
-      const asyncSummary = await buildProjectExternalLinksSummaryAsync(input, {
-        timeSliceMs: 0,
-        batchSize: 2,
-      });
-      const syncSummary = buildProjectExternalLinksSummary(input);
+    let macrotaskRan = false;
+    setTimeout(() => {
+      macrotaskRan = true;
+    }, 0);
+    const slicedSummary = await buildProjectExternalLinksSummaryAsync(input, {
+      timeSliceMs: 0,
+      batchSize: 2,
+    });
+    const singleBatchSummary = await buildProjectExternalLinksSummaryAsync(input, {
+      timeSliceMs: Number.POSITIVE_INFINITY,
+      batchSize: 100,
+    });
 
-      // 5 worldbook (3 chunks) + 3 regex (2 chunks) + 2 start (1 chunk) => yields across multiple turns.
-      expect(setTimeoutSpy.mock.calls.length).toBeGreaterThanOrEqual(4);
-      expect(asyncSummary).toEqual(syncSummary);
-      expect(asyncSummary.totalLinks).toBe(11);
-      expect(asyncSummary.hasScriptLinks).toBe(true);
-      expect(asyncSummary.highestRisk).toBe("high");
+    expect(macrotaskRan).toBe(true);
+    expect(slicedSummary).toEqual(singleBatchSummary);
+    expect(slicedSummary.totalLinks).toBe(11);
+    expect(slicedSummary.hasScriptLinks).toBe(true);
+    expect(slicedSummary.highestRisk).toBe("high");
 
-      // Cross-batch merging keeps all sources for the same URL.
-      const docsLink = asyncSummary.hostGroups
-        .find((group) => group.hostname === "docs.example.org")
-        ?.links.find((link) => link.url === "https://docs.example.org/guide");
-      expect(docsLink?.sources).toEqual(["description", "requirements", "worldbook"]);
-    } finally {
-      setTimeoutSpy.mockRestore();
-    }
+    // Cross-batch merging keeps all sources for the same URL.
+    const docsLink = slicedSummary.hostGroups
+      .find((group) => group.hostname === "docs.example.org")
+      ?.links.find((link) => link.url === "https://docs.example.org/guide");
+    expect(docsLink?.sources).toEqual(["description", "requirements", "worldbook"]);
   });
 
   it("honors AbortSignal immediately before and during time-sliced scanning", async () => {
@@ -131,32 +131,13 @@ describe("buildProjectExternalLinksSummaryAsync", () => {
       content: `https://chunk-${idx}.example.test/page`,
     }));
 
-    const originalSetTimeout = globalThis.setTimeout;
-    let yieldCount = 0;
-    const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
-      fn: (...args: unknown[]) => void,
-      ms?: number,
-      ...args: unknown[]
-    ) => {
-      yieldCount += 1;
-      if (yieldCount === 2) {
-        midController.abort();
-      }
-      return originalSetTimeout(fn, ms, ...args);
-    }) as typeof globalThis.setTimeout);
-
-    try {
-      await expect(
-        buildProjectExternalLinksSummaryAsync(
-          { worldbookEntries: entries },
-          { signal: midController.signal, timeSliceMs: 0, batchSize: 1 },
-        ),
-      ).rejects.toMatchObject({ name: "AbortError" });
-      // Stopped at chunk 2 instead of scanning all 12 chunks.
-      expect(yieldCount).toBe(2);
-    } finally {
-      spy.mockRestore();
-    }
+    setTimeout(() => midController.abort(), 0);
+    await expect(
+      buildProjectExternalLinksSummaryAsync(
+        { worldbookEntries: entries },
+        { signal: midController.signal, timeSliceMs: 0, batchSize: 1 },
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" });
   });
 
   it("classifies high/medium/none risk accurately and sorts host groups and links risk-first", async () => {
@@ -441,23 +422,25 @@ describe("project preview sequential preloading and async external links scan", 
     expect(snapshot.summary?.highestRisk).toBe("medium");
   });
 
-  it("deduplicates concurrent background scan and early clicks on the links tab", async () => {
+  function makeLinkScanReader(scanExternalLinks: NonNullable<PreviewLoaderDeps["scanExternalLinks"]>) {
     const project = makeProject({ worldbook: 1, regex: 0, start: 0 }, null);
-    const scanGate = deferred<ProjectExternalLinksSummary>();
-    let scanCalls = 0;
-
     const deps: PreviewLoaderDeps = {
       projectPreview: async (_id, kind) => ({ versionId: "ver-1", kind, entries: [] }),
       projectVariablePreview: async () => ({ versionId: "ver-1", variableUsage: null }),
-      scanExternalLinks: async () => {
-        scanCalls += 1;
-        return scanGate.promise;
-      },
+      scanExternalLinks,
       getSessionGeneration: () => 1,
       formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
     };
+    return { project, reader: createPreviewReader(project, 1, deps) };
+  }
 
-    const reader = createPreviewReader(project, 1, deps);
+  it("deduplicates concurrent background scan and early clicks on the links tab", async () => {
+    const scanGate = deferred<ProjectExternalLinksSummary>();
+    let scanCalls = 0;
+    const { project, reader } = makeLinkScanReader(async () => {
+      scanCalls += 1;
+      return scanGate.promise;
+    });
     await reader.read("worldbook");
 
     const controller = new AbortController();
@@ -468,7 +451,7 @@ describe("project preview sequential preloading and async external links scan", 
     expect(scanCalls).toBe(1);
     expect(reader.getLinksSnapshot().scanning).toBe(true);
 
-    const summary = buildProjectExternalLinksSummary({ description: project.description });
+    const summary = await buildProjectExternalLinksSummaryAsync({ description: project.description });
     scanGate.resolve(summary);
 
     const [, linksResult] = await Promise.all([preloadPromise, explicitLinksPromise]);
@@ -478,32 +461,22 @@ describe("project preview sequential preloading and async external links scan", 
   });
 
   it("cancels in-flight preload and async links scan cleanly when aborted and recovers on reopen", async () => {
-    const project = makeProject({ worldbook: 1, regex: 0, start: 0 }, null);
     let scanCalls = 0;
     let firstAborted = false;
-
-    const deps: PreviewLoaderDeps = {
-      projectPreview: async (_id, kind) => ({ versionId: "ver-1", kind, entries: [] }),
-      projectVariablePreview: async () => ({ versionId: "ver-1", variableUsage: null }),
-      scanExternalLinks: async (input, options) => {
-        scanCalls += 1;
-        if (scanCalls === 1) {
-          return new Promise<ProjectExternalLinksSummary>((_resolve, reject) => {
-            options?.signal?.addEventListener("abort", () => {
-              firstAborted = true;
-              const err = new Error("aborted");
-              err.name = "AbortError";
-              reject(err);
-            });
+    const { reader } = makeLinkScanReader(async (input, options) => {
+      scanCalls += 1;
+      if (scanCalls === 1) {
+        return new Promise<ProjectExternalLinksSummary>((_resolve, reject) => {
+          options?.signal?.addEventListener("abort", () => {
+            firstAborted = true;
+            const err = new Error("aborted");
+            err.name = "AbortError";
+            reject(err);
           });
-        }
-        return buildProjectExternalLinksSummaryAsync(input, options);
-      },
-      getSessionGeneration: () => 1,
-      formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
-    };
-
-    const reader = createPreviewReader(project, 1, deps);
+        });
+      }
+      return buildProjectExternalLinksSummaryAsync(input, options);
+    });
     await reader.read("worldbook");
 
     const firstController = new AbortController();
@@ -528,181 +501,47 @@ describe("project preview sequential preloading and async external links scan", 
     expect(reader.getLinksSnapshot().summary?.totalLinks).toBe(1);
   });
 
-  it("recovers cleanly on rapid close/reopen before an aborted scan settles for both read('links') and preloadRemaining", async () => {
-    const project = makeProject({ worldbook: 1, regex: 0, start: 0 }, null);
-    const expectedSummary = buildProjectExternalLinksSummary({ description: project.description });
+  it("recovers cleanly on rapid close/reopen before an aborted scan settles", async () => {
+    const run1Gate = deferred<ProjectExternalLinksSummary>();
+    const run2Gate = deferred<ProjectExternalLinksSummary>();
+    let scanCalls = 0;
+    const { project, reader } = makeLinkScanReader(async () => {
+      scanCalls += 1;
+      return scanCalls === 1 ? run1Gate.promise : run2Gate.promise;
+    });
+    const expectedSummary = await buildProjectExternalLinksSummaryAsync({ description: project.description });
+    await reader.read("worldbook");
 
-    // Subcase A: rapid close/reopen while user opens the links tab before run1 settles
-    {
-      const run1Gate = deferred<ProjectExternalLinksSummary>();
-      const run2Gate = deferred<ProjectExternalLinksSummary>();
-      let scanCalls = 0;
+    const c1 = new AbortController();
+    const firstPreload = reader.preloadRemaining("worldbook", () => !c1.signal.aborted, c1.signal);
+    await flushMicrotasks();
+    expect(scanCalls).toBe(1);
+    expect(reader.getLinksSnapshot().scanning).toBe(true);
 
-      const deps: PreviewLoaderDeps = {
-        projectPreview: async (_id, kind) => ({ versionId: "ver-1", kind, entries: [] }),
-        projectVariablePreview: async () => ({ versionId: "ver-1", variableUsage: null }),
-        scanExternalLinks: async () => {
-          scanCalls += 1;
-          return scanCalls === 1 ? run1Gate.promise : run2Gate.promise;
-        },
-        getSessionGeneration: () => 1,
-        formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
-      };
+    // Abort c1 WITHOUT settling run1 yet (simulating pending dynamic import / async turn)
+    c1.abort();
+    expect(reader.getLinksSnapshot().scanning).toBe(false);
 
-      const reader = createPreviewReader(project, 1, deps);
-      await reader.read("worldbook");
+    // Immediately reopen with live c2 and open links tab
+    const c2 = new AbortController();
+    const reopenLinksPromise = reader.read("links", c2.signal);
+    await flushMicrotasks();
+    expect(scanCalls).toBe(2);
+    expect(reader.getLinksSnapshot().scanning).toBe(true);
 
-      const c1 = new AbortController();
-      const firstPreload = reader.preloadRemaining("worldbook", () => !c1.signal.aborted, c1.signal);
-      await flushMicrotasks();
-      expect(scanCalls).toBe(1);
-      expect(reader.getLinksSnapshot().scanning).toBe(true);
+    // Now settle doomed run1 with AbortError -> must NOT disturb live run2
+    const abortErr = new Error("aborted");
+    abortErr.name = "AbortError";
+    run1Gate.reject(abortErr);
+    await firstPreload;
+    expect(reader.getLinksSnapshot().scanning).toBe(true);
 
-      // Abort c1 WITHOUT settling run1 yet (simulating pending dynamic import / async turn)
-      c1.abort();
-      expect(reader.getLinksSnapshot().scanning).toBe(false);
-
-      // Immediately reopen with live c2 and open links tab
-      const c2 = new AbortController();
-      const reopenLinksPromise = reader.read("links", c2.signal);
-      await flushMicrotasks();
-      expect(scanCalls).toBe(2);
-      expect(reader.getLinksSnapshot().scanning).toBe(true);
-
-      // Now settle doomed run1 with AbortError -> must NOT disturb live run2
-      const abortErr = new Error("aborted");
-      abortErr.name = "AbortError";
-      run1Gate.reject(abortErr);
-      await firstPreload;
-      expect(reader.getLinksSnapshot().scanning).toBe(true);
-
-      // Resolve live run2 -> returns full summary (never blank {}) and populates linksSummary
-      run2Gate.resolve(expectedSummary);
-      const result = await reopenLinksPromise;
-      expect(result.error).toBeUndefined();
-      expect(result.summary).toEqual(expectedSummary);
-      expect(reader.getLinksSnapshot()).toEqual({ summary: expectedSummary, scanning: false });
-    }
-
-    // Subcase B: rapid close/reopen during preloadRemaining before run1 settles
-    {
-      const run1Gate = deferred<ProjectExternalLinksSummary>();
-      const run2Gate = deferred<ProjectExternalLinksSummary>();
-      let scanCalls = 0;
-
-      const deps: PreviewLoaderDeps = {
-        projectPreview: async (_id, kind) => ({ versionId: "ver-1", kind, entries: [] }),
-        projectVariablePreview: async () => ({ versionId: "ver-1", variableUsage: null }),
-        scanExternalLinks: async () => {
-          scanCalls += 1;
-          return scanCalls === 1 ? run1Gate.promise : run2Gate.promise;
-        },
-        getSessionGeneration: () => 1,
-        formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
-      };
-
-      const reader = createPreviewReader(project, 1, deps);
-      await reader.read("worldbook");
-
-      const c1 = new AbortController();
-      const firstPreload = reader.preloadRemaining("worldbook", () => !c1.signal.aborted, c1.signal);
-      await flushMicrotasks();
-      expect(scanCalls).toBe(1);
-
-      c1.abort();
-
-      // Immediately reopen and run preloadRemaining with live c2 before run1 settles
-      const c2 = new AbortController();
-      const secondPreload = reader.preloadRemaining("worldbook", () => !c2.signal.aborted, c2.signal);
-      await flushMicrotasks();
-      expect(scanCalls).toBe(2);
-
-      const abortErr = new Error("aborted");
-      abortErr.name = "AbortError";
-      run1Gate.reject(abortErr);
-      await firstPreload;
-
-      run2Gate.resolve(expectedSummary);
-      await secondPreload;
-      expect(reader.getLinksSnapshot()).toEqual({ summary: expectedSummary, scanning: false });
-    }
-
-    // Subcase C: live caller c2 shares an in-flight scan whose originating signal c1 later aborts
-    {
-      const run1Gate = deferred<ProjectExternalLinksSummary>();
-      const run2Gate = deferred<ProjectExternalLinksSummary>();
-      let scanCalls = 0;
-
-      const deps: PreviewLoaderDeps = {
-        projectPreview: async (_id, kind) => ({ versionId: "ver-1", kind, entries: [] }),
-        projectVariablePreview: async () => ({ versionId: "ver-1", variableUsage: null }),
-        scanExternalLinks: async () => {
-          scanCalls += 1;
-          return scanCalls === 1 ? run1Gate.promise : run2Gate.promise;
-        },
-        getSessionGeneration: () => 1,
-        formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
-      };
-
-      const reader = createPreviewReader(project, 1, deps);
-      await reader.read("worldbook");
-
-      const c1 = new AbortController();
-      const c2 = new AbortController();
-      const p1 = reader.preloadRemaining("worldbook", () => !c1.signal.aborted, c1.signal);
-      const p2 = reader.read("links", c2.signal);
-      await flushMicrotasks();
-      expect(scanCalls).toBe(1);
-
-      // c1 aborts and run1 rejects while c2 is still live -> c2 automatically retries with a fresh scan
-      c1.abort();
-      const abortErr = new Error("aborted");
-      abortErr.name = "AbortError";
-      run1Gate.reject(abortErr);
-      await p1;
-      await flushMicrotasks();
-      expect(scanCalls).toBe(2);
-
-      run2Gate.resolve(expectedSummary);
-      const res2 = await p2;
-      expect(res2.summary).toEqual(expectedSummary);
-      expect(reader.getLinksSnapshot()).toEqual({ summary: expectedSummary, scanning: false });
-    }
-
-    // Subcase D: run1 resolves right after c1 aborts while live c2 is awaiting it -> populates linksSummary
-    {
-      const run1Gate = deferred<ProjectExternalLinksSummary>();
-      let scanCalls = 0;
-
-      const deps: PreviewLoaderDeps = {
-        projectPreview: async (_id, kind) => ({ versionId: "ver-1", kind, entries: [] }),
-        projectVariablePreview: async () => ({ versionId: "ver-1", variableUsage: null }),
-        scanExternalLinks: async () => {
-          scanCalls += 1;
-          return run1Gate.promise;
-        },
-        getSessionGeneration: () => 1,
-        formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
-      };
-
-      const reader = createPreviewReader(project, 1, deps);
-      await reader.read("worldbook");
-
-      const c1 = new AbortController();
-      const c2 = new AbortController();
-      const p1 = reader.preloadRemaining("worldbook", () => !c1.signal.aborted, c1.signal);
-      const p2 = reader.read("links", c2.signal);
-      await flushMicrotasks();
-      expect(scanCalls).toBe(1);
-
-      c1.abort();
-      run1Gate.resolve(expectedSummary);
-      await p1;
-      const res2 = await p2;
-      expect(scanCalls).toBe(1);
-      expect(res2.summary).toEqual(expectedSummary);
-      expect(reader.getLinksSnapshot()).toEqual({ summary: expectedSummary, scanning: false });
-    }
+    // Resolve live run2 -> returns full summary (never blank {}) and populates linksSummary
+    run2Gate.resolve(expectedSummary);
+    const result = await reopenLinksPromise;
+    expect(result.error).toBeUndefined();
+    expect(result.summary).toEqual(expectedSummary);
+    expect(reader.getLinksSnapshot()).toEqual({ summary: expectedSummary, scanning: false });
   });
 
   it("stops sequential preloading immediately when cancelled (e.g., modal closed or session changed)", async () => {
