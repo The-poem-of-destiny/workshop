@@ -528,6 +528,183 @@ describe("project preview sequential preloading and async external links scan", 
     expect(reader.getLinksSnapshot().summary?.totalLinks).toBe(1);
   });
 
+  it("recovers cleanly on rapid close/reopen before an aborted scan settles for both read('links') and preloadRemaining", async () => {
+    const project = makeProject({ worldbook: 1, regex: 0, start: 0 }, null);
+    const expectedSummary = buildProjectExternalLinksSummary({ description: project.description });
+
+    // Subcase A: rapid close/reopen while user opens the links tab before run1 settles
+    {
+      const run1Gate = deferred<ProjectExternalLinksSummary>();
+      const run2Gate = deferred<ProjectExternalLinksSummary>();
+      let scanCalls = 0;
+
+      const deps: PreviewLoaderDeps = {
+        projectPreview: async (_id, kind) => ({ versionId: "ver-1", kind, entries: [] }),
+        projectVariablePreview: async () => ({ versionId: "ver-1", variableUsage: null }),
+        scanExternalLinks: async () => {
+          scanCalls += 1;
+          return scanCalls === 1 ? run1Gate.promise : run2Gate.promise;
+        },
+        getSessionGeneration: () => 1,
+        formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
+      };
+
+      const reader = createPreviewReader(project, 1, deps);
+      await reader.read("worldbook");
+
+      const c1 = new AbortController();
+      const firstPreload = reader.preloadRemaining("worldbook", () => !c1.signal.aborted, c1.signal);
+      await flushMicrotasks();
+      expect(scanCalls).toBe(1);
+      expect(reader.getLinksSnapshot().scanning).toBe(true);
+
+      // Abort c1 WITHOUT settling run1 yet (simulating pending dynamic import / async turn)
+      c1.abort();
+      expect(reader.getLinksSnapshot().scanning).toBe(false);
+
+      // Immediately reopen with live c2 and open links tab
+      const c2 = new AbortController();
+      const reopenLinksPromise = reader.read("links", c2.signal);
+      await flushMicrotasks();
+      expect(scanCalls).toBe(2);
+      expect(reader.getLinksSnapshot().scanning).toBe(true);
+
+      // Now settle doomed run1 with AbortError -> must NOT disturb live run2
+      const abortErr = new Error("aborted");
+      abortErr.name = "AbortError";
+      run1Gate.reject(abortErr);
+      await firstPreload;
+      expect(reader.getLinksSnapshot().scanning).toBe(true);
+
+      // Resolve live run2 -> returns full summary (never blank {}) and populates linksSummary
+      run2Gate.resolve(expectedSummary);
+      const result = await reopenLinksPromise;
+      expect(result.error).toBeUndefined();
+      expect(result.summary).toEqual(expectedSummary);
+      expect(reader.getLinksSnapshot()).toEqual({ summary: expectedSummary, scanning: false });
+    }
+
+    // Subcase B: rapid close/reopen during preloadRemaining before run1 settles
+    {
+      const run1Gate = deferred<ProjectExternalLinksSummary>();
+      const run2Gate = deferred<ProjectExternalLinksSummary>();
+      let scanCalls = 0;
+
+      const deps: PreviewLoaderDeps = {
+        projectPreview: async (_id, kind) => ({ versionId: "ver-1", kind, entries: [] }),
+        projectVariablePreview: async () => ({ versionId: "ver-1", variableUsage: null }),
+        scanExternalLinks: async () => {
+          scanCalls += 1;
+          return scanCalls === 1 ? run1Gate.promise : run2Gate.promise;
+        },
+        getSessionGeneration: () => 1,
+        formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
+      };
+
+      const reader = createPreviewReader(project, 1, deps);
+      await reader.read("worldbook");
+
+      const c1 = new AbortController();
+      const firstPreload = reader.preloadRemaining("worldbook", () => !c1.signal.aborted, c1.signal);
+      await flushMicrotasks();
+      expect(scanCalls).toBe(1);
+
+      c1.abort();
+
+      // Immediately reopen and run preloadRemaining with live c2 before run1 settles
+      const c2 = new AbortController();
+      const secondPreload = reader.preloadRemaining("worldbook", () => !c2.signal.aborted, c2.signal);
+      await flushMicrotasks();
+      expect(scanCalls).toBe(2);
+
+      const abortErr = new Error("aborted");
+      abortErr.name = "AbortError";
+      run1Gate.reject(abortErr);
+      await firstPreload;
+
+      run2Gate.resolve(expectedSummary);
+      await secondPreload;
+      expect(reader.getLinksSnapshot()).toEqual({ summary: expectedSummary, scanning: false });
+    }
+
+    // Subcase C: live caller c2 shares an in-flight scan whose originating signal c1 later aborts
+    {
+      const run1Gate = deferred<ProjectExternalLinksSummary>();
+      const run2Gate = deferred<ProjectExternalLinksSummary>();
+      let scanCalls = 0;
+
+      const deps: PreviewLoaderDeps = {
+        projectPreview: async (_id, kind) => ({ versionId: "ver-1", kind, entries: [] }),
+        projectVariablePreview: async () => ({ versionId: "ver-1", variableUsage: null }),
+        scanExternalLinks: async () => {
+          scanCalls += 1;
+          return scanCalls === 1 ? run1Gate.promise : run2Gate.promise;
+        },
+        getSessionGeneration: () => 1,
+        formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
+      };
+
+      const reader = createPreviewReader(project, 1, deps);
+      await reader.read("worldbook");
+
+      const c1 = new AbortController();
+      const c2 = new AbortController();
+      const p1 = reader.preloadRemaining("worldbook", () => !c1.signal.aborted, c1.signal);
+      const p2 = reader.read("links", c2.signal);
+      await flushMicrotasks();
+      expect(scanCalls).toBe(1);
+
+      // c1 aborts and run1 rejects while c2 is still live -> c2 automatically retries with a fresh scan
+      c1.abort();
+      const abortErr = new Error("aborted");
+      abortErr.name = "AbortError";
+      run1Gate.reject(abortErr);
+      await p1;
+      await flushMicrotasks();
+      expect(scanCalls).toBe(2);
+
+      run2Gate.resolve(expectedSummary);
+      const res2 = await p2;
+      expect(res2.summary).toEqual(expectedSummary);
+      expect(reader.getLinksSnapshot()).toEqual({ summary: expectedSummary, scanning: false });
+    }
+
+    // Subcase D: run1 resolves right after c1 aborts while live c2 is awaiting it -> populates linksSummary
+    {
+      const run1Gate = deferred<ProjectExternalLinksSummary>();
+      let scanCalls = 0;
+
+      const deps: PreviewLoaderDeps = {
+        projectPreview: async (_id, kind) => ({ versionId: "ver-1", kind, entries: [] }),
+        projectVariablePreview: async () => ({ versionId: "ver-1", variableUsage: null }),
+        scanExternalLinks: async () => {
+          scanCalls += 1;
+          return run1Gate.promise;
+        },
+        getSessionGeneration: () => 1,
+        formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
+      };
+
+      const reader = createPreviewReader(project, 1, deps);
+      await reader.read("worldbook");
+
+      const c1 = new AbortController();
+      const c2 = new AbortController();
+      const p1 = reader.preloadRemaining("worldbook", () => !c1.signal.aborted, c1.signal);
+      const p2 = reader.read("links", c2.signal);
+      await flushMicrotasks();
+      expect(scanCalls).toBe(1);
+
+      c1.abort();
+      run1Gate.resolve(expectedSummary);
+      await p1;
+      const res2 = await p2;
+      expect(scanCalls).toBe(1);
+      expect(res2.summary).toEqual(expectedSummary);
+      expect(reader.getLinksSnapshot()).toEqual({ summary: expectedSummary, scanning: false });
+    }
+  });
+
   it("stops sequential preloading immediately when cancelled (e.g., modal closed or session changed)", async () => {
     const project = makeProject({ worldbook: 2, regex: 2, start: 2 });
     const started: string[] = [];

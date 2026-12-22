@@ -82,13 +82,13 @@ export function createPreviewReader(
   const scanExternalLinks = deps.scanExternalLinks ?? defaultScanExternalLinks;
 
   let linksSummary: ProjectExternalLinksSummary | null = null;
-  let linksInFlight: Promise<ProjectExternalLinksSummary> | null = null;
+  let linksInFlight: { run: Promise<ProjectExternalLinksSummary>; signal?: AbortSignal } | null = null;
   const linksListeners = new Set<(snapshot: LinksSnapshot) => void>();
 
   function getLinksSnapshot(): LinksSnapshot {
     return {
       summary: linksSummary,
-      scanning: linksInFlight !== null,
+      scanning: linksInFlight !== null && !linksInFlight.signal?.aborted,
     };
   }
 
@@ -120,48 +120,59 @@ export function createPreviewReader(
   }
 
   async function scanLinksIfReady(signal?: AbortSignal): Promise<ProjectExternalLinksSummary | null> {
-    if (linksSummary) return linksSummary;
-    if (signal?.aborted || generation !== deps.getSessionGeneration()) return null;
-    const content = getReadyContentEntries();
-    if (!content) return null;
+    while (!linksSummary) {
+      if (signal?.aborted || generation !== deps.getSessionGeneration()) return null;
+      const content = getReadyContentEntries();
+      if (!content) return null;
 
-    if (!linksInFlight) {
-      const run = (async () => {
-        const summary = await scanExternalLinks(
-          {
-            description,
-            requirements,
-            discordThreadUrl,
-            worldbookEntries: content.worldbookEntries,
-            regexEntries: content.regexEntries,
-            startEntries: content.startEntries,
-          },
-          { signal },
-        );
-        if (generation !== deps.getSessionGeneration() || signal?.aborted) return summary;
-        linksSummary = summary;
+      if (!linksInFlight || linksInFlight.signal?.aborted) {
+        const entry: { run: Promise<ProjectExternalLinksSummary>; signal?: AbortSignal } = {
+          signal,
+          run: scanExternalLinks(
+            {
+              description,
+              requirements,
+              discordThreadUrl,
+              worldbookEntries: content.worldbookEntries,
+              regexEntries: content.regexEntries,
+              startEntries: content.startEntries,
+            },
+            { signal },
+          ),
+        };
+        linksInFlight = entry;
         notifyLinksListeners();
-        return summary;
-      })();
-      linksInFlight = run;
-      notifyLinksListeners();
-      const clearInFlight = () => {
-        if (linksInFlight === run) {
-          linksInFlight = null;
+        const clearInFlight = () => {
+          if (linksInFlight === entry) {
+            linksInFlight = null;
+            notifyLinksListeners();
+          }
+        };
+        void entry.run.then(clearInFlight, clearInFlight);
+      }
+
+      const current = linksInFlight;
+      try {
+        const summary = await current.run;
+        if (signal?.aborted || generation !== deps.getSessionGeneration()) return null;
+        if (!linksSummary) {
+          linksSummary = summary;
           notifyLinksListeners();
         }
-      };
-      void run.then(clearInFlight, clearInFlight);
+        return linksSummary;
+      } catch (reason) {
+        if (isAbortError(reason)) {
+          if (signal?.aborted || generation !== deps.getSessionGeneration()) return null;
+          if (linksInFlight === current) {
+            linksInFlight = null;
+            notifyLinksListeners();
+          }
+          continue;
+        }
+        throw reason;
+      }
     }
-
-    try {
-      const summary = await linksInFlight;
-      if (signal?.aborted || generation !== deps.getSessionGeneration()) return null;
-      return summary;
-    } catch (reason) {
-      if (isAbortError(reason)) return null;
-      throw reason;
-    }
+    return linksSummary;
   }
 
   async function loadPreloadable(tab: PreloadablePreviewTab): Promise<Result> {
