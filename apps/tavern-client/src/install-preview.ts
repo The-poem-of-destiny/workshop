@@ -772,14 +772,14 @@ async function inspectTargets(
   extraWorldbooks: readonly string[],
   comparisons?: ReadonlyMap<string, SessionComparison>,
 ) {
-  const inspect = (snapshot: Snapshot) => {
-    const found = discover(snapshot, comparisons);
+  const inspect = async (snapshot: Snapshot) => {
+    const found = await discover(snapshot, comparisons);
     const old = intent.instanceId ? found.groups.get(intent.instanceId) : null;
     return { snapshot, found, old, scopeWorldbooks: snapshot.names };
   };
   // A scoped scan cannot prove a card-wide slot or rule copy has no other owners.
   if (intent.files?.start) return inspect(await capture(host));
-  const initial = inspect(await capture(host, scopeWorldbooksForIntent(host, intent, extraWorldbooks)));
+  const initial = await inspect(await capture(host, scopeWorldbooksForIntent(host, intent, extraWorldbooks)));
   const { old, snapshot } = initial;
   if (intent.action === "migrate" || !(old?.start || old?.regexCopy || old?.regex.length)) return initial;
   if (snapshot.availableNames?.length === snapshot.names.length) return initial;

@@ -1,9 +1,16 @@
-import type { InstallAmbiguousRepair } from "@workshop/contracts/install";
+import type { InstallAmbiguousRepair, InstallScan } from "@workshop/contracts/install";
+import {
+  estimateWorldbookEntryTokens,
+  resolveWorldbookEntryEnabled,
+  resolveWorldbookEntryStrategy,
+  type WorldbookTokenEstimate,
+} from "@workshop/domain";
 import { PACK_SLOTS, parseStartContentPack } from "@workshop/domain/start-pack";
 import {
   copy,
   type Group,
   isBookHistory,
+  MANIFEST,
   type RecordSet,
   type RepairTarget,
   type Row,
@@ -11,6 +18,7 @@ import {
   stable,
 } from "./install-model.js";
 import { inspectExternalPackContainer, isPlainRecord } from "./pack-host.js";
+import { isIndex, stripEntryIdentity } from "./workshop-yaml.js";
 
 export function startInstanceId(projectId: string, character: string) {
   return `unrecorded:start:${encodeURIComponent(projectId)}:${encodeURIComponent(character)}`;
@@ -396,4 +404,158 @@ export function matchingBookRecords(records: Snapshot["records"], projectId: str
   return matches.some(([, record]) => record.pending)
     ? matches.filter(([, record]) => !isBookHistory(record))
     : matches;
+}
+
+const DEFAULT_DISCOVER_SLICE_MS = 12;
+export const YIELD_CHECK_STRIDE = 32;
+
+export interface DiscoverOptions {
+  sliceBudgetMs?: number;
+  now?: () => number;
+  yieldToMain?: () => Promise<void>;
+  estimateEntryTokens?: (content: string) => { tokens: number; hasEjs: boolean };
+}
+
+export interface RowTokenContribution {
+  tokens: number;
+  bucket: "constant" | "conditional" | "disabled";
+  hasEjs: boolean;
+}
+
+function defaultNowMs(): number {
+  if (typeof performance !== "undefined" && typeof performance.now === "function") {
+    return performance.now();
+  }
+  return Date.now();
+}
+
+function defaultYieldToMain(): Promise<void> {
+  if (typeof setTimeout === "function") {
+    return new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  return Promise.resolve();
+}
+
+export function createTimeSlicer(options?: DiscoverOptions): () => Promise<void> {
+  const budgetMs = options?.sliceBudgetMs ?? DEFAULT_DISCOVER_SLICE_MS;
+  const now = options?.now ?? defaultNowMs;
+  const yieldControl = options?.yieldToMain ?? defaultYieldToMain;
+  let sliceStart = now();
+  return async () => {
+    if (now() - sliceStart < budgetMs) return;
+    await yieldControl();
+    sliceStart = now();
+  };
+}
+
+function createEmptyTokenEstimate(): WorldbookTokenEstimate {
+  return {
+    schemaVersion: 1,
+    constantTokens: 0,
+    conditionalTokens: 0,
+    disabledTokens: 0,
+    constantCount: 0,
+    conditionalCount: 0,
+    disabledCount: 0,
+    hasEjs: false,
+    ejsEntryCount: 0,
+  };
+}
+
+function estimateRowContribution(
+  row: Row,
+  estimateEntry: (content: string) => { tokens: number; hasEjs: boolean },
+): RowTokenContribution {
+  const content = typeof row.content === "string" ? stripEntryIdentity(row.content) : "";
+  const { tokens, hasEjs } = estimateEntry(content);
+  if (!resolveWorldbookEntryEnabled(row)) {
+    return { tokens, bucket: "disabled", hasEjs: false };
+  }
+  const strategy = resolveWorldbookEntryStrategy(row);
+  return {
+    tokens,
+    bucket: strategy === "constant" ? "constant" : "conditional",
+    hasEjs,
+  };
+}
+
+export function createRowTokenEstimator(options?: DiscoverOptions): (row: Row) => RowTokenContribution {
+  const estimateEntry = options?.estimateEntryTokens ?? estimateWorldbookEntryTokens;
+  const cache = new Map<Row, RowTokenContribution>();
+  return (row: Row): RowTokenContribution => {
+    let contribution = cache.get(row);
+    if (!contribution) {
+      contribution = estimateRowContribution(row, estimateEntry);
+      cache.set(row, contribution);
+    }
+    return contribution;
+  };
+}
+
+function addTokenContribution(target: WorldbookTokenEstimate, contribution: RowTokenContribution): void {
+  if (contribution.bucket === "disabled") {
+    target.disabledTokens += contribution.tokens;
+    target.disabledCount += 1;
+    return;
+  }
+  if (contribution.hasEjs) {
+    target.ejsEntryCount += 1;
+    target.hasEjs = true;
+  }
+  if (contribution.bucket === "constant") {
+    target.constantTokens += contribution.tokens;
+    target.constantCount += 1;
+  } else {
+    target.conditionalTokens += contribution.tokens;
+    target.conditionalCount += 1;
+  }
+}
+
+export async function estimateGroupTokens(
+  rows: readonly Row[],
+  getRowContribution: (row: Row) => RowTokenContribution,
+  maybeYield: () => Promise<void>,
+): Promise<WorldbookTokenEstimate> {
+  const estimate = createEmptyTokenEstimate();
+  let processed = 0;
+  for (const row of rows) {
+    addTokenContribution(estimate, getRowContribution(row));
+    processed += 1;
+    if (processed % YIELD_CHECK_STRIDE === 0) await maybeYield();
+  }
+  return estimate;
+}
+
+export async function summarizeScanTokens(
+  books: Snapshot["books"],
+  validGroups: readonly Group[],
+  getRowContribution: (row: Row) => RowTokenContribution,
+  maybeYield: () => Promise<void>,
+): Promise<InstallScan["tokenSummary"]> {
+  const installedRows = new Set<Row>();
+  const installed = createEmptyTokenEstimate();
+  for (const group of validGroups) {
+    for (const row of group.book) {
+      if (installedRows.has(row)) continue;
+      installedRows.add(row);
+      addTokenContribution(installed, getRowContribution(row));
+    }
+  }
+  const total = createEmptyTokenEstimate();
+  const other = createEmptyTokenEstimate();
+  let processed = 0;
+  for (const rows of books.values()) {
+    for (const row of rows) {
+      if (isIndex(row) || String(row.content ?? "").startsWith(MANIFEST)) continue;
+      const contribution = getRowContribution(row);
+      addTokenContribution(total, contribution);
+      if (!installedRows.has(row)) {
+        addTokenContribution(other, contribution);
+      }
+      processed += 1;
+      if (processed % YIELD_CHECK_STRIDE === 0) await maybeYield();
+    }
+    await maybeYield();
+  }
+  return { total, installed, other };
 }

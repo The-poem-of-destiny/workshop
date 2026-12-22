@@ -26,12 +26,14 @@ function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-function serializeInstallRecords(records: Record<string, unknown>): Record<string, unknown> {
-  return JSON.parse(
-    JSON.stringify(records, (_key, value) =>
-      value instanceof RegExp ? { $regexp: value.source, flags: value.flags } : value,
-    ),
-  ) as Record<string, unknown>;
+function isRegExp(value: unknown): value is RegExp {
+  return value instanceof RegExp || Object.prototype.toString.call(value) === "[object RegExp]";
+}
+
+function stringifyInstallRecordsEnvelope(updatedAt: number, records: Record<string, unknown>): string {
+  return JSON.stringify({ updatedAt, records }, (_key, value) =>
+    isRegExp(value) ? { $regexp: value.source, flags: value.flags } : value,
+  );
 }
 
 function installRecordsStorageKey(): string {
@@ -62,10 +64,9 @@ function readStorageInstallRecords(forWrite: boolean): { updatedAt: number; reco
   }
 }
 
-function writeStorageInstallRecords(records: Record<string, unknown>, updatedAt: number): boolean {
+function writeStorageInstallRecords(value: string): boolean {
   try {
     const key = installRecordsStorageKey();
-    const value = JSON.stringify({ updatedAt, records });
     localStorage.setItem(key, value);
     return localStorage.getItem(key) === value;
   } catch (error) {
@@ -100,29 +101,35 @@ function installRecordSnapshot(forWrite = false): { updatedAt: number; records: 
       fromStorage.updatedAt > scriptUpdatedAt ||
       (scriptUpdatedAt === 0 && Object.keys(fromScript).length === 0))
   ) {
+    // Freshly parsed from localStorage: already a detached object graph.
     return fromStorage;
   }
-  // A cleared browser store can expose an older script snapshot. Carry the
-  // provenance through unrelated saves without modifying the script itself.
-  const records = { ...fromScript };
-  for (const [id, record] of Object.entries(records)) {
+  if (!fromScript || Object.keys(fromScript).length === 0) {
+    return { updatedAt: scriptUpdatedAt, records: {} };
+  }
+  // A cleared browser store can expose an older script snapshot. Deep-clone once
+  // to isolate host script variables from caller mutations, and carry provenance
+  // through unrelated saves without modifying the script itself.
+  const records = cloneJson(fromScript);
+  for (const record of Object.values(records)) {
     if (isPlainRecord(record) && isPlainRecord(record.instance) && isPlainRecord(record.baseline))
-      records[id] = { ...record, scriptSnapshot: true };
+      record.scriptSnapshot = true;
   }
   return { updatedAt: scriptUpdatedAt, records };
 }
 
 export function readInstallRecords(): Record<string, unknown> {
-  return cloneJson(installRecordSnapshot().records);
+  return installRecordSnapshot().records;
 }
 
 export async function saveInstallRecords<T>(update: (latest: Record<string, T>) => Record<string, T>): Promise<void> {
   const latest = installRecordSnapshot(true);
-  const serialized = serializeInstallRecords(update(cloneJson(latest.records) as Record<string, T>));
+  const next = update(latest.records as Record<string, T>);
   // Preserve the legacy timestamp field and format while ensuring an operation under the
   // host lock always supersedes the last persisted snapshot, even in the same millisecond.
   const updatedAt = Math.max(Date.now(), latest.updatedAt + 1);
+  if (!Number.isSafeInteger(updatedAt)) throw new InstallStorageError();
+  const payload = stringifyInstallRecordsEnvelope(updatedAt, next);
   // Script variables are a read-only legacy source. Saving them can rewrite the entire character.
-  if (!Number.isSafeInteger(updatedAt) || !writeStorageInstallRecords(serialized, updatedAt))
-    throw new InstallStorageError();
+  if (!writeStorageInstallRecords(payload)) throw new InstallStorageError();
 }

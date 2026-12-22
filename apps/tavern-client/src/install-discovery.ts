@@ -1,11 +1,14 @@
 import type { InstallAmbiguousItem, InstallLocation, InstallScan } from "@workshop/contracts/install";
-import { estimateWorldbookRowsTokens } from "@workshop/domain";
 import type { PackKind } from "@workshop/domain/start-pack";
 import {
   bookDisplayName,
   bookRowDisplayName,
   combineWarnings,
+  createRowTokenEstimator,
+  createTimeSlicer,
+  type DiscoverOptions,
   discoverStart,
+  estimateGroupTokens,
   fnv1aHex,
   groupSampleEntries,
   hasCharacterRegexFailure,
@@ -15,9 +18,12 @@ import {
   makeRegexRemovalRepair,
   matchingBookRecords,
   pickBestRecordId,
+  type RowTokenContribution,
   rankDuplicateBookGroup,
   regexRowDisplayName,
   type Suspect,
+  summarizeScanTokens,
+  YIELD_CHECK_STRIDE,
 } from "./install-discovery-helpers.js";
 import {
   copy,
@@ -49,7 +55,7 @@ import { reportMove } from "./move-recovery.js";
 import { reportMatchingRecord } from "./record-recovery.js";
 import { collectRuleClaims } from "./regex-claims.js";
 import { globalRuleIds, ruleIdentity } from "./regex-identity.js";
-import { isIndex, readIndex, stripEntryIdentity } from "./workshop-yaml.js";
+import { isIndex, readIndex } from "./workshop-yaml.js";
 
 export { hasCharacterRegexFailure, hasCharacterStartFailure };
 
@@ -360,14 +366,6 @@ function collectVacantRecords(
   return vacantRecords;
 }
 
-function estimateRows(rows: Iterable<Row>) {
-  return estimateWorldbookRowsTokens(
-    Array.from(rows, (row) =>
-      typeof row.content === "string" ? { ...row, content: stripEntryIdentity(row.content) } : row,
-    ),
-  );
-}
-
 function pendingRepairSummary(group: Group, crossCharacter: boolean, missingBooks: readonly string[]): string {
   const parts: string[] = [];
   if (group.book.length > 0 && group.instance.location.worldbook) {
@@ -548,7 +546,7 @@ function compareGroup(group: Group, snapshot: Snapshot, session: SessionComparis
   }
 }
 
-function finalizeGroups(
+async function finalizeGroups(
   snapshot: Snapshot,
   groups: Map<string, Group>,
   health: {
@@ -559,6 +557,8 @@ function finalizeGroups(
     startProjectBlockers: Map<string, Set<string>>;
     suspect: Suspect;
   },
+  getRowContribution: (row: Row) => RowTokenContribution,
+  maybeYield: () => Promise<void>,
 ) {
   const { records } = snapshot;
   includeRecordedGroups(snapshot, groups);
@@ -577,10 +577,11 @@ function finalizeGroups(
     group.instance.enabledRegexCount = group.regex.filter((row) => row.enabled !== false).length;
     group.instance.startCount = countStartEntries(group.start);
     if (group.book.length > 0) {
-      group.instance.tokenEstimate = estimateRows(group.book);
+      group.instance.tokenEstimate = await estimateGroupTokens(group.book, getRowContribution, maybeYield);
     } else {
       delete group.instance.tokenEstimate;
     }
+    await maybeYield();
   }
   return vacantRecords;
 }
@@ -787,27 +788,6 @@ function conflictingBookIdentities(row: Row): boolean {
   return false;
 }
 
-function summarizeScanTokens(books: Snapshot["books"], validGroups: readonly Group[]): InstallScan["tokenSummary"] {
-  const installedRows = new Set<Row>();
-  for (const group of validGroups) {
-    for (const row of group.book) installedRows.add(row);
-  }
-  const allRows: Row[] = [];
-  const otherRows: Row[] = [];
-  for (const rows of books.values()) {
-    for (const row of rows) {
-      if (isIndex(row) || String(row.content ?? "").startsWith(MANIFEST)) continue;
-      allRows.push(row);
-      if (!installedRows.has(row)) otherRows.push(row);
-    }
-  }
-  return {
-    total: estimateRows(allRows),
-    installed: estimateRows(installedRows),
-    other: estimateRows(otherRows),
-  };
-}
-
 // Do not send parser/host exception text or row identifiers in the install dialog.
 const PREVIEW_AMBIGUITY_REASONS = new Set([
   "主世界书中的角色卡正则记录不可靠",
@@ -927,8 +907,14 @@ export function bookInstanceId(projectId: string, name: string, records: Snapsho
   return id;
 }
 
-export function discover(snapshot: Snapshot, comparisons?: ReadonlyMap<string, SessionComparison>): Discovery {
+export async function discover(
+  snapshot: Snapshot,
+  comparisons?: ReadonlyMap<string, SessionComparison>,
+  options?: DiscoverOptions,
+): Promise<Discovery> {
   const { books, character, records } = snapshot;
+  const maybeYield = createTimeSlicer(options);
+  const getRowContribution = createRowTokenEstimator(options);
   const ambiguous: InstallAmbiguousItem[] = [];
   const groups = new Map<string, Group>();
   const ambiguousBooks = new Set<string>();
@@ -998,23 +984,36 @@ export function discover(snapshot: Snapshot, comparisons?: ReadonlyMap<string, S
     for (const [index, row] of rows.entries()) {
       if (isIndex(row) || String(row.content ?? "").startsWith(MANIFEST)) continue;
       inspectWorldbookEntry(name, row, index, add, suspect);
+      if ((index + 1) % YIELD_CHECK_STRIDE === 0) await maybeYield();
     }
+    await maybeYield();
   }
   const conflicted = discoverRegex(snapshot, groups, add, suspect);
   linkCardOpenings(snapshot, groups);
   discoverStart(snapshot, groups, suspect, liveRegexIds);
   reportDuplicateBookProjects(groups, records, suspect);
+  await maybeYield();
 
-  const vacantRecords = finalizeGroups(snapshot, groups, {
-    conflicted,
-    bookProjectBlockers,
-    regexProjectBlockers,
-    startContainerReasons,
-    startProjectBlockers,
-    suspect,
-  });
+  const vacantRecords = await finalizeGroups(
+    snapshot,
+    groups,
+    {
+      conflicted,
+      bookProjectBlockers,
+      regexProjectBlockers,
+      startContainerReasons,
+      startProjectBlockers,
+      suspect,
+    },
+    getRowContribution,
+    maybeYield,
+  );
   const validGroups = [...groups.values()].filter((g) => !g.invalid);
-  for (const group of validGroups) compareGroup(group, snapshot, comparisons?.get(group.instance.instanceId));
+  for (const group of validGroups) {
+    compareGroup(group, snapshot, comparisons?.get(group.instance.instanceId));
+    await maybeYield();
+  }
+  const tokenSummary = await summarizeScanTokens(books, validGroups, getRowContribution, maybeYield);
   return {
     vacantRecords,
     groups,
@@ -1034,7 +1033,7 @@ export function discover(snapshot: Snapshot, comparisons?: ReadonlyMap<string, S
       },
       failures: snapshot.failures,
       ambiguous,
-      tokenSummary: summarizeScanTokens(books, validGroups),
+      tokenSummary,
     } as InstallScan,
   };
 }
