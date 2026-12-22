@@ -14,7 +14,7 @@ import {
 } from "../src/data/authoring-operations.js";
 import { identitySession } from "../src/data/identity-operations.js";
 import type { DataEnv } from "../src/data/storage-guard.js";
-import { sha256Text } from "../src/http/routes/agent-submission.js";
+import { AGENT_SUBMISSION_SKILL_VERSION, sha256Text } from "../src/http/routes/agent-submission.js";
 import { isSubmissionTokenRouteAllowed } from "../src/http/submission-token.js";
 import { hashSessionToken } from "../src/storage/sessions.js";
 import { applySchema } from "./support/schema";
@@ -637,6 +637,9 @@ describe("author submission token API and manifest", () => {
     const packText = await packRes.text();
     const metaText = await metaRes.text();
 
+    expect(manifest.skillVersion).toBe(AGENT_SUBMISSION_SKILL_VERSION);
+    expect(skillText).toContain(`version: "${AGENT_SUBMISSION_SKILL_VERSION}"`);
+    expect(skillText).toContain(`（\`${AGENT_SUBMISSION_SKILL_VERSION}\`）`);
     expect(skillText).toContain("https://workshop.canonical.example/api/v1/agent/submission/manifest");
     expect(skillText).not.toContain("<API_BASE_URL>");
     expect((await sha256Text(skillText)).sha256).toBe(manifest.files.skill.sha256);
