@@ -36,6 +36,7 @@ const ALL_TASKS = [
     cmd: [
       "node",
       "--test",
+      "tools/check-compat.test.mjs",
       "tools/push-companion-version.test.mjs",
       "tools/remote-checker/server.test.mjs",
       "apps/worker/tools/check-architecture.test.mjs",
@@ -44,8 +45,11 @@ const ALL_TASKS = [
   {
     name: "wrangler+bundle",
     chain: [
+      ["pnpm", "--filter", "@workshop/content", "build"],
+      ["pnpm", "--filter", "@workshop/tavern-client", "build"],
       ["pnpm", "--filter", "@workshop/worker", "check:wrangler"],
       ["pnpm", "check:bundle"],
+      ["pnpm", "check:compat"],
     ],
   },
 ];

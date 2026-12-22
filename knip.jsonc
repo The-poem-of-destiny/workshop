@@ -15,6 +15,7 @@
     ".": {
       "entry": [
         "tools/backup/test.mjs",
+        "tools/check-compat.test.mjs",
         "tools/checker-browser-entry.mjs",
         "tools/push-companion-version.test.mjs",
         "tools/remote-checker/server.test.mjs",
