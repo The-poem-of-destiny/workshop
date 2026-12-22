@@ -195,9 +195,9 @@ export function useWorkshopSession({
     }
   }
 
-  const onSessionChange = useEffectEvent(() => {
+  const onSessionChange = useEffectEvent((external: boolean) => {
     if (internalSessionChange.current) return;
-    forgetDeviceLogin(deviceLogin.current);
+    forgetDeviceLogin(deviceLogin.current ?? (external && embedded ? resumeDeviceLogin() : null));
     deviceLogin.current = null;
     const activeLogin = loginController.current;
     if (activeLogin) {
@@ -217,8 +217,6 @@ export function useWorkshopSession({
       resetAuthView();
     }
   });
-
-  useEffect(() => subscribeSessionChange(() => onSessionChange()), []);
 
   function startLogin(resumed?: DeviceLogin | null): void {
     if (pendingPolicyUser) {
@@ -293,8 +291,17 @@ export function useWorkshopSession({
 
   useEffect(() => {
     const controller = new AbortController();
+    const unsubscribe = subscribeSessionChange((source) => {
+      // A different document's session decision supersedes startup recovery. A local
+      // 401, on the other hand, can still fall back to this tab's pending device flow.
+      if (source === "storage") controller.abort();
+      onSessionChange(source === "storage");
+    });
     void boot(controller.signal);
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      unsubscribe();
+    };
   }, []);
 
   function cancelLogin(): void {

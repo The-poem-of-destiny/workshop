@@ -4,16 +4,22 @@ import { tokens } from "./harness.mjs";
 // The OAuth provider is external; control the moment of authorization and the one-time receipt.
 // The page, storage partition, nested browsing context, and final /me verification are real.
 export async function runDeviceLoginCheck({ browser, base, observePage, check, screenshot }) {
-  for (const state of ["resumed", "lost", "expired"]) {
+  for (const state of ["resumed", "lost", "expired", "signedOut"]) {
     const lost = state === "lost";
     await check(
       {
         resumed: "reopened embed resumes the same login",
         lost: "embed reports a lost login receipt without replay",
         expired: "reopened embed explains an expired login once",
+        signedOut: "another tab signing out cancels recovery during session verification",
       }[state],
       async () => {
-        const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+        const context = await browser.newContext({
+          viewport: { width: 390, height: 844 },
+          isMobile: true,
+          hasTouch: true,
+        });
+        const page = await context.newPage();
         const release = Promise.withResolvers();
         const resumeHome = Promise.withResolvers();
         let holdHome = false;
@@ -23,7 +29,7 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
             redeems = 0,
             status = "pending";
           const siteOrigin = "https://shop.test";
-          const host = "https://tavern.shop.test";
+          const host = "https://tavern.test";
           await page.route(host + "/", (route) =>
             route.fulfill({
               contentType: "text/html",
@@ -33,9 +39,16 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
           );
           await page.route(siteOrigin + "/**", async (route) => {
             const { pathname, search } = new URL(route.request().url());
+            if (state === "signedOut" && pathname === "/api/v1/me") {
+              const response = await route.fetch({ url: base + pathname + search });
+              assert.equal(response.status(), 200);
+              await release.promise;
+              return route.fulfill({ response });
+            }
             if (holdHome && pathname === "/api/v1/home") await resumeHome.promise;
             if (pathname === "/api/v1/auth/flows") {
               creates++;
+              if (creates > 1) status = "pending";
               return route.fulfill({
                 status: 201,
                 headers: { "content-type": "application/json", "x-oauth-binding": "test-binding" },
@@ -72,6 +85,47 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
           await login.press("Enter");
           assert.equal(creates, 1);
           await screenshot(page, "device-login-pending-mobile");
+          if (state === "signedOut") {
+            const iframe = page.locator("iframe");
+            const src = await iframe.getAttribute("src");
+            await iframe.evaluate((el) => el.remove());
+            // A different tab under the same top-level site writes/removes a real shared
+            // session. No synthetic StorageEvent or access to the recovery record.
+            const other = await context.newPage();
+            await other.route(host + "/peer", (route) =>
+              route.fulfill({ contentType: "text/html", body: `<iframe src="${siteOrigin}/peer"></iframe>` }),
+            );
+            await other.route(siteOrigin + "/peer", (route) =>
+              route.fulfill({ contentType: "text/html", body: "<body>Peer</body>" }),
+            );
+            await other.goto(host + "/peer");
+            const peer = other.frameLocator("iframe").locator("body");
+            await peer.evaluate((_, token) => localStorage.setItem("cw_session_token", token), tokens.member);
+            const checkingSession = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/v1/me");
+            await page.evaluate((src) => {
+              const next = document.createElement("iframe");
+              next.src = src;
+              document.body.append(next);
+            }, src);
+            await checkingSession;
+            status = "authorized"; // Without cancellation the old receipt can now sign the user back in.
+            await frame.locator("body").evaluate((el) =>
+              window.addEventListener("storage", (e) => {
+                if (e.key === "cw_session_token" && e.newValue === null) el.dataset.peerSignedOut = "true";
+              }),
+            );
+            await peer.evaluate(() => localStorage.removeItem("cw_session_token"));
+            await frame.locator("body[data-peer-signed-out]").waitFor({ state: "attached" });
+            const checked = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/me");
+            release.resolve();
+            await (await checked).finished();
+            // Retrying must start a NEW flow, not adopt the now-authorized old one.
+            await login.click();
+            await frame.getByRole("link", { name: "打开 Discord 登录页" }).waitFor();
+            assert.equal(creates, 2);
+            assert.equal(redeems, 0);
+            return;
+          }
           if (state === "expired") {
             const src = await page.locator("iframe").getAttribute("src");
             await page.locator("iframe").evaluate((el) => el.remove());
@@ -130,7 +184,7 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
           resumeHome.resolve();
           release.resolve();
           await page.unrouteAll({ behavior: "wait" });
-          await page.close();
+          await context.close();
         }
       },
     );

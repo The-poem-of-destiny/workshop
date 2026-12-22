@@ -12,12 +12,14 @@ export {
 
 const TOKEN_KEY = "cw_session_token";
 let sessionGeneration = 0;
-const sessionListeners = new Set<() => void>();
+type SessionChangeSource = "local" | "storage";
+type SessionListener = (source: SessionChangeSource) => void;
+const sessionListeners = new Set<SessionListener>();
 let storageSyncWindow: Window | null = null;
 
-function notifySessionChange(): void {
+function notifySessionChange(source: SessionChangeSource): void {
   sessionGeneration += 1;
-  for (const listener of sessionListeners) listener();
+  for (const listener of sessionListeners) listener(source);
 }
 
 function handleStorageEvent(event: StorageEvent): void {
@@ -29,7 +31,7 @@ function handleStorageEvent(event: StorageEvent): void {
   }
   if (event.key !== TOKEN_KEY && event.key !== null) return;
   removeLegacySessionToken();
-  notifySessionChange();
+  notifySessionChange("storage");
 }
 
 function ensureStorageSync(): void {
@@ -46,7 +48,7 @@ export function getSessionGeneration(): number {
   return sessionGeneration;
 }
 
-export function subscribeSessionChange(listener: () => void): () => void {
+export function subscribeSessionChange(listener: SessionListener): () => void {
   ensureStorageSync();
   sessionListeners.add(listener);
   return () => {
@@ -112,7 +114,7 @@ export function setSessionToken(value: string | null): boolean {
   removeLegacySessionToken();
   const current = token();
   if (previous !== current) {
-    notifySessionChange();
+    notifySessionChange("local");
   }
   return current === value;
 }
