@@ -8,14 +8,17 @@ import "./styles.css";
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing #root");
 
-if (import.meta.env.DEV && import.meta.env.MODE === "local-preview") {
-  await mountDebugBar();
+function renderApp(): void {
+  exposeWebBuildToHost();
+  createRoot(root!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
 }
 
-exposeWebBuildToHost();
-
-createRoot(root).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+if (import.meta.env.DEV && import.meta.env.MODE === "local-preview") {
+  void mountDebugBar().then(renderApp);
+} else {
+  renderApp();
+}

@@ -351,7 +351,7 @@ export function requirementStatus(requirements: Requirements) {
   let firstError: string | null = null;
   function check(label: string, target: Target, index: number) {
     const hint = missingTargetHint(target);
-    if (hint) firstError ??= `${label}第 ${index + 1} 条：${hint}，或移除此条。`;
+    if (hint && firstError === null) firstError = `${label}第 ${index + 1} 条：${hint}，或移除此条。`;
     else completed++;
   }
   requirements.dependencies.forEach((target, i) => {

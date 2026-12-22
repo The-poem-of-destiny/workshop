@@ -1,3 +1,4 @@
+import { hasOwn } from "./compat.ts";
 import {
   formatWorkshopPackName,
   PACK_SLOTS,
@@ -63,7 +64,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 export function isStartContentPackCandidate(value: unknown): boolean {
-  return isPlainObject(value) && Object.hasOwn(value, "format") && value.format === "destiny-start-content";
+  return isPlainObject(value) && hasOwn(value, "format") && value.format === "destiny-start-content";
 }
 
 class PackReader {
@@ -86,7 +87,7 @@ class PackReader {
   }
 
   own(record: Record<string, unknown>, key: string): unknown {
-    return Object.hasOwn(record, key) ? record[key] : undefined;
+    return hasOwn(record, key) ? record[key] : undefined;
   }
 
   string(value: unknown, path: string, nonempty = false, trim = false): string {
@@ -400,7 +401,7 @@ function readOpening(reader: PackReader, value: unknown, path: string): StartOpe
     let parsedValue: string | number;
     if ((STRING_FIELDS as readonly string[]).includes(field)) {
       const str = reader.string(reader.own(binding, "value"), `${fieldPath}.value`, true);
-      if (field === "talentLevel" && !Object.hasOwn(TALENT_POINTS, str)) {
+      if (field === "talentLevel" && !hasOwn(TALENT_POINTS, str)) {
         reader.fail(`${fieldPath}.value`, "天赋档位不存在");
       }
       parsedValue = str;
@@ -438,7 +439,7 @@ function readOpening(reader: PackReader, value: unknown, path: string): StartOpe
           : reader.enum(reader.own(record, "placement"), ["equipped", "inventory"], `${itemPath}.placement`);
       return { content, placement, mode };
     }
-    if (Object.hasOwn(record, "placement")) reader.fail(`${itemPath}.placement`, "仅装备允许指定穿戴或背包去向");
+    if (hasOwn(record, "placement")) reader.fail(`${itemPath}.placement`, "仅装备允许指定穿戴或背包去向");
     return { content, mode };
   });
 

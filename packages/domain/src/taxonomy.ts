@@ -1,3 +1,5 @@
+import { hasOwn } from "./compat.js";
+
 export const PROJECT_TYPES = ["系统核心", "角色", "世界与事件", "玩法机制", "美化与优化", "开局设定"] as const;
 export type ProjectType = (typeof PROJECT_TYPES)[number];
 
@@ -142,7 +144,7 @@ const presetGroupsByTag: Record<string, string> = Object.fromEntries(
 );
 
 export function presetTagGroup(tag: string): string | null {
-  return Object.hasOwn(presetGroupsByTag, tag) ? presetGroupsByTag[tag]! : null;
+  return hasOwn(presetGroupsByTag, tag) ? presetGroupsByTag[tag]! : null;
 }
 
 export function orderedPresetTagGroups(projectTypes: readonly ProjectType[]): PresetTagGroup[] {

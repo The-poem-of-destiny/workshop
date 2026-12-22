@@ -1,3 +1,4 @@
+import { cloneValue, hasOwn } from "@workshop/domain";
 import { CharacterWriteConflict } from "./character-target.js";
 import { projectRegex } from "./host-projection.js";
 import { stable } from "./install-model.js";
@@ -157,7 +158,7 @@ function protectRetainedOptions(context: ReturnType<RegexPersistence["context"]>
         stable([...value].sort()) === stable([...visible].sort())
       )
         continue;
-      if (!Object.hasOwn(projected, key) || stable(value) !== stable(visible)) throw conflict;
+      if (!hasOwn(projected, key) || stable(value) !== stable(visible)) throw conflict;
     }
   }
 }
@@ -200,7 +201,7 @@ export function characterRegexHost(
       checkFallback(context);
       return update(
         (rows) => {
-          const next = updater(structuredClone(rows));
+          const next = updater(cloneValue(rows));
           const current = io?.context();
           checkFallback(current);
           protectRetainedOptions(current, rows, next);

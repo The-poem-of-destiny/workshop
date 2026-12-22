@@ -3,9 +3,9 @@ import type { OriginSettings } from "./origin-settings.js";
 const MODAL_OVERLAY_STYLE = {
   position: "fixed",
   top: "0",
+  right: "0",
+  bottom: "0",
   left: "0",
-  width: "100vw",
-  height: "100dvh",
   zIndex: 2147483601,
   background: "rgba(0,0,0,.72)",
   display: "flex",
@@ -47,7 +47,7 @@ export function hostJQuery(): WorkshopJQuery {
 function modalCardStyle(maxWidth: string, lineHeight: string) {
   return {
     width: `min(${maxWidth}, 100%)`,
-    maxHeight: "calc(100dvh - 40px)",
+    maxHeight: "calc(100vh - 40px)",
     overflowY: "auto",
     boxSizing: "border-box",
     background: "#17191f",
@@ -75,12 +75,14 @@ export function showAgreement(): Promise<boolean> {
     $card.append(host$("<p>").text("服务地址默认为官方工坊。仅在自建或测试环境修改；地址必须与你信任的工坊一致。"));
     const $actions = host$("<div>").css({
       display: "flex",
-      gap: "10px",
       justifyContent: "flex-end",
       marginTop: "16px",
     });
     const $cancel = host$("<button type='button'>取消</button>").css({ ...CANCEL_BUTTON_STYLE });
-    const $accept = host$("<button type='button'>同意并继续</button>").css({ ...PRIMARY_BUTTON_STYLE });
+    const $accept = host$("<button type='button'>同意并继续</button>").css({
+      ...PRIMARY_BUTTON_STYLE,
+      marginLeft: "10px",
+    });
     $actions.append($cancel, $accept);
     $card.append($actions);
     $overlay.append($card).appendTo(hostWindow().document.body);
@@ -127,12 +129,14 @@ export function showOriginSettings({ original, defaultOrigin, persistent, save }
     );
     const $actions = host$("<div>").css({
       display: "flex",
-      gap: "10px",
       justifyContent: "flex-end",
       marginTop: "14px",
     });
     const $cancel = host$("<button type='button'>取消</button>").css({ ...CANCEL_BUTTON_STYLE });
-    const $save = host$("<button type='button'>保存</button>").css({ ...PRIMARY_BUTTON_STYLE });
+    const $save = host$("<button type='button'>保存</button>").css({
+      ...PRIMARY_BUTTON_STYLE,
+      marginLeft: "10px",
+    });
     $actions.append($cancel, $save);
     $card.append($actions);
     $overlay.append($card).appendTo(hostWindow().document.body);
@@ -171,23 +175,60 @@ export function showCloseDialog(container: HTMLElement, unknown: boolean, onChoi
       ? "暂时无法确认保存状态。关闭后，未保存的修改和未上传的文件选择会丢失。"
       : "还有修改未保存或文件未上传。关闭后，这些修改和文件选择会丢失。",
   );
-  const $actions = host$("<div>").css({ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "20px" });
+  const $actions = host$("<div>").css({ display: "flex", justifyContent: "flex-end", marginTop: "20px" });
   const $stay = host$("<button type='button'>留在工坊</button>").css({ ...PRIMARY_BUTTON_STYLE, minHeight: "42px" });
   const $leave = host$("<button type='button'>")
     .text(unknown ? "仍要关闭" : "放弃并关闭")
-    .css({ ...CANCEL_BUTTON_STYLE, minHeight: "42px" });
-  $stay.on("click", () => dialog.close());
-  $leave.on("click", () => dialog.close("discard"));
+    .css({ ...CANCEL_BUTTON_STYLE, minHeight: "42px", marginLeft: "10px" });
+  if (typeof dialog.showModal === "function") {
+    $stay.on("click", () => dialog.close());
+    $leave.on("click", () => dialog.close("discard"));
+    $actions.append($stay, $leave);
+    dialog.append($title[0], $note[0], $actions[0]);
+    dialog.addEventListener(
+      "close",
+      () => {
+        dialog.remove();
+        onChoice(dialog.returnValue === "discard");
+      },
+      { once: true },
+    );
+    container.append(dialog);
+    dialog.showModal();
+    return;
+  }
+  // Fallback for legacy WebViews without native HTMLDialogElement.prototype.showModal.
+  const fallbackOverlay = container.ownerDocument.createElement("div");
+  Object.assign(fallbackOverlay.style, {
+    ...MODAL_OVERLAY_STYLE,
+    position: "absolute",
+    zIndex: "10",
+  });
+  dialog.style.display = "block";
+  dialog.setAttribute("open", "");
+  const keyTarget = container.ownerDocument.defaultView ?? hostWindow();
+  let settled = false;
+  const finish = (discard: boolean) => {
+    if (settled) return;
+    settled = true;
+    keyTarget.removeEventListener("keydown", onKeyDown, true);
+    fallbackOverlay.remove();
+    onChoice(discard);
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    finish(false);
+  };
+  keyTarget.addEventListener("keydown", onKeyDown, true);
+  fallbackOverlay.addEventListener("click", (event) => {
+    if (event.target === fallbackOverlay) finish(false);
+  });
+  $stay.on("click", () => finish(false));
+  $leave.on("click", () => finish(true));
   $actions.append($stay, $leave);
   dialog.append($title[0], $note[0], $actions[0]);
-  dialog.addEventListener(
-    "close",
-    () => {
-      dialog.remove();
-      onChoice(dialog.returnValue === "discard");
-    },
-    { once: true },
-  );
-  container.append(dialog);
-  dialog.showModal();
+  fallbackOverlay.append(dialog);
+  container.append(fallbackOverlay);
 }

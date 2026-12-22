@@ -1,6 +1,7 @@
 export * from "./audit.js";
 export * from "./baseline-exemption.js";
 export * from "./collections.js";
+export * from "./compat.js";
 export * from "./discord.js";
 export * from "./image.js";
 export * from "./limits.js";

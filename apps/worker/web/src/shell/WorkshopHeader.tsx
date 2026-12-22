@@ -15,13 +15,14 @@ import {
   ShieldAlert,
   X,
 } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import type { useCatalogue } from "../features/catalogue/useCatalogue";
 import type { useHostConnection } from "../features/installed/useHostConnection";
 import { formatUnreadBadge } from "../features/notifications/notificationModel";
 import { webBuildLabel } from "../lib/web-build";
+import { bindAccountMenuDismiss } from "./accountMenu";
 import type { useWorkshopNavigation, WorkshopView } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
 import { WorkshopRouteLinks } from "./WorkshopRouteLinks";
@@ -144,30 +145,55 @@ function HeaderAccountControls({
   logout: () => void;
   login: () => void;
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const containerRef = useRef<HTMLFieldSetElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const userId = me?.id ?? null;
+
+  useEffect(() => {
+    if (!userId) setMenuOpen(false);
+  }, [userId]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    return bindAccountMenuDismiss({
+      doc: document,
+      containsTarget: (target) => target instanceof Node && Boolean(containerRef.current?.contains(target)),
+      onClose: () => setMenuOpen(false),
+      onRestoreFocus: () => triggerRef.current?.focus(),
+    });
+  }, [menuOpen]);
+
   if (me) {
     const displayName = me.globalName || me.username;
     const unreadBadge = formatUnreadBadge(unreadNotificationsCount);
+    const closeMenu = () => setMenuOpen(false);
     return (
       <fieldset
+        ref={containerRef}
         aria-label="账号"
         className="m-0 border-0 p-0"
         onBlur={(event) => {
           if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
-            event.currentTarget.querySelector<HTMLElement>(":popover-open")?.hidePopover();
+            setMenuOpen(false);
           }
         }}
       >
         <button
+          ref={triggerRef}
           type="button"
           data-account-trigger="true"
           className={clsx(
-            "inline-flex min-h-[var(--header-control-height)] min-w-0 items-center gap-2 rounded-3xl border border-border bg-surface p-1 text-sm text-ink hover:border-accent has-[+:popover-open]:border-accent max-[820px]:gap-0.75 max-sm:gap-1.25",
+            "inline-flex min-h-[var(--header-control-height)] min-w-0 items-center gap-2 rounded-3xl border border-border bg-surface p-1 text-sm text-ink hover:border-accent max-[820px]:gap-0.75 max-sm:gap-1.25",
+            menuOpen && "border-accent",
             embedded && "max-sm:gap-1",
           )}
           aria-label={
             unreadBadge ? `账号菜单：${displayName}（有 ${unreadBadge} 条未读消息）` : `账号菜单：${displayName}`
           }
-          popoverTarget={accountId}
+          aria-expanded={menuOpen}
+          aria-controls={menuOpen ? accountId : undefined}
+          onClick={() => setMenuOpen((open) => !open)}
         >
           <span className="relative inline-flex flex-none">
             {me.avatarUrl && !avatarFailed ? (
@@ -197,53 +223,57 @@ function HeaderAccountControls({
           <span className="max-w-35 truncate max-[820px]:hidden">{displayName}</span>
           <ChevronDown aria-hidden="true" size={14} />
         </button>
-        <div
-          id={accountId}
-          popover="auto"
-          className="account-popover fixed top-15.5 right-[max(12px,calc((100vw_-_2320px)_/_2_+_20px))] bottom-auto left-auto m-0 max-h-[calc(100dvh_-_70px)] w-[min(224px,90vw)] rounded-xl border border-border-strong bg-surface-raised p-1.5 text-ink shadow-[0_12px_32px_#0006] max-[820px]:top-13.5"
-        >
-          <strong className="block border-b border-border px-3 py-2 [overflow-wrap:anywhere]">{displayName}</strong>
-          <Button
-            type="button"
-            variant="ghost"
-            className="min-h-11 w-full justify-start"
-            popoverTarget={accountId}
-            popoverTargetAction="hide"
-            onClick={onOpenInbox}
+        {menuOpen ? (
+          <div
+            id={accountId}
+            className="account-popover fixed top-15.5 right-[max(12px,calc((100vw_-_2320px)_/_2_+_20px))] bottom-auto left-auto z-50 m-0 max-h-[calc(100dvh_-_70px)] w-[min(224px,90vw)] overflow-y-auto rounded-xl border border-border-strong bg-surface-raised p-1.5 text-ink shadow-[0_12px_32px_#0006] max-[820px]:top-13.5"
           >
-            <Inbox aria-hidden="true" />
-            <span>收件箱</span>
-            {unreadBadge ? (
-              <span className="ml-auto rounded-full border border-accent/45 bg-accent/18 px-1.75 py-0.5 text-xs leading-none font-medium text-accent-strong">
-                {unreadBadge}
-              </span>
-            ) : null}
-          </Button>
-          {!me.banned ? (
+            <strong className="block border-b border-border px-3 py-2 [overflow-wrap:anywhere]">{displayName}</strong>
             <Button
               type="button"
               variant="ghost"
               className="min-h-11 w-full justify-start"
-              popoverTarget={accountId}
-              popoverTargetAction="hide"
-              onClick={() => onOpenSubmissionToken('[data-account-trigger="true"]')}
+              onClick={() => {
+                closeMenu();
+                onOpenInbox();
+              }}
             >
-              <KeyRound aria-hidden="true" />
-              <span>投稿令牌</span>
+              <Inbox aria-hidden="true" />
+              <span>收件箱</span>
+              {unreadBadge ? (
+                <span className="ml-auto rounded-full border border-accent/45 bg-accent/18 px-1.75 py-0.5 text-xs leading-none font-medium text-accent-strong">
+                  {unreadBadge}
+                </span>
+              ) : null}
             </Button>
-          ) : null}
-          <Button
-            type="button"
-            variant="ghost"
-            className="min-h-11 w-full justify-start"
-            popoverTarget={accountId}
-            popoverTargetAction="hide"
-            onClick={logout}
-          >
-            <LogOut aria-hidden="true" />
-            退出登录
-          </Button>
-        </div>
+            {!me.banned ? (
+              <Button
+                type="button"
+                variant="ghost"
+                className="min-h-11 w-full justify-start"
+                onClick={() => {
+                  closeMenu();
+                  onOpenSubmissionToken('[data-account-trigger="true"]');
+                }}
+              >
+                <KeyRound aria-hidden="true" />
+                <span>投稿令牌</span>
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              className="min-h-11 w-full justify-start"
+              onClick={() => {
+                closeMenu();
+                logout();
+              }}
+            >
+              <LogOut aria-hidden="true" />
+              退出登录
+            </Button>
+          </div>
+        ) : null}
       </fieldset>
     );
   }

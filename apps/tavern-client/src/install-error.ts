@@ -2,11 +2,32 @@ const ACTIONABLE_CHINESE = /[\u4e00-\u9fff]/;
 const RAW_TECHNICAL_OR_HOST_NOISE =
   /failed to fetch|networkerror|load failed|network request failed|aborted|aborterror|\b(?:typeerror|syntaxerror|referenceerror|rangeerror|domexception|quotaexceedederror|aggregateerror)\b|unexpected token|unexpected end|cannot read propert|is not a function|sha-?256|utf-?8|\b(?:worldbook|regex|start)\b/i;
 
+interface AggregateErrorLike extends Error {
+  readonly errors: readonly unknown[];
+}
+
+export function isAggregateErrorLike(error: unknown): error is AggregateErrorLike {
+  if (typeof AggregateError === "function" && error instanceof AggregateError) return true;
+  return (
+    error instanceof Error && error.name === "AggregateError" && Array.isArray((error as { errors?: unknown }).errors)
+  );
+}
+
+export function createAggregateError(errors: unknown[], message: string): AggregateErrorLike {
+  if (typeof AggregateError === "function") {
+    return new AggregateError(errors, message);
+  }
+  const error = new Error(message) as Error & { errors: unknown[] };
+  error.name = "AggregateError";
+  error.errors = errors;
+  return error;
+}
+
 export function extractDiagnostic(error: unknown): string | undefined {
   if (error instanceof InstallDiagnosticError) {
     return error.diagnostic ?? error.receipt;
   }
-  if (error instanceof AggregateError) {
+  if (isAggregateErrorLike(error)) {
     const parts: string[] = [];
     const own = error.message
       .trim()

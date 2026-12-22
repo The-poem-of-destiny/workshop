@@ -41,7 +41,7 @@ export function restoreCatalogueAnchor(
       break;
     }
   }
-  if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "instant" });
+  if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: "auto" });
   return restoredCard;
 }
 

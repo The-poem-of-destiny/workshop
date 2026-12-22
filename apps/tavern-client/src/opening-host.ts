@@ -1,3 +1,4 @@
+import { cloneValue, hasOwn } from "@workshop/domain";
 import { PACK_SLOTS, type PackKind } from "@workshop/domain/start-pack";
 import { CharacterWriteConflict, checkCharacterFilename } from "./character-target.js";
 import { stable } from "./install-model.js";
@@ -69,8 +70,8 @@ function delta(before: unknown, after: unknown, allowReset = false, path: readon
   const old = isPlainRecord(before) ? before : {};
   const patch: Record<string, unknown> = {};
   for (const key of new Set([...Object.keys(after), ...Object.keys(old)])) {
-    const from = Object.hasOwn(old, key) ? old[key] : undefined;
-    const to = Object.hasOwn(after, key) ? after[key] : undefined;
+    const from = hasOwn(old, key) ? old[key] : undefined;
+    const to = hasOwn(after, key) ? after[key] : undefined;
     if (equal(from, to)) continue;
     if (key in Object.prototype || (to === undefined && /[.[\]]/.test(key)))
       throw new CharacterWriteConflict("开局设定含无法安全合并的字段名称");
@@ -142,7 +143,7 @@ function checkSource(io: OpeningIO, avatar: string, data: unknown, settings: Set
 async function persist(io: OpeningIO, update: (current: unknown) => unknown, dryRun: boolean, allowReset = false) {
   const active = selected(io);
   const { avatar } = active;
-  const initial = structuredClone(active.data);
+  const initial = cloneValue(active.data);
   const original = initial.extensions?.tavern_helper;
   const before = io.read();
   const defaults = { scripts: [], variables: {} };
@@ -153,7 +154,7 @@ async function persist(io: OpeningIO, update: (current: unknown) => unknown, dry
   checkSource(io, avatar, initial, before);
   editorSnapshot(io, original);
   const raw = before.variables[container];
-  const change = update(structuredClone(raw ?? null));
+  const change = update(cloneValue(raw ?? null));
   if (equal(raw, change)) return;
   const next = { scripts: before.scripts, variables: { ...before.variables, [container]: change } };
   const patch = delta(original, next, allowReset);
@@ -177,7 +178,7 @@ async function persist(io: OpeningIO, update: (current: unknown) => unknown, dry
   }
   // Tested helpers skip the whole-card edit only when the complete settings
   // already equal the live extension. Do not sync a partially matching tree.
-  io.replace(structuredClone(next.variables));
+  io.replace(cloneValue(next.variables));
   if (!equal(await readDisk(io, avatar), expected)) throw Error(unconfirmed);
   checkSource(io, avatar, expected, next);
 }

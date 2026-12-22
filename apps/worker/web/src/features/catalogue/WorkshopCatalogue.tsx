@@ -33,7 +33,7 @@ function revealCardFocus({ currentTarget, relatedTarget, target }: FocusEvent<HT
   if (!currentTarget.contains(relatedTarget) || !target.matches(":focus-visible")) return;
   if (target.closest(".card-more[open]")) return;
   const delta = target.getBoundingClientRect().top - catalogueHeaderBottom(currentTarget) - 8;
-  if (delta < 0) window.scrollBy({ top: Math.floor(delta), behavior: "instant" });
+  if (delta < 0) window.scrollBy({ top: Math.floor(delta), behavior: "auto" });
 }
 
 function CatalogueUpdateNotice({
@@ -359,7 +359,7 @@ export function WorkshopCatalogue({
     const nextTop = toolbar.getBoundingClientRect().top;
     const delta = nextTop - anchor.top;
     if (Math.abs(delta) > 1) {
-      window.scrollBy({ top: delta, behavior: "instant" as ScrollBehavior });
+      window.scrollBy({ top: delta, behavior: "auto" });
     }
   }, [viewKey, toolbarRef]);
 

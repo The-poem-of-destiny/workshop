@@ -1,3 +1,4 @@
+import { cloneValue } from "./compat.ts";
 import { parseStartContentPack } from "./start-pack.ts";
 import {
   formatWorkshopPackName,
@@ -180,7 +181,7 @@ export function extractStartPackEntries(raw: unknown): ExtractedStartEntry[] {
         rarity: null,
         bindingSummary,
         content,
-        opening: structuredClone(opening),
+        opening: cloneValue(opening),
       },
     });
   }
@@ -216,7 +217,7 @@ export function extractStartPackEntries(raw: unknown): ExtractedStartEntry[] {
         rarity,
         bindingSummary: null,
         content,
-        libraryItem: structuredClone(item),
+        libraryItem: cloneValue(item),
       },
     });
   }

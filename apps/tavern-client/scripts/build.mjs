@@ -29,7 +29,7 @@ async function buildVariant({ outDir, pinnedChannel, buildToken }) {
     bundle: true,
     format: "iife",
     platform: "browser",
-    target: "es2020",
+    target: ["chrome83", "es2020"],
     legalComments: "none",
     sourcemap: false,
     define: {

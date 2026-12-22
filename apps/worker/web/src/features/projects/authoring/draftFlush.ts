@@ -1,4 +1,5 @@
 import type { CoverCrop } from "@workshop/contracts";
+import { hasOwn } from "@workshop/domain";
 import type { Dispatch, SetStateAction } from "react";
 import { type AuthorProject, api, formatUserError, getSessionGeneration } from "../../../api";
 import { authorTokenEstimateToForm, metadataPayload, type ProjectForm } from "../projectMetadata";
@@ -58,9 +59,7 @@ export function readbackTokenNotice(
   if (kind !== "worldbook" || keys.length === 0) return "";
   if (confirmed.authorTokenEstimate === undefined) return "未能核对逐条 Token 标注，请查看当前草稿的逐条标注。";
   const entries = confirmed.authorTokenEstimate?.entries ?? {};
-  return keys.some((key) => !Object.hasOwn(entries, key))
-    ? "有些逐条 Token 标注未保留，请检查当前草稿的逐条标注。"
-    : "";
+  return keys.some((key) => !hasOwn(entries, key)) ? "有些逐条 Token 标注未保留，请检查当前草稿的逐条标注。" : "";
 }
 
 interface DraftFlushOptions {

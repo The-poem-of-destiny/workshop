@@ -1,3 +1,4 @@
+import { hasOwn } from "@workshop/domain";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ProjectSummary } from "../../api";
 import { getSessionGeneration } from "../../lib/api-client";
@@ -71,7 +72,7 @@ export function reconcileSeenSubscriptionVersions(
   let changed = false;
   for (const item of items) {
     const current = subscriptionFingerprint(item);
-    const seen = Object.hasOwn(stored, item.id) ? stored[item.id] : undefined;
+    const seen = hasOwn(stored, item.id) ? stored[item.id] : undefined;
     if (seen !== undefined) {
       nextSeen[item.id] = seen;
       if (seen !== current) updatedIds.add(item.id);
@@ -243,7 +244,7 @@ export function useSubscribedProjects(
         markSubscriptionSeen(project);
       } else if (!subscribed) {
         itemsRef.current = itemsRef.current.filter((item) => item.id !== projectId);
-        if (userId && seenRef.current && Object.hasOwn(seenRef.current, projectId)) {
+        if (userId && seenRef.current && hasOwn(seenRef.current, projectId)) {
           const nextSeen = { ...seenRef.current };
           delete nextSeen[projectId];
           seenRef.current = nextSeen;

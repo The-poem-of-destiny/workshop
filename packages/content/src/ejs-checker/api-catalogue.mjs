@@ -63,6 +63,8 @@ function consumesUnresolvedValue(node, parents) {
   return parent?.type === "TemplateLiteral" && parent.expressions.includes(value);
 }
 
+const objectHasOwn = Object.prototype.hasOwnProperty;
+
 /** Inspect only definite local API misuse; never execute or resolve templates. */
 export function inspectApiUsage(entry, parsed) {
   if (entry.sourceType !== "worldbook" && entry.sourceType !== "start") return [];
@@ -75,7 +77,7 @@ export function inspectApiUsage(entry, parsed) {
       if (node.type !== "CallExpression" || node.callee.type !== "Identifier") continue;
       if (!unit.sourceMap.isOriginal(node.callee.start)) continue;
       const name = node.callee.name;
-      const spec = Object.hasOwn(API_CATALOGUE, name) ? API_CATALOGUE[name] : null;
+      const spec = objectHasOwn.call(API_CATALOGUE, name) ? API_CATALOGUE[name] : null;
       if (!spec || resolveBinding(scope, name, { stopAtWith: false })) continue;
       const index = unit.sourceMap.map(node.callee.start);
       if (spec.asynchronous && consumesUnresolvedValue(node, parents)) {

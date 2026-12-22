@@ -2,7 +2,13 @@ import type { InstallInstance, InstallScan, InstallWriteOutcome } from "@worksho
 import { CharacterWriteConflict } from "./character-target.js";
 import { projectRegex, projectWorldbook } from "./host-projection.js";
 import { capture, discover } from "./install-discovery.js";
-import { extractDiagnostic, InstallDiagnosticError, isPlainChineseCause } from "./install-error.js";
+import {
+  createAggregateError,
+  extractDiagnostic,
+  InstallDiagnosticError,
+  isAggregateErrorLike,
+  isPlainChineseCause,
+} from "./install-error.js";
 import {
   copy,
   countStartEntries,
@@ -234,7 +240,7 @@ export class InstallWriteError extends InstallDiagnosticError {
           ? cause.receipt
           : `作品内容尚未写入。${cause.receipt}`;
         resolvedDiagnostic = cause.diagnostic;
-      } else if (cause instanceof AggregateError) {
+      } else if (isAggregateErrorLike(cause)) {
         const own = cause.message
           .trim()
           .replace(/^Error:\s*/i, "")
@@ -632,7 +638,7 @@ async function restoreBeforeContentWrite(
   } catch (restoreError) {
     throw new InstallWriteError(
       "content_not_written",
-      new AggregateError([error, restoreError], "无法恢复安装记录，请重新扫描"),
+      createAggregateError([error, restoreError], "无法恢复安装记录，请重新扫描"),
     );
   }
   throw new InstallWriteError("content_not_written", error);

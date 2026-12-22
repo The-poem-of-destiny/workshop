@@ -5,6 +5,7 @@ import type {
   InstallPreview,
   InstallScan,
 } from "@workshop/contracts/install";
+import { cloneValue } from "@workshop/domain";
 import { extractStartPackEntries, type PackKind, type StartContentPack } from "@workshop/domain/start-pack";
 import { entryIdentity, LEGACY_META_BLOCK, LEGACY_META_END, LEGACY_META_START } from "./workshop-yaml.js";
 export type Row = {
@@ -205,7 +206,7 @@ export function requireOpeningWriter(
 export const MANIFEST = "poem-workshop-character-regex-meta:v1\n";
 export const REGEX_RECORD = "poem-workshop-regex-meta:v1\n";
 export const guidance = "请先备份相关世界书或角色卡，再按提示预览确认清理，或核对后重新安装。";
-export const copy = <T>(value: T): T => structuredClone(value);
+export const copy = <T>(value: T): T => cloneValue(value);
 export function stable(value: unknown): string {
   if (value instanceof RegExp) return stable({ $regexp: value.source, flags: value.flags });
   if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;

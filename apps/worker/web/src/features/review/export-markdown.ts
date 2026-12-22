@@ -23,7 +23,7 @@ function fence(content: string): string {
 
 /** Keeps submitter-provided text from breaking the Markdown table layout. */
 function cell(value: string): string {
-  return value.replaceAll("|", "\\|").replaceAll(/\r?\n/g, " ");
+  return value.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
 }
 
 function excerptBlock(finding: CheckFinding, sources: SourceFile[]): string[] {

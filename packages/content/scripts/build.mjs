@@ -16,7 +16,7 @@ const common = {
   absWorkingDir: root,
   bundle: true,
   platform: "browser",
-  target: "es2022",
+  target: "es2020",
   legalComments: "none",
   sourcemap: false,
   logLevel: "warning",
@@ -90,6 +90,15 @@ if (checkOnly) {
   }
 } else {
   await writeFile(path.join(out, "manifest.json"), manifest);
-  await writeFile(path.join(root, "src/bundle-manifest.json"), manifest);
+  const manifestPath = path.join(root, "src/bundle-manifest.json");
+  let existingManifest = "";
+  try {
+    existingManifest = (await readFile(manifestPath, "utf8")).replace(/\r\n/g, "\n");
+  } catch {
+    // Write fresh manifest when missing.
+  }
+  if (existingManifest !== manifest) {
+    await writeFile(manifestPath, manifest);
+  }
   console.log(`content bundles built: ${revision}`);
 }
