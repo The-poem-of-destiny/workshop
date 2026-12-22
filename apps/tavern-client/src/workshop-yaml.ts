@@ -55,17 +55,22 @@ type IndexProject = {
   author: { id: string | null; name: string | null } | null;
   version_label: string | null;
 };
+function yamlErrorDetail(doc: Document): string {
+  const detail = doc.errors[0]?.message.split(/\r?\n/, 1)[0]?.trim();
+  return detail ? `（${detail}）` : "";
+}
 function documentFor(content: string, namespace: string) {
   let found: { start: number; end: number; doc: Document } | null = null;
   for (const match of content.matchAll(BLOCK)) {
     const raw = match[1]!;
     const doc = parseDocument(raw, { uniqueKeys: true });
     if (doc.errors.length > 0 && raw.includes(namespace)) {
-      throw new Error(`${namespace} YAML 损坏或重复`);
+      throw new Error(`${namespace} YAML 损坏或重复${yamlErrorDetail(doc)}`);
     }
     if (!isMap(doc.contents) || !doc.contents.items.some((pair) => isScalar(pair.key) && pair.key.value === namespace))
       continue;
-    if (doc.errors.length || found) throw new Error(`${namespace} YAML 损坏或重复`);
+    if (doc.errors.length) throw new Error(`${namespace} YAML 损坏或重复${yamlErrorDetail(doc)}`);
+    if (found) throw new Error(`${namespace} YAML 损坏或重复（存在多个 ${namespace} 块）`);
     found = { start: match.index!, end: match.index! + match[0].length, doc };
   }
   return found;
@@ -129,25 +134,22 @@ function setNamespace(content: string, namespace: string, value: unknown) {
 export function entryIdentity(content: string): Identity | null {
   const block = documentFor(content, "workshop_entry");
   if (!block) return null;
-  const value = (block.doc.toJS() as Record<string, unknown>).workshop_entry as Record<string, unknown> | undefined;
-  if (
-    !value ||
-    value.version !== 1 ||
-    typeof value.project_id !== "string" ||
-    !value.project_id ||
-    typeof value.entry_key !== "string" ||
-    !value.entry_key ||
-    typeof value.version_id !== "string" ||
-    !value.version_id
-  )
-    throw new Error("workshop_entry 身份字段不完整");
+  const raw = (block.doc.toJS() as Record<string, unknown>).workshop_entry;
+  const value = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+  const missing: string[] = [];
+  if (!value || value.version !== 1) missing.push("version");
+  if (!value || typeof value.project_id !== "string" || !value.project_id) missing.push("project_id");
+  if (!value || typeof value.entry_key !== "string" || !value.entry_key) missing.push("entry_key");
+  if (!value || typeof value.version_id !== "string" || !value.version_id) missing.push("version_id");
+  if (missing.length) throw new Error(`workshop_entry 身份字段不完整（缺少或无效：${missing.join("、")}）`);
+  const valid = value!;
   return {
-    projectId: value.project_id,
-    key: value.entry_key,
-    version: value.version_id,
-    ...(value.start_slot === "cw:" + value.project_id ? { startSlot: value.start_slot as string } : {}),
-    ...(typeof value.regex_copy === "string" && /^[0-9a-f]{32}$/.test(value.regex_copy)
-      ? { regexCopy: value.regex_copy }
+    projectId: valid.project_id as string,
+    key: valid.entry_key as string,
+    version: valid.version_id as string,
+    ...(valid.start_slot === "cw:" + (valid.project_id as string) ? { startSlot: valid.start_slot as string } : {}),
+    ...(typeof valid.regex_copy === "string" && /^[0-9a-f]{32}$/.test(valid.regex_copy)
+      ? { regexCopy: valid.regex_copy }
       : {}),
   };
 }
@@ -208,10 +210,10 @@ export function readIndex(rows: Row[]): IndexProject[] {
       typeof item.project_id !== "string" ||
       !item.project_id ||
       typeof item.version_id !== "string" ||
-      !item.version_id ||
-      ids.has(item.project_id)
+      !item.version_id
     )
-      throw new Error("工坊安装记录存在冲突");
+      throw new Error("工坊安装记录存在冲突（条目缺少有效的 project_id 或 version_id）");
+    if (ids.has(item.project_id)) throw new Error(`工坊安装记录存在冲突（重复的 project_id：${item.project_id}）`);
     ids.add(item.project_id);
   }
   return index.projects as IndexProject[];

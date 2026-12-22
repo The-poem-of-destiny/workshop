@@ -208,8 +208,7 @@ export function verifyRuleScope(host: InstallHost, previous: Row[], next: Row[],
   const touched = [...previous, ...next].filter((row) => row.id);
   if (!touched.length) return;
   const global = snapshot ? snapshot.globalRegexIds : globalRuleIds(host);
-  if (!global && !touched.some((row) => ruleIdentity(row.id, ""))) return;
-  if (!global) throw new Error("无法核对全局正则编号，请重新扫描");
+  if (!global) return;
   const ids = new Set(global);
   if (touched.some((row) => ids.has(row.id!))) throw new Error("角色正则与全局正则编号重复，请先核对");
 }

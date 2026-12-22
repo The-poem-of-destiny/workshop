@@ -238,7 +238,7 @@ export function identity(row: Row): Identity | null {
         throw new Error("正文与原生身份冲突");
     }
     // A prose example of the prefix is not a competing legacy identity.
-    if (/<%#\s*poem-workshop-meta:|poem-workshop-meta:v1-end\s*%>/.test(content)) {
+    if (/<%#\s*poem-workshop-meta:v1-start|poem-workshop-meta:v1-end\s*%>/.test(content)) {
       const legacy = identity({
         ...row,
         content: content.replace(/<%#[\s\S]*?%>/g, (block) => (block.includes("workshop_entry") ? "" : block)),
@@ -249,7 +249,7 @@ export function identity(row: Row): Identity | null {
     return { ...yaml, format: "native" };
   }
   let meta: Row = row.extensions?.cw_project_id ? row.extensions : (row.extra ?? row.extensions ?? {});
-  if (content.includes("poem-workshop-meta:")) {
+  if (content.includes("poem-workshop-meta:v1-start") || content.includes("poem-workshop-meta:v1-end")) {
     const blocks = [...content.matchAll(LEGACY_META_BLOCK)];
     const startCount = [...content.matchAll(LEGACY_META_START)].length;
     const endCount = [...content.matchAll(LEGACY_META_END)].length;
@@ -257,7 +257,8 @@ export function identity(row: Row): Identity | null {
       !blocks.length ||
       startCount !== blocks.length ||
       endCount !== blocks.length ||
-      content.split("poem-workshop-meta:").length - 1 !== blocks.length * 2
+      content.split("poem-workshop-meta:v1-start").length - 1 !== blocks.length ||
+      content.split("poem-workshop-meta:v1-end").length - 1 !== blocks.length
     )
       throw new Error("正文身份块损坏");
     const values = blocks.map((block) => {

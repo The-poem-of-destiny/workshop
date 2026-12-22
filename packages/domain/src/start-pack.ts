@@ -18,7 +18,12 @@ import {
 export * from "./start-pack-types.ts";
 
 const UNSAFE_KEYS = /* @__PURE__ */ new Set(["__proto__", "prototype", "constructor"]);
+const ST_UNSET_SENTINEL = "__@@UNSET@@__";
 const START_CONTENT_KINDS: readonly StartContentItemKind[] = ["equipment", "item", "asset", "skill", "partner"];
+
+function isUnsafeKey(key: string): boolean {
+  return UNSAFE_KEYS.has(key) || key in Object.prototype;
+}
 const RARITIES: readonly StartRarity[] = ["common", "uncommon", "rare", "epic", "legendary", "mythic", "only"];
 const ATTRIBUTE_NAMES = ["力量", "敏捷", "体质", "智力", "精神"] as const;
 const STRING_FIELDS = ["gender", "race", "identity", "startLocation", "talentLevel"] as const;
@@ -74,7 +79,7 @@ class PackReader {
       return {};
     }
     for (const key of Object.keys(value)) {
-      if (UNSAFE_KEYS.has(key)) this.fail(`${path}.${key}`, "不允许使用此对象键");
+      if (isUnsafeKey(key)) this.fail(`${path}.${key}`, "不允许使用此对象键");
       else if (allowed && !allowed.includes(key)) this.fail(`${path}.${key}`, "包含不支持的字段");
     }
     return value;
@@ -90,13 +95,14 @@ class PackReader {
       return "";
     }
     const result = trim ? value.trim() : value;
+    if (result === ST_UNSET_SENTINEL) this.fail(path, "不能使用酒馆保留的删除标记");
     if (nonempty && !result.trim()) this.fail(path, "不能为空");
     return result;
   }
 
   name(value: unknown, path: string, nonempty = true): string {
     const result = this.string(value, path, nonempty, true);
-    if (UNSAFE_KEYS.has(result)) this.fail(path, "不允许使用此名称");
+    if (isUnsafeKey(result)) this.fail(path, "不允许使用此名称");
     return result;
   }
 
@@ -143,7 +149,7 @@ class PackReader {
     const record = this.record(value, path);
     return Object.fromEntries(
       Object.entries(record)
-        .filter(([key]) => !UNSAFE_KEYS.has(key))
+        .filter(([key]) => !isUnsafeKey(key))
         .map(([key, entry]) => {
           this.name(key, `${path}.${key}`);
           return [key, this.string(entry, `${path}.${key}`)];
@@ -155,7 +161,7 @@ class PackReader {
     const record = this.record(value, path);
     return Object.fromEntries(
       Object.entries(record)
-        .filter(([key]) => !UNSAFE_KEYS.has(key))
+        .filter(([key]) => !isUnsafeKey(key))
         .map(([key, entry]) => {
           this.name(key, `${path}.${key}`);
           return [key, this.effects(entry, `${path}.${key}`)];
@@ -218,7 +224,7 @@ function readAsset(reader: PackReader, value: unknown, path: string): StartAsset
   const internals = reader.record(own("内部资产"), `${path}.内部资产`);
   const 内部资产 = Object.fromEntries(
     Object.entries(internals)
-      .filter(([key]) => !UNSAFE_KEYS.has(key))
+      .filter(([key]) => !isUnsafeKey(key))
       .map(([name, item]) => {
         reader.name(name, `${path}.内部资产.${name}`);
         const itemPath = `${path}.内部资产.${name}`;
@@ -560,11 +566,11 @@ export function parseStartContentPack(
 
 export function formatWorkshopPackId(projectId?: string | null, fallbackId = "cw:preview"): string {
   const cleanProjectId = typeof projectId === "string" ? projectId.trim() : "";
-  if (cleanProjectId && !UNSAFE_KEYS.has(cleanProjectId)) {
+  if (cleanProjectId && !isUnsafeKey(cleanProjectId)) {
     return `${PACK_SLOTS.start.idPrefix}${cleanProjectId}`;
   }
   const cleanFallback = fallbackId.trim();
-  return cleanFallback && !UNSAFE_KEYS.has(cleanFallback) ? cleanFallback : "cw:preview";
+  return cleanFallback && !isUnsafeKey(cleanFallback) ? cleanFallback : "cw:preview";
 }
 
 /** Mutates or constructs a canonical Workshop StartContentPack with `[工坊]` name and `cw:<projectId>` ID. */
