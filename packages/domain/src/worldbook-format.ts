@@ -57,7 +57,7 @@ export function resolveWorldbookDlcCategory(projectType?: string | null): Worldb
 
 /** Convert a project title into a bracket-safe fallback DLC group name. */
 export function sanitizeWorldbookGroupName(projectTitle?: string | null): string {
-  const cleaned = (projectTitle ?? "").replaceAll("[", "【").replaceAll("]", "】").trim();
+  const cleaned = (projectTitle ?? "").replace(/\[/g, "【").replace(/\]/g, "】").trim();
   return cleaned || "未命名项目";
 }
 

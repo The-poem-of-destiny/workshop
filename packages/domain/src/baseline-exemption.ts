@@ -1,3 +1,4 @@
+import { cloneValue } from "./compat.ts";
 import {
   CONTENT_CARRIER_KINDS,
   extractProjectEntries,
@@ -196,7 +197,7 @@ function normalizeBaselineWorldbookRaw(
   baselineContext?: WorldbookFormatContext | null,
 ): unknown {
   if (!worldbookPrefixDiffers(currentContext, baselineContext)) return raw;
-  const clone = structuredClone(raw);
+  const clone = cloneValue(raw);
   markWorldbookNames(clone, currentContext ?? undefined, baselineContext ?? undefined);
   return clone;
 }
@@ -615,7 +616,7 @@ export function areContentFilesIdentical(input: {
         : baseParsed.value;
     let normalizedCurr = currParsed.value;
     if (kind === "worldbook" && worldbookPrefixDiffers(input.currentWorldbookContext, input.baselineWorldbookContext)) {
-      const currClone = structuredClone(currParsed.value);
+      const currClone = cloneValue(currParsed.value);
       markWorldbookNames(currClone, input.currentWorldbookContext ?? undefined);
       normalizedCurr = currClone;
     }

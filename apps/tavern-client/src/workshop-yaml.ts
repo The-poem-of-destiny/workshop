@@ -1,4 +1,5 @@
 import type { InstallProject } from "@workshop/contracts/install";
+import { cloneValue } from "@workshop/domain";
 import { Document, isMap, isNode, isScalar, parseDocument, visit } from "yaml";
 import { projectWorldbook } from "./host-projection.js";
 import type { Identity, Row } from "./install-model.js";
@@ -169,7 +170,7 @@ export function stripEntryIdentity(content: string): string {
   return withoutLegacy;
 }
 export function writeEntry(row: Row, id: Identity): Row {
-  const result = structuredClone(row);
+  const result = cloneValue(row);
   result.content = setNamespace(String(result.content ?? "").replace(LEGACY_META_BLOCK, ""), "workshop_entry", {
     version: 1,
     project_id: id.projectId,
@@ -245,7 +246,7 @@ export function updateIndex(rows: Row[], remove: string | null, project: IndexPr
   const old = rows.find(isIndex);
   if (!old && !project) return rows;
   const row: Row = old
-    ? structuredClone(old)
+    ? cloneValue(old)
     : projectWorldbook({ uid: worldbookUidAllocator(rows)(), name: INDEX_NAME, enabled: false, content: "" });
   row.name = INDEX_NAME;
   if ("comment" in row) row.comment = INDEX_NAME;

@@ -1,4 +1,4 @@
-import { resolveWorldbookEntryStrategy } from "@workshop/domain";
+import { cloneValue, resolveWorldbookEntryStrategy } from "@workshop/domain";
 
 type Row = Record<string, unknown>;
 const object = (value: unknown): Row =>
@@ -100,7 +100,7 @@ export function projectWorldbook(row: Row) {
     },
   };
   if (row.extra) result.extra = row.extra;
-  for (const [key, value] of Object.entries(implicit)) result[key] = row[key] ?? structuredClone(value);
+  for (const [key, value] of Object.entries(implicit)) result[key] = row[key] ?? cloneValue(value);
   return result;
 }
 // TavernHelper only persists these explicit TavernRegex fields (no extensions/scope).

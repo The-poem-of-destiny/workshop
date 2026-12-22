@@ -116,7 +116,7 @@ export function planRuleIds(
     }),
   );
   if (copies.size > 1) throw new Error("工坊正则来自不同安装，请重新扫描");
-  const copyId = copies.values().next().value ?? old?.regexCopy ?? host.uuid().replaceAll("-", "");
+  const copyId = copies.values().next().value ?? old?.regexCopy ?? host.uuid().replace(/-/g, "");
   // A card-only pair has no book index. Mark the relationship on the rules
   // without changing the opening schema or replacing a retained preset ID.
   const paired = old

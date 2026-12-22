@@ -1,3 +1,4 @@
+import { cloneValue } from "@workshop/domain";
 import { checkCharacterFilename } from "./character-target.js";
 import { type Row, stable } from "./install-model.js";
 
@@ -132,7 +133,7 @@ export async function runNativeRules(
   if (current.avatar !== avatar || stable(current.raw) !== original || stable(saved) !== original)
     throw Error("角色卡或已保存的正则已改变，请重新加载并核对");
   const rows = read();
-  const next = preserveRaw(saved, rows, update(structuredClone(rows)));
+  const next = preserveRaw(saved, rows, update(cloneValue(rows)));
   // Never carry the prepared rows across an earlier worldbook or journal write.
   if (mode !== "write") return;
   const expected = stable(next);

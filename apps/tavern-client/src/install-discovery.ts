@@ -754,7 +754,7 @@ function instanceAssembler(
       if (group.bookFormat === undefined) group.bookFormat = source;
       old.location.worldbook = location.worldbook;
       if (location.worldbook) {
-        group.seenBooks ??= new Set();
+        if (!group.seenBooks) group.seenBooks = new Set();
         group.seenBooks.add(location.worldbook);
       }
     }

@@ -44,7 +44,12 @@ const OVERLAY_STYLE = `
 :host {
   all: initial !important;
   position: fixed !important;
-  inset: 0 !important;
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  width: auto !important;
+  height: auto !important;
   z-index: 2147483600 !important;
   display: block !important;
   margin: 0 !important;
@@ -321,6 +326,16 @@ function manualBrowserStorage() {
   }
 }
 
+function createTimeoutSignal(ms: number): { signal?: AbortSignal; clear: () => void } {
+  if (typeof AbortController !== "function") return { clear: () => {} };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  return {
+    signal: controller.signal,
+    clear: () => clearTimeout(timer),
+  };
+}
+
 async function manualStorage() {
   const browser = manualBrowserStorage();
   if (!browser) return null;
@@ -331,14 +346,20 @@ async function manualStorage() {
   // session. Never infer it from a display name, character, cached accountStorage
   // handle, browser cookie, or the Workshop iframe.
   const origin = workshopOrigin();
-  const response = await host.fetch(endpoint, {
-    method: "GET",
-    headers: requestHeaders(),
-    credentials: "same-origin",
-    redirect: "error",
-    cache: "no-store",
-    signal: AbortSignal.timeout(4000),
-  });
+  const timeout = createTimeoutSignal(4000);
+  let response: Response;
+  try {
+    response = await host.fetch(endpoint, {
+      method: "GET",
+      headers: requestHeaders(),
+      credentials: "same-origin",
+      redirect: "error",
+      cache: "no-store",
+      ...(timeout.signal ? { signal: timeout.signal } : {}),
+    });
+  } finally {
+    timeout.clear();
+  }
   if (!response.ok) return null;
   const account = manualAccountIdentity(await response.json());
   if (!account || origin !== workshopOrigin() || id !== getScriptId()?.trim()) return null;
@@ -360,8 +381,12 @@ async function checkInstallCompatibility(): Promise<{
   url.searchParams.set("version", CLIENT_VERSION);
   url.searchParams.set("channel", SCRIPT_CHANNEL);
   url.searchParams.set("token", CLIENT_BUILD_TOKEN);
+  const timeout = createTimeoutSignal(5000);
   try {
-    const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(5000) });
+    const response = await fetch(url, {
+      cache: "no-store",
+      ...(timeout.signal ? { signal: timeout.signal } : {}),
+    });
     if (response.ok) {
       const result = await response.json();
       if (result?.channel === SCRIPT_CHANNEL) {
@@ -387,6 +412,8 @@ async function checkInstallCompatibility(): Promise<{
     }
   } catch {
     // A failed check does not authorize host writes.
+  } finally {
+    timeout.clear();
   }
   return { state: "unverified" };
 }
@@ -522,7 +549,8 @@ function showOverlay() {
   buildCodeEl.className = "cw-build-code";
   buildCodeEl.textContent = buildCode;
   const showBuild = (revision?: string) => {
-    buildStamp.replaceChildren(
+    buildStamp.textContent = "";
+    buildStamp.append(
       hostDocument.createTextNode(`网页 ${revision?.slice(0, 8) ?? "未知"} · 脚本 ${CLIENT_VERSION} ${channel}`),
       buildCodeEl,
     );
@@ -827,6 +855,24 @@ function onMessage(
   }
 }
 
+function notifyHostError(prefix: string, error: unknown): void {
+  const detail = error instanceof Error ? error.message : String(error ?? "");
+  const message = detail ? `${prefix}（${detail}）` : prefix;
+  console.error("[CreativeWorkshop]", prefix, error);
+  try {
+    const host = hostWindow() as Window & { toastr?: { error?: (msg: string, title?: string) => void } };
+    if (typeof host.toastr?.error === "function") {
+      host.toastr.error(message, "命定创意工坊");
+      return;
+    }
+    if (typeof host.alert === "function") {
+      host.alert(message);
+    }
+  } catch {
+    // Ignore secondary notification errors when host UI is unavailable.
+  }
+}
+
 async function openWithAgreement(): Promise<void> {
   let acceptedBefore = false;
   try {
@@ -834,16 +880,20 @@ async function openWithAgreement(): Promise<void> {
   } catch {
     // Storage can be disabled in embedded browsers. Always ask in that case.
   }
+  let newlyAccepted = false;
   if (!acceptedBefore) {
     const accepted = await showAgreement();
     if (!accepted) return;
+    newlyAccepted = true;
+  }
+  showOverlay();
+  if (newlyAccepted) {
     try {
       localStorage.setItem(AGREEMENT_KEY, "true");
     } catch {
       // The current acceptance still applies. The next open will ask again.
     }
   }
-  showOverlay();
 }
 
 // Changing a character script's button list can trigger a full character
@@ -852,13 +902,14 @@ function bindScriptActions() {
   const actions = [
     {
       name: OPEN_BUTTON_NAME,
-      run: () => void openWithAgreement().catch((error) => console.error("[CreativeWorkshop] open failed", error)),
+      run: () =>
+        void openWithAgreement().catch((error) => notifyHostError("无法打开创意工坊窗口，请刷新后重试", error)),
     },
     {
       name: SETTINGS_BUTTON_NAME,
       run: () =>
         void showOriginSettings(originSettings.open()).catch((error) =>
-          console.error("[CreativeWorkshop] settings failed", error),
+          notifyHostError("无法打开工坊设置，请刷新后重试", error),
         ),
     },
   ];

@@ -4,6 +4,7 @@ import type {
   ManualCandidatePage,
   ManualContentScope,
 } from "@workshop/contracts/install";
+import { cloneValue, hasOwn } from "@workshop/domain";
 import { capture, hasCharacterRegexFailure, manualRegexClaims } from "./install-discovery.js";
 import { bookRowDisplayName, regexRowDisplayName } from "./install-discovery-helpers.js";
 import {
@@ -40,8 +41,7 @@ const MAX_SOURCE_ROWS = 12_000;
 const TTL_MS = 5 * 60_000;
 const extraWorkshopClaims = (row: Row) =>
   [row.extensions, row.extra].some(
-    (value) =>
-      isRow(value) && ["cw_project_id", "cw_instance_id", "cw_entry_key"].some((name) => Object.hasOwn(value, name)),
+    (value) => isRow(value) && ["cw_project_id", "cw_instance_id", "cw_entry_key"].some((name) => hasOwn(value, name)),
   );
 
 function boundedText(value: unknown, max: number): value is string {
@@ -227,7 +227,7 @@ export function createManualAssociations(
       );
       return [
         {
-          row: structuredClone(row),
+          row: cloneValue(row),
           public: { token: String(index + 1), locator, label: name, ...(group ? { group: label(group) } : {}) },
         },
       ];
