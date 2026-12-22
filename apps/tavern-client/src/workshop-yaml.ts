@@ -1,5 +1,5 @@
 import type { InstallProject } from "@workshop/contracts/install";
-import { type Document, isMap, isNode, isScalar, parseDocument, visit } from "yaml";
+import { Document, isMap, isNode, isScalar, parseDocument, visit } from "yaml";
 import { projectWorldbook } from "./host-projection.js";
 import type { Identity, Row } from "./install-model.js";
 
@@ -98,10 +98,20 @@ function detachIndex(doc: Document) {
 }
 function setNamespace(content: string, namespace: string, value: unknown) {
   const existing = documentFor(content, namespace);
-  const doc = existing?.doc ?? parseDocument("{}");
+  const doc = existing?.doc ?? new Document({});
   if (existing && namespace === "workshop_index") detachIndex(doc);
+  if (isMap(doc.contents)) doc.contents.flow = false;
   doc.set(namespace, doc.createNode(value));
   const block = encode(doc);
+  let encoded: ReturnType<typeof documentFor> = null;
+  try {
+    encoded = documentFor(block, namespace);
+  } catch {
+    encoded = null;
+  }
+  if (!encoded || encoded.start !== 0 || encoded.end !== block.length) {
+    throw new Error("工坊元数据写入校验失败，无法安全保存");
+  }
   const prefix = existing ? content.slice(0, existing.start) : content ? `${content}\n` : "";
   const suffix = existing ? content.slice(existing.end) : "";
   const nextContent = `${prefix}${block}${suffix}`;
