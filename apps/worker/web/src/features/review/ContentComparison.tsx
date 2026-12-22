@@ -282,7 +282,51 @@ export function ValueComparison({
   );
 }
 
-function KindDiffBlock({ kind, group }: { kind: "worldbook" | "regex" | "start"; group: SubmissionDiff["worldbook"] }) {
+function hasKindChanges(group: SubmissionDiff["worldbook"]): boolean {
+  return (
+    group.added.length > 0 ||
+    group.modified.length > 0 ||
+    group.deleted.length > 0 ||
+    (group.reordered?.length ?? 0) > 0
+  );
+}
+
+function FullEntriesTree({
+  kind,
+  group,
+}: {
+  kind: "worldbook" | "regex" | "start";
+  group: SubmissionDiff["worldbook"];
+}) {
+  if (group.entries.length === 0) return null;
+  return (
+    <details className="min-w-0 rounded-md border border-dashed border-border px-2.5">
+      <summary className={`${REVIEW_SUMMARY_FOCUS} py-2 text-xs font-semibold text-muted`}>
+        查看{KIND_LABELS[kind]}完整内容（{group.entries.length} 条）
+      </summary>
+      <div className="grid gap-1.5 pb-2.5">
+        {group.entries.map((entry) => (
+          <details key={entry.entryKey} className="min-w-0">
+            <summary className={`${REVIEW_SUMMARY_FOCUS} py-1 text-xs text-ink`}>
+              {entry.name} · {entry.entryKey}
+            </summary>
+            <pre className={PRE_BASE_CLASS}>{JSON.stringify(entry.value, null, 2)}</pre>
+          </details>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function KindDiffBlock({
+  kind,
+  group,
+  showFullEntries = true,
+}: {
+  kind: "worldbook" | "regex" | "start";
+  group: SubmissionDiff["worldbook"];
+  showFullEntries?: boolean;
+}) {
   const reordered = group.reordered ?? [];
   const changes = [
     ...group.added.map((entry) => ({
@@ -351,54 +395,138 @@ function KindDiffBlock({ kind, group }: { kind: "worldbook" | "regex" | "start";
         <p className="m-0 text-compact text-muted">与公开基线一致，无条目变更。</p>
       ) : null}
 
-      {group.entries.length > 0 ? (
-        <details className="min-w-0 rounded-md border border-dashed border-border px-2.5">
-          <summary className={`${REVIEW_SUMMARY_FOCUS} py-2 text-xs font-semibold text-muted`}>
-            查看本次完整内容（{group.entries.length} 条）
-          </summary>
-          <div className="grid gap-1.5 pb-2.5">
-            {group.entries.map((entry) => (
-              <details key={entry.entryKey} className="min-w-0">
-                <summary className={`${REVIEW_SUMMARY_FOCUS} py-1 text-xs text-ink`}>
-                  {entry.name} · {entry.entryKey}
-                </summary>
-                <pre className={PRE_BASE_CLASS}>{JSON.stringify(entry.value, null, 2)}</pre>
-              </details>
-            ))}
-          </div>
-        </details>
-      ) : null}
+      {showFullEntries ? <FullEntriesTree kind={kind} group={group} /> : null}
+    </div>
+  );
+}
+
+function CoverDiffRow({ cover }: { cover: SubmissionDiff["cover"] }) {
+  return (
+    <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 rounded-lg border border-border px-4 py-3 text-compact text-ink">
+      <strong>封面</strong>
+      <span className={cover.changed ? "text-warning" : "text-muted"}>{cover.changed ? "已变更" : "未变更"}</span>
+      <small className="text-xs text-muted [overflow-wrap:anywhere]">
+        上一版本 {cover.beforeSha256 ?? "无"} · 当前版本 {cover.afterSha256 ?? "无"}
+      </small>
     </div>
   );
 }
 
 export function ContentComparison({ diff }: { diff: SubmissionDiff }) {
   const metadataChanged = countChangedFields(diff.metadata.before, diff.metadata.after);
+  const isIncremental = diff.previousVersionId !== null;
+  const kinds = ["worldbook", "regex", "start"] as const;
+
+  if (!isIncremental) {
+    return (
+      <div className="mt-4 grid gap-3.5">
+        <details className={ENTRY_CARD_CLASS} open={metadataChanged > 0}>
+          <summary className={ENTRY_SUMMARY_CLASS}>
+            <span
+              className={clsx("w-3.5 flex-none text-center font-mono font-bold", metadataChanged > 0 && "text-warning")}
+            >
+              {metadataChanged > 0 ? "~" : "·"}
+            </span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              <strong>基本资料</strong>
+              <small className="text-xs font-normal text-muted">
+                {metadataChanged > 0 ? ` · ${metadataChanged} 项变更` : " · 未变更"}
+              </small>
+            </span>
+          </summary>
+          <div className="border-t border-border px-3 pb-3 pt-2.5">
+            <ValueComparison before={diff.metadata.before} after={diff.metadata.after} />
+          </div>
+        </details>
+
+        {kinds.map((kind) => (
+          <KindDiffBlock key={kind} kind={kind} group={diff[kind]} />
+        ))}
+
+        <CoverDiffRow cover={diff.cover} />
+      </div>
+    );
+  }
+
+  const changedKinds = kinds.filter((kind) => hasKindChanges(diff[kind]));
+  const unchangedKinds = kinds.filter((kind) => !hasKindChanges(diff[kind]));
+  const totalFullEntries = kinds.reduce((sum, kind) => sum + diff[kind].entries.length, 0);
+  const hasAnyVisibleChange = metadataChanged > 0 || diff.cover.changed || changedKinds.length > 0;
 
   return (
     <div className="mt-4 grid gap-3.5">
-      <details className={ENTRY_CARD_CLASS} open={metadataChanged > 0}>
-        <summary className={ENTRY_SUMMARY_CLASS}>
-          <span
-            className={clsx("w-3.5 flex-none text-center font-mono font-bold", metadataChanged > 0 && "text-warning")}
-          >
-            {metadataChanged > 0 ? "~" : "·"}
+      {metadataChanged > 0 ? (
+        <details className={ENTRY_CARD_CLASS} open>
+          <summary className={ENTRY_SUMMARY_CLASS}>
+            <span className="w-3.5 flex-none text-center font-mono font-bold text-warning">~</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              <strong>基本资料</strong>
+              <small className="text-xs font-normal text-muted"> · {metadataChanged} 项变更</small>
+            </span>
+          </summary>
+          <div className="border-t border-border px-3 pb-3 pt-2.5">
+            <ValueComparison before={diff.metadata.before} after={diff.metadata.after} />
+          </div>
+        </details>
+      ) : null}
+
+      {diff.cover.changed ? <CoverDiffRow cover={diff.cover} /> : null}
+
+      {changedKinds.map((kind) => (
+        <KindDiffBlock key={kind} kind={kind} group={diff[kind]} showFullEntries={false} />
+      ))}
+
+      {!hasAnyVisibleChange ? (
+        <p className="m-0 rounded-md border border-border bg-surface-muted px-3.5 py-2.5 text-compact text-muted">
+          基本资料、封面与所有内容条目均与公开基线一致。
+        </p>
+      ) : null}
+
+      <details className="min-w-0 rounded-lg border border-border bg-surface-muted px-3.5 py-2.5">
+        <summary
+          className={`${REVIEW_SUMMARY_FOCUS} flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-muted`}
+        >
+          <span>
+            未变更内容与完整条目源码
+            {unchangedKinds.length > 0 ? `（${unchangedKinds.map((k) => KIND_LABELS[k]).join("、")}无变更` : "（"}
+            {unchangedKinds.length > 0 ? " · " : ""}
+            完整条目 {totalFullEntries} 条）
           </span>
-          <span className="min-w-0 [overflow-wrap:anywhere]">
-            <strong>基本资料</strong>
-            <small className="text-xs font-normal text-muted">
-              {metadataChanged > 0 ? ` · ${metadataChanged} 项变更` : " · 未变更"}
-            </small>
-          </span>
+          <span className="font-normal text-dim">默认收起 · 点击展开</span>
         </summary>
-        <div className="border-t border-border px-3 pb-3 pt-2.5">
-          <ValueComparison before={diff.metadata.before} after={diff.metadata.after} />
+        <div className="mt-3 grid gap-3 border-t border-border pt-3">
+          {metadataChanged === 0 ? (
+            <details className={ENTRY_CARD_CLASS}>
+              <summary className={ENTRY_SUMMARY_CLASS}>
+                <span className="w-3.5 flex-none text-center font-mono font-bold">·</span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  <strong>基本资料</strong>
+                  <small className="text-xs font-normal text-muted"> · 未变更</small>
+                </span>
+              </summary>
+              <div className="border-t border-border px-3 pb-3 pt-2.5">
+                <ValueComparison before={diff.metadata.before} after={diff.metadata.after} />
+              </div>
+            </details>
+          ) : null}
+
+          {!diff.cover.changed ? <CoverDiffRow cover={diff.cover} /> : null}
+
+          {unchangedKinds.length > 0 ? (
+            <div className="flex flex-wrap gap-2 text-xs text-muted">
+              {unchangedKinds.map((kind) => (
+                <span key={kind} className="rounded border border-border bg-surface px-2 py-1">
+                  {KIND_LABELS[kind]}：{diff[kind].unchanged} 条均未变更
+                </span>
+              ))}
+            </div>
+          ) : null}
+
+          {kinds.map((kind) => (
+            <FullEntriesTree key={kind} kind={kind} group={diff[kind]} />
+          ))}
         </div>
       </details>
-
-      {(["worldbook", "regex", "start"] as const).map((kind) => (
-        <KindDiffBlock key={kind} kind={kind} group={diff[kind]} />
-      ))}
     </div>
   );
 }

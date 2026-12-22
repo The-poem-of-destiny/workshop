@@ -5,6 +5,8 @@ import {
   claimContentReview,
   findDueContentSubmissions,
   getContentReviewTarget,
+  loadBaselineReviewMeta,
+  loadBaselineStoredReport,
   loadSubmissionContent,
   loadVersionContent,
   markContentReviewNeedsHuman,
@@ -329,6 +331,14 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
   contentLoadSubmission(versionId: string) {
     const env = this.guardedEnv;
     return loadSubmissionContent(env.DB, env.R2, versionId);
+  }
+
+  contentLoadBaselineMeta(projectId: string, basePublishedVersionId: string) {
+    return loadBaselineReviewMeta(this.guardedEnv.DB, projectId, basePublishedVersionId);
+  }
+
+  contentLoadBaselineReport(key: string | null, hash: string | null, cleanedAt: string | null) {
+    return loadBaselineStoredReport(this.guardedEnv.R2, key, hash, cleanedAt);
   }
 
   contentRecordRun(

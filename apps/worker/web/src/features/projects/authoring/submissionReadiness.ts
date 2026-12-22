@@ -1,4 +1,15 @@
-import { inspectProjectMetadata, type MetadataInspection } from "@workshop/domain";
+import {
+  evaluateServerBudgetUsage,
+  REMOTE_CHECKER_MAX_REQUEST_BYTES,
+  type ServerBudgetBreach,
+  type ServerBudgetEvaluation,
+} from "@workshop/content";
+import {
+  type BaselineExemptionResult,
+  type BaselineExemptionTier,
+  inspectProjectMetadata,
+  type MetadataInspection,
+} from "@workshop/domain";
 import { type MetadataIssue, type ProjectForm, parseAuthorTokenEstimateForm } from "../projectMetadata";
 import type { LocalCheck } from "./checker";
 
@@ -26,6 +37,8 @@ export interface SubmissionReadiness {
   infoCount: number;
   hasVariableBlocker: boolean;
   hasUnsavedChanges: boolean;
+  baselineExemptionTier?: BaselineExemptionTier | null;
+  serverBudget?: ServerBudgetEvaluation | null;
 }
 
 export interface SubmissionReadinessInput {
@@ -46,6 +59,10 @@ export interface SubmissionReadinessInput {
   metadataIssue: MetadataIssue | null;
   form: ProjectForm;
   check: LocalCheck | null;
+  remoteCheckerEnabled?: boolean;
+  baselineLoading?: boolean;
+  baselineError?: string | null;
+  baselineExemption?: BaselineExemptionResult | null;
 }
 
 function inspectFormMetadata(form: ProjectForm): MetadataInspection {
@@ -159,7 +176,28 @@ function collectSubmitBlockers(input: SubmissionReadinessInput): ReadinessRequir
   return requirements;
 }
 
-function collectAutoPublishBlockers(check: LocalCheck | null, hasSubmitBlocker: boolean): ReadinessRequirement[] {
+function formatBudgetBreach(breach: ServerBudgetBreach): string {
+  const entrySuffix = breach.entry ? `（条目「${breach.entry}」）` : "";
+  switch (breach.metric) {
+    case "javaScriptCharacters":
+      return `单段脚本达 ${breach.actual.toLocaleString("zh-CN")} 字符（服务端上限 ${breach.limit.toLocaleString("zh-CN")} 字符）${entrySuffix}`;
+    case "codeUnits":
+      return `脚本段数达 ${breach.actual.toLocaleString("zh-CN")} 段（服务端上限 ${breach.limit.toLocaleString("zh-CN")} 段）`;
+    case "astNodesPerUnit":
+      return `单段代码步骤达 ${breach.actual.toLocaleString("zh-CN")}（服务端上限 ${breach.limit.toLocaleString("zh-CN")}）${entrySuffix}`;
+    case "astNodes":
+      return `总代码步骤达 ${breach.actual.toLocaleString("zh-CN")}（服务端上限 ${breach.limit.toLocaleString("zh-CN")}）`;
+    case "entries":
+      return `总条目数达 ${breach.actual.toLocaleString("zh-CN")} 条（服务端上限 ${breach.limit.toLocaleString("zh-CN")} 条）`;
+  }
+}
+
+function collectAutoPublishBlockers(
+  check: LocalCheck | null,
+  hasSubmitBlocker: boolean,
+  serverBudget: ServerBudgetEvaluation | null,
+  baselineError: string | null | undefined,
+): ReadinessRequirement[] {
   const requirements: ReadinessRequirement[] = [];
   if (!hasSubmitBlocker && !check) {
     requirements.push({
@@ -172,6 +210,39 @@ function collectAutoPublishBlockers(check: LocalCheck | null, hasSubmitBlocker: 
     });
     return requirements;
   }
+
+  if (serverBudget?.requiresManualReview) {
+    const reasons = serverBudget.serverBreaches.map(formatBudgetBreach);
+    if (serverBudget.exceedsRemotePayloadCap) {
+      const mib = (serverBudget.totalBytes / (1024 * 1024)).toFixed(2);
+      const capMib = Math.round(REMOTE_CHECKER_MAX_REQUEST_BYTES / (1024 * 1024));
+      reasons.push(`内容文件总大小 ${mib} MiB（超过远程检查 ${capMib} MiB 上限）`);
+    }
+    const localCleanNote =
+      check && check.gate !== "block"
+        ? "本地已完成扩展自检，未发现其他代码阻断，但超出服务端自动检查上限的提交会固定转入人工审核（审核员端可本地完整复核并快捷放行）。"
+        : "超出服务端自动检查上限的提交会固定转入人工审核；建议拆分过大脚本条目，或直接送审交由人工复核。";
+    requirements.push({
+      id: "server-checker-limit",
+      kind: "manual_policy",
+      title: "超出服务端自动检查上限（送审将转人工）",
+      detail: `${reasons.join("；")}。${localCleanNote}`,
+      action: "files",
+      actionLabel: "查看内容文件",
+    });
+  }
+
+  if (baselineError) {
+    requirements.push({
+      id: "baseline-unavailable",
+      kind: "manual_fixable",
+      title: "未能核对已公开基线版本（按保守规则预计转人工）",
+      detail: `读取已公开基线失败：${baselineError}。可点击重试核对是否满足基线豁免条件。`,
+      action: "retry_files",
+      actionLabel: "重试核对",
+    });
+  }
+
   if (!check || check.gate !== "block") return requirements;
 
   const blockingFindings = check.blockingFindings;
@@ -266,7 +337,21 @@ export function evaluateSubmissionReadiness(input: SubmissionReadinessInput): Su
   const infoCount = input.check?.infoFindings.length ?? 0;
   const blockingCount = blockingFindings.length;
   const hasVariableBlocker = blockingFindings.some((item) => item.ruleId === "VAR1" || item.ruleId === "VAR3");
-  const base = { blockingCount, advisoryCount, infoCount, hasVariableBlocker, hasUnsavedChanges };
+  const serverBudget = input.check
+    ? evaluateServerBudgetUsage(input.check.budgetUsage, {
+        totalBytes: input.check.totalBytes ?? 0,
+        remoteCheckerEnabled: input.remoteCheckerEnabled ?? false,
+      })
+    : null;
+  const base = {
+    blockingCount,
+    advisoryCount,
+    infoCount,
+    hasVariableBlocker,
+    hasUnsavedChanges,
+    baselineExemptionTier: input.baselineExemption?.eligible ? input.baselineExemption.tier : null,
+    serverBudget,
+  };
 
   if (!input.hasWorkingVersion || input.frozen) {
     return {
@@ -281,31 +366,51 @@ export function evaluateSubmissionReadiness(input: SubmissionReadinessInput): Su
     };
   }
 
-  if (input.checkingFiles || input.inventoryLoading) {
+  if (input.checkingFiles || input.inventoryLoading || input.baselineLoading) {
     return {
       ...base,
       outcome: "loading",
-      pillLabel: "自检核对中…",
-      headline: "正在读取文件并核对过审条件…",
-      summary: "等待已保存内容读取与本地自检完成后，会立即显示是否预计自动通过。",
+      pillLabel: input.baselineLoading ? "核对公开基线中…" : "自检核对中…",
+      headline: input.baselineLoading ? "正在核对已公开基线豁免条件…" : "正在读取文件并核对过审条件…",
+      summary: input.baselineLoading
+        ? "检测到已公开版本存在既有阻断项，正在比对本次是否触及这些条目。"
+        : "等待已保存内容读取与本地自检完成后，会立即显示是否预计自动通过。",
       requirements: [],
     };
   }
 
   const submitBlockers = collectSubmitBlockers(input);
-  const autoPublishBlockers = collectAutoPublishBlockers(input.check, submitBlockers.length > 0);
-  const requirements = [...submitBlockers, ...autoPublishBlockers];
-
   if (submitBlockers.length > 0) {
+    const autoPublishBlockers = collectAutoPublishBlockers(input.check, true, serverBudget, input.baselineError);
     return {
       ...base,
       outcome: "cannot_submit",
       pillLabel: `暂不能送审 · 缺 ${submitBlockers.length} 项`,
       headline: "当前还不能送审",
       summary: "请先完成下方必须处理的项目，再核对送审。",
-      requirements,
+      requirements: [...submitBlockers, ...autoPublishBlockers],
     };
   }
+
+  const exemptionApplies =
+    Boolean(input.baselineExemption?.eligible) &&
+    (input.baselineExemption?.tier === "tier0_content_identical" || !serverBudget?.requiresManualReview);
+  if (exemptionApplies && input.baselineExemption) {
+    const isTier0 = input.baselineExemption.tier === "tier0_content_identical";
+    return {
+      ...base,
+      outcome: "auto_publish",
+      pillLabel: "预计自动通过（基线豁免）",
+      headline: "预计结果：送审后将豁免人工复核并自动发布",
+      summary: isTier0
+        ? "本次内容文件与当前公开版本完全一致（仅改资料或封面），元数据无阻断，送审后将直接自动过审发布。"
+        : `本次命中的 ${Math.max(1, input.baselineExemption.matchedFingerprints.length)} 项旧阻断均来自已公开版本且关联条目未改动，无新增或变化阻断，送审后将豁免人工复核并自动发布。`,
+      requirements: [],
+    };
+  }
+
+  const autoPublishBlockers = collectAutoPublishBlockers(input.check, false, serverBudget, input.baselineError);
+  const requirements = [...submitBlockers, ...autoPublishBlockers];
 
   if (autoPublishBlockers.length > 0) {
     const manualCount = blockingCount > 0 ? blockingCount : autoPublishBlockers.length;
@@ -319,15 +424,23 @@ export function evaluateSubmissionReadiness(input: SubmissionReadinessInput): Su
     };
   }
 
+  const remoteNote = serverBudget?.canUseRemoteFallback
+    ? "部分脚本超出服务端单次检查上限，送审后将交由远程检查节点复检；若远程节点超时或不可用会兜底转人工。"
+    : "";
+  const depthNote = serverBudget?.deepNestingAdvisory
+    ? "（检测到较深层代码嵌套，若服务端解析栈超限可能兜底转人工。）"
+    : "";
+
   return {
     ...base,
     outcome: "auto_publish",
     pillLabel: advisoryCount > 0 ? `预计自动通过 · ${advisoryCount} 提示` : "预计自动通过",
     headline: "预计结果：送审后将自动通过并发布",
-    summary:
-      advisoryCount > 0
-        ? `无阻断项，另有 ${advisoryCount} 条非阻断提示（不影响自动通过）；送审后服务端复检一致即自动发布。`
-        : "所有必检项与代码规则均已通过，送审后服务端复检一致即自动发布。",
+    summary: remoteNote
+      ? `${remoteNote}${depthNote}`
+      : advisoryCount > 0
+        ? `无阻断项，另有 ${advisoryCount} 条非阻断提示（不影响自动通过）；送审后服务端复检一致即自动发布。${depthNote}`
+        : `所有必检项与代码规则均已通过，送审后服务端复检一致即自动发布。${depthNote}`,
     requirements: [],
   };
 }

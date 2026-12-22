@@ -229,8 +229,13 @@ export function buildReviewMarkdown({
   }
   lines.push("");
 
-  if (report) appendReportLines(lines, report, sources);
-  if (diff) appendDiffLines(lines, diff);
+  if (diff?.previousVersionId) {
+    appendDiffLines(lines, diff);
+    if (report) appendReportLines(lines, report, sources);
+  } else {
+    if (report) appendReportLines(lines, report, sources);
+    if (diff) appendDiffLines(lines, diff);
+  }
 
   lines.push(
     "## 审核结论",

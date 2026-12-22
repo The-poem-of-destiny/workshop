@@ -43,10 +43,11 @@ function worldbookEntries(json) {
 function extractEntries(json, fileName, bookOrder) {
   const raw = worldbookEntries(json);
   if (!raw || (typeof raw !== "object" && !Array.isArray(raw))) throw new Error("找不到世界书 entries");
-  const list = Array.isArray(raw) ? raw.map((v, i) => [String(i), v]) : Object.entries(raw),
+  const isArray = Array.isArray(raw);
+  const list = isArray ? raw.map((v, i) => [String(i), v, i]) : Object.entries(raw).map(([k, v], i) => [k, v, i]),
     out = [];
   let order = 0;
-  for (const [key, value] of list) {
+  for (const [key, value, rawIndex] of list) {
     if (!value || typeof value !== "object" || typeof value.content !== "string") continue;
     const rawContent = String(value.content),
       parsed = parseDecorators(rawContent),
@@ -65,6 +66,10 @@ function extractEntries(json, fileName, bookOrder) {
       decoratorIssues: parsed.invalidDecorators,
       hasEjs: content.includes("<%"),
       sourceType: "worldbook",
+      carrierKind: "worldbook",
+      rawKey: isArray
+        ? { kind: "worldbook", container: "array", index: rawIndex }
+        : { kind: "worldbook", container: "object", objectKey: key },
       symbols: [],
     });
   }
@@ -80,7 +85,8 @@ function isRegexScript(value) {
 }
 function extractRegexScripts(json, fileName, bookOrder) {
   let list = [];
-  if (isRegexScript(json)) list = [[0, json]];
+  const singleObject = isRegexScript(json);
+  if (singleObject) list = [[0, json]];
   else if (Array.isArray(json)) {
     if (!json.length) return [];
     list = json.map((value, index) => [index, value]).filter(([, value]) => isRegexScript(value));
@@ -113,6 +119,8 @@ function extractRegexScripts(json, fileName, bookOrder) {
     isPrivate: false,
     hasEjs: false,
     sourceType: "regex",
+    carrierKind: "regex",
+    rawKey: { kind: "regex", index: i, singleObject },
     symbols: [],
     findRegex: String(value.findRegex || ""),
   }));
@@ -179,6 +187,8 @@ function extractStartEntries(json, fileName, bookOrder) {
       isPrivate: false,
       hasEjs: content.includes("<%"),
       sourceType: "start",
+      carrierKind: "start",
+      rawKey: { kind: "start", section: "opening", index: i },
       symbols: [],
     });
   }
@@ -200,6 +210,8 @@ function extractStartEntries(json, fileName, bookOrder) {
       isPrivate: false,
       hasEjs: content.includes("<%"),
       sourceType: "start",
+      carrierKind: "start",
+      rawKey: { kind: "start", section: "content", index: i },
       symbols: [],
     });
   }
@@ -240,7 +252,15 @@ function finding(ruleId, severity, title, entry, index, detail, suggestion, extr
     index: index || 0,
     bookOrder: entry ? entry.bookOrder : (extra.bookOrder ?? 999999),
     entryOrder: entry ? entry.entryOrder : (extra.entryOrder ?? 999999),
+    ...(entry?.carrierKind
+      ? { carrierKind: entry.carrierKind }
+      : extra.carrierKind
+        ? { carrierKind: extra.carrierKind }
+        : {}),
+    ...(entry?.rawKey ? { rawKey: entry.rawKey } : extra.rawKey ? { rawKey: extra.rawKey } : {}),
     ...(extra.relatedEntryIds ? { relatedEntryIds: extra.relatedEntryIds } : {}),
+    ...(extra.relatedRawKeys ? { relatedRawKeys: extra.relatedRawKeys } : {}),
+    ...(extra.collisionSymbol ? { collisionSymbol: extra.collisionSymbol } : {}),
     ...(extra.riskEvidence ? { riskEvidence: extra.riskEvidence } : {}),
   };
 }
@@ -290,8 +310,14 @@ function compareFindings(a, b) {
   );
 }
 const GATE_REJECT_RULES = new Set(["FILE", "CHECKER-LIMIT", "CHECKER-INTERNAL", "VAR1", "VAR3"]);
+const BLOCKING_ANY_SEVERITY_RULES = new Set(["FILE", "CHECKER-LIMIT", "CHECKER-INTERNAL"]);
 function isGateRejectFinding(f) {
   return f.severity === "high" && (/^L[1-7]$/.test(f.ruleId) || GATE_REJECT_RULES.has(f.ruleId));
+}
+export function isBlockingFinding(f) {
+  if (!f || typeof f !== "object" || typeof f.ruleId !== "string") return false;
+  if (/^M[1-4]$/.test(f.ruleId) || BLOCKING_ANY_SEVERITY_RULES.has(f.ruleId)) return true;
+  return isGateRejectFinding(f);
 }
 function gateStatus(findings) {
   return findings.some(isGateRejectFinding) ? "reject" : "accept";
@@ -307,15 +333,7 @@ function certificationStatus(findings) {
 }
 export function routeGate(report) {
   if (report.gate === "reject") return "block";
-  if (
-    report.findings.some(
-      (f) =>
-        /^M[1-4]$/.test(f.ruleId) ||
-        f.ruleId === "FILE" ||
-        f.ruleId === "CHECKER-LIMIT" ||
-        f.ruleId === "CHECKER-INTERNAL",
-    )
-  ) {
+  if (report.findings.some(isBlockingFinding)) {
     return "block";
   }
   if (report.certification === "fail" || report.certification === "review") return "warn";

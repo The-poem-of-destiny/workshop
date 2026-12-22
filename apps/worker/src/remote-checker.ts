@@ -6,11 +6,12 @@ import {
   type CheckerVariableUsage,
   certificationStatus,
   gateStatus,
+  REMOTE_CHECKER_MAX_REQUEST_BYTES,
 } from "@workshop/content";
 import { REVIEW_CHECKER_VERSION } from "./content-checker";
 import type { Env } from "./env";
 
-export const REMOTE_CHECKER_MAX_REQUEST_BYTES = 6 * 1024 * 1024;
+export { REMOTE_CHECKER_MAX_REQUEST_BYTES };
 export const REMOTE_CHECKER_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 export const REMOTE_CHECKER_TIMEOUT_MS = 12_000;
 
@@ -52,6 +53,10 @@ function resolveRemoteCheckerConfig(
 
   const basePath = parsed.pathname.replace(/\/+$/, "");
   return { endpoint: `${parsed.origin}${basePath}/check`, token };
+}
+
+export function isRemoteCheckerConfigured(env: Pick<Env, "REMOTE_CHECKER_URL" | "REMOTE_CHECKER_TOKEN">): boolean {
+  return resolveRemoteCheckerConfig(env) !== null;
 }
 
 function isValidCheckerReport(value: unknown): value is CheckerReport {

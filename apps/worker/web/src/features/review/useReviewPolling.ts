@@ -5,7 +5,7 @@ import type { useReviewSelection } from "./useReviewSelection";
 
 type ReviewPollingOptions = Pick<
   ReturnType<typeof useReviewSelection>,
-  "clearSelection" | "selectedId" | "selectedRef" | "setDetail" | "setDiff" | "invalidateDetail"
+  "clearSelection" | "selectedId" | "selectedRef" | "setDetail" | "setDiff" | "setDiffError" | "invalidateDetail"
 > & {
   polling: boolean;
   setPolling: (value: boolean) => void;
@@ -20,6 +20,7 @@ export function useReviewPolling({
   selectedRef,
   setDetail,
   setDiff,
+  setDiffError,
   invalidateDetail,
   syncRow,
   clearSelection,
@@ -59,12 +60,16 @@ export function useReviewPolling({
     };
     const refreshCompletedCheck = async () => {
       setDiff(null);
+      setDiffError(null);
       try {
         const nextDiff = await api.adminDiff(id);
         if (!isCurrent()) return;
         setDiff(nextDiff);
-      } catch {
-        // The diff refresh is best-effort; the report is the primary evidence.
+        setDiffError(null);
+      } catch (value) {
+        if (!isCurrent()) return;
+        // The diff refresh is best-effort; record error so incremental focus fails open.
+        setDiffError(formatUserError(value));
       }
       if (!isCurrent()) return;
       settle("检查已完成，报告已刷新。");
@@ -124,5 +129,5 @@ export function useReviewPolling({
       if (timer !== undefined) window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [polling, selectedId, setPolling, setDetail, setDiff]);
+  }, [polling, selectedId, setPolling, setDetail, setDiff, setDiffError]);
 }

@@ -1,9 +1,11 @@
+import { type CheckerRawKey, isBlockingFinding as isContentBlockingFinding } from "@workshop/content";
+
 /**
  * Structured view over the stored checker report.
  *
  * The report shape comes from packages/content/src/ejs-checker/report.mjs:
  * findings carry ruleId/severity/title/detail/suggestion/visibility plus
- * entryId/book/entry/uid/line/column and an optional riskEvidence block.
+ * entryId/book/entry/uid/line/column/index and an optional riskEvidence block.
  */
 
 interface RiskEvidence {
@@ -12,6 +14,11 @@ interface RiskEvidence {
   target: string;
   expression: string;
   candidates: string[];
+  variableScope?: string;
+  variablePath?: string;
+  wideScopeTier?: string;
+  wideScopeKind?: string;
+  clearContainer?: boolean;
 }
 
 export interface CheckFinding {
@@ -27,6 +34,12 @@ export interface CheckFinding {
   uid: string | number | null;
   line: number | null;
   column: number | null;
+  index: number | null;
+  carrierKind?: "worldbook" | "regex" | "start";
+  rawKey?: CheckerRawKey;
+  relatedEntryIds?: string[];
+  relatedRawKeys?: CheckerRawKey[];
+  collisionSymbol?: string;
   riskEvidence: RiskEvidence | null;
 }
 
@@ -43,6 +56,14 @@ interface MetadataReport {
   findings: { field: string; severity: "warn" | "block"; message: string }[];
 }
 
+export interface BaselineExemptionReportMeta {
+  applied: boolean;
+  tier: string | null;
+  reason: string;
+  baseVersionId: string | null;
+  matchedCount: number | null;
+}
+
 export interface CheckReport {
   gate: string | null;
   audit: string | null;
@@ -52,6 +73,7 @@ export interface CheckReport {
   generatedAt: string | null;
   routeGate: string | null;
   metadata: MetadataReport | null;
+  baselineExemption?: BaselineExemptionReportMeta | null;
   files: CheckReportFile[];
   findings: CheckFinding[];
   removedFindings: CheckFinding[];
@@ -81,13 +103,9 @@ export function bookLabel(book: string): string {
   return book;
 }
 
-const BLOCKING_HIGH_RULES = new Set(["VAR1", "VAR3", "FILE", "CHECKER-LIMIT", "CHECKER-INTERNAL"]);
-const BLOCKING_ANY_SEVERITY_RULES = new Set(["FILE", "CHECKER-LIMIT", "CHECKER-INTERNAL"]);
-
-/** Which report findings block publication (mirrors the checker's gateStatus and routeGate). */
-export function isBlockingFinding(finding: CheckFinding): boolean {
-  if (/^M[1-4]$/.test(finding.ruleId) || BLOCKING_ANY_SEVERITY_RULES.has(finding.ruleId)) return true;
-  return finding.severity === "high" && (/^L[1-7]$/.test(finding.ruleId) || BLOCKING_HIGH_RULES.has(finding.ruleId));
+/** Which report findings block publication (reuses @workshop/content single source of truth). */
+export function isBlockingFinding(finding: { ruleId: string; severity: string }): boolean {
+  return isContentBlockingFinding({ ruleId: finding.ruleId, severity: severity(finding.severity) });
 }
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -112,17 +130,61 @@ function riskEvidence(value: unknown): RiskEvidence | null {
   const candidates = Array.isArray(source.candidates)
     ? source.candidates.map((item) => text(item).trim()).filter(Boolean)
     : [];
+  const variableScope = text(source.variableScope) || undefined;
+  const variablePath = text(source.variablePath) || undefined;
+  const wideScopeTier = text(source.wideScopeTier) || undefined;
+  const wideScopeKind = text(source.wideScopeKind) || undefined;
+  const clearContainer = typeof source.clearContainer === "boolean" ? source.clearContainer : undefined;
   const evidence: RiskEvidence = {
     action: text(source.action),
     usage: text(source.usage),
     target: text(source.target),
     expression: text(source.expression),
     candidates,
+    ...(variableScope ? { variableScope } : {}),
+    ...(variablePath ? { variablePath } : {}),
+    ...(wideScopeTier ? { wideScopeTier } : {}),
+    ...(wideScopeKind ? { wideScopeKind } : {}),
+    ...(clearContainer !== undefined ? { clearContainer } : {}),
   };
-  if (!evidence.action && !evidence.usage && !evidence.target && !evidence.expression && candidates.length === 0) {
+  if (
+    !evidence.action &&
+    !evidence.usage &&
+    !evidence.target &&
+    !evidence.expression &&
+    candidates.length === 0 &&
+    !variableScope &&
+    !variablePath &&
+    !wideScopeTier &&
+    !wideScopeKind &&
+    clearContainer === undefined
+  ) {
     return null;
   }
   return evidence;
+}
+
+function parseRawKey(value: unknown): CheckerRawKey | undefined {
+  const source = record(value);
+  if (!source) return undefined;
+  if (source.kind === "worldbook") {
+    if (source.container === "array" && typeof source.index === "number" && Number.isInteger(source.index)) {
+      return { kind: "worldbook", container: "array", index: source.index };
+    }
+    if (source.container === "object" && typeof source.objectKey === "string") {
+      return { kind: "worldbook", container: "object", objectKey: source.objectKey };
+    }
+  } else if (source.kind === "regex" && typeof source.index === "number" && Number.isInteger(source.index)) {
+    return { kind: "regex", index: source.index, singleObject: Boolean(source.singleObject) };
+  } else if (
+    source.kind === "start" &&
+    (source.section === "opening" || source.section === "content") &&
+    typeof source.index === "number" &&
+    Number.isInteger(source.index)
+  ) {
+    return { kind: "start", section: source.section, index: source.index };
+  }
+  return undefined;
 }
 
 function finding(value: unknown): CheckFinding | null {
@@ -131,6 +193,18 @@ function finding(value: unknown): CheckFinding | null {
   const ruleId = text(source.ruleId);
   if (!ruleId) return null;
   const uid = source.uid;
+  const carrierKind =
+    source.carrierKind === "worldbook" || source.carrierKind === "regex" || source.carrierKind === "start"
+      ? source.carrierKind
+      : undefined;
+  const rawKey = parseRawKey(source.rawKey);
+  const relatedEntryIds = Array.isArray(source.relatedEntryIds)
+    ? source.relatedEntryIds.filter((item): item is string => typeof item === "string" && item.length > 0)
+    : undefined;
+  const relatedRawKeys = Array.isArray(source.relatedRawKeys)
+    ? source.relatedRawKeys.map(parseRawKey).filter((item): item is CheckerRawKey => item !== undefined)
+    : undefined;
+  const collisionSymbol = text(source.collisionSymbol) || undefined;
   return {
     ruleId,
     severity: severity(source.severity),
@@ -144,6 +218,12 @@ function finding(value: unknown): CheckFinding | null {
     uid: typeof uid === "string" || typeof uid === "number" ? uid : null,
     line: numeric(source.line),
     column: numeric(source.column),
+    index: numeric(source.index),
+    ...(carrierKind ? { carrierKind } : {}),
+    ...(rawKey ? { rawKey } : {}),
+    ...(relatedEntryIds?.length ? { relatedEntryIds } : {}),
+    ...(relatedRawKeys?.length ? { relatedRawKeys } : {}),
+    ...(collisionSymbol ? { collisionSymbol } : {}),
     riskEvidence: riskEvidence(source.riskEvidence),
   };
 }
@@ -183,6 +263,18 @@ function metadataReport(value: unknown): MetadataReport | null {
   return { gate: text(source.gate) || null, findings: parsed };
 }
 
+function baselineExemptionMeta(value: unknown): BaselineExemptionReportMeta | null {
+  const source = record(value);
+  if (!source || typeof source.applied !== "boolean") return null;
+  return {
+    applied: source.applied,
+    tier: text(source.tier) || null,
+    reason: text(source.reason),
+    baseVersionId: text(source.baseVersionId) || null,
+    matchedCount: numeric(source.matchedCount),
+  };
+}
+
 /** Accepts the checker report stored on the submission or on the latest check run. */
 export function parseCheckReport(value: unknown): CheckReport | null {
   const source = record(value);
@@ -196,6 +288,7 @@ export function parseCheckReport(value: unknown): CheckReport | null {
     generatedAt: text(source.generatedAt) || null,
     routeGate: text(source.routeGate) || null,
     metadata: metadataReport(source.metadata),
+    baselineExemption: baselineExemptionMeta(source.baselineExemption),
     files: files(source.files),
     findings: findings(source.findings),
     removedFindings: findings(source.removedFindings),

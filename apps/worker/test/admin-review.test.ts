@@ -417,7 +417,9 @@ describe("admin review and publishing", () => {
     ]);
     const oldHash = await tokenHash(oldReport);
     await bindings.R2.put(`reports/s0/${oldHash}.json`, oldReport);
-    await bindings.DB.prepare(`UPDATE automated_reviews SET report_r2_key=?,report_hash=? WHERE submission_id='s0'`)
+    await bindings.DB.prepare(
+      `UPDATE automated_reviews SET report_r2_key=?,report_hash=?,checker_version='rev-1' WHERE submission_id='s0'`,
+    )
       .bind(`reports/s0/${oldHash}.json`, oldHash)
       .run();
     const newReport = report([
@@ -463,7 +465,9 @@ describe("admin review and publishing", () => {
     ]);
     const newHash = await tokenHash(newReport);
     await bindings.R2.put(`reports/s1/${newHash}.json`, newReport);
-    await bindings.DB.prepare(`UPDATE automated_reviews SET report_r2_key=?,report_hash=? WHERE submission_id='s1'`)
+    await bindings.DB.prepare(
+      `UPDATE automated_reviews SET report_r2_key=?,report_hash=?,checker_version='rev-1' WHERE submission_id='s1'`,
+    )
       .bind(`reports/s1/${newHash}.json`, newHash)
       .run();
     const diff = await request("/submissions/s1/diff");
@@ -671,5 +675,161 @@ describe("admin review and publishing", () => {
     await expect(populatedRes.json()).resolves.toMatchObject({
       version: { id: "r1", variableUsage: usage },
     });
+  });
+
+  it("keeps modified-entry findings and high-risk M1-M4/red-VAR1 out of diff.findings.accepted, and guards CHECKER-LIMIT and unindexable baselines", async () => {
+    const baseWb = JSON.stringify({
+      entries: [
+        { uid: 1, comment: "ModEntry", content: "<% function a(){} %>\nv1" },
+        { uid: 2, comment: "HighRisk", content: "<% eval('1'); setMessageVar('stat_data.关系列表', {}); %>" },
+        { uid: 3, comment: "StableLow", content: "<% function b(){} %>" },
+      ],
+    });
+    const nextWb = JSON.stringify({
+      entries: [
+        { uid: 1, comment: "ModEntry", content: "<% function a(){} %>\nv2 modified" },
+        { uid: 2, comment: "HighRisk", content: "<% eval('1'); setMessageVar('stat_data.关系列表', {}); %>" },
+        { uid: 3, comment: "StableLow", content: "<% function b(){} %>" },
+      ],
+    });
+
+    await bindings.DB.prepare(
+      `INSERT INTO project_versions (id, project_id, version_no, title, project_type, created_by)
+       VALUES ('r0', 'p1', 0, 'Base', '世界与事件', 'member')`,
+    ).run();
+    await bindings.DB.prepare(
+      `INSERT INTO assets (id, project_id, version_id, kind, r2_key, sha256, bytes, mime, created_at)
+       VALUES ('a0', 'p1', 'r0', 'worldbook', 'projects/p1/r0/worldbook.json', 'h0', ?, 'application/json', ?)`,
+    )
+      .bind(baseWb.length, now)
+      .run();
+    await bindings.R2.put("projects/p1/r0/worldbook.json", baseWb);
+    await bindings.R2.put("projects/p1/r1/worldbook.json", nextWb);
+    await bindings.DB.prepare("UPDATE submissions SET base_published_version_id = 'r0' WHERE id = 's1'").run();
+    await bindings.DB.prepare(
+      `INSERT INTO submissions (id, project_id, version_id, status, submitted_by, submitted_at)
+       VALUES ('s0', 'p1', 'r0', 'approved', 'member', '2026-10-20T00:00:00.000Z')`,
+    ).run();
+
+    const sharedFindings = [
+      {
+        ruleId: "L3",
+        severity: "high",
+        title: "ModEntry L3",
+        book: "worldbook.json",
+        entry: "ModEntry",
+        carrierKind: "worldbook",
+        rawKey: { kind: "worldbook", container: "array", index: 0 },
+        line: 1,
+        index: 3,
+      },
+      {
+        ruleId: "M1",
+        severity: "high",
+        title: "HighRisk M1",
+        book: "worldbook.json",
+        entry: "HighRisk",
+        carrierKind: "worldbook",
+        rawKey: { kind: "worldbook", container: "array", index: 1 },
+        line: 1,
+        index: 3,
+      },
+      {
+        ruleId: "VAR1",
+        severity: "high",
+        title: "HighRisk red VAR1",
+        book: "worldbook.json",
+        entry: "HighRisk",
+        carrierKind: "worldbook",
+        rawKey: { kind: "worldbook", container: "array", index: 1 },
+        line: 1,
+        index: 14,
+        riskEvidence: { variableScope: "stat_data", variablePath: "关系列表", wideScopeTier: "red" },
+      },
+      {
+        ruleId: "L3",
+        severity: "high",
+        title: "StableLow L3",
+        book: "worldbook.json",
+        entry: "StableLow",
+        carrierKind: "worldbook",
+        rawKey: { kind: "worldbook", container: "array", index: 2 },
+        line: 1,
+        index: 3,
+      },
+    ];
+    const reportJson = JSON.stringify({ findings: sharedFindings });
+    const reportHash = await tokenHash(reportJson);
+    await bindings.R2.put(`reports/s0/${reportHash}.json`, reportJson);
+    await bindings.R2.put(`reports/s1/${reportHash}.json`, reportJson);
+    await bindings.DB.prepare(
+      `INSERT INTO automated_reviews (submission_id, status, client_gate, checker_version, report_r2_key, report_hash)
+       VALUES ('s0', 'done', 'block', 'rev-same', ?, ?)`,
+    )
+      .bind(`reports/s0/${reportHash}.json`, reportHash)
+      .run();
+    await bindings.DB.prepare(
+      `UPDATE automated_reviews SET checker_version = 'rev-same', report_r2_key = ?, report_hash = ? WHERE submission_id = 's1'`,
+    )
+      .bind(`reports/s1/${reportHash}.json`, reportHash)
+      .run();
+
+    const diffRes = await request("/submissions/s1/diff");
+    expect(diffRes.status).toBe(200);
+    const diffBody = (await diffRes.json()) as {
+      findingBaseline: { available: boolean; reason?: string; baselineFingerprints?: string[] };
+      findings: {
+        accepted: Array<{ ruleId: string; message: string }>;
+        changed: Array<{ ruleId: string; message: string }>;
+      };
+    };
+    expect(diffBody.findingBaseline.available).toBe(true);
+    // Only unmodified low-risk L3 lands in accepted; modified-entry L3, unmodified M1 and red VAR1 stay in changed.
+    expect(diffBody.findings.accepted.map((f) => f.message)).toEqual(["StableLow L3"]);
+    expect(diffBody.findings.changed.map((f) => f.message)).toEqual(
+      expect.arrayContaining(["ModEntry L3", "HighRisk M1", "HighRisk red VAR1"]),
+    );
+
+    // Guard 1: current report containing CHECKER-LIMIT must mark findingBaseline unavailable (checker_limit).
+    const limitCurrentJson = JSON.stringify({
+      findings: [{ ruleId: "CHECKER-LIMIT", severity: "high", title: "limit" }],
+    });
+    const limitCurrentHash = await tokenHash(limitCurrentJson);
+    await bindings.R2.put(`reports/s1/${limitCurrentHash}.json`, limitCurrentJson);
+    await bindings.DB.prepare(
+      `UPDATE automated_reviews SET report_r2_key = ?, report_hash = ? WHERE submission_id = 's1'`,
+    )
+      .bind(`reports/s1/${limitCurrentHash}.json`, limitCurrentHash)
+      .run();
+    const limitDiffRes = await request("/submissions/s1/diff");
+    expect(limitDiffRes.status).toBe(200);
+    const limitDiffBody = (await limitDiffRes.json()) as {
+      findingBaseline: { available: boolean; source: string; reason?: string; baselineFingerprints?: string[] };
+    };
+    expect(limitDiffBody.findingBaseline).toMatchObject({
+      available: false,
+      source: "unavailable",
+      reason: "checker_limit",
+    });
+    expect(limitDiffBody.findingBaseline.baselineFingerprints).toBeUndefined();
+
+    // Guard 2: unindexable baseline asset (corrupt JSON) must mark findingBaseline unavailable instead of emitting legacy findingKeys.
+    await bindings.DB.prepare(
+      `UPDATE automated_reviews SET report_r2_key = ?, report_hash = ? WHERE submission_id = 's1'`,
+    )
+      .bind(`reports/s1/${reportHash}.json`, reportHash)
+      .run();
+    await bindings.R2.put("projects/p1/r0/worldbook.json", "{not valid json");
+    const corruptDiffRes = await request("/submissions/s1/diff");
+    expect(corruptDiffRes.status).toBe(200);
+    const corruptDiffBody = (await corruptDiffRes.json()) as {
+      findingBaseline: { available: boolean; source: string; reason?: string; baselineFingerprints?: string[] };
+    };
+    expect(corruptDiffBody.findingBaseline).toMatchObject({
+      available: false,
+      source: "unavailable",
+      reason: "missing_report",
+    });
+    expect(corruptDiffBody.findingBaseline.baselineFingerprints).toBeUndefined();
   });
 });

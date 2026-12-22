@@ -5,10 +5,12 @@ import { autoPublishNotificationStatement } from "./notifications.js";
 interface ContentAsset {
   kind: ProjectEntryKind;
   r2_key: string;
+  sha256: string;
 }
 
 interface SubmissionMetadataRow {
   title: string;
+  project_type: string;
   summary: string | null;
   changelog: string | null;
   description: string | null;
@@ -19,6 +21,21 @@ interface SubmissionMetadataRow {
   cover_position_x: number;
   cover_position_y: number;
   cover_zoom: number;
+}
+
+export interface BaselineReviewMeta {
+  versionId: string;
+  title: string;
+  projectType: string;
+  variableUsage: string | null;
+  assetHashes: Record<ProjectEntryKind, string | null>;
+  approvedSubmission: {
+    id: string;
+    checkerVersion: string | null;
+    reportR2Key: string | null;
+    reportHash: string | null;
+    reportCleanedAt: string | null;
+  } | null;
 }
 
 const LEASE_MS = 5 * 60 * 1000;
@@ -49,10 +66,10 @@ export async function claimContentReview(db: D1Database, submissionId: string): 
 }
 
 async function readContentFiles(r2: R2Bucket, assets: ContentAsset[]) {
-  const files: { kind: ProjectEntryKind; text: string | null }[] = [];
+  const files: { kind: ProjectEntryKind; text: string | null; sha256: string }[] = [];
   for (const asset of assets) {
     const object = await r2.get(asset.r2_key);
-    files.push({ kind: asset.kind, text: object ? await object.text() : null });
+    files.push({ kind: asset.kind, text: object ? await object.text() : null, sha256: asset.sha256 });
     if (!object) break;
   }
   return files;
@@ -60,13 +77,13 @@ async function readContentFiles(r2: R2Bucket, assets: ContentAsset[]) {
 
 export async function loadSubmissionContent(db: D1Database, r2: R2Bucket, versionId: string) {
   const assets = await db
-    .prepare(`SELECT kind, r2_key FROM assets WHERE version_id = ?
+    .prepare(`SELECT kind, r2_key, sha256 FROM assets WHERE version_id = ?
     AND kind IN ('worldbook', 'regex', 'start') ORDER BY kind`)
     .bind(versionId)
     .all<ContentAsset>();
   const files = await readContentFiles(r2, assets.results);
   const metadata = await db
-    .prepare(`SELECT title, summary, changelog, description, requirements, variable_usage, version_label, tags,
+    .prepare(`SELECT title, project_type, summary, changelog, description, requirements, variable_usage, version_label, tags,
     cover_position_x, cover_position_y, cover_zoom FROM project_versions WHERE id = ?`)
     .bind(versionId)
     .first<SubmissionMetadataRow>();
@@ -75,11 +92,77 @@ export async function loadSubmissionContent(db: D1Database, r2: R2Bucket, versio
 
 export async function loadVersionContent(db: D1Database, r2: R2Bucket, versionId: string, projectId: string) {
   const assets = await db
-    .prepare(`SELECT kind, r2_key FROM assets WHERE version_id = ? AND project_id = ?
-    AND kind IN ('worldbook', 'regex', 'start')`)
+    .prepare(`SELECT kind, r2_key, sha256 FROM assets WHERE version_id = ? AND project_id = ?
+    AND kind IN ('worldbook', 'regex', 'start') ORDER BY kind`)
     .bind(versionId, projectId)
     .all<ContentAsset>();
   return readContentFiles(r2, assets.results);
+}
+
+export async function loadBaselineReviewMeta(
+  db: D1Database,
+  projectId: string,
+  basePublishedVersionId: string,
+): Promise<BaselineReviewMeta | null> {
+  const [versionRow, assetRows, approvedSubmission] = await Promise.all([
+    db
+      .prepare(`SELECT id, title, project_type, variable_usage FROM project_versions WHERE id = ? AND project_id = ?`)
+      .bind(basePublishedVersionId, projectId)
+      .first<{ id: string; title: string; project_type: string; variable_usage: string | null }>(),
+    db
+      .prepare(`SELECT kind, sha256 FROM assets WHERE version_id = ? AND project_id = ?
+      AND kind IN ('worldbook', 'regex', 'start')`)
+      .bind(basePublishedVersionId, projectId)
+      .all<{ kind: ProjectEntryKind; sha256: string }>(),
+    db
+      .prepare(`SELECT s.id, ar.checker_version, ar.report_r2_key, ar.report_hash, ar.report_cleaned_at
+      FROM submissions s
+      JOIN automated_reviews ar ON ar.submission_id = s.id
+      WHERE s.project_id = ? AND s.version_id = ? AND s.status = 'approved'
+      ORDER BY s.submitted_at DESC, s.id DESC LIMIT 1`)
+      .bind(projectId, basePublishedVersionId)
+      .first<{
+        id: string;
+        checker_version: string | null;
+        report_r2_key: string | null;
+        report_hash: string | null;
+        report_cleaned_at: string | null;
+      }>(),
+  ]);
+  if (!versionRow) return null;
+  const assetHashes: Record<ProjectEntryKind, string | null> = { worldbook: null, regex: null, start: null };
+  for (const row of assetRows.results) {
+    assetHashes[row.kind] = row.sha256;
+  }
+  return {
+    versionId: versionRow.id,
+    title: versionRow.title,
+    projectType: versionRow.project_type,
+    variableUsage: versionRow.variable_usage,
+    assetHashes,
+    approvedSubmission: approvedSubmission
+      ? {
+          id: approvedSubmission.id,
+          checkerVersion: approvedSubmission.checker_version,
+          reportR2Key: approvedSubmission.report_r2_key,
+          reportHash: approvedSubmission.report_hash,
+          reportCleanedAt: approvedSubmission.report_cleaned_at,
+        }
+      : null,
+  };
+}
+
+export async function loadBaselineStoredReport(
+  r2: R2Bucket,
+  key: string | null,
+  hash: string | null,
+  cleanedAt: string | null,
+): Promise<string | null> {
+  try {
+    return await readFrozenReviewReport(r2, key, hash, cleanedAt);
+  } catch {
+    return null;
+  }
 }
 
 export async function recordContentReviewRun(

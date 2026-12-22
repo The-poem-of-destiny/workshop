@@ -375,3 +375,72 @@ test("trusts wsrv.nl media proxy URLs only when proxying verified trusted media 
     assert.equal(has(res, "U2"), true, `must flag U2 for ${untrusted}: ${JSON.stringify(res.findings)}`);
   }
 });
+
+test("reports budgetUsage across EJS + HTML scripts and evaluates server limits accurately", () => {
+  const bigScript = `<% { const a = "${"x".repeat(210_000)}"; void a; } %><script>const b = "${"y".repeat(10_000)}";</script>`;
+  const localRes = analyzeLocalProjectCode([
+    {
+      fileName: "worldbook.json",
+      type: "worldbook",
+      text: JSON.stringify({ entries: [{ uid: 1, comment: "Huge", content: bigScript }] }),
+    },
+  ]);
+  assert.equal(localRes.gate, "accept");
+  assert.ok(localRes.budgetUsage);
+  assert.ok(localRes.budgetUsage.maxJavaScriptCharacters > SERVER_CHECKER_LIMITS.javaScriptCharacters);
+  assert.equal(localRes.budgetUsage.maxJavaScriptCharactersEntry, "Huge");
+  assert.equal(localRes.budgetUsage.codeUnits, 2);
+  assert.ok(localRes.budgetUsage.astNodes > 0);
+  assert.ok(localRes.budgetUsage.maxAstDepth >= 3);
+
+  const withoutRemote = contentModule.evaluateServerBudgetUsage(localRes.budgetUsage, {
+    totalBytes: 300_000,
+    remoteCheckerEnabled: false,
+  });
+  assert.equal(withoutRemote.exceedsServerLimits, true);
+  assert.equal(withoutRemote.requiresManualReview, true);
+  assert.equal(withoutRemote.canUseRemoteFallback, false);
+  assert.equal(
+    withoutRemote.serverBreaches.some((b) => b.metric === "javaScriptCharacters"),
+    true,
+  );
+
+  const withRemote = contentModule.evaluateServerBudgetUsage(localRes.budgetUsage, {
+    totalBytes: 300_000,
+    remoteCheckerEnabled: true,
+  });
+  assert.equal(withRemote.exceedsServerLimits, true);
+  assert.equal(withRemote.requiresManualReview, false);
+  assert.equal(withRemote.canUseRemoteFallback, true);
+
+  const overSixMib = contentModule.evaluateServerBudgetUsage(localRes.budgetUsage, {
+    totalBytes: contentModule.REMOTE_CHECKER_MAX_REQUEST_BYTES + 1,
+    remoteCheckerEnabled: true,
+  });
+  assert.equal(overSixMib.exceedsRemotePayloadCap, true);
+  assert.equal(overSixMib.requiresManualReview, true);
+});
+
+test("attaches structured rawKey, relatedRawKeys, and collisionSymbol on findings", () => {
+  const res = analyzeProjectCodeV2([
+    {
+      fileName: "worldbook.json",
+      type: "worldbook",
+      text: JSON.stringify({
+        entries: {
+          k1: { uid: 1, comment: "First", content: "<% function sharedFn(){} %>" },
+          k2: { uid: 2, comment: "Second", content: "<% function sharedFn(){} %>" },
+        },
+      }),
+    },
+  ]);
+  const l6 = res.findings.find((f) => f.ruleId === "L6");
+  assert.ok(l6);
+  assert.equal(l6.carrierKind, "worldbook");
+  assert.deepEqual(l6.rawKey, { kind: "worldbook", container: "object", objectKey: "k1" });
+  assert.equal(l6.collisionSymbol, "sharedFn");
+  assert.deepEqual(l6.relatedRawKeys, [
+    { kind: "worldbook", container: "object", objectKey: "k1" },
+    { kind: "worldbook", container: "object", objectKey: "k2" },
+  ]);
+});

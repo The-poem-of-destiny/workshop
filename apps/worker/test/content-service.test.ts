@@ -5,6 +5,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { REVIEW_CHECKER_VERSION } from "../src/content-checker";
 import type { DataEnv } from "../src/data/storage-guard";
 import { runScheduled } from "../src/scheduler";
+import { getSubmissionDiff } from "../src/storage/diff";
 import { applySchema } from "./support/schema";
 
 const bindings = env as unknown as DataEnv;
@@ -436,5 +437,321 @@ describe("ContentService", () => {
       "SELECT s.status, ar.status AS check_status, p.published_version_id FROM submissions s JOIN automated_reviews ar ON ar.submission_id = s.id JOIN projects p ON p.id = s.project_id WHERE s.id = 'sub-start-ejs'",
     ).first();
     expect(ejsRow).toEqual({ status: "pending", check_status: "needs_human", published_version_id: null });
+  });
+
+  it("auto-publishes Tier 0 unchanged >200k content (including title rename prefix normalization) and Tier 1 unchanged L-rule blockers, while enforcing security boundaries", async () => {
+    async function sha256Hex(text: string): Promise<string> {
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+      return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    async function seedPublishedBaseline(
+      projectId: string,
+      title: string,
+      worldbookText: string,
+      options?: { checkerVersion?: string | null; storeReport?: unknown },
+    ) {
+      await seedProject(projectId, worldbookText, "worldbook", "角色");
+      const v1Hash = await sha256Hex(worldbookText);
+      await bindings.DB.prepare("UPDATE project_versions SET title = ? WHERE id = ?")
+        .bind(title, `r-${projectId}`)
+        .run();
+      await bindings.DB.prepare("UPDATE assets SET sha256 = ? WHERE id = ?").bind(v1Hash, `a-${projectId}`).run();
+      await bindings.DB.prepare(
+        "UPDATE projects SET published_version_id = ?, visibility = 'public', published_at = ?, published_updated_at = ? WHERE id = ?",
+      )
+        .bind(`r-${projectId}`, now, now, projectId)
+        .run();
+      await bindings.DB.prepare(
+        "INSERT INTO submissions (id, project_id, version_id, status, submitted_by, submitted_at) VALUES (?, ?, ?, 'approved', ?, ?)",
+      )
+        .bind(`s-base-${projectId}`, projectId, `r-${projectId}`, `u-${projectId}`, now)
+        .run();
+      let reportKey: string | null = null;
+      let reportHash: string | null = null;
+      if (options?.storeReport) {
+        const jsonText = JSON.stringify(options.storeReport);
+        reportHash = await sha256Hex(jsonText);
+        reportKey = `reports/s-base-${projectId}/${reportHash}.json`;
+        await bindings.R2.put(reportKey, jsonText);
+      }
+      await bindings.DB.prepare(
+        "INSERT INTO automated_reviews (submission_id, status, client_gate, checker_version, route_gate, report_r2_key, report_hash) VALUES (?, 'done', 'block', ?, 'block', ?, ?)",
+      )
+        .bind(`s-base-${projectId}`, options?.checkerVersion ?? REVIEW_CHECKER_VERSION, reportKey, reportHash)
+        .run();
+    }
+
+    async function seedNextSubmission(
+      projectId: string,
+      versionId: string,
+      versionNo: number,
+      title: string,
+      submissionId: string,
+      worldbookText: string,
+      clientGate = "block",
+      status: "checking" | "pending" = "checking",
+    ) {
+      await bindings.DB.prepare(
+        "INSERT INTO project_versions (id, project_id, version_no, title, project_type, created_by, created_at) VALUES (?, ?, ?, ?, '角色', ?, ?)",
+      )
+        .bind(versionId, projectId, versionNo, title, `u-${projectId}`, now)
+        .run();
+      await bindings.DB.prepare("UPDATE projects SET working_version_id = ? WHERE id = ?")
+        .bind(versionId, projectId)
+        .run();
+      const key = `projects/${projectId}/versions/${versionId}/worldbook.json`;
+      const hash = await sha256Hex(worldbookText);
+      await bindings.DB.prepare(
+        "INSERT INTO assets (id, project_id, version_id, kind, r2_key, sha256, bytes, mime, created_at) VALUES (?, ?, ?, 'worldbook', ?, ?, ?, 'application/json', ?)",
+      )
+        .bind(
+          `a-${versionId}`,
+          projectId,
+          versionId,
+          key,
+          hash,
+          new TextEncoder().encode(worldbookText).byteLength,
+          now,
+        )
+        .run();
+      await bindings.R2.put(key, worldbookText);
+      await bindings.DB.prepare(
+        "INSERT INTO submissions (id, project_id, version_id, base_published_version_id, status, submitted_by, submitted_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      )
+        .bind(submissionId, projectId, versionId, `r-${projectId}`, status, `u-${projectId}`, now)
+        .run();
+      await bindings.DB.prepare(
+        "INSERT INTO automated_reviews (submission_id, status, client_gate, checker_version) VALUES (?, 'queued', ?, ?)",
+      )
+        .bind(submissionId, clientGate, REVIEW_CHECKER_VERSION)
+        .run();
+    }
+
+    // 1. Tier 0: >200k script hits CHECKER-LIMIT, title changes (re-prefixing worldbook entry), content identical -> auto-publish!
+    const hugeScript = `<% { const s = "${"a".repeat(210_000)}"; void s; } %>`;
+    const hugeBase = JSON.stringify({
+      entries: [
+        {
+          uid: 1,
+          name: "[工坊][DLC][角色][旧名]大脚本",
+          comment: "[工坊][DLC][角色][旧名]大脚本",
+          content: hugeScript,
+        },
+      ],
+    });
+    const hugeRenamed = JSON.stringify({
+      entries: [
+        {
+          uid: 1,
+          name: "[工坊][DLC][角色][新名]大脚本",
+          comment: "[工坊][DLC][角色][新名]大脚本",
+          content: hugeScript,
+        },
+      ],
+    });
+    await seedPublishedBaseline("tier0-huge", "旧名", hugeBase);
+    await seedNextSubmission("tier0-huge", "r-tier0-v2", 2, "新名", "s-tier0-v2", hugeRenamed, "block");
+    const tier0Res = await run("s-tier0-v2");
+    expect(tier0Res.status).toBe(200);
+    await expect(tier0Res.json()).resolves.toMatchObject({ ok: true, published: true });
+    expect(
+      await bindings.DB.prepare("SELECT published_version_id FROM projects WHERE id = 'tier0-huge'").first(),
+    ).toEqual({ published_version_id: "r-tier0-v2" });
+
+    // 2. Tier 1: unchanged L1 blocking entry + unrelated entry edited (without stored baseline report -> recompute in DO) -> auto-publish!
+    const l1Base = JSON.stringify({
+      entries: [
+        { uid: 1, comment: "OldBlock", content: "<% function exposed(){} %>" },
+        { uid: 2, comment: "Safe", content: "v1" },
+      ],
+    });
+    const l1Next = JSON.stringify({
+      entries: [
+        { uid: 1, comment: "OldBlock", content: "<% function exposed(){} %>" },
+        { uid: 2, comment: "Safe", content: "v2 edited" },
+      ],
+    });
+    await seedPublishedBaseline("tier1-l1", "L1 项目", l1Base, {
+      checkerVersion: "old-checker-v0",
+      storeReport: { findings: [] },
+    });
+    await seedNextSubmission("tier1-l1", "r-tier1-v2", 2, "L1 项目", "s-tier1-v2", l1Next, "block");
+    const tier1Res = await run("s-tier1-v2");
+    expect(tier1Res.status).toBe(200);
+    await expect(tier1Res.json()).resolves.toMatchObject({ ok: true, published: true });
+    expect(
+      await bindings.DB.prepare("SELECT published_version_id FROM projects WHERE id = 'tier1-l1'").first(),
+    ).toEqual({ published_version_id: "r-tier1-v2" });
+
+    // diff.ts detects checker_version mismatch on the old baseline submission
+    const mismatchDiff = await getSubmissionDiff(bindings.DB, bindings.R2, "s-tier1-v2");
+    expect(mismatchDiff?.findingBaseline).toMatchObject({
+      available: false,
+      source: "unavailable",
+      checkerVersionMatches: false,
+      reason: "version_mismatch",
+    });
+
+    // 3. Security boundary: M1 (eval) with another entry modified must NOT be exempted in Tier 1
+    const m1Base = JSON.stringify({
+      entries: [
+        { uid: 1, comment: "Eval", content: "<% eval('1') %>" },
+        { uid: 2, comment: "Safe", content: "v1" },
+      ],
+    });
+    const m1Next = JSON.stringify({
+      entries: [
+        { uid: 1, comment: "Eval", content: "<% eval('1') %>" },
+        { uid: 2, comment: "Safe", content: "v2" },
+      ],
+    });
+    await seedPublishedBaseline("tier1-m1", "M1 项目", m1Base);
+    await seedNextSubmission("tier1-m1", "r-m1-v2", 2, "M1 项目", "s-m1-v2", m1Next, "block");
+    const m1Res = await run("s-m1-v2");
+    expect(m1Res.status).toBe(200);
+    await expect(m1Res.json()).resolves.toMatchObject({ ok: true, routeGate: "block" });
+    expect(
+      await bindings.DB.prepare("SELECT published_version_id FROM projects WHERE id = 'tier1-m1'").first(),
+    ).toEqual({ published_version_id: "r-tier1-m1" });
+    expect(await bindings.DB.prepare("SELECT status FROM submissions WHERE id = 's-m1-v2'").first()).toEqual({
+      status: "pending",
+    });
+
+    // 4. Security boundary: client_gate = 'missing' must stay manual even when content is 100% identical
+    await seedPublishedBaseline("missing-gate", "MissingGate", l1Base);
+    await seedNextSubmission("missing-gate", "r-mg-v2", 2, "MissingGate", "s-mg-v2", l1Base, "missing");
+    const mgRes = await run("s-mg-v2");
+    expect(mgRes.status).toBe(200);
+    expect(await bindings.DB.prepare("SELECT status FROM submissions WHERE id = 's-mg-v2'").first()).toEqual({
+      status: "pending",
+    });
+
+    // 5. Security boundary: explicit admin recheck (status='pending') must stay pending even when identical
+    await seedPublishedBaseline("manual-recheck", "ManualRecheck", l1Base);
+    await seedNextSubmission("manual-recheck", "r-mr-v2", 2, "ManualRecheck", "s-mr-v2", l1Base, "block", "pending");
+    const mrRes = await run("s-mr-v2");
+    expect(mrRes.status).toBe(200);
+    await expect(mrRes.json()).resolves.toMatchObject({ ok: true, manual: true });
+    expect(await bindings.DB.prepare("SELECT status FROM submissions WHERE id = 's-mr-v2'").first()).toEqual({
+      status: "pending",
+    });
+
+    // 6. client_gate='block' with server route='pass': modified content stays manual; 100% identical content auto-publishes via Tier 0
+    const cleanBase = JSON.stringify({ entries: [{ uid: 1, comment: "Clean", content: "v1" }] });
+    const cleanChanged = JSON.stringify({ entries: [{ uid: 1, comment: "Clean", content: "v2" }] });
+    await seedPublishedBaseline("cg-block-changed", "ClientBlockChanged", cleanBase);
+    await seedNextSubmission(
+      "cg-block-changed",
+      "r-cgbc-v2",
+      2,
+      "ClientBlockChanged",
+      "s-cgbc-v2",
+      cleanChanged,
+      "block",
+    );
+    const cgChangedRes = await run("s-cgbc-v2");
+    expect(cgChangedRes.status).toBe(200);
+    await expect(cgChangedRes.json()).resolves.toMatchObject({ ok: true, routeGate: "pass", manual: true });
+    expect(await bindings.DB.prepare("SELECT status FROM submissions WHERE id = 's-cgbc-v2'").first()).toEqual({
+      status: "pending",
+    });
+
+    await seedPublishedBaseline("cg-block-same", "ClientBlockSame", cleanBase);
+    await seedNextSubmission("cg-block-same", "r-cgbs-v2", 2, "ClientBlockSame", "s-cgbs-v2", cleanBase, "block");
+    const cgSameRes = await run("s-cgbs-v2");
+    expect(cgSameRes.status).toBe(200);
+    await expect(cgSameRes.json()).resolves.toMatchObject({ ok: true, published: true });
+    expect(
+      await bindings.DB.prepare("SELECT published_version_id FROM projects WHERE id = 'cg-block-same'").first(),
+    ).toEqual({ published_version_id: "r-cgbs-v2" });
+
+    // 7. Tier 0 rejects when variable_usage manual confirmation regresses despite 100% identical content
+    const confirmedVarUsage = JSON.stringify({
+      schemaVersion: 1,
+      entries: [
+        {
+          scope: "stat_data",
+          path: "主角.背包",
+          access: "write",
+          source: "manual",
+          clearContainer: true,
+        },
+      ],
+    });
+    const regressedVarUsage = JSON.stringify({
+      schemaVersion: 1,
+      entries: [],
+    });
+    await seedPublishedBaseline("var-regress", "VarRegress", l1Base);
+    await bindings.DB.prepare("UPDATE project_versions SET variable_usage = ? WHERE id = 'r-var-regress'")
+      .bind(confirmedVarUsage)
+      .run();
+    await seedNextSubmission("var-regress", "r-vr-v2", 2, "VarRegress", "s-vr-v2", l1Base, "block");
+    await bindings.DB.prepare("UPDATE project_versions SET variable_usage = ? WHERE id = 'r-vr-v2'")
+      .bind(regressedVarUsage)
+      .run();
+    const vrRes = await run("s-vr-v2");
+    expect(vrRes.status).toBe(200);
+    await expect(vrRes.json()).resolves.toMatchObject({ ok: true, routeGate: "block" });
+    expect(await bindings.DB.prepare("SELECT status FROM submissions WHERE id = 's-vr-v2'").first()).toEqual({
+      status: "pending",
+    });
+
+    // 8. Malformed baseline variable_usage schema (passes D1 JSON CHECK but fails Zod) degrades safely to manual review
+    await seedPublishedBaseline("corrupt-base-var", "CorruptBaseVar", l1Base);
+    await bindings.DB.prepare(
+      `UPDATE project_versions SET variable_usage = '{"schemaVersion":1,"entries":[{"invalid":true}]}' WHERE id = 'r-corrupt-base-var'`,
+    ).run();
+    await seedNextSubmission("corrupt-base-var", "r-cbv-v2", 2, "CorruptBaseVar", "s-cbv-v2", l1Base, "block");
+    const cbvRes = await run("s-cbv-v2");
+    expect(cbvRes.status).toBe(200);
+    await expect(cbvRes.json()).resolves.toMatchObject({ ok: true, routeGate: "block" });
+    expect(await bindings.DB.prepare("SELECT status FROM submissions WHERE id = 's-cbv-v2'").first()).toEqual({
+      status: "pending",
+    });
+
+    // 9. Tier 0 >200k (CHECKER-LIMIT, extractionComplete=false): author cannot erase baseline auto write disclosures via PATCH
+    const autoRedWriteUsage = JSON.stringify({
+      schemaVersion: 1,
+      entries: [{ scope: "stat_data", path: "关系列表", access: "write", source: "auto" }],
+    });
+    await seedPublishedBaseline("tier0-huge-var", "HugeVar", hugeBase);
+    await bindings.DB.prepare("UPDATE project_versions SET variable_usage = ? WHERE id = 'r-tier0-huge-var'")
+      .bind(autoRedWriteUsage)
+      .run();
+    await seedNextSubmission("tier0-huge-var", "r-thv-v2", 2, "HugeVar", "s-thv-v2", hugeBase, "block");
+    await bindings.DB.prepare("UPDATE project_versions SET variable_usage = ? WHERE id = 'r-thv-v2'")
+      .bind(regressedVarUsage)
+      .run();
+    const thvBlockedRes = await run("s-thv-v2");
+    expect(thvBlockedRes.status).toBe(200);
+    await expect(thvBlockedRes.json()).resolves.toMatchObject({ ok: true, routeGate: "block" });
+    expect(await bindings.DB.prepare("SELECT status FROM submissions WHERE id = 's-thv-v2'").first()).toEqual({
+      status: "pending",
+    });
+    expect(
+      await bindings.DB.prepare("SELECT published_version_id FROM projects WHERE id = 'tier0-huge-var'").first(),
+    ).toEqual({ published_version_id: "r-tier0-huge-var" });
+
+    // Preserving the baseline auto write disclosure still allows Tier 0 auto-publish for >200k identical content
+    await seedPublishedBaseline("tier0-huge-var-ok", "HugeVarOk", hugeBase);
+    await bindings.DB.prepare("UPDATE project_versions SET variable_usage = ? WHERE id = 'r-tier0-huge-var-ok'")
+      .bind(autoRedWriteUsage)
+      .run();
+    await seedNextSubmission("tier0-huge-var-ok", "r-thvo-v2", 2, "HugeVarOk", "s-thvo-v2", hugeBase, "block");
+    await bindings.DB.prepare("UPDATE project_versions SET variable_usage = ? WHERE id = 'r-thvo-v2'")
+      .bind(autoRedWriteUsage)
+      .run();
+    const thvAllowedRes = await run("s-thvo-v2");
+    expect(thvAllowedRes.status).toBe(200);
+    await expect(thvAllowedRes.json()).resolves.toMatchObject({
+      ok: true,
+      published: true,
+      baselineExemptionTier: "tier0_content_identical",
+    });
+    expect(
+      await bindings.DB.prepare("SELECT published_version_id FROM projects WHERE id = 'tier0-huge-var-ok'").first(),
+    ).toEqual({ published_version_id: "r-thvo-v2" });
   });
 });

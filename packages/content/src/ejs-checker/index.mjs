@@ -1,6 +1,13 @@
 import { inspectApiUsage } from "./api-catalogue.mjs";
 import { inspectCapabilities } from "./capabilities.mjs";
-import { createParseBudget, LOCAL_CHECKER_LIMITS, SERVER_CHECKER_LIMITS } from "./limits.mjs";
+import {
+  createParseBudget,
+  evaluateServerBudgetUsage,
+  LOCAL_CHECKER_LIMITS,
+  REMOTE_CHECKER_MAX_REQUEST_BYTES,
+  SERVER_AST_DEPTH_ADVISORY,
+  SERVER_CHECKER_LIMITS,
+} from "./limits.mjs";
 import { inspectAstPolicy, inspectSymbolCollisions } from "./policy.mjs";
 import { CHECK_POLICY_VERSION } from "./policy-config.mjs";
 import {
@@ -123,6 +130,17 @@ function analyze(inputs, serverRunner, options = {}) {
       ejsEntries: book.entries.filter((entry) => entry.hasEjs).length,
     })),
     extractedVariables,
+    budgetUsage: {
+      entries: entries.length,
+      codeUnits: budget.units,
+      maxJavaScriptCharacters: budget.maxJavaScriptCharacters,
+      maxJavaScriptCharactersEntry: budget.maxJavaScriptCharactersEntry,
+      maxAstNodesPerUnit: budget.maxAstNodesPerUnit,
+      maxAstNodesPerUnitEntry: budget.maxAstNodesPerUnitEntry,
+      astNodes: budget.nodes,
+      maxAstDepth: budget.maxAstDepth,
+      maxAstDepthEntry: budget.maxAstDepthEntry,
+    },
     findings,
   };
 }
@@ -132,12 +150,12 @@ function analyzeEntry(entry, serverRunner, budget, findings, add, variableUsages
   const isEjsSource = entry.sourceType === "worldbook" || entry.sourceType === "start";
   const ejs =
     isEjsSource && entry.hasEjs
-      ? parseEjs(entry.content, { privateScope: entry.isPrivate, budget })
+      ? parseEjs(entry.content, { privateScope: entry.isPrivate, budget, entryName: entry.name })
       : { units: [], errors: [], internalErrors: [] };
   const html = ejs.internalErrors.length
     ? { units: [], errors: [], internalErrors: [], dynamicHtmlUnits: [] }
     : !isEjsSource || !entry.hasEjs
-      ? parseRegex(entry.content, budget)
+      ? parseRegex(entry.content, budget, entry.name)
       : parseWorldbookHtml(entry, ejs, budget);
   for (const record of syntaxFindings({ ...entry, sourceType: "worldbook" }, ejs)) add(entry, record);
   for (const record of syntaxFindings({ ...entry, sourceType: entry.sourceType === "start" ? "start" : "regex" }, html))
@@ -162,7 +180,13 @@ function runServerChecks(entry, parsed, findings, add) {
   inspectLinks(entry, findings, parsed);
 }
 
-export { LOCAL_CHECKER_LIMITS, SERVER_CHECKER_LIMITS };
+export {
+  evaluateServerBudgetUsage,
+  LOCAL_CHECKER_LIMITS,
+  REMOTE_CHECKER_MAX_REQUEST_BYTES,
+  SERVER_AST_DEPTH_ADVISORY,
+  SERVER_CHECKER_LIMITS,
+};
 
 export function analyzeProjectCodeV2(inputs, options) {
   return analyze(inputs, runServerChecks, options);

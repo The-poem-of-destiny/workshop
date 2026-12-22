@@ -46,6 +46,7 @@ import type {
   ProjectPreviewKind,
   ProjectSummary,
   ProjectVariablePreview,
+  PublishedBaseline,
   Recommendation,
   RotateSubmissionTokenResponse,
   SiteSettings,
@@ -112,6 +113,7 @@ export type {
   ProjectPreview,
   ProjectPreviewKind,
   ProjectSummary,
+  PublishedBaseline,
   Recommendation,
   RotateSubmissionTokenResponse,
   SiteSettings,
@@ -317,10 +319,9 @@ export const api = {
   },
   myProjects: () => requestJson<AuthorProjectListResponse>("/api/v1/me/projects"),
   authorDraftIdentity: (id: string, signal?: AbortSignal) =>
-    requestJson<Pick<AuthorProject, "project" | "workingVersionId" | "rowVersion">>(
-      "/api/v1/projects/" + encode(id) + "/draft",
-      { cache: "no-store", signal },
-    ),
+    requestJson<
+      Pick<AuthorProject, "project" | "workingVersionId" | "rowVersion" | "publishedBaseline" | "remoteCheckerEnabled">
+    >("/api/v1/projects/" + encode(id) + "/draft", { cache: "no-store", signal }),
   myRecommendations: () => requestJson<MyRecommendationsResponse>("/api/v1/me/recommendations"),
   subscriptions: () => requestJson<{ items: ProjectSummary[] }>("/api/v1/me/subscriptions"),
   authorSubmissions: (id: string) =>

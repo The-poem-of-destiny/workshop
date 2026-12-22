@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { AdminSubmissionDetail, AdminSubmissionListItem, SubmissionDiff } from "../../api";
-import { formatUserError, subscribeSessionChange } from "../../api";
+import { api, formatUserError, subscribeSessionChange } from "../../api";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { useReviewDetailCache } from "./useReviewDetailCache";
 
@@ -23,6 +23,7 @@ export function useReviewSelection({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<AdminSubmissionDetail | null>(null);
   const [diff, setDiff] = useState<SubmissionDiff | null>(null);
+  const [diffError, setDiffError] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [decision, setDecision] = useState<"approve" | "reject" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -51,6 +52,7 @@ export function useReviewSelection({
     setSelectedId(null);
     setDetail(null);
     setDiff(null);
+    setDiffError(null);
     setDetailError(null);
     setLoadingDetail(false);
     setPolling(false);
@@ -80,6 +82,7 @@ export function useReviewSelection({
     selectedRef.current = id;
     setSelectedId(id);
     setDetailError(null);
+    setDiffError(null);
     setReason("");
     setDecision(null);
     const cached = cache.current.get(id);
@@ -99,6 +102,7 @@ export function useReviewSelection({
       syncRow(value.detail);
       setDetail(value.detail);
       setDiff(value.diff);
+      setDiffError(value.diffError);
       setPolling(value.detail.submission.checkStatus === "queued" || value.detail.submission.checkStatus === "running");
       prefetch(nextId(id));
     } catch (value) {
@@ -108,6 +112,20 @@ export function useReviewSelection({
       onError(message);
     } finally {
       if (isCurrent()) setLoadingDetail(false);
+    }
+  }
+  async function reloadDiff(): Promise<void> {
+    const id = selectedRef.current;
+    if (!id) return;
+    const req = selectGuard.begin();
+    setDiffError(null);
+    try {
+      const nextDiff = await api.adminDiff(id);
+      if (!req.isCurrent() || selectedRef.current !== id) return;
+      setDiff(nextDiff);
+    } catch (value) {
+      if (!req.isCurrent() || selectedRef.current !== id) return;
+      setDiffError(formatUserError(value));
     }
   }
   function moveSelection(direction: -1 | 1): void {
@@ -130,6 +148,9 @@ export function useReviewSelection({
     detail,
     setDiff,
     diff,
+    setDiffError,
+    diffError,
+    reloadDiff,
     prefetch,
     selectedId,
     retryDecision,

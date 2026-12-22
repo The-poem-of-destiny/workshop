@@ -139,11 +139,19 @@ export function SubmissionReadinessDialog({
             </div>
           ) : readiness.outcome === "auto_publish" ? (
             <div className="rounded-lg border border-border bg-surface-muted px-3.5 py-3 leading-relaxed text-muted">
-              <div className="font-medium text-ink">已满足全部自动发布条件</div>
+              <div className="font-medium text-ink">
+                {readiness.baselineExemptionTier ? "已满足基线豁免自动发布条件" : "已满足全部自动发布条件"}
+              </div>
               <ul className="m-0 mt-1.5 grid gap-1 pl-4">
                 <li>作品资料完整且符合规范</li>
                 <li>内容文件有效且已完成本地自检</li>
-                <li>无阻断自动发布的代码或未声明变量写入问题</li>
+                {readiness.baselineExemptionTier === "tier0_content_identical" ? (
+                  <li>内容文件与当前已公开版本完全一致（未改动任何条目内容）</li>
+                ) : readiness.baselineExemptionTier === "tier1_blocking_unchanged" ? (
+                  <li>无新增或变化的阻断项，且命中的旧阻断关联条目与公开基线完全一致</li>
+                ) : (
+                  <li>无阻断自动发布的代码或未声明变量写入问题</li>
+                )}
               </ul>
               {readiness.hasUnsavedChanges ? (
                 <p className="m-0 mt-2 text-warning">

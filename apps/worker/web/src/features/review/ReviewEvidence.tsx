@@ -1,7 +1,8 @@
-import type { AdminSubmissionDetail } from "../../api";
+import type { AdminSubmissionDetail, SubmissionDiff } from "../../api";
 import { keyedItems } from "../../lib/keyedItems";
 import { Markdown } from "../../lib/markdown";
 import { CheckReportSection } from "./CheckReportView";
+import { countChangedFields } from "./ContentComparison";
 import { gateLabels } from "./check-report";
 import { LocalRecheckPanel } from "./LocalRecheckPanel";
 import { ReviewDiff } from "./ReviewDiff";
@@ -188,6 +189,29 @@ function SubmissionFilesDetails({
   );
 }
 
+function buildIncrementalChangeChips(diff: SubmissionDiff): string[] {
+  const chips: string[] = [];
+  const metaCount = countChangedFields(diff.metadata.before, diff.metadata.after);
+  if (metaCount > 0) chips.push(`基本资料 ${metaCount} 项变更`);
+  if (diff.cover.changed) chips.push("封面已变更");
+  const kindLabelsShort: Record<"worldbook" | "regex" | "start", string> = {
+    worldbook: "世界书",
+    regex: "正则",
+    start: "开局设定",
+  };
+  for (const kind of ["worldbook", "regex", "start"] as const) {
+    const group = diff[kind];
+    const parts: string[] = [];
+    if (group.added.length > 0) parts.push(`+${group.added.length}`);
+    if (group.modified.length > 0) parts.push(`~${group.modified.length}`);
+    if (group.deleted.length > 0) parts.push(`-${group.deleted.length}`);
+    if ((group.reordered?.length ?? 0) > 0) parts.push(`调序 ${group.reordered!.length}`);
+    if (parts.length > 0) chips.push(`${kindLabelsShort[kind]} ${parts.join(" ")}`);
+  }
+  if (chips.length === 0) chips.push("内容与资料均与公开基线一致");
+  return chips;
+}
+
 export function ReviewEvidence({
   queue,
   decision,
@@ -201,11 +225,13 @@ export function ReviewEvidence({
   onError: (message: string) => void;
   onNotice: (message: string) => void;
 }) {
-  const { selectedId, loadingDetail, detailError, select, detail, diff } = queue;
+  const { selectedId, loadingDetail, detailError, diffError, reloadDiff, select, detail, diff } = queue;
   const { checking, routeGate, report, openDecision } = decision;
   const { downloadKind, download } = evidence;
   const busy = queue.busy || queue.loadingQueue;
   const metadataFindings = report?.metadata?.findings ?? [];
+  const isIncremental = Boolean(diff && diff.previousVersionId !== null);
+  const changeChips = diff && isIncremental ? buildIncrementalChangeChips(diff) : [];
 
   if (loadingDetail) {
     return (
@@ -277,6 +303,11 @@ export function ReviewEvidence({
             <span className="rounded border border-border bg-surface-muted px-1.5 py-px text-xs text-muted">
               第 {detail.version.versionNo} 版
             </span>
+            {isIncremental && diff ? (
+              <span className="rounded border border-accent-border bg-accent-soft px-1.5 py-px text-xs font-medium text-accent-strong">
+                增量更新 · 基线第 {diff.previousVersionNo ?? "?"} 版
+              </span>
+            ) : null}
             <span className="rounded border border-border bg-surface-muted px-1.5 py-px text-xs text-muted">
               {detail.version.projectType}
             </span>
@@ -296,8 +327,38 @@ export function ReviewEvidence({
               {gateLabels[detail.submission.clientGate ?? "missing"] ?? detail.submission.clientGate ?? "未预检"}
             </span>
           </p>
+          {isIncremental && changeChips.length > 0 ? (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {changeChips.map((chip) => (
+                <span key={chip} className="rounded border border-border bg-surface-muted px-2 py-0.5 text-xs text-ink">
+                  {chip}
+                </span>
+              ))}
+            </div>
+          ) : null}
         </div>
       </section>
+
+      {diffError ? (
+        <div
+          role="alert"
+          className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/45 bg-warning/10 px-3.5 py-2 text-xs text-warning"
+        >
+          <span>变更对比加载失败（已自动退回全量展示）：{diffError}</span>
+          {selectedId ? (
+            <button className={REVIEW_BTN_SECONDARY} type="button" onClick={() => void reloadDiff()}>
+              重新加载对比
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {isIncremental && detail.version.changelog ? (
+        <div className="mt-3 rounded-md border border-border border-l-2 border-l-accent bg-surface-muted px-3.5 py-2.5">
+          <strong className="block text-xs font-semibold text-accent-strong">本次更新日志</strong>
+          <Markdown text={detail.version.changelog} className="mt-1.5 text-compact leading-relaxed text-ink" />
+        </div>
+      ) : null}
 
       {metadataFindings.length > 0 ? (
         <div
@@ -318,6 +379,8 @@ export function ReviewEvidence({
 
       <LocalRecheckPanel
         detail={detail}
+        diff={diff}
+        diffError={diffError}
         serverReport={report}
         serverRouteGate={routeGate}
         checking={checking}
@@ -327,7 +390,7 @@ export function ReviewEvidence({
         onNotice={onNotice}
       />
 
-      <ReviewDiff diff={diff} />
+      <ReviewDiff diff={diff} diffError={diffError} />
 
       <div className="mt-4 grid gap-2.5">
         <SubmissionMetadataDetails detail={detail} routeGate={routeGate} />

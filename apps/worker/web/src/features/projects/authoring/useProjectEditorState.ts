@@ -41,6 +41,7 @@ import {
 } from "./useEditorSync";
 import { useLazyVersionFork } from "./useLazyVersionFork";
 import { usePendingCover } from "./usePendingImage";
+import { usePublishedBaseline } from "./usePublishedBaseline";
 
 export interface ProjectEditorProps {
   canAuthor?: boolean;
@@ -115,6 +116,8 @@ function buildEditorPresentation(input: {
   galleryPending: boolean;
   pendingFileLabels: readonly string[];
   check: ReturnType<typeof useDraftChecks>["check"];
+  remoteCheckerEnabled: boolean;
+  baseline: ReturnType<typeof usePublishedBaseline>;
 }) {
   const advancedFilled = hasAdvancedContent(input.form);
   const draftVersionLabel = formatVersionBadge(input.form.versionLabel, input.workingVersionId ? "编辑中" : "未建版本");
@@ -138,6 +141,10 @@ function buildEditorPresentation(input: {
           metadataIssue: input.metadataIssue,
           form: input.form,
           check: input.check,
+          remoteCheckerEnabled: input.remoteCheckerEnabled,
+          baselineLoading: input.baseline.loading,
+          baselineError: input.baseline.error,
+          baselineExemption: input.baseline.exemption,
         })
       : null;
   return {
@@ -167,6 +174,45 @@ function buildEditorPresentation(input: {
     tabBadge: (id: EditorTabId) =>
       resolveTabBadge(id, input.inventory.loading, input.inventory.entries.length, advancedFilled, input.check),
   };
+}
+
+function useEditorChecksAndBaseline(
+  entry: AuthorProject,
+  ctx: { workingVersionId: string | null; rowVersion: number; readOnly: boolean },
+  assets: ReturnType<typeof useDraftAssetSelection>,
+  inventory: ReturnType<typeof useSavedEntries>,
+  form: ProjectForm,
+) {
+  const { check, variablePreview } = useDraftChecks(entry, ctx, assets, inventory, form.variableUsage);
+  const publishedBaseline = inventory.publishedBaseline ?? entry.publishedBaseline ?? null;
+  const remoteCheckerEnabled =
+    inventory.provenance === "confirmed" ? inventory.remoteCheckerEnabled : Boolean(entry.remoteCheckerEnabled);
+  const hasPendingContentFiles = Boolean(
+    (assets.worldbook && !assets.worldbookUploaded) ||
+      (assets.regexAssets.length > 0 && !assets.regexUploaded) ||
+      (assets.startAsset && !assets.startUploaded),
+  );
+  const baseline = usePublishedBaseline({
+    projectId: entry.project.id,
+    workingVersionId: ctx.workingVersionId,
+    readOnly: ctx.readOnly,
+    publishedBaseline,
+    remoteCheckerEnabled,
+    form,
+    check,
+    hasPendingContentFiles,
+  });
+  const refreshCheck = () => {
+    inventory.refresh();
+    baseline.retry();
+  };
+  return { check, variablePreview, remoteCheckerEnabled, baseline, refreshCheck };
+}
+
+function useCloseReadinessWhenLocked(locked: boolean, setReadinessOpen: (open: boolean) => void) {
+  useEffect(() => {
+    if (locked) setReadinessOpen(false);
+  }, [locked, setReadinessOpen]);
 }
 
 export function useProjectEditorState(props: ProjectEditorProps) {
@@ -238,12 +284,12 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     () => readSavedMetadata(savedForm),
     [savedForm],
   );
-  const { check, variablePreview } = useDraftChecks(
+  const { check, variablePreview, remoteCheckerEnabled, baseline, refreshCheck } = useEditorChecksAndBaseline(
     entry,
     { workingVersionId, rowVersion, readOnly },
     assets,
     inventory,
-    form.variableUsage,
+    form,
   );
   const metadataIssue = findEditorMetadataIssue(form, previousEstimate, liveWorldbookEntries);
   const pendingFileLabels = collectPendingFileLabels(assets);
@@ -274,10 +320,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     setSavedForm,
     setWorkingVersionId,
   });
-  const { setReadinessOpen } = interactions;
-  useEffect(() => {
-    if (readOnly || !workingVersionId || recovery) setReadinessOpen(false);
-  }, [readOnly, workingVersionId, recovery, setReadinessOpen]);
+  useCloseReadinessWhenLocked(readOnly || !workingVersionId || Boolean(recovery), interactions.setReadinessOpen);
   useInvalidateAssetsOnClose(assetGeneration);
 
   const onCoverUploaded = (
@@ -382,6 +425,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     galleryPending: interactions.galleryPending,
     pendingFileLabels,
     check,
+    remoteCheckerEnabled,
+    baseline,
   });
   return {
     ...navigation,
@@ -407,6 +452,7 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     submissions: withdrawn ? submissions.map((item) => (item.id === withdrawn.id ? withdrawn : item)) : submissions,
     submissionError,
     inventory,
+    refreshCheck,
     check,
     liveWorldbookEntries,
     liveTokenEstimate,

@@ -19,6 +19,7 @@ type ReviewRecheckOptions = Pick<
   | "invalidateDetail"
   | "setDetail"
   | "setDiff"
+  | "setDiffError"
   | "setItems"
   | "setPolling"
 > & { onError: (message: string) => void; onNotice: (message: string) => void };
@@ -30,6 +31,7 @@ export function useReviewRecheck({
   invalidateDetail,
   setDetail,
   setDiff,
+  setDiffError,
   setItems,
   setPolling,
   onError,
@@ -56,6 +58,7 @@ export function useReviewRecheck({
       );
       if (selectedRef.current !== currentId) return;
       setDiff(null);
+      setDiffError(null);
       setDetail((previous) =>
         previous
           ? {

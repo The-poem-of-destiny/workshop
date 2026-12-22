@@ -185,7 +185,10 @@ export async function submitVersion(
   const submissionId = crypto.randomUUID();
   const now = new Date().toISOString();
   const clientGate = input.gate ?? "missing";
-  const checkStatus = clientGate === "pass" || clientGate === "warn" ? "queued" : "needs_human";
+  const checkStatus =
+    clientGate === "pass" || clientGate === "warn" || (clientGate === "block" && basePublishedVersionId !== null)
+      ? "queued"
+      : "needs_human";
   const submissionStatus = checkStatus === "queued" ? "checking" : "pending";
   const snapshot = assetSnapshotCondition(versionId, assets.results);
   const statements: D1PreparedStatement[] = [
