@@ -12,7 +12,7 @@ const NEWS_BOARDS = new Set(["阿斯塔利亚快讯", "酒馆留言板", "午后
  * Writes under these prefixes do not mutate gameplay save state (stat_data)
  * and are exempt from VAR1 undeclared-write blocking.
  */
-export const WHITELISTED_VARIABLE_WRITE_PREFIXES = Object.freeze([
+const WHITELISTED_VARIABLE_WRITE_PREFIXES = Object.freeze([
   Object.freeze({ scope: "chat", path: "char_info.profiles" }),
   Object.freeze({ scope: "chat", path: "status.externalAvatars.partners" }),
   Object.freeze({ scope: "chat", path: "status.externalGalleries.partners" }),

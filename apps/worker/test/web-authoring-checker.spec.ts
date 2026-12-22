@@ -29,7 +29,7 @@ function sampleForm(overrides: Partial<ProjectForm> = {}): ProjectForm {
 }
 
 describe("authoring local check synchronization and blocking separation", () => {
-  it("separates blocking findings, advisories, and info maintenance items while hiding reviewer-only details", () => {
+  it("separates blocking findings, advisories, and info maintenance items while hiding reviewer-only details", async () => {
     const content = `<%
       function helper() { var localTmp = 1; return localTmp; }
       setMessageVar("stat_data.关系列表", {});
@@ -39,7 +39,7 @@ describe("authoring local check synchronization and blocking separation", () => 
       while (true) { break; }
       await fetch("https://example.org/api");
     %>`;
-    const { check, variablePreview } = runLocalCheck(
+    const { check, variablePreview } = await runLocalCheck(
       [{ type: "regex", fileName: "pending.json", text: '{"scriptName":"R","replaceString":"ok"}' }],
       { schemaVersion: 1, entries: [] },
       { saved: { worldbook: { entries: [{ content }] } }, expectedCounts: { worldbook: 1, regex: 0, start: 0 } },
@@ -74,7 +74,7 @@ describe("authoring local check synchronization and blocking separation", () => 
     });
   });
 
-  it("separates Red (non-confirmable) from High-Yellow & Yellow confirmations and clears Yellow/High-Yellow after confirmation", () => {
+  it("separates Red (non-confirmable) from High-Yellow & Yellow confirmations and clears Yellow/High-Yellow after confirmation", async () => {
     const content = `<% {
       setMessageVar("stat_data.主角.背包", {});
       setMessageVar("stat_data.关系列表.艾莉亚", { 好感度: 50 });
@@ -83,7 +83,7 @@ describe("authoring local check synchronization and blocking separation", () => 
       setMessageVar("stat_data.事件.支线.状态", "进行中");
       setMessageVar("stat_data.命运点数", 2);
     } %>`;
-    const unconfirmed = runLocalCheck(
+    const unconfirmed = await runLocalCheck(
       [],
       { schemaVersion: 1, entries: [] },
       { saved: { worldbook: { entries: [{ content }] } }, expectedCounts: { worldbook: 1, regex: 0, start: 0 } },
@@ -108,7 +108,7 @@ describe("authoring local check synchronization and blocking separation", () => 
       expect.arrayContaining(["事件.支线.状态", "命运点数", "主角.背包", "关系列表.艾莉亚", "关系列表.*._隐藏"]),
     );
 
-    const confirmed = runLocalCheck(
+    const confirmed = await runLocalCheck(
       [],
       {
         schemaVersion: 1,
@@ -134,7 +134,7 @@ describe("authoring local check synchronization and blocking separation", () => 
 
     // Red-tier writes remain blocked even when listed manually
     const redContent = `<% { setMessageVar("stat_data", {}); setMessageVar("stat_data.关系列表", {}); } %>`;
-    const redResult = runLocalCheck(
+    const redResult = await runLocalCheck(
       [],
       {
         schemaVersion: 1,
@@ -157,10 +157,10 @@ describe("authoring local check synchronization and blocking separation", () => 
     ]);
   });
 
-  it("retains valid variable previews alongside partialParseWarning when another entry has a parse error", () => {
+  it("retains valid variable previews alongside partialParseWarning when another entry has a parse error", async () => {
     const validEntry = { content: `<% { setMessageVar("stat_data.主角.背包", {}); } %>` };
     const brokenEntry = { content: `<% if ( { %>` };
-    const { variablePreview } = runLocalCheck(
+    const { variablePreview } = await runLocalCheck(
       [],
       { schemaVersion: 1, entries: [] },
       {
@@ -176,13 +176,13 @@ describe("authoring local check synchronization and blocking separation", () => 
 });
 
 describe("submission readiness preview", () => {
-  it("reports auto-publish when only non-blocking warnings or info items exist", () => {
+  it("reports auto-publish when only non-blocking warnings or info items exist", async () => {
     const content = `<% {
       const helper = () => { var x = 1; return x; };
       const k = getvar("dyn");
       setvar(k, helper());
     } %>`;
-    const { check } = runLocalCheck(
+    const { check } = await runLocalCheck(
       [],
       { schemaVersion: 1, entries: [] },
       { saved: { worldbook: { entries: [{ content }] } }, expectedCounts: { worldbook: 1, regex: 0, start: 0 } },
@@ -210,13 +210,13 @@ describe("submission readiness preview", () => {
     expect(readiness.requirements).toEqual([]);
   });
 
-  it("reports manual review with specific fixable vs policy requirements when blocking findings exist", () => {
+  it("reports manual review with specific fixable vs policy requirements when blocking findings exist", async () => {
     const content = `<%
       setMessageVar("stat_data.主角.背包", {});
       setMessageVar("stat_data.关系列表", {});
       await fetch("https://example.org/api");
     %>`;
-    const { check } = runLocalCheck(
+    const { check } = await runLocalCheck(
       [],
       { schemaVersion: 1, entries: [] },
       { saved: { worldbook: { entries: [{ content }] } }, expectedCounts: { worldbook: 1, regex: 0, start: 0 } },
@@ -294,10 +294,10 @@ describe("submission readiness preview", () => {
     expect(missingCheck.requirements.map((item) => item.id)).toEqual(["missing-local-check"]);
   });
 
-  it("predicts manual review for >200k JS scripts when remote checker is disabled, and auto-publish via Tier 0 when identical to published baseline", () => {
+  it("predicts manual review for >200k JS scripts when remote checker is disabled, and auto-publish via Tier 0 when identical to published baseline", async () => {
     const bigContent = `<% { const payload = "${"a".repeat(210_000)}"; void payload; } %>`;
     const bigFileText = JSON.stringify({ entries: [{ uid: 1, comment: "Big", content: bigContent }] });
-    const { check } = runLocalCheck(
+    const { check } = await runLocalCheck(
       [],
       { schemaVersion: 1, entries: [] },
       { saved: { worldbook: JSON.parse(bigFileText) }, expectedCounts: { worldbook: 1, regex: 0, start: 0 } },
@@ -430,7 +430,7 @@ describe("submission readiness preview", () => {
     expect(changedReadiness.outcome).toBe("manual_review");
   });
 
-  it("predicts Tier 1 baseline exemption for unchanged L-rule blockers and rejects M1 when another entry changes", () => {
+  it("predicts Tier 1 baseline exemption for unchanged L-rule blockers and rejects M1 when another entry changes", async () => {
     const baseText = JSON.stringify({
       entries: [
         { uid: 1, comment: "Block", content: "<% function exposed(){} %>" },
@@ -443,15 +443,19 @@ describe("submission readiness preview", () => {
         { uid: 2, comment: "Safe", content: "v2" },
       ],
     });
-    const baseCheck = runLocalCheck(
-      [],
-      { schemaVersion: 1, entries: [] },
-      { saved: { worldbook: JSON.parse(baseText) }, expectedCounts: { worldbook: 2, regex: 0, start: 0 } },
+    const baseCheck = (
+      await runLocalCheck(
+        [],
+        { schemaVersion: 1, entries: [] },
+        { saved: { worldbook: JSON.parse(baseText) }, expectedCounts: { worldbook: 2, regex: 0, start: 0 } },
+      )
     ).check;
-    const currCheck = runLocalCheck(
-      [],
-      { schemaVersion: 1, entries: [] },
-      { saved: { worldbook: JSON.parse(currText) }, expectedCounts: { worldbook: 2, regex: 0, start: 0 } },
+    const currCheck = (
+      await runLocalCheck(
+        [],
+        { schemaVersion: 1, entries: [] },
+        { saved: { worldbook: JSON.parse(currText) }, expectedCounts: { worldbook: 2, regex: 0, start: 0 } },
+      )
     ).check;
     const tier1Exemption = evaluateBaselineBlockingExemption({
       hasBaseline: true,
@@ -492,10 +496,12 @@ describe("submission readiness preview", () => {
         { uid: 2, comment: "HugeSafe", content: `<% { const s = "${"a".repeat(210_000)}"; void s; } %>` },
       ],
     });
-    const currHugeCheck = runLocalCheck(
-      [],
-      { schemaVersion: 1, entries: [] },
-      { saved: { worldbook: JSON.parse(currHugeText) }, expectedCounts: { worldbook: 2, regex: 0, start: 0 } },
+    const currHugeCheck = (
+      await runLocalCheck(
+        [],
+        { schemaVersion: 1, entries: [] },
+        { saved: { worldbook: JSON.parse(currHugeText) }, expectedCounts: { worldbook: 2, regex: 0, start: 0 } },
+      )
     ).check;
     const tier1HugeExemption = evaluateBaselineBlockingExemption({
       hasBaseline: true,
@@ -543,15 +549,19 @@ describe("submission readiness preview", () => {
         { uid: 2, comment: "Safe", content: "v2" },
       ],
     });
-    const baseM1Check = runLocalCheck(
-      [],
-      { schemaVersion: 1, entries: [] },
-      { saved: { worldbook: JSON.parse(baseM1) }, expectedCounts: { worldbook: 2, regex: 0, start: 0 } },
+    const baseM1Check = (
+      await runLocalCheck(
+        [],
+        { schemaVersion: 1, entries: [] },
+        { saved: { worldbook: JSON.parse(baseM1) }, expectedCounts: { worldbook: 2, regex: 0, start: 0 } },
+      )
     ).check;
-    const currM1Check = runLocalCheck(
-      [],
-      { schemaVersion: 1, entries: [] },
-      { saved: { worldbook: JSON.parse(currM1) }, expectedCounts: { worldbook: 2, regex: 0, start: 0 } },
+    const currM1Check = (
+      await runLocalCheck(
+        [],
+        { schemaVersion: 1, entries: [] },
+        { saved: { worldbook: JSON.parse(currM1) }, expectedCounts: { worldbook: 2, regex: 0, start: 0 } },
+      )
     ).check;
     const m1Exemption = evaluateBaselineBlockingExemption({
       hasBaseline: true,

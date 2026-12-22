@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { buildAuditSnapshot } from "../src/ejs-checker/audit.mjs";
 import { createParseBudget } from "../src/ejs-checker/limits.mjs";
 import { parseEjs } from "../src/ejs-checker/syntax.mjs";
 import * as contentModule from "../src/index.mjs";
@@ -262,8 +261,6 @@ test("handles deep binary expression chains and pathological link inputs without
   ];
   const deepResult = analyzeProjectCodeV2(files);
   assert.equal(has(deepResult, "CHECKER-INTERNAL"), false, JSON.stringify(deepResult.findings));
-  const snapshot = await buildAuditSnapshot(files, deepResult);
-  assert.ok(snapshot.filesHash);
 
   const started = Date.now();
   const pathological = `<style>div { background: url(${" ".repeat(20000)} }</style>\n${"[".repeat(20000)}`;
@@ -301,8 +298,6 @@ test("start content packs pass green when clean and surface untrusted links or H
   assert.equal(cleanReport.gate, "accept");
   assert.equal(cleanReport.audit, "green");
   assert.equal(cleanReport.certification, "pass");
-  const snapshot = await buildAuditSnapshot(cleanFiles, cleanReport);
-  assert.ok(snapshot.filesHash);
 
   const riskyPack = structuredClone(cleanPack);
   riskyPack.openings[0].text.value = '<script>eval("1")</script> https://evil.example/payload';

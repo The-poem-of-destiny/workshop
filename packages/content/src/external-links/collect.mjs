@@ -10,6 +10,7 @@ import { inspectCharInfoManagedV2Block } from "../ejs-checker/policy-config.mjs"
 import { parseEjs, parseRegex, parseWorldbookHtml } from "../ejs-checker/syntax.mjs";
 import {
   classifyExternalLink,
+  isScriptLinkObservation,
   LINK_SOURCE,
   LINK_TRUST,
   LINK_USAGE,
@@ -17,6 +18,8 @@ import {
   normalizeProjectDiscordThreadUrl,
   trimTrailingUrlPunctuation,
 } from "./policy.mjs";
+
+export { isScriptLinkObservation };
 
 const HTTP_URL_PATTERN = /https?:\/\/[^\s<>"'`，。；：！？、（）【】《》“”‘’]+/giu;
 

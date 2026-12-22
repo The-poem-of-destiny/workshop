@@ -248,3 +248,4 @@ export function parseCodeCheckInput(input: CheckerFile, bookOrder: number): Pars
 export function collectProjectExternalLinks(input?: CollectProjectExternalLinksInput): ExternalLinkRecord[];
 export function externalLinksNeedingReview(records: ExternalLinkRecord[]): ExternalLinkReviewItem[];
 export function groupExternalLinksByHostname(records: ExternalLinkRecord[]): ExternalLinkHostnameGroup[];
+export function isScriptLinkObservation(observation: ExternalLinkObservation): boolean;

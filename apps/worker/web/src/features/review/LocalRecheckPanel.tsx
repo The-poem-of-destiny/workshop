@@ -1,4 +1,5 @@
 import type { CheckerFile } from "@workshop/content";
+import { routeGate } from "@workshop/content/policy-utils";
 import {
   collectReportFindingFingerprints,
   indexProjectContent,
@@ -15,6 +16,7 @@ import {
   type SubmissionDiff,
   subscribeSessionChange,
 } from "../../api";
+import { analyzeProjectCodeInWorker, isCheckerAbortError } from "../../lib/checkerWorkerClient";
 import { ReviewFindingsPanel } from "./CheckReportView";
 import { type CheckReport, gateLabels, isBlockingFinding } from "./check-report";
 import { LazyDetails } from "./LazyDetails";
@@ -73,17 +75,12 @@ function parseMetadataVariableUsage(raw: unknown): VariableUsage | null {
   return typeof raw === "object" && !Array.isArray(raw) ? (raw as VariableUsage) : null;
 }
 
-function yieldMacrotask(): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
-}
-
 async function computeLocalBaselineFingerprints(
   diff: SubmissionDiff,
   baselineSubmissionId: string,
   currentTitle: string,
   currentProjectType: ProjectType,
+  signal: AbortSignal,
   isStale: () => boolean,
 ): Promise<{ ok: true; fingerprints: ReadonlySet<string> } | { ok: false; reason: string } | null> {
   const baselineKinds = inferBaselineAssetKinds(diff);
@@ -108,16 +105,15 @@ async function computeLocalBaselineFingerprints(
     type: kind,
     text: source.rawText,
   }));
-  const { analyzeProjectCodeV2, LOCAL_CHECKER_LIMITS } = await import("@workshop/content");
-  if (isStale()) return null;
-  await yieldMacrotask();
-  if (isStale()) return null;
   const baselineVarUsage = parseMetadataVariableUsage(diff.metadata.before?.variable_usage);
-  const baselineReport = analyzeProjectCodeV2(baselineCheckerFiles, {
-    variableUsage: baselineVarUsage,
-    enforceVariableUsage: true,
-    limits: LOCAL_CHECKER_LIMITS,
-  });
+  const baselineReport = await analyzeProjectCodeInWorker(
+    baselineCheckerFiles,
+    {
+      variableUsage: baselineVarUsage,
+      enforceVariableUsage: true,
+    },
+    signal,
+  );
   if (isStale()) return null;
   if (reportHasCheckerLimit(baselineReport)) {
     return { ok: false, reason: "公开基线超出浏览器本地检查上限，无法精确对比基线发现" };
@@ -214,14 +210,16 @@ function useBaselineFindingsComparison({
 
     const runId = runIdRef.current;
     const expectedGeneration = sessionGeneration;
-    let cancelled = false;
-    const isStale = () => cancelled || runId !== runIdRef.current || getSessionGeneration() !== expectedGeneration;
+    const controller = new AbortController();
+    const isStale = () =>
+      controller.signal.aborted || runId !== runIdRef.current || getSessionGeneration() !== expectedGeneration;
     setBoundState({ key: stateKey, value: { status: "loading" } });
     void computeLocalBaselineFingerprints(
       diff,
       baselineSubmissionId,
       detail.version.title,
       detail.version.projectType,
+      controller.signal,
       isStale,
     ).then(
       (outcome) => {
@@ -237,7 +235,7 @@ function useBaselineFindingsComparison({
         });
       },
       (value: unknown) => {
-        if (isStale()) return;
+        if (isStale() || isCheckerAbortError(value)) return;
         setBoundState({
           key: stateKey,
           value: { status: "unavailable", reason: `本地基线比对失败（${formatUserError(value)}）` },
@@ -245,7 +243,7 @@ function useBaselineFindingsComparison({
       },
     );
     return () => {
-      cancelled = true;
+      controller.abort();
       runIdRef.current += 1;
     };
   }, [
@@ -434,10 +432,13 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<LocalRecheckResult | null>(() => localRecheckCache.get(bindingKey) ?? null);
   const runIdRef = useRef(0);
+  const recheckAbortRef = useRef<AbortController | null>(null);
 
   useEffect(
     () =>
       subscribeSessionChange(() => {
+        recheckAbortRef.current?.abort();
+        recheckAbortRef.current = null;
         runIdRef.current += 1;
         setSessionGeneration(getSessionGeneration());
         setRunning(false);
@@ -459,6 +460,9 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
         return;
       }
 
+      recheckAbortRef.current?.abort();
+      const controller = new AbortController();
+      recheckAbortRef.current = controller;
       const runId = ++runIdRef.current;
       const expectedBinding = buildLocalRecheckBinding(detail, getSessionGeneration());
       const expectedKey = localRecheckBindingKey(expectedBinding);
@@ -472,7 +476,13 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
             source: await loadSubmissionSource(detail.submission.id, kind),
           })),
         );
-        if (runId !== runIdRef.current || getSessionGeneration() !== expectedBinding.sessionGeneration) return;
+        if (
+          controller.signal.aborted ||
+          runId !== runIdRef.current ||
+          getSessionGeneration() !== expectedBinding.sessionGeneration
+        ) {
+          return;
+        }
 
         const failed = loaded.find((item) => item.source.error || !item.source.rawText);
         if (failed) {
@@ -488,17 +498,22 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
           text: source.rawText,
         }));
 
-        const { analyzeProjectCodeV2, LOCAL_CHECKER_LIMITS, routeGate } = await import("@workshop/content");
-        if (runId !== runIdRef.current || getSessionGeneration() !== expectedBinding.sessionGeneration) return;
-        await yieldMacrotask();
-        if (runId !== runIdRef.current || getSessionGeneration() !== expectedBinding.sessionGeneration) return;
-
         const startedAt = performance.now();
-        const localReport = analyzeProjectCodeV2(checkerFiles, {
-          variableUsage: detail.version.variableUsage ?? null,
-          enforceVariableUsage: true,
-          limits: LOCAL_CHECKER_LIMITS,
-        });
+        const localReport = await analyzeProjectCodeInWorker(
+          checkerFiles,
+          {
+            variableUsage: detail.version.variableUsage ?? null,
+            enforceVariableUsage: true,
+          },
+          controller.signal,
+        );
+        if (
+          controller.signal.aborted ||
+          runId !== runIdRef.current ||
+          getSessionGeneration() !== expectedBinding.sessionGeneration
+        ) {
+          return;
+        }
         const elapsedMs = Math.max(1, Math.round(performance.now() - startedAt));
         const localGate = routeGate(localReport);
         const classified = classifyLocalRecheck({
@@ -512,7 +527,6 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
           elapsedMs,
         });
 
-        if (runId !== runIdRef.current || getSessionGeneration() !== expectedBinding.sessionGeneration) return;
         localRecheckCache.set(expectedKey, classified);
         setResult(classified);
         if (mode === "manual") {
@@ -523,11 +537,19 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
           );
         }
       } catch (value) {
-        if (runId !== runIdRef.current || getSessionGeneration() !== expectedBinding.sessionGeneration) return;
+        if (
+          controller.signal.aborted ||
+          isCheckerAbortError(value) ||
+          runId !== runIdRef.current ||
+          getSessionGeneration() !== expectedBinding.sessionGeneration
+        ) {
+          return;
+        }
         const message = `本地完整检查失败：${formatUserError(value)}`;
         setError(message);
         if (mode === "manual") onError(message);
       } finally {
+        if (recheckAbortRef.current === controller) recheckAbortRef.current = null;
         if (runId === runIdRef.current) setRunning(false);
       }
     },
@@ -535,6 +557,8 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
   );
 
   useEffect(() => {
+    recheckAbortRef.current?.abort();
+    recheckAbortRef.current = null;
     runIdRef.current += 1;
     setRunning(false);
     setError(null);
@@ -548,6 +572,8 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
         : null;
     return () => {
       if (timer !== null) window.clearTimeout(timer);
+      recheckAbortRef.current?.abort();
+      recheckAbortRef.current = null;
       runIdRef.current += 1;
     };
   }, [bindingKey, eligible, autoRun, runLocalRecheck]);

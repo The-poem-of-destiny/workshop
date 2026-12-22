@@ -1,9 +1,5 @@
-import {
-  evaluateServerBudgetUsage,
-  REMOTE_CHECKER_MAX_REQUEST_BYTES,
-  type ServerBudgetBreach,
-  type ServerBudgetEvaluation,
-} from "@workshop/content";
+import type { ServerBudgetBreach, ServerBudgetEvaluation } from "@workshop/content";
+import { evaluateServerBudgetUsage, REMOTE_CHECKER_MAX_REQUEST_BYTES } from "@workshop/content/policy-utils";
 import {
   type BaselineExemptionResult,
   type BaselineExemptionTier,

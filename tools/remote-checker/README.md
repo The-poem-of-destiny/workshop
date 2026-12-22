@@ -103,5 +103,5 @@ curl -sS http://127.0.0.1:8788/health
 
 Before considering the rollout complete, compare the running service's `checkerVersion` from `/health`
 with `revision` in `packages/content/src/bundle-manifest.json` at the exact Worker release tag. A healthy
-HTTP status or an unchanged `review-checker.mjs` hash is not enough: a browser-checker-only change
-can also change the aggregate revision. Do the same version check for both services after a rollback.
+HTTP status alone is not enough: any change to `browser-checker.js` or `NOTICES.txt` changes the
+aggregate revision. Do the same version check for both services after a rollback.

@@ -1,10 +1,11 @@
 import type { ProjectVariablePreview } from "@workshop/contracts";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api, formatUserError, getSessionGeneration, type ProjectDetail, subscribeSessionChange } from "../../api";
-import type {
-  BuildExternalLinksAsyncOptions,
-  ProjectExternalLinksInput,
-  ProjectExternalLinksSummary,
+import {
+  type BuildExternalLinksAsyncOptions,
+  buildProjectExternalLinksSummaryAsync,
+  type ProjectExternalLinksInput,
+  type ProjectExternalLinksSummary,
 } from "./project-external-links";
 import { type PreviewData, type PreviewKind, VERSION_DRIFT_ERROR } from "./worldbookPreview";
 
@@ -34,20 +35,12 @@ export interface PreviewLoaderDeps {
   ) => Promise<ProjectExternalLinksSummary>;
 }
 
-async function defaultScanExternalLinks(
-  input: ProjectExternalLinksInput,
-  options?: BuildExternalLinksAsyncOptions,
-): Promise<ProjectExternalLinksSummary> {
-  const { buildProjectExternalLinksSummaryAsync } = await import("./project-external-links");
-  return buildProjectExternalLinksSummaryAsync(input, options);
-}
-
 const DEFAULT_PREVIEW_DEPS: PreviewLoaderDeps = {
   projectPreview: (projectId, kind) => api.projectPreview(projectId, kind),
   projectVariablePreview: (projectId) => api.projectVariablePreview(projectId),
   getSessionGeneration,
   formatUserError,
-  scanExternalLinks: defaultScanExternalLinks,
+  scanExternalLinks: buildProjectExternalLinksSummaryAsync,
 };
 
 const CONTENT_KINDS: readonly PreviewKind[] = ["worldbook", "regex", "start"];
@@ -79,7 +72,7 @@ export function createPreviewReader(
   const completedContent = new Map<PreviewKind, PreviewData>();
   const preloadFailed = new Set<PreloadablePreviewTab>();
   const { id, publishedVersionId, entries, description, requirements, discordThreadUrl, variableSummary } = project;
-  const scanExternalLinks = deps.scanExternalLinks ?? defaultScanExternalLinks;
+  const scanExternalLinks = deps.scanExternalLinks ?? buildProjectExternalLinksSummaryAsync;
 
   let linksSummary: ProjectExternalLinksSummary | null = null;
   let linksInFlight: { run: Promise<ProjectExternalLinksSummary>; signal?: AbortSignal } | null = null;

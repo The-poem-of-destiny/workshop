@@ -1,4 +1,5 @@
-import { type CheckerRawKey, isBlockingFinding as isContentBlockingFinding } from "@workshop/content";
+import type { CheckerRawKey } from "@workshop/content";
+import { isBlockingFinding as isContentBlockingFinding } from "@workshop/content/policy-utils";
 
 /**
  * Structured view over the stored checker report.

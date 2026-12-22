@@ -2,23 +2,15 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-export const CHECKER_BUNDLE_FILES = ["upload-checker.mjs", "review-checker.mjs", "browser-checker.js", "NOTICES.txt"];
+export const CHECKER_BUNDLE_FILES = ["browser-checker.js", "NOTICES.txt"];
 
 export const CHECKER_CONTENT_TYPES = {
   "browser-checker.js": "text/javascript; charset=utf-8",
-  "upload-checker.mjs": "text/javascript; charset=utf-8",
-  "review-checker.mjs": "text/javascript; charset=utf-8",
   "manifest.json": "application/json; charset=utf-8",
   "NOTICES.txt": "text/plain; charset=utf-8",
 };
 
-export const CHECKER_PUBLISH_FILES = [
-  "browser-checker.js",
-  "upload-checker.mjs",
-  "review-checker.mjs",
-  "NOTICES.txt",
-  "manifest.json",
-];
+export const CHECKER_PUBLISH_FILES = ["browser-checker.js", "NOTICES.txt", "manifest.json"];
 
 export function sha256Hex(input) {
   return createHash("sha256").update(input).digest("hex");

@@ -25,16 +25,6 @@ const common = {
 
 const targets = [
   {
-    file: "upload-checker.mjs",
-    entry: path.join(root, "src/ejs-checker/upload-worker.mjs"),
-    format: "esm",
-  },
-  {
-    file: "review-checker.mjs",
-    entry: path.join(root, "src/ejs-checker/review-worker.mjs"),
-    format: "esm",
-  },
-  {
     file: "browser-checker.js",
     entry: path.join(root, "../../tools/checker-browser-entry.mjs"),
     format: "iife",
@@ -67,7 +57,7 @@ if (!checkOnly) {
 }
 builtBytes["NOTICES.txt"] = Buffer.from(noticesContent, "utf8");
 
-const bundles = ["upload-checker.mjs", "review-checker.mjs", "browser-checker.js", "NOTICES.txt"];
+const bundles = ["browser-checker.js", "NOTICES.txt"];
 const hashes = {};
 for (const file of bundles) {
   hashes[file] = createHash("sha256").update(builtBytes[file]).digest("hex");

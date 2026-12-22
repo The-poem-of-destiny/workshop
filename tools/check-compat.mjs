@@ -300,7 +300,13 @@ function runCompatChecks(baseDir = rootDir) {
 
   for (const fullPath of webJsFiles) {
     const rel = relative(baseDir, fullPath);
-    failures.push(...checkJsBundle(readFileSync(fullPath, "utf8"), { file: rel, sourceType: "module" }));
+    const isClassicWorker = /(?:^|\/)checker\.worker[^/]*\.js$/i.test(rel);
+    failures.push(
+      ...checkJsBundle(readFileSync(fullPath, "utf8"), {
+        file: rel,
+        sourceType: isClassicWorker ? "script" : "module",
+      }),
+    );
   }
   for (const fullPath of webCssFiles) {
     const rel = relative(baseDir, fullPath);
