@@ -1,8 +1,9 @@
 import type { InstallAmbiguousRepair, InstallScan } from "@workshop/contracts/install";
 import {
-  estimateWorldbookEntryTokens,
-  resolveWorldbookEntryEnabled,
-  resolveWorldbookEntryStrategy,
+  addWorldbookRowTokenContribution,
+  createWorldbookTokenEstimate,
+  estimateWorldbookRowTokenContribution,
+  type WorldbookRowTokenContribution,
   type WorldbookTokenEstimate,
 } from "@workshop/domain";
 import { PACK_SLOTS, parseStartContentPack } from "@workshop/domain/start-pack";
@@ -411,15 +412,6 @@ export const YIELD_CHECK_STRIDE = 32;
 
 export interface DiscoverOptions {
   sliceBudgetMs?: number;
-  now?: () => number;
-  yieldToMain?: () => Promise<void>;
-  estimateEntryTokens?: (content: string) => { tokens: number; hasEjs: boolean };
-}
-
-export interface RowTokenContribution {
-  tokens: number;
-  bucket: "constant" | "conditional" | "disabled";
-  hasEjs: boolean;
 }
 
 function defaultNowMs(): number {
@@ -438,88 +430,36 @@ function defaultYieldToMain(): Promise<void> {
 
 export function createTimeSlicer(options?: DiscoverOptions): () => Promise<void> {
   const budgetMs = options?.sliceBudgetMs ?? DEFAULT_DISCOVER_SLICE_MS;
-  const now = options?.now ?? defaultNowMs;
-  const yieldControl = options?.yieldToMain ?? defaultYieldToMain;
-  let sliceStart = now();
+  let sliceStart = defaultNowMs();
   return async () => {
-    if (now() - sliceStart < budgetMs) return;
-    await yieldControl();
-    sliceStart = now();
+    if (defaultNowMs() - sliceStart < budgetMs) return;
+    await defaultYieldToMain();
+    sliceStart = defaultNowMs();
   };
 }
 
-function createEmptyTokenEstimate(): WorldbookTokenEstimate {
-  return {
-    schemaVersion: 1,
-    constantTokens: 0,
-    conditionalTokens: 0,
-    disabledTokens: 0,
-    constantCount: 0,
-    conditionalCount: 0,
-    disabledCount: 0,
-    hasEjs: false,
-    ejsEntryCount: 0,
-  };
-}
-
-function estimateRowContribution(
-  row: Row,
-  estimateEntry: (content: string) => { tokens: number; hasEjs: boolean },
-): RowTokenContribution {
-  const content = typeof row.content === "string" ? stripEntryIdentity(row.content) : "";
-  const { tokens, hasEjs } = estimateEntry(content);
-  if (!resolveWorldbookEntryEnabled(row)) {
-    return { tokens, bucket: "disabled", hasEjs: false };
-  }
-  const strategy = resolveWorldbookEntryStrategy(row);
-  return {
-    tokens,
-    bucket: strategy === "constant" ? "constant" : "conditional",
-    hasEjs,
-  };
-}
-
-export function createRowTokenEstimator(options?: DiscoverOptions): (row: Row) => RowTokenContribution {
-  const estimateEntry = options?.estimateEntryTokens ?? estimateWorldbookEntryTokens;
-  const cache = new Map<Row, RowTokenContribution>();
-  return (row: Row): RowTokenContribution => {
+export function createRowTokenEstimator(): (row: Row) => WorldbookRowTokenContribution {
+  const cache = new Map<Row, WorldbookRowTokenContribution>();
+  return (row: Row): WorldbookRowTokenContribution => {
     let contribution = cache.get(row);
     if (!contribution) {
-      contribution = estimateRowContribution(row, estimateEntry);
+      const content = typeof row.content === "string" ? stripEntryIdentity(row.content) : "";
+      contribution = estimateWorldbookRowTokenContribution(row, content);
       cache.set(row, contribution);
     }
     return contribution;
   };
 }
 
-function addTokenContribution(target: WorldbookTokenEstimate, contribution: RowTokenContribution): void {
-  if (contribution.bucket === "disabled") {
-    target.disabledTokens += contribution.tokens;
-    target.disabledCount += 1;
-    return;
-  }
-  if (contribution.hasEjs) {
-    target.ejsEntryCount += 1;
-    target.hasEjs = true;
-  }
-  if (contribution.bucket === "constant") {
-    target.constantTokens += contribution.tokens;
-    target.constantCount += 1;
-  } else {
-    target.conditionalTokens += contribution.tokens;
-    target.conditionalCount += 1;
-  }
-}
-
 export async function estimateGroupTokens(
   rows: readonly Row[],
-  getRowContribution: (row: Row) => RowTokenContribution,
+  getRowContribution: (row: Row) => WorldbookRowTokenContribution,
   maybeYield: () => Promise<void>,
 ): Promise<WorldbookTokenEstimate> {
-  const estimate = createEmptyTokenEstimate();
+  const estimate = createWorldbookTokenEstimate();
   let processed = 0;
   for (const row of rows) {
-    addTokenContribution(estimate, getRowContribution(row));
+    addWorldbookRowTokenContribution(estimate, getRowContribution(row));
     processed += 1;
     if (processed % YIELD_CHECK_STRIDE === 0) await maybeYield();
   }
@@ -529,28 +469,28 @@ export async function estimateGroupTokens(
 export async function summarizeScanTokens(
   books: Snapshot["books"],
   validGroups: readonly Group[],
-  getRowContribution: (row: Row) => RowTokenContribution,
+  getRowContribution: (row: Row) => WorldbookRowTokenContribution,
   maybeYield: () => Promise<void>,
 ): Promise<InstallScan["tokenSummary"]> {
   const installedRows = new Set<Row>();
-  const installed = createEmptyTokenEstimate();
+  const installed = createWorldbookTokenEstimate();
   for (const group of validGroups) {
     for (const row of group.book) {
       if (installedRows.has(row)) continue;
       installedRows.add(row);
-      addTokenContribution(installed, getRowContribution(row));
+      addWorldbookRowTokenContribution(installed, getRowContribution(row));
     }
   }
-  const total = createEmptyTokenEstimate();
-  const other = createEmptyTokenEstimate();
+  const total = createWorldbookTokenEstimate();
+  const other = createWorldbookTokenEstimate();
   let processed = 0;
   for (const rows of books.values()) {
     for (const row of rows) {
       if (isIndex(row) || String(row.content ?? "").startsWith(MANIFEST)) continue;
       const contribution = getRowContribution(row);
-      addTokenContribution(total, contribution);
+      addWorldbookRowTokenContribution(total, contribution);
       if (!installedRows.has(row)) {
-        addTokenContribution(other, contribution);
+        addWorldbookRowTokenContribution(other, contribution);
       }
       processed += 1;
       if (processed % YIELD_CHECK_STRIDE === 0) await maybeYield();

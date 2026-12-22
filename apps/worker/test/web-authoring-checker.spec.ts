@@ -2,7 +2,7 @@ import { evaluateBaselineBlockingExemption } from "@workshop/domain";
 import { describe, expect, it } from "vitest";
 import { runLocalCheck } from "../web/src/features/projects/authoring/checker";
 import { evaluateSubmissionReadiness } from "../web/src/features/projects/authoring/submissionReadiness";
-import { buildProjectExternalLinksSummary } from "../web/src/features/projects/project-external-links";
+import { buildProjectExternalLinksSummaryAsync } from "../web/src/features/projects/project-external-links";
 import type { ProjectForm } from "../web/src/features/projects/projectMetadata";
 
 function sampleForm(overrides: Partial<ProjectForm> = {}): ProjectForm {
@@ -582,8 +582,8 @@ describe("submission readiness preview", () => {
 });
 
 describe("project detail external links summary", () => {
-  it("groups links by hostname and distinguishes trusted wsrv.nl media from unlisted hosts", () => {
-    const summary = buildProjectExternalLinksSummary({
+  it("groups links by hostname and distinguishes trusted wsrv.nl media from unlisted hosts", async () => {
+    const summary = await buildProjectExternalLinksSummaryAsync({
       description: "参考攻略：https://docs.example.org/guide",
       requirements: { notes: "见 https://wiki.example.net/faq" },
       worldbookEntries: [

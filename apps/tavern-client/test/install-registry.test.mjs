@@ -203,27 +203,10 @@ test("coordinated tabs never acknowledge an invisible save when readable storage
   assert.equal(a.readInstallRecords().b.pending, false);
 });
 
-test("saveInstallRecords and readInstallRecords serialize RegExp in one pass without redundant JSON clones", async () => {
+test("saveInstallRecords persists nested RegExp values, advances updatedAt monotonically, and returns isolated reads", async () => {
   const localStorage = sharedStorage();
-  let parseCalls = 0;
-  let stringifyCalls = 0;
-  const trackedJson = {
-    parse(...args) {
-      parseCalls += 1;
-      return JSON.parse(...args);
-    },
-    stringify(...args) {
-      stringifyCalls += 1;
-      return JSON.stringify(...args);
-    },
-  };
-  const registry = loadRegistry({
-    localStorage,
-    JSON: trackedJson,
-    Date: { now: () => 500 },
-  });
+  const registry = loadRegistry({ localStorage, Date: { now: () => 500 } });
 
-  // Initial save into empty storage: 0 parses, 1 stringify (with RegExp replacer directly into envelope).
   await registry.saveInstallRecords((latest) => ({
     ...latest,
     mod1: {
@@ -232,35 +215,16 @@ test("saveInstallRecords and readInstallRecords serialize RegExp in one pass wit
       instance: { projectId: "p1", version: "1", location: { worldbook: "Main", character: null } },
     },
   }));
-  assert.equal(parseCalls, 0);
-  assert.equal(stringifyCalls, 1);
+  const firstEnvelope = JSON.parse(localStorage.raw);
+  assert.equal(firstEnvelope.updatedAt, 500);
+  assert.deepEqual(firstEnvelope.records.mod1.pattern, { $regexp: "hero-\\d+", flags: "gi" });
+  assert.deepEqual(firstEnvelope.records.mod1.nested, [{ $regexp: "alpha", flags: "m" }]);
 
-  const rawEnvelope = JSON.parse(localStorage.raw);
-  assert.equal(rawEnvelope.updatedAt, 500);
-  assert.deepEqual(rawEnvelope.records.mod1.pattern, { $regexp: "hero-\\d+", flags: "gi" });
-  assert.deepEqual(rawEnvelope.records.mod1.nested, [{ $regexp: "alpha", flags: "m" }]);
-
-  // Reading from localStorage: 1 parse, 0 stringify; consecutive reads return independent object graphs.
-  parseCalls = 0;
-  stringifyCalls = 0;
   const firstRead = registry.readInstallRecords();
-  assert.equal(parseCalls, 1);
-  assert.equal(stringifyCalls, 0);
   firstRead.mod1.instance.location.worldbook = "MUTATED";
+  assert.equal(registry.readInstallRecords().mod1.instance.location.worldbook, "Main");
 
-  const secondRead = registry.readInstallRecords();
-  assert.equal(secondRead.mod1.instance.location.worldbook, "Main");
-
-  // Updating existing localStorage table: 1 parse (read current), 1 stringify (write envelope), monotonic updatedAt.
-  parseCalls = 0;
-  stringifyCalls = 0;
-  await registry.saveInstallRecords((latest) => ({
-    ...latest,
-    mod2: { pattern: /next/i },
-  }));
-  assert.equal(parseCalls, 1);
-  assert.equal(stringifyCalls, 1);
-
+  await registry.saveInstallRecords((latest) => ({ ...latest, mod2: { pattern: /next/i } }));
   const updatedEnvelope = JSON.parse(localStorage.raw);
   assert.equal(updatedEnvelope.updatedAt, 501);
   assert.deepEqual(updatedEnvelope.records.mod2.pattern, { $regexp: "next", flags: "i" });

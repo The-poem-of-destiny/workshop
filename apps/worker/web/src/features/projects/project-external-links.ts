@@ -233,25 +233,6 @@ function yieldToEventLoop(signal?: AbortSignal): Promise<void> {
   });
 }
 
-export function buildProjectExternalLinksSummary(input: ProjectExternalLinksInput): ProjectExternalLinksSummary {
-  const worldbookEntries = (input.worldbookEntries ?? []).map((entry) => ({ content: entry.content }));
-  const regexEntries = (input.regexEntries ?? []).map((entry) => ({ replaceString: entry.content }));
-  const startEntries = (input.startEntries ?? []).map((entry) => ({ opening: { content: entry.content } }));
-
-  const records = collectProjectExternalLinks({
-    description: input.description ?? "",
-    requirements: input.requirements ? { notes: input.requirements.notes ?? "" } : null,
-    discordThreadUrl: input.discordThreadUrl ?? null,
-    allowedGuildIds: extractValidatedDiscordGuildIds(input.discordThreadUrl),
-    worldbookEntries,
-    regexEntries,
-    startEntries,
-    limits: LOCAL_CHECKER_LIMITS,
-  });
-
-  return summarizeExternalLinkRecords(records);
-}
-
 export async function buildProjectExternalLinksSummaryAsync(
   input: ProjectExternalLinksInput,
   options?: BuildExternalLinksAsyncOptions,
