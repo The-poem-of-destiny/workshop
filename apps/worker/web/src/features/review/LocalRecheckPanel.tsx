@@ -7,7 +7,7 @@ import {
   type VariableUsage,
 } from "@workshop/domain";
 import { clsx } from "clsx";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type AdminSubmissionDetail,
   formatUserError,
@@ -17,6 +17,7 @@ import {
 } from "../../api";
 import { ReviewFindingsPanel } from "./CheckReportView";
 import { type CheckReport, gateLabels, isBlockingFinding } from "./check-report";
+import { LazyDetails } from "./LazyDetails";
 import {
   buildLocalRecheckBinding,
   canReuseServerBaselineFingerprints,
@@ -72,12 +73,19 @@ function parseMetadataVariableUsage(raw: unknown): VariableUsage | null {
   return typeof raw === "object" && !Array.isArray(raw) ? (raw as VariableUsage) : null;
 }
 
+function yieldMacrotask(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
 async function computeLocalBaselineFingerprints(
   diff: SubmissionDiff,
   baselineSubmissionId: string,
   currentTitle: string,
   currentProjectType: ProjectType,
-): Promise<{ ok: true; fingerprints: ReadonlySet<string> } | { ok: false; reason: string }> {
+  isStale: () => boolean,
+): Promise<{ ok: true; fingerprints: ReadonlySet<string> } | { ok: false; reason: string } | null> {
   const baselineKinds = inferBaselineAssetKinds(diff);
   if (baselineKinds.length === 0) return { ok: true, fingerprints: new Set() };
 
@@ -87,6 +95,7 @@ async function computeLocalBaselineFingerprints(
       source: await loadSubmissionSource(baselineSubmissionId, kind),
     })),
   );
+  if (isStale()) return null;
   const failed = loaded.find((item) => item.source.error || !item.source.rawText);
   if (failed) {
     return {
@@ -100,12 +109,16 @@ async function computeLocalBaselineFingerprints(
     text: source.rawText,
   }));
   const { analyzeProjectCodeV2, LOCAL_CHECKER_LIMITS } = await import("@workshop/content");
+  if (isStale()) return null;
+  await yieldMacrotask();
+  if (isStale()) return null;
   const baselineVarUsage = parseMetadataVariableUsage(diff.metadata.before?.variable_usage);
   const baselineReport = analyzeProjectCodeV2(baselineCheckerFiles, {
     variableUsage: baselineVarUsage,
     enforceVariableUsage: true,
     limits: LOCAL_CHECKER_LIMITS,
   });
+  if (isStale()) return null;
   if (reportHasCheckerLimit(baselineReport)) {
     return { ok: false, reason: "公开基线超出浏览器本地检查上限，无法精确对比基线发现" };
   }
@@ -201,15 +214,18 @@ function useBaselineFindingsComparison({
 
     const runId = runIdRef.current;
     const expectedGeneration = sessionGeneration;
+    let cancelled = false;
+    const isStale = () => cancelled || runId !== runIdRef.current || getSessionGeneration() !== expectedGeneration;
     setBoundState({ key: stateKey, value: { status: "loading" } });
     void computeLocalBaselineFingerprints(
       diff,
       baselineSubmissionId,
       detail.version.title,
       detail.version.projectType,
+      isStale,
     ).then(
       (outcome) => {
-        if (runId !== runIdRef.current || getSessionGeneration() !== expectedGeneration) return;
+        if (!outcome || isStale()) return;
         if (!outcome.ok) {
           setBoundState({ key: stateKey, value: { status: "unavailable", reason: outcome.reason } });
           return;
@@ -221,13 +237,17 @@ function useBaselineFindingsComparison({
         });
       },
       (value: unknown) => {
-        if (runId !== runIdRef.current || getSessionGeneration() !== expectedGeneration) return;
+        if (isStale()) return;
         setBoundState({
           key: stateKey,
           value: { status: "unavailable", reason: `本地基线比对失败（${formatUserError(value)}）` },
         });
       },
     );
+    return () => {
+      cancelled = true;
+      runIdRef.current += 1;
+    };
   }, [
     activeResult,
     cacheKey,
@@ -351,30 +371,36 @@ function IncrementalFindingsSection({
         </p>
       )}
       {baselineReportView && partition.baselineFindings.length > 0 ? (
-        <details className="min-w-0 rounded-md border border-border bg-surface-muted px-3.5 py-2.5">
-          <summary
-            className={`${REVIEW_SUMMARY_FOCUS} flex items-center justify-between gap-2 text-xs font-semibold text-muted`}
-          >
-            <span>
-              与公开基线一致的既往发现（{partition.baselineFindings.length} 项
-              {partition.baselineBlockingCount > 0 ? ` · 含 ${partition.baselineBlockingCount} 项阻断` : ""}）
-            </span>
-            <span className="font-normal text-dim">默认收起 · 点击展开</span>
-          </summary>
-          <div className="mt-3 border-t border-border pt-3">
-            <ReviewFindingsPanel
-              key={`base:${bindingKey}:${partition.baselineFindings.length}`}
-              submissionId={submissionId}
-              report={baselineReportView}
-            />
-          </div>
-        </details>
+        <LazyDetails
+          key={`base-details:${bindingKey}`}
+          className="min-w-0 rounded-md border border-border bg-surface-muted px-3.5 py-2.5"
+          summaryClassName={`${REVIEW_SUMMARY_FOCUS} flex items-center justify-between gap-2 text-xs font-semibold text-muted`}
+          summary={
+            <>
+              <span>
+                与公开基线一致的既往发现（{partition.baselineFindings.length} 项
+                {partition.baselineBlockingCount > 0 ? ` · 含 ${partition.baselineBlockingCount} 项阻断` : ""}）
+              </span>
+              <span className="font-normal text-dim">默认收起 · 点击展开</span>
+            </>
+          }
+        >
+          {() => (
+            <div className="mt-3 border-t border-border pt-3">
+              <ReviewFindingsPanel
+                key={`base:${bindingKey}:${partition.baselineFindings.length}`}
+                submissionId={submissionId}
+                report={baselineReportView}
+              />
+            </div>
+          )}
+        </LazyDetails>
       ) : null}
     </div>
   );
 }
 
-export function LocalRecheckPanel({
+export const LocalRecheckPanel = memo(function LocalRecheckPanel({
   detail,
   diff,
   diffError,
@@ -462,10 +488,12 @@ export function LocalRecheckPanel({
           text: source.rawText,
         }));
 
-        const startedAt = performance.now();
         const { analyzeProjectCodeV2, LOCAL_CHECKER_LIMITS, routeGate } = await import("@workshop/content");
         if (runId !== runIdRef.current || getSessionGeneration() !== expectedBinding.sessionGeneration) return;
+        await yieldMacrotask();
+        if (runId !== runIdRef.current || getSessionGeneration() !== expectedBinding.sessionGeneration) return;
 
+        const startedAt = performance.now();
         const localReport = analyzeProjectCodeV2(checkerFiles, {
           variableUsage: detail.version.variableUsage ?? null,
           enforceVariableUsage: true,
@@ -512,12 +540,14 @@ export function LocalRecheckPanel({
     setError(null);
     const cached = localRecheckCache.get(bindingKey) ?? null;
     setResult(cached);
-    if (!eligible || !autoRun || cached) return;
-    const timer = window.setTimeout(() => {
-      void runLocalRecheck("auto");
-    }, AUTO_RUN_DEBOUNCE_MS);
+    const timer =
+      eligible && autoRun && !cached
+        ? window.setTimeout(() => {
+            void runLocalRecheck("auto");
+          }, AUTO_RUN_DEBOUNCE_MS)
+        : null;
     return () => {
-      window.clearTimeout(timer);
+      if (timer !== null) window.clearTimeout(timer);
       runIdRef.current += 1;
     };
   }, [bindingKey, eligible, autoRun, runLocalRecheck]);
@@ -694,4 +724,4 @@ export function LocalRecheckPanel({
       ) : null}
     </section>
   );
-}
+});

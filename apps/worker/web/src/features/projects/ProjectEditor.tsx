@@ -165,7 +165,7 @@ function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: 
             inventory={state.inventory}
             projectTitle={form.title}
             versionLabel={form.versionLabel}
-            checking={state.checkingFiles}
+            checking={state.checkingFiles || state.checkPending}
             pendingCover={Boolean(state.cover.pending)}
             pendingGallery={state.galleryPending}
             pendingFileLabels={state.pendingFileLabels}

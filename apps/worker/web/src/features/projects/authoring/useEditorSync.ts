@@ -1,8 +1,4 @@
-import {
-  estimateWorldbookTokens,
-  extractWorldbookEntryTokenSummaries,
-  type WorldbookEntryTokenSummary,
-} from "@workshop/domain";
+import { summarizeWorldbookTokens } from "@workshop/domain";
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useMemo, useRef } from "react";
 import type { AuthorProject } from "../../../api";
 import {
@@ -155,30 +151,30 @@ export function readSavedMetadata(savedForm: string) {
 }
 
 export function useWorldbookTokenPreview(
-  pendingText: string | undefined,
+  pendingRaw: unknown,
   savedWorldbookRaw: unknown,
   verifiedWorldbookRaw: unknown,
   readOnlyEstimate: AuthorProject["tokenEstimate"],
 ) {
-  const pendingWorldbook = useMemo((): unknown => {
-    try {
-      return pendingText ? JSON.parse(pendingText) : undefined;
-    } catch {
-      return undefined;
-    }
-  }, [pendingText]);
-  const rawForEntries = pendingText ? pendingWorldbook : savedWorldbookRaw;
-  const liveWorldbookEntries = useMemo<WorldbookEntryTokenSummary[]>(
-    () => (rawForEntries ? extractWorldbookEntryTokenSummaries(rawForEntries) : []),
+  const rawForEntries = pendingRaw !== undefined ? pendingRaw : savedWorldbookRaw;
+  // Never label the last submitted estimate as the mutable draft's current file.
+  const rawForEstimate = pendingRaw !== undefined ? pendingRaw : verifiedWorldbookRaw;
+
+  const entriesAnalysis = useMemo(
+    () => (rawForEntries ? summarizeWorldbookTokens(rawForEntries) : null),
     [rawForEntries],
   );
-  // Never label the last submitted estimate as the mutable draft's current file.
-  const rawForEstimate = pendingText ? pendingWorldbook : verifiedWorldbookRaw;
-  const liveTokenEstimate = useMemo(
-    () => (rawForEstimate ? estimateWorldbookTokens(rawForEstimate) : (readOnlyEstimate ?? null)),
-    [rawForEstimate, readOnlyEstimate],
+  const separateEstimateAnalysis = useMemo(
+    () => (rawForEstimate && rawForEstimate !== rawForEntries ? summarizeWorldbookTokens(rawForEstimate) : null),
+    [rawForEstimate, rawForEntries],
   );
-  return { liveWorldbookEntries, liveTokenEstimate };
+
+  return {
+    liveWorldbookEntries: entriesAnalysis?.entries ?? [],
+    liveTokenEstimate: rawForEstimate
+      ? ((rawForEstimate === rawForEntries ? entriesAnalysis : separateEstimateAnalysis)?.estimate ?? null)
+      : (readOnlyEstimate ?? null),
+  };
 }
 
 export function useEditorWriteVersion(

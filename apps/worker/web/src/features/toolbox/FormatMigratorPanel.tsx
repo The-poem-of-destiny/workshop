@@ -1,25 +1,28 @@
 import { WORLDBOOK_DLC_CATEGORIES, type WorldbookDlcCategory } from "@workshop/domain";
 import { ArrowLeftRight, CheckCircle2, Download, FileJson, TriangleAlert, Upload } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { downloadFile } from "../../lib/download";
 import {
   type MigrationDirection,
   type MigrationKind,
-  type MigrationResult,
-  migrateLocalJson,
+  type MigrationPreviewResult,
+  migrateParsedJson,
   type PrefixMode,
+  parseMigrationSource,
+  serializeMigrationOutput,
 } from "./format-migrator";
 
 const MAX_PREVIEW_ROWS = 80;
+const GROUP_DEBOUNCE_MS = 150;
 
 function downloadJsonFile(content: string, fileName: string): void {
   const blob = new Blob([content], { type: "application/json;charset=utf-8" });
   downloadFile(fileName, blob);
 }
 
-function MigrationResultPreview({ result }: { result: MigrationResult }) {
+function MigrationResultPreview({ result, onDownload }: { result: MigrationPreviewResult; onDownload: () => void }) {
   const visibleDiffs = result.diffs.slice(0, MAX_PREVIEW_ROWS);
   return (
     <div className="space-y-4 rounded-xl border border-border bg-card p-4">
@@ -36,7 +39,7 @@ function MigrationResultPreview({ result }: { result: MigrationResult }) {
               : ""}
           </p>
         </div>
-        <Button type="button" size="sm" onClick={() => downloadJsonFile(result.outputJson, result.suggestedFileName)}>
+        <Button type="button" size="sm" onClick={onDownload}>
           <Download aria-hidden="true" className="h-4 w-4" />
           下载 {result.suggestedFileName}
         </Button>
@@ -99,28 +102,79 @@ export function FormatMigratorPanel() {
   const [prefixMode, setPrefixMode] = useState<PrefixMode>("workshop");
   const [defaultCategory, setDefaultCategory] = useState<WorldbookDlcCategory>("世界与事件");
   const [defaultGroup, setDefaultGroup] = useState("");
+  const [debouncedDefaultGroup, setDebouncedDefaultGroup] = useState("");
   const [legacyWorldCategory, setLegacyWorldCategory] = useState<"事件" | "扩展">("扩展");
   const [fileName, setFileName] = useState<string>("");
-  const [rawText, setRawText] = useState<string>("");
+  const [parsedSource, setParsedSource] = useState<{ value: unknown } | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedDefaultGroup(defaultGroup), GROUP_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [defaultGroup]);
 
   async function handleFileSelect(file: File | undefined): Promise<void> {
     if (!file) return;
     setReadError(null);
     setFileName(file.name);
+    let text: string;
     try {
-      setRawText(await file.text());
+      text = await file.text();
     } catch (error) {
-      setRawText("");
+      setParsedSource(null);
       setReadError(`读取文件失败：${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+    if (!text.trim()) {
+      setParsedSource(null);
+      return;
+    }
+    try {
+      setParsedSource({ value: parseMigrationSource(text) });
+    } catch (error) {
+      setParsedSource(null);
+      setReadError(error instanceof Error ? error.message : String(error));
     }
   }
 
-  const evaluation = useMemo<{ result: MigrationResult | null; error: string | null }>(() => {
-    if (!rawText.trim()) return { result: null, error: null };
+  const effectiveDefaultGroup = kind === "worldbook" && direction === "to-new" ? debouncedDefaultGroup : "";
+
+  const evaluation = useMemo<{ result: MigrationPreviewResult | null; error: string | null }>(() => {
+    if (!parsedSource) return { result: null, error: null };
     try {
-      const result = migrateLocalJson(rawText, {
+      const result = migrateParsedJson(parsedSource.value, {
+        kind,
+        direction,
+        prefixMode,
+        defaultCategory,
+        defaultGroup: effectiveDefaultGroup,
+        legacyWorldCategory,
+        fileName: fileName || undefined,
+      });
+      return { result, error: null };
+    } catch (error) {
+      return { result: null, error: error instanceof Error ? error.message : String(error) };
+    }
+  }, [
+    parsedSource,
+    kind,
+    direction,
+    prefixMode,
+    defaultCategory,
+    effectiveDefaultGroup,
+    legacyWorldCategory,
+    fileName,
+  ]);
+
+  const activeError = readError ?? evaluation.error;
+
+  function handleDownload(): void {
+    if (!parsedSource || !evaluation.result) return;
+    let exportResult = evaluation.result;
+    if (kind === "worldbook" && direction === "to-new" && defaultGroup !== debouncedDefaultGroup) {
+      setDebouncedDefaultGroup(defaultGroup);
+      exportResult = migrateParsedJson(parsedSource.value, {
         kind,
         direction,
         prefixMode,
@@ -129,13 +183,9 @@ export function FormatMigratorPanel() {
         legacyWorldCategory,
         fileName: fileName || undefined,
       });
-      return { result, error: null };
-    } catch (error) {
-      return { result: null, error: error instanceof Error ? error.message : String(error) };
     }
-  }, [rawText, kind, direction, prefixMode, defaultCategory, defaultGroup, legacyWorldCategory, fileName]);
-
-  const activeError = readError ?? evaluation.error;
+    downloadJsonFile(serializeMigrationOutput(exportResult.output), exportResult.suggestedFileName);
+  }
 
   return (
     <div className="space-y-4">
@@ -278,13 +328,13 @@ export function FormatMigratorPanel() {
             <Upload aria-hidden="true" className="h-4 w-4" />
             {fileName ? "重新选择文件" : "选择 JSON 文件"}
           </Button>
-          {rawText ? (
+          {parsedSource || fileName ? (
             <Button
               type="button"
               size="sm"
               variant="ghost"
               onClick={() => {
-                setRawText("");
+                setParsedSource(null);
                 setFileName("");
                 setReadError(null);
               }}
@@ -304,7 +354,7 @@ export function FormatMigratorPanel() {
         </p>
       ) : null}
 
-      {evaluation.result ? <MigrationResultPreview result={evaluation.result} /> : null}
+      {evaluation.result ? <MigrationResultPreview result={evaluation.result} onDownload={handleDownload} /> : null}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { SubmissionDiff } from "../../api";
+import { LazyDetails } from "./LazyDetails";
 import { computeLineDiff, type DiffLine } from "./line-diff";
 import { REVIEW_MUTED_CLASS, REVIEW_SUMMARY_FOCUS } from "./reviewStyles";
 
@@ -300,21 +301,34 @@ function FullEntriesTree({
 }) {
   if (group.entries.length === 0) return null;
   return (
-    <details className="min-w-0 rounded-md border border-dashed border-border px-2.5">
-      <summary className={`${REVIEW_SUMMARY_FOCUS} py-2 text-xs font-semibold text-muted`}>
-        查看{KIND_LABELS[kind]}完整内容（{group.entries.length} 条）
-      </summary>
-      <div className="grid gap-1.5 pb-2.5">
-        {group.entries.map((entry) => (
-          <details key={entry.entryKey} className="min-w-0">
-            <summary className={`${REVIEW_SUMMARY_FOCUS} py-1 text-xs text-ink`}>
-              {entry.name} · {entry.entryKey}
-            </summary>
-            <pre className={PRE_BASE_CLASS}>{JSON.stringify(entry.value, null, 2)}</pre>
-          </details>
-        ))}
-      </div>
-    </details>
+    <LazyDetails
+      className="min-w-0 rounded-md border border-dashed border-border px-2.5"
+      summaryClassName={`${REVIEW_SUMMARY_FOCUS} py-2 text-xs font-semibold text-muted`}
+      summary={
+        <>
+          查看{KIND_LABELS[kind]}完整内容（{group.entries.length} 条）
+        </>
+      }
+    >
+      {() => (
+        <div className="grid gap-1.5 pb-2.5">
+          {group.entries.map((entry) => (
+            <LazyDetails
+              key={entry.entryKey}
+              className="min-w-0"
+              summaryClassName={`${REVIEW_SUMMARY_FOCUS} py-1 text-xs text-ink`}
+              summary={
+                <>
+                  {entry.name} · {entry.entryKey}
+                </>
+              }
+            >
+              {() => <pre className={PRE_BASE_CLASS}>{JSON.stringify(entry.value, null, 2)}</pre>}
+            </LazyDetails>
+          ))}
+        </div>
+      )}
+    </LazyDetails>
   );
 }
 
@@ -372,23 +386,36 @@ function KindDiffBlock({
       {changes.length > 0 ? (
         <div className="grid gap-2">
           {changes.map(({ entry, change, changedFields }) => (
-            <details className={ENTRY_CARD_CLASS} key={`${change}-${entry.entryKey}`} open={changes.length <= 2}>
-              <summary className={ENTRY_SUMMARY_CLASS}>
-                <span className={clsx("w-3.5 flex-none text-center font-mono font-bold", CHANGE_SYMBOL_CLASS[change])}>
-                  {change === "added" ? "+" : change === "modified" ? "~" : "-"}
-                </span>
-                <span className="min-w-0 [overflow-wrap:anywhere]">
-                  <strong>{entry.name}</strong>
-                  <small className="text-xs font-normal text-muted">
-                    （{entry.entryKey}）
-                    {changedFields?.length ? ` · 变更字段：${changedFields.map(formatDiffFieldLabel).join("、")}` : ""}
-                  </small>
-                </span>
-              </summary>
-              <div className="border-t border-border px-3 pb-3 pt-2.5">
-                <ValueComparison before={entry.before} after={entry.after} />
-              </div>
-            </details>
+            <LazyDetails
+              className={ENTRY_CARD_CLASS}
+              key={`${change}-${entry.entryKey}`}
+              defaultOpen={changes.length <= 2}
+              summaryClassName={ENTRY_SUMMARY_CLASS}
+              summary={
+                <>
+                  <span
+                    className={clsx("w-3.5 flex-none text-center font-mono font-bold", CHANGE_SYMBOL_CLASS[change])}
+                  >
+                    {change === "added" ? "+" : change === "modified" ? "~" : "-"}
+                  </span>
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                    <strong>{entry.name}</strong>
+                    <small className="text-xs font-normal text-muted">
+                      （{entry.entryKey}）
+                      {changedFields?.length
+                        ? ` · 变更字段：${changedFields.map(formatDiffFieldLabel).join("、")}`
+                        : ""}
+                    </small>
+                  </span>
+                </>
+              }
+            >
+              {() => (
+                <div className="border-t border-border px-3 pb-3 pt-2.5">
+                  <ValueComparison before={entry.before} after={entry.after} />
+                </div>
+              )}
+            </LazyDetails>
           ))}
         </div>
       ) : reordered.length === 0 ? (
@@ -412,7 +439,7 @@ function CoverDiffRow({ cover }: { cover: SubmissionDiff["cover"] }) {
   );
 }
 
-export function ContentComparison({ diff }: { diff: SubmissionDiff }) {
+export const ContentComparison = memo(function ContentComparison({ diff }: { diff: SubmissionDiff }) {
   const metadataChanged = countChangedFields(diff.metadata.before, diff.metadata.after);
   const isIncremental = diff.previousVersionId !== null;
   const kinds = ["worldbook", "regex", "start"] as const;
@@ -420,24 +447,35 @@ export function ContentComparison({ diff }: { diff: SubmissionDiff }) {
   if (!isIncremental) {
     return (
       <div className="mt-4 grid gap-3.5">
-        <details className={ENTRY_CARD_CLASS} open={metadataChanged > 0}>
-          <summary className={ENTRY_SUMMARY_CLASS}>
-            <span
-              className={clsx("w-3.5 flex-none text-center font-mono font-bold", metadataChanged > 0 && "text-warning")}
-            >
-              {metadataChanged > 0 ? "~" : "·"}
-            </span>
-            <span className="min-w-0 [overflow-wrap:anywhere]">
-              <strong>基本资料</strong>
-              <small className="text-xs font-normal text-muted">
-                {metadataChanged > 0 ? ` · ${metadataChanged} 项变更` : " · 未变更"}
-              </small>
-            </span>
-          </summary>
-          <div className="border-t border-border px-3 pb-3 pt-2.5">
-            <ValueComparison before={diff.metadata.before} after={diff.metadata.after} />
-          </div>
-        </details>
+        <LazyDetails
+          className={ENTRY_CARD_CLASS}
+          defaultOpen={metadataChanged > 0}
+          summaryClassName={ENTRY_SUMMARY_CLASS}
+          summary={
+            <>
+              <span
+                className={clsx(
+                  "w-3.5 flex-none text-center font-mono font-bold",
+                  metadataChanged > 0 && "text-warning",
+                )}
+              >
+                {metadataChanged > 0 ? "~" : "·"}
+              </span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                <strong>基本资料</strong>
+                <small className="text-xs font-normal text-muted">
+                  {metadataChanged > 0 ? ` · ${metadataChanged} 项变更` : " · 未变更"}
+                </small>
+              </span>
+            </>
+          }
+        >
+          {() => (
+            <div className="border-t border-border px-3 pb-3 pt-2.5">
+              <ValueComparison before={diff.metadata.before} after={diff.metadata.after} />
+            </div>
+          )}
+        </LazyDetails>
 
         {kinds.map((kind) => (
           <KindDiffBlock key={kind} kind={kind} group={diff[kind]} />
@@ -456,18 +494,26 @@ export function ContentComparison({ diff }: { diff: SubmissionDiff }) {
   return (
     <div className="mt-4 grid gap-3.5">
       {metadataChanged > 0 ? (
-        <details className={ENTRY_CARD_CLASS} open>
-          <summary className={ENTRY_SUMMARY_CLASS}>
-            <span className="w-3.5 flex-none text-center font-mono font-bold text-warning">~</span>
-            <span className="min-w-0 [overflow-wrap:anywhere]">
-              <strong>基本资料</strong>
-              <small className="text-xs font-normal text-muted"> · {metadataChanged} 项变更</small>
-            </span>
-          </summary>
-          <div className="border-t border-border px-3 pb-3 pt-2.5">
-            <ValueComparison before={diff.metadata.before} after={diff.metadata.after} />
-          </div>
-        </details>
+        <LazyDetails
+          className={ENTRY_CARD_CLASS}
+          defaultOpen
+          summaryClassName={ENTRY_SUMMARY_CLASS}
+          summary={
+            <>
+              <span className="w-3.5 flex-none text-center font-mono font-bold text-warning">~</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                <strong>基本资料</strong>
+                <small className="text-xs font-normal text-muted"> · {metadataChanged} 项变更</small>
+              </span>
+            </>
+          }
+        >
+          {() => (
+            <div className="border-t border-border px-3 pb-3 pt-2.5">
+              <ValueComparison before={diff.metadata.before} after={diff.metadata.after} />
+            </div>
+          )}
+        </LazyDetails>
       ) : null}
 
       {diff.cover.changed ? <CoverDiffRow cover={diff.cover} /> : null}
@@ -482,51 +528,63 @@ export function ContentComparison({ diff }: { diff: SubmissionDiff }) {
         </p>
       ) : null}
 
-      <details className="min-w-0 rounded-lg border border-border bg-surface-muted px-3.5 py-2.5">
-        <summary
-          className={`${REVIEW_SUMMARY_FOCUS} flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-muted`}
-        >
-          <span>
-            未变更内容与完整条目源码
-            {unchangedKinds.length > 0 ? `（${unchangedKinds.map((k) => KIND_LABELS[k]).join("、")}无变更` : "（"}
-            {unchangedKinds.length > 0 ? " · " : ""}
-            完整条目 {totalFullEntries} 条）
-          </span>
-          <span className="font-normal text-dim">默认收起 · 点击展开</span>
-        </summary>
-        <div className="mt-3 grid gap-3 border-t border-border pt-3">
-          {metadataChanged === 0 ? (
-            <details className={ENTRY_CARD_CLASS}>
-              <summary className={ENTRY_SUMMARY_CLASS}>
-                <span className="w-3.5 flex-none text-center font-mono font-bold">·</span>
-                <span className="min-w-0 [overflow-wrap:anywhere]">
-                  <strong>基本资料</strong>
-                  <small className="text-xs font-normal text-muted"> · 未变更</small>
-                </span>
-              </summary>
-              <div className="border-t border-border px-3 pb-3 pt-2.5">
-                <ValueComparison before={diff.metadata.before} after={diff.metadata.after} />
+      <LazyDetails
+        className="min-w-0 rounded-lg border border-border bg-surface-muted px-3.5 py-2.5"
+        summaryClassName={`${REVIEW_SUMMARY_FOCUS} flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-muted`}
+        summary={
+          <>
+            <span>
+              未变更内容与完整条目源码
+              {unchangedKinds.length > 0 ? `（${unchangedKinds.map((k) => KIND_LABELS[k]).join("、")}无变更` : "（"}
+              {unchangedKinds.length > 0 ? " · " : ""}
+              完整条目 {totalFullEntries} 条）
+            </span>
+            <span className="font-normal text-dim">默认收起 · 点击展开</span>
+          </>
+        }
+      >
+        {() => (
+          <div className="mt-3 grid gap-3 border-t border-border pt-3">
+            {metadataChanged === 0 ? (
+              <LazyDetails
+                className={ENTRY_CARD_CLASS}
+                summaryClassName={ENTRY_SUMMARY_CLASS}
+                summary={
+                  <>
+                    <span className="w-3.5 flex-none text-center font-mono font-bold">·</span>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                      <strong>基本资料</strong>
+                      <small className="text-xs font-normal text-muted"> · 未变更</small>
+                    </span>
+                  </>
+                }
+              >
+                {() => (
+                  <div className="border-t border-border px-3 pb-3 pt-2.5">
+                    <ValueComparison before={diff.metadata.before} after={diff.metadata.after} />
+                  </div>
+                )}
+              </LazyDetails>
+            ) : null}
+
+            {!diff.cover.changed ? <CoverDiffRow cover={diff.cover} /> : null}
+
+            {unchangedKinds.length > 0 ? (
+              <div className="flex flex-wrap gap-2 text-xs text-muted">
+                {unchangedKinds.map((kind) => (
+                  <span key={kind} className="rounded border border-border bg-surface px-2 py-1">
+                    {KIND_LABELS[kind]}：{diff[kind].unchanged} 条均未变更
+                  </span>
+                ))}
               </div>
-            </details>
-          ) : null}
+            ) : null}
 
-          {!diff.cover.changed ? <CoverDiffRow cover={diff.cover} /> : null}
-
-          {unchangedKinds.length > 0 ? (
-            <div className="flex flex-wrap gap-2 text-xs text-muted">
-              {unchangedKinds.map((kind) => (
-                <span key={kind} className="rounded border border-border bg-surface px-2 py-1">
-                  {KIND_LABELS[kind]}：{diff[kind].unchanged} 条均未变更
-                </span>
-              ))}
-            </div>
-          ) : null}
-
-          {kinds.map((kind) => (
-            <FullEntriesTree key={kind} kind={kind} group={diff[kind]} />
-          ))}
-        </div>
-      </details>
+            {kinds.map((kind) => (
+              <FullEntriesTree key={kind} kind={kind} group={diff[kind]} />
+            ))}
+          </div>
+        )}
+      </LazyDetails>
     </div>
   );
-}
+});

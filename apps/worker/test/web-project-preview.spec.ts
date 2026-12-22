@@ -1,4 +1,5 @@
 import type { ProjectDetail, ProjectPreview, ProjectPreviewKind, ProjectVariablePreview } from "@workshop/contracts";
+import { estimateWorldbookEntryTokens } from "@workshop/domain";
 import { describe, expect, it } from "vitest";
 import {
   buildProjectExternalLinksSummaryAsync,
@@ -9,7 +10,12 @@ import {
   type PreviewLoaderDeps,
   previewPreloadOrder,
 } from "../web/src/features/projects/useProjectPreview";
-import { VERSION_DRIFT_ERROR } from "../web/src/features/projects/worldbookPreview";
+import {
+  buildWorldbookGroups,
+  filterWorldbookGroups,
+  findWorldbookTokenEstimate,
+  VERSION_DRIFT_ERROR,
+} from "../web/src/features/projects/worldbookPreview";
 
 const NON_EMPTY_VARIABLE_SUMMARY: NonNullable<ProjectDetail["variableSummary"]> = {
   total: 2,
@@ -660,5 +666,32 @@ describe("project preview sequential preloading and async external links scan", 
     expect(reader.getLinksSnapshot().summary).toBeNull();
     // Confirm explicit read surfaces version drift
     expect((await reader.read("regex")).error).toBe(VERSION_DRIFT_ERROR);
+  });
+});
+
+describe("worldbook preview grouping and search filtering", () => {
+  it("matches formatted entry names on precomputed groups and preserves exact token estimates", () => {
+    const behavior = {
+      kind: "worldbook" as const,
+      position: "before_char",
+      order: 10,
+      depth: null,
+      outletName: null,
+      enabled: true,
+      constant: true,
+      selective: false,
+      selectiveLogic: null,
+      role: null,
+      strategy: "constant",
+      keys: [],
+      secondaryKeys: [],
+    };
+    const groups = buildWorldbookGroups([
+      { key: "k1", name: "背景", content: "星海设定", behavior },
+      { key: "k2", name: "规则", content: "<% const x = 1; %>", behavior: { ...behavior, order: 5 } },
+    ]);
+    const filtered = filterWorldbookGroups(groups, "[角色][星海]背景", { projectType: "角色", projectTitle: "星海" });
+    expect(filtered.flatMap((g) => g.items.map((item) => item.entry.key))).toEqual(["k1"]);
+    expect(findWorldbookTokenEstimate(filtered, "k1")).toEqual(estimateWorldbookEntryTokens("星海设定"));
   });
 });

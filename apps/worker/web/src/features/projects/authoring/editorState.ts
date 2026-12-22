@@ -96,6 +96,7 @@ export function editorActions(input: {
   hasProjectType: boolean;
   busy: boolean;
   checkingFiles: boolean;
+  checkPending?: boolean;
   metadataInvalid: boolean;
 }): EditorActions {
   if (!input.lock.canAuthor) return { kind: "none" };
@@ -110,9 +111,13 @@ export function editorActions(input: {
       disabled: input.busy || !input.hasProjectType || input.metadataInvalid,
       missingProjectType: !input.hasProjectType,
     };
-  // Review can explain invalid metadata even when saving is disabled.
-  const reviewDisabled = input.busy || input.checkingFiles;
-  return { kind: "draft", saveDisabled: reviewDisabled || input.metadataInvalid, reviewDisabled };
+  // Review can explain invalid metadata even when saving is disabled, but waits for pending local checks.
+  const baseDisabled = input.busy || input.checkingFiles;
+  return {
+    kind: "draft",
+    saveDisabled: baseDisabled || input.metadataInvalid,
+    reviewDisabled: baseDisabled || Boolean(input.checkPending),
+  };
 }
 
 export function formatVersionBadge(label: string | null | undefined, fallback: string): string {

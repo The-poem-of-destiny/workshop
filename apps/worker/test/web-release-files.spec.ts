@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { expect, it } from "vitest";
 import { DiagnosticError } from "../web/src/api";
-import { downloadRelease } from "../web/src/features/installed/releaseFiles";
+import { downloadRelease, sha256HexAsync } from "../web/src/features/installed/releaseFiles";
 
 const selected = { id: "p", publishedVersionId: "r1", entries: { worldbook: 1, regex: 1, start: 0 } };
 const text = { worldbook: '{"entries":[{"content":"字"}]}', regex: '[{"scriptName":"R","replaceString":"b"}]' };
@@ -86,4 +86,30 @@ it("hands over all verified bytes together and separates plain Chinese copy from
     /正则文件信息不完整，请重新获取整个版本。/,
     /regex 缺少文件清单项或下载地址/,
   );
+});
+
+it("computes identical SHA-256 hex across native Web Crypto and chunked fallback paths", async () => {
+  const payloadBytes = new Uint8Array(700 * 1024);
+  for (let i = 0; i < payloadBytes.length; i += 1) payloadBytes[i] = (i * 31 + 17) & 0xff;
+  const expected = createHash("sha256").update(payloadBytes).digest("hex");
+
+  const nativeHash = await sha256HexAsync(payloadBytes.buffer);
+  expect(nativeHash).toBe(expected);
+
+  const fallbackHash = await sha256HexAsync(payloadBytes.buffer, { subtle: null, chunkSize: 128 * 1024 });
+  expect(fallbackHash).toBe(expected);
+
+  const rejectingSubtle = {
+    digest: async () => {
+      throw new Error("Web Crypto unavailable");
+    },
+  };
+  const recoveredHash = await sha256HexAsync(payloadBytes.buffer, {
+    subtle: rejectingSubtle,
+    chunkSize: 256 * 1024,
+  });
+  expect(recoveredHash).toBe(expected);
+
+  const emptyExpected = createHash("sha256").update(new Uint8Array(0)).digest("hex");
+  expect(await sha256HexAsync(new ArrayBuffer(0), { subtle: null })).toBe(emptyExpected);
 });

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { migrateLocalJson } from "../web/src/features/toolbox/format-migrator";
+import {
+  migrateLocalJson,
+  migrateParsedJson,
+  parseMigrationSource,
+  serializeMigrationOutput,
+} from "../web/src/features/toolbox/format-migrator";
 
 describe("official toolbox format migrator", () => {
   it("migrates legacy worldbook JSON to canonical new format, cleans CRLF meta & internal entries", () => {
@@ -176,4 +181,27 @@ it("preserves namesake private notes and text between separate comments", () => 
   const entries = JSON.parse(out.outputJson).entries;
   expect(entries[0].content).toBe("my note");
   expect(entries[1].content).toContain("KEEP");
+});
+
+it("reuses a single parsed source across option changes without mutating it and matches deferred serialization", () => {
+  const sourceText = JSON.stringify({
+    entries: [
+      { uid: 0, comment: "[WS][DLC][角色][甲]档案", content: "正文" },
+      { uid: 1, comment: "[WS][DLC][扩展][乙]说明", content: "内容" },
+    ],
+  });
+  const parsed = parseMigrationSource(sourceText);
+  const snapshotBefore = JSON.stringify(parsed);
+
+  const asWorkshop = migrateParsedJson(parsed, { kind: "worldbook", direction: "to-new", prefixMode: "workshop" });
+  const asStripped = migrateParsedJson(parsed, { kind: "worldbook", direction: "to-new", prefixMode: "strip" });
+  const asLegacy = migrateParsedJson(parsed, { kind: "worldbook", direction: "to-legacy", prefixMode: "workshop" });
+
+  expect(JSON.stringify(parsed)).toBe(snapshotBefore);
+  expect(asWorkshop.diffs[0]?.afterName).toBe("[工坊][DLC][角色][甲]档案");
+  expect(asStripped.diffs[0]?.afterName).toBe("[DLC][角色][甲]档案");
+  expect(asLegacy.diffs[0]?.afterName).toBe("[WS][DLC][角色][甲]档案");
+  expect(serializeMigrationOutput(asStripped.output)).toBe(
+    migrateLocalJson(sourceText, { kind: "worldbook", direction: "to-new", prefixMode: "strip" }).outputJson,
+  );
 });

@@ -204,7 +204,8 @@ export function ProjectSubmissionReview({
     !filesBlocked &&
     !pendingGallery &&
     !fileError &&
-    readiness?.outcome !== "cannot_submit";
+    readiness?.outcome !== "cannot_submit" &&
+    readiness?.outcome !== "loading";
 
   const isCheckBlocked = check?.gate === "block";
   const blockingFindings = check?.blockingFindings ?? [];

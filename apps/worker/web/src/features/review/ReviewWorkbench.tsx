@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { api, formatUserError, type MyRecommendationsResponse } from "../../api";
 import { ReviewDecisionDialog } from "./ReviewDecisionDialog";
 import { ReviewEvidence } from "./ReviewEvidence";
@@ -77,6 +77,12 @@ function MyRecommendationsSection({
   );
 }
 
+function useStableCallback<Args extends unknown[], Result>(fn: (...args: Args) => Result): (...args: Args) => Result {
+  const ref = useRef(fn);
+  ref.current = fn;
+  return useCallback((...args: Args) => ref.current(...args), []);
+}
+
 export function ReviewWorkbench({
   onError,
   onNotice,
@@ -124,13 +130,24 @@ export function ReviewWorkbench({
     moveSelection,
     clearSelection,
     detail,
+    diff,
+    loadingDetail,
+    detailError,
+    diffError,
     snooze,
     busy,
     position,
     decision,
   } = queue;
-  const { checking, decisionConflict, recheck, openDecision, manualApproval, trimmedReason } = decisionState;
-  const { exporting, exportMarkdown } = evidence;
+  const { checking, decisionConflict, recheck, openDecision, manualApproval, trimmedReason, routeGate, report } =
+    decisionState;
+  const { exporting, exportMarkdown, downloadKind } = evidence;
+  const stableSelect = useStableCallback(queue.select);
+  const stableReloadDiff = useStableCallback(queue.reloadDiff);
+  const stableOpenDecision = useStableCallback(openDecision);
+  const stableDownload = useStableCallback(evidence.download);
+  const stableOnError = useStableCallback(onError);
+  const stableOnNotice = useStableCallback(onNotice);
   const hasUnsavedReason = decision !== null && detail !== null && trimmedReason.length > 0;
   useEffect(() => {
     onDirtyChange(hasUnsavedReason);
@@ -247,11 +264,23 @@ export function ReviewWorkbench({
         >
           {selectedId !== null ? conflictNotice : null}
           <ReviewEvidence
-            queue={queue}
-            decision={decisionState}
-            evidence={evidence}
-            onError={onError}
-            onNotice={onNotice}
+            selectedId={selectedId}
+            loadingDetail={loadingDetail}
+            detailError={detailError}
+            diffError={diffError}
+            detail={detail}
+            diff={diff}
+            busy={busy || loadingQueue}
+            checking={checking}
+            routeGate={routeGate}
+            report={report}
+            downloadKind={downloadKind}
+            onSelect={stableSelect}
+            onReloadDiff={stableReloadDiff}
+            onOpenDecision={stableOpenDecision}
+            onDownload={stableDownload}
+            onError={stableOnError}
+            onNotice={stableOnNotice}
           />
         </ReviewTaskDialog>
       </div>

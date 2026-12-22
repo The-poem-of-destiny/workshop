@@ -1,5 +1,4 @@
 import {
-  analyzeLocalProjectCode,
   analyzeProjectCodeV2,
   type CheckerBudgetUsage,
   type CheckerFile,
@@ -178,6 +177,23 @@ function previewFiles(
   return files;
 }
 
+function withLocalDeclarationActions(report: CheckerReport): CheckerReport {
+  let changed = false;
+  const findings = report.findings.map((finding) => {
+    if (finding.ruleId !== "VAR1" && finding.ruleId !== "VAR3") return finding;
+    const evidence = finding.riskEvidence;
+    if (!evidence || evidence.wideScopeTier === "red" || evidence.variableDeclarationAction === "confirm_wide_scope") {
+      return finding;
+    }
+    changed = true;
+    return {
+      ...finding,
+      riskEvidence: { ...evidence, variableDeclarationAction: "confirm_wide_scope" },
+    };
+  });
+  return changed ? { ...report, findings } : report;
+}
+
 export function runLocalCheck(
   pending: CheckerFile[],
   variableUsage: CheckerVariableUsage | null,
@@ -199,13 +215,13 @@ export function runLocalCheck(
       },
     };
   }
-  const options = { variableUsage, enforceVariableUsage: true, limits: LOCAL_CHECKER_LIMITS };
-  const rawReport = analyzeProjectCodeV2(files, options);
-  // Only the local engine supplies interactive declaration actions. Use exactly
-  // the same validated files and never expose the raw server findings in the panel.
-  const declarations = rawReport.findings.some((f) => f.ruleId === "VAR1" || f.ruleId === "VAR3")
-    ? analyzeLocalProjectCode(files, { ...options, includeDeclarationActions: true })
-    : rawReport;
+  const rawReport = analyzeProjectCodeV2(files, {
+    variableUsage,
+    enforceVariableUsage: true,
+    limits: LOCAL_CHECKER_LIMITS,
+  });
+  // Derive interactive declaration actions from the single full AST pass without mutating rawReport.
+  const declarations = withLocalDeclarationActions(rawReport);
   return { variablePreview: previewVariableDeclarations(files, declarations), check: authorReport(files, rawReport) };
 }
 function authorReport(files: CheckerFile[], rawReport: CheckerReport): LocalCheck {

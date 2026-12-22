@@ -38,6 +38,7 @@ export type WorldbookAsset = {
   kind: "worldbook";
   file: File;
   text: string;
+  raw: unknown;
   entries: WorldbookEntryPreview[];
 };
 
@@ -86,15 +87,34 @@ function stringItems(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
+function countCodePoints(text: string): number {
+  let count = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) i += 1;
+    }
+    count += 1;
+  }
+  return count;
+}
+
+function readWorldbookEntryName(value: unknown): string {
+  const entry = asRecord(value);
+  if (!entry) return "";
+  const comment = typeof entry.comment === "string" ? entry.comment.trim() : "";
+  const legacyName = typeof entry.name === "string" ? entry.name.trim() : "";
+  return comment || legacyName;
+}
+
 function normalizeWorldbookEntry(value: unknown, index: number, rawNameOverride?: string): WorldbookEntryPreview {
   const entry = asRecord(value) ?? {};
   const position = asRecord(entry.position);
   const contentCandidate = entry.content ?? entry.text;
   const rawContent = typeof contentCandidate === "string" ? contentCandidate : "";
   const inspectable = rawContent.replace(META_BLOCK, "");
-  const comment = typeof entry.comment === "string" ? entry.comment.trim() : "";
-  const legacyName = typeof entry.name === "string" ? entry.name.trim() : "";
-  const originalName = comment || legacyName;
+  const originalName = readWorldbookEntryName(entry);
   const order = position?.order ?? entry.order;
   const depth = position?.depth ?? entry.depth;
   return {
@@ -106,7 +126,7 @@ function normalizeWorldbookEntry(value: unknown, index: number, rawNameOverride?
     order: typeof order === "number" && Number.isFinite(order) ? order : index,
     depth: typeof depth === "number" && Number.isFinite(depth) ? depth : 4,
     enabled: entry.enabled === undefined ? entry.disable !== true : entry.enabled !== false,
-    contentChars: Array.from(inspectable).length,
+    contentChars: countCodePoints(inspectable),
     hasEjs: /<%[\s\S]*?%>/.test(inspectable),
     content: rawContent,
   };
@@ -126,27 +146,9 @@ function normalizeRegexEntry(value: unknown, index: number): RegexEntryPreview {
   return {
     scriptName: scriptName || legacyName || `正则 ${index + 1}`,
     findRegex: regexSummary(typeof entry.findRegex === "string" ? entry.findRegex : ""),
-    replaceChars: Array.from(source).length,
+    replaceChars: countCodePoints(source),
     disabled: entry.disabled === true || entry.disable === true,
     source,
-  };
-}
-
-function parseWorldbookText(text: string, rawNames?: readonly string[]): ParseResult<WorldbookEntryPreview[]> {
-  let root: unknown;
-  try {
-    root = JSON.parse(text);
-  } catch (reason) {
-    const message = reason instanceof Error ? reason.message : String(reason);
-    return { ok: false, error: `不是有效的 JSON：${message}` };
-  }
-  const validation = validateProjectContent(root, "worldbook");
-  if (!validation.valid) return { ok: false, error: validation.error };
-  return {
-    ok: true,
-    value: extractProjectEntries(root, "worldbook").map(({ entry, index }) =>
-      normalizeWorldbookEntry(entry, index, rawNames?.[index]),
-    ),
   };
 }
 
@@ -174,24 +176,39 @@ export async function loadWorldbookAsset(
   } catch {
     return { ok: false, error: `无法读取 ${file.name}，请重新选择文件。` };
   }
-  const rawParsed = parseWorldbookText(text);
-  if (!rawParsed.ok) return { ok: false, error: `${file.name}：${rawParsed.error}` };
-  if (!context) {
-    return { ok: true, value: { kind: "worldbook", file, text, entries: rawParsed.value } };
-  }
+  let root: unknown;
   try {
-    const root: unknown = JSON.parse(text);
-    markWorldbookNames(root, context);
-    text = JSON.stringify(root);
-  } catch {
-    return { ok: false, error: `${file.name}：不是有效的 JSON。` };
+    root = JSON.parse(text);
+  } catch (reason) {
+    const message = reason instanceof Error ? reason.message : String(reason);
+    return { ok: false, error: `${file.name}：不是有效的 JSON：${message}` };
   }
-  const parsed = parseWorldbookText(
-    text,
-    rawParsed.value.map((entry) => entry.rawName),
+  const initialValidation = validateProjectContent(root, "worldbook");
+  if (!initialValidation.valid) return { ok: false, error: `${file.name}：${initialValidation.error}` };
+
+  const rawEntries = extractProjectEntries(root, "worldbook");
+  if (!context) {
+    return {
+      ok: true,
+      value: {
+        kind: "worldbook",
+        file,
+        text,
+        raw: root,
+        entries: rawEntries.map(({ entry, index }) => normalizeWorldbookEntry(entry, index)),
+      },
+    };
+  }
+
+  const rawNames = rawEntries.map(({ entry }) => readWorldbookEntryName(entry));
+  markWorldbookNames(root, context);
+  text = JSON.stringify(root);
+  const postValidation = validateProjectContent(root, "worldbook");
+  if (!postValidation.valid) return { ok: false, error: `${file.name}：${postValidation.error}` };
+  const entries = extractProjectEntries(root, "worldbook").map(({ entry, index }) =>
+    normalizeWorldbookEntry(entry, index, rawNames[index]),
   );
-  if (!parsed.ok) return { ok: false, error: `${file.name}：${parsed.error}` };
-  return { ok: true, value: { kind: "worldbook", file, text, entries: parsed.value } };
+  return { ok: true, value: { kind: "worldbook", file, text, raw: root, entries } };
 }
 
 export async function loadRegexAsset(file: File): Promise<ParseResult<RegexAsset>> {
@@ -214,7 +231,7 @@ function toStartEntryPreview(item: ExtractedStartEntry): StartEntryPreview {
     category: item.category,
     rarity: item.rarity,
     bindingSummary: item.bindingSummary,
-    contentChars: Array.from(item.content).length,
+    contentChars: countCodePoints(item.content),
     content: item.content,
   };
 }

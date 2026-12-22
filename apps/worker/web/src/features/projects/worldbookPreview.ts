@@ -136,6 +136,37 @@ export function buildWorldbookGroups(entries: readonly PreviewEntry[]): Worldboo
   return groups;
 }
 
+export function filterWorldbookGroups(
+  groups: readonly WorldbookGroup[],
+  rawQuery: string,
+  formatContext: { projectType: ProjectType; projectTitle: string },
+): WorldbookGroup[] {
+  const query = rawQuery.trim().toLocaleLowerCase();
+  if (!query) return groups as WorldbookGroup[];
+  const filtered: WorldbookGroup[] = [];
+  for (const group of groups) {
+    const items = group.items.filter(({ entry }) => {
+      const formattedName = formatPreviewEntryName(entry, "worldbook", formatContext);
+      return `${formattedName} ${entry.name} ${entry.key}`.toLocaleLowerCase().includes(query);
+    });
+    if (items.length > 0) filtered.push({ meta: group.meta, items });
+  }
+  return filtered;
+}
+
+export function findWorldbookTokenEstimate(
+  groups: readonly WorldbookGroup[],
+  entryKey: string | null | undefined,
+): EntryTokenEstimate | null {
+  if (!entryKey) return null;
+  for (const group of groups) {
+    for (const item of group.items) {
+      if (item.entry.key === entryKey) return item.tokenEstimate;
+    }
+  }
+  return null;
+}
+
 function formatAuthorRange(range: { min: number; max: number }): string {
   return range.min === range.max
     ? PREVIEW_NUM_FMT.format(range.min)

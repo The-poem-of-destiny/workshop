@@ -101,6 +101,36 @@ describe("baseline-exemption domain rules", () => {
     });
     expect(result.eligible).toBe(true);
     expect(result.tier).toBe("tier0_content_identical");
+
+    // Pre-indexed content snapshots must produce identical Tier 0 normalization results.
+    const currentIndex = indexProjectContent([{ kind: "worldbook", text: currentText }]);
+    const baselineIndex = indexProjectContent([{ kind: "worldbook", text: baselineText }], {
+      normalizeWorldbookTo: { projectTitle: "新标题", projectType: "玩法机制" },
+      normalizeWorldbookFrom: { projectTitle: "旧标题", projectType: "角色" },
+    });
+    const preindexedResult = evaluateBaselineBlockingExemption({
+      hasBaseline: true,
+      metadataGate: "pass",
+      currentFiles: [{ kind: "worldbook", text: currentText }],
+      baselineFiles: [{ kind: "worldbook", text: baselineText }],
+      currentWorldbookContext: { projectTitle: "新标题", projectType: "玩法机制" },
+      baselineWorldbookContext: { projectTitle: "旧标题", projectType: "角色" },
+      currentIndex,
+      baselineIndex,
+      currentReport: {
+        gate: "accept",
+        findings: [
+          {
+            ruleId: "M1",
+            severity: "high",
+            carrierKind: "worldbook",
+            rawKey: { kind: "worldbook", container: "array", index: 0 },
+            index: 3,
+          },
+        ],
+      },
+    });
+    expect(preindexedResult).toEqual(result);
   });
 
   it("Tier 0 rejects when metadata is blocked or variable_usage manual confirmation regresses", () => {

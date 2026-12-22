@@ -1,10 +1,15 @@
 import type { VariableUsage } from "@workshop/domain";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { AuthorProject } from "../../../api";
 import type { useSavedEntries } from "./CurrentVersionEntries";
 import { collectCheckerFiles, type LocalCheck, runLocalCheck } from "./checker";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 import type { VariableDeclarationPreview } from "./variableDeclarationPreview";
+
+interface DraftCheckOutcome {
+  check: LocalCheck | null;
+  variablePreview: VariableDeclarationPreview | null;
+}
 
 export function useDraftChecks(
   entry: AuthorProject,
@@ -12,7 +17,7 @@ export function useDraftChecks(
   assets: ReturnType<typeof useDraftAssetSelection>,
   inventory: ReturnType<typeof useSavedEntries>,
   usage: VariableUsage,
-) {
+): DraftCheckOutcome {
   const editable = !context.readOnly && Boolean(context.workingVersionId);
   const changed =
     entry.workingVersionId !== context.workingVersionId ||
@@ -25,7 +30,31 @@ export function useDraftChecks(
   const regex = assets.regexUploaded ? null : assets.regexAssets;
   const start = assets.startUploaded ? null : assets.startAsset;
   const { worldbook: books, start: starts, regex: rules } = entry.project.entries;
-  return useMemo((): { check: LocalCheck | null; variablePreview: VariableDeclarationPreview | null } => {
+
+  const job = useMemo(() => {
+    if (!editable || loading || changed || fileError || !saved) return null;
+    return { saved, books, starts, rules, worldbook, regex, start, usage };
+  }, [editable, loading, changed, fileError, saved, books, starts, rules, worldbook, regex, start, usage]);
+
+  const [computed, setComputed] = useState<{ job: NonNullable<typeof job>; result: DraftCheckOutcome } | null>(null);
+
+  useEffect(() => {
+    if (!job) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      const draft = { saved: job.saved, expectedCounts: { worldbook: job.books, start: job.starts, regex: job.rules } };
+      const pending = collectCheckerFiles(job.worldbook, job.regex ?? [], job.start);
+      const result = runLocalCheck(pending, job.usage, draft);
+      if (!cancelled) setComputed({ job, result });
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [job]);
+
+  return useMemo((): DraftCheckOutcome => {
     if (!editable) return { check: null, variablePreview: null };
     if (loading) return { check: null, variablePreview: { status: "loading" } };
     if (changed || fileError || !saved) {
@@ -42,8 +71,7 @@ export function useDraftChecks(
         },
       };
     }
-    const draft = { saved, expectedCounts: { worldbook: books, start: starts, regex: rules } };
-    const pending = collectCheckerFiles(worldbook, regex ?? [], start);
-    return runLocalCheck(pending, usage, draft);
-  }, [editable, changed, loading, fileError, saved, books, starts, rules, worldbook, regex, start, usage]);
+    if (computed && computed.job === job) return computed.result;
+    return { check: null, variablePreview: { status: "loading" } };
+  }, [editable, loading, changed, fileError, saved, computed, job]);
 }

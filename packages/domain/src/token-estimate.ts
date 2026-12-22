@@ -337,28 +337,41 @@ export function estimateWorldbookRowsTokens(rows: Iterable<Record<string, unknow
   return estimate;
 }
 
+interface WorldbookTokenPreview {
+  entries: WorldbookEntryTokenSummary[];
+  estimate: WorldbookTokenEstimate;
+}
+
+export function summarizeWorldbookTokens(raw: unknown): WorldbookTokenPreview {
+  const estimate = createWorldbookTokenEstimate();
+  const entries: WorldbookEntryTokenSummary[] = [];
+
+  for (const { entry, entryKey } of extractProjectEntries(raw, "worldbook")) {
+    const content = typeof entry.content === "string" ? entry.content : "";
+    const { tokens, hasEjs, isPureDynamic } = estimateWorldbookEntryTokens(content);
+    const enabled = resolveWorldbookEntryEnabled(entry);
+    const bucket = !enabled
+      ? "disabled"
+      : resolveWorldbookEntryStrategy(entry) === "constant"
+        ? "constant"
+        : "conditional";
+    addWorldbookRowTokenContribution(estimate, { tokens, bucket, hasEjs: enabled && hasEjs });
+    const name =
+      [entry.comment, entry.name].find(
+        (value): value is string => typeof value === "string" && value.trim().length > 0,
+      ) ?? entryKey;
+    entries.push({ entryKey, name: name.trim(), enabled, staticTokens: tokens, hasEjs, isPureDynamic });
+  }
+
+  return { entries, estimate };
+}
+
 export function estimateWorldbookTokens(raw: unknown): WorldbookTokenEstimate {
   return estimateWorldbookRowsTokens(extractProjectEntries(raw, "worldbook").map(({ entry }) => entry));
 }
 
 export function extractWorldbookEntryTokenSummaries(raw: unknown): WorldbookEntryTokenSummary[] {
-  return extractProjectEntries(raw, "worldbook").map(({ entry, entryKey }) => {
-    const content = typeof entry.content === "string" ? entry.content : "";
-    const { tokens, hasEjs, isPureDynamic } = estimateWorldbookEntryTokens(content);
-    const enabled = resolveWorldbookEntryEnabled(entry);
-    const name =
-      [entry.comment, entry.name].find(
-        (value): value is string => typeof value === "string" && value.trim().length > 0,
-      ) ?? entryKey;
-    return {
-      entryKey,
-      name: name.trim(),
-      enabled,
-      staticTokens: tokens,
-      hasEjs,
-      isPureDynamic,
-    };
-  });
+  return summarizeWorldbookTokens(raw).entries;
 }
 
 /**

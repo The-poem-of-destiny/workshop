@@ -1,10 +1,5 @@
 import type { AuthorTokenEstimateContract } from "@workshop/contracts";
-import {
-  estimateWorldbookEntryTokens,
-  type ProjectType,
-  summarizeVariableUsage,
-  type VariableUsageSummary,
-} from "@workshop/domain";
+import { type ProjectType, summarizeVariableUsage, type VariableUsageSummary } from "@workshop/domain";
 import { clsx } from "clsx";
 import { ArrowLeft, Layers, Link2, Maximize2, RefreshCcw, Variable } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -33,6 +28,8 @@ import { variableHighestRiskBadge } from "./variableRiskLabels";
 import {
   buildWorldbookGroups,
   defaultPreviewKind,
+  filterWorldbookGroups,
+  findWorldbookTokenEstimate,
   formatPreviewEntryName,
   PREVIEW_KIND_META,
   PREVIEW_KINDS,
@@ -98,7 +95,13 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
   };
 
   const totalLoaded = previewData?.entries.length ?? 0;
+  const allWorldbookGroups = useMemo(
+    () => (previewKind === "worldbook" && previewData ? buildWorldbookGroups(previewData.entries) : []),
+    [previewKind, previewData],
+  );
+
   const filteredEntries = useMemo(() => {
+    if (previewKind === "worldbook") return [];
     const query = previewSearch.trim().toLocaleLowerCase();
     return (previewData?.entries ?? []).filter((entry) => {
       if (!query) return true;
@@ -108,8 +111,8 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
   }, [previewData, previewSearch, previewKind, formatContext]);
 
   const worldbookGroups = useMemo(
-    () => (previewKind === "worldbook" ? buildWorldbookGroups(filteredEntries) : []),
-    [previewKind, filteredEntries],
+    () => (previewKind === "worldbook" ? filterWorldbookGroups(allWorldbookGroups, previewSearch, formatContext) : []),
+    [previewKind, allWorldbookGroups, previewSearch, formatContext],
   );
 
   const orderedEntries = useMemo(
@@ -123,9 +126,8 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
     ? orderedEntries.findIndex((entry) => entry.key === selectedPreview.key)
     : -1;
   const selectedTokenEstimate = useMemo(
-    () =>
-      previewKind === "worldbook" && selectedPreview ? estimateWorldbookEntryTokens(selectedPreview.content) : null,
-    [previewKind, selectedPreview],
+    () => (previewKind === "worldbook" ? findWorldbookTokenEstimate(worldbookGroups, selectedPreview?.key) : null),
+    [previewKind, worldbookGroups, selectedPreview?.key],
   );
   const variableSummary = useMemo(
     () =>
