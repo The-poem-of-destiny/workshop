@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { roleSchema, visibilitySchema } from "./common.js";
+import {
+  NOTIFICATION_KINDS,
+  notificationKindSchema,
+  roleSchema,
+  unreadNotificationsByKindSchema,
+  visibilitySchema,
+} from "./common.js";
 
 export const UNREAD_NOTIFICATION_CAP = 100;
 
@@ -104,12 +110,14 @@ export const notificationsListResponseSchema = z.object({
   items: z.array(notificationItemSchema),
   nextCursor: z.string().nullable(),
   unreadCount: z.number().int().nonnegative(),
+  unreadByKind: unreadNotificationsByKindSchema,
 });
 
 export type NotificationsListResponse = z.infer<typeof notificationsListResponseSchema>;
 
 export const notificationsUnreadResponseSchema = z.object({
   unreadCount: z.number().int().nonnegative(),
+  unreadByKind: unreadNotificationsByKindSchema,
 });
 
 export type NotificationsUnreadResponse = z.infer<typeof notificationsUnreadResponseSchema>;
@@ -119,6 +127,7 @@ export const notificationsReadRequestSchema = z.union([
     .object({
       all: z.literal(true),
       before: z.string().datetime({ offset: true }).optional(),
+      kinds: z.array(notificationKindSchema).min(1).max(NOTIFICATION_KINDS.length).optional(),
     })
     .strict(),
   z
@@ -133,6 +142,7 @@ export type NotificationsReadRequest = z.infer<typeof notificationsReadRequestSc
 export const notificationsReadResponseSchema = z.object({
   updated: z.number().int().nonnegative(),
   unreadCount: z.number().int().nonnegative(),
+  unreadByKind: unreadNotificationsByKindSchema,
 });
 
 export type NotificationsReadResponse = z.infer<typeof notificationsReadResponseSchema>;

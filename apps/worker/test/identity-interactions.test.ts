@@ -129,6 +129,7 @@ describe("identity and interactions", () => {
       },
       canAuthor: false,
       unreadNotificationsCount: 0,
+      unreadNotificationsByKind: {},
     });
   });
 

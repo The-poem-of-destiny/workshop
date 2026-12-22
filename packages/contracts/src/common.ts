@@ -125,6 +125,22 @@ export const policyAcceptanceResponseSchema = z.object({
 
 export type PolicyAcceptanceResponse = z.infer<typeof policyAcceptanceResponseSchema>;
 
+export const NOTIFICATION_KINDS = [
+  "submission_approved",
+  "submission_rejected",
+  "discovery_featured",
+  "project_recommended",
+  "project_admin_action",
+  "member_role_changed",
+  "member_unbanned",
+] as const;
+
+export const notificationKindSchema = z.enum(NOTIFICATION_KINDS);
+export type NotificationKind = z.infer<typeof notificationKindSchema>;
+
+export const unreadNotificationsByKindSchema = z.partialRecord(notificationKindSchema, z.number().int().nonnegative());
+export type UnreadNotificationsByKind = z.infer<typeof unreadNotificationsByKindSchema>;
+
 export const meResponseSchema = z.object({
   user: z.object({
     id: z.string(),
@@ -139,6 +155,7 @@ export const meResponseSchema = z.object({
   policy: userPolicyStateSchema,
   canAuthor: z.boolean(),
   unreadNotificationsCount: z.number().int().nonnegative().default(0),
+  unreadNotificationsByKind: unreadNotificationsByKindSchema.optional(),
 });
 
 export type MeResponse = z.infer<typeof meResponseSchema>;

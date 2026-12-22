@@ -289,6 +289,7 @@ function useSelectedProjectDetail(discordPrompt: DiscordPromptTarget | null) {
 function useInboxNavigation({
   me,
   unreadNotificationsCount,
+  unreadNotificationsByKind,
   completePolicy,
   reviewer,
   selected,
@@ -304,6 +305,7 @@ function useInboxNavigation({
 }: {
   me: ReturnType<typeof useWorkshopSession>["me"];
   unreadNotificationsCount: number;
+  unreadNotificationsByKind: ReturnType<typeof useWorkshopSession>["unreadNotificationsByKind"];
   completePolicy: ReturnType<typeof useWorkshopSession>["completePolicy"];
   reviewer: boolean;
   selected: ProjectSummary | null;
@@ -322,6 +324,7 @@ function useInboxNavigation({
   const inbox = useInboxNotifications({
     me,
     initialUnreadCount: unreadNotificationsCount,
+    initialUnreadByKind: unreadNotificationsByKind,
     policyCompletedSeq,
     open: inboxOpen,
   });
@@ -591,6 +594,7 @@ export function App() {
     me,
     canAuthor,
     unreadNotificationsCount,
+    unreadNotificationsByKind,
     pendingPolicyUser,
     policyState,
     policyDialogOpen,
@@ -681,6 +685,7 @@ export function App() {
     useInboxNavigation({
       me,
       unreadNotificationsCount,
+      unreadNotificationsByKind,
       completePolicy,
       reviewer,
       selected,
@@ -719,7 +724,7 @@ export function App() {
         hostToolbar={hostToolbar}
         hostBuildStamp={Boolean(webBuildHostOrigin())}
         me={me}
-        unreadNotificationsCount={inbox.unreadCount}
+        unreadNotificationsCount={inbox.badgeUnreadCount}
         onOpenInbox={() => setInboxOpen(true)}
         onOpenSubmissionToken={agentTools.openSubmissionTokenDialog}
         pendingPolicyUser={pendingPolicyUser}

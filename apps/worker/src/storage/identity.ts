@@ -11,7 +11,7 @@ import {
   evaluatePolicyQuiz,
   hasAcceptedCurrentPolicy,
 } from "@workshop/domain";
-import { countUnreadNotifications } from "./notifications.js";
+import { getUnreadNotificationSummary } from "./notifications.js";
 import { hashSessionToken } from "./sessions.js";
 
 interface UserRow {
@@ -45,10 +45,10 @@ export async function getMe(
   if (!row) return null;
   const requiresHomeGuild = Boolean(authorGuildId?.trim());
   const policyAccepted = hasAcceptedCurrentPolicy(row.policy_accepted_version);
-  const unreadNotificationsCount =
+  const unreadSummary =
     options?.includeUnreadNotifications === false || row.banned_at !== null || !policyAccepted
-      ? 0
-      : await countUnreadNotifications(db, row.id);
+      ? { unreadCount: 0, unreadByKind: {} }
+      : await getUnreadNotificationSummary(db, row.id);
   return {
     user: {
       id: row.id,
@@ -67,7 +67,8 @@ export async function getMe(
       accepted: policyAccepted,
     },
     canAuthor: row.role !== "member" || !requiresHomeGuild || Boolean(row.in_home_guild),
-    unreadNotificationsCount,
+    unreadNotificationsCount: unreadSummary.unreadCount,
+    unreadNotificationsByKind: unreadSummary.unreadByKind,
   };
 }
 

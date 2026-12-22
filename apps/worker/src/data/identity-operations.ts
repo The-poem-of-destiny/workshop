@@ -1,6 +1,7 @@
 import type {
   ExperienceNote,
   ExperienceNoteInput,
+  NotificationKind,
   NotificationsReadRequest,
   PolicyAcceptanceInput,
 } from "@workshop/contracts";
@@ -152,7 +153,7 @@ export type IdentityMeOperation =
   | { kind: "submissions"; projectId: string }
   | { kind: "subscriptions" }
   | { kind: "recommendations" }
-  | { kind: "notifications"; limit: number; cursor?: string; unreadOnly?: boolean }
+  | { kind: "notifications"; limit: number; cursor?: string; unreadOnly?: boolean; kinds?: NotificationKind[] }
   | { kind: "notifications_unread" }
   | { kind: "notifications_read"; input: NotificationsReadRequest }
   | { kind: "state"; ids: string[] }
@@ -289,11 +290,12 @@ export async function identityMe(env: DataEnv, token: string, operation: Identit
         limit: operation.limit,
         cursor: operation.cursor,
         unreadOnly: operation.unreadOnly,
+        kinds: operation.kinds,
       });
     case "notifications_unread":
       return {
         ok: true as const,
-        data: { unreadCount: await notifications.countUnreadNotifications(env.DB, session.userId) },
+        data: await notifications.getUnreadNotificationSummary(env.DB, session.userId),
       };
     case "notifications_read":
       return {
