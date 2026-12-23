@@ -5,7 +5,7 @@ import type {
   InstallPreview,
   InstallScan,
 } from "@workshop/contracts/install";
-import { cloneValue } from "@workshop/domain";
+import { cloneValue, isRegExp } from "@workshop/domain";
 import { extractStartPackEntries, type PackKind, type StartContentPack } from "@workshop/domain/start-pack";
 import { entryIdentity, LEGACY_META_BLOCK, LEGACY_META_END, LEGACY_META_START } from "./workshop-yaml.js";
 export type Row = {
@@ -138,6 +138,18 @@ export type SessionComparison = {
   book: Row[];
   authorTokenEstimate?: InstallInstance["authorTokenEstimate"];
 };
+export type ComparisonCacheLookup = {
+  instanceId: string;
+  projectId: string;
+  version: string;
+  character: string | null;
+  hasBook: boolean;
+};
+export interface ComparisonCache {
+  get(query: ComparisonCacheLookup): SessionComparison | undefined;
+  set(instanceId: string, projectId: string, worldbook: string | null, comparison: SessionComparison): void;
+  delete(instanceId: string): void;
+}
 export type Plan = {
   keepStart: boolean;
   keepRegex: boolean;
@@ -191,6 +203,7 @@ export interface InstallHost {
   createBook(name: string): Promise<unknown>;
   records(): Record<string, RecordSet>;
   saveRecords(update: (latest: Record<string, RecordSet>) => Record<string, RecordSet>): Promise<unknown>;
+  comparisonCache?: ComparisonCache;
   withInstallLock?<T>(operation: () => Promise<T>): Promise<T>;
   uuid(): string;
 }
@@ -208,7 +221,7 @@ export const REGEX_RECORD = "poem-workshop-regex-meta:v1\n";
 export const guidance = "请先备份相关世界书或角色卡，再按提示预览确认清理，或核对后重新安装。";
 export const copy = <T>(value: T): T => cloneValue(value);
 export function stable(value: unknown): string {
-  if (value instanceof RegExp) return stable({ $regexp: value.source, flags: value.flags });
+  if (isRegExp(value)) return stable({ $regexp: value.source, flags: value.flags });
   if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
   if (value && typeof value === "object")
     return `{${Object.entries(value)

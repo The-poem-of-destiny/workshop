@@ -5,7 +5,7 @@ import { Button } from "../components/ui/button";
 import type { InstalledItem } from "../features/installed/Installed";
 import { ManualContentWorkspace } from "../features/installed/ManualContent";
 import type { useHostConnection } from "../features/installed/useHostConnection";
-import { runBatchInstall, runBatchUpdate } from "../features/installed/useHostMutations";
+import { ensureBatchLogin, runBatchInstall, runBatchUpdate } from "../features/installed/useHostMutations";
 import type { useInstalledProjects } from "../features/installed/useInstalledProjects";
 import type { EditorTabId } from "../features/projects/authoring/editorState";
 import { useCoverWrites } from "../features/projects/authoring/useCoverWrites";
@@ -359,6 +359,7 @@ export function WorkshopWorkspaces({
         onMigrate={(item) => instanceOperation(item, "migrate")}
         onReinstall={() => void setView("browse")}
         onInspect={inspectInstall}
+        onBeforeBatchUpdate={ensureBatchLogin}
         onBatchUpdate={runBatchUpdate}
       />
       {import.meta.env.VITE_WORKSHOP_MANUAL_ASSOCIATION === "1" ? <ManualContentWorkspace /> : null}

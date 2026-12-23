@@ -124,6 +124,46 @@ it("preserves uncertain confirm receipts from new and legacy hosts without maski
   }
 });
 
+it("defaults write bridge operations to 90s timeout and read operations to 30s timeout", async () => {
+  vi.useFakeTimers();
+  const origin = "https://tavern.example";
+  vi.stubGlobal("window", {
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    setTimeout: globalThis.setTimeout,
+  });
+  const source = { postMessage: vi.fn() };
+  const bridge = createInstallBridge({
+    origin,
+    source: source as unknown as Window,
+    getInstallBlock: () => null,
+  });
+  try {
+    const scanPromise = bridge.scan(["A"]).catch((reason) => reason);
+    const confirmPromise = bridge.confirm("p1").catch((reason) => reason);
+    let confirmSettled = false;
+    void confirmPromise.then(() => {
+      confirmSettled = true;
+    });
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    const scanErr = await scanPromise;
+    expect(scanErr).toBeInstanceOf(Error);
+    expect(scanErr.message).toContain("超时");
+    expect(confirmSettled).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(confirmSettled).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    const confirmErr = await confirmPromise;
+    expect(confirmErr).toBeInstanceOf(UncertainInstallError);
+  } finally {
+    bridge.dispose();
+    vi.useRealTimers();
+  }
+});
+
 it("preserves conflict warnings when a worldbook label resembles a network or abort error", () => {
   for (const name of ["Load Failed", "Aborted Futures"]) {
     const warning = `安装位置存在冲突或无法识别的记录：目标世界书「${name}」（安装记录无法识别）。请在「已安装模组」开始扫描，查看「待核对内容」。`;

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { clientAuth, tokens } from "./harness.mjs";
+import { clientAuth, sleep, tokens } from "./harness.mjs";
 
 export async function runTavernClientCheck(
   { browser, check, clientOutput, base, observePage, screenshot, api },
@@ -16,6 +16,7 @@ export async function runTavernClientCheck(
   const bundle = path.join(clientOutput, "index.js");
   await checkMenuRecovery({ browser, check, observePage }, bundle);
   await checkScreenshotBuild({ browser, check, base, observePage }, bundle);
+  await checkBatchUpdateAfterColdReload({ browser, check, base, observePage, api }, bundle);
   await check("published book and rule retain their shared ownership after a cold Tavern scan", async () => {
     const page = await browser.newPage({ serviceWorkers: "block" });
     await observePage(page);
@@ -441,6 +442,237 @@ async function checkScreenshotBuild({ browser, check, base, observePage }, bundl
       await page.close();
     }
   });
+}
+
+async function publishBatchFixtureProject(api, title, bodyText) {
+  const created = await api(
+    "/api/v1/projects",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title,
+        description: "batch update e2e fixture",
+        projectType: "世界与事件",
+        includedTypes: [],
+        tags: ["人类", "单次事件", "e2e-batch"],
+      }),
+    },
+    tokens.author,
+  );
+  assert.equal(created.response.status, 201, `create ${title}: ${created.body}`);
+  const project = JSON.parse(created.body);
+  const worldbook = JSON.stringify({ entries: [{ uid: 1, comment: title, key: [title], content: bodyText }] });
+  const upload = await api(
+    `/api/v1/projects/${project.project.id}/versions/${project.workingVersionId}/files/worldbook`,
+    {
+      method: "PUT",
+      headers: { "content-type": "application/json", "if-match": String(project.rowVersion) },
+      body: worldbook,
+    },
+    tokens.author,
+  );
+  assert.equal(upload.response.status, 200, `upload ${title}: ${upload.body}`);
+  let rowVersion = JSON.parse(upload.body).rowVersion;
+  const visibility = await api(
+    `/api/v1/projects/${project.project.id}/visibility`,
+    {
+      method: "PATCH",
+      headers: { "content-type": "application/json", "if-match": String(rowVersion) },
+      body: JSON.stringify({ visibility: "public" }),
+    },
+    tokens.author,
+  );
+  assert.equal(visibility.response.status, 200, `visibility ${title}: ${visibility.body}`);
+  rowVersion = JSON.parse(visibility.body).rowVersion;
+  const submit = await api(
+    `/api/v1/projects/${project.project.id}/versions/${project.workingVersionId}/submit`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json", "if-match": String(rowVersion) },
+      body: JSON.stringify({ gate: "pass" }),
+    },
+    tokens.author,
+  );
+  assert.equal(submit.response.status, 201, `submit ${title}: ${submit.body}`);
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const detail = await api(`/api/v1/projects/${project.project.id}`);
+    if (detail.response.status === 200) {
+      return { id: project.project.id, title, versionId: JSON.parse(detail.body).publishedVersionId };
+    }
+    await sleep(250);
+  }
+  throw new Error(`Timed out waiting for ${title} publication`);
+}
+
+async function publishNextBatchVersion(api, projectId, title, bodyText) {
+  const draft = await api(`/api/v1/projects/${projectId}/draft`, {}, tokens.author);
+  assert.equal(draft.response.status, 200, `draft ${title}: ${draft.body}`);
+  let rowVersion = JSON.parse(draft.body).rowVersion;
+  const revision = await api(
+    `/api/v1/projects/${projectId}/versions`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json", "if-match": String(rowVersion) },
+      body: JSON.stringify({ title }),
+    },
+    tokens.author,
+  );
+  assert.equal(revision.response.status, 201, `revision ${title}: ${revision.body}`);
+  const next = JSON.parse(revision.body);
+  rowVersion = next.rowVersion;
+  const worldbook = JSON.stringify({ entries: [{ uid: 1, comment: title, key: [title], content: bodyText }] });
+  const upload = await api(
+    `/api/v1/projects/${projectId}/versions/${next.versionId}/files/worldbook`,
+    {
+      method: "PUT",
+      headers: { "content-type": "application/json", "if-match": String(rowVersion) },
+      body: worldbook,
+    },
+    tokens.author,
+  );
+  assert.equal(upload.response.status, 200, `upload vNext ${title}: ${upload.body}`);
+  rowVersion = JSON.parse(upload.body).rowVersion;
+  const submit = await api(
+    `/api/v1/projects/${projectId}/versions/${next.versionId}/submit`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json", "if-match": String(rowVersion) },
+      body: JSON.stringify({ gate: "pass" }),
+    },
+    tokens.author,
+  );
+  assert.equal(submit.response.status, 201, `submit vNext ${title}: ${submit.body}`);
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const mine = await api("/api/v1/me/projects", {}, tokens.author);
+    assert.equal(mine.response.status, 200);
+    const entry = JSON.parse(mine.body).items.find((item) => item.project.id === projectId);
+    if (entry?.project.publishedVersionId === next.versionId) return next.versionId;
+    await sleep(250);
+  }
+  throw new Error(`Timed out waiting for ${title} successor publication`);
+}
+
+async function checkBatchUpdateAfterColdReload({ browser, check, base, observePage, api }, bundle) {
+  await check(
+    "batch update updates journalFree installs cleanly after cold reload and supports baselineUnknown opt-in",
+    async () => {
+      const first = await publishBatchFixtureProject(api, "E2E Batch Alpha", "alpha-v1");
+      const second = await publishBatchFixtureProject(api, "E2E Batch Beta", "beta-v1");
+      const legacy = await publishBatchFixtureProject(api, "E2E Batch Legacy", "legacy-v1");
+      const page = await browser.newPage({ serviceWorkers: "block" });
+      try {
+        await observePage(page);
+        await page.addInitScript((token) => {
+          if (location.origin === "https://site.test") localStorage.setItem("cw_session_token", token);
+        }, tokens.member);
+        await page.route("https://host.site.test/", (route) =>
+          route.fulfill({ contentType: "text/html", body: "<body></body>" }),
+        );
+        await page.route("https://site.test/**", async (route) => {
+          const { pathname, search } = new URL(route.request().url());
+          await route.fulfill({ response: await route.fetch({ url: base + pathname + search }) });
+        });
+        const site = page.frameLocator("iframe");
+        const loadAuthenticatedClient = async () => {
+          await loadClient(page, bundle);
+          await site.getByRole("button", { name: /账号菜单/ }).waitFor();
+        };
+        await loadAuthenticatedClient();
+
+        const installFromBrowse = async (proj) => {
+          await site
+            .getByRole("region", { name: "作品目录" })
+            .getByRole("button", { name: proj.title, exact: true })
+            .click();
+          await site.getByRole("button", { name: /安装到角色卡/ }).click();
+          await site.getByRole("button", { name: "安装", exact: true }).click();
+          await site.getByRole("button", { name: "确认安装", exact: true }).click();
+          await site.getByRole("button", { name: "完成", exact: true }).click();
+          await site
+            .getByRole("dialog", { name: proj.title, exact: true })
+            .getByRole("button", { name: "关闭", exact: true })
+            .click();
+        };
+
+        // Install two projects (v1) cleanly via real UI.
+        for (const proj of [first, second]) {
+          await installFromBrowse(proj);
+        }
+        // Verify persistent comparison cache exists and ownership journal was NOT written.
+        const storageKeys = await page.evaluate(() => Object.keys(localStorage));
+        assert.ok(
+          storageKeys.some((key) => key.startsWith("cw_install_baselines_v1")),
+          `expected persistent comparison cache key in ${storageKeys.join(",")}`,
+        );
+        assert.ok(
+          !storageKeys.some((key) => key.startsWith("cw_install_instances_v1")),
+          "journalFree installs must not write cw_install_instances_v1",
+        );
+
+        // Publish v2 for both projects.
+        await publishNextBatchVersion(api, first.id, first.title, "alpha-v2");
+        await publishNextBatchVersion(api, second.id, second.title, "beta-v2");
+
+        // Reopen host page completely (cold reload keeping localStorage) and batch update cleanly.
+        await loadAuthenticatedClient();
+        await site.getByRole("banner").getByRole("button", { name: "已安装", exact: true }).click();
+        await site.getByRole("button", { name: "开始扫描" }).click();
+        await site.getByRole("button", { name: "一键更新全部（2）", exact: true }).click();
+        const batchDialog = site.getByRole("dialog", { name: "一键更新全部", exact: true });
+        await batchDialog.waitFor();
+        await batchDialog.getByRole("button", { name: "开始更新（2）", exact: true }).click();
+        await batchDialog.getByRole("status").filter({ hasText: "成功 2 项" }).waitFor();
+        await batchDialog.getByRole("button", { name: "关闭", exact: true }).first().click();
+        const bookAfterV2 = await page.evaluate(() => localStorage.getItem("book") ?? "");
+        assert.ok(bookAfterV2.includes("alpha-v2") && bookAfterV2.includes("beta-v2"), "both projects updated to v2");
+
+        // Install a third project (v1), clear comparison storage to simulate cleared browser/legacy install,
+        // publish v2 for it, and verify the explicit baselineUnknown opt-in path.
+        await loadAuthenticatedClient();
+        await installFromBrowse(legacy);
+        await page.evaluate(() => {
+          for (const key of Object.keys(localStorage)) {
+            if (key.startsWith("cw_install_baselines_v1")) localStorage.removeItem(key);
+          }
+        });
+        await publishNextBatchVersion(api, legacy.id, legacy.title, "legacy-v2");
+
+        await loadAuthenticatedClient();
+        await site.getByRole("banner").getByRole("button", { name: "已安装", exact: true }).click();
+        await site.getByRole("button", { name: "开始扫描" }).click();
+        await site.getByRole("button", { name: "一键更新全部（1）", exact: true }).click();
+        const optInDialog = site.getByRole("dialog", { name: "一键更新全部", exact: true });
+        await optInDialog.waitFor();
+        const startDisabled = optInDialog.getByRole("button", { name: "开始更新（0）", exact: true });
+        await startDisabled.waitFor();
+        assert.equal(await startDisabled.isDisabled(), true, "baselineUnknown items must not run until opted in");
+        await optInDialog.getByRole("checkbox").check();
+        await optInDialog.getByRole("button", { name: "开始更新（1）", exact: true }).click();
+        await optInDialog.getByRole("status").filter({ hasText: "成功 1 项" }).waitFor();
+        await optInDialog.getByRole("button", { name: "关闭", exact: true }).first().click();
+        const bookAfterOptIn = await page.evaluate(() => localStorage.getItem("book") ?? "");
+        assert.ok(bookAfterOptIn.includes("legacy-v2"), "opt-in updated baselineUnknown project to v2");
+      } finally {
+        await page.close();
+        for (const proj of [first, second, legacy]) {
+          const draft = await api(`/api/v1/projects/${proj.id}/draft`, {}, tokens.author);
+          if (draft.response.status === 200) {
+            const { rowVersion } = JSON.parse(draft.body);
+            await api(
+              `/api/v1/projects/${proj.id}/visibility`,
+              {
+                method: "PATCH",
+                headers: { "content-type": "application/json", "if-match": String(rowVersion) },
+                body: JSON.stringify({ visibility: "unlisted" }),
+              },
+              tokens.author,
+            );
+          }
+        }
+      }
+    },
+  );
 }
 
 async function loadClient(page, bundle) {
