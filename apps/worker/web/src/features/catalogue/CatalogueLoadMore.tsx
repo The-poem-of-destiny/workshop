@@ -2,15 +2,23 @@ import { clsx } from "clsx";
 import { ArrowUp, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CATALOGUE_LOAD_MORE_BTN_CLASS } from "../projects/CardMetaParts";
-
-const TOUCH_THRESHOLD_PX = 56;
-const TOUCH_MAX_PULL_PX = 92;
-const WHEEL_THRESHOLD = 420;
-const WHEEL_DECAY_MS = 900;
+import {
+  computeTouchPullPx,
+  INITIAL_WHEEL_LOAD_STATE,
+  isViewportAtBottom,
+  stepWheelLoad,
+  TOUCH_THRESHOLD_PX,
+  WHEEL_DECAY_MS,
+  type WheelLoadState,
+} from "./bottomLoadGesture";
 
 function isAtPageBottom(): boolean {
-  const doc = document.documentElement;
-  return window.innerHeight + window.scrollY >= doc.scrollHeight - 4;
+  const doc = document.scrollingElement ?? document.documentElement;
+  return isViewportAtBottom({
+    innerHeight: window.innerHeight,
+    scrollY: window.scrollY,
+    scrollHeight: doc.scrollHeight,
+  });
 }
 
 function useBottomPullToLoad(enabled: boolean, onLoadMore: () => void) {
@@ -18,19 +26,12 @@ function useBottomPullToLoad(enabled: boolean, onLoadMore: () => void) {
   const [wheelProgress, setWheelProgress] = useState(0);
   const touchStartYRef = useRef<number | null>(null);
   const pullPxRef = useRef(0);
-  const wheelAccumRef = useRef(0);
+  const wheelStateRef = useRef<WheelLoadState>(INITIAL_WHEEL_LOAD_STATE);
   const wheelDecayRef = useRef<number | null>(null);
+  const onLoadMoreRef = useRef(onLoadMore);
+  onLoadMoreRef.current = onLoadMore;
 
   useEffect(() => {
-    if (!enabled) {
-      touchStartYRef.current = null;
-      pullPxRef.current = 0;
-      wheelAccumRef.current = 0;
-      setPullPx(0);
-      setWheelProgress(0);
-      return;
-    }
-
     function clearWheelDecay(): void {
       if (wheelDecayRef.current !== null) {
         window.clearTimeout(wheelDecayRef.current);
@@ -38,9 +39,33 @@ function useBottomPullToLoad(enabled: boolean, onLoadMore: () => void) {
       }
     }
 
+    function resetWheel(): void {
+      clearWheelDecay();
+      if (wheelStateRef.current.accum > 0 || wheelStateRef.current.expiresAtMs !== null) {
+        wheelStateRef.current = INITIAL_WHEEL_LOAD_STATE;
+        setWheelProgress(0);
+      }
+    }
+
+    function resetTouch(): void {
+      touchStartYRef.current = null;
+      if (pullPxRef.current !== 0) {
+        pullPxRef.current = 0;
+        setPullPx(0);
+      }
+    }
+
+    if (!enabled) {
+      resetTouch();
+      wheelStateRef.current = INITIAL_WHEEL_LOAD_STATE;
+      clearWheelDecay();
+      setWheelProgress(0);
+      return;
+    }
+
     function onTouchStart(event: TouchEvent): void {
       if (event.touches.length !== 1 || !isAtPageBottom()) {
-        touchStartYRef.current = null;
+        resetTouch();
         return;
       }
       touchStartYRef.current = event.touches[0]?.clientY ?? null;
@@ -49,73 +74,74 @@ function useBottomPullToLoad(enabled: boolean, onLoadMore: () => void) {
     function onTouchMove(event: TouchEvent): void {
       if (touchStartYRef.current === null || event.touches.length !== 1) return;
       const currentY = event.touches[0]?.clientY ?? touchStartYRef.current;
-      const rawDelta = touchStartYRef.current - currentY;
-      if (rawDelta <= 0 || !isAtPageBottom()) {
-        if (pullPxRef.current !== 0) {
-          pullPxRef.current = 0;
-          setPullPx(0);
-        }
-        return;
+      const nextPull = computeTouchPullPx(touchStartYRef.current, currentY, isAtPageBottom());
+      if (nextPull !== pullPxRef.current) {
+        pullPxRef.current = nextPull;
+        setPullPx(nextPull);
       }
-      const damped = Math.min(TOUCH_MAX_PULL_PX, Math.round(rawDelta * 0.45));
-      pullPxRef.current = damped;
-      setPullPx(damped);
     }
 
     function onTouchEnd(): void {
       const pulled = pullPxRef.current;
-      touchStartYRef.current = null;
-      pullPxRef.current = 0;
-      setPullPx(0);
+      resetTouch();
       if (pulled >= TOUCH_THRESHOLD_PX) {
-        onLoadMore();
+        onLoadMoreRef.current();
       }
     }
 
+    function onTouchCancel(): void {
+      resetTouch();
+    }
+
     function onWheel(event: WheelEvent): void {
-      if (event.deltaY <= 0 || !isAtPageBottom()) {
-        if (wheelAccumRef.current > 0) {
-          wheelAccumRef.current = 0;
+      const result = stepWheelLoad(wheelStateRef.current, {
+        deltaY: event.deltaY,
+        deltaMode: event.deltaMode,
+        pageHeight: window.innerHeight,
+        atBottom: isAtPageBottom(),
+        nowMs: Date.now(),
+      });
+      wheelStateRef.current = result.state;
+      setWheelProgress((prev) => (prev === result.progress ? prev : result.progress));
+
+      if (result.timer === "clear") {
+        clearWheelDecay();
+      } else if (result.timer === "restart") {
+        clearWheelDecay();
+        wheelDecayRef.current = window.setTimeout(() => {
+          wheelStateRef.current = INITIAL_WHEEL_LOAD_STATE;
           setWheelProgress(0);
-          clearWheelDecay();
-        }
-        return;
-      }
-      const clampedDelta = Math.min(180, event.deltaY);
-      const nextAccum = wheelAccumRef.current + clampedDelta;
-      wheelAccumRef.current = nextAccum;
-      const ratio = Math.min(1, nextAccum / WHEEL_THRESHOLD);
-      setWheelProgress(ratio);
-      clearWheelDecay();
-
-      if (nextAccum >= WHEEL_THRESHOLD) {
-        wheelAccumRef.current = 0;
-        setWheelProgress(0);
-        onLoadMore();
-        return;
+          wheelDecayRef.current = null;
+        }, WHEEL_DECAY_MS);
       }
 
-      wheelDecayRef.current = window.setTimeout(() => {
-        wheelAccumRef.current = 0;
-        setWheelProgress(0);
-        wheelDecayRef.current = null;
-      }, WHEEL_DECAY_MS);
+      if (result.trigger) {
+        onLoadMoreRef.current();
+      }
+    }
+
+    function onScroll(): void {
+      if (wheelStateRef.current.accum > 0 && !isAtPageBottom()) {
+        resetWheel();
+      }
     }
 
     window.addEventListener("touchstart", onTouchStart, { passive: true });
     window.addEventListener("touchmove", onTouchMove, { passive: true });
     window.addEventListener("touchend", onTouchEnd, { passive: true });
-    window.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    window.addEventListener("touchcancel", onTouchCancel, { passive: true });
     window.addEventListener("wheel", onWheel, { passive: true });
+    window.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       clearWheelDecay();
       window.removeEventListener("touchstart", onTouchStart);
       window.removeEventListener("touchmove", onTouchMove);
       window.removeEventListener("touchend", onTouchEnd);
-      window.removeEventListener("touchcancel", onTouchEnd);
+      window.removeEventListener("touchcancel", onTouchCancel);
       window.removeEventListener("wheel", onWheel);
+      window.removeEventListener("scroll", onScroll);
     };
-  }, [enabled, onLoadMore]);
+  }, [enabled]);
 
   return { pullPx, wheelProgress };
 }
@@ -161,25 +187,6 @@ export function CatalogueLoadMoreFooter({
         </div>
       ) : nextCursor ? (
         <div className="flex w-[min(100%,340px)] flex-col items-center gap-2">
-          {pullPx > 0 ? (
-            <p
-              className={clsx(
-                "m-0 inline-flex items-center gap-1.5 text-compact",
-                touchReady ? "font-medium text-accent-strong" : "text-muted",
-              )}
-              aria-live="polite"
-            >
-              <ArrowUp
-                className={clsx("size-3.5 transition-transform duration-150", touchReady && "rotate-180")}
-                aria-hidden="true"
-              />
-              <span>{touchReady ? "松开加载更多" : "继续上拉加载更多"}</span>
-            </p>
-          ) : wheelProgress > 0 ? (
-            <p className="m-0 inline-flex items-center gap-1.5 text-compact text-muted" aria-live="polite">
-              <span>继续向下滚动加载更多…</span>
-            </p>
-          ) : null}
           <button
             type="button"
             className={clsx(CATALOGUE_LOAD_MORE_BTN_CLASS, activeProgress > 0 && "border-accent/65")}
@@ -207,9 +214,33 @@ export function CatalogueLoadMoreFooter({
               )}
             </span>
           </button>
-          {!loadingMore && pullPx === 0 && wheelProgress === 0 ? (
-            <p className="m-0 text-center text-xs text-dim">点击加载，或在页面底部继续滚动 / 上拉加载更多</p>
-          ) : null}
+          <p
+            className={clsx(
+              "m-0 flex h-9 w-full shrink-0 items-start justify-center gap-1.5 text-center text-xs leading-4.5",
+              pullPx > 0
+                ? touchReady
+                  ? "font-medium text-accent-strong"
+                  : "text-muted"
+                : wheelProgress > 0
+                  ? "text-muted"
+                  : "text-dim",
+            )}
+            aria-live="polite"
+          >
+            {loadingMore ? null : pullPx > 0 ? (
+              <span className="inline-flex items-center gap-1.5">
+                <ArrowUp
+                  className={clsx("size-3.5 shrink-0 transition-transform duration-150", touchReady && "rotate-180")}
+                  aria-hidden="true"
+                />
+                <span>{touchReady ? "松开加载更多" : "继续上拉加载更多"}</span>
+              </span>
+            ) : wheelProgress > 0 ? (
+              <span>继续向下滚动加载更多…</span>
+            ) : (
+              <span>点击加载，或在页面底部继续滚动 / 上拉加载更多</span>
+            )}
+          </p>
         </div>
       ) : (
         <p className="m-0 text-sm text-muted">已显示全部 {loadedCount} 个项目</p>
