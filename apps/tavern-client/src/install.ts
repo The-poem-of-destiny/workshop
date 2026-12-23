@@ -1,5 +1,6 @@
 import type { InstallIntent, InstallPreview } from "@workshop/contracts/install";
 import { capture, discover } from "./install-discovery.js";
+import type { DiscoverOptions } from "./install-discovery-helpers.js";
 import { extractDiagnostic, InstallDiagnosticError } from "./install-error.js";
 import {
   copy,
@@ -78,11 +79,14 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
   const observedInstanceBooks = new Map<string, Set<string>>();
   let busy = false;
   let generation = 0;
-  async function scan(worldbooks?: unknown) {
+  async function scan(worldbooks?: unknown, discoverOptions?: DiscoverOptions) {
     const current = generation;
     const snapshot = await capture(host, normalizeScanWorldbooks(worldbooks));
     if (current !== generation) throw new Error("扫描已取消，请重新扫描");
-    const found = await discover(snapshot, comparisons);
+    const found = await discover(snapshot, comparisons, {
+      ...discoverOptions,
+      comparisonCache: host.comparisonCache,
+    });
     if (current !== generation) throw new Error("扫描已取消，请重新扫描");
     previewRepairs(snapshot, found, repairs, () => `${++repairSequence}:${host.uuid()}`);
     for (const [instanceId, group] of found.groups) {

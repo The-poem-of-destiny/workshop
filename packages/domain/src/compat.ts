@@ -10,11 +10,16 @@ export function hasOwn(target: object, key: PropertyKey): boolean {
   return objectHasOwn.call(target, key);
 }
 
+/** Cross-realm safe RegExp check (e.g. TavernHelper script iframe vs parent host window). */
+export function isRegExp(value: unknown): value is RegExp {
+  return value instanceof RegExp || Object.prototype.toString.call(value) === "[object RegExp]";
+}
+
 function deepCloneFallback<T>(value: T, seen: WeakMap<object, unknown>): T {
   if (value === null || typeof value !== "object") return value;
   if (seen.has(value)) return seen.get(value) as T;
   if (value instanceof Date) return new Date(value.getTime()) as T;
-  if (value instanceof RegExp) return new RegExp(value.source, value.flags) as T;
+  if (isRegExp(value)) return new RegExp(value.source, value.flags) as T;
   if (Array.isArray(value)) {
     const out: unknown[] = [];
     seen.set(value, out);

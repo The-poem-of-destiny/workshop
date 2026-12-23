@@ -8,15 +8,20 @@ import {
 } from "@workshop/domain";
 import { PACK_SLOTS, parseStartContentPack } from "@workshop/domain/start-pack";
 import {
+  type ComparisonCache,
   copy,
+  differences,
   type Group,
   isBookHistory,
   MANIFEST,
   type RecordSet,
   type RepairTarget,
   type Row,
+  recordedBaseline,
+  type SessionComparison,
   type Snapshot,
   stable,
+  startDifferences,
 } from "./install-model.js";
 import { inspectExternalPackContainer, isPlainRecord } from "./pack-host.js";
 import { isIndex, stripEntryIdentity } from "./workshop-yaml.js";
@@ -376,6 +381,65 @@ export function discoverStart(
   }
 }
 
+export function installedDifferences(group: Group, baseline?: RecordSet["baseline"], bookOnly = false) {
+  const changes = differences("worldbook", baseline?.book ?? [], group.book);
+  if (!bookOnly)
+    changes.push(
+      ...differences("regex", baseline?.regex ?? [], group.regex),
+      ...startDifferences(baseline?.start, group.start),
+    );
+  return changes;
+}
+
+// A session or best-effort comparison cache can explain edits only after the host has established ownership.
+export function compareGroup(
+  group: Group,
+  snapshot: Snapshot,
+  session: SessionComparison | undefined,
+  comparisonCache: ComparisonCache | undefined,
+) {
+  const { instance, book, regex, start } = group;
+  const record = snapshot.records[instance.instanceId];
+  const remembered = record?.instance;
+  let baseline = recordedBaseline(record, instance.version);
+  if (remembered?.version === instance.version && remembered.authorTokenEstimate)
+    instance.authorTokenEstimate = copy(remembered.authorTokenEstimate);
+  else delete instance.authorTokenEstimate;
+  const hint =
+    session ??
+    (!record || isBookHistory(record)
+      ? comparisonCache?.get({
+          instanceId: instance.instanceId,
+          projectId: instance.projectId,
+          version: instance.version,
+          character: instance.location.character,
+          hasBook: book.length > 0,
+        })
+      : undefined);
+  if (hint && hint.character === instance.location.character && (!record || isBookHistory(record))) {
+    if (!book.length && !hint.book.length && (regex.length || start)) {
+      if (Boolean(hint.start) === Boolean(start) && Boolean(hint.regex.length) === Boolean(regex.length))
+        instance.version = hint.version;
+      baseline = hint;
+    } else if (book.length && hint.version === instance.version) {
+      baseline = hint;
+      if (hint.authorTokenEstimate) instance.authorTokenEstimate = copy(hint.authorTokenEstimate);
+    }
+  }
+  instance.state = "baselineUnknown";
+  if (baseline) {
+    const crossCharacter = Boolean(instance.location.character && instance.location.character !== snapshot.character);
+    const changes = installedDifferences(group, baseline, crossCharacter);
+    group.comparison = { baseline, changes };
+    if (changes.length) instance.state = "localChanged";
+    else if (!crossCharacter) instance.state = "clean";
+  }
+  if (record?.scriptSnapshot && !instance.location.worldbook && regex.length && instance.state !== "clean") {
+    instance.version = "unknown";
+    delete instance.authorTokenEstimate;
+  }
+}
+
 export function includeRecordedGroups(snapshot: Snapshot, groups: Map<string, Group>) {
   const { records, books, character } = snapshot;
   const availableSet = new Set(snapshot.availableNames ?? snapshot.names);
@@ -412,6 +476,7 @@ export const YIELD_CHECK_STRIDE = 32;
 
 export interface DiscoverOptions {
   sliceBudgetMs?: number;
+  comparisonCache?: ComparisonCache;
 }
 
 function defaultNowMs(): number {
@@ -430,6 +495,9 @@ function defaultYieldToMain(): Promise<void> {
 
 export function createTimeSlicer(options?: DiscoverOptions): () => Promise<void> {
   const budgetMs = options?.sliceBudgetMs ?? DEFAULT_DISCOVER_SLICE_MS;
+  if (!Number.isFinite(budgetMs)) {
+    return async () => {};
+  }
   let sliceStart = defaultNowMs();
   return async () => {
     if (defaultNowMs() - sliceStart < budgetMs) return;

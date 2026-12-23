@@ -1,4 +1,4 @@
-import { cloneValue, resolveWorldbookEntryStrategy } from "@workshop/domain";
+import { cloneValue, isRegExp, resolveWorldbookEntryStrategy } from "@workshop/domain";
 
 type Row = Record<string, unknown>;
 const object = (value: unknown): Row =>
@@ -25,7 +25,7 @@ const implicit: Row = {
 };
 function keywords(value: unknown) {
   return (Array.isArray(value) ? value : []).map((item) => {
-    if (item instanceof RegExp) return item;
+    if (isRegExp(item)) return new RegExp(item.source, item.flags);
     const text = String(item);
     const match = /^\/(.*)\/([a-z]*)$/.exec(text);
     if (match) {

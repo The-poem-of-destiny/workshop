@@ -2,7 +2,11 @@ import type { InstallInstance, InstallPreview } from "@workshop/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { DiagnosticError } from "../web/src/api";
 import { installJobs, runBatchQueue } from "../web/src/features/installed/batchQueue";
-import { updateBatchItem } from "../web/src/features/installed/batchUpdate";
+import {
+  partitionBatchUpdateItems,
+  selectBatchUpdateItems,
+  updateBatchItem,
+} from "../web/src/features/installed/batchUpdate";
 import { InstallNotStartedError, UncertainInstallError } from "../web/src/lib/install-bridge";
 
 const installed: InstallInstance = {
@@ -117,6 +121,74 @@ describe("bulk updates only write clean, previously selected installations", () 
     expect(bridge.confirm).not.toHaveBeenCalled();
     expect((await updateBatchItem(installed, load, bridge, () => false)).status).toBe("succeeded");
     expect(bridge.confirm).toHaveBeenCalledWith("pending");
+  });
+
+  it("allows baselineUnknown updates only when explicitly opted in while still rejecting localChanged, verified diffs, drift, and warnings", async () => {
+    const unknown: InstallInstance = { ...installed, state: "baselineUnknown" };
+    // Real host previews for baselineUnknown list current owned entries with before: null.
+    const hostUnknownPreview = host({
+      instance: unknown,
+      playerChanges: [{ kind: "worldbook", key: "k1", before: null, after: '{"content":"v1"}' }],
+    });
+    expect((await updateBatchItem(unknown, load, hostUnknownPreview, () => false)).status).toBe("skipped");
+    expect(hostUnknownPreview.preview).not.toHaveBeenCalled();
+
+    const optedIn = host({
+      instance: unknown,
+      playerChanges: [{ kind: "worldbook", key: "k1", before: null, after: '{"content":"v1"}' }],
+    });
+    expect((await updateBatchItem(unknown, load, optedIn, () => false, { allowBaselineUnknown: true })).status).toBe(
+      "succeeded",
+    );
+    expect(optedIn.confirm).toHaveBeenCalledWith("pending");
+
+    // Even with allowBaselineUnknown: true, localChanged, verified diffs, drift, and warnings are strictly rejected.
+    const editedInstance: InstallInstance = { ...installed, state: "localChanged" };
+    const editedBridge = host({ instance: editedInstance });
+    expect(
+      (await updateBatchItem(editedInstance, load, editedBridge, () => false, { allowBaselineUnknown: true })).status,
+    ).toBe("skipped");
+    expect(editedBridge.preview).not.toHaveBeenCalled();
+
+    // A clean instance that drifted to baselineUnknown before preview must still be rejected even when opted in.
+    const cleanDriftedToUnknown = host({ instance: { ...installed, state: "baselineUnknown" } });
+    expect(
+      (await updateBatchItem(installed, load, cleanDriftedToUnknown, () => false, { allowBaselineUnknown: true }))
+        .status,
+    ).toBe("skipped");
+    expect(cleanDriftedToUnknown.cancel).toHaveBeenCalledExactlyOnceWith("pending");
+    expect(cleanDriftedToUnknown.confirm).not.toHaveBeenCalled();
+
+    const rejectedPreviews: Partial<InstallPreview>[] = [
+      { instance: { ...unknown, state: "localChanged" } },
+      { instance: unknown, playerChanges: [{ kind: "worldbook", key: "k1", before: "orig", after: "edited" }] },
+      { instance: { ...unknown, version: "drifted" } },
+      { instance: { ...unknown, projectId: "other-project" } },
+      { instance: unknown, target: { worldbook: "other-book", character: null } },
+      { instance: unknown, warnings: ["旧版主机可能丢弃字段"] },
+    ];
+    for (const previewChange of rejectedPreviews) {
+      const bridge = host(previewChange);
+      const step = await updateBatchItem(unknown, load, bridge, () => false, { allowBaselineUnknown: true });
+      expect(step.status).toBe("skipped");
+      expect(bridge.cancel).toHaveBeenCalledExactlyOnceWith("pending");
+      expect(bridge.confirm).not.toHaveBeenCalled();
+    }
+  });
+
+  it("partitions batch update items by state and selects execution targets accurately", () => {
+    const items = [
+      { id: "a", instance: { ...installed, instanceId: "a", state: "clean" as const } },
+      { id: "b", instance: { ...installed, instanceId: "b", state: "baselineUnknown" as const } },
+      { id: "c", instance: { ...installed, instanceId: "c", state: "localChanged" as const } },
+      { id: "d", instance: { ...installed, instanceId: "d", state: "clean" as const } },
+    ];
+    const plan = partitionBatchUpdateItems(items);
+    expect(plan.clean.map((x) => x.id)).toEqual(["a", "d"]);
+    expect(plan.baselineUnknown.map((x) => x.id)).toEqual(["b"]);
+    expect(plan.localChanged.map((x) => x.id)).toEqual(["c"]);
+    expect(selectBatchUpdateItems(plan, false).map((x) => x.id)).toEqual(["a", "d"]);
+    expect(selectBatchUpdateItems(plan, true).map((x) => x.id)).toEqual(["a", "d", "b"]);
   });
 });
 
