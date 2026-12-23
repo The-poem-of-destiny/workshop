@@ -14,7 +14,7 @@
 
 ## 启动和本地诊断
 
-工坊网页以 Android System WebView（Chromium 111）和 iOS Safari / WKWebView 16.4 为支持起点。脚本保留 Chromium 83 构建目标。脚本在窗口中实际检测工坊布局所需的 CSS 能力（`@layer`、`@media (width >= 0px)` 与 `@supports (height: 1dvh) and (translate: 0)`，不要求 `color-mix()`，不按 UA 拦截）。缺失时显示升级指引并记录 `CW-LAYOUT`，网页尚未加载，不保存首次同意，重试或关闭无需确认。其他环境均尝试加载。
+工坊网页以 Android System WebView（Chromium 111）和 iOS Safari / WKWebView 16.4 为支持起点。脚本保留 Chromium 83 构建目标。脚本在窗口中实际检测工坊布局所需的 CSS 能力（`@layer`、`@media (width >= 0px)` 与 `@supports (height: 1dvh) and (translate: 0) and (color: color-mix(in oklab, #000, #fff))`，不按 UA 拦截；网页入口使用同一检测）。缺失时显示升级指引并记录 `CW-LAYOUT`，网页尚未加载，不保存首次同意，重试或关闭无需确认。其他环境均尝试加载。
 
 脚本挂载窗口并核对网页区域宽高（首帧为 0 时最多跨 2 帧 `requestAnimationFrame` 复检）且通过布局检测后才保存首次同意。若宿主地址为不透明来源或未识别协议而无法生成 `hostOrigin`，脚本记录 `CW-ORIGIN` 警告并跳过 15 秒就绪超时等待，避免误挡可浏览页面。网页入口会在 React 挂载前通告版本，浏览器也可能在脚本加载失败时触发 iframe 的 `load`。两者都不能证明应用已就绪。应用挂载后通过 `cw:ready` 探测宿主，也可通过 `cw:request-context` 重新请求上下文。脚本在 15 秒内未收到当前窗口的有效探测时显示重试、查看日志和隐藏提示按钮。迟到的有效探测或点击隐藏提示会撤下提示。加载网页后，关闭和重试均先查询未保存状态，未知时要求确认；点击关闭按钮、遮罩或按 Esc 会取消未完成的重试。收到探测不代表已连接或获准写入。
 

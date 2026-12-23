@@ -1,6 +1,7 @@
 # Chromium 83 / Legacy WebView & Safari 14+ Compatibility
 
 - **Status**: `implemented`
+- **Partially superseded (PR #417, `cf34cdce`)**: the Web app floor rose to Chromium 111 / Safari 16.4 with native Tailwind v4 CSS; `compatCss.ts` and the Web Chromium 83 downleveling below were removed. The Tavern client keeps the Chromium 83 / ES2020 target and shows upgrade guidance (`CW-LAYOUT`) on engines that fail the layout probe. Current authority: [host protocol — 启动和本地诊断](../../../docs/reference/host-protocol.md#启动和本地诊断).
 - **Owners / Affected Surfaces**:
   - Tavern host client: [`apps/tavern-client/`](../../../apps/tavern-client/README.md)
   - Web frontend & Vite/Tailwind CSS build pipeline: [`apps/worker/web/`](../../../apps/worker/web/AGENTS.md)

@@ -354,10 +354,16 @@ const installationHost: InstallHost = {
   book: (name) => getWorldbook(name),
   verifyBookSave: (name) =>
     verifyWorldbookSave(name, getSillyTavernContext(), (url, init) => hostWindow().fetch(url, init)),
-  ...characterRegexHost(getTavernRegexes, updateTavernRegexesWith, {
-    context: getSillyTavernContext,
-    request: (url, init) => hostWindow().fetch(url, init),
-  }),
+  // Resolve host globals lazily so an older helper without them fails the regex
+  // operation with a reported error instead of aborting the whole script at load.
+  ...characterRegexHost(
+    (options) => getTavernRegexes(options),
+    (updater, options) => updateTavernRegexesWith(updater, options),
+    {
+      context: getSillyTavernContext,
+      request: (url, init) => hostWindow().fetch(url, init),
+    },
+  ),
   regexRewriteWarning(character, rows) {
     try {
       const ctx = getSillyTavernContext();
@@ -721,7 +727,16 @@ async function showOverlay(): Promise<boolean> {
     showBuild(revision);
   };
   const requestWebBuild = () => {
-    if (activeFrame === frame) requestBuild();
+    if (activeFrame !== frame) return;
+    // Appending the iframe fires `load` for the initial about:blank document,
+    // which inherits the host origin; posting there with the Workshop target origin
+    // only logs a browser error. Cross-origin access throws once the site loads.
+    try {
+      if (frame.contentWindow?.location.href === "about:blank") return;
+    } catch {
+      // Cross-origin Workshop document: request its build stamp.
+    }
+    requestBuild();
   };
   frame.addEventListener("load", requestWebBuild);
 
