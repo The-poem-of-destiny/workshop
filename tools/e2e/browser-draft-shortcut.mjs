@@ -1,4 +1,4 @@
-import { assert, tokens } from "./harness.mjs";
+import { assert, closeContext, tokens } from "./harness.mjs";
 
 export async function runDraftShortcutCheck(ctx, options = {}) {
   const { base, browser, observePage, api, check, screenshot } = ctx;
@@ -96,7 +96,7 @@ export async function runDraftShortcutCheck(ctx, options = {}) {
           "draft remains absent on server readback",
         );
       } finally {
-        await context.close();
+        await closeContext(context);
       }
     });
   }

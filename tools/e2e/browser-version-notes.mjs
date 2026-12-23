@@ -1,4 +1,4 @@
-import { assert, tokens } from "./harness.mjs";
+import { assert, closeContext, tokens } from "./harness.mjs";
 
 async function checkConcurrentVersionNotes(ctx, desktop, projectId, versionId, previousComment) {
   const { base, browser, observePage, screenshot } = ctx;
@@ -73,14 +73,14 @@ async function checkConcurrentVersionNotes(ctx, desktop, projectId, versionId, p
       };
       for (const action of [readLatest, retry]) {
         const release = Promise.withResolvers();
-        await desktop.route(
-          `${base}${getPath}`,
-          async (route) => {
-            await release.promise;
-            await route.fulfill({ status: 503, json: { error: "unavailable" } });
-          },
-          { times: 1 },
-        );
+        let readHandled = false;
+        await desktop.route(`${base}${getPath}`, async (route) => {
+          if (readHandled) return route.continue();
+          readHandled = true;
+          await release.promise;
+          if (desktop.isClosed()) return;
+          await route.fulfill({ status: 503, json: { error: "unavailable" } });
+        });
         try {
           await Promise.all([desktop.waitForRequest(`${base}${getPath}`), action.click()]);
           await expectCopyableDraft();
@@ -134,7 +134,7 @@ async function checkConcurrentVersionNotes(ctx, desktop, projectId, versionId, p
       desktop.off("request", countWrites);
     }
   } finally {
-    await mobile.close();
+    await closeContext(mobile);
   }
 }
 
@@ -279,6 +279,6 @@ export async function checkPrivateVersionNotes(ctx, state) {
     const final = await api(`/api/v1/me/experience-notes/${project.project.id}`, {}, tokens.member);
     const data = JSON.parse(final.body);
     assert(data.versions.length === 1 && data.versions[0].note === null, "UI mutations reached D1 exactly");
-    await context.close();
+    await closeContext(context);
   });
 }

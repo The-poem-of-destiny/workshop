@@ -177,12 +177,14 @@ function checkToolTestsWired(checkScript) {
   const runnerSource = existsSync("tools/run-check.mjs") ? read("tools/run-check.mjs") : "";
   const combined = `${checkScript}\n${runnerSource}`;
   const testPattern = /^(?:test|test-.*)\.(?:py|mjs)$|\.(?:test|spec)\.mjs$/;
-  for (const testFile of walkFiles("tools", (_rel, name) => testPattern.test(name))) {
-    const escaped = testFile.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (!new RegExp(`(?:^|[\\s"'])${escaped}(?:$|[\\s"'])`).test(combined)) {
-      failures.push(
-        `orphaned tools test not wired into package.json scripts.check or tools/run-check.mjs: ${testFile}`,
-      );
+  for (const tree of ["tools", "apps/worker/tools", "apps/worker/agent-submission", ".github/scripts"]) {
+    for (const testFile of walkFiles(tree, (_rel, name) => testPattern.test(name))) {
+      const escaped = testFile.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (!new RegExp(`(?:^|[\\s"'])${escaped}(?:$|[\\s"'])`).test(combined)) {
+        failures.push(
+          `orphaned script/tool test (${tree}/) not wired into package.json scripts.check or tools/run-check.mjs: ${testFile}`,
+        );
+      }
     }
   }
 }

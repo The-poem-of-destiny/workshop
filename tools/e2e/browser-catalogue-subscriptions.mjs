@@ -1,4 +1,4 @@
-import { assert, tokens } from "./harness.mjs";
+import { assert, closePage, tokens } from "./harness.mjs";
 
 export async function checkCatalogueSubscriptions({ base, browser, observePage, check }, state) {
   const projectId = state.project.project.id;
@@ -36,8 +36,8 @@ export async function checkCatalogueSubscriptions({ base, browser, observePage, 
       await card.getByTitle("已订阅", { exact: true }).waitFor({ state: "detached" });
       assert(writes.join(",") === "PUT,DELETE", "catalogue removes the confirmed detail subscription exactly once");
     } finally {
+      await closePage(page);
       release.resolve();
-      await page.close();
     }
   });
   await check("catalogue retries failed subscription reads without writing", async () => {
@@ -62,7 +62,7 @@ export async function checkCatalogueSubscriptions({ base, browser, observePage, 
       await card.getByRole("button", { name: "取消订阅", exact: true }).waitFor();
       assert(reads === 2 && !writes.length, "retry performs exactly one further GET and no writes");
     } finally {
-      await page.close();
+      await closePage(page);
     }
   });
 }

@@ -5,7 +5,7 @@ import {
   checkSubmissionTokenJump,
   checkUnfinishedDependencyLocate,
 } from "./browser-workbench-ux.mjs";
-import { assert, sleep, tokens } from "./harness.mjs";
+import { assert, closeContext, sleep, tokens } from "./harness.mjs";
 
 async function createClassifiedDraft(page) {
   await page.getByRole("button", { name: "我的项目", exact: true }).click();
@@ -273,7 +273,7 @@ export async function runAuthoringDraftCheck(ctx) {
     await page.goto(`${base}/`, { waitUntil: "networkidle" });
     const projectId = await createClassifiedDraft(page);
     await editDraftAndSyncWorldbook(page, projectId, screenshot);
-    await context.close();
+    await closeContext(context);
   });
 }
 
@@ -390,7 +390,7 @@ export async function runAuthorReviseRejectedCheck(ctx, state) {
     );
     assert(entry?.latestSubmission?.checkStatus === "done", "resubmit checker completed");
     await checkReviewRefreshRace(page, entry);
-    await context.close();
+    await closeContext(context);
   });
 }
 
@@ -502,14 +502,14 @@ async function checkStaleCollectionSave(page, id, api) {
   );
   const list = "**/api/v1/me/collections";
   const release = Promise.withResolvers();
-  await page.route(
-    list,
-    async (route) => {
-      await release.promise;
-      await route.continue();
-    },
-    { times: 1 },
-  );
+  let listHandled = false;
+  await page.route(list, async (route) => {
+    if (listHandled) return route.continue();
+    listHandled = true;
+    await release.promise;
+    if (page.isClosed()) return;
+    await route.continue();
+  });
   try {
     const [updated] = await Promise.all([
       page.waitForResponse((r) => r.url().endsWith(path) && r.request().method() === "PATCH"),
@@ -636,7 +636,7 @@ async function checkStaleCollectionOrder(ctx) {
           }
         }
       } finally {
-        await context.close();
+        await closeContext(context);
       }
     }
   });
@@ -727,7 +727,7 @@ export async function runAuthorCollectionCheck(ctx) {
     await page.waitForFunction(() => document.querySelectorAll(".card").length === 2);
     await page.getByRole("button", { name: "返回全部作品", exact: true }).click();
     await page.getByRole("region", { name: "作品合集展示", exact: true }).waitFor({ state: "hidden" });
-    await context.close();
+    await closeContext(context);
   });
   await checkStaleCollectionOrder(ctx);
 }
@@ -906,6 +906,6 @@ export async function runWithdrawAndDeleteCheck(ctx) {
       (await page.locator(".workspace-project-row").filter({ hasText: "E2E Taxonomy Draft" }).count()) === 0,
       "deleted project removed from author workspace",
     );
-    await context.close();
+    await closeContext(context);
   });
 }

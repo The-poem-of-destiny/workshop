@@ -17,7 +17,35 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  verify-queue:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      certified: ${{ steps.verify.outputs.certified || 'false' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Verify merge_group certification
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref }}
+        run: python3 .github/scripts/verify-queue-certification.py
+
   secrets:
+    needs: verify-queue
+    if: ${{ !cancelled() && (github.event_name != 'push' || needs.verify-queue.result != 'success' || needs.verify-queue.outputs.certified != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -36,6 +64,8 @@ jobs:
         run: '"$RUNNER_TEMP/gitleaks-bin/gitleaks" git --redact --no-banner --log-opts="--all" .'
 
   check:
+    needs: verify-queue
+    if: ${{ !cancelled() && (github.event_name != 'push' || needs.verify-queue.result != 'success' || needs.verify-queue.outputs.certified != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -53,6 +83,8 @@ jobs:
       - run: pnpm check
 
   e2e:
+    needs: verify-queue
+    if: ${{ !cancelled() && (github.event_name != 'push' || needs.verify-queue.result != 'success' || needs.verify-queue.outputs.certified != 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
