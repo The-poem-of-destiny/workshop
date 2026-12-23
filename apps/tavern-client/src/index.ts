@@ -1,7 +1,7 @@
 /* SillyTavern script: Creative Workshop host, installer and bridge. */
 import { INSTALL_WRITE_PROTOCOL, type InstallIntent, MANUAL_ASSOCIATION_PROTOCOL } from "@workshop/contracts/install";
 import { createComparisonCache } from "./comparison-cache.js";
-import { logHelp, logProblem, setClientLabel, setWebRevision } from "./diagnostics.js";
+import { describeWindowSizeFailure, logHelp, logProblem, setClientLabel, setWebRevision } from "./diagnostics.js";
 import { hostWindow, showAgreement, showCloseDialog, showHostToast, showOriginSettings } from "./dialogs.js";
 import { createInstallManager } from "./install.js";
 import { selectedCharacter } from "./install-discovery.js";
@@ -51,8 +51,8 @@ const OVERLAY_STYLE = `
   right: 0 !important;
   bottom: 0 !important;
   left: 0 !important;
-  width: auto !important;
-  height: auto !important;
+  width: var(--cw-host-width, auto) !important;
+  height: var(--cw-host-height, auto) !important;
   z-index: 2147483600 !important;
   display: block !important;
   margin: 0 !important;
@@ -725,13 +725,16 @@ async function showOverlay(): Promise<boolean> {
   };
   frame.addEventListener("load", requestWebBuild);
 
+  const mountRoot = hostDocument.documentElement ?? hostDocument.body;
+  if (!mountRoot) throw new Error("宿主文档未就绪");
   card.append(bar, frame);
   backdrop.append(card);
   shadow.append(style, backdrop);
   activeFrame = frame;
-  hostDocument.body.append(overlay);
+  mountRoot.append(overlay);
   closeButton.focus();
 
+  let removeViewportFallback: (() => void) | null = null;
   const onKeyDown = (event: KeyboardEvent) => {
     if (!overlay.isConnected) {
       cleanupOverlayListeners?.();
@@ -749,6 +752,8 @@ async function showOverlay(): Promise<boolean> {
   cleanupOverlayListeners = () => {
     frame.removeEventListener("load", requestWebBuild);
     closeGuard?.dispose();
+    removeViewportFallback?.();
+    removeViewportFallback = null;
     host.removeEventListener("keydown", onKeyDown, true);
     if (previousFocus?.isConnected && "focus" in previousFocus) (previousFocus as HTMLElement).focus();
   };
@@ -761,6 +766,16 @@ async function showOverlay(): Promise<boolean> {
     const { width, height } = frame.getBoundingClientRect();
     return frame.isConnected && width > 0 && height > 0;
   };
+  let fallbackApplied = false;
+  const syncViewportFallback = () => {
+    if (!overlay.isConnected || typeof overlay.style?.setProperty !== "function") return false;
+    const width = Math.floor(Number(host.innerWidth));
+    const height = Math.floor(Number(host.innerHeight));
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return false;
+    overlay.style.setProperty("--cw-host-width", `${width}px`);
+    overlay.style.setProperty("--cw-host-height", `${height}px`);
+    return true;
+  };
   if (!hasFrameSize()) {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       await new Promise<void>((resolve) => {
@@ -772,8 +787,18 @@ async function showOverlay(): Promise<boolean> {
       });
       if (activeFrame !== frame) return false;
       if (hasFrameSize()) break;
+      if (attempt === 0 && syncViewportFallback()) {
+        fallbackApplied = true;
+        host.addEventListener("resize", syncViewportFallback);
+        removeViewportFallback = () => host.removeEventListener("resize", syncViewportFallback);
+        if (hasFrameSize()) break;
+      }
     }
-    if (!hasFrameSize()) throw new WindowSizeError();
+    if (!hasFrameSize()) {
+      throw new WindowSizeError(
+        describeWindowSizeFailure(host, hostDocument, mountRoot, overlay, card, bar, frame, fallbackApplied),
+      );
+    }
   }
 
   const unsupported =
@@ -1011,7 +1036,9 @@ function onMessage(
   }
 }
 
-class WindowSizeError extends Error {}
+class WindowSizeError extends Error {
+  override name = "WindowSizeError";
+}
 
 async function openWindow(): Promise<boolean> {
   try {
