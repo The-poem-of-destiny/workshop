@@ -10,18 +10,35 @@ import { inspectCharInfoManagedV2Block } from "../ejs-checker/policy-config.mjs"
 import { parseEjs, parseRegex, parseWorldbookHtml } from "../ejs-checker/syntax.mjs";
 import {
   classifyExternalLink,
+  findDirectHttpUrls,
   isScriptLinkObservation,
   LINK_SOURCE,
   LINK_TRUST,
   LINK_USAGE,
   normalizeExternalLinkUrl,
   normalizeProjectDiscordThreadUrl,
+  parseHttpLikeUrl,
+  stripUrlCredentials,
   trimTrailingUrlPunctuation,
 } from "./policy.mjs";
 
 export { isScriptLinkObservation };
 
-const HTTP_URL_PATTERN = /https?:\/\/[^\s<>"'`，。；：！？、（）【】《》“”‘’]+/giu;
+const EXECUTABLE_HTML_FALLBACK_PATTERN =
+  /<(?:script|iframe|embed|object)\b|<[a-z][^<>]*\bon[a-z]{2,}\s*=|\bjavascript\s*:/i;
+
+const EXECUTABLE_JS_FALLBACK_PATTERN =
+  /\b(?:fetch|import)\s*\(|\bfetch\s*`|\b(?:WebSocket|EventSource|XMLHttpRequest)\b|\b(?:window\s*\.\s*open|navigator\s*\.\s*sendBeacon|location\s*\.\s*(?:assign|replace))\s*\(|\blocation(?:\s*\.\s*href)?\s*=/;
+
+function hasExecutableFallbackContext(text, sourceType) {
+  if (
+    (sourceType === "worldbook" || sourceType === "start") &&
+    (/<%(?![#%])/.test(text) || (text.includes("<%") && !text.includes("%>")))
+  ) {
+    return true;
+  }
+  return EXECUTABLE_HTML_FALLBACK_PATTERN.test(text) || EXECUTABLE_JS_FALLBACK_PATTERN.test(text);
+}
 
 function collectAllStrings(value, out) {
   if (typeof value === "string") {
@@ -79,33 +96,46 @@ export function collectProjectExternalLinks({
   const records = [];
   const recordByUrl = new Map();
 
-  const addRecord = (rawValue, { source, usage, index, action }) => {
+  const addRecord = (rawValue, { source, usage, index, action, skipIfScriptObserved = false }) => {
     const value = trimTrailingUrlPunctuation(String(rawValue ?? "").trim());
-    let url = normalizeExternalLinkUrl(value);
-    // Rejected credentials/dynamic paths still need a visible observation.
-    if (!url && /^(?:https?:)?\/\//i.test(value) && value.length <= 4096) {
-      try {
-        url = new URL(value.startsWith("//") ? "https:" + value : value);
-      } catch {
-        return;
-      }
-    }
+    // Rejected credentials/dynamic paths still need a visible observation,
+    // with credentials stripped before storing the URL.
+    const url = normalizeExternalLinkUrl(value) ?? parseHttpLikeUrl(value);
     if (!url) return;
 
-    const href = url.href;
+    const decision = classifyExternalLink(value, usage);
+    const href = stripUrlCredentials(url);
     const observation = {
       source,
       usage,
       index,
       action,
-      ...classifyExternalLink(normalizeExternalLinkUrl(value), usage),
+      ...decision,
     };
 
     const existing = recordByUrl.get(href);
     if (existing) {
       if (
+        skipIfScriptObserved &&
+        existing.observations.some(
+          (item) =>
+            item.source === source &&
+            item.trust === observation.trust &&
+            item.reason === observation.reason &&
+            isScriptLinkObservation(item),
+        )
+      ) {
+        return;
+      }
+      if (
         !existing.observations.some(
-          (item) => item.source === source && item.usage === usage && item.index === index && item.action === action,
+          (item) =>
+            item.source === source &&
+            item.usage === usage &&
+            item.index === index &&
+            item.action === action &&
+            item.trust === observation.trust &&
+            item.reason === observation.reason,
         )
       ) {
         existing.observations.push(observation);
@@ -129,12 +159,9 @@ export function collectProjectExternalLinks({
     records.push(record);
   };
 
-  const addTextLinks = (text, source, usage) => {
-    const value = String(text ?? "");
-    HTTP_URL_PATTERN.lastIndex = 0;
-    for (const match of value.matchAll(HTTP_URL_PATTERN)) {
-      const candidate = trimTrailingUrlPunctuation(match[0]);
-      addRecord(candidate, { source, usage });
+  const addTextLinks = (text, source, usage, action = undefined, { skipIfScriptObserved = false } = {}) => {
+    for (const item of findDirectHttpUrls(text)) {
+      addRecord(item.url, { source, usage, action, skipIfScriptObserved });
     }
   };
 
@@ -190,9 +217,11 @@ export function collectProjectExternalLinks({
     const source =
       sourceType === "regex" ? LINK_SOURCE.REGEX : sourceType === "start" ? LINK_SOURCE.START : LINK_SOURCE.WORLDBOOK;
     // Browser-only analysis: large HTML/CSS should get normal media evidence.
-    // Exhausting an executable parse budget still grants no media proof.
+    // Exhausting an executable parse budget still grants no media proof, and
+    // preserves high-risk script/network signal when executable context appears.
     if (budget.nodes >= limits.astNodes || budget.units >= limits.codeUnits) {
-      addTextLinks(content, source, LINK_USAGE.UNKNOWN);
+      const fallbackAction = hasExecutableFallbackContext(content, sourceType) ? "script.fallback" : undefined;
+      addTextLinks(content, source, LINK_USAGE.UNKNOWN, fallbackAction);
       return;
     }
     const entry = { content, sourceType };
@@ -202,16 +231,26 @@ export function collectProjectExternalLinks({
         : { units: [], errors: [], internalErrors: [] };
     const html = ejs.units.length ? parseWorldbookHtml(entry, ejs, budget) : parseRegex(content, budget);
     const parsed = { units: [...ejs.units, ...html.units] };
-    const complete = ![...ejs.errors, ...ejs.internalErrors, ...html.errors, ...html.internalErrors].length;
+    const ejsIncomplete = ejs.errors.length > 0 || ejs.internalErrors.length > 0;
+    const htmlIncomplete = html.errors.length > 0 || html.internalErrors.length > 0;
+    const hasUnparsedUnit = parsed.units.some((unit) => !unit.ast);
+    const complete = !ejsIncomplete && !htmlIncomplete && !hasUnparsedUnit;
     const { targets } = collectEntryExternalLinkTargets(entry, parsed);
     for (const target of targets) {
-      const block = inspectCharInfoManagedV2Block(content, target.index);
+      const block = complete ? inspectCharInfoManagedV2Block(content, target.index) : null;
+      const effectiveAction =
+        complete || isScriptLinkObservation({ source, usage: target.usage, action: target.action })
+          ? target.action
+          : "script.fallback";
       addRecord(target.value, {
         source: block && target.usage === LINK_USAGE.MEDIA ? LINK_SOURCE.CHARINFO_MEDIA : source,
         usage: complete ? target.usage : LINK_USAGE.UNKNOWN,
         index: target.index,
-        action: target.action,
+        action: effectiveAction,
       });
+    }
+    if (!complete) {
+      addTextLinks(content, source, LINK_USAGE.UNKNOWN, "script.fallback", { skipIfScriptObserved: true });
     }
   };
   for (const entry of Array.isArray(worldbookEntries) ? worldbookEntries : []) addEntry(entry, "worldbook");
@@ -238,10 +277,13 @@ function recordObservations(record) {
  * observation, which proves the URL's identity rather than one of its usages.
  */
 function unresolvedObservations(record) {
+  const observations = recordObservations(record);
   // A validated project identity proves which target this URL is, so it covers
-  // every observation of the very same URL rather than only itself.
-  if (recordObservations(record).some((observation) => observation?.authoritative)) return [];
-  return recordObservations(record).filter((observation) => observation?.trust !== LINK_TRUST.TRUSTED);
+  // every non-credentialed observation of the very same URL rather than only itself.
+  if (observations.some((observation) => observation?.authoritative)) {
+    return observations.filter((observation) => observation?.reason === "credentialed-url");
+  }
+  return observations.filter((observation) => observation?.trust !== LINK_TRUST.TRUSTED);
 }
 
 /** Records that still need a human decision, in stable order. */

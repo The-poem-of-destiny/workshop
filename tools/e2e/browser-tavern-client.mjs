@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { clientAuth, sleep, tokens } from "./harness.mjs";
+import { clientAuth, closePage, sleep, tokens } from "./harness.mjs";
 
 export async function runTavernClientCheck(
   { browser, check, clientOutput, base, observePage, screenshot, api },
@@ -65,7 +65,7 @@ export async function runTavernClientCheck(
     await row.waitFor();
     assert.match(await row.innerText(), /\b1 条世界书.*\b(?:1\/)?1 条正则/);
     assert.equal(await page.evaluate(() => window.hostWrites), 0);
-    await page.close();
+    await closePage(page);
   });
   await check("Tavern embed preserves private and public drafts across both close controls", async () => {
     const subscribed = await api(`/api/v1/me/subscriptions/${mixedProject.id}`, { method: "PUT" }, tokens.member);
@@ -182,7 +182,7 @@ export async function runTavernClientCheck(
           assert.equal(await page.evaluate(() => window.hostWrites), 0);
           assert.deepEqual(writes, [], "closing or abandoning a draft never writes to Workshop");
         } finally {
-          await page.close();
+          await closePage(page);
         }
       }
     } finally {
@@ -247,7 +247,7 @@ export async function runTavernClientCheck(
       await closeHost.click();
       await page.locator("iframe").waitFor({ state: "detached" });
     } finally {
-      await page.close();
+      await closePage(page);
     }
   });
 }
@@ -324,7 +324,7 @@ async function checkMenuRecovery({ browser, check, observePage }, bundle) {
         assert.equal(await entry.count(), 0, "teardown disconnects menu recovery");
         assert.equal(await scriptFrame.evaluate(() => window.hostWrites), 0);
       } finally {
-        await page.close();
+        await closePage(page);
       }
     },
   );
@@ -438,8 +438,8 @@ async function checkScreenshotBuild({ browser, check, base, observePage }, bundl
         "hide the old Web version even when the next document paints before its iframe load event",
       );
     } finally {
+      await closePage(page);
       releaseImage();
-      await page.close();
     }
   });
 }
@@ -685,7 +685,7 @@ async function checkBatchUpdateAfterColdReload({ browser, check, base, observePa
         const bookAfterOptIn = await page.evaluate(() => localStorage.getItem("book") ?? "");
         assert.ok(bookAfterOptIn.includes("legacy-v2"), "opt-in updated baselineUnknown project to v2");
       } finally {
-        await page.close();
+        await closePage(page);
         for (const proj of [first, second, legacy]) {
           const draft = await api(`/api/v1/projects/${proj.id}/draft`, {}, tokens.author);
           if (draft.response.status === 200) {

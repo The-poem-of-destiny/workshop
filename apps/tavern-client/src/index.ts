@@ -356,9 +356,8 @@ async function manualStorage() {
   // handle, browser cookie, or the Workshop iframe.
   const origin = workshopOrigin();
   const timeout = createTimeoutSignal(4000);
-  let response: Response;
   try {
-    response = await host.fetch(endpoint, {
+    const response = await host.fetch(endpoint, {
       method: "GET",
       headers: requestHeaders(),
       credentials: "same-origin",
@@ -366,17 +365,19 @@ async function manualStorage() {
       cache: "no-store",
       ...(timeout.signal ? { signal: timeout.signal } : {}),
     });
+    if (!response.ok) return null;
+    const account = manualAccountIdentity(await response.json());
+    if (!account || origin !== workshopOrigin() || id !== getScriptId()?.trim()) return null;
+    // Both the identity and this browser-local key are confined to the Tavern origin.
+    return {
+      storage,
+      key: JSON.stringify(["cw-manual-local-v1", host.location.pathname, origin, SCRIPT_CHANNEL, id, ...account]),
+    };
+  } catch {
+    return null;
   } finally {
     timeout.clear();
   }
-  if (!response.ok) return null;
-  const account = manualAccountIdentity(await response.json());
-  if (!account || origin !== workshopOrigin() || id !== getScriptId()?.trim()) return null;
-  // Both the identity and this browser-local key are confined to the Tavern origin.
-  return {
-    storage,
-    key: JSON.stringify(["cw-manual-local-v1", host.location.pathname, origin, SCRIPT_CHANNEL, id, ...account]),
-  };
 }
 
 const manualAssociations = createManualAssociations(installationHost, manualStorage);

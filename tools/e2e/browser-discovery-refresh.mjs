@@ -1,4 +1,4 @@
-import { assert } from "./harness.mjs";
+import { assert, closePage } from "./harness.mjs";
 
 export async function checkDiscoveryEndorsementReturn({ browser, observePage, base, check }, fixture) {
   await check("returning to Discovery refreshes revoked editorial badges without moving focused cards", async () => {
@@ -83,7 +83,7 @@ export async function checkDiscoveryEndorsementReturn({ browser, observePage, ba
     await page.clock.fastForward(3_600_000);
     await panel.getByRole("button", { name: "Next Batch Discovery Work", exact: true }).waitFor();
     assert(reads === 3, "staying on a visible Browse tab for an hour should trigger one discovery refresh");
-    await page.close();
+    await closePage(page);
   });
 }
 
@@ -176,8 +176,8 @@ export async function checkDiscoveryFirstDrawOnBrowseReturn({ browser, observePa
       assert(reads === 3, "a failed refresh should unlock the unpromoted cached discovery list");
       assert((await editorial.getAttribute("data-editorial")) === null, "failure must not restore a stale highlight");
     } finally {
+      await closePage(page);
       releaseRefresh();
-      await page.close();
     }
   });
 }

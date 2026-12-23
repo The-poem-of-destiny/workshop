@@ -42,10 +42,12 @@ const ALL_TASKS = [
       "apps/worker/tools/check-architecture.test.mjs",
     ],
   },
+  { name: "ci:verify-queue-cert", cmd: ["python3", ".github/scripts/test-verify-queue-certification.py"] },
   {
     name: "wrangler+bundle",
     chain: [
       ["pnpm", "--filter", "@workshop/content", "build"],
+      ["node", "--test", "apps/worker/agent-submission/scripts.test.mjs"],
       ["pnpm", "--filter", "@workshop/tavern-client", "build"],
       ["pnpm", "--filter", "@workshop/worker", "check:wrangler"],
       ["pnpm", "check:bundle"],

@@ -1,4 +1,4 @@
-import { assert, tokens } from "./harness.mjs";
+import { assert, closeContext, tokens } from "./harness.mjs";
 
 async function createDraftProject(api, title, authorTokenEstimate) {
   const res = await api(
@@ -118,7 +118,7 @@ export async function runUploadRecoveryChecks(ctx) {
       await wbRow.getByText("已保存", { exact: true }).waitFor({ state: "visible" });
       await rxRow.getByText("已保存", { exact: true }).waitFor({ state: "visible" });
     } finally {
-      await context.close();
+      await closeContext(context);
     }
   });
 
@@ -194,7 +194,7 @@ export async function runUploadRecoveryChecks(ctx) {
         );
         assert(submitPosts === 1, `expected 1 submit POST, got ${submitPosts}`);
       } finally {
-        await context.close();
+        await closeContext(context);
       }
     });
   }
@@ -294,7 +294,7 @@ export async function runUploadRecoveryChecks(ctx) {
             `conflict(${mode}) must preserve other window's worldbook`,
           );
         } finally {
-          await context.close();
+          await closeContext(context);
         }
       }
     },

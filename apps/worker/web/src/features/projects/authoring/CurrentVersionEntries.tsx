@@ -17,6 +17,7 @@ import {
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 import { FieldError } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
+import { EDITOR_SCROLL_MARGIN_CLASS } from "./EditorWorkspaceChrome";
 
 type Entry = { kind: ProjectEntryKind; key: string; name: string; detail: string };
 export type SavedRawAssets = Partial<Record<ProjectEntryKind, unknown>>;
@@ -227,15 +228,22 @@ export function CurrentVersionEntries({
   useLayoutEffect(() => {
     const anchor = restore.current;
     if (!anchor || !panel.current || selected || pending || busy || loading || checkPending) return;
-    restore.current = null;
     const editor = panel.current.closest('[data-editor-workspace="true"]');
-    if (editor && editor !== document.activeElement && editor.contains(document.activeElement)) return;
+    if (editor && editor !== document.activeElement && editor.contains(document.activeElement)) {
+      restore.current = null;
+      return;
+    }
     if (list.current) list.current.scrollTop = anchor.scrollTop;
     const row = list.current?.children[Math.min(anchor.index, Math.max(0, visibleEntries.length - 1))];
     const target = row?.querySelector<HTMLButtonElement>("button:enabled") ?? refreshButton.current;
     const frame = requestAnimationFrame(() => {
+      restore.current = null;
+      const currentEditor = panel.current?.closest('[data-editor-workspace="true"]');
+      if (currentEditor && currentEditor !== document.activeElement && currentEditor.contains(document.activeElement)) {
+        return;
+      }
+      target?.scrollIntoView({ block: "center", inline: "nearest" });
       target?.focus({ preventScroll: true });
-      target?.scrollIntoView({ block: "nearest", inline: "nearest" });
     });
     return () => cancelAnimationFrame(frame);
   }, [selected, pending, busy, loading, checkPending, visibleEntries]);
@@ -423,7 +431,7 @@ export function CurrentVersionEntries({
                       setSelected(entry);
                     }}
                     aria-label={`删除已保存条目 ${entry.name}（${CONTENT_CARRIER_LABELS[entry.kind]} · ${entry.detail}）`}
-                    className="shrink-0 scroll-mt-40 rounded-md border border-border-strong bg-surface-raised px-2.5 py-1 text-xs text-muted transition-colors hover:border-danger hover:text-danger disabled:opacity-45"
+                    className={`shrink-0 ${EDITOR_SCROLL_MARGIN_CLASS} rounded-md border border-border-strong bg-surface-raised px-2.5 py-1 text-xs text-muted transition-colors hover:border-danger hover:text-danger disabled:opacity-45`}
                   >
                     删除条目
                   </button>

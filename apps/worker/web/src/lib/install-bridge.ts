@@ -1,20 +1,28 @@
 import type {
+  InstallAmbiguousRepairKind,
   InstallDiff,
   InstallInstance,
   InstallIntent,
   InstallLocation,
   InstallPreview,
   InstallScan,
+  InstallTokenSummary,
   InstallWriteOutcome,
   ManualAssociation,
   ManualCandidatePage,
   ManualContentScope,
+  WorldbookTokenEstimateContract,
 } from "@workshop/contracts";
 
 import type {
   MANUAL_ASSOCIATION_PROTOCOL as HostManualProtocol,
   INSTALL_WRITE_PROTOCOL as HostWriteProtocol,
 } from "@workshop/contracts/install";
+import {
+  MAX_AUTHOR_TOKEN_ENTRIES,
+  MAX_AUTHOR_TOKEN_ENTRY_KEY_LENGTH,
+  MAX_AUTHOR_TOKEN_ESTIMATE,
+} from "@workshop/domain";
 import { DiagnosticError } from "./api-errors";
 
 export const INSTALL_WRITE_PROTOCOL: typeof HostWriteProtocol = "workshop-release-v1";
@@ -162,19 +170,42 @@ function isInstallLocation(value: unknown): value is InstallLocation {
   );
 }
 
-const MAX_AUTHOR_TOKEN_VALUE = 1_000_000;
+function isNonNegativeInt(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isWorldbookTokenEstimate(value: unknown): value is WorldbookTokenEstimateContract {
+  return (
+    isRecord(value) &&
+    value.schemaVersion === 1 &&
+    isNonNegativeInt(value.constantTokens) &&
+    isNonNegativeInt(value.conditionalTokens) &&
+    isNonNegativeInt(value.disabledTokens) &&
+    isNonNegativeInt(value.constantCount) &&
+    isNonNegativeInt(value.conditionalCount) &&
+    isNonNegativeInt(value.disabledCount) &&
+    typeof value.hasEjs === "boolean" &&
+    isNonNegativeInt(value.ejsEntryCount)
+  );
+}
+
+function isInstallTokenSummary(value: unknown): value is InstallTokenSummary {
+  return (
+    isRecord(value) &&
+    isWorldbookTokenEstimate(value.total) &&
+    isWorldbookTokenEstimate(value.installed) &&
+    isWorldbookTokenEstimate(value.other)
+  );
+}
 
 function isTokenRange(value: unknown): value is { min: number; max: number } {
   return (
     isRecord(value) &&
-    typeof value.min === "number" &&
-    Number.isInteger(value.min) &&
-    value.min >= 0 &&
-    value.min <= MAX_AUTHOR_TOKEN_VALUE &&
-    typeof value.max === "number" &&
-    Number.isInteger(value.max) &&
+    isNonNegativeInt(value.min) &&
+    value.min <= MAX_AUTHOR_TOKEN_ESTIMATE &&
+    isNonNegativeInt(value.max) &&
     value.max >= value.min &&
-    value.max <= MAX_AUTHOR_TOKEN_VALUE
+    value.max <= MAX_AUTHOR_TOKEN_ESTIMATE
   );
 }
 
@@ -191,9 +222,11 @@ function isAuthorTokenEstimate(value: unknown): boolean {
   let hasEntries = false;
   if (value.entries !== undefined) {
     if (!isRecord(value.entries)) return false;
-    const entries = Object.values(value.entries);
+    const entries = Object.entries(value.entries);
+    if (entries.length > MAX_AUTHOR_TOKEN_ENTRIES) return false;
     hasEntries = entries.length > 0;
-    for (const entry of entries) {
+    for (const [key, entry] of entries) {
+      if (key.length < 1 || key.length > MAX_AUTHOR_TOKEN_ENTRY_KEY_LENGTH) return false;
       if (!isRecord(entry) || (entry.constant === undefined && entry.peak === undefined)) return false;
       if (!isTokenPairValid(entry.constant, entry.peak)) return false;
     }
@@ -210,26 +243,29 @@ function isInstallInstance(value: unknown): value is InstallInstance {
     isInstallLocation(value.location) &&
     (value.source === "native" || value.source === "legacy") &&
     (value.state === "clean" || value.state === "localChanged" || value.state === "baselineUnknown") &&
-    typeof value.entryCount === "number" &&
-    typeof value.regexCount === "number" &&
-    (value.startCount === undefined || typeof value.startCount === "number") &&
+    isNonNegativeInt(value.entryCount) &&
+    isNonNegativeInt(value.regexCount) &&
+    (value.startCount === undefined || isNonNegativeInt(value.startCount)) &&
+    (value.enabledRegexCount === undefined || isNonNegativeInt(value.enabledRegexCount)) &&
+    (value.tokenEstimate === undefined || isWorldbookTokenEstimate(value.tokenEstimate)) &&
     (value.authorTokenEstimate === undefined ||
       value.authorTokenEstimate === null ||
       isAuthorTokenEstimate(value.authorTokenEstimate))
   );
 }
 
-const VALID_AMBIGUOUS_REPAIR_KINDS = new Set([
-  "rebuild-index",
-  "remove-book-entry",
-  "remove-book-group",
-  "remove-regex",
-  "recover-record",
-  "clear-pending",
-  "prune-records",
-  "remove-start-pack",
-  "reset-start-container",
-]);
+const VALID_AMBIGUOUS_REPAIR_KIND_MAP: Record<InstallAmbiguousRepairKind, true> = {
+  "rebuild-index": true,
+  "remove-book-entry": true,
+  "remove-book-group": true,
+  "remove-regex": true,
+  "recover-record": true,
+  "clear-pending": true,
+  "prune-records": true,
+  "remove-start-pack": true,
+  "reset-start-container": true,
+};
+const VALID_AMBIGUOUS_REPAIR_KINDS = new Set<string>(Object.keys(VALID_AMBIGUOUS_REPAIR_KIND_MAP));
 
 function isAmbiguousRepair(value: unknown): boolean {
   return (
@@ -253,6 +289,9 @@ export function isInstallScan(value: unknown): value is InstallScan {
   if (!isRecord(value.scope) || !Array.isArray(value.scope.worldbooks)) return false;
   if (!value.scope.worldbooks.every((item) => typeof item === "string")) return false;
   if (typeof value.scope.character !== "string" && value.scope.character !== null) return false;
+  if (value.scope.regex !== undefined && value.scope.regex !== "current-character-only") return false;
+  if (value.scope.otherCharacters !== undefined && value.scope.otherCharacters !== "not-scanned") return false;
+  if (value.tokenSummary !== undefined && !isInstallTokenSummary(value.tokenSummary)) return false;
   if (
     !Array.isArray(value.failures) ||
     !value.failures.every((f) => isRecord(f) && typeof f.location === "string" && typeof f.reason === "string")
@@ -329,9 +368,9 @@ function isValidBridgeResult(type: string, result: unknown): boolean {
     case "cw:scan":
       return isInstallScan(result);
     case "cw:convert-legacy":
-      return isRecord(result) && typeof result.converted === "number" && typeof result.skipped === "number";
+      return isRecord(result) && isNonNegativeInt(result.converted) && isNonNegativeInt(result.skipped);
     case "cw:repair-ambiguous":
-      return isRecord(result) && typeof result.repaired === "number" && typeof result.skipped === "number";
+      return isRecord(result) && isNonNegativeInt(result.repaired) && isNonNegativeInt(result.skipped);
     case "cw:preview-install":
       return (
         isRecord(result) &&

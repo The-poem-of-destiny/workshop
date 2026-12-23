@@ -1,5 +1,5 @@
 import { deepStrictEqual } from "node:assert";
-import { assert, tokens } from "./harness.mjs";
+import { assert, closeContext, tokens } from "./harness.mjs";
 
 export async function runWorldbookEstimateReceiptCheck({ api, base, browser, check, observePage }) {
   await check("browser keeps the surviving worldbook estimate when the project list fails after deletion", async () => {
@@ -87,7 +87,7 @@ export async function runWorldbookEstimateReceiptCheck({ api, base, browser, che
       deepStrictEqual(latest?.authorTokenEstimate, expected, "summary edit must not restore the deleted estimate");
       assert(latest?.project.summary === "这里只修改简介", "summary edit is persisted");
     } finally {
-      await context.close();
+      await closeContext(context);
     }
   });
 }

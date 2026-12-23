@@ -68,6 +68,30 @@ export function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+export async function closePage(page) {
+  if (!page || page.isClosed()) return;
+  try {
+    await page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {});
+  } finally {
+    if (!page.isClosed()) await page.close();
+  }
+}
+
+export async function closeContext(context) {
+  if (!context) return;
+  try {
+    await Promise.all(
+      context
+        .pages()
+        .filter((page) => !page.isClosed())
+        .map((page) => page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {})),
+    );
+    await context.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {});
+  } finally {
+    await context.close();
+  }
+}
+
 export function chromiumExecutable() {
   const configured = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
   if (configured) return configured;
@@ -273,6 +297,15 @@ export function createHarness() {
       }
       throw error;
     } finally {
+      for (const context of browser.contexts()) {
+        await Promise.all(
+          context
+            .pages()
+            .filter((page) => !page.isClosed())
+            .map((page) => page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {})),
+        );
+        await context.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {});
+      }
       await browser.close();
     }
   }

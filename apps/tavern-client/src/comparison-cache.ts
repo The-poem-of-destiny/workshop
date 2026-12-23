@@ -1,5 +1,5 @@
 import type { InstallInstance } from "@workshop/contracts/install";
-import { hasOwn, isRegExp } from "@workshop/domain";
+import { hasOwn, isRegExp, MAX_AUTHOR_TOKEN_ESTIMATE } from "@workshop/domain";
 import type { StartContentPack } from "@workshop/domain/start-pack";
 import {
   type ComparisonCache,
@@ -13,7 +13,6 @@ import {
 const COMPARISON_CACHE_STORAGE_PREFIX = "cw_install_baselines_v1";
 const DEFAULT_MAX_BYTES = 1_500_000;
 const DEFAULT_MAX_ENTRIES = 120;
-const MAX_AUTHOR_TOKEN_VALUE = 1_000_000;
 const FORBIDDEN_ENTRY_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 export interface ComparisonCacheStorage {
@@ -103,11 +102,11 @@ function parseTokenRange(value: unknown): { min: number; max: number } | undefin
     typeof min !== "number" ||
     !Number.isInteger(min) ||
     min < 0 ||
-    min > MAX_AUTHOR_TOKEN_VALUE ||
+    min > MAX_AUTHOR_TOKEN_ESTIMATE ||
     typeof max !== "number" ||
     !Number.isInteger(max) ||
     max < min ||
-    max > MAX_AUTHOR_TOKEN_VALUE
+    max > MAX_AUTHOR_TOKEN_ESTIMATE
   ) {
     return undefined;
   }

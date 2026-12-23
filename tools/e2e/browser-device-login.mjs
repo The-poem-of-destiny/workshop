@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { tokens } from "./harness.mjs";
+import { closeContext, tokens } from "./harness.mjs";
 
 // The OAuth provider is external; control the moment of authorization and the one-time receipt.
 // The page, storage partition, nested browsing context, and final /me verification are real.
@@ -181,10 +181,9 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
           assert.equal(creates, 1);
           assert.equal(redeems, 1);
         } finally {
+          await closeContext(context);
           resumeHome.resolve();
           release.resolve();
-          await page.unrouteAll({ behavior: "wait" });
-          await context.close();
         }
       },
     );
