@@ -553,6 +553,34 @@ async function publishNextBatchVersion(api, projectId, title, bodyText) {
   throw new Error(`Timed out waiting for ${title} successor publication`);
 }
 
+async function waitForPublicHomeProjects(api, ids) {
+  const expected = new Set(ids);
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    const res = await api("/api/v1/home");
+    if (res.response.status === 200) {
+      const items = JSON.parse(res.body)?.projects?.data?.items ?? [];
+      if (items.filter((item) => expected.has(item.id)).length === expected.size) return;
+    }
+    await sleep(250);
+  }
+  throw new Error(`Timed out waiting for public /api/v1/home cache to include ${ids.join(", ")}`);
+}
+
+async function waitForBatchVersions(api, expectedById) {
+  const ids = Object.keys(expectedById).sort();
+  const query = new URLSearchParams({ ids: ids.join(",") }).toString();
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    const res = await api(`/api/v1/projects/batch?${query}`);
+    if (res.response.status === 200) {
+      const items = JSON.parse(res.body)?.items ?? [];
+      const byId = new Map(items.map((item) => [item.id, item.publishedVersionId]));
+      if (ids.every((id) => byId.get(id) === expectedById[id])) return;
+    }
+    await sleep(250);
+  }
+  throw new Error(`Timed out waiting for /api/v1/projects/batch cache to reflect ${ids.join(", ")}`);
+}
+
 async function checkBatchUpdateAfterColdReload({ browser, check, base, observePage, api }, bundle) {
   await check(
     "batch update updates journalFree installs cleanly after cold reload and supports baselineUnknown opt-in",
@@ -560,6 +588,7 @@ async function checkBatchUpdateAfterColdReload({ browser, check, base, observePa
       const first = await publishBatchFixtureProject(api, "E2E Batch Alpha", "alpha-v1");
       const second = await publishBatchFixtureProject(api, "E2E Batch Beta", "beta-v1");
       const legacy = await publishBatchFixtureProject(api, "E2E Batch Legacy", "legacy-v1");
+      await waitForPublicHomeProjects(api, [first.id, second.id, legacy.id]);
       const page = await browser.newPage({ serviceWorkers: "block" });
       try {
         await observePage(page);
@@ -610,9 +639,10 @@ async function checkBatchUpdateAfterColdReload({ browser, check, base, observePa
           "journalFree installs must not write cw_install_instances_v1",
         );
 
-        // Publish v2 for both projects.
-        await publishNextBatchVersion(api, first.id, first.title, "alpha-v2");
-        await publishNextBatchVersion(api, second.id, second.title, "beta-v2");
+        // Publish v2 for both projects and wait for public batch cache to reflect both versions.
+        const firstV2 = await publishNextBatchVersion(api, first.id, first.title, "alpha-v2");
+        const secondV2 = await publishNextBatchVersion(api, second.id, second.title, "beta-v2");
+        await waitForBatchVersions(api, { [first.id]: firstV2, [second.id]: secondV2 });
 
         // Reopen host page completely (cold reload keeping localStorage) and batch update cleanly.
         await loadAuthenticatedClient();
@@ -636,7 +666,8 @@ async function checkBatchUpdateAfterColdReload({ browser, check, base, observePa
             if (key.startsWith("cw_install_baselines_v1")) localStorage.removeItem(key);
           }
         });
-        await publishNextBatchVersion(api, legacy.id, legacy.title, "legacy-v2");
+        const legacyV2 = await publishNextBatchVersion(api, legacy.id, legacy.title, "legacy-v2");
+        await waitForBatchVersions(api, { [legacy.id]: legacyV2 });
 
         await loadAuthenticatedClient();
         await site.getByRole("banner").getByRole("button", { name: "已安装", exact: true }).click();
