@@ -14,7 +14,7 @@ interface DraftCheckOutcome {
 
 export function useDraftChecks(
   entry: AuthorProject,
-  context: { workingVersionId: string | null; rowVersion: number; readOnly: boolean },
+  context: { workingVersionId: string | null; rowVersion: number; readOnly: boolean; syncing?: boolean },
   assets: ReturnType<typeof useDraftAssetSelection>,
   inventory: ReturnType<typeof useSavedEntries>,
   usage: VariableUsage,
@@ -24,7 +24,7 @@ export function useDraftChecks(
     entry.workingVersionId !== context.workingVersionId ||
     entry.rowVersion !== context.rowVersion ||
     inventory.provenance === "changed";
-  const loading = inventory.loading || assets.parsingAssets > 0;
+  const loading = inventory.loading || assets.parsingAssets > 0 || Boolean(context.syncing && changed);
   const fileError = Boolean(assets.worldbookError || assets.startError || assets.regexError);
   const saved = inventory.verifiedFiles;
   const worldbook = assets.worldbookUploaded ? null : assets.worldbook;
@@ -32,13 +32,30 @@ export function useDraftChecks(
   const start = assets.startUploaded ? null : assets.startAsset;
   const { worldbook: books, start: starts, regex: rules } = entry.project.entries;
 
-  const versionKey = `${entry.project.id}:${context.workingVersionId ?? ""}`;
+  const projectId = entry.project.id;
+  const versionKey = `${projectId}:${context.workingVersionId ?? ""}`;
   const job = useMemo(() => {
     if (!editable || loading || changed || fileError || !saved) return null;
-    return { versionKey, saved, books, starts, rules, worldbook, regex, start, usage };
-  }, [editable, versionKey, loading, changed, fileError, saved, books, starts, rules, worldbook, regex, start, usage]);
+    return { projectId, versionKey, saved, books, starts, rules, worldbook, regex, start, usage };
+  }, [
+    editable,
+    projectId,
+    versionKey,
+    loading,
+    changed,
+    fileError,
+    saved,
+    books,
+    starts,
+    rules,
+    worldbook,
+    regex,
+    start,
+    usage,
+  ]);
 
   const [computed, setComputed] = useState<{
+    projectId: string;
     versionKey: string;
     job: NonNullable<typeof job>;
     result: DraftCheckOutcome;
@@ -52,12 +69,13 @@ export function useDraftChecks(
     void runLocalCheck(pending, job.usage, draft, controller.signal).then(
       (result) => {
         if (!controller.signal.aborted) {
-          setComputed({ versionKey: job.versionKey, job, result });
+          setComputed({ projectId: job.projectId, versionKey: job.versionKey, job, result });
         }
       },
       (reason: unknown) => {
         if (controller.signal.aborted || isCheckerAbortError(reason)) return;
         setComputed({
+          projectId: job.projectId,
           versionKey: job.versionKey,
           job,
           result: {
@@ -78,7 +96,9 @@ export function useDraftChecks(
 
   return useMemo((): DraftCheckOutcome => {
     if (!editable) return { check: null, variablePreview: null };
-    const staleCheck = computed && computed.versionKey === versionKey ? computed.result.check : null;
+    // Keep the previous check panel mounted across same-project revision switches (e.g. copy-on-write
+    // entry deletion) while the new revision loads and re-checks, avoiding layout collapse.
+    const staleCheck = computed && computed.projectId === projectId ? computed.result.check : null;
     if (loading) return { check: staleCheck, variablePreview: { status: "loading" } };
     if (changed || fileError || !saved) {
       return {
@@ -96,5 +116,5 @@ export function useDraftChecks(
     }
     if (computed && computed.job === job) return computed.result;
     return { check: staleCheck, variablePreview: { status: "loading" } };
-  }, [editable, versionKey, loading, changed, fileError, saved, computed, job]);
+  }, [editable, projectId, loading, changed, fileError, saved, computed, job]);
 }
