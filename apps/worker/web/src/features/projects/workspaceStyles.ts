@@ -8,7 +8,7 @@ export const WS_DANGER_BTN =
   "inline-flex min-h-10 flex-none items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-danger-border bg-surface-raised px-3 py-1.5 text-sm text-danger transition-colors hover:enabled:border-danger hover:enabled:bg-danger-soft disabled:opacity-60 [&_svg]:size-3.5 [&_svg]:flex-none";
 
 export const WS_INPUT =
-  "min-h-10 w-full rounded-md border border-border-strong bg-[#0e1016]/75 px-2.5 py-1.5 text-sm text-ink focus:border-accent focus:outline-2 focus:outline-offset-1 focus:outline-accent/20";
+  "min-h-10 w-full rounded-md border border-border-strong bg-[#0e1016]/75 px-2.5 py-1.5 text-sm pointer-coarse:text-base text-ink focus:border-accent focus:outline-2 focus:outline-offset-1 focus:outline-accent/20";
 
 export const WS_HEADING = "mb-4 flex items-start justify-between gap-4 max-[560px]:flex-col max-[560px]:items-stretch";
 

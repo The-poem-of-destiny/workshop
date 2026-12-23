@@ -279,7 +279,7 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
                       <span className="sr-only">搜索条目</span>
                       <input
                         type="search"
-                        className="min-h-9 w-full rounded-md border border-border-strong bg-surface-raised px-2.5 py-1.5 text-compact text-ink"
+                        className="min-h-9 w-full rounded-md border border-border-strong bg-surface-raised px-2.5 py-1.5 text-compact pointer-coarse:text-base text-ink"
                         value={previewSearch}
                         placeholder="筛选条目名称…"
                         onChange={(event) => setPreviewSearch(event.target.value)}

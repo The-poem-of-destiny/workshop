@@ -262,7 +262,7 @@ export function FormatMigratorPanel() {
             <label className="space-y-1 text-xs text-muted-foreground">
               <span>缺省分类（未标注时）</span>
               <select
-                className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-sm text-foreground"
+                className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-sm pointer-coarse:text-base text-foreground"
                 value={defaultCategory}
                 onChange={(event) => setDefaultCategory(event.target.value as WorldbookDlcCategory)}
               >

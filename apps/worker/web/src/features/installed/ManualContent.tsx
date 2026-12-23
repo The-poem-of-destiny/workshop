@@ -13,7 +13,8 @@ const scopeName = (scope: ManualContentScope) =>
   scope.kind === "worldbook" ? `世界书：${scope.name}` : "当前角色卡正则";
 const safeError = (reason: unknown) =>
   reason instanceof Error ? reason.message : "当前操作未完成，请重新查找后重试。";
-const fieldClass = "min-h-10 w-full min-w-0 rounded-md border border-border bg-panel px-2.5 text-sm text-ink";
+const fieldClass =
+  "min-h-10 w-full min-w-0 rounded-md border border-border bg-panel px-2.5 text-sm pointer-coarse:text-base text-ink";
 const pageSize = 40;
 const maxSelection = 200;
 

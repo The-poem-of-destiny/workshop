@@ -76,7 +76,7 @@ export function ReviewQueue({
             <input
               id="review-queue-search"
               type="search"
-              className="min-h-9 w-full min-w-0 flex-auto rounded-md border border-border-strong bg-surface-muted px-2.5 py-1.5 text-sm text-ink placeholder:text-dim focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent/20"
+              className="min-h-9 w-full min-w-0 flex-auto rounded-md border border-border-strong bg-surface-muted px-2.5 py-1.5 text-sm pointer-coarse:text-base text-ink placeholder:text-dim focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent/20"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="项目名、作者或提交编号…"

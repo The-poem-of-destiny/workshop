@@ -16,7 +16,7 @@ const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select(
       <select
         ref={ref}
         className={clsx(
-          "workshop-select inline-block min-h-10 w-full cursor-pointer appearance-none rounded-md border border-border-strong bg-surface-input py-[9px] pl-3 pr-9 align-top text-sm font-normal leading-5 text-ink transition-colors hover:border-white/[0.24] focus:border-accent focus:outline-none focus:ring-[3px] focus:ring-accent/16 disabled:cursor-not-allowed disabled:opacity-50 [&::picker-icon]:hidden",
+          "workshop-select inline-block min-h-10 w-full cursor-pointer appearance-none rounded-md border border-border-strong bg-surface-input py-[9px] pl-3 pr-9 align-top text-sm pointer-coarse:text-base font-normal leading-5 text-ink transition-colors hover:border-white/[0.24] focus:border-accent focus:outline-none focus:ring-[3px] focus:ring-accent/16 disabled:cursor-not-allowed disabled:opacity-50 [&::picker-icon]:hidden",
           className,
         )}
         {...props}

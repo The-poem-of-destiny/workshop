@@ -339,7 +339,7 @@ export function WorkshopSidebar({
           <div className="flex min-w-0 gap-1.5">
             <input
               id="sidebar-tag"
-              className="min-h-10 w-full min-w-0 flex-1 rounded border border-border-strong bg-bg px-2.25 py-1.5 text-sm text-ink placeholder:text-[#9fa7ba] focus:border-[#bea47d] focus:shadow-[0_0_0_2px_rgba(190,164,125,0.22)] focus:outline-none"
+              className="min-h-10 w-full min-w-0 flex-1 rounded border border-border-strong bg-bg px-2.25 py-1.5 text-sm pointer-coarse:text-base text-ink placeholder:text-[#9fa7ba] focus:border-[#bea47d] focus:shadow-[0_0_0_2px_rgba(190,164,125,0.22)] focus:outline-none"
               value={tagDraft}
               onChange={(event) => setTagDraft(event.target.value)}
               onKeyDown={(event) => {

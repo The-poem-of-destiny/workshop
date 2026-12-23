@@ -128,7 +128,7 @@ function MarkdownExportDialog({
             value={prompt?.text ?? ""}
             aria-label={isReport ? "检查报告原文" : "给 AI 的修复提示原文"}
             onFocus={(event) => event.currentTarget.select()}
-            className="min-h-[280px] w-full flex-1 resize-y rounded-md border border-border-strong bg-surface-input p-3 font-mono text-xs leading-relaxed text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="min-h-[280px] w-full flex-1 resize-y rounded-md border border-border-strong bg-surface-input p-3 font-mono text-xs pointer-coarse:text-base leading-relaxed text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           />
         </DialogBody>
         <DialogFooter>

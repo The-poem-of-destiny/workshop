@@ -148,7 +148,7 @@ export function ReviewDecisionDialog({
               : "审核说明（可选）"}
         </span>
         <textarea
-          className="min-h-22 w-full min-w-0 resize-y rounded-md border border-border-strong bg-surface-muted px-2.5 py-2 text-sm font-normal leading-normal text-ink placeholder:text-dim focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent/20"
+          className="min-h-22 w-full min-w-0 resize-y rounded-md border border-border-strong bg-surface-muted px-2.5 py-2 text-sm pointer-coarse:text-base font-normal leading-normal text-ink placeholder:text-dim focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent/20"
           value={reason}
           onChange={(event) => setReason(event.target.value)}
           placeholder={

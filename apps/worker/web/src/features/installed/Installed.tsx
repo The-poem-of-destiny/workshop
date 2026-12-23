@@ -153,7 +153,7 @@ function ScanScopePicker({
           {availableBooks.length > 8 ? (
             <input
               type="search"
-              className="w-[min(320px,100%)] rounded-md border border-border bg-bg px-2.5 py-1.5 text-compact text-ink"
+              className="w-[min(320px,100%)] rounded-md border border-border bg-bg px-2.5 py-1.5 text-compact pointer-coarse:text-base text-ink"
               value={bookFilter}
               onChange={(event) => setBookFilter(event.target.value)}
               placeholder="筛选世界书名称…"
