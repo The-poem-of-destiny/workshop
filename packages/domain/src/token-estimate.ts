@@ -1,8 +1,14 @@
+import { hasOwn } from "./compat.js";
 import { extractProjectEntries } from "./project-content.js";
 
 export const MAX_AUTHOR_TOKEN_ESTIMATE = 1_000_000;
 export const MAX_AUTHOR_TOKEN_ENTRIES = 2000;
 export const MAX_AUTHOR_TOKEN_ENTRY_KEY_LENGTH = 200;
+
+const FORBIDDEN_RECORD_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+const TOKEN_RANGE_KEYS = /* @__PURE__ */ new Set(["min", "max"]);
+const ENTRY_TOKEN_OVERRIDE_KEYS = /* @__PURE__ */ new Set(["constant", "peak"]);
+const AUTHOR_TOKEN_ESTIMATE_KEYS = /* @__PURE__ */ new Set(["schemaVersion", "constant", "peak", "entries"]);
 
 export interface WorldbookTokenEstimate {
   schemaVersion: 1;
@@ -39,6 +45,152 @@ export interface EntryTokenRangeInput {
 export interface EntryTokenOverride {
   constant?: EntryTokenRangeInput;
   peak?: EntryTokenRangeInput;
+}
+
+export interface AuthorTokenEstimateSummary {
+  schemaVersion: 1;
+  constant?: EntryTokenRangeInput;
+  peak?: EntryTokenRangeInput;
+}
+
+export interface AuthorTokenEstimate extends AuthorTokenEstimateSummary {
+  entries?: Record<string, EntryTokenOverride>;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  if (proto === null || proto === Object.prototype) return true;
+  if (Object.getPrototypeOf(proto) !== null) return false;
+  const ctor = Object.getOwnPropertyDescriptor(proto, "constructor")?.value;
+  return (
+    typeof ctor === "function" && Function.prototype.toString.call(ctor) === Function.prototype.toString.call(Object)
+  );
+}
+
+function hasForbiddenOwnKey(record: Record<string, unknown>): boolean {
+  return hasOwn(record, "__proto__") || hasOwn(record, "constructor") || hasOwn(record, "prototype");
+}
+
+function hasOnlyAllowedKeys(record: Record<string, unknown>, allowed: ReadonlySet<string>): boolean {
+  for (const key of Object.keys(record)) {
+    if (!allowed.has(key)) return false;
+  }
+  return true;
+}
+
+function parseTokenRange(value: unknown): EntryTokenRangeInput | null {
+  if (!isPlainObject(value) || hasForbiddenOwnKey(value) || !hasOnlyAllowedKeys(value, TOKEN_RANGE_KEYS)) {
+    return null;
+  }
+  if (!hasOwn(value, "min") || !hasOwn(value, "max")) return null;
+  const { min, max } = value;
+  if (
+    typeof min !== "number" ||
+    !Number.isSafeInteger(min) ||
+    min < 0 ||
+    min > MAX_AUTHOR_TOKEN_ESTIMATE ||
+    typeof max !== "number" ||
+    !Number.isSafeInteger(max) ||
+    max < min ||
+    max > MAX_AUTHOR_TOKEN_ESTIMATE
+  ) {
+    return null;
+  }
+  return { min: min === 0 ? 0 : min, max: max === 0 ? 0 : max };
+}
+
+function parseEntryTokenOverride(value: unknown): EntryTokenOverride | null {
+  if (!isPlainObject(value) || hasForbiddenOwnKey(value) || !hasOnlyAllowedKeys(value, ENTRY_TOKEN_OVERRIDE_KEYS)) {
+    return null;
+  }
+  let constant: EntryTokenRangeInput | undefined;
+  if (hasOwn(value, "constant") && value.constant !== undefined) {
+    const parsed = parseTokenRange(value.constant);
+    if (!parsed) return null;
+    constant = parsed;
+  }
+  let peak: EntryTokenRangeInput | undefined;
+  if (hasOwn(value, "peak") && value.peak !== undefined) {
+    const parsed = parseTokenRange(value.peak);
+    if (!parsed) return null;
+    peak = parsed;
+  }
+  if (!constant && !peak) return null;
+  if (constant && peak && peak.max < constant.min) return null;
+  return {
+    ...(constant ? { constant } : {}),
+    ...(peak ? { peak } : {}),
+  };
+}
+
+/**
+ * Authoritative zero-dependency parser for `AuthorTokenEstimate`, aligned strictly with
+ * `authorTokenEstimateSchema` in `@workshop/contracts`.
+ * Returns a freshly constructed, prototype-pollution-free estimate (with null-prototype `entries`),
+ * or `null` when invalid.
+ */
+export function parseAuthorTokenEstimate(value: unknown): AuthorTokenEstimate | null {
+  if (!isPlainObject(value) || hasForbiddenOwnKey(value) || !hasOnlyAllowedKeys(value, AUTHOR_TOKEN_ESTIMATE_KEYS)) {
+    return null;
+  }
+  if (!hasOwn(value, "schemaVersion") || value.schemaVersion !== 1) return null;
+
+  let constant: EntryTokenRangeInput | undefined;
+  if (hasOwn(value, "constant") && value.constant !== undefined) {
+    const parsed = parseTokenRange(value.constant);
+    if (!parsed) return null;
+    constant = parsed;
+  }
+  let peak: EntryTokenRangeInput | undefined;
+  if (hasOwn(value, "peak") && value.peak !== undefined) {
+    const parsed = parseTokenRange(value.peak);
+    if (!parsed) return null;
+    peak = parsed;
+  }
+  if (constant && peak && peak.max < constant.min) return null;
+
+  let entries: Record<string, EntryTokenOverride> | undefined;
+  if (hasOwn(value, "entries") && value.entries !== undefined) {
+    if (!isPlainObject(value.entries) || hasForbiddenOwnKey(value.entries)) return null;
+    const keys = Object.keys(value.entries);
+    if (keys.length > MAX_AUTHOR_TOKEN_ENTRIES) return null;
+    if (keys.length > 0) {
+      const parsedEntries = Object.create(null) as Record<string, EntryTokenOverride>;
+      for (const key of keys) {
+        if (key.length < 1 || key.length > MAX_AUTHOR_TOKEN_ENTRY_KEY_LENGTH || FORBIDDEN_RECORD_KEYS.has(key)) {
+          return null;
+        }
+        const parsedEntry = parseEntryTokenOverride(value.entries[key]);
+        if (!parsedEntry) return null;
+        parsedEntries[key] = parsedEntry;
+      }
+      entries = parsedEntries;
+    }
+  }
+
+  if (!constant && !peak && !entries) return null;
+  return {
+    schemaVersion: 1,
+    ...(constant ? { constant } : {}),
+    ...(peak ? { peak } : {}),
+    ...(entries ? { entries } : {}),
+  };
+}
+
+/**
+ * Projects a validated `AuthorTokenEstimate` onto its top-level `constant`/`peak` summary,
+ * explicitly dropping per-entry `entries`. Returns `null` when only `entries` were present.
+ */
+export function projectAuthorTokenEstimateSummary(
+  estimate: AuthorTokenEstimate | null | undefined,
+): AuthorTokenEstimateSummary | null {
+  if (!estimate || (!estimate.constant && !estimate.peak)) return null;
+  return {
+    schemaVersion: 1,
+    ...(estimate.constant ? { constant: { min: estimate.constant.min, max: estimate.constant.max } } : {}),
+    ...(estimate.peak ? { peak: { min: estimate.peak.min, max: estimate.peak.max } } : {}),
+  };
 }
 
 export const TOKEN_PEAK_BOUND_ERROR = "最高占用的上限不能低于常态占用上限（单值即上限）。";

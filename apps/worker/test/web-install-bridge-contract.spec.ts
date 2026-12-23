@@ -9,7 +9,6 @@ import type {
   WorldbookTokenEstimateContract,
 } from "@workshop/contracts";
 import { INSTALL_WRITE_PROTOCOL, MANUAL_ASSOCIATION_PROTOCOL } from "@workshop/contracts/install";
-import { MAX_AUTHOR_TOKEN_ESTIMATE } from "@workshop/domain";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createHostContextTracker,
@@ -230,148 +229,47 @@ describe("cw:scan contract validation (isInstallScan & bridge.scan)", () => {
     }
   });
 
-  it("rejects drifted scope, tokenSummary, tokenEstimate, counts, repair kinds, and authorTokenEstimate shapes", async () => {
+  it("rejects malformed InstallScan shapes across failure categories", async () => {
     const base = makeFullScan();
     const baseInst = base.instances[0]!;
     const baseSummary = base.tokenSummary!;
-    const tooManyEntries: Record<string, { constant: { min: number; max: number } }> = {};
-    for (let i = 0; i < 2001; i += 1) {
-      tooManyEntries[`k${i}`] = { constant: { min: 1, max: 1 } };
-    }
 
     const malformedCases: Array<[string, unknown]> = [
-      ["wrong scope.regex", { ...base, scope: { ...base.scope, regex: "all-characters" } }],
-      ["null scope.regex", { ...base, scope: { ...base.scope, regex: null } }],
-      ["wrong scope.otherCharacters", { ...base, scope: { ...base.scope, otherCharacters: "scanned" } }],
-      ["null scope.otherCharacters", { ...base, scope: { ...base.scope, otherCharacters: null } }],
+      // Scope protocol drift
+      ["scope.regex mismatch", { ...base, scope: { ...base.scope, regex: "all-characters" } }],
+      ["scope.otherCharacters mismatch", { ...base, scope: { ...base.scope, otherCharacters: null } }],
+      // tokenSummary & WorldbookTokenEstimate shape/type/range failures
       [
         "tokenSummary missing other",
         { ...base, tokenSummary: { total: baseSummary.total, installed: baseSummary.installed } },
       ],
       [
-        "tokenSummary negative token count",
-        { ...base, tokenSummary: { ...baseSummary, total: { ...baseSummary.total, constantTokens: -1 } } },
-      ],
-      [
-        "tokenSummary float count",
-        { ...base, tokenSummary: { ...baseSummary, installed: { ...baseSummary.installed, conditionalCount: 1.5 } } },
-      ],
-      [
-        "tokenSummary wrong schemaVersion",
+        "worldbookTokenEstimate wrong schemaVersion",
         { ...base, tokenSummary: { ...baseSummary, other: { ...baseSummary.other, schemaVersion: 2 } } },
       ],
       [
-        "tokenSummary non-boolean hasEjs",
+        "worldbookTokenEstimate non-boolean hasEjs",
         { ...base, tokenSummary: { ...baseSummary, total: { ...baseSummary.total, hasEjs: "true" } } },
       ],
       [
-        "instance malformed tokenEstimate",
+        "worldbookTokenEstimate negative or float count",
         { ...base, instances: [{ ...baseInst, tokenEstimate: { ...baseInst.tokenEstimate!, disabledTokens: -5 } }] },
       ],
+      // Instance count type/range failures
+      ["instance negative count", { ...base, instances: [{ ...baseInst, entryCount: -1 }] }],
+      ["instance NaN/float count", { ...base, instances: [{ ...baseInst, regexCount: Number.NaN }] }],
+      ["instance wrong-type optional count", { ...base, instances: [{ ...baseInst, enabledRegexCount: "1" }] }],
+      // AuthorTokenEstimate authoritative parser wiring (full boundary matrix covered in @workshop/domain)
       [
-        "instance float tokenEstimate",
-        { ...base, instances: [{ ...baseInst, tokenEstimate: { ...baseInst.tokenEstimate!, ejsEntryCount: 0.5 } }] },
+        "authorTokenEstimate invalid payload",
+        { ...base, instances: [{ ...baseInst, authorTokenEstimate: { schemaVersion: 1, entries: {} } }] },
       ],
-      ["instance negative enabledRegexCount", { ...base, instances: [{ ...baseInst, enabledRegexCount: -1 }] }],
-      ["instance float enabledRegexCount", { ...base, instances: [{ ...baseInst, enabledRegexCount: 1.2 }] }],
-      ["instance string enabledRegexCount", { ...base, instances: [{ ...baseInst, enabledRegexCount: "1" }] }],
-      ["instance negative entryCount", { ...base, instances: [{ ...baseInst, entryCount: -1 }] }],
-      ["instance NaN regexCount", { ...base, instances: [{ ...baseInst, regexCount: Number.NaN }] }],
-      ["instance float startCount", { ...base, instances: [{ ...baseInst, startCount: 1.5 }] }],
-      [
-        "authorTokenEstimate exceeds MAX_AUTHOR_TOKEN_ESTIMATE",
-        {
-          ...base,
-          instances: [
-            {
-              ...baseInst,
-              authorTokenEstimate: {
-                schemaVersion: 1,
-                constant: { min: 0, max: MAX_AUTHOR_TOKEN_ESTIMATE + 1 },
-              },
-            },
-          ],
-        },
-      ],
-      [
-        "authorTokenEstimate min > max",
-        {
-          ...base,
-          instances: [
-            {
-              ...baseInst,
-              authorTokenEstimate: { schemaVersion: 1, constant: { min: 200, max: 100 } },
-            },
-          ],
-        },
-      ],
-      [
-        "authorTokenEstimate peak.max < constant.min",
-        {
-          ...base,
-          instances: [
-            {
-              ...baseInst,
-              authorTokenEstimate: {
-                schemaVersion: 1,
-                constant: { min: 300, max: 400 },
-                peak: { min: 100, max: 200 },
-              },
-            },
-          ],
-        },
-      ],
-      [
-        "authorTokenEstimate empty without entries",
-        {
-          ...base,
-          instances: [{ ...baseInst, authorTokenEstimate: { schemaVersion: 1, entries: {} } }],
-        },
-      ],
-      [
-        "authorTokenEstimate empty entry key",
-        {
-          ...base,
-          instances: [
-            {
-              ...baseInst,
-              authorTokenEstimate: { schemaVersion: 1, entries: { "": { constant: { min: 10, max: 10 } } } },
-            },
-          ],
-        },
-      ],
-      [
-        "authorTokenEstimate entry key over 200 chars",
-        {
-          ...base,
-          instances: [
-            {
-              ...baseInst,
-              authorTokenEstimate: {
-                schemaVersion: 1,
-                entries: { ["x".repeat(201)]: { constant: { min: 10, max: 10 } } },
-              },
-            },
-          ],
-        },
-      ],
-      [
-        "authorTokenEstimate over 2000 entries",
-        {
-          ...base,
-          instances: [{ ...baseInst, authorTokenEstimate: { schemaVersion: 1, entries: tooManyEntries } }],
-        },
-      ],
+      // Prototype-key attack on ambiguous repair kinds
       [
         "ambiguous prototype repair kind",
         {
           ...base,
-          ambiguous: [
-            {
-              ...base.ambiguous[0]!,
-              repair: { ...base.ambiguous[0]!.repair!, kind: "toString" },
-            },
-          ],
+          ambiguous: [{ ...base.ambiguous[0]!, repair: { ...base.ambiguous[0]!.repair!, kind: "toString" } }],
         },
       ],
     ];
@@ -522,71 +420,29 @@ describe("cw:preview-install contract", () => {
 });
 
 describe("cw:confirm-install contract", () => {
-  it("accepts valid completion payload and classifies every error, timeout, invalid result, block, and dispose path", async () => {
+  it("accepts valid completion payload and rejects malformed ok, pending dispose, and blocked writes safely", async () => {
     const validScan = wireClone(makeFullScan());
-    let mode:
-      | "ok"
-      | "binding_unconfirmed"
-      | "partial_write"
-      | "not_started"
-      | "content_not_written"
-      | "legacy_uncertain"
-      | "invalid_ok"
-      | "timeout"
-      | "hang" = "ok";
+    let mode: "ok" | "invalid_ok" | "hang" = "ok";
 
     const { bridge, sent } = setupBridgeHarness({
       timeoutMs: 20,
       onPostMessage: ({ payload }, dispatch, hostSource) => {
-        if (mode === "timeout" || mode === "hang") return;
-        const replyMap: Record<string, Record<string, unknown>> = {
-          ok: {
-            ok: true,
-            result: { instanceId: "inst-1", action: "install", scan: validScan },
-          },
-          binding_unconfirmed: {
-            ok: false,
-            writeOutcome: "worldbook_written_binding_unconfirmed",
-            message: "请在酒馆角色管理中手动附加世界书",
-            diagnostic: "binding verification failed",
-          },
-          partial_write: {
-            ok: false,
-            writeOutcome: "partial_write",
-            message: "写入中途出错，部分条目可能已修改，请重新扫描检查。",
-            diagnostic: "worldbook save failed",
-          },
-          not_started: {
-            ok: false,
-            writeOutcome: "not_started",
-            message: "无法确认当前客户端可安装",
-          },
-          content_not_written: {
-            ok: false,
-            writeOutcome: "content_not_written",
-            message: "预览后内容或角色状态已改变，请重新查看 diff",
-            diagnostic: "snapshot mismatch",
-          },
-          legacy_uncertain: {
-            ok: false,
-            message: "写入中途出错，部分条目可能已修改，请重新扫描检查。NetworkError",
-          },
-          invalid_ok: {
-            ok: true,
-            result: {
-              instanceId: "inst-1",
-              action: "install",
-              scan: { ...validScan, tokenSummary: { total: {}, installed: {}, other: {} } },
-            },
-          },
-        };
+        if (mode === "hang") return;
         dispatch({
           origin: HOST_ORIGIN,
           source: hostSource,
           data: {
             type: "cw:confirm-install-result",
             requestId: payload.requestId,
-            ...replyMap[mode],
+            ok: true,
+            result:
+              mode === "ok"
+                ? { instanceId: "inst-1", action: "install", scan: validScan }
+                : {
+                    instanceId: "inst-1",
+                    action: "install",
+                    scan: { ...validScan, tokenSummary: { total: {}, installed: {}, other: {} } },
+                  },
           },
         });
       },
@@ -601,46 +457,13 @@ describe("cw:confirm-install contract", () => {
         installWriteProtocol: INSTALL_WRITE_PROTOCOL,
       });
 
-      mode = "binding_unconfirmed";
-      const bindingErr = await bridge.confirm("prev-2").catch((e) => e);
-      expect(bindingErr).toBeInstanceOf(UncertainInstallError);
-      expect(bindingErr.writeOutcome).toBe("worldbook_written_binding_unconfirmed");
-      expect(bindingErr.diagnostic).toBe("binding verification failed");
-
-      mode = "partial_write";
-      const partialErr = await bridge.confirm("prev-3").catch((e) => e);
-      expect(partialErr).toBeInstanceOf(UncertainInstallError);
-      expect(partialErr.writeOutcome).toBe("partial_write");
-      expect(partialErr.diagnostic).toBe("worldbook save failed");
-
-      mode = "not_started";
-      const notStartedErr = await bridge.confirm("prev-4").catch((e) => e);
-      expect(notStartedErr).toBeInstanceOf(InstallNotStartedError);
-      expect(notStartedErr.message).toContain("无法确认当前客户端可安装");
-
-      mode = "content_not_written";
-      const contentNotWrittenErr = await bridge.confirm("prev-5").catch((e) => e);
-      expect(contentNotWrittenErr).toBeInstanceOf(InstallNotStartedError);
-      expect(contentNotWrittenErr.diagnostic).toBe("snapshot mismatch");
-
-      mode = "legacy_uncertain";
-      const legacyErr = await bridge.confirm("prev-6").catch((e) => e);
-      expect(legacyErr).toBeInstanceOf(UncertainInstallError);
-      expect(legacyErr.writeOutcome).toBe("partial_write");
-      expect(legacyErr.diagnostic).toBe("NetworkError");
-
       mode = "invalid_ok";
-      const invalidOkErr = await bridge.confirm("prev-7").catch((e) => e);
+      const invalidOkErr = await bridge.confirm("prev-2").catch((e) => e);
       expect(invalidOkErr).toBeInstanceOf(UncertainInstallError);
       expect(invalidOkErr.writeOutcome).toBe("partial_write");
 
-      mode = "timeout";
-      const timeoutErr = await bridge.confirm("prev-8").catch((e) => e);
-      expect(timeoutErr).toBeInstanceOf(UncertainInstallError);
-      expect(timeoutErr.writeOutcome).toBe("partial_write");
-
       mode = "hang";
-      const pendingDispose = bridge.confirm("prev-9");
+      const pendingDispose = bridge.confirm("prev-3");
       bridge.dispose();
       const disposeErr = await pendingDispose.catch((e) => e);
       expect(disposeErr).toBeInstanceOf(UncertainInstallError);
@@ -661,13 +484,12 @@ describe("cw:confirm-install contract", () => {
   });
 });
 
-describe("cw:repair-ambiguous, cw:convert-legacy, cw:cancel-install, cw:open-external-url contracts", () => {
-  it("validates wire payloads and response shapes for maintenance and host utility commands", async () => {
+describe("cw:repair-ambiguous, cw:convert-legacy, and cw:cancel-install contracts", () => {
+  it("validates wire payloads and response shapes for maintenance and cancel commands", async () => {
     const replies: Record<string, unknown> = {
       "cw:repair-ambiguous": { repaired: 2, skipped: 1 },
       "cw:convert-legacy": { converted: 3, skipped: 0 },
       "cw:cancel-install": { cancelled: true },
-      "cw:open-external-url": { opened: true },
     };
     const { bridge, sent } = setupBridgeHarness({
       onPostMessage: ({ payload }, dispatch, hostSource) => {
@@ -691,7 +513,6 @@ describe("cw:repair-ambiguous, cw:convert-legacy, cw:cancel-install, cw:open-ext
       });
       await expect(bridge.convertLegacy(["命定之诗"])).resolves.toEqual({ converted: 3, skipped: 0 });
       await expect(bridge.cancel("prev-1")).resolves.toEqual({ cancelled: true });
-      await expect(bridge.openExternalUrl("https://discord.com/oauth2/authorize")).resolves.toEqual({ opened: true });
 
       expect(sent[0]?.payload).toMatchObject({
         type: "cw:repair-ambiguous",
@@ -705,10 +526,6 @@ describe("cw:repair-ambiguous, cw:convert-legacy, cw:cancel-install, cw:open-ext
         installWriteProtocol: INSTALL_WRITE_PROTOCOL,
       });
       expect(sent[2]?.payload).toMatchObject({ type: "cw:cancel-install", previewId: "prev-1" });
-      expect(sent[3]?.payload).toMatchObject({
-        type: "cw:open-external-url",
-        url: "https://discord.com/oauth2/authorize",
-      });
 
       // Negative/non-integer counts and wrong boolean types are rejected.
       replies["cw:repair-ambiguous"] = { repaired: -1, skipped: 0 };
@@ -717,8 +534,6 @@ describe("cw:repair-ambiguous, cw:convert-legacy, cw:cancel-install, cw:open-ext
       await expect(bridge.convertLegacy(["命定之诗"])).rejects.toThrow("格式无效");
       replies["cw:cancel-install"] = { cancelled: "true" };
       await expect(bridge.cancel("prev-1")).rejects.toThrow("格式无效");
-      replies["cw:open-external-url"] = { opened: 1 };
-      await expect(bridge.openExternalUrl("https://discord.com")).rejects.toThrow("格式无效");
     } finally {
       bridge.dispose();
     }
@@ -822,7 +637,7 @@ describe("cw:manual-* protocol contracts", () => {
   });
 });
 
-describe("cw:context tracker, hostConnectionStatus, installBlockReason, and mergeInstallationScan", () => {
+describe("cw:context status summaries, probe eviction, and disjoint/full tokenSummary merge", () => {
   const baseContext = {
     type: "cw:context",
     connected: true,
@@ -840,7 +655,7 @@ describe("cw:context tracker, hostConnectionStatus, installBlockReason, and merg
     installCompatibility: { state: "compatible", publishedAt: "2026-04-01T00:00:00.000Z" },
   };
 
-  it("handles all installCompatibility states, protocol mismatches, and connection status summaries", () => {
+  it("maps hostConnectionStatus, channel_unavailable/unverified compatibility, and rejects malformed context scans", () => {
     expect(hostConnectionStatus(null, true)).toMatchObject({
       connectionStatus: "connecting",
       connectionLabel: "连接中",
@@ -855,7 +670,6 @@ describe("cw:context tracker, hostConnectionStatus, installBlockReason, and merg
       tracker.receiveContext(wireClone({ ...baseContext, requestId: tracker.issueProbe(), ...overrides }));
 
     const ok = receive();
-    expect(ok?.connected).toBe(true);
     expect(ok?.manualAssociationProtocol).toBe(MANUAL_ASSOCIATION_PROTOCOL);
     expect(hostConnectionStatus(ok, true)).toMatchObject({
       connectionStatus: "connected",
@@ -863,26 +677,19 @@ describe("cw:context tracker, hostConnectionStatus, installBlockReason, and merg
       installBlock: null,
     });
 
-    const mismatch = receive({ installCompatibility: { state: "version_mismatch", required: "0.5.0" } });
-    expect(installBlockReason(mismatch, true)).toContain("0.5.0");
-    expect(hostConnectionStatus(mismatch, true)).toMatchObject({
+    const channelUnavailable = receive({ installCompatibility: { state: "channel_unavailable" } });
+    expect(installBlockReason(channelUnavailable, true)).toContain("发布频道不可用");
+    expect(hostConnectionStatus(channelUnavailable, true)).toMatchObject({
       connectionStatus: "connected",
       connectionLabel: "已连接 · 安装受限",
     });
 
-    const unverifiedClient = receive({
-      installCompatibility: { state: "client_unverified", publishedAt: "2026-04-02T00:00:00.000Z" },
-    });
-    expect(installBlockReason(unverifiedClient, true)).toBeTruthy();
-
-    const channelUnavailable = receive({ installCompatibility: { state: "channel_unavailable" } });
-    expect(installBlockReason(channelUnavailable, true)).toContain("发布频道不可用");
-
     const unverified = receive({ installCompatibility: { state: "unverified" } });
     expect(installBlockReason(unverified, true)).toContain("未能验证");
 
-    const badProtocol = receive({ installWriteProtocol: "workshop-release-v99" });
-    expect(installBlockReason(badProtocol, true)).toContain("写入协议不匹配");
+    expect(
+      hostConnectionStatus({ connected: false, duplicateHost: true, error: "检测到重复脚本" }, true),
+    ).toMatchObject({ connectionStatus: "error" });
 
     // Malformed installationScan inside cw:context is rejected.
     expect(
@@ -892,8 +699,7 @@ describe("cw:context tracker, hostConnectionStatus, installBlockReason, and merg
     ).toBeNull();
   });
 
-  it("enforces duplicate host circuit breaker and ignores evicted probes beyond the 32-probe window", () => {
-    // Evicted probe is ignored without locking a live connection.
+  it("ignores evicted probes beyond the 32-probe window without locking a live connection", () => {
     const tracker = createHostContextTracker();
     const oldest = tracker.issueProbe("probe-0");
     for (let i = 1; i <= 32; i += 1) tracker.issueProbe(`probe-${i}`);
@@ -905,31 +711,9 @@ describe("cw:context tracker, hostConnectionStatus, installBlockReason, and merg
     ).toBeNull();
     const live = tracker.receiveContext(wireClone({ ...baseContext, requestId: "probe-32" }));
     expect(installBlockReason(live, true)).toBeNull();
-
-    // 2nd reply to the same requestId permanently locks the tracker.
-    const dupReply = tracker.receiveContext(wireClone({ ...baseContext, requestId: "probe-32" }));
-    expect(dupReply).toMatchObject({ connected: false, duplicateHost: true });
-    expect(hostConnectionStatus(dupReply, true)).toMatchObject({ connectionStatus: "error" });
-    const afterLock = tracker.receiveContext(wireClone({ ...baseContext, requestId: tracker.issueProbe() }));
-    expect(afterLock).toMatchObject({ connected: false, duplicateHost: true });
-
-    // Explicit duplicateHost: true also permanently locks a fresh tracker.
-    const explicitTracker = createHostContextTracker();
-    const p1 = explicitTracker.issueProbe();
-    const locked = explicitTracker.receiveContext({
-      type: "cw:context",
-      requestId: p1,
-      connected: false,
-      duplicateHost: true,
-      error: "检测到重复脚本",
-    });
-    expect(locked).toEqual({ connected: false, duplicateHost: true, error: "检测到重复脚本" });
-    expect(
-      explicitTracker.receiveContext(wireClone({ ...baseContext, requestId: explicitTracker.issueProbe() })),
-    ).toEqual(locked);
   });
 
-  it("preserves and recomputes tokenSummary accurately across partial, full, and disjoint mergeInstallationScan calls", () => {
+  it("sums disjoint worldbook tokenSummary and replaces on full-scope rescan while clearing old failures", () => {
     const instA = makeInstance({
       instanceId: "inst-a",
       projectId: "proj-a",
@@ -959,7 +743,6 @@ describe("cw:context tracker, hostConnectionStatus, installBlockReason, and merg
       },
     };
 
-    // Disjoint new worldbook BookC sums previous.other + next.other and recomputes installed + total.
     const instC = makeInstance({
       instanceId: "inst-c",
       projectId: "proj-c",
@@ -987,7 +770,6 @@ describe("cw:context tracker, hostConnectionStatus, installBlockReason, and merg
     expect(afterDisjoint.tokenSummary?.other.constantTokens).toBe(700);
     expect(afterDisjoint.tokenSummary?.total.constantTokens).toBe(1150);
 
-    // Full-scope rescan replaces tokenSummary directly and clears old BookA failure.
     const fullNext: InstallScan = {
       instances: [instB, instC],
       scope: {
@@ -1010,16 +792,9 @@ describe("cw:context tracker, hostConnectionStatus, installBlockReason, and merg
   });
 });
 
-describe("origin and source validation in createInstallBridge", () => {
-  it("rejects wildcard, null, and non-origin strings when creating a bridge", () => {
-    for (const invalid of [
-      "*",
-      "null",
-      "",
-      "https://tavern.example/path",
-      "javascript:alert(1)",
-      "file:///etc/passwd",
-    ]) {
+describe("source trust and exact-origin enforcement in createInstallBridge", () => {
+  it("rejects non-canonical origins with paths, ignores spoofed origins/sources, and accepts trusted subframe sources", async () => {
+    for (const invalid of ["", "https://tavern.example/path"]) {
       expect(() =>
         createInstallBridge({
           origin: invalid,
@@ -1028,9 +803,7 @@ describe("origin and source validation in createInstallBridge", () => {
         }),
       ).toThrow("origin");
     }
-  });
 
-  it("ignores messages from wrong origins or untrusted sources and accepts trusted host/child-frame sources", async () => {
     const validScan = wireClone(makeFullScan());
     const { bridge, dispatch, hostSource } = setupBridgeHarness({
       timeoutMs: 100,

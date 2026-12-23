@@ -491,6 +491,13 @@ test("CW-LAYOUT does not persist agreement and omits dismiss button; CW-ORIGIN s
   assert.equal(env1.storage.get("cw_agreement_accepted"), undefined, "CW-LAYOUT must not persist agreement");
   const overlay1 = dom1.doc.getElementById("cw-overlay");
   assert.ok(overlay1, "CW-LAYOUT keeps overlay open to show upgrade guidance");
+  const overlayStyle = dom1.findAll(overlay1, (n) => n.tag === "style")[0];
+  assert.ok(overlayStyle, "overlay shadow root must mount capability probe stylesheet");
+  assert.match(
+    overlayStyle.textContent,
+    /@layer\s+cw-probe\s*\{[\s\S]*@media\s*\(width\s*>=\s*0px\)\s*\{[\s\S]*@supports\s*\(height:\s*1dvh\)\s+and\s+\(translate:\s*0\)\s+and\s+\(color:\s*color-mix\(in oklab,\s*#000,\s*#fff\)\)\s*\{[\s\S]*--cw-layout-ready:\s*1/,
+    "CSS capability probe must match Chromium 111 / Safari 16.4 baseline including color-mix(in oklab, ...)",
+  );
   const buttons1 = dom1.findAll(overlay1, (n) => n.tag === "button").map((n) => collectText(n));
   assert.ok(buttons1.includes("重试"));
   assert.ok(!buttons1.includes("隐藏提示"), "CW-LAYOUT must not offer dismiss button when page never loaded");

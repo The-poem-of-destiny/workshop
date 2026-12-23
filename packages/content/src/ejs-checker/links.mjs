@@ -1,4 +1,4 @@
-import { isDynamicUrlCandidate, stripUrlCredentials } from "../external-links/policy.mjs";
+import { isDynamicUrlCandidate, redactUrlCredentialsInText, stripUrlCredentials } from "../external-links/policy.mjs";
 import { collectAstLinkTargets } from "./link-ast.mjs";
 import { collectSourceLinkTargets, external, parsedUrl } from "./link-source.mjs";
 import { trustedStaticMediaUrl } from "./policy-config.mjs";
@@ -34,16 +34,48 @@ export function collectEntryExternalLinkTargets(entry, parsed) {
   return { targets, hints };
 }
 
+function sanitizeHintFinding(hint) {
+  const detail = typeof hint.detail === "string" ? redactUrlCredentialsInText(hint.detail) : hint.detail;
+  const riskEvidence = hint.extra?.riskEvidence;
+  if (!riskEvidence) {
+    return detail === hint.detail ? hint : { ...hint, detail };
+  }
+  const target =
+    typeof riskEvidence.target === "string" ? redactUrlCredentialsInText(riskEvidence.target) : riskEvidence.target;
+  const candidates = Array.isArray(riskEvidence.candidates)
+    ? riskEvidence.candidates.map((candidate) =>
+        typeof candidate === "string" ? redactUrlCredentialsInText(candidate) : candidate,
+      )
+    : riskEvidence.candidates;
+  const candidatesChanged =
+    Array.isArray(candidates) && candidates.some((item, index) => item !== riskEvidence.candidates[index]);
+  if (detail === hint.detail && target === riskEvidence.target && !candidatesChanged) {
+    return hint;
+  }
+  return {
+    ...hint,
+    detail,
+    extra: {
+      ...hint.extra,
+      riskEvidence: {
+        ...riskEvidence,
+        target,
+        ...(Array.isArray(candidates) ? { candidates } : {}),
+      },
+    },
+  };
+}
+
 export function inspectExternalLinks(entry, parsed) {
   const { targets, hints } = collectEntryExternalLinkTargets(entry, parsed);
-  const findings = [...hints];
+  const findings = hints.map(sanitizeHintFinding);
   for (const target of targets) {
     const url = parsedUrl(target.value),
       dynamic = isDynamicUrlCandidate(target.value);
     if (!url) continue;
     if (/^http:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink)$/i.test(target.value)) continue;
     const hasCredentials = Boolean(url.username || url.password);
-    const displayTarget = hasCredentials ? stripUrlCredentials(url) : target.value;
+    const displayTarget = redactUrlCredentialsInText(hasCredentials ? stripUrlCredentials(url) : target.value);
     const extra = {
       riskEvidence: {
         action: target.action,

@@ -1,3 +1,4 @@
+import { redactUrlCredentialsInText } from "../external-links/policy.mjs";
 import { resolveBinding } from "./scope.mjs";
 
 const GLOBALS = new Set(["window", "globalThis", "self", "top", "parent", "frames"]);
@@ -19,6 +20,7 @@ export function propertyName(node) {
 
 function boundedClone(value, depth) {
   if (typeof value === "bigint") return String(value);
+  if (typeof value === "string") return redactUrlCredentialsInText(value);
   if (!value || typeof value !== "object") return value;
   if (depth <= 0) {
     return typeof value.type === "string" ? { type: value.type, truncated: true } : null;

@@ -4,6 +4,7 @@ import { App } from "./App";
 import { exposeWebBuildToHost } from "./lib/web-build";
 import { observeWebErrors } from "./lib/web-diagnostics";
 import { mountDebugBar } from "./preview/DebugBar";
+import { AppErrorBoundary, renderStartupFailure } from "./shell/AppErrorBoundary";
 import "./styles.css";
 
 const report = observeWebErrors();
@@ -22,7 +23,9 @@ function renderApp(): void {
   }
   createRoot(root).render(
     <StrictMode>
-      <App />
+      <AppErrorBoundary>
+        <App />
+      </AppErrorBoundary>
     </StrictMode>,
   );
 }
@@ -35,4 +38,5 @@ async function start() {
 void start().catch((error) => {
   console.error("[命定创意工坊] 网页初始化失败", error);
   report("startup", error);
+  renderStartupFailure(error);
 });

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { analyzeProjectCodeV2 } from "../src/ejs-checker/index.mjs";
 import { LOCAL_CHECKER_LIMITS } from "../src/ejs-checker/limits.mjs";
 import { inspectExternalLinks } from "../src/ejs-checker/links.mjs";
+import { parseEjs, parseWorldbookHtml } from "../src/ejs-checker/syntax.mjs";
 import {
   collectProjectExternalLinks,
   externalLinksNeedingReview,
@@ -17,6 +19,7 @@ import {
   LINK_USAGE,
   normalizeExternalLinkUrl,
   normalizeProjectDiscordThreadUrl,
+  redactUrlCredentialsInText,
   trimTrailingUrlPunctuation,
 } from "../src/external-links/policy.mjs";
 
@@ -545,4 +548,135 @@ test("budget-exhausted fallback resists unclosed-tag ReDoS and preserves tagged-
   assert.equal(byUrl.get("https://redos-safe.example/doc")?.observations.some(isScriptLinkObservation), false);
   assert.equal(byUrl.get("https://tagged-fetch.example/api")?.observations.some(isScriptLinkObservation), true);
   assert.equal(byUrl.get("https://location-assign.example/go")?.observations.some(isScriptLinkObservation), true);
+});
+
+test("redactUrlCredentialsInText strips HTTP(S) and protocol-relative credentials with zero false positives", () => {
+  assert.equal(redactUrlCredentialsInText("https://alice:supersecret@evil.example/api"), "https://evil.example/api");
+  assert.equal(redactUrlCredentialsInText("//alice:supersecret@evil.example/api"), "//evil.example/api");
+  assert.equal(
+    redactUrlCredentialsInText("https://alice:p@ss@evil.example:8080/api?email=bob@example.com"),
+    "https://evil.example:8080/api?email=bob@example.com",
+  );
+  assert.equal(
+    redactUrlCredentialsInText("https://wsrv.nl/?url=https://alice:supersecret@files.catbox.moe/a.png"),
+    "https://wsrv.nl/?url=https://files.catbox.moe/a.png",
+  );
+  assert.equal(redactUrlCredentialsInText("https://alice:supersecret@"), "https://");
+  assert.equal(redactUrlCredentialsInText("//alice:supersecret@"), "//");
+  assert.equal(redactUrlCredentialsInText("`//alice:supersecret@$" + "{host}/api`"), "`//$" + "{host}/api`");
+  assert.equal(redactUrlCredentialsInText("https:/alice:supersecret@evil.example/api"), "https://evil.example/api");
+  assert.equal(
+    redactUrlCredentialsInText("见 https://alice:supersecret@evil.example/a，与 //bob:pw@cdn.example/b。"),
+    "见 https://evil.example/a，与 //cdn.example/b。",
+  );
+
+  // Credential-free URLs and ordinary code/prose must remain byte-for-byte identical
+  for (const untouched of [
+    "https://evil.example/api",
+    "//evil.example/api",
+    "https://evil.example/@alice",
+    "https://evil.example/a?email=alice@example.com&x=1",
+    "foo:bar",
+    "a:hover::before { content: 'x:y'; }",
+    '{ user: "alice", label: "a:b", email: "alice@example.com" }',
+    "// contact alice@example.com",
+    "//@ts-ignore",
+    "ftp://alice:secret@ftp.example.com/file",
+  ]) {
+    assert.equal(redactUrlCredentialsInText(untouched), untouched, `must not alter: ${untouched}`);
+  }
+
+  // Linear-time guard against repeated scheme prefixes before a credentialed tail
+  const started = performance.now();
+  const longNested = `${"https://a.example/".repeat(5_000)}https://alice:supersecret@b.example/x`;
+  const redactedLong = redactUrlCredentialsInText(longNested);
+  assert.ok(performance.now() - started < 500);
+  assert.equal(redactedLong.includes("supersecret"), false);
+  assert.equal(redactedLong.endsWith("https://b.example/x"), true);
+});
+
+test("inspectExternalLinks redacts credentials in AST expression evidence across literals, templates, and protocol-relative URLs", () => {
+  const inspectParsed = (content) => {
+    const entry = { content, sourceType: "worldbook" };
+    const ejs = parseEjs(content);
+    const html = parseWorldbookHtml(entry, ejs);
+    return inspectExternalLinks(entry, { units: [...ejs.units, ...html.units] });
+  };
+
+  // Direct credentialed literal in AST call expression
+  const directFindings = inspectParsed('<% fetch("https://alice:supersecret@evil.example/api") %>');
+  assert.equal(directFindings.length, 1);
+  assert.equal(directFindings[0].ruleId, "U2");
+  assert.equal(directFindings[0].detail, "https://evil.example/api");
+  assert.equal(directFindings[0].extra.riskEvidence.target, "https://evil.example/api");
+  const directSerialized = JSON.stringify(directFindings);
+  assert.equal(directSerialized.includes("alice"), false);
+  assert.equal(directSerialized.includes("supersecret"), false);
+  const directAst = JSON.parse(directFindings[0].extra.riskEvidence.expression);
+  assert.equal(directAst.type, "CallExpression");
+  assert.equal(directAst.arguments[0].value, "https://evil.example/api");
+
+  // Template strings (static binding, dynamic path, dynamic host) and protocol-relative URLs
+  for (const [label, content, expectedHostOrPath] of [
+    [
+      "static template via const",
+      '<% const base = "https://alice:supersecret@evil.example"; fetch(`$' + "{base}/api`); %>",
+      "evil.example",
+    ],
+    [
+      "dynamic template path",
+      "<% const u = `https://alice:supersecret@evil.example/$" + "{path}`; %>",
+      "evil.example/",
+    ],
+    ["dynamic template host", "<% const u = `https://alice:supersecret@$" + "{host}/api`; %>", "/api"],
+    ["protocol-relative literal", '<% fetch("//alice:supersecret@evil.example/api") %>', "evil.example/api"],
+    [
+      "protocol-relative dynamic template",
+      "<% const u = `//alice:supersecret@evil.example/$" + "{path}`; %>",
+      "evil.example/",
+    ],
+    [
+      "nested proxy query credential",
+      '<% fetch("https://wsrv.nl/?url=https://alice:supersecret@files.catbox.moe/a.png") %>',
+      "files.catbox.moe/a.png",
+    ],
+  ]) {
+    const findings = inspectParsed(content);
+    assert.ok(findings.length > 0, `expected findings for ${label}`);
+    const serialized = JSON.stringify(findings);
+    assert.equal(serialized.includes("alice"), false, `username leaked for ${label}: ${serialized}`);
+    assert.equal(serialized.includes("supersecret"), false, `password leaked for ${label}: ${serialized}`);
+    assert.equal(serialized.includes(expectedHostOrPath), true, `host/path missing for ${label}: ${serialized}`);
+  }
+
+  // Credential-free URL with @ in path preserves exact AST literal evidence
+  const cleanFindings = inspectParsed('<% fetch("https://evil.example/@handle") %>');
+  assert.equal(cleanFindings.length, 1);
+  assert.equal(cleanFindings[0].detail, "https://evil.example/@handle");
+  const cleanAst = JSON.parse(cleanFindings[0].extra.riskEvidence.expression);
+  assert.equal(cleanAst.type, "CallExpression");
+  assert.equal(cleanAst.arguments[0].value, "https://evil.example/@handle");
+
+  // Full analyzeProjectCodeV2 pipeline (M4 + U2 + AH2) never leaks raw credentials in any finding field
+  const fullReport = analyzeProjectCodeV2([
+    {
+      fileName: "book.json",
+      type: "worldbook",
+      text: JSON.stringify({
+        entries: [
+          {
+            uid: 1,
+            name: "cred-test",
+            content: '<% fetch("https://alice:supersecret@evil.example/api") %>',
+          },
+        ],
+      }),
+    },
+  ]);
+  assert.ok(fullReport.findings.some((item) => item.ruleId === "M4"));
+  assert.ok(fullReport.findings.some((item) => item.ruleId === "U2"));
+  const fullSerialized = JSON.stringify(fullReport.findings);
+  assert.equal(fullSerialized.includes("alice"), false, `username leaked in full report: ${fullSerialized}`);
+  assert.equal(fullSerialized.includes("supersecret"), false, `password leaked in full report: ${fullSerialized}`);
+  assert.equal(fullSerialized.includes("https://evil.example/api"), true);
 });

@@ -4,7 +4,12 @@ import {
   estimateWorldbookEntryTokens,
   estimateWorldbookTokens,
   extractWorldbookEntryTokenSummaries,
+  MAX_AUTHOR_TOKEN_ENTRIES,
+  MAX_AUTHOR_TOKEN_ENTRY_KEY_LENGTH,
+  MAX_AUTHOR_TOKEN_ESTIMATE,
   mergeWorldbookEntryTokenEstimates,
+  parseAuthorTokenEstimate,
+  projectAuthorTokenEstimateSummary,
   stripEjsForTokenEstimate,
 } from "../src/token-estimate.js";
 
@@ -123,5 +128,103 @@ describe("token-estimate", () => {
     // Peak: entry 0 (400~600) + entry 1 (fallback to constant 50~50) + entry 2 (200~500).
     expect(merged.peak).toEqual({ min: 650, max: 1150 });
     expect(merged.annotatedCount).toBe(3);
+  });
+});
+
+describe("parseAuthorTokenEstimate & projectAuthorTokenEstimateSummary", () => {
+  it("parses valid top-level, entries-only, and boundary payloads into clean detached structures", () => {
+    const input = {
+      schemaVersion: 1,
+      constant: { min: 0, max: 500 },
+      peak: { min: 200, max: MAX_AUTHOR_TOKEN_ESTIMATE },
+      entries: { "uid:1": { constant: { min: 10, max: 20 }, peak: { min: 15, max: 30 } } },
+    };
+    const parsed = parseAuthorTokenEstimate(input);
+    expect(parsed).toEqual(input);
+    expect(Object.getPrototypeOf(parsed?.entries)).toBeNull();
+    // Returned object is detached from caller input.
+    input.constant.min = 999;
+    expect(parsed?.constant?.min).toBe(0);
+
+    // Entries-only without top-level constant/peak is valid under the contract, and projects to null summary.
+    const entriesOnly = parseAuthorTokenEstimate({
+      schemaVersion: 1,
+      entries: { ["k".repeat(MAX_AUTHOR_TOKEN_ENTRY_KEY_LENGTH)]: { peak: { min: 0, max: 0 } } },
+    });
+    expect(entriesOnly).not.toBeNull();
+    expect(projectAuthorTokenEstimateSummary(entriesOnly)).toBeNull();
+
+    // Summary projection drops entries while preserving top-level constant/peak.
+    expect(projectAuthorTokenEstimateSummary(parsed)).toEqual({
+      schemaVersion: 1,
+      constant: { min: 0, max: 500 },
+      peak: { min: 200, max: MAX_AUTHOR_TOKEN_ESTIMATE },
+    });
+  });
+
+  it("rejects out-of-range numbers, inverted bounds, empty estimates, and entry limits", () => {
+    const tooManyEntries: Record<string, { constant: { min: number; max: number } }> = {};
+    for (let i = 0; i <= MAX_AUTHOR_TOKEN_ENTRIES; i += 1) {
+      tooManyEntries[`k${i}`] = { constant: { min: 1, max: 1 } };
+    }
+
+    const cases: Array<[string, unknown]> = [
+      ["wrong schemaVersion", { schemaVersion: 2, constant: { min: 1, max: 2 } }],
+      ["missing values and empty entries", { schemaVersion: 1, entries: {} }],
+      ["negative bound", { schemaVersion: 1, constant: { min: -1, max: 10 } }],
+      ["float bound", { schemaVersion: 1, constant: { min: 1.5, max: 10 } }],
+      ["NaN bound", { schemaVersion: 1, constant: { min: Number.NaN, max: 10 } }],
+      ["exceeds MAX_AUTHOR_TOKEN_ESTIMATE", { schemaVersion: 1, peak: { min: 0, max: MAX_AUTHOR_TOKEN_ESTIMATE + 1 } }],
+      ["min > max", { schemaVersion: 1, constant: { min: 200, max: 100 } }],
+      [
+        "top-level peak.max < constant.min",
+        { schemaVersion: 1, constant: { min: 300, max: 400 }, peak: { min: 100, max: 200 } },
+      ],
+      [
+        "entry peak.max < constant.min",
+        { schemaVersion: 1, entries: { a: { constant: { min: 50, max: 60 }, peak: { min: 10, max: 40 } } } },
+      ],
+      ["empty entry override", { schemaVersion: 1, entries: { a: {} } }],
+      ["empty entry key", { schemaVersion: 1, entries: { "": { constant: { min: 1, max: 1 } } } }],
+      [
+        "entry key exceeds max length",
+        {
+          schemaVersion: 1,
+          entries: { ["x".repeat(MAX_AUTHOR_TOKEN_ENTRY_KEY_LENGTH + 1)]: { constant: { min: 1, max: 1 } } },
+        },
+      ],
+      ["entries count exceeds max", { schemaVersion: 1, entries: tooManyEntries }],
+    ];
+
+    for (const [label, payload] of cases) {
+      expect(parseAuthorTokenEstimate(payload), label).toBeNull();
+    }
+  });
+
+  it("rejects prototype-pollution keys, extra fields, and non-plain objects", () => {
+    class CustomEstimate {
+      schemaVersion = 1;
+      constant = { min: 10, max: 20 };
+    }
+
+    const cases: Array<[string, unknown]> = [
+      ["non-plain class instance", new CustomEstimate()],
+      ["array", []],
+      ["Date", new Date()],
+      ["extra top-level key", { schemaVersion: 1, constant: { min: 1, max: 2 }, extra: true }],
+      ["extra range key", { schemaVersion: 1, constant: { min: 1, max: 2, extra: 3 } }],
+      ["extra entry key", { schemaVersion: 1, entries: { a: { constant: { min: 1, max: 2 }, extra: 1 } } }],
+      ["__proto__ entry key", JSON.parse('{"schemaVersion":1,"entries":{"__proto__":{"constant":{"min":1,"max":1}}}}')],
+      ["constructor entry key", { schemaVersion: 1, entries: { constructor: { constant: { min: 1, max: 1 } } } }],
+      ["prototype entry key", { schemaVersion: 1, entries: { prototype: { constant: { min: 1, max: 1 } } } }],
+      [
+        "top-level __proto__ own key",
+        JSON.parse('{"schemaVersion":1,"constant":{"min":1,"max":2},"__proto__":{"x":1}}'),
+      ],
+    ];
+
+    for (const [label, payload] of cases) {
+      expect(parseAuthorTokenEstimate(payload), label).toBeNull();
+    }
   });
 });

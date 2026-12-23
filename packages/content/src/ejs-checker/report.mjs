@@ -1,3 +1,4 @@
+import { redactUrlCredentialsInText } from "../external-links/policy.mjs";
 import { inspectExternalLinks } from "./links.mjs";
 import {
   auditStatus,
@@ -29,14 +30,38 @@ function findingVisibility(ruleId) {
   return "reviewer_only";
 }
 
+function redactEvidenceValue(value) {
+  if (typeof value === "string") return redactUrlCredentialsInText(value);
+  if (Array.isArray(value)) {
+    let changed = false;
+    const next = value.map((item) => {
+      const redacted = redactEvidenceValue(item);
+      if (redacted !== item) changed = true;
+      return redacted;
+    });
+    return changed ? next : value;
+  }
+  if (!value || typeof value !== "object") return value;
+  let changed = false;
+  const next = {};
+  for (const [key, child] of Object.entries(value)) {
+    const redacted = redactEvidenceValue(child);
+    if (redacted !== child) changed = true;
+    next[key] = redacted;
+  }
+  return changed ? next : value;
+}
+
 function finding(ruleId, severity, title, entry, index, detail, suggestion, extra = {}) {
   const source = extra.sourceText || (entry ? entry.rawContent || entry.content : "");
   const pos = entry ? sourceLocation(source, index || 0) : { line: extra.line || 1, column: extra.column || 1 };
+  const safeDetail = typeof detail === "string" ? redactUrlCredentialsInText(detail) : detail;
+  const safeRiskEvidence = extra.riskEvidence ? redactEvidenceValue(extra.riskEvidence) : undefined;
   return {
     ruleId,
     severity,
     title,
-    detail,
+    detail: safeDetail,
     suggestion,
     visibility: extra.visibility ?? findingVisibility(ruleId),
     entryId: entry ? entry.id : extra.entryId || "",
@@ -57,7 +82,7 @@ function finding(ruleId, severity, title, entry, index, detail, suggestion, extr
     ...(extra.relatedEntryIds ? { relatedEntryIds: extra.relatedEntryIds } : {}),
     ...(extra.relatedRawKeys ? { relatedRawKeys: extra.relatedRawKeys } : {}),
     ...(extra.collisionSymbol ? { collisionSymbol: extra.collisionSymbol } : {}),
-    ...(extra.riskEvidence ? { riskEvidence: extra.riskEvidence } : {}),
+    ...(safeRiskEvidence ? { riskEvidence: safeRiskEvidence } : {}),
   };
 }
 
