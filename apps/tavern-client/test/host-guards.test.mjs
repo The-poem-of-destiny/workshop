@@ -328,6 +328,9 @@ async function createHostHarness(options = {}) {
       get origin() {
         return hostOriginValue;
       },
+      get protocol() {
+        return hostOriginValue === "null" ? "about:" : new URL(hostOriginValue).protocol;
+      },
       pathname: "/",
     },
     get localStorage() {

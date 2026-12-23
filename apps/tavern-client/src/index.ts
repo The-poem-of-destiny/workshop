@@ -16,7 +16,7 @@ import { nativeOpening, supportsOpeningSync } from "./opening-host.js";
 import { createOriginSettings, SCRIPT_RUNTIME } from "./origin-settings.js";
 import { readCharacterPacks } from "./pack-host.js";
 import { characterRegexHost, characterRegexRewriteWarning, legacyPromptWarning } from "./regex-host.js";
-import { monitorStartup } from "./startup.js";
+import { monitorStartup, reportStartupBlocked } from "./startup.js";
 import { createWorldbookUpdater, verifyWorldbookSave } from "./worldbook-host.js";
 
 const CLIENT_VERSION = __CW_CLIENT_VERSION__;
@@ -618,6 +618,7 @@ async function showOverlay(): Promise<boolean> {
 
   let retry = false;
   let frameLoaded = false;
+  const hostOriginParam = resolveHostOriginParam(host.location);
   closeGuard = createCloseGuard({
     nextId: randomUuid,
     ask: (requestId) => send(frame, { type: "cw:request-close-state", requestId }),
@@ -630,6 +631,7 @@ async function showOverlay(): Promise<boolean> {
       closeOverlay();
       if (retry) void openWindow();
     },
+    unknownImmediately: !hostOriginParam,
   });
   const requestClose = closeGuard.request;
   function close() {
@@ -794,8 +796,8 @@ async function showOverlay(): Promise<boolean> {
   const unsupported =
     typeof host.getComputedStyle === "function" &&
     host.getComputedStyle(frame).getPropertyValue("--cw-layout-ready").trim() !== "1";
-  startup = monitorStartup(card, frame, () => {
-    if (unsupported) {
+  startup = monitorStartup(card, frame, (ready) => {
+    if (unsupported || !ready) {
       closeOverlay();
       void openWindow();
     } else if (requestClose()) retry = true;
@@ -803,6 +805,7 @@ async function showOverlay(): Promise<boolean> {
 
   if (unsupported) {
     startup.unsupportedLayout();
+    reportStartupBlocked(workshopOrigin());
     return false;
   }
   const origin = workshopOrigin();
@@ -812,7 +815,6 @@ async function showOverlay(): Promise<boolean> {
   target.searchParams.set("hostBuildStamp", "1");
   target.searchParams.set("clientVersion", CLIENT_VERSION);
   target.searchParams.set("clientChannel", SCRIPT_CHANNEL);
-  const hostOriginParam = resolveHostOriginParam(host.location);
   if (hostOriginParam) {
     target.searchParams.set("hostOrigin", hostOriginParam);
   } else {
