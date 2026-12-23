@@ -2,7 +2,14 @@
 import { INSTALL_WRITE_PROTOCOL, type InstallIntent, MANUAL_ASSOCIATION_PROTOCOL } from "@workshop/contracts/install";
 import { createComparisonCache } from "./comparison-cache.js";
 import { describeWindowSizeFailure, logHelp, logProblem, setClientLabel, setWebRevision } from "./diagnostics.js";
-import { hostWindow, showAgreement, showCloseDialog, showHostToast, showOriginSettings } from "./dialogs.js";
+import {
+  hostWindow,
+  overlayMountRoot,
+  showAgreement,
+  showCloseDialog,
+  showHostToast,
+  showOriginSettings,
+} from "./dialogs.js";
 import { createInstallManager } from "./install.js";
 import { selectedCharacter } from "./install-discovery.js";
 import { extractDiagnostic, InstallDiagnosticError } from "./install-error.js";
@@ -725,7 +732,7 @@ async function showOverlay(): Promise<boolean> {
   };
   frame.addEventListener("load", requestWebBuild);
 
-  const mountRoot = hostDocument.documentElement ?? hostDocument.body;
+  const mountRoot = overlayMountRoot(hostDocument);
   if (!mountRoot) throw new Error("宿主文档未就绪");
   card.append(bar, frame);
   backdrop.append(card);
@@ -768,7 +775,12 @@ async function showOverlay(): Promise<boolean> {
   };
   let fallbackApplied = false;
   const syncViewportFallback = () => {
-    if (!overlay.isConnected || typeof overlay.style?.setProperty !== "function") return false;
+    if (!overlay.isConnected) {
+      removeViewportFallback?.();
+      removeViewportFallback = null;
+      return false;
+    }
+    if (typeof overlay.style?.setProperty !== "function") return false;
     const width = Math.floor(Number(host.innerWidth));
     const height = Math.floor(Number(host.innerHeight));
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return false;

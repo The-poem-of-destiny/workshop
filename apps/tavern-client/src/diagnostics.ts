@@ -101,15 +101,30 @@ function containingBlockFlags(host: Window, el: Element | null | undefined): str
     const style = host.getComputedStyle(el);
     if (!style) return "";
     const flags: string[] = [];
+    const ext = style as CSSStyleDeclaration & {
+      backdropFilter?: string;
+      contain?: string;
+      contentVisibility?: string;
+      translate?: string;
+      scale?: string;
+      rotate?: string;
+    };
     if (style.display === "none") flags.push("display:none");
     if (style.transform && style.transform !== "none") flags.push("transform");
+    if (ext.translate && ext.translate !== "none") flags.push("translate");
+    if (ext.scale && ext.scale !== "none") flags.push("scale");
+    if (ext.rotate && ext.rotate !== "none") flags.push("rotate");
     if (style.filter && style.filter !== "none") flags.push("filter");
-    const backdropFilter = (style as CSSStyleDeclaration & { backdropFilter?: string }).backdropFilter;
-    if (backdropFilter && backdropFilter !== "none") flags.push("backdrop-filter");
-    const contain = (style as CSSStyleDeclaration & { contain?: string }).contain;
-    if (contain && contain !== "none") flags.push(`contain:${contain}`);
+    if (ext.backdropFilter && ext.backdropFilter !== "none") flags.push("backdrop-filter");
+    if (ext.contain && ext.contain !== "none") flags.push(`contain:${ext.contain}`);
+    if (ext.contentVisibility === "hidden" || ext.contentVisibility === "auto") {
+      flags.push(`content-visibility:${ext.contentVisibility}`);
+    }
     if (style.perspective && style.perspective !== "none") flags.push("perspective");
-    if (style.willChange && /\b(?:transform|filter|backdrop-filter|perspective|contain)\b/.test(style.willChange)) {
+    if (
+      style.willChange &&
+      /\b(?:transform|translate|scale|rotate|filter|backdrop-filter|perspective|contain)\b/.test(style.willChange)
+    ) {
       flags.push("will-change");
     }
     return flags.join(",");

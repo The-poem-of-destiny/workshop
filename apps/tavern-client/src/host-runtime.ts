@@ -12,7 +12,7 @@ export interface HostRuntimeWindow {
   __TAURITAVERN_MOBILE_WINDOW_OPEN_COMPAT__?: unknown;
   Capacitor?: unknown;
   SillyTavern?: { getContext?: unknown };
-  location?: { protocol?: string };
+  location?: { protocol?: string; hostname?: string };
   navigator?: { userAgent?: string };
 }
 
@@ -47,9 +47,11 @@ export function describeHostRuntime(options: {
   const host = options.host ?? undefined;
   const ua = typeof options.userAgent === "string" ? options.userAgent : "";
   let protocol = "";
+  let isTauriLocalhost = false;
   try {
     const raw = host?.location?.protocol;
     if (typeof raw === "string" && SAFE_PROTOCOLS.has(raw)) protocol = raw;
+    if (host?.location?.hostname === "tauri.localhost") isTauriLocalhost = true;
   } catch {
     // Ignore unreadable cross-origin location.
   }
@@ -61,7 +63,11 @@ export function describeHostRuntime(options: {
   try {
     hasTauriTavern = isTauriTavernHost(host);
     hasTauriMarker =
-      hasTauriBridge(host) || Boolean(host?.__TAURI__) || Boolean(host?.__TAURI_INTERNALS__) || protocol === "tauri:";
+      hasTauriBridge(host) ||
+      Boolean(host?.__TAURI__) ||
+      Boolean(host?.__TAURI_INTERNALS__) ||
+      protocol === "tauri:" ||
+      isTauriLocalhost;
     hasCapacitor = Boolean(host?.Capacitor);
     if (!hasSillyTavern && typeof host?.SillyTavern?.getContext === "function") hasSillyTavern = true;
   } catch {

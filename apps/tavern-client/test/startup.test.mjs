@@ -407,6 +407,15 @@ test("describeHostRuntime distinguishes TauriTavern, Tauri, SillyTavern, WebView
   assert.equal(
     client.describeHostRuntime({
       host: {
+        location: { protocol: "https:", hostname: "tauri.localhost" },
+      },
+      userAgent: "Mozilla/5.0 (Linux; Android 14; wv) Chrome/153.0.0.0",
+    }),
+    "Tauri(Android WebView, https:)",
+  );
+  assert.equal(
+    client.describeHostRuntime({
+      host: {
         location: { protocol: "https:" },
         SillyTavern: { getContext: () => ({}) },
       },
@@ -530,29 +539,50 @@ test("deferred getBoundingClientRect tolerates transient 0x0 and fails only afte
   const frame1 = dom1.findAll(dom1.doc.getElementById("cw-overlay"), (n) => n.tag === "iframe")[0];
   assert.match(frame1.src, /^https:\/\/workshop\.example\//);
 
-  // Case 2: persistent 0x0 across 2 rAF ticks -> fails with WindowSizeError and does not persist agreement.
+  // Case 2: persistent 0x0 even after viewport fallback + 2 rAF ticks -> fails with WindowSizeError (fb=1 + containing-block flags), cleans up resize listener, and does not persist agreement.
   const dom2 = createDom({ rectProvider: () => ({ width: 0, height: 0 }) });
+  const origCreate2 = dom2.doc.createElement.bind(dom2.doc);
+  dom2.doc.createElement = (tag) => {
+    const el = origCreate2(tag);
+    const props = new Map();
+    el.style = {
+      props,
+      setProperty(name, value) {
+        props.set(name, String(value));
+      },
+    };
+    return el;
+  };
   const rafQueue2 = [];
-  const env2 = runBundle(code, { doc: dom2.doc, rafQueue: rafQueue2 });
+  const env2 = runBundle(code, {
+    doc: dom2.doc,
+    rafQueue: rafQueue2,
+    computedStyleProvider: (el) => {
+      if (el === dom2.doc.documentElement) return { translate: "0px 0px" };
+      if (el === dom2.doc.body) return { transform: "matrix(1, 0, 0, 1, 0, 0)" };
+      return {};
+    },
+  });
   env2.buttonHandlers.get("btn:命定创意工坊")();
-  const accept2 = dom2.findAll(
-    dom2.doc.getElementById("cw-agreement"),
-    (n) => n.tag === "button" && collectText(n).includes("同意并继续"),
-  )[0];
+  const agreement2 = dom2.doc.getElementById("cw-agreement");
+  assert.equal(agreement2.parentNode, dom2.doc.documentElement, "agreement dialog mounts on documentElement");
+  const accept2 = dom2.findAll(agreement2, (n) => n.tag === "button" && collectText(n).includes("同意并继续"))[0];
   accept2.dispatch("click");
   await new Promise((r) => setImmediate(r));
   rafQueue2.shift()(16);
   await new Promise((r) => setImmediate(r));
+  assert.equal(env2.resizeListeners.length, 1, "viewport fallback registers resize listener before final check");
   rafQueue2.shift()(32);
   await new Promise((r) => setImmediate(r));
   assert.equal(env2.storage.get("cw_agreement_accepted"), undefined);
   assert.equal(dom2.doc.getElementById("cw-overlay"), null);
+  assert.equal(env2.resizeListeners.length, 0, "WindowSizeError failure cleans up resize listener");
   const sizeLog = env2.logs.find((entry) => entry.text.includes("检查窗口尺寸"));
   assert.ok(sizeLog, "must log CW-WINDOW when frame stays 0x0");
   assert.match(
     sizeLog.text,
-    /WindowSizeError: mount=html conn=1\/1 ov=0x0 card=0x0 bar=0x0 fr=0x0 fb=0/,
-    "WindowSizeError must report geometry snapshot",
+    /WindowSizeError: mount=html conn=1\/1 ov=0x0 card=0x0 bar=0x0 fr=0x0 fb=1 .*html=translate body=transform/,
+    "WindowSizeError must report fb=1 geometry snapshot and containing-block flags",
   );
 
   // Case 3: Mounts on documentElement, recovers via viewport CSS vars when html collapses, cleans up resize listener, and logs host + helper version on failures.
