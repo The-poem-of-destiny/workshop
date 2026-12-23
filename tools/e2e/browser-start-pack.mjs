@@ -1,5 +1,5 @@
 import { checkStaleVisibility, returnToPublicCatalogue, waitForPublicCard } from "./browser-publication.mjs";
-import { acquisitionHeaders, assert, sleep, tokens } from "./harness.mjs";
+import { acquisitionHeaders, assert, closeContext, sleep, tokens } from "./harness.mjs";
 
 export async function runStartPackCheck(ctx) {
   const { base, browser, observePage, api, check } = ctx;
@@ -164,6 +164,6 @@ export async function runStartPackCheck(ctx) {
       "downloaded start pack has normalized cw:<projectId> and [工坊] name",
     );
     await checkStaleVisibility({ page, editor, api, base, id: startProjId });
-    await context.close();
+    await closeContext(context);
   });
 }

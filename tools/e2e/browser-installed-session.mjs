@@ -1,4 +1,4 @@
-import { assert, clientAuth, tokens } from "./harness.mjs";
+import { assert, clientAuth, closeContext, closePage, tokens } from "./harness.mjs";
 
 function embeddedHost(base, projectId, { longPreview = false, toolbar = false } = {}) {
   const context = {
@@ -157,8 +157,8 @@ export async function runInstalledSessionCheck({ api, base, browser, observePage
       await installed.getByText("E2E Project", { exact: true }).waitFor();
       await loading.waitFor({ state: "hidden" });
     } finally {
+      await closeContext(context);
       release.resolve();
-      await context.close();
     }
   });
 }
@@ -379,7 +379,7 @@ export async function runInstalledDialogScrollCheck({ api, base, browser, observ
           assert(messages.filter((message) => message === "cw:cancel-install").length === 1, "cancel releases preview");
           assert(!messages.includes("cw:confirm-install"), "no uninstall write occurs during preview or cancel");
         } finally {
-          await page.close();
+          await closePage(page);
         }
       },
     );

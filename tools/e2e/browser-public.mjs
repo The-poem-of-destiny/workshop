@@ -8,7 +8,7 @@ import {
 } from "./browser-discovery-refresh.mjs";
 import { checkLazyDialogSplitting } from "./browser-lazy-dialogs.mjs";
 import { checkPrivateVersionNotes } from "./browser-version-notes.mjs";
-import { assert, sleep, tokens } from "./harness.mjs";
+import { assert, closeContext, closePage, sleep, tokens } from "./harness.mjs";
 
 async function triggerLocalScheduled(base) {
   const scheduleTimeout = 60_000;
@@ -146,7 +146,7 @@ async function checkDiscoveryActions({ browser, observePage, base, check }, fixt
     const detail = page.getByRole("dialog");
     await detail.getByRole("heading", { name: title, exact: true }).waitFor();
     await checkDetailDates(detail, "2026-12-15", "2026-12-14");
-    await page.close();
+    await closePage(page);
   });
 }
 
@@ -327,7 +327,7 @@ async function checkAnonymousSearchAndDetail(ctx, state) {
     await page.locator(".detail").waitFor({ state: "hidden" });
     await page.locator(".sidebar-author button").click();
     await page.locator(".sidebar-author").waitFor({ state: "hidden" });
-    await page.close();
+    await closePage(page);
   });
 }
 
@@ -457,7 +457,7 @@ async function checkTaxonomyFilters(ctx) {
       label: "reset clears grouped and custom tags together",
     });
     await screenshot(page, "taxonomy-filters");
-    await page.close();
+    await closePage(page);
   });
 }
 
@@ -616,7 +616,7 @@ async function checkMobileBrowseAndDetail(ctx) {
     assert(!(await page.locator(".detail").isVisible()), "reload returns to the catalogue");
     await page.goBack();
     assert(page.url() === previous, "reload leaves no invisible detail step before the previous page");
-    await page.close();
+    await closePage(page);
   });
 }
 
@@ -673,7 +673,7 @@ async function checkSortTabs(ctx, state) {
       );
       if (sort === "downloads") assert(result.items[0].id === project.project.id, "downloaded release ranks first");
     }
-    await page.close();
+    await closePage(page);
   });
 }
 
@@ -718,7 +718,7 @@ async function checkAccountMenu({ browser, base, observePage, check }) {
     await logout.waitFor();
     await page.locator(".header-brand").click();
     await logout.waitFor({ state: "hidden" });
-    await page.close();
+    await closePage(page);
   });
 }
 
@@ -859,7 +859,7 @@ async function checkDetailInteractions(ctx, state) {
     // Later author-workspace coverage starts with this same reading-list fixture.
     const restored = await api(`/api/v1/me/subscriptions/${project.project.id}`, { method: "PUT" }, tokens.author);
     assert(restored.response.status === 204, "restore the author's subscription fixture");
-    await context.close();
+    await closeContext(context);
   });
 }
 
@@ -1014,7 +1014,7 @@ async function checkRecommendations(ctx, state) {
           (await form.getByRole("button", { name: "推荐当前版本", exact: true }).isDisabled()),
         "reopening after own retraction restores an empty ineligible editor without stale retract controls",
       );
-      await context.close();
+      await closeContext(context);
     },
   );
 }

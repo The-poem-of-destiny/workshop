@@ -1,4 +1,4 @@
-import { assert } from "./harness.mjs";
+import { assert, closePage } from "./harness.mjs";
 
 async function measureGrid(page) {
   return page.locator(".catalogue-grid").evaluate((el) => {
@@ -176,7 +176,7 @@ export async function checkCatalogueCompactMode({ base, browser, observePage, ch
       );
       await page.locator(".project-card--list").first().waitFor({ state: "visible" });
     } finally {
-      await page.close();
+      await closePage(page);
     }
   });
 }

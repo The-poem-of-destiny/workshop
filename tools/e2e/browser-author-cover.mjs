@@ -41,15 +41,18 @@ export async function checkImageReplacement(page, editor) {
   const originalZoom = await zoom.inputValue();
   const committed = Promise.withResolvers();
   const release = Promise.withResolvers();
+  let coverHandled = false;
   await page.route(
     (url) => url.pathname.endsWith("/files/cover") && url.searchParams.has("coverZoom"),
     async (route) => {
+      if (coverHandled) return route.continue();
+      coverHandled = true;
       const response = await route.fetch();
       committed.resolve();
       await release.promise;
+      if (page.isClosed()) return;
       await route.fulfill({ response });
     },
-    { times: 1 },
   );
   const upload = page.waitForResponse(
     (res) => new URL(res.url()).pathname.endsWith("/files/cover") && res.request().method() === "PUT",
@@ -88,9 +91,12 @@ async function checkUncertainCover(page, editor, row, cover, zoom, pick) {
   await zoom.press("Home");
   const newZoom = Number(await zoom.inputValue());
   const received = Promise.withResolvers();
+  let uncertainHandled = false;
   await page.route(
     (url) => url.pathname.endsWith("/files/cover") && url.searchParams.has("coverZoom"),
     async (route) => {
+      if (uncertainHandled) return route.continue();
+      uncertainHandled = true;
       const request = route.request();
       received.resolve({
         url: request.url(),
@@ -100,7 +106,6 @@ async function checkUncertainCover(page, editor, row, cover, zoom, pick) {
       });
       await route.fulfill({ status: 504, json: { error: { code: "internal", message: "Gateway timed out" } } });
     },
-    { times: 1 },
   );
   const firstRead = page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/api/v1/me/projects" && response.request().method() === "GET",
