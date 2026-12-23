@@ -27,7 +27,7 @@ Standalone Creative Workshop for the card project: the SillyTavern client bundle
 - Integrate through a PR from the task branch; batch related code, tests, config and docs into one PR.
 - Do not open a PR for docs, comments or small config alone; fold them into the next change.
 - Any PR that changes frontend UI (`apps/worker/web/`) must attach screenshots covering affected desktop and mobile states in the PR description. For each existing view, state and viewport, combine matching screenshots into one labeled image (before on the left, after on the right) and embed that image directly. For a new view, attach the resulting screenshot alone. In CLI/automated workflows (where web drag-and-drop upload is unavailable), store screenshots under `pr-<number>/` on the single orphan `evidence` branch—never create per-PR `evidence/*` branches.
-- Run `pnpm check` before opening a PR. Running `pnpm e2e:local` locally before opening a PR is optional (use it when reproducing or debugging E2E issues locally); CI `e2e` always runs the full suite as a required PR check.
+- Run `pnpm check` before opening a PR (and `pnpm check:migrate` when touching `tools/migrate/`, `apps/worker/migrations/`, or `packages/domain/`; CI also runs `pnpm check:migrate` automatically when those paths change). Running `pnpm e2e:local` locally before opening a PR is optional (use `--only <suite>` for fast targeted debugging or `--concurrency <N>` for sharded runs); CI `e2e` always runs the full suite as a required PR check.
 - After review and successful `check`, `e2e`, and `secrets`, enqueue the approved head through the [protected main queue](docs/operations/deployment-safety.md#main-merge-queue), including for Dependabot. Do not bypass the queue or fall back to direct merge if unavailable. Delete task branches after merge.
 
 ## Repository boundaries
@@ -50,8 +50,9 @@ Standalone Creative Workshop for the card project: the SillyTavern client bundle
 - `pnpm build` — build Worker Static Assets (`apps/worker/web/dist/`).
 - `pnpm test:fast` — Node-only Web logic, session and batch checks. See [test selection](apps/worker/README.md#verification) for Worker and browser coverage.
 - `pnpm check:static` — fast local static gate (workspace, architecture, data-boundary, knip unused/cycles, Biome CI). Use during iteration; do not stack redundant full runs.
-- `pnpm check` — full PR gate (`check:static`, workspace typechecks & tests, D1 schema, migration/backup/tool tests, Wrangler dry-run, bundle budget).
-- `pnpm e2e:local` — real workerd with local D1/R2 HTTP + browser E2E.
+- `pnpm check` — full PR gate (`check:static`, workspace typechecks & tests, D1 schema, backup/tool tests, Wrangler dry-run, bundle budget, compat check).
+- `pnpm check:migrate` — Python legacy-migration test suite (`tools/migrate/test-*.py`); run locally when modifying `tools/migrate/`, `apps/worker/migrations/`, or `packages/domain/` (CI runs it automatically when those paths change).
+- `pnpm e2e:local` — real workerd with local D1/R2 HTTP + browser E2E (supports `--list`, `--only <suite[,suite...]>`, and `--concurrency <N>` for isolated parallel shards).
 
 Report exact commands run, results, and untested layers. Typecheck != runtime, build != deployment, local test != live Cloudflare or SillyTavern host.
 

@@ -5,10 +5,11 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 const checkOnly = process.argv.includes("--check");
+const writeDist = !checkOnly || process.argv.includes("--write-dist");
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const out = path.join(root, "dist");
 
-if (!checkOnly) {
+if (writeDist) {
   await mkdir(out, { recursive: true });
 }
 
@@ -20,7 +21,7 @@ const common = {
   legalComments: "none",
   sourcemap: false,
   logLevel: "warning",
-  write: !checkOnly,
+  write: writeDist,
 };
 
 const targets = [
@@ -42,7 +43,7 @@ for (const target of targets) {
     format: target.format,
     ...(target.globalName ? { globalName: target.globalName } : {}),
   });
-  builtBytes[target.file] = checkOnly ? result.outputFiles[0].contents : await readFile(outfile);
+  builtBytes[target.file] = writeDist ? await readFile(outfile) : result.outputFiles[0].contents;
 }
 
 const noticeFiles = ["EJS-LICENSE.txt", "EJS-NOTICE.txt", "THIRD-PARTY-NOTICES.txt"];
@@ -52,7 +53,7 @@ const notices = await Promise.all(
   ),
 );
 const noticesContent = notices.join("\n\n");
-if (!checkOnly) {
+if (writeDist) {
   await writeFile(path.join(out, "NOTICES.txt"), noticesContent);
 }
 builtBytes["NOTICES.txt"] = Buffer.from(noticesContent, "utf8");
@@ -67,6 +68,10 @@ const revision = createHash("sha256")
   .digest("hex");
 const manifest = JSON.stringify({ revision, files: hashes }, null, 2) + "\n";
 
+if (writeDist) {
+  await writeFile(path.join(out, "manifest.json"), manifest);
+}
+
 if (checkOnly) {
   const manifestPath = path.join(root, "src/bundle-manifest.json");
   const committed = (await readFile(manifestPath, "utf8")).replace(/\r\n/g, "\n");
@@ -79,7 +84,6 @@ if (checkOnly) {
     console.log(`content bundle manifest ok: ${revision}`);
   }
 } else {
-  await writeFile(path.join(out, "manifest.json"), manifest);
   const manifestPath = path.join(root, "src/bundle-manifest.json");
   let existingManifest = "";
   try {

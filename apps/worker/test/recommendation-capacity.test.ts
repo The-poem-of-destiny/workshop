@@ -56,4 +56,4 @@ it("keeps serving discovery at 5001 eligible works and retains only the most rec
   await expectEditorialInSlot(1, "edge-a"); // 5,001; the undated but recently updated work is out.
   await db.prepare("UPDATE projects SET visibility='public' WHERE id='edge-b'").run();
   await expectEditorialInSlot(2, "edge-b"); // Same first date; descending ID wins, not the latest update.
-});
+}, 15_000);

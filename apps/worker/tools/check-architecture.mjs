@@ -36,6 +36,40 @@ export function checkArchitecture(base = root) {
       }
     }
   }
+  const defaultOptions = {
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    module: ts.ModuleKind.ESNext,
+    allowJs: true,
+  };
+  const configCache = new Map();
+  const dirConfigPathCache = new Map();
+
+  function getConfigForFile(file) {
+    const fileDir = path.dirname(file);
+    let configPath = dirConfigPathCache.get(fileDir);
+    if (configPath === undefined) {
+      configPath = ts.findConfigFile(fileDir, ts.sys.fileExists) ?? null;
+      dirConfigPathCache.set(fileDir, configPath);
+    }
+    const cacheKey = configPath ?? "__default__";
+    let entry = configCache.get(cacheKey);
+    if (!entry) {
+      const config = configPath && ts.readConfigFile(configPath, ts.sys.readFile);
+      const options =
+        config && !config.error
+          ? ts.parseJsonConfigFileContent(config.config, ts.sys, path.dirname(configPath)).options
+          : defaultOptions;
+      const resolutionCache = ts.createModuleResolutionCache(
+        configPath ? path.dirname(configPath) : base,
+        (fileName) => (ts.sys.useCaseSensitiveFileNames ? fileName : fileName.toLowerCase()),
+        options,
+      );
+      entry = { options, resolutionCache };
+      configCache.set(cacheKey, entry);
+    }
+    return entry;
+  }
+
   for (const dir of Object.keys(policy)) {
     const roots = [path.join(base, dir, "src")];
     if (dir === "apps/worker") roots.push(path.join(base, dir, "web/src"));
@@ -46,27 +80,21 @@ export function checkArchitecture(base = root) {
         ["**/vendor/**"],
         ["**/*"],
       );
-      for (const file of files) scanFile(base, dir, file, names, errors);
+      for (const file of files) scanFile(base, dir, file, names, errors, getConfigForFile(file));
     }
   }
   return errors;
 }
-function scanFile(base, dir, file, names, errors) {
+function scanFile(base, dir, file, names, errors, { options, resolutionCache }) {
   const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
   const relative = path.relative(base, file).split(path.sep).join("/");
-  const configPath = ts.findConfigFile(path.dirname(file), ts.sys.fileExists);
-  const config = configPath && ts.readConfigFile(configPath, ts.sys.readFile);
-  const options =
-    config && !config.error
-      ? ts.parseJsonConfigFileContent(config.config, ts.sys, path.dirname(configPath)).options
-      : { moduleResolution: ts.ModuleResolutionKind.Bundler, module: ts.ModuleKind.ESNext, allowJs: true };
   function report(node, message, remediation) {
     const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
     const suffix = remediation ? `\n  REMEDIATION: ${remediation}` : "";
     errors.push(`${relative}:${line + 1}:${character + 1}: ${message}${suffix}`);
   }
   function inspect(node, specifier) {
-    const resolved = ts.resolveModuleName(specifier, file, options, ts.sys).resolvedModule;
+    const resolved = ts.resolveModuleName(specifier, file, options, ts.sys, resolutionCache).resolvedModule;
     const absolute =
       resolved?.resolvedFileName || (specifier.startsWith(".") && path.resolve(path.dirname(file), specifier));
     let target = absolute ? path.relative(base, absolute).split(path.sep).join("/") : undefined;
