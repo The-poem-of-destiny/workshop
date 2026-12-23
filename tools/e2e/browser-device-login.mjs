@@ -128,7 +128,10 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
           }
           if (state === "expired") {
             const src = await page.locator("iframe").getAttribute("src");
-            await page.locator("iframe").evaluate((el) => el.remove());
+            await Promise.all([
+              page.waitForEvent("framedetached"),
+              page.locator("iframe").evaluate((el) => el.remove()),
+            ]);
             holdHome = true;
             // Only advance the clock after the old document has been destroyed.
             await page.clock.install({ time: new Date(Date.now() + 180_000) });

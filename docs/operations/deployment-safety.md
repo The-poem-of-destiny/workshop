@@ -16,7 +16,7 @@ Staging skips a revision if `main` has moved, including immediately before the l
 
 ## Main merge queue
 
-Use GitHub's native queue for every approved PR targeting `main`. Review the latest head and verify `check`, `e2e` and `secrets` from GitHub Actions (app `15368`) before enqueueing it. If the head changes, review and verify again. Do not use direct push, admin override, immediate merge or a deferred auto-merge grant as a fallback.
+Use GitHub's native queue for every approved PR targeting `main`. Review the latest head before queueing; never use direct push, admin override, or immediate merge as a fallback. For reviewed, head-frozen, independent single-owner PRs, GitHub's native auto-merge (`Merge when ready` / `enablePullRequestAutoMerge` pinned to `expectedHeadOid`) may be enabled so GitHub enqueues the PR once app-bound `check`, `e2e`, and `secrets` pass (disable auto-merge before pushing any follow-up commit). For Dependabot, shared-writer, unreviewed, or order-dependent PRs, do not enable deferred auto-merge—verify `check`, `e2e`, and `secrets` from GitHub Actions (app `15368`) on the final head before enqueueing.
 
 [`ci`](../../.github/workflows/ci.yml) checks out the event SHA for all three jobs. PR checks do not certify the queue's temporary commit: require a separate `merge_group` (`checks_requested`) run on that candidate. On failure or timeout, inspect the candidate's checks and removal reason, fix the underlying issue and repeat review before requeueing. Never substitute a manual run for missing queue checks.
 
