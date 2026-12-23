@@ -1,14 +1,8 @@
 /* SillyTavern script: Creative Workshop host, installer and bridge. */
 import { INSTALL_WRITE_PROTOCOL, type InstallIntent, MANUAL_ASSOCIATION_PROTOCOL } from "@workshop/contracts/install";
 import { createComparisonCache } from "./comparison-cache.js";
-import {
-  hostJQuery,
-  hostWindow,
-  showAgreement,
-  showCloseDialog,
-  showHostToast,
-  showOriginSettings,
-} from "./dialogs.js";
+import { logHelp, logProblem, setClientLabel, setWebRevision } from "./diagnostics.js";
+import { hostWindow, showAgreement, showCloseDialog, showHostToast, showOriginSettings } from "./dialogs.js";
 import { createInstallManager } from "./install.js";
 import { selectedCharacter } from "./install-discovery.js";
 import { extractDiagnostic, InstallDiagnosticError } from "./install-error.js";
@@ -22,6 +16,7 @@ import { nativeOpening, supportsOpeningSync } from "./opening-host.js";
 import { createOriginSettings, SCRIPT_RUNTIME } from "./origin-settings.js";
 import { readCharacterPacks } from "./pack-host.js";
 import { characterRegexHost, characterRegexRewriteWarning, legacyPromptWarning } from "./regex-host.js";
+import { monitorStartup } from "./startup.js";
 import { createWorldbookUpdater, verifyWorldbookSave } from "./worldbook-host.js";
 
 const CLIENT_VERSION = __CW_CLIENT_VERSION__;
@@ -153,6 +148,14 @@ const OVERLAY_STYLE = `
   outline: 2px solid #e8cb99;
   outline-offset: -2px;
 }
+/* Probe the actual CSS features required by the embedded page before loading it. */
+@layer cw-probe {
+  @media (width >= 0px) {
+    @supports (height: 1dvh) and (translate: 0) {
+      .cw-frame { --cw-layout-ready: 1; }
+    }
+  }
+}
 .cw-frame {
   box-sizing: border-box;
   display: block;
@@ -164,6 +167,72 @@ const OVERLAY_STYLE = `
   padding: 0;
   border: 0;
   background: #111318;
+}
+.cw-startup {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(380px, 82%);
+  max-height: 70%;
+  overflow: auto;
+  padding: 20px;
+  border-radius: 12px;
+  background: #22242b;
+  box-shadow: 0 8px 36px #0009;
+}
+.cw-startup p { margin: 0 0 16px; line-height: 1.6; }
+.cw-startup > button {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 0 16px;
+  margin: 0 8px 8px 0;
+  border: 1px solid #c8ae82;
+  border-radius: 8px;
+  background: transparent;
+  color: #f4f0e8;
+  font: inherit;
+}
+.cw-startup > button:first-of-type { background: #e8cb99; color: #111318; }
+.cw-diag {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(200, 174, 130, 0.28);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.28);
+  font-size: 12px;
+}
+.cw-diag summary {
+  cursor: pointer;
+  color: #e8cb99;
+  user-select: none;
+}
+.cw-diag-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.cw-diag-copy {
+  cursor: pointer;
+  padding: 4px 10px;
+  border: 1px solid rgba(200, 174, 130, 0.45);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f4f0e8;
+  font: 12px/1.4 system-ui, -apple-system, sans-serif;
+}
+.cw-diag-pre {
+  margin: 8px 0 0;
+  padding: 8px;
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #e8dfcf;
+  font: 11px/1.5 ui-monospace, monospace;
+  user-select: text;
 }
 dialog::backdrop {
   background: rgba(0, 0, 0, 0.72);
@@ -191,12 +260,15 @@ dialog::backdrop {
 type WebBuildMessage = { type: string; requestId?: string; revision?: unknown; documentId?: unknown };
 let acceptWebBuild: ((message: WebBuildMessage, detached?: boolean) => void) | null = null;
 let closeGuard: ReturnType<typeof createCloseGuard> | null = null;
+let requestOverlayClose: (() => void) | null = null;
 let verifiedFrame: HTMLIFrameElement | null = null;
 let activeFrame: HTMLIFrameElement | null = null;
 let cleanupOverlayListeners: (() => void) | null = null;
 let removeMenuActions: (() => void) | undefined;
 
 const SCRIPT_CHANNEL = SCRIPT_RUNTIME.channel;
+setClientLabel(CLIENT_VERSION + " " + SCRIPT_CHANNEL);
+let startup: ReturnType<typeof monitorStartup> | undefined;
 
 function isScriptAlive(): boolean {
   try {
@@ -420,8 +492,8 @@ async function checkInstallCompatibility(): Promise<{
         }
       }
     }
-  } catch {
-    // A failed check does not authorize host writes.
+  } catch (error) {
+    logProblem("CW-VERIFY", "宿主通信", "无法核实安装权限，仍可浏览和扫描", error, "warn");
   } finally {
     timeout.clear();
   }
@@ -474,11 +546,15 @@ async function contextPayload() {
 function closeOverlay() {
   installations.cancelAll();
   manualAssociations.reset();
+  startup?.dispose();
+  startup = undefined;
+  setWebRevision();
   const closingFrame = activeFrame;
   activeFrame = null;
   verifiedFrame = null;
   cleanupOverlayListeners?.();
   closeGuard = null;
+  requestOverlayClose = null;
   acceptWebBuild = null;
   cleanupOverlayListeners = null;
   if (closingFrame) {
@@ -505,14 +581,10 @@ function send(frame: HTMLIFrameElement, payload: Record<string, unknown>) {
   if (activeFrame === frame) frame.contentWindow?.postMessage(payload, workshopOrigin());
 }
 
-function showOverlay() {
+async function showOverlay(): Promise<boolean> {
   const host = hostWindow();
   const hostDocument = host.document;
 
-  if (activeFrame?.isConnected) {
-    activeFrame.focus();
-    return;
-  }
   closeOverlay();
   const previousFocus = hostDocument.activeElement;
   hostDocument.getElementById(OVERLAY_ID)?.remove();
@@ -538,33 +610,73 @@ function showOverlay() {
   frame.setAttribute("frameborder", "0");
   frame.setAttribute("allow", "clipboard-write");
 
+  let retry = false;
+  let frameLoaded = false;
   closeGuard = createCloseGuard({
     nextId: randomUuid,
     ask: (requestId) => send(frame, { type: "cw:request-close-state", requestId }),
     confirm: (unknown, choose) => showCloseDialog(backdrop, unknown, choose),
-    resume: () => frame.focus(),
-    close: closeOverlay,
+    resume: () => {
+      retry = false;
+      startup?.focus();
+    },
+    close: () => {
+      closeOverlay();
+      if (retry) void openWindow();
+    },
   });
-  const close = closeGuard.request;
+  const requestClose = closeGuard.request;
+  function close() {
+    retry = false;
+    // No document was opened yet or on an unsupported engine, so there is nothing to discard.
+    if (!frameLoaded) {
+      closeOverlay();
+      return true;
+    }
+    return requestClose();
+  }
+  requestOverlayClose = close;
 
   const bar = hostDocument.createElement("div");
   bar.className = "cw-bar";
 
+  const closeButton = hostDocument.createElement("button");
+  closeButton.type = "button";
+  closeButton.className = "cw-close";
+  closeButton.setAttribute("aria-label", "关闭创意工坊");
+  closeButton.title = "关闭创意工坊 (Esc)";
+  closeButton.textContent = "关闭工坊  ×";
+  closeButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    close();
+  });
+  bar.append(closeButton);
+
   const channel = { stable: "稳定", staging: "预览", compatibility: "兼容" }[SCRIPT_CHANNEL];
   const builtAt = Date.parse(CLIENT_BUILT_AT);
   const buildCode = Number.isFinite(builtAt) ? ` #${Math.floor(builtAt / 1000).toString(36)}` : "";
-  const buildStamp = hostDocument.createElement("span");
-  buildStamp.className = "cw-build-stamp";
-  const buildCodeEl = hostDocument.createElement("span");
-  buildCodeEl.className = "cw-build-code";
-  buildCodeEl.textContent = buildCode;
+  let buildStamp: HTMLElement | undefined;
   const showBuild = (revision?: string) => {
-    buildStamp.textContent = "";
-    buildStamp.append(
-      hostDocument.createTextNode(`网页 ${revision?.slice(0, 8) ?? "未知"} · 脚本 ${CLIENT_VERSION} ${channel}`),
-      buildCodeEl,
-    );
-    buildStamp.title = `网页 ${revision ?? "未知"} · 脚本 ${CLIENT_VERSION} ${channel} · ${CLIENT_BUILT_AT}`;
+    setWebRevision(revision);
+    try {
+      if (!buildStamp) {
+        const stamp = hostDocument.createElement("span");
+        stamp.className = "cw-build-stamp";
+        bar.insertBefore(stamp, closeButton);
+        buildStamp = stamp;
+      }
+      const buildCodeEl = hostDocument.createElement("span");
+      buildCodeEl.className = "cw-build-code";
+      buildCodeEl.textContent = buildCode;
+      buildStamp.textContent = "";
+      buildStamp.append(
+        hostDocument.createTextNode(`网页 ${revision?.slice(0, 8) ?? "未知"} · 脚本 ${CLIENT_VERSION} ${channel}`),
+        buildCodeEl,
+      );
+      buildStamp.title = `网页 ${revision ?? "未知"} · 脚本 ${CLIENT_VERSION} ${channel} · ${CLIENT_BUILT_AT}`;
+    } catch (error) {
+      logProblem("CW-BUILD", "显示版本", "无法显示版本信息，继续打开工坊", error, "warn");
+    }
   };
   showBuild();
   // Bind responses to both a fresh challenge and one document, not the WindowProxy
@@ -613,23 +725,11 @@ function showOverlay() {
   };
   frame.addEventListener("load", requestWebBuild);
 
-  const closeButton = hostDocument.createElement("button");
-  closeButton.type = "button";
-  closeButton.className = "cw-close";
-  closeButton.setAttribute("aria-label", "关闭创意工坊");
-  closeButton.title = "关闭创意工坊 (Esc)";
-  closeButton.textContent = "关闭工坊  ×";
-  closeButton.addEventListener("click", (event) => {
-    event.stopPropagation();
-    close();
-  });
-
-  bar.append(buildStamp, closeButton);
   card.append(bar, frame);
   backdrop.append(card);
   shadow.append(style, backdrop);
-  hostDocument.body.append(overlay);
   activeFrame = frame;
+  hostDocument.body.append(overlay);
   closeButton.focus();
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -657,6 +757,39 @@ function showOverlay() {
     if (event.target === backdrop) close();
   });
 
+  const hasFrameSize = () => {
+    const { width, height } = frame.getBoundingClientRect();
+    return frame.isConnected && width > 0 && height > 0;
+  };
+  if (!hasFrameSize()) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await new Promise<void>((resolve) => {
+        if (typeof host.requestAnimationFrame === "function") {
+          host.requestAnimationFrame(() => resolve());
+        } else {
+          setTimeout(resolve, 16);
+        }
+      });
+      if (activeFrame !== frame) return false;
+      if (hasFrameSize()) break;
+    }
+    if (!hasFrameSize()) throw new WindowSizeError();
+  }
+
+  const unsupported =
+    typeof host.getComputedStyle === "function" &&
+    host.getComputedStyle(frame).getPropertyValue("--cw-layout-ready").trim() !== "1";
+  startup = monitorStartup(card, frame, () => {
+    if (unsupported) {
+      closeOverlay();
+      void openWindow();
+    } else if (requestClose()) retry = true;
+  });
+
+  if (unsupported) {
+    startup.unsupportedLayout();
+    return false;
+  }
   const origin = workshopOrigin();
   const target = new URL("/", origin);
   target.searchParams.set("embed", "1");
@@ -667,9 +800,13 @@ function showOverlay() {
   const hostOriginParam = resolveHostOriginParam(host.location);
   if (hostOriginParam) {
     target.searchParams.set("hostOrigin", hostOriginParam);
+  } else {
+    startup.missingHostOrigin();
   }
   frame.setAttribute("referrerpolicy", "origin");
+  frameLoaded = true;
   frame.src = target.toString();
+  return true;
 }
 
 async function verifyFrame(frame: HTMLIFrameElement) {
@@ -708,7 +845,7 @@ function onMessage(
   const requestId = typeof data.requestId === "string" ? data.requestId : undefined;
   const isContextProbe = data.type === "cw:ready" || data.type === "cw:request-context";
 
-  if (!activeFrame || event.source !== activeFrame.contentWindow) {
+  if (!activeFrame?.isConnected || !event.source || event.source !== activeFrame.contentWindow) {
     // A pagehide can arrive after Chromium has detached the sending document.
     // This exact-origin exception can only clear the matching active document ID;
     // version assertions and all other protocol messages still require frame identity.
@@ -734,7 +871,13 @@ function onMessage(
   const frame = activeFrame;
   const origin = event.origin;
 
+  if (data.type === "cw:diagnostic") {
+    startup?.diagnostic(data);
+    return;
+  }
   if (isContextProbe) {
+    if (requestId?.trim() && requestId.length <= 128 && !Array.isArray(data) && Object.keys(data).length === 2)
+      startup?.receiveProbe();
     if (liveOfficialInstanceCount() > 1) {
       send(frame, {
         type: "cw:context",
@@ -754,14 +897,16 @@ function onMessage(
           installCompatibility,
         }),
       )
-      .catch((error) =>
+      .catch((error) => {
+        if (frame !== activeFrame) return;
+        logProblem("CW-CONTEXT", "宿主通信", "网页已就绪，无法获取酒馆信息", error);
         send(frame, {
           type: "cw:context",
           ...(requestId !== undefined ? { requestId } : {}),
           connected: false,
           error: String(error?.message ?? error),
-        }),
-      );
+        });
+      });
     return;
   }
   if (data.type === "cw:web-build" || data.type === "cw:web-build-ready" || data.type === "cw:web-build-hidden") {
@@ -774,7 +919,7 @@ function onMessage(
     return;
   }
   if (data.type === "cw:close") {
-    if (Object.keys(data).length === 1) closeGuard?.request();
+    if (Object.keys(data).length === 1) requestOverlayClose?.();
     return;
   }
   function localManual<T>(operation: () => T) {
@@ -836,6 +981,7 @@ function onMessage(
       })
       .then((result) => send(frame, { type: `${data.type}-result`, requestId: data.requestId, ok: true, result }))
       .catch((error) => {
+        logProblem("CW-OPERATION", "宿主操作", "工坊请求执行失败", error);
         const diagnostic = extractDiagnostic(error);
         const rawMessage = String(error?.message ?? error);
         const payload =
@@ -865,23 +1011,41 @@ function onMessage(
   }
 }
 
-function notifyHostError(prefix: string, error: unknown): void {
-  const detail = error instanceof Error ? error.message : String(error ?? "");
-  const message = detail ? `${prefix}（${detail}）` : prefix;
-  console.error("[CreativeWorkshop]", prefix, error);
+class WindowSizeError extends Error {}
+
+async function openWindow(): Promise<boolean> {
+  try {
+    return await showOverlay();
+  } catch (error) {
+    closeOverlay();
+    notifyHostError(error instanceof WindowSizeError ? "检查窗口尺寸" : "创建工坊窗口", error);
+    return false;
+  }
+}
+
+function notifyHostError(stage: string, error: unknown): void {
+  const summary = error instanceof WindowSizeError ? "窗口尺寸异常" : stage + "失败";
+  const message = summary + "，请重试。若仍失败，" + logHelp;
+  const detail = logProblem("CW-WINDOW", stage, summary, error);
   try {
     const host = hostWindow() as Window & { toastr?: { error?: (msg: string, title?: string) => void } };
     if (typeof host.toastr?.error === "function") {
       host.toastr.error(message, "命定创意工坊");
       return;
     }
-    showHostToast(message, "命定创意工坊");
+    showHostToast(message, "命定创意工坊", { detail });
   } catch {
     // Ignore secondary notification errors when host UI is unavailable.
   }
 }
 
+let asking = false;
 async function openWithAgreement(): Promise<void> {
+  if (asking) return;
+  if (activeFrame?.isConnected) {
+    startup?.focus();
+    return;
+  }
   let acceptedBefore = false;
   try {
     acceptedBefore = localStorage.getItem(AGREEMENT_KEY) === "true";
@@ -890,11 +1054,15 @@ async function openWithAgreement(): Promise<void> {
   }
   let newlyAccepted = false;
   if (!acceptedBefore) {
-    const accepted = await showAgreement();
-    if (!accepted) return;
-    newlyAccepted = true;
+    asking = true;
+    try {
+      if (!(await showAgreement())) return;
+      newlyAccepted = true;
+    } finally {
+      asking = false;
+    }
   }
-  showOverlay();
+  if (!(await openWindow())) return;
   if (newlyAccepted) {
     try {
       localStorage.setItem(AGREEMENT_KEY, "true");
@@ -910,15 +1078,12 @@ function bindScriptActions() {
   const actions = [
     {
       name: OPEN_BUTTON_NAME,
-      run: () =>
-        void openWithAgreement().catch((error) => notifyHostError("无法打开创意工坊窗口，请刷新后重试", error)),
+      run: () => void openWithAgreement().catch((error) => notifyHostError("显示工坊协议", error)),
     },
     {
       name: SETTINGS_BUTTON_NAME,
       run: () =>
-        void showOriginSettings(originSettings.open()).catch((error) =>
-          notifyHostError("无法打开工坊设置，请刷新后重试", error),
-        ),
+        void showOriginSettings(originSettings.open()).catch((error) => notifyHostError("打开工坊设置", error)),
     },
   ];
   try {
@@ -928,7 +1093,7 @@ function bindScriptActions() {
       return actions.filter((action) => !existing.some((button) => button.name === action.name));
     }
   } catch (error) {
-    console.error("[CreativeWorkshop] script button bind failed", error);
+    logProblem("CW-BUTTON", "绑定脚本按钮", "使用酒馆菜单备用入口", error, "warn");
   }
   return actions;
 }
@@ -946,16 +1111,31 @@ function mountMissingActions(doc: Document) {
   if (!buttons.length) return;
   // Hosts can insert the menu inside a wrapper or replace it after startup.
   // Once found, observe only the menu and its ancestor chain, not chat content.
+  const MAX_REINSERTS = 8;
+  const REINSERT_WINDOW_MS = 2000;
+  const reinsertTimes: number[] = [];
   const observer = new MutationObserver(attach);
   function attach() {
     observer.disconnect();
     const menu = doc.getElementById("extensionsMenu") ?? doc.getElementById("extensions_menu");
     if (!menu) {
-      observer.observe(doc.documentElement, { childList: true, subtree: true });
+      if (doc.documentElement) observer.observe(doc.documentElement, { childList: true, subtree: true });
       return;
     }
-    for (const button of buttons) {
-      if (button.parentElement !== menu) menu.append(button);
+    const needsInsert = buttons.some((button) => button.parentElement !== menu);
+    if (needsInsert) {
+      const now = Date.now();
+      while (reinsertTimes.length > 0 && now - reinsertTimes[0]! >= REINSERT_WINDOW_MS) {
+        reinsertTimes.shift();
+      }
+      if (reinsertTimes.length >= MAX_REINSERTS) {
+        logProblem("CW-MENU", "挂载工坊入口", "扩展菜单频繁变动，已停止自动重插入口", undefined, "warn");
+        return;
+      }
+      reinsertTimes.push(now);
+      for (const button of buttons) {
+        if (button.parentElement !== menu) menu.append(button);
+      }
     }
     // Watching each ancestor itself detects both menu replacement and removal
     // of its containing wrapper without watching unrelated descendants.
@@ -970,21 +1150,51 @@ function mountMissingActions(doc: Document) {
   };
 }
 
-function installButton() {
-  const ready = typeof $ === "function" ? $ : hostJQuery();
-  ready(() => {
-    const host = hostWindow();
-    const host$ = hostJQuery();
-    host$(() => {
-      host$("#cw-fab-root, #cw-open-button, #cw-settings-button").remove();
-      hostInstanceMap().set(INSTANCE_ID, isScriptAlive);
-      liveOfficialInstanceCount();
-      host.addEventListener("message", onMessage);
-      window.addEventListener("pagehide", teardownHost);
-      window.addEventListener("unload", teardownHost);
-      removeMenuActions = mountMissingActions(host.document);
-    });
-  });
+function whenReady(win: Window, fn: () => void) {
+  const jq = win === window && typeof $ === "function" ? $ : win.$;
+  if (typeof jq === "function") {
+    jq(fn);
+    return;
+  }
+  const doc = win.document;
+  if (!doc || doc.readyState !== "loading") {
+    fn();
+    return;
+  }
+  doc.addEventListener("DOMContentLoaded", fn, { once: true });
 }
 
-installButton();
+function guardStartup(stage: string, start: () => void) {
+  try {
+    start();
+  } catch (error) {
+    notifyHostError(stage, error);
+  }
+}
+
+guardStartup("初始化脚本入口", () => {
+  whenReady(window, () =>
+    guardStartup("连接酒馆", () => {
+      const host = hostWindow();
+      const mount = () =>
+        guardStartup("挂载工坊入口", () => {
+          const host$ = host.$;
+          if (typeof host$ === "function") {
+            host$("#cw-fab-root, #cw-open-button, #cw-settings-button").remove();
+          } else if (typeof host.document?.querySelectorAll === "function") {
+            for (const node of host.document.querySelectorAll("#cw-fab-root, #cw-open-button, #cw-settings-button")) {
+              node.remove();
+            }
+          }
+          hostInstanceMap().set(INSTANCE_ID, isScriptAlive);
+          liveOfficialInstanceCount();
+          host.addEventListener("message", onMessage);
+          window.addEventListener("pagehide", teardownHost);
+          window.addEventListener("unload", teardownHost);
+          removeMenuActions = mountMissingActions(host.document);
+        });
+      if (host === window) mount();
+      else whenReady(host, mount);
+    }),
+  );
+});

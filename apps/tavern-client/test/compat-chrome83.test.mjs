@@ -43,6 +43,16 @@ function makeLegacyDom() {
         this.children.push(node);
       }
     }
+    insertBefore(node, referenceNode) {
+      if (node && typeof node === "object") {
+        node.parentNode = this;
+        node.isConnected = true;
+      }
+      const index = referenceNode ? this.children.indexOf(referenceNode) : -1;
+      if (index >= 0) this.children.splice(index, 0, node);
+      else this.children.push(node);
+      return node;
+    }
     remove() {
       this.isConnected = false;
       if (this.parentNode) {
@@ -65,6 +75,9 @@ function makeLegacyDom() {
         list.filter((item) => item !== fn),
       );
     }
+    getBoundingClientRect() {
+      return { width: 390, height: 804 };
+    }
     focus() {}
     querySelector() {
       return null;
@@ -82,7 +95,7 @@ function makeLegacyDom() {
     body,
     activeElement: null,
     createElement(tag) {
-      return new FakeNode(tag);
+      return Object.assign(new FakeNode(tag), { ownerDocument: doc });
     },
     createTextNode(text) {
       return { nodeType: 3, textContent: String(text) };
@@ -244,7 +257,7 @@ test("built tavern-client opens overlay and verifies compatibility on Chromium 8
   const hostWin = {
     document: doc,
     $: fakeJQuery,
-    location: { href: "http://127.0.0.1:8000/", origin: "http://127.0.0.1:8000", pathname: "/" },
+    location: { href: "http://127.0.0.1:8000/", origin: "http://127.0.0.1:8000", protocol: "http:", pathname: "/" },
     toastr: { error: (msg) => toastrErrors.push(msg) },
     addEventListener(type, fn) {
       if (type === "message") messageListeners.push(fn);
@@ -463,9 +476,18 @@ test("showHostToast renders Chromium-83-safe non-blocking banner with manual clo
     const closeBtn = findNode(toast1, (node) => node.tag === "button");
     assert.ok(closeBtn, "toast must include a manual close button");
 
-    // Second toast shares the same stack and auto-dismisses deterministically via mocked timer
-    client.showHostToast("第二条错误", "命定创意工坊", { durationMs: 5000 });
+    // Second toast shares the same stack, renders collapsed diagnostic details, and pauses auto-dismiss while open.
+    client.showHostToast("第二条错误", "命定创意工坊", {
+      durationMs: 5000,
+      detail: "[命定创意工坊] CW-WINDOW\n错误：TypeError: boom",
+    });
     assert.equal(stack.children.length, 2);
+    const toast2 = stack.children[1];
+    const details = findNode(toast2, (node) => node.tag === "details");
+    assert.ok(details, "toast with detail must render collapsed <details>");
+    assert.ok(!details.open, "diagnostic details must be collapsed by default");
+    const copyBtn = findNode(details, (node) => node.tag === "button" && collectText(node) === "复制排障详情");
+    assert.ok(copyBtn, "toast details must include copy button");
 
     // Clicking manual close dismisses the first toast while keeping the stack for the second
     const clickHandlers = closeBtn.listeners.get("click") ?? [];
@@ -474,6 +496,14 @@ test("showHostToast renders Chromium-83-safe non-blocking banner with manual clo
     assert.equal(stack.children.length, 1);
     assert.equal(doc.getElementById("cw-host-toast-stack"), stack);
 
+    // Opening <details> pauses auto-dismiss; closing it resumes the timer.
+    details.open = true;
+    for (const fn of details.listeners.get("toggle") ?? []) fn();
+    t.mock.timers.tick(5000);
+    assert.equal(stack.children.length, 1, "open diagnostic details must pause auto-dismiss");
+
+    details.open = false;
+    for (const fn of details.listeners.get("toggle") ?? []) fn();
     t.mock.timers.tick(5000);
     assert.equal(doc.getElementById("cw-host-toast-stack"), null);
   } finally {
@@ -483,37 +513,39 @@ test("showHostToast renders Chromium-83-safe non-blocking banner with manual clo
 
 test("built tavern-client falls back to non-blocking DOM toast (never host.alert) when toastr is missing", async () => {
   const code = await getBuiltClientBundle();
-  const { doc } = makeLegacyDom();
+  const { FakeNode, doc } = makeLegacyDom();
   const buttonHandlers = new Map();
   let alertCalls = 0;
 
+  FakeNode.prototype.attachShadow = () => {
+    throw new TypeError("shadow unavailable");
+  };
+
   const hostWin = {
     document: doc,
-    // Provide jQuery during script bootstrap, then remove it before invoking the button to trigger notifyHostError
     $: (fn) => {
       if (typeof fn === "function") fn();
       return { remove() {}, appendTo() {}, on() {} };
     },
     // Deliberately omit `toastr` to exercise the non-blocking DOM toast fallback
-    location: { href: "http://127.0.0.1:8000/", origin: "http://127.0.0.1:8000", pathname: "/" },
+    location: { href: "http://127.0.0.1:8000/", origin: "http://127.0.0.1:8000", protocol: "http:", pathname: "/" },
     alert: () => {
       alertCalls += 1;
     },
     addEventListener() {},
     removeEventListener() {},
   };
+  const storage = new Map([["cw_agreement_accepted", "true"]]);
   const sandbox = createChrome83Sandbox({
     doc,
     hostWin,
-    storage: new Map(),
+    storage,
     buttonHandlers,
     consoleImpl: { error() {}, warn() {}, log() {} },
   });
 
   vm.runInNewContext(code, sandbox);
 
-  // Drop host jQuery so opening the agreement dialog fails and calls notifyHostError
-  hostWin.$ = undefined;
   const openHandler = buttonHandlers.get("btn:命定创意工坊");
   assert.equal(typeof openHandler, "function");
   openHandler();
@@ -524,8 +556,17 @@ test("built tavern-client falls back to non-blocking DOM toast (never host.alert
   const toast = stack && findNode(stack, (node) => node.attributes?.get("role") === "alert");
   assert.ok(toast, "must render non-blocking fallback toast with role=alert");
   const toastText = collectText(toast);
-  assert.ok(toastText.includes("无法打开创意工坊窗口"), `unexpected toast text: ${toastText}`);
-  const closeBtn = findNode(toast, (node) => node.tag === "button");
+  assert.ok(
+    toastText.includes("创建工坊窗口") && toastText.includes("重试") && toastText.includes("日志查看器"),
+    `unexpected toast text: ${toastText}`,
+  );
+  const details = findNode(toast, (node) => node.tag === "details");
+  assert.ok(details, "fallback host error toast must include collapsed diagnostic details");
+  assert.ok(collectText(details).includes("TypeError: shadow unavailable"));
+  const closeBtn = findNode(
+    toast,
+    (node) => node.tag === "button" && node.attributes?.get("aria-label") === "关闭通知",
+  );
   assert.ok(closeBtn, "fallback toast must include a close button");
   closeBtn.listeners.get("click")[0]();
   assert.equal(doc.getElementById("cw-host-toast-stack"), null);

@@ -1,4 +1,5 @@
 import { extractProjectEntries, isProjectRegexEntry, validateProjectContent } from "@workshop/domain";
+import { logProblem } from "./diagnostics.js";
 
 export function worldbookEntries(raw: unknown) {
   // Legacy downloads may have a bare array. New uploads require the entries envelope.
@@ -52,7 +53,9 @@ const MAX_EXTERNAL_URL_LENGTH = 4096;
 
 export function resolveHostOriginParam(location: { protocol?: string; origin?: string }): string | null {
   if (location.protocol === "https:" || location.protocol === "http:" || location.origin === TAURI_HOST_ORIGIN) {
-    return typeof location.origin === "string" && location.origin ? location.origin : null;
+    return typeof location.origin === "string" && location.origin && location.origin !== "null"
+      ? location.origin
+      : null;
   }
   return null;
 }
@@ -118,14 +121,14 @@ async function invokeTauriOpener(host: ExternalUrlHost, url: string): Promise<bo
       await host.__TAURI__.core.invoke("plugin:opener|open_url", { url });
       return true;
     } catch (error) {
-      console.warn("[CreativeWorkshop] Tauri opener failed, falling back to window.open", error);
+      logProblem("CW-OPENER", "打开外部链接", "系统浏览器调用失败，尝试备用方式", error, "warn");
     }
   } else if (typeof host.__TAURI_INTERNALS__?.invoke === "function") {
     try {
       await host.__TAURI_INTERNALS__.invoke("plugin:opener|open_url", { url });
       return true;
     } catch (error) {
-      console.warn("[CreativeWorkshop] Tauri internal opener failed, falling back to window.open", error);
+      logProblem("CW-OPENER", "打开外部链接", "系统浏览器调用失败，尝试备用方式", error, "warn");
     }
   }
   return false;
@@ -149,7 +152,7 @@ export async function openExternalUrlInHost(
     const popup = host.open(url, "_blank");
     return { opened: Boolean(popup) || isTauriTavernHost(host) };
   } catch (error) {
-    console.warn("[CreativeWorkshop] Host window.open failed", error);
+    logProblem("CW-OPEN", "打开外部链接", "宿主未能打开链接", error);
     return { opened: false };
   }
 }
@@ -227,10 +230,11 @@ export function createCloseGuard(options: {
   }
   return {
     request() {
-      if (pending || confirming || disposed) return;
+      if (pending || confirming || disposed) return false;
       pending = options.nextId();
       timeout = setTimeout(() => finish(null), 1500);
       options.ask(pending);
+      return true;
     },
     receive(data: { requestId?: unknown; dirty?: unknown }) {
       if (

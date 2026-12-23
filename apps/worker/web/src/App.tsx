@@ -1,6 +1,16 @@
 import { PRESET_TAG_GROUPS, type ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
-import { lazy, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Component,
+  type ErrorInfo,
+  lazy,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ApiError,
   api,
@@ -12,7 +22,9 @@ import {
 } from "./api";
 import { IntroSplash } from "./components/IntroSplash";
 import { TurnstileDialog } from "./components/TurnstileDialog";
+import { Button } from "./components/ui/button";
 import { ConfirmProvider } from "./components/ui/confirm-dialog";
+import { DiagnosticDetails } from "./components/ui/diagnostic-details";
 import { ToastViewport, useToastQueue } from "./components/ui/toast";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
@@ -33,9 +45,11 @@ import { type DetailExitState, useDetailExitState } from "./features/projects/us
 import { useDiscoveryPresentationTime } from "./features/projects/useDiscoveryPresentationTime";
 import { useProjectInteractions } from "./features/projects/useProjectInteractions";
 import { usePublishedDetail } from "./features/projects/usePublishedDetail";
+import { formatExceptionDiagnostic } from "./lib/api-errors";
 import { type ExternalUrlOpenResult, type InstallBridge, isTauriHostOrigin } from "./lib/install-bridge";
 import { ExternalUrlContext } from "./lib/WorkshopLink";
 import { webBuildHostOrigin } from "./lib/web-build";
+import { reportWebDiagnostic } from "./lib/web-diagnostics";
 import { useCatalogueDetailHistory } from "./shell/useCatalogueDetailHistory";
 import { type HomeLoadState, useWorkshopHome } from "./shell/useWorkshopHome";
 import { useWorkshopNavigation } from "./shell/useWorkshopNavigation";
@@ -78,12 +92,7 @@ function StatusNotice({
             {`距离下次额度刷新还有 ${hms[0]} 小时 ${hms[1]} 分 ${hms[2]} 秒（北京时间 08:00）`}
           </p>
         )}
-        {detail && (
-          <details className="mt-1 rounded-lg border border-border bg-surface-muted px-3 py-2.5 text-compact text-muted">
-            <summary className="cursor-pointer text-ink">错误详情</summary>
-            <code className="mt-2 block whitespace-pre-wrap text-danger [overflow-wrap:anywhere]">{detail}</code>
-          </details>
-        )}
+        {detail && <DiagnosticDetails detail={detail} tone="danger" />}
       </section>
     </main>
   );
@@ -978,10 +987,45 @@ function WorkshopApp() {
   );
 }
 
+class RootErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean; detail: string | null }> {
+  override state: { failed: boolean; detail: string | null } = { failed: false, detail: null };
+
+  static getDerivedStateFromError(error: unknown) {
+    return { failed: true, detail: formatExceptionDiagnostic(error) };
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("[命定创意工坊] 页面渲染异常", error, info.componentStack);
+    reportWebDiagnostic("error", error);
+  }
+
+  override render() {
+    if (this.state.failed) {
+      return (
+        <main className="grid min-h-dvh place-items-center px-4 py-6" role="alert">
+          <section className="grid w-[min(480px,100%)] justify-items-start gap-3 rounded-xl border border-border-strong bg-surface px-6.5 py-7 shadow-[0_18px_48px_rgba(0,0,0,0.35)]">
+            <h1 className="m-0 text-heading text-ink">页面加载遇到问题</h1>
+            <p className="m-0 text-base leading-relaxed text-muted">
+              请刷新页面重试。若仍无法打开，可展开下方排障详情复制并反馈。
+            </p>
+            <DiagnosticDetails detail={this.state.detail} tone="danger" className="w-full" />
+            <Button type="button" onClick={() => window.location.reload()}>
+              刷新页面
+            </Button>
+          </section>
+        </main>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export function App() {
   return (
-    <ConfirmProvider>
-      <WorkshopApp />
-    </ConfirmProvider>
+    <RootErrorBoundary>
+      <ConfirmProvider>
+        <WorkshopApp />
+      </ConfirmProvider>
+    </RootErrorBoundary>
   );
 }

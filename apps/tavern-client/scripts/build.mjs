@@ -29,7 +29,8 @@ async function buildVariant({ outDir, pinnedChannel, buildToken }) {
     bundle: true,
     format: "iife",
     platform: "browser",
-    target: ["chrome83", "es2020"],
+    // Keep the shell able to explain unsupported Web layouts.
+    target: ["chrome83", "safari16.4", "es2020"],
     legalComments: "none",
     sourcemap: false,
     define: {

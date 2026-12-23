@@ -40,9 +40,11 @@ function getBundledClientSource() {
 }
 
 function makeFakeDom() {
+  let doc;
   class FakeNode {
     constructor(tag) {
       this.tag = tag;
+      this.ownerDocument = doc;
       this.children = [];
       this.attributes = new Map();
       this.listeners = new Map();
@@ -73,6 +75,20 @@ function makeFakeDom() {
         }
         this.children.push(node);
       }
+    }
+    insertBefore(node, referenceNode) {
+      if (node && typeof node === "object") {
+        node.parentNode = this;
+        node.parentElement = this;
+        node.isConnected = true;
+      }
+      const index = referenceNode ? this.children.indexOf(referenceNode) : -1;
+      if (index >= 0) this.children.splice(index, 0, node);
+      else this.children.push(node);
+      return node;
+    }
+    getBoundingClientRect() {
+      return { width: 1280, height: 844 };
     }
     remove() {
       this.isConnected = false;
@@ -109,7 +125,7 @@ function makeFakeDom() {
 
   const body = new FakeNode("body");
   body.isConnected = true;
-  const doc = {
+  doc = {
     body,
     documentElement: body,
     activeElement: null,
@@ -126,6 +142,7 @@ function makeFakeDom() {
       return null;
     },
   };
+  body.ownerDocument = doc;
   return { doc, body };
 }
 
@@ -375,7 +392,11 @@ async function createHostHarness(options = {}) {
     AbortSignal,
     crypto: globalThis.crypto,
     console,
-    setTimeout,
+    setTimeout: (...args) => {
+      const handle = setTimeout(...args);
+      handle?.unref?.();
+      return handle;
+    },
     clearTimeout,
     HTMLScriptElement: class HTMLScriptElement {},
     MutationObserver: class MutationObserver {

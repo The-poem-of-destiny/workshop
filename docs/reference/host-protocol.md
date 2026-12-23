@@ -12,6 +12,16 @@
 
 `installCompatibility.state` 取值为 `compatible`、`version_mismatch`、`client_unverified`、`channel_unavailable` 或 `unverified`；版本不符时附上 `required`。工坊页面仅在 `state === "compatible"` 且同时具备非空 `clientVersion`、`clientChannel` 与 `clientBuildToken` 且写入协议匹配时允许发起宿主写入和获取请求；缺少兼容状态时仍可浏览和扫描。
 
+## 启动和本地诊断
+
+工坊网页以 Android System WebView（Chromium 111）和 iOS Safari / WKWebView 16.4 为支持起点。脚本保留 Chromium 83 构建目标。脚本在窗口中实际检测工坊布局所需的 CSS 能力（`@layer`、`@media (width >= 0px)` 与 `@supports (height: 1dvh) and (translate: 0)`，不要求 `color-mix()`，不按 UA 拦截）。缺失时显示升级指引并记录 `CW-LAYOUT`，网页尚未加载，不保存首次同意，重试或关闭无需确认。其他环境均尝试加载。
+
+脚本挂载窗口并核对网页区域宽高（首帧为 0 时最多跨 2 帧 `requestAnimationFrame` 复检）且通过布局检测后才保存首次同意。若宿主地址为不透明来源或未识别协议而无法生成 `hostOrigin`，脚本记录 `CW-ORIGIN` 警告并跳过 15 秒就绪超时等待，避免误挡可浏览页面。网页入口会在 React 挂载前通告版本，浏览器也可能在脚本加载失败时触发 iframe 的 `load`。两者都不能证明应用已就绪。应用挂载后通过 `cw:ready` 探测宿主，也可通过 `cw:request-context` 重新请求上下文。脚本在 15 秒内未收到当前窗口的有效探测时显示重试、查看日志和隐藏提示按钮。迟到的有效探测或点击隐藏提示会撤下提示。加载网页后，关闭和重试均先查询未保存状态，未知时要求确认；点击关闭按钮、遮罩或按 Esc 会取消未完成的重试。收到探测不代表已连接或获准写入。
+
+嵌入网页向指定宿主发送 `cw:diagnostic`，仅含 `type`、类别 `kind`（`startup`、`error`、`rejection` 或版本降级警告 `version`）、有界异常名 `name`（最多 64 字符）、脱敏后的错误消息 `message`（最多 300 字符，剥离 URL 凭据、查询参数与片段）、脱敏后的脚本路径 `source`（仅保留路径名，最多 200 字符）、整数行列号 `line`、`column`（0 至 99999999，0 表示未知）与脱敏后的顶部堆栈 `stack`（最多 6 帧、800 字符，URL 仅保留路径与行列号）。客户端只接受当前活动网页及配置来源，每窗口每分钟最多处理 8 条，10 秒内相同错误去重，且仅写入本地控制台，不上报远端。该消息没有响应，也不进入宿主操作或授权流程。
+
+在酒馆助手的「日志查看器」搜索「命定创意工坊」，刷新或重载脚本前复制对应记录。网页未执行时只能由脚本报告等待阶段，不能由超时推断网络原因或 WebView 版本。若客户端脚本自身未加载或解析失败，日志链路也无法工作。
+
 ## 安装消息
 
 当前写入协议为 `workshop-release-v1`。客户端在上下文中声明 `installWriteProtocol`，网页在预览、确认、旧版转换与待核对清理请求中回传自己支持的固定值。双方分别检查，缺失或不匹配时仅保留浏览、扫描、取消和非写入功能。旧网页即使版本字符串相同也不能请求新版客户端按不完整清单执行。协议标记不代替来源、构建或权限校验。

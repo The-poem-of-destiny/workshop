@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import test from "node:test";
-import { checkCssBundle, checkJsBundle } from "./check-compat.mjs";
+import { checkJsBundle, runCompatChecks } from "./check-compat.mjs";
 
-test("checkJsBundle rejects ES2021+ syntax and banned post-Chrome-83 APIs", () => {
+test("Tavern keeps ES2020, legacy API and embedded CSS checks", () => {
   assert.deepEqual(
     checkJsBundle("export const x = a?.b ?? 1; const ok = Object.prototype.hasOwnProperty.call({}, 'a');", {
       file: "ok.js",
@@ -58,37 +61,115 @@ test("checkJsBundle rejects ES2021+ syntax and banned post-Chrome-83 APIs", () =
   assert.equal(embedded.length, 2);
 });
 
-test("checkCssBundle rejects unsupported modern CSS, unpatched color-mix fallbacks, and unguarded scale/rotate", () => {
-  const okCss = [
-    ".box{top:0;right:0;bottom:0;left:0;padding-left:8px;padding-right:8px;height:100vh;height:100dvh}",
-    ".dialog{translate:var(--tw-translate-x) var(--tw-translate-y)}",
-    "@supports not (translate:0){.dialog{transform:translate(var(--tw-translate-x),var(--tw-translate-y))}}",
-    ".zoom{scale:4.4}@supports not (scale:1){.zoom{transform:scale(4.4)}}",
-    ".spin{rotate:90deg}@supports not (rotate:0deg){.spin{transform:rotate(90deg)}}",
-    "@media (min-width:48rem){.box{background-color:rgba(207,169,110,0.1)}}",
-    "@supports (color:color-mix(in lab, red, red)){.box{background-color:color-mix(in oklab, var(--accent) 10%, transparent)}}",
-  ].join("");
-  assert.deepEqual(checkCssBundle(okCss, { file: "ok.css" }), []);
+test("Web accepts Chrome 108 / iOS Safari 16.4 features but rejects newer APIs", () => {
+  const web = { file: "index.js", web: true };
+  assert.deepEqual(
+    checkJsBundle(
+      `
+      class List { items = []; }
+      entries ||= structuredClone(items);
+      el.replaceChildren(node);
+      Object.hasOwn(o, "k");
+      str.replaceAll("a", "b");
+      AbortSignal.timeout(1000);
+      Promise.any([]);
+      entries.findLast(fn);
+    `,
+      web,
+    ),
+    [],
+  );
+  for (const api of [
+    "items.toSorted()",
+    "items.toReversed()",
+    "items.toSpliced(0, 1)",
+    "Promise.withResolvers()",
+    "Object.groupBy(items, fn)",
+    "Map.groupBy(items, fn)",
+    "URL.canParse(url)",
+    "AbortSignal.any([])",
+    "el.showPopover()",
+    "button.popoverTargetElement = el",
+    "el.matches(':popover-open')",
+  ]) {
+    assert.match(checkJsBundle(api, web).join(" "), /unsupported API/, api);
+  }
+});
 
-  const badCss = [
-    "@layer utilities{.a{inset:0;padding-inline:8px;height:100dvh;translate:0 0;scale:2;rotate:45deg;color:oklab(0.5 0.1 0.1)}}",
-    "@media (width >= 48rem){:where(.b){display:block}}",
-    "@supports (-webkit-hyphens:none){*{--tw-x:0}}",
-    ".bg-warning,.bg-warning\\/6{background-color:var(--warning)}@supports (color:color-mix(in lab, red, red)){.bg-warning\\/6{background-color:color-mix(in oklab, var(--warning) 6%, transparent)}}",
-    ".chip-bg{background-color:var(--chip-hue)}@supports (color:color-mix(in lab, red, red)){.chip-bg{background-color:color-mix(in srgb, var(--chip-hue) 8%, #ffffff09)}}",
-  ].join("");
-  const failures = checkCssBundle(badCss, { file: "bad.css" });
-  assert.ok(failures.some((f) => f.includes("@layer")));
-  assert.ok(failures.some((f) => f.includes("@media range")));
-  assert.ok(failures.some((f) => f.includes("inset")));
-  assert.ok(failures.some((f) => f.includes("padding/margin")));
-  assert.ok(failures.some((f) => f.includes(":where()")));
-  assert.ok(failures.some((f) => f.includes("-webkit-hyphens")));
-  assert.ok(failures.some((f) => f.includes("oklab()/oklch()")));
-  assert.ok(failures.some((f) => f.includes("vh fallback")));
-  assert.ok(failures.some((f) => f.includes("@supports not (translate:0)")));
-  assert.ok(failures.some((f) => f.includes("@supports not (scale:1)")));
-  assert.ok(failures.some((f) => f.includes("@supports not (rotate:0deg)")));
-  assert.ok(failures.some((f) => f.includes("var(--warning)")));
-  assert.ok(failures.some((f) => f.includes("var(--chip-hue)")));
+test("isolated checks and deferred views may degrade, while shared APIs and syntax stay strict", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "workshop-compat-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  function put(path, text) {
+    const file = join(root, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  }
+
+  const web = "apps/worker/web/dist";
+  const worker = "assets/checker.worker-build.js";
+  const client = "apps/tavern-client/dist/index.js";
+  put(client, "document.body.appendChild(node)");
+  put("apps/tavern-client/dist/compatibility/index.js", "void 0");
+  put("packages/content/dist/browser-checker.js", "void 0");
+  put(
+    `${web}/.vite/manifest.json`,
+    JSON.stringify({
+      "index.html": { file: "assets/index.js", isEntry: true, dynamicImports: ["author", "detail"] },
+      author: {
+        file: "assets/author.js",
+        isDynamicEntry: true,
+        src: "src/features/projects/MyProjects.tsx",
+        imports: ["editor", "shared"],
+      },
+      editor: { file: "assets/editor.js", imports: ["author"] },
+      detail: {
+        file: "assets/detail.js",
+        isDynamicEntry: true,
+        src: "src/features/projects/ProjectDetail.tsx",
+        imports: ["preview"],
+      },
+      preview: { file: "assets/preview.js", imports: ["shared"] },
+      shared: { file: "assets/shared.js" },
+      checker: { isWorkerEntry: true, src: "src/lib/checker.worker.ts", file: worker },
+    }),
+  );
+  put(`${web}/assets/index.js`, "el.replaceChildren(node)");
+  put(`${web}/assets/author.js`, "Object.groupBy(items, fn)");
+  put(`${web}/assets/editor.js`, "Promise.withResolvers()");
+  put(`${web}/assets/detail.js`, "void 0");
+  put(`${web}/assets/preview.js`, "void 0");
+  put(`${web}/assets/shared.js`, "void 0");
+  put(`${web}/${worker}`, "URL.canParse(url)");
+  put(
+    `${web}/assets/index.css`,
+    "@layer utilities{.sheet{inset:0;height:100dvh;translate:-50% -50%;color:oklch(.8 .1 240)}}",
+  );
+  const optional = runCompatChecks(root);
+  assert.deepEqual(optional.failures, []);
+  assert.equal(optional.warnings.length, 3);
+  assert.ok(optional.warnings.some((w) => w.includes("Object.groupBy")));
+  assert.ok(optional.warnings.some((w) => w.includes("Promise.withResolvers")));
+  assert.ok(optional.warnings.some((w) => w.includes("URL.canParse")));
+
+  put(client, "el.replaceChildren(node)");
+  put(`${web}/assets/shared.js`, "Promise.withResolvers()");
+  put(`${web}/assets/checker.worker-client.js`, "URL.canParse(url)");
+  put(`${web}/assets/index.js`, "AbortSignal.any([])");
+  put(`${web}/${worker}`, "using resource = acquire()");
+  put(`${web}/assets/index.css`, "");
+  const { failures } = runCompatChecks(root);
+  assert.ok(failures.some((f) => f.includes("replaceChildren")));
+  assert.ok(failures.some((f) => f.includes("AbortSignal.any")));
+  assert.ok(failures.some((f) => f.includes("shared.js") && f.includes("Promise.withResolvers")));
+  assert.ok(failures.some((f) => f.includes("checker.worker-client.js") && f.includes("URL.canParse")));
+  assert.ok(failures.some((f) => f.includes("ES2022 syntax violation")));
+  assert.ok(failures.some((f) => f.includes("Empty built Web stylesheet")));
+
+  put(
+    `${web}/.vite/manifest.json`,
+    JSON.stringify({
+      "index.html": { file: "assets/index.js", isEntry: true, imports: ["missing"] },
+    }),
+  );
+  assert.throws(() => runCompatChecks(root), /Missing Web chunk.*missing/);
 });

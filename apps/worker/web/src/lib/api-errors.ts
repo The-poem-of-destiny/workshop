@@ -1,4 +1,4 @@
-import { PROJECT_IMAGE_ERRORS, WORKSHOP_LIMITS } from "@workshop/domain";
+import { PROJECT_IMAGE_ERRORS, sanitizeErrorMessage, sanitizeErrorName, WORKSHOP_LIMITS } from "@workshop/domain";
 
 const DISCORD_THREAD_REASON_MESSAGES: Record<string, string> = {
   "too-long": "Discord 讨论链接过长，请检查后重试。",
@@ -258,12 +258,101 @@ export function formatUserError(reason: unknown): string {
   return "操作未完成，请稍后重试。";
 }
 
+const MAX_DIAGNOSTIC_LENGTH = 1500;
+const MAX_DIAGNOSTIC_STACK_LINES = 12;
+
+function truncateDiagnostic(text: string, maxLength = MAX_DIAGNOSTIC_LENGTH): string {
+  return text.length <= maxLength ? text : `${text.slice(0, maxLength - 1)}…`;
+}
+
+function sanitizeStackLines(stack: string, errorName: string, maxLines = MAX_DIAGNOSTIC_STACK_LINES): string {
+  const rawLines = stack
+    .slice(0, 8192)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (rawLines.length === 0) return "";
+  const first = rawLines[0]!;
+  const isHeaderLine =
+    first === errorName || first.startsWith(`${errorName}:`) || /^[A-Za-z_$][\w$.-]*Error(?::|$)/.test(first);
+  const frameLines = (isHeaderLine ? rawLines.slice(1) : rawLines)
+    .slice(0, maxLines)
+    .map((line) => sanitizeErrorMessage(line))
+    .filter(Boolean);
+  return frameLines.join("\n");
+}
+
+function formatCauseDiagnostic(cause: unknown): string | null {
+  if (cause == null) return null;
+  if (cause instanceof Error) {
+    const heading = rawDiagnosticFromUnknown(cause);
+    const stack = typeof cause.stack === "string" ? sanitizeStackLines(cause.stack, cause.name || "Error", 6) : "";
+    const combined = [heading, stack].filter(Boolean).join("\n");
+    return combined ? `Caused by: ${truncateDiagnostic(combined, 600)}` : null;
+  }
+  const text = sanitizeErrorMessage(typeof cause === "string" ? cause : String(cause));
+  return text ? `Caused by: ${text}` : null;
+}
+
+function appendStackAndCause(heading: string, reason: unknown, includeOwnStack: boolean): string {
+  if (!(reason instanceof Error)) return truncateDiagnostic(heading);
+  const parts = [heading];
+  const causeText = formatCauseDiagnostic((reason as { cause?: unknown }).cause);
+  if (causeText) parts.push(causeText);
+  if (includeOwnStack && typeof reason.stack === "string" && reason.stack.trim()) {
+    const stack = sanitizeStackLines(reason.stack, reason.name || "Error");
+    if (stack && !heading.includes(stack)) parts.push(stack);
+  }
+  return truncateDiagnostic(parts.join("\n"));
+}
+
+function isRuntimeException(reason: unknown): boolean {
+  if (!(reason instanceof Error)) return false;
+  if (reason.name && reason.name !== "Error") return true;
+  if (EMBEDDED_JS_ERROR.test(reason.message)) return true;
+  return (reason as { cause?: unknown }).cause != null;
+}
+
+function serializeApiDetails(details: unknown, message: string): string | null {
+  if (typeof details === "string") {
+    const cleaned = sanitizeErrorMessage(details);
+    return cleaned && cleaned !== message ? cleaned : null;
+  }
+  if (details == null) return null;
+  try {
+    const json = JSON.stringify(details, null, 2);
+    if (!json || json === "{}" || json === "[]") return null;
+    return truncateDiagnostic(
+      json
+        .split("\n")
+        .map((line) => sanitizeErrorMessage(line))
+        .join("\n"),
+      1200,
+    );
+  } catch {
+    return null;
+  }
+}
+
+export function formatExceptionDiagnostic(reason: unknown): string {
+  if (reason instanceof Error) {
+    const name = sanitizeErrorName(reason.name);
+    const msg = sanitizeErrorMessage(reason.message);
+    const heading = msg ? `${name}: ${msg}` : name;
+    return appendStackAndCause(heading, reason, true);
+  }
+  const raw = rawDiagnosticFromUnknown(reason);
+  return raw ? truncateDiagnostic(sanitizeErrorMessage(raw)) : "Unknown error";
+}
+
 function rawDiagnosticFromUnknown(reason: unknown): string | null {
   if (reason instanceof Error) {
-    const cleaned = reason.message
-      .trim()
-      .replace(/^Error:\s*/i, "")
-      .trim();
+    const cleaned = sanitizeErrorMessage(
+      reason.message
+        .trim()
+        .replace(/^Error:\s*/i, "")
+        .trim(),
+    );
     if (
       reason.name &&
       reason.name !== "Error" &&
@@ -275,36 +364,57 @@ function rawDiagnosticFromUnknown(reason: unknown): string | null {
     return cleaned || reason.name || null;
   }
   if (typeof reason === "string") {
-    const cleaned = reason
-      .trim()
-      .replace(/^Error:\s*/i, "")
-      .trim();
+    const cleaned = sanitizeErrorMessage(
+      reason
+        .trim()
+        .replace(/^Error:\s*/i, "")
+        .trim(),
+    );
     return cleaned || null;
   }
   if (reason == null) return null;
-  const text = String(reason)
-    .trim()
-    .replace(/^Error:\s*/i, "")
-    .trim();
+  const text = sanitizeErrorMessage(
+    String(reason)
+      .trim()
+      .replace(/^Error:\s*/i, "")
+      .trim(),
+  );
   return text || null;
+}
+
+function sanitizeMultilineDiagnostic(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((line) => sanitizeErrorMessage(line))
+    .filter(Boolean)
+    .join("\n");
 }
 
 export function formatUserErrorDetail(reason: unknown): UserFacingError {
   if (reason instanceof DiagnosticError) {
     const message = formatUserError(reason.message);
     const fallback = reason.message.trim();
-    const detail =
+    const rawBase =
       reason.diagnostic ??
       (fallback && fallback !== message && !EXACT_ERROR_MESSAGES[fallback] && !translateDiscordThreadMessage(fallback)
         ? fallback
         : null);
+    const base = rawBase ? sanitizeMultilineDiagnostic(rawBase) : null;
+    const hasCause = (reason as { cause?: unknown }).cause != null;
+    if (!base) {
+      const causeText = formatCauseDiagnostic((reason as { cause?: unknown }).cause);
+      return { message, detail: causeText };
+    }
+    const detail = hasCause ? appendStackAndCause(base, reason, true) : truncateDiagnostic(base);
     return { message, detail: detail && detail !== message ? detail : null };
   }
   if (reason instanceof ApiError) {
-    const detail =
-      typeof reason.details === "string" && reason.details.trim() && reason.details.trim() !== reason.message
-        ? reason.details.trim()
-        : null;
+    const detailsText = serializeApiDetails(reason.details, reason.message);
+    if (!detailsText && reason.status < 500) {
+      return { message: reason.message, detail: null };
+    }
+    const header = `HTTP ${reason.status}${reason.code ? ` (${reason.code})` : ""}`;
+    const detail = truncateDiagnostic(detailsText ? `${header}\n${detailsText}` : header);
     return { message: reason.message, detail };
   }
   const message = formatUserError(reason);
@@ -316,7 +426,7 @@ export function formatUserErrorDetail(reason: unknown): UserFacingError {
     .trim();
   if (!cleaned || cleaned === message || raw === message) return { message, detail: null };
   if (translateDiscordThreadMessage(cleaned) || EXACT_ERROR_MESSAGES[cleaned]) return { message, detail: null };
-  return { message, detail: raw };
+  return { message, detail: appendStackAndCause(raw, reason, isRuntimeException(reason)) };
 }
 
 export class ApiError extends Error {

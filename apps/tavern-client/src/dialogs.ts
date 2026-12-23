@@ -1,3 +1,4 @@
+import { copyDiagnosticText } from "./diagnostics.js";
 import type { OriginSettings } from "./origin-settings.js";
 
 const MODAL_OVERLAY_STYLE = {
@@ -38,10 +39,69 @@ export function hostWindow(): Window {
   return window.parent !== window ? window.parent : window;
 }
 
-export function hostJQuery(): WorkshopJQuery {
+function nativeHostJQuery(doc: Document): WorkshopJQuery {
+  const wrap = (el: HTMLElement | null) => {
+    const api = {
+      0: el,
+      css(styles: Record<string, string | number>) {
+        if (el) {
+          for (const [key, value] of Object.entries(styles)) {
+            (el.style as unknown as Record<string, string>)[key] = String(value);
+          }
+        }
+        return api;
+      },
+      text(value?: string) {
+        if (el && value !== undefined) el.textContent = value;
+        return api;
+      },
+      val(value?: string) {
+        const input = el as HTMLInputElement | null;
+        if (value === undefined) return input?.value ?? "";
+        if (input) input.value = value;
+        return api;
+      },
+      append(...items: Array<{ 0: HTMLElement | null } | HTMLElement>) {
+        if (el) {
+          for (const item of items) {
+            const node = "0" in item ? item[0] : item;
+            if (node) el.append(node);
+          }
+        }
+        return api;
+      },
+      appendTo(target: HTMLElement | null) {
+        if (el && target) target.append(el);
+        return api;
+      },
+      remove() {
+        el?.remove();
+        return api;
+      },
+      on(event: string, handler: EventListener) {
+        el?.addEventListener(event, handler);
+        return api;
+      },
+    };
+    return api;
+  };
+  return ((selector: string) => {
+    if (selector.startsWith("#")) return wrap(doc.getElementById(selector.slice(1)));
+    const match = /^<([a-z0-9]+)(?:\s+([a-z]+)=["']([^"']+)["'])?\s*>(?:([^<]*)<\/\1>)?$/i.exec(selector.trim());
+    if (!match) throw new Error("无法创建弹窗元素");
+    const node = doc.createElement(match[1]!);
+    if (match[2] === "id") node.id = match[3]!;
+    else if (match[2]) node.setAttribute(match[2], match[3]!);
+    if (match[4]) node.textContent = match[4];
+    return wrap(node);
+  }) as unknown as WorkshopJQuery;
+}
+
+function dialogQuery(doc = hostWindow().document): WorkshopJQuery {
   const host$ = hostWindow().$;
-  if (typeof host$ !== "function") throw new Error("SillyTavern jQuery 未就绪");
-  return host$;
+  if (typeof host$ === "function") return host$;
+  if (!doc?.createElement) throw new Error("宿主文档未就绪");
+  return nativeHostJQuery(doc);
 }
 
 function modalCardStyle(maxWidth: string, lineHeight: string) {
@@ -62,7 +122,8 @@ function modalCardStyle(maxWidth: string, lineHeight: string) {
 
 export function showAgreement(): Promise<boolean> {
   return new Promise((resolve) => {
-    const host$ = hostJQuery();
+    const doc = hostWindow().document;
+    const host$ = dialogQuery(doc);
     host$("#cw-agreement").remove();
     const $overlay = host$(`<div id="cw-agreement">`).css({ ...MODAL_OVERLAY_STYLE });
     const $card = host$("<div>").css(modalCardStyle("560px", "1.75"));
@@ -100,7 +161,8 @@ export function showAgreement(): Promise<boolean> {
 
 export function showOriginSettings({ original, defaultOrigin, persistent, save }: OriginSettings): Promise<void> {
   return new Promise((resolve) => {
-    const host$ = hostJQuery();
+    const doc = hostWindow().document;
+    const host$ = dialogQuery(doc);
     host$("#cw-origin-settings").remove();
     const $overlay = host$(`<div id="cw-origin-settings">`).css({ ...MODAL_OVERLAY_STYLE });
     const $card = host$("<div>").css(modalCardStyle("520px", "1.7"));
@@ -160,7 +222,7 @@ export function showOriginSettings({ original, defaultOrigin, persistent, save }
 }
 
 export function showCloseDialog(container: HTMLElement, unknown: boolean, onChoice: (discard: boolean) => void) {
-  const host$ = hostJQuery();
+  const host$ = dialogQuery(container.ownerDocument);
   const dialog = container.ownerDocument.createElement("dialog");
   dialog.setAttribute("aria-labelledby", "cw-close-title");
   dialog.setAttribute("aria-describedby", "cw-close-note");
@@ -243,7 +305,7 @@ const HOST_TOAST_STACK_ID = "cw-host-toast-stack";
 export function showHostToast(
   message: string,
   title = "命定创意工坊",
-  options?: { durationMs?: number },
+  options?: { durationMs?: number; detail?: string },
 ): (() => void) | null {
   const host = hostWindow();
   const doc = host.document;
@@ -308,6 +370,108 @@ export function showHostToast(
   text.textContent = message;
   body.append(text);
 
+  let dismissed = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+  const durationMs = options?.durationMs ?? 6000;
+  const scheduleDismiss = () => {
+    if (dismissed || durationMs <= 0) return;
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(dismiss, durationMs);
+  };
+  const pauseDismiss = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+  const dismiss = () => {
+    if (dismissed) return;
+    dismissed = true;
+    pauseDismiss();
+    if (copyTimer !== null) {
+      clearTimeout(copyTimer);
+      copyTimer = null;
+    }
+    toast.remove();
+    if (stack && stack.children.length === 0) {
+      stack.remove();
+    }
+  };
+
+  const trimmedDetail = options?.detail?.trim();
+  if (trimmedDetail) {
+    const details = doc.createElement("details");
+    Object.assign(details.style, {
+      marginTop: "8px",
+      border: "1px solid rgba(248, 180, 180, 0.28)",
+      borderRadius: "6px",
+      padding: "6px 8px",
+      background: "rgba(0, 0, 0, 0.28)",
+      fontSize: "12px",
+    });
+    const summary = doc.createElement("summary");
+    summary.textContent = "查看排障详情";
+    Object.assign(summary.style, {
+      cursor: "pointer",
+      color: "#f8d4d4",
+      userSelect: "none",
+    });
+    const actions = doc.createElement("div");
+    Object.assign(actions.style, {
+      display: "flex",
+      justifyContent: "flex-end",
+      marginTop: "6px",
+    });
+    const copyBtn = doc.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.textContent = "复制排障详情";
+    Object.assign(copyBtn.style, {
+      padding: "3px 8px",
+      borderRadius: "5px",
+      border: "1px solid rgba(248, 180, 180, 0.35)",
+      background: "rgba(255, 255, 255, 0.08)",
+      color: "#f5e9dc",
+      font: "11px/1.4 system-ui",
+      cursor: "pointer",
+    });
+    copyBtn.addEventListener("click", () => {
+      void copyDiagnosticText(doc, trimmedDetail).then((copied) => {
+        if (dismissed) return;
+        copyBtn.textContent = copied ? "已复制" : "复制失败，请手动选中";
+        if (copyTimer !== null) clearTimeout(copyTimer);
+        copyTimer = setTimeout(
+          () => {
+            copyTimer = null;
+            if (!dismissed) copyBtn.textContent = "复制排障详情";
+          },
+          copied ? 2000 : 3000,
+        );
+      });
+    });
+    actions.append(copyBtn);
+    const pre = doc.createElement("pre");
+    pre.textContent = trimmedDetail;
+    Object.assign(pre.style, {
+      margin: "6px 0 0",
+      padding: "6px 8px",
+      maxHeight: "160px",
+      overflow: "auto",
+      whiteSpace: "pre-wrap",
+      wordBreak: "break-word",
+      borderRadius: "4px",
+      background: "rgba(0, 0, 0, 0.35)",
+      color: "#f5e9dc",
+      font: "11px/1.45 ui-monospace, monospace",
+    });
+    details.addEventListener("toggle", () => {
+      if ((details as HTMLDetailsElement).open) pauseDismiss();
+      else scheduleDismiss();
+    });
+    details.append(summary, actions, pre);
+    body.append(details);
+  }
+
   const close = doc.createElement("button");
   close.type = "button";
   close.textContent = "×";
@@ -324,29 +488,11 @@ export function showHostToast(
     flexShrink: "0",
   });
 
-  let dismissed = false;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const dismiss = () => {
-    if (dismissed) return;
-    dismissed = true;
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
-    toast.remove();
-    if (stack && stack.children.length === 0) {
-      stack.remove();
-    }
-  };
-
   close.addEventListener("click", dismiss);
   toast.append(body, close);
   stack.append(toast);
 
-  const durationMs = options?.durationMs ?? 6000;
-  if (durationMs > 0) {
-    timer = setTimeout(dismiss, durationMs);
-  }
+  scheduleDismiss();
 
   return dismiss;
 }

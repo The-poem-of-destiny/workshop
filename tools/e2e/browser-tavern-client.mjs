@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkTavernCompatibility } from "./browser-tavern-compat.mjs";
+import { checkTavernStartup } from "./browser-tavern-startup.mjs";
 import { clientAuth, closePage, sleep, tokens } from "./harness.mjs";
+import { installTavernHost } from "./tavern-host.mjs";
 
 export async function runTavernClientCheck(
   { browser, check, clientOutput, base, observePage, screenshot, api },
@@ -15,7 +18,9 @@ export async function runTavernClientCheck(
   });
   const bundle = path.join(clientOutput, "index.js");
   await checkMenuRecovery({ browser, check, observePage }, bundle);
+  await checkTavernStartup({ browser, check, base, screenshot, observePage }, bundle);
   await checkScreenshotBuild({ browser, check, base, observePage }, bundle);
+  await checkTavernCompatibility({ browser, check, base, observePage, screenshot }, bundle, mixedProject);
   await checkBatchUpdateAfterColdReload({ browser, check, base, observePage, api }, bundle);
   await check("published book and rule retain their shared ownership after a cold Tavern scan", async () => {
     const page = await browser.newPage({ serviceWorkers: "block" });
@@ -709,45 +714,8 @@ async function checkBatchUpdateAfterColdReload({ browser, check, base, observePa
 async function loadClient(page, bundle) {
   await page.goto("https://host.site.test/");
   await page.addScriptTag({ path: fileURLToPath(import.meta.resolve("jquery")) });
-  await page.evaluate(() => {
-    const read = (key) => JSON.parse(localStorage.getItem(key) ?? "[]");
-    const write = (key, v) => {
-      window.hostWrites++;
-      localStorage.setItem(key, JSON.stringify(v));
-    };
-    const context = {
-      characterId: 0,
-      characters: [{ name: "A", avatar: "a.png", data: { system_prompt: "", post_history_instructions: "" } }],
-      loadWorldInfo: async () => ({ entries: {} }),
-      saveWorldInfo: async () => {
-        window.hostWrites++;
-      },
-    };
-    localStorage.setItem("cw_agreement_accepted", "true");
-    Object.assign(window, {
-      hostWrites: 0,
-      buttons: {},
-      eventOn: (name, fn) => (window.buttons[name] = fn),
-      getButtonEvent: (n) => n,
-      getScriptButtons: () => [],
-      replaceScriptButtons: () => {
-        window.hostWrites++;
-      },
-      SillyTavern: { getContext: () => context },
-      getScriptId: () => "isolated",
-      getWorldbookNames: () => ["Book"],
-      getCharWorldbookNames: () => ({ primary: "Book", additional: [] }),
-      getWorldbook: async () => read("book"),
-      updateWorldbookWith: async (_name, updater) => write("book", await updater(read("book"))),
-      getTavernRegexes: ({ type }) => (type === "global" ? [] : read("regex")),
-      updateTavernRegexesWith: async (updater) => write("regex", await updater(read("regex"))),
-      getVariables: () => ({}),
-      updateVariablesWith: () => {
-        window.hostWrites++;
-      },
-      getTavernHelperVersion: () => "4.13.1",
-    });
-  });
+  await page.evaluate(installTavernHost);
+  await page.evaluate(() => localStorage.setItem("cw_agreement_accepted", "true"));
   await page.addScriptTag({ path: bundle });
   await page.waitForFunction(() => !!window.buttons.命定创意工坊);
   await page.evaluate(() => window.buttons.命定创意工坊());

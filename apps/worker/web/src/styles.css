@@ -21,7 +21,7 @@
   --color-ink: var(--text);
   --color-muted: var(--muted);
   --color-dim: var(--dim);
-  --color-accent: var(--accent);
+  --color-accent: #cfa96e;
   --color-accent-strong: var(--accent-strong);
   --color-accent-ink: var(--accent-ink);
   --color-accent-soft: var(--accent-soft);

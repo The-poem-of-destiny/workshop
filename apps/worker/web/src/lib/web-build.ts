@@ -1,4 +1,4 @@
-import { parseHostOrigin } from "./install-bridge";
+import { isTrustedHostSource, parseHostOrigin } from "./install-bridge";
 
 export const webBuildLabel = __CW_WEB_BUILD_REVISION__.slice(0, 8) || (import.meta.env.DEV ? "开发" : "未知");
 
@@ -11,19 +11,25 @@ export function webBuildHostOrigin(): string | null {
   return parseHostOrigin(params.get("hostOrigin")) ?? parseHostOrigin(document.referrer);
 }
 
-export function exposeWebBuildToHost() {
+export function exposeWebBuildToHost(onError?: (error: unknown) => void) {
   const origin = webBuildHostOrigin();
   if (!origin || !__CW_WEB_BUILD_REVISION__) return;
   const newDocumentId = () =>
     Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   let documentId = newDocumentId();
-  const send = (payload: Record<string, unknown>) => window.parent.postMessage({ ...payload, documentId }, origin);
+  const send = (payload: Record<string, unknown>) => {
+    try {
+      window.parent.postMessage({ ...payload, documentId }, origin);
+    } catch (reason) {
+      onError?.(reason);
+    }
+  };
   const announce = () => send({ type: "cw:web-build-ready" });
 
-  // Answer only the exact outer window. This is public, display-only metadata,
+  // Accept the same host and helper sources as the context bridge. This is public, display-only metadata,
   // independent of the install/close bridge and its compatibility check.
   window.addEventListener("message", (event) => {
-    if (event.source !== window.parent || event.origin !== origin) return;
+    if (event.origin !== origin || !isTrustedHostSource(event.source, window.parent)) return;
     const data = event.data;
     if (
       data?.type !== "cw:request-web-build" ||

@@ -3,6 +3,7 @@ import {
   Activity,
   Component,
   type Dispatch,
+  type ErrorInfo,
   lazy,
   type ReactNode,
   type SetStateAction,
@@ -13,6 +14,7 @@ import {
   useState,
 } from "react";
 import { Button } from "../components/ui/button";
+import { DiagnosticDetails } from "../components/ui/diagnostic-details";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { InstallInstanceChoice } from "../features/installed/InstallInstanceChoice";
 import type { useHostConnection } from "../features/installed/useHostConnection";
@@ -22,6 +24,8 @@ import type { useInboxNotifications } from "../features/notifications/useInboxNo
 import { DiscordLinkPrompt, type DiscordPromptTarget } from "../features/policy/DiscordLinkPrompt";
 import type { PolicyQuizDraft } from "../features/policy/PolicyGateDialog";
 import type { useSiteChangelogUnread } from "../features/policy/siteChangelogUnread";
+import { formatExceptionDiagnostic } from "../lib/api-errors";
+import { reportWebDiagnostic } from "../lib/web-diagnostics";
 import type { useWorkshopSession } from "./useWorkshopSession";
 
 const PolicyGateDialogContent = lazy(() =>
@@ -141,12 +145,17 @@ class DeferredDialogErrorBoundary extends Component<
     returnFocusSelector?: string;
     children: ReactNode;
   },
-  { failed: boolean }
+  { failed: boolean; detail: string | null }
 > {
-  override state = { failed: false };
+  override state: { failed: boolean; detail: string | null } = { failed: false, detail: null };
 
-  static getDerivedStateFromError() {
-    return { failed: true };
+  static getDerivedStateFromError(error: unknown) {
+    return { failed: true, detail: formatExceptionDiagnostic(error) };
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error(`[命定创意工坊] 弹窗「${this.props.title}」异常`, error, info.componentStack);
+    reportWebDiagnostic("error", error);
   }
 
   override render() {
@@ -176,7 +185,8 @@ class DeferredDialogErrorBoundary extends Component<
             <DialogDescription>请检查网络连接后刷新页面重试。</DialogDescription>
           </DialogHeader>
           <div className="px-5 py-4 text-sm text-muted" role="alert">
-            弹窗模块加载失败，请刷新页面后重试。
+            <p className="m-0">弹窗模块加载失败，请刷新页面后重试。</p>
+            <DiagnosticDetails detail={this.state.detail} tone="danger" />
           </div>
           <div className="flex items-center justify-end gap-2 border-t border-border px-5 py-3">
             <Button type="button" variant="secondary" onClick={this.props.onClose}>
