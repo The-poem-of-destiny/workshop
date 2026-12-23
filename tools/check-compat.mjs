@@ -12,6 +12,7 @@ const requireFromContent = createRequire(new URL("../packages/content/package.js
 const acorn = requireFromContent("acorn");
 
 const WEB_API_RISKS = [
+  { name: "Change-array-by-copy (Chrome 110+)", pattern: /\.(?:toSorted|toReversed|toSpliced)\s*\(/ },
   { name: "AbortSignal.any (Chrome 116+)", pattern: /\bAbortSignal\.any\s*\(/ },
   { name: "Object.groupBy (Chrome 117+)", pattern: /\bObject\.groupBy\s*\(/ },
   { name: "Map.groupBy (Chrome 117+)", pattern: /\bMap\.groupBy\s*\(/ },
@@ -33,7 +34,6 @@ const LEGACY_API_RISKS = [
   { name: "Promise.any (Chrome 85+)", pattern: /\bPromise\.any\s*\(/ },
   { name: 'ScrollBehavior "instant" (Chrome 105+)', pattern: /\bbehavior\s*:\s*["'`]instant["'`]/ },
   { name: "Array.prototype.findLast (Chrome 97+)", pattern: /\.findLast(?:Index)?\s*\(/ },
-  { name: "Change-array-by-copy (Chrome 110+)", pattern: /\.(?:toSorted|toReversed|toSpliced)\s*\(/ },
 ];
 
 // Unguarded `structuredClone(...)` (not preceded by `globalThis.` or `typeof` feature check).

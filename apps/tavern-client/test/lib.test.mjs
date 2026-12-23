@@ -234,6 +234,8 @@ test("resolveHostOriginParam propagates http, https, and exact tauri://localhost
   assert.equal(lib.resolveHostOriginParam({ protocol: "tauri:", origin: "tauri://localhost" }), "tauri://localhost");
   assert.equal(lib.resolveHostOriginParam({ protocol: "tauri:", origin: "tauri://other" }), null);
   assert.equal(lib.resolveHostOriginParam({ protocol: "file:", origin: "null" }), null);
+  assert.equal(lib.resolveHostOriginParam({ protocol: "https:", origin: "null" }), null);
+  assert.equal(lib.resolveHostOriginParam({ protocol: "http:", origin: "null" }), null);
 });
 
 test("openExternalUrlInHost validates URLs, prefers Tauri opener, and falls back to bare window.open", async (t) => {

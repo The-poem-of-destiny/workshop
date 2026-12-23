@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  ApiError,
   api,
   DiagnosticError,
   formatUserError,
@@ -15,6 +16,7 @@ import {
 } from "../web/src/features/installed/hostConnectionStatus";
 import { findTokenEstimateIssue, tokenEstimateError } from "../web/src/features/projects/projectMetadata";
 import { formatApiErrorMessage } from "../web/src/lib/api-client";
+import { formatExceptionDiagnostic } from "../web/src/lib/api-errors";
 import {
   createInstallBridge,
   InstallNotStartedError,
@@ -135,24 +137,21 @@ it("preserves conflict warnings when a worldbook label resembles a network or ab
 it("maps only JSON-like SyntaxError to JSON format guidance and separates diagnostic details cleanly", () => {
   const jsonSyntax = new SyntaxError("Unexpected token } in JSON at position 12");
   expect(formatUserError(jsonSyntax)).toBe("JSON 格式有误，请检查括号、引号与逗号后重试。");
-  expect(formatUserErrorDetail(jsonSyntax)).toEqual({
-    message: "JSON 格式有误，请检查括号、引号与逗号后重试。",
-    detail: "SyntaxError: Unexpected token } in JSON at position 12",
-  });
+  const jsonResult = formatUserErrorDetail(jsonSyntax);
+  expect(jsonResult.message).toBe("JSON 格式有误，请检查括号、引号与逗号后重试。");
+  expect(jsonResult.detail).toMatch(/^SyntaxError: Unexpected token \} in JSON at position 12(?:\n|$)/);
   expect(formatUserErrorDetail(new SyntaxError("正则语法无效：未闭合的括号"))).toEqual({
     message: "正则语法无效：未闭合的括号",
     detail: null,
   });
-  expect(formatUserErrorDetail(new TypeError("Failed to fetch"))).toEqual({
-    message: "网络连接失败，请检查网络后重试。",
-    detail: "TypeError: Failed to fetch",
-  });
-  expect(
-    formatUserErrorDetail(new Error("世界书「A」写入失败：TypeError: Cannot read properties of undefined")),
-  ).toEqual({
-    message: "操作未完成，请稍后重试。",
-    detail: "世界书「A」写入失败：TypeError: Cannot read properties of undefined",
-  });
+  const fetchResult = formatUserErrorDetail(new TypeError("Failed to fetch"));
+  expect(fetchResult.message).toBe("网络连接失败，请检查网络后重试。");
+  expect(fetchResult.detail).toMatch(/^TypeError: Failed to fetch\n/);
+  const embeddedResult = formatUserErrorDetail(
+    new Error("世界书「A」写入失败：TypeError: Cannot read properties of undefined"),
+  );
+  expect(embeddedResult.message).toBe("操作未完成，请稍后重试。");
+  expect(embeddedResult.detail).toMatch(/^世界书「A」写入失败：TypeError: Cannot read properties of undefined\n/);
   expect(
     formatUserErrorDetail(
       new DiagnosticError("世界书文件校验未通过，请重新获取整个版本。", "worldbook sha256 mismatch"),
@@ -165,6 +164,38 @@ it("maps only JSON-like SyntaxError to JSON format guidance and separates diagno
     message: "当前角色卡已切换，请重新预览",
     detail: null,
   });
+
+  const api500 = new ApiError(500, "Internal Server Error", "internal_error", "Server error", {
+    requestId: "req-42",
+    endpoint: "https://user:pw@site.test/api/v1/items?token=secret",
+  });
+  const api500Detail = formatUserErrorDetail(api500);
+  expect(api500Detail.message).toBe("服务暂时繁忙，请稍后刷新页面再试。");
+  expect(api500Detail.detail).toContain("HTTP 500 (internal_error)");
+  expect(api500Detail.detail).toContain("req-42");
+  expect(api500Detail.detail).not.toContain("user:pw");
+  expect(api500Detail.detail).not.toContain("token=secret");
+
+  expect(formatUserErrorDetail(new ApiError(404, "Not Found", "not_found", "Project not found", null))).toEqual({
+    message: "未找到该项目，可能已下架或已删除。",
+    detail: null,
+  });
+
+  const wrapped = new DiagnosticError(
+    "写入失败",
+    "write step failed at https://u:p@host.test/step?token=diag_sec#frag",
+    {
+      cause: new TypeError("bad response from https://u:p@host.test/x?key=secret"),
+    },
+  );
+  const wrappedDetail = formatUserErrorDetail(wrapped);
+  expect(wrappedDetail.detail).toContain("write step failed at https://host.test/step");
+  expect(wrappedDetail.detail).toContain("Caused by: TypeError: bad response from https://host.test/x");
+  expect(wrappedDetail.detail).not.toContain("diag_sec");
+  expect(wrappedDetail.detail).not.toContain("key=secret");
+
+  const boundaryDetail = formatExceptionDiagnostic(new Error("组件渲染失败"));
+  expect(boundaryDetail).toMatch(/^Error: 组件渲染失败\n/);
 });
 
 describe("host context attestation and duplicate-script circuit breaker", () => {

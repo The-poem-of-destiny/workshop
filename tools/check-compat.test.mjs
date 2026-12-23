@@ -61,13 +61,13 @@ test("Tavern keeps ES2020, legacy API and embedded CSS checks", () => {
   assert.equal(embedded.length, 2);
 });
 
-test("Web accepts Chrome 111 / iOS Safari 16.4 features but rejects newer APIs", () => {
+test("Web accepts Chrome 108 / iOS Safari 16.4 features but rejects newer APIs", () => {
   const web = { file: "index.js", web: true };
   assert.deepEqual(
     checkJsBundle(
       `
       class List { items = []; }
-      entries ||= structuredClone(items.toSorted());
+      entries ||= structuredClone(items);
       el.replaceChildren(node);
       Object.hasOwn(o, "k");
       str.replaceAll("a", "b");
@@ -80,6 +80,9 @@ test("Web accepts Chrome 111 / iOS Safari 16.4 features but rejects newer APIs",
     [],
   );
   for (const api of [
+    "items.toSorted()",
+    "items.toReversed()",
+    "items.toSpliced(0, 1)",
     "Promise.withResolvers()",
     "Object.groupBy(items, fn)",
     "Map.groupBy(items, fn)",

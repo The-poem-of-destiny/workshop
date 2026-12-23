@@ -1,7 +1,8 @@
-import type { ReactNode, RefObject } from "react";
+import type { ErrorInfo, ReactNode, RefObject } from "react";
 import { Component, lazy, Suspense } from "react";
 import { api, formatUserError, type ProjectSummary } from "../api";
 import { Button } from "../components/ui/button";
+import { DiagnosticDetails } from "../components/ui/diagnostic-details";
 import type { InstalledItem } from "../features/installed/Installed";
 import { ManualContentWorkspace } from "../features/installed/ManualContent";
 import type { useHostConnection } from "../features/installed/useHostConnection";
@@ -10,6 +11,8 @@ import type { useInstalledProjects } from "../features/installed/useInstalledPro
 import type { EditorTabId } from "../features/projects/authoring/editorState";
 import { useCoverWrites } from "../features/projects/authoring/useCoverWrites";
 import type { useSubscribedProjects } from "../features/projects/subscriptionUpdates";
+import { formatExceptionDiagnostic } from "../lib/api-errors";
+import { reportWebDiagnostic } from "../lib/web-diagnostics";
 import type { useWorkshopNavigation } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
 
@@ -38,11 +41,19 @@ const CollectionsDirectory = lazy(() =>
   import("../features/projects/CollectionsDirectory").then((module) => ({ default: module.CollectionsDirectory })),
 );
 
-export class DeferredView extends Component<{ title: string; children: ReactNode }, { failed: boolean }> {
-  override state = { failed: false };
+export class DeferredView extends Component<
+  { title: string; children: ReactNode },
+  { failed: boolean; detail: string | null }
+> {
+  override state: { failed: boolean; detail: string | null } = { failed: false, detail: null };
 
-  static getDerivedStateFromError() {
-    return { failed: true };
+  static getDerivedStateFromError(error: unknown) {
+    return { failed: true, detail: formatExceptionDiagnostic(error) };
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error(`[命定创意工坊] ${this.props.title}加载异常`, error, info.componentStack);
+    reportWebDiagnostic("error", error);
   }
 
   override render() {
@@ -56,6 +67,7 @@ export class DeferredView extends Component<{ title: string; children: ReactNode
           <p className="m-0 text-sm leading-[1.55] text-muted">
             请检查网络连接后刷新页面重试，或通过侧栏返回其他页面。
           </p>
+          <DiagnosticDetails detail={this.state.detail} tone="danger" className="w-full" />
           <Button type="button" onClick={() => window.location.reload()}>
             刷新页面
           </Button>

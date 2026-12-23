@@ -11,6 +11,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 type HostMessagesOptions = {
   hasUnsavedChanges: () => boolean;
+  postToHost: (payload: Record<string, unknown>) => void;
   requestHostContext: (type?: "cw:ready" | "cw:request-context") => void;
   receiveHostContext: (data: Record<string, unknown>) => HostContext | null;
   embedded: boolean;
@@ -20,6 +21,7 @@ type HostMessagesOptions = {
 };
 export function useHostMessages({
   hasUnsavedChanges,
+  postToHost,
   requestHostContext,
   receiveHostContext,
   embedded,
@@ -28,6 +30,7 @@ export function useHostMessages({
   onContext,
 }: HostMessagesOptions) {
   const sendProbe = useEffectEvent(() => requestHostContext("cw:ready"));
+  const sendToolbarSpace = useEffectEvent(() => postToHost({ type: "cw:toolbar-space", reserved: false }));
   const receiveMessage = useEffectEvent((event: MessageEvent) => {
     if (!hostOrigin || window.parent === window || event.origin !== hostOrigin) return;
     if (!isTrustedHostSource(event.source, window.parent)) return;
@@ -40,7 +43,7 @@ export function useHostMessages({
         !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(requestId)
       )
         return;
-      window.parent.postMessage({ type: "cw:close-state", requestId, dirty: hasUnsavedChanges() }, hostOrigin);
+      postToHost({ type: "cw:close-state", requestId, dirty: hasUnsavedChanges() });
       return;
     }
     if (event.data.type === "cw:context") {
@@ -62,7 +65,7 @@ export function useHostMessages({
     )
       return;
     // Tell older clients (PR #223) to place the close bar in normal flow above the iframe.
-    window.parent.postMessage({ type: "cw:toolbar-space", reserved: false }, hostOrigin);
+    sendToolbarSpace();
   }, [embedded, hostOrigin]);
   useEffect(() => {
     if (!embedded || !hostOrigin || hasContext) return;

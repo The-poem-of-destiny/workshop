@@ -119,6 +119,10 @@ export async function checkTavernStartup({ browser, check, base, screenshot, obs
         const failure = page.getByRole("alert").filter({ hasText: "重试" });
         await failure.waitFor();
         await screenshot(page, `tt-timeout-${device}`);
+        await failure.getByRole("button", { name: "隐藏提示" }).waitFor();
+        const details = failure.locator("details.cw-diag");
+        await details.waitFor();
+        assert.equal(await details.evaluate((el) => el.open), false, "diagnostic details start collapsed");
         await failure.getByRole("button", { name: "查看日志" }).click();
         await page
           .getByText(/日志查看器/)
@@ -213,13 +217,10 @@ export async function checkTavernStartup({ browser, check, base, screenshot, obs
         for (const { text, argc } of final) {
           assert.equal(argc, 1);
           assert.match(text, /^\[命定创意工坊\] CW-/);
-          assert.doesNotMatch(
-            text,
-            /private-sentinel|private\.test|https?:\/\/|\[object Object\]|e2e_client_build_token/,
-          );
+          assert.doesNotMatch(text, /key=xyz|\[object Object\]|e2e_client_build_token/);
         }
-        // Discard unsupported layer blocks before layout, as a pre-@layer engine would.
-        await page.evaluate(() => {
+        // Discard unsupported capability probe rules before layout, as an older WebView/Safari would.
+        await page.evaluate((stripInner) => {
           const append = Element.prototype.append;
           Element.prototype.append = function (...nodes) {
             append.apply(this, nodes);
@@ -227,13 +228,24 @@ export async function checkTavernStartup({ browser, check, base, screenshot, obs
               const sheet = node.shadowRoot?.querySelector("style")?.sheet;
               if (!sheet) continue;
               for (let i = sheet.cssRules.length - 1; i >= 0; i--) {
-                if (sheet.cssRules[i] instanceof CSSLayerBlockRule) sheet.deleteRule(i);
+                const rule = sheet.cssRules[i];
+                if (!(rule instanceof CSSLayerBlockRule)) continue;
+                if (!stripInner) {
+                  sheet.deleteRule(i);
+                  continue;
+                }
+                for (let j = rule.cssRules.length - 1; j >= 0; j--) {
+                  if (rule.cssRules[j] instanceof CSSMediaRule || rule.cssRules[j] instanceof CSSSupportsRule) {
+                    rule.deleteRule(j);
+                  }
+                }
               }
             }
           };
-        });
+        }, mobile);
         await open();
         await failure.getByText(/WebView 111/).waitFor();
+        assert.equal(await failure.getByRole("button", { name: "隐藏提示" }).count(), 0);
         assert.equal(await frame.getAttribute("src"), null);
         const unsupportedFrame = await frame.elementHandle();
         await screenshot(page, `tt-unsupported-${device}`);
@@ -259,33 +271,56 @@ async function checkWebErrors(page, script, site, logs) {
   await page.evaluate(() => {
     const source = document.getElementById("cw-overlay").shadowRoot.querySelector("iframe").contentWindow;
     const origin = "https://site.test";
-    const data = { type: "cw:diagnostic", kind: "error", name: "Error", line: 1, column: 1 };
+    const data = {
+      type: "cw:diagnostic",
+      kind: "error",
+      name: "Error",
+      message: "probe",
+      source: "/assets/index.js",
+      line: 1,
+      column: 1,
+      stack: "",
+    };
     const send = (overrides) =>
       window.dispatchEvent(new MessageEvent("message", { source, origin, data, ...overrides }));
     send({ origin: "https://foreign.test" });
     send({ source: window.oldSource });
-    send({ data: { ...data, previewId: "private-sentinel" } });
+    send({ data: { ...data, previewId: "unexpected-field" } });
     send({ data: { ...data, name: "x".repeat(4096) } });
+    send({ data: { ...data, message: "y".repeat(4096) } });
     send({ data: { ...data, line: -1 } });
   });
   assert.deepEqual(await logs(), before, "reject forged or malformed diagnostics");
   await site.evaluate(() => {
     for (let i = 0; i < 2; i++) {
       queueMicrotask(() => {
-        throw new TypeError("private-sentinel https://private.test/?key=xyz");
+        throw new TypeError("detail-boom https://user:secret@private.test/api/check?key=xyz#frag");
       });
     }
-    void Promise.reject(new RangeError("private-sentinel"));
+    void Promise.reject(new RangeError("async-boom"));
   });
   await script.waitForFunction(() => window.logs.some(({ text }) => text.includes("CW-WEB-REJECTION")));
   const reports = (await logs()).slice(before.length);
   assert.equal(reports.length, 2, "same failure is reported once");
-  assert.match(reports[0].text, /CW-WEB-ERROR[\s\S]*网页运行[\s\S]*TypeError/);
-  assert.match(reports[1].text, /CW-WEB-REJECTION[\s\S]*RangeError/);
+  assert.match(
+    reports[0].text,
+    /CW-WEB-ERROR[\s\S]*网页运行[\s\S]*TypeError: detail-boom https:\/\/private\.test\/api\/check/,
+  );
+  assert.doesNotMatch(reports[0].text, /user:secret|key=xyz|#frag/);
+  assert.match(reports[1].text, /CW-WEB-REJECTION[\s\S]*RangeError: async-boom/);
   await page.evaluate(() => {
     const source = document.getElementById("cw-overlay").shadowRoot.querySelector("iframe").contentWindow;
     for (let line = 1; line <= 30; line++) {
-      const data = { type: "cw:diagnostic", kind: "error", name: "Error", line, column: 1 };
+      const data = {
+        type: "cw:diagnostic",
+        kind: "error",
+        name: "Error",
+        message: "burst",
+        source: "/assets/index.js",
+        line,
+        column: 1,
+        stack: "",
+      };
       window.dispatchEvent(new MessageEvent("message", { source, origin: "https://site.test", data }));
     }
   });

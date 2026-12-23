@@ -1,24 +1,35 @@
-import { errorLocation, validCoordinate } from "@workshop/domain";
+import { extractErrorDetail, sanitizeErrorMessage, sanitizeSourcePath, validCoordinate } from "@workshop/domain";
 import { webBuildHostOrigin } from "./web-build";
 
-export function observeWebErrors() {
-  const origin = webBuildHostOrigin();
-  function report(kind: "startup" | "version" | "error" | "rejection", reason: unknown, event?: ErrorEvent) {
+export type WebDiagnosticKind = "startup" | "version" | "error" | "rejection";
+
+export function reportWebDiagnostic(kind: WebDiagnosticKind, reason: unknown, event?: ErrorEvent): void {
+  try {
+    const origin = webBuildHostOrigin();
     if (!origin) return;
-    try {
-      const location = errorLocation(reason);
-      if (event && validCoordinate(event.lineno) && event.lineno && validCoordinate(event.colno)) {
-        location.line = event.lineno;
-        location.column = event.colno;
+    const detail = extractErrorDetail(reason);
+    if (event) {
+      if (!detail.message && typeof event.message === "string") {
+        detail.message = sanitizeErrorMessage(event.message);
       }
-      window.parent.postMessage({ type: "cw:diagnostic", kind, ...location }, origin);
-    } catch {
-      // Reporting must never create a second error.
+      if (!detail.source && typeof event.filename === "string") {
+        detail.source = sanitizeSourcePath(event.filename);
+      }
+      if (detail.line === 0 && validCoordinate(event.lineno) && event.lineno > 0) {
+        detail.line = event.lineno;
+        detail.column = validCoordinate(event.colno) ? event.colno : 0;
+      }
     }
+    window.parent.postMessage({ type: "cw:diagnostic", kind, ...detail }, origin);
+  } catch {
+    // Reporting must never create a second error.
   }
-  if (origin) {
-    window.addEventListener("error", (event) => report("error", event.error, event));
-    window.addEventListener("unhandledrejection", (event) => report("rejection", event.reason));
+}
+
+export function observeWebErrors() {
+  if (webBuildHostOrigin()) {
+    window.addEventListener("error", (event) => reportWebDiagnostic("error", event.error, event));
+    window.addEventListener("unhandledrejection", (event) => reportWebDiagnostic("rejection", event.reason));
   }
-  return report;
+  return reportWebDiagnostic;
 }

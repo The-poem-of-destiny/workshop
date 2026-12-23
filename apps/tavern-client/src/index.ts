@@ -1,14 +1,7 @@
 /* SillyTavern script: Creative Workshop host, installer and bridge. */
 import { INSTALL_WRITE_PROTOCOL, type InstallIntent, MANUAL_ASSOCIATION_PROTOCOL } from "@workshop/contracts/install";
 import { logHelp, logProblem, setClientLabel, setWebRevision } from "./diagnostics.js";
-import {
-  hostJQuery,
-  hostWindow,
-  showAgreement,
-  showCloseDialog,
-  showHostToast,
-  showOriginSettings,
-} from "./dialogs.js";
+import { hostWindow, showAgreement, showCloseDialog, showHostToast, showOriginSettings } from "./dialogs.js";
 import { createInstallManager } from "./install.js";
 import { selectedCharacter } from "./install-discovery.js";
 import { extractDiagnostic, InstallDiagnosticError } from "./install-error.js";
@@ -154,9 +147,13 @@ const OVERLAY_STYLE = `
   outline: 2px solid #e8cb99;
   outline-offset: -2px;
 }
-/* Probe the actual cascade used by the embedded page before loading it. */
+/* Probe the actual CSS features required by the embedded page before loading it. */
 @layer cw-probe {
-  .cw-frame { --cw-has-layers: 1; }
+  @media (width >= 0px) {
+    @supports (height: 1dvh) and (translate: 0) {
+      .cw-frame { --cw-layout-ready: 1; }
+    }
+  }
 }
 .cw-frame {
   box-sizing: border-box;
@@ -184,18 +181,58 @@ const OVERLAY_STYLE = `
   box-shadow: 0 8px 36px #0009;
 }
 .cw-startup p { margin: 0 0 16px; line-height: 1.6; }
-.cw-startup button {
+.cw-startup > button {
   cursor: pointer;
   min-height: 44px;
   padding: 0 16px;
-  margin-right: 8px;
+  margin: 0 8px 8px 0;
   border: 1px solid #c8ae82;
   border-radius: 8px;
   background: transparent;
   color: #f4f0e8;
   font: inherit;
 }
-.cw-startup button:first-of-type { background: #e8cb99; color: #111318; }
+.cw-startup > button:first-of-type { background: #e8cb99; color: #111318; }
+.cw-diag {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(200, 174, 130, 0.28);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.28);
+  font-size: 12px;
+}
+.cw-diag summary {
+  cursor: pointer;
+  color: #e8cb99;
+  user-select: none;
+}
+.cw-diag-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.cw-diag-copy {
+  cursor: pointer;
+  padding: 4px 10px;
+  border: 1px solid rgba(200, 174, 130, 0.45);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f4f0e8;
+  font: 12px/1.4 system-ui, -apple-system, sans-serif;
+}
+.cw-diag-pre {
+  margin: 8px 0 0;
+  padding: 8px;
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #e8dfcf;
+  font: 11px/1.5 ui-monospace, monospace;
+  user-select: text;
+}
 dialog::backdrop {
   background: rgba(0, 0, 0, 0.72);
 }
@@ -222,6 +259,7 @@ dialog::backdrop {
 type WebBuildMessage = { type: string; requestId?: string; revision?: unknown; documentId?: unknown };
 let acceptWebBuild: ((message: WebBuildMessage, detached?: boolean) => void) | null = null;
 let closeGuard: ReturnType<typeof createCloseGuard> | null = null;
+let requestOverlayClose: (() => void) | null = null;
 let verifiedFrame: HTMLIFrameElement | null = null;
 let activeFrame: HTMLIFrameElement | null = null;
 let cleanupOverlayListeners: (() => void) | null = null;
@@ -513,6 +551,7 @@ function closeOverlay() {
   verifiedFrame = null;
   cleanupOverlayListeners?.();
   closeGuard = null;
+  requestOverlayClose = null;
   acceptWebBuild = null;
   cleanupOverlayListeners = null;
   if (closingFrame) {
@@ -539,7 +578,7 @@ function send(frame: HTMLIFrameElement, payload: Record<string, unknown>) {
   if (activeFrame === frame) frame.contentWindow?.postMessage(payload, workshopOrigin());
 }
 
-function showOverlay() {
+async function showOverlay(): Promise<boolean> {
   const host = hostWindow();
   const hostDocument = host.document;
 
@@ -569,6 +608,7 @@ function showOverlay() {
   frame.setAttribute("allow", "clipboard-write");
 
   let retry = false;
+  let frameLoaded = false;
   closeGuard = createCloseGuard({
     nextId: randomUuid,
     ask: (requestId) => send(frame, { type: "cw:request-close-state", requestId }),
@@ -579,19 +619,35 @@ function showOverlay() {
     },
     close: () => {
       closeOverlay();
-      if (retry) openWindow();
+      if (retry) void openWindow();
     },
   });
   const requestClose = closeGuard.request;
   function close() {
-    // No document was opened on an unsupported engine, so there is nothing to discard.
-    if (!unsupported) return requestClose();
-    closeOverlay();
-    return true;
+    retry = false;
+    // No document was opened yet or on an unsupported engine, so there is nothing to discard.
+    if (!frameLoaded) {
+      closeOverlay();
+      return true;
+    }
+    return requestClose();
   }
+  requestOverlayClose = close;
 
   const bar = hostDocument.createElement("div");
   bar.className = "cw-bar";
+
+  const closeButton = hostDocument.createElement("button");
+  closeButton.type = "button";
+  closeButton.className = "cw-close";
+  closeButton.setAttribute("aria-label", "关闭创意工坊");
+  closeButton.title = "关闭创意工坊 (Esc)";
+  closeButton.textContent = "关闭工坊  ×";
+  closeButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    close();
+  });
+  bar.append(closeButton);
 
   const channel = { stable: "稳定", staging: "预览", compatibility: "兼容" }[SCRIPT_CHANNEL];
   const builtAt = Date.parse(CLIENT_BUILT_AT);
@@ -603,7 +659,7 @@ function showOverlay() {
       if (!buildStamp) {
         const stamp = hostDocument.createElement("span");
         stamp.className = "cw-build-stamp";
-        bar.append(stamp);
+        bar.insertBefore(stamp, closeButton);
         buildStamp = stamp;
       }
       const buildCodeEl = hostDocument.createElement("span");
@@ -666,34 +722,11 @@ function showOverlay() {
   };
   frame.addEventListener("load", requestWebBuild);
 
-  const closeButton = hostDocument.createElement("button");
-  closeButton.type = "button";
-  closeButton.className = "cw-close";
-  closeButton.setAttribute("aria-label", "关闭创意工坊");
-  closeButton.title = "关闭创意工坊 (Esc)";
-  closeButton.textContent = "关闭工坊  ×";
-  closeButton.addEventListener("click", (event) => {
-    event.stopPropagation();
-    close();
-  });
-
-  bar.append(closeButton);
   card.append(bar, frame);
   backdrop.append(card);
   shadow.append(style, backdrop);
   activeFrame = frame;
   hostDocument.body.append(overlay);
-  const { width, height } = frame.getBoundingClientRect();
-  if (!frame.isConnected || !(width > 0 && height > 0)) throw new WindowSizeError();
-  const unsupported =
-    typeof host.getComputedStyle === "function" &&
-    host.getComputedStyle(frame).getPropertyValue("--cw-has-layers").trim() !== "1";
-  startup = monitorStartup(card, frame, () => {
-    if (unsupported) {
-      closeOverlay();
-      openWindow();
-    } else if (requestClose()) retry = true;
-  });
   closeButton.focus();
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -721,9 +754,38 @@ function showOverlay() {
     if (event.target === backdrop) close();
   });
 
+  const hasFrameSize = () => {
+    const { width, height } = frame.getBoundingClientRect();
+    return frame.isConnected && width > 0 && height > 0;
+  };
+  if (!hasFrameSize()) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await new Promise<void>((resolve) => {
+        if (typeof host.requestAnimationFrame === "function") {
+          host.requestAnimationFrame(() => resolve());
+        } else {
+          setTimeout(resolve, 16);
+        }
+      });
+      if (activeFrame !== frame) return false;
+      if (hasFrameSize()) break;
+    }
+    if (!hasFrameSize()) throw new WindowSizeError();
+  }
+
+  const unsupported =
+    typeof host.getComputedStyle === "function" &&
+    host.getComputedStyle(frame).getPropertyValue("--cw-layout-ready").trim() !== "1";
+  startup = monitorStartup(card, frame, () => {
+    if (unsupported) {
+      closeOverlay();
+      void openWindow();
+    } else if (requestClose()) retry = true;
+  });
+
   if (unsupported) {
     startup.unsupportedLayout();
-    return;
+    return false;
   }
   const origin = workshopOrigin();
   const target = new URL("/", origin);
@@ -735,9 +797,13 @@ function showOverlay() {
   const hostOriginParam = resolveHostOriginParam(host.location);
   if (hostOriginParam) {
     target.searchParams.set("hostOrigin", hostOriginParam);
+  } else {
+    startup.missingHostOrigin();
   }
   frame.setAttribute("referrerpolicy", "origin");
+  frameLoaded = true;
   frame.src = target.toString();
+  return true;
 }
 
 async function verifyFrame(frame: HTMLIFrameElement) {
@@ -850,7 +916,7 @@ function onMessage(
     return;
   }
   if (data.type === "cw:close") {
-    if (Object.keys(data).length === 1) closeGuard?.request();
+    if (Object.keys(data).length === 1) requestOverlayClose?.();
     return;
   }
   function localManual<T>(operation: () => T) {
@@ -944,10 +1010,9 @@ function onMessage(
 
 class WindowSizeError extends Error {}
 
-function openWindow() {
+async function openWindow(): Promise<boolean> {
   try {
-    showOverlay();
-    return true;
+    return await showOverlay();
   } catch (error) {
     closeOverlay();
     notifyHostError(error instanceof WindowSizeError ? "检查窗口尺寸" : "创建工坊窗口", error);
@@ -958,14 +1023,14 @@ function openWindow() {
 function notifyHostError(stage: string, error: unknown): void {
   const summary = error instanceof WindowSizeError ? "窗口尺寸异常" : stage + "失败";
   const message = summary + "，请重试。若仍失败，" + logHelp;
-  logProblem("CW-WINDOW", stage, summary, error);
+  const detail = logProblem("CW-WINDOW", stage, summary, error);
   try {
     const host = hostWindow() as Window & { toastr?: { error?: (msg: string, title?: string) => void } };
     if (typeof host.toastr?.error === "function") {
       host.toastr.error(message, "命定创意工坊");
       return;
     }
-    showHostToast(message, "命定创意工坊");
+    showHostToast(message, "命定创意工坊", { detail });
   } catch {
     // Ignore secondary notification errors when host UI is unavailable.
   }
@@ -994,7 +1059,7 @@ async function openWithAgreement(): Promise<void> {
       asking = false;
     }
   }
-  if (!openWindow()) return;
+  if (!(await openWindow())) return;
   if (newlyAccepted) {
     try {
       localStorage.setItem(AGREEMENT_KEY, "true");
@@ -1043,16 +1108,31 @@ function mountMissingActions(doc: Document) {
   if (!buttons.length) return;
   // Hosts can insert the menu inside a wrapper or replace it after startup.
   // Once found, observe only the menu and its ancestor chain, not chat content.
+  const MAX_REINSERTS = 8;
+  const REINSERT_WINDOW_MS = 2000;
+  const reinsertTimes: number[] = [];
   const observer = new MutationObserver(attach);
   function attach() {
     observer.disconnect();
     const menu = doc.getElementById("extensionsMenu") ?? doc.getElementById("extensions_menu");
     if (!menu) {
-      observer.observe(doc.documentElement, { childList: true, subtree: true });
+      if (doc.documentElement) observer.observe(doc.documentElement, { childList: true, subtree: true });
       return;
     }
-    for (const button of buttons) {
-      if (button.parentElement !== menu) menu.append(button);
+    const needsInsert = buttons.some((button) => button.parentElement !== menu);
+    if (needsInsert) {
+      const now = Date.now();
+      while (reinsertTimes.length > 0 && now - reinsertTimes[0]! >= REINSERT_WINDOW_MS) {
+        reinsertTimes.shift();
+      }
+      if (reinsertTimes.length >= MAX_REINSERTS) {
+        logProblem("CW-MENU", "挂载工坊入口", "扩展菜单频繁变动，已停止自动重插入口", undefined, "warn");
+        return;
+      }
+      reinsertTimes.push(now);
+      for (const button of buttons) {
+        if (button.parentElement !== menu) menu.append(button);
+      }
     }
     // Watching each ancestor itself detects both menu replacement and removal
     // of its containing wrapper without watching unrelated descendants.
@@ -1067,6 +1147,20 @@ function mountMissingActions(doc: Document) {
   };
 }
 
+function whenReady(win: Window, fn: () => void) {
+  const jq = win === window && typeof $ === "function" ? $ : win.$;
+  if (typeof jq === "function") {
+    jq(fn);
+    return;
+  }
+  const doc = win.document;
+  if (!doc || doc.readyState !== "loading") {
+    fn();
+    return;
+  }
+  doc.addEventListener("DOMContentLoaded", fn, { once: true });
+}
+
 function guardStartup(stage: string, start: () => void) {
   try {
     start();
@@ -1076,22 +1170,28 @@ function guardStartup(stage: string, start: () => void) {
 }
 
 guardStartup("初始化脚本入口", () => {
-  const ready = typeof $ === "function" ? $ : hostJQuery();
-  ready(() =>
+  whenReady(window, () =>
     guardStartup("连接酒馆", () => {
       const host = hostWindow();
-      const host$ = hostJQuery();
-      host$(() =>
+      const mount = () =>
         guardStartup("挂载工坊入口", () => {
-          host$("#cw-fab-root, #cw-open-button, #cw-settings-button").remove();
+          const host$ = host.$;
+          if (typeof host$ === "function") {
+            host$("#cw-fab-root, #cw-open-button, #cw-settings-button").remove();
+          } else if (typeof host.document?.querySelectorAll === "function") {
+            for (const node of host.document.querySelectorAll("#cw-fab-root, #cw-open-button, #cw-settings-button")) {
+              node.remove();
+            }
+          }
           hostInstanceMap().set(INSTANCE_ID, isScriptAlive);
           liveOfficialInstanceCount();
           host.addEventListener("message", onMessage);
           window.addEventListener("pagehide", teardownHost);
           window.addEventListener("unload", teardownHost);
           removeMenuActions = mountMissingActions(host.document);
-        }),
-      );
+        });
+      if (host === window) mount();
+      else whenReady(host, mount);
     }),
   );
 });

@@ -8,6 +8,7 @@ import {
   type InstallCompletion,
   parseHostOrigin,
 } from "../../lib/install-bridge";
+import { reportWebDiagnostic } from "../../lib/web-diagnostics";
 import {
   createHostContextTracker,
   type HostContext,
@@ -118,7 +119,13 @@ export function useHostConnection({
   const [repairReceipt, setRepairReceipt] = useState<AmbiguousRepairReceipt | null>(null);
   const [bridge, setBridge] = useState<InstallBridge | null>(null);
   function postToHost(payload: Record<string, unknown>): void {
-    if (window.parent !== window && hostOrigin) window.parent.postMessage(payload, hostOrigin);
+    if (window.parent === window || !hostOrigin) return;
+    try {
+      window.parent.postMessage(payload, hostOrigin);
+    } catch (reason) {
+      console.error("[命定创意工坊] 发送宿主消息失败", reason);
+      reportWebDiagnostic("error", reason);
+    }
   }
   function requestHostContext(type: "cw:ready" | "cw:request-context" = "cw:request-context"): void {
     if (window.parent === window || !hostOrigin) return;
@@ -266,6 +273,7 @@ export function useHostConnection({
   }, [getInstallBlock, hostOrigin]);
   useHostMessages({
     hasUnsavedChanges,
+    postToHost,
     requestHostContext,
     receiveHostContext: (data) => tracker.receiveContext(data),
     embedded,

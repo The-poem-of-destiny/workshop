@@ -53,7 +53,9 @@ const MAX_EXTERNAL_URL_LENGTH = 4096;
 
 export function resolveHostOriginParam(location: { protocol?: string; origin?: string }): string | null {
   if (location.protocol === "https:" || location.protocol === "http:" || location.origin === TAURI_HOST_ORIGIN) {
-    return typeof location.origin === "string" && location.origin ? location.origin : null;
+    return typeof location.origin === "string" && location.origin && location.origin !== "null"
+      ? location.origin
+      : null;
   }
   return null;
 }
