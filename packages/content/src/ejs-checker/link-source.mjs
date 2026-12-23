@@ -3,7 +3,8 @@ import { firstAttributeLocations } from "./source-units.mjs";
 
 export function directUrls(content) {
   const items = [];
-  const pattern = /(?:https?:\/\/|\/\/)(?:\[[0-9a-f:]+\]|(?:[a-z0-9-]+\.)+[a-z0-9-]+)(?:[^\s"'<>\\)\]]*)/gi;
+  const pattern =
+    /(?:https?:\/\/|(?<![a-z0-9+.:/-])\/\/)(?:[^\s/@"'<>\\)\]]{1,256}@)?(?:\[[0-9a-f:]+\]|(?:[a-z0-9-]+\.)+[a-z0-9-]+)(?:[^\s"'<>\\)\]]*)/gi;
   for (let match = pattern.exec(content); match; match = pattern.exec(content))
     items.push({ url: match[0].replace(/[;,\]}]+$/, ""), index: match.index, end: pattern.lastIndex });
   return items;
@@ -123,8 +124,10 @@ export function collectSourceLinkTargets(source, parsed, context, baseOffset = 0
     if (
       !covered.some((range) => globalIndex >= range.start && globalIndex < range.end) &&
       (depth > 0 ||
-        !parsed.units.some((unit) =>
-          unit.codeRanges.some((range) => globalIndex >= range.originalStart && globalIndex < range.originalEnd),
+        !parsed.units.some(
+          (unit) =>
+            unit.ast &&
+            unit.codeRanges.some((range) => globalIndex >= range.originalStart && globalIndex < range.originalEnd),
         ))
     ) {
       addTarget(item.url, globalIndex, "unknown", "resource");
