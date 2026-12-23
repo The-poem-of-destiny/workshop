@@ -25,6 +25,19 @@ export const SITE_CHANGELOG_KIND_LABELS: Record<SiteChangelogItemKind, string> =
  */
 export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
   {
+    id: "v1.0.0-rc.26",
+    version: "v1.0.0-rc.26",
+    date: "2026-12-23",
+    items: [
+      {
+        kind: "fix",
+        title: "修复部分酒馆与美化主题下打开工坊报错「窗口尺寸异常」的问题",
+        detail:
+          "调整工坊主窗口、首次使用说明、服务地址设置与异常提示的挂载方式并补充视口尺寸兜底，避免被酒馆壳子或美化样式压缩裁切导致无法打开；同时在排障日志中补充宿主环境与酒馆助手版本信息，方便更快定位问题。",
+      },
+    ],
+  },
+  {
     id: "v1.0.0-rc.25",
     version: "v1.0.0-rc.25",
     date: "2026-12-23",
