@@ -9,9 +9,18 @@ import "./styles.css";
 
 const report = observeWebErrors();
 
+function removeHiddenCompatFallback(): void {
+  const fallback = document.getElementById("cw-compat-fallback");
+  if (!fallback || typeof window.getComputedStyle !== "function") return;
+  if (window.getComputedStyle(fallback).display === "none") {
+    fallback.remove();
+  }
+}
+
 function renderApp(): void {
   const root = document.getElementById("root");
   if (!root) throw new Error("Missing #root");
+  removeHiddenCompatFallback();
   try {
     exposeWebBuildToHost((error) => {
       console.warn("[命定创意工坊] 无法通告网页版本", error);
