@@ -1,6 +1,8 @@
 import { extractProjectEntries } from "./project-content.js";
 
 export const MAX_AUTHOR_TOKEN_ESTIMATE = 1_000_000;
+export const MAX_AUTHOR_TOKEN_ENTRIES = 2000;
+export const MAX_AUTHOR_TOKEN_ENTRY_KEY_LENGTH = 200;
 
 export interface WorldbookTokenEstimate {
   schemaVersion: 1;

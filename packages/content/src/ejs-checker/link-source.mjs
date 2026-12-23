@@ -1,23 +1,15 @@
 import { parseFragment } from "parse5";
+import { findDirectHttpUrls, parseHttpLikeUrl } from "../external-links/policy.mjs";
 import { firstAttributeLocations } from "./source-units.mjs";
 
 export function directUrls(content) {
-  const items = [];
-  const pattern = /(?:https?:\/\/|\/\/)(?:\[[0-9a-f:]+\]|(?:[a-z0-9-]+\.)+[a-z0-9-]+)(?:[^\s"'<>\\)\]]*)/gi;
-  for (let match = pattern.exec(content); match; match = pattern.exec(content))
-    items.push({ url: match[0].replace(/[;,\]}]+$/, ""), index: match.index, end: pattern.lastIndex });
-  return items;
+  return findDirectHttpUrls(content);
 }
 export function parsedUrl(value) {
-  try {
-    return new URL(value.startsWith("//") ? "https:" + value : value);
-  } catch {
-    return null;
-  }
+  return parseHttpLikeUrl(value);
 }
 export function external(value) {
-  const url = parsedUrl(value);
-  return url && ["http:", "https:"].includes(url.protocol);
+  return Boolean(parsedUrl(value));
 }
 
 const MAX_SRCDOC_LINK_DEPTH = 4;
@@ -123,8 +115,10 @@ export function collectSourceLinkTargets(source, parsed, context, baseOffset = 0
     if (
       !covered.some((range) => globalIndex >= range.start && globalIndex < range.end) &&
       (depth > 0 ||
-        !parsed.units.some((unit) =>
-          unit.codeRanges.some((range) => globalIndex >= range.originalStart && globalIndex < range.originalEnd),
+        !parsed.units.some(
+          (unit) =>
+            unit.ast &&
+            unit.codeRanges.some((range) => globalIndex >= range.originalStart && globalIndex < range.originalEnd),
         ))
     ) {
       addTarget(item.url, globalIndex, "unknown", "resource");

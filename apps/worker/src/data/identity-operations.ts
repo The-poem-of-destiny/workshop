@@ -168,8 +168,13 @@ export type IdentityMeOperation =
       expectedDeleteNote?: ExperienceNote | null;
     };
 
-export async function identitySession(env: DataEnv, token: string, options?: { allowSubmissionToken?: boolean }) {
+export async function identitySession(
+  env: DataEnv,
+  token: string,
+  options?: { allowRenew?: boolean; allowSubmissionToken?: boolean },
+) {
   const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET, {
+    allowRenew: options?.allowRenew,
     allowSubmissionToken: options?.allowSubmissionToken === true,
   });
   if (!session) return null;

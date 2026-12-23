@@ -69,6 +69,7 @@ const SCRIPT_LINK_ACTIONS = new Set([
   "location.replace",
   "navigation.href",
   "navigation.setAttribute",
+  "script.fallback",
 ]);
 
 /** True when an external-link observation comes from EJS, network usage, or an active script/embed/navigation action. */
@@ -88,25 +89,74 @@ export function isDynamicUrlCandidate(value) {
   return DYNAMIC_URL_PATTERN.test(String(value ?? ""));
 }
 
-/**
- * Parse a URL the way every consumer must agree on.
- *
- * Returns null for anything that is not a plain credential-free http(s) URL.
- */
-export function normalizeExternalLinkUrl(value) {
+export function parseHttpLikeUrl(value) {
   const raw = String(value ?? "").trim();
   if (!raw || raw.length > 4096) return null;
-  if (isDynamicUrlCandidate(raw)) return null;
+
+  const isProtocolRelative = raw.startsWith("//");
+  if (isProtocolRelative && !/^\/\/[^/\\\s]/.test(raw)) return null;
 
   let url;
   try {
-    url = new URL(raw);
+    url = new URL(isProtocolRelative ? `https:${raw}` : raw);
   } catch {
     return null;
   }
 
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
   if (!url.hostname) return null;
+
+  return url;
+}
+
+/** Return an href with any URL username/password stripped so credentials never leak into records or reports. */
+export function stripUrlCredentials(urlOrValue) {
+  const url = urlOrValue instanceof URL ? urlOrValue : parseHttpLikeUrl(urlOrValue);
+  if (!url) return String(urlOrValue ?? "");
+  if (!url.username && !url.password) return url.href;
+  const sanitized = new URL(url.href);
+  sanitized.username = "";
+  sanitized.password = "";
+  return sanitized.href;
+}
+
+const SCHEME_BOUNDARY_PREV_CHAR = /[a-z0-9+.:/-]/i;
+// Matches explicit http(s)://... or protocol-relative //... URLs (IPv6, IPv4,
+// userinfo@host, or domain with explicit path/port/query/hash) without RegExp
+// lookbehind so Safari 14-16.3 / iOS 14-16.3 WebViews parse cleanly.
+const DIRECT_HTTP_URL_PATTERN =
+  /(?:https?:\/\/[^\s<>"'`\\，。；：！？、（）【】《》“”‘’]+|\/\/(?:(?:[^\s/@"'`<>\\，。；：！？、（）【】《》“”‘’]{1,256}@)(?:\[[0-9a-f:]+\]|(?:\d{1,3}\.){3}\d{1,3}|(?:[a-z0-9-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]{2,}))(?:[/:?#][^\s<>"'`\\，。；：！？、（）【】《》“”‘’]*)?|(?:\[[0-9a-f:]+\]|(?:\d{1,3}\.){3}\d{1,3})(?:[/:?#][^\s<>"'`\\，。；：！？、（）【】《》“”‘’]*)?|(?:[a-z0-9-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]{2,})[/:?#][^\s<>"'`\\，。；：！？、（）【】《》“”‘’]*))/giu;
+
+/** Extract direct plain-text http(s) and protocol-relative URLs without false-positiving on JS `//` comments or `ftp://`. */
+export function findDirectHttpUrls(text) {
+  const value = String(text ?? "");
+  const items = [];
+  DIRECT_HTTP_URL_PATTERN.lastIndex = 0;
+  for (let match = DIRECT_HTTP_URL_PATTERN.exec(value); match; match = DIRECT_HTTP_URL_PATTERN.exec(value)) {
+    const raw = match[0];
+    if (raw.startsWith("//") && match.index > 0 && SCHEME_BOUNDARY_PREV_CHAR.test(value[match.index - 1])) {
+      continue;
+    }
+    const url = trimTrailingUrlPunctuation(raw);
+    if (!url) continue;
+    items.push({ url, index: match.index, end: match.index + url.length });
+  }
+  return items;
+}
+
+/**
+ * Parse a URL the way every consumer must agree on.
+ *
+ * Accepts plain credential-free http(s) URLs and protocol-relative `//host/...`
+ * URLs (normalized as https). Returns null for anything else.
+ */
+export function normalizeExternalLinkUrl(value) {
+  const raw = String(value ?? "").trim();
+  if (!raw || raw.length > 4096) return null;
+  if (isDynamicUrlCandidate(raw)) return null;
+
+  const url = parseHttpLikeUrl(raw);
+  if (!url) return null;
   if (url.username || url.password) return null;
 
   return url;
@@ -121,7 +171,7 @@ function isIpHost(hostname) {
 
 /** Trim the trailing punctuation a prose sentence leaves on a bare URL. */
 export function trimTrailingUrlPunctuation(value) {
-  let candidate = String(value).replace(/[.,;:!?，。；：！？、]+$/u, "");
+  let candidate = String(value);
   const pairs = [
     ["(", ")"],
     ["[", "]"],
@@ -134,11 +184,16 @@ export function trimTrailingUrlPunctuation(value) {
     return count;
   };
 
-  for (const [open, close] of pairs) {
-    while (candidate.endsWith(close) && countOf(candidate, close) > countOf(candidate, open)) {
-      candidate = candidate.slice(0, -1);
+  let previous;
+  do {
+    previous = candidate;
+    candidate = candidate.replace(/[.,;:!?，。；：！？、]+$/u, "");
+    for (const [open, close] of pairs) {
+      while (candidate.endsWith(close) && countOf(candidate, close) > countOf(candidate, open)) {
+        candidate = candidate.slice(0, -1);
+      }
     }
-  }
+  } while (candidate !== previous);
 
   return candidate;
 }
@@ -146,35 +201,62 @@ export function trimTrailingUrlPunctuation(value) {
 const DISALLOWED_PROXY_PARAMS = new Set(["default", "errorredirect"]);
 
 function classifyTrustedMediaProxyUrl(url) {
+  if (url.port !== "") {
+    return { trust: LINK_TRUST.UNTRUSTED, reason: "media-proxy-non-standard-port" };
+  }
   if (url.pathname !== "/") {
     return { trust: LINK_TRUST.UNTRUSTED, reason: "media-proxy-unexpected-path" };
   }
-  for (const key of url.searchParams.keys()) {
-    if (DISALLOWED_PROXY_PARAMS.has(key.toLowerCase())) {
+  if (url.hash || url.href.includes("#")) {
+    return { trust: LINK_TRUST.UNTRUSTED, reason: "media-proxy-fragment" };
+  }
+  const urlParams = [];
+  for (const [key, value] of url.searchParams.entries()) {
+    const lower = key.toLowerCase();
+    if (DISALLOWED_PROXY_PARAMS.has(lower)) {
       return { trust: LINK_TRUST.UNTRUSTED, reason: "media-proxy-fallback-param" };
     }
+    if (lower === "url") {
+      urlParams.push({ key, value });
+    }
   }
-  const targets = url.searchParams.getAll("url");
-  if (targets.length !== 1) {
+  if (urlParams.length === 0) {
     return { trust: LINK_TRUST.UNTRUSTED, reason: "media-proxy-missing-url" };
   }
-  let rawTarget = targets[0].trim();
-  if (!rawTarget || rawTarget.length > 4096 || /[\s#]/.test(rawTarget) || isDynamicUrlCandidate(rawTarget)) {
+  if (urlParams.length > 1 || urlParams[0].key !== "url") {
+    return { trust: LINK_TRUST.UNTRUSTED, reason: "media-proxy-duplicate-or-noncanonical-url-param" };
+  }
+  let rawTarget = urlParams[0].value.trim();
+  if (
+    !rawTarget ||
+    rawTarget.length > 4096 ||
+    /[\s#\\\u0000-\u001f\u007f]/.test(rawTarget) ||
+    /%23/i.test(rawTarget) ||
+    isDynamicUrlCandidate(rawTarget)
+  ) {
     return { trust: LINK_TRUST.UNTRUSTED, reason: "media-proxy-invalid-target" };
   }
   if (/^ssl:/i.test(rawTarget)) {
     rawTarget = rawTarget.slice(4);
-  }
-  if (/^https:\/\//i.test(rawTarget)) {
-    // Explicit HTTPS target.
-  } else if (/^[a-z][a-z0-9+.-]*:/i.test(rawTarget) || rawTarget.startsWith("//")) {
+    if (!rawTarget || rawTarget.startsWith("/") || /^[a-z][a-z0-9+.-]*:/i.test(rawTarget)) {
+      return { trust: LINK_TRUST.UNTRUSTED, reason: "media-proxy-invalid-target" };
+    }
+    rawTarget = `https://${rawTarget}`;
+  } else if (/^https:\/\//i.test(rawTarget)) {
+    if (/^https:\/\/\//i.test(rawTarget)) {
+      return { trust: LINK_TRUST.UNTRUSTED, reason: "media-proxy-invalid-target" };
+    }
+  } else if (/^[a-z][a-z0-9+.-]*:/i.test(rawTarget) || rawTarget.startsWith("/")) {
     return { trust: LINK_TRUST.UNTRUSTED, reason: "media-proxy-non-https-target" };
   } else {
     rawTarget = `https://${rawTarget}`;
   }
   const inner = normalizeExternalLinkUrl(rawTarget);
-  if (!inner || inner.protocol !== "https:") {
+  if (!inner || inner.protocol !== "https:" || inner.hash || inner.href.includes("#")) {
     return { trust: LINK_TRUST.UNTRUSTED, reason: "media-proxy-invalid-target" };
+  }
+  if (inner.port !== "") {
+    return { trust: LINK_TRUST.UNTRUSTED, reason: "media-proxy-target-non-standard-port" };
   }
   const innerHost = inner.hostname.toLowerCase();
   if (!TRUSTED_MEDIA_HOSTS.includes(innerHost)) {
@@ -187,13 +269,30 @@ function classifyTrustedMediaProxyUrl(url) {
 }
 
 /**
- * Trust decision for a single, already-normalized URL.
+ * Trust decision for a single URL (string or already-normalized URL).
  *
  * `usage` matters: a trusted media host is only trusted when the link is
  * actually used as media, never when the user is navigated to it.
  */
 export function classifyExternalLink(normalized, usage = LINK_USAGE.UNKNOWN) {
-  const url = normalized instanceof URL ? normalized : normalizeExternalLinkUrl(normalized);
+  let url = null;
+  if (normalized instanceof URL) {
+    if ((normalized.protocol === "http:" || normalized.protocol === "https:") && normalized.hostname) {
+      if (normalized.username || normalized.password) {
+        return { trust: LINK_TRUST.UNTRUSTED, reason: "credentialed-url" };
+      }
+      if (!isDynamicUrlCandidate(normalized.href)) {
+        url = normalized;
+      }
+    }
+  } else {
+    const parsed = parseHttpLikeUrl(normalized);
+    if (parsed && (parsed.username || parsed.password)) {
+      return { trust: LINK_TRUST.UNTRUSTED, reason: "credentialed-url" };
+    }
+    url = normalizeExternalLinkUrl(normalized);
+  }
+
   if (!url) {
     return {
       trust: LINK_TRUST.UNKNOWN,
@@ -212,6 +311,9 @@ export function classifyExternalLink(normalized, usage = LINK_USAGE.UNKNOWN) {
   }
 
   if (usage === LINK_USAGE.MEDIA && TRUSTED_MEDIA_HOSTS.includes(hostname)) {
+    if (url.port !== "") {
+      return { trust: LINK_TRUST.UNTRUSTED, reason: "non-standard-port" };
+    }
     if (!MEDIA_EXTENSIONS.test(url.pathname)) {
       return { trust: LINK_TRUST.UNTRUSTED, reason: "media-host-without-media-extension" };
     }
@@ -228,7 +330,7 @@ export function classifyExternalLink(normalized, usage = LINK_USAGE.UNKNOWN) {
 /** Convenience wrapper: normalize then classify in one step. */
 function inspectExternalLink(value, usage = LINK_USAGE.UNKNOWN) {
   const url = normalizeExternalLinkUrl(value);
-  const decision = classifyExternalLink(url, usage);
+  const decision = classifyExternalLink(url ?? value, usage);
   return {
     url: url ? url.href : null,
     hostname: url ? url.hostname.toLowerCase() : null,
@@ -275,6 +377,9 @@ export function classifyDynamicMediaCandidates(candidates) {
 export function normalizeProjectDiscordThreadUrl(value, allowedGuildIds = []) {
   const raw = String(value ?? "").trim();
   if (!raw) return { ok: true, value: null, reason: "empty" };
+  if (raw.startsWith("//")) {
+    return { ok: false, value: null, reason: "invalid-url" };
+  }
 
   const url = normalizeExternalLinkUrl(raw);
   if (!url) {
@@ -283,6 +388,10 @@ export function normalizeProjectDiscordThreadUrl(value, allowedGuildIds = []) {
 
   if (url.protocol !== "https:" || !DISCORD_HOSTS.includes(url.hostname.toLowerCase())) {
     return { ok: false, value: null, reason: "not-https-discord-host" };
+  }
+
+  if (url.port !== "") {
+    return { ok: false, value: null, reason: "non-standard-port" };
   }
 
   const parts = url.pathname.split("/").filter(Boolean);

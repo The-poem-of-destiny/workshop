@@ -1,10 +1,10 @@
 import type { AuthorTokenEstimateContract, InstallInstance, TokenRangeContract } from "@workshop/contracts";
+import { MAX_AUTHOR_TOKEN_ESTIMATE } from "@workshop/domain";
 import type { ProjectSummary } from "../../api";
 import { isInstalledVersionCurrent } from "./version-match";
 
 const CACHE_STORAGE_KEY = "cw_author_token_estimates_v1";
 const MAX_CACHE_ENTRIES = 500;
-const MAX_TOKEN_VALUE = 1_000_000;
 
 interface StoredCachePayload {
   schemaVersion: 1;
@@ -23,11 +23,11 @@ function isValidTokenRange(value: unknown): value is TokenRangeContract {
     typeof value.min === "number" &&
     Number.isInteger(value.min) &&
     value.min >= 0 &&
-    value.min <= MAX_TOKEN_VALUE &&
+    value.min <= MAX_AUTHOR_TOKEN_ESTIMATE &&
     typeof value.max === "number" &&
     Number.isInteger(value.max) &&
     value.max >= value.min &&
-    value.max <= MAX_TOKEN_VALUE
+    value.max <= MAX_AUTHOR_TOKEN_ESTIMATE
   );
 }
 

@@ -1,5 +1,7 @@
 import {
   hasInvalidVariableWildcard,
+  MAX_AUTHOR_TOKEN_ENTRIES,
+  MAX_AUTHOR_TOKEN_ENTRY_KEY_LENGTH,
   MAX_AUTHOR_TOKEN_ESTIMATE,
   MAX_CUSTOM_TAGS,
   MAX_SELECTED_TAGS,
@@ -172,8 +174,11 @@ export const authorTokenEstimateSchema = z
     constant: tokenRangeSchema.optional(),
     peak: tokenRangeSchema.optional(),
     entries: z
-      .record(z.string().min(1).max(200), entryAuthorTokenEstimateSchema)
-      .refine((map) => Object.keys(map).length <= 2000, "条目级估算数量不能超过 2000 条")
+      .record(z.string().min(1).max(MAX_AUTHOR_TOKEN_ENTRY_KEY_LENGTH), entryAuthorTokenEstimateSchema)
+      .refine(
+        (map) => Object.keys(map).length <= MAX_AUTHOR_TOKEN_ENTRIES,
+        `条目级估算数量不能超过 ${MAX_AUTHOR_TOKEN_ENTRIES} 条`,
+      )
       .optional(),
   })
   .strict()
