@@ -33,30 +33,13 @@ export function useDraftChecks(
   const { worldbook: books, start: starts, regex: rules } = entry.project.entries;
 
   const projectId = entry.project.id;
-  const versionKey = `${projectId}:${context.workingVersionId ?? ""}`;
   const job = useMemo(() => {
     if (!editable || loading || changed || fileError || !saved) return null;
-    return { projectId, versionKey, saved, books, starts, rules, worldbook, regex, start, usage };
-  }, [
-    editable,
-    projectId,
-    versionKey,
-    loading,
-    changed,
-    fileError,
-    saved,
-    books,
-    starts,
-    rules,
-    worldbook,
-    regex,
-    start,
-    usage,
-  ]);
+    return { projectId, saved, books, starts, rules, worldbook, regex, start, usage };
+  }, [editable, projectId, loading, changed, fileError, saved, books, starts, rules, worldbook, regex, start, usage]);
 
   const [computed, setComputed] = useState<{
     projectId: string;
-    versionKey: string;
     job: NonNullable<typeof job>;
     result: DraftCheckOutcome;
   } | null>(null);
@@ -69,14 +52,13 @@ export function useDraftChecks(
     void runLocalCheck(pending, job.usage, draft, controller.signal).then(
       (result) => {
         if (!controller.signal.aborted) {
-          setComputed({ projectId: job.projectId, versionKey: job.versionKey, job, result });
+          setComputed({ projectId: job.projectId, job, result });
         }
       },
       (reason: unknown) => {
         if (controller.signal.aborted || isCheckerAbortError(reason)) return;
         setComputed({
           projectId: job.projectId,
-          versionKey: job.versionKey,
           job,
           result: {
             check: null,

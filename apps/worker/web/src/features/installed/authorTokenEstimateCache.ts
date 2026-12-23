@@ -1,5 +1,5 @@
 import type { AuthorTokenEstimateContract, InstallInstance, TokenRangeContract } from "@workshop/contracts";
-import { MAX_AUTHOR_TOKEN_ESTIMATE } from "@workshop/domain";
+import { parseAuthorTokenEstimate, projectAuthorTokenEstimateSummary } from "@workshop/domain";
 import type { ProjectSummary } from "../../api";
 import { isInstalledVersionCurrent } from "./version-match";
 
@@ -17,33 +17,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function isValidTokenRange(value: unknown): value is TokenRangeContract {
-  return (
-    isRecord(value) &&
-    typeof value.min === "number" &&
-    Number.isInteger(value.min) &&
-    value.min >= 0 &&
-    value.min <= MAX_AUTHOR_TOKEN_ESTIMATE &&
-    typeof value.max === "number" &&
-    Number.isInteger(value.max) &&
-    value.max >= value.min &&
-    value.max <= MAX_AUTHOR_TOKEN_ESTIMATE
-  );
-}
-
+// Installed-list stats and localStorage cache only consume top-level `constant`/`peak` summary
+// ranges; validate with the authoritative parser first and explicitly drop per-entry `entries`.
 function normalizeAuthorTokenEstimate(value: unknown): AuthorTokenEstimateContract | null {
-  if (!isRecord(value) || value.schemaVersion !== 1) return null;
-  const constant =
-    value.constant !== undefined ? (isValidTokenRange(value.constant) ? value.constant : null) : undefined;
-  const peak = value.peak !== undefined ? (isValidTokenRange(value.peak) ? value.peak : null) : undefined;
-  if (constant === null || peak === null) return null;
-  if (!constant && !peak) return null;
-  if (constant && peak && peak.max < constant.min) return null;
-  return {
-    schemaVersion: 1,
-    ...(constant ? { constant: { min: constant.min, max: constant.max } } : {}),
-    ...(peak ? { peak: { min: peak.min, max: peak.max } } : {}),
-  };
+  return projectAuthorTokenEstimateSummary(parseAuthorTokenEstimate(value));
 }
 
 function sameRange(a?: TokenRangeContract, b?: TokenRangeContract): boolean {

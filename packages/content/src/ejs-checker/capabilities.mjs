@@ -1,3 +1,4 @@
+import { redactUrlCredentialsInText } from "../external-links/policy.mjs";
 import { expressionEvidence, networkCapability, propertyName, staticStringValues } from "./link-expressions.mjs";
 import { CHECK_POLICY_VERSION } from "./policy-config.mjs";
 import { buildScopes, resolveBinding } from "./scope.mjs";
@@ -173,6 +174,13 @@ function isInfiniteLoopHeader(label, header) {
   return semicolons.length === 2 && semicolons[1] === semicolons[0] + 1;
 }
 
+function sanitizeEvidenceTarget(target) {
+  if (typeof target === "string") return redactUrlCredentialsInText(target);
+  if (Array.isArray(target))
+    return target.map((item) => (typeof item === "string" ? redactUrlCredentialsInText(item) : item));
+  return target;
+}
+
 export function inspectCapabilities(entry, parsed) {
   const findings = [],
     seen = new Set();
@@ -182,19 +190,22 @@ export function inspectCapabilities(entry, parsed) {
     const key = ruleId + ":" + index;
     if (seen.has(key)) return;
     seen.add(key);
+    const rawDetail = detail ?? raw.slice(index, Math.max(index + 1, unit.sourceMap.map(node.end))).slice(0, 220);
+    const sanitizedEvidence =
+      "target" in evidence ? { ...evidence, target: sanitizeEvidenceTarget(evidence.target) } : evidence;
     findings.push({
       ruleId,
       severity,
       title,
       index,
-      detail: detail ?? raw.slice(index, Math.max(index + 1, unit.sourceMap.map(node.end))).slice(0, 220),
+      detail: redactUrlCredentialsInText(rawDetail),
       suggestion,
       extra: {
         riskEvidence: {
           action: ruleId,
           expression: expressionEvidence(node),
           policyVersion: CHECK_POLICY_VERSION,
-          ...evidence,
+          ...sanitizedEvidence,
         },
       },
     });
@@ -208,7 +219,7 @@ export function inspectCapabilities(entry, parsed) {
       severity: "hint",
       title: "发现动态 EJS 拼接 HTML 脚本或事件代码",
       index: item.index,
-      detail: raw.slice(item.index, Math.min(raw.length, item.index + 220)),
+      detail: redactUrlCredentialsInText(raw.slice(item.index, Math.min(raw.length, item.index + 220))),
       suggestion: "请人工确认 EJS 动态输出或拼接到 HTML 脚本/事件属性中的内容不会构造危险代码。",
       extra: {
         riskEvidence: {

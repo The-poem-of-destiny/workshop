@@ -144,6 +144,132 @@ export function findDirectHttpUrls(text) {
   return items;
 }
 
+const EMBEDDED_HTTP_SCHEME_PATTERN = /https?:\/\//gi;
+const DYNAMIC_PROTOCOL_RELATIVE_CREDENTIAL_PATTERN =
+  /\/\/[^\s/@"'`<>\\，。；：！？、（）【】《》“”‘’]{1,256}@(?=$|\$\{|<%(?!#))/gu;
+
+function stripAuthorityUserinfoAt(text, prefixEnd) {
+  let atIndex = -1;
+  for (let i = prefixEnd; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === "/" || ch === "?" || ch === "#" || ch === "\\") {
+      break;
+    }
+    if (ch === "@") atIndex = i;
+  }
+  if (atIndex < prefixEnd) return text;
+  return text.slice(0, prefixEnd) + text.slice(atIndex + 1);
+}
+
+function redactMatchedHttpUrl(rawUrl) {
+  if (!rawUrl.includes("@")) return rawUrl;
+  const prefixEnd = /^https?:\/\//i.test(rawUrl) ? rawUrl.indexOf("://") + 3 : rawUrl.startsWith("//") ? 2 : 0;
+  if (prefixEnd === 0) return rawUrl;
+
+  let current = stripAuthorityUserinfoAt(rawUrl, prefixEnd);
+
+  // Strip credentials from nested http(s):// URLs inside query/path parameters
+  // (e.g. proxy URLs like `https://wsrv.nl/?url=https://u:p@host/a.png`).
+  if (current.includes("@") && current.indexOf("://", prefixEnd) !== -1) {
+    let out = current.slice(0, prefixEnd);
+    let cursor = prefixEnd;
+    EMBEDDED_HTTP_SCHEME_PATTERN.lastIndex = prefixEnd;
+    for (
+      let match = EMBEDDED_HTTP_SCHEME_PATTERN.exec(current);
+      match;
+      match = EMBEDDED_HTTP_SCHEME_PATTERN.exec(current)
+    ) {
+      if (match.index < cursor) continue;
+      const innerPrefixEnd = match.index + match[0].length;
+      let atIndex = -1;
+      for (let i = innerPrefixEnd; i < current.length; i += 1) {
+        const ch = current[i];
+        if (ch === "/" || ch === "?" || ch === "#" || ch === "\\" || ch === "&") {
+          break;
+        }
+        if (ch === "@") atIndex = i;
+      }
+      if (atIndex >= innerPrefixEnd) {
+        out += current.slice(cursor, innerPrefixEnd);
+        cursor = atIndex + 1;
+      }
+    }
+    if (cursor > prefixEnd) {
+      current = out + current.slice(cursor);
+    }
+  }
+
+  return current;
+}
+
+/**
+ * Redact username/password credentials from any embedded HTTP(S) or
+ * protocol-relative URL in arbitrary text while leaving credential-free URLs
+ * and normal code/prose untouched.
+ */
+export function redactUrlCredentialsInText(text) {
+  const value = String(text ?? "");
+  if (!value.includes("@")) return value;
+
+  let result = value;
+
+  if (result.includes("//")) {
+    const matches = findDirectHttpUrls(result);
+    if (matches.length > 0) {
+      let out = "";
+      let cursor = 0;
+      let changed = false;
+      for (const item of matches) {
+        const redacted = redactMatchedHttpUrl(item.url);
+        if (redacted !== item.url) {
+          out += result.slice(cursor, item.index) + redacted;
+          cursor = item.end;
+          changed = true;
+        }
+      }
+      if (changed) {
+        result = out + result.slice(cursor);
+      }
+    }
+
+    if (result.includes("@")) {
+      let out = "";
+      let cursor = 0;
+      let changed = false;
+      DYNAMIC_PROTOCOL_RELATIVE_CREDENTIAL_PATTERN.lastIndex = 0;
+      for (
+        let match = DYNAMIC_PROTOCOL_RELATIVE_CREDENTIAL_PATTERN.exec(result);
+        match;
+        match = DYNAMIC_PROTOCOL_RELATIVE_CREDENTIAL_PATTERN.exec(result)
+      ) {
+        if (match.index > 0 && SCHEME_BOUNDARY_PREV_CHAR.test(result[match.index - 1])) {
+          continue;
+        }
+        out += result.slice(cursor, match.index) + "//";
+        cursor = match.index + match[0].length;
+        changed = true;
+      }
+      if (changed) {
+        result = out + result.slice(cursor);
+      }
+    }
+  }
+
+  // Fallback for single-URL WHATWG forms not matched by `findDirectHttpUrls`
+  // (e.g. `https:/u:p@host`, `https:\\u:p@host`, `//u:p@localhost`, or tab/newline in userinfo).
+  if (result.includes("@") && !/[ "'`<>]/.test(result)) {
+    const parsed = parseHttpLikeUrl(result);
+    if (parsed && (parsed.username || parsed.password)) {
+      const stripped = stripUrlCredentials(parsed);
+      const trimmed = result.trim();
+      const base = trimmed.startsWith("//") ? stripped.slice("https:".length) : stripped;
+      result = redactMatchedHttpUrl(base);
+    }
+  }
+
+  return result;
+}
+
 /**
  * Parse a URL the way every consumer must agree on.
  *

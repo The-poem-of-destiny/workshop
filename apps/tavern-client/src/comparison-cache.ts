@@ -1,5 +1,5 @@
 import type { InstallInstance } from "@workshop/contracts/install";
-import { hasOwn, isRegExp, MAX_AUTHOR_TOKEN_ESTIMATE } from "@workshop/domain";
+import { hasOwn, isRegExp, parseAuthorTokenEstimate, projectAuthorTokenEstimateSummary } from "@workshop/domain";
 import type { StartContentPack } from "@workshop/domain/start-pack";
 import {
   type ComparisonCache,
@@ -95,36 +95,10 @@ function createEmptyEntries(): Record<string, PersistedComparisonEntry> {
   return Object.create(null) as Record<string, PersistedComparisonEntry>;
 }
 
-function parseTokenRange(value: unknown): { min: number; max: number } | undefined {
-  if (!isPlainRecord(value)) return undefined;
-  const { min, max } = value;
-  if (
-    typeof min !== "number" ||
-    !Number.isInteger(min) ||
-    min < 0 ||
-    min > MAX_AUTHOR_TOKEN_ESTIMATE ||
-    typeof max !== "number" ||
-    !Number.isInteger(max) ||
-    max < min ||
-    max > MAX_AUTHOR_TOKEN_ESTIMATE
-  ) {
-    return undefined;
-  }
-  return { min, max };
-}
-
-function parseAuthorTokenEstimate(value: unknown): InstallInstance["authorTokenEstimate"] | undefined {
-  if (!isPlainRecord(value) || value.schemaVersion !== 1) return undefined;
-  const constant = value.constant === undefined ? undefined : parseTokenRange(value.constant);
-  const peak = value.peak === undefined ? undefined : parseTokenRange(value.peak);
-  if ((value.constant !== undefined && !constant) || (value.peak !== undefined && !peak)) return undefined;
-  if (constant && peak && peak.max < constant.min) return undefined;
-  if (!constant && !peak) return undefined;
-  return {
-    schemaVersion: 1,
-    ...(constant ? { constant } : {}),
-    ...(peak ? { peak } : {}),
-  };
+// Comparison baselines only persist top-level `constant`/`peak` summary ranges (dropping per-entry
+// `entries`) to keep localStorage entries compact within the cache byte budget.
+function readAuthorTokenEstimateSummary(value: unknown): InstallInstance["authorTokenEstimate"] | undefined {
+  return projectAuthorTokenEstimateSummary(parseAuthorTokenEstimate(value)) ?? undefined;
 }
 
 function parseEntry(key: string, raw: unknown): PersistedComparisonEntry | null {
@@ -150,7 +124,7 @@ function parseEntry(key: string, raw: unknown): PersistedComparisonEntry | null 
   if (!book.every(isRow) || !regex.every(isRow)) return null;
   const updatedAt =
     typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt) && raw.updatedAt >= 0 ? raw.updatedAt : 0;
-  const authorTokenEstimate = parseAuthorTokenEstimate(raw.authorTokenEstimate);
+  const authorTokenEstimate = readAuthorTokenEstimateSummary(raw.authorTokenEstimate);
   return {
     instanceId,
     projectId: raw.projectId,
@@ -329,7 +303,7 @@ export function createComparisonCache(options: ComparisonCacheOptions = {}): Com
       for (const entry of Object.values(current.entries)) {
         if (entry.updatedAt > maxUpdatedAt) maxUpdatedAt = entry.updatedAt;
       }
-      const authorTokenEstimate = parseAuthorTokenEstimate(comparison.authorTokenEstimate);
+      const authorTokenEstimate = readAuthorTokenEstimateSummary(comparison.authorTokenEstimate);
       const nextEntry: PersistedComparisonEntry = {
         instanceId,
         projectId,

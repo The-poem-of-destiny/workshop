@@ -151,7 +151,7 @@ const OVERLAY_STYLE = `
 /* Probe the actual CSS features required by the embedded page before loading it. */
 @layer cw-probe {
   @media (width >= 0px) {
-    @supports (height: 1dvh) and (translate: 0) {
+    @supports (height: 1dvh) and (translate: 0) and (color: color-mix(in oklab, #000, #fff)) {
       .cw-frame { --cw-layout-ready: 1; }
     }
   }

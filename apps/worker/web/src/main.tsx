@@ -4,13 +4,23 @@ import { App } from "./App";
 import { exposeWebBuildToHost } from "./lib/web-build";
 import { observeWebErrors } from "./lib/web-diagnostics";
 import { mountDebugBar } from "./preview/DebugBar";
+import { AppErrorBoundary, renderStartupFailure } from "./shell/AppErrorBoundary";
 import "./styles.css";
 
 const report = observeWebErrors();
 
+function removeHiddenCompatFallback(): void {
+  const fallback = document.getElementById("cw-compat-fallback");
+  if (!fallback || typeof window.getComputedStyle !== "function") return;
+  if (window.getComputedStyle(fallback).display === "none") {
+    fallback.remove();
+  }
+}
+
 function renderApp(): void {
   const root = document.getElementById("root");
   if (!root) throw new Error("Missing #root");
+  removeHiddenCompatFallback();
   try {
     exposeWebBuildToHost((error) => {
       console.warn("[命定创意工坊] 无法通告网页版本", error);
@@ -22,7 +32,9 @@ function renderApp(): void {
   }
   createRoot(root).render(
     <StrictMode>
-      <App />
+      <AppErrorBoundary>
+        <App />
+      </AppErrorBoundary>
     </StrictMode>,
   );
 }
@@ -35,4 +47,5 @@ async function start() {
 void start().catch((error) => {
   console.error("[命定创意工坊] 网页初始化失败", error);
   report("startup", error);
+  renderStartupFailure(error);
 });

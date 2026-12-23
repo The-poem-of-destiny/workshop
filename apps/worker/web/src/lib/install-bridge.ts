@@ -18,11 +18,7 @@ import type {
   MANUAL_ASSOCIATION_PROTOCOL as HostManualProtocol,
   INSTALL_WRITE_PROTOCOL as HostWriteProtocol,
 } from "@workshop/contracts/install";
-import {
-  MAX_AUTHOR_TOKEN_ENTRIES,
-  MAX_AUTHOR_TOKEN_ENTRY_KEY_LENGTH,
-  MAX_AUTHOR_TOKEN_ESTIMATE,
-} from "@workshop/domain";
+import { parseAuthorTokenEstimate } from "@workshop/domain";
 import { DiagnosticError } from "./api-errors";
 
 export const INSTALL_WRITE_PROTOCOL: typeof HostWriteProtocol = "workshop-release-v1";
@@ -198,42 +194,6 @@ function isInstallTokenSummary(value: unknown): value is InstallTokenSummary {
   );
 }
 
-function isTokenRange(value: unknown): value is { min: number; max: number } {
-  return (
-    isRecord(value) &&
-    isNonNegativeInt(value.min) &&
-    value.min <= MAX_AUTHOR_TOKEN_ESTIMATE &&
-    isNonNegativeInt(value.max) &&
-    value.max >= value.min &&
-    value.max <= MAX_AUTHOR_TOKEN_ESTIMATE
-  );
-}
-
-function isTokenPairValid(constant: unknown, peak: unknown): boolean {
-  if (constant !== undefined && !isTokenRange(constant)) return false;
-  if (peak !== undefined && !isTokenRange(peak)) return false;
-  if (isTokenRange(constant) && isTokenRange(peak) && peak.max < constant.min) return false;
-  return true;
-}
-
-function isAuthorTokenEstimate(value: unknown): boolean {
-  if (!isRecord(value) || value.schemaVersion !== 1) return false;
-  if (!isTokenPairValid(value.constant, value.peak)) return false;
-  let hasEntries = false;
-  if (value.entries !== undefined) {
-    if (!isRecord(value.entries)) return false;
-    const entries = Object.entries(value.entries);
-    if (entries.length > MAX_AUTHOR_TOKEN_ENTRIES) return false;
-    hasEntries = entries.length > 0;
-    for (const [key, entry] of entries) {
-      if (key.length < 1 || key.length > MAX_AUTHOR_TOKEN_ENTRY_KEY_LENGTH) return false;
-      if (!isRecord(entry) || (entry.constant === undefined && entry.peak === undefined)) return false;
-      if (!isTokenPairValid(entry.constant, entry.peak)) return false;
-    }
-  }
-  return value.constant !== undefined || value.peak !== undefined || hasEntries;
-}
-
 function isInstallInstance(value: unknown): value is InstallInstance {
   return (
     isRecord(value) &&
@@ -250,7 +210,7 @@ function isInstallInstance(value: unknown): value is InstallInstance {
     (value.tokenEstimate === undefined || isWorldbookTokenEstimate(value.tokenEstimate)) &&
     (value.authorTokenEstimate === undefined ||
       value.authorTokenEstimate === null ||
-      isAuthorTokenEstimate(value.authorTokenEstimate))
+      parseAuthorTokenEstimate(value.authorTokenEstimate) !== null)
   );
 }
 

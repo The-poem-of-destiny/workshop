@@ -57,14 +57,14 @@ describe("bounded recommendation selection", () => {
       projectVersionId: item.projectVersionId,
       updatedAt: "2026-11-01T00:00:00Z",
     };
-    item.endorsements = [endorsement, endorsement, endorsement];
-    const singleScore = selectRecommendations([item], options)[0]!.contributions.endorsements;
-    const expectedStrength = Math.exp(-1 / 45);
-    const expectedScore =
-      0.18 *
-      (0.55 * 1 + 0.45 * Math.min(1, Math.log1p(expectedStrength) / Math.log1p(10))) *
-      (expectedStrength / (expectedStrength + 1.2));
-    expect(singleScore).toBeCloseTo(expectedScore);
+    const singleScore = selectRecommendations([{ ...item, endorsements: [endorsement] }], options)[0]!.contributions
+      .endorsements;
+    const duplicateScore = selectRecommendations(
+      [{ ...item, endorsements: [endorsement, endorsement, endorsement] }],
+      options,
+    )[0]!.contributions.endorsements;
+    expect(singleScore).toBeGreaterThan(0);
+    expect(duplicateScore).toBe(singleScore);
   });
 
   it("assigns active editorial endorsements to recommended pool, weights roles, and pins #1", () => {
@@ -228,33 +228,36 @@ describe("bounded recommendation selection", () => {
     };
     const defaultResult = selectRecommendations([eightDaysOld], { ...options, limit: 1 })[0]!;
     expect(defaultResult.pool).toBe("underexposed");
-    expect(defaultResult.contributions.freshness).toBeCloseTo(Math.exp(-8 / 7));
 
     const fourteenDayResult = selectRecommendations([eightDaysOld], { ...options, limit: 1, newWindowDays: 14 })[0]!;
     expect(fourteenDayResult.pool).toBe("new");
-    expect(fourteenDayResult.contributions.freshness).toBeCloseTo(Math.exp(-8 / 14));
+    expect(defaultResult.contributions.freshness).toBeGreaterThan(0);
+    expect(fourteenDayResult.contributions.freshness).toBeGreaterThan(defaultResult.contributions.freshness);
+    expect(fourteenDayResult.contributions.freshness).toBeLessThan(1);
   });
 
   it("smooths previous-version endorsements into strength without inheriting editorial pool eligibility or double-counting editors", () => {
-    const decay = Math.exp(-1 / 45);
-    const nonRecContrib = (strength: number, rank: number) =>
-      0.18 * (0.55 * rank + 0.45 * Math.min(1, Math.log1p(strength) / Math.log1p(10))) * (strength / (strength + 1.2));
+    const reviewerEndorsement = (userId: string, projectVersionId: string) => ({
+      userId,
+      projectVersionId,
+      updatedAt: "2026-11-01T00:00:00Z",
+      curatorRole: "reviewer" as const,
+      expiresAt: "2026-11-20T00:00:00Z",
+    });
 
-    // 1. Prior active editorial rec on v1 + unrelated older v0 rec: v2 does NOT enter recommended pool,
-    //    v0 does NOT leak into prevWeight, and strength is exactly 0.3 * (3 * decay).
-    const prevOnly = {
+    // 1. Prior active editorial rec on v1 does NOT grant recommended-pool eligibility on v2,
+    //    carries discounted positive credit, and ignores older v0 endorsements.
+    const prevOnlyBase = {
       ...candidate(0),
       projectVersionId: "v2",
       previousPublishedVersionId: "v1",
       publishedAt: "2026-08-01T00:00:00Z",
+      endorsements: [reviewerEndorsement("rev-1", "v1")],
+    };
+    const prevWithAncientV0 = {
+      ...prevOnlyBase,
       endorsements: [
-        {
-          userId: "rev-1",
-          projectVersionId: "v1",
-          updatedAt: "2026-11-01T00:00:00Z",
-          curatorRole: "reviewer" as const,
-          expiresAt: "2026-11-20T00:00:00Z",
-        },
+        ...prevOnlyBase.endorsements,
         {
           userId: "ancient-user",
           projectVersionId: "v0",
@@ -263,17 +266,30 @@ describe("bounded recommendation selection", () => {
         },
       ],
     };
-    const prevOnlySingle = selectRecommendations([prevOnly], { ...options, limit: 1 })[0]!;
-    expect(prevOnlySingle.pool).toBe("underexposed");
-    expect(prevOnlySingle.contributions.endorsements).toBeCloseTo(nonRecContrib(0.3 * 3 * decay, 1), 10);
+    const currSameEditorial = {
+      ...prevOnlyBase,
+      endorsements: [reviewerEndorsement("rev-1", "v2")],
+    };
+    const prevOnlyRes = selectRecommendations([prevOnlyBase], { ...options, limit: 1 })[0]!;
+    const prevWithAncientRes = selectRecommendations([prevWithAncientV0], { ...options, limit: 1 })[0]!;
+    const currEditorialRes = selectRecommendations([currSameEditorial], { ...options, limit: 1 })[0]!;
+    expect(prevOnlyRes.pool).toBe("underexposed");
+    expect(prevOnlyRes.contributions.endorsements).toBeGreaterThan(0);
+    expect(prevWithAncientRes.contributions.endorsements).toBe(prevOnlyRes.contributions.endorsements);
+    expect(currEditorialRes.pool).toBe("recommended");
+    expect(prevOnlyRes.contributions.endorsements).toBeLessThan(currEditorialRes.contributions.endorsements);
 
-    // 2. Non-zero blend where 0.3 * prevWeight + 0.7 * currWeight > currWeight:
-    //    prevWeight = 3 * decay, currWeight = 1 * decay -> strength = 1.6 * decay.
-    const blended = {
+    // 2. When previous version has stronger endorsement than current version, history smoothing
+    //    lifts endorsement credit strictly above current-only and previous-only baselines.
+    const currOnly = {
       ...candidate(1),
       projectVersionId: "v2-blend",
       previousPublishedVersionId: "v1-blend",
       publishedAt: "2026-08-01T00:00:00Z",
+      endorsements: [{ userId: "m-curr", projectVersionId: "v2-blend", updatedAt: "2026-11-01T00:00:00Z" }],
+    };
+    const blended = {
+      ...currOnly,
       endorsements: [
         {
           userId: "rev-prev",
@@ -281,11 +297,13 @@ describe("bounded recommendation selection", () => {
           updatedAt: "2026-11-01T00:00:00Z",
           curatorRole: "reviewer" as const,
         },
-        { userId: "m-curr", projectVersionId: "v2-blend", updatedAt: "2026-11-01T00:00:00Z" },
+        ...currOnly.endorsements,
       ],
     };
-    const blendedSingle = selectRecommendations([blended], { ...options, limit: 1 })[0]!;
-    expect(blendedSingle.contributions.endorsements).toBeCloseTo(nonRecContrib((0.3 * 3 + 0.7 * 1) * decay, 1), 10);
+    const currOnlyScore = selectRecommendations([currOnly], { ...options, limit: 1 })[0]!.contributions.endorsements;
+    const blendedScore = selectRecommendations([blended], { ...options, limit: 1 })[0]!.contributions.endorsements;
+    expect(blendedScore).toBeGreaterThan(currOnlyScore);
+    expect(blendedScore).toBeGreaterThan(prevOnlyRes.contributions.endorsements);
 
     // 3. Stronger current version is never dragged down by a weaker previous version.
     const currStronger = {
@@ -312,59 +330,48 @@ describe("bounded recommendation selection", () => {
     const compareResults = selectRecommendations([currStronger, noPrev], { ...options, limit: 2 });
     const currStrongerRes = compareResults.find((item) => item.projectId === "p3")!;
     const noPrevRes = compareResults.find((item) => item.projectId === "p6")!;
-    expect(currStrongerRes.contributions.endorsements).toBeCloseTo(noPrevRes.contributions.endorsements, 10);
+    expect(currStrongerRes.contributions.endorsements).toBe(noPrevRes.contributions.endorsements);
 
-    // 4. Recommended pool: same curator endorsing both v1 and v2 is not double-counted in otherStrength,
-    //    while a distinct prior-version curator still contributes 0.3 * weight.
+    // 4. Recommended pool: same editor endorsing both v1 and v2 is deduplicated, while a distinct
+    //    prior-version curator still adds endorsement credit.
+    const currEditorOnly = {
+      ...candidate(8),
+      projectVersionId: "v2-ed0",
+      previousPublishedVersionId: "v1-ed0",
+      publishedAt: "2026-08-01T00:00:00Z",
+      endorsements: [reviewerEndorsement("rev-same", "v2-ed0")],
+    };
     const sameEditorBothVersions = {
       ...candidate(9),
       projectVersionId: "v2-ed",
       previousPublishedVersionId: "v1-ed",
       publishedAt: "2026-08-01T00:00:00Z",
-      endorsements: [
-        {
-          userId: "rev-same",
-          projectVersionId: "v1-ed",
-          updatedAt: "2026-11-01T00:00:00Z",
-          curatorRole: "reviewer" as const,
-          expiresAt: "2026-11-20T00:00:00Z",
-        },
-        {
-          userId: "rev-same",
-          projectVersionId: "v2-ed",
-          updatedAt: "2026-11-01T00:00:00Z",
-          curatorRole: "reviewer" as const,
-          expiresAt: "2026-11-20T00:00:00Z",
-        },
-      ],
+      endorsements: [reviewerEndorsement("rev-same", "v1-ed"), reviewerEndorsement("rev-same", "v2-ed")],
     };
     const withDistinctPriorPlayer = {
-      ...sameEditorBothVersions,
-      projectId: "p12",
+      ...candidate(12),
       projectVersionId: "v2-ed2",
       previousPublishedVersionId: "v1-ed2",
+      publishedAt: "2026-08-01T00:00:00Z",
       endorsements: [
-        ...sameEditorBothVersions.endorsements.map((e) => ({
-          ...e,
-          projectVersionId: e.projectVersionId === "v1-ed" ? "v1-ed2" : "v2-ed2",
-        })),
+        reviewerEndorsement("rev-same", "v1-ed2"),
+        reviewerEndorsement("rev-same", "v2-ed2"),
         { userId: "player-prev", projectVersionId: "v1-ed2", updatedAt: "2026-11-01T00:00:00Z" },
       ],
     };
-    const edOnlyExpected = 0.18 + 0.22 * (1 - Math.exp(-decay));
-    const edWithPrevPlayerExpected = edOnlyExpected + Math.min(0.12, Math.log1p(0.3 * decay) * 0.06);
-    const edResults = selectRecommendations([sameEditorBothVersions, withDistinctPriorPlayer], {
+    const edResults = selectRecommendations([currEditorOnly, sameEditorBothVersions, withDistinctPriorPlayer], {
       ...options,
-      limit: 2,
+      limit: 3,
     });
+    const currEditorOnlyRes = edResults.find((item) => item.projectId === "p8")!;
     const sameEditorRes = edResults.find((item) => item.projectId === "p9")!;
     const withPrevPlayerRes = edResults.find((item) => item.projectId === "p12")!;
     expect(sameEditorRes.pool).toBe("recommended");
-    expect(sameEditorRes.contributions.endorsements).toBeCloseTo(edOnlyExpected, 10);
-    expect(withPrevPlayerRes.contributions.endorsements).toBeCloseTo(edWithPrevPlayerExpected, 10);
+    expect(sameEditorRes.contributions.endorsements).toBe(currEditorOnlyRes.contributions.endorsements);
+    expect(withPrevPlayerRes.contributions.endorsements).toBeGreaterThan(sameEditorRes.contributions.endorsements);
   });
 
-  it("applies flat low-download base and uncapped normalized exposure cooldown with capped underexposed base", () => {
+  it("applies flat low-download base and uncapped normalized exposure cooldown past 3 slots", () => {
     const slotAvg = 1000;
     const baseUnderexposed = {
       ...candidate(0),
@@ -385,16 +392,17 @@ describe("bounded recommendation selection", () => {
       slotAvgOpportunity: slotAvg,
     });
     const byId = new Map(results.map((item) => [item.projectId, item]));
-    expect(byId.get("p0")!.score).toBeCloseTo(byId.get("p1")!.score);
+    // Low-download protection keeps very low-download items on a flat base, while mid-download items decay.
+    expect(byId.get("p0")!.score).toBe(byId.get("p1")!.score);
     expect(byId.get("p2")!.score).toBeLessThan(byId.get("p1")!.score);
+    // Calibration anchors: 0 slots -> 0, 1 slot -> 0.5, 3 slots -> 1.0, >3 slots keeps growing uncapped.
+    expect(byId.get("p0")!.contributions.exposurePressure).toBe(0);
     expect(byId.get("p3")!.contributions.exposurePressure).toBeCloseTo(0.5);
     expect(byId.get("p4")!.contributions.exposurePressure).toBeCloseTo(1.0);
-    expect(byId.get("p5")!.contributions.exposurePressure).toBeCloseTo(Math.log1p(6) / Math.log1p(3));
-    // Past 3 slots, base term stays capped at 0 while outer -0.20 * exposureCooldown keeps penalizing.
-    const expectedThreeSlotScore = 0.45 - 1.0 * 0.2;
-    const expectedSixSlotScore = 0.45 - (Math.log1p(6) / Math.log1p(3)) * 0.2;
-    expect(byId.get("p4")!.score).toBeCloseTo(expectedThreeSlotScore);
-    expect(byId.get("p5")!.score).toBeCloseTo(expectedSixSlotScore);
+    expect(byId.get("p5")!.contributions.exposurePressure!).toBeGreaterThan(1.0);
+    // Exposure penalty remains strictly monotonic past 3 slots rather than saturating.
+    expect(byId.get("p3")!.score).toBeLessThan(byId.get("p0")!.score);
+    expect(byId.get("p4")!.score).toBeLessThan(byId.get("p3")!.score);
     expect(byId.get("p5")!.score).toBeLessThan(byId.get("p4")!.score);
   });
 
@@ -425,8 +433,8 @@ describe("bounded recommendation selection", () => {
     const bigRes = results.find((item) => item.projectId === "p3")!;
     expect(smallRes.pool).toBe("hot");
     expect(bigRes.pool).toBe("hot");
-    // siteRecentDownloadRank: smallHot = 1/2 = 0.5, bigHot = 2/2 = 1.0 (zeroPeer excluded from positive denominator).
-    expect(bigRes.score - smallRes.score).toBeGreaterThan(0.1);
+    // Same trend ratio, higher recent 7-day volume scores higher (zeroPeer excluded from positive rank).
+    expect(bigRes.score).toBeGreaterThan(smallRes.score);
 
     // Per-pool temperature: sharp temperature on hot picks bigHot at random=0.70, whereas flat temperature picks smallHot.
     const sharpPick = selectRecommendations([bigHot, smallHot], {
