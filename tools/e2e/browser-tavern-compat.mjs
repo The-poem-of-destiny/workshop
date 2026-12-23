@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { tokens } from "./harness.mjs";
+import { closeContext, tokens } from "./harness.mjs";
 import { loadTavernScript } from "./tavern-host.mjs";
 
 const siteOrigin = "https://site.test";
@@ -224,9 +224,8 @@ export async function checkTavernCompatibility({ browser, base, check, observePa
           await screenshot(page, `tavern-failure-${profile}`);
           throw error;
         } finally {
+          await closeContext(context);
           authorizeProvider?.();
-          await context.unrouteAll({ behavior: "wait" });
-          await context.close();
         }
       });
     }

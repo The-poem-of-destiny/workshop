@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { closePage } from "./harness.mjs";
 import { loadTavernScript } from "./tavern-host.mjs";
 
 export async function checkTavernStartup({ browser, check, base, screenshot, observePage }, bundle) {
@@ -260,7 +261,7 @@ export async function checkTavernStartup({ browser, check, base, screenshot, obs
         await frame.waitFor({ state: "detached" });
         assert.equal(await script.evaluate(() => window.hostWrites), 0);
       } finally {
-        await page.close();
+        await closePage(page);
       }
     });
   }

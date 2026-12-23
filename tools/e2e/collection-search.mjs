@@ -2,11 +2,12 @@
 // The directory is currently reachable through the development preview, not the production menu.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { chromiumExecutable } from "./harness.mjs";
+import { chromiumExecutable, closePage } from "./harness.mjs";
 
 const browser = await chromium.launch({ executablePath: chromiumExecutable() ?? undefined });
+let page;
 try {
-  const page = await browser.newPage();
+  page = await browser.newPage();
   page.setDefaultTimeout(10000);
   await page.addInitScript(() => sessionStorage.setItem("workshop:intro-splash-seen:v2", "1"));
   const calls = [];
@@ -80,5 +81,6 @@ try {
   ]);
   console.log("Collection search: stale page ignored, current cursor retry and first-page retry passed.");
 } finally {
+  await closePage(page);
   await browser.close();
 }

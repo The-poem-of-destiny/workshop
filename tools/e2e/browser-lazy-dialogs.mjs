@@ -1,4 +1,4 @@
-import { assert, tokens } from "./harness.mjs";
+import { assert, closeContext, closePage, tokens } from "./harness.mjs";
 
 const LAZY_DIALOG_CHUNK_PATTERN = /\/assets\/WorkshopDeferredDialogs-[^/]+\.js$/;
 const LAZY_DIALOG_CHUNK = "**/assets/WorkshopDeferredDialogs-*.js";
@@ -23,14 +23,14 @@ export async function checkLazyDialogSplitting({ base, browser, observePage, che
         `initial load must not request lazy dialog chunks: ${requestedJs.join(", ")}`,
       );
 
-      await page.route(
-        LAZY_DIALOG_CHUNK,
-        async (route) => {
-          await guideRelease.promise;
-          await route.continue();
-        },
-        { times: 1 },
-      );
+      let guideHandled = false;
+      await page.route(LAZY_DIALOG_CHUNK, async (route) => {
+        if (guideHandled) return route.continue();
+        guideHandled = true;
+        await guideRelease.promise;
+        if (page.isClosed()) return;
+        await route.continue();
+      });
 
       const guideButton = page.getByRole("button", { name: "换站与 v4.3 兼容过渡指南", exact: true });
       const guideRequest = page.waitForRequest(LAZY_DIALOG_CHUNK, {
@@ -108,8 +108,8 @@ export async function checkLazyDialogSplitting({ base, browser, observePage, che
         "migration, FAQ and policy share one on-demand request",
       );
     } finally {
+      await closePage(page);
       guideRelease.resolve();
-      await page.close();
     }
   });
 
@@ -123,14 +123,14 @@ export async function checkLazyDialogSplitting({ base, browser, observePage, che
       const policyRelease = Promise.withResolvers();
 
       try {
-        await page.route(
-          LAZY_DIALOG_CHUNK,
-          async (route) => {
-            await policyRelease.promise;
-            await route.continue();
-          },
-          { times: 1 },
-        );
+        let policyHandled = false;
+        await page.route(LAZY_DIALOG_CHUNK, async (route) => {
+          if (policyHandled) return route.continue();
+          policyHandled = true;
+          await policyRelease.promise;
+          if (page.isClosed()) return;
+          await route.continue();
+        });
 
         const policyRequest = page.waitForRequest(LAZY_DIALOG_CHUNK, {
           timeout: CHUNK_REQUEST_TIMEOUT,
@@ -166,8 +166,8 @@ export async function checkLazyDialogSplitting({ base, browser, observePage, che
         await guideDialog.waitFor({ state: "visible" });
         await guideDialog.getByRole("tab", { name: "玩家指南", exact: true }).and(page.locator(":focus")).waitFor();
       } finally {
+        await closeContext(context);
         policyRelease.resolve();
-        await context.close();
       }
     },
   );
@@ -194,7 +194,7 @@ export async function checkLazyDialogSplitting({ base, browser, observePage, che
       await helpButton.and(page.locator(":focus")).waitFor();
       assert(pageErrors.length === 0, `unexpected uncaught pageerror on chunk failure: ${pageErrors.join("; ")}`);
     } finally {
-      await page.close();
+      await closePage(page);
     }
   });
 }

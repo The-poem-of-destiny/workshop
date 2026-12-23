@@ -1,30 +1,47 @@
 import { projectPreviewKindSchema, projectPreviewSchema, projectVariablePreviewSchema } from "@workshop/contracts";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { dataClient, fetchProjectPreview } from "../../data-client.js";
 import type { Env } from "../../env";
 import { ACCOUNT_BANNED_MESSAGE, jsonError, sessionToken } from "../helpers.js";
-import { TURNSTILE_REQUIRED_MESSAGE, verifyTurnstileRequest } from "../turnstile.js";
+import { TURNSTILE_REQUIRED_MESSAGE, turnstilePublicConfig, verifyTurnstileRequest } from "../turnstile.js";
+
+const POLICY_REQUIRED_MESSAGE = "请先阅读并同意工坊使用政策并完成准入问答";
+
+async function requireProtectedProjectAccess(
+  c: Context<{ Bindings: Env }>,
+): Promise<{ ok: true; token: string } | { ok: false; response: Response }> {
+  const token = sessionToken(c);
+  if (!token) return { ok: false, response: jsonError(c, "unauthorized", "Login required") };
+  if (turnstilePublicConfig(c.env).enabled) {
+    const session = await dataClient(c.executionCtx).identitySession(token, { allowRenew: false });
+    if (!session) return { ok: false, response: jsonError(c, "unauthorized", "Login required") };
+    if (session.banned) return { ok: false, response: jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE) };
+    if (!session.policyAccepted) {
+      return { ok: false, response: jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE) };
+    }
+    const verified = await verifyTurnstileRequest(c, token);
+    if (!verified.ok) return { ok: false, response: jsonError(c, "turnstile_required", TURNSTILE_REQUIRED_MESSAGE) };
+  }
+  return { ok: true, token };
+}
 
 export const projectsRoutes = new Hono<{ Bindings: Env }>();
 
 projectsRoutes.get("/:id/preview/:kind", async (c) => {
   c.header("Cache-Control", "private, no-store");
-  const token = sessionToken(c);
-  if (!token) return jsonError(c, "unauthorized", "Login required");
-  const verified = await verifyTurnstileRequest(c, token);
-  if (!verified.ok) return jsonError(c, "turnstile_required", TURNSTILE_REQUIRED_MESSAGE);
+  const access = await requireProtectedProjectAccess(c);
+  if (!access.ok) return access.response;
   const kind = projectPreviewKindSchema.or(z.literal("variables")).safeParse(c.req.param("kind"));
   // Authentication takes precedence over kind validation, as in the original route.
   const result = await dataClient(c.executionCtx).projectPreviewTarget(
-    token,
+    access.token,
     c.req.param("id"),
     kind.success ? kind.data : null,
   );
   if (!result.ok && result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
   if (!result.ok && result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
-  if (!result.ok && result.error === "forbidden")
-    return jsonError(c, "forbidden", "请先阅读并同意工坊使用政策并完成准入问答");
+  if (!result.ok && result.error === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
   if (!kind.success) return jsonError(c, "bad_request", "Unknown preview kind");
   if (!result.ok) return jsonError(c, "not_found", "Project preview not found");
   if (result.variables) return c.json(projectVariablePreviewSchema.parse(result.variables));
@@ -39,12 +56,10 @@ projectsRoutes.get("/:id/preview/:kind", async (c) => {
 });
 
 projectsRoutes.post("/:id/acquisitions", async (c) => {
-  const token = sessionToken(c);
-  if (!token) return jsonError(c, "unauthorized", "Login required");
-  const verified = await verifyTurnstileRequest(c, token);
-  if (!verified.ok) return jsonError(c, "turnstile_required", TURNSTILE_REQUIRED_MESSAGE);
+  const access = await requireProtectedProjectAccess(c);
+  if (!access.ok) return access.response;
   const result = await dataClient(c.executionCtx).projectAcquisition(
-    token,
+    access.token,
     c.req.param("id"),
     c.req.header("x-client-version")?.trim(),
     c.req.header("x-client-channel")?.trim(),
@@ -59,7 +74,7 @@ projectsRoutes.post("/:id/acquisitions", async (c) => {
       return jsonError(c, "conflict", "Original release unavailable; refresh and start a new acquisition");
     if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
     if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
-    if (result.error === "forbidden") return jsonError(c, "forbidden", "请先阅读并同意工坊使用政策并完成准入问答");
+    if (result.error === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
     if (result.error === "upgrade_required") return jsonError(c, "upgrade_required", result.message, result.details);
     return jsonError(c, "not_found", "Release not found");
   }
@@ -69,9 +84,7 @@ projectsRoutes.post("/:id/acquisitions", async (c) => {
 export const downloadRoutes = new Hono<{ Bindings: Env }>();
 
 downloadRoutes.get("/:projectId/:versionId/:kind", async (c) => {
-  const token = sessionToken(c);
-  if (!token) return jsonError(c, "unauthorized", "Login required");
-  const verified = await verifyTurnstileRequest(c, token);
-  if (!verified.ok) return jsonError(c, "turnstile_required", TURNSTILE_REQUIRED_MESSAGE);
+  const access = await requireProtectedProjectAccess(c);
+  if (!access.ok) return access.response;
   return dataClient(c.executionCtx).fetch(c.req.raw);
 });

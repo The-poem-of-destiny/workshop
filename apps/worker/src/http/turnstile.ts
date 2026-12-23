@@ -4,6 +4,7 @@ import type { Env } from "../env";
 
 const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const MAX_TOKEN_LENGTH = 2048;
+const tokenEncoder = new TextEncoder();
 
 export const TURNSTILE_HEADER = "x-turnstile-token";
 export const TURNSTILE_REQUIRED_MESSAGE = "请先完成人机验证后再继续。";
@@ -47,7 +48,7 @@ export async function verifyTurnstileRequest(
   }
 
   const token = c.req.header(TURNSTILE_HEADER)?.trim() ?? "";
-  if (!token || token.length > MAX_TOKEN_LENGTH) {
+  if (!token || token.length > MAX_TOKEN_LENGTH || tokenEncoder.encode(token).byteLength > MAX_TOKEN_LENGTH) {
     return { ok: false, reason: "missing" };
   }
 
@@ -63,9 +64,13 @@ export async function verifyTurnstileRequest(
       body: body.toString(),
       signal: AbortSignal.timeout(5000),
     });
-    if (!response.ok) return { ok: false, reason: "unavailable" };
-    const payload = (await response.json()) as { success?: unknown };
-    if (payload.success !== true) return { ok: false, reason: "invalid" };
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      return { ok: false, reason: "unavailable" };
+    }
+    const payload: unknown = await response.json();
+    if (!payload || typeof payload !== "object") return { ok: false, reason: "unavailable" };
+    if ((payload as { success?: unknown }).success !== true) return { ok: false, reason: "invalid" };
     if (sessionTokenStr && client) {
       try {
         await client.identityGrantTurnstilePass(sessionTokenStr);

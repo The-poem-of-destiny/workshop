@@ -136,7 +136,6 @@ export const PRESET_TAG_GROUPS: readonly PresetTagGroup[] = [
     projectTypes: [],
     tags: ["帝国", "兽盟", "翼民圣国", "精灵王庭", "王国", "诺斯加德", "法环", "萨赫拉", "瓦伦蒂亚"],
   },
-  { name: "组成形式", projectTypes: [], tags: ["合集"] },
 ];
 
 const presetGroupsByTag: Record<string, string> = Object.fromEntries(

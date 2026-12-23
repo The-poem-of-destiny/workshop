@@ -1,16 +1,8 @@
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
+import { closePage } from "./harness.mjs";
 
 const INTERVAL = 30 * 60_000;
 const projectsRoute = /\/api\/v1\/projects(?:\?.*)?$/;
-
-async function closeCataloguePage(page) {
-  try {
-    // A clock advance may leave the independent Discovery /home interception in flight.
-    await page.unrouteAll({ behavior: "wait" });
-  } finally {
-    await page.close();
-  }
-}
 
 export async function checkCatalogueRefresh({ api, base, browser, check, observePage, screenshot }) {
   const response = await api("/api/v1/projects");
@@ -132,7 +124,7 @@ export async function checkCatalogueRefresh({ api, base, browser, check, observe
       equal(await card(19).count(), 1, "the new cursor cannot append a duplicate first-page project");
       deepStrictEqual(reads, [null, null, "current-cursor", null, null, null, "next-cursor"]);
     } finally {
-      await closeCataloguePage(page);
+      await closePage(page);
     }
   });
   await check("keyboard refresh keeps a surviving compact result and the next Tab in the catalogue", async () => {
@@ -193,7 +185,7 @@ export async function checkCatalogueRefresh({ api, base, browser, check, observe
       );
       ok(Math.abs((await position()).top - after.top) < 80, "next Tab does not jump back to the toolbar");
     } finally {
-      await closeCataloguePage(page);
+      await closePage(page);
     }
   });
   await check(
@@ -264,7 +256,7 @@ export async function checkCatalogueRefresh({ api, base, browser, check, observe
         ok(after.headingTop >= after.headerBottom, "fallback brings the heading into view above the list");
         ok(await heading.evaluate((node) => node === document.activeElement), "fallback focuses the visible heading");
       } finally {
-        await closeCataloguePage(page);
+        await closePage(page);
       }
     },
   );

@@ -180,7 +180,7 @@ function buildEditorPresentation(input: {
 
 function useEditorChecksAndBaseline(
   entry: AuthorProject,
-  ctx: { workingVersionId: string | null; rowVersion: number; readOnly: boolean },
+  ctx: { workingVersionId: string | null; rowVersion: number; readOnly: boolean; syncing?: boolean },
   assets: ReturnType<typeof useDraftAssetSelection>,
   inventory: ReturnType<typeof useSavedEntries>,
   form: ProjectForm,
@@ -286,7 +286,13 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     [savedForm],
   );
   const { check, variablePreview, checkPending, remoteCheckerEnabled, baseline, refreshCheck } =
-    useEditorChecksAndBaseline(entry, { workingVersionId, rowVersion, readOnly }, assets, inventory, form);
+    useEditorChecksAndBaseline(
+      entry,
+      { workingVersionId, rowVersion, readOnly, syncing: writing },
+      assets,
+      inventory,
+      form,
+    );
   const metadataIssue = findEditorMetadataIssue(form, previousEstimate, liveWorldbookEntries);
   const pendingFileLabels = collectPendingFileLabels(assets);
   const { dirty, dirtyTabs } = resolveEditorDirtyState({

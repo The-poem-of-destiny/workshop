@@ -1,4 +1,4 @@
-import { assert, sleep, tokens } from "./harness.mjs";
+import { assert, closeContext, sleep, tokens } from "./harness.mjs";
 
 async function checkOwnerAdminTools(ctx) {
   const { base, browser, observePage, screenshot, check } = ctx;
@@ -74,7 +74,7 @@ async function checkOwnerAdminTools(ctx) {
     await management.getByRole("button", { name: /审计日志/ }).click();
     await page.getByRole("heading", { name: "审计日志", exact: true }).first().waitFor({ state: "visible" });
     await screenshot(page, "admin-audit");
-    await context.close();
+    await closeContext(context);
   });
 }
 
@@ -100,14 +100,14 @@ async function checkProjectWriteRecovery(page, row, search) {
     { times: 1 },
   );
   const release = Promise.withResolvers();
-  await page.route(
-    list,
-    async (route) => {
-      await release.promise;
-      await route.fulfill({ json: data });
-    },
-    { times: 1 },
-  );
+  let listHandled = false;
+  await page.route(list, async (route) => {
+    if (listHandled) return route.continue();
+    listHandled = true;
+    await release.promise;
+    if (page.isClosed()) return;
+    await route.fulfill({ json: data });
+  });
   const [request] = await Promise.all([
     page.waitForRequest((req) => new URL(req.url()).pathname === "/api/v1/admin/projects"),
     searchButton.click(),
@@ -200,25 +200,25 @@ async function checkReviewRecheckSelection({ base, browser, observePage, check }
     const recheck = task.getByRole("button", { name: "重新检查" });
     const comparison = Promise.withResolvers();
     const diffPath = "**/api/v1/admin/submissions/*/diff";
-    await page.route(
-      diffPath,
-      async (route) => {
-        await comparison.promise;
-        await route.continue();
-      },
-      { times: 1 },
-    );
+    let diffHandled = false;
+    await page.route(diffPath, async (route) => {
+      if (diffHandled) return route.continue();
+      diffHandled = true;
+      await comparison.promise;
+      if (page.isClosed()) return;
+      await route.continue();
+    });
     // The selected item's latest server result passes, but its local precheck is still missing.
-    await page.route(
-      "**/api/v1/admin/submissions/*",
-      async (route) => {
-        const response = await route.fetch();
-        const detail = await response.json();
-        detail.submission.routeGate = "pass";
-        await route.fulfill({ response, json: detail });
-      },
-      { times: 1 },
-    );
+    let detailHandled = false;
+    await page.route("**/api/v1/admin/submissions/*", async (route) => {
+      if (detailHandled) return route.continue();
+      detailHandled = true;
+      const response = await route.fetch();
+      if (page.isClosed()) return;
+      const detail = await response.json();
+      detail.submission.routeGate = "pass";
+      await route.fulfill({ response, json: detail });
+    });
     await page.clock.install();
     await recheck.click();
     await baseline.waitFor({ state: "hidden" });
@@ -247,7 +247,7 @@ async function checkReviewRecheckSelection({ base, browser, observePage, check }
       await manual.getByRole("button", { name: "确认人工批准", exact: true }).isDisabled(),
       "a passing server result does not waive the rationale required for missing local precheck",
     );
-    await context.close();
+    await closeContext(context);
   });
 }
 
@@ -312,7 +312,7 @@ async function checkAdminApproves(ctx, state) {
       await sleep(250);
     }
     assert(detail?.response.status === 200, `approved project public: ${detail?.response.status}`);
-    await context.close();
+    await closeContext(context);
   });
 }
 
@@ -409,7 +409,7 @@ async function checkAdminRejects(ctx, state) {
     }
     assert(entry?.latestSubmission?.status === "rejected", `rejected: ${JSON.stringify(entry?.latestSubmission)}`);
     assert((entry?.latestSubmission?.reason ?? "").includes("e2e rejection reason"), "rejection reason persisted");
-    await context.close();
+    await closeContext(context);
   });
 }
 
@@ -450,6 +450,6 @@ export async function runPolicyGateCheck(ctx) {
     assert(acceptedAttempt.ok(), `valid quiz accepted ${acceptedAttempt.status()}`);
     await policyDialog.waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "我的项目", exact: true }).waitFor({ state: "visible" });
-    await context.close();
+    await closeContext(context);
   });
 }

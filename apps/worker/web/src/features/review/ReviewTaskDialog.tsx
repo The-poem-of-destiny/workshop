@@ -18,6 +18,11 @@ function useDesktopSplitPane(): boolean {
   return isDesktop;
 }
 
+function isFocusLost(): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body || active === document.documentElement;
+}
+
 function restoreQueueFocus(returnFocus: RefObject<HTMLElement | null>): void {
   if (returnFocus.current?.isConnected) returnFocus.current.focus({ preventScroll: true });
   else document.getElementById("review-queue-search")?.focus({ preventScroll: true });
@@ -54,7 +59,10 @@ export function ReviewTaskDialog({
     const wasSelected = prevSelectedRef.current !== null;
     prevSelectedRef.current = selectedId;
     if (!isDesktop || !wasSelected || selectedId !== null) return;
-    const frame = window.requestAnimationFrame(() => restoreQueueFocus(returnFocus));
+    if (!isFocusLost()) return;
+    const frame = window.requestAnimationFrame(() => {
+      if (isFocusLost()) restoreQueueFocus(returnFocus);
+    });
     return () => window.cancelAnimationFrame(frame);
   }, [isDesktop, selectedId, returnFocus]);
 
