@@ -5,6 +5,7 @@ import {
   bookDisplayName,
   bookRowDisplayName,
   combineWarnings,
+  compareGroup,
   createRowTokenEstimator,
   createTimeSlicer,
   type DiscoverOptions,
@@ -15,6 +16,7 @@ import {
   hasCharacterRegexFailure,
   hasCharacterStartFailure,
   includeRecordedGroups,
+  installedDifferences,
   makeBookRemovalRepair,
   makeRegexRemovalRepair,
   matchingBookRecords,
@@ -29,13 +31,11 @@ import {
   copy,
   countStartEntries,
   type Discovery,
-  differences,
   type Group,
   guidance,
   type Identity,
   type InstallHost,
   identity,
-  isBookHistory,
   isRow,
   MANIFEST,
   REGEX_RECORD,
@@ -43,12 +43,10 @@ import {
   type RecordSet,
   type RepairTarget,
   type Row,
-  recordedBaseline,
   regexIdentity,
   type SessionComparison,
   type Snapshot,
   stable,
-  startDifferences,
   unversionedRegexProject,
 } from "./install-model.js";
 import { reportMove } from "./move-recovery.js";
@@ -57,7 +55,7 @@ import { collectRuleClaims } from "./regex-claims.js";
 import { globalRuleIds, ruleIdentity } from "./regex-identity.js";
 import { isIndex, readIndex } from "./workshop-yaml.js";
 
-export { hasCharacterRegexFailure, hasCharacterStartFailure };
+export { hasCharacterRegexFailure, hasCharacterStartFailure, installedDifferences };
 
 // A chat display name can be the system speaker. Scans and bindings use the selected card's avatar.
 export function selectedCharacter(context: ReturnType<NonNullable<typeof SillyTavern.getContext>> | undefined) {
@@ -500,49 +498,6 @@ function reportPendingGroup(
       guidance: pendingGuidance,
       ...(pendingRepair ? { repair: pendingRepair } : {}),
     });
-  }
-}
-
-export function installedDifferences(group: Group, baseline?: RecordSet["baseline"], bookOnly = false) {
-  const changes = differences("worldbook", baseline?.book ?? [], group.book);
-  if (!bookOnly)
-    changes.push(
-      ...differences("regex", baseline?.regex ?? [], group.regex),
-      ...startDifferences(baseline?.start, group.start),
-    );
-  return changes;
-}
-
-// A session can explain edits only after the host has established ownership.
-function compareGroup(group: Group, snapshot: Snapshot, session: SessionComparison | undefined) {
-  const { instance, book, regex, start } = group;
-  const record = snapshot.records[instance.instanceId];
-  const remembered = record?.instance;
-  let baseline = recordedBaseline(record, instance.version);
-  if (remembered?.version === instance.version && remembered.authorTokenEstimate)
-    instance.authorTokenEstimate = copy(remembered.authorTokenEstimate);
-  else delete instance.authorTokenEstimate;
-  if (session && session.character === instance.location.character && (!record || isBookHistory(record))) {
-    if (!book.length && !session.book.length && (regex.length || start)) {
-      if (Boolean(session.start) === Boolean(start) && Boolean(session.regex.length) === Boolean(regex.length))
-        instance.version = session.version;
-      baseline = session;
-    } else if (book.length && session.version === instance.version) {
-      baseline = session;
-      if (session.authorTokenEstimate) instance.authorTokenEstimate = copy(session.authorTokenEstimate);
-    }
-  }
-  instance.state = "baselineUnknown";
-  if (baseline) {
-    const crossCharacter = Boolean(instance.location.character && instance.location.character !== snapshot.character);
-    const changes = installedDifferences(group, baseline, crossCharacter);
-    group.comparison = { baseline, changes };
-    if (changes.length) instance.state = "localChanged";
-    else if (!crossCharacter) instance.state = "clean";
-  }
-  if (record?.scriptSnapshot && !instance.location.worldbook && regex.length && instance.state !== "clean") {
-    instance.version = "unknown";
-    delete instance.authorTokenEstimate;
   }
 }
 
@@ -1009,8 +964,9 @@ export async function discover(
     maybeYield,
   );
   const validGroups = [...groups.values()].filter((g) => !g.invalid);
+  const comparisonCache = options?.comparisonCache;
   for (const group of validGroups) {
-    compareGroup(group, snapshot, comparisons?.get(group.instance.instanceId));
+    compareGroup(group, snapshot, comparisons?.get(group.instance.instanceId), comparisonCache);
     await maybeYield();
   }
   const tokenSummary = await summarizeScanTokens(books, validGroups, getRowContribution, maybeYield);

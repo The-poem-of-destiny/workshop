@@ -435,12 +435,21 @@ function buildBridgeFailure(requestType: string, data: Record<string, unknown>):
   return diagnostic ? new DiagnosticError(message, diagnostic) : new Error(message);
 }
 
+const DEFAULT_READ_TIMEOUT_MS = 30_000;
+const DEFAULT_WRITE_TIMEOUT_MS = 90_000;
+const WRITE_BRIDGE_TYPES = new Set(["cw:confirm-install", "cw:convert-legacy", "cw:repair-ambiguous"]);
+
+function resolveBridgeTimeoutMs(type: string, explicitTimeoutMs: number | undefined): number {
+  if (explicitTimeoutMs !== undefined) return explicitTimeoutMs;
+  return WRITE_BRIDGE_TYPES.has(type) ? DEFAULT_WRITE_TIMEOUT_MS : DEFAULT_READ_TIMEOUT_MS;
+}
+
 /** One bridge per host connection. The caller supplies the trusted, exact host origin. */
 export function createInstallBridge({
   origin,
   getInstallBlock,
   source = window.parent,
-  timeoutMs = 30_000,
+  timeoutMs,
 }: {
   origin: string;
   getInstallBlock: () => string | null;
@@ -497,18 +506,21 @@ export function createInstallBridge({
       word.toString(16).padStart(8, "0"),
     ).join("");
     return new Promise<T>((resolve, reject) => {
-      const timer = window.setTimeout(() => {
-        pending.delete(requestId);
-        if (type === "cw:confirm-install")
-          return reject(new UncertainInstallError("partial_write", "等待酒馆确认写入结果超时"));
-        reject(
-          new Error(
-            type === "cw:convert-legacy" || type === "cw:repair-ambiguous"
-              ? "等待酒馆写入结果超时；结果未知，请重新扫描并检查世界书，勿立即重复操作。"
-              : "等待酒馆响应超时，请重试。",
-          ),
-        );
-      }, timeoutMs);
+      const timer = window.setTimeout(
+        () => {
+          pending.delete(requestId);
+          if (type === "cw:confirm-install")
+            return reject(new UncertainInstallError("partial_write", "等待酒馆确认写入结果超时"));
+          reject(
+            new Error(
+              type === "cw:convert-legacy" || type === "cw:repair-ambiguous"
+                ? "等待酒馆写入结果超时；结果未知，请重新扫描并检查世界书，勿立即重复操作。"
+                : "等待酒馆响应超时，请重试。",
+            ),
+          );
+        },
+        resolveBridgeTimeoutMs(type, timeoutMs),
+      );
       pending.set(requestId, { type, resolve: (value) => resolve(value as T), reject, timer });
       try {
         source.postMessage({ type, requestId, ...payload }, origin);

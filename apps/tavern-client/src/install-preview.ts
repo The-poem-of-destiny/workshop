@@ -773,7 +773,7 @@ async function inspectTargets(
   comparisons?: ReadonlyMap<string, SessionComparison>,
 ) {
   const inspect = async (snapshot: Snapshot) => {
-    const found = await discover(snapshot, comparisons);
+    const found = await discover(snapshot, comparisons, { comparisonCache: host.comparisonCache });
     const old = intent.instanceId ? found.groups.get(intent.instanceId) : null;
     return { snapshot, found, old, scopeWorldbooks: snapshot.names };
   };

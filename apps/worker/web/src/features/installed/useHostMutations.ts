@@ -110,6 +110,17 @@ function finishBatchNotice(runner: ActiveHostRunner, actionLabel: string, summar
 }
 
 type BatchOptions = { onProgress?: (progress: BatchOperationProgress) => void; signal?: AbortSignal };
+type BatchUpdateOptions = BatchOptions & { allowBaselineUnknown?: boolean };
+
+export function ensureBatchLogin(): boolean {
+  const runner = activeHostRunner;
+  if (!runner) return true;
+  if (!runner.getUser()) {
+    runner.login();
+    return false;
+  }
+  return true;
+}
 
 function loadBatchProject(runner: ActiveHostRunner, project: ProjectSummary) {
   const clientAuth = runner.getClientAuth();
@@ -146,14 +157,17 @@ async function withBatchRunner(
   }
 }
 
-export function runBatchUpdate(items: InstalledItem[], options: BatchOptions = {}) {
+export function runBatchUpdate(items: InstalledItem[], options: BatchUpdateOptions = {}) {
+  const allowBaselineUnknown = options.allowBaselineUnknown === true;
   return withBatchRunner("批量更新", options, (runner, bridge, isCancelled) =>
     items.map(({ instance, project }) => ({
       id: instance.instanceId,
       title: project?.title ?? "未知工坊项目",
       run: async () =>
         project
-          ? updateBatchItem(instance, () => loadBatchProject(runner, project), bridge, isCancelled)
+          ? updateBatchItem(instance, () => loadBatchProject(runner, project), bridge, isCancelled, {
+              allowBaselineUnknown,
+            })
           : { status: "skipped" as const, detail: "缺少项目信息，已跳过。" },
     })),
   );

@@ -1,3 +1,4 @@
+import { isRegExp } from "@workshop/domain";
 import { InstallStorageError } from "./install-storage-error.js";
 
 const INSTALL_RECORDS_VARIABLE = "cw_install_instances";
@@ -24,10 +25,6 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 
 function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
-}
-
-function isRegExp(value: unknown): value is RegExp {
-  return value instanceof RegExp || Object.prototype.toString.call(value) === "[object RegExp]";
 }
 
 function stringifyInstallRecordsEnvelope(updatedAt: number, records: Record<string, unknown>): string {

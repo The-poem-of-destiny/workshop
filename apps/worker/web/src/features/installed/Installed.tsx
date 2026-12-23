@@ -7,7 +7,13 @@ import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { AmbiguousRepairDialog, AmbiguousRepairSection, ScanWriteReceipt } from "./AmbiguousRepairSection";
 import { BatchTaskDialog, useBatchTask } from "./BatchResults";
 import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
-import { BATCH_ITEM_ROW_CLASS, BATCH_LIST_CLASS, INSTALL_WARNING_CLASS } from "./InstallDialogSteps";
+import { partitionBatchUpdateItems, selectBatchUpdateItems } from "./batchUpdate";
+import {
+  BATCH_ITEM_ROW_CLASS,
+  BATCH_LIST_CLASS,
+  INSTALL_OPTION_CLASS,
+  INSTALL_WARNING_CLASS,
+} from "./InstallDialogSteps";
 import { InstalledListControls } from "./InstalledListControls";
 import { InstalledRow } from "./InstalledRow";
 import { InstalledTokenOverview } from "./InstalledTokenOverview";
@@ -300,6 +306,29 @@ function InstalledScopeSummary({
   );
 }
 
+function formatBatchItemLocation(item: InstalledItem): string {
+  const parts: string[] = [];
+  if (item.instance.location.worldbook) parts.push(item.instance.location.worldbook);
+  if (item.instance.location.character) parts.push(item.instance.location.character);
+  return parts.length > 0 ? parts.join(" · ") : "当前位置";
+}
+
+function BatchUpdateItemList({ items, muted = false }: { items: InstalledItem[]; muted?: boolean }) {
+  return (
+    <ul className={BATCH_LIST_CLASS}>
+      {items.map((item) => (
+        <li key={item.instance.instanceId} className={clsx(BATCH_ITEM_ROW_CLASS, muted && "opacity-75")}>
+          <span className="font-medium text-ink [overflow-wrap:anywhere]">{item.project?.title ?? "未知工坊项目"}</span>
+          <span className="min-w-0 text-xs text-dim [overflow-wrap:anywhere]">
+            {formatBatchItemLocation(item)}
+            {item.project?.versionLabel ? ` → v${item.project.versionLabel.replace(/^v/i, "")}` : ""}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function Installed({
   scan,
   worldbooks,
@@ -325,6 +354,7 @@ export function Installed({
   onMigrate,
   onReinstall,
   onInspect,
+  onBeforeBatchUpdate,
   onBatchUpdate,
 }: {
   scan: InstallScan | null;
@@ -351,11 +381,13 @@ export function Installed({
   onMigrate: (item: InstalledItem) => void;
   onReinstall?: () => void;
   onInspect: () => void;
+  onBeforeBatchUpdate?: () => boolean;
   onBatchUpdate?: (
     items: InstalledItem[],
     options: {
       onProgress?: (progress: BatchOperationProgress) => void;
       signal?: AbortSignal;
+      allowBaselineUnknown?: boolean;
     },
   ) => Promise<BatchOperationSummary>;
 }) {
@@ -363,6 +395,7 @@ export function Installed({
   const [sort, setSort] = useState<InstalledSortKey>("default");
   const [customSelection, setCustomSelection] = useState<string[] | null>(() => readStoredScanScope());
   const batch = useBatchTask();
+  const [includeBaselineUnknown, setIncludeBaselineUnknown] = useState(false);
   const [legacyDialogBooks, setLegacyDialogBooks] = useState<string[] | null>(null);
   const [repairDialogItems, setRepairDialogItems] = useState<InstallAmbiguousRepair[] | null>(null);
   const [legacyBannerDismissed, setLegacyBannerDismissed] = useState(false);
@@ -390,7 +423,12 @@ export function Installed({
     updateSelection(next);
   }
 
-  const updateItems = items.filter((item) => hasPublishedUpdate(item.instance, item.project));
+  const updateItems = useMemo(() => items.filter((item) => hasPublishedUpdate(item.instance, item.project)), [items]);
+  const batchPlan = useMemo(() => partitionBatchUpdateItems(updateItems), [updateItems]);
+  const selectedUpdateItems = useMemo(
+    () => selectBatchUpdateItems(batchPlan, includeBaselineUnknown),
+    [batchPlan, includeBaselineUnknown],
+  );
   const legacyBookItems = items.filter(
     (item) => item.instance.source === "legacy" && Boolean(item.instance.location.worldbook),
   );
@@ -430,10 +468,22 @@ export function Installed({
     void onRepairAmbiguous(scopeBooks, selectedIds);
   }
 
+  function openBatchUpdateDialog(): void {
+    if (onBeforeBatchUpdate && !onBeforeBatchUpdate()) return;
+    setIncludeBaselineUnknown(false);
+    batch.show();
+  }
+
   function startBatchUpdate(): void {
-    if (!onBatchUpdate) return;
-    void batch.start(updateItems.length, updateItems[0]?.project?.title ?? "", (options) =>
-      onBatchUpdate(updateItems, options),
+    if (!onBatchUpdate || selectedUpdateItems.length === 0) return;
+    if (onBeforeBatchUpdate && !onBeforeBatchUpdate()) {
+      batch.close();
+      return;
+    }
+    const targets = [...selectedUpdateItems];
+    const allowBaselineUnknown = includeBaselineUnknown;
+    void batch.start(targets.length, targets[0]?.project?.title ?? "", (options) =>
+      onBatchUpdate(targets, { ...options, allowBaselineUnknown }),
     );
   }
 
@@ -454,7 +504,7 @@ export function Installed({
               type="button"
               size="sm"
               disabled={scanning || mutating || converting || batch.running}
-              onClick={batch.show}
+              onClick={openBatchUpdateDialog}
             >
               一键更新全部（{updateItems.length}）
             </Button>
@@ -588,25 +638,65 @@ export function Installed({
           action="更新"
           title="一键更新全部"
           runningDescription="正在依次下载最新版本并装入 SillyTavern，请勿关闭酒馆或切换角色卡。"
-          prepareDescription={`将依次检查 ${updateItems.length} 个模组。有本地修改、无法核对原始内容或需要指定位置时，会保留整件作品并列出原因。开局设定的变更会影响整张角色卡。`}
-          canStart={updateItems.length > 0}
-          total={updateItems.length}
+          prepareDescription={`本次共发现 ${updateItems.length} 个可更新模组。仅会批量更新下方已选中的模组；有本地修改或需要指定位置时会自动跳过，请单独预览更新。开局设定的变更会影响整张角色卡。`}
+          canStart={selectedUpdateItems.length > 0}
+          total={selectedUpdateItems.length}
           onStart={startBatchUpdate}
           onInspect={onInspect}
         >
-          <ul className={BATCH_LIST_CLASS}>
-            {updateItems.map((item) => (
-              <li key={item.instance.instanceId} className={BATCH_ITEM_ROW_CLASS}>
-                <span className="font-medium text-ink [overflow-wrap:anywhere]">
-                  {item.project?.title ?? "未知工坊项目"}
-                </span>
-                <span className="text-xs text-dim">
-                  {item.instance.location.worldbook ?? item.instance.location.character ?? "当前位置"}
-                  {item.project?.versionLabel ? ` → v${item.project.versionLabel}` : ""}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <div className="flex flex-col gap-3.5">
+            {batchPlan.clean.length > 0 ? (
+              <section className="flex flex-col gap-2" aria-label="可安全批量更新">
+                <h3 className="m-0 text-sm font-semibold text-ink">可安全批量更新（{batchPlan.clean.length}）</h3>
+                <BatchUpdateItemList items={batchPlan.clean} />
+              </section>
+            ) : null}
+            {batchPlan.baselineUnknown.length > 0 ? (
+              <section
+                className="flex flex-col gap-2.5 rounded-lg border border-warning/45 bg-warning/8 p-3"
+                aria-label="无法核对本地修改的模组"
+              >
+                <div className="flex flex-col gap-1">
+                  <h3 className="m-0 text-sm font-semibold text-warning">
+                    无法核对本地修改（{batchPlan.baselineUnknown.length}）
+                  </h3>
+                  <p className="m-0 text-xs leading-[1.55] text-muted">
+                    这些模组缺少上次安装时的原始内容记录（例如早期版本安装或清理过浏览器数据），默认不会纳入批量更新。
+                  </p>
+                </div>
+                <label className={INSTALL_OPTION_CLASS}>
+                  <input
+                    type="checkbox"
+                    checked={includeBaselineUnknown}
+                    onChange={(event) => setIncludeBaselineUnknown(event.target.checked)}
+                  />
+                  <span>
+                    同时覆盖更新这 {batchPlan.baselineUnknown.length}{" "}
+                    个无法核对本地修改的模组（将直接替换为最新版本，不保留手改）
+                  </span>
+                </label>
+                <BatchUpdateItemList items={batchPlan.baselineUnknown} muted={!includeBaselineUnknown} />
+              </section>
+            ) : null}
+            {batchPlan.localChanged.length > 0 ? (
+              <section
+                className="flex flex-col gap-2 rounded-lg border border-border bg-surface/60 p-3"
+                aria-label="有本地修改将跳过的模组"
+              >
+                <h3 className="m-0 text-sm font-semibold text-muted">
+                  以下 {batchPlan.localChanged.length} 个模组有本地修改，批量更新将自动跳过，请单独预览更新
+                </h3>
+                <BatchUpdateItemList items={batchPlan.localChanged} muted />
+              </section>
+            ) : null}
+            {selectedUpdateItems.length === 0 ? (
+              <p className="m-0 text-xs leading-[1.55] text-muted">
+                {batchPlan.baselineUnknown.length > 0
+                  ? "勾选上方覆盖更新选项后可开始批量更新，或关闭弹窗逐个预览更新。"
+                  : "当前所有可更新模组均有本地修改，无法批量更新，请关闭弹窗逐个预览更新。"}
+              </p>
+            ) : null}
+          </div>
         </BatchTaskDialog>
       ) : null}
     </section>

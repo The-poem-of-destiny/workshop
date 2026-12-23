@@ -1,5 +1,6 @@
 /* SillyTavern script: Creative Workshop host, installer and bridge. */
 import { INSTALL_WRITE_PROTOCOL, type InstallIntent, MANUAL_ASSOCIATION_PROTOCOL } from "@workshop/contracts/install";
+import { createComparisonCache } from "./comparison-cache.js";
 import { logHelp, logProblem, setClientLabel, setWebRevision } from "./diagnostics.js";
 import { hostWindow, showAgreement, showCloseDialog, showHostToast, showOriginSettings } from "./dialogs.js";
 import { createInstallManager } from "./install.js";
@@ -375,6 +376,7 @@ const installationHost: InstallHost = {
   createBook: (name) => createWorldbook(name, []),
   records: () => readInstallRecords() as Record<string, RecordSet>,
   saveRecords: saveInstallRecords,
+  comparisonCache: createComparisonCache(),
   withInstallLock: (operation) =>
     withInstallLock(() => {
       if (liveOfficialInstanceCount() > 1) throw new Error(DUPLICATE_CLIENT_ERROR);

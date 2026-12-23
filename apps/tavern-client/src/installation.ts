@@ -1,7 +1,9 @@
 import type { InstallInstance, InstallScan, InstallWriteOutcome } from "@workshop/contracts/install";
+import { isRegExp } from "@workshop/domain";
 import { CharacterWriteConflict } from "./character-target.js";
 import { projectRegex, projectWorldbook } from "./host-projection.js";
 import { capture, discover } from "./install-discovery.js";
+import type { DiscoverOptions } from "./install-discovery-helpers.js";
 import {
   createAggregateError,
   extractDiagnostic,
@@ -10,6 +12,7 @@ import {
   isPlainChineseCause,
 } from "./install-error.js";
 import {
+  type ComparisonCache,
   copy,
   countStartEntries,
   type InstallHost,
@@ -44,7 +47,7 @@ function recordSignature(record: RecordSet | undefined): string {
       ? undefined
       : JSON.parse(
           JSON.stringify(record, (_key, value) =>
-            value instanceof RegExp ? { $regexp: value.source, flags: value.flags } : value,
+            isRegExp(value) ? { $regexp: value.source, flags: value.flags } : value,
           ),
         ),
   );
@@ -179,7 +182,7 @@ async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot, b
       changes.push({ id: key, before: previous });
   }
   if (intent.action === "install") {
-    const discovered = await discover(fresh);
+    const discovered = await discover(fresh, undefined, { sliceBudgetMs: Number.POSITIVE_INFINITY });
     const seenIds = new Set<string>([id]);
     for (const pendingId of discovered.vacantRecords) {
       const record = fresh.records[pendingId];
@@ -268,35 +271,53 @@ export class InstallWriteError extends InstallDiagnosticError {
   }
 }
 
-function updateSessionComparison(plan: Plan, comparisons: Map<string, SessionComparison>, checkCancelled: () => void) {
+function updateSessionComparison(
+  plan: Plan,
+  comparisons: Map<string, SessionComparison>,
+  comparisonCache: ComparisonCache | undefined,
+  checkCancelled: () => void,
+) {
   const { result, book, intent, old } = plan;
   comparisons.delete(result.instanceId);
+  comparisonCache?.delete(result.instanceId);
+  if (old && old.instance.instanceId !== result.instanceId) {
+    comparisons.delete(old.instance.instanceId);
+    comparisonCache?.delete(old.instance.instanceId);
+  }
   if (plan.movedBookId && old) {
     comparisons.delete(plan.movedBookId);
-    checkCancelled();
+    comparisonCache?.delete(plan.movedBookId);
     // Moving a player's edited book does not turn it into the author's original.
     const original = old.comparison?.baseline;
-    if (original)
-      comparisons.set(plan.movedBookId, {
+    if (original) {
+      const movedComparison: SessionComparison = {
         character: null,
         version: old.instance.version,
         book: original.book,
         regex: [],
         start: null,
         authorTokenEstimate: old.instance.authorTokenEstimate,
-      });
+      };
+      comparisonCache?.set(plan.movedBookId, old.instance.projectId, result.target.worldbook, movedComparison);
+      checkCancelled();
+      comparisons.set(plan.movedBookId, movedComparison);
+    } else {
+      checkCancelled();
+    }
     return;
   }
   if (plan.journalFree && intent.action !== "uninstall") {
-    checkCancelled();
-    comparisons.set(result.instanceId, {
+    const nextComparison: SessionComparison = {
       character: result.target.character,
       version: intent.project!.version,
       book,
       regex: plan.regex,
       start: plan.start,
       authorTokenEstimate: resolvedAuthorTokenEstimate(intent, old),
-    });
+    };
+    comparisonCache?.set(result.instanceId, intent.project!.id, result.target.worldbook, nextComparison);
+    checkCancelled();
+    comparisons.set(result.instanceId, nextComparison);
   }
 }
 
@@ -449,11 +470,13 @@ async function confirmSnapshot(host: InstallHost, plan: Plan) {
   }
 }
 
+const POST_WRITE_SCAN_SLICE_MS = 50;
+
 export async function applyPlan(
   host: InstallHost,
   plan: Plan,
   checkCancelled: () => void,
-  scan: (worldbooks: string[]) => Promise<InstallScan>,
+  scan: (worldbooks: string[], discoverOptions?: DiscoverOptions) => Promise<InstallScan>,
   comparisons: Map<string, SessionComparison>,
 ) {
   const fresh = await confirmSnapshot(host, plan);
@@ -502,7 +525,7 @@ export async function applyPlan(
     checkContext();
     checkCancelled();
     if (alreadyApplied(plan, fresh)) {
-      const finalScan = await scan(plan.scopeWorldbooks);
+      const finalScan = await scan(plan.scopeWorldbooks, { sliceBudgetMs: POST_WRITE_SCAN_SLICE_MS });
       verifyCompletion(plan, finalScan);
       return { instanceId: result.instanceId, action: intent.action, scan: finalScan };
     }
@@ -605,11 +628,11 @@ export async function applyPlan(
     }
     if (host.character() !== fresh.character) throw new Error("角色已改变，请重新扫描");
     if (!plan.journalFree) await persistComplete(host, plan, fresh, recordBeforeCompletion);
-    updateSessionComparison(plan, comparisons, checkCancelled);
+    updateSessionComparison(plan, comparisons, host.comparisonCache, checkCancelled);
     const finalScopeWorldbooks = [
       ...new Set([...plan.scopeWorldbooks, ...(target ? [target] : []), ...touched]),
     ].sort();
-    const finalScan = await scan(finalScopeWorldbooks);
+    const finalScan = await scan(finalScopeWorldbooks, { sliceBudgetMs: POST_WRITE_SCAN_SLICE_MS });
     verifyCompletion(plan, finalScan);
     if (intent.bindWorldbook && target) {
       // Older sites requested attachment. Preserve their receipt without rewriting the card.
