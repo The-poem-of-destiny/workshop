@@ -18,7 +18,11 @@ import type {
   MANUAL_ASSOCIATION_PROTOCOL as HostManualProtocol,
   INSTALL_WRITE_PROTOCOL as HostWriteProtocol,
 } from "@workshop/contracts/install";
-import { MAX_AUTHOR_TOKEN_ESTIMATE } from "@workshop/domain";
+import {
+  MAX_AUTHOR_TOKEN_ENTRIES,
+  MAX_AUTHOR_TOKEN_ENTRY_KEY_LENGTH,
+  MAX_AUTHOR_TOKEN_ESTIMATE,
+} from "@workshop/domain";
 import { DiagnosticError } from "./api-errors";
 
 export const INSTALL_WRITE_PROTOCOL: typeof HostWriteProtocol = "workshop-release-v1";
@@ -193,9 +197,6 @@ function isInstallTokenSummary(value: unknown): value is InstallTokenSummary {
     isWorldbookTokenEstimate(value.other)
   );
 }
-
-const MAX_AUTHOR_TOKEN_ENTRIES = 2000;
-const MAX_AUTHOR_TOKEN_ENTRY_KEY_LENGTH = 200;
 
 function isTokenRange(value: unknown): value is { min: number; max: number } {
   return (

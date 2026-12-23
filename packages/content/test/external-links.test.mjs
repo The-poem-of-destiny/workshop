@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LOCAL_CHECKER_LIMITS } from "../src/ejs-checker/limits.mjs";
+import { inspectExternalLinks } from "../src/ejs-checker/links.mjs";
 import {
   collectProjectExternalLinks,
   externalLinksNeedingReview,
@@ -474,4 +475,74 @@ test("authoritative Discord thread covers clean prose repeats, while CharInfo me
     assert.equal(invalidReview.length, 1);
     assert.equal(invalidReview[0].url, VALID_THREAD_URL);
   }
+});
+
+test("worldbook comment false positives and triple-slash URLs stay excluded consistently across collector and checker", () => {
+  const commentHeavy = [
+    "普通文本",
+    "//obj.prop = 2",
+    "//v1.0",
+    "//this.init",
+    "<!-- //user.name -->",
+    "//1.2",
+    '<a href="///foo">triple</a>',
+    "[x](///evil.example/a)",
+  ].join("\n");
+
+  const records = collectProjectExternalLinks({
+    description: commentHeavy,
+    worldbookEntries: [{ content: commentHeavy }],
+  });
+  assert.deepEqual(records, []);
+
+  const findings = inspectExternalLinks({ content: commentHeavy, sourceType: "worldbook" }, { units: [] });
+  assert.deepEqual(findings, []);
+});
+
+test("inspectExternalLinks strips credentials from findings and rejects credentialed or non-standard-port official URLs", () => {
+  const credImg = '<img src="https://alice:s3cr3t@files.catbox.moe/a.png">';
+  const credImgFindings = inspectExternalLinks({ content: credImg, sourceType: "worldbook" }, { units: [] });
+  assert.equal(credImgFindings.length, 1);
+  assert.equal(credImgFindings[0].ruleId, "U2");
+  assert.equal(credImgFindings[0].detail, "https://files.catbox.moe/a.png");
+  assert.equal(credImgFindings[0].extra.riskEvidence.target, "https://files.catbox.moe/a.png");
+  assert.equal(JSON.stringify(credImgFindings).includes("s3cr3t"), false);
+
+  const officialWithCreds = '<script src="https://bob:pw@cdn.jsdelivr.net/gh/StageDog/tavern_resource/x.js"></script>';
+  const officialCredFindings = inspectExternalLinks(
+    { content: officialWithCreds, sourceType: "worldbook" },
+    { units: [] },
+  );
+  assert.equal(officialCredFindings.length, 1);
+  assert.equal(officialCredFindings[0].ruleId, "U2");
+  assert.equal(officialCredFindings[0].detail, "https://cdn.jsdelivr.net/gh/StageDog/tavern_resource/x.js");
+  assert.equal(JSON.stringify(officialCredFindings).includes("bob"), false);
+
+  const officialNonStdPort = '<script src="https://cdn.jsdelivr.net:8443/gh/StageDog/tavern_resource/x.js"></script>';
+  const officialPortFindings = inspectExternalLinks(
+    { content: officialNonStdPort, sourceType: "worldbook" },
+    { units: [] },
+  );
+  assert.equal(officialPortFindings.length, 1);
+  assert.equal(officialPortFindings[0].ruleId, "U2");
+});
+
+test("budget-exhausted fallback resists unclosed-tag ReDoS and preserves tagged-template fetch and location assignments", () => {
+  const tinyLimits = { ...LOCAL_CHECKER_LIMITS, astNodes: 1, codeUnits: 0 };
+  const started = performance.now();
+  const records = collectProjectExternalLinks({
+    limits: tinyLimits,
+    worldbookEntries: [
+      { content: `${"<a ".repeat(20_000)}https://redos-safe.example/doc` },
+      { content: "fetch`https://tagged-fetch.example/api`" },
+      { content: 'location = "https://location-assign.example/go"' },
+    ],
+  });
+  const elapsedMs = performance.now() - started;
+  assert.ok(elapsedMs < 500, `budget-exhausted fallback took ${elapsedMs.toFixed(1)}ms (expected linear time)`);
+
+  const byUrl = new Map(records.map((r) => [r.url, r]));
+  assert.equal(byUrl.get("https://redos-safe.example/doc")?.observations.some(isScriptLinkObservation), false);
+  assert.equal(byUrl.get("https://tagged-fetch.example/api")?.observations.some(isScriptLinkObservation), true);
+  assert.equal(byUrl.get("https://location-assign.example/go")?.observations.some(isScriptLinkObservation), true);
 });

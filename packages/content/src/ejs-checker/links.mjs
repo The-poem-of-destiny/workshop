@@ -1,4 +1,4 @@
-import { isDynamicUrlCandidate } from "../external-links/policy.mjs";
+import { isDynamicUrlCandidate, stripUrlCredentials } from "../external-links/policy.mjs";
 import { collectAstLinkTargets } from "./link-ast.mjs";
 import { collectSourceLinkTargets, external, parsedUrl } from "./link-source.mjs";
 import { trustedStaticMediaUrl } from "./policy-config.mjs";
@@ -40,9 +40,17 @@ export function inspectExternalLinks(entry, parsed) {
   for (const target of targets) {
     const url = parsedUrl(target.value),
       dynamic = isDynamicUrlCandidate(target.value);
+    if (!url) continue;
     if (/^http:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink)$/i.test(target.value)) continue;
+    const hasCredentials = Boolean(url.username || url.password);
+    const displayTarget = hasCredentials ? stripUrlCredentials(url) : target.value;
     const extra = {
-      riskEvidence: { action: target.action, usage: target.usage, target: target.value, expression: target.expression },
+      riskEvidence: {
+        action: target.action,
+        usage: target.usage,
+        target: displayTarget,
+        expression: target.expression,
+      },
     };
     if (dynamic)
       findings.push({
@@ -50,14 +58,15 @@ export function inspectExternalLinks(entry, parsed) {
         severity: "warn",
         title: "远程目标包含运行时替换内容",
         index: target.index,
-        detail: target.value,
+        detail: displayTarget,
         suggestion: "请提供所有可能访问的目标，或向审核员说明动态目标的来源和用途。",
         extra,
       });
     if (!dynamic && trustedStaticMediaUrl(target.value, target.usage)) continue;
-    const official = OFFICIAL_URL_RULES.some(
-      (rule) => url.hostname.toLowerCase() === rule.host && rule.path.test(url.pathname),
-    );
+    const official =
+      !hasCredentials &&
+      url.port === "" &&
+      OFFICIAL_URL_RULES.some((rule) => url.hostname.toLowerCase() === rule.host && rule.path.test(url.pathname));
     const ruleId = ipHost(url.hostname) ? "U4" : url.protocol === "http:" ? "U3" : official ? null : "U2";
     if (ruleId)
       findings.push({
@@ -66,7 +75,7 @@ export function inspectExternalLinks(entry, parsed) {
         title:
           ruleId === "U4" ? "外部目标使用 IP 地址" : ruleId === "U3" ? "外部目标使用 HTTP" : "外部目标需要确认来源",
         index: target.index,
-        detail: target.value,
+        detail: displayTarget,
         suggestion:
           target.usage === "navigation"
             ? "请向审核员说明用户将被带往哪里，以及为什么需要这个跳转。"

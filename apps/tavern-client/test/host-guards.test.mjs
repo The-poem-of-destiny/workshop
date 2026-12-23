@@ -131,7 +131,15 @@ function makeFakeDom() {
 
 function createLockManager() {
   const queues = new Map();
+  const requestWaiters = new Map();
   return {
+    waitForNextRequest(name) {
+      return new Promise((resolve) => {
+        const list = requestWaiters.get(name) ?? [];
+        list.push(resolve);
+        requestWaiters.set(name, list);
+      });
+    },
     async request(name, callback) {
       const prior = queues.get(name) ?? Promise.resolve();
       let release;
@@ -142,6 +150,11 @@ function createLockManager() {
         name,
         prior.then(() => current),
       );
+      const waiters = requestWaiters.get(name);
+      if (waiters?.length) {
+        requestWaiters.delete(name);
+        for (const notify of waiters) notify();
+      }
       await prior;
       try {
         return await callback({ name, mode: "exclusive" });
@@ -743,13 +756,14 @@ test("liveOfficialInstanceCount prunes dead/throwing instances and blocks duplic
   });
   await waitLockAcquired;
 
+  const secondQueued = h.lockManager.waitForNextRequest("creative-workshop:install-host");
   const confirmPromise = h.sendFromFrame({
     type: "cw:confirm-install",
     installWriteProtocol: INSTALL_WRITE_PROTOCOL,
     previewId,
   });
-  // Yield until confirm-install passes pre-checks and queues on the Web Lock.
-  await new Promise((resolve) => setTimeout(resolve, 15));
+  // Wait deterministically until confirm-install passes pre-checks and queues on the Web Lock.
+  await secondQueued;
   instances.set("late-second-live", () => true);
   releaseLock();
   await holder;
@@ -1052,9 +1066,14 @@ test("confirm-install tags writeOutcome: not_started only on pre-write rejection
 
   // 2. Origin drift while verifyFrame is in flight -> "会话已关闭" + writeOutcome: "not_started"
   let releaseCompat;
+  let notifyCompatEntered;
+  const compatEntered = new Promise((resolve) => {
+    notifyCompatEntered = resolve;
+  });
   h.setCompatHandler(
     () =>
       new Promise((resolve) => {
+        notifyCompatEntered();
         releaseCompat = () =>
           resolve({
             ok: true,
@@ -1071,7 +1090,7 @@ test("confirm-install tags writeOutcome: not_started only on pre-write rejection
     installWriteProtocol: INSTALL_WRITE_PROTOCOL,
     previewId: p1.result.previewId,
   });
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  await compatEntered;
   h.setWorkshopOriginOverride("https://other-workshop.example");
   releaseCompat();
   const driftedConfirm = await driftedConfirmPromise;
@@ -1083,9 +1102,14 @@ test("confirm-install tags writeOutcome: not_started only on pre-write rejection
   // Restore origin and test overlay closed while verifyFrame is in flight -> zero writes, no reply to closed frame.
   h.setWorkshopOriginOverride("");
   let releaseClosedCompat;
+  let notifyClosedCompatEntered;
+  const closedCompatEntered = new Promise((resolve) => {
+    notifyClosedCompatEntered = resolve;
+  });
   h.setCompatHandler(
     () =>
       new Promise((resolve) => {
+        notifyClosedCompatEntered();
         releaseClosedCompat = () =>
           resolve({
             ok: true,
@@ -1108,10 +1132,10 @@ test("confirm-install tags writeOutcome: not_started only on pre-write rejection
       previewId: p1.result.previewId,
     },
   });
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  await closedCompatEntered;
   h.closeOverlayViaCloseMessage();
   releaseClosedCompat();
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  for (let i = 0; i < 8; i += 1) await Promise.resolve();
   assert.equal(h.getWorldbookWrites(), 0, "closed session must not enter write handler");
   assert.equal(
     h.posted.slice(beforeCloseCount).some((m) => m.payload?.requestId === "closed-confirm"),

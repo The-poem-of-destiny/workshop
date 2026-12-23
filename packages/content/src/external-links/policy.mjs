@@ -89,7 +89,7 @@ export function isDynamicUrlCandidate(value) {
   return DYNAMIC_URL_PATTERN.test(String(value ?? ""));
 }
 
-function parseHttpLikeUrl(value) {
+export function parseHttpLikeUrl(value) {
   const raw = String(value ?? "").trim();
   if (!raw || raw.length > 4096) return null;
 
@@ -107,6 +107,41 @@ function parseHttpLikeUrl(value) {
   if (!url.hostname) return null;
 
   return url;
+}
+
+/** Return an href with any URL username/password stripped so credentials never leak into records or reports. */
+export function stripUrlCredentials(urlOrValue) {
+  const url = urlOrValue instanceof URL ? urlOrValue : parseHttpLikeUrl(urlOrValue);
+  if (!url) return String(urlOrValue ?? "");
+  if (!url.username && !url.password) return url.href;
+  const sanitized = new URL(url.href);
+  sanitized.username = "";
+  sanitized.password = "";
+  return sanitized.href;
+}
+
+const SCHEME_BOUNDARY_PREV_CHAR = /[a-z0-9+.:/-]/i;
+// Matches explicit http(s)://... or protocol-relative //... URLs (IPv6, IPv4,
+// userinfo@host, or domain with explicit path/port/query/hash) without RegExp
+// lookbehind so Safari 14-16.3 / iOS 14-16.3 WebViews parse cleanly.
+const DIRECT_HTTP_URL_PATTERN =
+  /(?:https?:\/\/[^\s<>"'`\\，。；：！？、（）【】《》“”‘’]+|\/\/(?:(?:[^\s/@"'`<>\\，。；：！？、（）【】《》“”‘’]{1,256}@)(?:\[[0-9a-f:]+\]|(?:\d{1,3}\.){3}\d{1,3}|(?:[a-z0-9-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]{2,}))(?:[/:?#][^\s<>"'`\\，。；：！？、（）【】《》“”‘’]*)?|(?:\[[0-9a-f:]+\]|(?:\d{1,3}\.){3}\d{1,3})(?:[/:?#][^\s<>"'`\\，。；：！？、（）【】《》“”‘’]*)?|(?:[a-z0-9-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]{2,})[/:?#][^\s<>"'`\\，。；：！？、（）【】《》“”‘’]*))/giu;
+
+/** Extract direct plain-text http(s) and protocol-relative URLs without false-positiving on JS `//` comments or `ftp://`. */
+export function findDirectHttpUrls(text) {
+  const value = String(text ?? "");
+  const items = [];
+  DIRECT_HTTP_URL_PATTERN.lastIndex = 0;
+  for (let match = DIRECT_HTTP_URL_PATTERN.exec(value); match; match = DIRECT_HTTP_URL_PATTERN.exec(value)) {
+    const raw = match[0];
+    if (raw.startsWith("//") && match.index > 0 && SCHEME_BOUNDARY_PREV_CHAR.test(value[match.index - 1])) {
+      continue;
+    }
+    const url = trimTrailingUrlPunctuation(raw);
+    if (!url) continue;
+    items.push({ url, index: match.index, end: match.index + url.length });
+  }
+  return items;
 }
 
 /**
@@ -136,7 +171,7 @@ function isIpHost(hostname) {
 
 /** Trim the trailing punctuation a prose sentence leaves on a bare URL. */
 export function trimTrailingUrlPunctuation(value) {
-  let candidate = String(value).replace(/[.,;:!?，。；：！？、]+$/u, "");
+  let candidate = String(value);
   const pairs = [
     ["(", ")"],
     ["[", "]"],
@@ -149,11 +184,16 @@ export function trimTrailingUrlPunctuation(value) {
     return count;
   };
 
-  for (const [open, close] of pairs) {
-    while (candidate.endsWith(close) && countOf(candidate, close) > countOf(candidate, open)) {
-      candidate = candidate.slice(0, -1);
+  let previous;
+  do {
+    previous = candidate;
+    candidate = candidate.replace(/[.,;:!?，。；：！？、]+$/u, "");
+    for (const [open, close] of pairs) {
+      while (candidate.endsWith(close) && countOf(candidate, close) > countOf(candidate, open)) {
+        candidate = candidate.slice(0, -1);
+      }
     }
-  }
+  } while (candidate !== previous);
 
   return candidate;
 }

@@ -10,25 +10,25 @@ import { inspectCharInfoManagedV2Block } from "../ejs-checker/policy-config.mjs"
 import { parseEjs, parseRegex, parseWorldbookHtml } from "../ejs-checker/syntax.mjs";
 import {
   classifyExternalLink,
+  findDirectHttpUrls,
   isScriptLinkObservation,
   LINK_SOURCE,
   LINK_TRUST,
   LINK_USAGE,
   normalizeExternalLinkUrl,
   normalizeProjectDiscordThreadUrl,
+  parseHttpLikeUrl,
+  stripUrlCredentials,
   trimTrailingUrlPunctuation,
 } from "./policy.mjs";
 
 export { isScriptLinkObservation };
 
-const TEXT_URL_PATTERN =
-  /(?:https?:\/\/[^\s<>"'`，。；：！？、（）【】《》“”‘’]+|(?<![a-z0-9+.:/-])\/\/(?:[^\s/@"'`<>\\，。；：！？、（）【】《》“”‘’]{1,256}@)?(?:\[[0-9a-f:]+\]|(?:\d{1,3}\.){3}\d{1,3}|(?:[a-z0-9-]+\.)+(?:[a-z]{2,}|xn--[a-z0-9-]{2,}))(?:[/:?#][^\s<>"'`，。；：！？、（）【】《》“”‘’]*|(?=$|[\s<>"'`)\]},;，。；：！？、（）【】《》“”‘’])(?!\s*=)))/giu;
-
 const EXECUTABLE_HTML_FALLBACK_PATTERN =
-  /<(?:script|iframe|embed|object)\b|<[a-z][^>]*\bon[a-z]{2,}\s*=|\bjavascript\s*:/i;
+  /<(?:script|iframe|embed|object)\b|<[a-z][^<>]*\bon[a-z]{2,}\s*=|\bjavascript\s*:/i;
 
 const EXECUTABLE_JS_FALLBACK_PATTERN =
-  /\b(?:fetch|import)\s*\(|\b(?:WebSocket|EventSource|XMLHttpRequest)\b|\b(?:window\s*\.\s*open|navigator\s*\.\s*sendBeacon|location\s*\.\s*(?:assign|replace))\s*\(|\blocation\s*\.\s*href\s*=/;
+  /\b(?:fetch|import)\s*\(|\bfetch\s*`|\b(?:WebSocket|EventSource|XMLHttpRequest)\b|\b(?:window\s*\.\s*open|navigator\s*\.\s*sendBeacon|location\s*\.\s*(?:assign|replace))\s*\(|\blocation(?:\s*\.\s*href)?\s*=/;
 
 function hasExecutableFallbackContext(text, sourceType) {
   if (
@@ -98,26 +98,13 @@ export function collectProjectExternalLinks({
 
   const addRecord = (rawValue, { source, usage, index, action, skipIfScriptObserved = false }) => {
     const value = trimTrailingUrlPunctuation(String(rawValue ?? "").trim());
-    let url = normalizeExternalLinkUrl(value);
     // Rejected credentials/dynamic paths still need a visible observation,
     // with credentials stripped before storing the URL.
-    if (!url && /^(?:https?:\/\/|\/\/(?![/\\\s]))/i.test(value) && value.length <= 4096) {
-      try {
-        url = new URL(value.startsWith("//") ? `https:${value}` : value);
-      } catch {
-        return;
-      }
-    }
-    if (!url || (url.protocol !== "http:" && url.protocol !== "https:") || !url.hostname) return;
+    const url = normalizeExternalLinkUrl(value) ?? parseHttpLikeUrl(value);
+    if (!url) return;
 
     const decision = classifyExternalLink(value, usage);
-    if (url.username || url.password) {
-      url = new URL(url.href);
-      url.username = "";
-      url.password = "";
-    }
-
-    const href = url.href;
+    const href = stripUrlCredentials(url);
     const observation = {
       source,
       usage,
@@ -173,11 +160,8 @@ export function collectProjectExternalLinks({
   };
 
   const addTextLinks = (text, source, usage, action = undefined, { skipIfScriptObserved = false } = {}) => {
-    const value = String(text ?? "");
-    TEXT_URL_PATTERN.lastIndex = 0;
-    for (const match of value.matchAll(TEXT_URL_PATTERN)) {
-      const candidate = trimTrailingUrlPunctuation(match[0]);
-      addRecord(candidate, { source, usage, action, skipIfScriptObserved });
+    for (const item of findDirectHttpUrls(text)) {
+      addRecord(item.url, { source, usage, action, skipIfScriptObserved });
     }
   };
 
