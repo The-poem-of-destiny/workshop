@@ -138,18 +138,24 @@ function buildSeedSql() {
   `;
 }
 
-export function createHarness() {
-  const port = Number(process.env.E2E_PORT ?? 8812);
-  const host = process.env.E2E_HOST ?? "127.0.0.1";
+export function createHarness(options = {}) {
+  const port = Number(options.port ?? process.env.E2E_PORT ?? 8812);
+  const inspectorPort = Number(options.inspectorPort ?? process.env.E2E_INSPECTOR_PORT ?? 0);
+  const host = options.host ?? process.env.E2E_HOST ?? "127.0.0.1";
+  const shardLabel = options.shardLabel ?? process.env.E2E_SHARD_LABEL ?? "";
   const base = `http://${host}:${port}`;
   const tmp = mkdtempSync(path.join(os.tmpdir(), "workshop-e2e-"));
   // Keep D1/R2/DO state out of the default .wrangler directory so preview servers keep their own data.
-  const stateDir = process.env.E2E_STATE_DIR ?? mkdtempSync(path.join(os.tmpdir(), "workshop-e2e-state-"));
-  const ownsStateDir = !process.env.E2E_STATE_DIR;
+  const stateDir =
+    options.stateDir ?? process.env.E2E_STATE_DIR ?? mkdtempSync(path.join(os.tmpdir(), "workshop-e2e-state-"));
+  const ownsStateDir = !options.stateDir && !process.env.E2E_STATE_DIR;
   const screenshotDir = process.env.E2E_SCREENSHOT_DIR ?? "";
   const logFile = path.join(tmp, "wrangler.log");
   const passed = [];
   let server;
+  let activeBrowser = null;
+  let stopped = false;
+  let serverExited = Promise.resolve();
 
   function wrangler(args, input) {
     const result = spawnSync("pnpm", ["--filter", "@workshop/worker", "exec", "wrangler", ...args], {
@@ -223,6 +229,7 @@ export function createHarness() {
         "CACHE_TTL_PUBLIC_SECONDS:3",
         "--port",
         String(port),
+        ...(inspectorPort > 0 ? ["--inspector-port", String(inspectorPort)] : []),
         "--persist-to",
         stateDir,
         "--log-level",
@@ -237,18 +244,28 @@ export function createHarness() {
     );
     server.stdout.pipe(log);
     server.stderr.pipe(log);
+    serverExited = new Promise((resolve) => {
+      server.once("exit", resolve);
+      server.once("error", resolve);
+    });
     await waitForWorker();
     wrangler(["d1", "execute", "DB", "--local", "--persist-to", stateDir, "--command", buildSeedSql()]);
   }
 
-  function stop() {
-    if (server?.pid) {
+  function signalServer(sig = "SIGTERM") {
+    if (server?.pid && server.exitCode === null) {
       try {
-        process.kill(-server.pid, "SIGTERM");
+        process.kill(-server.pid, sig);
       } catch {
         /* already exited */
       }
     }
+  }
+
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    signalServer("SIGTERM");
     if (process.env.E2E_DEBUG) {
       try {
         console.error(readFileSync(logFile, "utf8"));
@@ -260,15 +277,29 @@ export function createHarness() {
     if (ownsStateDir) rmSync(stateDir, { recursive: true, force: true });
   }
 
+  async function close(timeoutMs = 3_000) {
+    if (activeBrowser) {
+      const browser = activeBrowser;
+      activeBrowser = null;
+      await Promise.race([browser.close().catch(() => {}), sleep(timeoutMs)]);
+    }
+    signalServer("SIGTERM");
+    await Promise.race([serverExited, sleep(Math.min(1_500, timeoutMs))]);
+    stop();
+  }
+
   async function check(name, fn) {
     await fn();
     passed.push(name);
-    console.log(`ok ${passed.length} - ${name}`);
+    const prefix = shardLabel ? `[${shardLabel}] ` : "";
+    console.log(`${prefix}ok ${passed.length} - ${name}`);
   }
 
   async function runWithBrowser(executablePath, fn) {
     const browser = await chromium.launch({ headless: true, executablePath });
+    activeBrowser = browser;
     const browserDiagnostics = [];
+    const shardTag = shardLabel ? `${shardLabel.replace(/[^a-zA-Z0-9_-]+/g, "-")}-` : "";
     async function observePage(page, { allowIntroSplash = false } = {}) {
       if (!allowIntroSplash) {
         await page.addInitScript(() => {
@@ -292,7 +323,7 @@ export function createHarness() {
           console.error(
             `Browser failure DOM ${page.url()}: ${((await page.locator("body").textContent()) ?? "").slice(0, 12_000)}`,
           );
-          await screenshot(page, `failure-${index}`);
+          await screenshot(page, `${shardTag}failure-${index}`);
         }
       }
       throw error;
@@ -306,7 +337,8 @@ export function createHarness() {
         );
         await context.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {});
       }
-      await browser.close();
+      activeBrowser = null;
+      await browser.close().catch(() => {});
     }
   }
 
@@ -321,6 +353,7 @@ export function createHarness() {
     check,
     start,
     stop,
+    close,
     runWithBrowser,
   };
 

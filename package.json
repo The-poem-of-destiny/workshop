@@ -9,6 +9,7 @@
     "preview:debug": "node tools/preview-debug.mjs",
     "check": "node tools/run-check.mjs all",
     "check:static": "node tools/run-check.mjs static",
+    "check:migrate": "node tools/run-check.mjs migrate",
     "check:workspace": "node tools/check-workspace.mjs",
     "check:architecture": "node apps/worker/tools/check-architecture.mjs",
     "check:unused": "knip --no-progress --treat-config-hints-as-errors",
