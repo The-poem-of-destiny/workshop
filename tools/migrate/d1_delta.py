@@ -43,6 +43,7 @@ ORDERED_BUSINESS_TABLES = (
     "audit_events",
     "user_notifications",
     "author_submission_tokens",
+    "startup_block_daily",
     "oauth_flows",
     "sessions",
 )

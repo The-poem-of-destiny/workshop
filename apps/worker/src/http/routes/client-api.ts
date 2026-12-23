@@ -1,4 +1,9 @@
-import { companionScriptIdSchema, companionVersionSchema } from "@workshop/contracts";
+import {
+  companionScriptIdSchema,
+  companionVersionSchema,
+  STARTUP_BLOCK_MAX_BODY_BYTES,
+  startupBlockedRequestSchema,
+} from "@workshop/contracts";
 import { Hono } from "hono";
 import { dataClient } from "../../data-client";
 import type { Env } from "../../env";
@@ -40,6 +45,32 @@ clientApiRoutes.get("/compatibility", async (c) => {
     c.header("cache-control", "public, max-age=5, stale-if-error=0");
   }
   return c.json(result);
+});
+
+clientApiRoutes.post("/startup-blocked", async (c) => {
+  const contentLength = c.req.header("content-length");
+  if (contentLength !== undefined) {
+    const declaredBytes = Number(contentLength);
+    if (!Number.isInteger(declaredBytes) || declaredBytes < 0 || declaredBytes > STARTUP_BLOCK_MAX_BODY_BYTES) {
+      return jsonError(c, "bad_request", "Invalid startup block report");
+    }
+  }
+  const rawBody = await c.req.text().catch(() => null);
+  if (rawBody === null || new TextEncoder().encode(rawBody).byteLength > STARTUP_BLOCK_MAX_BODY_BYTES) {
+    return jsonError(c, "bad_request", "Invalid startup block report");
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(rawBody);
+  } catch {
+    return jsonError(c, "bad_request", "Invalid startup block report");
+  }
+  const parsed = startupBlockedRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    return jsonError(c, "bad_request", "Invalid startup block report");
+  }
+  await dataClient(c.executionCtx).distributionRecordStartupBlock(parsed.data.source, c.req.header("user-agent"));
+  return c.body(null, 204);
 });
 
 export const siteRoutes = new Hono<{ Bindings: Env }>();

@@ -330,3 +330,19 @@ export const companionVersionRecordSchema = companionVersionInputSchema.extend({
 
 export type CompanionVersionInput = z.infer<typeof companionVersionInputSchema>;
 export type CompanionVersionRecord = z.infer<typeof companionVersionRecordSchema>;
+
+// ---------------------------------------------------------------------------
+// Client startup-blocked telemetry
+// ---------------------------------------------------------------------------
+
+export const STARTUP_BLOCK_MAX_BODY_BYTES = 256;
+export const STARTUP_BLOCK_SOURCES = ["script", "web"] as const;
+export const startupBlockSourceSchema = z.enum(STARTUP_BLOCK_SOURCES);
+export type StartupBlockSource = z.infer<typeof startupBlockSourceSchema>;
+
+export const startupBlockedRequestSchema = z
+  .object({
+    source: startupBlockSourceSchema,
+    check: z.literal("layout"),
+  })
+  .strict();

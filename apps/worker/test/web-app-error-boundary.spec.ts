@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 import { type Component, createElement, type ErrorInfo, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -24,6 +26,7 @@ const { AppErrorBoundary, renderStartupFailure } = (await import(boundaryModuleP
 };
 
 const webIndexHtmlPath = resolve(fileURLToPath(new URL("../web/index.html", import.meta.url)));
+const webHeadersPath = resolve(fileURLToPath(new URL("../web/public/_headers", import.meta.url)));
 
 function createFakeDom() {
   let reloadCalls = 0;
@@ -273,16 +276,28 @@ describe("renderStartupFailure", () => {
 });
 
 describe("web/index.html standalone compatibility fallback", () => {
-  it("stays CSP-compliant with zero inline scripts and matches Chromium 111 / Safari 16.4 CSS probe", () => {
+  it("stays CSP-compliant with hashed ES5 telemetry script and matches Chromium 111 / Safari 16.4 CSS probe", () => {
     const html = readFileSync(webIndexHtmlPath, "utf8");
+    const headers = readFileSync(webHeadersPath, "utf8");
 
-    // No inline <script> (only module script with src) and no inline event handlers.
+    // Module script uses src with empty body; at most one inline ES5 telemetry script whose sha256 is in CSP.
     const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
-    expect(scripts.length).toBeGreaterThan(0);
-    for (const [, attrs, body] of scripts) {
-      expect(attrs).toMatch(/\bsrc=/i);
-      expect(body!.trim()).toBe("");
-    }
+    expect(scripts).toHaveLength(2);
+    const [moduleAttrs, moduleBody] = scripts[0]!.slice(1);
+    expect(moduleAttrs).toMatch(/\bsrc=/i);
+    expect(moduleBody!.trim()).toBe("");
+
+    const [inlineAttrs, inlineBody] = scripts[1]!.slice(1);
+    expect(inlineAttrs).not.toMatch(/\bsrc=/i);
+    expect(inlineAttrs).not.toMatch(/\btype=/i);
+    expect(inlineBody!.trim()).not.toBe("");
+    expect(inlineBody).not.toMatch(/\b(?:let|const)\b|=>|`|\?\./);
+
+    const inlineHash = `sha256-${createHash("sha256").update(inlineBody!, "utf8").digest("base64")}`;
+    const cspLine = headers.split("\n").find((line) => line.includes("Content-Security-Policy:")) ?? "";
+    const scriptSrc = /script-src\s+([^;]+)/.exec(cspLine)?.[1] ?? "";
+    expect(scriptSrc).not.toContain("'unsafe-inline'");
+    expect(scriptSrc).toContain(`'${inlineHash}'`);
     expect(html).not.toMatch(/\bon[a-z]+\s*=/i);
 
     // Static fallback panel + noscript block exist.
@@ -297,5 +312,119 @@ describe("web/index.html standalone compatibility fallback", () => {
     // Unlayered .cw-static-fallback must NOT set `display`, otherwise it overrides `@layer cw-compat-probe`.
     const staticFallbackBlock = /\.cw-static-fallback\s*\{([^}]*)\}/.exec(html)?.[1] ?? "";
     expect(staticFallbackBlock).not.toMatch(/\bdisplay\s*:/i);
+  });
+
+  it("reports direct-visit layout block once per UTC day and skips embedded or hidden fallback", () => {
+    const html = readFileSync(webIndexHtmlPath, "utf8");
+    const inlineBody = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)][1]![2]!;
+
+    function runSnippet({
+      search = "",
+      display = "block",
+      storageMap = new Map<string, string>(),
+      storageThrows = false,
+      hasSendBeacon = true,
+      sendBeaconReturn = true,
+    } = {}) {
+      const beacons: Array<{ url: string; body: string }> = [];
+      const xhrs: Array<{ method: string; url: string; headers: Record<string, string>; body: string }> = [];
+      const localStorageMock = storageThrows
+        ? {
+            getItem() {
+              throw new Error("blocked");
+            },
+            setItem() {
+              throw new Error("blocked");
+            },
+          }
+        : {
+            getItem: (k: string) => storageMap.get(k) ?? null,
+            setItem: (k: string, v: string) => {
+              storageMap.set(k, String(v));
+            },
+          };
+
+      class FakeXhr {
+        method = "";
+        url = "";
+        headers: Record<string, string> = {};
+        open(method: string, url: string) {
+          this.method = method;
+          this.url = url;
+        }
+        setRequestHeader(name: string, value: string) {
+          this.headers[name] = value;
+        }
+        send(body: string) {
+          xhrs.push({ method: this.method, url: this.url, headers: this.headers, body });
+        }
+      }
+
+      const windowMock = {
+        location: { search },
+        localStorage: localStorageMock,
+        getComputedStyle: () => ({ display }),
+      };
+
+      runInNewContext(inlineBody, {
+        window: windowMock,
+        document: { getElementById: (id: string) => (id === "cw-compat-fallback" ? {} : null) },
+        navigator: hasSendBeacon
+          ? {
+              sendBeacon: (url: string, body: string) => {
+                beacons.push({ url, body });
+                return sendBeaconReturn;
+              },
+            }
+          : {},
+        XMLHttpRequest: FakeXhr,
+        Date,
+      });
+
+      return { beacons, xhrs, storageMap };
+    }
+
+    // 1. Visible fallback on direct visit reports once via sendBeacon and dedupes for UTC day
+    const sharedStorage = new Map<string, string>();
+    const first = runSnippet({ storageMap: sharedStorage });
+    expect(first.beacons).toEqual([
+      { url: "/api/v1/client/startup-blocked", body: '{"source":"web","check":"layout"}' },
+    ]);
+    expect(first.xhrs).toEqual([]);
+    const today = new Date().toISOString().slice(0, 10);
+    expect(sharedStorage.get("cw_startup_blocked_reported_day")).toBe(today);
+
+    const second = runSnippet({ storageMap: sharedStorage });
+    expect(second.beacons).toEqual([]);
+    expect(second.xhrs).toEqual([]);
+
+    // 2. Embedded iframe (?embed=1) skips reporting
+    const embedded = runSnippet({ search: "?embed=1&hostOrigin=https://example.com" });
+    expect(embedded.beacons).toEqual([]);
+    expect(embedded.xhrs).toEqual([]);
+
+    // 3. Hidden fallback (modern browser) skips reporting
+    const hidden = runSnippet({ display: "none" });
+    expect(hidden.beacons).toEqual([]);
+    expect(hidden.xhrs).toEqual([]);
+
+    // 4. Storage failure still reports once per page load
+    const noStorage = runSnippet({ storageThrows: true });
+    expect(noStorage.beacons).toHaveLength(1);
+
+    // 5. Fallback to XHR POST text/plain when sendBeacon is unavailable or returns false
+    const xhrFallback = runSnippet({ hasSendBeacon: false });
+    expect(xhrFallback.xhrs).toEqual([
+      {
+        method: "POST",
+        url: "/api/v1/client/startup-blocked",
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
+        body: '{"source":"web","check":"layout"}',
+      },
+    ]);
+
+    const beaconFalse = runSnippet({ sendBeaconReturn: false });
+    expect(beaconFalse.beacons).toHaveLength(1);
+    expect(beaconFalse.xhrs).toHaveLength(1);
   });
 });

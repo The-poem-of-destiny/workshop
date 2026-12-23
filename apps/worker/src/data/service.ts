@@ -95,6 +95,12 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
     return distribution.distributionClientCompatibility(this.guardedEnv, ...args);
   }
 
+  distributionRecordStartupBlock(
+    ...args: OperationArgs<Parameters<typeof distribution.distributionRecordStartupBlock>>
+  ) {
+    return distribution.distributionRecordStartupBlock(this.guardedEnv, ...args);
+  }
+
   distributionCommunityInviteUrl() {
     return distribution.distributionCommunityInviteUrl(this.guardedEnv);
   }

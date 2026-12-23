@@ -3,8 +3,10 @@ import {
   type CompanionVersionRecord,
   companionVersionRecordSchema,
   type Session,
+  type StartupBlockSource,
   serializeAuditDetail,
 } from "@workshop/contracts";
+import type { UserAgentBucket } from "@workshop/domain";
 import type { AuthenticatedSession } from "./sessions";
 
 interface ReleaseRow {
@@ -246,4 +248,20 @@ export async function publishCompanionVersion(
         ? "existing"
         : "conflict";
   return { status, record: stored };
+}
+
+export async function recordStartupBlockDaily(
+  db: D1Database,
+  day: string,
+  source: StartupBlockSource,
+  bucket: UserAgentBucket,
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO startup_block_daily (day, source, engine, major, platform, count)
+       VALUES (?, ?, ?, ?, ?, 1)
+       ON CONFLICT(day, source, engine, major, platform) DO UPDATE SET count = count + 1`,
+    )
+    .bind(day, source, bucket.engine, bucket.major, bucket.platform)
+    .run();
 }
