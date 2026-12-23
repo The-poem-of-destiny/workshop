@@ -8,7 +8,7 @@ import vm from "node:vm";
 import { extractErrorDetail } from "../../../packages/domain/src/error-location.ts";
 import { loadClient } from "./load-client.mjs";
 
-const client = await loadClient("diagnostics", "startup");
+const client = await loadClient("diagnostics", "host-runtime", "startup");
 
 let builtBundlePromise = null;
 let builtBundleDir = null;
@@ -206,10 +206,14 @@ function runBundle(code, options = {}) {
     sendBeacon = null,
     fetch: fetchImpl = null,
     localStorage: customLocalStorage = null,
+    hostExtras = {},
+    helperVersion,
+    computedStyleProvider,
   } = options;
 
   const logs = [];
   const messageListeners = [];
+  const resizeListeners = [];
   const buttonHandlers = new Map();
   const timers = [];
   let nextTimerId = 1;
@@ -221,11 +225,16 @@ function runBundle(code, options = {}) {
     innerHeight: 844,
     navigator: sendBeacon ? { userAgent, sendBeacon } : { userAgent },
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
-    getComputedStyle: () => ({
-      getPropertyValue(prop) {
-        return prop === "--cw-layout-ready" && layoutReady ? "1" : "";
-      },
-    }),
+    getComputedStyle: (el) => {
+      const extra = computedStyleProvider ? computedStyleProvider(el) : {};
+      return {
+        ...extra,
+        getPropertyValue(prop) {
+          if (prop === "--cw-layout-ready" && layoutReady) return "1";
+          return extra?.[prop] ?? "";
+        },
+      };
+    },
     requestAnimationFrame(cb) {
       if (rafQueue) {
         rafQueue.push(cb);
@@ -236,8 +245,15 @@ function runBundle(code, options = {}) {
     },
     addEventListener(type, fn) {
       if (type === "message") messageListeners.push(fn);
+      if (type === "resize") resizeListeners.push(fn);
     },
-    removeEventListener() {},
+    removeEventListener(type, fn) {
+      if (type === "resize") {
+        const idx = resizeListeners.indexOf(fn);
+        if (idx >= 0) resizeListeners.splice(idx, 1);
+      }
+    },
+    ...hostExtras,
   };
   if (includeJQuery) {
     hostWin.$ = (fn) => {
@@ -317,6 +333,7 @@ function runBundle(code, options = {}) {
     updateWorldbookWith: async () => {},
     createWorldbook: async () => {},
     getScriptId: () => "script-1",
+    ...(helperVersion !== undefined ? { getTavernHelperVersion: () => helperVersion } : {}),
   };
   sandbox.document = doc;
   sandbox.globalThis = sandbox;
@@ -327,6 +344,7 @@ function runBundle(code, options = {}) {
     logs,
     timers,
     messageListeners,
+    resizeListeners,
     buttonHandlers,
     storage,
     mutationObservers,
@@ -365,6 +383,72 @@ test("parseEngineMajor extracts Chromium, Safari Version, and AppleWebKit majors
     "未知",
   );
   assert.equal(client.parseEngineMajor(undefined), "未知");
+});
+
+test("describeHostRuntime distinguishes TauriTavern, Tauri, SillyTavern, WebView, and browser shells without leaking URLs", () => {
+  assert.equal(
+    client.describeHostRuntime({
+      host: {
+        __TAURITAVERN_MOBILE_WINDOW_OPEN_COMPAT__: true,
+        location: { protocol: "tauri:" },
+        SillyTavern: { getContext: () => ({}) },
+      },
+      userAgent:
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/153.0.0.0 Mobile Safari/537.36",
+    }),
+    "TauriTavern(Android WebView, tauri:)",
+  );
+  assert.equal(
+    client.describeHostRuntime({
+      host: {
+        __TAURI_INTERNALS__: { invoke: async () => {} },
+        location: { protocol: "http:" },
+      },
+      userAgent: "Mozilla/5.0 (Windows NT 10.0) Chrome/153.0.0.0",
+    }),
+    "Tauri(http:)",
+  );
+  assert.equal(
+    client.describeHostRuntime({
+      host: {
+        location: { protocol: "https:", hostname: "tauri.localhost" },
+      },
+      userAgent: "Mozilla/5.0 (Linux; Android 14; wv) Chrome/153.0.0.0",
+    }),
+    "Tauri(Android WebView, https:)",
+  );
+  assert.equal(
+    client.describeHostRuntime({
+      host: {
+        location: { protocol: "https:" },
+        SillyTavern: { getContext: () => ({}) },
+      },
+      userAgent: "Mozilla/5.0 (Linux; Android 14) Chrome/153.0.0.0 Mobile Safari/537.36",
+    }),
+    "SillyTavern(浏览器, https:)",
+  );
+  assert.equal(
+    client.describeHostRuntime({
+      host: { location: { protocol: "https:" } },
+      hasSillyTavernContext: true,
+      userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148",
+    }),
+    "SillyTavern(iOS WebView, https:)",
+  );
+  assert.equal(
+    client.describeHostRuntime({
+      host: { Capacitor: {}, location: { protocol: "capacitor:" } },
+      userAgent: "Mozilla/5.0 (Linux; Android 14; wv) Chrome/153.0.0.0",
+    }),
+    "Capacitor(Android WebView, capacitor:)",
+  );
+  assert.equal(
+    client.describeHostRuntime({
+      host: { location: { protocol: "javascript:" } },
+      userAgent: "",
+    }),
+    "未知宿主",
+  );
 });
 
 test("jQuery-less boot cleans legacy nodes, mounts menu actions, opens native agreement dialog, and opens overlay", async () => {
@@ -459,24 +543,106 @@ test("deferred getBoundingClientRect tolerates transient 0x0 and fails only afte
   const frame1 = dom1.findAll(dom1.doc.getElementById("cw-overlay"), (n) => n.tag === "iframe")[0];
   assert.match(frame1.src, /^https:\/\/workshop\.example\//);
 
-  // Case 2: persistent 0x0 across 2 rAF ticks -> fails with WindowSizeError and does not persist agreement.
+  // Case 2: persistent 0x0 even after viewport fallback + 2 rAF ticks -> fails with WindowSizeError (fb=1 + containing-block flags), cleans up resize listener, and does not persist agreement.
   const dom2 = createDom({ rectProvider: () => ({ width: 0, height: 0 }) });
+  const origCreate2 = dom2.doc.createElement.bind(dom2.doc);
+  dom2.doc.createElement = (tag) => {
+    const el = origCreate2(tag);
+    const props = new Map();
+    el.style = {
+      props,
+      setProperty(name, value) {
+        props.set(name, String(value));
+      },
+    };
+    return el;
+  };
   const rafQueue2 = [];
-  const env2 = runBundle(code, { doc: dom2.doc, rafQueue: rafQueue2 });
+  const env2 = runBundle(code, {
+    doc: dom2.doc,
+    rafQueue: rafQueue2,
+    computedStyleProvider: (el) => {
+      if (el === dom2.doc.documentElement) return { translate: "0px 0px" };
+      if (el === dom2.doc.body) return { transform: "matrix(1, 0, 0, 1, 0, 0)" };
+      return {};
+    },
+  });
   env2.buttonHandlers.get("btn:命定创意工坊")();
-  const accept2 = dom2.findAll(
-    dom2.doc.getElementById("cw-agreement"),
-    (n) => n.tag === "button" && collectText(n).includes("同意并继续"),
-  )[0];
+  const agreement2 = dom2.doc.getElementById("cw-agreement");
+  assert.equal(agreement2.parentNode, dom2.doc.documentElement, "agreement dialog mounts on documentElement");
+  const accept2 = dom2.findAll(agreement2, (n) => n.tag === "button" && collectText(n).includes("同意并继续"))[0];
   accept2.dispatch("click");
   await new Promise((r) => setImmediate(r));
   rafQueue2.shift()(16);
   await new Promise((r) => setImmediate(r));
+  assert.equal(env2.resizeListeners.length, 1, "viewport fallback registers resize listener before final check");
   rafQueue2.shift()(32);
   await new Promise((r) => setImmediate(r));
   assert.equal(env2.storage.get("cw_agreement_accepted"), undefined);
   assert.equal(dom2.doc.getElementById("cw-overlay"), null);
-  assert.ok(env2.logs.some((entry) => entry.text.includes("检查窗口尺寸")));
+  assert.equal(env2.resizeListeners.length, 0, "WindowSizeError failure cleans up resize listener");
+  const sizeLog = env2.logs.find((entry) => entry.text.includes("检查窗口尺寸"));
+  assert.ok(sizeLog, "must log CW-WINDOW when frame stays 0x0");
+  assert.match(
+    sizeLog.text,
+    /WindowSizeError: mount=html conn=1\/1 ov=0x0 card=0x0 bar=0x0 fr=0x0 fb=1 .*html=translate body=transform/,
+    "WindowSizeError must report fb=1 geometry snapshot and containing-block flags",
+  );
+
+  // Case 3: Mounts on documentElement, recovers via viewport CSS vars when html collapses, cleans up resize listener, and logs host + helper version on failures.
+  const dom3 = createDom({
+    rectProvider: () => {
+      const overlay = dom3.doc.getElementById("cw-overlay");
+      const hasFallback = overlay?.style?.props?.get("--cw-host-height") === "844px";
+      return hasFallback ? { width: 390, height: 804 } : { width: 0, height: 0 };
+    },
+  });
+  const origCreateElement = dom3.doc.createElement.bind(dom3.doc);
+  dom3.doc.createElement = (tag) => {
+    const el = origCreateElement(tag);
+    const props = new Map();
+    el.style = {
+      props,
+      setProperty(name, value) {
+        props.set(name, String(value));
+      },
+    };
+    return el;
+  };
+  const rafQueue3 = [];
+  const env3 = runBundle(code, {
+    doc: dom3.doc,
+    rafQueue: rafQueue3,
+    storage: new Map([["cw_agreement_accepted", "true"]]),
+    hostExtras: { __TAURITAVERN__: true },
+    location: { href: "tauri://localhost/", origin: "tauri://localhost", protocol: "tauri:", pathname: "/" },
+    userAgent: "Mozilla/5.0 (Linux; Android 14; wv) AppleWebKit/537.36 Chrome/153.0.0.0 Mobile Safari/537.36",
+    helperVersion: "4.14.0",
+  });
+  env3.buttonHandlers.get("btn:命定创意工坊")();
+  await new Promise((r) => setImmediate(r));
+  const mountedOverlay = dom3.doc.getElementById("cw-overlay");
+  assert.equal(mountedOverlay.parentNode, dom3.doc.documentElement, "overlay mounts on documentElement to bypass body");
+  assert.equal(rafQueue3.length, 1);
+  rafQueue3.shift()(16);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(mountedOverlay.style.props.get("--cw-host-width"), "390px");
+  assert.equal(mountedOverlay.style.props.get("--cw-host-height"), "844px");
+  assert.equal(env3.resizeListeners.length, 1, "viewport fallback tracks host resize");
+  const frame3 = dom3.findAll(mountedOverlay, (n) => n.tag === "iframe")[0];
+  assert.match(frame3.src, /^https:\/\/workshop\.example\//);
+  // Trigger timeout to verify environment line includes host shell and TavernHelper version.
+  env3.runTimers(15000);
+  const timeoutLog = env3.logs.find((entry) => entry.text.includes("CW-START-TIMEOUT"));
+  assert.ok(timeoutLog);
+  assert.match(timeoutLog.text, /环境：宿主 TauriTavern\(Android WebView, tauri:\) · 助手 4\.14\.0 · 客户端 /);
+  // Closing overlay removes the fallback resize listener.
+  const closeBtn3 = dom3.findAll(mountedOverlay, (n) => n.className === "cw-close")[0];
+  closeBtn3.dispatch("click");
+  env3.runTimers(1500);
+  const leaveBtn3 = dom3.findAll(mountedOverlay, (n) => n.tag === "button" && collectText(n).includes("仍要关闭"))[0];
+  if (leaveBtn3) leaveBtn3.dispatch("click");
+  assert.equal(env3.resizeListeners.length, 0, "closing overlay cleans up resize listener");
 });
 
 test("CW-LAYOUT does not persist agreement and omits dismiss button; CW-ORIGIN skips 15s timeout", async () => {
@@ -643,7 +809,7 @@ test("CW-LAYOUT sends one anonymous startup-blocked report per UTC day without c
   assert.equal(env3.storage.get("cw_startup_blocked_reported_day"), undefined);
 });
 
-test("timeout panel offers dismiss button, retry without probe reopens without close-state, and buildStamp recovers before closeButton", async () => {
+test("timeout panel offers dismiss button, close button cancels pending retry, and buildStamp recovers before closeButton", async () => {
   const code = await getBuiltClientBundle();
   const dom = createDom();
   const env = runBundle(code, {
@@ -709,33 +875,21 @@ test("timeout panel offers dismiss button, retry without probe reopens without c
   const retryBtn = dom.findAll(panel, (n) => n.tag === "button" && collectText(n) === "重试")[0];
   assert.ok(retryBtn);
 
-  // Retry without a valid probe must close and reopen directly without querying close-state.
+  // Start retry (sets retry=true while awaiting close-state), then click top-right close button before close-state returns.
   retryBtn.dispatch("click");
-  await new Promise((r) => setImmediate(r));
-  assert.equal(
-    posted.some((m) => m.type === "cw:request-close-state"),
-    false,
-    "retry without probe must not send cw:request-close-state",
-  );
-  const reopenedOverlay = dom.doc.getElementById("cw-overlay");
-  assert.ok(reopenedOverlay, "retry must reopen overlay");
-  const reopenedFrame = dom.findAll(reopenedOverlay, (n) => n.tag === "iframe")[0];
-  assert.notEqual(reopenedFrame, frame, "retry must mount a fresh iframe");
-  const reopenedPosted = [];
-  reopenedFrame.contentWindow = { postMessage: (payload) => reopenedPosted.push(payload) };
-  const reopenedBar = dom.findAll(reopenedOverlay, (n) => n.className === "cw-bar")[0];
-  reopenedBar.children[1].dispatch("click");
-  const closeReq = reopenedPosted.find((m) => m.type === "cw:request-close-state");
-  assert.ok(closeReq, "close button on loaded frame still queries close-state");
+  const closeReq = posted.find((m) => m.type === "cw:request-close-state");
+  assert.ok(closeReq);
+  bar.children[1].dispatch("click");
+  // Now resolve close-state as clean (dirty: false) -> overlay must close and NOT reopen!
   for (const listener of env.messageListeners) {
     listener({
       origin: "https://workshop.example",
-      source: reopenedFrame.contentWindow,
+      source: frame.contentWindow,
       data: { type: "cw:close-state", requestId: closeReq.requestId, dirty: false },
     });
   }
   await new Promise((r) => setImmediate(r));
-  assert.equal(dom.doc.getElementById("cw-overlay"), null, "clean close-state closes reopened overlay");
+  assert.equal(dom.doc.getElementById("cw-overlay"), null, "clicking close button must cancel pending retry");
 
   // Reopen once more and verify 隐藏提示 dismisses the timeout panel without closing the overlay.
   env.buttonHandlers.get("btn:命定创意工坊")();

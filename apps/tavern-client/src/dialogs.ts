@@ -39,6 +39,10 @@ export function hostWindow(): Window {
   return window.parent !== window ? window.parent : window;
 }
 
+export function overlayMountRoot(doc: Document | null | undefined): HTMLElement | null {
+  return doc?.documentElement ?? doc?.body ?? null;
+}
+
 function nativeHostJQuery(doc: Document): WorkshopJQuery {
   const wrap = (el: HTMLElement | null) => {
     const api = {
@@ -144,9 +148,14 @@ export function showAgreement(): Promise<boolean> {
       ...PRIMARY_BUTTON_STYLE,
       marginLeft: "10px",
     });
+    const mountRoot = overlayMountRoot(doc);
+    if (!mountRoot) {
+      resolve(false);
+      return;
+    }
     $actions.append($cancel, $accept);
     $card.append($actions);
-    $overlay.append($card).appendTo(hostWindow().document.body);
+    $overlay.append($card).appendTo(mountRoot);
     const finish = (value: boolean) => {
       $overlay.remove();
       resolve(value);
@@ -199,9 +208,14 @@ export function showOriginSettings({ original, defaultOrigin, persistent, save }
       ...PRIMARY_BUTTON_STYLE,
       marginLeft: "10px",
     });
+    const mountRoot = overlayMountRoot(doc);
+    if (!mountRoot) {
+      resolve();
+      return;
+    }
     $actions.append($cancel, $save);
     $card.append($actions);
-    $overlay.append($card).appendTo(hostWindow().document.body);
+    $overlay.append($card).appendTo(mountRoot);
     const finish = () => {
       $overlay.remove();
       resolve();
@@ -309,7 +323,8 @@ export function showHostToast(
 ): (() => void) | null {
   const host = hostWindow();
   const doc = host.document;
-  if (!doc?.body) return null;
+  const mountRoot = overlayMountRoot(doc);
+  if (!doc || !mountRoot) return null;
 
   let stack = doc.getElementById(HOST_TOAST_STACK_ID);
   if (!stack) {
@@ -326,7 +341,7 @@ export function showHostToast(
       pointerEvents: "none",
       boxSizing: "border-box",
     });
-    doc.body.append(stack);
+    mountRoot.append(stack);
   }
 
   const toast = doc.createElement("div");

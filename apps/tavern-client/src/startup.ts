@@ -47,7 +47,7 @@ export function reportStartupBlocked(origin: string): void {
   }
 }
 
-export function monitorStartup(card: HTMLElement, frame: HTMLIFrameElement, retry: (ready: boolean) => void) {
+export function monitorStartup(card: HTMLElement, frame: HTMLIFrameElement, retry: () => void) {
   const doc = card.ownerDocument;
   const report = createWebReporter();
   let ready = false;
@@ -80,7 +80,7 @@ export function monitorStartup(card: HTMLElement, frame: HTMLIFrameElement, retr
     const again = doc.createElement("button");
     again.type = "button";
     again.textContent = "重试";
-    again.onclick = () => retry(ready);
+    again.onclick = retry;
     let helpNote: HTMLElement | undefined;
     const help = doc.createElement("button");
     help.type = "button";

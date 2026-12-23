@@ -1,5 +1,6 @@
 import { extractProjectEntries, isProjectRegexEntry, validateProjectContent } from "@workshop/domain";
 import { logProblem } from "./diagnostics.js";
+import { type HostRuntimeWindow, hasTauriBridge, isTauriTavernHost } from "./host-runtime.js";
 
 export function worldbookEntries(raw: unknown) {
   // Legacy downloads may have a bare array. New uploads require the entries envelope.
@@ -84,35 +85,12 @@ export function validateExternalUrl(rawUrl: unknown, allowedHttpOrigin: string):
   return parsed.toString();
 }
 
-export interface ExternalUrlHost {
-  __TAURI__?: {
-    core?: {
-      invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
-    };
-  };
-  __TAURI_INTERNALS__?: {
-    invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
-  };
-  __TAURITAVERN__?: unknown;
-  __TAURITAVERN_HOST__?: unknown;
-  __TAURITAVERN_MOBILE_WINDOW_OPEN_COMPAT__?: unknown;
+export interface ExternalUrlHost extends HostRuntimeWindow {
   open?: (url?: string | URL, target?: string, features?: string) => unknown;
 }
 
-function isTauriTavernHost(host: ExternalUrlHost): boolean {
-  return (
-    host.__TAURITAVERN_MOBILE_WINDOW_OPEN_COMPAT__ === true ||
-    Boolean(host.__TAURITAVERN__) ||
-    Boolean(host.__TAURITAVERN_HOST__)
-  );
-}
-
 export function hasNativeExternalOpener(host: ExternalUrlHost): boolean {
-  return (
-    typeof host.__TAURI__?.core?.invoke === "function" ||
-    typeof host.__TAURI_INTERNALS__?.invoke === "function" ||
-    isTauriTavernHost(host)
-  );
+  return hasTauriBridge(host) || isTauriTavernHost(host);
 }
 
 async function invokeTauriOpener(host: ExternalUrlHost, url: string): Promise<boolean> {
