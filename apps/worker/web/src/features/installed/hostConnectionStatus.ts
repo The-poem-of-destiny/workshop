@@ -23,6 +23,7 @@ export interface HostContext {
     state: "compatible" | "version_mismatch" | "client_unverified" | "channel_unavailable" | "unverified";
     required?: string;
     publishedAt?: string;
+    diagnostic?: string;
   };
   error?: string;
 }
@@ -61,7 +62,7 @@ function parseWorldbooks(value: unknown): ParsedHostWorldbooks | null {
 function parseCompatibility(value: unknown): HostContext["installCompatibility"] | false {
   if (value === undefined || value === null) return undefined;
   if (!isRecord(value)) return false;
-  const { state, required, publishedAt } = value;
+  const { state, required, publishedAt, diagnostic } = value;
   if (
     state !== "compatible" &&
     state !== "version_mismatch" &&
@@ -73,10 +74,13 @@ function parseCompatibility(value: unknown): HostContext["installCompatibility"]
   }
   if (required !== undefined && typeof required !== "string") return false;
   if (publishedAt !== undefined && typeof publishedAt !== "string") return false;
+  if (diagnostic !== undefined && typeof diagnostic !== "string") return false;
+  const trimmedDiagnostic = typeof diagnostic === "string" ? diagnostic.trim().slice(0, 200) : "";
   return {
     state,
     ...(typeof required === "string" ? { required } : {}),
     ...(typeof publishedAt === "string" && publishedAt.trim() ? { publishedAt: publishedAt.trim() } : {}),
+    ...(trimmedDiagnostic ? { diagnostic: trimmedDiagnostic } : {}),
   };
 }
 
@@ -228,8 +232,21 @@ export function installBlockReason(context: HostContext | null, embedded: boolea
     }
     case "channel_unavailable":
       return "当前工坊脚本的发布频道不可用。请联系工坊维护者确认频道后重新打开工坊。仍可浏览和扫描。";
-    default:
+    default: {
+      const diagnostic = compatibility?.diagnostic;
+      const httpMatch = diagnostic ? /^HTTP (\d{3})\b/.exec(diagnostic) : null;
+      const httpStatus = httpMatch ? Number(httpMatch[1]) : null;
+      const requestIdMatch = diagnostic ? /\s·\s([^\s]+)$/.exec(diagnostic) : null;
+      const requestIdSuffix = requestIdMatch ? `（错误编号：${requestIdMatch[1]}）` : "";
+      if (httpStatus !== null && httpStatus >= 500) {
+        const reason =
+          httpStatus === 502 || httpStatus === 503 || httpStatus === 504
+            ? "工坊服务暂时繁忙或正在恢复，暂无法验证脚本安装权限，请稍后重试。"
+            : "工坊服务器处理校验请求时出错，暂无法验证脚本安装权限，请稍后重试。";
+        return `${reason}${requestIdSuffix}仍可浏览和扫描。`;
+      }
       return "未能验证工坊脚本是否支持安装。请检查网络，确认使用最新工坊脚本后重新打开工坊。仍可浏览和扫描。";
+    }
   }
 }
 

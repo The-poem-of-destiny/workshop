@@ -467,11 +467,66 @@ async function manualStorage() {
 
 const manualAssociations = createManualAssociations(installationHost, manualStorage);
 
-async function checkInstallCompatibility(): Promise<{
+function sanitizeCompatDiagnosticToken(value: unknown, maxLength = 80): string {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim().slice(0, maxLength);
+  return !trimmed || /[\u0000-\u0020\u007f]/.test(trimmed) ? "" : trimmed;
+}
+
+type InstallCompatibilityResult = {
   state: "compatible" | "version_mismatch" | "client_unverified" | "channel_unavailable" | "unverified";
   required?: string;
   publishedAt?: string;
-}> {
+  diagnostic?: string;
+};
+
+function parseCompatSuccess(result: unknown): InstallCompatibilityResult {
+  if (!result || typeof result !== "object") return { state: "unverified" };
+  const record = result as Record<string, unknown>;
+  if (record.channel !== SCRIPT_CHANNEL) return { state: "unverified" };
+  const publishedAt =
+    typeof record.publishedAt === "string" && record.publishedAt.trim() ? record.publishedAt.trim() : undefined;
+  if (record.compatible === true && record.required === CLIENT_VERSION) {
+    return { state: "compatible", ...(publishedAt ? { publishedAt } : {}) };
+  }
+  if (record.compatible === false && record.reason === "channel_unavailable") {
+    return { state: "channel_unavailable" };
+  }
+  if (record.compatible === false && record.reason === "client_unverified") {
+    return { state: "client_unverified", ...(publishedAt ? { publishedAt } : {}) };
+  }
+  if (record.compatible === false && record.reason === "version_mismatch" && typeof record.required === "string") {
+    return { state: "version_mismatch", required: record.required, ...(publishedAt ? { publishedAt } : {}) };
+  }
+  return { state: "unverified" };
+}
+
+async function readCompatErrorDiagnostic(response: Response): Promise<string | undefined> {
+  const status = typeof response.status === "number" && response.status > 0 ? response.status : 0;
+  let bodyCode = "";
+  let bodyRequestId = "";
+  try {
+    const body: unknown = await response.json();
+    const errObj =
+      body && typeof body === "object" && !Array.isArray(body) ? (body as { error?: unknown }).error : null;
+    if (errObj && typeof errObj === "object" && !Array.isArray(errObj)) {
+      bodyCode = sanitizeCompatDiagnosticToken((errObj as { code?: unknown }).code, 64);
+      bodyRequestId = sanitizeCompatDiagnosticToken((errObj as { requestId?: unknown }).requestId, 128);
+    }
+  } catch {
+    // Non-JSON error response (e.g. proxy 502 HTML).
+  }
+  const headerRequestId = sanitizeCompatDiagnosticToken(
+    response.headers?.get?.("x-request-id") || response.headers?.get?.("cf-ray"),
+    128,
+  );
+  const requestId = bodyRequestId || headerRequestId;
+  const head = [status > 0 ? `HTTP ${status}` : "", bodyCode ? `(${bodyCode})` : ""].filter(Boolean).join(" ");
+  if (requestId) return head ? `${head} · ${requestId}` : requestId;
+  return head || undefined;
+}
+
+async function checkInstallCompatibility(): Promise<InstallCompatibilityResult> {
   const url = new URL("/api/v1/client/compatibility", workshopOrigin());
   url.searchParams.set("version", CLIENT_VERSION);
   url.searchParams.set("channel", SCRIPT_CHANNEL);
@@ -482,29 +537,16 @@ async function checkInstallCompatibility(): Promise<{
       cache: "no-store",
       ...(timeout.signal ? { signal: timeout.signal } : {}),
     });
-    if (response.ok) {
-      const result = await response.json();
-      if (result?.channel === SCRIPT_CHANNEL) {
-        const publishedAt =
-          typeof result.publishedAt === "string" && result.publishedAt.trim() ? result.publishedAt.trim() : undefined;
-        if (result.compatible === true && result.required === CLIENT_VERSION) {
-          return { state: "compatible", ...(publishedAt ? { publishedAt } : {}) };
-        }
-        if (result.compatible === false && result.reason === "channel_unavailable") {
-          return { state: "channel_unavailable" };
-        }
-        if (result.compatible === false && result.reason === "client_unverified") {
-          return { state: "client_unverified", ...(publishedAt ? { publishedAt } : {}) };
-        }
-        if (
-          result.compatible === false &&
-          result.reason === "version_mismatch" &&
-          typeof result.required === "string"
-        ) {
-          return { state: "version_mismatch", required: result.required, ...(publishedAt ? { publishedAt } : {}) };
-        }
-      }
-    }
+    if (response.ok) return parseCompatSuccess(await response.json());
+    const diagnostic = await readCompatErrorDiagnostic(response);
+    logProblem(
+      "CW-VERIFY",
+      "宿主通信",
+      "无法核实安装权限，服务端返回异常，仍可浏览和扫描",
+      new Error(diagnostic || `HTTP ${response.status}`),
+      "warn",
+    );
+    return { state: "unverified", ...(diagnostic ? { diagnostic } : {}) };
   } catch (error) {
     logProblem("CW-VERIFY", "宿主通信", "无法核实安装权限，仍可浏览和扫描", error, "warn");
   } finally {

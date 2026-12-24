@@ -686,6 +686,28 @@ describe("cw:context status summaries, probe eviction, and disjoint/full tokenSu
 
     const unverified = receive({ installCompatibility: { state: "unverified" } });
     expect(installBlockReason(unverified, true)).toContain("未能验证");
+    expect(installBlockReason(unverified, true)).toContain("请检查网络");
+
+    const unverified500 = receive({
+      installCompatibility: { state: "unverified", diagnostic: "HTTP 500 (internal_error) · req-compat-500" },
+    });
+    expect(unverified500?.installCompatibility?.diagnostic).toBe("HTTP 500 (internal_error) · req-compat-500");
+    const reason500 = installBlockReason(unverified500, true);
+    expect(reason500).toContain("服务器处理校验请求时出错");
+    expect(reason500).toContain("错误编号：req-compat-500");
+    expect(reason500).not.toContain("请检查网络");
+    expect(reason500).not.toContain("internal_error");
+
+    const unverified503 = receive({
+      installCompatibility: { state: "unverified", diagnostic: "HTTP 503 · cf-ray-503" },
+    });
+    const reason503 = installBlockReason(unverified503, true);
+    expect(reason503).toContain("暂时繁忙或正在恢复");
+    expect(reason503).toContain("错误编号：cf-ray-503");
+    expect(reason503).not.toContain("请检查网络");
+
+    // Non-string diagnostic field is rejected by runtime contract parser.
+    expect(receive({ installCompatibility: { state: "unverified", diagnostic: 123 } })).toBeNull();
 
     expect(
       hostConnectionStatus({ connected: false, duplicateHost: true, error: "检测到重复脚本" }, true),
