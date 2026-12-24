@@ -422,6 +422,7 @@ export function MyProjects({
             onDirtyChange={setCollectionDirty}
             canAuthor={canAuthor}
             projects={items}
+            projectsError={loadError}
             collections={collections}
             collectionsError={collectionsError}
             loading={loading}

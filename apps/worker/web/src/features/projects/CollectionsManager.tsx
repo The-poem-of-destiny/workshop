@@ -38,8 +38,74 @@ function focusConflict(element: HTMLDivElement | null) {
   element?.focus();
 }
 
+export function CollectionProjectsFieldset({
+  projects,
+  projectsError = null,
+  loading = false,
+  selectedIds,
+  saving,
+  projectsFull,
+  onToggleProject,
+  onReload,
+}: {
+  projects: AuthorProject[];
+  projectsError?: UserFacingError | null;
+  loading?: boolean;
+  selectedIds: readonly string[];
+  saving: boolean;
+  projectsFull: boolean;
+  onToggleProject: (projectId: string) => void;
+  onReload: () => void;
+}) {
+  return (
+    <fieldset className="m-0 rounded-lg border border-border px-3 py-2.5">
+      <legend className="px-1 text-compact text-muted">选择收录的本人作品（已选 {selectedIds.length} 个）</legend>
+      {projectsFull ? (
+        <p className="mb-1.5 mt-0 text-compact text-warning" role="status">
+          每个合集最多收录 {COLLECTION_LIMITS.maxProjectsPerCollection} 个作品。要换作品，请先取消勾选。
+        </p>
+      ) : null}
+      {loading && projects.length === 0 ? (
+        <p className={WS_STATE} role="status">
+          正在加载作品列表…
+        </p>
+      ) : projects.length === 0 && projectsError ? (
+        <InlineErrorBanner title="无法加载本人作品列表" error={projectsError} onRetry={onReload} retrying={loading} />
+      ) : projects.length === 0 ? (
+        <p className={WS_MUTED}>你还没有创建任何项目，可先保存空合集。</p>
+      ) : (
+        <div className="grid max-h-[200px] gap-1.5 overflow-y-auto">
+          {projects.map((item) => (
+            <label key={item.project.id} className={WS_CHECK_ROW}>
+              <input
+                type="checkbox"
+                className={WS_CHECKBOX}
+                checked={selectedIds.includes(item.project.id)}
+                disabled={saving || (projectsFull && !selectedIds.includes(item.project.id))}
+                onChange={() => onToggleProject(item.project.id)}
+              />
+              <span className="min-w-0 flex-auto [overflow-wrap:anywhere]">{item.project.title}</span>
+              <small className="ml-auto shrink-0 whitespace-nowrap text-dim">
+                {item.project.visibility === "public" && item.project.publishedVersionId ? "公开" : "未公开"}
+              </small>
+            </label>
+          ))}
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
 export function CollectionsManager({ projects, ...options }: CollectionManagerOptions & { projects: AuthorProject[] }) {
-  const { canAuthor = true, collections, collectionsError = null, loading, stale, onReload } = options;
+  const {
+    canAuthor = true,
+    collections,
+    collectionsError = null,
+    projectsError = null,
+    loading,
+    stale,
+    onReload,
+  } = options;
   const {
     draft,
     dispatch,
@@ -222,37 +288,16 @@ export function CollectionsManager({ projects, ...options }: CollectionManagerOp
                 onChange={(event) => dispatch({ type: "description", value: event.target.value })}
               />
             </label>
-            <fieldset className="m-0 rounded-lg border border-border px-3 py-2.5">
-              <legend className="px-1 text-compact text-muted">
-                选择收录的本人作品（已选 {selectedIds.length} 个）
-              </legend>
-              {projectsFull ? (
-                <p className="mb-1.5 mt-0 text-compact text-warning" role="status">
-                  每个合集最多收录 {COLLECTION_LIMITS.maxProjectsPerCollection} 个作品。要换作品，请先取消勾选。
-                </p>
-              ) : null}
-              {projects.length === 0 ? (
-                <p className={WS_MUTED}>你还没有创建任何项目，可先保存空合集。</p>
-              ) : (
-                <div className="grid max-h-[200px] gap-1.5 overflow-y-auto">
-                  {projects.map((item) => (
-                    <label key={item.project.id} className={WS_CHECK_ROW}>
-                      <input
-                        type="checkbox"
-                        className={WS_CHECKBOX}
-                        checked={selectedIds.includes(item.project.id)}
-                        disabled={saving || (projectsFull && !selectedIds.includes(item.project.id))}
-                        onChange={() => toggleProject(item.project.id)}
-                      />
-                      <span className="min-w-0 flex-auto [overflow-wrap:anywhere]">{item.project.title}</span>
-                      <small className="ml-auto shrink-0 whitespace-nowrap text-dim">
-                        {item.project.visibility === "public" && item.project.publishedVersionId ? "公开" : "未公开"}
-                      </small>
-                    </label>
-                  ))}
-                </div>
-              )}
-            </fieldset>
+            <CollectionProjectsFieldset
+              projects={projects}
+              projectsError={projectsError}
+              loading={loading}
+              selectedIds={selectedIds}
+              saving={saving}
+              projectsFull={projectsFull}
+              onToggleProject={toggleProject}
+              onReload={() => void onReload()}
+            />
           </div>
           <div className="flex justify-end gap-2 border-t border-border px-5 py-3.5">
             <Button
@@ -405,10 +450,18 @@ export function ProjectCollectionsField({
       <h3 className="m-0 text-base font-semibold text-ink">所属作品合集</h3>
       {conflict ? (
         <div key={conflict} role="alert" tabIndex={-1} ref={focusConflict}>
-          <Alert tone="warning">
-            项目的合集归属已在其他地方更新。本次未保存，仍保留你的勾选修改。
-            <br />
-            {conflict === "read-failed" ? "未能读取最新归属，请重试。" : "请先读取最新归属，再核对并保存。"}
+          <Alert tone="warning" className="flex flex-col gap-1.5">
+            <span>
+              项目的合集归属已在其他地方更新。本次未保存，仍保留你的勾选修改。
+              <br />
+              {conflict === "read-failed" ? "未能读取最新归属，请重试。" : "请先读取最新归属，再核对并保存。"}
+            </span>
+            {conflict === "read-failed" ? (
+              <>
+                <RequestIdBadge requestId={collectionsError?.requestId} tone="warning" className="mt-0 self-start" />
+                <DiagnosticDetails detail={collectionsError?.detail} tone="warning" className="mt-0.5" />
+              </>
+            ) : null}
           </Alert>
         </div>
       ) : recovery === "reloaded" ? (
@@ -421,7 +474,7 @@ export function ProjectCollectionsField({
           有勾选的合集已不可用，已从本次选择中移除。
         </p>
       ) : null}
-      {!collectionsLoading && collectionsError && collections.length > 0 ? (
+      {!conflict && !collectionsLoading && collectionsError && collections.length > 0 ? (
         <InlineErrorBanner
           title="合集列表刷新失败"
           error={collectionsError}

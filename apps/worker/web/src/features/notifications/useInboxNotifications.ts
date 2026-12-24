@@ -332,9 +332,10 @@ export function useInboxNotifications({
       setItems([]);
       setNextCursor(null);
       setError(null);
+      if (openRef.current && userId) setLoading(true);
       setFilter(next);
     },
-    [filter],
+    [filter, userId],
   );
 
   const changeCategory = useCallback(
@@ -343,9 +344,10 @@ export function useInboxNotifications({
       setItems([]);
       setNextCursor(null);
       setError(null);
+      if (openRef.current && userId) setLoading(true);
       setCategory(next);
     },
-    [category],
+    [category, userId],
   );
 
   const badgeUnreadCount = useMemo(

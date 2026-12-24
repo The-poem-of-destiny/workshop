@@ -31,8 +31,11 @@ const { ConfirmProvider } = (await import(confirmDialogPath)) as {
 const { Dialog } = (await import(dialogPath)) as {
   Dialog: ComponentType<{ open?: boolean; children?: unknown }>;
 };
-const { CollectionsManager, ProjectCollectionsField } = (await import(collectionsManagerPath)) as {
+const { CollectionsManager, CollectionProjectsFieldset, ProjectCollectionsField } = (await import(
+  collectionsManagerPath
+)) as {
   CollectionsManager: ComponentType<Record<string, unknown>>;
+  CollectionProjectsFieldset: ComponentType<Record<string, unknown>>;
   ProjectCollectionsField: ComponentType<Record<string, unknown>>;
 };
 const { InboxDialogContent } = (await import(inboxDialogPath)) as {
@@ -224,7 +227,42 @@ describe("Shared error primitives and false-empty-state guards", () => {
     expect(managerMarkup).toContain("无法加载作品合集");
     expect(managerMarkup).toContain("req-ui-99");
     expect(managerMarkup).not.toContain("还没有合集");
-    expect(managerMarkup).toMatch(/<button[^>]*disabled=""[^>]*>[^<]*(?:<svg[\s\S]*?<\/svg>)?新建合集<\/button>/);
+    const createButtons = [...managerMarkup.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)].filter(([, , body]) =>
+      Boolean(body?.includes("新建合集")),
+    );
+    expect(createButtons).toHaveLength(1);
+    expect(createButtons[0]![1]).toMatch(/\bdisabled(?:=""|\b)/);
+
+    const pickerErrorMarkup = renderToStaticMarkup(
+      createElement(CollectionProjectsFieldset, {
+        projects: [],
+        projectsError: sampleError,
+        loading: false,
+        selectedIds: [],
+        saving: false,
+        projectsFull: false,
+        onToggleProject: () => {},
+        onReload: () => {},
+      }),
+    );
+    expect(pickerErrorMarkup).toContain("无法加载本人作品列表");
+    expect(pickerErrorMarkup).toContain("req-ui-99");
+    expect(pickerErrorMarkup).not.toContain("你还没有创建任何项目");
+
+    const pickerLoadingMarkup = renderToStaticMarkup(
+      createElement(CollectionProjectsFieldset, {
+        projects: [],
+        projectsError: null,
+        loading: true,
+        selectedIds: [],
+        saving: false,
+        projectsFull: false,
+        onToggleProject: () => {},
+        onReload: () => {},
+      }),
+    );
+    expect(pickerLoadingMarkup).toContain("正在加载作品列表");
+    expect(pickerLoadingMarkup).not.toContain("你还没有创建任何项目");
 
     const fieldMarkup = renderToStaticMarkup(
       createElement(ProjectCollectionsField, {

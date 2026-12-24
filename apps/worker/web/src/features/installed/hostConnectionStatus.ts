@@ -75,7 +75,7 @@ function parseCompatibility(value: unknown): HostContext["installCompatibility"]
   if (required !== undefined && typeof required !== "string") return false;
   if (publishedAt !== undefined && typeof publishedAt !== "string") return false;
   if (diagnostic !== undefined && typeof diagnostic !== "string") return false;
-  const trimmedDiagnostic = typeof diagnostic === "string" ? diagnostic.trim().slice(0, 200) : "";
+  const trimmedDiagnostic = typeof diagnostic === "string" ? diagnostic.trim().slice(0, 256) : "";
   return {
     state,
     ...(typeof required === "string" ? { required } : {}),

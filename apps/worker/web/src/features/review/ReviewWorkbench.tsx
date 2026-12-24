@@ -7,6 +7,7 @@ import {
   withErrorPrefix,
 } from "../../api";
 import { InlineErrorBanner } from "../../components/ui/error-state";
+import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { ReviewDecisionDialog } from "./ReviewDecisionDialog";
 import { ReviewEvidence } from "./ReviewEvidence";
 import { ReviewQueue } from "./ReviewQueue";
@@ -105,23 +106,29 @@ export function ReviewWorkbench({
   const [loadingMyRecs, setLoadingMyRecs] = useState(true);
   const [myRecsError, setMyRecsError] = useState<UserFacingError | null>(null);
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
+  const myRecsGuard = useSessionRequestGuard();
   const loadMyRecs = useEffectEvent(() => {
+    const req = myRecsGuard.begin();
     setLoadingMyRecs(true);
     setMyRecsError(null);
     void api
       .myRecommendations()
       .then(
         (data) => {
+          if (!req.isCurrent()) return;
           setMyRecs(data);
           setMyRecsError(null);
         },
         (reason) => {
+          if (!req.isCurrent()) return;
           const formatted = withErrorPrefix("加载我的编辑推荐失败：", reason);
           setMyRecsError(formatted);
           onError(formatted);
         },
       )
-      .finally(() => setLoadingMyRecs(false));
+      .finally(() => {
+        if (req.isCurrent()) setLoadingMyRecs(false);
+      });
   });
   useEffect(() => {
     loadMyRecs();

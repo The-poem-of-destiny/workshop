@@ -268,6 +268,7 @@ export function ProjectTargetPicker({
             <div
               className="flex flex-col gap-1.5 rounded-md border border-danger-border/70 bg-danger-soft px-2.5 py-2 text-compact text-[#ffddd6]"
               role="alert"
+              onMouseDown={(event) => event.preventDefault()}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="min-w-0 [overflow-wrap:anywhere]">搜索失败：{searchError.message}</span>
@@ -275,7 +276,6 @@ export function ProjectTargetPicker({
                   type="button"
                   size="sm"
                   variant="secondary"
-                  onMouseDown={(event) => event.preventDefault()}
                   onClick={() => {
                     setSearchError(null);
                     setResults(null);

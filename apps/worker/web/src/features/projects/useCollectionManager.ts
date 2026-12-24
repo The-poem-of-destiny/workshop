@@ -16,6 +16,7 @@ export type CollectionManagerOptions = {
   canAuthor?: boolean;
   collections: AuthorCollection[];
   collectionsError?: UserFacingError | null;
+  projectsError?: UserFacingError | null;
   loading: boolean;
   stale: boolean;
   onReload: (scope?: "collection" | "collectionWrite") => Promise<void>;
