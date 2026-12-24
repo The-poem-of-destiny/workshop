@@ -1,6 +1,6 @@
 import type { InstallIntent } from "@workshop/contracts/install";
-import type { Group, Identity, InstallHost, RecordSet, Row, Snapshot } from "./install-model.js";
-import { identity, stable } from "./install-model.js";
+import type { Discovery, Group, Identity, InstallHost, RecordSet, Row, Snapshot } from "./install-model.js";
+import { identity, regexIdentity, stable, unversionedRegexProject } from "./install-model.js";
 
 // The helper retains a rule's ID but drops custom fields. Keep changing version
 // information out of the ID so presets keep referring to the same rule.
@@ -21,7 +21,7 @@ export function ruleIdentity(id: string | undefined, character: string): Identit
   };
 }
 
-function behavior(row: Row) {
+export function regexBehavior(row: Row) {
   const { id, script_name, ...fields } = row;
   return stable(fields);
 }
@@ -31,10 +31,31 @@ function behavior(row: Row) {
 function uniqueBehaviors(rows: Row[]) {
   const lookup = new Map<string, Row | null>();
   for (const row of rows) {
-    const key = behavior(row);
+    const key = regexBehavior(row);
     lookup.set(key, lookup.has(key) ? null : row);
   }
   return lookup;
+}
+
+function hasExistingProjectRegex(snapshot: Snapshot, found: Discovery, projectId: string): boolean {
+  for (const row of snapshot.regex) {
+    if (ruleIdentity(row.id, "")?.projectId === projectId) return true;
+    try {
+      if (regexIdentity(row)?.projectId === projectId) return true;
+    } catch {
+      if (unversionedRegexProject(row) === projectId) return true;
+    }
+  }
+  for (const group of found.groups.values()) {
+    if (
+      group.instance.projectId === projectId &&
+      group.regex.length > 0 &&
+      (!group.instance.location.character || group.instance.location.character === snapshot.character)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function matchedRules(previous: Row[], record: RecordSet | undefined, incoming: Row[], keys: string[]) {
@@ -53,7 +74,7 @@ function matchedRules(previous: Row[], record: RecordSet | undefined, incoming: 
     const next = uniqueBehaviors(incoming);
     const baseline = new Map(record?.baseline.regex.map((row) => [row.id, row]));
     incoming.forEach((row, i) => {
-      const signature = behavior(row);
+      const signature = regexBehavior(row);
       const prior = old.get(signature);
       if (!prior || !next.get(signature) || matches.has(keys[i]!)) return;
       if (stable(baseline.get(prior.id)) === stable(prior)) matches.set(keys[i]!, prior);
@@ -65,6 +86,7 @@ function matchedRules(previous: Row[], record: RecordSet | undefined, incoming: 
 export function planRuleIds(
   host: InstallHost,
   snapshot: Snapshot,
+  found: Discovery,
   intent: InstallIntent,
   old: Group | null | undefined,
   rows: Row[],
@@ -86,6 +108,9 @@ export function planRuleIds(
         "正文引用的正则仍在角色卡上，但无法核实世界书索引。请从备份恢复索引后重新扫描，或先卸载书中这份作品，再核对独立正则后重装。",
       );
   }
+  const projectId = intent.project?.id;
+  if (!previous.length && rows.length > 0 && projectId && hasExistingProjectRegex(snapshot, found, projectId))
+    throw new Error("当前角色卡已安装此作品的正则，请先核对并更新原安装");
   if (keys === undefined) {
     if (rows.length && (record?.regexRuleKeys || previous.some((row) => ruleIdentity(row.id, ""))))
       throw new Error("缺少工坊正则编号，请刷新工坊后重新获取作品");
@@ -105,9 +130,7 @@ export function planRuleIds(
     new Set(keys).size !== rows.length
   )
     throw new Error("作品正则编号不完整或重复，请重新获取作品");
-  const projectId = intent.project!.id;
-  if (!old && snapshot.regex.some((row) => ruleIdentity(row.id, "")?.projectId === projectId))
-    throw new Error("当前角色卡已安装此作品的正则，请先核对并更新原安装");
+  const keyedProjectId = intent.project!.id;
   const matches = matchedRules(previous, record, rows, keys);
   const copies = new Set(
     previous.flatMap((row) => {
@@ -132,7 +155,7 @@ export function planRuleIds(
       if (!encoded.test(prior.id)) legacyKeys.push([prior.id, key]);
       return { ...row, id: prior.id, enabled: prior.enabled };
     }
-    const id = `${prefix}_${projectId}_${copyId}_${key}`;
+    const id = `${prefix}_${keyedProjectId}_${copyId}_${key}`;
     if (!encoded.test(id) || occupied.has(id)) throw new Error("无法分配唯一工坊正则编号");
     return { ...row, id };
   });

@@ -938,6 +938,7 @@ function WorkshopApp() {
                 onError={setError}
                 subscriptionMutations={subscriptions}
                 installationState={host.installationState}
+                installationScan={host.context?.installationScan ?? null}
                 loggedIn={Boolean(me)}
                 currentUser={me}
                 installing={host.installing || host.installTarget !== null}

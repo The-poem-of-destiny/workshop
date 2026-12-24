@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./regex-format": "./src/regex-format.ts",
     "./start-pack": "./src/start-pack-entries.ts",
     "./worldbook-format": "./src/worldbook-format.ts"
   },
