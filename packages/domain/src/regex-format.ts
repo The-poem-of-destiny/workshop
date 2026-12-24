@@ -5,7 +5,6 @@ export interface RegexFormatContext {
 }
 
 const LEADING_WORKSHOP_PREFIX = /^(?:(?:\[工坊\]|\[WS\])\s*)+/;
-const LEADING_WORKSHOP_WITH_SPACE = /^(?:(?:\[工坊\]|\[WS\])\s+)+/;
 const LEADING_BRACKET_GROUP = /^\[[^[\]]+\]\s*/;
 const LEADING_LEGACY_TITLE_SEP = /^.+?\s+-\s+/;
 
@@ -37,21 +36,19 @@ export function formatRegexScriptName(rawName: string, context?: RegexFormatCont
 
   if (!rest) return `[工坊]${groupPrefix}未命名正则`;
   if (rest.startsWith(groupPrefix)) {
-    const afterGroup = rest.slice(groupPrefix.length);
-    return afterGroup.trim() ? `[工坊]${rest}` : `[工坊]${groupPrefix}未命名正则`;
+    const afterGroup = rest.slice(groupPrefix.length).trim();
+    return afterGroup ? `[工坊]${groupPrefix}${afterGroup}` : `[工坊]${groupPrefix}未命名正则`;
   }
   return `[工坊]${groupPrefix}${rest}`;
 }
 
-/** Strip leading `[工坊]`/`[WS]`, `[<分组>]`, or `<项目名> - ` prefixes for duplicate-name warning comparisons. */
+/** Strip leading `[工坊]`/`[WS]` and its group or legacy title prefix for duplicate-name warning comparisons. */
 export function normalizeRegexBaseName(name: string): string {
   if (typeof name !== "string") return "";
   const trimmed = name.trim();
-  const hasLegacyWorkshopSpace = LEADING_WORKSHOP_WITH_SPACE.test(trimmed);
+  if (!LEADING_WORKSHOP_PREFIX.test(trimmed)) return trimmed;
   let rest = trimmed.replace(LEADING_WORKSHOP_PREFIX, "").trim();
-  if (hasLegacyWorkshopSpace && LEADING_LEGACY_TITLE_SEP.test(rest)) {
-    rest = rest.replace(LEADING_LEGACY_TITLE_SEP, "").trim();
-  } else if (LEADING_BRACKET_GROUP.test(rest)) {
+  if (LEADING_BRACKET_GROUP.test(rest)) {
     rest = rest.replace(LEADING_BRACKET_GROUP, "").trim();
   } else if (LEADING_LEGACY_TITLE_SEP.test(rest)) {
     rest = rest.replace(LEADING_LEGACY_TITLE_SEP, "").trim();

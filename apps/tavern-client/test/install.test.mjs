@@ -3299,9 +3299,77 @@ test("blocks duplicate regex install for same project across cw2, recorded UUID,
     hManifest.manager.preview(unkeyedNewInstall("B")),
     /当前角色卡已安装此作品的正则，请先核对并更新原安装/,
   );
+
+  // 5. Existing cw2s_ card-paired regex and unversioned creative_workshop:<proj>:... regex both block new installs.
+  const hCw2s = keyedHarness();
+  hCw2s.state.regex = [
+    persistRegex({
+      id: `cw2s_dup-proj_${"1".repeat(32)}_${key}`,
+      script_name: "[工坊][重复校验作品]状态栏",
+      enabled: true,
+      find_regex: "old",
+      replace_string: "old",
+    }),
+  ];
+  await assert.rejects(hCw2s.manager.preview(keyedNewInstall()), /当前角色卡已安装此作品的正则，请先核对并更新原安装/);
+  await assert.rejects(
+    hCw2s.manager.preview(unkeyedNewInstall()),
+    /当前角色卡已安装此作品的正则，请先核对并更新原安装/,
+  );
+
+  const hUnversioned = keyedHarness();
+  hUnversioned.state.regex = [
+    persistRegex({
+      id: "creative_workshop:dup-proj:legacy-rule-1",
+      script_name: "[工坊] 重复校验作品 - 状态栏",
+      enabled: true,
+      find_regex: "old",
+      replace_string: "old",
+    }),
+  ];
+  await assert.rejects(hUnversioned.manager.preview(keyedNewInstall()), /安装位置存在冲突或无法识别的记录|当前角色卡/);
+  await assert.rejects(
+    hUnversioned.manager.preview(unkeyedNewInstall()),
+    /安装位置存在冲突或无法识别的记录|当前角色卡/,
+  );
+
+  // 6. Updating book B from pure-worldbook v1 to regex-bearing v2 is blocked once book A already installed v2 regex.
+  const hUpgrade = keyedHarness();
+  const bookV1 = (targetWorldbook) => ({
+    action: "install",
+    targetWorldbook,
+    project: { id: "upgrade-proj", version: "1", title: "升级测试作品" },
+    files: { worldbook: files("1").worldbook },
+  });
+  const instA = (await deliver(hUpgrade.manager, bookV1("A"))).instanceId;
+  const instB = (await deliver(hUpgrade.manager, bookV1("B"))).instanceId;
+  await deliver(hUpgrade.manager, {
+    action: "update",
+    instanceId: instA,
+    project: { id: "upgrade-proj", version: "2", title: "升级测试作品", regexKeys: [key] },
+    files: { worldbook: files("2").worldbook, regex: regexFile },
+  });
+  await assert.rejects(
+    hUpgrade.manager.preview({
+      action: "update",
+      instanceId: instB,
+      project: { id: "upgrade-proj", version: "2", title: "升级测试作品", regexKeys: [key] },
+      files: { worldbook: files("2").worldbook, regex: regexFile },
+    }),
+    /当前角色卡已安装此作品的正则，请先核对并更新原安装/,
+  );
+  await assert.rejects(
+    hUpgrade.manager.preview({
+      action: "update",
+      instanceId: instB,
+      project: { id: "upgrade-proj", version: "2", title: "升级测试作品" },
+      files: { worldbook: files("2").worldbook, regex: regexFile },
+    }),
+    /当前角色卡已安装此作品的正则，请先核对并更新原安装/,
+  );
 });
 
-test("warns on unclaimed same-name or same-behavior regex without overwriting and avoids false warning on in-place update", async () => {
+test("warns on unclaimed same-name or same-behavior regex without overwriting, ignores other Workshop projects, and avoids false warning on in-place update", async () => {
   const h = keyedHarness();
   const keyA = "a".repeat(32);
   const keyB = "b".repeat(32);
@@ -3362,6 +3430,26 @@ test("warns on unclaimed same-name or same-behavior regex without overwriting an
       "[工坊][星海物语]气泡样式",
     ],
   );
+
+  // Another Workshop project's bound regex with the same base name or behavior must NOT trigger an unclaimed warning.
+  const hPeer = keyedHarness();
+  await deliver(hPeer.manager, {
+    action: "install",
+    project: { id: "other-mod", version: "1", title: "另一工坊模组", regexKeys: [keyA] },
+    files: {
+      regex: JSON.stringify([{ id: "r1", scriptName: "状态栏美化", findRegex: "same-pat", replaceString: "same-rep" }]),
+    },
+  });
+  const peerInstallPreview = await hPeer.manager.preview({
+    action: "install",
+    project: { id: "star-sea", version: "1", title: "星海物语", regexKeys: [keyB] },
+    files: {
+      regex: JSON.stringify([{ id: "r2", scriptName: "状态栏美化", findRegex: "same-pat", replaceString: "same-rep" }]),
+    },
+  });
+  assert.equal(peerInstallPreview.warnings, undefined);
+  await hPeer.manager.confirm(peerInstallPreview.previewId);
+  assert.equal(hPeer.state.regex.length, 2);
 
   // Updating an existing legacy-named rule upgrades its name in place, preserves enabled=false, and emits no false warning.
   const hUpdate = keyedHarness();

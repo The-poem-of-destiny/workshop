@@ -1,8 +1,12 @@
-import type { InstallDiff, ProjectSummary } from "@workshop/contracts";
+import type { InstallDiff, InstallInstance, ProjectSummary } from "@workshop/contracts";
 import { type ComponentType, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { InstallState } from "../web/src/features/installed/projectInstallState";
+import {
+  canInstallToNewLocation,
+  type InstallScanRegexScope,
+  type InstallState,
+} from "../web/src/features/installed/projectInstallState";
 
 // Dynamic path indirection keeps apps/worker/tsconfig.json (non-JSX) clean while web/tsconfig.json typechecks .tsx.
 const installDialogStepsPath = "../web/src/features/installed/InstallDialogSteps.tsx";
@@ -40,7 +44,33 @@ function makeProject(entries: ProjectSummary["entries"]): ProjectSummary {
   };
 }
 
-function renderInstallCard(entries: ProjectSummary["entries"], state: InstallState): string {
+function makeInstance(overrides: Partial<InstallInstance> = {}): InstallInstance {
+  return {
+    instanceId: "inst-1",
+    projectId: "proj-1",
+    version: "v1",
+    source: "native",
+    state: "clean",
+    location: { worldbook: "主世界书", character: "card-a.png" },
+    entryCount: 2,
+    regexCount: 0,
+    startCount: 0,
+    ...overrides,
+  };
+}
+
+function makeScan(character: string | null, instances: InstallInstance[]): InstallScanRegexScope {
+  return {
+    scope: { worldbooks: ["主世界书"], character, regex: "current-character-only", otherCharacters: "not-scanned" },
+    instances,
+  };
+}
+
+function renderInstallCard(
+  entries: ProjectSummary["entries"],
+  state: InstallState,
+  installationScan: InstallScanRegexScope | null = null,
+): string {
   return renderToStaticMarkup(
     createElement(DetailInstallCard, {
       project: makeProject(entries),
@@ -50,6 +80,7 @@ function renderInstallCard(entries: ProjectSummary["entries"], state: InstallSta
       onUpdate: () => {},
       onUninstall: () => {},
       installationState: () => state,
+      installationScan,
       installing: false,
       installBlock: null,
       installedWorldbook: entries.worldbook > 0 && state !== "notInstalled" ? "主世界书" : null,
@@ -85,30 +116,57 @@ describe("diffEntryTitle", () => {
   });
 });
 
-describe("DetailInstallCard", () => {
-  it("hides '安装到新位置' for installed projects containing regex or lacking worldbook entries", () => {
-    const mixedMarkup = renderInstallCard({ worldbook: 2, regex: 1, start: 0 }, "upToDate");
+describe("DetailInstallCard & canInstallToNewLocation", () => {
+  it("hides '安装到新位置' when current card already has project regex or project has no worldbook", () => {
+    const currentCardRegexScan = makeScan("card-a.png", [
+      makeInstance({ location: { worldbook: "主世界书", character: "card-a.png" }, regexCount: 1 }),
+    ]);
+    const mixedMarkup = renderInstallCard({ worldbook: 2, regex: 1, start: 0 }, "upToDate", currentCardRegexScan);
     expect(mixedMarkup).not.toContain("安装到新位置");
     expect(mixedMarkup).toContain("已是最新");
     expect(mixedMarkup).toContain("卸载");
 
-    const pureRegexMarkup = renderInstallCard({ worldbook: 0, regex: 2, start: 0 }, "updateAvailable");
+    const pureRegexScan = makeScan("card-a.png", [
+      makeInstance({ location: { worldbook: null, character: "card-a.png" }, entryCount: 0, regexCount: 2 }),
+    ]);
+    const pureRegexMarkup = renderInstallCard({ worldbook: 0, regex: 2, start: 0 }, "updateAvailable", pureRegexScan);
     expect(pureRegexMarkup).not.toContain("安装到新位置");
     expect(pureRegexMarkup).toContain("更新");
     expect(pureRegexMarkup).toContain("卸载");
 
-    const pureStartMarkup = renderInstallCard({ worldbook: 0, regex: 0, start: 1 }, "upToDate");
+    const pureStartScan = makeScan("card-a.png", [
+      makeInstance({ location: { worldbook: null, character: "card-a.png" }, entryCount: 0, startCount: 1 }),
+    ]);
+    const pureStartMarkup = renderInstallCard({ worldbook: 0, regex: 0, start: 1 }, "upToDate", pureStartScan);
     expect(pureStartMarkup).not.toContain("安装到新位置");
     expect(pureStartMarkup).toContain("卸载");
   });
 
+  it("keeps '安装到新位置' when a mixed project only appears in another character's worldbook without regex on current card", () => {
+    const otherCardBookScan = makeScan("card-b.png", [
+      makeInstance({ location: { worldbook: "角色A世界书", character: null }, entryCount: 2, regexCount: 0 }),
+    ]);
+    const otherCardLinkedScan = makeScan("card-b.png", [
+      makeInstance({ location: { worldbook: "角色A世界书", character: "card-a.png" }, entryCount: 2, regexCount: 1 }),
+    ]);
+    const mixedProject = makeProject({ worldbook: 2, regex: 1, start: 0 });
+    expect(canInstallToNewLocation(mixedProject, "upToDate", otherCardBookScan)).toBe(true);
+    expect(canInstallToNewLocation(mixedProject, "upToDate", otherCardLinkedScan)).toBe(true);
+
+    const crossCardMarkup = renderInstallCard({ worldbook: 2, regex: 1, start: 0 }, "upToDate", otherCardBookScan);
+    expect(crossCardMarkup).toContain("安装到新位置");
+    expect(crossCardMarkup).toContain("已是最新");
+    expect(crossCardMarkup).toContain("卸载");
+  });
+
   it("keeps '安装到新位置' for installed pure-worldbook projects and primary install button when not installed", () => {
-    const pureBookMarkup = renderInstallCard({ worldbook: 3, regex: 0, start: 0 }, "upToDate");
+    const pureBookScan = makeScan("card-a.png", [makeInstance({ entryCount: 3, regexCount: 0 })]);
+    const pureBookMarkup = renderInstallCard({ worldbook: 3, regex: 0, start: 0 }, "upToDate", pureBookScan);
     expect(pureBookMarkup).toContain("安装到新位置");
     expect(pureBookMarkup).toContain("已是最新");
     expect(pureBookMarkup).toContain("卸载");
 
-    const notInstalledRegexMarkup = renderInstallCard({ worldbook: 0, regex: 1, start: 0 }, "notInstalled");
+    const notInstalledRegexMarkup = renderInstallCard({ worldbook: 0, regex: 1, start: 0 }, "notInstalled", null);
     expect(notInstalledRegexMarkup).toContain("安装到角色卡 / 世界书");
     expect(notInstalledRegexMarkup).not.toContain("卸载");
   });

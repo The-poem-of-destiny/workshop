@@ -29,11 +29,13 @@ import {
   type Plan,
   REGEX_RECORD,
   type Row,
+  regexIdentity,
   requireOpeningWriter,
   type SessionComparison,
   type Snapshot,
   stable,
   startDifferences,
+  unversionedRegexProject,
 } from "./install-model.js";
 import { regexEntries, worldbookEntries } from "./lib.js";
 import { planRuleIds, regexBehavior, ruleIdentity, standaloneRegexTarget, verifyRuleScope } from "./regex-identity.js";
@@ -795,14 +797,35 @@ async function inspectTargets(
   return inspect(await capture(host, undefined, snapshot));
 }
 
+function isRecognizedWorkshopRegex(row: Row): boolean {
+  if (ruleIdentity(row.id, "")) return true;
+  try {
+    if (regexIdentity(row)) return true;
+  } catch {
+    if (unversionedRegexProject(row)) return true;
+  }
+  return false;
+}
+
 function unclaimedRegexConflictWarning(
   snapshot: Snapshot,
+  found: Discovery,
   old: Group | null | undefined,
   incoming: Row[],
 ): string | null {
   if (!incoming.length || !snapshot.regex.length) return null;
-  const oldIds = new Set((old?.regex ?? []).map((row) => row.id).filter((id): id is string => Boolean(id)));
-  const oldRows = new Set((old?.regex ?? []).map((row) => stable(row)));
+  const claimedIds = new Set<string>();
+  const claimedRows = new Set<string>();
+  const markClaimed = (rows: readonly Row[]) => {
+    for (const row of rows) {
+      if (row.id) claimedIds.add(row.id);
+      claimedRows.add(stable(row));
+    }
+  };
+  markClaimed(old?.regex ?? []);
+  for (const group of found.groups.values()) {
+    if (group.regex.length) markClaimed(group.regex);
+  }
 
   const incomingBehaviors = new Set<string>();
   const incomingExactNames = new Set<string>();
@@ -817,8 +840,9 @@ function unclaimedRegexConflictWarning(
 
   const conflicts: string[] = [];
   for (const existing of snapshot.regex) {
-    if ((existing.id && oldIds.has(existing.id)) || oldRows.has(stable(existing))) continue;
+    if ((existing.id && claimedIds.has(existing.id)) || claimedRows.has(stable(existing))) continue;
     if (String(existing.replace_string ?? "").startsWith(REGEX_RECORD)) continue;
+    if (isRecognizedWorkshopRegex(existing)) continue;
     const exact = typeof existing.script_name === "string" ? existing.script_name.trim() : "";
     const base = normalizeRegexBaseName(exact);
     const sameBehavior = incomingBehaviors.has(regexBehavior(projectRegex(existing)));
@@ -843,6 +867,7 @@ function collectPlanWarnings(
   host: InstallHost,
   intent: InstallIntent,
   snapshot: Snapshot,
+  found: Discovery,
   old: Group | null | undefined,
   openingWarnings: readonly string[],
   rules: { keepRegex: boolean; warnings: readonly string[] },
@@ -855,7 +880,7 @@ function collectPlanWarnings(
   if (startChanges.length) requireOpeningWriter(host);
   if (regexChanges.length && snapshot.regexRewriteWarning) warnings.unshift(snapshot.regexRewriteWarning);
   if (!rules.keepRegex && regex.length > 0) {
-    const conflictWarning = unclaimedRegexConflictWarning(snapshot, old, regex);
+    const conflictWarning = unclaimedRegexConflictWarning(snapshot, found, old, regex);
     if (conflictWarning) warnings.push(conflictWarning);
   }
   return warnings;
@@ -956,6 +981,7 @@ export async function preparePlan(
     host,
     intent,
     snapshot,
+    found,
     old,
     opening.warnings,
     rules,

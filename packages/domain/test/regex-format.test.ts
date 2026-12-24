@@ -11,9 +11,12 @@ describe("formatRegexScriptName", () => {
     expect(formatRegexScriptName("状态栏美化", { projectTitle: "   " })).toBe("[工坊][未命名项目]状态栏美化");
   });
 
-  it("is idempotent and deduplicates existing workshop or group prefixes", () => {
+  it("is idempotent, trims whitespace after group prefix, and deduplicates workshop prefixes", () => {
     const formatted = formatRegexScriptName("状态栏美化", { projectTitle: "星海物语" });
     expect(formatRegexScriptName(formatted, { projectTitle: "星海物语" })).toBe("[工坊][星海物语]状态栏美化");
+    expect(formatRegexScriptName("[工坊][星海物语]   状态栏", { projectTitle: "星海物语" })).toBe(
+      "[工坊][星海物语]状态栏",
+    );
     expect(formatRegexScriptName("[WS][星海物语]状态栏美化", { projectTitle: "星海物语" })).toBe(
       "[工坊][星海物语]状态栏美化",
     );
@@ -54,16 +57,22 @@ describe("formatRegexScriptName", () => {
 });
 
 describe("normalizeRegexBaseName", () => {
-  it("strips workshop, bracket group, and legacy dash prefixes for warning comparison", () => {
+  it("strips workshop group or legacy dash prefixes only when a workshop prefix is present", () => {
     expect(normalizeRegexBaseName("[工坊][星海物语]状态栏美化")).toBe("状态栏美化");
     expect(normalizeRegexBaseName("[WS][星海物语]状态栏美化")).toBe("状态栏美化");
+    expect(normalizeRegexBaseName("[工坊] [星海物语]战斗 - 隐藏标签")).toBe("战斗 - 隐藏标签");
     expect(normalizeRegexBaseName("[工坊] 星海物语 - 状态栏美化")).toBe("状态栏美化");
-    expect(normalizeRegexBaseName("[工坊] [旧]星海 - 状态栏美化")).toBe("状态栏美化");
-    expect(normalizeRegexBaseName("星海物语 - 状态栏美化")).toBe("状态栏美化");
-    expect(normalizeRegexBaseName("[星海物语] 状态栏美化")).toBe("状态栏美化");
-    expect(normalizeRegexBaseName("  状态栏美化  ")).toBe("状态栏美化");
-    expect(normalizeRegexBaseName("foo-bar")).toBe("foo-bar");
+    expect(normalizeRegexBaseName("[WS] 星海物语 - 状态栏美化")).toBe("状态栏美化");
+    expect(normalizeRegexBaseName("[工坊]状态栏美化")).toBe("状态栏美化");
     expect(normalizeRegexBaseName("[工坊]")).toBe("");
     expect(normalizeRegexBaseName("[工坊][星海物语]")).toBe("");
+  });
+
+  it("preserves author bracket or dash prefixes on non-workshop regex names", () => {
+    expect(normalizeRegexBaseName("[情欲UI]对AI隐藏")).toBe("[情欲UI]对AI隐藏");
+    expect(normalizeRegexBaseName("[战斗UI]状态栏")).toBe("[战斗UI]状态栏");
+    expect(normalizeRegexBaseName("第一章 - 状态栏")).toBe("第一章 - 状态栏");
+    expect(normalizeRegexBaseName("  状态栏美化  ")).toBe("状态栏美化");
+    expect(normalizeRegexBaseName("foo-bar")).toBe("foo-bar");
   });
 });

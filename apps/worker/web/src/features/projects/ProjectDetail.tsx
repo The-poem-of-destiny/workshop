@@ -31,7 +31,11 @@ import { LoadErrorPanel } from "../../components/ui/error-state";
 import { Markdown } from "../../lib/markdown";
 import { prefetchTurnstileToken } from "../../lib/turnstile";
 import { ManualContentProjectEntry } from "../installed/ManualContent";
-import type { InstallState } from "../installed/projectInstallState";
+import {
+  canInstallToNewLocation,
+  type InstallScanRegexScope,
+  type InstallState,
+} from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import {
   contentKindBadgeClass,
@@ -278,6 +282,7 @@ type DetailInstallation = {
   onUpdate: (p: ProjectSummary) => void;
   onUninstall: (p: ProjectSummary) => void;
   installationState: (project: ProjectSummary) => InstallState;
+  installationScan?: InstallScanRegexScope | null;
   installing: boolean;
   installBlock: string | null;
   installedWorldbook: string | null;
@@ -291,13 +296,13 @@ export function DetailInstallCard({
   onUpdate,
   onUninstall,
   installationState,
+  installationScan,
   installing,
   installBlock,
   installedWorldbook,
 }: DetailInstallation & { project: ProjectSummary; loggedIn: boolean; onLogin: () => void }) {
   const installState = installationState(project);
-  const showInstallButton =
-    installState === "notInstalled" || (project.entries.worldbook > 0 && project.entries.regex === 0);
+  const showInstallButton = canInstallToNewLocation(project, installState, installationScan);
   return (
     <section
       className={`${RAIL_SECTION_CLASS} border-accent/30 bg-[linear-gradient(160deg,rgba(207,169,110,0.08),var(--surface)_65%)]`}

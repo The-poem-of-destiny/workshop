@@ -109,7 +109,7 @@ export function planRuleIds(
       );
   }
   const projectId = intent.project?.id;
-  if (!old && rows.length > 0 && projectId && hasExistingProjectRegex(snapshot, found, projectId))
+  if (!previous.length && rows.length > 0 && projectId && hasExistingProjectRegex(snapshot, found, projectId))
     throw new Error("当前角色卡已安装此作品的正则，请先核对并更新原安装");
   if (keys === undefined) {
     if (rows.length && (record?.regexRuleKeys || previous.some((row) => ruleIdentity(row.id, ""))))
