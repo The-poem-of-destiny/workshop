@@ -98,7 +98,7 @@ export function WorkshopMessages({
       {portalTarget && hasFloating
         ? createPortal(
             <div
-              className="pointer-events-none fixed bottom-[calc(20px_+_env(safe-area-inset-bottom))] left-1/2 z-[125] grid w-[min(760px,calc(100vw_-_32px))] -translate-x-1/2 grid-cols-[minmax(0,1fr)] gap-2"
+              className="pointer-events-none fixed bottom-[calc(20px_+_env(safe-area-inset-bottom))] left-4 right-4 z-[125] grid grid-cols-[minmax(0,1fr)] gap-2 sm:right-auto sm:w-[min(460px,calc(100vw_-_32px))]"
               aria-live="polite"
               data-workshop-floating-layer=""
             >

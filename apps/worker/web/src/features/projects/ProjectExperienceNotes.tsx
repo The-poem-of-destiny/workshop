@@ -360,6 +360,7 @@ function VersionNoteEditor({
           <DiagnosticDetails
             detail={latestRead === "failed" ? latestReadError?.detail : edit?.error?.detail}
             tone="danger"
+            className="mt-0"
           />
         </Alert>
       ) : null}
