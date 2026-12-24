@@ -232,6 +232,22 @@ describe("Cache API read behavior", () => {
     expect(conditional.headers.get("access-control-allow-origin")).toBe("*");
   });
 
+  it("does not store or replay x-request-id on public cache hits", async () => {
+    const firstRaw = await read(project);
+    expect(firstRaw.headers.get("x-request-id")).toBeNull();
+    const first = publicResponse(firstRaw, describePublic(project).category, new Headers(), "req-cache-1");
+    expect(first.headers.get("x-request-id")).toBe("req-cache-1");
+    expect(first.headers.get("access-control-expose-headers")).toBe("x-request-id");
+
+    await publishTitle("Changed after cache fill");
+    const hitRaw = await read(project);
+    expect(hitRaw.headers.get("x-request-id")).toBeNull();
+    const hit = publicResponse(hitRaw, describePublic(project).category, new Headers(), "req-cache-2");
+    expect(hit.headers.get("x-request-id")).toBe("req-cache-2");
+    expect(hit.headers.get("access-control-expose-headers")).toBe("x-request-id");
+    expect(await hit.json()).toMatchObject({ title: "Original" });
+  });
+
   it.each(["0", "invalid"])("preserves conditional versioned checker responses with TTL %s", async (ttl) => {
     const sha = crypto.randomUUID().replaceAll("-", "");
     const settings = { CACHE_TTL_IMMUTABLE_SECONDS: ttl };

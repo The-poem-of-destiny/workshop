@@ -1,10 +1,13 @@
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { shouldSampleRequest } from "../src/http/helpers";
 
 describe("worker skeleton", () => {
   it("returns a valid health response", async () => {
     const response = await SELF.fetch("https://workshop.test/api/v1/health");
     expect(response.status).toBe(200);
+    expect(response.headers.get("x-request-id")).toBeTruthy();
+    expect(response.headers.get("access-control-expose-headers")).toBe("x-request-id");
     await expect(response.json()).resolves.toMatchObject({
       ok: true,
       service: "workshop",
@@ -13,12 +16,27 @@ describe("worker skeleton", () => {
     });
   });
 
-  it("returns JSON 404 for unknown API paths", async () => {
-    const response = await SELF.fetch("https://workshop.test/api/v1/unknown");
-    expect(response.status).toBe(404);
-    await expect(response.json()).resolves.toEqual({
-      error: { code: "not_found", message: "Not found" },
+  it("returns JSON 404 with server-generated requestId for unknown API paths", async () => {
+    const response = await SELF.fetch("https://workshop.test/api/v1/unknown", {
+      headers: { "x-request-id": "client-forged-id" },
     });
+    expect(response.status).toBe(404);
+    const requestId = response.headers.get("x-request-id");
+    expect(requestId).toBeTruthy();
+    expect(requestId).not.toBe("client-forged-id");
+    expect(response.headers.get("access-control-expose-headers")).toBe("x-request-id");
+    await expect(response.json()).resolves.toEqual({
+      error: { code: "not_found", message: "Not found", requestId },
+    });
+  });
+
+  it("always logs status >= 400 regardless of sampling rate", () => {
+    expect(shouldSampleRequest(400, 0, 0.99)).toBe(true);
+    expect(shouldSampleRequest(404, 0, 0.99)).toBe(true);
+    expect(shouldSampleRequest(500, 0, 0.99)).toBe(true);
+    expect(shouldSampleRequest(200, 0, 0)).toBe(false);
+    expect(shouldSampleRequest(200, 0.1, 0.05)).toBe(true);
+    expect(shouldSampleRequest(200, 0.1, 0.5)).toBe(false);
   });
 
   it("sets security headers on API responses", async () => {
