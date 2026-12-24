@@ -4,14 +4,12 @@ import {
   type AdminSubmissionStatus,
   jsonValueSchema,
   type ProjectType,
+  storedProjectTagsSchema,
 } from "@workshop/contracts";
-import { z } from "zod";
 import { parseIncludedTypes, parseVariableUsage } from "./authoring-model.js";
 import { readFrozenReviewReport } from "./content-reviews.js";
 import { manualReviewNotificationStatement } from "./notifications.js";
 import { parseStoredJson } from "./stored-json.js";
-
-const storedStringArraySchema = z.array(z.string());
 
 interface SubmissionRow {
   id: string;
@@ -297,7 +295,7 @@ export async function getAdminSubmission(db: D1Database, r2: R2Bucket, id: strin
         rowId: row.version_id,
         versionId: row.version_id,
       }),
-      searchTags: parseStoredJson(row.version_tags, storedStringArraySchema, {
+      searchTags: parseStoredJson(row.version_tags, storedProjectTagsSchema, {
         table: "project_versions",
         column: "tags",
         rowId: row.version_id,

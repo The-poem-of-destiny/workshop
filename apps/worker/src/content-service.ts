@@ -1,6 +1,7 @@
 import type { CheckerReport } from "@workshop/content";
 import {
   type ProjectEntryIndex,
+  storedProjectTagsSchema,
   storedRequirementsSchema,
   storedVariableUsageSchema,
   type VariableUsageContract,
@@ -121,7 +122,12 @@ function inspectSubmissionMetadata(
           }),
     variableUsage: parsedVariableUsage,
     versionLabel: metadata.version_label,
-    tags: JSON.parse(metadata.tags),
+    tags: parseStoredReviewField(metadata.tags, storedProjectTagsSchema, {
+      table: "project_versions",
+      column: "tags",
+      rowId: versionId,
+      versionId,
+    }),
     coverPositionX: metadata.cover_position_x,
     coverPositionY: metadata.cover_position_y,
     coverZoom: metadata.cover_zoom,

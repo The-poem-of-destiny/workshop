@@ -11,7 +11,7 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { PrevalidatedContent } from "../../data/contracts.js";
-import { dataClient } from "../../data-client.js";
+import { dataClient, forwardDataRequest } from "../../data-client.js";
 import type { Env } from "../../env";
 import { logEvent } from "../../observability.js";
 import { isRemoteCheckerConfigured } from "../../remote-checker.js";
@@ -220,7 +220,7 @@ authoringRoutes.get("/:id/gallery", async (c) => {
   return c.json(gallery);
 });
 
-authoringRoutes.put("/:id/gallery/:slot", (c) => dataClient(c.executionCtx).fetch(c.req.raw));
+authoringRoutes.put("/:id/gallery/:slot", (c) => forwardDataRequest(c.executionCtx, c.req.raw, getContextRequestId(c)));
 
 authoringRoutes.delete("/:id/gallery/:slot", async (c) => {
   const auth = await sessionOrError(c, { allowSubmissionToken: true });
@@ -404,9 +404,13 @@ authoringRoutes.post("/:id/versions", async (c) => {
   return c.json(result.data, 201);
 });
 
-authoringRoutes.get("/:id/versions/:versionId/files/:kind", (c) => dataClient(c.executionCtx).fetch(c.req.raw));
+authoringRoutes.get("/:id/versions/:versionId/files/:kind", (c) =>
+  forwardDataRequest(c.executionCtx, c.req.raw, getContextRequestId(c)),
+);
 
-authoringRoutes.put("/:id/versions/:versionId/files/:kind", (c) => dataClient(c.executionCtx).fetch(c.req.raw));
+authoringRoutes.put("/:id/versions/:versionId/files/:kind", (c) =>
+  forwardDataRequest(c.executionCtx, c.req.raw, getContextRequestId(c)),
+);
 
 authoringRoutes.post("/:id/versions/:versionId/submit", async (c) => {
   const auth = await sessionOrError(c, { allowSubmissionToken: true });

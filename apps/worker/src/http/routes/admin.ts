@@ -14,7 +14,7 @@ import {
 } from "@workshop/contracts";
 import { ifMatchVersion } from "@workshop/domain";
 import { Hono } from "hono";
-import { dataClient } from "../../data-client.js";
+import { dataClient, forwardDataRequest } from "../../data-client.js";
 import type { Env } from "../../env.js";
 import { logEvent } from "../../observability.js";
 import { enqueueSubmission } from "../../scheduler.js";
@@ -86,7 +86,7 @@ adminRoutes.get("/submissions/:id/files/:kind", async (c) => {
   if (kind !== "worldbook" && kind !== "regex" && kind !== "start" && kind !== "cover") {
     return jsonError(c, "bad_request", "Unsupported file kind");
   }
-  return dataClient(c.executionCtx).fetch(c.req.raw);
+  return forwardDataRequest(c.executionCtx, c.req.raw, getContextRequestId(c));
 });
 
 adminRoutes.get("/submissions/:id/diff", async (c) => {

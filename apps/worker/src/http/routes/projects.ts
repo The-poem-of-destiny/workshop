@@ -1,7 +1,7 @@
 import { projectPreviewKindSchema, projectPreviewSchema, projectVariablePreviewSchema } from "@workshop/contracts";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
-import { dataClient, fetchProjectPreview } from "../../data-client.js";
+import { dataClient, fetchProjectPreview, forwardDataRequest } from "../../data-client.js";
 import type { Env } from "../../env";
 import { logEvent } from "../../observability.js";
 import { ACCOUNT_BANNED_MESSAGE, getContextRequestId, jsonError, sessionToken } from "../helpers.js";
@@ -97,5 +97,5 @@ export const downloadRoutes = new Hono<{ Bindings: Env }>();
 downloadRoutes.get("/:projectId/:versionId/:kind", async (c) => {
   const access = await requireProtectedProjectAccess(c);
   if (!access.ok) return access.response;
-  return dataClient(c.executionCtx).fetch(c.req.raw);
+  return forwardDataRequest(c.executionCtx, c.req.raw, getContextRequestId(c));
 });

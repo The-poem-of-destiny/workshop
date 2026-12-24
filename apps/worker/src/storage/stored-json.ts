@@ -27,7 +27,16 @@ export class StorageDataError extends Error {
 }
 
 function redactStorageText(text: string): string {
-  return text.replace(/\bBearer\s+\S+/gi, "Bearer [redacted]");
+  return text
+    .replace(/\b(Bearer|Basic)\s+[^\s"',;}\]]+/gi, "$1 [redacted]")
+    .replace(
+      /((?:["'])?\b(?:client_secret|access_token|refresh_token|session_token|api_key|authorization|password)\b(?:["'])?\s*[:=]\s*)(["'])(?:\\.|(?!\2)[^\\])*\2/gi,
+      "$1$2[redacted]$2",
+    )
+    .replace(
+      /(\b(?:client_secret|access_token|refresh_token|session_token|api_key|authorization|password)\b\s*[:=]\s*)(?!["']|(?:Bearer|Basic)\s+)([^\s&,;"'}\]]+)/gi,
+      "$1[redacted]",
+    );
 }
 
 function summarizeZodIssues(error: z.ZodError): string[] {

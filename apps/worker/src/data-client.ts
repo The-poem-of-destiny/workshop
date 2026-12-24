@@ -13,6 +13,12 @@ export function dataClient(context: LoopbackContext) {
   return loopback(context).DataService;
 }
 
+export function forwardDataRequest(context: LoopbackContext, request: Request, requestId: string): Promise<Response> {
+  const headers = new Headers(request.headers);
+  headers.set(INTERNAL_REQUEST_ID_HEADER, requestId);
+  return loopback(context).DataService.fetch(new Request(request, { headers }));
+}
+
 export function fetchPublic(
   context: LoopbackContext,
   method: string,

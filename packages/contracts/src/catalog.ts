@@ -383,7 +383,7 @@ const projectTagItemSchema = z
   .refine((value) => Array.from(value).length <= 100, "单个标签不能超过 100 个字符")
   .refine((value) => !DISALLOWED_TAG_CHARACTERS.test(value), "标签包含无效字符");
 
-const storedProjectTagsSchema = z.array(z.string());
+export const storedProjectTagsSchema = z.array(z.string());
 
 export const projectTagsSchema = z
   .array(projectTagItemSchema)

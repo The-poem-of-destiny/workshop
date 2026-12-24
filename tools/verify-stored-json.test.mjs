@@ -65,6 +65,41 @@ test("accepts historical stored JSON records while flagging structurally corrupt
       INSERT INTO audit_events (id, action, target_type, target_id, actor_id, detail, created_at)
       VALUES ('a-ok', 'project.delete', 'project', 'p1', 'u1', '{"soft":true}', '2026-01-01T00:00:00.000Z')
     `).run();
+    db.prepare(`
+      INSERT INTO recommendation_batches (
+        id, kind, status, scheduled_at, display_start_at, display_end_at, source_start_at, source_end_at, result
+      ) VALUES (
+        'b-ok', 'discovery', 'complete',
+        '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T06:00:00.000Z',
+        '2025-12-25T00:00:00.000Z', '2026-01-01T00:00:00.000Z', ?
+      )
+    `).run(
+      JSON.stringify({
+        schemaVersion: 1,
+        scoringVersion: "five-pool-v2",
+        items: [
+          {
+            project_id: "p1",
+            project_version_id: "v-historical",
+            rank: 1,
+            score: 1.5,
+            pool: "hot",
+            contributions: {
+              downloads: 1,
+              likes: 0.5,
+              trend: 0,
+              freshness: 0,
+              endorsements: 0,
+              contentChange: 0,
+              exposurePressure: null,
+              categoryConfidence: 0,
+              categoryScarcity: 0,
+            },
+            recommendations: [{ id: "r1", user_id: "u1", comment: "good", contribution: 0 }],
+          },
+        ],
+      }),
+    );
   } finally {
     db.close();
   }
@@ -91,6 +126,22 @@ test("accepts historical stored JSON records while flagging structurally corrupt
         "INSERT INTO audit_events (id, action, target_type, target_id, actor_id, detail, created_at) VALUES ('a-bad', 'project.delete', 'project', 'p1', 'u1', '{broken', '2026-01-01T00:00:00.000Z')",
       )
       .run();
+    mutate.prepare("UPDATE recommendation_batches SET result = ? WHERE id = 'b-ok'").run(
+      JSON.stringify({
+        schemaVersion: 1,
+        scoringVersion: "five-pool-v2",
+        items: [
+          {
+            project_id: "p1",
+            project_version_id: "v-historical",
+            rank: 1,
+            score: 1.5,
+            pool: "hot",
+            recommendations: [],
+          },
+        ],
+      }),
+    );
   } finally {
     mutate.close();
   }
@@ -102,4 +153,5 @@ test("accepts historical stored JSON records while flagging structurally corrupt
   assert.ok(coords.includes("project_versions.author_token_estimate:v-historical"));
   assert.ok(coords.includes("user_notifications.payload:n-bad"));
   assert.ok(coords.includes("audit_events.detail:a-bad"));
+  assert.ok(coords.includes("recommendation_batches.result:b-ok"));
 });

@@ -42,10 +42,14 @@ export function getVersionId(env?: { VERSION_METADATA?: { id?: string }; APP_VER
 
 export function redactSensitiveText(text: string): string {
   return text
-    .replace(/\bBearer\s+\S+/gi, "Bearer [redacted]")
+    .replace(/\b(Bearer|Basic)\s+[^\s"',;}\]]+/gi, "$1 [redacted]")
     .replace(
-      /\b(client_secret|access_token|refresh_token|session_token|api_key|authorization|password)\s*([:=])\s*([^\s&,;"']+)/gi,
-      "$1$2[redacted]",
+      /((?:["'])?\b(?:client_secret|access_token|refresh_token|session_token|api_key|authorization|password)\b(?:["'])?\s*[:=]\s*)(["'])(?:\\.|(?!\2)[^\\])*\2/gi,
+      "$1$2[redacted]$2",
+    )
+    .replace(
+      /(\b(?:client_secret|access_token|refresh_token|session_token|api_key|authorization|password)\b\s*[:=]\s*)(?!["']|(?:Bearer|Basic)\s+)([^\s&,;"'}\]]+)/gi,
+      "$1[redacted]",
     );
 }
 

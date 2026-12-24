@@ -1,8 +1,8 @@
 import { healthResponseSchema } from "@workshop/contracts";
 import { Hono } from "hono";
-import { dataClient } from "./data-client";
+import { dataClient, forwardDataRequest } from "./data-client";
 import type { Env } from "./env";
-import { jsonError, sessionToken, shouldSampleRequest } from "./http/helpers";
+import { getContextRequestId, jsonError, sessionToken, shouldSampleRequest } from "./http/helpers";
 import { adminRoutes } from "./http/routes/admin";
 import { agentSubmissionRoutes } from "./http/routes/agent-submission";
 import { authRoutes, sessionRoutes } from "./http/routes/auth";
@@ -154,8 +154,8 @@ app.route("/api/v1/recommendations", recommendationRoutes);
 app.route("/api/v1/site", siteRoutes);
 app.route("/api/v1/companion-scripts", companionRoutes);
 
-app.get("/api/v1/public-assets/*", (c) => dataClient(c.executionCtx).fetch(c.req.raw));
-app.get("/api/v1/assets/*", (c) => dataClient(c.executionCtx).fetch(c.req.raw));
+app.get("/api/v1/public-assets/*", (c) => forwardDataRequest(c.executionCtx, c.req.raw, getContextRequestId(c)));
+app.get("/api/v1/assets/*", (c) => forwardDataRequest(c.executionCtx, c.req.raw, getContextRequestId(c)));
 
 app.get("/api/v1/turnstile/config", (c) => {
   c.header("cache-control", "public, max-age=300");

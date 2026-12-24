@@ -1,6 +1,8 @@
 import { SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { forwardDataRequest } from "../src/data-client";
 import { shouldSampleRequest } from "../src/http/helpers";
+import { INTERNAL_REQUEST_ID_HEADER, redactSensitiveText } from "../src/observability";
 
 describe("worker skeleton", () => {
   it("returns a valid health response", async () => {
@@ -37,6 +39,47 @@ describe("worker skeleton", () => {
     expect(shouldSampleRequest(200, 0, 0)).toBe(false);
     expect(shouldSampleRequest(200, 0.1, 0.05)).toBe(true);
     expect(shouldSampleRequest(200, 0.1, 0.5)).toBe(false);
+  });
+
+  it("redacts Bearer, Basic, quoted, JSON, and unquoted credentials", () => {
+    expect(redactSensitiveText("Authorization: Bearer secret-tok.123")).toBe("Authorization: Bearer [redacted]");
+    expect(redactSensitiveText("Authorization: Basic dXNlcjpwYXNz")).toBe("Authorization: Basic [redacted]");
+    expect(redactSensitiveText('{"access_token":"tok_abc","ok":true}')).toBe('{"access_token":"[redacted]","ok":true}');
+    expect(redactSensitiveText("password=\"s3cr3t\" access_token='tok_xyz' client_secret=raw123&next=1")).toBe(
+      "password=\"[redacted]\" access_token='[redacted]' client_secret=[redacted]&next=1",
+    );
+  });
+
+  it("overwrites client-forged x-internal-request-id when forwarding to DataService", async () => {
+    let forwardedId: string | null = null;
+    const context = {
+      exports: {
+        DataService: {
+          fetch(req: Request) {
+            forwardedId = req.headers.get(INTERNAL_REQUEST_ID_HEADER);
+            return Promise.resolve(new Response("ok"));
+          },
+        },
+      } as unknown as Cloudflare.Exports,
+    };
+    const forged = new Request("https://workshop.test/api/v1/assets/test.png", {
+      headers: { [INTERNAL_REQUEST_ID_HEADER]: "forged-client-id" },
+    });
+    const res = await forwardDataRequest(context, forged, "server-generated-id");
+    expect(res.status).toBe(200);
+    expect(forwardedId).toBe("server-generated-id");
+
+    // End-to-end Worker entry also ignores forged x-internal-request-id and x-request-id
+    const edgeRes = await SELF.fetch("https://workshop.test/api/v1/unknown", {
+      headers: {
+        "x-request-id": "forged-external",
+        [INTERNAL_REQUEST_ID_HEADER]: "forged-internal",
+      },
+    });
+    const edgeId = edgeRes.headers.get("x-request-id");
+    expect(edgeId).toBeTruthy();
+    expect(edgeId).not.toBe("forged-external");
+    expect(edgeId).not.toBe("forged-internal");
   });
 
   it("sets security headers on API responses", async () => {

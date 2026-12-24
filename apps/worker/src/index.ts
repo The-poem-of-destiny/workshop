@@ -56,6 +56,7 @@ async function attachErrorBodyRequestId(response: Response, requestId: string, m
   }
   const headers = new Headers(response.headers);
   headers.delete("content-length");
+  void response.body?.cancel();
   return new Response(
     JSON.stringify({
       ...parsed,

@@ -197,6 +197,65 @@ function validateRegexKeys(value) {
   return null;
 }
 
+const CONTRIBUTION_NUMERIC_FIELDS = [
+  "downloads",
+  "likes",
+  "trend",
+  "freshness",
+  "endorsements",
+  "contentChange",
+  "categoryConfidence",
+  "categoryScarcity",
+];
+
+function isFiniteNumber(value) {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function validateBatchContributions(contributions, index) {
+  if (!isRecord(contributions)) return `items[${index}].contributions must be an object`;
+  for (const field of CONTRIBUTION_NUMERIC_FIELDS) {
+    if (!isFiniteNumber(contributions[field])) {
+      return `items[${index}].contributions.${field} must be a finite number`;
+    }
+  }
+  if (contributions.exposurePressure !== null && !isFiniteNumber(contributions.exposurePressure)) {
+    return `items[${index}].contributions.exposurePressure must be a finite number or null`;
+  }
+  return null;
+}
+
+function validateBatchRecommendations(recommendations, index) {
+  if (!Array.isArray(recommendations)) return `items[${index}].recommendations must be an array`;
+  for (let j = 0; j < recommendations.length; j += 1) {
+    const rec = recommendations[j];
+    if (!isRecord(rec)) return `items[${index}].recommendations[${j}] must be an object`;
+    if (typeof rec.id !== "string") return `items[${index}].recommendations[${j}].id must be a string`;
+    if (typeof rec.user_id !== "string") return `items[${index}].recommendations[${j}].user_id must be a string`;
+    if (typeof rec.comment !== "string") return `items[${index}].recommendations[${j}].comment must be a string`;
+    if (!isFiniteNumber(rec.contribution)) {
+      return `items[${index}].recommendations[${j}].contribution must be a finite number`;
+    }
+  }
+  return null;
+}
+
+function validateBatchItem(item, index, seen) {
+  if (!isRecord(item)) return `items[${index}] must be an object`;
+  if (typeof item.project_id !== "string" || !item.project_id) return `items[${index}].project_id is invalid`;
+  if (typeof item.project_version_id !== "string" || !item.project_version_id) {
+    return `items[${index}].project_version_id is invalid`;
+  }
+  if (item.rank !== index + 1) return `items[${index}].rank is non-continuous`;
+  if (seen.has(item.project_id)) return `duplicate project_id: ${item.project_id}`;
+  seen.add(item.project_id);
+  if (typeof item.pool !== "string" || !POOLS.has(item.pool)) return `items[${index}].pool is invalid`;
+  if (!isFiniteNumber(item.score)) return `items[${index}].score is invalid`;
+  return (
+    validateBatchContributions(item.contributions, index) ?? validateBatchRecommendations(item.recommendations, index)
+  );
+}
+
 function validateRecommendationBatchResult(value) {
   if (!isRecord(value)) return "must be a JSON object";
   if (value.schemaVersion !== 1) return `unsupported schemaVersion: ${String(value.schemaVersion)}`;
@@ -204,19 +263,11 @@ function validateRecommendationBatchResult(value) {
     return `invalid scoringVersion: ${String(value.scoringVersion)}`;
   }
   if (!Array.isArray(value.items)) return "items must be an array";
+  if (value.items.length > 200) return "items exceeds maximum length 200";
   const seen = new Set();
   for (let i = 0; i < value.items.length; i += 1) {
-    const item = value.items[i];
-    if (!isRecord(item)) return `items[${i}] must be an object`;
-    if (typeof item.project_id !== "string" || !item.project_id) return `items[${i}].project_id is invalid`;
-    if (typeof item.project_version_id !== "string" || !item.project_version_id) {
-      return `items[${i}].project_version_id is invalid`;
-    }
-    if (item.rank !== i + 1) return `items[${i}].rank is non-continuous`;
-    if (seen.has(item.project_id)) return `duplicate project_id: ${item.project_id}`;
-    seen.add(item.project_id);
-    if (typeof item.pool !== "string" || !POOLS.has(item.pool)) return `items[${i}].pool is invalid`;
-    if (typeof item.score !== "number" || !Number.isFinite(item.score)) return `items[${i}].score is invalid`;
+    const error = validateBatchItem(value.items[i], i, seen);
+    if (error) return error;
   }
   return null;
 }
