@@ -128,6 +128,7 @@ export function CollectionsManager({ projects, ...options }: CollectionManagerOp
     confirmDelete,
   } = useCollectionManager(options);
   const { editing, title, description, selectedIds, conflict } = draft;
+  const staleError = collectionsError ?? projectsError;
   return (
     <section className="min-w-0 text-sm text-ink" aria-labelledby="author-collections-heading">
       <div className={WS_HEADING}>
@@ -156,8 +157,8 @@ export function CollectionsManager({ projects, ...options }: CollectionManagerOp
               重新读取合集
             </button>
           </div>
-          <RequestIdBadge requestId={collectionsError?.requestId} tone="warning" className="mt-0 self-start" />
-          <DiagnosticDetails detail={collectionsError?.detail} tone="warning" className="mt-0.5" />
+          <RequestIdBadge requestId={staleError?.requestId} tone="warning" className="mt-0 self-start" />
+          <DiagnosticDetails detail={staleError?.detail} tone="warning" className="mt-0.5" />
         </Alert>
       ) : null}
       {!stale && !loading && collectionsError && collections.length > 0 ? (

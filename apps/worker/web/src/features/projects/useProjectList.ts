@@ -384,13 +384,6 @@ export function useProjectList({
       try {
         const [projectsSettled, collectionsSettled] = await Promise.allSettled([api.myProjects(), api.myCollections()]);
         if (!isCurrent()) return;
-        if (collectionsSettled.status === "fulfilled") {
-          setCollections(collectionsSettled.value.items);
-          setCollectionsStale(false);
-          setCollectionsError(null);
-        } else {
-          setCollectionsError(formatUserErrorDetail(collectionsSettled.reason));
-        }
         if (projectsSettled.status === "fulfilled") {
           const projectResult = projectsSettled.value;
           if (receipt && !confirmWrite(projectResult.items, receipt, reportError.current)) return;
@@ -399,11 +392,24 @@ export function useProjectList({
           setHasLoaded(true);
           setLoadError(null);
           setStaleVisibility(new Set());
+          if (collectionsSettled.status === "fulfilled") {
+            setCollections(collectionsSettled.value.items);
+            setCollectionsStale(false);
+            setCollectionsError(null);
+          } else {
+            setCollectionsError(formatUserErrorDetail(collectionsSettled.reason));
+          }
           clearSelection((id) => nextItems.some((item) => item.project.id === id));
           if (collectionsSettled.status === "rejected" && scope === "collection") {
             throw collectionsSettled.reason;
           }
         } else {
+          if (collectionsSettled.status === "fulfilled") {
+            setCollections(collectionsSettled.value.items);
+            setCollectionsError(null);
+          } else {
+            setCollectionsError(formatUserErrorDetail(collectionsSettled.reason));
+          }
           setLoadError(formatUserErrorDetail(projectsSettled.reason));
           handleRefreshFailure(scope, projectsSettled.reason, reportError.current);
         }
@@ -444,7 +450,6 @@ export function useProjectList({
         .filter((item) => item.projectIds.includes(projectId))
         .map((item) => item.id);
       setCollections(updatedCollections);
-      setCollectionsStale(false);
       setCollectionsError(null);
       setItems((current) => current.map((item) => (item.project.id === projectId ? { ...item, collectionIds } : item)));
     } catch (reason) {
