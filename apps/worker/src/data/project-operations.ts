@@ -1,7 +1,12 @@
 import type { ProjectPreviewKind } from "@workshop/contracts";
 import { acquisitionResponseSchema, regexKeysSchema } from "@workshop/contracts";
 import { deleteAdminRecommendation, updateAdminRecommendation } from "../storage/admin-recommendations.js";
-import { parseAuthorTokenEstimate, summarizeAuthorTokenEstimate } from "../storage/authoring-model.js";
+import {
+  parseAuthorTokenEstimate,
+  parseIncludedTypes,
+  parseTags,
+  summarizeAuthorTokenEstimate,
+} from "../storage/authoring-model.js";
 import { getProjectEntryIndex, resolveProjectPreviewTarget } from "../storage/content-index.js";
 import {
   getClientChannel,
@@ -18,6 +23,7 @@ import {
   listPublishedProjects,
 } from "../storage/projects.js";
 import { getSessionByToken } from "../storage/sessions.js";
+import { parseStoredJson } from "../storage/stored-json.js";
 import type { DataEnv } from "./storage-guard";
 
 export async function projectList(env: DataEnv, query: Parameters<typeof listPublishedProjects>[1]) {
@@ -160,11 +166,16 @@ export async function projectAcquisition(
   if (!project) return { ok: false as const, error: "not_found" as const };
   let regexKeys: string[] | undefined;
   if (project.regex_keys !== null) {
-    const keys = regexKeysSchema.safeParse(JSON.parse(project.regex_keys));
-    if (!keys.success || keys.data.length !== project.regex_count || !release.files.some((f) => f.kind === "regex")) {
+    const keys = parseStoredJson(project.regex_keys, regexKeysSchema, {
+      table: "project_versions",
+      column: "regex_keys",
+      rowId: release.versionId,
+      versionId: release.versionId,
+    });
+    if (keys.length !== project.regex_count || !release.files.some((f) => f.kind === "regex")) {
       return { ok: false as const, error: "conflict" as const };
     }
-    regexKeys = keys.data;
+    regexKeys = keys;
   }
   const recorded = await recordAcquisition(env.DB, session, projectId, release.versionId, acquisitionId);
   if (recorded !== "ok") return { ok: false as const, error: recorded };
@@ -175,12 +186,24 @@ export async function projectAcquisition(
         id: project.id,
         title: project.title,
         projectType: project.project_type,
-        includedTypes: JSON.parse(project.included_types) as unknown,
+        includedTypes: parseIncludedTypes(project.included_types, {
+          table: "project_versions",
+          column: "included_types",
+          rowId: release.versionId,
+          versionId: release.versionId,
+        }),
         version: release.versionId,
         manifestHash: release.manifestHash,
         updatedAt: project.updated_at,
-        tags: JSON.parse(project.tags) as unknown,
-        authorTokenEstimate: summarizeAuthorTokenEstimate(parseAuthorTokenEstimate(project.author_token_estimate)),
+        tags: parseTags(project.tags),
+        authorTokenEstimate: summarizeAuthorTokenEstimate(
+          parseAuthorTokenEstimate(project.author_token_estimate, {
+            table: "project_versions",
+            column: "author_token_estimate",
+            rowId: release.versionId,
+            versionId: release.versionId,
+          }),
+        ),
       },
       release: {
         versionId: release.versionId,

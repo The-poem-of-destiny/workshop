@@ -21,6 +21,7 @@ export type VariableSource = (typeof VARIABLE_SOURCES)[number];
 export const MAX_VARIABLE_USAGE_ENTRIES = 200;
 export const MAX_VARIABLE_PATH_LENGTH = 200;
 export const MAX_VARIABLE_NOTE_LENGTH = 200;
+export const DISALLOWED_VARIABLE_PATH_CHARACTERS = /[\u0000-\u001F\u007F|`]/;
 
 export interface VariableUsageEntry {
   scope: VariableScope;
@@ -341,7 +342,6 @@ export interface MergeExtractedVariableUsageResult {
   overflowCount: number;
 }
 
-const CONTROL_CHAR_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 const VALID_SCOPES = new Set<string>(VARIABLE_SCOPES);
 const VALID_ACCESS = new Set<string>(VARIABLE_ACCESS_MODES);
 
@@ -357,8 +357,9 @@ function indexExtractedEntries(extracted: readonly VariableUsageEntry[]): Map<st
     ) {
       continue;
     }
+    if (DISALLOWED_VARIABLE_PATH_CHARACTERS.test(item.path)) continue;
     const path = normalizeVariablePath(item.path, item.scope);
-    if (!path || path.length > MAX_VARIABLE_PATH_LENGTH || CONTROL_CHAR_RE.test(path)) continue;
+    if (!path || path.length > MAX_VARIABLE_PATH_LENGTH || DISALLOWED_VARIABLE_PATH_CHARACTERS.test(path)) continue;
     if (hasInvalidVariableWildcard(path, item.scope)) continue;
     const key = `${item.scope}:${path}`;
     const clearContainer =

@@ -1,5 +1,12 @@
 import type { CheckerReport } from "@workshop/content";
-import { type ProjectEntryIndex, requirementsSchema, variableUsageSchema } from "@workshop/contracts";
+import {
+  type ProjectEntryIndex,
+  storedProjectTagsSchema,
+  storedRequirementsSchema,
+  storedVariableUsageSchema,
+  type VariableUsageContract,
+  variableUsageSchema,
+} from "@workshop/contracts";
 import {
   type BaselineExemptionResult,
   type ContentFileSnapshot,
@@ -15,12 +22,40 @@ import {
   validateProjectContentText,
   type WorldbookTokenEstimate,
 } from "@workshop/domain";
+import type { z } from "zod";
 import { analyzeFiles, REVIEW_CHECKER_VERSION, routeGate } from "./content-checker";
 import type { RunTarget } from "./data/contracts";
 import type { Env } from "./env";
+import { getVersionId, logEvent } from "./observability";
 import { hasCheckerLimitFinding, tryRemoteCheck } from "./remote-checker";
 import { validateContentStream } from "./streaming-content";
 import { isMaintenanceUnavailableError, maintenanceUnavailable, withWriteBarrier } from "./write-barrier";
+
+function parseStoredReviewField<T>(
+  raw: string,
+  schema: z.ZodType<T>,
+  context: { table: string; column: string; rowId: string; versionId: string },
+): T {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    const reason = error instanceof Error ? `Invalid JSON: ${error.message}` : "Invalid JSON";
+    logEvent("error", "storage_parse_error", { ...context, reason });
+    throw new Error(`[${context.table}.${context.column} row=${context.rowId} version=${context.versionId}] ${reason}`);
+  }
+  const result = schema.safeParse(parsed);
+  if (!result.success) {
+    const issues = result.error.issues.slice(0, 10).map((issue) => {
+      const issuePath = issue.path.length > 0 ? issue.path.join(".") : "$";
+      return `${issuePath}: ${issue.message}`;
+    });
+    const reason = `Schema validation failed (${issues.join("; ")})`;
+    logEvent("error", "storage_parse_error", { ...context, reason, issues });
+    throw new Error(`[${context.table}.${context.column} row=${context.rowId} version=${context.versionId}] ${reason}`);
+  }
+  return result.data;
+}
 
 type BaselineMetaSnapshot = NonNullable<
   Awaited<ReturnType<Cloudflare.Exports["DataService"]["contentLoadBaselineMeta"]>>
@@ -67,18 +102,32 @@ function buildStoredReviewReport(
 }
 
 function inspectSubmissionMetadata(
+  versionId: string,
   metadata: NonNullable<Awaited<ReturnType<Cloudflare.Exports["DataService"]["contentLoadSubmission"]>>["metadata"]>,
-  parsedVariableUsage: ReturnType<typeof variableUsageSchema.parse> | null,
+  parsedVariableUsage: VariableUsageContract | null,
 ) {
   return inspectProjectMetadata({
     title: metadata.title,
     summary: metadata.summary,
     changelog: metadata.changelog,
     description: metadata.description,
-    requirements: metadata.requirements === null ? null : requirementsSchema.parse(JSON.parse(metadata.requirements)),
+    requirements:
+      metadata.requirements === null
+        ? null
+        : parseStoredReviewField(metadata.requirements, storedRequirementsSchema, {
+            table: "project_versions",
+            column: "requirements",
+            rowId: versionId,
+            versionId,
+          }),
     variableUsage: parsedVariableUsage,
     versionLabel: metadata.version_label,
-    tags: JSON.parse(metadata.tags),
+    tags: parseStoredReviewField(metadata.tags, storedProjectTagsSchema, {
+      table: "project_versions",
+      column: "tags",
+      rowId: versionId,
+      versionId,
+    }),
     coverPositionX: metadata.cover_position_x,
     coverPositionY: metadata.cover_position_y,
     coverZoom: metadata.cover_zoom,
@@ -182,7 +231,11 @@ export class ContentService implements DurableObject {
       });
       return result.admitted ? result.value : maintenanceUnavailable();
     } catch (error) {
-      console.error("Maintenance barrier content work failed", error);
+      logEvent("error", "write_barrier_content_failed", {
+        submissionId,
+        versionId: getVersionId(this.env),
+        error,
+      });
       return maintenanceUnavailable();
     }
   }
@@ -218,6 +271,16 @@ export class ContentService implements DurableObject {
       if (isMaintenanceUnavailableError(error)) throw error;
       const message = error instanceof Error ? error.message : String(error);
       const attempts = target.check_attempts + 1;
+      logEvent("error", "content_review_failed", {
+        submissionId,
+        projectId: target.project_id,
+        versionId: target.version_id,
+        attempts,
+        maxAttempts: MAX_ATTEMPTS,
+        escalatedToHuman: attempts >= MAX_ATTEMPTS,
+        workerVersionId: getVersionId(this.env),
+        error,
+      });
       if (attempts >= MAX_ATTEMPTS) {
         await data.contentNeedsHuman(submissionId, message, leaseToken);
       } else {
@@ -232,10 +295,10 @@ export class ContentService implements DurableObject {
     currentSnapshots: ContentFileSnapshot[];
     currentHashes: Record<ProjectEntryKind, string | null>;
     currentWorldbookContext: { projectType: ProjectType; projectTitle: string };
-    parsedVariableUsage: ReturnType<typeof variableUsageSchema.parse> | null;
+    parsedVariableUsage: VariableUsageContract | null;
     report: CheckerReport;
     baselineMeta: BaselineMetaSnapshot;
-    baselineVariableUsage: ReturnType<typeof variableUsageSchema.parse> | null;
+    baselineVariableUsage: VariableUsageContract | null;
     loadBaselineFiles: () => Promise<ContentFileSnapshot[] | null>;
   }): Promise<BaselineExemptionResult | null> {
     const baselineWorldbookContext = {
@@ -291,8 +354,9 @@ export class ContentService implements DurableObject {
   private async resolveBaselineReportForTier1(
     baselineMeta: BaselineMetaSnapshot,
     baselineFiles: ContentFileSnapshot[],
-    baselineVariableUsage: ReturnType<typeof variableUsageSchema.parse> | null,
+    baselineVariableUsage: VariableUsageContract | null,
     currentReport: CheckerReport,
+    logContext: { projectId: string; versionId: string; submissionId: string },
   ): Promise<CheckerReport | null> {
     const data = this.state.exports.DataService;
     const approved = baselineMeta.approvedSubmission;
@@ -330,7 +394,13 @@ export class ContentService implements DurableObject {
       enforceVariableUsage: true,
     });
     if (hasCheckerLimitFinding(recomputed)) {
-      const remoteBaseline = await tryRemoteCheck(this.env, checkerBaselineFiles, baselineVariableUsage);
+      const remoteBaseline = await tryRemoteCheck(
+        this.env,
+        checkerBaselineFiles,
+        baselineVariableUsage,
+        undefined,
+        logContext,
+      );
       if (remoteBaseline) recomputed = remoteBaseline;
     }
     return recomputed;
@@ -338,7 +408,7 @@ export class ContentService implements DurableObject {
 
   private buildSyncedVariableUsageJson(
     report: CheckerReport,
-    parsedVariableUsage: ReturnType<typeof variableUsageSchema.parse> | null,
+    parsedVariableUsage: VariableUsageContract | null,
   ): string | null | undefined {
     if (!isVariableExtractionComplete(report) || !report.extractedVariables) return undefined;
     const synced = syncExtractedVariableUsage(parsedVariableUsage, report.extractedVariables.entries);
@@ -360,9 +430,16 @@ export class ContentService implements DurableObject {
     });
     if (!metadata) throw new Error("冻结资料缺失");
     const parsedVariableUsage =
-      metadata.variable_usage === null ? null : variableUsageSchema.parse(JSON.parse(metadata.variable_usage));
+      metadata.variable_usage === null
+        ? null
+        : parseStoredReviewField(metadata.variable_usage, storedVariableUsageSchema, {
+            table: "project_versions",
+            column: "variable_usage",
+            rowId: target.version_id,
+            versionId: target.version_id,
+          });
     let report = analyzeFiles(files, { variableUsage: parsedVariableUsage, enforceVariableUsage: true });
-    const metadataReport = inspectSubmissionMetadata(metadata, parsedVariableUsage);
+    const metadataReport = inspectSubmissionMetadata(target.version_id, metadata, parsedVariableUsage);
 
     const currentHashes: Record<ProjectEntryKind, string | null> = { worldbook: null, regex: null, start: null };
     const currentSnapshots: ContentFileSnapshot[] = files.map((file) => {
@@ -380,7 +457,7 @@ export class ContentService implements DurableObject {
     let baselineExemption: BaselineExemptionResult | null = null;
     let baselineMeta: Awaited<ReturnType<typeof data.contentLoadBaselineMeta>> = null;
     let baselineFilesLoaded: ContentFileSnapshot[] | null = null;
-    let baselineVariableUsageParsed: ReturnType<typeof variableUsageSchema.parse> | null = null;
+    let baselineVariableUsageParsed: VariableUsageContract | null = null;
 
     const loadBaselineMetaOnce = async () => {
       if (baselineMeta !== null || !target.base_published_version_id) return baselineMeta;
@@ -388,8 +465,21 @@ export class ContentService implements DurableObject {
       if (!loadedMeta) return null;
       try {
         baselineVariableUsageParsed =
-          loadedMeta.variableUsage === null ? null : variableUsageSchema.parse(JSON.parse(loadedMeta.variableUsage));
-      } catch {
+          loadedMeta.variableUsage === null
+            ? null
+            : parseStoredReviewField(loadedMeta.variableUsage, storedVariableUsageSchema, {
+                table: "project_versions",
+                column: "variable_usage",
+                rowId: target.base_published_version_id,
+                versionId: target.base_published_version_id,
+              });
+      } catch (error) {
+        logEvent("warn", "baseline_variable_usage_parse_failed", {
+          submissionId,
+          projectId: target.project_id,
+          versionId: target.base_published_version_id,
+          error,
+        });
         baselineMeta = null;
         baselineVariableUsageParsed = null;
         return null;
@@ -424,7 +514,11 @@ export class ContentService implements DurableObject {
     }
 
     if (!baselineExemption?.eligible && hasCheckerLimitFinding(report)) {
-      const remoteReport = await tryRemoteCheck(this.env, files, parsedVariableUsage);
+      const remoteReport = await tryRemoteCheck(this.env, files, parsedVariableUsage, undefined, {
+        projectId: target.project_id,
+        versionId: target.version_id,
+        submissionId,
+      });
       if (remoteReport) report = remoteReport;
     }
 
@@ -445,6 +539,11 @@ export class ContentService implements DurableObject {
           baselineFiles,
           baselineVariableUsageParsed,
           report,
+          {
+            projectId: target.project_id,
+            versionId: target.base_published_version_id ?? target.version_id,
+            submissionId,
+          },
         );
         baselineExemption = evaluateBaselineBlockingExemption({
           hasBaseline: true,

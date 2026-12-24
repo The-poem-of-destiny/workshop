@@ -19,6 +19,7 @@
         "tools/check-compat.test.mjs",
         "tools/checker-browser-entry.mjs",
         "tools/push-companion-version.test.mjs",
+        "tools/verify-stored-json.test.mjs",
         "tools/remote-checker/server.test.mjs",
         "tools/remote-checker/worker.mjs",
         "tools/migrate/full-r2.mjs",

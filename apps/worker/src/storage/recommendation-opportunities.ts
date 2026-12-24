@@ -1,5 +1,6 @@
 import { type RecommendationBatchResult, recommendationBatchResultSchema } from "@workshop/contracts";
 import { estimateOpportunities, type OpportunityBatch, type OpportunityInterval } from "@workshop/domain";
+import { parseStoredJson } from "./stored-json.js";
 
 interface ActivationRow {
   batch_id: string;
@@ -56,12 +57,13 @@ type Eligibility = Map<string, Map<string, { version: string; end: number | null
 
 function parseBatchResult(row: ActivationRow): RecommendationBatchResult | null {
   if (row.status !== "complete" || row.result === null) return null;
-  try {
-    return recommendationBatchResultSchema.parse(JSON.parse(row.result));
-  } catch {
-    // A damaged result cannot establish which projects were displayed.
-    return null;
-  }
+  // A damaged result cannot establish which projects were displayed.
+  return parseStoredJson(
+    row.result,
+    recommendationBatchResultSchema,
+    { table: "recommendation_batches", column: "result", rowId: row.batch_id },
+    { fallback: null },
+  );
 }
 
 function parseProfile(value: string | null): readonly (number | null)[] | null {

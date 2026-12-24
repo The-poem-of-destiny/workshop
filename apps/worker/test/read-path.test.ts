@@ -249,27 +249,47 @@ describe("public read path", () => {
       const home = await SELF.fetch("https://workshop.test/api/v1/home");
       expect(home.status).toBe(503);
       expect(home.headers.get("cache-control")).toContain("no-store");
-      const homeBody = (await home.json()) as { error: { code: string; message: string; details?: string } };
+      expect(home.headers.get("x-request-id")).toBeTruthy();
+      expect(home.headers.get("access-control-expose-headers")).toBe("x-request-id");
+      const homeBody = (await home.json()) as {
+        error: { code: string; message: string; details?: string; requestId?: string };
+      };
       expect(homeBody.error.code).toBe("quota_exceeded");
       expect(homeBody.error.message).toContain("08:00");
       expect(homeBody.error.message).not.toContain("免费");
       expect(homeBody.error.message).not.toContain("D1_ERROR");
       expect(homeBody.error.details).toBeUndefined();
+      expect(homeBody.error.requestId).toBe(home.headers.get("x-request-id"));
 
       const projects = await SELF.fetch("https://workshop.test/api/v1/projects?search=quota-miss");
       expect(projects.status).toBe(503);
       expect(projects.headers.get("cache-control")).toContain("no-store");
-      const projectsBody = (await projects.json()) as { error: { code: string; details?: string } };
+      const projectsBody = (await projects.json()) as {
+        error: { code: string; details?: string; requestId?: string };
+      };
       expect(projectsBody.error.code).toBe("quota_exceeded");
       expect(projectsBody.error.details).toBeUndefined();
+      expect(projectsBody.error.requestId).toBe(projects.headers.get("x-request-id"));
 
       const me = await SELF.fetch("https://workshop.test/api/v1/me", {
         headers: { authorization: "Bearer probe-token" },
       });
       expect(me.status).toBe(503);
-      await expect(me.json()).resolves.toMatchObject({
-        error: { code: "quota_exceeded" },
+      const meBody = (await me.json()) as { error: { code: string; details?: string; requestId?: string } };
+      expect(meBody.error.code).toBe("quota_exceeded");
+      expect(meBody.error.details).toBeUndefined();
+      expect(meBody.error.requestId).toBe(me.headers.get("x-request-id"));
+
+      const create = await SELF.fetch("https://workshop.test/api/v1/projects", {
+        method: "POST",
+        headers: { authorization: "Bearer test-token", "content-type": "application/json" },
+        body: JSON.stringify({ title: "Quota test", projectType: "角色" }),
       });
+      expect(create.status).toBe(503);
+      const createBody = (await create.json()) as { error: { code: string; details?: string; requestId?: string } };
+      expect(createBody.error.code).toBe("quota_exceeded");
+      expect(createBody.error.details).toBeUndefined();
+      expect(createBody.error.requestId).toBe(create.headers.get("x-request-id"));
     } finally {
       bindings.DB.prepare = originalPrepare;
     }
@@ -1109,16 +1129,22 @@ describe("public read path", () => {
       expect(invalid.status, path).toBe(400);
       expect(invalid.headers.get("cache-control")).toBe("private, no-store");
       expect(invalid.headers.get("referrer-policy")).toBeNull();
+      expect(invalid.headers.get("access-control-allow-origin")).toBe("*");
+      expect(invalid.headers.get("access-control-expose-headers")).toBe("x-request-id");
+      const invalidReqId = invalid.headers.get("x-request-id");
+      expect(invalidReqId).toBeTruthy();
       await expect(invalid.json()).resolves.toEqual({
-        error: { code: "bad_request", message: "Invalid public query" },
+        error: { code: "bad_request", message: "Invalid public query", requestId: invalidReqId },
       });
 
       const fallback = await SELF.fetch(`https://workshop.test/api/v1/${alias}`);
       expect(fallback.status, alias).toBe(400);
       expect(fallback.headers.get("cache-control")).toBe("private, no-store");
       expect(fallback.headers.get("referrer-policy")).toBe("same-origin");
+      const fallbackReqId = fallback.headers.get("x-request-id");
+      expect(fallbackReqId).toBeTruthy();
       await expect(fallback.json()).resolves.toEqual({
-        error: { code: "bad_request", message: "Invalid public query" },
+        error: { code: "bad_request", message: "Invalid public query", requestId: fallbackReqId },
       });
     }
   });
@@ -1181,5 +1207,189 @@ describe("public read path", () => {
     });
     expect(startStream.status).toBe(200);
     await expect(startStream.text()).resolves.toBe(startPack);
+  });
+
+  it("reads historical stored payloads via stored*Schema while strict write schemas reject them, and reports row coordinates on corruption", async () => {
+    await seed();
+    const {
+      authorTokenEstimateSchema,
+      projectTagsSchema,
+      requirementsSchema,
+      storedAuthorTokenEstimateSchema,
+      storedRequirementsSchema,
+      storedVariableUsageSchema,
+      storedWorldbookTokenEstimateSchema,
+      variableUsageSchema,
+      worldbookTokenEstimateSchema,
+    } = await import("@workshop/contracts");
+    const { parseStoredJson, StorageDataError } = await import("../src/storage/stored-json");
+
+    const historicalRequirements = {
+      schemaVersion: 1,
+      dependencies: [],
+      conflicts: [],
+      notes: "legacy",
+      legacyExtra: true,
+    };
+    const historicalVariableUsage = {
+      schemaVersion: 1,
+      entries: [
+        { scope: "stat_data", path: "关系列表.**|旧路径", access: "write", source: "manual", legacyField: "old" },
+      ],
+      legacyMeta: 1,
+    };
+    const historicalAuthorEstimate = {
+      schemaVersion: 1,
+      constant: { min: 1_500_000, max: 2_000_000 },
+      legacyField: true,
+    };
+    const historicalTokenEstimate = {
+      schemaVersion: 1,
+      constantTokens: 100,
+      conditionalTokens: 50,
+      disabledTokens: 0,
+      constantCount: 1,
+      conditionalCount: 1,
+      disabledCount: 0,
+      hasEjs: false,
+      ejsEntryCount: 0,
+      legacyField: "kept",
+    };
+
+    // Strict write schemas reject historical drift and disallowed characters
+    expect(requirementsSchema.safeParse(historicalRequirements).success).toBe(false);
+    expect(variableUsageSchema.safeParse(historicalVariableUsage).success).toBe(false);
+    expect(authorTokenEstimateSchema.safeParse(historicalAuthorEstimate).success).toBe(false);
+    expect(worldbookTokenEstimateSchema.safeParse(historicalTokenEstimate).success).toBe(false);
+    expect(projectTagsSchema.safeParse(["bad\ntag"]).success).toBe(false);
+
+    // Stored read schemas accept historical payloads cleanly
+    expect(storedRequirementsSchema.safeParse(historicalRequirements).success).toBe(true);
+    expect(storedVariableUsageSchema.safeParse(historicalVariableUsage).success).toBe(true);
+    expect(storedAuthorTokenEstimateSchema.safeParse(historicalAuthorEstimate).success).toBe(true);
+    expect(storedWorldbookTokenEstimateSchema.safeParse(historicalTokenEstimate).success).toBe(true);
+
+    // Persisted historical records remain readable via public detail, list, and variable preview
+    // Use unique project/version IDs so prior tests' Cache API entries for p1 do not interfere.
+    const histProjectId = crypto.randomUUID();
+    const histVersionId = crypto.randomUUID();
+    await bindings.DB.batch([
+      bindings.DB.prepare(
+        `INSERT INTO projects (id, author_id, visibility, published_at, updated_at)
+         VALUES (?, 'u1', 'public', ?, ?)`,
+      ).bind(histProjectId, now, now),
+      bindings.DB.prepare(
+        `INSERT INTO project_versions
+          (id, project_id, version_no, title, project_type, included_types, tags,
+           requirements, variable_usage, author_token_estimate, token_estimate, created_by, created_at)
+         VALUES (?, ?, 1, 'Historical Stored Project', '角色', '["玩法机制"]', '["历史标签"]', ?, ?, ?, ?, 'u1', ?)`,
+      ).bind(
+        histVersionId,
+        histProjectId,
+        JSON.stringify(historicalRequirements),
+        JSON.stringify(historicalVariableUsage),
+        JSON.stringify(historicalAuthorEstimate),
+        JSON.stringify(historicalTokenEstimate),
+        now,
+      ),
+      bindings.DB.prepare("UPDATE projects SET working_version_id = ?, published_version_id = ? WHERE id = ?").bind(
+        histVersionId,
+        histVersionId,
+        histProjectId,
+      ),
+    ]);
+
+    const detail = await SELF.fetch(`https://workshop.test/api/v1/projects/${histProjectId}`);
+    expect(detail.status).toBe(200);
+    await expect(detail.json()).resolves.toMatchObject({
+      id: histProjectId,
+      authorTokenEstimate: { schemaVersion: 1, constant: { min: 1_500_000, max: 2_000_000 } },
+      requirements: { schemaVersion: 1, notes: "legacy" },
+      variableSummary: { total: 1, writeCount: 1, readCount: 0 },
+    });
+
+    const varPreview = await SELF.fetch(`https://workshop.test/api/v1/projects/${histProjectId}/preview/variables`, {
+      headers: { authorization: "Bearer test-token" },
+    });
+    expect(varPreview.status).toBe(200);
+    await expect(varPreview.json()).resolves.toMatchObject({
+      versionId: histVersionId,
+      variableUsage: {
+        schemaVersion: 1,
+        entries: [{ scope: "stat_data", path: "关系列表.**|旧路径", access: "write", source: "manual" }],
+      },
+    });
+
+    // parseStoredJson throws StorageDataError with explicit row coordinates on truly corrupt JSON
+    expect(() =>
+      parseStoredJson('{"schemaVersion":2,"entries":[]}', storedVariableUsageSchema, {
+        table: "project_versions",
+        column: "variable_usage",
+        rowId: "r-corrupt",
+        versionId: "r-corrupt",
+      }),
+    ).toThrow(StorageDataError);
+    try {
+      parseStoredJson("{bad", storedVariableUsageSchema, {
+        table: "project_versions",
+        column: "variable_usage",
+        rowId: "r-corrupt",
+        versionId: "r-corrupt",
+      });
+    } catch (error) {
+      expect(error).toBeInstanceOf(StorageDataError);
+      expect((error as Error).message).toContain("[project_versions.variable_usage row=r-corrupt version=r-corrupt]");
+    }
+
+    // Corrupt author_token_estimate fails fast on single-item detail while being isolated in batch list toSummary.
+    const corruptProjectId = crypto.randomUUID();
+    const corruptVersionId = crypto.randomUUID();
+    await bindings.DB.exec("PRAGMA ignore_check_constraints = ON;");
+    try {
+      await bindings.DB.batch([
+        bindings.DB.prepare(
+          `INSERT INTO projects (id, author_id, visibility, published_at, updated_at)
+           VALUES (?, 'u1', 'public', ?, ?)`,
+        ).bind(corruptProjectId, now, now),
+        bindings.DB.prepare(
+          `INSERT INTO project_versions
+            (id, project_id, version_no, title, project_type, included_types, tags, author_token_estimate, created_by, created_at)
+           VALUES (?, ?, 1, 'Corrupt Estimate Project', '角色', '[]', '[]', ?, 'u1', ?)`,
+        ).bind(corruptVersionId, corruptProjectId, '{"schemaVersion":2}', now),
+        bindings.DB.prepare("UPDATE projects SET working_version_id = ?, published_version_id = ? WHERE id = ?").bind(
+          corruptVersionId,
+          corruptVersionId,
+          corruptProjectId,
+        ),
+      ]);
+
+      const listRes = await SELF.fetch(
+        `https://workshop.test/api/v1/projects?search=${encodeURIComponent(corruptProjectId)}`,
+      );
+      expect(listRes.status).toBe(200);
+      const listBody = (await listRes.json()) as { items: Array<{ id: string; authorTokenEstimate: unknown }> };
+      expect(listBody.items.find((item) => item.id === corruptProjectId)?.authorTokenEstimate).toBeNull();
+
+      const brokenDetail = await SELF.fetch(`https://workshop.test/api/v1/projects/${corruptProjectId}`);
+      expect(brokenDetail.status).toBe(500);
+      const brokenBody = (await brokenDetail.json()) as { error: { code: string; requestId?: string } };
+      expect(brokenBody.error.code).toBe("internal");
+      expect(brokenBody.error.requestId).toBe(brokenDetail.headers.get("x-request-id"));
+
+      // Append-only notification stream isolates corrupted rows rather than breaking the inbox
+      await bindings.DB.prepare(
+        `INSERT INTO user_notifications (id, user_id, kind, dedupe_key, project_id, payload, created_at)
+         VALUES ('n-ok', 'u1', 'member_unbanned', 'd-ok', NULL, '{}', '2026-01-01T00:00:00.000Z'),
+                ('n-corrupt', 'u1', 'member_unbanned', 'd-bad', NULL, '{broken', '2026-01-01T00:00:01.000Z')`,
+      ).run();
+      const notifRes = await SELF.fetch("https://workshop.test/api/v1/me/notifications", {
+        headers: { authorization: "Bearer test-token" },
+      });
+      expect(notifRes.status).toBe(200);
+      const notifBody = (await notifRes.json()) as { items: Array<{ id: string }> };
+      expect(notifBody.items.map((item) => item.id)).toEqual(["n-ok"]);
+    } finally {
+      await bindings.DB.exec("PRAGMA ignore_check_constraints = OFF;");
+    }
   });
 });

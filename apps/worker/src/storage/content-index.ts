@@ -6,6 +6,7 @@ import {
 } from "@workshop/contracts";
 import { extractProjectEntries } from "@workshop/domain";
 import type { ProjectPreviewTarget } from "../data/contracts.js";
+import { parseStoredJson } from "./stored-json.js";
 
 function entryName(entry: Record<string, unknown>, fallback: string): string {
   for (const value of [entry.name, entry.comment, entry.scriptName]) {
@@ -112,7 +113,12 @@ export async function getProjectEntryIndex(db: D1Database, projectId: string): P
     .first<{ published_version_id: string; entry_index: string }>();
   if (!target) return null;
 
-  const index = projectEntryIndexDocumentSchema.parse(JSON.parse(target.entry_index));
+  const index = parseStoredJson(target.entry_index, projectEntryIndexDocumentSchema, {
+    table: "project_versions",
+    column: "entry_index",
+    rowId: target.published_version_id,
+    versionId: target.published_version_id,
+  });
   return { versionId: target.published_version_id, entries: index.entries };
 }
 

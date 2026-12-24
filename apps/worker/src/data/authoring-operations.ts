@@ -6,6 +6,7 @@ import {
   projectTaxonomySchema,
 } from "@workshop/contracts";
 import { inspectProjectMetadata, invalidTokenPeakField, TOKEN_PEAK_BOUND_ERROR } from "@workshop/domain";
+import { logEvent } from "../observability.js";
 import {
   createProject,
   getLatestProjectSubmission,
@@ -42,6 +43,7 @@ import {
 } from "../storage/collections.js";
 import { loadBaselineReviewMeta } from "../storage/content-reviews.js";
 import { deleteGalleryImage, getAuthorGallery } from "../storage/project-gallery.js";
+import { parseStoredJson, type StoredJsonContext } from "../storage/stored-json.js";
 import { requireAuthorWriteSession, requirePolicySession } from "./auth-guard.js";
 import {
   replicatePublicCover,
@@ -51,8 +53,19 @@ import {
 } from "./public-images.js";
 import type { DataEnv } from "./storage-guard.js";
 
-function rejectNewInvalidTokenEstimate(value: AuthorTokenEstimateContract, stored: string | null = null) {
-  const field = invalidTokenPeakField(value, parseAuthorTokenEstimate(stored));
+function rejectNewInvalidTokenEstimate(
+  value: AuthorTokenEstimateContract,
+  stored: string | null = null,
+  storedContext?: StoredJsonContext,
+) {
+  const previous =
+    stored === null
+      ? null
+      : parseAuthorTokenEstimate(
+          stored,
+          storedContext ?? { table: "project_versions", column: "author_token_estimate", rowId: "unknown" },
+        );
+  const field = invalidTokenPeakField(value, previous);
   return field
     ? {
         kind: "invalid_metadata" as const,
@@ -94,10 +107,16 @@ export async function authorGetDraft(env: DataEnv, authorization: string | undef
         versionId: baselineMeta.versionId,
         title: baselineMeta.title,
         projectType: baselineMeta.projectType,
-        variableUsage: parseVariableUsage(baselineMeta.variableUsage),
+        variableUsage: parseVariableUsage(baselineMeta.variableUsage, {
+          table: "project_versions",
+          column: "variable_usage",
+          rowId: baselineMeta.versionId,
+          versionId: baselineMeta.versionId,
+        }),
         contentHashes: baselineMeta.assetHashes,
       }
     : null;
+  const workingRowId = project.working_version_id ?? project.id;
   return {
     kind: "ok" as const,
     data: {
@@ -105,8 +124,18 @@ export async function authorGetDraft(env: DataEnv, authorization: string | undef
       rowVersion: project.row_version,
       workingVersionId: project.working_version_id,
       latestSubmission: latestSubmission ?? null,
-      requirements: parseRequirements(project.requirements),
-      variableUsage: parseVariableUsage(project.variable_usage),
+      requirements: parseRequirements(project.requirements, {
+        table: "project_versions",
+        column: "requirements",
+        rowId: workingRowId,
+        versionId: project.working_version_id,
+      }),
+      variableUsage: parseVariableUsage(project.variable_usage, {
+        table: "project_versions",
+        column: "variable_usage",
+        rowId: workingRowId,
+        versionId: project.working_version_id,
+      }),
       collectionIds: collectionMap.get(project.id) ?? [],
       publishedBaseline,
     },
@@ -164,9 +193,15 @@ export async function refreshPublicProjectImages(env: DataEnv, projectId: string
     replicatePublicCover(env, projectId),
     replicatePublicGallery(env, projectId),
   ]);
-  for (const result of results) {
-    if (result.status === "rejected") console.warn("Public image copy failed after project update", result.reason);
-  }
+  results.forEach((result, index) => {
+    if (result.status === "rejected") {
+      logEvent("warn", "public_image_replication_failed", {
+        projectId,
+        assetKind: index === 0 ? "cover" : "gallery",
+        error: result.reason,
+      });
+    }
+  });
 }
 
 function isPublicImageWithdrawalPending(error: unknown): boolean {
@@ -300,13 +335,30 @@ function mergeMetadataInput(
   project: Awaited<ReturnType<typeof getAuthoringProject>> & {},
   input: Parameters<typeof patchProject>[4],
 ) {
+  const versionRowId = project.working_version_id ?? project.id;
   return {
     title: input.title ?? project.title,
     summary: input.summary !== undefined ? input.summary : project.summary,
     changelog: input.changelog !== undefined ? input.changelog : project.changelog,
     description: input.description !== undefined ? input.description : project.description,
-    requirements: input.requirements !== undefined ? input.requirements : parseRequirements(project.requirements),
-    variableUsage: input.variableUsage !== undefined ? input.variableUsage : parseVariableUsage(project.variable_usage),
+    requirements:
+      input.requirements !== undefined
+        ? input.requirements
+        : parseRequirements(project.requirements, {
+            table: "project_versions",
+            column: "requirements",
+            rowId: versionRowId,
+            versionId: project.working_version_id,
+          }),
+    variableUsage:
+      input.variableUsage !== undefined
+        ? input.variableUsage
+        : parseVariableUsage(project.variable_usage, {
+            table: "project_versions",
+            column: "variable_usage",
+            rowId: versionRowId,
+            versionId: project.working_version_id,
+          }),
     versionLabel: input.versionLabel !== undefined ? input.versionLabel : project.version_label,
     tags: input.tags ?? parseTags(project.search_tags),
     coverPositionX: input.coverPositionX ?? project.cover_position_x,
@@ -333,9 +385,17 @@ async function authorEditMetadata(
   if (!revision && project.working_version_frozen) return { kind: "frozen" as const };
   if (project.archived_at !== null) return { kind: "archived" as const };
   if (project.published_version_id !== null && project.visibility !== "public") return { kind: "hidden" as const };
+  const versionRowId = project.working_version_id ?? project.id;
   const taxonomy = projectTaxonomySchema.safeParse({
     projectType: input.projectType ?? project.project_type,
-    includedTypes: input.includedTypes ?? parseIncludedTypes(project.included_types),
+    includedTypes:
+      input.includedTypes ??
+      parseIncludedTypes(project.included_types, {
+        table: "project_versions",
+        column: "included_types",
+        rowId: versionRowId,
+        versionId: project.working_version_id,
+      }),
   });
   if (!taxonomy.success) {
     return {
@@ -349,7 +409,12 @@ async function authorEditMetadata(
   }
   const rejected =
     input.authorTokenEstimate &&
-    rejectNewInvalidTokenEstimate(input.authorTokenEstimate, project.author_token_estimate);
+    rejectNewInvalidTokenEstimate(input.authorTokenEstimate, project.author_token_estimate, {
+      table: "project_versions",
+      column: "author_token_estimate",
+      rowId: versionRowId,
+      versionId: project.working_version_id,
+    });
   if (rejected) return rejected;
   const cutoff = new Date(Date.now() - 60_000).toISOString();
   if ((await countRecentMetadataMutations(env.DB, project.id, session.userId, cutoff)) >= 20) {
@@ -513,7 +578,14 @@ export async function authorChangeEvidence(
   const evidence = rows.map((row) => ({
     versionId: row.id,
     manifestHash: row.manifest_hash,
-    index: row.entry_index ? projectEntryIndexDocumentSchema.parse(JSON.parse(row.entry_index)) : null,
+    index: row.entry_index
+      ? parseStoredJson(row.entry_index, projectEntryIndexDocumentSchema, {
+          table: "project_versions",
+          column: "entry_index",
+          rowId: row.id,
+          versionId: row.id,
+        })
+      : null,
   }));
   const current = evidence.find((row) => row.versionId === versionId);
   const previous = evidence.find((row) => row.versionId === baselineVersionId);

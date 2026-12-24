@@ -1,6 +1,11 @@
 import { AUDIT_ACTIONS, type AuditAction } from "@workshop/domain";
 import { z } from "zod";
-import { includedTypesSchema, projectTagsSchema, projectTypeSchema, variableUsageSchema } from "./catalog.js";
+import {
+  includedTypesSchema,
+  projectTypeSchema,
+  storedProjectTagsSchema,
+  storedVariableUsageSchema,
+} from "./catalog.js";
 import { jsonValueSchema, roleSchema } from "./common.js";
 
 // ---------------------------------------------------------------------------
@@ -351,8 +356,8 @@ export const adminSubmissionDetailSchema = z.object({
     description: z.string().nullable(),
     projectType: projectTypeSchema,
     includedTypes: includedTypesSchema,
-    searchTags: projectTagsSchema,
-    variableUsage: variableUsageSchema.nullable().default(null),
+    searchTags: storedProjectTagsSchema,
+    variableUsage: storedVariableUsageSchema.nullable().default(null),
     manifestHash: z.string().nullable(),
     createdAt: z.string(),
   }),

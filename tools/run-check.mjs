@@ -61,6 +61,7 @@ const ALL_TASKS = [
       "tools/push-companion-version.test.mjs",
       "tools/remote-checker/server.test.mjs",
       "tools/e2e-local.test.mjs",
+      "tools/verify-stored-json.test.mjs",
       "apps/worker/tools/check-architecture.test.mjs",
       "apps/worker/tools/check-data-boundary.test.mjs",
       ".github/scripts/should-run-migrate.test.mjs",

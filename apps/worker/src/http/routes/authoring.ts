@@ -11,12 +11,12 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { PrevalidatedContent } from "../../data/contracts.js";
-import { dataClient } from "../../data-client.js";
+import { dataClient, forwardDataRequest } from "../../data-client.js";
 import type { Env } from "../../env";
+import { logEvent } from "../../observability.js";
 import { isRemoteCheckerConfigured } from "../../remote-checker.js";
 import { enqueueSubmission } from "../../scheduler.js";
-import { isMaintenanceUnavailableError } from "../../write-barrier.js";
-import { ACCOUNT_BANNED_MESSAGE, jsonError, requireSession, versionConflict } from "../helpers.js";
+import { ACCOUNT_BANNED_MESSAGE, getContextRequestId, jsonError, requireSession, versionConflict } from "../helpers.js";
 
 export const POLICY_REQUIRED_MESSAGE = "请先阅读并同意工坊使用政策并完成准入问答";
 const AUTHOR_GUILD_REQUIRED_MESSAGE =
@@ -74,7 +74,13 @@ async function validateVersionViaDo(env: Env, projectId: string, versionId: stri
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ validateVersion: versionId, projectId }),
   });
-  if (!response.ok) throw new Error("Content validation service unavailable");
+  if (!response.ok) {
+    const error = new Error(`Content validation service unavailable (HTTP ${response.status})`) as Error & {
+      upstreamStatus?: number;
+    };
+    error.upstreamStatus = response.status;
+    throw error;
+  }
   return response.json() as Promise<PrevalidatedContent>;
 }
 
@@ -109,29 +115,24 @@ authoringRoutes.post("/", async (c) => {
   if (metadata.gate === "block") {
     return jsonError(c, "bad_request", "Project metadata failed validation", metadata.findings);
   }
-  try {
-    const result = await dataClient(c.executionCtx).authorAdminCreateProject(
-      c.req.header("authorization"),
-      parsed.data,
-      key,
+  const result = await dataClient(c.executionCtx).authorAdminCreateProject(
+    c.req.header("authorization"),
+    parsed.data,
+    key,
+  );
+  if (result.kind === "intent_conflict")
+    return jsonError(
+      c,
+      "conflict",
+      "上次创建的草稿与本次资料不一致或已变更。请回到「我的项目」核对，没有新建或覆盖草稿。",
     );
-    if (result.kind === "intent_conflict")
-      return jsonError(
-        c,
-        "conflict",
-        "上次创建的草稿与本次资料不一致或已变更。请回到「我的项目」核对，没有新建或覆盖草稿。",
-      );
-    if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
-    if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
-    if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
-    if (result.kind === "author_guild_required") return authorGuildRequired(c);
-    if (result.kind === "invalid_metadata")
-      return jsonError(c, "bad_request", "Project metadata failed validation", result.findings);
-    return c.json(result.data, 201);
-  } catch (error) {
-    if (isMaintenanceUnavailableError(error)) throw error;
-    return jsonError(c, "internal", "Unable to create project");
-  }
+  if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
+  if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
+  if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
+  if (result.kind === "author_guild_required") return authorGuildRequired(c);
+  if (result.kind === "invalid_metadata")
+    return jsonError(c, "bad_request", "Project metadata failed validation", result.findings);
+  return c.json(result.data, 201);
 });
 
 authoringRoutes.get("/:id/draft", async (c) => {
@@ -219,7 +220,7 @@ authoringRoutes.get("/:id/gallery", async (c) => {
   return c.json(gallery);
 });
 
-authoringRoutes.put("/:id/gallery/:slot", (c) => dataClient(c.executionCtx).fetch(c.req.raw));
+authoringRoutes.put("/:id/gallery/:slot", (c) => forwardDataRequest(c.executionCtx, c.req.raw, getContextRequestId(c)));
 
 authoringRoutes.delete("/:id/gallery/:slot", async (c) => {
   const auth = await sessionOrError(c, { allowSubmissionToken: true });
@@ -403,9 +404,13 @@ authoringRoutes.post("/:id/versions", async (c) => {
   return c.json(result.data, 201);
 });
 
-authoringRoutes.get("/:id/versions/:versionId/files/:kind", (c) => dataClient(c.executionCtx).fetch(c.req.raw));
+authoringRoutes.get("/:id/versions/:versionId/files/:kind", (c) =>
+  forwardDataRequest(c.executionCtx, c.req.raw, getContextRequestId(c)),
+);
 
-authoringRoutes.put("/:id/versions/:versionId/files/:kind", (c) => dataClient(c.executionCtx).fetch(c.req.raw));
+authoringRoutes.put("/:id/versions/:versionId/files/:kind", (c) =>
+  forwardDataRequest(c.executionCtx, c.req.raw, getContextRequestId(c)),
+);
 
 authoringRoutes.post("/:id/versions/:versionId/submit", async (c) => {
   const auth = await sessionOrError(c, { allowSubmissionToken: true });
@@ -430,7 +435,18 @@ authoringRoutes.post("/:id/versions/:versionId/submit", async (c) => {
   let prevalidated: PrevalidatedContent;
   try {
     prevalidated = await validateVersionViaDo(c.env, c.req.param("id"), c.req.param("versionId"));
-  } catch {
+  } catch (error) {
+    const upstreamStatus =
+      error instanceof Error && "upstreamStatus" in error && typeof error.upstreamStatus === "number"
+        ? error.upstreamStatus
+        : undefined;
+    logEvent("error", "submission_prevalidation_failed", {
+      requestId: getContextRequestId(c),
+      projectId: c.req.param("id"),
+      versionId: c.req.param("versionId"),
+      upstreamStatus,
+      error,
+    });
     return jsonError(c, "internal", "Content validation service unavailable");
   }
   const response = await dataClient(c.executionCtx).authorAdminSubmit(
@@ -455,15 +471,42 @@ authoringRoutes.post("/:id/versions/:versionId/submit", async (c) => {
   }
   const result = response.data;
   if (result.checkStatus === "queued") {
+    const requestId = getContextRequestId(c);
+    const projectId = c.req.param("id");
+    const versionId = c.req.param("versionId");
     try {
       c.executionCtx.waitUntil(
-        enqueueSubmission(c.env, result.submissionId).catch((error) => {
-          console.error("ContentService run failed", error);
-        }),
+        enqueueSubmission(c.env, result.submissionId)
+          .then((res) => {
+            if (!res.ok) {
+              logEvent("warn", "content_service_enqueue_rejected", {
+                requestId,
+                projectId,
+                versionId,
+                submissionId: result.submissionId,
+                upstreamStatus: res.status,
+              });
+            }
+          })
+          .catch((error) => {
+            logEvent("error", "content_service_enqueue_failed", {
+              requestId,
+              projectId,
+              versionId,
+              submissionId: result.submissionId,
+              error,
+            });
+          }),
       );
     } catch (error) {
       // Direct route tests have no ExecutionContext; production always does.
-      console.error("ContentService enqueue failed", error);
+      logEvent("error", "content_service_enqueue_failed", {
+        requestId,
+        projectId,
+        versionId,
+        submissionId: result.submissionId,
+        error,
+      });
     }
   }
   return c.json(

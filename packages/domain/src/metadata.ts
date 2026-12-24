@@ -1,6 +1,7 @@
 import { WORKSHOP_LIMITS } from "./limits.js";
 import { MAX_CUSTOM_TAGS } from "./taxonomy.js";
 import {
+  DISALLOWED_VARIABLE_PATH_CHARACTERS,
   hasInvalidVariableWildcard,
   MAX_VARIABLE_NOTE_LENGTH,
   MAX_VARIABLE_PATH_LENGTH,
@@ -51,6 +52,7 @@ export interface MetadataInspection {
 }
 
 const CONTROL_CHARACTERS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+export const DISALLOWED_TAG_CHARACTERS = /[\u0000-\u001F\u007F]/;
 
 function add(findings: MetadataFinding[], field: string, severity: MetadataFinding["severity"], message: string) {
   findings.push({ field, severity, message });
@@ -67,7 +69,7 @@ function inspectVariableUsageMetadata(variableUsage: VariableUsage | null | unde
     if (
       !entry.path.trim() ||
       entry.path.length > MAX_VARIABLE_PATH_LENGTH ||
-      CONTROL_CHARACTERS.test(entry.path) ||
+      DISALLOWED_VARIABLE_PATH_CHARACTERS.test(entry.path) ||
       !normalizeVariablePath(entry.path, entry.scope)
     ) {
       add(findings, "variableUsage", "block", "变量路径无效或包含控制字符");
@@ -130,7 +132,7 @@ export function inspectProjectMetadata(input: MetadataInput): MetadataInspection
   if (tags.length > METADATA_LIMITS.tags) add(findings, "tags", "block", "标签数量过多");
   if (tags.some((tag) => !tag.trim() || tag !== tag.trim()))
     add(findings, "tags", "block", "标签不能为空或包含首尾空白");
-  if (tags.some((tag) => CONTROL_CHARACTERS.test(tag))) {
+  if (tags.some((tag) => DISALLOWED_TAG_CHARACTERS.test(tag))) {
     add(findings, "tags", "block", "包含控制字符");
   }
   if (

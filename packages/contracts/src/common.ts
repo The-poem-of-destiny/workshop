@@ -33,6 +33,7 @@ export const errorCodeSchema = z.enum([
   "unsupported_media_type",
   "rate_limited",
   "quota_exceeded",
+  "maintenance",
   "upgrade_required",
   "turnstile_required",
   "internal",
@@ -45,6 +46,7 @@ export const errorResponseSchema = z.object({
     code: errorCodeSchema,
     message: z.string(),
     details: z.unknown().optional(),
+    requestId: z.string().min(1).optional(),
   }),
 });
 
@@ -60,6 +62,7 @@ export const ERROR_STATUS: Record<ErrorCode, number> = {
   unsupported_media_type: 415,
   rate_limited: 429,
   quota_exceeded: 503,
+  maintenance: 503,
   upgrade_required: 426,
   turnstile_required: 403,
   internal: 500,

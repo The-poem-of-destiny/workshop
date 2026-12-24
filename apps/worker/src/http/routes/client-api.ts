@@ -5,12 +5,12 @@ import {
   startupBlockedRequestSchema,
 } from "@workshop/contracts";
 import { Hono } from "hono";
-import { dataClient } from "../../data-client";
+import { dataClient, forwardDataRequest } from "../../data-client";
 import type { Env } from "../../env";
-import { ACCOUNT_BANNED_MESSAGE, jsonError } from "../helpers.js";
+import { ACCOUNT_BANNED_MESSAGE, getContextRequestId, jsonError } from "../helpers.js";
 
 export const clientRoutes = new Hono<{ Bindings: Env }>();
-clientRoutes.get("/*", (c) => dataClient(c.executionCtx).fetch(c.req.raw));
+clientRoutes.get("/*", (c) => forwardDataRequest(c.executionCtx, c.req.raw, getContextRequestId(c)));
 
 export const clientApiRoutes = new Hono<{ Bindings: Env }>();
 

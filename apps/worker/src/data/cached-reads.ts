@@ -2,6 +2,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { projectPreviewSchema } from "@workshop/contracts";
 import { cacheTtl } from "../cache/cache-policy";
 import { PUBLIC_READ_PATH, type PublicRead } from "../cache/public-cache";
+import { INTERNAL_REQUEST_ID_HEADER, REQUEST_ID_HEADER } from "../observability";
 import { loadProjectPreview } from "../storage/content-index";
 import type { ProjectPreviewTarget } from "./contracts";
 import { publicProjection } from "./public-projections";
@@ -40,6 +41,7 @@ function buildCacheHeaders(
   const headers = new Headers(response.headers);
   headers.delete("cdn-cache-control");
   headers.delete("cloudflare-cdn-cache-control");
+  headers.delete(REQUEST_ID_HEADER);
   const cacheable = ttl > 0 && eligible(response);
   if (cacheable) {
     const expiry = Date.now() + ttl * 1000;
@@ -121,8 +123,8 @@ function validateRead(url: URL, props: ReadProps): Response | null {
   return null;
 }
 
-async function readSource(props: ReadProps, env: DataEnv): Promise<Response> {
-  if (props.kind === "public") return publicProjection(props.read.operation, env);
+async function readSource(props: ReadProps, env: DataEnv, requestId?: string): Promise<Response> {
+  if (props.kind === "public") return publicProjection(props.read.operation, env, requestId);
   if (props.kind === "preview") {
     const preview = await loadProjectPreview(env.R2, props.target);
     return preview ? Response.json(projectPreviewSchema.parse(preview)) : noStore(404, "Project preview not found");
@@ -147,13 +149,14 @@ async function fetchPublicSingleflight(
   category: string,
   isHead: boolean,
   ctx: ExecutionContext,
+  requestId?: string,
 ): Promise<Response> {
   const existing = inFlightPublicReads.get(digest);
   if (existing) {
     return materializeResponse(await existing, isHead);
   }
   const pending = (async (): Promise<BufferedResponse> => {
-    const source = await readSource(props, guardedStorageEnv(env));
+    const source = await readSource(props, guardedStorageEnv(env), requestId);
     const { headers, cacheable } = buildCacheHeaders(source, ttl, category);
     const body = await source.arrayBuffer();
     return {
@@ -184,6 +187,7 @@ export class CachedReads extends WorkerEntrypoint<DataEnv, ReadProps> {
       return new Response(null, { status: 405, headers: { "cache-control": "private, no-store", allow: "GET, HEAD" } });
     }
     const url = new URL(request.url);
+    const requestId = request.headers.get(INTERNAL_REQUEST_ID_HEADER) ?? undefined;
     const props = this.ctx.props;
     const invalid = validateRead(url, props);
     if (invalid) return request.method === "HEAD" ? withoutBody(invalid) : invalid;
@@ -217,10 +221,20 @@ export class CachedReads extends WorkerEntrypoint<DataEnv, ReadProps> {
     }
 
     if (props.kind === "public" && digest && key) {
-      return fetchPublicSingleflight(digest, key, props, this.env, ttl, category, request.method === "HEAD", this.ctx);
+      return fetchPublicSingleflight(
+        digest,
+        key,
+        props,
+        this.env,
+        ttl,
+        category,
+        request.method === "HEAD",
+        this.ctx,
+        requestId,
+      );
     }
 
-    let response = await readSource(props, guardedStorageEnv(this.env));
+    let response = await readSource(props, guardedStorageEnv(this.env), requestId);
     const { headers } = buildCacheHeaders(response, ttl, category);
     response = new Response(response.body, { status: response.status, statusText: response.statusText, headers });
     if (key && ttl > 0 && eligible(response)) {

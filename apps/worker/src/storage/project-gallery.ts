@@ -6,6 +6,7 @@ import {
   PROJECT_IMAGE_FORMATS,
   WORKSHOP_LIMITS,
 } from "@workshop/domain";
+import { logStorageError } from "./stored-json.js";
 
 type GalleryRow = { slot: number; r2_key: string };
 
@@ -58,6 +59,7 @@ export async function uploadGalleryImage(
   },
   mime: string,
   withdraw: () => Promise<boolean>,
+  shouldRethrow?: (error: unknown) => boolean,
 ): Promise<GalleryWriteResult> {
   if (!Number.isInteger(slot) || slot < 0 || slot > 1)
     return { kind: "invalid", message: "Gallery slot must be 0 or 1" };
@@ -76,7 +78,9 @@ export async function uploadGalleryImage(
   const r2Key = `gallery/${projectId}/gallery_${slot + 1}-${sha256}.${format.extension}`;
   try {
     await body.copyTo(r2Key, { httpMetadata: { contentType: mime } });
-  } catch {
+  } catch (error) {
+    logStorageError("gallery_r2_write_failed", error, { projectId, slot, r2Key });
+    if (shouldRethrow?.(error)) throw error;
     return { kind: "invalid", message: "Image storage failed" };
   }
   if (!(await withdraw())) return { kind: "withdrawal_pending" };
@@ -137,6 +141,8 @@ export async function uploadGalleryImage(
     if (error instanceof Error && error.message.includes("public_gallery_withdrawal_pending")) {
       return { kind: "withdrawal_pending" };
     }
+    logStorageError("gallery_db_write_failed", error, { projectId, slot, r2Key });
+    if (shouldRethrow?.(error)) throw error;
     // Immutable objects remain for a separately authorized orphan sweep.
     return { kind: "invalid", message: "Gallery update failed" };
   }

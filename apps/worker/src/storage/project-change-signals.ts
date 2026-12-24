@@ -1,4 +1,5 @@
 import { projectEntryIndexDocumentSchema } from "@workshop/contracts";
+import { parseStoredJson } from "./stored-json.js";
 
 /** A bounded hint tied to exact immutable content manifests; metadata-only changes earn nothing. */
 export async function recordProjectChange(
@@ -54,9 +55,19 @@ export async function recordProjectChange(
     .all<{ id: string; entry_index: string | null }>();
   const old = rows.results.find((row) => row.id === input.previousVersionId);
   if (!current.entry_index || !old?.entry_index) return { kind: "not_found" as const };
-  const entries = (text: string) => projectEntryIndexDocumentSchema.parse(JSON.parse(text)).entries;
-  const before = new Map(entries(old.entry_index).map((e) => [`${e.kind}:${e.entryKey}`, e.contentHash]));
-  const after = new Map(entries(current.entry_index).map((e) => [`${e.kind}:${e.entryKey}`, e.contentHash]));
+  const entries = (text: string, versionId: string) =>
+    parseStoredJson(text, projectEntryIndexDocumentSchema, {
+      table: "project_versions",
+      column: "entry_index",
+      rowId: versionId,
+      versionId,
+    }).entries;
+  const before = new Map(
+    entries(old.entry_index, input.previousVersionId).map((e) => [`${e.kind}:${e.entryKey}`, e.contentHash]),
+  );
+  const after = new Map(
+    entries(current.entry_index, input.projectVersionId).map((e) => [`${e.kind}:${e.entryKey}`, e.contentHash]),
+  );
   const keys = new Set([...before.keys(), ...after.keys()]);
   const changed = [...keys].filter((key) => before.get(key) !== after.get(key)).length;
   if (!changed || input.changedEntries !== changed || input.totalEntries !== keys.size)

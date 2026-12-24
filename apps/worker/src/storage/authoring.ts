@@ -36,6 +36,7 @@ interface SummaryRow {
   archived_at: string | null;
   published_at: string | null;
   updated_at: string;
+  working_version_id: string | null;
   published_version_id: string | null;
   downloads_count: number;
   likes_count: number;
@@ -66,6 +67,7 @@ export interface AuthoringProject {
 const avatarUrl = discordAvatarUrl;
 
 function toSummary(row: SummaryRow): ProjectSummary {
+  const versionRowId = row.working_version_id ?? row.id;
   return {
     id: row.id,
     title: row.title,
@@ -74,7 +76,12 @@ function toSummary(row: SummaryRow): ProjectSummary {
     description: row.description,
     author: { id: row.author_id, name: row.author_name, avatarUrl: avatarUrl(row.author_id, row.author_avatar) },
     projectType: row.project_type,
-    includedTypes: parseIncludedTypes(row.included_types),
+    includedTypes: parseIncludedTypes(row.included_types, {
+      table: "project_versions",
+      column: "included_types",
+      rowId: versionRowId,
+      versionId: row.working_version_id,
+    }),
     tags: parseTags(row.tags),
     entries: { worldbook: row.worldbook_count, regex: row.regex_count, start: row.start_count },
     schemaVersion: row.schema_version,
@@ -102,7 +109,7 @@ function toSummary(row: SummaryRow): ProjectSummary {
 
 const summarySql = `
   SELECT p.id, r.title, r.summary, r.changelog, r.description, r.project_type, r.included_types,
-    p.visibility, p.archived_at, p.published_at, p.updated_at, p.published_version_id, p.downloads_count, p.likes_count,
+    p.visibility, p.archived_at, p.published_at, p.updated_at, p.working_version_id, p.published_version_id, p.downloads_count, p.likes_count,
     p.subscriptions_count, u.id AS author_id, COALESCE(u.global_name, u.username) AS author_name,
     u.avatar AS author_avatar, r.tags,
     r.worldbook_count, r.regex_count, r.start_count,
@@ -231,18 +238,41 @@ export async function listAuthorProjects(db: D1Database, session: Session): Prom
     db,
     result.results.map((row) => row.id),
   );
-  return result.results.map((row) => ({
-    project: toSummary(row),
-    rowVersion: row.row_version,
-    workingVersionId: row.working_version_id,
-    canDeleteUnsubmittedDraft: Boolean(row.can_delete_unsubmitted_draft),
-    latestSubmission: toAuthorSubmission(row),
-    requirements: parseRequirements(row.requirements),
-    variableUsage: parseVariableUsage(row.variable_usage),
-    tokenEstimate: parseTokenEstimate(row.token_estimate),
-    authorTokenEstimate: parseAuthorTokenEstimate(row.author_token_estimate),
-    collectionIds: collectionMap.get(row.id) ?? [],
-  }));
+  return result.results.map((row) => {
+    const versionRowId = row.working_version_id ?? row.id;
+    return {
+      project: toSummary(row),
+      rowVersion: row.row_version,
+      workingVersionId: row.working_version_id,
+      canDeleteUnsubmittedDraft: Boolean(row.can_delete_unsubmitted_draft),
+      latestSubmission: toAuthorSubmission(row),
+      requirements: parseRequirements(row.requirements, {
+        table: "project_versions",
+        column: "requirements",
+        rowId: versionRowId,
+        versionId: row.working_version_id,
+      }),
+      variableUsage: parseVariableUsage(row.variable_usage, {
+        table: "project_versions",
+        column: "variable_usage",
+        rowId: versionRowId,
+        versionId: row.working_version_id,
+      }),
+      tokenEstimate: parseTokenEstimate(row.token_estimate, {
+        table: "project_versions",
+        column: "token_estimate",
+        rowId: versionRowId,
+        versionId: row.working_version_id,
+      }),
+      authorTokenEstimate: parseAuthorTokenEstimate(row.author_token_estimate, {
+        table: "project_versions",
+        column: "author_token_estimate",
+        rowId: versionRowId,
+        versionId: row.working_version_id,
+      }),
+      collectionIds: collectionMap.get(row.id) ?? [],
+    };
+  });
 }
 
 export async function listAuthorSubmissions(

@@ -10,6 +10,13 @@ import {
 } from "@workshop/content";
 import { REVIEW_CHECKER_VERSION } from "./content-checker";
 import type { Env } from "./env";
+import { logEvent } from "./observability";
+
+export interface RemoteCheckLogContext {
+  projectId?: string;
+  versionId?: string;
+  submissionId?: string;
+}
 
 export { REMOTE_CHECKER_MAX_REQUEST_BYTES };
 export const REMOTE_CHECKER_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
@@ -39,7 +46,7 @@ function resolveRemoteCheckerConfig(
   try {
     parsed = new URL(rawUrl);
   } catch {
-    console.warn("[remote-checker] skipped: invalid REMOTE_CHECKER_URL");
+    logEvent("warn", "remote_checker_skipped", { reason: "invalid_url" });
     return null;
   }
 
@@ -47,7 +54,7 @@ function resolveRemoteCheckerConfig(
   const isLocalHttp =
     parsed.protocol === "http:" && (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost");
   if (!isHttps && !isLocalHttp) {
-    console.warn("[remote-checker] skipped: disallowed REMOTE_CHECKER_URL scheme or host");
+    logEvent("warn", "remote_checker_skipped", { reason: "disallowed_url_scheme_or_host" });
     return null;
   }
 
@@ -129,6 +136,7 @@ export async function tryRemoteCheck(
   files: CheckerFile[],
   variableUsage: CheckerVariableUsage | null,
   fetcher: typeof fetch = fetch,
+  context: RemoteCheckLogContext = {},
 ): Promise<CheckerReport | null> {
   const config = resolveRemoteCheckerConfig(env);
   if (!config) return null;
@@ -138,7 +146,11 @@ export async function tryRemoteCheck(
   for (const file of files) {
     totalBytes += encoder.encode(file.text).byteLength;
     if (totalBytes > REMOTE_CHECKER_MAX_REQUEST_BYTES) {
-      console.warn("[remote-checker] skipped: payload exceeds 6 MiB safety cap");
+      logEvent("warn", "remote_checker_skipped", {
+        reason: "payload_exceeds_limit",
+        maxBytes: REMOTE_CHECKER_MAX_REQUEST_BYTES,
+        ...context,
+      });
       return null;
     }
   }
@@ -168,14 +180,22 @@ export async function tryRemoteCheck(
     });
 
     if (!response.ok) {
-      console.warn(`[remote-checker] fallback degraded: HTTP ${response.status}`);
+      logEvent("warn", "remote_checker_degraded", {
+        reason: "http_error",
+        upstreamStatus: response.status,
+        ...context,
+      });
       await response.body?.cancel().catch(() => {});
       return null;
     }
 
     const rawText = await readBoundedResponseText(response, REMOTE_CHECKER_MAX_RESPONSE_BYTES);
     if (rawText === null) {
-      console.warn("[remote-checker] fallback degraded: response exceeded 2 MiB limit");
+      logEvent("warn", "remote_checker_degraded", {
+        reason: "response_exceeds_limit",
+        maxBytes: REMOTE_CHECKER_MAX_RESPONSE_BYTES,
+        ...context,
+      });
       return null;
     }
 
@@ -186,14 +206,20 @@ export async function tryRemoteCheck(
       parsed.checkerVersion !== REVIEW_CHECKER_VERSION ||
       !isValidCheckerReport(parsed.report)
     ) {
-      console.warn("[remote-checker] fallback degraded: invalid or mismatched response payload");
+      logEvent("warn", "remote_checker_degraded", {
+        reason: "invalid_payload",
+        ...context,
+      });
       return null;
     }
 
     return parsed.report;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.warn(`[remote-checker] fallback degraded: ${message}`);
+    logEvent("warn", "remote_checker_degraded", {
+      reason: "request_failed",
+      ...context,
+      error,
+    });
     return null;
   }
 }

@@ -1,4 +1,4 @@
-import type { PatchProject, Session } from "@workshop/contracts";
+import { type PatchProject, type Session, serializeAuditDetail } from "@workshop/contracts";
 import {
   markWorldbookNames,
   resolveWorldbookDlcCategory,
@@ -169,7 +169,7 @@ export async function patchProject(
         crypto.randomUUID(),
         projectId,
         session.userId,
-        JSON.stringify({ fields: Object.keys(input), rowVersion: expectedVersion + 1 }),
+        serializeAuditDetail("project.patch", { fields: Object.keys(input), rowVersion: expectedVersion + 1 }),
         now,
       ),
   ];

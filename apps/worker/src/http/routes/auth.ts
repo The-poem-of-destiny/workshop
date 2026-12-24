@@ -10,7 +10,8 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { dataClient } from "../../data-client.js";
 import type { Env } from "../../env";
-import { jsonError, sessionToken } from "../helpers.js";
+import { logEvent } from "../../observability.js";
+import { getContextRequestId, jsonError, sessionToken } from "../helpers.js";
 import { callbackHtml, errorHtml, htmlResponse, launchHtml } from "./auth-html.js";
 
 interface AuthFlowRow {
@@ -208,8 +209,12 @@ async function resolveFeaturedCreator(
       return Array.isArray(member.roles) && member.roles.includes(featured.roleId);
     }
     if (memberResponse.status === 404) return false;
-  } catch {
+  } catch (error) {
     // Fail-open on transient Discord errors; keep existing DB value.
+    logEvent("warn", "discord_featured_creator_check_failed", {
+      guildId: featured.guildId,
+      error,
+    });
   }
   return undefined;
 }
@@ -464,6 +469,12 @@ authRoutes.get("/callback", async (c) => {
 
   const result = await exchangeDiscord(c, flow, code).catch(async (error: unknown) => {
     const message = error instanceof Error ? error.message : "登录失败";
+    logEvent("warn", "oauth_callback_failed", {
+      requestId: getContextRequestId(c),
+      flowId: flow.id,
+      flowMode: flow.mode,
+      error,
+    });
     await dataClient(c.executionCtx).identityFlowError(flow.id, message);
     const needsGuildInvite =
       message.includes("不在允许的 Discord 服务器中") || message.includes("缺少允许的 Discord 身份组");
