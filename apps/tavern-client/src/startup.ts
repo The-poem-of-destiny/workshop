@@ -1,5 +1,52 @@
 import { copyDiagnosticText, createWebReporter, logHelp, logProblem } from "./diagnostics.js";
 
+const STARTUP_BLOCKED_DAY_KEY = "cw_startup_blocked_reported_day";
+let reportedBlockedDay = "";
+let reportedBlockedLifetime = false;
+
+export function reportStartupBlocked(origin: string): void {
+  if (reportedBlockedLifetime) return;
+  const today = new Date().toISOString().slice(0, 10);
+  if (reportedBlockedDay === today) return;
+  let stored = false;
+  try {
+    if (localStorage.getItem(STARTUP_BLOCKED_DAY_KEY) === today) {
+      reportedBlockedDay = today;
+      return;
+    }
+    localStorage.setItem(STARTUP_BLOCKED_DAY_KEY, today);
+    stored = true;
+  } catch {
+    // Storage may be disabled or full; fall back to once per script lifetime.
+  }
+  reportedBlockedDay = today;
+  if (!stored) reportedBlockedLifetime = true;
+
+  try {
+    const url = new URL("/api/v1/client/startup-blocked", origin).toString();
+    const body = JSON.stringify({ source: "script", check: "layout" });
+    const nav = typeof navigator !== "undefined" ? navigator : undefined;
+    try {
+      if (nav && typeof nav.sendBeacon === "function" && nav.sendBeacon(url, body)) return;
+    } catch {
+      // Fall back to keepalive fetch when sendBeacon throws.
+    }
+    if (typeof fetch === "function") {
+      void Promise.resolve(
+        fetch(url, {
+          method: "POST",
+          body,
+          keepalive: true,
+          mode: "cors",
+          credentials: "omit",
+        }),
+      ).catch(() => {});
+    }
+  } catch {
+    // Reporting failures must stay silent.
+  }
+}
+
 export function monitorStartup(card: HTMLElement, frame: HTMLIFrameElement, retry: () => void) {
   const doc = card.ownerDocument;
   const report = createWebReporter();
@@ -34,11 +81,16 @@ export function monitorStartup(card: HTMLElement, frame: HTMLIFrameElement, retr
     again.type = "button";
     again.textContent = "重试";
     again.onclick = retry;
+    let helpNote: HTMLElement | undefined;
     const help = doc.createElement("button");
     help.type = "button";
     help.textContent = "查看日志";
     help.onclick = () => {
-      message.textContent = logHelp;
+      if (helpNote) return;
+      helpNote = doc.createElement("p");
+      helpNote.className = "cw-startup-help";
+      helpNote.textContent = logHelp;
+      panel?.insertBefore(helpNote, again);
     };
     panel.append(message, again, help);
     if (dismissible) {

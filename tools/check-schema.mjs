@@ -39,6 +39,7 @@ const expectedTables = [
   "project_change_signals",
   "user_notifications",
   "author_submission_tokens",
+  "startup_block_daily",
 ];
 
 const tables = new Set(

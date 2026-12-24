@@ -203,6 +203,9 @@ function runBundle(code, options = {}) {
     rafQueue = null,
     userAgent = "Mozilla/5.0 Chrome/111.0.0.0",
     mutationObservers = [],
+    sendBeacon = null,
+    fetch: fetchImpl = null,
+    localStorage: customLocalStorage = null,
     hostExtras = {},
     helperVersion,
     computedStyleProvider,
@@ -220,7 +223,8 @@ function runBundle(code, options = {}) {
     location,
     innerWidth: 390,
     innerHeight: 844,
-    navigator: { userAgent },
+    navigator: sendBeacon ? { userAgent, sendBeacon } : { userAgent },
+    ...(fetchImpl ? { fetch: fetchImpl } : {}),
     getComputedStyle: (el) => {
       const extra = computedStyleProvider ? computedStyleProvider(el) : {};
       return {
@@ -290,7 +294,7 @@ function runBundle(code, options = {}) {
     },
     AbortController,
     AbortSignal: {},
-    localStorage: {
+    localStorage: customLocalStorage ?? {
       getItem: (k) => (storage.has(k) ? storage.get(k) : null),
       setItem: (k, v) => storage.set(k, String(v)),
     },
@@ -669,7 +673,8 @@ test("CW-LAYOUT does not persist agreement and omits dismiss button; CW-ORIGIN s
   assert.ok(!buttons1.includes("隐藏提示"), "CW-LAYOUT must not offer dismiss button when page never loaded");
   assert.ok(env1.logs.some((entry) => entry.text.includes("CW-LAYOUT")));
 
-  // Case 2: Opaque / unrecognized hostOrigin skips 15s timeout and logs CW-ORIGIN warning
+  // Case 2: Opaque / unrecognized hostOrigin skips 15s timeout, logs CW-ORIGIN warning,
+  // and immediately shows unknown-state close confirmation without waiting 1.5s.
   const dom2 = createDom();
   const env2 = runBundle(code, {
     doc: dom2.doc,
@@ -686,6 +691,122 @@ test("CW-LAYOUT does not persist agreement and omits dismiss button; CW-ORIGIN s
   );
   const overlay2 = dom2.doc.getElementById("cw-overlay");
   assert.equal(dom2.findAll(overlay2, (n) => n.className === "cw-startup").length, 0);
+
+  const posted2 = [];
+  const frame2 = dom2.findAll(overlay2, (n) => n.tag === "iframe")[0];
+  frame2.contentWindow = { postMessage: (payload) => posted2.push(payload) };
+  const closeBtn2 = dom2.findAll(overlay2, (n) => n.className === "cw-close")[0];
+  closeBtn2.dispatch("click");
+  assert.equal(posted2.length, 0, "CW-ORIGIN close must not send cw:request-close-state");
+  const dialogs1 = dom2.findAll(overlay2, (n) => n.tag === "dialog");
+  assert.equal(dialogs1.length, 1, "CW-ORIGIN close must show confirmation dialog immediately without 1.5s wait");
+  const dialogBtns1 = dom2.findAll(dialogs1[0], (n) => n.tag === "button");
+  dialogBtns1[0].dispatch("click");
+  assert.ok(dom2.doc.getElementById("cw-overlay"), "stay button must keep overlay open");
+  assert.equal(dom2.findAll(overlay2, (n) => n.tag === "dialog").length, 0);
+  closeBtn2.dispatch("click");
+  const dialogs2 = dom2.findAll(overlay2, (n) => n.tag === "dialog");
+  assert.equal(dialogs2.length, 1);
+  dom2.findAll(dialogs2[0], (n) => n.tag === "button")[1].dispatch("click");
+  assert.equal(dom2.doc.getElementById("cw-overlay"), null, "confirming discard must close overlay");
+});
+
+test("CW-LAYOUT sends one anonymous startup-blocked report per UTC day without custom headers and reports nothing on normal path", async () => {
+  const code = await getBuiltClientBundle();
+  const today = new Date().toISOString().slice(0, 10);
+
+  // Case 1: sendBeacon available -> sends once per UTC day even across retries.
+  const dom1 = createDom();
+  const beacons = [];
+  const fetches1 = [];
+  const env1 = runBundle(code, {
+    doc: dom1.doc,
+    layoutReady: false,
+    storage: new Map([["cw_agreement_accepted", "true"]]),
+    sendBeacon(url, body) {
+      beacons.push({ url, body });
+      return true;
+    },
+    fetch: async (url, init) => {
+      fetches1.push({ url, init });
+      return { ok: true, status: 204 };
+    },
+  });
+  env1.buttonHandlers.get("btn:命定创意工坊")();
+  await new Promise((r) => setImmediate(r));
+  const retry1 = dom1.findAll(dom1.doc.getElementById("cw-overlay"), (n) => n.tag === "button")[1];
+  retry1.dispatch("click");
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(beacons, [
+    {
+      url: "https://workshop.example/api/v1/client/startup-blocked",
+      body: '{"source":"script","check":"layout"}',
+    },
+  ]);
+  assert.equal(fetches1.length, 0);
+  assert.equal(env1.storage.get("cw_startup_blocked_reported_day"), today);
+
+  // Case 2: sendBeacon absent and localStorage broken -> fetch fallback once per script lifetime, silent on failure.
+  const dom2 = createDom();
+  const fetches2 = [];
+  const env2 = runBundle(code, {
+    doc: dom2.doc,
+    layoutReady: false,
+    localStorage: {
+      getItem() {
+        throw new Error("SecurityError");
+      },
+      setItem() {
+        throw new Error("SecurityError");
+      },
+    },
+    fetch: async (url, init) => {
+      fetches2.push({ url, init });
+      throw new Error("network down");
+    },
+  });
+  env2.buttonHandlers.get("btn:命定创意工坊")();
+  const accept2 = dom2.findAll(
+    dom2.doc.getElementById("cw-agreement"),
+    (n) => n.tag === "button" && collectText(n).includes("同意并继续"),
+  )[0];
+  accept2.dispatch("click");
+  await new Promise((r) => setImmediate(r));
+  const retry2 = dom2.findAll(dom2.doc.getElementById("cw-overlay"), (n) => n.tag === "button")[1];
+  retry2.dispatch("click");
+  await new Promise((r) => setImmediate(r));
+  assert.equal(fetches2.length, 1);
+  assert.equal(fetches2[0].url, "https://workshop.example/api/v1/client/startup-blocked");
+  assert.equal(fetches2[0].init.method, "POST");
+  assert.equal(fetches2[0].init.body, '{"source":"script","check":"layout"}');
+  assert.equal(fetches2[0].init.keepalive, true);
+  assert.equal(fetches2[0].init.mode, "cors");
+  assert.equal(fetches2[0].init.credentials, "omit");
+  assert.equal(fetches2[0].init.headers, undefined);
+  assert.ok(!env2.logs.some((entry) => entry.text.includes("network down")));
+
+  // Case 3: Normal layout-ready path reports nothing.
+  const dom3 = createDom();
+  const beacons3 = [];
+  const fetches3 = [];
+  const env3 = runBundle(code, {
+    doc: dom3.doc,
+    layoutReady: true,
+    storage: new Map([["cw_agreement_accepted", "true"]]),
+    sendBeacon(url, body) {
+      beacons3.push({ url, body });
+      return true;
+    },
+    fetch: async (url, init) => {
+      fetches3.push({ url, init });
+      return { ok: true, status: 204 };
+    },
+  });
+  env3.buttonHandlers.get("btn:命定创意工坊")();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(beacons3.length, 0);
+  assert.equal(fetches3.length, 0);
+  assert.equal(env3.storage.get("cw_startup_blocked_reported_day"), undefined);
 });
 
 test("timeout panel offers dismiss button, close button cancels pending retry, and buildStamp recovers before closeButton", async () => {

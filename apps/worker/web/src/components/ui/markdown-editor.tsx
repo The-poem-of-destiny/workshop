@@ -243,7 +243,7 @@ export function MarkdownEditor({
               placeholder={placeholder}
               onChange={(event) => onChange(event.target.value)}
               className={clsx(
-                "block w-full resize-y border-0 bg-transparent px-4 py-3.5 text-sm leading-[1.7] text-ink placeholder:text-[#6e7382] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60",
+                "block w-full resize-y border-0 bg-transparent px-4 py-3.5 text-sm pointer-coarse:text-base leading-[1.7] text-ink placeholder:text-[#6e7382] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60",
                 minHeightClass,
               )}
             />

@@ -26,9 +26,9 @@ export const DETAIL_SUBTLE_BTN_CLASS =
 
 export const DETAIL_HINT_CLASS = "m-0 text-sm leading-normal text-muted";
 export const DETAIL_SELECT_CLASS =
-  "m-0 w-full rounded-md border border-border-strong bg-surface-raised px-2.5 py-1.5 text-compact text-ink";
+  "m-0 w-full rounded-md border border-border-strong bg-surface-raised px-2.5 py-1.5 text-compact pointer-coarse:text-base text-ink";
 export const DETAIL_TEXTAREA_CLASS =
-  "min-h-18 w-full resize-y rounded-md border border-border-strong bg-surface-raised px-2.5 py-2 text-compact leading-normal text-ink";
+  "min-h-18 w-full resize-y rounded-md border border-border-strong bg-surface-raised px-2.5 py-2 text-compact pointer-coarse:text-base leading-normal text-ink";
 
 const KIND_BADGE_CLASSES = {
   worldbook: "border-kind-worldbook-border bg-kind-worldbook-bg text-kind-worldbook",

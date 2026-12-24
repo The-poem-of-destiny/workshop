@@ -98,5 +98,52 @@
     </noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      // biome-ignore lint/complexity/useArrowFunction: ES5 inline script must parse on pre-ES6 browsers
+      (function () {
+        var el, style, now, y, m, d, today, key, payload, sent, xhr;
+        try {
+          if (/(?:^|[?&])embed=1(?:&|$)/.test(window.location.search || "")) return;
+          el = document.getElementById("cw-compat-fallback");
+          if (!el || typeof window.getComputedStyle !== "function") return;
+          style = window.getComputedStyle(el);
+          if (!style || style.display === "none") return;
+
+          now = new Date();
+          y = now.getUTCFullYear();
+          m = now.getUTCMonth() + 1;
+          d = now.getUTCDate();
+          today = y + "-" + (m < 10 ? "0" + m : m) + "-" + (d < 10 ? "0" + d : d);
+          key = "cw_startup_blocked_reported_day";
+
+          try {
+            if (window.localStorage && window.localStorage.getItem(key) === today) return;
+          } catch (_e) {}
+
+          payload = '{"source":"web","check":"layout"}';
+          sent = false;
+          if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+            try {
+              sent = navigator.sendBeacon("/api/v1/client/startup-blocked", payload);
+            } catch (_e) {}
+          }
+          if (!sent && typeof XMLHttpRequest !== "undefined") {
+            try {
+              xhr = new XMLHttpRequest();
+              xhr.open("POST", "/api/v1/client/startup-blocked", true);
+              xhr.setRequestHeader("Content-Type", "text/plain;charset=UTF-8");
+              xhr.send(payload);
+              sent = true;
+            } catch (_e) {}
+          }
+
+          if (sent) {
+            try {
+              if (window.localStorage) window.localStorage.setItem(key, today);
+            } catch (_e) {}
+          }
+        } catch (_e) {}
+      })();
+    </script>
   </body>
 </html>

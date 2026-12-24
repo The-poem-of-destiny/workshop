@@ -562,7 +562,7 @@ export function WorkshopCatalogue({
           {sort === "downloads" || sort === "likes" ? (
             <div className="relative inline-flex items-center max-sm:ml-auto">
               <select
-                className="min-h-[var(--toolbar-control-height)] cursor-pointer appearance-none rounded-md border border-accent/28 bg-accent/8 py-1 pr-6.5 pl-2.5 text-compact leading-tight text-[#e2d1b3] hover:border-accent/50 hover:bg-accent/14 max-sm:pr-5.5 max-sm:pl-2 max-sm:text-xs"
+                className="min-h-[var(--toolbar-control-height)] cursor-pointer appearance-none rounded-md border border-accent/28 bg-accent/8 py-1 pr-6.5 pl-2.5 text-compact leading-tight text-[#e2d1b3] hover:border-accent/50 hover:bg-accent/14 max-sm:pr-5.5 max-sm:pl-2 max-sm:text-xs pointer-coarse:text-base max-sm:pointer-coarse:text-base"
                 aria-label="统计周期"
                 value={period}
                 onChange={(event) => setPeriod(event.target.value as typeof period)}

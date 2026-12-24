@@ -18,7 +18,8 @@ export const INSTALL_TARGETS_CLASS = "m-0 flex min-w-0 flex-col gap-3 rounded-lg
 
 export const INSTALL_LEGEND_CLASS = "float-left mb-0.5 w-full p-0 text-sm font-semibold text-ink";
 
-export const INSTALL_SELECT_CLASS = "w-full rounded-md border border-border bg-surface p-2 text-ink";
+export const INSTALL_SELECT_CLASS =
+  "w-full rounded-md border border-border bg-surface p-2 text-ink pointer-coarse:text-base";
 
 export const INSTALL_OPTION_CLASS =
   "flex items-start gap-2 text-compact text-ink [&_input]:mt-0.75 [&_input]:shrink-0 [&_input]:accent-[var(--accent)]";

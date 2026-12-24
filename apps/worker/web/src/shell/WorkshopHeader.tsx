@@ -549,7 +549,7 @@ export function WorkshopHeader({
             </button>
             <input
               type="search"
-              className="min-h-[calc(var(--header-control-height)_-_2px)] min-w-0 flex-1 border-0 bg-transparent py-0 pr-1 pl-0 text-sm text-ink outline-none placeholder:text-dim aria-invalid:min-h-6.5 aria-invalid:py-0 [&::-webkit-search-cancel-button]:hidden"
+              className="min-h-[calc(var(--header-control-height)_-_2px)] min-w-0 flex-1 border-0 bg-transparent py-0 pr-1 pl-0 text-sm pointer-coarse:text-base text-ink outline-none placeholder:text-dim aria-invalid:min-h-6.5 aria-invalid:py-0 [&::-webkit-search-cancel-button]:hidden"
               value={searchDraft}
               onChange={(event) => {
                 const next = event.target.value;

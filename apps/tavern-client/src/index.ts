@@ -23,7 +23,7 @@ import { nativeOpening, supportsOpeningSync } from "./opening-host.js";
 import { createOriginSettings, SCRIPT_RUNTIME } from "./origin-settings.js";
 import { readCharacterPacks } from "./pack-host.js";
 import { characterRegexHost, characterRegexRewriteWarning, legacyPromptWarning } from "./regex-host.js";
-import { monitorStartup } from "./startup.js";
+import { monitorStartup, reportStartupBlocked } from "./startup.js";
 import { createWorldbookUpdater, verifyWorldbookSave } from "./worldbook-host.js";
 
 const CLIENT_VERSION = __CW_CLIENT_VERSION__;
@@ -361,10 +361,16 @@ const installationHost: InstallHost = {
   book: (name) => getWorldbook(name),
   verifyBookSave: (name) =>
     verifyWorldbookSave(name, getSillyTavernContext(), (url, init) => hostWindow().fetch(url, init)),
-  ...characterRegexHost(getTavernRegexes, updateTavernRegexesWith, {
-    context: getSillyTavernContext,
-    request: (url, init) => hostWindow().fetch(url, init),
-  }),
+  // Resolve host globals lazily so an older helper without them fails the regex
+  // operation with a reported error instead of aborting the whole script at load.
+  ...characterRegexHost(
+    (options) => getTavernRegexes(options),
+    (updater, options) => updateTavernRegexesWith(updater, options),
+    {
+      context: getSillyTavernContext,
+      request: (url, init) => hostWindow().fetch(url, init),
+    },
+  ),
   regexRewriteWarning(character, rows) {
     try {
       const ctx = getSillyTavernContext();
@@ -619,6 +625,7 @@ async function showOverlay(): Promise<boolean> {
 
   let retry = false;
   let frameLoaded = false;
+  const hostOriginParam = resolveHostOriginParam(host.location);
   closeGuard = createCloseGuard({
     nextId: randomUuid,
     ask: (requestId) => send(frame, { type: "cw:request-close-state", requestId }),
@@ -631,6 +638,7 @@ async function showOverlay(): Promise<boolean> {
       closeOverlay();
       if (retry) void openWindow();
     },
+    unknownImmediately: !hostOriginParam,
   });
   const requestClose = closeGuard.request;
   function close() {
@@ -728,7 +736,16 @@ async function showOverlay(): Promise<boolean> {
     showBuild(revision);
   };
   const requestWebBuild = () => {
-    if (activeFrame === frame) requestBuild();
+    if (activeFrame !== frame) return;
+    // Appending the iframe fires `load` for the initial about:blank document,
+    // which inherits the host origin; posting there with the Workshop target origin
+    // only logs a browser error. Cross-origin access throws once the site loads.
+    try {
+      if (frame.contentWindow?.location.href === "about:blank") return;
+    } catch {
+      // Cross-origin Workshop document: request its build stamp.
+    }
+    requestBuild();
   };
   frame.addEventListener("load", requestWebBuild);
 
@@ -825,6 +842,7 @@ async function showOverlay(): Promise<boolean> {
 
   if (unsupported) {
     startup.unsupportedLayout();
+    reportStartupBlocked(workshopOrigin());
     return false;
   }
   const origin = workshopOrigin();
@@ -834,7 +852,6 @@ async function showOverlay(): Promise<boolean> {
   target.searchParams.set("hostBuildStamp", "1");
   target.searchParams.set("clientVersion", CLIENT_VERSION);
   target.searchParams.set("clientChannel", SCRIPT_CHANNEL);
-  const hostOriginParam = resolveHostOriginParam(host.location);
   if (hostOriginParam) {
     target.searchParams.set("hostOrigin", hostOriginParam);
   } else {

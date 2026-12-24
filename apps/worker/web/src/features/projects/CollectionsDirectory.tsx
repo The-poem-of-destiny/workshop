@@ -216,7 +216,7 @@ export function CollectionsDirectory({
           </button>
           <input
             type="search"
-            className="min-h-[calc(var(--header-control-height)_-_2px)] min-w-0 flex-1 border-0 bg-transparent p-0 text-sm text-ink outline-none placeholder:text-dim [&::-webkit-search-cancel-button]:hidden"
+            className="min-h-[calc(var(--header-control-height)_-_2px)] min-w-0 flex-1 border-0 bg-transparent p-0 text-sm pointer-coarse:text-base text-ink outline-none placeholder:text-dim [&::-webkit-search-cancel-button]:hidden"
             value={searchDraft}
             onChange={(event) => {
               const next = event.target.value;

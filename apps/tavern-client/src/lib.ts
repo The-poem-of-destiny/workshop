@@ -188,6 +188,7 @@ export function createCloseGuard(options: {
   confirm: (unknown: boolean, choose: (discard: boolean) => void) => void;
   resume: () => void;
   close: () => void;
+  unknownImmediately?: boolean;
 }) {
   let pending: string | null = null;
   let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -209,6 +210,10 @@ export function createCloseGuard(options: {
   return {
     request() {
       if (pending || confirming || disposed) return false;
+      if (options.unknownImmediately) {
+        finish(null);
+        return true;
+      }
       pending = options.nextId();
       timeout = setTimeout(() => finish(null), 1500);
       options.ask(pending);

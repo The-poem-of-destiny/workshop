@@ -3,13 +3,15 @@ import {
   companionScriptIdSchema,
   companionVersionInputSchema,
   companionVersionSchema,
+  type StartupBlockSource,
   siteSettingsSchema,
 } from "@workshop/contracts";
-import { parseDiscordInviteUrl } from "@workshop/domain";
+import { parseDiscordInviteUrl, parseUserAgentBucket } from "@workshop/domain";
 import {
   getClientChannel,
   getCompanionVersion,
   publishCompanionVersion,
+  recordStartupBlockDaily,
   verifyClientBuildToken,
 } from "../storage/distribution.js";
 import { getCommunityInviteUrl, getSiteContent, listRecommendations, updateAdminSite } from "../storage/home.js";
@@ -102,6 +104,16 @@ export async function distributionClientCompatibility(
     publishedAt,
     reason: verified ? null : ("client_unverified" as const),
   };
+}
+
+export async function distributionRecordStartupBlock(
+  env: DataEnv,
+  source: StartupBlockSource,
+  userAgent: string | undefined,
+): Promise<void> {
+  const day = new Date().toISOString().slice(0, 10);
+  const bucket = parseUserAgentBucket(userAgent);
+  await recordStartupBlockDaily(env.DB, day, source, bucket);
 }
 export async function distributionCompanion(env: DataEnv, id: string, version?: string) {
   return getCompanionVersion(env.DB, id, version);

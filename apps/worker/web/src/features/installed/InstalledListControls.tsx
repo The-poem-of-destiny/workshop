@@ -50,7 +50,7 @@ export function InstalledListControls({
           aria-label="已安装模组排序方式"
           value={sort}
           onChange={(event) => onSortChange(event.target.value as InstalledSortKey)}
-          className="h-8 rounded-md border border-border bg-surface px-2.5 text-xs text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="h-8 rounded-md border border-border bg-surface px-2.5 text-xs pointer-coarse:text-base text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <option value="default">默认（待更新优先）</option>
           {hasTokenStats ? <option value="constant-desc">常态 / 常驻占用从高到低</option> : null}
